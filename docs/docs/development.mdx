@@ -847,6 +847,9 @@ and skips its installed manifest during discovery. This keeps help available
 before installation. The two `assessment` reads are `cli_hidden` because
 `internal/assessmentcli` handles agent and operator mode directly. The same
 package supplies `DecorateMetricsCLI` for local table and JSON output.
+The CLI and module share response types and their JSON and schema methods
+in `internal/modules/assessments/assessmentwire`. Database access and metrics
+calculations stay in the module service.
 
 #### The tasks module
 

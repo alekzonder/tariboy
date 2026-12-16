@@ -151,7 +151,7 @@ func stats(tasks []*taskEval, mixed int) MetricsTaskStats {
 			leads = append(leads, m.LeadTimeS.Value)
 		}
 		s.Sum.Iterations += m.Usage.Iterations
-		s.Sum.Tokens.add(m.Usage.Tokens)
+		addTokens(&s.Sum.Tokens, m.Usage.Tokens)
 		s.Sum.CostUSD += m.Usage.CostUSD
 		s.Sum.ReworkRounds += m.ReworkRounds
 		s.Sum.RejectedAdvances += m.RejectedAdvances

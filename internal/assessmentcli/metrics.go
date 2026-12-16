@@ -13,7 +13,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/cli"
 	"github.com/alekzonder/tariboy/internal/core/registry"
-	"github.com/alekzonder/tariboy/internal/modules/assessments/metrics"
+	metrics "github.com/alekzonder/tariboy/internal/modules/assessments/assessmentwire"
 )
 
 // DecorateMetricsCLI adds local table rendering to the module's operator commands.

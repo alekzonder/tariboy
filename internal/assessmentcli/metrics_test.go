@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/modules/assessments/metrics"
+	metrics "github.com/alekzonder/tariboy/internal/modules/assessments/assessmentwire"
 )
 
 func TestMetricsPrintsHoursAndMinutes(t *testing.T) {

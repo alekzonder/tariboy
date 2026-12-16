@@ -105,7 +105,7 @@ func (u *usageAcc) add(it iterRow) {
 	if it.iteration != "" {
 		u.iterations[it.iteration] = true
 	}
-	u.tokens.add(it.tokens)
+	addTokens(&u.tokens, it.tokens)
 	u.cost += it.cost
 }
 

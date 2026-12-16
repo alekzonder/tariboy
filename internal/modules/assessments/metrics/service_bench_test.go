@@ -66,7 +66,7 @@ func benchmarkTaskSocket(b *testing.B, provider taskproto.MetricsSnapshots) task
 		b.Fatal(err)
 	}
 	sock := filepath.Join(testutil.ShortDir(b), "metrics.sock")
-	manifest.OperatorDeadlines = bundled.TasksOperatorDeadlines()
+	manifest.State.OperatorDeadlines = bundled.TasksOperatorDeadlines()
 	reg := dispatch.New()
 	if err := reg.RegisterGroup("workflow", "Build and inspect workflow images"); err != nil {
 		b.Fatal(err)

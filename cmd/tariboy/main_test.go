@@ -47,3 +47,20 @@ func TestBinaryVersionCommandMatchesFlagWithoutHome(t *testing.T) {
 		)
 	}
 }
+
+func TestClientDoesNotLinkAssessmentService(t *testing.T) {
+	t.Parallel()
+	cmd := exec.Command("go", "list", "-deps", ".")
+	cmd.Env = append(os.Environ(), "HOME="+testutil.RealHome())
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("go list: %v\n%s", err, out)
+	}
+	const root = "github.com/alekzonder/tariboy/internal/modules/assessments"
+	for dep := range strings.Lines(string(out)) {
+		path := strings.TrimSpace(dep)
+		if (path == root || strings.HasPrefix(path, root+"/")) && path != root+"/assessmentwire" {
+			t.Errorf("client links %s", path)
+		}
+	}
+}
