@@ -20,11 +20,11 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
 	"github.com/alekzonder/tariboy/internal/core/agentskills"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/harness"
 	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/imageartifact"
 	"github.com/alekzonder/tariboy/internal/core/plugincaps"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/imagefile"
 	"github.com/alekzonder/tariboy/internal/imageportable"
@@ -164,7 +164,7 @@ func TestMutableRefIterationsSnapshotSourceVersion(t *testing.T) {
 	}
 
 	first := build("1.0.0")
-	if _, err := m.Run(registry.RunSpec{ImageRef: ref.String(), Name: "worker", Harness: "stub"}); err != nil {
+	if _, err := m.Run(dispatch.RunSpec{ImageRef: ref.String(), Name: "worker", Harness: "stub"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := m.Exec("worker", "first"); err != nil {
@@ -633,7 +633,7 @@ func TestPendingImageActivationWaitsForActiveIterationAndSnapshotsNextImage(t *t
 	}
 	aManifest := build("image-a", "prompt A")
 	bManifest := build("image-b", "prompt B")
-	if _, err := m.Run(registry.RunSpec{ImageRef: "image-a:latest", Name: "worker", Harness: "stub"}); err != nil {
+	if _, err := m.Run(dispatch.RunSpec{ImageRef: "image-a:latest", Name: "worker", Harness: "stub"}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(m.Shutdown)
@@ -718,7 +718,7 @@ func TestPendingImageActivationWaitsForActiveIterationAndSnapshotsNextImage(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := targetManager.Run(registry.RunSpec{ImageRef: imported.Ref, Name: "imported-worker", Harness: "stub"}); err != nil {
+	if _, err := targetManager.Run(dispatch.RunSpec{ImageRef: imported.Ref, Name: "imported-worker", Harness: "stub"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := targetManager.Exec("imported-worker", "portable run"); err != nil {

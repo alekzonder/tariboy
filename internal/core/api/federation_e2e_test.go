@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
@@ -15,15 +16,15 @@ import (
 // token via ServeTCP (the federated-daemon wiring). Returns the base URL.
 func startDaemon(t *testing.T, token, version string) string {
 	t.Helper()
-	reg := registry.New()
-	reg.Register(registry.Command{
+	reg := dispatch.New()
+	reg.Register(dispatch.Command{
 		Path: "daemon.status", Summary: "status",
 		HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/daemon/status"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			return map[string]any{"version": c.Version}, nil
 		},
 	})
-	cctx := &registry.Ctx{Version: version, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), StartedAt: time.Now()}
+	cctx := &dispatch.Ctx{Version: version, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), StartedAt: time.Now()}
 	srv := NewServer(reg, cctx)
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

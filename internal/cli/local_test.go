@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
@@ -45,9 +46,9 @@ func TestRunJSONAsFlagValueIsNotEaten(t *testing.T) {
 	}
 }
 
-func localReg(t *testing.T, c registry.Command) *registry.Registry {
+func localReg(t *testing.T, c dispatch.Command) *dispatch.Registry {
 	t.Helper()
-	r := registry.New()
+	r := dispatch.New()
 	if err := r.Register(c); err != nil {
 		t.Fatal(err)
 	}
@@ -58,11 +59,11 @@ func localReg(t *testing.T, c registry.Command) *registry.Registry {
 // prints its own output and is not sent over HTTP; ExitCodeFrom reads its result.
 func TestRunPrefersLocal(t *testing.T) {
 	t.Parallel()
-	r := localReg(t, registry.Command{
+	r := localReg(t, dispatch.Command{
 		Path: "status", Summary: "s",
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/status"},
-		Handler: func(*registry.Ctx, registry.Request) (any, error) { return nil, nil },
-		Local: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(*dispatch.Ctx, registry.Request) (any, error) { return nil, nil },
+		Local: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			if c.JSON {
 				c.Out.Write([]byte("json\n"))
 			} else {
@@ -80,7 +81,7 @@ func TestRunPrefersLocal(t *testing.T) {
 	for argv, want := range map[string]string{"status": "human\n", "status --json": "json\n"} {
 		f := &fakeCaller{}
 		var out, errOut bytes.Buffer
-		code := Run(context.Background(), r, strings.Fields(argv), f, &registry.Ctx{}, &out, &errOut)
+		code := Run(context.Background(), r, strings.Fields(argv), f, &dispatch.Ctx{}, &out, &errOut)
 		if code != 3 || out.String() != want || f.route != "" {
 			t.Fatalf("%s: exit=%d out=%q route=%q err=%q", argv, code, out.String(), f.route, errOut.String())
 		}
@@ -97,15 +98,15 @@ func TestRunPrefersLocal(t *testing.T) {
 // own failure sets the exit code without a second error line.
 func TestRunLocalExitCodeIsSilent(t *testing.T) {
 	t.Parallel()
-	r := localReg(t, registry.Command{
+	r := localReg(t, dispatch.Command{
 		Path: "up", Summary: "s",
-		Local: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Local: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			c.ErrOut.Write([]byte("up: failed\n"))
 			return nil, registry.ExitCode(2)
 		},
 	})
 	var out, errOut bytes.Buffer
-	if code := Run(context.Background(), r, []string{"up"}, &fakeCaller{}, &registry.Ctx{}, &out, &errOut); code != 2 || errOut.String() != "up: failed\n" || out.Len() != 0 {
+	if code := Run(context.Background(), r, []string{"up"}, &fakeCaller{}, &dispatch.Ctx{}, &out, &errOut); code != 2 || errOut.String() != "up: failed\n" || out.Len() != 0 {
 		t.Fatalf("exit=%d out=%q err=%q", code, out.String(), errOut.String())
 	}
 }
@@ -117,12 +118,12 @@ func TestRunMakesAbsPathArgsAbsolute(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(work)
-	r := localReg(t, registry.Command{
+	r := localReg(t, dispatch.Command{
 		Path: "build", Summary: "s",
 		Args:        []registry.Arg{{Name: "dir", Type: registry.String}, {Name: "name", Type: registry.String}},
 		AbsPathArgs: []string{"dir"},
 		HTTP:        &registry.HTTPRoute{Method: "POST", Path: "/api/build"},
-		Handler:     func(*registry.Ctx, registry.Request) (any, error) { return nil, nil },
+		Handler:     func(*dispatch.Ctx, registry.Request) (any, error) { return nil, nil },
 	})
 	f := &fakeCaller{result: json.RawMessage(`{}`)}
 	var out, errOut bytes.Buffer
@@ -140,14 +141,14 @@ func TestRunMakesAbsPathArgsAbsolute(t *testing.T) {
 func TestRunRestArgTakesRemainingPositionals(t *testing.T) {
 	t.Parallel()
 	var got registry.Params
-	r := localReg(t, registry.Command{
+	r := localReg(t, dispatch.Command{
 		Path: "exec", Summary: "s",
 		Args: []registry.Arg{
 			{Name: "member", Type: registry.String},
 			{Name: "words", Type: registry.String, Repeatable: true, Rest: true},
 			{Name: "file", Flag: "file", Short: "f", Type: registry.String, Default: "x.yaml"},
 		},
-		Local: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Local: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			got = p.Params
 			return nil, nil
 		},
@@ -159,7 +160,7 @@ func TestRunRestArgTakesRemainingPositionals(t *testing.T) {
 	} {
 		got = nil
 		var out, errOut bytes.Buffer
-		if code := Run(context.Background(), r, strings.Fields(argv), &fakeCaller{}, &registry.Ctx{}, &out, &errOut); code != 0 {
+		if code := Run(context.Background(), r, strings.Fields(argv), &fakeCaller{}, &dispatch.Ctx{}, &out, &errOut); code != 0 {
 			t.Fatalf("%s: exit=%d err=%s", argv, code, errOut.String())
 		}
 		words, _ := got["words"].([]string)

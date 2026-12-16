@@ -20,7 +20,7 @@ import (
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
-// prepareFunc is the type of registry.Ctx.PrepareIteration.
+// prepareFunc is the type of dispatch.Ctx.PrepareIteration.
 type prepareFunc = func(context.Context, modproto.IterationPrepareRequest) (modproto.IterationPrepareResponse, bool, error)
 
 // modulePreview answers iteration.prepare with the tasks module's real

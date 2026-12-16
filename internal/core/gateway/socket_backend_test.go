@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -92,7 +92,7 @@ func TestSocketBackendUnavailableIs503(t *testing.T) {
 		defer mu.Unlock()
 		return sock, running
 	})
-	gw := New(registry.New(), b, func() string { return testPrincipal }, nil, nil)
+	gw := New(dispatch.New(), b, func() string { return testPrincipal }, nil, nil)
 	if err := gw.Activate(testManifest("mod")); err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestTasksStartupToolDrain(t *testing.T) {
 				_, _ = io.WriteString(w, "complete")
 			}))
 			released := make(chan struct{})
-			gw := New(registry.New(), NewDrainingSocketBackend(nil, func(name string) (string, context.Context, func(), bool) {
+			gw := New(dispatch.New(), NewDrainingSocketBackend(nil, func(name string) (string, context.Context, func(), bool) {
 				return module, t.Context(), func() { close(released) }, name == "mod"
 			}), nil, nil, nil)
 			if mode == "upload" {

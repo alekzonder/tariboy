@@ -3,8 +3,8 @@ package commands
 import (
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/harness"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
 func init() {
@@ -15,7 +15,7 @@ func init() {
 // pluginsTypedCalls serves the plugin, harness and secret responses from the
 // golden fixture. Quiet covers the null types, channels and log lines; ghost
 // covers the missing log; bare covers the empty secret list.
-func pluginsTypedCalls(t *testing.T) (*registry.Ctx, []typedCall) {
+func pluginsTypedCalls(t *testing.T) (*dispatch.Ctx, []typedCall) {
 	f := newPluginsMiscFixture(t)
 	return f.c, []typedCall{
 		{"GET", "/api/plugins", "/api/plugins", nil},
@@ -45,7 +45,7 @@ func pluginsTypedCalls(t *testing.T) (*registry.Ctx, []typedCall) {
 // a running plugin, from a fake host. Echo answers a routes object, a status
 // result and a bind response without result; silent answers an empty routes
 // body (null) and a scalar result.
-func runningPluginTypedCalls(t *testing.T) (*registry.Ctx, []typedCall) {
+func runningPluginTypedCalls(t *testing.T) (*dispatch.Ctx, []typedCall) {
 	c, _, _ := ctxWithStore(t)
 	c.Plugins = &fakePlugins{
 		routesFn: func(name string) (map[string]any, error) {

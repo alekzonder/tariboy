@@ -13,8 +13,8 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -31,9 +31,9 @@ type embeddedHarness struct {
 
 func newEmbeddedHarness(t *testing.T) *embeddedHarness {
 	t.Helper()
-	reg := registry.New()
+	reg := dispatch.New()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	srv := api.NewServer(reg, &registry.Ctx{Version: "test", Log: log})
+	srv := api.NewServer(reg, &dispatch.Ctx{Version: "test", Log: log})
 	eh := &embeddedHarness{tokens: plugins.NewTokenRegistry(nil)}
 	eh.host = plugins.NewHost(plugins.HostConfig{
 		Store: plugins.NewStore(storetest.Open(t), nil), Tokens: eh.tokens,

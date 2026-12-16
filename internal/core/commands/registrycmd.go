@@ -2,24 +2,25 @@ package commands
 
 import (
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
 // RegistryHandlers supplies local CLI handlers for image transfers and Compose.
 // Omitted handlers reserve the commands for help only.
 type RegistryHandlers struct {
-	Push    registry.HandlerFunc
-	Pull    registry.HandlerFunc
-	Login   registry.HandlerFunc
-	Compose func(verb string) registry.HandlerFunc
+	Push    dispatch.HandlerFunc
+	Pull    dispatch.HandlerFunc
+	Login   dispatch.HandlerFunc
+	Compose func(verb string) dispatch.HandlerFunc
 }
 
-func registryCLIOnly(*registry.Ctx, registry.Request) (any, error) {
+func registryCLIOnly(*dispatch.Ctx, registry.Request) (any, error) {
 	return nil, api.UserError{Code: "cli_only", Msg: "registry commands run only in the tariboy CLI"}
 }
 
-func pushCmd(handler registry.HandlerFunc) registry.Command {
-	return registry.Command{
+func pushCmd(handler dispatch.HandlerFunc) dispatch.Command {
+	return dispatch.Command{
 		Path:    "push",
 		Summary: "Push a local image to a tariboy-store registry",
 		Args: []registry.Arg{
@@ -30,8 +31,8 @@ func pushCmd(handler registry.HandlerFunc) registry.Command {
 	}
 }
 
-func pullCmd(handler registry.HandlerFunc) registry.Command {
-	return registry.Command{
+func pullCmd(handler dispatch.HandlerFunc) dispatch.Command {
+	return dispatch.Command{
 		Path:    "pull",
 		Summary: "Pull an image from a tariboy-store registry into the local image store",
 		Args: []registry.Arg{
@@ -42,8 +43,8 @@ func pullCmd(handler registry.HandlerFunc) registry.Command {
 	}
 }
 
-func loginCmd(handler registry.HandlerFunc) registry.Command {
-	return registry.Command{
+func loginCmd(handler dispatch.HandlerFunc) dispatch.Command {
+	return dispatch.Command{
 		Path:    "login",
 		Summary: "Store a bearer token for a tariboy-store registry",
 		Help:    "Reads the token from --token-file, or from stdin if omitted. The token is NEVER taken from argv, to keep it out of ps output and shell history.",

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/commands"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
@@ -28,7 +29,7 @@ func TestImageVersionLocalCLI(t *testing.T) {
 		{[]string{"update", "major"}, "2.0.0\n"},
 	} {
 		var out, errOut bytes.Buffer
-		code := Run(context.Background(), commands.BuildRegistry(), append([]string{"image", "version"}, tc.args...), nil, &registry.Ctx{}, &out, &errOut)
+		code := Run(context.Background(), commands.BuildRegistry(), append([]string{"image", "version"}, tc.args...), nil, &dispatch.Ctx{}, &out, &errOut)
 		if code != 0 || out.String() != tc.want {
 			t.Fatalf("%v: code %d, out %q, err %s", tc.args, code, out.String(), &errOut)
 		}
@@ -56,7 +57,7 @@ func TestWorkflowVersionLocalCLI(t *testing.T) {
 		{[]string{"update", "major"}, "2.0.0\n"},
 	} {
 		var out, errOut bytes.Buffer
-		code := Run(context.Background(), commands.BuildRegistry(), append([]string{"workflow", "version"}, tc.args...), nil, &registry.Ctx{}, &out, &errOut)
+		code := Run(context.Background(), commands.BuildRegistry(), append([]string{"workflow", "version"}, tc.args...), nil, &dispatch.Ctx{}, &out, &errOut)
 		if code != 0 || out.String() != tc.want {
 			t.Fatalf("%v: code %d, out %q, err %s", tc.args, code, out.String(), &errOut)
 		}

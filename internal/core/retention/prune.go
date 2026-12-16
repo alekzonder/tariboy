@@ -19,7 +19,7 @@ import (
 )
 
 // RetentionAPI bundles the policy store and the pruner for the command layer
-// (set on registry.Ctx).
+// (set on dispatch.Ctx).
 type RetentionAPI struct {
 	Policies *Store
 	Pruner   *Pruner

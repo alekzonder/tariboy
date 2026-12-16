@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
@@ -22,7 +23,7 @@ func TestServerDropsSlowHeaderClient(t *testing.T) {
 	readHeaderTimeout = 100 * time.Millisecond
 	t.Cleanup(func() { readHeaderTimeout = old })
 
-	srv := NewServer(registry.New(), &registry.Ctx{Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	srv := NewServer(dispatch.New(), &dispatch.Ctx{Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	sock := filepath.Join(t.TempDir(), "d.sock")
 	go srv.ServeUnix(sock)
 	t.Cleanup(func() { srv.Shutdown(context.Background()) })
@@ -59,13 +60,13 @@ func TestNewHTTPServerSetsLimits(t *testing.T) {
 // Every command without its own MaxBodyBytes gets the default body limit, both
 // for a declared length and for a body that streams past it.
 func TestDispatchAppliesDefaultBodyLimit(t *testing.T) {
-	reg := registry.New()
-	_ = reg.Register(registry.Command{
+	reg := dispatch.New()
+	_ = reg.Register(dispatch.Command{
 		Path: "echo", Summary: "e",
 		HTTP:    &registry.HTTPRoute{Method: http.MethodPost, Path: "/api/echo"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) { return p, nil },
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) { return p, nil },
 	})
-	srv := NewServer(reg, &registry.Ctx{Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	srv := NewServer(reg, &dispatch.Ctx{Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	big := `{"text":"` + strings.Repeat("x", defaultMaxBodyBytes) + `"}`
 
 	for _, declared := range []bool{true, false} {

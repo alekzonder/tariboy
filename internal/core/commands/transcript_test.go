@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
@@ -26,7 +27,7 @@ func TestTranscriptHandler(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := transcriptCommand()
-	ctx := &registry.Ctx{BaseDir: base}
+	ctx := &dispatch.Ctx{BaseDir: base}
 
 	out, err := registry.Call(ctx, context.Background(), cmd, registry.Params{"name": agent, "id": iter})
 	if err != nil {

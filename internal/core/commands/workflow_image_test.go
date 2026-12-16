@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
@@ -62,7 +63,7 @@ func writeWorkflowSource(t *testing.T, dir, version string) string {
 
 // workflowFixture serves core and module commands against the same state.
 type workflowFixture struct {
-	*registry.Ctx
+	*dispatch.Ctx
 	stores  *storeModule
 	service *tasks.Service
 	server  *api.Server

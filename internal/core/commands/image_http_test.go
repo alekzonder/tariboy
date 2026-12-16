@@ -5,12 +5,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
 // routed returns a now-HTTP-routed command's handler (mirrors handler() but for
 // commands that DO carry an HTTPRoute).
-func routed(t *testing.T, path string) func(*registry.Ctx, registry.Params) (any, error) {
+func routed(t *testing.T, path string) func(*dispatch.Ctx, registry.Params) (any, error) {
 	t.Helper()
 	cmd, ok := testRegistry().Get(path)
 	if !ok {
@@ -19,7 +20,7 @@ func routed(t *testing.T, path string) func(*registry.Ctx, registry.Params) (any
 	if cmd.HTTP == nil {
 		t.Fatalf("%s should now carry an HTTPRoute", path)
 	}
-	return func(c *registry.Ctx, p registry.Params) (any, error) {
+	return func(c *dispatch.Ctx, p registry.Params) (any, error) {
 		return registry.Call(c, context.Background(), cmd, p)
 	}
 }

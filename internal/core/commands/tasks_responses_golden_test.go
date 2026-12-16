@@ -9,6 +9,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/aiproxy"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
@@ -39,7 +40,7 @@ type tasksGoldenCall struct {
 
 // tasksFixture returns a context backed by the native Tasks service on a
 // fresh store, with agent dev-a.
-func tasksFixture(t *testing.T) (*registry.Ctx, *tasks.Service) {
+func tasksFixture(t *testing.T) (*dispatch.Ctx, *tasks.Service) {
 	t.Helper()
 	c, as, _ := ctxWithStore(t)
 	if err := as.Create(agent.Agent{Name: "dev-a", ImageRef: "basic:latest"}); err != nil {

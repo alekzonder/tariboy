@@ -143,6 +143,7 @@ func TestImportGuardRejectsForbiddenImports(t *testing.T) {
 		modulePath + "internal/core/daemon":   false,
 		modulePath + "internal/core/commands": false,
 		modulePath + "internal/core/registry": false,
+		modulePath + "internal/core/dispatch": false,
 		"modernc.org/sqlite":                  true,
 		"github.com/coder/websocket":          true,
 		modulePath + "internal/tasks":         false,

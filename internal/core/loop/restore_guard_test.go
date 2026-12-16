@@ -14,8 +14,8 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/backup"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/events"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/shim"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/testutil"
@@ -63,7 +63,7 @@ func TestRestoreDuringIterationEffects(t *testing.T) {
 			r := &killBlockingRunner{started: make(chan string, 1), returnAfterCancel: outcome}
 			m, as, _, s := newManager(t, r)
 			t.Cleanup(m.Shutdown)
-			if _, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "smoke", Harness: "stub", Plugins: []string{"context"}}); err != nil {
+			if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "smoke", Harness: "stub", Plugins: []string{"context"}}); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := m.Exec("smoke", ""); err != nil {
@@ -372,7 +372,7 @@ func TestRestoreBusyReprovision(t *testing.T) {
 	t.Parallel()
 	m, as, dir, s := newManager(t, &fakeRunner{})
 	t.Cleanup(m.Shutdown)
-	name, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "smoke", Harness: "stub"})
+	name, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "smoke", Harness: "stub"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -414,7 +414,7 @@ func TestRestoreDuringKillDial(t *testing.T) {
 		pause()
 		return shim.Connect(sock)
 	}
-	name, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "smoke", Harness: "stub"})
+	name, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "smoke", Harness: "stub"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
@@ -20,7 +21,7 @@ func TestVersionCommandIsLocal(t *testing.T) {
 		t.Fatalf("version command has an HTTP route: %#v", cmd.HTTP)
 	}
 
-	got, err := registry.Call(&registry.Ctx{Version: "1.2.3"}, context.Background(), cmd, nil)
+	got, err := registry.Call(&dispatch.Ctx{Version: "1.2.3"}, context.Background(), cmd, nil)
 	if err != nil {
 		t.Fatalf("version handler: %v", err)
 	}

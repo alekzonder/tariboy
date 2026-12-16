@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/commands"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -68,7 +69,7 @@ func TestLoadModuleCommandsRegistersActiveModules(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	installModule(t, dir, moduleManifest("alpha"), true)
-	reg := registry.New()
+	reg := dispatch.New()
 	if err := LoadModuleCommands(reg, dir); err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +87,7 @@ func TestLoadedModuleCommandCallsTheDaemon(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	installModule(t, dir, moduleManifest("alpha"), true)
-	reg := registry.New()
+	reg := dispatch.New()
 	if err := LoadModuleCommands(reg, dir); err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +116,7 @@ func TestLoadModuleCommandsSkipsInactiveModules(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "stray-file"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	reg := registry.New()
+	reg := dispatch.New()
 	if err := LoadModuleCommands(reg, dir); err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +128,7 @@ func TestLoadModuleCommandsSkipsInactiveModules(t *testing.T) {
 func TestLoadModuleCommandsWithoutPluginsDir(t *testing.T) {
 	t.Parallel()
 	for _, dir := range []string{"", filepath.Join(t.TempDir(), "missing")} {
-		reg := registry.New()
+		reg := dispatch.New()
 		if err := LoadModuleCommands(reg, dir); err != nil {
 			t.Fatalf("%q: %v", dir, err)
 		}
@@ -147,9 +148,9 @@ func TestLoadModuleCommandsSkipsBrokenModules(t *testing.T) {
 	clash.API.Commands[0].Path = "core.ls"
 	clash.API.Groups = nil
 	installModule(t, dir, clash, true)
-	reg := registry.New()
-	if err := reg.Register(registry.Command{Path: "core.ls", Summary: "core", HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/core"},
-		Handler: func(*registry.Ctx, registry.Request) (any, error) { return nil, nil }}); err != nil {
+	reg := dispatch.New()
+	if err := reg.Register(dispatch.Command{Path: "core.ls", Summary: "core", HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/core"},
+		Handler: func(*dispatch.Ctx, registry.Request) (any, error) { return nil, nil }}); err != nil {
 		t.Fatal(err)
 	}
 	err := LoadModuleCommands(reg, dir)
@@ -187,7 +188,7 @@ func TestRegisterModuleWorkflowCLI(t *testing.T) {
 		cmd.HTTP = &modproto.HTTPRoute{Method: "POST", Path: "/api/workflow-images/" + verb}
 		m.API.Commands = append(m.API.Commands, cmd)
 	}
-	local := registry.New()
+	local := dispatch.New()
 	if err := RegisterModule(local, m, commands.DecorateWorkflowCLI); err != nil {
 		t.Fatal(err)
 	}
@@ -196,12 +197,12 @@ func TestRegisterModuleWorkflowCLI(t *testing.T) {
 	if err := LoadModuleCommands(local, dir, m.Name); err != nil {
 		t.Fatal(err)
 	}
-	disk := registry.New()
+	disk := dispatch.New()
 	if err := LoadModuleCommands(disk, dir); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range m.API.Commands {
-		for _, reg := range []*registry.Registry{local, disk} {
+		for _, reg := range []*dispatch.Registry{local, disk} {
 			cmd, ok := reg.Get(want.Path)
 			if !ok || cmd.Module != m.Name || cmd.CLIHidden != want.CLIHidden ||
 				cmd.HTTP == nil || cmd.HTTP.Method != want.HTTP.Method || cmd.HTTP.Path != want.HTTP.Path ||

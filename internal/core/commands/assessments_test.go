@@ -11,9 +11,9 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/modules/assessments"
@@ -100,7 +100,7 @@ func newAssessmentServer(t *testing.T, st *store.Store, call assessmentServiceCa
 	if err := gw.Activate(assessmentsManifest(t)); err != nil {
 		t.Fatal(err)
 	}
-	server := api.NewServer(reg, &registry.Ctx{Log: log})
+	server := api.NewServer(reg, &dispatch.Ctx{Log: log})
 	server.SetGateway(gw)
 	return assessmentServer{server.Handler(), gw}
 }

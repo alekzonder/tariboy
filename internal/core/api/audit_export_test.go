@@ -13,8 +13,8 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
 	"github.com/alekzonder/tariboy/internal/core/audit"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/paths"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
 func TestAuditExportRouteDownloadsIterationZIP(t *testing.T) {
@@ -26,7 +26,7 @@ func TestAuditExportRouteDownloadsIterationZIP(t *testing.T) {
 	log.Record("status", "system", "iter-1", map[string]any{"message": "running tests"})
 	log.Record("status", "system", "iter-2", map[string]any{"message": "other iteration"})
 
-	srv := NewServer(registry.New(), &registry.Ctx{BaseDir: base, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	srv := NewServer(dispatch.New(), &dispatch.Ctx{BaseDir: base, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	rr := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/api/agents/alice/audit-export?iteration=iter-1", nil))
 
@@ -71,7 +71,7 @@ func TestAuditExportRouteDownloadsIterationZIP(t *testing.T) {
 
 func TestAuditExportRejectsInvalidAgentAndIterationNames(t *testing.T) {
 	t.Parallel()
-	srv := NewServer(registry.New(), &registry.Ctx{BaseDir: t.TempDir(), Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	srv := NewServer(dispatch.New(), &dispatch.Ctx{BaseDir: t.TempDir(), Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	for _, path := range []string{
 		"/api/agents/bad$name/audit-export",
 		"/api/agents/alice/audit-export?iteration=../secret",
@@ -94,7 +94,7 @@ func TestAuditExportReportsFailureBeforeStreamingStarts(t *testing.T) {
 	if err := os.Mkdir(layout.AuditLog(), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	srv := NewServer(registry.New(), &registry.Ctx{BaseDir: base, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	srv := NewServer(dispatch.New(), &dispatch.Ctx{BaseDir: base, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	rr := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/api/agents/alice/audit-export", nil))
 	if rr.Code != 500 || !strings.Contains(rr.Body.String(), `"code":"audit_export_failed"`) {

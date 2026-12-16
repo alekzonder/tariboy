@@ -7,10 +7,11 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
-func seedAgent(t *testing.T) (*registry.Ctx, *agent.Store) {
+func seedAgent(t *testing.T) (*dispatch.Ctx, *agent.Store) {
 	t.Helper()
 	c, as, _ := ctxWithStore(t)
 	as.Create(agent.Agent{Name: "a1", OnTimeout: "restart", OnError: "restart"})

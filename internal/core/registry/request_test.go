@@ -7,9 +7,9 @@ import (
 	"testing"
 )
 
-func bindCommand(args ...Arg) Command {
-	return Command{Path: "x", Summary: "x", Args: args,
-		Handler: func(*Ctx, Request) (any, error) { return nil, nil }}
+func bindCommand(args ...Arg) Command[*testCtx] {
+	return Command[*testCtx]{Path: "x", Summary: "x", Args: args,
+		Handler: func(*testCtx, Request) (any, error) { return nil, nil }}
 }
 
 func paramErrorCode(t *testing.T, err error) string {
@@ -176,19 +176,19 @@ func TestCallPassesContextAndBoundParams(t *testing.T) {
 	ctx := context.WithValue(context.Background(), key{}, "v")
 	var got Request
 	cmd := bindCommand(Arg{Name: "limit", Type: Int})
-	cmd.Handler = func(_ *Ctx, r Request) (any, error) { got = r; return nil, nil }
-	if _, err := Call(&Ctx{}, ctx, cmd, map[string]any{"limit": "3"}); err != nil {
+	cmd.Handler = func(_ *testCtx, r Request) (any, error) { got = r; return nil, nil }
+	if _, err := Call(&testCtx{}, ctx, cmd, map[string]any{"limit": "3"}); err != nil {
 		t.Fatal(err)
 	}
 	if got.Ctx.Value(key{}) != "v" || got.Int("limit") != 3 {
 		t.Fatalf("request = %#v", got)
 	}
-	if _, err := Call(&Ctx{}, nil, cmd, nil); err != nil || got.Ctx == nil {
+	if _, err := Call(&testCtx{}, nil, cmd, nil); err != nil || got.Ctx == nil {
 		t.Fatalf("nil context: err=%v ctx=%v", err, got.Ctx)
 	}
 	called := false
-	cmd.Handler = func(*Ctx, Request) (any, error) { called = true; return nil, nil }
-	if _, err := Call(&Ctx{}, ctx, cmd, map[string]any{"limit": "x"}); err == nil || called {
+	cmd.Handler = func(*testCtx, Request) (any, error) { called = true; return nil, nil }
+	if _, err := Call(&testCtx{}, ctx, cmd, map[string]any{"limit": "x"}); err == nil || called {
 		t.Fatalf("invalid param reached the handler: err=%v called=%v", err, called)
 	}
 }

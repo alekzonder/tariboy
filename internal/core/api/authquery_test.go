@@ -5,7 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 )
 
 func TestAuthQueryTokenScopedToEvents(t *testing.T) {
@@ -74,7 +74,7 @@ func TestAuthQueryTokenScopedToEvents(t *testing.T) {
 // the core's own stream routes; another gateway route does not.
 func TestAuthQueryTokenOnGatewayStreamRoutes(t *testing.T) {
 	t.Parallel()
-	srv := gatewayTestServer(t, registry.New())
+	srv := gatewayTestServer(t, dispatch.New())
 	srv.SetGateway(fakeGateway{
 		paths:  map[string]bool{"/api/demo/ws": true, "/api/demo/other": true},
 		stream: map[string]bool{"/api/demo/ws": true},

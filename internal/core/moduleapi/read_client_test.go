@@ -7,9 +7,9 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
@@ -54,7 +54,7 @@ func TestServiceClientUnix(t *testing.T) {
 		handler.ServeHTTP(w, r)
 	}))
 	backend := gateway.NewSocketBackend(func(name string) (string, bool) { return target, name == "tasks" })
-	gw := gateway.New(registry.New(), backend, func() string { return "user:customer" }, nil, nil)
+	gw := gateway.New(dispatch.New(), backend, func() string { return "user:customer" }, nil, nil)
 	// Register the shipped service list, including startup.status, without operator routes.
 	manifest := tasksmodule.ProcessManifest("1")
 	m := plugins.Manifest{Name: "tasks", ProtocolVersion: 2, Version: "1"}

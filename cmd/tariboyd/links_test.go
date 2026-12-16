@@ -135,3 +135,19 @@ func TestAllowedCoreDependency(t *testing.T) {
 		}
 	}
 }
+
+// TestRegistryDependencies checks the full closure, including any indirect
+// route back to daemon services through a shared package.
+func TestRegistryDependencies(t *testing.T) {
+	t.Parallel()
+	const registry = core + "/registry"
+	deps := strings.Fields(string(goList(t, "../..", "-deps", registry+"/...")))
+	if !slices.Contains(deps, registry) {
+		t.Fatal("go list missed the command registry")
+	}
+	for _, dep := range deps {
+		if inTree(dep, project) && !inTree(dep, registry) && dep != project+"/sdk/apischema" {
+			t.Errorf("registry depends on %s", dep)
+		}
+	}
+}

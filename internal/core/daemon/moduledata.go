@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/maintenance"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -32,7 +32,7 @@ type moduleData struct {
 }
 
 var (
-	_ registry.ModuleData           = (*moduleData)(nil)
+	_ dispatch.ModuleData           = (*moduleData)(nil)
 	_ maintenance.ModuleSnapshotter = (*moduleData)(nil)
 )
 

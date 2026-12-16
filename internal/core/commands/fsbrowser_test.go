@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
@@ -26,7 +27,7 @@ func TestFsListStatusCodes(t *testing.T) {
 
 	cmd := fsList()
 	call := func(path string) (any, error) {
-		return registry.Call(&registry.Ctx{}, context.Background(), cmd, registry.Params{"path": path})
+		return registry.Call(&dispatch.Ctx{}, context.Background(), cmd, registry.Params{"path": path})
 	}
 
 	// Happy path: directories only, files filtered out.

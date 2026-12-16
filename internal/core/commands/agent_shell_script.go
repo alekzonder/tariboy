@@ -9,6 +9,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
@@ -21,8 +22,8 @@ func validateBash(script string) error {
 	return nil
 }
 
-func shellScriptGet(path func(*registry.Ctx, registry.Params) (string, error)) registry.HandlerFunc {
-	return func(c *registry.Ctx, p registry.Request) (any, error) {
+func shellScriptGet(path func(*dispatch.Ctx, registry.Params) (string, error)) dispatch.HandlerFunc {
+	return func(c *dispatch.Ctx, p registry.Request) (any, error) {
 		file, err := path(c, p.Params)
 		if err != nil {
 			return nil, err
@@ -35,8 +36,8 @@ func shellScriptGet(path func(*registry.Ctx, registry.Params) (string, error)) r
 	}
 }
 
-func shellScriptSet(path func(*registry.Ctx, registry.Params) (string, error)) registry.HandlerFunc {
-	return func(c *registry.Ctx, p registry.Request) (any, error) {
+func shellScriptSet(path func(*dispatch.Ctx, registry.Params) (string, error)) dispatch.HandlerFunc {
+	return func(c *dispatch.Ctx, p registry.Request) (any, error) {
 		if err := validateBash(p.String("script")); err != nil {
 			return nil, err
 		}
@@ -51,11 +52,11 @@ func shellScriptSet(path func(*registry.Ctx, registry.Params) (string, error)) r
 	}
 }
 
-func globalShellScriptPath(c *registry.Ctx, _ registry.Params) (string, error) {
+func globalShellScriptPath(c *dispatch.Ctx, _ registry.Params) (string, error) {
 	return filepath.Join(c.BaseDir, "global-agent-shell.sh"), nil
 }
 
-func agentShellScriptPath(c *registry.Ctx, p registry.Params) (string, error) {
+func agentShellScriptPath(c *dispatch.Ctx, p registry.Params) (string, error) {
 	a, err := getAgent(c, p.String("name"))
 	if err != nil {
 		return "", err
@@ -63,18 +64,18 @@ func agentShellScriptPath(c *registry.Ctx, p registry.Params) (string, error) {
 	return agentdir.New(agentsDir(c), a.Name).ShellScriptPath(), nil
 }
 
-func globalShellScriptGet() registry.Command {
-	return registry.WithResult[ShellScriptResult](registry.Command{Path: "daemon.agent-shell-script.get", Summary: "Read the global agent shell script", HTTP: &registry.HTTPRoute{Method: http.MethodGet, Path: "/api/daemon/agent-shell-script"}, Handler: shellScriptGet(globalShellScriptPath)})
+func globalShellScriptGet() dispatch.Command {
+	return registry.WithResult[ShellScriptResult](dispatch.Command{Path: "daemon.agent-shell-script.get", Summary: "Read the global agent shell script", HTTP: &registry.HTTPRoute{Method: http.MethodGet, Path: "/api/daemon/agent-shell-script"}, Handler: shellScriptGet(globalShellScriptPath)})
 }
 
-func globalShellScriptSet() registry.Command {
-	return registry.WithResult[ShellScriptSaveResult](registry.Command{Path: "daemon.agent-shell-script.set", Summary: "Set the global agent shell script", Args: []registry.Arg{{Name: "script", Type: registry.String, Help: "Bash script"}}, HTTP: &registry.HTTPRoute{Method: http.MethodPost, Path: "/api/daemon/agent-shell-script"}, Handler: shellScriptSet(globalShellScriptPath)})
+func globalShellScriptSet() dispatch.Command {
+	return registry.WithResult[ShellScriptSaveResult](dispatch.Command{Path: "daemon.agent-shell-script.set", Summary: "Set the global agent shell script", Args: []registry.Arg{{Name: "script", Type: registry.String, Help: "Bash script"}}, HTTP: &registry.HTTPRoute{Method: http.MethodPost, Path: "/api/daemon/agent-shell-script"}, Handler: shellScriptSet(globalShellScriptPath)})
 }
 
-func agentShellScriptGet() registry.Command {
-	return registry.WithResult[ShellScriptResult](registry.Command{Path: "agent.shell-script.get", Summary: "Read an agent shell script", Args: []registry.Arg{{Name: "name", Type: registry.String, Required: true, Help: "agent name"}}, HTTP: &registry.HTTPRoute{Method: http.MethodGet, Path: "/api/agents/{name}/shell-script"}, Handler: shellScriptGet(agentShellScriptPath)})
+func agentShellScriptGet() dispatch.Command {
+	return registry.WithResult[ShellScriptResult](dispatch.Command{Path: "agent.shell-script.get", Summary: "Read an agent shell script", Args: []registry.Arg{{Name: "name", Type: registry.String, Required: true, Help: "agent name"}}, HTTP: &registry.HTTPRoute{Method: http.MethodGet, Path: "/api/agents/{name}/shell-script"}, Handler: shellScriptGet(agentShellScriptPath)})
 }
 
-func agentShellScriptSet() registry.Command {
-	return registry.WithResult[ShellScriptSaveResult](registry.Command{Path: "agent.shell-script.set", Summary: "Set an agent shell script", Args: []registry.Arg{{Name: "name", Type: registry.String, Required: true, Help: "agent name"}, {Name: "script", Type: registry.String, Help: "Bash script"}}, HTTP: &registry.HTTPRoute{Method: http.MethodPost, Path: "/api/agents/{name}/shell-script"}, Handler: shellScriptSet(agentShellScriptPath)})
+func agentShellScriptSet() dispatch.Command {
+	return registry.WithResult[ShellScriptSaveResult](dispatch.Command{Path: "agent.shell-script.set", Summary: "Set an agent shell script", Args: []registry.Arg{{Name: "name", Type: registry.String, Required: true, Help: "agent name"}, {Name: "script", Type: registry.String, Help: "Bash script"}}, HTTP: &registry.HTTPRoute{Method: http.MethodPost, Path: "/api/agents/{name}/shell-script"}, Handler: shellScriptSet(agentShellScriptPath)})
 }

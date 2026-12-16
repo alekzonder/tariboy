@@ -5,8 +5,8 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/proctree"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
 const (
@@ -58,7 +58,7 @@ func (m *Manager) noteHookCommands(agentName, iterationID string, commands []str
 }
 
 // LiveStatusOf is the live state of an agent row with its reason.
-func (m *Manager) LiveStatusOf(a agent.Agent) registry.LiveStatus {
+func (m *Manager) LiveStatusOf(a agent.Agent) dispatch.LiveStatus {
 	return m.LiveStatuses([]agent.Agent{a})[0]
 }
 
@@ -68,8 +68,8 @@ func (m *Manager) LiveStatusOf(a agent.Agent) registry.LiveStatus {
 // is "running" with StateReasonAgentCommand. All stalled agents are probed in
 // one batch with one process table read, so the call waits for one probe
 // timeout at most. A probe failure or timeout keeps "error".
-func (m *Manager) LiveStatuses(agents []agent.Agent) []registry.LiveStatus {
-	out := make([]registry.LiveStatus, len(agents))
+func (m *Manager) LiveStatuses(agents []agent.Agent) []dispatch.LiveStatus {
+	out := make([]dispatch.LiveStatus, len(agents))
 	probes := make([]*stallProbe, len(agents))
 	var started []*stallProbe
 	for i, a := range agents {
@@ -89,7 +89,7 @@ func (m *Manager) LiveStatuses(agents []agent.Agent) []registry.LiveStatus {
 	}
 	for i, p := range probes {
 		if p != nil && p.wait() {
-			out[i] = registry.LiveStatus{State: "running", Reason: StateReasonAgentCommand}
+			out[i] = dispatch.LiveStatus{State: "running", Reason: StateReasonAgentCommand}
 		}
 	}
 	return out

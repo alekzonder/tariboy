@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/aiproxy"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/modules/assessments/metrics"
@@ -48,7 +48,7 @@ func metricsFixture(t *testing.T) (*store.Store, *gateway.Gateway) {
 		Iteration: "it-1", ImageName: "developer", InputTokens: 10, CostUSD: 0.25, Status: "ok", TaskID: "DEV-1"})
 	svc := commandTasks(private, nil)
 	m := tasksmodule.New(tasksmodule.Config{Version: version.Version, Metrics: svc})
-	gw := tasksModuleGateway(t, registry.New(), tasksModuleManifest(t, m.FullManifest()), m.Handler())
+	gw := tasksModuleGateway(t, dispatch.New(), tasksModuleManifest(t, m.FullManifest()), m.Handler())
 	return st, gw
 }
 
@@ -101,9 +101,9 @@ func TestMetricsTaskCommandSnapshotFailures(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			st := storetest.Open(t)
-			gw := gateway.New(registry.New(), nil, nil, nil, nil)
+			gw := gateway.New(dispatch.New(), nil, nil, nil, nil)
 			if tt.body != "" {
-				gw = tasksModuleGateway(t, registry.New(), tasksManifest(t), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				gw = tasksModuleGateway(t, dispatch.New(), tasksManifest(t), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 					if tt.code == "snapshot_failed" {
 						w.WriteHeader(tt.status)
 					}
@@ -143,7 +143,7 @@ func TestMetricsCommandsRejectIncompleteSnapshots(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			st := storetest.Open(t)
-			gw := tasksModuleGateway(t, registry.New(), tasksManifest(t), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			gw := tasksModuleGateway(t, dispatch.New(), tasksManifest(t), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				fmt.Fprintf(w, `{"ok":true,"result":%s}`, tt.result)
 			}))
 			// Count every connection returned to the pool after snapshot B.
@@ -183,7 +183,7 @@ func TestMetricsServerReportSnapshotFailures(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			st, _ := metricsFixture(t)
-			gw := gateway.New(registry.New(), nil, nil, nil, nil)
+			gw := gateway.New(dispatch.New(), nil, nil, nil, nil)
 			if tt.body != "" {
 				backend := metricsServiceBackend(func() *http.Response {
 					length := int64(len(tt.body))
@@ -192,7 +192,7 @@ func TestMetricsServerReportSnapshotFailures(t *testing.T) {
 					}
 					return &http.Response{StatusCode: tt.status, ContentLength: length, Body: io.NopCloser(strings.NewReader(tt.body))}
 				})
-				reg := registry.New()
+				reg := dispatch.New()
 				mustGroup(reg, "workflow", "Build and inspect workflow images")
 				gw = gateway.New(reg, backend, nil, nil, nil)
 				if err := gw.Activate(tasksManifest(t)); err != nil {

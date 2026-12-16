@@ -10,19 +10,20 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/loop"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
-func contextGet() registry.Command {
-	return registry.WithResult[AgentContextResult](registry.Command{
+func contextGet() dispatch.Command {
+	return registry.WithResult[AgentContextResult](dispatch.Command{
 		Path:    "context.get",
 		Summary: "Read the agent's CONTEXT.md",
 		Args:    []registry.Arg{{Name: "name", Type: registry.String, Required: true, Help: "agent name"}},
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/agents/{name}/context"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			a, err := getAgent(c, p.String("name"))
 			if err != nil {
 				return nil, err
@@ -37,8 +38,8 @@ func contextGet() registry.Command {
 	})
 }
 
-func contextSet() registry.Command {
-	return registry.WithResult[AgentSavedResult](registry.Command{
+func contextSet() dispatch.Command {
+	return registry.WithResult[AgentSavedResult](dispatch.Command{
 		Path:    "context.set",
 		Summary: "Overwrite the agent's CONTEXT.md",
 		Args: []registry.Arg{
@@ -46,7 +47,7 @@ func contextSet() registry.Command {
 			{Name: "text", Type: registry.String, Help: "new CONTEXT.md contents"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/agents/{name}/context"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			a, err := getAgent(c, p.String("name"))
 			if err != nil {
 				return nil, err
@@ -88,13 +89,13 @@ func writeFileAtomic(path string, data []byte) error {
 	return os.Rename(tmpPath, path)
 }
 
-func promptGet() registry.Command {
-	return registry.WithResult[AgentPromptPreview](registry.Command{
+func promptGet() dispatch.Command {
+	return registry.WithResult[AgentPromptPreview](dispatch.Command{
 		Path:    "prompt.get",
 		Summary: "Preview the agent's assembled next-iteration prompt",
 		Args:    []registry.Arg{{Name: "name", Type: registry.String, Required: true, Help: "agent name"}},
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/agents/{name}/prompt"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			a, err := getAgent(c, p.String("name"))
 			if err != nil {
 				return nil, err
@@ -192,7 +193,7 @@ type previewTexts struct {
 // iteration: the mode and the Goal text it would get, with nothing written.
 // Without a provider of the hook the iteration is a request iteration with
 // the core's texts.
-func previewGoal(ctx context.Context, c *registry.Ctx, a agent.Agent) (previewTexts, error) {
+func previewGoal(ctx context.Context, c *dispatch.Ctx, a agent.Agent) (previewTexts, error) {
 	request := previewTexts{mode: modproto.ModeRequest}
 	if c.PrepareIteration == nil {
 		return request, nil

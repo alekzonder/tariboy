@@ -5,11 +5,12 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
 // taggedCtx seeds one agent with three iterations on three consecutive days.
-func taggedCtx(t *testing.T) (*registry.Ctx, *agent.Store) {
+func taggedCtx(t *testing.T) (*dispatch.Ctx, *agent.Store) {
 	t.Helper()
 	c, as, _ := ctxWithStore(t)
 	as.Create(agent.Agent{Name: "smoke", OnTimeout: "restart", OnError: "restart"})
@@ -27,7 +28,7 @@ func taggedCtx(t *testing.T) (*registry.Ctx, *agent.Store) {
 	return c, as
 }
 
-func lsIDs(t *testing.T, c *registry.Ctx, p registry.Params) []string {
+func lsIDs(t *testing.T, c *dispatch.Ctx, p registry.Params) []string {
 	t.Helper()
 	res, err := h(t, "iteration.ls")(c, p)
 	if err != nil {

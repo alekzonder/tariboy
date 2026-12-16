@@ -18,6 +18,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/aiproxy"
 	"github.com/alekzonder/tariboy/internal/core/commands"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 )
@@ -148,7 +149,7 @@ func TestOpenCodeRoutesAccountAcrossHandoffAndReindex(t *testing.T) {
 		t.Fatal("missing reindex command")
 	}
 	for range 2 {
-		if _, err := registry.Call(&registry.Ctx{Store: db, BaseDir: base}, context.Background(), cmd, nil); err != nil {
+		if _, err := registry.Call(&dispatch.Ctx{Store: db, BaseDir: base}, context.Background(), cmd, nil); err != nil {
 			t.Fatal(err)
 		}
 		var count int

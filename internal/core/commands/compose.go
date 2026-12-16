@@ -3,6 +3,7 @@ package commands
 import (
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/composecmd"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
@@ -58,11 +59,11 @@ func composeFlags() []registry.Arg {
 	}
 }
 
-func composeCommands(local func(string) registry.HandlerFunc) []registry.Command {
-	out := make([]registry.Command, 0, len(composecmd.Verbs))
+func composeCommands(local func(string) dispatch.HandlerFunc) []dispatch.Command {
+	out := make([]dispatch.Command, 0, len(composecmd.Verbs))
 	for _, verb := range composecmd.Verbs {
 		spec := composeVerbs[verb]
-		out = append(out, registry.Command{
+		out = append(out, dispatch.Command{
 			Path: "compose." + verb, Summary: spec.summary,
 			Args:  append(append([]registry.Arg{}, spec.args...), composeFlags()...),
 			Local: local(verb),
@@ -71,6 +72,6 @@ func composeCommands(local func(string) registry.HandlerFunc) []registry.Command
 	return out
 }
 
-func composeCLIOnly(*registry.Ctx, registry.Request) (any, error) {
+func composeCLIOnly(*dispatch.Ctx, registry.Request) (any, error) {
 	return nil, api.UserError{Code: "cli_only", Msg: "compose commands run only in the tariboy CLI"}
 }

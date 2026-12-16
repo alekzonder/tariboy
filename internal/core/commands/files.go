@@ -13,6 +13,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/client"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
@@ -70,7 +71,7 @@ func resolveExisting(p string) (string, error) {
 	}
 }
 
-func agentCwdFor(c *registry.Ctx, name string) (string, error) {
+func agentCwdFor(c *dispatch.Ctx, name string) (string, error) {
 	a, err := getAgent(c, name)
 	if err != nil {
 		return "", err
@@ -82,9 +83,9 @@ func agentCwdFor(c *registry.Ctx, name string) (string, error) {
 }
 
 // serverUpload stores operator uploads independently of agents and tasks.
-func serverUpload() registry.Command {
+func serverUpload() dispatch.Command {
 	const maxUpload = 16 << 20
-	return registry.WithResult[FileUploadResult](registry.Command{
+	return registry.WithResult[FileUploadResult](dispatch.Command{
 		Path:    "files.upload",
 		Summary: "Upload a file to the server and return its absolute path",
 		Args: []registry.Arg{
@@ -92,7 +93,7 @@ func serverUpload() registry.Command {
 			{Name: "content", Type: registry.String, Required: true, Help: "base64 file content (at most 16 MiB decoded)"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "PUT", Path: "/api/files", MaxBodyBytes: int64(base64.StdEncoding.EncodedLen(maxUpload)) + 4096},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			encoded := p.String("content")
 			if len(encoded) > base64.StdEncoding.EncodedLen(maxUpload) {
 				return nil, api.UserError{Code: "too_large", Msg: "file exceeds 16 MiB"}
@@ -113,8 +114,8 @@ func serverUpload() registry.Command {
 	})
 }
 
-func agentPull() registry.Command {
-	return registry.WithResult[AgentPullResult](registry.Command{
+func agentPull() dispatch.Command {
+	return registry.WithResult[AgentPullResult](dispatch.Command{
 		Path:    "agent.pull",
 		Summary: "Read a base64 file from an agent's cwd (used by 'cp')",
 		Args: []registry.Arg{
@@ -122,7 +123,7 @@ func agentPull() registry.Command {
 			{Name: "path", Type: registry.String, Required: true, Help: "source path (relative to cwd)"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/agents/{name}/files"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			root, err := agentCwdFor(c, p.String("name"))
 			if err != nil {
 				return nil, err
@@ -141,15 +142,15 @@ func agentPull() registry.Command {
 }
 
 // cp is CLI-local: it reads/writes a local file and calls upload/pull on the daemon.
-func cpCommand() registry.Command {
-	return registry.Command{
+func cpCommand() dispatch.Command {
+	return dispatch.Command{
 		Path:    "cp",
 		Summary: "Upload a file to the server: cp LOCAL_FILE; download: cp AGENT:SRC LOCAL_DST",
 		Args: []registry.Arg{
 			{Name: "src", Type: registry.String, Required: true, Help: "source (local path or AGENT:path)"},
 			{Name: "dst", Type: registry.String, Help: "local destination (downloads only)"},
 		},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			name, remote, local, upload, err := parseCp(p.String("src"), p.String("dst"))
 			if err != nil {
 				return nil, api.UserError{Code: "bad_args", Msg: err.Error()}

@@ -13,6 +13,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/backup"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
@@ -30,7 +31,7 @@ func sha256File(path string) (string, int64, error) {
 	return hex.EncodeToString(h.Sum(nil)), n, nil
 }
 
-func backupOne(c *registry.Ctx, name, out string, opts backup.Options) (BackupArchive, error) {
+func backupOne(c *dispatch.Ctx, name, out string, opts backup.Options) (BackupArchive, error) {
 	if err := os.MkdirAll(filepath.Dir(out), 0o700); err != nil {
 		return BackupArchive{}, err
 	}
@@ -73,8 +74,8 @@ func backupError(err error) error {
 	return api.UserError{Code: "backup_failed", Msg: err.Error()}
 }
 
-func backupCommand() registry.Command {
-	return registry.WithResult[BackupResult](registry.Command{
+func backupCommand() dispatch.Command {
+	return registry.WithResult[BackupResult](dispatch.Command{
 		Path:    "backup",
 		Summary: "Back up an agent (or 'all') to a portable tar.gz",
 		Args: []registry.Arg{
@@ -84,7 +85,7 @@ func backupCommand() registry.Command {
 			{Name: "include-secrets", Flag: "include-secrets", Type: registry.Bool, Help: "include secret values (default masked)"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/backup"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			target := p.String("target")
 			if target == "" {
 				return nil, api.UserError{Code: "missing_target", Msg: "target is required"}
@@ -128,8 +129,8 @@ func backupCommand() registry.Command {
 	})
 }
 
-func restoreCommand() registry.Command {
-	return registry.WithResult[RestoreResult](registry.Command{
+func restoreCommand() dispatch.Command {
+	return registry.WithResult[RestoreResult](dispatch.Command{
 		Path:    "restore",
 		Summary: "Restore an agent from a backup tar.gz (optionally under a new name)",
 		Args: []registry.Arg{
@@ -138,7 +139,7 @@ func restoreCommand() registry.Command {
 			{Name: "force", Flag: "force", Short: "f", Type: registry.Bool, Help: "overwrite an existing agent"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/restore"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			file := p.String("file")
 			if file == "" {
 				return nil, api.UserError{Code: "missing_file", Msg: "file is required"}

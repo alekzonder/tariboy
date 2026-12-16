@@ -17,10 +17,10 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/commands"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/maintenance"
 	"github.com/alekzonder/tariboy/internal/core/paths"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
@@ -111,7 +111,7 @@ func TestModuleDataGoalArchiveStatus(t *testing.T) {
 	goal := moduleInfo("tasks", true, true, modproto.HookAgentExport, modproto.HookAgentImport)
 	goal.Manifest.AgentFields = []string{modproto.AgentFieldCurrentGoalTaskKey}
 	host := &fakeModuleHost{modules: []plugins.ModuleInfo{goal}, answers: map[string]json.RawMessage{"tasks": json.RawMessage(`{}`)}}
-	handler := api.NewServer(commands.BuildRegistry(), &registry.Ctx{
+	handler := api.NewServer(commands.BuildRegistry(), &dispatch.Ctx{
 		Store:           st,
 		BaseDir:         t.TempDir(),
 		AgentReferences: store.NewAgentReferences(st),

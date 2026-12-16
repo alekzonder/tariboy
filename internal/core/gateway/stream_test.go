@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 	"github.com/coder/websocket"
 )
@@ -70,7 +70,7 @@ func (m *echoModule) seen() (http.Header, string) {
 func streamGateway(t *testing.T, mod http.Handler) (*Gateway, *httptest.Server, func()) {
 	t.Helper()
 	sock, stop := unixModule(t, mod)
-	gw := New(registry.New(), NewSocketBackend(func(string) (string, bool) { return sock, true }),
+	gw := New(dispatch.New(), NewSocketBackend(func(string) (string, bool) { return sock, true }),
 		func() string { return testPrincipal }, nil, nil)
 	must(t, gw.Activate(streamManifest()))
 	ts := httptest.NewServer(gw)
@@ -164,7 +164,7 @@ func TestStreamRouteAnswers503WhenTheModuleIsGone(t *testing.T) {
 
 func TestStreamRouteReportsOnlyDeclaredStreamRoutes(t *testing.T) {
 	t.Parallel()
-	gw := New(registry.New(), NewHandlerBackend(func(string) (http.Handler, bool) { return nil, false }),
+	gw := New(dispatch.New(), NewHandlerBackend(func(string) (http.Handler, bool) { return nil, false }),
 		func() string { return testPrincipal }, nil, nil)
 	req := func(method, path string) *http.Request { return httptest.NewRequest(method, path, nil) }
 	if gw.StreamRoute(req("GET", "/api/demo/ws")) {
@@ -201,7 +201,7 @@ func TestStreamRouteReportsOnlyDeclaredStreamRoutes(t *testing.T) {
 // module is deactivated meanwhile.
 func TestServeGuardedUsesOneRouteTable(t *testing.T) {
 	t.Parallel()
-	gw := New(registry.New(), NewHandlerBackend(func(string) (http.Handler, bool) {
+	gw := New(dispatch.New(), NewHandlerBackend(func(string) (http.Handler, bool) {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTeapot) }), true
 	}), func() string { return testPrincipal }, nil, nil)
 	must(t, gw.Activate(streamManifest()))

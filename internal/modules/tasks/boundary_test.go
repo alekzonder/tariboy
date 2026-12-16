@@ -334,7 +334,7 @@ func forbiddenContractDependency(dep string) bool {
 
 func coreDependency(dep string) bool {
 	for _, dir := range []string{
-		"internal/core/daemon", "internal/core/commands", "internal/core/registry", "internal/core/store",
+		"internal/core/daemon", "internal/core/commands", "internal/core/registry", "internal/core/dispatch", "internal/core/store",
 		"internal/cli", "internal/core/client", "internal/core/gateway", "internal/core/paths",
 	} {
 		if dep == dir || strings.HasPrefix(dep, dir+"/") {

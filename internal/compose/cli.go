@@ -11,6 +11,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/client"
 	"github.com/alekzonder/tariboy/internal/core/composecmd"
 	"github.com/alekzonder/tariboy/internal/core/daemonctl"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
@@ -79,8 +80,8 @@ type Options struct {
 var Verbs = composecmd.Verbs
 
 // Local binds one Compose verb to the CLI's socket and streams.
-func Local(verb string) registry.HandlerFunc {
-	return func(c *registry.Ctx, p registry.Request) (any, error) {
+func Local(verb string) dispatch.HandlerFunc {
+	return func(c *dispatch.Ctx, p registry.Request) (any, error) {
 		opts := Options{
 			Verb:    verb,
 			File:    p.String("file"),

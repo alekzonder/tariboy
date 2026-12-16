@@ -14,9 +14,9 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agentapi"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/commands"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/paths"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -113,7 +113,7 @@ func TestModuleRoutesThroughRealSockets(t *testing.T) {
 	pl := buildPlugins(proc, c)
 	stack.push("plugins", pl.host.StopAll)
 	reg := commands.BuildRegistry()
-	srv := api.NewServer(reg, &registry.Ctx{Store: c.st, Log: proc.log, Plugins: pl.host})
+	srv := api.NewServer(reg, &dispatch.Ctx{Store: c.st, Log: proc.log, Plugins: pl.host})
 	pl.modules = buildModules(proc, c, pl, reg, func() string { return "user:customer" }, srv.RouteTaken)
 	srv.SetGateway(pl.modules.gateway)
 	apiSock := filepath.Join(testutil.ShortDir(t), "api.sock")

@@ -9,6 +9,7 @@ import (
 	"net/http"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -28,7 +29,7 @@ var argTypes = map[string]registry.ArgType{
 // commands and groups with the same meaning. The handler of every command is a
 // stub that answers 503 module_unavailable: the HTTP path goes through the
 // gateway and never calls it.
-func RegistryCommands(m plugins.Manifest) ([]registry.Command, []registry.Group, error) {
+func RegistryCommands(m plugins.Manifest) ([]dispatch.Command, []registry.Group, error) {
 	cmds, err := CommandsOf(m.Name, m.API.Commands)
 	if err != nil {
 		return nil, nil, err
@@ -43,8 +44,8 @@ func RegistryCommands(m plugins.Manifest) ([]registry.Command, []registry.Group,
 // CommandsOf converts the commands of module, a bare command list, into
 // registry commands as RegistryCommands does. A client that only builds
 // requests from a module's command definitions (ttasks) uses it.
-func CommandsOf(module string, cmds []modproto.Command) ([]registry.Command, error) {
-	out := make([]registry.Command, 0, len(cmds))
+func CommandsOf(module string, cmds []modproto.Command) ([]dispatch.Command, error) {
+	out := make([]dispatch.Command, 0, len(cmds))
 	for _, c := range cmds {
 		cmd, err := registryCommand(module, c)
 		if err != nil {
@@ -55,19 +56,19 @@ func CommandsOf(module string, cmds []modproto.Command) ([]registry.Command, err
 	return out, nil
 }
 
-func registryCommand(module string, c modproto.Command) (registry.Command, error) {
+func registryCommand(module string, c modproto.Command) (dispatch.Command, error) {
 	args := make([]registry.Arg, 0, len(c.Args))
 	for _, a := range c.Args {
 		t, ok := argTypes[a.Type]
 		if !ok {
-			return registry.Command{}, fmt.Errorf("module %s command %s: argument %s has unknown type %q", module, c.Path, a.Name, a.Type)
+			return dispatch.Command{}, fmt.Errorf("module %s command %s: argument %s has unknown type %q", module, c.Path, a.Name, a.Type)
 		}
 		args = append(args, registry.Arg{
 			Name: a.Name, Flag: a.Flag, Short: a.Short, Type: t, Default: a.Default,
 			Required: a.Required, Repeatable: a.Repeatable, Rest: a.Rest, Help: a.Help, Schema: a.Schema,
 		})
 	}
-	cmd := registry.Command{
+	cmd := dispatch.Command{
 		Path: c.Path, Summary: c.Summary, Help: c.Help, Args: args,
 		ResultSchema: c.ResultSchema, Schemas: c.Schemas, CLIHidden: c.CLIHidden,
 		Module: module, Handler: unavailableHandler(module),
@@ -78,8 +79,8 @@ func registryCommand(module string, c modproto.Command) (registry.Command, error
 	return cmd, nil
 }
 
-func unavailableHandler(module string) registry.HandlerFunc {
-	return func(*registry.Ctx, registry.Request) (any, error) {
+func unavailableHandler(module string) dispatch.HandlerFunc {
+	return func(*dispatch.Ctx, registry.Request) (any, error) {
 		return nil, unavailable(module)
 	}
 }

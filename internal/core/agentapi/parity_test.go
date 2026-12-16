@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/schedule"
@@ -39,15 +40,15 @@ func TestDomainErrorStatusParity(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			reg := registry.New()
-			if err := reg.Register(registry.Command{Path: "parity.fail", Summary: "fail",
+			reg := dispatch.New()
+			if err := reg.Register(dispatch.Command{Path: "parity.fail", Summary: "fail",
 				HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/parity"},
-				Handler: func(*registry.Ctx, registry.Request) (any, error) {
+				Handler: func(*dispatch.Ctx, registry.Request) (any, error) {
 					return nil, tc.err
 				}}); err != nil {
 				t.Fatal(err)
 			}
-			operator := api.NewServer(reg, &registry.Ctx{Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+			operator := api.NewServer(reg, &dispatch.Ctx{Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 			opRec := httptest.NewRecorder()
 			operator.Handler().ServeHTTP(opRec, httptest.NewRequest("POST", "/api/parity", strings.NewReader(`{}`)))
 

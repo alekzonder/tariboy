@@ -14,7 +14,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
-	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 )
 
 // Catches an HTTP command whose result is not a declared component: every
@@ -55,7 +55,7 @@ const updateOpenAPIHint = "go test ./internal/core/commands -run TestOpenAPISnap
 // stores it.
 func servedOpenAPI(t *testing.T) []byte {
 	t.Helper()
-	server := api.NewServer(defaultRegistry(t), &registry.Ctx{Version: openAPISnapshotVersion, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	server := api.NewServer(defaultRegistry(t), &dispatch.Ctx{Version: openAPISnapshotVersion, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	w := httptest.NewRecorder()
 	server.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/api/openapi.json", nil))
 	var envelope struct {
@@ -126,8 +126,8 @@ func TestCommandsDeclareConsistentComponents(t *testing.T) {
 	}
 }
 
-func componentConflicts(commands []registry.Command) string {
-	declared := map[string]registry.Command{}
+func componentConflicts(commands []dispatch.Command) string {
+	declared := map[string]dispatch.Command{}
 	var problems []string
 	for _, c := range commands {
 		for name, schema := range c.Schemas {
@@ -143,13 +143,13 @@ func componentConflicts(commands []registry.Command) string {
 
 func TestComponentConflictsReportsDifferentSchemas(t *testing.T) {
 	t.Parallel()
-	a := registry.Command{Path: "a.get", Schemas: map[string]map[string]any{"Item": {"type": "object"}}}
-	b := registry.Command{Path: "b.get", Schemas: map[string]map[string]any{"Item": {"type": "string"}}}
-	same := registry.Command{Path: "c.get", Schemas: map[string]map[string]any{"Item": {"type": "object"}}}
-	if got := componentConflicts([]registry.Command{a, same}); got != "" {
+	a := dispatch.Command{Path: "a.get", Schemas: map[string]map[string]any{"Item": {"type": "object"}}}
+	b := dispatch.Command{Path: "b.get", Schemas: map[string]map[string]any{"Item": {"type": "string"}}}
+	same := dispatch.Command{Path: "c.get", Schemas: map[string]map[string]any{"Item": {"type": "object"}}}
+	if got := componentConflicts([]dispatch.Command{a, same}); got != "" {
 		t.Errorf("equal schemas reported: %s", got)
 	}
-	if got := componentConflicts([]registry.Command{a, b}); !strings.Contains(got, "component Item: commands a.get and b.get") {
+	if got := componentConflicts([]dispatch.Command{a, b}); !strings.Contains(got, "component Item: commands a.get and b.get") {
 		t.Errorf("conflict = %q", got)
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/registry"
@@ -112,7 +113,7 @@ type commandContract struct {
 	CLIHidden           bool
 }
 
-func comparableCommand(c registry.Command) commandContract {
+func comparableCommand(c dispatch.Command) commandContract {
 	out := commandContract{Path: c.Path, Summary: c.Summary, Help: c.Help, Args: c.Args, ResultSchema: c.ResultSchema,
 		Schemas: c.Schemas, HTTP: c.HTTP, AbsPathArgs: c.AbsPathArgs, HasLocal: c.Local != nil, HasExit: c.ExitCodeFrom != nil,
 		FollowFlag: c.FollowFlag, HasFollow: c.Follow != nil, CLIHidden: c.CLIHidden}
@@ -169,7 +170,7 @@ func TestManifestOpenAPIEqualsTheSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reg := registry.New()
+	reg := dispatch.New()
 	for _, g := range groups {
 		if err := reg.RegisterGroup(g.Path, g.Summary); err != nil {
 			t.Fatal(err)
@@ -180,7 +181,7 @@ func TestManifestOpenAPIEqualsTheSnapshot(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	server := api.NewServer(reg, &registry.Ctx{Version: "snapshot", Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	server := api.NewServer(reg, &dispatch.Ctx{Version: "snapshot", Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	w := httptest.NewRecorder()
 	server.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/api/openapi.json", nil))
 	var served struct {

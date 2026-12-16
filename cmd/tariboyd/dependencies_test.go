@@ -124,21 +124,20 @@ func TestBoundaryEdges(t *testing.T) {
 	const cli = project + "/internal/cli"
 	const kit = project + "/libs/imagekit"
 	g := dependencyGraph{
-		registry:           {core + "/mail"},
-		cli:                {core + "/api", core + "x", core + "/client"},
+		registry:           {project + "/sdk/apischema"},
+		cli:                {core + "/dispatch", registry, core + "x", core + "/client"},
 		core + "/commands": {core + "/client", kit},
 		kit:                {kit + "/archive"},
 		sdk:                {core + "/store"},
 	}
 	want := []string{
-		cli + "\t" + core + "/api\t8",
+		cli + "\t" + core + "/dispatch\t8",
 		core + "/commands\t" + core + "/client\t8",
-		registry + "\t" + core + "/mail\t3",
 	}
 	if got := boundaryEdges(g); !slices.Equal(got, want) {
 		t.Fatalf("edges = %v, want %v", got, want)
 	}
-	g[registry] = []string{core + "/store"}
+	g[cli] = []string{core + "/store"}
 	err := compareEdges(boundaryEdges(g), want)
 	if err == nil || !strings.Contains(err.Error(), "new") || !strings.Contains(err.Error(), "stale") {
 		t.Errorf("replaced import: %v", err)
@@ -160,7 +159,7 @@ func clientPackage(pkg string) bool {
 }
 
 func serverPackage(pkg string) bool {
-	return pkg == project+"/cmd/tariboyd" || inTree(pkg, core) && !clientPackage(pkg)
+	return pkg == project+"/cmd/tariboyd" || inTree(pkg, core) && !clientPackage(pkg) && !inTree(pkg, core+"/registry")
 }
 
 func boundaryEdges(g dependencyGraph) []string {
@@ -170,16 +169,9 @@ func boundaryEdges(g dependencyGraph) []string {
 			continue
 		}
 		for _, to := range imports {
-			var stage string
-			switch {
-			case inTree(from, core+"/registry") && serverPackage(to) && !inTree(to, core+"/registry"):
-				stage = "3"
-			case clientPackage(from) && serverPackage(to), serverPackage(from) && clientPackage(to):
-				stage = "8"
-			default:
-				continue
+			if clientPackage(from) && serverPackage(to) || serverPackage(from) && clientPackage(to) {
+				edges = append(edges, from+"\t"+to+"\t8")
 			}
-			edges = append(edges, from+"\t"+to+"\t"+stage)
 		}
 	}
 	slices.Sort(edges)
@@ -237,7 +229,7 @@ func TestCoreDependencyBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := requireRoots(g, append(append(roots, mains...), sdk, core+"/daemon", core+"/registry")); err != nil {
+	if err := requireRoots(g, append(append(roots, mains...), sdk, core+"/daemon", core+"/registry", core+"/dispatch")); err != nil {
 		t.Fatal(err)
 	}
 

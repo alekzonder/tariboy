@@ -519,7 +519,14 @@ usage error and exit status 2.
 
 ## Command registry
 
-Every operator command of the core is one `registry.Command` in
+`internal/core/registry` owns command descriptions, argument binding, result
+schemas and registration. The context type `C` in `registry.Command[C]` and
+`registry.Registry[C]` lets callers supply the services a handler needs.
+`internal/core/dispatch` specializes both types for `*dispatch.Ctx`, which
+holds the database, mail, lifecycle controls and other execution services.
+The CLI still uses this specialization for local commands.
+
+Every operator command of the core is one `dispatch.Command` in
 `internal/core/commands`. A module's commands come from its manifest and are
 registered through the gateway. The host declares
 [Tasks](/architecture/modules#the-tasks-module),
@@ -580,7 +587,7 @@ module socket and have a separate contract.
   routes and their daemon handlers return `cli_only`.
 - **Results are typed Go structs.** A handler returns a named struct, never
   `map[string]any`, and the command declares it with
-  `registry.WithResult[T](registry.Command{...})`. The helper derives the JSON
+  `registry.WithResult[T](dispatch.Command{...})`. The helper derives the JSON
   Schema of `T` with `github.com/invopop/jsonschema`, adds `T` and every named
   struct it reaches to `Schemas` under its Go type name, and sets
   `ResultSchema` to `{"$ref": "#/components/schemas/T"}`. For a slice of a

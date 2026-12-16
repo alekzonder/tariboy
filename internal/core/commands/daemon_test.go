@@ -9,14 +9,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 )
 
-func ctx(t *testing.T) *registry.Ctx {
+func ctx(t *testing.T) *dispatch.Ctx {
 	t.Helper()
 	s := storetest.Open(t)
-	return &registry.Ctx{
+	return &dispatch.Ctx{
 		Store: s, Version: "v-test", BaseDir: "/base",
 		Log:       slog.New(slog.NewTextHandler(io.Discard, nil)),
 		StartedAt: time.Now().Add(-3 * time.Second),
@@ -24,7 +25,7 @@ func ctx(t *testing.T) *registry.Ctx {
 }
 
 // callAs runs the command at path and returns its result as T.
-func callAs[T any](t *testing.T, c *registry.Ctx, path string, p registry.Params) T {
+func callAs[T any](t *testing.T, c *dispatch.Ctx, path string, p registry.Params) T {
 	t.Helper()
 	reg := BuildRegistry()
 	cmd, ok := reg.Get(path)
@@ -162,7 +163,7 @@ func TestUsageGroupFilterHelpDescribesFunctionalFilter(t *testing.T) {
 func TestDaemonStatusReportsMissingTools(t *testing.T) {
 	// Sequential: sets PATH with t.Setenv.
 	t.Setenv("PATH", t.TempDir())
-	out, err := registry.Call(&registry.Ctx{StartedAt: time.Now()}, context.Background(), daemonStatus(), nil)
+	out, err := registry.Call(&dispatch.Ctx{StartedAt: time.Now()}, context.Background(), daemonStatus(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

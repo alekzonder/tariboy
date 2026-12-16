@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -15,7 +16,7 @@ import (
 // The operator mail commands (mailbox design §4). Every command acts as the
 // principal in as, which defaults to the customer.
 
-func requireMail(c *registry.Ctx) (*mail.Mail, error) {
+func requireMail(c *dispatch.Ctx) (*mail.Mail, error) {
 	if c.Mail == nil {
 		return nil, api.UserError{Status: http.StatusServiceUnavailable, Code: "unavailable", Msg: "mail is not available"}
 	}
@@ -23,7 +24,7 @@ func requireMail(c *registry.Ctx) (*mail.Mail, error) {
 }
 
 // mailAs is the principal a command acts as: the as argument, or the customer.
-func mailAs(c *registry.Ctx, p registry.Request) string {
+func mailAs(c *dispatch.Ctx, p registry.Request) string {
 	if as := p.Trimmed("as"); as != "" {
 		return as
 	}
@@ -39,11 +40,11 @@ var mailAsArg = registry.Arg{Name: "as", Flag: "as", Type: registry.String, Help
 // mailCommand builds one mail command whose handler gets the mail service and
 // the principal it acts as. It serves HTTP only: `tariboy mail` is the tmail
 // client, which calls these routes.
-func mailCommand(path, summary, method, route string, args []registry.Arg, run func(*mail.Mail, string, registry.Request) (any, error)) registry.Command {
-	return registry.Command{
+func mailCommand(path, summary, method, route string, args []registry.Arg, run func(*mail.Mail, string, registry.Request) (any, error)) dispatch.Command {
+	return dispatch.Command{
 		Path: path, Summary: summary, Args: append(args, mailAsArg), CLIHidden: true,
 		HTTP: &registry.HTTPRoute{Method: method, Path: route},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			m, err := requireMail(c)
 			if err != nil {
 				return nil, err
@@ -53,9 +54,9 @@ func mailCommand(path, summary, method, route string, args []registry.Arg, run f
 	}
 }
 
-func mailCommands() []registry.Command {
+func mailCommands() []dispatch.Command {
 	idArg := registry.Arg{Name: "id", Type: registry.String, Required: true, Help: "letter id"}
-	return []registry.Command{
+	return []dispatch.Command{
 		registry.WithResult[mail.MailList](mailCommand("mail.ls", "List one mailbox: inbox, sent or archive", "GET", "/api/mail",
 			[]registry.Arg{
 				{Name: "box", Flag: "box", Type: registry.String, Default: mail.BoxInbox, Help: "inbox, sent or archive"},
@@ -156,12 +157,12 @@ func mailCommands() []registry.Command {
 			func(m *mail.Mail, as string, _ registry.Request) (any, error) {
 				return m.Unread(as)
 			})),
-		registry.WithResult[mail.MailClearResult](registry.Command{
+		registry.WithResult[mail.MailClearResult](dispatch.Command{
 			Path:    "agent.mail.clear",
 			Summary: "Delete the open letters in an agent's inbox",
 			Args:    []registry.Arg{{Name: "name", Type: registry.String, Required: true, Help: "agent name"}},
 			HTTP:    &registry.HTTPRoute{Method: "POST", Path: "/api/agents/{name}/mail/clear"},
-			Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+			Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 				m, err := requireMail(c)
 				if err != nil {
 					return nil, err
@@ -205,8 +206,8 @@ type AgentMailInstantSenders struct {
 // agentMailInstantSenders reads or sets mail_instant_senders. senders sets
 // the list (an empty list refuses every agent), reset clears it to not set,
 // and neither reads it.
-func agentMailInstantSenders() registry.Command {
-	return registry.WithResult[AgentMailInstantSenders](registry.Command{
+func agentMailInstantSenders() dispatch.Command {
+	return registry.WithResult[AgentMailInstantSenders](dispatch.Command{
 		Path:    "agent.messages.instant-senders",
 		Summary: "Set the agents that may send an agent instant letters",
 		Args: []registry.Arg{
@@ -215,7 +216,7 @@ func agentMailInstantSenders() registry.Command {
 			{Name: "reset", Flag: "reset", Type: registry.Bool, Help: "clear the list: the lead of the agent's group may send"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/agents/{name}/messages/instant-senders"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			a, err := getAgent(c, p.String("name"))
 			if err != nil {
 				return nil, err
@@ -242,7 +243,7 @@ func agentMailInstantSenders() registry.Command {
 
 // instantSenders validates a mail_instant_senders list: each value is an
 // existing agent:<name>; empty values are dropped.
-func instantSenders(c *registry.Ctx, values []string) ([]string, error) {
+func instantSenders(c *dispatch.Ctx, values []string) ([]string, error) {
 	out := []string{}
 	for _, v := range values {
 		v = strings.TrimSpace(v)

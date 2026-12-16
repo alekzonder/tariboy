@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	"github.com/alekzonder/tariboy/internal/core/mail/storedir"
 	"github.com/alekzonder/tariboy/internal/core/registry"
@@ -41,12 +42,12 @@ type mailFixtureIDs struct {
 // mailFixture stores agents worker and other and the customer's mail: an open
 // request with a deadline and data, a notice, a task question, a letter to
 // worker and a dead letter in worker's inbox.
-func mailFixture(t *testing.T) (*registry.Ctx, mailFixtureIDs) {
+func mailFixture(t *testing.T) (*dispatch.Ctx, mailFixtureIDs) {
 	t.Helper()
 	s := storetest.Open(t)
 	m := mail.New(s, steppingClock(), storedir.New(s, "customer"))
 	m.SetKindRules(manifestKindRules(tasksmodule.ProcessManifest("0.0.0").Mail.Kinds))
-	c := &registry.Ctx{Store: s, Mail: m, Operator: "customer"}
+	c := &dispatch.Ctx{Store: s, Mail: m, Operator: "customer"}
 	as := agent.NewStore(s)
 	for _, name := range []string{"worker", "other"} {
 		if err := as.Create(agent.Agent{Name: name, ImageRef: "basic:latest"}); err != nil {
@@ -158,7 +159,7 @@ func init() { typedCallSets["mail"] = mailTypedCalls }
 
 // mailTypedCalls drives every typed mail operation over HTTP against the mail
 // fixture.
-func mailTypedCalls(t *testing.T) (*registry.Ctx, []typedCall) {
+func mailTypedCalls(t *testing.T) (*dispatch.Ctx, []typedCall) {
 	c, ids := mailFixture(t)
 	return c, []typedCall{
 		{"GET", "/api/mail", "/api/mail", nil},

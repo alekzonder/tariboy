@@ -8,8 +8,8 @@ import (
 	"strings"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/operations"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -20,7 +20,7 @@ const autoBuildInitiator = "auto"
 
 // buildStoreImage keeps the selected source and its catalog lock through
 // publication. Inherited prompt paths can still point into a HEAD export.
-func buildStoreImage(ctx context.Context, c *registry.Ctx, params imageBuildParams, automatic bool, log *operations.Log) (ImageBuildResult, error) {
+func buildStoreImage(ctx context.Context, c *dispatch.Ctx, params imageBuildParams, automatic bool, log *operations.Log) (ImageBuildResult, error) {
 	if c.StoreSources == nil {
 		return ImageBuildResult{}, errStoresUnavailable
 	}

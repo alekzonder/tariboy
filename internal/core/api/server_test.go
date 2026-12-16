@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/events"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/testutil"
@@ -23,25 +24,25 @@ import (
 
 func testServer(t *testing.T) (*Server, *http.Client) {
 	t.Helper()
-	reg := registry.New()
-	reg.Register(registry.Command{
+	reg := dispatch.New()
+	reg.Register(dispatch.Command{
 		Path: "daemon.status", Summary: "status",
 		HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/daemon/status"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			return map[string]any{"version": c.Version}, nil
 		},
 	})
-	reg.Register(registry.Command{
+	reg.Register(dispatch.Command{
 		Path: "wild", Summary: "wildcard capture",
 		HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/wild/{ref}/files/{path...}"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			return map[string]any{"ref": p.Params["ref"], "path": p.Params["path"]}, nil
 		},
 	})
-	reg.Register(registry.Command{
+	reg.Register(dispatch.Command{
 		Path: "echo", Summary: "echo",
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/echo"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			if p.Params["boom"] == true {
 				return nil, UserError{Code: "boom", Msg: "boom requested"}
 			}
@@ -51,7 +52,7 @@ func testServer(t *testing.T) (*Server, *http.Client) {
 			return p.Params, nil
 		},
 	})
-	cctx := &registry.Ctx{Version: "test", Log: slog.New(slog.NewTextHandler(io.Discard, nil)), StartedAt: time.Now()}
+	cctx := &dispatch.Ctx{Version: "test", Log: slog.New(slog.NewTextHandler(io.Discard, nil)), StartedAt: time.Now()}
 	srv := NewServer(reg, cctx)
 
 	sock := filepath.Join(t.TempDir(), "d.sock")
@@ -149,18 +150,18 @@ func TestPostParamsAndErrors(t *testing.T) {
 
 func TestDispatchBindsDeclaredArguments(t *testing.T) {
 	t.Parallel()
-	reg := registry.New()
+	reg := dispatch.New()
 	called := false
-	reg.Register(registry.Command{
+	reg.Register(dispatch.Command{
 		Path: "typed", Summary: "typed",
 		Args: []registry.Arg{{Name: "name", Type: registry.String, Required: true}, {Name: "limit", Type: registry.Int}},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/typed"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			called = true
 			return map[string]any{"limit": p.Int("limit")}, nil
 		},
 	})
-	srv := NewServer(reg, &registry.Ctx{Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	srv := NewServer(reg, &dispatch.Ctx{Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	for body, want := range map[string]string{`{}`: "missing_param", `{"name":"a","limit":"abc"}`: "invalid_param"} {
 		rr := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rr, httptest.NewRequest("POST", "/api/typed", strings.NewReader(body)))
@@ -194,7 +195,7 @@ func TestUnknownRoute(t *testing.T) {
 func TestRawFileUploadStreamsAboveFormerLimit(t *testing.T) {
 	t.Parallel()
 	base := t.TempDir()
-	srv := NewServer(registry.New(), &registry.Ctx{BaseDir: base, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	srv := NewServer(dispatch.New(), &dispatch.Ctx{BaseDir: base, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	body := bytes.NewReader(make([]byte, 17<<20))
 	req := httptest.NewRequest(http.MethodPut, "/api/files/raw?name=large.bin", body)
 	rr := httptest.NewRecorder()
@@ -222,7 +223,7 @@ func TestRawFileUploadStreamsAboveFormerLimit(t *testing.T) {
 func TestRawFileUploadRejectsDeclaredOversizeBeforeReading(t *testing.T) {
 	t.Parallel()
 	base := t.TempDir()
-	srv := NewServer(registry.New(), &registry.Ctx{BaseDir: base, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	srv := NewServer(dispatch.New(), &dispatch.Ctx{BaseDir: base, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	body := strings.NewReader("unread")
 	req := httptest.NewRequest(http.MethodPut, "/api/files/raw?name=large.bin", body)
 	req.ContentLength = 1<<30 + 1
@@ -274,15 +275,15 @@ type openAPITypedResult struct {
 // generated spec as a component and a 200 response reference.
 func TestOpenAPIIncludesTypedResultComponent(t *testing.T) {
 	t.Parallel()
-	reg := registry.New()
-	if err := reg.Register(registry.WithResult[openAPITypedResult](registry.Command{
+	reg := dispatch.New()
+	if err := reg.Register(registry.WithResult[openAPITypedResult](dispatch.Command{
 		Path: "typed.get", Summary: "typed",
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/typed"},
-		Handler: func(*registry.Ctx, registry.Request) (any, error) { return openAPITypedResult{}, nil },
+		Handler: func(*dispatch.Ctx, registry.Request) (any, error) { return openAPITypedResult{}, nil },
 	})); err != nil {
 		t.Fatal(err)
 	}
-	srv := NewServer(reg, &registry.Ctx{Version: "test", Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	srv := NewServer(reg, &dispatch.Ctx{Version: "test", Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	w := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/api/openapi.json", nil))
 	var body struct {
@@ -320,15 +321,15 @@ func TestOpenAPIRepeatableArgIsArray(t *testing.T) {
 
 func TestDispatchMergesPathValue(t *testing.T) {
 	t.Parallel()
-	reg := registry.New()
-	reg.Register(registry.Command{
+	reg := dispatch.New()
+	reg.Register(dispatch.Command{
 		Path: "agent.status", Summary: "s",
 		HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/agents/{name}/status"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			return map[string]any{"name": p.Params["name"]}, nil
 		},
 	})
-	cctx := &registry.Ctx{Version: "t", Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	cctx := &dispatch.Ctx{Version: "t", Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	srv := NewServer(reg, cctx)
 	rr := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/api/agents/smoke/status", nil))
@@ -348,8 +349,8 @@ func TestSSEStream(t *testing.T) {
 	// Unbuffered: the second send returns only once the handler loop has
 	// received it, that is after it wrote and flushed the first event.
 	src := &fakeEventSource{ch: make(chan events.Event)}
-	reg := registry.New()
-	cctx := &registry.Ctx{Version: "t", Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	reg := dispatch.New()
+	cctx := &dispatch.Ctx{Version: "t", Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	srv := NewServer(reg, cctx)
 	srv.SetEventSource(src)
 
@@ -372,8 +373,8 @@ func TestSSEStream(t *testing.T) {
 func TestAccessLogRecordsStatus(t *testing.T) {
 	t.Parallel()
 	var buf bytes.Buffer
-	reg := registry.New()
-	cctx := &registry.Ctx{Version: "t", Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	reg := dispatch.New()
+	cctx := &dispatch.Ctx{Version: "t", Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	srv := NewServer(reg, cctx)
 	srv.SetAccessLog(slog.New(slog.NewTextHandler(&buf, nil)))
 
@@ -390,8 +391,8 @@ func TestAccessLogRecordsStatus(t *testing.T) {
 // path providers reconcile from at startup) regressed exactly this way.
 func TestPluginRoutesMounted(t *testing.T) {
 	t.Parallel()
-	reg := registry.New()
-	cctx := &registry.Ctx{Version: "t", Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	reg := dispatch.New()
+	cctx := &dispatch.Ctx{Version: "t", Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	srv := NewServer(reg, cctx)
 	var seen []string
 	srv.SetPluginAPI(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -418,8 +419,8 @@ func TestPluginRoutesMounted(t *testing.T) {
 // below it; before it is installed the prefix answers the plain JSON 404.
 func TestModuleAPIMounted(t *testing.T) {
 	t.Parallel()
-	cctx := &registry.Ctx{Version: "t", Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	srv := NewServer(registry.New(), cctx)
+	cctx := &dispatch.Ctx{Version: "t", Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	srv := NewServer(dispatch.New(), cctx)
 	rr := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/api/module/v1/agents", nil))
 	if rr.Code != http.StatusNotFound {

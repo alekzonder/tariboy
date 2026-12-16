@@ -11,6 +11,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
@@ -21,16 +22,16 @@ func TestAccessLogSplitsRequestsFromApplicationLog(t *testing.T) {
 }
 
 func testAccessLogSplitsRequestsFromApplicationLog(t *testing.T) {
-	reg := registry.New()
-	_ = reg.Register(registry.Command{
+	reg := dispatch.New()
+	_ = reg.Register(dispatch.Command{
 		Path: "fast", Summary: "fast",
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/fast"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) { return 1, nil },
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) { return 1, nil },
 	})
-	_ = reg.Register(registry.Command{
+	_ = reg.Register(dispatch.Command{
 		Path: "slow", Summary: "slow",
 		HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/slow"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			// Advances the synctest bubble's fake clock past slowRequest; no real wait.
 			time.Sleep(30 * time.Millisecond)
 			return 1, nil
@@ -41,7 +42,7 @@ func testAccessLogSplitsRequestsFromApplicationLog(t *testing.T) {
 	defer func() { slowRequest = old }()
 
 	var app, access bytes.Buffer
-	srv := NewServer(reg, &registry.Ctx{Version: "test", Log: slog.New(slog.NewTextHandler(&app, nil))})
+	srv := NewServer(reg, &dispatch.Ctx{Version: "test", Log: slog.New(slog.NewTextHandler(&app, nil))})
 	srv.SetAccessLog(slog.New(slog.NewTextHandler(&access, nil)))
 	h := srv.Handler()
 	for _, path := range []string{"/api/fast", "/api/slow", "/api/missing"} {
@@ -76,7 +77,7 @@ func testAccessLogAllowsLongPollItsWait(t *testing.T) {
 	defer func() { slowRequest = old }()
 
 	var app bytes.Buffer
-	srv := NewServer(registry.New(), &registry.Ctx{Version: "test", Log: slog.New(slog.NewTextHandler(&app, nil))})
+	srv := NewServer(dispatch.New(), &dispatch.Ctx{Version: "test", Log: slog.New(slog.NewTextHandler(&app, nil))})
 	h := srv.accessLog(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		d, _ := time.ParseDuration(r.URL.Query().Get("sleep"))
 		// Advances the synctest bubble's fake clock; no real wait.
@@ -140,7 +141,7 @@ func TestOperationAccessLog(t *testing.T) {
 			{"POST", path + "/1/finish", 200, true},
 		} {
 			var app, access bytes.Buffer
-			srv := NewServer(registry.New(), &registry.Ctx{Log: slog.New(slog.NewTextHandler(&app, nil))})
+			srv := NewServer(dispatch.New(), &dispatch.Ctx{Log: slog.New(slog.NewTextHandler(&app, nil))})
 			srv.SetAccessLog(slog.New(slog.NewTextHandler(&access, nil)))
 			h := srv.accessLog(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				time.Sleep(time.Second) // Advance the fake clock past slowRequest.

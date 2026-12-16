@@ -6,14 +6,14 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
 	"github.com/alekzonder/tariboy/internal/core/audit"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/paths"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
 func TestEventsSinceCursor(t *testing.T) {
 	t.Parallel()
 	base := t.TempDir()
-	c := &registry.Ctx{BaseDir: base}
+	c := &dispatch.Ctx{BaseDir: base}
 	path := agentdir.New(paths.New(base).AgentsDir(), "m").AuditLog()
 	l := audit.Open(path, func() time.Time { return time.Unix(0, 0).UTC() })
 	l.Record("iteration_started", "system", "m-1", nil)                                            // seq 1
@@ -45,7 +45,7 @@ func TestEventsSinceCursor(t *testing.T) {
 func TestEventsIterationAndBefore(t *testing.T) {
 	t.Parallel()
 	base := t.TempDir()
-	c := &registry.Ctx{BaseDir: base}
+	c := &dispatch.Ctx{BaseDir: base}
 	path := agentdir.New(paths.New(base).AgentsDir(), "m").AuditLog()
 	l := audit.Open(path, func() time.Time { return time.Unix(0, 0).UTC() })
 	l.Record("iteration_started", "system", "m-1", nil)                       // 1
@@ -72,7 +72,7 @@ func TestEventsIterationAndBefore(t *testing.T) {
 func TestFilteredEventsAndDistinctTypes(t *testing.T) {
 	t.Parallel()
 	base := t.TempDir()
-	c := &registry.Ctx{BaseDir: base}
+	c := &dispatch.Ctx{BaseDir: base}
 	path := agentdir.New(paths.New(base).AgentsDir(), "m").AuditLog()
 	l := audit.Open(path, func() time.Time { return time.Unix(0, 0).UTC() })
 	l.Record("iteration_started", "system", "m-1", nil)                          // 1

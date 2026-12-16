@@ -8,6 +8,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
 	"github.com/alekzonder/tariboy/internal/core/aiproxy"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 )
@@ -39,7 +40,7 @@ func TestReindexPreservesGroupSnapshotAndLeavesLegacyRowsUngrouped(t *testing.T)
 		t.Fatal(err)
 	}
 
-	if _, err := registry.Call(&registry.Ctx{Store: st, BaseDir: base}, context.Background(), daemonReindex(), nil); err != nil {
+	if _, err := registry.Call(&dispatch.Ctx{Store: st, BaseDir: base}, context.Background(), daemonReindex(), nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -82,7 +83,7 @@ func TestReindexRestoresRecordedUsage(t *testing.T) {
 		t.Fatalf("ingested = %+v", ingested)
 	}
 
-	if _, err := registry.Call(&registry.Ctx{Store: st, BaseDir: base}, context.Background(), daemonReindex(), nil); err != nil {
+	if _, err := registry.Call(&dispatch.Ctx{Store: st, BaseDir: base}, context.Background(), daemonReindex(), nil); err != nil {
 		t.Fatal(err)
 	}
 	var provider string

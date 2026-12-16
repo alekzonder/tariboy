@@ -7,9 +7,9 @@ import (
 	"strings"
 
 	"github.com/alekzonder/tariboy/internal/core/client"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
 	"github.com/alekzonder/tariboy/internal/core/paths"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/sdk/modkit"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -33,7 +33,7 @@ func (ModuleHost) Commands(module string, commands []modproto.Command, roots map
 	if err != nil {
 		return nil, err
 	}
-	set := &moduleCommands{Registry: registry.New()}
+	set := &moduleCommands{Registry: dispatch.New()}
 	groups := map[string]bool{}
 	for i, command := range converted {
 		command.Path = strings.TrimPrefix(command.Path, module+".")
@@ -62,7 +62,7 @@ func (ModuleHost) Commands(module string, commands []modproto.Command, roots map
 }
 
 type moduleCommands struct {
-	*registry.Registry
+	*dispatch.Registry
 	commands []modproto.Command
 }
 

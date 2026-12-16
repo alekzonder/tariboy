@@ -11,6 +11,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
 	"github.com/alekzonder/tariboy/internal/core/aiproxy"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/maintenance"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/retention"
@@ -32,7 +33,7 @@ var daemonFixedNow = time.Date(2026, 7, 14, 10, 0, 0, 0, time.UTC)
 // clock, the retention API, agents bot and old (old has three finished
 // iterations), and one proxy transcript entry to reindex. The PATH holds only
 // bash, so daemon.status reports the same missing tools on every host.
-func daemonFixture(t *testing.T) *registry.Ctx {
+func daemonFixture(t *testing.T) *dispatch.Ctx {
 	t.Helper()
 	bash, err := exec.LookPath("bash")
 	if err != nil {
@@ -91,7 +92,7 @@ func TestDaemonResponsesMatchGolden(t *testing.T) {
 	out := t.TempDir()
 	type call struct {
 		label, path string
-		c           *registry.Ctx
+		c           *dispatch.Ctx
 		params      registry.Params
 	}
 	calls := []call{
@@ -142,7 +143,7 @@ func init() {
 // daemonTypedCalls covers every typed daemon, maintenance, retention, backup
 // and restore operation, with a maintenance view before and after a run and
 // a retention view of the default and of an agent.
-func daemonTypedCalls(t *testing.T) (*registry.Ctx, []typedCall) {
+func daemonTypedCalls(t *testing.T) (*dispatch.Ctx, []typedCall) {
 	c := daemonFixture(t)
 	out := filepath.Join(c.BaseDir, "out")
 	return c, []typedCall{
@@ -170,7 +171,7 @@ func daemonTypedCalls(t *testing.T) (*registry.Ctx, []typedCall) {
 }
 
 // daemonEmptyTypedCalls covers the null lists of a daemon without agents.
-func daemonEmptyTypedCalls(t *testing.T) (*registry.Ctx, []typedCall) {
+func daemonEmptyTypedCalls(t *testing.T) (*dispatch.Ctx, []typedCall) {
 	c, as, _ := ctxWithStore(t)
 	pol := retention.NewStore(c.Store)
 	c.Retention = &retention.RetentionAPI{Policies: pol, Pruner: retention.NewPruner(c.Store, as, pol, agentsDir(c), nil, nil)}

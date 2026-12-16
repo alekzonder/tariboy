@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
@@ -15,13 +16,13 @@ import (
 // it owns the SPA, the daemon owns the API.
 func TestNonAPIPathsReturnJSON404(t *testing.T) {
 	t.Parallel()
-	reg := registry.New()
-	_ = reg.Register(registry.Command{
+	reg := dispatch.New()
+	_ = reg.Register(dispatch.Command{
 		Path: "daemon.status", Summary: "status",
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/daemon/status"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) { return map[string]any{"ok": 1}, nil },
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) { return map[string]any{"ok": 1}, nil },
 	})
-	srv := NewServer(reg, &registry.Ctx{Version: "test", Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	srv := NewServer(reg, &dispatch.Ctx{Version: "test", Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	h := srv.Handler()
 
 	for _, path := range []string{"/", "/agent/foo", "/index.html", "/assets/app.js"} {

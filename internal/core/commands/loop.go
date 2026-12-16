@@ -6,6 +6,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/schedule"
 	"github.com/alekzonder/tariboy/internal/core/store"
@@ -13,7 +14,7 @@ import (
 
 // loopIntSetting builds the command of one integer loop setting; each field
 // has its own result type because its key differs.
-func loopIntSetting(path, field string) registry.Command {
+func loopIntSetting(path, field string) dispatch.Command {
 	switch field {
 	case "interval":
 		return loopIntCommand(path, field, func(name string, v int) LoopIntervalResult { return LoopIntervalResult{Name: name, IntervalS: v} })
@@ -35,8 +36,8 @@ func loopIntSetting(path, field string) registry.Command {
 	panic("unknown loop setting " + field)
 }
 
-func loopIntCommand[T any](path, field string, result func(name string, value int) T) registry.Command {
-	return registry.WithResult[T](registry.Command{
+func loopIntCommand[T any](path, field string, result func(name string, value int) T) dispatch.Command {
+	return registry.WithResult[T](dispatch.Command{
 		Path:    path,
 		Summary: "Get or set loop " + field + " (seconds); omit value to read",
 		Args: []registry.Arg{
@@ -44,7 +45,7 @@ func loopIntCommand[T any](path, field string, result func(name string, value in
 			{Name: "value", Type: registry.Int, Help: "new value (omit to read)"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/agents/{name}/loop/" + field},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			a, err := getAgent(c, p.String("name"))
 			if err != nil {
 				return nil, err
@@ -62,7 +63,7 @@ func loopIntCommand[T any](path, field string, result func(name string, value in
 				if err := agentStore(c).Update(a); err != nil {
 					return nil, err
 				}
-				if control, ok := c.Control.(registry.LoopConfigControl); ok {
+				if control, ok := c.Control.(dispatch.LoopConfigControl); ok {
 					control.RefreshLoopConfig(a.Name)
 				}
 			}
@@ -73,7 +74,7 @@ func loopIntCommand[T any](path, field string, result func(name string, value in
 
 // loopStrSetting builds the command of one policy loop setting; each field
 // has its own result type because its key differs.
-func loopStrSetting(path, field string, allowed []string) registry.Command {
+func loopStrSetting(path, field string, allowed []string) dispatch.Command {
 	switch field {
 	case "on-timeout":
 		return loopStrCommand(path, field, allowed, func(name, v string) LoopOnTimeoutResult { return LoopOnTimeoutResult{Name: name, OnTimeout: v} })
@@ -83,8 +84,8 @@ func loopStrSetting(path, field string, allowed []string) registry.Command {
 	panic("unknown loop setting " + field)
 }
 
-func loopStrCommand[T any](path, field string, allowed []string, result func(name, value string) T) registry.Command {
-	return registry.WithResult[T](registry.Command{
+func loopStrCommand[T any](path, field string, allowed []string, result func(name, value string) T) dispatch.Command {
+	return registry.WithResult[T](dispatch.Command{
 		Path:    path,
 		Summary: "Get or set loop " + field + " policy; omit value to read",
 		Args: []registry.Arg{
@@ -92,7 +93,7 @@ func loopStrCommand[T any](path, field string, allowed []string, result func(nam
 			{Name: "value", Type: registry.String, Help: "new value (omit to read)"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/agents/{name}/loop/" + field},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			a, err := getAgent(c, p.String("name"))
 			if err != nil {
 				return nil, err
@@ -105,7 +106,7 @@ func loopStrCommand[T any](path, field string, allowed []string, result func(nam
 				if err := agentStore(c).Update(a); err != nil {
 					return nil, err
 				}
-				if control, ok := c.Control.(registry.LoopConfigControl); ok {
+				if control, ok := c.Control.(dispatch.LoopConfigControl); ok {
 					control.RefreshLoopConfig(a.Name)
 				}
 			}
@@ -114,8 +115,8 @@ func loopStrCommand[T any](path, field string, allowed []string, result func(nam
 	})
 }
 
-func loopSchedule() registry.Command {
-	return registry.WithResult[LoopScheduleResult](registry.Command{
+func loopSchedule() dispatch.Command {
+	return registry.WithResult[LoopScheduleResult](dispatch.Command{
 		Path:    "loop.schedule",
 		Summary: "Get, set or clear the loop schedule (RFC 5545 RRULE, whole minutes); omit value to read",
 		Args: []registry.Arg{
@@ -124,7 +125,7 @@ func loopSchedule() registry.Command {
 			{Name: "clear", Flag: "clear", Type: registry.Bool, Help: "remove the schedule"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/agents/{name}/loop/schedule"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			a, err := getAgent(c, p.String("name"))
 			if err != nil {
 				return nil, err
@@ -144,7 +145,7 @@ func loopSchedule() registry.Command {
 					return nil, err
 				}
 				a.ScheduleRRule = rule
-				if control, ok := c.Control.(registry.LoopConfigControl); ok {
+				if control, ok := c.Control.(dispatch.LoopConfigControl); ok {
 					control.RefreshLoopConfig(a.Name)
 				}
 			}
@@ -163,13 +164,13 @@ func scheduleNextAt(a agent.Agent) string {
 	return store.FormatTime(next)
 }
 
-func userPromptGet() registry.Command {
-	return registry.WithResult[AgentUserPromptResult](registry.Command{
+func userPromptGet() dispatch.Command {
+	return registry.WithResult[AgentUserPromptResult](dispatch.Command{
 		Path:    "user-prompt.get",
 		Summary: "Read the agent's standing user-prompt",
 		Args:    []registry.Arg{{Name: "name", Type: registry.String, Required: true, Help: "agent name"}},
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/agents/{name}/user-prompt"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			a, err := getAgent(c, p.String("name"))
 			if err != nil {
 				return nil, err
@@ -179,8 +180,8 @@ func userPromptGet() registry.Command {
 	})
 }
 
-func userPromptSet() registry.Command {
-	return registry.WithResult[AgentSavedResult](registry.Command{
+func userPromptSet() dispatch.Command {
+	return registry.WithResult[AgentSavedResult](dispatch.Command{
 		Path:    "user-prompt.set",
 		Summary: "Set the agent's standing user-prompt",
 		Args: []registry.Arg{
@@ -188,7 +189,7 @@ func userPromptSet() registry.Command {
 			{Name: "text", Type: registry.String, Required: true, Help: "prompt text"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/agents/{name}/user-prompt"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			a, err := getAgent(c, p.String("name"))
 			if err != nil {
 				return nil, err
@@ -202,8 +203,8 @@ func userPromptSet() registry.Command {
 	})
 }
 
-func agentExec() registry.Command {
-	return registry.WithResult[AgentExecResult](registry.Command{
+func agentExec() dispatch.Command {
+	return registry.WithResult[AgentExecResult](dispatch.Command{
 		Path:    "agent.exec",
 		Summary: "Run a manual iteration now, with an optional one-shot prompt",
 		Args: []registry.Arg{
@@ -211,7 +212,7 @@ func agentExec() registry.Command {
 			{Name: "prompt", Type: registry.String, Help: "one-shot prompt (optional)"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/agents/{name}/exec"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			note, err := c.Control.Exec(p.String("name"), p.String("prompt"))
 			if err != nil {
 				return nil, api.UserError{Code: "exec_failed", Msg: err.Error()}

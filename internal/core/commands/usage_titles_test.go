@@ -12,6 +12,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/aiproxy"
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
@@ -20,10 +21,10 @@ import (
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
-func wireUsageTitles(t *testing.T, c *registry.Ctx, titles taskproto.TaskTitles) {
+func wireUsageTitles(t *testing.T, c *dispatch.Ctx, titles taskproto.TaskTitles) {
 	t.Helper()
 	m := tasksmodule.New(tasksmodule.Config{Version: version.Version, Titles: titles})
-	gw := tasksModuleGateway(t, registry.New(), tasksModuleManifest(t, m.FullManifest()), m.Handler())
+	gw := tasksModuleGateway(t, dispatch.New(), tasksModuleManifest(t, m.FullManifest()), m.Handler())
 	c.TaskServices = taskproto.Services{Call: gw.CallService}
 }
 
@@ -143,7 +144,7 @@ func TestAgentUsageTitlesSkipOtherGroupsAndEmptyKeys(t *testing.T) {
 
 func TestTaskTitlesRouteRejectsOversizedBatch(t *testing.T) {
 	t.Parallel()
-	c := &registry.Ctx{}
+	c := &dispatch.Ctx{}
 	wireUsageTitles(t, c, &tasks.Service{})
 	_, err := c.TaskServices.TaskTitles(t.Context(), taskproto.TaskTitlesRequest{Agent: "alice", Keys: make([]string, 501)})
 	if status, code, _, _, ok := api.ErrorResponse(err); !ok || status != http.StatusBadRequest || code != "bad_request" {

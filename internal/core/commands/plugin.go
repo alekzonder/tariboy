@@ -5,11 +5,12 @@ import (
 	"errors"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
-func requirePlugins(c *registry.Ctx) (registry.PluginControl, error) {
+func requirePlugins(c *dispatch.Ctx) (dispatch.PluginControl, error) {
 	if c.Plugins == nil {
 		return nil, api.UserError{Code: "no_plugin_host", Msg: "plugin host is not available"}
 	}
@@ -25,7 +26,7 @@ type embeddedRefuser interface {
 // checkNamedPlugin checks the name a lifecycle command acts on: an invalid
 // name is 400 bad_name, and a module the daemon serves in its own process is
 // 409 module_embedded, before any precondition of the command itself.
-func checkNamedPlugin(pc registry.PluginControl, name string) error {
+func checkNamedPlugin(pc dispatch.PluginControl, name string) error {
 	if err := checkPluginName(name); err != nil {
 		return err
 	}
@@ -45,15 +46,15 @@ func checkPluginName(name string) error {
 	return nil
 }
 
-func pluginInstall() registry.Command {
-	return registry.WithResult[PluginInstallResult](registry.Command{
+func pluginInstall() dispatch.Command {
+	return registry.WithResult[PluginInstallResult](dispatch.Command{
 		Path:    "plugin.install",
 		Summary: "Install and start a plugin from a directory with plugin.json",
 		Args: []registry.Arg{
 			{Name: "path", Type: registry.String, Required: true, Help: "path to the plugin dir (daemon-accessible)"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/plugins"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			pc, err := requirePlugins(c)
 			if err != nil {
 				return nil, err
@@ -77,12 +78,12 @@ func pluginInstall() registry.Command {
 	})
 }
 
-func pluginLs() registry.Command {
-	return registry.WithResult[PluginList](registry.Command{
+func pluginLs() dispatch.Command {
+	return registry.WithResult[PluginList](dispatch.Command{
 		Path:    "plugin.ls",
 		Summary: "List installed plugins (name/version/types/state/health)",
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/plugins"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			pc, err := requirePlugins(c)
 			if err != nil {
 				return nil, err
@@ -104,12 +105,12 @@ type pluginContributionsControl interface {
 	Contributions() ([]plugins.Contribution, error)
 }
 
-func pluginContributions() registry.Command {
-	return registry.WithResult[PluginContributionList](registry.Command{
+func pluginContributions() dispatch.Command {
+	return registry.WithResult[PluginContributionList](dispatch.Command{
 		Path:    "plugin.contributions",
 		Summary: "List enabled plugin CLI and settings contributions",
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/plugin-contributions"},
-		Handler: func(c *registry.Ctx, _ registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, _ registry.Request) (any, error) {
 			pc, err := requirePlugins(c)
 			if err != nil {
 				return nil, err
@@ -127,13 +128,13 @@ func pluginContributions() registry.Command {
 	})
 }
 
-func pluginInspect() registry.Command {
-	return registry.WithResult[PluginView](registry.Command{
+func pluginInspect() dispatch.Command {
+	return registry.WithResult[PluginView](dispatch.Command{
 		Path:    "plugin.inspect",
 		Summary: "Show one plugin's manifest, state and socket",
 		Args:    []registry.Arg{{Name: "name", Type: registry.String, Required: true, Help: "plugin name"}},
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/plugins/{name}"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			pc, err := requirePlugins(c)
 			if err != nil {
 				return nil, err
@@ -154,8 +155,8 @@ func pluginInspect() registry.Command {
 	})
 }
 
-func pluginRm() registry.Command {
-	return registry.WithResult[PluginRemoved](registry.Command{
+func pluginRm() dispatch.Command {
+	return registry.WithResult[PluginRemoved](dispatch.Command{
 		Path:    "plugin.rm",
 		Summary: "Stop and remove a plugin",
 		Args: []registry.Arg{
@@ -163,7 +164,7 @@ func pluginRm() registry.Command {
 			{Name: "force", Flag: "force", Short: "f", Type: registry.Bool, Help: "stop and remove even if running"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "DELETE", Path: "/api/plugins/{name}"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			pc, err := requirePlugins(c)
 			if err != nil {
 				return nil, err
@@ -183,13 +184,13 @@ func pluginRm() registry.Command {
 	})
 }
 
-func pluginRestart() registry.Command {
-	return registry.WithResult[PluginRestarted](registry.Command{
+func pluginRestart() dispatch.Command {
+	return registry.WithResult[PluginRestarted](dispatch.Command{
 		Path:    "plugin.restart",
 		Summary: "Restart a single plugin in place (stop + start) without touching others",
 		Args:    []registry.Arg{{Name: "name", Type: registry.String, Required: true, Help: "plugin name"}},
 		HTTP:    &registry.HTTPRoute{Method: "POST", Path: "/api/plugins/{name}/restart"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			pc, err := requirePlugins(c)
 			if err != nil {
 				return nil, err
@@ -209,25 +210,25 @@ func pluginRestart() registry.Command {
 	})
 }
 
-func pluginEnable() registry.Command {
+func pluginEnable() dispatch.Command {
 	return pluginToggle("plugin.enable", "Enable a plugin and start it; the state survives a daemon restart",
-		"/api/plugins/{name}/enable", "enable_failed", registry.PluginControl.Enable)
+		"/api/plugins/{name}/enable", "enable_failed", dispatch.PluginControl.Enable)
 }
 
-func pluginDisable() registry.Command {
+func pluginDisable() dispatch.Command {
 	return pluginToggle("plugin.disable", "Disable a plugin and stop it, keeping its data; the state survives a daemon restart",
-		"/api/plugins/{name}/disable", "disable_failed", registry.PluginControl.Disable)
+		"/api/plugins/{name}/disable", "disable_failed", dispatch.PluginControl.Disable)
 }
 
 // pluginToggle is plugin.enable or plugin.disable: it calls toggle on the host
 // and returns the plugin view.
-func pluginToggle(path, summary, route, failCode string, toggle func(registry.PluginControl, string) (map[string]any, error)) registry.Command {
-	return registry.WithResult[PluginView](registry.Command{
+func pluginToggle(path, summary, route, failCode string, toggle func(dispatch.PluginControl, string) (map[string]any, error)) dispatch.Command {
+	return registry.WithResult[PluginView](dispatch.Command{
 		Path:    path,
 		Summary: summary,
 		Args:    []registry.Arg{{Name: "name", Type: registry.String, Required: true, Help: "plugin name"}},
 		HTTP:    &registry.HTTPRoute{Method: "POST", Path: route},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			pc, err := requirePlugins(c)
 			if err != nil {
 				return nil, err
@@ -252,8 +253,8 @@ func pluginToggle(path, summary, route, failCode string, toggle func(registry.Pl
 	})
 }
 
-func pluginLogs() registry.Command {
-	return registry.WithResult[PluginLogs](registry.Command{
+func pluginLogs() dispatch.Command {
+	return registry.WithResult[PluginLogs](dispatch.Command{
 		Path:    "plugin.logs",
 		Summary: "Show captured plugin stdout/stderr",
 		Args: []registry.Arg{
@@ -261,7 +262,7 @@ func pluginLogs() registry.Command {
 			{Name: "tail", Flag: "tail", Short: "t", Type: registry.Int, Help: "last N lines (default 200)"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/plugins/{name}/logs"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			pc, err := requirePlugins(c)
 			if err != nil {
 				return nil, err
@@ -279,13 +280,13 @@ func pluginLogs() registry.Command {
 	})
 }
 
-func pluginRoutes() registry.Command {
-	return registry.WithResult[PluginRoutes](registry.Command{
+func pluginRoutes() dispatch.Command {
+	return registry.WithResult[PluginRoutes](dispatch.Command{
 		Path:    "plugin.routes",
 		Summary: "Show a plugin's external routes, such as its chat bindings",
 		Args:    []registry.Arg{{Name: "name", Type: registry.String, Required: true, Help: "plugin name"}},
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/plugins/{name}/routes"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			pc, err := requirePlugins(c)
 			if err != nil {
 				return nil, err
@@ -303,8 +304,8 @@ func pluginRoutes() registry.Command {
 	})
 }
 
-func pluginAction() registry.Command {
-	return registry.WithResult[PluginActionResult](registry.Command{
+func pluginAction() dispatch.Command {
+	return registry.WithResult[PluginActionResult](dispatch.Command{
 		Path:    "plugin.action",
 		Summary: "Invoke a generic action on a running plugin",
 		Args: []registry.Arg{
@@ -313,7 +314,7 @@ func pluginAction() registry.Command {
 			{Name: "data", Flag: "data", Type: registry.String, Help: "plugin-defined JSON object (default {})"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/plugins/{name}/action"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			pc, err := requirePlugins(c)
 			if err != nil {
 				return nil, err

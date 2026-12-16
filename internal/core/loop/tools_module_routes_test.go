@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
-	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 )
 
 // ModuleRoutes is asked per request for the agent name and the iteration id
@@ -14,7 +14,7 @@ import (
 func TestToolsModuleRoutesGetAgentAndIteration(t *testing.T) {
 	t.Parallel()
 	m, as, agentsDir, _ := newManager(t, &fakeRunner{})
-	name, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "worker", Harness: "stub"})
+	name, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "worker", Harness: "stub"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,17 +1,18 @@
 package commands
 
 import (
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/schedule"
 )
 
-func scheduleLs() registry.Command {
-	return registry.WithResult[AgentScheduleList](registry.Command{
+func scheduleLs() dispatch.Command {
+	return registry.WithResult[AgentScheduleList](dispatch.Command{
 		Path:    "schedule.ls",
 		Summary: "List an agent's schedules (read-only)",
 		Args:    []registry.Arg{{Name: "name", Type: registry.String, Required: true, Help: "agent name"}},
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/agents/{name}/schedules"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			list, err := schedule.NewStore(c.Store, nil).List(p.String("name"))
 			if err != nil {
 				return nil, err

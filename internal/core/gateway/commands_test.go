@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -63,7 +64,7 @@ func TestRegistryCommandsConvertsManifest(t *testing.T) {
 	}
 
 	// The handler is a stub: the HTTP path goes through the gateway.
-	_, err = c.Handler(&registry.Ctx{}, registry.Request{})
+	_, err = c.Handler(&dispatch.Ctx{}, registry.Request{})
 	var ue api.UserError
 	if !errors.As(err, &ue) || ue.Code != modproto.CodeModuleUnavailable || ue.Status != 503 {
 		t.Fatalf("stub handler error = %v, want 503 module_unavailable", err)

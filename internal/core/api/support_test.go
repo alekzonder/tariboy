@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/supportbundle"
 )
 
@@ -39,7 +39,7 @@ func (s *fakeSupportSource) Prepare(_ context.Context, options supportbundle.Opt
 }
 
 func supportTestServer(source SupportBundleSource) *Server {
-	server := NewServer(registry.New(), &registry.Ctx{
+	server := NewServer(dispatch.New(), &dispatch.Ctx{
 		Version: "test",
 		Log:     slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})

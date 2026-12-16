@@ -21,6 +21,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/imageartifact"
 	"github.com/alekzonder/tariboy/internal/core/imageprovenance"
@@ -34,11 +35,11 @@ import (
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
-func localCtx(t *testing.T) *registry.Ctx {
+func localCtx(t *testing.T) *dispatch.Ctx {
 	t.Helper()
 	base := t.TempDir()
 	s := storetest.OpenAt(t, filepath.Join(base, "state.db"))
-	return &registry.Ctx{
+	return &dispatch.Ctx{
 		Store:      s,
 		BaseDir:    base,
 		Log:        slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -54,7 +55,7 @@ func testOperations(t *testing.T, db *sql.DB, base string) *operations.Runner {
 	return runner
 }
 
-func installDisabledPlugin(t *testing.T, c *registry.Ctx, name string) {
+func installDisabledPlugin(t *testing.T, c *dispatch.Ctx, name string) {
 	t.Helper()
 	version := "1.0.0"
 	dir := filepath.Join(c.BaseDir, "plugins", name, version)
@@ -90,13 +91,13 @@ func installDisabledPlugin(t *testing.T, c *registry.Ctx, name string) {
 // Tests that check the registry itself still call BuildRegistry.
 var testRegistry = sync.OnceValue(BuildRegistry)
 
-func cmdHandler(t *testing.T, path string) func(*registry.Ctx, registry.Params) (any, error) {
+func cmdHandler(t *testing.T, path string) func(*dispatch.Ctx, registry.Params) (any, error) {
 	t.Helper()
 	cmd, ok := testRegistry().Get(path)
 	if !ok {
 		t.Fatalf("command %s not registered", path)
 	}
-	return func(c *registry.Ctx, p registry.Params) (any, error) {
+	return func(c *dispatch.Ctx, p registry.Params) (any, error) {
 		if path != "image.build" {
 			return registry.Call(c, context.Background(), cmd, p)
 		}
@@ -128,7 +129,7 @@ func writeExample(t *testing.T) string {
 	return dir
 }
 
-func checkImageBuildDirEmpty(t *testing.T, c *registry.Ctx) {
+func checkImageBuildDirEmpty(t *testing.T, c *dispatch.Ctx) {
 	t.Helper()
 	if entries, err := os.ReadDir(imageBuildRoot(c)); err != nil || len(entries) != 0 {
 		t.Fatalf("want empty image-build directory, got %v, %v", entries, err)
@@ -436,7 +437,7 @@ func TestImageBuildUpdatesImportedAndRetaggedRefs(t *testing.T) {
 	}
 }
 
-func portableService(c *registry.Ctx) imageportable.Service {
+func portableService(c *dispatch.Ctx) imageportable.Service {
 	return imageportable.Service{
 		StagingRoot: filepath.Join(c.BaseDir, "image-imports"),
 		Artifacts:   imageartifact.Service{Images: imageStore(c), Provenance: imageprovenance.Store{DB: c.Store.DB}},
@@ -595,7 +596,7 @@ type persistedImageBuildState struct {
 	provenanceOK   bool
 }
 
-func persistedImageState(t *testing.T, c *registry.Ctx, refs ...image.Ref) persistedImageBuildState {
+func persistedImageState(t *testing.T, c *dispatch.Ctx, refs ...image.Ref) persistedImageBuildState {
 	t.Helper()
 	files := map[string]string{}
 	root := imageStore(c).Dir
@@ -1370,7 +1371,7 @@ func TestImageBuildDuringIterationPreservesActiveAndAdvancesNext(t *testing.T) {
 				Spawner: spawner, ShimBin: "/unused/fake-shim",
 			})
 			t.Cleanup(m.Shutdown)
-			if _, err := m.Run(registry.RunSpec{Name: "worker", ImageRef: ref.String(), Harness: "stub"}); err != nil {
+			if _, err := m.Run(dispatch.RunSpec{Name: "worker", ImageRef: ref.String(), Harness: "stub"}); err != nil {
 				t.Fatal(err)
 			}
 			start := func() string {
@@ -1478,7 +1479,7 @@ func writeVersionedPrompt(t *testing.T, src, prompt string) {
 	}
 }
 
-func assertTagsAt(t *testing.T, c *registry.Ctx, digest, prompt string) {
+func assertTagsAt(t *testing.T, c *dispatch.Ctx, digest, prompt string) {
 	t.Helper()
 	for _, tag := range []string{"1.0.0", "latest"} {
 		ref := image.Ref{Name: "reviewer", Tag: tag}

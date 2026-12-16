@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/image"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
@@ -256,7 +256,7 @@ func TestTypedResponsesMatchOpenAPI(t *testing.T) {
 // typedCallSet prepares the state one domain's typed responses need and
 // returns the context to serve them from and the calls to validate. A domain
 // adds its set to typedCallSets from an init function in its own test file.
-type typedCallSet func(t *testing.T) (*registry.Ctx, []typedCall)
+type typedCallSet func(t *testing.T) (*dispatch.Ctx, []typedCall)
 
 // typedCallSets holds the per-domain call sets of TestTypedResponsesMatchOpenAPI.
 var typedCallSets = map[string]typedCallSet{}

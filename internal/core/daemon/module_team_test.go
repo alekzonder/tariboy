@@ -12,11 +12,11 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/commands"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/groups"
 	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
 	"github.com/alekzonder/tariboy/internal/core/paths"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
 	"github.com/alekzonder/tariboy/sdk/modkit"
@@ -24,11 +24,11 @@ import (
 )
 
 type teamRunControl struct {
-	registry.ServiceControl
-	runs chan registry.RunSpec
+	dispatch.ServiceControl
+	runs chan dispatch.RunSpec
 }
 
-func (c teamRunControl) Run(spec registry.RunSpec) (string, error) {
+func (c teamRunControl) Run(spec dispatch.RunSpec) (string, error) {
 	c.runs <- spec
 	if spec.Name == "broken" {
 		return "", api.UserError{Code: "bad_model", Msg: "model unavailable"}
@@ -36,7 +36,7 @@ func (c teamRunControl) Run(spec registry.RunSpec) (string, error) {
 	return spec.Name, nil
 }
 
-func teamClient(t *testing.T) (*modkit.Client, *agent.Store, <-chan registry.RunSpec) {
+func teamClient(t *testing.T) (*modkit.Client, *agent.Store, <-chan dispatch.RunSpec) {
 	t.Helper()
 	p := paths.Paths{Base: t.TempDir()}
 	if err := image.EnsureBare(&image.Store{Dir: p.ImagesDir()}, time.Now); err != nil {
@@ -44,8 +44,8 @@ func teamClient(t *testing.T) (*modkit.Client, *agent.Store, <-chan registry.Run
 	}
 	st := storetest.Open(t)
 	agents, gs := agent.NewStore(st), groups.NewStore(st, time.Now)
-	control := teamRunControl{runs: make(chan registry.RunSpec, 10)}
-	cctx := &registry.Ctx{BaseDir: p.Base, Store: st, Control: control,
+	control := teamRunControl{runs: make(chan dispatch.RunSpec, 10)}
+	cctx := &dispatch.Ctx{BaseDir: p.Base, Store: st, Control: control,
 		Groups: groups.NewProvisioner(groups.ProvisionerConfig{Groups: gs, Agents: agents, GroupsDir: t.TempDir()})}
 	cl := moduleapitest.NewComposeClient(t, moduleapi.Config{Agents: moduleapi.NewStoreReader(agents, gs), TeamCallbacks: commands.TeamCallbacks{Ctx: cctx}})
 	return cl, agents, control.runs
@@ -103,7 +103,7 @@ func TestComposeTeamExportAndApply(t *testing.T) {
 	if len(runs) != 2 || (<-runs).Name != "broken" {
 		t.Fatal("unexpected agent runs")
 	}
-	want := registry.RunSpec{
+	want := dispatch.RunSpec{
 		Name: "second", ImageRef: spec.Image, Group: "red", Cwd: spec.Cwd,
 		Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Interactive: true,
 		Plugins: spec.Plugins, TimeoutS: spec.TimeoutS,

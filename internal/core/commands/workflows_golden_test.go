@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/schedule"
 )
@@ -109,7 +110,7 @@ func writeRichWorkflowSource(t *testing.T) string {
 }
 
 // aliceFixture is a context with the agent alice.
-func aliceFixture(t *testing.T) *registry.Ctx {
+func aliceFixture(t *testing.T) *dispatch.Ctx {
 	t.Helper()
 	c, as, _ := ctxWithStore(t)
 	if err := as.Create(agent.Agent{Name: "alice", ImageRef: "basic:latest"}); err != nil {
@@ -119,7 +120,7 @@ func aliceFixture(t *testing.T) *registry.Ctx {
 }
 
 // addGoldenSchedule stores one cron schedule for alice at a fixed clock.
-func addGoldenSchedule(t *testing.T, c *registry.Ctx) {
+func addGoldenSchedule(t *testing.T, c *dispatch.Ctx) {
 	t.Helper()
 	fixed := func() time.Time { return time.Date(2026, 7, 14, 10, 0, 0, 0, time.UTC) }
 	if _, err := schedule.NewStore(c.Store, fixed).Add(schedule.Schedule{Agent: "alice", Kind: "cron", Spec: "0 9 * * *", Recipient: "agent:alice"}); err != nil {

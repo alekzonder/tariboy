@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
@@ -34,15 +35,15 @@ func waitUp(t *testing.T, get func() (*http.Response, error)) {
 // federated daemon uses.
 func tcpServer(t *testing.T, token string) string {
 	t.Helper()
-	reg := registry.New()
-	reg.Register(registry.Command{
+	reg := dispatch.New()
+	reg.Register(dispatch.Command{
 		Path: "daemon.status", Summary: "status",
 		HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/daemon/status"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			return map[string]any{"version": c.Version}, nil
 		},
 	})
-	cctx := &registry.Ctx{Version: "test", Log: slog.New(slog.NewTextHandler(io.Discard, nil)), StartedAt: time.Now()}
+	cctx := &dispatch.Ctx{Version: "test", Log: slog.New(slog.NewTextHandler(io.Discard, nil)), StartedAt: time.Now()}
 	srv := NewServer(reg, cctx)
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -152,15 +153,15 @@ func TestCORSRealRequestStillRequiresBearer(t *testing.T) {
 func TestCORSScopedToTCP(t *testing.T) {
 	t.Parallel()
 	newSrv := func() *Server {
-		reg := registry.New()
-		reg.Register(registry.Command{
+		reg := dispatch.New()
+		reg.Register(dispatch.Command{
 			Path: "daemon.status", Summary: "status",
 			HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/daemon/status"},
-			Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+			Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 				return map[string]any{"version": c.Version}, nil
 			},
 		})
-		cctx := &registry.Ctx{Version: "test", Log: slog.New(slog.NewTextHandler(io.Discard, nil)), StartedAt: time.Now()}
+		cctx := &dispatch.Ctx{Version: "test", Log: slog.New(slog.NewTextHandler(io.Discard, nil)), StartedAt: time.Now()}
 		return NewServer(reg, cctx)
 	}
 
@@ -220,15 +221,15 @@ func TestCORSScopedToTCP(t *testing.T) {
 // bearer auth, Host+CORS middleware) and returns its base URL.
 func webServer(t *testing.T) string {
 	t.Helper()
-	reg := registry.New()
-	reg.Register(registry.Command{
+	reg := dispatch.New()
+	reg.Register(dispatch.Command{
 		Path: "daemon.status", Summary: "status",
 		HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/daemon/status"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			return map[string]any{"version": c.Version}, nil
 		},
 	})
-	cctx := &registry.Ctx{Version: "test", Log: slog.New(slog.NewTextHandler(io.Discard, nil)), StartedAt: time.Now()}
+	cctx := &dispatch.Ctx{Version: "test", Log: slog.New(slog.NewTextHandler(io.Discard, nil)), StartedAt: time.Now()}
 	srv := NewServer(reg, cctx)
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -256,7 +257,7 @@ func TestServeWebConcurrentShutdown(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for i := range 20 {
-				srv := NewServer(registry.New(), &registry.Ctx{Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+				srv := NewServer(dispatch.New(), &dispatch.Ctx{Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 				ln, err := net.Listen("tcp", "127.0.0.1:0")
 				if err != nil {
 					t.Fatal(err)

@@ -2,6 +2,7 @@ package commands
 
 import (
 	"github.com/alekzonder/tariboy/internal/core/aiproxy/session"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/paths"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
@@ -10,8 +11,8 @@ import (
 // into a provider-agnostic SessionTimeline. ?raw=1 returns the decoded raw
 // request/response bytes per call instead. Runs in the daemon (reads the agent
 // dir on disk); a missing transcript is a normal empty result, not an error.
-func transcriptCommand() registry.Command {
-	return registry.WithResult[TranscriptResult](registry.Command{
+func transcriptCommand() dispatch.Command {
+	return registry.WithResult[TranscriptResult](dispatch.Command{
 		Path:    "transcript",
 		Summary: "Show the AI proxy transcript for an iteration (parsed; ?raw=1 for bytes)",
 		Args: []registry.Arg{
@@ -20,7 +21,7 @@ func transcriptCommand() registry.Command {
 			{Name: "raw", Flag: "raw", Type: registry.Bool, Help: "return raw request/response bytes"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/agents/{name}/iterations/{id}/transcript"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			agentsDir := paths.New(c.BaseDir).AgentsDir()
 			name := p.String("name")
 			id := p.String("id")

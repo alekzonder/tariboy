@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/imagesnapshot"
 	"github.com/alekzonder/tariboy/internal/core/registry"
@@ -22,7 +23,7 @@ import (
 // autoBuildFixture is a local Git Store with one image whose lock pins the
 // cli-text skill, and its local skill source.
 type autoBuildFixture struct {
-	c      *registry.Ctx
+	c      *dispatch.Ctx
 	store  string
 	skills string
 }
@@ -92,7 +93,7 @@ func (f autoBuildFixture) autoBuild(t *testing.T) (any, error) {
 	return cmdHandler(t, "image.build")(f.c, registry.Params{"source": "team/reviewer", "initiator": "auto"})
 }
 
-func snapshotOf(t *testing.T, c *registry.Ctx, ref string) imagesnapshot.Snapshot {
+func snapshotOf(t *testing.T, c *dispatch.Ctx, ref string) imagesnapshot.Snapshot {
 	t.Helper()
 	snapshot, ok, err := imageSnapshotStore(c).Lookup(context.Background(), ref)
 	if err != nil || !ok {
@@ -101,7 +102,7 @@ func snapshotOf(t *testing.T, c *registry.Ctx, ref string) imagesnapshot.Snapsho
 	return snapshot
 }
 
-func snapshotFiles(t *testing.T, c *registry.Ctx, snapshot imagesnapshot.Snapshot) map[string]string {
+func snapshotFiles(t *testing.T, c *dispatch.Ctx, snapshot imagesnapshot.Snapshot) map[string]string {
 	t.Helper()
 	dir, err := imageSnapshotStore(c).Open(snapshot)
 	if err != nil {

@@ -10,8 +10,8 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/proctree"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/shim"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/testutil"
@@ -91,7 +91,7 @@ func harnessChild(harness, pid int, comm string, args ...string) proctree.Proc {
 	return proctree.Proc{PID: pid, PPID: harness, Comm: comm, Args: args}
 }
 
-func assertStatus(t *testing.T, got registry.LiveStatus, state, reason string) {
+func assertStatus(t *testing.T, got dispatch.LiveStatus, state, reason string) {
 	t.Helper()
 	if got.State != state || got.Reason != reason {
 		t.Fatalf("status = %+v; want state %q reason %q", got, state, reason)

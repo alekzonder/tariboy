@@ -11,6 +11,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/imagefile"
@@ -18,7 +19,7 @@ import (
 
 // pluginsAgentCtx returns a context with agent a1 on the built schema-v2
 // image worker:latest, whose plugins are loop, mail and tasks.
-func pluginsAgentCtx(t *testing.T) (*registry.Ctx, *agent.Store) {
+func pluginsAgentCtx(t *testing.T) (*dispatch.Ctx, *agent.Store) {
 	t.Helper()
 	c, as, _ := ctxWithStore(t)
 	source := &imagefile.V2{SchemaVersion: 2, Dir: t.TempDir()}

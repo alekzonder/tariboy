@@ -12,6 +12,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/fsbrowser"
 	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/paths"
@@ -77,8 +78,8 @@ func ensureCwd(path string, create bool) error {
 // fully-resolved absolute path to an existing directory, or a missing one with
 // create set ($CWD/$HOME/~ are the caller's to expand). A new value applies on
 // the next iteration.
-func agentCwd() registry.Command {
-	return registry.WithResult[AgentCwdResult](registry.Command{
+func agentCwd() dispatch.Command {
+	return registry.WithResult[AgentCwdResult](dispatch.Command{
 		Path:    "agent.cwd",
 		Summary: "Get or set the agent working directory (omit value to read, empty to clear); applies next iteration",
 		Args: []registry.Arg{
@@ -87,7 +88,7 @@ func agentCwd() registry.Command {
 			{Name: "create", Flag: "create", Type: registry.Bool, Help: "create the directory if it does not exist"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/agents/{name}/cwd"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			a, err := getAgent(c, p.String("name"))
 			if err != nil {
 				return nil, err
@@ -112,8 +113,8 @@ func agentCwd() registry.Command {
 
 // agentModel gets or sets the agent's model. Omitting `value` reads it. A new
 // value is persisted to the agent record and picked up on the next iteration.
-func agentModel() registry.Command {
-	return registry.WithResult[AgentModelResult](registry.Command{
+func agentModel() dispatch.Command {
+	return registry.WithResult[AgentModelResult](dispatch.Command{
 		Path:    "agent.model",
 		Summary: "Get or set the agent model (omit value to read); applies next iteration",
 		Args: []registry.Arg{
@@ -121,7 +122,7 @@ func agentModel() registry.Command {
 			{Name: "value", Type: registry.String, Help: "new model (omit to read)"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/agents/{name}/model"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			a, err := getAgent(c, p.String("name"))
 			if err != nil {
 				return nil, err
@@ -138,8 +139,8 @@ func agentModel() registry.Command {
 }
 
 // agentEffort gets or sets the agent's effort. Same semantics as agentModel.
-func agentEffort() registry.Command {
-	return registry.WithResult[AgentEffortResult](registry.Command{
+func agentEffort() dispatch.Command {
+	return registry.WithResult[AgentEffortResult](dispatch.Command{
 		Path:    "agent.effort",
 		Summary: "Get or set the agent effort (omit value to read); applies next iteration",
 		Args: []registry.Arg{
@@ -147,7 +148,7 @@ func agentEffort() registry.Command {
 			{Name: "value", Type: registry.String, Help: "new effort (omit to read)"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/agents/{name}/effort"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			a, err := getAgent(c, p.String("name"))
 			if err != nil {
 				return nil, err
@@ -163,8 +164,8 @@ func agentEffort() registry.Command {
 	})
 }
 
-func agentMessageSetting(path, field string) registry.Command {
-	cmd := registry.Command{
+func agentMessageSetting(path, field string) dispatch.Command {
+	cmd := dispatch.Command{
 		Path:    path,
 		Summary: "Set the agent " + strings.ReplaceAll(field, "_", " "),
 		Args: []registry.Arg{
@@ -172,7 +173,7 @@ func agentMessageSetting(path, field string) registry.Command {
 			{Name: "value", Type: registry.Int, Required: true, Help: "positive whole number"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/agents/{name}/messages/" + strings.TrimPrefix(path, "agent.messages.")},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			a, err := getAgent(c, p.String("name"))
 			if err != nil {
 				return nil, err
@@ -191,7 +192,7 @@ func agentMessageSetting(path, field string) registry.Command {
 			if err := agentStore(c).Update(a); err != nil {
 				return nil, err
 			}
-			if control, ok := c.Control.(registry.LoopConfigControl); ok {
+			if control, ok := c.Control.(dispatch.LoopConfigControl); ok {
 				control.RefreshLoopConfig(a.Name)
 			}
 			return result, nil
@@ -205,8 +206,8 @@ func agentMessageSetting(path, field string) registry.Command {
 
 // agentAlias sets (POST) the agent's display alias. Omit value to read; empty
 // clears it. Persisted via the owned SetAlias setter (not Store.Update).
-func agentAlias() registry.Command {
-	return registry.WithResult[AgentAliasResult](registry.Command{
+func agentAlias() dispatch.Command {
+	return registry.WithResult[AgentAliasResult](dispatch.Command{
 		Path:    "agent.alias.set",
 		Summary: "Get or set the agent display alias (omit value to read, empty to clear)",
 		Args: []registry.Arg{
@@ -214,7 +215,7 @@ func agentAlias() registry.Command {
 			{Name: "value", Type: registry.String, Help: "new alias (omit to read, empty to clear)"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/agents/{name}/alias"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			a, err := getAgent(c, p.String("name"))
 			if err != nil {
 				return nil, err
@@ -231,13 +232,13 @@ func agentAlias() registry.Command {
 }
 
 // agentAliasGet is the GET half of the alias route (same path, GET method).
-func agentAliasGet() registry.Command {
-	return registry.WithResult[AgentAliasResult](registry.Command{
+func agentAliasGet() dispatch.Command {
+	return registry.WithResult[AgentAliasResult](dispatch.Command{
 		Path:    "agent.alias.get",
 		Summary: "Read the agent display alias",
 		Args:    []registry.Arg{{Name: "name", Type: registry.String, Required: true, Help: "agent name"}},
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/agents/{name}/alias"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			a, err := getAgent(c, p.String("name"))
 			if err != nil {
 				return nil, err
@@ -249,8 +250,8 @@ func agentAliasGet() registry.Command {
 
 // agentNotes sets (POST) the agent's free-form notes. Omit value to read; empty
 // clears it. Persisted via the owned SetNotes setter (not Store.Update).
-func agentNotes() registry.Command {
-	return registry.WithResult[AgentNotesResult](registry.Command{
+func agentNotes() dispatch.Command {
+	return registry.WithResult[AgentNotesResult](dispatch.Command{
 		Path:    "agent.notes.set",
 		Summary: "Get or set the agent notes (omit value to read, empty to clear)",
 		Args: []registry.Arg{
@@ -258,7 +259,7 @@ func agentNotes() registry.Command {
 			{Name: "value", Type: registry.String, Help: "new notes (omit to read, empty to clear)"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/agents/{name}/notes"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			a, err := getAgent(c, p.String("name"))
 			if err != nil {
 				return nil, err
@@ -275,13 +276,13 @@ func agentNotes() registry.Command {
 }
 
 // agentNotesGet is the GET half of the notes route (same path, GET method).
-func agentNotesGet() registry.Command {
-	return registry.WithResult[AgentNotesResult](registry.Command{
+func agentNotesGet() dispatch.Command {
+	return registry.WithResult[AgentNotesResult](dispatch.Command{
 		Path:    "agent.notes.get",
 		Summary: "Read the agent notes",
 		Args:    []registry.Arg{{Name: "name", Type: registry.String, Required: true, Help: "agent name"}},
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/agents/{name}/notes"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			a, err := getAgent(c, p.String("name"))
 			if err != nil {
 				return nil, err
@@ -304,8 +305,8 @@ func isValidHex(s string) bool { return hexColorRe.MatchString(s) }
 // agentColor sets (POST) the agent's accent color. Omit value to read; empty
 // clears it. A non-empty value must be a valid #rrggbb hex string.
 // Persisted via the owned SetColor setter (not Store.Update).
-func agentColor() registry.Command {
-	return registry.WithResult[AgentColorResult](registry.Command{
+func agentColor() dispatch.Command {
+	return registry.WithResult[AgentColorResult](dispatch.Command{
 		Path:    "agent.color.set",
 		Summary: "Get or set the agent accent color (omit value to read, empty to clear)",
 		Args: []registry.Arg{
@@ -313,7 +314,7 @@ func agentColor() registry.Command {
 			{Name: "value", Type: registry.String, Help: "hex color #rrggbb (omit to read, empty to clear)"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/agents/{name}/color"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			a, err := getAgent(c, p.String("name"))
 			if err != nil {
 				return nil, err
@@ -334,13 +335,13 @@ func agentColor() registry.Command {
 }
 
 // agentColorGet is the GET half of the color route (same path, GET method).
-func agentColorGet() registry.Command {
-	return registry.WithResult[AgentColorResult](registry.Command{
+func agentColorGet() dispatch.Command {
+	return registry.WithResult[AgentColorResult](dispatch.Command{
 		Path:    "agent.color.get",
 		Summary: "Read the agent accent color",
 		Args:    []registry.Arg{{Name: "name", Type: registry.String, Required: true, Help: "agent name"}},
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/agents/{name}/color"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			a, err := getAgent(c, p.String("name"))
 			if err != nil {
 				return nil, err
@@ -353,8 +354,8 @@ func agentColorGet() registry.Command {
 // agentInteractive gets or sets interactive (tmux TUI) mode. This changes the
 // harness launch mode, so it only takes effect on the next (re)launch — callers
 // restart the agent to apply it.
-func agentInteractive() registry.Command {
-	return registry.WithResult[AgentInteractiveResult](registry.Command{
+func agentInteractive() dispatch.Command {
+	return registry.WithResult[AgentInteractiveResult](dispatch.Command{
 		Path:    "agent.interactive",
 		Summary: "Get or set interactive mode (bool); restart the agent to apply",
 		Args: []registry.Arg{
@@ -362,7 +363,7 @@ func agentInteractive() registry.Command {
 			{Name: "value", Type: registry.Bool, Help: "true/false (omit to read)"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/agents/{name}/interactive"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			a, err := getAgent(c, p.String("name"))
 			if err != nil {
 				return nil, err
@@ -381,8 +382,8 @@ func agentInteractive() registry.Command {
 // agentEnv gets or replaces the agent's environment. The loop reads it when it
 // builds each iteration launch, so a new value applies from the next iteration
 // without a restart.
-func agentEnv() registry.Command {
-	return registry.WithResult[AgentEnvResult](registry.Command{
+func agentEnv() dispatch.Command {
+	return registry.WithResult[AgentEnvResult](dispatch.Command{
 		Path:    "agent.env",
 		Summary: "Get or replace the agent environment (omit value to read); applies from the next iteration",
 		Args: []registry.Arg{
@@ -393,7 +394,7 @@ func agentEnv() registry.Command {
 			}}},
 		},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/agents/{name}/env"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			a, err := getAgent(c, p.String("name"))
 			if err != nil {
 				return nil, err
@@ -418,8 +419,8 @@ func agentEnv() registry.Command {
 // the running one keeps its plugins. A schema-v2 image carries the skills of
 // its plugins, so the list may only hold plugins of the agent's active image;
 // a new image (agent.image.set or a rebuild of its ref) resets the list.
-func agentPlugins() registry.Command {
-	return registry.WithResult[AgentPluginsResult](registry.Command{
+func agentPlugins() dispatch.Command {
+	return registry.WithResult[AgentPluginsResult](dispatch.Command{
 		Path:    "agent.plugins",
 		Summary: "Get or replace the agent plugin list (omit value to read); applies from the next iteration",
 		Args: []registry.Arg{
@@ -430,7 +431,7 @@ func agentPlugins() registry.Command {
 			}}},
 		},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/agents/{name}/plugins"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			a, err := getAgent(c, p.String("name"))
 			if err != nil {
 				return nil, err
@@ -455,7 +456,7 @@ func agentPlugins() registry.Command {
 // validAgentPlugins checks requested against the agent's active image, as
 // agent.run does: a schema-v2 list is exact and must be a subset of the image
 // plugins; a schema-v1 list joins the core plugins.
-func validAgentPlugins(c *registry.Ctx, a agent.Agent, requested []string) ([]string, error) {
+func validAgentPlugins(c *dispatch.Ctx, a agent.Agent, requested []string) ([]string, error) {
 	ref, err := image.ParseRef(a.ImageRef)
 	if err != nil {
 		return nil, api.UserError{Code: "bad_ref", Msg: err.Error(), Status: http.StatusBadRequest}
@@ -501,8 +502,8 @@ var validHarnessTypes = map[string]bool{
 // A non-empty value is validated against the known harness types and persisted;
 // like interactive it changes the launch mode, so callers restart the agent to
 // apply it. This handler does not restart the agent.
-func agentHarness() registry.Command {
-	return registry.WithResult[AgentHarnessResult](registry.Command{
+func agentHarness() dispatch.Command {
+	return registry.WithResult[AgentHarnessResult](dispatch.Command{
 		Path:    "agent.harness",
 		Summary: "Get or set the agent harness type (omit value to read); restart the agent to apply",
 		Args: []registry.Arg{
@@ -510,7 +511,7 @@ func agentHarness() registry.Command {
 			{Name: "value", Type: registry.String, Help: "new harness type claude|codex|opencode|cursor|stub (omit to read)"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/agents/{name}/harness"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			a, err := getAgent(c, p.String("name"))
 			if err != nil {
 				return nil, err

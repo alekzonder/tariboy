@@ -17,10 +17,10 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/commands"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
 	"github.com/alekzonder/tariboy/internal/core/operations"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/testutil"
@@ -243,7 +243,7 @@ func TestWorkflowArchiveGatewayGuard(t *testing.T) {
 	}
 	manifest.OperatorDeadlines = plugins.TasksOperatorDeadlines()
 	reg := commands.BuildRegistry()
-	server := api.NewServer(reg, &registry.Ctx{Log: slog.Default()})
+	server := api.NewServer(reg, &dispatch.Ctx{Log: slog.Default()})
 	gw := gateway.New(reg, gateway.NewSocketBackend(func(name string) (string, bool) { return sock, name == tasksmodule.Name }), func() string { return "user:customer" }, nil, server.RouteTaken)
 	gw.CommandTimeout = timeout
 	if err := gw.Activate(manifest); err != nil {

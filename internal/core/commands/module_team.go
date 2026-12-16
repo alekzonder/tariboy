@@ -8,14 +8,14 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/groups"
 	"github.com/alekzonder/tariboy/internal/core/image"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 type TeamCallbacks struct {
-	Ctx *registry.Ctx
+	Ctx *dispatch.Ctx
 }
 
 func (c TeamCallbacks) TeamSnapshot(ctx context.Context, req modproto.TeamSnapshotRequest) (modproto.TeamSnapshotResult, error) {
@@ -106,7 +106,7 @@ func (c TeamCallbacks) TeamRunAgent(ctx context.Context, req modproto.TeamRunAge
 	if err := ctx.Err(); err != nil {
 		return out, err
 	}
-	name, err := c.Ctx.Control.Run(registry.RunSpec{
+	name, err := c.Ctx.Control.Run(dispatch.RunSpec{
 		Name: req.Name, ImageRef: req.Image, Group: req.Group, Cwd: req.Cwd,
 		Harness: req.Harness, Model: req.Model, Effort: req.Effort, Interactive: req.Interactive,
 		Plugins: req.Plugins, TimeoutS: req.TimeoutS,

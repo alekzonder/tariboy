@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/fsbrowser"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
@@ -32,15 +33,15 @@ func fsErr(err error) error {
 // fsList lists directories under the daemon's filesystem root
 // (TARIBOY_FS_ROOT, default $HOME). It powers the UI cwd path-autocomplete
 // and is deliberately separate from the agent-workdir-jailed /file routes.
-func fsList() registry.Command {
-	return registry.WithResult[FsListing](registry.Command{
+func fsList() dispatch.Command {
+	return registry.WithResult[FsListing](dispatch.Command{
 		Path:    "fs.list",
 		Summary: "List directories under the daemon filesystem root ($HOME-jailed)",
 		Args: []registry.Arg{
 			{Name: "path", Type: registry.String, Help: "directory to list (empty/~/relative => root)"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/fs/list"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			root, err := fsbrowser.Root()
 			if err != nil {
 				return nil, fsErr(err)

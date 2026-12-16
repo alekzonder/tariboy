@@ -20,12 +20,12 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/commands"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/modevents"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
 	"github.com/alekzonder/tariboy/internal/core/operations"
 	"github.com/alekzonder/tariboy/internal/core/paths"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
@@ -49,7 +49,7 @@ func TestStopAPIServersEndsModuleLongPoll(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := api.NewServer(commands.BuildRegistry(), &registry.Ctx{Store: st, Log: log})
+	srv := api.NewServer(commands.BuildRegistry(), &dispatch.Ctx{Store: st, Log: log})
 	srv.SetModuleAPI(moduleapi.New(moduleapi.Config{Tokens: tokens, Events: events, Log: log}))
 	sock := filepath.Join(testutil.ShortDir(t), "api.sock")
 	serve, err := srv.BindUnix(sock)

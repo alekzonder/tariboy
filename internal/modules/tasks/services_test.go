@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
@@ -81,7 +81,7 @@ func startMetricsSnapshotSocket(t *testing.T, m *tasksmodule.Module) *gateway.Ga
 		t.Fatal(err)
 	}
 	manifest.OperatorDeadlines = plugins.TasksOperatorDeadlines()
-	reg := registry.New()
+	reg := dispatch.New()
 	if err := reg.RegisterGroup("workflow", "Build and inspect workflow images"); err != nil {
 		t.Fatal(err)
 	}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/imagefile"
@@ -25,7 +26,7 @@ type imageStatusJSON struct {
 	Pending agent.ImageAssignment
 }
 
-func readAgentImageStatus(t *testing.T, c *registry.Ctx) imageStatusJSON {
+func readAgentImageStatus(t *testing.T, c *dispatch.Ctx) imageStatusJSON {
 	t.Helper()
 	w := httptest.NewRecorder()
 	api.NewServer(BuildRegistry(), c).Handler().ServeHTTP(w, httptest.NewRequest("GET", "/api/agents/worker/image", nil))

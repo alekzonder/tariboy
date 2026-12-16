@@ -3,14 +3,15 @@ package commands
 import (
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/groups"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
 // compile-time: the daemon's provisioner satisfies the control interface.
-var _ registry.GroupControl = (*groups.Provisioner)(nil)
+var _ dispatch.GroupControl = (*groups.Provisioner)(nil)
 
-func requireGroups(c *registry.Ctx) (registry.GroupControl, error) {
+func requireGroups(c *dispatch.Ctx) (dispatch.GroupControl, error) {
 	if c.Groups == nil {
 		return nil, api.UserError{Code: "no_group_control", Msg: "group control is not available"}
 	}
@@ -24,8 +25,8 @@ func checkGroupName(name string) error {
 	return nil
 }
 
-func groupCreate() registry.Command {
-	return registry.WithResult[GroupView](registry.Command{
+func groupCreate() dispatch.Command {
+	return registry.WithResult[GroupView](dispatch.Command{
 		Path:    "group.create",
 		Summary: "Create (or update) a group with an optional lead",
 		Args: []registry.Arg{
@@ -33,7 +34,7 @@ func groupCreate() registry.Command {
 			{Name: "lead", Flag: "lead", Short: "l", Type: registry.String, Help: "lead member name"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/groups"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			gc, err := requireGroups(c)
 			if err != nil {
 				return nil, err
@@ -51,12 +52,12 @@ func groupCreate() registry.Command {
 	})
 }
 
-func groupLs() registry.Command {
-	return registry.WithResult[GroupList](registry.Command{
+func groupLs() dispatch.Command {
+	return registry.WithResult[GroupList](dispatch.Command{
 		Path:    "group.ls",
 		Summary: "List groups (name/lead/member count)",
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/groups"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			gc, err := requireGroups(c)
 			if err != nil {
 				return nil, err
@@ -77,13 +78,13 @@ func groupLs() registry.Command {
 	})
 }
 
-func groupInspect() registry.Command {
-	return registry.WithResult[GroupView](registry.Command{
+func groupInspect() dispatch.Command {
+	return registry.WithResult[GroupView](dispatch.Command{
 		Path:    "group.inspect",
 		Summary: "Show a group's lead, members, mail address and shared dir",
 		Args:    []registry.Arg{{Name: "name", Type: registry.String, Required: true, Help: "group name"}},
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/groups/{name}"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			gc, err := requireGroups(c)
 			if err != nil {
 				return nil, err
@@ -101,8 +102,8 @@ func groupInspect() registry.Command {
 	})
 }
 
-func groupRm() registry.Command {
-	return registry.WithResult[GroupRemoveResult](registry.Command{
+func groupRm() dispatch.Command {
+	return registry.WithResult[GroupRemoveResult](dispatch.Command{
 		Path:    "group.rm",
 		Summary: "Remove a group (detach members; --volumes drops the shared dir)",
 		Args: []registry.Arg{
@@ -110,7 +111,7 @@ func groupRm() registry.Command {
 			{Name: "volumes", Flag: "volumes", Short: "v", Type: registry.Bool, Help: "also delete the shared dir"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "DELETE", Path: "/api/groups/{name}"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			gc, err := requireGroups(c)
 			if err != nil {
 				return nil, err
@@ -127,8 +128,8 @@ func groupRm() registry.Command {
 	})
 }
 
-func groupAssign() registry.Command {
-	return registry.WithResult[GroupAssignment](registry.Command{
+func groupAssign() dispatch.Command {
+	return registry.WithResult[GroupAssignment](dispatch.Command{
 		Path:    "group.assign",
 		Summary: "Assign an agent to a group (empty group leaves)",
 		Args: []registry.Arg{
@@ -136,7 +137,7 @@ func groupAssign() registry.Command {
 			{Name: "agent", Type: registry.String, Required: true, Help: "agent name"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/groups/{name}/assign"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			gc, err := requireGroups(c)
 			if err != nil {
 				return nil, err
@@ -153,12 +154,12 @@ func groupAssign() registry.Command {
 	})
 }
 
-func groupRename() registry.Command {
-	return registry.WithResult[GroupView](registry.Command{
+func groupRename() dispatch.Command {
+	return registry.WithResult[GroupView](dispatch.Command{
 		Path: "group.rename", Summary: "Rename a group without deleting its agents",
 		Args: []registry.Arg{{Name: "name", Type: registry.String, Required: true}, {Name: "new_name", Type: registry.String, Required: true}},
 		HTTP: &registry.HTTPRoute{Method: "PATCH", Path: "/api/groups/{name}/name"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			gc, err := requireGroups(c)
 			if err != nil {
 				return nil, err
@@ -178,12 +179,12 @@ func groupRename() registry.Command {
 	})
 }
 
-func groupLeadSet() registry.Command {
-	return registry.WithResult[GroupView](registry.Command{
+func groupLeadSet() dispatch.Command {
+	return registry.WithResult[GroupView](dispatch.Command{
 		Path: "group.lead.set", Summary: "Set a group's lead to a current member",
 		Args: []registry.Arg{{Name: "name", Type: registry.String, Required: true}, {Name: "lead", Type: registry.String, Required: true}},
 		HTTP: &registry.HTTPRoute{Method: "PATCH", Path: "/api/groups/{name}/lead"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			gc, err := requireGroups(c)
 			if err != nil {
 				return nil, err
@@ -203,12 +204,12 @@ func groupLeadSet() registry.Command {
 	})
 }
 
-func groupMemberRm() registry.Command {
-	return registry.WithResult[GroupAssignment](registry.Command{
+func groupMemberRm() dispatch.Command {
+	return registry.WithResult[GroupAssignment](dispatch.Command{
 		Path: "group.member.rm", Summary: "Remove an agent from a group without deleting it",
 		Args: []registry.Arg{{Name: "name", Type: registry.String, Required: true}, {Name: "agent", Type: registry.String, Required: true}},
 		HTTP: &registry.HTTPRoute{Method: "DELETE", Path: "/api/groups/{name}/members/{agent}"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			gc, err := requireGroups(c)
 			if err != nil {
 				return nil, err
@@ -243,7 +244,7 @@ func groupMemberRm() registry.Command {
 
 // inspectGroupView returns the group's view after a change; an inspect
 // failure is returned as it is.
-func inspectGroupView(gc registry.GroupControl, name string) (GroupView, error) {
+func inspectGroupView(gc dispatch.GroupControl, name string) (GroupView, error) {
 	view, err := gc.Inspect(name)
 	if err != nil {
 		return GroupView{}, err

@@ -3,12 +3,12 @@ package api
 import (
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 )
 
 func TestArchiveRoutesBelongToModules(t *testing.T) {
 	t.Parallel()
-	s := NewServer(registry.New(), &registry.Ctx{})
+	s := NewServer(dispatch.New(), &dispatch.Ctx{})
 	for _, route := range []struct{ method, path string }{
 		{"GET", "/api/images/{ref}/export"},
 		{"POST", "/api/image-imports"},

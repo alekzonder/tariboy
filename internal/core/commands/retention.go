@@ -4,11 +4,12 @@ import (
 	"regexp"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/retention"
 )
 
-func requireRetention(c *registry.Ctx) (*retention.RetentionAPI, error) {
+func requireRetention(c *dispatch.Ctx) (*retention.RetentionAPI, error) {
 	if c.Retention == nil {
 		return nil, api.UserError{Code: "no_retention", Msg: "retention is not available"}
 	}
@@ -41,13 +42,13 @@ func checkAgentOrKeyword(name string, extra ...string) error {
 	return nil
 }
 
-func retentionGet() registry.Command {
-	return registry.WithResult[RetentionView](registry.Command{
+func retentionGet() dispatch.Command {
+	return registry.WithResult[RetentionView](dispatch.Command{
 		Path:    "retention.get",
 		Summary: "Show the effective retention policy for an agent, with its own override and the default (or 'default')",
 		Args:    []registry.Arg{{Name: "agent", Type: registry.String, Required: true, Help: "agent name, or 'default'"}},
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/agents/{agent}/retention"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			r, err := requireRetention(c)
 			if err != nil {
 				return nil, err
@@ -81,8 +82,8 @@ func retentionGet() registry.Command {
 	})
 }
 
-func retentionSet() registry.Command {
-	return registry.WithResult[RetentionSetResult](registry.Command{
+func retentionSet() dispatch.Command {
+	return registry.WithResult[RetentionSetResult](dispatch.Command{
 		Path:    "retention.set",
 		Summary: "Set the retention policy for an agent (0 = use the default) or 'default' (0 = unlimited)",
 		Args: []registry.Arg{
@@ -92,7 +93,7 @@ func retentionSet() registry.Command {
 			{Name: "max-bytes", Flag: "max-bytes", Short: "b", Type: registry.Int, Help: "cap total iteration bytes (0: agent inherits the default; default is unlimited)"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/agents/{agent}/retention"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			r, err := requireRetention(c)
 			if err != nil {
 				return nil, err
@@ -138,8 +139,8 @@ func retentionSet() registry.Command {
 	})
 }
 
-func pruneCommand() registry.Command {
-	return registry.WithResult[PruneResult](registry.Command{
+func pruneCommand() dispatch.Command {
+	return registry.WithResult[PruneResult](dispatch.Command{
 		Path:    "prune",
 		Summary: "Prune old iterations for an agent now (or 'all'); --dry-run lists victims",
 		Args: []registry.Arg{
@@ -147,7 +148,7 @@ func pruneCommand() registry.Command {
 			{Name: "dry-run", Flag: "dry-run", Short: "n", Type: registry.Bool, Help: "list what would be removed without deleting"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/agents/{agent}/prune"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			r, err := requireRetention(c)
 			if err != nil {
 				return nil, err

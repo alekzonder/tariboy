@@ -2,17 +2,19 @@ package registry
 
 import "testing"
 
-func cmd(path, method, route string) Command {
-	return Command{
+type testCtx struct{ name string }
+
+func cmd(path, method, route string) Command[*testCtx] {
+	return Command[*testCtx]{
 		Path:    path,
 		Summary: "s",
 		HTTP:    &HTTPRoute{Method: method, Path: route},
-		Handler: func(c *Ctx, p Request) (any, error) { return nil, nil },
+		Handler: func(c *testCtx, p Request) (any, error) { return nil, nil },
 	}
 }
 
 func TestRegisterAndGet(t *testing.T) {
-	r := New()
+	r := New[*testCtx]()
 	if err := r.Register(cmd("daemon.status", "GET", "/api/daemon/status")); err != nil {
 		t.Fatal(err)
 	}
@@ -25,7 +27,7 @@ func TestRegisterAndGet(t *testing.T) {
 }
 
 func TestRegisterRejectsDuplicates(t *testing.T) {
-	r := New()
+	r := New[*testCtx]()
 	if err := r.Register(cmd("a.b", "GET", "/api/a/b")); err != nil {
 		t.Fatal(err)
 	}
@@ -38,20 +40,20 @@ func TestRegisterRejectsDuplicates(t *testing.T) {
 }
 
 func TestRegisterValidates(t *testing.T) {
-	r := New()
-	if err := r.Register(Command{Path: "", Summary: "s"}); err == nil {
+	r := New[*testCtx]()
+	if err := r.Register(Command[*testCtx]{Path: "", Summary: "s"}); err == nil {
 		t.Fatal("empty path accepted")
 	}
-	if err := r.Register(Command{Path: "x", Summary: ""}); err == nil {
+	if err := r.Register(Command[*testCtx]{Path: "x", Summary: ""}); err == nil {
 		t.Fatal("empty summary accepted")
 	}
-	if err := r.Register(Command{Path: "x", Summary: "s", Handler: nil}); err == nil {
+	if err := r.Register(Command[*testCtx]{Path: "x", Summary: "s", Handler: nil}); err == nil {
 		t.Fatal("nil handler accepted")
 	}
 }
 
 func TestCommandsSortedAndTree(t *testing.T) {
-	r := New()
+	r := New[*testCtx]()
 	r.Register(cmd("b.x", "GET", "/api/b/x"))
 	r.Register(cmd("a.y", "GET", "/api/a/y"))
 	cs := r.Commands()
@@ -65,7 +67,7 @@ func TestCommandsSortedAndTree(t *testing.T) {
 }
 
 func TestRegisterGroupAndGet(t *testing.T) {
-	r := New()
+	r := New[*testCtx]()
 	if err := r.RegisterGroup("agent", "Manage agents"); err != nil {
 		t.Fatalf("RegisterGroup: %v", err)
 	}
@@ -85,7 +87,7 @@ func TestRegisterGroupAndGet(t *testing.T) {
 }
 
 func TestRegisterGroupCollidesWithCommand(t *testing.T) {
-	r := New()
+	r := New[*testCtx]()
 	mustCmd(t, r, "agent.ps", "List agents")
 	if err := r.RegisterGroup("agent.ps", "collide"); err == nil {
 		t.Fatal("group colliding with command path should error")
@@ -93,7 +95,7 @@ func TestRegisterGroupCollidesWithCommand(t *testing.T) {
 }
 
 func TestValidateRequiresGroupSummaries(t *testing.T) {
-	r := New()
+	r := New[*testCtx]()
 	mustCmd(t, r, "agent.status.show", "Show status")
 	// Missing groups "agent" and "agent.status".
 	if err := r.Validate(); err == nil {
@@ -114,7 +116,7 @@ func TestValidateRequiresGroupSummaries(t *testing.T) {
 }
 
 func TestValidateRejectsCommandEqualToGroup(t *testing.T) {
-	r := New()
+	r := New[*testCtx]()
 	mustCmd(t, r, "agent.status", "runnable")
 	mustCmd(t, r, "agent.status.history", "child")
 	r.RegisterGroup("agent", "Manage agents")
@@ -125,7 +127,7 @@ func TestValidateRejectsCommandEqualToGroup(t *testing.T) {
 }
 
 func TestValidateRejectsOrphanGroup(t *testing.T) {
-	r := New()
+	r := New[*testCtx]()
 	// "a.b" is a group whose parent "a" is not a registered group: reachable
 	// only if "a" exists as a tree node, so Validate must reject it.
 	if err := r.RegisterGroup("a.b", "Orphan child"); err != nil {
@@ -144,11 +146,11 @@ func TestValidateRejectsOrphanGroup(t *testing.T) {
 }
 
 func TestTreeSkipsCLIHidden(t *testing.T) {
-	r := New()
+	r := New[*testCtx]()
 	mustCmd(t, r, "daemon.up", "Start daemon")
-	if err := r.Register(Command{
+	if err := r.Register(Command[*testCtx]{
 		Path: "daemon.status", Summary: "Daemon status", CLIHidden: true,
-		Handler: func(c *Ctx, p Request) (any, error) { return nil, nil },
+		Handler: func(c *testCtx, p Request) (any, error) { return nil, nil },
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +169,7 @@ func TestTreeSkipsCLIHidden(t *testing.T) {
 }
 
 func TestTreeCarriesGroupSummary(t *testing.T) {
-	r := New()
+	r := New[*testCtx]()
 	mustCmd(t, r, "agent.ps", "List agents")
 	r.RegisterGroup("agent", "Manage agents")
 	tree := r.Tree()
@@ -181,42 +183,43 @@ func TestTreeCarriesGroupSummary(t *testing.T) {
 }
 
 // mustCmd registers a minimal handler-only command for tests.
-func mustCmd(t *testing.T, r *Registry, path, summary string) {
+func mustCmd(t *testing.T, r *Registry[*testCtx], path, summary string) {
 	t.Helper()
-	if err := r.Register(Command{
+	if err := r.Register(Command[*testCtx]{
 		Path: path, Summary: summary,
-		Handler: func(c *Ctx, p Request) (any, error) { return nil, nil },
+		Handler: func(c *testCtx, p Request) (any, error) { return nil, nil },
 	}); err != nil {
 		t.Fatalf("Register(%s): %v", path, err)
 	}
 }
 
 func TestRegisterAcceptsLocalOnlyCommand(t *testing.T) {
-	r := New()
-	local := func(c *Ctx, p Request) (any, error) { return "local", nil }
-	if err := r.Register(Command{Path: "x", Summary: "s", Local: local}); err != nil {
+	r := New[*testCtx]()
+	local := func(c *testCtx, p Request) (any, error) { return "local", nil }
+	if err := r.Register(Command[*testCtx]{Path: "x", Summary: "s", Local: local}); err != nil {
 		t.Fatalf("local-only command rejected: %v", err)
 	}
-	if err := r.Register(Command{Path: "y", Summary: "s", Local: local, HTTP: &HTTPRoute{Method: "GET", Path: "/api/y"}}); err == nil {
+	if err := r.Register(Command[*testCtx]{Path: "y", Summary: "s", Local: local, HTTP: &HTTPRoute{Method: "GET", Path: "/api/y"}}); err == nil {
 		t.Fatal("HTTP route without a Handler accepted")
 	}
 }
 
 func TestCallLocalRunsLocalAndCallSkipsIt(t *testing.T) {
-	c := Command{
+	services := &testCtx{name: "daemon"}
+	c := Command[*testCtx]{
 		Path: "x", Summary: "s",
 		Args:    []Arg{{Name: "n", Type: Int}},
-		Handler: func(c *Ctx, p Request) (any, error) { return "daemon", nil },
-		Local:   func(c *Ctx, p Request) (any, error) { return p.Int("n"), nil },
+		Handler: func(c *testCtx, p Request) (any, error) { return c.name, nil },
+		Local:   func(c *testCtx, p Request) (any, error) { return p.Int("n"), nil },
 	}
-	if got, err := CallLocal(&Ctx{}, nil, c, map[string]any{"n": "3"}); err != nil || got != 3 {
+	if got, err := CallLocal(&testCtx{}, nil, c, map[string]any{"n": "3"}); err != nil || got != 3 {
 		t.Fatalf("CallLocal = %v, %v", got, err)
 	}
-	if got, err := Call(&Ctx{}, nil, c, nil); err != nil || got != "daemon" {
+	if got, err := Call(services, nil, c, nil); err != nil || got != "daemon" {
 		t.Fatalf("Call = %v, %v", got, err)
 	}
 	c.Handler = nil
-	if _, err := Call(&Ctx{}, nil, c, nil); err == nil {
+	if _, err := Call(services, nil, c, nil); err == nil {
 		t.Fatal("Call ran a local-only command")
 	}
 }

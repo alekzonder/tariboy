@@ -21,6 +21,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/audit"
 	"github.com/alekzonder/tariboy/internal/core/commands"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/events"
 	"github.com/alekzonder/tariboy/internal/core/groups"
 	"github.com/alekzonder/tariboy/internal/core/harness"
@@ -592,8 +593,8 @@ type managerParts struct {
 	manager   *loop.Manager
 	schedules *schedule.Store
 	maint     *maintenance.Service
-	reg       *registry.Registry
-	cctx      *registry.Ctx
+	reg       *dispatch.Registry
+	cctx      *dispatch.Ctx
 	// srv is the API server; serve binds its listeners.
 	srv *api.Server
 }
@@ -735,7 +736,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		}
 	})
 
-	cctx := &registry.Ctx{
+	cctx := &dispatch.Ctx{
 		Store: st, Log: log, BaseDir: p.Base, Socket: p.Socket(), HTTPAddr: o.HTTPAddr,
 		Version: version.Version, StartedAt: time.Now(), Control: manager, Mail: c.mail, Plugins: pl.host,
 		AgentPrograms: pl.bins.active,
@@ -783,7 +784,7 @@ func onboardingOff(o Options) bool {
 }
 
 // callImageBuild runs image.build for a Store selector and waits for it.
-func callImageBuild(ctx context.Context, reg *registry.Registry, cctx *registry.Ctx, selector, initiator string) error {
+func callImageBuild(ctx context.Context, reg *dispatch.Registry, cctx *dispatch.Ctx, selector, initiator string) error {
 	command, ok := reg.Get("image.build")
 	if !ok {
 		return errors.New("image.build command is unavailable")
