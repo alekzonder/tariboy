@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -335,5 +336,78 @@ func TestPublishRollsBackOnSourceRecordFailure(t *testing.T) {
 	}
 	if got, err := store.List(); err != nil || len(got) > 0 {
 		t.Fatalf("images after failure %+v %v", got, err)
+	}
+}
+
+func TestLayeredDigest(t *testing.T) {
+	compat := filepath.Join("..", "..", "testdata", "compat")
+	dir := filepath.Join(compat, "v2-child")
+	store := imgstore.Store{Dir: t.TempDir(), Shared: true}
+	o := opts(dir, store)
+	// Reproduce the old flattened input with original, unstaged prompt names.
+	base, err := tfile.Parse(filepath.Join(compat, "v2-basic"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := tfile.Parse(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child.Skills = base.Skills
+	child.Prompts = append(base.Prompts, child.Prompts[0])
+	old, err := assemble(child, "v2-child", dir, o.now(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const previous = "e612962f653522996244c8bf7c9930d2d0dbf68b07e88584376a13f85197a52e"
+	if old.Manifest.Digest != previous {
+		t.Fatalf("old digest %s", old.Manifest.Digest)
+	}
+	fp, err := Fingerprint(child)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.PublishBuild(old, []string{"latest", "previous"}, dir, fp); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Build(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile(filepath.Join(compat, "v2-child.digest"))
+	if err != nil || !res.Built || res.Digest != strings.TrimSpace(string(want)) {
+		t.Fatalf("rebuild %+v %v", res, err)
+	}
+	prior, err := store.Open(imgstore.Ref{Name: res.Name, Tag: "previous"})
+	if err != nil || prior.Manifest.Digest != previous {
+		t.Fatalf("previous %s %v", prior.Manifest.Digest, err)
+	}
+	img, err := store.Open(imgstore.Ref{Name: res.Name, Tag: "latest"})
+	if err != nil || img.Manifest.Digest != res.Digest || len(img.Template.Entries) != 2 {
+		t.Fatalf("latest %+v %v", img.Template, err)
+	}
+	for i, name := range []string{"v2-basic", "v2-child"} {
+		entry := img.Template.Entries[i]
+		want, err := os.ReadFile(filepath.Join(compat, name, "instructions.md"))
+		if err != nil || entry.Source != fmt.Sprintf("./.tariboy-extends/%d/instructions.md", i) || entry.ArchivePath != img.Members[i+2].Name || string(img.Members[i+2].Body) != string(want) {
+			t.Fatalf("layer %d: %+v %v", i, entry, err)
+		}
+	}
+	if again, err := Build(o); err != nil || again.Built || again.Digest != res.Digest {
+		t.Fatalf("unchanged %+v %v", again, err)
+	}
+}
+
+func TestLayeredExcludedPrompt(t *testing.T) {
+	dir := source(t, basic)
+	write(t, filepath.Join(dir, "../base", tfile.Filename), "schema_version: 3\nprompts:\n  - file: ./missing.md\n    only: tariboy\n")
+	write(t, filepath.Join(dir, tfile.Filename), basic+"extends: [../base]\n")
+	store := imgstore.Store{Dir: t.TempDir()}
+	if _, err := Build(opts(dir, store)); err != nil {
+		t.Fatal(err)
+	}
+	img, err := store.Open(imgstore.Ref{Name: "demo", Tag: "latest"})
+	if err != nil || len(img.Template.Entries) != 1 || img.Template.Entries[0].Source != "./prompt.md" {
+		t.Fatalf("%+v %v", img.Template, err)
 	}
 }

@@ -137,3 +137,37 @@ func TestTboxPluginNamePattern(t *testing.T) {
 		t.Fatalf("pattern %s, plugin-name.txt %v", portablePluginName, want)
 	}
 }
+
+func TestTboxLayeredDigest(t *testing.T) {
+	t.Parallel()
+	dir, cleanup, err := imagefile.Assemble(filepath.Join(tboxCompatDir, "v2-child"), t.TempDir(), imagefile.ResolveRoots{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	src, err := imagefile.ParseV2(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := &Store{Dir: t.TempDir()}
+	m, err := BuildV2(src, imagefile.ResolveRoots{}, Ref{Name: "v2-child", Tag: "latest"}, store, fixedClock(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := readTboxList(t, "v2-child.digest"); len(want) != 1 || m.Digest != want[0] {
+		t.Fatalf("digest %s, want %v", m.Digest, want)
+	}
+	if m.Role == nil || strings.TrimSpace(m.Role.Text) != "# Child" || len(m.Skills) != 1 || m.Skills[0].Name != "hello-skill" {
+		t.Fatalf("manifest %+v", m)
+	}
+	for i, name := range []string{"v2-basic", "v2-child"} {
+		want, err := os.ReadFile(filepath.Join(tboxCompatDir, name, "instructions.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := readFileFromTar(store.contentPath(m.Name, m.ID), "prompt/layers/00"+strconv.Itoa(i)+"-instructions.md")
+		if err != nil || string(body) != string(want) {
+			t.Fatalf("layer %d: %q %v", i, body, err)
+		}
+	}
+}

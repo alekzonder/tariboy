@@ -6,20 +6,18 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/alekzonder/tariboy/internal/rolefile"
 	"github.com/alekzonder/tariboy/internal/safefs"
+	"github.com/alekzonder/tariboy/libs/imagekit/tfile"
 	"gopkg.in/yaml.v3"
 )
 
 const (
-	maxExtendsDepth = 16
 	// ExtendsPromptDir keeps each layer's prompt files apart, so equal paths
 	// declared by different images stay different files.
-	ExtendsPromptDir = ".tariboy-extends"
+	ExtendsPromptDir = tfile.ExtendsPromptDir
 	skillsLockFile   = "skills-lock.json"
 	// ExtendsUnassembledMessage explains why a build consumer that reads a
 	// source in place refuses extends.
@@ -30,44 +28,13 @@ const (
 // parent's own parents first, then the parent, in declaration order, with dir
 // last. A directory reached twice (a diamond) keeps its first position.
 func Layers(dir string) ([]string, error) {
-	var out []string
-	seen := map[string]bool{}
-	var visit func(dir string, stack []string) error
-	visit = func(dir string, stack []string) error {
-		canonical, err := filepath.EvalSymlinks(dir)
+	return tfile.WalkLayers(dir, func(path string) (string, []string, error) {
+		src, err := ParseV2(path)
 		if err != nil {
-			return fmt.Errorf("extends: image %s is missing: %w", dir, err)
+			return "", nil, err
 		}
-		if slices.Contains(stack, canonical) {
-			return fmt.Errorf("extends: cycle through %s", canonical)
-		}
-		if len(stack) >= maxExtendsDepth {
-			return fmt.Errorf("extends: chain is deeper than %d images", maxExtendsDepth)
-		}
-		if seen[canonical] {
-			return nil
-		}
-		src, err := ParseV2(canonical)
-		if err != nil {
-			return fmt.Errorf("extends: %s: %w", canonical, err)
-		}
-		stack = append(stack, canonical)
-		for _, parent := range src.Extends {
-			if !filepath.IsAbs(parent) {
-				parent = filepath.Join(canonical, parent)
-			}
-			if err := visit(parent, stack); err != nil {
-				return err
-			}
-		}
-		seen[canonical] = true
-		out = append(out, canonical)
-		return nil
-	}
-	if err := visit(dir, nil); err != nil {
-		return nil, err
-	}
-	return out, nil
+		return path, src.Extends, nil
+	})
 }
 
 // StagingError identifies a failure to prepare the private assembly directory
@@ -163,7 +130,7 @@ func assembleLayer(k int, layer, build string, src *V2) error {
 			if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 				return fmt.Errorf("prompt path %q escapes its root", prompt.File)
 			}
-			kept := filepath.Join(ExtendsPromptDir, strconv.Itoa(k), rel)
+			kept := tfile.LayerPromptPath(k, rel)
 			if err := copyFile(filepath.Join(build, rel), filepath.Join(build, kept)); err != nil {
 				// The declared path identifies the prompt. Drop the temporary
 				// source path from read errors and preserve staging write errors.

@@ -683,6 +683,15 @@ repeated. The child's `image_version` names the result. The merged
 `Tariboyfile.yaml` has no `extends` and is validated, frozen, and built
 exactly like any other source; Validate shows the merged result.
 
+For schema-v2 chains, `tbox` records the same numbered source paths for
+`./` prompts as the daemon. Older standalone builds recorded the original
+paths. Because these names enter the prompt template hash, explicitly
+rebuilding such an image can produce a new digest even with unchanged
+files. In a shared store, [increment the image version](#rebuild-a-version)
+if the old digest already owns that version. Upgrading alone leaves tags
+and archives untouched. The old digest remains readable after a rebuild.
+Unlayered sources and schema-v3 chains keep their existing prompt names.
+
 `extends` works for `--path` builds, Store builds, and an agent's own image
 builds. Only Store builds run the per-layer skills installer; for the other
 builds, restore the lock in each image directory first. Managed image sources
