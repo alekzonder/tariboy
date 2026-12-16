@@ -21,6 +21,7 @@ beforeAll(() => {
 });
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 const isAllowed = (url: string) => /^(https?|wss?):\/\/storybook\.invalid(\/|$)/.test(url);
