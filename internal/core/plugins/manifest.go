@@ -140,7 +140,7 @@ type Manifest struct {
 
 	// OperatorDeadlines is set by the host for exact METHOD /path patterns.
 	OperatorDeadlines map[string]modproto.OperatorDeadline `json:"-"`
-	pinnedAssessments bool
+	pinnedProvider    string
 
 	// The fields below belong to protocol 2 (modproto.Manifest) and are
 	// rejected in a protocol 1 manifest. Their JSON names equal modproto's.
@@ -156,6 +156,11 @@ type Manifest struct {
 	AgentData    []modproto.AgentData        `json:"agent_data,omitempty"`
 	LegacyTables []string                    `json:"legacy_tables,omitempty"`
 	UI           json.RawMessage             `json:"ui,omitempty"`
+}
+
+// Pinned reports whether the host supplied the declaration for this owner.
+func (m Manifest) Pinned() bool {
+	return m.pinnedProvider != "" && m.pinnedProvider == m.Name && m.ProtocolVersion == modproto.ProtocolV2
 }
 
 func ParseManifest(b []byte) (Manifest, error) {

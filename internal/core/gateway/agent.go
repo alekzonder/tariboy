@@ -25,8 +25,7 @@ type agentTable struct {
 	mux     *http.ServeMux
 	targets map[string]moduleAgentRoute // by mux pattern
 	// capabilities are the capabilities the active modules declare.
-	capabilities      map[string]bool
-	pinnedAssessments bool
+	capabilities map[string]bool
 }
 
 // rebuildAgent swaps in a table of the agent routes of the active modules.
@@ -36,16 +35,13 @@ func (g *Gateway) rebuildAgent() {
 	var patterns []string
 	for _, name := range g.activeNames() {
 		m := g.active[name].manifest
-		if m.PinnedAssessments() {
-			t.pinnedAssessments = true
-		}
 		for _, c := range m.Capabilities {
 			t.capabilities[c] = true
 		}
 		for _, rt := range m.API.AgentRoutes {
 			p := rt.Method + " " + rt.Path
 			patterns = append(patterns, p)
-			t.targets[p] = moduleAgentRoute{Module: name, Route: rt}
+			t.targets[p] = moduleAgentRoute{Module: name, Route: rt, pinned: m.Pinned()}
 		}
 	}
 	mux, err := buildMux(patterns, nil)
@@ -72,7 +68,8 @@ func (g *Gateway) ServeAgent(agent, iteration string) func(w http.ResponseWriter
 		if t != nil && t.mux != nil {
 			if _, pattern := t.mux.Handler(r); pattern != "" {
 				if target, ok := t.targets[pattern]; ok {
-					read := t.pinnedAssessments && target.Module == "assessments" && assessmentRead(r)
+					owner, route := bundled.AgentRead(r.Method, r.URL.Path)
+					read := target.pinned && target.Module == owner && target.Route == route
 					if !read && !has(target.Route.Capability) {
 						agentapi.WritePluginDisabled(w, target.Route.Capability)
 						return true
@@ -92,21 +89,12 @@ func (g *Gateway) ServeAgent(agent, iteration string) func(w http.ResponseWriter
 	}
 }
 
-// Every agent may read assessments, even without the write capability.
-// Check the method explicitly because ServeMux matches HEAD to GET.
-func assessmentRead(r *http.Request) bool {
-	if r.Method != http.MethodGet {
-		return false
-	}
-	id, show := strings.CutPrefix(r.URL.Path, "/tools/assessment/show/")
-	return r.URL.Path == "/tools/assessment/ls" || (show && id != "" && !strings.Contains(id, "/"))
-}
-
 // serveCapabilityPrefix answers a request under the path prefix of a module
 // capability that no active route matched.
 func (g *Gateway) serveCapabilityPrefix(w http.ResponseWriter, r *http.Request, t *agentTable, capability string, has func(string) bool) {
+	_, route := bundled.AgentRead(r.Method, r.URL.Path)
 	switch {
-	case !assessmentRead(r) && !has(capability):
+	case route.Capability != capability && !has(capability):
 		agentapi.WritePluginDisabled(w, capability)
 	case t != nil && t.capabilities[capability]:
 		agentapi.WriteUnknownRoute(w, r)

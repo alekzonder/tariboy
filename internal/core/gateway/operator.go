@@ -116,6 +116,7 @@ func (t *routeTable) originCheck(r *http.Request) bool {
 
 // moduleAgentRoute is an agent route of an active module.
 type moduleAgentRoute struct {
+	pinned bool
 	Module string
 	Route  modproto.AgentRoute
 }
