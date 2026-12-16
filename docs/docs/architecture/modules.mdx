@@ -2400,7 +2400,9 @@ Each `counter.add` increases a total. Every integer above the last
 acknowledged ID through that total represents a pending increment, so one
 SQL update commits both the change and its publication intent. The sender
 retries the oldest pending ID until the host acknowledges it. No transaction
-stays open across a service call or publication.
+stays open across a service call or publication. If publication stalls,
+counter logs a warning at most once per minute without the event data
+or the host's error text.
 
 `mirror` requires counter version 1.0.0 or later. Its `FollowEvents`
 handler stages the highest increment ID seen. Its save callback commits
@@ -2706,6 +2708,10 @@ Before teardown, [agent removal checks](#agentremovecheck) and
 | `tariboy plugin enable NAME` | Removes the marker and starts the module |
 | `tariboy plugin restart NAME` | Stops with reason `handoff` and starts again |
 | `tariboy plugin rm NAME` | Stops with reason `disable`, then deletes `<base-dir>/plugins/<name>/`, its working directory and database included, and drops the module's mail addresses and AI limits in the core |
+
+When two lifecycle commands overlap for the same external module, the host
+rejects the second with `lifecycle change in progress`. Retry it after the
+first command finishes.
 
 The enabled state is stored in the database and survives a daemon restart. The
 `disabled` marker mirrors it for tools without database access; a daemon

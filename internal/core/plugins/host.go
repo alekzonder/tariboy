@@ -509,12 +509,12 @@ func (h *Host) prepare(ctx context.Context) ([]Record, error) {
 
 // Conflicting work on one installation must not prevent startup of another.
 func (h *Host) prepareRecord(rec Record) bool {
-	release, err := h.reserveSupervised(rec.Name)
+	release, err := h.reserveLifecycle(rec.Name)
 	if err != nil {
 		return false
 	}
 	defer release()
-	if h.supervised[rec.Name] != nil && h.checkSupervisedRecord(rec) != nil {
+	if h.checkCurrentRecord(rec) != nil {
 		return false
 	}
 	if err := h.migrateLegacyPackage(rec); err != nil {
@@ -569,7 +569,7 @@ func (h *Host) migrateLegacyPackage(rec Record) error {
 // Start launches and supervises one plugin. Never returns the plugin's own
 // runtime errors (those become health state); it only fails on setup errors.
 func (h *Host) Start(rec Record) error {
-	release, err := h.reserveSupervised(rec.Name)
+	release, err := h.reserveLifecycle(rec.Name)
 	if err != nil {
 		return err
 	}
@@ -585,15 +585,21 @@ func (h *Host) start(rec Record) error {
 	if h.cfg.ModulesOff {
 		return ErrModulesOff
 	}
-	if h.supervised[name] != nil {
-		if !rec.Enabled {
-			return ErrNotFound
-		}
-		if err := h.checkSupervisedRecord(rec); err != nil {
-			return err
-		}
+	if h.isStopping() {
+		return ErrHostStopping
 	}
+	if !rec.Enabled {
+		return ErrNotFound
+	}
+	if err := h.checkCurrentRecord(rec); err != nil {
+		return err
+	}
+	return h.launch(rec)
+}
 
+// The caller owns the name and has checked the record or staged an install.
+func (h *Host) launch(rec Record) error {
+	name := rec.Name
 	// Reserve the name atomically under the lock (TOCTOU-safe): a concurrent
 	// Start(sameName) sees the reservation and bails, so exactly one supervisor
 	// ever runs per name. The reservation already carries a usable cancel so
@@ -1147,7 +1153,7 @@ func (h *Host) drainGraceFor(name string) time.Duration {
 // disabled plugin is not meant to run — so it returns an error rather than
 // silently enabling one.
 func (h *Host) Restart(name string) error {
-	release, err := h.reserveSupervised(name)
+	release, err := h.reserveLifecycle(name)
 	if err != nil {
 		return err
 	}
@@ -1267,6 +1273,8 @@ func (h *Host) install(sourcePath string, opts installOptions) (map[string]any, 
 	if err != nil {
 		return nil, err
 	}
+	released := make(chan struct{})
+	defer close(released)
 	defer release()
 	if err := h.checkInstall(m, opts); err != nil {
 		return nil, err
@@ -1278,6 +1286,7 @@ func (h *Host) install(sourcePath string, opts installOptions) (map[string]any, 
 	if err != nil {
 		return nil, err
 	}
+	prior.released = released
 	rec := Record{
 		Name: m.Name, Version: m.Version, Types: m.Types, ProtocolVersion: m.ProtocolVersion,
 		Exec: m.Exec, SourcePath: sourcePath, Mail: m.Mail, Enabled: true, State: "installed",
@@ -1365,7 +1374,7 @@ func (h *Host) activateRunning(rec Record, prior *priorInstall) error {
 			return fmt.Errorf("plugin %s previous version did not drain before activation deadline", rec.Name)
 		}
 	}
-	if err := h.Start(rec); err != nil {
+	if err := h.launch(rec); err != nil {
 		prior.restart(nil)
 		return err
 	}
@@ -1447,6 +1456,7 @@ func (h *Host) activate(rec Record) error {
 // priorInstall is what an Install replaces: the stored record and active
 // version of the plugin before Install changed them, kept for undoing it.
 type priorInstall struct {
+	released  <-chan struct{}
 	h         *Host
 	name      string
 	record    Record
@@ -1503,7 +1513,7 @@ func (p *priorInstall) restart(after *runningPlugin) {
 		record, recordOK, recordErr := h.cfg.Store.Get(p.name)
 		if activeErr == nil && recordErr == nil && ok && recordOK &&
 			active == p.active && record.Version == p.record.Version && record.Enabled {
-			if startErr := h.Start(p.record); startErr != nil && !errors.Is(startErr, ErrHostStopping) {
+			if startErr := h.start(record); startErr != nil && !errors.Is(startErr, ErrHostStopping) {
 				h.cfg.Log.Error("restart rolled-back plugin", "plugin", p.name, "err", startErr)
 			}
 		}
@@ -1512,7 +1522,16 @@ func (p *priorInstall) restart(after *runningPlugin) {
 		restart()
 		return
 	}
-	h.afterDrain(after, restart)
+	h.afterDrain(after, func() {
+		// A fast drain can finish before Install releases the name.
+		<-p.released
+		release, err := h.reserveLifecycle(p.name)
+		if err != nil {
+			return
+		}
+		defer release()
+		restart()
+	})
 }
 
 // abort undoes an activation that failed with cause: it stops the new instance

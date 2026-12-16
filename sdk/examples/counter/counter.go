@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"log"
 	"path/filepath"
 	"strconv"
 	"time"
@@ -83,6 +84,7 @@ func counter() (*modkit.Module, func(context.Context, modkit.Env) error) {
 
 // Every increment is identical. The outbox is the range (published, total].
 func publish(ctx context.Context, db *sql.DB, core modkit.EventPublisher) {
+	var nextWarning time.Time
 	for ctx.Err() == nil {
 		var next int64
 		err := db.QueryRowContext(ctx, "SELECT published+1 FROM counter WHERE published<total").Scan(&next)
@@ -94,6 +96,10 @@ func publish(ctx context.Context, db *sql.DB, core modkit.EventPublisher) {
 					continue
 				}
 			}
+		}
+		if err != sql.ErrNoRows && ctx.Err() == nil && time.Now().After(nextWarning) {
+			log.Print("counter publication blocked, retrying")
+			nextWarning = time.Now().Add(time.Minute)
 		}
 		select {
 		case <-ctx.Done():

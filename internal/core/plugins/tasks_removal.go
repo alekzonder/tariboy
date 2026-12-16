@@ -38,7 +38,7 @@ func (h *Host) checkRemovalPending(name string) error {
 
 // The record can predate our lifecycle reservation. Recheck before writing
 // a marker or starting a supervisor on behalf of this installation.
-func (h *Host) checkSupervisedRecord(rec Record) error {
+func (h *Host) checkCurrentRecord(rec Record) error {
 	if err := h.checkRemovalPending(rec.Name); err != nil {
 		return err
 	}
@@ -46,7 +46,8 @@ func (h *Host) checkSupervisedRecord(rec Record) error {
 	if err != nil {
 		return err
 	}
-	if !ok || current.Enabled != rec.Enabled || current.installationID != rec.installationID || current.Version != rec.Version {
+	if !ok || current.Enabled != rec.Enabled || current.installationID != rec.installationID || current.Version != rec.Version ||
+		current.manifestHash != rec.manifestHash || current.grants != rec.grants || current.Bundled != rec.Bundled {
 		return ErrNotFound
 	}
 	return nil

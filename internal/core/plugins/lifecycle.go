@@ -26,11 +26,18 @@ var ErrModulesOff = errors.New("modules are off")
 // ModulesOff reports whether the host was built with modules off.
 func (h *Host) ModulesOff() bool { return h.cfg.ModulesOff }
 
+func (h *Host) reserveLifecycle(name string) (func(), error) {
+	if h.supervised[name] != nil {
+		return h.reserveSupervised(name)
+	}
+	return h.reserveChange(Manifest{Name: name})
+}
+
 // Disable turns the plugin off: the record is disabled, the disabled marker is
 // written and the process is stopped. The state survives a daemon restart. It
 // returns the plugin's Inspect view.
 func (h *Host) Disable(name string) (map[string]any, error) {
-	release, err := h.reserveSupervised(name)
+	release, err := h.reserveLifecycle(name)
 	if err != nil {
 		return nil, err
 	}
@@ -66,12 +73,21 @@ func (h *Host) Disable(name string) (map[string]any, error) {
 // is installed again from that source and its tombstone cleared. It returns
 // the plugin's Inspect view.
 func (h *Host) Enable(name string) (map[string]any, error) {
-	release, err := h.reserveSupervised(name)
+	release, err := h.reserveLifecycle(name)
 	if err != nil {
 		return nil, err
 	}
-	defer release()
-	return h.enable(name)
+	result, err := h.enable(name)
+	if h.supervised[name] != nil {
+		defer release()
+	} else {
+		// Reinstall takes its own reservation with the source dependencies.
+		release()
+	}
+	if err == ErrNotFound {
+		return h.enableFromBundled(name)
+	}
+	return result, err
 }
 
 func (h *Host) enable(name string) (map[string]any, error) {
@@ -86,7 +102,7 @@ func (h *Host) enable(name string) (map[string]any, error) {
 		return nil, err
 	}
 	if !ok {
-		return h.enableFromBundled(name)
+		return nil, ErrNotFound
 	}
 	if err := h.checkRemovalPending(name); err != nil {
 		return nil, err
