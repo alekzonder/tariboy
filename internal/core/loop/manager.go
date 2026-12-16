@@ -897,6 +897,7 @@ func (m *Manager) Run(spec dispatch.RunSpec) (string, error) {
 	}
 	if spec.Group != "" {
 		if err := m.assignRunGroup(ctx, spec.Name, spec.Group); err != nil {
+			m.runtimes.locksFor(spec.Name).failedAssignments.Add(1)
 			return spec.Name, fmt.Errorf("agent %q created stopped. Verify or assign group %q before starting. %w", spec.Name, spec.Group, err)
 		}
 	}
@@ -1177,7 +1178,7 @@ func (m *Manager) Start(name string) error {
 // Keep the lookup, enable and trigger together so an old Start or Restart
 // cannot bind or queue a launch on the other side of a restore.
 func (m *Manager) enable(name, reason, incarnation string) error {
-	release, err := m.runtimes.lockAgent(m.runtimes.baseContext(), name)
+	release, err := m.runtimes.lockLaunch(m.runtimes.baseContext(), name)
 	if err != nil {
 		return err
 	}
@@ -1232,7 +1233,11 @@ func (m *Manager) stop(name string, restart bool, incarnation string) error {
 	// The lifecycle gate linearizes Stop with a post-adoption Restart launch:
 	// either Stop cancels the pending launch, or the launch has created its
 	// iteration row and the Kill below finds it.
-	release, err := m.runtimes.lockAgent(m.runtimes.baseContext(), name)
+	lock := m.runtimes.lockAgent
+	if restart {
+		lock = m.runtimes.lockLaunch
+	}
+	release, err := lock(m.runtimes.baseContext(), name)
 	if err != nil {
 		return err
 	}
@@ -1377,7 +1382,7 @@ func (m *Manager) recoverStaleKill(name, id string, rt *runtime, l agentdir.Layo
 }
 
 func (m *Manager) Exec(name, prompt string) (string, error) {
-	release, err := m.runtimes.lockAgent(m.runtimes.baseContext(), name)
+	release, err := m.runtimes.lockLaunch(m.runtimes.baseContext(), name)
 	if err != nil {
 		return "", err
 	}
@@ -1550,7 +1555,7 @@ func (m *Manager) purgeLeftovers(name string, notFound error) error {
 // are updated to the new image). An empty imageRef keeps the agent's current
 // image.
 func (m *Manager) Reprovision(name, imageRef string) error {
-	release, err := m.runtimes.lockAgent(m.runtimes.baseContext(), name)
+	release, err := m.runtimes.lockLaunch(m.runtimes.baseContext(), name)
 	if err != nil {
 		return err
 	}
