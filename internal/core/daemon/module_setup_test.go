@@ -11,12 +11,12 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
 	"github.com/alekzonder/tariboy/internal/core/groups"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
 	"github.com/alekzonder/tariboy/internal/core/onboarding"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/modules/compose"
 	"github.com/alekzonder/tariboy/internal/modules/stores"
 	"github.com/alekzonder/tariboy/internal/testutil"
@@ -54,7 +54,7 @@ func setupModule(t *testing.T, wrap func(http.Handler) http.Handler) (*onboardin
 		handler = wrap(handler)
 	}
 	backend := gateway.NewHandlerBackend(func(string) (http.Handler, bool) { return handler, true })
-	g := gateway.New(registry.New(), backend, func() string { return "operator" }, nil, nil)
+	g := gateway.New(dispatch.New(), backend, func() string { return "operator" }, nil, nil)
 	mf, err := plugins.ManifestOf(m.FullManifest())
 	if err != nil {
 		t.Fatal(err)

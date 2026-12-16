@@ -8,6 +8,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/aiproxy"
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store"
 )
@@ -39,8 +40,8 @@ func activityBound(value string) (string, error) {
 	return store.FormatTime(t), nil
 }
 
-func usageCommand() registry.Command {
-	return registry.WithResult[UsageReport](registry.Command{
+func usageCommand() dispatch.Command {
+	return registry.WithResult[UsageReport](dispatch.Command{
 		Path:    "usage",
 		Summary: "Aggregate AI usage and cost from ai_requests",
 		Args: []registry.Arg{
@@ -51,7 +52,7 @@ func usageCommand() registry.Command {
 			{Name: "group", Flag: "group", Short: "g", Type: registry.String, Help: "filter by request-time group snapshot; use __ungrouped__ for no group"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/usage"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			since, until, err := usageWindow(p.Params)
 			if err != nil {
 				return nil, err
@@ -109,8 +110,8 @@ func usageSeries(series []aiproxy.SeriesRow) []UsageSeriesPoint {
 // agentUsage is the per-agent Usage tab's backend (epic dev-t-3e1 §3): grouped
 // rows + a time-bucketed series over one agent's ai_requests, scoped by an
 // optional RFC 3339 window.
-func agentUsage() registry.Command {
-	return registry.WithResult[AgentUsage](registry.Command{
+func agentUsage() dispatch.Command {
+	return registry.WithResult[AgentUsage](dispatch.Command{
 		Path:    "agent.usage",
 		Summary: "Per-agent AI usage: grouped rows + time-bucketed series",
 		Args: []registry.Arg{
@@ -121,7 +122,7 @@ func agentUsage() registry.Command {
 			{Name: "bucket", Flag: "bucket", Short: "b", Type: registry.String, Help: "series bucket 5m|15m|1h|1d (default 1h)"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/agents/{name}/usage"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			a, err := getAgent(c, p.String("name"))
 			if err != nil {
 				return nil, err // api.UserError not_found

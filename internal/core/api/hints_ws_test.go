@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/events"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/coder/websocket"
 )
@@ -25,7 +25,7 @@ func messagesWSURL(httpURL string) string {
 func messagesWSServer(t *testing.T) (*httptest.Server, *events.Hub) {
 	t.Helper()
 	hub := events.NewHub()
-	server := NewServer(registry.New(), &registry.Ctx{
+	server := NewServer(dispatch.New(), &dispatch.Ctx{
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	server.SetEventSource(hub)
@@ -87,7 +87,7 @@ func TestMailWebSocketStreamsLetterHints(t *testing.T) {
 func TestMailWebSocketWatchesEveryAgentAndOnlyMail(t *testing.T) {
 	t.Parallel()
 	recorder := &recordingEvents{}
-	server := NewServer(registry.New(), &registry.Ctx{
+	server := NewServer(dispatch.New(), &dispatch.Ctx{
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	server.SetEventSource(recorder)

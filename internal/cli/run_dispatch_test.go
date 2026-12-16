@@ -10,18 +10,19 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
 // noHandler satisfies the registry for a command served remotely in a test.
-func noHandler(*registry.Ctx, registry.Request) (any, error) { return nil, nil }
+func noHandler(*dispatch.Ctx, registry.Request) (any, error) { return nil, nil }
 
 type dispatchOutcome struct {
 	code        int
 	out, errOut string
 }
 
-func runDispatch(t *testing.T, r *registry.Registry, argv []string, call Caller, local *registry.Ctx) dispatchOutcome {
+func runDispatch(t *testing.T, r *dispatch.Registry, argv []string, call Caller, local *dispatch.Ctx) dispatchOutcome {
 	t.Helper()
 	var out, errOut bytes.Buffer
 	code := Run(context.Background(), r, argv, call, local, &out, &errOut)
@@ -35,16 +36,16 @@ func assertDispatch(t *testing.T, got, want dispatchOutcome) {
 	}
 }
 
-func followRegistry(t *testing.T, follow registry.FollowFunc) *registry.Registry {
+func followRegistry(t *testing.T, follow registry.FollowFunc) *dispatch.Registry {
 	t.Helper()
-	r := registry.New()
-	if err := r.Register(registry.Command{
+	r := dispatch.New()
+	if err := r.Register(dispatch.Command{
 		Path: "logs.show", Summary: "logs",
 		Args:       []registry.Arg{{Name: "follow", Flag: "follow", Short: "f", Type: registry.Bool}},
 		HTTP:       &registry.HTTPRoute{Method: "GET", Path: "/api/logs"},
 		Follow:     follow,
 		FollowFlag: "follow",
-		Local: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Local: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			return "local", nil
 		},
 		Handler: noHandler,
@@ -67,12 +68,12 @@ func TestRunFollowMode(t *testing.T) {
 		_, err := io.WriteString(out, "tail\n")
 		return err
 	})
-	assertDispatch(t, runDispatch(t, r, []string{"logs", "show", "--follow"}, &fakeCaller{}, &registry.Ctx{Socket: "/s"}), dispatchOutcome{out: "tail\n"})
+	assertDispatch(t, runDispatch(t, r, []string{"logs", "show", "--follow"}, &fakeCaller{}, &dispatch.Ctx{Socket: "/s"}), dispatchOutcome{out: "tail\n"})
 	if gotSock != "/s" {
 		t.Fatalf("socket = %q", gotSock)
 	}
 	want := dispatchOutcome{code: 2, errOut: "logs show: follow mode needs a daemon socket\n"}
-	assertDispatch(t, runDispatch(t, r, []string{"logs", "show", "--follow"}, &fakeCaller{}, &registry.Ctx{}), want)
+	assertDispatch(t, runDispatch(t, r, []string{"logs", "show", "--follow"}, &fakeCaller{}, &dispatch.Ctx{}), want)
 	assertDispatch(t, runDispatch(t, r, []string{"logs", "show", "--follow"}, &fakeCaller{}, nil), want)
 }
 
@@ -81,7 +82,7 @@ func TestRunFollowFailure(t *testing.T) {
 	r := followRegistry(t, func(context.Context, string, registry.Params, io.Writer) error {
 		return api.UserError{Code: "gone", Msg: "stream ended"}
 	})
-	assertDispatch(t, runDispatch(t, r, []string{"logs", "show", "-f"}, &fakeCaller{}, &registry.Ctx{Socket: "/s"}),
+	assertDispatch(t, runDispatch(t, r, []string{"logs", "show", "-f"}, &fakeCaller{}, &dispatch.Ctx{Socket: "/s"}),
 		dispatchOutcome{code: 1, errOut: "error (gone): stream ended\n"})
 }
 
@@ -93,7 +94,7 @@ func TestRunFallsThroughFollowToLocalThenHTTP(t *testing.T) {
 		t.Error("follow ran with the flag off")
 		return nil
 	})
-	assertDispatch(t, runDispatch(t, r, []string{"logs", "show", "--follow=false"}, &fakeCaller{}, &registry.Ctx{}), dispatchOutcome{})
+	assertDispatch(t, runDispatch(t, r, []string{"logs", "show", "--follow=false"}, &fakeCaller{}, &dispatch.Ctx{}), dispatchOutcome{})
 	call := &fakeCaller{result: json.RawMessage(`{"via":"http"}`)}
 	assertDispatch(t, runDispatch(t, r, []string{"logs", "show"}, call, nil), dispatchOutcome{out: "via: http\n"})
 	if call.route != "/api/logs" {
@@ -104,10 +105,10 @@ func TestRunFallsThroughFollowToLocalThenHTTP(t *testing.T) {
 // Catches a Local command printing its result or its exit code ignoring it.
 func TestRunLocalPrintsNothingAndUsesExitCode(t *testing.T) {
 	t.Parallel()
-	r := registry.New()
-	if err := r.Register(registry.Command{
+	r := dispatch.New()
+	if err := r.Register(dispatch.Command{
 		Path: "self.check", Summary: "check",
-		Local: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Local: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			if !c.JSON {
 				t.Errorf("JSON flag did not reach the local context")
 			}
@@ -124,27 +125,27 @@ func TestRunLocalPrintsNothingAndUsesExitCode(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	assertDispatch(t, runDispatch(t, r, []string{"self", "check", "--json"}, &fakeCaller{}, &registry.Ctx{}),
+	assertDispatch(t, runDispatch(t, r, []string{"self", "check", "--json"}, &fakeCaller{}, &dispatch.Ctx{}),
 		dispatchOutcome{code: 7, out: "printed\n", errOut: "warned\n"})
 }
 
 func TestRunLocalFailure(t *testing.T) {
 	t.Parallel()
-	r := registry.New()
-	if err := r.Register(registry.Command{
+	r := dispatch.New()
+	if err := r.Register(dispatch.Command{
 		Path: "self.check", Summary: "check",
-		Local: func(*registry.Ctx, registry.Request) (any, error) { return nil, errors.New("boom") },
+		Local: func(*dispatch.Ctx, registry.Request) (any, error) { return nil, errors.New("boom") },
 	}); err != nil {
 		t.Fatal(err)
 	}
-	assertDispatch(t, runDispatch(t, r, []string{"self", "check"}, &fakeCaller{}, &registry.Ctx{}),
+	assertDispatch(t, runDispatch(t, r, []string{"self", "check"}, &fakeCaller{}, &dispatch.Ctx{}),
 		dispatchOutcome{code: 1, errOut: "error: boom\n"})
 }
 
-func handlerRegistry(t *testing.T, handler func(*registry.Ctx, registry.Request) (any, error)) *registry.Registry {
+func handlerRegistry(t *testing.T, handler func(*dispatch.Ctx, registry.Request) (any, error)) *dispatch.Registry {
 	t.Helper()
-	r := registry.New()
-	if err := r.Register(registry.Command{Path: "img.ls", Summary: "list", Handler: handler,
+	r := dispatch.New()
+	if err := r.Register(dispatch.Command{Path: "img.ls", Summary: "list", Handler: handler,
 		ExitCodeFrom: func(raw json.RawMessage) int { return len(raw) }}); err != nil {
 		t.Fatal(err)
 	}
@@ -154,25 +155,25 @@ func handlerRegistry(t *testing.T, handler func(*registry.Ctx, registry.Request)
 // Catches an in-process command skipping --json or its ExitCodeFrom.
 func TestRunInProcessOutput(t *testing.T) {
 	t.Parallel()
-	r := handlerRegistry(t, func(*registry.Ctx, registry.Request) (any, error) { return map[string]any{"a": 1}, nil })
-	assertDispatch(t, runDispatch(t, r, []string{"img", "ls", "--json"}, &fakeCaller{}, &registry.Ctx{}), dispatchOutcome{code: 7, out: `{"a":1}` + "\n"})
-	assertDispatch(t, runDispatch(t, r, []string{"img", "ls"}, &fakeCaller{}, &registry.Ctx{}), dispatchOutcome{code: 7, out: "a: 1\n"})
+	r := handlerRegistry(t, func(*dispatch.Ctx, registry.Request) (any, error) { return map[string]any{"a": 1}, nil })
+	assertDispatch(t, runDispatch(t, r, []string{"img", "ls", "--json"}, &fakeCaller{}, &dispatch.Ctx{}), dispatchOutcome{code: 7, out: `{"a":1}` + "\n"})
+	assertDispatch(t, runDispatch(t, r, []string{"img", "ls"}, &fakeCaller{}, &dispatch.Ctx{}), dispatchOutcome{code: 7, out: "a: 1\n"})
 }
 
 func TestRunInProcessFailures(t *testing.T) {
 	t.Parallel()
-	r := handlerRegistry(t, func(*registry.Ctx, registry.Request) (any, error) { return nil, errors.New("boom") })
-	assertDispatch(t, runDispatch(t, r, []string{"img", "ls"}, &fakeCaller{}, &registry.Ctx{}), dispatchOutcome{code: 1, errOut: "error: boom\n"})
+	r := handlerRegistry(t, func(*dispatch.Ctx, registry.Request) (any, error) { return nil, errors.New("boom") })
+	assertDispatch(t, runDispatch(t, r, []string{"img", "ls"}, &fakeCaller{}, &dispatch.Ctx{}), dispatchOutcome{code: 1, errOut: "error: boom\n"})
 
-	unencodable := handlerRegistry(t, func(*registry.Ctx, registry.Request) (any, error) { return make(chan int), nil })
-	assertDispatch(t, runDispatch(t, unencodable, []string{"img", "ls"}, &fakeCaller{}, &registry.Ctx{}),
+	unencodable := handlerRegistry(t, func(*dispatch.Ctx, registry.Request) (any, error) { return make(chan int), nil })
+	assertDispatch(t, runDispatch(t, unencodable, []string{"img", "ls"}, &fakeCaller{}, &dispatch.Ctx{}),
 		dispatchOutcome{code: 1, errOut: "error: json: unsupported type: chan int\n"})
 }
 
-func routeRegistry(t *testing.T, method string) *registry.Registry {
+func routeRegistry(t *testing.T, method string) *dispatch.Registry {
 	t.Helper()
-	r := registry.New()
-	if err := r.Register(registry.Command{
+	r := dispatch.New()
+	if err := r.Register(dispatch.Command{
 		Path: "img.get", Summary: "get",
 		Args: []registry.Arg{
 			{Name: "name", Type: registry.String},
@@ -230,8 +231,8 @@ func TestRunParseFailurePrintsUsage(t *testing.T) {
 // dispatch that follows.
 func TestRunMakesPathArgsAbsoluteBeforeDispatch(t *testing.T) {
 	t.Parallel()
-	r := registry.New()
-	if err := r.Register(registry.Command{
+	r := dispatch.New()
+	if err := r.Register(dispatch.Command{
 		Path: "img.build", Summary: "build", AbsPathArgs: []string{"path", "empty", "absent"},
 		Args: []registry.Arg{
 			{Name: "path", Flag: "path", Type: registry.String},

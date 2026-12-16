@@ -8,11 +8,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 )
 
 func bindTestServer() *Server {
-	return NewServer(registry.New(), &registry.Ctx{Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	return NewServer(dispatch.New(), &dispatch.Ctx{Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 }
 
 // A bound unix socket accepts connections before its serve function runs, so a

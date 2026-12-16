@@ -14,8 +14,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -387,7 +387,7 @@ func TestRawRouteStreams(t *testing.T) {
 	}
 }
 
-func paths(cmds []registry.Command) []string {
+func paths(cmds []dispatch.Command) []string {
 	out := make([]string, 0, len(cmds))
 	for _, c := range cmds {
 		out = append(out, c.Path)

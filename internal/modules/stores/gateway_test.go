@@ -22,6 +22,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agentapi"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/commands"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
 	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/imageartifact"
@@ -30,7 +31,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
 	"github.com/alekzonder/tariboy/internal/core/onboarding"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/imageportable"
 	"github.com/alekzonder/tariboy/internal/modules/stores"
@@ -47,7 +47,7 @@ func TestStoresGatewayContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	reg := commands.BuildRegistry()
-	server := api.NewServer(reg, &registry.Ctx{})
+	server := api.NewServer(reg, &dispatch.Ctx{})
 	g := gateway.New(reg, nil, nil, nil, server.RouteTaken)
 	g.AgentRouteTaken = agentapi.CoreRouteTaken
 	if err := g.Activate(mf); err != nil {
@@ -79,7 +79,7 @@ func TestStoresGatewayContract(t *testing.T) {
 
 // Operator and tools requests reach the same core through the private socket.
 type parityCore struct {
-	*registry.Ctx
+	*dispatch.Ctx
 	manager          *loop.Manager
 	images           *image.Store
 	builds, removals atomic.Int32
@@ -114,7 +114,7 @@ func startParityGateway(t *testing.T) (*parityCore, modkit.ServeConfig, runningS
 	}
 	images := &image.Store{Dir: filepath.Join(base, "images")}
 	c := &parityCore{
-		Ctx:     &registry.Ctx{BaseDir: base, Store: st, Log: slog.New(slog.DiscardHandler)},
+		Ctx:     &dispatch.Ctx{BaseDir: base, Store: st, Log: slog.New(slog.DiscardHandler)},
 		images:  images,
 		manager: loop.NewManager(loop.ManagerConfig{Store: agents, AgentsDir: filepath.Join(base, "agents"), RuntimeDir: runtime, ImgStore: images}),
 	}

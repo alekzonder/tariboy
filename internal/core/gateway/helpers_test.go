@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -84,26 +85,26 @@ func (m *testModule) Calls() []moduleCall {
 
 // harness is a daemon API server with a core surface and a gateway.
 type harness struct {
-	reg     *registry.Registry
+	reg     *dispatch.Registry
 	srv     *api.Server
 	gw      *Gateway
 	h       http.Handler
 	modules map[string]*testModule
 }
 
-func coreHandler(c *registry.Ctx, p registry.Request) (any, error) { return map[string]any{}, nil }
+func coreHandler(c *dispatch.Ctx, p registry.Request) (any, error) { return map[string]any{}, nil }
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
-	reg := registry.New()
+	reg := dispatch.New()
 	must(t, reg.RegisterGroup("daemon", "Daemon"))
 	must(t, reg.RegisterGroup("agents", "Agents"))
-	must(t, reg.Register(registry.Command{Path: "daemon.status", Summary: "status",
+	must(t, reg.Register(dispatch.Command{Path: "daemon.status", Summary: "status",
 		HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/daemon/status"}, Handler: coreHandler}))
-	must(t, reg.Register(registry.Command{Path: "agents.x", Summary: "x",
+	must(t, reg.Register(dispatch.Command{Path: "agents.x", Summary: "x",
 		HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/agents/{name}/x"}, Handler: coreHandler}))
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	srv := api.NewServer(reg, &registry.Ctx{Version: "test", Log: log})
+	srv := api.NewServer(reg, &dispatch.Ctx{Version: "test", Log: log})
 	hs := &harness{reg: reg, srv: srv, modules: map[string]*testModule{}}
 	backend := NewHandlerBackend(func(module string) (http.Handler, bool) {
 		m, ok := hs.modules[module]

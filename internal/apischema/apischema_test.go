@@ -20,7 +20,7 @@ type sampleResult struct {
 
 func TestResultSchemasMatchRegistry(t *testing.T) {
 	t.Parallel()
-	got := registry.WithResult[sampleResult](registry.Command{Path: "x.y"})
+	got := registry.WithResult[sampleResult](registry.Command[struct{}]{Path: "x.y"})
 	result, schemas := apischema.ResultSchemas(reflect.TypeFor[sampleResult]())
 	if !reflect.DeepEqual(got.ResultSchema, result) {
 		t.Fatalf("result = %v, registry = %v", result, got.ResultSchema)

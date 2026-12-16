@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 )
@@ -33,7 +34,7 @@ type imagesFixtureDirs struct {
 // sources the images and stores commands read: a versioned source with a skill
 // and a cwd-scope duplicate of it, an unversioned source, and a local Store
 // with a valid image, a broken image and a broken workflow.
-func imagesFixture(t *testing.T) (*registry.Ctx, imagesFixtureDirs) {
+func imagesFixture(t *testing.T) (*dispatch.Ctx, imagesFixtureDirs) {
 	t.Helper()
 	root := t.TempDir()
 	base := filepath.Join(root, "base")
@@ -41,7 +42,7 @@ func imagesFixture(t *testing.T) (*registry.Ctx, imagesFixtureDirs) {
 		t.Fatal(err)
 	}
 	st := storetest.OpenAt(t, filepath.Join(base, "state.db"))
-	c := &registry.Ctx{
+	c := &dispatch.Ctx{
 		Store:      st,
 		BaseDir:    base,
 		Log:        slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -89,7 +90,7 @@ func imagesWriteFiles(t *testing.T, dir string, files map[string]string) {
 
 // imagesSetupAgents stores agents that use built refs, so image.ls reports
 // current and pending agents.
-func imagesSetupAgents(t *testing.T, c *registry.Ctx) {
+func imagesSetupAgents(t *testing.T, c *dispatch.Ctx) {
 	t.Helper()
 	if _, err := c.Store.DB.Exec(`INSERT INTO agents(name, image_ref, image_digest, pending_image_ref) VALUES
 		('dev-a', 'reviewer:latest', 'digest', ''),
@@ -189,7 +190,7 @@ func init() { typedCallSets["images"] = imagesTypedCalls }
 // imagesTypedCalls drives every typed images operation over HTTP, including
 // both image.build shapes, an invalid validation with a null template, and a
 // provenance with a null source_cwd.
-func imagesTypedCalls(t *testing.T) (*registry.Ctx, []typedCall) {
+func imagesTypedCalls(t *testing.T) (*dispatch.Ctx, []typedCall) {
 	c, dirs := imagesFixture(t)
 	imagesSetupAgents(t, c)
 	return c, []typedCall{

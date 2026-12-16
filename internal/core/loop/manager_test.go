@@ -30,12 +30,12 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agentskills"
 	"github.com/alekzonder/tariboy/internal/core/audit"
 	"github.com/alekzonder/tariboy/internal/core/client"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/events"
 	"github.com/alekzonder/tariboy/internal/core/groups"
 	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	"github.com/alekzonder/tariboy/internal/core/plugincaps"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/schedule"
 	"github.com/alekzonder/tariboy/internal/core/shim"
 	"github.com/alekzonder/tariboy/internal/core/store"
@@ -291,7 +291,7 @@ func TestStartFailsLoudlyWhenToolsSocketUnbindable(t *testing.T) {
 	m, as, _, _ := newManager(t, r)
 	// Sockets would land in a directory that does not exist, so net.Listen fails.
 	m.cfg.RuntimeDir = filepath.Join(t.TempDir(), "does", "not", "exist")
-	if _, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "smoke",
+	if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "smoke",
 		Harness: "stub", Plugins: []string{"context"}}); err != nil {
 		t.Fatalf("run: unexpected error creating disabled agent: %v", err)
 	}
@@ -535,7 +535,7 @@ func TestRestartWritesAgentChangedAfterReenableDuringAdoption(t *testing.T) {
 func TestRunDoesNotInjectRetiredCapabilityEnvironment(t *testing.T) {
 	t.Parallel()
 	m, as, _, _ := newManager(t, &fakeRunner{})
-	if _, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "solo"}); err != nil {
+	if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "solo"}); err != nil {
 		t.Fatal(err)
 	}
 	ag, err := as.Get("solo")
@@ -553,7 +553,7 @@ func TestRunPersistsCompleteConfiguration(t *testing.T) {
 	t.Parallel()
 	m, store, _, _ := newManager(t, &fakeRunner{})
 	cwd := t.TempDir()
-	spec := registry.RunSpec{
+	spec := dispatch.RunSpec{
 		ImageRef: "basic:latest", Name: "clone", Cwd: cwd,
 		Harness: "codex", Model: "gpt-5", Effort: "high",
 		Interactive: true,
@@ -644,7 +644,7 @@ func TestManagerKillForwardsToLiveShim(t *testing.T) {
 	t.Parallel()
 	r := &killBlockingRunner{started: make(chan string, 1)}
 	m, _, agentsDir, _ := newManager(t, r)
-	if _, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "smoke", Harness: "stub", Plugins: []string{"context"}}); err != nil {
+	if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "smoke", Harness: "stub", Plugins: []string{"context"}}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(m.Shutdown)
@@ -769,7 +769,7 @@ func TestManagerAttachNoIteration(t *testing.T) {
 	t.Parallel()
 	m, _, _, _ := newManager(t, &fakeRunner{})
 	_, err := m.Attach("smoke", 80, 24)
-	if !errors.Is(err, registry.ErrNoTerminalSession) {
+	if !errors.Is(err, dispatch.ErrNoTerminalSession) {
 		t.Fatalf("Attach without iteration = %v, want no terminal session", err)
 	}
 }
@@ -781,7 +781,7 @@ func TestManagerAttachShimTransportFailure(t *testing.T) {
 	want := &net.OpError{Op: "dial", Net: "unix", Err: errors.New("connection refused")}
 	m.cfg.ConnectShim = func(string) (*shim.Client, error) { return nil, want }
 	_, err := m.Attach("smoke", 80, 24)
-	if !errors.Is(err, want) || errors.Is(err, registry.ErrNoTerminalSession) {
+	if !errors.Is(err, want) || errors.Is(err, dispatch.ErrNoTerminalSession) {
 		t.Fatalf("Attach transport error = %v, want original transport failure", err)
 	}
 }
@@ -801,7 +801,7 @@ func TestManagerAttachUnsupportedShim(t *testing.T) {
 	go func() { _ = shim.Serve(ln, stubShim{}) }()
 	m.runtimes.beginAdoption(agentdir.LiveIteration{Agent: "smoke", ID: "live", ShimSock: l.ShimSock()})
 	_, err = m.Attach("smoke", 80, 24)
-	if !errors.Is(err, registry.ErrNoTerminalSession) {
+	if !errors.Is(err, dispatch.ErrNoTerminalSession) {
 		t.Fatalf("Attach unsupported shim = %v, want no terminal session", err)
 	}
 }
@@ -1092,7 +1092,7 @@ func TestManagerAttachAndResizeForwardToLiveShim(t *testing.T) {
 	t.Parallel()
 	r := &killBlockingRunner{started: make(chan string, 1)}
 	m, _, agentsDir, _ := newManager(t, r)
-	if _, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "smoke", Harness: "stub", Plugins: []string{"context"}}); err != nil {
+	if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "smoke", Harness: "stub", Plugins: []string{"context"}}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(m.Shutdown)
@@ -1156,7 +1156,7 @@ func TestManagerKillRecoveryWinsCancelledRunnerNormalOutcome(t *testing.T) {
 	recorder := &captureRecorder{}
 	m.cfg.AuditFor = func(string) Recorder { return recorder }
 	m.cfg.OnIterationClose = func(string, string) { closes.Add(1) }
-	if _, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "smoke", Harness: "stub", Plugins: []string{"context"}, OnTimeout: "stop"}); err != nil {
+	if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "smoke", Harness: "stub", Plugins: []string{"context"}, OnTimeout: "stop"}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(m.Shutdown)
@@ -1293,7 +1293,7 @@ func TestManagerRunProvisionsAndStops(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	name, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "smoke",
+	name, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "smoke",
 		Harness: "stub", Plugins: []string{"context"}})
 	if err != nil || name != "smoke" {
 		t.Fatalf("run: name=%q err=%v", name, err)
@@ -1334,7 +1334,7 @@ func TestRunRejectsContractInvalidImageBeforeProvisioning(t *testing.T) {
 	m, as, agentsDir, _ := newManager(t, &fakeRunner{})
 	buildContractInvalidImage(t, m.cfg.ImgStore, "invalid")
 
-	if _, err := m.Run(registry.RunSpec{ImageRef: "invalid:latest", Name: "worker"}); err == nil || !strings.Contains(err.Error(), `plugin "loop" requires packaged skill "loop"`) {
+	if _, err := m.Run(dispatch.RunSpec{ImageRef: "invalid:latest", Name: "worker"}); err == nil || !strings.Contains(err.Error(), `plugin "loop" requires packaged skill "loop"`) {
 		t.Fatalf("Run error = %v", err)
 	}
 	if ok, _ := as.Exists("worker"); ok {
@@ -1373,7 +1373,7 @@ func TestRunV2UsesEnabledExternalPluginResolver(t *testing.T) {
 		return plugincaps.ResolvedPlugin{}, nil // installed on disk, but disabled/inactive
 	}
 
-	if _, err := m.Run(registry.RunSpec{ImageRef: ref.String(), Name: "worker"}); err == nil || !strings.Contains(err.Error(), `unknown plugin "widget"`) {
+	if _, err := m.Run(dispatch.RunSpec{ImageRef: ref.String(), Name: "worker"}); err == nil || !strings.Contains(err.Error(), `unknown plugin "widget"`) {
 		t.Fatalf("Run accepted disabled external plugin: %v", err)
 	}
 }
@@ -1403,7 +1403,7 @@ func TestRunV2DoesNotReadLegacyExternalPluginPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := m.Run(registry.RunSpec{ImageRef: ref.String(), Name: "worker"}); err != nil {
+	if _, err := m.Run(dispatch.RunSpec{ImageRef: ref.String(), Name: "worker"}); err != nil {
 		t.Fatalf("Run read schema-v1 plugin prompt metadata: %v", err)
 	}
 	if got, err := as.Get("worker"); err != nil || len(got.Plugins) != 1 || got.Plugins[0] != "widget" {
@@ -1415,7 +1415,7 @@ func TestStartEnablesStopDisables(t *testing.T) {
 	t.Parallel()
 	r := &fakeRunner{outcomes: []Outcome{{Status: "done", DoneFlag: true}}}
 	m, as, _, _ := newManager(t, r)
-	if _, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "smoke",
+	if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "smoke",
 		Harness: "stub", Plugins: []string{"context"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -1447,7 +1447,7 @@ func TestToolsLoopControlStartsStopsAndReturnsStoredState(t *testing.T) {
 	r := &fakeRunner{outcomes: []Outcome{{Status: "done", DoneFlag: true}}}
 	m, as, agentsDir, _ := newManager(t, r)
 	defer m.Shutdown()
-	if _, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "self",
+	if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "self",
 		Harness: "stub", Plugins: []string{"context"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -1495,7 +1495,7 @@ func TestRunRejectsTraversalName(t *testing.T) {
 
 	// A traversing --name must be refused before any dir is provisioned or the
 	// agent is persisted.
-	if _, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "../../evil"}); err == nil {
+	if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "../../evil"}); err == nil {
 		t.Fatal("Run with traversing name succeeded, want error")
 	}
 	// No directory escaped AgentsDir: the join target sits outside agentsDir.
@@ -1511,7 +1511,7 @@ func TestRunRejectsTraversalName(t *testing.T) {
 	// Other malformed names are all rejected. (An empty --name is not here: Run
 	// treats it as "auto-generate", which the ValidName table covers instead.)
 	for _, bad := range []string{"..", "a/b", "/etc", "UP"} {
-		if _, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: bad}); err == nil {
+		if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: bad}); err == nil {
 			t.Fatalf("Run(name=%q) succeeded, want error", bad)
 		}
 	}
@@ -1520,7 +1520,7 @@ func TestRunRejectsTraversalName(t *testing.T) {
 	}
 
 	// A valid explicit name works.
-	name, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "my-agent"})
+	name, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "my-agent"})
 	if err != nil || name != "my-agent" {
 		t.Fatalf("Run(my-agent): name=%q err=%v", name, err)
 	}
@@ -1528,7 +1528,7 @@ func TestRunRejectsTraversalName(t *testing.T) {
 		t.Fatalf("valid agent not provisioned: %v", err)
 	}
 	// A generated name (empty --name) also works.
-	gen, err := m.Run(registry.RunSpec{ImageRef: "basic:latest"})
+	gen, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest"})
 	if err != nil || !agent.ValidName(gen) {
 		t.Fatalf("Run(generated): name=%q err=%v", gen, err)
 	}
@@ -1825,7 +1825,7 @@ func TestStartAfterStopPolicyHaltResumesIterations(t *testing.T) {
 	r := &fakeRunner{outcomes: []Outcome{{Status: "done", DoneFlag: true}}}
 	m, as, _, _ := newManager(t, r)
 	t.Cleanup(m.Shutdown)
-	if _, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "smoke",
+	if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "smoke",
 		Harness: "stub", Plugins: []string{"context"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -1858,7 +1858,7 @@ func TestStartAfterStopRestoresRunningState(t *testing.T) {
 	r := &fakeRunner{outcomes: []Outcome{{Status: "no_i_am_done"}}}
 	m, as, agentsDir, _ := newManager(t, r)
 
-	name, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "smoke",
+	name, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "smoke",
 		Harness: "stub", Plugins: []string{"context"}})
 	if err != nil || name != "smoke" {
 		t.Fatalf("run: name=%q err=%v", name, err)
@@ -2025,7 +2025,7 @@ func TestManagerWakesOnPublish(t *testing.T) {
 	if err := m.StartAll(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "smoke",
+	if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "smoke",
 		Harness: "stub", Plugins: []string{"context"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -2119,11 +2119,11 @@ func TestManagerWiresGroupTools(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "manager",
+	if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "manager",
 		Harness: "stub", Plugins: []string{"status"}, Group: "dev-team"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "worker",
+	if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "worker",
 		Harness: "stub", Plugins: []string{"status"}, Group: "dev-team"}); err != nil {
 		t.Fatal(err)
 	}
@@ -2401,7 +2401,7 @@ func TestBuildImageForAgentAssemblesExtends(t *testing.T) {
 func TestAgentImageBuildSourcePathResolution(t *testing.T) {
 	t.Parallel()
 	m, as, agentsDir, _ := newManager(t, &fakeRunner{})
-	name, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "creator", Harness: "stub"})
+	name, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "creator", Harness: "stub"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2486,7 +2486,7 @@ func TestAgentImageBuildCanceledBeforePublication(t *testing.T) {
 func TestAgentAuthoredImageRejectsDisabledExternalPlugin(t *testing.T) {
 	t.Parallel()
 	m, as, agentsDir, _ := newManager(t, &fakeRunner{})
-	name, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "creator", Harness: "stub"})
+	name, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "creator", Harness: "stub"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2825,7 +2825,7 @@ func TestRemovePreserveThenPurge(t *testing.T) {
 	m, as, agentsDir, s := newManager(t, r)
 	defer m.Shutdown()
 
-	name, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "keep",
+	name, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "keep",
 		Harness: "stub", Plugins: []string{"context"}})
 	if err != nil {
 		t.Fatal(err)
@@ -2906,7 +2906,7 @@ func TestRemovePurgeRejectsPoolMemberBeforeStopping(t *testing.T) {
 	m, as, agentsDir, _ := newManager(t, r)
 	defer m.Shutdown()
 
-	name, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "pooled",
+	name, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "pooled",
 		Harness: "stub", Plugins: []string{"context"}})
 	if err != nil {
 		t.Fatal(err)
@@ -2952,7 +2952,7 @@ func TestReprovisionKeepsDataAndSwapsImage(t *testing.T) {
 	m, as, agentsDir, s := newManager(t, r)
 	defer m.Shutdown()
 
-	name, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "keep",
+	name, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "keep",
 		Harness: "stub", Plugins: []string{"context"}})
 	if err != nil {
 		t.Fatal(err)
@@ -3023,7 +3023,7 @@ func TestReprovisionContractFailurePreservesIdentityAndTree(t *testing.T) {
 	t.Parallel()
 	m, as, agentsDir, _ := newManager(t, &fakeRunner{})
 	defer m.Shutdown()
-	name, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "keep", Harness: "stub"})
+	name, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "keep", Harness: "stub"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3057,7 +3057,7 @@ func TestReprovisionReplacesRatherThanOverlaysImageTree(t *testing.T) {
 	t.Parallel()
 	m, _, agentsDir, _ := newManager(t, &fakeRunner{})
 	defer m.Shutdown()
-	name, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "replace", Harness: "stub"})
+	name, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "replace", Harness: "stub"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3087,7 +3087,7 @@ func TestReprovisionBridgeFailurePreservesIdentityAndTree(t *testing.T) {
 	t.Parallel()
 	m, as, agentsDir, _ := newManager(t, &fakeRunner{})
 	defer m.Shutdown()
-	name, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "bridge", Harness: "stub"})
+	name, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "bridge", Harness: "stub"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3141,7 +3141,7 @@ func TestAgentScheduleWithoutRecipientWakesTheAgent(t *testing.T) {
 	t.Parallel()
 	m, as, agentsDir, st := newManager(t, &fakeRunner{})
 	m.cfg.Schedules = schedule.NewStore(st, time.Now)
-	name, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "worker", Harness: "stub"})
+	name, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "worker", Harness: "stub"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3171,7 +3171,7 @@ func TestToolsAPIKeepsAgentMeaningfulErrors(t *testing.T) {
 	t.Parallel()
 	m, as, agentsDir, st := newManager(t, &fakeRunner{})
 	m.cfg.Schedules = schedule.NewStore(st, time.Now)
-	name, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "worker", Harness: "stub"})
+	name, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "worker", Harness: "stub"})
 	if err != nil {
 		t.Fatal(err)
 	}

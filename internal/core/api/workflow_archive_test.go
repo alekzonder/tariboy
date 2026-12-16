@@ -14,11 +14,11 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/commands"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
 	"github.com/alekzonder/tariboy/internal/core/paths"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
@@ -61,7 +61,7 @@ func workflowArchiveServer(t *testing.T) (http.Handler, *workflowimage.Registry,
 	})
 	private := taskstest.Open(t)
 	reg := &workflowimage.Registry{Store: &workflowimage.Store{Dir: dir}, DB: private.DB}
-	cctx := &registry.Ctx{Store: db, BaseDir: base, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	cctx := &dispatch.Ctx{Store: db, BaseDir: base, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	svc := tasks.NewService(private.DB, "customer", time.Now)
 	svc.SetReader(private.Reader())
 	m := tasksmodule.New(tasksmodule.Config{Version: version.Version, Control: svc, WorkflowImages: svc.OpenWorkflowImages(t.Context(), dir), BaseDir: base})

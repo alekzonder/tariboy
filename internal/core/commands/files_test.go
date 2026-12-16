@@ -16,6 +16,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
@@ -117,7 +118,7 @@ func TestParseCp(t *testing.T) {
 
 func TestServerUploadFiles(t *testing.T) {
 	t.Parallel()
-	c := &registry.Ctx{BaseDir: t.TempDir()}
+	c := &dispatch.Ctx{BaseDir: t.TempDir()}
 	upload := h(t, "files.upload")
 	var previous string
 	for _, content := range []string{"first", "second"} {
@@ -161,7 +162,7 @@ func TestServerUploadFiles(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(symlinkBase, "files")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := upload(&registry.Ctx{BaseDir: symlinkBase}, registry.Params{"name": "escape.txt", "content": "aGk="}); err == nil {
+	if _, err := upload(&dispatch.Ctx{BaseDir: symlinkBase}, registry.Params{"name": "escape.txt", "content": "aGk="}); err == nil {
 		t.Fatal("accepted symlink upload directory")
 	}
 	entries, err := os.ReadDir(outside)
@@ -172,7 +173,7 @@ func TestServerUploadFiles(t *testing.T) {
 
 func TestServerUploadRejectsDeclaredOversizedHTTPBodyBeforeReading(t *testing.T) {
 	t.Parallel()
-	c := &registry.Ctx{BaseDir: t.TempDir(), Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	c := &dispatch.Ctx{BaseDir: t.TempDir(), Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	server := api.NewServer(BuildRegistry(), c)
 	body := `{"name":"large.txt","content":"aGk="}`
 	reader := strings.NewReader(body)
@@ -194,7 +195,7 @@ func TestServerUploadRejectsDeclaredOversizedHTTPBodyBeforeReading(t *testing.T)
 
 func TestServerUploadRejectsOversizedStreamedHTTPBody(t *testing.T) {
 	t.Parallel()
-	c := &registry.Ctx{BaseDir: t.TempDir(), Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	c := &dispatch.Ctx{BaseDir: t.TempDir(), Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	server := api.NewServer(BuildRegistry(), c)
 	body := `{"name":"large.txt","content":"` + strings.Repeat("A", 24<<20) + `"}`
 	reader := strings.NewReader(body)
@@ -218,7 +219,7 @@ func TestServerUploadRejectsOversizedStreamedHTTPBody(t *testing.T) {
 
 func TestCpSharedUpload(t *testing.T) {
 	t.Parallel()
-	c := &registry.Ctx{BaseDir: t.TempDir(), Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	c := &dispatch.Ctx{BaseDir: t.TempDir(), Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	c.Socket = filepath.Join(t.TempDir(), "api.sock")
 	listener, err := net.Listen("unix", c.Socket)
 	if err != nil {
@@ -283,7 +284,7 @@ func TestCpSharedUploadUsesRawBody(t *testing.T) {
 	if err := os.WriteFile(src, []byte("shared"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := registry.Call(&registry.Ctx{Socket: socket}, context.Background(), cpCommand(), registry.Params{"src": src}); err != nil {
+	if _, err := registry.Call(&dispatch.Ctx{Socket: socket}, context.Background(), cpCommand(), registry.Params{"src": src}); err != nil {
 		t.Fatal(err)
 	}
 	got := <-seen

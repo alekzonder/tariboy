@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/imagesnapshot"
 	"github.com/alekzonder/tariboy/internal/core/imagesource"
@@ -16,14 +17,14 @@ import (
 	"github.com/alekzonder/tariboy/internal/imagefile"
 )
 
-func imageSourceStore(c *registry.Ctx) *imagesource.Store {
+func imageSourceStore(c *dispatch.Ctx) *imagesource.Store {
 	return &imagesource.Store{
 		Root:  paths.Paths{Base: c.BaseDir}.ImageSourcesDir(),
 		Clock: time.Now,
 	}
 }
 
-func imageSnapshotStore(c *registry.Ctx) *imagesnapshot.Store {
+func imageSnapshotStore(c *dispatch.Ctx) *imagesnapshot.Store {
 	return &imagesnapshot.Store{
 		DB: c.Store.DB, Root: filepath.Join(c.BaseDir, "image-source-snapshots"), Clock: time.Now,
 	}
@@ -57,12 +58,12 @@ func imageSourceError(err error) error {
 	return err
 }
 
-func imageSourceLs() registry.Command {
-	return registry.WithResult[ImageSourceListResult](registry.Command{
+func imageSourceLs() dispatch.Command {
+	return registry.WithResult[ImageSourceListResult](dispatch.Command{
 		Path:    "image.source.ls",
 		Summary: "List editable image sources",
 		HTTP:    &registry.HTTPRoute{Method: http.MethodGet, Path: "/api/image-sources"},
-		Handler: func(c *registry.Ctx, _ registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, _ registry.Request) (any, error) {
 			sources, err := imageSourceStore(c).List()
 			if err != nil {
 				return nil, imageSourceError(err)
@@ -72,8 +73,8 @@ func imageSourceLs() registry.Command {
 	})
 }
 
-func imageSourceCreate() registry.Command {
-	return registry.WithResult[ImageSource](registry.Command{
+func imageSourceCreate() dispatch.Command {
+	return registry.WithResult[ImageSource](dispatch.Command{
 		Path:    "image.source.create",
 		Summary: "Create an editable image source",
 		Args: []registry.Arg{
@@ -81,7 +82,7 @@ func imageSourceCreate() registry.Command {
 			{Name: "prompt", Flag: "prompt", Type: registry.String, Help: "initial prompt"},
 		},
 		HTTP: &registry.HTTPRoute{Method: http.MethodPost, Path: "/api/image-sources"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			source, err := imageSourceStore(c).Create(imagesource.CreateRequest{
 				Name:   p.String("name"),
 				Prompt: p.String("prompt"),
@@ -97,13 +98,13 @@ func imageSourceCreate() registry.Command {
 	})
 }
 
-func imageSourceInspect() registry.Command {
-	return registry.WithResult[ImageSource](registry.Command{
+func imageSourceInspect() dispatch.Command {
+	return registry.WithResult[ImageSource](dispatch.Command{
 		Path:    "image.source.inspect",
 		Summary: "Show editable image source metadata",
 		Args:    []registry.Arg{{Name: "name", Type: registry.String, Required: true, Help: "source name"}},
 		HTTP:    &registry.HTTPRoute{Method: http.MethodGet, Path: "/api/image-sources/{name}"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			source, err := imageSourceStore(c).Get(p.String("name"))
 			if err != nil {
 				return nil, imageSourceError(err)
@@ -113,13 +114,13 @@ func imageSourceInspect() registry.Command {
 	})
 }
 
-func imageSourceRm() registry.Command {
-	return registry.WithResult[ImageRemoveResult](registry.Command{
+func imageSourceRm() dispatch.Command {
+	return registry.WithResult[ImageRemoveResult](dispatch.Command{
 		Path:    "image.source.rm",
 		Summary: "Remove an editable image source without removing built images",
 		Args:    []registry.Arg{{Name: "name", Type: registry.String, Required: true, Help: "source name"}},
 		HTTP:    &registry.HTTPRoute{Method: http.MethodDelete, Path: "/api/image-sources/{name}"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			name := p.String("name")
 			if err := imageSourceStore(c).Delete(name); err != nil {
 				return nil, imageSourceError(err)
@@ -129,13 +130,13 @@ func imageSourceRm() registry.Command {
 	})
 }
 
-func imageSourceFiles() registry.Command {
-	return registry.WithResult[ImageSourceFilesResult](registry.Command{
+func imageSourceFiles() dispatch.Command {
+	return registry.WithResult[ImageSourceFilesResult](dispatch.Command{
 		Path:    "image.source.files",
 		Summary: "List editable files in an image source",
 		Args:    []registry.Arg{{Name: "name", Type: registry.String, Required: true, Help: "source name"}},
 		HTTP:    &registry.HTTPRoute{Method: http.MethodGet, Path: "/api/image-sources/{name}/files"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			files, err := imageSourceStore(c).ListFiles(p.String("name"))
 			if err != nil {
 				return nil, imageSourceError(err)
@@ -145,8 +146,8 @@ func imageSourceFiles() registry.Command {
 	})
 }
 
-func imageSourceFileGet() registry.Command {
-	return registry.WithResult[ImageFileContent](registry.Command{
+func imageSourceFileGet() dispatch.Command {
+	return registry.WithResult[ImageFileContent](dispatch.Command{
 		Path:    "image.source.file.get",
 		Summary: "Read an editable image source file",
 		Args: []registry.Arg{
@@ -154,7 +155,7 @@ func imageSourceFileGet() registry.Command {
 			{Name: "path", Type: registry.String, Required: true, Help: "source-relative file path"},
 		},
 		HTTP: &registry.HTTPRoute{Method: http.MethodGet, Path: "/api/image-sources/{name}/files/{path...}"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			path := p.String("path")
 			content, err := imageSourceStore(c).ReadFile(p.String("name"), path)
 			if err != nil {
@@ -165,8 +166,8 @@ func imageSourceFileGet() registry.Command {
 	})
 }
 
-func imageSourceFilePut() registry.Command {
-	return registry.WithResult[ImageSourceSaveResult](withMaxBody(registry.Command{
+func imageSourceFilePut() dispatch.Command {
+	return registry.WithResult[ImageSourceSaveResult](withMaxBody(dispatch.Command{
 		Path:      "image.source.file.put",
 		Summary:   "Write an editable image source file",
 		CLIHidden: true,
@@ -176,7 +177,7 @@ func imageSourceFilePut() registry.Command {
 			{Name: "content", Type: registry.String, Required: true, Help: "UTF-8 file content"},
 		},
 		HTTP: &registry.HTTPRoute{Method: http.MethodPut, Path: "/api/image-sources/{name}/files/{path...}"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			path := p.String("path")
 			if err := imageSourceStore(c).WriteFile(p.String("name"), path, []byte(p.String("content"))); err != nil {
 				return nil, imageSourceError(err)
@@ -186,13 +187,13 @@ func imageSourceFilePut() registry.Command {
 	}, jsonEscapedBodyLimit(imagesource.MaxFileSize)))
 }
 
-func imageSourceValidate() registry.Command {
-	return registry.WithResult[ImageSourceValidateResult](registry.Command{
+func imageSourceValidate() dispatch.Command {
+	return registry.WithResult[ImageSourceValidateResult](dispatch.Command{
 		Path:    "image.source.validate",
 		Summary: "Validate an editable image source",
 		Args:    []registry.Arg{{Name: "name", Type: registry.String, Required: true, Help: "source name"}},
 		HTTP:    &registry.HTTPRoute{Method: http.MethodPost, Path: "/api/image-sources/{name}/validate"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			name := p.String("name")
 			store := imageSourceStore(c)
 			if _, err := store.Get(name); err != nil {
@@ -211,8 +212,8 @@ func imageSourceValidate() registry.Command {
 	})
 }
 
-func imageSourceBuild() registry.Command {
-	return registry.WithResult[ImageSourceBuildResult](registry.Command{
+func imageSourceBuild() dispatch.Command {
+	return registry.WithResult[ImageSourceBuildResult](dispatch.Command{
 		Path:    "image.source.build",
 		Summary: "Build an image from an editable image source",
 		Args: []registry.Arg{
@@ -220,7 +221,7 @@ func imageSourceBuild() registry.Command {
 			{Name: "tag", Flag: "tag", Type: registry.String, Default: "latest", Help: "target image tag"},
 		},
 		HTTP: &registry.HTTPRoute{Method: http.MethodPost, Path: "/api/image-sources/{name}/build"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			name := p.String("name")
 			tag := p.String("tag")
 			if tag == "" {

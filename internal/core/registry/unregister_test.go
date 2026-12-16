@@ -8,7 +8,7 @@ import (
 
 func TestUnregisterFreesPathAndRoute(t *testing.T) {
 	t.Parallel()
-	r := New()
+	r := New[*testCtx]()
 	if err := r.Register(cmd("a.b", "GET", "/api/a/b")); err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func TestUnregisterFreesPathAndRoute(t *testing.T) {
 
 func TestUnregisterGroup(t *testing.T) {
 	t.Parallel()
-	r := New()
+	r := New[*testCtx]()
 	if err := r.RegisterGroup("a", "group a"); err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestUnregisterGroup(t *testing.T) {
 
 func TestRegistryConcurrentUse(t *testing.T) {
 	t.Parallel()
-	r := New()
+	r := New[*testCtx]()
 	if err := r.RegisterGroup("g", "group"); err != nil {
 		t.Fatal(err)
 	}

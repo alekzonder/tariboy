@@ -12,9 +12,9 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agentapi"
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
@@ -64,7 +64,7 @@ func benchService(b *testing.B) (*tasks.Service, string) {
 // benchGateway serves the tasks module over svc on a unix socket with
 // modkit.Serve and returns a gateway that reaches it through that socket,
 // with the module's routes active, and the registry the gateway fills.
-func benchGateway(b *testing.B, svc *tasks.Service) (*gateway.Gateway, *registry.Registry) {
+func benchGateway(b *testing.B, svc *tasks.Service) (*gateway.Gateway, *dispatch.Registry) {
 	b.Helper()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	m := tasksmodule.New(tasksmodule.Config{Version: version.Version, Control: svc, Log: log})
@@ -97,7 +97,7 @@ func benchGateway(b *testing.B, svc *tasks.Service) (*gateway.Gateway, *registry
 		b.Fatal(err)
 	}
 	manifest.OperatorDeadlines = plugins.TasksOperatorDeadlines()
-	reg := registry.New()
+	reg := dispatch.New()
 	if err := reg.RegisterGroup("workflow", "Build and inspect workflow images"); err != nil {
 		b.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func BenchmarkTaskGetDirect(b *testing.B) {
 func BenchmarkTaskGetThroughGateway(b *testing.B) {
 	svc, key := benchService(b)
 	gw, reg := benchGateway(b, svc)
-	server := api.NewServer(reg, &registry.Ctx{Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	server := api.NewServer(reg, &dispatch.Ctx{Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	server.SetGateway(gw)
 	handler := server.Handler()
 	b.ReportAllocs()

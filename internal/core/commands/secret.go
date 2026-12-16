@@ -9,11 +9,12 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/client"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
-func secretStore() registry.Command {
-	return registry.WithResult[SecretStored](registry.Command{
+func secretStore() dispatch.Command {
+	return registry.WithResult[SecretStored](dispatch.Command{
 		Path:    "secret.store",
 		Summary: "Store a secret value (write-only; used by 'secret set')",
 		// HTTP-only: the value arg must never become a CLI positional (it would
@@ -26,7 +27,7 @@ func secretStore() registry.Command {
 			{Name: "value", Type: registry.String, Required: true, Help: "secret value"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/agents/{name}/secrets"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			if _, err := getAgent(c, p.String("name")); err != nil {
 				return nil, err
 			}
@@ -38,13 +39,13 @@ func secretStore() registry.Command {
 	})
 }
 
-func secretLs() registry.Command {
-	return registry.WithResult[SecretKeyList](registry.Command{
+func secretLs() dispatch.Command {
+	return registry.WithResult[SecretKeyList](dispatch.Command{
 		Path:    "secret.ls",
 		Summary: "List secret keys (values are never shown)",
 		Args:    []registry.Arg{{Name: "name", Type: registry.String, Required: true, Help: "agent name"}},
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/agents/{name}/secrets"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			keys, err := agentStore(c).SecretKeys(p.String("name"))
 			if err != nil {
 				return nil, err
@@ -57,8 +58,8 @@ func secretLs() registry.Command {
 	})
 }
 
-func secretRm() registry.Command {
-	return registry.WithResult[SecretRemoved](registry.Command{
+func secretRm() dispatch.Command {
+	return registry.WithResult[SecretRemoved](dispatch.Command{
 		Path:    "secret.rm",
 		Summary: "Remove a secret",
 		Args: []registry.Arg{
@@ -66,7 +67,7 @@ func secretRm() registry.Command {
 			{Name: "key", Type: registry.String, Required: true, Help: "secret key"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "DELETE", Path: "/api/agents/{name}/secrets"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			if err := agentStore(c).SecretRemove(p.String("name"), p.String("key")); err != nil {
 				if errors.Is(err, agent.ErrNotFound) {
 					return nil, api.UserError{Code: "not_found", Msg: "secret not found"}
@@ -80,8 +81,8 @@ func secretRm() registry.Command {
 
 // secretSet is CLI-local so the value can be read from stdin (never argv) and
 // forwarded to the daemon's secret.store endpoint.
-func secretSet() registry.Command {
-	return registry.Command{
+func secretSet() dispatch.Command {
+	return dispatch.Command{
 		Path:    "secret.set",
 		Summary: "Set a secret; value from --value or stdin",
 		Args: []registry.Arg{
@@ -89,7 +90,7 @@ func secretSet() registry.Command {
 			{Name: "key", Type: registry.String, Required: true, Help: "secret key"},
 			{Name: "value", Flag: "value", Type: registry.String, Help: "secret value (default: read stdin)"},
 		},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			value, err := resolveSecretValue(p.String("value"), os.Stdin)
 			if err != nil {
 				return nil, api.UserError{Code: "no_value", Msg: err.Error()}

@@ -11,12 +11,13 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/modules/assessments/metrics"
 )
 
 // DecorateMetricsCLI adds local table rendering to the module's operator commands.
-func DecorateMetricsCLI(cmd *registry.Command) {
+func DecorateMetricsCLI(cmd *dispatch.Command) {
 	switch cmd.Path {
 	case "metrics.task":
 		cmd.Local = metricsTaskLocal
@@ -25,11 +26,11 @@ func DecorateMetricsCLI(cmd *registry.Command) {
 	}
 }
 
-func metricsTaskLocal(c *registry.Ctx, p registry.Request) (any, error) {
+func metricsTaskLocal(c *dispatch.Ctx, p registry.Request) (any, error) {
 	return nil, metricsGet(c, "/api/metrics/tasks/"+url.PathEscape(p.Trimmed("key")), nil, printTaskMetrics)
 }
 
-func metricsServerLocal(c *registry.Ctx, p registry.Request) (any, error) {
+func metricsServerLocal(c *dispatch.Ctx, p registry.Request) (any, error) {
 	query := map[string]string{}
 	for _, name := range []string{"agent", "image", "workflow", "since", "until"} {
 		if v := p.Trimmed(name); v != "" {
@@ -39,7 +40,7 @@ func metricsServerLocal(c *registry.Ctx, p registry.Request) (any, error) {
 	return nil, metricsGet(c, "/api/metrics", query, printReport)
 }
 
-func metricsGet[T any](c *registry.Ctx, route string, query map[string]string, printTable func(io.Writer, T) error) error {
+func metricsGet[T any](c *dispatch.Ctx, route string, query map[string]string, printTable func(io.Writer, T) error) error {
 	raw, err := newCaller(c.Socket).Call(http.MethodGet, route, query)
 	if err != nil {
 		return err

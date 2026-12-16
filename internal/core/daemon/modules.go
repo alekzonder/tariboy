@@ -16,6 +16,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/aiproxy"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/commands"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
 	"github.com/alekzonder/tariboy/internal/core/imageartifact"
 	"github.com/alekzonder/tariboy/internal/core/loop"
@@ -25,7 +26,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/operations"
 	"github.com/alekzonder/tariboy/internal/core/paths"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/storesource"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -45,7 +45,7 @@ type moduleParts struct {
 // buildModules builds the gateway, hands on the core's event log (the AI
 // proxy writes to it too), and wires the event log to the agent store. taken reports the routes the API server serves outside
 // the registry.
-func buildModules(proc *process, c *coreParts, pl *pluginParts, reg *registry.Registry, operator func() string, taken func(method, path string) bool) *moduleParts {
+func buildModules(proc *process, c *coreParts, pl *pluginParts, reg *dispatch.Registry, operator func() string, taken func(method, path string) bool) *moduleParts {
 	backend := gateway.NewDrainingSocketBackend(pl.host.RunningSocket, pl.host.AgentSocket)
 	gw := gateway.New(reg, backend, operator, proc.log, taken)
 	gw.AgentRouteTaken = agentapi.CoreRouteTaken

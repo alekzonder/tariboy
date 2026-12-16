@@ -18,6 +18,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/ailimits"
 	"github.com/alekzonder/tariboy/internal/core/aiproxy"
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/registry"
@@ -108,12 +109,12 @@ func tasksServer(t *testing.T, control tasksmodule.Control, opts ...tasksServerO
 	m := tasksmodule.New(tasksmodule.Config{Version: version.Version, Control: control, Ledger: cfg.ledger, Log: log})
 	reg := BuildRegistry()
 	gw := tasksModuleGateway(t, reg, tasksManifest(t), m.Handler())
-	server := api.NewServer(reg, &registry.Ctx{Log: log})
+	server := api.NewServer(reg, &dispatch.Ctx{Log: log})
 	server.SetGateway(gw)
 	return server
 }
 
-func tasksModuleGateway(t *testing.T, reg *registry.Registry, manifest plugins.Manifest, handler http.Handler) *gateway.Gateway {
+func tasksModuleGateway(t *testing.T, reg *dispatch.Registry, manifest plugins.Manifest, handler http.Handler) *gateway.Gateway {
 	t.Helper()
 	if _, ok := reg.Group("workflow"); !ok {
 		mustGroup(reg, "workflow", "Build and inspect workflow images")

@@ -13,6 +13,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/aiproxy"
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	"github.com/alekzonder/tariboy/internal/core/mail/storedir"
 	"github.com/alekzonder/tariboy/internal/core/registry"
@@ -23,7 +24,7 @@ import (
 
 type fakeControl struct {
 	agents        *agent.Store
-	ran           registry.RunSpec
+	ran           dispatch.RunSpec
 	stopped       string
 	removed       string
 	removeMode    store.RemoveMode
@@ -31,7 +32,7 @@ type fakeControl struct {
 	reprovisioned string
 	reprovImage   string
 	itemsSent     []shim.KeyItem
-	extendResult  registry.IterationTimeoutExtension
+	extendResult  dispatch.IterationTimeoutExtension
 	extendErr     error
 	extendName    string
 	extendID      string
@@ -44,7 +45,7 @@ type fakeControl struct {
 	goalRefreshed []string
 }
 
-func (f *fakeControl) Run(s registry.RunSpec) (string, error) {
+func (f *fakeControl) Run(s dispatch.RunSpec) (string, error) {
 	f.ran = s
 	name := s.Name
 	if name == "" {
@@ -74,16 +75,16 @@ func (f *fakeControl) LiveState(string) (string, error) {
 	}
 	return "idle", nil
 }
-func (f *fakeControl) LiveStatusOf(agent.Agent) registry.LiveStatus {
+func (f *fakeControl) LiveStatusOf(agent.Agent) dispatch.LiveStatus {
 	f.liveOf++
 	if f.live != "" {
-		return registry.LiveStatus{State: f.live, Reason: f.reason}
+		return dispatch.LiveStatus{State: f.live, Reason: f.reason}
 	}
-	return registry.LiveStatus{State: "idle"}
+	return dispatch.LiveStatus{State: "idle"}
 }
-func (f *fakeControl) LiveStatuses(agents []agent.Agent) []registry.LiveStatus {
+func (f *fakeControl) LiveStatuses(agents []agent.Agent) []dispatch.LiveStatus {
 	f.liveLists++
-	out := make([]registry.LiveStatus, len(agents))
+	out := make([]dispatch.LiveStatus, len(agents))
 	for i, a := range agents {
 		out[i] = f.LiveStatusOf(a)
 	}
@@ -100,24 +101,24 @@ func (f *fakeControl) Attach(string, int, int) (net.Conn, error) {
 	return nil, errors.New("no session")
 }
 func (f *fakeControl) Resize(string, int, int) error { return nil }
-func (f *fakeControl) ExtendIterationTimeout(name, id string) (registry.IterationTimeoutExtension, error) {
+func (f *fakeControl) ExtendIterationTimeout(name, id string) (dispatch.IterationTimeoutExtension, error) {
 	f.extendName, f.extendID = name, id
 	return f.extendResult, f.extendErr
 }
 func (f *fakeControl) RefreshLoopConfig(name string) { f.refreshed = append(f.refreshed, name) }
 func (f *fakeControl) RefreshGoalConfig(name string) { f.goalRefreshed = append(f.goalRefreshed, name) }
 
-func ctxWithStore(t *testing.T) (*registry.Ctx, *agent.Store, *fakeControl) {
+func ctxWithStore(t *testing.T) (*dispatch.Ctx, *agent.Store, *fakeControl) {
 	t.Helper()
 	s := storetest.Open(t)
 	as := agent.NewStore(s)
 	fc := &fakeControl{agents: as}
-	return &registry.Ctx{Store: s, Mail: mail.New(s, time.Now, storedir.New(s, "customer")), Control: fc, BaseDir: t.TempDir()}, as, fc
+	return &dispatch.Ctx{Store: s, Mail: mail.New(s, time.Now, storedir.New(s, "customer")), Control: fc, BaseDir: t.TempDir()}, as, fc
 }
 
 // h returns the command's handler behind registry.Call, so a test sees
 // the same argument binding as the daemon.
-func h(t *testing.T, path string) func(*registry.Ctx, registry.Params) (any, error) {
+func h(t *testing.T, path string) func(*dispatch.Ctx, registry.Params) (any, error) {
 	t.Helper()
 	return cmdHandler(t, path)
 }
@@ -187,7 +188,7 @@ func TestAgentRunMapsCompleteConfiguration(t *testing.T) {
 		t.Fatal(err)
 	}
 	goalEnabled := true
-	want := registry.RunSpec{
+	want := dispatch.RunSpec{
 		ImageRef: "basic:latest", Name: "clone", Cwd: cwd,
 		Harness: "codex", Model: "gpt-5", Effort: "high", Interactive: true,
 		Env:       map[string]string{"CSV": "a,b", "EQ": "a=b", "LINES": "one\ntwo"},
@@ -252,7 +253,7 @@ func TestAgentViewReportsDerivedAIStallReason(t *testing.T) {
 	t.Parallel()
 	c, _, _ := ctxWithStore(t)
 	a := agent.Agent{Name: "worker", AIStallTimeoutS: 300}
-	got, err := agentView(c, a, registry.LiveStatus{State: "error"})
+	got, err := agentView(c, a, dispatch.LiveStatus{State: "error"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +262,7 @@ func TestAgentViewReportsDerivedAIStallReason(t *testing.T) {
 	}
 
 	a.ErrorReason = "halted: boom"
-	got, err = agentView(c, a, registry.LiveStatus{State: "error"})
+	got, err = agentView(c, a, dispatch.LiveStatus{State: "error"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -603,7 +604,7 @@ func TestIterationExtendTimeoutCommand(t *testing.T) {
 	if err := as.Create(agent.Agent{Name: "smoke", ImageRef: "basic:latest"}); err != nil {
 		t.Fatal(err)
 	}
-	fc.extendResult = registry.IterationTimeoutExtension{TimeoutDeadline: "soft", HardTimeoutDeadline: "hard", TimeoutExtensions: 2, ShimSync: "pending"}
+	fc.extendResult = dispatch.IterationTimeoutExtension{TimeoutDeadline: "soft", HardTimeoutDeadline: "hard", TimeoutExtensions: 2, ShimSync: "pending"}
 	res, err := h(t, "iteration.extend-timeout")(c, registry.Params{"name": "smoke", "id": "smoke-1"})
 	if err != nil || fc.extendName != "smoke" || fc.extendID != "smoke-1" {
 		t.Fatalf("res=%#v err=%v control=%+v", res, err, fc)

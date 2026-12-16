@@ -21,6 +21,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/auditexport"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/events"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/tidy"
@@ -29,8 +30,8 @@ import (
 )
 
 type Server struct {
-	reg           *registry.Registry
-	cctx          *registry.Ctx
+	reg           *dispatch.Registry
+	cctx          *dispatch.Ctx
 	http          *http.Server
 	webSrv        *http.Server // loopback web listener (nil until BindWeb)
 	serveMu       sync.Mutex
@@ -46,7 +47,7 @@ type Server struct {
 	rawLookup     *http.ServeMux // every raw route, for RouteTaken
 }
 
-func NewServer(reg *registry.Registry, cctx *registry.Ctx) *Server {
+func NewServer(reg *dispatch.Registry, cctx *dispatch.Ctx) *Server {
 	s := &Server{reg: reg, cctx: cctx}
 	s.http = NewHTTPServer(s.Handler())
 	return s
@@ -290,7 +291,7 @@ func wildcardNames(pattern string) []string {
 // MaxBodyBytes.
 const defaultMaxBodyBytes = 1 << 20
 
-func (s *Server) dispatch(cmd registry.Command, w http.ResponseWriter, r *http.Request) {
+func (s *Server) dispatch(cmd dispatch.Command, w http.ResponseWriter, r *http.Request) {
 	p, ok := RequestParams(cmd, w, r)
 	if !ok {
 		return
@@ -307,7 +308,7 @@ func (s *Server) dispatch(cmd registry.Command, w http.ResponseWriter, r *http.R
 // for GET and DELETE, the JSON body otherwise, and the path wildcards of the
 // command's route over both. On a bad body it writes the answer and returns
 // false.
-func RequestParams(cmd registry.Command, w http.ResponseWriter, r *http.Request) (map[string]any, bool) {
+func RequestParams(cmd dispatch.Command, w http.ResponseWriter, r *http.Request) (map[string]any, bool) {
 	p := registry.Params{}
 	if r.Method == http.MethodGet || r.Method == http.MethodDelete {
 		for k, vs := range r.URL.Query() {
@@ -422,7 +423,7 @@ func (s *Server) serveTerminal(w http.ResponseWriter, r *http.Request) {
 		// equals Host. A bearer-authenticated request is trusted by its token;
 		// a tokenless one already passed rejectUntrustedOrigin above.
 		if c, e := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true}); e == nil {
-			if errors.Is(err, registry.ErrNoTerminalSession) {
+			if errors.Is(err, dispatch.ErrNoTerminalSession) {
 				c.Close(4404, "no interactive session")
 			} else {
 				c.Close(websocket.StatusInternalError, "terminal connection failed")

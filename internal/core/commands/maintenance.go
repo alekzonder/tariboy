@@ -4,23 +4,24 @@ import (
 	"errors"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/maintenance"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
-func requireMaintenance(c *registry.Ctx) (*maintenance.Service, error) {
+func requireMaintenance(c *dispatch.Ctx) (*maintenance.Service, error) {
 	if c.Maintenance == nil {
 		return nil, api.UserError{Code: "no_maintenance", Msg: "maintenance is not available"}
 	}
 	return c.Maintenance, nil
 }
 
-func maintenanceGet() registry.Command {
-	return registry.WithResult[MaintenanceView](registry.Command{
+func maintenanceGet() dispatch.Command {
+	return registry.WithResult[MaintenanceView](dispatch.Command{
 		Path:    "maintenance.get",
 		Summary: "Show database maintenance settings and the last run",
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/maintenance"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			m, err := requireMaintenance(c)
 			if err != nil {
 				return nil, err
@@ -38,8 +39,8 @@ func maintenanceGet() registry.Command {
 	})
 }
 
-func maintenanceSet() registry.Command {
-	return registry.WithResult[MaintenanceSettings](registry.Command{
+func maintenanceSet() dispatch.Command {
+	return registry.WithResult[MaintenanceSettings](dispatch.Command{
 		Path:    "maintenance.set",
 		Summary: "Change database maintenance settings; unset flags keep their value",
 		Args: []registry.Arg{
@@ -52,7 +53,7 @@ func maintenanceSet() registry.Command {
 			{Name: "compact-threshold-pct", Flag: "compact-threshold-pct", Type: registry.Int, Help: "VACUUM only when at least this percent of pages is free"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/maintenance"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			m, err := requireMaintenance(c)
 			if err != nil {
 				return nil, err
@@ -85,12 +86,12 @@ func maintenanceSet() registry.Command {
 	})
 }
 
-func maintenanceRun() registry.Command {
-	return registry.WithResult[MaintenanceRun](registry.Command{
+func maintenanceRun() dispatch.Command {
+	return registry.WithResult[MaintenanceRun](dispatch.Command{
 		Path:    "maintenance.run",
 		Summary: "Back up the database, delete expired data, and compact it now",
 		HTTP:    &registry.HTTPRoute{Method: "POST", Path: "/api/maintenance/run"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			m, err := requireMaintenance(c)
 			if err != nil {
 				return nil, err

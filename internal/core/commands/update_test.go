@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/cli"
-	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/selfupdate"
 )
 
@@ -32,7 +32,7 @@ func TestUpdateParsesArguments(t *testing.T) {
 	} {
 		got = nil
 		var out, errOut bytes.Buffer
-		code := cli.Run(context.Background(), BuildRegistry(), strings.Fields(tc.args), nil, &registry.Ctx{}, &out, &errOut)
+		code := cli.Run(context.Background(), BuildRegistry(), strings.Fields(tc.args), nil, &dispatch.Ctx{}, &out, &errOut)
 		if code != 0 || got == nil {
 			t.Fatalf("%s: code=%d stderr=%q", tc.args, code, errOut.String())
 		}

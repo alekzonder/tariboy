@@ -497,6 +497,11 @@ update the snapshot in the same change:
 go test ./internal/core/commands -run TestOpenAPISnapshot -update-openapi
 ```
 
+Use `dispatch.New()` for core commands. A `dispatch.Command` takes a handler
+with a `*dispatch.Ctx` for execution services and a `registry.Request` for
+the transport context and bound arguments. Use `registry.New[C]()` with
+your own context type `C` in code independent of daemon services.
+
 Give every new HTTP command a typed result: a named struct, or a slice of
 one, declared with `registry.WithResult`. A handler never returns
 `map[string]any`; `TestHTTPCommandsDeclareResultSchema` and
@@ -638,8 +643,11 @@ the event log in `internal/core/modevents`.
 
   `cmd/tariboyd/testdata/core-dependencies.tsv` tracks temporary direct
   imports, one tab-separated row per pair with the importing package,
-  imported package and removal stage. Stage 3 separates the registry from server subsystems and stage 8
-  separates CLI and server packages. Fix a `new import` in the code.
+  imported package and removal stage. The remaining rows track CLI and
+  server imports until stage 8. `TestRegistryDependencies` checks that the
+  only repository dependency of `internal/core/registry`, including indirect
+  imports, is `sdk/apischema`.
+  Fix a `new import` in the code.
   Delete a `stale entry` in the same change that removes its import.
   The root application cannot depend on `tbox`, even indirectly.
   `TestImagekitDependencies` runs `go list -deps ./...` inside `libs/imagekit/`
@@ -1006,7 +1014,8 @@ are defined in
   `TestContractDependencies` checks the production graph with `go list -deps`.
   Compose and its [shared contracts](#shared-compose-contracts) must stay free
   of Tasks-family dependencies, including indirect ones. The contracts also
-  exclude `internal/core/daemon`, `internal/core/commands`, `internal/core/registry` and
+  exclude `internal/core/daemon`, `internal/core/commands`, `internal/core/registry`,
+  `internal/core/dispatch` and
   `internal/core/store`, plus `internal/cli`, `internal/core/client`, `internal/core/gateway`,
   `internal/core/paths` and all their subpackages.
   `TestTasksFamilyProductionDependencies` enforces these same core exclusions

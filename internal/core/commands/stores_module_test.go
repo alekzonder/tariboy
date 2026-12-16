@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
 	"github.com/alekzonder/tariboy/internal/core/onboarding"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
@@ -40,7 +41,7 @@ func storesManifest(t *testing.T) plugins.Manifest {
 // storesCore implements the two core calls made by these command tests.
 type storesCore struct {
 	*modkit.Client
-	c      *registry.Ctx
+	c      *dispatch.Ctx
 	source string
 }
 
@@ -53,21 +54,21 @@ func (s storesCore) StoreRemoved(_ context.Context, req modproto.StoreRemovedReq
 }
 
 type storeModule struct {
-	*registry.Ctx
+	*dispatch.Ctx
 	host    *storefixture.Host
 	workdir string
-	reg     *registry.Registry
+	reg     *dispatch.Registry
 	server  *api.Server
 }
 
 // The command gateway and the private source socket share one running module.
 // Compose tests also need Tasks served by the same operator gateway.
-func startStores(t *testing.T, c *registry.Ctx, tasks *tasksmodule.Module, wrap func(http.Handler) http.Handler) *storeModule {
+func startStores(t *testing.T, c *dispatch.Ctx, tasks *tasksmodule.Module, wrap func(http.Handler) http.Handler) *storeModule {
 	t.Helper()
 	return startStoresWithSource(t, c, tasks, wrap, onboarding.DefaultStoreSource)
 }
 
-func startStoresWithSource(t *testing.T, c *registry.Ctx, tasks *tasksmodule.Module, wrap func(http.Handler) http.Handler, source string) *storeModule {
+func startStoresWithSource(t *testing.T, c *dispatch.Ctx, tasks *tasksmodule.Module, wrap func(http.Handler) http.Handler, source string) *storeModule {
 	t.Helper()
 	pluginsDir := filepath.Join(c.BaseDir, "plugins")
 	dir := filepath.Join(pluginsDir, "stores", "workdir")
@@ -93,7 +94,7 @@ func startStoresWithSource(t *testing.T, c *registry.Ctx, tasks *tasksmodule.Mod
 	}
 	host := storefixture.Serve(t, h)
 	c.StoreSources = storesource.New(host)
-	reg := registry.New()
+	reg := dispatch.New()
 	if tasks != nil {
 		reg = BuildRegistry()
 	}
@@ -139,7 +140,7 @@ func (s *storeModule) catalog(t *testing.T) *stores.Catalog {
 	return stores.New(db, s.workdir, imageStore(s.Ctx))
 }
 
-func registerStore(t *testing.T, c *registry.Ctx, root string) {
+func registerStore(t *testing.T, c *dispatch.Ctx, root string) {
 	t.Helper()
 	s := startStores(t, c, nil, nil)
 	if _, err := s.call(t, "store.add", registry.Params{"name": "team", "source": root}); err != nil {
@@ -147,7 +148,7 @@ func registerStore(t *testing.T, c *registry.Ctx, root string) {
 	}
 }
 
-func checkStoreBuildDirEmpty(t *testing.T, c *registry.Ctx) {
+func checkStoreBuildDirEmpty(t *testing.T, c *dispatch.Ctx) {
 	t.Helper()
 	// The module cleans up the export and assembly after the stream closes.
 	dir := filepath.Join(c.BaseDir, "plugins", "stores", "workdir", "image-build")

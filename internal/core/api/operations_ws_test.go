@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/events"
 	"github.com/alekzonder/tariboy/internal/core/operations"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/coder/websocket"
 )
@@ -81,7 +81,7 @@ func TestOperationLogDownload(t *testing.T) {
 	if _, err := h.Wait(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	server := NewServer(registry.New(), &registry.Ctx{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Operations: runner})
+	server := NewServer(dispatch.New(), &dispatch.Ctx{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Operations: runner})
 	httpServer := httptest.NewServer(server.Handler())
 	t.Cleanup(httpServer.Close)
 

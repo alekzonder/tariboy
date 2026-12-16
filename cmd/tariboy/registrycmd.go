@@ -6,18 +6,19 @@ import (
 	"strings"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/paths"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/regclient"
 )
 
-func imagesDirFor(c *registry.Ctx) string {
+func imagesDirFor(c *dispatch.Ctx) string {
 	return paths.Paths{Base: c.BaseDir}.ImagesDir()
 }
 
 // clientFor loads per-registry credentials and builds a TLS-trusting client.
-func clientFor(c *registry.Ctx, regURL string) (*regclient.Client, error) {
+func clientFor(c *dispatch.Ctx, regURL string) (*regclient.Client, error) {
 	rs, err := regclient.LoadRegistries(c.BaseDir)
 	if err != nil {
 		return nil, err
@@ -33,7 +34,7 @@ func clientFor(c *registry.Ctx, regURL string) (*regclient.Client, error) {
 	return cl, nil
 }
 
-func registryTransferTarget(c *registry.Ctx, p registry.Request) (image.Ref, *regclient.Client, error) {
+func registryTransferTarget(c *dispatch.Ctx, p registry.Request) (image.Ref, *regclient.Client, error) {
 	ref, err := image.ParseRef(p.String("ref"))
 	if err != nil {
 		return image.Ref{}, nil, api.UserError{Code: "bad_ref", Msg: err.Error()}
@@ -42,7 +43,7 @@ func registryTransferTarget(c *registry.Ctx, p registry.Request) (image.Ref, *re
 	return ref, cl, err
 }
 
-func registryPush(c *registry.Ctx, p registry.Request) (any, error) {
+func registryPush(c *dispatch.Ctx, p registry.Request) (any, error) {
 	ref, cl, err := registryTransferTarget(c, p)
 	if err != nil {
 		return nil, err
@@ -54,7 +55,7 @@ func registryPush(c *registry.Ctx, p registry.Request) (any, error) {
 	return res, nil
 }
 
-func registryPull(c *registry.Ctx, p registry.Request) (any, error) {
+func registryPull(c *dispatch.Ctx, p registry.Request) (any, error) {
 	ref, cl, err := registryTransferTarget(c, p)
 	if err != nil {
 		return nil, err
@@ -66,7 +67,7 @@ func registryPull(c *registry.Ctx, p registry.Request) (any, error) {
 	return res, nil
 }
 
-func registryLogin(c *registry.Ctx, p registry.Request) (any, error) {
+func registryLogin(c *dispatch.Ctx, p registry.Request) (any, error) {
 	regURL := p.String("registry")
 	tokenFile := p.String("token-file")
 	var tok string

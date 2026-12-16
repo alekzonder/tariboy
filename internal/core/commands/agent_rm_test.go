@@ -11,6 +11,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/loop"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store"
@@ -20,7 +21,7 @@ import (
 
 // rmFixture is a context with a real agent Manager and two built images,
 // "solo:latest" and "shared:latest".
-func rmFixture(t *testing.T) (*registry.Ctx, *agent.Store) {
+func rmFixture(t *testing.T) (*dispatch.Ctx, *agent.Store) {
 	t.Helper()
 	c := localCtx(t)
 	src := writeExample(t)
@@ -119,9 +120,9 @@ func TestAgentRmRejectsKeepWithPurge(t *testing.T) {
 	}
 }
 
-func runAgent(t *testing.T, c *registry.Ctx, name, ref string) {
+func runAgent(t *testing.T, c *dispatch.Ctx, name, ref string) {
 	t.Helper()
-	if _, err := c.Control.Run(registry.RunSpec{Name: name, ImageRef: ref, Harness: "stub"}); err != nil {
+	if _, err := c.Control.Run(dispatch.RunSpec{Name: name, ImageRef: ref, Harness: "stub"}); err != nil {
 		t.Fatal(err)
 	}
 }

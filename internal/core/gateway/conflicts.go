@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
@@ -94,7 +95,7 @@ func ownerOf(module, replacing string) (string, bool) {
 
 // checkConflicts rejects a manifest whose surface collides with the core or
 // another active module.
-func (g *Gateway) checkConflicts(m plugins.Manifest, cmds []registry.Command, groups []registry.Group) error {
+func (g *Gateway) checkConflicts(m plugins.Manifest, cmds []dispatch.Command, groups []registry.Group) error {
 	s := g.surfaceExcept(m.Name)
 	newGroups := map[string]bool{}
 	for _, gr := range groups {
@@ -144,7 +145,7 @@ func (s *surface) checkGroup(path string) error {
 	return nil
 }
 
-func (g *Gateway) checkCommand(s *surface, c registry.Command, newGroups map[string]bool) error {
+func (g *Gateway) checkCommand(s *surface, c dispatch.Command, newGroups map[string]bool) error {
 	if owner, ok := s.paths[c.Path]; ok {
 		return fmt.Errorf("command %s is already registered by %s", c.Path, owner)
 	}
@@ -173,7 +174,7 @@ func (g *Gateway) checkCommand(s *surface, c registry.Command, newGroups map[str
 // checkQueryArgs rejects a GET or DELETE command with an argument named token:
 // its arguments come from the query, and the gateway drops the token query
 // parameter because it may carry the daemon's bearer token.
-func checkQueryArgs(c registry.Command) error {
+func checkQueryArgs(c dispatch.Command) error {
 	if c.HTTP.Method != http.MethodGet && c.HTTP.Method != http.MethodDelete {
 		return nil
 	}

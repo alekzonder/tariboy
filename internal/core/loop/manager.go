@@ -23,6 +23,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/audit"
 	"github.com/alekzonder/tariboy/internal/core/backup"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/events"
 	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/mail"
@@ -30,7 +31,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/plugincaps"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/proctree"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/schedule"
 	"github.com/alekzonder/tariboy/internal/core/shim"
 	"github.com/alekzonder/tariboy/internal/core/store"
@@ -201,13 +201,13 @@ type iterationGoal struct {
 // best-effort shim resync. The runner will retry a pending hard-deadline sync,
 // so a transient/unavailable shim must not turn a committed extension into an
 // API failure.
-func (m *Manager) ExtendIterationTimeout(name, id string) (registry.IterationTimeoutExtension, error) {
+func (m *Manager) ExtendIterationTimeout(name, id string) (dispatch.IterationTimeoutExtension, error) {
 	now := m.cfg.Clock()
 	it, err := m.cfg.Store.ExtendIterationTimeout(name, id, now)
 	if err != nil {
-		return registry.IterationTimeoutExtension{}, err
+		return dispatch.IterationTimeoutExtension{}, err
 	}
-	result := registry.IterationTimeoutExtension{
+	result := dispatch.IterationTimeoutExtension{
 		TimeoutDeadline: *it.TimeoutDeadline, HardTimeoutDeadline: *it.HardTimeoutDeadline,
 		TimeoutExtensions: it.TimeoutExtensions, ShimSync: "pending",
 	}
@@ -877,7 +877,7 @@ func (m *Manager) recordStaleAdoption(l agentdir.Layout, li agentdir.LiveIterati
 // Run holds the image store lock for writing, not only the image name lock:
 // it chooses a new agent name and provisions its directory, which must not
 // race another Run or an assignment that reads the same agent.
-func (m *Manager) Run(spec registry.RunSpec) (string, error) {
+func (m *Manager) Run(spec dispatch.RunSpec) (string, error) {
 	var name string
 	err := m.cfg.ImgStore.WithStoreLock(func() error {
 		var err error
@@ -887,7 +887,7 @@ func (m *Manager) Run(spec registry.RunSpec) (string, error) {
 	return name, err
 }
 
-func (m *Manager) run(spec registry.RunSpec) (string, error) {
+func (m *Manager) run(spec dispatch.RunSpec) (string, error) {
 	ref, err := image.ParseRef(spec.ImageRef)
 	if err != nil {
 		return "", err
@@ -988,7 +988,7 @@ func (m *Manager) ensureRunGroup(group string) error {
 
 // newRunAgent is the stopped agent row a run spec creates, with defaults for
 // the settings the spec leaves unset.
-func newRunAgent(spec registry.RunSpec, name string, ref image.Ref, man image.Manifest, resolvedPlugins []string) agent.Agent {
+func newRunAgent(spec dispatch.RunSpec, name string, ref image.Ref, man image.Manifest, resolvedPlugins []string) agent.Agent {
 	harnessType, model, effort, env := pick(spec.Harness, "", "claude"), spec.Model, spec.Effort, spec.Env
 	if image.IsLegacyV1(man) {
 		harnessType = pick(spec.Harness, man.Harness.Type, "claude")
@@ -1626,14 +1626,14 @@ func (m *Manager) Attach(name string, cols, rows int) (net.Conn, error) {
 	client, _, err := m.currentShimClient(name)
 	if err != nil {
 		if errors.Is(err, errNoIteration) {
-			return nil, fmt.Errorf("%w: %w", registry.ErrNoTerminalSession, err)
+			return nil, fmt.Errorf("%w: %w", dispatch.ErrNoTerminalSession, err)
 		}
 		return nil, err
 	}
 	conn, err := client.Attach(cols, rows)
 	var rpcErr *shim.RPCError
 	if errors.As(err, &rpcErr) && rpcErr.Code == -32601 {
-		return nil, fmt.Errorf("%w: %w", registry.ErrNoTerminalSession, err)
+		return nil, fmt.Errorf("%w: %w", dispatch.ErrNoTerminalSession, err)
 	}
 	return conn, err
 }
@@ -2071,4 +2071,4 @@ func mergeEnv(base, over map[string]string) map[string]string {
 }
 
 // ensure the interface is satisfied at compile time
-var _ registry.ServiceControl = (*Manager)(nil)
+var _ dispatch.ServiceControl = (*Manager)(nil)

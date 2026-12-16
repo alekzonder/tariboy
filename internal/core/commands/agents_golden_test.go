@@ -15,6 +15,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/aiproxy"
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store"
@@ -29,7 +30,7 @@ var agentsGoldenVolatile = map[string]bool{"server_now": true, "schedule_next_at
 // agentsFixture stores agents alpha, beta and gamma in the states the typed
 // agents responses cover: a built image, an error, a schedule, a running
 // iteration, a budget, an idle stop, a missing image and a stall timeout.
-func agentsFixture(t *testing.T) (*registry.Ctx, *fakeControl, image.Ref, image.Manifest) {
+func agentsFixture(t *testing.T) (*dispatch.Ctx, *fakeControl, image.Ref, image.Manifest) {
 	t.Helper()
 	c, as, fc := ctxWithStore(t)
 	fixed := time.Date(2026, 7, 14, 10, 0, 0, 0, time.UTC)
@@ -138,7 +139,7 @@ func TestAgentsResponsesMatchGolden(t *testing.T) {
 // OpenAPI spec, or a result reference that resolves to no component.
 func TestAgentsOpenAPIResultsReferenceComponents(t *testing.T) {
 	t.Parallel()
-	server := api.NewServer(BuildRegistry(), &registry.Ctx{Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	server := api.NewServer(BuildRegistry(), &dispatch.Ctx{Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	w := httptest.NewRecorder()
 	server.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/api/openapi.json", nil))
 	var spec struct {

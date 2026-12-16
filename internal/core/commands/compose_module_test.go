@@ -11,6 +11,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
 	"github.com/alekzonder/tariboy/internal/core/groups"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
@@ -51,10 +52,10 @@ func (setupFixture) SetupCatalog(context.Context, modproto.SetupCatalogRequest) 
 
 type composeFixture struct {
 	http.Handler
-	reg *registry.Registry
+	reg *dispatch.Registry
 }
 
-func startCompose(t *testing.T, c *registry.Ctx) composeFixture {
+func startCompose(t *testing.T, c *dispatch.Ctx) composeFixture {
 	t.Helper()
 	c.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	client := moduleapitest.NewComposeClient(t, moduleapi.Config{

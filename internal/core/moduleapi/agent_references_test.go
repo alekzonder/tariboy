@@ -14,10 +14,10 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
@@ -360,7 +360,7 @@ func bindLongMember(t *testing.T, st *store.Store, name string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reg := registry.New()
+	reg := dispatch.New()
 	if err := reg.RegisterGroup("workflow", "Workflow images"); err != nil {
 		t.Fatal(err)
 	}
@@ -369,7 +369,7 @@ func bindLongMember(t *testing.T, st *store.Store, name string) {
 	if err := gw.Activate(manifest); err != nil {
 		t.Fatal(err)
 	}
-	srv := api.NewServer(reg, &registry.Ctx{Log: slog.New(slog.DiscardHandler)})
+	srv := api.NewServer(reg, &dispatch.Ctx{Log: slog.New(slog.DiscardHandler)})
 	srv.SetGateway(gw)
 	body := `{"agents":["` + name + `"],"revision":0,"idempotency_key":"r"}`
 	if len(body) != 1<<20 {

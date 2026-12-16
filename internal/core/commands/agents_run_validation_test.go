@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
@@ -115,7 +116,7 @@ func TestAgentRunSpecCarriesEveryArgument(t *testing.T) {
 		t.Fatal(err)
 	}
 	goalEnabled := false
-	want := registry.RunSpec{
+	want := dispatch.RunSpec{
 		ImageRef: "basic:latest", Name: "w1", Cwd: cwd, Harness: "stub", Model: "m1", Effort: "high",
 		Env: map[string]string{"A": "1"}, Plugins: []string{"context"}, Group: "g", TimeoutS: 7200,
 		IntervalS: 5, HardTimeoutS: 9, OnTimeout: "stop", OnError: "restart", MaxIdleIterations: 3,
@@ -161,4 +162,4 @@ type failingRunControl struct {
 	err error
 }
 
-func (f failingRunControl) Run(registry.RunSpec) (string, error) { return "", f.err }
+func (f failingRunControl) Run(dispatch.RunSpec) (string, error) { return "", f.err }

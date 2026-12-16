@@ -9,15 +9,16 @@ import (
 	"path/filepath"
 
 	"github.com/alekzonder/tariboy/internal/core/aiproxy"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
-func daemonReindex() registry.Command {
-	return registry.WithResult[DaemonReindexResult](registry.Command{
+func daemonReindex() dispatch.Command {
+	return registry.WithResult[DaemonReindexResult](dispatch.Command{
 		Path:    "daemon.reindex",
 		Summary: "Rebuild ai_requests metadata from proxy-transcript.jsonl files",
 		HTTP:    &registry.HTTPRoute{Method: "POST", Path: "/api/daemon/reindex"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			agentsDir := filepath.Join(c.BaseDir, "agents")
 			rows, err := scanTranscripts(agentsDir)
 			if err != nil {

@@ -11,6 +11,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
 	"github.com/alekzonder/tariboy/internal/core/aiproxy"
 	"github.com/alekzonder/tariboy/internal/core/audit"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
@@ -28,10 +29,10 @@ const usageTranscriptLine = `{"meta":{"TS":"2026-07-06T09:00:00Z","Provider":"an
 // usageFixedDay carry task, group and model keys; bob has one request an hour
 // ago so budget.status reports spend. The budgets cover the agent, group and
 // global scopes.
-func usageFixture(t *testing.T) *registry.Ctx {
+func usageFixture(t *testing.T) *dispatch.Ctx {
 	t.Helper()
 	c, as, fc := ctxWithStore(t)
-	fc.extendResult = registry.IterationTimeoutExtension{TimeoutDeadline: "2026-07-06T10:00:00Z", HardTimeoutDeadline: "2026-07-06T11:00:00Z", TimeoutExtensions: 1, ShimSync: "pending"}
+	fc.extendResult = dispatch.IterationTimeoutExtension{TimeoutDeadline: "2026-07-06T10:00:00Z", HardTimeoutDeadline: "2026-07-06T11:00:00Z", TimeoutExtensions: 1, ShimSync: "pending"}
 	for _, name := range []string{"alice", "bob"} {
 		if err := as.Create(agent.Agent{Name: name, ImageRef: "basic:latest"}); err != nil {
 			t.Fatal(err)
@@ -115,7 +116,7 @@ func TestUsageResponsesMatchGolden(t *testing.T) {
 	}
 	type call struct {
 		label, path string
-		c           *registry.Ctx
+		c           *dispatch.Ctx
 		params      registry.Params
 	}
 	calls := []call{
@@ -172,7 +173,7 @@ func init() { typedCallSets["usage"] = usageTypedCalls }
 // usageTypedCalls covers every typed usage, budget, logs and iteration
 // operation, with the optional keys of a filtered log page, task titles, an
 // inspected iteration with and without resource use, and empty lists.
-func usageTypedCalls(t *testing.T) (*registry.Ctx, []typedCall) {
+func usageTypedCalls(t *testing.T) (*dispatch.Ctx, []typedCall) {
 	c := usageFixture(t)
 	window := "since=2026-07-06T00:00:00Z&until=2026-07-07T00:00:00Z"
 	return c, []typedCall{

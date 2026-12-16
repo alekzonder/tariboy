@@ -8,18 +8,19 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/toolcheck"
 )
 
 // BuildRegistry reserves CLI-only commands in daemon help.
-func BuildRegistry() *registry.Registry {
+func BuildRegistry() *dispatch.Registry {
 	return BuildRegistryWithTransfers(RegistryHandlers{})
 }
 
 // BuildRegistryWithTransfers lets the operator CLI provide the registry and Compose clients.
-func BuildRegistryWithTransfers(handlers RegistryHandlers) *registry.Registry {
+func BuildRegistryWithTransfers(handlers RegistryHandlers) *dispatch.Registry {
 	if handlers.Push == nil {
 		handlers.Push = registryCLIOnly
 	}
@@ -30,9 +31,9 @@ func BuildRegistryWithTransfers(handlers RegistryHandlers) *registry.Registry {
 		handlers.Login = registryCLIOnly
 	}
 	if handlers.Compose == nil {
-		handlers.Compose = func(string) registry.HandlerFunc { return composeCLIOnly }
+		handlers.Compose = func(string) dispatch.HandlerFunc { return composeCLIOnly }
 	}
-	r := registry.New()
+	r := dispatch.New()
 	mustRegister(r, versionCommand())
 	mustRegister(r, daemonStatus())
 	mustRegister(r, daemonStart())
@@ -238,26 +239,26 @@ func BuildRegistryWithTransfers(handlers RegistryHandlers) *registry.Registry {
 	return r
 }
 
-func mustRegister(r *registry.Registry, c registry.Command) {
+func mustRegister(r *dispatch.Registry, c dispatch.Command) {
 	if err := r.Register(c); err != nil {
 		panic(err) // programming error: caught by tests at build time
 	}
 }
 
-func mustGroup(r *registry.Registry, path, summary string) {
+func mustGroup(r *dispatch.Registry, path, summary string) {
 	if err := r.RegisterGroup(path, summary); err != nil {
 		panic(err)
 	}
 }
 
-func mustValidate(r *registry.Registry) {
+func mustValidate(r *dispatch.Registry) {
 	if err := r.Validate(); err != nil {
 		panic(err)
 	}
 }
 
-func daemonStatus() registry.Command {
-	return registry.WithResult[DaemonStatus](registry.Command{
+func daemonStatus() dispatch.Command {
+	return registry.WithResult[DaemonStatus](dispatch.Command{
 		Path:    "daemon.status",
 		Summary: "Show whether the daemon runs (exit 0) or is stopped (exit 1); --json prints its full status",
 		Help:    "The API returns the daemon version, uptime, base directory and missing host tools. The CLI probes the daemon socket itself, so it works while the daemon is down.",
@@ -266,7 +267,7 @@ func daemonStatus() registry.Command {
 		// error; the HTTP route serves the API.
 		Local:        daemonStatusLocal,
 		ExitCodeFrom: stoppedExitCode,
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			schema := 0
 			if c.Store != nil {
 				schema, _ = c.Store.SchemaVersion()
@@ -292,15 +293,15 @@ func daemonStatus() registry.Command {
 	})
 }
 
-func daemonConfigGet() registry.Command {
-	return registry.WithResult[DaemonConfig](registry.Command{
+func daemonConfigGet() dispatch.Command {
+	return registry.WithResult[DaemonConfig](dispatch.Command{
 		Path:    "daemon.config.get",
 		Summary: "Read daemon config (all keys, or one with --key)",
 		Args: []registry.Arg{
 			{Name: "key", Flag: "key", Type: registry.String, Help: "config key to read"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/daemon/config"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			out := DaemonConfig{Values: map[string]string{}}
 			if key := p.String("key"); key != "" {
 				v, ok, err := c.Store.ConfigGet(key)
@@ -329,8 +330,8 @@ func daemonConfigGet() registry.Command {
 	})
 }
 
-func daemonConfigSet() registry.Command {
-	return registry.WithResult[DaemonConfigEntry](registry.Command{
+func daemonConfigSet() dispatch.Command {
+	return registry.WithResult[DaemonConfigEntry](dispatch.Command{
 		Path:    "daemon.config.set",
 		Summary: "Set a daemon config key (runtime-mutable)",
 		Args: []registry.Arg{
@@ -338,7 +339,7 @@ func daemonConfigSet() registry.Command {
 			{Name: "value", Type: registry.String, Required: true, Help: "new value"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/daemon/config"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			key := p.String("key")
 			value := p.String("value")
 			if key == "" {

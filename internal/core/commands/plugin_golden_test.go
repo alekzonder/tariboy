@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/harness"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/registry"
@@ -48,7 +49,7 @@ func (h *silentPluginHandle) Stop(time.Duration) error {
 // one secret; agent bare holds none. fsRoot is the TARIBOY_FS_ROOT the
 // caller sets, holding directories proj/sub and docs and one file.
 type pluginsMiscFixture struct {
-	c         *registry.Ctx
+	c         *dispatch.Ctx
 	widgetSrc string
 	fsRoot    string
 }

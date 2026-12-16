@@ -8,9 +8,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -27,7 +27,7 @@ import (
 // An empty or missing pluginsDir registers nothing. A module that cannot be
 // read or whose commands clash with registered ones is skipped and its
 // error joined into the result; the other modules still load.
-func LoadModuleCommands(reg *registry.Registry, pluginsDir string, registered ...string) error {
+func LoadModuleCommands(reg *dispatch.Registry, pluginsDir string, registered ...string) error {
 	if pluginsDir == "" {
 		return nil
 	}
@@ -83,7 +83,7 @@ func installedModule(dir string) (plugins.Manifest, bool, error) {
 
 // RegisterModule registers the groups and commands of m, all or nothing.
 // The CLI can supply a decorator when registering a module locally.
-func RegisterModule(reg *registry.Registry, m plugins.Manifest, decorate func(*registry.Command)) error {
+func RegisterModule(reg *dispatch.Registry, m plugins.Manifest, decorate func(*dispatch.Command)) error {
 	cmds, groups, err := gateway.RegistryCommands(m)
 	if err != nil {
 		return err

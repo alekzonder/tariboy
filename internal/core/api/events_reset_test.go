@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/events"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/coder/websocket"
 )
 
@@ -18,7 +18,7 @@ import (
 // hub reset marker, so a client can tell it missed events.
 func TestSSEStreamWritesSeqIDAndReset(t *testing.T) {
 	src := &fakeEventSource{ch: make(chan events.Event, 2)}
-	srv := NewServer(registry.New(), &registry.Ctx{Version: "t", Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	srv := NewServer(dispatch.New(), &dispatch.Ctx{Version: "t", Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	srv.SetEventSource(src)
 
 	req := httptest.NewRequest("GET", "/api/agents/smoke/events", nil)
@@ -43,7 +43,7 @@ func TestSSEStreamWritesSeqIDAndReset(t *testing.T) {
 // reconnect refetch recovers what was missed.
 func TestHintSocketClosesOnReset(t *testing.T) {
 	src := &fakeEventSource{ch: make(chan events.Event, 1)}
-	server := NewServer(registry.New(), &registry.Ctx{Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	server := NewServer(dispatch.New(), &dispatch.Ctx{Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	server.SetEventSource(src)
 	httpServer := httptest.NewServer(server.Handler())
 	t.Cleanup(httpServer.Close)

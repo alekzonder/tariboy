@@ -3,6 +3,7 @@ package commands
 import (
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
@@ -13,7 +14,7 @@ func TestMailAsCustomer(t *testing.T) {
 		{"shared", " ", "user:shared"},
 		{"shared", " agent:worker ", "agent:worker"},
 	} {
-		got := mailAs(&registry.Ctx{Operator: tc.operator}, registry.Request{Params: registry.Params{"as": tc.as}})
+		got := mailAs(&dispatch.Ctx{Operator: tc.operator}, registry.Request{Params: registry.Params{"as": tc.as}})
 		if got != tc.want {
 			t.Errorf("mailAs(%q, %q) = %q, want %q", tc.operator, tc.as, got, tc.want)
 		}

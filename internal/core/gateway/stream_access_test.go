@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
-	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/coder/websocket"
 )
@@ -41,9 +41,9 @@ func (b *syncBuffer) String() string {
 func TestStreamRouteAccessLogRecordsTheUpgrade(t *testing.T) {
 	t.Parallel()
 	sock, _ := unixModule(t, &echoModule{})
-	reg := registry.New()
+	reg := dispatch.New()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	srv := api.NewServer(reg, &registry.Ctx{Version: "test", Log: log})
+	srv := api.NewServer(reg, &dispatch.Ctx{Version: "test", Log: log})
 	access := &syncBuffer{}
 	srv.SetAccessLog(slog.New(slog.NewJSONHandler(access, nil)))
 	gw := New(reg, NewSocketBackend(func(string) (string, bool) { return sock, true }),

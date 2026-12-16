@@ -8,16 +8,17 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/paths"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
-func iterationExtendTimeout() registry.Command {
-	return registry.WithResult[IterationTimeoutResult](registry.Command{
+func iterationExtendTimeout() dispatch.Command {
+	return registry.WithResult[IterationTimeoutResult](dispatch.Command{
 		Path: "iteration.extend-timeout", Summary: "Extend a running iteration timeout",
 		Args: []registry.Arg{{Name: "name", Type: registry.String, Required: true}, {Name: "id", Type: registry.String, Required: true}},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/agents/{name}/iterations/{id}/extend-timeout"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			name, id := p.String("name"), p.String("id")
 			if _, err := getAgent(c, name); err != nil {
 				return nil, err
@@ -42,10 +43,10 @@ func iterationExtendTimeout() registry.Command {
 	})
 }
 
-func agentsDir(c *registry.Ctx) string { return paths.Paths{Base: c.BaseDir}.AgentsDir() }
+func agentsDir(c *dispatch.Ctx) string { return paths.Paths{Base: c.BaseDir}.AgentsDir() }
 
-func iterationLs() registry.Command {
-	return registry.WithResult[IterationList](registry.Command{
+func iterationLs() dispatch.Command {
+	return registry.WithResult[IterationList](dispatch.Command{
 		Path:    "iteration.ls",
 		Summary: "List an agent's iterations",
 		Args: []registry.Arg{
@@ -55,7 +56,7 @@ func iterationLs() registry.Command {
 			{Name: "started-before", Flag: "started-before", Type: registry.String, Help: "keep iterations started at or before this RFC 3339 time or YYYY-MM-DD day"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/agents/{name}/iterations"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			store := agentStore(c)
 			its, err := store.FindIterations(p.String("name"), agent.IterationFilter{
 				Tags:          p.Strings("tag"),
@@ -102,8 +103,8 @@ func iterationTagError(err error) error {
 // iterationTag builds one of the three tag mutations. They share a route and
 // differ only in op, so a batch of ids and tags travels in one request and one
 // transaction: the whole batch applies or none of it does.
-func iterationTag(op agent.TagOp, summary string) registry.Command {
-	return registry.WithResult[IterationTagResult](registry.Command{
+func iterationTag(op agent.TagOp, summary string) dispatch.Command {
+	return registry.WithResult[IterationTagResult](dispatch.Command{
 		Path:    "iteration.tag." + map[agent.TagOp]string{agent.TagOpAdd: "add", agent.TagOpRemove: "rm", agent.TagOpSet: "set"}[op],
 		Summary: summary,
 		Args: []registry.Arg{
@@ -112,7 +113,7 @@ func iterationTag(op agent.TagOp, summary string) registry.Command {
 			{Name: "tag", Flag: "tag", Type: registry.String, Repeatable: true, Help: "tag (repeat for several; empty with set clears every tag)"},
 		},
 		HTTP: &registry.HTTPRoute{Method: http.MethodPost, Path: "/api/agents/{name}/iterations/tags/" + string(op)},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			name := p.String("name")
 			if _, err := getAgent(c, name); err != nil {
 				return nil, err
@@ -130,8 +131,8 @@ func iterationTag(op agent.TagOp, summary string) registry.Command {
 	})
 }
 
-func iterationInspect() registry.Command {
-	return registry.WithResult[IterationView](registry.Command{
+func iterationInspect() dispatch.Command {
+	return registry.WithResult[IterationView](dispatch.Command{
 		Path:    "iteration.inspect",
 		Summary: "Show one iteration",
 		Args: []registry.Arg{
@@ -139,7 +140,7 @@ func iterationInspect() registry.Command {
 			{Name: "id", Type: registry.String, Required: true, Help: "iteration id"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/agents/{name}/iterations/{id}"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			it, err := agentStore(c).GetIteration(p.String("name"), p.String("id"))
 			if err != nil {
 				return nil, api.UserError{Code: "not_found", Msg: "iteration not found"}
@@ -160,8 +161,8 @@ func iterationInspect() registry.Command {
 	})
 }
 
-func iterationLogs() registry.Command {
-	return registry.WithResult[IterationLogs](registry.Command{
+func iterationLogs() dispatch.Command {
+	return registry.WithResult[IterationLogs](dispatch.Command{
 		Path:    "iteration.logs",
 		Summary: "Print an iteration's harness logs",
 		Args: []registry.Arg{
@@ -169,7 +170,7 @@ func iterationLogs() registry.Command {
 			{Name: "id", Type: registry.String, Required: true, Help: "iteration id"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/agents/{name}/iterations/{id}/logs"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			if _, err := getAgent(c, p.String("name")); err != nil {
 				return nil, err // api.UserError not_found
 			}

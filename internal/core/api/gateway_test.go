@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
@@ -42,7 +43,7 @@ func (g fakeGateway) StreamRoute(r *http.Request) bool { return g.stream[r.URL.P
 // WebSocket routes; other gateway routes are passed on.
 func TestGatewayStreamRouteRejectsForeignOrigin(t *testing.T) {
 	t.Parallel()
-	srv := gatewayTestServer(t, registry.New())
+	srv := gatewayTestServer(t, dispatch.New())
 	var served atomic.Int32
 	srv.SetGateway(fakeGateway{
 		paths:  map[string]bool{"/api/demo/ws": true, "/api/demo/other": true},
@@ -72,9 +73,9 @@ func TestGatewayStreamRouteRejectsForeignOrigin(t *testing.T) {
 	}
 }
 
-func gatewayTestServer(t *testing.T, reg *registry.Registry) *Server {
+func gatewayTestServer(t *testing.T, reg *dispatch.Registry) *Server {
 	t.Helper()
-	return NewServer(reg, &registry.Ctx{Version: "test", Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	return NewServer(reg, &dispatch.Ctx{Version: "test", Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 }
 
 func serve(h http.Handler, method, path string) (int, string) {
@@ -85,7 +86,7 @@ func serve(h http.Handler, method, path string) (int, string) {
 
 func TestCatchAllAsksGatewayAtRequestTime(t *testing.T) {
 	t.Parallel()
-	srv := gatewayTestServer(t, registry.New())
+	srv := gatewayTestServer(t, dispatch.New())
 	h := srv.Handler()
 	if code, body := serve(h, "GET", "/api/mod/x"); code != 404 || !strings.Contains(body, `"not_found"`) {
 		t.Fatalf("before SetGateway = %d %q, want 404", code, body)
@@ -109,11 +110,11 @@ func TestCatchAllAsksGatewayAtRequestTime(t *testing.T) {
 // gateway declines it the route is the ordinary 404.
 func TestModuleCommandStaysOutOfServerMux(t *testing.T) {
 	t.Parallel()
-	reg := registry.New()
-	stub := func(c *registry.Ctx, p registry.Request) (any, error) {
+	reg := dispatch.New()
+	stub := func(c *dispatch.Ctx, p registry.Request) (any, error) {
 		return nil, UserError{Code: "module_unavailable", Status: 503, Msg: "stub"}
 	}
-	if err := reg.Register(registry.Command{Path: "mod.x", Summary: "s", Module: "mod",
+	if err := reg.Register(dispatch.Command{Path: "mod.x", Summary: "s", Module: "mod",
 		HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/mod/x"}, Handler: stub}); err != nil {
 		t.Fatal(err)
 	}
@@ -135,10 +136,10 @@ func TestModuleCommandStaysOutOfServerMux(t *testing.T) {
 
 func TestRouteTakenSeesRawRoutesOnly(t *testing.T) {
 	t.Parallel()
-	reg := registry.New()
-	if err := reg.Register(registry.Command{
+	reg := dispatch.New()
+	if err := reg.Register(dispatch.Command{
 		Path: "daemon.status", Summary: "s", HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/daemon/status"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) { return nil, nil },
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) { return nil, nil },
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +167,7 @@ func TestRouteTakenSeesRawRoutesOnly(t *testing.T) {
 // wires it has run, and whatever Handler was built last.
 func TestRouteTakenReservesSetterRoutes(t *testing.T) {
 	t.Parallel()
-	srv := gatewayTestServer(t, registry.New()) // no setter has run
+	srv := gatewayTestServer(t, dispatch.New()) // no setter has run
 	routes := [][2]string{
 		{"GET", "/api/agents/{name}/events"},
 		{"GET", "/api/mail/ws"},
@@ -196,7 +197,7 @@ func TestRouteTakenReservesSetterRoutes(t *testing.T) {
 
 func TestRequestParamsMergesQueryAndPath(t *testing.T) {
 	t.Parallel()
-	cmd := registry.Command{Path: "a.b", HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/a/{name}"}}
+	cmd := dispatch.Command{Path: "a.b", HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/a/{name}"}}
 	mux := http.NewServeMux()
 	var got map[string]any
 	mux.HandleFunc("GET /api/a/{name}", func(w http.ResponseWriter, r *http.Request) {
@@ -218,7 +219,7 @@ func (staleStreamGateway) StreamRoute(*http.Request) bool { return false }
 // a separate StreamRoute call.
 func TestGatewayOriginDecisionUsesTheServingTable(t *testing.T) {
 	t.Parallel()
-	srv := gatewayTestServer(t, registry.New())
+	srv := gatewayTestServer(t, dispatch.New())
 	var served atomic.Int32
 	srv.SetGateway(staleStreamGateway{fakeGateway{
 		paths:  map[string]bool{"/api/demo/ws": true},

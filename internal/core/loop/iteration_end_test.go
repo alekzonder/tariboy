@@ -17,7 +17,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
 	"github.com/alekzonder/tariboy/internal/core/aiproxy"
-	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
@@ -179,7 +179,7 @@ func runFocused(t *testing.T, r *focusRunner) (finishedEvent, agent.Iteration) {
 		r.tokens = aiproxy.NewTokenRegistry(nil)
 		m.cfg.Proxy = aiproxy.New(aiproxy.Config{Tokens: r.tokens})
 	}
-	if _, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "smoke", Harness: "stub", Plugins: []string{"context"}}); err != nil {
+	if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "smoke", Harness: "stub", Plugins: []string{"context"}}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(m.Shutdown)

@@ -5,6 +5,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
 	"github.com/alekzonder/tariboy/internal/core/audit"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/paths"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
@@ -12,8 +13,8 @@ import (
 // agentStatusHistory returns an agent's status-message timeline, read from the
 // per-agent audit.jsonl (every status set is mirrored there as type="status"
 // by the loop manager). Newest-first. Optional ?limit caps the count.
-func agentStatusHistory() registry.Command {
-	return registry.WithResult[AgentStatusHistory](registry.Command{
+func agentStatusHistory() dispatch.Command {
+	return registry.WithResult[AgentStatusHistory](dispatch.Command{
 		Path:    "agent.status.history",
 		Summary: "List an agent's status-message history (from the audit log)",
 		Args: []registry.Arg{
@@ -21,7 +22,7 @@ func agentStatusHistory() registry.Command {
 			{Name: "limit", Flag: "limit", Type: registry.String, Help: "max events (default all)"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/agents/{name}/status/history"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			name := p.String("name")
 			if _, err := getAgent(c, name); err != nil {
 				return nil, err

@@ -14,7 +14,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
 	"github.com/alekzonder/tariboy/internal/core/api"
-	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -27,7 +27,7 @@ func removeFixture(t *testing.T, name string) (*Manager, *agent.Store, agentdir.
 	r := &fakeRunner{outcomes: []Outcome{{Status: "done", DoneFlag: true}}}
 	m, as, agentsDir, s := newManager(t, r)
 	t.Cleanup(m.Shutdown)
-	if _, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: name,
+	if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: name,
 		Harness: "stub", Plugins: []string{"context"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -364,7 +364,7 @@ func TestRunAfterRemoveReusesHistory(t *testing.T) {
 	if err := m.Remove("again", true, store.RemoveModeRemove); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "again",
+	if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "again",
 		Harness: "stub", Plugins: []string{"context"}}); err != nil {
 		t.Fatalf("run after remove: %v", err)
 	}

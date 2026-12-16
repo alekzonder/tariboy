@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/harness"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
@@ -14,8 +15,8 @@ import (
 // harnessModels asks the harness CLI on the daemon host which models and
 // efforts it supports. CLI failures come back in the catalog's error field, so
 // clients keep free-form input working.
-func harnessModels() registry.Command {
-	return registry.WithResult[HarnessModelCatalog](registry.Command{
+func harnessModels() dispatch.Command {
+	return registry.WithResult[HarnessModelCatalog](dispatch.Command{
 		Path:    "harness.models",
 		Summary: "List the models and efforts a harness supports on the daemon host",
 		Args: []registry.Arg{
@@ -23,7 +24,7 @@ func harnessModels() registry.Command {
 			{Name: "refresh", Flag: "refresh", Type: registry.Bool, Help: "ask the harness CLI again instead of the 5-minute cache"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/harnesses/{type}/models"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			refresh, _ := p.OptBool("refresh")
 			catalog, err := harness.ListModels(context.Background(), p.String("type"), refresh)
 			if err != nil {
@@ -36,12 +37,12 @@ func harnessModels() registry.Command {
 
 // harnessCodexApprovalGet reports how this daemon starts codex: --yolo (the
 // default when nothing is stored) or --approve-for-me.
-func harnessCodexApprovalGet() registry.Command {
-	return registry.WithResult[HarnessCodexApproval](registry.Command{
+func harnessCodexApprovalGet() dispatch.Command {
+	return registry.WithResult[HarnessCodexApproval](dispatch.Command{
 		Path:    "harness.codex-approval.get",
 		Summary: "Read the codex approval mode of this daemon (yolo|approve-for-me)",
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/harnesses/codex/approval-mode"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			v, ok, err := c.Store.ConfigGet(harness.CodexApprovalConfigKey)
 			if err != nil {
 				return nil, err
@@ -56,15 +57,15 @@ func harnessCodexApprovalGet() registry.Command {
 
 // harnessCodexApprovalSet changes the codex approval mode; codex iterations
 // started afterwards use it.
-func harnessCodexApprovalSet() registry.Command {
-	return registry.WithResult[HarnessCodexApproval](registry.Command{
+func harnessCodexApprovalSet() dispatch.Command {
+	return registry.WithResult[HarnessCodexApproval](dispatch.Command{
 		Path:    "harness.codex-approval.set",
 		Summary: "Set the codex approval mode of this daemon for the next iterations",
 		Args: []registry.Arg{
 			{Name: "mode", Type: registry.String, Required: true, Help: "yolo|approve-for-me"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/harnesses/codex/approval-mode"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			mode := p.String("mode")
 			if !slices.Contains(harness.CodexApprovalModes, mode) {
 				return nil, api.UserError{Code: "bad_value", Msg: "mode must be one of " + strings.Join(harness.CodexApprovalModes, "|")}

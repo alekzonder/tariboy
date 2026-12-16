@@ -18,7 +18,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/compose"
 	"github.com/alekzonder/tariboy/internal/core/client"
 	"github.com/alekzonder/tariboy/internal/core/commands"
-	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 )
 
 const packWorkflowFile = `schema_version: 1
@@ -118,7 +118,7 @@ func runCompose(t *testing.T, sock string, args ...string) (int, string, string)
 	var out, errOut bytes.Buffer
 	reg := commands.BuildRegistryWithTransfers(commands.RegistryHandlers{Compose: compose.Local})
 	code := cli.Run(t.Context(), reg, append([]string{"compose"}, args...),
-		client.New(sock), &registry.Ctx{Socket: sock}, &out, &errOut)
+		client.New(sock), &dispatch.Ctx{Socket: sock}, &out, &errOut)
 	return code, out.String(), errOut.String()
 }
 

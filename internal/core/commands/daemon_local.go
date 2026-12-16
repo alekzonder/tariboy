@@ -6,33 +6,34 @@ import (
 	"os"
 
 	"github.com/alekzonder/tariboy/internal/core/daemonctl"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
 // The daemon lifecycle verbs run in the CLI process: they spawn or signal the
 // daemon and tail its log file, so they must work while the daemon is down.
 
-func daemonStart() registry.Command {
-	return daemonLifecycle("daemon.start", "Start tariboyd detached (no-op if already running)", func(c *registry.Ctx, p registry.Request, cfg daemonctl.Config) error {
+func daemonStart() dispatch.Command {
+	return daemonLifecycle("daemon.start", "Start tariboyd detached (no-op if already running)", func(c *dispatch.Ctx, p registry.Request, cfg daemonctl.Config) error {
 		_, err := daemonctl.EnsureUp(p.Ctx, cfg, c.Out)
 		return err
 	})
 }
 
-func daemonStop() registry.Command {
-	return daemonLifecycle("daemon.stop", "Stop the daemon (SIGTERM, then SIGKILL on timeout)", func(c *registry.Ctx, p registry.Request, cfg daemonctl.Config) error {
+func daemonStop() dispatch.Command {
+	return daemonLifecycle("daemon.stop", "Stop the daemon (SIGTERM, then SIGKILL on timeout)", func(c *dispatch.Ctx, p registry.Request, cfg daemonctl.Config) error {
 		return daemonctl.Down(p.Ctx, cfg, c.Out)
 	})
 }
 
-func daemonRestart() registry.Command {
-	return daemonLifecycle("daemon.restart", "Restart the daemon (stop then start)", func(c *registry.Ctx, p registry.Request, cfg daemonctl.Config) error {
+func daemonRestart() dispatch.Command {
+	return daemonLifecycle("daemon.restart", "Restart the daemon (stop then start)", func(c *dispatch.Ctx, p registry.Request, cfg daemonctl.Config) error {
 		return daemonctl.Restart(p.Ctx, cfg, c.Out)
 	})
 }
 
-func daemonLogs() registry.Command {
-	c := daemonLifecycle("daemon.logs", "Tail ~/.tariboyd/tariboyd.log", func(c *registry.Ctx, p registry.Request, cfg daemonctl.Config) error {
+func daemonLogs() dispatch.Command {
+	c := daemonLifecycle("daemon.logs", "Tail ~/.tariboyd/tariboyd.log", func(c *dispatch.Ctx, p registry.Request, cfg daemonctl.Config) error {
 		return daemonctl.TailLog(p.Ctx, cfg, p.IntOr("tail", 200), p.Bool("follow"), c.Out)
 	})
 	c.Args = []registry.Arg{
@@ -44,11 +45,11 @@ func daemonLogs() registry.Command {
 
 // daemonLifecycle is a local-only daemon verb that reports a failure as
 // "daemon VERB: error" and exits 1.
-func daemonLifecycle(path, summary string, run func(*registry.Ctx, registry.Request, daemonctl.Config) error) registry.Command {
+func daemonLifecycle(path, summary string, run func(*dispatch.Ctx, registry.Request, daemonctl.Config) error) dispatch.Command {
 	display := "daemon " + path[len("daemon."):]
-	return registry.Command{
+	return dispatch.Command{
 		Path: path, Summary: summary,
-		Local: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Local: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			cfg, err := daemonctl.ResolveConfig(os.Getenv)
 			if err != nil {
 				fmt.Fprintln(c.ErrOut, "daemon:", err)
@@ -66,7 +67,7 @@ func daemonLifecycle(path, summary string, run func(*registry.Ctx, registry.Requ
 // daemonStatusLocal probes the daemon socket from the CLI. A running daemon
 // prints its pid and version, or with --json its full status; a stopped one
 // prints "stopped", or {"running":false}, and exits 1.
-func daemonStatusLocal(c *registry.Ctx, p registry.Request) (any, error) {
+func daemonStatusLocal(c *dispatch.Ctx, p registry.Request) (any, error) {
 	cfg, err := daemonctl.ResolveConfig(os.Getenv)
 	if err != nil {
 		fmt.Fprintln(c.ErrOut, "daemon:", err)

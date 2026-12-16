@@ -14,14 +14,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/shim"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/coder/websocket"
 )
 
-// fakeTermControl is a minimal registry.ServiceControl used to exercise the
+// fakeTermControl is a minimal dispatch.ServiceControl used to exercise the
 // websocket terminal route. Attach returns one end of a net.Pipe so the test
 // can act as the shim PTY on the other end; Resize records its last call.
 type fakeTermControl struct {
@@ -34,7 +34,7 @@ type fakeTermControl struct {
 	resized    bool
 }
 
-func (f *fakeTermControl) Run(registry.RunSpec) (string, error)        { return "", nil }
+func (f *fakeTermControl) Run(dispatch.RunSpec) (string, error)        { return "", nil }
 func (f *fakeTermControl) Start(string) error                          { return nil }
 func (f *fakeTermControl) Stop(string) error                           { return nil }
 func (f *fakeTermControl) Restart(string) error                        { return nil }
@@ -48,8 +48,8 @@ func (f *fakeTermControl) SendKeys(string, string) error               { return 
 func (f *fakeTermControl) SendKeysItems(string, []shim.KeyItem) error {
 	return nil
 }
-func (f *fakeTermControl) ExtendIterationTimeout(string, string) (registry.IterationTimeoutExtension, error) {
-	return registry.IterationTimeoutExtension{}, nil
+func (f *fakeTermControl) ExtendIterationTimeout(string, string) (dispatch.IterationTimeoutExtension, error) {
+	return dispatch.IterationTimeoutExtension{}, nil
 }
 func (f *fakeTermControl) Attach(_ string, _, _ int) (net.Conn, error) {
 	if f.attachErr != nil {
@@ -64,10 +64,10 @@ func (f *fakeTermControl) Resize(_ string, cols, rows int) error {
 	return nil
 }
 
-func termServer(t *testing.T, ctrl registry.ServiceControl) *httptest.Server {
+func termServer(t *testing.T, ctrl dispatch.ServiceControl) *httptest.Server {
 	t.Helper()
-	reg := registry.New()
-	cctx := &registry.Ctx{
+	reg := dispatch.New()
+	cctx := &dispatch.Ctx{
 		Version: "t",
 		Log:     slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Control: ctrl,
@@ -146,7 +146,7 @@ func TestServeTerminalCrossOrigin(t *testing.T) {
 	shimEnd, handlerEnd := net.Pipe()
 	defer shimEnd.Close()
 	ctrl := &fakeTermControl{conn: handlerEnd}
-	srv := NewServer(registry.New(), &registry.Ctx{
+	srv := NewServer(dispatch.New(), &dispatch.Ctx{
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Control: ctrl,
 	})
 	ts := httptest.NewServer(AuthMiddleware("tok", nil, srv.Handler()))
@@ -206,7 +206,7 @@ func statusOf(r *http.Response) int {
 
 func TestServeTerminalNoSession(t *testing.T) {
 	t.Parallel()
-	ctrl := &fakeTermControl{attachErr: fmt.Errorf("no interactive iteration: %w", registry.ErrNoTerminalSession)}
+	ctrl := &fakeTermControl{attachErr: fmt.Errorf("no interactive iteration: %w", dispatch.ErrNoTerminalSession)}
 	ts := termServer(t, ctrl)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

@@ -9,28 +9,29 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
 func startDaemon(t *testing.T) string {
 	t.Helper()
-	reg := registry.New()
-	reg.Register(registry.Command{
+	reg := dispatch.New()
+	reg.Register(dispatch.Command{
 		Path: "daemon.status", Summary: "s",
 		HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/daemon/status"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			return map[string]any{"version": "t", "q": p.Params["q"]}, nil
 		},
 	})
-	reg.Register(registry.Command{
+	reg.Register(dispatch.Command{
 		Path: "fail", Summary: "s",
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/fail"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			return nil, api.UserError{Code: "nope", Msg: "no way"}
 		},
 	})
-	cctx := &registry.Ctx{Version: "t", Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	cctx := &dispatch.Ctx{Version: "t", Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	srv := api.NewServer(reg, cctx)
 	sock := filepath.Join(t.TempDir(), "d.sock")
 	go srv.ServeUnix(sock)

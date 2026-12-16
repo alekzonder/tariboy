@@ -4,9 +4,9 @@ import (
 	"context"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/loop"
 	"github.com/alekzonder/tariboy/internal/core/onboarding"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/storeproto"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -14,8 +14,8 @@ import (
 type moduleCallbacks struct {
 	setup   *onboarding.Host
 	manager *loop.Manager
-	reg     *registry.Registry
-	cctx    *registry.Ctx
+	reg     *dispatch.Registry
+	cctx    *dispatch.Ctx
 }
 
 func (c moduleCallbacks) BuildAgentImage(ctx context.Context, req modproto.AgentImageBuildRequest) (modproto.AgentImageBuildResult, error) {

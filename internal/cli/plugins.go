@@ -7,11 +7,12 @@ import (
 	"os"
 	"strings"
 
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
-func LoadPluginCommands(reg *registry.Registry, call Caller, stdin io.Reader) error {
+func LoadPluginCommands(reg *dispatch.Registry, call Caller, stdin io.Reader) error {
 	raw, err := call.Call("GET", "/api/plugin-contributions", map[string]string{})
 	if err != nil {
 		return err
@@ -25,7 +26,7 @@ func LoadPluginCommands(reg *registry.Registry, call Caller, stdin io.Reader) er
 	return MergePluginCommands(reg, response.Plugins, call, stdin)
 }
 
-func MergePluginCommands(reg *registry.Registry, contributions []plugins.Contribution, call Caller, stdin io.Reader) error {
+func MergePluginCommands(reg *dispatch.Registry, contributions []plugins.Contribution, call Caller, stdin io.Reader) error {
 	for _, contribution := range contributions {
 		if _, ok := reg.Group(contribution.Name); ok {
 			return fmt.Errorf("plugin namespace %q collides with a core group", contribution.Name)
@@ -60,9 +61,9 @@ func MergePluginCommands(reg *registry.Registry, contributions []plugins.Contrib
 			}
 			declaredArgs := append([]plugins.OperatorArg(nil), command.Args...)
 			pluginName, action := contribution.Name, command.Action
-			if err := reg.Register(registry.Command{
+			if err := reg.Register(dispatch.Command{
 				Path: pluginName + "." + command.Path, Summary: command.Summary, Args: args,
-				Handler: func(_ *registry.Ctx, params registry.Request) (any, error) {
+				Handler: func(_ *dispatch.Ctx, params registry.Request) (any, error) {
 					data := map[string]any{}
 					for _, arg := range declaredArgs {
 						value, present := params.Params[arg.Name]

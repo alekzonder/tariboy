@@ -10,6 +10,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
 	"github.com/alekzonder/tariboy/internal/core/audit"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
@@ -29,7 +30,7 @@ const agentLoopSchedule = "DTSTART:20261018T000000\nRRULE:FREQ=DAILY;BYHOUR=9;BY
 // a context, a schedule and status history; beta has a v1 image without
 // layers; bare runs the bare image; v2 has a v2 prompt template. It returns
 // the context, the fake control and alpha's cwd.
-func agentLoopFixture(t *testing.T) (*registry.Ctx, *fakeControl, string) {
+func agentLoopFixture(t *testing.T) (*dispatch.Ctx, *fakeControl, string) {
 	t.Helper()
 	c, as, fc := ctxWithStore(t)
 	cwd := t.TempDir()
@@ -189,7 +190,7 @@ func init() { typedCallSets["agent-loop"] = agentLoopTypedCalls }
 // interactive session and shell script route, with the states that encode a
 // null or an absent key: a binary file read, a v1 prompt without layers, a
 // bare prompt, and both send-keys result shapes.
-func agentLoopTypedCalls(t *testing.T) (*registry.Ctx, []typedCall) {
+func agentLoopTypedCalls(t *testing.T) (*dispatch.Ctx, []typedCall) {
 	c, _, cwd := agentLoopFixture(t)
 	return c, []typedCall{
 		{"POST", "/api/agents/{name}/cwd", "/api/agents/alpha/cwd", map[string]any{}},

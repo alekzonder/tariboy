@@ -11,7 +11,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/commands"
-	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 )
 
 func TestRegistryCommandsHelpMatchesDaemon(t *testing.T) {
@@ -24,7 +24,7 @@ func TestRegistryCommandsHelpMatchesDaemon(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &cli); err != nil {
 		t.Fatal(err)
 	}
-	srv := api.NewServer(commands.BuildRegistry(), &registry.Ctx{})
+	srv := api.NewServer(commands.BuildRegistry(), &dispatch.Ctx{})
 	w := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/help.json", nil))
 	var daemon struct{ Result map[string]any }

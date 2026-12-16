@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/groups"
 	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/registry"
@@ -28,7 +29,7 @@ var groupsGoldenVolatile = map[string]bool{"updated_at": true}
 
 // groupsFixture serves groups from a real provisioner and stores the built
 // image worker:latest and the ungrouped agents lead1, dev1 and dev2.
-func groupsFixture(t *testing.T) *registry.Ctx {
+func groupsFixture(t *testing.T) *dispatch.Ctx {
 	t.Helper()
 	c, as, _ := ctxWithStore(t)
 	fixed := time.Date(2026, 7, 14, 10, 0, 0, 0, time.UTC)

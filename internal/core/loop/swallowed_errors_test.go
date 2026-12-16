@@ -8,14 +8,14 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
-	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 )
 
 func TestSwapReprovisionedTreeJoinsIdentityRollbackFailure(t *testing.T) {
 	t.Parallel()
 	m, as, agentsDir, raw := newManager(t, &fakeRunner{})
 	defer m.Shutdown()
-	name, err := m.Run(registry.RunSpec{ImageRef: "basic:latest", Name: "rollback", Harness: "stub"})
+	name, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "rollback", Harness: "stub"})
 	if err != nil {
 		t.Fatal(err)
 	}

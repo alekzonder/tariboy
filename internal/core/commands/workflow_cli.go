@@ -3,11 +3,11 @@ package commands
 import (
 	"encoding/json"
 
-	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 )
 
 // DecorateWorkflowCLI restores CLI behavior for the embedded Tasks module.
-func DecorateWorkflowCLI(cmd *registry.Command) {
+func DecorateWorkflowCLI(cmd *dispatch.Command) {
 	switch cmd.Path {
 	case "workflow.validate":
 		cmd.AbsPathArgs = []string{"path"}

@@ -7,6 +7,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
 	"github.com/alekzonder/tariboy/internal/core/audit"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/paths"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
@@ -16,8 +17,8 @@ import (
 // cli.Run instead runs followAgentLogs, a CLI-local SSE stream over the socket.
 // Registering the DB read as remote is what keeps `logs <agent>` (no -f) from
 // dereferencing a nil Store when it dispatches in the CLI process.
-func logsCommand() registry.Command {
-	return registry.WithResult[AuditLogResult](registry.Command{
+func logsCommand() dispatch.Command {
+	return registry.WithResult[AuditLogResult](dispatch.Command{
 		Path:    "logs",
 		Summary: "Stream or print an agent's events (-f to follow)",
 		Args: []registry.Arg{
@@ -35,7 +36,7 @@ func logsCommand() registry.Command {
 		HTTP:       &registry.HTTPRoute{Method: "GET", Path: "/api/agents/{name}/logs"},
 		FollowFlag: "follow",
 		Follow:     followAgentLogs,
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			// Runs in the daemon: agent-scoped events from the per-agent audit.jsonl.
 			// With ?since=<seq> returns events after that seq in chronological order
 			// (the follow cursor); without it, the recent 50 newest-first.
@@ -103,7 +104,7 @@ func logsCommand() registry.Command {
 // recentEvents returns the newest limit audit events for an agent, read from the
 // per-agent audit.jsonl (the durable audit log). Shape is unchanged from the
 // former DB-backed reader ({kind, data, at}) so the web UI needs no change.
-func recentEvents(c *registry.Ctx, agent string, limit int) ([]AuditLogEvent, error) {
+func recentEvents(c *dispatch.Ctx, agent string, limit int) ([]AuditLogEvent, error) {
 	path := agentdir.New(paths.New(c.BaseDir).AgentsDir(), agent).AuditLog()
 	evs, err := audit.ReadEvents(path, limit, 0)
 	if err != nil {
@@ -121,7 +122,7 @@ func recentEvents(c *registry.Ctx, agent string, limit int) ([]AuditLogEvent, er
 
 // eventsSince returns audit events with seq > since in chronological (oldest
 // first) order — the incremental cursor read that powers `logs -f`.
-func eventsSince(c *registry.Ctx, agent string, since int64) ([]AuditLogEvent, error) {
+func eventsSince(c *dispatch.Ctx, agent string, since int64) ([]AuditLogEvent, error) {
 	path := agentdir.New(paths.New(c.BaseDir).AgentsDir(), agent).AuditLog()
 	evs, err := audit.ReadEvents(path, 0, since)
 	if err != nil {
@@ -146,7 +147,7 @@ func eventRow(ev audit.Event) AuditLogEvent {
 }
 
 // eventsForIteration returns all events for one iteration, chronological.
-func eventsForIteration(c *registry.Ctx, agent, iterationID string) ([]AuditLogEvent, error) {
+func eventsForIteration(c *dispatch.Ctx, agent, iterationID string) ([]AuditLogEvent, error) {
 	path := agentdir.New(paths.New(c.BaseDir).AgentsDir(), agent).AuditLog()
 	evs, err := audit.ReadByIteration(path, iterationID)
 	if err != nil {
@@ -161,7 +162,7 @@ func eventsForIteration(c *registry.Ctx, agent, iterationID string) ([]AuditLogE
 
 // distinctTypes returns the sorted distinct event types present in the agent's
 // audit log — the preset list backing the audit-log type filter.
-func distinctTypes(c *registry.Ctx, agent string) ([]string, error) {
+func distinctTypes(c *dispatch.Ctx, agent string) ([]string, error) {
 	path := agentdir.New(paths.New(c.BaseDir).AgentsDir(), agent).AuditLog()
 	return audit.DistinctTypes(path)
 }
@@ -169,7 +170,7 @@ func distinctTypes(c *registry.Ctx, agent string) ([]string, error) {
 // filteredEvents returns events matching a comma-separated type list AND a
 // full-text query, newest-first (matching recentEvents), capped to limit. The
 // bool reports whether the match set was truncated to the cap.
-func filteredEvents(c *registry.Ctx, agent, types, query string, limit int) ([]AuditLogEvent, bool, error) {
+func filteredEvents(c *dispatch.Ctx, agent, types, query string, limit int) ([]AuditLogEvent, bool, error) {
 	path := agentdir.New(paths.New(c.BaseDir).AgentsDir(), agent).AuditLog()
 	// Read all matches first so we can report truncation, then keep the newest.
 	evs, err := audit.ReadFiltered(path, splitCSV(types), query, 0)
@@ -204,7 +205,7 @@ func splitCSV(s string) []string {
 }
 
 // eventsBefore returns up to limit events with seq < before, chronological.
-func eventsBefore(c *registry.Ctx, agent string, before int64, limit int) ([]AuditLogEvent, error) {
+func eventsBefore(c *dispatch.Ctx, agent string, before int64, limit int) ([]AuditLogEvent, error) {
 	path := agentdir.New(paths.New(c.BaseDir).AgentsDir(), agent).AuditLog()
 	evs, err := audit.ReadBefore(path, before, limit)
 	if err != nil {

@@ -29,7 +29,7 @@ func (e *ParamError) Error() string { return e.Msg }
 // map[string]any, or []string for a repeatable string. An argument with an
 // OpenAPI Schema keeps the shape it was sent in, and undeclared keys pass
 // through unchanged. Bind is the one place where arguments are validated.
-func Bind(cmd Command, raw map[string]any) (Params, error) {
+func Bind[C any](cmd Command[C], raw map[string]any) (Params, error) {
 	p := Params{}
 	maps.Copy(p, raw)
 	for _, arg := range cmd.Args {
@@ -56,16 +56,16 @@ func Bind(cmd Command, raw map[string]any) (Params, error) {
 }
 
 // Call binds raw and runs the command's handler with ctx.
-func Call(c *Ctx, ctx context.Context, cmd Command, raw map[string]any) (any, error) {
+func Call[C any](c C, ctx context.Context, cmd Command[C], raw map[string]any) (any, error) {
 	return run(c, ctx, cmd, cmd.Handler, raw)
 }
 
 // CallLocal binds raw and runs the command's Local handler, in the CLI process.
-func CallLocal(c *Ctx, ctx context.Context, cmd Command, raw map[string]any) (any, error) {
+func CallLocal[C any](c C, ctx context.Context, cmd Command[C], raw map[string]any) (any, error) {
 	return run(c, ctx, cmd, cmd.Local, raw)
 }
 
-func run(c *Ctx, ctx context.Context, cmd Command, h HandlerFunc, raw map[string]any) (any, error) {
+func run[C any](c C, ctx context.Context, cmd Command[C], h HandlerFunc[C], raw map[string]any) (any, error) {
 	if h == nil {
 		return nil, fmt.Errorf("command %s cannot run here", cmd.Path)
 	}

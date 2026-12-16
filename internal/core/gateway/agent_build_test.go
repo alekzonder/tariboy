@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -26,7 +26,7 @@ func buildSocket(t *testing.T, life context.Context, module http.HandlerFunc) (n
 	b := NewDrainingSocketBackend(nil, func(name string) (string, context.Context, func(), bool) {
 		return sock, life, func() { close(released) }, name == "stores"
 	})
-	gw := New(registry.New(), b, nil, nil, nil)
+	gw := New(dispatch.New(), b, nil, nil, nil)
 	gw.AgentTimeout = buildTimeout
 	m := testManifest("stores")
 	m.Capabilities = []string{"image-creator"}
@@ -130,7 +130,7 @@ func TestStoresAgentUploadRejected(t *testing.T) {
 	module := new(testModule)
 	sock, _ := unixModule(t, module)
 	b := NewDrainingSocketBackend(nil, func(string) (string, context.Context, func(), bool) { return sock, t.Context(), func() {}, true })
-	gw := New(registry.New(), b, nil, nil, nil)
+	gw := New(dispatch.New(), b, nil, nil, nil)
 	r := httptest.NewRequest("POST", buildPath, strings.NewReader(strings.Repeat("x", 1<<20+1)))
 	r.ContentLength = -1
 	rr := httptest.NewRecorder()
@@ -233,7 +233,7 @@ func TestStoresAgentDeadlineScope(t *testing.T) {
 					return sock, t.Context(), func() {}, true
 				}
 			})
-			gw := New(registry.New(), b, nil, nil, nil)
+			gw := New(dispatch.New(), b, nil, nil, nil)
 			gw.AgentTimeout = buildTimeout
 			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 			defer cancel()
@@ -259,7 +259,7 @@ func TestStoresAgentStalledModuleUpload(t *testing.T) {
 		return "stores.sock", t.Context(), func() { released = true }, true
 	}).(*socketBackend)
 	backend.transport("stores.sock").DialContext = func(context.Context, string, string) (net.Conn, error) { return client, nil }
-	gw := New(registry.New(), backend, nil, nil, nil)
+	gw := New(dispatch.New(), backend, nil, nil, nil)
 	gw.AgentTimeout = buildTimeout
 	ctx, cancel := context.WithTimeout(t.Context(), 5*buildTimeout)
 	defer cancel()

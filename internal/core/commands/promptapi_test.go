@@ -13,6 +13,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
@@ -245,7 +246,7 @@ func TestPromptPreviewV2RendersAuthoritativeGoal(t *testing.T) {
 
 // provisionPromptImage writes a schema-v2 template image, or a schema-v1
 // PROMPT.md image, for agent name.
-func provisionPromptImage(t *testing.T, c *registry.Ctx, name string, schema int) {
+func provisionPromptImage(t *testing.T, c *dispatch.Ctx, name string, schema int) {
 	t.Helper()
 	l := agentdir.New(agentsDir(c), name)
 	if err := os.MkdirAll(filepath.Join(l.ImageDir(), "prompt"), 0o700); err != nil {

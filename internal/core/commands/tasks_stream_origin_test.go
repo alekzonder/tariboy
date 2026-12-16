@@ -17,8 +17,8 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
@@ -58,7 +58,7 @@ func TestTasksStreamOriginCheck(t *testing.T) {
 	if err := gw.Activate(tasksManifest(t)); err != nil {
 		t.Fatal(err)
 	}
-	server := api.NewServer(reg, &registry.Ctx{Log: log})
+	server := api.NewServer(reg, &dispatch.Ctx{Log: log})
 	server.SetGateway(gw)
 	wsURL := func(h http.Handler) string {
 		httpServer := httptest.NewServer(h)

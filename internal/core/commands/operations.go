@@ -14,6 +14,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/client"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/operations"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
@@ -39,7 +40,7 @@ func operationStartArgs() []registry.Arg {
 
 // startOperation runs run as a background operation and answers with the
 // started operation, or with the finished one when the request sets wait.
-func startOperation(c *registry.Ctx, p registry.Request, spec operations.Spec, run operations.RunFunc) (any, error) {
+func startOperation(c *dispatch.Ctx, p registry.Request, spec operations.Spec, run operations.RunFunc) (any, error) {
 	if c.Operations == nil {
 		return nil, errOperationsUnavailable
 	}
@@ -79,7 +80,7 @@ func operationFailure(err error) error {
 	return operations.Failure{Code: "build_failed", Message: err.Error(), Cause: err}
 }
 
-func operationStore(c *registry.Ctx) (*operations.Store, error) {
+func operationStore(c *dispatch.Ctx) (*operations.Store, error) {
 	if c.Operations == nil {
 		return nil, errOperationsUnavailable
 	}
@@ -98,8 +99,8 @@ func operationNotFound(id int64) error {
 	return api.UserError{Code: "not_found", Msg: fmt.Sprintf("operation %d not found", id), Status: http.StatusNotFound}
 }
 
-func operationLs() registry.Command {
-	return registry.WithResult[OperationList](registry.Command{
+func operationLs() dispatch.Command {
+	return registry.WithResult[OperationList](dispatch.Command{
 		Path:    "operation.ls",
 		Summary: "List background operations, newest first",
 		Args: []registry.Arg{
@@ -108,7 +109,7 @@ func operationLs() registry.Command {
 		},
 		HTTP:  &registry.HTTPRoute{Method: http.MethodGet, Path: "/api/operations"},
 		Local: operationLsLocal,
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			s, err := operationStore(c)
 			if err != nil {
 				return nil, err
@@ -130,13 +131,13 @@ func operationLs() registry.Command {
 	})
 }
 
-func operationShow() registry.Command {
-	return registry.WithResult[Operation](registry.Command{
+func operationShow() dispatch.Command {
+	return registry.WithResult[Operation](dispatch.Command{
 		Path:    "operation.show",
 		Summary: "Show a background operation",
 		Args:    []registry.Arg{{Name: "id", Type: registry.String, Required: true, Help: "operation id"}},
 		HTTP:    &registry.HTTPRoute{Method: http.MethodGet, Path: "/api/operations/{id}"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			s, err := operationStore(c)
 			if err != nil {
 				return nil, err
@@ -157,8 +158,8 @@ func operationShow() registry.Command {
 	})
 }
 
-func operationLog() registry.Command {
-	return registry.WithResult[OperationLog](registry.Command{
+func operationLog() dispatch.Command {
+	return registry.WithResult[OperationLog](dispatch.Command{
 		Path:    "operation.log",
 		Summary: "Read the log of a background operation",
 		Args: []registry.Arg{
@@ -168,7 +169,7 @@ func operationLog() registry.Command {
 		},
 		HTTP:  &registry.HTTPRoute{Method: http.MethodGet, Path: "/api/operations/{id}/log"},
 		Local: operationLogLocal,
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			s, err := operationStore(c)
 			if err != nil {
 				return nil, err
@@ -245,13 +246,13 @@ func followOperation(ctx context.Context, call operationCaller, id int64, out io
 // buildLocal is the CLI side of a build command: it starts the operation,
 // prints its log to stderr until it ends and then prints the build result as
 // the command did before builds became operations.
-func buildLocal(route string) registry.HandlerFunc {
-	return func(c *registry.Ctx, p registry.Request) (any, error) {
+func buildLocal(route string) dispatch.HandlerFunc {
+	return func(c *dispatch.Ctx, p registry.Request) (any, error) {
 		return runBuildLocal(c, p, client.New(c.Socket), route)
 	}
 }
 
-func runBuildLocal(c *registry.Ctx, p registry.Request, call operationCaller, route string) (any, error) {
+func runBuildLocal(c *dispatch.Ctx, p registry.Request, call operationCaller, route string) (any, error) {
 	body := map[string]any{}
 	for key, value := range p.Params {
 		if key != "detach" && key != "wait" {
@@ -308,7 +309,7 @@ func printJSON(out io.Writer, value any) error {
 	return nil
 }
 
-func operationLogLocal(c *registry.Ctx, p registry.Request) (any, error) {
+func operationLogLocal(c *dispatch.Ctx, p registry.Request) (any, error) {
 	call := client.New(c.Socket)
 	id, err := operationID(p.Params)
 	if err != nil {
@@ -327,7 +328,7 @@ func operationLogLocal(c *registry.Ctx, p registry.Request) (any, error) {
 	return nil, nil
 }
 
-func operationLsLocal(c *registry.Ctx, p registry.Request) (any, error) {
+func operationLsLocal(c *dispatch.Ctx, p registry.Request) (any, error) {
 	query := map[string]string{"page": strconv.Itoa(p.IntOr("page", 1)), "limit": strconv.Itoa(p.IntOr("limit", defaultOperationsPage))}
 	list, err := operationCall[OperationList](client.New(c.Socket), http.MethodGet, "/api/operations", query)
 	if err != nil {

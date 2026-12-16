@@ -17,8 +17,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/client"
 	"github.com/alekzonder/tariboy/internal/core/commands"
 	"github.com/alekzonder/tariboy/internal/core/daemon"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/paths"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 )
 
@@ -108,7 +108,7 @@ func TestLogsNonFollowRunsInDaemon(t *testing.T) {
 	auditPath := agentdir.New(paths.New(base).AgentsDir(), "agent-x").AuditLog()
 	audit.Open(auditPath, nil).Record("iteration_done", "system", "", map[string]any{"n": 1})
 
-	local := &registry.Ctx{Socket: sock} // Store stays nil, like the real CLI.
+	local := &dispatch.Ctx{Socket: sock} // Store stays nil, like the real CLI.
 	var out, errOut bytes.Buffer
 	code := cli.Run(context.Background(), commands.BuildRegistry(),
 		[]string{"logs", "agent-x"}, c, local, &out, &errOut)

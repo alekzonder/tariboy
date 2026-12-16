@@ -6,6 +6,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/aiproxy"
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
@@ -23,8 +24,8 @@ func validBudgetScope(scope string) bool {
 	return false
 }
 
-func budgetSet() registry.Command {
-	return registry.WithResult[BudgetLimit](registry.Command{
+func budgetSet() dispatch.Command {
+	return registry.WithResult[BudgetLimit](dispatch.Command{
 		Path:    "budget.set",
 		Summary: "Set a cost budget (scope agent:<name>|group:<g>|global)",
 		Args: []registry.Arg{
@@ -34,7 +35,7 @@ func budgetSet() registry.Command {
 			{Name: "mode", Flag: "mode", Short: "m", Type: registry.String, Help: "warn|block (default warn)"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/budgets"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			scope := p.String("scope")
 			if !validBudgetScope(scope) {
 				return nil, api.UserError{Code: "bad_scope", Msg: "scope must be global, agent:<name>, or group:<name>"}
@@ -74,12 +75,12 @@ func newBudgetLimit(b aiproxy.Budget) BudgetLimit {
 	return BudgetLimit{Scope: b.Scope, LimitUSD: b.LimitUSD, PeriodS: b.PeriodS, Mode: b.Mode}
 }
 
-func budgetLs() registry.Command {
-	return registry.WithResult[BudgetList](registry.Command{
+func budgetLs() dispatch.Command {
+	return registry.WithResult[BudgetList](dispatch.Command{
 		Path:    "budget.ls",
 		Summary: "List configured budgets",
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/budgets"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			list, err := aiproxy.NewStore(c.Store, nil).ListBudgets()
 			if err != nil {
 				return nil, err
@@ -93,12 +94,12 @@ func budgetLs() registry.Command {
 	})
 }
 
-func budgetStatus() registry.Command {
-	return registry.WithResult[BudgetStatusList](registry.Command{
+func budgetStatus() dispatch.Command {
+	return registry.WithResult[BudgetStatusList](dispatch.Command{
 		Path:    "budget.status",
 		Summary: "Show current spend vs limit for each budget",
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/budgets/status"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			s := aiproxy.NewStore(c.Store, nil)
 			list, err := s.ListBudgets()
 			if err != nil {

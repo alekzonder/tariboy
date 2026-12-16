@@ -10,19 +10,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
 func TestWorkflowRouteTemplatesAppearInOpenAPIAndBindPathParameters(t *testing.T) {
 	t.Parallel()
-	reg := registry.New()
-	for _, route := range []registry.Command{
+	reg := dispatch.New()
+	for _, route := range []dispatch.Command{
 		{
 			Path: "test.workflow.get", Summary: "Get workflow", CLIHidden: true,
 			Args:         []registry.Arg{{Name: "version", Type: registry.Int, Required: true, Help: "Version"}, {Name: "verbose", Type: registry.Bool, Help: "Verbose view"}},
 			ResultSchema: map[string]any{"type": "object", "required": []string{"name", "version"}},
 			HTTP:         &registry.HTTPRoute{Method: http.MethodGet, Path: "/api/workflows/{name}/versions/{version}"},
-			Handler: func(_ *registry.Ctx, p registry.Request) (any, error) {
+			Handler: func(_ *dispatch.Ctx, p registry.Request) (any, error) {
 				return map[string]any{"name": p.Params["name"], "version": p.Params["version"]}, nil
 			},
 		},
@@ -31,7 +32,7 @@ func TestWorkflowRouteTemplatesAppearInOpenAPIAndBindPathParameters(t *testing.T
 			Args:         []registry.Arg{{Name: "key", Required: true, Help: "Task key"}, {Name: "revision", Type: registry.Int, Required: true, Help: "Expected revision"}},
 			ResultSchema: map[string]any{"type": "object", "required": []string{"key", "action"}},
 			HTTP:         &registry.HTTPRoute{Method: http.MethodPost, Path: "/api/tasks/{key}/workflow-override"},
-			Handler: func(_ *registry.Ctx, p registry.Request) (any, error) {
+			Handler: func(_ *dispatch.Ctx, p registry.Request) (any, error) {
 				return map[string]any{"key": p.Params["key"], "action": p.Params["action"]}, nil
 			},
 		},
@@ -40,7 +41,7 @@ func TestWorkflowRouteTemplatesAppearInOpenAPIAndBindPathParameters(t *testing.T
 			t.Fatal(err)
 		}
 	}
-	server := NewServer(reg, &registry.Ctx{Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	server := NewServer(reg, &dispatch.Ctx{Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	httpServer := httptest.NewServer(server.Handler())
 	t.Cleanup(httpServer.Close)
 
@@ -100,13 +101,13 @@ func TestWorkflowRouteTemplatesAppearInOpenAPIAndBindPathParameters(t *testing.T
 
 func TestRegistryHTTPHandlerReceivesRequestCancellation(t *testing.T) {
 	t.Parallel()
-	reg := registry.New()
+	reg := dispatch.New()
 	started := make(chan struct{})
 	cancelled := make(chan struct{})
-	if err := reg.Register(registry.Command{
+	if err := reg.Register(dispatch.Command{
 		Path: "test.request.context", Summary: "request context", CLIHidden: true,
 		HTTP: &registry.HTTPRoute{Method: http.MethodGet, Path: "/api/test/request-context"},
-		Handler: func(_ *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(_ *dispatch.Ctx, p registry.Request) (any, error) {
 			ctx := p.Ctx
 			close(started)
 			<-ctx.Done()
@@ -116,7 +117,7 @@ func TestRegistryHTTPHandlerReceivesRequestCancellation(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	server := NewServer(reg, &registry.Ctx{Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	server := NewServer(reg, &dispatch.Ctx{Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	httpServer := httptest.NewServer(server.Handler())
 	t.Cleanup(httpServer.Close)
 	ctx, cancel := context.WithCancel(context.Background())

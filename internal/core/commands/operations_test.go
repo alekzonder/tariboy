@@ -14,11 +14,12 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/operations"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
-func callCommand(t *testing.T, c *registry.Ctx, path string, params registry.Params) (any, error) {
+func callCommand(t *testing.T, c *dispatch.Ctx, path string, params registry.Params) (any, error) {
 	t.Helper()
 	cmd, ok := testRegistry().Get(path)
 	if !ok {
@@ -28,7 +29,7 @@ func callCommand(t *testing.T, c *registry.Ctx, path string, params registry.Par
 }
 
 // finishedOperation waits until operation id is no longer running.
-func finishedOperation(t *testing.T, c *registry.Ctx, id int64) Operation {
+func finishedOperation(t *testing.T, c *dispatch.Ctx, id int64) Operation {
 	t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
 	for {
@@ -46,7 +47,7 @@ func finishedOperation(t *testing.T, c *registry.Ctx, id int64) Operation {
 	}
 }
 
-func operationLogText(t *testing.T, c *registry.Ctx, id int64) string {
+func operationLogText(t *testing.T, c *dispatch.Ctx, id int64) string {
 	t.Helper()
 	result, err := callCommand(t, c, "operation.log", registry.Params{"id": fmt.Sprint(id)})
 	if err != nil {
@@ -233,7 +234,7 @@ func TestBuildLocalPrintsLogThenResult(t *testing.T) {
 		final: Operation{ID: 7, Status: operations.StatusSucceeded, ImageResult: &ImageBuildResult{Name: "demo", Tag: "latest", Digest: "abc", Layers: &layers}},
 	}
 	var out, errOut bytes.Buffer
-	c := &registry.Ctx{Out: &out, ErrOut: &errOut}
+	c := &dispatch.Ctx{Out: &out, ErrOut: &errOut}
 	if _, err := runBuildLocal(c, registry.Request{Ctx: context.Background(), Params: registry.Params{"name": "demo", "detach": false}}, fake, "/api/images/build"); err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +252,7 @@ func TestBuildLocalPrintsLogThenResult(t *testing.T) {
 func TestBuildLocalFailsWithOperationError(t *testing.T) {
 	t.Parallel()
 	fake := &fakeOperationCaller{logs: []string{"failed\n"}, final: Operation{ID: 7, Status: operations.StatusFailed, ErrorCode: "bad_imagefile", ErrorMessage: "line 2"}}
-	c := &registry.Ctx{Out: &bytes.Buffer{}, ErrOut: &bytes.Buffer{}}
+	c := &dispatch.Ctx{Out: &bytes.Buffer{}, ErrOut: &bytes.Buffer{}}
 	_, err := runBuildLocal(c, registry.Request{Ctx: context.Background(), Params: registry.Params{}}, fake, "/api/images/build")
 	var ue api.UserError
 	if !errors.As(err, &ue) || ue.Code != "bad_imagefile" || ue.Msg != "line 2" {
@@ -263,7 +264,7 @@ func TestBuildLocalDetachPrintsOnlyTheID(t *testing.T) {
 	t.Parallel()
 	fake := &fakeOperationCaller{}
 	var out bytes.Buffer
-	c := &registry.Ctx{Out: &out, ErrOut: &bytes.Buffer{}}
+	c := &dispatch.Ctx{Out: &out, ErrOut: &bytes.Buffer{}}
 	if _, err := runBuildLocal(c, registry.Request{Ctx: context.Background(), Params: registry.Params{"detach": true}}, fake, "/api/images/build"); err != nil {
 		t.Fatal(err)
 	}

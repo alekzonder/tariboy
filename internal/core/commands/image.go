@@ -13,6 +13,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agentskills"
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/imageprovenance"
 	"github.com/alekzonder/tariboy/internal/core/imagesnapshot"
@@ -30,19 +31,19 @@ import (
 
 var gitCommitPattern = regexp.MustCompile(`^[0-9a-fA-F]{7,64}$`)
 
-func imageStore(c *registry.Ctx) *image.Store {
+func imageStore(c *dispatch.Ctx) *image.Store {
 	return &image.Store{Dir: paths.Paths{Base: c.BaseDir}.ImagesDir()}
 }
 
-func imagePluginResolver(c *registry.Ctx, pluginsDir string) plugincaps.ExternalResolver {
+func imagePluginResolver(c *dispatch.Ctx, pluginsDir string) plugincaps.ExternalResolver {
 	if c.Store == nil {
 		return plugins.ResolveInstalledMetadata(pluginsDir)
 	}
 	return plugins.ResolveEnabledInstalledMetadata(pluginsDir, plugins.NewStore(c.Store, time.Now))
 }
 
-func imageBuild() registry.Command {
-	return registry.WithResult[OperationStarted](registry.Command{
+func imageBuild() dispatch.Command {
+	return registry.WithResult[OperationStarted](dispatch.Command{
 		Path:        "image.build",
 		AbsPathArgs: []string{"path"},
 		Summary:     "Start a background build of an agent image from a Tariboyfile.yaml",
@@ -58,7 +59,7 @@ func imageBuild() registry.Command {
 		}, operationStartArgs()...),
 		HTTP:  &registry.HTTPRoute{Method: http.MethodPost, Path: "/api/images/build"},
 		Local: buildLocal("/api/images/build"),
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			params, err := parseImageBuildParams(p.Params)
 			if err != nil {
 				return nil, err
@@ -83,7 +84,7 @@ func imageBuild() registry.Command {
 }
 
 // runImageBuild builds the image of params; ctx is the operation's context.
-func runImageBuild(ctx context.Context, c *registry.Ctx, params imageBuildParams, log *operations.Log) (ImageBuildResult, error) {
+func runImageBuild(ctx context.Context, c *dispatch.Ctx, params imageBuildParams, log *operations.Log) (ImageBuildResult, error) {
 	if params.selector == "" {
 		return buildImageSource(ctx, c, params, nil, log)
 	}
@@ -183,7 +184,7 @@ type imageBuildPlan struct {
 }
 
 // preflightImageBuild validates the target before installing any skills.
-func preflightImageBuild(c *registry.Ctx, params imageBuildParams, log *operations.Log) (imageBuildPlan, error) {
+func preflightImageBuild(c *dispatch.Ctx, params imageBuildParams, log *operations.Log) (imageBuildPlan, error) {
 	sourceCWD, sourceErr := canonicalSourceDir(params.path)
 	if sourceErr != nil {
 		return imageBuildPlan{}, api.UserError{Code: "bad_source_path", Msg: sourceErr.Error(), Status: http.StatusBadRequest}
@@ -205,7 +206,7 @@ func preflightImageBuild(c *registry.Ctx, params imageBuildParams, log *operatio
 	return imageBuildPlan{sourceCWD: sourceCWD, extends: parsed.Extends, refs: refs, defaultTags: defaultTags}, nil
 }
 
-func buildImageSource(ctx context.Context, c *registry.Ctx, params imageBuildParams, held *storesource.Source, log *operations.Log) (ImageBuildResult, error) {
+func buildImageSource(ctx context.Context, c *dispatch.Ctx, params imageBuildParams, held *storesource.Source, log *operations.Log) (ImageBuildResult, error) {
 	plan, err := preflightImageBuild(c, params, log)
 	if err != nil {
 		return ImageBuildResult{}, err
@@ -275,7 +276,7 @@ func (s imageBuildSource) check(ctx context.Context) error {
 
 // captureImageBuild freezes the prepared directory. Keep the assembly and
 // any exported files it references available through publication.
-func captureImageBuild(c *registry.Ctx, params imageBuildParams, plan imageBuildPlan, buildDir string, log *operations.Log) (imageBuildSource, error) {
+func captureImageBuild(c *dispatch.Ctx, params imageBuildParams, plan imageBuildPlan, buildDir string, log *operations.Log) (imageBuildSource, error) {
 	parsed, err := imagefile.ParseV2(buildDir)
 	if err != nil {
 		return imageBuildSource{}, api.UserError{Code: "bad_imagefile", Msg: err.Error()}
@@ -315,7 +316,7 @@ func versionConflict(err error) (api.UserError, bool) {
 // publishImage builds the image from source, moves every requested tag onto
 // it and records its provenance in one transaction. A failure restores the
 // previous images.
-func publishImage(ctx context.Context, c *registry.Ctx, params imageBuildParams, source imageBuildSource, log *operations.Log) (ImageBuildResult, error) {
+func publishImage(ctx context.Context, c *dispatch.Ctx, params imageBuildParams, source imageBuildSource, log *operations.Log) (ImageBuildResult, error) {
 	refs := source.refs
 	pluginsDir := paths.Paths{Base: c.BaseDir}.PluginsDir()
 	resolver := imagePluginResolver(c, pluginsDir)
@@ -421,7 +422,7 @@ func imageBuildRefs(name string, tags []string, parsed *imagefile.V2) ([]image.R
 
 // imageBuildRoot holds the temporary directories an extends chain is
 // assembled in.
-func imageBuildRoot(c *registry.Ctx) string {
+func imageBuildRoot(c *dispatch.Ctx) string {
 	return filepath.Join(c.BaseDir, "image-build")
 }
 
@@ -444,8 +445,8 @@ func canonicalSourceDir(input string) (string, error) {
 	return resolved, nil
 }
 
-func imageValidate() registry.Command {
-	return registry.WithResult[ImageValidateResult](registry.Command{
+func imageValidate() dispatch.Command {
+	return registry.WithResult[ImageValidateResult](dispatch.Command{
 		Path: "image.validate", Summary: "Validate an image source directory",
 		AbsPathArgs:  []string{"path"},
 		ExitCodeFrom: invalidExitCode,
@@ -455,7 +456,7 @@ func imageValidate() registry.Command {
 			{Name: "path", Flag: "path", Type: registry.String, Required: true, Help: "Tariboyfile.yaml or its directory"},
 		},
 		HTTP: &registry.HTTPRoute{Method: http.MethodPost, Path: "/api/images/validate"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			name, tag := p.String("name"), p.String("tag")
 			if tag == "" {
 				tag = "latest"
@@ -609,12 +610,12 @@ func v2SkillWarnings(skills []agentskills.Metadata, sourceDir string) []ImageDia
 	return warnings
 }
 
-func imageTemplate() registry.Command {
-	return registry.WithResult[ImagePromptTemplate](imageReadCommand(registry.Command{
+func imageTemplate() dispatch.Command {
+	return registry.WithResult[ImagePromptTemplate](imageReadCommand(dispatch.Command{
 		Path: "image.template", Summary: "Show an image prompt template",
 		Args: []registry.Arg{{Name: "ref", Type: registry.String, Required: true, Help: "image ref name:tag"}},
 		HTTP: &registry.HTTPRoute{Method: http.MethodGet, Path: "/api/images/{ref}/template"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			ref, err := parseImageRef(p.Params)
 			if err != nil {
 				return nil, err
@@ -628,7 +629,7 @@ func imageTemplate() registry.Command {
 	}))
 }
 
-func sharedImageSource(c *registry.Ctx, m image.Manifest) (imageprovenance.Record, bool) {
+func sharedImageSource(c *dispatch.Ctx, m image.Manifest) (imageprovenance.Record, bool) {
 	source := imagekit.BuildSource(imageStore(c).Dir, m.Name, m.Digest)
 	if source == "" {
 		return imageprovenance.Record{}, false
@@ -637,12 +638,12 @@ func sharedImageSource(c *registry.Ctx, m image.Manifest) (imageprovenance.Recor
 	return imageprovenance.Record{Ref: m.Name + ":" + m.Tag, Digest: m.Digest, SourceCWD: source, BuiltAt: m.BuiltAt, SourceAvailable: err == nil && info.IsDir()}, true
 }
 
-func imageProvenance() registry.Command {
-	return registry.WithResult[ImageProvenance](imageReadCommand(registry.Command{
+func imageProvenance() dispatch.Command {
+	return registry.WithResult[ImageProvenance](imageReadCommand(dispatch.Command{
 		Path: "image.provenance", Summary: "Show local image source provenance",
 		Args: []registry.Arg{{Name: "ref", Type: registry.String, Required: true, Help: "image ref name:tag"}},
 		HTTP: &registry.HTTPRoute{Method: http.MethodGet, Path: "/api/images/{ref}/provenance"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			ref, err := parseImageRef(p.Params)
 			if err != nil {
 				return nil, err
@@ -683,12 +684,12 @@ func imageProvenance() registry.Command {
 	}))
 }
 
-func imageLs() registry.Command {
-	return registry.WithResult[ImageListResult](registry.Command{
+func imageLs() dispatch.Command {
+	return registry.WithResult[ImageListResult](dispatch.Command{
 		Path:    "image.ls",
 		Summary: "List built agent images",
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/images"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			mans, err := imageStore(c).List()
 			if err != nil {
 				return nil, err
@@ -773,13 +774,13 @@ func imageLs() registry.Command {
 	})
 }
 
-func imageInspect() registry.Command {
-	return registry.WithResult[ImageManifest](imageReadCommand(registry.Command{
+func imageInspect() dispatch.Command {
+	return registry.WithResult[ImageManifest](imageReadCommand(dispatch.Command{
 		Path:    "image.inspect",
 		Summary: "Show an image manifest",
 		Args:    []registry.Arg{{Name: "ref", Type: registry.String, Required: true, Help: "image ref name:tag"}},
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/images/{ref}"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			ref, err := parseImageRef(p.Params)
 			if err != nil {
 				return nil, err
@@ -793,13 +794,13 @@ func imageInspect() registry.Command {
 	}))
 }
 
-func imagePrompt() registry.Command {
-	return registry.WithResult[ImagePromptResult](imageReadCommand(registry.Command{
+func imagePrompt() dispatch.Command {
+	return registry.WithResult[ImagePromptResult](imageReadCommand(dispatch.Command{
 		Path:    "image.prompt",
 		Summary: "Print an image's assembled prompt",
 		Args:    []registry.Arg{{Name: "ref", Type: registry.String, Required: true, Help: "image ref name:tag"}},
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/images/{ref}/prompt"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			ref, err := parseImageRef(p.Params)
 			if err != nil {
 				return nil, err
@@ -813,13 +814,13 @@ func imagePrompt() registry.Command {
 	}))
 }
 
-func imageFiles() registry.Command {
-	return registry.WithResult[ImageFilesResult](imageReadCommand(registry.Command{
+func imageFiles() dispatch.Command {
+	return registry.WithResult[ImageFilesResult](imageReadCommand(dispatch.Command{
 		Path:    "image.files",
 		Summary: "List the files packed into an image",
 		Args:    []registry.Arg{{Name: "ref", Type: registry.String, Required: true, Help: "image ref name:tag"}},
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/images/{ref}/files"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			ref, err := parseImageRef(p.Params)
 			if err != nil {
 				return nil, err
@@ -833,8 +834,8 @@ func imageFiles() registry.Command {
 	}))
 }
 
-func imageFileRead() registry.Command {
-	return registry.WithResult[ImageFileContent](imageReadCommand(registry.Command{
+func imageFileRead() dispatch.Command {
+	return registry.WithResult[ImageFileContent](imageReadCommand(dispatch.Command{
 		Path:    "image.file",
 		Summary: "Read a single file packed into an image",
 		Args: []registry.Arg{
@@ -842,7 +843,7 @@ func imageFileRead() registry.Command {
 			{Name: "path", Type: registry.String, Required: true, Help: "in-image file path"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/images/{ref}/files/{path...}"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			ref, err := parseImageRef(p.Params)
 			if err != nil {
 				return nil, err
@@ -857,13 +858,13 @@ func imageFileRead() registry.Command {
 	}))
 }
 
-func imageRm() registry.Command {
-	return registry.WithResult[ImageRemoveResult](registry.Command{
+func imageRm() dispatch.Command {
+	return registry.WithResult[ImageRemoveResult](dispatch.Command{
 		Path:    "image.rm",
 		Summary: "Remove a built image",
 		Args:    []registry.Arg{{Name: "ref", Type: registry.String, Required: true, Help: "image ref name:tag"}},
 		HTTP:    &registry.HTTPRoute{Method: "DELETE", Path: "/api/images/{ref}"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			var result any
 			// The store lock, not the name lock: removal checks that no
 			// agent has the ref active or pending, and assignment changes
@@ -912,10 +913,10 @@ func parseImageRef(p registry.Params) (image.Ref, error) {
 
 // imageReadCommand keeps each detail read in one published generation. Clients
 // pass the displayed manifest digest to reject a ref rebuilt between requests.
-func imageReadCommand(command registry.Command) registry.Command {
+func imageReadCommand(command dispatch.Command) dispatch.Command {
 	command.Args = append(command.Args, registry.Arg{Name: "expected_digest", Flag: "expected-digest", Type: registry.String, Help: "reject a changed image digest"})
 	handler := command.Handler
-	command.Handler = func(c *registry.Ctx, p registry.Request) (any, error) {
+	command.Handler = func(c *dispatch.Ctx, p registry.Request) (any, error) {
 		var result any
 		// A detail read touches one image name. An unparsable ref locks its
 		// raw text and the handler then rejects it.

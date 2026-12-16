@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
@@ -15,7 +16,7 @@ var updateFsFilesGolden = flag.Bool("update-fs-files-golden", false, "rewrite te
 // fsFilesFixture points TARIBOY_FS_ROOT at a new root holding the
 // directories proj (with the child dir src and a file) and empty, and
 // returns a context with its own base directory and the root.
-func fsFilesFixture(t *testing.T) (*registry.Ctx, string) {
+func fsFilesFixture(t *testing.T) (*dispatch.Ctx, string) {
 	t.Helper()
 	root := t.TempDir()
 	for _, dir := range []string{"proj/src", "empty"} {
@@ -27,7 +28,7 @@ func fsFilesFixture(t *testing.T) (*registry.Ctx, string) {
 		t.Fatal(err)
 	}
 	t.Setenv("TARIBOY_FS_ROOT", root)
-	return &registry.Ctx{BaseDir: t.TempDir()}, root
+	return &dispatch.Ctx{BaseDir: t.TempDir()}, root
 }
 
 // Catches a typed fs.list or files.upload response changing the JSON a
@@ -69,7 +70,7 @@ func init() { typedCallSets["fs-files"] = fsFilesTypedCalls }
 
 // fsFilesTypedCalls covers fs.list at the root, where parent is empty, in an
 // empty directory, and one server upload.
-func fsFilesTypedCalls(t *testing.T) (*registry.Ctx, []typedCall) {
+func fsFilesTypedCalls(t *testing.T) (*dispatch.Ctx, []typedCall) {
 	c, _ := fsFilesFixture(t)
 	return c, []typedCall{
 		{"GET", "/api/fs/list", "/api/fs/list", nil},

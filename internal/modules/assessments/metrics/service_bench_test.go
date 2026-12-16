@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
@@ -66,7 +66,7 @@ func benchmarkTaskSocket(b *testing.B, provider taskproto.MetricsSnapshots) task
 	}
 	sock := filepath.Join(testutil.ShortDir(b), "metrics.sock")
 	manifest.OperatorDeadlines = plugins.TasksOperatorDeadlines()
-	reg := registry.New()
+	reg := dispatch.New()
 	if err := reg.RegisterGroup("workflow", "Build and inspect workflow images"); err != nil {
 		b.Fatal(err)
 	}

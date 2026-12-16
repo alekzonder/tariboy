@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
@@ -34,16 +35,16 @@ func TestReadersExposeHaltReason(t *testing.T) {
 
 	readers := []struct {
 		name string
-		read func(t *testing.T, c *registry.Ctx) map[string]any
+		read func(t *testing.T, c *dispatch.Ctx) map[string]any
 	}{
-		{"inspect", func(t *testing.T, c *registry.Ctx) map[string]any {
+		{"inspect", func(t *testing.T, c *dispatch.Ctx) map[string]any {
 			res, err := h(t, "agent.inspect")(c, registry.Params{"name": "smoke"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			return jsonObject(t, res)
 		}},
-		{"ps", func(t *testing.T, c *registry.Ctx) map[string]any {
+		{"ps", func(t *testing.T, c *dispatch.Ctx) map[string]any {
 			res, err := h(t, "agent.ps")(c, registry.Params{})
 			if err != nil {
 				t.Fatal(err)
@@ -54,7 +55,7 @@ func TestReadersExposeHaltReason(t *testing.T) {
 			}
 			return rows[0].(map[string]any)
 		}},
-		{"status", func(t *testing.T, c *registry.Ctx) map[string]any {
+		{"status", func(t *testing.T, c *dispatch.Ctx) map[string]any {
 			res, err := h(t, "agent.status.show")(c, registry.Params{"name": "smoke"})
 			if err != nil {
 				t.Fatal(err)

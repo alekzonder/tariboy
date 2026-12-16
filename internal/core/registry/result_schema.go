@@ -15,7 +15,7 @@ import (
 // omitempty is required, and a struct allows no additional properties. A
 // pointer field must carry omitempty. An enum is a string type whose
 // JSONSchemaExtend method sets Enum. An invalid type panics at registration.
-func WithResult[T any](c Command) Command {
+func WithResult[T, C any](c Command[C]) Command[C] {
 	t := reflect.TypeFor[T]()
 	array := t.Kind() == reflect.Slice
 	if array {

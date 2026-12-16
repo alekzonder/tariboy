@@ -15,9 +15,9 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/modules/scripts"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/alekzonder/tariboy/internal/version"
@@ -51,7 +51,7 @@ func scriptsManifest(t *testing.T) plugins.Manifest {
 
 // defaultRegistry is BuildRegistry with the commands and groups of the core
 // modules, registered as the gateway registers them.
-func defaultRegistry(t *testing.T) *registry.Registry {
+func defaultRegistry(t *testing.T) *dispatch.Registry {
 	t.Helper()
 	reg := BuildRegistry()
 	for _, m := range []plugins.Manifest{scriptsManifest(t), tasksManifest(t), assessmentsManifest(t), storesManifest(t), composeManifest(t)} {
@@ -77,7 +77,7 @@ func defaultRegistry(t *testing.T) *registry.Registry {
 // with a workdir under t.TempDir and core as its daemon, activates its
 // manifest in reg through a gateway, and returns the gateway. The module runs
 // scripts with the test binary as its __script-run wrapper (see TestMain).
-func scriptsGateway(t *testing.T, reg *registry.Registry, core modkit.Core) *gateway.Gateway {
+func scriptsGateway(t *testing.T, reg *dispatch.Registry, core modkit.Core) *gateway.Gateway {
 	t.Helper()
 	self, err := os.Executable()
 	if err != nil {
@@ -254,7 +254,7 @@ func init() { typedModuleCallSets["scripts"] = scriptsTypedCalls }
 func scriptsTypedCalls(t *testing.T) (http.Handler, []typedCall) {
 	reg := BuildRegistry()
 	gw := scriptsGateway(t, reg, newScriptsCore(t, "alice"))
-	server := api.NewServer(reg, &registry.Ctx{Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	server := api.NewServer(reg, &dispatch.Ctx{Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	server.SetGateway(gw)
 	handler := server.Handler()
 	check := finishedScript(t, handler, "check")

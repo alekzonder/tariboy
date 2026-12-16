@@ -17,9 +17,9 @@ import (
 	"github.com/alekzonder/tariboy/internal/compose"
 	"github.com/alekzonder/tariboy/internal/core/client"
 	"github.com/alekzonder/tariboy/internal/core/commands"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/paths"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/mailcli"
 	"github.com/alekzonder/tariboy/internal/modules/assessments"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
@@ -80,7 +80,7 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 	if len(rest) > 0 && rest[0] == "compose" {
 		rest = append([]string{"compose"}, compose.VerbFirst(rest[1:])...)
 	}
-	local := &registry.Ctx{
+	local := &dispatch.Ctx{
 		Log:       slog.New(slog.NewTextHandler(errOut, &slog.HandlerOptions{Level: slog.LevelWarn})),
 		BaseDir:   p.Base,
 		Socket:    sock,
@@ -126,7 +126,7 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 }
 
 // registerTasksModule registers the groups and commands of the tasks module.
-func registerTasksModule(reg *registry.Registry) error {
+func registerTasksModule(reg *dispatch.Registry) error {
 	m, err := plugins.ManifestOf(tasksmodule.ProcessManifest(version.Version))
 	if err != nil {
 		return err
@@ -134,7 +134,7 @@ func registerTasksModule(reg *registry.Registry) error {
 	return cli.RegisterModule(reg, m, commands.DecorateWorkflowCLI)
 }
 
-func registerAssessmentsModule(reg *registry.Registry) error {
+func registerAssessmentsModule(reg *dispatch.Registry) error {
 	m, err := plugins.ManifestOf(assessments.Manifest(version.Version))
 	if err != nil {
 		return err
@@ -142,7 +142,7 @@ func registerAssessmentsModule(reg *registry.Registry) error {
 	return cli.RegisterModule(reg, m, assessmentcli.DecorateMetricsCLI)
 }
 
-func registerBundledModule(reg *registry.Registry, manifest func(string) (plugins.Manifest, error)) error {
+func registerBundledModule(reg *dispatch.Registry, manifest func(string) (plugins.Manifest, error)) error {
 	m, err := manifest(version.Version)
 	if err != nil {
 		return err
@@ -175,7 +175,7 @@ func clientArgs(argv []string, group string) ([]string, bool) {
 
 // isCoreCommand reports whether argv's first word names a core group or
 // command.
-func isCoreCommand(reg *registry.Registry, argv []string) bool {
+func isCoreCommand(reg *dispatch.Registry, argv []string) bool {
 	for _, a := range argv {
 		if strings.HasPrefix(a, "-") || a == "help" {
 			continue

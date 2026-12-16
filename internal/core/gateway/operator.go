@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -32,7 +33,7 @@ const moduleHost = "module"
 // Gateway serves the commands, routes and services of active modules.
 // Activate and Deactivate may run while it serves requests.
 type Gateway struct {
-	reg      *registry.Registry
+	reg      *dispatch.Registry
 	backend  Backend
 	operator func() string
 	log      *slog.Logger
@@ -66,7 +67,7 @@ type Gateway struct {
 // module is the registered surface of one active module.
 type module struct {
 	manifest plugins.Manifest
-	commands []registry.Command
+	commands []dispatch.Command
 	groups   []registry.Group
 }
 
@@ -123,7 +124,7 @@ type moduleAgentRoute struct {
 // requests through backend. operator returns the principal of the operator,
 // for example "user:customer". taken reports whether the server itself serves a
 // route outside the registry (api.Server.RouteTaken); nil skips that check.
-func New(reg *registry.Registry, backend Backend, operator func() string, log *slog.Logger, taken func(method, path string) bool) *Gateway {
+func New(reg *dispatch.Registry, backend Backend, operator func() string, log *slog.Logger, taken func(method, path string) bool) *Gateway {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
@@ -327,7 +328,7 @@ func (g *Gateway) principal() string {
 	return g.operator()
 }
 
-func commandDeadline(m plugins.Manifest, pattern string, cmd registry.Command) modproto.OperatorDeadline {
+func commandDeadline(m plugins.Manifest, pattern string, cmd dispatch.Command) modproto.OperatorDeadline {
 	policy := m.OperatorDeadlines[pattern]
 	if policy != modproto.DeadlineWait {
 		return policy
@@ -344,7 +345,7 @@ func commandDeadline(m plugins.Manifest, pattern string, cmd registry.Command) m
 // serveCommand validates the arguments as the daemon does for its own
 // commands, calls POST /commands/<path> on the module and copies its status,
 // Content-Type and body unchanged.
-func (g *Gateway) serveCommand(cmd registry.Command, policy modproto.OperatorDeadline) http.HandlerFunc {
+func (g *Gateway) serveCommand(cmd dispatch.Command, policy modproto.OperatorDeadline) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// The query token may be the daemon's bearer token; it never becomes
 		// a parameter.
@@ -358,7 +359,7 @@ func (g *Gateway) serveCommand(cmd registry.Command, policy modproto.OperatorDea
 
 // DispatchCommand binds and forwards a registered module command for either
 // the operator HTTP handler or a host-authorized callback.
-func (g *Gateway) DispatchCommand(w http.ResponseWriter, ctx context.Context, cmd registry.Command, raw map[string]any, policy modproto.OperatorDeadline) {
+func (g *Gateway) DispatchCommand(w http.ResponseWriter, ctx context.Context, cmd dispatch.Command, raw map[string]any, policy modproto.OperatorDeadline) {
 	name := cmd.Module
 	params, err := registry.Bind(cmd, raw)
 	if err != nil {

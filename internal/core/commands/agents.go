@@ -13,14 +13,15 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
 	"github.com/alekzonder/tariboy/internal/core/aiproxy"
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store"
 )
 
-func agentStore(c *registry.Ctx) *agent.Store { return agent.NewStore(c.Store) }
+func agentStore(c *dispatch.Ctx) *agent.Store { return agent.NewStore(c.Store) }
 
-func agentBudgetView(c *registry.Ctx, name string) (AgentBudget, error) {
+func agentBudgetView(c *dispatch.Ctx, name string) (AgentBudget, error) {
 	b, err := aiproxy.NewStore(c.Store, time.Now).AgentBudgetStatus(name, time.Now())
 	if err != nil {
 		return AgentBudget{}, err
@@ -39,26 +40,26 @@ func budgetView(b aiproxy.AgentBudgetStatus) AgentBudget {
 
 // liveStatusOf avoids a second read of the agent row when the control can
 // compute the state from the row already in hand.
-func liveStatusOf(c *registry.Ctx, a agent.Agent) registry.LiveStatus {
+func liveStatusOf(c *dispatch.Ctx, a agent.Agent) dispatch.LiveStatus {
 	return liveStatuses(c, []agent.Agent{a})[0]
 }
 
 // liveStatuses lets the control probe every stalled agent of a list at once.
-func liveStatuses(c *registry.Ctx, list []agent.Agent) []registry.LiveStatus {
-	if sc, ok := c.Control.(registry.AgentStateControl); ok {
+func liveStatuses(c *dispatch.Ctx, list []agent.Agent) []dispatch.LiveStatus {
+	if sc, ok := c.Control.(dispatch.AgentStateControl); ok {
 		if len(list) == 1 {
-			return []registry.LiveStatus{sc.LiveStatusOf(list[0])}
+			return []dispatch.LiveStatus{sc.LiveStatusOf(list[0])}
 		}
 		return sc.LiveStatuses(list)
 	}
-	out := make([]registry.LiveStatus, len(list))
+	out := make([]dispatch.LiveStatus, len(list))
 	for i, a := range list {
 		out[i].State, _ = c.Control.LiveState(a.Name)
 	}
 	return out
 }
 
-func agentView(c *registry.Ctx, a agent.Agent, status registry.LiveStatus) (AgentView, error) {
+func agentView(c *dispatch.Ctx, a agent.Agent, status dispatch.LiveStatus) (AgentView, error) {
 	state := status.State
 	budget, err := agentBudgetView(c, a.Name)
 	if err != nil {
@@ -88,7 +89,7 @@ func agentView(c *registry.Ctx, a agent.Agent, status registry.LiveStatus) (Agen
 // derived AI-stall reason while the agent is in error. state_reason is the
 // reason of the live state, such as a stalled iteration that waits for an
 // agent command.
-func agentHalt(a agent.Agent, status registry.LiveStatus) AgentHalt {
+func agentHalt(a agent.Agent, status dispatch.LiveStatus) AgentHalt {
 	h := AgentHalt{StateReason: status.Reason}
 	if a.ErrorReason != "" {
 		h.ErrorReason = a.ErrorReason
@@ -99,8 +100,8 @@ func agentHalt(a agent.Agent, status registry.LiveStatus) AgentHalt {
 	return h
 }
 
-func agentImageSet() registry.Command {
-	return registry.WithResult[AgentImageStatus](registry.Command{Path: "agent.image.set", Summary: "Select an image for the agent's next iteration", Args: []registry.Arg{{Name: "name", Type: registry.String, Required: true}, {Name: "image", Type: registry.String, Required: true}}, HTTP: &registry.HTTPRoute{Method: http.MethodPost, Path: "/api/agents/{name}/image"}, Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+func agentImageSet() dispatch.Command {
+	return registry.WithResult[AgentImageStatus](dispatch.Command{Path: "agent.image.set", Summary: "Select an image for the agent's next iteration", Args: []registry.Arg{{Name: "name", Type: registry.String, Required: true}, {Name: "image", Type: registry.String, Required: true}}, HTTP: &registry.HTTPRoute{Method: http.MethodPost, Path: "/api/agents/{name}/image"}, Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 		var result any
 		// Agent image commands take the store lock: they read the agent's
 		// current and pending images, which can have different names, and
@@ -129,7 +130,7 @@ func agentImageSet() registry.Command {
 }
 
 // The caller holds the image store lock, including when set returns its preview.
-func agentImageStatusValue(c *registry.Ctx, name string) (AgentImageStatus, error) {
+func agentImageStatusValue(c *dispatch.Ctx, name string) (AgentImageStatus, error) {
 	a, err := getAgent(c, name)
 	if err != nil {
 		return AgentImageStatus{}, err
@@ -171,8 +172,8 @@ func agentImageStatusValue(c *registry.Ctx, name string) (AgentImageStatus, erro
 	return AgentImageStatus{Name: name, Current: current, Pending: pending, Next: next}, nil
 }
 
-func agentImageStatus() registry.Command {
-	return registry.WithResult[AgentImageStatus](registry.Command{Path: "agent.image.status", Summary: "Show current, pending, and next agent image", Args: []registry.Arg{{Name: "name", Type: registry.String, Required: true}}, HTTP: &registry.HTTPRoute{Method: http.MethodGet, Path: "/api/agents/{name}/image"}, Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+func agentImageStatus() dispatch.Command {
+	return registry.WithResult[AgentImageStatus](dispatch.Command{Path: "agent.image.status", Summary: "Show current, pending, and next agent image", Args: []registry.Arg{{Name: "name", Type: registry.String, Required: true}}, HTTP: &registry.HTTPRoute{Method: http.MethodGet, Path: "/api/agents/{name}/image"}, Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 		var result any
 		err := imageStore(c).WithStoreLock(func() error {
 			var err error
@@ -183,8 +184,8 @@ func agentImageStatus() registry.Command {
 	}})
 }
 
-func agentImageCancel() registry.Command {
-	return registry.WithResult[AgentImageStatus](registry.Command{Path: "agent.image.cancel", Summary: "Cancel a pending agent image", Args: []registry.Arg{{Name: "name", Type: registry.String, Required: true}}, HTTP: &registry.HTTPRoute{Method: http.MethodDelete, Path: "/api/agents/{name}/image"}, Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+func agentImageCancel() dispatch.Command {
+	return registry.WithResult[AgentImageStatus](dispatch.Command{Path: "agent.image.cancel", Summary: "Cancel a pending agent image", Args: []registry.Arg{{Name: "name", Type: registry.String, Required: true}}, HTTP: &registry.HTTPRoute{Method: http.MethodDelete, Path: "/api/agents/{name}/image"}, Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 		var result any
 		err := imageStore(c).WithStoreLock(func() error {
 			name := p.String("name")
@@ -298,8 +299,8 @@ func parseAgentTimeout(value string) (int, error) {
 	return int(duration.Seconds()), nil
 }
 
-func agentRun() registry.Command {
-	return registry.WithResult[AgentRunResult](registry.Command{
+func agentRun() dispatch.Command {
+	return registry.WithResult[AgentRunResult](dispatch.Command{
 		Path:    "agent.run",
 		Summary: "Create an agent from an image (image:tag); starts stopped — enable with 'agent start'",
 		Args: []registry.Arg{
@@ -344,7 +345,7 @@ func agentRun() registry.Command {
 	})
 }
 
-func agentRunHandler(c *registry.Ctx, p registry.Request) (any, error) {
+func agentRunHandler(c *dispatch.Ctx, p registry.Request) (any, error) {
 	spec, err := agentRunSpec(p)
 	if err != nil {
 		return nil, err
@@ -379,8 +380,8 @@ func agentRunHandler(c *registry.Ctx, p registry.Request) (any, error) {
 
 // agentRunSpec validates the agent.run arguments. Callers show only the first
 // error, so the order of the steps is part of the API.
-func agentRunSpec(p registry.Request) (registry.RunSpec, error) {
-	spec := registry.RunSpec{
+func agentRunSpec(p registry.Request) (dispatch.RunSpec, error) {
+	spec := dispatch.RunSpec{
 		ImageRef: p.String("image"), Name: p.String("name"), Cwd: p.String("cwd"),
 		Harness: p.String("harness"), Model: p.String("model"), Effort: p.String("effort"),
 		Interactive: true,
@@ -391,21 +392,21 @@ func agentRunSpec(p registry.Request) (registry.RunSpec, error) {
 		spec.Interactive = value
 	}
 	if err := applyAgentRunGoal(p, &spec); err != nil {
-		return registry.RunSpec{}, err
+		return dispatch.RunSpec{}, err
 	}
 	if err := applyAgentRunEnvironment(p, &spec); err != nil {
-		return registry.RunSpec{}, err
+		return dispatch.RunSpec{}, err
 	}
 	if err := applyAgentRunLimits(p, &spec); err != nil {
-		return registry.RunSpec{}, err
+		return dispatch.RunSpec{}, err
 	}
 	if err := applyAgentRunPolicies(p, &spec); err != nil {
-		return registry.RunSpec{}, err
+		return dispatch.RunSpec{}, err
 	}
 	return spec, nil
 }
 
-func applyAgentRunGoal(p registry.Request, spec *registry.RunSpec) error {
+func applyAgentRunGoal(p registry.Request, spec *dispatch.RunSpec) error {
 	goalEnabled := true
 	if value, present := p.OptBool("goal_enabled"); present {
 		goalEnabled = value
@@ -431,7 +432,7 @@ func applyAgentRunGoal(p registry.Request, spec *registry.RunSpec) error {
 
 // applyAgentRunEnvironment reads env, plugins and the duration timeout, which a
 // later timeout_s replaces.
-func applyAgentRunEnvironment(p registry.Request, spec *registry.RunSpec) error {
+func applyAgentRunEnvironment(p registry.Request, spec *dispatch.RunSpec) error {
 	if p.Has("timeout") && p.Has("timeout_s") {
 		return api.UserError{Code: "ambiguous_timeout", Msg: "timeout and timeout_s cannot be supplied together"}
 	}
@@ -451,7 +452,7 @@ func applyAgentRunEnvironment(p registry.Request, spec *registry.RunSpec) error 
 	return nil
 }
 
-func applyAgentRunLimits(p registry.Request, spec *registry.RunSpec) error {
+func applyAgentRunLimits(p registry.Request, spec *dispatch.RunSpec) error {
 	var err error
 	if spec.IntervalS, err = intAtLeast(p.Params, "interval_s", "bad_interval", 0); err != nil {
 		return err
@@ -488,7 +489,7 @@ func applyAgentRunLimits(p registry.Request, spec *registry.RunSpec) error {
 	return nil
 }
 
-func applyAgentRunPolicies(p registry.Request, spec *registry.RunSpec) error {
+func applyAgentRunPolicies(p registry.Request, spec *dispatch.RunSpec) error {
 	onTimeout := p.String("on_timeout")
 	if p.Has("on_timeout") && onTimeout != "restart" && onTimeout != "stop" {
 		return api.UserError{Code: "bad_on_timeout", Msg: "on_timeout must be restart or stop"}
@@ -505,12 +506,12 @@ func applyAgentRunPolicies(p registry.Request, spec *registry.RunSpec) error {
 	return nil
 }
 
-func agentPs() registry.Command {
-	return registry.WithResult[AgentListResult](registry.Command{
+func agentPs() dispatch.Command {
+	return registry.WithResult[AgentListResult](dispatch.Command{
 		Path:    "agent.ps",
 		Summary: "List agents",
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/agents"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			list, err := agentStore(c).List()
 			if err != nil {
 				return nil, err
@@ -554,7 +555,7 @@ func agentPs() registry.Command {
 
 // imageTreeRemoved reports whether the agent's image directory is missing,
 // as agent rm --keep leaves it.
-func imageTreeRemoved(c *registry.Ctx, name string) bool {
+func imageTreeRemoved(c *dispatch.Ctx, name string) bool {
 	_, err := os.Stat(agentdir.New(agentsDir(c), name).ImageDir())
 	return errors.Is(err, os.ErrNotExist)
 }
@@ -564,8 +565,8 @@ func agentGoalSettingsView(a agent.Agent) AgentGoalSettings {
 		GoalWaitCustomerTimeoutS: a.GoalWaitCustomerTimeoutS, GoalDeliveryCooldownS: a.GoalDeliveryCooldownS}
 }
 
-func refreshAgentGoal(c *registry.Ctx, name string) {
-	if control, ok := c.Control.(registry.LoopConfigControl); ok {
+func refreshAgentGoal(c *dispatch.Ctx, name string) {
+	if control, ok := c.Control.(dispatch.LoopConfigControl); ok {
 		control.RefreshLoopConfig(name)
 	}
 }
@@ -575,21 +576,21 @@ func refreshAgentGoal(c *registry.Ctx, name string) {
 // agent store already wrote agent.config_changed in the update
 // transaction, so the generic refresh (which writes agent.changed) must
 // not run for this setting.
-func refreshGoalConfig(c *registry.Ctx, name string) {
-	if control, ok := c.Control.(registry.GoalConfigControl); ok {
+func refreshGoalConfig(c *dispatch.Ctx, name string) {
+	if control, ok := c.Control.(dispatch.GoalConfigControl); ok {
 		control.RefreshGoalConfig(name)
 	}
 }
 
-func agentGoalEnabled() registry.Command {
-	return registry.WithResult[AgentGoalSettings](registry.Command{
+func agentGoalEnabled() dispatch.Command {
+	return registry.WithResult[AgentGoalSettings](dispatch.Command{
 		Path: "agent.goal-enabled", Summary: "Enable or disable Native Task goal selection",
 		Args: []registry.Arg{
 			{Name: "name", Type: registry.String, Required: true, Help: "agent name"},
 			{Name: "enabled", Flag: "enabled", Type: registry.Bool, Required: true, Help: "true or false"},
 		},
 		HTTP: &registry.HTTPRoute{Method: http.MethodPost, Path: "/api/agents/{name}/goal-enabled"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			a, err := getAgent(c, p.String("name"))
 			if err != nil {
 				return nil, err
@@ -604,15 +605,15 @@ func agentGoalEnabled() registry.Command {
 	})
 }
 
-func agentGoalWaitCustomerTimeout() registry.Command {
-	return registry.WithResult[AgentGoalSettings](registry.Command{
+func agentGoalWaitCustomerTimeout() dispatch.Command {
+	return registry.WithResult[AgentGoalSettings](dispatch.Command{
 		Path: "agent.goal-wait-customer-timeout", Summary: "Set the Goal customer-wait grace period",
 		Args: []registry.Arg{
 			{Name: "name", Type: registry.String, Required: true, Help: "agent name"},
 			{Name: "seconds", Flag: "seconds", Type: registry.Int, Required: true, Help: "positive whole seconds"},
 		},
 		HTTP: &registry.HTTPRoute{Method: http.MethodPost, Path: "/api/agents/{name}/goal-wait-customer-timeout"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			a, err := getAgent(c, p.String("name"))
 			if err != nil {
 				return nil, err
@@ -631,8 +632,8 @@ func agentGoalWaitCustomerTimeout() registry.Command {
 	})
 }
 
-func agentGoalDeliveryCooldown() registry.Command {
-	return registry.WithResult[AgentGoalSettings](registry.Command{Path: "agent.goal-delivery-cooldown", Summary: "Set the Goal delivery cooldown", Args: []registry.Arg{{Name: "name", Type: registry.String, Required: true}, {Name: "seconds", Type: registry.Int, Required: true}}, HTTP: &registry.HTTPRoute{Method: http.MethodPost, Path: "/api/agents/{name}/goal-delivery-cooldown"}, Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+func agentGoalDeliveryCooldown() dispatch.Command {
+	return registry.WithResult[AgentGoalSettings](dispatch.Command{Path: "agent.goal-delivery-cooldown", Summary: "Set the Goal delivery cooldown", Args: []registry.Arg{{Name: "name", Type: registry.String, Required: true}, {Name: "seconds", Type: registry.Int, Required: true}}, HTTP: &registry.HTTPRoute{Method: http.MethodPost, Path: "/api/agents/{name}/goal-delivery-cooldown"}, Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 		a, err := getAgent(c, p.String("name"))
 		if err != nil {
 			return nil, err
@@ -650,13 +651,13 @@ func agentGoalDeliveryCooldown() registry.Command {
 	}})
 }
 
-func agentStatus() registry.Command {
-	return registry.WithResult[AgentStatus](registry.Command{
+func agentStatus() dispatch.Command {
+	return registry.WithResult[AgentStatus](dispatch.Command{
 		Path:    "agent.status.show",
 		Summary: "Show one agent's runtime status",
 		Args:    []registry.Arg{{Name: "name", Type: registry.String, Required: true, Help: "agent name"}},
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/agents/{name}/status"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			a, err := getAgent(c, p.String("name"))
 			if err != nil {
 				return nil, err
@@ -713,7 +714,7 @@ func agentStatus() registry.Command {
 // rateLimitedSince returns the time of the newest AI request since the
 // iteration started when the upstream refused it with a rate limit; the next
 // accepted request clears it.
-func rateLimitedSince(c *registry.Ctx, agentName, startedAt string) (string, error) {
+func rateLimitedSince(c *dispatch.Ctx, agentName, startedAt string) (string, error) {
 	rows, err := aiproxy.NewStore(c.Store, nil).Requests(aiproxy.UsageFilter{Agent: agentName, Since: startedAt}, 1)
 	if err != nil || len(rows) == 0 || rows[0].Status != "rate_limited" {
 		return "", err
@@ -736,13 +737,13 @@ func effectiveDeadline(soft, hard *string) string {
 	return *soft
 }
 
-func agentInspect() registry.Command {
-	return registry.WithResult[AgentView](registry.Command{
+func agentInspect() dispatch.Command {
+	return registry.WithResult[AgentView](dispatch.Command{
 		Path:    "agent.inspect",
 		Summary: "Show one agent's full config",
 		Args:    []registry.Arg{{Name: "name", Type: registry.String, Required: true, Help: "agent name"}},
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/agents/{name}"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			a, err := getAgent(c, p.String("name"))
 			if err != nil {
 				return nil, err
@@ -761,8 +762,8 @@ func agentInspect() registry.Command {
 	})
 }
 
-func agentBudgetGet() registry.Command {
-	return registry.WithResult[AgentBudget](registry.Command{Path: "agent.budget.get", Summary: "Show an agent's calendar USD budget", Args: []registry.Arg{{Name: "name", Type: registry.String, Required: true}}, HTTP: &registry.HTTPRoute{Method: http.MethodGet, Path: "/api/agents/{name}/budget"}, Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+func agentBudgetGet() dispatch.Command {
+	return registry.WithResult[AgentBudget](dispatch.Command{Path: "agent.budget.get", Summary: "Show an agent's calendar USD budget", Args: []registry.Arg{{Name: "name", Type: registry.String, Required: true}}, HTTP: &registry.HTTPRoute{Method: http.MethodGet, Path: "/api/agents/{name}/budget"}, Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 		name := p.String("name")
 		if _, err := getAgent(c, name); err != nil {
 			return nil, err
@@ -771,12 +772,12 @@ func agentBudgetGet() registry.Command {
 	}})
 }
 
-func agentBudgetSet() registry.Command {
-	return registry.WithResult[AgentBudget](registry.Command{Path: "agent.budget.set", Summary: "Set an agent's calendar USD budget", Args: []registry.Arg{
+func agentBudgetSet() dispatch.Command {
+	return registry.WithResult[AgentBudget](dispatch.Command{Path: "agent.budget.set", Summary: "Set an agent's calendar USD budget", Args: []registry.Arg{
 		{Name: "name", Type: registry.String, Required: true},
 		{Name: "hour_usd", Type: registry.String, Required: true}, {Name: "day_usd", Type: registry.String, Required: true},
 		{Name: "week_usd", Type: registry.String, Required: true}, {Name: "month_usd", Type: registry.String, Required: true},
-	}, HTTP: &registry.HTTPRoute{Method: http.MethodPost, Path: "/api/agents/{name}/budget"}, Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+	}, HTTP: &registry.HTTPRoute{Method: http.MethodPost, Path: "/api/agents/{name}/budget"}, Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 		name := p.String("name")
 		if _, err := getAgent(c, name); err != nil {
 			return nil, err
@@ -797,13 +798,13 @@ func agentBudgetSet() registry.Command {
 	}})
 }
 
-func agentLifecycle(path, summary string, verb AgentAction) registry.Command {
-	return registry.WithResult[AgentActionResult](registry.Command{
+func agentLifecycle(path, summary string, verb AgentAction) dispatch.Command {
+	return registry.WithResult[AgentActionResult](dispatch.Command{
 		Path:    path,
 		Summary: summary,
 		Args:    []registry.Arg{{Name: "name", Type: registry.String, Required: true, Help: "agent name"}},
 		HTTP:    &registry.HTTPRoute{Method: "POST", Path: "/api/agents/{name}/" + string(verb)},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			name := p.String("name")
 			var err error
 			switch verb {
@@ -824,8 +825,8 @@ func agentLifecycle(path, summary string, verb AgentAction) registry.Command {
 	})
 }
 
-func agentRm() registry.Command {
-	return registry.WithResult[AgentRemoveResult](registry.Command{
+func agentRm() dispatch.Command {
+	return registry.WithResult[AgentRemoveResult](dispatch.Command{
 		Path:    "agent.rm",
 		Summary: "Remove an agent and keep its history; --purge deletes everything (stop it first, or --force)",
 		Help: "Modes:\n" +
@@ -844,7 +845,7 @@ func agentRm() registry.Command {
 			{Name: "keep", Flag: "keep", Type: registry.Bool, Help: "keep mode: keep the stopped agent and its data for a later reprovision; delete only image, bin and workdir"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "DELETE", Path: "/api/agents/{name}"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			mode := store.RemoveModeRemove
 			switch {
 			case p.Bool("keep") && p.Bool("purge"):
@@ -872,8 +873,8 @@ func agentRm() registry.Command {
 	})
 }
 
-func agentReprovision() registry.Command {
-	return registry.WithResult[AgentStateResult](registry.Command{
+func agentReprovision() dispatch.Command {
+	return registry.WithResult[AgentStateResult](dispatch.Command{
 		Path:    "agent.reprovision",
 		Summary: "Re-unpack an agent's image tree in place and restart its loop, keeping its data",
 		Args: []registry.Arg{
@@ -881,7 +882,7 @@ func agentReprovision() registry.Command {
 			{Name: "image", Flag: "image", Type: registry.String, Help: "image ref to (re)unpack; empty keeps the current image"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/agents/{name}/reprovision"},
-		Handler: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			name := p.String("name")
 			if err := c.Control.Reprovision(name, p.String("image")); err != nil {
 				return nil, api.UserError{Code: "reprovision_failed", Msg: err.Error()}
@@ -892,7 +893,7 @@ func agentReprovision() registry.Command {
 	})
 }
 
-func getAgent(c *registry.Ctx, name string) (agent.Agent, error) {
+func getAgent(c *dispatch.Ctx, name string) (agent.Agent, error) {
 	a, err := agentStore(c).Get(name)
 	if err != nil {
 		return agent.Agent{}, api.UserError{Code: "not_found", Msg: "agent " + name + " not found"}

@@ -5,6 +5,7 @@ import (
 	"os"
 	"runtime"
 
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/selfupdate"
 )
@@ -14,8 +15,8 @@ var runSelfUpdate = selfupdate.Run
 
 // update runs in the CLI process: it replaces the daemon and CLI binaries
 // themselves, so it must work while the daemon is down.
-func update() registry.Command {
-	return registry.Command{
+func update() dispatch.Command {
+	return dispatch.Command{
 		Path:    "update",
 		Summary: "Install a published release over this installer-managed installation",
 		Help: `Usage: tariboy update [VERSION|latest] [--force] [--cleanup [--keep N]]
@@ -31,7 +32,7 @@ updated. The download root can be overridden with TARIBOY_UPDATE_BASE_URL.`,
 			{Name: "cleanup", Flag: "cleanup", Type: registry.Bool, Help: "after a successful update, delete older releases from ~/.local/lib/tariboy; the active release is always kept"},
 			{Name: "keep", Flag: "keep", Type: registry.Int, Help: fmt.Sprintf("with --cleanup, how many of the newest releases to keep (default %d)", selfupdate.DefaultKeep)},
 		},
-		Local: func(c *registry.Ctx, p registry.Request) (any, error) {
+		Local: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			opts, err := updateOptions(p.Params)
 			if err != nil {
 				fmt.Fprintln(c.ErrOut, "update:", err)

@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/storeproto"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/alekzonder/tariboy/sdk/modkit"
@@ -51,7 +51,7 @@ func serviceManifest(t *testing.T, module *modkit.Module) plugins.Manifest {
 
 func serviceGateway(t *testing.T, backend Backend) *Gateway {
 	t.Helper()
-	g := New(registry.New(), backend, func() string { return testPrincipal }, nil, nil)
+	g := New(dispatch.New(), backend, func() string { return testPrincipal }, nil, nil)
 	must(t, g.Activate(serviceManifest(t, serviceModule("one"))))
 	return g
 }

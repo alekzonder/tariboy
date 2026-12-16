@@ -7,13 +7,14 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
 func TestPushPullLoginRegisteredAndCLILocal(t *testing.T) {
 	t.Parallel()
 	reg := BuildRegistry()
-	c := &registry.Ctx{BaseDir: t.TempDir()}
+	c := &dispatch.Ctx{BaseDir: t.TempDir()}
 	params := registry.Params{
 		"registry":   "https://registry.invalid",
 		"ref":        "sample:latest",
@@ -41,7 +42,7 @@ func TestPushPullLoginRegisteredAndCLILocal(t *testing.T) {
 func TestComposeReservedInDaemon(t *testing.T) {
 	t.Parallel()
 	reg := BuildRegistry()
-	c := &registry.Ctx{Out: io.Discard, ErrOut: io.Discard}
+	c := &dispatch.Ctx{Out: io.Discard, ErrOut: io.Discard}
 	params := registry.Params{"file": filepath.Join(t.TempDir(), "missing"), "member": "dev"}
 	for _, verb := range []string{"up", "down", "start", "stop", "restart", "kill", "exec", "ps", "status", "logs", "build", "rm", "validate", "pack", "unpack", "archive", "import"} {
 		path := "compose." + verb

@@ -21,9 +21,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
-	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/modules/stores"
 	"github.com/alekzonder/tariboy/internal/modules/stores/catalogdb"
 	"github.com/alekzonder/tariboy/internal/storeproto"
@@ -181,7 +181,7 @@ func serveStores(t *testing.T, ctx context.Context, pluginsDir string, cfg modki
 		t.Fatal(err)
 	}
 	socket := gateway.NewSocketBackend(func(name string) (string, bool) { return cfg.Socket, name == stores.Name })
-	g := gateway.New(registry.New(), socket, nil, nil, nil)
+	g := gateway.New(dispatch.New(), socket, nil, nil, nil)
 	if err := g.Activate(mf); err != nil {
 		t.Fatal(err)
 	}
