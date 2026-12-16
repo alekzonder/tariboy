@@ -130,7 +130,7 @@ func (h *Host) ensureBundled(ctx context.Context, executable string, manifest Ma
 
 // bundledUnchanged reports whether the record of manifest.Name is bundled,
 // has manifest's version and executable directory, and its version directory
-// holds exactly what stageBundled would place: the same plugin.json bytes, and
+// holds exactly what stageBundled would place: the same manifest bytes, and
 // the same bytes of the executable and of every agent program.
 func (h *Host) bundledUnchanged(executable string, manifest Manifest) (bool, error) {
 	rec, ok, err := h.cfg.Store.Get(manifest.Name)
@@ -145,7 +145,7 @@ func (h *Host) bundledUnchanged(executable string, manifest Manifest) (bool, err
 	if err != nil {
 		return false, err
 	}
-	installed, err := os.ReadFile(filepath.Join(dir, "plugin.json"))
+	installed, err := manifestBytes(dir)
 	if err != nil || !bytes.Equal(installed, encoded) {
 		return false, nil
 	}
@@ -185,7 +185,7 @@ func fileSHA256(path string) ([sha256.Size]byte, error) {
 }
 
 // stageBundled builds an installable package of a bundled plugin in a
-// temporary directory under PluginsDir: plugin.json, the executable and the
+// temporary directory under the install root: manifest, the executable and the
 // agent bins beside it.
 func (h *Host) stageBundled(executable string, manifest Manifest) (string, error) {
 	if err := os.MkdirAll(h.cfg.PluginsDir, 0o700); err != nil {
@@ -207,7 +207,7 @@ func fillBundledStaging(staging, executable string, manifest Manifest) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(staging, "plugin.json"), encoded, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(staging, legacyManifestFile), encoded, 0o600); err != nil {
 		return err
 	}
 	if err := copyBundledExecutable(executable, filepath.Join(staging, manifest.Exec)); err != nil {

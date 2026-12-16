@@ -3,6 +3,8 @@ package supportbundle
 import (
 	"strings"
 	"testing"
+
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 func TestRedactTextRemovesSecretsAndPathsButPreservesDiagnostic(t *testing.T) {
@@ -129,5 +131,13 @@ func TestRedactTextShortValueOverlappingLongSecretDoesNotLeak(t *testing.T) {
 	output := string(redactText([]byte("v xabcdefghijklmnop u"), nil, environ))
 	if strings.Contains(output, "defghijkl") {
 		t.Fatalf("secret tail leaked: %q", output)
+	}
+}
+
+func TestRedactLaunchAssignments(t *testing.T) {
+	for _, name := range modproto.DaemonAccessEnv {
+		if got := string(redactText([]byte(name+"=hidden"), nil, nil)); strings.Contains(got, "hidden") {
+			t.Errorf("unfiltered %s", name)
+		}
 	}
 }

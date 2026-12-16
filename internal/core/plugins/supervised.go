@@ -276,9 +276,6 @@ func (h *Host) verifySupervisedFiles(src BundledModule) error {
 			return fmt.Errorf("invalid installed %s client", supervisedLabel(m.Name))
 		}
 	}
-	if info, err := os.Lstat(filepath.Join(dir, "plugin.json")); err != nil || !info.Mode().IsRegular() {
-		return fmt.Errorf("invalid %s manifest", supervisedLabel(m.Name))
-	}
 	if unchanged, err := h.bundledUnchanged(src.Executable, m); err != nil || !unchanged {
 		return fmt.Errorf("%s installed files differ from sibling", m.Name)
 	}

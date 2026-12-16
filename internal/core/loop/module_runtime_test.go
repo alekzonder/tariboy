@@ -93,6 +93,11 @@ func TestModuleRuntimeToolsSocketFlag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, name := range modproto.DaemonAccessEnv {
+		if name != "TARIBOY_TOOLS_SOCKET" && has(on.Env, name) {
+			t.Errorf("%s reached script", name)
+		}
+	}
 	if len(on.Env) <= len(off.Env) {
 		t.Errorf("the tools socket added no variables: %d vs %d", len(on.Env), len(off.Env))
 	}
@@ -144,8 +149,8 @@ func TestModuleRuntimeSourcesAgentShellScripts(t *testing.T) {
 	if err := as.Create(agent.Agent{Name: "worker", ImageRef: "basic:latest", Cwd: t.TempDir()}); err != nil {
 		t.Fatal(err)
 	}
-	writeAgentShellScripts(t, agentsDir, "worker", "export FROM_GLOBAL=g SHARED=global\n", "export SHARED=agent\n")
-	rt, err := m.ModuleRuntime("worker", []string{"sh", "-c", `printf '%s %s' "$FROM_GLOBAL" "$SHARED"`}, false)
+	writeAgentShellScripts(t, agentsDir, "worker", "export FROM_GLOBAL=g SHARED=global\n", "export SHARED=agent "+strings.Join(modproto.ModuleLaunchEnv, "=hidden ")+"=hidden\n")
+	rt, err := m.ModuleRuntime("worker", []string{"sh", "-c", `printf '%s %s' "$FROM_GLOBAL" "$SHARED"; env | grep '=hidden$' || true`}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

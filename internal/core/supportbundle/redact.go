@@ -6,9 +6,10 @@ import (
 	"strings"
 
 	"github.com/alekzonder/tariboy/internal/core/store"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
-const sensitiveKeyPattern = `(?:[a-z][a-z0-9]*[_-])*(?:api[_-]?key|access[_-]?key|secret(?:[_-]?key)?|token|password|passwd|credential)`
+var sensitiveKeyPattern = `(?:` + strings.Join(modproto.DaemonAccessEnv, "|") + `|(?:[a-z][a-z0-9]*[_-])*(?:api[_-]?key|access[_-]?key|secret(?:[_-]?key)?|token|password|passwd|credential))`
 
 // RedactionPolicyVersion is written to diagnostics.json. Version 2 classifies
 // environment values by key instead of one length rule for every key.

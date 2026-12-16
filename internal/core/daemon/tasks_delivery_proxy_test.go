@@ -39,7 +39,7 @@ func (p *deliveryProxy) Start(spec plugins.SpawnSpec, w io.Writer) (plugins.Proc
 		return nil, err
 	}
 	childSocket := filepath.Join(filepath.Dir(spec.Socket), "real.sock")
-	spec.Env = append(spec.Env, "TARIBOY_PLUGIN_SOCKET="+childSocket)
+	spec.Env = modproto.ModuleSocketEnv.Append(spec.Env, childSocket)
 	child, err := plugins.NewExecRunner().Start(spec, w)
 	if err != nil {
 		ln.Close()

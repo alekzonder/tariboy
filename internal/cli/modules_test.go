@@ -54,7 +54,7 @@ func installRaw(t *testing.T, pluginsDir, name, version string, manifest []byte,
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), manifest, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "module.json"), manifest, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if active {

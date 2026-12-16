@@ -80,13 +80,13 @@ func TestScriptRunModeNeedsTheStateDescriptor(t *testing.T) {
 	}
 }
 
-// TestModuleWithoutEnvironmentFails: without the plugin environment the
+// TestModuleWithoutEnvironmentFails: without the module environment the
 // module refuses to serve.
 func TestModuleWithoutEnvironmentFails(t *testing.T) {
 	t.Parallel()
 	cmd := exec.Command(os.Args[0])
-	cmd.Env = append(os.Environ(), runMainEnv+"=1", "TARIBOY_PLUGIN_SOCKET=", "TARIBOY_PLUGIN_WORKDIR=")
+	cmd.Env = []string{runMainEnv + "=1"}
 	if err := cmd.Run(); err == nil {
-		t.Fatal("module ran without TARIBOY_PLUGIN_SOCKET")
+		t.Fatal("module ran without TARIBOY_MODULE_SOCKET")
 	}
 }

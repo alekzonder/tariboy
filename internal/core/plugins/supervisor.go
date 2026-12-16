@@ -206,7 +206,7 @@ type SupervisorConfig struct {
 
 	// MintToken/RevokeToken manage the per-life plugin token.
 	// When MintToken is set, the supervisor mints a fresh token at the start of
-	// every life, injects it as TARIBOY_PLUGIN_TOKEN, and revokes it on EVERY
+	// every life, injects it as TARIBOY_MODULE_TOKEN, and revokes it on EVERY
 	// exit path (spawn fail, handshake reject/timeout, exit, unhealthy, cancel).
 	MintToken   func() (string, error)
 	RevokeToken func(token string)
@@ -351,7 +351,7 @@ func (s *Supervisor) oneLife(ctx context.Context) (reason lifeReason, reachedRun
 			defer s.cfg.RevokeToken(tok)
 		}
 		env := append([]string(nil), spec.Env...)
-		env = append(env, "TARIBOY_PLUGIN_TOKEN="+tok)
+		env = modproto.ModuleTokenEnv.Append(env, tok)
 		spec.Env = env
 	}
 

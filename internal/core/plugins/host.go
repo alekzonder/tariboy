@@ -35,21 +35,16 @@ import (
 // BuildEnv), applied here so plugin isolation is STRUCTURAL, not by-convention.
 var providerKeyEnv = []string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY"}
 
-// scrubProviderKeys removes upstream keys and the host-only Stores launch
-// setting from inherited environments, including manifest inspection.
+// scrubProviderKeys removes upstream keys and private launch settings from
+// inherited environments, including manifest inspection.
 func scrubProviderKeys(env []string) []string {
 	out := make([]string, 0, len(env))
 	for _, kv := range env {
-		drop := strings.HasPrefix(kv, "TARIBOY_STORES_PLUGINS_DIR=")
-		for _, k := range providerKeyEnv {
-			if strings.HasPrefix(kv, k+"=") {
-				drop = true
-				break
-			}
+		key, _, _ := strings.Cut(kv, "=")
+		if key == "TARIBOY_STORES_PLUGINS_DIR" || slices.Contains(modproto.DaemonAccessEnv, key) || slices.Contains(providerKeyEnv, key) {
+			continue
 		}
-		if !drop {
-			out = append(out, kv)
-		}
+		out = append(out, kv)
 	}
 	return out
 }
@@ -517,7 +512,7 @@ func (h *Host) migrateLegacyPackage(rec Record) error {
 		return err
 	}
 	root := h.dir(rec.Name)
-	if _, err := os.Stat(filepath.Join(root, "plugin.json")); os.IsNotExist(err) {
+	if _, err := manifestBytes(root); errors.Is(err, os.ErrNotExist) {
 		return nil
 	} else if err != nil {
 		return err
@@ -648,30 +643,21 @@ func (h *Host) start(rec Record) error {
 	// flushed (trailing partial line) then logf closed when the life ends below.
 	logtw := newTSWriter(logf, h.cfg.Clock)
 
-	// Carry-forward (a): the daemon assigns the socket + workdir and injects them
-	// (plus the daemon socket) into the plugin's env. The plugin-token itself is
-	// minted PER LIFE by the supervisor's MintToken seam below and injected as
-	// TARIBOY_PLUGIN_TOKEN, so a restarted plugin always gets a fresh token.
-	//
-	// SECURITY: the inherited daemon env is scrubbed of the real upstream provider
-	// keys (scrubProviderKeys) BEFORE the plugin's own vars are appended, so an
-	// plugins can only ever reach an LLM through the scoped proxy
-	// token — the real key never reaches the plugin process. This isolation is
-	// structural (the key is absent from the child env), not merely by convention.
+	// Never pass upstream provider keys to a module. The supervisor adds
+	// a fresh module token for each process, including restarts.
 	coreSocket := h.cfg.DaemonSocket
 	if p := h.supervised[name]; p != nil {
 		coreSocket = p.coreSocket
 	}
+	env := modproto.ModuleNameEnv.Append(scrubProviderKeys(os.Environ()), name)
+	env = modproto.ModuleSocketEnv.Append(env, sock)
+	env = modproto.ModuleWorkdirEnv.Append(env, h.workdir(name))
 	spec := SpawnSpec{
 		Name:   name,
 		Exec:   resolved, // containment-checked absolute path (never the raw join)
 		Dir:    h.workdir(name),
 		Socket: sock,
-		Env: append(scrubProviderKeys(os.Environ()),
-			"TARIBOY_PLUGIN_NAME="+name,
-			"TARIBOY_PLUGIN_SOCKET="+sock,
-			"TARIBOY_PLUGIN_WORKDIR="+h.workdir(name),
-			"TARIBOY_DAEMON_SOCKET="+coreSocket),
+		Env:    append(env, "TARIBOY_DAEMON_SOCKET="+coreSocket),
 	}
 
 	if p := h.supervised[name]; p != nil && p.pluginsDir != "" {
@@ -1614,7 +1600,7 @@ func (h *Host) Logs(name string, tail int) ([]string, error) {
 }
 
 // lifeManifest returns the manifest a life of rec runs under and its token
-// identity. A protocol 2 module takes both from the plugin.json of its
+// identity. A protocol 2 module takes both from the manifest of its
 // version directory, because the Record keeps none of the protocol 2 fields.
 func lifeManifest(rec Record, packageDir string) (Manifest, Identity, error) {
 	if rec.ProtocolVersion != modproto.ProtocolV2 {
