@@ -42,6 +42,7 @@ func serve(t *testing.T, dir string, r *registry) (*Module, p.Services) {
 	t.Helper()
 	m := New("1.2.3")
 	must(t, m.open(t.Context(), modkit.Env{Workdir: dir, Core: r}))
+	t.Cleanup(func() { m.active.Load().root.Close() })
 	return m, p.Services{Call: func(ctx context.Context, module, name string, in, out any) error {
 		if module != "groups" {
 			t.Fatal(module)
@@ -232,5 +233,90 @@ func TestRejectMalformedRegistryAndSnapshotLink(t *testing.T) {
 	must(t, err)
 	if _, err := m.Hooks[api.HookDataSnapshot](t.Context(), data); err == nil {
 		t.Error("snapshot followed a symlink")
+	}
+}
+
+func TestWorkdirReplacement(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "work")
+	_, s := serve(t, dir, &registry{})
+	ctx := t.Context()
+	v, err := s.Create(ctx, "x", "")
+	must(t, err)
+	for path, want := range map[string]os.FileMode{
+		dir:                                0700,
+		filepath.Join(dir, "groups.json"):  0600,
+		filepath.Join(dir, "volumes"):      0700,
+		filepath.Join(dir, "volumes", "x"): 0700,
+		v.Groups[0].SharedDir:              0700,
+	} {
+		info, err := os.Stat(path)
+		must(t, err)
+		if info.Mode().Perm() != want {
+			t.Errorf("%s permissions %o", path, info.Mode().Perm())
+		}
+	}
+	other := t.TempDir()
+	data := filepath.Join(other, "volumes", "x", "shared", "data")
+	must(t, os.MkdirAll(filepath.Dir(data), 0700))
+	must(t, os.WriteFile(data, []byte("keep"), 0600))
+	must(t, os.Rename(dir, dir+".old"))
+	must(t, os.Symlink(other, dir))
+	if _, err = s.Snapshot(ctx); err == nil {
+		t.Error("shared a replaced directory")
+	}
+	if _, err = s.Remove(ctx, "x", true); err == nil {
+		t.Error("accepted removal after replacement")
+	}
+	if _, err = os.Stat(filepath.Join(other, "groups.json")); !os.IsNotExist(err) {
+		t.Error("wrote outside workdir")
+	}
+	_, err = os.Stat(data)
+	must(t, err)
+}
+
+func TestInterruptedRename(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	_, s := serve(t, dir, &registry{})
+	ctx := t.Context()
+	v, err := s.Create(ctx, "x", "")
+	must(t, err)
+	file := filepath.Join(v.Groups[0].SharedDir, "data")
+	must(t, os.WriteFile(file, []byte("keep"), 0600))
+	must(t, os.WriteFile(filepath.Join(dir, "rename.json"), []byte(`{"name":"x","new_name":"y"}`), 0600))
+	must(t, os.Rename(filepath.Join(dir, "volumes", "x"), filepath.Join(dir, "volumes", "y")))
+	_, s = serve(t, dir, &registry{})
+	_, err = s.Create(ctx, "y", "")
+	must(t, err)
+	if _, err = os.Stat(filepath.Join(dir, "volumes", "y", "shared", "data")); !os.IsNotExist(err) {
+		t.Error("new group inherited moved files")
+	}
+	_, err = os.Stat(file)
+	must(t, err)
+}
+
+func TestRetryVolumeCleanup(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("root bypasses directory permissions")
+	}
+	_, s := serve(t, t.TempDir(), &registry{})
+	ctx := t.Context()
+	v, err := s.Create(ctx, "x", "")
+	must(t, err)
+	dir := v.Groups[0].SharedDir
+	must(t, os.WriteFile(filepath.Join(dir, "data"), []byte("delete"), 0600))
+	must(t, os.Chmod(dir, 0500))
+	_, err = s.Remove(ctx, "x", true)
+	must(t, os.Chmod(dir, 0700))
+	var failure modkit.Error
+	if !errors.As(err, &failure) || failure.Code != "volume_cleanup_failed" || !strings.Contains(failure.Msg, "retry") {
+		t.Errorf("want retry guidance, got %v", err)
+	}
+	_, err = s.Remove(ctx, "x", true)
+	must(t, err)
+	if _, err = os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatal(err)
 	}
 }
