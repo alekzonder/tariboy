@@ -963,7 +963,7 @@ internal/core/daemon/scripts_module_test.go	text	plugins	2	host	4	0e181ea37c78df
 internal/core/daemon/shutdown.go	text	plugin_	1	host	4	b4bae6d02dcd585e
 internal/core/daemon/tasks_delivery_proxy_test.go	text	plugins	5	host	4	53ffbc648f0dcff6,8022c0f03df4728c,8022c0f03df4728c,b91844fd51dda18a,e7c40de440e35eeb
 internal/core/daemon/tasks_goal_set_test.go	text	plugins	1	host	4	5b462d7e089270da
-internal/core/daemon/tasks_helper_test.go	text	PluginsDir	1	host	4	39ea09a29e3b07f1
+internal/core/daemon/tasks_helper_test.go	text	PluginsDir	1	host	4	43657c779ecdb0cb
 internal/core/daemon/tasks_helper_test.go	text	TARIBOY_PLUGIN_TOKEN	1	host	4	ee69552c5a554afb
 internal/core/daemon/tasks_helper_test.go	text	plugins	5	host	4	53ffbc648f0dcff6,b7320cd0fdb5b6be,b7320cd0fdb5b6be,b91844fd51dda18a,da81dadaef75a33d
 internal/core/daemon/tasks_iteration_end_test.go	text	plugins	1	host	4	6e91d7f0cc16072a

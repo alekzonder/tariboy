@@ -15,17 +15,23 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/store"
 )
 
-func TestSchedulerProvider(t *testing.T) {
-	t.Setenv("TARIBOY_STUB_HARNESS", "/usr/bin/true")
+func schedulerBin(t *testing.T) string {
+	t.Helper()
 	bins, err := storesBinary()
 	if err != nil {
 		t.Fatal(err)
 	}
-	bin, base := t.TempDir(), newModuleBase(t)
+	bin := t.TempDir()
 	const name = "tariboy-module-scheduler"
 	if err := os.Link(filepath.Join(bins, name), filepath.Join(bin, name)); err != nil {
 		t.Fatal(err)
 	}
+	return bin
+}
+
+func TestSchedulerProvider(t *testing.T) {
+	t.Setenv("TARIBOY_STUB_HARNESS", "/usr/bin/true")
+	bin, base := schedulerBin(t), newModuleBase(t)
 	// Health alone must not admit writes before startup reconciliation.
 	reconciling, release := make(chan struct{}), make(chan struct{})
 	signal := sync.OnceFunc(func() { close(reconciling) })
@@ -103,7 +109,15 @@ func TestSchedulerProvider(t *testing.T) {
 }
 
 func checkCombinedSchedules(t *testing.T, d *moduleDaemon, tools string) {
-	sock := d.p.Socket()
+	for range 3 {
+		if checkSchedulePair(t, d.p.Socket(), tools) {
+			return
+		}
+	}
+	t.Fatal("no concurrent pair allocated in the same second")
+}
+
+func checkSchedulePair(t *testing.T, sock, tools string) bool {
 	const list = "/api/agents/solo/schedules"
 	// Give both databases the same second to allocate their first ID.
 	time.Sleep(time.Until(time.Now().Truncate(time.Second).Add(time.Second)))
@@ -124,8 +138,12 @@ func checkCombinedSchedules(t *testing.T, d *moduleDaemon, tools string) {
 		t.Fatal(raw, err)
 	}
 	a, b := reply.Result.Schedules[0], reply.Result.Schedules[1]
-	prefix, _, ok := strings.Cut(b.ID, "-m")
-	if !ok || b.Kind != "cron" || a.ID != prefix+"-000000001" || b.ID != prefix+"-m000000001" {
+	if a.Kind == "cron" {
+		a, b = b, a
+	}
+	deadline, ok := strings.CutSuffix(a.ID, "-000000001")
+	prefix, valid := strings.CutSuffix(b.ID, "-m000000001")
+	if !ok || !valid || a.Kind != "oneshot" || b.Kind != "cron" {
 		t.Fatal(raw)
 	}
 	for _, row := range []commands.AgentSchedule{b, a} {
@@ -137,4 +155,5 @@ func checkCombinedSchedules(t *testing.T, d *moduleDaemon, tools string) {
 			t.Fatal(row)
 		}
 	}
+	return deadline == prefix
 }

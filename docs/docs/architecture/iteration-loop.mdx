@@ -70,12 +70,17 @@ for example:
 
 The two lines can be separated by a newline or a space. Schedules run at whole
 minutes: the daemon rejects `FREQ=SECONDLY` and any `BYSECOND` other than `0`.
-When the daemon saves a schedule, it stores a normalized form: it adds
+When Scheduler saves a rule, it normalizes the text. It adds
 `BYSECOND=0` and, when there is no `DTSTART`, it adds `DTSTART` as the current
 minute. A `DTSTART` without `TZID` or `Z` is in the time zone of the daemon
 host, also for a remote host. Name another zone with
 `DTSTART;TZID=Europe/Moscow:20261018T000000`. An invalid rule is rejected with
 `bad_schedule` and the previous schedule stays.
+
+[Scheduler](/docs/architecture/modules#the-scheduler-module) computes the next
+occurrence and supplies the due time, revision and occurrence key. The engine
+rechecks the provider, revision and agent before starting an automatic
+iteration. A tie goes to the calendar. No manual job is queued.
 
 The engine arms one timer for the nearer of the next `interval_s` firing and
 the next occurrence. The two sources work independently; set `interval_s` to 0
@@ -85,6 +90,8 @@ iteration, or after the daemon or the agent was off, the next start is the
 first occurrence after the current time. A finished rule (`COUNT` or `UNTIL`)
 stays saved but starts nothing. The agent view reports `schedule` and
 `schedule_next_at` (RFC 3339, empty when there is no next start).
+A one-time rule missed during explicit disablement waits for an
+[operator decision](/docs/reference/mail#schedules-and-scripts).
 
 Each row of the agent list (`GET /api/agents`, `agent.ps`) also carries
 `current_iteration_started_at`, the start of the running iteration, and

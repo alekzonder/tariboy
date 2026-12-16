@@ -272,6 +272,28 @@ func TestManualMissedThenCancel(t *testing.T) {
 	}
 }
 
+func TestCronRecoveryUsesLocalTime(t *testing.T) {
+	s, h, now := setup(t)
+	s.location = time.FixedZone("MSK", 3*3600)
+	*now = now.In(s.location)
+	first := add(t, s, "cron", "0 9 * * *")
+	if first.NextFireAt != "2026-01-01T09:00:00.000000000Z" {
+		t.Fatal(first)
+	}
+	h.periods = []api.DisabledPeriod{{ID: 1, DisabledAt: modkit.FormatTime(*now), EnabledAt: modkit.FormatTime(now.Add(10 * time.Hour))}}
+	check(t, s.reconcile(t.Context()))
+	*now = now.Add(30 * time.Hour)
+	check(t, s.tick(t.Context()))
+	if len(h.mails) != 1 || h.mails[0].NextFireAt != "2026-01-02T06:00:00.000000000Z" {
+		t.Fatal(h.mails)
+	}
+	rows, err := s.List(alice.Agent, alice.Incarnation)
+	check(t, err)
+	if len(rows) != 1 || rows[0].NextFireAt != "2026-01-03T06:00:00.000000000Z" {
+		t.Fatal(rows)
+	}
+}
+
 func TestCronRecoveryAfterEnable(t *testing.T) {
 	for _, delay := range []time.Duration{0, 8 * time.Minute} {
 		t.Run(delay.String(), func(t *testing.T) {

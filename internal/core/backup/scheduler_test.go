@@ -83,6 +83,7 @@ func TestSchedulerRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	meta.Modules = map[string]json.RawMessage{"scheduler": json.RawMessage(`{"owner":{"agent":"bot","incarnation":"` + inc + `"},"letters":[]}`)}
+	t.Run("current offline", func(t *testing.T) { restore(t, false) })
 	t.Run("current", func(t *testing.T) {
 		req := restore(t, true).imports["scheduler"]
 		if len(req.LegacyTables) > 0 || !bytes.Equal(compactJSON(t, req.Data), meta.Modules["scheduler"]) {
