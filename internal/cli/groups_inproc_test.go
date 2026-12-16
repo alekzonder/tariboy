@@ -37,9 +37,9 @@ func TestGroupCommandsAndGroupMail(t *testing.T) {
 		"name": "stub", "tag": "latest", "path": source, "wait": true,
 	})
 	mustCall(t, c, "POST", "/api/agents", map[string]any{
-		"image": "stub:latest", "name": "scout", "group": "research", "loop": false})
+		"image": "stub:latest", "name": "scout", "group": "research"})
 	mustCall(t, c, "POST", "/api/agents", map[string]any{
-		"image": "stub:latest", "name": "writer", "group": "research", "loop": false})
+		"image": "stub:latest", "name": "writer", "group": "research"})
 
 	// The group reports both members and the lead.
 	insp := mustCall(t, c, "GET", "/api/groups/research", map[string]string{})
@@ -64,7 +64,7 @@ func TestGroupCommandsAndGroupMail(t *testing.T) {
 
 	// Assign an ungrouped agent in, then leave — the command surface round-trips.
 	mustCall(t, c, "POST", "/api/agents", map[string]any{
-		"image": "stub:latest", "name": "loner", "loop": false})
+		"image": "stub:latest", "name": "loner"})
 	mustCall(t, c, "POST", "/api/groups/research/assign", map[string]any{"agent": "loner"})
 	if a := mustCall(t, c, "GET", "/api/agents/loner", map[string]string{}); a["group"] != "research" {
 		t.Fatalf("assign did not persist: %v", a["group"])

@@ -118,7 +118,7 @@ Path resolution lives in `internal/paths`:
   agent working dirs, built images, and side-by-side external module
   versions with each module's working directory under `modules/<name>/`.
 - **Runtime dir** — `$TARIBOY_RUNTIME_DIR`, else `~/.tariboyd`. Holds the
-  control socket (`tariboyd.sock`), pidfile, log and `module-sockets/`.
+  control socket (`tariboyd.sock`), pidfile, log and `modsock/`.
 
 Operator `PUT /api/files` (`files upload`) accepts a file `name` and base64
 `content`, stores up to 16 MiB decoded under `files/<unique-directory>/<name>`

@@ -25,7 +25,7 @@ type privateAPI struct {
 }
 
 func startPrivateAPI(runtime string, handler http.Handler, failures chan<- error) (*privateAPI, error) {
-	// Keep the entire suffix within the budget for /modules/tasks.sock.
+	// Keep the entire suffix within the budget for /modsock/tasks.sock.
 	dir, err := os.MkdirTemp(runtime, "m-")
 	if err != nil {
 		return nil, err

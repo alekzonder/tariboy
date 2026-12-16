@@ -154,7 +154,7 @@ func TestHostStartReachesRunning(t *testing.T) {
 	h, _, ps := newHost(t, nil) // runner set per-module below via a health server + fake
 	base := testutil.ShortDir(t)
 	h.cfg.ModulesDir = filepath.Join(base, "modules")
-	h.cfg.EmbeddedSocketDir = filepath.Join(base, "module-sockets")
+	h.cfg.EmbeddedSocketDir = filepath.Join(base, "modsock")
 	rec := sampleRecord("echo")
 	if err := ps.Upsert(rec); err != nil {
 		t.Fatal(err)

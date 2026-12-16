@@ -211,7 +211,7 @@ git commit -F <message file>   # modkit: error details, parameter readers and Se
 
 ```go
 func TestEmbeddedModuleServesThroughTheHost(t *testing.T)
-// AddEmbedded returns Socket == <runtime>/module-sockets/demo.sock, a Workdir that exists with mode 0700,
+// AddEmbedded returns Socket == <runtime>/modsock/demo.sock, a Workdir that exists with mode 0700,
 // a token that Tokens.Resolve maps to Identity{Name:"demo", Protocol:2, Bundled:true, Permissions: manifest's};
 // before ServeEmbedded RunningSocket is false; after it OnModuleState got (manifest, true) and
 // RunningSocket returns the socket; Hook reaches a handler listening there;
@@ -439,7 +439,7 @@ git commit -F <message file>   # modules/tasks: the task event stream and the ag
 ```go
 func TestDaemonServesTasksThroughTheEmbeddedModule(t *testing.T)
 // GET /api/task-queues answers 200 over the operator socket; module.ls lists "tasks" running;
-// <runtime>/module-sockets/tasks.sock exists with mode 0600; GET /health on that socket answers 200.
+// <runtime>/modsock/tasks.sock exists with mode 0600; GET /health on that socket answers 200.
 
 func TestEmbeddedTasksModuleTokenIsAModuleIdentity(t *testing.T)
 // calling GET /api/module/v1/agents with the module's token answers 403 forbidden (no agents.read), not 401.

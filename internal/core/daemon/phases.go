@@ -524,7 +524,7 @@ func buildModuleHost(proc *process, c *coreParts) *moduleHostParts {
 		Store: pl.store, Mail: c.mail, Tokens: pl.tokens, Runner: proc.moduleRunner,
 		ModulesDir: p.ModulesDir(), DaemonSocket: p.Socket(),
 		// Keep sockets outside installations even when the runtime and base coincide.
-		EmbeddedSocketDir: filepath.Join(p.RuntimeDir(), "module-sockets"),
+		EmbeddedSocketDir: filepath.Join(p.RuntimeDir(), "modsock"),
 		Clock:             time.Now, After: time.After, Log: log, ModulesOff: proc.modulesOff,
 		StopReason:      moduleStopReason(p),
 		OnModuleState:   pl.moduleState,

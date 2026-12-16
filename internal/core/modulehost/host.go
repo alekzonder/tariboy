@@ -82,7 +82,7 @@ type HostConfig struct {
 	Tokens       *TokenRegistry
 	ModulesDir   string
 	DaemonSocket string
-	// EmbeddedSocketDir holds all module sockets in <runtime>/module-sockets (0700).
+	// EmbeddedSocketDir holds all module sockets in <runtime>/modsock (0700).
 	EmbeddedSocketDir string
 	Runner            Runner
 	Clock             func() time.Time

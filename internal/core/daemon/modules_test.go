@@ -51,7 +51,7 @@ func TestRunRejectsUnknownModulesValue(t *testing.T) {
 	}
 }
 
-// seedModuleRecords stores an enabled module whose package is missing (a
+// seedModuleRecords stores an enabled module whose executable is missing (a
 // start attempt marks it error) and a disabled one (host start writes its
 // marker).
 func seedModuleRecords(t *testing.T, base string) {
@@ -62,6 +62,9 @@ func seedModuleRecords(t *testing.T, base string) {
 		{Name: "echo", Version: "1.0.0", ProtocolVersion: 1, Types: []string{"tool"}, Exec: "run.sh", Enabled: true},
 		{Name: "quiet", Version: "1.0.0", ProtocolVersion: 1, Types: []string{"tool"}, Exec: "run.sh"},
 	} {
+		if err := os.MkdirAll(filepath.Join(paths.New(base).ModulesDir(), rec.Name, rec.Version), 0o700); err != nil {
+			t.Fatal(err)
+		}
 		if err := ps.Upsert(rec); err != nil {
 			t.Fatal(err)
 		}
