@@ -1190,7 +1190,7 @@ internal/core/loop/manager.go	text	PluginDisabled	1	runtime	7	0ac5a75b5eb820fd
 internal/core/loop/manager.go	text	Plugins	6	runtime	7	16d9507b7d7df0f1,1ebdfb42a0ae06ee,24e95b6be494a267,5e64d5ba3dd274b9,768fb1ac183cd238,b564b6f6d8a73fb6
 internal/core/loop/manager.go	text	PluginsDir	1	runtime	7	2ce099b98c86a3d5
 internal/core/loop/manager.go	text	imagePluginResolver	4	runtime	7	16ee7b43b5d1be6c,264cb6be9dd54754,768fb1ac183cd238,c9bfc44eae3a0b86
-internal/core/loop/manager.go	text	plugin	2	runtime	7	3c3c186e26f18ae5,b460dac6c633083a
+internal/core/loop/manager.go	text	plugin	1	runtime	7	3c3c186e26f18ae5
 internal/core/loop/manager.go	text	plugincaps	5	runtime	7	16ee7b43b5d1be6c,1921377c1625ea99,1f54aba674a5aeee,8389a40c733214cf,c9bfc44eae3a0b86
 internal/core/loop/manager.go	text	plugins	9	runtime	7	1f54aba674a5aeee,3182619a5ee74c46,3182619a5ee74c46,76d9377b3ff79607,793a9cd50587e38e,861bbeb7515442b5,972d90b7f2d99107,b91844fd51dda18a,eff4728c14b1288a
 internal/core/loop/manager.go	text	pluginsDir	5	runtime	7	1f54aba674a5aeee,2ce099b98c86a3d5,5e64d5ba3dd274b9,768fb1ac183cd238,972d90b7f2d99107

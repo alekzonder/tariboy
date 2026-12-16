@@ -24,11 +24,13 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
+	"github.com/alekzonder/tariboy/internal/core/groups"
 	"github.com/alekzonder/tariboy/internal/core/harness"
 	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	"github.com/alekzonder/tariboy/internal/core/shim"
 	"github.com/alekzonder/tariboy/internal/core/store"
+	"github.com/alekzonder/tariboy/internal/groupproto"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -195,6 +197,8 @@ func BuildEnv(base []string, agentBin, agentName, iterationID, toolsSock string,
 	for _, name := range modproto.DaemonAccessEnv {
 		delete(m, name)
 	}
+	delete(m, "TARIBOY_GROUP")
+	delete(m, "TARIBOY_GROUP_SHARED_DIR")
 	m["TARIBOY_AGENT"] = agentName
 	m["TARIBOY_ITERATION"] = iterationID
 	m["TARIBOY_TOOLS_SOCKET"] = toolsSock
@@ -237,6 +241,7 @@ func baseEnv(env []string) []string {
 
 var agentShellPrelude = `set -e
 readonly -a tariboy_harness_argv=("${@:3}")
+readonly -a tariboy_group=("${TARIBOY_GROUP-}" "${TARIBOY_GROUP_SHARED_DIR-}")
 readonly -a tariboy_tools_socket=("${TARIBOY_TOOLS_SOCKET-}")
 for script in "$1" "$2"; do
   if [[ -f "$script" ]]; then
@@ -248,6 +253,10 @@ for script in "$1" "$2"; do
   fi
 done
 builtin unset -v ` + strings.Join(modproto.DaemonAccessEnv, " ") + ` || exit 1
+builtin unset -v TARIBOY_GROUP TARIBOY_GROUP_SHARED_DIR || exit 1
+if [[ -n ${tariboy_group[0]} ]]; then
+  builtin export TARIBOY_GROUP="${tariboy_group[0]}" TARIBOY_GROUP_SHARED_DIR="${tariboy_group[1]}" || exit 1
+fi
 if [[ -n ${tariboy_tools_socket[0]} ]]; then
   builtin export TARIBOY_TOOLS_SOCKET="${tariboy_tools_socket[0]}" || exit 1
 fi
@@ -272,7 +281,7 @@ func mergeSkillLaunchEnv(base, overlay []string) ([]string, error) {
 		}
 		key := kv[:i]
 		switch key {
-		case "HOME", "CODEX_HOME", "XDG_CONFIG_HOME":
+		case "HOME", "CODEX_HOME", "XDG_CONFIG_HOME", "TARIBOY_GROUP", "TARIBOY_GROUP_SHARED_DIR":
 			return nil, fmt.Errorf("image skill bridge may not override %s", key)
 		}
 		m[key] = kv[i+1:]
@@ -435,8 +444,9 @@ var ErrSessionAlive = errors.New("tmux_session_exists")
 var ErrIterationDetached = errors.New("iteration_detached")
 
 type RunnerConfig struct {
-	AgentsDir  string
-	RuntimeDir string
+	GroupServices groupproto.Services
+	AgentsDir     string
+	RuntimeDir    string
 	// BaseEnv is the baseline environment of the harness. Nil uses the daemon
 	// process environment.
 	BaseEnv      []string
@@ -907,6 +917,7 @@ func (r *ShimRunner) prepare(ctx context.Context, tr oteltrace.Tracer, ag agent.
 
 // prepareInputs is the trusted iteration state the later prepare steps read.
 type prepareInputs struct {
+	group     groupproto.Group
 	iteration agent.Iteration
 	// bare marks an image that gets an instructions-free session: no assembled
 	// prompt, no message drain, no bin shims on PATH (spec
@@ -984,6 +995,7 @@ func (r *ShimRunner) readPrepareInputs(ctx context.Context, ag agent.Agent, iter
 		return in, fmt.Errorf("iteration image digest does not match active agent image")
 	}
 	in.iteration = iteration
+	in.group = groups.Membership(groups.OptionalSnapshot(ctx, r.cfg.GroupServices), ag.Name, ag.ModuleView().Incarnation)
 	if iteration.PromptTemplateSHA256 != "" {
 		in.schemaVersion = 2
 	}
@@ -1215,6 +1227,9 @@ func (r *ShimRunner) buildLaunch(ctx context.Context, ag agent.Agent, l agentdir
 		envProxyURL = "" // Preserve original provider addresses for discovery.
 	}
 	env := BuildEnv(base, binDir, ag.Name, iterationID, l.Sock(), r.cfg.Proxy != nil, envProxyURL, proxyToken, ag.Env, secrets)
+	if in.group.Name != "" {
+		env = append(env, "TARIBOY_GROUP="+in.group.Name, "TARIBOY_GROUP_SHARED_DIR="+in.group.SharedDir)
+	}
 	env, err = mergeSkillLaunchEnv(env, append(slices.Clone(in.activated.Skills.Env), "TARIBOY_INSTANT_MAIL_FLAG="+l.InstantMailFlag(iterationID)))
 	if err != nil {
 		return preparedRun{}, err

@@ -2,12 +2,16 @@ package daemon
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/commands"
+	"github.com/alekzonder/tariboy/internal/testutil"
+	"github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 func TestGroupsProvider(t *testing.T) {
@@ -62,4 +66,77 @@ func TestGroupsProvider(t *testing.T) {
 	d = startTasksAtReady(t, base, t.TempDir(), Options{})
 	waitAnswer(t, d.p.Socket(), "GET", path, 503, "module_unavailable")
 	d.stop()
+}
+
+func TestGroupsRunningAgent(t *testing.T) {
+	bin, err := storesBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, cwd := newModuleBase(t), t.TempDir()
+	stub := filepath.Join(cwd, "run")
+	if err := os.WriteFile(stub, []byte(`#!/bin/sh
+echo "${TARIBOY_GROUP-unset}|${TARIBOY_GROUP_SHARED_DIR-unset}" >> seen
+`), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TARIBOY_STUB_HARNESS", stub)
+	t.Setenv("TARIBOY_SHIM_BIN", filepath.Join(scriptsModuleBinaries(t), "tariboy-shim"))
+	t.Setenv("TARIBOY_GROUP", "base")
+	if err := os.WriteFile(filepath.Join(base, "global-agent-shell.sh"), []byte("export TARIBOY_GROUP_SHARED_DIR=bad\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	prepared := make(chan string, 10)
+	d := startTasksAtReady(t, base, bin, workerOptions(t, base, Options{beforePrepare: func(req protocol.IterationPrepareRequest) { prepared <- req.AgentConfig.Group }}))
+	defer d.stop()
+	sock := d.p.Socket()
+	waitAnswer(t, sock, "GET", "/api/groups", 200, `"count":0`)
+	spec := fmt.Sprintf(`{"name":"worker","image":"basic:latest","harness":"stub","interactive":false,"group":"crew","cwd":%q,"interval_s":0}`, cwd)
+	workflowRequest(t, sock, "POST", "/api/agents", spec)
+	const path = "/api/agents/worker"
+	workflowRequest(t, sock, "POST", path+"/start", "")
+	var result struct{ Result commands.GroupView }
+	if err := json.Unmarshal([]byte(workflowRequest(t, sock, "GET", "/api/groups/crew", "")), &result); err != nil {
+		t.Fatal(err)
+	}
+	var seen string
+	check := func(group string) {
+		t.Helper()
+		workflowRequest(t, sock, "POST", path+"/exec", "{}")
+		want := "unset|unset\n"
+		if group != "" {
+			want = group + "|" + result.Result.SharedDir + "\n"
+		}
+		seen += want
+		if !testutil.WaitFor(10*time.Second, func() bool { b, _ := os.ReadFile(filepath.Join(cwd, "seen")); return len(b) > len(seen)-len(want) }) {
+			t.Fatal("harness did not run")
+		}
+		if b, _ := os.ReadFile(filepath.Join(cwd, "seen")); string(b) != seen {
+			t.Fatalf("seen %q want %q", b, seen)
+		}
+		select {
+		case got := <-prepared:
+			if got != group {
+				t.Fatalf("prepare group %q want %q", got, group)
+			}
+		default:
+			t.Fatal("missing prepare")
+		}
+		waitAnswer(t, sock, "GET", path, 200, `"state":"idle"`)
+	}
+	check("crew")
+	moduleAction(t, sock, "groups", "disable")
+	check("")
+	if code, body := unixCall(t, sock, "POST", "/api/agents", strings.Replace(spec, "worker", "blocked", 1)); code != 503 || !strings.Contains(body, "module_unavailable") {
+		t.Fatal(code, body)
+	}
+	moduleAction(t, sock, "groups", "enable")
+	waitAnswer(t, sock, "GET", "/api/groups/crew", 200, `"members":["worker"]`)
+	check("crew")
+	moduleAction(t, sock, "groups", "disable")
+	workflowRequest(t, sock, "POST", path+"/stop", "")
+	workflowRequest(t, sock, "DELETE", path, "")
+	d.createAgent(t, "worker", "context")
+	moduleAction(t, sock, "groups", "enable")
+	waitAnswer(t, sock, "GET", "/api/groups/crew", 200, `"members":[]`)
 }

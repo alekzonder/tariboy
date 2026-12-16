@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net"
@@ -20,6 +21,9 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/shim"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
+	"github.com/alekzonder/tariboy/internal/groupproto"
+	"github.com/alekzonder/tariboy/internal/testutil"
+	"github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 type fakeControl struct {
@@ -862,4 +866,41 @@ func TestAgentPsReportsIterationTimes(t *testing.T) {
 	if strings.Contains(string(raw), "current_iteration_started_at") || !strings.Contains(string(raw), `"last_iteration_at":"2026-07-14T08:30:00Z"`) {
 		t.Fatalf("idle JSON = %s", raw)
 	}
+}
+
+func TestAgentGroupProjections(t *testing.T) {
+	t.Parallel()
+	c, as, _ := ctxWithStore(t)
+	if err := as.Create(agent.Agent{Name: "worker"}); err != nil {
+		t.Fatal(err)
+	}
+	a, err := as.Get("worker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var preview string
+	c.PrepareIteration = func(_ context.Context, req protocol.IterationPrepareRequest) (protocol.IterationPrepareResponse, bool, error) {
+		preview = req.AgentConfig.Group
+		return protocol.IterationPrepareResponse{}, false, nil
+	}
+	check := func(want string) {
+		t.Helper()
+		ps, err := h(t, "agent.ps")(c, registry.Params{})
+		if err != nil || ps.(AgentListResult).Agents[0].Group != want {
+			t.Errorf("ps want %q: %v %v", want, ps, err)
+		}
+		inspect, err := h(t, "agent.inspect")(c, registry.Params{"name": "worker"})
+		if err != nil || inspect.(AgentView).Group != want {
+			t.Errorf("inspect want %q: %v %v", want, inspect, err)
+		}
+		if _, err := previewGoal(t.Context(), c, a); err != nil || preview != want {
+			t.Errorf("preview = %q, want %q: %v", preview, want, err)
+		}
+	}
+	c.GroupServices = testutil.GroupSnapshot(groupproto.Group{Name: "team", Members: []groupproto.Member{{Name: a.Name, Incarnation: a.ModuleView().Incarnation}}})
+	check("team")
+	c.GroupServices = groupproto.Services{}
+	check("")
+	c.GroupServices = testutil.GroupSnapshot(groupproto.Group{Name: "team", Members: []groupproto.Member{{Name: a.Name, Incarnation: "other"}}})
+	check("")
 }

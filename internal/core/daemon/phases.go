@@ -637,7 +637,6 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		GroupsDir: filepath.Join(p.Base, "groups"),
 		Clock:     time.Now,
 	})
-	var _ loop.GroupProvisioner = groupProv
 	c.mail.SetDeadlines(schedule.Deadlines{Store: schedStore})
 	// The registry is built first: the module gateway registers module
 	// commands in it, and the manager serves module agent routes through the
@@ -690,8 +689,8 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		ShimBin:  firstNonEmpty(os.Getenv("TARIBOY_SHIM_BIN"), filepath.Join(firstNonEmpty(proc.exeDir, "."), "tariboy-shim")),
 		ImgStore: tk.images, Store: c.agents, Log: log, Clock: time.Now, Mail: c.mail,
 		Deadlines: schedStore, Schedules: schedulerproto.Services{Call: pl.modules.gateway.CallService}, Emit: c.hub.Emit, Proxy: px.proxy,
-		ModuleRoutes: pl.modules.gateway.ServeAgent,
-		Groups:       groupProv,
+		ModuleRoutes:  pl.modules.gateway.ServeAgent,
+		GroupServices: groups.NewClient(pl.modules.gateway.CallService),
 		CodexApproval: func() string {
 			v, _, err := st.ConfigGet(harness.CodexApprovalConfigKey)
 			if err != nil {

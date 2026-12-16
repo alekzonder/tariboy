@@ -11,6 +11,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/schedule"
 	"github.com/alekzonder/tariboy/internal/core/store"
+	"github.com/alekzonder/tariboy/internal/groupproto"
 	"github.com/alekzonder/tariboy/internal/schedulerproto"
 )
 
@@ -37,15 +38,15 @@ type goalRecorder interface {
 
 // loopController is the agent-facing Start/Stop.
 type loopController interface {
-	toolsLoopControl(agent, action string) (agent.Agent, error)
+	toolsLoopControl(id groupproto.Member, action string) (agent.Agent, error)
 }
 
 // groupTools serves the group tools of a caller agent.
 type groupTools interface {
-	groupToolsInfo(caller string) (map[string]any, error)
-	groupToolsStatus(caller, member string) (map[string]any, error)
-	groupToolsObserve(caller, member string, tail int) (map[string]any, error)
-	groupToolsLoop(caller, member, action string) (map[string]any, error)
+	groupToolsInfo(caller groupproto.Member) (map[string]any, error)
+	groupToolsStatus(caller groupproto.Member, member string) (map[string]any, error)
+	groupToolsObserve(caller groupproto.Member, member string, tail int) (map[string]any, error)
+	groupToolsLoop(caller groupproto.Member, member, action string) (map[string]any, error)
 }
 
 // toolsFacade builds one agent's tools API. It deliberately depends on the
@@ -67,10 +68,11 @@ func (f toolsFacade) deps(ag agent.Agent, l agentdir.Layout) agentapi.Deps {
 		Log:   f.cfg.Log,
 		Agent: ag.Name, Cwd: cwdOf(ag, l), ContextPath: l.ContextPath(), Plugins: ag.Plugins,
 	}
-	f.lifecycleDeps(&d)
+	caller := groupproto.Member{Name: ag.Name, Incarnation: ag.ModuleView().Incarnation}
+	f.lifecycleDeps(&d, caller)
 	f.mailDeps(&d)
 	f.scheduleDeps(&d, schedulerproto.Owner{Agent: ag.Name, Incarnation: ag.ModuleView().Incarnation})
-	f.groupDeps(&d)
+	f.groupDeps(&d, caller)
 	if f.cfg.ModuleRoutes != nil {
 		d.ModuleRoute = func(w http.ResponseWriter, r *http.Request, has func(string) bool) bool {
 			serve := f.cfg.ModuleRoutes(f.agent, f.iterations.currentIterationID(f.agent))
@@ -81,7 +83,7 @@ func (f toolsFacade) deps(ag agent.Agent, l agentdir.Layout) agentapi.Deps {
 }
 
 // lifecycleDeps wires identity, iteration, status and loop control.
-func (f toolsFacade) lifecycleDeps(d *agentapi.Deps) {
+func (f toolsFacade) lifecycleDeps(d *agentapi.Deps, caller groupproto.Member) {
 	d.CurrentPlugins = func() []string {
 		current, err := f.cfg.Store.Get(f.agent)
 		if err != nil {
@@ -107,7 +109,7 @@ func (f toolsFacade) lifecycleDeps(d *agentapi.Deps) {
 	d.Status = f.statusSnapshot
 	d.SetStatus = f.setStatus
 	d.LoopControl = func(action string) (map[string]any, error) {
-		updated, err := f.loop.toolsLoopControl(f.agent, action)
+		updated, err := f.loop.toolsLoopControl(caller, action)
 		if err != nil {
 			return nil, err
 		}
@@ -199,14 +201,14 @@ func (f toolsFacade) scheduleDeps(d *agentapi.Deps, owner schedulerproto.Owner) 
 	}
 }
 
-func (f toolsFacade) groupDeps(d *agentapi.Deps) {
-	agName, g := f.agent, f.groups
-	d.GroupInfo = func() (map[string]any, error) { return g.groupToolsInfo(agName) }
-	d.GroupStatus = func(member string) (map[string]any, error) { return g.groupToolsStatus(agName, member) }
+func (f toolsFacade) groupDeps(d *agentapi.Deps, caller groupproto.Member) {
+	g := f.groups
+	d.GroupInfo = func() (map[string]any, error) { return g.groupToolsInfo(caller) }
+	d.GroupStatus = func(member string) (map[string]any, error) { return g.groupToolsStatus(caller, member) }
 	d.GroupObserve = func(member string, tail int) (map[string]any, error) {
-		return g.groupToolsObserve(agName, member, tail)
+		return g.groupToolsObserve(caller, member, tail)
 	}
 	d.GroupLoop = func(member, action string) (map[string]any, error) {
-		return g.groupToolsLoop(agName, member, action)
+		return g.groupToolsLoop(caller, member, action)
 	}
 }

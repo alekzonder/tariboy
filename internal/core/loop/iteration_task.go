@@ -38,6 +38,7 @@ func (r *ShimRunner) askPrepare(ctx context.Context, ag agent.Agent, iterationID
 	agentName := ag.Name
 	tidyMail(ctx, r.cfg.TidyMail, r.cfg.Logger, agentName)
 	req := modproto.IterationPrepareRequest{Agent: agentName, Iteration: iterationID, At: r.cfg.Clock().UTC(), AgentConfig: ag.ModuleView()}
+	req.AgentConfig.Group = in.group.Name
 	req.Letters, req.LettersKnown = r.prepareLetters(agentName)
 	timeout := r.prepareTimeout
 	if timeout <= 0 {
