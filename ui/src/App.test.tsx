@@ -43,6 +43,7 @@ beforeEach(() => {
     "fetch",
     vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input);
+      if (url.endsWith("/api/module-ui")) return Response.json({ ok: true, result: [] });
       const result = url.includes("/api/usage")
         ? {
             total_requests: 0,
@@ -162,15 +163,17 @@ describe("product routing", () => {
     expect(screen.getByRole("link", { name: "Metrics" })).toHaveAttribute("aria-current", "page");
   });
 
-  it.each(["/metrics", "/metrics/compare"])(
+  it.each(["/metrics", "/metrics/compare", "/modules", "/modules/demo/page"])(
     "gives %s the console titlebar: the sidebar toggle and the global search",
     async (path) => {
+      createWorkspace("Lab");
       renderAt(path);
-      const titlebar = screen.getByTestId("app-titlebar");
-      expect(within(titlebar).getByRole("button", { name: "Hide agents" })).toBeInTheDocument();
+      const controls = within(screen.getByTestId("app-titlebar"));
+      expect(controls.getByRole("button", { name: "Hide agents" })).toBeInTheDocument();
       expect(
-        await within(titlebar).findByRole("combobox", { name: "Search agents and tasks" }),
+        await controls.findByRole("combobox", { name: "Search agents and tasks" }),
       ).toBeVisible();
+      expect(await controls.findByRole("button", { name: "Workspace: Default" })).toBeVisible();
     },
   );
 
@@ -429,7 +432,7 @@ describe("compact screens", () => {
     expect(localStorage.getItem("terminals:sidebar:v1")).toBeNull();
   });
 
-  it.each(["/metrics", "/metrics/compare"])(
+  it.each(["/metrics", "/metrics/compare", "/modules", "/modules/demo/page"])(
     "opens the navigation drawer from the menu button on %s",
     async (path) => {
       renderAt(path);
