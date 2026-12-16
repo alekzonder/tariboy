@@ -284,3 +284,58 @@ func checkStalledDrain(t *testing.T, upgrade bool) {
 		t.Fatal("approved token still live after disable timed out draining")
 	}
 }
+
+func TestRestartExcludesConcurrentDisable(t *testing.T) {
+	h, _, ps := newHost(t, nameRunner{})
+	t.Cleanup(h.StopAll)
+	draining, resume := make(chan struct{}), make(chan struct{})
+	pause := sync.OnceFunc(func() { close(draining); <-resume })
+	h.cfg.DrainAfter = func(d time.Duration) <-chan time.Time {
+		pause()
+		return time.After(d)
+	}
+	const grant = "services.call:data:report.read"
+	src := writeModuleSource(t, `{"name":"consumer","version":"1","protocol_version":2,"exec":"run.sh","permissions":["`+grant+`"]}`)
+	if _, err := h.Install(src, grant); err != nil {
+		t.Fatal(err)
+	}
+	rec, ok, err := ps.Get("consumer")
+	if err != nil || !ok {
+		t.Fatal("missing initial record", err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- h.Restart(rec.Name) }()
+	select {
+	case <-draining:
+	case <-time.After(2 * time.Second):
+		t.Fatal("restart did not stop the process")
+	}
+	if _, err := h.Disable(rec.Name); err == nil || !strings.Contains(err.Error(), "lifecycle change in progress") {
+		t.Errorf("overlapping disable = %v", err)
+	}
+	if _, err := h.Enable(rec.Name); err == nil {
+		t.Error("overlapping enable succeeded")
+	}
+	if _, err := h.Install(src, grant); err == nil {
+		t.Error("overlapping install succeeded")
+	}
+	if err := h.RemoveForOperator(rec.Name, true); err == nil {
+		t.Error("overlapping removal succeeded")
+	}
+	close(resume)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.Disable(rec.Name); err != nil {
+		t.Fatal(err)
+	}
+	if h.prepareRecord(rec) {
+		t.Error("prepared stale enabled record")
+	}
+	if h.Start(rec) == nil {
+		t.Fatal("accepted stale enabled record")
+	}
+	if h.cfg.Tokens.Count() != 0 || isRunning(h, rec.Name) {
+		t.Fatal("disabled module retained a token or process")
+	}
+}
