@@ -13,9 +13,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/api"
 )
 
-// Only the host's supervised Stores provider can wait for an agent build
-// without an execution deadline. Keep both socket transfers bounded.
-func (g *Gateway) serveStoreBuild(w http.ResponseWriter, r *http.Request, life context.Context, proxy *httputil.ReverseProxy) {
+// Keep both socket transfers bounded while the tool runs without an execution deadline.
+func (g *Gateway) serveLongTool(w http.ResponseWriter, r *http.Request, life context.Context, proxy *httputil.ReverseProxy) {
 	ctrl := http.NewResponseController(w)
 	deadline := time.Now().Add(g.AgentTimeout)
 	_ = ctrl.SetReadDeadline(deadline)

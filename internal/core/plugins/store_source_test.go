@@ -271,3 +271,22 @@ func TestStoreSourceDrainsOnlyPendingDial(t *testing.T) {
 		t.Fatal("forgotten pin blocked shutdown")
 	}
 }
+
+func TestStoreSourceRejectsUnverifiedLife(t *testing.T) {
+	h, rp, activate := storeSourceHost(t)
+	token, err := h.cfg.Tokens.mint(Identity{Name: "stores", Protocol: modproto.ProtocolV2, Bundled: true}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.cfg.Tokens.Revoke(token)
+	rp.token = token
+	if err := activate(true); err != nil {
+		t.Fatal(err)
+	}
+	defer activate(false)
+	if _, _, release, ok := h.AgentSocket("stores"); ok {
+		release()
+		t.Error("unverified build admitted")
+	}
+	noStoreSource(t, h, t.Context())
+}

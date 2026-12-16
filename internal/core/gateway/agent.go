@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/agentapi"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/imagecontract"
@@ -143,12 +144,12 @@ func (g *Gateway) serveAgentRoute(w http.ResponseWriter, r *http.Request, t modu
 			// Reserve the socket through the final response byte. A context
 			// alone cannot unblock a stalled upload from the tools socket.
 			defer release()
-			if name == "stores" && r.Method == http.MethodPost && t.Route.Path == "/tools/image/build" {
+			if bundled.WaitForAgent(name, r.Method, t.Route) {
 				// A build sets a socket write deadline. Never pool that connection.
 				transport := b.transport(sock).Clone()
 				transport.DisableKeepAlives = true
 				proxy.Transport = transport
-				g.serveStoreBuild(w, r, life, proxy)
+				g.serveLongTool(w, r, life, proxy)
 				return
 			}
 			proxy.Transport = b.transport(sock)

@@ -213,6 +213,7 @@ func TestStoresAgentDeadlineScope(t *testing.T) {
 		{"ordinary", "stores", buildPath},
 		{"inactive", "stores", buildPath},
 		{"other module", "other", buildPath},
+		{"wrong capability", "stores", buildPath},
 		{"other tool", "stores", "/tools/another"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -239,7 +240,11 @@ func TestStoresAgentDeadlineScope(t *testing.T) {
 			defer cancel()
 			rr := httptest.NewRecorder()
 			r := httptest.NewRequestWithContext(ctx, "POST", tc.path, nil)
-			gw.serveAgentRoute(rr, r, moduleAgentRoute{Module: tc.module, Route: modproto.AgentRoute{Method: "POST", Path: tc.path}}, "creator", "")
+			route := modproto.AgentRoute{Method: "POST", Path: tc.path, Capability: "image-creator"}
+			if tc.name == "wrong capability" {
+				route.Capability = "other"
+			}
+			gw.serveAgentRoute(rr, r, moduleAgentRoute{Module: tc.module, Route: route}, "creator", "")
 			if rr.Code != 503 || ctx.Err() != nil || errorCode(t, rr.Body.Bytes()) != modproto.CodeModuleUnavailable {
 				t.Fatalf("status %d, context %v", rr.Code, ctx.Err())
 			}
@@ -265,7 +270,7 @@ func TestStoresAgentStalledModuleUpload(t *testing.T) {
 	defer cancel()
 	req := httptest.NewRequestWithContext(ctx, "POST", buildPath, nil)
 	rr := httptest.NewRecorder()
-	gw.serveAgentRoute(rr, req, moduleAgentRoute{Module: "stores", Route: modproto.AgentRoute{Method: "POST", Path: buildPath}}, "creator", "")
+	gw.serveAgentRoute(rr, req, moduleAgentRoute{Module: "stores", Route: modproto.AgentRoute{Method: "POST", Path: buildPath, Capability: "image-creator"}}, "creator", "")
 	if ctx.Err() != nil || !released || rr.Code != 503 {
 		t.Fatalf("stalled flush: caller %v, released %t, status %d", ctx.Err(), released, rr.Code)
 	}

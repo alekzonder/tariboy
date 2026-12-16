@@ -56,11 +56,6 @@ func (id Identity) CanReferenceAgents() bool {
 	return id.TrustedModule() && slices.Contains(id.Permissions, modproto.PermAgentsReferences)
 }
 
-// CanUseStoresAPI checks the private route's identity and grant at dispatch.
-func (id Identity) CanUseStoresAPI(permission string) bool {
-	return (permission == modproto.PermStoresCallbacks || permission == modproto.PermImagesPortable) && id.CanUsePrivate(permission)
-}
-
 // CheckPermissions rejects the manifest fields only a module shipped with the
 // core may use: the agents.runtime, runtime.environment, agents.fields, mail.send_as, mail.read,
 // ai.limits, ai.usage, iteration.focus, stores.workflows.read and operations.write

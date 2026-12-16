@@ -5,6 +5,7 @@ import (
 	"net"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/storesource"
 )
 
@@ -22,8 +23,8 @@ type storeSourcePin struct {
 func (h *Host) PinStoreSource(ctx context.Context) (storesource.Pin, bool) {
 	h.moduleMu.Lock()
 	defer h.moduleMu.Unlock()
-	provider := h.supervised["stores"]
-	if provider == nil || provider.calls == nil {
+	provider := h.supervised[bundled.StoreProvider]
+	if provider == nil || provider.calls == nil || !provider.calls.trusted {
 		return nil, false
 	}
 	h.mu.Lock()
@@ -64,7 +65,7 @@ func (p *storeSourcePin) aliveLocked() bool {
 	default:
 	}
 	return p.ctx.Err() == nil && p.parent.Err() == nil && p.calls.ctx.Err() == nil &&
-		p.host.currentCallsLocked("stores") == p.calls
+		p.host.currentCallsLocked(bundled.StoreProvider) == p.calls
 }
 
 // DialContext matches http.Transport. The URL cannot select a destination.
@@ -89,7 +90,7 @@ func (p *storeSourcePin) dial(ctx context.Context, connect func(context.Context,
 	defer cancel()
 	stop := context.AfterFunc(p.ctx, cancel)
 	defer stop()
-	conn, err := connect(ctx, "unix", p.host.SocketPath("stores"))
+	conn, err := connect(ctx, "unix", p.host.SocketPath(bundled.StoreProvider))
 	if err != nil {
 		return nil, err
 	}

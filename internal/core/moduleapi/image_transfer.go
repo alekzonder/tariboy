@@ -53,7 +53,7 @@ func (a *API) guardPrivate(rt route) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		if id.Name != strings.ToLower(owner) || !id.TrustedModule() {
+		if !id.CanUsePrivate(rt.permission) {
 			api.WriteErr(w, http.StatusForbidden, "forbidden", what+" requires trusted "+owner)
 			return
 		}

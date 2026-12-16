@@ -21,10 +21,16 @@ import (
 	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
 	"github.com/alekzonder/tariboy/sdk/modkit"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // Keep activation under test control and use the real private Store callbacks.
 func setupModule(t *testing.T, wrap func(http.Handler) http.Handler) (*onboarding.Host, *gateway.Gateway, func()) {
+	t.Helper()
+	return setupCatalogModule(t, wrap, true)
+}
+
+func setupCatalogModule(t *testing.T, wrap func(http.Handler) http.Handler, trusted bool) (*onboarding.Host, *gateway.Gateway, func()) {
 	t.Helper()
 	_, mg, client := storeCallbackClient(t, false)
 	s := mg.setup
@@ -58,6 +64,7 @@ func setupModule(t *testing.T, wrap func(http.Handler) http.Handler) (*onboardin
 	if err != nil {
 		t.Fatal(err)
 	}
+	mf.TrustedService, mf.ServiceLife = trusted, make(chan struct{})
 	s.Catalog = moduleSetupCatalog{g}
 	return s, g, func() {
 		if err := g.Activate(mf); err != nil {
@@ -257,5 +264,48 @@ func TestStoreSetupRemovalWhileAdding(t *testing.T) {
 		if got := status(t.Context(), false); got.DefaultStore.State != onboarding.StateRemoved || calls.Load() != 1 {
 			t.Fatalf("restart: %+v, adds %d", got, calls.Load())
 		}
+	}
+}
+
+func TestStoreSetupRequiresVerifiedProvider(t *testing.T) {
+	s, _, activate := setupCatalogModule(t, func(http.Handler) http.Handler {
+		return http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+			t.Error("untrusted catalog contacted")
+		})
+	}, false)
+	activate()
+	_, err := s.Catalog.List(t.Context())
+	if !modproto.IsModuleUnavailable(err) {
+		t.Errorf("setup read = %v", err)
+	}
+	_, err = s.Catalog.Registrations(t.Context())
+	if !modproto.IsModuleUnavailable(err) {
+		t.Errorf("status read = %v", err)
+	}
+	_, err = s.Catalog.Add(t.Context(), "x", s.Source, "")
+	if !modproto.IsModuleUnavailable(err) {
+		t.Errorf("add = %v", err)
+	}
+}
+
+func TestStoreSetupWithdrawalDuringReply(t *testing.T) {
+	var g *gateway.Gateway
+	s, g, activate := setupModule(t, func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			rec := httptest.NewRecorder()
+			next.ServeHTTP(rec, r)
+			g.Deactivate("stores")
+			w.WriteHeader(rec.Code)
+			_, _ = w.Write(rec.Body.Bytes())
+		})
+	})
+	activate()
+	added, err := s.Catalog.Add(t.Context(), "x", s.Source, "")
+	if err != nil || added.Name != "x" {
+		t.Fatalf("confirmed registration lost: %+v, %v", added, err)
+	}
+	activate()
+	if rows, err := s.Catalog.List(t.Context()); !modproto.IsModuleUnavailable(err) || rows != nil {
+		t.Fatalf("stale rows = %+v, %v", rows, err)
 	}
 }
