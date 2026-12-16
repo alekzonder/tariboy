@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
@@ -361,6 +362,33 @@ func (g *Gateway) serveCommand(cmd dispatch.Command, policy modproto.OperatorDea
 // DispatchCommand binds and forwards a registered module command for either
 // the operator HTTP handler or a host-authorized callback.
 func (g *Gateway) DispatchCommand(w http.ResponseWriter, ctx context.Context, cmd dispatch.Command, raw map[string]any, policy modproto.OperatorDeadline) {
+	g.dispatchCommand(w, ctx, cmd, raw, policy, commandTarget{})
+}
+
+type commandTarget struct {
+	current  func() bool
+	mutation bool
+}
+
+// DispatchBundledCommand takes the command and its binding from the same
+// verified registration that must still own the socket after dialing.
+func (g *Gateway) DispatchBundledCommand(w http.ResponseWriter, ctx context.Context, path string, raw map[string]any, policy bundled.CommandPolicy) {
+	g.mu.Lock()
+	m := g.active[policy.Owner]
+	g.mu.Unlock()
+	current := func() bool { return ctx.Err() == nil && g.currentService(m) }
+	if m != nil && m.manifest.TrustedService && m.manifest.ServiceLife != nil && current() {
+		for _, cmd := range m.commands {
+			if cmd.Path == path && cmd.Module == policy.Owner {
+				g.dispatchCommand(w, ctx, cmd, raw, "", commandTarget{current, policy.Mutation})
+				return
+			}
+		}
+	}
+	api.WriteError(w, g.log, path, unavailable(policy.Owner))
+}
+
+func (g *Gateway) dispatchCommand(w http.ResponseWriter, ctx context.Context, cmd dispatch.Command, raw map[string]any, policy modproto.OperatorDeadline, target commandTarget) {
 	name := cmd.Module
 	params, err := registry.Bind(cmd, raw)
 	if err != nil {
@@ -378,7 +406,7 @@ func (g *Gateway) DispatchCommand(w http.ResponseWriter, ctx context.Context, cm
 		ctx, cancel = context.WithTimeout(ctx, g.CommandTimeout)
 		defer cancel()
 	}
-	status, header, out, err := g.callCommand(ctx, name, cmd.Path, body)
+	status, header, out, err := g.callCommand(ctx, name, cmd.Path, body, target)
 	if err != nil {
 		g.log.Warn("module command failed", "module", name, "command", cmd.Path, "err", err)
 		api.WriteError(w, g.log, cmd.Path, unavailable(name))
@@ -392,7 +420,7 @@ func (g *Gateway) DispatchCommand(w http.ResponseWriter, ctx context.Context, cm
 }
 
 // callCommand sends one command call and reads the whole answer under ctx.
-func (g *Gateway) callCommand(ctx context.Context, name, path string, body []byte) (int, http.Header, []byte, error) {
+func (g *Gateway) callCommand(ctx context.Context, name, path string, body []byte, dest commandTarget) (int, http.Header, []byte, error) {
 	target := "http://" + moduleHost + "/commands/" + url.PathEscape(path)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(body))
 	if err != nil {
@@ -400,7 +428,17 @@ func (g *Gateway) callCommand(ctx context.Context, name, path string, body []byt
 	}
 	req.Header.Set("Content-Type", "application/json")
 	setOperatorIdentity(req.Header, g.principal())
-	resp, err := g.backend.Do(name, req)
+	var resp *http.Response
+	if dest.current == nil {
+		resp, err = g.backend.Do(name, req)
+	} else {
+		backend, ok := g.backend.(publicBackend)
+		if !ok {
+			return 0, nil, nil, unavailable(name)
+		}
+		req.GetBody = nil
+		resp, err = backend.doPublic(name, req, dest.current)
+	}
 	if err != nil {
 		return 0, nil, nil, err
 	}
@@ -408,6 +446,10 @@ func (g *Gateway) callCommand(ctx context.Context, name, path string, body []byt
 	out, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return 0, nil, nil, err
+	}
+	committed := dest.mutation && resp.StatusCode >= 200 && resp.StatusCode < 300
+	if dest.current != nil && !committed && (ctx.Err() != nil || !dest.current()) {
+		return 0, nil, nil, unavailable(name)
 	}
 	return resp.StatusCode, resp.Header, out, nil
 }

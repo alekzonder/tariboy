@@ -2,8 +2,8 @@ package daemon
 
 import (
 	"net/http"
-	"strings"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
 	"github.com/alekzonder/tariboy/internal/core/registry"
@@ -14,20 +14,25 @@ import (
 // Resolve the current owner on each call, including after a Tasks restart.
 func (c moduleCallbacks) telegramCommand(gw *gateway.Gateway) func(http.ResponseWriter, *http.Request, modproto.TelegramCommand) {
 	return func(w http.ResponseWriter, r *http.Request, req modproto.TelegramCommand) {
-		cmd, ok := c.reg.Get(req.Command)
-		if strings.HasPrefix(req.Command, "tasks.") {
-			if !ok || cmd.Module != "tasks" {
-				api.WriteError(w, c.cctx.Log, req.Command, modproto.ModuleUnavailable("tasks"))
-				return
-			}
-			gw.DispatchCommand(w, r.Context(), cmd, req.Params, "")
+		policy, ok := bundled.TelegramCommand(req)
+		if !ok {
+			api.WriteErr(w, http.StatusBadRequest, "bad_request", "unsupported Telegram command or argument")
 			return
 		}
+		if policy.Owner != "" {
+			gw.DispatchBundledCommand(w, r.Context(), req.Command, req.Params, policy)
+			return
+		}
+		cmd, ok := c.reg.Get(req.Command)
 		if !ok || cmd.Module != "" {
 			api.WriteErr(w, http.StatusNotFound, "not_found", "agent command unavailable")
 			return
 		}
 		result, err := registry.Call(c.cctx, r.Context(), cmd, req.Params)
+		if (err != nil || !policy.Mutation) && r.Context().Err() != nil {
+			api.WriteError(w, c.cctx.Log, cmd.Path, r.Context().Err())
+			return
+		}
 		if err != nil {
 			api.WriteError(w, c.cctx.Log, cmd.Path, err)
 			return
