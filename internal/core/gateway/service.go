@@ -15,7 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/storeproto"
+	"github.com/alekzonder/tariboy/internal/bundled"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -24,45 +24,39 @@ const DefaultServiceTimeout = 30 * time.Second
 
 // CallService invokes a service declared by an active module and decodes its result.
 func (g *Gateway) CallService(ctx context.Context, module, name string, in, out any) error {
-	return g.callService(ctx, serviceCaller{name: "core"}, module, name, in, out, false)
+	return g.callService(ctx, serviceCaller{name: "core"}, module, name, in, out)
 }
 
 // CallBundledService binds a private core call to one verified process.
 func (g *Gateway) CallBundledService(ctx context.Context, module, name string, in, out any) error {
-	return g.callService(ctx, serviceCaller{name: "core", bundledOnly: true}, module, name, in, out, false)
+	switch ctx.Err() {
+	case context.Canceled:
+		return context.Canceled
+	case context.DeadlineExceeded:
+		return modproto.ModuleUnavailable(module)
+	}
+	caller := serviceCaller{name: "core", bundledOnly: true, policy: bundled.PrivateService(module, name, in)}
+	return g.callService(ctx, caller, module, name, in, out)
 }
 
 // CallModuleService invokes a shared service for a module authenticated by the host.
 func (g *Gateway) CallModuleService(ctx context.Context, caller, module, name string, in, out any) error {
-	return g.callService(ctx, serviceCaller{name: "module:" + caller}, module, name, in, out, false)
+	return g.callService(ctx, serviceCaller{name: "module:" + caller}, module, name, in, out)
 }
 
 // CallPublicService dispatches only public routes after the Module API verifies the exact grant.
 func (g *Gateway) CallPublicService(ctx context.Context, caller, module, name string, in, out any) error {
-	return g.callService(ctx, serviceCaller{name: "module:" + caller, publicOnly: true}, module, name, in, out, false)
+	return g.callService(ctx, serviceCaller{name: "module:" + caller, publicOnly: true}, module, name, in, out)
 }
 
 type serviceCaller struct {
 	name        string
 	publicOnly  bool
 	bundledOnly bool
+	policy      bundled.ServicePolicy
 }
 
-// ReadStoreSetup resolves the catalog for initial setup under the worker's deadline.
-func (g *Gateway) ReadStoreSetup(ctx context.Context) (storeproto.CatalogReadResult, error) {
-	var out storeproto.CatalogReadResult
-	err := g.callService(ctx, serviceCaller{name: "core"}, "stores", storeproto.CatalogReadService, storeproto.CatalogReadRequest{Setup: true}, &out, true)
-	return out, err
-}
-
-// AddStoreSetup registers a Store under the setup worker's deadline.
-func (g *Gateway) AddStoreSetup(ctx context.Context, req storeproto.CatalogAddRequest) (storeproto.Registration, error) {
-	var out storeproto.Registration
-	err := g.callService(ctx, serviceCaller{name: "core"}, "stores", storeproto.CatalogAddService, req, &out, true)
-	return out, err
-}
-
-func (g *Gateway) callService(ctx context.Context, caller serviceCaller, module, name string, in, out any, workerDeadline bool) error {
+func (g *Gateway) callService(ctx context.Context, caller serviceCaller, module, name string, in, out any) error {
 	provider := g.serviceProvider(caller, module, name)
 	if provider == nil || caller.bundledOnly && (!provider.manifest.TrustedService || provider.manifest.ServiceLife == nil) {
 		return modproto.ModuleUnavailable(module)
@@ -74,7 +68,7 @@ func (g *Gateway) callService(ctx context.Context, caller serviceCaller, module,
 	if len(body) > modproto.MaxServiceRequestBody {
 		return fmt.Errorf("service request exceeds %d bytes", modproto.MaxServiceRequestBody)
 	}
-	if !workerDeadline {
+	if !caller.policy.WorkerDeadline {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, g.ServiceTimeout)
 		defer cancel()
@@ -117,6 +111,10 @@ func (g *Gateway) callService(ctx context.Context, caller serviceCaller, module,
 		}
 	}
 	err = readServiceResponse(ctx, resp, module, name, out)
+	// Withdrawal invalidates reads, but cannot undo a confirmed commit.
+	if caller.policy.Mutation && err == nil {
+		return nil
+	}
 	if caller.bundledOnly && !errors.Is(err, context.Canceled) && !current() {
 		return modproto.ModuleUnavailable(module)
 	}

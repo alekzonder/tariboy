@@ -285,7 +285,8 @@ func (h *Host) supervisedActivation(rp *runningPlugin, m Manifest, dir string) f
 		h.mu.Lock()
 		stopParent = context.AfterFunc(h.rootCtx, cancel)
 		h.mu.Unlock()
-		calls = &moduleCalls{ctx: ctx, rp: rp, life: h.servingLifetime(m.Name), drained: make(chan struct{})}
+		id := h.servingIdentity(m.Name)
+		calls = &moduleCalls{ctx: ctx, rp: rp, life: id.Lifetime(), trusted: id.TrustedModule(), drained: make(chan struct{})}
 		h.moduleMu.Lock()
 		p.calls = calls
 		h.moduleMu.Unlock()
@@ -307,6 +308,7 @@ type moduleCalls struct {
 	rp       *runningPlugin
 	ctx      context.Context
 	life     <-chan struct{}
+	trusted  bool
 	active   int
 	sources  sync.WaitGroup // cancellation watchers and Unix dials, admitted under moduleMu
 	drained  chan struct{}
@@ -338,7 +340,7 @@ func (h *Host) AgentSocket(name string) (string, context.Context, func(), bool) 
 	h.moduleMu.Lock()
 	defer h.moduleMu.Unlock()
 	c := h.currentCallsLocked(name)
-	if c == nil || (h.supervised[name].provider.StopAdmissionOnCancel && c.ctx.Err() != nil) {
+	if c == nil || !c.trusted || (h.supervised[name].provider.StopAdmissionOnCancel && c.ctx.Err() != nil) {
 		return "", nil, nil, false
 	}
 	c.active++

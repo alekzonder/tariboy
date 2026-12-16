@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
 	"github.com/alekzonder/tariboy/internal/storeproto"
 )
@@ -13,16 +14,16 @@ type moduleSetupCatalog struct {
 }
 
 func (c moduleSetupCatalog) List(ctx context.Context) ([]storeproto.Registration, error) {
-	return setupRegistrations(c.gateway.ReadStoreSetup(ctx))
+	return c.read(ctx, true)
 }
 
 func (c moduleSetupCatalog) Registrations(ctx context.Context) ([]storeproto.Registration, error) {
-	var out storeproto.CatalogReadResult
-	err := c.gateway.CallService(ctx, "stores", storeproto.CatalogReadService, storeproto.CatalogReadRequest{}, &out)
-	return setupRegistrations(out, err)
+	return c.read(ctx, false)
 }
 
-func setupRegistrations(out storeproto.CatalogReadResult, err error) ([]storeproto.Registration, error) {
+func (c moduleSetupCatalog) read(ctx context.Context, setup bool) ([]storeproto.Registration, error) {
+	var out storeproto.CatalogReadResult
+	err := c.gateway.CallBundledService(ctx, bundled.StoreProvider, storeproto.CatalogReadService, storeproto.CatalogReadRequest{Setup: setup}, &out)
 	if err != nil {
 		return nil, err
 	}
@@ -34,5 +35,8 @@ func setupRegistrations(out storeproto.CatalogReadResult, err error) ([]storepro
 }
 
 func (c moduleSetupCatalog) Add(ctx context.Context, name, source, ref string) (storeproto.Registration, error) {
-	return c.gateway.AddStoreSetup(ctx, storeproto.CatalogAddRequest{Name: name, Source: source, Ref: ref})
+	var out storeproto.Registration
+	req := storeproto.CatalogAddRequest{Name: name, Source: source, Ref: ref}
+	err := c.gateway.CallBundledService(ctx, bundled.StoreProvider, storeproto.CatalogAddService, req, &out)
+	return out, err
 }

@@ -179,7 +179,7 @@ func checkInstalledStores(t *testing.T, h *Host, m Manifest) {
 		t.Fatal(err)
 	}
 	id := waitSupervised(t, h, m.Name)
-	if !slices.Equal(id.Permissions, m.Permissions) || !id.CanUseStoresAPI(modproto.PermStoresCallbacks) || !id.CanUseStoresAPI(modproto.PermImagesPortable) {
+	if !slices.Equal(id.Permissions, m.Permissions) || !id.CanUsePrivate(modproto.PermStoresCallbacks) || !id.CanUsePrivate(modproto.PermImagesPortable) {
 		t.Fatalf("unexpected grants: %v", id.Permissions)
 	}
 	if _, err := h.Disable(m.Name); err != nil {

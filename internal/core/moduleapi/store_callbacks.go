@@ -91,7 +91,7 @@ func (a *API) storeCallbackLive(w http.ResponseWriter, r *http.Request, id plugi
 		api.WriteError(w, a.cfg.Log, "Store callback", err)
 		return false
 	}
-	if !current.CanUseStoresAPI(modproto.PermStoresCallbacks) {
+	if !current.CanUsePrivate(modproto.PermStoresCallbacks) {
 		api.WriteErr(w, http.StatusForbidden, "forbidden", "Store callback requires trusted Stores")
 		return false
 	}

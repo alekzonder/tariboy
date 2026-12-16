@@ -464,6 +464,13 @@ func TestCallModuleService(t *testing.T) {
 	}
 }
 
+func (f serviceBackendFunc) doPublic(module string, r *http.Request, current func() bool) (*http.Response, error) {
+	if !current() {
+		return nil, modproto.ModuleUnavailable(module)
+	}
+	return f(module, r)
+}
+
 func setupGateway(t *testing.T, backend Backend) *Gateway {
 	t.Helper()
 	g := serviceGateway(t, backend)
@@ -471,7 +478,9 @@ func setupGateway(t *testing.T, backend Backend) *Gateway {
 	m.Services[0].Name = storeproto.CatalogReadService
 	m.Services = append(m.Services, m.Services[0])
 	m.Services[1].Name = storeproto.CatalogAddService
-	must(t, g.Activate(serviceManifest(t, m)))
+	mf := serviceManifest(t, m)
+	mf.TrustedService, mf.ServiceLife = true, make(chan struct{})
+	must(t, g.Activate(mf))
 	g.ServiceTimeout = 5 * time.Millisecond
 	return g
 }
@@ -497,23 +506,29 @@ func TestStoreSetupDeadline(t *testing.T) {
 		}))
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()
-		read, err := g.ReadStoreSetup(ctx)
+		var read storeproto.CatalogReadResult
+		err := g.CallBundledService(ctx, "stores", storeproto.CatalogReadService, storeproto.CatalogReadRequest{Setup: true}, &read)
 		must(t, err)
-		added, err := g.AddStoreSetup(ctx, storeproto.CatalogAddRequest{Name: "tariboy"})
+		var added storeproto.Registration
+		err = g.CallBundledService(ctx, "stores", storeproto.CatalogAddService, storeproto.CatalogAddRequest{Name: "tariboy"}, &added)
 		must(t, err)
 		if len(read.Registrations) != 1 || read.Registrations[0].Name != "tariboy" || added.Name != "tariboy" {
 			t.Fatal(read, added)
 		}
 		requireServiceUnavailable(t, g.CallService(ctx, "stores", storeproto.CatalogReadService, storeproto.CatalogReadRequest{}, nil), "stores")
+		requireServiceUnavailable(t, g.CallBundledService(ctx, "stores", storeproto.CatalogReadService, storeproto.CatalogReadRequest{}, nil), "stores")
 		requireServiceUnavailable(t, g.CallService(ctx, "one", testService, nil, nil), "one")
 		for _, name := range []string{storeproto.CatalogReadService, storeproto.CatalogAddService} {
 			requireServiceUnavailable(t, g.CallModuleService(ctx, "tasks", "stores", name, nil, nil), "stores")
 		}
+		short, stop := context.WithTimeout(ctx, time.Millisecond)
+		defer stop()
+		requireServiceUnavailable(t, g.CallBundledService(short, "stores", storeproto.CatalogReadService, storeproto.CatalogReadRequest{Setup: true}, &read), "stores")
 		cancel()
-		if _, err := g.ReadStoreSetup(ctx); !errors.Is(err, context.Canceled) {
+		if err := g.CallBundledService(ctx, "stores", storeproto.CatalogReadService, storeproto.CatalogReadRequest{Setup: true}, &storeproto.CatalogReadResult{}); !errors.Is(err, context.Canceled) {
 			t.Errorf("cancel read: %v", err)
 		}
-		if _, err := g.AddStoreSetup(ctx, storeproto.CatalogAddRequest{}); !errors.Is(err, context.Canceled) {
+		if err := g.CallBundledService(ctx, "stores", storeproto.CatalogAddService, storeproto.CatalogAddRequest{}, &storeproto.Registration{}); !errors.Is(err, context.Canceled) {
 			t.Errorf("cancel add: %v", err)
 		}
 	})
@@ -533,30 +548,35 @@ func TestStoreSetupTransport(t *testing.T) {
 		return reply, nil
 	}))
 	ctx := t.Context()
-	_, err := g.AddStoreSetup(ctx, storeproto.CatalogAddRequest{Source: strings.Repeat("x", modproto.MaxServiceRequestBody)})
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := g.CallBundledService(cancelled, "stores", storeproto.CatalogAddService, storeproto.CatalogAddRequest{}, &storeproto.Registration{}); !errors.Is(err, context.Canceled) || attempts != 0 {
+		t.Fatalf("cancelled mutation = %v, attempts %d", err, attempts)
+	}
+	err := g.CallBundledService(ctx, "stores", storeproto.CatalogAddService, storeproto.CatalogAddRequest{Source: strings.Repeat("x", modproto.MaxServiceRequestBody)}, &storeproto.Registration{})
 	if err == nil || attempts != 0 {
 		t.Fatalf("oversized request = %v, attempts %d", err, attempts)
 	}
-	_, err = g.AddStoreSetup(ctx, storeproto.CatalogAddRequest{})
+	err = g.CallBundledService(ctx, "stores", storeproto.CatalogAddService, storeproto.CatalogAddRequest{}, &storeproto.Registration{})
 	requireServiceUnavailable(t, err, "stores")
 	if attempts != 1 {
 		t.Errorf("lost add acknowledgement: %d attempts", attempts)
 	}
 	for _, size := range []int64{-1, modproto.MaxServiceResponseBody + 1} {
 		reply = &http.Response{StatusCode: 200, ContentLength: size, Body: io.NopCloser(strings.NewReader(`{"ok":true,"result":{}} {}`))}
-		_, err := g.ReadStoreSetup(ctx)
+		err := g.CallBundledService(ctx, "stores", storeproto.CatalogReadService, storeproto.CatalogReadRequest{Setup: true}, &storeproto.CatalogReadResult{})
 		if err == nil || modproto.IsModuleUnavailable(err) || (size > 0 && !strings.Contains(err.Error(), "exceeds")) {
 			t.Errorf("body size %d: %v", size, err)
 		}
 	}
 	reply = &http.Response{StatusCode: 409, Body: io.NopCloser(strings.NewReader(`{"ok":false,"error":{"code":"store_exists","message":"duplicate"}}`))}
-	_, err = g.AddStoreSetup(ctx, storeproto.CatalogAddRequest{})
+	err = g.CallBundledService(ctx, "stores", storeproto.CatalogAddService, storeproto.CatalogAddRequest{}, &storeproto.Registration{})
 	var se *modproto.ServiceError
 	if !errors.As(err, &se) || se.Code != "store_exists" || se.Msg != "duplicate" || se.Status != 409 {
 		t.Fatalf("duplicate: %v", err)
 	}
 	g.Deactivate("stores")
-	_, err = g.ReadStoreSetup(ctx)
+	err = g.CallBundledService(ctx, "stores", storeproto.CatalogReadService, storeproto.CatalogReadRequest{Setup: true}, &storeproto.CatalogReadResult{})
 	requireServiceUnavailable(t, err, "stores")
 }
 
