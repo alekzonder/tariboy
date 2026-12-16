@@ -36,7 +36,7 @@ SH
   printf '%s\n' 'Finish the iteration by calling i-am-done.' >"$target/skills/loop/finish.md"
   cat >"$target/Tariboyfile.yaml" <<'YAML'
 schema_version: 2
-plugins:
+capabilities:
 YAML
   printf '  - name: %s\n' "$@" >>"$target/Tariboyfile.yaml"
   echo 'skills:' >>"$target/Tariboyfile.yaml"

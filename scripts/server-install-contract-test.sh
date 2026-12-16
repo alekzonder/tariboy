@@ -52,7 +52,7 @@ fi
 
 export PATH="$tools:$PATH"
 
-binaries=(tariboyd tariboy tariboy-shim tariboy-store tariboy-plugin-telegram tariboy-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-module-tasks tariboy-module-assessments tariboy-module-stores tariboy-module-compose tariboy-module-scheduler tariboy-module-groups tbox)
+binaries=(tariboyd tariboy tariboy-shim tariboy-store tariboy-module-telegram tariboy-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-module-tasks tariboy-module-assessments tariboy-module-stores tariboy-module-compose tariboy-module-scheduler tariboy-module-groups tbox)
 links=(
   tariboyd:tariboyd
   tariboy:tariboy
@@ -158,7 +158,7 @@ test ! -e "$root/.stage-reuse"
 assert_old_links
 mv "$root/candidate" "$tmp/staged"
 for mode in stage reuse activate; do
-  for name in tariboy-module-tasks tariboy-tasks tariboy-module-assessments tariboy-module-stores tariboy-module-compose tariboy-module-scheduler tariboy-module-groups; do
+  for name in tariboy-module-tasks tariboy-tasks tariboy-module-assessments tariboy-module-stores tariboy-module-compose tariboy-module-scheduler tariboy-module-groups tariboy-module-telegram; do
     for damage in checksum both missing empty corrupt symlink permissions; do
       # New staging files get executable permissions before publication.
       if test "$mode" = stage && test "$damage" = permissions; then continue; fi
@@ -212,7 +212,7 @@ if test "${3##*/}" = "$FAIL_INSTALL"; then exit 1; fi
 exec /usr/bin/install "$@"
 SH
 chmod 0755 "$tools/install"
-for name in tariboy-module-tasks tariboy-module-stores tariboy-module-compose tariboy-module-scheduler tariboy-module-groups; do
+for name in tariboy-module-tasks tariboy-module-stores tariboy-module-compose tariboy-module-scheduler tariboy-module-groups tariboy-module-telegram; do
   if FAIL_INSTALL="$name" install_ordinary >/dev/null 2>&1; then
     echo "plain install ignored a failed copy of $name" >&2
     exit 1
@@ -277,7 +277,7 @@ for name in ttasks tmail tscripts; do
   test ! -e "$root/$version/$name"
   test ! -L "$root/$version/$name"
 done
-for name in tariboy-module-scripts tariboy-module-tasks tariboy-module-assessments tariboy-module-stores tariboy-module-compose tariboy-module-scheduler tariboy-module-groups; do
+for name in tariboy-module-scripts tariboy-module-tasks tariboy-module-assessments tariboy-module-stores tariboy-module-compose tariboy-module-scheduler tariboy-module-groups tariboy-module-telegram; do
   test ! -e "$home/.local/bin/$name"
   test ! -L "$home/.local/bin/$name"
 done
@@ -301,7 +301,7 @@ done
 # A pre-Tasks release also has no Tasks, mail, scripts or tbox payloads.
 # Reactivation removes their aliases and selecting the new release restores them.
 rm "$old_release/tariboy-module-tasks" "$old_release/tariboy-tasks" "$old_release/tariboy-mail" "$old_release/tariboy-scripts" "$old_release/tariboy-module-scripts" "$old_release/tbox"
-(cd "$old_release" && sha256sum tariboyd tariboy tariboy-shim tariboy-store tariboy-plugin-telegram >SHA256SUMS)
+(cd "$old_release" && sha256sum tariboyd tariboy tariboy-shim tariboy-store tariboy-module-telegram >SHA256SUMS)
 if HOME="$home" PATH="$tools:$PATH" TARIBOY_TEST_FAIL_MV_TO="$home/.local/bin/tariboy-shim" \
   sh "$installer" old .stage-rollback-fail rollback "$version"; then
   echo "forced pre-Tasks rollback failure was accepted" >&2
@@ -326,7 +326,7 @@ test "$("$home/.local/bin/tbox" --version)" = "$version"
 
 # An incomplete checksum list must not allow absent mandatory payloads.
 rm "$old_release/tariboy-shim"
-(cd "$old_release" && sha256sum tariboyd tariboy tariboy-store tariboy-plugin-telegram >SHA256SUMS)
+(cd "$old_release" && sha256sum tariboyd tariboy tariboy-store tariboy-module-telegram >SHA256SUMS)
 if HOME="$home" sh "$installer" old .stage-incomplete rollback "$version"; then
   echo "rollback accepted an incomplete release" >&2
   exit 1

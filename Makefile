@@ -2,7 +2,7 @@ GO      ?= go
 BINDIR  := bin
 PREFIX  ?= $(HOME)/.local
 INSTALLDIR := $(PREFIX)/bin
-BINARIES := tariboyd tariboy tariboy-tasks tariboy-module-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-module-assessments tariboy-module-stores tariboy-module-compose tariboy-module-scheduler tariboy-module-groups tariboy-shim tariboy-store tariboy-plugin-telegram tbox
+BINARIES := tariboyd tariboy tariboy-tasks tariboy-module-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-module-assessments tariboy-module-stores tariboy-module-compose tariboy-module-scheduler tariboy-module-groups tariboy-shim tariboy-store tariboy-module-telegram tbox
 MANAGED_LINKS := tariboyd:tariboyd tariboy:tariboy tariboy-mail:tariboy-mail tmail:tariboy-mail tariboy-shim:tariboy-shim tariboy-store:tariboy-store tbox:tbox
 PAYLOADDIR := $(if $(filter /%,$(firstword $(PREFIX))),,$(CURDIR)/)$(PREFIX)/libexec/tariboy
 SA := $(BINDIR)/tariboy
@@ -53,7 +53,7 @@ build:
 	$(GO) build -trimpath -o $(BINDIR)/tariboy ./cmd/tariboy
 	$(GO) build -trimpath -o $(BINDIR)/tariboy-shim ./cmd/tariboy-shim
 	$(GO) build -trimpath -o $(BINDIR)/tariboy-store ./cmd/tariboy-store
-	$(GO) build -trimpath -o $(BINDIR)/tariboy-plugin-telegram ./cmd/tariboy-plugin-telegram
+	$(GO) build -trimpath -o $(BINDIR)/tariboy-module-telegram ./cmd/tariboy-module-telegram
 	$(GO) build -trimpath -o $(BINDIR)/tariboy-tasks ./cmd/tariboy-tasks
 	$(GO) build -trimpath -o $(BINDIR)/tariboy-module-tasks ./cmd/tariboy-module-tasks
 	$(GO) build -trimpath -o $(BINDIR)/tariboy-mail ./cmd/tariboy-mail
@@ -139,20 +139,20 @@ uninstall:
 	rmdir "$(PAYLOADDIR)" || true
 
 # make test adds -tags tmux when tmux is installed, so the shim tests that
-# drive a real tmux run there and stay out of a plain go test. The plugin
+# drive a real tmux run there and stay out of a plain go test. The module host
 # tests keep /tmp: their socket paths do not fit under a make check TMPDIR.
 # The daemon dependency guard inspects other commands outside Go's test cache.
 test:
 	@test_tmp=$$(cd "$${TMPDIR:-/tmp}" && pwd -P) || exit $$?; \
 	packages=$$($(GO) list ./...) || exit $$?; \
-	packages=$$(printf '%s\n' "$$packages" | sed '/\/node_modules\//d; /\/internal\/cli$$/d; /\/internal\/core\/plugins$$/d'); \
+	packages=$$(printf '%s\n' "$$packages" | sed '/\/node_modules\//d; /\/internal\/cli$$/d; /\/internal\/core\/modulehost$$/d'); \
 	packages=$$(printf '%s\n' "$$packages" | sed '/\/cmd\/tariboyd$$/d'); \
 	tags=; if command -v tmux >/dev/null 2>&1; then tags=-tags=tmux; fi; \
 	TMPDIR="$$test_tmp" $(GO) test $$tags $$packages && \
 	TMPDIR="$$test_tmp" $(GO) test $$tags -count=1 ./cmd/tariboyd && \
 	TMPDIR="$$test_tmp" $(GO) test ./internal/cli && \
-	TMPDIR=/tmp $(GO) test ./internal/core/plugins -skip '^($(LONG_SOCKET_TESTS))$$' && \
-	TMPDIR=. $(GO) test ./internal/core/plugins -run '^($(LONG_SOCKET_TESTS))$$'
+	TMPDIR=/tmp $(GO) test ./internal/core/modulehost -skip '^($(LONG_SOCKET_TESTS))$$' && \
+	TMPDIR=. $(GO) test ./internal/core/modulehost -run '^($(LONG_SOCKET_TESTS))$$'
 
 smoke-contract-test:
 	./scripts/tariboy-smoke-contract-test.sh

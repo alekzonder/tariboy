@@ -11,7 +11,7 @@ open class Config {
     lateinit var rootDirRel: String
 }
 
-open class RustPlugin : Plugin<Project> {
+open class RustBuild : Plugin<Project> {
     private lateinit var config: Config
 
     override fun apply(project: Project) = with(project) {

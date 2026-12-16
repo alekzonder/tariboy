@@ -50,7 +50,7 @@ verify_release() (
   cd "$1"
   test -f VERSION && test ! -L VERSION && test "$(cat VERSION)" = "$version" || exit 1
   test -f SHA256SUMS && test ! -L SHA256SUMS || exit 1
-  sources="tariboyd tariboy tariboy-shim tariboy-plugin-telegram"
+  sources="tariboyd tariboy tariboy-shim tariboy-module-telegram"
   for source in tariboy-tasks tariboy-module-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-module-assessments tariboy-module-stores tariboy-module-compose tariboy-module-scheduler tariboy-module-groups tbox; do
     # Rollback alone restores the absence of a previously unshipped program.
     if test "$mode" != rollback || test -e "$source" || test -L "$source"; then
