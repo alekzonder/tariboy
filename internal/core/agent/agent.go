@@ -977,7 +977,7 @@ func (s *Store) NextIterationID(agentName string, now time.Time) (string, error)
 
 // CreateIteration inserts test fixtures without a live agent.
 func (s *Store) CreateIteration(it Iteration) error {
-	return s.createIteration(it, nil)
+	return s.createIteration(it, nil, nil)
 }
 
 // CreateOwnedIteration inserts a row only for the agent that began the launch.
@@ -987,10 +987,37 @@ func (s *Store) CreateOwnedIteration(it Iteration, incarnation string) error {
 	if incarnation == "" {
 		return store.ErrAgentChanged
 	}
-	return s.createIteration(it, &incarnation)
+	return s.createIteration(it, &incarnation, nil)
 }
 
-func (s *Store) createIteration(it Iteration, incarnation *string) error {
+// IterationRecorded confirms a committed automatic start even after cleanup.
+func (s *Store) IterationRecorded(effect store.ModuleEffect) (bool, error) {
+	return effect.Recorded(s.read)
+}
+
+// CreateAutomaticIteration rechecks launch eligibility under the single writer.
+// A rejected insert rolls back both the receipt and iteration.
+func (s *Store) CreateAutomaticIteration(it Iteration, effect store.ModuleEffect, valid func(Agent) bool) error {
+	return s.createIteration(it, &effect.Incarnation, func(tx *sql.Tx) error {
+		a, err := scanAgent(tx.QueryRow(getAgentSQL, it.Agent))
+		if err != nil {
+			return err
+		}
+		if !valid(a) {
+			return store.ErrAgentChanged
+		}
+		seen, err := effect.Record(tx)
+		if err != nil {
+			return err
+		}
+		if seen {
+			return store.ErrEffectConflict
+		}
+		return nil
+	})
+}
+
+func (s *Store) createIteration(it Iteration, incarnation *string, guard func(*sql.Tx) error) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -1004,6 +1031,11 @@ func (s *Store) createIteration(it Iteration, incarnation *string) error {
 		}
 		if !owned {
 			return store.ErrAgentChanged
+		}
+	}
+	if guard != nil {
+		if err := guard(tx); err != nil {
+			return err
 		}
 	}
 	// productive is intentionally omitted: it relies on the column DEFAULT 1, so a

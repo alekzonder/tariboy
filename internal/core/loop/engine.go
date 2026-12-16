@@ -98,6 +98,7 @@ func (r *realTimer) Stop()               { r.t.Stop() }
 func newRealTimer(d time.Duration) loopTimer { return &realTimer{t: time.NewTimer(d)} }
 
 type Engine struct {
+	automatic *automaticSlot
 	// Settings reloads never transfer this engine to a replacement agent.
 	incarnation string
 	beginUse    func(context.Context) (func(), error)
@@ -305,6 +306,7 @@ func (e *Engine) Run(ctx context.Context) {
 			timerC = timer.C()
 		}
 		stopTimer := func() {
+			armedRule.disarm()
 			if timer != nil {
 				timer.Stop()
 			}
@@ -342,6 +344,8 @@ func (e *Engine) Run(ctx context.Context) {
 			// must reach this run, not only the next loop pass.
 			e.reload()
 			e.runOnceGuarded(ctx, TriggerManual, m.oneShot, m.launchGate)
+		case <-armedRule.revoked:
+			stopTimer()
 		case <-timerC:
 			// The timer fired and drained its channel; no Stop needed.
 			e.timerFired(ctx, armedRule)
@@ -368,13 +372,17 @@ func (e *Engine) reloadIterates() bool {
 // Pause/config can race the run loop's select with an already-ready timer.
 // Re-read persisted intent at the last responsible moment so stale state
 // cannot launch one extra billable iteration.
-func (e *Engine) timerFired(ctx context.Context, armedRule string) {
+func (e *Engine) timerFired(ctx context.Context, armedRule timerKey) {
 	e.reload()
+	if armedRule.request != nil {
+		e.fireAutomatic(ctx, armedRule.request)
+		return
+	}
 	switch {
 	case !e.iterates():
-	case armedRule != "" && armedRule == e.ag.ScheduleRRule:
+	case armedRule.rule != "" && armedRule.rule == e.ag.ScheduleRRule:
 		e.runOnce(ctx, TriggerSchedule, "")
-	case armedRule == "" && e.ag.IntervalS > 0:
+	case armedRule.rule == "" && e.ag.IntervalS > 0:
 		e.runOnce(ctx, TriggerInterval, "")
 	}
 }
@@ -424,30 +432,28 @@ func (e *Engine) hasPending() bool {
 }
 
 // nextTimer picks the nearer of the interval firing and the next schedule
-// occurrence. armedRule is the schedule rule when the schedule won (a tie goes
-// to the schedule) and "" when the interval won; armed is false when neither
-// applies. Occurrences missed while an iteration ran are not replayed: the next
-// one is strictly after now.
-func (e *Engine) nextTimer() (wait time.Duration, armedRule string, armed bool) {
+// occurrence. A request wins ties. A zero key identifies the interval.
+// Occurrences missed while an iteration ran are never replayed.
+func (e *Engine) nextTimer() (wait time.Duration, armedRule timerKey, armed bool) {
 	if !e.iterates() {
-		return 0, "", false
-	}
-	if e.ag.IntervalS > 0 {
-		wait, armed = e.nextWait(), true
+		return 0, timerKey{}, false
 	}
 	now := e.clock()
+	if e.ag.IntervalS > 0 {
+		wait, armed = e.nextWait(now), true
+	}
 	if at, ok := schedule.NextRRule(e.ag.ScheduleRRule, now, time.Local); ok {
 		d := at.Sub(now)
 		if !armed || d <= wait {
-			wait, armedRule, armed = d, e.ag.ScheduleRRule, true
+			wait, armedRule.rule, armed = d, e.ag.ScheduleRRule, true
 		}
 	}
-	return wait, armedRule, armed
+	return e.automaticTimer(now, wait, armedRule, armed)
 }
 
 // nextWait returns the delay until the next interval firing, measured from the
 // previous iteration's start.
-func (e *Engine) nextWait() time.Duration {
+func (e *Engine) nextWait(now time.Time) time.Duration {
 	if e.ag.IntervalS <= 0 {
 		return time.Duration(1 << 62) // effectively "never" for event-only agents
 	}
@@ -457,7 +463,7 @@ func (e *Engine) nextWait() time.Duration {
 	if last.IsZero() {
 		return 0
 	}
-	elapsed := e.clock().Sub(last)
+	elapsed := now.Sub(last)
 	remaining := time.Duration(e.ag.IntervalS)*time.Second - elapsed
 	if remaining < 0 {
 		return 0
@@ -474,6 +480,7 @@ func (e *Engine) runOnce(ctx context.Context, trigger Trigger, oneShot string) T
 // creation, and released once the iteration is current (or its failed row
 // exists); runOnceGuarded releases it on every other exit.
 type launchGuard struct {
+	request  *automaticRequest
 	gate     func() (release func(), ok bool)
 	release  func()
 	acquired bool
@@ -508,7 +515,10 @@ func (e *Engine) runOnceGuarded(
 	trigger Trigger, oneShot string,
 	launchGate func() (release func(), ok bool),
 ) TickResult {
-	guard := &launchGuard{gate: launchGate}
+	return e.runGuarded(ctx, trigger, oneShot, &launchGuard{gate: launchGate})
+}
+
+func (e *Engine) runGuarded(ctx context.Context, trigger Trigger, oneShot string, guard *launchGuard) TickResult {
 	defer guard.done()
 	if ctx.Err() != nil {
 		return TickDisabled
@@ -641,7 +651,7 @@ func (e *Engine) prepareLaunch(trigger Trigger, guard *launchGuard) (launch, Tic
 		StartedAt: store.FormatTime(now), ImageRef: e.ag.ImageRef,
 		ImageVersion: activated.ImageVersion, ImageDigest: e.ag.ImageDigest, PromptTemplateSHA256: activated.PromptTemplateSHA256,
 	}
-	if err := e.store.CreateOwnedIteration(it, e.incarnation); err != nil {
+	if err := e.createLaunch(it, guard.request); err != nil {
 		e.log.Error("create iteration", "agent", e.ag.Name, "err", err)
 		return launch{}, TickError, false
 	}

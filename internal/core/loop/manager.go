@@ -1079,6 +1079,7 @@ func (m *Manager) start(ag agent.Agent) error {
 	agName := ag.Name
 	l := agentdir.New(m.cfg.AgentsDir, ag.Name).WithRuntime(m.cfg.RuntimeDir)
 	engine := NewEngine(ag, m.cfg.Store, m.runnerFor(ag), m.cfg.Log, m.cfg.Clock)
+	engine.automatic = &m.runtimes.locksFor(ag.Name).automatic
 	if m.cfg.ImgStore != nil {
 		engine.SetBeforeLaunch(m.activatePendingImage)
 	}
