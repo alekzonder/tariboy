@@ -51,6 +51,41 @@ before requesting permissions.
 requests. The test core denies every call with HTTP 403. The test host
 doesn't enforce gateway capabilities or simulate installation.
 
+## Run two modules together
+
+Build the [counter](examples/counter) and [mirror](examples/mirror) from
+the SDK directory. To build each in its own Go project, use the same
+steps as for echo and copy both the Go and SQL files.
+
+```bash
+packages=$(mktemp -d)
+for name in counter mirror; do
+  mkdir "$packages/$name"
+  go build -o "$packages/$name/$name" "./examples/$name"
+  "$packages/$name/$name" manifest > "$packages/$name/module.json"
+done
+```
+
+On an isolated host, use the [install command](https://alekzonder.github.io/tariboy/architecture/modules#install-enable-disable-and-remove)
+for each directory in order, with these flags.
+
+| Directory | Flags |
+| --- | --- |
+| `"$packages/counter"` | `--grant events.publish:module.counter.added` |
+| `"$packages/mirror"` | `--grant events.subscribe:module.counter.added --grant services.call:counter:counter.snapshot` |
+
+Run `tariboy counter add` once. `tariboy mirror live` reads the typed
+snapshot immediately. `tariboy mirror read` returns the local count, which
+catches up as events arrive. `tariboy counter status` reports the latest
+increment and the last one acknowledged by the host. While counter is
+disabled the local read still works and the live query returns
+`503 module_unavailable`.
+
+Keep both workdirs across updates. This example uses a single increasing
+sequence of IDs for the life of the counter. If your application allows
+a reset, give each new sequence a unique identity and reconcile it with
+readers before applying new increments.
+
 ## Check the SDK from the repository root
 
 ```bash
@@ -60,7 +95,7 @@ bash scripts/sdk-consumer-test.sh
 ```
 
 The script needs Python 3. It packages the working SDK in a temporary file
-proxy and tests a separate project with a fresh module cache. After the
+proxy and tests echo, counter and mirror as separate projects with a fresh module cache. After the
 dependency download, the local check works offline. To check a published
 commit over the network, run `bash scripts/sdk-consumer-test.sh "$(git rev-parse HEAD)"`
 from that checkout.
