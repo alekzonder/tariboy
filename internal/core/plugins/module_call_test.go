@@ -1,11 +1,13 @@
 package plugins
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
 )
@@ -153,5 +155,53 @@ func TestServiceGrantValidation(t *testing.T) {
 		if _, err := h.Install(src, grant); err == nil {
 			t.Errorf("accepted %s", grant)
 		}
+	}
+}
+
+func TestPublicProviderLifetime(t *testing.T) {
+	announced := make(chan (<-chan struct{}), 1)
+	h := moduleHost(t, func(cfg *HostConfig) {
+		cfg.OnModuleState = func(m Manifest, running bool) error {
+			if running {
+				announced <- m.ServiceLife
+			}
+			return nil
+		}
+	})
+	src := fakeModuleSource(t, "data", "1.0.0", filepath.Join(t.TempDir(), "module.log"), nil)
+	m, err := LoadManifest(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	route := validServiceRoute()
+	route.Public = true
+	m.API.ServiceRoutes = append(m.API.ServiceRoutes, route)
+	raw, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, legacyManifestFile), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := installCoreModule(h, src); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case life := <-announced:
+		select {
+		case <-life:
+			t.Fatal("provider already revoked")
+		default:
+		}
+		if _, err := h.Disable("data"); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-life:
+		default:
+			t.Fatal("provider lifetime was not revoked")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no public provider registration")
 	}
 }

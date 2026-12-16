@@ -253,6 +253,11 @@ func TestOnStateSurvivesHostRestart(t *testing.T) {
 }
 
 func TestDisableRevokesApprovedTokenDuringStalledDrain(t *testing.T) {
+	t.Run("disable", func(t *testing.T) { checkStalledDrain(t, false) })
+	t.Run("failed handoff then disable", func(t *testing.T) { checkStalledDrain(t, true) })
+}
+
+func checkStalledDrain(t *testing.T, upgrade bool) {
 	runner := &blockingUpgradeRunner{stopEntered: make(chan struct{}), releaseStop: make(chan struct{})}
 	h, _, _ := newHost(t, runner)
 	t.Cleanup(h.StopAll)
@@ -265,6 +270,12 @@ func TestDisableRevokesApprovedTokenDuringStalledDrain(t *testing.T) {
 	}
 	if !testutil.WaitFor(time.Second, func() bool { return runner.count() > 0 }) || h.cfg.Tokens.Count() != 1 {
 		t.Fatal("missing process token")
+	}
+	if upgrade {
+		next := writeModuleSource(t, `{"name":"consumer","version":"2","protocol_version":2,"exec":"run.sh","permissions":["`+grant+`"]}`)
+		if _, err := h.Install(next, grant); err == nil || !strings.Contains(err.Error(), "did not drain") {
+			t.Fatalf("upgrade: %v", err)
+		}
 	}
 	if _, err := h.Disable("consumer"); err != nil {
 		t.Fatal(err)

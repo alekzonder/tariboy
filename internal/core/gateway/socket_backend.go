@@ -59,3 +59,25 @@ func (b *socketBackend) transport(sock string) *http.Transport {
 	}
 	return t
 }
+
+// Use a fresh connection so an idle socket from a previous life cannot be selected.
+func (b *socketBackend) doPublic(module string, r *http.Request, current func() bool) (*http.Response, error) {
+	sock, ok := b.socketOf(module)
+	if !ok {
+		return nil, fmt.Errorf("module %s is not running", module)
+	}
+	transport := http.Transport{
+		DisableCompression: true,
+		DisableKeepAlives:  true,
+		DialContext: func(context.Context, string, string) (net.Conn, error) {
+			var d net.Dialer
+			conn, err := d.DialContext(r.Context(), "unix", sock)
+			if err == nil && !current() {
+				_ = conn.Close()
+				return nil, fmt.Errorf("module %s was replaced", module)
+			}
+			return conn, err
+		},
+	}
+	return transport.RoundTrip(r)
+}

@@ -57,7 +57,8 @@ func (g *Gateway) AddStoreSetup(ctx context.Context, req storeproto.CatalogAddRe
 }
 
 func (g *Gateway) callService(ctx context.Context, caller serviceCaller, module, name string, in, out any, workerDeadline bool) error {
-	if !g.hasService(caller, module, name) {
+	provider := g.serviceProvider(caller, module, name)
+	if provider == nil {
 		return modproto.ModuleUnavailable(module)
 	}
 	body, err := json.Marshal(in)
@@ -86,7 +87,25 @@ func (g *Gateway) callService(ctx context.Context, caller serviceCaller, module,
 	req.Header.Set("Content-Type", "application/json")
 	setServiceIdentity(req.Header, caller.name)
 
-	resp, err := g.backend.Do(module, req)
+	var resp *http.Response
+	if caller.publicOnly {
+		backend, ok := g.backend.(publicBackend)
+		if !ok {
+			return modproto.ModuleUnavailable(module)
+		}
+		resp, err = backend.doPublic(module, req, func() bool {
+			g.mu.Lock()
+			defer g.mu.Unlock()
+			select {
+			case <-provider.manifest.ServiceLife:
+				return false
+			default:
+				return provider == g.active[module]
+			}
+		})
+	} else {
+		resp, err = g.backend.Do(module, req)
+	}
 	if err != nil {
 		switch {
 		case ctx.Err() == context.Canceled:
@@ -102,16 +121,25 @@ func (g *Gateway) callService(ctx context.Context, caller serviceCaller, module,
 	return readServiceResponse(ctx, resp, module, name, out)
 }
 
-func (g *Gateway) hasService(caller serviceCaller, module, name string) bool {
+// Check the selected life after resolving the handler or connecting the socket,
+// before sending the request. The socket path may be reused across upgrades.
+type publicBackend interface {
+	doPublic(module string, r *http.Request, current func() bool) (*http.Response, error)
+}
+
+func (g *Gateway) serviceProvider(caller serviceCaller, module, name string) *module {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	m := g.active[module]
-	return m != nil && slices.ContainsFunc(m.manifest.API.ServiceRoutes, func(r modproto.ServiceRoute) bool {
+	if m != nil && slices.ContainsFunc(m.manifest.API.ServiceRoutes, func(r modproto.ServiceRoute) bool {
 		if caller.publicOnly {
 			return r.Name == name && r.Public
 		}
 		return r.Name == name && (caller.name == "core" || r.ModuleCallable)
-	})
+	}) {
+		return m
+	}
+	return nil
 }
 
 func readServiceResponse(ctx context.Context, resp *http.Response, module, name string, out any) error {
