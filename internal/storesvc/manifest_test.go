@@ -12,7 +12,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/core/image"
+	"github.com/alekzonder/tariboy/internal/image"
 )
 
 // buildArchive produces a gzip(tar{manifest.json}) blob + its sha256 hex, a valid

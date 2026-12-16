@@ -5,7 +5,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/filebrowser"
 	"github.com/alekzonder/tariboy/internal/core/fsbrowser"
-	"github.com/alekzonder/tariboy/internal/core/image"
+	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/invopop/jsonschema"
 )
 

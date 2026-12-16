@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/core/agentskills"
+	"github.com/alekzonder/tariboy/libs/imagekit"
 )
 
 func TestManifestRoundTrip(t *testing.T) {
@@ -17,7 +17,7 @@ func TestManifestRoundTrip(t *testing.T) {
 		BuiltAt:       "2026-07-05T00:00:00Z",
 		Parents:       []string{"base:latest"},
 		Plugins:       []ManifestPlugin{{Name: "whoami"}, {Name: "status", Version: ">=0.3"}},
-		Skills: []agentskills.Metadata{{
+		Skills: []imagekit.SkillMetadata{{
 			Name: "code-review", Description: "Review changes safely.", Source: "./skills/code-review", Category: "source",
 			ArchiveRoot: "skills/code-review", FileCount: 3, Size: 2048, TreeSHA256: "abc123",
 		}},

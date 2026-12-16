@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/core/agentskills"
 	"github.com/alekzonder/tariboy/internal/imagefile"
+	"github.com/alekzonder/tariboy/libs/imagekit"
 )
 
 func writeV2Prompt(t *testing.T, source, name, body string) {
@@ -337,7 +337,7 @@ func TestValidateV2PortableMembersContractIsOptional(t *testing.T) {
 func TestValidateV2PortableMembersFillsTheManifest(t *testing.T) {
 	m := newV2Members(t)
 	m.strict.Plugins = []v2PortablePlugin{{Name: "custom"}, {Name: "other"}}
-	wantSkills := append([]agentskills.Metadata(nil), m.strict.Skills...)
+	wantSkills := append([]imagekit.SkillMetadata(nil), m.strict.Skills...)
 	manifest := Manifest{Name: "kept", Plugins: []ManifestPlugin{{Name: "stale"}}}
 	if err := m.validate(t, &manifest, false); err != nil {
 		t.Fatal(err)

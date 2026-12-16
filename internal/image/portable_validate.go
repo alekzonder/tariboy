@@ -15,15 +15,15 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 	"unicode/utf8"
 
-	"github.com/alekzonder/tariboy/internal/core/agentskills"
-	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/imagecontract"
 	"github.com/alekzonder/tariboy/internal/imagefile"
 	"github.com/alekzonder/tariboy/internal/portablearchive"
 	"github.com/alekzonder/tariboy/internal/rolefile"
 	"github.com/alekzonder/tariboy/internal/safefs"
+	"github.com/alekzonder/tariboy/libs/imagekit"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -62,16 +62,16 @@ func portableMemberError(h *tar.Header, err error) error {
 // archive, decoded with unknown fields rejected. It is not a copy of
 // Manifest, which also carries runtime fields such as digest, harness and layers.
 type v2PortableManifest struct {
-	SchemaVersion        int                    `json:"schema_version"`
-	ImageVersion         string                 `json:"image_version,omitempty"`
-	ID                   string                 `json:"id,omitempty"`
-	Name                 string                 `json:"name"`
-	Tag                  string                 `json:"tag,omitempty"`
-	BuiltAt              string                 `json:"built_at"`
-	Plugins              []v2PortablePlugin     `json:"plugins"`
-	Skills               []agentskills.Metadata `json:"skills"`
-	PromptTemplateSHA256 string                 `json:"prompt_template_sha256"`
-	Role                 *rolefile.Role         `json:"role,omitempty"`
+	SchemaVersion        int                      `json:"schema_version"`
+	ImageVersion         string                   `json:"image_version,omitempty"`
+	ID                   string                   `json:"id,omitempty"`
+	Name                 string                   `json:"name"`
+	Tag                  string                   `json:"tag,omitempty"`
+	BuiltAt              string                   `json:"built_at"`
+	Plugins              []v2PortablePlugin       `json:"plugins"`
+	Skills               []imagekit.SkillMetadata `json:"skills"`
+	PromptTemplateSHA256 string                   `json:"prompt_template_sha256"`
+	Role                 *rolefile.Role           `json:"role,omitempty"`
 }
 
 // validatePortableRole checks the optional role of a manifest. The JSON
@@ -320,12 +320,12 @@ func validateV2PortableMembers(manifestBody []byte, members map[string]portableI
 	for _, plugin := range strict.Plugins {
 		manifest.Plugins = append(manifest.Plugins, ManifestPlugin{Name: plugin.Name})
 	}
-	manifest.Skills = append([]agentskills.Metadata(nil), strict.Skills...)
+	manifest.Skills = append([]imagekit.SkillMetadata(nil), strict.Skills...)
 	if manifest.Skills == nil {
-		manifest.Skills = []agentskills.Metadata{}
+		manifest.Skills = []imagekit.SkillMetadata{}
 	}
 	if enforceContract {
-		return validateManifestContract(*manifest, template, func(skill agentskills.Metadata, launcher string) bool {
+		return validateManifestContract(*manifest, template, func(skill imagekit.SkillMetadata, launcher string) bool {
 			member, ok := members[skill.ArchiveRoot+"/"+launcher]
 			return ok && member.mode&0o111 != 0
 		}, resolver)
@@ -344,7 +344,7 @@ func validateV2ManifestFields(strict v2PortableManifest, ref Ref, manifestBody [
 			return err
 		}
 	}
-	if _, err := store.ParseInputTime(strict.BuiltAt); err != nil {
+	if _, err := time.Parse(time.RFC3339Nano, strict.BuiltAt); err != nil {
 		return errors.New("invalid schema-v2 manifest built_at")
 	}
 	if err := validatePortableRole(strict.Role, manifestBody); err != nil {
@@ -412,35 +412,35 @@ func checkV2PromptLayers(template PromptTemplate, members map[string]portableIma
 
 // checkV2PortableSkills rebuilds each manifest skill from its archive members,
 // which it marks in want, and validates the rebuilt set.
-func checkV2PortableSkills(skills []agentskills.Metadata, members map[string]portableImageMember, want map[string]bool) error {
-	preparedSkills := make([]agentskills.Prepared, 0, len(skills))
+func checkV2PortableSkills(skills []imagekit.SkillMetadata, members map[string]portableImageMember, want map[string]bool) error {
+	preparedSkills := make([]imagekit.PreparedSkill, 0, len(skills))
 	seenSkillRoots := make(map[string]bool, len(skills))
 	for i, skill := range skills {
 		if skill.Source == "" || !validSkillCategory(skill.Category) || skill.ArchiveRoot != "skills/"+skill.Name || seenSkillRoots[skill.ArchiveRoot] {
 			return fmt.Errorf("invalid schema-v2 skill metadata at index %d", i)
 		}
 		seenSkillRoots[skill.ArchiveRoot] = true
-		prepared := agentskills.Prepared{Metadata: skill, Files: portableSkillFiles(skill, members, want)}
-		if err := agentskills.ValidatePrepared(prepared); err != nil {
+		prepared := imagekit.PreparedSkill{Metadata: skill, Files: portableSkillFiles(skill, members, want)}
+		if err := imagekit.ValidateSkill(prepared); err != nil {
 			return fmt.Errorf("invalid schema-v2 skill %q: %w", skill.Name, err)
 		}
 		preparedSkills = append(preparedSkills, prepared)
 	}
-	return agentskills.ValidateSet(preparedSkills)
+	return imagekit.ValidateSkills(preparedSkills)
 }
 
 // portableSkillFiles collects the members under the skill's archive root,
 // sorted by relative path, and marks them in want.
-func portableSkillFiles(skill agentskills.Metadata, members map[string]portableImageMember, want map[string]bool) []agentskills.File {
+func portableSkillFiles(skill imagekit.SkillMetadata, members map[string]portableImageMember, want map[string]bool) []imagekit.SkillFile {
 	prefix := skill.ArchiveRoot + "/"
-	files := make([]agentskills.File, 0, skill.FileCount)
+	files := make([]imagekit.SkillFile, 0, skill.FileCount)
 	for name, member := range members {
 		if !strings.HasPrefix(name, prefix) {
 			continue
 		}
 		rel := strings.TrimPrefix(name, prefix)
 		sum := sha256.Sum256(member.body)
-		files = append(files, agentskills.File{
+		files = append(files, imagekit.SkillFile{
 			RelativePath: rel,
 			Size:         int64(len(member.body)),
 			SHA256:       hex.EncodeToString(sum[:]),
@@ -470,13 +470,13 @@ func ValidateUnpackedContract(manifest Manifest, root string, resolver imagecont
 	if err := ValidatePromptTemplate(template); err != nil {
 		return err
 	}
-	return validateManifestContract(manifest, template, func(skill agentskills.Metadata, launcher string) bool {
+	return validateManifestContract(manifest, template, func(skill imagekit.SkillMetadata, launcher string) bool {
 		info, err := os.Stat(filepath.Join(root, filepath.FromSlash(skill.ArchiveRoot), filepath.FromSlash(launcher)))
 		return err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0
 	}, resolver)
 }
 
-func validateManifestContract(manifest Manifest, template PromptTemplate, executable func(agentskills.Metadata, string) bool, resolver imagecontract.ExternalResolver) error {
+func validateManifestContract(manifest Manifest, template PromptTemplate, executable func(imagekit.SkillMetadata, string) bool, resolver imagecontract.ExternalResolver) error {
 	input := imagecontract.Input{
 		Plugins: make([]string, 0, len(manifest.Plugins)),
 		Skills:  make([]imagecontract.Skill, 0, len(manifest.Skills)),

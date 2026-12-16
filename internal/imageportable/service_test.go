@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/imageartifact"
 	"github.com/alekzonder/tariboy/internal/core/imageprovenance"
 	"github.com/alekzonder/tariboy/internal/core/plugincaps"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
+	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/imagefile"
 )
 

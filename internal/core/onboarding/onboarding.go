@@ -7,8 +7,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/core/image"
 	storedb "github.com/alekzonder/tariboy/internal/core/store"
+	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/storeproto"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )

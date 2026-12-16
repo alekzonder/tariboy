@@ -111,7 +111,7 @@ func allowedCoreDependency(pkg string) bool {
 		"libs/imagekit/stores", "libs/imagekit/tfile":
 		return true
 	case "internal/paths", "internal/logrotate", "internal/apierror", "internal/mailproto",
-		"internal/bundled", "sdk/apischema", "internal/imagecontract", "internal/imagefile", "internal/imageref",
+		"internal/bundled", "sdk/apischema", "internal/image", "internal/imagecontract", "internal/imagefile", "internal/imageref",
 		"sdk/migrate", "sdk/protocol", "internal/portablearchive", "internal/recurrence",
 		"internal/refstore", "internal/rolefile", "internal/safefs", "internal/scriptproto",
 		"internal/groupproto", "internal/schedulerproto", "internal/storeproto", "internal/taskproto", "internal/telegramproto", "internal/tidy",
@@ -160,6 +160,16 @@ func TestSharedClientDependencies(t *testing.T) {
 	for _, dep := range deps {
 		if inTree(dep, project) && dep != project+"/internal/tidy" && !slices.Contains(packages, dep) {
 			t.Errorf("shared client packages depend on %s", dep)
+		}
+	}
+}
+
+func TestImageClientDependencies(t *testing.T) {
+	t.Parallel()
+	deps := strings.Fields(string(goList(t, "../..", "-deps", "./internal/regclient", "./internal/image")))
+	for _, dep := range deps {
+		if inTree(dep, core) || inTree(dep, project+"/internal/modules") {
+			t.Errorf("image client depends on %s", dep)
 		}
 	}
 }

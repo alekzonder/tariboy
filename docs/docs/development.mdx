@@ -125,6 +125,8 @@ entries. They may not override `HOME`, `CODEX_HOME`, or `XDG_CONFIG_HOME`.
 The root Go module and the standalone runner in `tbox/` both use
 `libs/imagekit/` through relative `replace` directives. Keep the three modules
 together when building from source. They build with `GOWORK=off`.
+The CLI and daemon share archive validation, publication and locking in
+`internal/image`. The daemon seeds the built-in bare image.
 The shared library resolves skills, reads pinned files, assembles archives,
 computes content digests and manages file locks. The daemon owns activation
 and protects images in use. The standalone runner needs no daemon process.
@@ -1140,7 +1142,7 @@ The archive and digest tests use the shared fixtures in `tbox/testdata/compat/`.
 ### Image skill bridge development
 
 Image skill changes span `internal/core/agentskills`, `internal/imagefile`,
-`internal/core/image`, `internal/imageportable`, `internal/core/agentdir`,
+`internal/image`, `internal/imageportable`, `internal/core/agentdir`,
 `internal/core/harness`, and `internal/core/loop`. Keep unit fixtures self-contained and
 use fake harness executables for deterministic version and capability probes.
 The adapter contract version in `internal/core/harness` is part of the bridge cache

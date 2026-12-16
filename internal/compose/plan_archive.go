@@ -7,7 +7,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/alekzonder/tariboy/internal/core/image"
+	"github.com/alekzonder/tariboy/internal/imageref"
 )
 
 // archiveSkip is the reason the stores phase of compose unpack gives: an
@@ -43,7 +43,7 @@ func (p *planner) planArchiveWorkflows(f File) {
 // named "image:NAME" for the agents on it.
 func (p *planner) planArchiveImages() {
 	for _, img := range p.r.archive.meta.Images {
-		ref, _ := image.ParseRef(img.Ref)
+		ref, _ := imageref.ParseRef(img.Ref)
 		id := "image:" + ref.Name
 		p.provide(id, p.add(Action{Resource: id, Kind: "import", Fields: []Field{{Name: "ref", To: img.Ref}, {Name: "digest", To: shortDigest(img.Digest)}},
 			run: p.r.importImage(img)}))

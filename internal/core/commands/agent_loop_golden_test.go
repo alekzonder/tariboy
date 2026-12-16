@@ -11,8 +11,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
 	"github.com/alekzonder/tariboy/internal/core/audit"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
-	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/internal/image"
 )
 
 var updateAgentLoopGolden = flag.Bool("update-agent-loop-golden", false, "rewrite testdata/agent_loop_responses.golden.json")

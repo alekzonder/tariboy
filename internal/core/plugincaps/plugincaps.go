@@ -32,11 +32,6 @@ func known(name string) bool {
 	return IsOptional(name)
 }
 
-func knownExplicit(name string) bool {
-	_, ok := imagecontract.Builtin(name)
-	return ok
-}
-
 func IsOptional(name string) bool {
 	for _, n := range OPTIONAL {
 		if n == name {
@@ -85,17 +80,8 @@ func ValidateExplicit(requested []string, resolver ExternalResolver) ([]string, 
 			return nil, fmt.Errorf("duplicate plugin %q", name)
 		}
 		seen[name] = true
-		if !knownExplicit(name) {
-			if resolver == nil {
-				return nil, fmt.Errorf("unknown plugin %q", name)
-			}
-			external, err := resolver(name)
-			if err != nil {
-				return nil, err
-			}
-			if !external.Installed {
-				return nil, fmt.Errorf("unknown plugin %q", name)
-			}
+		if err := imagecontract.ValidateCapability(name, resolver); err != nil {
+			return nil, err
 		}
 		out = append(out, name)
 	}

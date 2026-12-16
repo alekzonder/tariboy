@@ -16,6 +16,10 @@ type Ref = imageref.Ref
 
 func ParseRef(s string) (Ref, error) { return imageref.ParseRef(s) }
 
+// BareRef is the built-in instructions-free image the daemon seeds at startup
+// (spec: docs/superpowers/specs/2026-07-22-terminals-simple-ui-design.md §1).
+var BareRef = Ref{Name: "bare", Tag: "latest"}
+
 // IsReserved reports refs owned by daemon startup rather than public image
 // authoring. Every other ref is ordinary and can be rebuilt at any time; basic
 // is a Store image the daemon builds on first run, not a seeded one.

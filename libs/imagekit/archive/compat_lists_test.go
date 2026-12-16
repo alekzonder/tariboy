@@ -17,7 +17,7 @@ func compatList(t *testing.T, name string) []string {
 	return strings.Fields(string(data))
 }
 
-// The daemon checks the same fixtures in internal/core/image.
+// The daemon checks the same fixtures in internal/image.
 func TestFormatListsMatchCompatFiles(t *testing.T) {
 	got := slices.Sorted(slices.Values(skillCategories))
 	if want := compatList(t, "skill-categories.txt"); !slices.Equal(got, want) {

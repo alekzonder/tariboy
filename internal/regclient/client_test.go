@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/core/image"
+	"github.com/alekzonder/tariboy/internal/image"
 )
 
 // writeCertPEM PEM-encodes a server's leaf certificate to a file and returns

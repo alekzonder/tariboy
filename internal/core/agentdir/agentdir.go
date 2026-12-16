@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
-	"github.com/alekzonder/tariboy/internal/core/image"
+	"github.com/alekzonder/tariboy/internal/image"
 )
 
 // Layout is rooted at <agentsDir>/<name> for durable data. Sockets live in a

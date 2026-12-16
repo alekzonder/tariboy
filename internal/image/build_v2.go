@@ -11,13 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/core/agentskills"
-	"github.com/alekzonder/tariboy/internal/core/plugincaps"
-	storetime "github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/imagecontract"
 	"github.com/alekzonder/tariboy/internal/imagefile"
 	"github.com/alekzonder/tariboy/internal/rolefile"
 	"github.com/alekzonder/tariboy/libs/imagekit"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 var archiveBaseCleaner = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
@@ -26,13 +24,13 @@ const maxV2PromptBytes = int64(32 << 20)
 
 type preparedV2 struct {
 	plugins  []ManifestPlugin
-	skills   []agentskills.Prepared
+	skills   []imagekit.PreparedSkill
 	entries  []TemplateEntry
 	layers   map[string][]byte
 	template PromptTemplate
 }
 
-func prepareV2(src *imagefile.V2, roots imagefile.ResolveRoots, resolver plugincaps.ExternalResolver) (preparedV2, error) {
+func prepareV2(src *imagefile.V2, roots imagefile.ResolveRoots, resolver imagecontract.ExternalResolver) (preparedV2, error) {
 	if src == nil || src.SchemaVersion != 2 {
 		return preparedV2{}, fmt.Errorf("schema-v2 source is required")
 	}
@@ -47,7 +45,7 @@ func prepareV2(src *imagefile.V2, roots imagefile.ResolveRoots, resolver pluginc
 	if err != nil {
 		return preparedV2{}, err
 	}
-	if err := agentskills.ValidateSet(skills); err != nil {
+	if err := imagekit.ValidateSkills(skills); err != nil {
 		return preparedV2{}, err
 	}
 	if err := validateV2Contract(plugins, skills, src.Prompts, resolver); err != nil {
@@ -70,10 +68,10 @@ func prepareV2(src *imagefile.V2, roots imagefile.ResolveRoots, resolver pluginc
 	return preparedV2{plugins: plugins, skills: skills, entries: entries, layers: layers, template: template}, nil
 }
 
-func prepareV2Plugins(sources []imagefile.V2Plugin, resolver plugincaps.ExternalResolver) ([]ManifestPlugin, error) {
+func prepareV2Plugins(sources []imagefile.V2Plugin, resolver imagecontract.ExternalResolver) ([]ManifestPlugin, error) {
 	plugins := make([]ManifestPlugin, 0, len(sources))
 	for _, plugin := range sources {
-		if _, err := plugincaps.ValidateExplicit([]string{plugin.Name}, resolver); err != nil {
+		if err := imagecontract.ValidateCapability(plugin.Name, resolver); err != nil {
 			return nil, err
 		}
 		plugins = append(plugins, ManifestPlugin{Name: plugin.Name})
@@ -84,8 +82,8 @@ func prepareV2Plugins(sources []imagefile.V2Plugin, resolver plugincaps.External
 // prepareV2Skills loads each declared skill. It also returns the source skill
 // roots prompts resolve against: roots.SourceSkills when set, left unchanged,
 // otherwise the relative skill directories it just resolved.
-func prepareV2Skills(src *imagefile.V2, roots imagefile.ResolveRoots) ([]agentskills.Prepared, map[string]string, error) {
-	skills := make([]agentskills.Prepared, 0, len(src.Skills))
+func prepareV2Skills(src *imagefile.V2, roots imagefile.ResolveRoots) ([]imagekit.PreparedSkill, map[string]string, error) {
+	skills := make([]imagekit.PreparedSkill, 0, len(src.Skills))
 	sourceSkills := roots.SourceSkills
 	if sourceSkills == nil {
 		sourceSkills = make(map[string]string)
@@ -95,7 +93,7 @@ func prepareV2Skills(src *imagefile.V2, roots imagefile.ResolveRoots) ([]agentsk
 		if err != nil {
 			return nil, nil, fmt.Errorf("skills[%d]: %w", i, err)
 		}
-		prepared, err := agentskills.Prepare(resolved)
+		prepared, err := imagekit.PrepareSkill(resolved.Path, resolved.CanonicalPath, resolved.Source, resolved.Category, nil)
 		if err != nil {
 			return nil, nil, fmt.Errorf("skills[%d]: %w", i, err)
 		}
@@ -107,7 +105,7 @@ func prepareV2Skills(src *imagefile.V2, roots imagefile.ResolveRoots) ([]agentsk
 	return skills, sourceSkills, nil
 }
 
-func validateV2Contract(plugins []ManifestPlugin, skills []agentskills.Prepared, prompts []imagefile.PromptEntry, resolver plugincaps.ExternalResolver) error {
+func validateV2Contract(plugins []ManifestPlugin, skills []imagekit.PreparedSkill, prompts []imagefile.PromptEntry, resolver imagecontract.ExternalResolver) error {
 	contract := imagecontract.Input{Plugins: make([]string, 0, len(plugins)), Skills: make([]imagecontract.Skill, 0, len(skills))}
 	for _, plugin := range plugins {
 		contract.Plugins = append(contract.Plugins, plugin.Name)
@@ -164,19 +162,19 @@ func prepareV2Prompts(src *imagefile.V2, roots imagefile.ResolveRoots) ([]Templa
 }
 
 type ValidationV2 struct {
-	Template PromptTemplate         `json:"template"`
-	Skills   []agentskills.Metadata `json:"skills"`
+	Template PromptTemplate           `json:"template"`
+	Skills   []imagekit.SkillMetadata `json:"skills"`
 }
 
-func manifestSkills(prepared []agentskills.Prepared) []agentskills.Metadata {
-	out := make([]agentskills.Metadata, 0, len(prepared))
+func manifestSkills(prepared []imagekit.PreparedSkill) []imagekit.SkillMetadata {
+	out := make([]imagekit.SkillMetadata, 0, len(prepared))
 	for _, skill := range prepared {
 		out = append(out, skill.Metadata)
 	}
 	return out
 }
 
-func ValidateV2Detailed(src *imagefile.V2, roots imagefile.ResolveRoots, resolver plugincaps.ExternalResolver) (ValidationV2, error) {
+func ValidateV2Detailed(src *imagefile.V2, roots imagefile.ResolveRoots, resolver imagecontract.ExternalResolver) (ValidationV2, error) {
 	prepared, err := prepareV2(src, roots, resolver)
 	if err != nil {
 		return ValidationV2{}, err
@@ -184,7 +182,7 @@ func ValidateV2Detailed(src *imagefile.V2, roots imagefile.ResolveRoots, resolve
 	return ValidationV2{Template: prepared.template, Skills: manifestSkills(prepared.skills)}, nil
 }
 
-func ValidateV2(src *imagefile.V2, roots imagefile.ResolveRoots, resolver plugincaps.ExternalResolver) (PromptTemplate, error) {
+func ValidateV2(src *imagefile.V2, roots imagefile.ResolveRoots, resolver imagecontract.ExternalResolver) (PromptTemplate, error) {
 	validated, err := ValidateV2Detailed(src, roots, resolver)
 	if err != nil {
 		return PromptTemplate{}, err
@@ -204,36 +202,36 @@ func (e *BuildSourceError) Unwrap() error { return e.Err }
 // its content digest; a rebuild of an image_version that exists with other
 // content fails with VersionConflictError (see Store.publish). Callers that
 // accept a user-supplied ref screen it with BuildRefs or IsReserved first.
-func BuildV2(src *imagefile.V2, roots imagefile.ResolveRoots, ref Ref, store *Store, clock func() time.Time, resolver plugincaps.ExternalResolver) (Manifest, error) {
+func BuildV2(src *imagefile.V2, roots imagefile.ResolveRoots, ref Ref, store *Store, clock func() time.Time, resolver imagecontract.ExternalResolver) (Manifest, error) {
 	manifest, _, err := buildV2(src, roots, ref, store, clock, resolver, nil, PublishOptions{})
 	return manifest, err
 }
 
 // BuildV2Publish builds through BuildV2 under opts and also returns the ids of
 // the same image_version a forced build replaced.
-func BuildV2Publish(src *imagefile.V2, roots imagefile.ResolveRoots, ref Ref, store *Store, clock func() time.Time, resolver plugincaps.ExternalResolver, opts PublishOptions) (Manifest, []string, error) {
+func BuildV2Publish(src *imagefile.V2, roots imagefile.ResolveRoots, ref Ref, store *Store, clock func() time.Time, resolver imagecontract.ExternalResolver, opts PublishOptions) (Manifest, []string, error) {
 	return buildV2(src, roots, ref, store, clock, resolver, nil, opts)
 }
 
 // BuildV2Archive builds through BuildV2 and also returns the published archive
 // bytes, so a caller can move other tags onto the same content.
-func BuildV2Archive(src *imagefile.V2, roots imagefile.ResolveRoots, ref Ref, store *Store, clock func() time.Time, resolver plugincaps.ExternalResolver) (Manifest, []byte, error) {
+func BuildV2Archive(src *imagefile.V2, roots imagefile.ResolveRoots, ref Ref, store *Store, clock func() time.Time, resolver imagecontract.ExternalResolver) (Manifest, []byte, error) {
 	var archive []byte
 	manifest, _, err := buildV2(src, roots, ref, store, clock, resolver, &archive, PublishOptions{})
 	return manifest, archive, err
 }
 
-func buildV2(src *imagefile.V2, roots imagefile.ResolveRoots, ref Ref, store *Store, clock func() time.Time, resolver plugincaps.ExternalResolver, archiveOut *[]byte, opts PublishOptions) (Manifest, []string, error) {
+func buildV2(src *imagefile.V2, roots imagefile.ResolveRoots, ref Ref, store *Store, clock func() time.Time, resolver imagecontract.ExternalResolver, archiveOut *[]byte, opts PublishOptions) (Manifest, []string, error) {
 	prepared, err := prepareV2(src, roots, resolver)
 	if err != nil {
 		return Manifest{}, nil, &BuildSourceError{Err: err}
 	}
-	manifest := Manifest{SchemaVersion: 2, ImageVersion: src.ImageVersion, Name: ref.Name, Tag: ref.Tag, BuiltAt: storetime.FormatTime(clock()), Plugins: prepared.plugins, Skills: manifestSkills(prepared.skills), PromptTemplateSHA256: prepared.template.SHA256}
+	manifest := Manifest{SchemaVersion: 2, ImageVersion: src.ImageVersion, Name: ref.Name, Tag: ref.Tag, BuiltAt: clock().UTC().Format(modproto.TimeLayout), Plugins: prepared.plugins, Skills: manifestSkills(prepared.skills), PromptTemplateSHA256: prepared.template.SHA256}
 	if manifest.Plugins == nil {
 		manifest.Plugins = []ManifestPlugin{}
 	}
 	if manifest.Skills == nil {
-		manifest.Skills = []agentskills.Metadata{}
+		manifest.Skills = []imagekit.SkillMetadata{}
 	}
 	if manifest.Role, err = rolefile.Read(src.Dir); err != nil {
 		return Manifest{}, nil, &BuildSourceError{Err: err}
@@ -246,7 +244,7 @@ func buildV2(src *imagefile.V2, roots imagefile.ResolveRoots, ref Ref, store *St
 	return manifest, replaced, nil
 }
 
-func (s *Store) writeV2Archive(ref Ref, man Manifest, template PromptTemplate, layers map[string][]byte, skills []agentskills.Prepared, archiveOut *[]byte, opts PublishOptions) (string, []string, error) {
+func (s *Store) writeV2Archive(ref Ref, man Manifest, template PromptTemplate, layers map[string][]byte, skills []imagekit.PreparedSkill, archiveOut *[]byte, opts PublishOptions) (string, []string, error) {
 	if err := checkRef(ref); err != nil {
 		return "", nil, err
 	}

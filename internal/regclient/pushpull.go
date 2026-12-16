@@ -8,7 +8,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/alekzonder/tariboy/internal/core/image"
+	"github.com/alekzonder/tariboy/internal/image"
 )
 
 // Push uploads the local archive for ref, skipping the transfer when the store

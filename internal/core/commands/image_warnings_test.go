@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/agentskills"
-	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/imagefile"
 )
 

@@ -1,7 +1,7 @@
 // Package storesvc is the tariboy-store backend: a content-addressed image
 // repository, a tiny SQLite catalog/token DB, and a registry HTTP API served
 // over mandatory TLS with bearer auth. It reuses the v2 image artifact verbatim
-// (internal/core/image) and the daemon's envelope/auth technique (internal/core/api).
+// (internal/image) and the daemon's envelope/auth technique (internal/core/api).
 package storesvc
 
 import (
@@ -12,7 +12,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/alekzonder/tariboy/internal/core/image"
+	"github.com/alekzonder/tariboy/internal/image"
 )
 
 // ErrDigestMismatch is returned by Put when the uploaded bytes do not hash to
@@ -20,7 +20,7 @@ import (
 var ErrDigestMismatch = errors.New("digest mismatch")
 var ErrInvalidArchive = errors.New("invalid image archive")
 
-// Repo is the image repository on disk. It delegates to internal/core/image.Store,
+// Repo is the image repository on disk. It delegates to internal/image.Store,
 // so its layout is exactly the daemon's: content under <Dir>/<name>/refs/<id>
 // with a tag pointer per ref. The digest a client claims and receives is the
 // sha256 of the transferred archive, which is what detects a tampered or
