@@ -2,6 +2,7 @@ package modulehost
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/modulecaps"
 	"github.com/alekzonder/tariboy/internal/modulemanifest"
+	"github.com/alekzonder/tariboy/internal/safefs"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -123,36 +125,50 @@ func ResolveEnabledInstalledMetadata(modulesDir string, store *Store) modulecaps
 	}
 }
 
+func installedDirectory(dir string) (bool, error) {
+	info, err := os.Lstat(dir)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !info.IsDir() {
+		return false, fmt.Errorf("invalid module directory %q", dir)
+	}
+	return true, nil
+}
+
 func resolveInstalled(modulesDir string, loadPrompt bool) modulecaps.ExternalResolver {
 	return func(name string) (ResolvedCapability, error) {
 		if !ValidName(name) {
 			return ResolvedCapability{}, fmt.Errorf("invalid module name %q", name)
 		}
 		nameDir := filepath.Join(modulesDir, name)
-		dir := nameDir
-		if active, readErr := os.ReadFile(filepath.Join(nameDir, activeVersionFile)); readErr == nil {
-			version := strings.TrimSpace(string(active))
-			if version == "" || strings.ContainsAny(version, `/\\`) {
-				return ResolvedCapability{}, fmt.Errorf("module %s has invalid active version", name)
-			}
-			dir = filepath.Join(nameDir, version)
+		if ok, err := installedDirectory(nameDir); !ok {
+			return ResolvedCapability{}, err
 		}
-		fi, statErr := os.Stat(dir)
-		if os.IsNotExist(statErr) {
+		active, _, err := safefs.ReadRegular(filepath.Join(nameDir, activeVersionFile), 0)
+		if errors.Is(err, os.ErrNotExist) {
 			return ResolvedCapability{}, nil
 		}
-		if statErr != nil {
-			return ResolvedCapability{}, fmt.Errorf("module %s: %w", name, statErr)
+		if err != nil {
+			return ResolvedCapability{}, fmt.Errorf("module %s active version: %w", name, err)
 		}
-		if !fi.IsDir() {
-			return ResolvedCapability{}, fmt.Errorf("module %s path is not a directory", name)
+		version := strings.TrimSpace(string(active))
+		if !modulemanifest.ValidVersion(version) {
+			return ResolvedCapability{}, fmt.Errorf("module %s has invalid active version", name)
+		}
+		dir := filepath.Join(nameDir, version)
+		if ok, err := installedDirectory(dir); !ok {
+			return ResolvedCapability{}, err
 		}
 		manifest, err := LoadManifest(dir)
 		if err != nil {
 			return ResolvedCapability{}, fmt.Errorf("module %s: %w", name, err)
 		}
-		if manifest.Name != name {
-			return ResolvedCapability{}, fmt.Errorf("module directory %q contains manifest for %q", name, manifest.Name)
+		if manifest.Name != name || manifest.Version != version {
+			return ResolvedCapability{}, fmt.Errorf("module directory %q contains manifest for %s@%s", dir, manifest.Name, manifest.Version)
 		}
 		resolved := ResolvedCapability{Installed: true}
 		if !loadPrompt || manifest.Prompt == "" {

@@ -76,13 +76,13 @@ func TestDaemonRefusesAModuleALetterKindItDoesNotOwn(t *testing.T) {
 	v1Token, v2Token := install(source), install(mod)
 	to := "user:" + tasks.DefaultCustomerLogin
 	letter := func(kind string) string { return `{"to":"` + to + `","text":"x","notice":true,"kind":"` + kind + `"}` }
-	for _, tc := range []struct{ route, name, token, wrong string }{
-		{"/api/module/v1/mail/send", "fake", v2Token, v1Token},
-		{"/api/module/mail", "mail-source", v1Token, v2Token},
+	for _, tc := range []struct{ route, name, token, wrong, rejection string }{
+		{"/api/module/v1/mail/send", "fake", v2Token, v1Token, "module mail-source is not a protocol 2 module"},
+		{"/api/module/mail", "mail-source", v1Token, v2Token, "module fake is not a protocol 1 module"},
 	} {
 		route, token := tc.route, tc.token
-		if code, body := postAs(t, sock, route, tc.wrong, letter("fake.note")); code != http.StatusForbidden {
-			t.Errorf("%s with wrong protocol = %d %s; want 403", route, code, body)
+		if code, body := postAs(t, sock, route, tc.wrong, letter("fake.note")); code != http.StatusForbidden || !strings.Contains(body, tc.rejection) {
+			t.Errorf("%s with wrong protocol = %d %s; want 403 %q", route, code, body, tc.rejection)
 		}
 		for kind, owner := range map[string]string{"task.question": "tasks", "budget.warn": "the core"} {
 			code, body := postAs(t, sock, route, token, letter(kind))
