@@ -129,6 +129,7 @@ func (h *storeHandover) MarkDone(table, module string) error {
 // identity, which only the host can grant.
 func (a *API) handoverAllowed(w http.ResponseWriter, table string, id plugins.Identity) bool {
 	if slices.Contains(id.LegacyTables, table) && slices.Contains(store.LegacyModuleTables[id.Name], table) &&
+		(table != "scheduler_handover" || id.TrustedModule()) &&
 		(id.Bundled || !store.StrictHandover(table)) {
 		return true
 	}

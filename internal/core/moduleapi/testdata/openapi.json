@@ -523,6 +523,53 @@
         ],
         "type": "object"
       },
+      "DisabledPeriod": {
+        "additionalProperties": false,
+        "properties": {
+          "disabled_at": {
+            "type": "string"
+          },
+          "enabled_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "disabled_at",
+          "enabled_at"
+        ],
+        "type": "object"
+      },
+      "DisabledPeriodsRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "after"
+        ],
+        "type": "object"
+      },
+      "DisabledPeriodsResult": {
+        "additionalProperties": false,
+        "properties": {
+          "periods": {
+            "items": {
+              "$ref": "#/components/schemas/DisabledPeriod"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "periods"
+        ],
+        "type": "object"
+      },
       "EnvironmentRequest": {
         "additionalProperties": false,
         "properties": {
@@ -1521,6 +1568,65 @@
           "env",
           "argv",
           "agent_dir"
+        ],
+        "type": "object"
+      },
+      "ScheduledMailRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object"
+          },
+          "incarnation": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "next_fire_at": {
+            "type": "string"
+          },
+          "notice": {
+            "type": "boolean"
+          },
+          "schedule_id": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent",
+          "incarnation",
+          "schedule_id",
+          "next_fire_at",
+          "to",
+          "kind",
+          "subject",
+          "text",
+          "notice"
+        ],
+        "type": "object"
+      },
+      "ScheduledMailResult": {
+        "additionalProperties": false,
+        "properties": {
+          "completed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "completed"
         ],
         "type": "object"
       },
@@ -6235,6 +6341,172 @@
         ],
         "summary": "Prepare a global or agent script environment",
         "x-permission": "runtime.environment"
+      }
+    },
+    "/api/module/v1/scheduler/disabled-periods": {
+      "post": {
+        "operationId": "scheduler.disabledPeriods",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisabledPeriodsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/DisabledPeriodsResult"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "result"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Typed error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Read up to 500 periods of explicit disablement after a cursor",
+        "x-permission": "scheduler.callbacks"
+      }
+    },
+    "/api/module/v1/scheduler/mail": {
+      "post": {
+        "operationId": "scheduler.mail",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduledMailRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/ScheduledMailResult"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "result"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Typed error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Deliver one scheduled letter or confirm its committed occurrence",
+        "x-permission": "scheduler.callbacks"
       }
     },
     "/api/module/v1/stores/removed": {

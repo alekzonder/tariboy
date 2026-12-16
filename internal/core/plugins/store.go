@@ -97,7 +97,10 @@ func (s *Store) upsert(w recordWriter, r Record) error {
 			enabled=excluded.enabled, state=excluded.state, health=excluded.health, bundled=excluded.bundled`,
 		r.Name, r.Version, string(types), r.ProtocolVersion, r.Exec, r.SourcePath, string(chans),
 		boolToInt(r.Enabled), installed, r.State, r.Health, boolToInt(r.Bundled), r.installationID)
-	return err
+	if err != nil {
+		return err
+	}
+	return s.setDisabled(w, r.Name, !r.Enabled)
 }
 
 func (s *Store) Get(name string) (Record, bool, error) {
@@ -136,7 +139,37 @@ func (s *Store) List() ([]Record, error) {
 }
 
 func (s *Store) SetEnabled(name string, enabled bool) error {
-	_, err := s.db.Exec(`UPDATE plugins SET enabled=? WHERE name=?`, boolToInt(enabled), name)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.Exec(`UPDATE plugins SET enabled=? WHERE name=?`, boolToInt(enabled), name)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil || n == 0 {
+		return err
+	}
+	if err := s.setDisabled(tx, name, !enabled); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// SetModulesOff runs before any modules start, including on an empty installation.
+func (s *Store) SetModulesOff(off bool) error {
+	return s.setDisabled(s.db, "", off)
+}
+
+func (s *Store) setDisabled(w recordWriter, name string, disabled bool) error {
+	now := store.FormatTime(s.clock())
+	if disabled {
+		_, err := w.Exec(`INSERT INTO module_disabled_periods(module,disabled_at) VALUES(?,?)
+ ON CONFLICT(module) WHERE enabled_at='' DO NOTHING`, name, now)
+		return err
+	}
+	_, err := w.Exec(`UPDATE module_disabled_periods SET enabled_at=? WHERE module=? AND enabled_at=''`, now, name)
 	return err
 }
 
@@ -297,6 +330,9 @@ func (s *Store) beginSupervisedRemoval(r Record) error {
 	}
 	defer tx.Rollback()
 	if err := changeSupervisedOwner(tx, "UPDATE plugins SET enabled=0 WHERE "+supervisedOwner, r); err != nil {
+		return err
+	}
+	if err := s.setDisabled(tx, r.Name, true); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`INSERT INTO plugin_tombstones(name,removed_at) VALUES(?,?)

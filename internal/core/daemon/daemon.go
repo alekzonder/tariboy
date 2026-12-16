@@ -152,6 +152,9 @@ func Run(ctx context.Context, o Options) error {
 		return err
 	}
 	pl := buildPlugins(proc, c)
+	if err := pl.store.SetModulesOff(proc.modulesOff); err != nil {
+		return fmt.Errorf("record module availability: %w", err)
+	}
 	mg := buildManager(ctx, o, proc, c, tk, px, pl)
 	// The callback API must outlive the modules and use its own listener regardless
 	// of the operator address. Each listener can report one failure.

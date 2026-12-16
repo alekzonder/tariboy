@@ -109,3 +109,31 @@ func TestRunModulesOffLeavesPluginsUntouched(t *testing.T) {
 		t.Fatalf("modules on: echo state %q, quiet marker %v; want a start attempt and a marker", state, marker)
 	}
 }
+
+func TestSchedulerModulesOffRestart(t *testing.T) {
+	t.Parallel()
+	base := t.TempDir()
+	path := paths.New(base).DB()
+	storetest.Seed(t, path)
+	var first string
+	for _, mode := range []string{"off", "off", "", ""} {
+		ctx, cancel := context.WithCancel(t.Context())
+		done := startDaemon(t, ctx, Options{BaseDir: base, runtimeDir: t.TempDir(), Listen: "unix", Modules: mode, LogLevel: "error"})
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		st, err := store.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var start, end string
+		var count int
+		err = st.DB.QueryRow("SELECT count(*),min(disabled_at),min(enabled_at) FROM module_disabled_periods WHERE module=''").Scan(&count, &start, &end)
+		st.Close()
+		if err != nil || count != 1 || start == "" || first != "" && start != first || (end == "") != (mode == "off") {
+			t.Fatal(mode, count, start, end, err)
+		}
+		first = start
+	}
+}
