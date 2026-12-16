@@ -21,7 +21,15 @@ export function useCloneAgentSource(
     }
     // The source agent is read from its own host, whichever host the
     // dialog creates on.
-    const source = await createApi(sourceTarget).agents.getAgent(cloneSource.agentName);
+    const api = createApi(sourceTarget);
+    let source = await api.agents.getAgent(cloneSource.agentName);
+    // Inspect omits membership both for independent agents and during a Groups outage.
+    if (!source.group) {
+      const { groups } = await api.groups.listGroups();
+      // The module may have recovered between the two requests.
+      if (groups.some((group) => group.members > 0))
+        source = await api.agents.getAgent(cloneSource.agentName);
+    }
     return cloneAgentDraft(source);
   }, [cloneSource]);
 

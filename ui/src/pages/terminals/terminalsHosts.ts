@@ -10,6 +10,7 @@ export interface CreateHost {
   id: string;
   label: string;
   revision: string;
+  groupError?: string;
   /** The names already used on the host. */
   agents: string[];
 }
@@ -41,6 +42,7 @@ export function buildCreateHosts(
     return {
       id,
       label: aggregate?.host.label ?? metadata?.label ?? fallbackHostLabel(id),
+      groupError: aggregate?.groupError,
       revision: [
         aggregate ? (aggregate.error ?? "reachable") : "pending",
         metadata?.state ?? "",

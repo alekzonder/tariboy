@@ -237,3 +237,17 @@ describe("TerminalsPage agent rows", () => {
     expect(screen.queryByRole("img", { name: /customer question/ })).toBeNull();
   });
 });
+
+it("keeps the agent available and explains the Groups outage", async () => {
+  vi.mocked(fetchAllAgents).mockResolvedValue([
+    {
+      host: { id: "", label: "local" },
+      agents: [agentRow({ name: "solo" })],
+      groupError: "module offline",
+    },
+  ]);
+  renderAt("/agents/local/teams/red");
+  expect(await screen.findByRole("button", { name: "Open solo" })).toBeEnabled();
+  expect(screen.getByRole("alert")).toHaveTextContent(/Groups unavailable.*module offline/);
+  expect(screen.queryByText("No members are currently assigned.")).toBeNull();
+});

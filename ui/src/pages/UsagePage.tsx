@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { usePolling } from "@/hooks/usePolling";
 import type { GroupRow, UsageReport, UsageSeriesPoint } from "@/types";
+import { errorText } from "@/lib/errors";
 import { useApi } from "@/components/apiContext";
 import { fmtTokens } from "@/lib/audit";
 import { fmtDateTime } from "@/lib/time";
@@ -12,6 +13,7 @@ type TaggedUsage = { group: string; report: UsageReport };
 
 export default function UsagePage() {
   const api = useApi();
+  const [groupError, setGroupError] = useState("");
   const [groups, setGroups] = useState<GroupRow[]>([]);
   const [selectedGroup, setSelectedGroup] = useState("");
   const selectedGroupRef = useRef(selectedGroup);
@@ -25,8 +27,11 @@ export default function UsagePage() {
   useEffect(() => {
     void api.groups
       .listGroups()
-      .then((result) => setGroups(result.groups))
-      .catch(() => setGroups([]));
+      .then((result) => {
+        setGroupError("");
+        setGroups(result.groups);
+      })
+      .catch((error) => setGroupError(errorText(error)));
   }, [api]);
   useEffect(() => {
     void refresh();
@@ -61,6 +66,11 @@ export default function UsagePage() {
         </label>
       </div>
 
+      {groupError && (
+        <p role="status" className="text-sm text-destructive">
+          Groups unavailable: {groupError}
+        </p>
+      )}
       <dl aria-label="Usage summary" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <UsageSummaryCard label="Requests" value={data ? String(data.total_requests) : "—"} />
         <UsageSummaryCard

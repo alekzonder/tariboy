@@ -224,3 +224,16 @@ it("keeps the selected group Usage snapshot when an older request resolves last"
   expect(screen.getByRole("region", { name: "Recent requests" })).toHaveTextContent("gpt-alpha");
   expect(screen.queryByText("gpt-all")).not.toBeInTheDocument();
 });
+
+it("reports unavailable groups without hiding historical usage", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string) => {
+      if (path === "/api/groups") throw new Error("module offline");
+      return Response.json({ ok: true, result: report() });
+    }),
+  );
+  render(<UsagePage />);
+  expect(await screen.findByText("gpt-all")).toBeInTheDocument();
+  expect(screen.getByText(/Groups unavailable.*module offline/)).toBeInTheDocument();
+});

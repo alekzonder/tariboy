@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { GroupRow, GroupView } from "@/types";
+import { errorText } from "@/lib/errors";
 import { useApi } from "@/components/apiContext";
 import { GroupWizard } from "@/components/GroupWizard";
 import { Button } from "@/components/ui/button";
@@ -13,7 +14,9 @@ import { useTeamImport } from "./groups/useTeamImport";
 export default function GroupsPage() {
   const [searchParams] = useSearchParams();
   const api = useApi();
+  const [groupError, setGroupError] = useState("");
   const [groups, setGroups] = useState<GroupRow[]>([]);
+  const [inspectError, setInspectError] = useState<{ name: string; message: string }>();
   const [sel, setSel] = useState<GroupView | null>(null);
   const [newName, setNewName] = useState("");
   const [newLead, setNewLead] = useState("");
@@ -25,19 +28,26 @@ export default function GroupsPage() {
     () =>
       api.groups
         .listGroups()
-        .then((r) => setGroups(r.groups))
-        .catch(() => setGroups([])),
+        .then((r) => {
+          setGroupError("");
+          setGroups(r.groups);
+        })
+        .catch((error) => setGroupError(errorText(error))),
     [api],
   );
   const inspect = useCallback(
     (name: string) =>
-      api
-        .request<GroupView>("GET", `/api/groups/${encodeURIComponent(name)}`)
+      api.groups
+        .getTeam(name)
         .then((group) => {
+          setInspectError(undefined);
           setSel(group);
           setRename(group.name);
         })
-        .catch(() => setSel(null)),
+        .catch((error) => {
+          setSel(null);
+          setInspectError({ name, message: errorText(error) });
+        }),
     [api],
   );
   const refreshSelected = (team = sel?.name) => {
@@ -59,6 +69,7 @@ export default function GroupsPage() {
       <div className="flex items-center justify-between">
         <h1 className="text-lg font-semibold">Teams</h1>
         <Button
+          disabled={!!groupError}
           size="sm"
           variant={wizard ? "secondary" : "default"}
           onClick={() => setWizard((w) => !w)}
@@ -67,36 +78,56 @@ export default function GroupsPage() {
         </Button>
       </div>
 
-      {wizard ? (
-        <GroupWizard onCreated={() => void load()} />
-      ) : (
-        <GroupCreateCard
-          api={api}
-          name={newName}
-          onNameChange={setNewName}
-          lead={newLead}
-          onLeadChange={setNewLead}
-          onCreated={() => void load()}
-        />
+      {(groupError || inspectError) && (
+        <div role="alert" className="space-y-2 text-destructive">
+          <p>
+            {groupError
+              ? `Groups unavailable: ${groupError}`
+              : `Could not load team ${inspectError?.name}: ${inspectError?.message}`}
+          </p>
+          <Button
+            variant="outline"
+            onClick={() =>
+              refreshSelected(inspectError?.name ?? sel?.name ?? requestedTeam ?? undefined)
+            }
+          >
+            Retry
+          </Button>
+        </div>
       )}
-
-      <div className="grid gap-4 md:grid-cols-2">
-        <GroupList groups={groups} onInspect={(name) => void inspect(name)} />
-        {sel && (
-          <GroupDetailCard
+      <fieldset disabled={!!groupError}>
+        {wizard ? (
+          <GroupWizard onCreated={() => void load()} />
+        ) : (
+          <GroupCreateCard
             api={api}
-            group={sel}
-            rename={rename}
-            onRenameChange={setRename}
-            assignAgent={assignAgent}
-            onAssignAgentChange={setAssignAgent}
-            onClearSelection={() => setSel(null)}
-            inspect={inspect}
-            load={load}
-            refreshSelected={() => refreshSelected()}
+            name={newName}
+            onNameChange={setNewName}
+            lead={newLead}
+            onLeadChange={setNewLead}
+            onCreated={() => void load()}
           />
         )}
-      </div>
+      </fieldset>
+      {!groupError && (
+        <div className="grid gap-4 md:grid-cols-2">
+          <GroupList groups={groups} onInspect={(name) => void inspect(name)} />
+          {sel && (
+            <GroupDetailCard
+              api={api}
+              group={sel}
+              rename={rename}
+              onRenameChange={setRename}
+              assignAgent={assignAgent}
+              onAssignAgentChange={setAssignAgent}
+              onClearSelection={() => setSel(null)}
+              inspect={inspect}
+              load={load}
+              refreshSelected={() => refreshSelected()}
+            />
+          )}
+        </div>
+      )}
       <TeamImportCard teamImport={teamImport} />
     </div>
   );

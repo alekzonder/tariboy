@@ -4,9 +4,9 @@ import {
   type AgentListResult,
   type AgentRow,
   type DaemonConfig,
-  type GroupList,
   type GroupRow,
 } from "@/lib/api";
+import { errorText } from "@/lib/errors";
 import { listDaemons, resolveDaemon } from "@/lib/daemons";
 import { hasLocalDaemon } from "@/lib/desktop";
 
@@ -15,7 +15,14 @@ export interface HostAgents {
   agents: AgentRow[];
   groups?: GroupRow[];
   sidebarOrder?: { version: 1; groups: string[]; agents: string[] };
+  groupError?: string;
   error?: string;
+}
+
+function diagnostic(error: unknown) {
+  return error instanceof ApiError && error.code
+    ? `${error.code}: ${error.message}`
+    : errorText(error) || "unreachable";
 }
 
 // fetchAllAgents fans out GET /api/agents across the local daemon (same-origin)
@@ -37,7 +44,10 @@ export async function fetchAllAgents(): Promise<HostAgents[]> {
         const api = createApi(await resolveDaemon(t.id));
         const [res, groupResult, config] = await Promise.all([
           api.request<AgentListResult>("GET", "/api/agents"),
-          api.request<GroupList>("GET", "/api/groups"),
+          api.groups
+            .listGroups()
+            .then(({ groups }) => ({ groups: groups ?? [] }))
+            .catch((error: unknown) => ({ groupError: diagnostic(error) })),
           api
             .request<DaemonConfig>("GET", "/api/daemon/config?key=sidebar_order_v1")
             .catch((): DaemonConfig => ({})),
@@ -62,15 +72,13 @@ export async function fetchAllAgents(): Promise<HostAgents[]> {
         return {
           host: t,
           agents: res.agents ?? [],
-          groups: groupResult.groups ?? [],
+          ...groupResult,
           sidebarOrder,
         };
       } catch (e) {
         // Surface the error code alongside the message (e.g. "unauthorized:
         // nope") so a degraded host is diagnosable without leaking the token.
-        const msg =
-          e instanceof ApiError && e.code ? `${e.code}: ${e.message}` : (e as Error).message;
-        return { host: t, agents: [], error: msg || "unreachable" };
+        return { host: t, agents: [], error: diagnostic(e) };
       }
     }),
   );
