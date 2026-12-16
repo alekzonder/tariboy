@@ -6,7 +6,7 @@ sidebar:
   icon: activity
 ---
 
-Every LLM call an agent or plugin makes is routed
+Every LLM call an agent or module makes is routed
 through the daemon's **in-process AI proxy** (`internal/core/aiproxy`). The proxy:
 
 - **routes** to the configured provider and model;
@@ -51,7 +51,7 @@ that request. The next accepted request clears it.
 A [task budget](/docs/tasks#task-budget) limits the AI spending of a task and
 its subtree. The proxy does not know tasks: it checks the spending limits that
 modules register in the core (`PUT ai/limits` of the
-[module API](/docs/architecture/modules#routes)), and the `tasks`
+[module API](/architecture/modules#routes)), and the `tasks`
 module registers one limit for each task with a budget. That limit is over the
 label `task_id`, its values are the keys and old keys of the task's subtree,
 its message is `budget exceeded: task KEY`, and its scope is `task:KEY`.
@@ -80,7 +80,7 @@ database error, the request is served and the proxy logs the warning
 ### The event of a refusal
 
 Each refusal writes the event `ai.limit.exhausted` to the
-[module event log](/docs/architecture/modules#event-log). Its `agent` is the
+[module event log](/architecture/modules#event-log). Its `agent` is the
 agent of the request, and its data names the module and the id of the limit,
 the label `task_id`, the value of the refused request (the task key the lease
 carried, not the key of the task with the limit), the limit and what its
@@ -141,7 +141,7 @@ The proxy enforces the **last committed set** in `tariboyd.db`. A failed
 replacement leaves the previous limits active. If only the reply was lost,
 the newly committed set already applies. An empty installation has no
 task limits until the first commit. A successful retry updates the set
-without a proxy restart. The [supervised Tasks process](/docs/architecture/modules#supervised-tasks-startup)
+without a proxy restart. The [supervised Tasks process](/architecture/modules#supervised-tasks-startup)
 requires confirmation of both replacements before accepting work.
 Disabling the module or starting with modules off preserves existing limits.
 Without a provider, new iterations have no task labels.
@@ -290,11 +290,11 @@ the bare key. If a batch fails, other batches can still supply titles.
 Untagged rows keep the label `untagged`, and iteration and model grouping
 need no title lookup.
 
-## Keys never reach plugins
+## Keys never reach modules
 
-Because the proxy is the only path to an LLM, plugins never receive the upstream
+Because the proxy is the only path to an LLM, modules never receive the upstream
 provider key: the daemon **scrubs `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` from
-plugin environments** and hands out short-lived scoped proxy tokens instead.
+module environments** and hands out short-lived scoped proxy tokens instead.
 
 ## Codex harness
 
@@ -334,12 +334,12 @@ than selecting OpenAI from the model name.
 
 Supported transports are `@ai-sdk/openai`, `@ai-sdk/openai-compatible`, and
 `@ai-sdk/anthropic` with API-key authentication. Missing proxy service, failed
-probes, unresolved models, external OpenCode plugins, OAuth credentials, model
+probes, unresolved models, external OpenCode extensions, OAuth credentials, model
 transport overrides, and incompatible transports fail preparation. Inline
 `OPENCODE_CONFIG_CONTENT` must be a JSON object; JSONC configuration files
 remain supported by OpenCode. No direct-provider fallback is installed. After
 the probes pass, Tariboy can add its own
-[instant mail plugin](/docs/reference/mail#harness-support) to the overlay.
+[instant mail extension](/docs/reference/mail#harness-support) to the overlay.
 The probes never see it, and it does not change the provider addresses.
 
 Requests use the ordinary usage, budget, attribution, and full transcript path.

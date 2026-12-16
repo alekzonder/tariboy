@@ -41,8 +41,8 @@ documents that own the behavior in scope.
 | React UI and frontend behavior | `docs/docs/architecture/web-ui.mdx` |
 | Desktop native host, SSH, Keychain, tunnels, packaging | `docs/docs/remote-hosts.mdx`, `docs/docs/security-controls.mdx`, `docs/docs/development.mdx` |
 | Images and groups | `docs/docs/images/index.mdx`, `docs/docs/images-and-groups/index.mdx` |
-| Plugins and agent tools | `docs/docs/plugins/index.mdx`, `docs/docs/binaries/index.mdx` |
-| Modules and the module API | `docs/docs/architecture/modules.mdx`, `docs/docs/plugins/index.mdx` |
+| Modules and agent tools | `docs/docs/modules/index.mdx`, `docs/docs/binaries/index.mdx` |
+| Modules and the module API | `docs/docs/architecture/modules.mdx`, `docs/docs/modules/index.mdx` |
 | Release, support, diagnostics | `docs/docs/support.mdx`, `docs/docs/security-controls.mdx`, `docs/internal-alpha-release-runbook.md` |
 | HTTP commands, response types, OpenAPI, generated UI types | `docs/docs/architecture/index.mdx` (Command registry), `docs/docs/architecture/web-ui.mdx` (API layer, API types) |
 | Designer stories, mockups, fixtures, handoff | `docs/docs/architecture/web-ui.mdx` (Designer workflow in Storybook) |
@@ -153,7 +153,7 @@ terminal change requires the loop/shim, Web UI, and Desktop documentation.
 
 The HTTP API is described by an OpenAPI spec that the command registry derives
 from Go types. The rules below keep the Go code, the committed spec, and the UI
-types in step. See "Go control plane and plugins" in `docs/docs/development.mdx`
+types in step. See "Go control plane and modules" in `docs/docs/development.mdx`
 for the full workflow and an end-to-end example.
 
 - Every HTTP command in `internal/core/commands` returns a named struct, or a slice

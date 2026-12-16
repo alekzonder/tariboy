@@ -24,7 +24,7 @@ locally or on remote hosts, from one desktop app.
 
 ### 1. Image — define how an agent works
 
-Package plugins, Agent Skills, and an ordered prompt template into a reusable
+Package capabilities, Agent Skills, and an ordered prompt template into a reusable
 image. Build from a directory containing `Tariboyfile.yaml`, inspect exactly
 what the agent will receive, and export runnable images to another host.
 
@@ -126,11 +126,11 @@ manages image and workflow sources, automatic builds, runnable image transfers
 and the `image-creator` tool. `tariboy-module-compose` handles team imports,
 exports and first-run setup. `tariboy-module-scheduler` manages scheduled
 mail and calendar-based iterations. `tariboy-module-groups` manages
-membership, leads and shared files. `tariboy-plugin-telegram` bridges Telegram
+membership, leads and shared files. `tariboy-module-telegram` bridges Telegram
 forum topics and agent mail through the private module API.
 `make build-core` builds the four core programs.
 The core can build from a directory and run published images on its own.
-`tariboyd --modules=off` skips all plugins and modules. See
+`tariboyd --modules=off` skips all modules. See
 [Core and modules](https://alekzonder.github.io/tariboy/architecture/modules).
 
 For native Desktop packages, follow the
@@ -143,12 +143,12 @@ advanced operations, including `tariboy tasks` for Native Tasks.
 | I want to… | Read |
 | --- | --- |
 | Run my first agent | [Quickstart](https://alekzonder.github.io/tariboy/quickstart) |
-| Package prompts, skills, and plugins | [Images](https://alekzonder.github.io/tariboy/images) |
+| Package prompts, skills, and capabilities | [Images](https://alekzonder.github.io/tariboy/images) |
 | Run work autonomously | [Autopilot](https://alekzonder.github.io/tariboy/autopilot) |
 | Coordinate a team | [Images & groups](https://alekzonder.github.io/tariboy/images-and-groups) |
 | Delegate and track work | [Tasks](https://alekzonder.github.io/tariboy/tasks) and [Task workflows](https://alekzonder.github.io/tariboy/task-workflows) |
 | Connect a remote host | [Remote hosts](https://alekzonder.github.io/tariboy/remote-hosts) |
-| Extend agent capabilities | [Plugins](https://alekzonder.github.io/tariboy/plugins) |
+| Extend agent capabilities | [Modules](https://alekzonder.github.io/tariboy/modules) |
 | Understand the control plane | [Architecture](https://alekzonder.github.io/tariboy/architecture) and [Binaries](https://alekzonder.github.io/tariboy/binaries) |
 | Set limits or troubleshoot | [Security & controls](https://alekzonder.github.io/tariboy/security-controls) and [Support](https://alekzonder.github.io/tariboy/support) |
 
@@ -174,10 +174,11 @@ HTTP listeners bind loopback; remote access uses system OpenSSH forwarding and
 the user's host verification. Pause prevents new autonomous iterations;
 Kill stops current work. Quitting the app leaves daemons running.
 
-Use a fresh installation with an empty data directory on each host for
-the first start with Groups. Keep the previous installation and its data
-separate. Groups does not import earlier memberships or shared files.
-Reuse the new directory on restart.
+**This release requires a clean installation.** Start each host with a new,
+empty base directory. Keep earlier installations and their data separate.
+The daemon refuses an incompatible database before schema changes or cleanup.
+There is no in-place conversion. Rebuild earlier modules and images from
+source for the current contracts as needed. Reuse the new directory on restart.
 
 Read [Security & controls](https://alekzonder.github.io/tariboy/security-controls) before onboarding
 others, and use the [Support guide](https://alekzonder.github.io/tariboy/support) for diagnostics.

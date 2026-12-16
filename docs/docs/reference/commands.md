@@ -34,7 +34,7 @@ Tariboy provides these command surfaces.
    use the agent socket when `TARIBOY_TOOLS_SOCKET` is nonempty and the
    operator API otherwise. Only an agent with the `assessments` capability
    can run `tariboy assessment add --file PATH`. See
-   [Assessments](/plugins/built-in/assessments).
+   [Assessments](/modules/built-in/assessments).
 
 ## Operator commands
 

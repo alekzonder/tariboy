@@ -47,7 +47,7 @@ task_queues:
       customers: [dev-lead]
     workflow: development
     triggers:
-      - pattern: plugin:telegram
+      - pattern: module:telegram
         correlation_key: chat_id
         action: create_task
     env:
@@ -64,7 +64,7 @@ agents:
     image: developer:latest
     group: dev
     harness: {type: claude, model: opus, effort: high, interactive: false}
-    plugins: [loop, mail, tasks]
+    capabilities: [loop, mail, tasks]
     env_mode: merge
     env: {LOG_LEVEL: info}
     secrets:
@@ -164,7 +164,7 @@ The key is the queue prefix.
 | `responsible_agent` | Agent name | Keep the live value | `queue bindings` | Must be a key of `agents`. |
 | `pools` | Map of pool name to agent names | None | `queue bindings` | Each agent must be a key of `agents`. |
 | `workflow` | `NAME`, `NAME:TAG`, `STORE/NAME` or `STORE/NAME:TAG` | No binding | `queue bindings` | In version 2, `NAME` is a key of `workflows`. See [Queue workflows](/docs/binaries/compose#queue-workflows). |
-| `triggers[].pattern` | Sender | Required | `queue bindings` | For example `plugin:telegram` or `plugin:*`. |
+| `triggers[].pattern` | Sender | Required | `queue bindings` | For example `module:telegram` or `module:*`. |
 | `triggers[].correlation_key` | Text | None | `queue bindings` | |
 | `triggers[].action` | `create_task` | `create_task` | `queue bindings` | |
 | `env` | Map of key to text | None | `queues`, and `queue bindings` for `CUSTOMER_AGENT_POOL` | See the key rules below. |
@@ -186,7 +186,7 @@ value.
 | `harness.type` | `claude`, `codex`, `opencode`, `cursor` | The daemon default | `agents`, restart in `start` | |
 | `harness.model`, `harness.effort` | Text | Keep the live value | `agents` | An empty value keeps the live value. |
 | `harness.interactive` | Boolean | `false` | `agents` | Set only when the file has a `harness` block. |
-| `plugins` | Plugin names | The plugins of the image | `agents` | The exact list. Compared as a set. |
+| `capabilities` | Capability names | The capabilities of the image | `agents` | The exact list. Compared as a set. |
 | `env` | Map of key to text | None | `agents` | |
 | `env_mode` | `merge` or `replace` | `merge` | `agents` | `replace` removes every key that the file does not declare. |
 | `secrets.KEY.from_env` | Variable name | Required | `agents` | The key rules of queue secrets. A key cannot be in `env` too. |

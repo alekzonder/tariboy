@@ -8,7 +8,7 @@ sidebar:
 
 `mail` connects an agent to its mailbox. It is a historical core capability,
 named `messages` before the mailbox; schema-v2 images must declare it
-explicitly. The image contract still accepts the plugin `messages` with its
+explicitly. The image contract still accepts the capability `messages` with its
 `messages` skill as an alias of `mail`, so images built before the mailbox keep
 provisioning and keep rendering their letters.
 
@@ -37,7 +37,7 @@ deadline, the agent receives a `deadline` notice from `system:schedule`.
 ## Prompt integration
 
 ```yaml Tariboyfile.yaml
-plugins:
+capabilities:
   - name: mail
 skills:
   - dir: ../../skills/mail
@@ -63,5 +63,5 @@ in any case.
 
 ## Related reference
 
-- [Mailbox architecture](/docs/architecture/messaging)
-- [Mail reference](/docs/reference/mail)
+- [Mailbox architecture](/architecture/messaging)
+- [Mail reference](/reference/mail)

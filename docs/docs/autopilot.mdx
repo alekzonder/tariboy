@@ -47,7 +47,7 @@ Start with:
 - a soft timeout that fits normal work;
 - a hard timeout that bounds the worst case;
 - a low cost budget;
-- no external plugins sending mail until the timer path is understood.
+- no external modules sending mail until the timer path is understood.
 
 Set the interval and soft timeout in minutes under **Settings → Autopilot**.
 **Also every** sets a timer interval. **Stop a run after** sets the soft
@@ -90,7 +90,7 @@ open for redelivery.
 
 ## Event-driven progression
 
-Mail is the layer behind message triggers. It lets agents, plugins, schedules
+Mail is the layer behind message triggers. It lets agents, modules, schedules
 and scripts wake work without polling. Begin with one sender writing to one
 agent, then add groups after the single-agent letter lifecycle is understood.
 

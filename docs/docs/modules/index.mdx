@@ -1,33 +1,35 @@
 ---
-title: Plugins
-description: Understand Tariboy's built-in capabilities and instructions and its separately installed external plugin processes.
+title: Modules
+description: Understand Tariboy's built-in capabilities and instructions and its separately installed external module processes.
 sidebar:
   label: Overview
   icon: plug
 ---
 
-Tariboy uses the word **plugin** for two related but operationally different
-extension mechanisms. An image may name either kind, but their installation,
-execution, and prompt behavior are not the same.
+An image declares **capabilities** by name. The core provides some directly,
+such as `context`. A **module** is a program the daemon installs and supervises.
+One module can provide several capabilities. For example, the Tasks module
+provides both `tasks` and `goal`.
 
 <CardGroup cols={2}>
-  <Card title="Built-in plugins" href="/docs/plugins/built-in" icon="package-check">
-    Core capabilities such as context and messages, instruction-only plugins
+  <Card title="Built-in capabilities" href="/modules/built-in" icon="package-check">
+    Core capabilities such as context and messages, instruction-only entries
     such as workdir, and capabilities provided by Tasks, Scripts, Assessments and Stores.
   </Card>
-  <Card title="External plugins" href="#external-plugins" icon="unplug">
-    Bundles that the daemon installs and supervises as subprocesses, modules
-    included.
+  <Card title="External modules" href="#external-modules" icon="unplug">
+    Bundles that the daemon installs and supervises as subprocesses.
   </Card>
 </CardGroup>
 
-## Plugins and modules
+## Module protocols
 
-A **module** declares in `module.json` that it uses
-`protocol_version: 2`. It uses the same plugin host, install directory,
-`tariboy module …` commands and state as protocol 1, and it can also
-add operator commands and routes, agent tool routes and agent programs, keep
-its own database, and call the daemon's module API. **Core modules** ship with Tariboy
+Both protocols share the module host, versioned packages, management commands
+(`tariboy module …`) and state. Protocol 1 supports mail sources and sinks.
+A module with `protocol_version: 2` in `module.json` can also declare operator
+commands, agent routes and services, keep its own database and call the
+module API with the permissions its manifest requests.
+
+**Core modules** ship with Tariboy
 beside `tariboyd`. The daemon installs and supervises them by default.
 `scripts` provides agent scripts. `tasks` provides Native Tasks, Goal
 and workflows. `assessments` stores assessments and computes metrics.
@@ -36,25 +38,19 @@ and workflows. `assessments` stores assessments and computes metrics.
 and calendar-based iterations. `groups` manages membership, leads and shared
 directories. `telegram` connects forum topics and agent mail.
 Every other module is an **external module**.
-See [Core and modules](/docs/architecture/modules) for the protocol 2 contract
+See [Core and modules](/architecture/modules) for the protocol 2 contract
 and for operating modules.
 
-## Choose the right model
+## Image capabilities
 
-| Property | Built-in plugin | External plugin |
-| --- | --- | --- |
-| Implementation | Daemon, core module, bundled shim, or prompt instruction | Separately distributed executable |
-| Installation | Ships with Tariboy | `tariboy module install <directory>` |
-| Runtime process | One supervised process for each active core module | One supervised process per active plugin name |
-| Image declaration | `plugins: [{name: context}]` | The installed plugin name |
-| Version selection | Tariboy release | Active installed version; images select by name |
-| Prompt injection in schema v2 | Never implicit | Never implicit |
-| Agent Skill packaging | Only when explicitly listed under image `skills` | Only when an explicit image skill directory resolves into the plugin tree |
+Use `capabilities: [{name: context}]` in `Tariboyfile.yaml` to enable context.
+For an external capability the providing module must be installed and enabled.
+Module installation alone does not register a Store, build images or install
+skills. Use the [image build workflow](/images) for those assets.
 
-Schema-v2 images receive exactly the plugin names they declare. Most built-ins
-enable a capability; `workdir` is instruction-only. Neither class inserts
-instructions into the prompt. List every static instruction and runtime marker
-under the image's ordered `prompts` template. See [Images](/docs/images) for the
+Schema-v2 images receive exactly the capabilities they declare.
+Even instruction-only entries like `workdir` add no text to the prompt. List every static instruction and runtime marker
+under the image's ordered `prompts` template. See [Images](/images) for the
 complete manifest contract.
 
 ### Capabilities of an existing agent
@@ -69,52 +65,51 @@ initial list. Use the command below to narrow it before starting the agent.
 `tariboy agent capabilities NAME --value loop,mail` replaces it (HTTP
 `POST /api/agents/{name}/capabilities` with `value` as a comma list or a string
 array). The new list applies from the next iteration. A running iteration
-keeps its plugins and is not interrupted.
+keeps its capabilities and is not interrupted.
 
-A schema-v2 image carries the skills of its plugins, so the list can only hold
-plugins of the agent's active image. You can remove plugins of the image and
-add them back, but you cannot add a plugin that the image does not have. An
-unknown or repeated name returns `bad_plugins` (HTTP 400). A known plugin that
-is not in the image returns `plugin_not_in_image` (HTTP 400). To add a plugin,
+For schema v2, you can remove and restore capabilities within the set declared
+by the active image. An
+unknown or repeated name returns `bad_capabilities` (HTTP 400). A known capability that
+is not in the image returns `capability_not_in_image` (HTTP 400). To add a capability,
 build an image with it and select that image with `tariboy agent image set`.
 For a schema-v1 image, the list joins the core capabilities.
 
-A new image replaces the list with the plugins of that image. This occurs
+A new image replaces the list with the capabilities of that image. This occurs
 after `agent image set` and also after a rebuild of the agent's image ref.
 Run `agent capabilities` again after the new image is active if you need a smaller
 list. To start with no capabilities, send `{"value":[]}` to the update endpoint
 after creation and before starting. An agent without `loop` has no
 `i-am-done` and cannot finish an iteration itself.
 
-Prompt assets and Agent Skills are separate declarations. A plugin directory
-such as `$PLUGINS/jira/2.5.0/skills/triage` becomes a packaged Agent Skill only
+Prompt assets and Agent Skills are separate declarations. A module directory
+such as `$MODULES/jira/2.5.0/skills/triage` becomes a packaged Agent Skill only
 when an image lists it under `skills: [{dir: ...}]`; placing content under a
-plugin's own skills directory does not opt it in automatically. At runtime Tariboy
-uses a generated local plugin for Claude Code, a bounded prompt catalog for
+module's own skills directory does not opt it in automatically. At runtime Tariboy
+uses a generated local extension for Claude Code, a bounded prompt catalog for
 Codex CLI, and an isolated config overlay for OpenCode. These integrations are
 additive to each harness's normal global and CWD discovery. Native duplicate
 precedence remains harness-owned; the Codex image entry points to its exact
 absolute `SKILL.md` path rather than replacing a native entry.
 
-## External plugins
+## External modules
 
-An external plugin is a subprocess the daemon spawns and supervises. It binds
+An external module is a subprocess the daemon spawns and supervises. It binds
 an AF_UNIX socket, prints a one-line JSON handshake, then serves `/health` and
 its type-specific HTTP endpoints.
 
-### Plugin types
+### Protocol 1 types
 
-Types are defined in `internal/core/plugins`:
+Types are defined in `internal/core/modulehost`:
 
-- **`mail-source`** sends letters through `POST /api/plugin/mail`.
+- **`mail-source`** sends letters through `POST /api/module/mail`.
 - **`mail-sink`** receives the letters addressed to it at `POST /deliver`.
 - **`tool`** and **`harness`** are accepted in a manifest, but the daemon
   connects nothing to them yet.
 
 ### Mail
 
-A plugin takes part in the [mailbox](/docs/architecture/messaging) as the
-principal `plugin:<name>`. Its manifest declares what it does with mail, and
+A protocol 1 module takes part in the [mailbox](/architecture/messaging) as the
+principal `module:<name>`. Its manifest declares what it does with mail, and
 each flag needs its type:
 
 ```json
@@ -124,35 +119,39 @@ each flag needs its type:
 }
 ```
 
-- **Inbound.** `POST /api/plugin/mail` with `{to, subject, text, kind, data,
-  notice, idempotency_key}`, authenticated by the plugin token
-  (`Authorization: Bearer …` or `X-Plugin-Token`), sends a letter from
-  `plugin:<name>`; it is a request unless `notice` is set. The response holds
+- **Inbound.** `POST /api/module/mail` with `{to, subject, text, kind, data,
+  notice, idempotency_key}`, authenticated by the module token
+  (`Authorization: Bearer …` or `X-Module-Token`), sends a letter from
+  `module:<name>`; it is a request unless `notice` is set. The response holds
   the letters written. A repeated `idempotency_key` returns the existing letter
   and writes nothing. When the recipient agent's inbox is at its
   `messages_max_queue` cap, the letter is stored dead with reason
-  `queue_limit` and the route answers `409 inbox_full`, so the plugin can tell
-  its user. A plugin without `mail.send` gets `403 forbidden`, and so does a
+  `queue_limit` and the route answers `409 inbox_full`, so the module can tell
+  its user. A module without `mail.send` gets `403 forbidden`, and so does a
   letter whose `kind` a module or the core owns (see
-  [Letter kinds](/docs/architecture/modules#letter-kinds)).
-- **Outbound.** The plugin host drains the inbox of `plugin:<name>`: it calls
-  the plugin's `POST /deliver` with `{letter}` for each open letter and closes
+  [Letter kinds](/architecture/modules#letter-kinds)).
+- **Outbound.** The module host drains the inbox of `module:<name>`: it calls
+  the module's `POST /deliver` with `{letter}` for each open letter and closes
   the letter with `close_note = delivered` when the call succeeds. A failed
   delivery stays open, is retried, and is dead-lettered after five attempts.
   The host wakes the drainer after a committed send; a 5-second fallback timer
-  retries failed deliveries. A plugin receives only letters addressed to it, so
+  retries failed deliveries. A module receives only letters addressed to it, so
   it never sees its own letters.
 
-There are no subscriptions, matchers or watches: a plugin that wants an agent
-to receive something sends it a letter. An operator queue trigger can turn a
-plugin event into a new task without giving the plugin authority over any
-existing task: the plugin sends a letter to `queue:<prefix>`, which is matched
+Protocol 2 modules send through `POST /api/module/v1/mail/send` with
+`mail.send`. Each send route rejects tokens from the other protocol. See
+[Module API](/architecture/modules#module-api) for permissions and sender rules.
+
+A module can send a letter directly to an agent. An operator queue trigger can turn a
+module event into a new task without giving the module authority over any
+existing task: the module sends a letter to `queue:<prefix>`, which is matched
 once and creates an ordinary Native Task. See [Task
-workflows](/docs/task-workflows#queue-triggers).
+workflows](/task-workflows#queue-triggers).
 
 ### Installation and versioning
 
-Install an external bundle from a daemon-accessible directory:
+Install from a daemon-accessible directory containing a readable regular
+`module.json` and the executable. The host rejects a symlinked manifest.
 
 ```bash
 tariboy module install ./my-module
@@ -160,50 +159,50 @@ tariboy module ls
 tariboy module inspect my-module
 ```
 
-Third-party external plugins are optional and installed separately. A
-first-party plugin may instead ship as a sibling Tariboy executable; the daemon
+Third-party external modules are optional and installed separately. A
+first-party module may instead ship as a sibling Tariboy executable; the daemon
 ensures its reserved manifest at startup through the same supervised-process
 and versioned-directory path. Immutable versions live side by side under
-`$PLUGINS/<name>/<version>`. Exactly one
-version is active and one process is supervised per plugin name. Reinstalling
+`<base-dir>/modules/<name>/<version>`. Exactly one
+version is active and one process is supervised per module name. Reinstalling
 identical bytes is idempotent; different bytes at an existing name/version are
 rejected.
 
 | Command | Effect |
 | --- | --- |
-| `tariboy module disable NAME` | Stops the module, keeps its files and data, and writes the marker `$PLUGINS/<name>/disabled`. The state survives a daemon restart. |
+| `tariboy module disable NAME` | Stops the module, keeps its files and data, and writes the marker `<base-dir>/modules/<name>/disabled`. The state survives a daemon restart. |
 | `tariboy module enable NAME` | Removes the marker and starts the module. |
 | `tariboy module restart NAME` | Stops and starts the module in place. |
-| `tariboy module rm NAME` | Stops the module and deletes `$PLUGINS/<name>/`, its working directory included. |
-| `tariboy module logs NAME` | Shows `$PLUGINS/<name>/logs/plugin.log`. |
+| `tariboy module rm NAME` | Stops the module and deletes `<base-dir>/modules/<name>/`, its working directory included. |
+| `tariboy module logs NAME` | Shows `<base-dir>/modules/<name>/logs/module.log`. |
 
 `module rm tasks` deletes the private database. It requires `--force`
 while the supervisor is active, including during startup and restart
 attempts. Use `module disable tasks` to preserve the database.
-Read the [removal and retry rules](/docs/architecture/modules#install-enable-disable-and-remove)
+Read the [removal and retry rules](/architecture/modules#install-enable-disable-and-remove)
 before removing it.
 
 `disable`, `restart` and `rm` wait up to 15 seconds for the process to stop. A
-bundled plugin that the operator disabled stays disabled across daemon starts,
-the Telegram plugin included: a newer bundled version is installed, but it does
+bundled module that the operator disabled stays disabled across daemon starts,
+the Telegram module included: a newer bundled version is installed, but it does
 not start.
 
-Plugins run in their own sessions, so a daemon that was killed leaves them
-running. Before a plugin starts, the daemon stops a process that still listens
-on the plugin's socket when it can prove the process is that plugin's own: it
+Modules run in their own sessions, so a daemon that was killed leaves them
+running. Before a module starts, the daemon stops a process that still listens
+on the module's socket when it can prove the process is that module's own: it
 has the daemon's user id, this daemon did not start it, and its executable or
-working directory lies under `$PLUGINS/<name>/`. Any other process is left
+working directory lies under `<base-dir>/modules/<name>/`. Any other process is left
 alone with a warning in the daemon log. See [Leftover
-processes](/docs/architecture/modules#leftover-processes-from-an-earlier-daemon).
+processes](/architecture/modules#leftover-processes-from-an-earlier-daemon).
 
-`tariboyd --modules=off` or `TARIBOY_MODULES=off` starts no plugin process at
-all, protocol 1 plugins included. See [Core-only
-mode](/docs/architecture/modules#core-only-mode).
+`tariboyd --modules=off` or `TARIBOY_MODULES=off` starts no module process at
+all, protocol 1 modules included. See [Core-only
+mode](/architecture/modules#core-only-mode).
 
 An image selects an external capability by name, not by installed version.
-Activating another installed version therefore changes what future launches of
-that named plugin run without changing the image manifest. Keep any static
-guidance explicit in the image template, normally with a `$PLUGINS/...` prompt
+Activating another version changes which executable provides that capability
+without changing the image manifest. Keep any static
+guidance explicit in the image template, normally with a `$MODULES/...` prompt
 path.
 
 ### Operator CLI and settings contributions
@@ -219,17 +218,21 @@ accepted as token values in argv.
 
 Settings descriptors use only Tariboy's built-in string, password,
 integer-list, status, and action controls. Desktop renders them under the
-route-selected host's **Settings → Integrations** page, one tab for each plugin. Passwords are
-write-only. A plugin cannot inject JavaScript, HTML, CSS, React components,
+selected host's **Settings → Integrations** page, one tab per descriptor. Passwords are
+write-only. A module cannot inject JavaScript, HTML, CSS, React components,
 routes, or assets into the CLI or Desktop process. The daemon validates command
 names, field types, required values, action fields, and namespace ownership
-before forwarding an action to the supervised plugin.
+before forwarding an action to the supervised module.
 
-## Bundled Telegram plugin
+Use **Settings → Integrations → Installed modules** to manage installations.
+[Declarative screens](/architecture/modules#module-screens) appear under
+**Modules**, in an agent workspace or under **Settings → Modules**.
 
-`tariboy-plugin-telegram` is installed and enabled automatically beside each
-packaged daemon. The program uses protocol 2 and keeps its plugin commands,
-settings and mail address. It uses the [private module API](/docs/architecture/modules#telegram-commands)
+## Bundled Telegram module
+
+`tariboy-module-telegram` is installed and enabled automatically beside each
+packaged daemon. The program uses protocol 2 and keeps its module commands,
+settings and mail address. It uses the [private module API](/architecture/modules#telegram-commands)
 for commands and mail. The operator must first create a Telegram supergroup, enable
 topics, add the bot, and give the bot permission to manage topics. Bots cannot
 create a group, enable forum mode, or grant administrator rights, and Tariboy
@@ -295,15 +298,15 @@ agent implied:
 `/help` prints the complete list for its topic. `/agent set` permits only
 alias, image, harness, model, effort, working directory, interactive mode, and
 loop interval, timeout, and policy settings; it cannot set environment variables or secrets. Ordinary
-text in a live agent topic is sent as a letter from `plugin:telegram` to the
+text in a live agent topic is sent as a letter from `module:telegram` to the
 mapped agent, a request whose subject is the first line of the text, cut to
 60 characters. Its
 Telegram update is marked read only after the daemon has stored the letter.
-When the agent's inbox is full, the plugin answers in the topic that the
+When the agent's inbox is full, the module answers in the topic that the
 message was not delivered. The agent answers with `tmail reply`, which
-addresses `plugin:telegram`, and the plugin's `/deliver` posts each letter
+addresses `module:telegram`, and the module's `/deliver` posts each letter
 from `agent:<a>` to that agent's topic. An agent writes to the customer's
-Telegram unprompted with `tmail send --to plugin:telegram`. A message
+Telegram unprompted with `tmail send --to module:telegram`. A message
 without text uses its caption; one with neither, such as a sticker or an
 uncaptioned photo, is dropped. Media files themselves are not delivered.
 
@@ -323,13 +326,13 @@ topics, reactions, edits, and webhooks are not supported.
 
 ## Related reference
 
-- [Built-in plugins](/docs/plugins/built-in) lists every built-in
+- [Built-in capabilities](/modules/built-in) lists every built-in
   capability and its command surface.
-- [Core and modules](/docs/architecture/modules) defines protocol 2 modules,
+- [Core and modules](/architecture/modules) defines protocol 2 modules,
   the module API and the core modules.
-- [Agent capability scripts](/docs/binaries/agent-tools) explains skill-local
+- [Agent capability scripts](/binaries/agent-tools) explains skill-local
   launchers and the `tasks` compatibility shim used inside an agent.
-- [Mail](/docs/reference/mail) defines letters, `tmail`, the mail routes,
+- [Mail](/reference/mail) defines letters, `tmail`, the mail routes,
   schedules, and script results.
-- [Command reference](/docs/reference/commands) lists operator and agent
+- [Command reference](/reference/commands) lists operator and agent
   commands.

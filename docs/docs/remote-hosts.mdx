@@ -140,11 +140,12 @@ keys, `known_hosts`, and organization authentication. Tariboy never adds
 
 ## Install and update behavior
 
-Use a fresh installation with an empty data directory on each host for
-the first start with Groups. Keep the previous installation and its data
-separate. Groups does not import earlier memberships or shared files.
-Reuse the new directory on restart. The installer manages programs and
-links only. Do not use an in-place update to introduce Groups.
+**This release requires a clean installation.** Start each host with a new,
+empty base directory. Keep earlier installations and their data separate.
+The daemon refuses an incompatible database before schema changes or cleanup.
+There is no in-place conversion. Rebuild earlier modules and images from
+source for the current contracts as needed. Reuse the new directory on restart. The installer manages programs and
+links only. Do not use an in-place update across this compatibility boundary.
 
 **Update Tariboy** on a Linux host whose CLI supports `tariboy update
 --cleanup` runs on the server: Desktop runs
@@ -188,7 +189,7 @@ does not change. Desktop does not fall back to an upload.
 The archive holds fifteen programs (`tariboyd`, `tariboy`, `tariboy-tasks`,
 `tariboy-module-tasks`, `tariboy-mail`, `tariboy-scripts`,
 `tariboy-module-scripts`, `tariboy-module-assessments`, `tariboy-module-stores`,
-`tariboy-module-compose`, `tariboy-module-scheduler`, `tariboy-module-groups`, `tariboy-shim`, `tariboy-plugin-telegram` and
+`tariboy-module-compose`, `tariboy-module-scheduler`, `tariboy-module-groups`, `tariboy-shim`, `tariboy-module-telegram` and
 the standalone [`tbox`](/docs/binaries/tbox)), a version marker, checksums
 and a copy of the installer. All eight modules and their clients live beside
 the daemon. The six links in `~/.local/bin` are `tariboyd`, `tariboy`,
@@ -205,16 +206,14 @@ fails. It checks a staged version again on activation.
 
 Desktop verifies the daemon version after restart. If activation fails before
 Desktop requests a restart, it can still restore the previous program layout.
-Once a restart may have begun, even a failed status check can follow a
-successful data migration. Desktop then requires the full payload for automatic
+Once a restart may have begun, Desktop requires the full payload for automatic
 recovery and skips the restart if it cannot verify and activate that release.
 
 Explicit rollback to a different release can restore a layout that predates
 a program. It requires the expected active version to match under the lock. For example,
 returning to a release without the mail client removes both `tariboy-mail`
 and `tmail` links. Rollback restores the program layout only. Never use an
-older release against migrated data. To return to a release without Scheduler,
-restore the matching pre-upgrade backup before starting the older daemon.
+older release against this installation’s data.
 
 An update refuses to replace unrelated regular files in `~/.local/bin`.
 Choosing **Update Tariboy** authorizes the version switch and daemon restart;

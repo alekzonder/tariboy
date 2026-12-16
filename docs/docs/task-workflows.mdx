@@ -1196,7 +1196,7 @@ are operator-only. In the app, the **Sources** tab of a bound queue in the queue
 settings shows the same list, with a **Log** button on each run and
 **Refresh** on the open log of a running run.
 
-Sources poll; for events pushed by a plugin, use a
+Sources poll; for events pushed by a module, use a
 [queue trigger](#queue-triggers).
 
 ## Operator move, retry, and cancel
@@ -1718,7 +1718,7 @@ actions `advance`, `request_get`, `artifact_set`, `artifact_ls`,
 
 ## Stored state
 
-Tasks keeps the following tables in `<base-dir>/plugins/tasks/workdir/tasks.db`.
+Tasks keeps the following tables in `<base-dir>/modules/tasks/workdir/tasks.db`.
 The [nightly Tasks snapshot](/docs/architecture/state-model#nightly-backup-and-data-retention)
 contains the rows. Run directories and workflow images remain separate.
 
@@ -1887,7 +1887,7 @@ an argument, a file, or a message.
 Version `0.1.0`. One pool status, `research`, owned by the pool `researchers`,
 with the outcome `reported` to `done`. It needs the artifact `report`, the
 research report as Markdown, and has no scripts and no secrets. The status
-allows 6 idle iterations. It runs on any image with the `tasks` plugin, such as
+allows 6 idle iterations. It runs on any image with the `tasks` capability, such as
 `tariboy/basic`.
 
 ## Agent pools
@@ -1905,7 +1905,7 @@ refused with `workflow_pool_empty`.
 Membership prevents agent removal, purge and replacement by `restore --force`.
 The core keeps that protection even with Tasks disabled or modules off.
 Remove the agent from every pool first. If Tasks was unavailable, wait for
-[pool reconciliation](/docs/architecture/modules#private-tasks-pool-recovery).
+[pool reconciliation](/architecture/modules#private-tasks-pool-recovery).
 
 ```bash
 tariboy tasks queue pool set DEV developers --agents dev-1,dev-2 --revision 0 --idempotency-key pool-1
@@ -1925,7 +1925,7 @@ queue, and open its **Pools** tab.
 ## Queue triggers
 
 A queue trigger creates a task in its queue for each matching letter to the
-queue. A plugin that wants a workflow event to create a task sends a
+queue. A module that wants a workflow event to create a task sends a
 [letter](/docs/architecture/messaging#queue-triggers) to `queue:<prefix>`, for
 example `queue:DEV`. Each queue is a mail address of the tasks module, so such
 a letter is stored closed, because nothing reads a queue's inbox, and the core
@@ -1934,14 +1934,14 @@ the queue's workflow like any other new task; otherwise it is a flexible task.
 
 A trigger of queue `<prefix>` fires for a letter whose recipient is
 `queue:<prefix>` and whose sender matches the trigger's `pattern`. The pattern
-is a sender glob: one principal such as `plugin:telegram`, or every principal
-of a kind such as `plugin:*`. Only the `agent`, `user`, `plugin`, and `system`
+is a sender glob: one principal such as `module:telegram`, or every principal
+of a kind such as `module:*`. Only the `agent`, `user`, `module`, and `system`
 prefixes are accepted; any other pattern is refused with
 `invalid_sender_pattern`. The only action is `create_task`. An optional
 correlation key must equal the letter's `data.correlation_key` exactly. The
 task title is the letter's subject, or its body when the subject is empty; the
 description carries the letter id, sender, kind, correlation key, body and
-`data`. A letter to an agent never fires a trigger: a plugin that wants both
+`data`. A letter to an agent never fires a trigger: a module that wants both
 sends two letters.
 
 ```bash
@@ -1962,7 +1962,7 @@ Deleting a trigger does not remove tasks it already created.
 ```bash
 curl -H 'Content-Type: application/json' -X POST \
   http://127.0.0.1:9990/api/task-queues/DEV/workflow-triggers \
-  -d '{"pattern":"plugin:incidents","correlation_key":"prod","action":"create_task"}'
+  -d '{"pattern":"module:incidents","correlation_key":"prod","action":"create_task"}'
 ```
 
 A token-protected listener also requires its normal `Authorization: Bearer ...`

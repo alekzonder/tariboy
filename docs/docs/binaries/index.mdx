@@ -13,7 +13,7 @@ sidebar:
 | `tariboyd` | The [daemon](/docs/architecture) — long-running, owns core state and supervises modules. |
 | `tariboy` | The [operator CLI](/docs/binaries/operator-cli) — human/CI client over the socket. |
 | `tariboy-tasks` | The Native Tasks client, available as `ttasks` inside agents. |
-| `tariboy-module-tasks` | The [Tasks module](/docs/plugins/built-in/tasks) runs Native Tasks, Goal and workflows. |
+| `tariboy-module-tasks` | The [Tasks module](/modules/built-in/tasks) runs Native Tasks, Goal and workflows. |
 | `tariboy-module-assessments` | The [Assessments module](/architecture/modules#the-assessments-module) stores assessments and computes task and server metrics. |
 | `tariboy-module-stores` | The [Stores module](/architecture/modules#the-stores-module) manages sources, automatic builds, runnable image transfers and `image-creator`. |
 | `tariboy-module-scheduler` | Scheduler handles scheduled mail and calendar-based iterations. |
@@ -21,10 +21,10 @@ sidebar:
 | `tariboy-module-compose` | The Compose module handles team imports, team exports and first-run setup. |
 | `tariboy-mail` | The [mail client](/docs/reference/mail); installers also provide its `tmail` alias. |
 | `tariboy-scripts` | The Scripts module client, available as `tscripts` inside agents. |
-| `tariboy-module-scripts` | The core module [`scripts`](/docs/plugins/built-in/scripts): the daemon starts it from beside `tariboyd`. It has no command link of its own. |
+| `tariboy-module-scripts` | The core module [`scripts`](/modules/built-in/scripts): the daemon starts it from beside `tariboyd`. It has no command link of its own. |
 | `tariboy-shim` | Runs [one harness iteration under a watchdog](/docs/architecture/shim). |
 | `tariboy-store` | A standalone [image registry](/docs/binaries/store) server. |
-| `tariboy-plugin-telegram` | The Telegram module for agent mail and forum commands. |
+| `tariboy-module-telegram` | The Telegram module for agent mail and forum commands. |
 | `tbox` | A standalone [image runner](/docs/binaries/tbox): builds an image and starts an ordinary Claude Code, Codex or OpenCode session with it, with no daemon. |
 
 All of them carry the same version. A release ships every binary except
@@ -40,15 +40,14 @@ in `$PREFIX/libexec/tariboy` and the latter uses a versioned release directory.
 `tariboy-mail`. Use an empty output directory to avoid discovering siblings
 from an earlier build. On a fresh installation this set runs agents,
 iterations and direct mail without Tasks, Scripts, Assessments, Stores,
-Compose, Scheduler, Groups or Telegram. With the full set, `tariboyd --modules=off` skips all modules and
-plugins. The CLI still has offline help for Tasks, workflows, assessments,
+Compose, Scheduler, Groups or Telegram. With the full set, `tariboyd --modules=off` skips all modules. The CLI still has offline help for Tasks, workflows, assessments,
 metrics, Stores, teams and onboarding. The [`tariboy compose`](/docs/binaries/compose)
 commands read and validate files locally. The daemon links no module package.
 
-At startup the daemon installs or refreshes the Telegram plugin and every
+At startup the daemon installs or refreshes each
 `tariboy-module-*` core module from its sibling binaries; see
-[Core and modules](/docs/architecture/modules#core-modules-at-daemon-start).
-Optional external plugins and modules are built and distributed
+[Core and modules](/architecture/modules#core-modules-at-daemon-start).
+Optional external modules are built and distributed
 independently.
 
 `make build` does not embed agent image sources or skills. On a full

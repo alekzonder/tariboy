@@ -19,11 +19,11 @@ Everything after `--` is the harness command it supervises.
 The harness gets the environment of its iteration through the shim unchanged,
 including `TARIBOY_INSTANT_MAIL_FLAG`. A harness hook uses it to run
 `tmail instant` after each tool call. Claude Code 2.1.227 or newer gets these
-hooks in both modes: `PostToolUse`, `PostToolUseFailure` and `Stop`, in a
-plugin under `<base-dir>/agents/<name>/harness-hooks/claude/`. Codex 0.141.0
+hooks in both modes: `PostToolUse`, `PostToolUseFailure` and `Stop`, in an
+extension under `<base-dir>/agents/<name>/harness-hooks/claude/`. Codex 0.141.0
 or newer in the `yolo` approval mode gets `PostToolUse` and `Stop` in both
 modes, as `-c` overrides with `--dangerously-bypass-hook-trust` in its argv.
-OpenCode 1.19.5 or newer gets one plugin in both modes,
+OpenCode 1.19.5 or newer gets one extension in both modes,
 `<base-dir>/agents/<name>/harness-hooks/opencode/tariboy-instant-mail.js`,
 from the configuration overlay. Its hook `tool.execute.after` runs after each
 successful tool call. The hooks run inside the harness, so the shim does not

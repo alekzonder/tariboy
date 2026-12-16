@@ -26,7 +26,7 @@ tariboy assessment show as-20261102T081853Z-000001
 
 `add` sends a JSON object of up to 1 MiB to `POST /tools/assessment/add`.
 Only an agent with `assessments` can call that route. Without it, the route
-returns `404 plugin_disabled`. The reads `GET /tools/assessment/ls` and
+returns `404 capability_disabled`. The reads `GET /tools/assessment/ls` and
 `GET /tools/assessment/show/{id}` are open to every agent. The capability
 packages no skill and needs no runtime placeholder. The image's own skills
 tell the agent how to assess.

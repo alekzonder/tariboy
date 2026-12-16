@@ -8,7 +8,7 @@ sidebar:
 
 ## Images
 
-An **image** is an explicit plugin list, optional packaged Agent Skills, and
+An **image** is an explicit capability list, optional packaged Agent Skills, and
 an exactly ordered prompt template, built from an original directory containing
 `Tariboyfile.yaml`. A ref's identity comes from the image name and its declared
 `image_version`, and a tag is only a pointer to a ref.
@@ -27,7 +27,7 @@ general-purpose source:
   managed-workdir instructions, scripts, Goal attribution, native Tasks, and
   `runtime: goal`). It deliberately excludes all external provider
   integrations. Register and refresh that Store, then build the source.
-- **bare** — a daemon-synthesized empty schema-v2 plugin/prompt artifact whose
+- **bare** — a daemon-synthesized empty schema-v2 capability/prompt artifact whose
   terminal-only behavior is runtime policy.
 
 ## Groups
@@ -70,7 +70,7 @@ If assignment fails after creation, the error names the stopped agent.
 Queued launches also fail. Once Groups is available, check membership,
 assign the agent if needed and explicitly start it.
 
-The [Tasks module](/docs/plugins/built-in/tasks) reads current group
+The [Tasks module](/modules/built-in/tasks) reads current group
 membership from the daemon to check task visibility.
 
 ## Historical group Usage
@@ -102,7 +102,7 @@ lead changed in **Settings → Teams**.
 
 The creation wizard creates custom teams directly. Each member independently
 selects its name, image, harness, model, effort, cwd, interactive mode,
-environment, and external plugins.
+environment, and external modules.
 
 **Copy YAML** emits `tariboy-compose.yaml` for text-only transfer. **Import
 YAML** recreates the group and agents when referenced images already exist.

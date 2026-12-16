@@ -7,9 +7,9 @@ sidebar:
 ---
 
 The daemon supervises `tariboy-module-tasks`. This process serves Native
-Tasks, [Goal](/docs/plugins/built-in/goal) and workflows. Its client is
+Tasks, [Goal](/modules/built-in/goal) and workflows. Its client is
 `tariboy-tasks`. The module provides `ttasks` as the
-[agent's runtime link](/docs/binaries/agent-tools) through `agent_bins`.
+[agent's runtime link](/binaries/agent-tools) through `agent_bins`.
 
 ## Command and identity boundary
 
@@ -58,7 +58,7 @@ group membership, ancestry, and scoped answer requests.
 
 ## Workflow tasks
 
-A task in a queue bound to a [workflow image](/docs/task-workflows) follows the
+A task in a queue bound to a [workflow image](/task-workflows) follows the
 image's statuses. Tasks assigns it, so `ttasks done`, `ttasks update
 --status`, `ttasks assign`, and `ttasks ready --claim` are refused with
 `workflow_managed`. An agent drives such a task with:
@@ -87,7 +87,7 @@ operations as the customer.
 ## Durable state and notifications
 
 Queues, nested tasks, comments, priorities, dependencies, and answer waits are
-stored in `<base-dir>/plugins/tasks/workdir/tasks.db`. Assignment, question, answer, and triage events use a
+stored in `<base-dir>/modules/tasks/workdir/tasks.db`. Assignment, question, answer, and triage events use a
 transactional outbox and are sent as ordinary letters from the principal that
 caused them, so notifications survive restarts and can wake enabled agents. A
 `task.question` letter is answered on the task with `ttasks comment`, which
@@ -96,7 +96,7 @@ closes the letter.
 ## Prompt integration
 
 ```yaml Tariboyfile.yaml
-plugins:
+capabilities:
   - name: tasks
 skills:
   - dir: ../../skills/tasks
@@ -107,12 +107,12 @@ general Tasks runtime marker: work is queried through `ttasks`.
 
 ## Failure behavior
 
-A missing agent capability gives `404 plugin_disabled`. With the capability,
+A missing agent capability gives `404 capability_disabled`. With the capability,
 an unavailable module gives `503 module_unavailable`, even when Tasks
 is absent, disabled, removed or held off by `--modules=off`. In those four
 cases operator routes return 404. An enabled module that is starting or
 down returns 503 on both surfaces. Check readiness from an operator shell
-with `tariboy tasks list --limit 1`. See [Operating modules](/docs/architecture/modules#operating-modules).
+with `tariboy tasks list --limit 1`. See [Operating modules](/architecture/modules#operating-modules).
 
 Domain validation
 then distinguishes inaccessible tasks, revision conflicts, invalid transitions,
@@ -121,7 +121,7 @@ before any request reaches the daemon.
 
 ## Related reference
 
-- [Native Tasks](/docs/tasks)
-- [Task workflows](/docs/task-workflows)
-- [Command reference: Native Tasks](/docs/reference/commands#native-tasks-ttasks-)
-- [Agent tools](/docs/binaries/agent-tools)
+- [Native Tasks](/tasks)
+- [Task workflows](/task-workflows)
+- [Command reference: Native Tasks](/reference/commands#native-tasks-ttasks-)
+- [Agent tools](/binaries/agent-tools)

@@ -77,7 +77,7 @@ host, also for a remote host. Name another zone with
 `DTSTART;TZID=Europe/Moscow:20261018T000000`. An invalid rule is rejected with
 `bad_schedule` and the previous schedule stays.
 
-[Scheduler](/docs/architecture/modules#the-scheduler-module) computes the next
+[Scheduler](/architecture/modules#the-scheduler-module) computes the next
 occurrence and supplies the due time, revision and occurrence key. The engine
 rechecks the provider, revision and agent before starting an automatic
 iteration. A tie goes to the calendar. No manual job is queued.
@@ -216,7 +216,7 @@ its own database. It closes stale notices, chooses the iteration task,
 resolves the lease labels and builds two prompt texts. It never reads
 the `agents` table itself, and a snapshot naming another agent is refused as
 no row. The request and the answer are described in
-[Hooks](/docs/architecture/modules#hooks).
+[Hooks](/architecture/modules#hooks).
 
 The daemon keeps the answer in memory for the iteration and uses it as
 follows:
@@ -253,7 +253,7 @@ prompt is written and before the AI lease is minted. The iteration row ends as
 `harness_error`, and the engine logs `iteration runner failed` with an error
 that names the hook and the module, for example
 `prepare iteration: module tasks hook iteration.prepare: module hook iteration.prepare returned 500: internal: read current agent goal: ...`,
-or `... context deadline exceeded` after the limit, or `... plugin not running`.
+or `... context deadline exceeded` after the limit, or `... module not running`.
 While the agent has open letters, the message wake starts the next attempt
 with its backoff (30 seconds, doubled up to 10 minutes). The supervisor restarts a crashed
 Tasks process. While an enabled provider is recovering or unavailable,
@@ -271,7 +271,7 @@ module or a daemon with `--modules=off` skips Tasks preparation for
 non-bare agents.
 
 The runner bounds the call by 30 seconds (`modproto.IterationPrepareTimeout`),
-the same limit the plugin host applies to the hook; it keeps its own bound so
+the same limit the module host applies to the hook; it keeps its own bound so
 that it does not depend on the host's.
 
 Before the engine counts an agent's open letters to decide whether they need
@@ -294,7 +294,7 @@ does not record the end and does not wake the Goal reconciler.
    `iteration.finished` in the same transaction as the terminal status of the
    iteration row. The event carries the iteration id, the focus key the daemon
    kept for the iteration, the moment of preparation, the row's `ended_at` and
-   the terminal status; see [Event log](/docs/architecture/modules#event-log).
+   the terminal status; see [Event log](/architecture/modules#event-log).
    The agent manager reads the focus key from memory before the write and
    forgets it only after the write has committed. An iteration that was
    running across a daemon restart ends with an empty focus key.
@@ -356,7 +356,7 @@ does not record the end and does not wake the Goal reconciler.
    iteration it counted last (`idle_last_iteration`), so the same end
    recorded twice counts one idle iteration and pauses nothing more.
 6. **An expired cursor.** After a confirmed retention gap,
-   [Tasks recovery](/docs/architecture/modules#private-goal-recovery)
+   [Tasks recovery](/architecture/modules#private-goal-recovery)
    commits the reconciled owners and `first_seq - 1` together. A cursor
    ahead of the log blocks service. Rewinding it could count earlier
    iterations again. The reader never reconstructs missing finishes.
@@ -421,7 +421,7 @@ capability `goal`. The module answers as follows:
 4. It asks the core, with `POST iterations/focus`, to set the `task_id` and
    `epic_id` labels of the iteration's AI lease and the iteration's focus key,
    each only when it is empty; see
-   [Module API](/docs/architecture/modules#module-api). When the labels
+   [Module API](/architecture/modules#module-api). When the labels
    matched other than exactly one live lease, the answer is `400 goal_failed`,
    `current iteration already has a goal or no live proxy lease`.
 5. It stores the Goal in one transaction (`tasksmodule.GoalStore.Set`).
@@ -492,7 +492,7 @@ or dead letter blocks another retry for the same agent, task key, task
 revision and failed iteration.
 
 Only after committing the delivery timestamp for a `retry` letter does Tasks
-ask the core to [attempt a redelivery audit](/docs/architecture/modules#goal-redelivery-audit).
+ask the core to [attempt a redelivery audit](/architecture/modules#goal-redelivery-audit).
 The core writes `goal_redelivered` to the agent's audit log with source
 `system` and the ID of the newest failed iteration. The event has four data
 fields.
@@ -525,7 +525,7 @@ decides again from the newest iteration, so one failure gives one new
 iteration. The engine retry stays in memory and writes no event.
 
 With Tasks enabled, every non-bare agent receives Goal guidance inside
-**Task Processing Order**, regardless of image plugins or runtime entries. The `tasks` module
+**Task Processing Order**, regardless of image capabilities or runtime entries. The `tasks` module
 builds it and sends it as the slot `goal`. The guidance has two forms, chosen by
 the selected task.
 
@@ -632,7 +632,7 @@ because they do not run in an iteration.
 For a Claude Code agent with the `mail` capability on a non-bare image, the
 runner also loads the instant mail hooks. After the executable preflight below,
 it finds `tmail` on the final `PATH` and runs `claude --version`. If the
-version is `2.1.227` or newer, it writes the plugin
+version is `2.1.227` or newer, it writes the extension
 `<base-dir>/agents/<name>/harness-hooks/claude/` and appends
 `--plugin-dir <that directory>` to the harness argv. Both the batch and the
 interactive argv get it, after the image skill bridge. The hooks
@@ -653,23 +653,23 @@ and starts the iteration without the hooks. The
 and the limits.
 
 For an OpenCode agent with the `mail` capability on a non-bare image, the
-runner loads the instant mail plugin during the OpenCode preparation. After
+runner loads the instant mail extension during the OpenCode preparation. After
 the agent shell snapshot, it finds `tmail` and `opencode` on the final `PATH`
 and runs `opencode --version`. If the version is `1.19.5` or newer, it writes
 `<base-dir>/agents/<name>/harness-hooks/opencode/tariboy-instant-mail.js`.
 After both routing probes pass, it adds the `file://` URL of that file to the
-`plugin` key of `OPENCODE_CONFIG_CONTENT`. The probes never see this plugin,
-so they still refuse every other plugin. The batch and the interactive mode
+`plugin` key of `OPENCODE_CONFIG_CONTENT`. The probes never see this extension,
+so they still refuse every other extension. The batch and the interactive mode
 run the same command with the same overlay. If `tmail` is missing, the version
 is older or unrecognized, or the write fails, the runner logs a warning and
-starts the iteration without the plugin.
+starts the iteration without the extension.
 
-With a plugin, OpenCode installs `@opencode-ai/plugin` into each of its
+With an extension, OpenCode installs `@opencode-ai/plugin` into each of its
 configuration directories before it starts. The first start after an OpenCode
 update can take about 70 seconds longer. Without network access, each start
 waits about 72 seconds until an install succeeds. The routing probes have a
 timeout of 20 seconds, and this wait does not affect them, because they run
-without the plugin.
+without the extension.
 
 Before starting the shim, the runner checks the adapter's actual executable
 against this final environment. For a non-bare image it also resolves `python3`
@@ -705,7 +705,7 @@ when they fail, and each durable script run. The `scripts` module gets the
 launch of a script run from the daemon's module API
 (`POST /api/module/v1/agents/{name}/runtime`), whose `argv` sources both
 scripts before the command, so a source-time failure fails that run. See
-[Core and modules](/docs/architecture/modules#module-api).
+[Core and modules](/architecture/modules#module-api).
 
 Every `harness_error` iteration writes an `iteration_finished` audit event whose
 `error` field states the cause, which the audit timeline shows next to the
@@ -757,7 +757,7 @@ The adapters attach the bridge additively:
 Claude Code requires version `2.1.227` or newer. OpenCode is capability-probed
 with `opencode debug config`; its effective configuration must report the
 generated absolute skill path. Codex needs no image-skill version probe and no
-plugin installation: Tariboy prepends escaped name, description, and path
+extension installation: Tariboy prepends escaped name, description, and path
 metadata to the shared prompt file, and Codex reads the selected skill on
 demand. The catalog names the active image's `image/skills` directory rather
 than the digest-keyed bridge, which holds the same files, so each path is about
@@ -772,7 +772,7 @@ stdin disconnected so the loop receives machine-readable output and cannot
 wait for terminal input. Interactive Codex iterations instead launch the
 top-level Codex TUI with the assembled prompt and an open terminal. Both modes
 consume the same catalog-prefixed prompt; Codex image skills do not appear in
-native `/skills`, `$` completion, or plugin inventory. Claude
+native `/skills`, `$` completion, or extension inventory. Claude
 similarly omits its print-mode flags. Model, effective environment, working
 directory, and AI-proxy routing still apply in both modes. Codex receives the
 agent's effort as `-c model_reasoning_effort="<effort>"`, and `opencode run`
@@ -851,7 +851,7 @@ harness. When the shell exits, its children move to another parent.
 These processes are excluded:
 
 - A direct child that is not a shell. This covers MCP servers, such as `node`,
-  `npx`, `uvx`, `python` or the `tariboy` binary, and harness plugins.
+  `npx`, `uvx`, `python` or the `tariboy` binary, and harness extensions.
 - A shell whose `-c` script is an instant mail hook command that the daemon
   wrote for this harness. The script must be equal to the command, or start
   with the command and a space. The commands come from the same builder that
@@ -886,7 +886,7 @@ The probe has these limits:
 
 ## Image capabilities
 
-Schema-v2 agents receive exactly the plugins declared by their image, including
+Schema-v2 agents receive exactly the capabilities declared by their image, including
 an empty list. No core union is implicit. The familiar built-in capabilities
 are:
 
@@ -899,18 +899,17 @@ On top of the core, an image opts into **optional capabilities**:
 - `context` — durable working memory,
 - `status` — a one-line "what I'm doing",
 - `schedule`, `scripts`, `tasks`,
-- `image-creator` and any validated, explicitly
-  installed external plugin capability.
+- `image-creator` and any capability supplied by an enabled external module.
 
-The built-in `workdir` plugin is instruction-only. The `goal` capability adds
+The built-in `workdir` capability is instruction-only. The `goal` capability adds
 only `scripts/goal.sh set <TASK-KEY>`, allowing an agent that started without a
 Goal to select an active task assigned to itself and attribute subsequent AI
 requests. It cannot replace a different Goal already attached to that
 iteration. A schema-v2 image explicitly packages their skills and composes the
 matching runtime value. See
-[built-in plugins](/docs/plugins/built-in).
+[built-in capabilities](/modules/built-in).
 
-See [Built-in plugins](/docs/plugins/built-in) for the complete capability,
+See [Built-in capabilities](/modules/built-in) for the complete capability,
 command, prompt, and persistence reference.
 
 Capabilities gate routes and compatibility shims, but do not package skills or
@@ -921,8 +920,8 @@ The capability list of an agent can change between iterations with
 `agent capabilities`. The engine reads the agent row again before each iteration,
 so tool access and the instant mail hooks use the new list. The launch gate
 writes the `i-am-done` and `tasks` shims from that list before every launch
-and removes the shim of a plugin that is no longer in it. It writes only the
-files that changed. The running iteration keeps its plugins.
+and removes the shim of a capability that is no longer in it. It writes only the
+files that changed. The running iteration keeps its capabilities.
 
 Before each iteration's prompt or message preparation, the launch gate first
 honors a pending image assignment. Without one, it checks whether the active
@@ -993,7 +992,7 @@ other tools calls and every other agent continue.
 ### Forced agent restore
 
 For an existing destination, `restore --force` takes the removal marker,
-refuses a name with [durable references](/docs/architecture/modules#agent-references)
+refuses a name with [durable references](/architecture/modules#agent-references)
 and briefly enters that agent's lifecycle gate. The manager checks for
 active workers and reserves an idle name under the registry lock. It
 releases both locks before the restore transaction. The reservation lasts

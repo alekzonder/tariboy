@@ -27,12 +27,12 @@ must therefore include it.
 | `tmail instant [--format text\|json]` | for a harness hook: print the instant letters that wait for this iteration (`POST /tools/mail/instant`) |
 | `scripts/schedule.sh add`/`ls`/`cancel` | agent-owned scheduled wake-ups |
 | `tscripts run`/`schedule`/`rerun`/`ls`/`runs`/`logs`/`cancel`/`rm` | local asynchronous commands and run history |
-| `tariboy assessment add --file PATH` / `ls [--history]` / `show ID` | record an [assessment](/plugins/built-in/assessments) (needs `assessments`); read assessments (open to every agent). `ls` returns the latest assessment of each iteration and task; `--history` returns every assessment |
+| `tariboy assessment add --file PATH` / `ls [--history]` / `show ID` | record an [assessment](/modules/built-in/assessments) (needs `assessments`); read assessments (open to every agent). `ls` returns the latest assessment of each iteration and task; `--history` returns every assessment |
 | `GET /tools/group/info`, `status`, `observe/{member}`, `POST /tools/group/loop` | group coordination; group sends are `tmail send --to group:<g>` or `agent:<member>` |
 
 `tariboy assessment` uses the agent socket whenever `TARIBOY_TOOLS_SOCKET`
 is set to a nonempty value. If that socket is unreachable, the command fails.
-The [Assessments module](/plugins/built-in/assessments) supplies the
+The [Assessments module](/modules/built-in/assessments) supplies the
 routes and needs no separate client or alias.
 
 Use `tariboy tasks` as an operator. The daemon supplies `ttasks` and
@@ -42,7 +42,7 @@ modules. Disabling or removing a module withdraws its links. No global
 module aliases are installed. For `ttasks`, a non-empty
 `TARIBOY_TOOLS_SOCKET` selects its identity-bound agent mode and a missing or
 unreachable socket fails closed; without the variable it uses the host Unix
-daemon socket as the customer actor. Images that enable `plugins: [{name:
+daemon socket as the customer actor. Images that enable `capabilities: [{name:
 tasks}]` also get the bare `tasks` legacy compatibility shim. See [Native
 Tasks](/docs/tasks) for the command flow.
 
@@ -138,4 +138,4 @@ The one exception is the quiet exit code `111`, available to the script as
 keeps its schedule. The run and log remain visible. Recurring runs start once
 immediately, wait the configured delay after completion, and never overlap. The
 `--quiet-exit CODE` flag is deprecated; see
-[scripts](/docs/plugins/built-in/scripts#results-and-exit-codes).
+[scripts](/modules/built-in/scripts#results-and-exit-codes).

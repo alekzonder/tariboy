@@ -39,15 +39,15 @@ the letter row. Answering never deletes a letter.
 | --- | --- | --- |
 | `agent:<name>` | an agent | must exist; its inbox wakes its loop |
 | `user:<login>` | the customer | must be the customer login; read in the Desktop or with `tariboy mail` |
-| `plugin:<name>` | a plugin | must be installed, enabled and declare `mail.receive` (type `mail-sink`), because only such a plugin has a drainer; the plugin host delivers the letter to the plugin's `/deliver` |
+| `module:<name>` | a module | must be installed, enabled and declare `mail.receive` (type `mail-sink`), because only such a module has a drainer; the module host delivers the letter to the module's `/deliver` |
 | `system:<component>` | a daemon component | always accepted; stored closed, because nothing reads a system inbox |
 | `queue:<prefix>` | a task queue: an address the tasks module registered | must be registered; stored closed; delivered to the tasks module for [queue triggers](#queue-triggers) |
 | `group:<name>` | an alias | expands to every group member except the sender |
-| `<scheme>:<name>` | an address of a module that declares the scheme, such as `queue` | must be registered by that module; stored closed; delivered to the module's `/deliver` (see [Letters to a module address](/docs/architecture/modules#letters-to-a-module-address)) |
+| `<scheme>:<name>` | an address of a module that declares the scheme, such as `queue` | must be registered by that module; stored closed; delivered to the module's `/deliver` (see [Letters to a module address](/architecture/modules#letters-to-a-module-address)) |
 
 Any other recipient is refused with `unknown_recipient`, and a group whose only
 member is the sender with `empty_group`. A sender must be an existing agent,
-the customer, an installed plugin or a `system:*` component.
+the customer, an installed module or a `system:*` component.
 
 The daemon uses the configured `customer_login` for customer mail and
 defaults to `user:customer` regardless of the operating system account.
@@ -75,14 +75,14 @@ would wait in the customer's inbox.
 
 A reply to a closed letter is recorded and reopens nothing. A reply to a
 letter whose sender no longer exists (a deleted agent, an uninstalled or
-disabled plugin) is stored closed, like a letter to `system:*`, and still
+disabled module) is stored closed, like a letter to `system:*`, and still
 closes the original, so the recipient can finish the request. A reply to a
 `task.question` letter is refused with `answer_on_task`: the answer belongs on
 the task, and the tasks service closes the letter. The rule is not core code:
 the tasks module declares it for the kind it owns in its manifest
 (`mail.kinds`), with the code, the message and the `answer:` line of the
 prompt, and the core applies it to every reply. See
-[Letter kinds](/docs/architecture/modules#letter-kinds).
+[Letter kinds](/architecture/modules#letter-kinds).
 
 ## When a letter closes
 
@@ -93,7 +93,7 @@ leaves it empty and records a `close_note`.
 | --- | --- | --- |
 | `agent:*` | the agent replies | it was rendered into an iteration that finished successfully (`close_note = read`) |
 | `user:*` | the customer replies or archives it | the customer archives it; opening it or `tariboy mail read` only marks it read |
-| `plugin:*` | the plugin's `/deliver` accepts it (`delivered`) | the same |
+| `module:*` | the module's `/deliver` accepts it (`delivered`) | the same |
 | `system:*`, a module address such as `queue:*` | at once: stored closed | at once |
 | any, `task.question` | the question is answered on the task (`task-comment:<id>`), a workflow outcome resolves it (`task-outcome:<status>`), or the customer dismisses it (`task-wait-dismissed`) | — |
 
@@ -123,7 +123,7 @@ stays open and is rendered again next iteration, like a request.
 - Repeating an idempotency key for the same recipient returns the
   existing letter and writes nothing, provided any send condition passes.
   Native Tasks' notification outbox, schedules, the Goal reconciler,
-  script results and plugins use this behavior.
+  script results and modules use this behavior.
 - **Clear** deletes every open letter of one agent (`tariboy mail clear --as
   agent:NAME` or `POST /api/agents/{name}/mail/clear`); closed and dead
   letters stay.
@@ -138,7 +138,7 @@ to a module address, such as a queue, still awaiting acknowledgement.
 Send ─▶ one row per recipient (one transaction)
      └▶ after commit: wake hook ─▶ Manager.WakeAgents(agent recipients)
                       event hook ─▶ one /api/mail/ws hint per row
-                      plugin wake ─▶ drain plugin:<name> inboxes
+                      module wake ─▶ drain module:<name> inboxes
 ```
 
 The loop starts a message-triggered iteration only for a started agent whose
@@ -166,7 +166,7 @@ its recipient at the next end of a tool call, through a harness hook that runs
 `tmail instant`. Without a running iteration it wakes the agent like any
 letter. The flag uses the same `Send` path with these additions:
 
-- Only the customer, `plugin:telegram`, and an agent that the recipient
+- Only the customer, `module:telegram`, and an agent that the recipient
   allows may set it. The recipient setting `mail_instant_senders` lists the
   allowed agents. When it is not set, the lead of the recipient's group may
   send. Every recipient must be an agent.
@@ -193,8 +193,8 @@ letter. The flag uses the same `Send` path with these additions:
   overrides with `--dangerously-bypass-hook-trust`, so no file goes into
   `CODEX_HOME`, `~/.codex` or the repository.
 - OpenCode 1.19.5 or newer runs `tmail instant --format opencode-tool-after`
-  from a Tariboy plugin with the hook `tool.execute.after`, in both modes. The
-  plugin adds the printed text to the result of each successful tool call.
+  from the OpenCode extension with the hook `tool.execute.after`, in both modes. The
+  extension adds the printed text to the result of each successful tool call.
   OpenCode does not call the hook after a failed tool call, and it has no hook
   at the end of a turn. In these cases the letter stays `waiting` for the next
   successful call or the next prompt.
@@ -230,8 +230,8 @@ operation.
 | AI proxy budget | `system:proxy` → the agent | `budget.warn` | notice |
 | Operator or Desktop | the customer, or `--as` another principal → anyone | `message` unless given | request unless `notice` |
 | Agents | the calling agent → anyone, through `tmail` | sender's choice | sender's choice |
-| Telegram | `plugin:telegram` → the mapped agent | `message` | request |
-| Plugin workflow event | `plugin:<name>` → `queue:<prefix>` | plugin's choice | stored closed |
+| Telegram | `module:telegram` → the mapped agent | `message` | request |
+| Module workflow event | `module:<name>` → `queue:<prefix>` | module's choice | stored closed |
 
 A request with a deadline sent by an agent arms a one-shot schedule keyed on
 the request letter's id; the reply or archive that closes the request cancels
@@ -242,7 +242,7 @@ principal is stored but arms nothing.
 The core selects only rows with a nonempty `correlation_id` from `schedules`.
 It disables the matching row and writes the notice in one transaction, even
 with all modules off. For other scheduled letters,
-[Scheduler](/docs/architecture/modules#the-scheduler-module) reserves a due
+[Scheduler](/architecture/modules#the-scheduler-module) reserves a due
 occurrence and asks the core to deliver it. The core commits the receipt
 with all recipient copies and wakes agents after commit. A retry of the same
 request returns that receipt even if group membership has changed or the
@@ -269,21 +269,21 @@ idempotency key, even closed or dead, also suppresses it.
 
 Every Goal send, including a retry, carries the agent incarnation and
 Goal configuration revision from the view that prompted it. The core
-[checks both values](/docs/architecture/modules#routes) before it can
+[checks both values](/architecture/modules#routes) before it can
 return a duplicate or insert a letter. Tasks requires confirmation of
 one matching letter. A conflict or a lost reply leaves the delivery
 timestamp untouched and requests no audit. A later pass can use the
 same idempotency key.
 
-Only a retry requests a [redelivery audit](/docs/architecture/modules#goal-redelivery-audit).
+Only a retry requests a [redelivery audit](/architecture/modules#goal-redelivery-audit).
 A letter stored dead because the inbox is full counts as sent. Tasks
 commits the delivery timestamp before requesting the audit. If that
 commit fails, the letter can exist without an audit entry.
 
-During [Tasks recovery](/docs/architecture/modules#private-goal-recovery),
+During [Tasks recovery](/architecture/modules#private-goal-recovery),
 replay queues sequenced iteration closes locally. Only a matching lifetime
 can suppress notices still awaiting publication. The supervised child waits
-for [both registrations](/docs/architecture/modules#supervised-tasks-startup)
+for [both registrations](/architecture/modules#supervised-tasks-startup)
 before sending mail or receiving queue letters. The publisher sends due
 notifications and finishes a pass over due closes before the first Goal
 send. A successful delayed close wakes the reconciler again.
@@ -439,7 +439,7 @@ rule remain independent of Groups.
 
 ## Queue triggers
 
-A plugin that wants a workflow event to create a task sends a letter to
+A module that wants a workflow event to create a task sends a letter to
 `queue:<prefix>`. Each task queue is an address of the tasks module: the
 module registers every queue during startup and a new queue just after
 its creation commits. The daemon waits up to ten seconds for the first
@@ -448,11 +448,11 @@ has never been registered returns `unknown_recipient` until registration
 succeeds. The core keeps registered addresses while Tasks is down.
 
 The letter is stored closed, and the core [delivers it to the
-module](/docs/architecture/modules#letters-to-a-module-address) at
+module](/architecture/modules#letters-to-a-module-address) at
 `POST /deliver`, in the commit order of `mail.seq`, past the module's cursor.
 A trigger of queue `<prefix>` fires for a letter whose recipient is
 `queue:<prefix>`, whose sender matches the trigger's `pattern` (a principal
-glob such as `plugin:*` or `plugin:telegram`), and whose
+glob such as `module:*` or `module:telegram`), and whose
 `data.correlation_key` equals the trigger's correlation key when one is set.
 A letter to an agent never trips a trigger.
 
@@ -477,23 +477,24 @@ second, even after key cleanup and restart.
 
 See [Task workflows](/docs/task-workflows#queue-triggers).
 
-## Plugins
+## Modules
 
-A plugin declares `mail: {send, receive}` in its manifest with the types
-`mail-source` and `mail-sink`. It sends letters as `plugin:<name>` through
-`POST /api/plugin/mail`, which answers `409 inbox_full` when the recipient's
-inbox is at its cap. The plugin host drains the inbox of `plugin:<name>` like a
-prompt drain, with the same attempt and dead-letter rules, calls the plugin's
+A protocol 1 module declares `mail: {send, receive}` in its manifest with the types
+`mail-source` and `mail-sink`. It sends letters as `module:<name>` through
+`POST /api/module/mail`, which answers `409 inbox_full` when the recipient's
+inbox is at its cap. Protocol 2 uses `POST /api/module/v1/mail/send` with `mail.send`.
+The module host drains the inbox of `module:<name>` like a
+prompt drain, with the same attempt and dead-letter rules, calls the module's
 `/deliver` with each letter, and closes it as `delivered` on success. The
 drainer is woken after a committed send; a 5-second fallback timer retries
-failed deliveries. A plugin receives only the letters addressed to it. See
-[Plugins](/docs/plugins#mail).
+failed deliveries. A module receives only the letters addressed to it. See
+[Modules](/modules#mail).
 
 The bundled Telegram module authorizes forum updates and sends topic text
 through `POST /api/module/v1/mail/send` on the private socket. It sends a
-request from `plugin:telegram` to the agent mapped to the topic. An
-agent answers with `tmail reply`, which addresses `plugin:telegram`, and the
-plugin's `/deliver` posts the reply to the topic of the sending agent.
+request from `module:telegram` to the agent mapped to the topic. An
+agent answers with `tmail reply`, which addresses `module:telegram`, and the
+module's `/deliver` posts the reply to the topic of the sending agent.
 
 ## Live hints and the event hub
 

@@ -53,7 +53,7 @@ settings, CWD, and environment. An agent is interactive only when its
 the create endpoint's interactive default does not apply. `loop.enabled`
 (default `true`) is the agent's on/off switch: `compose up` starts an agent
 whose value is `true` and stops one whose value is `false`. Schema-v2 image manifests supply none of those
-defaults; they contain only plugins and the ordered prompt template. Compose
+defaults; they contain only capabilities and the ordered prompt template. Compose
 may build an image from an original relative context, but portable runnable
 image artifacts do not replace that source directory for later rebuilds.
 
@@ -466,8 +466,8 @@ with the version of the CLI, and the `producer_version` with the version of
 the CLI.
 
 With `--daemon`, it also reads the daemon: the daemon version against the
-range and against `producer_version`, and the plugins of the daemon. Each
-external plugin that an image needs must be installed. It never writes to
+range and against `producer_version`, and the capabilities of the daemon. Each
+external module that an image needs must be installed and enabled. It never writes to
 the daemon. The full contract check of each image runs at import time.
 
 It prints problems in the same form as `validate` of a file.
@@ -583,7 +583,7 @@ An existing agent converges in place:
   When the file has a `harness` block, `up` sets the interactive mode to
   `harness.interactive`. Without a `harness` block, `up` keeps the agent's
   mode.
-- **Other agent settings.** Model, effort, plugins, the timeouts, the
+- **Other agent settings.** Model, effort, capabilities, the timeouts, the
   schedule, the user prompt, the mail settings, alias, notes, color, retention
   and secrets converge as [Agent settings](#agent-settings) describes.
 
@@ -714,7 +714,7 @@ group      legacy         not declared (member dev)
 task queue DEV            pool old-pool not declared
 task queue DEV            env LOG_LEVEL not declared
 task queue DEV            secret OLD_TOKEN not declared
-task queue DEV            trigger plugin:slack create_task not declared
+task queue DEV            trigger module:slack create_task not declared
 task queue OLD            not declared (pool dev has dev)
 ```
 
@@ -726,10 +726,10 @@ and pools, is not listed. `not declared` lines do not count as drift.
 `compose status` reads the same plan without applying it. It prints one line
 per task queue and pool, agent, budget, and group, then the `not declared`
 entities, then `drift: N`. An agent's line lists each setting `up` would
-change, its group, model, effort and plugins included, in the form
+change, its group, model, effort and capabilities included, in the form
 `FIELD drift: have=X want=Y`. An image that is already pending shows as
-`image pending` until the agent adopts it, and the file's plugins show as
-`plugins pending` until then. Environment drift lists the key names only,
+`image pending` until the agent adopts it, and the file's capabilities show as
+`capabilities pending` until then. Environment drift lists the key names only,
 never their values. `user_prompt drift` and `notes drift` do not print the
 text. Each agent secret has a line of its own.
 
@@ -764,7 +764,7 @@ agents:
     image: developer:latest
     group: dev
     harness: {type: claude, model: opus, effort: high, interactive: true}
-    plugins: [loop, mail, tasks]
+    capabilities: [loop, mail, tasks]
     env_mode: merge
     env: {LOG_LEVEL: info}
     secrets:
@@ -806,7 +806,7 @@ existing agent. A new agent gets the field in the create request
 | `harness.type` | `claude`, `codex`, `opencode` or `cursor`. | `POST /api/agents/{name}/harness`, then a restart |
 | `harness.model`, `harness.effort` | An empty value keeps the live value. Compose cannot clear them, because the daemon reads an empty value as a read. | `POST /api/agents/{name}/model`, `.../effort` |
 | `harness.interactive` | Default `false`. Set only when the file has a `harness` block. | `POST /api/agents/{name}/interactive` |
-| `plugins` | The exact list of the agent. `[]` sets an empty list. Compared as a set. A new agent on a schema-v2 image starts with the plugins of the image, so `up` sets the list in an action after the create. | `POST /api/agents/{name}/capabilities`; see [Plugins and a new image](#plugins-and-a-new-image) |
+| `capabilities` | The exact list of the agent. `[]` sets an empty list. Compared as a set. A new agent on a schema-v2 image starts with the capabilities of the image, so `up` sets the list in an action after the create. | `POST /api/agents/{name}/capabilities`; see [Capabilities and a new image](#capabilities-and-a-new-image) |
 | `env` | Keys and values. | `POST /api/agents/{name}/env` |
 | `env_mode` | `merge` (default) or `replace`. | Changes what `env` sends |
 | `secrets` | `KEY: {from_env: VAR}`. The key rules of queue secrets apply. A key cannot be in `env` too. | `POST /api/agents/{name}/secrets`; see [Agent secrets](#agent-secrets) |
@@ -852,35 +852,35 @@ keeps the old values. These are the exceptions:
 
 - A change of `harness.type` restarts the agent in the start phase and ends
   its current iteration.
-- A new `image` is pending until the next iteration, and the plugins of the
-  file follow one `up` later. See [Plugins and a new image](#plugins-and-a-new-image).
+- A new `image` is pending until the next iteration, and the capabilities of the
+  file follow one `up` later. See [Capabilities and a new image](#capabilities-and-a-new-image).
 - The daemon calculates `loop.schedule` again at once. The time of the next
   scheduled start changes.
 - `loop.enabled: false` stops the agent at once.
 
-### Plugins and a new image
+### Capabilities and a new image
 
-The daemon checks a plugin list against the active image of the agent. When
-the agent adopts a new image, the daemon replaces the list with the plugins
-of that image. Thus `up` cannot set the plugins in the same run that sets a new
+The daemon checks a capability list against the active image of the agent. When
+the agent adopts a new image, the daemon replaces the list with the capabilities
+of that image. Thus `up` cannot set the capabilities in the same run that sets a new
 image:
 
-1. The first `up` sets the pending image and does not set the plugins.
-   `compose status` reports `plugins pending: applied after the agent adopts
+1. The first `up` sets the pending image and does not set the capabilities.
+   `compose status` reports `capabilities pending: applied after the agent adopts
    image NAME:TAG; run up again`, and counts it as drift.
 2. The agent adopts the image at the start of its next iteration. Until the
-   next `up`, the agent runs with the plugins of the image.
-3. The next `up` sets the plugins of the file. Then `status` reports no drift.
+   next `up`, the agent runs with the capabilities of the image.
+3. The next `up` sets the capabilities of the file. Then `status` reports no drift.
 
-After a re-provision of a stopped agent, `up` always sets the plugins of the
+After a re-provision of a stopped agent, `up` always sets the capabilities of the
 file, because compose cannot predict the list after it. A rebuild of the image
 in `up` with a new digest also replaces the list when the agent adopts the
-image. `status` then reports plugin drift, and the next `up` sets the list
+image. `status` then reports capability drift, and the next `up` sets the list
 again.
 
-For a schema-v1 image, the daemon adds the core plugins to the list. To make
+For a schema-v1 image, the daemon adds the core capabilities to the list. To make
 `up` idempotent (a second run changes nothing), list the complete result,
-core plugins included. Otherwise every `up` writes the list again.
+core capabilities included. Otherwise every `up` writes the list again.
 
 ### Agent secrets
 
@@ -945,7 +945,7 @@ task_queues:
       customers: [dev-lead]
     workflow: development:0.1.0
     triggers:
-      - pattern: plugin:telegram
+      - pattern: module:telegram
         correlation_key: chat_id
         action: create_task
     env:
@@ -963,7 +963,7 @@ task_queues:
 | `responsible_agent` | The agent responsible for the queue. It must be declared in `agents`. |
 | `pools` | The agent pools of the queue. Each agent must be declared in `agents`. |
 | `workflow` | The workflow image the queue follows. See [Queue workflows](#queue-workflows). |
-| `triggers` | Letters that create tasks: `pattern` is a sender such as `plugin:telegram` or `plugin:*`, `correlation_key` is optional, and `action` is `create_task`, the default. |
+| `triggers` | Letters that create tasks: `pattern` is a sender such as `module:telegram` or `module:*`, `correlation_key` is optional, and `action` is `create_task`, the default. |
 | `env` | Plain variables for workflow scripts, for example `CUSTOMER_AGENT_POOL` and `AUTO_MERGE`. |
 | `secrets` | Secrets for workflow scripts. `from_env` names the variable of the `compose` process that holds the value. |
 

@@ -1,12 +1,12 @@
 ---
 title: Images
-description: Build plugin, Agent Skill, and ordered prompt artifacts, inspect them, and assign them to agents.
+description: Build capability, Agent Skill, and ordered prompt artifacts, inspect them, and assign them to agents.
 sidebar:
   label: Overview
   icon: layers
 ---
 
-An image defines the plugins available to an agent, optional packaged Agent
+An image defines the capabilities available to an agent, optional packaged Agent
 Skills, and the exact prompt template rendered for each iteration. Harness,
 model, effort, interactive mode, environment, policy, and secrets are
 runtime or compose configuration. They are not schema-v2 image fields.
@@ -70,13 +70,13 @@ a frozen source snapshot for evidence. Rebuilding still reads the original
 directory and its current paths.
 
 **Validate** is read-only. Before a build it shows the schema version, explicit
-plugin names, packaged skill metadata, template hash, and every prompt entry in
+capability names, packaged skill metadata, template hash, and every prompt entry in
 declared order. Static entries include their original source string, resolved
 category, byte size, and full SHA-256; runtime entries remain named
 placeholders. Errors block the build.
 Warnings call out omissions such as identity or finishing instructions,
-host-bound absolute paths, unusually large prompts, missing obvious plugin
-instructions, and a static external-plugin version that differs from the active
+host-bound absolute paths, unusually large prompts, missing obvious capability
+instructions, and a static external-module version that differs from the active
 runtime version. Validation never repairs or reorders the template.
 
 Use **Open in VS Code** on an image detail page when the source CWD still exists
@@ -84,7 +84,7 @@ on the selected local or SSH host. Imported images have no source CWD.
 
 **New Image** creates a managed schema-v2 source from only a name and optional
 initial prompt. The generated project is prompt-only; edit its
-`Tariboyfile.yaml` to declare packaged skills or plugins before building.
+`Tariboyfile.yaml` to declare packaged skills or capabilities before building.
 
 The equivalent operator command is:
 
@@ -164,7 +164,7 @@ tariboy-image-content/1
   with sorted keys and no spaces.
 
 So every change to a skill file, a skill description, a prompt layer, the role,
-the plugins or the image name gives another digest. The same content gives the
+the capabilities or the image name gives another digest. The same content gives the
 same digest, whatever its build time or the member order in the archive. The
 format is the same for images with and without `image_version`.
 `tariboy image inspect`, import and every read of a stored archive calculate
@@ -230,7 +230,7 @@ tariboy image build team/reviewer --name company-reviewer
 tariboy store remove team
 ```
 
-Stores clones Git sources under `<base-dir>/plugins/stores/workdir/stores/<name>/`.
+Stores clones Git sources under `<base-dir>/modules/stores/workdir/stores/<name>/`.
 For `team` the reviewer source is `images/reviewer/Tariboyfile.yaml` inside that
 clone. A local directory stays in place. Disabling Stores preserves the catalog
 and clones. [Removing the module](/architecture/modules#install-enable-disable-and-remove)
@@ -349,7 +349,7 @@ The Stores module prepares each automatic build in six steps.
    plain directory or a directory inside another repository fails with
    `store_not_git`.
 2. Exports the `HEAD` commit with `git archive` into a new owner-only directory
-   under `<base-dir>/plugins/stores/workdir/image-build/`. Ignored and untracked files of the working
+   under `<base-dir>/modules/stores/workdir/image-build/`. Ignored and untracked files of the working
    copy, for example an old `images/NAME/.agents/` or `__pycache__/`, do not
    enter the image. Uncommitted changes do not enter it either. The working
    copy is not changed. `git archive` applies the `export-ignore` and
@@ -500,7 +500,7 @@ A build of the same version with other content fails with
 `image_version_conflict` (see [Rebuild a version](#rebuild-a-version)). The **Automatic builds**
 disclosure below the tables holds the interval and the images it builds. Built
 artifacts appear in **Library → Images**. Stores do not yet expose standalone
-skills or plugins.
+skills or capabilities.
 
 ## Image versions
 
@@ -584,12 +584,12 @@ images and historical iterations simply omit the version.
 ## Schema version 2
 
 Schema v2 is strict and accepts only `schema_version`, `image_version`,
-`extends`, `plugins`, `skills`, and `prompts`:
+`extends`, `capabilities`, `skills`, and `prompts`:
 
 ```yaml
 schema_version: 2
 image_version: 0.1.0
-plugins:
+capabilities:
   - name: whoami
   - name: messages
   - name: context
@@ -601,12 +601,12 @@ skills:
   - dir: ../../skills/context
   - dir: ../../skills/workdir
   - dir: ../shared-skills/code-review
-  - dir: $PLUGINS/jira/2.5.0/skills/triage
+  - dir: $MODULES/jira/2.5.0/skills/triage
 prompts:
   - runtime: identity
   - runtime: one-shot
   - runtime: messages
-  - file: $PLUGINS/jira/2.5.0/prompts/reviewer.md
+  - file: $MODULES/jira/2.5.0/prompts/reviewer.md
   - runtime: context
   - runtime: workdir
   - file: ../../skills/loop/finish-iteration.md
@@ -625,7 +625,7 @@ Each static `file` is resolved and embedded at build time. Supported forms are:
 
 | Form | Resolves from |
 | --- | --- |
-| `$PLUGINS/...` | The common external-plugin root |
+| `$MODULES/...` | The common external-module root |
 | `./...` | The original directory containing `Tariboyfile.yaml` |
 | `../...` below a declared skill | That skill's frozen source snapshot |
 | `/absolute/path/...` | An operator-supplied absolute filesystem path |
@@ -649,7 +649,7 @@ image_version: 0.2.0
 extends:
   - ../basic
   - ../reviewer-base
-plugins: [{name: jira}]
+capabilities: [{name: jira}]
 skills: [{dir: ./skills/triage}]
 prompts: [{file: ./instructions.md}]
 ```
@@ -675,7 +675,7 @@ Directory builds use `<base-dir>/image-build/`.
 4. `../` skill and prompt paths are rewritten to absolute paths from the
    layer's original directory.
 
-The lists are then concatenated in layer order. `plugins` keep the first entry
+The lists are then concatenated in layer order. `capabilities` keep the first entry
 of each name. `skills` keep the **last** entry of each skill name, so a child
 replaces a parent's skill. `prompts` keep the first entry of each runtime
 placeholder and of each file content, so a shared ancestor's prompt is not
@@ -765,7 +765,7 @@ Each `skills` entry explicitly packages one Agent Skill directory into the
 image. The skill travels with runnable export/import. At iteration
 launch Claude Code and OpenCode receive it through native skill configuration;
 Codex receives a compact prompt catalog with its absolute `SKILL.md` path and
-reads the file on demand. This is separate from image plugins and prompt
+reads the file on demand. This is separate from image capabilities and prompt
 entries; none implies another.
 
 See [Agent Skills in images](/docs/images/agent-skills) for the directory and
@@ -798,27 +798,37 @@ and `## Goal`. Missing work inputs have explicit empty-state text and an
 instruction not to search for them with commands. Outstanding replies use a
 nested `### Awaiting replies` heading; message and task content is retained.
 This grouping applies to existing images without rebuilding and to images
-without work-input entries or plugins. It grants no additional capabilities
+without work-input entries or capabilities. It grants no additional capabilities
 or packaged skills. Existing declared markers still undergo normal image
 contract validation. Each singleton placeholder may appear at most once.
 Empty ordinary runtime values add no text. The **Template** tab shows static paths, categories, sizes,
 hashes, and runtime markers in their exact order without draining messages.
 
-## External plugins
+## External capabilities
+
+Declare requirements under `capabilities`. The daemon resolves core names
+directly and checks that required external modules are installed and enabled.
+Module installation does not build an image, install its skills or register
+a Store. Build the image separately.
+
+The builders and archive readers reject unknown manifest fields to avoid
+losing requirements. Listings can omit unsupported archives without deleting
+the files. Rebuild incompatible images from updated sources. Keep previously
+published archives separate.
 
 Image-owned static prompts and complete Agent Skill trees come from the image
 source and are copied into the runnable artifact. The daemon and its modules
-supply dynamic runtime values. Plugin implementations stay on the host.
+supply dynamic runtime values. Module implementations stay on the host.
 
-External plugins are separate:
+External modules are separate:
 
 ```text
-$PLUGINS/<plugin-name>/<plugin-version>/...
+$MODULES/<module-name>/<module-version>/...
 ```
 
-Versions can exist side by side, while one version per plugin name is active
-and supervised. Images select plugin names, not plugin versions. Adding a
-plugin never adds its prompt implicitly; include every required static prompt
+Versions can exist side by side, while one version per module name is active
+and supervised. Images select capability names, not capability versions. Adding a
+capability never adds its prompt implicitly; include every required static prompt
 path in `prompts`.
 
 ## Assign an image to an existing agent
@@ -829,7 +839,7 @@ does not interrupt a running iteration: it validates and activates the image
 through the next iteration's launch gate, then snapshots the image ref, source
 version, digest, and prompt-template hash for that iteration.
 
-Activation changes only image bytes, plugin capabilities, and image-owned
+Activation changes only image bytes, capabilities, and image-owned
 shims. It preserves harness, model, effort, environment, interactive and loop
 settings, CWD, context, workdir, mail, history, audit, and group. A validation or staging failure leaves the current image active
 and exposes a retryable pending error. The pending selection can be replaced or
@@ -892,14 +902,14 @@ directory for rebuilds. The export omits the source files and source CWD.
    HTTP 413 `archive_too_large`. The compressed image inside the archive has
    its own 64 MiB limit. Stores checks the wrapper and stages the image in
    `image-imports/` under its workdir without moving any tag. The core checks
-   the runnable image and required plugins. A failed check
+   the runnable image and required capabilities. A failed check
    returns HTTP 400 `bad_archive`. On success, the JSON `result` contains
    `import_id`, `ref` and `digest`. A pending preview survives a daemon restart
    on this installation.
 2. **Apply.** Send `POST /api/image-imports/{id}/apply` using the preview's
    `import_id`. An empty body keeps the exported ref. To change **Import name**
    or **Import tag**, send a target such as `{"ref":"demo:stable"}`. Stores
-   verifies the staged bytes. The core rechecks the destination plugins before
+   verifies the staged bytes. The core rechecks the destination capabilities before
    installing the image. If the daemon rejects a target or cannot install the
    image, it returns HTTP 409 `image_import_failed`. Correct the problem and
    retry explicitly with the same ID. A successful apply consumes that ID,
@@ -954,7 +964,7 @@ for this operation, not source backup or persistent state.
 
 ## Built-in images and compatibility
 
-- `bare:latest` is daemon-synthesized with no plugins and an empty prompt. Its
+- `bare:latest` is daemon-synthesized with no capabilities and an empty prompt. Its
   terminal-only behavior is runtime policy. The daemon rebuilds it on every
   start, with `image_version` set to the daemon version, so the image always
   matches the current release. A restart of the same release keeps the same
@@ -963,7 +973,7 @@ for this operation, not source backup or persistent state.
   version. Archives from earlier
   releases, including legacy schema-v1 ones, stay in the store, so agents
   pinned to them continue to resolve.
-- The official Store's `basic` source explicitly declares every plugin,
+- The official Store's `basic` source explicitly declares each required capability,
   packaged skill, runtime placeholder, and mandatory finish prompt it uses.
   The daemon builds `tariboy/basic` once after it registers the default
   Store. Daemon upgrades do not publish or replace that image.
@@ -974,10 +984,10 @@ for this operation, not source backup or persistent state.
 - Schema v1 is legacy: v1 archives are read and run, cannot be built, and get
   no new manifest fields.
 
-The [Tasks module](/docs/plugins/built-in/tasks) runs on the host.
-Add `plugins: [{name: tasks}]` and package
+The [Tasks module](/modules/built-in/tasks) runs on the host.
+Add `capabilities: [{name: tasks}]` and package
 `../../skills/tasks` when a Store image should expose its agent command and
-instructions. Add `plugins: [{name: goal}]` and package `../../skills/goal`
+instructions. Add `capabilities: [{name: goal}]` and package `../../skills/goal`
 when the image should expose explicit Goal selection tools. When available,
 Tasks supplies the selected Goal for every non-bare agent independently
 of those declarations. The rendered task title

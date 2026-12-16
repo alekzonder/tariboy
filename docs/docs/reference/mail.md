@@ -69,7 +69,7 @@ commands are refused: an agent always acts as itself and answers its letters
 instead of archiving them.
 
 - `--to` takes a comma list of `agent:<name>`, `user:<login>`,
-  `plugin:<name>`, `system:<component>`, `queue:<prefix>` and `group:<name>`.
+  `module:<name>`, `system:<component>`, `queue:<prefix>` and `group:<name>`.
   A group expands to every member except the sender. `queue:<prefix>` is an
   address of the tasks module, as is any `<scheme>:<name>` that a module
   registered.
@@ -123,14 +123,15 @@ Agent routes: `POST /tools/mail/<action>` with a JSON body, where the action is
 `text`, `kind`, `data`, `deadline`, `notice`, `instant`), `reply` (`id`,
 `text`, `ask`, `instant`), `requeue` (`id`) or `instant` (no body; see
 [the hook command](#the-hook-command)). The `mail` capability gates them. An image declares it
-as plugin `mail` with the packaged skill `mail`; an image built before the
+as capability `mail` with the packaged skill `mail`; an image built before the
 mailbox declares `messages` with its `messages` skill, which the image
 contract accepts as an alias.
 
-Plugin routes: a plugin sends with `POST /api/plugin/mail` (`to`, `subject`,
+A protocol 1 mail source sends with `POST /api/module/mail` (`to`, `subject`,
 `text`, `kind`, `data`, `notice`, `instant`, `idempotency_key`), authenticated by its
-plugin token, and receives the letters addressed to it at its own
-`POST /deliver`. See [Plugins](/docs/plugins#mail).
+module token. Protocol 2 uses `POST /api/module/v1/mail/send` with `mail.send`.
+Both accept `Authorization: Bearer …` or `X-Module-Token`. Mail sinks receive letters at
+`POST /deliver`. See [Modules](/modules#mail).
 
 Every route returns letters in one JSON shape:
 
@@ -218,11 +219,11 @@ letter.
 The daemon checks the flag in `Send` and in `Reply`, before it writes the
 letter:
 
-1. A `system:*` sender, a plugin other than `plugin:telegram`, and every other
+1. A `system:*` sender, a module other than `module:telegram`, and every other
    principal get `instant_not_allowed` (HTTP 403).
 2. After group expansion, each recipient must be `agent:*`. Another recipient
    gives `instant_recipient` (HTTP 400).
-3. The customer, `user:<customer_login>`, and `plugin:telegram` may always
+3. The customer, `user:<customer_login>`, and `module:telegram` may always
    send. The Desktop operator sends as the customer.
 4. An agent may send only when each recipient agent allows it. The recipient
    setting `mail_instant_senders` is a list of `agent:<name>` principals. When
@@ -285,7 +286,7 @@ each tool call. Run it in agent mode:
 | `claude-stop` | `{"decision":"block","reason":TEXT}` |
 | `codex-post-tool-use` | The same as `claude-post-tool-use` |
 | `codex-stop` | The same as `claude-stop` |
-| `opencode-tool-after` | A blank line, then `TEXT`, for the OpenCode plugin to add to the tool result |
+| `opencode-tool-after` | A blank line, then `TEXT`, for the OpenCode extension to add to the tool result |
 
 `TEXT` is the block below. `tmail` builds the JSON itself, so a hook needs no
 `jq`, `python` or `node`.
@@ -338,14 +339,14 @@ AI proxy does not change requests.
 | --- | --- | --- |
 | claude | hook | hook |
 | codex | hook | hook |
-| opencode | plugin, after a successful tool call | plugin, after a successful tool call |
+| opencode | extension, after a successful tool call | extension, after a successful tool call |
 
 A turn that ends without a tool call does not get the letter in opencode. The
 letter stays `waiting`, and the next prompt reads it.
 
-For claude, the daemon writes a plugin with three hooks into
-`<base-dir>/agents/<name>/harness-hooks/claude/`. It passes the plugin with
-one more `--plugin-dir` flag, after the plugin of the image skills. The
+For claude, the daemon writes an extension with three hooks into
+`<base-dir>/agents/<name>/harness-hooks/claude/`. It passes the extension with
+one more `--plugin-dir` flag, after the extension of the image skills. The
 interactive mode and the batch mode get the same flag.
 
 | Claude Code event | Command |
@@ -399,23 +400,23 @@ The daemon connects the hooks only when all of these are true:
   name `messages`).
 - `tmail` is on the `PATH` of the iteration.
 
-If a condition is false, or the daemon cannot write the plugin, the iteration
+If a condition is false, or the daemon cannot write the extension, the iteration
 starts without the hooks. Except for a missing capability or another harness,
 the daemon log has a warning. An instant letter then stays `waiting` or
 `queued`, the next iteration reads it, and its state becomes `read`. The same
 is true for a harness without hooks.
 
-For opencode, the daemon writes the plugin file
+For opencode, the daemon writes the extension file
 `<base-dir>/agents/<name>/harness-hooks/opencode/tariboy-instant-mail.js`. It
 adds the `file://` URL of that file to the `plugin` key of the configuration
 overlay in `OPENCODE_CONFIG_CONTENT`. It adds the key after its checks of the
-proxy routing, so these checks still refuse every other plugin. The daemon
+proxy routing, so these checks still refuse every other extension. The daemon
 writes nothing into the working directory, into `~/.config/opencode` or into
 the directory of the image skills, and it does not change `HOME` or
 `XDG_CONFIG_HOME`. The batch mode and the interactive mode run the same
 `opencode run` command with the same overlay.
 
-The plugin has one hook, `tool.execute.after`. After each successful tool call,
+The extension has one hook, `tool.execute.after`. After each successful tool call,
 it does these steps:
 
 1. If the file in `TARIBOY_INSTANT_MAIL_FLAG` does not exist, it stops. It
@@ -423,15 +424,15 @@ it does these steps:
 2. It runs the absolute path of `tmail` with `instant --format
    opencode-tool-after`. It uses `Bun.spawn`, the process API of the runtime
    inside opencode, so the agent needs no `node`, `bun`, `jq` or `python`.
-3. If `tmail` exits 0 and prints text, the plugin adds the text to the end of
+3. If `tmail` exits 0 and prints text, the extension adds the text to the end of
    the tool result. The model reads it in the next request.
 
 If `tmail` fails, runs longer than 5 seconds or prints only to standard error,
-the tool result does not change. The plugin writes nothing to standard error.
+the tool result does not change. The extension writes nothing to standard error.
 opencode does not call the hook after a failed tool call, so the letter waits
 for the next successful call or for the next prompt.
 
-The daemon connects the opencode plugin when all of these are true:
+The daemon connects the opencode extension when all of these are true:
 
 - The harness is opencode, version `1.19.5` or newer. The daemon runs
   `opencode --version` before each iteration. A version that the daemon cannot
@@ -440,21 +441,21 @@ The daemon connects the opencode plugin when all of these are true:
   name `messages`). The image skills are not necessary.
 - `tmail` is on the `PATH` of the iteration, after the agent shell scripts ran.
 
-With any plugin, opencode installs the npm package `@opencode-ai/plugin` into
+With any extension, opencode installs the npm package `@opencode-ai/plugin` into
 each of its configuration directories, also into `~/.config/opencode`, and
 waits for the install before it starts. opencode does this itself, and it has
 no setting to turn the install off. If the package is already there, the start
 takes no extra time. The first start after a new opencode version installs the
 package of that version. With network access, this took 13 to 70 seconds on a
 test host. Without network access, the install fails after about 72 seconds,
-and opencode then starts with the plugin. Each later start waits again, until
+and opencode then starts with the extension. Each later start waits again, until
 an install succeeds. No timer of the daemon stops an iteration in this time,
 unless the agent has a timeout shorter than the wait. The image skills bridge
 of the agent is one of these configuration directories. Tariboy keeps the
 bridge with the installed package, so the install does not repeat in each
 iteration.
 
-The limits that stay with a hook or a plugin:
+The limits that stay with a hook or a module:
 
 - A long tool call holds the letter until the call ends. Nothing stops model
   output that has no tool call.
@@ -543,7 +544,7 @@ any other channel the owning agent.
 
 Scripts run only local commands. A non-quiet run sends a `script.result`
 request from `system:scripts` to the owning agent. The
-[`scripts` core module](/docs/plugins/built-in/scripts) sends it through the
+[`scripts` core module](/modules/built-in/scripts) sends it through the
 module API with the idempotency key `script-result:<run id>`. Its `data` holds the script
 and run ids, name, mode, status, optional exit code and the absolute
 `log_path`; the log starts with the resolved working directory, and the
@@ -557,7 +558,7 @@ schedule running.
 
 | Code | When |
 | --- | --- |
-| `unknown_recipient` | A recipient is not an existing agent, the customer, an enabled plugin that declares `mail.receive`, a `system:*` principal, an address a module registered (such as an existing queue) or an existing group |
+| `unknown_recipient` | A recipient is not an existing agent, the customer, an enabled module that declares `mail.receive`, a `system:*` principal, an address a module registered (such as an existing queue) or an existing group |
 | `unknown_sender` | `--as` names a principal that cannot send |
 | `group_member_changed` | A member changed identity before delivery committed (HTTP 409). Verify membership before retrying. |
 | `module_unavailable` | Groups could not expand a group or check implicit instant permission (HTTP 503). The request stays open on a failed reply. Ordinary direct mail and explicitly authorized direct instant mail still work. |
@@ -565,7 +566,7 @@ schedule running.
 | `forbidden` | Reply, close, read or requeue by a principal that is not the recipient; show by one that is neither sender nor recipient |
 | `answer_on_task` | A reply to a `task.question`; the message names the `ttasks comment` command. The code and the message are the reply rule of the kind in the tasks module's manifest |
 | `queue_limit` | A requeue while the agent's inbox is at its cap (HTTP 409); close letters first |
-| `inbox_full` | `POST /api/plugin/mail` to an agent whose inbox is at its cap; the letter is stored dead |
+| `inbox_full` | `POST /api/module/mail` to an agent whose inbox is at its cap; the letter is stored dead |
 | `instant_not_allowed` | An instant letter from a sender that may not set the flag (HTTP 403). The message is `instant delivery is not allowed from this sender` |
 | `instant_recipient` | An instant letter to a recipient that is not an agent, also after group expansion (HTTP 400) |
 | `bad_mail_instant_senders` | A value of `mail_instant_senders` is not an existing `agent:<name>` |
@@ -591,7 +592,7 @@ tariboy mail archive --as system:goal      # Goal reports; letters to system:* a
   - Check the letter is in its inbox, not in its archive as dead. Requeue a
     dead letter with `tariboy mail requeue ID --as agent:NAME`.
   - Check `messages_queue_full` in agent status. At the cap new letters are
-    stored dead with `queue_limit`; plugins receive `409 inbox_full`.
+    stored dead with `queue_limit`; modules receive `409 inbox_full`.
 - **A letter appears in every prompt.** It is a request nobody answered, or a
   notice rendered into iterations that failed. The agent closes a request with
   `tmail reply`; an operator can reply on its behalf or archive it with
@@ -607,8 +608,8 @@ tariboy mail archive --as system:goal      # Goal reports; letters to system:* a
 - **An old image fails with `unknown route`.** Its `scripts/messages.sh`
   calls routes the mailbox removed. The prompt still names `tmail reply`;
   rebuild the image with the `mail` skill.
-- **A plugin does not receive replies.** Read `tariboy mail inbox --as
-  plugin:NAME`: open letters there are waiting for a successful `/deliver`,
+- **A module does not receive replies.** Read `tariboy mail inbox --as
+  module:NAME`: open letters there are waiting for a successful `/deliver`,
   and dead ones in its archive failed five times.
 - **An agent's inbox must be emptied.** `tariboy mail clear --as agent:NAME`
   deletes its open letters after a confirmation prompt (`--yes` skips it);
