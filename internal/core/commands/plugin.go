@@ -49,9 +49,10 @@ func checkPluginName(name string) error {
 func pluginInstall() dispatch.Command {
 	return registry.WithResult[PluginInstallResult](dispatch.Command{
 		Path:    "plugin.install",
-		Summary: "Install and start a plugin from a directory with plugin.json",
+		Summary: "Install and start a module from a directory with module.json",
 		Args: []registry.Arg{
-			{Name: "path", Type: registry.String, Required: true, Help: "path to the plugin dir (daemon-accessible)"},
+			{Name: "path", Type: registry.String, Required: true, Help: "path to the module directory (daemon-accessible)"},
+			{Name: "grant", Flag: "grant", Type: registry.String, Repeatable: true, Help: "approve one declared permission (repeat for each required grant)"},
 		},
 		HTTP: &registry.HTTPRoute{Method: "POST", Path: "/api/plugins"},
 		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
@@ -63,7 +64,7 @@ func pluginInstall() dispatch.Command {
 			if path == "" {
 				return nil, api.UserError{Code: "missing_path", Msg: "path is required"}
 			}
-			res, err := pc.Install(path)
+			res, err := pc.Install(path, p.ExactStrings("grant")...)
 			if err != nil {
 				// An install check (permission_denied, name_reserved,
 				// capability_conflict, requires_unmet) keeps its code and status.

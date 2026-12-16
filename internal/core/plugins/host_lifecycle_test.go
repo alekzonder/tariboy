@@ -251,3 +251,25 @@ func TestOnStateSurvivesHostRestart(t *testing.T) {
 		t.Fatalf("health after restart = %v, %v", health, err)
 	}
 }
+
+func TestDisableRevokesApprovedTokenDuringStalledDrain(t *testing.T) {
+	runner := &blockingUpgradeRunner{stopEntered: make(chan struct{}), releaseStop: make(chan struct{})}
+	h, _, _ := newHost(t, runner)
+	t.Cleanup(h.StopAll)
+	defer close(runner.releaseStop)
+	h.cfg.DrainAfter = func(time.Duration) <-chan time.Time { return time.After(0) }
+	const grant = "services.call:data:report.read"
+	src := writeModuleSource(t, `{"name":"consumer","version":"1","protocol_version":2,"exec":"run.sh","permissions":["`+grant+`"]}`)
+	if _, err := h.Install(src, grant); err != nil {
+		t.Fatal(err)
+	}
+	if !testutil.WaitFor(time.Second, func() bool { return runner.count() > 0 }) || h.cfg.Tokens.Count() != 1 {
+		t.Fatal("missing process token")
+	}
+	if _, err := h.Disable("consumer"); err != nil {
+		t.Fatal(err)
+	}
+	if h.cfg.Tokens.Count() != 0 {
+		t.Fatal("approved token still live after disable timed out draining")
+	}
+}

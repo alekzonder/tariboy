@@ -5761,8 +5761,9 @@
             "bearerAuth": []
           }
         ],
-        "summary": "Call a shared module service using its request and result objects",
-        "x-permission": "modules.call:{module}"
+        "summary": "Call a shared module service or a public service with services.call:{module}:{service}",
+        "x-permission": "modules.call:{module}",
+        "x-public-permission": "services.call:{module}:{service}"
       }
     },
     "/api/module/v1/operations": {

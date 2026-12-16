@@ -290,6 +290,7 @@ and the state needed to coordinate work.
 | `module_events` | The event log modules read with a cursor: `seq`, `type`, `agent`, `ts`, `data`. A row is written in the same transaction as its change. It is not deleted with an agent, because `agent.removed` lives there; nightly maintenance deletes rows older than the retention period. |
 | `module_handover` | One row per legacy table that a module took over: `table_name`, `module`, `done_at`. |
 | `plugin_tombstones` | Core modules the operator removed, so the next start does not install them again. `plugin enable` clears the row. |
+| `module_approvals` | Holds the version, manifest SHA-256 and exact operator grants for each module exposing or consuming public services. Installation replaces this row with the module record in one transaction. Removal deletes it. |
 | `plugins.bundled` | Marks a plugin installed from beside the daemon executable. |
 | `plugins.installation_id` | A random ID for each supervised installation of Tasks, Assessments, Stores or Compose (migration `0093`). Other records default to an empty string. |
 | `mail_addresses` | The [module addresses](/docs/architecture/modules#letters-to-a-module-address): `address` (`<scheme>:<name>`), the owning `module`, `created_at` (migration `0083`). Tasks registers `queue:<prefix>` for each queue. |

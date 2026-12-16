@@ -559,3 +559,30 @@ func TestStoreSetupTransport(t *testing.T) {
 	_, err = g.ReadStoreSetup(ctx)
 	requireServiceUnavailable(t, err, "stores")
 }
+
+func TestPublicService(t *testing.T) {
+	m := serviceModule("data")
+	m.Services[0].Public = true
+	shared := serviceModule("shared")
+	shared.Services[0].ModuleCallable = true
+	var calls int
+	g := serviceGateway(t, NewHandlerBackend(func(name string) (http.Handler, bool) {
+		calls++
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if caller, _, _, _ := modkit.Identity(r); caller != "module:consumer" {
+				t.Errorf("caller %q", caller)
+			}
+			m.Handler().ServeHTTP(w, r)
+		}), true
+	}))
+	must(t, g.Activate(serviceManifest(t, m)))
+	must(t, g.Activate(serviceManifest(t, shared)))
+	var out servicePayload
+	for _, target := range []string{"one", "shared"} {
+		requireServiceUnavailable(t, g.CallPublicService(t.Context(), "consumer", target, testService, servicePayload{}, &out), target)
+	}
+	must(t, g.CallPublicService(t.Context(), "consumer", "data", testService, servicePayload{}, &out))
+	if calls != 1 {
+		t.Fatalf("backend calls %d", calls)
+	}
+}

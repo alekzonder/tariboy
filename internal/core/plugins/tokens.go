@@ -29,6 +29,7 @@ type Identity struct {
 	Bundled bool
 
 	// Only the host can mint this for an embedded module or a verified Tasks life.
+	approved []string
 	trusted  bool
 	lifetime chan struct{}
 }
@@ -56,6 +57,7 @@ func NewTokenRegistry(r io.Reader) *TokenRegistry {
 }
 
 func (t *TokenRegistry) Mint(id Identity) (string, error) {
+	id.approved = nil
 	return t.mint(id, false)
 }
 

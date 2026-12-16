@@ -61,6 +61,15 @@ func (p Params) OptBool(key string) (bool, bool) {
 	return boolValue(p[key])
 }
 
+// ExactStrings preserves whitespace, commas and empty entries in a repeatable argument.
+func (p Params) ExactStrings(key string) []string {
+	if single, ok := p[key].(string); ok {
+		return []string{single}
+	}
+	values, _ := stringList(p[key])
+	return values
+}
+
 // Strings reads a list sent as a JSON array or as a comma-separated string.
 // Items are trimmed and empty items are dropped.
 func (p Params) Strings(key string) []string {

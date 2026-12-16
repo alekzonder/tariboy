@@ -22726,8 +22726,15 @@
             "application/json": {
               "schema": {
                 "properties": {
+                  "grant": {
+                    "description": "approve one declared permission (repeat for each required grant)",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
                   "path": {
-                    "description": "path to the plugin dir (daemon-accessible)",
+                    "description": "path to the module directory (daemon-accessible)",
                     "type": "string"
                   }
                 },
@@ -22802,7 +22809,7 @@
             "description": "Typed error"
           }
         },
-        "summary": "Install and start a plugin from a directory with plugin.json"
+        "summary": "Install and start a module from a directory with module.json"
       }
     },
     "/api/plugins/{name}": {

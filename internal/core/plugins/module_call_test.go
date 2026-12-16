@@ -2,6 +2,8 @@ package plugins
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -72,6 +74,84 @@ func checkPrivateGrant(t *testing.T, owner, grant string) {
 			if !errors.As(err, &denied) || denied.Status != 403 || denied.Code != "permission_denied" || !strings.Contains(denied.Msg, grant) {
 				t.Errorf("name=%s, bundled=%t trusted=%t: want permission_denied, got %v", name, tc.bundled, tc.trusted, err)
 			}
+		}
+	}
+}
+
+func TestServiceApproval(t *testing.T) {
+	h, _, store := newHost(t, nameRunner{})
+	t.Cleanup(h.StopAll)
+	h.cfg.ModulesOff = true
+	const first, second = "services.call:data:report.read", "services.call:data:report.list"
+	const raw = `{"name":"consumer","version":"1","protocol_version":2,"exec":"run.sh","permissions":["` + first + `","` + second + `"]}`
+	src := writeModuleSource(t, raw)
+	for _, grants := range [][]string{nil, {first}, {first, first}, {first, second, second}, {first, "services.call:data:*"}, {first, "modules.call:data"}} {
+		_, err := h.Install(src, grants...)
+		wantUserError(t, err, "permission_denied", 403)
+	}
+	if _, err := installCoreModule(h, src); err == nil {
+		t.Fatal("bundled path approved permissions")
+	}
+	if _, err := os.Stat(h.dir("consumer")); !os.IsNotExist(err) {
+		t.Fatal("unapproved installation placed files")
+	}
+	if _, err := h.Install(src, second, first); err != nil {
+		t.Fatal(err)
+	}
+	next := writeModuleSource(t, strings.Replace(raw, `"1"`, `"2"`, 1))
+	if _, err := h.Install(next); err == nil {
+		t.Fatal("upgrade inherited grants")
+	}
+	failInserts(t, store, "module_approvals", "2")
+	if _, err := h.Install(next, first, second); err == nil || !strings.Contains(err.Error(), "forced") {
+		t.Fatalf("rollback: %v", err)
+	}
+	// Fail after the new approval and active version both reached SQLite.
+	marker := blockMarker(t, h, "consumer", true)
+	upgrade := writeModuleSource(t, strings.Replace(strings.Replace(raw, `"1"`, `"3"`, 1), second, "services.call:data:report.write", 1))
+	if _, err := h.Install(upgrade, first, "services.call:data:report.write"); err == nil || !strings.Contains(err.Error(), marker) {
+		t.Fatalf("marker failure: %v", err)
+	}
+	h.StopAll()
+	h = reopenHost(t, h)
+	records, err := store.List()
+	if err != nil || len(records) != 1 || records[0].Version != "1" {
+		t.Fatalf("records %v %v", records, err)
+	}
+	dir := h.versionDir("consumer", "1")
+	id, err := identityFor(records[0], dir)
+	if err != nil || !id.Approved(first) || !id.Approved(second) || id.Approved("services.call:other:report.read") {
+		t.Fatalf("identity %+v, %v", id, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, legacyManifestFile), []byte(raw+" "), 0600); err != nil {
+		t.Fatal(err)
+	}
+	rec, _, err := store.Get("consumer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := identityFor(rec, dir); err == nil {
+		t.Fatal("accepted changed manifest")
+	}
+	if err := h.Remove("consumer"); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := store.db.QueryRow("SELECT count(*) FROM module_approvals").Scan(&count); err != nil || count != 0 {
+		t.Fatal(count, err)
+	}
+	if _, err := h.Install(src); err == nil {
+		t.Fatal("reinstall inherited grants")
+	}
+}
+
+func TestServiceGrantValidation(t *testing.T) {
+	for _, grant := range []string{"services.call:data:*", "services.call:data", "services.call:consumer:report.read", "services.call:data:report.read:more", "modules.call:data"} {
+		h, _, _ := newHost(t, nameRunner{})
+		t.Cleanup(h.StopAll)
+		src := writeModuleSource(t, `{"name":"consumer","version":"1","protocol_version":2,"exec":"run.sh","permissions":["`+grant+`"]}`)
+		if _, err := h.Install(src, grant); err == nil {
+			t.Errorf("accepted %s", grant)
 		}
 	}
 }

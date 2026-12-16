@@ -204,7 +204,7 @@ type ModuleData interface {
 // PluginControl is the daemon-side external-plugin lifecycle, implemented by
 // plugins.Host and consumed by the plugin.* command handlers.
 type PluginControl interface {
-	Install(sourcePath string) (map[string]any, error)
+	Install(sourcePath string, grants ...string) (map[string]any, error)
 	RemoveForOperator(name string, force bool) error
 	// Restart cycles one named plugin's process in place (stop + wait-drain +
 	// start from the stored record) without touching any other plugin or the

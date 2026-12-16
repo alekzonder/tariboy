@@ -229,7 +229,7 @@ shortened.
 | `types` | Optional for protocol 2. A listed type must be a known plugin type, and `mail.receive` still needs `mail-sink`. |
 | `requires.core` | Empty, or exactly `>=X.Y.Z`. Install fails when the running version is lower. A leading `v` and a `-` or `+` suffix of the running version are ignored, and a running version that does not parse, such as a development build, passes. |
 | `requires.modules` | Maps each required module name to `""` or `"*"` for any installed version, `"X.Y.Z"` for an exact version or `">=X.Y.Z"` for a minimum. An installed but disabled module counts. |
-| `permissions` | Any of `mail.send`, `mail.send_as`, `mail.close`, `mail.read`, `mail.addresses`, `agents.read`, `agents.fields`, `agents.references`, `agents.runtime`, `runtime.environment`, `events.read`, `ai.limits`, `ai.usage`, `iterations.images`, `images.latest`, `images.portable`, `modules.call:<module>`, `iteration.focus`, `operations.write`, `compose.callbacks`, `telegram.callbacks`, `stores.callbacks`, `stores.workflows.read`, `audit.redelivery`. See [Permissions](#permissions). |
+| `permissions` | Any of `mail.send`, `mail.send_as`, `mail.close`, `mail.read`, `mail.addresses`, `agents.read`, `agents.fields`, `agents.references`, `agents.runtime`, `runtime.environment`, `events.read`, `ai.limits`, `ai.usage`, `iterations.images`, `images.latest`, `images.portable`, `modules.call:<module>`, `services.call:<provider>:<service>`, `iteration.focus`, `operations.write`, `compose.callbacks`, `telegram.callbacks`, `stores.callbacks`, `stores.workflows.read`, `audit.redelivery`. See [Permissions](#permissions). |
 | `agent_fields` | The core agent fields whose projections this module owns and may write with `PUT agents/{name}/fields/{field}`. The one known field is `current_goal_task_key`. Needs `agents.fields`; shipped modules only. The `tasks` module declares exactly `["current_goal_task_key"]`. |
 | `capabilities` | Agent capabilities the module provides. See [Install checks](#install-checks). |
 | `mail.senders` | `system:<component>` names (`^system:[a-z][a-z0-9-]*$`) the module may send as. Needs `mail.send`. Core modules only, and never a sender of the core itself (`plugins.CoreMailSenders`: `system:proxy`, `system:schedule`, `system:tariboyd`). The core module `tasks` declares `system:budget`, `system:goal`, `system:tasks` and `system:workflow`. |
@@ -241,7 +241,7 @@ shortened.
 | `api.groups` | Command groups the module adds: `path` and `summary` are required. |
 | `api.raw_routes` | Operator routes outside the command registry: a method and a path under `/api/`. Optional `stream: true` marks a `GET` route that a browser opens as a WebSocket or an event stream; `stream` on another method is rejected. See [Raw routes and agent routes](#raw-routes-and-agent-routes). |
 | `api.agent_routes` | Agent tool routes: a method, a path under `/tools/`, and a `capability` the manifest declares. |
-| `api.service_routes` | Typed routes on the module socket. Set `module_callable: true` on a service to share it with authorized modules through the core. See [Service routes](#service-routes). |
+| `api.service_routes` | Typed routes on the module socket. Use `public: true` for explicitly approved callers or `module_callable: true` for trusted bundled callers. See [Service routes](#service-routes). |
 | `agent_bins` | Agent programs: `name` is a valid plugin name, `exec` a relative file that stays in the version directory. Core modules only. See [Agent programs](#agent-programs). |
 | `hooks` | Any module can declare `agent.export`, `agent.import`, `data.snapshot`, `maintenance.nightly` and `module.stop`. Only shipped modules can declare `iteration.prepare` and `mail.tidy` (one provider each) or `agent.remove.check` (all enabled providers). See [Hooks](#hooks). |
 | `events` | Event types the module reads: `agent.created`, `agent.removed`, `agent.changed`, `iteration.finished`, `agent.config_changed` and `customer.renamed` (the last three shipped modules only), and `ai.limit.exhausted` with the permission `ai.limits`. |
@@ -982,9 +982,32 @@ request carries `X-Tariboy-Caller: core` for a core call or
 `X-Tariboy-Caller: module:<name>` for a [module call](#module-reads).
 The gateway omits principal, agent, iteration, authorization and cookie
 headers. A service that needs a domain actor gets it as a field in the
-typed request. Only the core can call a service unless the provider sets
-`module_callable: true` on that declaration. Neither the operator nor
+typed request. The core can call private services. Neither the operator nor
 the agent router exposes these routes.
+
+To expose a typed service to external callers, set `service.Public = true`
+on the result of `modkit.ServiceOf` before generating the manifest. The
+manifest then includes `public: true` for that service. The separate
+`module_callable: true` flag grants visibility only to trusted bundled
+modules with `modules.call:<module>`.
+
+For example, to call `client.CallService(ctx, "data", "report.read", req, &out)`,
+declare `services.call:data:report.read` in the consumer's `permissions`.
+Each service needs a separate grant. For a consumer that also calls
+`report.list`, append both flags to the [install command](#install-enable-disable-and-remove).
+
+```sh
+--grant services.call:data:report.read --grant services.call:data:report.list
+```
+
+The HTTP install body takes a `grant` array of strings. On every installation,
+including upgrades, supply the exact set of requested service permissions.
+Duplicates, wildcards, self-calls, missing grants and extra grants fail.
+The host records approvals with the name, version and SHA-256 of the manifest
+in the core database. It checks the manifest before each process launch.
+Even whitespace changes invalidate the approval. A failed activation restores
+the previous approval. Disabling revokes the live token and keeps the approval
+for re-enable. Removal deletes it.
 
 The default 30-second deadline covers the entire response, including the body.
 The gateway makes one attempt and caps the request at 16 MiB, a successful
@@ -1314,7 +1337,7 @@ the process ends.
 | `PUT ai/limits` | `ai.limits` | `{limits}`, at most 10 000 | `{limits, changed}` |
 | `POST ai/usage/sum` | `ai.usage` | `{label, sets}`, at most 1000 sets of `{id, values}` | `{sums}` of `{id, cost_usd}`, in the order of the sets |
 | `GET ai/usage/by-label` | `ai.usage` | Query `label` (only `task_id`), `agent`, `since`, `until` | `{rows}` of `{value, agent, iterations, requests, tokens, cost_usd, first_ts, last_ts}` |
-| `POST modules/{module}/services/{service}` | `modules.call:<module>` | Service request object | Service result object |
+| `POST modules/{module}/services/{service}` | `modules.call:<module>` or `services.call:<module>:<service>` | Service request object | Service result object |
 | `POST iterations/images` | `iterations.images` | `{ids}` | `{rows}` of `{id, agent, image_ref, image_version, image_digest}` |
 | `POST images/latest` | `images.latest` | `{names}`, 1 to 512 distinct image names | `{rows}` of `{name, status, version, error}` in request order |
 | `POST images/export` | `images.portable` | JSON `{ref}` | [Binary frame](#runnable-image-transfers) |
@@ -1596,7 +1619,7 @@ labels.
 
 ### Module reads
 
-The three POST routes used by Assessments and the [latest image read](#latest-image-tags)
+Assessments uses three POST routes. Its calls and the [latest image read](#latest-image-tags)
 require a live token issued by the host for a trusted bundled module and
 the exact permission in the table. The core rechecks the token after reading
 the body. Assessments makes the following calls through the private socket
@@ -1604,7 +1627,8 @@ without holding a local SQL connection.
 
 - `(*modkit.Client).CallService` sends the provider's JSON object directly
   to `modules/{module}/services/{service}` and unwraps one result envelope.
-  The caller needs a grant for another module by name, such as
+  An external caller needs an approved [public service](#service-routes).
+  Assessments uses a trusted grant for another module by name, such as
   `modules.call:tasks`. Wildcards and self-calls are invalid. Tasks shares
   `metrics.snapshot` and `assessment.subject`. The readiness probe
   `startup.status` and the visibility check `task.titles` stay private.
@@ -2228,6 +2252,7 @@ The tasks module registers `queue:<prefix>` for every task queue; see
 | `iterations.images` | Reading iteration image snapshots. Trusted bundled modules only |
 | `images.latest` | Reading [latest image tags](#latest-image-tags) by name. Trusted bundled modules only |
 | `images.portable` | Exporting, validating and installing [runnable images](#runnable-image-transfers) on the private socket. Trusted Stores only |
+| `services.call:<provider>:<service>` | Calling one [public service](#service-routes) after operator approval |
 | `modules.call:<module>` | Calling explicitly shared services of the named module. Trusted bundled modules only |
 | `iteration.focus` | Setting and taking back the AI lease labels and the focus key of an agent's running iteration. Core modules only |
 | `telegram.callbacks` | [Forum commands](#telegram-commands) on the private socket. Trusted Telegram only |

@@ -32,6 +32,9 @@ func OpenAPI() map[string]any {
 				"default": map[string]any{"description": "Typed error", "content": jsonContent(errorEnvelope())},
 			},
 		}
+		if rt.permission == servicePermission {
+			op["x-public-permission"] = modproto.PermServicesCallPrefix + "{module}:{service}"
+		}
 		if params := append(pathParams(rt.path), queryParams(rt.query)...); len(params) > 0 {
 			op["parameters"] = params
 		}

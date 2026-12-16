@@ -33,6 +33,8 @@ type Record struct {
 	// EnsureBundled; an operator install from a path is never bundled.
 	Bundled        bool
 	installationID string
+	manifestHash   string
+	grants         string
 }
 
 type Store struct {
@@ -52,7 +54,23 @@ type recordWriter interface {
 }
 
 func (s *Store) Upsert(r Record) error {
-	return s.upsert(s.db, r)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := s.upsert(tx, r); err != nil {
+		return err
+	}
+	if err := clearApproval(tx, r.Name); err != nil {
+		return err
+	}
+	if r.manifestHash != "" {
+		if _, err := tx.Exec("INSERT INTO module_approvals(name,version,manifest_sha256,grants) VALUES(?,?,?,?)", r.Name, r.Version, r.manifestHash, r.grants); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (s *Store) upsert(w recordWriter, r Record) error {
@@ -84,7 +102,9 @@ func (s *Store) upsert(w recordWriter, r Record) error {
 
 func (s *Store) Get(name string) (Record, bool, error) {
 	row := s.db.QueryRow(`SELECT name, version, types, protocol_version, exec, source_path,
-		mail, enabled, installed_at, state, health, bundled, installation_id FROM plugins WHERE name=?`, name)
+		mail, enabled, installed_at, state, health, bundled, installation_id,
+		COALESCE(manifest_sha256, ''), COALESCE(grants, '')
+		FROM plugins LEFT JOIN module_approvals USING(name, version) WHERE name=?`, name)
 	r, err := scanRecord(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Record{}, false, nil
@@ -97,7 +117,9 @@ func (s *Store) Get(name string) (Record, bool, error) {
 
 func (s *Store) List() ([]Record, error) {
 	rows, err := s.db.Query(`SELECT name, version, types, protocol_version, exec, source_path,
-		mail, enabled, installed_at, state, health, bundled, installation_id FROM plugins ORDER BY name`)
+		mail, enabled, installed_at, state, health, bundled, installation_id,
+		COALESCE(manifest_sha256, ''), COALESCE(grants, '')
+		FROM plugins LEFT JOIN module_approvals USING(name, version) ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +179,22 @@ func (s *Store) SetState(name, state, healthJSON string) error {
 }
 
 func (s *Store) Delete(name string) error {
-	_, err := s.db.Exec(`DELETE FROM plugins WHERE name=?`, name)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := clearApproval(tx, name); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM plugins WHERE name=?`, name); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func clearApproval(tx *sql.Tx, name string) error {
+	_, err := tx.Exec("DELETE FROM module_approvals WHERE name=?", name)
 	return err
 }
 
@@ -189,7 +226,7 @@ func scanRecord(row rowScanner) (Record, error) {
 	var types, chans string
 	var enabled, bundled int
 	if err := row.Scan(&r.Name, &r.Version, &types, &r.ProtocolVersion, &r.Exec, &r.SourcePath,
-		&chans, &enabled, &r.InstalledAt, &r.State, &r.Health, &bundled, &r.installationID); err != nil {
+		&chans, &enabled, &r.InstalledAt, &r.State, &r.Health, &bundled, &r.installationID, &r.manifestHash, &r.grants); err != nil {
 		return Record{}, err
 	}
 	if err := json.Unmarshal([]byte(types), &r.Types); err != nil {

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
@@ -13,6 +14,7 @@ import (
 
 type fakePlugins struct {
 	installed     string
+	grants        []string
 	removed       string
 	restarted     string
 	restartErr    error
@@ -41,8 +43,9 @@ func (f *fakePlugins) ValidateOperatorAction(name, action string, body map[strin
 	return nil
 }
 
-func (f *fakePlugins) Install(path string) (map[string]any, error) {
+func (f *fakePlugins) Install(path string, grants ...string) (map[string]any, error) {
 	f.installed = path
+	f.grants = grants
 	if f.installErr != nil {
 		return nil, f.installErr
 	}
@@ -109,8 +112,12 @@ func TestPluginCommands(t *testing.T) {
 	fp := &fakePlugins{}
 	c.Plugins = fp
 
-	if _, err := h(t, "plugin.install")(c, registry.Params{"path": "/tmp/echo"}); err != nil {
+	grants := []string{"services.call:data:report.read", "services.call:data:report.list", " ", " padded "}
+	if _, err := h(t, "plugin.install")(c, registry.Params{"path": "/tmp/echo", "grant": grants}); err != nil {
 		t.Fatal(err)
+	}
+	if !slices.Equal(fp.grants, grants) {
+		t.Fatal(fp.grants)
 	}
 	if fp.installed != "/tmp/echo" {
 		t.Fatalf("install path = %q", fp.installed)
