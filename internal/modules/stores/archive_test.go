@@ -47,7 +47,7 @@ func (c *archiveCore) OpenImageArtifact(_ context.Context, ref string) (modproto
 	}
 	a := modproto.ImageArtifact{
 		Ref: ref, Digest: "image-digest", Size: int64(len(archivePayload)),
-		SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(archivePayload))), Plugins: []string{},
+		SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(archivePayload))), Capabilities: []string{},
 	}
 	data := archivePayload
 	if c.truncated {

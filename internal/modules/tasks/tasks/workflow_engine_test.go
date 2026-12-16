@@ -226,10 +226,10 @@ func TestQueueTriggerTaskPinsTheBinding(t *testing.T) {
 	t.Parallel()
 	svc, actor, digest := engineFixture(t)
 	if _, err := svc.CreateQueueWorkflowTrigger(context.Background(), actor, "DEV",
-		CreateQueueWorkflowTriggerInput{Pattern: "plugin:metrics", Action: "create_task"}); err != nil {
+		CreateQueueWorkflowTriggerInput{Pattern: "module:metrics", Action: "create_task"}); err != nil {
 		t.Fatal(err)
 	}
-	sendQueueLetter(t, svc, queueLetter{ID: "m-alert", Sender: "plugin:metrics", Kind: "metric.alert", Subject: "API alert"})
+	sendQueueLetter(t, svc, queueLetter{ID: "m-alert", Sender: "module:metrics", Kind: "metric.alert", Subject: "API alert"})
 	if n := deliverPending(t, svc); n != 1 {
 		t.Fatalf("delivered %d letters; want 1", n)
 	}

@@ -36,7 +36,7 @@ func TestAgentImageV2AcceptsSkillSourcesOutsideWorkdir(t *testing.T) {
 		{"absolute-inside", inside},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			data := fmt.Sprintf("schema_version: 2\nplugins: []\nskills:\n  - dir: %q\nprompts: []\n", tc.path)
+			data := fmt.Sprintf("schema_version: 2\ncapabilities: []\nskills:\n  - dir: %q\nprompts: []\n", tc.path)
 			if err := os.WriteFile(filepath.Join(source, "Tariboyfile.yaml"), []byte(data), 0o600); err != nil {
 				t.Fatal(err)
 			}

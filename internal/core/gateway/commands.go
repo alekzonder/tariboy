@@ -13,7 +13,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/modulemanifest"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -38,7 +38,7 @@ func (g *Gateway) CommandSets() []modulemanifest.CommandSet {
 // commands and groups with the same meaning. The handler of every command is a
 // stub that answers 503 module_unavailable: the HTTP path goes through the
 // gateway and never calls it.
-func RegistryCommands(m plugins.Manifest) ([]dispatch.Command, []registry.Group, error) {
+func RegistryCommands(m modulehost.Manifest) ([]dispatch.Command, []registry.Group, error) {
 	return modulemanifest.RegistryCommands(m.Name, m.API, unavailableHandler(m.Name))
 }
 

@@ -20,7 +20,7 @@ func allFieldsQueueFile() File {
 			Name: "Development", Description: "Product work", Owners: []string{"dev-lead"}, ResponsibleAgent: "dev-lead",
 			Pools:    map[string][]string{"developers": {"dev-developer"}, "customers": {"dev-lead"}},
 			Workflow: "development:0.1.0",
-			Triggers: []TriggerSpec{{Pattern: "plugin:telegram", CorrelationKey: "chat_id", Action: "create_task"}},
+			Triggers: []TriggerSpec{{Pattern: "module:telegram", CorrelationKey: "chat_id", Action: "create_task"}},
 			Env:      map[string]string{"CUSTOMER_AGENT_POOL": "customers", "AUTO_MERGE": "false"},
 			Secrets:  map[string]SecretSpec{"GH_TOKEN": {FromEnv: queueSecretVar}},
 		}},
@@ -50,7 +50,7 @@ task_queues:
       customers: [dev-lead]
     workflow: development:0.1.0
     triggers:
-      - pattern: plugin:telegram
+      - pattern: module:telegram
         correlation_key: chat_id
         action: create_task
     env:
@@ -96,7 +96,7 @@ func TestValidateTaskQueueSettings(t *testing.T) {
 		}, `CUSTOMER_AGENT_POOL is a plain env var`},
 		{"trigger pattern invalid", func(q *TaskQueueSpec) { q.Triggers[0].Pattern = "telegram" }, `trigger pattern "telegram"`},
 		{"trigger action invalid", func(q *TaskQueueSpec) { q.Triggers[0].Action = "close_task" }, `trigger action "close_task"`},
-		{"trigger repeated", func(q *TaskQueueSpec) { q.Triggers = append(q.Triggers, q.Triggers[0]) }, `trigger plugin:telegram create_task correlation_key=chat_id is declared twice`},
+		{"trigger repeated", func(q *TaskQueueSpec) { q.Triggers = append(q.Triggers, q.Triggers[0]) }, `trigger module:telegram create_task correlation_key=chat_id is declared twice`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := allFieldsQueueFile()
@@ -111,7 +111,7 @@ func TestValidateTaskQueueSettings(t *testing.T) {
 	}
 	f := allFieldsQueueFile()
 	q := f.TaskQueues["DEV"]
-	q.Triggers = append(q.Triggers, TriggerSpec{Pattern: "plugin:*"})
+	q.Triggers = append(q.Triggers, TriggerSpec{Pattern: "module:*"})
 	f.TaskQueues["DEV"] = q
 	if err := f.Validate(); err != nil {
 		t.Fatalf("Validate rejected an empty trigger action: %v", err)
@@ -137,7 +137,7 @@ func TestUpCreatesQueueWithAllFields(t *testing.T) {
 	if fc.secrets["DEV"]["GH_TOKEN"] != "secret-value-create" {
 		t.Fatalf("secret was not set: %v", fc.secrets["DEV"])
 	}
-	if len(fc.triggers["DEV"]) != 1 || fc.triggers["DEV"][0].Pattern != "plugin:telegram" || fc.triggers["DEV"][0].CorrelationKey != "chat_id" {
+	if len(fc.triggers["DEV"]) != 1 || fc.triggers["DEV"][0].Pattern != "module:telegram" || fc.triggers["DEV"][0].CorrelationKey != "chat_id" {
 		t.Fatalf("triggers = %+v", fc.triggers["DEV"])
 	}
 	if fc.bound["DEV"].Digest != digestA {
@@ -155,7 +155,7 @@ func TestUpUpdatesChangedQueueFields(t *testing.T) {
 	q := f.TaskQueues["DEV"]
 	q.Name, q.Description, q.Owners, q.ResponsibleAgent = "Dev", "New work", []string{"dev-developer", "dev-lead"}, "dev-developer"
 	q.Env = map[string]string{"CUSTOMER_AGENT_POOL": "developers", "AUTO_MERGE": "true", "LOG_LEVEL": "debug"}
-	q.Triggers = append(q.Triggers, TriggerSpec{Pattern: "plugin:slack", Action: "create_task"})
+	q.Triggers = append(q.Triggers, TriggerSpec{Pattern: "module:slack", Action: "create_task"})
 	f.TaskQueues["DEV"] = q
 	before := len(fc.calls)
 	revision := fc.queues["DEV"].Revision
@@ -470,9 +470,9 @@ func TestQueueItemsTheFileOmitsAreNotDeclared(t *testing.T) {
 	fc.pools["DEV"]["old-pool"] = taskproto.AgentPool{Queue: "DEV", Name: "old-pool", Agents: []string{"dev-lead"}, Revision: 1}
 	fc.env["DEV"]["LOG_LEVEL"] = "debug"
 	fc.secrets["DEV"]["OLD_TOKEN"] = "x"
-	fc.triggers["DEV"] = append(fc.triggers["DEV"], taskproto.QueueWorkflowTrigger{ID: 99, Queue: "DEV", Pattern: "plugin:slack", Action: "create_task", Enabled: true})
+	fc.triggers["DEV"] = append(fc.triggers["DEV"], taskproto.QueueWorkflowTrigger{ID: 99, Queue: "DEV", Pattern: "module:slack", Action: "create_task", Enabled: true})
 
-	want := []string{"pool old-pool not declared", "env LOG_LEVEL not declared", "secret OLD_TOKEN not declared", "trigger plugin:slack create_task not declared"}
+	want := []string{"pool old-pool not declared", "env LOG_LEVEL not declared", "secret OLD_TOKEN not declared", "trigger module:slack create_task not declared"}
 	for name, run := range map[string]func(File) error{"status": r.Status, "dry-run": r.DryRun} {
 		var out strings.Builder
 		r.out = &out

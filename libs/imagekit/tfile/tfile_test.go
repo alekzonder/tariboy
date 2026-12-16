@@ -28,7 +28,7 @@ func parseBody(t *testing.T, body string) (*File, error) {
 }
 
 func TestParseValid(t *testing.T) {
-	f, err := parseBody(t, "schema_version: 2\nimage_version: 1.2.3\nplugins:\n  - name: mail\nskills:\n  - dir: ./s\nprompts:\n  - file: ./a.md\n  - runtime: goal\n")
+	f, err := parseBody(t, "schema_version: 2\nimage_version: 1.2.3\ncapabilities:\n  - name: mail\nskills:\n  - dir: ./s\nprompts:\n  - file: ./a.md\n  - runtime: goal\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ skills:
     ref: v1
   - url: https://example.com/s.tar.gz
   - dir: ./s
-  - dir: $PLUGINS/p
+  - dir: $MODULES/p
     only: tariboy
 prompts:
   - git: https://example.com/r
@@ -66,22 +66,22 @@ func TestParseRejects(t *testing.T) {
 		many += fmt.Sprintf("  - dir: ./s%d\n", i)
 	}
 	cases := map[string]string{
-		"unknown key":      "schema_version: 2\nbogus: 1\n",
-		"schema 1":         "schema_version: 1\n",
-		"schema 4":         "schema_version: 4\n",
-		"two documents":    "schema_version: 2\n---\nschema_version: 2\n",
-		"bad semver":       "schema_version: 2\nimage_version: 1.2\n",
-		"v2 git":           "schema_version: 2\nskills:\n  - git: https://x\n    path: p\n",
-		"v2 only":          "schema_version: 2\nskills:\n  - dir: ./s\n    only: tariboy\n",
-		"dir and git":      "schema_version: 3\nskills:\n  - dir: ./s\n    git: https://x\n    path: p\n",
-		"git no path":      "schema_version: 3\nskills:\n  - git: https://x\n",
-		"only other":       "schema_version: 3\nskills:\n  - dir: ./s\n    only: other\n",
-		"129 skills":       many,
-		"duplicate rt":     "schema_version: 3\nprompts:\n  - runtime: goal\n  - runtime: goal\n",
-		"unknown rt":       "schema_version: 3\nprompts:\n  - runtime: nope\n",
-		"bad extends":      "schema_version: 3\nextends:\n  - base\n",
-		"plugins no only":  "schema_version: 3\nskills:\n  - dir: $PLUGINS/x\n",
-		"prompt two kinds": "schema_version: 3\nprompts:\n  - file: ./a\n    runtime: goal\n",
+		"unknown key":          "schema_version: 2\nbogus: 1\n",
+		"schema 1":             "schema_version: 1\n",
+		"schema 4":             "schema_version: 4\n",
+		"two documents":        "schema_version: 2\n---\nschema_version: 2\n",
+		"bad semver":           "schema_version: 2\nimage_version: 1.2\n",
+		"v2 git":               "schema_version: 2\nskills:\n  - git: https://x\n    path: p\n",
+		"v2 only":              "schema_version: 2\nskills:\n  - dir: ./s\n    only: tariboy\n",
+		"dir and git":          "schema_version: 3\nskills:\n  - dir: ./s\n    git: https://x\n    path: p\n",
+		"git no path":          "schema_version: 3\nskills:\n  - git: https://x\n",
+		"only other":           "schema_version: 3\nskills:\n  - dir: ./s\n    only: other\n",
+		"129 skills":           many,
+		"duplicate rt":         "schema_version: 3\nprompts:\n  - runtime: goal\n  - runtime: goal\n",
+		"unknown rt":           "schema_version: 3\nprompts:\n  - runtime: nope\n",
+		"bad extends":          "schema_version: 3\nextends:\n  - base\n",
+		"capabilities no only": "schema_version: 3\nskills:\n  - dir: $MODULES/x\n",
+		"prompt two kinds":     "schema_version: 3\nprompts:\n  - file: ./a\n    runtime: goal\n",
 	}
 	for name, body := range cases {
 		if _, err := parseBody(t, body); err == nil {
@@ -92,7 +92,7 @@ func TestParseRejects(t *testing.T) {
 
 func TestForTbox(t *testing.T) {
 	f, err := parseBody(t, `schema_version: 3
-plugins:
+capabilities:
   - name: mail
 skills:
   - dir: ./a
@@ -108,10 +108,10 @@ prompts:
 		t.Fatal(err)
 	}
 	g := f.ForTbox()
-	if len(g.Plugins) != 0 || len(g.Skills) != 1 || g.Skills[0].Dir != "./a" || len(g.Prompts) != 1 || g.Prompts[0].File != "./a.md" {
+	if len(g.Capabilities) != 0 || len(g.Skills) != 1 || g.Skills[0].Dir != "./a" || len(g.Prompts) != 1 || g.Prompts[0].File != "./a.md" {
 		t.Fatalf("unexpected %+v", g)
 	}
-	if len(f.Skills) != 2 || len(f.Plugins) != 1 {
+	if len(f.Skills) != 2 || len(f.Capabilities) != 1 {
 		t.Fatal("ForTbox changed the original")
 	}
 }
@@ -136,9 +136,9 @@ func TestResolve(t *testing.T) {
 	if err != nil || cat != "absolute" {
 		t.Fatalf("absolute: %q %v", cat, err)
 	}
-	_, _, _, err = ResolveSkillDir(SkillEntry{Dir: "$PLUGINS/x", BaseDir: base})
-	if err == nil || !strings.Contains(err.Error(), "$PLUGINS/x") || !strings.Contains(err.Error(), "no plugin root") {
-		t.Fatalf("plugins: %v", err)
+	_, _, _, err = ResolveSkillDir(SkillEntry{Dir: "$MODULES/x", BaseDir: base})
+	if err == nil || !strings.Contains(err.Error(), "$MODULES/x") || !strings.Contains(err.Error(), "no module root") {
+		t.Fatalf("capabilities: %v", err)
 	}
 	if _, _, _, err = ResolveSkillDir(SkillEntry{Git: "https://x", Path: "p"}); !errors.Is(err, ErrRemoteUnsupported) {
 		t.Fatalf("git: %v", err)
@@ -160,8 +160,8 @@ func TestResolve(t *testing.T) {
 	if _, _, _, err = ResolvePromptFile(PromptEntry{File: "./p.md", BaseDir: dir}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err = ResolvePromptFile(PromptEntry{File: "$PLUGINS/q.md", BaseDir: dir}); err == nil || !strings.Contains(err.Error(), "$PLUGINS/q.md") {
-		t.Fatalf("prompt plugins: %v", err)
+	if _, _, _, err = ResolvePromptFile(PromptEntry{File: "$MODULES/q.md", BaseDir: dir}); err == nil || !strings.Contains(err.Error(), "$MODULES/q.md") {
+		t.Fatalf("prompt capabilities: %v", err)
 	}
 }
 

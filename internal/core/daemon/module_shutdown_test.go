@@ -23,8 +23,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/modevents"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/operations"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/paths"
@@ -41,8 +41,8 @@ func TestStopAPIServersEndsModuleLongPoll(t *testing.T) {
 	st := storetest.Open(t)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	events := modevents.New(st)
-	tokens := plugins.NewTokenRegistry(nil)
-	token, err := tokens.Mint(plugins.Identity{
+	tokens := modulehost.NewTokenRegistry(nil)
+	token, err := tokens.Mint(modulehost.Identity{
 		Name: "fake", Protocol: modproto.ProtocolV2,
 		Permissions: []string{modproto.PermEventsRead}, Events: []string{modproto.EventAgentCreated},
 	})

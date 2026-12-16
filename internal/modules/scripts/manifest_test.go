@@ -14,7 +14,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -24,14 +24,14 @@ var scriptCommandPaths = []string{"script.ls", "script.run", "script.schedule", 
 	"script.run-get", "script.logs", "script.cancel", "script.rm"}
 
 // parsedManifest passes the module's manifest through JSON and the daemon's
-// manifest parser, as an installation reads plugin.json.
-func parsedManifest(t *testing.T) plugins.Manifest {
+// manifest parser, as an installation reads module.json.
+func parsedManifest(t *testing.T) modulehost.Manifest {
 	t.Helper()
 	raw, err := json.Marshal(Manifest("0.116.0"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := plugins.ParseManifest(raw)
+	m, err := modulehost.ParseManifest(raw)
 	if err != nil {
 		t.Fatal(err)
 	}

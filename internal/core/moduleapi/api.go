@@ -1,5 +1,5 @@
 // Package moduleapi is the API the daemon offers to modules under
-// /api/module/v1/. A module authenticates with its per-life plugin token; each
+// /api/module/v1/. A module authenticates with its per-life module token; each
 // route needs a permission the module declared in its manifest. The package
 // depends on small interfaces, so it imports neither the loop nor the daemon.
 package moduleapi
@@ -20,14 +20,14 @@ import (
 	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/mail"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/operations"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/storesource"
 	"github.com/alekzonder/tariboy/internal/groupproto"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
-type moduleIdentity = plugins.Identity
+type moduleIdentity = modulehost.Identity
 
 // Sender is the slice of the mail service the module API needs.
 type Sender interface {
@@ -69,7 +69,7 @@ type ImageArtifacts interface {
 // Config holds the dependencies of the API. A nil dependency makes the
 // routes that need it answer 503 unavailable.
 type Config struct {
-	Tokens *plugins.TokenRegistry
+	Tokens *modulehost.TokenRegistry
 	Mail   Sender
 	// Removing reads the host's destructive-operation marker under the mail writer.
 	Removing func(name string) bool
@@ -87,7 +87,7 @@ type Config struct {
 	AuditRedelivery func(name string, req modproto.RedeliveryAuditRequest)
 	Events          EventReader
 	Handover        Handover
-	// KindOwner names the owner of a letter kind (plugins.Host.MailKindOwner):
+	// KindOwner names the owner of a letter kind (modulehost.Host.MailKindOwner):
 	// mail/send refuses a kind another module or the core owns. Nil lets
 	// every kind pass.
 	KindOwner func(kind string) (string, bool)
@@ -416,12 +416,12 @@ func boundedUpload(permission string) bool {
 	return false
 }
 
-// token extracts the plugin token from Authorization: Bearer or X-Plugin-Token.
+// token extracts the module token from Authorization: Bearer or X-Module-Token.
 func token(r *http.Request) string {
 	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
 		return strings.TrimSpace(h[len("Bearer "):])
 	}
-	return strings.TrimSpace(r.Header.Get("X-Plugin-Token"))
+	return strings.TrimSpace(r.Header.Get("X-Module-Token"))
 }
 
 func (a *API) authenticate(w http.ResponseWriter, r *http.Request, permission string) (moduleIdentity, bool) {
@@ -435,7 +435,7 @@ func (a *API) authenticate(w http.ResponseWriter, r *http.Request, permission st
 		return moduleIdentity{}, false
 	}
 	if id.Protocol != modproto.ProtocolV2 {
-		api.WriteErr(w, http.StatusForbidden, "forbidden", "plugin "+id.Name+" is not a protocol 2 module")
+		api.WriteErr(w, http.StatusForbidden, "forbidden", "module "+id.Name+" is not a protocol 2 module")
 		return moduleIdentity{}, false
 	}
 	if permission != "" && !slices.Contains(id.Permissions, permission) {

@@ -4,21 +4,21 @@ import (
 	"net/http"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // recentAgentIterations is GET agents/{name}/iterations.
-func (a *API) recentAgentIterations(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) recentAgentIterations(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	a.agentIterations(w, r, id, false)
 }
 
 // terminalAgentIterations is GET agents/{name}/iterations/terminal.
-func (a *API) terminalAgentIterations(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) terminalAgentIterations(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	a.agentIterations(w, r, id, true)
 }
 
-func (a *API) agentIterations(w http.ResponseWriter, r *http.Request, id plugins.Identity, terminal bool) {
+func (a *API) agentIterations(w http.ResponseWriter, r *http.Request, id modulehost.Identity, terminal bool) {
 	if a.cfg.Agents == nil {
 		unavailable(w, "agents")
 		return

@@ -7,7 +7,7 @@ import (
 	"slices"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -16,7 +16,7 @@ func badIterationSelector(w http.ResponseWriter) {
 	api.WriteErr(w, http.StatusBadRequest, "bad_request", "invalid iteration selector")
 }
 
-func (a *API) postIterationImages(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) postIterationImages(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	var req modproto.IterationImagesRequest
 	if strictBody(w, r, &req, badIterationSelector, "ids") == nil {
 		return
@@ -31,7 +31,7 @@ func (a *API) postIterationImages(w http.ResponseWriter, r *http.Request, id plu
 	})
 }
 
-func (a *API) postAIUsageByIteration(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) postAIUsageByIteration(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	body := readJSONLimit(w, r, modproto.MaxServiceRequestBody)
 	if body == nil {
 		return
@@ -57,7 +57,7 @@ func validUsageSelector(req modproto.AIUsageByIterationRequest, fields map[strin
 		store.FormatTime(since) == req.Since && store.FormatTime(until) == req.Until
 }
 
-func (a *API) readProjection(w http.ResponseWriter, r *http.Request, id plugins.Identity, read func(*sql.Tx) (any, error)) {
+func (a *API) readProjection(w http.ResponseWriter, r *http.Request, id modulehost.Identity, read func(*sql.Tx) (any, error)) {
 	if a.cfg.Reader == nil {
 		unavailable(w, "iteration reader")
 		return

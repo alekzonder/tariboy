@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/storesource"
 	"github.com/alekzonder/tariboy/internal/storeproto"
 	"github.com/alekzonder/tariboy/internal/stores"
@@ -31,13 +31,13 @@ import (
 const sourcePath = modproto.APIPrefix + "stores/workflow-source"
 const sourceBody = `{"selector":"team/demo"}`
 
-func sourceReader() plugins.Identity {
-	return plugins.Identity{Name: "reader", Protocol: 2, Bundled: true, Permissions: []string{modproto.PermStoresWorkflowsRead}}
+func sourceReader() modulehost.Identity {
+	return modulehost.Identity{Name: "reader", Protocol: 2, Bundled: true, Permissions: []string{modproto.PermStoresWorkflowsRead}}
 }
 
 func TestWorkflowSourceAuth(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	a := New(Config{Tokens: reg})
 	stopped := New(Config{Tokens: reg, Stores: &storesource.Provider{}})
 	stopped.StopOperations()
@@ -76,7 +76,7 @@ func TestWorkflowSourceAuth(t *testing.T) {
 
 func TestWorkflowSourcePayloads(t *testing.T) {
 	t.Parallel()
-	a := New(Config{Tokens: plugins.NewTokenRegistry(nil), Stores: &storesource.Provider{}, Log: quiet()})
+	a := New(Config{Tokens: modulehost.NewTokenRegistry(nil), Stores: &storesource.Provider{}, Log: quiet()})
 	tok, _ := a.cfg.Tokens.Mint(sourceReader())
 	for _, path := range []string{sourcePath, sourcePath + "/id/check"} {
 		invalid := []string{
@@ -101,7 +101,7 @@ func TestWorkflowSourcePayloads(t *testing.T) {
 			if chunked {
 				req.ContentLength = -1
 			}
-			req.Header.Set("X-Plugin-Token", tok)
+			req.Header.Set("X-Module-Token", tok)
 			rr := httptest.NewRecorder()
 			a.ServeHTTP(rr, req)
 			if rr.Code != 413 || errCode(t, rr) != "too_large" {
@@ -127,7 +127,7 @@ func sourceFixture(t *testing.T, wrap func(http.Handler) http.Handler) (*API, st
 	}
 	done := make(chan struct{})
 	var log bytes.Buffer
-	a := New(Config{Tokens: plugins.NewTokenRegistry(nil), Stores: f.Provider, DaemonDone: done, Log: slog.New(slog.NewTextHandler(&log, nil))})
+	a := New(Config{Tokens: modulehost.NewTokenRegistry(nil), Stores: f.Provider, DaemonDone: done, Log: slog.New(slog.NewTextHandler(&log, nil))})
 	tok, err := a.cfg.Tokens.Mint(sourceReader())
 	if err != nil {
 		t.Fatal(err)
@@ -198,7 +198,7 @@ func openSource(t *testing.T, a *API, tok, dir string) (string, io.ReadCloser) {
 	t.Cleanup(srv.Close)
 	t.Cleanup(a.StopOperations)
 	req, _ := http.NewRequestWithContext(t.Context(), "POST", srv.URL+sourcePath, strings.NewReader(sourceBody))
-	req.Header.Set("X-Plugin-Token", tok)
+	req.Header.Set("X-Module-Token", tok)
 	client := srv.Client()
 	client.Timeout = 20 * time.Second
 	resp, err := client.Do(req)
@@ -301,7 +301,7 @@ func TestWorkflowSourceFailedOpening(t *testing.T) {
 	a, tok, _, _, f := sourceFixture(t, nil)
 	for _, failWrite := range []bool{true, false} {
 		req := httptest.NewRequest("POST", sourcePath, strings.NewReader(sourceBody))
-		req.Header.Set("X-Plugin-Token", tok)
+		req.Header.Set("X-Module-Token", tok)
 		w := lostOpening{httptest.NewRecorder(), failWrite}
 		a.ServeHTTP(w, req)
 		if w.Code != 200 {
@@ -317,7 +317,7 @@ func TestWorkflowSourceFailedOpening(t *testing.T) {
 
 func TestWorkflowSourceBlockedBody(t *testing.T) {
 	t.Parallel()
-	a := New(Config{Tokens: plugins.NewTokenRegistry(nil), Stores: &storesource.Provider{}})
+	a := New(Config{Tokens: modulehost.NewTokenRegistry(nil), Stores: &storesource.Provider{}})
 	tok, _ := a.cfg.Tokens.Mint(sourceReader())
 	srv := httptest.NewServer(a)
 	defer srv.Close()
@@ -363,7 +363,7 @@ func TestWorkflowSourceQueued(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			req := httptest.NewRequestWithContext(ctx, "POST", sourcePath, strings.NewReader(sourceBody))
-			req.Header.Set("X-Plugin-Token", tok)
+			req.Header.Set("X-Module-Token", tok)
 			w := queuedSourceWriter{httptest.NewRecorder(), make(chan struct{})}
 			returned := make(chan struct{})
 			go func() { defer close(returned); a.ServeHTTP(w, req) }()

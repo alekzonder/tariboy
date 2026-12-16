@@ -12,7 +12,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -20,10 +20,10 @@ import (
 const testPrincipal = "user:customer"
 
 // testManifest is a protocol 2 manifest whose surface lives under /api/<name>/.
-func testManifest(name string) plugins.Manifest {
+func testManifest(name string) modulehost.Manifest {
 	ref := map[string]any{"$ref": "#/components/schemas/" + name + "Items"}
 	schemas := map[string]map[string]any{name + "Items": {"type": "object"}}
-	return plugins.Manifest{
+	return modulehost.Manifest{
 		Name: name, Version: "1.0.0", ProtocolVersion: modproto.ProtocolV2, Exec: "mod",
 		Capabilities: []string{name},
 		API: modproto.API{
@@ -117,7 +117,7 @@ func newHarness(t *testing.T) *harness {
 }
 
 // activate starts a test module named like m and activates its manifest.
-func (hs *harness) activate(t *testing.T, m plugins.Manifest) *testModule {
+func (hs *harness) activate(t *testing.T, m modulehost.Manifest) *testModule {
 	t.Helper()
 	mod := &testModule{}
 	hs.modules[m.Name] = mod

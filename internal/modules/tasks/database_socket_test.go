@@ -11,7 +11,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/modevents"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
@@ -28,9 +28,9 @@ type privateFixture struct {
 	db         *database
 	unlock     func()
 	verifyPair func(context.Context) error
-	tokens     *plugins.TokenRegistry
-	host       *plugins.Host
-	env        plugins.EmbeddedEnv
+	tokens     *modulehost.TokenRegistry
+	host       *modulehost.Host
+	env        modulehost.EmbeddedEnv
 	refs       *store.AgentReferences
 	project    func([]modproto.AgentView) ([]modproto.AgentView, error)
 }
@@ -47,10 +47,10 @@ func newPrivateFixtureAt(t *testing.T, core *store.Store, dir string) *privateFi
 	t.Setenv("TARIBOY_BASE_DIR", t.TempDir())
 	t.Setenv("TARIBOY_RUNTIME_DIR", t.TempDir())
 	t.Setenv("TARIBOY_HTTP_ADDR", "127.0.0.1:0")
-	h := &privateFixture{t: t, core: core, dir: dir, tokens: plugins.NewTokenRegistry(nil), refs: store.NewAgentReferences(core)}
-	h.host = plugins.NewHost(plugins.HostConfig{Tokens: h.tokens, Store: plugins.NewStore(core, nil), PluginsDir: t.TempDir(), EmbeddedSocketDir: testutil.ShortDir(t)})
+	h := &privateFixture{t: t, core: core, dir: dir, tokens: modulehost.NewTokenRegistry(nil), refs: store.NewAgentReferences(core)}
+	h.host = modulehost.NewHost(modulehost.HostConfig{Tokens: h.tokens, Store: modulehost.NewStore(core, nil), ModulesDir: t.TempDir(), EmbeddedSocketDir: testutil.ShortDir(t)})
 	t.Cleanup(h.host.StopAll)
-	env, err := h.host.AddEmbedded(plugins.Manifest{
+	env, err := h.host.AddEmbedded(modulehost.Manifest{
 		Name: privateModule, ProtocolVersion: 2, Version: "1",
 		Permissions: []string{modproto.PermAgentsRead, modproto.PermAgentsReferences, modproto.PermEventsRead},
 		Events:      []string{modproto.EventAgentChanged, modproto.EventIterationFinished, modproto.EventAgentConfigChanged, modproto.EventAgentCreated, modproto.EventAgentRemoved},

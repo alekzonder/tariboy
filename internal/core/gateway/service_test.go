@@ -15,7 +15,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/storeproto"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/alekzonder/tariboy/sdk/modkit"
@@ -42,9 +42,9 @@ func serviceModule(name string) *modkit.Module {
 	}}
 }
 
-func serviceManifest(t *testing.T, module *modkit.Module) plugins.Manifest {
+func serviceManifest(t *testing.T, module *modkit.Module) modulehost.Manifest {
 	t.Helper()
-	m, err := plugins.ManifestOf(module.FullManifest())
+	m, err := modulehost.ManifestOf(module.FullManifest())
 	must(t, err)
 	return m
 }
@@ -433,7 +433,7 @@ func TestCallModuleService(t *testing.T) {
 		}
 		caller, principal, agent, iter := modkit.Identity(r)
 		if caller != want || principal != "" || agent != "" || iter != "" ||
-			r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" || r.Header.Get("X-Plugin-Token") != "" {
+			r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" || r.Header.Get("X-Module-Token") != "" {
 			t.Errorf("service identity headers = %v, want only caller %q", r.Header, want)
 		}
 		if r.GetBody != nil {

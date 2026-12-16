@@ -12,7 +12,7 @@ import (
 func (f *File) SkillDirs() []string {
 	var out []string
 	for _, s := range f.Skills {
-		if s.Dir == "" || strings.HasPrefix(s.Dir, pluginsPrefix) {
+		if s.Dir == "" || strings.HasPrefix(s.Dir, modulesPrefix) {
 			continue
 		}
 		if abs, ok := lexicalPath(s.BaseDir, s.Dir); ok {
@@ -48,14 +48,14 @@ func checkPlain(kind, value, abs string) error {
 // locate maps value to an absolute path and its category. base is resolved
 // first, so a symlinked base directory is not an error.
 func locate(base, value, kind string) (string, string, error) {
-	if strings.HasPrefix(value, pluginsPrefix) {
-		return "", "", fmt.Errorf("%s %q: tbox has no plugin root to resolve $PLUGINS paths", kind, value)
+	if strings.HasPrefix(value, modulesPrefix) {
+		return "", "", fmt.Errorf("%s %q: tbox has no module root to resolve $MODULES paths", kind, value)
 	}
 	if filepath.IsAbs(value) {
 		return filepath.Clean(value), "absolute", nil
 	}
 	if !strings.HasPrefix(value, "./") && !strings.HasPrefix(value, "../") {
-		return "", "", fmt.Errorf("%s path %q must use ./, ../, an absolute path, or $PLUGINS", kind, value)
+		return "", "", fmt.Errorf("%s path %q must use ./, ../, an absolute path, or $MODULES", kind, value)
 	}
 	root, err := filepath.Abs(base)
 	if err != nil {
@@ -202,7 +202,7 @@ func LayerDirs(dir string) ([]string, error) {
 
 // EntryPath returns the absolute path a local skill dir or prompt file value
 // names as written, before any remap: an absolute value cleaned, a ./ or ../
-// value joined to the canonical base. A $PLUGINS value or another form is
+// value joined to the canonical base. A $MODULES value or another form is
 // an error.
 func EntryPath(base, value, kind string) (string, error) {
 	abs, _, err := locate(base, value, kind)

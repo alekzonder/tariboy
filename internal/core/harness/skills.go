@@ -109,7 +109,7 @@ func normalizeGeneratedName(value string) string {
 	return strings.Trim(out.String(), "-")
 }
 
-func generatedPluginName(imageName, digest string) string {
+func generatedModuleName(imageName, digest string) string {
 	base := normalizeGeneratedName(imageName)
 	if base == "" {
 		base = "image"
@@ -159,12 +159,12 @@ func claudeSkillBridge(request SkillBridgeRequest) (SkillBridge, error) {
 	if err := validateSkillBridgeRequest(request, "claude"); err != nil {
 		return SkillBridge{}, err
 	}
-	plugin := generatedPluginName(request.ImageName, request.ImageDigest)
+	module := generatedModuleName(request.ImageName, request.ImageDigest)
 	manifest, err := generatedJSON(".claude-plugin/plugin.json", struct {
 		Name        string `json:"name"`
 		Version     string `json:"version"`
 		Description string `json:"description"`
-	}{Name: plugin, Version: "0.0.0", Description: "Agent Skills packaged by Tariboy image " + request.ImageName})
+	}{Name: module, Version: "0.0.0", Description: "Agent Skills packaged by Tariboy image " + request.ImageName})
 	if err != nil {
 		return SkillBridge{}, err
 	}

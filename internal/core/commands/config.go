@@ -14,7 +14,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/fsbrowser"
-	"github.com/alekzonder/tariboy/internal/core/plugincaps"
+	"github.com/alekzonder/tariboy/internal/core/modulecaps"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/paths"
@@ -417,7 +417,7 @@ func agentEnv() dispatch.Command {
 // agentCapabilities changes the list for subsequent iterations. A schema-v2
 // image limits the list to its own capabilities. A new image resets it.
 func agentCapabilities() dispatch.Command {
-	return registry.WithResult[AgentPluginsResult](dispatch.Command{
+	return registry.WithResult[AgentCapabilitiesResult](dispatch.Command{
 		Path:    "agent.capabilities",
 		Summary: "Get agent capabilities or replace them for the next iteration",
 		Args: []registry.Arg{
@@ -436,24 +436,24 @@ func agentCapabilities() dispatch.Command {
 			if p.Has("value") {
 				requested, err := parseAgentCapabilities(p.Params["value"])
 				if err != nil {
-					return nil, api.UserError{Code: "bad_plugins", Msg: err.Error(), Status: http.StatusBadRequest}
+					return nil, api.UserError{Code: "bad_capabilities", Msg: err.Error(), Status: http.StatusBadRequest}
 				}
-				if a.Plugins, err = validAgentPlugins(c, a, requested); err != nil {
+				if a.Capabilities, err = validAgentCapabilities(c, a, requested); err != nil {
 					return nil, err
 				}
 				if err := agentStore(c).Update(a); err != nil {
 					return nil, err
 				}
 			}
-			return AgentPluginsResult{Name: a.Name, Plugins: append([]string{}, a.Plugins...)}, nil
+			return AgentCapabilitiesResult{Name: a.Name, Capabilities: append([]string{}, a.Capabilities...)}, nil
 		},
 	})
 }
 
-// validAgentPlugins checks requested against the agent's active image, as
+// validAgentCapabilities checks requested against the agent's active image, as
 // agent.run does: a schema-v2 list is exact and must be a subset of the image
-// plugins; a schema-v1 list joins the core plugins.
-func validAgentPlugins(c *dispatch.Ctx, a agent.Agent, requested []string) ([]string, error) {
+// capabilities; a schema-v1 list joins the core capabilities.
+func validAgentCapabilities(c *dispatch.Ctx, a agent.Agent, requested []string) ([]string, error) {
 	ref, err := image.ParseRef(a.ImageRef)
 	if err != nil {
 		return nil, api.UserError{Code: "bad_ref", Msg: err.Error(), Status: http.StatusBadRequest}
@@ -462,25 +462,25 @@ func validAgentPlugins(c *dispatch.Ctx, a agent.Agent, requested []string) ([]st
 	if err != nil {
 		return nil, api.UserError{Code: "image_not_found", Msg: err.Error(), Status: http.StatusNotFound}
 	}
-	resolver := imagePluginResolver(c, paths.Paths{Base: c.BaseDir}.PluginsDir())
+	resolver := imageCapabilityResolver(c, paths.Paths{Base: c.BaseDir}.ModulesDir())
 	if image.IsLegacyV1(manifest) {
-		resolved, err := plugincaps.ResolveWithExternal(requested, resolver)
+		resolved, err := modulecaps.ResolveWithExternal(requested, resolver)
 		if err != nil {
-			return nil, api.UserError{Code: "bad_plugins", Msg: err.Error(), Status: http.StatusBadRequest}
+			return nil, api.UserError{Code: "bad_capabilities", Msg: err.Error(), Status: http.StatusBadRequest}
 		}
 		return resolved, nil
 	}
-	resolved, err := plugincaps.ValidateExplicit(requested, resolver)
+	resolved, err := modulecaps.ValidateExplicit(requested, resolver)
 	if err != nil {
-		return nil, api.UserError{Code: "bad_plugins", Msg: err.Error(), Status: http.StatusBadRequest}
+		return nil, api.UserError{Code: "bad_capabilities", Msg: err.Error(), Status: http.StatusBadRequest}
 	}
 	inImage := map[string]bool{}
-	for _, plugin := range manifest.Plugins {
-		inImage[plugin.Name] = true
+	for _, capability := range manifest.Capabilities {
+		inImage[capability.Name] = true
 	}
 	for _, name := range resolved {
 		if !inImage[name] {
-			return nil, api.UserError{Code: "plugin_not_in_image", Msg: fmt.Sprintf("plugin %q is not in image %s; build an image with it and select it with agent image set", name, a.ImageRef), Status: http.StatusBadRequest}
+			return nil, api.UserError{Code: "capability_not_in_image", Msg: fmt.Sprintf("capability %q is not in image %s; build an image with it and select it with agent image set", name, a.ImageRef), Status: http.StatusBadRequest}
 		}
 	}
 	return resolved, nil

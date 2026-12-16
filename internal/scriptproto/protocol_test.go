@@ -44,8 +44,7 @@ func shellExit(t *testing.T, command string) int {
 
 func TestDaemonAccessEnvNamesEverySocketAndToken(t *testing.T) {
 	want := []string{"TARIBOY_TOOLS_SOCKET", "TARIBOY_DAEMON_SOCKET",
-		"TARIBOY_MODULE_NAME", modproto.ModuleNameEnv.Legacy, "TARIBOY_MODULE_SOCKET", "TARIBOY_PLUGIN_SOCKET",
-		"TARIBOY_MODULE_WORKDIR", modproto.ModuleWorkdirEnv.Legacy, "TARIBOY_MODULE_TOKEN", "TARIBOY_PLUGIN_TOKEN"}
+		"TARIBOY_MODULE_NAME", "TARIBOY_MODULE_SOCKET", "TARIBOY_MODULE_WORKDIR", "TARIBOY_MODULE_TOKEN"}
 	if !reflect.DeepEqual(modproto.DaemonAccessEnv, want) {
 		t.Fatalf("modproto.DaemonAccessEnv = %v, want %v", modproto.DaemonAccessEnv, want)
 	}

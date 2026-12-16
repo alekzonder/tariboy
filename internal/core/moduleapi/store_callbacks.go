@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/imagecontract"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -37,7 +37,7 @@ func callbackBody(w http.ResponseWriter, r *http.Request, dst any) bool {
 	return true
 }
 
-func (a *API) postAgentImageBuild(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) postAgentImageBuild(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	var req modproto.AgentImageBuildRequest
 	if !callbackBody(w, r, &req) {
 		return
@@ -56,7 +56,7 @@ func (a *API) postAgentImageBuild(w http.ResponseWriter, r *http.Request, id plu
 	})
 }
 
-func (a *API) postAutoImageBuild(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) postAutoImageBuild(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	var req modproto.AutoImageBuildRequest
 	if !callbackBody(w, r, &req) {
 		return
@@ -71,7 +71,7 @@ func (a *API) postAutoImageBuild(w http.ResponseWriter, r *http.Request, id plug
 	})
 }
 
-func (a *API) postStoreRemoved(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) postStoreRemoved(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	var req modproto.StoreRemovedRequest
 	if !callbackBody(w, r, &req) {
 		return
@@ -85,7 +85,7 @@ func (a *API) postStoreRemoved(w http.ResponseWriter, r *http.Request, id plugin
 	})
 }
 
-func (a *API) storeCallbackLive(w http.ResponseWriter, r *http.Request, id plugins.Identity) bool {
+func (a *API) storeCallbackLive(w http.ResponseWriter, r *http.Request, id modulehost.Identity) bool {
 	current, err := a.liveIdentity(r, id)
 	if err != nil {
 		api.WriteError(w, a.cfg.Log, "Store callback", err)
@@ -102,7 +102,7 @@ func (a *API) storeCallbackLive(w http.ResponseWriter, r *http.Request, id plugi
 	return true
 }
 
-func (a *API) serveStoreCallback(w http.ResponseWriter, r *http.Request, id plugins.Identity, call func() (any, error)) {
+func (a *API) serveStoreCallback(w http.ResponseWriter, r *http.Request, id modulehost.Identity, call func() (any, error)) {
 	if !a.storeCallbackLive(w, r, id) {
 		return
 	}

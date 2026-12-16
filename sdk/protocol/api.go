@@ -122,7 +122,7 @@ type ServiceRoute struct {
 type MailSendRequest struct {
 	// IfGoal restricts the send to the captured agent and Goal configuration.
 	IfGoal *GoalMailCondition `json:"if_goal,omitempty"`
-	// From is the sender, plugin:<name> or one of mail.senders.
+	// From is the sender, module:<name> or one of mail.senders.
 	From string `json:"from"`
 	// To is the recipient.
 	To string `json:"to"`

@@ -32,7 +32,7 @@ func transcriptCommand() dispatch.Command {
 			// toBool (agents.go) is the package's existing idiom for reading a
 			// registry.Bool flag: it accepts both the CLI's typed bool and the
 			// daemon HTTP layer's stringified query param ("true"/"1"). Same
-			// pattern as force (agents.go, plugin.go), volumes (group.go), and
+			// pattern as force (agents.go, module.go), volumes (group.go), and
 			// disabled (rule.go).
 			if p.Bool("raw") {
 				calls := session.RawCalls(entries)

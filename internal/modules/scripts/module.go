@@ -125,7 +125,7 @@ func New(cfg Config) *Module {
 }
 
 // Manifest returns the protocol 2 manifest of the module at version: the
-// content of its plugin.json.
+// content of its module.json.
 func Manifest(version string) modproto.Manifest {
 	return New(Config{Version: version}).FullManifest()
 }

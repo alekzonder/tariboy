@@ -11,13 +11,13 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/mail"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // kindsModule is module() with the mail kinds script.result and script.notice.
-func kindsModule(perms ...string) plugins.Identity {
+func kindsModule(perms ...string) modulehost.Identity {
 	id := module(perms...)
 	id.Kinds = []string{"script.result", "script.notice"}
 	return id
@@ -27,7 +27,7 @@ func kindsModule(perms ...string) plugins.Identity {
 type mailFixture struct {
 	api  *API
 	mail *mail.Mail
-	reg  *plugins.TokenRegistry
+	reg  *modulehost.TokenRegistry
 }
 
 func newMailFixture(t *testing.T) *mailFixture {
@@ -38,11 +38,11 @@ func newMailFixture(t *testing.T) *mailFixture {
 		now = now.Add(time.Second)
 		return now
 	}, capDirectory{})
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	return &mailFixture{api: New(Config{Tokens: reg, Mail: m, Addresses: m, Log: quiet()}), mail: m, reg: reg}
 }
 
-func (f *mailFixture) token(t *testing.T, id plugins.Identity) string {
+func (f *mailFixture) token(t *testing.T, id modulehost.Identity) string {
 	t.Helper()
 	tok, err := f.reg.Mint(id)
 	if err != nil {
@@ -69,7 +69,7 @@ func wantErr(t *testing.T, name string, rr *httptest.ResponseRecorder, status in
 
 func TestMailSendAsPrincipal(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	rec := &recorder{}
 	a := New(Config{Tokens: reg, Mail: rec, Log: quiet()})
 	without, _ := reg.Mint(module(modproto.PermMailSend))
@@ -87,8 +87,8 @@ func TestMailSendAsPrincipal(t *testing.T) {
 			t.Errorf("send as %s with mail.send_as = %d %s, letters %v", from, rr.Code, rr.Body, rec.letters)
 		}
 	}
-	// mail.send_as covers agents and users, not another plugin or system sender.
-	for _, from := range []string{"plugin:echo", "system:other", "agent:", "user:"} {
+	// mail.send_as covers agents and users, not another module or system sender.
+	for _, from := range []string{"module:echo", "system:other", "agent:", "user:"} {
 		body, _ := json.Marshal(modproto.MailSendRequest{From: from, To: "agent:alice", Text: "x"})
 		wantErr(t, "send as "+from, call(a, "POST", "/api/module/v1/mail/send", with, string(body)), 403, "forbidden")
 	}
@@ -164,11 +164,11 @@ func TestMailClose(t *testing.T) {
 	tok := f.token(t, kindsModule(modproto.PermMailClose))
 	noPerm := f.token(t, kindsModule(modproto.PermMailSend))
 	result := func() mail.Letter {
-		return f.send(t, mail.Letter{From: "plugin:echo", To: "user:customer", Kind: "script.result", Body: "r",
+		return f.send(t, mail.Letter{From: "module:echo", To: "user:customer", Kind: "script.result", Body: "r",
 			NeedsReply: true, Data: map[string]any{"run": "r-1"}})
 	}
 	r1, r2 := result(), result()
-	other := f.send(t, mail.Letter{From: "plugin:echo", To: "user:customer", Kind: "task.question", Body: "q",
+	other := f.send(t, mail.Letter{From: "module:echo", To: "user:customer", Kind: "task.question", Body: "q",
 		NeedsReply: true, Data: map[string]any{"run": "r-1"}})
 	closeCall := func(token string, req any) *httptest.ResponseRecorder {
 		body, _ := json.Marshal(req)
@@ -187,7 +187,7 @@ func TestMailClose(t *testing.T) {
 		"long note":             {Kinds: []string{"script.result"}, Note: strings.Repeat("n", 201)},
 		"bad created_before":    {Kinds: []string{"script.result"}, CreatedBefore: "yesterday", Note: "x"},
 		"zero created_before":   {Kinds: []string{"script.result"}, CreatedBefore: "0001-01-01T00:00:00Z", Note: "x"},
-		"empty author":          {Kinds: []string{"script.result"}, Author: []string{"plugin:echo", ""}, Note: "x"},
+		"empty author":          {Kinds: []string{"script.result"}, Author: []string{"module:echo", ""}, Note: "x"},
 	} {
 		wantErr(t, name, closeCall(tok, req), 400, "invalid_argument")
 	}
@@ -215,7 +215,7 @@ func TestMailClose(t *testing.T) {
 		t.Fatalf("the repeated close closed %d; want 0", n)
 	}
 	byData := modproto.MailCloseRequest{Kinds: []string{"script.result"}, To: "user:customer",
-		Data: map[string]string{"run": "r-1"}, Author: []string{"plugin:echo"}, CreatedBefore: "2030-01-01T00:00:00Z", Note: "run-done"}
+		Data: map[string]string{"run": "r-1"}, Author: []string{"module:echo"}, CreatedBefore: "2030-01-01T00:00:00Z", Note: "run-done"}
 	if n := closed(byData); n != 1 {
 		t.Fatalf("close by data closed %d; want 1", n)
 	}
@@ -234,7 +234,7 @@ func TestMailClose(t *testing.T) {
 // Sender here accepts anything, so a 400 can only come from the route.
 func TestMailCloseRouteRefusesEmptyAuthorAndZeroBound(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	a := New(Config{Tokens: reg, Mail: &recorder{}, Log: quiet()})
 	tok, _ := reg.Mint(kindsModule(modproto.PermMailClose))
 	for name, req := range map[string]modproto.MailCloseRequest{
@@ -256,7 +256,7 @@ func TestMailCloseRouteRefusesEmptyAuthorAndZeroBound(t *testing.T) {
 // that names the limit, before any statement runs.
 func TestMailCloseRouteBoundsTheIDs(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	a := New(Config{Tokens: reg, Mail: &recorder{}, Log: quiet()})
 	tok, _ := reg.Mint(kindsModule(modproto.PermMailClose))
 	ids := func(n int) []string {
@@ -284,11 +284,11 @@ func TestMailLetters(t *testing.T) {
 	id := kindsModule(modproto.PermMailRead)
 	tok := f.token(t, id)
 	noPerm := f.token(t, kindsModule(modproto.PermMailSend))
-	legacy := f.send(t, mail.Letter{From: "plugin:echo", To: "user:customer", Kind: "script.result", Body: "1",
+	legacy := f.send(t, mail.Letter{From: "module:echo", To: "user:customer", Kind: "script.result", Body: "1",
 		NeedsReply: true, IdempotencyKey: idempotencyKey(id, "script-run:42")})
-	keyed := f.send(t, mail.Letter{From: "plugin:echo", To: "user:customer", Kind: "script.notice", Body: "2",
+	keyed := f.send(t, mail.Letter{From: "module:echo", To: "user:customer", Kind: "script.notice", Body: "2",
 		IdempotencyKey: idempotencyKey(id, "k1")})
-	f.send(t, mail.Letter{From: "plugin:echo", To: "user:customer", Kind: "task.question", Body: "3"})
+	f.send(t, mail.Letter{From: "module:echo", To: "user:customer", Kind: "task.question", Body: "3"})
 	if _, err := f.mail.Close("user:customer", keyed.ID, "seen"); err != nil {
 		t.Fatal(err)
 	}
@@ -343,7 +343,7 @@ func TestMailLetters(t *testing.T) {
 
 func TestMailRoutesUnavailableWithoutMail(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	a := New(Config{Tokens: reg, Log: quiet()})
 	tok, _ := reg.Mint(kindsModule(modproto.PermMailClose, modproto.PermMailRead))
 	for _, c := range []struct{ method, path string }{
@@ -367,10 +367,10 @@ func kindOwners(kind string) (string, bool) {
 // another module or the core owns answers 403 and nothing is sent.
 func TestMailSendRefusesAKindOfAnotherModule(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	rec := &recorder{}
 	a := New(Config{Tokens: reg, Mail: rec, KindOwner: kindOwners, Log: quiet()})
-	notes := plugins.Identity{Name: "notes", Protocol: 2, Permissions: []string{modproto.PermMailSend}, Send: true}
+	notes := modulehost.Identity{Name: "notes", Protocol: 2, Permissions: []string{modproto.PermMailSend}, Send: true}
 	notesTok, _ := reg.Mint(notes)
 	tasks := notes
 	tasks.Name = "tasks"

@@ -49,7 +49,7 @@ type Ctx struct {
 	// AgentPrograms resolves an active module program to its executable.
 	AgentPrograms func(name string) string
 	Mail          *mail.Mail
-	Plugins       PluginControl
+	ModuleHost    ModuleControl
 	// AgentReferences supplies only the destination marker for restore.
 	AgentReferences *store.AgentReferences
 	BeginRestore    func(context.Context, string) (backup.RestoreGuard, error)
@@ -65,7 +65,7 @@ type Ctx struct {
 	GroupServices groupproto.Services
 	Schedules     schedulerproto.Services
 	// PrepareIteration calls the hook iteration.prepare
-	// (plugins.Host.PrepareIteration); the prompt preview asks it for a dry
+	// (modulehost.Host.PrepareIteration); the prompt preview asks it for a dry
 	// run. handled is false when no module provides the hook; nil outside the
 	// daemon means no provider.
 	PrepareIteration func(ctx context.Context, req modproto.IterationPrepareRequest) (resp modproto.IterationPrepareResponse, handled bool, err error)
@@ -86,7 +86,7 @@ type RunSpec struct {
 	Effort            string
 	Interactive       bool
 	Env               map[string]string
-	Plugins           []string
+	Capabilities      []string
 	IntervalS         int
 	TimeoutS          int
 	HardTimeoutS      int
@@ -203,21 +203,21 @@ type ModuleData interface {
 }
 
 // The host implements lifecycle operations for the module.* command handlers.
-type PluginControl interface {
+type ModuleControl interface {
 	Install(sourcePath string, grants ...string) (map[string]any, error)
 	RemoveForOperator(name string, force bool) error
-	// Restart cycles one named plugin's process in place (stop + wait-drain +
-	// start from the stored record) without touching any other plugin or the
+	// Restart cycles one named module's process in place (stop + wait-drain +
+	// start from the stored record) without touching any other module or the
 	// daemon. Consumed by the module.restart command handler.
 	Restart(name string) error
-	// Enable and Disable turn one plugin on or off; the state survives a
-	// daemon restart. Both return the plugin's Inspect view. Consumed by the
+	// Enable and Disable turn one module on or off; the state survives a
+	// daemon restart. Both return the module's Inspect view. Consumed by the
 	// module.enable and module.disable command handlers.
 	Enable(name string) (map[string]any, error)
 	Disable(name string) (map[string]any, error)
 	List() ([]map[string]any, error)
 	Inspect(name string) (map[string]any, error)
 	Logs(name string, tail int) ([]string, error)
-	PluginRoutes(name string) (map[string]any, error)
-	PluginAction(name string, body map[string]any) (map[string]any, error)
+	ModuleRoutes(name string) (map[string]any, error)
+	ModuleAction(name string, body map[string]any) (map[string]any, error)
 }

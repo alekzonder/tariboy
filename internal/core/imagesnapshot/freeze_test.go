@@ -63,7 +63,7 @@ func TestFreezeDigestIsStable(t *testing.T) {
 	frozen, err := Store{Root: root}.Freeze(source,
 		imagefile.SkillEntry{Dir: "./skills/inner"},
 		imagefile.SkillEntry{Dir: "../../skills/review"},
-		imagefile.SkillEntry{Dir: "$PLUGINS/company/1.0.0/skills/other"},
+		imagefile.SkillEntry{Dir: "$MODULES/company/1.0.0/skills/other"},
 	)
 	if err != nil {
 		t.Fatal(err)

@@ -66,7 +66,7 @@ func (r Recorder) Record(agent, kind, data string) {
 		}
 		r.audit.For(agent).Record(kind, "system", "", m)
 	} else if err := r.store.AddEvent(agent, kind, data); err != nil {
-		// Agentless (global) events — daemon_start/stop, plugin_* — stay in the DB.
+		// Agentless (global) events — daemon_start/stop, module_* — stay in the DB.
 		r.log.Warn("failed to record daemon event", "kind", kind, "err", err)
 	}
 	// Agent-scoped audit events also stream to any SSE subscribers.

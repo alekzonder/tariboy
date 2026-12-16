@@ -13,7 +13,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/modules/assessments"
@@ -23,9 +23,9 @@ import (
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
-func assessmentsManifest(t *testing.T) plugins.Manifest {
+func assessmentsManifest(t *testing.T) modulehost.Manifest {
 	t.Helper()
-	m, err := plugins.ManifestOf(assessments.Manifest(version.Version))
+	m, err := modulehost.ManifestOf(assessments.Manifest(version.Version))
 	if err != nil {
 		t.Fatal(err)
 	}

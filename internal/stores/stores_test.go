@@ -42,7 +42,7 @@ func writeImage(t *testing.T, root, name, version string) {
 	if version != "" {
 		body += "image_version: " + version + "\n"
 	}
-	body += "plugins: []\nprompts: []\n"
+	body += "capabilities: []\nprompts: []\n"
 	if err := os.WriteFile(filepath.Join(dir, "Tariboyfile.yaml"), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}

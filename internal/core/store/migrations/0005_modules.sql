@@ -1,6 +1,6 @@
 -- The daemon restarts enabled modules from this catalog.
 
-CREATE TABLE plugins (
+CREATE TABLE modules (
     name             TEXT PRIMARY KEY,
     version          TEXT NOT NULL DEFAULT '',
     types            TEXT NOT NULL DEFAULT '[]',   -- json array

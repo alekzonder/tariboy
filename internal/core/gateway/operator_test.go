@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -144,7 +144,7 @@ func TestActivateRejectsQueryTokenArgument(t *testing.T) {
 
 func TestDeadBackendAnswers503(t *testing.T) {
 	t.Parallel()
-	for _, m := range []plugins.Manifest{testManifest("mod"), deadlineManifest()} {
+	for _, m := range []modulehost.Manifest{testManifest("mod"), deadlineManifest()} {
 		hs := newHarness(t)
 		hs.activate(t, m)
 		delete(hs.modules, "mod") // the process is gone
@@ -263,27 +263,27 @@ func TestAgentRoutesRecorded(t *testing.T) {
 
 func TestActivateConflictsChangeNothing(t *testing.T) {
 	t.Parallel()
-	cases := map[string]func(m *plugins.Manifest){
-		"core command path":   func(m *plugins.Manifest) { m.API.Commands[0].Path = "daemon.status" },
-		"core command route":  func(m *plugins.Manifest) { m.API.Commands[0].HTTP.Path = "/api/daemon/status" },
-		"core route wildcard": func(m *plugins.Manifest) { m.API.Commands[0].HTTP.Path = "/api/agents/{id}/x" },
-		"core group": func(m *plugins.Manifest) {
+	cases := map[string]func(m *modulehost.Manifest){
+		"core command path":   func(m *modulehost.Manifest) { m.API.Commands[0].Path = "daemon.status" },
+		"core command route":  func(m *modulehost.Manifest) { m.API.Commands[0].HTTP.Path = "/api/daemon/status" },
+		"core route wildcard": func(m *modulehost.Manifest) { m.API.Commands[0].HTTP.Path = "/api/agents/{id}/x" },
+		"core group": func(m *modulehost.Manifest) {
 			m.API.Groups = append(m.API.Groups, modproto.Group{Path: "daemon", Summary: "Daemon"})
 		},
-		"group is core command": func(m *plugins.Manifest) { m.API.Groups[0].Path = "daemon.status" },
-		"core raw route":        func(m *plugins.Manifest) { m.API.RawRoutes[0].Path = "/api/agents/{agent}/terminal" },
-		"raw route on command":  func(m *plugins.Manifest) { m.API.RawRoutes[0].Path = "/api/daemon/status" },
-		"command on raw route":  func(m *plugins.Manifest) { m.API.Commands[0].HTTP.Path = "/api/openapi.json" },
-		"other module path":     func(m *plugins.Manifest) { m.API.Commands[0].Path = "other.ls" },
-		"other module route":    func(m *plugins.Manifest) { m.API.Commands[0].HTTP.Path = "/api/other/{x}/items" },
-		"other module group": func(m *plugins.Manifest) {
+		"group is core command": func(m *modulehost.Manifest) { m.API.Groups[0].Path = "daemon.status" },
+		"core raw route":        func(m *modulehost.Manifest) { m.API.RawRoutes[0].Path = "/api/agents/{agent}/terminal" },
+		"raw route on command":  func(m *modulehost.Manifest) { m.API.RawRoutes[0].Path = "/api/daemon/status" },
+		"command on raw route":  func(m *modulehost.Manifest) { m.API.Commands[0].HTTP.Path = "/api/openapi.json" },
+		"other module path":     func(m *modulehost.Manifest) { m.API.Commands[0].Path = "other.ls" },
+		"other module route":    func(m *modulehost.Manifest) { m.API.Commands[0].HTTP.Path = "/api/other/{x}/items" },
+		"other module group": func(m *modulehost.Manifest) {
 			m.API.Groups = append(m.API.Groups, modproto.Group{Path: "other", Summary: "Module commands"})
 		},
-		"other module raw":      func(m *plugins.Manifest) { m.API.RawRoutes[0].Path = "/api/other/{name}/download" },
-		"raw on module command": func(m *plugins.Manifest) { m.API.RawRoutes[0].Path = "/api/other/{name}/items" },
-		"other module agent":    func(m *plugins.Manifest) { m.API.AgentRoutes[0].Path = "/tools/other/run" },
-		"overlapping patterns":  func(m *plugins.Manifest) { m.API.RawRoutes[0].Path = "/api/other/x/{y}" },
-		"missing parent group":  func(m *plugins.Manifest) { m.API.Commands[0].Path = "nogroup.ls" },
+		"other module raw":      func(m *modulehost.Manifest) { m.API.RawRoutes[0].Path = "/api/other/{name}/download" },
+		"raw on module command": func(m *modulehost.Manifest) { m.API.RawRoutes[0].Path = "/api/other/{name}/items" },
+		"other module agent":    func(m *modulehost.Manifest) { m.API.AgentRoutes[0].Path = "/tools/other/run" },
+		"overlapping patterns":  func(m *modulehost.Manifest) { m.API.RawRoutes[0].Path = "/api/other/x/{y}" },
+		"missing parent group":  func(m *modulehost.Manifest) { m.API.Commands[0].Path = "nogroup.ls" },
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -395,7 +395,7 @@ func paths(cmds []dispatch.Command) []string {
 	return out
 }
 
-func deadlineManifest() plugins.Manifest {
+func deadlineManifest() modulehost.Manifest {
 	m := testManifest("mod")
 	m.Permissions = []string{modproto.PermOperationsWrite}
 	add := &m.API.Commands[1]
@@ -470,7 +470,7 @@ func TestOperatorDeadlines(t *testing.T) {
 	const raw = "GET /api/mod/{name}/download"
 	for _, tc := range []struct {
 		name, request, body string
-		change              func(*plugins.Manifest)
+		change              func(*modulehost.Manifest)
 		want                int
 	}{
 		{"caller", list, "", nil, 202},
@@ -479,15 +479,15 @@ func TestOperatorDeadlines(t *testing.T) {
 		{"missing wait", add, `{"count":1}`, nil, 503},
 		{"false wait", add, `{"count":1,"wait":false}`, nil, 503},
 		{"bad wait", add, `{"count":1,"wait":"later"}`, nil, 400},
-		{"no permission", add, wait, func(m *plugins.Manifest) { m.Permissions = nil }, 503},
-		{"undeclared", add, wait, func(m *plugins.Manifest) { m.API.Commands[1].Args = m.API.Commands[1].Args[:1] }, 503},
-		{"string", add, `{"count":1,"wait":"true"}`, func(m *plugins.Manifest) { m.API.Commands[1].Args[1].Type = modproto.ArgString }, 503},
-		{"schema", add, wait, func(m *plugins.Manifest) { m.API.Commands[1].Args[1].Schema = map[string]any{"type": "boolean"} }, 503},
-		{"unknown", add, wait, func(m *plugins.Manifest) { m.State.OperatorDeadlines[add] = "other" }, 503},
-		{"ordinary command body", add, wait, func(m *plugins.Manifest) { delete(m.State.OperatorDeadlines, add) }, 503},
+		{"no permission", add, wait, func(m *modulehost.Manifest) { m.Permissions = nil }, 503},
+		{"undeclared", add, wait, func(m *modulehost.Manifest) { m.API.Commands[1].Args = m.API.Commands[1].Args[:1] }, 503},
+		{"string", add, `{"count":1,"wait":"true"}`, func(m *modulehost.Manifest) { m.API.Commands[1].Args[1].Type = modproto.ArgString }, 503},
+		{"schema", add, wait, func(m *modulehost.Manifest) { m.API.Commands[1].Args[1].Schema = map[string]any{"type": "boolean"} }, 503},
+		{"unknown", add, wait, func(m *modulehost.Manifest) { m.State.OperatorDeadlines[add] = "other" }, 503},
+		{"ordinary command body", add, wait, func(m *modulehost.Manifest) { delete(m.State.OperatorDeadlines, add) }, 503},
 		{"staging", download, "", nil, 202},
-		{"stream", download, "", func(m *plugins.Manifest) { m.API.RawRoutes[0].Stream = true }, 503},
-		{"ordinary raw headers", download, "", func(m *plugins.Manifest) { delete(m.State.OperatorDeadlines, raw) }, 503},
+		{"stream", download, "", func(m *modulehost.Manifest) { m.API.RawRoutes[0].Stream = true }, 503},
+		{"ordinary raw headers", download, "", func(m *modulehost.Manifest) { delete(m.State.OperatorDeadlines, raw) }, 503},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -577,7 +577,7 @@ func TestOperatorDeadlinesAreHostOnly(t *testing.T) {
 			if key != "" {
 				input = []byte(`{"` + key + `":` + string(policy) + `,` + string(raw[1:]))
 			}
-			parsed, err := plugins.ParseManifest(input)
+			parsed, err := modulehost.ParseManifest(input)
 			must(t, err)
 			if parsed.State.OperatorDeadlines != nil {
 				t.Fatalf("%q accepted", key)

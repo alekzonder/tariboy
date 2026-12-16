@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/storesource"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -36,7 +36,7 @@ func badSourceRequest(w http.ResponseWriter) {
 	api.WriteErr(w, http.StatusBadRequest, "bad_request", "invalid workflow source request")
 }
 
-func (a *API) sourceBody(w http.ResponseWriter, r *http.Request, id plugins.Identity, dst any, keys ...string) bool {
+func (a *API) sourceBody(w http.ResponseWriter, r *http.Request, id modulehost.Identity, dst any, keys ...string) bool {
 	if !id.Bundled {
 		api.WriteErr(w, http.StatusForbidden, "forbidden", "workflow sources require a bundled module")
 		return false
@@ -56,7 +56,7 @@ func (a *API) sourceBody(w http.ResponseWriter, r *http.Request, id plugins.Iden
 	return true
 }
 
-func (a *API) postWorkflowSource(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) postWorkflowSource(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	var req modproto.WorkflowSourceRequest
 	if !a.sourceBody(w, r, id, &req, "selector") {
 		return
@@ -163,7 +163,7 @@ func (a *API) currentSource(key string, owner <-chan struct{}) *workflowSourceLe
 	return l
 }
 
-func (a *API) checkWorkflowSource(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) checkWorkflowSource(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	if !a.sourceBody(w, r, id, &modproto.WorkflowSourceCheckRequest{}) {
 		return
 	}

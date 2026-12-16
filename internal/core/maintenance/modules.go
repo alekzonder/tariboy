@@ -77,7 +77,7 @@ func (s *Service) snapshotModule(root, module, stamp string) {
 	}
 }
 
-// validSnapshotModule accepts a plugin name (plugins.ValidName), so a module
+// validSnapshotModule accepts a module name (modulehost.ValidName), so a module
 // directory name never leaves the snapshots directory.
 func validSnapshotModule(name string) bool {
 	if name == "" || name[0] == '-' || name[0] == '_' {

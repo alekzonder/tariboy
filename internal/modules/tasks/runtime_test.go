@@ -20,7 +20,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/mail/storedir"
 	"github.com/alekzonder/tariboy/internal/core/modevents"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/groupproto"
@@ -304,7 +304,7 @@ func TestRuntimeAuthenticatedRegistry(t *testing.T) {
 		t.Fatal(err)
 	}
 	gs := testutil.GroupSnapshot(groupproto.Group{Name: "team", Members: []groupproto.Member{{Name: "worker", Incarnation: current.ModuleView().Incarnation}}}, groupproto.Group{Name: "vacant"})
-	tokens := plugins.NewTokenRegistry(nil)
+	tokens := modulehost.NewTokenRegistry(nil)
 	token, err := tokens.Mint(moduleapitest.TasksIdentity())
 	if err != nil {
 		t.Fatal(err)
@@ -804,7 +804,7 @@ statuses:
 `)
 	script := `#!/bin/sh
 set -eu
-[ -z "${TARIBOY_TOOLS_SOCKET+x}${TARIBOY_DAEMON_SOCKET+x}${TARIBOY_PLUGIN_SOCKET+x}${TARIBOY_PLUGIN_TOKEN+x}" ]
+[ -z "${TARIBOY_TOOLS_SOCKET+x}${TARIBOY_DAEMON_SOCKET+x}${TARIBOY_MODULE_SOCKET+x}${TARIBOY_MODULE_TOKEN+x}" ]
 [ "$SHARED" = queue ]
 [ "${0##*/}" = "$PROFILE" ]
 case "$PROFILE" in

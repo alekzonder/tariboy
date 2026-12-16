@@ -22,7 +22,7 @@ const sourceIOTimeout = 30 * time.Second
 
 type sourceServer struct {
 	catalog    *stores.Catalog
-	pluginsDir string
+	modulesDir string
 
 	mu     sync.Mutex
 	active *heldSource
@@ -36,9 +36,9 @@ type heldSource struct {
 }
 
 // SourceRoutes supplies modkit.Module.Routes for a catalog and an absolute
-// plugins directory. The private routes have no manifest entries.
-func SourceRoutes(catalog *stores.Catalog, pluginsDir string) func(*http.ServeMux) {
-	s := &sourceServer{catalog: catalog, pluginsDir: pluginsDir}
+// modules directory. The private routes have no manifest entries.
+func SourceRoutes(catalog *stores.Catalog, modulesDir string) func(*http.ServeMux) {
+	s := &sourceServer{catalog: catalog, modulesDir: modulesDir}
 	return registerSourceRoutes(s.handle)
 }
 
@@ -159,7 +159,7 @@ func (s *sourceServer) open(w http.ResponseWriter, parent context.Context, req s
 	stream := &sourceStream{w: w, ctx: ctx, cancel: cancel, id: h.id, kind: req.Kind}
 	w.Header().Set("Content-Type", storeproto.StreamContentType)
 	if image != nil {
-		path, err = stream.prepare(image, s.pluginsDir, confirm)
+		path, err = stream.prepare(image, s.modulesDir, confirm)
 		if err != nil {
 			return
 		}
@@ -193,7 +193,7 @@ type sourceStream struct {
 	id, kind string
 }
 
-func (s *sourceStream) prepare(image *stores.ImageSource, pluginsDir string, confirm <-chan struct{}) (string, error) {
+func (s *sourceStream) prepare(image *stores.ImageSource, modulesDir string, confirm <-chan struct{}) (string, error) {
 	err := s.send(storeproto.SourceEvent{
 		Event: storeproto.EventPreflight, Name: image.Name, Path: image.Path, SourcePath: image.SourcePath,
 		Commit: image.Commit, LockDigest: image.LockDigest,
@@ -206,7 +206,7 @@ func (s *sourceStream) prepare(image *stores.ImageSource, pluginsDir string, con
 		return "", s.ctx.Err()
 	case <-confirm:
 	}
-	path, err := image.Prepare(s.ctx, pluginsDir, s)
+	path, err := image.Prepare(s.ctx, modulesDir, s)
 	if err != nil && s.ctx.Err() == nil {
 		e := sourceError(err)
 		_ = s.send(storeproto.SourceEvent{Event: storeproto.EventError, Status: e.Status, Code: e.Code, Message: e.Msg})

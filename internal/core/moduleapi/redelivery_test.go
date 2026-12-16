@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -20,18 +20,18 @@ const (
 
 func TestRedeliveryAuditAuth(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	a := New(Config{Tokens: reg})
 	for _, tc := range []struct {
 		name string
-		id   plugins.Identity
+		id   modulehost.Identity
 		want int
 	}{
-		{"missing", plugins.Identity{}, 401},
-		{"legacy", plugins.Identity{Name: "tasks", Protocol: 1, Bundled: true, Permissions: []string{"audit.redelivery"}}, 403},
-		{"external", plugins.Identity{Name: "tasks", Protocol: 2, Permissions: []string{"audit.redelivery"}}, 403},
-		{"other", plugins.Identity{Name: "scripts", Protocol: 2, Bundled: true, Permissions: []string{"audit.redelivery"}}, 403},
-		{"disk", plugins.Identity{Name: "tasks", Protocol: 2, Bundled: true, Permissions: []string{"audit.redelivery"}}, 403},
+		{"missing", modulehost.Identity{}, 401},
+		{"legacy", modulehost.Identity{Name: "tasks", Protocol: 1, Bundled: true, Permissions: []string{"audit.redelivery"}}, 403},
+		{"external", modulehost.Identity{Name: "tasks", Protocol: 2, Permissions: []string{"audit.redelivery"}}, 403},
+		{"other", modulehost.Identity{Name: "scripts", Protocol: 2, Bundled: true, Permissions: []string{"audit.redelivery"}}, 403},
+		{"disk", modulehost.Identity{Name: "tasks", Protocol: 2, Bundled: true, Permissions: []string{"audit.redelivery"}}, 403},
 	} {
 		req := httptest.NewRequest("POST", redeliveryPath, strings.NewReader(redeliveryBody))
 		if tc.id.Name != "" {
@@ -39,7 +39,7 @@ func TestRedeliveryAuditAuth(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			req.Header.Set("X-Plugin-Token", tok)
+			req.Header.Set("X-Module-Token", tok)
 		}
 		w := &environmentWriter{ResponseRecorder: httptest.NewRecorder()}
 		before := time.Now()
@@ -52,13 +52,13 @@ func TestRedeliveryAuditAuth(t *testing.T) {
 
 func redeliveryFixture(t *testing.T, permissions ...string) (*API, string) {
 	t.Helper()
-	reg := plugins.NewTokenRegistry(nil)
-	h := plugins.NewHost(plugins.HostConfig{
-		Tokens: reg, Store: plugins.NewStore(storetest.Open(t), time.Now),
-		PluginsDir: t.TempDir(), EmbeddedSocketDir: testutil.ShortDir(t),
+	reg := modulehost.NewTokenRegistry(nil)
+	h := modulehost.NewHost(modulehost.HostConfig{
+		Tokens: reg, Store: modulehost.NewStore(storetest.Open(t), time.Now),
+		ModulesDir: t.TempDir(), EmbeddedSocketDir: testutil.ShortDir(t),
 	})
 	t.Cleanup(h.StopAll)
-	env, err := h.AddEmbedded(plugins.Manifest{Name: "tasks", Version: "1", ProtocolVersion: 2, Permissions: permissions})
+	env, err := h.AddEmbedded(modulehost.Manifest{Name: "tasks", Version: "1", ProtocolVersion: 2, Permissions: permissions})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestRedeliveryAuditInvalid(t *testing.T) {
 		if chunked {
 			req.ContentLength = -1
 		}
-		req.Header.Set("X-Plugin-Token", tok)
+		req.Header.Set("X-Module-Token", tok)
 		w := httptest.NewRecorder()
 		a.ServeHTTP(w, req)
 		if w.Code != 413 {
@@ -191,7 +191,7 @@ func TestRedeliveryAuditDispatch(t *testing.T) {
 				}
 			}}
 			req := httptest.NewRequestWithContext(ctx, "POST", redeliveryPath, strings.NewReader(redeliveryBody))
-			req.Header.Set("X-Plugin-Token", tok)
+			req.Header.Set("X-Module-Token", tok)
 			w := httptest.NewRecorder()
 			a.ServeHTTP(w, req)
 			if w.Code != tc.want {

@@ -290,9 +290,9 @@ func (f *fakeCaller) Call(method, route string, body any) (json.RawMessage, erro
 				f.agents[name][key] = v
 			}
 		}
-		// The daemon gives an agent on a schema-v2 image the plugins of the
-		// image and ignores the requested ones (resolveRunPlugins).
-		f.agents[name]["plugins"] = []string{"image-plugin"}
+		// The daemon gives an agent on a schema-v2 image the capabilities of the
+		// image and ignores the requested ones (resolveRunCapabilities).
+		f.agents[name]["capabilities"] = []string{"image-capability"}
 		return mustJSON(map[string]any{"name": name}), nil
 	case method == "POST" && strings.HasSuffix(route, "/env"):
 		name := route[len("/api/agents/") : len(route)-len("/env")]

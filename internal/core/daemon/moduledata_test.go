@@ -11,14 +11,14 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
-// fakeModuleHost is the plugin host as moduleData sees it.
+// fakeModuleHost is the module host as moduleData sees it.
 type fakeModuleHost struct {
-	modules []plugins.ModuleInfo
+	modules []modulehost.ModuleInfo
 	off     bool
 	answers map[string]json.RawMessage // module -> agent.export data or nightly result
 	errs    map[string]error           // module -> hook error
@@ -26,9 +26,9 @@ type fakeModuleHost struct {
 	bodies  map[string]any
 }
 
-func (f *fakeModuleHost) Modules() []plugins.ModuleInfo                   { return f.modules }
-func (f *fakeModuleHost) ModulesWithError() ([]plugins.ModuleInfo, error) { return f.modules, nil }
-func (f *fakeModuleHost) ModulesOff() bool                                { return f.off }
+func (f *fakeModuleHost) Modules() []modulehost.ModuleInfo                   { return f.modules }
+func (f *fakeModuleHost) ModulesWithError() ([]modulehost.ModuleInfo, error) { return f.modules, nil }
+func (f *fakeModuleHost) ModulesOff() bool                                   { return f.off }
 
 func (f *fakeModuleHost) Hook(module, name string, in, out any, timeout time.Duration) error {
 	f.calls = append(f.calls, module+" "+name+" "+timeout.String())
@@ -48,15 +48,15 @@ func (f *fakeModuleHost) Hook(module, name string, in, out any, timeout time.Dur
 	return nil
 }
 
-func moduleInfo(name string, enabled, running bool, hooks ...string) plugins.ModuleInfo {
-	return plugins.ModuleInfo{Name: name, Enabled: enabled, Running: running,
-		Manifest: plugins.Manifest{Name: name, ProtocolVersion: modproto.ProtocolV2, Hooks: hooks}}
+func moduleInfo(name string, enabled, running bool, hooks ...string) modulehost.ModuleInfo {
+	return modulehost.ModuleInfo{Name: name, Enabled: enabled, Running: running,
+		Manifest: modulehost.Manifest{Name: name, ProtocolVersion: modproto.ProtocolV2, Hooks: hooks}}
 }
 
 func TestModuleDataExport(t *testing.T) {
 	t.Parallel()
 	host := &fakeModuleHost{
-		modules: []plugins.ModuleInfo{
+		modules: []modulehost.ModuleInfo{
 			moduleInfo("scripts", true, true, modproto.HookAgentExport),
 			moduleInfo("empty", true, true, modproto.HookAgentExport),
 			moduleInfo("nohook", true, true, modproto.HookModuleStop),
@@ -86,7 +86,7 @@ func TestModuleDataExport(t *testing.T) {
 func TestModuleDataExportRefusesUnavailableModules(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
-		info plugins.ModuleInfo
+		info modulehost.ModuleInfo
 		off  bool
 		err  error
 		want string
@@ -96,11 +96,11 @@ func TestModuleDataExportRefusesUnavailableModules(t *testing.T) {
 		"not running": {info: moduleInfo("scripts", true, false, modproto.HookAgentExport), want: "not running"},
 		"modules off": {info: moduleInfo("scripts", true, false, modproto.HookAgentExport), off: true, want: "--modules=off"},
 		"stopped meanwhile": {info: moduleInfo("scripts", true, true, modproto.HookAgentExport),
-			err: plugins.ErrNotRunning, want: "not running"},
+			err: modulehost.ErrNotRunning, want: "not running"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			host := &fakeModuleHost{modules: []plugins.ModuleInfo{tc.info}, off: tc.off, errs: map[string]error{tc.info.Name: tc.err}}
+			host := &fakeModuleHost{modules: []modulehost.ModuleInfo{tc.info}, off: tc.off, errs: map[string]error{tc.info.Name: tc.err}}
 			_, err := newModuleData(host).Export("bot")
 			var ue api.UserError
 			if !errors.As(err, &ue) || ue.Code != "module_unavailable" || ue.Status != 409 {
@@ -116,7 +116,7 @@ func TestModuleDataExportRefusesUnavailableModules(t *testing.T) {
 			}
 		})
 	}
-	host := &fakeModuleHost{modules: []plugins.ModuleInfo{moduleInfo("scripts", true, true, modproto.HookAgentExport)},
+	host := &fakeModuleHost{modules: []modulehost.ModuleInfo{moduleInfo("scripts", true, true, modproto.HookAgentExport)},
 		errs: map[string]error{"scripts": errors.New("boom")}}
 	_, err := newModuleData(host).Export("bot")
 	var ue api.UserError
@@ -127,7 +127,7 @@ func TestModuleDataExportRefusesUnavailableModules(t *testing.T) {
 
 func TestModuleDataImportAndAvailable(t *testing.T) {
 	t.Parallel()
-	host := &fakeModuleHost{modules: []plugins.ModuleInfo{
+	host := &fakeModuleHost{modules: []modulehost.ModuleInfo{
 		moduleInfo("scripts", true, true, modproto.HookAgentImport),
 		moduleInfo("disabled", false, false, modproto.HookAgentImport),
 		moduleInfo("stopped", true, false, modproto.HookAgentImport),
@@ -160,13 +160,13 @@ func TestModuleDataImportAndAvailable(t *testing.T) {
 // the enabled modules that declare data.snapshot.
 func TestModuleDataAgentDataAndSnapshots(t *testing.T) {
 	t.Parallel()
-	withData := func(info plugins.ModuleInfo, names ...string) plugins.ModuleInfo {
+	withData := func(info modulehost.ModuleInfo, names ...string) modulehost.ModuleInfo {
 		for _, n := range names {
 			info.Manifest.AgentData = append(info.Manifest.AgentData, modproto.AgentData{Name: n, OnRemove: "delete"})
 		}
 		return info
 	}
-	host := &fakeModuleHost{modules: []plugins.ModuleInfo{
+	host := &fakeModuleHost{modules: []modulehost.ModuleInfo{
 		withData(moduleInfo("scripts", true, false, modproto.HookDataSnapshot), "scripts", "script runs"),
 		withData(moduleInfo("disabled", false, false, modproto.HookDataSnapshot), "notes"),
 		moduleInfo("plain", true, true),
@@ -196,7 +196,7 @@ func TestModuleDataNightly(t *testing.T) {
 	tasks := moduleInfo("tasks", true, true, hook)
 	tasks.Bundled, tasks.Manifest.Exec = true, "tariboy-module-tasks"
 	host := &fakeModuleHost{
-		modules: []plugins.ModuleInfo{
+		modules: []modulehost.ModuleInfo{
 			moduleInfo("z", true, true, hook),
 			tasks,
 			moduleInfo("race", true, true, hook),
@@ -206,7 +206,7 @@ func TestModuleDataNightly(t *testing.T) {
 			moduleInfo("a", true, true, hook),
 			moduleInfo("partial", true, true, hook),
 		},
-		errs: map[string]error{"a": context.DeadlineExceeded, "race": plugins.ErrNotRunning},
+		errs: map[string]error{"a": context.DeadlineExceeded, "race": modulehost.ErrNotRunning},
 		answers: map[string]json.RawMessage{
 			"partial": json.RawMessage(`{"deleted":{"jobs":3},"error":"failed to purge logs"}`),
 			"tasks":   json.RawMessage(`{"deleted":{"tasks":0,"task_idempotency":0,"mail":4}}`),
@@ -215,7 +215,7 @@ func TestModuleDataNightly(t *testing.T) {
 	}
 	cutoff := time.Date(2026, 10, 12, 3, 0, 0, 123456789, time.UTC)
 	got, err := newModuleData(host).Nightly(31, cutoff)
-	if !errors.Is(err, context.DeadlineExceeded) || !errors.Is(err, plugins.ErrNotRunning) {
+	if !errors.Is(err, context.DeadlineExceeded) || !errors.Is(err, modulehost.ErrNotRunning) {
 		t.Fatalf("nightly errors = %v", err)
 	}
 	for _, want := range []string{"module a", "module down", "module race", "module partial", "failed to purge logs"} {
@@ -251,7 +251,7 @@ func TestModuleDataNightlyModulesOff(t *testing.T) {
 	process := moduleInfo("process", true, false, hook)
 	process.Bundled, process.Manifest.Exec = true, "module-process"
 	host := &fakeModuleHost{
-		modules: []plugins.ModuleInfo{tasks},
+		modules: []modulehost.ModuleInfo{tasks},
 		answers: map[string]json.RawMessage{"tasks": json.RawMessage(`{"deleted":{"tasks":2},"error":"task_idempotency: failed"}`)},
 	}
 	got, err := newModuleData(host).Nightly(31, time.Now())
@@ -260,7 +260,7 @@ func TestModuleDataNightlyModulesOff(t *testing.T) {
 	}
 
 	tasks.Running = false
-	host.modules = []plugins.ModuleInfo{tasks, process, moduleInfo("external", true, false, hook)}
+	host.modules = []modulehost.ModuleInfo{tasks, process, moduleInfo("external", true, false, hook)}
 	host.off = true
 	host.calls = nil
 	got, err = newModuleData(host).Nightly(31, time.Now())
@@ -269,9 +269,9 @@ func TestModuleDataNightlyModulesOff(t *testing.T) {
 	}
 	embedded := moduleInfo("embedded", true, false, hook)
 	embedded.Bundled = true
-	host.modules = []plugins.ModuleInfo{embedded}
+	host.modules = []modulehost.ModuleInfo{embedded}
 	_, err = newModuleData(host).Nightly(31, time.Now())
-	if !errors.Is(err, plugins.ErrNotRunning) || !strings.Contains(err.Error(), "module embedded") {
+	if !errors.Is(err, modulehost.ErrNotRunning) || !strings.Contains(err.Error(), "module embedded") {
 		t.Fatalf("stopped embedded module with modules off = %v", err)
 	}
 }
@@ -289,7 +289,7 @@ func TestModuleDataNightlyInvalidResults(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			host := &fakeModuleHost{
-				modules: []plugins.ModuleInfo{moduleInfo("tasks", true, true, hook), moduleInfo("wrong", true, true, hook)},
+				modules: []modulehost.ModuleInfo{moduleInfo("tasks", true, true, hook), moduleInfo("wrong", true, true, hook)},
 				answers: map[string]json.RawMessage{
 					"wrong": answer,
 					"tasks": json.RawMessage(`{"deleted":{"tasks":5,"task_idempotency":0}}`),
@@ -311,7 +311,7 @@ func TestModuleDataRestoreRevision(t *testing.T) {
 	scheduler := moduleInfo("scheduler", true, true, modproto.HookAgentImport)
 	scheduler.Bundled = true
 	scheduler.Manifest.Permissions = []string{modproto.PermSchedulerCallbacks}
-	host := &fakeModuleHost{modules: []plugins.ModuleInfo{goal, moduleInfo("scripts", true, true, modproto.HookAgentImport)}}
+	host := &fakeModuleHost{modules: []modulehost.ModuleInfo{goal, moduleInfo("scripts", true, true, modproto.HookAgentImport)}}
 	groups := moduleInfo("groups", true, true, modproto.HookAgentImport)
 	groups.Bundled = true
 	host.modules = append(host.modules, groups)
@@ -350,7 +350,7 @@ func TestModuleDataGoalExportRequiresData(t *testing.T) {
 	t.Parallel()
 	m := moduleInfo("goals", true, true, modproto.HookAgentExport)
 	m.Manifest.AgentFields = []string{modproto.AgentFieldCurrentGoalTaskKey}
-	host := &fakeModuleHost{modules: []plugins.ModuleInfo{m}, answers: map[string]json.RawMessage{}}
+	host := &fakeModuleHost{modules: []modulehost.ModuleInfo{m}, answers: map[string]json.RawMessage{}}
 	for _, data := range []string{"", "null", " null "} {
 		host.answers[m.Name] = json.RawMessage(data)
 		if _, err := newModuleData(host).Export("bot"); err == nil || !strings.Contains(err.Error(), m.Name) {

@@ -2,15 +2,15 @@ package protocol
 
 // TeamAgentSpec contains only the settings shared by team export and import.
 type TeamAgentSpec struct {
-	Name        string   `json:"name"`
-	Image       string   `json:"image"`
-	Cwd         string   `json:"cwd"`
-	Harness     string   `json:"harness"`
-	Model       string   `json:"model"`
-	Effort      string   `json:"effort"`
-	Interactive bool     `json:"interactive"`
-	Plugins     []string `json:"plugins"`
-	TimeoutS    int      `json:"timeout_s"`
+	Name         string   `json:"name"`
+	Image        string   `json:"image"`
+	Cwd          string   `json:"cwd"`
+	Harness      string   `json:"harness"`
+	Model        string   `json:"model"`
+	Effort       string   `json:"effort"`
+	Interactive  bool     `json:"interactive"`
+	Capabilities []string `json:"capabilities"`
+	TimeoutS     int      `json:"timeout_s"`
 }
 
 type TeamSnapshotRequest struct {
@@ -61,7 +61,7 @@ type TeamRunAgentResult struct {
 // truncated request cannot silently run an agent with default settings.
 func (r *TeamRunAgentRequest) UnmarshalJSON(data []byte) error {
 	type request TeamRunAgentRequest
-	return decodeProjectionFields(data, (*request)(r), "name", "image", "group", "cwd", "harness", "model", "effort", "interactive", "plugins", "timeout_s")
+	return decodeProjectionFields(data, (*request)(r), "name", "image", "group", "cwd", "harness", "model", "effort", "interactive", "capabilities", "timeout_s")
 }
 
 func (r *TeamCreateGroupRequest) UnmarshalJSON(data []byte) error {

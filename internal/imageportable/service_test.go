@@ -11,7 +11,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/imageartifact"
 	"github.com/alekzonder/tariboy/internal/core/imageprovenance"
-	"github.com/alekzonder/tariboy/internal/core/plugincaps"
+	"github.com/alekzonder/tariboy/internal/core/modulecaps"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/imagefile"
@@ -68,15 +68,15 @@ func TestArtifactExportImportRunsWithoutSources(t *testing.T) {
 	}
 }
 
-func TestArtifactImportRejectsUnavailableDestinationPlugin(t *testing.T) {
+func TestArtifactImportRejectsUnavailableDestinationCapability(t *testing.T) {
 	origin := t.TempDir()
 	ref := image.Ref{Name: "external", Tag: "v1"}
 	store := &image.Store{Dir: filepath.Join(origin, "images")}
 	_, err := image.BuildV2(&imagefile.V2{
 		SchemaVersion: 2,
-		Plugins:       []imagefile.V2Plugin{{Name: "external-widget"}},
-	}, imagefile.ResolveRoots{}, ref, store, time.Now, func(string) (plugincaps.ResolvedPlugin, error) {
-		return plugincaps.ResolvedPlugin{Installed: true}, nil
+		Capabilities:  []imagefile.V2Capability{{Name: "external-widget"}},
+	}, imagefile.ResolveRoots{}, ref, store, time.Now, func(string) (modulecaps.ResolvedCapability, error) {
+		return modulecaps.ResolvedCapability{Installed: true}, nil
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +91,7 @@ func TestArtifactImportRejectsUnavailableDestinationPlugin(t *testing.T) {
 		target := t.TempDir()
 		importer := localService(target)
 		if _, err := importer.Preview(context.Background(), bytes.NewReader(archive.Bytes()), int64(archive.Len())); err == nil || !strings.Contains(err.Error(), "external-widget") {
-			t.Fatalf("Preview error = %v, want unavailable plugin", err)
+			t.Fatalf("Preview error = %v, want unavailable capability", err)
 		}
 	})
 
@@ -99,16 +99,16 @@ func TestArtifactImportRejectsUnavailableDestinationPlugin(t *testing.T) {
 		target := t.TempDir()
 		importer := localService(target)
 		provider := importer.Artifacts.(*imageartifact.Service)
-		provider.ExternalPlugins = func(string) (plugincaps.ResolvedPlugin, error) {
-			return plugincaps.ResolvedPlugin{Installed: true}, nil
+		provider.ExternalCapabilities = func(string) (modulecaps.ResolvedCapability, error) {
+			return modulecaps.ResolvedCapability{Installed: true}, nil
 		}
 		preview, err := importer.Preview(context.Background(), bytes.NewReader(archive.Bytes()), int64(archive.Len()))
 		if err != nil {
 			t.Fatal(err)
 		}
-		provider.ExternalPlugins = nil
+		provider.ExternalCapabilities = nil
 		if _, err := importer.Apply(context.Background(), preview.ImportID, ""); err == nil || !strings.Contains(err.Error(), "external-widget") {
-			t.Fatalf("Apply error = %v, want unavailable plugin", err)
+			t.Fatalf("Apply error = %v, want unavailable capability", err)
 		}
 		if (&image.Store{Dir: filepath.Join(target, "images")}).Exists(ref) {
 			t.Fatal("incompatible image was published")

@@ -46,7 +46,7 @@ func TestProvisionAndLayout(t *testing.T) {
 	buildImage(t, imgStore, "basic")
 
 	l := New(filepath.Join(base, "agents"), "smoke")
-	a := agent.Agent{Name: "smoke", ImageRef: "basic:latest", Cwd: "", Plugins: []string{"whoami", "loop", "messages", "context"}}
+	a := agent.Agent{Name: "smoke", ImageRef: "basic:latest", Cwd: "", Capabilities: []string{"whoami", "loop", "messages", "context"}}
 	if err := Provision(l, a, imgStore, image.Ref{Name: "basic", Tag: "latest"}); err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestProvisionReconcilesConditionalTasksShim(t *testing.T) {
 
 	enabled := agent.Agent{
 		Name: "worker", ImageRef: ref.String(),
-		Plugins: []string{"whoami", "loop", "messages", "tasks"},
+		Capabilities: []string{"whoami", "loop", "messages", "tasks"},
 	}
 	if err := Provision(layout, enabled, imgStore, ref); err != nil {
 		t.Fatal(err)
@@ -172,7 +172,7 @@ func TestProvisionReconcilesConditionalTasksShim(t *testing.T) {
 	}
 
 	disabled := enabled
-	disabled.Plugins = []string{"whoami", "loop", "messages"}
+	disabled.Capabilities = []string{"whoami", "loop", "messages"}
 	if err := Provision(layout, disabled, imgStore, ref); err != nil {
 		t.Fatal(err)
 	}

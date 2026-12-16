@@ -37,7 +37,7 @@ func TestEnsureBareSeedsImage(t *testing.T) {
 	if man.ImageVersion != version.Version || man.Digest == "" || man.Digest != man.ID {
 		t.Fatalf("image_version=%q id=%q, want the daemon release %q", man.ImageVersion, man.Digest, version.Version)
 	}
-	if man.Harness.Type != "" || len(man.Env) != 0 || len(man.RequiresSecrets) != 0 || len(man.Plugins) != 0 {
+	if man.Harness.Type != "" || len(man.Env) != 0 || len(man.RequiresSecrets) != 0 || len(man.Capabilities) != 0 {
 		t.Fatalf("bare carries runtime settings: %#v", man)
 	}
 	template, err := s.ReadTemplate(image.BareRef)
@@ -78,7 +78,7 @@ func TestEnsureBareIdempotent(t *testing.T) {
 // readable for agents pinned to it.
 func TestEnsureBareReplacesLegacyV1(t *testing.T) {
 	s := &image.Store{Dir: t.TempDir()}
-	legacyID := installRawBare(t, s, `{"schema_version":1,"name":"bare","tag":"latest","bare":true,"plugins":[],"layers":[]}`)
+	legacyID := installRawBare(t, s, `{"schema_version":1,"name":"bare","tag":"latest","bare":true,"capabilities":[],"layers":[]}`)
 	if old, err := s.Inspect(image.BareRef); err != nil || old.SchemaVersion != 1 {
 		t.Fatalf("legacy fixture = %#v err=%v", old, err)
 	}
@@ -90,8 +90,8 @@ func TestEnsureBareReplacesLegacyV1(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if man.SchemaVersion != 2 || man.ImageVersion != version.Version || len(man.Plugins) != 0 {
-		t.Fatalf("manifest = %#v, want schema v2 of release %s without plugins", man, version.Version)
+	if man.SchemaVersion != 2 || man.ImageVersion != version.Version || len(man.Capabilities) != 0 {
+		t.Fatalf("manifest = %#v, want schema v2 of release %s without capabilities", man, version.Version)
 	}
 	if man.Digest == legacyID {
 		t.Fatalf("bare:latest still points at the legacy archive %s", legacyID)

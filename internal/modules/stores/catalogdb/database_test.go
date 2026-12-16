@@ -40,7 +40,7 @@ func TestCatalogDatabaseRestart(t *testing.T) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	manifest := "schema_version: 2\nimage_version: 2.0.0\nplugins: []\nprompts: []\n"
+	manifest := "schema_version: 2\nimage_version: 2.0.0\ncapabilities: []\nprompts: []\n"
 	if err := os.WriteFile(filepath.Join(dir, "Tariboyfile.yaml"), []byte(manifest), 0600); err != nil {
 		t.Fatal(err)
 	}

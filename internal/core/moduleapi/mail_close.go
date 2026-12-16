@@ -8,7 +8,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/mail"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -23,7 +23,7 @@ const maxCloseIDs = 1000
 // kinds the request selects and answers how many. The statement always
 // carries the module's kinds, so ids cannot reach a letter of another kind.
 // A repeated call closes nothing more.
-func (a *API) closeMail(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) closeMail(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	if a.cfg.Mail == nil {
 		unavailable(w, "mail")
 		return
@@ -46,7 +46,7 @@ func (a *API) closeMail(w http.ResponseWriter, r *http.Request, id plugins.Ident
 
 // closeMatch validates a close request and turns it into a mail.Match; a bad
 // request is answered here.
-func closeMatch(w http.ResponseWriter, id plugins.Identity, body modproto.MailCloseRequest) (mail.Match, bool) {
+func closeMatch(w http.ResponseWriter, id modulehost.Identity, body modproto.MailCloseRequest) (mail.Match, bool) {
 	if len(body.IDs) == 0 && len(body.Kinds) == 0 {
 		api.WriteErr(w, http.StatusBadRequest, "invalid_argument", "ids or kinds is required")
 		return mail.Match{}, false
@@ -93,7 +93,7 @@ func closeMatch(w http.ResponseWriter, id plugins.Identity, body modproto.MailCl
 // ownKinds checks that every kind is one of the module's mail.kinds; empty
 // kinds mean all of them. A foreign kind, or a module that declares none, is
 // answered 403 forbidden.
-func ownKinds(w http.ResponseWriter, id plugins.Identity, kinds []string) ([]string, bool) {
+func ownKinds(w http.ResponseWriter, id modulehost.Identity, kinds []string) ([]string, bool) {
 	for _, k := range kinds {
 		if !slices.Contains(id.Kinds, k) {
 			api.WriteErr(w, http.StatusForbidden, "forbidden", "module "+id.Name+" does not declare mail kind "+k)

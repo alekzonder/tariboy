@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -40,7 +40,7 @@ func focusResult(t *testing.T, body []byte) modproto.IterationFocusResponse {
 
 func TestIterationFocusRoute(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	focus := &fakeFocus{}
 	a := New(Config{Tokens: reg, Focus: focus, Log: quiet()})
 	tok, _ := reg.Mint(module(modproto.PermIterationFocus))

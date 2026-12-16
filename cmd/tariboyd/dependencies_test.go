@@ -20,8 +20,6 @@ const (
 	sdk     = project + "/sdk/modkit"
 )
 
-const telegram = project + "/internal/telegramplugin"
-
 func TestDependencyPath(t *testing.T) {
 	t.Parallel()
 	g := dependencyGraph{
@@ -197,7 +195,7 @@ func executionPackage(pkg string) bool {
 		return false
 	}
 	return pkg == daemonMain || inTree(pkg, core) || inTree(pkg, modules) ||
-		inTree(pkg, telegram) || inTree(pkg, project+"/internal/stores")
+		inTree(pkg, project+"/internal/stores")
 }
 
 func goList(t *testing.T, dir string, args ...string) []byte {
@@ -220,7 +218,7 @@ func TestCoreDependencyBoundaries(t *testing.T) {
 	for _, name := range []string{
 		"tariboy", "tariboyd", "tariboy-mail", "tariboy-shim", "tariboy-scripts", "tariboy-tasks", "tariboy-store",
 		"tariboy-module-assessments", "tariboy-module-compose", "tariboy-module-groups", "tariboy-module-scheduler", "tariboy-module-scripts",
-		"tariboy-module-stores", "tariboy-module-tasks", "tariboy-plugin-telegram",
+		"tariboy-module-stores", "tariboy-module-tasks", "tariboy-module-telegram",
 	} {
 		if !slices.Contains(mains, project+"/cmd/"+name) {
 			t.Fatalf("missing executable cmd/%s", name)
@@ -246,8 +244,8 @@ func TestCoreDependencyBoundaries(t *testing.T) {
 		}
 		var forbidden []string
 		switch {
-		case inTree(from, sdk), inTree(from, modules), inTree(from, telegram),
-			slices.Contains(mains, from) && (strings.HasPrefix(path.Base(from), "tariboy-module-") || strings.HasPrefix(path.Base(from), "tariboy-plugin-")):
+		case inTree(from, sdk), inTree(from, modules),
+			slices.Contains(mains, from) && strings.HasPrefix(path.Base(from), "tariboy-module-"):
 			forbidden = []string{core, bundled}
 			if slices.Contains(mains, from) {
 				if chain := findDependency(g, from, clientPackage); chain != nil {
@@ -255,10 +253,10 @@ func TestCoreDependencyBoundaries(t *testing.T) {
 				}
 			}
 		case inTree(from, core), from == daemonMain:
-			forbidden = []string{modules, telegram}
+			forbidden = []string{modules}
 			checkProtocolImports(t, from, g[from])
 		case inTree(from, bundled):
-			forbidden = []string{core, modules, telegram}
+			forbidden = []string{core, modules}
 		}
 		for _, to := range forbidden {
 			if chain := dependencyPath(g, from, to); chain != nil {

@@ -211,8 +211,8 @@ func validateQueueTriggers(triggers []TriggerSpec) error {
 	seen := map[TriggerSpec]bool{}
 	for _, t := range triggers {
 		kind, name, ok := strings.Cut(t.Pattern, ":")
-		if !ok || !slices.Contains([]string{"agent", "user", "plugin", "system"}, kind) || name == "" {
-			return fmt.Errorf("trigger pattern %q: want KIND:NAME, KIND one of agent, user, plugin, system", t.Pattern)
+		if !ok || !slices.Contains([]string{"agent", "user", "module", "system"}, kind) || name == "" {
+			return fmt.Errorf("trigger pattern %q: want KIND:NAME, KIND one of agent, user, module, system", t.Pattern)
 		}
 		if t.Action != "" && t.Action != "create_task" {
 			return fmt.Errorf("trigger action %q: want create_task", t.Action)

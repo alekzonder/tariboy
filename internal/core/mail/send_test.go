@@ -166,7 +166,7 @@ func TestSendToSystemPrincipalIsStoredClosed(t *testing.T) {
 func TestSendRejectsUnknownRecipient(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	for _, to := range []string{"agent:ghost", "user:someone", "plugin:slack", "chat:service:alice", "alice", "system:", "agent:alice,agent:ghost"} {
+	for _, to := range []string{"agent:ghost", "user:someone", "module:slack", "chat:service:alice", "alice", "system:", "agent:alice,agent:ghost"} {
 		_, err := f.m.Send(mail.Letter{From: "user:customer", To: to, Body: "x"})
 		wantCode(t, err, "unknown_recipient")
 		if !strings.Contains(err.Error(), "ghost") && !strings.Contains(err.Error(), to) {
@@ -177,10 +177,10 @@ func TestSendRejectsUnknownRecipient(t *testing.T) {
 	if err := f.st.DB.QueryRow(`SELECT COUNT(*) FROM mail`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("a rejected send wrote %d rows (%v)", n, err)
 	}
-	// The plugin and customer principals are valid recipients.
-	f.send(t, mail.Letter{From: "agent:alice", To: "plugin:telegram,user:customer", Body: "x"})
-	if len(f.rec.plugins) != 1 || !reflect.DeepEqual(f.rec.plugins[0], []string{"telegram"}) {
-		t.Fatalf("plugin wakes = %v", f.rec.plugins)
+	// The module and customer principals are valid recipients.
+	f.send(t, mail.Letter{From: "agent:alice", To: "module:telegram,user:customer", Body: "x"})
+	if len(f.rec.modules) != 1 || !reflect.DeepEqual(f.rec.modules[0], []string{"telegram"}) {
+		t.Fatalf("module wakes = %v", f.rec.modules)
 	}
 }
 
@@ -275,19 +275,19 @@ func TestSendNormalisesSubjectLineBreaks(t *testing.T) {
 	}
 }
 
-// A plugin recipient must be an enabled mail sink: a disabled plugin or one
+// A module recipient must be an enabled mail sink: a disabled module or one
 // without mail.receive has no drainer, so its letters would sit open forever.
-func TestSendToDisabledPluginRejected(t *testing.T) {
+func TestSendToDisabledModuleRejected(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	// metrics is installed (it may send) but does not receive mail.
-	_, err := f.m.Send(mail.Letter{From: "agent:alice", To: "plugin:metrics", Body: "x"})
+	_, err := f.m.Send(mail.Letter{From: "agent:alice", To: "module:metrics", Body: "x"})
 	wantCode(t, err, "unknown_recipient")
-	if _, err := f.m.Send(mail.Letter{From: "plugin:metrics", To: "agent:alice", Body: "x"}); err != nil {
-		t.Fatalf("an installed plugin without mail.receive cannot send: %v", err)
+	if _, err := f.m.Send(mail.Letter{From: "module:metrics", To: "agent:alice", Body: "x"}); err != nil {
+		t.Fatalf("an installed module without mail.receive cannot send: %v", err)
 	}
-	f.sendOne(t, mail.Letter{From: "agent:alice", To: "plugin:telegram", Body: "x"})
+	f.sendOne(t, mail.Letter{From: "agent:alice", To: "module:telegram", Body: "x"})
 	f.dir.sinks["telegram"] = false // disabled
-	_, err = f.m.Send(mail.Letter{From: "agent:alice", To: "plugin:telegram", Body: "x"})
+	_, err = f.m.Send(mail.Letter{From: "agent:alice", To: "module:telegram", Body: "x"})
 	wantCode(t, err, "unknown_recipient")
 }

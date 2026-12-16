@@ -31,7 +31,7 @@ func TestAgentRunReportsValidationErrorsInOrder(t *testing.T) {
 		{"bad_goal_delivery_cooldown", "goal_delivery_cooldown_s"},
 		{"ambiguous_timeout", "timeout"},
 		{"bad_env", "env"},
-		{"bad_plugins", "capabilities"},
+		{"bad_capabilities", "capabilities"},
 		{"bad_interval", "interval_s"},
 		{"bad_timeout", "timeout_s"},
 		{"bad_hard_timeout", "hard_timeout_s"},
@@ -118,7 +118,7 @@ func TestAgentRunSpecCarriesEveryArgument(t *testing.T) {
 	goalEnabled := false
 	want := dispatch.RunSpec{
 		ImageRef: "basic:latest", Name: "w1", Cwd: cwd, Harness: "stub", Model: "m1", Effort: "high",
-		Env: map[string]string{"A": "1"}, Plugins: []string{"context"}, Group: "g", TimeoutS: 7200,
+		Env: map[string]string{"A": "1"}, Capabilities: []string{"context"}, Group: "g", TimeoutS: 7200,
 		IntervalS: 5, HardTimeoutS: 9, OnTimeout: "stop", OnError: "restart", MaxIdleIterations: 3,
 		AIStallTimeoutS: 7, UserPrompt: "go", MessagesBatch: 2, MessagesMaxQueue: 4,
 		GoalEnabled: &goalEnabled, GoalWaitCustomerTimeoutS: 11, GoalDeliveryCooldownS: 13,

@@ -63,7 +63,7 @@ func TestStoreUIE2EOverTLS(t *testing.T) {
 	// 3) Push a real image (readwrite token) — buildArchive is from manifest_test.go.
 	m := image.Manifest{
 		SchemaVersion: 1, Name: "demo", Tag: "latest", BuiltAt: "2026-07-06T00:00:00Z",
-		Parents: []string{}, Plugins: []image.ManifestPlugin{{Name: "status"}},
+		Parents: []string{}, Capabilities: []image.ManifestCapability{{Name: "status"}},
 		RequiresSecrets: []string{}, Harness: image.ManifestHarness{Type: "claude"},
 		Env: map[string]string{}, Layers: []image.Layer{},
 	}
@@ -108,13 +108,13 @@ func TestStoreUIE2EOverTLS(t *testing.T) {
 		t.Fatalf("tags = %+v", tagEnv.Result.Tags)
 	}
 
-	// 6) Manifest endpoint surfaces the parsed plugins/harness.
+	// 6) Manifest endpoint surfaces the parsed modules/harness.
 	rm, _ := client.Get(ts.URL + "/v1/images/demo/latest/manifest")
 	var manEnv struct {
 		Result image.Manifest `json:"result"`
 	}
 	json.NewDecoder(rm.Body).Decode(&manEnv)
-	if manEnv.Result.Harness.Type != "claude" || len(manEnv.Result.Plugins) != 1 {
+	if manEnv.Result.Harness.Type != "claude" || len(manEnv.Result.Capabilities) != 1 {
 		t.Fatalf("manifest = %+v", manEnv.Result)
 	}
 }

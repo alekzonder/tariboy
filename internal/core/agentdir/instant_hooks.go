@@ -7,20 +7,20 @@ import (
 	"strings"
 )
 
-// InstantHooksDir is the harness plugin with the instant mail hooks of the
+// InstantHooksDir is the harness module with the instant mail hooks of the
 // agent. It lives in the agent directory, never in the customer repository
 // or the user's harness configuration.
 func (l Layout) InstantHooksDir(harness string) string {
 	return filepath.Join(l.Root, "harness-hooks", harness)
 }
 
-// WritePluginFiles writes files under dir, each through a temporary file and a
+// WriteModuleFiles writes files under dir, each through a temporary file and a
 // rename, so a harness never reads a half-written file. Directories are 0700.
-func WritePluginFiles(dir string, files []BridgeFile) error {
+func WriteModuleFiles(dir string, files []BridgeFile) error {
 	for _, f := range files {
 		rel := filepath.FromSlash(f.Path)
 		if f.Path == "" || filepath.IsAbs(rel) || !filepath.IsLocal(rel) || strings.Contains(f.Path, "\\") {
-			return fmt.Errorf("invalid plugin file path %q", f.Path)
+			return fmt.Errorf("invalid module file path %q", f.Path)
 		}
 		path := filepath.Join(dir, rel)
 		if err := mkdirAll0700(dir, filepath.Dir(path)); err != nil {

@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -25,8 +25,8 @@ const (
 	agentBody       = `{"scope":"agent","agent":"alice"}`
 )
 
-func environmentIdentity() plugins.Identity {
-	return plugins.Identity{Name: "worker", Protocol: 2, Bundled: true, Permissions: []string{modproto.PermRuntimeEnvironment}}
+func environmentIdentity() modulehost.Identity {
+	return modulehost.Identity{Name: "worker", Protocol: 2, Bundled: true, Permissions: []string{modproto.PermRuntimeEnvironment}}
 }
 
 type environmentWriter struct {
@@ -52,7 +52,7 @@ func (w *environmentWriter) SetWriteDeadline(d time.Time) error {
 
 func TestRuntimeEnvironmentAuth(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	a := New(Config{Tokens: reg, Environment: func(context.Context, string) (string, []string, error) {
 		t.Error("provider called without authorization")
 		return "", nil, nil
@@ -77,7 +77,7 @@ func TestRuntimeEnvironmentAuth(t *testing.T) {
 			a.cfg.Environment = nil
 		}
 		req := httptest.NewRequest("POST", environmentPath, strings.NewReader(globalBody))
-		req.Header.Set("X-Plugin-Token", tc.token)
+		req.Header.Set("X-Module-Token", tc.token)
 		w := &environmentWriter{ResponseRecorder: httptest.NewRecorder()}
 		before := time.Now().Add(4 * time.Second)
 		a.ServeHTTP(w, req)
@@ -89,7 +89,7 @@ func TestRuntimeEnvironmentAuth(t *testing.T) {
 
 func environmentFixture(t *testing.T, provider EnvironmentFunc) (*API, string, chan struct{}) {
 	t.Helper()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	tok, err := reg.Mint(environmentIdentity())
 	if err != nil {
 		t.Fatal(err)
@@ -126,7 +126,7 @@ func TestRuntimeEnvironmentInvalidRequest(t *testing.T) {
 		if chunked {
 			req.ContentLength = -1
 		}
-		req.Header.Set("X-Plugin-Token", tok)
+		req.Header.Set("X-Module-Token", tok)
 		w := httptest.NewRecorder()
 		a.ServeHTTP(w, req)
 		if w.Code != 413 {
@@ -192,7 +192,7 @@ func TestRuntimeEnvironmentLimits(t *testing.T) {
 		{globalBody, "", []string{"A=1\x00B=2"}, 503},
 		{globalBody, "", []string{"=x"}, 503},
 		{globalBody, "", []string{"A"}, 503},
-		{globalBody, "", []string{"TARIBOY_PLUGIN_TOKEN=private"}, 503},
+		{globalBody, "", []string{"TARIBOY_MODULE_TOKEN=private"}, 503},
 	} {
 		a, tok, _ := environmentFixture(t, func(context.Context, string) (string, []string, error) { return tc.dir, tc.env, nil })
 		w := call(a, "POST", environmentPath, tok, tc.body)
@@ -247,7 +247,7 @@ func TestRuntimeEnvironmentRevokeWhileReading(t *testing.T) {
 	defer time.AfterFunc(2*time.Second, func() { reader.Close() }).Stop()
 	defer writer.Close()
 	req := httptest.NewRequest("POST", environmentPath, reader)
-	req.Header.Set("X-Plugin-Token", tok)
+	req.Header.Set("X-Module-Token", tok)
 	w := httptest.NewRecorder()
 	finished := make(chan struct{})
 	go func() {
@@ -313,7 +313,7 @@ func TestRuntimeEnvironmentCancellation(t *testing.T) {
 					w.onResume = interrupt
 				}
 				req := httptest.NewRequestWithContext(ctx, "POST", environmentPath, strings.NewReader(globalBody))
-				req.Header.Set("X-Plugin-Token", tok)
+				req.Header.Set("X-Module-Token", tok)
 				before := time.Now().Add(4 * time.Second)
 				a.ServeHTTP(w, req)
 				if w.write.Before(before) || w.write.After(time.Now().Add(4*time.Second)) || strings.Contains(w.Body.String(), `"result"`) {

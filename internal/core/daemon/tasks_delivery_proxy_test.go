@@ -14,7 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -33,14 +33,14 @@ func (p *deliveryProxy) snapshot() ([]string, int) {
 	return slices.Clone(p.history), p.pid
 }
 
-func (p *deliveryProxy) Start(spec plugins.SpawnSpec, w io.Writer) (plugins.ProcHandle, error) {
+func (p *deliveryProxy) Start(spec modulehost.SpawnSpec, w io.Writer) (modulehost.ProcHandle, error) {
 	ln, err := net.Listen("unix", spec.Socket)
 	if err != nil {
 		return nil, err
 	}
 	childSocket := filepath.Join(filepath.Dir(spec.Socket), "real.sock")
-	spec.Env = modproto.ModuleSocketEnv.Append(spec.Env, childSocket)
-	child, err := plugins.NewExecRunner().Start(spec, w)
+	spec.Env = append(spec.Env, modproto.ModuleSocketEnv+"="+childSocket)
+	child, err := modulehost.NewExecRunner().Start(spec, w)
 	if err != nil {
 		ln.Close()
 		return nil, err
@@ -89,7 +89,7 @@ func (p *deliveryProxy) Start(spec plugins.SpawnSpec, w io.Writer) (plugins.Proc
 
 // Join the proxy shutdown before reusing the host socket.
 type proxiedTaskChild struct {
-	plugins.ProcHandle
+	modulehost.ProcHandle
 	done <-chan struct{}
 }
 

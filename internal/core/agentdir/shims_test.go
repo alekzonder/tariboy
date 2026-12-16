@@ -47,7 +47,7 @@ func TestWriteShimsUsesActiveImageLaunchers(t *testing.T) {
 	l := binDirFor(t)
 	active := writeSkillScriptsFor(t, filepath.Join(l.ImageDir(), "skills"))
 	external := writeSkillScriptsFor(t, filepath.Join(t.TempDir(), "skills"))
-	if err := WriteShims(l, agent.Agent{Name: "worker", Plugins: []string{"loop", "tasks"}}); err != nil {
+	if err := WriteShims(l, agent.Agent{Name: "worker", Capabilities: []string{"loop", "tasks"}}); err != nil {
 		t.Fatal(err)
 	}
 	for name, want := range map[string]string{
@@ -74,7 +74,7 @@ func TestDirectShimsForwardArgsToSkillLaunchers(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := WriteShims(l, agent.Agent{Name: "worker", Plugins: []string{"loop", "tasks"}}); err != nil {
+	if err := WriteShims(l, agent.Agent{Name: "worker", Capabilities: []string{"loop", "tasks"}}); err != nil {
 		t.Fatal(err)
 	}
 	for name, want := range map[string]string{
@@ -101,7 +101,7 @@ func TestWriteShimsDispatchesDirectlyToOwningSkillScripts(t *testing.T) {
 	t.Parallel()
 	l := binDirFor(t)
 	skills := skillScriptsFor(t, l)
-	a := agent.Agent{Name: "worker", Plugins: []string{"loop", "tasks"}}
+	a := agent.Agent{Name: "worker", Capabilities: []string{"loop", "tasks"}}
 	if err := WriteShims(l, a); err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestWriteShimsDefersPython3CheckToIterationEnvironment(t *testing.T) {
 	skillScriptsFor(t, l)
 	t.Setenv("PATH", t.TempDir())
 
-	if err := WriteShims(l, agent.Agent{Name: "worker", Plugins: []string{"loop"}}); err != nil {
+	if err := WriteShims(l, agent.Agent{Name: "worker", Capabilities: []string{"loop"}}); err != nil {
 		t.Fatalf("WriteShims used daemon PATH for Python preflight: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(l.BinDir(), "i-am-done")); err != nil {
@@ -151,7 +151,7 @@ func TestWriteShimsRequiresExecutableDirectScriptsBeforeWriting(t *testing.T) {
 	if err := os.Chmod(loop, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	err := WriteShims(l, agent.Agent{Name: "worker", Plugins: []string{"loop"}})
+	err := WriteShims(l, agent.Agent{Name: "worker", Capabilities: []string{"loop"}})
 	if err == nil || !strings.Contains(err.Error(), "skill script unavailable") {
 		t.Fatalf("WriteShims error = %v, want unavailable direct script", err)
 	}
@@ -163,7 +163,7 @@ func TestWriteShimsRequiresExecutableDirectScriptsBeforeWriting(t *testing.T) {
 func TestWriteShimsRepointsDirectSkillShimsAndRemovesManagedTools(t *testing.T) {
 	t.Parallel()
 	l := binDirFor(t)
-	a := agent.Agent{Name: "worker", Plugins: []string{"loop", "tasks"}}
+	a := agent.Agent{Name: "worker", Capabilities: []string{"loop", "tasks"}}
 	stale := "/home/u/.tariboy/store/versions/0.21.6/skills"
 	for name, body := range map[string]string{
 		"tools":     "#!/usr/bin/env bash\nexec \"/opt/tariboy/0.21.6/tariboy-tools\" \"$@\"\n",
@@ -272,7 +272,7 @@ func TestWriteShimsReconcilesTasksCapability(t *testing.T) {
 	skillScriptsFor(t, l)
 	tasksPath := filepath.Join(l.BinDir(), "tasks")
 
-	with := agent.Agent{Name: "worker", Plugins: []string{"loop", "tasks"}}
+	with := agent.Agent{Name: "worker", Capabilities: []string{"loop", "tasks"}}
 	if err := WriteShims(l, with); err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +284,7 @@ func TestWriteShimsReconcilesTasksCapability(t *testing.T) {
 		t.Fatalf("tasks shim = %q", raw)
 	}
 
-	without := agent.Agent{Name: "worker", Plugins: []string{"loop"}}
+	without := agent.Agent{Name: "worker", Capabilities: []string{"loop"}}
 	if err := WriteShims(l, without); err != nil {
 		t.Fatal(err)
 	}
@@ -309,7 +309,7 @@ func TestWriteShimsReconcilesLoopCapability(t *testing.T) {
 	skillScriptsFor(t, l)
 	donePath := filepath.Join(l.BinDir(), "i-am-done")
 
-	with := agent.Agent{Name: "worker", Plugins: []string{"loop"}}
+	with := agent.Agent{Name: "worker", Capabilities: []string{"loop"}}
 	if err := WriteShims(l, with); err != nil {
 		t.Fatal(err)
 	}
@@ -317,7 +317,7 @@ func TestWriteShimsReconcilesLoopCapability(t *testing.T) {
 		t.Fatalf("loop shim missing while enabled: %v", err)
 	}
 
-	without := agent.Agent{Name: "worker", Plugins: nil}
+	without := agent.Agent{Name: "worker", Capabilities: nil}
 	if err := WriteShims(l, without); err != nil {
 		t.Fatal(err)
 	}
@@ -338,7 +338,7 @@ func TestWriteShimsIsIdempotent(t *testing.T) {
 	t.Parallel()
 	l := binDirFor(t)
 	skillScriptsFor(t, l)
-	a := agent.Agent{Name: "worker", Plugins: []string{"loop", "tasks"}}
+	a := agent.Agent{Name: "worker", Capabilities: []string{"loop", "tasks"}}
 	if err := WriteShims(l, a); err != nil {
 		t.Fatal(err)
 	}
@@ -397,7 +397,7 @@ func TestWriteShimsWritesOnlyShims(t *testing.T) {
 	t.Parallel()
 	l := binDirFor(t)
 	skillScriptsFor(t, l)
-	a := agent.Agent{Name: "worker", Plugins: []string{"loop"}}
+	a := agent.Agent{Name: "worker", Capabilities: []string{"loop"}}
 	if err := WriteShims(l, a); err != nil {
 		t.Fatal(err)
 	}
@@ -423,7 +423,7 @@ func TestWriteShimsFailsWithoutBinDir(t *testing.T) {
 	t.Parallel()
 	l := New(t.TempDir(), "ghost")
 	skillScriptsFor(t, l)
-	a := agent.Agent{Name: "ghost", Plugins: []string{"loop"}}
+	a := agent.Agent{Name: "ghost", Capabilities: []string{"loop"}}
 	if err := WriteShims(l, a); err == nil {
 		t.Fatal("WriteShims succeeded for an unprovisioned agent dir")
 	}

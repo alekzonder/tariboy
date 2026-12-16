@@ -8,7 +8,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/mail"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -29,7 +29,7 @@ type Addresses interface {
 }
 
 // putAddresses is PUT mail/addresses: the set replaces the module's addresses.
-func (a *API) putAddresses(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) putAddresses(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	if a.cfg.Addresses == nil {
 		unavailable(w, "mail")
 		return
@@ -55,7 +55,7 @@ func (a *API) putAddresses(w http.ResponseWriter, r *http.Request, id plugins.Id
 	api.WriteOK(w, modproto.MailAddressesResponse{Addresses: count})
 }
 
-func (a *API) admitRegistration(r *http.Request, id plugins.Identity) func() error {
+func (a *API) admitRegistration(r *http.Request, id modulehost.Identity) func() error {
 	return func() error {
 		if _, err := a.liveIdentity(r, id); err != nil {
 			return err
@@ -69,7 +69,7 @@ func (a *API) admitRegistration(r *http.Request, id plugins.Identity) func() err
 
 // postAddress is POST mail/addresses: one address is added; a repeat is a
 // no-op.
-func (a *API) postAddress(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) postAddress(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	if a.cfg.Addresses == nil {
 		unavailable(w, "mail")
 		return
@@ -86,7 +86,7 @@ func (a *API) postAddress(w http.ResponseWriter, r *http.Request, id plugins.Ide
 
 // deleteAddress is DELETE mail/addresses/{address}: the address is removed
 // when the module holds it; any other address changes nothing.
-func (a *API) deleteAddress(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) deleteAddress(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	if a.cfg.Addresses == nil {
 		unavailable(w, "mail")
 		return
@@ -95,7 +95,7 @@ func (a *API) deleteAddress(w http.ResponseWriter, r *http.Request, id plugins.I
 }
 
 // getPosition is GET mail/position: the highest letter seq written.
-func (a *API) getPosition(w http.ResponseWriter, _ *http.Request, id plugins.Identity) {
+func (a *API) getPosition(w http.ResponseWriter, _ *http.Request, id modulehost.Identity) {
 	if a.cfg.Addresses == nil {
 		unavailable(w, "mail")
 		return
@@ -109,7 +109,7 @@ func (a *API) getPosition(w http.ResponseWriter, _ *http.Request, id plugins.Ide
 }
 
 // answerAddresses answers err, or the number of addresses the module holds.
-func (a *API) answerAddresses(w http.ResponseWriter, id plugins.Identity, err error) {
+func (a *API) answerAddresses(w http.ResponseWriter, id modulehost.Identity, err error) {
 	var n int
 	if err == nil {
 		n, err = a.cfg.Addresses.AddressCount(id.Name)
@@ -123,7 +123,7 @@ func (a *API) answerAddresses(w http.ResponseWriter, id plugins.Identity, err er
 
 // ownAddress checks that address is <scheme>:<name> with a scheme of the
 // module's mail.address_schemes and a valid name; a bad one is answered 400.
-func ownAddress(w http.ResponseWriter, id plugins.Identity, address string) bool {
+func ownAddress(w http.ResponseWriter, id modulehost.Identity, address string) bool {
 	scheme, name, ok := strings.Cut(address, ":")
 	if !ok || !slices.Contains(id.AddressSchemes, scheme) {
 		api.WriteErr(w, http.StatusBadRequest, "invalid_argument",

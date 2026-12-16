@@ -1200,7 +1200,7 @@
     "created_by": "user:customer",
     "enabled": true,
     "id": 1,
-    "pattern": "plugin:*",
+    "pattern": "module:*",
     "queue": "GLD",
     "updated_at": "2026-07-14T10:00:00.000000000Z"
   },
@@ -1211,7 +1211,7 @@
     "created_by": "user:customer",
     "enabled": true,
     "id": 2,
-    "pattern": "plugin:alerts",
+    "pattern": "module:alerts",
     "queue": "GLD",
     "updated_at": "2026-07-14T10:00:00.000000000Z"
   },
@@ -1228,7 +1228,7 @@
         "created_by": "user:customer",
         "enabled": true,
         "id": 1,
-        "pattern": "plugin:*",
+        "pattern": "module:*",
         "queue": "GLD",
         "updated_at": "2026-07-14T10:00:00.000000000Z"
       },
@@ -1239,7 +1239,7 @@
         "created_by": "user:customer",
         "enabled": true,
         "id": 2,
-        "pattern": "plugin:alerts",
+        "pattern": "module:alerts",
         "queue": "GLD",
         "updated_at": "2026-07-14T10:00:00.000000000Z"
       }

@@ -16,23 +16,23 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/mail"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 var updateModuleOpenAPI = flag.Bool("update-module-openapi", false, "rewrite testdata/openapi.json")
 
-// capDirectory knows agent alice with an inbox cap of 2, and the plugin echo.
+// capDirectory knows agent alice with an inbox cap of 2, and the module echo.
 type capDirectory struct{}
 
 func (capDirectory) AgentExists(name string) (bool, error) { return name == "alice", nil }
 func (capDirectory) InboxCap(string) (int, error)          { return 2, nil }
 func (capDirectory) CustomerLogin() string                 { return "customer" }
-func (capDirectory) PluginInstalled(name string) (bool, error) {
+func (capDirectory) ModuleInstalled(name string) (bool, error) {
 	return name == "echo", nil
 }
-func (d capDirectory) PluginReceivesMail(name string) (bool, error) { return d.PluginInstalled(name) }
+func (d capDirectory) ModuleReceivesMail(name string) (bool, error) { return d.ModuleInstalled(name) }
 func (capDirectory) GroupMembers(string) ([]string, bool, error)    { return nil, false, nil }
 
 // recorder is a Sender that keeps the letters it is given.
@@ -68,8 +68,8 @@ func (f fakeAgents) TerminalIterations(string) ([]modproto.IterationView, error)
 	return nil, f.err
 }
 
-func module(perms ...string) plugins.Identity {
-	return plugins.Identity{Name: "scripts", Protocol: 2, Permissions: perms, Send: true,
+func module(perms ...string) modulehost.Identity {
+	return modulehost.Identity{Name: "scripts", Protocol: 2, Permissions: perms, Send: true,
 		Senders: []string{"system:scripts"}, LegacyKeyPrefixes: []string{"script-run:"}}
 }
 
@@ -100,12 +100,12 @@ func errCode(t *testing.T, rr *httptest.ResponseRecorder) string {
 
 func TestAuthMatrix(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	rec := &recorder{}
 	a := New(Config{Tokens: reg, Mail: rec, Agents: fakeAgents{}, Log: quiet()})
 	full, _ := reg.Mint(module(modproto.PermMailSend, modproto.PermAgentsRead))
 	readOnly, _ := reg.Mint(module(modproto.PermAgentsRead))
-	v1, _ := reg.Mint(plugins.Identity{Name: "echo", Send: true, Protocol: 1, Permissions: []string{modproto.PermMailSend}})
+	v1, _ := reg.Mint(modulehost.Identity{Name: "echo", Send: true, Protocol: 1, Permissions: []string{modproto.PermMailSend}})
 	sendBody := `{"to":"agent:alice","text":"x"}`
 	tests := []struct {
 		name, method, path, token, body string
@@ -133,23 +133,23 @@ func TestAuthMatrix(t *testing.T) {
 	}
 }
 
-func TestPluginTokenHeader(t *testing.T) {
+func TestModuleTokenHeader(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	a := New(Config{Tokens: reg, Agents: fakeAgents{}, Log: quiet()})
 	tok, _ := reg.Mint(module(modproto.PermAgentsRead))
 	req := httptest.NewRequest("GET", "/api/module/v1/agents", nil)
-	req.Header.Set("X-Plugin-Token", tok)
+	req.Header.Set("X-Module-Token", tok)
 	rr := httptest.NewRecorder()
 	a.ServeHTTP(rr, req)
 	if rr.Code != 200 {
-		t.Fatalf("X-Plugin-Token status = %d %s", rr.Code, rr.Body)
+		t.Fatalf("X-Module-Token status = %d %s", rr.Code, rr.Body)
 	}
 }
 
 func TestMissingDependencyAnswers503(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	a := New(Config{Tokens: reg, Log: quiet()})
 	tok, _ := reg.Mint(module(modproto.PermMailSend, modproto.PermAgentsRead))
 	for _, c := range []struct{ method, path string }{
@@ -164,7 +164,7 @@ func TestMissingDependencyAnswers503(t *testing.T) {
 
 func TestMailFromRules(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	rec := &recorder{}
 	a := New(Config{Tokens: reg, Mail: rec, Log: quiet()})
 	tok, _ := reg.Mint(module(modproto.PermMailSend))
@@ -173,11 +173,11 @@ func TestMailFromRules(t *testing.T) {
 		status int
 		want   string
 	}{
-		{"", 200, "plugin:scripts"},
-		{"plugin:scripts", 200, "plugin:scripts"},
+		{"", 200, "module:scripts"},
+		{"module:scripts", 200, "module:scripts"},
 		{"system:scripts", 200, "system:scripts"},
 		{"system:other", 403, ""},
-		{"plugin:echo", 403, ""},
+		{"module:echo", 403, ""},
 		{"agent:alice", 403, ""},
 	}
 	for _, c := range cases {
@@ -199,13 +199,13 @@ func TestMailFromRules(t *testing.T) {
 
 func TestMailKeyNamespacing(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	rec := &recorder{}
 	a := New(Config{Tokens: reg, Mail: rec, Log: quiet()})
 	tok, _ := reg.Mint(module(modproto.PermMailSend))
 	for key, want := range map[string]string{
 		"":              "",
-		"update-9":      "plugin:scripts:update-9",
+		"update-9":      "module:scripts:update-9",
 		"script-run:42": "script-run:42",
 	} {
 		rec.letters = nil
@@ -229,7 +229,7 @@ func TestMailRepeatedKeyAndInboxFull(t *testing.T) {
 	t.Parallel()
 	s := storetest.Open(t)
 	m := mail.New(s, func() time.Time { return time.Date(2026, 7, 6, 10, 0, 0, 0, time.UTC) }, capDirectory{})
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	a := New(Config{Tokens: reg, Mail: m, Log: quiet()})
 	id := module(modproto.PermMailSend)
 	id.Name = "echo"
@@ -263,7 +263,7 @@ func TestMailRepeatedKeyAndInboxFull(t *testing.T) {
 
 func TestAgents(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	views := []modproto.AgentView{{Name: "alice", Enabled: true, Group: "team", Image: "base:1"}, {Name: "bob"}}
 	a := New(Config{Tokens: reg, Agents: fakeAgents{views: views}, Log: quiet()})
 	tok, _ := reg.Mint(module(modproto.PermAgentsRead))
@@ -298,7 +298,7 @@ func TestAgentsIncludeIncarnationAndZeroBoundary(t *testing.T) {
 	t.Parallel()
 	st := storetest.Open(t)
 	as := agent.NewStore(st)
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	tok, err := reg.Mint(module(modproto.PermAgentsRead))
 	if err != nil {
 		t.Fatal(err)

@@ -15,8 +15,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/operations"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -59,7 +59,7 @@ func badOperation(w http.ResponseWriter) {
 	api.WriteErr(w, http.StatusBadRequest, "bad_request", "invalid operation request")
 }
 
-func (a *API) operationBody(w http.ResponseWriter, r *http.Request, id plugins.Identity, dst any, keys ...string) map[string]json.RawMessage {
+func (a *API) operationBody(w http.ResponseWriter, r *http.Request, id modulehost.Identity, dst any, keys ...string) map[string]json.RawMessage {
 	if !id.Bundled {
 		api.WriteErr(w, http.StatusForbidden, "forbidden", "operation writes require a bundled module")
 		return nil
@@ -120,7 +120,7 @@ func strictBody(w http.ResponseWriter, r *http.Request, dst any, bad func(http.R
 	return fields
 }
 
-func (a *API) postOperation(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) postOperation(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	var req modproto.OperationCreateRequest
 	if a.operationBody(w, r, id, &req, "kind", "initiator", "path", "source") == nil {
 		return
@@ -249,7 +249,7 @@ func (l *operationLease) send(ctx context.Context, cmd operationCommand) bool {
 	}
 }
 
-func (a *API) dispatchOperation(w http.ResponseWriter, r *http.Request, id plugins.Identity, cmd operationCommand) *operations.Handle {
+func (a *API) dispatchOperation(w http.ResponseWriter, r *http.Request, id modulehost.Identity, cmd operationCommand) *operations.Handle {
 	if !a.operationsAvailable(w) {
 		return nil
 	}
@@ -268,7 +268,7 @@ func (a *API) dispatchOperation(w http.ResponseWriter, r *http.Request, id plugi
 	return l.handle
 }
 
-func (a *API) postOperationLog(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) postOperationLog(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	var req modproto.OperationAppendRequest
 	fields := a.operationBody(w, r, id, &req, "line")
 	if fields == nil {
@@ -301,7 +301,7 @@ func validFinish(req modproto.OperationFinishRequest, fields map[string]json.Raw
 	return result["created"] != nil && json.Unmarshal(result["tags"], &tags) == nil && !slices.Contains(tags, nil)
 }
 
-func (a *API) postOperationFinish(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) postOperationFinish(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	var req modproto.OperationFinishRequest
 	fields := a.operationBody(w, r, id, &req, "workflow_result", "failure")
 	if fields == nil {

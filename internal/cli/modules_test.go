@@ -123,7 +123,7 @@ func TestLoadModuleCommandsSkipsInactiveModules(t *testing.T) {
 	}
 }
 
-func TestLoadModuleCommandsWithoutPluginsDir(t *testing.T) {
+func TestLoadModuleCommandsWithoutModulesDir(t *testing.T) {
 	t.Parallel()
 	for _, dir := range []string{"", filepath.Join(t.TempDir(), "missing")} {
 		reg := registry.New[*Ctx]()

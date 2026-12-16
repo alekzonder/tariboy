@@ -11,14 +11,14 @@ import (
 )
 
 type AgentSpec struct {
-	Image   string            `yaml:"image"`
-	Group   string            `yaml:"group"`
-	Cwd     string            `yaml:"cwd"`
-	Harness *HarnessSpec      `yaml:"harness"`
-	Env     map[string]string `yaml:"env"`
-	Plugins []string          `yaml:"plugins"`
-	Budget  *BudgetSpec       `yaml:"budget"`
-	Goal    *GoalSpec         `yaml:"goal"`
+	Image        string            `yaml:"image"`
+	Group        string            `yaml:"group"`
+	Cwd          string            `yaml:"cwd"`
+	Harness      *HarnessSpec      `yaml:"harness"`
+	Env          map[string]string `yaml:"env"`
+	Capabilities []string          `yaml:"capabilities"`
+	Budget       *BudgetSpec       `yaml:"budget"`
+	Goal         *GoalSpec         `yaml:"goal"`
 	// Timeout is the soft iteration timeout as a Go duration string ("60m",
 	// "2h", "90s"); a unit is required. Empty means no override (the daemon
 	// default). It maps to the agent's timeout_s and, since the hard timeout

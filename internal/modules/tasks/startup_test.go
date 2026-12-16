@@ -46,7 +46,7 @@ func TestPrivateStartupGate(t *testing.T) {
 	listening := make(chan struct{})
 	done := make(chan error, 1)
 	dir := privateDatabaseDir(t)
-	cfg := modkit.ServeConfig{Workdir: dir, DaemonSocket: env.Socket, Token: env.Token, Socket: filepath.Join(testutil.ShortDir(t), "plugin.sock"), OnListening: func() { close(listening) }}
+	cfg := modkit.ServeConfig{Workdir: dir, DaemonSocket: env.Socket, Token: env.Token, Socket: filepath.Join(testutil.ShortDir(t), "module.sock"), OnListening: func() { close(listening) }}
 	go func() { done <- modkit.Serve(ctx, p.Module, p.Start, cfg) }()
 	awaitRecovery(t, listening)
 	cl := http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {

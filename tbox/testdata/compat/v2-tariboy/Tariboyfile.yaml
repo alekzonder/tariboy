@@ -1,6 +1,6 @@
 schema_version: 2
 image_version: 1.0.0
-plugins:
+capabilities:
   - name: whoami
 skills:
   - dir: ./skills/whoami

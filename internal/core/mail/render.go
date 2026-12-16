@@ -96,8 +96,8 @@ func (m *Mail) OpenLetters(agent string) ([]OpenLetter, error) {
 	return letters, rows.Err()
 }
 
-// DrainBatch is RenderBatch for any principal: the plugin host drains the
-// inbox of plugin:<name> with the same attempt and dead-letter rules.
+// DrainBatch is RenderBatch for any principal: the module host drains the
+// inbox of module:<name> with the same attempt and dead-letter rules.
 func (m *Mail) DrainBatch(principal string, n int) ([]Letter, error) {
 	return m.drain(principal, "", n)
 }

@@ -55,7 +55,7 @@ func TestManifestEndpoint(t *testing.T) {
 		Tag:             "latest",
 		BuiltAt:         "2026-07-06T00:00:00Z",
 		Parents:         []string{},
-		Plugins:         []image.ManifestPlugin{{Name: "status", Version: ">=1.0"}},
+		Capabilities:    []image.ManifestCapability{{Name: "status", Version: ">=1.0"}},
 		RequiresSecrets: []string{"OPENAI_API_KEY"},
 		Harness:         image.ManifestHarness{Type: "claude", Model: "opus", Interactive: false},
 		Env:             map[string]string{},
@@ -92,7 +92,7 @@ func TestManifestEndpoint(t *testing.T) {
 	if err := json.NewDecoder(r.Body).Decode(&env); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if !env.OK || env.Result.Name != "demo" || len(env.Result.Plugins) != 1 || env.Result.Plugins[0].Name != "status" {
+	if !env.OK || env.Result.Name != "demo" || len(env.Result.Capabilities) != 1 || env.Result.Capabilities[0].Name != "status" {
 		t.Fatalf("manifest = %+v", env.Result)
 	}
 	if len(env.Result.RequiresSecrets) != 1 || env.Result.Harness.Type != "claude" {

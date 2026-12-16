@@ -266,7 +266,7 @@ func TestPrepareImageBridgeConcurrentIdenticalPublishSucceeds(t *testing.T) {
 	t.Parallel()
 	source, expected := bridgeFixture(t)
 	finalDir, _ := New(t.TempDir(), "worker").ImageBridgeDir(strings.Repeat("1", 64), "1", "codex")
-	plan := BridgePlan{SkillDestination: "plugin/skills", Files: []BridgeFile{{Path: "plugin/plugin.json", Body: []byte("{}\n"), Mode: 0o600}}}
+	plan := BridgePlan{SkillDestination: "module/skills", Files: []BridgeFile{{Path: "module/module.json", Body: []byte("{}\n"), Mode: 0o600}}}
 	start := make(chan struct{})
 	errs := make(chan error, 8)
 	var wg sync.WaitGroup
@@ -392,7 +392,7 @@ func TestPrepareImageBridgeRetriesTakenBackupName(t *testing.T) {
 }
 
 // addOpenCodeInstallFiles writes what opencode installs into each config
-// directory when it loads a plugin: @opencode-ai/plugin with its manifest,
+// directory when it loads a module: @opencode-ai/plugin with its manifest,
 // lock files and .gitignore, owned by opencode with its own modes.
 func addOpenCodeInstallFiles(t *testing.T, root string) {
 	t.Helper()

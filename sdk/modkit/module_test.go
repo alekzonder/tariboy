@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -242,7 +241,7 @@ func TestRunRequiresEnvironment(t *testing.T) {
 
 func TestRunLaunchNames(t *testing.T) {
 	dir := shortDir(t)
-	vars := map[modproto.LaunchVariable]string{
+	vars := map[string]string{
 		modproto.ModuleWorkdirEnv: dir, modproto.ModuleSocketEnv: dir + "/m.sock",
 		modproto.ModuleNameEnv: "demo", modproto.ModuleTokenEnv: "private",
 	}
@@ -253,30 +252,10 @@ func TestRunLaunchNames(t *testing.T) {
 		}
 		return stop
 	}
-	for _, mode := range []string{"current", "legacy", "both"} {
-		t.Run(mode, func(t *testing.T) {
-			for key, value := range vars {
-				t.Setenv(key.Current, value)
-				t.Setenv(key.Legacy, value)
-				if mode == "legacy" {
-					os.Unsetenv(key.Current)
-				}
-				if mode == "current" {
-					os.Unsetenv(key.Legacy)
-				}
-			}
-			if err := Run(t.Context(), testModule(), start); !errors.Is(err, stop) {
-				t.Fatal(err)
-			}
-		})
+	for key, value := range vars {
+		t.Setenv(key, value)
 	}
-	for key := range vars {
-		t.Run(key.Current, func(t *testing.T) {
-			t.Setenv(key.Current, "private")
-			t.Setenv(key.Legacy, "different")
-			if err := Run(t.Context(), testModule(), start); err == nil || !strings.Contains(err.Error(), "conflict") || strings.Contains(err.Error(), "private") || strings.Contains(err.Error(), "different") {
-				t.Fatal("expected redacted conflict")
-			}
-		})
+	if err := Run(t.Context(), testModule(), start); !errors.Is(err, stop) {
+		t.Fatal(err)
 	}
 }

@@ -77,7 +77,7 @@ func newAutoBuildFixture(t *testing.T) autoBuildFixture {
 	writeFiles(t, f.store, map[string]string{
 		".gitignore":                       ".agents/\n__pycache__/\n",
 		"skills-lock.json":                 lockFor(t, nil),
-		"images/reviewer/Tariboyfile.yaml": "schema_version: 2\nimage_version: 1.0.0\nplugins: []\nskills: [{dir: ./.agents/skills/cli-text}]\nprompts: [{file: ./instructions.md}]\n",
+		"images/reviewer/Tariboyfile.yaml": "schema_version: 2\nimage_version: 1.0.0\ncapabilities: []\nskills: [{dir: ./.agents/skills/cli-text}]\nprompts: [{file: ./instructions.md}]\n",
 		"images/reviewer/instructions.md":  "review",
 		"images/reviewer/skills-lock.json": lockFor(t, map[string]string{"cli-text": fresh}),
 	})
@@ -219,7 +219,7 @@ func TestAutoBuildRefusesSkillsThatDifferFromLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFiles(t, f.store, map[string]string{"images/reviewer/Tariboyfile.yaml": "schema_version: 2\nimage_version: 1.0.1\nplugins: []\nskills: [{dir: ./.agents/skills/cli-text}]\nprompts: [{file: ./instructions.md}]\n"})
+	writeFiles(t, f.store, map[string]string{"images/reviewer/Tariboyfile.yaml": "schema_version: 2\nimage_version: 1.0.1\ncapabilities: []\nskills: [{dir: ./.agents/skills/cli-text}]\nprompts: [{file: ./instructions.md}]\n"})
 	gitIn(t, f.store, "commit", "-q", "-am", "bump")
 
 	t.Run("changed content", func(t *testing.T) {
@@ -296,7 +296,7 @@ func TestAutoBuildRefusesSymlinkOutsideCommit(t *testing.T) {
 	if err := os.Symlink("../../../outside", filepath.Join(f.store, "images", "reviewer", "escape")); err != nil {
 		t.Fatal(err)
 	}
-	writeFiles(t, f.store, map[string]string{"images/reviewer/Tariboyfile.yaml": "schema_version: 2\nimage_version: 1.0.1\nplugins: []\nskills: [{dir: ./.agents/skills/cli-text}]\nprompts: [{file: ./instructions.md}]\n"})
+	writeFiles(t, f.store, map[string]string{"images/reviewer/Tariboyfile.yaml": "schema_version: 2\nimage_version: 1.0.1\ncapabilities: []\nskills: [{dir: ./.agents/skills/cli-text}]\nprompts: [{file: ./instructions.md}]\n"})
 	gitIn(t, f.store, "add", "-A")
 	gitIn(t, f.store, "commit", "-q", "-m", "escape")
 	_, err := f.autoBuild(t)
@@ -350,9 +350,9 @@ func TestAutoBuildExtendsLockDigestAndContainment(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFiles(t, f.store, map[string]string{
-		"images/parent/Tariboyfile.yaml": "schema_version: 2\nplugins: []\nskills: [{dir: ./.agents/skills/cli-text}]\nprompts: []\n",
+		"images/parent/Tariboyfile.yaml": "schema_version: 2\ncapabilities: []\nskills: [{dir: ./.agents/skills/cli-text}]\nprompts: []\n",
 		"images/parent/skills-lock.json": lockFor(t, map[string]string{"cli-text": fresh}),
-		"images/child/Tariboyfile.yaml":  "schema_version: 2\nimage_version: 2.0.0\nextends: [../parent]\nplugins: []\nskills: []\nprompts: [{file: ./instructions.md}]\n",
+		"images/child/Tariboyfile.yaml":  "schema_version: 2\nimage_version: 2.0.0\nextends: [../parent]\ncapabilities: []\nskills: []\nprompts: [{file: ./instructions.md}]\n",
 		"images/child/instructions.md":   "child",
 		"images/child/skills-lock.json":  lockFor(t, map[string]string{"cli-text": fresh}),
 	})
@@ -368,7 +368,7 @@ func TestAutoBuildExtendsLockDigestAndContainment(t *testing.T) {
 
 	outside := t.TempDir()
 	writeImageV2(t, outside, "9.9.9")
-	writeFiles(t, f.store, map[string]string{"images/child/Tariboyfile.yaml": "schema_version: 2\nimage_version: 2.0.1\nextends: [" + outside + "]\nplugins: []\nskills: []\nprompts: []\n"})
+	writeFiles(t, f.store, map[string]string{"images/child/Tariboyfile.yaml": "schema_version: 2\nimage_version: 2.0.1\nextends: [" + outside + "]\ncapabilities: []\nskills: []\nprompts: []\n"})
 	gitIn(t, f.store, "commit", "-q", "-am", "outside")
 	_, err = cmdHandler(t, "image.build")(f.c, registry.Params{"source": "team/child", "initiator": "auto"})
 	userErrorCode(t, err, "bad_store", "Store team image child: extends layer "+outside+" points outside the Store commit")
@@ -444,9 +444,9 @@ func TestImageBuildStoreInheritedSource(t *testing.T) {
 	writeFiles(t, root, map[string]string{
 		"skills/cli-text/SKILL.md":      skillBody("edited"),
 		"skills/cli-text/guide.md":      "edited guide",
-		"images/child/Tariboyfile.yaml": "schema_version: 2\nextends: [../base]\nprompts: [{file: $PLUGINS/demo/1.0.0/extra.md}]\n",
+		"images/child/Tariboyfile.yaml": "schema_version: 2\nextends: [../base]\nprompts: [{file: $MODULES/demo/1.0.0/extra.md}]\n",
 	})
-	writeFiles(t, c.BaseDir, map[string]string{"plugins/demo/1.0.0/extra.md": "plugin instructions"})
+	writeFiles(t, c.BaseDir, map[string]string{"modules/demo/1.0.0/extra.md": "module instructions"})
 	for _, tc := range []struct{ initiator, desc string }{{"auto", "committed"}, {"cli", "edited"}} {
 		t.Run(tc.initiator, func(t *testing.T) {
 			name := "custom-" + tc.initiator
@@ -470,7 +470,7 @@ func TestImageBuildStoreInheritedSource(t *testing.T) {
 					t.Fatalf("%s: manifest = %+v, %v", ref, man, err)
 				}
 				prompt, err := imageStore(c).RenderPrompt(ref)
-				if err != nil || !strings.Contains(prompt, tc.desc+" guide") || strings.Contains(prompt, "plugin instructions") != (tc.initiator == "cli") {
+				if err != nil || !strings.Contains(prompt, tc.desc+" guide") || strings.Contains(prompt, "module instructions") != (tc.initiator == "cli") {
 					t.Fatalf("%s: prompt = %q, %v", ref, prompt, err)
 				}
 			}

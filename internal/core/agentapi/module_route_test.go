@@ -10,7 +10,7 @@ func TestModuleRouteFallback(t *testing.T) {
 	t.Parallel()
 	var sawHas func(string) bool
 	d := Deps{
-		Plugins: []string{"mine"},
+		Capabilities: []string{"mine"},
 		ModuleRoute: func(w http.ResponseWriter, r *http.Request, has func(string) bool) bool {
 			sawHas = has
 			if r.URL.Path != "/tools/mod/run" {
@@ -41,13 +41,13 @@ func TestModuleRouteFallback(t *testing.T) {
 	}
 }
 
-func TestWritePluginDisabledEqualsGated(t *testing.T) {
+func TestWriteCapabilityDisabledEqualsGated(t *testing.T) {
 	t.Parallel()
 	h := NewServer(Deps{}).Handler()
 	want := httptest.NewRecorder()
 	h.ServeHTTP(want, httptest.NewRequest("GET", "/tools/context/get", nil))
 	got := httptest.NewRecorder()
-	WritePluginDisabled(got, "context")
+	WriteCapabilityDisabled(got, "context")
 	if want.Code != got.Code || want.Body.String() != got.Body.String() ||
 		want.Header().Get("Content-Type") != got.Header().Get("Content-Type") {
 		t.Fatalf("gated %d %q != helper %d %q", want.Code, want.Body, got.Code, got.Body)

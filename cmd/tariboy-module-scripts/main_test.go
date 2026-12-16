@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/version"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -46,7 +46,7 @@ func TestManifestArgumentPrintsAValidManifest(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("manifest exit %d: %s", code, out)
 	}
-	m, err := plugins.ParseManifest([]byte(out))
+	m, err := modulehost.ParseManifest([]byte(out))
 	if err != nil {
 		t.Fatal(err)
 	}

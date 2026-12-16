@@ -59,11 +59,11 @@ func TestStartAllRefreshesShimsForEveryAgent(t *testing.T) {
 
 	on := agent.Agent{
 		Name: "runner", ImageRef: "basic:latest", HarnessType: "stub",
-		Enabled: true, Plugins: []string{"loop", "tasks"},
+		Enabled: true, Capabilities: []string{"loop", "tasks"},
 	}
 	off := agent.Agent{
 		Name: "parked", ImageRef: "basic:latest", HarnessType: "stub",
-		Enabled: false, Plugins: []string{"loop", "tasks"},
+		Enabled: false, Capabilities: []string{"loop", "tasks"},
 	}
 	for _, a := range []agent.Agent{on, off} {
 		if err := as.Create(a); err != nil {
@@ -99,7 +99,7 @@ func TestStartAllDefersPython3CheckToIterationEnvironment(t *testing.T) {
 	t.Cleanup(m.Shutdown)
 	a := agent.Agent{
 		Name: "runner", ImageRef: "basic:latest", HarnessType: "stub",
-		Enabled: true, Plugins: []string{"loop", "tasks"},
+		Enabled: true, Capabilities: []string{"loop", "tasks"},
 	}
 	if err := as.Create(a); err != nil {
 		t.Fatal(err)
@@ -129,11 +129,11 @@ func TestStartAllSurvivesOneUnwritableAgentDir(t *testing.T) {
 
 	broken := agent.Agent{
 		Name: "broken", ImageRef: "basic:latest", HarnessType: "stub",
-		Enabled: false, Plugins: []string{"loop"},
+		Enabled: false, Capabilities: []string{"loop"},
 	}
 	fine := agent.Agent{
 		Name: "fine", ImageRef: "basic:latest", HarnessType: "stub",
-		Enabled: false, Plugins: []string{"loop"},
+		Enabled: false, Capabilities: []string{"loop"},
 	}
 	for _, a := range []agent.Agent{broken, fine} {
 		if err := as.Create(a); err != nil {

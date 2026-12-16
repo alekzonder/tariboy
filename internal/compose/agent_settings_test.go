@@ -19,7 +19,7 @@ import (
 var agentSettingRoutes = map[string][2]string{
 	"/model":                    {"model", "value"},
 	"/effort":                   {"effort", "value"},
-	"/capabilities":             {"plugins", "value"},
+	"/capabilities":             {"capabilities", "value"},
 	"/loop/hard-timeout":        {"hard_timeout_s", "value"},
 	"/loop/ai-stall-timeout":    {"ai_stall_timeout_s", "value"},
 	"/user-prompt":              {"user_prompt", "text"},
@@ -121,7 +121,7 @@ func agentSecrets(a map[string]any) map[string]string {
 const agentSecretVar = "COMPOSE_TEST_AGENT_GH_TOKEN"
 
 // allSettingsYAML declares an agent with every setting compose converges.
-// The fake stores plugins as given, as the daemon does for a schema-v2 image.
+// The fake stores capabilities as given, as the daemon does for a schema-v2 image.
 const allSettingsYAML = `
 version: 1
 groups:
@@ -134,7 +134,7 @@ agents:
     image: basic:latest
     group: team
     harness: {type: claude, model: opus, effort: high, interactive: true}
-    plugins: [loop, mail]
+    capabilities: [loop, mail]
     env_mode: replace
     env: {LOG_LEVEL: info}
     secrets:
@@ -210,8 +210,8 @@ func TestUpCreatesAgentWithEverySetting(t *testing.T) {
 		}
 	}
 	dev := fc.agents["dev"]
-	if got := fmt.Sprint(dev["plugins"]); got != "[loop mail]" {
-		t.Errorf("plugins = %s, want the file's list set after the create", got)
+	if got := fmt.Sprint(dev["capabilities"]); got != "[loop mail]" {
+		t.Errorf("capabilities = %s, want the file's list set after the create", got)
 	}
 	if s, _ := dev["schedule"].(string); !strings.Contains(s, "RRULE:FREQ=DAILY;BYHOUR=9;BYMINUTE=0") {
 		t.Errorf("schedule = %q", s)
@@ -270,7 +270,7 @@ func TestUpConvergesEachSettingOfExistingAgent(t *testing.T) {
 	for _, tc := range []settingCase{
 		{"model", func(a map[string]any) { a["model"] = "sonnet" }, "/model", "value", "opus", "model drift: have=sonnet want=opus"},
 		{"effort", func(a map[string]any) { a["effort"] = "low" }, "/effort", "value", "high", "effort drift: have=low want=high"},
-		{"plugins", func(a map[string]any) { a["plugins"] = []string{"mail"} }, "/capabilities", "value", "[loop mail]", "plugins drift: have=[mail] want=[loop,mail]"},
+		{"capabilities", func(a map[string]any) { a["capabilities"] = []string{"mail"} }, "/capabilities", "value", "[loop mail]", "capabilities drift: have=[mail] want=[loop,mail]"},
 		{"hard_timeout", func(a map[string]any) { a["hard_timeout_s"] = 60 }, "/loop/hard-timeout", "value", "5400", "hard_timeout drift: have=60s want=5400s"},
 		{"ai_stall_timeout", func(a map[string]any) { a["ai_stall_timeout_s"] = 60 }, "/loop/ai-stall-timeout", "value", "1800", "ai_stall_timeout drift: have=60s want=1800s"},
 		{"user_prompt", func(a map[string]any) { a["user_prompt"] = "old prompt" }, "/user-prompt", "text", "Work only in your branch.\n", "user_prompt drift"},
@@ -325,7 +325,7 @@ func TestUpConvergesEachSettingOfExistingAgent(t *testing.T) {
 func TestUpOmittedSettingsKeepLiveValues(t *testing.T) {
 	fc := newFake()
 	fc.agents["dev"] = map[string]any{"name": "dev", "state": "running", "enabled": true, "image": "basic:latest", "harness": "claude",
-		"model": "opus", "effort": "high", "plugins": []string{"loop"}, "alias": "Dev", "notes": "n", "color": "#000000",
+		"model": "opus", "effort": "high", "capabilities": []string{"loop"}, "alias": "Dev", "notes": "n", "color": "#000000",
 		"user_prompt": "p", "messages_batch": 3, "hard_timeout_s": 10, "schedule": "DTSTART:20260101T090000\nRRULE:FREQ=DAILY;BYSECOND=0",
 		"mail_instant_senders": []string{"agent:x"}, "env": map[string]any{"EXTRA": "1"}}
 	f, err := Parse([]byte("version: 1\nagents:\n  dev:\n    image: basic:latest\n    harness: {type: claude}\n    env: {A: b}\n"))
@@ -458,44 +458,44 @@ func TestAgentSecretOutcomes(t *testing.T) {
 	}
 }
 
-// The daemon replaces the plugins of an agent with those of a new image when
+// The daemon replaces the capabilities of an agent with those of a new image when
 // the agent adopts it, so up waits for the adoption: status reports the
-// plugins as pending, and the up after the adoption sets them.
-func TestPluginsWaitForImageAdoption(t *testing.T) {
+// capabilities as pending, and the up after the adoption sets them.
+func TestCapabilitiesWaitForImageAdoption(t *testing.T) {
 	fc := newFake()
-	fc.agents["dev"] = map[string]any{"name": "dev", "state": "running", "enabled": true, "image": "old:latest", "harness": "claude", "plugins": []string{"x"}}
-	f, _ := Parse([]byte("version: 1\nagents:\n  dev:\n    image: basic:latest\n    plugins: [loop, mail]\n"))
+	fc.agents["dev"] = map[string]any{"name": "dev", "state": "running", "enabled": true, "image": "old:latest", "harness": "claude", "capabilities": []string{"x"}}
+	f, _ := Parse([]byte("version: 1\nagents:\n  dev:\n    image: basic:latest\n    capabilities: [loop, mail]\n"))
 	upNoBuild(t, NewRunner(fc, "", io.Discard), f)
 	if countCalls(fc, "POST /api/agents/dev/image") != 1 || countCalls(fc, "POST /api/agents/dev/capabilities") != 0 {
 		t.Fatalf("calls: %v", fc.calls)
 	}
 	status := statusOutput(t, fc, f)
-	if !strings.Contains(status, "plugins pending: applied after the agent adopts image basic:latest; run up again") {
+	if !strings.Contains(status, "capabilities pending: applied after the agent adopts image basic:latest; run up again") {
 		t.Fatalf("status:\n%s", status)
 	}
-	// The agent adopts the image on its next iteration and takes its plugins.
+	// The agent adopts the image on its next iteration and takes its capabilities.
 	dev := fc.agents["dev"]
-	dev["image"], dev["plugins"] = "basic:latest", []string{"loop", "mail", "extra"}
+	dev["image"], dev["capabilities"] = "basic:latest", []string{"loop", "mail", "extra"}
 	delete(dev, "pending_image")
 	upNoBuild(t, NewRunner(fc, "", io.Discard), f)
 	if got := fmt.Sprint(bodyFor(fc, "POST /api/agents/dev/capabilities").(map[string]any)["value"]); got != "[loop mail]" {
-		t.Fatalf("plugins body = %s: %v", got, fc.calls)
+		t.Fatalf("capabilities body = %s: %v", got, fc.calls)
 	}
 	if status := statusOutput(t, fc, f); !strings.Contains(status, "drift: 0") {
 		t.Fatalf("status after adoption:\n%s", status)
 	}
 }
 
-// A re-provision may change the plugins, so up always sets the file's list
+// A re-provision may change the capabilities, so up always sets the file's list
 // after it.
-func TestPluginsSetAfterReprovision(t *testing.T) {
+func TestCapabilitiesSetAfterReprovision(t *testing.T) {
 	fc := newFake()
-	fc.agents["dev"] = map[string]any{"name": "dev", "state": "stopped", "image_removed": true, "image": "basic:latest", "harness": "claude", "plugins": []string{"loop"}}
-	f, _ := Parse([]byte("version: 1\nagents:\n  dev:\n    image: basic:latest\n    plugins: [loop]\n"))
+	fc.agents["dev"] = map[string]any{"name": "dev", "state": "stopped", "image_removed": true, "image": "basic:latest", "harness": "claude", "capabilities": []string{"loop"}}
+	f, _ := Parse([]byte("version: 1\nagents:\n  dev:\n    image: basic:latest\n    capabilities: [loop]\n"))
 	upNoBuild(t, NewRunner(fc, "", io.Discard), f)
-	re, plugins := callIndex(fc.calls, "POST /api/agents/dev/reprovision"), callIndex(fc.calls, "POST /api/agents/dev/capabilities")
-	if re < 0 || plugins < re {
-		t.Fatalf("plugins %d not after reprovision %d: %v", plugins, re, fc.calls)
+	re, capabilities := callIndex(fc.calls, "POST /api/agents/dev/reprovision"), callIndex(fc.calls, "POST /api/agents/dev/capabilities")
+	if re < 0 || capabilities < re {
+		t.Fatalf("capabilities %d not after reprovision %d: %v", capabilities, re, fc.calls)
 	}
 }
 

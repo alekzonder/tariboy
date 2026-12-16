@@ -16,7 +16,7 @@ func TestManifestRoundTrip(t *testing.T) {
 		Digest:        "deadbeef",
 		BuiltAt:       "2026-07-05T00:00:00Z",
 		Parents:       []string{"base:latest"},
-		Plugins:       []ManifestPlugin{{Name: "whoami"}, {Name: "status", Version: ">=0.3"}},
+		Capabilities:  []ManifestCapability{{Name: "whoami"}, {Name: "status", Version: ">=0.3"}},
 		Skills: []imagekit.SkillMetadata{{
 			Name: "code-review", Description: "Review changes safely.", Source: "./skills/code-review", Category: "source",
 			ArchiveRoot: "skills/code-review", FileCount: 3, Size: 2048, TreeSHA256: "abc123",

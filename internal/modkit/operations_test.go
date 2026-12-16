@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/operations"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/alekzonder/tariboy/sdk/modkit"
@@ -33,8 +33,8 @@ func TestOperationClientUnix(t *testing.T) {
 			st := &operations.Store{DB: storetest.Open(t).DB, Dir: t.TempDir()}
 			runner := operations.NewRunner(t.Context(), st, nil, nil)
 			t.Cleanup(runner.Shutdown)
-			reg := plugins.NewTokenRegistry(nil)
-			token, err := reg.Mint(plugins.Identity{Name: "builder", Bundled: true, Protocol: 2, Permissions: []string{modproto.PermOperationsWrite}})
+			reg := modulehost.NewTokenRegistry(nil)
+			token, err := reg.Mint(modulehost.Identity{Name: "builder", Bundled: true, Protocol: 2, Permissions: []string{modproto.PermOperationsWrite}})
 			if err != nil {
 				t.Fatal(err)
 			}

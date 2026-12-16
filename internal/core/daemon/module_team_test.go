@@ -66,12 +66,12 @@ func TestComposeTeamExportAndApply(t *testing.T) {
 	}
 	spec := modproto.TeamAgentSpec{
 		Name: "lead", Image: "bare:latest", Cwd: "/work", Harness: "codex",
-		Model: "m", Effort: "high", Interactive: true, Plugins: []string{"mail"}, TimeoutS: 123,
+		Model: "m", Effort: "high", Interactive: true, Capabilities: []string{"mail"}, TimeoutS: 123,
 	}
 	if err := agents.Create(agent.Agent{
 		Name: spec.Name, ImageRef: spec.Image, Cwd: spec.Cwd,
 		HarnessType: spec.Harness, Model: spec.Model, Effort: spec.Effort, Interactive: true,
-		Plugins: spec.Plugins, TimeoutS: spec.TimeoutS, Enabled: true,
+		Capabilities: spec.Capabilities, TimeoutS: spec.TimeoutS, Enabled: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestComposeTeamExportAndApply(t *testing.T) {
 	want := dispatch.RunSpec{
 		Name: "second", ImageRef: spec.Image, Group: "red", Cwd: spec.Cwd,
 		Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Interactive: true,
-		Plugins: spec.Plugins, TimeoutS: spec.TimeoutS,
+		Capabilities: spec.Capabilities, TimeoutS: spec.TimeoutS,
 	}
 	if got := <-runs; !reflect.DeepEqual(got, want) {
 		t.Fatalf("run %+v, want %+v", got, want)

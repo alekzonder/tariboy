@@ -1,13 +1,13 @@
 {
   "schema_version": 2,
   "image_version": "1.2.3",
-  "id": "0b35c66eff9bd139bb58fd5cfed8d6e46fc4d8ac80b2f5fba97c53cb00f72384",
+  "id": "ce44701c14c9bccef2ed2e130bc173fea00aed3b57c83ba8edcb9697e0db2d10",
   "name": "reviewer",
   "tag": "v1",
-  "digest": "0b35c66eff9bd139bb58fd5cfed8d6e46fc4d8ac80b2f5fba97c53cb00f72384",
+  "digest": "ce44701c14c9bccef2ed2e130bc173fea00aed3b57c83ba8edcb9697e0db2d10",
   "built_at": "2026-07-05T12:00:00.000000000Z",
   "parents": null,
-  "plugins": [],
+  "capabilities": [],
   "skills": [
     {
       "name": "code-review",

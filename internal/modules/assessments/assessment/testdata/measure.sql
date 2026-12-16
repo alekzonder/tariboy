@@ -1,5 +1,5 @@
 -- Measure the latest-assessment selection on the module database, read-only:
---   sqlite3 -readonly "$TARIBOY_BASE_DIR/plugins/assessments/workdir/assessments.db" < measure.sql
+--   sqlite3 -readonly "$TARIBOY_BASE_DIR/modules/assessments/workdir/assessments.db" < measure.sql
 -- An object is an iteration (iteration_id) or, with an empty iteration_id, a
 -- task (task_key). The SUM condition is assessment.IsLatest verbatim, the
 -- condition metrics and assessment ls use; TestMeasureQuery fails when they

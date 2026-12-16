@@ -14,12 +14,12 @@ func (m *Mail) SetWakeHook(fn func(agents []string)) {
 	m.wake = fn
 }
 
-// SetPluginWakeHook wires the plugin inbox drainer wake: fn receives the names
-// of the plugins that got an open letter, after the commit.
-func (m *Mail) SetPluginWakeHook(fn func(plugins []string)) {
+// SetModuleWakeHook wires the module inbox drainer wake: fn receives the names
+// of the modules that got an open letter, after the commit.
+func (m *Mail) SetModuleWakeHook(fn func(modules []string)) {
 	m.hookMu.Lock()
 	defer m.hookMu.Unlock()
-	m.pluginWake = fn
+	m.moduleWake = fn
 }
 
 // SetEventHook wires the live hint: fn is called once per written row.
@@ -75,9 +75,9 @@ type auditEvent struct {
 // transaction: the wake reads the rows it announces.
 func (m *Mail) emit(w written) {
 	m.hookMu.RLock()
-	wake, pluginWake, event, audit := m.wake, m.pluginWake, m.event, m.audit
+	wake, moduleWake, event, audit := m.wake, m.moduleWake, m.event, m.audit
 	m.hookMu.RUnlock()
-	agents, plugins := map[string]bool{}, map[string]bool{}
+	agents, modules := map[string]bool{}, map[string]bool{}
 	for _, l := range w.letters {
 		if !l.Open() {
 			continue
@@ -85,15 +85,15 @@ func (m *Mail) emit(w written) {
 		if name, ok := strings.CutPrefix(l.To, "agent:"); ok {
 			agents[name] = true
 		}
-		if name, ok := strings.CutPrefix(l.To, "plugin:"); ok {
-			plugins[name] = true
+		if name, ok := strings.CutPrefix(l.To, "module:"); ok {
+			modules[name] = true
 		}
 	}
 	if wake != nil && len(agents) > 0 {
 		wake(sortedKeys(agents))
 	}
-	if pluginWake != nil && len(plugins) > 0 {
-		pluginWake(sortedKeys(plugins))
+	if moduleWake != nil && len(modules) > 0 {
+		moduleWake(sortedKeys(modules))
 	}
 	if rt := m.instantRuntime(); rt != nil {
 		for _, mark := range w.marks {

@@ -13,7 +13,7 @@ func TestMarshalRoundTripAndOrder(t *testing.T) {
 		SchemaVersion: 3,
 		ImageVersion:  "1.2.3",
 		Extends:       []string{"./base"},
-		Plugins:       []Plugin{{Name: "p"}},
+		Capabilities:  []Capability{{Name: "p"}},
 		Skills: []SkillEntry{
 			{Dir: "/abs/skill"},
 			{Git: "https://example.com/r.git", Path: "skills/a", Ref: "abc", Only: "tariboy"},
@@ -32,7 +32,7 @@ func TestMarshalRoundTripAndOrder(t *testing.T) {
 	}
 	text := string(data)
 	last := -1
-	for _, key := range []string{"schema_version:", "image_version:", "extends:", "plugins:", "skills:", "prompts:"} {
+	for _, key := range []string{"schema_version:", "image_version:", "extends:", "capabilities:", "skills:", "prompts:"} {
 		i := strings.Index(text, "\n"+key)
 		if key == "schema_version:" {
 			i = strings.Index(text, key)

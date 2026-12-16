@@ -108,7 +108,7 @@ func TestReadRefusesSymlinkAndOversize(t *testing.T) {
 func TestPathForSharedStore(t *testing.T) {
 	t.Parallel()
 	home := paths.Home(t.TempDir())
-	dir := filepath.Join(string(home), "plugins", "stores", "workdir", "stores", "team", "images", "demo")
+	dir := filepath.Join(string(home), "modules", "stores", "workdir", "stores", "team", "images", "demo")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}

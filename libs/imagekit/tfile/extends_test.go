@@ -12,9 +12,9 @@ import (
 
 func TestLoadExtendsMerge(t *testing.T) {
 	root := t.TempDir()
-	write(t, root, "base/Tariboyfile.yaml", "schema_version: 2\nimage_version: 0.1.0\nplugins:\n  - name: mail\nskills:\n  - dir: ./skills/a\n  - dir: ./skills/b\nprompts:\n  - file: ./p.md\n  - runtime: goal\n")
+	write(t, root, "base/Tariboyfile.yaml", "schema_version: 2\nimage_version: 0.1.0\ncapabilities:\n  - name: mail\nskills:\n  - dir: ./skills/a\n  - dir: ./skills/b\nprompts:\n  - file: ./p.md\n  - runtime: goal\n")
 	write(t, root, "base/p.md", "same")
-	write(t, root, "child/Tariboyfile.yaml", "schema_version: 3\nimage_version: 0.2.0\nextends:\n  - ../base\nplugins:\n  - name: mail\n  - name: goal\nskills:\n  - dir: ./other/a\n  - git: https://x/r\n    path: skills/c\nprompts:\n  - file: ./q.md\n  - runtime: goal\n")
+	write(t, root, "child/Tariboyfile.yaml", "schema_version: 3\nimage_version: 0.2.0\nextends:\n  - ../base\ncapabilities:\n  - name: mail\n  - name: goal\nskills:\n  - dir: ./other/a\n  - git: https://x/r\n    path: skills/c\nprompts:\n  - file: ./q.md\n  - runtime: goal\n")
 	write(t, root, "child/q.md", "same")
 	f, err := Load(root + "/child")
 	if err != nil {
@@ -23,8 +23,8 @@ func TestLoadExtendsMerge(t *testing.T) {
 	if len(f.Extends) != 0 || f.ImageVersion != "0.2.0" || f.SchemaVersion != 3 {
 		t.Fatalf("unexpected %+v", f)
 	}
-	if len(f.Plugins) != 2 || f.Plugins[0].Name != "mail" {
-		t.Fatalf("plugins %+v", f.Plugins)
+	if len(f.Capabilities) != 2 || f.Capabilities[0].Name != "mail" {
+		t.Fatalf("capabilities %+v", f.Capabilities)
 	}
 	var got []string
 	for _, s := range f.Skills {

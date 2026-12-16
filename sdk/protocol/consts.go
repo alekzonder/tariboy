@@ -5,8 +5,6 @@
 package protocol
 
 import (
-	"fmt"
-	"os"
 	"time"
 )
 
@@ -268,41 +266,15 @@ const (
 	ArgJSONObject = "json_object"
 )
 
-// LaunchVariable pairs the current and previous spelling for protocol 2.
-type LaunchVariable struct{ Current, Legacy string }
-
-var (
-	ModuleNameEnv    = LaunchVariable{"TARIBOY_MODULE_NAME", "TARIBOY_PLUGIN_NAME"}
-	ModuleSocketEnv  = LaunchVariable{"TARIBOY_MODULE_SOCKET", "TARIBOY_PLUGIN_SOCKET"}
-	ModuleWorkdirEnv = LaunchVariable{"TARIBOY_MODULE_WORKDIR", "TARIBOY_PLUGIN_WORKDIR"}
-	ModuleTokenEnv   = LaunchVariable{"TARIBOY_MODULE_TOKEN", "TARIBOY_PLUGIN_TOKEN"}
+const (
+	ModuleNameEnv    = "TARIBOY_MODULE_NAME"
+	ModuleSocketEnv  = "TARIBOY_MODULE_SOCKET"
+	ModuleWorkdirEnv = "TARIBOY_MODULE_WORKDIR"
+	ModuleTokenEnv   = "TARIBOY_MODULE_TOKEN"
 )
 
-// Append sets both names for compatibility with existing executables.
-func (v LaunchVariable) Append(env []string, value string) []string {
-	return append(env, v.Current+"="+value, v.Legacy+"="+value)
-}
-
-// Lookup accepts either spelling. Even an explicitly empty value must agree.
-func (v LaunchVariable) Lookup() (string, error) {
-	current, ok := os.LookupEnv(v.Current)
-	legacy, old := os.LookupEnv(v.Legacy)
-	if !ok {
-		return legacy, nil
-	}
-	if old && current != legacy {
-		return "", fmt.Errorf("conflicting values for %s and %s", v.Current, v.Legacy)
-	}
-	return current, nil
-}
-
 // ModuleLaunchEnv lists private module variables excluded from agent launches.
-var ModuleLaunchEnv = []string{
-	ModuleNameEnv.Current, ModuleNameEnv.Legacy,
-	ModuleSocketEnv.Current, ModuleSocketEnv.Legacy,
-	ModuleWorkdirEnv.Current, ModuleWorkdirEnv.Legacy,
-	ModuleTokenEnv.Current, ModuleTokenEnv.Legacy,
-}
+var ModuleLaunchEnv = []string{ModuleNameEnv, ModuleSocketEnv, ModuleWorkdirEnv, ModuleTokenEnv}
 
 // DaemonAccessEnv lists the variables excluded from isolated script environments.
 var DaemonAccessEnv = append([]string{"TARIBOY_TOOLS_SOCKET", "TARIBOY_DAEMON_SOCKET"}, ModuleLaunchEnv...)

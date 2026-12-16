@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -20,8 +20,8 @@ func newAgentFieldAPI(t *testing.T) (*API, *agent.Store, map[string]string) {
 	t.Helper()
 	st := storetest.Open(t)
 	as := agent.NewStore(st)
-	tokens := plugins.NewTokenRegistry(nil)
-	ids := map[string]plugins.Identity{
+	tokens := modulehost.NewTokenRegistry(nil)
+	ids := map[string]modulehost.Identity{
 		"full": {
 			Name: "tasks", Protocol: modproto.ProtocolV2,
 			Permissions: []string{modproto.PermAgentsFields},
@@ -351,14 +351,14 @@ func TestAgentFieldEmbeddedWriterRequiresIncarnation(t *testing.T) {
 	if err := as.Create(agent.Agent{Name: "alice"}); err != nil {
 		t.Fatal(err)
 	}
-	reg := plugins.NewTokenRegistry(nil)
-	host := plugins.NewHost(plugins.HostConfig{
-		Tokens: reg, Store: plugins.NewStore(st, time.Now),
-		PluginsDir: t.TempDir(), EmbeddedSocketDir: testutil.ShortDir(t),
+	reg := modulehost.NewTokenRegistry(nil)
+	host := modulehost.NewHost(modulehost.HostConfig{
+		Tokens: reg, Store: modulehost.NewStore(st, time.Now),
+		ModulesDir: t.TempDir(), EmbeddedSocketDir: testutil.ShortDir(t),
 	})
 	t.Cleanup(host.StopAll)
 	const field = modproto.AgentFieldCurrentGoalTaskKey
-	env, err := host.AddEmbedded(plugins.Manifest{
+	env, err := host.AddEmbedded(modulehost.Manifest{
 		Name: "writer", Version: "1", ProtocolVersion: modproto.ProtocolV2,
 		Permissions: []string{modproto.PermAgentsFields}, AgentFields: []string{field},
 	})

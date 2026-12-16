@@ -15,7 +15,7 @@ import (
 // years older than the daemon answering it (SUPER-224 §4).
 func TestAgentAPIStampsVersionHeader(t *testing.T) {
 	srv := NewServer(Deps{
-		Agent: "smoke", Cwd: "/tmp", Plugins: []string{"whoami", "loop"},
+		Agent: "smoke", Cwd: "/tmp", Capabilities: []string{"whoami", "loop"},
 		CurrentIteration: func() string { return "iter-1" },
 	})
 	h := srv.Handler()
@@ -26,7 +26,7 @@ func TestAgentAPIStampsVersionHeader(t *testing.T) {
 		status int
 	}{
 		{"ok", httptest.NewRequest("GET", "/tools/whoami", nil), http.StatusOK},
-		{"plugin disabled", httptest.NewRequest("POST", "/tools/status/set", bytes.NewBufferString(`{}`)), http.StatusNotFound},
+		{"capability disabled", httptest.NewRequest("POST", "/tools/status/set", bytes.NewBufferString(`{}`)), http.StatusNotFound},
 		{"unknown route", httptest.NewRequest("GET", "/tools/nope", nil), http.StatusNotFound},
 	}
 	for _, tc := range cases {
@@ -45,7 +45,7 @@ func TestAgentAPIStampsVersionHeader(t *testing.T) {
 // both sides of the conversation.
 func TestAgentAPIWhoamiReportsDaemonVersion(t *testing.T) {
 	srv := NewServer(Deps{
-		Agent: "smoke", Cwd: "/tmp", Plugins: []string{"whoami"},
+		Agent: "smoke", Cwd: "/tmp", Capabilities: []string{"whoami"},
 		CurrentIteration: func() string { return "iter-1" },
 	})
 	rr := httptest.NewRecorder()

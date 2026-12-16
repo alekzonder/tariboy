@@ -146,7 +146,7 @@ func normalizeDeadline(deadline string, now time.Time) (string, error) {
 	return store.FormatTime(t), nil
 }
 
-// validateSender accepts an existing agent, the customer, an installed plugin
+// validateSender accepts an existing agent, the customer, an installed module
 // or a system component.
 func (m *Mail) validateSender(from string) error {
 	ok, err := m.knownPrincipal(from)
@@ -159,7 +159,7 @@ func (m *Mail) validateSender(from string) error {
 	return nil
 }
 
-// knownPrincipal reports whether p is an agent, user, plugin or system
+// knownPrincipal reports whether p is an agent, user, module or system
 // principal the directory knows.
 func (m *Mail) knownPrincipal(p string) (bool, error) {
 	kind, name, ok := strings.Cut(p, ":")
@@ -171,8 +171,8 @@ func (m *Mail) knownPrincipal(p string) (bool, error) {
 		return m.dir.AgentExists(name)
 	case "user":
 		return name == m.dir.CustomerLogin(), nil
-	case "plugin":
-		return m.dir.PluginInstalled(name)
+	case "module":
+		return m.dir.ModuleInstalled(name)
 	case "system":
 		return true, nil
 	}
@@ -204,7 +204,7 @@ func (m *delivery) resolve(from, to string) ([]target, error) {
 			continue
 		}
 		seen[p] = true
-		// A letter to a module address is stored closed: the plugin host
+		// A letter to a module address is stored closed: the module host
 		// delivers it to the module, nobody reads it from an inbox.
 		t := target{principal: p, closed: IsModuleAddress(p)}
 		if name, ok := strings.CutPrefix(p, "agent:"); ok {
@@ -220,7 +220,7 @@ func (m *delivery) resolve(from, to string) ([]target, error) {
 }
 
 // expand validates one recipient principal and returns the principals it
-// addresses: itself, or the members of a group except the sender. A plugin
+// addresses: itself, or the members of a group except the sender. A module
 // recipient must be an enabled mail sink; a recipient of a scheme that is not
 // the core's must be an address a module registered.
 func (m *delivery) expand(from, p string) ([]string, error) {
@@ -230,8 +230,8 @@ func (m *delivery) expand(from, p string) ([]string, error) {
 		return nil, errUnknownRecipient(p)
 	case kind == "group":
 		return m.expandGroup(from, p, name)
-	case kind == "plugin":
-		ok, err := m.dir.PluginReceivesMail(name)
+	case kind == "module":
+		ok, err := m.dir.ModuleReceivesMail(name)
 		if err != nil || !ok {
 			return nil, firstErr(err, errUnknownRecipient(p))
 		}

@@ -24,7 +24,7 @@ const (
 	maxV2SkillEntries  = 128
 )
 
-type V2Plugin struct {
+type V2Capability struct {
 	Name string `yaml:"name" json:"name"`
 }
 
@@ -38,13 +38,13 @@ type SkillEntry struct {
 }
 
 type V2 struct {
-	ImageVersion  string        `yaml:"image_version,omitempty" json:"image_version,omitempty"`
-	SchemaVersion int           `yaml:"schema_version" json:"schema_version"`
-	Extends       []string      `yaml:"extends,omitempty" json:"extends,omitempty"`
-	Plugins       []V2Plugin    `yaml:"plugins" json:"plugins"`
-	Skills        []SkillEntry  `yaml:"skills" json:"skills"`
-	Prompts       []PromptEntry `yaml:"prompts" json:"prompts"`
-	Dir           string        `yaml:"-" json:"-"`
+	ImageVersion  string         `yaml:"image_version,omitempty" json:"image_version,omitempty"`
+	SchemaVersion int            `yaml:"schema_version" json:"schema_version"`
+	Extends       []string       `yaml:"extends,omitempty" json:"extends,omitempty"`
+	Capabilities  []V2Capability `yaml:"capabilities" json:"capabilities"`
+	Skills        []SkillEntry   `yaml:"skills" json:"skills"`
+	Prompts       []PromptEntry  `yaml:"prompts" json:"prompts"`
+	Dir           string         `yaml:"-" json:"-"`
 }
 
 func sourcePath(path string) (string, error) {
@@ -90,7 +90,7 @@ func ParseV2(path string) (*V2, error) {
 	if err := validateV2Extends(out.Extends); err != nil {
 		return nil, err
 	}
-	if err := validateV2Plugins(out.Plugins); err != nil {
+	if err := validateV2Capabilities(out.Capabilities); err != nil {
 		return nil, err
 	}
 	if err := validateV2Skills(out.Skills); err != nil {
@@ -131,16 +131,16 @@ func validateV2Extends(extends []string) error {
 	return nil
 }
 
-func validateV2Plugins(plugins []V2Plugin) error {
-	seenPlugins := map[string]bool{}
-	for i, plugin := range plugins {
-		if plugin.Name == "" {
-			return fmt.Errorf("plugins[%d]: name is required", i)
+func validateV2Capabilities(capabilities []V2Capability) error {
+	seenCapabilities := map[string]bool{}
+	for i, capability := range capabilities {
+		if capability.Name == "" {
+			return fmt.Errorf("capabilities[%d]: name is required", i)
 		}
-		if seenPlugins[plugin.Name] {
-			return fmt.Errorf("plugins[%d]: duplicate plugin %q", i, plugin.Name)
+		if seenCapabilities[capability.Name] {
+			return fmt.Errorf("capabilities[%d]: duplicate capability %q", i, capability.Name)
 		}
-		seenPlugins[plugin.Name] = true
+		seenCapabilities[capability.Name] = true
 	}
 	return nil
 }

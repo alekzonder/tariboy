@@ -12,7 +12,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/mail"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -50,7 +50,7 @@ var (
 
 // mailRecipient runs only inside the mail writer. A missing identity on an
 // existing agent is a read error, never a successful no-match.
-func (a *API) mailRecipient(r *http.Request, id plugins.Identity, tx *sql.Tx, to string) (modproto.AgentView, bool, error) {
+func (a *API) mailRecipient(r *http.Request, id modulehost.Identity, tx *sql.Tx, to string) (modproto.AgentView, bool, error) {
 	if _, err := a.liveIdentity(r, id); err != nil {
 		return modproto.AgentView{}, false, err
 	}
@@ -64,7 +64,7 @@ func (a *API) mailRecipient(r *http.Request, id plugins.Identity, tx *sql.Tx, to
 	return agent.ModuleAgentTx(tx, name)
 }
 
-func (a *API) sendLetter(r *http.Request, id plugins.Identity, goal *modproto.GoalMailCondition, l mail.Letter) ([]mail.Letter, error) {
+func (a *API) sendLetter(r *http.Request, id modulehost.Identity, goal *modproto.GoalMailCondition, l mail.Letter) ([]mail.Letter, error) {
 	if goal == nil {
 		return a.cfg.Mail.Send(l)
 	}
@@ -90,7 +90,7 @@ func (a *API) sendLetter(r *http.Request, id plugins.Identity, goal *modproto.Go
 	})
 }
 
-func (a *API) closeLetters(r *http.Request, id plugins.Identity, recipient *modproto.RecipientCondition, match mail.Match, note string) (int, error) {
+func (a *API) closeLetters(r *http.Request, id modulehost.Identity, recipient *modproto.RecipientCondition, match mail.Match, note string) (int, error) {
 	if recipient == nil {
 		return a.cfg.Mail.CloseMatching(match, note)
 	}

@@ -16,7 +16,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/imageartifact"
 	"github.com/alekzonder/tariboy/internal/core/imageprovenance"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/imagefile"
 	"github.com/alekzonder/tariboy/internal/imageportable"
@@ -48,7 +48,7 @@ func TestPrivateAPIImageTransferMount(t *testing.T) {
 func moduleImageTransfer(t *testing.T) (*image.Store, *managerParts, imageportable.Service) {
 	t.Helper()
 	images, mg, pl := moduleImageAPI(t)
-	env, err := pl.host.AddEmbedded(plugins.Manifest{
+	env, err := pl.host.AddEmbedded(modulehost.Manifest{
 		Name: "stores", Version: "1", ProtocolVersion: modproto.ProtocolV2,
 		Permissions: []string{modproto.PermImagesPortable},
 	})
@@ -146,27 +146,27 @@ func checkImageTransferError(t *testing.T, err error, status int, code, detail s
 	}
 }
 
-func installImagePlugin(t *testing.T, dir, name string) {
+func installImageModule(t *testing.T, dir, name string) {
 	t.Helper()
 	root := filepath.Join(dir, name)
 	if err := os.MkdirAll(root, 0700); err != nil {
 		t.Fatal(err)
 	}
 	manifest := fmt.Sprintf(`{"name":%q,"version":"1","protocol_version":2,"exec":"run.sh"}`, name)
-	if err := os.WriteFile(filepath.Join(root, "plugin.json"), []byte(manifest), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "module.json"), []byte(manifest), 0600); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func TestModuleAPIImageTransferPluginRemoval(t *testing.T) {
+func TestModuleAPIImageTransferModuleRemoval(t *testing.T) {
 	t.Parallel()
 	images, mg, service := moduleImageTransfer(t)
 	ctx := t.Context()
-	dir := paths.New(mg.cctx.BaseDir).PluginsDir()
-	installImagePlugin(t, dir, "widget")
+	dir := paths.New(mg.cctx.BaseDir).ModulesDir()
+	installImageModule(t, dir, "widget")
 	ref := image.Ref{Name: "widget-image", Tag: "latest"}
-	src := &imagefile.V2{SchemaVersion: 2, Dir: t.TempDir(), Plugins: []imagefile.V2Plugin{{Name: "widget"}}}
-	if _, err := image.BuildV2(src, imagefile.ResolveRoots{}, ref, images, time.Now, plugins.ResolveInstalled(dir)); err != nil {
+	src := &imagefile.V2{SchemaVersion: 2, Dir: t.TempDir(), Capabilities: []imagefile.V2Capability{{Name: "widget"}}}
+	if _, err := image.BuildV2(src, imagefile.ResolveRoots{}, ref, images, time.Now, modulehost.ResolveInstalled(dir)); err != nil {
 		t.Fatal(err)
 	}
 	var archive bytes.Buffer
@@ -187,7 +187,7 @@ func TestModuleAPIImageTransferPluginRemoval(t *testing.T) {
 	_, err = service.Apply(ctx, p.ImportID, dest.String())
 	checkImageTransferError(t, err, 409, "image_import_failed", "widget")
 	if images.Exists(dest) {
-		t.Fatal("published image with missing plugin")
+		t.Fatal("published image with missing module")
 	}
 	_, err = preview()
 	checkImageTransferError(t, err, 400, "bad_archive", "widget")
@@ -196,22 +196,22 @@ func TestModuleAPIImageTransferPluginRemoval(t *testing.T) {
 func TestModuleAPIImageTransferAlternatingTag(t *testing.T) {
 	t.Parallel()
 	images, mg, service := moduleImageTransfer(t)
-	dir := paths.New(mg.cctx.BaseDir).PluginsDir()
-	installImagePlugin(t, dir, "widget")
-	installImagePlugin(t, dir, "gadget")
+	dir := paths.New(mg.cctx.BaseDir).ModulesDir()
+	installImageModule(t, dir, "widget")
+	installImageModule(t, dir, "gadget")
 	ref := image.Ref{Name: "moving", Tag: "latest"}
 	type generation struct {
-		digest  string
-		archive []byte
-		plugins []string
+		digest       string
+		archive      []byte
+		capabilities []string
 	}
 	build := func(names ...string) generation {
 		t.Helper()
 		src := &imagefile.V2{SchemaVersion: 2, Dir: t.TempDir()}
 		for _, name := range names {
-			src.Plugins = append(src.Plugins, imagefile.V2Plugin{Name: name})
+			src.Capabilities = append(src.Capabilities, imagefile.V2Capability{Name: name})
 		}
-		m, archive, err := image.BuildV2Archive(src, imagefile.ResolveRoots{}, ref, images, time.Now, plugins.ResolveInstalled(dir))
+		m, archive, err := image.BuildV2Archive(src, imagefile.ResolveRoots{}, ref, images, time.Now, modulehost.ResolveInstalled(dir))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -235,7 +235,7 @@ func TestModuleAPIImageTransferAlternatingTag(t *testing.T) {
 		raw, err := io.ReadAll(body)
 		closeErr := body.Close()
 		if err != nil || closeErr != nil || !bytes.Equal(raw, current.archive) || header.Ref != ref.String() ||
-			header.Digest != current.digest || !slices.Equal(header.Plugins, current.plugins) ||
+			header.Digest != current.digest || !slices.Equal(header.Capabilities, current.capabilities) ||
 			header.SHA256 != fmt.Sprintf("%x", sha256.Sum256(raw)) || header.Size != int64(len(raw)) {
 			t.Fatalf("mixed export: header=%+v want digest=%s, read=%v close=%v", header, current.digest, err, closeErr)
 		}

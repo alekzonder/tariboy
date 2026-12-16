@@ -31,20 +31,20 @@ type marshalFile struct {
 	SchemaVersion int             `yaml:"schema_version"`
 	ImageVersion  string          `yaml:"image_version,omitempty"`
 	Extends       []string        `yaml:"extends,omitempty"`
-	Plugins       []Plugin        `yaml:"plugins,omitempty"`
+	Capabilities  []Capability    `yaml:"capabilities,omitempty"`
 	Skills        []marshalSkill  `yaml:"skills,omitempty"`
 	Prompts       []marshalPrompt `yaml:"prompts,omitempty"`
 }
 
 // Marshal writes f as a Tariboyfile. Keys come in the order schema_version,
-// image_version, extends, plugins, skills, prompts; an entry writes only its
+// image_version, extends, capabilities, skills, prompts; an entry writes only its
 // non-empty fields. Parse of the output equals f.
 func Marshal(f *File) ([]byte, error) {
 	m := marshalFile{
 		SchemaVersion: f.SchemaVersion,
 		ImageVersion:  f.ImageVersion,
 		Extends:       f.Extends,
-		Plugins:       f.Plugins,
+		Capabilities:  f.Capabilities,
 	}
 	for _, s := range f.Skills {
 		m.Skills = append(m.Skills, marshalSkill{Dir: s.Dir, Git: s.Git, URL: s.URL, Path: s.Path, Ref: s.Ref, Only: s.Only})

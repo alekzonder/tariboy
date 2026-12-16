@@ -1,5 +1,5 @@
 absolute
 current-store
-plugin
+module
 source
 store

@@ -17,9 +17,9 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/imageprovenance"
 	"github.com/alekzonder/tariboy/internal/core/imagesnapshot"
 	"github.com/alekzonder/tariboy/internal/core/imagesource"
+	"github.com/alekzonder/tariboy/internal/core/modulecaps"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/operations"
-	"github.com/alekzonder/tariboy/internal/core/plugincaps"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/storesource"
 	"github.com/alekzonder/tariboy/internal/image"
@@ -35,11 +35,11 @@ func imageStore(c *dispatch.Ctx) *image.Store {
 	return &image.Store{Dir: paths.Paths{Base: c.BaseDir}.ImagesDir()}
 }
 
-func imagePluginResolver(c *dispatch.Ctx, pluginsDir string) plugincaps.ExternalResolver {
+func imageCapabilityResolver(c *dispatch.Ctx, modulesDir string) modulecaps.ExternalResolver {
 	if c.Store == nil {
-		return plugins.ResolveInstalledMetadata(pluginsDir)
+		return modulehost.ResolveInstalledMetadata(modulesDir)
 	}
-	return plugins.ResolveEnabledInstalledMetadata(pluginsDir, plugins.NewStore(c.Store, time.Now))
+	return modulehost.ResolveEnabledInstalledMetadata(modulesDir, modulehost.NewStore(c.Store, time.Now))
 }
 
 func imageBuild() dispatch.Command {
@@ -212,7 +212,7 @@ func buildImageSource(ctx context.Context, c *dispatch.Ctx, params imageBuildPar
 		return ImageBuildResult{}, err
 	}
 	buildDir := plan.sourceCWD
-	pluginsDir := paths.Paths{Base: c.BaseDir}.PluginsDir()
+	modulesDir := paths.Paths{Base: c.BaseDir}.ModulesDir()
 	if held != nil {
 		out := log.Writer("")
 		buildDir, err = held.Prepare(ctx, out)
@@ -236,7 +236,7 @@ func buildImageSource(ctx context.Context, c *dispatch.Ctx, params imageBuildPar
 	}
 	if held == nil && len(plan.extends) > 0 {
 		log.Printf("assemble the extends chain: %s", strings.Join(plan.extends, ", "))
-		assembled, removeAssembled, err := imagefile.Assemble(buildDir, imageBuildRoot(c), imagefile.ResolveRoots{Plugins: pluginsDir})
+		assembled, removeAssembled, err := imagefile.Assemble(buildDir, imageBuildRoot(c), imagefile.ResolveRoots{Modules: modulesDir})
 		if err != nil {
 			return ImageBuildResult{}, api.UserError{Code: "bad_imagefile", Msg: err.Error()}
 		}
@@ -318,8 +318,8 @@ func versionConflict(err error) (api.UserError, bool) {
 // previous images.
 func publishImage(ctx context.Context, c *dispatch.Ctx, params imageBuildParams, source imageBuildSource, log *operations.Log) (ImageBuildResult, error) {
 	refs := source.refs
-	pluginsDir := paths.Paths{Base: c.BaseDir}.PluginsDir()
-	resolver := imagePluginResolver(c, pluginsDir)
+	modulesDir := paths.Paths{Base: c.BaseDir}.ModulesDir()
+	resolver := imageCapabilityResolver(c, modulesDir)
 	builtAt := time.Now()
 	clock := func() time.Time { return builtAt }
 	var result ImageBuildResult
@@ -347,7 +347,7 @@ func publishImage(ctx context.Context, c *dispatch.Ctx, params imageBuildParams,
 		}
 		// One build produces one ref; every requested tag is moved onto it,
 		// so a versioned tag and latest always name the same content.
-		man, replaced, err := image.BuildV2Publish(source.parsed, imagefile.ResolveRoots{Plugins: pluginsDir, SourceSkills: source.frozen.SourceSkills}, refs[0], store, clock, resolver, image.PublishOptions{Force: params.force})
+		man, replaced, err := image.BuildV2Publish(source.parsed, imagefile.ResolveRoots{Modules: modulesDir, SourceSkills: source.frozen.SourceSkills}, refs[0], store, clock, resolver, image.PublishOptions{Force: params.force})
 		if ue, ok := versionConflict(err); ok {
 			return ue // a refused version publishes nothing, so there is nothing to restore
 		}
@@ -477,7 +477,7 @@ func imageValidate() dispatch.Command {
 			if err == nil && len(parsed.Extends) > 0 {
 				var cleanup func()
 				var assembled string
-				assembled, cleanup, err = imagefile.Assemble(parsed.Dir, imageBuildRoot(c), imagefile.ResolveRoots{Plugins: paths.Paths{Base: c.BaseDir}.PluginsDir()})
+				assembled, cleanup, err = imagefile.Assemble(parsed.Dir, imageBuildRoot(c), imagefile.ResolveRoots{Modules: paths.Paths{Base: c.BaseDir}.ModulesDir()})
 				if err == nil {
 					defer cleanup()
 					parsed, err = imagefile.ParseV2(assembled)
@@ -487,23 +487,23 @@ func imageValidate() dispatch.Command {
 				return imageValidateFailure(0, []string{}, "Tariboyfile.yaml", err.Error()), nil
 			}
 			layout := paths.Paths{Base: c.BaseDir}
-			var pluginStore *plugins.Store
+			var moduleStore *modulehost.Store
 			if c.Store != nil {
-				pluginStore = plugins.NewStore(c.Store, time.Now)
+				moduleStore = modulehost.NewStore(c.Store, time.Now)
 			}
-			validated, validateErr := image.ValidateV2Detailed(parsed, imagefile.ResolveRoots{Plugins: layout.PluginsDir()}, imagePluginResolver(c, layout.PluginsDir()))
-			pluginNames := make([]string, 0, len(parsed.Plugins))
-			for _, plugin := range parsed.Plugins {
-				pluginNames = append(pluginNames, plugin.Name)
+			validated, validateErr := image.ValidateV2Detailed(parsed, imagefile.ResolveRoots{Modules: layout.ModulesDir()}, imageCapabilityResolver(c, layout.ModulesDir()))
+			capabilityNames := make([]string, 0, len(parsed.Capabilities))
+			for _, capability := range parsed.Capabilities {
+				capabilityNames = append(capabilityNames, capability.Name)
 			}
 			if validateErr != nil {
-				return imageValidateFailure(2, pluginNames, "Tariboyfile.yaml", validateErr.Error()), nil
+				return imageValidateFailure(2, capabilityNames, "Tariboyfile.yaml", validateErr.Error()), nil
 			}
 			template := imagePromptTemplate(validated.Template)
 			return ImageValidateResult{
-				Valid: true, SchemaVersion: 2, Plugins: pluginNames, Skills: imageSkills(validated.Skills),
+				Valid: true, SchemaVersion: 2, Capabilities: capabilityNames, Skills: imageSkills(validated.Skills),
 				Template:    ImageValidateTemplate{ImagePromptTemplate: &template},
-				Diagnostics: []ImageDiagnostic{}, Warnings: v2ValidationWarnings(parsed, validated, pluginStore),
+				Diagnostics: []ImageDiagnostic{}, Warnings: v2ValidationWarnings(parsed, validated, moduleStore),
 			}, nil
 		},
 	})
@@ -511,17 +511,17 @@ func imageValidate() dispatch.Command {
 
 // imageValidateFailure is the image.validate result of an invalid source: one
 // diagnostic, no skills and a null template.
-func imageValidateFailure(schemaVersion int, plugins []string, path, message string) ImageValidateResult {
+func imageValidateFailure(schemaVersion int, capabilities []string, path, message string) ImageValidateResult {
 	return ImageValidateResult{
-		SchemaVersion: schemaVersion, Plugins: plugins, Skills: []ImageSkill{},
+		SchemaVersion: schemaVersion, Capabilities: capabilities, Skills: []ImageSkill{},
 		Diagnostics: []ImageDiagnostic{{Path: path, Message: message}}, Warnings: []ImageDiagnostic{},
 	}
 }
 
-func v2ValidationWarnings(source *imagefile.V2, validated image.ValidationV2, pluginStore *plugins.Store) []ImageDiagnostic {
+func v2ValidationWarnings(source *imagefile.V2, validated image.ValidationV2, moduleStore *modulehost.Store) []ImageDiagnostic {
 	warnings := []ImageDiagnostic{}
 	hasIdentity, hasFinish := false, false
-	staticForPlugin := map[string]bool{}
+	staticForCapability := map[string]bool{}
 	for i, entry := range validated.Template.Entries {
 		if entry.Kind == "runtime" && entry.Runtime == "identity" {
 			hasIdentity = true
@@ -538,8 +538,8 @@ func v2ValidationWarnings(source *imagefile.V2, validated image.ValidationV2, pl
 		if strings.HasSuffix(filepath.ToSlash(entry.Source), "/loop/finish.md") {
 			hasFinish = true
 		}
-		markStaticPlugins(staticForPlugin, entry.Source, source.Plugins)
-		if warning, stale := staticPluginVersionWarning(i, entry.Source, pluginStore); stale {
+		markStaticCapabilities(staticForCapability, entry.Source, source.Capabilities)
+		if warning, stale := staticModuleVersionWarning(i, entry.Source, moduleStore); stale {
 			warnings = append(warnings, warning)
 		}
 	}
@@ -547,42 +547,42 @@ func v2ValidationWarnings(source *imagefile.V2, validated image.ValidationV2, pl
 	if !hasIdentity {
 		warnings = append(warnings, ImageDiagnostic{Path: "prompts", Message: "identity placeholder is omitted"})
 	}
-	for _, plugin := range source.Plugins {
-		if plugin.Name == "loop" && !hasFinish {
+	for _, capability := range source.Capabilities {
+		if capability.Name == "loop" && !hasFinish {
 			warnings = append(warnings, ImageDiagnostic{Path: "prompts", Message: "loop capability has no visible finishing instruction layer"})
 		}
-		if !staticForPlugin[plugin.Name] {
-			warnings = append(warnings, ImageDiagnostic{Path: "plugins", Message: fmt.Sprintf("plugin %s has no obvious static instruction layer", plugin.Name)})
+		if !staticForCapability[capability.Name] {
+			warnings = append(warnings, ImageDiagnostic{Path: "capabilities", Message: fmt.Sprintf("capability %s has no obvious static instruction layer", capability.Name)})
 		}
 	}
 	return warnings
 }
 
-// markStaticPlugins records the plugins whose instructions a prompt file carries.
-func markStaticPlugins(staticForPlugin map[string]bool, entrySource string, sourcePlugins []imagefile.V2Plugin) {
-	for _, plugin := range sourcePlugins {
-		needle := "/skills/" + plugin.Name + "/"
-		if strings.Contains(filepath.ToSlash(entrySource), needle) || strings.HasPrefix(entrySource, "$PLUGINS/"+plugin.Name+"/") {
-			staticForPlugin[plugin.Name] = true
+// markStaticCapabilities records the capabilities whose instructions a prompt file carries.
+func markStaticCapabilities(staticForCapability map[string]bool, entrySource string, sourceCapabilities []imagefile.V2Capability) {
+	for _, capability := range sourceCapabilities {
+		needle := "/skills/" + capability.Name + "/"
+		if strings.Contains(filepath.ToSlash(entrySource), needle) || strings.HasPrefix(entrySource, "$MODULES/"+capability.Name+"/") {
+			staticForCapability[capability.Name] = true
 		}
 	}
 }
 
-// staticPluginVersionWarning compares the version in a $PLUGINS prompt path
-// with the plugin's active version.
-func staticPluginVersionWarning(index int, entrySource string, pluginStore *plugins.Store) (ImageDiagnostic, bool) {
-	if pluginStore == nil || !strings.HasPrefix(entrySource, "$PLUGINS/") {
+// staticModuleVersionWarning compares the version in a $MODULES prompt path
+// with the capability's active version.
+func staticModuleVersionWarning(index int, entrySource string, moduleStore *modulehost.Store) (ImageDiagnostic, bool) {
+	if moduleStore == nil || !strings.HasPrefix(entrySource, "$MODULES/") {
 		return ImageDiagnostic{}, false
 	}
-	parts := strings.Split(strings.TrimPrefix(entrySource, "$PLUGINS/"), "/")
+	parts := strings.Split(strings.TrimPrefix(entrySource, "$MODULES/"), "/")
 	if len(parts) < 3 {
 		return ImageDiagnostic{}, false
 	}
-	active, ok, err := pluginStore.ActiveVersion(parts[0])
+	active, ok, err := moduleStore.ActiveVersion(parts[0])
 	if err != nil || !ok || active == parts[1] {
 		return ImageDiagnostic{}, false
 	}
-	return ImageDiagnostic{Path: fmt.Sprintf("prompts[%d]", index), Message: fmt.Sprintf("static plugin version %s/%s differs from active runtime version %s", parts[0], parts[1], active)}, true
+	return ImageDiagnostic{Path: fmt.Sprintf("prompts[%d]", index), Message: fmt.Sprintf("static module version %s/%s differs from active runtime version %s", parts[0], parts[1], active)}, true
 }
 
 // v2SkillWarnings reports host-bound skill paths, then the skills a harness

@@ -157,8 +157,8 @@ func TestExportEnvelopeShape(t *testing.T) {
 	if m.Metadata["ref"] != "a:b" || m.Metadata["digest"] != img.Manifest.Digest || m.Metadata["producer_version"] != "tbox-0.0.0" {
 		t.Fatalf("metadata %v", m.Metadata)
 	}
-	if p, ok := m.Metadata["plugins"].([]any); !ok || len(p) != 0 {
-		t.Fatalf("plugins %#v, want empty array", m.Metadata["plugins"])
+	if p, ok := m.Metadata["capabilities"].([]any); !ok || len(p) != 0 {
+		t.Fatalf("capabilities %#v, want empty array", m.Metadata["capabilities"])
 	}
 }
 
@@ -177,8 +177,8 @@ func TestImportRejects(t *testing.T) {
 		{"wrong format", mutate(t, data, func(m map[string]any) { m["format"] = "other" }), "unsupported manifest"},
 		{"wrong kind", mutate(t, data, func(m map[string]any) { m["kind"] = "workflow" }), "not a runnable image artifact"},
 		{"digest differs", mutate(t, data, setMeta("digest", strings.Repeat("0", 64))), "digest mismatch"},
-		{"plugins differ", mutate(t, data, setMeta("plugins", []string{"x"})), "plugin metadata mismatch"},
-		{"plugins missing", mutate(t, data, setMeta("plugins", nil)), "incomplete metadata"},
+		{"capabilities differ", mutate(t, data, setMeta("capabilities", []string{"x"})), "capability metadata mismatch"},
+		{"capabilities missing", mutate(t, data, setMeta("capabilities", nil)), "incomplete metadata"},
 		{"ref name differs from archive name", mutate(t, data, setMeta("ref", "victim:latest")), "name mismatch"},
 		{"inner archive invalid", garbageInner(t, data), "invalid runnable artifact"},
 		{"bad ref", mutate(t, data, setMeta("ref", "Bad Ref")), "invalid image ref"},

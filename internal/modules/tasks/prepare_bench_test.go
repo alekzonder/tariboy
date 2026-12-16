@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/mail"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/testutil"
@@ -19,10 +19,10 @@ import (
 
 // BenchmarkIterationPrepare measures what asking the module for an
 // iteration's focus costs: Preparer.Prepare called in process (direct); the
-// same request through plugins.Host.PrepareIteration, the module's unix
+// same request through modulehost.Host.PrepareIteration, the module's unix
 // socket and modkit's hook handler, as the daemon wired the loop before the
 // end of an iteration became an event (hook); and what the start of an
-// iteration costs now (start): plugins.Host.TidyMail, then the same
+// iteration costs now (start): modulehost.Host.TidyMail, then the same
 // iteration.prepare, each with a drain of the iteration events that finds
 // none, read through the real module API. The request carries ten open
 // letters; flexible is a Goal without a workflow, workflow a Goal that
@@ -115,19 +115,19 @@ func benchPrepare(b *testing.B, goal func(*testing.B, *prepareEnv) string) (*Pre
 }
 
 // benchHookHost serves the module with p on a real unix socket as the
-// embedded module of a plugins.Host, as the daemon does, and returns the
+// embedded module of a modulehost.Host, as the daemon does, and returns the
 // host.
-func benchHookHost(b *testing.B, p *Preparer) *plugins.Host {
+func benchHookHost(b *testing.B, p *Preparer) *modulehost.Host {
 	b.Helper()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	host := plugins.NewHost(plugins.HostConfig{
-		Store: plugins.NewStore(storetest.Open(b), nil), Tokens: plugins.NewTokenRegistry(nil),
-		PluginsDir:        filepath.Join(testutil.ShortDir(b), "plugins"),
+	host := modulehost.NewHost(modulehost.HostConfig{
+		Store: modulehost.NewStore(storetest.Open(b), nil), Tokens: modulehost.NewTokenRegistry(nil),
+		ModulesDir:        filepath.Join(testutil.ShortDir(b), "modules"),
 		EmbeddedSocketDir: filepath.Join(testutil.ShortDir(b), "modules"),
 		DaemonSocket:      filepath.Join(testutil.ShortDir(b), "d.sock"), Log: log,
 	})
 	m := New(Config{Version: "0.200.0", Prepare: p, Log: log})
-	manifest, err := plugins.ManifestOf(m.FullManifest())
+	manifest, err := modulehost.ManifestOf(m.FullManifest())
 	if err != nil {
 		b.Fatal(err)
 	}

@@ -17,7 +17,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/backup"
 	"github.com/alekzonder/tariboy/internal/core/loop"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
@@ -53,11 +53,11 @@ func TestAgentReferenceHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	refs := store.NewAgentReferences(s)
-	tokens := plugins.NewTokenRegistry(nil)
-	host := plugins.NewHost(plugins.HostConfig{Store: plugins.NewStore(s, nil), Tokens: tokens,
-		PluginsDir: filepath.Join(base, "plugins"), EmbeddedSocketDir: filepath.Join(run, "modules"), ModulesOff: true})
+	tokens := modulehost.NewTokenRegistry(nil)
+	host := modulehost.NewHost(modulehost.HostConfig{Store: modulehost.NewStore(s, nil), Tokens: tokens,
+		ModulesDir: filepath.Join(base, "modules"), EmbeddedSocketDir: filepath.Join(run, "module-sockets"), ModulesOff: true})
 	defer host.StopAll()
-	env, err := host.AddEmbedded(plugins.Manifest{Name: "owner", Version: "1.0", ProtocolVersion: modproto.ProtocolV2,
+	env, err := host.AddEmbedded(modulehost.Manifest{Name: "owner", Version: "1.0", ProtocolVersion: modproto.ProtocolV2,
 		Permissions: []string{modproto.PermAgentsReferences}, Hooks: []string{modproto.HookAgentRemoveCheck}})
 	if err != nil {
 		t.Fatal(err)

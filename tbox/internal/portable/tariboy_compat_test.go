@@ -13,7 +13,7 @@ import (
 
 // TestImportTariboyExport imports the envelope tariboy's own Export wrote
 // (TestTboxTariboyEnvelope in internal/imageportable regenerates it): a
-// built-in plugin, its packaged skill, and runtime prompt entries around a
+// built-in capability, its packaged skill, and runtime prompt entries around a
 // file prompt. The run directory's prompt holds the file prompt only.
 func TestImportTariboyExport(t *testing.T) {
 	f, err := os.Open(filepath.Join(compatDir, "v2-tariboy.tariboy-image.tar.gz"))
@@ -25,8 +25,8 @@ func TestImportTariboyExport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ref.String() != "compat-tariboy:latest" || len(img.Manifest.Plugins) != 1 || img.Manifest.Plugins[0].Name != "whoami" {
-		t.Fatalf("ref %s plugins %+v", ref, img.Manifest.Plugins)
+	if ref.String() != "compat-tariboy:latest" || len(img.Manifest.Capabilities) != 1 || img.Manifest.Capabilities[0].Name != "whoami" {
+		t.Fatalf("ref %s capabilities %+v", ref, img.Manifest.Capabilities)
 	}
 	kinds := []string{}
 	for _, e := range img.Template.Entries {

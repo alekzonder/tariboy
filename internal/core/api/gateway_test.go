@@ -174,7 +174,7 @@ func TestRouteTakenReservesSetterRoutes(t *testing.T) {
 		{"GET", "/api/agent-states/ws"},
 		{"GET", "/api/operations/ws"},
 		{"GET", "/api/operations/{id}/log/download"},
-		{"POST", "/api/plugin/mail"},
+		{"POST", "/api/module/mail"},
 		{"POST", "/api/module/v1/mail/send"},
 		{"GET", "/api/module/v1/agents/{name}"},
 		{"GET", "/api/daemon/support-bundle"},
@@ -188,9 +188,9 @@ func TestRouteTakenReservesSetterRoutes(t *testing.T) {
 	if srv.RouteTaken("GET", "/api/tasks/ws") {
 		t.Error("RouteTaken(GET /api/tasks/ws) = true, want the route free for the tasks module")
 	}
-	srv.SetPluginAPI(http.NotFoundHandler())
+	srv.SetModuleMailAPI(http.NotFoundHandler())
 	srv.SetEventSource(nil)
-	if !srv.RouteTaken("POST", "/api/plugin/mail") || !srv.RouteTaken("GET", "/api/mail/ws") {
+	if !srv.RouteTaken("POST", "/api/module/mail") || !srv.RouteTaken("GET", "/api/mail/ws") {
 		t.Error("RouteTaken lost a route after its setter ran")
 	}
 }

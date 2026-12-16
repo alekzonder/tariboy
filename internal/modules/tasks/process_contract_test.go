@@ -8,7 +8,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -39,7 +39,7 @@ func TestTasksManifestHostContract(t *testing.T) {
 
 func TestModuleCallableServices(t *testing.T) {
 	t.Parallel()
-	host, err := plugins.TasksManifest("1.0.0")
+	host, err := modulehost.TasksManifest("1.0.0")
 	if err != nil {
 		t.Fatal(err)
 	}

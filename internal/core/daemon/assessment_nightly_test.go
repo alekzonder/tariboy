@@ -4,7 +4,7 @@ import (
 	"maps"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -22,7 +22,7 @@ func TestMergeNightlyAssessments(t *testing.T) {
 		{"other", true, "module:other:assessments", "module other: partial"},
 	} {
 		got := map[string]int64{}
-		m := plugins.ModuleInfo{Name: tc.provider, Bundled: tc.bundled}
+		m := modulehost.ModuleInfo{Name: tc.provider, Bundled: tc.bundled}
 		resp := modproto.MaintenanceNightlyResponse{Deleted: map[string]int64{"assessments": 2, "extra": 0}}
 		want := map[string]int64{tc.want: 2, "module:" + tc.provider + ":extra": 0}
 		if err := mergeNightly(got, m, resp); err != nil || !maps.Equal(got, want) {

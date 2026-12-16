@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -61,10 +61,10 @@ func callbackRequest(t *testing.T, path, tok, raw string) *http.Request {
 
 func TestStoreCallbackGuard(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	tok := storesToken(t, reg, "stores.callbacks")
 	missing := storesToken(t, reg, "images.portable")
-	disk, _ := reg.Mint(plugins.Identity{Name: "stores", Bundled: true, Protocol: 2, Permissions: []string{"stores.callbacks"}})
+	disk, _ := reg.Mint(modulehost.Identity{Name: "stores", Bundled: true, Protocol: 2, Permissions: []string{"stores.callbacks"}})
 	wrong := readToken(t, reg, "images.latest")
 	id, _ := reg.Resolve(wrong)
 	id.Permissions[0] = "stores.callbacks" // test dispatch independently of manifest admission
@@ -96,7 +96,7 @@ func TestStoreCallbackGuard(t *testing.T) {
 
 func TestStoreCallbackDispatch(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	p := &storeCallbackRecorder{}
 	h := New(Config{Tokens: reg, StoreCallbacks: p}).PrivateHandler()
 	for _, tc := range []struct {
@@ -126,7 +126,7 @@ func TestStoreCallbackDispatch(t *testing.T) {
 
 func TestStoreCallbackInvalid(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	tok := storesToken(t, reg, "stores.callbacks")
 	p := &storeCallbackRecorder{}
 	h := New(Config{Tokens: reg, StoreCallbacks: p}).PrivateHandler()
@@ -171,7 +171,7 @@ func TestStoreCallbackInvalid(t *testing.T) {
 
 func TestStoreCallbackErrors(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	tok := storesToken(t, reg, "stores.callbacks")
 	p := &storeCallbackRecorder{}
 	h := New(Config{Tokens: reg, StoreCallbacks: p, Log: quiet()}).PrivateHandler()
@@ -180,7 +180,7 @@ func TestStoreCallbackErrors(t *testing.T) {
 		status     int
 		code, msg  string
 	}{
-		{agentBuild, agentBuildBody, 404, "plugin_disabled", "image-creator disabled"},
+		{agentBuild, agentBuildBody, 404, "capability_disabled", "image-creator disabled"},
 		{agentBuild, strings.Replace(agentBuildBody, "one", "Bad Ref", 1), 400, "build_failed", "invalid image name"},
 		{autoBuild, autoBody, 409, "image_version_conflict", "version exists"},
 		{removed, removedBody, 503, "unavailable", "cannot mark removed"},
@@ -208,7 +208,7 @@ func TestStoreCallbackLifetime(t *testing.T) {
 	for _, phase := range []string{"upload", "wait"} {
 		for _, reason := range []string{"revoke", "stop", "daemon", "client"} {
 			t.Run(phase+"/"+reason, func(t *testing.T) {
-				reg := plugins.NewTokenRegistry(nil)
+				reg := modulehost.NewTokenRegistry(nil)
 				tok := storesToken(t, reg, "stores.callbacks")
 				p := &storeCallbackRecorder{}
 				done := make(chan struct{})
@@ -252,11 +252,11 @@ func TestStoreCallbackLifetime(t *testing.T) {
 
 func TestStoreCallbackToolDrain(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	tok := storesToken(t, reg, "stores.callbacks")
 	active := true
 	p := &storeCallbackRecorder{run: func(ctx context.Context) error { return ctx.Err() }}
-	a := New(Config{Tokens: reg, StoreCallbacks: p, HasActiveTools: func(id plugins.Identity) bool { return active && id.Name == "stores" }})
+	a := New(Config{Tokens: reg, StoreCallbacks: p, HasActiveTools: func(id modulehost.Identity) bool { return active && id.Name == "stores" }})
 	a.StopOperations()
 	r := callbackRequest(t, agentBuild, tok, agentBuildBody)
 	r.Body = io.NopCloser(revokingBody{r.Body, func() { active = false }})

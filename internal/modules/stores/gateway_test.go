@@ -28,8 +28,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/imageprovenance"
 	"github.com/alekzonder/tariboy/internal/core/loop"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/onboarding"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/imageportable"
@@ -42,7 +42,7 @@ import (
 
 func TestStoresGatewayContract(t *testing.T) {
 	t.Parallel()
-	mf, err := plugins.StoresManifest("1.2.3")
+	mf, err := modulehost.StoresManifest("1.2.3")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func startParityGateway(t *testing.T) (*parityCore, modkit.ServeConfig, runningS
 	t.Setenv("TARIBOY_RUNTIME_DIR", runtime)
 	st := storetest.Open(t)
 	agents := agent.NewStore(st)
-	if err := agents.Create(agent.Agent{Name: "creator", ImageRef: "basic:latest", Plugins: []string{"image-creator"}}); err != nil {
+	if err := agents.Create(agent.Agent{Name: "creator", ImageRef: "basic:latest", Capabilities: []string{"image-creator"}}); err != nil {
 		t.Fatal(err)
 	}
 	images := &image.Store{Dir: filepath.Join(base, "images")}
@@ -118,7 +118,7 @@ func startParityGateway(t *testing.T) (*parityCore, modkit.ServeConfig, runningS
 		images:  images,
 		manager: loop.NewManager(loop.ManagerConfig{Store: agents, AgentsDir: filepath.Join(base, "agents"), RuntimeDir: runtime, ImgStore: images}),
 	}
-	tokens := plugins.NewTokenRegistry(nil)
+	tokens := modulehost.NewTokenRegistry(nil)
 	core := moduleapi.New(moduleapi.Config{
 		Tokens: tokens, StoreCallbacks: c, LatestImages: images, Log: c.Log,
 		ImageArtifacts: imageartifact.Service{Images: images, Provenance: imageprovenance.Store{DB: st.DB}},
@@ -131,22 +131,22 @@ func startParityGateway(t *testing.T) (*parityCore, modkit.ServeConfig, runningS
 	go srv.Serve(ln)
 	t.Cleanup(func() { srv.Close() })
 	// Only the host can mint a trusted test identity for the private API.
-	pluginsDir := filepath.Join(base, "plugins")
-	host := plugins.NewHost(plugins.HostConfig{Tokens: tokens, PluginsDir: pluginsDir, EmbeddedSocketDir: runtime})
+	modulesDir := filepath.Join(base, "modules")
+	host := modulehost.NewHost(modulehost.HostConfig{Tokens: tokens, ModulesDir: modulesDir, EmbeddedSocketDir: runtime})
 	t.Cleanup(host.StopAll)
-	mf, err := plugins.StoresManifest("1.2.3")
+	mf, err := modulehost.StoresManifest("1.2.3")
 	if err != nil {
 		t.Fatal(err)
 	}
-	env, err := host.AddEmbedded(plugins.Manifest{Name: mf.Name, Version: mf.Version, ProtocolVersion: mf.ProtocolVersion, Permissions: mf.Permissions})
+	env, err := host.AddEmbedded(modulehost.Manifest{Name: mf.Name, Version: mf.Version, ProtocolVersion: mf.ProtocolVersion, Permissions: mf.Permissions})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { host.StopEmbedded(stores.Name) })
-	cfg := modkit.ServeConfig{Socket: env.Socket, Workdir: filepath.Join(pluginsDir, "stores", "workdir"), DaemonSocket: ln.Addr().String(), Token: env.Token}
+	cfg := modkit.ServeConfig{Socket: env.Socket, Workdir: filepath.Join(modulesDir, "stores", "workdir"), DaemonSocket: ln.Addr().String(), Token: env.Token}
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	t.Cleanup(cancel)
-	return c, cfg, serveStores(t, ctx, pluginsDir, cfg)
+	return c, cfg, serveStores(t, ctx, modulesDir, cfg)
 }
 
 func gatewayRequest(t *testing.T, h http.Handler, method, path, body string, status int) *httptest.ResponseRecorder {
@@ -277,7 +277,7 @@ func TestAgentGatewayParity(t *testing.T) {
 	enabled := false
 	tool := agentapi.NewServer(agentapi.Deps{
 		Agent: "creator", ModuleRoute: s.gateway.ServeAgent("creator", "iteration"),
-		CurrentPlugins: func() []string {
+		CurrentCapabilities: func() []string {
 			if enabled {
 				return []string{"image-creator"}
 			}
@@ -301,7 +301,7 @@ func TestAgentGatewayParity(t *testing.T) {
 		return got
 	}
 	const build = `{"agent":"other","name":"demo","path":"src"}`
-	check(build, 404, "plugin_disabled", 0)
+	check(build, 404, "capability_disabled", 0)
 	enabled = true
 	check(`{"name":"demo"}`, 400, "missing_args", 0)
 	check(`{"name":"Bad Ref","path":"src"}`, 400, "build_failed", 1)
@@ -328,18 +328,18 @@ func TestAgentGatewayParity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ag.Plugins = nil
+	ag.Capabilities = nil
 	if err := agents.Update(ag); err != nil {
 		t.Fatal(err)
 	}
-	check(build, 404, "plugin_disabled", 5)
+	check(build, 404, "capability_disabled", 5)
 	s.gateway.Deactivate(stores.Name)
 	unavailable := check(build, 503, "module_unavailable", 5)
 	if !strings.Contains(unavailable.Body.String(), "module stores") {
 		t.Fatalf("withdrawn tool: %s", unavailable.Body)
 	}
 	enabled = false
-	check(build, 404, "plugin_disabled", 5)
+	check(build, 404, "capability_disabled", 5)
 	var n int
 	if err := c.Store.DB.QueryRow("SELECT count(*) FROM operations").Scan(&n); err != nil || n != 0 {
 		t.Fatalf("operator operations = %d, %v", n, err)
@@ -371,7 +371,7 @@ func TestArchiveGatewayParity(t *testing.T) {
 		t.Fatalf("preview = %s, %v", preview.Body, err)
 	}
 	s.stop()
-	next := serveStores(t, s.ctx, filepath.Join(c.BaseDir, "plugins"), cfg)
+	next := serveStores(t, s.ctx, filepath.Join(c.BaseDir, "modules"), cfg)
 	server.SetGateway(next.gateway)
 	path := "/api/image-imports/" + staged.ImportID + "/apply"
 	gatewayRequest(t, installed, "POST", path, `{"ref":"bare:latest"}`, 409)

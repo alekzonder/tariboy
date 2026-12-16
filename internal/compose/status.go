@@ -10,10 +10,10 @@ import (
 // Status reports desired-vs-actual drift from the same Plan `up` applies
 // (spec §5): one line per group, agent, budget, task queue and pool, then the
 // workflow of each existing queue. An agent's line lists every setting `up`
-// would change (group, image, harness, model, effort, plugins, cwd, env,
+// would change (group, image, harness, model, effort, capabilities, cwd, env,
 // timeouts, loop, schedule, mail, display, retention and Goal settings); an
 // image already pending reads as "image pending" until the agent's next
-// iteration adopts it, and the file's plugins as "plugins pending" until then.
+// iteration adopts it, and the file's capabilities as "capabilities pending" until then.
 // Each agent secret has a line of its own.
 //
 // After them it lists the agents, groups and task queues tied to the file

@@ -34,9 +34,9 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/mail/storedir"
 	"github.com/alekzonder/tariboy/internal/core/maintenance"
 	"github.com/alekzonder/tariboy/internal/core/modevents"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/onboarding"
 	"github.com/alekzonder/tariboy/internal/core/operations"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/pricingcatalog"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/retention"
@@ -68,7 +68,7 @@ type process struct {
 	// modulesOff is the modules-off mode (--modules=off or
 	// TARIBOY_MODULES=off): no managed process starts.
 	modulesOff   bool
-	pluginRunner plugins.Runner
+	moduleRunner modulehost.Runner
 	addressAfter func(time.Duration) <-chan time.Time
 }
 
@@ -190,7 +190,7 @@ func setupProcess(ctx context.Context, o Options, stack *shutdownStack) (*proces
 	}
 	return &process{
 		log: log, paths: p, listen: listen, exeDir: exeDir, modulesOff: modulesOff,
-		pluginRunner: o.pluginRunner, addressAfter: o.addressAfter,
+		moduleRunner: o.moduleRunner, addressAfter: o.addressAfter,
 	}, nil
 }
 
@@ -268,7 +268,7 @@ func openStore(ctx context.Context, proc *process, stack *shutdownStack) (*coreP
 		return nil, fmt.Errorf("telemetry setup: %w", err)
 	}
 	// Force-flush buffered spans/metrics after the span/metric producers
-	// (manager, plugin host, proxy) have stopped. OTLP off -> a cheap no-op.
+	// (manager, module host, proxy) have stopped. OTLP off -> a cheap no-op.
 	stack.push("telemetry", func() {
 		// ctx is already canceled when the stack runs.
 		fctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -498,34 +498,34 @@ func recordCursorUsage(ctx context.Context, proc *process, c *coreParts, px *pro
 	}
 }
 
-// pluginParts are the external plugin host (spec §7) and its API, the
+// moduleHostParts are the external module host (spec §7) and its API, the
 // agent programs of serving modules, and the module gateway, module API and
 // event log (modules, set by buildManager before any module starts).
-type pluginParts struct {
-	store   *plugins.Store
-	host    *plugins.Host
+type moduleHostParts struct {
+	store   *modulehost.Store
+	host    *modulehost.Host
 	api     http.Handler
-	tokens  *plugins.TokenRegistry
+	tokens  *modulehost.TokenRegistry
 	bins    *agentBins
 	modules *moduleParts
 }
 
-// buildPlugins builds the plugin host and API and connects them to mail. One
-// TokenRegistry is shared between the host (which mints per-plugin tokens),
-// the plugin API and the module API (which resolve them).
-func buildPlugins(proc *process, c *coreParts) *pluginParts {
+// buildModuleHost builds the module host and API and connects them to mail. One
+// TokenRegistry is shared between the host (which mints per-module tokens),
+// the mail endpoint and the module API (which resolve them).
+func buildModuleHost(proc *process, c *coreParts) *moduleHostParts {
 	log, p := proc.log, proc.paths
-	pl := &pluginParts{
-		tokens: plugins.NewTokenRegistry(nil),
-		store:  plugins.NewStore(c.st, time.Now),
+	pl := &moduleHostParts{
+		tokens: modulehost.NewTokenRegistry(nil),
+		store:  modulehost.NewStore(c.st, time.Now),
 		bins:   newAgentBins(p, log),
 	}
-	pl.host = plugins.NewHost(plugins.HostConfig{
-		Store: pl.store, Mail: c.mail, Tokens: pl.tokens, Runner: proc.pluginRunner,
-		PluginsDir: p.PluginsDir(), DaemonSocket: p.Socket(),
+	pl.host = modulehost.NewHost(modulehost.HostConfig{
+		Store: pl.store, Mail: c.mail, Tokens: pl.tokens, Runner: proc.moduleRunner,
+		ModulesDir: p.ModulesDir(), DaemonSocket: p.Socket(),
 		// Supervised and embedded module sockets live in the runtime directory, the
 		// socket directory: the base directory may be too long for one.
-		EmbeddedSocketDir: filepath.Join(p.RuntimeDir(), "modules"),
+		EmbeddedSocketDir: filepath.Join(p.RuntimeDir(), "module-sockets"),
 		Clock:             time.Now, After: time.After, Log: log, ModulesOff: proc.modulesOff,
 		StopReason:      moduleStopReason(p),
 		OnModuleState:   pl.moduleState,
@@ -538,11 +538,11 @@ func buildPlugins(proc *process, c *coreParts) *pluginParts {
 		AddressAfter:    proc.addressAfter,
 		OnModuleRemoved: func(name string) error { return removeModuleData(moduleOwnedDataOf(c, log), name) },
 	})
-	pl.api = plugins.NewAPI(pl.tokens, c.mail, log, func(plugin, action, detail string) {
-		c.rec.Record("", "plugin_"+action, fmt.Sprintf(`{"plugin":%q,"detail":%q}`, plugin, detail))
+	pl.api = modulehost.NewAPI(pl.tokens, c.mail, log, func(module, action, detail string) {
+		c.rec.Record("", "module_"+action, fmt.Sprintf(`{"module":%q,"detail":%q}`, module, detail))
 	}, pl.host.MailKindOwner)
-	// A letter to plugin:<name> wakes that plugin's inbox drainer.
-	c.mail.SetPluginWakeHook(pl.host.WakePlugins)
+	// A letter to module:<name> wakes that module's inbox drainer.
+	c.mail.SetModuleWakeHook(pl.host.WakeModules)
 	c.mail.SetKindRules(pl.host)
 	return pl
 }
@@ -561,7 +561,7 @@ type managerParts struct {
 }
 
 // buildManager builds the loop manager and wires the mail hooks that need it.
-func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, tk *taskParts, px *proxyParts, pl *pluginParts) *managerParts {
+func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, tk *taskParts, px *proxyParts, pl *moduleHostParts) *managerParts {
 	log, p, st := proc.log, proc.paths, c.st
 	schedStore := schedule.NewStore(st, time.Now)
 	c.mail.SetDeadlines(schedule.Deadlines{Store: schedStore})
@@ -628,17 +628,17 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 			}
 			return v
 		},
-		RecordCursorUsage: recordCursorUsage(ctx, proc, c, px),
-		ExternalPlugins:   plugins.ResolveEnabledInstalledMetadata(p.PluginsDir(), pl.store),
-		Spawner:           o.Spawner,
-		OnIterationClose:  onIterationClose,
-		PrepareIteration:  observedPrepare(pl.host.PrepareIteration, o.beforePrepare, o.onPrepare),
-		TidyMail:          pl.host.TidyMail,
-		RemoveCheck:       pl.host.CheckGuardedAgentRemoval,
-		References:        c.removals,
-		PromptHint:        c.mail.PromptHint,
-		AuditFor:          func(a string) loop.Recorder { return c.audit.For(a) },
-		Metrics:           c.metrics,
+		RecordCursorUsage:    recordCursorUsage(ctx, proc, c, px),
+		ExternalCapabilities: modulehost.ResolveEnabledInstalledMetadata(p.ModulesDir(), pl.store),
+		Spawner:              o.Spawner,
+		OnIterationClose:     onIterationClose,
+		PrepareIteration:     observedPrepare(pl.host.PrepareIteration, o.beforePrepare, o.onPrepare),
+		TidyMail:             pl.host.TidyMail,
+		RemoveCheck:          pl.host.CheckGuardedAgentRemoval,
+		References:           c.removals,
+		PromptHint:           c.mail.PromptHint,
+		AuditFor:             func(a string) loop.Recorder { return c.audit.For(a) },
+		Metrics:              c.metrics,
 		// UsageLookup adapts aiStore.IterationUsage (which returns an error) into
 		// the error-less accessor the loop expects: swallow the error and return
 		// zeros so a lookup failure never propagates into an iteration.
@@ -653,23 +653,23 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		},
 	})
 	artifacts := &imageartifact.Service{
-		Images:          tk.images,
-		Provenance:      imageprovenance.Store{DB: st.DB},
-		ExternalPlugins: plugins.ResolveInstalled(p.PluginsDir()),
+		Images:               tk.images,
+		Provenance:           imageprovenance.Store{DB: st.DB},
+		ExternalCapabilities: modulehost.ResolveInstalled(p.ModulesDir()),
 	}
 	// Register the observable gauges exactly once (spec §14): open letters to
-	// agents, healthy plugins, active agent loops. No-op instruments when OTel
+	// agents, healthy modules, active agent loops. No-op instruments when OTel
 	// is off.
 	_ = c.metrics.RegisterGauges(telemetry.GaugeSource{ // gauges are optional telemetry; registration failure must not stop the daemon
 		QueueDepth: func(context.Context) int64 {
 			n, _ := c.mail.OpenAgentTotal()
 			return int64(n)
 		},
-		PluginsHealthy: func(context.Context) int64 {
+		ModulesHealthy: func(context.Context) int64 {
 			list, _ := pl.host.List()
 			var n int64
-			for _, plugin := range list {
-				if s, _ := plugin["state"].(string); s == "running" {
+			for _, module := range list {
+				if s, _ := module["state"].(string); s == "running" {
 					n++
 				}
 			}
@@ -695,7 +695,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 
 	cctx := &dispatch.Ctx{
 		Store: st, Log: log, BaseDir: p.Base, HTTPAddr: o.HTTPAddr,
-		Version: version.Version, StartedAt: time.Now(), Control: manager, Mail: c.mail, Plugins: pl.host,
+		Version: version.Version, StartedAt: time.Now(), Control: manager, Mail: c.mail, ModuleHost: pl.host,
 		AgentPrograms: pl.bins.target,
 		Modules:       modData,
 		CommandSets:   pl.modules.gateway.CommandSets,
@@ -753,29 +753,29 @@ func callImageBuild(ctx context.Context, reg *dispatch.Registry, cctx *dispatch.
 	return err
 }
 
-// startRuntime reattaches the agent loops and starts the enabled plugins.
-func startRuntime(ctx context.Context, proc *process, mg *managerParts, pl *pluginParts, stack *shutdownStack) {
+// startRuntime reattaches the agent loops and starts the enabled modules.
+func startRuntime(ctx context.Context, proc *process, mg *managerParts, pl *moduleHostParts, stack *shutdownStack) {
 	log := proc.log
 	if err := mg.manager.StartAll(ctx); err != nil {
 		log.Error("reattach failed", "err", err)
 	}
 	// Supervised providers serve accepted tool calls until the manager
 	// drains its sockets. Other supervisors still follow parent cancellation.
-	stack.push("plugins", pl.host.StopAll)
+	stack.push("modules", pl.host.StopAll)
 	stack.push("manager", mg.manager.Shutdown)
 
 	if proc.modulesOff {
-		log.Info("modules are off: no plugin or module starts")
+		log.Info("modules are off")
 	} else {
-		// The bundled plugins are installed before the rest start: an unchanged
+		// The bundled modules are installed before the rest start: an unchanged
 		// one is left as it is, and a changed one (an update) starts as its new
 		// version, so StartAll never starts the version it replaces.
 		if err := pl.host.Prepare(ctx); err != nil {
-			log.Error("plugin host prepare", "err", err)
+			log.Error("module host prepare", "err", err)
 		}
 		ensureBundled(ctx, proc, pl.host)
 		if err := pl.host.StartAll(ctx); err != nil {
-			log.Error("plugin host start", "err", err)
+			log.Error("module host start", "err", err)
 		}
 	}
 }
@@ -797,17 +797,17 @@ func resolveModulesOff(option, env string) (bool, error) {
 	return false, fmt.Errorf(`%s must be "off" or unset, got %q`, source, value)
 }
 
-// ensureBundled installs the plugins shipped beside the daemon executable:
-// the Telegram plugin from its in-code manifest and every tariboy-module-*
+// ensureBundled installs the modules shipped beside the daemon executable:
+// the Telegram module from its in-code manifest and every tariboy-module-*
 // executable discovery finds. A module that fails is logged and skipped.
-func ensureBundled(ctx context.Context, proc *process, host *plugins.Host) {
+func ensureBundled(ctx context.Context, proc *process, host *modulehost.Host) {
 	if proc.exeDir == "" {
 		return
 	}
-	var sources []plugins.BundledModule
+	var sources []modulehost.BundledModule
 	// Only the pinned declarations may supply the supervised providers.
-	const prefix = plugins.BundledModulePrefix
-	for _, src := range plugins.DiscoverBundled(ctx, proc.exeDir, proc.log,
+	const prefix = modulehost.BundledModulePrefix
+	for _, src := range modulehost.DiscoverBundled(ctx, proc.exeDir, proc.log,
 		prefix+"tasks", prefix+"assessments", prefix+"stores",
 		prefix+"compose", prefix+"scheduler", prefix+"groups", prefix+"telegram") {
 		switch src.Manifest.Name {
@@ -827,10 +827,10 @@ func ensureBundled(ctx context.Context, proc *process, host *plugins.Host) {
 // because a module it requires is not installed yet is retried after the
 // others, pass after pass, until a pass installs nothing more; so one bundled
 // module may require another whatever the directory order.
-func installBundled(host *plugins.Host, sources []plugins.BundledModule, log *slog.Logger) {
+func installBundled(host *modulehost.Host, sources []modulehost.BundledModule, log *slog.Logger) {
 	pending := sources
 	for len(pending) > 0 {
-		var waiting []plugins.BundledModule
+		var waiting []modulehost.BundledModule
 		failed := map[string]error{}
 		for _, src := range pending {
 			_, err := host.EnsureBundled(src.Executable, src.Manifest)
@@ -841,12 +841,12 @@ func installBundled(host *plugins.Host, sources []plugins.BundledModule, log *sl
 				continue
 			}
 			if err != nil {
-				log.Error("install bundled plugin", "plugin", src.Manifest.Name, "err", err)
+				log.Error("install bundled module", "module", src.Manifest.Name, "err", err)
 			}
 		}
 		if len(waiting) == len(pending) {
 			for _, src := range waiting {
-				log.Error("install bundled plugin", "plugin", src.Manifest.Name, "err", failed[src.Manifest.Name])
+				log.Error("install bundled module", "module", src.Manifest.Name, "err", failed[src.Manifest.Name])
 			}
 			return
 		}
@@ -938,7 +938,7 @@ func stopAPIServers(srv *api.Server, events *modevents.Log, timeout time.Duratio
 // accepted and a budget is a limit of the core from the first agent request
 // on. A registration that has not ended within taskRegistrationsWait does
 // not hold either longer.
-func serve(ctx context.Context, o Options, proc *process, c *coreParts, px *proxyParts, pl *pluginParts, mg *managerParts,
+func serve(ctx context.Context, o Options, proc *process, c *coreParts, px *proxyParts, pl *moduleHostParts, mg *managerParts,
 	queuesSynced <-chan struct{}, errc chan error, stack *shutdownStack) error {
 	log, p := proc.log, proc.paths
 	var proxyServe, apiServe sync.WaitGroup
@@ -972,7 +972,7 @@ func serve(ctx context.Context, o Options, proc *process, c *coreParts, px *prox
 		}
 	})
 	srv.SetEventSource(c.hub)
-	srv.SetPluginAPI(pl.api)
+	srv.SetModuleMailAPI(pl.api)
 	// The gateway serves the operator routes of active modules. The module
 	// API is meant for the unix socket and checks each module's own token on
 	// every call; it is mounted on every listener like every other route, so

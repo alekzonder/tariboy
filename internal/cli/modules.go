@@ -17,7 +17,7 @@ import (
 // protocol 2 modules under modulesDir, as the daemon's gateway registers
 // them, so help and dispatch know them without asking the daemon. A module
 // counts when its directory names an active version (the active-version
-// file) and has no disabled marker; a protocol 1 plugin contributes its
+// file) and has no disabled marker; a protocol 1 module contributes its
 // commands through the daemon instead (LoadContributions). A command runs
 // over the normal transport: the daemon serves it while the module runs.
 //
@@ -35,7 +35,7 @@ func LoadModuleCommands(reg *Registry, modulesDir string, registered ...string) 
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("read plugins directory: %w", err)
+		return fmt.Errorf("read modules directory: %w", err)
 	}
 	var errs []error
 	for _, e := range entries {

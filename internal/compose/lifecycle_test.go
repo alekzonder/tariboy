@@ -130,12 +130,12 @@ func TestStatusReportsHarnessDrift(t *testing.T) {
 	}
 }
 
-// TestStatusChecksModelAndPlugins pins that Status compares model, effort
-// and plugins and no longer ends with a disclaimer that it does not.
-func TestStatusChecksModelAndPlugins(t *testing.T) {
+// TestStatusChecksModelAndCapabilities pins that Status compares model, effort
+// and capabilities and no longer ends with a disclaimer that it does not.
+func TestStatusChecksModelAndCapabilities(t *testing.T) {
 	fc := newFake()
 	fc.agents["scout"] = map[string]any{"name": "scout", "state": "running", "group": "research-team", "image": "analyst:latest",
-		"harness": "claude", "env": map[string]any{"REGION": "eu"}, "model": "old", "effort": "high", "plugins": []string{"other"}}
+		"harness": "claude", "env": map[string]any{"REGION": "eu"}, "model": "old", "effort": "high", "capabilities": []string{"other"}}
 	var buf bytes.Buffer
 	r := NewRunner(fc, "", &buf)
 	f, _ := Parse([]byte(goodYAML))
@@ -143,7 +143,7 @@ func TestStatusChecksModelAndPlugins(t *testing.T) {
 		t.Fatalf("status: %v", err)
 	}
 	out := buf.String()
-	for _, want := range []string{"model drift: have=old want=claude-opus-4-8", "plugins drift: have=[other] want=[chat]"} {
+	for _, want := range []string{"model drift: have=old want=claude-opus-4-8", "capabilities drift: have=[other] want=[chat]"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("status lacks %q:\n%s", want, out)
 		}

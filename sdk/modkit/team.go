@@ -54,8 +54,8 @@ func (c *Client) TeamCreateGroup(ctx context.Context, req modproto.TeamCreateGro
 
 func (c *Client) TeamRunAgent(ctx context.Context, req modproto.TeamRunAgentRequest) (modproto.TeamRunAgentResult, error) {
 	var out modproto.TeamRunAgentResult
-	if req.Plugins == nil {
-		req.Plugins = []string{}
+	if req.Capabilities == nil {
+		req.Capabilities = []string{}
 	}
 	if err := c.composeCall(ctx, "compose/team/run-agent", req, &out); err != nil {
 		return modproto.TeamRunAgentResult{}, err

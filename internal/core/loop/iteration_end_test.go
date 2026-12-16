@@ -179,7 +179,7 @@ func runFocused(t *testing.T, r *focusRunner) (finishedEvent, agent.Iteration) {
 		r.tokens = aiproxy.NewTokenRegistry(nil)
 		m.cfg.Proxy = aiproxy.New(aiproxy.Config{Tokens: r.tokens})
 	}
-	if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "smoke", Harness: "stub", Plugins: []string{"context"}}); err != nil {
+	if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "smoke", Harness: "stub", Capabilities: []string{"context"}}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(m.Shutdown)

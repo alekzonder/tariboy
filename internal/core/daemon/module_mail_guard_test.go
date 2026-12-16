@@ -16,7 +16,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/loop"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
@@ -28,7 +28,7 @@ import (
 
 // Give the isolated guard matrix a trusted Goal sender without a worker
 // racing its sends. The real child's reference privileges are checked at launch.
-func startMailGuard(t *testing.T, off bool) (*coreParts, *managerParts, *modkit.Client, *plugins.Host) {
+func startMailGuard(t *testing.T, off bool) (*coreParts, *managerParts, *modkit.Client, *modulehost.Host) {
 	t.Helper()
 	p := paths.New(t.TempDir())
 	p.Runtime = testutil.ShortDir(t)
@@ -57,7 +57,7 @@ func startMailGuard(t *testing.T, off bool) (*coreParts, *managerParts, *modkit.
 		t.Fatal(err)
 	}
 	stack.push("ai-limit-events", px.limitEvents.Close)
-	pl := buildPlugins(proc, c)
+	pl := buildModuleHost(proc, c)
 	mg := buildManager(ctx, Options{}, proc, c, tk, px, pl)
 	stack.push("operations", mg.cctx.Operations.Shutdown)
 	stack.push("module operations", pl.modules.api.StopOperations)
@@ -70,11 +70,11 @@ func startMailGuard(t *testing.T, off bool) (*coreParts, *managerParts, *modkit.
 			t.Error(err)
 		}
 	})
-	env, err := pl.host.AddEmbedded(plugins.Manifest{
+	env, err := pl.host.AddEmbedded(modulehost.Manifest{
 		Name: "guard", Version: "1", ProtocolVersion: 2,
 		Permissions: []string{modproto.PermMailSend, modproto.PermMailClose, modproto.PermAgentsRead, modproto.PermAgentsFields},
 		AgentFields: []string{modproto.AgentFieldCurrentGoalTaskKey},
-		Mail:        plugins.MailCaps{Senders: []string{"system:goal"}, Kinds: []modproto.MailKind{{Kind: "task.goal"}}},
+		Mail:        modulehost.MailCaps{Senders: []string{"system:goal"}, Kinds: []modproto.MailKind{{Kind: "task.goal"}}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -89,9 +89,9 @@ func startMailGuard(t *testing.T, off bool) (*coreParts, *managerParts, *modkit.
 
 // This provider sorts after the trusted sender. Pause in the real hook dispatch, which
 // must leave both the marker mutex and the database writer free for mail.
-func mailGuardHooks(t *testing.T, host *plugins.Host) (<-chan string, chan<- bool) {
+func mailGuardHooks(t *testing.T, host *modulehost.Host) (<-chan string, chan<- bool) {
 	t.Helper()
-	env, err := host.AddEmbedded(plugins.Manifest{Name: "watch", Version: "1.0", ProtocolVersion: modproto.ProtocolV2,
+	env, err := host.AddEmbedded(modulehost.Manifest{Name: "watch", Version: "1.0", ProtocolVersion: modproto.ProtocolV2,
 		Hooks: []string{modproto.HookAgentRemoveCheck, modproto.HookAgentExport, modproto.HookAgentImport}})
 	if err != nil {
 		t.Fatal(err)

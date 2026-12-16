@@ -7,13 +7,13 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/groups"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/groupproto"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // listAgents is GET agents.
-func (a *API) listAgents(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) listAgents(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	if a.cfg.Agents == nil {
 		unavailable(w, "agents")
 		return
@@ -36,7 +36,7 @@ func (a *API) listAgents(w http.ResponseWriter, r *http.Request, id plugins.Iden
 }
 
 // getAgent is GET agents/{name}.
-func (a *API) getAgent(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) getAgent(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	if a.cfg.Agents == nil {
 		unavailable(w, "agents")
 		return

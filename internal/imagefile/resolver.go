@@ -13,7 +13,7 @@ import (
 const maxPromptFileSize = 4 << 20
 
 type ResolveRoots struct {
-	Plugins string
+	Modules string
 	// SourceSkills pins source-relative declarations to an immutable snapshot.
 	// A non-nil map is exhaustive: missing declarations fail closed.
 	SourceSkills map[string]string
@@ -37,8 +37,8 @@ type ResolvedDirectory struct {
 func resolveExplicitPath(sourceDir, value string, roots ResolveRoots, kind string) (string, string, error) {
 	var root, suffix, category string
 	switch {
-	case strings.HasPrefix(value, "$PLUGINS/"):
-		root, suffix, category = roots.Plugins, strings.TrimPrefix(value, "$PLUGINS/"), "plugin"
+	case strings.HasPrefix(value, "$MODULES/"):
+		root, suffix, category = roots.Modules, strings.TrimPrefix(value, "$MODULES/"), "module"
 	case strings.HasPrefix(value, "./"):
 		root, suffix, category = sourceDir, strings.TrimPrefix(value, "./"), "source"
 	case kind == "skill" && strings.HasPrefix(value, "../"):
@@ -47,9 +47,9 @@ func resolveExplicitPath(sourceDir, value string, roots ResolveRoots, kind strin
 		category = "absolute"
 	default:
 		if kind == "skill" {
-			return "", "", fmt.Errorf("skill path %q must use ./, ../, an absolute path, or $PLUGINS", value)
+			return "", "", fmt.Errorf("skill path %q must use ./, ../, an absolute path, or $MODULES", value)
 		}
-		return "", "", fmt.Errorf("%s path %q must use ./, an absolute path, or $PLUGINS", kind, value)
+		return "", "", fmt.Errorf("%s path %q must use ./, an absolute path, or $MODULES", kind, value)
 	}
 	var candidate string
 	if category == "absolute" {

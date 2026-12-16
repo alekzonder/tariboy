@@ -21,7 +21,7 @@ type imageTransferMetadata struct {
 }
 
 func (a ImageArtifact) validTransfer() bool {
-	if a.Size <= 0 || a.Size > MaxImageArtifactBytes || len(a.SHA256) != 64 || a.Plugins == nil {
+	if a.Size <= 0 || a.Size > MaxImageArtifactBytes || len(a.SHA256) != 64 || a.Capabilities == nil {
 		return false
 	}
 	if _, err := hex.DecodeString(a.SHA256); err != nil || strings.ToLower(a.SHA256) != a.SHA256 {
@@ -30,7 +30,7 @@ func (a ImageArtifact) validTransfer() bool {
 	if !utf8.ValidString(a.Ref) || !utf8.ValidString(a.Digest) || strings.TrimSpace(a.Ref) == "" || strings.TrimSpace(a.Digest) == "" {
 		return false
 	}
-	for _, name := range a.Plugins {
+	for _, name := range a.Capabilities {
 		// encoding/json decodes a null string element as the empty string.
 		if name == "" || !utf8.ValidString(name) {
 			return false
@@ -85,7 +85,7 @@ func ReadImageTransferHeader(r io.Reader, contentLength int64, apply bool) (Imag
 		return ImageArtifact{}, "", errors.New("invalid image transfer target")
 	}
 	var a ImageArtifact
-	if err := decodeProjectionFields(fields["artifact"], &a, "ref", "digest", "sha256", "size", "plugins"); err != nil {
+	if err := decodeProjectionFields(fields["artifact"], &a, "ref", "digest", "sha256", "size", "capabilities"); err != nil {
 		return ImageArtifact{}, "", err
 	}
 	if !a.validTransfer() || a.Size != remaining {

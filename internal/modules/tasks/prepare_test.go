@@ -96,8 +96,8 @@ type prepareDirectory struct{}
 func (prepareDirectory) AgentExists(string) (bool, error)            { return true, nil }
 func (prepareDirectory) InboxCap(string) (int, error)                { return 0, nil }
 func (prepareDirectory) CustomerLogin() string                       { return "customer" }
-func (prepareDirectory) PluginInstalled(string) (bool, error)        { return false, nil }
-func (prepareDirectory) PluginReceivesMail(string) (bool, error)     { return false, nil }
+func (prepareDirectory) ModuleInstalled(string) (bool, error)        { return false, nil }
+func (prepareDirectory) ModuleReceivesMail(string) (bool, error)     { return false, nil }
 func (prepareDirectory) GroupMembers(string) ([]string, bool, error) { return nil, false, nil }
 
 // coreMail is the core's mail as the module reaches it through the module

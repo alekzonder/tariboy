@@ -19,7 +19,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/commands"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/maintenance"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/paths"
@@ -49,7 +49,7 @@ func TestDaemonWiresModuleDataHooks(t *testing.T) {
 	if manifest == fakeModuleManifest {
 		t.Fatal("fake manifest has no hooks line to extend")
 	}
-	if err := os.WriteFile(filepath.Join(mod.dir, "plugin.json"), []byte(manifest), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(mod.dir, "module.json"), []byte(manifest), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cl, _ := startIsolatedDaemon(t, base)
@@ -110,7 +110,7 @@ func TestModuleDataGoalArchiveStatus(t *testing.T) {
 	}
 	goal := moduleInfo("tasks", true, true, modproto.HookAgentExport, modproto.HookAgentImport)
 	goal.Manifest.AgentFields = []string{modproto.AgentFieldCurrentGoalTaskKey}
-	host := &fakeModuleHost{modules: []plugins.ModuleInfo{goal}, answers: map[string]json.RawMessage{"tasks": json.RawMessage(`{}`)}}
+	host := &fakeModuleHost{modules: []modulehost.ModuleInfo{goal}, answers: map[string]json.RawMessage{"tasks": json.RawMessage(`{}`)}}
 	handler := api.NewServer(commands.BuildRegistry(), &dispatch.Ctx{
 		Store:           st,
 		BaseDir:         t.TempDir(),
@@ -142,7 +142,7 @@ func TestModuleDataGoalArchiveStatus(t *testing.T) {
 	call(t, "restore", load, 200, "clone")
 	for _, state := range []string{"disabled", "down", "off", "missing"} {
 		t.Run(state, func(t *testing.T) {
-			host.modules = []plugins.ModuleInfo{goal}
+			host.modules = []modulehost.ModuleInfo{goal}
 			host.modules[0].Running = false
 			host.modules[0].Enabled = state != "disabled"
 			host.off = state == "off"
@@ -150,7 +150,7 @@ func TestModuleDataGoalArchiveStatus(t *testing.T) {
 				host.modules = nil
 				call(t, "backup", save, 200, "retry")
 				// A provider installed later sees no section from this backup.
-				host.modules = []plugins.ModuleInfo{goal}
+				host.modules = []modulehost.ModuleInfo{goal}
 				host.calls = nil
 				call(t, "restore", map[string]any{"file": save["output"], "name": "another"}, 200, "another")
 				if len(host.calls) != 0 {

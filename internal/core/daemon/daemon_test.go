@@ -183,7 +183,7 @@ func TestRunTaskGoalInitialScanUsesPublishHookAndStops(t *testing.T) {
 	private := openTasksDB(t, base)
 	worker := agent.Agent{
 		Name: "worker", ImageRef: "basic:latest", ImageDigest: manifest.Digest, HarnessType: "stub", Cwd: t.TempDir(),
-		Enabled: true, GoalEnabled: true, Plugins: []string{"context"},
+		Enabled: true, GoalEnabled: true, Capabilities: []string{"context"},
 	}
 	if err := agent.NewStore(seed).Create(worker); err != nil {
 		t.Fatal(err)
@@ -277,7 +277,7 @@ func TestRunTaskGoalInitialScanUsesPublishHookAndStops(t *testing.T) {
 	}
 }
 
-func TestFreshDaemonStartsWithNoInstalledPlugins(t *testing.T) {
+func TestFreshDaemonStartsWithNoInstalledModules(t *testing.T) {
 	t.Parallel()
 	base := t.TempDir()
 	storetest.Seed(t, paths.New(base).DB())
@@ -305,14 +305,14 @@ func TestFreshDaemonStartsWithNoInstalledPlugins(t *testing.T) {
 		t.Fatal(err)
 	}
 	var listing struct {
-		Plugins []map[string]any `json:"plugins"`
+		Modules []map[string]any `json:"modules"`
 		Count   int              `json:"count"`
 	}
 	if err := json.Unmarshal(raw, &listing); err != nil {
 		t.Fatal(err)
 	}
-	if listing.Count != 0 || len(listing.Plugins) != 0 {
-		t.Fatalf("fresh plugin list = %+v, want none without siblings", listing)
+	if listing.Count != 0 || len(listing.Modules) != 0 {
+		t.Fatalf("fresh module list = %+v, want none without siblings", listing)
 	}
 }
 

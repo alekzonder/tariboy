@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/imagefile"
 	"github.com/alekzonder/tariboy/internal/testutil"
@@ -12,7 +12,7 @@ import (
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
-func moduleImageAPI(t *testing.T) (*image.Store, *managerParts, *pluginParts) {
+func moduleImageAPI(t *testing.T) (*image.Store, *managerParts, *moduleHostParts) {
 	t.Helper()
 	o := phaseOptions(t)
 	o.Modules, o.runtimeDir = "off", testutil.ShortDir(t)
@@ -26,7 +26,7 @@ func moduleImageAPI(t *testing.T) (*image.Store, *managerParts, *pluginParts) {
 		t.Fatal(err)
 	}
 	t.Cleanup(px.limitEvents.Close)
-	pl := buildPlugins(proc, c)
+	pl := buildModuleHost(proc, c)
 	t.Cleanup(pl.host.StopAll)
 	mg := buildManager(t.Context(), o, proc, c, tk, px, pl)
 	t.Cleanup(mg.cctx.Operations.Shutdown)
@@ -37,7 +37,7 @@ func moduleImageAPI(t *testing.T) (*image.Store, *managerParts, *pluginParts) {
 func TestModuleAPIReadsLatestImageFromDaemon(t *testing.T) {
 	t.Parallel()
 	images, _, pl := moduleImageAPI(t)
-	env, err := pl.host.AddEmbedded(plugins.Manifest{
+	env, err := pl.host.AddEmbedded(modulehost.Manifest{
 		Name: "reader", Version: "1", ProtocolVersion: modproto.ProtocolV2,
 		Permissions: []string{modproto.PermImagesLatest},
 	})

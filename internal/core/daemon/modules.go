@@ -26,8 +26,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	"github.com/alekzonder/tariboy/internal/core/modevents"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/operations"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/storesource"
 	"github.com/alekzonder/tariboy/internal/paths"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -48,7 +48,7 @@ type moduleParts struct {
 // buildModules builds the gateway, hands on the core's event log (the AI
 // proxy writes to it too), and wires the event log to the agent store. taken reports the routes the API server serves outside
 // the registry.
-func buildModules(proc *process, c *coreParts, pl *pluginParts, reg *dispatch.Registry, operator func() string, taken func(method, path string) bool) *moduleParts {
+func buildModules(proc *process, c *coreParts, pl *moduleHostParts, reg *dispatch.Registry, operator func() string, taken func(method, path string) bool) *moduleParts {
 	backend := gateway.NewDrainingSocketBackend(pl.host.RunningSocket, pl.host.AgentSocket)
 	gw := gateway.New(reg, backend, operator, proc.log, taken)
 	gw.AgentRouteTaken = agentapi.CoreRouteTaken
@@ -68,7 +68,7 @@ func moduleEnvironment(manager *loop.Manager, base string) moduleapi.Environment
 
 // newModuleAPI builds the module API over the daemon's parts; runtime and
 // focus are the loop manager's.
-func newModuleAPI(ctx context.Context, c *coreParts, pl *pluginParts, mods *moduleParts, runtime moduleapi.RuntimeFunc, environment moduleapi.EnvironmentFunc, focus moduleapi.Focus, runner *operations.Runner, artifacts *imageartifact.Service, callbacks *moduleCallbacks, log *slog.Logger) *moduleapi.API {
+func newModuleAPI(ctx context.Context, c *coreParts, pl *moduleHostParts, mods *moduleParts, runtime moduleapi.RuntimeFunc, environment moduleapi.EnvironmentFunc, focus moduleapi.Focus, runner *operations.Runner, artifacts *imageartifact.Service, callbacks *moduleCallbacks, log *slog.Logger) *moduleapi.API {
 	cfg := moduleapi.Config{
 		Tokens:            pl.tokens,
 		Mail:              c.mail,
@@ -125,11 +125,11 @@ func newModuleAPI(ctx context.Context, c *coreParts, pl *pluginParts, mods *modu
 func removeModuleMail(m *mail.Mail, name string, log *slog.Logger) error {
 	dead, err := m.RemoveModule(name)
 	if err != nil {
-		log.Error("module removed: mail addresses not dropped", "plugin", name, "err", err)
+		log.Error("module removed: mail addresses not dropped", "module", name, "err", err)
 		return err
 	}
 	if dead > 0 {
-		log.Warn("module removed: undelivered letters marked dead", "plugin", name, "letters", dead)
+		log.Warn("module removed: undelivered letters marked dead", "module", name, "letters", dead)
 	}
 	return nil
 }
@@ -146,7 +146,7 @@ type moduleOwnedData struct {
 // removeModuleLimits drops the AI limits of a removed module.
 func removeModuleLimits(l *ailimits.Store, name string, log *slog.Logger) error {
 	if err := l.RemoveModule(name); err != nil {
-		log.Error("module removed: AI limits not dropped", "plugin", name, "err", err)
+		log.Error("module removed: AI limits not dropped", "module", name, "err", err)
 		return err
 	}
 	return nil
@@ -176,7 +176,7 @@ func removeModuleData(data []moduleOwnedData, name string) error {
 // removal left behind when one of its steps failed. It runs after the
 // embedded modules are added and before any installed module starts, with
 // modules off too: a disabled or not-started module keeps its data.
-func sweepOwnerlessModuleData(host *plugins.Host, data []moduleOwnedData, log *slog.Logger) {
+func sweepOwnerlessModuleData(host *modulehost.Host, data []moduleOwnedData, log *slog.Logger) {
 	for _, d := range data {
 		owners, err := d.owners()
 		if err != nil {
@@ -195,7 +195,7 @@ func sweepOwnerlessModuleData(host *plugins.Host, data []moduleOwnedData, log *s
 // of the module still active is deactivated too, so an older version does not
 // keep serving, and the error goes back to the host, which stops the module
 // and shows the error as its state.
-func (pl *pluginParts) moduleState(m plugins.Manifest, running bool) error {
+func (pl *moduleHostParts) moduleState(m modulehost.Manifest, running bool) error {
 	if pl.modules == nil { // buildManager sets it before any module starts
 		return errors.New("module gateway is not ready")
 	}
@@ -237,7 +237,7 @@ func moduleStopReason(p paths.Paths) func() string {
 func coreProgramNames() map[string]bool {
 	names := map[string]bool{
 		"tasks": true, "i-am-done": true, "tbox": true, "tariboy": true, "tariboyd": true, "tariboy-shim": true,
-		"tariboy-store": true, "tariboy-plugin-telegram": true,
+		"tariboy-store": true, "tariboy-module-telegram": true,
 	}
 	for _, alias := range runtimeAliases {
 		names[alias.payload] = true
@@ -250,7 +250,7 @@ func coreProgramNames() map[string]bool {
 // The image bin and the daemon's own PATH never receive module programs.
 type agentBins struct {
 	runtimeDir string
-	pluginsDir string
+	modulesDir string
 	reserved   map[string]bool
 	log        *slog.Logger
 	mu         sync.Mutex
@@ -259,7 +259,7 @@ type agentBins struct {
 
 func newAgentBins(p paths.Paths, log *slog.Logger) *agentBins {
 	return &agentBins{
-		runtimeDir: p.RuntimeDir(), pluginsDir: p.PluginsDir(),
+		runtimeDir: p.RuntimeDir(), modulesDir: p.ModulesDir(),
 		reserved: coreProgramNames(), log: log, programs: map[string]string{}}
 }
 
@@ -267,13 +267,13 @@ func (b *agentBins) root() string {
 	return filepath.Join(b.runtimeDir, "agent-programs")
 }
 
-// moduleOf returns the module directory name of a target under the plugins
+// moduleOf returns the module directory name of a target under the modules
 // directory, or "" when target is not a module file.
 func (b *agentBins) moduleOf(target string) string {
 	if !filepath.IsAbs(target) {
 		return ""
 	}
-	rel, err := filepath.Rel(b.pluginsDir, target)
+	rel, err := filepath.Rel(b.modulesDir, target)
 	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return ""
 	}
@@ -285,7 +285,7 @@ func (b *agentBins) moduleOf(target string) string {
 }
 
 func (b *agentBins) register(name, target string) error {
-	if !plugins.ValidName(name) {
+	if !modulehost.ValidName(name) {
 		return fmt.Errorf("invalid agent program %q", name)
 	}
 	if b.reserved[name] {

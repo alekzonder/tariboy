@@ -35,7 +35,7 @@ func checkSchema(path string, read *sql.DB) error {
 	}
 	var supported bool
 	err := read.QueryRow(`SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE name='0005_modules.sql')
-		AND EXISTS(SELECT 1 FROM pragma_table_info('plugins') WHERE name='installed_at')`).Scan(&supported)
+		AND EXISTS(SELECT 1 FROM pragma_table_info('modules') WHERE name='installed_at')`).Scan(&supported)
 	if err != nil {
 		return fmt.Errorf("incompatible core database, use a fresh base directory: %w", err)
 	}

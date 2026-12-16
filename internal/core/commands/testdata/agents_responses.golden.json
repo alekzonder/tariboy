@@ -135,6 +135,9 @@
       "week_spent_usd": 0,
       "week_usd": 3
     },
+    "capabilities": [
+      "context"
+    ],
     "color": "",
     "configured_cwd": "/srv/alpha",
     "current_goal_task_key": "",
@@ -166,9 +169,6 @@
     "notes": "",
     "on_error": "restart",
     "on_timeout": "stop",
-    "plugins": [
-      "context"
-    ],
     "schedule": "DTSTART:20261018T000000\nRRULE:FREQ=DAILY;BYHOUR=9;BYMINUTE=30;BYSECOND=0",
     "schedule_next_at": "$VOLATILE",
     "state": "idle",
@@ -189,6 +189,7 @@
       "week_spent_usd": 0,
       "week_usd": 0
     },
+    "capabilities": [],
     "color": "",
     "configured_cwd": "",
     "current_goal_task_key": "",
@@ -217,7 +218,6 @@
     "notes": "",
     "on_error": "",
     "on_timeout": "",
-    "plugins": [],
     "schedule": "",
     "schedule_next_at": "",
     "state": "idle",
@@ -238,6 +238,7 @@
       "week_spent_usd": 0,
       "week_usd": 0
     },
+    "capabilities": [],
     "color": "",
     "configured_cwd": "",
     "current_goal_task_key": "",
@@ -265,7 +266,6 @@
     "notes": "",
     "on_error": "",
     "on_timeout": "",
-    "plugins": [],
     "schedule": "",
     "schedule_next_at": "",
     "state": "error",

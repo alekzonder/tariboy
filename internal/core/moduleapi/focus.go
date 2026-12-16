@@ -5,7 +5,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/api"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -26,7 +26,7 @@ type Focus interface {
 // back, the lease labels and the focus key of the agent's running iteration.
 // A request for another iteration, or one without a live lease, changes
 // nothing and answers what it set: nothing.
-func (a *API) postIterationFocus(w http.ResponseWriter, r *http.Request, _ plugins.Identity) {
+func (a *API) postIterationFocus(w http.ResponseWriter, r *http.Request, _ modulehost.Identity) {
 	if a.cfg.Focus == nil {
 		unavailable(w, "iteration focus")
 		return

@@ -148,7 +148,7 @@ func TestServeWaitsForPrimaryAPIWithRegistrationsDone(t *testing.T) {
 				t.Fatal(err)
 			}
 			stack.push("ai-limit-events", px.limitEvents.Close)
-			pl := buildPlugins(proc, c)
+			pl := buildModuleHost(proc, c)
 			mg := buildManager(t.Context(), o, proc, c, tk, px, pl)
 			stack.push("manager", mg.manager.Shutdown)
 			stack.push("operations", mg.cctx.Operations.Shutdown)
@@ -249,7 +249,7 @@ func TestBuildManagerWiresRegistryContext(t *testing.T) {
 	if c.customerLogin != "shared" {
 		t.Errorf("boot login = %q, want shared", c.customerLogin)
 	}
-	mg := buildManager(context.Background(), o, proc, c, tk, px, buildPlugins(proc, c))
+	mg := buildManager(context.Background(), o, proc, c, tk, px, buildModuleHost(proc, c))
 	if mg.manager == nil || mg.reg == nil {
 		t.Fatal("manager parts missing")
 	}
@@ -275,7 +275,7 @@ func TestBuildManagerWiresMailDeadlines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mg := buildManager(context.Background(), o, proc, c, tk, px, buildPlugins(proc, c))
+	mg := buildManager(context.Background(), o, proc, c, tk, px, buildModuleHost(proc, c))
 	for _, name := range []string{"asker", "helper"} {
 		if err := c.agents.Create(agent.Agent{Name: name, ImageRef: "basic:latest"}); err != nil {
 			t.Fatal(err)
@@ -310,7 +310,7 @@ func TestStartWorkersShutdownWaitsForWorkers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mg := buildManager(context.Background(), o, proc, c, tk, px, buildPlugins(proc, c))
+	mg := buildManager(context.Background(), o, proc, c, tk, px, buildModuleHost(proc, c))
 	started := make(chan struct{})
 	finished := false
 	o.schedulerRun = func(ctx context.Context, _ *schedule.Scheduler) {

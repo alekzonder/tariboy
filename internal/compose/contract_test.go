@@ -44,7 +44,7 @@ agents:
       model: claude-opus-4-8
       effort: high
     env: { REGION: eu }
-    plugins: [chat]
+    capabilities: [chat]
     budget: { limit_usd: 10 }
   writer:
     image: analyst:latest
@@ -88,7 +88,7 @@ func TestParseAndValidateGood(t *testing.T) {
 	if f.Version != 1 || f.Groups["research-team"].Lead != "scout" {
 		t.Fatalf("file = %+v", f)
 	}
-	if f.Agents["scout"].Env["REGION"] != "eu" || f.Agents["scout"].Plugins[0] != "chat" {
+	if f.Agents["scout"].Env["REGION"] != "eu" || f.Agents["scout"].Capabilities[0] != "chat" {
 		t.Fatalf("scout = %+v", f.Agents["scout"])
 	}
 	if h := f.Agents["scout"].Harness; h == nil || h.Type != "claude" || h.Model != "claude-opus-4-8" || h.Effort != "high" {

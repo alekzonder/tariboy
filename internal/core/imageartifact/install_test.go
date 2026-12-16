@@ -12,16 +12,16 @@ import (
 	"testing/iotest"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/core/plugincaps"
+	"github.com/alekzonder/tariboy/internal/core/modulecaps"
 	"github.com/alekzonder/tariboy/internal/image"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
-func installFixture(t *testing.T, version string, plugins ...string) (modproto.ImageArtifact, []byte) {
+func installFixture(t *testing.T, version string, capabilities ...string) (modproto.ImageArtifact, []byte) {
 	t.Helper()
 	src := Service{Images: &image.Store{Dir: t.TempDir()}}
 	ref := image.Ref{Name: "source", Tag: "release"}
-	buildExportImage(t, src.Images, ref, version, plugins...)
+	buildExportImage(t, src.Images, ref, version, capabilities...)
 	artifact, stream, err := src.OpenImageArtifact(t.Context(), ref.String())
 	if err != nil {
 		t.Fatal(err)
@@ -59,16 +59,16 @@ func TestValidateImageArtifactAndInstallCheckMetadata(t *testing.T) {
 		{"reserved", func(a *modproto.ImageArtifact) { a.Ref = "bare" }, body, "invalid image ref"},
 		{"other name", func(a *modproto.ImageArtifact) { a.Ref = "other" }, body, "runnable artifact"},
 		{"digest", func(a *modproto.ImageArtifact) { a.Digest = a.SHA256 }, body, "image digest mismatch"},
-		{"order", func(a *modproto.ImageArtifact) { a.Plugins = []string{"first", "second"} }, body, "plugin metadata mismatch"},
-		{"missing", func(a *modproto.ImageArtifact) { a.Plugins = nil }, body, "plugin metadata mismatch"},
+		{"order", func(a *modproto.ImageArtifact) { a.Capabilities = []string{"first", "second"} }, body, "capability metadata mismatch"},
+		{"missing", func(a *modproto.ImageArtifact) { a.Capabilities = nil }, body, "capability metadata mismatch"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			artifact := a
 			if tc.change != nil {
 				tc.change(&artifact)
 			}
-			s := Service{Images: &image.Store{Dir: t.TempDir()}, ExternalPlugins: func(string) (plugincaps.ResolvedPlugin, error) {
-				return plugincaps.ResolvedPlugin{Installed: true}, nil
+			s := Service{Images: &image.Store{Dir: t.TempDir()}, ExternalCapabilities: func(string) (modulecaps.ResolvedCapability, error) {
+				return modulecaps.ResolvedCapability{Installed: true}, nil
 			}}
 			err := s.ValidateImageArtifact(t.Context(), artifact, bytes.NewReader(tc.body))
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -85,19 +85,19 @@ func TestValidateImageArtifactAndInstallCheckMetadata(t *testing.T) {
 	}
 }
 
-func TestInstallImageArtifactRechecksPluginsBeforeReuse(t *testing.T) {
+func TestInstallImageArtifactRechecksCapabilitiesBeforeReuse(t *testing.T) {
 	t.Parallel()
 	a, body := installFixture(t, "", "external")
-	missing := errors.New("plugin offline")
+	missing := errors.New("capability offline")
 	installed := false
-	s := Service{Images: &image.Store{Dir: t.TempDir()}, ExternalPlugins: func(name string) (plugincaps.ResolvedPlugin, error) {
+	s := Service{Images: &image.Store{Dir: t.TempDir()}, ExternalCapabilities: func(name string) (modulecaps.ResolvedCapability, error) {
 		if !installed || name != "external" {
-			return plugincaps.ResolvedPlugin{}, missing
+			return modulecaps.ResolvedCapability{}, missing
 		}
-		return plugincaps.ResolvedPlugin{Installed: true}, nil
+		return modulecaps.ResolvedCapability{Installed: true}, nil
 	}}
 	if err := s.ValidateImageArtifact(t.Context(), a, bytes.NewReader(body)); !errors.Is(err, missing) || !strings.Contains(err.Error(), "invalid runnable artifact") {
-		t.Fatalf("missing plugin at preview: %v", err)
+		t.Fatalf("missing capability at preview: %v", err)
 	}
 	installed = true
 	if err := s.ValidateImageArtifact(t.Context(), a, bytes.NewReader(body)); err != nil {
@@ -108,7 +108,7 @@ func TestInstallImageArtifactRechecksPluginsBeforeReuse(t *testing.T) {
 	}
 	installed = false
 	if _, err := s.InstallImageArtifact(t.Context(), a, "", bytes.NewReader(body)); !errors.Is(err, missing) || !strings.Contains(err.Error(), "incompatible runnable artifact") {
-		t.Fatalf("missing plugin on reuse: %v", err)
+		t.Fatalf("missing capability on reuse: %v", err)
 	}
 }
 
@@ -117,9 +117,9 @@ func TestInstallImageArtifactReadsBeforeLockAndHonorsCancellation(t *testing.T) 
 	a, body := installFixture(t, "", "external")
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	s := Service{Images: &image.Store{Dir: t.TempDir()}, ExternalPlugins: func(string) (plugincaps.ResolvedPlugin, error) {
+	s := Service{Images: &image.Store{Dir: t.TempDir()}, ExternalCapabilities: func(string) (modulecaps.ResolvedCapability, error) {
 		cancel()
-		return plugincaps.ResolvedPlugin{Installed: true}, nil
+		return modulecaps.ResolvedCapability{Installed: true}, nil
 	}}
 	target := image.Ref{Name: "waiting", Tag: "latest"}
 	unlock := image.LockRef(target.Name)

@@ -1,11 +1,8 @@
 package modulemanifest
 
 import (
-	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,22 +11,22 @@ import (
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
-// ProtocolVersion is the protocol 1 plugin protocol. Protocol 2 is
+// ProtocolVersion is the protocol 1 module protocol. Protocol 2 is
 // modproto.ProtocolV2; a manifest or handshake of any other value is rejected.
 const ProtocolVersion = 1
 
-// Entries a plugin's name directory keeps beside its version directories.
+// Entries a module's name directory keeps beside its version directories.
 const (
 	ActiveVersionFile = "active-version"
 	LogsDirName       = "logs"
 	WorkdirName       = "workdir"
-	SocketFileName    = "plugin.sock"
-	// DisabledMarkerFile exists while the plugin is disabled. The enabled
+	SocketFileName    = "module.sock"
+	// DisabledMarkerFile exists while the module is disabled. The enabled
 	// column is the source of truth; the marker lets tools without database
 	// access see the state.
 	DisabledMarkerFile = "disabled"
 	// EmbeddedDirName is the working directory of an embedded module, apart
-	// from the workdir of an operator plugin of the same name.
+	// from the workdir of an operator module of the same name.
 	EmbeddedDirName = "embedded"
 )
 
@@ -39,21 +36,21 @@ var ReservedDirNames = []string{ActiveVersionFile, LogsDirName, WorkdirName, Soc
 
 func ReservedDirName(name string) bool { return slices.Contains(ReservedDirNames, name) }
 
-// ValidName reports whether name is a legal plugin name (the same pattern the
+// ValidName reports whether name is a legal module name (the same pattern the
 // manifest enforces). It is the single source of truth reused by the host
 // primitives and the CLI handlers to refuse path-traversal names such as
 // "../victim" — never duplicate the regex, call this instead.
 func ValidName(name string) bool { return modproto.ValidModuleName(name) }
 
 var knownTypes = map[string]bool{
-	"mail-source": true, // sends letters through POST /api/plugin/mail
+	"mail-source": true, // sends letters through POST /api/module/mail
 	"mail-sink":   true, // receives the letters of its inbox at /deliver
 	"harness":     true, // accepted; the daemon connects nothing to it yet
 	"tool":        true, // accepted; the daemon connects nothing to it yet
 }
 
-// MailCaps is a plugin's declared mail surface: Send lets it send letters as
-// plugin:<name>, Receive lets the daemon deliver the letters of its inbox.
+// MailCaps is a module's declared mail surface: Send lets it send letters as
+// module:<name>, Receive lets the daemon deliver the letters of its inbox.
 type MailCaps struct {
 	Send    bool `json:"send"`
 	Receive bool `json:"receive"`
@@ -130,10 +127,10 @@ type Declaration[S any] struct {
 	OperatorCommands []OperatorCommand     `json:"operator_commands,omitempty"`
 	Settings         *SettingsContribution `json:"settings,omitempty"`
 	Mail             MailCaps              `json:"mail"`
-	// Prompt names a Markdown file, relative to the plugin dir, holding the
-	// system-prompt fragment this plugin contributes to an image that includes
-	// it. Optional. Kept with the plugin so plugin-tied guidance is owned by the
-	// plugin, not hardcoded in the daemon's builtin capability table.
+	// Prompt names a Markdown file, relative to the module dir, holding the
+	// system-prompt fragment this module contributes to an image that includes
+	// it. Optional. Kept with the module so module-tied guidance is owned by the
+	// module, not hardcoded in the daemon's builtin capability table.
 	Prompt string `json:"prompt,omitempty"`
 
 	State S `json:"-"`
@@ -176,7 +173,7 @@ func (m Declaration[S]) validate(needExec bool) error {
 		return err
 	}
 	if needExec && m.Exec == "" {
-		return fmt.Errorf("plugin %s has no exec", m.Name)
+		return fmt.Errorf("module %s has no exec", m.Name)
 	}
 	if err := m.validateContributions(); err != nil {
 		return err
@@ -185,10 +182,10 @@ func (m Declaration[S]) validate(needExec bool) error {
 		return err
 	}
 	if m.Mail.Send && !m.IsModule() && !m.HasType("mail-source") {
-		return fmt.Errorf("plugin %s declares mail.send without type mail-source", m.Name)
+		return fmt.Errorf("module %s declares mail.send without type mail-source", m.Name)
 	}
 	if m.Mail.Receive && !m.HasType("mail-sink") {
-		return fmt.Errorf("plugin %s declares mail.receive without type mail-sink", m.Name)
+		return fmt.Errorf("module %s declares mail.receive without type mail-sink", m.Name)
 	}
 	if m.IsModule() {
 		return m.validateV2()
@@ -200,18 +197,18 @@ func (m Declaration[S]) validate(needExec bool) error {
 // declared types, in that order.
 func (m Declaration[S]) validateIdentity() error {
 	if !ValidName(m.Name) {
-		return fmt.Errorf("invalid plugin name %q (want ^[a-z0-9][a-z0-9_-]*$)", m.Name)
+		return fmt.Errorf("invalid module name %q (want ^[a-z0-9][a-z0-9_-]*$)", m.Name)
 	}
 	if m.Version == "" || strings.ContainsAny(m.Version, `/\\`) || m.Version == "." || m.Version == ".." || ReservedDirName(m.Version) {
-		return fmt.Errorf("plugin %s has invalid version %q", m.Name, m.Version)
+		return fmt.Errorf("module %s has invalid version %q", m.Name, m.Version)
 	}
 	switch m.ProtocolVersion {
 	case ProtocolVersion:
 		if m.hasV2Sections() {
-			return fmt.Errorf("plugin %s declares protocol_version 1 but has protocol 2 sections", m.Name)
+			return fmt.Errorf("module %s declares protocol_version 1 but has protocol 2 sections", m.Name)
 		}
 		if len(m.Types) == 0 {
-			return fmt.Errorf("plugin %s declares no types", m.Name)
+			return fmt.Errorf("module %s declares no types", m.Name)
 		}
 	case modproto.ProtocolV2:
 	default:
@@ -219,30 +216,30 @@ func (m Declaration[S]) validateIdentity() error {
 	}
 	for _, t := range m.Types {
 		if !knownTypes[t] {
-			return fmt.Errorf("plugin %s declares unknown type %q", m.Name, t)
+			return fmt.Errorf("module %s declares unknown type %q", m.Name, t)
 		}
 	}
 	return nil
 }
 
-// validatePaths checks that exec and prompt stay inside the plugin dir.
+// validatePaths checks that exec and prompt stay inside the module dir.
 func (m Declaration[S]) validatePaths() error {
 	if filepath.IsAbs(m.Exec) {
-		return fmt.Errorf("plugin %s exec must be relative to the plugin dir, got absolute %q", m.Name, m.Exec)
+		return fmt.Errorf("module %s exec must be relative to the module dir, got absolute %q", m.Name, m.Exec)
 	}
 	clean := filepath.Clean(m.Exec)
 	if clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-		return fmt.Errorf("plugin %s exec escapes the plugin dir: %q", m.Name, m.Exec)
+		return fmt.Errorf("module %s exec escapes the module dir: %q", m.Name, m.Exec)
 	}
 	if m.Prompt == "" {
 		return nil
 	}
 	if filepath.IsAbs(m.Prompt) {
-		return fmt.Errorf("plugin %s prompt must be relative to the plugin dir, got absolute %q", m.Name, m.Prompt)
+		return fmt.Errorf("module %s prompt must be relative to the module dir, got absolute %q", m.Name, m.Prompt)
 	}
 	pc := filepath.Clean(m.Prompt)
 	if pc == ".." || strings.HasPrefix(pc, ".."+string(filepath.Separator)) {
-		return fmt.Errorf("plugin %s prompt escapes the plugin dir: %q", m.Name, m.Prompt)
+		return fmt.Errorf("module %s prompt escapes the module dir: %q", m.Name, m.Prompt)
 	}
 	return nil
 }
@@ -261,22 +258,22 @@ func (m Declaration[S]) validateOperatorCommands() error {
 	seenCommands := map[string]bool{}
 	for _, command := range m.OperatorCommands {
 		if command.Path == "" || strings.HasPrefix(command.Path, m.Name+".") {
-			return fmt.Errorf("plugin %s has invalid relative operator command path %q", m.Name, command.Path)
+			return fmt.Errorf("module %s has invalid relative operator command path %q", m.Name, command.Path)
 		}
 		for _, part := range strings.Split(command.Path, ".") {
 			if !ValidName(part) {
-				return fmt.Errorf("plugin %s has invalid operator command path %q", m.Name, command.Path)
+				return fmt.Errorf("module %s has invalid operator command path %q", m.Name, command.Path)
 			}
 		}
 		if seenCommands[command.Path] {
-			return fmt.Errorf("plugin %s declares operator command %q more than once", m.Name, command.Path)
+			return fmt.Errorf("module %s declares operator command %q more than once", m.Name, command.Path)
 		}
 		seenCommands[command.Path] = true
 		if command.Summary == "" {
-			return fmt.Errorf("plugin %s operator command %q has no summary", m.Name, command.Path)
+			return fmt.Errorf("module %s operator command %q has no summary", m.Name, command.Path)
 		}
 		if !ValidName(command.Action) {
-			return fmt.Errorf("plugin %s operator command %q has invalid action %q", m.Name, command.Path, command.Action)
+			return fmt.Errorf("module %s operator command %q has invalid action %q", m.Name, command.Path, command.Action)
 		}
 		if err := m.validateOperatorArgs(command); err != nil {
 			return err
@@ -290,20 +287,20 @@ func (m Declaration[S]) validateOperatorArgs(command OperatorCommand) error {
 	seenArgs, seenFlags := map[string]bool{}, map[string]bool{}
 	for _, arg := range command.Args {
 		if !ValidName(arg.Name) || !commandTypes[arg.Type] {
-			return fmt.Errorf("plugin %s operator command %q has invalid argument %q", m.Name, command.Path, arg.Name)
+			return fmt.Errorf("module %s operator command %q has invalid argument %q", m.Name, command.Path, arg.Name)
 		}
 		if seenArgs[arg.Name] {
-			return fmt.Errorf("plugin %s operator command %q repeats argument %q", m.Name, command.Path, arg.Name)
+			return fmt.Errorf("module %s operator command %q repeats argument %q", m.Name, command.Path, arg.Name)
 		}
 		seenArgs[arg.Name] = true
 		if arg.Flag != "" {
 			if !ValidName(arg.Flag) || seenFlags[arg.Flag] {
-				return fmt.Errorf("plugin %s operator command %q has invalid or duplicate flag %q", m.Name, command.Path, arg.Flag)
+				return fmt.Errorf("module %s operator command %q has invalid or duplicate flag %q", m.Name, command.Path, arg.Flag)
 			}
 			seenFlags[arg.Flag] = true
 		}
 		if arg.Type == "secret-file" && arg.Flag == "" {
-			return fmt.Errorf("plugin %s operator command %q secret argument %q must be a flag", m.Name, command.Path, arg.Name)
+			return fmt.Errorf("module %s operator command %q secret argument %q must be a flag", m.Name, command.Path, arg.Name)
 		}
 	}
 	return nil
@@ -311,12 +308,12 @@ func (m Declaration[S]) validateOperatorArgs(command OperatorCommand) error {
 
 func (m Declaration[S]) validateSettings() error {
 	if m.Settings.Title == "" {
-		return fmt.Errorf("plugin %s settings title is required", m.Name)
+		return fmt.Errorf("module %s settings title is required", m.Name)
 	}
 	seenStatus := map[string]bool{}
 	for _, status := range m.Settings.Status {
 		if !ValidName(status.Name) || status.Label == "" || seenStatus[status.Name] {
-			return fmt.Errorf("plugin %s has invalid or duplicate settings status %q", m.Name, status.Name)
+			return fmt.Errorf("module %s has invalid or duplicate settings status %q", m.Name, status.Name)
 		}
 		seenStatus[status.Name] = true
 	}
@@ -335,23 +332,23 @@ func (m Declaration[S]) validateSettings() error {
 func (m Declaration[S]) validateSettingSection(section SettingSection, seenFields map[string]bool) error {
 	settingTypes := map[string]bool{"string": true, "password": true, "integer-list": true}
 	if section.Title == "" {
-		return fmt.Errorf("plugin %s settings section title is required", m.Name)
+		return fmt.Errorf("module %s settings section title is required", m.Name)
 	}
 	fields := map[string]bool{}
 	for _, field := range section.Fields {
 		if !ValidName(field.Name) || field.Label == "" || !settingTypes[field.Type] || seenFields[field.Name] {
-			return fmt.Errorf("plugin %s has invalid or duplicate settings field %q", m.Name, field.Name)
+			return fmt.Errorf("module %s has invalid or duplicate settings field %q", m.Name, field.Name)
 		}
 		seenFields[field.Name] = true
 		fields[field.Name] = true
 	}
 	for _, action := range section.Actions {
 		if action.Label == "" || !ValidName(action.Action) {
-			return fmt.Errorf("plugin %s has invalid settings action %q", m.Name, action.Action)
+			return fmt.Errorf("module %s has invalid settings action %q", m.Name, action.Action)
 		}
 		for _, field := range action.Fields {
 			if !fields[field] {
-				return fmt.Errorf("plugin %s settings action %q references unknown field %q", m.Name, action.Action, field)
+				return fmt.Errorf("module %s settings action %q references unknown field %q", m.Name, action.Action, field)
 			}
 		}
 	}
@@ -395,7 +392,7 @@ func (m Declaration[S]) ValidateOperatorAction(action string, data map[string]an
 	for name := range required {
 		if required[name] {
 			if _, ok := data[name]; !ok {
-				return fmt.Errorf("plugin %s action %q requires field %q", m.Name, action, name)
+				return fmt.Errorf("module %s action %q requires field %q", m.Name, action, name)
 			}
 		}
 	}
@@ -405,10 +402,10 @@ func (m Declaration[S]) ValidateOperatorAction(action string, data map[string]an
 		}
 		typ, ok := types[name]
 		if !ok {
-			return fmt.Errorf("plugin %s action %q does not accept field %q", m.Name, action, name)
+			return fmt.Errorf("module %s action %q does not accept field %q", m.Name, action, name)
 		}
 		if !operatorValueMatches(typ, value) {
-			return fmt.Errorf("plugin %s action %q field %q must be %s", m.Name, action, name, typ)
+			return fmt.Errorf("module %s action %q field %q must be %s", m.Name, action, name, typ)
 		}
 	}
 	return nil
@@ -472,29 +469,14 @@ func (m Declaration[S]) HasType(t string) bool {
 	return false
 }
 
-const LegacyManifestFile = "plugin.json"
+const ManifestFile = "module.json"
 
-// Compare exact bytes so an older reader cannot see a different declaration.
 func Bytes(dir string) ([]byte, error) {
-	var data []byte
-	for _, name := range []string{"module.json", LegacyManifestFile} {
-		path := filepath.Join(dir, name)
-		raw, _, err := safefs.ReadRegular(path, 0)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return nil, fmt.Errorf("read %s: %w", name, err)
-		}
-		if data != nil && !bytes.Equal(data, raw) {
-			return nil, fmt.Errorf("conflicting module manifests in %s", dir)
-		}
-		data = raw
+	raw, _, err := safefs.ReadRegular(filepath.Join(dir, ManifestFile), 0)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", ManifestFile, err)
 	}
-	if data == nil {
-		return nil, fmt.Errorf("missing module manifest in %s: %w", dir, os.ErrNotExist)
-	}
-	return data, nil
+	return raw, nil
 }
 
 func Load[S any](dir string) (Declaration[S], error) {

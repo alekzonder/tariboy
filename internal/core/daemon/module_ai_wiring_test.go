@@ -12,7 +12,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/ailimits"
 	"github.com/alekzonder/tariboy/internal/core/aiproxy"
 	"github.com/alekzonder/tariboy/internal/core/mail"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -24,9 +24,9 @@ func TestModuleAPIServesTheDaemonsAILimitsAndUsage(t *testing.T) {
 	t.Parallel()
 	st := storetest.Open(t)
 	c := &coreParts{st: st, mail: mail.New(st, time.Now, nil), limits: ailimits.New(st)}
-	pl := &pluginParts{tokens: plugins.NewTokenRegistry(nil)}
+	pl := &moduleHostParts{tokens: modulehost.NewTokenRegistry(nil)}
 	h := newModuleAPI(t.Context(), c, pl, &moduleParts{}, nil, nil, nil, nil, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	tok, err := pl.tokens.Mint(plugins.Identity{Name: "tasks", Protocol: modproto.ProtocolV2,
+	tok, err := pl.tokens.Mint(modulehost.Identity{Name: "tasks", Protocol: modproto.ProtocolV2,
 		Permissions: []string{modproto.PermAILimits, modproto.PermAIUsage}})
 	if err != nil {
 		t.Fatal(err)
@@ -88,10 +88,10 @@ func TestModuleAPIServesTheIterationFocusOfTheManager(t *testing.T) {
 	t.Parallel()
 	st := storetest.Open(t)
 	c := &coreParts{st: st, mail: mail.New(st, time.Now, nil), limits: ailimits.New(st)}
-	pl := &pluginParts{tokens: plugins.NewTokenRegistry(nil)}
+	pl := &moduleHostParts{tokens: modulehost.NewTokenRegistry(nil)}
 	focus := &focusRecorder{}
 	h := newModuleAPI(t.Context(), c, pl, &moduleParts{}, nil, nil, focus, nil, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	tok, err := pl.tokens.Mint(plugins.Identity{Name: "tasks", Protocol: modproto.ProtocolV2,
+	tok, err := pl.tokens.Mint(modulehost.Identity{Name: "tasks", Protocol: modproto.ProtocolV2,
 		Permissions: []string{modproto.PermIterationFocus}})
 	if err != nil {
 		t.Fatal(err)

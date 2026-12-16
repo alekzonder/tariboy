@@ -15,6 +15,6 @@ func main() {
 		fmt.Println(version.Version)
 		return
 	}
-	m := stores.New(version.Version, os.Getenv("TARIBOY_STORES_PLUGINS_DIR"))
+	m := stores.New(version.Version, os.Getenv("TARIBOY_STORES_MODULES_DIR"))
 	modkit.Main(m.Module, m.Start)
 }

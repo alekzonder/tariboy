@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -30,7 +30,7 @@ func TestIterationProjections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	tok := readToken(t, reg, "iterations.images", "ai.usage")
 	a := New(Config{Tokens: reg, Reader: st.Reader(), Log: quiet()})
 	read := func(path, body string, out any) {
@@ -45,7 +45,7 @@ func TestIterationProjections(t *testing.T) {
 			}
 		}}
 		req := httptest.NewRequest("POST", path, strings.NewReader(body))
-		req.Header.Set("X-Plugin-Token", tok)
+		req.Header.Set("X-Module-Token", tok)
 		a.ServeHTTP(w, req)
 		if w.Code != 200 || modproto.DecodeServiceResult(w.Body.Bytes(), out) != nil {
 			t.Fatalf("got %d %s", w.Code, w.Body)

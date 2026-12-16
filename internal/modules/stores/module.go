@@ -34,7 +34,7 @@ type buildCore interface {
 // Module publishes a single catalog for one SDK process lifetime.
 type Module struct {
 	*modkit.Module
-	pluginsDir string
+	modulesDir string
 	ready      chan struct{}
 	started    atomic.Bool
 	mu         sync.Mutex
@@ -53,8 +53,8 @@ type state struct {
 }
 
 // New declares the commands, services and routes without touching the workdir.
-func New(version, pluginsDir string) *Module {
-	m := &Module{pluginsDir: pluginsDir, ready: make(chan struct{})}
+func New(version, modulesDir string) *Module {
+	m := &Module{modulesDir: modulesDir, ready: make(chan struct{})}
 	tool := modproto.AgentRoute{Method: http.MethodPost, Path: "/tools/image/build", Capability: "image-creator"}
 	m.Module = &modkit.Module{
 		Name: Name, Version: version,
@@ -91,8 +91,8 @@ func (m *Module) Ready() <-chan struct{} { return m.ready }
 // Start runs under the SDK workdir lock. The scheduler runs inline so it
 // cannot outlive the catalog, even while core calls back for a held source.
 func (m *Module) Start(ctx context.Context, env modkit.Env) error {
-	if !filepath.IsAbs(m.pluginsDir) {
-		return errors.New("stores require an absolute plugins directory")
+	if !filepath.IsAbs(m.modulesDir) {
+		return errors.New("stores require an absolute modules directory")
 	}
 	core, ok := env.Core.(buildCore)
 	if !ok {
@@ -116,7 +116,7 @@ func (m *Module) Start(ctx context.Context, env modkit.Env) error {
 	s := &state{
 		ctx: ctx, core: core, setupGate: make(chan struct{}, 1),
 		archive:      newArchiveHandler(env.Workdir, core),
-		sourceServer: &sourceServer{catalog: catalog, pluginsDir: m.pluginsDir},
+		sourceServer: &sourceServer{catalog: catalog, modulesDir: m.modulesDir},
 	}
 	m.mu.Lock()
 	if ctx.Err() != nil {

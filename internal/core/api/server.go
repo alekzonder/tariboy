@@ -38,7 +38,7 @@ type Server struct {
 	stopping      bool
 	listeners     []net.Listener // every bound listener, closed by Shutdown
 	events        events.Source
-	plugins       http.Handler
+	moduleMail    http.Handler
 	module        http.Handler
 	support       SupportBundleSource
 	access        *slog.Logger
@@ -72,9 +72,9 @@ func NewHTTPServer(h http.Handler) *http.Server {
 // route GET /api/agents/{name}/events is registered.
 func (s *Server) SetEventSource(src events.Source) { s.events = src }
 
-// SetPluginAPI installs the plugin-facing route POST /api/plugin/mail, called
-// by plugins with their plugin-token over the daemon unix socket.
-func (s *Server) SetPluginAPI(h http.Handler) { s.plugins = h }
+// SetModuleMailAPI installs the module-facing route POST /api/module/mail, called
+// by modules with their token over the daemon unix socket.
+func (s *Server) SetModuleMailAPI(h http.Handler) { s.moduleMail = h }
 
 // SetModuleAPI installs the module API, mounted at /api/module/v1/ for every
 // method. It is reachable over the daemon unix socket with a module token; the
@@ -134,7 +134,7 @@ func (s *Server) rawRoutes() []rawRoute {
 		{"GET /api/agents/{name}/audit-export", s.serveAuditExport, true},
 		{"PUT /api/files/raw", s.serveFileUpload, true},
 		{"/api/module/v1/", func(w http.ResponseWriter, r *http.Request) { s.module.ServeHTTP(w, r) }, s.module != nil},
-		{"POST /api/plugin/mail", func(w http.ResponseWriter, r *http.Request) { s.plugins.ServeHTTP(w, r) }, s.plugins != nil},
+		{"POST /api/module/mail", func(w http.ResponseWriter, r *http.Request) { s.moduleMail.ServeHTTP(w, r) }, s.moduleMail != nil},
 		{"GET /api/daemon/support-bundle", s.serveSupportBundle, s.support != nil},
 		{"GET /api/help.json", func(w http.ResponseWriter, r *http.Request) { WriteOK(w, s.reg.Tree()) }, true},
 		{"GET /api/openapi.json", func(w http.ResponseWriter, r *http.Request) { WriteOK(w, s.openapi()) }, true},

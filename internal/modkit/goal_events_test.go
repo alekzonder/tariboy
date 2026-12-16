@@ -7,7 +7,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/sdk/modkit"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -17,8 +17,8 @@ func TestGoalRegistryCompleteStore(t *testing.T) {
 	t.Parallel()
 	st := storetest.Open(t)
 	agents := agent.NewStore(st)
-	tokens := plugins.NewTokenRegistry(nil)
-	token, err := tokens.Mint(plugins.Identity{Name: "tasks", Protocol: modproto.ProtocolV2, Permissions: []string{modproto.PermAgentsRead}})
+	tokens := modulehost.NewTokenRegistry(nil)
+	token, err := tokens.Mint(modulehost.Identity{Name: "tasks", Protocol: modproto.ProtocolV2, Permissions: []string{modproto.PermAgentsRead}})
 	if err != nil {
 		t.Fatal(err)
 	}

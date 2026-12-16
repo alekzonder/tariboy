@@ -8,7 +8,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/ailimits"
 	"github.com/alekzonder/tariboy/internal/core/api"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -63,7 +63,7 @@ func (a storeAI) UsageByLabel(q modproto.AIUsageQuery) ([]modproto.AIUsageRow, e
 }
 
 // putAILimits is PUT ai/limits: the set replaces the module's limits.
-func (a *API) putAILimits(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) putAILimits(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	if a.cfg.AI == nil {
 		unavailable(w, "AI limits")
 		return
@@ -86,7 +86,7 @@ func (a *API) putAILimits(w http.ResponseWriter, r *http.Request, id plugins.Ide
 
 // postAIUsageSum is POST ai/usage/sum: the AI spending of each set, in the
 // order of the request.
-func (a *API) postAIUsageSum(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) postAIUsageSum(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	if a.cfg.AI == nil {
 		unavailable(w, "AI usage")
 		return
@@ -145,7 +145,7 @@ func checkUsageSets(sets []modproto.AIUsageSet) string {
 }
 
 // getAIUsageByLabel is GET ai/usage/by-label: the AI work per task and agent.
-func (a *API) getAIUsageByLabel(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) getAIUsageByLabel(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	if a.cfg.AI == nil {
 		unavailable(w, "AI usage")
 		return
@@ -171,7 +171,7 @@ func (a *API) getAIUsageByLabel(w http.ResponseWriter, r *http.Request, id plugi
 
 // aiError answers an error of the AI dependency: a refusal of what the caller
 // sent is 400 invalid_argument with its text, anything else is internal.
-func (a *API) aiError(w http.ResponseWriter, id plugins.Identity, what string, err error) {
+func (a *API) aiError(w http.ResponseWriter, id modulehost.Identity, what string, err error) {
 	if errors.Is(err, ailimits.ErrInvalid) {
 		api.WriteErr(w, http.StatusBadRequest, "invalid_argument", err.Error())
 		return

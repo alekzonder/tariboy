@@ -59,7 +59,7 @@ func (c *Catalog) Sync(ctx context.Context) error {
 		return err
 	}
 	release()
-	if home := os.Getenv("HOME"); home != "" && os.Getenv("TBOX_HOME") == "" && os.Getenv("TARIBOY_BASE_DIR") == "" && c.BaseDir == filepath.Join(home, ".tariboy", "plugins", "stores", "workdir") {
+	if home := os.Getenv("HOME"); home != "" && os.Getenv("TBOX_HOME") == "" && os.Getenv("TARIBOY_BASE_DIR") == "" && c.BaseDir == filepath.Join(home, ".tariboy", "modules", "stores", "workdir") {
 		if err := imagekit.StoreRegistry(c.BaseDir).ImportLegacy(home); err != nil {
 			slog.Warn("could not import the previous tbox Store catalog")
 		}

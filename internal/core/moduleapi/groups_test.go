@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/groupproto"
@@ -19,7 +19,7 @@ import (
 
 func newAgentProjectionAPI(t *testing.T, st *store.Store) (*API, string) {
 	t.Helper()
-	tokens := plugins.NewTokenRegistry(nil)
+	tokens := modulehost.NewTokenRegistry(nil)
 	tok, err := tokens.Mint(module(modproto.PermAgentsRead))
 	if err != nil {
 		t.Fatal(err)

@@ -30,10 +30,10 @@ func skillMD(name, body string) string {
 func TestLayersOrdersParentsFirstAndVisitsSharedAncestorOnce(t *testing.T) {
 	root := t.TempDir()
 	writeTree(t, root, map[string]string{
-		"base/Tariboyfile.yaml":  "schema_version: 2\nplugins: []\nskills: []\nprompts: []\n",
-		"a/Tariboyfile.yaml":     "schema_version: 2\nextends: [../base]\nplugins: []\nskills: []\nprompts: []\n",
-		"b/Tariboyfile.yaml":     "schema_version: 2\nextends: [../base]\nplugins: []\nskills: []\nprompts: []\n",
-		"child/Tariboyfile.yaml": "schema_version: 2\nextends: [../a, ../b]\nplugins: []\nskills: []\nprompts: []\n",
+		"base/Tariboyfile.yaml":  "schema_version: 2\ncapabilities: []\nskills: []\nprompts: []\n",
+		"a/Tariboyfile.yaml":     "schema_version: 2\nextends: [../base]\ncapabilities: []\nskills: []\nprompts: []\n",
+		"b/Tariboyfile.yaml":     "schema_version: 2\nextends: [../base]\ncapabilities: []\nskills: []\nprompts: []\n",
+		"child/Tariboyfile.yaml": "schema_version: 2\nextends: [../a, ../b]\ncapabilities: []\nskills: []\nprompts: []\n",
 	})
 	got, err := Layers(filepath.Join(root, "child"))
 	if err != nil {
@@ -51,10 +51,10 @@ func TestLayersOrdersParentsFirstAndVisitsSharedAncestorOnce(t *testing.T) {
 func TestLayersRejectsCyclesAndMissingParents(t *testing.T) {
 	root := t.TempDir()
 	writeTree(t, root, map[string]string{
-		"a/Tariboyfile.yaml":        "schema_version: 2\nextends: [../b]\nplugins: []\nskills: []\nprompts: []\n",
-		"b/Tariboyfile.yaml":        "schema_version: 2\nextends: [../a]\nplugins: []\nskills: []\nprompts: []\n",
-		"orphan/Tariboyfile.yaml":   "schema_version: 2\nextends: [../missing]\nplugins: []\nskills: []\nprompts: []\n",
-		"relative/Tariboyfile.yaml": "schema_version: 2\nextends: [a]\nplugins: []\nskills: []\nprompts: []\n",
+		"a/Tariboyfile.yaml":        "schema_version: 2\nextends: [../b]\ncapabilities: []\nskills: []\nprompts: []\n",
+		"b/Tariboyfile.yaml":        "schema_version: 2\nextends: [../a]\ncapabilities: []\nskills: []\nprompts: []\n",
+		"orphan/Tariboyfile.yaml":   "schema_version: 2\nextends: [../missing]\ncapabilities: []\nskills: []\nprompts: []\n",
+		"relative/Tariboyfile.yaml": "schema_version: 2\nextends: [a]\ncapabilities: []\nskills: []\nprompts: []\n",
 	})
 	for dir, want := range map[string]string{"a": "cycle", "orphan": "missing", "relative": "./, ../"} {
 		if _, err := Layers(filepath.Join(root, dir)); err == nil || !strings.Contains(err.Error(), want) {
@@ -68,7 +68,7 @@ func TestAssembleMergesLayersInOrder(t *testing.T) {
 	writeTree(t, root, map[string]string{
 		"parent/Tariboyfile.yaml": `schema_version: 2
 image_version: 1.0.0
-plugins: [{name: whoami}]
+capabilities: [{name: whoami}]
 skills: [{dir: ./skills/demo}, {dir: ./skills/keep}]
 prompts: [{file: ./instructions.md}, {runtime: identity}, {file: ./shared.md}]
 `,
@@ -80,7 +80,7 @@ prompts: [{file: ./instructions.md}, {runtime: identity}, {file: ./shared.md}]
 		"child/Tariboyfile.yaml": `schema_version: 2
 image_version: 2.0.0
 extends: [../parent]
-plugins: [{name: whoami}, {name: context}]
+capabilities: [{name: whoami}, {name: context}]
 skills: [{dir: ./skills/demo}]
 prompts: [{file: ./instructions.md}, {runtime: identity}, {file: ./copy.md}]
 `,
@@ -100,8 +100,8 @@ prompts: [{file: ./instructions.md}, {runtime: identity}, {file: ./copy.md}]
 	if got.ImageVersion != "2.0.0" || len(got.Extends) != 0 {
 		t.Fatalf("assembled header = %q %v", got.ImageVersion, got.Extends)
 	}
-	if want := []V2Plugin{{Name: "whoami"}, {Name: "context"}}; !reflect.DeepEqual(got.Plugins, want) {
-		t.Fatalf("plugins = %#v", got.Plugins)
+	if want := []V2Capability{{Name: "whoami"}, {Name: "context"}}; !reflect.DeepEqual(got.Capabilities, want) {
+		t.Fatalf("capabilities = %#v", got.Capabilities)
 	}
 	if want := []SkillEntry{{Dir: "./skills/keep"}, {Dir: "./skills/demo"}}; !reflect.DeepEqual(got.Skills, want) {
 		t.Fatalf("skills = %#v", got.Skills)
@@ -149,10 +149,10 @@ func TestAssembleReportsInheritedFileBlockingDirectory(t *testing.T) {
 func TestAssembleInstallsEachLayerLockInTheBuildDirectory(t *testing.T) {
 	root := t.TempDir()
 	writeTree(t, root, map[string]string{
-		"parent/Tariboyfile.yaml":     "schema_version: 2\nplugins: []\nskills: [{dir: ./.agents/skills/demo}]\nprompts: []\n",
+		"parent/Tariboyfile.yaml":     "schema_version: 2\ncapabilities: []\nskills: [{dir: ./.agents/skills/demo}]\nprompts: []\n",
 		"parent/skills-lock.json":     `{"version":1,"skills":{"demo":{"source":"./skills/demo","sourceType":"local"}}}`,
 		"parent/skills/demo/SKILL.md": skillMD("demo", "parent"),
-		"child/Tariboyfile.yaml":      "schema_version: 2\nextends: [../parent]\nplugins: []\nskills: [{dir: ./.agents/skills/demo}, {dir: ../outside}]\nprompts: []\n",
+		"child/Tariboyfile.yaml":      "schema_version: 2\nextends: [../parent]\ncapabilities: []\nskills: [{dir: ./.agents/skills/demo}, {dir: ../outside}]\nprompts: []\n",
 		"child/skills-lock.json":      `{"version":1,"skills":{"demo":{"source":"./skills/demo","sourceType":"local"}}}`,
 		"child/skills/demo/SKILL.md":  skillMD("demo", "child"),
 		"outside/SKILL.md":            skillMD("outside", "outside"),
@@ -190,10 +190,10 @@ func TestAssembleInstallsEachLayerLockInTheBuildDirectory(t *testing.T) {
 func TestAssembleDoesNotInheritRole(t *testing.T) {
 	root := t.TempDir()
 	writeTree(t, root, map[string]string{
-		"parent/Tariboyfile.yaml": "schema_version: 2\nplugins: []\nskills: []\nprompts: []\n",
+		"parent/Tariboyfile.yaml": "schema_version: 2\ncapabilities: []\nskills: []\nprompts: []\n",
 		"parent/ROLE.md":          "parent role",
-		"bare/Tariboyfile.yaml":   "schema_version: 2\nextends: [../parent]\nplugins: []\nskills: []\nprompts: []\n",
-		"own/Tariboyfile.yaml":    "schema_version: 2\nextends: [../parent]\nplugins: []\nskills: []\nprompts: []\n",
+		"bare/Tariboyfile.yaml":   "schema_version: 2\nextends: [../parent]\ncapabilities: []\nskills: []\nprompts: []\n",
+		"own/Tariboyfile.yaml":    "schema_version: 2\nextends: [../parent]\ncapabilities: []\nskills: []\nprompts: []\n",
 		"own/ROLE.md":             "child role",
 	})
 	dir, cleanup, err := Assemble(filepath.Join(root, "bare"), t.TempDir(), ResolveRoots{})

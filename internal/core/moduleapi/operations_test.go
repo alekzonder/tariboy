@@ -18,8 +18,8 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/events"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/operations"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -33,13 +33,13 @@ const (
 	opFailure = `{"failure":{"code":"broken","message":"bad build"}}`
 )
 
-func operationIdentity() plugins.Identity {
-	return plugins.Identity{Name: "builder", Protocol: 2, Bundled: true, Permissions: []string{modproto.PermOperationsWrite}}
+func operationIdentity() modulehost.Identity {
+	return modulehost.Identity{Name: "builder", Protocol: 2, Bundled: true, Permissions: []string{modproto.PermOperationsWrite}}
 }
 
 func TestOperationAuth(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	a := New(Config{Tokens: reg})
 	id := operationIdentity()
 	valid, _ := reg.Mint(id)
@@ -86,7 +86,7 @@ func newOperationServer(t *testing.T, emit func(events.Event)) *operationServer 
 	st := &operations.Store{DB: storetest.Open(t).DB, Dir: t.TempDir()}
 	runner := operations.NewRunner(t.Context(), st, emit, quiet())
 	t.Cleanup(runner.Shutdown)
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	tok, err := reg.Mint(operationIdentity())
 	if err != nil {
 		t.Fatal(err)
@@ -122,7 +122,7 @@ func (s *operationServer) request(t *testing.T, path, body string, chunked bool)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set("X-Plugin-Token", s.token)
+	req.Header.Set("X-Module-Token", s.token)
 	if chunked {
 		req.ContentLength = -1
 	}
@@ -367,7 +367,7 @@ func TestOperationBeforeStart(t *testing.T) {
 			req := httptest.NewRequest("POST", opPath, reader)
 			ctx, cancel := context.WithCancel(req.Context())
 			defer cancel()
-			req.Header.Set("X-Plugin-Token", s.token)
+			req.Header.Set("X-Module-Token", s.token)
 			rr := httptest.NewRecorder()
 			done := make(chan struct{})
 			go func() { defer close(done); s.ServeHTTP(rr, req.WithContext(ctx)) }()
@@ -435,7 +435,7 @@ func TestOperationLeaseLoss(t *testing.T) {
 				go func() {
 					defer close(done)
 					req := httptest.NewRequest("POST", opPath, strings.NewReader(opCreate))
-					req.Header.Set("X-Plugin-Token", s.token)
+					req.Header.Set("X-Module-Token", s.token)
 					s.ServeHTTP(w, req)
 				}()
 				select {
@@ -499,7 +499,7 @@ func (s *operationServer) rawPost(t *testing.T, path, body string, n int) net.Co
 	if err := c.SetDeadline(time.Now().Add(12 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	_, err = fmt.Fprintf(c, "POST %s HTTP/1.1\r\nHost: core\r\nX-Plugin-Token: %s\r\nContent-Length: %d\r\nExpect: 100-continue\r\n\r\n", path, s.token, n)
+	_, err = fmt.Fprintf(c, "POST %s HTTP/1.1\r\nHost: core\r\nX-Module-Token: %s\r\nContent-Length: %d\r\nExpect: 100-continue\r\n\r\n", path, s.token, n)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -760,14 +760,14 @@ func (w *operationDeadlineWriter) SetWriteDeadline(d time.Time) error {
 
 func TestOperationEarlyDeadline(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	a := New(Config{Tokens: reg})
 	valid, _ := reg.Mint(operationIdentity())
 	forbidden, _ := reg.Mint(module(modproto.PermOperationsWrite))
 	for _, path := range []string{opPath, opPath + "/1/log", opPath + "/1/finish"} {
 		for status, tok := range map[int]string{401: "", 403: forbidden, 503: valid} {
 			req := httptest.NewRequest("POST", path, nil)
-			req.Header.Set("X-Plugin-Token", tok)
+			req.Header.Set("X-Module-Token", tok)
 			w := &operationDeadlineWriter{ResponseRecorder: httptest.NewRecorder()}
 			before := time.Now()
 			a.ServeHTTP(w, req)

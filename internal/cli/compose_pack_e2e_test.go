@@ -78,7 +78,7 @@ func writePackProject(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	files := map[string]string{
-		"img/Tariboyfile.yaml":                 "schema_version: 2\nplugins: []\nskills: [{dir: ./skills/pack-skill}]\nprompts: []\n",
+		"img/Tariboyfile.yaml":                 "schema_version: 2\ncapabilities: []\nskills: [{dir: ./skills/pack-skill}]\nprompts: []\n",
 		"img/skills/pack-skill/SKILL.md":       "---\nname: pack-skill\ndescription: Use for compose pack tests.\n---\n",
 		"img/skills/pack-skill/scripts/run.sh": "#!/bin/sh\nexit 0\n",
 		"wf/Workflowfile.yaml":                 packWorkflowFile,

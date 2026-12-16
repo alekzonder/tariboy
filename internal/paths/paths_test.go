@@ -147,7 +147,7 @@ func TestEnsureBase(t *testing.T) {
 		base,
 		p.AgentsDir(),
 		p.ImagesDir(),
-		p.PluginsDir(),
+		p.ModulesDir(),
 		p.ImageSourcesDir(),
 		p.WorkflowsDir(),
 	} {

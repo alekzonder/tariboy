@@ -19,7 +19,7 @@ import (
 const (
 	agentBuilt      = `{"ok":true,"result":{"name":"demo","tag":"1.0.0","tags":["1.0.0","latest"],"digest":"abc","layers":0}}`
 	callbackDone    = `{"ok":true,"result":{"completed":true}}`
-	callbackRefused = `{"ok":false,"error":{"code":"build_failed","message":"bad plugin","details":{"id":9007199254740993}}}`
+	callbackRefused = `{"ok":false,"error":{"code":"build_failed","message":"bad module","details":{"id":9007199254740993}}}`
 )
 
 func storeCallbackClient(t *testing.T, path, body string, reply http.HandlerFunc) *Client {
@@ -104,7 +104,7 @@ func TestStoreCallbackRefusal(t *testing.T) {
 	err := c.BuildAutoImage(t.Context(), "team/demo")
 	var refusal *modproto.ServiceError
 	if !errors.As(err, &refusal) || errors.Is(err, ErrStoreCallbackUnknown) ||
-		refusal.Status != 409 || refusal.Code != "build_failed" || refusal.Msg != "bad plugin" ||
+		refusal.Status != 409 || refusal.Code != "build_failed" || refusal.Msg != "bad module" ||
 		refusal.Data["id"] != json.Number("9007199254740993") {
 		t.Fatalf("wrong service error %#v", err)
 	}

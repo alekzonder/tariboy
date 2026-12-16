@@ -35,7 +35,7 @@ func TestAgentImageBuildTool(t *testing.T) {
 		{"default", body, "src/demo", "", []string{"1.0.0", "latest"}, nil},
 		{"at limit", strings.Repeat(" ", 1<<20-len(body)) + body, "src/demo", "", []string{"latest"}, nil},
 		{"explicit", `{"name":"demo","tag":"stable","path":"/src/demo"}`, "/src/demo", "stable", []string{"stable"}, nil},
-		{"refused", body, "src/demo", "", nil, &modproto.ServiceError{Status: 400, Code: "build_failed", Msg: "plugin missing", Data: map[string]any{"plugin": "demo"}}},
+		{"refused", body, "src/demo", "", nil, &modproto.ServiceError{Status: 400, Code: "build_failed", Msg: "module missing", Data: map[string]any{"module": "demo"}}},
 		{"lost reply", body, "src/demo", "", nil, modkit.ErrStoreCallbackUnknown},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

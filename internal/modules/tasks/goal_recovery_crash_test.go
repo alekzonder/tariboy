@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/alekzonder/tariboy/sdk/modkit"
@@ -105,7 +105,7 @@ func crashGoalRuntime(t *testing.T, phase string) {
 		}
 		return ctx.Err()
 	}
-	r := h.recoveryRuntime(plugins.EmbeddedEnv{Socket: os.Getenv("GOAL_CORE"), Token: os.Getenv("GOAL_TOKEN")})
+	r := h.recoveryRuntime(modulehost.EmbeddedEnv{Socket: os.Getenv("GOAL_CORE"), Token: os.Getenv("GOAL_TOKEN")})
 	r.iterationEvents.setLifetime(t.Context())
 	p := r.iterationEvents
 	switch phase {

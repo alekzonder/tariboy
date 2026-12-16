@@ -28,7 +28,7 @@ func TestProvisionUnpackFailureLeavesNoImageDir(t *testing.T) {
 	}
 
 	l := New(filepath.Join(base, "agents"), "smoke")
-	a := agent.Agent{Name: "smoke", ImageRef: "basic:latest", Plugins: []string{"loop"}}
+	a := agent.Agent{Name: "smoke", ImageRef: "basic:latest", Capabilities: []string{"loop"}}
 	if err := Provision(l, a, imgStore, ref); err == nil {
 		t.Fatal("Provision from a broken archive succeeded")
 	}
@@ -52,7 +52,7 @@ func TestProvisionAgainLeavesNoStaleImageFiles(t *testing.T) {
 	buildImage(t, imgStore, "basic")
 	ref := image.Ref{Name: "basic", Tag: "latest"}
 	l := New(filepath.Join(base, "agents"), "smoke")
-	a := agent.Agent{Name: "smoke", ImageRef: "basic:latest", Plugins: []string{"loop"}}
+	a := agent.Agent{Name: "smoke", ImageRef: "basic:latest", Capabilities: []string{"loop"}}
 	if err := Provision(l, a, imgStore, ref); err != nil {
 		t.Fatal(err)
 	}

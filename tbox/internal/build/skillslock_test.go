@@ -47,7 +47,7 @@ type v2Env struct {
 	opts  Options
 }
 
-func newV2Env(t *testing.T, plugins string) v2Env {
+func newV2Env(t *testing.T, capabilities string) v2Env {
 	t.Helper()
 	repo := newRemote(t)
 	write(t, filepath.Join(repo, "skills/a/SKILL.md"), skillBody("a", "remote a"))
@@ -57,7 +57,7 @@ func newV2Env(t *testing.T, plugins string) v2Env {
 	home := paths.Home(t.TempDir())
 	root := filepath.Join(home.StoresDir(), "acme")
 	img := filepath.Join(root, "images", "img")
-	write(t, filepath.Join(img, "Tariboyfile.yaml"), fmt.Sprintf(v2Image, plugins))
+	write(t, filepath.Join(img, "Tariboyfile.yaml"), fmt.Sprintf(v2Image, capabilities))
 	write(t, filepath.Join(img, "own.md"), "own prompt\n")
 	write(t, filepath.Join(root, "skills/b/SKILL.md"), skillBody("b", "image b"))
 	write(t, filepath.Join(root, "store-skills/b/SKILL.md"), skillBody("b", "store b"))
@@ -215,13 +215,13 @@ func TestV2SkillsLockUpdateFollowsDefaultBranch(t *testing.T) {
 	}
 }
 
-func TestV2SkillsLockPluginsWarning(t *testing.T) {
-	env := newV2Env(t, "plugins:\n  - name: mail")
+func TestV2SkillsLockCapabilitiesWarning(t *testing.T) {
+	env := newV2Env(t, "capabilities:\n  - name: mail")
 	res, err := Build(env.opts)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(res.Warnings, "image declares plugins; skills that need the tariboy daemon will not work here") {
+	if !slices.Contains(res.Warnings, "image declares capabilities; skills that need the tariboy daemon will not work here") {
 		t.Fatalf("warnings %q", res.Warnings)
 	}
 	if res, err = Build(env.opts); err != nil || res.Built || len(res.Warnings) != 2 {
@@ -238,13 +238,13 @@ func TestV2SkillMissingEverywhereFailsNamingIt(t *testing.T) {
 	}
 }
 
-func TestV2PluginsPathFailsNamingEntry(t *testing.T) {
-	dir := source(t, "schema_version: 2\nskills:\n  - dir: $PLUGINS/mail/skills/mail\n")
-	if _, err := Build(opts(dir, imgstore.Store{Dir: t.TempDir()})); err == nil || !strings.Contains(err.Error(), "$PLUGINS/mail/skills/mail") {
+func TestV2ModulesPathFailsNamingEntry(t *testing.T) {
+	dir := source(t, "schema_version: 2\nskills:\n  - dir: $MODULES/mail/skills/mail\n")
+	if _, err := Build(opts(dir, imgstore.Store{Dir: t.TempDir()})); err == nil || !strings.Contains(err.Error(), "$MODULES/mail/skills/mail") {
 		t.Fatalf("err %v", err)
 	}
-	dir = source(t, "schema_version: 2\nprompts:\n  - file: $PLUGINS/mail/p.md\n")
-	if _, err := Build(opts(dir, imgstore.Store{Dir: t.TempDir()})); err == nil || !strings.Contains(err.Error(), "$PLUGINS/mail/p.md") {
+	dir = source(t, "schema_version: 2\nprompts:\n  - file: $MODULES/mail/p.md\n")
+	if _, err := Build(opts(dir, imgstore.Store{Dir: t.TempDir()})); err == nil || !strings.Contains(err.Error(), "$MODULES/mail/p.md") {
 		t.Fatalf("err %v", err)
 	}
 }

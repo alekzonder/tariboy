@@ -53,7 +53,7 @@ type metadata struct {
 	Ref             string   `json:"ref"`
 	Digest          string   `json:"digest"`
 	ProducerVersion string   `json:"producer_version"`
-	Plugins         []string `json:"plugins"`
+	Capabilities    []string `json:"capabilities"`
 }
 
 // Export writes img as an image-artifact envelope the way
@@ -66,11 +66,11 @@ func Export(w io.Writer, img archive.Image, ref imgstore.Ref, producerVersion st
 		return err
 	}
 	sum := sha256.Sum256(body.Bytes())
-	plugins := make([]string, 0, len(img.Manifest.Plugins))
-	for _, p := range img.Manifest.Plugins {
-		plugins = append(plugins, p.Name)
+	capabilities := make([]string, 0, len(img.Manifest.Capabilities))
+	for _, p := range img.Manifest.Capabilities {
+		capabilities = append(capabilities, p.Name)
 	}
-	meta, err := json.Marshal(metadata{Ref: ref.String(), Digest: archive.TariboyDigest(img, body.Bytes()), ProducerVersion: producerVersion, Plugins: plugins})
+	meta, err := json.Marshal(metadata{Ref: ref.String(), Digest: archive.TariboyDigest(img, body.Bytes()), ProducerVersion: producerVersion, Capabilities: capabilities})
 	if err != nil {
 		return err
 	}
@@ -131,13 +131,13 @@ func Import(r io.Reader) (archive.Image, imgstore.Ref, error) {
 	if archive.TariboyDigest(img, body) != meta.Digest {
 		return archive.Image{}, imgstore.Ref{}, errors.New("image portable: image digest mismatch")
 	}
-	if !samePlugins(img.Manifest.Plugins, meta.Plugins) {
-		return archive.Image{}, imgstore.Ref{}, errors.New("image portable: plugin metadata mismatch")
+	if !sameCapabilities(img.Manifest.Capabilities, meta.Capabilities) {
+		return archive.Image{}, imgstore.Ref{}, errors.New("image portable: capability metadata mismatch")
 	}
 	return img, ref, nil
 }
 
-func samePlugins(have []archive.Plugin, want []string) bool {
+func sameCapabilities(have []archive.Capability, want []string) bool {
 	names := make([]string, 0, len(have))
 	for _, p := range have {
 		names = append(names, p.Name)
@@ -155,7 +155,7 @@ func checkEnvelope(m envelope) (metadata, error) {
 	if errors.Is(err, errTrailing) {
 		return metadata{}, errors.New("image portable: invalid metadata")
 	}
-	if err != nil || meta.Ref == "" || meta.Digest == "" || meta.ProducerVersion == "" || meta.Plugins == nil {
+	if err != nil || meta.Ref == "" || meta.Digest == "" || meta.ProducerVersion == "" || meta.Capabilities == nil {
 		return metadata{}, errors.New("image portable: incomplete metadata")
 	}
 	return meta, nil

@@ -41,7 +41,7 @@ const (
 	tasksInstallation = "TARIBOY_TASKS_INSTALLATION_ID"
 	tasksBase         = "TARIBOY_TASKS_BASE_DIR"
 	tasksWorkflows    = "TARIBOY_TASKS_WORKFLOWS_DIR"
-	storesDir         = "TARIBOY_STORES_PLUGINS_DIR"
+	storesDir         = "TARIBOY_STORES_MODULES_DIR"
 )
 
 // PrivateEnv identifies settings that only the selected provider may inherit.
@@ -104,7 +104,7 @@ func Compose() Provider {
 }
 
 func Telegram(version string) Provider {
-	return Provider{Name: "telegram", Exec: "tariboy-plugin-telegram", Declaration: string(telegramproto.ManifestJSON(version))}
+	return Provider{Name: "telegram", Exec: "tariboy-module-telegram", Declaration: string(telegramproto.ManifestJSON(version))}
 }
 
 func Providers(version, dir string, config TaskConfig) []Provider {

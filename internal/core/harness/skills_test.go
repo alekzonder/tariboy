@@ -34,7 +34,7 @@ func bridgeFiles(bridge SkillBridge) map[string][]byte {
 	return out
 }
 
-func TestClaudeSkillBridgeUsesLocalPluginDirectory(t *testing.T) {
+func TestClaudeSkillBridgeUsesLocalModuleDirectory(t *testing.T) {
 	request := skillBridgeRequest("claude")
 	bridge, err := claude{}.SkillBridge(request)
 	if err != nil {
@@ -56,7 +56,7 @@ func TestClaudeSkillBridgeUsesLocalPluginDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	if manifest.Name != "tariboy-image-reviewer-01234567" || manifest.Version != "0.0.0" || manifest.Description == "" {
-		t.Fatalf("Claude plugin manifest = %#v", manifest)
+		t.Fatalf("Claude module manifest = %#v", manifest)
 	}
 }
 
@@ -267,7 +267,7 @@ func TestSkillBridgeGeneratedNamesAreBoundedAndKeepDigest(t *testing.T) {
 	}
 	name := manifest["name"].(string)
 	if len(name) > 64 || !strings.HasSuffix(name, "-01234567") {
-		t.Fatalf("generated plugin name = %q", name)
+		t.Fatalf("generated module name = %q", name)
 	}
 }
 

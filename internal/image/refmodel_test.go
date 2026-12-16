@@ -22,7 +22,7 @@ func versionedSource(t *testing.T, imageVersion, body string) *imagefile.V2 {
 		SchemaVersion: 2,
 		ImageVersion:  imageVersion,
 		Dir:           dir,
-		Plugins:       []imagefile.V2Plugin{},
+		Capabilities:  []imagefile.V2Capability{},
 		Prompts:       []imagefile.PromptEntry{{File: "./PROMPT.md"}},
 	}
 }

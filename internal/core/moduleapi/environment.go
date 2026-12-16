@@ -13,7 +13,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/api"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -23,7 +23,7 @@ func badEnvironment(w http.ResponseWriter) {
 
 // Check the original cancellation signals synchronously. A watcher can
 // still be waiting to run when the request body or the response is ready.
-func (a *API) environmentAvailable(ctx context.Context, id plugins.Identity) bool {
+func (a *API) environmentAvailable(ctx context.Context, id modulehost.Identity) bool {
 	select {
 	case <-id.Lifetime():
 	case <-a.operationsStopped:
@@ -34,7 +34,7 @@ func (a *API) environmentAvailable(ctx context.Context, id plugins.Identity) boo
 	return false
 }
 
-func environmentUnavailable(w http.ResponseWriter, id plugins.Identity) {
+func environmentUnavailable(w http.ResponseWriter, id modulehost.Identity) {
 	select {
 	case <-id.Lifetime():
 		api.WriteErr(w, http.StatusUnauthorized, "unauthorized", "invalid module token")
@@ -43,7 +43,7 @@ func environmentUnavailable(w http.ResponseWriter, id plugins.Identity) {
 	}
 }
 
-func (a *API) postEnvironment(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) postEnvironment(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	if !id.Bundled {
 		api.WriteErr(w, http.StatusForbidden, "forbidden", "script environments require a bundled module")
 		return

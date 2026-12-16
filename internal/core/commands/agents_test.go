@@ -141,7 +141,7 @@ func TestAgentRunAndPs(t *testing.T) {
 	if res.(AgentRunResult).Name != "smoke" {
 		t.Fatalf("run result: %v", res)
 	}
-	if fc.ran.Env["A"] != "1" || len(fc.ran.Plugins) != 2 {
+	if fc.ran.Env["A"] != "1" || len(fc.ran.Capabilities) != 2 {
 		t.Fatalf("spec not parsed: %+v", fc.ran)
 	}
 	// seed for ps
@@ -196,9 +196,9 @@ func TestAgentRunMapsCompleteConfiguration(t *testing.T) {
 	want := dispatch.RunSpec{
 		ImageRef: "basic:latest", Name: "clone", Cwd: cwd,
 		Harness: "codex", Model: "gpt-5", Effort: "high", Interactive: true,
-		Env:       map[string]string{"CSV": "a,b", "EQ": "a=b", "LINES": "one\ntwo"},
-		Plugins:   []string{"context", "custom"},
-		IntervalS: 12, TimeoutS: 34, HardTimeoutS: 56,
+		Env:          map[string]string{"CSV": "a,b", "EQ": "a=b", "LINES": "one\ntwo"},
+		Capabilities: []string{"context", "custom"},
+		IntervalS:    12, TimeoutS: 34, HardTimeoutS: 56,
 		OnTimeout: "stop", OnError: "restart", MaxIdleIterations: 7, AIStallTimeoutS: 420,
 		UserPrompt:    "keep commas, equals=a=b, and\nnewlines",
 		MessagesBatch: 8, MessagesMaxQueue: 900,
@@ -464,9 +464,9 @@ func TestAgentRunRejectsInvalidCompleteConfiguration(t *testing.T) {
 		{name: "error policy", key: "on_error", value: "continue", code: "bad_on_error"},
 		{name: "color", key: "color", value: "#12345g", code: "bad_color"},
 		{name: "environment value", key: "env", value: map[string]any{"COUNT": float64(3)}, code: "bad_env"},
-		{name: "capability value", key: "capabilities", value: []any{"context", float64(3)}, code: "bad_plugins"},
-		{name: "obsolete override", key: "plugins", value: []any{"context"}, code: "invalid_param"},
-		{name: "ambiguous override", key: "plugins", value: nil, extra: registry.Params{"capabilities": "context"}, code: "invalid_param"},
+		{name: "capability value", key: "capabilities", value: []any{"context", float64(3)}, code: "bad_capabilities"},
+		{name: "unknown override", key: "requirements", value: []any{"context"}, code: "invalid_param"},
+		{name: "ambiguous override", key: "requirements", value: nil, extra: registry.Params{"capabilities": "context"}, code: "invalid_param"},
 		{name: "ambiguous timeout", key: "timeout", value: "1m", extra: registry.Params{"timeout_s": float64(60)}, code: "ambiguous_timeout"},
 	}
 

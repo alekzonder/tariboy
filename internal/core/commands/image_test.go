@@ -25,8 +25,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/imageartifact"
 	"github.com/alekzonder/tariboy/internal/core/imageprovenance"
 	"github.com/alekzonder/tariboy/internal/core/loop"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/operations"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/image"
@@ -55,25 +55,25 @@ func testOperations(t *testing.T, db *sql.DB, base string) *operations.Runner {
 	return runner
 }
 
-func installDisabledPlugin(t *testing.T, c *dispatch.Ctx, name string) {
+func installDisabledModule(t *testing.T, c *dispatch.Ctx, name string) {
 	t.Helper()
 	version := "1.0.0"
-	dir := filepath.Join(c.BaseDir, "plugins", name, version)
+	dir := filepath.Join(c.BaseDir, "modules", name, version)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	manifest := `{"name":"` + name + `","version":"` + version + `","protocol_version":1,"types":["tool"],"exec":"run.sh","channels":{"publish":[],"subscribe":[]}}`
-	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "module.json"), []byte(manifest), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "run.sh"), []byte("#!/bin/sh\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(c.BaseDir, "plugins", name, "active-version"), []byte(version+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(c.BaseDir, "modules", name, "active-version"), []byte(version+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	store := plugins.NewStore(c.Store, time.Now)
-	if err := store.Upsert(plugins.Record{Name: name, Version: version, ProtocolVersion: 1, Types: []string{"tool"}, Exec: "run.sh", Enabled: false}); err != nil {
+	store := modulehost.NewStore(c.Store, time.Now)
+	if err := store.Upsert(modulehost.Record{Name: name, Version: version, ProtocolVersion: 1, Types: []string{"tool"}, Exec: "run.sh", Enabled: false}); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.SetActiveVersion(name, version); err != nil {
@@ -215,7 +215,7 @@ func TestImageBuildV2RequiresNameAndDefaultsTag(t *testing.T) {
 	t.Parallel()
 	c := localCtx(t)
 	src := t.TempDir()
-	if err := os.WriteFile(filepath.Join(src, "Tariboyfile.yaml"), []byte("schema_version: 2\nplugins: []\nprompts: []\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(src, "Tariboyfile.yaml"), []byte("schema_version: 2\ncapabilities: []\nprompts: []\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := cmdHandler(t, "image.build")(c, registry.Params{"path": src}); err == nil {
@@ -293,7 +293,7 @@ func TestImageBuildV2PackagesSiblingSkill(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(skill, "SKILL.md"), body, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(source, "Tariboyfile.yaml"), []byte("schema_version: 2\nplugins: []\nskills:\n  - dir: ../../skills/review\nprompts: []\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(source, "Tariboyfile.yaml"), []byte("schema_version: 2\ncapabilities: []\nskills:\n  - dir: ../../skills/review\nprompts: []\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	params := registry.Params{"name": "reviewer", "tag": "v1", "path": source}
@@ -1067,7 +1067,7 @@ func TestImageValidateV2ResolvesPromptFilesWithoutWritingArtifact(t *testing.T) 
 	t.Parallel()
 	c := localCtx(t)
 	source := t.TempDir()
-	if err := os.WriteFile(filepath.Join(source, "Tariboyfile.yaml"), []byte("schema_version: 2\nplugins: []\nprompts:\n  - file: ./missing.md\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(source, "Tariboyfile.yaml"), []byte("schema_version: 2\ncapabilities: []\nprompts:\n  - file: ./missing.md\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	got, err := cmdHandler(t, "image.validate")(c, registry.Params{"path": source, "name": "missing-layer"})
@@ -1088,7 +1088,7 @@ func TestImageValidateChecksTargetRefAndAllowsExistingTag(t *testing.T) {
 	t.Parallel()
 	c := localCtx(t)
 	source := t.TempDir()
-	if err := os.WriteFile(filepath.Join(source, "Tariboyfile.yaml"), []byte("schema_version: 2\nplugins: []\nprompts: []\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(source, "Tariboyfile.yaml"), []byte("schema_version: 2\ncapabilities: []\nprompts: []\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	invalid, err := cmdHandler(t, "image.validate")(c, registry.Params{"path": source, "name": "bad/name", "tag": "latest"})
@@ -1117,7 +1117,7 @@ func TestImageValidateV2ReturnsOrderedResolvedTemplate(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(source, "role.md"), []byte("review carefully"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	yaml := "schema_version: 2\nplugins: []\nprompts:\n  - runtime: one-shot\n  - file: ./role.md\n  - runtime: user-prompt\n"
+	yaml := "schema_version: 2\ncapabilities: []\nprompts:\n  - runtime: one-shot\n  - file: ./role.md\n  - runtime: user-prompt\n"
 	if err := os.WriteFile(filepath.Join(source, "Tariboyfile.yaml"), []byte(yaml), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -1136,8 +1136,8 @@ func TestImageValidateV2ReturnsOrderedResolvedTemplate(t *testing.T) {
 	if template.Entries[0].Runtime != "one-shot" || template.Entries[1].Source != "./role.md" || template.Entries[1].Category != "source" || template.Entries[1].Size != int64(len("review carefully")) || template.Entries[1].SHA256 == "" || template.Entries[2].Runtime != "user-prompt" {
 		t.Fatalf("entries = %#v", template.Entries)
 	}
-	if plugins := result.Plugins; plugins == nil || len(plugins) != 0 {
-		t.Fatalf("plugins = %#v", result.Plugins)
+	if capabilities := result.Capabilities; capabilities == nil || len(capabilities) != 0 {
+		t.Fatalf("capabilities = %#v", result.Capabilities)
 	}
 	images, err := imageStore(c).List()
 	if err != nil || len(images) != 0 {
@@ -1162,7 +1162,7 @@ func TestImageValidateV2ReturnsSkillMetadataAndDuplicateWarnings(t *testing.T) {
 	}
 	writeSkill(filepath.Join(source, "skills", "code-review"))
 	writeSkill(filepath.Join(source, ".agents", "skills", "code-review"))
-	yaml := "schema_version: 2\nplugins: []\nskills:\n  - dir: ./skills/code-review\nprompts: []\n"
+	yaml := "schema_version: 2\ncapabilities: []\nskills:\n  - dir: ./skills/code-review\nprompts: []\n"
 	if err := os.WriteFile(filepath.Join(source, "Tariboyfile.yaml"), []byte(yaml), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -1344,7 +1344,7 @@ func TestImageBuildDuringIterationPreservesActiveAndAdvancesNext(t *testing.T) {
 			ref := image.Ref{Name: "reviewer", Tag: "latest"}
 			build := func(version, prompt string) image.Manifest {
 				t.Helper()
-				if err := os.WriteFile(filepath.Join(src, "Tariboyfile.yaml"), []byte("schema_version: 2\nimage_version: "+version+"\nplugins:\n  - name: whoami\nskills:\n  - dir: ./whoami\nprompts:\n  - runtime: identity\n  - file: ./prompt.md\n"), 0o600); err != nil {
+				if err := os.WriteFile(filepath.Join(src, "Tariboyfile.yaml"), []byte("schema_version: 2\nimage_version: "+version+"\ncapabilities:\n  - name: whoami\nskills:\n  - dir: ./whoami\nprompts:\n  - runtime: identity\n  - file: ./prompt.md\n"), 0o600); err != nil {
 					t.Fatal(err)
 				}
 				if err := os.WriteFile(filepath.Join(src, "prompt.md"), []byte(prompt), 0o600); err != nil {
@@ -1601,10 +1601,10 @@ func TestImageValidateAndBuildPathAssembleExtends(t *testing.T) {
 	c := localCtx(t)
 	root := t.TempDir()
 	for rel, body := range map[string]string{
-		"parent/Tariboyfile.yaml":     "schema_version: 2\nplugins: []\nskills: [{dir: ./skills/demo}]\nprompts: [{file: ./role.md}]\n",
+		"parent/Tariboyfile.yaml":     "schema_version: 2\ncapabilities: []\nskills: [{dir: ./skills/demo}]\nprompts: [{file: ./role.md}]\n",
 		"parent/role.md":              "parent role",
 		"parent/skills/demo/SKILL.md": "---\nname: demo\ndescription: demo\n---\nbody\n",
-		"child/Tariboyfile.yaml":      "schema_version: 2\nextends: [../parent]\nplugins: []\nprompts: [{file: ./role.md}]\n",
+		"child/Tariboyfile.yaml":      "schema_version: 2\nextends: [../parent]\ncapabilities: []\nprompts: [{file: ./role.md}]\n",
 		"child/role.md":               "child role",
 	} {
 		path := filepath.Join(root, filepath.FromSlash(rel))

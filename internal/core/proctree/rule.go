@@ -31,7 +31,7 @@ func AgentCommand(procs []Proc, harnessPID int, hookCommands []string) bool {
 // excluded holds every exclusion of the rule. A direct child of the harness is
 // excluded when:
 //   - it is not a shell (bash, sh, zsh, dash, fish): MCP servers such as node,
-//     npx, uvx, python or the tariboy binary, and harness plugins;
+//     npx, uvx, python or the tariboy binary, and harness modules;
 //   - it is a shell whose -c script is an instant mail hook command the daemon
 //     wrote for this harness, or starts with one followed by a space.
 //

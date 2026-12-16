@@ -170,7 +170,7 @@ func TestCompatMarkedArchive(t *testing.T) {
 	if committed.Manifest.ID != img.Manifest.ID {
 		t.Fatalf("committed id = %s, fresh build = %s; run go test ./internal/archive -update-compat", committed.Manifest.ID, img.Manifest.ID)
 	}
-	if len(img.Manifest.Plugins) != 0 || len(img.Manifest.Skills) != 1 {
+	if len(img.Manifest.Capabilities) != 0 || len(img.Manifest.Skills) != 1 {
 		t.Fatalf("manifest = %+v", img.Manifest)
 	}
 	var layers []string
@@ -269,7 +269,7 @@ func TestReadRejects(t *testing.T) {
 }
 
 // TestReadAcceptsTariboyExtras reads an archive the way tariboy exports it:
-// with plugins and runtime template entries.
+// with capabilities and runtime template entries.
 func TestReadAcceptsTariboyExtras(t *testing.T) {
 	img := buildDir(t, filepath.Join(compatDir, "v2-basic"), "compat-basic", buildTime)
 	entries := append([]TemplateEntry{{Kind: "runtime", Runtime: "user-prompt"}}, img.Template.Entries...)
@@ -283,7 +283,7 @@ func TestReadAcceptsTariboyExtras(t *testing.T) {
 		t.Fatal(err)
 	}
 	man := img.Manifest
-	man.Plugins = []Plugin{{Name: "whoami"}}
+	man.Capabilities = []Capability{{Name: "whoami"}}
 	man.PromptTemplateSHA256 = hash
 	man.ID = ""
 	members := append([]Member(nil), img.Members...)
@@ -301,7 +301,7 @@ func TestReadAcceptsTariboyExtras(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Manifest.Plugins) != 1 || got.Template.Entries[0].Kind != "runtime" {
+	if len(got.Manifest.Capabilities) != 1 || got.Template.Entries[0].Kind != "runtime" {
 		t.Fatalf("image = %+v", got)
 	}
 }

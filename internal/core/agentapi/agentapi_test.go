@@ -32,11 +32,11 @@ func decode(t *testing.T, body []byte) (bool, map[string]any) {
 	return true, env.Result
 }
 
-func TestPluginGatingReadsCurrentImageCapabilities(t *testing.T) {
-	plugins := []string{}
+func TestCapabilityGatingReadsCurrentImageCapabilities(t *testing.T) {
+	capabilities := []string{}
 	server := NewServer(Deps{
-		CurrentPlugins: func() []string { return plugins },
-		SetStatus:      func(string) (map[string]any, error) { return map[string]any{"ok": true}, nil },
+		CurrentCapabilities: func() []string { return capabilities },
+		SetStatus:           func(string) (map[string]any, error) { return map[string]any{"ok": true}, nil },
 	})
 	handler := server.Handler()
 	request := func() int {
@@ -47,49 +47,49 @@ func TestPluginGatingReadsCurrentImageCapabilities(t *testing.T) {
 	if got := request(); got != http.StatusNotFound {
 		t.Fatalf("disabled status=%d", got)
 	}
-	plugins = []string{"status"}
+	capabilities = []string{"status"}
 	if got := request(); got != http.StatusOK {
 		t.Fatalf("enabled status=%d", got)
 	}
 }
 
-func TestExplicitCorePluginsGateTheirCompleteRouteSurface(t *testing.T) {
-	plugins := []string{}
+func TestExplicitCoreCapabilitiesGateTheirCompleteRouteSurface(t *testing.T) {
+	capabilities := []string{}
 	doneCalls := 0
 	server := NewServer(Deps{
-		CurrentPlugins:   func() []string { return plugins },
-		CurrentIteration: func() string { return "iter-1" },
-		SetDone:          func(string, bool) error { doneCalls++; return nil },
+		CurrentCapabilities: func() []string { return capabilities },
+		CurrentIteration:    func() string { return "iter-1" },
+		SetDone:             func(string, bool) error { doneCalls++; return nil },
 	})
 	handler := server.Handler()
 	tests := []struct {
-		plugin string
-		method string
-		path   string
+		capability string
+		method     string
+		path       string
 	}{
-		{plugin: "whoami", method: http.MethodGet, path: "/tools/whoami"},
-		{plugin: "loop", method: http.MethodPost, path: "/tools/loop/done"},
-		{plugin: "loop", method: http.MethodPost, path: "/tools/loop/complete"},
-		{plugin: "loop", method: http.MethodPost, path: "/tools/loop/control"},
-		{plugin: "mail", method: http.MethodPost, path: "/tools/mail/inbox"},
-		{plugin: "mail", method: http.MethodPost, path: "/tools/mail/send"},
-		{plugin: "mail", method: http.MethodPost, path: "/tools/mail/reply"},
+		{capability: "whoami", method: http.MethodGet, path: "/tools/whoami"},
+		{capability: "loop", method: http.MethodPost, path: "/tools/loop/done"},
+		{capability: "loop", method: http.MethodPost, path: "/tools/loop/complete"},
+		{capability: "loop", method: http.MethodPost, path: "/tools/loop/control"},
+		{capability: "mail", method: http.MethodPost, path: "/tools/mail/inbox"},
+		{capability: "mail", method: http.MethodPost, path: "/tools/mail/send"},
+		{capability: "mail", method: http.MethodPost, path: "/tools/mail/reply"},
 	}
 
 	for _, tc := range tests {
-		t.Run(tc.plugin+" "+tc.path, func(t *testing.T) {
+		t.Run(tc.capability+" "+tc.path, func(t *testing.T) {
 			beforeDone := doneCalls
 			rr := httptest.NewRecorder()
 			handler.ServeHTTP(rr, httptest.NewRequest(tc.method, tc.path, bytes.NewBufferString(`{}`)))
 			ok, body := decode(t, rr.Body.Bytes())
-			if rr.Code != http.StatusNotFound || ok || body["code"] != "plugin_disabled" {
+			if rr.Code != http.StatusNotFound || ok || body["code"] != "capability_disabled" {
 				t.Fatalf("disabled route response=%d %v", rr.Code, body)
 			}
 			if doneCalls != beforeDone {
 				t.Fatalf("disabled route reached SetDone: calls %d -> %d", beforeDone, doneCalls)
 			}
 
-			plugins = []string{tc.plugin}
+			capabilities = []string{tc.capability}
 			rr = httptest.NewRecorder()
 			handler.ServeHTTP(rr, httptest.NewRequest(tc.method, tc.path, bytes.NewBufferString(`{}`)))
 			if rr.Code == http.StatusNotFound {
@@ -98,18 +98,18 @@ func TestExplicitCorePluginsGateTheirCompleteRouteSurface(t *testing.T) {
 			if (tc.path == "/tools/loop/done" || tc.path == "/tools/loop/complete") && doneCalls != beforeDone+1 {
 				t.Fatalf("enabled loop completion did not reach SetDone: calls %d -> %d", beforeDone, doneCalls)
 			}
-			plugins = nil
+			capabilities = nil
 		})
 	}
 }
 
-func newTestServer(t *testing.T, plugins []string) (*Server, *string, string) {
+func newTestServer(t *testing.T, capabilities []string) (*Server, *string, string) {
 	t.Helper()
 	ctxPath := filepath.Join(t.TempDir(), "CONTEXT.md")
 	current := "iter-1"
 	var doneSet string
 	s := NewServer(Deps{
-		Agent: "smoke", Cwd: "/w", ContextPath: ctxPath, Plugins: plugins,
+		Agent: "smoke", Cwd: "/w", ContextPath: ctxPath, Capabilities: capabilities,
 		CurrentIteration: func() string { return current },
 		SetDone:          func(id string, _ bool) error { doneSet = id; return nil },
 		Status:           func() (map[string]any, error) { return map[string]any{"state": "running"}, nil },
@@ -119,7 +119,7 @@ func newTestServer(t *testing.T, plugins []string) (*Server, *string, string) {
 
 func TestTaskCurrentRouteIsRemoved(t *testing.T) {
 	s := NewServer(Deps{Agent: "smoke", ContextPath: filepath.Join(t.TempDir(), "CONTEXT.md"),
-		Plugins: []string{"whoami", "loop", "messages", "current-task"}})
+		Capabilities: []string{"whoami", "loop", "messages", "current-task"}})
 	rr := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rr, httptest.NewRequest("POST", "/tools/task/current", bytes.NewBufferString(`{"id":"x"}`)))
 	if rr.Code != http.StatusNotFound {
@@ -138,7 +138,7 @@ func TestGoalSetIsAModuleRoute(t *testing.T) {
 	var got string
 	var hasGoal bool
 	server := NewServer(Deps{
-		Plugins: []string{"goal"},
+		Capabilities: []string{"goal"},
 		ModuleRoute: func(w http.ResponseWriter, r *http.Request, has func(string) bool) bool {
 			got, hasGoal = r.Method+" "+r.URL.Path, has("goal")
 			_, _ = io.WriteString(w, `{"ok":true,"result":{"module":true}}`)
@@ -156,7 +156,7 @@ func TestGoalSetIsAModuleRoute(t *testing.T) {
 func TestMailActionAcceptsMessagesAliasAndScrubsIdentity(t *testing.T) {
 	var gotAction string
 	var gotBody map[string]any
-	s := NewServer(Deps{Agent: "alice", Plugins: []string{"messages"},
+	s := NewServer(Deps{Agent: "alice", Capabilities: []string{"messages"},
 		MailAction: func(action string, body map[string]any) (any, error) {
 			gotAction, gotBody = action, body
 			return map[string]any{"letters": []any{}}, nil
@@ -176,7 +176,7 @@ func TestMailActionAcceptsMessagesAliasAndScrubsIdentity(t *testing.T) {
 }
 
 func TestMailActionAnswersMailErrors(t *testing.T) {
-	s := NewServer(Deps{Agent: "alice", Plugins: []string{"mail"},
+	s := NewServer(Deps{Agent: "alice", Capabilities: []string{"mail"},
 		MailAction: func(string, map[string]any) (any, error) {
 			return nil, &mail.Error{Status: http.StatusConflict, Code: "answer_on_task", Msg: "answer on the task"}
 		},
@@ -214,8 +214,8 @@ func TestWhoamiAndLoopDone(t *testing.T) {
 	}
 }
 
-func TestContextGatedByPlugin(t *testing.T) {
-	// context plugin absent -> 404 plugin_disabled
+func TestContextGatedByCapability(t *testing.T) {
+	// context capability absent -> 404 capability_disabled
 	s, _, _ := newTestServer(t, []string{"whoami", "loop", "messages"})
 	rr := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/tools/context/get", nil))
@@ -223,7 +223,7 @@ func TestContextGatedByPlugin(t *testing.T) {
 		t.Fatalf("status = %d, want 404", rr.Code)
 	}
 	ok, e := decode(t, rr.Body.Bytes())
-	if ok || e["code"] != "plugin_disabled" {
+	if ok || e["code"] != "capability_disabled" {
 		t.Fatalf("error = %v", e)
 	}
 }
@@ -319,9 +319,9 @@ func TestStatusRoute(t *testing.T) {
 
 func TestStatusSetRoute(t *testing.T) {
 	var gotMsg string
-	newSrv := func(plugins []string, withHook bool) *Server {
+	newSrv := func(capabilities []string, withHook bool) *Server {
 		d := Deps{
-			Agent: "smoke", Plugins: plugins,
+			Agent: "smoke", Capabilities: capabilities,
 			CurrentIteration: func() string { return "iter-1" },
 			SetDone:          func(string, bool) error { return nil },
 			Status:           func() (map[string]any, error) { return map[string]any{"state": "running"}, nil },
@@ -341,14 +341,14 @@ func TestStatusSetRoute(t *testing.T) {
 		return decode(t, rr.Body.Bytes())
 	}
 
-	// happy path: status plugin + hook present.
+	// happy path: status capability + hook present.
 	ok, res := post(newSrv([]string{"whoami", "loop", "messages", "status"}, true))
 	if !ok || gotMsg != "cloning repo" || res["message"] != "cloning repo" {
 		t.Fatalf("status set = %v gotMsg=%q", res, gotMsg)
 	}
-	// gated: status plugin absent -> plugin_disabled.
-	if ok, e := post(newSrv([]string{"whoami", "loop", "messages"}, true)); ok || e["code"] != "plugin_disabled" {
-		t.Fatalf("expected plugin_disabled, got ok=%v e=%v", ok, e)
+	// gated: status capability absent -> capability_disabled.
+	if ok, e := post(newSrv([]string{"whoami", "loop", "messages"}, true)); ok || e["code"] != "capability_disabled" {
+		t.Fatalf("expected capability_disabled, got ok=%v e=%v", ok, e)
 	}
 	// unavailable: hook nil -> unavailable.
 	if ok, e := post(newSrv([]string{"whoami", "loop", "messages", "status"}, false)); ok || e["code"] != "unavailable" {
@@ -359,7 +359,7 @@ func TestStatusSetRoute(t *testing.T) {
 func TestGroupToolsInfoStatusLoopAndObserve(t *testing.T) {
 	var loopStarted, loopStopped string
 	s := NewServer(Deps{
-		Agent: "manager", Cwd: "/w", Plugins: []string{"whoami", "loop", "messages", "status"},
+		Agent: "manager", Cwd: "/w", Capabilities: []string{"whoami", "loop", "messages", "status"},
 		CurrentIteration: func() string { return "iter-manager" },
 		SetDone:          func(string, bool) error { return nil },
 		Status:           func() (map[string]any, error) { return map[string]any{"state": "running"}, nil },
@@ -454,7 +454,7 @@ func TestGroupToolsInfoStatusLoopAndObserve(t *testing.T) {
 
 func TestGroupToolsUnavailable(t *testing.T) {
 	s := NewServer(Deps{
-		Agent: "solo", Plugins: []string{"whoami", "loop", "messages"},
+		Agent: "solo", Capabilities: []string{"whoami", "loop", "messages"},
 		CurrentIteration: func() string { return "iter-1" },
 		SetDone:          func(string, bool) error { return nil },
 	})
@@ -470,8 +470,8 @@ func TestGroupToolsUnavailable(t *testing.T) {
 }
 
 func TestScheduleGated(t *testing.T) {
-	// schedule absent from plugins -> 404 plugin_disabled.
-	s := NewServer(Deps{Agent: "smoke", Plugins: []string{"whoami", "loop", "messages"},
+	// schedule absent from capabilities -> 404 capability_disabled.
+	s := NewServer(Deps{Agent: "smoke", Capabilities: []string{"whoami", "loop", "messages"},
 		CurrentIteration: func() string { return "i" }, SetDone: func(string, bool) error { return nil }})
 	rr := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/tools/schedule/ls", nil))
@@ -482,7 +482,7 @@ func TestScheduleGated(t *testing.T) {
 
 func TestScheduleAdd(t *testing.T) {
 	s := NewServer(Deps{
-		Agent: "smoke", Plugins: []string{"whoami", "loop", "messages", "schedule"},
+		Agent: "smoke", Capabilities: []string{"whoami", "loop", "messages", "schedule"},
 		CurrentIteration: func() string { return "i" }, SetDone: func(string, bool) error { return nil },
 		AddSchedule: func(kind, spec, to, channel, tpl string) (map[string]any, error) {
 			return map[string]any{"id": "sch-1", "kind": kind, "to": to}, nil
@@ -500,7 +500,7 @@ func TestScheduleAdd(t *testing.T) {
 }
 
 func TestRemovedMessageRoutesAreNotRegistered(t *testing.T) {
-	s := NewServer(Deps{Plugins: []string{"messages", "mail"}})
+	s := NewServer(Deps{Capabilities: []string{"messages", "mail"}})
 	for _, route := range []struct {
 		method string
 		path   string

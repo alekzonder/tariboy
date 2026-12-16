@@ -261,8 +261,8 @@ func imageSourceBuild() dispatch.Command {
 							return imagesource.BuildRecord{}, err
 						}
 						layout := paths.Paths{Base: c.BaseDir}
-						pluginsDir := layout.PluginsDir()
-						manifest, err = image.BuildV2(parsed, imagefile.ResolveRoots{Plugins: pluginsDir}, ref, store, time.Now, imagePluginResolver(c, pluginsDir))
+						modulesDir := layout.ModulesDir()
+						manifest, err = image.BuildV2(parsed, imagefile.ResolveRoots{Modules: modulesDir}, ref, store, time.Now, imageCapabilityResolver(c, modulesDir))
 						if err != nil {
 							return imagesource.BuildRecord{}, err
 						}

@@ -28,7 +28,7 @@ func TestPushThenPullKeepsRole(t *testing.T) {
 	}
 
 	src := t.TempDir()
-	if err := os.WriteFile(filepath.Join(src, "Tariboyfile.yaml"), []byte("schema_version: 2\nplugins: []\nskills: []\nprompts: []\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(src, "Tariboyfile.yaml"), []byte("schema_version: 2\ncapabilities: []\nskills: []\nprompts: []\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(src, "ROLE.md"), []byte("# Reviewer\n"), 0o600); err != nil {

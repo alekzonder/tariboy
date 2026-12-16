@@ -77,7 +77,7 @@ func mailFixture(t *testing.T) (*dispatch.Ctx, mailFixtureIDs) {
 }
 
 // manifestKindRules answers for the mail kinds of a module manifest, as the
-// plugin host does for the bundled tasks module.
+// module host does for the bundled tasks module.
 type manifestKindRules []modproto.MailKind
 
 func (r manifestKindRules) MailKindRule(kind string) (modproto.MailKind, bool) {

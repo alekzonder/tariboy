@@ -18,7 +18,7 @@ CREATE TABLE messages (
     data                  TEXT,
     produced_by_agent     TEXT,
     produced_in_iteration TEXT,
-    produced_by_plugin    TEXT
+    produced_by_module    TEXT
 );
 CREATE INDEX idx_messages_channel ON messages(channel, ts, id);
 

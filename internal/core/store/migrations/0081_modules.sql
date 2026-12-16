@@ -1,6 +1,6 @@
 -- 0081_modules.sql -- the module platform: a durable event log that modules
 -- read with a cursor, the handover bookkeeping of legacy tables, tombstones of
--- removed plugins, and a flag for plugins shipped with tariboy. module_events
+-- removed modules, and a flag for modules shipped with tariboy. module_events
 -- is not the audit table events; it has an agent column but is not deleted with
 -- the agent, because agent.removed lives there.
 CREATE TABLE module_events (
@@ -19,9 +19,9 @@ CREATE TABLE module_handover (
 	done_at    TEXT NOT NULL
 );
 
-CREATE TABLE plugin_tombstones (
+CREATE TABLE module_tombstones (
 	name       TEXT PRIMARY KEY,
 	removed_at TEXT NOT NULL
 );
 
-ALTER TABLE plugins ADD COLUMN bundled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE modules ADD COLUMN bundled INTEGER NOT NULL DEFAULT 0;

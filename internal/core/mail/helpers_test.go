@@ -16,7 +16,7 @@ import (
 type fakeDirectory struct {
 	agents   map[string]int // name -> messages_max_queue
 	customer string
-	plugins  map[string]bool
+	modules  map[string]bool
 	sinks    map[string]bool
 }
 
@@ -24,7 +24,7 @@ func newDirectory() *fakeDirectory {
 	return &fakeDirectory{
 		agents:   map[string]int{"alice": 100, "bob": 100, "carol": 100},
 		customer: "customer",
-		plugins:  map[string]bool{"telegram": true, "metrics": true},
+		modules:  map[string]bool{"telegram": true, "metrics": true},
 		sinks:    map[string]bool{"telegram": true},
 	}
 }
@@ -38,17 +38,17 @@ func (d *fakeDirectory) InboxCap(agent string) (int, error) { return d.agents[ag
 
 func (d *fakeDirectory) CustomerLogin() string { return d.customer }
 
-func (d *fakeDirectory) PluginInstalled(name string) (bool, error) { return d.plugins[name], nil }
+func (d *fakeDirectory) ModuleInstalled(name string) (bool, error) { return d.modules[name], nil }
 
-func (d *fakeDirectory) PluginReceivesMail(name string) (bool, error) {
-	return d.plugins[name] && d.sinks[name], nil
+func (d *fakeDirectory) ModuleReceivesMail(name string) (bool, error) {
+	return d.modules[name] && d.sinks[name], nil
 }
 
 // recorder captures every hook the mail service fires.
 type recorder struct {
 	mu      sync.Mutex
 	wakes   [][]string
-	plugins [][]string
+	modules [][]string
 	hints   []mail.Hint
 	audits  []string // "agent kind"
 }
@@ -59,10 +59,10 @@ func (r *recorder) wake(agents []string) {
 	r.wakes = append(r.wakes, append([]string(nil), agents...))
 }
 
-func (r *recorder) pluginWake(plugins []string) {
+func (r *recorder) moduleWake(modules []string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.plugins = append(r.plugins, append([]string(nil), plugins...))
+	r.modules = append(r.modules, append([]string(nil), modules...))
 }
 
 func (r *recorder) hint(h mail.Hint) {
@@ -122,7 +122,7 @@ func newFixture(t *testing.T) *fixture {
 	m := mail.New(st, clock, dir)
 	rec := &recorder{}
 	m.SetWakeHook(rec.wake)
-	m.SetPluginWakeHook(rec.pluginWake)
+	m.SetModuleWakeHook(rec.moduleWake)
 	m.SetEventHook(rec.hint)
 	m.SetAuditHook(rec.audit)
 	return &fixture{st: st, m: m, dir: dir, rec: rec, now: &now}

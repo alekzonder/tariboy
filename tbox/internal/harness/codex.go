@@ -6,14 +6,14 @@ package harness
 // locally without a login.
 //
 // Established before this task (see the design spec):
-//   - A plugin in $CODEX_HOME/plugins/cache/tbox/<plugin>/<version>/ with
+//   - A module in $CODEX_HOME/plugins/cache/tbox/<module>/<version>/ with
 //     .codex-plugin/plugin.json ({"name","version","description",
 //     "skills":"./skills/"}) and skills/<name>/SKILL.md, enabled by
-//     [plugins."<plugin>@tbox"] enabled = true, lists <plugin>:<skill> in the
+//     [plugins."<module>@tbox"] enabled = true, lists <module>:<skill> in the
 //     model input.
 //   - The tables work from $CODEX_HOME/<p>.config.toml with `--profile <p>`;
 //     without the flag the skill is absent. `-c` overrides do not enable the
-//     plugin. A profile outside $CODEX_HOME is rejected.
+//     module. A profile outside $CODEX_HOME is rejected.
 //
 // Found in this task:
 //   - (a) The [marketplaces.tbox] table is not needed: the cache directory plus
@@ -28,9 +28,9 @@ package harness
 //     own instructions. `experimental_instructions_file` has no effect.
 //     tbox uses `developer_instructions`.
 //
-// Verified live on 0.166.0 with `codex --profile tbox-<plugin> exec`: the
+// Verified live on 0.166.0 with `codex --profile tbox-<module> exec`: the
 // model quoted a marker from the prompt and named an image skill as
-// `<plugin>:<skill>`; config.toml stayed byte-identical. Not verified: the
+// `<module>:<skill>`; config.toml stayed byte-identical. Not verified: the
 // interactive screen driven through tbox (it reads the same profile), and
 // whether Codex ever prunes a cache entry that no marketplace lists.
 
@@ -71,7 +71,7 @@ func codexHome(host Host) string {
 	return ""
 }
 
-// codexCacheRoot is the tbox marketplace directory of the plugin cache. It
+// codexCacheRoot is the tbox marketplace directory of the module cache. It
 // refuses a symlink, so tbox never writes or removes through one.
 func codexCacheRoot(home string) (string, error) {
 	root := filepath.Join(home, "plugins", "cache", codexMarketplace)
@@ -89,7 +89,7 @@ func codexCacheRoot(home string) (string, error) {
 	return root, nil
 }
 
-func codexProfileName(image string) string { return "tbox-" + pluginName(image) }
+func codexProfileName(image string) string { return "tbox-" + moduleName(image) }
 
 func codexProfilePath(home, image string) string {
 	return filepath.Join(home, codexProfileName(image)+".config.toml")
@@ -130,7 +130,7 @@ func checkCodexVersion(ctx context.Context, host Host, path string) error {
 	return ErrUnsupportedVersion{Harness: "codex", Found: found, Minimum: codexMinimum}
 }
 
-// prepareCodexFiles writes the plugin cache and the profile under the cache
+// prepareCodexFiles writes the module cache and the profile under the cache
 // root lock, so simultaneous launches do not race.
 func prepareCodexFiles(home string, run rundir.Run, launch *Launch) error {
 	root, err := codexCacheRoot(home)
@@ -148,7 +148,7 @@ func prepareCodexFiles(home string, run rundir.Run, launch *Launch) error {
 	sweepStaging(root)
 	sweepTempProfiles(home, "*")
 	if len(run.Skills) > 0 {
-		note, err := writeCodexPlugin(root, run)
+		note, err := writeCodexModule(root, run)
 		if err != nil {
 			return err
 		}
@@ -179,13 +179,13 @@ func readCodexRecord(dir string) (codexRecord, bool) {
 	return rec, true
 }
 
-// writeCodexPlugin builds plugins/cache/tbox/<plugin>/ holding .tbox-digest
+// writeCodexModule builds plugins/cache/tbox/<module>/ holding .tbox-digest
 // and <version>/ with the manifest and a copy of the skills. A directory
 // whose record matches the image and digest is reused untouched; any other is
 // replaced. The note reports a directory that held another image whose name
-// maps to the same plugin name.
-func writeCodexPlugin(root string, run rundir.Run) (string, error) {
-	name := pluginName(run.Name)
+// maps to the same module name.
+func writeCodexModule(root string, run rundir.Run) (string, error) {
+	name := moduleName(run.Name)
 	target := filepath.Join(root, name)
 	want := codexRecord{Image: run.Name, Digest: run.Digest}
 	old, found := readCodexRecord(target)
@@ -194,31 +194,31 @@ func writeCodexPlugin(root string, run rundir.Run) (string, error) {
 	}
 	note := ""
 	if found && old.Image != run.Name {
-		note = fmt.Sprintf("tbox: codex plugin %s of image %q is replaced by image %q", name, old.Image, run.Name)
+		note = fmt.Sprintf("tbox: codex module %s of image %q is replaced by image %q", name, old.Image, run.Name)
 	}
 	stage, err := os.MkdirTemp(root, stagePrefix)
 	if err != nil {
 		return "", err
 	}
 	defer os.RemoveAll(stage)
-	if err := fillCodexPlugin(stage, run, want); err != nil {
+	if err := fillCodexModule(stage, run, want); err != nil {
 		return "", err
 	}
 	return note, swapDir(stage, target)
 }
 
-func fillCodexPlugin(stage string, run rundir.Run, rec codexRecord) error {
-	version := codexPluginVersion(run)
+func fillCodexModule(stage string, run rundir.Run, rec codexRecord) error {
+	version := codexModuleVersion(run)
 	dir := filepath.Join(stage, version)
 	if err := copyTree(run.SkillsDir, filepath.Join(dir, "skills")); err != nil {
-		return fmt.Errorf("copy skills into the codex plugin: %w", err)
+		return fmt.Errorf("copy skills into the codex module: %w", err)
 	}
 	manifest, err := json.MarshalIndent(struct {
 		Name        string `json:"name"`
 		Version     string `json:"version"`
 		Description string `json:"description"`
 		Skills      string `json:"skills"`
-	}{pluginName(run.Name), version, codexDescription + " " + run.Name, "./skills/"}, "", "  ")
+	}{moduleName(run.Name), version, codexDescription + " " + run.Name, "./skills/"}, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -232,10 +232,10 @@ func fillCodexPlugin(stage string, run rundir.Run, rec codexRecord) error {
 	return os.WriteFile(filepath.Join(stage, codexDigestFile), append(body, '\n'), 0o600)
 }
 
-// codexPluginVersion is the image version, else the first 12 digest
+// codexModuleVersion is the image version, else the first 12 digest
 // characters. A version that is not a safe single path element falls back
 // to the digest too.
-func codexPluginVersion(run rundir.Run) string {
+func codexModuleVersion(run rundir.Run) string {
 	v := strings.TrimSpace(run.ImageVersion)
 	if v != "" && v != "." && v != ".." && !strings.ContainsAny(v, `/\`) {
 		return v
@@ -247,7 +247,7 @@ func codexPluginVersion(run rundir.Run) string {
 	return d
 }
 
-// codexProfile renders tbox-<plugin>.config.toml. The top-level key comes
+// codexProfile renders tbox-<module>.config.toml. The top-level key comes
 // before the table, as TOML requires.
 func codexProfile(run rundir.Run) ([]byte, error) {
 	var b strings.Builder
@@ -264,7 +264,7 @@ func codexProfile(run rundir.Run) ([]byte, error) {
 		b.WriteString("developer_instructions = " + tomlString(string(prompt)) + "\n")
 	}
 	if len(run.Skills) > 0 {
-		fmt.Fprintf(&b, "\n[plugins.%s]\nenabled = true\n", tomlString(pluginName(run.Name)+"@"+codexMarketplace))
+		fmt.Fprintf(&b, "\n[plugins.%s]\nenabled = true\n", tomlString(moduleName(run.Name)+"@"+codexMarketplace))
 	}
 	return []byte(b.String()), nil
 }
@@ -298,8 +298,8 @@ func tomlString(s string) string {
 	return b.String()
 }
 
-// writeCodexProfile replaces $CODEX_HOME/tbox-<plugin>.config.toml through a
-// temporary file named tbox-<plugin>.tmp-*.config.toml, which `tbox clean`
+// writeCodexProfile replaces $CODEX_HOME/tbox-<module>.config.toml through a
+// temporary file named tbox-<module>.tmp-*.config.toml, which `tbox clean`
 // also matches, and a rename. An identical regular file is left untouched.
 func writeCodexProfile(home, image string, body []byte) error {
 	path := codexProfilePath(home, image)
@@ -325,10 +325,10 @@ func writeCodexProfile(home, image string, body []byte) error {
 // codexProfileHeader starts the first line of every profile tbox writes.
 const codexProfileHeader = "# Written by tbox"
 
-// sweepTempProfiles removes the temporary profiles tbox-<plugin>.tmp-*.config.toml
-// of plugin, or of every plugin for "*", left by an interrupted launch.
-func sweepTempProfiles(home, plugin string) {
-	tmps, _ := filepath.Glob(filepath.Join(home, "tbox-"+plugin+".tmp-*.config.toml"))
+// sweepTempProfiles removes the temporary profiles tbox-<module>.tmp-*.config.toml
+// of module, or of every module for "*", left by an interrupted launch.
+func sweepTempProfiles(home, module string) {
+	tmps, _ := filepath.Glob(filepath.Join(home, "tbox-"+module+".tmp-*.config.toml"))
 	for _, p := range tmps {
 		_ = removeIfExists(p)
 	}
@@ -364,7 +364,7 @@ func removeProfile(host Host, path string) error {
 	return removeIfExists(path)
 }
 
-// Clean removes plugins/cache/tbox/<plugin> and tbox-<plugin>.config.toml of
+// Clean removes plugins/cache/tbox/<module> and tbox-<module>.config.toml of
 // image, or with an empty image plugins/cache/tbox and every
 // tbox-*.config.toml, together with leftover temporary profiles. A profile
 // is removed only when its first line is the tbox header. It never touches
@@ -380,9 +380,9 @@ func (codex) Clean(host Host, image string) error {
 		return err
 	}
 	if image != "" {
-		sweepTempProfiles(home, pluginName(image))
+		sweepTempProfiles(home, moduleName(image))
 		return errors.Join(
-			os.RemoveAll(filepath.Join(root, pluginName(image))),
+			os.RemoveAll(filepath.Join(root, moduleName(image))),
 			removeProfile(host, codexProfilePath(home, image)),
 		)
 	}

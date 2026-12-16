@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 	_ "modernc.org/sqlite"
@@ -26,7 +26,7 @@ func TestHandoverClientRoundTrip(t *testing.T) {
 		INSERT INTO scripts VALUES(9007199254740993);`); err != nil {
 		t.Fatal(err)
 	}
-	client := moduleapitest.NewClient(t, moduleapi.Config{Handover: moduleapi.NewStoreHandover(db, nil)}, plugins.Identity{
+	client := moduleapitest.NewClient(t, moduleapi.Config{Handover: moduleapi.NewStoreHandover(db, nil)}, modulehost.Identity{
 		Name: "scripts", Protocol: modproto.ProtocolV2, LegacyTables: []string{"scripts"},
 	})
 	const id = 9007199254740993

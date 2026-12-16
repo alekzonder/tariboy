@@ -63,17 +63,17 @@
   },
   "image.inspect plain": {
     "built_at": "$VOLATILE",
+    "capabilities": [],
     "digest": "$VOLATILE",
     "env": null,
     "harness": {
       "interactive": false,
       "type": ""
     },
-    "id": "7931190fe6bff44521a1f677a977aec0cef0a73300fb0d55e7d52421461146ba",
+    "id": "f8d5bd1d212988b5779d0b7b7327a735daa1dfb5ad3e8592c70e7f5b7969e72b",
     "layers": null,
     "name": "demo",
     "parents": null,
-    "plugins": [],
     "policy": {},
     "prompt_template_sha256": "c3c6883f44974e878eb4a5ff6a4499ddd47a63f5ee78f2fe2ce99a1f8ec1b81e",
     "requires_secrets": null,
@@ -82,18 +82,18 @@
   },
   "image.inspect versioned": {
     "built_at": "$VOLATILE",
+    "capabilities": [],
     "digest": "$VOLATILE",
     "env": null,
     "harness": {
       "interactive": false,
       "type": ""
     },
-    "id": "5009a0eda5abc69d9ebf089020b76ed5c94f5971468fca210a10e59806bb4388",
+    "id": "48008fa0631df9e65277559df63c7b7e15b90f0ae2a99ce0df704e260589269f",
     "image_version": "1.2.0",
     "layers": null,
     "name": "reviewer",
     "parents": null,
-    "plugins": [],
     "policy": {},
     "prompt_template_sha256": "e2471afeb85b787e745ae9f57f9fec97ae9ee254bf7817aa076018199e2f3563",
     "requires_secrets": null,
@@ -360,13 +360,13 @@
     "sha256": "e2471afeb85b787e745ae9f57f9fec97ae9ee254bf7817aa076018199e2f3563"
   },
   "image.validate bad name": {
+    "capabilities": [],
     "diagnostics": [
       {
         "message": "image name is required",
         "path": "name/tag"
       }
     ],
-    "plugins": [],
     "schema_version": 0,
     "skills": [],
     "template": null,
@@ -374,13 +374,13 @@
     "warnings": []
   },
   "image.validate bad path": {
+    "capabilities": [],
     "diagnostics": [
       {
         "message": "stat $ROOT/missing: no such file or directory",
         "path": "Tariboyfile.yaml"
       }
     ],
-    "plugins": [],
     "schema_version": 0,
     "skills": [],
     "template": null,
@@ -388,8 +388,8 @@
     "warnings": []
   },
   "image.validate valid": {
+    "capabilities": [],
     "diagnostics": [],
-    "plugins": [],
     "schema_version": 2,
     "skills": [
       {

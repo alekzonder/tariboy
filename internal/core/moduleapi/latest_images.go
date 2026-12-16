@@ -5,7 +5,7 @@ import (
 	"net/http"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/imagecontract"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -33,7 +33,7 @@ func validImageNames(names []string) bool {
 	return true
 }
 
-func (a *API) postLatestImages(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) postLatestImages(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	var req modproto.LatestImagesRequest
 	if strictBody(w, r, &req, badImageNames, "names") == nil {
 		return

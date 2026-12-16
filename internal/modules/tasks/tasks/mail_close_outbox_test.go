@@ -32,8 +32,8 @@ type intentDirectory struct{}
 func (intentDirectory) AgentExists(string) (bool, error)            { return true, nil }
 func (intentDirectory) InboxCap(string) (int, error)                { return 0, nil }
 func (intentDirectory) CustomerLogin() string                       { return "customer" }
-func (intentDirectory) PluginInstalled(string) (bool, error)        { return false, nil }
-func (intentDirectory) PluginReceivesMail(string) (bool, error)     { return false, nil }
+func (intentDirectory) ModuleInstalled(string) (bool, error)        { return false, nil }
+func (intentDirectory) ModuleReceivesMail(string) (bool, error)     { return false, nil }
 func (intentDirectory) GroupMembers(string) ([]string, bool, error) { return nil, false, nil }
 
 // closeRoom passes every call to the real core through the module API. It

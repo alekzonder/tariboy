@@ -3370,6 +3370,10 @@ export interface components {
       week_spent_usd: number;
       week_usd: number;
     };
+    AgentCapabilitiesResult: {
+      capabilities: string[];
+      name: string;
+    };
     AgentColorResult: {
       color: string;
       name: string;
@@ -3481,10 +3485,6 @@ export interface components {
     AgentNotesResult: {
       name: string;
       notes: string;
-    };
-    AgentPluginsResult: {
-      name: string;
-      plugins: string[];
     };
     AgentPool: {
       agents: string[];
@@ -3714,6 +3714,7 @@ export interface components {
       ai_stall_timeout_s: number;
       alias: string;
       budget: components["schemas"]["AgentBudget"];
+      capabilities: string[];
       color: string;
       configured_cwd: string;
       current_goal_task_key: string;
@@ -3745,7 +3746,6 @@ export interface components {
       notes: string;
       on_error: string;
       on_timeout: string;
-      plugins: string[];
       schedule: string;
       schedule_next_at: string;
       schedule_unavailable?: boolean;
@@ -4088,6 +4088,7 @@ export interface components {
     ImageManifest: {
       bare?: boolean;
       built_at: string;
+      capabilities: components["schemas"]["ImageManifestCapability"][] | null;
       digest?: string;
       env: {
         [key: string]: string;
@@ -4098,7 +4099,6 @@ export interface components {
       layers: components["schemas"]["ImageLayer"][] | null;
       name: string;
       parents: string[] | null;
-      plugins: components["schemas"]["ImageManifestPlugin"][] | null;
       policy: components["schemas"]["ImageManifestPolicy"];
       prompt_template_sha256?: string;
       requires_secrets: string[] | null;
@@ -4107,15 +4107,15 @@ export interface components {
       skills?: components["schemas"]["ImageSkill"][];
       tag?: string;
     };
+    ImageManifestCapability: {
+      name: string;
+      version?: string;
+    };
     ImageManifestHarness: {
       effort?: string;
       interactive: boolean;
       model?: string;
       type: string;
-    };
-    ImageManifestPlugin: {
-      name: string;
-      version?: string;
     };
     ImageManifestPolicy: {
       tools_allow?: string[];
@@ -4226,8 +4226,8 @@ export interface components {
       source?: string;
     };
     ImageValidateResult: {
+      capabilities: string[];
       diagnostics: components["schemas"]["ImageDiagnostic"][];
-      plugins: string[];
       schema_version: number;
       skills: components["schemas"]["ImageSkill"][];
       template: components["schemas"]["ImageValidateTemplate"];
@@ -4540,6 +4540,69 @@ export interface components {
       name: string;
       version: string;
     };
+    /** @description Module-defined action result; the module defines the shape, which may be any JSON value. */
+    ModuleActionResult: unknown;
+    ModuleContribution: {
+      description?: string;
+      name: string;
+      operator_commands?: components["schemas"]["OperatorCommand"][];
+      settings?: components["schemas"]["SettingsContribution"];
+    };
+    ModuleContributionList: {
+      command_sets?: components["schemas"]["CommandSet"][];
+      count: number;
+      modules: components["schemas"]["ModuleContribution"][];
+    };
+    ModuleInstallResult: {
+      installed: boolean;
+      name: string;
+      types: string[] | null;
+      version: string;
+    };
+    ModuleList: {
+      count: number;
+      modules: components["schemas"]["ModuleSummary"][];
+    };
+    ModuleLogs: {
+      count: number;
+      lines: string[] | null;
+    };
+    ModuleMail: {
+      receive: boolean;
+      send: boolean;
+    };
+    ModuleRemoved: {
+      removed: string;
+    };
+    ModuleRestarted: {
+      restarted: string;
+    };
+    /** @description Module-defined external channel routes; the module defines the shape. */
+    ModuleRoutes: Record<string, unknown> | null;
+    ModuleSummary: {
+      enabled: boolean;
+      health: unknown;
+      name: string;
+      state: string;
+      types: string[] | null;
+      version: string;
+    };
+    ModuleView: {
+      bundled?: boolean;
+      capabilities?: string[];
+      enabled: boolean;
+      exec: string;
+      installed_at: string;
+      mail: components["schemas"]["ModuleMail"];
+      name: string;
+      permissions?: string[];
+      protocol_version: number;
+      socket: string;
+      source_path: string;
+      state: string;
+      types: string[] | null;
+      version: string;
+    };
     OnboardingDefaultStore: {
       error?: string;
       name: string;
@@ -4626,69 +4689,6 @@ export interface components {
     };
     PendingResult: {
       items: components["schemas"]["Pending"][];
-    };
-    /** @description Plugin-defined action result; the plugin defines the shape, which may be any JSON value. */
-    PluginActionResult: unknown;
-    PluginContribution: {
-      description?: string;
-      name: string;
-      operator_commands?: components["schemas"]["OperatorCommand"][];
-      settings?: components["schemas"]["SettingsContribution"];
-    };
-    PluginContributionList: {
-      command_sets?: components["schemas"]["CommandSet"][];
-      count: number;
-      plugins: components["schemas"]["PluginContribution"][];
-    };
-    PluginInstallResult: {
-      installed: boolean;
-      name: string;
-      types: string[] | null;
-      version: string;
-    };
-    PluginList: {
-      count: number;
-      plugins: components["schemas"]["PluginSummary"][];
-    };
-    PluginLogs: {
-      count: number;
-      lines: string[] | null;
-    };
-    PluginMail: {
-      receive: boolean;
-      send: boolean;
-    };
-    PluginRemoved: {
-      removed: string;
-    };
-    PluginRestarted: {
-      restarted: string;
-    };
-    /** @description Plugin-defined external channel routes; the plugin defines the shape. */
-    PluginRoutes: Record<string, unknown> | null;
-    PluginSummary: {
-      enabled: boolean;
-      health: unknown;
-      name: string;
-      state: string;
-      types: string[] | null;
-      version: string;
-    };
-    PluginView: {
-      bundled?: boolean;
-      capabilities?: string[];
-      enabled: boolean;
-      exec: string;
-      installed_at: string;
-      mail: components["schemas"]["PluginMail"];
-      name: string;
-      permissions?: string[];
-      protocol_version: number;
-      socket: string;
-      source_path: string;
-      state: string;
-      types: string[] | null;
-      version: string;
     };
     PrincipalInfo: {
       agents: string[];
@@ -5599,6 +5599,7 @@ export type AgentActionResult = components["schemas"]["AgentActionResult"];
 export type AgentActiveIteration = components["schemas"]["AgentActiveIteration"];
 export type AgentAliasResult = components["schemas"]["AgentAliasResult"];
 export type AgentBudget = components["schemas"]["AgentBudget"];
+export type AgentCapabilitiesResult = components["schemas"]["AgentCapabilitiesResult"];
 export type AgentColorResult = components["schemas"]["AgentColorResult"];
 export type AgentContextResult = components["schemas"]["AgentContextResult"];
 export type AgentCwdResult = components["schemas"]["AgentCwdResult"];
@@ -5623,7 +5624,6 @@ export type AgentMessagesBatch = components["schemas"]["AgentMessagesBatch"];
 export type AgentMessagesMaxQueue = components["schemas"]["AgentMessagesMaxQueue"];
 export type AgentModelResult = components["schemas"]["AgentModelResult"];
 export type AgentNotesResult = components["schemas"]["AgentNotesResult"];
-export type AgentPluginsResult = components["schemas"]["AgentPluginsResult"];
 export type AgentPool = components["schemas"]["AgentPool"];
 export type AgentPromptLayers = components["schemas"]["AgentPromptLayers"];
 export type AgentPromptPreview = components["schemas"]["AgentPromptPreview"];
@@ -5706,8 +5706,8 @@ export type ImageFilesResult = components["schemas"]["ImageFilesResult"];
 export type ImageLayer = components["schemas"]["ImageLayer"];
 export type ImageListResult = components["schemas"]["ImageListResult"];
 export type ImageManifest = components["schemas"]["ImageManifest"];
+export type ImageManifestCapability = components["schemas"]["ImageManifestCapability"];
 export type ImageManifestHarness = components["schemas"]["ImageManifestHarness"];
-export type ImageManifestPlugin = components["schemas"]["ImageManifestPlugin"];
 export type ImageManifestPolicy = components["schemas"]["ImageManifestPolicy"];
 export type ImageNullableString = components["schemas"]["ImageNullableString"];
 export type ImagePromptResult = components["schemas"]["ImagePromptResult"];
@@ -5772,6 +5772,18 @@ export type MetricsTaskSums = components["schemas"]["MetricsTaskSums"];
 export type MetricsTokens = components["schemas"]["MetricsTokens"];
 export type MetricsUsage = components["schemas"]["MetricsUsage"];
 export type MetricsWorkflowRef = components["schemas"]["MetricsWorkflowRef"];
+export type ModuleActionResult = components["schemas"]["ModuleActionResult"];
+export type ModuleContribution = components["schemas"]["ModuleContribution"];
+export type ModuleContributionList = components["schemas"]["ModuleContributionList"];
+export type ModuleInstallResult = components["schemas"]["ModuleInstallResult"];
+export type ModuleList = components["schemas"]["ModuleList"];
+export type ModuleLogs = components["schemas"]["ModuleLogs"];
+export type ModuleMail = components["schemas"]["ModuleMail"];
+export type ModuleRemoved = components["schemas"]["ModuleRemoved"];
+export type ModuleRestarted = components["schemas"]["ModuleRestarted"];
+export type ModuleRoutes = components["schemas"]["ModuleRoutes"];
+export type ModuleSummary = components["schemas"]["ModuleSummary"];
+export type ModuleView = components["schemas"]["ModuleView"];
 export type OnboardingDefaultStore = components["schemas"]["OnboardingDefaultStore"];
 export type OnboardingHarness = components["schemas"]["OnboardingHarness"];
 export type OnboardingStarterImage = components["schemas"]["OnboardingStarterImage"];
@@ -5785,18 +5797,6 @@ export type OperatorCommand = components["schemas"]["OperatorCommand"];
 export type OutcomeView = components["schemas"]["OutcomeView"];
 export type Pending = components["schemas"]["Pending"];
 export type PendingResult = components["schemas"]["PendingResult"];
-export type PluginActionResult = components["schemas"]["PluginActionResult"];
-export type PluginContribution = components["schemas"]["PluginContribution"];
-export type PluginContributionList = components["schemas"]["PluginContributionList"];
-export type PluginInstallResult = components["schemas"]["PluginInstallResult"];
-export type PluginList = components["schemas"]["PluginList"];
-export type PluginLogs = components["schemas"]["PluginLogs"];
-export type PluginMail = components["schemas"]["PluginMail"];
-export type PluginRemoved = components["schemas"]["PluginRemoved"];
-export type PluginRestarted = components["schemas"]["PluginRestarted"];
-export type PluginRoutes = components["schemas"]["PluginRoutes"];
-export type PluginSummary = components["schemas"]["PluginSummary"];
-export type PluginView = components["schemas"]["PluginView"];
 export type PrincipalInfo = components["schemas"]["PrincipalInfo"];
 export type PruneReport = components["schemas"]["PruneReport"];
 export type PruneResult = components["schemas"]["PruneResult"];
@@ -6501,7 +6501,7 @@ export interface operations {
         content: {
           "application/json": {
             ok: boolean;
-            result: components["schemas"]["AgentPluginsResult"];
+            result: components["schemas"]["AgentCapabilitiesResult"];
           };
         };
       };
@@ -12867,7 +12867,7 @@ export interface operations {
         content: {
           "application/json": {
             ok: boolean;
-            result: components["schemas"]["PluginContributionList"];
+            result: components["schemas"]["ModuleContributionList"];
           };
         };
       };
@@ -13005,7 +13005,7 @@ export interface operations {
         content: {
           "application/json": {
             ok: boolean;
-            result: components["schemas"]["PluginList"];
+            result: components["schemas"]["ModuleList"];
           };
         };
       };
@@ -13054,7 +13054,7 @@ export interface operations {
         content: {
           "application/json": {
             ok: boolean;
-            result: components["schemas"]["PluginInstallResult"];
+            result: components["schemas"]["ModuleInstallResult"];
           };
         };
       };
@@ -13096,7 +13096,7 @@ export interface operations {
         content: {
           "application/json": {
             ok: boolean;
-            result: components["schemas"]["PluginView"];
+            result: components["schemas"]["ModuleView"];
           };
         };
       };
@@ -13140,7 +13140,7 @@ export interface operations {
         content: {
           "application/json": {
             ok: boolean;
-            result: components["schemas"]["PluginRemoved"];
+            result: components["schemas"]["ModuleRemoved"];
           };
         };
       };
@@ -13191,7 +13191,7 @@ export interface operations {
         content: {
           "application/json": {
             ok: boolean;
-            result: components["schemas"]["PluginActionResult"];
+            result: components["schemas"]["ModuleActionResult"];
           };
         };
       };
@@ -13237,7 +13237,7 @@ export interface operations {
         content: {
           "application/json": {
             ok: boolean;
-            result: components["schemas"]["PluginView"];
+            result: components["schemas"]["ModuleView"];
           };
         };
       };
@@ -13283,7 +13283,7 @@ export interface operations {
         content: {
           "application/json": {
             ok: boolean;
-            result: components["schemas"]["PluginView"];
+            result: components["schemas"]["ModuleView"];
           };
         };
       };
@@ -13327,7 +13327,7 @@ export interface operations {
         content: {
           "application/json": {
             ok: boolean;
-            result: components["schemas"]["PluginLogs"];
+            result: components["schemas"]["ModuleLogs"];
           };
         };
       };
@@ -13373,7 +13373,7 @@ export interface operations {
         content: {
           "application/json": {
             ok: boolean;
-            result: components["schemas"]["PluginRestarted"];
+            result: components["schemas"]["ModuleRestarted"];
           };
         };
       };
@@ -13415,7 +13415,7 @@ export interface operations {
         content: {
           "application/json": {
             ok: boolean;
-            result: components["schemas"]["PluginRoutes"];
+            result: components["schemas"]["ModuleRoutes"];
           };
         };
       };
@@ -15038,7 +15038,7 @@ export interface operations {
           action: string;
           /** @description Value the letter's data.correlation_key must equal */
           correlation_key?: string;
-          /** @description Sender glob a letter to the queue must match, such as plugin:* or plugin:telegram */
+          /** @description Sender glob a letter to the queue must match, such as module:* or module:telegram */
           pattern: string;
         };
       };

@@ -9,7 +9,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
@@ -61,7 +61,7 @@ func BenchmarkTaskService(b *testing.B) {
 func benchmarkTaskSocket(b *testing.B, provider taskproto.MetricsSnapshots) taskproto.Services {
 	b.Helper()
 	m := tasksmodule.New(tasksmodule.Config{Version: "1.0.0", Metrics: provider})
-	manifest, err := plugins.ManifestOf(m.FullManifest())
+	manifest, err := modulehost.ManifestOf(m.FullManifest())
 	if err != nil {
 		b.Fatal(err)
 	}

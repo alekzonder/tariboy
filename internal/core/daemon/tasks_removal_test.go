@@ -109,11 +109,11 @@ func TestTasksPoolRestore(t *testing.T) {
 }
 
 // Sequential because each daemon isolates its process environment.
-func TestTasksRemovalRequiresForceWithInvalidPlugin(t *testing.T) {
+func TestTasksRemovalRequiresForceWithInvalidModule(t *testing.T) {
 	base := testutil.ShortDir(t)
 	st := storetest.OpenAt(t, paths.New(base).DB())
 	d := startTasksDaemon(t, base, Options{})
-	addInvalidPlugin(t, st)
+	addInvalidModule(t, st)
 	sock := d.p.Socket()
 	code, body := unixCall(t, sock, "DELETE", "/api/modules/tasks", "")
 	if code != 400 || !strings.Contains(body, `"code":"running"`) || !strings.Contains(body, "use --force") {
@@ -122,7 +122,7 @@ func TestTasksRemovalRequiresForceWithInvalidPlugin(t *testing.T) {
 	if code, body := unixCall(t, sock, "GET", "/api/task-queues", ""); code != 200 {
 		t.Fatalf("after refusal = %d %s", code, body)
 	}
-	if _, err := os.Stat(filepath.Join(d.p.PluginsDir(), "tasks", "workdir", "tasks.db")); err != nil {
+	if _, err := os.Stat(filepath.Join(d.p.ModulesDir(), "tasks", "workdir", "tasks.db")); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -134,7 +134,7 @@ func TestTasksRemovalFailedTombstone(t *testing.T) {
 	runtime := testutil.ShortDir(t)
 	reattachedBin(t, runtime)
 	d := startTasksDaemon(t, base, Options{runtimeDir: runtime})
-	if _, err := st.DB.Exec(`CREATE TRIGGER reject BEFORE INSERT ON plugin_tombstones
+	if _, err := st.DB.Exec(`CREATE TRIGGER reject BEFORE INSERT ON module_tombstones
 		WHEN NEW.name='tasks' BEGIN SELECT RAISE(FAIL,'blocked'); END`); err != nil {
 		t.Fatal(err)
 	}
@@ -144,8 +144,8 @@ func TestTasksRemovalFailedTombstone(t *testing.T) {
 		t.Fatalf("expected tombstone rejection, got %d %s", code, body)
 	}
 	var enabled, removed bool
-	if err := st.DB.QueryRow(`SELECT enabled, EXISTS(SELECT 1 FROM plugin_tombstones WHERE name='tasks')
-		FROM plugins WHERE name='tasks'`).Scan(&enabled, &removed); err != nil || !enabled || removed {
+	if err := st.DB.QueryRow(`SELECT enabled, EXISTS(SELECT 1 FROM module_tombstones WHERE name='tasks')
+		FROM modules WHERE name='tasks'`).Scan(&enabled, &removed); err != nil || !enabled || removed {
 		t.Fatalf("enabled=%t removed=%t err=%v", enabled, removed, err)
 	}
 	if code, body := unixCall(t, sock, "GET", "/api/task-queues", ""); code != 503 || !strings.Contains(body, "module_unavailable") {
@@ -173,7 +173,7 @@ func TestTasksRemoval(t *testing.T) {
 	for _, failure := range []string{"files", "commit", "mail", "limits", "missing record"} {
 		t.Run(failure, func(t *testing.T) {
 			o, st, d := pooledWorker(t, dir)
-			root := filepath.Join(d.p.PluginsDir(), "tasks")
+			root := filepath.Join(d.p.ModulesDir(), "tasks")
 			sql := func(q string) {
 				t.Helper()
 				if _, err := st.DB.Exec(q); err != nil {
@@ -188,11 +188,11 @@ func TestTasksRemoval(t *testing.T) {
 				}
 				return v
 			}
-			const id = "SELECT coalesce((SELECT installation_id FROM plugins WHERE name='tasks'),'')"
+			const id = "SELECT coalesce((SELECT installation_id FROM modules WHERE name='tasks'),'')"
 			const held = "SELECT count(*) FROM module_agent_references JOIN module_agent_reference_versions USING(module) WHERE agent='worker' AND module='tasks'"
 			const addresses = "SELECT count(*) FROM mail_addresses WHERE module='tasks'"
 			const limits = "SELECT count(*) FROM ai_limits WHERE module='tasks'"
-			const removed = "SELECT count(*) FROM plugin_tombstones WHERE name='tasks'"
+			const removed = "SELECT count(*) FROM module_tombstones WHERE name='tasks'"
 			prior := value(id)
 			if prior == "" || value(held) != "1" {
 				t.Fatal("missing initial owner")
@@ -218,14 +218,14 @@ func TestTasksRemoval(t *testing.T) {
 				}
 				defer os.Chmod(root, 0700)
 			case "commit":
-				sql(`CREATE TRIGGER reject BEFORE DELETE ON plugins WHEN OLD.name='tasks' BEGIN SELECT RAISE(FAIL,'commit'); END`)
+				sql(`CREATE TRIGGER reject BEFORE DELETE ON modules WHEN OLD.name='tasks' BEGIN SELECT RAISE(FAIL,'commit'); END`)
 			case "mail":
 				sql(`CREATE TRIGGER reject BEFORE DELETE ON mail_addresses WHEN OLD.module='tasks' BEGIN SELECT RAISE(FAIL,'mail'); END`)
 			case "limits":
 				sql(`CREATE TRIGGER reject BEFORE DELETE ON ai_limits WHEN OLD.module='tasks' BEGIN SELECT RAISE(FAIL,'limits'); END`)
 			case "missing record":
 				d.stop()
-				sql("DELETE FROM plugins WHERE name='tasks'")
+				sql("DELETE FROM modules WHERE name='tasks'")
 				for _, mode := range []string{"off", ""} {
 					o.Modules = mode
 					d = startTasksAtReady(t, o.BaseDir, dir, o)
@@ -255,7 +255,7 @@ func TestTasksRemoval(t *testing.T) {
 			if failure == "files" || failure == "commit" {
 				call("POST", "/disable", false)
 				call("POST", "/restart", false)
-				if value(id) != prior || value("SELECT enabled FROM plugins WHERE name='tasks'") != "0" || value(held) != "1" || value(addresses) != "1" || value(limits) != "1" {
+				if value(id) != prior || value("SELECT enabled FROM modules WHERE name='tasks'") != "0" || value(held) != "1" || value(addresses) != "1" || value(limits) != "1" {
 					t.Fatal("pending removal lost ownership")
 				}
 				if _, err := os.Lstat(root); os.IsNotExist(err) != (failure == "commit") {

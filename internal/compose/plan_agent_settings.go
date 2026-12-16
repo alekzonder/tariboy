@@ -85,7 +85,7 @@ func (s scalarSetting) change(name string) *change {
 	return c
 }
 
-// settingChanges lists the agent.inspect settings, the plugins, the schedule
+// settingChanges lists the agent.inspect settings, the capabilities, the schedule
 // and the retention that differ from the file. For a new agent (cur nil) it
 // lists only what the create request cannot carry.
 func settingChanges(name string, a AgentSpec, cur *liveAgent) ([]change, error) {
@@ -103,7 +103,7 @@ func settingChanges(name string, a AgentSpec, cur *liveAgent) ([]change, error) 
 			}
 		}
 	}
-	if c := pluginsChange(name, a, cur); c != nil {
+	if c := capabilitiesChange(name, a, cur); c != nil {
 		out = append(out, *c)
 	}
 	if c := scheduleChange(name, a, live.View); c != nil {
@@ -115,14 +115,14 @@ func settingChanges(name string, a AgentSpec, cur *liveAgent) ([]change, error) 
 	return out, nil
 }
 
-// pluginsChange sets the file's plugins. A new image replaces the plugins
+// capabilitiesChange sets the file's capabilities. A new image replaces the capabilities
 // with its own when the agent adopts it, so while the agent's image differs
-// from the file nothing is set: status reports the plugins as pending. A
+// from the file nothing is set: status reports the capabilities as pending. A
 // re-provision may change them, so they are set after one. The daemon gives
-// a new agent on a schema-v2 image the plugins of the image and ignores the
+// a new agent on a schema-v2 image the capabilities of the image and ignores the
 // list of the create request, so they are also set after a create.
-func pluginsChange(name string, a AgentSpec, cur *liveAgent) *change {
-	if a.Plugins == nil {
+func capabilitiesChange(name string, a AgentSpec, cur *liveAgent) *change {
+	if a.Capabilities == nil {
 		return nil
 	}
 	var have []string
@@ -130,24 +130,24 @@ func pluginsChange(name string, a AgentSpec, cur *liveAgent) *change {
 	case cur == nil:
 	case cur.Image != normalizeImageRef(a.Image):
 		return nil
-	case !cur.reprovisioned && sameNames(cur.View.Plugins, a.Plugins):
+	case !cur.reprovisioned && sameNames(cur.View.Capabilities, a.Capabilities):
 		return nil
 	default:
-		have = cur.View.Plugins
+		have = cur.View.Capabilities
 	}
-	return &change{kind: "plugins", issue: fmt.Sprintf("plugins drift: have=%s want=%s", nameList(have), nameList(a.Plugins)),
-		note: fmt.Sprintf("setting plugins for agent %s (applied from the next iteration)", name), fail: "set plugins " + name,
-		call:   Call{"POST", "/api/agents/" + name + "/capabilities", map[string]any{"value": a.Plugins}},
-		fields: []Field{{Name: "plugins", From: nameList(have), To: nameList(a.Plugins)}}}
+	return &change{kind: "capabilities", issue: fmt.Sprintf("capabilities drift: have=%s want=%s", nameList(have), nameList(a.Capabilities)),
+		note: fmt.Sprintf("setting capabilities for agent %s (applied from the next iteration)", name), fail: "set capabilities " + name,
+		call:   Call{"POST", "/api/agents/" + name + "/capabilities", map[string]any{"value": a.Capabilities}},
+		fields: []Field{{Name: "capabilities", From: nameList(have), To: nameList(a.Capabilities)}}}
 }
 
-// pluginsPending is the status issue of plugins the agent gets only after
+// capabilitiesPending is the status issue of capabilities the agent gets only after
 // it adopts the file's image; "" when there is none.
-func pluginsPending(a AgentSpec, cur liveAgent) string {
-	if a.Plugins == nil || cur.State == "stopped" || cur.Image == normalizeImageRef(a.Image) {
+func capabilitiesPending(a AgentSpec, cur liveAgent) string {
+	if a.Capabilities == nil || cur.State == "stopped" || cur.Image == normalizeImageRef(a.Image) {
 		return ""
 	}
-	return fmt.Sprintf("plugins pending: applied after the agent adopts image %s; run up again", normalizeImageRef(a.Image))
+	return fmt.Sprintf("capabilities pending: applied after the agent adopts image %s; run up again", normalizeImageRef(a.Image))
 }
 
 func sameNames(a, b []string) bool {

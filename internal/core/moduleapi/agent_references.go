@@ -10,7 +10,7 @@ import (
 	"strconv"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -28,7 +28,7 @@ var referenceQuery = []queryParam{
 	{"version", "string", "Expected set version, required for a nonzero offset."},
 }
 
-func (a *API) admitReferences(r *http.Request, id plugins.Identity) error {
+func (a *API) admitReferences(r *http.Request, id modulehost.Identity) error {
 	current, err := a.liveIdentity(r, id)
 	if err != nil {
 		return err
@@ -99,7 +99,7 @@ func parseReferenceQuery(raw string) (offset int64, limit int, version string, e
 	return offset, limit, version, nil
 }
 
-func (a *API) getAgentReferences(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) getAgentReferences(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	if err := a.admitReferences(r, id); err != nil {
 		a.referenceError(w, err)
 		return
@@ -156,7 +156,7 @@ func parseReferencePatch(data []byte) (modproto.AgentReferencePatch, error) {
 	return req, req.Validate()
 }
 
-func (a *API) patchAgentReferences(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) patchAgentReferences(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	admit := func() error { return a.admitReferences(r, id) }
 	if err := admit(); err != nil {
 		a.referenceError(w, err)

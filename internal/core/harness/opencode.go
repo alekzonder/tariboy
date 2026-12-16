@@ -26,9 +26,9 @@ var openCodeURLVariable = regexp.MustCompile(`\$\{([^}]+)\}`)
 
 // PrepareOpenCodeProxy keeps OpenCode's own credential sources and overlays only
 // iteration routing. Resolved debug output is never copied: it masks API keys.
-// A non-empty plugin, the Tariboy instant mail plugin URL, is added to the
+// A non-empty module, the Tariboy instant mail module URL, is added to the
 // overlay after the routing checks.
-func PrepareOpenCodeProxy(ctx context.Context, executable, cwd string, env []string, model, proxyURL, plugin string) ([]string, map[string]aiproxy.ProviderRoute, error) {
+func PrepareOpenCodeProxy(ctx context.Context, executable, cwd string, env []string, model, proxyURL, module string) ([]string, map[string]aiproxy.ProviderRoute, error) {
 	if proxyURL == "" {
 		return nil, nil, errors.New("OpenCode requires an iteration proxy")
 	}
@@ -87,11 +87,11 @@ func PrepareOpenCodeProxy(ctx context.Context, executable, cwd string, env []str
 	if selectionErr != nil || !maps.EqualFunc(selected, finalModels, slices.Equal[[]string]) || !openCodeRoutesApplied(final, ids, selected, proxyURL) {
 		return nil, nil, errors.New("OpenCode did not apply iteration proxy configuration")
 	}
-	if plugin != "" {
-		// After the probes, which reject every plugin they see: only this one
-		// joins. A probe with a plugin also waits for OpenCode to install
+	if module != "" {
+		// After the probes, which reject every module they see: only this one
+		// joins. A probe with a module also waits for OpenCode to install
 		// @opencode-ai/plugin, which offline outlasts the probe timeout.
-		inline["plugin"] = []string{plugin}
+		inline["plugin"] = []string{module}
 		if body, err = json.Marshal(inline); err != nil || len(body) >= maxArgStrLen-64 {
 			return nil, nil, errors.New("OpenCode inline configuration is too large")
 		}
@@ -171,8 +171,8 @@ func openCodeConfig(ctx context.Context, executable, cwd string, env []string) (
 }
 
 func openCodeModels(cfg map[string]any, model string) (map[string][]string, error) {
-	if plugins, _ := cfg["plugin"].([]any); len(plugins) > 0 {
-		return nil, errors.New("OpenCode external plugins are not supported by iteration proxy routing")
+	if modules, _ := cfg["plugin"].([]any); len(modules) > 0 {
+		return nil, errors.New("OpenCode external modules are not supported by iteration proxy routing")
 	}
 	if model == "" {
 		model, _ = cfg["model"].(string)

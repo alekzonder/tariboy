@@ -16,9 +16,9 @@ type questionDirectory struct{}
 func (questionDirectory) AgentExists(string) (bool, error)     { return true, nil }
 func (questionDirectory) InboxCap(string) (int, error)         { return 0, nil }
 func (questionDirectory) CustomerLogin() string                { return "customer" }
-func (questionDirectory) PluginInstalled(string) (bool, error) { return false, nil }
-func (d questionDirectory) PluginReceivesMail(name string) (bool, error) {
-	return d.PluginInstalled(name)
+func (questionDirectory) ModuleInstalled(string) (bool, error) { return false, nil }
+func (d questionDirectory) ModuleReceivesMail(name string) (bool, error) {
+	return d.ModuleInstalled(name)
 }
 func (questionDirectory) GroupMembers(string) ([]string, bool, error) { return nil, false, nil }
 

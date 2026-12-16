@@ -453,7 +453,7 @@ func TestPrepareUsesAgentNameAsTmuxSession(t *testing.T) {
 	as := agent.NewStore(s)
 
 	ag := agent.Agent{
-		Name: "alice", ImageRef: "basic:latest", HarnessType: "stub", Interactive: true, Plugins: []string{"context"},
+		Name: "alice", ImageRef: "basic:latest", HarnessType: "stub", Interactive: true, Capabilities: []string{"context"},
 	}
 	if err := as.Create(ag); err != nil {
 		t.Fatal(err)
@@ -644,7 +644,7 @@ func newRunnerForProxyTest(t *testing.T, binder ProxyBinder) (*ShimRunner, agent
 	as := agent.NewStore(s)
 
 	ag := agent.Agent{Name: "alice", ImageRef: "basic:latest", ImageDigest: "sha256:abc",
-		HarnessType: "stub", Plugins: []string{"context"}}
+		HarnessType: "stub", Capabilities: []string{"context"}}
 	if err := as.Create(ag); err != nil {
 		t.Fatal(err)
 	}
@@ -1079,7 +1079,7 @@ func TestRunnerSchemaV1StillMaterializesPackedSkillsUnderCWD(t *testing.T) {
 	as := agent.NewStore(s)
 
 	ag := agent.Agent{
-		Name: "alice", ImageRef: "img:latest", HarnessType: "stub", Plugins: []string{"context"},
+		Name: "alice", ImageRef: "img:latest", HarnessType: "stub", Capabilities: []string{"context"},
 	}
 	if err := as.Create(ag); err != nil {
 		t.Fatal(err)
@@ -1521,7 +1521,7 @@ func newPromptProbe(t *testing.T) (*ShimRunner, agent.Agent, agentdir.Layout, *m
 	as := agent.NewStore(s)
 	ml := newTestMail(s, "alice", "bob")
 
-	ag := agent.Agent{Name: "alice", ImageRef: "img:latest", HarnessType: "stub", Plugins: []string{"context"}}
+	ag := agent.Agent{Name: "alice", ImageRef: "img:latest", HarnessType: "stub", Capabilities: []string{"context"}}
 	if err := as.Create(ag); err != nil {
 		t.Fatal(err)
 	}

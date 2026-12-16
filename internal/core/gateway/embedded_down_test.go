@@ -14,17 +14,17 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // embeddedHarness is a daemon API server whose gateway reaches the modules
-// of a real plugin host over their sockets, as the daemon wires them.
+// of a real module host over their sockets, as the daemon wires them.
 type embeddedHarness struct {
-	host   *plugins.Host
-	tokens *plugins.TokenRegistry
+	host   *modulehost.Host
+	tokens *modulehost.TokenRegistry
 	gw     *Gateway
 	h      http.Handler
 }
@@ -34,13 +34,13 @@ func newEmbeddedHarness(t *testing.T) *embeddedHarness {
 	reg := dispatch.New()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	srv := api.NewServer(reg, &dispatch.Ctx{Version: "test", Log: log})
-	eh := &embeddedHarness{tokens: plugins.NewTokenRegistry(nil)}
-	eh.host = plugins.NewHost(plugins.HostConfig{
-		Store: plugins.NewStore(storetest.Open(t), nil), Tokens: eh.tokens,
-		PluginsDir:        filepath.Join(testutil.ShortDir(t), "plugins"),
+	eh := &embeddedHarness{tokens: modulehost.NewTokenRegistry(nil)}
+	eh.host = modulehost.NewHost(modulehost.HostConfig{
+		Store: modulehost.NewStore(storetest.Open(t), nil), Tokens: eh.tokens,
+		ModulesDir:        filepath.Join(testutil.ShortDir(t), "modules"),
 		EmbeddedSocketDir: filepath.Join(testutil.ShortDir(t), "modules"),
 		DaemonSocket:      "/tmp/d.sock", Log: log,
-		OnModuleState: func(m plugins.Manifest, running bool) error {
+		OnModuleState: func(m modulehost.Manifest, running bool) error {
 			if !running {
 				eh.gw.Deactivate(m.Name)
 				return nil

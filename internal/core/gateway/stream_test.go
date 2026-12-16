@@ -12,14 +12,14 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 	"github.com/coder/websocket"
 )
 
 // streamManifest is testManifest("demo") with a stream raw route
 // GET /api/demo/ws beside its plain raw route.
-func streamManifest() plugins.Manifest {
+func streamManifest() modulehost.Manifest {
 	m := testManifest("demo")
 	m.API.RawRoutes = append(m.API.RawRoutes, modproto.Route{Method: "GET", Path: "/api/demo/ws", Stream: true})
 	return m
@@ -268,7 +268,7 @@ func TestQueryTokenOnlyForRequestsServedByTheStreamRoute(t *testing.T) {
 
 // tailManifest is testManifest("demo") with a stream route that matches a
 // whole subtree: GET /api/demo/bob/ws/{rest...}.
-func tailManifest() plugins.Manifest {
+func tailManifest() modulehost.Manifest {
 	m := testManifest("demo")
 	m.API.RawRoutes = append(m.API.RawRoutes, modproto.Route{Method: "GET", Path: "/api/demo/bob/ws/{rest...}", Stream: true})
 	return m

@@ -62,8 +62,8 @@ type Template struct {
 	SHA256        string          `json:"sha256"`
 }
 
-// Plugin is a manifest plugin. Standalone runs ignore plugin declarations.
-type Plugin struct {
+// Capability is a manifest capability. Standalone runs ignore capability declarations.
+type Capability struct {
 	Name string `json:"name"`
 }
 
@@ -76,7 +76,7 @@ type Manifest struct {
 	ID                   string           `json:"id,omitempty"`
 	Name                 string           `json:"name"`
 	BuiltAt              string           `json:"built_at"`
-	Plugins              []Plugin         `json:"plugins"`
+	Capabilities         []Capability     `json:"capabilities"`
 	Skills               []skill.Metadata `json:"skills"`
 	PromptTemplateSHA256 string           `json:"prompt_template_sha256"`
 	Role                 *tfile.Role      `json:"role,omitempty"`
@@ -105,7 +105,7 @@ type Image struct {
 // Assemble builds the image the way BuildV2 does for the same skills, prompt
 // files and role: same members, order, modes, layer names, template hash and
 // content-digest id.
-func Assemble(name, imageVersion string, builtAt time.Time, skills []skill.Prepared, prompts []PromptLayer, role *tfile.Role, plugins ...Plugin) (Image, error) {
+func Assemble(name, imageVersion string, builtAt time.Time, skills []skill.Prepared, prompts []PromptLayer, role *tfile.Role, capabilities ...Capability) (Image, error) {
 	if name == "" {
 		return Image{}, errors.New("image name is required")
 	}
@@ -126,7 +126,7 @@ func Assemble(name, imageVersion string, builtAt time.Time, skills []skill.Prepa
 		ImageVersion:  imageVersion,
 		Name:          name,
 		BuiltAt:       builtAt.UTC().Format(timeLayout),
-		Plugins:       append([]Plugin{}, plugins...),
+		Capabilities:  append([]Capability{}, capabilities...),
 
 		PromptTemplateSHA256: hash,
 		Role:                 role,
@@ -135,7 +135,7 @@ func Assemble(name, imageVersion string, builtAt time.Time, skills []skill.Prepa
 }
 
 // AssemblePrepared packages the validated inputs of either frontend. The daemon
-// supplies the resolved plugin list and runtime entries in the template.
+// supplies the resolved capability list and runtime entries in the template.
 func AssemblePrepared(man Manifest, template Template, layers []Member, skills []skill.Prepared) (Image, error) {
 	templateJSON, err := json.MarshalIndent(template, "", "  ")
 	if err != nil {

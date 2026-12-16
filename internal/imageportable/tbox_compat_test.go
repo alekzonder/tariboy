@@ -49,7 +49,7 @@ func TestTboxPortableImports(t *testing.T) {
 
 var updateTboxCompat = flag.Bool("update-tbox-compat", false, "regenerate tbox/testdata/compat/v2-tariboy.tariboy-image.tar.gz")
 
-// buildTariboyFixture builds the tbox v2-tariboy fixture (a built-in plugin
+// buildTariboyFixture builds the tbox v2-tariboy fixture (a built-in capability
 // with its packaged skill and runtime prompt entries) into the image store
 // of base, with tariboy's own build.
 func buildTariboyFixture(t *testing.T, base string) image.Manifest {
@@ -78,8 +78,8 @@ func buildTariboyFixture(t *testing.T, base string) image.Manifest {
 func TestTboxTariboyEnvelope(t *testing.T) {
 	base := t.TempDir()
 	manifest := buildTariboyFixture(t, base)
-	if len(manifest.Plugins) != 1 || manifest.Plugins[0].Name != "whoami" {
-		t.Fatalf("plugins = %+v", manifest.Plugins)
+	if len(manifest.Capabilities) != 1 || manifest.Capabilities[0].Name != "whoami" {
+		t.Fatalf("capabilities = %+v", manifest.Capabilities)
 	}
 	path := filepath.Join(tboxCompatDir, "v2-tariboy.tariboy-image.tar.gz")
 	if *updateTboxCompat {

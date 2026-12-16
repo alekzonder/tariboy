@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -18,7 +18,7 @@ const guardPath = "/api/module/v1/handover/script_result_outbox"
 
 // guardStore returns a daemon database with two rows in script_result_outbox
 // and a token of the scripts module that may read the table.
-func guardStore(t *testing.T) (*store.Store, *plugins.TokenRegistry, string) {
+func guardStore(t *testing.T) (*store.Store, *modulehost.TokenRegistry, string) {
 	t.Helper()
 	st := storetest.Open(t)
 	for _, k := range []string{"z", "a"} {
@@ -27,7 +27,7 @@ func guardStore(t *testing.T) (*store.Store, *plugins.TokenRegistry, string) {
 			t.Fatal(err)
 		}
 	}
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	id := module()
 	id.LegacyTables = []string{"script_result_outbox"}
 	tok, _ := reg.Mint(id)

@@ -65,7 +65,7 @@ func TestDaemonRunsScriptThroughModule(t *testing.T) {
 		t.Fatal(err)
 	}
 	target, err := os.Readlink(filepath.Join(d.p.RuntimeDir(), "agent-programs", "scripter", "tscripts"))
-	if err != nil || !strings.HasPrefix(target, d.p.PluginsDir()+string(os.PathSeparator)) {
+	if err != nil || !strings.HasPrefix(target, d.p.ModulesDir()+string(os.PathSeparator)) {
 		t.Fatalf("tscripts link = %q, %v; want the module's program", target, err)
 	}
 }
@@ -225,7 +225,7 @@ func TestModuleFirstLifeServesOnDaemonRestart(t *testing.T) {
 	first.createAgent(t, "scripter", "context")
 	first.waitScriptsServed(t, "scripter")
 	first.stop()
-	logPath := filepath.Join(first.p.PluginsDir(), "scripts", "logs", "plugin.log")
+	logPath := filepath.Join(first.p.ModulesDir(), "scripts", "logs", "module.log")
 	before, err := os.ReadFile(logPath)
 	if err != nil {
 		t.Fatal(err)

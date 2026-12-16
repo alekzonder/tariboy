@@ -171,15 +171,15 @@ func imageEnv(run rundir.Run) []string {
 
 var nonKebab = regexp.MustCompile(`[^a-z0-9-]`)
 
-// pluginName maps an image name to the kebab-case name of its harness
-// plugin: every character outside [a-z0-9-] becomes "-". Distinct image names
-// can map to the same plugin name (a.b and a-b).
-func pluginName(image string) string {
+// moduleName maps an image name to the kebab-case name of its harness
+// module: every character outside [a-z0-9-] becomes "-". Distinct image names
+// can map to the same module name (a.b and a-b).
+func moduleName(image string) string {
 	return nonKebab.ReplaceAllString(image, "-")
 }
 
-// stagePrefix names the staging and retired directories of a plugin swap.
-const stagePrefix = ".plugin-"
+// stagePrefix names the staging and retired directories of a module swap.
+const stagePrefix = ".module-"
 
 // sweepStaging removes staging directories left in dir by crashed launches.
 // The caller holds the lock of dir, so none of them is in use.

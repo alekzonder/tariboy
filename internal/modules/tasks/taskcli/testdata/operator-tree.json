@@ -589,7 +589,7 @@
           {
             "default": null,
             "flag": "pattern",
-            "help": "Sender glob a letter to the queue must match, such as plugin:* or plugin:telegram",
+            "help": "Sender glob a letter to the queue must match, such as module:* or module:telegram",
             "name": "pattern",
             "repeatable": false,
             "required": true,

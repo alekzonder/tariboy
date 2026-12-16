@@ -6,14 +6,14 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/api"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // agentRuntime is POST agents/{name}/runtime: the environment, argv and
 // directory a module starts a process with "as the agent". An unknown agent is
 // answered 404, an empty argv 400.
-func (a *API) agentRuntime(w http.ResponseWriter, r *http.Request, id plugins.Identity) {
+func (a *API) agentRuntime(w http.ResponseWriter, r *http.Request, id modulehost.Identity) {
 	if a.cfg.Runtime == nil {
 		unavailable(w, "agent runtime")
 		return

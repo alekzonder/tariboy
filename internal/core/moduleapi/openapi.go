@@ -56,7 +56,7 @@ func OpenAPI() map[string]any {
 			"schemas": components,
 			"securitySchemes": map[string]any{"bearerAuth": map[string]any{
 				"type": "http", "scheme": "bearer",
-				"description": "The per-life plugin token; X-Plugin-Token is accepted as well."}},
+				"description": "The per-life module token; X-Module-Token is accepted as well."}},
 		},
 	}
 }

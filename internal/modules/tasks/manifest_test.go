@@ -15,21 +15,21 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // parsedManifest reads the module's manifest the way an installation reads
-// plugin.json: through JSON, the daemon's manifest parser and Validate.
-func parsedManifest(t *testing.T) plugins.Manifest {
+// module.json: through JSON, the daemon's manifest parser and Validate.
+func parsedManifest(t *testing.T) modulehost.Manifest {
 	t.Helper()
 	raw, err := json.Marshal(ProcessManifest("0.200.0"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := plugins.ParseManifest(raw)
+	m, err := modulehost.ParseManifest(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestManifestDeclaresTheIterationHooksWithAPreparer(t *testing.T) {
 	if hooks := New(Config{Version: "0.200.0"}).FullManifest().Hooks; len(hooks) != 0 {
 		t.Fatalf("hooks without a Preparer = %v; want none", hooks)
 	}
-	m, err := plugins.ManifestOf(New(Config{Version: "0.200.0", Prepare: &Preparer{}}).FullManifest())
+	m, err := modulehost.ManifestOf(New(Config{Version: "0.200.0", Prepare: &Preparer{}}).FullManifest())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,9 +122,9 @@ func TestManifestDeclaresTheIterationHooksWithAPreparer(t *testing.T) {
 	if err := m.Validate(); err != nil {
 		t.Fatalf("manifest rejected: %v", err)
 	}
-	host := plugins.NewHost(plugins.HostConfig{
-		Store: plugins.NewStore(storetest.Open(t), nil), Tokens: plugins.NewTokenRegistry(nil),
-		PluginsDir:        filepath.Join(testutil.ShortDir(t), "plugins"),
+	host := modulehost.NewHost(modulehost.HostConfig{
+		Store: modulehost.NewStore(storetest.Open(t), nil), Tokens: modulehost.NewTokenRegistry(nil),
+		ModulesDir:        filepath.Join(testutil.ShortDir(t), "modules"),
 		EmbeddedSocketDir: filepath.Join(testutil.ShortDir(t), "modules"),
 		DaemonSocket:      "/tmp/d.sock", Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
@@ -196,7 +196,7 @@ func TestMaintenanceNightlyManifest(t *testing.T) {
 		}
 		return map[string]int64{"tasks": 2}, errors.New("task_idempotency: failed")
 	}})
-	manifest, err := plugins.ManifestOf(m.FullManifest())
+	manifest, err := modulehost.ManifestOf(m.FullManifest())
 	if err != nil || !slices.Equal(manifest.Hooks, []string{hook}) {
 		t.Fatalf("nightly manifest hooks = %v, err = %v", manifest.Hooks, err)
 	}

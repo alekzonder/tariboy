@@ -206,7 +206,7 @@ func TestValidatePortableArchiveRejectsChangedManifestUnderContentID(t *testing.
 		if err := json.Unmarshal(body, &fields); err != nil {
 			t.Fatal(err)
 		}
-		fields["plugins"] = []any{map[string]any{"name": "extra"}}
+		fields["capabilities"] = []any{map[string]any{"name": "extra"}}
 		out, err := json.Marshal(fields)
 		if err != nil {
 			t.Fatal(err)

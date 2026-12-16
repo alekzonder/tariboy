@@ -63,7 +63,7 @@ func (c *Catalog) OpenImageSource(ctx context.Context, selector string, automati
 
 // Prepare installs the locks once and returns the directory to capture.
 // Absolute paths in the assembly can still refer to the exported source.
-func (s *ImageSource) Prepare(ctx context.Context, pluginsDir string, out io.Writer) (string, error) {
+func (s *ImageSource) Prepare(ctx context.Context, modulesDir string, out io.Writer) (string, error) {
 	if s.release == nil {
 		return "", errors.New("image source is closed")
 	}
@@ -87,13 +87,13 @@ func (s *ImageSource) Prepare(ctx context.Context, pluginsDir string, out io.Wri
 		check = s.check
 	}
 	var build string
-	build, s.removeStage, err = imagefile.StageLocks(ctx, layers, s.buildRoot, filepath.Dir(pluginsDir), out, check)
+	build, s.removeStage, err = imagefile.StageLocks(ctx, layers, s.buildRoot, filepath.Dir(modulesDir), out, check)
 	if err != nil {
 		return "", err
 	}
 	if len(layers) > 1 {
 		fmt.Fprintf(out, "assemble the extends chain: %s\n", strings.Join(layers, ", "))
-		build, s.removeAssembly, err = imagefile.Assemble(build, s.buildRoot, imagefile.ResolveRoots{Plugins: pluginsDir})
+		build, s.removeAssembly, err = imagefile.Assemble(build, s.buildRoot, imagefile.ResolveRoots{Modules: modulesDir})
 		if err != nil {
 			return "", &ImagefileError{Err: err}
 		}

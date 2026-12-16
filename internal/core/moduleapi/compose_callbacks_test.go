@@ -8,17 +8,17 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/bundled"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 func TestComposeCallbacksRequirePrivateProvider(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
+	reg := modulehost.NewTokenRegistry(nil)
 	const grant = modproto.PermComposeCallbacks
 	trusted := callbackToken(t, reg, "compose", grant)
 	missing := callbackToken(t, reg, "compose")
-	disk, err := reg.Mint(plugins.Identity{Name: "compose", Bundled: true, Protocol: 2, Permissions: []string{grant}})
+	disk, err := reg.Mint(modulehost.Identity{Name: "compose", Bundled: true, Protocol: 2, Permissions: []string{grant}})
 	if err != nil {
 		t.Fatal(err)
 	}

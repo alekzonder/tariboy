@@ -48,7 +48,7 @@ func groupsFixture(t *testing.T) *dispatch.Ctx {
 	for _, name := range []string{"lead1", "dev1", "dev2"} {
 		if err := as.Create(agent.Agent{
 			Name: name, ImageRef: ref.String(), Cwd: "/srv/" + name, HarnessType: "stub", Model: "m1",
-			Effort: "high", Interactive: true, Enabled: name != "dev2", TimeoutS: 90, Plugins: []string{"context"},
+			Effort: "high", Interactive: true, Enabled: name != "dev2", TimeoutS: 90, Capabilities: []string{"context"},
 		}); err != nil {
 			t.Fatal(err)
 		}

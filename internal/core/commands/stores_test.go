@@ -90,7 +90,7 @@ func writeImageV2(t *testing.T, dir, version string) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	body := "schema_version: 2\nimage_version: " + version + "\nplugins: []\nprompts: []\n"
+	body := "schema_version: 2\nimage_version: " + version + "\ncapabilities: []\nprompts: []\n"
 	if err := os.WriteFile(filepath.Join(dir, "Tariboyfile.yaml"), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -358,15 +358,15 @@ func TestImageBuildStoreSelectorAssemblesExtendsLayerByLayer(t *testing.T) {
 		}
 	}
 	write("skills-lock.json", lockFor(t, nil))
-	write("images/parent/Tariboyfile.yaml", "schema_version: 2\nplugins: []\nskills: [{dir: ./.agents/skills/demo}]\nprompts: [{file: ./instructions.md}]\n")
+	write("images/parent/Tariboyfile.yaml", "schema_version: 2\ncapabilities: []\nskills: [{dir: ./.agents/skills/demo}]\nprompts: [{file: ./instructions.md}]\n")
 	write("images/parent/instructions.md", "parent instructions")
 	write("images/parent/skills-lock.json", `{"version":1,"skills":{"demo":{"source":"./skills/demo","sourceType":"local"}}}`)
 	write("images/parent/skills/demo/SKILL.md", "---\nname: demo\ndescription: parent\n---\nbody\n")
-	write("images/child/Tariboyfile.yaml", "schema_version: 2\nimage_version: 1.0.0\nextends: [../parent]\nplugins: []\nskills: [{dir: ./.agents/skills/demo}]\nprompts: [{file: ./instructions.md}]\n")
+	write("images/child/Tariboyfile.yaml", "schema_version: 2\nimage_version: 1.0.0\nextends: [../parent]\ncapabilities: []\nskills: [{dir: ./.agents/skills/demo}]\nprompts: [{file: ./instructions.md}]\n")
 	write("images/child/instructions.md", "child instructions")
 	write("images/child/skills-lock.json", `{"version":1,"skills":{"demo":{"source":"./skills/demo","sourceType":"local"}}}`)
 	write("images/child/skills/demo/SKILL.md", "---\nname: demo\ndescription: child\n---\nbody\n")
-	write("images/plain/Tariboyfile.yaml", "schema_version: 2\nimage_version: 1.0.0\nextends: [../parent]\nplugins: []\nskills: []\nprompts: []\n")
+	write("images/plain/Tariboyfile.yaml", "schema_version: 2\nimage_version: 1.0.0\nextends: [../parent]\ncapabilities: []\nskills: []\nprompts: []\n")
 	registerStore(t, c, source)
 	demoDescription := func(name string) string {
 		t.Helper()

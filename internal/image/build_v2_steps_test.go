@@ -39,13 +39,13 @@ func TestPrepareV2ReportsTheFirstFailingStep(t *testing.T) {
 	}{
 		{name: "nil", src: nil, want: "schema-v2 source is required"},
 		{name: "schema", src: &imagefile.V2{SchemaVersion: 1}, want: "schema-v2 source is required"},
-		{name: "extends", src: &imagefile.V2{SchemaVersion: 2, Extends: []string{"./base"}, Plugins: []imagefile.V2Plugin{{Name: "nope"}}}, want: imagefile.ExtendsUnassembledMessage},
-		{name: "plugin before skills", src: &imagefile.V2{SchemaVersion: 2, Plugins: []imagefile.V2Plugin{{Name: "nope"}}, Skills: []imagefile.SkillEntry{{Dir: "./missing"}}}, want: `unknown plugin "nope"`},
+		{name: "extends", src: &imagefile.V2{SchemaVersion: 2, Extends: []string{"./base"}, Capabilities: []imagefile.V2Capability{{Name: "nope"}}}, want: imagefile.ExtendsUnassembledMessage},
+		{name: "capability before skills", src: &imagefile.V2{SchemaVersion: 2, Capabilities: []imagefile.V2Capability{{Name: "nope"}}, Skills: []imagefile.SkillEntry{{Dir: "./missing"}}}, want: `unknown capability "nope"`},
 		{name: "skill resolve", src: &imagefile.V2{SchemaVersion: 2, Skills: []imagefile.SkillEntry{review, {Dir: "./missing"}}}, want: "skills[1]: ", prefix: true},
 		{name: "skill prepare", src: &imagefile.V2{SchemaVersion: 2, Skills: []imagefile.SkillEntry{{Dir: "./empty"}}}, want: "skills[0]: ", prefix: true},
 		{name: "skill set", src: &imagefile.V2{SchemaVersion: 2, Skills: []imagefile.SkillEntry{review, {Dir: "./other/review"}}}, want: `skills[1]: duplicate skill name "review"`},
-		{name: "contract before prompts", src: &imagefile.V2{SchemaVersion: 2, Plugins: []imagefile.V2Plugin{{Name: "loop"}}, Prompts: []imagefile.PromptEntry{{File: "./missing.md"}}}, want: `plugin "loop" requires packaged skill "loop"`},
-		{name: "runtime contract", src: &imagefile.V2{SchemaVersion: 2, Prompts: []imagefile.PromptEntry{{Runtime: "identity"}}}, want: `runtime placeholder "identity" requires plugin "whoami"`},
+		{name: "contract before prompts", src: &imagefile.V2{SchemaVersion: 2, Capabilities: []imagefile.V2Capability{{Name: "loop"}}, Prompts: []imagefile.PromptEntry{{File: "./missing.md"}}}, want: `capability "loop" requires packaged skill "loop"`},
+		{name: "runtime contract", src: &imagefile.V2{SchemaVersion: 2, Prompts: []imagefile.PromptEntry{{Runtime: "identity"}}}, want: `runtime placeholder "identity" requires capability "whoami"`},
 		{name: "prompt index counts runtimes", src: &imagefile.V2{SchemaVersion: 2, Prompts: []imagefile.PromptEntry{{Runtime: "user-prompt"}, {File: "./missing.md"}}}, want: "prompts[1]: ", prefix: true},
 	}
 	for _, tc := range tests {
@@ -70,7 +70,7 @@ func TestPrepareV2WithoutContentKeepsEmptyLists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if prepared.plugins == nil || prepared.skills == nil || prepared.entries == nil || prepared.layers == nil || prepared.template.Entries == nil {
+	if prepared.capabilities == nil || prepared.skills == nil || prepared.entries == nil || prepared.layers == nil || prepared.template.Entries == nil {
 		t.Fatalf("prepared lists are nil: %#v", prepared)
 	}
 	body, err := json.Marshal(prepared.template)
@@ -243,12 +243,12 @@ func TestValidateV2PortableMembersReportsEachViolation(t *testing.T) {
 		{name: "image version", mutate: func(m *v2Members) { m.strict.ImageVersion = "bad" }, want: "image_version", prefix: true},
 		{name: "version before built_at", mutate: func(m *v2Members) { m.strict.ImageVersion, m.strict.BuiltAt = "bad", "bad" }, want: "image_version", prefix: true},
 		{name: "built_at", mutate: func(m *v2Members) { m.strict.BuiltAt = "bad" }, want: "invalid schema-v2 manifest built_at"},
-		{name: "plugin name", mutate: func(m *v2Members) { m.strict.Plugins = []v2PortablePlugin{{Name: "BAD NAME"}} }, want: `invalid or duplicate schema-v2 plugin name "BAD NAME"`},
-		{name: "plugin duplicate", mutate: func(m *v2Members) { m.strict.Plugins = []v2PortablePlugin{{Name: "loop"}, {Name: "loop"}} }, want: `invalid or duplicate schema-v2 plugin name "loop"`},
-		{name: "plugins before template", mutate: func(m *v2Members) {
-			m.strict.Plugins = []v2PortablePlugin{{Name: "BAD NAME"}}
+		{name: "capability name", mutate: func(m *v2Members) { m.strict.Capabilities = []v2PortableCapability{{Name: "BAD NAME"}} }, want: `invalid or duplicate schema-v2 capability name "BAD NAME"`},
+		{name: "capability duplicate", mutate: func(m *v2Members) { m.strict.Capabilities = []v2PortableCapability{{Name: "loop"}, {Name: "loop"}} }, want: `invalid or duplicate schema-v2 capability name "loop"`},
+		{name: "capabilities before template", mutate: func(m *v2Members) {
+			m.strict.Capabilities = []v2PortableCapability{{Name: "BAD NAME"}}
 			delete(m.members, "prompt/template.json")
-		}, want: `invalid or duplicate schema-v2 plugin name "BAD NAME"`},
+		}, want: `invalid or duplicate schema-v2 capability name "BAD NAME"`},
 		{name: "template missing", mutate: func(m *v2Members) { delete(m.members, "prompt/template.json") }, want: "schema-v2 prompt template is missing"},
 		{name: "template mode", mutate: func(m *v2Members) {
 			setMember(m, "prompt/template.json", func(member *portableImageMember) { member.mode = 0o700 })
@@ -296,11 +296,11 @@ func TestValidateV2PortableMembersReportsEachViolation(t *testing.T) {
 		{name: "skill prefix needs the separator", mutate: func(m *v2Members) {
 			m.members["skills/loopier"] = portableImageMember{name: "skills/loopier", mode: 0o600}
 		}, want: `unexpected schema-v2 image member "skills/loopier"`},
-		{name: "contract skill", enforce: true, mutate: func(m *v2Members) { m.strict.Plugins = []v2PortablePlugin{{Name: "whoami"}} }, want: `plugin "whoami" requires packaged skill "whoami"`},
-		{name: "contract launcher mode", enforce: true, mutate: func(m *v2Members) { m.strict.Plugins = []v2PortablePlugin{{Name: "tasks"}} }, want: `plugin "tasks" requires executable launcher "scripts/tasks.sh"`},
+		{name: "contract skill", enforce: true, mutate: func(m *v2Members) { m.strict.Capabilities = []v2PortableCapability{{Name: "whoami"}} }, want: `capability "whoami" requires packaged skill "whoami"`},
+		{name: "contract launcher mode", enforce: true, mutate: func(m *v2Members) { m.strict.Capabilities = []v2PortableCapability{{Name: "tasks"}} }, want: `capability "tasks" requires executable launcher "scripts/tasks.sh"`},
 		{name: "contract runtime", enforce: true, mutate: func(m *v2Members) {
 			m.template.Entries = append(m.template.Entries, TemplateEntry{Kind: "runtime", Runtime: "identity"})
-		}, want: `runtime placeholder "identity" requires plugin "whoami"`},
+		}, want: `runtime placeholder "identity" requires capability "whoami"`},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -323,12 +323,12 @@ func TestValidateV2PortableMembersReportsEachViolation(t *testing.T) {
 
 func TestValidateV2PortableMembersContractIsOptional(t *testing.T) {
 	m := newV2Members(t)
-	m.strict.Plugins = []v2PortablePlugin{{Name: "whoami"}}
+	m.strict.Capabilities = []v2PortableCapability{{Name: "whoami"}}
 	var manifest Manifest
 	if err := m.validate(t, &manifest, false); err != nil {
 		t.Fatalf("contract ran without enforcement: %v", err)
 	}
-	m.strict.Plugins = []v2PortablePlugin{{Name: "loop"}}
+	m.strict.Capabilities = []v2PortableCapability{{Name: "loop"}}
 	if err := m.validate(t, &manifest, true); err != nil {
 		t.Fatalf("executable launcher rejected: %v", err)
 	}
@@ -336,14 +336,14 @@ func TestValidateV2PortableMembersContractIsOptional(t *testing.T) {
 
 func TestValidateV2PortableMembersFillsTheManifest(t *testing.T) {
 	m := newV2Members(t)
-	m.strict.Plugins = []v2PortablePlugin{{Name: "custom"}, {Name: "other"}}
+	m.strict.Capabilities = []v2PortableCapability{{Name: "custom"}, {Name: "other"}}
 	wantSkills := append([]imagekit.SkillMetadata(nil), m.strict.Skills...)
-	manifest := Manifest{Name: "kept", Plugins: []ManifestPlugin{{Name: "stale"}}}
+	manifest := Manifest{Name: "kept", Capabilities: []ManifestCapability{{Name: "stale"}}}
 	if err := m.validate(t, &manifest, false); err != nil {
 		t.Fatal(err)
 	}
-	if want := []ManifestPlugin{{Name: "custom"}, {Name: "other"}}; !reflect.DeepEqual(manifest.Plugins, want) {
-		t.Fatalf("plugins = %#v", manifest.Plugins)
+	if want := []ManifestCapability{{Name: "custom"}, {Name: "other"}}; !reflect.DeepEqual(manifest.Capabilities, want) {
+		t.Fatalf("capabilities = %#v", manifest.Capabilities)
 	}
 	if manifest.ImageVersion != "1.2.3" || manifest.Name != "kept" || !reflect.DeepEqual(manifest.Skills, wantSkills) {
 		t.Fatalf("manifest = %#v", manifest)
@@ -352,7 +352,7 @@ func TestValidateV2PortableMembersFillsTheManifest(t *testing.T) {
 
 func TestValidateV2PortableMembersMakesEmptyLists(t *testing.T) {
 	m := newV2Members(t)
-	m.strict.Skills, m.strict.Plugins = nil, nil
+	m.strict.Skills, m.strict.Capabilities = nil, nil
 	for name := range m.members {
 		if strings.HasPrefix(name, "skills/") {
 			delete(m.members, name)
@@ -363,7 +363,7 @@ func TestValidateV2PortableMembersMakesEmptyLists(t *testing.T) {
 	if err := m.validate(t, &manifest, false); err != nil {
 		t.Fatal(err)
 	}
-	if manifest.Skills == nil || len(manifest.Skills) != 0 || manifest.Plugins == nil || len(manifest.Plugins) != 0 || manifest.ImageVersion != "" {
+	if manifest.Skills == nil || len(manifest.Skills) != 0 || manifest.Capabilities == nil || len(manifest.Capabilities) != 0 || manifest.ImageVersion != "" {
 		t.Fatalf("manifest = %#v", manifest)
 	}
 }

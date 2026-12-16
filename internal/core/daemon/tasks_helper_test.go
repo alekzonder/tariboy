@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
@@ -95,7 +95,7 @@ func openTasksDB(t *testing.T, base string) *sql.DB {
 }
 
 func moduleDBPath(base, name string) string {
-	return filepath.Join(paths.New(base).PluginsDir(), name, "workdir", name+".db")
+	return filepath.Join(paths.New(base).ModulesDir(), name, "workdir", name+".db")
 }
 
 func existingTasksDB(t *testing.T, path string) *sql.DB {
@@ -119,19 +119,19 @@ type taskLaunch struct {
 
 type taskRunner struct {
 	before  func(taskLaunch)
-	started func(plugins.ProcHandle)
+	started func(modulehost.ProcHandle)
 }
 
-func (r taskRunner) Start(spec plugins.SpawnSpec, w io.Writer) (plugins.ProcHandle, error) {
+func (r taskRunner) Start(spec modulehost.SpawnSpec, w io.Writer) (modulehost.ProcHandle, error) {
 	if spec.Name == "tasks" && r.before != nil {
 		env := make(map[string]string)
 		for _, kv := range spec.Env {
 			k, v, _ := strings.Cut(kv, "=")
 			env[k] = v
 		}
-		r.before(taskLaunch{Socket: spec.Socket, DaemonSocket: env["TARIBOY_DAEMON_SOCKET"], Token: env["TARIBOY_PLUGIN_TOKEN"], ID: env["TARIBOY_TASKS_INSTALLATION_ID"], Login: env["TARIBOY_TASKS_CUSTOMER_LOGIN"], Base: env["TARIBOY_TASKS_BASE_DIR"], Workflows: env["TARIBOY_TASKS_WORKFLOWS_DIR"]})
+		r.before(taskLaunch{Socket: spec.Socket, DaemonSocket: env["TARIBOY_DAEMON_SOCKET"], Token: env["TARIBOY_MODULE_TOKEN"], ID: env["TARIBOY_TASKS_INSTALLATION_ID"], Login: env["TARIBOY_TASKS_CUSTOMER_LOGIN"], Base: env["TARIBOY_TASKS_BASE_DIR"], Workflows: env["TARIBOY_TASKS_WORKFLOWS_DIR"]})
 	}
-	child, err := plugins.NewExecRunner().Start(spec, w)
+	child, err := modulehost.NewExecRunner().Start(spec, w)
 	if err == nil && spec.Name == "tasks" && r.started != nil {
 		r.started(child)
 	}

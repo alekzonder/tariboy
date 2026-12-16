@@ -49,7 +49,7 @@ UPDATE schedules SET recipient = CASE
     ELSE 'agent:' || agent
 END;
 
--- A plugin declares mail {send, receive} instead of channels; an installed
--- plugin's manifest is read again when it is installed or updated.
-ALTER TABLE plugins RENAME COLUMN channels TO mail;
-UPDATE plugins SET mail = '{}';
+-- A module declares mail {send, receive} instead of channels; an installed
+-- module's manifest is read again when it is installed or updated.
+ALTER TABLE modules RENAME COLUMN channels TO mail;
+UPDATE modules SET mail = '{}';

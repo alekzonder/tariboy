@@ -23,8 +23,8 @@ const (
 	InstantNotDelivered = "not_delivered"
 )
 
-// instantPlugin is the one plugin that may send instant letters.
-const instantPlugin = "plugin:telegram"
+// instantModule is the one module that may send instant letters.
+const instantModule = "module:telegram"
 
 // InstantDirectory is the optional part of a Directory that answers who may
 // send an agent an instant letter. Without it no agent may.
@@ -63,10 +63,10 @@ func errInstantNotAllowed() error {
 
 // checkInstant refuses an instant letter from a sender that may not set the
 // flag, or to a recipient that is not an agent. The customer and the Telegram
-// plugin may always set it; an agent only when every open recipient allows it.
+// module may always set it; an agent only when every open recipient allows it.
 func (m *delivery) checkInstant(from string, targets []target) error {
 	isAgent := strings.HasPrefix(from, "agent:")
-	if !isAgent && from != "user:"+m.dir.CustomerLogin() && from != instantPlugin {
+	if !isAgent && from != "user:"+m.dir.CustomerLogin() && from != instantModule {
 		return errInstantNotAllowed()
 	}
 	for _, t := range targets {

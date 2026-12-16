@@ -69,7 +69,7 @@ func checkUnavailable(t *testing.T, h http.Handler) {
 func TestModuleManifestAndFailedStart(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	m := New("1.2.3", filepath.Join(root, "plugins"))
+	m := New("1.2.3", filepath.Join(root, "modules"))
 	mf := m.FullManifest()
 	if mf.Name != "stores" || mf.Version != "1.2.3" || mf.Exec != "tariboy-module-stores" || mf.ProtocolVersion != 2 ||
 		!slices.Equal(mf.Permissions, []string{"images.latest", "stores.callbacks", "images.portable"}) ||
@@ -101,7 +101,7 @@ func TestModuleManifestAndFailedStart(t *testing.T) {
 	defer cancel()
 	for _, dir := range []string{"", "relative"} {
 		if err := New("1.2.3", dir).Start(ctx, env); err == nil {
-			t.Fatalf("accepted plugins directory %q", dir)
+			t.Fatalf("accepted modules directory %q", dir)
 		}
 	}
 	sourceFile(t, filepath.Join(root, catalogdb.DatabaseName), "invalid database")
@@ -175,7 +175,7 @@ func TestModuleAutomaticBuildAndDrain(t *testing.T) {
 		}
 		catalog := m.current.catalog
 		root := t.TempDir()
-		sourceFile(t, filepath.Join(root, "images/demo/Tariboyfile.yaml"), "schema_version: 2\nimage_version: 2.0.0\nplugins: []\nprompts: []\n")
+		sourceFile(t, filepath.Join(root, "images/demo/Tariboyfile.yaml"), "schema_version: 2\nimage_version: 2.0.0\ncapabilities: []\nprompts: []\n")
 		h := m.Handler()
 		moduleCall(t, h, "POST", addPath, fmt.Sprintf(`{"name":"team","source":%q,"ref":""}`, root), 200)
 		if _, err := catalog.SetAuto(ctx, "team", 1, []string{"demo"}); err != nil {

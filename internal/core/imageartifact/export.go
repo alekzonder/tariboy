@@ -32,11 +32,11 @@ func (s Service) OpenImageArtifact(ctx context.Context, refText string) (modprot
 		return modproto.ImageArtifact{}, nil, err
 	}
 	artifact := modproto.ImageArtifact{
-		Ref:     ref.String(),
-		Digest:  manifest.Digest,
-		SHA256:  artifactSHA256(body),
-		Size:    int64(len(body)),
-		Plugins: pluginNames(manifest),
+		Ref:          ref.String(),
+		Digest:       manifest.Digest,
+		SHA256:       artifactSHA256(body),
+		Size:         int64(len(body)),
+		Capabilities: capabilityNames(manifest),
 	}
 	if err := ctx.Err(); err != nil {
 		return modproto.ImageArtifact{}, nil, err

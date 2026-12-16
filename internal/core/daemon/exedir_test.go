@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 )
 
 // The daemon is started through a managed link (~/.local/bin/tariboyd points
@@ -41,11 +41,11 @@ func TestResolvedExeDirFollowsTheManagedLink(t *testing.T) {
 	if dir != want {
 		t.Fatalf("resolvedExeDir(link, slog.New(slog.NewTextHandler(io.Discard, nil))) = %q, want %q", dir, want)
 	}
-	found := plugins.DiscoverBundled(context.Background(), dir, nil)
+	found := modulehost.DiscoverBundled(context.Background(), dir, nil)
 	if len(found) != 1 || found[0].Manifest.Name != "scripts" {
 		t.Fatalf("discovery beside the real executable found %+v", found)
 	}
-	if beside := plugins.DiscoverBundled(context.Background(), filepath.Dir(link), nil); len(beside) != 0 {
+	if beside := modulehost.DiscoverBundled(context.Background(), filepath.Dir(link), nil); len(beside) != 0 {
 		t.Fatalf("test setup: the link directory must not hold the module, found %+v", beside)
 	}
 }

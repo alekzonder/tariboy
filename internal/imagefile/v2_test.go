@@ -19,10 +19,10 @@ func writeV2Source(t *testing.T, body string) string {
 
 func TestParseV2PreservesExactOrder(t *testing.T) {
 	dir := writeV2Source(t, `schema_version: 2
-plugins: [{name: whoami}, {name: context}]
+capabilities: [{name: whoami}, {name: context}]
 skills:
   - {dir: ./skills/review}
-  - {dir: $PLUGINS/company/1.2.0/skills/release}
+  - {dir: $MODULES/company/1.2.0/skills/release}
 prompts:
   - {file: ./a.md}
   - {runtime: identity}
@@ -42,7 +42,7 @@ prompts:
 			t.Fatalf("prompts[%d] = %#v, want %#v", i, got.Prompts[i], want[i])
 		}
 	}
-	wantSkills := []SkillEntry{{Dir: "./skills/review"}, {Dir: "$PLUGINS/company/1.2.0/skills/release"}}
+	wantSkills := []SkillEntry{{Dir: "./skills/review"}, {Dir: "$MODULES/company/1.2.0/skills/release"}}
 	if !reflect.DeepEqual(got.Skills, wantSkills) {
 		t.Fatalf("skills = %#v, want %#v", got.Skills, wantSkills)
 	}
@@ -50,17 +50,17 @@ prompts:
 
 func TestParseV2AcceptsOnlySkillDirectoryObjects(t *testing.T) {
 	dir := writeV2Source(t, `schema_version: 2
-plugins: []
+capabilities: []
 skills:
   - dir: ./skills/review
-  - dir: $PLUGINS/company/1.2.0/skills/release
+  - dir: $MODULES/company/1.2.0/skills/release
 prompts: []
 `)
 	got, err := ParseV2(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []SkillEntry{{Dir: "./skills/review"}, {Dir: "$PLUGINS/company/1.2.0/skills/release"}}
+	want := []SkillEntry{{Dir: "./skills/review"}, {Dir: "$MODULES/company/1.2.0/skills/release"}}
 	if !reflect.DeepEqual(got.Skills, want) {
 		t.Fatalf("skills = %#v, want %#v", got.Skills, want)
 	}
@@ -73,7 +73,7 @@ func TestParseV2RejectsInvalidSkillEntries(t *testing.T) {
 		"skills: [{dir: ''}]",
 		"skills: [{dir: ./skills/review, name: review}]",
 	} {
-		_, err := ParseV2(writeV2Source(t, "schema_version: 2\nplugins: []\nprompts: []\n"+body+"\n"))
+		_, err := ParseV2(writeV2Source(t, "schema_version: 2\ncapabilities: []\nprompts: []\n"+body+"\n"))
 		if err == nil {
 			t.Fatalf("accepted invalid source:\n%s", body)
 		}
@@ -88,21 +88,21 @@ func TestParseV2RejectsRemovedAndAmbiguousFields(t *testing.T) {
 	}
 	for name, field := range tests {
 		t.Run(name, func(t *testing.T) {
-			_, err := ParseV2(writeV2Source(t, "schema_version: 2\nplugins: []\nprompts: []\n"+field+"\n"))
+			_, err := ParseV2(writeV2Source(t, "schema_version: 2\ncapabilities: []\nprompts: []\n"+field+"\n"))
 			if err == nil {
 				t.Fatalf("accepted %s", field)
 			}
 		})
 	}
 	bad := []string{
-		"plugins: [{name: x}, {name: x}]\nprompts: []",
-		"plugins: []\nprompts: [{file: ./a, runtime: context}]",
-		"plugins: []\nprompts: [{}]",
-		"plugins: []\nprompts: [{runtime: foreign}]",
-		"plugins: []\nprompts: [{runtime: context}, {runtime: context}]",
-		"plugins: []\nprompts: [{runtime: workdir}, {runtime: workdir}]",
-		"plugins: [{name: x, version: 1}]\nprompts: []",
-		"plugins: []\nprompts: []\n---\nschema_version: 2\nplugins: []\nprompts: []",
+		"capabilities: [{name: x}, {name: x}]\nprompts: []",
+		"capabilities: []\nprompts: [{file: ./a, runtime: context}]",
+		"capabilities: []\nprompts: [{}]",
+		"capabilities: []\nprompts: [{runtime: foreign}]",
+		"capabilities: []\nprompts: [{runtime: context}, {runtime: context}]",
+		"capabilities: []\nprompts: [{runtime: workdir}, {runtime: workdir}]",
+		"capabilities: [{name: x, version: 1}]\nprompts: []",
+		"capabilities: []\nprompts: []\n---\nschema_version: 2\ncapabilities: []\nprompts: []",
 	}
 	for _, body := range bad {
 		if _, err := ParseV2(writeV2Source(t, "schema_version: 2\n"+body+"\n")); err == nil {
@@ -119,7 +119,7 @@ func TestParseV2RejectsV1WithMigrationMessage(t *testing.T) {
 }
 
 func TestParseV2GoalRuntime(t *testing.T) {
-	parsed, err := ParseV2(writeV2Source(t, "schema_version: 2\nplugins: []\nprompts: [{runtime: goal}]\n"))
+	parsed, err := ParseV2(writeV2Source(t, "schema_version: 2\ncapabilities: []\nprompts: [{runtime: goal}]\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestParseV2GoalRuntime(t *testing.T) {
 		t.Fatalf("prompts = %#v, want %#v", parsed.Prompts, want)
 	}
 
-	_, err = ParseV2(writeV2Source(t, "schema_version: 2\nplugins: []\nprompts: [{runtime: goal}, {runtime: goal}]\n"))
+	_, err = ParseV2(writeV2Source(t, "schema_version: 2\ncapabilities: []\nprompts: [{runtime: goal}, {runtime: goal}]\n"))
 	if err == nil || !strings.Contains(err.Error(), `duplicate runtime placeholder "goal"`) {
 		t.Fatalf("duplicate goal error = %v", err)
 	}

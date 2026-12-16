@@ -20,7 +20,7 @@ func TestOpenRejectsIncompatibleSchema(t *testing.T) {
 	t.Parallel()
 	for name, change := range map[string]string{
 		"old catalog":     "UPDATE schema_migrations SET name='obsolete.sql' WHERE name GLOB '0005_*'",
-		"missing catalog": "ALTER TABLE plugins RENAME TO obsolete",
+		"missing catalog": "ALTER TABLE modules RENAME TO obsolete",
 		"missing ledger":  "DROP TABLE schema_migrations",
 	} {
 		t.Run(name, func(t *testing.T) {

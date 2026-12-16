@@ -78,7 +78,7 @@ func TestInstantAllowedSenders(t *testing.T) {
 	f.idir.senders["carol"] = []string{"agent:bob"}
 	for _, l := range []mail.Letter{
 		{From: "user:customer", To: "agent:bob"},
-		{From: "plugin:telegram", To: "agent:bob"},
+		{From: "module:telegram", To: "agent:bob"},
 		{From: "agent:bob", To: "agent:carol"},   // from the list
 		{From: "agent:alice", To: "agent:bob"},   // the lead, by default
 		{From: "user:customer", To: "group:dev"}, // a group of agents
@@ -98,7 +98,7 @@ func TestInstantRefusedSenders(t *testing.T) {
 	f.idir.senders["carol"] = []string{}
 	for _, l := range []mail.Letter{
 		{From: "system:goal", To: "agent:bob"},
-		{From: "plugin:metrics", To: "agent:bob"},
+		{From: "module:metrics", To: "agent:bob"},
 		{From: "agent:carol", To: "agent:bob"},   // not the lead
 		{From: "agent:alice", To: "agent:carol"}, // the empty list refuses the lead
 		{From: "agent:bob", To: "agent:alice"},   // the lead is the recipient itself

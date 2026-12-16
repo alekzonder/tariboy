@@ -18,7 +18,7 @@ var principalSegmentRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 type QueueWorkflowTrigger = taskproto.QueueWorkflowTrigger
 
 // CreateQueueWorkflowTriggerInput creates a trigger of a queue. Pattern is a
-// sender glob (plugin:*, plugin:telegram) a letter to queue:<prefix> must
+// sender glob (module:*, module:telegram) a letter to queue:<prefix> must
 // match; CorrelationKey, when set, must equal the letter's
 // data.correlation_key.
 type CreateQueueWorkflowTriggerInput struct {
@@ -143,7 +143,7 @@ func (s *WorkflowEngine) CreateQueueWorkflowTrigger(ctx context.Context, actor A
 	in.Pattern, in.CorrelationKey, in.Action = strings.TrimSpace(in.Pattern), strings.TrimSpace(in.CorrelationKey), strings.TrimSpace(in.Action)
 	if !validSenderPattern(in.Pattern) {
 		return QueueWorkflowTrigger{}, newError(http.StatusBadRequest, "invalid_sender_pattern",
-			"trigger pattern must be a sender glob such as plugin:* or plugin:telegram")
+			"trigger pattern must be a sender glob such as module:* or module:telegram")
 	}
 	if in.Action == "" {
 		return QueueWorkflowTrigger{}, newError(http.StatusBadRequest, "invalid_trigger_action", "trigger action is required")
@@ -248,7 +248,7 @@ func validSenderPattern(pattern string) bool {
 		return false
 	}
 	switch kind {
-	case "agent", "user", "plugin", "system":
+	case "agent", "user", "module", "system":
 	default:
 		return false
 	}

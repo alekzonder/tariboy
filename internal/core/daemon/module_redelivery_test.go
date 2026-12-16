@@ -16,7 +16,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
 	"github.com/alekzonder/tariboy/internal/core/audit"
 	"github.com/alekzonder/tariboy/internal/core/gateway"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/alekzonder/tariboy/sdk/modkit"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -36,9 +36,9 @@ func newRedeliveryAuditSocket(t *testing.T) redeliveryAuditSocket {
 	if err := c.agents.Create(agent.Agent{Name: "alice"}); err != nil {
 		t.Fatal(err)
 	}
-	pl := buildPlugins(proc, c)
+	pl := buildModuleHost(proc, c)
 	t.Cleanup(pl.host.StopAll)
-	env, err := pl.host.AddEmbedded(plugins.Manifest{
+	env, err := pl.host.AddEmbedded(modulehost.Manifest{
 		Name: "tasks", Version: "1", ProtocolVersion: 2, Permissions: []string{"audit.redelivery", modproto.PermAgentsRead},
 	})
 	if err != nil {

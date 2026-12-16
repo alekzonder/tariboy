@@ -14,7 +14,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/client"
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
 	"github.com/alekzonder/tariboy/internal/core/aiproxy"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/testutil"
@@ -36,11 +36,11 @@ func supervisedOptions(t *testing.T, dir string) Options {
 
 // Pause each verified launch before exec and observe the assigned identity
 // through the same private API that the child will call.
-func gateTaskLaunch(ctx context.Context, o *Options) (<-chan taskLaunch, <-chan plugins.ProcHandle, chan<- struct{}) {
+func gateTaskLaunch(ctx context.Context, o *Options) (<-chan taskLaunch, <-chan modulehost.ProcHandle, chan<- struct{}) {
 	launches := make(chan taskLaunch)
-	started := make(chan plugins.ProcHandle, 1)
+	started := make(chan modulehost.ProcHandle, 1)
 	proceed := make(chan struct{})
-	o.pluginRunner = taskRunner{
+	o.moduleRunner = taskRunner{
 		before: func(l taskLaunch) {
 			select {
 			case launches <- l:
@@ -51,7 +51,7 @@ func gateTaskLaunch(ctx context.Context, o *Options) (<-chan taskLaunch, <-chan 
 			case <-proceed:
 			case <-ctx.Done():
 			}
-		}, started: func(child plugins.ProcHandle) {
+		}, started: func(child modulehost.ProcHandle) {
 			select {
 			case started <- child:
 			case <-ctx.Done():
@@ -173,7 +173,7 @@ func TestTasksStartupProvider(t *testing.T) {
 				}
 				select {
 				case err := <-prepared:
-					if !errors.Is(err, plugins.ErrNotRunning) {
+					if !errors.Is(err, modulehost.ErrNotRunning) {
 						t.Fatalf("required hook: %v", err)
 					}
 				case <-time.After(3 * time.Second):
@@ -199,7 +199,7 @@ func TestTasksStartupProvider(t *testing.T) {
 			if err := st.ConfigSet("customer_login", "bob"); err != nil {
 				t.Fatal(err)
 			}
-			installed := filepath.Join(p.PluginsDir(), "tasks", version.Version, "tariboy-module-tasks")
+			installed := filepath.Join(p.ModulesDir(), "tasks", version.Version, "tariboy-module-tasks")
 			if err := os.Rename(installed, installed+".saved"); err != nil {
 				t.Fatal(err)
 			}
@@ -210,7 +210,7 @@ func TestTasksStartupProvider(t *testing.T) {
 			waitAnswer(t, sock, "GET", "/api/modules", 200, "verification")
 			waitAnswer(t, sock, "GET", "/api/task-queues", 503, modproto.CodeModuleUnavailable)
 			checkTaskLink(t, p, false)
-			if _, err := os.Stat(filepath.Join(p.PluginsDir(), "tasks", "workdir", "wrong-child")); !os.IsNotExist(err) {
+			if _, err := os.Stat(filepath.Join(p.ModulesDir(), "tasks", "workdir", "wrong-child")); !os.IsNotExist(err) {
 				t.Fatal("changed child executed")
 			}
 			if err := os.Rename(installed+".saved", installed); err != nil {
@@ -257,7 +257,7 @@ func TestTasksStartupAbsent(t *testing.T) {
 				}
 				d.stop()
 			}
-			o.pluginRunner = taskRunner{before: func(taskLaunch) { t.Errorf("started Tasks in %s", mode) }}
+			o.moduleRunner = taskRunner{before: func(taskLaunch) { t.Errorf("started Tasks in %s", mode) }}
 			buildBasicImage(t, p.ImagesDir(), "goal")
 			sp := &survivingShimSpawner{fired: make(chan struct{})}
 			t.Cleanup(sp.close)
@@ -296,7 +296,7 @@ func TestTasksStartupAbsent(t *testing.T) {
 			}
 			tools := toolsSocket(p, "worker")
 			waitAnswer(t, tools, "POST", "/tools/goal/set", 503, modproto.CodeModuleUnavailable)
-			waitAnswer(t, tools, "POST", "/tools/tasks/ls", 404, "plugin_disabled")
+			waitAnswer(t, tools, "POST", "/tools/tasks/ls", 404, "capability_disabled")
 		})
 	}
 }
@@ -307,13 +307,13 @@ func TestTasksStartupInstallation(t *testing.T) {
 	o := supervisedOptions(t, dir)
 	p := paths.New(o.BaseDir)
 	st := storetest.OpenAt(t, p.DB())
-	dbPath := filepath.Join(p.PluginsDir(), "tasks", "workdir", "tasks.db")
+	dbPath := filepath.Join(p.ModulesDir(), "tasks", "workdir", "tasks.db")
 	var id, revision string
 	check := func() {
 		t.Helper()
 		var current, next string
 		if !testutil.WaitFor(10*time.Second, func() bool {
-			return st.Reader().QueryRow(`SELECT installation_id, r.version FROM plugins p JOIN module_agent_reference_versions r ON p.name=r.module WHERE p.name='tasks'`).Scan(&current, &next) == nil && next != "0" && next != revision
+			return st.Reader().QueryRow(`SELECT installation_id, r.version FROM modules p JOIN module_agent_reference_versions r ON p.name=r.module WHERE p.name='tasks'`).Scan(&current, &next) == nil && next != "0" && next != revision
 		}) {
 			t.Fatal("supervised Tasks did not confirm a fresh reference version")
 		}
@@ -456,7 +456,7 @@ func TestTasksStartupRegistrationLastBudget(t *testing.T) {
 	(&budgetDaemon{moduleDaemon: d, proxy: px}).mustRefuse(t, task.Key, "previous")
 }
 
-func killTaskChild(t *testing.T, child plugins.ProcHandle) {
+func killTaskChild(t *testing.T, child modulehost.ProcHandle) {
 	t.Helper()
 	proc, err := os.FindProcess(child.Pid())
 	if err != nil {
@@ -480,7 +480,7 @@ func checkTaskLink(t *testing.T, p paths.Paths, present bool) {
 		}
 		return
 	}
-	want := filepath.Join(p.PluginsDir(), "tasks", version.Version, "tariboy-tasks")
+	want := filepath.Join(p.ModulesDir(), "tasks", version.Version, "tariboy-tasks")
 	if err != nil || target != want {
 		t.Fatalf("ttasks -> %q (%v), want %q", target, err, want)
 	}
@@ -532,7 +532,7 @@ func TestTasksStartupAgentAliasBeforeHealth(t *testing.T) {
 			checkTaskLink(t, d.p, true)
 
 			// Hold the SDK lock so no replacement can reach its first health check.
-			lock, err := os.Open(filepath.Join(d.p.PluginsDir(), "tasks", "workdir", "module.lock"))
+			lock, err := os.Open(filepath.Join(d.p.ModulesDir(), "tasks", "workdir", "module.lock"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -578,21 +578,21 @@ func TestTasksStartupRequiresOriginalDatabase(t *testing.T) {
 	if err := st.Reader().QueryRow(held).Scan(&revision); err != nil || revision == "0" {
 		t.Fatalf("initial hold: %q, %v", revision, err)
 	}
-	path := filepath.Join(d.p.PluginsDir(), "tasks", "workdir", "tasks.db")
+	path := filepath.Join(d.p.ModulesDir(), "tasks", "workdir", "tasks.db")
 	if err := os.Rename(path, path+".saved"); err != nil {
 		t.Fatal(err)
 	}
 	cursor := tasksCursor(t, d.p.DB())
 	for _, failure := range []string{"lost", "mismatched"} {
 		t.Run(failure, func(t *testing.T) {
-			otherDB := filepath.Join(foreign.p.PluginsDir(), "tasks", "workdir", "tasks.db")
+			otherDB := filepath.Join(foreign.p.ModulesDir(), "tasks", "workdir", "tasks.db")
 			if failure == "mismatched" {
 				if err := os.Rename(otherDB, path); err != nil {
 					t.Fatal(err)
 				}
 			}
-			started := make(chan plugins.ProcHandle, 1)
-			o.pluginRunner = taskRunner{started: func(p plugins.ProcHandle) {
+			started := make(chan modulehost.ProcHandle, 1)
+			o.moduleRunner = taskRunner{started: func(p modulehost.ProcHandle) {
 				select {
 				case started <- p:
 				default:
@@ -620,7 +620,7 @@ func TestTasksStartupRequiresOriginalDatabase(t *testing.T) {
 	if err := os.Rename(path+".saved", path); err != nil {
 		t.Fatal(err)
 	}
-	o.pluginRunner = nil
+	o.moduleRunner = nil
 	startTasksDaemon(t, o.BaseDir, o)
 	if !testutil.WaitFor(10*time.Second, func() bool {
 		return tasksTitled(t, d.base, "TASK", "lost") == 1 && tasksTitled(t, d.base, "TASK", "mismatched") == 1

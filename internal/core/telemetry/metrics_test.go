@@ -19,7 +19,7 @@ func TestMetricsRecordAndGauges(t *testing.T) {
 	}
 	if err := m.RegisterGauges(GaugeSource{
 		QueueDepth:     func(context.Context) int64 { return 7 },
-		PluginsHealthy: func(context.Context) int64 { return 2 },
+		ModulesHealthy: func(context.Context) int64 { return 2 },
 		ActiveAgents:   func(context.Context) int64 { return 3 },
 		EventsDropped:  func(context.Context) int64 { return 4 },
 	}); err != nil {
@@ -42,7 +42,7 @@ func TestMetricsRecordAndGauges(t *testing.T) {
 	for _, want := range []string{
 		"tariboy.iterations", "tariboy.iteration.duration_ms",
 		"tariboy.tokens", "tariboy.cost_usd", "tariboy.proxy.latency_ms",
-		"tariboy.channel.queue_depth", "tariboy.plugins.healthy", "tariboy.agents.active",
+		"tariboy.channel.queue_depth", "tariboy.modules.healthy", "tariboy.agents.active",
 		"tariboy.events.dropped",
 	} {
 		if !got[want] {

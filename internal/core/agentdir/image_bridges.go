@@ -257,7 +257,7 @@ func syncBridgeTreeWith(root string, syncPath func(string) error) error {
 
 // openCodeInstallFiles are the root entries opencode itself writes into each
 // config directory, the skills bridge included, when it installs
-// @opencode-ai/plugin for a loaded plugin. Validation of an opencode bridge
+// @opencode-ai/plugin for a loaded module. Validation of an opencode bridge
 // skips them only at the bridge root, so the install no longer forces a
 // rebuild, and the next iteration's install wait, every time. Skills,
 // generated files and every other entry keep their integrity and mode checks.

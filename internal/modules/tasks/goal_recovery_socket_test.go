@@ -17,7 +17,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/ailimits"
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/sdk/modkit"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -40,10 +40,10 @@ func (h *privateFixture) seedRecovery() {
 }
 
 // Use the host-issued Tasks identity for guarded mail, field writes and audit.
-func (h *privateFixture) recoveryCore(wrap func(http.Handler) http.Handler, audits *atomic.Int32) plugins.EmbeddedEnv {
+func (h *privateFixture) recoveryCore(wrap func(http.Handler) http.Handler, audits *atomic.Int32) modulehost.EmbeddedEnv {
 	t := h.t
 	t.Helper()
-	m, err := plugins.ManifestOf(ProcessManifest("1"))
+	m, err := modulehost.ManifestOf(ProcessManifest("1"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func (h *privateFixture) recoveryCore(wrap func(http.Handler) http.Handler, audi
 	return env
 }
 
-func (h *privateFixture) recoveryRuntime(env plugins.EmbeddedEnv) *Runtime {
+func (h *privateFixture) recoveryRuntime(env modulehost.EmbeddedEnv) *Runtime {
 	t := h.t
 	t.Helper()
 	core, err := modkit.NewStrictGoalReader(modkit.NewClient(env.Socket, env.Token))

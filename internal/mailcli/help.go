@@ -43,7 +43,7 @@ var helpText = map[string]commandHelp{
 			"The claude-* formats print the JSON of a Claude Code hook: claude-post-tool-use and claude-post-tool-use-failure put the text in hookSpecificOutput.additionalContext, " +
 			"claude-stop prints {\"decision\":\"block\",\"reason\":TEXT}. " +
 			"The codex-* formats print the JSON of a Codex hook: codex-post-tool-use as claude-post-tool-use, codex-stop as claude-stop. " +
-			"opencode-tool-after prints a blank line, then the text, for the OpenCode plugin to append to a tool result. " +
+			"opencode-tool-after prints a blank line, then the text, for the OpenCode module to append to a tool result. " +
 			"No letters, an error, a 1.5 s timeout or operator mode print nothing and exit 0.",
 		"", "tmail instant\ntmail instant --format json\ntmail instant --format claude-stop"},
 	"requeue": {"Return one of your dead letters to the inbox", "requeue ID",

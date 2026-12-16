@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/agentapi"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -94,7 +94,7 @@ func TestServeAgentWithoutCapabilityIsGated(t *testing.T) {
 		t.Fatal("not served")
 	}
 	want := httptest.NewRecorder()
-	agentapi.WritePluginDisabled(want, "mod")
+	agentapi.WriteCapabilityDisabled(want, "mod")
 	if rr.Code != 404 || rr.Body.String() != want.Body.String() {
 		t.Fatalf("got %d %q, want %q", rr.Code, rr.Body, want.Body)
 	}
@@ -128,7 +128,7 @@ func TestServeAgentAbsentModule(t *testing.T) {
 	}
 	rr, ok = serveAgent(hs, "bob", "i", hasOnly(), r)
 	want := httptest.NewRecorder()
-	agentapi.WritePluginDisabled(want, "scripts")
+	agentapi.WriteCapabilityDisabled(want, "scripts")
 	if !ok || rr.Code != 404 || rr.Body.String() != want.Body.String() {
 		t.Fatalf("no capability: ok=%v %d %s", ok, rr.Code, rr.Body)
 	}
@@ -136,7 +136,7 @@ func TestServeAgentAbsentModule(t *testing.T) {
 
 // The goal capability is the tasks module's: while no module serves it,
 // POST /tools/goal/set is 503 module_unavailable naming the tasks module for
-// an agent with the capability, and 404 plugin_disabled for one without.
+// an agent with the capability, and 404 capability_disabled for one without.
 func TestServeAgentGoalSetWithoutTheTasksModule(t *testing.T) {
 	t.Parallel()
 	hs := newHarness(t)
@@ -148,7 +148,7 @@ func TestServeAgentGoalSetWithoutTheTasksModule(t *testing.T) {
 	}
 	rr, ok = serveAgent(hs, "bob", "bob-1", hasOnly("tasks"), httptest.NewRequest("POST", "/tools/goal/set", nil))
 	want := httptest.NewRecorder()
-	agentapi.WritePluginDisabled(want, "goal")
+	agentapi.WriteCapabilityDisabled(want, "goal")
 	if !ok || rr.Code != 404 || rr.Body.String() != want.Body.String() {
 		t.Fatalf("no capability: ok=%v %d %s", ok, rr.Code, rr.Body)
 	}
@@ -170,10 +170,10 @@ func TestServeAgentUnknownRouteOfAnActiveModuleIsNotFound(t *testing.T) {
 			t.Errorf("%s %s: ok=%v %d %s, want the tools socket's 404 not_found", c[0], c[1], ok, rr.Code, rr.Body)
 		}
 	}
-	// Without the capability the answer stays plugin_disabled.
+	// Without the capability the answer stays capability_disabled.
 	rr, ok := serveAgent(hs, "bob", "i", hasOnly(), httptest.NewRequest("GET", "/tools/script/nope", nil))
 	want := httptest.NewRecorder()
-	agentapi.WritePluginDisabled(want, "scripts")
+	agentapi.WriteCapabilityDisabled(want, "scripts")
 	if !ok || rr.Code != 404 || rr.Body.String() != want.Body.String() {
 		t.Fatalf("no capability: ok=%v %d %s", ok, rr.Code, rr.Body)
 	}
@@ -247,7 +247,7 @@ func TestAssessmentAbsent(t *testing.T) {
 	} {
 		has := func(c string) bool { return tc.granted && c == "assessments" }
 		rr, ok := serveAgent(hs, "bob", "", has, httptest.NewRequest(tc.method, tc.path, nil))
-		code := "plugin_disabled"
+		code := "capability_disabled"
 		if tc.want == 503 {
 			code = modproto.CodeModuleUnavailable
 		}
@@ -259,11 +259,11 @@ func TestAssessmentAbsent(t *testing.T) {
 
 func TestAssessmentReadGrantOnlyForPinnedProvider(t *testing.T) {
 	t.Parallel()
-	m, err := plugins.AssessmentsManifest("1.0.0")
+	m, err := modulehost.AssessmentsManifest("1.0.0")
 	must(t, err)
 	raw, err := json.Marshal(m)
 	must(t, err)
-	copied, err := plugins.ParseManifest(raw)
+	copied, err := modulehost.ParseManifest(raw)
 	must(t, err)
 	hs := newHarness(t)
 	check := func(method, path, code string, status int, caps ...string) {
@@ -287,8 +287,8 @@ func TestAssessmentReadGrantOnlyForPinnedProvider(t *testing.T) {
 			candidate.API.AgentRoutes = []modproto.AgentRoute{{Method: "GET", Path: "/tools/assessment/{rest...}", Capability: "assessments"}}
 		}
 		mod := hs.activate(t, candidate)
-		check("GET", "ls", "plugin_disabled", 404)
-		check("GET", "show/as-1", "plugin_disabled", 404)
+		check("GET", "ls", "capability_disabled", 404)
+		check("GET", "show/as-1", "capability_disabled", 404)
 		if len(mod.Calls()) != 0 {
 			t.Fatalf("%s declaration granted access", variant)
 		}
@@ -297,11 +297,11 @@ func TestAssessmentReadGrantOnlyForPinnedProvider(t *testing.T) {
 	mod := hs.activate(t, m)
 	check("GET", "ls?history=1", "", 200)
 	check("GET", "show/as-1", "", 200)
-	check("HEAD", "ls", "plugin_disabled", 404)
-	check("POST", "add", "plugin_disabled", 404)
+	check("HEAD", "ls", "capability_disabled", 404)
+	check("POST", "add", "capability_disabled", 404)
 	check("POST", "add", "", 200, "assessments")
 	check("GET", "unknown", "not_found", 404, "assessments")
-	check("GET", "show/as-1/extra", "plugin_disabled", 404)
+	check("GET", "show/as-1/extra", "capability_disabled", 404)
 	for _, path := range []string{"show/%2e%2e", "show/a%2Fb"} {
 		r := httptest.NewRequest("GET", "/tools/assessment/"+path, nil)
 		rr, ok := serveAgent(hs, "judge", "it-judge", hasOnly(), r)

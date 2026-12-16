@@ -9,7 +9,7 @@ type Member = archive.Member
 type Manifest = archive.Manifest
 type Template = archive.Template
 type TemplateEntry = archive.TemplateEntry
-type Plugin = archive.Plugin
+type Capability = archive.Capability
 type Role = tfile.Role
 
 func ContentDigest(members []Member) (string, error)       { return archive.ContentDigest(members) }

@@ -33,7 +33,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/events"
 	"github.com/alekzonder/tariboy/internal/core/mail"
-	"github.com/alekzonder/tariboy/internal/core/plugincaps"
+	"github.com/alekzonder/tariboy/internal/core/modulecaps"
 	"github.com/alekzonder/tariboy/internal/core/schedule"
 	"github.com/alekzonder/tariboy/internal/core/shim"
 	"github.com/alekzonder/tariboy/internal/core/store"
@@ -69,7 +69,7 @@ func TestShutdownDoesNotHoldManagerLockWhileDrainingHTTP(t *testing.T) {
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	srv := agentapi.NewServer(agentapi.Deps{
-		Agent: "worker", Plugins: []string{"status"},
+		Agent: "worker", Capabilities: []string{"status"},
 		Status: func() (map[string]any, error) {
 			close(entered)
 			<-release
@@ -195,8 +195,8 @@ func buildTestImage(t *testing.T, st *image.Store, name, body string) {
 	skills := testSkillsDir(t)
 	if _, err := image.BuildV2(&imagefile.V2{
 		SchemaVersion: 2, Dir: src,
-		Plugins: []imagefile.V2Plugin{{Name: "whoami"}, {Name: "loop"}, {Name: "messages"}, {Name: "context"}},
-		Prompts: []imagefile.PromptEntry{{File: "./task.md"}},
+		Capabilities: []imagefile.V2Capability{{Name: "whoami"}, {Name: "loop"}, {Name: "messages"}, {Name: "context"}},
+		Prompts:      []imagefile.PromptEntry{{File: "./task.md"}},
 		Skills: []imagefile.SkillEntry{
 			{Dir: filepath.Join(skills, "whoami")},
 			{Dir: filepath.Join(skills, "loop")},
@@ -246,7 +246,7 @@ func buildContractInvalidImage(t *testing.T, st *image.Store, name string) {
 			if err := json.Unmarshal(body, &manifest); err != nil {
 				t.Fatal(err)
 			}
-			manifest["plugins"] = []map[string]string{{"name": "loop"}}
+			manifest["capabilities"] = []map[string]string{{"name": "loop"}}
 			// The edit changes the content; without an id the archive is
 			// addressed by its file digest instead.
 			delete(manifest, "id")
@@ -294,7 +294,7 @@ func TestStartFailsLoudlyWhenToolsSocketUnbindable(t *testing.T) {
 	// Sockets would land in a directory that does not exist, so net.Listen fails.
 	m.cfg.RuntimeDir = filepath.Join(t.TempDir(), "does", "not", "exist")
 	if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "smoke",
-		Harness: "stub", Plugins: []string{"context"}}); err != nil {
+		Harness: "stub", Capabilities: []string{"context"}}); err != nil {
 		t.Fatalf("run: unexpected error creating disabled agent: %v", err)
 	}
 	// Run() creates the agent disabled (Task 4); the master switch (LiveState
@@ -562,7 +562,7 @@ func TestRunPersistsCompleteConfiguration(t *testing.T) {
 		IntervalS:   12, TimeoutS: 34, HardTimeoutS: 56,
 		OnTimeout: "stop", OnError: "restart", MaxIdleIterations: 7, AIStallTimeoutS: 420,
 		UserPrompt: "standing prompt", Env: map[string]string{"CSV": "a,b"},
-		Plugins: []string{"context"}, MessagesBatch: 8, MessagesMaxQueue: 900,
+		Capabilities: []string{"context"}, MessagesBatch: 8, MessagesMaxQueue: 900,
 		Alias: "Clone", Notes: "all fields", Color: "#123abc",
 	}
 	enabled := false
@@ -581,7 +581,7 @@ func TestRunPersistsCompleteConfiguration(t *testing.T) {
 		got.IntervalS != 12 || got.TimeoutS != 34 || got.HardTimeoutS != 56 ||
 		got.OnTimeout != "stop" || got.OnError != "restart" || got.MaxIdleIterations != 7 || got.AIStallTimeoutS != 420 ||
 		got.UserPrompt != "standing prompt" || got.Env["CSV"] != "a,b" ||
-		strings.Join(got.Plugins, ",") != "whoami,loop,messages,context" ||
+		strings.Join(got.Capabilities, ",") != "whoami,loop,messages,context" ||
 		got.MessagesBatch != 8 || got.MessagesMaxQueue != 900 ||
 		got.Alias != "Clone" || got.Notes != "all fields" || got.Color != "#123abc" ||
 		got.GoalEnabled || got.GoalWaitCustomerTimeoutS != 120 {
@@ -646,7 +646,7 @@ func TestManagerKillForwardsToLiveShim(t *testing.T) {
 	t.Parallel()
 	r := &killBlockingRunner{started: make(chan string, 1)}
 	m, _, agentsDir, _ := newManager(t, r)
-	if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "smoke", Harness: "stub", Plugins: []string{"context"}}); err != nil {
+	if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "smoke", Harness: "stub", Capabilities: []string{"context"}}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(m.Shutdown)
@@ -737,7 +737,7 @@ func startPendingAdoption(
 	ag := agent.Agent{
 		Name: "smoke", ImageRef: "basic:latest", HarnessType: "stub",
 		Enabled: true, Interactive: true,
-		Plugins: []string{"context"},
+		Capabilities: []string{"context"},
 	}
 	pinBasicImage(t, m, &ag)
 	if err := as.Create(ag); err != nil {
@@ -1094,7 +1094,7 @@ func TestManagerAttachAndResizeForwardToLiveShim(t *testing.T) {
 	t.Parallel()
 	r := &killBlockingRunner{started: make(chan string, 1)}
 	m, _, agentsDir, _ := newManager(t, r)
-	if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "smoke", Harness: "stub", Plugins: []string{"context"}}); err != nil {
+	if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "smoke", Harness: "stub", Capabilities: []string{"context"}}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(m.Shutdown)
@@ -1158,7 +1158,7 @@ func TestManagerKillRecoveryWinsCancelledRunnerNormalOutcome(t *testing.T) {
 	recorder := &captureRecorder{}
 	m.cfg.AuditFor = func(string) Recorder { return recorder }
 	m.cfg.OnIterationClose = func(string, string) { closes.Add(1) }
-	if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "smoke", Harness: "stub", Plugins: []string{"context"}, OnTimeout: "stop"}); err != nil {
+	if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "smoke", Harness: "stub", Capabilities: []string{"context"}, OnTimeout: "stop"}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(m.Shutdown)
@@ -1296,7 +1296,7 @@ func TestManagerRunProvisionsAndStops(t *testing.T) {
 	defer cancel()
 
 	name, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "smoke",
-		Harness: "stub", Plugins: []string{"context"}})
+		Harness: "stub", Capabilities: []string{"context"}})
 	if err != nil || name != "smoke" {
 		t.Fatalf("run: name=%q err=%v", name, err)
 	}
@@ -1336,7 +1336,7 @@ func TestRunRejectsContractInvalidImageBeforeProvisioning(t *testing.T) {
 	m, as, agentsDir, _ := newManager(t, &fakeRunner{})
 	buildContractInvalidImage(t, m.cfg.ImgStore, "invalid")
 
-	if _, err := m.Run(dispatch.RunSpec{ImageRef: "invalid:latest", Name: "worker"}); err == nil || !strings.Contains(err.Error(), `plugin "loop" requires packaged skill "loop"`) {
+	if _, err := m.Run(dispatch.RunSpec{ImageRef: "invalid:latest", Name: "worker"}); err == nil || !strings.Contains(err.Error(), `capability "loop" requires packaged skill "loop"`) {
 		t.Fatalf("Run error = %v", err)
 	}
 	if ok, _ := as.Exists("worker"); ok {
@@ -1347,69 +1347,69 @@ func TestRunRejectsContractInvalidImageBeforeProvisioning(t *testing.T) {
 	}
 }
 
-func TestRunV2UsesEnabledExternalPluginResolver(t *testing.T) {
+func TestRunV2UsesEnabledExternalCapabilityResolver(t *testing.T) {
 	t.Parallel()
 	m, _, _, _ := newManager(t, &fakeRunner{})
-	pluginDir := filepath.Join(filepath.Dir(m.cfg.ImgStore.Dir), "plugins", "widget")
-	if err := os.MkdirAll(pluginDir, 0o700); err != nil {
+	capabilityDir := filepath.Join(filepath.Dir(m.cfg.ImgStore.Dir), "modules", "widget")
+	if err := os.MkdirAll(capabilityDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	manifest := `{"name":"widget","version":"1.0.0","protocol_version":1,"types":["tool"],"exec":"run.sh","channels":{"publish":[],"subscribe":[]}}`
-	if err := os.WriteFile(filepath.Join(pluginDir, "plugin.json"), []byte(manifest), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(capabilityDir, "module.json"), []byte(manifest), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(pluginDir, "run.sh"), []byte("#!/bin/sh\n"), 0o700); err != nil {
+	if err := os.WriteFile(filepath.Join(capabilityDir, "run.sh"), []byte("#!/bin/sh\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	ref := image.Ref{Name: "external-v2", Tag: "latest"}
 	_, err := image.BuildV2(&imagefile.V2{
 		SchemaVersion: 2,
-		Plugins:       []imagefile.V2Plugin{{Name: "widget"}},
-	}, imagefile.ResolveRoots{}, ref, m.cfg.ImgStore, time.Now, func(string) (plugincaps.ResolvedPlugin, error) {
-		return plugincaps.ResolvedPlugin{Installed: true}, nil
+		Capabilities:  []imagefile.V2Capability{{Name: "widget"}},
+	}, imagefile.ResolveRoots{}, ref, m.cfg.ImgStore, time.Now, func(string) (modulecaps.ResolvedCapability, error) {
+		return modulecaps.ResolvedCapability{Installed: true}, nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.cfg.ExternalPlugins = func(string) (plugincaps.ResolvedPlugin, error) {
-		return plugincaps.ResolvedPlugin{}, nil // installed on disk, but disabled/inactive
+	m.cfg.ExternalCapabilities = func(string) (modulecaps.ResolvedCapability, error) {
+		return modulecaps.ResolvedCapability{}, nil // installed on disk, but disabled/inactive
 	}
 
-	if _, err := m.Run(dispatch.RunSpec{ImageRef: ref.String(), Name: "worker"}); err == nil || !strings.Contains(err.Error(), `unknown plugin "widget"`) {
-		t.Fatalf("Run accepted disabled external plugin: %v", err)
+	if _, err := m.Run(dispatch.RunSpec{ImageRef: ref.String(), Name: "worker"}); err == nil || !strings.Contains(err.Error(), `unknown capability "widget"`) {
+		t.Fatalf("Run accepted disabled external module: %v", err)
 	}
 }
 
-func TestRunV2DoesNotReadLegacyExternalPluginPrompt(t *testing.T) {
+func TestRunV2DoesNotReadLegacyExternalCapabilityPrompt(t *testing.T) {
 	t.Parallel()
 	m, as, _, _ := newManager(t, &fakeRunner{})
-	pluginDir := filepath.Join(filepath.Dir(m.cfg.ImgStore.Dir), "plugins", "widget")
-	if err := os.MkdirAll(pluginDir, 0o700); err != nil {
+	capabilityDir := filepath.Join(filepath.Dir(m.cfg.ImgStore.Dir), "modules", "widget")
+	if err := os.MkdirAll(capabilityDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	manifest := `{"name":"widget","version":"1.0.0","protocol_version":1,"types":["tool"],"exec":"run.sh","prompt":"missing.md","channels":{"publish":[],"subscribe":[]}}`
-	if err := os.WriteFile(filepath.Join(pluginDir, "plugin.json"), []byte(manifest), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(capabilityDir, "module.json"), []byte(manifest), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(pluginDir, "run.sh"), []byte("#!/bin/sh\n"), 0o700); err != nil {
+	if err := os.WriteFile(filepath.Join(capabilityDir, "run.sh"), []byte("#!/bin/sh\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	ref := image.Ref{Name: "metadata-v2", Tag: "latest"}
 	_, err := image.BuildV2(&imagefile.V2{
 		SchemaVersion: 2,
-		Plugins:       []imagefile.V2Plugin{{Name: "widget"}},
-	}, imagefile.ResolveRoots{}, ref, m.cfg.ImgStore, time.Now, func(string) (plugincaps.ResolvedPlugin, error) {
-		return plugincaps.ResolvedPlugin{Installed: true}, nil
+		Capabilities:  []imagefile.V2Capability{{Name: "widget"}},
+	}, imagefile.ResolveRoots{}, ref, m.cfg.ImgStore, time.Now, func(string) (modulecaps.ResolvedCapability, error) {
+		return modulecaps.ResolvedCapability{Installed: true}, nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	if _, err := m.Run(dispatch.RunSpec{ImageRef: ref.String(), Name: "worker"}); err != nil {
-		t.Fatalf("Run read schema-v1 plugin prompt metadata: %v", err)
+		t.Fatalf("Run read schema-v1 capability prompt metadata: %v", err)
 	}
-	if got, err := as.Get("worker"); err != nil || len(got.Plugins) != 1 || got.Plugins[0] != "widget" {
-		t.Fatalf("created agent plugins=%v err=%v", got.Plugins, err)
+	if got, err := as.Get("worker"); err != nil || len(got.Capabilities) != 1 || got.Capabilities[0] != "widget" {
+		t.Fatalf("created agent capabilities=%v err=%v", got.Capabilities, err)
 	}
 }
 
@@ -1418,7 +1418,7 @@ func TestStartEnablesStopDisables(t *testing.T) {
 	r := &fakeRunner{outcomes: []Outcome{{Status: "done", DoneFlag: true}}}
 	m, as, _, _ := newManager(t, r)
 	if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "smoke",
-		Harness: "stub", Plugins: []string{"context"}}); err != nil {
+		Harness: "stub", Capabilities: []string{"context"}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.Start("smoke"); err != nil {
@@ -1450,7 +1450,7 @@ func TestToolsLoopControlStartsStopsAndReturnsStoredState(t *testing.T) {
 	m, as, agentsDir, _ := newManager(t, r)
 	defer m.Shutdown()
 	if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "self",
-		Harness: "stub", Plugins: []string{"context"}}); err != nil {
+		Harness: "stub", Capabilities: []string{"context"}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.Start("self"); err != nil {
@@ -1541,7 +1541,7 @@ func TestReattachAdoptsLiveIteration(t *testing.T) {
 	r := &fakeRunner{outcomes: []Outcome{{Status: "done"}}}
 	m, as, agentsDir, s := newManager(t, r)
 	// Persist a running agent with a running iteration and a result.json waiting.
-	ag := agent.Agent{Name: "smoke", ImageRef: "basic:latest", HarnessType: "stub", Plugins: []string{"context"}}
+	ag := agent.Agent{Name: "smoke", ImageRef: "basic:latest", HarnessType: "stub", Capabilities: []string{"context"}}
 	if err := as.Create(ag); err != nil {
 		t.Fatal(err)
 	}
@@ -1606,7 +1606,7 @@ func TestRecordAdoptedPreservesPersistedTimeoutAndHardWatchdogReason(t *testing.
 	t.Parallel()
 	r := &fakeRunner{}
 	m, as, agentsDir, _ := newManager(t, r)
-	ag := agent.Agent{Name: "smoke", ImageRef: "basic:latest", HarnessType: "stub", Plugins: []string{"context"}}
+	ag := agent.Agent{Name: "smoke", ImageRef: "basic:latest", HarnessType: "stub", Capabilities: []string{"context"}}
 	if err := as.Create(ag); err != nil {
 		t.Fatal(err)
 	}
@@ -1828,7 +1828,7 @@ func TestStartAfterStopPolicyHaltResumesIterations(t *testing.T) {
 	m, as, _, _ := newManager(t, r)
 	t.Cleanup(m.Shutdown)
 	if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "smoke",
-		Harness: "stub", Plugins: []string{"context"}}); err != nil {
+		Harness: "stub", Capabilities: []string{"context"}}); err != nil {
 		t.Fatal(err)
 	}
 	ag, err := as.Get("smoke")
@@ -1861,7 +1861,7 @@ func TestStartAfterStopRestoresRunningState(t *testing.T) {
 	m, as, agentsDir, _ := newManager(t, r)
 
 	name, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "smoke",
-		Harness: "stub", Plugins: []string{"context"}})
+		Harness: "stub", Capabilities: []string{"context"}})
 	if err != nil || name != "smoke" {
 		t.Fatalf("run: name=%q err=%v", name, err)
 	}
@@ -1917,7 +1917,7 @@ func TestReattachDelaysEngineUntilAdopted(t *testing.T) {
 	m, as, agentsDir, _ := newManager(t, r)
 
 	ag := agent.Agent{Name: "smoke", ImageRef: "basic:latest", HarnessType: "stub", Enabled: true, IntervalS: 60,
-		OnTimeout: "restart", OnError: "restart", Plugins: []string{"context"}}
+		OnTimeout: "restart", OnError: "restart", Capabilities: []string{"context"}}
 	pinBasicImage(t, m, &ag)
 	if err := as.Create(ag); err != nil {
 		t.Fatal(err)
@@ -1978,7 +1978,7 @@ func TestReattachStaleShimClassifiesHarnessError(t *testing.T) {
 	m, as, agentsDir, _ := newManager(t, r)
 	fastAdoptTiming(m, 10*time.Millisecond, 20*time.Millisecond, 50*time.Millisecond)
 
-	ag := agent.Agent{Name: "smoke", ImageRef: "basic:latest", HarnessType: "stub", Plugins: []string{"context"}}
+	ag := agent.Agent{Name: "smoke", ImageRef: "basic:latest", HarnessType: "stub", Capabilities: []string{"context"}}
 	if err := as.Create(ag); err != nil {
 		t.Fatal(err)
 	}
@@ -2028,7 +2028,7 @@ func TestManagerWakesOnPublish(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "smoke",
-		Harness: "stub", Plugins: []string{"context"}}); err != nil {
+		Harness: "stub", Capabilities: []string{"context"}}); err != nil {
 		t.Fatal(err)
 	}
 	// Run() creates the agent disabled (Task 4); enable it in the store so
@@ -2070,7 +2070,7 @@ func TestManagerRetriesPendingAfterInteractiveOwnerCloses(t *testing.T) {
 	ag := agent.Agent{
 		Name: "smoke", ImageRef: "basic:latest", HarnessType: "stub",
 		Enabled: true, Interactive: true, IntervalS: 0,
-		OnTimeout: "restart", OnError: "restart", Plugins: []string{"context"},
+		OnTimeout: "restart", OnError: "restart", Capabilities: []string{"context"},
 	}
 	pinBasicImage(t, m, &ag)
 	if err := as.Create(ag); err != nil {
@@ -2118,11 +2118,11 @@ func TestManagerWiresGroupTools(t *testing.T) {
 	}
 
 	if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "manager",
-		Harness: "stub", Plugins: []string{"status"}, Group: "dev-team"}); err != nil {
+		Harness: "stub", Capabilities: []string{"status"}, Group: "dev-team"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "worker",
-		Harness: "stub", Plugins: []string{"status"}, Group: "dev-team"}); err != nil {
+		Harness: "stub", Capabilities: []string{"status"}, Group: "dev-team"}); err != nil {
 		t.Fatal(err)
 	}
 	// Run() no longer auto-starts (Task 4); this test only needs the tools
@@ -2231,7 +2231,7 @@ func TestReattachWakesEventOnlyAgentWithPending(t *testing.T) {
 	// already running (as it would be across a daemon restart), but its engine
 	// has not started yet.
 	ag := agent.Agent{Name: "smoke", ImageRef: "basic:latest", HarnessType: "stub", Enabled: true, IntervalS: 0,
-		OnTimeout: "restart", OnError: "restart", Plugins: []string{"context"}}
+		OnTimeout: "restart", OnError: "restart", Capabilities: []string{"context"}}
 	pinBasicImage(t, m, &ag)
 	if err := as.Create(ag); err != nil {
 		t.Fatal(err)
@@ -2278,7 +2278,7 @@ func TestStaleTaskLettersStartNoIteration(t *testing.T) {
 	m, as, agentsDir, _ := newManager(t, r)
 	ml := m.cfg.Mail
 	ag := agent.Agent{Name: "smoke", ImageRef: "basic:latest", HarnessType: "stub", Enabled: true, IntervalS: 0,
-		OnTimeout: "restart", OnError: "restart", Plugins: []string{"context"}}
+		OnTimeout: "restart", OnError: "restart", Capabilities: []string{"context"}}
 	pinBasicImage(t, m, &ag)
 	if err := as.Create(ag); err != nil {
 		t.Fatal(err)
@@ -2330,7 +2330,7 @@ func fastAdoptTiming(m *Manager, poll, probe, timeout time.Duration) {
 func newAgentImageBuilder(t *testing.T) (*Manager, agentdir.Layout) {
 	t.Helper()
 	m, as, agentsDir, _ := newManager(t, &fakeRunner{})
-	ag := agent.Agent{Name: "creator", ImageRef: "basic:latest", Plugins: []string{"image-creator"}}
+	ag := agent.Agent{Name: "creator", ImageRef: "basic:latest", Capabilities: []string{"image-creator"}}
 	if err := as.Create(ag); err != nil {
 		t.Fatal(err)
 	}
@@ -2373,10 +2373,10 @@ func TestBuildImageForAgentAssemblesExtends(t *testing.T) {
 	m, l := newAgentImageBuilder(t)
 	imgStore, workdir := m.cfg.ImgStore, l.Workdir()
 	for rel, body := range map[string]string{
-		"parent/Tariboyfile.yaml":     "schema_version: 2\nplugins: []\nskills: [{dir: ./skills/demo}]\nprompts: [{file: ./role.md}]\n",
+		"parent/Tariboyfile.yaml":     "schema_version: 2\ncapabilities: []\nskills: [{dir: ./skills/demo}]\nprompts: [{file: ./role.md}]\n",
 		"parent/role.md":              "parent role",
 		"parent/skills/demo/SKILL.md": "---\nname: demo\ndescription: demo\n---\nbody\n",
-		"child/Tariboyfile.yaml":      "schema_version: 2\nextends: [../parent]\nplugins: []\nprompts: [{file: ./role.md}]\n",
+		"child/Tariboyfile.yaml":      "schema_version: 2\nextends: [../parent]\ncapabilities: []\nprompts: [{file: ./role.md}]\n",
 		"child/role.md":               "child role",
 	} {
 		path := filepath.Join(workdir, filepath.FromSlash(rel))
@@ -2408,7 +2408,7 @@ func TestAgentImageBuildSourcePathResolution(t *testing.T) {
 		t.Fatal(err)
 	}
 	ag.Cwd = t.TempDir()
-	ag.Plugins = append(ag.Plugins, "image-creator")
+	ag.Capabilities = append(ag.Capabilities, "image-creator")
 	if err := as.Update(ag); err != nil {
 		t.Fatal(err)
 	}
@@ -2481,7 +2481,7 @@ func TestAgentImageBuildCanceledBeforePublication(t *testing.T) {
 	}
 }
 
-func TestAgentAuthoredImageRejectsDisabledExternalPlugin(t *testing.T) {
+func TestAgentAuthoredImageRejectsDisabledExternalCapability(t *testing.T) {
 	t.Parallel()
 	m, as, agentsDir, _ := newManager(t, &fakeRunner{})
 	name, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "creator", Harness: "stub"})
@@ -2492,7 +2492,7 @@ func TestAgentAuthoredImageRejectsDisabledExternalPlugin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ag.Plugins = append(ag.Plugins, "image-creator")
+	ag.Capabilities = append(ag.Capabilities, "image-creator")
 	if err := as.Update(ag); err != nil {
 		t.Fatal(err)
 	}
@@ -2501,24 +2501,24 @@ func TestAgentAuthoredImageRejectsDisabledExternalPlugin(t *testing.T) {
 	if err := os.MkdirAll(source, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(source, "Tariboyfile.yaml"), []byte("schema_version: 2\nplugins:\n  - name: widget\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(source, "Tariboyfile.yaml"), []byte("schema_version: 2\ncapabilities:\n  - name: widget\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	pluginDir := filepath.Join(filepath.Dir(m.cfg.ImgStore.Dir), "plugins", "widget")
-	if err := os.MkdirAll(pluginDir, 0o700); err != nil {
+	capabilityDir := filepath.Join(filepath.Dir(m.cfg.ImgStore.Dir), "modules", "widget")
+	if err := os.MkdirAll(capabilityDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	manifest := `{"name":"widget","version":"1.0.0","protocol_version":1,"types":["tool"],"exec":"run.sh","channels":{"publish":[],"subscribe":[]}}`
-	if err := os.WriteFile(filepath.Join(pluginDir, "plugin.json"), []byte(manifest), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(capabilityDir, "module.json"), []byte(manifest), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(pluginDir, "run.sh"), []byte("#!/bin/sh\n"), 0o700); err != nil {
+	if err := os.WriteFile(filepath.Join(capabilityDir, "run.sh"), []byte("#!/bin/sh\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	m.cfg.ExternalPlugins = func(string) (plugincaps.ResolvedPlugin, error) { return plugincaps.ResolvedPlugin{}, nil }
+	m.cfg.ExternalCapabilities = func(string) (modulecaps.ResolvedCapability, error) { return modulecaps.ResolvedCapability{}, nil }
 
 	_, err = m.BuildAgentImage(t.Context(), modproto.AgentImageBuildRequest{Agent: ag.Name, Name: "authored", Path: "authored"})
-	if err == nil || !strings.Contains(err.Error(), `unknown plugin "widget"`) {
+	if err == nil || !strings.Contains(err.Error(), `unknown capability "widget"`) {
 		t.Fatalf("agent image build error = %v", err)
 	}
 }
@@ -2553,13 +2553,13 @@ func TestBuildImageForAgentWaitsForItsNameLock(t *testing.T) {
 		case <-time.After(100 * time.Millisecond):
 		}
 		// Revocation while queued must be visible when the builder takes the lock.
-		ag.Plugins = nil
+		ag.Capabilities = nil
 		return m.cfg.Store.Update(ag)
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := <-done; err == nil || err.Error() != agentapi.PluginDisabled("image-creator").Error() {
+	if err := <-done; err == nil || err.Error() != agentapi.CapabilityDisabled("image-creator").Error() {
 		t.Fatalf("build after revocation = %v", err)
 	}
 	if m.cfg.ImgStore.Exists(image.Ref{Name: req.Name, Tag: req.Tag}) {
@@ -2667,7 +2667,7 @@ func TestLiveState(t *testing.T) {
 	r := &fakeRunner{}
 	m, as, _, _ := newManager(t, r)
 	a := agent.Agent{Name: "ls", ImageRef: "basic:latest", Enabled: true,
-		HarnessType: "stub", Plugins: []string{"context"}}
+		HarnessType: "stub", Capabilities: []string{"context"}}
 	if err := as.Create(a); err != nil {
 		t.Fatal(err)
 	}
@@ -2749,7 +2749,7 @@ func TestReapOrphanSessionIgnoresInteractiveFlag(t *testing.T) {
 	m.cfg.HasTmuxSession = func(s string) bool { return s == "manager" }
 	m.cfg.KillTmuxSession = func(s string) error { killed[s] = true; return nil }
 	if err := as.Create(agent.Agent{Name: "manager", ImageRef: "basic:latest", Interactive: false,
-		HarnessType: "stub", Plugins: []string{"context"}}); err != nil {
+		HarnessType: "stub", Capabilities: []string{"context"}}); err != nil {
 		t.Fatal(err)
 	}
 	m.reapOrphanSessions([]agent.Agent{{Name: "manager", Interactive: false}}, map[string][]<-chan struct{}{})
@@ -2824,7 +2824,7 @@ func TestRemovePreserveThenPurge(t *testing.T) {
 	defer m.Shutdown()
 
 	name, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "keep",
-		Harness: "stub", Plugins: []string{"context"}})
+		Harness: "stub", Capabilities: []string{"context"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2905,7 +2905,7 @@ func TestRemovePurgeRejectsPoolMemberBeforeStopping(t *testing.T) {
 	defer m.Shutdown()
 
 	name, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "pooled",
-		Harness: "stub", Plugins: []string{"context"}})
+		Harness: "stub", Capabilities: []string{"context"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2951,7 +2951,7 @@ func TestReprovisionKeepsDataAndSwapsImage(t *testing.T) {
 	defer m.Shutdown()
 
 	name, err := m.Run(dispatch.RunSpec{ImageRef: "basic:latest", Name: "keep",
-		Harness: "stub", Plugins: []string{"context"}})
+		Harness: "stub", Capabilities: []string{"context"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3036,7 +3036,7 @@ func TestReprovisionContractFailurePreservesIdentityAndTree(t *testing.T) {
 	}
 	buildContractInvalidImage(t, m.cfg.ImgStore, "invalid")
 
-	if err := m.Reprovision(name, "invalid:latest"); err == nil || !strings.Contains(err.Error(), `plugin "loop" requires packaged skill "loop"`) {
+	if err := m.Reprovision(name, "invalid:latest"); err == nil || !strings.Contains(err.Error(), `capability "loop" requires packaged skill "loop"`) {
 		t.Fatalf("Reprovision error = %v", err)
 	}
 	after, err := as.Get(name)
@@ -3147,7 +3147,7 @@ func TestAgentScheduleWithoutRecipientWakesTheAgent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ag.Plugins = append(ag.Plugins, "schedule")
+	ag.Capabilities = append(ag.Capabilities, "schedule")
 	if err := as.Update(ag); err != nil {
 		t.Fatal(err)
 	}
@@ -3192,7 +3192,7 @@ func TestToolsAPIKeepsAgentMeaningfulErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ag.Plugins = append(ag.Plugins, "schedule")
+	ag.Capabilities = append(ag.Capabilities, "schedule")
 	if err := as.Update(ag); err != nil {
 		t.Fatal(err)
 	}
@@ -3387,7 +3387,7 @@ func TestRecordAdoptedStoresKillAfterDoneAsExitZero(t *testing.T) {
 	t.Parallel()
 	r := &fakeRunner{}
 	m, as, agentsDir, _ := newManager(t, r)
-	ag := agent.Agent{Name: "smoke", ImageRef: "basic:latest", HarnessType: "stub", Plugins: []string{"context"}}
+	ag := agent.Agent{Name: "smoke", ImageRef: "basic:latest", HarnessType: "stub", Capabilities: []string{"context"}}
 	if err := as.Create(ag); err != nil {
 		t.Fatal(err)
 	}

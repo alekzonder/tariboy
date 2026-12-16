@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/paths"
@@ -329,7 +329,7 @@ func TestWorkflowHandoffGap(t *testing.T) {
 	f.exec(`CREATE TRIGGER reject_source BEFORE UPDATE OF state ON task_queue_source_runs
 		BEGIN SELECT RAISE(ABORT, 'fixture source abort'); END`)
 	f.start()
-	log := filepath.Join(f.d.p.PluginsDir(), "tasks", "logs", "plugin.log")
+	log := filepath.Join(f.d.p.ModulesDir(), "tasks", "logs", "module.log")
 	if !testutil.WaitFor(10*time.Second, func() bool {
 		data, _ := os.ReadFile(log)
 		return strings.Contains(string(data), "fixture check abort") && strings.Contains(string(data), "fixture source abort")
@@ -421,8 +421,8 @@ func TestWorkflowHandoffTasksStartup(t *testing.T) {
 func (f *handoffFixture) interruptRecovery(o Options, mode string) {
 	t := f.t
 	ctx, cancel := context.WithCancel(t.Context())
-	children := make(chan plugins.ProcHandle, 2)
-	o.pluginRunner = taskRunner{started: func(child plugins.ProcHandle) {
+	children := make(chan modulehost.ProcHandle, 2)
+	o.moduleRunner = taskRunner{started: func(child modulehost.ProcHandle) {
 		select {
 		case children <- child:
 		case <-ctx.Done():

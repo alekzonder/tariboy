@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/modulehost"
 	"github.com/alekzonder/tariboy/sdk/modkit"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -75,8 +75,8 @@ func (f *fakeAddresses) Position() (int64, error) { return 42, nil }
 
 func TestClientMailAddresses(t *testing.T) {
 	t.Parallel()
-	reg := plugins.NewTokenRegistry(nil)
-	tok, err := reg.Mint(plugins.Identity{Name: "tickets", Protocol: 2,
+	reg := modulehost.NewTokenRegistry(nil)
+	tok, err := reg.Mint(modulehost.Identity{Name: "tickets", Protocol: 2,
 		Permissions: []string{modproto.PermMailAddresses}, AddressSchemes: []string{"ticket"}})
 	if err != nil {
 		t.Fatal(err)
