@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -385,6 +386,19 @@ func prepareCompose(ctx context.Context, proc *process, host *plugins.Host, core
 		return err
 	}
 	return host.PrepareCompose(ctx, proc.sibling(m), coreSocket)
+}
+
+//go:embed scheduler-manifest.json
+var schedulerManifest []byte
+
+func prepareScheduler(ctx context.Context, proc *process, host *plugins.Host, coreSocket string) error {
+	m, err := plugins.ParseManifest(schedulerManifest)
+	if err != nil {
+		return err
+	}
+	m.Version = version.Version
+	m.Requires.Core = ">=" + version.Version
+	return host.PrepareScheduler(ctx, proc.sibling(m), coreSocket)
 }
 
 // proxyParts are the AI proxy and its pricing, usage and budget machinery.
@@ -848,11 +862,12 @@ func ensureBundled(ctx context.Context, proc *process, host *plugins.Host) {
 	}
 	var sources []plugins.BundledModule
 	// Only the pinned declarations may supply the supervised providers.
+	const prefix = plugins.BundledModulePrefix
 	for _, src := range plugins.DiscoverBundled(ctx, proc.exeDir, proc.log,
-		plugins.BundledModulePrefix+"tasks", plugins.BundledModulePrefix+"assessments", plugins.BundledModulePrefix+"stores",
-		plugins.BundledModulePrefix+"compose", plugins.BundledModulePrefix+"telegram") {
+		prefix+"tasks", prefix+"assessments", prefix+"stores",
+		prefix+"compose", prefix+"scheduler", prefix+"telegram") {
 		switch src.Manifest.Name {
-		case "tasks", "assessments", "stores", "compose", "telegram":
+		case "tasks", "assessments", "stores", "compose", "scheduler", "telegram":
 			continue
 		default:
 			sources = append(sources, src)

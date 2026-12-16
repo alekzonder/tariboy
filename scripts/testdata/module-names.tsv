@@ -932,7 +932,7 @@ internal/core/daemon/modules_test.go	text	pluginStateAfterRun	4	host	4	15f9adb69
 internal/core/daemon/modules_test.go	text	plugins	4	host	4	35c13c2836b51fc8,40e30dab852d6b39,75fa392e8339d3c2,b91844fd51dda18a
 internal/core/daemon/modules_test.go	text	seedPluginRecords	3	host	4	10d97341f6b01356,4f4ec38bbfe7821b,72c3825d761278e1
 internal/core/daemon/onboarding_test.go	text	PluginsDir	1	host	4	60626d6a5eea3c27
-internal/core/daemon/onboarding_test.go	text	plugins	4	host	4	2472121490bdf9e5,462455af99572d68,997f6329dccf8fed,a052da4c10275879
+internal/core/daemon/onboarding_test.go	text	plugins	3	host	4	462455af99572d68,997f6329dccf8fed,fb94f94735f90fa9
 internal/core/daemon/phases.go	text	ExternalPlugins	2	host	4	784ea3b6452c7870,964171b74e193722
 internal/core/daemon/phases.go	text	Plugins	1	host	4	a749d266a78b366f
 internal/core/daemon/phases.go	text	PluginsDir	4	host	4	6a86f397e9e106fc,6a86f397e9e106fc,784ea3b6452c7870,964171b74e193722
@@ -946,7 +946,7 @@ internal/core/daemon/phases.go	text	plugin	19	host	4	107b2ef78acee87a,2c57301eb8
 internal/core/daemon/phases.go	text	pluginParts	7	host	4	107b2ef78acee87a,196706b7d188b5c4,4c394eeb22b6cbf3,6c30b2ea9a39bd51,876010d165afd59a,bea080b7c09a0b37,c4aa40ecd91ad40b
 internal/core/daemon/phases.go	text	pluginRunner	4	host	4	5c622216a6b0ad3f,5c622216a6b0ad3f,a7148008b50b85cb,bf3b9d8adebb56d3
 internal/core/daemon/phases.go	text	plugin_	1	host	4	44869d4188e5566a
-internal/core/daemon/phases.go	text	plugins	40	host	4	0013465dcd5b00e9,09c94a17c6f09652,11530fa29d025679,13ef2d57c5309bdb,13ef2d57c5309bdb,1eed60d19a47b6d7,24be3dd9e89d977b,2a9e8094216c88a2,2beed86f2bf495f9,34858ebe8c8024db,3d5ed7fa9dd1d615,445bfd2ae64dc08e,445bfd2ae64dc08e,475e989cb12adf40,581d4a56628574f7,581d4a56628574f7,581d4a56628574f7,58deb639acf1cb23,6059c5f16d980f5e,62156601206b4de7,6561d3f23daf6482,67380d2aa263c50a,6c16169c158556a7,784ea3b6452c7870,81ae376d75bc7f12,964171b74e193722,a20eb3866024c158,a20eb3866024c158,b261e1fd65cb4635,b2f048d8222ea645,b91844fd51dda18a,bf3b9d8adebb56d3,c7c87eeccd083455,c846e14bcf0dea0e,cee7987794143b10,dc05d99de356ed25,e0043ba52c58cb7b,e0043ba52c58cb7b,e6e903458df10133,efc9161083479241
+internal/core/daemon/phases.go	text	plugins	38	host	4	0013465dcd5b00e9,09c94a17c6f09652,11530fa29d025679,13ef2d57c5309bdb,13ef2d57c5309bdb,1eed60d19a47b6d7,24be3dd9e89d977b,2a9e8094216c88a2,2b11c7c97893aeee,2beed86f2bf495f9,34858ebe8c8024db,3d5ed7fa9dd1d615,445bfd2ae64dc08e,445bfd2ae64dc08e,475e989cb12adf40,58deb639acf1cb23,5a932625e0655656,6059c5f16d980f5e,62156601206b4de7,6561d3f23daf6482,67380d2aa263c50a,6c16169c158556a7,784ea3b6452c7870,81ae376d75bc7f12,964171b74e193722,a20eb3866024c158,a20eb3866024c158,b261e1fd65cb4635,b2f048d8222ea645,b91844fd51dda18a,bf3b9d8adebb56d3,c7c87eeccd083455,c846e14bcf0dea0e,cee7987794143b10,dc05d99de356ed25,dd39f39c9771b3ac,e6e903458df10133,efc9161083479241
 internal/core/daemon/phases_test.go	text	buildPlugins	4	host	4	b9b42e734cbaac78,b9b42e734cbaac78,b9b42e734cbaac78,d19e74b5aeb1097b
 internal/core/daemon/private_api_test.go	text	TARIBOY_PLUGIN_TOKEN	1	host	4	aeb2892ce6a78984
 internal/core/daemon/private_api_test.go	text	X-Plugin-Token	1	host	4	7539147f2f762267

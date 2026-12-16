@@ -18,7 +18,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
-// Run next to the bundled Tasks, Stores and Compose programs for ordinary discovery.
+// Run next to the bundled Tasks, Stores, Compose and Scheduler programs for ordinary discovery.
 // TestMain removes the isolated home at exit.
 var composeDaemonBinary = sync.OnceValues(func() (string, error) {
 	dir, err := os.MkdirTemp(os.Getenv("HOME"), "compose-bins-")
@@ -28,7 +28,7 @@ var composeDaemonBinary = sync.OnceValues(func() (string, error) {
 	if err := testutil.BuildTasksBinaries(".", dir); err != nil {
 		return "", err
 	}
-	if err := testutil.BuildStoresAndCompose(".", dir); err != nil {
+	if err := testutil.BuildTeamModules(".", dir); err != nil {
 		return "", err
 	}
 	exe, err := os.Executable()
