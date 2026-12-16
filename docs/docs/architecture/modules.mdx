@@ -73,6 +73,7 @@ Within the repository, `cmd/tariboyd` and the packages in `internal/core`
 can depend on core, the shared image engine, `sdk/apischema`, `sdk/migrate`,
 `sdk/protocol` and the following shared packages under `internal/`.
 
+- `apierror`, `image`, `logrotate`, `mailproto`, `modulemanifest`, `operatorproto` and `paths`
 - `bundled`, `groupproto`, `schedulerproto`, `scriptproto`, `storeproto`, `taskproto` and `telegramproto`
 - `imagecontract`, `imagefile`, `imageref`, `portablearchive`, `rolefile` and `workflowproto/workflowfile`
 - `recurrence`, `refstore`, `safefs`, `tidy` and `version`
@@ -2770,20 +2771,21 @@ and keeps them with `keep`. The tables stay in `tariboyd.db`.
 
 ## Agent programs
 
-`agent_bins` names client programs that agents run. Only a core module may
-declare it: `<runtime-dir>/bin` comes before the rest of `PATH` for agents and
-the daemon, so a program there takes the place of any program of that name.
-While the module is running, the core links `<runtime-dir>/bin/<name>` to
-`<base-dir>/plugins/<module>/<version>/<exec>`. That directory is on the
-`PATH` of agent processes of a packaged daemon. A link is refused when the name
-is a core command or a program another module links. The core removes the link
-when the module is disabled, removed or stopped. The link stays while a module
-restarts after a crash and through a daemon restart or update handoff. When
-the daemon starts, before any module serves, it keeps the link of a module that
-is installed and enabled, pointed at the file of its active version, so an
-agent's call gets `503 module_unavailable` until the module serves; it
-removes every other module link: of a module that is removed or disabled, and
-every module link when the daemon runs with `--modules=off`.
+Only a core module can declare `agent_bins`. The host verifies each executable
+inside its active version directory and reserves the declared name. It rejects
+core command names and conflicts with other providers. For each agent, the
+daemon links `<runtime-dir>/agent-programs/<agent>/<name>` to
+the verified file. The agent receives this directory on
+its `PATH`. Bare iterations and scripts with access to the
+tools socket receive it too. Workflow scripts without that socket do not.
+
+The daemon refreshes these directories on restart and withdraws managed
+links when a module is disabled, removed or fails verification. The runtime
+filesystem must support hard links to symbolic links. The daemon uses
+`.owners` to distinguish its links from foreign entries. A conflicting
+entry blocks launch and stays untouched. Installers and the daemon create
+no global module aliases. A shell may still find an older executable on
+the inherited `PATH`. The agent socket checks permissions on every call.
 
 A bundled module's install copies each `agent_bins` file from beside the
 module executable into the version directory.
@@ -2986,8 +2988,7 @@ error; the flag wins over the variable. With modules off:
   Existing pool holds, registered addresses and AI limits remain in the core.
 - the event log is still written, and a module reads what it missed at its next
   start;
-- the runtime `bin` directory has no `ttasks` or `tscripts` link. A global
-  installation can still put the clients on `PATH`.
+- agents receive no managed `ttasks` or `tscripts` link.
 - an agent backup fails with `module_unavailable` when an installed module
   declares the `agent.export` hook (see [Backup and restore](#backup-and-restore)).
 
@@ -2996,8 +2997,11 @@ The optional `command_sets` array lists the gateway's registered groups and
 commands by module, excluding the four bundled declarations the CLI already
 has. Disabling a module removes its entry. Re-enabling it restores the entry
 when the gateway accepts the declaration. Discovery waits up to one second
-and skips known commands, including `daemon stop`. If the default daemon
-is down, the CLI reads active, enabled manifests from disk for offline help.
+and skips known commands, including `daemon stop`. Group help and unknown
+verbs include extensions. A name conflict rejects the provider's entire
+contribution. Older daemons without `command_sets` cannot supply live
+protocol 2 commands. If the default daemon is down,
+the CLI reads active, enabled manifests from disk for offline help.
 Another `--socket` never uses local installations for discovery. `TARIBOY_MODULES=off` in the CLI environment skips dynamic
 discovery. Static help for Tasks, workflows, assessments, metrics and Stores
 stays available. `tariboy tasks …`
@@ -3048,8 +3052,7 @@ version with the `scripts` module:
 3. A run that the earlier daemon left running through a `tariboy update` or
    `tariboy daemon restart` handoff is adopted from its state file, and its
    result is published once.
-4. The core's own `tscripts` link in `<runtime-dir>/bin` is removed, and the
-   module links its copy.
+4. Agents receive the module's `tscripts` through their own program directories.
 
 Until the module has started once, scripts do not run; `tariboy module ls`
 shows its state. An earlier daemon version started after the handover does

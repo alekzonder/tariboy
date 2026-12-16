@@ -422,7 +422,7 @@ Removing the last tag that names a digest is refused with `workflow_in_use`
 (HTTP 409) while a queue is bound to that digest or any task, open or closed,
 is pinned to it; the error says which holds it and how many. Removing one of
 several tags is not guarded, because the content stays and tasks keep running
-from it. Unbind the queue (`ttasks queue workflow clear`) and finish or cancel
+from it. Unbind the queue (`tariboy tasks queue workflow clear`) and finish or cancel
 its tasks first. A closed task keeps reading its workflow and artifacts through
 the image, so the image stays until nightly task retention removes the closed
 task trees that pin it.
@@ -525,9 +525,9 @@ To use `development` on a queue `DEV`:
 ```bash
 tariboy store refresh tariboy
 tariboy workflow build tariboy/development
-ttasks queue pool set DEV developers --agents dev-1,dev-2 --revision 0 --idempotency-key dev-pool
-printf '%s' "$GH_TOKEN" | ttasks queue secret set DEV GH_TOKEN
-ttasks queue workflow set DEV development:0.1.0 --revision 0
+tariboy tasks queue pool set DEV developers --agents dev-1,dev-2 --revision 0 --idempotency-key dev-pool
+printf '%s' "$GH_TOKEN" | tariboy tasks queue secret set DEV GH_TOKEN
+tariboy tasks queue workflow set DEV development:0.1.0 --revision 0
 ```
 
 The secret is read from standard input so it never shows in the process list.
@@ -555,7 +555,7 @@ Every agent of the `developers` pool must:
 
 ## Using an image
 
-A published image is bound to a queue with `ttasks queue workflow set`, or from
+A published image is bound to a queue with `tariboy tasks queue workflow set`, or from
 Compose with `task_queues.<PREFIX>.workflow`; tasks created in that queue pin
 the version and follow its statuses. A queue bound by `NAME` or `NAME:latest`
 follows `latest`. A build or import that moves the tag updates eligible

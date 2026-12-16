@@ -35,24 +35,19 @@ is set to a nonempty value. If that socket is unreachable, the command fails.
 The [Assessments module](/plugins/built-in/assessments) supplies the
 routes and needs no separate client or alias.
 
-The CLI installer provides the global `ttasks` alias for `tariboy-tasks`.
-The bundled Tasks module also links `<runtime-dir>/bin/ttasks` to
-`<base-dir>/plugins/tasks/<version>/tariboy-tasks` on the daemon's
-baseline `PATH`. This works before optional Desktop CLI installation.
-The link survives a restart handoff. Disabling or removing Tasks or starting
-with modules off withdraws the runtime link and leaves global links alone.
-An explicit agent `PATH` override must retain that directory or another
-installed `ttasks`. A non-empty
+Use `tariboy tasks` as an operator. The daemon supplies `ttasks` and
+`tscripts` on each agent's `PATH` through `<runtime-dir>/agent-programs/<agent>`.
+The links point to the verified clients of the active Tasks and Scripts
+modules. Disabling or removing a module withdraws its links. No global
+module aliases are installed. For `ttasks`, a non-empty
 `TARIBOY_TOOLS_SOCKET` selects its identity-bound agent mode and a missing or
 unreachable socket fails closed; without the variable it uses the host Unix
 daemon socket as the customer actor. Images that enable `plugins: [{name:
 tasks}]` also get the bare `tasks` legacy compatibility shim. See [Native
 Tasks](/docs/tasks) for the command flow.
 
-`tariboy-scripts` is installed globally with the `tscripts` alias. The
-bundled `scripts` module serves the `/tools/script/` routes and, while it
-runs, links its own copy as runtime `bin/tscripts` beside `ttasks` and
-`tmail`; with modules off (`TARIBOY_MODULES=off`) the routes answer
+The bundled Scripts module serves the `/tools/script/` routes for
+`tariboy-scripts`. With modules off (`TARIBOY_MODULES=off`) the routes answer
 `503 module_unavailable`. It replaces `scripts.py` of the `scripts` skill and prints the same
 output, errors and exit codes. It works only in agent mode: without
 `TARIBOY_TOOLS_SOCKET` it exits `2`. The skill launcher `scripts/scripts.sh`
@@ -73,8 +68,8 @@ makes a retried advance fail with `status_changed` instead of applying twice.
 `advance` waits for the transition's check scripts and exits non-zero on a
 rejection or failure, naming the next command; `--no-wait` returns the pending
 request at once. `ttasks workflow runs KEY` and `ttasks workflow log KEY RUN`
-show what the scripts did. `ttasks workflow move`, `ttasks cancel`, `ttasks requeue`, and the
-`ttasks queue` commands are operator-only. Workflow scripts themselves never
+show what the scripts did. `tariboy tasks workflow move`, `tariboy tasks cancel`, `tariboy tasks requeue`, and the
+`tariboy tasks queue` commands are operator-only. Workflow scripts themselves never
 receive the tools socket.
 
 `tariboyd` normally selects and persists one sticky assigned task per enabled

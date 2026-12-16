@@ -21,7 +21,7 @@ in [Workflow images](/docs/workflow-images).
 Desktop shows workflow tasks, lets the customer choose outcomes and pause
 decisions, and binds images, pools, and secrets in queue settings; see
 [Desktop](#desktop). It also builds, inspects, removes, and copies workflow
-images; see [Workflow images](/docs/workflow-images#desktop). `ttasks` and the REST API stay the way to script the same
+images; see [Workflow images](/docs/workflow-images#desktop). `tariboy tasks` and the REST API stay the way to script the same
 operations.
 :::
 
@@ -42,7 +42,7 @@ operations.
    **outcome**; the status declares a **transition** per outcome.
    - A **pool** status is worked by one agent, the **holder**, which Tasks
      assigns. The holder sets **artifacts** and runs `ttasks advance`.
-   - A **customer** status waits for the customer's `ttasks advance`.
+   - A **customer** status waits for the customer's `tariboy tasks advance`.
    - A **script** status is owned by a **watch script** that Tasks runs
      repeatedly until it reports an outcome.
 5. A transition out of a pool status may require artifacts and may declare
@@ -199,12 +199,12 @@ Both scripts must be executable: `chmod +x notes/scripts/*.sh`.
 tariboy workflow validate --path notes
 tariboy workflow build --path notes
 
-ttasks queue create --prefix REL --name "Release notes"
-ttasks queue pool set REL writers --agents writer --revision 0 --idempotency-key rel-pool
-printf '%s' "$NOTES_TOKEN" | ttasks queue secret set REL NOTES_TOKEN
-ttasks queue workflow set REL notes:0.1.0 --revision 0
+tariboy tasks queue create --prefix REL --name "Release notes"
+tariboy tasks queue pool set REL writers --agents writer --revision 0 --idempotency-key rel-pool
+printf '%s' "$NOTES_TOKEN" | tariboy tasks queue secret set REL NOTES_TOKEN
+tariboy tasks queue workflow set REL notes:0.1.0 --revision 0
 
-ttasks create --queue REL --title "Notes for 1.4"
+tariboy tasks create --queue REL --title "Notes for 1.4"
 ```
 
 `writer` is an existing agent with its loop and Goal enabled. Tasks
@@ -228,7 +228,7 @@ The second advance waits for the check, which passes, and the task moves to
 `review`. The customer approves:
 
 ```bash
-ttasks advance REL-k3m9 --outcome approved --from review
+tariboy tasks advance REL-k3m9 --outcome approved --from review
 ```
 
 The task enters `publish`. The watch runs at once and every 10 seconds after
@@ -236,9 +236,9 @@ each run, exits `111` while the delay lasts, and then reports `published`; the
 task ends in `done`. Inspect what ran:
 
 ```bash
-ttasks workflow runs REL-k3m9
-ttasks workflow log REL-k3m9 3
-ttasks artifacts show REL-k3m9 published_at
+tariboy tasks workflow runs REL-k3m9
+tariboy tasks workflow log REL-k3m9 3
+tariboy tasks artifacts show REL-k3m9 published_at
 ```
 
 ## Status and category
@@ -258,8 +258,8 @@ Nobody sets a category; Tasks derives it from the status owner:
 | Script status | `wait_customer`, with no customer wait | empty | `script` |
 | Paused (any non-terminal status) | `wait_customer`, with an open customer wait authored by `system:workflow` | unchanged | `pause` |
 | Terminal status | `done`, or `cancelled` when the status declares `cancelled: true` | unchanged | |
-| Cancelled with `ttasks cancel` | `cancelled`; the status stays where the task stopped | unchanged | |
-| Moved with `ttasks requeue` | `cancelled`, as for `ttasks cancel`; the new task in the target queue starts its own life | unchanged | |
+| Cancelled with `tariboy tasks cancel` | `cancelled`; the status stays where the task stopped | unchanged | |
+| Moved with `tariboy tasks requeue` | `cancelled`, as for `tariboy tasks cancel`; the new task in the target queue starts its own life | unchanged | |
 
 One function derives this table, from the owner kind of the status, the
 holder, the pause, and whether the holder's question is open. Entering a
@@ -327,11 +327,11 @@ Binding, unbinding, reading a binding, pools, secrets, and triggers are
 operator-only: the host daemon acting as the customer.
 
 ```bash
-ttasks queue pool set DEV developers --agents dev-1,dev-2 --revision 0 --idempotency-key pool-1
-printf '%s' "$GH_TOKEN" | ttasks queue secret set DEV GH_TOKEN
-ttasks queue workflow set DEV development:latest --revision 0
-ttasks queue workflow get DEV
-ttasks queue workflow clear DEV --revision 1
+tariboy tasks queue pool set DEV developers --agents dev-1,dev-2 --revision 0 --idempotency-key pool-1
+printf '%s' "$GH_TOKEN" | tariboy tasks queue secret set DEV GH_TOKEN
+tariboy tasks queue workflow set DEV development:latest --revision 0
+tariboy tasks queue workflow get DEV
+tariboy tasks queue workflow clear DEV --revision 1
 ```
 
 You cannot delete an agent that is a member of a pool. The delete fails with
@@ -345,8 +345,8 @@ current revision of the pool. Queue settings show a **Delete** button on each
 pool that the bound workflow does not use.
 
 ```bash
-ttasks queue pool get DEV old-pool
-ttasks queue pool delete DEV old-pool --revision 3 --idempotency-key pool-del-1
+tariboy tasks queue pool get DEV old-pool
+tariboy tasks queue pool delete DEV old-pool --revision 3 --idempotency-key pool-del-1
 ```
 
 The delete removes the pool and its member list. The agents stay and continue
@@ -430,10 +430,10 @@ the same name still overrides the global value, so a stale queue secret hides
 a valid global one.
 
 ```bash
-printf '%s' "$TOKEN" | ttasks queue secret set DEV GH_TOKEN
-ttasks queue secret set DEV GH_TOKEN --value "$TOKEN"   # shows in the process list
-ttasks queue secret ls DEV
-ttasks queue secret rm DEV GH_TOKEN
+printf '%s' "$TOKEN" | tariboy tasks queue secret set DEV GH_TOKEN
+tariboy tasks queue secret set DEV GH_TOKEN --value "$TOKEN"   # shows in the process list
+tariboy tasks queue secret ls DEV
+tariboy tasks queue secret rm DEV GH_TOKEN
 ```
 
 - The value comes from `--value` or stdin; prefer stdin, since an argument
@@ -462,10 +462,10 @@ base URL or a log level. They reach the queue's workflow scripts in the same
 layer as the queue secrets, under the same key and value rules.
 
 ```bash
-ttasks queue env set DEV LOG_LEVEL debug
-printf '%s' "$URL" | ttasks queue env set DEV BASE_URL
-ttasks queue env ls DEV
-ttasks queue env rm DEV LOG_LEVEL
+tariboy tasks queue env set DEV LOG_LEVEL debug
+printf '%s' "$URL" | tariboy tasks queue env set DEV BASE_URL
+tariboy tasks queue env ls DEV
+tariboy tasks queue env rm DEV LOG_LEVEL
 ```
 
 - The value is the third argument, `--value`, or stdin with one trailing
@@ -492,8 +492,8 @@ workflow to a pool of agents. The workflow does not change. The value is the
 name of a pool of the same queue.
 
 ```bash
-ttasks queue pool set DEV approvers --agents reviewer-1,reviewer-2 --revision 0 --idempotency-key approvers-1
-ttasks queue env set DEV CUSTOMER_AGENT_POOL approvers
+tariboy tasks queue pool set DEV approvers --agents reviewer-1,reviewer-2 --revision 0 --idempotency-key approvers-1
+tariboy tasks queue env set DEV CUSTOMER_AGENT_POOL approvers
 ```
 
 - When the variable is not set, a status with `owner: customer` waits for the
@@ -551,7 +551,7 @@ see that root. See
 `tariboy compose up` can bind a queue with `task_queues.<PREFIX>.workflow`; see
 [Compose](/docs/binaries/compose#queue-workflows). Compose builds Store
 workflows first, then binds, never clears a binding, and never handles a secret
-value: set secrets with `ttasks queue secret set` before `compose up`.
+value: set secrets with `tariboy tasks queue secret set` before `compose up`.
 
 ## Dispatch
 
@@ -660,7 +660,7 @@ The same command assigns a task that waits unassigned because no member was
 free, without waiting for the next dispatch pass:
 
 ```bash
-ttasks workflow reassign DEV-ab12 --agent dev-2
+tariboy tasks workflow reassign DEV-ab12 --agent dev-2
 ```
 
 The command is operator-only, like `workflow move`. It applies only to an open
@@ -828,7 +828,7 @@ pending runs. It requests cancellation of a running watch. Even if the
 script has already exited, its outcome can no longer move the task.
 
 The customer can start the watch before its next scheduled time. Use
-**Run watch now** in the task's Workflow panel, `ttasks workflow watch KEY`, or
+**Run watch now** in the task's Workflow panel, `tariboy tasks workflow watch KEY`, or
 `POST /api/tasks/{key}/workflow/watch`. Tasks then creates a pending watch
 run at once and clears the schedule. The run follows all the rules above: the
 spacing, the limit of four scripts, the timeout, and the exit codes. When it
@@ -1178,9 +1178,9 @@ agent sockets. It has no task, so it gets no task key, status, or snapshot.
   automatic pause; `queue source ls` counts the failures in a row.
 
 ```bash
-ttasks queue source ls DEV
-ttasks queue source log DEV 12
-ttasks queue source log DEV 12 --max-bytes 4096
+tariboy tasks queue source ls DEV
+tariboy tasks queue source log DEV 12
+tariboy tasks queue source log DEV 12 --max-bytes 4096
 ```
 
 `queue source ls` shows each source of the bound image: script, `every`, its
@@ -1209,10 +1209,10 @@ because no agent action exists for them; a caller of the REST route that is not
 the customer receives `forbidden` (403).
 
 ```bash
-ttasks workflow move DEV-ab12 --to implement --reason 'review found a regression'
-ttasks workflow retry DEV-ab12
-ttasks cancel DEV-ab12
-ttasks requeue DEV-ab12 --queue OPS
+tariboy tasks workflow move DEV-ab12 --to implement --reason 'review found a regression'
+tariboy tasks workflow retry DEV-ab12
+tariboy tasks cancel DEV-ab12
+tariboy tasks requeue DEV-ab12 --queue OPS
 ```
 
 `workflow retry KEY [REQUEST]` runs the checks of a `failed` transition request
@@ -1245,7 +1245,7 @@ is bound to a newer one. `workflow upgrade` moves one task to the version its
 queue is bound to now and starts the workflow again from the beginning:
 
 ```bash
-ttasks workflow upgrade DEV-ab12 --reason 'adopt the new review step'
+tariboy tasks workflow upgrade DEV-ab12 --reason 'adopt the new review step'
 ```
 
 The `--reason` is optional. The Tasks module, in one transaction:
@@ -1570,9 +1570,9 @@ A question from `agent:reviewer-1` is still unanswered; answering it in a commen
 
 Decide with one of:
 
-- Resume the task in its current status; counters are reset: `ttasks workflow resume DEV-ab12 --decision continue`
-- Release the holder and dispatch the task again (pool statuses only): `ttasks workflow resume DEV-ab12 --decision release`
-- Cancel the task: `ttasks cancel DEV-ab12`
+- Resume the task in its current status; counters are reset: `tariboy tasks workflow resume DEV-ab12 --decision continue`
+- Release the holder and dispatch the task again (pool statuses only): `tariboy tasks workflow resume DEV-ab12 --decision release`
+- Cancel the task: `tariboy tasks cancel DEV-ab12`
 
 A plain reply does not resume the task.
 ````
@@ -1590,16 +1590,16 @@ Resume is operator-only: an agent has no command for it (the CLI answers
 `forbidden`.
 
 ```bash
-ttasks workflow resume DEV-ab12 --decision continue
-ttasks workflow resume DEV-ab12 --decision release
-ttasks cancel DEV-ab12
+tariboy tasks workflow resume DEV-ab12 --decision continue
+tariboy tasks workflow resume DEV-ab12 --decision release
+tariboy tasks cancel DEV-ab12
 ```
 
 | Decision | Effect |
 | --- | --- |
 | `continue` | Resolves the pause wait, zeroes the visit's counters, clears the reason, and records `workflow.resumed` with the decision. In a pool status the same holder continues and the category returns to `in_progress` (a task blocked by another task stays `open` until unblocked; a holder that has left the pool is replaced by normal dispatch). In a script status the watch runs again at once. In a customer status the customer is asked again with a fresh wait. |
 | `release` | Pool statuses only; any other status answers `invalid_decision`. Marks the holder's row `released`, so that agent is neither the previous holder nor free for this task in this pool, with either value of `sticky_holder`. Then it resolves the pause, zeroes the counters, and dispatches the task as on entering the status, with a `workflow.dispatched` event. Another free member receives it and its holder row replaces the released one. With no other free member the task is `open` and unassigned, and later dispatch passes do not hand it back to the released agent. The released agent keeps read access until the task is moved. |
-| `ttasks cancel` | Closes the task as `cancelled`; see [Operator move, retry, and cancel](#operator-move-retry-and-cancel). It records no `workflow.resumed` event. |
+| `tariboy tasks cancel` | Closes the task as `cancelled`; see [Operator move, retry, and cancel](#operator-move-retry-and-cancel). It records no `workflow.resumed` event. |
 
 An operator `workflow move` also ends a pause: it resolves the wait, records
 `workflow.resumed` with the decision `move`, deletes the task's released holder
@@ -1645,18 +1645,18 @@ and what it may do next. Agents and the operator can read it.
 | Command | Who | Purpose |
 | --- | --- | --- |
 | `tariboy workflow validate\|build\|ls\|inspect\|rm` | operator | Manage workflow images; see [Workflow images](/docs/workflow-images#commands). |
-| `ttasks queue workflow set QUEUE REF [--revision N]` | operator | Bind an image. |
-| `ttasks queue workflow get QUEUE` | operator | Read the binding. |
-| `ttasks queue workflow clear QUEUE --revision N` | operator | Unbind. |
-| `ttasks queue pool set\|list\|get` | operator | Manage pools; see [Agent pools](#agent-pools). |
-| `ttasks queue secret set QUEUE KEY [--value V]` | operator | Set a secret; stdin when `--value` is absent. |
-| `ttasks queue secret ls QUEUE` | operator | List secret keys. |
-| `ttasks queue secret rm QUEUE KEY` | operator | Remove a secret. |
-| `ttasks queue env set QUEUE KEY [VALUE \| --value V]` | operator | Set a plain env var; stdin when no value. |
-| `ttasks queue env ls QUEUE` | operator | List env vars with their values. |
-| `ttasks queue env rm QUEUE KEY` | operator | Remove an env var. |
-| `ttasks queue source ls QUEUE` | operator | List the sources of the bound image and their newest runs. |
-| `ttasks queue source log QUEUE RUN [--max-bytes N]` | operator | Read a source run log. |
+| `tariboy tasks queue workflow set QUEUE REF [--revision N]` | operator | Bind an image. |
+| `tariboy tasks queue workflow get QUEUE` | operator | Read the binding. |
+| `tariboy tasks queue workflow clear QUEUE --revision N` | operator | Unbind. |
+| `tariboy tasks queue pool set\|list\|get` | operator | Manage pools; see [Agent pools](#agent-pools). |
+| `tariboy tasks queue secret set QUEUE KEY [--value V]` | operator | Set a secret; stdin when `--value` is absent. |
+| `tariboy tasks queue secret ls QUEUE` | operator | List secret keys. |
+| `tariboy tasks queue secret rm QUEUE KEY` | operator | Remove a secret. |
+| `tariboy tasks queue env set QUEUE KEY [VALUE \| --value V]` | operator | Set a plain env var; stdin when no value. |
+| `tariboy tasks queue env ls QUEUE` | operator | List env vars with their values. |
+| `tariboy tasks queue env rm QUEUE KEY` | operator | Remove an env var. |
+| `tariboy tasks queue source ls QUEUE` | operator | List the sources of the bound image and their newest runs. |
+| `tariboy tasks queue source log QUEUE RUN [--max-bytes N]` | operator | Read a source run log. |
 | `ttasks workflow get KEY` | agent, operator | The task view. |
 | `ttasks artifacts set KEY NAME [VALUE \| --file PATH]` | holder, operator | Set an artifact; stdin when no value. |
 | `ttasks comment KEY [TEXT \| --file PATH]`, `ttasks ask KEY PRINCIPAL [TEXT \| --file PATH]` | agent, operator | Comment or ask; stdin when no text. |
@@ -1665,14 +1665,14 @@ and what it may do next. Agents and the operator can read it.
 | `ttasks advance KEY --outcome NAME [--from STATUS] [--message TEXT] [--no-wait]` | holder, customer | Declare an outcome and wait for its checks. |
 | `ttasks workflow runs KEY` | agent, operator | List script runs. |
 | `ttasks workflow log KEY RUN [--max-bytes N]` | holder, operator | Read a run log. |
-| `ttasks workflow move KEY --to STATUS [--reason TEXT]` | operator | Move without checks. |
-| `ttasks workflow upgrade KEY [--reason TEXT]` | operator | Restart the task at the queue's current workflow version. |
-| `ttasks workflow resume KEY --decision continue\|release` | operator | Resolve a pause. |
-| `ttasks workflow reassign KEY --agent NAME` | operator | Give the pool status to another member of its pool. |
-| `ttasks workflow retry KEY [REQUEST]` | operator | Run a failed request's checks again and wait for them. |
-| `ttasks workflow watch KEY` | operator | Start the watch script of the current status now. |
-| `ttasks cancel KEY` | operator | Cancel the task. |
-| `ttasks requeue KEY --queue QUEUE` | operator | Move the task to another queue as a new task. |
+| `tariboy tasks workflow move KEY --to STATUS [--reason TEXT]` | operator | Move without checks. |
+| `tariboy tasks workflow upgrade KEY [--reason TEXT]` | operator | Restart the task at the queue's current workflow version. |
+| `tariboy tasks workflow resume KEY --decision continue\|release` | operator | Resolve a pause. |
+| `tariboy tasks workflow reassign KEY --agent NAME` | operator | Give the pool status to another member of its pool. |
+| `tariboy tasks workflow retry KEY [REQUEST]` | operator | Run a failed request's checks again and wait for them. |
+| `tariboy tasks workflow watch KEY` | operator | Start the watch script of the current status now. |
+| `tariboy tasks cancel KEY` | operator | Cancel the task. |
+| `tariboy tasks requeue KEY --queue QUEUE` | operator | Move the task to another queue as a new task. |
 
 "agent" means any agent that can read the task; "holder" means the agent that
 holds it, under the rules above.
@@ -1841,17 +1841,17 @@ pending request.
 
 | Symptom | Cause and fix |
 | --- | --- |
-| `queue workflow set` fails with `workflow_secret_missing` | Set every key in `details.secrets` with `ttasks queue secret set`, or export it from `global-agent-shell.sh`, then bind again. |
+| `queue workflow set` fails with `workflow_secret_missing` | Set every key in `details.secrets` with `tariboy tasks queue secret set`, or export it from `global-agent-shell.sh`, then bind again. |
 | A check or source reports `cannot prepare` | Check the global profile and, for an agent check, the holder's profile and working directory. Look for an error, early `exit`, timeout or oversized exports. The error omits shell output. Global profile failures also affect binding, secret removal and `secret ls`. |
 | A new task stays in category `open` | No pool member is eligible: enable the agent, its loop, and Goal, clear a halt, or finish its other assigned task. Tasks retries every minute. |
 | `advance` prints `rejected:` | A check says the condition does not hold. Fix what its message says, then repeat the advance. |
 | `advance` prints `failed:` | A check could not run or broke the protocol. Read the log it names with `ttasks workflow log KEY RUN`. A check that failed with `the daemon restarted during check ...` was interrupted; repeat the advance. Once the cause is fixed, the operator can run the checks again with `ttasks workflow retry KEY` or **Retry** in Desktop. |
 | `advance` says the request is still pending | The checks run longer than `wait_seconds` allows the CLI to wait. They keep running; follow them with `ttasks workflow get KEY`. |
 | `advance` fails with `script_running` | A watch or check of the previous status is still being killed. Retry in a few seconds. |
-| A task is `wait_customer` with `waiting_on: pause` | Tasks paused it; `ttasks workflow get KEY` shows `paused:` and the comment names the reason. Fix the cause, then `ttasks workflow resume KEY --decision continue` or `--decision release`. |
+| A task is `wait_customer` with `waiting_on: pause` | Tasks paused it; `ttasks workflow get KEY` shows `paused:` and the comment names the reason. Fix the cause, then `tariboy tasks workflow resume KEY --decision continue` or `--decision release`. |
 | A script status never moves | Read `ttasks workflow runs KEY`. A run of `quiet` verdicts means the condition has not happened; `failure` verdicts mean a broken script: read its log. The operator can always `ttasks workflow move` the task. |
 | `workflow log` returns `forbidden` | The caller is neither the customer nor a holder of the task, or the run is a `run_as: agent` check of another holder. |
-| A source creates no task | Read `ttasks queue source ls QUEUE`. No `last_run` and no `next_run_at` in the past means the worker has not reached it yet; `quiet` means the script found nothing; `failure` means read the run with `ttasks queue source log QUEUE RUN`, or with **Log** under **Sources** in the queue settings. An item whose key was reported before never creates a second task. |
+| A source creates no task | Read `tariboy tasks queue source ls QUEUE`. No `last_run` and no `next_run_at` in the past means the worker has not reached it yet; `quiet` means the script found nothing; `failure` means read the run with `tariboy tasks queue source log QUEUE RUN`, or with **Log** under **Sources** in the queue settings. An item whose key was reported before never creates a second task. |
 | A secret value shows in a log | It was rotated or removed after the run, or it was printed encoded. Rotate the secret and fix the script. |
 
 ## Official workflows
@@ -1909,9 +1909,9 @@ Remove the agent from every pool first. If Tasks was unavailable, wait for
 [pool reconciliation](/docs/architecture/modules#private-tasks-pool-recovery).
 
 ```bash
-ttasks queue pool set DEV developers --agents dev-1,dev-2 --revision 0 --idempotency-key pool-1
-ttasks queue pool list DEV
-ttasks queue pool get DEV developers
+tariboy tasks queue pool set DEV developers --agents dev-1,dev-2 --revision 0 --idempotency-key pool-1
+tariboy tasks queue pool list DEV
+tariboy tasks queue pool get DEV developers
 ```
 
 | Method | Route | Purpose |
@@ -1946,10 +1946,10 @@ description carries the letter id, sender, kind, correlation key, body and
 sends two letters.
 
 ```bash
-ttasks queue trigger create DEV --pattern 'plugin:*' --action create_task
-ttasks queue trigger create DEV --pattern plugin:incidents --action create_task --correlation-key prod
-ttasks queue trigger list DEV
-ttasks queue trigger delete DEV 4
+tariboy tasks queue trigger create DEV --pattern 'agent:*' --action create_task
+tariboy tasks queue trigger create DEV --pattern agent:incidents --action create_task --correlation-key prod
+tariboy tasks queue trigger list DEV
+tariboy tasks queue trigger delete DEV 4
 ```
 
 Deleting a trigger does not remove tasks it already created.

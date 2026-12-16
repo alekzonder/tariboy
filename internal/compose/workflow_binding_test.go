@@ -349,7 +349,7 @@ func TestUpSecretMissingNamesSecretsAndTheCommandWithoutAValue(t *testing.T) {
 	if !errors.As(err, &apiErr) || apiErr.Code != "workflow_secret_missing" {
 		t.Fatalf("Up = %v; want the daemon error intact", err)
 	}
-	for _, want := range []string{"GH_TOKEN", "NPM_TOKEN", "ttasks queue secret set DEV GH_TOKEN", "standard input"} {
+	for _, want := range []string{"GH_TOKEN", "NPM_TOKEN", "tariboy tasks queue secret set DEV GH_TOKEN", "standard input"} {
 		if !strings.Contains(actionErrs(err), want) {
 			t.Errorf("error %q lacks %q", actionErrs(err), want)
 		}

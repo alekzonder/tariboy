@@ -536,9 +536,8 @@ limit what it gets from the core and what reaches it.
   only of its own `mail.address_schemes`, never a scheme the core resolves
   (`agent`, `group`, `plugin`, `system`, `user`). A letter to such an address
   is stored closed and reaches the module only at its own socket.
-- **Agent programs.** The links of `agent_bins` live in `<runtime-dir>/bin`,
-  which comes before the rest of `PATH` for agents and for the daemon, so a
-  program there would take the place of `git`, `bash` or any other program of
+- **Agent programs.** The daemon prepends `<runtime-dir>/agent-programs/<agent>`
+  to the agent's `PATH`. A program there could shadow `git`, `bash` or any other program of
   that name, and run with the agent's secrets. Only a core module may declare
   `agent_bins`; an operator install that does is `403 permission_denied`.
   External modules cannot ship agent programs.
@@ -637,8 +636,8 @@ as the customer. Run workflows only with agents you trust that far.
 
 Tasks stores queue secrets in plaintext in
 `<base-dir>/plugins/tasks/workdir/tasks.db`. Plain queue env vars share the table. Their routes and
-`ttasks queue env ls` return the values, and nothing redacts them. Only the
-operator sets secrets with `ttasks queue secret set` (value from stdin
+`tariboy tasks queue env ls` return the values, and nothing redacts them. Only the
+operator sets secrets with `tariboy tasks queue secret set` (value from stdin
 preferred). The route accepts a body of at most 512 KiB. Removing a
 secret is refused while the workflow bound to the queue requires its key; older
 workflow versions still pinned by unfinished tasks are not checked, and a

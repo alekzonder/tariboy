@@ -94,27 +94,25 @@ fails, daemon startup remains available with its inherited `PATH` and emits a
 stable warning; neither the inherited nor resolved path nor shell startup
 output may be logged, audited, or included in support bundles.
 
-After resolving the account baseline, a packaged daemon prepends its shared
-runtime `bin` directory. `tmail` points to the sibling `tariboy-mail`.
-Tasks and Scripts publish `ttasks` and `tscripts` through `agent_bins`.
+A packaged daemon prepends `<runtime-dir>/core-bin` to the resolved account
+baseline for `tmail`, which points to the sibling `tariboy-mail`. Tasks and
+Scripts declare `ttasks` and `tscripts` through `agent_bins`. The daemon
+publishes verified programs in `<runtime-dir>/agent-programs/<agent>`.
 Their targets are `<base-dir>/plugins/tasks/<version>/tariboy-tasks` and
 `<base-dir>/plugins/scripts/<version>/tariboy-scripts`. A missing or
-disabled module contributes no link. With `--modules=off` neither alias
-is present. Fresh Desktop agents get these tools without the optional CLI
-installation.
+disabled module contributes no link. Fresh Desktop agents get these tools
+without the optional CLI installation.
 
 The final iteration environment preserves this precedence:
 
 1. daemon environment, including the resolved account baseline;
 2. harness-required environment;
 3. explicit agent environment and resolved secrets;
-4. for non-bare images, the agent bin directory prepended to the resulting
-   `PATH`.
+4. the agent's module programs directory first on the resulting `PATH`,
+   followed by the image bin directory for non-bare images.
 
-An explicit agent `PATH` therefore intentionally replaces the daemon baseline
-before non-bare agent-bin prefixing. Bare images receive no agent-bin prefix
-but still inherit the daemon baseline unless the agent overrides it. Harness
-shell wrappers use `/bin/sh -c`, not a second login shell, so they preserve the
+An explicit agent `PATH` replaces the baseline before these prefixes apply.
+Harness shell wrappers use `/bin/sh -c`, not a second login shell, so they preserve the
 already-resolved environment. The runner validates the selected harness
 executable against this final environment before it starts the shim.
 Schema-v2 image skills add only adapter-owned launch arguments or environment
@@ -446,14 +444,14 @@ links that still point to it. Unit tests need no installation.
 
 The Tasks mode E2E inside `backend-check` builds fourteen programs in temporary
 directories, including all eight modules and the Tasks and Scripts clients.
-It checks that runtime `bin/ttasks` selects the versioned Tasks client. The Tasks,
+It checks that the agent's `ttasks` link selects the versioned Tasks client. The Tasks,
 workflow and Compose suites wait with a deadline for a successful Tasks
 read before using the module, including after a workflow restart and on
 Compose's second daemon. Workflow assertions read the isolated
 `plugins/tasks/workdir/tasks.db`. The Tasks mode E2E also
 tests `tscripts` on the isolated agent: `run`, `logs`, `schedule` with the
 quiet exit `111`, `rerun`, `cancel`, `rm`, the refusal of
-`schedule --quiet-exit`, and that the runtime `bin/tscripts` link points to
+`schedule --quiet-exit`, and that the agent's `tscripts` link points to
 the `scripts` module's own program.
 
 `make server-install` builds all sixteen programs, including `tariboy-store`,
@@ -507,6 +505,9 @@ Use `dispatch.New()` for core commands. A `dispatch.Command` takes a handler
 with a `*dispatch.Ctx` for execution services and a `registry.Request` for
 the transport context and bound arguments. Use `registry.New[C]()` with
 your own context type `C` in code independent of daemon services.
+The operator CLI uses `*cli.Ctx` with `internal/client` for transport,
+`internal/daemonctl` for local lifecycle commands and `internal/selfupdate`
+for updates.
 
 The core command declarations in `internal/core/commands` also define the
 offline CLI catalog. After changing groups, help, arguments, routes or other
@@ -672,14 +673,13 @@ the event log in `internal/core/modevents`.
   only `daemon`, `onboarding` and `storesource` import `internal/storeproto`.
   Bind catalog calls in the daemon and deadline rules in `internal/bundled`.
 
-  `cmd/tariboyd/testdata/core-dependencies.tsv` tracks temporary direct
-  imports, one tab-separated row per pair with the importing package,
-  imported package and removal stage. The remaining rows track CLI and
-  server imports until stage 8. `TestRegistryDependencies` checks that the
-  only repository dependency of `internal/core/registry`, including indirect
-  imports, is `sdk/apischema`.
-  Fix a `new import` in the code.
-  Delete a `stale entry` in the same change that removes its import.
+  The production graph separates `tariboy`, `tariboy-mail`, `tariboy-tasks`
+  and `tariboy-scripts` from daemon services and module implementations in
+  both directions. Keep `internal/modules/tasks/taskcli` on the client side.
+  Share contracts through `internal/modules/tasks/taskwire` and
+  `internal/modules/assessments/assessmentwire`. Shared packages cannot
+  pull in either side. `TestRegistryDependencies` limits the repository
+  dependencies of `internal/core/registry` to `sdk/apischema`.
   The root application cannot depend on `tbox`, even indirectly.
   `TestImagekitDependencies` runs `go list -deps ./...` inside `libs/imagekit/`
   and rejects dependencies on any other package in this repository.
@@ -1086,7 +1086,7 @@ are defined in
   of Tasks-family dependencies, including indirect ones. The contracts also
   exclude `internal/core/daemon`, `internal/core/commands`, `internal/core/registry`,
   `internal/core/dispatch` and
-  `internal/core/store`, plus `internal/cli`, `internal/core/client`, `internal/core/gateway`,
+  `internal/core/store`, plus `internal/cli`, `internal/client`, `internal/core/gateway`,
   `internal/paths` and all their subpackages.
   `TestTasksFamilyProductionDependencies` enforces these same core exclusions
   for every package in the Tasks family.

@@ -19,14 +19,14 @@ Tariboy provides these command surfaces.
    generated from the binary's registry (`tariboy --help-json`).
 2. **Agent capability scripts** — the applicable packaged skill's
    `scripts/*.sh` launcher, run *inside* an agent over `$TARIBOY_TOOLS_SOCKET`.
-3. **Native Tasks** — `tariboy-tasks`, installed as `ttasks`, runs shared task
+3. **Native Tasks** — `tariboy-tasks`, available to agents as `ttasks`, runs shared task
    verbs for an operator or an identity-bound agent. `ttasks --version` reports
    its build and `ttasks --json …` requests JSON output. `tariboy tasks …` runs
    the same client, always in operator mode; the table below does not list it.
 4. **Mail** — `tariboy-mail`, installed as `tmail`, reads, sends and answers
    letters for an identity-bound agent or an operator. `tariboy mail …` runs the
    same client, always in operator mode.
-5. **Scripts** — `tariboy-scripts`, installed as `tscripts`, runs and inspects
+5. **Scripts** — `tariboy-scripts`, available to agents as `tscripts`, runs and inspects
    the durable scripts of an identity-bound agent. It has no operator mode. The
    skill launcher `scripts/scripts.sh` stays a thin launcher,
    `exec tscripts "$@"`, like `tasks.sh` and `mail.sh`.
@@ -445,7 +445,7 @@ reference](/docs/reference/mail) for flags, routes and debugging.
 
 ## Native Tasks (`ttasks …`)
 
-`tariboy-tasks` is the real executable and `ttasks` its managed alias. A
+`tariboy-tasks` is the real executable and `ttasks` its per-agent alias. A
 non-empty `TARIBOY_TOOLS_SOCKET` selects agent mode; it uses only that socket
 and fails closed if it cannot connect. Without the variable, the client uses
 the host Unix daemon socket as the customer actor. The bare `tasks` command is
@@ -491,23 +491,23 @@ socket; operator mode calls the REST routes as the customer.
 | `ttasks workflow get KEY` | agent, operator | `GET /api/tasks/{key}/workflow` |
 | `ttasks workflow runs KEY` (newest first) | agent, operator | `GET /api/tasks/{key}/workflow/runs` |
 | `ttasks workflow log KEY RUN [--max-bytes N]` (last 64 KiB by default, at most 1 MiB; queue secrets redacted; customer and the task's holders only) | agent, operator | `GET /api/tasks/{key}/workflow/runs/{id}/log` |
-| `ttasks workflow move KEY --to STATUS [--reason TEXT]` | operator only | `POST /api/tasks/{key}/workflow/move` |
-| `ttasks workflow upgrade KEY [--reason TEXT]` (pins the task to the queue's current workflow version and restarts it at that version's initial status; artifacts and holders stay; errors `workflow_current`, `workflow_unbound`, `workflow_closed`, `workflow_pool_empty`, `workflow_secret_missing`, `forbidden`) | operator only | `POST /api/tasks/{key}/workflow/upgrade` |
-| `ttasks workflow resume KEY --decision continue\|release` (resolves the pause of a task the daemon paused: `continue` keeps the holder and zeroes the counters; `release` takes a pool task from its holder and dispatches it to another member, or leaves it `open` and unassigned; errors `invalid_decision`, `workflow_not_paused`, `forbidden`) | operator only | `POST /api/tasks/{key}/workflow/resume` |
-| `ttasks workflow watch KEY` (starts the watch script of a script status now instead of at its next scheduled time and returns the pending run; errors `workflow_no_watch`, `script_running`, `workflow_closed`, `workflow_paused`, `forbidden`) | operator only | `POST /api/tasks/{key}/workflow/watch` |
-| `ttasks cancel KEY` | operator only | `POST /api/tasks/{key}/cancel` |
-| `ttasks requeue KEY --queue QUEUE [--revision N]` (creates a new task in `QUEUE` and cancels this one; errors `task_closed`, `same_queue`, `queue_not_found`, `requeue_has_children`) | operator only | `POST /api/tasks/{key}/requeue` |
-| `ttasks queue workflow set QUEUE REF [--revision N]` | operator only | `PUT /api/task-queues/{queue}/workflow` |
-| `ttasks queue workflow get QUEUE` | operator only | `GET /api/task-queues/{queue}/workflow` |
-| `ttasks queue workflow clear QUEUE --revision N` | operator only | `DELETE /api/task-queues/{queue}/workflow` |
-| `ttasks queue secret set QUEUE KEY [--value V]` (stdin when absent, one trailing newline stripped; up to 64 KiB) | operator only | `PUT /api/task-queues/{queue}/secrets/{key}` |
-| `ttasks queue secret ls QUEUE` (keys only, never values) | operator only | `GET /api/task-queues/{queue}/secrets` |
-| `ttasks queue secret rm QUEUE KEY` | operator only | `DELETE /api/task-queues/{queue}/secrets/{key}` |
-| `ttasks queue env set QUEUE KEY [VALUE \| --value V]` (stdin when absent; the value is not secret) | operator only | `PUT /api/task-queues/{queue}/env/{key}` |
-| `ttasks queue env ls QUEUE` (keys and values) | operator only | `GET /api/task-queues/{queue}/env` |
-| `ttasks queue env rm QUEUE KEY` | operator only | `DELETE /api/task-queues/{queue}/env/{key}` |
-| `ttasks queue source ls QUEUE` | operator only | `GET /api/task-queues/{queue}/sources` |
-| `ttasks queue source log QUEUE RUN [--max-bytes N]` (redacted tail, 64 KiB by default) | operator only | `GET /api/task-queues/{queue}/source-runs/{id}/log` |
+| `tariboy tasks workflow move KEY --to STATUS [--reason TEXT]` | operator only | `POST /api/tasks/{key}/workflow/move` |
+| `tariboy tasks workflow upgrade KEY [--reason TEXT]` (pins the task to the queue's current workflow version and restarts it at that version's initial status; artifacts and holders stay; errors `workflow_current`, `workflow_unbound`, `workflow_closed`, `workflow_pool_empty`, `workflow_secret_missing`, `forbidden`) | operator only | `POST /api/tasks/{key}/workflow/upgrade` |
+| `tariboy tasks workflow resume KEY --decision continue\|release` (resolves the pause of a task the daemon paused: `continue` keeps the holder and zeroes the counters; `release` takes a pool task from its holder and dispatches it to another member, or leaves it `open` and unassigned; errors `invalid_decision`, `workflow_not_paused`, `forbidden`) | operator only | `POST /api/tasks/{key}/workflow/resume` |
+| `tariboy tasks workflow watch KEY` (starts the watch script of a script status now instead of at its next scheduled time and returns the pending run; errors `workflow_no_watch`, `script_running`, `workflow_closed`, `workflow_paused`, `forbidden`) | operator only | `POST /api/tasks/{key}/workflow/watch` |
+| `tariboy tasks cancel KEY` | operator only | `POST /api/tasks/{key}/cancel` |
+| `tariboy tasks requeue KEY --queue QUEUE [--revision N]` (creates a new task in `QUEUE` and cancels this one; errors `task_closed`, `same_queue`, `queue_not_found`, `requeue_has_children`) | operator only | `POST /api/tasks/{key}/requeue` |
+| `tariboy tasks queue workflow set QUEUE REF [--revision N]` | operator only | `PUT /api/task-queues/{queue}/workflow` |
+| `tariboy tasks queue workflow get QUEUE` | operator only | `GET /api/task-queues/{queue}/workflow` |
+| `tariboy tasks queue workflow clear QUEUE --revision N` | operator only | `DELETE /api/task-queues/{queue}/workflow` |
+| `tariboy tasks queue secret set QUEUE KEY [--value V]` (stdin when absent, one trailing newline stripped; up to 64 KiB) | operator only | `PUT /api/task-queues/{queue}/secrets/{key}` |
+| `tariboy tasks queue secret ls QUEUE` (keys only, never values) | operator only | `GET /api/task-queues/{queue}/secrets` |
+| `tariboy tasks queue secret rm QUEUE KEY` | operator only | `DELETE /api/task-queues/{queue}/secrets/{key}` |
+| `tariboy tasks queue env set QUEUE KEY [VALUE \| --value V]` (stdin when absent; the value is not secret) | operator only | `PUT /api/task-queues/{queue}/env/{key}` |
+| `tariboy tasks queue env ls QUEUE` (keys and values) | operator only | `GET /api/task-queues/{queue}/env` |
+| `tariboy tasks queue env rm QUEUE KEY` | operator only | `DELETE /api/task-queues/{queue}/env/{key}` |
+| `tariboy tasks queue source ls QUEUE` | operator only | `GET /api/task-queues/{queue}/sources` |
+| `tariboy tasks queue source log QUEUE RUN [--max-bytes N]` (redacted tail, 64 KiB by default) | operator only | `GET /api/task-queues/{queue}/source-runs/{id}/log` |
 
 On a workflow task `ttasks done`, `ttasks update --status`, and
 `ttasks ready --claim` are refused with `workflow_managed`; the error lists the
@@ -520,7 +520,7 @@ ran out; the output names the next command. `ttasks show` prints
 checks and watch statuses.
 
 The following administration roots are operator-only and are documented by
-`ttasks --help-json`: `queue` (including pools and triggers; see
+`tariboy tasks --help-json`: `queue` (including pools and triggers; see
 [Task workflows](/docs/task-workflows)), `events`, `principals`,
 and `activity` (`GET /api/task-activity`: the work on tasks in
 a `--since`/`--until` window, optionally for one `--agent`). They are
@@ -529,10 +529,10 @@ unavailable to agent mode.
 Resource identifiers are positional (or named flags), for example:
 
 ```bash
-ttasks queue get OPS
-ttasks queue update OPS --name Operations --revision 2
-ttasks queue pool list OPS
-ttasks events OPS-1 --after 7 --limit 10
+tariboy tasks queue get OPS
+tariboy tasks queue update OPS --name Operations --revision 2
+tariboy tasks queue pool list OPS
+tariboy tasks events OPS-1 --after 7 --limit 10
 ```
 
 Use each administration command's `--help` for its required fields.

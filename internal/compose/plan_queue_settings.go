@@ -85,7 +85,7 @@ func (r *Runner) setQueueSecret(prefix, key, from string, changed bool) func([]j
 		value := os.Getenv(from)
 		if value == "" {
 			return nil, false, fmt.Errorf("secret %s of task queue %s: %s is not set and the queue has no such secret\n"+
-				"set %s, or set the secret with the value on standard input, for example:\n  printf '%%s' \"$VALUE\" | ttasks queue secret set %s %s",
+				"set %s, or set the secret with the value on standard input, for example:\n  printf '%%s' \"$VALUE\" | tariboy tasks queue secret set %s %s",
 				key, prefix, from, from, prefix, key)
 		}
 		if changed {

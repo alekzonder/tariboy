@@ -141,7 +141,7 @@ impl Bundle {
     }
 
     /// daemon_bin honours $TARIBOY_DAEMON_BIN — the same override
-    /// internal/core/daemonctl.ResolveConfig reads — so a test run can substitute a
+    /// internal/daemonctl.ResolveConfig reads — so a test run can substitute a
     /// wrapper without touching the bundle.
     pub fn daemon_bin(&self, getenv: &dyn Fn(&str) -> Option<String>) -> PathBuf {
         match getenv("TARIBOY_DAEMON_BIN").filter(|s| !s.is_empty()) {

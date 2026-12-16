@@ -21,7 +21,7 @@ module is.
 
 The agent uses `tscripts`, the managed alias of the `tariboy-scripts` binary.
 While the module runs, the daemon links the module's copy as
-`<runtime-dir>/bin/tscripts`, on the agent `PATH`. It calls
+`<runtime-dir>/agent-programs/<agent>/tscripts`, on the agent `PATH`. It calls
 `/tools/script/<action>` on the identity-bound agent socket, and the daemon
 forwards those routes to the module. The skill launcher
 `scripts/scripts.sh` stays a thin launcher, `exec tscripts "$@"`, like
