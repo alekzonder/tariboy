@@ -149,15 +149,33 @@ func TestModuleRuntimeSourcesAgentShellScripts(t *testing.T) {
 	if err := as.Create(agent.Agent{Name: "worker", ImageRef: "basic:latest", Cwd: t.TempDir()}); err != nil {
 		t.Fatal(err)
 	}
-	writeAgentShellScripts(t, agentsDir, "worker", "export FROM_GLOBAL=g SHARED=global\n", "export SHARED=agent "+strings.Join(modproto.ModuleLaunchEnv, "=hidden ")+"=hidden\n")
-	rt, err := m.ModuleRuntime("worker", []string{"sh", "-c", `printf '%s %s' "$FROM_GLOBAL" "$SHARED"; env | grep '=hidden$' || true`}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(rt.Argv[0], rt.Argv[1:]...)
-	cmd.Dir, cmd.Env = rt.Cwd, rt.Env
-	out, err := cmd.Output()
-	if err != nil || string(out) != "g agent" {
-		t.Fatalf("command saw %q (err %v), want %q", out, err, "g agent")
+	writeAgentShellScripts(t, agentsDir, "worker",
+		"export FROM_GLOBAL=g SHARED=global TARIBOY_DAEMON_SOCKET=hidden\n",
+		"export SHARED=agent TARIBOY_TOOLS_SOCKET=hidden "+strings.Join(modproto.ModuleLaunchEnv, "=hidden ")+"=hidden\n")
+	for _, enabled := range []bool{false, true} {
+		rt, err := m.ModuleRuntime("worker", []string{"env"}, enabled)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(rt.Argv[0], rt.Argv[1:]...)
+		cmd.Dir, cmd.Env = rt.Cwd, rt.Env
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		env := strings.Split(string(out), "\n")
+		if !slices.Contains(env, "FROM_GLOBAL=g") || !slices.Contains(env, "SHARED=agent") {
+			t.Fatal("missing profile exports")
+		}
+		for _, kv := range env {
+			key, _, _ := strings.Cut(kv, "=")
+			if slices.Contains(modproto.DaemonAccessEnv, key) && (!enabled || key != "TARIBOY_TOOLS_SOCKET" || !slices.Contains(rt.Env, kv)) {
+				t.Errorf("tools=%v: profile supplied %s", enabled, key)
+			}
+		}
+		socket := agentdir.New(agentsDir, "worker").WithRuntime(m.cfg.RuntimeDir).Sock()
+		if enabled && !slices.Contains(env, "TARIBOY_TOOLS_SOCKET="+socket) {
+			t.Error("original tools socket missing")
+		}
 	}
 }

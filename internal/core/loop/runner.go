@@ -237,6 +237,7 @@ func baseEnv(env []string) []string {
 
 var agentShellPrelude = `set -e
 readonly -a tariboy_harness_argv=("${@:3}")
+readonly -a tariboy_tools_socket=("${TARIBOY_TOOLS_SOCKET-}")
 for script in "$1" "$2"; do
   if [[ -f "$script" ]]; then
     set -e
@@ -246,7 +247,10 @@ for script in "$1" "$2"; do
     if [[ "$status" != 0 ]]; then exit "$status"; fi
   fi
 done
-builtin unset -v ` + strings.Join(modproto.ModuleLaunchEnv, " ") + ` || exit 1
+builtin unset -v ` + strings.Join(modproto.DaemonAccessEnv, " ") + ` || exit 1
+if [[ -n ${tariboy_tools_socket[0]} ]]; then
+  builtin export TARIBOY_TOOLS_SOCKET="${tariboy_tools_socket[0]}" || exit 1
+fi
 exec "${tariboy_harness_argv[@]}"`
 
 func agentShellCommand(bash, baseDir string, layout agentdir.Layout, harnessArgv []string) []string {
