@@ -6,9 +6,9 @@ sidebar:
   icon: list-tree
 ---
 
-The bundled [Tasks module](/docs/plugins/built-in/tasks) runs as
+The bundled [Tasks module](/modules/built-in/tasks) runs as
 `tariboy-module-tasks`. It owns tasks, Goal and workflows in
-`<base-dir>/plugins/tasks/workdir/tasks.db`. Provide an empty data
+`<base-dir>/modules/tasks/workdir/tasks.db`. Provide an empty data
 directory for the first start. The next start reopens this installation's
 database. Tariboy never resets an unreadable or mismatched database.
 
@@ -290,7 +290,7 @@ visibility, remains in `wait_customer` beyond the agent's configured grace
 period, or eligible assigned work has a strictly higher priority. A task's pull
 request URL does not affect Goal selection or release. The Tasks module owns
 the selection.
-An agent can [select a Goal](/docs/plugins/built-in/goal) during an iteration.
+An agent can [select a Goal](/modules/built-in/goal) during an iteration.
 
 When enabled, Tasks receives an `iteration.prepare` request from the daemon
 before each non-bare iteration. It returns the iteration task, AI lease labels and
@@ -708,10 +708,10 @@ transfer tasks.
 
 ## Agent capability
 
-An image opts into the Tasks agent commands with its plugin list.
+An image opts into the Tasks agent commands with its capability list.
 
 ```yaml
-plugins:
+capabilities:
   - name: tasks
 ```
 
@@ -723,7 +723,7 @@ always uses operator mode, also when an agent runs it, so it sees every task.
 When enabled, the `tasks` capability also
 provisions the bare legacy `tasks` shim. Schema-v2 images must still package the
 Tasks image skill; capability selection never packages instructions
-automatically. See the [Tasks built-in reference](/docs/plugins/built-in/tasks)
+automatically. See the [Tasks built-in reference](/modules/built-in/tasks)
 for the complete boundary.
 
 Every agent mutation is identity-bound by its per-agent socket. Body fields

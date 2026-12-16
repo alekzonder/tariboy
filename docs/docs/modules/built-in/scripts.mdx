@@ -8,13 +8,13 @@ sidebar:
 
 `scripts` runs local shell commands without keeping the current agent iteration
 open. It is included in the official Store's `basic` source. It does not
-send arbitrary letters; the separate [`schedule`](/docs/plugins/built-in/schedule)
-plugin owns timed letters.
+send arbitrary letters; the separate [`schedule`](/modules/built-in/schedule)
+capability owns timed letters.
 
 The capability is provided by the **core module** `scripts`: the executable
 `tariboy-module-scripts`, which ships beside `tariboyd`, runs as its own
 supervised process and keeps its own database. The daemon installs and starts
-it at each start. See [Core and modules](/docs/architecture/modules) for what a
+it at each start. See [Core and modules](/architecture/modules) for what a
 module is.
 
 ## Capability surface
@@ -31,7 +31,7 @@ When the module is not running, the routes answer as follows:
 
 | Situation | Agent routes (`tscripts`) | Operator routes (CLI, Desktop **Scripts** tab) |
 | --- | --- | --- |
-| The agent's plugin list lacks `scripts` | `404 plugin_disabled` | — |
+| The agent's capability list lacks `scripts` | `404 capability_disabled` | — |
 | The module crashed or is restarting | `503 module_unavailable` | `503 module_unavailable` |
 | The module is disabled or removed, or the daemon runs with `--modules=off` | `503 module_unavailable`, and no `tscripts` link | `404 not_found` |
 
@@ -72,7 +72,7 @@ tscripts rm scr-agent-...           # inactive definitions only
 Both creation commands require `--`. Everything after it is preserved as the
 `sh -c` command, including tokens that look like flags. Commands run in the
 agent's effective working directory. An absolute file path from the
-[`workdir`](/docs/plugins/built-in/workdir) prompt can be used after `--` when
+[`workdir`](/modules/built-in/workdir) prompt can be used after `--` when
 the effective CWD is elsewhere.
 
 ## Manage scripts from Desktop
@@ -161,10 +161,10 @@ daemon was upgraded.
 ## Data, logs and results
 
 The module keeps definitions, runs and the result outbox in its own SQLite
-database, `<base-dir>/plugins/scripts/workdir/scripts.db`, not in
+database, `<base-dir>/modules/scripts/workdir/scripts.db`, not in
 `tariboyd.db`. Each run's log is `<agent-dir>/scripts/<run id>.log`, owner
 only, beside a `.state` file of the run wrapper. The module's own log is
-`<base-dir>/plugins/scripts/logs/plugin.log` (`tariboy module logs scripts`).
+`<base-dir>/modules/scripts/logs/module.log` (`tariboy module logs scripts`).
 
 The module asks the daemon for the agent's launch (working directory,
 environment, secrets and shell scripts) through the module API and starts the
@@ -185,7 +185,7 @@ When the module reads the `agent.removed` event of an agent removed with
 runs and outbox rows. With `keep` (`compose down`) the module keeps the
 agent's script data. An agent backup includes the agent's script data,
 and a restore gives it back through the module; see
-[Backup and restore](/docs/architecture/modules#backup-and-restore). A
+[Backup and restore](/architecture/modules#backup-and-restore). A
 restore with `--force` over an existing agent stops that agent's running
 scripts and replaces its script data.
 
@@ -237,14 +237,8 @@ the script's active slot during that window. A restart preserves the
 request. If the process is gone at the restart, the attempt becomes
 `cancelled`, not `interrupted`.
 
-**Upgrade.** An installation whose `tariboyd.db` still holds script rows that
-no module has taken over gets them taken over by the module at its first
-start, with the same ids and result keys. A run whose script is missing is
-skipped with a warning in the plugin log. When the import fails, the module
-does not serve scripts and starts again until it succeeds; the plugin log
-names the table and row. See [Upgrading an installation with agent
-scripts](/docs/architecture/modules#upgrading-an-installation-with-agent-scripts)
-for what `tariboy module ls` shows and how to get past a failure.
+See [Script handover diagnostics](/architecture/modules#script-handover-diagnostics)
+for errors in a supported database. Use a clean installation for this release.
 
 Removing an active definition, or one whose cancelled process has not exited
 yet, returns `409 script_active`; cancel it first and wait for its run to become
@@ -257,7 +251,7 @@ script data.
 ## Prompt integration
 
 ```yaml Tariboyfile.yaml
-plugins:
+capabilities:
   - name: scripts
   - name: workdir
 skills:
@@ -281,12 +275,12 @@ confined to the agent's scripts directory. The module opens the recorded file
 relative to a pinned directory descriptor and refuses symlinks, hard links,
 and non-regular files. The module holds the core-only `agents.runtime`
 permission, which gives it the launch environment of any agent; see
-[Security and controls](/docs/security-controls#modules).
+[Security and controls](/security-controls#modules).
 
 ## Related reference
 
-- [Core and modules](/docs/architecture/modules)
+- [Core and modules](/architecture/modules)
 
-- [Agent tools: durable scripts](/docs/binaries/agent-tools#durable-scripts)
-- [Mail: schedules and scripts](/docs/reference/mail#schedules-and-scripts)
-- [Security and controls](/docs/security-controls)
+- [Agent tools: durable scripts](/binaries/agent-tools#durable-scripts)
+- [Mail: schedules and scripts](/reference/mail#schedules-and-scripts)
+- [Security and controls](/security-controls)

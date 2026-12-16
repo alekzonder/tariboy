@@ -31,9 +31,13 @@ controllable throughout that handoff. A persistent `4404` for an agent that
 still reports `running` is not an expected restart state; export a support
 bundle rather than restarting the agent or killing its surviving tmux session.
 
-## Plugins and modules
+## Modules
 
-Plugins and modules, including Tasks, Scripts, Assessments, Stores, Compose, Scheduler, Groups and Telegram,
+If the daemon rejects the database at startup, keep the previous installation
+separate. Start the new installation with an empty base directory and reuse
+that directory on restart. The daemon does not convert an incompatible base.
+
+Modules, including Tasks, Scripts, Assessments, Stores, Compose, Scheduler, Groups and Telegram,
 run as separate processes. If one stops working, follow these steps.
 
 1. Run `tariboy module ls`. The state `running` confirms process health. The state `error`
@@ -41,26 +45,26 @@ run as separate processes. If one stops working, follow these steps.
    commands or routes; `tariboy module install` can report success before
    that. Restarting does not help; install a version that does not conflict.
 2. Read the module log with `tariboy module logs NAME`, which is
-   `<base-dir>/plugins/<name>/logs/plugin.log`, and `tariboyd.log` for
+   `<base-dir>/modules/<name>/logs/module.log`, and `tariboyd.log` for
    warnings such as a leftover process that the daemon did not stop.
 3. An operator route that answers `503 module_unavailable` belongs to a
    module that is active but not running right now; it usually comes back by
    itself. A `404` from an operator script route means the module is disabled
    or removed, or the daemon runs with `--modules=off`; `tscripts` then gets
-   `503 module_unavailable`, and `404 plugin_disabled` when the agent lacks
+   `503 module_unavailable`, and `404 capability_disabled` when the agent lacks
    the `scripts` capability. `tariboy module enable scripts` installs and
    starts the module again.
 4. To rule modules out, start an isolated daemon, or restart the daemon, with
    `--modules=off` (or `TARIBOY_MODULES=off`). The core then runs alone; see
-   [Core-only mode](/docs/architecture/modules#core-only-mode).
+   [Core-only mode](/architecture/modules#core-only-mode).
 
 `tariboy daemon stop` waits up to 15 seconds while the modules stop; a daemon
 that takes longer is killed. An agent backup fails with `module_unavailable`
 while a module that declares the `agent.export` hook is installed but not
 running.
 
-Support bundles do not include plugin logs or module data under
-`<base-dir>/plugins/`.
+Support bundles do not include module logs or module data under
+`<base-dir>/modules/`.
 
 ## Stores
 
@@ -120,7 +124,7 @@ In automation retry the read with a deadline.
 | Agent backup returns `409 module_unavailable` | An installed exporter must be enabled and running. Restore service and retry with a fresh output path. |
 | Restore reports `skipped_modules` or an import failure after core restore | The agent can exist without the archived Goal choice. After recovery, check the destination before deliberately repeating the restore with `--force`. |
 
-A missing, replaced or unreadable `plugins/tasks/workdir/tasks.db` after
+A missing, replaced or unreadable `modules/tasks/workdir/tasks.db` after
 initialization leaves Tasks unavailable. Preserve the installation and
 check file ownership, permissions and the logs. The core backup alone
 cannot recover tasks. Keep the separate [Tasks snapshot](/docs/architecture/state-model#nightly-backup-and-data-retention)
@@ -130,7 +134,7 @@ and task files with the matching installation.
 limits. `tariboy module enable tasks` starts it again with modules on.
 **`tariboy module rm tasks` deletes the private database.** If deliberate
 removal was interrupted, resolve the reported problem and repeat the
-[removal command](/docs/architecture/modules#install-enable-disable-and-remove).
+[removal command](/architecture/modules#install-enable-disable-and-remove).
 Re-enabling after removal starts with empty Tasks data. Keep logs,
 databases and secret values out of support requests.
 
@@ -145,12 +149,12 @@ is down. Check `tariboy module logs assessments` and `tariboyd.log` if it fails.
 | The list returns 404 | Check for `--modules=off`, a disabled or removed module, or a fresh installation without `tariboy-module-assessments` beside the real `tariboyd`. |
 | The list returns `503 module_unavailable` | An enabled provider can be starting, restarting or unable to launch. Check the executable, installed version and permissions. |
 | The list works but `metrics task` or an assessment with a task key returns 503 | Check [Tasks](#tasks). During a Tasks outage `metrics server` can still show usage with empty task totals. |
-| Agent writes return `404 plugin_disabled` | The agent needs the `assessments` capability to write. Every agent can read. |
+| Agent writes return `404 capability_disabled` | The agent needs the `assessments` capability to write. Every agent can read. |
 
 `tariboy module restart assessments` restarts just that process.
 `tariboy module disable assessments` keeps its database for
 `tariboy module enable assessments`. **Removing the module deletes its
-database.** Preserve `plugins/assessments/workdir/assessments.db` and
+database.** Preserve `modules/assessments/workdir/assessments.db` and
 its [nightly snapshot](/architecture/state-model#nightly-backup-and-data-retention).
 Neither an agent archive nor the core backup contains this history.
 
@@ -205,7 +209,7 @@ and Desktop bounds a daemon response at 160 MiB.
 
 The collector never includes `PROMPT.md`, model/proxy transcripts,
 `audit.jsonl`, secrets, environment configuration or values, `CONTEXT.md`,
-workdirs, configured cwd contents, image/plugin state, SSH
+workdirs, configured cwd contents, image/module state, SSH
 aliases/configuration, provisioning replies, or user files, and it does not open
 agent environment configuration. It does not export the process environment. A
 value of an allowlisted variable (see below) that already appears in collected

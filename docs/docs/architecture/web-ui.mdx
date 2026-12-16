@@ -106,13 +106,13 @@ agent row. A new agent opens on its **Terminal** tab.
   name.
 
 **Advanced** has these groups: **Identity** (alias, team, color, notes),
-**Image** (version, plugins), **Folder** (managed folder, environment),
+**Image** (version, capabilities), **Folder** (managed folder, environment),
 **Coding tool** (**Headless (no terminal)**, off by default), **Autopilot**
 (interval, soft and hard timeouts, timeout and error policies, idle limit, AI
 inactivity timeout, message batch and queue limits, standing prompt), and
 **Tasks** (the Goal settings), then **Create without starting**. Environment is
-a string-valued JSON object, schema-v1 plugins remain editable, and schema-v2
-plugins are image-owned and read-only. Bare images are always interactive.
+a string-valued JSON object, schema-v1 capabilities remain editable, and schema-v2
+capabilities are image-owned and read-only. Bare images are always interactive.
 There is no separate loop switch: **Create without starting** decides whether
 the new agent starts, and the footer button reads **Start agent** or **Create
 agent**. Interactive starts on for every new agent and selecting an image does
@@ -220,7 +220,8 @@ Settings has one flat list of seven pages. There is no index page:
 | **Teams** | `/settings/teams` | create, edit, import, and export teams; `?team=<name>` opens one team |
 | **Usage & budgets** | `/settings/usage` | the AI usage of the host and its budgets, as two sections |
 | **Agent defaults** | `/settings/agent-defaults` | the Global Agent Shell Script, the Codex card, and Backup & data retention |
-| **Integrations** | `/settings/integrations/:plugin?` | an **Installed plugins** tab and one tab for each plugin with settings, such as Telegram |
+| **Integrations** | `/settings/integrations/:module?` | an **Installed modules** tab and one tab for each module with settings, such as Telegram |
+| **Modules** | `/settings/modules` and `/settings/modules/:owner/:screen` | declarative settings screens supplied by modules |
 | **Maintenance** | `/settings/maintenance` | **Backup and restore**, the **Operations log**, and the **Support bundle**; an operation opens at `/settings/maintenance/operations/:id` |
 | **Application** | `/app-settings` | the application settings; the list shows this page last, as a link |
 
@@ -354,13 +355,11 @@ add no `?host=`:
 | `advanced/usage`, `advanced/budgets` | `/settings/usage` |
 | `operations`, `advanced/ops` | `/settings/maintenance` |
 | `operations/:id` | `/settings/maintenance/operations/:id` |
-| `advanced/plugins` | `/settings/integrations` |
-| `integrations/:plugin` | `/settings/integrations/:plugin` |
+| `integrations/:module` | `/settings/integrations/:module` |
 | any other path | `/settings/hosts` |
 
 `/hosts` and `/daemons` open `/settings/hosts`, `/groups` opens
-`/settings/teams`, `/usage` and `/budgets` open `/settings/usage`, `/plugins`
-opens `/settings/integrations`, and `/ops` opens `/settings/maintenance`.
+`/settings/teams`, `/usage` and `/budgets` open `/settings/usage`, and `/ops` opens `/settings/maintenance`.
 
 Links inside the Library carry no `?host=`, because the route host is the
 active host while a Library page is open. The image links of an agent's
@@ -804,7 +803,7 @@ The **Add image** menu has **Build from directory** and **Import archive**,
 which open the build form and the archive import in dialogs, and **Get from a
 source**, which opens Sources. The build form owns validation, directory builds,
 and transparent template inspection. Validation previews the exact ordered
-resolved template, plugin names, hashes, warnings, and errors without creating
+resolved template, capability names, hashes, warnings, and errors without creating
 an artifact. The dialog scrolls, so the validation output stays reachable at
 small window heights. **Close** dismisses the in-memory validation preview,
 warnings, and diagnostics without changing build inputs or any built artifact.
@@ -936,12 +935,14 @@ open as in task Markdown.
 
 The sidebar's **Library** item opens Images, with **Workflows** and **Sources**
 as tabs of one Library header.
-Settings discovers declarative pages from enabled plugins on that explicit
-server and lists them under **Integrations**. One generic React renderer owns
+The workspace lists declarative module screens at `/modules` and opens each
+at `/modules/:owner/:screen`. Settings forms appear under **Settings → Modules**.
+For installation management go to **Settings → Integrations → Installed modules**.
+That page also has a tab per integration with a settings descriptor, such as Telegram. One generic React renderer owns
 the supported form controls and forwards actions through the daemon's existing
-plugin bridge; plugin-provided executable UI, HTML, and styles are never loaded.
+module bridge; module-provided executable UI, HTML, and styles are never loaded.
 Password controls are write-only and status responses contain only the safe
-projection selected by the plugin contract.
+projection selected by the module contract.
 
 **Settings → Agent defaults** edits the selected host's **Global Agent Shell Script**;
 an agent's **Settings** tab edits its **Agent Shell Script** in the
@@ -1029,7 +1030,7 @@ modules; it holds no requests of its own.
   `ApiTarget` type (`undefined` = the active host, `null` = the local daemon,
   a `Daemon` = that host).
 - One module per domain: `agents`, `iterations`, `usage`, `daemon`,
-  `harnesses`, `plugins`, `scripts`, `files`, `images`, `imageSources`,
+  `harnesses`, `modules`, `scripts`, `files`, `images`, `imageSources`,
   `groups`, `stores`, `mail`, `audit`, `tasks`, `workflows`, and `metrics`. Each
   module re-exports the types of its responses (see [API types](#api-types))
   and exports a factory that receives a transport bound to one host. Domain
@@ -1084,7 +1085,7 @@ response that `/api/openapi.json` describes. `npm run api-types` in `ui/`
 generates it from the committed snapshot
 `internal/core/commands/testdata/openapi.json`, and the `ui-api-types` step of
 `make frontend-check` fails when the file is out of date. Do not edit it; see
-[Go control plane and plugins](/docs/development#go-control-plane-and-plugins)
+[Go control plane and modules](/development#go-control-plane-and-modules)
 for the workflow after an API change.
 
 Each schema is a top-level type with the Go type's name, such as `AgentRow`
@@ -2124,7 +2125,7 @@ iteration after its current tool call. The form shows a **Deliver to the
 current iteration** switch, with a one-line hint under it, only when the
 customer writes to an agent: **Compose** to an `agent:*` recipient, in Inbox
 and in **Agent → Mailbox**, and **Reply** in Inbox to a letter from `agent:*`.
-A reply to `plugin:*` or `system:*` and a reply in **Agent → Mailbox**, which
+A reply to `module:*` or `system:*` and a reply in **Agent → Mailbox**, which
 the operator writes as the agent, have no switch. In a new letter the switch is
 under **No reply needed**. In a reply it is under the text. The switch is off
 in each new dialog, and `mail.send` or `mail.reply` carries its value as

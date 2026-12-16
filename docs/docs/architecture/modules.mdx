@@ -26,11 +26,9 @@ operator runs modules.
 | Core module | A module shipped beside `tariboyd` and installed and enabled by default. `scripts` runs agent scripts. `tasks` runs Native Tasks, Goal and workflows. `assessments` stores assessments and computes metrics. `stores` manages sources, automatic builds, image transfers and `image-creator`. `compose` handles teams and first-run setup. `scheduler` manages scheduled mail and calendar-based iterations. `groups` manages membership, leads and shared files. `telegram` connects forum topics and agent mail. The core can run independently of all eight. |
 | External module | Any other module. The operator installs it from a directory. It speaks the same protocol, but it is not installed automatically and it cannot hold the permissions reserved for core modules. |
 
-A module declares `protocol_version: 2`.
-Both protocols share a host, install directory, management commands
-(`tariboy module …`) and state. Protocol 1 works as described in
-[Plugins](/docs/plugins#external-plugins). Everything that this page says about
-a module applies only to protocol 2.
+This page focuses on `protocol_version: 2`. Both protocols share a host,
+install directory, management commands (`tariboy module …`) and state.
+See [External modules](/modules#external-modules) for protocol 1.
 
 ### Processes and sockets
 
@@ -56,7 +54,7 @@ flowchart LR
 
 | The core owns | A module owns |
 | --- | --- |
-| `tariboyd.db`, the agent directories, the event log, the plugin records | Its working directory `<base-dir>/plugins/<name>/workdir/` and any database in it |
+| `tariboyd.db`, the agent directories, the event log, the module records | Its working directory `<base-dir>/modules/<name>/workdir/` and any database in it |
 | Starting, health-checking, restarting and stopping the module process | Its own child processes |
 | Argument validation of the module's operator commands, and the identity of every caller | What its commands and routes do |
 | Agent removal, agent backup and restore, the nightly database backup | Deleting, exporting, importing and snapshotting its own data through events and hooks |
@@ -152,10 +150,9 @@ and a test core that denies all requests. The gateway and
 
 Generate `module.json` beside the executable with `./echo manifest > module.json`
 for the echo example. The host keeps the package in
-`<base-dir>/plugins/<name>/<version>/`. Existing packages with `plugin.json`
-still work. Both files must be readable, regular files with identical bytes
-if both are present. The host rejects symbolic links and conflicting files
-before installing. Changing the package contents requires a new version.
+`<base-dir>/modules/<name>/<version>/`. The host reads only `module.json`, which
+must be a readable regular file. It rejects symbolic links.
+Changing the package contents requires a new version.
 
 The wire types are in `sdk/protocol`. The CLI and daemon use
 `internal/modulemanifest` to validate installed declarations and convert
@@ -234,28 +231,28 @@ shortened.
 
 | Field | Meaning and rules |
 | --- | --- |
-| `name` | Plugin name, `^[a-z0-9][a-z0-9_-]*$`. |
-| `version` | Directory name of this version. Not empty, no `/` or `\`, not `.` or `..`, and not a reserved entry name (`active-version`, `logs`, `workdir`, `plugin.sock`, `disabled`, and `embedded`). |
+| `name` | Module name, `^[a-z0-9][a-z0-9_-]*$`. |
+| `version` | Directory name of this version. Not empty, no `/` or `\`, not `.` or `..`, and not a reserved entry name (`active-version`, `logs`, `workdir`, `module.sock`, `disabled`, and `embedded`). |
 | `protocol_version` | `2`. A protocol 1 manifest that has any protocol 2 field is rejected. |
 | `exec` | Executable file relative to the version directory. An absolute path or a path that leaves the directory is rejected; at start the resolved path, after symlinks, must stay inside the directory. |
 | `description` | Optional text. |
-| `types` | Optional for protocol 2. A listed type must be a known plugin type, and `mail.receive` still needs `mail-sink`. |
+| `types` | Optional for protocol 2. A listed type must be a known module type, and `mail.receive` still needs `mail-sink`. |
 | `requires.core` | Empty, or exactly `>=X.Y.Z`. Install fails when the running version is lower. A leading `v` and a `-` or `+` suffix of the running version are ignored, and a running version that does not parse, such as a development build, passes. |
 | `requires.modules` | Maps each required module name to `""` or `"*"` for any installed version, `"X.Y.Z"` for an exact version or `">=X.Y.Z"` for a minimum. An installed but disabled module counts. |
 | `permissions` | Any of `mail.send`, `mail.send_as`, `mail.close`, `mail.read`, `mail.addresses`, `agents.read`, `agents.fields`, `agents.references`, `agents.runtime`, `runtime.environment`, `events.read`, `events.publish:<type>`, `events.subscribe:<type>`, `ai.limits`, `ai.usage`, `iterations.images`, `images.latest`, `images.portable`, `modules.call:<module>`, `services.call:<provider>:<service>`, `iteration.focus`, `operations.write`, `compose.callbacks`, `scheduler.callbacks`, `telegram.callbacks`, `stores.callbacks`, `stores.workflows.read`, `audit.redelivery`, `ui.display`. See [Permissions](#permissions). |
 | `agent_fields` | The core agent fields whose projections this module owns and may write with `PUT agents/{name}/fields/{field}`. The one known field is `current_goal_task_key`. Needs `agents.fields`; shipped modules only. The `tasks` module declares exactly `["current_goal_task_key"]`. |
 | `capabilities` | Agent capabilities the module provides. See [Install checks](#install-checks). |
-| `mail.senders` | `system:<component>` names (`^system:[a-z][a-z0-9-]*$`) the module may send as. Needs `mail.send`. Core modules only, and never a sender of the core itself (`plugins.CoreMailSenders`: `system:proxy`, `system:schedule`, `system:tariboyd`). The core module `tasks` declares `system:budget`, `system:goal`, `system:tasks` and `system:workflow`. |
+| `mail.senders` | `system:<component>` names (`^system:[a-z][a-z0-9-]*$`) the module may send as. Needs `mail.send`. Core modules only, and never a sender of the core itself (`modulehost.CoreMailSenders`: `system:proxy`, `system:schedule`, `system:tariboyd`). The core module `tasks` declares `system:budget`, `system:goal`, `system:tasks` and `system:workflow`. |
 | `mail.legacy_key_prefixes` | Idempotency key prefixes that the core does not namespace, so keys of data moved out of the core keep their form. Each ends with `:` or `-` (the tasks module keeps `task-goal:` and the outbox key `tn-<hex>`). Needs `mail.send`. Core modules only. |
 | `mail.kinds` | The letter kinds the module owns: a list of `{kind, reply, prompt_hint}`. See [Letter kinds](#letter-kinds). `mail.close` and `mail.read` need at least one kind. |
-| `mail.address_schemes` | Recipient schemes the module owns, such as `queue`: a letter to `<scheme>:<name>` goes to the module once it has registered that address. Each matches `^[a-z][a-z0-9-]*$`, appears once, and is not a scheme the core resolves itself (`agent`, `group`, `plugin`, `system`, `user`; `mail.CoreAddressSchemes`). Needs `mail.addresses`. See [Letters to a module address](#letters-to-a-module-address). |
+| `mail.address_schemes` | Recipient schemes the module owns, such as `queue`: a letter to `<scheme>:<name>` goes to the module once it has registered that address. Each matches `^[a-z][a-z0-9-]*$`, appears once, and is not a scheme the core resolves itself (`agent`, `group`, `module`, `system`, `user`; `mail.CoreAddressSchemes`). Needs `mail.addresses`. See [Letters to a module address](#letters-to-a-module-address). |
 | `mail.send` | Optional; needs the `mail.send` permission. |
 | `api.commands` | Operator commands. See [Commands](#commands). |
 | `api.groups` | Command groups the module adds: `path` and `summary` are required. |
 | `api.raw_routes` | Operator routes outside the command registry: a method and a path under `/api/`. Optional `stream: true` marks a `GET` route that a browser opens as a WebSocket or an event stream; `stream` on another method is rejected. See [Raw routes and agent routes](#raw-routes-and-agent-routes). |
 | `api.agent_routes` | Agent tool routes: a method, a path under `/tools/`, and a `capability` the manifest declares. |
 | `api.service_routes` | Typed routes on the module socket. Use `public: true` for explicitly approved callers or `module_callable: true` for trusted bundled callers. See [Service routes](#service-routes). |
-| `agent_bins` | Agent programs: `name` is a valid plugin name, `exec` a relative file that stays in the version directory. Core modules only. See [Agent programs](#agent-programs). |
+| `agent_bins` | Agent programs: `name` is a valid module name, `exec` a relative file that stays in the version directory. Core modules only. See [Agent programs](#agent-programs). |
 | `hooks` | Any module can declare `agent.export`, `agent.import`, `data.snapshot`, `maintenance.nightly` and `module.stop`. Only shipped modules can declare `iteration.prepare` and `mail.tidy` (one provider each) or `agent.remove.check` (all enabled providers). See [Hooks](#hooks). |
 | `publishes` | [Public event](#public-module-events) declarations with unique `type`, positive integer `version` and an object `schema`. |
 | `events` | Event types the module reads, including approved public events and these core types: `agent.created`, `agent.removed`, `agent.changed`, `iteration.finished`, `agent.config_changed` and `customer.renamed` (the last three shipped modules only), and `ai.limit.exhausted` with the permission `ai.limits`. |
@@ -277,7 +274,7 @@ An entry of `mail.kinds` declares a letter kind the module sends and owns:
 
 | Field | Meaning and rules |
 | --- | --- |
-| `kind` | Two or more dot-separated lower-case words, `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`, for example `task.question`. Listed once, and not a kind the core sends itself (`budget.warn`, `schedule.fire`; `plugins.CoreMailKinds`). |
+| `kind` | Two or more dot-separated lower-case words, `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`, for example `task.question`. Listed once, and not a kind the core sends itself (`budget.warn`, `schedule.fire`; `modulehost.CoreMailKinds`). |
 | `reply.refuse` | Optional `{code, message}`. The core refuses a reply to a letter of this kind with `409 <code>` and the message; the agent tool, `tmail reply` and the operator mail API all answer it. `code` matches `^[a-z][a-z0-9_]*$`; `message` is not empty. `reply` without `refuse` is rejected. |
 | `prompt_hint` | Optional line the iteration prompt shows under a letter of this kind, after its `data:` line. One line, no line break. |
 
@@ -291,10 +288,10 @@ The core keeps the rules of the enabled modules in memory and rebuilds them
 when the set of modules changes.
 
 A declared kind is the module's own to send, too. `mail/send` of the module
-API and `POST /api/plugin/mail` of a protocol 1 plugin refuse a letter whose
+API and `POST /api/module/mail` of a protocol 1 module refuse a letter whose
 `kind` another enabled module declares, or that the core sends itself, with `403 forbidden`:
 `module <name> may not send letters of kind <kind>: it belongs to <owner>`
-(`plugin <name> ...` for a protocol 1 plugin, `the core` for a core kind). A
+(`the core` for a core kind). A
 kind nobody declares and an empty kind pass, so a module whose manifest
 predates a kind it sends keeps working. An installed module owns its kinds
 only while it is installed and enabled: while the owner is disabled, another
@@ -346,8 +343,8 @@ Besides validation, every install, operator or bundled, checks:
 | An install requests `images.portable` or `stores.callbacks` without a trusted bundled identity named `stores` | `403 permission_denied` |
 | Any module declares a sender of the core in `mail.senders` | `403 permission_denied`, naming the sender |
 | An operator install uses the name of a bundled module, of a bundled record, or of a removed bundled module | `409 name_reserved` |
-| A capability that the core provides itself, or that another installed plugin already declares | `409 capability_conflict` |
-| A mail kind or an address scheme that another installed module already declares | `409 capability_conflict`, `module X declares mail kind "k", which plugin Y already declares` (the same for an address scheme) |
+| A capability that the core provides itself, or that another installed module already declares | `409 capability_conflict` |
+| A mail kind or an address scheme that another installed module already declares | `409 capability_conflict`, `module X declares mail kind "k", which module Y already declares` (the same for an address scheme) |
 | Unmet core floor, missing or incompatible required module, invalid module constraint or dependency cycle | `409 requires_unmet` |
 
 Any other install failure, a validation error included, is
@@ -361,30 +358,27 @@ session and process group:
 
 | Item | Value |
 | --- | --- |
-| Working directory | `<base-dir>/plugins/<name>/workdir/` |
+| Working directory | `<base-dir>/modules/<name>/workdir/` |
 | `TARIBOY_MODULE_NAME` | The installed name |
-| `TARIBOY_MODULE_SOCKET` | `<base-dir>/plugins/<name>/plugin.sock` by default. Tasks, Assessments, Stores, Compose, Scheduler, Groups and Telegram use `<runtime-dir>/modules/<name>.sock` to keep the socket path short |
+| `TARIBOY_MODULE_SOCKET` | `<runtime-dir>/module-sockets/<name>.op.sock` for ordinary modules including Scripts. Tasks, Assessments, Stores, Compose, Scheduler, Groups and Telegram use `<runtime-dir>/module-sockets/<name>.sock` |
 | `TARIBOY_MODULE_WORKDIR` | The working directory |
 | `TARIBOY_DAEMON_SOCKET` | The Unix socket for the module API. Tasks, Assessments, Stores, Compose, Scheduler, Groups and Telegram use the private listener |
 | `TARIBOY_TASKS_CUSTOMER_LOGIN`, `TARIBOY_TASKS_INSTALLATION_ID` | Customer login and installation ID for verified Tasks only |
 | `TARIBOY_TASKS_BASE_DIR`, `TARIBOY_TASKS_WORKFLOWS_DIR` | Absolute base and workflows directories for verified Tasks only |
-| `TARIBOY_STORES_PLUGINS_DIR` | Absolute installed plugins directory for prompt assembly, supplied only to the verified Stores process |
+| `TARIBOY_STORES_MODULES_DIR` | Absolute installed modules directory for prompt assembly, supplied only to the verified Stores process |
 | `TARIBOY_MODULE_TOKEN` | The module token, new for every start |
 | Other variables | The daemon's environment after the exclusions below |
 
 Before manifest inspection and process launch, the host removes
 `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `TARIBOY_TOOLS_SOCKET`,
-`TARIBOY_DAEMON_SOCKET`, both spellings of the four module variables
+`TARIBOY_DAEMON_SOCKET`, the four module variables
 and the five Tasks and Stores variables above. Only at launch does it
 supply fresh settings for the selected process.
 
-The host also supplies the previous names for all four `TARIBOY_MODULE_`
-variables. The SDK accepts either spelling and rejects conflicting values
-before opening the socket. Agent, script and workflow environments exclude
-both sets of module variables.
-
-The directory `<base-dir>/plugins/<name>/`, which normally holds the socket, the
-version directories, `workdir/` and `logs/`, is created with mode `0700`.
+Use the four exact `TARIBOY_MODULE_` names above. Agent, script and workflow
+environments exclude them. The host creates the socket directory with mode
+`0700`, separate from `<base-dir>/modules/` even when the runtime and base
+directories coincide. Choose a short runtime path to fit Unix socket limits.
 A module should listen only when that directory is not open to group or
 other, and should make its socket `0600`; `modkit` does both.
 
@@ -403,7 +397,7 @@ Readiness:
    restart the module.
 
 The rest of stdout and all of stderr go, with a timestamp on each line, to
-`<base-dir>/plugins/<name>/logs/plugin.log` (`tariboy module logs NAME`).
+`<base-dir>/modules/<name>/logs/module.log` (`tariboy module logs NAME`).
 
 Before installing or updating, the host checks the proposed dependency graph,
 including the constraints of installed consumers. A self-reference or a cycle
@@ -445,7 +439,7 @@ A module must also serve:
 | `POST /services/<name>` | Each declared service route |
 
 A protocol 2 module that also declares `mail.receive` gets its letters at
-`POST /deliver`, as a protocol 1 plugin does. A module that declares
+`POST /deliver`, as a protocol 1 module does. A module that declares
 `mail.address_schemes` gets the letters to its addresses at the same route;
 see [Letters to a module address](#letters-to-a-module-address).
 
@@ -498,7 +492,7 @@ Restarting one leaves the other running.
 A missing executable on a fresh installation, removal, disable or
 `--modules=off` leaves all four routes absent (404). An enabled provider
 keeps its routes while starting, down or missing its executable and returns
-`503 module_unavailable`. The [agent tools](/plugins/built-in/assessments)
+`503 module_unavailable`. The [agent tools](/modules/built-in/assessments)
 also return 503 for reads and authorized writes when no provider is active.
 
 Only the verified Assessments declaration opens `GET /tools/assessment/ls`
@@ -519,14 +513,14 @@ work independently of Assessments.
 
 The daemon installs `tariboy-module-tasks` and its client `tariboy-tasks`
 from the same directory as `tariboyd`. The module declares `ttasks` under
-[agent programs](#agent-programs). It owns `<base-dir>/plugins/tasks/workdir/tasks.db`
+[agent programs](#agent-programs). It owns `<base-dir>/modules/tasks/workdir/tasks.db`
 and serves the following routes through the gateway.
 
 - the 58 task operator commands (`tasks.*`) with their HTTP routes under
   `/api/tasks`, `/api/task-queues`, `/api/task-principals` and
   `/api/task-activity`, including the 512 KiB body limit of
   `tasks.queue.secret.set` and `tasks.queue.env.set`;
-- the five [workflow image commands](/docs/workflow-images#commands)
+- the five [workflow image commands](/workflow-images#commands)
   (`workflow.validate`, `workflow.build`, `workflow.ls`, `workflow.inspect`
   and `workflow.rm`) under `/api/workflow-images` and two raw archive routes,
   `GET /api/workflow-images/{name}/{tag}/export` and
@@ -538,14 +532,14 @@ and serves the following routes through the gateway.
   `tasks`;
 - the agent tool route `POST /tools/goal/set`, with the capability `goal`: an
   agent's Goal selection during an iteration (see
-  [Selecting a Goal during an iteration](/docs/architecture/iteration-loop#selecting-a-goal-during-an-iteration));
+  [Selecting a Goal during an iteration](/architecture/iteration-loop#selecting-a-goal-during-an-iteration));
 - the hooks `iteration.prepare` and `mail.tidy` (see
   [The iteration hooks of Tasks](#the-iteration-hooks-of-tasks)).
 
 It also reads the events `iteration.finished`, `agent.changed` and
 `agent.config_changed`: it records the end of every iteration, wakes the Goal
 reconciler and applies Goal configuration transitions (see
-[The end of an iteration](/docs/architecture/iteration-loop#the-end-of-an-iteration)).
+[The end of an iteration](/architecture/iteration-loop#the-end-of-an-iteration)).
 It declares the hook
 `agent.remove.check` for its pool memberships and
 [`maintenance.nightly`](#maintenancenightly) for expired task trees, their
@@ -555,7 +549,7 @@ for workflow handoff, `agent.export` and `agent.import` for
 database copies. `agent.created` and `agent.removed` trigger ownership checks.
 
 The operator OpenAPI spec includes the command paths, arguments, results
-and errors described in [Native Tasks](/docs/tasks). The
+and errors described in [Native Tasks](/tasks). The
 `tariboy` CLI registers the `tasks` group, its subgroups and their summaries
 from the module's code, so `tariboy help` lists the `tasks` group with modules
 off and while the daemon is down. Every task command is `cli_hidden` and is
@@ -605,7 +599,7 @@ table:
 - Letters close with `mail/close`. A close that belongs to a task write is
   written in the same transaction to `task_mail_close_outbox` and run after
   the commit; the iteration-end close and the stale-notice close are direct
-  calls. See [Task notifications](/docs/architecture/messaging#task-notifications).
+  calls. See [Task notifications](/architecture/messaging#task-notifications).
 - Each task queue is the address `queue:<prefix>`. Tasks registers every
   queue during recovery and a new queue right after its commit. The
   daemon waits up to ten seconds for the initial registration attempt. The
@@ -615,14 +609,14 @@ table:
 And it owns the AI spending of its tasks, so the AI proxy names no task table
 either:
 
-- Each [task budget](/docs/tasks#task-budget) is an AI limit of the core.
+- Each [task budget](/tasks#task-budget) is an AI limit of the core.
   Tasks registers, with `PUT ai/limits`, one limit for each task with a
   budget above 0, closed tasks included: its id is `task:<id>`, its label
   `task_id`, its values the keys of the task and of every task under it and
   their old keys from `task_key_aliases`, its message
   `budget exceeded: task KEY` and its scope `task:KEY`. The AI proxy refuses
   a request under such a limit; see
-  [Task budgets](/docs/architecture/ai-proxy#task-budgets). Of several
+  [Task budgets](/architecture/ai-proxy#task-budgets). Of several
   exhausted limits the core reports the one with the fewest values, which
   for the limits of one tree is the nearest task above the request.
 - The set follows the tree within one pass of the notification worker. A
@@ -641,7 +635,7 @@ either:
   iterations running across a restart wait for it. The limits are kept in
   `tariboyd.db`. The proxy checks the last committed set, even when
   registration fails or takes longer than ten seconds. See
-  [When the limits lag the tree](/docs/architecture/ai-proxy#when-the-limits-lag-the-tree).
+  [When the limits lag the tree](/architecture/ai-proxy#when-the-limits-lag-the-tree).
 - Tasks reads the spending of a budget with `POST ai/usage/sum` over the same
   values, before it opens a transaction, and the AI usage of
   `tasks.activity` with `GET ai/usage/by-label`. A command that needs the
@@ -650,7 +644,7 @@ either:
 - Its follower of the event `ai.limit.exhausted` (cursor `budget` in
   `task_event_cursor`) pauses a workflow task or blocks a flexible one when
   the proxy refused a request of the task; see
-  [The event of a refusal](/docs/architecture/ai-proxy#the-event-of-a-refusal).
+  [The event of a refusal](/architecture/ai-proxy#the-event-of-a-refusal).
 
 The end of an iteration and the changes of an agent reach Tasks as the events
 `iteration.finished`, `agent.changed` and `agent.config_changed`, which the
@@ -673,7 +667,7 @@ A conflict leaves the projection untouched. Each retry starts with a fresh
 read and recomputes the pair. The worker drops a deleted agent on
 `404 not_found`, retries an unreachable core after 1 second and other
 failures after 1 minute. The core also checks the intended agent during
-[Goal delivery](/docs/architecture/messaging#goal-delivery) and iteration
+[Goal delivery](/architecture/messaging#goal-delivery) and iteration
 closes. [Private Goal recovery](#private-goal-recovery) guards local writes
 against work prepared for another incarnation.
 
@@ -681,9 +675,9 @@ A `goal_enabled` transition bumps the revision, clears the projected key and
 writes `agent.config_changed` in the same core transaction. An existing
 Tasks row always takes precedence, even with an empty key. Only a verified
 owner missing its local row can use the projection. See
-[State model](/docs/architecture/state-model#native-task-state).
+[State model](/architecture/state-model#native-task-state).
 
-The daemon resolves the [customer login](/docs/architecture/state-model#customer-identity-and-read-state)
+The daemon resolves the [customer login](/architecture/state-model#customer-identity-and-read-state)
 once per start and supplies it to Tasks. Changing the setting affects new
 work after the next daemon start. Event retention cannot reassign existing
 tasks or rewrite their history.
@@ -714,7 +708,7 @@ run logs, recorder files, nightly cleanup, import staging and temporary
 exports. The workflow image root (`<base-dir>/workflows`) holds the image
 files and tags. Tasks uses the supplied paths throughout its lifetime.
 Changing the working directory or environment after startup does not
-redirect these files. The module lock lives in `plugins/tasks/workdir/`.
+redirect these files. The module lock lives in `modules/tasks/workdir/`.
 The daemon still owns agent images.
 
 Tasks loads the registry with `GET agents` and `GET groups` under `agents.read`
@@ -747,12 +741,12 @@ The host accounts for the installed owner before cleanup and declares the
 enabled provider before agent reattachment. Before each launch it verifies
 the installation, active version, manifest and executable against the
 sibling programs beside `tariboyd`. The required manifest comes from
-[the host's generated declaration](/docs/development#the-tasks-module).
+[the host's generated declaration](/development#the-tasks-module).
 An installed, enabled provider stays required even if its sibling is
 missing. Only a verified launch gets a fresh token for the private module
 API. The host applies workflow deadline rules at declaration and launch.
 Every replacement child receives the same login and absolute roots.
-The child uses [its own database](/docs/architecture/state-model#modules)
+The child uses [its own database](/architecture/state-model#modules)
 under the SDK lock.
 
 | Tasks state | Operator route | Authorized agent tool | Required iteration preparation |
@@ -838,8 +832,8 @@ On handoff the worker joins launch preparation and database writes, then
 leaves active recorders alone. A crash can also leave a recorder running.
 A regular stop requests interruption and waits for recorders within a shared
 three-second window. A result still awaiting a database write can be
-recovered on the next start. See the [run records](/docs/architecture/state-model#workflow-run-recovery)
-and [upgrade limits](/docs/task-workflows#restarts-and-upgrades).
+recovered on the next start. See the [run records](/architecture/state-model#workflow-run-recovery)
+and [upgrade limits](/task-workflows#restarts-and-upgrades).
 
 ### The iteration hooks of Tasks
 
@@ -868,13 +862,13 @@ drain that fails or runs out of time is logged as `drain iteration events` and
 the answer goes on. What a drain past its deadline started to apply goes on in
 the background under the reader's lock, and the next drains wait for it
 within their own 5 seconds. See
-[The end of an iteration](/docs/architecture/iteration-loop#the-end-of-an-iteration).
+[The end of an iteration](/architecture/iteration-loop#the-end-of-an-iteration).
 
 A preparation that fails is answered `500 internal` with the error's own text,
 for example `read current agent goal: sql: no rows in result set`, so the
 core's error names the hook, the module and the cause. What the loop does with
 the answer and with a failure is described in
-[The iteration focus](/docs/architecture/iteration-loop#the-iteration-focus).
+[The iteration focus](/architecture/iteration-loop#the-iteration-focus).
 
 ## Gateway
 
@@ -985,10 +979,10 @@ when the module's connection closes; a new request gets the answers in
 [Timeouts and errors](#timeouts-and-errors).
 
 An agent route arrives on the agent's [tools
-socket](/docs/architecture#system-context-and-trust-boundaries). Routes the
+socket](/architecture#system-context-and-trust-boundaries). Routes the
 core serves itself win. Otherwise, when the path is an agent route of an
 active module, the core checks the route's capability against the agent's
-plugin list and proxies the request with the agent identity headers.
+capability list and proxies the request with the agent identity headers.
 The host allows every agent to call `GET /tools/assessment/ls` and
 `GET /tools/assessment/show/{id}` on the verified Assessments module. A
 manifest cannot grant this exception. `POST /tools/assessment/add` requires
@@ -1002,7 +996,7 @@ manifest cannot grant this exception. `POST /tools/assessment/add` requires
 | Raw route | Response headers within 30 seconds, then the body streams without a limit |
 | Agent route | Response headers within 30 seconds, then the body streams without a limit. For Tasks and Assessments the gateway bounds the whole tool call at 30 seconds |
 
-The plugin host assigns seven exceptions when declaring Tasks and
+The module host assigns seven exceptions when declaring Tasks and
 on each verified launch. Each registration gets its own
 in-memory rules, keyed by the exact registered HTTP method and path template.
 Validation, listing, inspection, removal and both archive transfers keep the
@@ -1024,7 +1018,7 @@ timeouts. Disconnecting from a waiting build ends the wait while the
 | A declared module is starting, restarting, unhealthy or down after a crash | `503 module_unavailable`, `module <name> is unavailable` |
 | The module's socket cannot be reached, or the limit above passes | `503 module_unavailable` |
 | The module is inactive because it was disabled, removed, stopped or refused, has yet to be declared, or is an installed module held off by `--modules=off` | Operator command and raw route: `404 not_found`, `unknown route <METHOD> <path>`. Agent route: see below |
-| The agent lacks a required capability | `404 plugin_disabled`, `command not available: plugin '<capability>' not enabled for this agent` |
+| The agent lacks a required capability | `404 capability_disabled`, `command not available: capability '<capability>' not enabled for this agent` |
 
 For agent routes, the core keeps a table of the capabilities of core modules
 and their path prefixes, `assessments` → `/tools/assessment/`,
@@ -1034,7 +1028,7 @@ Tasks provides `goal`. The host reserves `image-creator` and its build route
 for Stores. When no active route matches a request under one of these
 prefixes, the gateway checks the
 required capability first. The two assessment reads need no grant. A missing
-required grant gives `404 plugin_disabled`. An authorized request gets
+required grant gives `404 capability_disabled`. An authorized request gets
 `404 not_found` if a provider is active or `503 module_unavailable` if none
 is active. An inactive external module's agent route is an unknown route.
 
@@ -1140,8 +1134,8 @@ and checks its `schedule` capability. The operator routes keep their existing
 names. Neither a copied declaration nor a matching module name grants access
 to handover, sending as `system:schedule` or arming automatic iterations.
 
-For [mail](/docs/architecture/messaging) and
-[automatic starts](/docs/architecture/iteration-loop#schedule), the core checks
+For [mail](/architecture/messaging) and
+[automatic starts](/architecture/iteration-loop#schedule), the core checks
 the active provider, grant and agent incarnation. Each receipt in
 `module_effects` binds publisher, incarnation, effect and occurrence to a
 digest of the request. The core writes it with the letters or iteration.
@@ -1153,8 +1147,8 @@ Neither process holds a database transaction across a callback.
 The host records explicit disablement in `module_disabled_periods`, even when
 the process has already failed. A start with `--modules=off` opens a global
 period. Scheduler applies each closed period with its cursor before serving
-requests. See [operator commands](/docs/reference/mail#schedules-and-scripts)
-and [upgrade and recovery](/docs/architecture/state-model#scheduler-upgrade-and-recovery).
+requests. See [operator commands](/reference/mail#schedules-and-scripts)
+and [recovery](/architecture/state-model#scheduler-recovery).
 
 ## The Compose module
 
@@ -1200,7 +1194,7 @@ keeps its routes even if the executable goes missing. The gateway responds
 with `503 module_unavailable` until the provider recovers.
 
 The module in `internal/modules/stores` runs one catalog under the SDK's
-`module.lock` in `<base-dir>/plugins/stores/workdir/`. On first start in
+`module.lock` in `<base-dir>/modules/stores/workdir/`. On first start in
 an empty workdir it creates `image_stores` in `stores.db`. The file
 `stores.json` owns registrations and Git refs. Both the module and `tbox`
 use `stores.lock` to serialize catalog changes and builds. Startup imports
@@ -1209,7 +1203,7 @@ snapshot alongside automatic build policies, last cycle times and results.
 Removing and re-adding a name starts a new registration without the old policy. The module manages Git clones in
 `stores/<name>/` and temporary build files in `image-build/` under the
 workdir. Operator-supplied local directories stay in place. The module
-takes an absolute plugins directory for prompt assembly.
+takes an absolute modules directory for prompt assembly.
 
 The [`data.snapshot` hook](#datasnapshot) writes only `stores.db` into an
 empty directory. It leaves existing files untouched and excludes Git
@@ -1273,7 +1267,7 @@ use ordinary HTTP bodies.
   apply consumes the preview, including when it reuses an existing image.
 
 The core owns published artifacts and image name locks. It checks the
-runnable image and installed plugins at preview and again under the
+runnable image and available capabilities at preview and again under the
 target name lock at apply. Stores never retries an unconfirmed install.
 
 `POST /tools/image/build` requires the `image-creator` capability. Stores
@@ -1400,7 +1394,7 @@ any temporary assembly and then the export, and releases the catalog lock
 last. It leaves the working copy in place. Repeated close is safe.
 
 The host pins the stream to one active, supervised Stores process. Without
-one, opening fails with `503 module_unavailable`. An ordinary plugin at the
+one, opening fails with `503 module_unavailable`. An ordinary module at the
 same socket path cannot serve as a replacement. The client checks the
 process before each control call and again after reading its reply.
 Caller cancellation, shutdown or loss of that process ends the source,
@@ -1435,13 +1429,13 @@ The core serves the module API under `/api/module/v1/`. The
 [Stores callbacks](#stores-build-and-removal-callbacks) require the private
 Unix socket. Other routes also accept calls on the daemon's operator
 listeners. A request carries the module token as `Authorization: Bearer
-<token>` or `X-Plugin-Token: <token>`. Answers use the operator API envelope
+<token>` or `X-Module-Token: <token>`. Answers use the operator API envelope
 except for a successful binary image export.
 
 | Condition | Answer |
 | --- | --- |
 | No token, or a token that is not live | `401 unauthorized` |
-| The token belongs to a protocol 1 plugin, or the manifest lacks the route's permission | `403 forbidden` |
+| The token belongs to a protocol 1 module, or the manifest lacks the route's permission | `403 forbidden` |
 | Unknown route or method | `404 not_found` |
 | JSON body larger than 1 MiB (16 MiB for `PUT ai/limits`, `POST ai/usage/sum`, `POST ai/usage/by-iteration` and service calls, 4 MiB for `PUT mail/addresses`, 2 MiB for `PATCH agent-references`) | `413 too_large` |
 | Malformed JSON request body | `400 bad_json` |
@@ -1489,7 +1483,7 @@ the process ends.
 | `POST compose/team/snapshot` | `compose.callbacks` | `{name}` | `{lead, members}` |
 | `POST compose/team/images` | `compose.callbacks` | `{refs}` | `{available}` |
 | `POST compose/team/create-group` | `compose.callbacks` | `{name, lead}` | `{name}` |
-| `POST compose/team/run-agent` | `compose.callbacks` | `{name, image, group, cwd, harness, model, effort, interactive, plugins, timeout_s}` | `{name, status, error?}` |
+| `POST compose/team/run-agent` | `compose.callbacks` | `{name, image, group, cwd, harness, model, effort, interactive, capabilities, timeout_s}` | `{name, status, error?}` |
 | `POST compose/setup/claim` | `compose.callbacks` | `{}` | `{source, automatic, claimed, catalog_startup_wait_ns}` |
 | `POST compose/setup/facts` | `compose.callbacks` | `{}` | `{marker, tags}` |
 | `POST compose/setup/tools` | `compose.callbacks` | `{}` | `{tools, harnesses}` |
@@ -1511,7 +1505,7 @@ the process ends.
 
 Paths are relative to `/api/module/v1/`.
 
-**`POST mail/send`.** `from` defaults to `plugin:<name>`. Any other value
+**`POST mail/send`.** `from` defaults to `module:<name>`. Any other value
 must be in `mail.senders`, or, for a module that holds `mail.send_as`, an
 `agent:<name>` or `user:<login>` with a non-empty name; else the answer is
 `403 forbidden`, `module <name> may not send as <from>`. Whether that
@@ -1521,7 +1515,7 @@ module sends a notification as the principal that caused it this way. A
 `module <name> may not send letters of kind <kind>: it belongs to <owner>`;
 its own kind, a kind nobody declares and no kind pass (see
 [Letter kinds](#letter-kinds)). The letter is a request unless `notice` is true. An `idempotency_key` longer than 256 bytes is
-`400 bad_idempotency_key`. A key is stored as `plugin:<name>:<key>`, except a
+`400 bad_idempotency_key`. A key is stored as `module:<name>:<key>`, except a
 key that starts with one of the module's `mail.legacy_key_prefixes`, which is
 stored unchanged. A repeated key returns the first letter once any
 condition has passed. When the recipient's inbox is full, the letter is
@@ -1576,10 +1570,10 @@ recipient nor an audit event.
 
 With `if_recipient`, the core applies the filters in the same writer
 transaction only if the agent exists and `source_seq` is strictly greater
-than its [lifetime boundary](/docs/architecture/state-model#agent-lifetimes)
+than its [lifetime boundary](/architecture/state-model#agent-lifetimes)
 `event_after`. A disabled agent can still match. An absent agent or an
 earlier or equal sequence gives `closed: 0`. Zero explicitly matches no
-lifetime and is reserved for [legacy recovery](/docs/architecture/messaging#legacy-iteration-closes).
+lifetime and is reserved for [legacy recovery](/architecture/messaging#legacy-iteration-closes).
 Omitting the condition keeps the ordinary close semantics.
 
 **Conditions on both routes.** Each requires `agents.read` in addition
@@ -1640,7 +1634,7 @@ Goal row, not its authority; a reader that must decide on the current Goal
 uses the owned row (workflow availability does; ordinary task visibility does
 not consult Goal state at all).
 
-Each view includes the [agent lifetime](/docs/architecture/state-model#agent-lifetimes)
+Each view includes the [agent lifetime](/architecture/state-model#agent-lifetimes)
 from the same read as the settings. `incarnation` is an opaque string of
 32 lowercase hexadecimal digits. `event_after` is a nonnegative 64-bit
 integer, included even at zero. Missing identity metadata fails the entire
@@ -1721,7 +1715,7 @@ A limit is exhausted when the cost of the requests whose label is one of its
 values, rounded to 6 decimals, reaches `limit_usd`. The proxy checks the
 `task_id` of every request against the limits over `task_id`, whatever
 module registered them; it checks no request against a limit over
-`epic_id`. See [Task budgets](/docs/architecture/ai-proxy#task-budgets).
+`epic_id`. See [Task budgets](/architecture/ai-proxy#task-budgets).
 
 **`POST ai/usage/sum`.** Sums the cost of the requests whose `label`
 (`task_id` or `epic_id`) is one of each set's values, rounded to 6 decimals,
@@ -1781,7 +1775,7 @@ without holding a local SQL connection.
 - `IterationImages` sends one or two distinct nonempty iteration IDs to
   `iterations/images`. It returns only the snapshots it finds.
 - `AIUsageByIteration` sends either a request-time interval
-  `[since, until)` in [stored UTC time](/docs/architecture/state-model#stored-times)
+  `[since, until)` in [stored UTC time](/architecture/state-model#stored-times)
   or a nonempty list of exact task keys to `ai/usage/by-iteration`.
   Rows group by iteration, agent and original task label, including work
   without a task. They contain `iteration`, `agent`, `task_key`,
@@ -1850,12 +1844,12 @@ implement `imageportable.Artifacts`.
   the returned stream, even after a read error. Closing early cancels
   the request. A short export aborts the stream without appending JSON.
 - `ValidateImageArtifact` uploads a frame. The core checks the compressed
-  bytes, runnable archive, image digest, plugin order and current plugin
+  bytes, runnable archive, image digest, capability order and current capability
   availability. HTTP 200 with `{"ok":true,"result":{"valid":true}}`
   confirms validation. The core retains no preview.
 - `InstallImageArtifact` uploads the staged image again. The core reads
   and verifies the bytes before locking the target name, repeats the
-  archive and plugin checks under the lock and publishes or reuses the
+  archive and capability checks under the lock and publishes or reuses the
   image. It holds no image lock during socket I/O. HTTP 200 with `ok: true`
   requires an `ImageInstallResult` containing the installed `ref`, its
   `digest` and an explicit `reused` boolean, even when false. The caller
@@ -1878,7 +1872,7 @@ additional content encoding. Set `Content-Length` to exactly
 All five `artifact` fields are required. The `ref` and `digest` identify
 the image. The `sha256` field has 64 lowercase hexadecimal digits and
 covers the exact compressed bytes counted by `size`. Preserve the manifest
-order in the `plugins` array of names. Use `[]` for an image with no plugins.
+order in the `capabilities` array of names. Use `[]` for an image with no capabilities.
 
 **Deadlines and outcomes.** The server allows 30 seconds to read the
 request and 30 seconds to write a binary export. After a complete upload
@@ -1909,10 +1903,10 @@ whether to try again.
 
 ### Telegram commands
 
-The daemon verifies `tariboy-plugin-telegram` against the declaration in
+The daemon verifies `tariboy-module-telegram` against the declaration in
 `internal/telegramproto`. The process keeps its forum settings and polling
-offset in its workdir. It publishes plugin actions and a mail sink.
-[Forum commands](/docs/plugins#bundled-telegram-plugin) use
+offset in its workdir. It publishes module actions and a mail sink.
+[Forum commands](/modules#bundled-telegram-module) use
 `POST telegram/command` on the private listener. The host checks the
 live Telegram grant, command allowlist, field names and JSON types before
 dispatch. Agent and loop commands require a core handler. For task commands
@@ -1973,10 +1967,10 @@ and a complete `result`.
   agent's name in `agent` and the target image name in `name`. The agent
   name must match `^[a-z0-9][a-z0-9_-]*$`. Under the image name lock the core
   checks that the agent exists (`404 agent_not_found`) and still has
-  `image-creator` (`404 plugin_disabled`). The synchronous tool builder
+  `image-creator` (`404 capability_disabled`). The synchronous tool builder
   resolves relative `path` values from `agents/<agent>/workdir` regardless
   of the agent's configured CWD. It accepts absolute paths, resolves
-  `extends` and checks plugins. A blank name or path gives `400 missing_args`.
+  `extends` and checks capabilities. A blank name or path gives `400 missing_args`.
   Invalid image refs give `400 build_failed` with the builder's diagnostic.
   Send `"tag":""` to publish `latest` and, when present, `image_version`.
   A nonempty tag publishes only that tag. The result gives the requested
@@ -2041,7 +2035,7 @@ before applying a patch.
   The core checks the version and every pair in one transaction. Each
   patch can contain up to 500 pairs in at most 2 MiB. A pair must also
   fit a future page and release with a full-width version. A successful
-  patch always [changes the version](/docs/architecture/state-model#module-agent-references),
+  patch always [changes the version](/architecture/state-model#module-agent-references),
   even when both arrays are empty.
 - HTTP 409 distinguishes `reference_conflict` (the set version changed),
   `agent_changed` (the agent is missing or replaced) and `agent_removing`
@@ -2063,7 +2057,7 @@ The marker stays through teardown. `keep` and a purge of leftovers also
 serialize on the name and temporarily block new holds, but skip hooks
 and owner reads. Restore marks the destination through file unpack and
 module import. A forced replacement checks durable references before entering the
-runtime gate. It also retains the [foreign key](/docs/architecture/state-model#module-agent-references)
+runtime gate. It also retains the [foreign key](/architecture/state-model#module-agent-references)
 in the restore transaction and makes no removal hook call.
 
 #### Private Tasks pool recovery
@@ -2077,7 +2071,7 @@ declares no `legacy_tables` and copies no task data from the core.
 On every start, Tasks verifies that the core and the private
 database belong to the same installation before Tasks can change core
 references. Tasks checks local memberships and saved
-[incarnations](/docs/architecture/state-model#agent-lifetimes) against
+[incarnations](/architecture/state-model#agent-lifetimes) against
 the full agent projection, including disabled agents. The module
 admits work and snapshots only after successful reconciliation and
 [registration](#supervised-tasks-startup).
@@ -2107,7 +2101,7 @@ After verifying the installation and reconciling pool references, Tasks
 reads the full registry,
 including stopped agents, before and after scanning the retained Goal
 changes. A different registry restarts the scan. A missing or contradictory
-reply keeps service blocked. Reconciliation retires missing [Goal owners](/docs/architecture/state-model#agent-lifetimes).
+reply keeps service blocked. Reconciliation retires missing [Goal owners](/architecture/state-model#agent-lifetimes).
 It also binds replacements unless an [agent restore](#private-goal-archives)
 is still in progress.
 
@@ -2115,11 +2109,11 @@ Startup, an expired cursor, a lifetime mismatch, a periodic check and
 the module's create and remove subscriptions all trigger reconciliation.
 Each pass invalidates work prepared before it, even when the owner and
 cursor stay the same. Ordinary event saves leave admission unchanged.
-The reader [replays retained events](/docs/architecture/iteration-loop#the-end-of-an-iteration)
+The reader [replays retained events](/architecture/iteration-loop#the-end-of-an-iteration)
 through an explicit empty page before
 allowing preparation, preview, selection, assignment, projection repair
 or mail publication. The publisher finishes its first pass
-over due closes before [Goal delivery](/docs/architecture/messaging#goal-delivery).
+over due closes before [Goal delivery](/architecture/messaging#goal-delivery).
 
 #### Private Goal archives
 
@@ -2168,7 +2162,7 @@ the hook. See [Backup and restore](#backup-and-restore) for retry behavior.
 ### Goal redelivery audit
 
 Tasks calls `POST agents/{name}/audit/redelivery` once after it
-commits a [retry delivery](/docs/architecture/messaging#goal-delivery)
+commits a [retry delivery](/architecture/messaging#goal-delivery)
 and queues projection repair. The request names an existing agent and
 contains exactly five fields.
 
@@ -2210,7 +2204,7 @@ its secrets in one read snapshot, releases the connection, and sources
 the global then agent profile in the holder's working directory.
 An invalid scope, missing or unexpected agent, or duplicate or unknown
 field gives `400 bad_request`. There is no command, directory or script
-parameter. See [Run modes](/docs/task-workflows#run-modes).
+parameter. See [Run modes](/task-workflows#run-modes).
 
 The result's `data` is standard base64 of the working directory followed
 by a NUL and zero or more NUL-terminated `NAME=value` entries. The directory
@@ -2270,7 +2264,7 @@ waits before HTTP shutdown.
 
 A bundled module with `operations.write` can report a build it runs itself.
 The core assigns the ID and records the build in the same
-[operation history](/docs/architecture#background-operations) operators
+[operation history](/architecture#background-operations) operators
 already read. All three POST routes accept one JSON object of at most
 1 MiB (`413 too_large` above that). Unknown or duplicate fields, nulls,
 malformed JSON and trailing data return 400 before any write.
@@ -2377,14 +2371,14 @@ module registered is `400 unknown_recipient`.
 - **Retention.** Maintenance keeps letters awaiting a cursor update.
 
 The tasks module registers `queue:<prefix>` for every task queue; see
-[Queue triggers](/docs/architecture/messaging#queue-triggers).
+[Queue triggers](/architecture/messaging#queue-triggers).
 
 ## Permissions
 
 | Permission | Grants |
 | --- | --- |
 | `ui.display` | Showing approved [module screens](#module-screens) and invoking their actions as an operator |
-| `mail.send` | Sending letters from `plugin:<name>` and, for a core module, from the names in `mail.senders` |
+| `mail.send` | Sending letters from `module:<name>` and, for a core module, from the names in `mail.senders` |
 | `mail.send_as` | Sending as any `agent:<name>` or `user:<login>`, with `mail.send`. Core modules only |
 | `mail.close` | Closing open letters of the module's own `mail.kinds` |
 | `mail.read` | Reading letters of the module's own `mail.kinds` to one recipient. Core modules only |
@@ -2417,7 +2411,7 @@ The core checks the permission on every module API call and shows a module's
 permissions and capabilities in `tariboy module inspect` and
 `tariboy module ls`. Permissions are a declared contract, not a sandbox: a
 module runs under the daemon's account. See
-[Security and controls](/docs/security-controls#modules).
+[Security and controls](/security-controls#modules).
 
 ## Event log
 
@@ -2485,7 +2479,7 @@ recover, a module reconciles its state with the core through the read API (for
 example, it removes the data of agents that `GET agents` no longer lists),
 then saves and reads on from `first_seq - 1`, or from `0` when the log still
 answers it. Neither cursor expires again, even when no event follows.
-Tasks treats an [iteration cursor ahead of the log](/docs/architecture/iteration-loop#the-end-of-an-iteration)
+Tasks treats an [iteration cursor ahead of the log](/architecture/iteration-loop#the-end-of-an-iteration)
 as an error to avoid counting finishes twice.
 
 ### Public module events
@@ -2581,7 +2575,7 @@ module that declares it is refused at install with `409 capability_conflict`
 naming the hook and the module that provides it, so no rule merges the
 answers of several modules. Disabling or removing a module withdraws its hooks.
 Starting with `--modules=off` skips them too. When no module provides a hook, the core
-does not call it (`plugins.(*Host).PrepareIteration` and `TidyMail` report it
+does not call it (`modulehost.(*Host).PrepareIteration` and `TidyMail` report it
 as not handled); a provider that is not running is an error.
 
 The request of `iteration.prepare`:
@@ -2714,7 +2708,7 @@ over once. Both GET and POST check the live module token, the manifest's
 require a host-issued bundled identity. A failed ownership check returns
 `403 forbidden`. Scripts has a grant for `scripts`, `script_runs` and
 `script_result_outbox`. Scheduler receives only the frozen
-[`scheduler_handover` rows](/docs/architecture/state-model#scheduler-upgrade-and-recovery).
+[`scheduler_handover` rows](/architecture/state-model#scheduler-recovery).
 Tasks has no legacy grant.
 
 `GET handover/{table}` returns rows in `rowid` order after the cursor
@@ -2786,7 +2780,7 @@ and discard the unconfirmed copy before starting over.
 The `scripts` module rolls back the table's transaction and tries at most
 three passes per table at each start. The third refusal fails the import
 like any other handover error (see
-[Upgrading an installation with agent scripts](#upgrading-an-installation-with-agent-scripts)).
+[Script handover diagnostics](#script-handover-diagnostics)).
 
 Scripts completes the handover once per table.
 
@@ -2856,10 +2850,10 @@ to check one module. The operator API uses `/api/modules` for management and
 | Command | Effect |
 | --- | --- |
 | `tariboy module install DIR` | Installs and starts an external module from a directory with `module.json` and its executable |
-| `tariboy module disable NAME` | Stops the module with reason `disable`, keeps its data and state, writes the marker `<base-dir>/plugins/<name>/disabled` |
+| `tariboy module disable NAME` | Stops the module with reason `disable`, keeps its data and state, writes the marker `<base-dir>/modules/<name>/disabled` |
 | `tariboy module enable NAME` | Removes the marker and starts the module |
 | `tariboy module restart NAME` | Stops with reason `handoff` and starts again |
-| `tariboy module rm NAME` | Stops with reason `disable`, then deletes `<base-dir>/plugins/<name>/`, its working directory and database included, and drops the module's mail addresses and AI limits in the core |
+| `tariboy module rm NAME` | Stops with reason `disable`, then deletes `<base-dir>/modules/<name>/`, its working directory and database included, and drops the module's mail addresses and AI limits in the core |
 
 When two lifecycle commands overlap for the same external module, the host
 rejects the second with `lifecycle change in progress`. Retry it after the
@@ -2873,7 +2867,7 @@ Stopping a module normally allows up to 15 seconds for the hook and
 process shutdown. Tasks, Assessments and Stores each drain their own accepted tool
 requests before stopping.
 
-Removing a core module writes a tombstone in `plugin_tombstones`, so the next
+Removing a core module writes a tombstone in `module_tombstones`, so the next
 daemon start does not install it again, and an operator install of that name
 is `409 name_reserved`. `tariboy module enable NAME` installs it again from the
 executable beside the daemon and clears the tombstone. Use `module disable` to
@@ -2929,9 +2923,9 @@ deleted tasks.
 
 At each start, unless modules are off, the daemon:
 
-1. moves packages of the legacy layout into their version directory and
-   rewrites each `disabled` marker to match the database;
-2. installs the plugins shipped beside the daemon executable, in the directory
+1. skips missing version directories without converting unversioned packages
+   and reconciles the `disabled` markers of versioned packages with the database;
+2. installs the modules shipped beside the daemon executable, in the directory
    of the real file after symlinks are resolved, so a daemon started through
    the `~/.local/bin/tariboyd` link finds the release directory. Ordinary
    discovery considers regular, executable files named `tariboy-module-*`
@@ -2939,7 +2933,7 @@ At each start, unless modules are off, the daemon:
    `<file> manifest`, with 2 seconds to print a manifest of at most 1 MiB and
    the same environment exclusions as at launch, and validates the manifest
    as a core module's. A file that fails is logged and skipped;
-3. starts every enabled plugin and module that is installed and not running
+3. starts every enabled module that is installed and not running
    yet.
 
 Scripts uses ordinary discovery. The daemon selects [Tasks](#supervised-tasks-startup),
@@ -2956,7 +2950,7 @@ because an installed version directory never changes: the daemon logs
 starts. Tasks, Assessments, Stores, Compose, Scheduler, Groups and Telegram each refuse to launch if their installed
 files differ from their siblings. A name with a tombstone is skipped. A disabled
 record stays disabled across daemon starts, including Telegram. The new
-files are installed but nothing starts. A core module whose capability an operator-installed plugin
+files are installed but nothing starts. A core module whose capability an operator-installed module
 already declares is skipped with `capability_conflict` in the daemon log. A
 core module that requires another core module is installed once that one is.
 
@@ -2970,9 +2964,9 @@ To run a new Scripts build on an isolated development daemon (never on the
 live one):
 
 1. Stop the daemon.
-2. Delete the version directory `<base-dir>/plugins/scripts/<version>/`, and
-   nothing else. The module's data in `<base-dir>/plugins/scripts/workdir/`
-   and its logs in `<base-dir>/plugins/scripts/logs/` stay.
+2. Delete the version directory `<base-dir>/modules/scripts/<version>/`, and
+   nothing else. The module's data in `<base-dir>/modules/scripts/workdir/`
+   and its logs in `<base-dir>/modules/scripts/logs/` stay.
 3. Start the daemon. With the version directory gone, the bundled install no
    longer finds an installed copy to compare with: it installs the new files
    under the same version and starts the module once, with its data as it
@@ -2983,13 +2977,13 @@ installed beside the old one.
 
 ### Leftover processes from an earlier daemon
 
-A daemon that was killed leaves its plugin and module processes running,
-because they run in their own sessions. Before it starts a plugin or module,
+A daemon that was killed leaves its module processes running,
+because they run in their own sessions. Before it starts a module,
 the daemon checks whether a process still listens on its socket. It stops that
-process only when it can prove the process is this plugin's own: the process
+process only when it can prove the process is this module's own: the process
 has the daemon's user id, the daemon did not start it, and its executable or
 working directory (on macOS, also the script argument of an interpreted
-plugin) lies inside `<base-dir>/plugins/<name>/`. Such a process gets
+module) lies inside `<base-dir>/modules/<name>/`. Such a process gets
 `SIGTERM`, and `SIGKILL` 5 seconds later if it still verifies. A process that
 does not verify is left alone with a warning in the daemon log. With modules
 off, nothing is stopped. A `modkit` module also refuses to start while another
@@ -3016,8 +3010,8 @@ handoff marker, so modules get `handoff`; a plain stop gives `stop`.
 environment, runs the core alone. Any other value of either is a start-up
 error; the flag wins over the variable. With modules off:
 
-- no plugin or module process starts, protocol 1 plugins
-  included, and no bundled plugin is installed;
+- no module process starts, protocol 1 modules
+  included, and no bundled module is installed;
 - installed versions and enabled states do not change. `module enable` and
   `module install` record their change but start nothing;
 - the gateway and module API are mounted with no active module. Tasks,
@@ -3075,31 +3069,16 @@ The nightly maintenance run asks each enabled module that declares
 `data.snapshot` for a copy after the core database copy. A module that fails
 or does not run is a warning in the daemon log, and its partial directory is
 removed. The newest configured number of copies is kept per module. See
-[Nightly backup](/docs/architecture/state-model#nightly-backup-and-data-retention).
+[Nightly backup](/architecture/state-model#nightly-backup-and-data-retention).
 The core copy and the module copies are taken at different moments.
 
-### Upgrading an installation with agent scripts
+### Script handover diagnostics
 
-An installation whose `tariboyd.db` still holds rows of the legacy script
-tables that no module has taken over is upgraded at the first start of a
-version with the `scripts` module:
-
-1. The daemon installs and starts the bundled `scripts` module.
-2. The module takes the three script tables over through the
-   [handover](#legacy-table-handover). Script ids, run ids and result
-   idempotency keys (`script-result:<run id>`) keep their values, so a result
-   letter that the earlier daemon already sent is not sent again.
-3. A run that the earlier daemon left running through a `tariboy update` or
-   `tariboy daemon restart` handoff is adopted from its state file, and its
-   result is published once.
-4. Agents receive the module's `tscripts` through their own program directories.
-
-Until the module has started once, scripts do not run; `tariboy module ls`
-shows its state. An earlier daemon version started after the handover does
-not see scripts or runs created since.
+These diagnostics apply to the existing handover in a supported database.
+The daemon refuses incompatible installations before running this code.
 
 A legacy run whose script is no longer in the `scripts` table is skipped; the
-plugin log has a warning `legacy script run skipped: its script is missing`
+module log has a warning `legacy script run skipped: its script is missing`
 with the run id and the script id, and the import goes on.
 
 When the import fails, for example because a row cannot be converted or the
@@ -3113,7 +3092,7 @@ module's database cannot be written:
   `process exited` between the starts and `running` while a start tries.
 - Agent and operator script routes answer `503 module_unavailable`
   (`scripts are not available` while a start tries).
-- The plugin log `<base-dir>/plugins/scripts/logs/plugin.log`
+- The module log `<base-dir>/modules/scripts/logs/module.log`
   (`tariboy module logs scripts`) names the table and the row, for example
   `module: import script_runs: row 12: ...`.
 
@@ -3156,10 +3135,10 @@ the meantime, run `tariboy module disable scripts`; the rows stay in
 
 ## Related reference
 
-- [Plugins](/docs/plugins) — protocol 1 plugins and the plugin host.
-- [scripts](/docs/plugins/built-in/scripts) — the core module `scripts`.
-- [State model](/docs/architecture/state-model#modules) — the module tables and
+- [Modules](/modules) — protocol 1 modules and the module host.
+- [scripts](/modules/built-in/scripts) — the core module `scripts`.
+- [State model](/architecture/state-model#modules) — the module tables and
   the module database.
-- [Security and controls](/docs/security-controls#modules) — the module trust
+- [Security and controls](/security-controls#modules) — the module trust
   boundary.
-- [Development](/docs/development#modules) — building and testing modules.
+- [Development](/development#modules) — building and testing modules.

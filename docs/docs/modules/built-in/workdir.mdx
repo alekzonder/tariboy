@@ -6,19 +6,19 @@ sidebar:
   icon: folder
 ---
 
-`workdir` is an instruction-only built-in plugin. It gives an agent the
+`workdir` is an instruction-only built-in capability. It gives an agent the
 absolute path of its managed `agents/<agent>/workdir` even when the harness runs
 in a different configured CWD. It adds no command, API route, shim, environment
 variable, or filesystem permission.
 
 ## Prompt composition
 
-Declare the instruction-only plugin, its image skill, and its runtime value
+Declare the instruction-only capability, its image skill, and its runtime value
 explicitly:
 
 ```yaml Tariboyfile.yaml
 schema_version: 2
-plugins:
+capabilities:
   - name: workdir
 skills:
   - dir: ../../skills/workdir
@@ -26,8 +26,8 @@ prompts:
   - runtime: workdir
 ```
 
-The declarations are independent. Naming the plugin does not inject either
-prompt entry, and including the entries does not infer the plugin. The image
+The declarations are independent. Naming the capability does not inject either
+prompt entry, and including the entries does not infer the capability. The image
 therefore retains its exact declared prompt order.
 
 At iteration preparation, the runtime entry renders:
@@ -44,7 +44,7 @@ external repository.
 
 Files in the managed workdir are available across ordinary iterations and
 image activation. To schedule a script while working in another CWD, pass its
-absolute path to the [`scripts` plugin](/docs/plugins/built-in/scripts):
+absolute path to the [`scripts` capability](/modules/built-in/scripts):
 
 ```bash
 tscripts schedule poll \
@@ -71,6 +71,6 @@ image.
 
 ## Related reference
 
-- [Images: runtime placeholders](/docs/images#runtime-placeholders)
-- [Agents and the iteration loop](/docs/architecture/iteration-loop)
-- [scripts](/docs/plugins/built-in/scripts)
+- [Images: runtime placeholders](/images#runtime-placeholders)
+- [Agents and the iteration loop](/architecture/iteration-loop)
+- [scripts](/modules/built-in/scripts)

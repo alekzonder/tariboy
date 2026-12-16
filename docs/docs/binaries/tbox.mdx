@@ -92,8 +92,8 @@ takes precedence for `tbox` and keeps the standalone layout with `stores.json`,
 
 ```text
 ~/.tariboy/
-  plugins/stores/workdir/stores.json   registered Stores
-  plugins/stores/workdir/stores/       managed Store checkouts
+  modules/stores/workdir/stores.json   registered Stores
+  modules/stores/workdir/stores/       managed Store checkouts
   cache/                               Git mirrors and resolved sources
   locks/                               lock files for read-only sources
   sources/<name>/                      sources created by tbox image new
@@ -184,7 +184,7 @@ upper-case letters) is listed, but `tbox build STORE/IMAGE` then needs
 ### Official Store
 
 The public Tariboy Store was verified with `tbox`: all six of its images built.
-Two warnings appeared: one for images that declare `plugins`, and one for a
+Two warnings appeared: one for images that declare `capabilities`, and one for a
 skill whose upstream moved since `skills-lock.json` was written (its computed
 hash differs from the recorded one). These images contain skills that need the
 Tariboy daemon; they build and run in `tbox`, but those skills do nothing
@@ -383,7 +383,7 @@ supports `github`
 sources (`source` plus `skillPath`, fetched at the default branch since the v2
 lock holds no commit) and `local` sources. A computed hash that differs from
 the content is a warning naming the skill, not an error. An image that declares
-`plugins` also gets a warning, because some of its skills may need the Tariboy
+`capabilities` also gets a warning, because some of its skills may need the Tariboy
 daemon.
 
 Warnings go to stderr, one per line, prefixed `warning: `.
@@ -434,17 +434,17 @@ entry of the same name in your environment is replaced.
 
 | Harness | Skills | Prompt | Written outside `$TBOX_HOME` |
 | --- | --- | --- | --- |
-| Claude Code | A generated plugin in the run directory, passed with `--plugin-dir` | `--append-system-prompt-file PROMPT.md` | Nothing |
-| Codex | A plugin in the Codex plugin cache, enabled by a profile | `developer_instructions` in the profile | The plugin cache entry and the profile file, see below |
+| Claude Code | A generated extension in the run directory, passed with `--plugin-dir` | `--append-system-prompt-file PROMPT.md` | Nothing |
+| Codex | An extension in the Codex extension cache, enabled by a profile | `developer_instructions` in the profile | The extension cache entry and the profile file, see below |
 | OpenCode | `skills.paths` in a generated `opencode.json` | `instructions` in the same file | Nothing |
 
-An image with no skills gets no plugin or skill path, and an image with an empty
+An image with no skills gets no extension or skill path, and an image with an empty
 prompt gets no prompt flag.
 
 ### Claude Code
 
-`tbox` writes `plugin/.claude-plugin/plugin.json` and a copy of the skills into
-the run directory and starts `claude --plugin-dir <run>/plugin
+`tbox` writes `module/.claude-plugin/plugin.json` and a copy of the skills into
+the run directory and starts `claude --plugin-dir <run>/module
 --append-system-prompt-file <run>/PROMPT.md` plus your arguments. Your Claude
 settings are not touched.
 
@@ -462,32 +462,32 @@ the skills path is not in the resolved configuration.
 ### Codex
 
 `tbox` never modifies `$CODEX_HOME/config.toml` and never changes the
-`CODEX_HOME` of your session. Codex has no per-session flag for a plugin, so
+`CODEX_HOME` of your session. Codex has no per-session flag for an extension, so
 `tbox` writes exactly two things under `$CODEX_HOME` (default `~/.codex`):
 
-- `plugins/cache/tbox/<plugin>/<version>/`, a plugin with
+- `plugins/cache/tbox/<name>/<version>/`, an extension with
   `.codex-plugin/plugin.json` and a copy of the skills, next to a
   `.tbox-digest` record of the image and digest it holds and a `.lock` file in
   `plugins/cache/tbox/`;
-- `tbox-<plugin>.config.toml`, a profile that holds `developer_instructions`
-  with the prompt and enables the plugin with
-  `[plugins."<plugin>@tbox"] enabled = true`.
+- `tbox-<name>.config.toml`, a profile that holds `developer_instructions`
+  with the prompt and enables the extension with
+  `[plugins."<name>@tbox"] enabled = true`.
 
-`<plugin>` is the image name with every character outside `a-z0-9-` replaced
+`<name>` is the image name with every character outside `a-z0-9-` replaced
 by `-`; `<version>` is the image version, or the first 12 characters of the
 digest when the image has no version. `tbox` starts `codex --profile
-tbox-<plugin>` plus your arguments. Without that flag Codex does not see the
-plugin, so your ordinary sessions are unaffected. Skills appear as
-`<plugin>:<skill>`. `developer_instructions` adds the image prompt to the
+tbox-<name>` plus your arguments. Without that flag Codex does not see the
+extension, so your ordinary sessions are unaffected. Skills appear as
+`<name>:<skill>`. `developer_instructions` adds the image prompt to the
 developer message and keeps Codex's own instructions. A cache entry is reused
 when its record matches the image and digest, and replaced otherwise. Two image
-names that map to the same plugin name share one entry; `tbox` prints a note
+names that map to the same extension name share one entry; `tbox` prints a note
 when it replaces the other image's entry. `tbox` refuses to write through a
 symlinked `plugins/cache/tbox`.
 
 While a launch prepares these files, it also creates short-lived staging
-entries under `$CODEX_HOME`: `plugins/cache/tbox/.plugin-*` directories and
-`tbox-<plugin>.tmp-*.config.toml` files. They are renamed into place or
+entries under `$CODEX_HOME`: `plugins/cache/tbox/.module-*` directories and
+`tbox-<name>.tmp-*.config.toml` files. They are renamed into place or
 removed; ones left by an interrupted launch are removed by the next launch and
 by `tbox clean`.
 
@@ -497,9 +497,9 @@ Consequences of the shared cache:
   path when a newer build of the same image is run, because the cache entry is
   replaced.
 - Image names that differ only in `.`, `_` and `-` (`a.b`, `a_b`, `a-b`) map
-  to the same `<plugin>` and share the cache entry and the profile, and
+  to the same `<name>` and share the cache entry and the profile, and
   `tbox clean a.b` removes the Codex files of `a-b` too.
-- `tbox` passes its own `--profile tbox-<plugin>`; a `--profile` of yours after
+- `tbox` passes its own `--profile tbox-<name>`; a `--profile` of yours after
   `--` conflicts with it.
 
 ### Clean up
@@ -510,8 +510,8 @@ tbox clean my-image   # one image
 ```
 
 `tbox clean` removes the run directories and, for Codex, the
-`plugins/cache/tbox/<plugin>` entry, the leftover temporary profiles, and the
-`tbox-<plugin>.config.toml` profiles whose first line is the
+`plugins/cache/tbox/<name>` entry, the leftover temporary profiles, and the
+`tbox-<name>.config.toml` profiles whose first line is the
 `# Written by tbox` header. A `tbox-*.config.toml` without that header is kept,
 and a note names it. It removes nothing else: `config.toml` and the rest of
 `$CODEX_HOME` stay byte for byte as they were. In standalone storage without a daemon database it also removes the archives in
@@ -550,14 +550,16 @@ instead of falling back to normal mode.
 
 ## What `tbox` ignores
 
-For schema v2, the archive retains plugins and runtime prompts so the same
+For schema v2, the archive retains capabilities and runtime prompts so the same
 image can run in Tariboy. A standalone harness ignores those declarations.
-For schema v3, `tbox` leaves plugins and runtime prompts out of the archive.
+For schema v3, `tbox` leaves capabilities and runtime prompts out of the archive.
+The build warns when the source declares capabilities. Build with Tariboy
+when the image needs those requirements on a daemon.
 
 - In schema v3, a skill or prompt entry with `only: tariboy` never enters the
   archive or the fingerprint. One source therefore yields different archives in
   `tbox` and in Tariboy.
-- A `$PLUGINS/...` path needs a plugin directory that `tbox` does not have. In
+- A `$MODULES/...` path needs a module directory that `tbox` does not have. In
   v3 it is accepted only with `only: tariboy`; in v2 the build fails and names
   the entry.
 
@@ -590,6 +592,6 @@ the daemon are still in it. Compatibility is covered by shared fixtures in
   interactive session and with `-p`, Codex with `codex exec`, OpenCode with
   `opencode run`. The interactive screens of Codex and OpenCode read the same
   profile and configuration, but nobody drove them through `tbox` yet. It is
-  also not known whether Codex ever prunes a plugin cache entry that no
+  also not known whether Codex ever prunes an extension cache entry that no
   marketplace lists.
 - Whether a skill is invoked depends on the harness and the model.

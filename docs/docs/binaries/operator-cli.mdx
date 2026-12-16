@@ -23,11 +23,11 @@ when the daemon is down.
 | `files` | `upload` base64 content to the shared server directory |
 | `loop` | `enable`, `disable`, `interval`, `timeout`, `hard-timeout`, `on-timeout`, `on-error` |
 | `mail` | the [`tmail`](/docs/reference/mail) client in operator mode: `inbox`, `sent`, `archive`, `show`, `send`, `reply`, `requeue`, `close`, `read`, `unread`, `clear` |
-| `assessment` | `ls` with `--iteration`, `--task`, `--agent`, `--assessor`, `--image`, `--image-version`, `--limit`, `--history`, and `show ID`: read [assessments](/plugins/built-in/assessments). `ls` returns the latest assessment of each iteration and task; `--history` returns every assessment. `add` works only in an agent with `TARIBOY_TOOLS_SOCKET` |
+| `assessment` | `ls` with `--iteration`, `--task`, `--agent`, `--assessor`, `--image`, `--image-version`, `--limit`, `--history`, and `show ID`: read [assessments](/modules/built-in/assessments). `ls` returns the latest assessment of each iteration and task; `--history` returns every assessment. `add` works only in an agent with `TARIBOY_TOOLS_SOCKET` |
 | `metrics` | `task KEY` and `server` read [metrics](/architecture/metrics) from the Assessments module |
 | `group` | `create`, `assign`, `inspect`, `ls`, `rm` |
-| `plugin` | `install`, `ls`, `inspect`, `logs`, `rm` |
-| `telegram` | contributed by the running bundled plugin: `configure`, `chat setup`, `status` |
+| `module` | `install`, `ls`, `inspect`, `logs`, `enable`, `disable`, `restart`, `rm` |
+| `telegram` | contributed by the running bundled module: `configure`, `chat setup`, `status` |
 | `schedule` | `ls` |
 | `tasks` | the [`ttasks`](/docs/reference/commands#native-tasks-ttasks-) client in operator mode: the same commands, for example `queue create` and `activity` |
 | `secret` | `set`, `ls`, `rm` |
@@ -48,11 +48,11 @@ forms. Both work without a running daemon.
 first daemon start, even with `TARIBOY_MODULES=off`. Running the reads
 requires the [Assessments module](/architecture/modules#the-assessments-module).
 
-Plugin command groups are declarative and namespaced. The CLI merges validated
+Module command groups are declarative and namespaced. The CLI merges validated
 contributions from the selected running daemon; core help remains usable when
 that daemon is unavailable, while contributed commands require it. Secret
 arguments are accepted only through an owner-only file or stdin, never as a
-token value in argv. See the [Telegram setup workflow](/docs/plugins#bundled-telegram-plugin).
+token value in argv. See the [Telegram setup workflow](/modules#bundled-telegram-module).
 
 Queue pools and triggers are managed with `tariboy tasks queue
 pool` and `tariboy tasks queue trigger`, or through the matching REST routes; Compose

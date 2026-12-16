@@ -10,7 +10,7 @@ sidebar:
 `scripts/goal.sh set <TASK-KEY>`.
 
 Before the harness starts, the supervised Tasks module selects the
-[iteration task](/docs/architecture/iteration-loop#the-iteration-task)
+[iteration task](/architecture/iteration-loop#the-iteration-task)
 from the Goal and open letters. The core labels the AI-proxy lease with
 `task_id` and `epic_id` when present. Without a Tasks provider the loop
 runs in request mode without these labels. An enabled provider that cannot
@@ -32,12 +32,12 @@ before `set` remains unattributed; only later requests receive the task and
 root keys. The command is idempotent for the same key and rejects replacement
 with a different Goal. While the `tasks` module is not running, the command
 fails with `503 module_unavailable`. See
-[Selecting a Goal during an iteration](/docs/architecture/iteration-loop#selecting-a-goal-during-an-iteration).
+[Selecting a Goal during an iteration](/architecture/iteration-loop#selecting-a-goal-during-an-iteration).
 
 Package the Goal skill and render the runtime value explicitly:
 
 ```yaml Tariboyfile.yaml
-plugins:
+capabilities:
   - name: goal
 skills:
   - dir: ../../skills/goal
@@ -46,5 +46,5 @@ prompts:
 ```
 
 The Goal skill explains selection and attribution. Use the separate
-[`tasks`](/docs/plugins/built-in/tasks) capability and skill to read or mutate
+[`tasks`](/modules/built-in/tasks) capability and skill to read or mutate
 the authoritative Native Task.

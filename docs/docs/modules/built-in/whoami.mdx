@@ -37,7 +37,7 @@ Package the image skill and place the runtime `identity` marker where the live
 identity block belongs:
 
 ```yaml Tariboyfile.yaml
-plugins:
+capabilities:
   - name: whoami
 skills:
   - dir: ../../skills/whoami
@@ -55,11 +55,11 @@ is not inserted automatically.
 agent name comes from the daemon-owned socket server, not from a command flag or
 request body. Run it only inside an agent where `$TARIBOY_TOOLS_SOCKET` is set.
 
-If the capability is absent, the API returns `plugin_disabled`. If the socket
+If the capability is absent, the API returns `capability_disabled`. If the socket
 environment is absent, the skill script exits before contacting a daemon.
 
 ## Related reference
 
-- [Agent tools](/docs/binaries/agent-tools)
-- [Binaries and version drift](/docs/binaries#clientdaemon-version-drift)
-- [Iteration loop](/docs/architecture/iteration-loop)
+- [Agent tools](/binaries/agent-tools)
+- [Binaries and version drift](/binaries#clientdaemon-version-drift)
+- [Iteration loop](/architecture/iteration-loop)

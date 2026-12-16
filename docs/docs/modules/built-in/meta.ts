@@ -1,7 +1,7 @@
 import { defineMeta } from "blume";
 
 export default defineMeta({
-  title: "Built-in plugins",
+  title: "Built-in capabilities",
   icon: "package-check",
   pages: [
     "index",

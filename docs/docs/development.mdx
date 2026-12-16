@@ -84,7 +84,7 @@ The probe is not constructed from user input. It has a five-second timeout,
 bounded combined output, disconnected stdin, and a machine-readable delimiter
 so startup messages cannot be mistaken for the result. The daemon accepts only
 an absolute executable shell and a non-empty result without NUL bytes, then
-sets the resolved `PATH` before initializing agent, plugin, or HTTP services.
+sets the resolved `PATH` before initializing agent, module, or HTTP services.
 
 Desktop reads the effective macOS account's configured shell and supplies it
 only to the daemon child. Direct terminal and SSH launches use their inherited
@@ -98,8 +98,8 @@ A packaged daemon prepends `<runtime-dir>/core-bin` to the resolved account
 baseline for `tmail`, which points to the sibling `tariboy-mail`. Tasks and
 Scripts declare `ttasks` and `tscripts` through `agent_bins`. The daemon
 publishes verified programs in `<runtime-dir>/agent-programs/<agent>`.
-Their targets are `<base-dir>/plugins/tasks/<version>/tariboy-tasks` and
-`<base-dir>/plugins/scripts/<version>/tariboy-scripts`. A missing or
+Their targets are `<base-dir>/modules/tasks/<version>/tariboy-tasks` and
+`<base-dir>/modules/scripts/<version>/tariboy-scripts`. A missing or
 disabled module contributes no link. Fresh Desktop agents get these tools
 without the optional CLI installation.
 
@@ -132,7 +132,7 @@ and protects images in use. The standalone runner needs no daemon process.
 | Path | Responsibility |
 | --- | --- |
 | `cmd/` | Go binary entry points: daemon, CLI, shim, and store service. |
-| `internal/core/` | Daemon implementation, including the APIs, persistence, loop, mail, proxy and plugin host. |
+| `internal/core/` | Daemon implementation, including the APIs, persistence, loop, mail, proxy and module host. |
 | `internal/` outside `core/` | Module implementations, SDK, shared contracts, CLI packages, test helpers and embedded store UI. |
 | `ui/` | Shared React/TypeScript source and the Desktop and store UI build targets. |
 | `desktop/src-tauri/` | Rust/Tauri native host, daemon lifecycle, SSH, Keychain, tunnels, support export, and packaging resources. |
@@ -161,8 +161,8 @@ not need to read unrelated subsystems.
 | React UI and frontend behavior | [Web UI architecture](/docs/architecture/web-ui) |
 | Desktop native host, SSH, Keychain, tunnels, packaging | [Remote hosts](/docs/remote-hosts), [Security and controls](/docs/security-controls), and this guide |
 | Images and groups | [Images](/docs/images) and [Images and groups](/docs/images-and-groups) |
-| Plugins and agent tools | [Plugins](/docs/plugins) and [Binaries](/docs/binaries) |
-| Modules and the module API | [Core and modules](/docs/architecture/modules) and [Plugins](/docs/plugins) |
+| Modules and agent tools | [Modules](/modules) and [Binaries](/binaries) |
+| Modules and the module API | [Core and modules](/architecture/modules) and [Modules](/modules) |
 | Release, support, diagnostics | [Support](/docs/support), [Security and controls](/docs/security-controls), and `docs/internal-alpha-release-runbook.md` |
 | HTTP commands, response types, OpenAPI, generated UI types | [Command registry](/docs/architecture#command-registry), [API layer](/docs/architecture/web-ui#api-layer), and [API types](/docs/architecture/web-ui#api-types) |
 
@@ -187,7 +187,7 @@ when ownership is unclear. The backend target runs `fmt-check`, `vet`,
 `staticcheck`, `gocyclo`, `gocognit`, `test`, `sdk-check`, `imagekit-check`, `tbox-check`, `desktop-rust-check` and
 smoke contracts. Its
 `test` and `tariboy-tasks-e2e` steps also check the HTTP API against the
-committed OpenAPI snapshot; see [Go control plane and plugins](#go-control-plane-and-plugins). The
+committed OpenAPI snapshot; see [Go control plane and modules](#go-control-plane-and-modules). The
 frontend target runs the UI format check, the generated API types check, UI
 typecheck, lint with the complexity and size thresholds, the unused-code check, unit tests,
 which fail when Vitest finishes fewer test files than it found, the Storybook build (`ui-storybook`), branding, the bundle budget, and the documentation checks. The documentation
@@ -317,7 +317,7 @@ they can use all memory and disk. The fast checks therefore limit themselves:
   ID to `<run dir>/pid`. A run that was killed cannot remove its directory, so
   the next run removes every `tbc.*` directory whose process is gone. Files of
   commands outside the fast checks, such as a direct `go test`, are not
-  covered. The `internal/core/plugins` tests keep `TMPDIR=/tmp`: their socket paths
+  covered. The `internal/core/modulehost` tests keep `TMPDIR=/tmp`: their socket paths
   are too long for the run directory.
 
 `frontend-check`, `check`, and `full-check` reuse dependencies when a saved
@@ -361,7 +361,7 @@ local files you still need:
 git clean -ndx
 ```
 
-### Go control plane and plugins
+### Go control plane and modules
 
 `make backend-check` covers this subsystem with `fmt-check`, `vet`,
 `staticcheck`, `gocyclo`, `gocognit`, and `test`. To run one of them from the
@@ -415,7 +415,7 @@ Run `make fmt` yourself when any of them reports drift.
 part of `check`, which writes nothing into `bin/`, and it is the first build
 step of `full-check`. `make build-core` builds only the core: `tariboyd`,
 `tariboy`, `tariboy-shim` and `tariboy-mail`; see [Modules](#modules).
-Optional external plugins have their own build under `plugins/`. Canonical
+Build external modules separately. Canonical
 image sources, Agent Skills, and their static prompts are maintained in the
 separate `tariboy-store` repository rather than embedded in the binaries.
 `desktop-binaries` compiles only the binary set of the native Desktop package
@@ -448,7 +448,7 @@ It checks that the agent's `ttasks` link selects the versioned Tasks client. The
 workflow and Compose suites wait with a deadline for a successful Tasks
 read before using the module, including after a workflow restart and on
 Compose's second daemon. Workflow assertions read the isolated
-`plugins/tasks/workdir/tasks.db`. The Tasks mode E2E also
+`modules/tasks/workdir/tasks.db`. The Tasks mode E2E also
 tests `tscripts` on the isolated agent: `run`, `logs`, `schedule` with the
 quiet exit `111`, `rerun`, `cancel`, `rm`, the refusal of
 `schedule --quiet-exit`, and that the agent's `tscripts` link points to
@@ -624,17 +624,16 @@ secret rotation, legacy recovery and a plain stop. The workflow E2E uses
 a plain stop and start for its interruption case. Keep `--workflow-recorder` dispatch
 in `cmd/tariboy-module-tasks` before ordinary parsing. `tariboyd` accepts
 flags only and exits 2 on extra positional arguments. See
-[Workflow script handoff](/docs/architecture/modules#workflow-script-handoff).
+[Workflow script handoff](/architecture/modules#workflow-script-handoff).
 
 ### Modules
 
 Protocol 2 modules are described in [Core and
-modules](/docs/architecture/modules). Seven shipped modules live under
+modules](/architecture/modules). All eight shipped modules live under
 `internal/modules/<name>/` with entry points in `cmd/tariboy-module-<name>/`.
-Telegram lives in `internal/telegramplugin` with its entry point in
-`cmd/tariboy-plugin-telegram/`. The shared protocol types live in
+The shared protocol types live in
 `sdk/protocol` and the module SDK in `sdk/modkit`.
-The daemon implements the host in `internal/core/plugins`, the gateway in
+The daemon implements the host in `internal/core/modulehost`, the gateway in
 `internal/core/gateway`, the module API in `internal/core/moduleapi` and
 the event log in `internal/core/modevents`.
 
@@ -692,7 +691,7 @@ the event log in `internal/core/modevents`.
   another Go module, include a `go list` check from its own directory in
   the same pull request. Root package patterns skip nested Go modules.
 - **Module names.** From the repository root, `make module-names-check`
-  runs the scanner tests and `python3 scripts/module_names.py --check` as
+  runs the scanner tests and `python3 scripts/module_names.py --final` as
   part of `backend-check`. Use `python3 scripts/module_names.py --report`
   to locate remaining names by file and line (or `path`), identifier,
   owner, removal stage and hash. This scans tracked and non-ignored
@@ -711,12 +710,10 @@ the event log in `internal/core/modevents`.
   Only scanner rules and negative examples (`scanner`) and mandatory
   third-party identifiers (`external:` followed by the dependency or
   protocol requiring them) have stage `-`. Review those exact occurrences
-  individually. At stage 10 remove all product entries and the transitional
-  check and require `python3 scripts/module_names.py --final`, which
-  rejects product matches even if budgeted. Exit status 1 reports a
+  individually. Product matches always fail. Exit status 1 reports a
   violation. Status 2 means the scan or table could not be read.
 - **Import guard.** `TestModuleImportsStayInTheAllowList` recursively checks
-  non-test Go files in `internal/modules`, `internal/telegramplugin` and `sdk/modkit`. Allowed
+  non-test Go files in `internal/modules` and `sdk/modkit`. Allowed
   repository imports are `sdk/protocol`, `sdk/modkit`,
   `internal/scriptproto`, `internal/storeproto`, `internal/taskproto`, `internal/telegramproto`,
   `internal/workflowproto/workflowfile`, `internal/workflowproto/workflowarchive`,
@@ -728,7 +725,7 @@ the event log in `internal/core/modevents`.
   `internal/imageportable`.
 - **Module tests.** `go test ./internal/modules/... ./internal/modkit
   ./internal/core/gateway ./internal/core/moduleapi ./internal/core/modevents
-  ./internal/core/plugins` covers the module side, the gateway and the host. The
+  ./internal/core/modulehost` covers the module side, the gateway and the host. The
   daemon tests in `internal/core/daemon` (`scripts_module_test.go`,
   `script_handoff_test.go`) run the real module binary against an isolated
   daemon.
@@ -738,7 +735,7 @@ the event log in `internal/core/modevents`.
   compares the installed files with the programs beside the daemon on
   every launch and refuses to start the module on a mismatch. Test a
   rebuild of these modules in an empty, isolated installation. See
-  [Core modules at daemon start](/docs/architecture/modules#core-modules-at-daemon-start).
+  [Core modules at daemon start](/architecture/modules#core-modules-at-daemon-start).
 - **Module API snapshot.** `internal/core/moduleapi/testdata/openapi.json` is the
   contract of `/api/module/v1/`. After changing a module API route, run
   `go test ./internal/core/moduleapi -run TestModuleOpenAPISnapshot -update-module-openapi`
@@ -753,14 +750,14 @@ the event log in `internal/core/modevents`.
   during the build and use `Append` and `Finish` with independent contexts.
   Only the `Finish` reply confirms the recorded outcome. Release any
   transaction or writer connection before a call. See
-  [Workflow build operations](/docs/architecture/modules#workflow-build-operations).
+  [Workflow build operations](/architecture/modules#workflow-build-operations).
   Run `go test ./internal/core/daemon -run TestModuleOperation` for the
   bundled fake module, operator reads and both shutdown paths.
 - **Store workflow sources.** Use `(*modkit.Client).OpenWorkflowSource`,
   defer `Close` immediately and call `Check` after capture, before any
   publication or validation reply. Keep these calls outside transactions
   and release the SQLite writer first. See
-  [Store workflow sources](/docs/architecture/modules#store-workflow-sources).
+  [Store workflow sources](/architecture/modules#store-workflow-sources).
 - **Module command goldens.** The `scripts` module pins its command contract
   and answers in `internal/modules/scripts/testdata/commands_contract.golden.json`
   and `commands_responses.golden.json`. Regenerate them with
@@ -842,7 +839,7 @@ inspect the diff and verify it against the handlers.
 ```bash
 go test ./internal/modules/assessments -run TestAssessmentsManifestHostContract -update-assessments-manifest
 go test ./internal/modules/assessments/...
-go test ./internal/core/{commands,daemon,gateway,plugins} ./cmd/tariboy -run 'Assessment|Metrics|OpenAPI|ModuleCommands'
+go test ./internal/core/{commands,daemon,gateway,modulehost} ./cmd/tariboy -run 'Assessment|Metrics|OpenAPI|ModuleCommands'
 ```
 
 `cmd/tariboy` registers the module statically with `cli.RegisterModule`
@@ -861,7 +858,7 @@ archive routes, the task event stream `GET /api/tasks/ws` and
 the agent tool routes `POST /tools/tasks/{action}` and `POST /tools/goal/set`
 are defined in
 `internal/modules/tasks`. The gateway forwards them to the
-[supervised Tasks module](/docs/architecture/modules#the-tasks-module).
+[supervised Tasks module](/architecture/modules#the-tasks-module).
 
 - **Trusted manifest.** The host reads a compiled copy of
   `internal/bundled/tasks-manifest.json` to declare Tasks even when an
@@ -896,23 +893,23 @@ are defined in
   `OpenModule` shares one workflow image store across handlers, iteration
   preparation and scripts. `Bind` uses one authenticated client for tag
   following, orphan cleanup, registry reads,
-  [workflow environments](/docs/architecture/modules#workflow-environments)
-  and [redelivery audit](/docs/architecture/modules#goal-redelivery-audit).
+  [workflow environments](/architecture/modules#workflow-environments)
+  and [redelivery audit](/architecture/modules#goal-redelivery-audit).
   `StartWorkers` starts workers under the child lifetime.
 - **Private database.** Use `taskstest.Open(t)` from
   `internal/modules/tasks/taskstest` for Tasks tables. Use a separate
   `storetest` database for core tables. After an intentional schema change,
   run `go test ./internal/modules/tasks -run '^TestDatabaseSchema$' -update-database-schema`
   and review the private schema diff.
-- **Recovery tests.** Verify [Goal ownership](/docs/architecture/modules#private-goal-recovery),
+- **Recovery tests.** Verify [Goal ownership](/architecture/modules#private-goal-recovery),
   cursors and crash behavior with
   `go test -race -p 1 -count=3 ./internal/modules/tasks/... -run 'PrivateGoal|GoalOwner|GoalConfig|GoalRecovery|IterationRecovery'`.
   In `internal/core/daemon`, `tasksModuleBinaries(t)` builds the shipped child and
   client together, with race instrumentation under `go test -race`. Start
   with an empty installation and reopen the same database. Keep
-  [health, first attempt and admission](/docs/architecture/modules#supervised-tasks-startup)
+  [health, first attempt and admission](/architecture/modules#supervised-tasks-startup)
   separate. Test with
-  `go test -count=1 ./internal/core/{daemon,plugins,gateway,moduleapi} ./internal/modkit ./internal/modules/tasks/... -run 'TasksStartup|Registration|WorkflowHandoff|ListenerFailure'`.
+  `go test -count=1 ./internal/core/{daemon,modulehost,gateway,moduleapi} ./internal/modkit ./internal/modules/tasks/... -run 'TasksStartup|Registration|WorkflowHandoff|ListenerFailure'`.
   To check how the SDK confirms registration, also run
   `(cd sdk && go test -count=1 ./modkit -run Registration)`.
 - **Workflow images.** The module declares the five commands in
@@ -922,7 +919,7 @@ are defined in
   The host assigns the seven rules from
   `bundled.TasksOperatorDeadlines()`. Test fixtures that activate the
   gateway directly use the same helper. Keep these
-  [exceptions](/docs/architecture/modules#timeouts-and-errors) out of
+  [exceptions](/architecture/modules#timeouts-and-errors) out of
   serialized manifests.
   `TestWorkflowImageGateway` in `internal/core/daemon` checks transfer between
   daemons, repeat import and queues following `latest` on both hosts.
@@ -945,7 +942,7 @@ are defined in
   `internal/modules/tasks/testdata/services.openapi.json` with
   `go test ./internal/modules/tasks -run TestServiceOpenAPISnapshot -update-service-openapi`.
   The operator and module-to-core OpenAPI contracts cover their own
-  routes. See [Service routes](/docs/architecture/modules#service-routes).
+  routes. See [Service routes](/architecture/modules#service-routes).
 - **Tests through the gateway.** The task command tests in `internal/core/commands`
   call the module over HTTP as a client does: `tasksServer(t, control, ...)`
   in `tasks_module_test.go` returns an `api.Server` whose gateway serves the
@@ -1063,7 +1060,7 @@ are defined in
   `Service.CleanupExpired`. Release the core writer before dispatch.
   Tasks runs private transactions. Return partial failures in
   `MaintenanceNightlyResponse.Error` with a nil Go error so the typed
-  [hook](/docs/architecture/modules#maintenancenightly) keeps committed counts.
+  [hook](/architecture/modules#maintenancenightly) keeps committed counts.
 - **Progress tests.** Three tests in
   `internal/modules/tasks/boundary_test.go` hold the boundary between the Tasks
   family (`internal/modules/tasks` and all its subpackages) and the core
@@ -1099,11 +1096,11 @@ are defined in
   The event's own `enabled` value decides whether to clear the selection
   and stop or to clear it and re-select from current state. Confirmed
   obsolete events cannot change a replacement's Goal. After checking
-  [durable references](/docs/architecture/modules#agent-references),
+  [durable references](/architecture/modules#agent-references),
   the core can reject removal or forced replacement even with modules off.
   Agent removal also asks every enabled provider of
   `agent.remove.check` (shipped modules only, Tasks included) before any
-  teardown; see [Hooks](/docs/architecture/modules#hooks). The check is
+  teardown; see [Hooks](/architecture/modules#hooks). The check is
   never sent for `keep`, nor for a purge of leftovers with no agent row.
 - **Latency.** `internal/modules/tasks/bench_test.go` compares a task read on
   the service in process with the same read through the gateway and the
@@ -1130,7 +1127,7 @@ are defined in
   `go test ./internal/modules/tasks/tasks -run '^$' -bench BenchmarkTaskBudget`.
   `BenchmarkIterationPrepare` in `internal/modules/tasks/prepare_bench_test.go`
   compares `Preparer.Prepare` in process with the same request of ten open
-  letters through `plugins.Host.PrepareIteration` and the module socket; the
+  letters through `modulehost.Host.PrepareIteration` and the module socket; the
   hook adds about 0.9 ms to a Goal without a workflow (1.38 ms to 2.30 ms) and
   2.2 ms to a workflow Goal (4.47 ms to 6.63 ms). Its `start` case is what the
   start of an iteration costs now: `mail.tidy` and `iteration.prepare` through
@@ -1200,7 +1197,7 @@ TARIBOY_IMAGE_SKILLS_REAL_HARNESS=opencode make smoke-image-skills-contract
 TARIBOY_IMAGE_SKILLS_REAL_HARNESS=all make smoke-image-skills-contract
 ```
 
-Claude Code's plugin details and OpenCode's effective config are checked
+Claude Code's extension details and OpenCode's effective config are checked
 without a model request. OpenCode also prints a manual `/skills` check. Codex
 runs an isolated model-backed iteration, requires it to read the fixture's
 absolute `SKILL.md` path, and verifies a proof phrase from the skill body. That
@@ -1365,7 +1362,7 @@ Storybook never reaches a daemon. Four layers keep it that way:
 
 1. Storybook reads `ui/vite.storybook.config.ts`, not `ui/vite.config.ts`.
    The app config proxies `/api` to `127.0.0.1:9990`. The Storybook file has
-   the same plugins and alias and no `server.proxy`. `ui/.storybook/main.ts`
+   the same extensions and alias and no `server.proxy`. `ui/.storybook/main.ts`
    has no `viteFinal` and no addons. The Storybook file also defines
    `VITE_TARIBOY_NO_LOCAL_HOST` as `"1"`. `fetchAllAgents`
    (`ui/src/lib/aggregate.ts`) then leaves out the implicit host "This daemon
@@ -1553,9 +1550,9 @@ passes:
    not reported, but an export that no file imports is.
 
 Knip finds entry points in three ways. Its Vite, Vitest, and Playwright
-plugins read every `vite*.config.ts` and `playwright.*.config.ts` file in
+extensions read every `vite*.config.ts` and `playwright.*.config.ts` file in
 `ui/`, so a new config with a name of that form needs no change. Its Storybook
-plugin finds the stories. The `entry` list in `ui/knip.json` adds `tests/**`,
+extension finds the stories. The `entry` list in `ui/knip.json` adds `tests/**`,
 because a script or an external tool loads those files by path, not by
 import. A new
 file that is loaded by path, by a glob, or by a tool outside the import graph
@@ -1867,7 +1864,7 @@ never exercise it against the user's live daemon.
 The Android app is the same SPA in a Tauri WebView, built in Android mode
 (`npm run build:android`, `VITE_TARIBOY_SHELL=android`). Its Rust side is the
 mobile entry point in `desktop/src-tauri/src/lib.rs`: no commands, daemon, SSH,
-tunnels, or bundled Go binaries. Its only plugins are a navigation guard and
+tunnels, or bundled Go binaries. Its only extensions are a navigation guard and
 `tauri-plugin-opener` (a mobile-only dependency, pinned to the release line
 that matches the locked `tauri`), which keep web links out of the WebView.
 The navigation callback cancels an external web link without waiting for the

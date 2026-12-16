@@ -62,7 +62,7 @@ persisted `otlp_endpoint` daemon setting.
   build, its configured dev server) loads inside the WebView. The page that is
   shown now never widens that. Any other
   `http` or `https` address is cancelled and given to the system browser
-  through the opener plugin in a background task. The navigation callback
+  through the opener extension in a background task. The navigation callback
   returns without waiting for the browser. If opening fails, navigation stays
   cancelled and the current page stays in place. Every other scheme (`javascript:`, `file:`,
   `intent:`, and the rest) is cancelled and opens nothing. The guard never logs
@@ -77,8 +77,8 @@ tokens live in macOS Keychain under service
 `app.tariboy.desktop.host`, keyed by host ID. Host registry JSON contains no
 tokens.
 
-The AI proxy gives scoped short-lived tokens to harnesses/plugins and scrubs
-upstream provider keys from plugin environments. Audit transcripts contain
+The AI proxy gives scoped short-lived tokens to harnesses/modules and scrubs
+upstream provider keys from module environments. Audit transcripts contain
 model traffic and are sensitive operator data even though support bundles
 exclude them.
 
@@ -94,19 +94,19 @@ chosen from request-supplied URLs, and cross-origin upstream redirects remain
 blocked.
 OpenCode retains its own API-key environment and authentication files; the
 proxy forwards those credentials to the bound provider without persisting
-them in the lease. OAuth and external OpenCode plugins are unsupported because
+them in the lease. OAuth and external OpenCode extensions are unsupported because
 their transport hooks can bypass the configured SDK address, so preparation
-rejects them. The check has no exception: it refuses a plugin from the user
+rejects them. The check has no exception: it refuses an extension from the user
 configuration, the project, `OPENCODE_CONFIG_DIR` and the original
 `OPENCODE_CONFIG_CONTENT`. Tariboy adds its own
-[instant mail plugin](/docs/reference/mail#harness-support) to the overlay
-only after the check passed. The plugin file is in the agent directory,
+[instant mail extension](/docs/reference/mail#harness-support) to the overlay
+only after the check passed. The extension file is in the agent directory,
 `<base-dir>/agents/<name>/harness-hooks/opencode/`, with mode `0700` on the
-directory. The plugin only adds `tmail instant` output to tool results, and
+directory. The extension only adds `tmail instant` output to tool results, and
 model requests still go to the proxy addresses of the overlay. Tariboy writes
 nothing into `~/.config/opencode` and does not change `HOME` or
 `XDG_CONFIG_HOME`. opencode itself installs the npm package
-`@opencode-ai/plugin` into its configuration directories when a plugin is
+`@opencode-ai/plugin` into its configuration directories when an extension is
 loaded, also into `~/.config/opencode` and the image skills bridge. The
 integrity check of an OpenCode skills bridge skips only these install entries
 at the bridge root: `node_modules/`, `package.json`, `package-lock.json`,
@@ -151,7 +151,7 @@ daemons running. Treat both behaviors as continuity features, not stop controls.
 An [instant letter](/docs/reference/mail#instant-letters) puts text into a
 running iteration at the end of a tool call:
 
-- Only the customer, `plugin:telegram`, and an agent that the recipient
+- Only the customer, `module:telegram`, and an agent that the recipient
   allows in `mail_instant_senders` may send one. When the list is not set,
   only the lead of the recipient's group may send. A `system:*` sender never
   may. The daemon refuses every other sender with `instant_not_allowed`.
@@ -202,7 +202,7 @@ verified Tariboy app bundle. The bundle has fifteen programs. The daemon
 finds `tariboy-module-tasks`, `tariboy-module-scripts`,
 `tariboy-module-assessments`, `tariboy-module-stores`,
 `tariboy-module-compose`, `tariboy-module-scheduler` and `tariboy-module-groups` beside `tariboyd`.
-The installer also keeps Telegram and the Tasks and Scripts clients beside
+The installer also keeps `tariboy-module-telegram` and the Tasks and Scripts clients beside
 the daemon. No module gets a managed link. The only alias is `tmail` for
 `tariboy-mail`.
 
@@ -223,8 +223,8 @@ before selecting a release.
 Only [explicit rollback](/docs/remote-hosts#install-and-update-behavior)
 can restore a layout that predates a program.
 
-Image builds resolve only the literal `$PLUGINS` root, source-relative paths,
-or explicit absolute paths. Prompt paths and plugin references reject traversal
+Image builds resolve only the literal `$MODULES` root, source-relative paths,
+or explicit absolute paths. Prompt paths and module references reject traversal
 outside their roots.
 Source-relative skill directories may use `../` to reference a sibling tree;
 ordinary builds freeze only those explicitly declared skills alongside the
@@ -241,7 +241,7 @@ written only after `bash -n` validation; a rejected value cannot replace the
 last valid script.
 
 The Stores module clones Git sources on the selected host into
-`<base-dir>/plugins/stores/workdir/stores/<name>/` or uses a registered local directory.
+`<base-dir>/modules/stores/workdir/stores/<name>/` or uses a registered local directory.
 Store names and image selectors are validated; image selection rejects path
 traversal and symlink escapes. Git uses the server account's existing SSH and
 credential helpers without weakening host verification. Credential-bearing
@@ -268,21 +268,21 @@ support-bundle allowlist.
 
 ## Modules
 
-A [module](/docs/architecture/modules) is a separate process under the
+A [module](/architecture/modules) is a separate process under the
 daemon's account. Its boundary with the core is a declared contract, not a
 sandbox: a module can read whatever the account can read. The controls below
 limit what it gets from the core and what reaches it.
 
 - **Tokens.** Each start of a module gets a new token in
-  `TARIBOY_MODULE_TOKEN` and its legacy alias. The token is revoked when the process ends. Every
+  `TARIBOY_MODULE_TOKEN`. The token is revoked when the process ends. Every
   call under `/api/module/v1/` needs it; a missing or stale token is
-  `401 unauthorized`, and a protocol 1 plugin's token is `403 forbidden` there.
+  `401 unauthorized`, and a protocol 1 module's token is `403 forbidden` there.
 - **Groups.** Only the verified Groups module supplies membership. The host
   checks agent names and incarnations before granting group access. An
   unavailable module grants no group rights. A shared directory belongs
   to the same host account as the daemon and provides no account isolation.
 - **Module sockets.** The gateway reaches Tasks, Assessments, Stores, Compose, Scheduler, Groups and Telegram at
-  `<runtime-dir>/modules/<name>.sock`
+  `<runtime-dir>/module-sockets/<name>.sock`
   (mode `0600`, directory `0700`).
   This keeps the path short even with a long base directory. For
   `GET /api/tasks/ws` the core accepts the query token and checks the
@@ -290,14 +290,13 @@ limit what it gets from the core and what reaches it.
   and identity checks below.
 - **Private module API.** For calls from Tasks, Assessments, Stores, Compose, Scheduler, Groups and Telegram,
   the daemon creates `<runtime-dir>/m-<random>/api` in a fresh `0700` directory. This
-  `0600` Unix socket fits within the path budget for `/modules/tasks.sock`.
+  `0600` Unix socket fits within the path budget for `/module-sockets/tasks.sock`.
   It serves only the existing `/api/module/v1/` handler with the same token,
   protocol and permission checks. It exposes no operator routes or TCP port.
-  Only the seven verified processes receive this address. Other modules
-  and plugins keep their existing configuration. The daemon
+  Only the seven verified processes receive this address. Other modules keep their existing configuration. The daemon
   removes its own socket and directory on shutdown or failed startup.
   A new start leaves directories from crashed processes alone.
-- **[Supervised Tasks](/docs/architecture/modules#supervised-tasks-startup).**
+- **[Supervised Tasks](/architecture/modules#supervised-tasks-startup).**
   The host checks the active installation and version, declared manifest,
   sibling programs and installed files before minting each token. It
   supplies the private socket, absolute data and workflow paths, resolved
@@ -313,7 +312,7 @@ limit what it gets from the core and what reaches it.
   host verifies its installed files and bundled executable on every launch.
   Its token grants only `iterations.images`, `ai.usage` and `modules.call:tasks`.
 - **Service routes.** The gateway calls declared
-  [services](/docs/architecture/modules#service-routes) over the provider's
+  [services](/architecture/modules#service-routes) over the provider's
   socket. It sets `X-Tariboy-Caller` to `core` or to `module:<name>` from
   the authenticated token. It sends neither caller credentials nor
   principal, agent or iteration identity headers. Module callers need
@@ -321,7 +320,7 @@ limit what it gets from the core and what reaches it.
   `module_callable: true` on the service. Tasks shares `metrics.snapshot`
   and `assessment.subject`. Only the core can call `startup.status`, which
   can start recovery, or `task.titles`, which checks title visibility.
-- **[Module reads](/docs/architecture/modules#module-reads).** Service calls,
+- **[Module reads](/architecture/modules#module-reads).** Service calls,
   iteration image snapshots (`iterations.images`), grouped usage by
   iteration (`ai.usage`) and [latest image tags](/architecture/modules#latest-image-tags)
   (`images.latest`) require a trusted bundled process. A bundled flag
@@ -338,7 +337,7 @@ limit what it gets from the core and what reaches it.
   `403 permission_denied` even with that name. The private socket checks
   the host-issued identity and grant on every call. Other listeners
   return 404.
-  The core checks the exact compressed bytes and required plugins on
+  The core checks the exact compressed bytes and required capabilities on
   both validation and apply. It accepts no staging path or preview ID.
 - **[Stores callbacks](/architecture/modules#stores-build-and-removal-callbacks).**
   Only a trusted bundled `stores` process can hold `stores.callbacks`.
@@ -358,12 +357,12 @@ limit what it gets from the core and what reaches it.
   groups and start or reuse agents. For first-run setup it can check host
   tools, read the Store catalog and request default Store registration and
   a starter image build. It stages team imports under
-  `<base-dir>/plugins/compose/workdir/team-imports/`. It uses neither the
+  `<base-dir>/modules/compose/workdir/team-imports/`. It uses neither the
   operator socket nor the core database.
 - **Telegram commands.** Only the verified Telegram process receives
   `telegram.callbacks`. The private listener restricts calls to the agent
   and task commands and fields supported in the forum. Telegram also has
-  `mail.send` for messages from `plugin:telegram`.
+  `mail.send` for messages from `module:telegram`.
 - **Permissions.** Each module API route needs one permission from the
   manifest (`mail.send`, `mail.send_as`, `mail.close`, `mail.read`,
   `mail.addresses`, `agents.read`, `agents.fields`, `agents.references`, `agents.runtime`,
@@ -374,15 +373,15 @@ limit what it gets from the core and what reaches it.
   and the event log returns only the event types the manifest
   declares. A missing permission is `403 forbidden`. `tariboy module inspect`
   shows a module's permissions and capabilities.
-- **[Goal redelivery audit](/docs/architecture/modules#goal-redelivery-audit).**
+- **[Goal redelivery audit](/architecture/modules#goal-redelivery-audit).**
   Only a host-issued trusted Tasks identity with `audit.redelivery` may
   request this entry. Ordinary disk installs cannot acquire it. The daemon
   selects the log, sequence, source, event type and fields.
   The caller supplies the agent and bounded retry details. A successful
   response confirms only that the daemon tried to append the record.
 - **Workflow builds and sources.** An external install requesting
-  [`operations.write`](/docs/architecture/modules#workflow-build-operations)
-  or [`stores.workflows.read`](/docs/architecture/modules#store-workflow-sources)
+  [`operations.write`](/architecture/modules#workflow-build-operations)
+  or [`stores.workflows.read`](/architecture/modules#store-workflow-sources)
   gets `403 permission_denied`. Every write and source request checks both the
   permission and the bundled identity. An external caller gets
   `403 forbidden` even with the permission. The core tracks ownership by
@@ -396,7 +395,7 @@ limit what it gets from the core and what reaches it.
   it while the connection and both original processes remain live.
   Tasks confirms the read before publication. Neither the host's gateway timeout exceptions nor executable
   CLI functions can be obtained by copying the Tasks manifest.
-- **[`runtime.environment`](/docs/architecture/modules#workflow-environments).**
+- **[`runtime.environment`](/architecture/modules#workflow-environments).**
   Tasks can request daemon variables or a named agent's working
   directory, variables and secrets after profile execution. Treat the entire
   reply as sensitive. External installs requesting this right get
@@ -414,9 +413,9 @@ limit what it gets from the core and what reaches it.
   `system:<component>` sender, which agents and operators read as a part of
   tariboy. Only a core module may declare it; an operator install that does is
   `403 permission_denied`. No module, a core module included, may declare a
-  sender the core sends as itself (`plugins.CoreMailSenders`, such as
+  sender the core sends as itself (`modulehost.CoreMailSenders`, such as
   `system:schedule` or `system:proxy`). Any other module sends as
-  `plugin:<name>`.
+  `module:<name>`.
 - **Mail as another principal and mail reading.** `mail.send_as` lets a
   module send as any agent or as the customer, so a letter it writes reads as
   theirs in every inbox and Sent view; `mail.read` lets it read letters to any
@@ -424,7 +423,7 @@ limit what it gets from the core and what reaches it.
   install that declares one is `403 permission_denied` naming the permission.
   The tasks module holds both: it sends a task notification as the principal
   that caused it, and reads an agent's open task notices and Goal letters.
-- **[Conditional mail](/docs/architecture/modules#routes).** A module needs
+- **[Conditional mail](/architecture/modules#routes).** A module needs
   `agents.read` and the ordinary mail permission for either condition.
   Sending with `if_goal` also requires `agents.fields` and the declared
   Goal field, sender and kind. Only a host-issued trusted Tasks identity
@@ -444,7 +443,7 @@ limit what it gets from the core and what reaches it.
   name. A committed `module_agent_references` row blocks removal and
   forced replacement in the core even while Tasks is disabled, missing
   or unavailable. The core retains these rows until a verified release
-  or [explicit module removal](/docs/architecture/modules#install-enable-disable-and-remove).
+  or [explicit module removal](/architecture/modules#install-enable-disable-and-remove).
 - **Rollback.** Older binaries may ignore `if_recipient` and close mail
   belonging to a replacement. Never point an older daemon at this installation.
 - **AI limits and usage.** `ai.limits` lets a module replace its own set of
@@ -528,13 +527,13 @@ limit what it gets from the core and what reaches it.
   least one kind. A kind the core sends itself (`budget.warn`,
   `schedule.fire`) cannot be declared, and two modules cannot declare the same
   kind or address scheme (`409 capability_conflict`). A module or a protocol 1
-  plugin sends only letters of a kind it declared, of a kind nobody declares,
+  module sends only letters of a kind it declared, of a kind nobody declares,
   or without a kind: a letter of a kind another module or the core owns is
   `403 forbidden`, so no module can forge, for example, a task question or a
   budget warning.
 - **Module addresses.** `mail.addresses` lets a module register addresses
   only of its own `mail.address_schemes`, never a scheme the core resolves
-  (`agent`, `group`, `plugin`, `system`, `user`). A letter to such an address
+  (`agent`, `group`, `module`, `system`, `user`). A letter to such an address
   is stored closed and reaches the module only at its own socket.
 - **Agent programs.** The daemon prepends `<runtime-dir>/agent-programs/<agent>`
   to the agent's `PATH`. A program there could shadow `git`, `bash` or any other program of
@@ -565,9 +564,10 @@ limit what it gets from the core and what reaches it.
   to the command's `http.max_body_bytes`; a larger body is
   `413 too_large` and the module is not called.
 - **Provider keys.** The module process environment has no
-  `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, as for every plugin.
-- **Socket directory.** `<base-dir>/plugins/<name>/`, which normally holds
-  the socket, working directory and logs, is created with mode `0700`.
+  `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`.
+- **Socket directory.** Ordinary modules, including Scripts, listen on
+  `<runtime-dir>/module-sockets/<name>.op.sock`. The socket directory is
+  private (`0700`) and separate from the version directories and logs.
   The `modkit` SDK of the core modules refuses to listen when that directory
   is open to group or other or owned by another user, and creates the socket
   with mode `0600`.
@@ -578,11 +578,11 @@ limit what it gets from the core and what reaches it.
   `scripts`). Any other table is `403 forbidden`. A module never opens
   `tariboyd.db`.
 - **Leftover processes.** At start, the daemon stops a process left on a
-  plugin socket by an earlier daemon only after it verifies the process's
+  module socket by an earlier daemon only after it verifies the process's
   user id and that its executable or working directory lies under that
-  plugin's directory; otherwise it leaves the process alone.
+  module's directory; otherwise it leaves the process alone.
 - **Core-only mode.** `tariboyd --modules=off` or `TARIBOY_MODULES=off` starts
-  no plugin or module process.
+  no module process.
 
 ## Workflow scripts and queue secrets
 
@@ -618,7 +618,7 @@ as the customer. Run workflows only with agents you trust that far.
   also receives the holder's environment and agent secrets, plus the exports of
   the global and agent shell scripts, and runs in the holder's working
   directory.
-- Each script has a [recorder](/docs/architecture/modules#workflow-script-handoff)
+- Each script has a [recorder](/architecture/modules#workflow-script-handoff)
   with an empty inherited environment. The prepared launch, including queue
   secrets, goes through a private pipe. The recorder passes neither the pipe
   nor the locked state descriptor to the script. The recorder arguments and
@@ -635,7 +635,7 @@ as the customer. Run workflows only with agents you trust that far.
   log is readable only by the customer.
 
 Tasks stores queue secrets in plaintext in
-`<base-dir>/plugins/tasks/workdir/tasks.db`. Plain queue env vars share the table. Their routes and
+`<base-dir>/modules/tasks/workdir/tasks.db`. Plain queue env vars share the table. Their routes and
 `tariboy tasks queue env ls` return the values, and nothing redacts them. Only the
 operator sets secrets with `tariboy tasks queue secret set` (value from stdin
 preferred). The route accepts a body of at most 512 KiB. Removing a
@@ -783,8 +783,8 @@ unchanged from policy version 1. `diagnostics.json` reports policy version 2.
 
 The collector never includes credentials or environment values, SSH
 aliases/configuration, `PROMPT.md`, context, transcripts, audit, workdirs,
-configured cwd contents, global or agent shell scripts, image/plugin state
-(module databases and plugin logs under `<base-dir>/plugins/` included),
+configured cwd contents, global or agent shell scripts, image/module state
+(module databases and module logs under `<base-dir>/modules/` included),
 provisioning replies, or user files. It does not open agent environment
 configuration. Harness output can nevertheless contain arbitrary private natural
 language, so inspect the ZIP before sending it under your organization's support
@@ -806,5 +806,5 @@ artifact and its ref identity: never original source files or source CWD. Team
 archives are compose-only and contain no image build contexts, source trees, or
 runnable image bytes. They also never contain agent workspaces/data,
 credentials, environment values outside the explicit compose contract,
-external cwd contents, or plugin state. Raw archive routes use the same
+external cwd contents, or module state. Raw archive routes use the same
 loopback, CORS, and remote bearer-token boundary as JSON API routes.

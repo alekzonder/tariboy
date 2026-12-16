@@ -38,7 +38,7 @@ The capability gates the route, the packaged image skill explains replacement,
 and the runtime marker inserts the current text:
 
 ```yaml Tariboyfile.yaml
-plugins:
+capabilities:
   - name: context
 skills:
   - dir: ../../skills/context
@@ -52,7 +52,7 @@ saved document in future iteration prompts.
 ## Failure behavior and security
 
 An image cannot use `context set` unless it declares the capability. The API
-returns `plugin_disabled` before reading or writing the file. The socket fixes
+returns `capability_disabled` before reading or writing the file. The socket fixes
 the agent identity, so callers cannot select another agent's context.
 
 Context may contain operational state, but it is not a secret store. Use
@@ -61,6 +61,6 @@ prompts. Support bundles exclude `CONTEXT.md`.
 
 ## Related reference
 
-- [Iteration loop](/docs/architecture/iteration-loop)
-- [Security and controls](/docs/security-controls)
-- [Images](/docs/images#runtime-placeholders)
+- [Iteration loop](/architecture/iteration-loop)
+- [Security and controls](/security-controls)
+- [Images](/images#runtime-placeholders)

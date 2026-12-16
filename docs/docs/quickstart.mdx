@@ -17,10 +17,11 @@ Allow ten minutes after the DMG is available.
 - a writable `~/.local`, `flock`, and `python3` on that remote host;
 - at least one supported harness installed where the agent will run.
 
-Use a fresh installation with an empty data directory on each host for
-the first start with Groups. Keep the previous installation and its data
-separate. Groups does not import earlier memberships or shared files.
-Reuse the new directory on restart.
+**This release requires a clean installation.** Start each host with a new,
+empty base directory. Keep earlier installations and their data separate.
+The daemon refuses an incompatible database before schema changes or cleanup.
+There is no in-place conversion. Rebuild earlier modules and images from
+source for the current contracts as needed. Reuse the new directory on restart.
 
 ## 1. Install
 
@@ -114,7 +115,7 @@ an image, open **Library → Images**.
   uses yet are under **Show unused**.
 - Choose **Add image → Build from directory**, enter the path to an original
   directory containing `Tariboyfile.yaml`, set a required name such as
-  `reviewer`, validate the exact plugin/prompt template, and build
+  `reviewer`, validate the exact capability/prompt template, and build
   `reviewer:latest`.
 
 An image is a reusable template. It is not an agent and does not start work.

@@ -534,7 +534,7 @@ The secret is read from standard input so it never shows in the process list.
 The bind is refused with `workflow_pool_empty` or `workflow_secret_missing`
 until the pool and the secret exist. For `research`, build `tariboy/research`,
 create a `researchers` pool, and bind `research:0.1.0`; it needs no secret and
-runs on any image that enables the `tasks` plugin, such as `tariboy/basic`.
+runs on any image that enables the `tasks` capability, such as `tariboy/basic`.
 
 The queue secret and the agents' tokens are independent. The queue secret
 `GH_TOKEN` is what the workflow's scripts (`pr-monitor.py`, `pr-open.py`) read.

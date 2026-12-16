@@ -50,12 +50,12 @@ absolute paths and source-relative declared skills. Grant `image-creator` only
 to agents trusted to read and package image sources available to the daemon
 account.
 
-## Manifest and plugin validation
+## Manifest and capability validation
 
-New sources must use schema v2 and preserve an explicit plugin list plus ordered
+New sources must use schema v2 and preserve an explicit capability list plus ordered
 prompt/runtime template. Schema-v1 source builds fail with migration guidance.
 Built-in names are validated against Tariboy's registry; external names must
-resolve to installed plugin metadata on the same daemon.
+resolve to an installed and enabled module on the same daemon.
 
 The build writes to the daemon's shared image store through the one publication
 mechanism. It does not assign the image to the creating agent or change a
@@ -64,7 +64,7 @@ running iteration; an agent adopts a moved ref at its next launch gate.
 ## Prompt integration
 
 ```yaml Tariboyfile.yaml
-plugins:
+capabilities:
   - name: image-creator
 skills:
   - dir: ../../skills/image-creator
@@ -75,12 +75,12 @@ authorization to build from directories readable by the daemon account.
 
 ## Failure behavior
 
-Invalid refs, missing or unreadable manifests, unknown plugins, duplicate
-schema-v2 plugins, unresolved prompt files, and normal image validation errors
+Invalid refs, missing or unreadable manifests, unknown capabilities, duplicate
+schema-v2 capabilities, unresolved prompt files, and normal image validation errors
 fail the build without publishing the requested ref.
 
 ## Related reference
 
-- [Images](/docs/images)
-- [Image and group lifecycle](/docs/images-and-groups)
-- [Operator command reference](/docs/reference/commands#operator-commands)
+- [Images](/images)
+- [Image and group lifecycle](/images-and-groups)
+- [Operator command reference](/reference/commands#operator-commands)

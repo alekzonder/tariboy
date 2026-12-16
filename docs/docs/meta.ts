@@ -13,7 +13,7 @@ export default defineMeta({
     "support",
     "architecture",
     "binaries",
-    "plugins",
+    "modules",
     "images-and-groups",
     "reference",
     "development",

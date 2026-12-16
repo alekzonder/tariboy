@@ -31,7 +31,7 @@ looks for a live agent command under the harness process, such as a long
 Reconciliation and reaping are therefore flag-independent: the daemon derives
 what *should* be running from the DB and converges to it.
 
-[Scheduler](/docs/architecture/modules#the-scheduler-module) owns normalized
+[Scheduler](/architecture/modules#the-scheduler-module) owns normalized
 `DTSTART` and `RRULE` lines, letter schedules, firing progress and pending
 decisions in `scheduler.db` in its module workdir. The agent
 incarnation binds each row to one lifetime. Reusing the name does not
@@ -50,18 +50,11 @@ An agent archive carries only its membership in the Groups section.
 Explicit restore binds membership to the destination incarnation and
 does not restore the lead, other members or shared files.
 
-## Scheduler upgrade and recovery
+## Scheduler recovery
 
-The following procedure concerns Scheduler on installations predating
-Groups. It does not provide an upgrade path to Groups.
-
-**Before adding Scheduler** to an installation already using the separate
-Tasks, Assessments, Stores and Compose processes, stop work and shut down the
-daemon and modules on that host. Save a private copy of the complete base
-directory, including module workdirs, and retain the previous release.
-Verify that the copy can be read, record checksums and run
-`PRAGMA integrity_check` on each copied SQLite database. Expect `ok`.
-Install the complete new release and start it with the original base directory.
+Start this release with a new empty base and reuse that base on restart.
+The daemon rejects an incompatible database before schema changes or cleanup.
+The existing Scheduler handover applies only to supported schemas.
 
 When calendar data exists, the core first creates and checks
 `tariboyd.db.pre-scheduler-*.db` beside its database. Failure stops migration.
@@ -74,18 +67,13 @@ Scheduler imports the pages and marks completion in one local transaction
 before confirming to the core. A restart can repeat the confirmation.
 If the core has recorded completion and Scheduler lacks its matching
 database, restore the pair instead of trying to import stale rows again.
-After startup, check `tariboy loop schedule NAME`, `tariboy schedule ls NAME`
-and [pending decisions](/docs/reference/mail#schedules-and-scripts) for a
-known agent. Compare IDs, recipients, enabled flags and time zones with
-the saved configuration.
-
-**After migration**, keep `tariboyd.db` and `scheduler.db` together. The
+Keep `tariboyd.db` and `scheduler.db` together. The
 [nightly backup](#nightly-backup-and-data-retention) writes the latter to
 `modules/scheduler-<UTC time>/scheduler.db` under the database backup
 directory. Check for both files from the same run and inspect warnings.
 Disabled modules produce no snapshot. The copies are sequential and can
 straddle a firing. For a consistent restore point, take an offline copy
-with all writers stopped and verify both databases as above.
+with all writers stopped and check that `PRAGMA integrity_check` returns `ok` for both databases.
 
 For recovery, stop all writers, preserve the current directory separately
 and restore the verified set into a clean directory with the original
@@ -94,10 +82,6 @@ run's receipts. Check the module `handover` and core `module_handover`
 records for `scheduler_handover` before restarting. Reconcile work since the
 backup against delivery and iteration history, as restoring an earlier
 point can repeat external effects.
-
-**For rollback**, restore the complete pre-upgrade directory and matching
-previous binaries before starting the old daemon. Switching only the
-binaries over migrated data can run obsolete schedules.
 
 Agent archives carry current calendars in the Scheduler section. For an
 older archive the restore separates deadlines from calendars and binds
@@ -166,6 +150,12 @@ the channel bus and chat tables without moving their rows: mail started empty.
 
 ## Schema migrations
 
+Before changing a nonempty database the daemon checks for the
+`0005_modules.sql` ledger entry and the `modules.installed_at` column.
+The catalog uses
+`modules`, `module_active_versions` and `module_tombstones`. Agent requirements
+live in `agents.capabilities`.
+
 The daemon database and the Store service database use one migration runner,
 `sdk/migrate`. It applies each `*.sql` file once, in name order, in its
 own transaction, and records the file name in `schema_migrations`. A file
@@ -198,7 +188,7 @@ The runner writes the owner-only file `<base-dir>/operations/<id>.log`.
 A line can take the file past 10 MiB. The runner replaces the next line
 with a truncation marker and skips further lines.
 
-[Module workflow builds](/docs/architecture/modules#workflow-build-operations)
+[Module workflow builds](/architecture/modules#workflow-build-operations)
 use the same rows and files. Only the live daemon tracks which token lifetime
 owns an open operation. No lease survives a restart. The runner releases the
 SQLite writer while it waits for the module. A finish request succeeds only
@@ -243,7 +233,7 @@ stays outside `store.AgentTables`, portable agent archives and removal
 reports. Restore requires a destination schema at least as recent as the
 one recorded in the archive. Use archives from this installation.
 
-For [Goal recovery](/docs/architecture/modules#private-goal-recovery),
+For [Goal recovery](/architecture/modules#private-goal-recovery),
 `tasks.db` stores each agent's name, incarnation, event boundary and last
 applied Goal configuration revision in `goal_owners`. A pending wake also
 records the latest applicable finish sequence and iteration ID there.
@@ -258,7 +248,7 @@ remote reads and check it with the owner in the local transaction.
 Workflow assignment also rechecks the effective Goal and pool membership
 before writing a holder.
 
-On [Goal restore](/docs/architecture/modules#private-goal-archives),
+On [Goal restore](/architecture/modules#private-goal-archives),
 the core restores the agent and its projection first. An in-memory
 reservation links the new incarnation to the archived Goal revision.
 Tasks then commits the new owner and optional pair together.
@@ -300,7 +290,7 @@ blocks backup with `409 module_unavailable`. An export error gives
 the core rows, unpacks files, then calls `agent.import`. An absent, disabled
 or unavailable module appears in `skipped_modules`. An import error returns
 `400 restore_failed` after the core commit. See
-[backup and restore](/docs/architecture/modules#backup-and-restore).
+[backup and restore](/architecture/modules#backup-and-restore).
 
 `store.RemoveMode` selects what `Manager.Remove` deletes:
 
@@ -335,7 +325,7 @@ not found, because they need the agent row.
 Before any teardown (and after the agent row is read), a `remove` or `purge`
 asks every enabled module that declares the shipped-only hook
 `agent.remove.check`, in module-name order; see
-[Hooks](/docs/architecture/modules#agentremovecheck). The `tasks` module
+[Hooks](/architecture/modules#agentremovecheck). The `tasks` module
 answers from the pool memberships it owns: an agent in a task queue agent
 pool is refused before the daemon stops the agent, with a message naming each
 queue and pool (`agent <name> is a member of agent pool <pool> in queue
@@ -355,7 +345,7 @@ test in `internal/core/store` fails.
 
 ## Modules
 
-Protocol 2 module processes (see [Core and modules](/docs/architecture/modules))
+Protocol 2 module processes (see [Core and modules](/architecture/modules))
 keep their data outside `tariboyd.db`. The core tracks their registrations
 and the state needed to coordinate work.
 
@@ -363,22 +353,22 @@ and the state needed to coordinate work.
 | --- | --- |
 | `module_events` | The event log modules read with a cursor: `seq`, `type`, `agent`, `ts`, `data`. A row is written in the same transaction as its change. It is not deleted with an agent, because `agent.removed` lives there; nightly maintenance deletes rows older than the retention period. |
 | `module_handover` | One row per legacy table that a module took over: `table_name`, `module`, `done_at`. |
-| `plugin_tombstones` | Core modules the operator removed, so the next start does not install them again. `module enable` clears the row. |
+| `module_tombstones` | Core modules the operator removed, so the next start does not install them again. `module enable` clears the row. |
 | `module_event_receipts` | Each publisher and event ID identifies one sequence, schema version and SHA-256 digest of type and payload. The receipt is written with the event and survives log cleanup and module removal. |
 | `module_approvals` | Holds the version, manifest SHA-256 and exact operator grants for each module exposing or consuming public services or events. Installation replaces this row with the module record in one transaction. Removal deletes it. |
-| `plugins.bundled` | Marks a plugin installed from beside the daemon executable. |
-| `plugins.installation_id` | A random ID for each supervised installation of Tasks, Assessments, Stores or Compose (migration `0093`). Other records default to an empty string. |
-| `mail_addresses` | The [module addresses](/docs/architecture/modules#letters-to-a-module-address): `address` (`<scheme>:<name>`), the owning `module`, `created_at` (migration `0083`). Tasks registers `queue:<prefix>` for each queue. |
+| `modules.bundled` | Marks a module installed from beside the daemon executable. |
+| `modules.installation_id` | A random ID for each supervised installation of Tasks, Assessments, Stores or Compose (migration `0093`). Other records default to an empty string. |
+| `mail_addresses` | The [module addresses](/architecture/modules#letters-to-a-module-address): `address` (`<scheme>:<name>`), the owning `module`, `created_at` (migration `0083`). Tasks registers `queue:<prefix>` for each queue. |
 | `mail_address_cursors` | Per module, `delivered_seq` is the highest letter `seq` acknowledged across its addresses. Core initialization seeds no queue addresses or Tasks cursor. |
-| `ai_limits` | The [AI spending limits](/docs/architecture/modules#routes) modules register (migration `0086`): per `module` and `id`, the `label` (`task_id` or `epic_id`), `limit_usd`, the refusal `message`, the audit `scope`, `n_values` (the check takes the limit with the fewest values first) and `digest`, the hash of the sorted values, so an unchanged limit is not rewritten. Only `PUT ai/limits` of the owning module writes it; `module rm` and the start-up sweep of modules that are gone delete a module's rows, and `module disable` keeps them. The tasks module keeps one row for each task with a budget. |
+| `ai_limits` | The [AI spending limits](/architecture/modules#routes) modules register (migration `0086`): per `module` and `id`, the `label` (`task_id` or `epic_id`), `limit_usd`, the refusal `message`, the audit `scope`, `n_values` (the check takes the limit with the fewest values first) and `digest`, the hash of the sorted values, so an unchanged limit is not rewritten. Only `PUT ai/limits` of the owning module writes it; `module rm` and the start-up sweep of modules that are gone delete a module's rows, and `module disable` keeps them. The tasks module keeps one row for each task with a budget. |
 | `ai_limit_values` | The values of each limit: `module`, `limit_id`, `value` (a task key or old key for the tasks module), with an index on `value` for the check of the AI proxy (migration `0086`). Written and deleted with `ai_limits`. |
 
-The enabled state of a plugin or module stays in `plugins.enabled`; the file
-`<base-dir>/plugins/<name>/disabled` mirrors it, and a start with modules on
+The enabled state of a module stays in `modules.enabled`; the file
+`<base-dir>/modules/<name>/disabled` mirrors it, and a start with modules on
 rewrites the marker to match the database.
 
-On [Tasks startup](/docs/architecture/modules#supervised-tasks-startup),
-`plugins/tasks/workdir/tasks.db` records the same ID in `installation` before
+On [Tasks startup](/architecture/modules#supervised-tasks-startup),
+`modules/tasks/workdir/tasks.db` records the same ID in `installation` before
 the first pool reconciliation. The SDK holds its working directory lock
 from before open until after close. The child can initialize a fresh database
 only while the core reference version is zero. Even an empty reconciliation
@@ -393,7 +383,7 @@ The core tracks references to pool members in two tables.
 - `module_agent_references` has one row per `(module, agent)`, indexed
   also by `(agent, module)`. The agent name references `agents(name)` with
   `ON DELETE RESTRICT`. An agent cannot be deleted and recreated while
-  held, so the [reference API](/docs/architecture/modules#agent-references)
+  held, so the [reference API](/architecture/modules#agent-references)
   reads its current incarnation from `agent_identities`. A forced restore
   of a held name rolls back the entire overwrite with `restore_failed`
   before file unpack or module import.
@@ -406,9 +396,9 @@ The core tracks references to pool members in two tables.
 
 Both tables belong to the core database snapshot. They stay outside
 portable agent archives, removal reports and the agent's deletion list.
-Disabling or forgetting a plugin record cannot cascade to its references.
+Disabling or forgetting a module record cannot cascade to its references.
 
-For [pool recovery](/docs/architecture/modules#private-tasks-pool-recovery),
+For [pool recovery](/architecture/modules#private-tasks-pool-recovery),
 `tasks.db` holds one `pool_member_identities` row per distinct member.
 Two queues using the same agent share one identity and one core reference.
 An edit commits the ordered membership, identities, holder changes, event
@@ -438,9 +428,9 @@ The tables and their rows stay in `tariboyd.db`.
 ### The module database
 
 A module's data lives in its working directory,
-`<base-dir>/plugins/<name>/workdir/`, which `tariboy module rm` deletes and
+`<base-dir>/modules/<name>/workdir/`, which `tariboy module rm` deletes and
 `tariboy module disable` keeps. The `scripts` module keeps
-`<base-dir>/plugins/scripts/workdir/scripts.db`, a SQLite database with WAL,
+`<base-dir>/modules/scripts/workdir/scripts.db`, a SQLite database with WAL,
 a 5-second busy timeout and foreign keys on, and its own migrations:
 
 | Table | Holds |
@@ -528,7 +518,7 @@ An assessment is a record of how well an agent did the work of one iteration
 or one task. Another agent, the assessor, writes it. Later reports use
 assessments to compare image versions and workflow versions. The
 [Assessments module](/architecture/modules#the-assessments-module)
-opens `<base-dir>/plugins/assessments/workdir/assessments.db` under the SDK
+opens `<base-dir>/modules/assessments/workdir/assessments.db` under the SDK
 lock. The core database contains no assessment tables. The module owns
 three tables.
 
@@ -670,7 +660,7 @@ With general retention at `0`, the core skips module cleanup and expires
 only mail, and only if `chat_retention_days` is positive.
 
 With general retention enabled, the core sends the same cutoff to every
-[`maintenance.nightly` provider](/docs/architecture/modules#maintenancenightly)
+[`maintenance.nightly` provider](/architecture/modules#maintenancenightly)
 before cleaning up its own categories. With `--modules=off` it skips module
 work. The Assessments module deletes records with `created_at` strictly
 before the general cutoff. Axes and violations cascade. The count under
@@ -735,7 +725,7 @@ API reads continues. The disk needs free space about the size of the database. A
 the run result. The store counts each compaction in memory; a module that
 pages a legacy table across one is refused with `409 handover_restarted` and
 reads the table again (see
-[Legacy table handover](/docs/architecture/modules#legacy-table-handover)).
+[Legacy table handover](/architecture/modules#legacy-table-handover)).
 The scheduler checks the wall clock every minute, so the slot
 holds across system sleep; a slot noticed more than 15 minutes late — the
 daemon was down or the machine asleep — is skipped, not caught up.
@@ -779,7 +769,7 @@ mail senders and recipients, task ownership, assignments, comment authors,
 wait principals, notification recipients and event history intact, even
 after the event log is pruned. There is no customer event cursor.
 
-At [startup](/docs/architecture/modules#tasks-startup), Tasks reads the agent
+At [startup](/architecture/modules#tasks-startup), Tasks reads the agent
 and group projections over the private module API. A failed read skips
 orphan cleanup. A valid empty registry allows it. Tasks closes waits on
 missing principals, keeps waits on the configured customer and registered
@@ -837,7 +827,7 @@ Other read errors abort the operation. At startup any failed read skips
 orphan wait cleanup.
 
 Tasks owns queues, the parent tree, comments, waits, relations, events,
-notifications and mutation keys in `<base-dir>/plugins/tasks/workdir/tasks.db`.
+notifications and mutation keys in `<base-dir>/modules/tasks/workdir/tasks.db`.
 The core schema has no Tasks tables. Tasks creates the default `TASK` queue
 when missing. A task key combines the queue prefix and four random
 characters (`TEST-fkt3`), minted against a unique constraint. Keys remain
@@ -1019,7 +1009,7 @@ live processes. See [Restarts and upgrades](/docs/task-workflows#restarts-and-up
 
 [Compose](/architecture/modules#the-compose-module) holds the SDK workdir
 lock and stages each import in
-`<base-dir>/plugins/compose/workdir/team-imports/<id>/`. The operation
+`<base-dir>/modules/compose/workdir/team-imports/<id>/`. The operation
 file records progress, edited YAML, resolved image references and the
 update decision. A running import renews a lease once a minute. A status
 read marks it interrupted if both the lease and progress are older than
@@ -1028,7 +1018,7 @@ five minutes. Groups owns membership. The core owns agent records.
 ## Image assignment state
 
 Only [Stores](/architecture/modules#the-stores-module) opens
-`<base-dir>/plugins/stores/workdir/stores.db`. The core database has no
+`<base-dir>/modules/stores/workdir/stores.db`. The core database has no
 `image_stores` table. Each `image_stores` row in the module database holds
 the unique name and source, automatic build policy (`auto_interval_minutes`,
 `auto_images`, `auto_last_run_at`) and `auto_results`, a JSON array with the last automatic
@@ -1038,7 +1028,7 @@ and `store auto` drops the entries of deselected images. The `ref`
 column selects the branch, tag or commit of a Git Store
 (`''` is the default branch of the remote). The checked-out commit is read
 from the clone, not stored. Git clones live under
-`<base-dir>/plugins/stores/workdir/stores/<name>/`. Local absolute sources
+`<base-dir>/modules/stores/workdir/stores/<name>/`. Local absolute sources
 stay in place. Stores reads names, versions and diagnostics from `images/`
 on disk for every view. Store refresh and build preparation are
 serialized so a pull cannot race source freezing. Store builds then use the
@@ -1052,7 +1042,7 @@ without touching the filesystem; a unique index on name and version keeps one
 digest per published version. At startup Tasks restores missing rows from disk
 and removes rows for missing content unless a queue or task still needs
 them. It then installs a local tag resolver for queue transactions and
-checks tag bindings once the [authenticated client](/docs/architecture/modules#tasks-startup)
+checks tag bindings once the [authenticated client](/architecture/modules#tasks-startup)
 is ready. The commands, prompt preparer and script worker share this registry.
 
 If recording new content fails, the registry restores the previous tags
