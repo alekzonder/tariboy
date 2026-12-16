@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+
+	"github.com/alekzonder/tariboy/internal/bundled"
 )
 
 // defaultBatch is the RenderBatch size when the caller gives none.
@@ -29,7 +31,7 @@ func (m *Mail) RenderIteration(agent, iteration string, n int) ([]Letter, error)
 
 // letterTaskSQL is the task a letter is about: its data.task_key, "" when it
 // names none.
-const letterTaskSQL = `COALESCE(CASE WHEN json_valid(data) THEN json_extract(data, '$.task_key') END, '')`
+const letterTaskSQL = `COALESCE(CASE WHEN json_valid(data) THEN json_extract(data, '` + bundled.LetterFocusPath + `') END, '')`
 
 // RenderIterationTask is RenderIteration for the letters about taskKey only;
 // "" selects the letters about no task. Letters about other tasks are not

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/aiproxy"
 	"github.com/alekzonder/tariboy/internal/core/api"
@@ -21,11 +22,14 @@ import (
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
-func wireUsageTitles(t *testing.T, c *dispatch.Ctx, titles taskproto.TaskTitles) {
+func wireUsageTitles(t *testing.T, c *dispatch.Ctx, titles taskproto.TaskTitles) taskproto.Services {
 	t.Helper()
 	m := tasksmodule.New(tasksmodule.Config{Version: version.Version, Titles: titles})
-	gw := tasksModuleGateway(t, dispatch.New(), tasksModuleManifest(t, m.FullManifest()), m.Handler())
-	c.TaskServices = taskproto.Services{Call: gw.CallService}
+	manifest := tasksModuleManifest(t, m.FullManifest())
+	manifest.ServiceLife, manifest.TrustedService = t.Context().Done(), true
+	gw := tasksModuleGateway(t, dispatch.New(), manifest, m.Handler())
+	c.UsageTitles = bundled.UsageTitles(gw.CallBundledService)
+	return taskproto.Services{Call: gw.CallBundledService}
 }
 
 type usageTitleProvider func(context.Context, taskproto.TaskTitlesRequest) (taskproto.TaskTitlesResponse, error)
@@ -125,11 +129,11 @@ func TestAgentUsageTitlesSkipOtherGroupsAndEmptyKeys(t *testing.T) {
 	}
 
 	called := false
-	c.TaskServices.Call = func(_ context.Context, _, _ string, _, out any) error {
+	c.UsageTitles = bundled.UsageTitles(func(_ context.Context, _, _ string, _, out any) error {
 		called = true
 		out.(*taskproto.TaskTitlesResponse).Titles = map[string]string{"USE-1": "partial result"}
 		return errors.New("invalid service result")
-	}
+	})
 	res, err := h(t, "agent.usage")(c, registry.Params{"name": "alice", "group_by": "task"})
 	if err != nil {
 		t.Fatal(err)
@@ -145,9 +149,30 @@ func TestAgentUsageTitlesSkipOtherGroupsAndEmptyKeys(t *testing.T) {
 func TestTaskTitlesRouteRejectsOversizedBatch(t *testing.T) {
 	t.Parallel()
 	c := &dispatch.Ctx{}
-	wireUsageTitles(t, c, &tasks.Service{})
-	_, err := c.TaskServices.TaskTitles(t.Context(), taskproto.TaskTitlesRequest{Agent: "alice", Keys: make([]string, 501)})
+	services := wireUsageTitles(t, c, &tasks.Service{})
+	_, err := services.TaskTitles(t.Context(), taskproto.TaskTitlesRequest{Agent: "alice", Keys: make([]string, 501)})
 	if status, code, _, _, ok := api.ErrorResponse(err); !ok || status != http.StatusBadRequest || code != "bad_request" {
 		t.Fatalf("oversized batch service error = %v, want 400 bad_request", err)
+	}
+}
+
+func TestAgentUsageCancelledBeforeTitleLookup(t *testing.T) {
+	c, as, _ := ctxWithStore(t)
+	if err := as.Create(agent.Agent{Name: "alice", ImageRef: "basic:latest"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := aiproxy.NewStore(c.Store, nil).Insert(aiproxy.AIRequest{ID: "one", Agent: "alice", TaskID: "USE-1",
+		TS: usageFixedDay.Format(time.RFC3339Nano), Status: "ok"}); err != nil {
+		t.Fatal(err)
+	}
+	c.UsageTitles = func(context.Context, string, []string) map[string]string {
+		t.Fatal("looked up titles after cancellation")
+		return nil
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := registry.Call(c, ctx, agentUsage(), registry.Params{"name": "alice", "group_by": "task"})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

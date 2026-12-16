@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
@@ -35,7 +36,7 @@ var (
 		modproto.PermIterationsImages, modproto.PermImagesLatest, modproto.PermImagesPortable, modproto.PermStoresCallbacks,
 		modproto.PermComposeCallbacks, modproto.PermTelegramCallbacks, modproto.PermSchedulerCallbacks,
 	}
-	knownAgentFields = []string{modproto.AgentFieldCurrentGoalTaskKey}
+	knownAgentFields = []string{bundled.GoalField}
 	knownHooks       = []string{
 		modproto.HookAgentExport, modproto.HookAgentImport, modproto.HookDataSnapshot, modproto.HookModuleStop,
 		modproto.HookIterationPrepare, modproto.HookMailTidy, modproto.HookAgentRemoveCheck, modproto.HookMaintenanceNightly,

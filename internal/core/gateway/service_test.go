@@ -614,3 +614,32 @@ func TestPublicServiceReplacementDuringResolution(t *testing.T) {
 	close(resume)
 	requireServiceUnavailable(t, <-result, "data")
 }
+
+func TestBundledServiceRequiresSameVerifiedLife(t *testing.T) {
+	life := make(chan struct{})
+	calls := 0
+	g := serviceGateway(t, NewHandlerBackend(func(name string) (http.Handler, bool) {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			close(life)
+			serviceModule(name).Handler().ServeHTTP(w, r)
+		}), true
+	}))
+	m := serviceManifest(t, serviceModule("one"))
+	m.ServiceLife = life
+	must(t, g.Activate(m))
+	call := func() error {
+		return g.CallBundledService(t.Context(), "one", testService, servicePayload{}, &servicePayload{})
+	}
+	requireServiceUnavailable(t, call(), "one")
+	if calls != 0 {
+		t.Fatal("sent to unverified provider")
+	}
+	m.TrustedService = true
+	must(t, g.Activate(m))
+	requireServiceUnavailable(t, call(), "one")
+	requireServiceUnavailable(t, call(), "one")
+	if calls != 1 {
+		t.Fatalf("calls = %d, want one before withdrawal", calls)
+	}
+}

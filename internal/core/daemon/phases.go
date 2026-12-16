@@ -49,7 +49,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/telemetry"
 	"github.com/alekzonder/tariboy/internal/core/userpath"
 	"github.com/alekzonder/tariboy/internal/schedulerproto"
-	"github.com/alekzonder/tariboy/internal/taskproto"
 	"github.com/alekzonder/tariboy/internal/tidy"
 	"github.com/alekzonder/tariboy/internal/version"
 	"github.com/alekzonder/tariboy/libs/imagekit"
@@ -700,7 +699,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		Retention:     &retention.RetentionAPI{Policies: retPolicies, Pruner: retPruner},
 		Maintenance:   maint,
 		Schedules:     schedulerproto.Services{Call: pl.modules.gateway.CallService},
-		TaskServices:  taskproto.Services{Call: pl.modules.gateway.CallService},
+		UsageTitles:   bundled.UsageTitles(pl.modules.gateway.CallBundledService),
 		// Restore shares the manager's marker through the module import.
 		AgentReferences: c.removals,
 		BeginRestore:    manager.BeginRestore,

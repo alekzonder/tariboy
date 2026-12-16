@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
@@ -53,7 +54,7 @@ func (a *API) sendMail(w http.ResponseWriter, r *http.Request, id plugins.Identi
 	// Ordinary v1 tokens retain their original semantics even with a copied manifest.
 	if body.IfGoal == nil && id.RequiresAgentIncarnation() && body.Kind == modproto.GoalMailKind &&
 		slices.Contains(id.Senders, modproto.GoalMailSender) &&
-		slices.Contains(id.Kinds, body.Kind) && slices.Contains(id.AgentFields, modproto.AgentFieldCurrentGoalTaskKey) {
+		slices.Contains(id.Kinds, body.Kind) && slices.Contains(id.AgentFields, bundled.GoalField) {
 		api.WriteErr(w, http.StatusBadRequest, "bad_request", "embedded Goal delivery requires if_goal")
 		return
 	}

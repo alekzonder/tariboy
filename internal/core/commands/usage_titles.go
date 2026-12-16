@@ -2,31 +2,24 @@ package commands
 
 import (
 	"context"
-	"maps"
-	"slices"
 
 	"github.com/alekzonder/tariboy/internal/core/aiproxy"
-	"github.com/alekzonder/tariboy/internal/taskproto"
+	"github.com/alekzonder/tariboy/internal/core/dispatch"
 )
 
-func resolveUsageTitles(ctx context.Context, services taskproto.TaskTitles, agent string, rows []aiproxy.GroupRow) map[string]string {
-	keys := map[string]struct{}{}
+func resolveUsageTitles(ctx context.Context, c *dispatch.Ctx, agent string, rows []aiproxy.GroupRow) map[string]string {
+	if c.UsageTitles == nil || ctx.Err() != nil {
+		return nil
+	}
+	// AggregateBy already groups and sorts the keys.
+	keys := make([]string, 0, len(rows))
 	for _, row := range rows {
 		if row.Key != "" {
-			keys[row.Key] = struct{}{}
+			keys = append(keys, row.Key)
 		}
 	}
-	titles := make(map[string]string, len(keys))
-	for batch := range slices.Chunk(slices.Sorted(maps.Keys(keys)), taskproto.MaxTaskTitleKeys) {
-		resp, err := services.TaskTitles(ctx, taskproto.TaskTitlesRequest{Agent: agent, Keys: batch})
-		if err != nil {
-			continue
-		}
-		for _, key := range batch {
-			if title := resp.Titles[key]; title != "" {
-				titles[key] = title
-			}
-		}
+	if len(keys) == 0 {
+		return nil
 	}
-	return titles
+	return c.UsageTitles(ctx, agent, keys)
 }

@@ -3,6 +3,7 @@ package moduleapi
 import (
 	"net/http"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -43,10 +44,11 @@ func (a *API) postIterationFocus(w http.ResponseWriter, r *http.Request, _ plugi
 		api.WriteOK(w, modproto.IterationFocusResponse{Set: cleared})
 		return
 	}
-	if body.Labels.TaskID == "" {
-		api.WriteErr(w, http.StatusBadRequest, "bad_request", "labels.task_id must not be empty")
+	value, parent := bundled.LeaseLabels(body.Labels)
+	if value == "" {
+		api.WriteErr(w, http.StatusBadRequest, "bad_request", "labels."+bundled.BudgetLabel+" must not be empty")
 		return
 	}
-	leases, set := a.cfg.Focus.SetIterationFocus(body.Agent, body.Iteration, body.Key, body.Labels.TaskID, body.Labels.EpicID)
+	leases, set := a.cfg.Focus.SetIterationFocus(body.Agent, body.Iteration, body.Key, value, parent)
 	api.WriteOK(w, modproto.IterationFocusResponse{Leases: leases, Set: set})
 }

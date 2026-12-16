@@ -134,6 +134,10 @@ func (h *Host) RunningSocket(name string) (string, bool) {
 // can withdraw the provider before revoking its token. No host or process
 // lock is held when consulting the token registry or calling a hook.
 func (h *Host) servingLifetime(name string) <-chan struct{} {
+	return h.servingIdentity(name).Lifetime()
+}
+
+func (h *Host) servingIdentity(name string) Identity {
 	var token string
 	h.embeddedMu.Lock()
 	e := h.embedded[name]
@@ -153,13 +157,13 @@ func (h *Host) servingLifetime(name string) <-chan struct{} {
 		h.mu.Unlock()
 	}
 	if token == "" {
-		return nil
+		return Identity{}
 	}
 	id, ok := h.cfg.Tokens.Resolve(token)
 	if !ok || id.Name != name || id.Protocol != modproto.ProtocolV2 {
-		return nil
+		return Identity{}
 	}
-	return id.Lifetime()
+	return id
 }
 
 // Hook calls the hook name of a running module (POST /hooks/<name>) with in

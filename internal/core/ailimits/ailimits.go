@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -34,13 +35,6 @@ const (
 	MaxValueBytes = 128
 	maxMessageLen = 200
 	maxScopeLen   = 100
-)
-
-// The two labels a limit may be over: the lease labels the AI proxy records
-// in the ai_requests columns of the same names.
-const (
-	labelTaskID = "task_id"
-	labelEpicID = "epic_id"
 )
 
 var idRE = regexp.MustCompile(`^[a-z0-9][a-z0-9:._-]{0,63}$`)
@@ -77,12 +71,12 @@ type Hit struct {
 // SQL itself: only these two fixed names are.
 func column(label string) (string, error) {
 	switch label {
-	case labelTaskID:
+	case bundled.BudgetLabel:
 		return "task_id", nil
-	case labelEpicID:
+	case bundled.ParentLabel:
 		return "epic_id", nil
 	}
-	return "", invalid("label %q is neither %s nor %s", label, labelTaskID, labelEpicID)
+	return "", invalid("label %q is neither %s nor %s", label, bundled.BudgetLabel, bundled.ParentLabel)
 }
 
 // Validate checks one limit against its bounds. The error wraps ErrInvalid

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/ailimits"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
@@ -21,8 +22,6 @@ const (
 	maxAILimitsBody = 16 << 20
 	// maxAIUsageSets bounds the sets of POST ai/usage/sum.
 	maxAIUsageSets = 1000
-	// usageLabelTaskID is the only label GET ai/usage/by-label groups by.
-	usageLabelTaskID = "task_id"
 )
 
 // AI is the AI spending the module API serves: the limits a module registers
@@ -154,9 +153,9 @@ func (a *API) getAIUsageByLabel(w http.ResponseWriter, r *http.Request, id plugi
 	query := r.URL.Query()
 	q := modproto.AIUsageQuery{Label: query.Get("label"), Agent: query.Get("agent"),
 		Since: query.Get("since"), Until: query.Get("until")}
-	if q.Label != usageLabelTaskID {
+	if q.Label != bundled.BudgetLabel {
 		api.WriteErr(w, http.StatusBadRequest, "invalid_argument",
-			"label "+strconv.Quote(q.Label)+" is not "+usageLabelTaskID)
+			"label "+strconv.Quote(q.Label)+" is not "+bundled.BudgetLabel)
 		return
 	}
 	rows, err := a.cfg.AI.UsageByLabel(q)
