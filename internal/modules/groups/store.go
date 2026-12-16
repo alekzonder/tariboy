@@ -103,6 +103,52 @@ func ensureDir(root *os.Root, dir string) error {
 
 func volume(name string) string { return filepath.Join("volumes", name) }
 
+func removing(name string) string { return filepath.Join(".removing", name) }
+
+var cleanupFailed = modkit.Error{Status: 409, Code: "volume_cleanup_failed", Msg: "Group removed, volume cleanup pending. Check permissions under .removing/<name> and retry removal with --volumes."}
+
+func (m *store) pending(name string) (bool, error) {
+	fi, err := m.root.Lstat(removing(name))
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !fi.IsDir() {
+		return false, invalid
+	}
+	return true, nil
+}
+
+func (m *store) retryCleanup(name string) (bool, error) {
+	if _, exists := m.current.Leads[name]; exists || !api.ValidAgentName(name) {
+		return false, nil
+	}
+	staged, err := m.pending(name)
+	if err != nil || !staged {
+		return false, err
+	}
+	return true, m.cleanup(name)
+}
+
+func (m *store) cleanup(name string) error {
+	if err := m.root.RemoveAll(removing(name)); err != nil {
+		return errors.Join(err, cleanupFailed)
+	}
+	return nil
+}
+
+// While the group is published, a staged deletion must be rolled back.
+func (m *store) restoreVolume(name string) error {
+	if _, err := m.root.Lstat(volume(name)); err == nil {
+		return conflict
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	return m.root.Rename(removing(name), volume(name))
+}
+
 func ensureShared(root *os.Root, name string) error {
 	if err := ensureDir(root, volume(name)); err != nil {
 		return err
@@ -163,10 +209,20 @@ func (m *store) checkDirs() error {
 	if err := ensureDir(m.root, "volumes"); err != nil {
 		return err
 	}
+	if err := ensureDir(m.root, ".removing"); err != nil {
+		return err
+	}
 	if err := m.recoverRename(); err != nil {
 		return err
 	}
 	for name := range m.current.Leads {
+		if staged, err := m.pending(name); err != nil {
+			return err
+		} else if staged {
+			if err := m.restoreVolume(name); err != nil {
+				return err
+			}
+		}
 		if err := ensureShared(m.root, name); err != nil {
 			return err
 		}
@@ -196,38 +252,45 @@ func (m *store) rename(r p.Rename) error {
 }
 
 func (m *store) commit(next *state, request any) error {
-	if err := m.checkDirs(); err != nil {
-		return err
-	}
 	tmp, err := stage(m.root, next)
 	if err != nil {
 		return err
 	}
 	defer m.root.Remove(tmp)
-	switch r := request.(type) {
-	case p.Rename:
-		if err := m.rename(r); err != nil {
+	for name := range next.Leads {
+		if _, ok := m.current.Leads[name]; ok {
+			continue
+		}
+		if staged, err := m.pending(name); err != nil {
+			return err
+		} else if staged {
+			return cleanupFailed
+		}
+		if r, ok := request.(p.Rename); ok {
+			if err := m.rename(r); err != nil {
+				return err
+			}
+		} else if err := ensureShared(m.root, name); err != nil {
 			return err
 		}
-	case p.Remove:
-		if r.Volumes {
-			if err := m.root.RemoveAll(volume(r.Name)); err != nil {
-				return errors.Join(err, modkit.Error{Status: 409, Code: "volume_cleanup_failed", Msg: "Group retained after partial volume cleanup. Check file permissions and retry removal with --volumes."})
-			}
-		}
-	default:
-		for name := range next.Leads {
-			if _, ok := m.current.Leads[name]; !ok {
-				if err := ensureShared(m.root, name); err != nil {
-					return err
-				}
-			}
+	}
+	removal, ok := request.(p.Remove)
+	drop := ok && removal.Volumes
+	if drop {
+		if err := m.root.Rename(volume(removal.Name), removing(removal.Name)); err != nil {
+			return err
 		}
 	}
 	if err := m.root.Rename(tmp, filename); err != nil {
+		if drop {
+			return errors.Join(err, m.restoreVolume(removal.Name))
+		}
 		return errors.Join(err, m.recoverRename())
 	}
 	m.current = next
+	if drop {
+		return m.cleanup(removal.Name)
+	}
 	if _, ok := request.(p.Rename); ok {
 		return m.root.Remove(intent)
 	}
