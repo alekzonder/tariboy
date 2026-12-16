@@ -35,7 +35,7 @@ export const withAppProviders: Decorator = (Story, context) => {
 };
 
 export const withQueryClient: Decorator = (Story, context) =>
-  params(context).query === true ? (
+  params(context).query === true || params(context).daemon === true ? (
     <QueryHost>
       <Story />
     </QueryHost>

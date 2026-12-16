@@ -129,3 +129,14 @@ it("binds the agent tab to the selected agent and leaves built-in tabs available
   await screen.findByText("Done");
   expect(run.mock.calls[1][0].body.agent).toBe("bob");
 });
+
+it("withdraws malformed catalogs without losing the agent workspace", async () => {
+  const { client } = open("/agents/local/amy/modules/demo/agent");
+  await screen.findByRole("heading", { name: "demo agent" });
+  list.mockImplementation(() => result({ agents: [] }));
+  await client.invalidateQueries();
+  await screen.findByText("Module unavailable.");
+  expect(screen.queryByRole("link", { name: /demo agent/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Show" })).toBeNull();
+  expect(screen.getByRole("link", { name: "Terminal" })).toBeVisible();
+});
