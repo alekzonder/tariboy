@@ -203,7 +203,7 @@ docs/docs/plugins/meta.ts	path	plugins	1	docs	9	-
 docs/docs/plugins/meta.ts	text	Plugins	1	docs	9	3a36aa796a870417
 docs/docs/quickstart.mdx	text	plugin	1	docs	9	c4b0cfa70e9c1ebe
 docs/docs/quickstart.mdx	text	tariboy-plugin-telegram	1	docs	9	814b9756b337d1ef
-docs/docs/reference/commands.md	text	plugin	23	docs	9	07f67a8dc9b35772,07f67a8dc9b35772,12c51ecdce69cc8a,12c51ecdce69cc8a,1efa4ccfdfa65d34,715e437225374b71,715e437225374b71,9764b97ae7e15bef,9764b97ae7e15bef,b4d677aebae0fac0,b4d677aebae0fac0,bc144b0128f203eb,c19336ef06ab2fe9,c19336ef06ab2fe9,c79c441b1b1d8d7a,c79c441b1b1d8d7a,ced5311fe924a88a,ced5311fe924a88a,d6231310e8fddf2d,d6231310e8fddf2d,e17fb982fcaafa16,e17fb982fcaafa16,e17fb982fcaafa16
+docs/docs/reference/commands.md	text	plugin	21	docs	9	07f67a8dc9b35772,07f67a8dc9b35772,12c51ecdce69cc8a,12c51ecdce69cc8a,1efa4ccfdfa65d34,715e437225374b71,715e437225374b71,9764b97ae7e15bef,9764b97ae7e15bef,b4d677aebae0fac0,b4d677aebae0fac0,bc144b0128f203eb,c19336ef06ab2fe9,c19336ef06ab2fe9,c4d0fa329fdac794,c79c441b1b1d8d7a,c79c441b1b1d8d7a,ced5311fe924a88a,ced5311fe924a88a,d6231310e8fddf2d,d6231310e8fddf2d
 docs/docs/reference/commands.md	text	plugins	3	docs	9	1618d9aeaa2be43c,1efa4ccfdfa65d34,bc144b0128f203eb
 docs/docs/reference/mail.md	text	--plugin-dir	1	external:claude-code	-	bec1a325c66ef948
 docs/docs/reference/mail.md	text	Plugin	1	docs	9	968c5a2a12b666e4
