@@ -169,7 +169,7 @@ func (s *Store) setDisabled(w recordWriter, name string, disabled bool) error {
  ON CONFLICT(module) WHERE enabled_at='' DO NOTHING`, name, now)
 		return err
 	}
-	_, err := w.Exec(`UPDATE module_disabled_periods SET enabled_at=? WHERE module=? AND enabled_at=''`, now, name)
+	_, err := w.Exec(`UPDATE module_disabled_periods SET enabled_at=max(disabled_at,?) WHERE module=? AND enabled_at=''`, now, name)
 	return err
 }
 

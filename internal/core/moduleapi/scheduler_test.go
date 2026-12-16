@@ -207,3 +207,18 @@ func TestScheduledMailConcurrent(t *testing.T) {
 		t.Fatal(f.hooks.Load())
 	}
 }
+
+func TestScheduledMailCanonicalTime(t *testing.T) {
+	t.Parallel()
+	f, req := scheduled(t)
+	client := moduleapitest.Serve(t, moduleapi.New(f.cfg).PrivateHandler(), f.token)
+	if err := client.SendScheduledMail(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	req.NextFireAt = strings.Replace(req.NextFireAt, ".", ",", 1)
+	var denied *modproto.ServiceError
+	if err := client.SendScheduledMail(t.Context(), req); !errors.As(err, &denied) || denied.Status != 400 {
+		t.Errorf("alternate timestamp: %v", err)
+	}
+	f.checkMail(t, 1, 1)
+}
