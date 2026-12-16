@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/core/client"
+	"github.com/alekzonder/tariboy/internal/client"
 )
 
 // The build verb applies only the stores, workflows and images phases: it

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/core/client"
+	"github.com/alekzonder/tariboy/internal/client"
 )
 
 func agentEnv() func(string) string { return mapEnv("TARIBOY_TOOLS_SOCKET", "/agent.sock") }

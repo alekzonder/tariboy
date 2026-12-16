@@ -17,9 +17,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/client"
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/aiproxy"
-	"github.com/alekzonder/tariboy/internal/core/client"
 	"github.com/alekzonder/tariboy/internal/core/shim"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
