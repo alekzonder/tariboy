@@ -1,7 +1,6 @@
 package commands
 
 import (
-	"context"
 	"errors"
 	"math"
 	"strconv"
@@ -159,7 +158,7 @@ func agentUsage() dispatch.Command {
 
 			var titles map[string]string
 			if groupBy == "task" || groupBy == "epic" {
-				titles = resolveUsageTitles(context.Background(), c.TaskServices, a.Name, rows)
+				titles = resolveUsageTitles(p.Ctx, c, a.Name, rows)
 			}
 
 			out := AgentUsage{Agent: a.Name, GroupBy: groupBy, Bucket: bucket,

@@ -256,7 +256,7 @@ func TestBuildManagerWiresRegistryContext(t *testing.T) {
 	if mg.cctx.Operator != "shared" {
 		t.Fatalf("registry operator = %q, want shared", mg.cctx.Operator)
 	}
-	if mg.cctx.Control != mg.manager || mg.cctx.TaskServices.Call == nil || mg.cctx.Store != c.st {
+	if mg.cctx.Control != mg.manager || mg.cctx.UsageTitles == nil || mg.cctx.Store != c.st {
 		t.Fatal("registry context not wired to the built parts")
 	}
 }

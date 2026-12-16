@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/modevents"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -554,7 +555,7 @@ func (s *Store) SetCurrentGoal(name, key string) error {
 // ProjectAgentField writes a Goal key and delivery time together. Read the
 // result or the reason for refusal before another writer can replace the agent.
 func (s *Store) ProjectAgentField(name, field string, req modproto.AgentFieldProjectionRequest) (modproto.AgentView, error) {
-	if field != modproto.AgentFieldCurrentGoalTaskKey {
+	if field != bundled.GoalField {
 		return modproto.AgentView{}, fmt.Errorf("unknown agent field %q", field)
 	}
 	if req.LastDeliveryAt != "" {

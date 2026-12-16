@@ -889,8 +889,10 @@ func (h *Host) moduleServing(rp *runningPlugin, m Manifest, packageDir string, r
 	defer h.moduleMu.Unlock()
 	prev := h.serving[m.Name]
 	if running {
-		if slices.ContainsFunc(m.API.ServiceRoutes, func(route modproto.ServiceRoute) bool { return route.Public }) {
-			m.ServiceLife = h.servingLifetime(m.Name)
+		if h.supervised[m.Name] != nil && len(m.API.ServiceRoutes) > 0 ||
+			slices.ContainsFunc(m.API.ServiceRoutes, func(route modproto.ServiceRoute) bool { return route.Public }) {
+			id := h.servingIdentity(m.Name)
+			m.ServiceLife, m.TrustedService = id.Lifetime(), id.TrustedModule()
 			if m.ServiceLife == nil {
 				return ErrNotRunning
 			}

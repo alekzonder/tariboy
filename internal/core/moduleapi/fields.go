@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
@@ -26,14 +27,12 @@ func (a *API) projectAgentField(w http.ResponseWriter, r *http.Request, id plugi
 		return
 	}
 	name, field := r.PathValue("name"), r.PathValue("field")
-	switch field {
-	case modproto.AgentFieldCurrentGoalTaskKey:
-		if !slices.Contains(id.AgentFields, field) {
-			api.WriteErr(w, http.StatusForbidden, "forbidden", "module "+id.Name+" does not declare agent field "+field)
-			return
-		}
-	default:
+	if field != bundled.GoalField {
 		api.WriteErr(w, http.StatusNotFound, "not_found", "unknown agent field "+field)
+		return
+	}
+	if !slices.Contains(id.AgentFields, field) {
+		api.WriteErr(w, http.StatusForbidden, "forbidden", "module "+id.Name+" does not declare agent field "+field)
 		return
 	}
 	raw := readBoundedJSON(w, r)

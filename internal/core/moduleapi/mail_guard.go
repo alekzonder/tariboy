@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/mail"
@@ -68,7 +69,7 @@ func (a *API) sendLetter(r *http.Request, id plugins.Identity, goal *modproto.Go
 		return a.cfg.Mail.Send(l)
 	}
 	if !slices.Contains(id.Permissions, modproto.PermAgentsRead) || !slices.Contains(id.Permissions, modproto.PermAgentsFields) ||
-		!slices.Contains(id.AgentFields, modproto.AgentFieldCurrentGoalTaskKey) || l.From != modproto.GoalMailSender ||
+		!slices.Contains(id.AgentFields, bundled.GoalField) || l.From != modproto.GoalMailSender ||
 		l.Kind != modproto.GoalMailKind || !slices.Contains(id.Kinds, l.Kind) {
 		return nil, mailGuardForbidden
 	}

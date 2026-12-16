@@ -70,7 +70,7 @@ func (d *moduleData) Export(agent string) (map[string]json.RawMessage, error) {
 		if err != nil {
 			return nil, fmt.Errorf("module %s: %s: %w", m.Name, modproto.HookAgentExport, err)
 		}
-		if slices.Contains(m.Manifest.AgentFields, modproto.AgentFieldCurrentGoalTaskKey) {
+		if slices.Contains(m.Manifest.AgentFields, bundled.GoalField) {
 			data := bytes.TrimSpace(resp.Data)
 			if len(data) == 0 || string(data) == "null" {
 				return nil, fmt.Errorf("module %s: %s: missing Goal data", m.Name, modproto.HookAgentExport)
@@ -114,7 +114,7 @@ func (d *moduleData) Available(module string) bool {
 func (d *moduleData) Import(module string, req modproto.ImportRequest) error {
 	// Preserve the existing hook body for Scripts and all other providers.
 	if !slices.ContainsFunc(d.host.Modules(), func(m plugins.ModuleInfo) bool {
-		return m.Name == module && (slices.Contains(m.Manifest.AgentFields, modproto.AgentFieldCurrentGoalTaskKey) ||
+		return m.Name == module && (slices.Contains(m.Manifest.AgentFields, bundled.GoalField) ||
 			m.Name == "groups" && m.Bundled ||
 			m.Name == "scheduler" && m.Bundled && m.Manifest.HasPermission(modproto.PermSchedulerCallbacks))
 	}) {

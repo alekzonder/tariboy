@@ -21,7 +21,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/storesource"
 	"github.com/alekzonder/tariboy/internal/groupproto"
 	"github.com/alekzonder/tariboy/internal/schedulerproto"
-	"github.com/alekzonder/tariboy/internal/taskproto"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -58,7 +57,7 @@ type Ctx struct {
 	Operator      string
 	Retention     *retention.RetentionAPI
 	Maintenance   *maintenance.Service
-	TaskServices  taskproto.Services
+	UsageTitles   func(ctx context.Context, agent string, keys []string) map[string]string
 	GroupServices groupproto.Services
 	Schedules     schedulerproto.Services
 	// PrepareIteration calls the hook iteration.prepare

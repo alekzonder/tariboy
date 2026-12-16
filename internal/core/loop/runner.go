@@ -22,6 +22,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	oteltrace "go.opentelemetry.io/otel/trace"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
 	"github.com/alekzonder/tariboy/internal/core/groups"
@@ -1179,7 +1180,7 @@ func (r *ShimRunner) mintProxyToken(ag agent.Agent, iterationID string, in prepa
 	if r.cfg.Proxy == nil {
 		return "", "", nil
 	}
-	taskID, epicID := in.labels.TaskID, in.labels.EpicID
+	value, parent := bundled.LeaseLabels(in.labels)
 	name, tag := imageNameTag(ag.ImageRef)
 	tok, mErr := r.cfg.Proxy.MintToken(ag.Name, iterationID, name, tag, ag.ImageDigest)
 	if mErr != nil {
@@ -1187,8 +1188,8 @@ func (r *ShimRunner) mintProxyToken(ag agent.Agent, iterationID string, in prepa
 		return "", "", fmt.Errorf("proxy token unavailable, refusing to run without proxy: %w", mErr)
 	}
 	// A token exists from here on, so every return hands it back.
-	if taskID != "" {
-		if r.cfg.Proxy.UpdateTask(tok, taskID, epicID) != 1 {
+	if value != "" {
+		if r.cfg.Proxy.UpdateTask(tok, value, parent) != 1 {
 			return "", tok, fmt.Errorf("attribute proxy token to current agent goal")
 		}
 	}

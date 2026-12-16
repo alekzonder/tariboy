@@ -135,7 +135,8 @@ type Manifest struct {
 	Prompt string `json:"prompt,omitempty"`
 
 	// ServiceLife closes when the serving process loses its token. Only the host sets it.
-	ServiceLife <-chan struct{} `json:"-"`
+	ServiceLife    <-chan struct{} `json:"-"`
+	TrustedService bool            `json:"-"`
 
 	// OperatorDeadlines is set by the host for exact METHOD /path patterns.
 	OperatorDeadlines map[string]modproto.OperatorDeadline `json:"-"`

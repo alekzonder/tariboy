@@ -27,6 +27,11 @@ func (g *Gateway) CallService(ctx context.Context, module, name string, in, out 
 	return g.callService(ctx, serviceCaller{name: "core"}, module, name, in, out, false)
 }
 
+// CallBundledService binds a private core call to one verified process.
+func (g *Gateway) CallBundledService(ctx context.Context, module, name string, in, out any) error {
+	return g.callService(ctx, serviceCaller{name: "core", bundledOnly: true}, module, name, in, out, false)
+}
+
 // CallModuleService invokes a shared service for a module authenticated by the host.
 func (g *Gateway) CallModuleService(ctx context.Context, caller, module, name string, in, out any) error {
 	return g.callService(ctx, serviceCaller{name: "module:" + caller}, module, name, in, out, false)
@@ -38,8 +43,9 @@ func (g *Gateway) CallPublicService(ctx context.Context, caller, module, name st
 }
 
 type serviceCaller struct {
-	name       string
-	publicOnly bool
+	name        string
+	publicOnly  bool
+	bundledOnly bool
 }
 
 // ReadStoreSetup resolves the catalog for initial setup under the worker's deadline.
@@ -58,7 +64,7 @@ func (g *Gateway) AddStoreSetup(ctx context.Context, req storeproto.CatalogAddRe
 
 func (g *Gateway) callService(ctx context.Context, caller serviceCaller, module, name string, in, out any, workerDeadline bool) error {
 	provider := g.serviceProvider(caller, module, name)
-	if provider == nil {
+	if provider == nil || caller.bundledOnly && (!provider.manifest.TrustedService || provider.manifest.ServiceLife == nil) {
 		return modproto.ModuleUnavailable(module)
 	}
 	body, err := json.Marshal(in)
@@ -88,21 +94,13 @@ func (g *Gateway) callService(ctx context.Context, caller serviceCaller, module,
 	setServiceIdentity(req.Header, caller.name)
 
 	var resp *http.Response
-	if caller.publicOnly {
+	current := func() bool { return g.currentService(provider) }
+	if caller.publicOnly || caller.bundledOnly {
 		backend, ok := g.backend.(publicBackend)
 		if !ok {
 			return modproto.ModuleUnavailable(module)
 		}
-		resp, err = backend.doPublic(module, req, func() bool {
-			g.mu.Lock()
-			defer g.mu.Unlock()
-			select {
-			case <-provider.manifest.ServiceLife:
-				return false
-			default:
-				return provider == g.active[module]
-			}
-		})
+		resp, err = backend.doPublic(module, req, current)
 	} else {
 		resp, err = g.backend.Do(module, req)
 	}
@@ -118,7 +116,22 @@ func (g *Gateway) callService(ctx context.Context, caller serviceCaller, module,
 			return modproto.ModuleUnavailable(module)
 		}
 	}
-	return readServiceResponse(ctx, resp, module, name, out)
+	err = readServiceResponse(ctx, resp, module, name, out)
+	if caller.bundledOnly && !errors.Is(err, context.Canceled) && !current() {
+		return modproto.ModuleUnavailable(module)
+	}
+	return err
+}
+
+func (g *Gateway) currentService(provider *module) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	select {
+	case <-provider.manifest.ServiceLife:
+		return false
+	default:
+		return provider == g.active[provider.manifest.Name]
+	}
 }
 
 // Check the selected life after resolving the handler or connecting the socket,

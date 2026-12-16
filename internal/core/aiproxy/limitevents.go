@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/ailimits"
 	"github.com/alekzonder/tariboy/internal/core/modevents"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -23,7 +24,7 @@ const LimitEventWindow = 10 * time.Second
 const LimitEventWriteTimeout = 10 * time.Second
 
 // limitLabel is the lease label the proxy checks the limits of.
-const limitLabel = "task_id"
+const limitLabel = bundled.BudgetLabel
 
 // LimitEventsConfig configures LimitEvents.
 type LimitEventsConfig struct {
