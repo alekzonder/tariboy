@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
-	"github.com/alekzonder/tariboy/internal/core/image"
+	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/tidy"
 )
 

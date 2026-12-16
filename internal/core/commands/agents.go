@@ -15,10 +15,10 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/groups"
-	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/groupproto"
+	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/sdk/protocol"
 )
 

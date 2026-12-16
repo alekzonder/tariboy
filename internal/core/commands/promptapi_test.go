@@ -14,8 +14,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
-	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/taskstest"
 )

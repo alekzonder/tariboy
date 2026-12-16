@@ -14,10 +14,10 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
-	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/onboarding"
 	"github.com/alekzonder/tariboy/internal/core/operations"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/testutil"
 	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"

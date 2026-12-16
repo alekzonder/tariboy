@@ -9,10 +9,10 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/bundled"
-	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
 	"github.com/alekzonder/tariboy/internal/core/onboarding"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
+	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/imagefile"
 	"github.com/alekzonder/tariboy/internal/storeproto"
 	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"

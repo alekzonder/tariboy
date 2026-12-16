@@ -16,7 +16,7 @@ import (
 
 // tboxCompatDir holds the fixtures that pin the archive format tbox shares
 // with this package.
-var tboxCompatDir = filepath.Join("..", "..", "..", "tbox", "testdata", "compat")
+var tboxCompatDir = filepath.Join("..", "..", "tbox", "testdata", "compat")
 
 // TestTboxCompatDigest builds the tbox v2-basic fixture with BuildV2 and
 // checks the content digest tbox pins for the same source.

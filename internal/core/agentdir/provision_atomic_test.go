@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
-	"github.com/alekzonder/tariboy/internal/core/image"
+	"github.com/alekzonder/tariboy/internal/image"
 )
 
 func TestProvisionUnpackFailureLeavesNoImageDir(t *testing.T) {

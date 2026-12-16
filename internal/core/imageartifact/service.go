@@ -5,9 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 
-	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/imageprovenance"
 	"github.com/alekzonder/tariboy/internal/core/plugincaps"
+	"github.com/alekzonder/tariboy/internal/image"
 )
 
 // Service owns access to published images and their local provenance.

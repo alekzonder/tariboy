@@ -15,8 +15,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
-	storetime "github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/refstore"
 	"github.com/alekzonder/tariboy/internal/rolefile"
 )
@@ -276,8 +276,8 @@ func (s *Store) currentVersionID(name, version string, archives []versionArchive
 	}
 	current := archives[0]
 	for _, archive := range archives[1:] {
-		later, laterErr := storetime.ParseInputTime(archive.builtAt)
-		earlier, earlierErr := storetime.ParseInputTime(current.builtAt)
+		later, laterErr := time.Parse(time.RFC3339Nano, archive.builtAt)
+		earlier, earlierErr := time.Parse(time.RFC3339Nano, current.builtAt)
 		if laterErr == nil && (earlierErr != nil || later.After(earlier)) {
 			current = archive
 		}

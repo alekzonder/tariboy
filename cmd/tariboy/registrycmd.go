@@ -7,8 +7,8 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/apierror"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
-	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/internal/imageref"
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/regclient"
 )
@@ -34,10 +34,10 @@ func clientFor(c *dispatch.Ctx, regURL string) (*regclient.Client, error) {
 	return cl, nil
 }
 
-func registryTransferTarget(c *dispatch.Ctx, p registry.Request) (image.Ref, *regclient.Client, error) {
-	ref, err := image.ParseRef(p.String("ref"))
+func registryTransferTarget(c *dispatch.Ctx, p registry.Request) (imageref.Ref, *regclient.Client, error) {
+	ref, err := imageref.ParseRef(p.String("ref"))
 	if err != nil {
-		return image.Ref{}, nil, apierror.UserError{Code: "bad_ref", Msg: err.Error()}
+		return imageref.Ref{}, nil, apierror.UserError{Code: "bad_ref", Msg: err.Error()}
 	}
 	cl, err := clientFor(c, p.String("registry"))
 	return ref, cl, err

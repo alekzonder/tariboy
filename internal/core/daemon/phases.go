@@ -26,7 +26,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/events"
 	"github.com/alekzonder/tariboy/internal/core/groups"
 	"github.com/alekzonder/tariboy/internal/core/harness"
-	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/imageartifact"
 	"github.com/alekzonder/tariboy/internal/core/imageprovenance"
 	"github.com/alekzonder/tariboy/internal/core/loop"
@@ -46,6 +45,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/supportbundle"
 	"github.com/alekzonder/tariboy/internal/core/telemetry"
 	"github.com/alekzonder/tariboy/internal/core/userpath"
+	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/logrotate"
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/schedulerproto"
@@ -331,7 +331,7 @@ func buildTasks(proc *process, c *coreParts) (*taskParts, error) {
 	if err := imagekit.MigrateImages(imgStore.Dir, os.Getenv); err != nil {
 		log.Warn("migrate tbox images", "err", err)
 	}
-	if err := image.EnsureBare(imgStore, time.Now); err != nil {
+	if err := ensureBare(imgStore, time.Now); err != nil {
 		log.Error("seed bare image", "err", err)
 	}
 	return &taskParts{images: imgStore, config: bundled.TaskConfig{

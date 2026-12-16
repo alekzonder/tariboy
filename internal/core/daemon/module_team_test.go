@@ -16,10 +16,10 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/commands"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
-	"github.com/alekzonder/tariboy/internal/core/image"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/groupproto"
+	"github.com/alekzonder/tariboy/internal/image"
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/testutil/groupstest"
 	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
@@ -46,7 +46,7 @@ func (c teamRunControl) Run(spec dispatch.RunSpec) (string, error) {
 func teamClient(t *testing.T) (*modkit.Client, *agent.Store, groupproto.Services, <-chan dispatch.RunSpec) {
 	t.Helper()
 	p := paths.Paths{Base: t.TempDir()}
-	if err := image.EnsureBare(&image.Store{Dir: p.ImagesDir()}, time.Now); err != nil {
+	if err := ensureBare(&image.Store{Dir: p.ImagesDir()}, time.Now); err != nil {
 		t.Fatal(err)
 	}
 	st := storetest.Open(t)

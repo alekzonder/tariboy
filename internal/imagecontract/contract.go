@@ -99,6 +99,24 @@ func HasPlugin(plugins map[string]bool, name string) bool {
 	return plugins[name] || (name == "mail" && plugins["messages"])
 }
 
+// ValidateCapability accepts built-ins and names confirmed by the caller's resolver.
+func ValidateCapability(name string, resolver ExternalResolver) error {
+	if _, ok := Builtin(name); ok {
+		return nil
+	}
+	if resolver == nil {
+		return fmt.Errorf("unknown plugin %q", name)
+	}
+	resolved, err := resolver(name)
+	if err != nil {
+		return err
+	}
+	if !resolved.Installed {
+		return fmt.Errorf("unknown plugin %q", name)
+	}
+	return nil
+}
+
 func Validate(input Input, resolver ExternalResolver) error {
 	plugins := make(map[string]bool, len(input.Plugins))
 	for _, name := range input.Plugins {
@@ -106,18 +124,8 @@ func Validate(input Input, resolver ExternalResolver) error {
 			return fmt.Errorf("duplicate plugin %q", name)
 		}
 		plugins[name] = true
-		if _, ok := Builtin(name); ok {
-			continue
-		}
-		if resolver == nil {
-			return fmt.Errorf("unknown plugin %q", name)
-		}
-		resolved, err := resolver(name)
-		if err != nil {
+		if err := ValidateCapability(name, resolver); err != nil {
 			return err
-		}
-		if !resolved.Installed {
-			return fmt.Errorf("unknown plugin %q", name)
 		}
 	}
 	for _, name := range input.Runtimes {

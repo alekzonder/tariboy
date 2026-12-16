@@ -1,8 +1,8 @@
 package image
 
 import (
-	"github.com/alekzonder/tariboy/internal/core/agentskills"
 	"github.com/alekzonder/tariboy/internal/rolefile"
+	"github.com/alekzonder/tariboy/libs/imagekit"
 )
 
 const ManifestSchemaVersion = 2
@@ -42,22 +42,22 @@ type Layer struct {
 // Tag is filled from the ref the caller asked for. Digest carries the resolved
 // ref id for every consumer that pins an image.
 type Manifest struct {
-	SchemaVersion        int                    `json:"schema_version"`
-	ImageVersion         string                 `json:"image_version,omitempty"`
-	ID                   string                 `json:"id,omitempty"`
-	Name                 string                 `json:"name"`
-	Tag                  string                 `json:"tag,omitempty"`
-	Digest               string                 `json:"digest,omitempty"`
-	BuiltAt              string                 `json:"built_at"`
-	Parents              []string               `json:"parents"` // schema v1 only; build_v2 never writes it
-	Plugins              []ManifestPlugin       `json:"plugins"`
-	Skills               []agentskills.Metadata `json:"skills,omitempty"`
-	RequiresSecrets      []string               `json:"requires_secrets"` // schema v1 only; build_v2 never writes it
-	Harness              ManifestHarness        `json:"harness"`          // schema v1 only; build_v2 never writes it, run reads it only for v1
-	Env                  map[string]string      `json:"env"`              // schema v1 only; build_v2 never writes it, run reads it only for v1
-	Policy               ManifestPolicy         `json:"policy"`           // schema v1 only; build_v2 never writes it
-	Layers               []Layer                `json:"layers"`           // schema v1 only; build_v2 never writes it (v2 uses the prompt template); read for display
-	PromptTemplateSHA256 string                 `json:"prompt_template_sha256,omitempty"`
+	SchemaVersion        int                      `json:"schema_version"`
+	ImageVersion         string                   `json:"image_version,omitempty"`
+	ID                   string                   `json:"id,omitempty"`
+	Name                 string                   `json:"name"`
+	Tag                  string                   `json:"tag,omitempty"`
+	Digest               string                   `json:"digest,omitempty"`
+	BuiltAt              string                   `json:"built_at"`
+	Parents              []string                 `json:"parents"` // schema v1 only; build_v2 never writes it
+	Plugins              []ManifestPlugin         `json:"plugins"`
+	Skills               []imagekit.SkillMetadata `json:"skills,omitempty"`
+	RequiresSecrets      []string                 `json:"requires_secrets"` // schema v1 only; build_v2 never writes it
+	Harness              ManifestHarness          `json:"harness"`          // schema v1 only; build_v2 never writes it, run reads it only for v1
+	Env                  map[string]string        `json:"env"`              // schema v1 only; build_v2 never writes it, run reads it only for v1
+	Policy               ManifestPolicy           `json:"policy"`           // schema v1 only; build_v2 never writes it
+	Layers               []Layer                  `json:"layers"`           // schema v1 only; build_v2 never writes it (v2 uses the prompt template); read for display
+	PromptTemplateSHA256 string                   `json:"prompt_template_sha256,omitempty"`
 	// Bare marks an instructions-free image: the runner launches the harness
 	// with no assembled prompt, no bin shims on PATH and no i-am-done tooling.
 	Bare bool `json:"bare,omitempty"`
