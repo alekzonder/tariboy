@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -1181,4 +1182,65 @@ test("Agent Work tab dispatches a bound-queue task to its workflow and approves 
   await expect(card).toBeHidden();
   await expandSection(drawer, "Workflow");
   await expect(drawer.getByText("status build")).toBeVisible();
+});
+
+test("greeter screens follow module installation, disable and enable without a reload", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(60_000);
+  const dir = mkdtempSync(path.join(tmpdir(), "greeter-"));
+  const exe = path.join(dir, "greeter");
+  try {
+    execFileSync("go", ["build", "-o", exe, "./examples/greeter"], {
+      cwd: path.resolve(import.meta.dirname, "../../sdk"),
+      env: { ...process.env, GOWORK: "off" },
+    });
+    writeFileSync(path.join(dir, "module.json"), execFileSync(exe, ["manifest"]));
+
+    await ensureAgent(request, WORK_AGENT);
+    await page.goto("/tests/tasks-fixture.html#/modules?host=local");
+    await expect(page.getByText("No module screens available.")).toBeVisible();
+    const documentHandle = await page.evaluateHandle(() => document);
+    const modules = `${daemonURL}/api/modules`;
+    const denied = await request.post(modules, { data: { path: dir } });
+    expect(denied.status()).toBe(403);
+    const install = await request.post(modules, { data: { path: dir, grant: ["ui.display"] } });
+    expect(await install.json()).toMatchObject({ ok: true, result: { installed: true } });
+
+    const refresh = { timeout: 15_000 };
+    await page.getByRole("link", { name: "Greeting · greeter" }).click(refresh);
+    await page.getByRole("button", { name: "Show greeting" }).click();
+    await expect(page.getByText("Hello", { exact: true })).toBeVisible();
+
+    await page.evaluate(() => (location.hash = "/settings/modules?host=local"));
+    await page.getByRole("link", { name: "Greeting preferences · greeter" }).click();
+    await page.getByLabel("Greeting text").fill("Bonjour");
+    await page.getByRole("button", { name: "Save greeting" }).click();
+    await expect(page.getByText("Greeting saved")).toBeVisible();
+
+    await page.evaluate((hash) => (location.hash = hash), workPage().split("#")[1]);
+    const tab = page.getByRole("link", { name: "Welcome · greeter" });
+    await tab.click();
+    const greet = page.getByRole("button", { name: "Greet agent" });
+    await greet.click();
+    const result = page.locator("form").getByRole("status");
+    await expect(result).toContainText("Bonjour");
+    await expect(result.getByRole("definition")).toHaveText(WORK_AGENT);
+
+    await expect(request.post(`${modules}/greeter/disable`)).resolves.toBeOK();
+    await expect(page.getByText("Module unavailable.")).toBeVisible(refresh);
+    await expect(tab).toHaveCount(0);
+    await expect(greet).toHaveCount(0);
+
+    await expect(request.post(`${modules}/greeter/enable`)).resolves.toBeOK();
+    await expect(tab).toBeVisible(refresh);
+    await expect(greet).toBeVisible();
+    await expect(result).toHaveCount(0);
+    await greet.click();
+    await expect(result).toContainText("Bonjour");
+    expect(await documentHandle.evaluate((original) => original === document)).toBe(true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
