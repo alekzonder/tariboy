@@ -353,6 +353,12 @@ func (h *Host) changeOrder(m Manifest) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	// After upsert, other installs see only the candidate. Keep rollback
+	// providers pinned too, without requiring a valid old graph for repair.
+	previous, err := h.dependencyOrder(graph, m.Name)
+	if err != nil {
+		previous = slices.Collect(maps.Keys(graph[m.Name].Requires.Modules))
+	}
 	graph[m.Name] = m
 	order, err := h.dependencyOrder(graph, m.Name)
 	if err != nil {
@@ -365,7 +371,7 @@ func (h *Host) changeOrder(m Manifest) ([]string, error) {
 			}
 		}
 	}
-	return order, nil
+	return append(order, previous...), nil
 }
 
 func (h *Host) checkInstalledRequirements(rec Record) error {
