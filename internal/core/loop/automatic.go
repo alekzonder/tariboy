@@ -101,7 +101,6 @@ func (m *Manager) updateAutomatic(req modproto.AutomaticIterationRequest, next *
 }
 
 type timerKey struct {
-	rule    string
 	request *automaticRequest
 	revoked <-chan struct{}
 }

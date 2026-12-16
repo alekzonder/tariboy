@@ -4,7 +4,7 @@
     "schedules": [
       {
         "enabled": true,
-        "id": "sch-alice-20260714100000-000000001",
+        "id": "sch-alice-20260714100000-m000000001",
         "kind": "cron",
         "next_fire_at": "2026-07-15T09:00:00.000000000Z",
         "spec": "0 9 * * *",

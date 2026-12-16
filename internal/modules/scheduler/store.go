@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/recurrence"
@@ -22,21 +21,6 @@ var ErrNotFound = errors.New("not found")
 var ErrInvalid = errors.New("invalid schedule")
 
 type Schedule = schedulerproto.Schedule
-
-// RecipientForChannel maps the channel of an older schedule call to the
-// recipient the 0072 migration gives it: the service chat and the inbox of an
-// agent become that agent, anything else the agent that owns the schedule.
-func RecipientForChannel(agent, channel string) string {
-	if name, ok := strings.CutPrefix(channel, "chat:service:"); ok && name != "" && !strings.Contains(name, ":") {
-		return "agent:" + name
-	}
-	if rest, ok := strings.CutPrefix(channel, "agent:"); ok {
-		if name, ok := strings.CutSuffix(rest, ":inbox"); ok && name != "" && !strings.Contains(name, ":") {
-			return "agent:" + name
-		}
-	}
-	return "agent:" + agent
-}
 
 type Store struct {
 	db       *sql.DB

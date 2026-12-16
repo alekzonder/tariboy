@@ -90,6 +90,7 @@ func newModuleAPI(ctx context.Context, c *coreParts, pl *pluginParts, mods *modu
 		Log:            log,
 	}
 	if callbacks != nil {
+		cfg.AutomaticIteration = callbacks.manager.AutomaticIteration
 		cfg.StoreCallbacks = callbacks
 		cfg.TeamCallbacks = commands.TeamCallbacks{Ctx: callbacks.cctx}
 		cfg.SetupCallbacks = &moduleSetupCallbacks{host: callbacks.setup}

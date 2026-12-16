@@ -1,4 +1,4 @@
-package schedule
+package recurrence
 
 import (
 	"testing"
@@ -19,9 +19,9 @@ func TestCronNext(t *testing.T) {
 		{"0 9 * * 1-5", "2026-07-07T09:00:00Z"}, // Mon-Fri 09:00; base is Monday 10:30 -> Tue
 	}
 	for _, c := range cases {
-		cr, err := Parse(c.expr)
+		cr, err := ParseCron(c.expr)
 		if err != nil {
-			t.Fatalf("Parse(%q): %v", c.expr, err)
+			t.Fatalf("ParseCron(%q): %v", c.expr, err)
 		}
 		got, ok := cr.Next(base)
 		if !ok || got.Format(time.RFC3339) != c.want {
@@ -64,9 +64,9 @@ func TestCronNextEdgeCases(t *testing.T) {
 		{"* * * * *", "2026-07-06T10:30:00Z", "2026-07-06T10:31:00Z"},
 	}
 	for _, c := range cases {
-		cr, err := Parse(c.expr)
+		cr, err := ParseCron(c.expr)
 		if err != nil {
-			t.Fatalf("Parse(%q): %v", c.expr, err)
+			t.Fatalf("ParseCron(%q): %v", c.expr, err)
 		}
 		from, _ := time.Parse(time.RFC3339, c.from)
 		got, ok := cr.Next(from)
@@ -78,7 +78,7 @@ func TestCronNextEdgeCases(t *testing.T) {
 
 func TestCronNextImpossible(t *testing.T) {
 	// Feb 30 never exists.
-	cr, err := Parse("0 0 30 2 *")
+	cr, err := ParseCron("0 0 30 2 *")
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -89,8 +89,8 @@ func TestCronNextImpossible(t *testing.T) {
 
 func TestCronParseErrors(t *testing.T) {
 	for _, bad := range []string{"", "* * * *", "60 * * * *", "* 24 * * *", "a * * * *", "*/0 * * * *"} {
-		if _, err := Parse(bad); err == nil {
-			t.Fatalf("Parse(%q) should error", bad)
+		if _, err := ParseCron(bad); err == nil {
+			t.Fatalf("ParseCron(%q) should error", bad)
 		}
 	}
 }

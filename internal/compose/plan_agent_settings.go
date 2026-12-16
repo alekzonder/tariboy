@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/core/schedule"
+	"github.com/alekzonder/tariboy/internal/recurrence"
 )
 
 // scalarSetting is one agent setting that the create request carries and one
@@ -90,7 +90,7 @@ func (s scalarSetting) change(name string) *change {
 // lists only what the create request cannot carry.
 func settingChanges(name string, a AgentSpec, cur *liveAgent) ([]change, error) {
 	var out []change
-	live := liveAgent{}
+	live := liveAgent{View: liveAgentView{CalendarUnknown: true}}
 	if cur != nil {
 		live = *cur
 		settings, err := scalarSettings(a, live.View)
@@ -106,7 +106,7 @@ func settingChanges(name string, a AgentSpec, cur *liveAgent) ([]change, error) 
 	if c := pluginsChange(name, a, cur); c != nil {
 		out = append(out, *c)
 	}
-	if c := scheduleChange(name, a, live.View.Schedule); c != nil {
+	if c := scheduleChange(name, a, live.View); c != nil {
 		out = append(out, *c)
 	}
 	if c := retentionChange(name, a, live.Retention); c != nil {
@@ -163,17 +163,18 @@ func nameList(names []string) string {
 	return "[" + strings.Join(sorted, ",") + "]"
 }
 
-// scheduleChange sets or clears loop.schedule. The daemon stores DTSTART and
+// scheduleChange sets or clears loop.schedule. Scheduler stores DTSTART and
 // RRULE and fills DTSTART with the time of the write when it is missing, so
 // a file without DTSTART is compared by its RRULE only.
-func scheduleChange(name string, a AgentSpec, have string) *change {
+func scheduleChange(name string, a AgentSpec, v liveAgentView) *change {
+	have := v.Schedule
 	if a.Loop == nil || a.Loop.Schedule == nil {
 		return nil
 	}
 	want := *a.Loop.Schedule
 	body := map[string]any{"value": want}
 	switch {
-	case want == "" && have == "":
+	case want == "" && have == "" && !v.CalendarUnknown:
 		return nil
 	case want == "":
 		body = map[string]any{"clear": true}
@@ -181,7 +182,9 @@ func scheduleChange(name string, a AgentSpec, have string) *change {
 		return nil
 	}
 	from, to := strings.ReplaceAll(have, "\n", " "), want
-	if from == "" {
+	if v.CalendarUnknown {
+		from = "(unknown)"
+	} else if from == "" {
 		from = "(none)"
 	}
 	if to == "" {
@@ -193,7 +196,7 @@ func scheduleChange(name string, a AgentSpec, have string) *change {
 }
 
 func sameSchedule(have, want string) bool {
-	norm, err := schedule.NormalizeRRule(want, time.Now(), time.Local)
+	norm, err := recurrence.NormalizeRRule(want, time.Now(), time.Local)
 	if have == "" || err != nil {
 		return false
 	}

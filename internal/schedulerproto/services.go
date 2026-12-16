@@ -3,6 +3,7 @@ package schedulerproto
 
 import (
 	"context"
+	"strings"
 
 	"github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -140,4 +141,19 @@ func (s Services) Pending(ctx context.Context, o Owner) ([]Pending, error) {
 
 func (s Services) Resolve(ctx context.Context, o Owner, id, action string) (Resolution, error) {
 	return call[Resolution](ctx, s, ResolveService, Decision{o, id, action})
+}
+
+// RecipientForChannel maps the channel of an older schedule call to the
+// recipient the 0072 migration gives it: the service chat and the inbox of an
+// agent become that agent, anything else the agent that owns the schedule.
+func RecipientForChannel(agent, channel string) string {
+	if name, ok := strings.CutPrefix(channel, "chat:service:"); ok && name != "" && !strings.Contains(name, ":") {
+		return "agent:" + name
+	}
+	if rest, ok := strings.CutPrefix(channel, "agent:"); ok {
+		if name, ok := strings.CutSuffix(rest, ":inbox"); ok && name != "" && !strings.Contains(name, ":") {
+			return "agent:" + name
+		}
+	}
+	return "agent:" + agent
 }

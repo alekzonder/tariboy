@@ -1,5 +1,5 @@
 // Package loop runs one iteration scheduler per agent (spec §5.2). The state
-// machine wakes on interval cadence, the RRULE schedule, a message or a manual
+// machine wakes on interval cadence, an automatic request, a message or a manual
 // trigger, runs a single iteration to completion, records it, and applies
 // on_timeout/on_error policy.
 package loop
@@ -20,7 +20,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/events"
 	"github.com/alekzonder/tariboy/internal/core/image"
-	"github.com/alekzonder/tariboy/internal/core/schedule"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/telemetry"
 )
@@ -378,11 +377,7 @@ func (e *Engine) timerFired(ctx context.Context, armedRule timerKey) {
 		e.fireAutomatic(ctx, armedRule.request)
 		return
 	}
-	switch {
-	case !e.iterates():
-	case armedRule.rule != "" && armedRule.rule == e.ag.ScheduleRRule:
-		e.runOnce(ctx, TriggerSchedule, "")
-	case armedRule.rule == "" && e.ag.IntervalS > 0:
+	if e.iterates() && e.ag.IntervalS > 0 {
 		e.runOnce(ctx, TriggerInterval, "")
 	}
 }
@@ -441,12 +436,6 @@ func (e *Engine) nextTimer() (wait time.Duration, armedRule timerKey, armed bool
 	now := e.clock()
 	if e.ag.IntervalS > 0 {
 		wait, armed = e.nextWait(now), true
-	}
-	if at, ok := schedule.NextRRule(e.ag.ScheduleRRule, now, time.Local); ok {
-		d := at.Sub(now)
-		if !armed || d <= wait {
-			wait, armedRule.rule, armed = d, e.ag.ScheduleRRule, true
-		}
 	}
 	return e.automaticTimer(now, wait, armedRule, armed)
 }

@@ -14,8 +14,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	"github.com/alekzonder/tariboy/internal/core/registry"
-	"github.com/alekzonder/tariboy/internal/core/schedule"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // TestDomainErrorStatusParity proves the operator API and the agent socket
@@ -28,7 +28,7 @@ func TestDomainErrorStatusParity(t *testing.T) {
 		status int
 		code   string
 	}{
-		{"schedule not found", schedule.ErrNotFound, 404, "not_found"},
+		{"schedule not found", &modproto.ServiceError{Code: "not_found", Status: 404, Msg: "schedule not found"}, 404, "not_found"},
 		{"mail not found", &mail.Error{Status: 404, Code: "not_found", Msg: "letter not found"}, 404, "not_found"},
 		{"mail forbidden", &mail.Error{Status: 403, Code: "forbidden", Msg: "not yours"}, 403, "forbidden"},
 		{"tasks 404", &tasks.Error{Status: 404, Code: "not_found", Msg: "task not found"}, 404, "not_found"},

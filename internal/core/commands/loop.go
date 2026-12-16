@@ -2,14 +2,12 @@ package commands
 
 import (
 	"fmt"
-	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
-	"github.com/alekzonder/tariboy/internal/core/schedule"
-	"github.com/alekzonder/tariboy/internal/core/store"
+	"github.com/alekzonder/tariboy/internal/schedulerproto"
 )
 
 // loopIntSetting builds the command of one integer loop setting; each field
@@ -130,38 +128,26 @@ func loopSchedule() dispatch.Command {
 			if err != nil {
 				return nil, err
 			}
-			rule, set := a.ScheduleRRule, false
-			if p.Bool("clear") {
-				rule, set = "", true
-			} else if v := p.String("value"); v != "" {
-				rule, err = schedule.NormalizeRRule(v, time.Now(), time.Local)
-				if err != nil {
-					return nil, api.UserError{Code: "bad_schedule", Msg: err.Error()}
+			owner := scheduleOwner(a)
+			var summary schedulerproto.Summary
+			if p.Bool("clear") || p.String("value") != "" {
+				text := p.String("value")
+				if p.Bool("clear") {
+					text = ""
 				}
-				set = true
-			}
-			if set {
-				if err := agentStore(c).SetSchedule(a.Name, rule); err != nil {
-					return nil, err
-				}
-				a.ScheduleRRule = rule
-				if control, ok := c.Control.(dispatch.LoopConfigControl); ok {
+				summary, err = c.Schedules.SetRule(p.Ctx, owner, text)
+				if control, ok := c.Control.(dispatch.LoopConfigControl); err == nil && ok {
 					control.RefreshLoopConfig(a.Name)
 				}
+			} else {
+				summary, err = c.Schedules.Rule(p.Ctx, owner)
 			}
-			return LoopScheduleResult{Name: a.Name, Schedule: a.ScheduleRRule, ScheduleNextAt: scheduleNextAt(a)}, nil
+			if err != nil {
+				return nil, err
+			}
+			return LoopScheduleResult{Name: a.Name, Schedule: summary.Schedule, ScheduleNextAt: summary.ScheduleNextAt}, nil
 		},
 	})
-}
-
-// scheduleNextAt is the next scheduled start in the stored time format, or ""
-// when the agent has no schedule or its rule has finished.
-func scheduleNextAt(a agent.Agent) string {
-	next, ok := schedule.NextRRule(a.ScheduleRRule, time.Now(), time.Local)
-	if !ok {
-		return ""
-	}
-	return store.FormatTime(next)
 }
 
 func userPromptGet() dispatch.Command {

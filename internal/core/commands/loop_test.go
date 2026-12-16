@@ -112,18 +112,20 @@ func TestLoopScheduleSetReadClear(t *testing.T) {
 	if err := as.Create(agent.Agent{Name: "smoke", ImageRef: "basic:latest"}); err != nil {
 		t.Fatal(err)
 	}
+	rules := map[string]string{}
+	fakeCalendar(t, c, rules)
 	cmd := h(t, "loop.schedule")
 	res, err := cmd(c, registry.Params{"name": "smoke", "value": "RRULE:FREQ=DAILY;BYHOUR=9;BYMINUTE=30"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, _ := as.Get("smoke")
-	if !strings.HasPrefix(got.ScheduleRRule, "DTSTART:") ||
-		!strings.HasSuffix(got.ScheduleRRule, "\nRRULE:FREQ=DAILY;BYHOUR=9;BYMINUTE=30;BYSECOND=0") {
-		t.Fatalf("stored schedule = %q", got.ScheduleRRule)
+	got := rules["smoke"]
+	if !strings.HasPrefix(got, "DTSTART:") ||
+		!strings.HasSuffix(got, "\nRRULE:FREQ=DAILY;BYHOUR=9;BYMINUTE=30;BYSECOND=0") {
+		t.Fatalf("stored schedule = %q", got)
 	}
 	view := res.(LoopScheduleResult)
-	if view.Schedule != got.ScheduleRRule {
+	if view.Schedule != got {
 		t.Fatalf("set result = %v", view)
 	}
 	next, err := time.Parse(time.RFC3339, view.ScheduleNextAt)
@@ -133,15 +135,15 @@ func TestLoopScheduleSetReadClear(t *testing.T) {
 
 	if _, err := cmd(c, registry.Params{"name": "smoke", "value": "FREQ=SECONDLY"}); err == nil {
 		t.Fatal("second-precision schedule accepted")
-	} else if ue, ok := err.(api.UserError); !ok || ue.Code != "bad_schedule" {
+	} else if status, code, _, _, ok := api.ErrorResponse(err); !ok || status != 400 || code != "bad_schedule" {
 		t.Fatalf("err = %#v, want bad_schedule", err)
 	}
-	if after, _ := as.Get("smoke"); after.ScheduleRRule != got.ScheduleRRule {
-		t.Fatalf("rejected rule changed the schedule to %q", after.ScheduleRRule)
+	if after := rules["smoke"]; after != got {
+		t.Fatalf("rejected rule changed the schedule to %q", after)
 	}
 
 	read, err := cmd(c, registry.Params{"name": "smoke"})
-	if err != nil || read.(LoopScheduleResult).Schedule != got.ScheduleRRule {
+	if err != nil || read.(LoopScheduleResult).Schedule != got {
 		t.Fatalf("read = %v, %v", read, err)
 	}
 
@@ -152,7 +154,31 @@ func TestLoopScheduleSetReadClear(t *testing.T) {
 	if v := cleared.(LoopScheduleResult); v.Schedule != "" || v.ScheduleNextAt != "" {
 		t.Fatalf("clear result = %v", v)
 	}
-	if after, _ := as.Get("smoke"); after.ScheduleRRule != "" {
-		t.Fatalf("schedule after clear = %q", after.ScheduleRRule)
+	if after := rules["smoke"]; after != "" {
+		t.Fatalf("schedule after clear = %q", after)
+	}
+}
+
+func TestCalendarUnavailable(t *testing.T) {
+	c, as, _ := ctxWithStore(t)
+	if err := as.Create(agent.Agent{Name: "smoke"}); err != nil {
+		t.Fatal(err)
+	}
+	view, err := h(t, "agent.inspect")(c, registry.Params{"name": "smoke"})
+	if err != nil || !view.(AgentView).ScheduleUnavailable {
+		t.Fatal(view, err)
+	}
+	if _, err := h(t, "loop.interval")(c, registry.Params{"name": "smoke", "value": 60}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := h(t, "agent.ps")(c, registry.Params{})
+	if got := mustAgentRows(t, rows, err); len(got) != 1 || got[0].IntervalS != 60 {
+		t.Fatal(got)
+	}
+	for _, path := range []string{"loop.schedule", "schedule.ls", "schedule.pending", "schedule.resolve"} {
+		_, err := h(t, path)(c, registry.Params{"name": "smoke", "id": "one", "action": "run"})
+		if status, code, _, _, ok := api.ErrorResponse(err); !ok || code != "module_unavailable" || status != 503 {
+			t.Errorf("%s: %v", path, err)
+		}
 	}
 }

@@ -115,10 +115,6 @@ type Agent struct {
 	// column is loaded read-only.
 	MaxIdleIterations int
 	AIStallTimeoutS   int
-	// ScheduleRRule is the normalized RFC 5545 DTSTART + RRULE that starts loop
-	// iterations at whole minutes; empty means no schedule. Owned by
-	// SetSchedule (Update never touches it).
-	ScheduleRRule string
 	// MailInstantSenders is the agents that may send this agent an instant
 	// letter; nil means not set (the lead of its group may). Owned by
 	// SetMailInstantSenders (Update never touches it).
@@ -731,17 +727,6 @@ func (s *Store) SetNotes(name, notes string) error {
 	return affected(res)
 }
 
-// SetSchedule sets (or clears with "") an agent's loop schedule. The caller
-// stores the normalized rule (schedule.NormalizeRRule). Owned solely by this
-// setter — Update never touches the schedule.
-func (s *Store) SetSchedule(name, rule string) error {
-	res, err := s.db.Exec(`UPDATE agents SET schedule_rrule=? WHERE name=?`, rule, name)
-	if err != nil {
-		return err
-	}
-	return affected(res)
-}
-
 // SetColor sets (or clears with "") an agent's accent color. Owned solely by
 // this setter — Update never touches color, mirroring SetAlias/SetNotes.
 func (s *Store) SetColor(name, color string) error {
@@ -760,7 +745,7 @@ const selectAgentsSQL = `SELECT a.name, a.image_ref, a.image_digest, a.created_a
 		a.messages_batch, a.messages_max_queue, a."group", a.status_message, a.status_updated,
 		a.alias, a.notes, a.color, a.max_idle_iterations, a.goal_enabled, a.goal_wait_customer_timeout_s,
 		a.goal_delivery_cooldown_s, a.ai_stall_timeout_s, a.last_goal_delivery_at, a.current_goal_task_key,
-		a.goal_config_revision, a.schedule_rrule, a.mail_instant_senders, i.incarnation, i.event_after
+		a.goal_config_revision, a.mail_instant_senders, i.incarnation, i.event_after
 		FROM agents AS a LEFT JOIN agent_identities AS i ON i.name = a.name`
 
 const getAgentSQL = selectAgentsSQL + ` WHERE a.name=?`
@@ -1475,7 +1460,7 @@ func scanAgent(row scanner) (Agent, error) {
 		&a.TimeoutS, &a.HardTimeoutS, &a.OnTimeout, &a.OnError, &a.UserPrompt, &env, &plugins,
 		&a.MessagesBatch, &a.MessagesMaxQueue, &a.Group, &a.StatusMessage, &a.StatusUpdated, &a.Alias, &a.Notes, &a.Color,
 		&a.MaxIdleIterations, &goalEnabled, &a.GoalWaitCustomerTimeoutS, &a.GoalDeliveryCooldownS, &a.AIStallTimeoutS, &a.LastGoalDeliveryAt, &a.CurrentGoalTaskKey,
-		&a.GoalConfigRevision, &a.ScheduleRRule, &instantSenders, &a.incarnation, &a.eventAfter)
+		&a.GoalConfigRevision, &instantSenders, &a.incarnation, &a.eventAfter)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Agent{}, ErrNotFound
 	}

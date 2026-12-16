@@ -36,7 +36,7 @@ func (m *Module) services() []modkit.Service {
 			var out Schedule
 			err := s.write(ctx, p.Owner{Agent: in.Agent, Incarnation: in.Incarnation}, func() error {
 				if in.Recipient == "" {
-					in.Recipient = RecipientForChannel(in.Agent, in.Channel)
+					in.Recipient = p.RecipientForChannel(in.Agent, in.Channel)
 				}
 				in.Channel = ""
 				var err error

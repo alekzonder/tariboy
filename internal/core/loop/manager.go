@@ -36,6 +36,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/telemetry"
 	"github.com/alekzonder/tariboy/internal/imagefile"
+	"github.com/alekzonder/tariboy/internal/schedulerproto"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -85,7 +86,8 @@ type ManagerConfig struct {
 	// interactive Restart attempts to acquire its launch gate.
 	BeforeRestartLaunch func()
 	Mail                *mail.Mail
-	Schedules           *schedule.Store
+	Deadlines           *schedule.Store
+	Schedules           schedulerproto.Services
 	Emit                func(events.Event)
 	Proxy               ProxyBinder
 	Groups              GroupProvisioner

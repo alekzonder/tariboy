@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	p "github.com/alekzonder/tariboy/internal/schedulerproto"
 	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
@@ -31,7 +32,7 @@ func TestCalendar(t *testing.T) {
 	if _, err := s.db.Exec(`INSERT INTO schedules (`+columns+`) VALUES ('alice','one',?,'oneshot','2026-01-01T00:00:00Z','agent:bob','{}',?,0,?)`, migrated, modkit.FormatTime(now), modkit.FormatTime(now)); err != nil {
 		t.Fatal(err)
 	}
-	sch := Schedule{Agent: "alice", Incarnation: "one", Recipient: RecipientForChannel("alice", "agent:bob:inbox"), Kind: "cron", Spec: "*/5 * * * *"}
+	sch := Schedule{Agent: "alice", Incarnation: "one", Recipient: p.RecipientForChannel("alice", "agent:bob:inbox"), Kind: "cron", Spec: "*/5 * * * *"}
 	first, err := s.Add(sch)
 	if err != nil || first.Recipient != "agent:bob" || first.NextFireAt != modkit.FormatTime(now.Add(5*time.Minute)) || first.ID == deadline || first.ID != prefix+"m000000001" {
 		t.Fatalf("first: %+v %v", first, err)
