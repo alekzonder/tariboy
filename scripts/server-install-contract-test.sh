@@ -171,10 +171,39 @@ done
 payload="$prefix/libexec/tariboy"
 mkdir -p "$payload"
 printf 'foreign\n' >"$payload/tariboyd"
-if install_ordinary; then exit 1; fi
-HOME="$home" make --no-print-directory -C "$ROOT" PREFIX="$prefix" uninstall >/dev/null
-test "$(cat "$payload/tariboyd")" = foreign
+for marker in missing symlink; do
+  if test "$marker" = symlink; then ln -s "$payload/tariboyd" "$payload/.make-install"; fi
+  if install_ordinary; then echo "accepted $marker ownership marker" >&2; exit 1; fi
+  HOME="$home" make --no-print-directory -C "$ROOT" PREFIX="$prefix" uninstall >/dev/null
+  test "$(cat "$payload/tariboyd")" = foreign
+done
+test -L "$payload/.make-install"
 mv "$payload" "$tmp/foreign-payload"
+
+# Check every destination before copying or removing any binary.
+mkdir "$payload" "$tmp/external"
+touch "$payload/.make-install"
+printf 'original\n' >"$payload/tariboyd"
+printf 'foreign\n' >"$tmp/external/tbox"
+for type in symlink directory; do
+  if test "$type" = symlink; then
+    ln -s "$tmp/external" "$payload/tbox"
+  else
+    mkdir "$payload/tbox"
+  fi
+  if install_ordinary; then echo "accepted $type destination" >&2; exit 1; fi
+  if HOME="$home" make --no-print-directory -C "$ROOT" PREFIX="$prefix" uninstall; then exit 1; fi
+  test "$(cat "$tmp/external/tbox")" = foreign
+  test "$(cat "$payload/tariboyd")" = original
+  test ! -L "$prefix/bin/tariboyd"
+  if test "$type" = symlink; then
+    test "$(readlink "$payload/tbox")" = "$tmp/external"
+    rm "$payload/tbox"
+  else
+    rmdir "$payload/tbox"
+  fi
+done
+mv "$payload" "$tmp/invalid-payload"
 
 # An earlier copy failure must reach make even if subsequent copies would work.
 cat >"$tools/install" <<'SH'
