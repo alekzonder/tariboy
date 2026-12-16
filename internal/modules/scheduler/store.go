@@ -79,7 +79,8 @@ func (s *Store) Add(sch Schedule) (Schedule, error) {
 	}
 	defer tx.Rollback()
 	// Keep the high-water mark across cancellation so retries cannot alias a new letter.
-	prefix := "sch-" + sch.Agent + "-" + now.Format("20060102150405") + "-"
+	// Numeric suffixes belong to migrated rows and independently allocated mail deadlines.
+	prefix := "sch-" + sch.Agent + "-" + now.Format("20060102150405") + "-m"
 	var seq int64
 	err = tx.QueryRow(`INSERT INTO counters(prefix,seq)
  SELECT ?,coalesce(max(cast(substr(id,length(?)+1) AS INTEGER)),0)+1 FROM schedules
