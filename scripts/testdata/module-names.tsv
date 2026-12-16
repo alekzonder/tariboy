@@ -911,7 +911,7 @@ internal/core/daemon/module_wiring_test.go	text	Plugins	2	host	4	309e3418f65a61b
 internal/core/daemon/module_wiring_test.go	text	PluginsDir	7	host	4	3d60dc83881a7783,3fce4c07794202de,62857484a9099ab1,62857484a9099ab1,7521f6dc5233e201,ca85b40f110fa233,f0776381bce35a83
 internal/core/daemon/module_wiring_test.go	text	buildPlugins	1	host	4	d19e74b5aeb1097b
 internal/core/daemon/module_wiring_test.go	text	plugin	1	host	4	0e3f3ef51ee88964
-internal/core/daemon/module_wiring_test.go	text	plugins	19	host	4	3dc5df6fe2039d11,4b8a203a539834b6,4e5e8094694adeb0,5856db6203424bc3,60646a0f5846c9a4,622d17fcf7e6faa5,622d17fcf7e6faa5,622d17fcf7e6faa5,622d17fcf7e6faa5,62857484a9099ab1,62857484a9099ab1,62857484a9099ab1,62857484a9099ab1,75fa392e8339d3c2,75fa392e8339d3c2,8f8a1f3c626644f9,b1e097f300241e40,b2f048d8222ea645,b91844fd51dda18a
+internal/core/daemon/module_wiring_test.go	text	plugins	16	host	4	3dc5df6fe2039d11,3f5943cb638c9cf8,4e5e8094694adeb0,622d17fcf7e6faa5,622d17fcf7e6faa5,622d17fcf7e6faa5,622d17fcf7e6faa5,62857484a9099ab1,62857484a9099ab1,62857484a9099ab1,62857484a9099ab1,75fa392e8339d3c2,75fa392e8339d3c2,8f8a1f3c626644f9,b2f048d8222ea645,b91844fd51dda18a
 internal/core/daemon/moduledata.go	text	plugin	3	host	4	0f5da9336ea0fd0d,0f5da9336ea0fd0d,56d91301b8bc582a
 internal/core/daemon/moduledata.go	text	plugins	11	host	4	0b16e83b1d645cd1,0b16e83b1d645cd1,260d72a496c0f9c4,29d9086c10ad56e1,2d706e6df2f976b8,3739537ed9ca065c,57054a6dd09708b2,a4c50aca32b8f909,b91844fd51dda18a,ce5454d1b6c82d5e,ed045416abaec8ce
 internal/core/daemon/moduledata_test.go	text	plugin	3	host	4	742e4ced7c3edcc4,eba413f4b51e248f,eba413f4b51e248f

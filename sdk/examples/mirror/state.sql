@@ -1,0 +1,2 @@
+CREATE TABLE mirror (total INTEGER NOT NULL, cursor INTEGER NOT NULL);
+INSERT INTO mirror VALUES (0, 0);

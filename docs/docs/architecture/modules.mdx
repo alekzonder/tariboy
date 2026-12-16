@@ -122,8 +122,8 @@ make sdk-check
 bash scripts/sdk-consumer-test.sh
 ```
 
-The last command packages the local SDK and runs the echo example's tests,
-build and manifest command in a separate Go project. It uses a temporary
+The last command packages the local SDK and tests, builds and prints the
+manifest of each example (echo, counter and mirror) in a separate Go project. It uses a temporary
 file proxy, no workspace or replacements, and the downloaded third-party
 dependencies. This is the `sdk-consumer` step of `make backend-check`.
 
@@ -2389,6 +2389,25 @@ empty `agent` and preserve payload numbers as `json.Number` in the SDK.
 Use `modkit.FollowEvents` and commit the publisher and ID with the local
 change before saving the cursor. On cursor expiry, reconcile with the
 publisher's snapshot service before resuming.
+
+### Counter and mirror
+
+The [SDK guide](https://github.com/alekzonder/tariboy/blob/main/sdk/README.md#run-two-modules-together)
+shows how to build and install two external modules together. Each uses
+its own workdir and SQLite database. Neither exposes agent tools.
+
+Each `counter.add` increases a total. Every integer above the last
+acknowledged ID through that total represents a pending increment, so one
+SQL update commits both the change and its publication intent. The sender
+retries the oldest pending ID until the host acknowledges it. No transaction
+stays open across a service call or publication.
+
+`mirror` requires counter version 1.0.0 or later. Its `FollowEvents`
+handler stages the highest increment ID seen. Its save callback commits
+that count and the cursor in one statement, so duplicate delivery cannot
+increase the count twice. When the cursor expires, mirror reads the total
+from the public `counter.snapshot` service before resuming. This also covers
+increments committed by counter whose events have yet to arrive.
 
 ## Hooks
 

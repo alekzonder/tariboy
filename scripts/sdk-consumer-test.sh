@@ -53,3 +53,18 @@ m = json.load(sys.stdin)
 if (m["protocol_version"], m["name"], m["exec"], m["api"]["commands"][0]["path"]) != (2, "echo", "echo", "echo.say"):
     sys.exit("unexpected echo manifest")
 '
+
+for name in counter mirror; do
+  mkdir "$tmp/$name"
+  cd "$tmp/$name"
+  cp "$tmp/consumer"/go.{mod,sum} "$root/sdk/examples/$name/"*.{go,sql} .
+  go mod edit -module="example.org/$name"
+  go test -mod=readonly -count=1 ./...
+  go build -mod=readonly -o "$name" .
+  "./$name" manifest | python3 -c '
+import json, sys
+m = json.load(sys.stdin)
+if (m["protocol_version"], m["name"], m["exec"]) != (2, sys.argv[1], sys.argv[1]):
+    sys.exit("unexpected module manifest")
+' "$name"
+done

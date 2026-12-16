@@ -22,6 +22,8 @@ import (
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
+const moduleInstallPath = "/api/plugins"
+
 // A serving core module's operator command answers through the daemon socket
 // and its program is linked; a crash makes the command answer 503 until the
 // module serves again; disable removes both; a daemon stop asks the module to
@@ -52,14 +54,14 @@ func TestDaemonServesModuleAndLinksItsProgram(t *testing.T) {
 		t.Fatal("the restarted module has the old pid")
 	}
 
-	if _, err := cl.Call("POST", "/api/plugins/fake/disable", nil); err != nil {
+	if _, err := cl.Call("POST", moduleInstallPath+"/fake/disable", nil); err != nil {
 		t.Fatal(err)
 	}
 	waitAnswer(t, sock, "GET", "/api/fake/ping", 404, "not_found")
 	if _, err := os.Lstat(link); !os.IsNotExist(err) {
 		t.Fatalf("program link after disable: %v", err)
 	}
-	if _, err := cl.Call("POST", "/api/plugins/fake/enable", nil); err != nil {
+	if _, err := cl.Call("POST", moduleInstallPath+"/fake/enable", nil); err != nil {
 		t.Fatal(err)
 	}
 	waitAnswer(t, sock, "GET", "/api/fake/ping", 200, `"caller":"operator"`)
@@ -81,7 +83,7 @@ func TestDaemonStopWithHandoffMarkerSendsHandoff(t *testing.T) {
 	storetest.Seed(t, p.DB())
 	mod := writeFakeModule(t)
 	cl, stop := startIsolatedDaemon(t, base)
-	if _, err := cl.Call("POST", "/api/plugins", map[string]any{"path": mod.dir}); err != nil {
+	if _, err := cl.Call("POST", moduleInstallPath, map[string]any{"path": mod.dir}); err != nil {
 		t.Fatal(err)
 	}
 	waitAnswer(t, p.Socket(), "GET", "/api/fake/ping", 200, "operator")
@@ -163,7 +165,7 @@ func TestModuleRefusedByGatewayShowsError(t *testing.T) {
 	cl := startModuleDaemon(t, base, exeDir, Options{}).cl
 	var view string
 	if !testutil.WaitFor(20*time.Second, func() bool {
-		raw, err := cl.Call("GET", "/api/plugins", nil)
+		raw, err := cl.Call("GET", moduleInstallPath, nil)
 		view = string(raw)
 		return err == nil && strings.Contains(view, `"state":"error"`) && strings.Contains(view, "activation")
 	}) {
