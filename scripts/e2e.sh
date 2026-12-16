@@ -71,6 +71,12 @@ wait_for_stores "$BIN/tariboy" "$SOCK"
 
 sa() { "$BIN/tariboy" --socket "$SOCK" "$@"; }
 
+# Agent changes can temporarily block Tasks. Preview exercises iteration.prepare
+# without running an iteration or consuming mail.
+wait_for_iteration_ready() {
+  wait_for_module_read "$BIN/tariboy" "$SOCK" Tasks prompt get "$1" --json
+}
+
 # Read the entire stream. With pipefail, grep -q can give the CLI SIGPIPE after a match.
 matches() { grep "$@" >/dev/null; }
 
@@ -119,6 +125,7 @@ echo "--- agent ps shows the agent"
 sa agent ps | matches "smoke" || { echo "FAIL: agent ps"; exit 1; }
 
 echo "--- exec one manual iteration"
+wait_for_iteration_ready smoke
 sa agent exec smoke >/dev/null || { echo "FAIL: agent exec"; exit 1; }
 
 echo "--- wait for the iteration to reach done (stub calls i-am-done)"
@@ -156,6 +163,7 @@ echo "--- mail: agent A mails agent B"
 sa agent run basic-example:latest --name alice --harness stub --interactive false \
   --env "STUB_SEND=agent:bob|hello-from-alice,STUB_CALL_DONE=1" | matches "name: alice" \
   || { echo "FAIL: run alice"; exit 1; }
+wait_for_iteration_ready alice
 sa agent exec alice >/dev/null || { echo "FAIL: exec alice send"; exit 1; }
 
 echo "--- mail: the letter is in alice's sent box and bob's mailbox"
@@ -198,6 +206,7 @@ if [ -n "${E2E_SLOW:-}" ]; then
   sa agent start sched >/dev/null || { echo "FAIL: start sched"; exit 1; }
   # First iteration arms the one-shot; the schedule names no recipient, so its
   # letter goes to agent:sched itself.
+  wait_for_iteration_ready sched
   sa agent exec sched >/dev/null || { echo "FAIL: exec sched"; exit 1; }
   SCHED_ARMED=0
   for _ in $(seq 1 100); do
@@ -225,6 +234,7 @@ echo "--- ai proxy: an iteration drives agent -> proxy -> fake upstream"
 sa agent run basic-example:latest --name usagebot --harness stub --interactive false \
   --env "STUB_AI=1,STUB_CALL_DONE=1" | matches "name: usagebot" \
   || { echo "FAIL: run usagebot"; exit 1; }
+wait_for_iteration_ready usagebot
 sa agent exec usagebot >/dev/null || { echo "FAIL: exec usagebot"; exit 1; }
 
 echo "--- ai proxy: usage row recorded with attribution + tokens + cost"
@@ -273,6 +283,7 @@ fi
 echo "--- retention: run an agent through two iterations under keep-1"
 sa agent run basic-example:latest --name retbot --harness stub --interactive false | matches "name: retbot" \
   || { echo "FAIL: run retbot"; exit 1; }
+wait_for_iteration_ready retbot
 sa agent exec retbot >/dev/null || { echo "FAIL: exec retbot 1"; exit 1; }
 for _ in $(seq 1 100); do sa --json iteration ls retbot | matches '"status":"done"' && break; sleep 0.1; done
 sa agent exec retbot >/dev/null || { echo "FAIL: exec retbot 2"; exit 1; }
