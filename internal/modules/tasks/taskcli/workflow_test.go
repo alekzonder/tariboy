@@ -524,3 +524,27 @@ func TestWorkflowGetPrintsThePreviousVisitInFull(t *testing.T) {
 		t.Errorf("heading without a previous visit:\n%s", &out)
 	}
 }
+
+func TestOperatorHintsUseTariboyTasks(t *testing.T) {
+	for _, tc := range []struct {
+		args, result, want string
+	}{
+		{"list", `{"tasks":[{"key":"DEV-1"}],"next_cursor":"DEV-2"}`, "list --after DEV-2"},
+		{"show DEV-1", `{"task":{"key":"DEV-1","workflow_digest":"d"}}`, "workflow get DEV-1"},
+		{"workflow get DEV-1", sampleView, "advance DEV-1 --from develop"},
+		{"done DEV-1 --revision 3", "", "advance DEV-1 --from develop"},
+	} {
+		t.Run(tc.args, func(t *testing.T) {
+			caller := &recorder{result: json.RawMessage(tc.result)}
+			if tc.result == "" {
+				caller.err = &client.APIError{Code: "workflow_managed", Details: map[string]any{"status": "develop"}}
+			}
+			withCaller(t, caller)
+			var out strings.Builder
+			RunOperator(t.Context(), strings.Fields(tc.args), "/daemon.sock", &out, &out)
+			if !strings.Contains(out.String(), "tariboy tasks "+tc.want) {
+				t.Errorf("%s: %s", tc.args, &out)
+			}
+		})
+	}
+}

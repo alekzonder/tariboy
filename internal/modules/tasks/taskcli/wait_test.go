@@ -428,3 +428,18 @@ func TestWorkflowLogPrintsTheTextAndSaysWhenTruncated(t *testing.T) {
 		t.Fatalf("stdout %q stderr %q", &out, &errOut)
 	}
 }
+
+func TestOperatorAdvanceHints(t *testing.T) {
+	fakeClock(t)
+	for _, tc := range []struct{ result, want string }{
+		{pendingRequest, "workflow get DEV-1"},
+		{`{"state":"rejected","outcome":"approve"}`, "advance DEV-1 --outcome approve --from review"},
+		{`{"state":"failed","result_message":"log: /runs/12/run.log"}`, "workflow log DEV-1 12"},
+	} {
+		withCaller(t, &pollCaller{first: json.RawMessage(pendingRequest), polls: []func() (json.RawMessage, error){reply(tc.result)}})
+		var out strings.Builder
+		if code := RunOperator(t.Context(), advanceArgs(), "/daemon.sock", io.Discard, &out); code != 1 || !strings.Contains(out.String(), "tariboy tasks "+tc.want) {
+			t.Errorf("wanted %q, got code %d and %s", tc.want, code, &out)
+		}
+	}
+}

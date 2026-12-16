@@ -11,6 +11,7 @@ import (
 )
 
 type request struct {
+	prog   string
 	action string
 	spec   taskwire.Spec
 	// input is the parsed request struct; payload is its tools-socket body.

@@ -5,7 +5,7 @@ set -u
 snap() { python3 "$TARIBOY_WORKFLOW_DIR/scripts/snapshot.py" "$@"; }
 
 [ -z "${TARIBOY_TOOLS_SOCKET:-}" ] || exit 1
-case "$PATH" in */agent-programs/*) echo "agent tools reached a workflow check" >&2; exit 1 ;; esac
+case ":$PATH:" in *":$E2E_AGENT_BIN:"*) echo "agent tools reached a workflow check" >&2; exit 1 ;; esac
 
 pwd -P >"$TARIBOY_TASK_DIR/agent-check.cwd"
 printf '%s\n' "${AGENT_MARK:-}" >"$TARIBOY_TASK_DIR/agent-check.mark"

@@ -157,7 +157,8 @@ func TestBudgetExhaustedBlocksAFlexibleTask(t *testing.T) {
 	}
 	detail := taskDetail(t, svc, blocked)
 	if len(detail.Comments) != 1 || !strings.Contains(detail.Comments[0].Body, "@"+blocked.Customer) ||
-		!strings.Contains(detail.Comments[0].Body, want) {
+		!strings.Contains(detail.Comments[0].Body, want) ||
+		!strings.Contains(detail.Comments[0].Body, "tariboy tasks update "+parent.Key+" --budget-usd AMOUNT") {
 		t.Fatalf("comments = %#v", detail.Comments)
 	}
 	// A second refusal changes nothing.
@@ -212,7 +213,8 @@ func TestBudgetExhaustedPausesAWorkflowTask(t *testing.T) {
 		t.Fatalf("paused = %#v", paused)
 	}
 	waits := openWaitRows(t, svc, task)
-	if len(waits) != 1 || !strings.Contains(waits[0].body, "spent $1.00 of $1.00") {
+	if len(waits) != 1 || !strings.Contains(waits[0].body, "spent $1.00 of $1.00") ||
+		!strings.Contains(waits[0].body, "tariboy tasks update KEY --budget-usd AMOUNT") {
 		t.Fatalf("waits = %#v", waits)
 	}
 	if err := svc.HandleBudgetExhausted(ctx, task.Key); err != nil {

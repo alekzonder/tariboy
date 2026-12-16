@@ -13,3 +13,9 @@ func TestAgentActionsMatchSpecs(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentActionRejectsWrongRequestType(t *testing.T) {
+	if _, err := agentActions["show"](t.Context(), nil, Actor{}, &taskwire.ListRequest{}); err == nil {
+		t.Fatal("accepted list request for show")
+	}
+}

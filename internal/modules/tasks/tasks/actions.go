@@ -14,7 +14,11 @@ type agentRun func(context.Context, *TaskService, Actor, any) (any, error)
 
 func onAgent[T any](run func(*TaskService, context.Context, Actor, *T) (any, error)) agentRun {
 	return func(ctx context.Context, s *TaskService, actor Actor, request any) (any, error) {
-		return run(s, ctx, actor, request.(*T))
+		input, ok := request.(*T)
+		if !ok || input == nil {
+			return nil, fmt.Errorf("unexpected task request type %T, expected %T", request, input)
+		}
+		return run(s, ctx, actor, input)
 	}
 }
 
