@@ -407,16 +407,33 @@ func (b *agentBins) syncDir(dir string) error {
 			errs = append(errs, err)
 			continue
 		}
-		owner := filepath.Join(".owners", name)
-		if err := root.Symlink(target, owner); err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		if err := root.Link(owner, name); err != nil {
-			errs = append(errs, err, root.Remove(owner))
-		}
+		errs = append(errs, b.publishProgram(root, name, target))
 	}
 	return errors.Join(errs...)
+}
+
+// A crash between updating the two names can leave just the ownership link.
+// Only reconcile metadata for a currently declared program.
+func (b *agentBins) publishProgram(root *os.Root, name, target string) error {
+	owner := filepath.Join(".owners", name)
+	previous, err := root.Readlink(owner)
+	if err == nil {
+		if b.moduleOf(previous) == "" {
+			return fmt.Errorf("foreign agent program metadata: %s", owner)
+		}
+		if previous == target {
+			return root.Link(owner, name)
+		}
+		if err := root.Remove(owner); err != nil {
+			return err
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	if err := root.Symlink(target, owner); err != nil {
+		return err
+	}
+	return root.Link(owner, name)
 }
 
 func sameProgramLink(root *os.Root, link, owner string) bool {
