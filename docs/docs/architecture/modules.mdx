@@ -228,7 +228,7 @@ shortened.
 | `description` | Optional text. |
 | `types` | Optional for protocol 2. A listed type must be a known plugin type, and `mail.receive` still needs `mail-sink`. |
 | `requires.core` | Empty, or exactly `>=X.Y.Z`. Install fails when the running version is lower. A leading `v` and a `-` or `+` suffix of the running version are ignored, and a running version that does not parse, such as a development build, passes. |
-| `requires.modules` | Names of modules that must be installed, enabled or not. Only the names are checked; the version values are ignored. |
+| `requires.modules` | Maps each required module name to `""` or `"*"` for any installed version, `"X.Y.Z"` for an exact version or `">=X.Y.Z"` for a minimum. An installed but disabled module counts. |
 | `permissions` | Any of `mail.send`, `mail.send_as`, `mail.close`, `mail.read`, `mail.addresses`, `agents.read`, `agents.fields`, `agents.references`, `agents.runtime`, `runtime.environment`, `events.read`, `ai.limits`, `ai.usage`, `iterations.images`, `images.latest`, `images.portable`, `modules.call:<module>`, `iteration.focus`, `operations.write`, `compose.callbacks`, `telegram.callbacks`, `stores.callbacks`, `stores.workflows.read`, `audit.redelivery`. See [Permissions](#permissions). |
 | `agent_fields` | The core agent fields whose projections this module owns and may write with `PUT agents/{name}/fields/{field}`. The one known field is `current_goal_task_key`. Needs `agents.fields`; shipped modules only. The `tasks` module declares exactly `["current_goal_task_key"]`. |
 | `capabilities` | Agent capabilities the module provides. See [Install checks](#install-checks). |
@@ -334,7 +334,7 @@ Besides validation, every install, operator or bundled, checks:
 | An operator install uses the name of a bundled module, of a bundled record, or of a removed bundled module | `409 name_reserved` |
 | A capability that the core provides itself, or that another installed plugin already declares | `409 capability_conflict` |
 | A mail kind or an address scheme that another installed module already declares | `409 capability_conflict`, `module X declares mail kind "k", which plugin Y already declares` (the same for an address scheme) |
-| `requires.core` above the running version, or a module of `requires.modules` that is not installed | `409 requires_unmet` |
+| Unmet core floor, missing or incompatible required module, invalid module constraint or dependency cycle | `409 requires_unmet` |
 
 Any other install failure, a validation error included, is
 `400 install_failed`. The core checks the routes and command paths later, when
@@ -382,6 +382,22 @@ Readiness:
 
 The rest of stdout and all of stderr go, with a timestamp on each line, to
 `<base-dir>/plugins/<name>/logs/plugin.log` (`tariboy plugin logs NAME`).
+
+Before installing or updating, the host checks the proposed dependency graph,
+including the constraints of installed consumers. A self-reference or a cycle
+blocks the change. Version comparisons use three decimal numbers. An unknown
+module version can satisfy only an unrestricted dependency. If an older
+installation has an invalid constraint, the host records the error at startup
+and preserves its files and data. Install a corrected version to repair it.
+
+On startup the host visits modules and their dependencies in name order,
+starting required providers before their consumers. Each consumer waits for
+its providers' initial handshake, health check and route registration or
+a failed attempt. Independent modules can start meanwhile. A disabled or
+temporarily unavailable provider leaves the consumer running. Calls to the
+unavailable service fail until the provider returns. The host does not replay
+a failed call. For optional integrations, omit the dependency and handle
+service unavailability at the call site.
 
 A module that exits, fails the handshake or becomes unhealthy is started
 again after a pause of 0.5 seconds, doubled after each failure up to 30
@@ -2873,8 +2889,6 @@ the meantime, run `tariboy plugin disable scripts`; the rows stay in
   scheme; only `plugin rm` and the module's own address calls do. If address cleanup fails, the addresses may still accept
   letters until cleanup completes. Tasks requires the
   [removal evidence](#install-enable-disable-and-remove) above.
-- `requires.modules` is checked by name at install only; the core does not
-  order the start of dependent modules.
 
 ## Related reference
 

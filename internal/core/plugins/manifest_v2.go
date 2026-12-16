@@ -377,3 +377,24 @@ func underPrefix(path, prefix string) bool {
 	}
 	return !slices.Contains(strings.Split(path, "/"), "..")
 }
+
+// Keep historic declarations readable for inspection and repair. Check their
+// previously ignored constraints before install and launch.
+func checkProvider(consumer, name, required string, provider Manifest) error {
+	if provider.Name != name || !ValidName(name) {
+		return unmet("module %s requires module %s", consumer, name)
+	}
+	if required == "" || required == "*" {
+		return nil
+	}
+	value, floor := strings.CutPrefix(required, ">=")
+	want, ok := parseVersionTriple(value)
+	if !ok {
+		return unmet("module %s has invalid requires.modules constraint %q for %s", consumer, required, name)
+	}
+	have, known := parseVersionTriple(provider.Version)
+	if !known || (have != want && (!floor || slices.Compare(have[:], want[:]) < 0)) {
+		return unmet("module %s requires %s %s (installed %s)", consumer, name, required, provider.Version)
+	}
+	return nil
+}
