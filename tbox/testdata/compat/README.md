@@ -13,6 +13,10 @@ These fixtures pin the image archive format tbox shares with tariboy
   `internal/core/image/tbox_compat_test.go`); `TestCompatDigest` in
   `libs/imagekit/archive` requires tbox to produce the same value. Never edit
   it to make tbox pass: find the byte difference instead.
+- `v2-child/` extends `v2-basic/`, repeats its own prompt and supplies a
+  different role. Both builders check `v2-child.digest` under the name
+  `v2-child`. The standalone build test also reads the earlier digest with
+  unnumbered prompt sources after rebuilding.
 - `v3-marked/`: a schema-v3 source with plugins, runtime entries and
   `only: tariboy` entries next to a normal skill and prompts (image name
   `compat-marked`).

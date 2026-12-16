@@ -61,6 +61,8 @@ type SkillEntry struct {
 // PromptEntry is one prompts[] item. BaseDir is the directory of the
 // Tariboyfile that declared it; it is not read from YAML.
 type PromptEntry struct {
+	layerSource string // Archive metadata only. File still controls resolution and scope.
+
 	File    string `yaml:"file,omitempty"`
 	Git     string `yaml:"git,omitempty"`
 	Path    string `yaml:"path,omitempty"`

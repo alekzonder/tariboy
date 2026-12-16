@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/libs/imagekit"
+	"github.com/alekzonder/tariboy/libs/imagekit/archive"
+	"github.com/alekzonder/tariboy/libs/imagekit/imgstore"
 )
 
 // acquired runs lock in a goroutine and reports when it returns. The caller
@@ -149,4 +151,90 @@ func TestListWaitsForPublication(t *testing.T) {
 	mustWait(t, done, "listing while publishing")
 	release()
 	mustAcquire(t, done, "listing after publish")()
+}
+
+func standaloneImage(t *testing.T, body string) archive.Image {
+	t.Helper()
+	img, err := archive.Assemble("demo", "", fixedClock()(), nil, []archive.PromptLayer{{Source: "./b.md", Category: "source", Base: "b.md", Body: []byte(body)}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return img
+}
+
+func TestCrossClientPublication(t *testing.T) {
+	t.Parallel()
+	core := &Store{Dir: t.TempDir()}
+	client := imgstore.Store{Dir: core.Dir, Shared: true}
+	ref := Ref{Name: "demo", Tag: "latest"}
+	tag := imgstore.Ref{Name: ref.Name, Tag: ref.Tag}
+	seed(t, core, ref.Name)
+	first, err := client.Open(tag)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := core.ArchiveBytes(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := standaloneImage(t, "second")
+	publish := func() error {
+		_, err := client.Publish(ref.Name, second, []string{ref.Tag})
+		return err
+	}
+	if err := publish(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := core.RenderPrompt(ref); err != nil || got != "second" {
+		t.Fatalf("prompt %q %v", got, err)
+	}
+
+	unlock, err := core.LockRef(ref.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- publish() }()
+	_, installErr := core.InstallArchive(ref, data)
+	unlock()
+	if err := <-done; err != nil || installErr != nil {
+		t.Fatalf("publication: %v %v", err, installErr)
+	}
+	got, err := client.Open(tag)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id, err := core.Resolve(ref); err != nil || id != second.Manifest.ID || got.Manifest.Digest != id {
+		t.Fatalf("tag %s, archive %s: %v", id, got.Manifest.Digest, err)
+	}
+	for _, id := range []string{first.Manifest.ID, second.Manifest.ID} {
+		if m, err := core.InspectPinned(ref, id); err != nil || m.Digest != id {
+			t.Fatalf("pinned %s: %s %v", id, m.Digest, err)
+		}
+	}
+}
+
+func TestSharedStoreMigration(t *testing.T) {
+	t.Parallel()
+	core := &Store{Dir: t.TempDir()}
+	seed(t, core, "demo")
+	client := imgstore.Store{Dir: core.Dir, Shared: true}
+	private := imgstore.Store{Dir: t.TempDir()}
+	old := standaloneImage(t, "private")
+	if _, err := private.Publish("demo", old, []string{"latest", "legacy"}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := client.Migrate(private.Dir); err != nil {
+			t.Fatal(err)
+		}
+		for tag, want := range map[string]string{"latest": "BODY demo", "legacy": "private"} {
+			if prompt, err := core.RenderPrompt(Ref{Name: "demo", Tag: tag}); err != nil || prompt != want {
+				t.Fatalf("%s: %q %v", tag, prompt, err)
+			}
+			if img, err := private.Open(imgstore.Ref{Name: "demo", Tag: tag}); err != nil || img.Manifest.ID != old.Manifest.ID {
+				t.Fatalf("private %s: %s %v", tag, img.Manifest.ID, err)
+			}
+		}
+	}
 }

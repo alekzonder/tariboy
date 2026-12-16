@@ -7,9 +7,19 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 )
 
 const maxExtendsDepth = 16
+
+// ExtendsPromptDir is reserved for local prompt files in an assembled v2 source.
+const ExtendsPromptDir = ".tariboy-extends"
+
+// LayerPromptPath names a layer's local prompt relative to the assembled source.
+func LayerPromptPath(layer int, rel string) string {
+	return filepath.Join(ExtendsPromptDir, strconv.Itoa(layer), rel)
+}
 
 // ErrRemoteUnsupported is returned by the local resolvers for git and url
 // entries; the source package fetches those.
@@ -31,7 +41,15 @@ func LoadWith(dir string, remap Remap) (*File, error) {
 		return nil, err
 	}
 	merged := &File{}
-	for _, l := range layers {
+	layeredV2 := len(layers) > 1 && !slices.ContainsFunc(layers, func(f *File) bool { return f.SchemaVersion != 2 })
+	for k, l := range layers {
+		if layeredV2 {
+			for i, p := range l.Prompts {
+				if strings.HasPrefix(p.File, "./") {
+					l.Prompts[i].layerSource = "./" + filepath.ToSlash(LayerPromptPath(k, filepath.FromSlash(p.File)))
+				}
+			}
+		}
 		merged.Plugins = append(merged.Plugins, l.Plugins...)
 		merged.Skills = append(merged.Skills, l.Skills...)
 		merged.Prompts = append(merged.Prompts, l.Prompts...)
@@ -50,13 +68,29 @@ func LoadWith(dir string, remap Remap) (*File, error) {
 }
 
 func layers(dir string) ([]*File, error) {
-	var out []*File
+	return WalkLayers(dir, func(path string) (*File, []string, error) {
+		f, err := Parse(path)
+		if err != nil {
+			return nil, nil, err
+		}
+		return f, f.Extends, nil
+	})
+}
+
+// WalkLayers loads each canonical directory once, parents first in declaration
+// order. The caller chooses which source schemas to accept.
+func WalkLayers[T any](dir string, load func(string) (T, []string, error)) ([]T, error) {
+	var out []T
 	seen := map[string]bool{}
 	var visit func(dir string, stack []string) error
 	visit = func(dir string, stack []string) error {
 		canonical, err := filepath.EvalSymlinks(dir)
 		if err != nil {
 			return fmt.Errorf("extends: image %s is missing: %w", dir, err)
+		}
+		canonical, err = filepath.Abs(canonical)
+		if err != nil {
+			return err
 		}
 		if slices.Contains(stack, canonical) {
 			return fmt.Errorf("extends: cycle through %s", canonical)
@@ -67,12 +101,12 @@ func layers(dir string) ([]*File, error) {
 		if seen[canonical] {
 			return nil
 		}
-		f, err := Parse(canonical)
+		f, parents, err := load(canonical)
 		if err != nil {
 			return fmt.Errorf("extends: %s: %w", canonical, err)
 		}
 		stack = append(stack, canonical)
-		for _, parent := range f.Extends {
+		for _, parent := range parents {
 			if !filepath.IsAbs(parent) {
 				parent = filepath.Join(canonical, parent)
 			}

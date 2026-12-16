@@ -153,6 +153,9 @@ func ResolvePromptFileWith(e PromptEntry, remap Remap, skillDirs ...string) (str
 	if info.Size() > maxFileSize {
 		return "", "", "", fmt.Errorf("prompt path %q exceeds %d bytes", e.File, maxFileSize)
 	}
+	if e.layerSource != "" {
+		return abs, e.layerSource, category, nil
+	}
 	return abs, e.File, category, nil
 }
 

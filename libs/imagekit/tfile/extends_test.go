@@ -1,8 +1,11 @@
 package tfile
 
 import (
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -155,5 +158,37 @@ func TestLoadKeepsTariboyOnlySkillDirsForPrompts(t *testing.T) {
 	tb := f.ForTbox()
 	if len(tb.SkillDirs()) != 0 || len(tb.Prompts) != 1 {
 		t.Fatalf("tbox view: dirs %v prompts %+v", tb.SkillDirs(), tb.Prompts)
+	}
+}
+
+func TestWalkLayers(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for _, name := range []string{"base", "left", "right", "child"} {
+		if err := os.Mkdir(filepath.Join(dir, name), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	parents := map[string][]string{"child": {"../left", "../right"}, "left": {"../base"}, "right": {filepath.Join(dir, "base")}}
+	walk := func() ([]string, error) {
+		return WalkLayers(filepath.Join(dir, "child"), func(path string) (string, []string, error) {
+			name := filepath.Base(path)
+			return name, parents[name], nil
+		})
+	}
+	got, err := walk()
+	if err != nil || !slices.Equal(got, []string{"base", "left", "right", "child"}) {
+		t.Fatalf("%v %v", got, err)
+	}
+	if err := os.Symlink("child", filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	parents["base"] = []string{"../link"}
+	if _, err := walk(); err == nil || !strings.Contains(err.Error(), "cycle") {
+		t.Fatalf("cycle: %v", err)
+	}
+	_, err = WalkLayers(dir, func(string) (int, []string, error) { return 0, nil, os.ErrPermission })
+	if !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("load error: %v", err)
 	}
 }
