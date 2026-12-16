@@ -42,8 +42,15 @@ func TestTelegramAgentAndTaskCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var replace func()
 	backend := gateway.NewHandlerBackend(func(name string) (http.Handler, bool) {
+		if replace != nil {
+			replace()
+		}
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if replace != nil || !tasks.TrustedService {
+				t.Error("request reached an unverified or replaced handler")
+			}
 			var body struct {
 				Params map[string]any `json:"params"`
 			}
@@ -57,12 +64,63 @@ func TestTelegramAgentAndTaskCommands(t *testing.T) {
 	if err := gw.Activate(tasks); err != nil {
 		t.Fatal(err)
 	}
-	w := httptest.NewRecorder()
 	callbacks := moduleCallbacks{reg: mg.reg, cctx: mg.cctx}
-	callbacks.telegramCommand(gw)(w, httptest.NewRequest("POST", "/", nil), req)
+	call := func() *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		callbacks.telegramCommand(gw)(w, httptest.NewRequest("POST", "/", nil), req)
+		return w
+	}
+	if w := call(); w.Code != 503 {
+		t.Errorf("unverified owner: %d %s", w.Code, w.Body)
+	}
+	tasks.TrustedService, tasks.ServiceLife = true, t.Context().Done()
+	if err := gw.Activate(tasks); err != nil {
+		t.Fatal(err)
+	}
+	replace = func() {
+		tasks.ServiceLife = make(chan struct{})
+		if err := gw.Activate(tasks); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if w := call(); w.Code != 503 {
+		t.Errorf("owner replaced during dispatch: %d %s", w.Code, w.Body)
+	}
+	replace = nil
+	w := call()
 	if w.Code != 409 || !strings.Contains(w.Body.String(), `"code":"conflict"`) {
 		t.Fatalf("task reply %d %s", w.Code, w.Body.String())
 	}
+	gw.Deactivate(tasks.Name)
+	t.Run("withdrawal", func(t *testing.T) {
+		for _, tc := range []struct {
+			command string
+			params  map[string]any
+			want    int
+		}{
+			{"tasks.get", map[string]any{"key": "K-1"}, 503},
+			{"tasks.update", map[string]any{"key": "K-1", "revision": float64(1), "status": "done"}, 200},
+		} {
+			life := make(chan struct{})
+			tasks.TrustedService, tasks.ServiceLife = true, life
+			backend := gateway.NewHandlerBackend(func(name string) (http.Handler, bool) {
+				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					close(life)
+					api.WriteOK(w, "confirmed")
+				}), name == "tasks"
+			})
+			gw := gateway.New(mg.reg, backend, nil, nil, nil)
+			if err := gw.Activate(tasks); err != nil {
+				t.Fatal(err)
+			}
+			w := httptest.NewRecorder()
+			callbacks.telegramCommand(gw)(w, httptest.NewRequest("POST", "/", nil), modproto.TelegramCommand{Command: tc.command, Params: tc.params})
+			if w.Code != tc.want || strings.Contains(w.Body.String(), "confirmed") != (tc.want == 200) {
+				t.Errorf("%s returned %d %s", tc.command, w.Code, w.Body)
+			}
+			gw.Deactivate(tasks.Name)
+		}
+	})
 }
 
 func TestTelegramBundledStatus(t *testing.T) {
