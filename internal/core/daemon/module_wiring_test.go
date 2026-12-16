@@ -230,6 +230,7 @@ func TestAgentBinsLinkRules(t *testing.T) {
 	if err := b.register("tmod", file("mod", "tmod2")); err != nil {
 		t.Errorf("the same module could not relink its program: %v", err)
 	}
+	testInterruptedProgramUpdate(t, p, file("mod", "tmod"), file("mod", "tmod2"))
 	// A foreign entry blocks use of the directory and is never overwritten.
 	for _, name := range []string{"../victim", "..", ".", "a/b", "", "/tmp/x", "UPPER"} {
 		if err := b.register(name, file("mod", "tmod")); err == nil {
@@ -272,6 +273,60 @@ func TestAgentBinsLinkRules(t *testing.T) {
 		if _, err := b.directory(name); err == nil {
 			t.Fatalf("accepted directory %q", name)
 		}
+	}
+}
+
+func testInterruptedProgramUpdate(t *testing.T, p paths.Paths, old, current string) {
+	t.Helper()
+	for _, scenario := range []string{"same", "updated", "foreign", "file"} {
+		t.Run(scenario, func(t *testing.T) {
+			b := newAgentBins(p, slog.Default())
+			dir, err := b.directory(scenario)
+			if err != nil {
+				t.Fatal(err)
+			}
+			owner := filepath.Join(dir, ".owners", "tool")
+			unrelated := filepath.Join(dir, ".owners", "unrelated")
+			if err := os.Symlink(old, unrelated); err != nil {
+				t.Fatal(err)
+			}
+			switch scenario {
+			case "file":
+				err = os.WriteFile(owner, []byte("mine"), 0600)
+			case "foreign":
+				err = os.Symlink("/bin/sh", owner)
+			case "same":
+				err = os.Symlink(current, owner)
+			case "updated":
+				err = os.Symlink(old, owner)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			b = newAgentBins(p, slog.Default())
+			b.programs["tool"] = current
+			_, err = b.directory(scenario)
+			if got, e := os.Readlink(unrelated); e != nil || got != old {
+				t.Fatal(got, e)
+			}
+			switch scenario {
+			case "file":
+				if got, e := os.ReadFile(owner); err == nil || e != nil || string(got) != "mine" {
+					t.Fatal(string(got), e, err)
+				}
+			case "foreign":
+				if got, e := os.Readlink(owner); err == nil || e != nil || got != "/bin/sh" {
+					t.Fatal(got, e, err)
+				}
+			default:
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got, e := os.Readlink(filepath.Join(dir, "tool")); e != nil || got != current {
+					t.Fatal(got, e)
+				}
+			}
+		})
 	}
 }
 
