@@ -205,3 +205,61 @@ func TestPublicProviderLifetime(t *testing.T) {
 		t.Fatal("no public provider registration")
 	}
 }
+
+func TestUIApprovalLifetime(t *testing.T) {
+	t.Parallel()
+	announced := make(chan Manifest, 2)
+	h := moduleHost(t, func(cfg *HostConfig) {
+		cfg.OnModuleState = func(m Manifest, active bool) error {
+			if active {
+				announced <- m
+			}
+			return nil
+		}
+	})
+	src := fakeModuleSource(t, "data", "1", filepath.Join(t.TempDir(), "module.log"), nil)
+	const grant = "ui.display"
+	raw := []byte(`{"name":"data","version":"1","protocol_version":2,"exec":"run.sh","permissions":["ui.display"]}`)
+	if err := os.WriteFile(filepath.Join(src, legacyManifestFile), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, grants := range [][]string{nil, {grant, grant}, {grant, "extra"}} {
+		_, err := h.Install(src, grants...)
+		wantUserError(t, err, "permission_denied", 403)
+	}
+	if _, err := h.Install(src, grant); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case m := <-announced:
+		if m.State.UIActive == nil || !m.State.UIActive() {
+			t.Fatal("missing approved registration")
+		}
+		for _, value := range []string{"", grant} {
+			if _, err := h.cfg.Store.db.Exec("UPDATE module_approvals SET grants=? WHERE name='data'", value); err != nil {
+				t.Fatal(err)
+			}
+			if m.State.UIActive() != (value == grant) {
+				t.Fatal("registration ignored changed approval")
+			}
+		}
+		if _, err := h.Disable("data"); err != nil {
+			t.Fatal(err)
+		}
+		if m.State.UIActive() {
+			t.Fatal("disabled registration still active")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no registration")
+	}
+	dir := h.versionDir("data", "1")
+	if err := os.WriteFile(filepath.Join(dir, legacyManifestFile), append(raw, ' '), 0600); err != nil {
+		t.Fatal(err)
+	}
+	rec, _, err := h.cfg.Store.Get("data")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = identityFor(rec, dir)
+	wantUserError(t, err, "permission_denied", 403)
+}

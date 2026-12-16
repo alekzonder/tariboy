@@ -197,7 +197,7 @@ func (id Identity) Approved(permission string) bool { return slices.Contains(id.
 func requestedGrants(m Manifest) []string {
 	var grants []string
 	for _, p := range m.Permissions {
-		if strings.HasPrefix(p, modproto.PermServicesCallPrefix) || modulemanifest.EventPermission(p) {
+		if p == modproto.PermUIDisplay || strings.HasPrefix(p, modproto.PermServicesCallPrefix) || modulemanifest.EventPermission(p) {
 			grants = append(grants, p)
 		}
 	}
@@ -232,6 +232,12 @@ func loadForApproval(dir string) (Manifest, string, error) {
 	return m, fmt.Sprintf("%x", sha256.Sum256(raw)), err
 }
 
+func (h *Host) currentUIApproval(expected Record) bool {
+	rec, ok, err := h.cfg.Store.Get(expected.Name)
+	return err == nil && ok && rec.Enabled && rec.Version == expected.Version &&
+		rec.manifestHash == expected.manifestHash && rec.grants == expected.grants
+}
+
 func verifyApproval(rec Record, dir string) error {
 	raw, err := manifestBytes(dir)
 	if err != nil {
@@ -241,4 +247,25 @@ func verifyApproval(rec Record, dir string) error {
 		return approvalError(rec.Name)
 	}
 	return nil
+}
+
+// Bind the grant to this process even when its routes remain announced
+// between a crash and the next successful handshake.
+func (h *Host) uiRegistration(rec Record, exit <-chan struct{}) func() bool {
+	id := h.servingIdentity(rec.Name)
+	if !id.Approved(modproto.PermUIDisplay) {
+		return nil
+	}
+	life := id.Lifetime()
+	return func() bool {
+		if !h.currentUIApproval(rec) || h.servingLifetime(rec.Name) != life {
+			return false
+		}
+		select {
+		case <-exit:
+			return false
+		default:
+			return true
+		}
+	}
 }

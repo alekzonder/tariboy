@@ -126,3 +126,16 @@ func (m Declaration[S]) validateUICommand(a protocol.UIAction, agent bool) error
 	}
 	return nil
 }
+
+// UIRegistration identifies one serving process and its available screens.
+type UIRegistration struct {
+	Module   string      `json:"module"`
+	Revision string      `json:"revision"`
+	UI       protocol.UI `json:"ui"`
+}
+
+// UIRequest selects a declared action. The host resolves its command.
+type UIRequest struct {
+	Module, Revision, Screen, Action, Agent string
+	Fields                                  map[string]string
+}
