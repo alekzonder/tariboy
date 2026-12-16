@@ -9,6 +9,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/api"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/maintenance"
@@ -196,11 +197,13 @@ func mergeNightly(deleted map[string]int64, m plugins.ModuleInfo, resp modproto.
 			return fmt.Errorf("module %s: invalid nightly deletion count for %q", m.Name, category)
 		}
 	}
-	bundledTasks := m.Bundled && m.Name == "tasks"
+	var categories []string
+	var rawError bool
+	if m.Bundled {
+		categories, rawError = bundled.Nightly(m.Name)
+	}
 	for category, n := range resp.Deleted {
-		taskCount := bundledTasks && (category == "tasks" || category == "task_idempotency")
-		assessmentCount := m.Bundled && m.Name == "assessments" && category == "assessments"
-		if !taskCount && !assessmentCount {
+		if !slices.Contains(categories, category) {
 			category = "module:" + m.Name + ":" + category
 		}
 		deleted[category] = n
@@ -208,7 +211,7 @@ func mergeNightly(deleted map[string]int64, m plugins.ModuleInfo, resp modproto.
 	if resp.Error == "" {
 		return nil
 	}
-	if bundledTasks {
+	if rawError {
 		return errors.New(resp.Error)
 	}
 	return fmt.Errorf("module %s: %s", m.Name, resp.Error)

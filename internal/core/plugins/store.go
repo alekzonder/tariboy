@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/store"
 )
 
@@ -352,9 +353,9 @@ func (s *Store) finishSupervisedRemoval(r Record) error {
  (SELECT 1 FROM plugin_tombstones WHERE name=plugins.name) AND `+supervisedOwner, r); err != nil {
 		return err
 	}
-	if r.Name == "tasks" {
-		if _, err := tx.Exec(`DELETE FROM module_agent_references WHERE module='tasks';
- DELETE FROM module_agent_reference_versions WHERE module='tasks'`); err != nil {
+	if bundled.OwnsRegistrations(r.Name) {
+		if _, err := tx.Exec(`DELETE FROM module_agent_references WHERE module=?;
+ DELETE FROM module_agent_reference_versions WHERE module=?`, r.Name, r.Name); err != nil {
 			return err
 		}
 	}
@@ -364,8 +365,8 @@ func (s *Store) finishSupervisedRemoval(r Record) error {
 func checkNoSupervisedOwner(q interface{ QueryRow(string, ...any) *sql.Row }, name string) error {
 	var found bool
 	err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM plugins WHERE name=?)
- OR (?='tasks' AND (EXISTS(SELECT 1 FROM module_agent_references WHERE module='tasks')
- OR EXISTS(SELECT 1 FROM module_agent_reference_versions WHERE module='tasks')))`, name, name).Scan(&found)
+ OR (? AND (EXISTS(SELECT 1 FROM module_agent_references WHERE module=?)
+ OR EXISTS(SELECT 1 FROM module_agent_reference_versions WHERE module=?)))`, name, bundled.OwnsRegistrations(name), name, name).Scan(&found)
 	if err != nil {
 		return err
 	}
@@ -375,16 +376,16 @@ func checkNoSupervisedOwner(q interface{ QueryRow(string, ...any) *sql.Row }, na
 	return nil
 }
 
-func (s *Store) checkNoTasksRegistrations() error {
+func (s *Store) checkNoRegistrations(name string) error {
 	var found bool
-	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM mail_addresses WHERE module='tasks')
- OR EXISTS(SELECT 1 FROM mail_address_cursors WHERE module='tasks')
- OR EXISTS(SELECT 1 FROM ai_limits WHERE module='tasks')`).Scan(&found)
+	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM mail_addresses WHERE module=?)
+ OR EXISTS(SELECT 1 FROM mail_address_cursors WHERE module=?)
+ OR EXISTS(SELECT 1 FROM ai_limits WHERE module=?)`, name, name, name).Scan(&found)
 	if err != nil {
 		return err
 	}
 	if found {
-		return errors.New("tasks registrations remain without an installation")
+		return fmt.Errorf("%s registrations remain without an installation", name)
 	}
 	return nil
 }

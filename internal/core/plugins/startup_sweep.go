@@ -1,5 +1,7 @@
 package plugins
 
+import "github.com/alekzonder/tariboy/internal/bundled"
+
 // SweepOwnerless calls remove for each of owners, module names that hold data
 // in the core, that is neither an installed record (in any state: enabled,
 // disabled, stopped) nor an embedded module, and returns those names in the
@@ -13,7 +15,7 @@ package plugins
 // nothing: the sweep is repeated at the next start.
 //
 // A provider with durable data must register or install before this sweep.
-// Tasks cleanup requires a committed explicit removal. A missing record
+// Registration cleanup requires a committed explicit removal. A missing record
 // alone does not establish that the operator discarded the installation.
 func (h *Host) SweepOwnerless(owners []string, remove func(module string) error) []string {
 	if len(owners) == 0 || h.cfg.Store == nil {
@@ -33,7 +35,7 @@ func (h *Host) SweepOwnerless(owners []string, remove func(module string) error)
 		if recorded[owner] || h.isEmbedded(owner) {
 			continue
 		}
-		if h.supervisedTasks(owner) && h.checkSupervisedRemoved(owner) != nil {
+		if h.supervised[owner] != nil && bundled.OwnsRegistrations(owner) && h.checkSupervisedRemoved(owner) != nil {
 			continue
 		}
 		if err := remove(owner); err == nil {

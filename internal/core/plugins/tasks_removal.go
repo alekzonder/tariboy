@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"syscall"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -39,7 +40,7 @@ func (h *Host) checkRemovalPending(name string) error {
 // The record can predate our lifecycle reservation. Recheck before writing
 // a marker or starting a supervisor on behalf of this installation.
 func (h *Host) checkCurrentRecord(rec Record) error {
-	if (rec.Name == "scheduler" || rec.Name == "groups") && h.supervised[rec.Name] == nil {
+	if bundled.ReservedName(rec.Name) && h.supervised[rec.Name] == nil {
 		return permissionDenied(rec.Name, "reserved "+rec.Name+" name")
 	}
 	if err := h.checkRemovalPending(rec.Name); err != nil {
@@ -196,8 +197,8 @@ func (h *Host) cleanupSupervised(name string) error {
 	if err := h.checkSupervisedRemoved(name); err != nil {
 		return err
 	}
-	if h.supervisedTasks(name) && h.cfg.OnModuleRemoved != nil {
-		return h.cfg.OnModuleRemoved("tasks")
+	if bundled.OwnsRegistrations(name) && h.cfg.OnModuleRemoved != nil {
+		return h.cfg.OnModuleRemoved(name)
 	}
 	return nil
 }
@@ -229,8 +230,8 @@ func (h *Host) checkSupervisedInstall(name string, enable bool) error {
 	if err := checkNoSupervisedOwner(h.cfg.Store.db, name); err != nil {
 		return err
 	}
-	if h.supervisedTasks(name) {
-		return h.cfg.Store.checkNoTasksRegistrations()
+	if bundled.OwnsRegistrations(name) {
+		return h.cfg.Store.checkNoRegistrations(name)
 	}
 	return nil
 }

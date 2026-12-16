@@ -11,14 +11,15 @@ import (
 func TestMergeNightlyAssessments(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		provider string
-		bundled  bool
-		want     string
+		provider      string
+		bundled       bool
+		want, wantErr string
 	}{
-		{"assessments", true, "assessments"},
-		{"assessments", false, "module:assessments:assessments"},
-		{"tasks", true, "module:tasks:assessments"},
-		{"other", true, "module:other:assessments"},
+		{"assessments", true, "assessments", "module assessments: partial"},
+		{"assessments", false, "module:assessments:assessments", "module assessments: partial"},
+		{"tasks", true, "module:tasks:assessments", "partial"},
+		{"tasks", false, "module:tasks:assessments", "module tasks: partial"},
+		{"other", true, "module:other:assessments", "module other: partial"},
 	} {
 		got := map[string]int64{}
 		m := plugins.ModuleInfo{Name: tc.provider, Bundled: tc.bundled}
@@ -26,6 +27,11 @@ func TestMergeNightlyAssessments(t *testing.T) {
 		want := map[string]int64{tc.want: 2, "module:" + tc.provider + ":extra": 0}
 		if err := mergeNightly(got, m, resp); err != nil || !maps.Equal(got, want) {
 			t.Errorf("%s bundled=%t: got %v, %v, want %v", tc.provider, tc.bundled, got, err, want)
+		}
+		clear(got)
+		resp.Error = "partial"
+		if err := mergeNightly(got, m, resp); err == nil || err.Error() != tc.wantErr || !maps.Equal(got, want) {
+			t.Errorf("%s bundled=%t: got %v, %v, want %v, %s", tc.provider, tc.bundled, got, err, want, tc.wantErr)
 		}
 	}
 }
