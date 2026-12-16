@@ -160,7 +160,7 @@ type automaticIteration func(modproto.AutomaticIterationRequest, store.ModuleEff
 
 func invalidAutomaticIteration(req modproto.AutomaticIterationRequest) bool {
 	at, err := store.ParseTime(req.At)
-	return err != nil || store.FormatTime(at) != req.At || !modproto.ValidAgentName(req.Agent) ||
+	return req.Sequence == 0 || err != nil || store.FormatTime(at) != req.At || !modproto.ValidAgentName(req.Agent) ||
 		strings.TrimSpace(req.Incarnation) == "" || strings.TrimSpace(req.Occurrence) == "" || len(req.Occurrence) > maxKeyBytes ||
 		strings.TrimSpace(req.Revision) == "" || len(req.Revision) > maxKeyBytes ||
 		(req.Action != "arm" && req.Action != "status" && req.Action != "cancel")
@@ -168,7 +168,7 @@ func invalidAutomaticIteration(req modproto.AutomaticIterationRequest) bool {
 
 func (a *API) postAutomaticIteration(w http.ResponseWriter, r *http.Request, id moduleIdentity) {
 	var req modproto.AutomaticIterationRequest
-	if strictBody(w, r, &req, badSchedulerCallback, "agent", "incarnation", "revision", "occurrence", "at", "action") == nil {
+	if strictBody(w, r, &req, badSchedulerCallback, "agent", "incarnation", "revision", "occurrence", "at", "action", "sequence") == nil {
 		return
 	}
 	if r.URL.RawQuery != "" || invalidAutomaticIteration(req) {
@@ -198,10 +198,13 @@ func (a *API) postAutomaticIteration(w http.ResponseWriter, r *http.Request, id 
 	}
 	payload := req
 	payload.Action = ""
+	payload.Sequence = 0
 	body, _ := json.Marshal(payload)
 	effect := store.ModuleEffect{Publisher: id.Name, Incarnation: req.Incarnation, Occurrence: req.Occurrence, Effect: "iteration", Digest: fmt.Sprintf("%x", sha256.Sum256(body))}
 	state, err := a.cfg.AutomaticIteration(req, effect, id.Lifetime(), valid)
 	switch {
+	case errors.Is(err, store.ErrStaleRequest):
+		api.WriteErr(w, http.StatusConflict, "stale_request", err.Error())
 	case errors.Is(err, store.ErrEffectConflict):
 		api.WriteErr(w, http.StatusConflict, "occurrence_conflict", err.Error())
 	case errors.Is(err, store.ErrAgentChanged), errors.Is(err, agent.ErrNotFound):

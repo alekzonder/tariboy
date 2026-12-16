@@ -543,6 +543,9 @@
           },
           "revision": {
             "type": "string"
+          },
+          "sequence": {
+            "type": "integer"
           }
         },
         "required": [
@@ -551,7 +554,8 @@
           "revision",
           "occurrence",
           "at",
-          "action"
+          "action",
+          "sequence"
         ],
         "type": "object"
       },
