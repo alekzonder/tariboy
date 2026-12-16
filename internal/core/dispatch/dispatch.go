@@ -41,10 +41,8 @@ type Ctx struct {
 	Version   string
 	StartedAt time.Time
 	Control   ServiceControl
-	// AgentPrograms reports whether a serving module links the named agent
-	// program; nil means none does. daemon.status requires such a program on
-	// PATH only while it is linked.
-	AgentPrograms func(name string) bool
+	// AgentPrograms resolves an active module program to its executable.
+	AgentPrograms func(name string) string
 	Mail          *mail.Mail
 	Plugins       PluginControl
 	// AgentReferences supplies only the destination marker for restore.

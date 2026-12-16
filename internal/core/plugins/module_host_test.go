@@ -249,13 +249,12 @@ func (s *stateCalls) wire(c *HostConfig) {
 		}
 		return nil
 	}
-	c.LinkAgentBin = func(name, target string) error {
+	c.RegisterProgram = func(name, target string) error {
 		s.add("link " + name + " " + filepath.Base(filepath.Dir(filepath.Dir(target))) + "/" + filepath.Base(target))
 		return nil
 	}
-	c.UnlinkAgentBin = func(name string) error {
+	c.WithdrawProgram = func(name string) {
 		s.add("unlink " + name)
-		return nil
 	}
 }
 

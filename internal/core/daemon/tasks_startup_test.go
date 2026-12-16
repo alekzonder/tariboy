@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -29,6 +30,7 @@ func supervisedOptions(t *testing.T, dir string) Options {
 	t.Setenv("TARIBOY_BASE_DIR", base)
 	t.Setenv("TARIBOY_RUNTIME_DIR", runtime)
 	t.Setenv("TARIBOY_STUB_HARNESS", "/usr/bin/true")
+	reattachedBin(t, runtime)
 	return Options{BaseDir: base, runtimeDir: runtime, exeDir: dir, Listen: "unix", LogLevel: "error", Onboarding: "off"}
 }
 
@@ -207,7 +209,7 @@ func TestTasksStartupProvider(t *testing.T) {
 			killTaskChild(t, child)
 			waitAnswer(t, sock, "GET", "/api/modules", 200, "verification")
 			waitAnswer(t, sock, "GET", "/api/task-queues", 503, modproto.CodeModuleUnavailable)
-			checkTaskLink(t, p, true)
+			checkTaskLink(t, p, false)
 			if _, err := os.Stat(filepath.Join(p.PluginsDir(), "tasks", "workdir", "wrong-child")); !os.IsNotExist(err) {
 				t.Fatal("changed child executed")
 			}
@@ -467,7 +469,10 @@ func killTaskChild(t *testing.T, child plugins.ProcHandle) {
 
 func checkTaskLink(t *testing.T, p paths.Paths, present bool) {
 	t.Helper()
-	alias := filepath.Join(p.RuntimeDir(), "bin", "ttasks")
+	if _, err := os.Lstat(filepath.Join(p.RuntimeDir(), "bin", "ttasks")); !os.IsNotExist(err) {
+		t.Fatalf("global ttasks: %v", err)
+	}
+	alias := filepath.Join(p.RuntimeDir(), "agent-programs", "worker", "ttasks")
 	target, err := os.Readlink(alias)
 	if !present {
 		if !os.IsNotExist(err) {
@@ -485,11 +490,13 @@ func checkTaskLink(t *testing.T, p paths.Paths, present bool) {
 func TestTasksStartupAgentAlias(t *testing.T) {
 	dir := tasksModuleBinaries(t)
 	o := supervisedOptions(t, dir)
-	t.Setenv("PATH", os.Getenv("PATH"))
+	oldBin := filepath.Join(o.runtimeDir, "bin")
+	t.Setenv("PATH", oldBin+":"+os.Getenv("PATH"))
 	d := startTasksDaemon(t, o.BaseDir, o)
 	checkTaskLink(t, d.p, true)
-	if first := filepath.SplitList(os.Getenv("PATH"))[0]; first != filepath.Join(o.runtimeDir, "bin") {
-		t.Fatalf("runtime bin was not prepended without tmail")
+	path := filepath.SplitList(os.Getenv("PATH"))
+	if path[0] != filepath.Join(o.runtimeDir, "core-bin") || slices.Contains(path, oldBin) {
+		t.Fatalf("unexpected runtime path %v", path)
 	}
 	if err := os.WriteFile(d.p.HandoffMarker(), nil, 0600); err != nil {
 		t.Fatal(err)

@@ -48,8 +48,8 @@ func daemonFixture(t *testing.T) *dispatch.Ctx {
 	c.Version = "v-golden"
 	c.HTTPAddr = "127.0.0.1:0"
 	c.StartedAt = daemonFixedNow
-	// A default installation runs the scripts module, which links tscripts.
-	c.AgentPrograms = func(name string) bool { return name == "tscripts" }
+	// Both active module targets are missing.
+	c.AgentPrograms = func(name string) string { return filepath.Join(bin, name) }
 	c.Maintenance = maintenance.New(c.Store, filepath.Join(c.BaseDir, "maintenance-backups"), func() time.Time { return daemonFixedNow }, nil)
 	c.Maintenance.Nightly = func(int, time.Time) (map[string]int64, error) {
 		return map[string]int64{"tasks": 0, "task_idempotency": 0, "assessments": 0}, nil

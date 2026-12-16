@@ -235,7 +235,7 @@ func moduleStopReason(p paths.Paths) func() string {
 // program may not take one of these names.
 func coreProgramNames() map[string]bool {
 	names := map[string]bool{
-		"tariboy": true, "tariboyd": true, "tariboy-shim": true,
+		"tasks": true, "i-am-done": true, "tbox": true, "tariboy": true, "tariboyd": true, "tariboy-shim": true,
 		"tariboy-store": true, "tariboy-plugin-telegram": true,
 	}
 	for _, alias := range runtimeAliases {
@@ -245,25 +245,25 @@ func coreProgramNames() map[string]bool {
 	return names
 }
 
-// agentBins links the agent programs of serving modules into <runtime>/bin,
-// the directory and mechanism of the core's runtime aliases (see
-// installRuntimeAlias). A link always points at a file of a module under the
-// plugins directory.
+// agentBins keeps a stable directory on each agent's PATH across handoff.
+// The image bin and the daemon's own PATH never receive module programs.
 type agentBins struct {
 	runtimeDir string
 	pluginsDir string
 	reserved   map[string]bool
 	log        *slog.Logger
-
-	mu     sync.Mutex
-	linked map[string]string // program name -> target
+	mu         sync.Mutex
+	programs   map[string]string
 }
 
 func newAgentBins(p paths.Paths, log *slog.Logger) *agentBins {
 	return &agentBins{
 		runtimeDir: p.RuntimeDir(), pluginsDir: p.PluginsDir(),
-		reserved: coreProgramNames(), log: log, linked: map[string]string{},
-	}
+		reserved: coreProgramNames(), log: log, programs: map[string]string{}}
+}
+
+func (b *agentBins) root() string {
+	return filepath.Join(b.runtimeDir, "agent-programs")
 }
 
 // moduleOf returns the module directory name of a target under the plugins
@@ -283,150 +283,111 @@ func (b *agentBins) moduleOf(target string) string {
 	return module
 }
 
-// link points <runtime>/bin/<name> at target, a module file. It refuses a
-// core command name and a link that another module or the core owns.
-func (b *agentBins) link(name, target string) error {
-	if err := checkProgramName(name); err != nil {
-		return err
+func (b *agentBins) register(name, target string) error {
+	if !plugins.ValidName(name) {
+		return fmt.Errorf("invalid agent program %q", name)
 	}
 	if b.reserved[name] {
-		return fmt.Errorf("agent program %s has the name of a core command; not linked", name)
+		return fmt.Errorf("reserved agent program %q", name)
 	}
 	module := b.moduleOf(target)
 	if module == "" {
 		return fmt.Errorf("agent program %s target %s is not a module file", name, target)
 	}
-	sameModule := func(existing string) bool { return b.moduleOf(existing) == module }
-	if _, err := linkRuntimeCommand(b.runtimeDir, name, target, sameModule); err != nil {
-		return err
+	info, err := os.Lstat(target)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
+		return fmt.Errorf("agent program %s is not executable", name)
 	}
-	b.mu.Lock()
-	b.linked[name] = target
-	b.mu.Unlock()
-	return nil
-}
-
-// checkProgramName refuses a program name that is not a plain plugin-style
-// name, so link and unlink never reach a path outside <runtime>/bin even when
-// a caller skipped the manifest check.
-func checkProgramName(name string) error {
-	if !plugins.ValidName(name) {
-		return fmt.Errorf("agent program name %q is invalid", name)
-	}
-	return nil
-}
-
-// unlink removes <runtime>/bin/<name> when it is a link to a module file.
-func (b *agentBins) unlink(name string) error {
-	if err := checkProgramName(name); err != nil {
-		return err
-	}
-	b.mu.Lock()
-	delete(b.linked, name)
-	b.mu.Unlock()
-	link := filepath.Join(b.runtimeDir, "bin", name)
-	target, err := os.Readlink(link)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("agent program %s: %w", name, err)
-	}
-	if b.moduleOf(target) == "" {
-		return nil // the core's or someone else's: leave it
-	}
-	if err := os.Remove(link); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return nil
-}
-
-// active reports whether a serving module links the program name.
-func (b *agentBins) active(name string) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	_, ok := b.linked[name]
-	return ok
+	if old := b.programs[name]; old != "" && b.moduleOf(old) != module {
+		return fmt.Errorf("agent program %s already provided by %s", name, b.moduleOf(old))
+	}
+	b.programs[name] = target
+	b.refreshLocked()
+	return nil
 }
 
-// sweep runs at daemon start, before any module serves. It removes the
-// retired core links (retiredRuntimeAliases) an earlier version made to its
-// own payload, and the module links a previous daemon left behind, except
-// those in keep: program name to the file of a module that is installed,
-// enabled and going to start (plugins.Host.AgentPrograms). Such a link stays,
-// pointed at that file, so an agent's call reaches the module's 503 while it
-// starts instead of "command not found"; the module links it again once it
-// serves. A kept file that does not exist, or that belongs to another module
-// than the link's, is not kept. Return only links actually retained.
-func (b *agentBins) sweep(keep map[string]string) map[string]string {
-	dir := filepath.Join(b.runtimeDir, "bin")
+func (b *agentBins) withdraw(name string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	delete(b.programs, name)
+	b.refreshLocked()
+}
+
+func (b *agentBins) target(name string) string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.programs[name]
+}
+
+func (b *agentBins) directory(agent string) (string, error) {
+	if !filepath.IsLocal(agent) || filepath.Base(agent) != agent || agent == "." || strings.ContainsAny(agent, "/:") || strings.Contains(b.root(), ":") {
+		return "", fmt.Errorf("invalid agent name %q", agent)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	dir := filepath.Join(b.root(), agent)
+	for _, path := range []string{b.root(), dir} {
+		if err := os.Mkdir(path, 0700); err != nil && !os.IsExist(err) {
+			return "", err
+		}
+		if info, err := os.Lstat(path); err != nil || !info.IsDir() {
+			return "", fmt.Errorf("invalid program directory %s", path)
+		}
+	}
+	return dir, b.syncDir(dir)
+}
+
+// Refresh previously launched agents too, including live reattached shims.
+func (b *agentBins) refreshLocked() {
+	info, err := os.Lstat(b.root())
+	if os.IsNotExist(err) {
+		return
+	}
+	if err != nil || !info.IsDir() {
+		b.log.Warn("invalid agent program directory", "path", b.root())
+		return
+	}
+	agents, err := os.ReadDir(b.root())
+	if err != nil {
+		b.log.Warn("list agent program directories", "err", err)
+		return
+	}
+	for _, agent := range agents {
+		if agent.IsDir() {
+			if err := b.syncDir(filepath.Join(b.root(), agent.Name())); err != nil {
+				b.log.Warn("refresh agent programs", "agent", agent.Name(), "err", err)
+			}
+		}
+	}
+}
+
+func (b *agentBins) syncDir(dir string) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil
+		return err
 	}
-	retained := make(map[string]string)
-	for _, e := range entries {
-		if e.Type()&os.ModeSymlink == 0 {
-			continue
-		}
-		b.removeRetired(e.Name())
-		if b.keepLink(e.Name(), keep[e.Name()]) {
-			retained[e.Name()] = keep[e.Name()]
-			continue
-		}
-		if err := b.unlink(e.Name()); err != nil {
-			b.log.Warn("remove stale module program link", "program", e.Name(), "err", err)
-		}
-	}
-	return retained
-}
-
-// keepLink keeps <runtime>/bin/<name>, pointed at want, when it links a
-// file of the module that want belongs to and want exists. It reports whether
-// the link stays.
-func (b *agentBins) keepLink(name, want string) bool {
-	if want == "" || checkProgramName(name) != nil {
-		return false
-	}
-	target, err := os.Readlink(filepath.Join(b.runtimeDir, "bin", name))
-	if err != nil {
-		return false
-	}
-	module := b.moduleOf(target)
-	if module == "" || module != b.moduleOf(want) {
-		return false
-	}
-	if info, err := os.Stat(want); err != nil || !info.Mode().IsRegular() {
-		return false
-	}
-	if target == want {
-		return true
-	}
-	sameModule := func(existing string) bool { return b.moduleOf(existing) == module }
-	if _, err := linkRuntimeCommand(b.runtimeDir, name, want, sameModule); err != nil {
-		b.log.Warn("repoint module program link", "program", name, "err", err)
-		return false
-	}
-	return true
-}
-
-// removeRetired removes <runtime>/bin/<name> when it is a retired core link:
-// an absolute link to the retired payload outside the plugins directory. A
-// link the operator pointed elsewhere stays.
-func (b *agentBins) removeRetired(name string) {
-	for _, alias := range retiredRuntimeAliases {
-		if alias.link != name {
-			continue
-		}
-		link := filepath.Join(b.runtimeDir, "bin", name)
+	var errs []error
+	for _, entry := range entries {
+		name := entry.Name()
+		link := filepath.Join(dir, name)
 		target, err := os.Readlink(link)
-		if err != nil || !filepath.IsAbs(target) || filepath.Base(target) != alias.payload || b.moduleOf(target) != "" {
-			return
+		if err != nil || b.moduleOf(target) == "" {
+			errs = append(errs, fmt.Errorf("foreign entry in agent program directory: %s", link))
+			continue
 		}
-		if err := os.Remove(link); err != nil && !errors.Is(err, os.ErrNotExist) {
-			b.log.Warn("remove retired core program link", "program", name, "err", err)
+		if b.programs[name] != target {
+			errs = append(errs, os.Remove(link))
 		}
 	}
+	for name, target := range b.programs {
+		link := filepath.Join(dir, name)
+		if current, _ := os.Readlink(link); current != target {
+			errs = append(errs, os.Symlink(target, link))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // lateRouteTaken is the gateway's check of the API server's raw routes. The

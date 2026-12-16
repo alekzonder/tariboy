@@ -55,7 +55,8 @@ type ManagerConfig struct {
 	// BaseEnv is the baseline environment of iterations and of processes
 	// started as an agent. Nil uses
 	// the daemon process environment.
-	BaseEnv []string
+	BaseEnv    []string
+	ProgramDir func(agent string) (string, error)
 	// AdoptPollInterval, AdoptProbeInterval and AdoptProbeTimeout tune how an
 	// adopted iteration is watched after a restart. Zero uses the defaults.
 	AdoptPollInterval  time.Duration
@@ -441,7 +442,7 @@ func (m *Manager) runnerFor(ag agent.Agent) IterationRunner {
 	}
 	return NewShimRunner(RunnerConfig{
 		GroupServices: m.cfg.GroupServices,
-		AgentsDir:     m.cfg.AgentsDir, RuntimeDir: m.cfg.RuntimeDir, BaseEnv: m.cfg.BaseEnv, ShimBin: m.cfg.ShimBin,
+		AgentsDir:     m.cfg.AgentsDir, RuntimeDir: m.cfg.RuntimeDir, BaseEnv: m.cfg.BaseEnv, ProgramDir: m.cfg.ProgramDir, ShimBin: m.cfg.ShimBin,
 		ImgStore: m.cfg.ImgStore, Store: m.cfg.Store, Spawner: m.cfg.Spawner, Clock: m.cfg.Clock,
 		DoneGrace: m.cfg.DoneGrace, Logger: m.cfg.Log, Mail: m.cfg.Mail, Proxy: m.cfg.Proxy, AuditFor: m.cfg.AuditFor,
 		RecordCursorUsage: m.cfg.RecordCursorUsage, CodexApproval: m.cfg.CodexApproval,

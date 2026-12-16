@@ -131,7 +131,9 @@ func TestTasksRemovalRequiresForceWithInvalidPlugin(t *testing.T) {
 func TestTasksRemovalFailedTombstone(t *testing.T) {
 	base := testutil.ShortDir(t)
 	st := storetest.OpenAt(t, paths.New(base).DB())
-	d := startTasksDaemon(t, base, Options{})
+	runtime := testutil.ShortDir(t)
+	reattachedBin(t, runtime)
+	d := startTasksDaemon(t, base, Options{runtimeDir: runtime})
 	if _, err := st.DB.Exec(`CREATE TRIGGER reject BEFORE INSERT ON plugin_tombstones
 		WHEN NEW.name='tasks' BEGIN SELECT RAISE(FAIL,'blocked'); END`); err != nil {
 		t.Fatal(err)

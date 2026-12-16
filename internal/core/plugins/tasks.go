@@ -2,9 +2,10 @@ package plugins
 
 import "path/filepath"
 
-// RetainProviderLinks attaches the links kept by the startup sweep to the
-// declaration so it can withdraw them even if no child reaches health.
-func (h *Host) RetainProviderLinks(retained map[string]string) {
+// RegisterProviderPrograms publishes only verified, announced providers
+// before reattachment. Ordinary modules register when they start serving.
+func (h *Host) RegisterProviderPrograms() {
+	verified := h.AgentPrograms()
 	h.moduleMu.Lock()
 	defer h.moduleMu.Unlock()
 	for name := range h.supervised {
@@ -12,10 +13,12 @@ func (h *Host) RetainProviderLinks(retained map[string]string) {
 		if rp == nil {
 			continue
 		}
-		dir := h.versionDir(rp.manifest.Name, rp.manifest.Version)
-		for _, bin := range rp.manifest.AgentBins {
-			if retained[bin.Name] == filepath.Join(dir, bin.Exec) {
-				rp.links = append(rp.links, bin.Name)
+		m := rp.manifest
+		dir := h.versionDir(name, m.Version)
+		for _, bin := range m.AgentBins {
+			if verified[bin.Name] == filepath.Join(dir, bin.Exec) {
+				rp.programs = h.registerPrograms(m, dir)
+				break
 			}
 		}
 	}

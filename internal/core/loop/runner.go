@@ -451,6 +451,7 @@ type RunnerConfig struct {
 	// BaseEnv is the baseline environment of the harness. Nil uses the daemon
 	// process environment.
 	BaseEnv      []string
+	ProgramDir   func(agent string) (string, error)
 	ShimBin      string
 	ImgStore     *image.Store
 	Store        *agent.Store
@@ -1222,6 +1223,10 @@ func (r *ShimRunner) buildLaunch(ctx context.Context, ag agent.Agent, l agentdir
 	binDir := l.BinDir()
 	if in.bare {
 		binDir = ""
+	}
+	binDir, err = launchBins(r.cfg.ProgramDir, ag.Name, binDir)
+	if err != nil {
+		return preparedRun{}, err
 	}
 	envProxyURL := proxyURL
 	if adapter.Type() == "opencode" {

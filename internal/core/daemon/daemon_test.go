@@ -53,7 +53,7 @@ func testRuntimeAlias(t *testing.T, payloadName, linkName string) {
 			if err := os.WriteFile(filepath.Join(bundle, payloadName), []byte("#!/bin/sh\n"), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			binDir := filepath.Join(runtimeDir, "bin")
+			binDir := filepath.Join(runtimeDir, "core-bin")
 			if err := os.Mkdir(binDir, 0o700); err != nil {
 				t.Fatal(err)
 			}
