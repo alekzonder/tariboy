@@ -14,13 +14,14 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/mail"
+	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
 // serveUnixMux starts an HTTP server on a fresh unix socket bound to mux and
 // returns its path. Used by the /routes and /action client tests.
 func serveUnixMux(t *testing.T, mux *http.ServeMux) string {
 	t.Helper()
-	sock := filepath.Join(t.TempDir(), "p.sock")
+	sock := filepath.Join(testutil.ShortDir(t), "p.sock")
 	ln, err := net.Listen("unix", sock)
 	if err != nil {
 		t.Fatal(err)
@@ -85,7 +86,7 @@ func TestClientActionError(t *testing.T) {
 // path. It records the last /deliver body.
 func serveUnixModule(t *testing.T, health int, deliver int, gotBody *[]byte) string {
 	t.Helper()
-	sock := filepath.Join(t.TempDir(), "module.sock")
+	sock := filepath.Join(testutil.ShortDir(t), "module.sock")
 	ln, err := net.Listen("unix", sock)
 	if err != nil {
 		t.Fatal(err)
@@ -116,7 +117,7 @@ func TestClientHealth(t *testing.T) {
 		t.Fatal("unhealthy module should error")
 	}
 	// A socket that isn't listenable.
-	if err := NewClient(filepath.Join(t.TempDir(), "nope.sock")).Health(context.Background()); err == nil {
+	if err := NewClient(filepath.Join(testutil.ShortDir(t), "nope.sock")).Health(context.Background()); err == nil {
 		t.Fatal("dead socket should error")
 	}
 }
@@ -149,7 +150,7 @@ func TestClientDeliver(t *testing.T) {
 // connection but never respond, simulating a wedged module.
 func serveHungModule(t *testing.T) string {
 	t.Helper()
-	sock := filepath.Join(t.TempDir(), "hung.sock")
+	sock := filepath.Join(testutil.ShortDir(t), "hung.sock")
 	ln, err := net.Listen("unix", sock)
 	if err != nil {
 		t.Fatal(err)

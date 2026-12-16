@@ -81,7 +81,7 @@ func healthServer(t *testing.T, sock string, status *int) {
 
 func TestSupervisorReachesRunningThenStopsOnCancel(t *testing.T) {
 	t.Parallel()
-	sock := filepath.Join(t.TempDir(), "p.sock")
+	sock := filepath.Join(testutil.ShortDir(t), "p.sock")
 	status := 200
 	healthServer(t, sock, &status)
 	m, _ := ParseManifest([]byte(goodManifest))
@@ -118,7 +118,7 @@ func TestSupervisorReachesRunningThenStopsOnCancel(t *testing.T) {
 func TestExecRunnerRealProcess(t *testing.T) {
 	t.Parallel()
 	// Drive the real execRunner against the re-exec fake module.
-	sock := filepath.Join(t.TempDir(), "real.sock")
+	sock := filepath.Join(testutil.ShortDir(t), "real.sock")
 	spec := SpawnSpec{
 		Name: "echo", Exec: os.Args[0], Dir: t.TempDir(), Socket: sock,
 		Env: append(os.Environ(),
@@ -197,7 +197,7 @@ func (r *sequencedRunner) Start(spec SpawnSpec, logw io.Writer) (ProcHandle, err
 // life outlasts the minimum uptime.
 func TestBackoffResetsAfterHealthyLife(t *testing.T) {
 	t.Parallel()
-	sock := filepath.Join(t.TempDir(), "p.sock")
+	sock := filepath.Join(testutil.ShortDir(t), "p.sock")
 	status := 200
 	healthServer(t, sock, &status)
 	m, _ := ParseManifest([]byte(goodManifest))

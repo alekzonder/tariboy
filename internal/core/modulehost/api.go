@@ -14,7 +14,7 @@ type Sender interface {
 	Send(mail.Letter) ([]mail.Letter, error)
 }
 
-// API is the module-facing daemon surface: a module that declares mail.send
+// API is the protocol 1 module-facing daemon surface: a module that declares mail.send
 // sends letters as module:<name>, authenticated by its module-token.
 type API struct {
 	tokens *TokenRegistry
@@ -60,6 +60,10 @@ func (a *API) auth(w http.ResponseWriter, r *http.Request) (Identity, bool) {
 	id, ok := a.tokens.Resolve(token(r))
 	if !ok {
 		api.WriteErr(w, http.StatusUnauthorized, "unauthorized", "invalid module token")
+		return Identity{}, false
+	}
+	if id.Protocol != ProtocolVersion {
+		api.WriteErr(w, http.StatusForbidden, "forbidden", "module "+id.Name+" is not a protocol 1 module")
 		return Identity{}, false
 	}
 	return id, true

@@ -182,14 +182,8 @@ func (h *Host) syncDisabledMarker(rec Record) error {
 	return h.writeDisabledMarker(rec.Name)
 }
 
-// packageDir is the directory that holds rec's module.json and executable:
-// its version directory, or the name directory of the legacy layout.
 func (h *Host) packageDir(rec Record) string {
-	dir := h.versionDir(rec.Name, rec.Version)
-	if _, err := os.Stat(dir); os.IsNotExist(err) {
-		return h.dir(rec.Name)
-	}
-	return dir
+	return h.versionDir(rec.Name, rec.Version)
 }
 
 // moduleDeclarations returns the permissions and capabilities of a protocol 2

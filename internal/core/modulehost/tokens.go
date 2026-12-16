@@ -11,7 +11,7 @@ import (
 type Identity struct {
 	Name string
 	Send bool
-	// Protocol is the manifest protocol: 1 for a module, 2 for a module.
+	// Protocol is the manifest protocol version.
 	Protocol int
 	// Permissions, AgentFields, Senders, LegacyKeyPrefixes, Events and
 	// LegacyTables come from the manifest of a protocol 2 module.

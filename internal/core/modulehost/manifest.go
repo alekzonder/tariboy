@@ -17,7 +17,6 @@ const manifestFile = modulemanifest.ManifestFile
 const activeVersionFile = modulemanifest.ActiveVersionFile
 const logsDirName = modulemanifest.LogsDirName
 const workdirName = modulemanifest.WorkdirName
-const socketFileName = modulemanifest.SocketFileName
 const disabledMarkerFile = modulemanifest.DisabledMarkerFile
 const embeddedDirName = modulemanifest.EmbeddedDirName
 

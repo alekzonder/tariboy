@@ -131,8 +131,8 @@ func checkEmbeddedManifest(m Manifest) error {
 // when a concurrent StopEmbedded stopped the entry meanwhile.
 func (h *Host) prepareEmbedded(e *embeddedModule) (EmbeddedEnv, error) {
 	name := e.manifest.Name
-	sock, err := h.embeddedSocket(name)
-	if err != nil {
+	sock := h.embeddedSocketPath(name)
+	if err := h.checkSocket(name, sock); err != nil {
 		return EmbeddedEnv{}, err
 	}
 	h.stopWait(name, modproto.StopReasonStop)
@@ -167,18 +167,14 @@ func (h *Host) prepareEmbedded(e *embeddedModule) (EmbeddedEnv, error) {
 	return EmbeddedEnv{Name: name, Socket: sock, Workdir: workdir, DaemonSocket: h.cfg.DaemonSocket, Token: tok}, nil
 }
 
-// embeddedSocket is the socket path of the embedded module name:
-// <EmbeddedSocketDir>/<name>.sock. It is an error when the host has no
-// socket directory or the path is over the OS limit.
-func (h *Host) embeddedSocket(name string) (string, error) {
+func (h *Host) checkSocket(name, sock string) error {
 	if h.cfg.EmbeddedSocketDir == "" {
-		return "", fmt.Errorf("embedded module %s: the module host has no embedded socket directory", name)
+		return fmt.Errorf("module %s: the module host has no socket directory", name)
 	}
-	sock := h.embeddedSocketPath(name)
 	if err := paths.BindableSocketPath(sock); err != nil {
-		return "", fmt.Errorf("embedded module %s: %w", name, err)
+		return fmt.Errorf("module %s: %w", name, err)
 	}
-	return sock, nil
+	return nil
 }
 
 // embeddedSocketPath is <EmbeddedSocketDir>/<name>.sock.

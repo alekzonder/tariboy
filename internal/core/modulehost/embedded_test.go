@@ -388,7 +388,7 @@ func TestAddEmbeddedRejectsAnInvalidManifest(t *testing.T) {
 
 // AddEmbedded leaves a stale socket file a crashed daemon left at the
 // embedded socket path to modkit.Serve, which removes it once it holds the
-// module lock and serves over it. A module.sock file of an operator module of
+// module lock and serves over it. A socket file of an operator module of
 // the same name is left as it is.
 func TestAddEmbeddedOverLeftoverFiles(t *testing.T) {
 	t.Parallel()
@@ -414,7 +414,7 @@ func TestAddEmbeddedOverLeftoverFiles(t *testing.T) {
 		t.Fatalf("AddEmbedded removed the socket file before the module lock is held: %v", err)
 	}
 	if got, err := os.ReadFile(h.SocketPath("demo")); err != nil || string(got) != "operator" {
-		t.Fatalf("the operator module's module.sock = %q %v, want it unchanged", got, err)
+		t.Fatalf("the operator module's socket = %q %v, want it unchanged", got, err)
 	}
 	defer serveModkit(t, env)()
 	if fi, err := os.Stat(env.Socket); err != nil || fi.Mode()&os.ModeSocket == 0 {
@@ -565,6 +565,9 @@ func TestEmbeddedModuleLeavesTheOperatorModuleAlone(t *testing.T) {
 	}
 
 	opSock := h.SocketPath("demo")
+	if err := os.MkdirAll(filepath.Dir(opSock), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(opSock, []byte("operator socket"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -587,7 +590,7 @@ func TestEmbeddedModuleLeavesTheOperatorModuleAlone(t *testing.T) {
 	if err != nil || !ok || !reflect.DeepEqual(after, before) {
 		t.Fatalf("record = %+v %v %v, want unchanged %+v", after, ok, err, before)
 	}
-	// The name directory keeps its mode, and its module.sock file stays.
+	// The operator directories and socket retain their modes.
 	for path, mode := range map[string]os.FileMode{h.dir("demo"): 0o750, h.workdir("demo"): 0o750, data: 0o640, opSock: 0o600} {
 		if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != mode {
 			t.Fatalf("%s: %v %v, want mode %v", path, fi, err, mode)
@@ -597,7 +600,7 @@ func TestEmbeddedModuleLeavesTheOperatorModuleAlone(t *testing.T) {
 		t.Fatalf("operator data = %q %v", got, err)
 	}
 	if got, err := os.ReadFile(opSock); err != nil || string(got) != "operator socket" {
-		t.Fatalf("operator module.sock = %q %v, want it unchanged", got, err)
+		t.Fatalf("operator socket = %q %v, want it unchanged", got, err)
 	}
 	if entries, err := os.ReadDir(h.workdir("demo")); err != nil || len(entries) != 1 {
 		t.Fatalf("operator workdir = %v %v, want only its file", entries, err)

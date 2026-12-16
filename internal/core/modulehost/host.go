@@ -82,11 +82,7 @@ type HostConfig struct {
 	Tokens       *TokenRegistry
 	ModulesDir   string
 	DaemonSocket string
-	// EmbeddedSocketDir holds sockets of embedded modules and supervised siblings,
-	// <dir>/<name>.sock. The daemon sets it to <runtime>/modules: the runtime
-	// directory is the socket directory, and the base directory (and with it
-	// <modules>/<name>/) may be too long for a socket path. The host creates
-	// it with mode 0700. AddEmbedded refuses when it is empty.
+	// EmbeddedSocketDir holds all module sockets in <runtime>/module-sockets (0700).
 	EmbeddedSocketDir string
 	Runner            Runner
 	Clock             func() time.Time
@@ -288,10 +284,12 @@ func (h *Host) track() (context.Context, bool) {
 }
 
 func (h *Host) SocketPath(name string) string {
-	if h.supervised[name] != nil && h.cfg.EmbeddedSocketDir != "" {
+	if h.supervised[name] != nil {
 		return h.embeddedSocketPath(name)
 	}
-	return filepath.Join(h.cfg.ModulesDir, name, socketFileName)
+	// Module names exclude dots. Keep an operator installation separate
+	// from an embedded module that has taken over the same name.
+	return filepath.Join(h.cfg.EmbeddedSocketDir, name+".op.sock")
 }
 
 // ErrNotRunning is returned by ModuleRoutes/ModuleAction when the target module
@@ -461,11 +459,8 @@ func (h *Host) StartAll(ctx context.Context) error {
 	return nil
 }
 
-// Prepare does the part of StartAll that starts nothing: it parents later
-// lives on ctx, moves packages of the legacy layout into their version
-// directory and makes each disabled marker match its record. The daemon calls
-// it before it installs the bundled modules, so an install sees the current
-// layout, and StartAll after. With modules off it does nothing.
+// Prepare parents later lives on ctx and reconciles disabled markers
+// before bundled installation. With modules off it does nothing.
 func (h *Host) Prepare(ctx context.Context) error {
 	_, err := h.prepare(ctx)
 	return err
@@ -511,53 +506,16 @@ func (h *Host) prepareRecord(rec Record) bool {
 	if h.checkCurrentRecord(rec) != nil {
 		return false
 	}
-	if err := h.migrateLegacyPackage(rec); err != nil {
-		h.cfg.Log.Warn("module legacy package migration failed", "module", rec.Name, "err", err)
-		return false
+	if h.supervised[rec.Name] == nil {
+		if info, err := os.Stat(h.packageDir(rec)); err != nil || !info.IsDir() {
+			h.cfg.Log.Warn("module version directory unavailable", "module", rec.Name, "version", rec.Version, "err", err)
+			return false
+		}
 	}
 	if err := h.syncDisabledMarker(rec); err != nil {
 		h.cfg.Log.Warn("module disabled marker not updated", "module", rec.Name, "err", err)
 	}
 	return true
-}
-
-func (h *Host) migrateLegacyPackage(rec Record) error {
-	if h.supervised[rec.Name] != nil {
-		return nil
-	}
-	dest := h.versionDir(rec.Name, rec.Version)
-	if _, err := os.Stat(dest); err == nil {
-		return nil
-	} else if !os.IsNotExist(err) {
-		return err
-	}
-	root := h.dir(rec.Name)
-	if _, err := manifestBytes(root); errors.Is(err, os.ErrNotExist) {
-		return nil
-	} else if err != nil {
-		return err
-	}
-	tmp, err := os.MkdirTemp(root, rec.Version+".migrate-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(tmp)
-	entries, err := os.ReadDir(root)
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		if reservedDirName(entry.Name()) || entry.Name() == filepath.Base(tmp) {
-			continue
-		}
-		if err := copyTree(filepath.Join(root, entry.Name()), filepath.Join(tmp, entry.Name())); err != nil {
-			return err
-		}
-	}
-	if err := os.Rename(tmp, dest); err != nil {
-		return err
-	}
-	return writeActiveVersion(root, rec.Version)
 }
 
 // Start launches and supervises one module. Never returns the module's own
@@ -637,13 +595,11 @@ func (h *Host) launch(rec Record) error {
 	}
 
 	sock := h.SocketPath(name)
-	if h.supervised[name] != nil && h.cfg.EmbeddedSocketDir != "" {
-		if _, err := h.embeddedSocket(name); err != nil {
-			return fail(err)
-		}
-		if err := privateDir(h.cfg.EmbeddedSocketDir); err != nil {
-			return fail(err)
-		}
+	if err := h.checkSocket(name, sock); err != nil {
+		return fail(err)
+	}
+	if err := privateDir(h.cfg.EmbeddedSocketDir); err != nil {
+		return fail(err)
 	}
 	for _, d := range []string{h.dir(name), h.workdir(name), filepath.Dir(h.logPath(name))} {
 		if err := os.MkdirAll(d, 0o700); err != nil {

@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
 // healthyThenExitRunner starts lives that pass the handshake and the first
@@ -25,7 +27,7 @@ func (r *healthyThenExitRunner) Start(SpawnSpec, io.Writer) (ProcHandle, error) 
 // clock; minUptime is its MinUptime (0 keeps the default).
 func backoffAfterLives(t *testing.T, clock func() time.Time, minUptime time.Duration, n int) []time.Duration {
 	t.Helper()
-	sock := filepath.Join(t.TempDir(), "p.sock")
+	sock := filepath.Join(testutil.ShortDir(t), "p.sock")
 	status := 200
 	healthServer(t, sock, &status)
 	m, _ := ParseManifest([]byte(goodManifest))

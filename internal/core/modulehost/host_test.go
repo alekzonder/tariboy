@@ -44,7 +44,7 @@ func newHost(t *testing.T, runner Runner) (*Host, *mail.Mail, *Store) {
 	h := NewHost(HostConfig{
 		Store: ps, Mail: b, Tokens: NewTokenRegistry(nil),
 		ModulesDir: filepath.Join(t.TempDir(), "modules"), DaemonSocket: "/tmp/d.sock",
-		Runner: runner, Clock: clock,
+		EmbeddedSocketDir: testutil.ShortDir(t), Runner: runner, Clock: clock,
 		After: func(time.Duration) <-chan time.Time { return time.After(time.Millisecond) },
 		Log:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
@@ -124,7 +124,7 @@ func TestHostContributionsReturnsEnabledInstalledManifests(t *testing.T) {
 // sampleRecord uses Exec="echo.py".
 func writeExec(t *testing.T, h *Host, name string) {
 	t.Helper()
-	dir := filepath.Join(h.cfg.ModulesDir, name)
+	dir := h.packageDir(sampleRecord(name))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -152,6 +152,9 @@ func waitRunning(t *testing.T, h *Host, name string) {
 func TestHostStartReachesRunning(t *testing.T) {
 	t.Parallel()
 	h, _, ps := newHost(t, nil) // runner set per-module below via a health server + fake
+	base := testutil.ShortDir(t)
+	h.cfg.ModulesDir = filepath.Join(base, "modules")
+	h.cfg.EmbeddedSocketDir = filepath.Join(base, "module-sockets")
 	rec := sampleRecord("echo")
 	if err := ps.Upsert(rec); err != nil {
 		t.Fatal(err)
@@ -159,6 +162,9 @@ func TestHostStartReachesRunning(t *testing.T) {
 	// Serve /health on the host-assigned socket, and inject a fakeRunner whose
 	// handshake announces the same name.
 	sock := h.SocketPath("echo")
+	if filepath.Dir(sock) != h.cfg.EmbeddedSocketDir || sock == h.embeddedSocketPath("echo") {
+		t.Fatalf("expected a separate runtime socket, got %q", sock)
+	}
 	if err := os.MkdirAll(filepath.Dir(sock), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -759,10 +765,10 @@ func TestHostInstallDrainTimeoutRestartsRolledBackActiveVersion(t *testing.T) {
 	h.StopAll()
 }
 
-func TestStartAllMigratesLegacyPackageIntoVersionDirectory(t *testing.T) {
+func TestStartAllLeavesUnversionedPackageUntouched(t *testing.T) {
 	t.Parallel()
 	h, _, ps := newHost(t, &nameRunner{})
-	rec := sampleRecord("legacy")
+	rec := sampleRecord("flat")
 	if err := ps.Upsert(rec); err != nil {
 		t.Fatal(err)
 	}
@@ -781,16 +787,14 @@ func TestStartAllMigratesLegacyPackageIntoVersionDirectory(t *testing.T) {
 	if err := h.StartAll(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"module.json", "echo.py"} {
-		if _, err := os.Stat(filepath.Join(root, rec.Version, name)); err != nil {
-			t.Fatalf("migrated %s: %v", name, err)
-		}
+	defer h.StopAll()
+	entries, err := os.ReadDir(root)
+	if err != nil || len(entries) != 2 || entries[0].Name() != "echo.py" || entries[1].Name() != "module.json" {
+		t.Fatalf("unexpected package contents: %v, %v", entries, err)
 	}
-	active, err := os.ReadFile(filepath.Join(root, "active-version"))
-	if err != nil || string(active) != rec.Version+"\n" {
-		t.Fatalf("active-version = %q, %v", active, err)
+	if v := runningVersion(h, rec.Name); v != "" {
+		t.Fatalf("started unsupported version %s", v)
 	}
-	h.StopAll()
 }
 
 func TestHostInstallRejectsNonRegularFile(t *testing.T) {
@@ -875,7 +879,7 @@ func TestStartRefusesSymlinkEscapeExec(t *testing.T) {
 	if err := ps.Upsert(evil); err != nil {
 		t.Fatal(err)
 	}
-	evilDir := filepath.Join(h.cfg.ModulesDir, "evil")
+	evilDir := h.packageDir(evil)
 	if err := os.MkdirAll(evilDir, 0o700); err != nil {
 		t.Fatal(err)
 	}

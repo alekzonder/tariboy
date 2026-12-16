@@ -306,7 +306,7 @@ func TestResolveInstalledDistinguishesPromptlessModuleFromMissing(t *testing.T) 
 func TestReservedDirNamesCoverHostPaths(t *testing.T) {
 	t.Parallel()
 	h := &Host{cfg: HostConfig{ModulesDir: t.TempDir()}}
-	for _, path := range []string{h.SocketPath("echo"), h.workdir("echo"), filepath.Dir(h.logPath("echo"))} {
+	for _, path := range []string{h.workdir("echo"), filepath.Dir(h.logPath("echo"))} {
 		if filepath.Dir(path) != h.dir("echo") || !reservedDirName(filepath.Base(path)) {
 			t.Errorf("host path %q is not a reserved entry of the module directory", path)
 		}

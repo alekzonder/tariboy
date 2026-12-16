@@ -29,7 +29,8 @@ const (
 	fakeModuleTokenEnv = "TARIBOY_FAKE_MODULE_TOKEN"
 )
 
-// fakeModuleMain is a protocol 2 module: it prints its handshake and serves
+// fakeModuleMain uses protocol 2 except for the protocol 1 mail source.
+// It prints its handshake and serves
 // /health, /commands/... and /tools/... (answering with its pid and the
 // identity it was given) and /hooks/... on the assigned socket.
 func fakeModuleMain() {
@@ -60,7 +61,11 @@ func fakeModuleMain() {
 		_ = os.WriteFile(path+".tmp", []byte(os.Getenv("TARIBOY_MODULE_TOKEN")), 0o600)
 		_ = os.Rename(path+".tmp", path)
 	}
-	fmt.Printf(`{"name":%q,"version":"1.0.0","types":[],"protocol_version":2,"socket":%q}`+"\n", name, sock)
+	protocol := 2
+	if name == "mail-source" {
+		protocol = 1
+	}
+	fmt.Printf(`{"name":%q,"version":"1.0.0","types":[],"protocol_version":%d,"socket":%q}`+"\n", name, protocol, sock)
 	os.Stdout.Sync()
 	answer := func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

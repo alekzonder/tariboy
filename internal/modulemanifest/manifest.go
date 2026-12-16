@@ -20,7 +20,8 @@ const (
 	ActiveVersionFile = "active-version"
 	LogsDirName       = "logs"
 	WorkdirName       = "workdir"
-	SocketFileName    = "module.sock"
+	// Keep the socket filename reserved so a version cannot overwrite a stale socket.
+	SocketFileName = "module.sock"
 	// DisabledMarkerFile exists while the module is disabled. The enabled
 	// column is the source of truth; the marker lets tools without database
 	// access see the state.
@@ -30,8 +31,7 @@ const (
 	EmbeddedDirName = "embedded"
 )
 
-// ReservedDirNames lists the entries above. A manifest version may not use
-// one of them, and a layout migration never copies them into a version.
+// ReservedDirNames lists entries a manifest version may not use.
 var ReservedDirNames = []string{ActiveVersionFile, LogsDirName, WorkdirName, SocketFileName, DisabledMarkerFile, EmbeddedDirName}
 
 func ReservedDirName(name string) bool { return slices.Contains(ReservedDirNames, name) }

@@ -523,8 +523,7 @@ func buildModuleHost(proc *process, c *coreParts) *moduleHostParts {
 	pl.host = modulehost.NewHost(modulehost.HostConfig{
 		Store: pl.store, Mail: c.mail, Tokens: pl.tokens, Runner: proc.moduleRunner,
 		ModulesDir: p.ModulesDir(), DaemonSocket: p.Socket(),
-		// Supervised and embedded module sockets live in the runtime directory, the
-		// socket directory: the base directory may be too long for one.
+		// Keep sockets outside installations even when the runtime and base coincide.
 		EmbeddedSocketDir: filepath.Join(p.RuntimeDir(), "module-sockets"),
 		Clock:             time.Now, After: time.After, Log: log, ModulesOff: proc.modulesOff,
 		StopReason:      moduleStopReason(p),

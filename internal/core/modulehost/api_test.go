@@ -48,7 +48,7 @@ func postMail(a *API, token, body string) *httptest.ResponseRecorder {
 func TestModuleMailSendsAsTheModule(t *testing.T) {
 	t.Parallel()
 	a, m, reg := newAPI(t)
-	tok, _ := reg.Mint(Identity{Name: "echo", Send: true})
+	tok, _ := reg.Mint(Identity{Protocol: ProtocolVersion, Name: "echo", Send: true})
 	rr := postMail(a, tok, `{"to":"agent:alice","subject":"hi","text":"hello","from":"agent:forged","idempotency_key":"update-9"}`)
 	if rr.Code != 200 {
 		t.Fatalf("send code = %d body=%s", rr.Code, rr.Body)
@@ -85,7 +85,7 @@ func TestModuleMailRequiresTokenAndSendCapability(t *testing.T) {
 	if rr := postMail(a, "", `{"to":"agent:alice"}`); rr.Code != 401 {
 		t.Fatalf("no token code = %d", rr.Code)
 	}
-	tok, _ := reg.Mint(Identity{Name: "echo"})
+	tok, _ := reg.Mint(Identity{Protocol: ProtocolVersion, Name: "echo"})
 	if rr := postMail(a, tok, `{"to":"agent:alice","text":"x"}`); rr.Code != 403 {
 		t.Fatalf("send without mail.send code = %d", rr.Code)
 	}
@@ -96,7 +96,7 @@ func TestModuleMailRequiresTokenAndSendCapability(t *testing.T) {
 func TestModuleMailInboxFullReturns409(t *testing.T) {
 	t.Parallel()
 	a, m, reg := newAPI(t)
-	tok, _ := reg.Mint(Identity{Name: "echo", Send: true})
+	tok, _ := reg.Mint(Identity{Protocol: ProtocolVersion, Name: "echo", Send: true})
 	for i := range 2 {
 		if rr := postMail(a, tok, `{"to":"agent:alice","text":"fits"}`); rr.Code != 200 {
 			t.Fatalf("letter %d code = %d body=%s", i, rr.Code, rr.Body)
@@ -115,7 +115,7 @@ func TestModuleMailInboxFullReturns409(t *testing.T) {
 func TestRemovedModuleRoutesAnswerNotFound(t *testing.T) {
 	t.Parallel()
 	a, _, reg := newAPI(t)
-	tok, _ := reg.Mint(Identity{Name: "echo", Send: true})
+	tok, _ := reg.Mint(Identity{Protocol: ProtocolVersion, Name: "echo", Send: true})
 	for _, route := range []string{"/api/module/publish", "/api/module/subscriptions", "/api/module/watches"} {
 		rr := httptest.NewRecorder()
 		req := httptest.NewRequest("GET", route, nil)
@@ -130,11 +130,11 @@ func TestRemovedModuleRoutesAnswerNotFound(t *testing.T) {
 func TestModuleMailInstantOnlyFromTelegram(t *testing.T) {
 	t.Parallel()
 	a, _, reg := newAPI(t)
-	echo, _ := reg.Mint(Identity{Name: "echo", Send: true})
+	echo, _ := reg.Mint(Identity{Protocol: ProtocolVersion, Name: "echo", Send: true})
 	if rr := postMail(a, echo, `{"to":"agent:alice","text":"x","instant":true}`); rr.Code != 403 || !strings.Contains(rr.Body.String(), "instant_not_allowed") {
 		t.Fatalf("echo instant = %d %s", rr.Code, rr.Body)
 	}
-	telegram, _ := reg.Mint(Identity{Name: "telegram", Send: true})
+	telegram, _ := reg.Mint(Identity{Protocol: ProtocolVersion, Name: "telegram", Send: true})
 	rr := postMail(a, telegram, `{"to":"agent:alice","text":"x","instant":true}`)
 	if rr.Code != 200 || !strings.Contains(rr.Body.String(), `"instant":true`) {
 		t.Fatalf("telegram instant = %d %s", rr.Code, rr.Body)
@@ -154,7 +154,7 @@ func TestModuleMailRefusesAKindOfAnotherModule(t *testing.T) {
 		return owner, ok
 	}
 	a := NewAPI(reg, m, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, owners)
-	tok, _ := reg.Mint(Identity{Name: "echo", Send: true})
+	tok, _ := reg.Mint(Identity{Protocol: ProtocolVersion, Name: "echo", Send: true})
 	for kind, owner := range map[string]string{"task.question": "tasks", "budget.warn": "the core"} {
 		rr := postMail(a, tok, `{"to":"user:customer","text":"x","kind":"`+kind+`"}`)
 		want := "module echo may not send letters of kind " + kind + ": it belongs to " + owner
