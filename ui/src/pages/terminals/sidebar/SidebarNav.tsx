@@ -1,5 +1,6 @@
 import { Link, useLocation } from "react-router-dom";
 import {
+  Boxes,
   ChartBar,
   ChevronDown,
   ChevronRight,
@@ -10,7 +11,7 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
-import { activeNav, navPath, type NavItem } from "@/lib/navRoutes";
+import { activeNav, hostScopeTarget, navPath, type NavItem } from "@/lib/navRoutes";
 import { TOUR_ANCHORS, type TourAnchor } from "@/lib/onboarding/tour";
 import { cn } from "@/lib/utils";
 
@@ -103,7 +104,7 @@ export function SectionsNav({
   );
 }
 
-/** Library, Metrics and Settings stay at the foot of the sidebar. */
+/** Library, Metrics, Modules and Settings stay at the foot of the sidebar. */
 export function SidebarUtilityNav({
   pageHostId,
   onNavigate,
@@ -127,6 +128,13 @@ export function SidebarUtilityNav({
         label="Metrics"
         icon={ChartBar}
         active={active === "metrics"}
+        onNavigate={onNavigate}
+      />
+      <SidebarNavItem
+        to={hostScopeTarget("/modules", "", pageHostId)}
+        label="Modules"
+        icon={Boxes}
+        active={active === "modules"}
         onNavigate={onNavigate}
       />
       <SidebarNavItem

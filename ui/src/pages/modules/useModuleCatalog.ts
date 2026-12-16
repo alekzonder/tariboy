@@ -36,3 +36,10 @@ export function useModuleCatalog() {
       );
   return { screens, loading: api.ready && query.isPending, error };
 }
+
+export function moduleLink({ module, screen }: ModuleScreenEntry) {
+  return [
+    `modules/${encodeURIComponent(module)}/${encodeURIComponent(screen.id)}`,
+    `${screen.title} · ${module}`,
+  ] as const;
+}

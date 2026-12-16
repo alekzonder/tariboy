@@ -11,6 +11,7 @@ const PAGES = [
   { path: "/settings/usage", label: "Usage & budgets" },
   { path: "/settings/agent-defaults", label: "Agent defaults" },
   { path: "/settings/integrations", label: "Integrations" },
+  { path: "/settings/modules", label: "Modules" },
   { path: "/settings/maintenance", label: "Maintenance" },
   // The titlebar has no gear: the application's own settings are here.
   { path: "/app-settings", label: "Application" },

@@ -2,6 +2,7 @@ import { NavLink } from "react-router-dom";
 import type { RefObject } from "react";
 import { TOUR_ANCHORS } from "@/lib/onboarding/tour";
 import { cn } from "@/lib/utils";
+import { useModuleCatalog, moduleLink } from "@/pages/modules/useModuleCatalog";
 import { AGENT_TABS } from "./agentWorkspaceModel";
 
 type AgentWorkspaceTabsProps = {
@@ -12,6 +13,9 @@ type AgentWorkspaceTabsProps = {
 };
 
 export function AgentWorkspaceTabs({ base, needsCount, stripRef }: AgentWorkspaceTabsProps) {
+  const tabs = useModuleCatalog()
+    .screens.filter(({ screen }) => screen.slot === "agent")
+    .map(moduleLink);
   return (
     <nav
       ref={stripRef}
@@ -19,7 +23,7 @@ export function AgentWorkspaceTabs({ base, needsCount, stripRef }: AgentWorkspac
       data-tour={TOUR_ANCHORS.agentTabs}
       className="scrollbar-none flex items-center gap-0.5 overflow-x-auto border-b px-3"
     >
-      {AGENT_TABS.map(([key, label]) => (
+      {[...AGENT_TABS, ...tabs].map(([key, label]) => (
         <NavLink
           key={key}
           to={`${base}/${key}`}

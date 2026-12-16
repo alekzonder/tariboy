@@ -25,6 +25,7 @@ const SETTINGS_PAGES = new Set([
   "usage",
   "agent-defaults",
   "integrations",
+  "modules",
   "maintenance",
 ]);
 
@@ -46,6 +47,7 @@ export function legacySettingsPath(tail: string): string {
   if (path in LEGACY_SETTINGS) return `/settings/${LEGACY_SETTINGS[path]}`;
   const operation = /^(?:maintenance\/)?operations\/([^/]+)$/.exec(path);
   if (operation) return `/settings/maintenance/operations/${operation[1]}`;
+  if (/^modules\/[^/]+\/[^/]+$/.test(path)) return `/settings/${path}`;
   if (/^integrations\/[^/]+$/.test(path) || SETTINGS_PAGES.has(path)) return `/settings/${path}`;
   return "/settings/hosts";
 }
@@ -84,12 +86,13 @@ export function navPath(item: NavItem, _hostId: string): string {
 /** The sidebar item a path belongs to; an agent or a team belongs to none. */
 export function activeNav(
   pathname: string,
-): "home" | "tasks" | "inbox" | "library" | "metrics" | "settings" | null {
+): "home" | "tasks" | "inbox" | "library" | "metrics" | "modules" | "settings" | null {
   if (pathname === "/" || pathname === "/activity") return "home";
   if (pathname === "/tasks" || pathname === "/inbox") return pathname.slice(1) as "tasks" | "inbox";
   if (pathname === "/app-settings") return "settings";
   if (pathname === "/library" || pathname.startsWith("/library/")) return "library";
   if (pathname === "/metrics" || pathname.startsWith("/metrics/")) return "metrics";
+  if (pathname === "/modules" || pathname.startsWith("/modules/")) return "modules";
   if (pathname === "/settings" || pathname.startsWith("/settings/")) return "settings";
   return null;
 }
