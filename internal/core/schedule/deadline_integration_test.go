@@ -28,6 +28,15 @@ func TestRequestDeadlineTimeoutFires(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := reqs[0]
+	rows, err := sched.List("alice")
+	if err != nil || len(rows) != 1 {
+		t.Fatal(rows, err)
+	}
+	deadline := rows[0]
+	// A restored template cannot override the identity or semantics of a deadline.
+	if _, err := s.DB.Exec(`UPDATE schedules SET message_template=json_set(message_template,'$.kind','other','$.notice',json('false'),'$.data.request_id','wrong','$.data.extra','x') WHERE id=?`, deadline.ID); err != nil {
+		t.Fatal(err)
+	}
 	scheduler := NewScheduler(sched, m, slog.New(slog.NewTextHandler(io.Discard, nil)), clock, nil)
 	if n, _ := scheduler.fireDue(base.Add(4 * time.Minute)); n != 0 {
 		t.Fatalf("deadline fired early: %d", n)
@@ -41,7 +50,9 @@ func TestRequestDeadlineTimeoutFires(t *testing.T) {
 		t.Fatalf("alice inbox = %+v, %v", inbox, err)
 	}
 	got := inbox[0]
-	if got.Kind != "deadline" || got.From != SenderSchedule || got.NeedsReply || got.Data["request_id"] != req.ID {
+	if got.Kind != "deadline" || got.From != SenderSchedule || got.NeedsReply || got.Data["request_id"] != req.ID ||
+		got.Subject != "No reply by the deadline: help" || got.Body != "Your request "+req.ID+" to agent:carol has no reply by its deadline "+req.Deadline+"." ||
+		len(got.Data) != 2 || got.Data["schedule_id"] != deadline.ID || got.IdempotencyKey != "schedule:"+deadline.ID+":"+deadline.NextFireAt {
 		t.Fatalf("deadline letter = %+v", got)
 	}
 	if n, _ := scheduler.fireDue(base.Add(time.Hour)); n != 0 {

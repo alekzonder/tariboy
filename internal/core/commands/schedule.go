@@ -17,7 +17,10 @@ func scheduleLs() dispatch.Command {
 		Args:    []registry.Arg{{Name: "name", Type: registry.String, Required: true, Help: "agent name"}},
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/agents/{name}/schedules"},
 		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
-			a, err := getAgent(c, p.String("name"))
+			a, err := agentStore(c).Get(p.String("name"))
+			if err == agent.ErrNotFound {
+				return AgentScheduleList{Schedules: []AgentSchedule{}}, nil
+			}
 			if err != nil {
 				return nil, err
 			}

@@ -184,9 +184,6 @@ func workflowsTypedCalls(t *testing.T) (http.Handler, []typedCall) {
 	if err := agent.NewStore(c.Store).Create(agent.Agent{Name: "alice", ImageRef: "basic:latest"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := agent.NewStore(c.Store).Create(agent.Agent{Name: "nobody-else", ImageRef: "basic:latest"}); err != nil {
-		t.Fatal(err)
-	}
 	addGoldenSchedule(t, c.Ctx)
 	demo := writeWorkflowSource(t, t.TempDir(), "1.0.0")
 	rich := writeRichWorkflowSource(t)
