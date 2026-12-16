@@ -5,12 +5,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/mail"
-	"github.com/alekzonder/tariboy/internal/tidy"
 )
 
 // Sender is the slice of the mail service the scheduler needs: a send that
@@ -63,7 +61,12 @@ func (s *Scheduler) fireDue(now time.Time) (int, error) {
 	}
 	fired := 0
 	for _, sch := range due {
-		if _, err := s.pub.SendGuarded(renderTemplate(sch), scheduleGuard(sch)); err != nil {
+		letter, err := deadlineLetter(sch)
+		if err != nil {
+			s.log.Error("read deadline notice", "id", sch.ID, "err", err)
+			continue
+		}
+		if _, err := s.pub.SendGuarded(letter, scheduleGuard(sch)); err != nil {
 			if !errors.Is(err, mail.ErrGuardDenied) {
 				s.log.Error("schedule send", "id", sch.ID, "err", err)
 			}
@@ -90,43 +93,18 @@ func scheduleGuard(sch Schedule) func(*sql.Tx) error {
 	}
 }
 
-// renderTemplate builds the letter of one firing from the schedule's message
-// template {kind, subject, text, data, notice}. The older template field type
-// names the kind when kind is absent, and an object subject is kept in data.
-func renderTemplate(sch Schedule) mail.Letter {
-	var tpl struct {
-		Kind    string          `json:"kind"`
-		Type    string          `json:"type"`
-		Subject json.RawMessage `json:"subject"`
-		Text    string          `json:"text"`
-		Data    map[string]any  `json:"data"`
-		Notice  bool            `json:"notice"`
+// Only the subject and text are content. The armed request owns the identity.
+func deadlineLetter(sch Schedule) (mail.Letter, error) {
+	var notice struct {
+		Subject string `json:"subject"`
+		Text    string `json:"text"`
 	}
-	tidy.Log(nil, "schedule message template is not valid JSON; using defaults", json.Unmarshal([]byte(sch.MessageTemplate), &tpl), "schedule", sch.ID)
-	kind := tpl.Kind
-	if kind == "" {
-		kind = tpl.Type
-	}
-	if kind == "" {
-		kind = "schedule.fire"
-	}
-	if tpl.Data == nil {
-		tpl.Data = map[string]any{}
-	}
-	tpl.Data["schedule_id"] = sch.ID
-	subject := ""
-	if len(tpl.Subject) > 0 && json.Unmarshal(tpl.Subject, &subject) != nil {
-		var obj map[string]any
-		if json.Unmarshal(tpl.Subject, &obj) == nil && obj != nil {
-			tpl.Data["subject"] = obj
-		}
-	}
-	if subject == "" {
-		subject = fmt.Sprintf("Schedule %s", sch.ID)
+	if err := json.Unmarshal([]byte(sch.MessageTemplate), &notice); err != nil {
+		return mail.Letter{}, err
 	}
 	return mail.Letter{
-		From: SenderSchedule, To: sch.Recipient, Subject: subject, Body: tpl.Text, Kind: kind,
-		Data: tpl.Data, NeedsReply: !tpl.Notice,
+		From: SenderSchedule, To: sch.Recipient, Kind: "deadline", Subject: notice.Subject, Body: notice.Text,
+		Data:           map[string]any{"schedule_id": sch.ID, "request_id": sch.CorrelationID},
 		IdempotencyKey: "schedule:" + sch.ID + ":" + sch.NextFireAt,
-	}
+	}, nil
 }

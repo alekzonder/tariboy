@@ -110,3 +110,22 @@ func TestCalendarProjectionAndDeadlineOwnership(t *testing.T) {
 		t.Fatal(rows, err)
 	}
 }
+
+func TestScheduleListMissingAgent(t *testing.T) {
+	c := aliceFixture(t)
+	list := h(t, "schedule.ls")
+	query := registry.Params{"name": "missing"}
+	result, err := list(c, query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := result.(AgentScheduleList); v.Count != 0 || v.Schedules == nil || len(v.Schedules) != 0 {
+		t.Fatal(v)
+	}
+	if _, err := c.Store.DB.Exec("ALTER TABLE agents RENAME TO inaccessible"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := list(c, query); err == nil {
+		t.Fatal("lookup failure returned empty schedules")
+	}
+}
