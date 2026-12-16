@@ -1047,7 +1047,7 @@ longer, a first line on stderr says so.
 
 ### Restarts and upgrades
 
-`tariboy plugin restart tasks`, `tariboy daemon restart` and a daemon
+`tariboy module restart tasks`, `tariboy daemon restart` and a daemon
 update handoff leave active checks, watches and queue sources running.
 Each script has a separate `tariboy-module-tasks --workflow-recorder`
 process. It enforces the original timeout and saves the result even if the
@@ -1057,7 +1057,7 @@ its saved finish time, exit information and verdict. It retries failed
 database writes without rerunning the script. The API can show `running`
 during recovery.
 
-`tariboy daemon stop` and `tariboy plugin disable tasks` request
+`tariboy daemon stop` and `tariboy module disable tasks` request
 interruption. A later start cannot resume a stopped script. A lost
 recorder without matching evidence also leads to interruption. A script's
 `result.json` alone cannot establish that it finished. Before signalling

@@ -164,7 +164,7 @@ The module keeps definitions, runs and the result outbox in its own SQLite
 database, `<base-dir>/plugins/scripts/workdir/scripts.db`, not in
 `tariboyd.db`. Each run's log is `<agent-dir>/scripts/<run id>.log`, owner
 only, beside a `.state` file of the run wrapper. The module's own log is
-`<base-dir>/plugins/scripts/logs/plugin.log` (`tariboy plugin logs scripts`).
+`<base-dir>/plugins/scripts/logs/plugin.log` (`tariboy module logs scripts`).
 
 The module asks the daemon for the agent's launch (working directory,
 environment, secrets and shell scripts) through the module API and starts the
@@ -195,7 +195,7 @@ Pending runs remain claimable after a restart.
 
 **Module restart.** A run that is running keeps running when the module process
 is restarted: after a crash, after failed health checks, by
-`tariboy plugin restart scripts`, by a new module version, and by a daemon
+`tariboy module restart scripts`, by a new module version, and by a daemon
 restart with `tariboy update` or `tariboy daemon restart`. The run's process
 does not belong to the module. The wrapper writes the exit code of the command
 to the state file next to the run log. The next module process finds the run,
@@ -207,8 +207,8 @@ stopped by the new process and becomes `cancelled`. Runs whose wrapper is
 
 In these cases the run becomes `interrupted`:
 
-- `tariboy daemon stop` stops the daemon, or `tariboy plugin disable scripts`
-  or `tariboy plugin rm scripts` stops the module. These end every running run
+- `tariboy daemon stop` stops the daemon, or `tariboy module disable scripts`
+  or `tariboy module rm scripts` stops the module. These end every running run
   with `SIGTERM`, and `SIGKILL` two seconds later.
 - The run's process is gone without an exit code at the next module start, for
   example after a host reboot.
@@ -227,7 +227,7 @@ become `interrupted`.
 
 While the module is down, nothing starts and no result is published; due
 schedules and finished runs are handled when it is back. With
-`tariboy plugin disable scripts`, or a daemon started with `--modules=off`,
+`tariboy module disable scripts`, or a daemon started with `--modules=off`,
 scripts do not run at all, and the data stays in the module's database for
 the next start.
 
@@ -244,7 +244,7 @@ skipped with a warning in the plugin log. When the import fails, the module
 does not serve scripts and starts again until it succeeds; the plugin log
 names the table and row. See [Upgrading an installation with agent
 scripts](/docs/architecture/modules#upgrading-an-installation-with-agent-scripts)
-for what `tariboy plugin ls` shows and how to get past a failure.
+for what `tariboy module ls` shows and how to get past a failure.
 
 Removing an active definition, or one whose cancelled process has not exited
 yet, returns `409 script_active`; cancel it first and wait for its run to become

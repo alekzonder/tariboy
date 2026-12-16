@@ -71,13 +71,13 @@
     "harness": "stub",
     "models": []
   },
-  "plugin.action public": {
+  "module.action public": {
     "ok": true
   },
-  "plugin.action result": {
+  "module.action result": {
     "connected": true
   },
-  "plugin.contributions": {
+  "module.contributions": {
     "count": 1,
     "plugins": [
       {
@@ -139,7 +139,7 @@
       }
     ]
   },
-  "plugin.disable echo": {
+  "module.disable echo": {
     "enabled": false,
     "exec": "run.sh",
     "installed_at": "2026-07-14T10:00:00.000000000Z",
@@ -158,7 +158,7 @@
     ],
     "version": "1.0.0"
   },
-  "plugin.enable echo": {
+  "module.enable echo": {
     "enabled": true,
     "exec": "run.sh",
     "installed_at": "2026-07-14T10:00:00.000000000Z",
@@ -177,7 +177,7 @@
     ],
     "version": "1.0.0"
   },
-  "plugin.inspect echo": {
+  "module.inspect echo": {
     "enabled": true,
     "exec": "run.sh",
     "installed_at": "2026-07-14T10:00:00.000000000Z",
@@ -196,7 +196,7 @@
     ],
     "version": "1.0.0"
   },
-  "plugin.inspect quiet": {
+  "module.inspect quiet": {
     "enabled": false,
     "exec": "run.sh",
     "installed_at": "2026-07-14T10:00:00.000000000Z",
@@ -212,7 +212,7 @@
     "types": null,
     "version": "0.1.0"
   },
-  "plugin.install widget": {
+  "module.install widget": {
     "installed": true,
     "name": "widget",
     "types": [
@@ -220,22 +220,22 @@
     ],
     "version": "2.0.0"
   },
-  "plugin.logs echo": {
+  "module.logs echo": {
     "count": 2,
     "lines": [
       "second line",
       "third line"
     ]
   },
-  "plugin.logs ghost missing": {
+  "module.logs ghost missing": {
     "count": 0,
     "lines": []
   },
-  "plugin.logs quiet empty": {
+  "module.logs quiet empty": {
     "count": 0,
     "lines": null
   },
-  "plugin.ls": {
+  "module.ls": {
     "count": 2,
     "plugins": [
       {
@@ -259,13 +259,13 @@
       }
     ]
   },
-  "plugin.restart echo": {
+  "module.restart echo": {
     "restarted": "echo"
   },
-  "plugin.rm quiet": {
+  "module.rm quiet": {
     "removed": "quiet"
   },
-  "plugin.routes echo": {
+  "module.routes echo": {
     "has_token": true,
     "routes": {
       "c1": "chat:orders"

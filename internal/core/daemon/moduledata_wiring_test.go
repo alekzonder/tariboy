@@ -53,7 +53,7 @@ func TestDaemonWiresModuleDataHooks(t *testing.T) {
 		t.Fatal(err)
 	}
 	cl, _ := startIsolatedDaemon(t, base)
-	if _, err := cl.Call("POST", "/api/plugins", map[string]any{"path": mod.dir}); err != nil {
+	if _, err := cl.Call("POST", "/api/modules", map[string]any{"path": mod.dir}); err != nil {
 		t.Fatal(err)
 	}
 	waitAnswer(t, p.Socket(), "GET", "/api/fake/ping", 200, `"caller":"operator"`)
@@ -77,7 +77,7 @@ func TestDaemonWiresModuleDataHooks(t *testing.T) {
 		t.Fatalf("module snapshot directories = %v (%v)", snaps, err)
 	}
 
-	if _, err := cl.Call("POST", "/api/plugins/fake/disable", nil); err != nil {
+	if _, err := cl.Call("POST", "/api/modules/fake/disable", nil); err != nil {
 		t.Fatal(err)
 	}
 	_, err = cl.Call("POST", "/api/backup", map[string]any{"target": "bot", "output": archive})

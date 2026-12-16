@@ -156,18 +156,18 @@ func TestPluginsMiscResponsesMatchGolden(t *testing.T) {
 	}
 	upload := call{"files.upload", "files.upload", registry.Params{"name": "notes.txt", "content": base64.StdEncoding.EncodeToString([]byte("hello"))}}
 	calls := []call{
-		{"plugin.ls", "plugin.ls", registry.Params{}},
-		{"plugin.inspect echo", "plugin.inspect", registry.Params{"name": "echo"}},
-		{"plugin.inspect quiet", "plugin.inspect", registry.Params{"name": "quiet"}},
-		{"plugin.contributions", "plugin.contributions", registry.Params{}},
-		{"plugin.logs echo", "plugin.logs", registry.Params{"name": "echo", "tail": 2}},
-		{"plugin.logs quiet empty", "plugin.logs", registry.Params{"name": "quiet"}},
-		{"plugin.logs ghost missing", "plugin.logs", registry.Params{"name": "ghost"}},
-		{"plugin.restart echo", "plugin.restart", registry.Params{"name": "echo"}},
-		{"plugin.disable echo", "plugin.disable", registry.Params{"name": "echo"}},
-		{"plugin.enable echo", "plugin.enable", registry.Params{"name": "echo"}},
-		{"plugin.rm quiet", "plugin.rm", registry.Params{"name": "quiet"}},
-		{"plugin.install widget", "plugin.install", registry.Params{"path": f.widgetSrc}},
+		{"module.ls", "module.ls", registry.Params{}},
+		{"module.inspect echo", "module.inspect", registry.Params{"name": "echo"}},
+		{"module.inspect quiet", "module.inspect", registry.Params{"name": "quiet"}},
+		{"module.contributions", "module.contributions", registry.Params{}},
+		{"module.logs echo", "module.logs", registry.Params{"name": "echo", "tail": 2}},
+		{"module.logs quiet empty", "module.logs", registry.Params{"name": "quiet"}},
+		{"module.logs ghost missing", "module.logs", registry.Params{"name": "ghost"}},
+		{"module.restart echo", "module.restart", registry.Params{"name": "echo"}},
+		{"module.disable echo", "module.disable", registry.Params{"name": "echo"}},
+		{"module.enable echo", "module.enable", registry.Params{"name": "echo"}},
+		{"module.rm quiet", "module.rm", registry.Params{"name": "quiet"}},
+		{"module.install widget", "module.install", registry.Params{"path": f.widgetSrc}},
 		{"harness.models claude", "harness.models", registry.Params{"type": "claude"}},
 		{"harness.models stub", "harness.models", registry.Params{"type": "stub"}},
 		{"harness.codex-approval.get default", "harness.codex-approval.get", registry.Params{}},
@@ -189,7 +189,7 @@ func TestPluginsMiscResponsesMatchGolden(t *testing.T) {
 		}
 		values[call.label] = value
 	}
-	// plugin.routes and plugin.action need a running plugin; a fake host
+	// module.routes and module.action need a running module; a fake host
 	// returns the plugin-defined bodies they forward.
 	running := &fakePlugins{
 		routesFn: func(string) (map[string]any, error) {
@@ -205,9 +205,9 @@ func TestPluginsMiscResponsesMatchGolden(t *testing.T) {
 	fakeCtx := *f.c
 	fakeCtx.Plugins = running
 	fakeCalls := []call{
-		{"plugin.routes echo", "plugin.routes", registry.Params{"name": "echo"}},
-		{"plugin.action result", "plugin.action", registry.Params{"name": "echo", "action": "status"}},
-		{"plugin.action public", "plugin.action", registry.Params{"name": "echo", "action": "bind", "data": `{"chat":"c1"}`}},
+		{"module.routes echo", "module.routes", registry.Params{"name": "echo"}},
+		{"module.action result", "module.action", registry.Params{"name": "echo", "action": "status"}},
+		{"module.action public", "module.action", registry.Params{"name": "echo", "action": "bind", "data": `{"chat":"c1"}`}},
 	}
 	for _, call := range fakeCalls {
 		value, err := h(t, call.path)(&fakeCtx, call.params)

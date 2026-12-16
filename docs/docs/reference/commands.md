@@ -178,22 +178,22 @@ Tariboy provides these command surfaces.
 | `tariboy maintenance set` | Change database maintenance settings; unset flags keep their value |
 | `tariboy metrics server` | Server metrics over a period, in total and by agent, image version and workflow version |
 | `tariboy metrics task KEY` | Metrics of one task: lead time, status time, usage, rework, questions, quality, agents and versions |
+| `tariboy module action NAME ACTION` | Invoke a generic action on a running module |
+| `tariboy module contributions` | List enabled module CLI and settings contributions |
+| `tariboy module disable NAME` | Disable a module and stop it, keeping its data; the state survives a daemon restart |
+| `tariboy module enable NAME` | Enable a module and start it; the state survives a daemon restart |
+| `tariboy module inspect NAME` | Show one module's manifest, state and socket |
+| `tariboy module install PATH` | Install and start a module from a directory with module.json |
+| `tariboy module logs NAME` | Show captured module stdout/stderr |
+| `tariboy module ls` | List installed modules (name/version/types/state/health) |
+| `tariboy module restart NAME` | Restart a single module in place (stop + start) without touching others |
+| `tariboy module rm NAME` | Stop and remove a module |
+| `tariboy module routes NAME` | Show a module's external routes, such as its chat bindings |
 | `tariboy onboarding retry` | Register the default Store and build the starter image again when they are missing |
 | `tariboy onboarding status` | Report the first-run state: default Store, starter image, harness CLIs and agent count |
 | `tariboy operation log ID` | Read the log of a background operation |
 | `tariboy operation ls` | List background operations, newest first |
 | `tariboy operation show ID` | Show a background operation |
-| `tariboy plugin action NAME ACTION` | Invoke a generic action on a running plugin |
-| `tariboy plugin contributions` | List enabled plugin CLI and settings contributions |
-| `tariboy plugin disable NAME` | Disable a plugin and stop it, keeping its data; the state survives a daemon restart |
-| `tariboy plugin enable NAME` | Enable a plugin and start it; the state survives a daemon restart |
-| `tariboy plugin inspect NAME` | Show one plugin's manifest, state and socket |
-| `tariboy plugin install PATH` | Install and start a module from a directory with module.json |
-| `tariboy plugin logs NAME` | Show captured plugin stdout/stderr |
-| `tariboy plugin ls` | List installed plugins (name/version/types/state/health) |
-| `tariboy plugin restart NAME` | Restart a single plugin in place (stop + start) without touching others |
-| `tariboy plugin rm NAME` | Stop and remove a plugin |
-| `tariboy plugin routes NAME` | Show a plugin's external routes, such as its chat bindings |
 | `tariboy prompt get NAME` | Preview the agent's assembled next-iteration prompt |
 | `tariboy prune AGENT` | Prune old iterations for an agent now (or 'all'); --dry-run lists victims |
 | `tariboy pull REF` | Pull an image from a tariboy-store registry into the local image store |

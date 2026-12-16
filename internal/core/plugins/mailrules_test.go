@@ -280,7 +280,7 @@ func TestMailKindRuleOfAddedEmbeddedModuleWins(t *testing.T) {
 
 // TestInspectShowsOnlyTheMailFlags: the inspect view of a module that owns
 // kinds and schemes carries the send and receive flags of its mail section
-// and nothing else (plugin.inspect returns PluginMail, which has only those).
+// and nothing else (module.inspect returns PluginMail, which has only those).
 func TestInspectShowsOnlyTheMailFlags(t *testing.T) {
 	t.Parallel()
 	h := moduleHost(t, func(c *HostConfig) { c.Runner = nameRunner{} })

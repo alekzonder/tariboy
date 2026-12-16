@@ -83,7 +83,7 @@ func TestComposeRegistersDefaultStoreAndBuildsBasic(t *testing.T) {
 
 func moduleAction(t *testing.T, sock, name, action string) {
 	t.Helper()
-	workflowRequest(t, sock, "POST", "/api/plugins/"+name+"/"+action, "")
+	workflowRequest(t, sock, "POST", "/api/modules/"+name+"/"+action, "")
 }
 
 // Sequential because each restart isolates the daemon environment.
@@ -96,7 +96,7 @@ func TestStoreProviderLifecycle(t *testing.T) {
 	sock := d.p.Socket()
 	waitAnswer(t, sock, "GET", "/api/stores", 200, "[]")
 	waitAnswer(t, sock, "GET", "/api/onboarding", 200, "automatic setup is turned off")
-	metadata := waitAnswer(t, sock, "GET", "/api/plugins/stores", 200, `"state":"running"`)
+	metadata := waitAnswer(t, sock, "GET", "/api/modules/stores", 200, `"state":"running"`)
 	if !strings.Contains(metadata, `"name":"stores"`) {
 		t.Fatal(metadata)
 	}
@@ -139,7 +139,7 @@ func TestStoreProviderLifecycle(t *testing.T) {
 	sock = d.p.Socket()
 	waitAnswer(t, sock, "GET", "/api/onboarding", 200, `"state":"removed"`)
 	waitAnswer(t, sock, "GET", "/api/stores", 200, "[]")
-	workflowRequest(t, sock, "DELETE", "/api/plugins/stores?force=true", "")
+	workflowRequest(t, sock, "DELETE", "/api/modules/stores?force=true", "")
 	waitAnswer(t, sock, "GET", "/api/stores", 404, "not_found")
 	d.stop()
 	d = startTasksAtReady(t, base, bin, opts)

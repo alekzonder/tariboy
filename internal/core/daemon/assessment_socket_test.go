@@ -103,7 +103,7 @@ func TestTaskAssessmentOverAgentSocket(t *testing.T) {
 	if _, err := d.cl.Call("GET", "/api/metrics/tasks/"+task.Key, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.cl.Call("POST", "/api/plugins/assessments/disable", nil); err != nil {
+	if _, err := d.cl.Call("POST", "/api/modules/assessments/disable", nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := d.cl.Call("GET", "/api/tasks/"+task.Key, nil); err != nil {
@@ -192,12 +192,12 @@ func TestAssessmentWithoutTasks(t *testing.T) {
 	}
 	d.startWorker(t, "reader")
 	checkAssessmentReader(t, d, record.ID)
-	if _, err := d.cl.Call("POST", "/api/plugins/assessments/disable", nil); err != nil {
+	if _, err := d.cl.Call("POST", "/api/modules/assessments/disable", nil); err != nil {
 		t.Fatal(err)
 	}
 	checkAssessmentRoutes(t, d.moduleDaemon, 404, "not_found")
 	waitAnswer(t, toolsSocket(d.p, "reader"), "GET", "/tools/assessment/ls", 503, "module_unavailable")
-	if _, err := d.cl.Call("POST", "/api/plugins/assessments/enable", nil); err != nil {
+	if _, err := d.cl.Call("POST", "/api/modules/assessments/enable", nil); err != nil {
 		t.Fatal(err)
 	}
 	checkAssessmentReader(t, d, record.ID)

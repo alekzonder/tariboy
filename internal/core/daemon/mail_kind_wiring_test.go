@@ -52,7 +52,7 @@ func TestDaemonRefusesAModuleALetterKindItDoesNotOwn(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := startTasksDaemon(t, base, Options{})
-	if _, err := d.cl.Call("POST", "/api/plugins", map[string]any{"path": mod.dir}); err != nil {
+	if _, err := d.cl.Call("POST", "/api/modules", map[string]any{"path": mod.dir}); err != nil {
 		t.Fatal(err)
 	}
 	sock := d.p.Socket()

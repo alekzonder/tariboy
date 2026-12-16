@@ -362,7 +362,7 @@ func TestMergePluginCommandsRunsActionAndReadsSecretFile(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit=%d err=%s", code, errOut.String())
 	}
-	if caller.method != "POST" || caller.route != "/api/plugins/telegram/action" {
+	if caller.method != "POST" || caller.route != "/api/modules/telegram/action" {
 		t.Fatalf("called %s %s", caller.method, caller.route)
 	}
 	body := caller.body.(map[string]any)
@@ -407,7 +407,7 @@ func TestLoadPluginCommandsDiscoversRegistry(t *testing.T) {
 	if err := LoadPluginCommands(r, caller, strings.NewReader("")); err != nil {
 		t.Fatal(err)
 	}
-	if caller.method != "GET" || caller.route != "/api/plugin-contributions" {
+	if caller.method != "GET" || caller.route != "/api/module-contributions" {
 		t.Fatalf("discovery called %s %s", caller.method, caller.route)
 	}
 	out, _, code := runHelp(t, r, "telegram")

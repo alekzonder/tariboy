@@ -191,7 +191,7 @@ func TestTasksStartupProvider(t *testing.T) {
 			if network == "tcp" {
 				return
 			}
-			waitAnswer(t, sock, "GET", "/api/plugins", 200, `"state":"running"`)
+			waitAnswer(t, sock, "GET", "/api/modules", 200, `"state":"running"`)
 			waitAnswer(t, sock, "GET", "/api/task-queues", 200, "TASK")
 			t.Chdir(t.TempDir())
 			if err := st.ConfigSet("customer_login", "bob"); err != nil {
@@ -205,7 +205,7 @@ func TestTasksStartupProvider(t *testing.T) {
 				t.Fatal(err)
 			}
 			killTaskChild(t, child)
-			waitAnswer(t, sock, "GET", "/api/plugins", 200, "verification")
+			waitAnswer(t, sock, "GET", "/api/modules", 200, "verification")
 			waitAnswer(t, sock, "GET", "/api/task-queues", 503, modproto.CodeModuleUnavailable)
 			checkTaskLink(t, p, true)
 			if _, err := os.Stat(filepath.Join(p.PluginsDir(), "tasks", "workdir", "wrong-child")); !os.IsNotExist(err) {
@@ -243,11 +243,11 @@ func TestTasksStartupAbsent(t *testing.T) {
 				d := startTasksDaemon(t, p.Base, o)
 				switch mode {
 				case "tombstoned":
-					if _, err := d.cl.Call("DELETE", "/api/plugins/tasks?force=true", nil); err != nil {
+					if _, err := d.cl.Call("DELETE", "/api/modules/tasks?force=true", nil); err != nil {
 						t.Fatal(err)
 					}
 				case "disabled":
-					if _, err := d.cl.Call("POST", "/api/plugins/tasks/disable", nil); err != nil {
+					if _, err := d.cl.Call("POST", "/api/modules/tasks/disable", nil); err != nil {
 						t.Fatal(err)
 					}
 				case "off":
@@ -326,13 +326,13 @@ func TestTasksStartupInstallation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.cl.Call("POST", "/api/plugins/tasks/disable", nil); err != nil {
+	if _, err := d.cl.Call("POST", "/api/modules/tasks/disable", nil); err != nil {
 		t.Fatal(err)
 	}
 	d.stop()
 	d = startTasksAtReady(t, p.Base, dir, o)
 	waitAnswer(t, p.Socket(), "GET", "/api/task-queues", 404, "not_found")
-	if _, err := d.cl.Call("POST", "/api/plugins/tasks/enable", nil); err != nil {
+	if _, err := d.cl.Call("POST", "/api/modules/tasks/enable", nil); err != nil {
 		t.Fatal(err)
 	}
 	check()
@@ -386,7 +386,7 @@ func TestTasksStartupRegistrationReady(t *testing.T) {
 		t.Fatal(err)
 	}
 	disabled := make(chan error, 1)
-	go func() { _, err := d.cl.Call("POST", "/api/plugins/tasks/disable", nil); disabled <- err }()
+	go func() { _, err := d.cl.Call("POST", "/api/modules/tasks/disable", nil); disabled <- err }()
 	waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 404, "not_found")
 	waitAnswer(t, sock, "POST", "/tools/tasks/mine", 503, modproto.CodeModuleUnavailable)
 	select {
@@ -410,7 +410,7 @@ func TestTasksStartupRegistrationReady(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("disable did not finish")
 	}
-	if _, err := d.cl.Call("POST", "/api/plugins/tasks/enable", nil); err != nil {
+	if _, err := d.cl.Call("POST", "/api/modules/tasks/enable", nil); err != nil {
 		t.Fatal(err)
 	}
 	waitAnswer(t, sock, "POST", "/tools/tasks/mine", 200, "late body")
@@ -498,11 +498,11 @@ func TestTasksStartupAgentAlias(t *testing.T) {
 	checkTaskLink(t, d.p, true)
 	d = startTasksDaemon(t, o.BaseDir, o)
 	checkTaskLink(t, d.p, true)
-	if _, err := d.cl.Call("POST", "/api/plugins/tasks/disable", nil); err != nil {
+	if _, err := d.cl.Call("POST", "/api/modules/tasks/disable", nil); err != nil {
 		t.Fatal(err)
 	}
 	checkTaskLink(t, d.p, false)
-	if _, err := d.cl.Call("POST", "/api/plugins/tasks/enable", nil); err != nil {
+	if _, err := d.cl.Call("POST", "/api/modules/tasks/enable", nil); err != nil {
 		t.Fatal(err)
 	}
 	waitAnswer(t, d.p.Socket(), "GET", "/api/task-queues", 200, "TASK")
@@ -539,7 +539,7 @@ func TestTasksStartupAgentAliasBeforeHealth(t *testing.T) {
 				t.Fatalf("before health = %d %s", code, body)
 			}
 			if action == "disable" {
-				if _, err := d.cl.Call("POST", "/api/plugins/tasks/disable", nil); err != nil {
+				if _, err := d.cl.Call("POST", "/api/modules/tasks/disable", nil); err != nil {
 					t.Fatal(err)
 				}
 			} else {

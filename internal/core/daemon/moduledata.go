@@ -95,7 +95,7 @@ func (d *moduleData) unavailable(m plugins.ModuleInfo) error {
 	}
 	return api.UserError{Code: "module_unavailable", Status: 409, Msg: fmt.Sprintf(
 		"backup requires agent data from module %s, which is %s. "+
-			"Run tariboy plugin enable %s, then back up again",
+			"Run tariboy module enable %s, then back up again",
 		m.Name, state, m.Name)}
 }
 

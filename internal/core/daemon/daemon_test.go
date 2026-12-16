@@ -300,7 +300,7 @@ func TestFreshDaemonStartsWithNoInstalledPlugins(t *testing.T) {
 
 	c := client.New(paths.New(base).Socket())
 	waitDaemonReady(t, base)
-	raw, err := c.Call("GET", "/api/plugins", nil)
+	raw, err := c.Call("GET", "/api/modules", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

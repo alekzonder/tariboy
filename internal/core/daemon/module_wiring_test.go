@@ -22,7 +22,7 @@ import (
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
-const moduleInstallPath = "/api/plugins"
+const moduleInstallPath = "/api/modules"
 
 // A serving core module's operator command answers through the daemon socket
 // and its program is linked; a crash makes the command answer 503 until the
@@ -159,8 +159,8 @@ func TestModuleRefusedByGatewayShowsError(t *testing.T) {
 	base := testutil.ShortDir(t)
 	p := paths.New(base)
 	storetest.Seed(t, p.DB())
-	// The core already serves /api/plugins: a module command there conflicts.
-	manifest := strings.Replace(fakeModuleManifest, `"path": "/api/fake/ping"`, `"path": "/api/plugins"`, 1)
+	// The core already serves /api/modules: a module command there conflicts.
+	manifest := strings.Replace(fakeModuleManifest, `"path": "/api/fake/ping"`, `"path": "/api/modules"`, 1)
 	_, exeDir := writeBundledFakeModule(t, manifest)
 	cl := startModuleDaemon(t, base, exeDir, Options{}).cl
 	var view string
@@ -169,7 +169,7 @@ func TestModuleRefusedByGatewayShowsError(t *testing.T) {
 		view = string(raw)
 		return err == nil && strings.Contains(view, `"state":"error"`) && strings.Contains(view, "activation")
 	}) {
-		t.Fatalf("plugin ls = %s, want the module in error with the activation reason", view)
+		t.Fatalf("module ls = %s, want the module in error with the activation reason", view)
 	}
 	if _, err := os.Lstat(filepath.Join(p.RuntimeDir(), "bin", "tfake")); !os.IsNotExist(err) {
 		t.Fatalf("a refused module's program is linked: %v", err)

@@ -18,18 +18,18 @@ func init() {
 func pluginsTypedCalls(t *testing.T) (*dispatch.Ctx, []typedCall) {
 	f := newPluginsMiscFixture(t)
 	return f.c, []typedCall{
-		{"GET", "/api/plugins", "/api/plugins", nil},
-		{"GET", "/api/plugins/{name}", "/api/plugins/echo", nil},
-		{"GET", "/api/plugins/{name}", "/api/plugins/quiet", nil},
-		{"GET", "/api/plugin-contributions", "/api/plugin-contributions", nil},
-		{"GET", "/api/plugins/{name}/logs", "/api/plugins/echo/logs?tail=2", nil},
-		{"GET", "/api/plugins/{name}/logs", "/api/plugins/quiet/logs", nil},
-		{"GET", "/api/plugins/{name}/logs", "/api/plugins/ghost/logs", nil},
-		{"POST", "/api/plugins/{name}/restart", "/api/plugins/echo/restart", nil},
-		{"POST", "/api/plugins/{name}/disable", "/api/plugins/echo/disable", nil},
-		{"POST", "/api/plugins/{name}/enable", "/api/plugins/echo/enable", nil},
-		{"DELETE", "/api/plugins/{name}", "/api/plugins/quiet", nil},
-		{"POST", "/api/plugins", "/api/plugins", map[string]any{"path": f.widgetSrc}},
+		{"GET", "/api/modules", "/api/modules", nil},
+		{"GET", "/api/modules/{name}", "/api/modules/echo", nil},
+		{"GET", "/api/modules/{name}", "/api/modules/quiet", nil},
+		{"GET", "/api/module-contributions", "/api/module-contributions", nil},
+		{"GET", "/api/modules/{name}/logs", "/api/modules/echo/logs?tail=2", nil},
+		{"GET", "/api/modules/{name}/logs", "/api/modules/quiet/logs", nil},
+		{"GET", "/api/modules/{name}/logs", "/api/modules/ghost/logs", nil},
+		{"POST", "/api/modules/{name}/restart", "/api/modules/echo/restart", nil},
+		{"POST", "/api/modules/{name}/disable", "/api/modules/echo/disable", nil},
+		{"POST", "/api/modules/{name}/enable", "/api/modules/echo/enable", nil},
+		{"DELETE", "/api/modules/{name}", "/api/modules/quiet", nil},
+		{"POST", "/api/modules", "/api/modules", map[string]any{"path": f.widgetSrc}},
 		{"GET", "/api/harnesses/{type}/models", "/api/harnesses/claude/models", nil},
 		{"GET", "/api/harnesses/{type}/models", "/api/harnesses/stub/models", nil},
 		{"GET", "/api/harnesses/codex/approval-mode", "/api/harnesses/codex/approval-mode", nil},
@@ -41,7 +41,7 @@ func pluginsTypedCalls(t *testing.T) (*dispatch.Ctx, []typedCall) {
 	}
 }
 
-// runningPluginTypedCalls serves plugin.routes and plugin.action, which need
+// runningPluginTypedCalls serves module.routes and module.action, which need
 // a running plugin, from a fake host. Echo answers a routes object, a status
 // result and a bind response without result; silent answers an empty routes
 // body (null) and a scalar result.
@@ -65,10 +65,10 @@ func runningPluginTypedCalls(t *testing.T) (*dispatch.Ctx, []typedCall) {
 		},
 	}
 	return c, []typedCall{
-		{"GET", "/api/plugins/{name}/routes", "/api/plugins/echo/routes", nil},
-		{"GET", "/api/plugins/{name}/routes", "/api/plugins/silent/routes", nil},
-		{"POST", "/api/plugins/{name}/action", "/api/plugins/echo/action", map[string]any{"action": "status"}},
-		{"POST", "/api/plugins/{name}/action", "/api/plugins/echo/action", map[string]any{"action": "bind", "data": `{"chat":"c1"}`}},
-		{"POST", "/api/plugins/{name}/action", "/api/plugins/silent/action", map[string]any{"action": "ping"}},
+		{"GET", "/api/modules/{name}/routes", "/api/modules/echo/routes", nil},
+		{"GET", "/api/modules/{name}/routes", "/api/modules/silent/routes", nil},
+		{"POST", "/api/modules/{name}/action", "/api/modules/echo/action", map[string]any{"action": "status"}},
+		{"POST", "/api/modules/{name}/action", "/api/modules/echo/action", map[string]any{"action": "bind", "data": `{"chat":"c1"}`}},
+		{"POST", "/api/modules/{name}/action", "/api/modules/silent/action", map[string]any{"action": "ping"}},
 	}
 }

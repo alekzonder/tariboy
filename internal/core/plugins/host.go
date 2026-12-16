@@ -1229,7 +1229,7 @@ type installOptions struct {
 	// bundled marks a plugin shipped with tariboy: it may use privileged
 	// fields, and a disabled record of it stays disabled.
 	bundled bool
-	// enable turns a disabled bundled record on (plugin enable).
+	// enable turns a disabled bundled record on (module enable).
 	enable bool
 	// sourcePath replaces the recorded source path when set.
 	sourcePath string
@@ -1676,7 +1676,7 @@ func (h *Host) Inspect(name string) (map[string]any, error) {
 }
 
 // inspectMail is the mail section of the Inspect view: the send and receive
-// flags, the fields plugin.inspect answers with. Senders, kinds and address
+// flags, the fields module.inspect answers with. Senders, kinds and address
 // schemes stay in the manifest.
 func inspectMail(m MailCaps) map[string]any {
 	return map[string]any{"send": m.Send, "receive": m.Receive}

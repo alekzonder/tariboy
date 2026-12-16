@@ -109,7 +109,7 @@ func TestModuleDataExportRefusesUnavailableModules(t *testing.T) {
 			if strings.Contains(ue.Msg, " rm ") || strings.Contains(ue.Msg, "remove") {
 				t.Errorf("backup suggests removing a module: %q", ue.Msg)
 			}
-			for _, want := range []string{"module " + tc.info.Name, tc.want, "plugin enable " + tc.info.Name, "back up again"} {
+			for _, want := range []string{"module " + tc.info.Name, tc.want, "module enable " + tc.info.Name, "back up again"} {
 				if !strings.Contains(ue.Msg, want) {
 					t.Errorf("message %q does not contain %q", ue.Msg, want)
 				}

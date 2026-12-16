@@ -25,7 +25,7 @@ execution, and prompt behavior are not the same.
 
 A **module** declares in `module.json` that it uses
 `protocol_version: 2`. It uses the same plugin host, install directory,
-`tariboy plugin …` commands and state as a protocol 1 plugin, and it can also
+`tariboy module …` commands and state as protocol 1, and it can also
 add operator commands and routes, agent tool routes and agent programs, keep
 its own database, and call the daemon's module API. **Core modules** ship with Tariboy
 beside `tariboyd`. The daemon installs and supervises them by default.
@@ -44,7 +44,7 @@ and for operating modules.
 | Property | Built-in plugin | External plugin |
 | --- | --- | --- |
 | Implementation | Daemon, core module, bundled shim, or prompt instruction | Separately distributed executable |
-| Installation | Ships with Tariboy | `tariboy plugin install <directory>` |
+| Installation | Ships with Tariboy | `tariboy module install <directory>` |
 | Runtime process | One supervised process for each active core module | One supervised process per active plugin name |
 | Image declaration | `plugins: [{name: context}]` | The installed plugin name |
 | Version selection | Tariboy release | Active installed version; images select by name |
@@ -148,9 +148,9 @@ workflows](/docs/task-workflows#queue-triggers).
 Install an external bundle from a daemon-accessible directory:
 
 ```bash
-tariboy plugin install ./my-plugin
-tariboy plugin ls
-tariboy plugin inspect my-plugin
+tariboy module install ./my-module
+tariboy module ls
+tariboy module inspect my-module
 ```
 
 Third-party external plugins are optional and installed separately. A
@@ -164,15 +164,15 @@ rejected.
 
 | Command | Effect |
 | --- | --- |
-| `tariboy plugin disable NAME` | Stops the plugin, keeps its files and data, and writes the marker `$PLUGINS/<name>/disabled`. The state survives a daemon restart. |
-| `tariboy plugin enable NAME` | Removes the marker and starts the plugin. |
-| `tariboy plugin restart NAME` | Stops and starts the plugin in place. |
-| `tariboy plugin rm NAME` | Stops the plugin and deletes `$PLUGINS/<name>/`, its working directory included. |
-| `tariboy plugin logs NAME` | Shows `$PLUGINS/<name>/logs/plugin.log`. |
+| `tariboy module disable NAME` | Stops the module, keeps its files and data, and writes the marker `$PLUGINS/<name>/disabled`. The state survives a daemon restart. |
+| `tariboy module enable NAME` | Removes the marker and starts the module. |
+| `tariboy module restart NAME` | Stops and starts the module in place. |
+| `tariboy module rm NAME` | Stops the module and deletes `$PLUGINS/<name>/`, its working directory included. |
+| `tariboy module logs NAME` | Shows `$PLUGINS/<name>/logs/plugin.log`. |
 
-`plugin rm tasks` deletes the private database. It requires `--force`
+`module rm tasks` deletes the private database. It requires `--force`
 while the supervisor is active, including during startup and restart
-attempts. Use `plugin disable tasks` to preserve the database.
+attempts. Use `module disable tasks` to preserve the database.
 Read the [removal and retry rules](/docs/architecture/modules#install-enable-disable-and-remove)
 before removing it.
 
@@ -202,10 +202,10 @@ path.
 ### Operator CLI and settings contributions
 
 An external manifest may declare `operator_commands` and `settings`. Command
-paths are relative to the plugin name: a `telegram` manifest command named
+paths are relative to the module name. For example, a `telegram` manifest command named
 `chat.setup` becomes `tariboy telegram chat setup`. The CLI obtains these
-descriptors from the selected running daemon and invokes them through the
-existing generic plugin action endpoint. Core commands remain available when
+descriptors from `GET /api/module-contributions` on the selected daemon
+and invokes actions through `POST /api/modules/{name}/action`. Core commands remain available when
 the daemon is down; contributed commands require the daemon that supplied
 their schema. Secret command arguments are file-or-stdin inputs and are never
 accepted as token values in argv.

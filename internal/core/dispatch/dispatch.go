@@ -210,11 +210,11 @@ type PluginControl interface {
 	RemoveForOperator(name string, force bool) error
 	// Restart cycles one named plugin's process in place (stop + wait-drain +
 	// start from the stored record) without touching any other plugin or the
-	// daemon. Consumed by the plugin.restart command handler.
+	// daemon. Consumed by the module.restart command handler.
 	Restart(name string) error
 	// Enable and Disable turn one plugin on or off; the state survives a
 	// daemon restart. Both return the plugin's Inspect view. Consumed by the
-	// plugin.enable and plugin.disable command handlers.
+	// module.enable and module.disable command handlers.
 	Enable(name string) (map[string]any, error)
 	Disable(name string) (map[string]any, error)
 	List() ([]map[string]any, error)
