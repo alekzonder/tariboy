@@ -33,6 +33,7 @@ PROMPT_PATH="${1:-}"
 [ -n "$PROMPT_PATH" ] && [ -f "$PROMPT_PATH" ] && head -c 0 "$PROMPT_PATH" || true
 
 if [ -n "${STUB_TASKS_MINE:-}" ]; then
+  command -v ttasks >"$STUB_TASKS_MINE.path"
   ttasks mine --json >"$STUB_TASKS_MINE"
 fi
 

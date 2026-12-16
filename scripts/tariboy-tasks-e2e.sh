@@ -34,17 +34,26 @@ tmail() { "$BIN/tariboy-mail" "$@"; }
 mkdir "$RUNTIME/prerequisites" "$RUNTIME/home"
 ln -s "$(command -v python3)" "$RUNTIME/prerequisites/python3"
 
-# Model fresh Desktop startup: no optional CLI install or Tasks alias on PATH.
-HOME="$RUNTIME/home" TARIBOY_SHELL_ENV=1 PATH="$RUNTIME/prerequisites:/usr/bin:/bin" "$BIN/tariboyd" --base-dir "$BASE" --http-addr "" --log-level error &
+# A previous installation can leave a stale client on the account PATH.
+LOCAL_BIN="$RUNTIME/home/.local/bin"
+mkdir -p "$LOCAL_BIN"
+ln -s "$BIN/tariboy-tasks" "$LOCAL_BIN/ttasks"
+AGENT_BIN="$RUNTIME/agent-programs/worker"
+HOME="$RUNTIME/home" TARIBOY_SHELL_ENV=1 PATH="$LOCAL_BIN:$RUNTIME/prerequisites:/usr/bin:/bin" "$BIN/tariboyd" --base-dir "$BASE" --http-addr "" --log-level error &
 DPID=$!
 wait_for_tasks "$BIN/tariboy" "$SOCK"
 wait_for_stores "$BIN/tariboy" "$SOCK"
 TASKS_CLIENT="$BASE/plugins/tasks/$(ttasks --version)/tariboy-tasks"
-for _ in $(seq 1 200); do
-  [ "$(readlink "$RUNTIME/bin/ttasks" 2>/dev/null)" = "$TASKS_CLIENT" ] && break
-  sleep 0.05
-done
-[ "$(readlink "$RUNTIME/bin/ttasks")" = "$TASKS_CLIENT" ] || fail "ttasks does not select $TASKS_CLIENT"
+check_shared_bins() {
+  for dir in "$RUNTIME/bin" "$RUNTIME/core-bin"; do
+    for name in ttasks tscripts; do
+      test ! -e "$dir/$name" && test ! -L "$dir/$name" || fail "shared command $dir/$name"
+    done
+  done
+  test "$(readlink "$LOCAL_BIN/ttasks")" = "$BIN/tariboy-tasks" || fail "account link changed"
+  test ! -e "$LOCAL_BIN/tscripts" && test ! -L "$LOCAL_BIN/tscripts" || fail "created account tscripts"
+}
+check_shared_bins
 
 IMAGE_SOURCE="$RUNTIME/tasks-image"
 mkdir -p "$IMAGE_SOURCE/skills/tasks/scripts" "$IMAGE_SOURCE/skills/scripts/scripts"
@@ -143,30 +152,41 @@ for _ in $(seq 1 200); do
 done
 [ -s "$RUNTIME/agent-tasks.json" ] || fail "daemon-launched agent could not invoke bundled ttasks"
 grep -q '"queue":"AGT"' "$RUNTIME/agent-tasks.json" || fail "launched agent did not see assigned task"
-test ! -e "$BASE/agents/worker/bin/ttasks" && test ! -L "$BASE/agents/worker/bin/ttasks" || fail "agent-local ttasks was created"
-test "$(readlink "$RUNTIME/bin/ttasks")" = "$TASKS_CLIENT" || fail "runtime alias does not select the Tasks module's client"
-AGENT="$(TARIBOY_TOOLS_SOCKET="$RUNTIME/worker.sock" ttasks mine --json)"
+test "$(cat "$RUNTIME/agent-tasks.json.path")" = "$AGENT_BIN/ttasks" || fail "agent resolved an inherited ttasks"
+test ! -e "$BASE/agents/worker/bin/ttasks" && test ! -L "$BASE/agents/worker/bin/ttasks" || fail "ttasks was created in the image bin"
+test "$(readlink "$AGENT_BIN/ttasks")" = "$TASKS_CLIENT" || fail "agent alias does not select the Tasks module's client"
+check_shared_bins
+agent_tasks() { "$AGENT_BIN/ttasks" "$@"; }
+AGENT="$(TARIBOY_TOOLS_SOCKET="$RUNTIME/worker.sock" agent_tasks mine --json)"
 printf '%s' "$AGENT" | grep -q '"queue":"AGT"' || fail "agent did not see assigned AGT task"
 if printf '%s' "$AGENT" | grep -q '"queue":"OPS"'; then
   fail "agent saw operator-only OPS task"
 fi
-TARIBOY_TOOLS_SOCKET="$RUNTIME/worker.sock" ttasks list --queue AGT --sort priority | grep -q "$AGT_KEY" || fail "agent list missed its AGT task"
-[ "$(TARIBOY_TOOLS_SOCKET="$RUNTIME/worker.sock" ttasks list --subtree "$OPS_KEY")" = "no tasks match" ] || fail "agent list --subtree exposed an invisible tree"
+TARIBOY_TOOLS_SOCKET="$RUNTIME/worker.sock" agent_tasks list --queue AGT --sort priority | grep -q "$AGT_KEY" || fail "agent list missed its AGT task"
+[ "$(TARIBOY_TOOLS_SOCKET="$RUNTIME/worker.sock" agent_tasks list --subtree "$OPS_KEY")" = "no tasks match" ] || fail "agent list --subtree exposed an invisible tree"
+
+echo "--- the agent can read assessments without write permission"
+assessment() { TARIBOY_TOOLS_SOCKET="$RUNTIME/worker.sock" "$BIN/tariboy" assessment "$@"; }
+assessment ls --json >/dev/null
+if assessment add --file - <<<'{}' 2>"$RUNTIME/assessment.stderr"; then
+  fail "agent wrote an assessment without permission"
+fi
+grep -q 'not enabled for this agent' "$RUNTIME/assessment.stderr" || fail "expected assessment permission denial"
 
 echo "--- tscripts runs, schedules, reruns and removes agent scripts"
 # The scripts module links tscripts to its own copy of tariboy-scripts once
 # it serves.
 for _ in $(seq 1 200); do
-  case "$(readlink "$RUNTIME/bin/tscripts" 2>/dev/null || true)" in
+  case "$(readlink "$AGENT_BIN/tscripts" 2>/dev/null || true)" in
     "$BASE/plugins/scripts/"*/tariboy-scripts) break ;;
   esac
   sleep 0.1
 done
-case "$(readlink "$RUNTIME/bin/tscripts" 2>/dev/null || true)" in
+case "$(readlink "$AGENT_BIN/tscripts" 2>/dev/null || true)" in
   "$BASE/plugins/scripts/"*/tariboy-scripts) ;;
-  *) fail "tscripts is not the scripts module's program: $(readlink "$RUNTIME/bin/tscripts" 2>/dev/null || echo missing)" ;;
+  *) fail "tscripts is not the scripts module's program: $(readlink "$AGENT_BIN/tscripts" 2>/dev/null || echo missing)" ;;
 esac
-tscripts() { TARIBOY_TOOLS_SOCKET="$RUNTIME/worker.sock" "$RUNTIME/bin/tscripts" "$@"; }
+tscripts() { TARIBOY_TOOLS_SOCKET="$RUNTIME/worker.sock" "$AGENT_BIN/tscripts" "$@"; }
 # jget EXPR prints a Python expression over the JSON document d on stdin.
 jget() { python3 -c 'import json, sys; d = json.load(sys.stdin); print(eval(sys.argv[1]))' "$1"; }
 # wait_runs ID EXPR waits up to 20 s until EXPR holds for the runs of script ID.
@@ -204,7 +224,7 @@ set -e
 
 echo "--- unreachable agent socket never falls back to operator mode"
 set +e
-TARIBOY_TOOLS_SOCKET="$RUNTIME/missing.sock" ttasks mine --json >"$RUNTIME/missing.stdout" 2>"$RUNTIME/missing.stderr"
+TARIBOY_TOOLS_SOCKET="$RUNTIME/missing.sock" agent_tasks mine --json >"$RUNTIME/missing.stdout" 2>"$RUNTIME/missing.stderr"
 CODE=$?
 set -e
 [ "$CODE" -eq 2 ] || fail "missing agent socket exit=$CODE, want 2"
@@ -212,11 +232,58 @@ set -e
 unset TARIBOY_TOOLS_SOCKET
 ttasks mine --json | grep -q '"queue":"OPS"' || fail "operator daemon was not still available"
 
+# A broken or rejecting tools socket must not cause even a failed operator request.
+python3 -I - "$AGENT_BIN" "$BIN" "$RUNTIME" <<'PY'
+import os, socketserver, subprocess, sys, threading
+from http.server import BaseHTTPRequestHandler
+
+agent, bundle, runtime = sys.argv[1:]
+class Reject(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.server.requests.append(self.path)
+        self.send_response_only(403)
+        self.end_headers()
+    do_POST = do_GET
+
+os.mkdir(runtime + "/probe")
+with socketserver.UnixStreamServer(runtime + "/probe/tariboyd.sock", Reject) as operator, \
+     socketserver.UnixStreamServer(runtime + "/deny.sock", Reject) as denied:
+    for server in operator, denied:
+        server.requests = []
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+    for socket in [runtime + "/missing.sock", denied.server_address]:
+        env = dict(os.environ, TARIBOY_RUNTIME_DIR=runtime + "/probe", TARIBOY_TOOLS_SOCKET=socket)
+        for command in [[agent + "/ttasks", "mine"], [agent + "/tscripts", "ls"],
+                        [runtime + "/core-bin/tmail", "inbox"], [bundle + "/tariboy", "assessment", "ls"]]:
+            denied.requests.clear()
+            result = subprocess.run(command, env=env, capture_output=True, timeout=5)
+            if result.returncode == 0 or operator.requests or (socket == denied.server_address and not denied.requests):
+                sys.exit(f"FAIL: {command}: {result}, operator={operator.requests}, agent={denied.requests}")
+    for domain, verb in [("tasks", "mine"), ("mail", "inbox")]:
+        operator.requests.clear()
+        denied.requests.clear()
+        subprocess.run([bundle + "/tariboy", domain, verb], env=env, capture_output=True, timeout=5)
+        if not operator.requests or denied.requests:
+            sys.exit(f"FAIL: explicit operator {domain} used the wrong socket")
+PY
+
 echo "--- the daemon serves the committed OpenAPI snapshot and matches its schemas"
 # -v and the PASS line prove the test ran: without its variables it skips.
 OPENAPI_E2E_SOCKET="$SOCK" OPENAPI_E2E_AGENT=worker OPENAPI_E2E_QUEUE=OPS OPENAPI_E2E_TASK="$OPS_KEY" \
   go test ./internal/core/commands -run '^TestDaemonOpenAPIContract$' -count=1 -v >"$RUNTIME/openapi.out" 2>&1 \
   || { cat "$RUNTIME/openapi.out" >&2; fail "daemon OpenAPI contract"; }
 grep -q -- '--- PASS: TestDaemonOpenAPIContract' "$RUNTIME/openapi.out" || { cat "$RUNTIME/openapi.out" >&2; fail "daemon OpenAPI contract did not run"; }
+
+echo "--- disabled modules withdraw agent programs and refuse stale clients"
+for name in scripts tasks; do
+  "$BIN/tariboy" --socket "$SOCK" module disable "$name" >/dev/null
+  test ! -e "$AGENT_BIN/t$name" && test ! -L "$AGENT_BIN/t$name" || fail "disabled t$name retained"
+done
+check_shared_bins
+if TARIBOY_TOOLS_SOCKET="$RUNTIME/worker.sock" "$LOCAL_BIN/ttasks" mine --json >"$RUNTIME/stale.stdout" 2>"$RUNTIME/stale.stderr"; then
+  fail "stale client accessed disabled Tasks"
+fi
+grep -q 'module_unavailable' "$RUNTIME/stale.stderr" || fail "expected disabled Tasks refusal"
+[ ! -s "$RUNTIME/stale.stdout" ] || fail "disabled Tasks returned data"
 
 echo "PASS: isolated operator and identity-bound agent Tasks modes"
