@@ -3,6 +3,7 @@ package groups
 import (
 	"context"
 	"encoding/json"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -20,7 +21,7 @@ type Module struct {
 }
 
 type store struct {
-	dir     string
+	root    *os.Root
 	core    modkit.Core
 	mu      sync.Mutex
 	current *state
@@ -61,22 +62,35 @@ func (m *Module) Start(ctx context.Context, env modkit.Env) error {
 		return err
 	}
 	<-ctx.Done()
-	m.active.Store(nil)
-	return nil
+	return m.active.Swap(nil).root.Close()
 }
 
 func (m *Module) open(ctx context.Context, env modkit.Env) error {
 	if !filepath.IsAbs(env.Workdir) || env.Core == nil {
 		return invalid
 	}
-	if err := ensureDir(env.Workdir); err != nil {
+	if err := os.Mkdir(env.Workdir, 0700); err != nil && !os.IsExist(err) {
 		return err
 	}
-	initial, err := load(env.Workdir)
+	root, err := os.OpenRoot(env.Workdir)
 	if err != nil {
 		return err
 	}
-	s := &store{dir: env.Workdir, core: env.Core, current: initial}
+	if err = m.init(ctx, env.Core, root); err != nil {
+		root.Close()
+	}
+	return err
+}
+
+func (m *Module) init(ctx context.Context, core modkit.Core, root *os.Root) error {
+	if err := checkRoot(root); err != nil {
+		return err
+	}
+	initial, err := load(root)
+	if err != nil {
+		return err
+	}
+	s := &store{root: root, core: core, current: initial}
 	if err := modkit.WaitForCore(ctx, func(ctx context.Context) error {
 		_, err := s.update(ctx, p.SnapshotService, p.Query{})
 		return err
@@ -94,7 +108,10 @@ func service[T any](m *Module, name, summary string) modkit.Service {
 		if err != nil {
 			return p.Snapshot{}, err
 		}
-		return v.snapshot(s.dir), nil
+		if err := checkRoot(s.root); err != nil {
+			return p.Snapshot{}, err
+		}
+		return v.snapshot(s.root.Name()), nil
 	})
 }
 
@@ -220,14 +237,15 @@ func (m *Module) snapshot(ctx context.Context, raw json.RawMessage) (any, error)
 	if err != nil {
 		return nil, err
 	}
-	fi, err := os.Lstat(dir)
+	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, err
 	}
-	if !fi.IsDir() {
-		return nil, invalid
+	defer root.Close()
+	if err := checkRoot(root); err != nil {
+		return nil, err
 	}
-	entries, err := os.ReadDir(dir)
+	entries, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
 		return nil, err
 	}
@@ -238,7 +256,12 @@ func (m *Module) snapshot(ctx context.Context, raw json.RawMessage) (any, error)
 	if err != nil {
 		return nil, err
 	}
+	tmp, err := stage(root, v)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Remove(tmp)
 	return struct {
 		Path string `json:"path"`
-	}{filepath.Join(dir, filename)}, save(dir, v)
+	}{filepath.Join(dir, filename)}, root.Rename(tmp, filename)
 }
