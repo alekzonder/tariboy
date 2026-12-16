@@ -236,6 +236,11 @@ func TestAgentBinsLinkRules(t *testing.T) {
 			t.Errorf("accepted %q", name)
 		}
 	}
+	personal := filepath.Join(bin, "personal-tool")
+	inTree := file("tasks", "tool")
+	if err := os.Symlink(inTree, personal); err != nil {
+		t.Fatal(err)
+	}
 	foreign := filepath.Join(bin, "ttasks")
 	if err := os.Symlink("/opt/tariboy/tariboy-tasks", foreign); err != nil {
 		t.Fatal(err)
@@ -243,7 +248,11 @@ func TestAgentBinsLinkRules(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bin, "mine"), []byte("mine"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	b = newAgentBins(p, b.log)
 	b.withdraw("tmod")
+	if target, err := os.Readlink(personal); err != nil || target != inTree {
+		t.Fatalf("personal link %q %v", target, err)
+	}
 	if _, err := b.directory("worker"); err == nil {
 		t.Fatal("used foreign directory contents")
 	}
@@ -263,6 +272,24 @@ func TestAgentBinsLinkRules(t *testing.T) {
 		if _, err := b.directory(name); err == nil {
 			t.Fatalf("accepted directory %q", name)
 		}
+	}
+}
+
+func TestProgramOwnershipRejectsRedirect(t *testing.T) {
+	t.Parallel()
+	p := paths.New(testutil.ShortDir(t))
+	b := newAgentBins(p, slog.Default())
+	dir := reattachedBin(t, p.RuntimeDir())
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(dir, ".owners")); err != nil {
+		t.Fatal(err)
+	}
+	b.programs["tool"] = "/bin/sh"
+	if _, err := b.directory("worker"); err == nil {
+		t.Fatal("followed redirected ownership directory")
+	}
+	if entries, err := os.ReadDir(outside); err != nil || len(entries) > 0 {
+		t.Fatal(entries, err)
 	}
 }
 

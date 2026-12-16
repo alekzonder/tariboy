@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -363,31 +364,68 @@ func (b *agentBins) refreshLocked() {
 	}
 }
 
+// A second name for the same symlink proves ownership across daemon
+// restarts. Replacing a command breaks the inode match, even for the same target.
 func (b *agentBins) syncDir(dir string) error {
-	entries, err := os.ReadDir(dir)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	if err := root.Mkdir(".owners", 0700); err != nil && !os.IsExist(err) {
+		return err
+	}
+	if info, err := root.Lstat(".owners"); err != nil || !info.IsDir() {
+		return fmt.Errorf("invalid agent program ownership directory %s", dir)
+	}
+	entries, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
 		return err
 	}
 	var errs []error
 	for _, entry := range entries {
 		name := entry.Name()
-		link := filepath.Join(dir, name)
-		target, err := os.Readlink(link)
-		if err != nil || b.moduleOf(target) == "" {
-			errs = append(errs, fmt.Errorf("foreign entry in agent program directory: %s", link))
+		if name == ".owners" {
+			continue
+		}
+		owner := filepath.Join(".owners", name)
+		target, err := root.Readlink(name)
+		if err != nil || !sameProgramLink(root, name, owner) {
+			errs = append(errs, fmt.Errorf("foreign entry in agent program directory: %s", filepath.Join(dir, name)))
 			continue
 		}
 		if b.programs[name] != target {
-			errs = append(errs, os.Remove(link))
+			if err := root.Remove(name); err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			errs = append(errs, root.Remove(owner))
 		}
 	}
 	for name, target := range b.programs {
-		link := filepath.Join(dir, name)
-		if current, _ := os.Readlink(link); current != target {
-			errs = append(errs, os.Symlink(target, link))
+		if _, err := root.Lstat(name); !os.IsNotExist(err) {
+			errs = append(errs, err)
+			continue
+		}
+		owner := filepath.Join(".owners", name)
+		if err := root.Symlink(target, owner); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if err := root.Link(owner, name); err != nil {
+			errs = append(errs, err, root.Remove(owner))
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func sameProgramLink(root *os.Root, link, owner string) bool {
+	a, err := root.Lstat(link)
+	if err != nil {
+		return false
+	}
+	b, err := root.Lstat(owner)
+	return err == nil && os.SameFile(a, b)
 }
 
 // lateRouteTaken is the gateway's check of the API server's raw routes. The
