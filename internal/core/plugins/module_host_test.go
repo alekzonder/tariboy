@@ -658,3 +658,59 @@ func TestDependencyReservation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestDependencyRollbackReservation(t *testing.T) {
+	h, _, ps := newHost(t, nameRunner{})
+	t.Cleanup(h.StopAll)
+	h.cfg.ModulesOff = true
+	for _, src := range []string{
+		dependencySource(t, "provider", "1.0.0", "{}"),
+		dependencySource(t, "consumer", "1.0.0", `{"provider":"1.0.0"}`),
+	} {
+		if _, err := h.Install(src); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src := dependencySource(t, "consumer", "2.0.0", "{}")
+	m, err := LoadManifest(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release, err := h.reserveChange(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	prior, err := h.capturePriorInstall(m.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := placeVersion(src, h.versionDir(m.Name, m.Version), m); err != nil {
+		t.Fatal(err)
+	}
+	next := prior.record
+	next.Version = m.Version
+	// Pause activation after publishing the candidate record, before its marker.
+	if err := ps.Upsert(next); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.Install(dependencySource(t, "provider", "2.0.0", "{}")); err == nil {
+		t.Error("provider changed during consumer activation")
+	}
+	if err := ps.SetActiveVersion(m.Name, m.Version); err != nil {
+		t.Fatal(err)
+	}
+	marker := blockMarker(t, h, m.Name, true)
+	if err := writeActiveVersion(h.dir(m.Name), m.Version); err == nil {
+		t.Fatal("expected marker failure")
+	}
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	if err := prior.restore(); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.checkInstalledRequirements(prior.record); err != nil {
+		t.Fatalf("incompatible rollback: %v", err)
+	}
+}
