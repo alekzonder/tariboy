@@ -15,8 +15,9 @@ import { agentRow } from "@/test/fixtures/apiFixtures";
 vi.mock("@/lib/aggregate", () => ({ fetchAllAgents: vi.fn() }));
 
 const result = (value: unknown) => Response.json({ ok: true, result: value });
-const catalog = (name: string) =>
+const catalog = (name: string, ...extra: unknown[]) =>
   result([
+    ...extra,
     {
       module: name,
       revision: "first",
@@ -138,5 +139,20 @@ it("withdraws malformed catalogs without losing the agent workspace", async () =
   await screen.findByText("Module unavailable.");
   expect(screen.queryByRole("link", { name: /demo agent/ })).toBeNull();
   expect(screen.queryByRole("button", { name: "Show" })).toBeNull();
+  expect(screen.getByRole("link", { name: "Terminal" })).toBeVisible();
+});
+
+it("keeps valid agent tabs alongside malformed registrations", async () => {
+  list.mockImplementation(() =>
+    catalog(
+      "demo",
+      null,
+      {},
+      { module: "bad", revision: "first", ui: { version: 1, screens: {} } },
+      { module: "bad", revision: "first", ui: { version: 1, screens: [null] } },
+    ),
+  );
+  open("/agents/local/amy/modules/demo/agent");
+  await screen.findByRole("heading", { name: "demo agent" });
   expect(screen.getByRole("link", { name: "Terminal" })).toBeVisible();
 });
