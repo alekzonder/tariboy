@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/image"
-	"github.com/alekzonder/tariboy/internal/core/paths"
 	"github.com/alekzonder/tariboy/internal/imagefile"
+	"github.com/alekzonder/tariboy/internal/paths"
 )
 
 // tboxCompatDir holds the fixtures that pin the formats tbox shares with

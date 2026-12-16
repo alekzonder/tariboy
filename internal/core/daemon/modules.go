@@ -26,9 +26,9 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/modevents"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
 	"github.com/alekzonder/tariboy/internal/core/operations"
-	"github.com/alekzonder/tariboy/internal/core/paths"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/storesource"
+	"github.com/alekzonder/tariboy/internal/paths"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 

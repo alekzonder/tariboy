@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/core/paths"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
+	"github.com/alekzonder/tariboy/internal/paths"
 )
 
 func TestResolveModulesOff(t *testing.T) {

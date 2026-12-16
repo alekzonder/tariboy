@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/apierror"
 	"github.com/alekzonder/tariboy/internal/core/client"
 	"github.com/alekzonder/tariboy/internal/core/commands"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
@@ -680,7 +680,7 @@ func TestRunLocalUserError(t *testing.T) {
 	r.Register(dispatch.Command{
 		Path: "img.rm", Summary: "rm",
 		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
-			return nil, api.UserError{Code: "not_found", Msg: "no image"}
+			return nil, apierror.UserError{Code: "not_found", Msg: "no image"}
 		},
 	})
 	var out, errOut bytes.Buffer

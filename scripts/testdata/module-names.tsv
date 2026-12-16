@@ -1365,9 +1365,6 @@ internal/core/moduleapi/testdata/openapi.json	text	plugins	4	host	4	5113125f4257
 internal/core/moduleapi/workflow_source.go	text	plugins	4	host	4	2916a94dbe4614d9,775d0718906651c9,b91844fd51dda18a,cc2a87a9a551abad
 internal/core/moduleapi/workflow_source_test.go	text	X-Plugin-Token	4	host	4	7539147f2f762267,7539147f2f762267,7539147f2f762267,7539147f2f762267
 internal/core/moduleapi/workflow_source_test.go	text	plugins	7	host	4	0b0ec1ebcbb0e472,2ae51145294fb057,334978cddfacb0ad,8a013eb8866145d7,b91844fd51dda18a,c4e75ee1fa8f0668,c6ed67b1308fd9c5
-internal/core/paths/paths.go	text	PluginsDir	2	storage	7	09a4a3ab63d718b4,3b6033e36dff4756
-internal/core/paths/paths.go	text	plugins	1	storage	7	3b6033e36dff4756
-internal/core/paths/paths_test.go	text	PluginsDir	1	storage	7	09a4a3ab63d718b4
 internal/core/plugincaps/plugincaps.go	path	plugincaps	2	host	4	-,-
 internal/core/plugincaps/plugincaps.go	text	ResolvedPlugin	3	host	4	3d128217366956f7,aea8a3572aa165a3,aea8a3572aa165a3
 internal/core/plugincaps/plugincaps.go	text	plugin	7	host	4	0543ec5ea5ce5926,24ba101503d51add,537675ac5cb6671c,537675ac5cb6671c,5df31172ba21894a,dd319fc178d65d0b,dd319fc178d65d0b
@@ -1875,6 +1872,9 @@ internal/modules/tasks/workflow_supervisor_test.go	text	TARIBOY_PLUGIN_SOCKET	1	
 internal/modules/tasks/workflow_supervisor_test.go	text	TARIBOY_PLUGIN_TOKEN	1	modules	7	01e76fcd97543d81
 internal/modules/tasks/workflow_supervisor_test.go	text	plugin	1	modules	7	01e76fcd97543d81
 internal/modules/tasks/workflow_supervisor_test.go	text	plugintoken	1	modules	7	01e76fcd97543d81
+internal/paths/paths.go	text	PluginsDir	2	storage	7	09a4a3ab63d718b4,3b6033e36dff4756
+internal/paths/paths.go	text	plugins	1	storage	7	3b6033e36dff4756
+internal/paths/paths_test.go	text	PluginsDir	1	storage	7	09a4a3ab63d718b4
 internal/regclient/e2e_test.go	text	nplugins	1	modules	7	4dadeb0edba752ee
 internal/regclient/pushpull_test.go	text	nplugins	1	modules	7	e73fa5ecdb6a0f12
 internal/regclient/role_test.go	text	nplugins	1	modules	7	4cd68c11ec74386b

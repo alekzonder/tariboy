@@ -18,8 +18,8 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/commands"
 	"github.com/alekzonder/tariboy/internal/core/daemon"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
-	"github.com/alekzonder/tariboy/internal/core/paths"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
+	"github.com/alekzonder/tariboy/internal/paths"
 )
 
 var errInProcessPricingRefreshDisabled = errors.New("pricing refresh disabled in CLI daemon test")

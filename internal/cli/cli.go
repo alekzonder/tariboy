@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/apierror"
 	"github.com/alekzonder/tariboy/internal/core/client"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
@@ -269,7 +269,7 @@ func printCLIError(err error, errOut io.Writer) int {
 	if errors.As(err, &code) {
 		return int(code)
 	}
-	var ue api.UserError
+	var ue apierror.UserError
 	if errors.As(err, &ue) {
 		fmt.Fprintf(errOut, "error (%s): %s\n", ue.Code, ue.Msg)
 		return 1

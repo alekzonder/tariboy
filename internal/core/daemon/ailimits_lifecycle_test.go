@@ -6,9 +6,9 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/ailimits"
-	"github.com/alekzonder/tariboy/internal/core/paths"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/store"
+	"github.com/alekzonder/tariboy/internal/paths"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
