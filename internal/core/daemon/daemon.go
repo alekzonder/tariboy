@@ -204,9 +204,11 @@ func Run(ctx context.Context, o Options) error {
 			mg.setup.CatalogStartupWait = 10 * time.Second
 		}
 	}
-	// Keep only the program links of the modules that will start.
-	retained := pl.bins.sweep(pl.host.AgentPrograms())
-	pl.host.RetainProviderLinks(retained)
+	// Rebuild the program inventory before agents reattach, even with modules off.
+	pl.host.RegisterProviderPrograms()
+	pl.bins.mu.Lock()
+	pl.bins.refreshLocked()
+	pl.bins.mu.Unlock()
 	sweepOwnerlessModuleData(pl.host, moduleOwnedDataOf(c, proc.log), proc.log)
 	startRuntime(ctx, proc, mg, pl, &stack)
 	startWorkers(ctx, o, proc, c, px, mg, &stack)
@@ -286,21 +288,14 @@ const userPathFallbackWarning = "resolve user PATH: keeping inherited PATH"
 // the account's login shell (Desktop does; a terminal or SSH launch does not).
 const shellEnvMarker = "TARIBOY_SHELL_ENV"
 
-// runtimeAliases are the agent commands linked into <runtime>/bin, each to
+// runtimeAliases are the agent commands linked into <runtime>/core-bin, each to
 // its sibling payload.
 var runtimeAliases = []struct{ payload, link string }{
 	{"tariboy-mail", "tmail"},
 }
 
-// retiredRuntimeAliases are links an earlier daemon made to its own payload
-// and a module now owns: tscripts belongs to the scripts module, which links
-// it to its own copy of tariboy-scripts (see agentBins.sweep).
-var retiredRuntimeAliases = []struct{ payload, link string }{
-	{"tariboy-scripts", "tscripts"},
-}
-
 func runtimeBinDirectory(runtimeDir string) (string, error) {
-	binDir := filepath.Join(runtimeDir, "bin")
+	binDir := filepath.Join(runtimeDir, "core-bin")
 	if err := os.MkdirAll(binDir, 0o700); err != nil {
 		return "", err
 	}
@@ -310,9 +305,7 @@ func runtimeBinDirectory(runtimeDir string) (string, error) {
 	return binDir, nil
 }
 
-// prepareRuntimeBin exposes the core client and the agent programs of the
-// modules on the default PATH, even when there is no sibling mail client.
-// An explicit agent PATH still wins.
+// prepareRuntimeBin exposes the core mail client on the default PATH.
 func prepareRuntimeBin(exeDir, runtimeDir string) (string, error) {
 	binDir, err := runtimeBinDirectory(runtimeDir)
 	if err != nil {
@@ -344,7 +337,7 @@ func installRuntimeAlias(exeDir, runtimeDir, payload, name string) (string, erro
 	return linkRuntimeCommand(runtimeDir, name, source, owned)
 }
 
-// linkRuntimeCommand points <runtime>/bin/<name> at source by an atomic
+// linkRuntimeCommand points <runtime>/core-bin/<name> at source by an atomic
 // rename and returns the bin directory. It refuses to replace a file that is
 // not a symlink, and a symlink whose current target owned rejects.
 func linkRuntimeCommand(runtimeDir, name, source string, owned func(target string) bool) (string, error) {
@@ -376,8 +369,7 @@ func linkRuntimeCommand(runtimeDir, name, source string, owned func(target strin
 	return binDir, nil
 }
 
-// ensureLocalBin appends ~/.local/bin, where the managed tariboy, ttasks, tmail
-// and tscripts links live, so agents find them even when the account PATH lacks it.
+// ensureLocalBin appends the account's command directory.
 func ensureLocalBin(home string) {
 	dir := filepath.Join(home, ".local", "bin")
 	path := os.Getenv("PATH")

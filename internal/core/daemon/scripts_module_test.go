@@ -48,12 +48,12 @@ func TestDaemonRunsScriptThroughModule(t *testing.T) {
 	}
 	d.waitScriptsServed(t, "scripter")
 
-	runID := d.runScript(t, "scripter", "echo from-module; exit 3")
+	runID := d.runScript(t, "scripter", "command -v tscripts; echo from-module; exit 3")
 	waitResultLetter(t, d.p, "scripter", runID)
 	checkOneResult(t, d.p, "scripter", runID, "failed", 3)
 
 	code, body := unixCall(t, d.p.Socket(), "GET", "/api/agents/scripter/script-runs/"+runID+"/download", "")
-	if code != 200 || !strings.Contains(body, "from-module") {
+	if code != 200 || !strings.Contains(body, "from-module") || !strings.Contains(body, filepath.Join(d.p.RuntimeDir(), "agent-programs", "scripter", "tscripts")) {
 		t.Fatalf("log download = %d %q", code, body)
 	}
 	sock := toolsSocket(d.p, "scripter")
@@ -61,7 +61,10 @@ func TestDaemonRunsScriptThroughModule(t *testing.T) {
 	if n := coreScriptRows(t, d.p); n != 0 {
 		t.Fatalf("core script rows = %d, want 0: the module keeps its own", n)
 	}
-	target, err := os.Readlink(filepath.Join(d.p.RuntimeDir(), "bin", "tscripts"))
+	if _, err := os.Lstat(filepath.Join(d.p.RuntimeDir(), "bin", "tscripts")); !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	target, err := os.Readlink(filepath.Join(d.p.RuntimeDir(), "agent-programs", "scripter", "tscripts"))
 	if err != nil || !strings.HasPrefix(target, d.p.PluginsDir()+string(os.PathSeparator)) {
 		t.Fatalf("tscripts link = %q, %v; want the module's program", target, err)
 	}
@@ -303,8 +306,8 @@ func TestUpgradeHandsScriptsOver(t *testing.T) {
 		t.Fatalf("script list after the handover = %d %s", code, list)
 	}
 	target, err := os.Readlink(filepath.Join(p.RuntimeDir(), "bin", "tscripts"))
-	if err != nil || !strings.HasPrefix(target, p.PluginsDir()+string(os.PathSeparator)) {
-		t.Fatalf("tscripts link = %q, %v; want the module's program", target, err)
+	if err != nil || target != filepath.Join(bins, "tariboy-scripts") {
+		t.Fatalf("preexisting link changed: %q, %v", target, err)
 	}
 	d.stop()
 	checkOneResult(t, p, "scripter", legacy.runID, "failed", 4)

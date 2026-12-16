@@ -41,7 +41,7 @@ func TestCheckReportsEachMissingTool(t *testing.T) {
 	if r.State != "error" {
 		t.Fatalf("state = %q, want error", r.State)
 	}
-	// tscripts is required only while a module links it (see
+	// tscripts is required only while a module provides it (see
 	// TestModuleProgramRequiredOnlyWhileActive).
 	if got, want := missingNames(r), []string{"tmux", "tmail"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("missing = %v, want %v", got, want)
@@ -98,17 +98,19 @@ func TestMissingNamesARequiredToolOnlyWhenAbsent(t *testing.T) {
 	}
 }
 
-// A module program is required only while a serving module links it.
+// A module program is required only while a serving module provides it.
 func TestModuleProgramRequiredOnlyWhileActive(t *testing.T) {
 	fakePath(t, "tmux", "bash", "python3", "git", "tariboy", "ttasks", "tmail", "codex")
-	active := false
-	linked := func(name string) bool { return active && name == "tscripts" }
-	if r := Check(linked); r.State != "ready" {
-		t.Fatalf("no module serves tscripts: Check() = %+v, want ready", r)
+	target := filepath.Join(t.TempDir(), "client")
+	resolve := func(string) string { return target }
+	if got := missingNames(Check(resolve)); !reflect.DeepEqual(got, []string{"ttasks", "tscripts"}) {
+		t.Fatalf("missing targets = %v", got)
 	}
-	active = true
-	if got := missingNames(Check(linked)); !reflect.DeepEqual(got, []string{"tscripts"}) {
-		t.Fatalf("module serves tscripts: missing = %v", got)
+	if err := os.WriteFile(target, nil, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if got := Check(resolve); got.State != "ready" {
+		t.Fatal(got)
 	}
 	if _, missing := Missing("tscripts"); missing {
 		t.Fatal("Missing reported a module program")
@@ -117,7 +119,7 @@ func TestModuleProgramRequiredOnlyWhileActive(t *testing.T) {
 
 // Without a check no module program is active.
 func TestModuleProgramWithoutActiveCheck(t *testing.T) {
-	fakePath(t, "tmux", "bash", "python3", "git", "tariboy", "ttasks", "tmail", "codex")
+	fakePath(t, "tmux", "bash", "python3", "git", "tariboy", "tmail", "codex")
 	if r := Check(nil); r.State != "ready" {
 		t.Fatalf("Check() = %+v, want ready", r)
 	}
@@ -127,6 +129,6 @@ func TestModuleProgramWithoutActiveCheck(t *testing.T) {
 // requirement.
 func TestTscriptsIsAModuleProgram(t *testing.T) {
 	if !modulePrograms["tscripts"] {
-		t.Fatal("tscripts must be required only while the scripts module links it")
+		t.Fatal("tscripts must be required only while the scripts module provides it")
 	}
 }

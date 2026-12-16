@@ -5,7 +5,6 @@ import (
 	"io"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -154,8 +153,8 @@ func TestTasksDaemonEnvironment(t *testing.T) {
 		if os.Getenv("TARIBOY_BASE_DIR") != base || os.Getenv("TARIBOY_RUNTIME_DIR") != d.p.RuntimeDir() {
 			t.Error("daemon environment and paths disagree")
 		}
-		if client, err := exec.LookPath("ttasks"); err != nil || client != filepath.Join(d.p.RuntimeDir(), "bin", "ttasks") {
-			t.Errorf("ttasks = %s, %v", client, err)
+		if _, err := os.Lstat(filepath.Join(d.p.RuntimeDir(), "bin", "ttasks")); !os.IsNotExist(err) {
+			t.Errorf("global ttasks path exists: %v", err)
 		}
 		d.stop()
 		if os.Getenv("PATH") != path {

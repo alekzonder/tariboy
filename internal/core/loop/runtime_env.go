@@ -54,7 +54,7 @@ func (m *Manager) ScriptRuntime(ctx context.Context, agentName string) (cwd stri
 	if err != nil {
 		return "", nil, environmentFailure()
 	}
-	env, err = agentShellEnv(ctx, filepath.Dir(agentsDir), l.ShellScriptPath(), cwd, agentScriptEnv(m.cfg.BaseEnv, ag, l, secrets, ""))
+	env, err = agentShellEnv(ctx, filepath.Dir(agentsDir), l.ShellScriptPath(), cwd, agentScriptEnv(m.cfg.BaseEnv, ag, l.BinDir(), secrets, ""))
 	if err != nil {
 		return "", nil, err
 	}
@@ -74,7 +74,15 @@ type agentLaunch struct {
 // socket, or "" for a process that must not reach the daemon. extraEnv is
 // appended after the agent environment, before bash is looked up.
 func buildAgentLaunch(cfg *ManagerConfig, ag agent.Agent, l agentdir.Layout, secrets map[string]string, toolsSock string, extraEnv, command []string) (agentLaunch, error) {
-	env := agentScriptEnv(cfg.BaseEnv, ag, l, secrets, toolsSock)
+	bin := l.BinDir()
+	if toolsSock != "" {
+		var err error
+		bin, err = launchBins(cfg.ProgramDir, ag.Name, bin)
+		if err != nil {
+			return agentLaunch{}, err
+		}
+	}
+	env := agentScriptEnv(cfg.BaseEnv, ag, bin, secrets, toolsSock)
 	env = append(env, extraEnv...)
 	cwd := cwdOf(ag, l)
 	bash, err := harness.FindExecutable("bash", env, cwd)
@@ -123,12 +131,27 @@ func (m *Manager) ModuleRuntime(agentName string, argv []string, toolsSocket boo
 	return modproto.RuntimeResponse{Cwd: launch.Cwd, Env: launch.Env, Argv: launch.Argv, AgentDir: root}, nil
 }
 
+// Only launches with an agent socket receive module clients.
+func launchBins(programDir func(string) (string, error), name, imageBin string) (string, error) {
+	if programDir == nil {
+		return imageBin, nil
+	}
+	dir, err := programDir(name)
+	if err != nil {
+		return "", err
+	}
+	if imageBin != "" {
+		dir += ":" + imageBin
+	}
+	return dir, nil
+}
+
 // agentScriptEnv is the environment of a script that runs as ag: the daemon
 // baseline (base, or the process environment when nil), the agent's
 // environment and secrets, and the agent bin directory on PATH. toolsSock is
 // the agent tools socket, or "" for a script that must not reach it.
-func agentScriptEnv(base []string, ag agent.Agent, l agentdir.Layout, secrets map[string]string, toolsSock string) []string {
-	env := BuildEnv(baseEnv(base), l.BinDir(), ag.Name, "", toolsSock, false, "", "", ag.Env, secrets)
+func agentScriptEnv(base []string, ag agent.Agent, bin string, secrets map[string]string, toolsSock string) []string {
+	env := BuildEnv(baseEnv(base), bin, ag.Name, "", toolsSock, false, "", "", ag.Env, secrets)
 	if toolsSock != "" {
 		return env
 	}

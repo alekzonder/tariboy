@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -181,7 +182,10 @@ func setupProcess(ctx context.Context, o Options, stack *shutdownStack) (*proces
 	if err != nil {
 		return nil, fmt.Errorf("prepare runtime commands: %w", err)
 	}
-	if err := os.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH")); err != nil {
+	// An inherited runtime bin may still contain module links from a previous daemon.
+	oldBin := filepath.Join(p.RuntimeDir(), "bin")
+	inherited := slices.DeleteFunc(filepath.SplitList(os.Getenv("PATH")), func(dir string) bool { return filepath.Clean(dir) == oldBin })
+	if err := os.Setenv("PATH", strings.Join(append([]string{binDir}, inherited...), string(os.PathListSeparator))); err != nil {
 		return nil, err
 	}
 	return &process{
@@ -523,10 +527,10 @@ func buildPlugins(proc *process, c *coreParts) *pluginParts {
 		// socket directory: the base directory may be too long for one.
 		EmbeddedSocketDir: filepath.Join(p.RuntimeDir(), "modules"),
 		Clock:             time.Now, After: time.After, Log: log, ModulesOff: proc.modulesOff,
-		StopReason:     moduleStopReason(p),
-		OnModuleState:  pl.moduleState,
-		LinkAgentBin:   pl.bins.link,
-		UnlinkAgentBin: pl.bins.unlink,
+		StopReason:      moduleStopReason(p),
+		OnModuleState:   pl.moduleState,
+		RegisterProgram: pl.bins.register,
+		WithdrawProgram: pl.bins.withdraw,
 		// The letters to module addresses are delivered from mail; a removed
 		// module's data in the core goes: its addresses (what it had not
 		// received is dead) and its AI limits.
@@ -611,7 +615,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		}
 	}
 	manager := loop.NewManager(loop.ManagerConfig{
-		AgentsDir: p.AgentsDir(), RuntimeDir: p.RuntimeDir(),
+		AgentsDir: p.AgentsDir(), RuntimeDir: p.RuntimeDir(), ProgramDir: pl.bins.directory,
 		ShimBin:  firstNonEmpty(os.Getenv("TARIBOY_SHIM_BIN"), filepath.Join(firstNonEmpty(proc.exeDir, "."), "tariboy-shim")),
 		ImgStore: tk.images, Store: c.agents, Log: log, Clock: time.Now, Mail: c.mail,
 		Deadlines: schedStore, Schedules: schedulerproto.Services{Call: pl.modules.gateway.CallService}, Emit: c.hub.Emit, Proxy: px.proxy,
@@ -692,7 +696,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 	cctx := &dispatch.Ctx{
 		Store: st, Log: log, BaseDir: p.Base, HTTPAddr: o.HTTPAddr,
 		Version: version.Version, StartedAt: time.Now(), Control: manager, Mail: c.mail, Plugins: pl.host,
-		AgentPrograms: pl.bins.active,
+		AgentPrograms: pl.bins.target,
 		Modules:       modData,
 		CommandSets:   pl.modules.gateway.CommandSets,
 		GroupServices: groupServices,

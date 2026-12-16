@@ -87,7 +87,7 @@
         "purpose": "the tariboy command inside agents"
       },
       {
-        "install": "install the Tariboy CLI and put ~/.local/bin on PATH",
+        "install": "reinstall the Tasks module",
         "name": "ttasks",
         "purpose": "the ttasks command inside agents"
       },
@@ -97,7 +97,7 @@
         "purpose": "the tmail command inside agents"
       },
       {
-        "install": "install the Tariboy CLI and put ~/.local/bin on PATH",
+        "install": "reinstall the Scripts module",
         "name": "tscripts",
         "purpose": "the tscripts command inside agents"
       },

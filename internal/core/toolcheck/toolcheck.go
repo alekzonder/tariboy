@@ -27,26 +27,12 @@ var required = []Tool{
 	{"python3", "agent tool scripts", "install Python 3 with the system package manager"},
 	{"git", "adding and refreshing Stores and fetching GitHub skills", "install git with the system package manager"},
 	{"tariboy", "the tariboy command inside agents", "install the Tariboy CLI and put ~/.local/bin on PATH"},
-	{"ttasks", "the ttasks command inside agents", "install the Tariboy CLI and put ~/.local/bin on PATH"},
+	{"ttasks", "the ttasks command inside agents", "reinstall the Tasks module"},
 	{"tmail", "the tmail command inside agents", "install the Tariboy CLI and put ~/.local/bin on PATH"},
-	{"tscripts", "the tscripts command inside agents", "install the Tariboy CLI and put ~/.local/bin on PATH"},
+	{"tscripts", "the tscripts command inside agents", "reinstall the Scripts module"},
 }
 
-// modulePrograms names the required tools that a module ships as an agent
-// program rather than the core. Each is required only while a serving module
-// links it: the check is the caller's, so two daemons in one process (tests)
-// each report their own.
-var modulePrograms = map[string]bool{"tscripts": true}
-
-// requiredNow reports whether tool is required: a core tool always, a module
-// program only while active reports that a serving module links it. A nil
-// active means no module program is linked.
-func requiredNow(tool Tool, active func(name string) bool) bool {
-	if !modulePrograms[tool.Name] {
-		return true
-	}
-	return active != nil && active(tool.Name)
-}
+var modulePrograms = map[string]bool{"ttasks": true, "tscripts": true}
 
 var harnesses = []string{"claude", "codex", "opencode", "agent"}
 
@@ -76,11 +62,11 @@ func Harnesses() []Harness {
 }
 
 // Missing returns the required core tool named name when it is not on PATH.
-// A module program is never reported: whether a module links it is the
+// A module program is never reported: whether a module provides it is the
 // daemon's to say (see Check).
 func Missing(name string) (Tool, bool) {
 	for _, tool := range required {
-		if tool.Name == name && requiredNow(tool, nil) {
+		if tool.Name == name && !modulePrograms[name] {
 			_, err := exec.LookPath(name)
 			return tool, err != nil
 		}
@@ -88,16 +74,21 @@ func Missing(name string) (Tool, bool) {
 	return Tool{}, false
 }
 
-// Check resolves every tool on the current PATH. active reports whether a
-// serving module links the named agent program (nil: none does); a module
-// program is required only then.
-func Check(active func(name string) bool) Result {
+// Check looks up active module programs by absolute target and core tools on PATH.
+func Check(program func(string) string) Result {
 	var missing []Tool
 	for _, tool := range required {
-		if !requiredNow(tool, active) {
-			continue
+		path := tool.Name
+		if modulePrograms[path] {
+			if program == nil {
+				continue
+			}
+			path = program(path)
+			if path == "" {
+				continue
+			}
 		}
-		if _, err := exec.LookPath(tool.Name); err != nil {
+		if _, err := exec.LookPath(path); err != nil {
 			missing = append(missing, tool)
 		}
 	}

@@ -115,12 +115,12 @@ type HostConfig struct {
 	// Calls are serialised. An error on true refuses the life: its state
 	// becomes "error" with the message, and it is stopped and not restarted.
 	OnModuleState func(m Manifest, running bool) error
-	// LinkAgentBin exposes one agent program of a serving module to agents:
+	// RegisterProgram exposes one agent program of a serving module to agents:
 	// name is the program name, target the absolute path of the module's
-	// file. UnlinkAgentBin removes it again when the life ends. Errors are
+	// file. WithdrawProgram removes it again when the life ends. Errors are
 	// logged; the module keeps running.
-	LinkAgentBin   func(name, target string) error
-	UnlinkAgentBin func(name string) error
+	RegisterProgram func(name, target string) error
+	WithdrawProgram func(name string)
 	// HookTimeout bounds the module.stop hook; zero means
 	// modproto.HookTimeout. A test seam.
 	HookTimeout time.Duration
@@ -212,10 +212,10 @@ type runningPlugin struct {
 	// stopReason is the module.stop reason of the stop that cancelled this
 	// life; "" takes HostConfig.StopReason. Under mu.
 	stopReason string
-	// manifest and links are the manifest this life was announced with and
-	// the agent programs it linked. Under Host.moduleMu.
+	// manifest and programs are the manifest this life was announced with and
+	// the agent programs it registered. Under Host.moduleMu.
 	manifest Manifest
-	links    []string
+	programs []string
 	// Supervised removal keeps the announcement until the disable transaction
 	// commits, even when the supervisor finishes first. Under Host.moduleMu.
 	keepAnnounced bool
@@ -803,6 +803,12 @@ func (h *Host) supervisorConfig(rp *runningPlugin, manifest Manifest, identity I
 					return "", err
 				}
 				if err := h.verifySupervisedLaunch(rp.ctx, rp.rec); err != nil {
+					h.moduleMu.Lock()
+					if serving := h.serving[name]; serving != nil {
+						h.withdrawPrograms(serving.programs)
+						serving.programs = nil
+					}
+					h.moduleMu.Unlock()
 					return "", fmt.Errorf("%s launch verification: %w", name, err)
 				}
 			}
@@ -870,7 +876,7 @@ func (h *Host) lifeStopReason(rp *runningPlugin) string {
 }
 
 // moduleServing tells the daemon that a life of module m serves or ended,
-// and links or unlinks its agent programs. The module is withdrawn
+// and registers or withdraws its agent programs. The module is withdrawn
 // (OnModuleState false, programs unlinked) only when its life was stopped for
 // good: disable, remove or a plain stop. After a crash, a failed health check
 // or a handoff stop (restart, version switch) it stays announced, so its
@@ -894,17 +900,21 @@ func (h *Host) moduleServing(rp *runningPlugin, m Manifest, packageDir string, r
 			if err := h.cfg.OnModuleState(m, true); err != nil {
 				// The daemon withdrew the module; so do its programs.
 				if prev != nil {
-					h.unlinkAgentBins(m.Name, prev.links)
+					h.withdrawPrograms(prev.programs)
 					delete(h.serving, m.Name)
 				}
 				return err
 			}
 		}
 		rp.manifest = m
-		rp.links = h.linkAgentBins(m, packageDir)
-		if prev != nil {
-			h.unlinkAgentBins(m.Name, without(prev.links, rp.links))
+		var programs []string
+		if rp.rec.Bundled || h.supervised[m.Name] != nil {
+			programs = h.registerPrograms(m, packageDir)
 		}
+		if prev != nil {
+			h.withdrawPrograms(without(prev.programs, programs))
+		}
+		rp.programs = programs
 		h.serving[m.Name] = rp
 		if p := h.supervised[m.Name]; p != nil && p.provider.Probe != nil {
 			return nil // Only a verified ready life may start address delivery.
@@ -935,7 +945,7 @@ func (h *Host) withdraw(name string) {
 }
 
 // withdrawLocked tells the daemon the announced module name is gone and
-// unlinks its programs. The caller holds moduleMu.
+// withdraws its programs. The caller holds moduleMu.
 func (h *Host) withdrawLocked(name string) {
 	rp := h.serving[name]
 	if rp == nil {
@@ -947,7 +957,7 @@ func (h *Host) withdrawLocked(name string) {
 			h.cfg.Log.Warn("module withdraw failed", "plugin", name, "err", err)
 		}
 	}
-	h.unlinkAgentBins(name, rp.links)
+	h.withdrawPrograms(rp.programs)
 }
 
 // withdrawn reports whether rp's life was stopped for good: cancelled with a
@@ -956,30 +966,32 @@ func (h *Host) withdrawn(rp *runningPlugin) bool {
 	return rp.ctx.Err() != nil && h.lifeStopReason(rp) != modproto.StopReasonHandoff
 }
 
-// linkAgentBins links the agent programs of m and returns the names linked.
-func (h *Host) linkAgentBins(m Manifest, packageDir string) []string {
-	if h.cfg.LinkAgentBin == nil {
+// registerPrograms registers the agent programs of m and returns the registered names.
+func (h *Host) registerPrograms(m Manifest, packageDir string) []string {
+	if h.cfg.RegisterProgram == nil {
 		return nil
 	}
-	var linked []string
+	var registered []string
 	for _, bin := range m.AgentBins {
-		if err := h.cfg.LinkAgentBin(bin.Name, filepath.Join(packageDir, bin.Exec)); err != nil {
-			h.cfg.Log.Warn("module agent program not linked", "plugin", m.Name, "program", bin.Name, "err", err)
+		_, err := ResolveExec(packageDir, bin.Exec)
+		if err == nil {
+			err = h.cfg.RegisterProgram(bin.Name, filepath.Join(packageDir, bin.Exec))
+		}
+		if err != nil {
+			h.cfg.Log.Warn("module agent program refused", "module", m.Name, "program", bin.Name, "err", err)
 			continue
 		}
-		linked = append(linked, bin.Name)
+		registered = append(registered, bin.Name)
 	}
-	return linked
+	return registered
 }
 
-func (h *Host) unlinkAgentBins(module string, names []string) {
-	if h.cfg.UnlinkAgentBin == nil {
+func (h *Host) withdrawPrograms(names []string) {
+	if h.cfg.WithdrawProgram == nil {
 		return
 	}
 	for _, name := range names {
-		if err := h.cfg.UnlinkAgentBin(name); err != nil {
-			h.cfg.Log.Warn("module agent program not unlinked", "plugin", module, "program", name, "err", err)
-		}
+		h.cfg.WithdrawProgram(name)
 	}
 }
 

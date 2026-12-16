@@ -1887,6 +1887,39 @@ func TestHarnessPreflightSearchesAgentBin(t *testing.T) {
 	}
 }
 
+func TestAgentProgramLaunchPath(t *testing.T) {
+	for _, bare := range []bool{false, true} {
+		baseline := t.TempDir()
+		for _, cmd := range []string{"bash", "claude", "python3", "ttasks"} {
+			writeHarnessExecutable(t, filepath.Join(baseline, cmd))
+		}
+		t.Setenv("PATH", baseline)
+		r, ag, l, spawner := newHarnessPreflightRunner(t, bare, nil)
+		dir := t.TempDir()
+		r.cfg.ProgramDir = func(name string) (string, error) {
+			if name != ag.Name {
+				t.Fatalf("programs for %s", name)
+			}
+			return dir, nil
+		}
+		client := filepath.Join(dir, "ttasks")
+		if err := os.WriteFile(client, []byte("#!/bin/sh\necho \"$TARIBOY_TOOLS_SOCKET\"\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.Run(context.Background(), ag, "manual", "path-agent-1", ""); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("/bin/sh", "-c", "ttasks")
+		cmd.Env = spawner.env
+		if out, err := cmd.Output(); err != nil || strings.TrimSpace(string(out)) != l.Sock() {
+			t.Fatalf("bare=%v client socket %q err %v", bare, out, err)
+		}
+		if slices.Contains(filepath.SplitList(environmentValue(cmd.Env, "PATH")), l.BinDir()) == bare {
+			t.Fatalf("unexpected image bin bare=%v", bare)
+		}
+	}
+}
+
 func TestHarnessPreflightBareUsesDaemonEffectivePath(t *testing.T) {
 	baseline := t.TempDir()
 	writeHarnessExecutable(t, filepath.Join(baseline, "claude"))

@@ -24,6 +24,16 @@ import (
 
 const moduleInstallPath = "/api/modules"
 
+// Simulate a live shim that still has its agent directory on PATH.
+func reattachedBin(t *testing.T, runtime string) string {
+	t.Helper()
+	dir := filepath.Join(runtime, "agent-programs", "worker")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 // A serving core module's operator command answers through the daemon socket
 // and its program is linked; a crash makes the command answer 503 until the
 // module serves again; disable removes both; a daemon stop asks the module to
@@ -33,16 +43,20 @@ func TestDaemonServesModuleAndLinksItsProgram(t *testing.T) {
 	base := testutil.ShortDir(t)
 	p := paths.New(base)
 	storetest.Seed(t, p.DB())
+	bin := reattachedBin(t, p.RuntimeDir())
 	mod, exeDir := writeBundledFakeModule(t, "")
 	d := startModuleDaemon(t, base, exeDir, Options{})
 	cl, stop := d.cl, d.stop
 	sock := p.Socket()
 	body := waitAnswer(t, sock, "GET", "/api/fake/ping", 200, `"caller":"operator"`)
-	link := filepath.Join(p.RuntimeDir(), "bin", "tfake")
+	link := filepath.Join(bin, "tfake")
 	if target := waitLink(t, link); !strings.HasPrefix(target, p.PluginsDir()+string(filepath.Separator)) {
 		t.Fatalf("program link %s -> %q; want a module file", link, target)
 	}
 
+	if _, err := os.Lstat(filepath.Join(p.RuntimeDir(), "bin", "tfake")); !os.IsNotExist(err) {
+		t.Fatalf("global program: %v", err)
+	}
 	mod.kill(t, pidOf(t, body))
 	waitAnswer(t, sock, "GET", "/api/fake/ping", 503, modproto.CodeModuleUnavailable)
 	if _, err := os.Lstat(link); err != nil {
@@ -161,6 +175,7 @@ func TestModuleRefusedByGatewayShowsError(t *testing.T) {
 	storetest.Seed(t, p.DB())
 	// The core already serves /api/modules: a module command there conflicts.
 	manifest := strings.Replace(fakeModuleManifest, `"path": "/api/fake/ping"`, `"path": "/api/modules"`, 1)
+	bin := reattachedBin(t, p.RuntimeDir())
 	_, exeDir := writeBundledFakeModule(t, manifest)
 	cl := startModuleDaemon(t, base, exeDir, Options{}).cl
 	var view string
@@ -171,7 +186,7 @@ func TestModuleRefusedByGatewayShowsError(t *testing.T) {
 	}) {
 		t.Fatalf("module ls = %s, want the module in error with the activation reason", view)
 	}
-	if _, err := os.Lstat(filepath.Join(p.RuntimeDir(), "bin", "tfake")); !os.IsNotExist(err) {
+	if _, err := os.Lstat(filepath.Join(bin, "tfake")); !os.IsNotExist(err) {
 		t.Fatalf("a refused module's program is linked: %v", err)
 	}
 }
@@ -191,163 +206,93 @@ func TestAgentBinsLinkRules(t *testing.T) {
 		}
 		return path
 	}
-	bin := filepath.Join(p.RuntimeDir(), "bin")
-	for _, name := range []string{"tmail", "tariboy", "tariboy-mail"} {
-		if err := b.link(name, file("mod", name)); err == nil {
+	bin, err := b.directory("worker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"tmail", "tariboy", "tariboy-mail", "tasks", "i-am-done"} {
+		if err := b.register(name, file("mod", name)); err == nil {
 			t.Errorf("link(%s) = nil, want a refusal of a core name", name)
 		}
 	}
-	if err := b.link("tmod", "/usr/bin/true"); err == nil {
+	if err := b.register("tmod", "/usr/bin/true"); err == nil {
 		t.Error("a target outside the plugins directory was linked")
 	}
-	if err := b.link("tmod", file("mod", "tmod")); err != nil {
+	if err := b.register("tmod", file("mod", "tmod")); err != nil {
 		t.Fatal(err)
 	}
-	if !b.active("tmod") {
+	if b.target("tmod") == "" {
 		t.Fatal("linked program not active")
 	}
-	if err := b.link("tmod", file("other", "tmod")); err == nil {
+	if err := b.register("tmod", file("other", "tmod")); err == nil {
 		t.Error("another module took over the program of mod")
 	}
-	if err := b.link("tmod", file("mod", "tmod2")); err != nil {
+	if err := b.register("tmod", file("mod", "tmod2")); err != nil {
 		t.Errorf("the same module could not relink its program: %v", err)
 	}
-	// A foreign client link is left alone by link, unlink and sweep.
-	if err := os.Symlink("/opt/tariboy/tariboy-tasks", filepath.Join(bin, "ttasks")); err != nil {
+	// A foreign entry blocks use of the directory and is never overwritten.
+	for _, name := range []string{"../victim", "..", ".", "a/b", "", "/tmp/x", "UPPER"} {
+		if err := b.register(name, file("mod", "tmod")); err == nil {
+			t.Errorf("accepted %q", name)
+		}
+	}
+	foreign := filepath.Join(bin, "ttasks")
+	if err := os.Symlink("/opt/tariboy/tariboy-tasks", foreign); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.link("ttasks", file("tasks", "tariboy-tasks")); err == nil {
-		t.Fatal("replaced foreign ttasks")
-	}
-	if err := b.unlink("ttasks"); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "mine"), []byte("mine"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	b.sweep(nil)
-	if _, err := os.Lstat(filepath.Join(bin, "ttasks")); err != nil {
-		t.Fatalf("foreign link removed: %v", err)
+	b.withdraw("tmod")
+	if _, err := b.directory("worker"); err == nil {
+		t.Fatal("used foreign directory contents")
+	}
+	if target, err := os.Readlink(foreign); err != nil || target != "/opt/tariboy/tariboy-tasks" {
+		t.Fatal(target, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(bin, "mine")); err != nil || string(data) != "mine" {
+		t.Fatal(string(data), err)
 	}
 	if _, err := os.Lstat(filepath.Join(bin, "tmod")); !os.IsNotExist(err) {
-		t.Fatalf("sweep left the module link: %v", err)
-	}
-	if b.active("tmod") {
-		t.Fatal("swept program still active")
-	}
-}
-
-// The tscripts link an earlier daemon made to its own tariboy-scripts payload
-// is removed at start, so the scripts module can link its program; a link
-// the operator pointed elsewhere stays.
-func TestAgentBinsSweepRemovesRetiredCoreLink(t *testing.T) {
-	t.Parallel()
-	for _, c := range []struct {
-		target string
-		kept   bool
-	}{
-		{"/opt/tariboy/tariboy-scripts", false},
-		{"/usr/local/bin/my-scripts", true},
-		{"tariboy-scripts", true}, // relative: not a link the daemon made
-	} {
-		p := paths.New(testutil.ShortDir(t))
-		b := newAgentBins(p, slog.New(slog.NewTextHandler(io.Discard, nil)))
-		bin := filepath.Join(p.RuntimeDir(), "bin")
-		if err := os.MkdirAll(bin, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(c.target, filepath.Join(bin, "tscripts")); err != nil {
-			t.Fatal(err)
-		}
-		b.sweep(nil)
-		_, err := os.Lstat(filepath.Join(bin, "tscripts"))
-		if kept := err == nil; kept != c.kept {
-			t.Errorf("tscripts -> %s kept = %v, want %v", c.target, kept, c.kept)
-		}
-	}
-}
-
-// At daemon start the sweep keeps the link of a module that is going to
-// start, pointed at the file of its active version, and removes the link of a
-// module that is not: removed, disabled or held off by modules off (keep has
-// no entry for it), or whose program now belongs to another module.
-func TestAgentBinsSweepKeepsTheLinksOfEnabledModules(t *testing.T) {
-	t.Parallel()
-	p := paths.New(testutil.ShortDir(t))
-	b := newAgentBins(p, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	file := func(module, version, name string) string {
-		path := filepath.Join(p.PluginsDir(), module, version, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte("#!/bin/sh\n"), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		return path
-	}
-	bin := filepath.Join(p.RuntimeDir(), "bin")
-	if err := os.MkdirAll(bin, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	links := map[string]string{
-		"tsame":    file("same", "1.0.0", "tsame"),
-		"tupdated": file("updated", "1.0.0", "tupdated"),
-		"tgone":    file("gone", "1.0.0", "tgone"),
-		"tmoved":   file("first", "1.0.0", "tmoved"),
-		"tmissing": file("missing", "1.0.0", "tmissing"),
+	if err := os.Symlink(t.TempDir(), filepath.Join(b.root(), "other")); err != nil {
+		t.Fatal(err)
 	}
-	for name, target := range links {
-		if err := os.Symlink(target, filepath.Join(bin, name)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	keep := map[string]string{
-		"tsame":    links["tsame"],
-		"tupdated": file("updated", "2.0.0", "tupdated"),
-		"tmoved":   file("second", "1.0.0", "tmoved"),
-		"tmissing": filepath.Join(p.PluginsDir(), "missing", "2.0.0", "tmissing"),
-	}
-	b.sweep(keep)
-	for name, want := range map[string]string{"tsame": keep["tsame"], "tupdated": keep["tupdated"]} {
-		if got, err := os.Readlink(filepath.Join(bin, name)); err != nil || got != want {
-			t.Errorf("%s -> %q, %v; want %s", name, got, err, want)
-		}
-	}
-	for _, name := range []string{"tgone", "tmoved", "tmissing"} {
-		if _, err := os.Lstat(filepath.Join(bin, name)); !os.IsNotExist(err) {
-			t.Errorf("%s kept: %v", name, err)
+	for _, name := range []string{"other", "../victim", "x:y"} {
+		if _, err := b.directory(name); err == nil {
+			t.Fatalf("accepted directory %q", name)
 		}
 	}
 }
 
-// The link of an enabled core module survives a handoff restart of the
-// daemon, before its next life serves, pointing at the file of its version;
-// a daemon started with modules off removes it.
-func TestDaemonRestartKeepsTheLinkOfAnEnabledModule(t *testing.T) {
+// An ordinary module must serve again before a reattached agent can use it.
+func TestDaemonRestartRefreshesAgentPrograms(t *testing.T) {
 	t.Parallel()
 	base := testutil.ShortDir(t)
 	p := paths.New(base)
 	storetest.Seed(t, p.DB())
+	link := filepath.Join(reattachedBin(t, p.RuntimeDir()), "tfake")
 	mod, exeDir := writeBundledFakeModule(t, "")
 	first := startModuleDaemon(t, base, exeDir, Options{})
-	waitAnswer(t, p.Socket(), "GET", "/api/fake/ping", 200, `"caller":"operator"`)
-	link := filepath.Join(p.RuntimeDir(), "bin", "tfake")
-	target := waitLink(t, link)
-	if err := os.WriteFile(p.HandoffMarker(), nil, 0o600); err != nil {
+	waitLink(t, link)
+	if err := os.WriteFile(p.HandoffMarker(), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
 	first.stop()
-
-	// The module cannot serve during the next daemon's life.
-	if err := os.WriteFile(mod.block, nil, 0o600); err != nil {
+	if err := os.WriteFile(mod.block, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
 	second := startModuleDaemon(t, base, exeDir, Options{})
-	if got, err := os.Readlink(link); err != nil || got != target {
-		t.Fatalf("after a restart tfake -> %q, %v; want %s", got, err, target)
+	if _, err := os.Lstat(link); !os.IsNotExist(err) {
+		t.Fatalf("link before activation: %v", err)
 	}
+	mod.release(t)
+	waitLink(t, link)
 	second.stop()
-
 	startModuleDaemon(t, base, exeDir, Options{Modules: "off"})
 	if _, err := os.Lstat(link); !os.IsNotExist(err) {
-		t.Fatalf("modules off kept the link: %v", err)
+		t.Fatalf("modules off: %v", err)
 	}
 }
 
@@ -424,43 +369,6 @@ func waitLink(t *testing.T, link string) string {
 		t.Fatalf("the serving module's program %s was never linked", link)
 	}
 	return target
-}
-
-// link and unlink check the program name themselves: a name with a path
-// separator or "..", which the manifest check already refuses, never reaches
-// a file outside <runtime>/bin.
-func TestAgentBinsRefuseUnsafeNames(t *testing.T) {
-	t.Parallel()
-	base := testutil.ShortDir(t)
-	p := paths.New(base)
-	b := newAgentBins(p, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	target := filepath.Join(p.PluginsDir(), "mod", "1.0.0", "tmod")
-	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(target, []byte("#!/bin/sh\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	// A module link one level above <runtime>/bin, which unlink("../victim")
-	// would reach without the check.
-	victim := filepath.Join(p.RuntimeDir(), "victim")
-	if err := os.MkdirAll(p.RuntimeDir(), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(target, victim); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"../victim", "..", ".", "a/b", "", "/tmp/x", "UPPER"} {
-		if err := b.link(name, target); err == nil {
-			t.Errorf("link(%q) = nil, want a refusal", name)
-		}
-		if err := b.unlink(name); err == nil {
-			t.Errorf("unlink(%q) = nil, want a refusal", name)
-		}
-	}
-	if _, err := os.Lstat(victim); err != nil {
-		t.Fatalf("a link outside <runtime>/bin was removed: %v", err)
-	}
 }
 
 // writeBundledModule writes an executable tariboy-module-<name> that prints
