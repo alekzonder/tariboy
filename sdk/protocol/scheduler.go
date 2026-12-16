@@ -44,7 +44,7 @@ type DisabledPeriodsResult struct {
 	Periods []DisabledPeriod `json:"periods"`
 }
 
-// AutomaticIterationRequest addresses one immutable timer. Only Action changes
+// AutomaticIterationRequest addresses one immutable timer. Only Action and Sequence change
 // between arm, status and cancel. At is a canonical UTC time in the future at arm.
 type AutomaticIterationRequest struct {
 	Agent       string `json:"agent"`
@@ -53,6 +53,7 @@ type AutomaticIterationRequest struct {
 	Occurrence  string `json:"occurrence"`
 	At          string `json:"at"`
 	Action      string `json:"action"`
+	Sequence    uint64 `json:"sequence"` // Assigned by modkit for each call.
 }
 
 type AutomaticIterationResult struct {

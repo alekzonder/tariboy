@@ -13,8 +13,10 @@ import (
 // One slot per agent name survives engine restarts. Its lock serializes
 // cancellation with the local iteration commit, never with the runner.
 type automaticSlot struct {
-	mu      sync.Mutex
-	current *automaticRequest
+	mu       sync.Mutex
+	current  *automaticRequest
+	life     <-chan struct{}
+	sequence uint64
 }
 
 type automaticRequest struct {
@@ -54,11 +56,21 @@ func (m *Manager) AutomaticIteration(req modproto.AutomaticIterationRequest, eff
 }
 
 func (m *Manager) updateAutomatic(req modproto.AutomaticIterationRequest, next *automaticRequest) (string, bool, error) {
+	slot := next.slot
+	// A status or cancel can overtake a timed-out arm before it reaches
+	// the slot. Keep the high-water mark even when the slot is empty.
+	live := next.live()
+	if live {
+		if slot.life == next.life && req.Sequence <= slot.sequence {
+			return "", false, store.ErrStaleRequest
+		}
+		slot.life, slot.sequence = next.life, req.Sequence
+	}
 	done, err := m.cfg.Store.IterationRecorded(next.effect)
 	if err != nil || done {
 		return "started", false, err
 	}
-	if !next.live() {
+	if !live {
 		return "", false, store.ErrModuleDisabled
 	}
 	if req.Action == "arm" {
@@ -70,7 +82,6 @@ func (m *Manager) updateAutomatic(req modproto.AutomaticIterationRequest, next *
 			return "", false, store.ErrAgentChanged
 		}
 	}
-	slot := next.slot
 	old := slot.current
 	if old != nil && old.effect.Occurrence == next.effect.Occurrence && old.effect.Incarnation == req.Incarnation && old.effect != next.effect {
 		return "", false, store.ErrEffectConflict

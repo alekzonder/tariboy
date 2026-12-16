@@ -11,6 +11,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/loop"
 	"github.com/alekzonder/tariboy/internal/core/moduleapi"
+	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/testutil/moduleapitest"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -270,4 +271,43 @@ func TestAutomaticIterationPrivate(t *testing.T) {
 		t.Fatal("wrong incarnation accepted")
 	}
 
+}
+
+func TestAutomaticIterationDelayedArm(t *testing.T) {
+	f, _ := scheduled(t)
+	m := loop.NewManager(loop.ManagerConfig{Store: agent.NewStore(f.st)})
+	hold, release := make(chan struct{}), make(chan struct{})
+	f.cfg.AutomaticIteration = func(req modproto.AutomaticIterationRequest, effect store.ModuleEffect, life <-chan struct{}, valid func() bool) (string, error) {
+		if req.Action == "arm" {
+			close(hold)
+			<-release
+		}
+		return m.AutomaticIteration(req, effect, life, valid)
+	}
+	c := moduleapitest.Serve(t, moduleapi.New(f.cfg).PrivateHandler(), f.token)
+	req := modproto.AutomaticIterationRequest{Agent: "worker", Incarnation: f.incarnation, Revision: "r1", Occurrence: "one", At: "2099-01-01T10:00:00.000000000Z", Action: "arm"}
+	done := make(chan error, 1)
+	go func(arm modproto.AutomaticIterationRequest) {
+		_, err := c.AutomaticIteration(t.Context(), arm)
+		done <- err
+	}(req)
+	select {
+	case <-hold:
+	case err := <-done:
+		t.Fatal(err)
+	}
+	req.Action = "cancel"
+	got, err := c.AutomaticIteration(t.Context(), req)
+	close(release)
+	if err != nil || got.State != "missed" {
+		t.Fatal(got, err)
+	}
+	var denial *modproto.ServiceError
+	if err := <-done; !errors.As(err, &denial) || denial.Code != "stale_request" {
+		t.Errorf("late arm: %v", err)
+	}
+	req.Action = "status"
+	if got, err := c.AutomaticIteration(t.Context(), req); err != nil || got.State != "missed" {
+		t.Fatal(got, err)
+	}
 }

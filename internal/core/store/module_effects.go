@@ -6,6 +6,7 @@ import (
 )
 
 var (
+	ErrStaleRequest   = errors.New("superseded module request")
 	ErrEffectConflict = errors.New("occurrence already used with a different payload")
 	ErrModuleDisabled = errors.New("module disabled")
 )

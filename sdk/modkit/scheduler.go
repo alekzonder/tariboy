@@ -3,6 +3,7 @@ package modkit
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"time"
 
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -43,12 +44,16 @@ func (c *Client) DisabledPeriods(ctx context.Context, after int64) ([]modproto.D
 
 var ErrAutomaticIterationUnknown = errors.New("automatic iteration outcome unknown")
 
+// Shared across all clients of this provider process, including reconnects.
+var automaticSequence atomic.Uint64
+
 // AutomaticIteration returns armed while the timer is pending, started for
 // a durable iteration and missed when no timer or receipt remains. Serialize
 // updates per agent. Check status after an ambiguous response.
 func (c *Client) AutomaticIteration(ctx context.Context, req modproto.AutomaticIterationRequest) (modproto.AutomaticIterationResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
+	req.Sequence = automaticSequence.Add(1)
 	var out modproto.AutomaticIterationResult
 	err := c.callback(ctx, "scheduler/iteration", req, &out, ErrAutomaticIterationUnknown)
 	return out, err

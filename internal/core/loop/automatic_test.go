@@ -37,6 +37,7 @@ func TestAutomaticIteration(t *testing.T) {
 			call := func(action, want string) {
 				t.Helper()
 				req.Action = action
+				req.Sequence++
 				got, err := m.AutomaticIteration(req, store.ModuleEffect{Publisher: "scheduler", Effect: "iteration", Incarnation: e.incarnation, Occurrence: req.Occurrence, Digest: req.Revision}, life, func() bool { return true })
 				if err != nil || got != want {
 					t.Fatalf("%s got %s, %v want %s", action, got, err, want)
@@ -55,6 +56,7 @@ func TestAutomaticIteration(t *testing.T) {
 			case "provider":
 				close(life)
 				life = make(chan struct{})
+				req.Sequence = 0
 				call("arm", "armed")
 			case "replace":
 				if err := as.Delete("smoke"); err != nil {
@@ -114,9 +116,11 @@ func TestAutomaticIterationRefresh(t *testing.T) {
 	defer func() { cancel(); <-done }()
 	idle.wait(t, 1)
 	life := make(chan struct{})
+	var sequence uint64
 	call := func(action, key, want string, delay time.Duration) {
+		sequence++
 		t.Helper()
-		req := modproto.AutomaticIterationRequest{Agent: ag.Name, Incarnation: e.incarnation, Revision: key, Occurrence: key, At: store.FormatTime(e.clock().Add(delay)), Action: action}
+		req := modproto.AutomaticIterationRequest{Agent: ag.Name, Incarnation: e.incarnation, Revision: key, Occurrence: key, At: store.FormatTime(e.clock().Add(delay)), Action: action, Sequence: sequence}
 		got, err := m.AutomaticIteration(req, store.ModuleEffect{Publisher: "scheduler", Effect: "iteration", Incarnation: e.incarnation, Occurrence: key, Digest: key}, life, func() bool { return true })
 		if err != nil || got != want {
 			t.Fatalf("%s got %s, %v want %s", action, got, err, want)
@@ -135,5 +139,42 @@ func TestAutomaticIterationRefresh(t *testing.T) {
 	idle.wait(t, 1)
 	if f.createdCount() != 2 || atomic.LoadInt32(&f.lastTimer().stopped) == 0 {
 		t.Fatal("revocation left a timer")
+	}
+}
+
+func TestAutomaticIterationOutOfOrder(t *testing.T) {
+	for _, action := range []string{"status", "cancel", "arm"} {
+		t.Run(action, func(t *testing.T) {
+			ag := baseAgent()
+			ag.IntervalS = 0
+			e, as := newEngine(t, ag, &fakeRunner{})
+			m := NewManager(ManagerConfig{Store: as, Clock: e.clock})
+			e.automatic = &m.runtimes.locksFor(ag.Name).automatic
+			life := make(chan struct{})
+			first := modproto.AutomaticIterationRequest{Agent: ag.Name, Incarnation: e.incarnation, Revision: "r1", Occurrence: "one", At: store.FormatTime(e.clock().Add(time.Minute)), Action: "arm", Sequence: 1}
+			call := func(req modproto.AutomaticIterationRequest) error {
+				_, err := m.AutomaticIteration(req, store.ModuleEffect{Publisher: "scheduler", Effect: "iteration", Incarnation: e.incarnation, Occurrence: req.Occurrence, Digest: req.Revision}, life, func() bool { return true })
+				return err
+			}
+			later := first
+			later.Action, later.Sequence = action, 2
+			if action == "arm" {
+				later.Revision, later.Occurrence = "r2", "two"
+			}
+			if err := call(later); err != nil {
+				t.Fatal(err)
+			}
+			if err := call(first); err == nil {
+				t.Fatal("late request accepted")
+			}
+			_, key, armed := e.nextTimer()
+			if action == "arm" {
+				if !armed || key.request.effect.Occurrence != "two" {
+					t.Fatal("newer timer replaced")
+				}
+			} else if armed {
+				t.Fatal("late request armed")
+			}
+		})
 	}
 }
