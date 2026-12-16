@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"database/sql"
 	"fmt"
 	"os"
@@ -13,6 +14,43 @@ import (
 func open(t *testing.T) *Store {
 	t.Helper()
 	return openFresh(t)
+}
+
+func TestOpenRejectsIncompatibleSchema(t *testing.T) {
+	t.Parallel()
+	for name, change := range map[string]string{
+		"old catalog":     "UPDATE schema_migrations SET name='obsolete.sql' WHERE name GLOB '0005_*'",
+		"missing catalog": "ALTER TABLE plugins RENAME TO obsolete",
+		"missing ledger":  "DROP TABLE schema_migrations",
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "core.db")
+			s := openBeforeMigration(t, path, "0096_scheduler_handover.sql")
+			if _, err := s.DB.Exec("INSERT INTO agents(name,image_ref,schedule_rrule) VALUES ('alice','img','FREQ=DAILY');" + change); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := Open(path)
+			if err == nil {
+				got.Close()
+				t.Error("opened incompatible database")
+			} else if !strings.Contains(err.Error(), "incompatible") {
+				t.Errorf("unexpected error: %v", err)
+			}
+			if after, err := os.ReadFile(path); err != nil || !bytes.Equal(before, after) {
+				t.Errorf("database changed: %v", err)
+			}
+			if files, err := filepath.Glob(path + ".pre-scheduler-*"); err != nil || len(files) != 0 {
+				t.Errorf("backups=%v err=%v", files, err)
+			}
+		})
+	}
 }
 
 func TestOpenMigrates(t *testing.T) {

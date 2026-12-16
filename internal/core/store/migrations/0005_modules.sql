@@ -1,6 +1,4 @@
--- External plugins (spec §7/§12): installed plugins survive a daemon restart so
--- the daemon re-launches every enabled one. Bodies (exec, logs) live in files
--- under <base>/plugins/<name>/; this table is the metadata + lifecycle state.
+-- The daemon restarts enabled modules from this catalog.
 
 CREATE TABLE plugins (
     name             TEXT PRIMARY KEY,

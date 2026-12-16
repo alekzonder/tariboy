@@ -1587,8 +1587,7 @@ internal/core/schedule/scheduler_test.go	text	PluginReceivesMail	1	scheduler	5	a
 internal/selfupdate/selfupdate.go	text	tariboy-plugin-telegram	1	host	4	b2e7988a39127411
 internal/core/store/migrations/0002_agents.sql	text	plugins	1	storage	7	28e892ffef3745ac
 internal/core/store/migrations/0003_bus.sql	text	produced_by_plugin	1	storage	7	b10caa00ce518111
-internal/core/store/migrations/0005_plugins.sql	path	0005_plugins	1	storage	7	-
-internal/core/store/migrations/0005_plugins.sql	text	plugins	4	storage	7	320b654e8f030065,91352bbf3bdda096,b2dc2a60abfa6979,b2dc2a60abfa6979
+internal/core/store/migrations/0005_modules.sql	text	plugins	1	storage	7	91352bbf3bdda096
 internal/core/store/migrations/0017_messages_threading.sql	text	plugins	1	storage	7	b09628dc2e0c56cd
 internal/core/store/migrations/0019_schedule_correlation.sql	text	plugins	1	storage	7	3b19ed4c8ad417cd
 internal/core/store/migrations/0029_plugin_active_version.sql	path	0029_plugin_active_version	1	storage	7	-
@@ -1602,6 +1601,8 @@ internal/core/store/migrations/0083_mail_addresses.sql	text	plugin	1	storage	7	0
 internal/core/store/migrations/0092_module_agent_references.sql	text	plugin	1	storage	7	88fed38e381a7958
 internal/core/store/migrations/0093_plugin_installation.sql	path	0093_plugin_installation	1	storage	7	-
 internal/core/store/migrations/0093_plugin_installation.sql	text	plugins	1	storage	7	36672da879ec9010
+internal/core/store/store.go	text	plugins	1	storage	7	ad2bb4d44ddfc98b
+internal/core/store/store_test.go	text	plugins	1	storage	7	dc299f47caacc13e
 internal/core/store/timefmt.go	text	plugin_tombstones	1	storage	7	a7c8c6aac2158162
 internal/core/store/timefmt.go	text	plugins	1	storage	7	bfcc978f07d3c718
 internal/core/store/timefmt_migration_test.go	text	plugins	2	storage	7	472fd4bd8d90cddf,4c6e1c324cbe6f9d
