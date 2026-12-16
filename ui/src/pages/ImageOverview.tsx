@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { visibleImageSections } from "./imageOverviewSections";
 
 // Read-only presentation of an image manifest. Every section renders only when
-// it has content, so a lean image (no plugins/env) stays uncluttered.
+// it has content, so a lean image (no capabilities/env) stays uncluttered.
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (

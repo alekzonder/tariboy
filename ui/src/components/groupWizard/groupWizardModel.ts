@@ -16,8 +16,8 @@ export interface AgentDraft {
   timeout: string;
   interactive: boolean;
   envRows: EnvRow[];
-  plugins: string[];
-  pluginDraft: string;
+  capabilities: string[];
+  capabilityDraft: string;
 }
 
 // Per-row orchestration outcome, keyed by draft id.
@@ -39,8 +39,8 @@ export function emptyDraft(id: number): AgentDraft {
     timeout: "",
     interactive: false,
     envRows: [],
-    plugins: [],
-    pluginDraft: "",
+    capabilities: [],
+    capabilityDraft: "",
   };
 }
 
@@ -109,7 +109,7 @@ export function canCreate(name: string, agents: AgentDraft[], leaderIdx: number)
   );
 }
 
-export function allowsPluginOverrides(images: ImageSummary[], ref: string): boolean {
+export function allowsCapabilityOverrides(images: ImageSummary[], ref: string): boolean {
   const selected = images.find((candidate) => `${candidate.name}:${candidate.tag}` === ref);
   return selected?.schema_version === 1;
 }
@@ -118,7 +118,7 @@ export function specFor(
   a: AgentDraft,
   baseCwd: string,
   group: string,
-  allowsPlugins: boolean,
+  allowsCapabilities: boolean,
 ): CreateAgentSpec {
   return {
     image: a.image,
@@ -129,7 +129,7 @@ export function specFor(
     harness: a.harness.trim() || undefined,
     interactive: a.interactive,
     env: serializeEnv(a.envRows) || undefined,
-    capabilities: allowsPlugins ? a.plugins.join(",") || undefined : undefined,
+    capabilities: allowsCapabilities ? a.capabilities.join(",") || undefined : undefined,
     timeout: a.timeout.trim() || undefined,
     group: group.trim(),
   };

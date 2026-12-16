@@ -22,13 +22,13 @@ export function serializeEnv(rows: EnvRow[]): string {
 // represent it, so the create forms reject such input up front with a clear
 // message instead of serializing a string the daemon silently corrupts. Returns
 // null when every field is safe.
-export function commaFieldError(rows: EnvRow[], plugins: string[]): string | null {
+export function commaFieldError(rows: EnvRow[], capabilities: string[]): string | null {
   for (const r of rows) {
     if (r.key.trim() === "") continue;
     if (r.key.includes(",")) return `env key "${r.key.trim()}": commas are not supported`;
     if (r.value.includes(",")) return `env value for "${r.key.trim()}": commas are not supported`;
   }
-  const badPlugin = plugins.find((p) => p.includes(","));
-  if (badPlugin) return `plugin "${badPlugin}": commas are not supported`;
+  const badCapability = capabilities.find((p) => p.includes(","));
+  if (badCapability) return `capability "${badCapability}": commas are not supported`;
   return null;
 }

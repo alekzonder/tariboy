@@ -23,7 +23,7 @@ export interface AgentCreateDraft {
   aiStallTimeoutS: string;
   userPrompt: string;
   envText: string;
-  plugins: string[];
+  capabilities: string[];
   messagesBatch: string;
   messagesMaxQueue: string;
   goalEnabled: boolean;
@@ -56,7 +56,7 @@ export function newAgentDraft(image = ""): AgentCreateDraft {
     aiStallTimeoutS: "1800",
     userPrompt: "",
     envText: "{}",
-    plugins: [],
+    capabilities: [],
     messagesBatch: "10",
     messagesMaxQueue: "100",
     goalEnabled: true,
@@ -101,7 +101,7 @@ export function cloneAgentDraft(source: AgentView): AgentCreateDraft {
     aiStallTimeoutS: String(source.ai_stall_timeout_s),
     userPrompt: source.user_prompt,
     envText: JSON.stringify(source.env, null, 2),
-    plugins: [...source.plugins],
+    capabilities: [...source.capabilities],
     messagesBatch: String(source.messages_batch),
     messagesMaxQueue: String(source.messages_max_queue),
     goalEnabled: source.goal_enabled,

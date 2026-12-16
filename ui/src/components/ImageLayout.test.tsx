@@ -48,7 +48,7 @@ function stubFetch() {
           digest: bare ? "sha256:bare" : "sha256:deadbeefcafef00d",
           built_at: "2026-07-12T00:00:00Z",
           parents: [],
-          plugins: [],
+          capabilities: [],
           requires_secrets: [],
           harness: { type: "claude", interactive: false },
           env: {},

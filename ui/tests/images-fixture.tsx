@@ -117,7 +117,7 @@ const agentView: AgentView = {
   max_idle_iterations: 0,
   user_prompt: "",
   env: {},
-  plugins: [],
+  capabilities: [],
   group: null,
   alias: "",
   notes: "",
@@ -191,7 +191,7 @@ window.fetch = routeFetch(
       envelope({
         valid: true,
         schema_version: 2,
-        plugins: ["loop"],
+        capabilities: ["loop"],
         template: {
           schema_version: 2,
           sha256: "template-sha",
@@ -268,7 +268,7 @@ window.fetch = routeFetch(
         digest: "reviewer-digest",
         built_at: "2026-08-17T00:00:00Z",
         parents: [],
-        plugins: [],
+        capabilities: [],
         requires_secrets: [],
         env: {},
         layers: [],

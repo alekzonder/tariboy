@@ -4,7 +4,7 @@ import { newAgentDraft } from "../agentCreateDraft";
 import { draftFromManifest, manifestState, type ManifestInputs } from "./manifestState";
 
 const manifest = (patch: Partial<ImageManifest>): ImageManifest =>
-  ({ schema_version: 1, name: "worker", tag: "v1", plugins: null, ...patch }) as ImageManifest;
+  ({ schema_version: 1, name: "worker", tag: "v1", capabilities: null, ...patch }) as ImageManifest;
 
 const inputs = (patch: Partial<ManifestInputs> = {}): ManifestInputs => ({
   image: "worker:v1",
@@ -16,7 +16,7 @@ const inputs = (patch: Partial<ManifestInputs> = {}): ManifestInputs => ({
   expectedManifestKey: "rev\u0000worker:v1",
   targetIsCurrent: true,
   targetIsUsable: true,
-  draftPlugins: ["context"],
+  draftCapabilities: ["context"],
   ...patch,
 });
 
@@ -32,7 +32,7 @@ describe("manifestState", () => {
       defaultHarness: "codex",
       defaultModel: "gpt",
       defaultEffort: "high",
-      displayedPlugins: ["context"],
+      displayedCapabilities: ["context"],
     });
   });
 
@@ -54,11 +54,13 @@ describe("manifestState", () => {
     expect(manifestState(inputs({ image: "" })).manifestIsCurrent).toBe(false);
   });
 
-  it("shows a schema 2 manifest's own plugins and a bare image", () => {
+  it("shows a schema 2 manifest's own capabilities and a bare image", () => {
     const state = manifestState(
-      inputs({ manifest: manifest({ schema_version: 2, bare: true, plugins: [{ name: "p" }] }) }),
+      inputs({
+        manifest: manifest({ schema_version: 2, bare: true, capabilities: [{ name: "p" }] }),
+      }),
     );
-    expect(state).toMatchObject({ schemaV2: true, bare: true, displayedPlugins: ["p"] });
+    expect(state).toMatchObject({ schemaV2: true, bare: true, displayedCapabilities: ["p"] });
     expect(state.defaultModel).toBe("");
   });
 });

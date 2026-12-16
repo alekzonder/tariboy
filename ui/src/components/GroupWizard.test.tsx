@@ -164,7 +164,7 @@ it("base cwd seeds every row; a per-row override wins for that row only", async 
   expect(calls[2].body).toMatchObject({ cwd: "/home/special" }); // row 1 → override
 });
 
-it("keeps plugin overrides exclusive to schema v1 image rows", async () => {
+it("keeps capability overrides exclusive to schema v1 image rows", async () => {
   const calls: Call[] = [];
   mockApi(calls);
   render(<GroupWizard />);
@@ -173,11 +173,11 @@ it("keeps plugin overrides exclusive to schema v1 image rows", async () => {
   await pickImage(0, "img:1");
   fireEvent.change(screen.getByLabelText("name"), { target: { value: "boss" } });
   fireEvent.click(screen.getByRole("button", { name: /Advanced/i }));
-  fireEvent.change(screen.getByPlaceholderText("plugin name"), { target: { value: "legacy" } });
-  fireEvent.click(screen.getByRole("button", { name: /Add plugin/i }));
+  fireEvent.change(screen.getByPlaceholderText("capability name"), { target: { value: "legacy" } });
+  fireEvent.click(screen.getByRole("button", { name: /Add capability/i }));
 
   await pickImage(0, "img:2");
-  expect(screen.queryByPlaceholderText("plugin name")).not.toBeInTheDocument();
+  expect(screen.queryByPlaceholderText("capability name")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: /^Create group$/i }));
 
   await waitFor(() => expect(calls).toHaveLength(2));

@@ -84,9 +84,9 @@ describe("mailboxModel", () => {
     // Agent → Mailbox → Compose: a new letter is always the customer's.
     expect(instantAllowed("agent:dev", null, "agent")).toBe(true);
     expect(instantAllowed("", null, "customer")).toBe(false);
-    expect(instantAllowed("plugin:telegram", null, "customer")).toBe(false);
+    expect(instantAllowed("module:telegram", null, "customer")).toBe(false);
     expect(instantAllowed("", letter({ from: "agent:dev" }), "customer")).toBe(true);
-    expect(instantAllowed("", letter({ from: "plugin:telegram" }), "customer")).toBe(false);
+    expect(instantAllowed("", letter({ from: "module:telegram" }), "customer")).toBe(false);
     expect(instantAllowed("", letter({ from: "system:workflow" }), "customer")).toBe(false);
     // The operator replies as the agent: agent permissions are out of scope.
     expect(instantAllowed("", letter({ from: "agent:ops" }), "agent")).toBe(false);

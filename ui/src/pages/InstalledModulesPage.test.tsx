@@ -1,10 +1,10 @@
 import { it, expect, vi, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@/test/queryRender";
-import PluginsPage from "./PluginsPage";
+import InstalledModulesPage from "./InstalledModulesPage";
 
 afterEach(() => vi.restoreAllMocks());
 
-it("lists plugins and fetches logs on demand", async () => {
+it("lists modules and fetches logs on demand", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn().mockImplementation((path: string) => {
@@ -13,7 +13,7 @@ it("lists plugins and fetches logs on demand", async () => {
         body = {
           ok: true,
           result: {
-            plugins: [
+            modules: [
               { name: "status", version: "1.0", types: ["sink"], enabled: true, state: "running" },
             ],
             count: 1,
@@ -28,21 +28,21 @@ it("lists plugins and fetches logs on demand", async () => {
       } as Response);
     }),
   );
-  render(<PluginsPage />);
+  render(<InstalledModulesPage />);
 
   await waitFor(() => expect(screen.getByText("status")).toBeInTheDocument());
   fireEvent.click(screen.getByText("Logs"));
   await waitFor(() => expect(screen.getByText("line-one")).toBeInTheDocument());
 });
 
-it("restarts a plugin via the Restart button", async () => {
+it("restarts a module via the Restart button", async () => {
   const fetchMock = vi.fn().mockImplementation((path: string, init?: RequestInit) => {
     let body: unknown = { ok: true, result: {} };
     if (path === "/api/modules" && (!init || init.method === undefined || init.method === "GET"))
       body = {
         ok: true,
         result: {
-          plugins: [
+          modules: [
             {
               name: "messenger",
               version: "0.1.0",
@@ -63,7 +63,7 @@ it("restarts a plugin via the Restart button", async () => {
     } as Response);
   });
   vi.stubGlobal("fetch", fetchMock);
-  render(<PluginsPage />);
+  render(<InstalledModulesPage />);
 
   await waitFor(() => expect(screen.getByText("messenger")).toBeInTheDocument());
   fireEvent.click(screen.getByText("Restart"));
@@ -75,14 +75,14 @@ it("restarts a plugin via the Restart button", async () => {
   );
 });
 
-it("does not expose plugin-specific route management", async () => {
+it("does not expose module-specific route management", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn().mockImplementation((url: string) => {
       let result: unknown = {};
       if (url === "/api/modules")
         result = {
-          plugins: [
+          modules: [
             {
               name: "messenger-provider",
               version: "0.1.0",
@@ -102,7 +102,7 @@ it("does not expose plugin-specific route management", async () => {
       } as Response);
     }),
   );
-  render(<PluginsPage />);
+  render(<InstalledModulesPage />);
   await waitFor(() => expect(screen.getByText("messenger-provider")).toBeInTheDocument());
   expect(screen.queryByRole("button", { name: "Routes" })).not.toBeInTheDocument();
   expect(screen.queryByText(/chats/i)).not.toBeInTheDocument();

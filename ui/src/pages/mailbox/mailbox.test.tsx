@@ -191,8 +191,8 @@ describe("Mailbox", () => {
     );
   });
 
-  it("offers no instant delivery in a reply to a plugin or the system", async () => {
-    for (const from of ["plugin:telegram", "system:workflow"]) {
+  it("offers no instant delivery in a reply to a module or the system", async () => {
+    for (const from of ["module:telegram", "system:workflow"]) {
       boxes.inbox = [letter({ id: from, subject: `From ${from}`, from })];
       const view = renderMailbox();
       await userEvent.click(await screen.findByRole("button", { name: new RegExp(from) }));

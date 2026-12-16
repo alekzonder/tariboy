@@ -40,7 +40,7 @@ describe("serializeEnv", () => {
 });
 
 describe("commaFieldError", () => {
-  it("returns null when no env value, env key, or plugin contains a comma", () => {
+  it("returns null when no env value, env key, or capability contains a comma", () => {
     const rows: EnvRow[] = [
       { key: "A", value: "1" },
       { key: "B", value: "two words" },
@@ -60,7 +60,7 @@ describe("commaFieldError", () => {
     expect(commaFieldError([{ key: "A,B", value: "1" }], [])).toMatch(/comma/i);
   });
 
-  it("rejects a comma in a plugin name", () => {
+  it("rejects a comma in a capability name", () => {
     const err = commaFieldError([], ["ok", "a,b"]);
     expect(err).toMatch(/a,b/);
     expect(err).toMatch(/comma/i);

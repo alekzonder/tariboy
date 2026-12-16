@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, useParams, useSearchParams } from "react-router-dom";
-import type { PluginContribution } from "@/types";
+import type { ModuleContribution } from "@/types";
 import { useApi } from "@/components/apiContext";
 import { metricsPathFrom } from "@/lib/navRoutes";
 import { cn } from "@/lib/utils";
@@ -10,10 +10,10 @@ import { CodexApprovalCard } from "@/components/CodexApprovalSettings";
 import { MaintenanceSettingsCard } from "@/components/MaintenanceSettings";
 import UsagePage from "@/pages/UsagePage";
 import BudgetsPage from "@/pages/BudgetsPage";
-import PluginsPage from "@/pages/PluginsPage";
+import InstalledModulesPage from "@/pages/InstalledModulesPage";
 import OpsPage from "@/pages/OpsPage";
 import OperationsPage from "./operations/OperationsPage";
-import PluginSettings from "./PluginSettings";
+import ModuleSettings from "./ModuleSettings";
 
 /** One Settings page: its title and its sections. */
 function SettingsSection({ title, children }: { title: string; children: ReactNode }) {
@@ -82,32 +82,32 @@ export function MaintenanceSettings() {
   );
 }
 
-/** The host's plugins that bring their own settings page. */
-function useSettingsPlugins() {
+/** The host's modules that bring their own settings page. */
+function useSettingsModules() {
   const api = useApi();
-  const [plugins, setPlugins] = useState<PluginContribution[]>([]);
+  const [modules, setModules] = useState<ModuleContribution[]>([]);
   useEffect(() => {
     let current = true;
-    void api.plugins
-      .getPluginContributions()
+    void api.modules
+      .getModuleContributions()
       .then((result) => {
-        if (current) setPlugins(result.plugins.filter((plugin) => plugin.settings));
+        if (current) setModules(result.modules.filter((module) => module.settings));
       })
       .catch(() => {
-        if (current) setPlugins([]);
+        if (current) setModules([]);
       });
     return () => {
       current = false;
     };
   }, [api]);
-  return plugins;
+  return modules;
 }
 
-/** Settings → Integrations: the installed plugins, and a tab per plugin
+/** Settings → Integrations: the installed modules, and a tab per module
  *  with settings such as Telegram. */
 export function IntegrationsSettings() {
-  const { plugin } = useParams();
-  const plugins = useSettingsPlugins();
+  const { module } = useParams();
+  const modules = useSettingsModules();
   const tab = ({ isActive }: { isActive: boolean }) =>
     cn(
       "flex h-8.5 shrink-0 items-center border-b-2 border-transparent px-2.5 text-body whitespace-nowrap text-muted-foreground hover:text-foreground",
@@ -117,9 +117,9 @@ export function IntegrationsSettings() {
     <SettingsSection title="Integrations">
       <nav aria-label="Integrations" className="flex flex-nowrap gap-0.5 overflow-x-auto border-b">
         <NavLink to="/settings/integrations" end className={tab}>
-          Installed plugins
+          Installed modules
         </NavLink>
-        {plugins.map((entry) => (
+        {modules.map((entry) => (
           <NavLink
             key={entry.name}
             to={`/settings/integrations/${encodeURIComponent(entry.name)}`}
@@ -129,7 +129,7 @@ export function IntegrationsSettings() {
           </NavLink>
         ))}
       </nav>
-      {plugin ? <PluginSettings key={plugin} name={plugin} /> : <PluginsPage />}
+      {module ? <ModuleSettings key={module} name={module} /> : <InstalledModulesPage />}
     </SettingsSection>
   );
 }

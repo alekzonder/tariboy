@@ -7,7 +7,7 @@ import { GroupWizardGroupSection } from "@/components/groupWizard/GroupWizardGro
 import { GroupWizardAgentRow } from "@/components/groupWizard/GroupWizardAgentRow";
 import { useGroupWizardSubmit } from "@/components/groupWizard/useGroupWizardSubmit";
 import {
-  allowsPluginOverrides,
+  allowsCapabilityOverrides,
   canCreate,
   groupWizardReducer,
   initialWizardState,
@@ -63,7 +63,7 @@ export function GroupWizard({ onCreated }: { onCreated?: () => void }) {
               isLeader={leaderIdx === i}
               status={rowStatus[a.id]}
               images={images}
-              allowsPlugins={allowsPluginOverrides(images, a.image)}
+              allowsCapabilities={allowsCapabilityOverrides(images, a.image)}
               canRemove={agents.length > 1}
               onSetLeader={() => dispatch({ type: "setLeader", idx: i })}
               onRemove={() => dispatch({ type: "removeAgent", id: a.id, idx: i })}

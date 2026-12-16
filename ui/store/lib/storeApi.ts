@@ -92,7 +92,7 @@ export interface TagList {
   name: string;
   tags: PushRow[];
 }
-interface ManifestPlugin {
+interface ManifestCapability {
   name: string;
   version?: string;
 }
@@ -109,7 +109,7 @@ export interface StoreManifest {
   digest?: string;
   built_at: string;
   parents: string[];
-  plugins: ManifestPlugin[];
+  capabilities: ManifestCapability[];
   requires_secrets: string[];
   harness: ManifestHarness;
   env: Record<string, string>;

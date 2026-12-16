@@ -141,10 +141,10 @@ export default function RepoDetail() {
               {manifest.harness.model ? ` (${manifest.harness.model})` : ""}
             </div>
             <div>
-              <span className="text-muted-foreground">plugins: </span>
-              {manifest.plugins.length === 0
+              <span className="text-muted-foreground">capabilities: </span>
+              {manifest.capabilities.length === 0
                 ? "none"
-                : manifest.plugins
+                : manifest.capabilities
                     .map((p) => `${p.name}${p.version ? " " + p.version : ""}`)
                     .join(", ")}
             </div>

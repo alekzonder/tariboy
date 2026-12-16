@@ -115,7 +115,7 @@ it("shows the exact resolved template and warnings before build", async () => {
         result: {
           valid: true,
           schema_version: 2,
-          plugins: ["context"],
+          capabilities: ["context"],
           skills: [
             {
               name: "code-review",

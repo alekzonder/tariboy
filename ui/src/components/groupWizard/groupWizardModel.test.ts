@@ -97,10 +97,10 @@ describe("specFor", () => {
     timeout: " 60m ",
     interactive: true,
     envRows: [{ key: "A", value: "1" }],
-    plugins: ["p1", "p2"],
+    capabilities: ["p1", "p2"],
   });
 
-  it("trims fields, inherits the base cwd and drops plugins when not allowed", () => {
+  it("trims fields, inherits the base cwd and drops capabilities when not allowed", () => {
     expect(specFor(full, " /base ", " team ", false)).toEqual({
       image: "img:1",
       name: "alice",
@@ -116,7 +116,7 @@ describe("specFor", () => {
     });
   });
 
-  it("uses the row cwd on override and joins allowed plugins", () => {
+  it("uses the row cwd on override and joins allowed capabilities", () => {
     const spec = specFor({ ...full, override: true }, "/base", "team", true);
     expect(spec.cwd).toBe("/own");
     expect(spec.capabilities).toBe("p1,p2");

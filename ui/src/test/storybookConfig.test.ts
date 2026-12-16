@@ -15,7 +15,7 @@ it("points Storybook at the Vite file without a proxy", () => {
 });
 
 it("has no /api proxy and no live listener in the Storybook Vite config", () => {
-  // A source scan: neither loadConfigFromFile (rolldown rejects plugin objects
+  // A source scan: neither loadConfigFromFile (rolldown rejects Vite extensions
   // of another realm under vmThreads) nor an import (@tailwindcss/vite refuses
   // to load inside Vitest) can evaluate the file here.
   const source = readFileSync(resolve(__dirname, "../../vite.storybook.config.ts"), "utf8")

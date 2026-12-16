@@ -209,7 +209,7 @@ const RELATIONS = [
     source_title: "Write migration for the skills column",
     source_status: "wait_customer",
     target_key: "TB-142",
-    target_title: "Packager drops skills when the template declares no plugins",
+    target_title: "Packager drops skills when the template declares no capabilities",
     target_status: "in_progress",
     type: "blocks",
     created_by: "agent:builder",

@@ -131,7 +131,7 @@ export function useCreateAgentResources(
     expectedManifestKey,
     targetIsCurrent,
     targetIsUsable,
-    draftPlugins: draft.plugins,
+    draftCapabilities: draft.capabilities,
   });
   const { targetImageAvailable } = state;
 

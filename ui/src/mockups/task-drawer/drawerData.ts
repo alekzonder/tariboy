@@ -81,7 +81,7 @@ const PLAN: Artifact = {
   value: [
     "### Plan",
     "",
-    "1. Add a validator case: an image template with an empty `plugins:` block still ships the skills tree.",
+    "1. Add a validator case: an image template with an empty `capabilities:` block still ships the skills tree.",
     "2. Fix the short-circuit in the template writer.",
     "3. Fail the build when the built template has `skills: []` and the source has skills.",
     "",
@@ -97,7 +97,7 @@ const SUMMARY: Artifact = {
   value: [
     "### What changed",
     "",
-    "- `internal/packager/template.go`: the writer no longer returns early on an empty `plugins` list.",
+    "- `internal/packager/template.go`: the writer no longer returns early on an empty `capabilities` list.",
     "- `internal/packager/validate.go`: a build fails when the skills tree is dropped.",
     "- 4 new test cases, all green.",
     "",
@@ -129,7 +129,8 @@ const TESTS_RUN: ScriptRun = {
   state: "finished",
   verdict: "reject",
   exit_code: 112,
-  message: "3 tests fail in internal/packager: TestTemplateKeepsSkills, TestValidateEmptyPlugins",
+  message:
+    "3 tests fail in internal/packager: TestTemplateKeepsSkills, TestValidateEmptyCapabilities",
   created_at: minutesAgo(9),
   started_at: minutesAgo(9),
   finished_at: minutesAgo(7),
@@ -205,13 +206,13 @@ export const rejectedView: WorkflowView = {
     created_at: minutesAgo(9),
     finished_at: minutesAgo(7),
     result_message:
-      "3 tests fail in internal/packager: TestTemplateKeepsSkills, TestValidateEmptyPlugins, TestValidateSkillsTree",
+      "3 tests fail in internal/packager: TestTemplateKeepsSkills, TestValidateEmptyCapabilities, TestValidateSkillsTree",
   },
 };
 
 const DESCRIPTION = [
   "`packager` builds `worker:v2` from `/home/agent/github/tariboy` with an empty",
-  "`plugins:` block and the skills tree never reaches the archive.",
+  "`capabilities:` block and the skills tree never reaches the archive.",
   "",
   "### Repro",
   "",
@@ -229,7 +230,7 @@ const workflowTask = taskItem({
   queue: "TB",
   parent_key: "TB-140",
   priority: "P1",
-  title: "Packager drops skills when the image template declares no plugins",
+  title: "Packager drops skills when the image template declares no capabilities",
   description: DESCRIPTION,
   status: "implement",
   category: "in_progress",
@@ -263,7 +264,7 @@ const detailOf = (task: TaskDetail["task"]): TaskDetail => ({
     comment(
       44,
       "agent:packager",
-      "Root cause: the template writer short-circuits on an empty `plugins` list.\nFix drafted in PR 318, adding a validator case.",
+      "Root cause: the template writer short-circuits on an empty `capabilities` list.\nFix drafted in PR 318, adding a validator case.",
       hoursAgo(3),
     ),
     comment(
@@ -278,7 +279,7 @@ const detailOf = (task: TaskDetail["task"]): TaskDetail => ({
     {
       id: 8,
       source_key: "TB-142",
-      source_title: "Packager drops skills when the image template declares no plugins",
+      source_title: "Packager drops skills when the image template declares no capabilities",
       source_status: "in_progress",
       target_key: "TB-151",
       target_title: "Ship the skills-tree validator with worker:v2",
@@ -295,7 +296,7 @@ const detailOf = (task: TaskDetail["task"]): TaskDetail => ({
       key: "TB-143",
       queue: "TB",
       parent_key: "TB-142",
-      title: "Validator case for an empty plugins block",
+      title: "Validator case for an empty capabilities block",
       status: "done",
       category: "done",
       assignee: "agent:packager",

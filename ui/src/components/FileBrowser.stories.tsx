@@ -58,7 +58,7 @@ const MANIFEST_JSON = `{
   "digest": "sha256:9f21c0b4e7d3",
   "base": "bare:latest",
   "entrypoint": ["/usr/local/bin/tariboy-shim"],
-  "plugins": [
+  "capabilities": [
     { "name": "go", "version": "1.23.2" },
     { "name": "node", "version": "22.8.0" }
   ],

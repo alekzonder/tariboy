@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { Field, SwitchRow } from "./formControls";
 import { IdentitySection } from "./IdentitySection";
-import { PluginsFields } from "./PluginsFields";
+import { CapabilityFields } from "./CapabilityFields";
 import { EnvironmentFields } from "./EnvironmentFields";
 import { LoopSection } from "./LoopSection";
 import { GoalFields } from "./GoalFields";
@@ -70,7 +70,7 @@ export function AdvancedSection({
           </Group>
           <Group title="Image">
             <VersionField form={form} />
-            <PluginsFields {...form} />
+            <CapabilityFields {...form} />
           </Group>
           <Group title="Folder">
             <SwitchRow

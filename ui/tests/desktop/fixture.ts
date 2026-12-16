@@ -184,7 +184,7 @@ export async function createTestImageSource(
   await writeFile(
     join(source, "Tariboyfile.yaml"),
     `schema_version: 2
-plugins:
+capabilities:
   - name: whoami
   - name: loop${tasksCapability ? "\n  - name: tasks" : ""}
 skills:

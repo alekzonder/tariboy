@@ -100,7 +100,6 @@ describe("legacySettingsPath", () => {
     ["operations", "/settings/maintenance"],
     ["advanced/ops", "/settings/maintenance"],
     ["operations/12", "/settings/maintenance/operations/12"],
-    ["advanced/plugins", "/settings/integrations"],
     ["integrations/telegram", "/settings/integrations/telegram"],
     ["teams", "/settings/teams"],
     ["maintenance/operations/2", "/settings/maintenance/operations/2"],

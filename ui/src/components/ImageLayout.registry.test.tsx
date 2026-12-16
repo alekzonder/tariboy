@@ -27,7 +27,7 @@ const manifest = (digest: string) => ({
   image_version: digest === "old" ? "1.0.0" : "2.0.0",
   built_at: "",
   parents: [],
-  plugins: [],
+  capabilities: [],
   skills: [],
   requires_secrets: [],
   env: null,

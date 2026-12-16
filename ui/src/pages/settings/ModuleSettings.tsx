@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { PluginContribution, SettingField } from "@/types";
+import type { ModuleContribution, SettingField } from "@/types";
 import { useApi } from "@/components/apiContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,9 +23,9 @@ function integerList(field: SettingField, value: string): number[] {
   });
 }
 
-export default function PluginSettings({ name }: { name: string }) {
+export default function ModuleSettings({ name }: { name: string }) {
   const api = useApi();
-  const [plugin, setPlugin] = useState<PluginContribution>();
+  const [module, setModule] = useState<ModuleContribution>();
   const [status, setStatus] = useState<Record<string, unknown>>({});
   const [values, setValues] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
@@ -33,7 +33,7 @@ export default function PluginSettings({ name }: { name: string }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const loadStatus = async () => setStatus(await api.plugins.getPluginStatus(name));
+  const loadStatus = async () => setStatus(await api.modules.getModuleStatus(name));
 
   useEffect(() => {
     let current = true;
@@ -43,14 +43,14 @@ export default function PluginSettings({ name }: { name: string }) {
         setLoading(true);
         setError("");
         return Promise.all([
-          api.plugins.getPluginContributions(),
-          api.plugins.getPluginStatus(name),
+          api.modules.getModuleContributions(),
+          api.modules.getModuleStatus(name),
         ]);
       })
       .then((result) => {
         if (!current || !result) return;
         const [contributions, nextStatus] = result;
-        setPlugin(contributions.plugins.find((item) => item.name === name));
+        setModule(contributions.modules.find((item) => item.name === name));
         setStatus(nextStatus);
       })
       .catch((cause) => {
@@ -78,7 +78,7 @@ export default function PluginSettings({ name }: { name: string }) {
         data[field.name] = field.type === "integer-list" ? integerList(field, value) : value;
       }
       setSaving(action);
-      await api.plugins.runPluginAction(name, action, data);
+      await api.modules.runModuleAction(name, action, data);
       setValues((current) => {
         const next = { ...current };
         for (const field of fields) if (field.type === "password") next[field.name] = "";
@@ -94,7 +94,7 @@ export default function PluginSettings({ name }: { name: string }) {
   };
 
   if (loading) return <p className="text-sm text-muted-foreground">Loading integration…</p>;
-  if (!plugin?.settings)
+  if (!module?.settings)
     return (
       <p role="alert" className="text-sm text-destructive">
         {error || "Integration settings not found"}
@@ -104,30 +104,30 @@ export default function PluginSettings({ name }: { name: string }) {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <div className="space-y-2">
-        <h2 className="text-xl font-semibold">{plugin.settings.title}</h2>
-        {plugin.description && (
-          <p className="text-sm text-muted-foreground">{plugin.description}</p>
+        <h2 className="text-xl font-semibold">{module.settings.title}</h2>
+        {module.description && (
+          <p className="text-sm text-muted-foreground">{module.description}</p>
         )}
       </div>
-      {!!plugin.settings.status?.length && (
+      {!!module.settings.status?.length && (
         <div className="space-y-1 rounded-lg border p-4 text-sm">
-          {plugin.settings.status.map((item) => (
+          {module.settings.status.map((item) => (
             <p key={item.name}>
               {item.label}: {statusValue(status[item.name])}
             </p>
           ))}
         </div>
       )}
-      {plugin.settings.sections?.map((section) => {
+      {module.settings.sections?.map((section) => {
         const fields = section.fields ?? [];
         return (
           <section key={section.title} className="space-y-4 rounded-lg border p-4">
             <h3 className="font-medium">{section.title}</h3>
             {fields.map((field) => (
               <div key={field.name} className="space-y-1.5">
-                <Label htmlFor={`plugin-${name}-${field.name}`}>{field.label}</Label>
+                <Label htmlFor={`module-${name}-${field.name}`}>{field.label}</Label>
                 <Input
-                  id={`plugin-${name}-${field.name}`}
+                  id={`module-${name}-${field.name}`}
                   type={field.type === "password" ? "password" : "text"}
                   inputMode={field.type === "integer-list" ? "numeric" : undefined}
                   autoComplete={field.type === "password" ? "off" : undefined}

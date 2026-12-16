@@ -2,7 +2,7 @@ import { useState, type Dispatch } from "react";
 import { ApiError, type ApiClient, type ImageSummary } from "@/lib/api";
 import { commaFieldError } from "@/components/agentFormValues";
 import {
-  allowsPluginOverrides,
+  allowsCapabilityOverrides,
   leaderNameOf,
   specFor,
   type AgentDraft,
@@ -34,7 +34,7 @@ export function useGroupWizardSubmit(input: SubmitInput) {
   const [formErr, setFormErr] = useState<string | null>(null);
 
   const leaderName = leaderNameOf(agents, state.leaderIdx);
-  const allowsPlugins = (a: AgentDraft) => allowsPluginOverrides(images, a.image);
+  const allowsCapabilities = (a: AgentDraft) => allowsCapabilityOverrides(images, a.image);
 
   const createGroup = async () => {
     try {
@@ -61,7 +61,7 @@ export function useGroupWizardSubmit(input: SubmitInput) {
     for (const a of drafts) {
       dispatch({ type: "setRowStatus", id: a.id, status: { kind: "creating" } });
       try {
-        const r = await api.agents.createAgent(specFor(a, baseCwd, name, allowsPlugins(a)));
+        const r = await api.agents.createAgent(specFor(a, baseCwd, name, allowsCapabilities(a)));
         dispatch({ type: "setRowStatus", id: a.id, status: { kind: "created", name: r.name } });
       } catch (e) {
         dispatch({
@@ -78,7 +78,7 @@ export function useGroupWizardSubmit(input: SubmitInput) {
   const create = () => {
     setFormErr(null);
     for (const a of agents) {
-      const commaErr = commaFieldError(a.envRows, allowsPlugins(a) ? a.plugins : []);
+      const commaErr = commaFieldError(a.envRows, allowsCapabilities(a) ? a.capabilities : []);
       if (commaErr) {
         setFormErr(`${a.name.trim() || "agent"}: ${commaErr}`);
         return;

@@ -44,10 +44,10 @@ const SECTIONS: ImageSection[] = [
     ),
   },
   {
-    title: "Plugins",
-    visible: ({ plugins }) => !!plugins?.length,
-    render: ({ plugins }) =>
-      plugins!.map((p) => <Row key={p.name} label={p.name} value={p.version ?? "—"} />),
+    title: "Capabilities",
+    visible: ({ capabilities }) => !!capabilities?.length,
+    render: ({ capabilities }) =>
+      capabilities!.map((p) => <Row key={p.name} label={p.name} value={p.version ?? "—"} />),
   },
   {
     title: "Env",

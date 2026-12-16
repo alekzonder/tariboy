@@ -30,10 +30,12 @@ function hostFacts(hosts: CreateAgentDialogProps["hosts"], host: string) {
   };
 }
 
-/** The plugin list with a typed plugin added once. */
-function withPlugin(plugins: string[], typed: string): string[] {
-  const plugin = typed.trim();
-  return plugin && !plugins.includes(plugin) ? [...plugins, plugin] : plugins;
+/** The capability list with a typed capability added once. */
+function withCapability(capabilities: string[], typed: string): string[] {
+  const capability = typed.trim();
+  return capability && !capabilities.includes(capability)
+    ? [...capabilities, capability]
+    : capabilities;
 }
 
 /** What still blocks Start agent, from the form's current state. */
@@ -97,7 +99,7 @@ function useRuntimePresets(draft: AgentCreateDraft, resources: Resources, ready:
 export function useCreateAgentForm(props: CreateAgentDialogProps) {
   const { imageRef = "", hosts } = props;
   const [draft, setDraft] = useState<AgentCreateDraft>(() => newAgentDraft(imageRef));
-  const [pluginDraft, setPluginDraft] = useState("");
+  const [capabilityDraft, setCapabilityDraft] = useState("");
   const updateDraft = <K extends keyof AgentCreateDraft>(key: K, value: AgentCreateDraft[K]) => {
     setDraft((current) => ({ ...current, [key]: value }));
   };
@@ -158,9 +160,9 @@ export function useCreateAgentForm(props: CreateAgentDialogProps) {
     defaults.touchName();
     updateDraft("name", value);
   };
-  const addPlugin = () => {
-    updateDraft("plugins", withPlugin(draft.plugins, pluginDraft));
-    setPluginDraft("");
+  const addCapability = () => {
+    updateDraft("capabilities", withCapability(draft.capabilities, capabilityDraft));
+    setCapabilityDraft("");
   };
 
   return {
@@ -173,9 +175,9 @@ export function useCreateAgentForm(props: CreateAgentDialogProps) {
     updateDraft,
     formDisabled,
     blocker,
-    pluginDraft,
-    setPluginDraft,
-    addPlugin,
+    capabilityDraft,
+    setCapabilityDraft,
+    addCapability,
     changeHost,
     changeImage,
     changeHarness,

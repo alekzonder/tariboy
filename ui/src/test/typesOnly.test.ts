@@ -25,7 +25,7 @@ const domains = [
   "metrics",
   "onboarding",
   "operations",
-  "plugins",
+  "modules",
   "scripts",
   "stores",
   "tasks",
