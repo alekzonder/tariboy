@@ -17,3 +17,4 @@ export type * from "./stores";
 export type * from "./tasks";
 export type * from "./usage";
 export type * from "./workflows";
+export type * from "./moduleUI";
