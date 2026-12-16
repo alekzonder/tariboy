@@ -67,6 +67,35 @@ func TestDaemonRunsScriptThroughModule(t *testing.T) {
 	}
 }
 
+func TestScriptsDisableAndReenable(t *testing.T) {
+	t.Setenv("TARIBOY_STUB_HARNESS", "/usr/bin/true")
+	d := startModuleDaemon(t, newModuleBase(t), scriptsModuleBinaries(t), Options{})
+	d.createAgent(t, "scripter", "context,scripts")
+	if _, err := d.cl.Call("POST", "/api/agents/scripter/start", nil); err != nil {
+		t.Fatal(err)
+	}
+	d.waitScriptsServed(t, "scripter")
+	runID := d.runScript(t, "scripter", "echo started; sleep 60")
+	d.waitLog(t, "scripter", runID, "started")
+	sock := d.p.Socket()
+	tools := toolsSocket(d.p, "scripter")
+	waitAnswer(t, tools, "GET", "/tools/script/ls", 200, runID)
+
+	moduleAction(t, sock, "scripts", "disable")
+	waitAnswer(t, sock, "GET", "/api/agents/scripter/scripts", 404, "not_found")
+	waitAnswer(t, tools, "GET", "/tools/script/ls", 503, "module_unavailable")
+
+	moduleAction(t, sock, "scripts", "enable")
+	waitAnswer(t, sock, "GET", "/api/agents/scripter/script-runs/"+runID, 200, "interrupted")
+	waitAnswer(t, tools, "GET", "/tools/script/ls", 200, runID)
+	if data := waitResultLetter(t, d.p, "scripter", runID); data["status"] != "interrupted" {
+		t.Fatalf("script.result = %v, want interrupted", data)
+	}
+	if letters := scriptResultLetters(t, d.p, "scripter", runID); len(letters) != 1 {
+		t.Fatalf("got %d script.result letters, want one", len(letters))
+	}
+}
+
 // TestModuleRestartKeepsRun restarts the scripts module while a script runs:
 // the next module life adopts the run, which ends with its own exit code and
 // exactly one result letter.
