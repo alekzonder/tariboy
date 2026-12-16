@@ -214,6 +214,7 @@ test("builds a transparent image from its original directory and assigns it to a
       ),
     );
   await desktop.elementClick(option);
+  await expect.poll(() => bodyText(desktop)).toContain("Save changes");
   await desktop.elementClick(
     await desktop.findElement("xpath", "//button[normalize-space(.)='Save changes']"),
   );
