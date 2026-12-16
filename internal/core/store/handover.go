@@ -15,7 +15,8 @@ import (
 // LegacyModuleTables lists, per module, the daemon tables the module may take
 // over once. A module reads them through the handover routes and nothing else.
 var LegacyModuleTables = map[string][]string{
-	"scripts": {"scripts", "script_runs", "script_result_outbox"},
+	"scheduler": {"scheduler_handover"},
+	"scripts":   {"scripts", "script_runs", "script_result_outbox"},
 }
 
 // StrictHandover applies to every new table. Only the original Scripts
