@@ -50,10 +50,10 @@ docs/package-lock.json	text	pluginutils-5	1	external:npm-package	-	a8c7dad983599
 docs/package-lock.json	text	prettier-plugin-astro	2	external:npm-package	-	6d2b7799a8311032,e339f65f1f2f90c2
 docs/superpowers/plans/2026-09-11-desktop-updater.md	text	tauri_plugin_updater	1	external:tauri-crate	-	4fade38c7ca397ec
 docs/superpowers/plans/2026-11-05-storybook-design-workflow.md	text	plugins	1	external:vite-api	-	206eb8a92e0a6697
-docs/superpowers/plans/2026-11-16-tbox-stage-1-core.md	text	--plugin-dir	1	external:claude-code	-	34649f7d0cecc6e9
-docs/superpowers/plans/2026-11-16-tbox-stage-1-core.md	text	claude-plugin	1	external:claude-code	-	34649f7d0cecc6e9
+docs/superpowers/plans/2026-11-16-tbox-stage-1-core.md	text	--plugin-dir	1	external:claude-code	-	4373ce5d3415bcab
+docs/superpowers/plans/2026-11-16-tbox-stage-1-core.md	text	claude-plugin	1	external:claude-code	-	4373ce5d3415bcab
 docs/superpowers/plans/2026-11-16-tbox-stage-1-core.md	text	codex-plugin	1	external:codex-manifest	-	8ce40f40c12e901a
-docs/superpowers/plans/2026-11-16-tbox-stage-1-core.md	text	plugin	1	external:claude-code	-	34649f7d0cecc6e9
+docs/superpowers/plans/2026-11-16-tbox-stage-1-core.md	text	plugin	1	external:claude-code	-	4373ce5d3415bcab
 docs/superpowers/plans/2026-11-16-tbox-stage-1-core.md	text	plugin	1	external:codex-manifest	-	8ce40f40c12e901a
 docs/superpowers/plans/2026-11-16-tbox-stage-1-core.md	text	plugins	1	external:codex-marketplace	-	3ca7122093acca56
 docs/superpowers/plans/2026-11-16-tbox-stage-1-core.md	text	plugins	3	external:codex-cache	-	8ce40f40c12e901a,f0d9a460a5d70778,f0d9a460a5d70778

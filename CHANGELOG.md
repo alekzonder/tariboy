@@ -88,7 +88,7 @@
 - A compose agent declares and converges every agent setting: model, effort, capabilities, the hard and AI-stall timeouts, the loop schedule, the user prompt, the mail settings, alias, notes, color, retention, `create_cwd`, agent secrets from the environment and `env_mode`. `compose status` reports drift of every field.
 - `tariboy compose pack -o FILE` writes one archive with the compose file, the images of its agents and the workflow images it uses. Stores and secret values never enter the archive. `tariboy compose unpack FILE` checks the whole archive and the daemon version before any change, then imports from the archive without network and applies the file.
 - A Git Store can follow a branch, a tag or a commit: `store add` takes a ref, `tariboy store ref NAME REF` changes it, and refresh follows it. An unknown ref fails with `store_ref_not_found` and changes nothing. Store list and detail responses carry `ref` and the checked-out `commit`. Migration `0080` adds `image_stores.ref`.
-- `tariboy agent capabilities NAME` (`/api/agents/{name}/capabilities`) reads or replaces the capability list of an agent. For a schema-v2 image the list must be a subset of the image capabilities. A change applies from the next iteration.
+- The CLI and HTTP API let operators read or replace an agent’s list of enabled capabilities. For a schema-v2 image the list must be a subset of the image capabilities. A change applies from the next iteration.
 
 ### Changed
 
@@ -197,7 +197,7 @@
 
 ### Added
 
-- A letter can be instant. An instant letter reaches the running iteration of the recipient at the end of its next tool call, not at the next iteration. The customer and `module:telegram` can send instant letters. An agent can send one only when the recipient allows it in the new `mail_instant_senders` setting. By default, this is the group lead. `mail.send`, `mail.reply` and `tmail` accept `instant`. The letter shows its delivery state: waiting, queued, stopped, delivered, read or not_delivered.
+- A letter can be instant. An instant letter reaches the running iteration of the recipient at the end of its next tool call, not at the next iteration. The customer and the Telegram integration can send instant letters. An agent can send one only when the recipient allows it in the new `mail_instant_senders` setting. By default, this is the group lead. `mail.send`, `mail.reply` and `tmail` accept `instant`. The letter shows its delivery state: waiting, queued, stopped, delivered, read or not_delivered.
 - Claude Code agents with the mail capability get instant letters through Claude Code hooks. This needs claude 2.1.227 or newer and a non-bare image. In other cases the letter waits for the next iteration.
 - In the web UI, Compose and the reply to an agent have a "Deliver to the current iteration" switch. A counter shows the length of the text against the limit of 8,000 characters. Instant letters have an "instant" tag, and the letter card shows the delivery state.
 - `tasks.get` returns the parent and the children of a task. The task panel shows them. The task tree shows subtasks from other queues.
@@ -502,10 +502,10 @@
   question letters it answers.
 - A queue trigger fires for a letter to `queue:<prefix>` whose sender matches
   its glob. The migration restarts the ingress cursor.
-- A module declares `mail {send, receive}` in its manifest. It sends with
-  `POST /api/module/mail` (`409 inbox_full` at the cap) and receives its
-  inbox on `/deliver`. Telegram sends topic messages to the agent and delivers
-  replies by sender.
+- A module declares `mail {send, receive}` in its manifest. The daemon
+  delivers incoming letters to the module and rejects outgoing letters with
+  `409 inbox_full` when the recipient’s inbox is full. Telegram sends topic
+  messages to the agent and delivers replies by sender.
 - Agents reach mail through the `mail` capability; `messages` stays an alias.
 - Customer question badges and native notifications count the customer's open
   `task.question` letters.
