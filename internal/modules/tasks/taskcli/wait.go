@@ -12,7 +12,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
 	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
@@ -49,7 +48,7 @@ var waitClock = struct {
 // applied request and 1 for a rejected, failed, or cancelled one or a wait that
 // ran out.
 func waitForAdvance(ctx context.Context, parsed request, raw json.RawMessage, poll func(id int64) (json.RawMessage, error), fail func(error) int, jsonOut bool, stdout, stderr io.Writer) int {
-	var current tasks.TransitionRequest
+	var current transitionRequest
 	if err := json.Unmarshal(raw, &current); err != nil || current.State != "pending" {
 		return printResult(parsed, raw, jsonOut, stdout, stderr)
 	}
@@ -77,7 +76,7 @@ func waitForAdvance(ctx context.Context, parsed request, raw json.RawMessage, po
 		case err != nil:
 			lastErr = err // a transport error may pass; retry until the deadline
 		default:
-			var next tasks.TransitionRequest
+			var next transitionRequest
 			if json.Unmarshal(polled, &next) != nil {
 				lastErr = unreadableReply{id: current.ID}
 				break
@@ -117,7 +116,7 @@ var runLogPath = regexp.MustCompile(`/runs/(\d+)/run\.log\s*$`)
 // printFinishedRequest prints a request that left "pending". Text goes to
 // stdout for an applied request and to stderr, as an error, otherwise; with
 // --json the request object is printed on stdout in every case.
-func printFinishedRequest(parsed request, request tasks.TransitionRequest, raw json.RawMessage, jsonOut bool, stdout, stderr io.Writer) int {
+func printFinishedRequest(parsed request, request transitionRequest, raw json.RawMessage, jsonOut bool, stdout, stderr io.Writer) int {
 	key, _ := parsed.payload["key"].(string)
 	if request.State == "applied" {
 		return printResult(parsed, raw, jsonOut, stdout, stderr)
@@ -176,7 +175,7 @@ func cleanText(text string) string {
 // when raw is not a run list, so the caller falls back to the generic dump.
 func printRuns(raw json.RawMessage, stdout io.Writer) bool {
 	var list struct {
-		Runs []tasks.ScriptRun `json:"runs"`
+		Runs []scriptRun `json:"runs"`
 	}
 	if json.Unmarshal(raw, &list) != nil {
 		return false
@@ -189,7 +188,7 @@ func printRuns(raw json.RawMessage, stdout io.Writer) bool {
 			exit = fmt.Sprint(*run.ExitCode)
 		}
 		fmt.Fprintf(table, "%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", run.ID, run.Kind, preview(run.Script), run.State,
-			dash(string(run.Verdict)), exit, dash(run.StartedAt), runDuration(run))
+			dash(run.Verdict), exit, dash(run.StartedAt), runDuration(run))
 	}
 	table.Flush()
 	return true
@@ -204,7 +203,7 @@ func dash(value string) string {
 
 // runDuration is how long a finished run took; "-" for one that has not both
 // started and finished.
-func runDuration(run tasks.ScriptRun) string {
+func runDuration(run scriptRun) string {
 	started, err := modkit.ParseInputTime(run.StartedAt)
 	if err != nil {
 		return "-"

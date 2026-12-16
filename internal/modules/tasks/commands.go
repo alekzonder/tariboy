@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskwire"
 	"github.com/alekzonder/tariboy/sdk/modkit"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -57,15 +58,15 @@ func (m *Module) commands() []modkit.Command {
 			}),
 		m.taskRoute("tasks.list", "GET", "/api/tasks", "List native tasks",
 			func(ctx context.Context, control Control, actor tasks.Actor, p modkit.Params) (any, error) {
-				var in tasks.ListRequest
-				tasks.Decode(p, &in)
-				return control.ListTasks(ctx, actor, in.Filter())
+				var in taskwire.ListRequest
+				taskwire.Decode(p, &in)
+				return control.ListTasks(ctx, actor, tasks.ListFilterFromRequest(&in))
 			}),
 		m.taskRoute("tasks.create", "POST", "/api/tasks", "Create a native task",
 			func(ctx context.Context, control Control, actor tasks.Actor, p modkit.Params) (any, error) {
-				var in tasks.CreateRequest
-				tasks.Decode(p, &in)
-				return control.CreateTask(ctx, actor, in.Input())
+				var in taskwire.CreateRequest
+				taskwire.Decode(p, &in)
+				return control.CreateTask(ctx, actor, tasks.CreateInputFromRequest(&in))
 			}),
 		m.taskRoute("tasks.get", "GET", "/api/tasks/{key}", "Inspect a native task",
 			func(ctx context.Context, control Control, actor tasks.Actor, p modkit.Params) (any, error) {
@@ -73,9 +74,9 @@ func (m *Module) commands() []modkit.Command {
 			}),
 		m.taskRoute("tasks.update", "PATCH", "/api/tasks/{key}", "Update a native task",
 			func(ctx context.Context, control Control, actor tasks.Actor, p modkit.Params) (any, error) {
-				var in tasks.UpdateRequest
-				tasks.Decode(p, &in)
-				return control.UpdateTask(ctx, actor, in.Key, in.Input())
+				var in taskwire.UpdateRequest
+				taskwire.Decode(p, &in)
+				return control.UpdateTask(ctx, actor, in.Key, tasks.UpdateInputFromRequest(&in))
 			}),
 		m.taskRoute("tasks.export", "GET", "/api/tasks/{key}/export", "Export a task tree for transfer to another daemon",
 			func(ctx context.Context, control Control, actor tasks.Actor, p modkit.Params) (any, error) {
@@ -95,15 +96,15 @@ func (m *Module) commands() []modkit.Command {
 			}),
 		m.taskRoute("tasks.move", "POST", "/api/tasks/{key}/move", "Move a task in the task tree",
 			func(ctx context.Context, control Control, actor tasks.Actor, p modkit.Params) (any, error) {
-				var in tasks.MoveRequest
-				tasks.Decode(p, &in)
-				return control.MoveTask(ctx, actor, in.Key, in.Input())
+				var in taskwire.MoveRequest
+				taskwire.Decode(p, &in)
+				return control.MoveTask(ctx, actor, in.Key, tasks.MoveInputFromRequest(&in))
 			}),
 		m.taskRoute("tasks.complete", "POST", "/api/tasks/{key}/complete", "Complete a task",
 			func(ctx context.Context, control Control, actor tasks.Actor, p modkit.Params) (any, error) {
-				var in tasks.DoneRequest
-				tasks.Decode(p, &in)
-				return control.CompleteTask(ctx, actor, in.Key, in.Input())
+				var in taskwire.DoneRequest
+				taskwire.Decode(p, &in)
+				return control.CompleteTask(ctx, actor, in.Key, tasks.DoneInputFromRequest(&in))
 			}),
 		m.taskRoute("tasks.comments.list", "GET", "/api/tasks/{key}/comments", "List task comments",
 			func(ctx context.Context, control Control, actor tasks.Actor, p modkit.Params) (any, error) {
@@ -112,9 +113,9 @@ func (m *Module) commands() []modkit.Command {
 			}),
 		m.taskRoute("tasks.comments.add", "POST", "/api/tasks/{key}/comments", "Add a task comment",
 			func(ctx context.Context, control Control, actor tasks.Actor, p modkit.Params) (any, error) {
-				var in tasks.CommentRequest
-				tasks.Decode(p, &in)
-				return control.AddComment(ctx, actor, in.Key, in.Input())
+				var in taskwire.CommentRequest
+				taskwire.Decode(p, &in)
+				return control.AddComment(ctx, actor, in.Key, tasks.CommentInputFromRequest(&in))
 			}),
 		m.taskRoute("tasks.waits.dismiss", "POST", "/api/tasks/{key}/waits/dismiss", "Dismiss the customer's open questions on a task without an answer",
 			func(ctx context.Context, control Control, actor tasks.Actor, p modkit.Params) (any, error) {
@@ -127,9 +128,9 @@ func (m *Module) commands() []modkit.Command {
 			}),
 		m.taskRoute("tasks.relations.add", "POST", "/api/tasks/{key}/relations", "Add a task relation",
 			func(ctx context.Context, control Control, actor tasks.Actor, p modkit.Params) (any, error) {
-				var in tasks.RelateRequest
-				tasks.Decode(p, &in)
-				return control.AddRelation(ctx, actor, in.Key, in.Input())
+				var in taskwire.RelateRequest
+				taskwire.Decode(p, &in)
+				return control.AddRelation(ctx, actor, in.Key, tasks.RelateInputFromRequest(&in))
 			}),
 		m.taskRoute("tasks.relations.delete", "DELETE", "/api/tasks/{key}/relations", "Delete a task relation",
 			func(ctx context.Context, control Control, actor tasks.Actor, p modkit.Params) (any, error) {
@@ -189,14 +190,14 @@ func (m *Module) commands() []modkit.Command {
 			}),
 		m.taskRoute("tasks.advance", "POST", "/api/tasks/{key}/advance", "Declare an outcome for a workflow task's current status",
 			func(ctx context.Context, control Control, actor tasks.Actor, p modkit.Params) (any, error) {
-				var in tasks.AdvanceRequest
-				tasks.Decode(p, &in)
-				return control.Advance(ctx, actor, in.Key, in.Input())
+				var in taskwire.AdvanceRequest
+				taskwire.Decode(p, &in)
+				return control.Advance(ctx, actor, in.Key, tasks.AdvanceInputFromRequest(&in))
 			}),
 		m.taskRoute("tasks.artifacts.set", "PUT", "/api/tasks/{key}/artifacts/{name}", "Set a workflow task artifact",
 			func(ctx context.Context, control Control, actor tasks.Actor, p modkit.Params) (any, error) {
-				var in tasks.ArtifactSetRequest
-				tasks.Decode(p, &in)
+				var in taskwire.ArtifactSetRequest
+				taskwire.Decode(p, &in)
 				return control.SetArtifact(ctx, actor, in.Key, in.Name, in.Text())
 			}),
 		m.taskRoute("tasks.artifacts.list", "GET", "/api/tasks/{key}/artifacts", "List the current artifacts of a workflow task",
@@ -246,20 +247,20 @@ func (m *Module) commands() []modkit.Command {
 			}),
 		m.taskRoute("tasks.workflow.move", "POST", "/api/tasks/{key}/workflow/move", "Move a workflow task to another status",
 			func(ctx context.Context, control Control, actor tasks.Actor, p modkit.Params) (any, error) {
-				var in tasks.WorkflowMoveRequest
-				tasks.Decode(p, &in)
+				var in taskwire.WorkflowMoveRequest
+				taskwire.Decode(p, &in)
 				return control.MoveWorkflow(ctx, actor, in.Key, in.To, in.Reason)
 			}),
 		m.taskRoute("tasks.workflow.upgrade", "POST", "/api/tasks/{key}/workflow/upgrade", "Restart a workflow task at the version its queue is bound to",
 			func(ctx context.Context, control Control, actor tasks.Actor, p modkit.Params) (any, error) {
-				var in tasks.WorkflowUpgradeRequest
-				tasks.Decode(p, &in)
+				var in taskwire.WorkflowUpgradeRequest
+				taskwire.Decode(p, &in)
 				return control.UpgradeWorkflow(ctx, actor, in.Key, in.Reason)
 			}),
 		m.taskRoute("tasks.workflow.resume", "POST", "/api/tasks/{key}/workflow/resume", "Resolve the pause of a workflow task",
 			func(ctx context.Context, control Control, actor tasks.Actor, p modkit.Params) (any, error) {
-				var in tasks.ResumeRequest
-				tasks.Decode(p, &in)
+				var in taskwire.ResumeRequest
+				taskwire.Decode(p, &in)
 				return control.ResumeWorkflow(ctx, actor, in.Key, in.Decision)
 			}),
 		m.taskRoute("tasks.workflow.watch", "POST", "/api/tasks/{key}/workflow/watch", "Run the watch script of a workflow task now",
@@ -268,8 +269,8 @@ func (m *Module) commands() []modkit.Command {
 			}),
 		m.taskRoute("tasks.workflow.reassign", "POST", "/api/tasks/{key}/workflow/reassign", "Hand the pool status of a workflow task to another member",
 			func(ctx context.Context, control Control, actor tasks.Actor, p modkit.Params) (any, error) {
-				var in tasks.ReassignRequest
-				tasks.Decode(p, &in)
+				var in taskwire.ReassignRequest
+				taskwire.Decode(p, &in)
 				return control.ReassignWorkflow(ctx, actor, in.Key, in.Agent)
 			}),
 		m.taskRoute("tasks.cancel", "POST", "/api/tasks/{key}/cancel", "Cancel a workflow task",
@@ -278,9 +279,9 @@ func (m *Module) commands() []modkit.Command {
 			}),
 		m.taskRoute("tasks.requeue", "POST", "/api/tasks/{key}/requeue", "Move a task to another queue as a new task",
 			func(ctx context.Context, control Control, actor tasks.Actor, p modkit.Params) (any, error) {
-				var in tasks.RequeueRequest
-				tasks.Decode(p, &in)
-				return control.RequeueTask(ctx, actor, in.Key, in.Input())
+				var in taskwire.RequeueRequest
+				taskwire.Decode(p, &in)
+				return control.RequeueTask(ctx, actor, in.Key, tasks.RequeueInputFromRequest(&in))
 			}),
 		m.taskRoute("tasks.queue.workflow.set", "PUT", "/api/task-queues/{queue}/workflow", "Bind a workflow image to a queue",
 			func(ctx context.Context, control Control, actor tasks.Actor, p modkit.Params) (any, error) {
@@ -382,7 +383,7 @@ func withMaxBody(cmd modkit.Command, limit int64) modkit.Command {
 type taskHandler func(context.Context, Control, tasks.Actor, modkit.Params) (any, error)
 
 // taskRoute declares the task command at path with its arguments, derived
-// from the route and the tasks.Specs table, and its result type.
+// from the route and the taskwire.Specs table, and its result type.
 func (m *Module) taskRoute(path, method, route, summary string, handler taskHandler) modkit.Command {
 	withResult, ok := taskResultTypes[path]
 	if !ok {
@@ -526,27 +527,27 @@ var stringOrStrings = map[string]any{"oneOf": []any{
 }}
 
 // taskWireArgs derives the arguments of a native task route from its request
-// in the tasks.Specs table, without the path parameters routeArgs adds. It
+// in the taskwire.Specs table, without the path parameters routeArgs adds. It
 // returns nil for a route the table does not own.
 func taskWireArgs(method, route string) []modproto.Arg {
-	spec, ok := tasks.SpecForRoute(method, route)
+	spec, ok := taskwire.SpecForRoute(method, route)
 	if !ok {
 		return nil
 	}
 	args := []modproto.Arg{}
-	for _, field := range tasks.Fields(spec.Request) {
+	for _, field := range taskwire.Fields(spec.Request) {
 		if !field.HTTP || strings.Contains(route, "{"+field.Name+"}") {
 			continue
 		}
 		arg := modproto.Arg{Name: field.Name, Required: field.HTTPRequired, Help: field.Help}
 		switch field.Kind {
-		case tasks.KindInt, tasks.KindInt64:
+		case taskwire.KindInt, taskwire.KindInt64:
 			arg.Type = modproto.ArgInt
-		case tasks.KindBool, tasks.KindOptBool:
+		case taskwire.KindBool, taskwire.KindOptBool:
 			arg.Type = modproto.ArgBool
-		case tasks.KindStrings:
+		case taskwire.KindStrings:
 			arg.Schema = stringOrStrings
-		case tasks.KindOptFloat:
+		case taskwire.KindOptFloat:
 			arg.Schema = map[string]any{"type": "number"}
 		}
 		if field.Enum != nil {
@@ -557,7 +558,7 @@ func taskWireArgs(method, route string) []modproto.Arg {
 	return args
 }
 
-// taskHTTPArgs are the body arguments of a task route the tasks.Specs table
+// taskHTTPArgs are the body arguments of a task route the taskwire.Specs table
 // does not own.
 func taskHTTPArgs(path string) []modproto.Arg {
 	switch path {

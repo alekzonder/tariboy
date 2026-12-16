@@ -7,12 +7,12 @@ import (
 	"io"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskwire"
 )
 
 type request struct {
 	action string
-	spec   tasks.Spec
+	spec   taskwire.Spec
 	// input is the parsed request struct; payload is its tools-socket body.
 	input   any
 	payload map[string]any
@@ -31,7 +31,7 @@ func (e usageError) Error() string { return e.message }
 // value reaches the server and is refused there instead of being cut short.
 const maxArtifactInput = 64<<10 + 1
 
-// parse reads a task command from the tasks.Specs table: find its spec, parse
+// parse reads a task command from the taskwire.Specs table: find its spec, parse
 // its flags and positional arguments, then check its cross-field rules.
 func parse(argv []string) (request, error) {
 	spec, rest, err := findCommand(argv)
@@ -42,46 +42,46 @@ func parse(argv []string) (request, error) {
 	if err != nil {
 		return request{}, err
 	}
-	parsed := request{action: spec.Action, spec: spec, input: input, payload: tasks.Payload(input), args: rest}
-	if advance, ok := input.(*tasks.AdvanceRequest); ok {
+	parsed := request{action: spec.Action, spec: spec, input: input, payload: taskwire.Payload(input), args: rest}
+	if advance, ok := input.(*taskwire.AdvanceRequest); ok {
 		parsed.noWait = advance.NoWait
 	}
 	return parsed, nil
 }
 
 // cliSpec returns the command a ttasks word or word pair names.
-func cliSpec(words ...string) (tasks.Spec, bool) {
-	for _, spec := range tasks.Specs() {
+func cliSpec(words ...string) (taskwire.Spec, bool) {
+	for _, spec := range taskwire.Specs() {
 		if len(spec.Words) > 0 && strings.Join(spec.Words, " ") == strings.Join(words, " ") {
 			return spec, true
 		}
 	}
-	return tasks.Spec{}, false
+	return taskwire.Spec{}, false
 }
 
-func findCommand(argv []string) (tasks.Spec, []string, error) {
+func findCommand(argv []string) (taskwire.Spec, []string, error) {
 	if len(argv) == 0 {
-		return tasks.Spec{}, nil, usageError{"tasks: a command is required"}
+		return taskwire.Spec{}, nil, usageError{"tasks: a command is required"}
 	}
 	if spec, ok := cliSpec(argv[0]); ok {
 		return spec, argv[1:], nil
 	}
 	if !helpGroupHasCommands(argv[0]) {
-		return tasks.Spec{}, nil, usageError{fmt.Sprintf("tasks: unknown command %q", argv[0])}
+		return taskwire.Spec{}, nil, usageError{fmt.Sprintf("tasks: unknown command %q", argv[0])}
 	}
 	if len(argv) == 1 || strings.HasPrefix(argv[1], "--") {
-		return tasks.Spec{}, nil, usageError{fmt.Sprintf("tasks %s: a command is required", argv[0])}
+		return taskwire.Spec{}, nil, usageError{fmt.Sprintf("tasks %s: a command is required", argv[0])}
 	}
 	spec, ok := cliSpec(argv[0], argv[1])
 	if !ok {
-		return tasks.Spec{}, nil, usageError{fmt.Sprintf("tasks: unknown command %q", argv[0]+" "+argv[1])}
+		return taskwire.Spec{}, nil, usageError{fmt.Sprintf("tasks: unknown command %q", argv[0]+" "+argv[1])}
 	}
 	return spec, argv[2:], nil
 }
 
 // helpGroupHasCommands reports whether word starts a two-word command.
 func helpGroupHasCommands(word string) bool {
-	for _, spec := range tasks.Specs() {
+	for _, spec := range taskwire.Specs() {
 		if len(spec.Words) == 2 && spec.Words[0] == word {
 			return true
 		}
@@ -92,11 +92,11 @@ func helpGroupHasCommands(word string) bool {
 // parseArgs fills a new request of spec from args. Positional arguments are
 // checked first, then flags in field order, then the request's Validate, then
 // arguments left over.
-func parseArgs(spec tasks.Spec, args []string) (any, error) {
+func parseArgs(spec taskwire.Spec, args []string) (any, error) {
 	command := strings.Join(spec.Words, " ")
 	fail := func(err error) error { return usageError{fmt.Sprintf("tasks %s: %v", command, err)} }
 	input := spec.New()
-	fields := tasks.Fields(input)
+	fields := taskwire.Fields(input)
 	texts, pos, err := scanFlags(command, fields, input, args)
 	if err != nil {
 		return nil, err
@@ -135,7 +135,7 @@ func parseArgs(spec tasks.Spec, args []string) (any, error) {
 	return input, nil
 }
 
-func setPositional(f tasks.Field, input any, pos []string) error {
+func setPositional(f taskwire.Field, input any, pos []string) error {
 	if f.Rest {
 		if len(pos) > f.Pos {
 			f.SetWords(input, pos[f.Pos:])
@@ -156,7 +156,7 @@ func setPositional(f tasks.Field, input any, pos []string) error {
 // argument is positional. Only a word with two dashes is a flag: a word such
 // as -42 or -v is text, so the FlagSet never sees it. A boolean flag is set at once; the text of any other
 // flag is returned by field index, so it is checked after the positionals.
-func scanFlags(command string, fields []tasks.Field, input any, args []string) (map[int]string, []string, error) {
+func scanFlags(command string, fields []taskwire.Field, input any, args []string) (map[int]string, []string, error) {
 	fs := flag.NewFlagSet(command, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	texts := map[int]string{}
@@ -165,7 +165,7 @@ func scanFlags(command string, fields []tasks.Field, input any, args []string) (
 	for i, f := range fields {
 		switch {
 		case f.Flag == "":
-		case f.Kind == tasks.KindBool:
+		case f.Kind == taskwire.KindBool:
 			fs.Var(boolFlag{field: f, input: input, failed: &badBool}, f.Flag, "")
 		default:
 			fs.Var(textFlag{texts: texts, index: i}, f.Flag, "")
@@ -265,7 +265,7 @@ func (f textFlag) Set(text string) error {
 
 // boolFlag is a switch: --claim, or --claim=true or --claim=false.
 type boolFlag struct {
-	field  tasks.Field
+	field  taskwire.Field
 	input  any
 	failed *string
 }
@@ -281,11 +281,11 @@ func (f boolFlag) Set(text string) error {
 }
 
 // commandFlags maps each flag of a command to whether it is a switch.
-func commandFlags(spec tasks.Spec) map[string]bool {
+func commandFlags(spec taskwire.Spec) map[string]bool {
 	out := map[string]bool{}
-	for _, f := range tasks.Fields(spec.Request) {
+	for _, f := range taskwire.Fields(spec.Request) {
 		if f.Flag != "" {
-			out[f.Flag] = f.Kind == tasks.KindBool
+			out[f.Flag] = f.Kind == taskwire.KindBool
 		}
 	}
 	return out

@@ -2,14 +2,17 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/client"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/modulemanifest"
 	"github.com/alekzonder/tariboy/internal/paths"
+	"github.com/alekzonder/tariboy/internal/version"
 	"github.com/alekzonder/tariboy/sdk/modkit"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
@@ -25,6 +28,25 @@ func (ModuleHost) Socket(getenv func(string) string) (string, error) {
 func (ModuleHost) NewCaller(socket string) modkit.CLICaller { return client.New(socket) }
 
 func (ModuleHost) IsDaemonDown(err error) bool { return client.IsDaemonDown(err) }
+
+// BundledCommands builds the standalone client registry from the offline declaration.
+func (h ModuleHost) BundledCommands(module string, roots map[string]bool, help map[string]string) (modkit.CLICommands, error) {
+	for _, raw := range bundled.OperatorDeclarations() {
+		m, err := modulemanifest.Parse[struct{}]([]byte(raw))
+		if err != nil {
+			return nil, err
+		}
+		if m.Name != module {
+			continue
+		}
+		m.Version = version.Version
+		if err := m.Validate(); err != nil {
+			return nil, err
+		}
+		return h.Commands(module, m.API.Commands, roots, help)
+	}
+	return nil, fmt.Errorf("unknown bundled module %q", module)
+}
 
 // Commands validates the complete manifest before selecting the roots exposed
 // under short names in the module's own CLI.

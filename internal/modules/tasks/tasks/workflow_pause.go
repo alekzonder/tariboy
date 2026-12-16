@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskwire"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/workflowimage"
 	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 	"github.com/alekzonder/tariboy/sdk/modkit"
@@ -21,8 +22,8 @@ const (
 	PauseScriptFailures    = "script_failures"
 	PauseHolderUnavailable = "holder_unavailable"
 
-	ResumeContinue = "continue"
-	ResumeRelease  = "release"
+	ResumeContinue = taskwire.ResumeContinue
+	ResumeRelease  = taskwire.ResumeRelease
 )
 
 // maxPauseDetailBytes bounds the untrusted detail a pause comment quotes, and
@@ -146,7 +147,7 @@ func cleanPauseDetail(text string) string {
 // whose fence is longer than any backtick run in text, so headings, fences,
 // and mentions inside it render as plain text.
 func quoteBlock(text string) string {
-	fence := FenceFor(text, 3)
+	fence := taskwire.FenceFor(text, 3)
 	var b strings.Builder
 	b.WriteString("> " + fence + "text\n")
 	for _, line := range strings.Split(text, "\n") {

@@ -10,16 +10,17 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskwire"
 	"github.com/alekzonder/tariboy/internal/taskproto"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 const (
-	StatusOpen         = "open"
-	StatusInProgress   = "in_progress"
-	StatusWaitCustomer = "wait_customer"
-	StatusDone         = "done"
-	StatusCancelled    = "cancelled"
+	StatusOpen         = taskwire.StatusOpen
+	StatusInProgress   = taskwire.StatusInProgress
+	StatusWaitCustomer = taskwire.StatusWaitCustomer
+	StatusDone         = taskwire.StatusDone
+	StatusCancelled    = taskwire.StatusCancelled
 )
 
 type Priority string

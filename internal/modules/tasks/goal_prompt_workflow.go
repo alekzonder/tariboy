@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskwire"
 	"github.com/alekzonder/tariboy/sdk/modkit"
 )
 
@@ -317,7 +318,7 @@ func fenced(value string, limit int, pointer string) string {
 			text += strings.TrimSuffix(tasks.CutMarker, ")") + "; " + pointer + ")"
 		}
 	}
-	fence := tasks.FenceFor(text, 3)
+	fence := taskwire.FenceFor(text, 3)
 	return fence + "\n" + strings.TrimRight(text, "\n") + "\n" + fence
 }
 

@@ -10,7 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskwire"
 )
 
 // previewRunes caps the one-line artifact preview of "workflow get".
@@ -34,9 +34,9 @@ func resolveTextInput(parsed *request, stderr io.Writer) int {
 	case "artifact_set":
 		return resolveArtifactValue(parsed, stderr)
 	case "comment":
-		return resolveBody(parsed, parsed.input.(*tasks.CommentRequest).File, "tasks comment", "TEXT", "comment text is required", stderr)
+		return resolveBody(parsed, parsed.input.(*taskwire.CommentRequest).File, "tasks comment", "TEXT", "comment text is required", stderr)
 	case "ask":
-		return resolveBody(parsed, parsed.input.(*tasks.AskRequest).File, "tasks ask", "the question", "principal and question are required", stderr)
+		return resolveBody(parsed, parsed.input.(*taskwire.AskRequest).File, "tasks ask", "the question", "principal and question are required", stderr)
 	}
 	return 0
 }
@@ -49,7 +49,7 @@ func resolveArtifactValue(parsed *request, stderr io.Writer) int {
 	if _, given := parsed.payload["value"]; given {
 		return 0
 	}
-	path := parsed.input.(*tasks.ArtifactSetRequest).File
+	path := parsed.input.(*taskwire.ArtifactSetRequest).File
 	value, ok := readInput(path, "tasks artifacts set", "pass VALUE, --file PATH, or pipe the value on stdin", "artifacts", stderr)
 	if !ok {
 		return 2
@@ -208,7 +208,7 @@ func printWorkflowManagedHint(code string, details map[string]any, key string, s
 // out rather than printed to the terminal.
 // describedChecks names an outcome's checks by path, each followed by its
 // description in parentheses when the view carries one.
-func describedChecks(outcome tasks.OutcomeView) []string {
+func describedChecks(outcome outcomeView) []string {
 	out := make([]string, 0, len(outcome.Checks))
 	for i, script := range outcome.Checks {
 		if i < len(outcome.CheckDetails) && outcome.CheckDetails[i].Description != "" {
@@ -254,7 +254,7 @@ func printShowHeader(raw json.RawMessage, stdout io.Writer) {
 // printWorkflow renders the WorkflowView of task key as text. It reports false
 // when raw is not one, so the caller falls back to the generic dump.
 func printWorkflow(raw json.RawMessage, key string, stdout io.Writer) bool {
-	var view tasks.WorkflowView
+	var view workflowView
 	if json.Unmarshal(raw, &view) != nil || view.Name == "" {
 		return false
 	}
@@ -286,7 +286,7 @@ func printWorkflow(raw json.RawMessage, key string, stdout io.Writer) bool {
 		field("next", advanceCommand(key, view.Status))
 	}
 	fmt.Fprintln(stdout, "artifacts:")
-	artifacts := append([]tasks.Artifact(nil), view.Artifacts...)
+	artifacts := append([]artifact(nil), view.Artifacts...)
 	sort.SliceStable(artifacts, func(i, j int) bool { return artifacts[i].Name < artifacts[j].Name })
 	for _, artifact := range artifacts {
 		fmt.Fprintf(stdout, "  %s  %s  %s\n", artifact.Name, artifact.Author, preview(artifact.Value))
@@ -304,7 +304,7 @@ func printWorkflow(raw json.RawMessage, key string, stdout io.Writer) bool {
 
 // printReachedBy prints the outcome and message that led to the current status,
 // the message whole and fenced as data, as the Goal block cuts it.
-func printReachedBy(view tasks.WorkflowView, stdout io.Writer) {
+func printReachedBy(view workflowView, stdout io.Writer) {
 	if len(view.Visits) < 2 {
 		return
 	}
@@ -323,7 +323,7 @@ func printReachedBy(view tasks.WorkflowView, stdout io.Writer) {
 		return
 	}
 	text := terminalText(prev.Message)
-	fence := tasks.FenceFor(text, 3)
+	fence := taskwire.FenceFor(text, 3)
 	fmt.Fprintf(stdout, "message:\n%s\n%s\n%s\n", fence, strings.TrimRight(text, "\n"), fence)
 }
 

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -65,5 +66,19 @@ func TestPendingRequestTerminatesOnSignal(t *testing.T) {
 				t.Fatal("pending request ignored signal")
 			}
 		})
+	}
+}
+
+func TestClientDoesNotLinkTaskService(t *testing.T) {
+	out, err := exec.Command("go", "list", "-deps", ".").CombinedOutput()
+	if err != nil {
+		t.Fatalf("go list: %v\n%s", err, out)
+	}
+	const root = "github.com/alekzonder/tariboy/internal/modules/tasks"
+	for dep := range strings.Lines(string(out)) {
+		path := strings.TrimSpace(dep)
+		if (path == root || strings.HasPrefix(path, root+"/")) && path != root+"/taskcli" && path != root+"/taskwire" {
+			t.Errorf("client links %s", path)
+		}
 	}
 }

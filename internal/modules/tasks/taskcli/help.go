@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/modules/tasks/tasks"
+	"github.com/alekzonder/tariboy/internal/modules/tasks/taskwire"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -187,7 +187,7 @@ func (r Runner) runTextHelp(args []string, prog string, stdout, stderr io.Writer
 func taskHelpEntries(commands []modproto.Command) map[string]commandHelp {
 	entries := map[string]commandHelp{}
 	for action, entry := range sharedHelp {
-		spec, _ := tasks.SpecFor(action)
+		spec, _ := taskwire.SpecFor(action)
 		flags := commandFlags(spec)
 		var names []string
 		for name := range flags {
