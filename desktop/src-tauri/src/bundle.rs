@@ -29,7 +29,7 @@ pub struct ManagedLink {
     pub source: &'static str,
 }
 
-pub const MANAGED_LINKS: [ManagedLink; 11] = [
+pub const MANAGED_LINKS: [ManagedLink; 6] = [
     ManagedLink {
         name: "tariboyd",
         source: "tariboyd",
@@ -37,14 +37,6 @@ pub const MANAGED_LINKS: [ManagedLink; 11] = [
     ManagedLink {
         name: "tariboy",
         source: "tariboy",
-    },
-    ManagedLink {
-        name: "tariboy-tasks",
-        source: "tariboy-tasks",
-    },
-    ManagedLink {
-        name: "ttasks",
-        source: "tariboy-tasks",
     },
     ManagedLink {
         name: "tariboy-mail",
@@ -55,20 +47,8 @@ pub const MANAGED_LINKS: [ManagedLink; 11] = [
         source: "tariboy-mail",
     },
     ManagedLink {
-        name: "tariboy-scripts",
-        source: "tariboy-scripts",
-    },
-    ManagedLink {
-        name: "tscripts",
-        source: "tariboy-scripts",
-    },
-    ManagedLink {
         name: "tariboy-shim",
         source: "tariboy-shim",
-    },
-    ManagedLink {
-        name: "tariboy-plugin-telegram",
-        source: "tariboy-plugin-telegram",
     },
     ManagedLink {
         name: "tbox",

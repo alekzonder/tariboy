@@ -293,7 +293,7 @@ mod tests {
     }
 
     #[test]
-    fn installs_all_commands_with_tasks_and_mail_aliases() {
+    fn installs_only_core_commands_and_mail_alias() {
         let dir = tempfile::tempdir().unwrap();
         let source_dir = bundled_set(dir.path(), "Tariboy.app");
         let link_dir = dir.path().join("local-bin");
@@ -302,32 +302,13 @@ mod tests {
             install_all(&link_dir, &source_dir, &MANAGED_LINKS).unwrap(),
             Outcome::Created
         );
-        for binary in linked_binaries() {
-            assert_eq!(
-                std::fs::read_link(link_dir.join(binary)).unwrap(),
-                source_dir.join(binary)
-            );
-        }
-        assert_eq!(std::fs::read_dir(&link_dir).unwrap().count(), 11);
-        for module in [
-            "tariboy-module-scripts",
-            "tariboy-module-tasks",
-            "tariboy-module-assessments",
-            "tariboy-module-stores",
-            "tariboy-module-compose",
-            "tariboy-module-scheduler",
-            "tariboy-module-groups",
-        ] {
-            assert!(source_dir.join(module).is_file());
-            assert!(std::fs::symlink_metadata(link_dir.join(module)).is_err());
-        }
+        assert_eq!(std::fs::read_dir(&link_dir).unwrap().count(), 6);
         for (name, source) in [
-            ("tariboy-tasks", "tariboy-tasks"),
-            ("ttasks", "tariboy-tasks"),
+            ("tariboy", "tariboy"),
+            ("tariboyd", "tariboyd"),
+            ("tariboy-shim", "tariboy-shim"),
             ("tariboy-mail", "tariboy-mail"),
             ("tmail", "tariboy-mail"),
-            ("tariboy-scripts", "tariboy-scripts"),
-            ("tscripts", "tariboy-scripts"),
             ("tbox", "tbox"),
         ] {
             assert_eq!(
@@ -342,33 +323,8 @@ mod tests {
     }
 
     #[test]
-    fn occupied_tasks_or_mail_alias_preserves_every_original_link() {
-        for alias in ["ttasks", "tmail", "tscripts"] {
-            let dir = tempfile::tempdir().unwrap();
-            let old = bundled_set(&dir.path().join("old"), "Tariboy.app");
-            let new = bundled_set(&dir.path().join("new"), "Tariboy.app");
-            let link_dir = dir.path().join("local-bin");
-            std::fs::create_dir_all(&link_dir).unwrap();
-            for binary in linked_binaries() {
-                symlink(&old.join(binary), &link_dir.join(binary)).unwrap();
-            }
-            std::fs::write(link_dir.join(alias), b"foreign").unwrap();
-            assert!(matches!(
-                install_all(&link_dir, &new, &MANAGED_LINKS).unwrap(),
-                Outcome::Occupied { .. }
-            ));
-            for binary in linked_binaries() {
-                assert_eq!(
-                    std::fs::read_link(link_dir.join(binary)).unwrap(),
-                    old.join(binary)
-                );
-            }
-            assert_eq!(std::fs::read(link_dir.join(alias)).unwrap(), b"foreign");
-        }
-    }
-
-    #[test]
-    fn tasks_alias_pointing_at_the_wrong_bundled_binary_is_foreign() {
+    fn occupied_mail_alias_preserves_every_original_link() {
+        let alias = "tmail";
         let dir = tempfile::tempdir().unwrap();
         let old = bundled_set(&dir.path().join("old"), "Tariboy.app");
         let new = bundled_set(&dir.path().join("new"), "Tariboy.app");
@@ -377,7 +333,31 @@ mod tests {
         for binary in linked_binaries() {
             symlink(&old.join(binary), &link_dir.join(binary)).unwrap();
         }
-        symlink(&old.join("tariboy"), &link_dir.join("ttasks")).unwrap();
+        std::fs::write(link_dir.join(alias), b"foreign").unwrap();
+        assert!(matches!(
+            install_all(&link_dir, &new, &MANAGED_LINKS).unwrap(),
+            Outcome::Occupied { .. }
+        ));
+        for binary in linked_binaries() {
+            assert_eq!(
+                std::fs::read_link(link_dir.join(binary)).unwrap(),
+                old.join(binary)
+            );
+        }
+        assert_eq!(std::fs::read(link_dir.join(alias)).unwrap(), b"foreign");
+    }
+
+    #[test]
+    fn mail_alias_pointing_at_the_wrong_bundled_binary_is_foreign() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = bundled_set(&dir.path().join("old"), "Tariboy.app");
+        let new = bundled_set(&dir.path().join("new"), "Tariboy.app");
+        let link_dir = dir.path().join("local-bin");
+        std::fs::create_dir_all(&link_dir).unwrap();
+        for binary in linked_binaries() {
+            symlink(&old.join(binary), &link_dir.join(binary)).unwrap();
+        }
+        symlink(&old.join("tariboy"), &link_dir.join("tmail")).unwrap();
         assert!(matches!(
             install_all(&link_dir, &new, &MANAGED_LINKS).unwrap(),
             Outcome::Occupied { .. }
@@ -389,7 +369,7 @@ mod tests {
             );
         }
         assert_eq!(
-            std::fs::read_link(link_dir.join("ttasks")).unwrap(),
+            std::fs::read_link(link_dir.join("tmail")).unwrap(),
             old.join("tariboy")
         );
     }
@@ -400,11 +380,11 @@ mod tests {
         let source_dir = bundled_set(dir.path(), "Tariboy.app");
         let link_dir = dir.path().join("local-bin");
         std::fs::create_dir_all(&link_dir).unwrap();
-        std::fs::write(link_dir.join("tariboy-plugin-telegram"), b"foreign").unwrap();
+        std::fs::write(link_dir.join("tbox"), b"foreign").unwrap();
 
         match install_all(&link_dir, &source_dir, &MANAGED_LINKS).unwrap() {
             Outcome::Occupied { existing } => {
-                assert!(existing.contains("tariboy-plugin-telegram"));
+                assert!(existing.contains("tbox"));
                 assert!(existing.contains("regular file"));
             }
             other => panic!("outcome = {other:?}, want Occupied"),
@@ -412,10 +392,7 @@ mod tests {
         for binary in ["tariboyd", "tariboy", "tariboy-shim"] {
             assert!(!link_dir.join(binary).exists());
         }
-        assert_eq!(
-            std::fs::read(link_dir.join("tariboy-plugin-telegram")).unwrap(),
-            b"foreign"
-        );
+        assert_eq!(std::fs::read(link_dir.join("tbox")).unwrap(), b"foreign");
     }
 
     #[test]
@@ -551,7 +528,7 @@ mod tests {
         }
         let failed = std::cell::Cell::new(false);
         let rename = |from: &Path, to: &Path| {
-            if to == link_dir.join("ttasks") {
+            if to == link_dir.join("tmail") {
                 failed.set(true);
                 return Err(std::io::Error::other("injected switch failure"));
             }
@@ -566,10 +543,6 @@ mod tests {
                 old.join(managed.source)
             );
         }
-        assert_eq!(
-            std::fs::read_link(link_dir.join("ttasks")).unwrap(),
-            old.join("tariboy-tasks")
-        );
         assert!(!std::fs::read_dir(&link_dir).unwrap().any(|entry| entry
             .unwrap()
             .file_name()

@@ -12,7 +12,7 @@ sidebar:
 | --- | --- |
 | `tariboyd` | The [daemon](/docs/architecture) — long-running, owns core state and supervises modules. |
 | `tariboy` | The [operator CLI](/docs/binaries/operator-cli) — human/CI client over the socket. |
-| `tariboy-tasks` | The Native Tasks client; installers also provide its `ttasks` alias. |
+| `tariboy-tasks` | The Native Tasks client, available as `ttasks` inside agents. |
 | `tariboy-module-tasks` | The [Tasks module](/docs/plugins/built-in/tasks) runs Native Tasks, Goal and workflows. |
 | `tariboy-module-assessments` | The [Assessments module](/architecture/modules#the-assessments-module) stores assessments and computes task and server metrics. |
 | `tariboy-module-stores` | The [Stores module](/architecture/modules#the-stores-module) manages sources, automatic builds, runnable image transfers and `image-creator`. |
@@ -20,7 +20,7 @@ sidebar:
 | `tariboy-module-groups` | Groups manages membership, leads and shared directories. |
 | `tariboy-module-compose` | The Compose module handles team imports, team exports and first-run setup. |
 | `tariboy-mail` | The [mail client](/docs/reference/mail); installers also provide its `tmail` alias. |
-| `tariboy-scripts` | The agent client of the [`scripts` plugin](/docs/plugins/built-in/scripts); installers also provide its `tscripts` alias. |
+| `tariboy-scripts` | The Scripts module client, available as `tscripts` inside agents. |
 | `tariboy-module-scripts` | The core module [`scripts`](/docs/plugins/built-in/scripts): the daemon starts it from beside `tariboyd`. It has no command link of its own. |
 | `tariboy-shim` | Runs [one harness iteration under a watchdog](/docs/architecture/shim). |
 | `tariboy-store` | A standalone [image registry](/docs/binaries/store) server. |
@@ -28,16 +28,13 @@ sidebar:
 | `tbox` | A standalone [image runner](/docs/binaries/tbox): builds an image and starts an ordinary Claude Code, Codex or OpenCode session with it, with no daemon. |
 
 All of them carry the same version. A release ships every binary except
-`tariboy-store` in the Desktop package and in the server archives, so the
-Desktop CLI install, a remote host install and `tariboy update` provide
-`tariboy`, `ttasks`, `tmail`, `tbox` and the rest together.
-The fifteen programs in a release provide eleven managed command links,
-including the aliases `ttasks`, `tmail` and `tscripts`. The seven `tariboy-module-*`
-executables sit beside `tariboyd` without managed links. The Telegram module keeps
-its `tariboy-plugin-telegram` link. The source targets
-`make install` and `make server-install` also install `tariboy-store`.
-The former copies all sixteen programs directly into `~/.local/bin` and
-adds three aliases. The latter installs a versioned set with twelve links.
+`tariboy-store` in the Desktop package and in the server archives.
+Desktop CLI install, remote install and `tariboy update` manage six links in
+`~/.local/bin` — `tariboyd`, `tariboy`, `tariboy-shim`, `tariboy-mail`, `tmail`
+and `tbox`. The eight modules and their clients stay beside `tariboyd`.
+Operators use `tariboy tasks`. The source targets `make install` and
+`make server-install` also link `tariboy-store`. The former keeps the programs
+in `$PREFIX/libexec/tariboy` and the latter uses a versioned release directory.
 
 `make build-core` builds only `tariboyd`, `tariboy`, `tariboy-shim` and
 `tariboy-mail`. Use an empty output directory to avoid discovering siblings

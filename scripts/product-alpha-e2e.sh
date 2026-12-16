@@ -213,20 +213,17 @@ done
 HOME=$home sh "$stage/remote-install.sh" "$version" ".stage-alpha-$stamp"
 for name in tariboyd tariboy tariboy-tasks tariboy-mail tariboy-scripts tariboy-shim tariboy-plugin-telegram tbox; do
   test "$("$release/$name" --version)" = "$version"
+done
+for name in tariboyd tariboy tariboy-mail tariboy-shim tbox; do
   test "$(readlink "$home/.local/bin/$name")" = "$release/$name"
 done
+test "$(readlink "$home/.local/bin/tmail")" = "$release/tariboy-mail"
+test "$("$home/.local/bin/tmail" --version)" = "$version"
+test "$(ls -A "$home/.local/bin" | wc -l)" -eq 6
 # Module executables are discovered beside the daemon and have no CLI link.
 for name in tariboy-module-tasks tariboy-module-scripts tariboy-module-assessments tariboy-module-stores tariboy-module-compose tariboy-module-scheduler tariboy-module-groups; do
   test "$("$release/$name" --version)" = "$version"
-  test ! -e "$home/.local/bin/$name"
-  test ! -L "$home/.local/bin/$name"
 done
-test "$(readlink "$home/.local/bin/ttasks")" = "$release/tariboy-tasks"
-test "$("$home/.local/bin/ttasks" --version)" = "$version"
-test "$(readlink "$home/.local/bin/tmail")" = "$release/tariboy-mail"
-test "$("$home/.local/bin/tmail" --version)" = "$version"
-test "$(readlink "$home/.local/bin/tscripts")" = "$release/tariboy-scripts"
-test "$("$home/.local/bin/tscripts" --version)" = "$version"
 test ! -e "$release/ttasks"
 test ! -L "$release/ttasks"
 
@@ -280,8 +277,8 @@ addr=$(sed -n 's/.*"http_addr":"\([^"]*\)".*/\1/p' "$root/status.json")
 test "$addr" = "$TARIBOY_HTTP_ADDR"
 # Daemon status may be ready while Tasks is still starting.
 deadline=$(( $(date +%s) + 15 ))
-until timeout 2 "$home/.local/bin/ttasks" list --limit 1 --json >/dev/null 2>&1; do
-  test "$(date +%s)" -lt "$deadline" || { echo "installed ttasks could not read Tasks" >&2; exit 1; }
+until timeout 2 "$home/.local/bin/tariboy" tasks list --limit 1 --json >/dev/null 2>&1; do
+  test "$(date +%s)" -lt "$deadline" || { echo "installed tariboy tasks could not read Tasks" >&2; exit 1; }
   sleep 0.1
 done
 sock="$runtime/tariboyd.sock"

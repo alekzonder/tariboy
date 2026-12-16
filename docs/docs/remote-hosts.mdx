@@ -79,9 +79,8 @@ both prerequisites; non-bare images then prepend their agent bin directory,
 while bare images do not.
 
 After resolving `PATH`, the daemon appends `~/.local/bin` when it is missing,
-so agents find the managed `tariboy` link. The daemon prepends its
-runtime `bin` directory. While Tasks runs its `ttasks` link selects
-`<base-dir>/plugins/tasks/<version>/tariboy-tasks`.
+so agents find the managed `tariboy` link. The daemon provides `ttasks` and
+`tscripts` on each agent's PATH from the active Tasks and Scripts modules.
 
 ## Daemon host tools
 
@@ -94,14 +93,15 @@ start from, for the commands the daemon and its agents need:
 | `bash` | running iterations | system package manager |
 | `python3` | agent tool scripts | system package manager |
 | `git` | Stores and GitHub skill sources | system package manager |
-| `tariboy`, `ttasks`, `tmail`, `tscripts` | Tariboy commands inside agents | Tariboy CLI links in `~/.local/bin` |
+| `tariboy`, `tmail` | Tariboy commands inside agents | Tariboy CLI links in `~/.local/bin` |
+| `ttasks`, `tscripts` | Tasks and Scripts inside agents | Verified programs of the active modules |
 | `claude`, `codex`, `opencode` or `agent` | at least one agent harness | the harness vendor's installer |
 
 The response carries `state` (`ready` or `error`), `missing_tools` (name,
 purpose and install hint for each missing tool) and `message`, for example
 `missing required tools: tmux, git; install them on the daemon host`. The
-check only looks for an executable on `PATH`; it does not install anything,
-because install commands differ between systems. The `error` state blocks
+check verifies module programs separately from executables on `PATH`.
+It does not install anything. The `error` state blocks
 nothing: the API, tunnel and running agents keep working, and the state
 returns to `ready` on the next status read after you install the tool, without
 a daemon restart.
@@ -190,10 +190,10 @@ The archive holds fifteen programs (`tariboyd`, `tariboy`, `tariboy-tasks`,
 `tariboy-module-scripts`, `tariboy-module-assessments`, `tariboy-module-stores`,
 `tariboy-module-compose`, `tariboy-module-scheduler`, `tariboy-module-groups`, `tariboy-shim`, `tariboy-plugin-telegram` and
 the standalone [`tbox`](/docs/binaries/tbox)), a version marker, checksums
-and a copy of the installer. The seven `tariboy-module-*` executables live beside the
-daemon and have no link in `~/.local/bin`. The other eight programs,
-including the Telegram module, and
-the `ttasks`, `tmail` and `tscripts` aliases account for eleven links.
+and a copy of the installer. All eight modules and their clients live beside
+the daemon. The six links in `~/.local/bin` are `tariboyd`, `tariboy`,
+`tariboy-shim`, `tariboy-mail`, `tmail` and `tbox`. Use `tariboy tasks`
+from an operator shell.
 
 Desktop runs its own built-in `remote-install.sh`. Under `flock` or a
 `python3` file lock, the installer checks the staged release and any
@@ -211,8 +211,8 @@ recovery and skips the restart if it cannot verify and activate that release.
 
 Explicit rollback to a different release can restore a layout that predates
 a program. It requires the expected active version to match under the lock. For example,
-returning to a release without the Tasks client removes both `tariboy-tasks`
-and `ttasks` links. Rollback restores the program layout only. Never use an
+returning to a release without the mail client removes both `tariboy-mail`
+and `tmail` links. Rollback restores the program layout only. Never use an
 older release against migrated data. To return to a release without Scheduler,
 restore the matching pre-upgrade backup before starting the older daemon.
 
@@ -329,7 +329,7 @@ To uninstall remotely after confirming no work is active:
 ```bash
 ssh build-box 'set -eu
 managed_cli=
-for managed in tariboy:tariboy tariboyd:tariboyd tariboy-tasks:tariboy-tasks ttasks:tariboy-tasks tariboy-mail:tariboy-mail tmail:tariboy-mail tariboy-scripts:tariboy-scripts tscripts:tariboy-scripts tariboy-shim:tariboy-shim tariboy-plugin-telegram:tariboy-plugin-telegram tariboy-store:tariboy-store tbox:tbox; do
+for managed in tariboy:tariboy tariboyd:tariboyd tariboy-mail:tariboy-mail tmail:tariboy-mail tariboy-shim:tariboy-shim tariboy-store:tariboy-store tbox:tbox; do
   name=${managed%%:*}
   source=${managed#*:}
   link=$HOME/.local/bin/$name
@@ -348,7 +348,7 @@ for managed in tariboy:tariboy tariboyd:tariboyd tariboy-tasks:tariboy-tasks tta
 done
 test -n "$managed_cli"
 "$managed_cli" daemon stop || true
-for name in tariboy tariboyd tariboy-tasks ttasks tariboy-mail tmail tariboy-scripts tscripts tariboy-shim tariboy-plugin-telegram tariboy-store tbox; do
+for name in tariboy tariboyd tariboy-mail tmail tariboy-shim tariboy-store tbox; do
   link=$HOME/.local/bin/$name
   test ! -L "$link" || rm -- "$link"
 done

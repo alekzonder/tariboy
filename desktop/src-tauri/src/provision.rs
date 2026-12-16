@@ -1688,7 +1688,7 @@ mod tests {
         assert_eq!(activation.previous, "old");
         assert_eq!(
             fs::read_link(bin.join("ttasks")).unwrap(),
-            root.join("update/tariboy-tasks")
+            old.join("tariboy-tasks")
         );
         assert_eq!(
             fs::read_link(bin.join("tmail")).unwrap(),
@@ -1696,7 +1696,7 @@ mod tests {
         );
         assert_eq!(
             fs::read_link(bin.join("tscripts")).unwrap(),
-            root.join("update/tariboy-scripts")
+            old.join("tariboy-scripts")
         );
         for name in linked_binaries() {
             assert_eq!(
@@ -1782,17 +1782,14 @@ mod tests {
         write_release(&root.join(".stage-new"), "new", true);
 
         let tools = tempfile::tempdir().unwrap();
-        let counter = tools.path().join("mv-count");
-        // Move 18 backs up the shim, after both Tasks, both mail and both
-        // scripts links have switched.
+        let marker = tools.path().join("failed");
         crate::testbin::executable(
             tools.path(),
             "mv",
-            r#"count=0
-if test -f "$MV_TEST_COUNTER"; then count=$(cat "$MV_TEST_COUNTER"); fi
-count=$((count + 1))
-printf '%s' "$count" > "$MV_TEST_COUNTER"
-if test "$count" -eq 18; then exit 70; fi
+            r#"if test "$2" = "$HOME/.local/bin/tariboy-shim"; then
+  touch "$MV_TEST_MARKER"
+  exit 70
+fi
 exec /bin/mv "$@""#,
         );
         let path = format!(
@@ -1808,19 +1805,12 @@ exec /bin/mv "$@""#,
             .args(["new", ".stage-new"])
             .env("HOME", home.path())
             .env("PATH", path)
-            .env("MV_TEST_COUNTER", &counter)
+            .env("MV_TEST_MARKER", &marker)
             .status()
             .unwrap();
 
         assert!(!status.success());
-        assert!(
-            fs::read_to_string(&counter)
-                .unwrap()
-                .trim()
-                .parse::<u32>()
-                .unwrap()
-                >= 18
-        );
+        assert!(marker.exists());
         for name in linked_binaries() {
             assert_eq!(fs::read_link(bin.join(name)).unwrap(), old.join(name));
         }

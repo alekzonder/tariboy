@@ -65,13 +65,12 @@ them with **Option-Command-I** on macOS or choose **Inspect Element** from the
 WebView context menu.
 
 To expose the bundled local commands on your shell `PATH`, choose
-**Install/Update CLI** from the Tariboy menu-bar item. It updates eleven
-Tariboy command links under `~/.local/bin` and restarts the local daemon. The
-bundle contains fifteen programs. The daemon starts eight modules from the
-bundle. Tasks, Scripts, Assessments, Stores, Compose, Scheduler and Groups have no command
-links of their own. Telegram keeps its `tariboy-plugin-telegram` link. `ttasks`, `tmail` and
-`tscripts` are the aliases for `tariboy-tasks`, `tariboy-mail` and
-`tariboy-scripts`. Running agent shims continue. Their harnesses retry through
+**Install/Update CLI** from the Tariboy menu-bar item. It updates six
+Tariboy command links under `~/.local/bin` and restarts the local daemon.
+The bundle contains fifteen programs. The eight modules and their clients
+stay beside the daemon. Use `tariboy tasks` as an operator. Agents get
+`ttasks` and `tscripts` from the active Tasks and Scripts modules.
+Running agent shims continue. Their harnesses retry through
 the brief proxy outage.
 For a Tasks readiness check, run `tariboy tasks list --limit 1`. The
 daemon can report ready while Tasks is still starting. Check Assessments
