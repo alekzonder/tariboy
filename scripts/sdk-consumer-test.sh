@@ -54,7 +54,8 @@ if (m["protocol_version"], m["name"], m["exec"], m["api"]["commands"][0]["path"]
     sys.exit("unexpected echo manifest")
 '
 
-for name in counter mirror; do
+shopt -s nullglob
+for name in counter mirror greeter; do
   mkdir "$tmp/$name"
   cd "$tmp/$name"
   cp "$tmp/consumer"/go.{mod,sum} "$root/sdk/examples/$name/"*.{go,sql} .
