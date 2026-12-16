@@ -87,10 +87,10 @@ func TestInstallRollbackAfterStopAllDoesNotStartPlugin(t *testing.T) {
 func TestWaitGroupWaitsForRollbackRestart(t *testing.T) {
 	t.Parallel()
 	h, _, _ := newHost(t, nil)
-	previous := &runningPlugin{done: make(chan struct{})}
+	previous := make(chan struct{})
 	ran := make(chan struct{})
-	h.afterDrain(previous, func() { close(ran) })
-	close(previous.done)
+	h.afterDrain(previous, func(context.Context) { close(ran) })
+	close(previous)
 	h.wg.Wait()
 	select {
 	case <-ran:
@@ -337,5 +337,65 @@ func TestRestartExcludesConcurrentDisable(t *testing.T) {
 	}
 	if h.cfg.Tokens.Count() != 0 || isRunning(h, rec.Name) {
 		t.Fatal("disabled module retained a token or process")
+	}
+}
+
+func TestRollbackWaitsForDependentReservation(t *testing.T) {
+	for _, shutdown := range []bool{false, true} {
+		t.Run(fmt.Sprintf("shutdown=%t", shutdown), func(t *testing.T) {
+			runner := &blockingUpgradeRunner{stopEntered: make(chan struct{}), releaseStop: make(chan struct{})}
+			h, _, _ := newHost(t, runner)
+			t.Cleanup(h.StopAll)
+			drain := sync.OnceFunc(func() { close(runner.releaseStop) })
+			defer drain()
+			h.cfg.DrainAfter = func(time.Duration) <-chan time.Time { return time.After(0) }
+			if _, err := h.Install(dependencySource(t, "provider", "1.0.0", "{}")); err != nil {
+				t.Fatal(err)
+			}
+			if !testutil.WaitFor(time.Second, func() bool { return runner.count() == 1 }) {
+				t.Fatal("provider did not start")
+			}
+			if _, err := h.Install(dependencySource(t, "provider", "2.0.0", "{}")); err == nil || !strings.Contains(err.Error(), "did not drain") {
+				t.Fatalf("upgrade = %v", err)
+			}
+			m := Manifest{Name: "consumer", Version: "1"}
+			m.Requires.Modules = map[string]string{"provider": "*"}
+			release, err := h.reserveChange(m)
+			if err != nil {
+				t.Fatal(err)
+			}
+			unpin := sync.OnceFunc(release)
+			defer unpin()
+			h.mu.Lock()
+			previous := h.draining["provider"]
+			h.mu.Unlock()
+			drain()
+			select {
+			case <-previous.done:
+			case <-time.After(2 * time.Second):
+				t.Fatal("provider did not drain")
+			}
+			finished := make(chan struct{})
+			go func() { h.wg.Wait(); close(finished) }()
+			select {
+			case <-finished:
+				t.Error("rollback abandoned while provider was pinned")
+			case <-time.After(100 * time.Millisecond):
+			}
+			if shutdown {
+				stopped := make(chan struct{})
+				go func() { h.StopAll(); close(stopped) }()
+				select {
+				case <-stopped:
+				case <-time.After(2 * time.Second):
+					t.Fatal("shutdown blocked on dependent")
+				}
+				return
+			}
+			unpin()
+			if !testutil.WaitFor(2*time.Second, func() bool { return runner.count() >= 2 }) {
+				t.Fatal("provider was not restarted after release")
+			}
+		})
 	}
 }

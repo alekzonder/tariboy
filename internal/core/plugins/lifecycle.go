@@ -342,26 +342,39 @@ func (h *Host) declaringModules() (map[string]Manifest, error) {
 	return out, nil
 }
 
+type moduleChange struct {
+	dependencies []string
+	done         chan struct{}
+}
+
 // A change reserves the module and pins its transitive providers until
 // activation or rollback. Independent changes can proceed during a drain.
 func (h *Host) reserveChange(m Manifest) (func(), error) {
+	release, _, err := h.tryReserveChange(m)
+	return release, err
+}
+
+// Capture the conflicting reservation under graphMu so a waiter cannot miss its release.
+func (h *Host) tryReserveChange(m Manifest) (func(), <-chan struct{}, error) {
 	h.graphMu.Lock()
 	defer h.graphMu.Unlock()
 	order, err := h.changeOrder(m)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	for name, dependencies := range h.changes {
-		if slices.Contains(order, name) || slices.Contains(dependencies, m.Name) {
-			return nil, fmt.Errorf("module %s lifecycle change in progress", name)
+	for name, change := range h.changes {
+		if slices.Contains(order, name) || slices.Contains(change.dependencies, m.Name) {
+			return nil, change.done, fmt.Errorf("module %s lifecycle change in progress", name)
 		}
 	}
-	h.changes[m.Name] = order
+	done := make(chan struct{})
+	h.changes[m.Name] = moduleChange{dependencies: order, done: done}
 	return func() {
 		h.graphMu.Lock()
 		delete(h.changes, m.Name)
+		close(done)
 		h.graphMu.Unlock()
-	}, nil
+	}, nil, nil
 }
 
 func (h *Host) changeOrder(m Manifest) ([]string, error) {
