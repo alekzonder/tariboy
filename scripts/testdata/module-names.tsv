@@ -535,7 +535,7 @@ internal/composefile/file_agents.go	text	plugins	1	modules	7	edfcae0611693b42
 internal/composefile/file_queues.go	text	plugin	2	modules	7	251b3c3c7a6c7df8,ee210eb0072bf35a
 internal/core/agent/agent.go	text	Plugins	7	runtime	7	13e5aeb8ed02a5da,2fde21a6a84fc7e0,2fde21a6a84fc7e0,3a08b6bb8effeb74,be3b6d88db378fb1,c2f1d85bd3072ed3,e904f195c2d5cfd2
 internal/core/agent/agent.go	text	PromotePendingImageWithPlugins	2	runtime	7	3a08b6bb8effeb74,4cfb5a122d74060f
-internal/core/agent/agent.go	text	plugins	17	runtime	7	0a1368e5e3878d96,13e5aeb8ed02a5da,23f96093e36d0f54,4cef3274cb50a2e7,4cef3274cb50a2e7,4cfb5a122d74060f,4d60bfa6269ef9f5,4ecf7c36287488cb,77f83c0ea460643a,847cdca364ee99e2,c2f1d85bd3072ed3,cfc79975fb3237a6,da593787079e45df,da593787079e45df,df3fac100f460149,e904f195c2d5cfd2,f157f621c6563152
+internal/core/agent/agent.go	text	plugins	17	runtime	7	13e5aeb8ed02a5da,1998a6fe9073b09b,23f96093e36d0f54,4cef3274cb50a2e7,4cef3274cb50a2e7,4cfb5a122d74060f,4d60bfa6269ef9f5,4ecf7c36287488cb,77f83c0ea460643a,847cdca364ee99e2,c2f1d85bd3072ed3,cfc79975fb3237a6,da593787079e45df,da593787079e45df,df3fac100f460149,e904f195c2d5cfd2,f157f621c6563152
 internal/core/agent/agent_test.go	text	Plugins	3	runtime	7	1ce4ac1c0d5dafbc,41c1e827d6de60a3,854bcb644eec6f39
 internal/core/agent/agent_test.go	text	PromotePendingImageWithPlugins	1	runtime	7	92300d85656d6184
 internal/core/agentapi/agentapi.go	text	CurrentPlugins	4	runtime	7	25a0d42bd16d0fdb,2f230b897bc892f8,5e37486c7582de8c,755e66d12e59dc44

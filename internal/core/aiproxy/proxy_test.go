@@ -261,11 +261,17 @@ func TestProxyGroupSnapshotLookupFailureRecordsUngroupedWithBoundedWarning(t *te
 	var rows []AIRequest
 	lookups := 0
 	s := newStore(t)
+	var audit string
 	longError := strings.Repeat("x", 1024) + "unbounded-tail"
 	p := New(Config{
 		Tokens: NewTokenRegistry(nil), Pricing: &Pricing{table: DefaultPricing()}, Store: s, Budget: NewBudgetCache(s, s.clock),
 		AgentsDir: agentsDir, Ingest: func(row AIRequest) { rows = append(rows, row) },
 		Log: slog.New(slog.NewTextHandler(&logs, nil)),
+		Audit: func(_, kind, data string) {
+			if kind == "budget_block" {
+				audit = data
+			}
+		},
 		GroupSnapshot: func(context.Context, string) (*RequestGroup, error) {
 			lookups++
 			return nil, errors.New(longError)
@@ -294,9 +300,11 @@ func TestProxyGroupSnapshotLookupFailureRecordsUngroupedWithBoundedWarning(t *te
 	if got := logs.String(); !strings.Contains(got, "group snapshot") || strings.Contains(got, "unbounded-tail") || len(got) > 700 {
 		t.Fatalf("group lookup warning was missing or unbounded: len=%d log=%q", len(got), got)
 	}
-	// A new hard limit must take effect even before the first cache refresh.
-	if err := s.SetBudget(Budget{Scope: "group:alpha", Mode: "block", LimitUSD: 1}); err != nil {
-		t.Fatal(err)
+	// Hard limits must take effect even before the first cache refresh.
+	for _, scope := range []string{"group:alpha", "group:beta"} {
+		if err := s.SetBudget(Budget{Scope: scope, Mode: "block", LimitUSD: 1}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	rr = httptest.NewRecorder()
 	req = httptest.NewRequest("POST", "/_tariboy/"+tok+"/v1/messages", strings.NewReader(`{"model":"claude-opus-4-8"}`))
@@ -304,6 +312,9 @@ func TestProxyGroupSnapshotLookupFailureRecordsUngroupedWithBoundedWarning(t *te
 	p.ServeHTTP(rr, req)
 	if rr.Code != 429 || !strings.Contains(rr.Body.String(), "group budget check unavailable") || len(rows) != 2 || rows[1].Status != "budget_block" || lookups != 2 {
 		t.Fatalf("group outage: %d %s rows=%+v lookups=%d", rr.Code, rr.Body, rows, lookups)
+	}
+	if audit != `{"scope":"group:*"}` {
+		t.Fatalf("group outage audit = %s", audit)
 	}
 }
 

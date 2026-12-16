@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/core/mail"
+	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/workflowimage"
 	"github.com/alekzonder/tariboy/internal/workflowproto/workflowfile"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -220,10 +221,16 @@ func tasksMentioning(t *testing.T, svc *Service, queue, text string) []Task {
 // empty.
 func seedAgent(t *testing.T, svc *Service, name, group string) {
 	t.Helper()
-	if _, err := coreOf(svc).DB.Exec(`INSERT INTO agents(name, image_ref, image_digest, "group") VALUES (?, 'basic:latest', 'digest', ?)`,
-		name, group); err != nil {
+	if _, err := coreOf(svc).DB.Exec(`INSERT INTO agents(name, image_ref, image_digest) VALUES (?, 'basic:latest', 'digest')`, name); err != nil {
 		t.Fatal(err)
 	}
+	if group != "" {
+		setMembership(svc, name, group)
+	}
+}
+
+func setMembership(svc *Service, name, group string) {
+	svc.core.agentSource.(storetest.DBAgentSource).Membership[name] = group
 }
 
 // enableAgents makes every agent enabled with its Goal on, as the registry

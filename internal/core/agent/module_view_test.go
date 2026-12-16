@@ -9,7 +9,7 @@ import (
 func TestAgentViewIncludesGoalProjection(t *testing.T) {
 	t.Parallel()
 	a := Agent{
-		Name: "alice", Enabled: true, Group: "team", ImageRef: "basic:1",
+		Name: "alice", Enabled: true, ImageRef: "basic:1",
 		GoalEnabled: true, GoalWaitCustomerTimeoutS: 123, GoalDeliveryCooldownS: 45,
 		CurrentGoalTaskKey: "TASK-a1", LastGoalDeliveryAt: "2026-12-11T10:00:00.000000000Z",
 	}
@@ -53,7 +53,7 @@ func TestAgentViewInvalidIdentityFailsEntireList(t *testing.T) {
 	t.Parallel()
 	s, st, _ := eventStore(t)
 	for _, name := range []string{"alice", "bob"} {
-		if err := s.Create(Agent{Name: name, Group: "team"}); err != nil {
+		if err := s.Create(Agent{Name: name}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -67,16 +67,13 @@ func TestAgentViewInvalidIdentityFailsEntireList(t *testing.T) {
 		if got, err := s.List(); err == nil || got != nil {
 			t.Errorf("List with invalid incarnation %q = %d rows, %v", id, len(got), err)
 		}
-		if got, err := s.ListByGroup("team"); err == nil || got != nil {
-			t.Errorf("ListByGroup with invalid incarnation %q = %d rows, %v", id, len(got), err)
-		}
 	}
 }
 
 func TestAgentViewDuringReplacement(t *testing.T) {
 	t.Parallel()
 	s, st, _ := eventStore(t)
-	if err := s.Create(Agent{Name: "alice", ImageRef: "old", Group: "team"}); err != nil {
+	if err := s.Create(Agent{Name: "alice", ImageRef: "old"}); err != nil {
 		t.Fatal(err)
 	}
 	first := readIdentity(t, st, "alice")
@@ -109,7 +106,7 @@ func TestAgentViewDuringReplacement(t *testing.T) {
 	}
 	defer tx.Rollback()
 	if _, err := tx.Exec(`DELETE FROM agents WHERE name='alice';
-		INSERT INTO agents(name, image_ref, "group") VALUES ('alice', 'new', 'team')`); err != nil {
+		INSERT INTO agents(name, image_ref) VALUES ('alice', 'new')`); err != nil {
 		t.Fatal(err)
 	}
 	checkReads("old", first)
@@ -121,11 +118,4 @@ func TestAgentViewDuringReplacement(t *testing.T) {
 		t.Fatalf("replacement identity = %+v, previous = %+v", next, first)
 	}
 	checkReads("new", next)
-	members, err := s.ListByGroup("team")
-	if err != nil || len(members) != 1 {
-		t.Fatalf("ListByGroup = %+v, %v", members, err)
-	}
-	if view := members[0].ModuleView(); view.Incarnation != next.id || view.EventAfter != next.after {
-		t.Fatalf("ListByGroup = %+v, want %+v", view, next)
-	}
 }

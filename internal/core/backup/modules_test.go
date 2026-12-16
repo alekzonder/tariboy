@@ -419,3 +419,29 @@ func TestGoalArchivePrivateTables(t *testing.T) {
 		}
 	}
 }
+
+func TestGroupMembershipOnlyInModuleSection(t *testing.T) {
+	t.Parallel()
+	src, dir := seed(t)
+	meta, files := builtMeta(t, src, dir)
+	row := meta.Tables["agents"][0]
+	if _, ok := row["group"]; ok {
+		t.Error("core exported group membership")
+	}
+	row["group"] = "obsolete"
+	section := json.RawMessage(`{"group":"crew"}`)
+	meta.Modules = map[string]json.RawMessage{"groups": section}
+	dst := storetest.Open(t)
+	mods := &fakeModules{available: map[string]bool{"groups": true}}
+	_, err := Restore(bytes.NewReader(archiveWithFiles(t, meta, files)), dst, t.TempDir(), RestoreOptions{NewName: "clone", Modules: mods})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if countRows(t, dst, `SELECT COUNT(*) FROM agents WHERE name='clone' AND "group"=''`) != 1 {
+		t.Error("core restored obsolete membership")
+	}
+	req := mods.imports["groups"]
+	if req.Agent != "clone" || req.Incarnation == "" || !bytes.Equal(compactJSON(t, req.Data), section) {
+		t.Fatalf("group import = %+v", req)
+	}
+}

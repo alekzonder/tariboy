@@ -312,14 +312,14 @@ func TestFollowRechecksTagAndIdempotency(t *testing.T) {
 func TestFollowRechecksParentAccess(t *testing.T) {
 	t.Parallel()
 	svc, actor := workflowFixture(t)
-	setAgent(t, svc, "dev-1", `"group" = 'team'`)
+	setMembership(svc, "dev-1", "team")
 	parent, err := svc.CreateTask(t.Context(), actor, CreateTaskInput{Queue: "DEV", Title: "parent", Group: "team"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	moveFlowTag(t, svc, actor)
 	probeGlobalEnv(t, svc, 1, func() ([]string, error) {
-		setAgent(t, svc, "dev-1", `"group" = ''`)
+		setMembership(svc, "dev-1", "")
 		return nil, nil
 	})
 	_, err = svc.CreateTask(t.Context(), AgentActor("dev-1"), CreateTaskInput{ParentKey: parent.Key, Title: "child"})

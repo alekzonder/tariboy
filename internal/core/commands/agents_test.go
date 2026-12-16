@@ -23,6 +23,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/groupproto"
 	"github.com/alekzonder/tariboy/internal/testutil"
+	"github.com/alekzonder/tariboy/internal/testutil/groupstest"
 	"github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -897,7 +898,15 @@ func TestAgentGroupProjections(t *testing.T) {
 			t.Errorf("preview = %q, want %q: %v", preview, want, err)
 		}
 	}
-	c.GroupServices = testutil.GroupSnapshot(groupproto.Group{Name: "team", Members: []groupproto.Member{{Name: a.Name, Incarnation: a.ModuleView().Incarnation}}})
+	c.GroupServices = groupstest.Start(t, as, t.TempDir())
+	if _, err := c.GroupServices.Assign(t.Context(), "team", groupproto.Member{Name: a.Name, Incarnation: a.ModuleView().Incarnation}); err != nil {
+		t.Fatal(err)
+	}
+	check("team")
+	a.Model = "opus"
+	if err := as.Update(a); err != nil {
+		t.Fatal(err)
+	}
 	check("team")
 	c.GroupServices = groupproto.Services{}
 	check("")

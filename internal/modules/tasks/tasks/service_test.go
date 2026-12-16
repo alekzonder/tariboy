@@ -25,7 +25,7 @@ func newTestServiceAt(t testing.TB, customer string, clock func() time.Time) *Se
 	core := storetest.Open(t)
 	svc := NewService(private.DB, customer, clock)
 	svc.SetReader(private.Reader())
-	svc.SetAgentSource(dbAgentSource{db: core.Reader()})
+	svc.SetAgentSource(storetest.DBAgentSource{DB: core.Reader(), Membership: make(map[string]string)})
 	withLedger(t, svc, core)
 	withMailRoom(svc)
 	return svc

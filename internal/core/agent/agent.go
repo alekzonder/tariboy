@@ -96,7 +96,6 @@ type Agent struct {
 	Plugins          []string
 	MessagesBatch    int
 	MessagesMaxQueue int
-	Group            string
 	// StatusMessage is the agent-authored "what I'm doing now" line, written via
 	// Store.SetStatus (daemon is the single writer, like ErrorReason). Distinct
 	// from the computed live state. StatusUpdated is its stored-format timestamp.
@@ -426,14 +425,14 @@ func (s *Store) Create(a Agent) error {
 	_, err = tx.Exec(`INSERT INTO agents
 		(name, image_ref, image_digest, error_reason, cwd, harness_type, model, effort,
 		 interactive, enabled, interval_s, timeout_s, hard_timeout_s,
-		 on_timeout, on_error, user_prompt, env, plugins, messages_batch, messages_max_queue, "group", alias, notes, color,
+		 on_timeout, on_error, user_prompt, env, plugins, messages_batch, messages_max_queue, alias, notes, color,
 			 max_idle_iterations, goal_enabled, goal_wait_customer_timeout_s, goal_delivery_cooldown_s, ai_stall_timeout_s, current_goal_task_key,
 			 mail_instant_senders)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'',?)`,
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'',?)`,
 		a.Name, a.ImageRef, a.ImageDigest, a.ErrorReason, a.Cwd, a.HarnessType, a.Model, a.Effort,
 		b2i(a.Interactive), b2i(a.Enabled), a.IntervalS, a.TimeoutS, a.HardTimeoutS,
 		a.OnTimeout, a.OnError, a.UserPrompt, string(env), string(plugins),
-		a.MessagesBatch, a.MessagesMaxQueue, a.Group, a.Alias, a.Notes, a.Color, a.MaxIdleIterations,
+		a.MessagesBatch, a.MessagesMaxQueue, a.Alias, a.Notes, a.Color, a.MaxIdleIterations,
 		b2i(a.GoalEnabled), a.GoalWaitCustomerTimeoutS, a.GoalDeliveryCooldownS, a.AIStallTimeoutS,
 		instantSendersValue(a.MailInstantSenders))
 	if err != nil {
@@ -642,7 +641,7 @@ func (a Agent) ModuleView() modproto.AgentView {
 
 // SetError halts an agent's loop with a reason: a non-empty error_reason keeps
 // the engine from launching iterations until Start clears it. error_reason is owned solely by
-// SetError/ClearError (Update never touches it, mirroring SetGroup).
+// SetError/ClearError (Update never touches it).
 func (s *Store) SetError(name, reason string) error {
 	res, err := s.db.Exec(`UPDATE agents SET error_reason=? WHERE name=?`, reason, name)
 	if err != nil {
@@ -696,7 +695,7 @@ func (s *Store) StartResetIdle(name string) error {
 
 // SetStatus records the agent-authored status message ("what I'm doing now") and
 // its update timestamp in one statement. status_message/status_updated are owned
-// solely by SetStatus (Update never touches them, mirroring SetError/SetGroup),
+// solely by SetStatus (Update never touches them, mirroring SetError),
 // so an agent's status line survives an unrelated config Update.
 func (s *Store) SetStatus(name, message, updated string) error {
 	res, err := s.db.Exec(`UPDATE agents SET status_message=?, status_updated=? WHERE name=?`,
@@ -708,7 +707,7 @@ func (s *Store) SetStatus(name, message, updated string) error {
 }
 
 // SetAlias sets (or clears with "") an agent's display alias. Owned solely by
-// this setter — Update never touches alias, mirroring SetGroup/SetStatus.
+// this setter — Update never touches alias, mirroring SetStatus.
 func (s *Store) SetAlias(name, alias string) error {
 	res, err := s.db.Exec(`UPDATE agents SET alias=? WHERE name=?`, alias, name)
 	if err != nil {
@@ -742,7 +741,7 @@ func (s *Store) SetColor(name, color string) error {
 const selectAgentsSQL = `SELECT a.name, a.image_ref, a.image_digest, a.created_at, a.error_reason, a.cwd,
 		a.harness_type, a.model, a.effort, a.interactive, a.enabled, a.interval_s, a.timeout_s,
 		a.hard_timeout_s, a.on_timeout, a.on_error, a.user_prompt, a.env, a.plugins,
-		a.messages_batch, a.messages_max_queue, a."group", a.status_message, a.status_updated,
+		a.messages_batch, a.messages_max_queue, a.status_message, a.status_updated,
 		a.alias, a.notes, a.color, a.max_idle_iterations, a.goal_enabled, a.goal_wait_customer_timeout_s,
 		a.goal_delivery_cooldown_s, a.ai_stall_timeout_s, a.last_goal_delivery_at, a.current_goal_task_key,
 		a.goal_config_revision, a.mail_instant_senders, i.incarnation, i.event_after
@@ -919,35 +918,6 @@ func (s *Store) Exists(name string) (bool, error) {
 	var n int
 	err := s.db.QueryRow(`SELECT COUNT(*) FROM agents WHERE name=?`, name).Scan(&n)
 	return n > 0, err
-}
-
-// SetGroup sets (or clears, with "") an agent's group membership. It is the
-// only writer of the agents."group" column besides Create, so env-only Update
-// calls during reconcile never clobber membership.
-func (s *Store) SetGroup(name, group string) error {
-	res, err := s.db.Exec(`UPDATE agents SET "group"=? WHERE name=?`, group, name)
-	if err != nil {
-		return err
-	}
-	return affected(res)
-}
-
-// ListByGroup returns the members of a group, ordered by name.
-func (s *Store) ListByGroup(group string) ([]Agent, error) {
-	rows, err := s.db.Query(selectAgentsSQL+` WHERE a."group"=? ORDER BY a.name`, group)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Agent
-	for rows.Next() {
-		a, err := scanAgent(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
 }
 
 func (s *Store) NextIterationID(agentName string, now time.Time) (string, error) {
@@ -1458,7 +1428,7 @@ func scanAgent(row scanner) (Agent, error) {
 	err := row.Scan(&a.Name, &a.ImageRef, &a.ImageDigest, &a.CreatedAt, &a.ErrorReason, &a.Cwd,
 		&a.HarnessType, &a.Model, &a.Effort, &interactive, &enabled, &a.IntervalS,
 		&a.TimeoutS, &a.HardTimeoutS, &a.OnTimeout, &a.OnError, &a.UserPrompt, &env, &plugins,
-		&a.MessagesBatch, &a.MessagesMaxQueue, &a.Group, &a.StatusMessage, &a.StatusUpdated, &a.Alias, &a.Notes, &a.Color,
+		&a.MessagesBatch, &a.MessagesMaxQueue, &a.StatusMessage, &a.StatusUpdated, &a.Alias, &a.Notes, &a.Color,
 		&a.MaxIdleIterations, &goalEnabled, &a.GoalWaitCustomerTimeoutS, &a.GoalDeliveryCooldownS, &a.AIStallTimeoutS, &a.LastGoalDeliveryAt, &a.CurrentGoalTaskKey,
 		&a.GoalConfigRevision, &instantSenders, &a.incarnation, &a.eventAfter)
 	if errors.Is(err, sql.ErrNoRows) {

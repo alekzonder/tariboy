@@ -103,6 +103,7 @@ func restoreWith(r io.Reader, s *store.Store, agentsDir string, opts RestoreOpti
 	if rows := meta.Tables["agents"]; len(rows) != 1 || rows[0]["name"] != target.oldName {
 		return Restored{}, errors.New("restore: expected one agent matching the archive manifest")
 	}
+	delete(meta.Tables["agents"][0], "group") // Only the Groups section can restore membership.
 	legacy := legacyRows(specs, meta.Tables)
 	if err := splitCalendar(s.DB, meta, legacy); err != nil {
 		return Restored{}, err
@@ -626,7 +627,7 @@ func liveColumns(tx interface {
 // names captured from the dump and checked against the live schema by the
 // caller, so it survives added columns — they take their SQL defaults).
 // Columns are sorted for deterministic statements and quoted so a reserved
-// word (e.g. agents."group") is never emitted bare. A registered time column is
+// word is never emitted bare. A registered time column is
 // written in store.TimeLayout, so an older backup restores canonical values; a
 // value that is not a time is kept as it is.
 func insertRow(tx *sql.Tx, table string, row map[string]any) error {

@@ -172,7 +172,7 @@ func TestGroupVisibilityTracksCurrentMembership(t *testing.T) {
 	if _, ok := taskKeys(page.Tasks)[task.Key]; !ok {
 		t.Fatalf("group member does not see %s", task.Key)
 	}
-	setAgent(t, svc, "worker", `"group" = ''`)
+	setMembership(svc, "worker", "")
 	page, err = svc.ListTasks(ctx, AgentActor("worker"), ListFilter{})
 	if err != nil {
 		t.Fatal(err)

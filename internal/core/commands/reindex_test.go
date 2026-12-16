@@ -6,18 +6,21 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
 	"github.com/alekzonder/tariboy/internal/core/aiproxy"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
+	"github.com/alekzonder/tariboy/internal/groupproto"
+	"github.com/alekzonder/tariboy/internal/testutil"
 )
 
 func TestReindexPreservesGroupSnapshotAndLeavesLegacyRowsUngrouped(t *testing.T) {
 	t.Parallel()
 	base := t.TempDir()
 	st := storetest.OpenAt(t, filepath.Join(base, "tariboyd.db"))
-	if _, err := st.DB.Exec(`INSERT INTO agents(name, image_ref, "group") VALUES ('alice', 'basic:latest', 'beta')`); err != nil {
+	if _, err := st.DB.Exec(`INSERT INTO agents(name, image_ref) VALUES ('alice', 'basic:latest')`); err != nil {
 		t.Fatal(err)
 	}
 
@@ -40,7 +43,12 @@ func TestReindexPreservesGroupSnapshotAndLeavesLegacyRowsUngrouped(t *testing.T)
 		t.Fatal(err)
 	}
 
-	if _, err := registry.Call(&dispatch.Ctx{Store: st, BaseDir: base}, context.Background(), daemonReindex(), nil); err != nil {
+	alice, err := agent.NewStore(st).Get("alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	groups := testutil.GroupSnapshot(groupproto.Group{Name: "beta", Members: []groupproto.Member{{Name: alice.Name, Incarnation: alice.ModuleView().Incarnation}}})
+	if _, err := registry.Call(&dispatch.Ctx{Store: st, BaseDir: base, GroupServices: groups}, context.Background(), daemonReindex(), nil); err != nil {
 		t.Fatal(err)
 	}
 
