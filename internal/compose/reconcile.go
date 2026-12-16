@@ -132,6 +132,8 @@ var buildPhases = map[string]bool{"stores": true, "workflows": true, "images": t
 // build verb, and prints their report. These phases come first, so the
 // dependencies of their actions stay in the cut plan.
 func (r *Runner) Build(f File) error {
+	// Build never applies group actions. Omit them from this copy before reading live state.
+	f.Groups = nil
 	plan, err := r.Plan(f)
 	if err != nil {
 		return err

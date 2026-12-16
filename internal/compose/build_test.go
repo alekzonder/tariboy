@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/alekzonder/tariboy/internal/core/client"
 )
 
 // The build verb applies only the stores, workflows and images phases: it
@@ -44,6 +46,7 @@ func TestBuildPublishesDeclaredImagesThroughDaemon(t *testing.T) {
 	}
 
 	fc := newFake()
+	fc.fail = map[string]error{"GET /api/groups": &client.APIError{Code: "module_unavailable"}}
 	r := NewRunner(fc, workdir, io.Discard)
 	f, err := Parse([]byte(goodYAML))
 	if err != nil {
@@ -53,6 +56,9 @@ func TestBuildPublishesDeclaredImagesThroughDaemon(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 
+	if countCalls(fc, "GET /api/groups") != 0 {
+		t.Fatalf("build queried Groups: %v", fc.calls)
+	}
 	if countCalls(fc, "POST /api/images/build") != 1 {
 		t.Fatalf("build did not publish through daemon: %v", fc.calls)
 	}
