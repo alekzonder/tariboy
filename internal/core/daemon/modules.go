@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/agentapi"
 	"github.com/alekzonder/tariboy/internal/core/ailimits"
 	"github.com/alekzonder/tariboy/internal/core/aiproxy"
@@ -94,8 +95,7 @@ func newModuleAPI(ctx context.Context, c *coreParts, pl *pluginParts, mods *modu
 	if callbacks != nil {
 		cfg.AutomaticIteration = callbacks.manager.AutomaticIteration
 		cfg.StoreCallbacks = callbacks
-		cfg.TeamCallbacks = commands.TeamCallbacks{Ctx: callbacks.cctx}
-		cfg.SetupCallbacks = &moduleSetupCallbacks{host: callbacks.setup}
+		cfg.Private = bundled.PrivateHandlers{Team: commands.TeamCallbacks{Ctx: callbacks.cctx}, Setup: &moduleSetupCallbacks{host: callbacks.setup}}
 		cfg.TelegramCommand = callbacks.telegramCommand(mods.gateway)
 	}
 	if artifacts != nil {

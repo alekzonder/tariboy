@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/api"
@@ -35,9 +34,10 @@ func (a *API) guardPrivate(rt route) http.HandlerFunc {
 		timeout, what, bad = operationIOTimeout, "Telegram command", badTelegramCommand
 	case modproto.PermStoresCallbacks:
 		timeout, what, bad = operationIOTimeout, "Store callback", badStoreCallback
-	case modproto.PermComposeCallbacks:
-		owner = "Compose"
-		timeout, what, bad = operationIOTimeout, "Compose callback", badComposeCallback
+	}
+	if op := rt.private; op != nil {
+		owner, timeout, what = op.Owner, operationIOTimeout, op.Label
+		bad = func(w http.ResponseWriter) { badPrivateRequest(w, op.Label) }
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		// Even an early refusal can cause net/http to drain a request body.
@@ -85,11 +85,8 @@ func (a *API) callbackAvailable(r *http.Request, id plugins.Identity, rt route) 
 	if rt.permission == modproto.PermTelegramCallbacks {
 		return a.cfg.TelegramCommand != nil && !a.stopping(r)
 	}
-	if rt.permission == modproto.PermComposeCallbacks {
-		if strings.HasPrefix(rt.path, "compose/team/") {
-			return a.cfg.TeamCallbacks != nil && !a.stopping(r)
-		}
-		return a.cfg.SetupCallbacks != nil && !a.stopping(r)
+	if rt.private != nil {
+		return rt.private.Available(a.cfg.Private) && !a.stopping(r)
 	}
 	if rt.permission == modproto.PermImagesPortable {
 		return a.cfg.ImageArtifacts != nil && !a.stopping(r)
