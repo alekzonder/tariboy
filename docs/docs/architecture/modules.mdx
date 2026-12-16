@@ -22,8 +22,8 @@ operator runs modules.
 
 | Term | Meaning |
 | --- | --- |
-| Core | The daemon without modules: agents, iterations, the AI proxy, mail, schedules, published images, groups, backup and maintenance, and the module host itself. |
-| Core module | A module shipped beside `tariboyd` and installed and enabled by default. `scripts` runs agent scripts. `tasks` runs Native Tasks, Goal and workflows. `assessments` stores assessments and computes metrics. `stores` manages sources, automatic builds, image transfers and `image-creator`. `compose` handles teams and first-run setup. `telegram` connects forum topics and agent mail. The core can run independently of all six. |
+| Core | The daemon without modules: agents, iterations, the AI proxy, mail and its deadlines, published images, groups, backup and maintenance, and the module host itself. |
+| Core module | A module shipped beside `tariboyd` and installed and enabled by default. `scripts` runs agent scripts. `tasks` runs Native Tasks, Goal and workflows. `assessments` stores assessments and computes metrics. `stores` manages sources, automatic builds, image transfers and `image-creator`. `compose` handles teams and first-run setup. `scheduler` manages scheduled mail and calendar-based iterations. `telegram` connects forum topics and agent mail. The core can run independently of all seven. |
 | External module | Any other module. The operator installs it from a directory. It speaks the same protocol, but it is not installed automatically and it cannot hold the permissions reserved for core modules. |
 
 A module declares `protocol_version: 2`.
@@ -49,7 +49,7 @@ flowchart LR
   The module listens on it and serves `/health`, its commands, its routes and
   its hooks and services.
 - The module calls the core under `/api/module/v1/` with the token it got at
-  start. Most modules use the daemon socket. Tasks, Assessments, Stores, Compose and Telegram share a
+  start. Most modules use the daemon socket. Tasks, Assessments, Stores, Compose, Scheduler and Telegram share a
   [private Unix socket](#tasks-startup) for these calls.
 - The module process runs under the same account as the daemon.
 
@@ -68,13 +68,13 @@ same transaction as the change it describes, and the module applies it later.
 
 ### Go package boundary
 
-The daemon implementation lives in `internal/core`. The six shipped module
+The daemon implementation lives in `internal/core`. The seven shipped module
 executables use the module protocol and cannot link any core package.
 Within the repository, `cmd/tariboyd` and the packages in `internal/core`
 can depend on core, the shared image engine, `sdk/apischema`, `sdk/migrate`,
 `sdk/protocol` and the following shared packages under `internal/`.
 
-- `scriptproto`, `storeproto`, `taskproto` and `telegramproto`
+- `schedulerproto`, `scriptproto`, `storeproto`, `taskproto` and `telegramproto`
 - `imagecontract`, `imagefile`, `imageref`, `portablearchive`, `rolefile` and `workflowproto/workflowfile`
 - `recurrence`, `refstore`, `safefs`, `tidy` and `version`
 
@@ -103,8 +103,9 @@ from the repository to `sdk/protocol`, `sdk/modkit`,
 `internal/workflowproto/workflowarchive`, `sdk/apischema`, `sdk/migrate`,
 `internal/version` and other packages under `internal/modules/`. The guard
 keeps the implementations under `internal/modules/tasks`,
-`internal/modules/stores` and `internal/modules/compose` private to their respective modules. Among modules
-and the SDK, only Stores can import the catalog in `internal/stores`
+`internal/modules/stores`, `internal/modules/compose` and `internal/modules/scheduler`
+private to their respective modules. Among modules and the SDK, only Scheduler
+can import `internal/schedulerproto` and `internal/recurrence`. Only Stores can import the catalog in `internal/stores`
 and the archive service in `internal/imageportable`. Only Compose may use
 `internal/composefile`, `internal/imageref`, `internal/teamportable` and the
 YAML library.
@@ -350,9 +351,9 @@ session and process group:
 | --- | --- |
 | Working directory | `<base-dir>/plugins/<name>/workdir/` |
 | `TARIBOY_MODULE_NAME` | The installed name |
-| `TARIBOY_MODULE_SOCKET` | `<base-dir>/plugins/<name>/plugin.sock` by default. Tasks, Assessments, Stores, Compose and Telegram use `<runtime-dir>/modules/<name>.sock` to keep the socket path short |
+| `TARIBOY_MODULE_SOCKET` | `<base-dir>/plugins/<name>/plugin.sock` by default. Tasks, Assessments, Stores, Compose, Scheduler and Telegram use `<runtime-dir>/modules/<name>.sock` to keep the socket path short |
 | `TARIBOY_MODULE_WORKDIR` | The working directory |
-| `TARIBOY_DAEMON_SOCKET` | The Unix socket for the module API. Tasks, Assessments, Stores, Compose and Telegram use the private listener |
+| `TARIBOY_DAEMON_SOCKET` | The Unix socket for the module API. Tasks, Assessments, Stores, Compose, Scheduler and Telegram use the private listener |
 | `TARIBOY_STORES_PLUGINS_DIR` | Absolute installed plugins directory for prompt assembly, supplied only to the verified Stores process |
 | `TARIBOY_MODULE_TOKEN` | The module token, new for every start |
 | Other variables | The daemon's environment without `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` |
@@ -678,7 +679,7 @@ private schema under the SDK lock. On restart it reopens the database
 of this installation. It never resets an unreadable or mismatched file.
 
 The core serves its module API on a private Unix socket for Tasks,
-Assessments, Stores, Compose and Telegram even with a custom Unix or TCP-only operator listener. Tasks uses one
+Assessments, Stores, Compose, Scheduler and Telegram even with a custom Unix or TCP-only operator listener. Tasks uses one
 authenticated client for registry reads, workflow tag resolution, orphan
 wait cleanup, mail, budgets and other callbacks. It opens the workflow
 image store once for commands, archives, iteration preparation and scripts.
@@ -2792,7 +2793,7 @@ At each start, unless modules are off, the daemon:
 
 The host selects [Tasks](#supervised-tasks-startup),
 [Assessments](#the-assessments-module), [Stores](#the-stores-module),
-[Compose](#the-compose-module) and [Telegram](#telegram-commands) before
+[Compose](#the-compose-module), Scheduler and [Telegram](#telegram-commands) before
 agent reattachment and excludes their names and files from ordinary discovery. A bundled
 install changes nothing when the active version already holds the same
 manifest, executable and agent programs, byte for byte, as the files
@@ -2801,7 +2802,7 @@ as the first life of that daemon; the version it replaces does not start.
 Different files under a version that is already installed are refused,
 because an installed version directory never changes: the daemon logs
 `already exists with different bytes`, and the installed version normally
-starts. Tasks, Assessments, Stores, Compose and Telegram each refuse to launch if their installed
+starts. Tasks, Assessments, Stores, Compose, Scheduler and Telegram each refuse to launch if their installed
 files differ from their siblings. A name with a tombstone is skipped. A disabled
 record stays disabled across daemon starts, including Telegram. The new
 files are installed but nothing starts. A core module whose capability an operator-installed plugin
@@ -2811,7 +2812,7 @@ core module that requires another core module is installed once that one is.
 **Running a rebuilt core module of the same version.** A developer who
 rebuilds a core module, for example `tariboy-module-scripts`, without
 changing the version gets `already exists with different bytes` at the next
-start, and the old build normally keeps running. Tasks, Assessments, Stores, Compose and Telegram
+start, and the old build normally keeps running. Tasks, Assessments, Stores, Compose, Scheduler and Telegram
 stay unavailable on a mismatch. Test a rebuild in a fresh, isolated
 installation.
 To run a new Scripts build on an isolated development daemon (never on the

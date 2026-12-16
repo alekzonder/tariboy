@@ -142,8 +142,9 @@ keys, `known_hosts`, and organization authentication. Tariboy never adds
 
 Prepare an empty data directory before the first start with the separate
 Tasks, Assessments, Stores and Compose processes.
-Preserve that installation for restarts. The installer manages programs
-and links. It does not convert an older data directory.
+Preserve that installation for restarts and back it up before upgrading to
+Scheduler. The installer manages programs and links. The daemon prepares the
+existing schedules for Scheduler on first start.
 
 **Update Tariboy** on a Linux host whose CLI supports `tariboy update
 --cleanup` runs on the server: Desktop runs
@@ -184,12 +185,12 @@ fails, the step **Download release** fails with the URL in the message.
 Desktop removes the staging directory, and the active release on the host
 does not change. Desktop does not fall back to an upload.
 
-The archive holds thirteen programs (`tariboyd`, `tariboy`, `tariboy-tasks`,
+The archive holds fourteen programs (`tariboyd`, `tariboy`, `tariboy-tasks`,
 `tariboy-module-tasks`, `tariboy-mail`, `tariboy-scripts`,
 `tariboy-module-scripts`, `tariboy-module-assessments`, `tariboy-module-stores`,
-`tariboy-module-compose`, `tariboy-shim`, `tariboy-plugin-telegram` and
+`tariboy-module-compose`, `tariboy-module-scheduler`, `tariboy-shim`, `tariboy-plugin-telegram` and
 the standalone [`tbox`](/docs/binaries/tbox)), a version marker, checksums
-and a copy of the installer. The five `tariboy-module-*` executables live beside the
+and a copy of the installer. The six `tariboy-module-*` executables live beside the
 daemon and have no link in `~/.local/bin`. The other eight programs,
 including the Telegram module, and
 the `ttasks`, `tmail` and `tscripts` aliases account for eleven links.
@@ -207,7 +208,8 @@ to a different release can restore a layout that predates a program. It
 requires the expected active version to match under the lock. For example,
 returning to a release without the Tasks client removes both `tariboy-tasks`
 and `ttasks` links. Rollback restores the program layout only. Never use an
-older release against this installation's data.
+older release against migrated data. To return to a release without Scheduler,
+restore the matching pre-upgrade backup before starting the older daemon.
 
 An update refuses to replace unrelated regular files in `~/.local/bin`.
 Choosing **Update Tariboy** authorizes the version switch and daemon restart;

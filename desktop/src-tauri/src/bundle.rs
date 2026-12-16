@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 /// It remains separate from CARGO_PKG_VERSION so bundled payloads and the
 /// running daemon are checked against the same release value.
 pub const VERSION: &str = env!("TARIBOY_VERSION");
-pub const BINARIES: [&str; 13] = [
+pub const BINARIES: [&str; 14] = [
     "tariboyd",
     "tariboy",
     "tariboy-tasks",
@@ -18,6 +18,7 @@ pub const BINARIES: [&str; 13] = [
     "tariboy-module-assessments",
     "tariboy-module-stores",
     "tariboy-module-compose",
+    "tariboy-module-scheduler",
     "tariboy-shim",
     "tariboy-plugin-telegram",
     "tbox",
@@ -353,6 +354,7 @@ mod tests {
             "tariboy-module-assessments",
             "tariboy-module-stores",
             "tariboy-module-compose",
+            "tariboy-module-scheduler",
             "tariboy-shim",
             "tariboy-plugin-telegram",
             "tbox",
@@ -366,7 +368,7 @@ mod tests {
                 .contains(name));
             crate::testbin::executable(&dir, name, "exit 0");
         }
-        assert_eq!(BINARIES.len(), 13);
+        assert_eq!(BINARIES.len(), 14);
         assert!(bundle.platform(Platform::LinuxX86_64).is_ok());
 
         std::fs::write(dir.join(VERSION_FILE), b"other-version\n").unwrap();
@@ -388,6 +390,7 @@ mod tests {
             "tariboy-module-assessments",
             "tariboy-module-stores",
             "tariboy-module-compose",
+            "tariboy-module-scheduler",
         ] {
             let path = dir.join(name);
             std::fs::remove_file(&path).unwrap();
