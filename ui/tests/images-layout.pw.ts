@@ -71,8 +71,9 @@ test("portable image export, source states, and import retag work in a real brow
     };
   });
   await page.goto("/tests/images-fixture.html?mode=detail");
-  await expect(page.getByText("/srv/images/reviewer")).toBeVisible();
-  await page.getByRole("button", { name: "Open in VS Code" }).click();
+  const header = page.locator("header");
+  await expect(header.getByText("/srv/images/reviewer")).toBeVisible();
+  await header.getByRole("button", { name: "Open in VS Code" }).click();
   await expect
     .poll(() => page.evaluate(() => (window as Window & { __imageVSCode?: unknown }).__imageVSCode))
     .toEqual({
