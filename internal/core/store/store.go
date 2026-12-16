@@ -4,7 +4,9 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/url"
+	"os"
 
 	_ "modernc.org/sqlite"
 )
@@ -20,24 +22,52 @@ type Store struct {
 // readPoolSize is the number of read-only connections for API reads.
 const readPoolSize = 4
 
+// Opening the writer switches journal mode, so inspect existing files read-only.
+func checkSchema(path string, read *sql.DB) error {
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	var empty bool
+	if err := read.QueryRow("SELECT NOT EXISTS(SELECT 1 FROM sqlite_schema)").Scan(&empty); err != nil || empty {
+		return err
+	}
+	var supported bool
+	err := read.QueryRow(`SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE name='0005_modules.sql')
+		AND EXISTS(SELECT 1 FROM pragma_table_info('plugins') WHERE name='installed_at')`).Scan(&supported)
+	if err != nil {
+		return fmt.Errorf("incompatible core database, use a fresh base directory: %w", err)
+	}
+	if !supported {
+		return errors.New("incompatible core database, use a fresh base directory")
+	}
+	return nil
+}
+
 func Open(path string) (*Store, error) {
+	read, err := sql.Open("sqlite", "file:"+url.PathEscape(path)+"?mode=ro&_pragma=busy_timeout(5000)&_pragma=query_only(1)")
+	if err != nil {
+		return nil, err
+	}
+	read.SetMaxOpenConns(readPoolSize)
+	if err := checkSchema(path, read); err != nil {
+		read.Close()
+		return nil, err
+	}
 	dsn := "file:" + url.PathEscape(path) + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
+		read.Close()
 		return nil, err
 	}
 	db.SetMaxOpenConns(1) // single writer; serialize access to the file
 	s := &Store{DB: db, path: path}
 	if err := s.migrate(); err != nil {
 		db.Close()
+		read.Close()
 		return nil, err
 	}
-	read, err := sql.Open("sqlite", "file:"+url.PathEscape(path)+"?mode=ro&_pragma=busy_timeout(5000)&_pragma=query_only(1)")
-	if err != nil {
-		db.Close()
-		return nil, err
-	}
-	read.SetMaxOpenConns(readPoolSize)
 	s.read = read
 	return s, nil
 }
