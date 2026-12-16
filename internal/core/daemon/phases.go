@@ -699,6 +699,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 		AgentPrograms: pl.bins.target,
 		Modules:       modData,
 		CommandSets:   pl.modules.gateway.CommandSets,
+		ModuleUI:      pl.modules.gateway,
 		GroupServices: groupServices,
 		Operator:      c.customerLogin,
 		Retention:     &retention.RetentionAPI{Policies: retPolicies, Pruner: retPruner},
