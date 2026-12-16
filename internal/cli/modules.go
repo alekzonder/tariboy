@@ -8,30 +8,29 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/modulemanifest"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // LoadModuleCommands registers the commands and groups of the installed
-// protocol 2 modules under pluginsDir, as the daemon's gateway registers
+// protocol 2 modules under modulesDir, as the daemon's gateway registers
 // them, so help and dispatch know them without asking the daemon. A module
 // counts when its directory names an active version (the active-version
 // file) and has no disabled marker; a protocol 1 plugin contributes its
-// commands through the daemon instead (LoadPluginCommands). A command runs
+// commands through the daemon instead (LoadContributions). A command runs
 // over the normal transport: the daemon serves it while the module runs.
 //
 // Skip modules already registered by the CLI so their local behavior stays
 // available even before their first installation.
-// An empty or missing pluginsDir registers nothing. A module that cannot be
+// An empty or missing modulesDir registers nothing. A module that cannot be
 // read or whose commands clash with registered ones is skipped and its
 // error joined into the result; the other modules still load.
-func LoadModuleCommands(reg *dispatch.Registry, pluginsDir string, registered ...string) error {
-	if pluginsDir == "" {
+func LoadModuleCommands(reg *Registry, modulesDir string, registered ...string) error {
+	if modulesDir == "" {
 		return nil
 	}
-	entries, err := os.ReadDir(pluginsDir)
+	entries, err := os.ReadDir(modulesDir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -43,7 +42,7 @@ func LoadModuleCommands(reg *dispatch.Registry, pluginsDir string, registered ..
 		if !e.IsDir() || !modulemanifest.ValidName(e.Name()) || slices.Contains(registered, e.Name()) {
 			continue
 		}
-		m, ok, err := installedModule(filepath.Join(pluginsDir, e.Name()))
+		m, ok, err := installedModule(filepath.Join(modulesDir, e.Name()))
 		if err == nil && ok {
 			err = RegisterModule(reg, m, nil)
 		}
@@ -83,8 +82,8 @@ func installedModule(dir string) (modulemanifest.Manifest, bool, error) {
 
 // RegisterModule registers the groups and commands of m, all or nothing.
 // The CLI can supply a decorator when registering a module locally.
-func RegisterModule(reg *dispatch.Registry, m modulemanifest.Manifest, decorate func(*dispatch.Command)) error {
-	cmds, groups, err := modulemanifest.RegistryCommands(m.Name, m.API, moduleHTTP)
+func RegisterModule(reg *Registry, m modulemanifest.Manifest, decorate func(*Command)) error {
+	cmds, groups, err := modulemanifest.RegistryCommands(m.Name, m.API, requiresHTTP)
 	if err != nil {
 		return err
 	}
@@ -117,7 +116,7 @@ func RegisterModule(reg *dispatch.Registry, m modulemanifest.Manifest, decorate 
 	return nil
 }
 
-// Module commands always use the selected transport.
-func moduleHTTP(*dispatch.Ctx, registry.Request) (any, error) {
-	return nil, errors.New("module command requires HTTP")
+// HTTP handlers run on the daemon.
+func requiresHTTP(*Ctx, registry.Request) (any, error) {
+	return nil, errors.New("command requires HTTP")
 }

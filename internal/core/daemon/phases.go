@@ -690,7 +690,7 @@ func buildManager(ctx context.Context, o Options, proc *process, c *coreParts, t
 	})
 
 	cctx := &dispatch.Ctx{
-		Store: st, Log: log, BaseDir: p.Base, Socket: p.Socket(), HTTPAddr: o.HTTPAddr,
+		Store: st, Log: log, BaseDir: p.Base, HTTPAddr: o.HTTPAddr,
 		Version: version.Version, StartedAt: time.Now(), Control: manager, Mail: c.mail, Plugins: pl.host,
 		AgentPrograms: pl.bins.active,
 		Modules:       modData,

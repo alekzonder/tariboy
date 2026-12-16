@@ -104,3 +104,27 @@ func writeLiteral(b *bytes.Buffer, value any) {
 	}
 	b.WriteString("},\n")
 }
+
+func testRegistry() *Registry {
+	return BuildRegistry(RegistryHandlers{
+		Push: noHandler, Pull: noHandler, Login: noHandler,
+		Compose: func(string) HandlerFunc { return noHandler },
+	})
+}
+
+func TestCoreBindings(t *testing.T) {
+	t.Parallel()
+	r := testRegistry()
+	for _, decl := range commands.BuildRegistry().Commands() {
+		cmd, ok := r.Get(decl.Path)
+		if !ok || (cmd.Handler == nil) != (decl.Handler == nil) || (cmd.Local == nil) != (decl.Local == nil) || !reflect.DeepEqual(cmd.HTTP, decl.HTTP) {
+			t.Errorf("%s handler or route differs from daemon declaration", decl.Path)
+		}
+		if (cmd.Follow != nil) != (decl.FollowFlag != "") {
+			t.Errorf("%s follow binding differs from declaration", decl.Path)
+		}
+		if (cmd.ExitCodeFrom != nil) != (decl.Path == "daemon.status" || decl.Path == "image.validate") {
+			t.Errorf("%s unexpected exit code binding", decl.Path)
+		}
+	}
+}

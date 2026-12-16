@@ -6,6 +6,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/harness"
 	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/operatorproto"
 	"github.com/invopop/jsonschema"
 )
 
@@ -164,12 +165,7 @@ type HarnessCodexApproval struct {
 	Mode CodexApprovalMode `json:"mode"`
 }
 
-// SecretStored confirms secret.store saved an agent secret.
-type SecretStored struct {
-	Name   string `json:"name"`
-	Key    string `json:"key"`
-	Stored bool   `json:"stored"`
-}
+type SecretStored = operatorproto.SecretStored
 
 // SecretKeyList lists an agent's secret keys; values are never returned.
 type SecretKeyList struct {

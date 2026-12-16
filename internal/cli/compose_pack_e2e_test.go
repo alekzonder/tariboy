@@ -17,8 +17,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/cli"
 	"github.com/alekzonder/tariboy/internal/compose"
 	"github.com/alekzonder/tariboy/internal/core/client"
-	"github.com/alekzonder/tariboy/internal/core/commands"
-	"github.com/alekzonder/tariboy/internal/core/dispatch"
+	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
 const packWorkflowFile = `schema_version: 1
@@ -116,9 +115,9 @@ func isolateEnv(t *testing.T) {
 func runCompose(t *testing.T, sock string, args ...string) (int, string, string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
-	reg := commands.BuildRegistryWithTransfers(commands.RegistryHandlers{Compose: compose.Local})
+	reg := integrationRegistry()
 	code := cli.Run(t.Context(), reg, append([]string{"compose"}, args...),
-		client.New(sock), &dispatch.Ctx{Socket: sock}, &out, &errOut)
+		client.New(sock), &cli.Ctx{Socket: sock}, &out, &errOut)
 	return code, out.String(), errOut.String()
 }
 
@@ -346,4 +345,9 @@ func expandAll(t *testing.T, gz []byte) [][]byte {
 		}
 	}
 	return out
+}
+
+func integrationRegistry() *cli.Registry {
+	unused := func(*cli.Ctx, registry.Request) (any, error) { panic("unexpected transfer") }
+	return cli.BuildRegistry(cli.RegistryHandlers{Push: unused, Pull: unused, Login: unused, Compose: compose.Local})
 }

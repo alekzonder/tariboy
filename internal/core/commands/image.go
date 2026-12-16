@@ -58,7 +58,7 @@ func imageBuild() dispatch.Command {
 			{Name: "force", Flag: "force", Type: registry.Bool, Help: "publish even when the image_version already exists with other content; the old archive stays under its digest"},
 		}, operationStartArgs()...),
 		HTTP:  &registry.HTTPRoute{Method: http.MethodPost, Path: "/api/images/build"},
-		Local: buildLocal("/api/images/build"),
+		Local: cliOnly,
 		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			params, err := parseImageBuildParams(p.Params)
 			if err != nil {
@@ -448,8 +448,7 @@ func canonicalSourceDir(input string) (string, error) {
 func imageValidate() dispatch.Command {
 	return registry.WithResult[ImageValidateResult](dispatch.Command{
 		Path: "image.validate", Summary: "Validate an image source directory",
-		AbsPathArgs:  []string{"path"},
-		ExitCodeFrom: invalidExitCode,
+		AbsPathArgs: []string{"path"},
 		Args: []registry.Arg{
 			{Name: "name", Flag: "name", Type: registry.String, Required: true, Help: "target image name"},
 			{Name: "tag", Flag: "tag", Type: registry.String, Default: "latest", Help: "target image tag"},

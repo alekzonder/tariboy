@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/core/daemonctl"
+	"github.com/alekzonder/tariboy/internal/operatorproto"
 	"github.com/alekzonder/tariboy/internal/tidy"
 	"github.com/alekzonder/tariboy/internal/version"
 )
@@ -40,7 +41,7 @@ const (
 	// maxArchiveBytes bounds an untrusted download; the real archive is far smaller.
 	maxArchiveBytes = 512 << 20
 	// DefaultKeep is how many of the newest releases a cleanup keeps.
-	DefaultKeep = 5
+	DefaultKeep = operatorproto.DefaultKeep
 )
 
 // archiveArches maps a supported GOARCH to the `uname -m` name in its archive.

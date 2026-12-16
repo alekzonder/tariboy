@@ -1,4 +1,4 @@
-package commands
+package cli
 
 import (
 	"bytes"
@@ -6,8 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/cli"
-	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/selfupdate"
 )
 
@@ -32,7 +30,7 @@ func TestUpdateParsesArguments(t *testing.T) {
 	} {
 		got = nil
 		var out, errOut bytes.Buffer
-		code := cli.Run(context.Background(), BuildRegistry(), strings.Fields(tc.args), nil, &dispatch.Ctx{}, &out, &errOut)
+		code := Run(context.Background(), testRegistry(), strings.Fields(tc.args), nil, &Ctx{}, &out, &errOut)
 		if code != 0 || got == nil {
 			t.Fatalf("%s: code=%d stderr=%q", tc.args, code, errOut.String())
 		}

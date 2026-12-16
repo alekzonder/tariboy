@@ -526,7 +526,11 @@ schemas and registration. The context type `C` in `registry.Command[C]` and
 `registry.Registry[C]` lets callers supply the services a handler needs.
 `internal/core/dispatch` specializes both types for `*dispatch.Ctx`, which
 holds the database, mail, lifecycle controls and other execution services.
-The CLI still uses this specialization for local commands.
+The CLI uses `*cli.Ctx` with the selected socket, base directory, version,
+output streams and JSON mode. It builds its registry from the generated
+offline catalog and binds local actions, streaming and exit codes in
+`internal/cli/bindings.go`. The daemon reserves the same command paths
+and serves their HTTP routes where present.
 
 Every operator command of the core is one `dispatch.Command` in
 `internal/core/commands`. A module's commands come from its manifest and are
@@ -584,7 +588,7 @@ module socket and have a separate contract.
   defines `login`, `push` and `pull` once for both `tariboy --help-json` and
   `GET /api/help.json`. Before module and plugin discovery, `cmd/tariboy`
   passes the handlers that use `internal/regclient` to
-  `BuildRegistryWithTransfers`. The daemon's `BuildRegistry` reserves all
+  `cli.BuildRegistry`. The daemon's `BuildRegistry` reserves all
   three names without linking the client. The commands have no daemon HTTP
   routes and their daemon handlers return `cli_only`.
 - **Results are typed Go structs.** A handler returns a named struct, never

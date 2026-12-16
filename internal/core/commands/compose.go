@@ -2,9 +2,9 @@ package commands
 
 import (
 	"github.com/alekzonder/tariboy/internal/core/api"
-	"github.com/alekzonder/tariboy/internal/core/composecmd"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/internal/operatorproto"
 )
 
 // composeVerbs describes each `tariboy compose VERB`. The verbs run in the CLI
@@ -46,11 +46,11 @@ func composeMembers() []registry.Arg {
 // names the verb that reads it.
 func composeFlags() []registry.Arg {
 	return []registry.Arg{
-		{Name: "file", Flag: "file", Short: "f", Type: registry.String, Help: "compose file (default: " + composecmd.DefaultFile + ", else " + composecmd.LegacyFile + ", in the current directory)"},
+		{Name: "file", Flag: "file", Short: "f", Type: registry.String, Help: "compose file (default: " + operatorproto.DefaultFile + ", else " + operatorproto.LegacyFile + ", in the current directory)"},
 		{Name: "no_start", Flag: "no-start", Type: registry.Bool, Help: "up: do not start the daemon (also TARIBOY_NO_AUTOSTART)"},
 		{Name: "dry_run", Flag: "dry-run", Type: registry.Bool, Help: "up, unpack: print the plan by phase; build nothing and change nothing"},
 		{Name: "volumes", Flag: "volumes", Short: "v", Type: registry.Bool, Help: "down: also delete agent data and group shared dirs"},
-		{Name: "tail", Flag: "tail", Type: registry.Int, Default: composecmd.DefaultTail, Help: "logs: events per agent"},
+		{Name: "tail", Flag: "tail", Type: registry.Int, Default: operatorproto.DefaultTail, Help: "logs: events per agent"},
 		{Name: "output", Flag: "output", Short: "o", Type: registry.String, Help: "pack: archive file to create (required)"},
 		{Name: "no_build", Flag: "no-build", Type: registry.Bool, Help: "pack: take the images and workflows already built"},
 		{Name: "archive", Flag: "archive", Type: registry.String, Help: "unpack: archive file; validate: check this compose archive instead of a file"},
@@ -59,14 +59,14 @@ func composeFlags() []registry.Arg {
 	}
 }
 
-func composeCommands(local func(string) dispatch.HandlerFunc) []dispatch.Command {
-	out := make([]dispatch.Command, 0, len(composecmd.Verbs))
-	for _, verb := range composecmd.Verbs {
+func composeCommands() []dispatch.Command {
+	out := make([]dispatch.Command, 0, len(operatorproto.Verbs))
+	for _, verb := range operatorproto.Verbs {
 		spec := composeVerbs[verb]
 		out = append(out, dispatch.Command{
 			Path: "compose." + verb, Summary: spec.summary,
 			Args:  append(append([]registry.Arg{}, spec.args...), composeFlags()...),
-			Local: local(verb),
+			Local: composeCLIOnly,
 		})
 	}
 	return out

@@ -12,11 +12,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/paths"
 )
 
-// logsCommand's non-follow path is a REMOTE command: the handler runs in the
-// daemon (which owns the Store) and returns recent agent-scoped events. With -f
-// cli.Run instead runs followAgentLogs, a CLI-local SSE stream over the socket.
-// Registering the DB read as remote is what keeps `logs <agent>` (no -f) from
-// dereferencing a nil Store when it dispatches in the CLI process.
+// The CLI polls this endpoint to follow agent events.
 func logsCommand() dispatch.Command {
 	return registry.WithResult[AuditLogResult](dispatch.Command{
 		Path:    "logs",
@@ -35,7 +31,6 @@ func logsCommand() dispatch.Command {
 		},
 		HTTP:       &registry.HTTPRoute{Method: "GET", Path: "/api/agents/{name}/logs"},
 		FollowFlag: "follow",
-		Follow:     followAgentLogs,
 		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			// Runs in the daemon: agent-scoped events from the per-agent audit.jsonl.
 			// With ?since=<seq> returns events after that seq in chronological order

@@ -2,13 +2,9 @@ package commands
 
 import (
 	"errors"
-	"io"
-	"os"
-	"strings"
 
 	"github.com/alekzonder/tariboy/internal/core/agent"
 	"github.com/alekzonder/tariboy/internal/core/api"
-	"github.com/alekzonder/tariboy/internal/core/client"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
@@ -90,34 +86,6 @@ func secretSet() dispatch.Command {
 			{Name: "key", Type: registry.String, Required: true, Help: "secret key"},
 			{Name: "value", Flag: "value", Type: registry.String, Help: "secret value (default: read stdin)"},
 		},
-		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
-			value, err := resolveSecretValue(p.String("value"), os.Stdin)
-			if err != nil {
-				return nil, api.UserError{Code: "no_value", Msg: err.Error()}
-			}
-			cl := client.New(c.Socket)
-			route := "/api/agents/" + p.String("name") + "/secrets"
-			if _, err := cl.Call("POST", route, map[string]string{
-				"name": p.String("name"), "key": p.String("key"), "value": value,
-			}); err != nil {
-				return nil, err
-			}
-			return SecretStored{Name: p.String("name"), Key: p.String("key"), Stored: true}, nil
-		},
+		Handler: cliOnly,
 	}
-}
-
-func resolveSecretValue(flagVal string, stdin io.Reader) (string, error) {
-	if flagVal != "" {
-		return flagVal, nil
-	}
-	data, err := io.ReadAll(stdin)
-	if err != nil {
-		return "", err
-	}
-	v := strings.TrimRight(string(data), "\n")
-	if v == "" {
-		return "", errors.New("no value given (pass --value or pipe on stdin)")
-	}
-	return v, nil
 }

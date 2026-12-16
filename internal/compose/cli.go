@@ -8,11 +8,11 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/alekzonder/tariboy/internal/cli"
 	"github.com/alekzonder/tariboy/internal/core/client"
-	"github.com/alekzonder/tariboy/internal/core/composecmd"
 	"github.com/alekzonder/tariboy/internal/core/daemonctl"
-	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/internal/operatorproto"
 )
 
 // ensureDaemonUp is the auto-start seam (overridden in tests). It brings the
@@ -53,7 +53,7 @@ func loadComposeFile(path string) (File, string, error) {
 }
 
 // DefaultTail is how many events `compose logs` asks for per member.
-const DefaultTail = composecmd.DefaultTail
+const DefaultTail = operatorproto.DefaultTail
 
 // Options are the parsed arguments of one `tariboy compose VERB` call.
 type Options struct {
@@ -77,11 +77,11 @@ type Options struct {
 }
 
 // Verbs lists every compose verb in usage order.
-var Verbs = composecmd.Verbs
+var Verbs = operatorproto.Verbs
 
 // Local binds one Compose verb to the CLI's socket and streams.
-func Local(verb string) dispatch.HandlerFunc {
-	return func(c *dispatch.Ctx, p registry.Request) (any, error) {
+func Local(verb string) cli.HandlerFunc {
+	return func(c *cli.Ctx, p registry.Request) (any, error) {
 		opts := Options{
 			Verb:    verb,
 			File:    p.String("file"),

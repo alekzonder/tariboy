@@ -11,8 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/internal/core/commands"
-	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/modulemanifest"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
@@ -38,19 +36,19 @@ func moduleManifest(name string) modulemanifest.Manifest {
 }
 
 // installModule writes m as an installed version of its module under
-// pluginsDir; active marks the version active.
-func installModule(t *testing.T, pluginsDir string, m modulemanifest.Manifest, active bool) string {
+// modulesDir; active marks the version active.
+func installModule(t *testing.T, modulesDir string, m modulemanifest.Manifest, active bool) string {
 	t.Helper()
 	raw, err := json.Marshal(m)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return installRaw(t, pluginsDir, m.Name, m.Version, raw, active)
+	return installRaw(t, modulesDir, m.Name, m.Version, raw, active)
 }
 
-func installRaw(t *testing.T, pluginsDir, name, version string, manifest []byte, active bool) string {
+func installRaw(t *testing.T, modulesDir, name, version string, manifest []byte, active bool) string {
 	t.Helper()
-	dir := filepath.Join(pluginsDir, name, version)
+	dir := filepath.Join(modulesDir, name, version)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -58,18 +56,18 @@ func installRaw(t *testing.T, pluginsDir, name, version string, manifest []byte,
 		t.Fatal(err)
 	}
 	if active {
-		if err := os.WriteFile(filepath.Join(pluginsDir, name, "active-version"), []byte(version+"\n"), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(modulesDir, name, "active-version"), []byte(version+"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	return filepath.Join(pluginsDir, name)
+	return filepath.Join(modulesDir, name)
 }
 
 func TestLoadModuleCommandsRegistersActiveModules(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	installModule(t, dir, moduleManifest("alpha"), true)
-	reg := dispatch.New()
+	reg := registry.New[*Ctx]()
 	if err := LoadModuleCommands(reg, dir); err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +85,7 @@ func TestLoadedModuleCommandCallsTheDaemon(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	installModule(t, dir, moduleManifest("alpha"), true)
-	reg := dispatch.New()
+	reg := registry.New[*Ctx]()
 	if err := LoadModuleCommands(reg, dir); err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +114,7 @@ func TestLoadModuleCommandsSkipsInactiveModules(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "stray-file"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	reg := dispatch.New()
+	reg := registry.New[*Ctx]()
 	if err := LoadModuleCommands(reg, dir); err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +126,7 @@ func TestLoadModuleCommandsSkipsInactiveModules(t *testing.T) {
 func TestLoadModuleCommandsWithoutPluginsDir(t *testing.T) {
 	t.Parallel()
 	for _, dir := range []string{"", filepath.Join(t.TempDir(), "missing")} {
-		reg := dispatch.New()
+		reg := registry.New[*Ctx]()
 		if err := LoadModuleCommands(reg, dir); err != nil {
 			t.Fatalf("%q: %v", dir, err)
 		}
@@ -148,9 +146,9 @@ func TestLoadModuleCommandsSkipsBrokenModules(t *testing.T) {
 	clash.API.Commands[0].Path = "core.ls"
 	clash.API.Groups = nil
 	installModule(t, dir, clash, true)
-	reg := dispatch.New()
-	if err := reg.Register(dispatch.Command{Path: "core.ls", Summary: "core", HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/core"},
-		Handler: func(*dispatch.Ctx, registry.Request) (any, error) { return nil, nil }}); err != nil {
+	reg := registry.New[*Ctx]()
+	if err := reg.Register(Command{Path: "core.ls", Summary: "core", HTTP: &registry.HTTPRoute{Method: "GET", Path: "/api/core"},
+		Handler: func(*Ctx, registry.Request) (any, error) { return nil, nil }}); err != nil {
 		t.Fatal(err)
 	}
 	err := LoadModuleCommands(reg, dir)
@@ -188,8 +186,8 @@ func TestRegisterModuleWorkflowCLI(t *testing.T) {
 		cmd.HTTP = &modproto.HTTPRoute{Method: "POST", Path: "/api/workflow-images/" + verb}
 		m.API.Commands = append(m.API.Commands, cmd)
 	}
-	local := dispatch.New()
-	if err := RegisterModule(local, m, commands.DecorateWorkflowCLI); err != nil {
+	local := registry.New[*Ctx]()
+	if err := RegisterModule(local, m, DecorateWorkflowCLI); err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
@@ -197,12 +195,12 @@ func TestRegisterModuleWorkflowCLI(t *testing.T) {
 	if err := LoadModuleCommands(local, dir, m.Name); err != nil {
 		t.Fatal(err)
 	}
-	disk := dispatch.New()
+	disk := registry.New[*Ctx]()
 	if err := LoadModuleCommands(disk, dir); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range m.API.Commands {
-		for _, reg := range []*dispatch.Registry{local, disk} {
+		for _, reg := range []*Registry{local, disk} {
 			cmd, ok := reg.Get(want.Path)
 			if !ok || cmd.Module != m.Name || cmd.CLIHidden != want.CLIHidden ||
 				cmd.HTTP == nil || cmd.HTTP.Method != want.HTTP.Method || cmd.HTTP.Path != want.HTTP.Path ||
@@ -241,7 +239,7 @@ func TestOfflineModuleValidationAndRollback(t *testing.T) {
 	clash.API.Commands = append(clash.API.Commands, duplicate)
 	installModule(t, dir, clash, true)
 	installModule(t, dir, moduleManifest("alpha"), true)
-	reg := dispatch.New()
+	reg := registry.New[*Ctx]()
 	err := LoadModuleCommands(reg, dir)
 	if err == nil || !strings.Contains(err.Error(), "result_schema") || !strings.Contains(err.Error(), "alpha.ls") {
 		t.Fatalf("want schema and conflict errors, got %v", err)
