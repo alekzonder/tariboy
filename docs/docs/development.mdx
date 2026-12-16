@@ -757,6 +757,21 @@ The core opens sources through `internal/core/storesource`. Keep the connection
 open through publication and check the source after waiting for the image
 name lock. Tasks continues to use the workflow source API above.
 
+#### The Scheduler module
+
+`cmd/tariboy-module-scheduler` runs the [calendar services](/architecture/modules#the-scheduler-module).
+After a declaration change regenerate `internal/core/daemon/scheduler-manifest.json`
+with `go test ./internal/modules/scheduler -run TestSchedulerManifestHostContract -update-scheduler-manifest`.
+Review grants, private services and handover tables. Operator contract changes
+also follow the OpenAPI and CLI generation steps.
+
+Run `go test ./internal/core/{daemon,store,backup,moduleapi} ./internal/modules/scheduler -run TestScheduler`
+for focused integration checks. `TestSchedulerUpgradeRecovery` applies migrations
+through 0095 to an empty temporary database, starts with modules off, then
+interrupts the real Scheduler process at handover and delivery confirmations.
+The module package also tests recurrence and disabled periods with controlled
+clocks. Run its full suite with `go test ./internal/modules/scheduler/...`.
+
 #### The Compose module
 
 `cmd/tariboy-module-compose` runs the [team and onboarding handlers](/architecture/modules#the-compose-module).

@@ -230,7 +230,7 @@ shortened.
 | `types` | Optional for protocol 2. A listed type must be a known plugin type, and `mail.receive` still needs `mail-sink`. |
 | `requires.core` | Empty, or exactly `>=X.Y.Z`. Install fails when the running version is lower. A leading `v` and a `-` or `+` suffix of the running version are ignored, and a running version that does not parse, such as a development build, passes. |
 | `requires.modules` | Maps each required module name to `""` or `"*"` for any installed version, `"X.Y.Z"` for an exact version or `">=X.Y.Z"` for a minimum. An installed but disabled module counts. |
-| `permissions` | Any of `mail.send`, `mail.send_as`, `mail.close`, `mail.read`, `mail.addresses`, `agents.read`, `agents.fields`, `agents.references`, `agents.runtime`, `runtime.environment`, `events.read`, `events.publish:<type>`, `events.subscribe:<type>`, `ai.limits`, `ai.usage`, `iterations.images`, `images.latest`, `images.portable`, `modules.call:<module>`, `services.call:<provider>:<service>`, `iteration.focus`, `operations.write`, `compose.callbacks`, `telegram.callbacks`, `stores.callbacks`, `stores.workflows.read`, `audit.redelivery`. See [Permissions](#permissions). |
+| `permissions` | Any of `mail.send`, `mail.send_as`, `mail.close`, `mail.read`, `mail.addresses`, `agents.read`, `agents.fields`, `agents.references`, `agents.runtime`, `runtime.environment`, `events.read`, `events.publish:<type>`, `events.subscribe:<type>`, `ai.limits`, `ai.usage`, `iterations.images`, `images.latest`, `images.portable`, `modules.call:<module>`, `services.call:<provider>:<service>`, `iteration.focus`, `operations.write`, `compose.callbacks`, `scheduler.callbacks`, `telegram.callbacks`, `stores.callbacks`, `stores.workflows.read`, `audit.redelivery`. See [Permissions](#permissions). |
 | `agent_fields` | The core agent fields whose projections this module owns and may write with `PUT agents/{name}/fields/{field}`. The one known field is `current_goal_task_key`. Needs `agents.fields`; shipped modules only. The `tasks` module declares exactly `["current_goal_task_key"]`. |
 | `capabilities` | Agent capabilities the module provides. See [Install checks](#install-checks). |
 | `mail.senders` | `system:<component>` names (`^system:[a-z][a-z0-9-]*$`) the module may send as. Needs `mail.send`. Core modules only, and never a sender of the core itself (`plugins.CoreMailSenders`: `system:proxy`, `system:schedule`, `system:tariboyd`). The core module `tasks` declares `system:budget`, `system:goal`, `system:tasks` and `system:workflow`. |
@@ -1029,6 +1029,37 @@ Callers release any SQL transaction or writer connection before the socket
 call. The service exchanges typed data and keeps SQL and table identifiers
 on the owning side of the boundary.
 
+## The Scheduler module
+
+The full build, Desktop and server releases put `tariboy-module-scheduler`
+beside `tariboyd`. Install both from the same release. The host verifies the
+bundled executable and pinned protocol 2 declaration at launch. Scheduler
+uses the SDK workdir lock and a private Unix listener. It adds no command
+links or tools to an agent image. The four-program core runs independently.
+
+Only the trusted Scheduler process receives `scheduler.callbacks`. It also
+uses `agents.read` to check ownership. Its calendar services are private to
+the core through the Gateway. The daemon binds agent tools to the caller
+and checks its `schedule` capability. The operator routes keep their existing
+names. Neither a copied declaration nor a matching module name grants access
+to handover, sending as `system:schedule` or arming automatic iterations.
+
+For [mail](/docs/architecture/messaging) and
+[automatic starts](/docs/architecture/iteration-loop#schedule), the core checks
+the active provider, grant and agent incarnation. Each receipt in
+`module_effects` binds publisher, incarnation, effect and occurrence to a
+digest of the request. The core writes it with the letters or iteration.
+Mail keeps the key `schedule:<id>:<next_fire_at>`. Scheduler records a
+reservation before dispatch and advances only after confirmation. A prior
+cancellation wins. An in-flight send can return `schedule_busy` on cancellation.
+Neither process holds a database transaction across a callback.
+
+The host records explicit disablement in `module_disabled_periods`, even when
+the process has already failed. A start with `--modules=off` opens a global
+period. Scheduler applies each closed period with its cursor before serving
+requests. See [operator commands](/docs/reference/mail#schedules-and-scripts)
+and [upgrade and recovery](/docs/architecture/state-model#scheduler-upgrade-and-recovery).
+
 ## The Compose module
 
 `tariboy-module-compose` serves the `team` and `onboarding` commands,
@@ -1366,6 +1397,9 @@ the process ends.
 | `POST compose/setup/catalog` | `compose.callbacks` | `{setup}` | `{registrations}` |
 | `POST compose/setup/register` | `compose.callbacks` | `{}` | `{name, removed}` |
 | `POST compose/setup/build` | `compose.callbacks` | `{store}` | `{completed: true}` |
+| `POST scheduler/disabled-periods` | `scheduler.callbacks` | `{after}` | `{periods}` |
+| `POST scheduler/mail` | `scheduler.callbacks` | `{agent, incarnation, schedule_id, next_fire_at, to, kind, subject, text, data?, notice}` | `{completed: true}` |
+| `POST scheduler/iteration` | `scheduler.callbacks` | `{agent, incarnation, revision, occurrence, at, action, sequence}` | `{state}` with `armed`, `started` or `missed` |
 | `POST ai/usage/by-iteration` | `ai.usage` | `{since, until}` or `{task_keys}`, optional `include_fallback_versions` | `{rows}` and, when requested, `fallback_versions` |
 | `POST iterations/focus` | `iteration.focus` | `{agent, iteration, key, labels: {task_id, epic_id}, clear: {key, labels}}` | `{leases, set: {key, labels}}` |
 | `POST stores/workflow-source` | `stores.workflows.read` | `{selector}` | `{id, path}`, then the response stays open |
@@ -2267,6 +2301,7 @@ The tasks module registers `queue:<prefix>` for every task queue; see
 | `modules.call:<module>` | Calling explicitly shared services of the named module. Trusted bundled modules only |
 | `iteration.focus` | Setting and taking back the AI lease labels and the focus key of an agent's running iteration. Core modules only |
 | `telegram.callbacks` | [Forum commands](#telegram-commands) on the private socket. Trusted Telegram only |
+| `scheduler.callbacks` | [Scheduled letters, automatic iterations and disabled periods](#the-scheduler-module) on the private socket. Trusted Scheduler only |
 | `compose.callbacks` | [Team and first-run operations](#compose-callbacks) on the private socket. Trusted Compose only |
 | `stores.callbacks` | Requesting [agent and automatic builds or reporting a removed Store](#stores-build-and-removal-callbacks) on the private socket. Trusted Stores only |
 | `stores.workflows.read` | Opening and confirming [Store workflow sources](#store-workflow-sources). Bundled modules only |
@@ -2517,8 +2552,10 @@ answer fails the backup.
 
 `agent.import` gets that value as `data`. `agent` is the restored name,
 `old_name` the name in the archive, and `agent_dir` the absolute directory of
-the restored agent. Only the provider declaring `current_goal_task_key`
-receives the new destination `incarnation`. Scripts keeps its existing
+the restored agent. The provider declaring `current_goal_task_key` and trusted
+Scheduler receive the new destination `incarnation`. For old calendars the
+core passes only uncorrelated `schedules` and the agent's `rules`. A current
+Scheduler section takes precedence over both. Scripts keeps its existing
 request fields. For an archive that contains rows of the module's legacy
 tables, `legacy_tables` holds that agent's rows of the module's legacy tables, by table
 name. On a restore with `--force`, the module replaces the data it holds for
@@ -2568,8 +2605,10 @@ over once. Both GET and POST check the live module token, the manifest's
 `legacy_tables` and the core's list for that module in
 `store.LegacyModuleTables`. Both lists must name the table. New tables also
 require a host-issued bundled identity. A failed ownership check returns
-`403 forbidden`. Only Scripts has a grant today, for `scripts`, `script_runs`
-and `script_result_outbox`. Tasks has no legacy grant.
+`403 forbidden`. Scripts has a grant for `scripts`, `script_runs` and
+`script_result_outbox`. Scheduler receives only the frozen
+[`scheduler_handover` rows](/docs/architecture/state-model#scheduler-upgrade-and-recovery).
+Tasks has no legacy grant.
 
 `GET handover/{table}` returns rows in `rowid` order after the cursor
 `after` (default 0). The row `limit` is 1 to 5000 (default 1000). A bad
@@ -2982,7 +3021,7 @@ the meantime, run `tariboy plugin disable scripts`; the rows stay in
   cannot hold `agents.runtime`, `runtime.environment`, `agents.fields`, `agents.references`,
   `mail.send_as`, `mail.read`, `audit.redelivery`,
   `ai.limits`, `ai.usage`, `iterations.images`, `images.latest`, `images.portable`, `modules.call:<module>`,
-  `iteration.focus`, `operations.write`, `compose.callbacks`, `telegram.callbacks`, `stores.callbacks` or
+  `iteration.focus`, `operations.write`, `compose.callbacks`, `scheduler.callbacks`, `telegram.callbacks`, `stores.callbacks` or
   `stores.workflows.read`, send as a
   `system:<component>` sender, ship agent programs (`agent_bins`), declare
   `agent_fields`, declare the hooks `iteration.prepare`, `mail.tidy` or

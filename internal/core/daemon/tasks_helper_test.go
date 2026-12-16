@@ -92,7 +92,11 @@ func startTasksDaemon(t *testing.T, base string, opts Options) *moduleDaemon {
 
 func openTasksDB(t *testing.T, base string) *sql.DB {
 	t.Helper()
-	return existingTasksDB(t, filepath.Join(paths.New(base).PluginsDir(), "tasks", "workdir", "tasks.db"))
+	return existingTasksDB(t, moduleDBPath(base, "tasks"))
+}
+
+func moduleDBPath(base, name string) string {
+	return filepath.Join(paths.New(base).PluginsDir(), name, "workdir", name+".db")
 }
 
 func existingTasksDB(t *testing.T, path string) *sql.DB {

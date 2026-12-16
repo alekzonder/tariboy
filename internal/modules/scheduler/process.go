@@ -122,7 +122,7 @@ func (s *process) disabled(ctx context.Context, period api.DisabledPeriod) error
 			_, err = tx.Exec("UPDATE schedules SET enabled=0,phase='held' WHERE id=?", v.ID)
 		} else {
 			// Cron.Next is exclusive. A firing at re-enable belongs to normal recovery.
-			err = advance(tx, v, end.Add(-time.Nanosecond))
+			err = advance(tx, v, end.In(s.location).Add(-time.Nanosecond))
 		}
 		if err != nil {
 			return err

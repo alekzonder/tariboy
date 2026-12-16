@@ -487,6 +487,50 @@ when it is at the cap.
 
 ## Schedules and scripts
 
+Use the full installation with Scheduler enabled. For agent `alice`, read the
+iteration rule, set a daily start at 09:30, clear it, and inspect scheduled
+letters and mail deadlines with these commands.
+
+```bash
+tariboy loop schedule alice
+tariboy loop schedule alice 'RRULE:FREQ=DAILY;BYHOUR=9;BYMINUTE=30'
+tariboy loop schedule alice --clear
+tariboy schedule ls alice
+```
+
+Treat IDs as opaque. Newly allocated calendar IDs have an `m` before the
+final sequence number. Existing IDs and deadline IDs keep their format.
+
+After an explicit disable or a start with `--modules=off`, recurring schedules
+skip missed times. One-shot letters and single-start rules (`COUNT=1`) due
+during that period wait for a decision. After enabling Scheduler, list them
+and choose **one** action per returned ID.
+
+```bash
+tariboy schedule pending alice
+tariboy schedule resolve alice ID --action run
+tariboy schedule resolve alice ID --action cancel
+```
+
+Repeating the same decision does not duplicate delivery or launch. For an
+iteration, `run` requests an automatic start. A stopped agent stays stopped.
+Check pending items again if the start could not run. The HTTP routes are
+`GET /api/agents/{name}/schedules/pending` and
+`POST /api/agents/{name}/schedules/{id}/resolve` with a JSON body such as
+`{"action":"cancel"}`.
+
+For compatibility, the first firing of a new cron letter uses UTC. Later
+firings, including the next period after explicit disablement, use the
+Scheduler host's local time. On a non-UTC host, check `next_fire_at` after
+the first delivery. This difference is specific to cron letters.
+
+After an ordinary outage, overdue letters fire once and cron resumes after
+the current time. Missed iteration starts are skipped. While Scheduler is
+absent or recovering, calendar commands can return `503 module_unavailable`.
+Agent inspection can report `schedule_unavailable: true`. Leave the rule
+unchanged and retry once the module is ready. Agent lists, normal starts,
+intervals, timeouts, mail and reply deadlines keep working.
+
 A schedule sends a letter from `system:schedule` each time it fires. It stores
 `agent`, `kind` (`oneshot` or `cron`), `spec`, its recipient, a message
 template, `next_fire_at` and `enabled`. The agent route

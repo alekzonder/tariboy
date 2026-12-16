@@ -243,7 +243,9 @@ safe socket, detects an already-live Unix daemon, cannot parse the requested
 listener, or receives a non-loopback HTTP address. A shim refresh failure is
 logged for its agent without preventing unrelated agents from starting.
 
-The daemon runs the schedule publisher, delivery to module addresses,
+[Scheduler](/docs/architecture/modules#the-scheduler-module) owns the calendar for
+scheduled mail and automatic iterations. The daemon runs request deadlines,
+delivery to module addresses,
 AI ingestion, pricing and budget workers, [nightly maintenance](/docs/architecture/state-model#nightly-backup-and-data-retention),
 loop engines and plugin supervisors.
 

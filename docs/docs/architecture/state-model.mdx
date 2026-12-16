@@ -31,11 +31,65 @@ looks for a live agent command under the harness process, such as a long
 Reconciliation and reaping are therefore flag-independent: the daemon derives
 what *should* be running from the DB and converges to it.
 
-The loop schedule is the `agents.schedule_rrule` column: the normalized
-`DTSTART` and `RRULE` lines, empty when unset (migration
-`0065_agent_schedule.sql`). Only `loop schedule` writes it. The next start is
-computed from it on demand and is not stored, so the daemon does not replay
-occurrences missed while it was off.
+[Scheduler](/docs/architecture/modules#the-scheduler-module) owns normalized
+`DTSTART` and `RRULE` lines, letter schedules, firing progress and pending
+decisions in `scheduler.db` in its module workdir. The agent
+incarnation binds each row to one lifetime. Reusing the name does not
+transfer the calendar.
+
+## Scheduler upgrade and recovery
+
+**Before adding Scheduler** to an installation already using the separate
+Tasks, Assessments, Stores and Compose processes, stop work and shut down the
+daemon and modules on that host. Save a private copy of the complete base
+directory, including module workdirs, and retain the previous release.
+Verify that the copy can be read, record checksums and run
+`PRAGMA integrity_check` on each copied SQLite database. Expect `ok`.
+Install the complete new release and start it with the original base directory.
+
+When calendar data exists, the core first creates and checks
+`tariboyd.db.pre-scheduler-*.db` beside its database. Failure stops migration.
+Keep this private core copy with the full backup. Migration 0096 freezes
+calendar rows and rules with their owners in `scheduler_handover`, including
+when modules are off. Old `agents.schedule_rrule` values and uncorrelated
+`schedules` rows remain for recovery. The core no longer executes them.
+
+Scheduler imports the pages and marks completion in one local transaction
+before confirming to the core. A restart can repeat the confirmation.
+If the core has recorded completion and Scheduler lacks its matching
+database, restore the pair instead of trying to import stale rows again.
+After startup, check `tariboy loop schedule NAME`, `tariboy schedule ls NAME`
+and [pending decisions](/docs/reference/mail#schedules-and-scripts) for a
+known agent. Compare IDs, recipients, enabled flags and time zones with
+the saved configuration.
+
+**After migration**, keep `tariboyd.db` and `scheduler.db` together. The
+[nightly backup](#nightly-backup-and-data-retention) writes the latter to
+`modules/scheduler-<UTC time>/scheduler.db` under the database backup
+directory. Check for both files from the same run and inspect warnings.
+Disabled modules produce no snapshot. The copies are sequential and can
+straddle a firing. For a consistent restore point, take an offline copy
+with all writers stopped and verify both databases as above.
+
+For recovery, stop all writers, preserve the current directory separately
+and restore the verified set into a clean directory with the original
+ownership and permissions. Never mix in newer WAL files or a different
+run's receipts. Check the module `handover` and core `module_handover`
+records for `scheduler_handover` before restarting. Reconcile work since the
+backup against delivery and iteration history, as restoring an earlier
+point can repeat external effects.
+
+**For rollback**, restore the complete pre-upgrade directory and matching
+previous binaries before starting the old daemon. Switching only the
+binaries over migrated data can run obsolete schedules.
+
+Agent archives carry current calendars in the Scheduler section. For an
+older archive the restore separates deadlines from calendars and binds
+imported schedules to the restored agent's new incarnation. A current
+section supersedes obsolete rows. Check skipped modules and partial restore
+errors. If Scheduler was unavailable, retain the archive and repeat the
+restore with Scheduler available. The restored core deadlines can already
+be active.
 
 ## Stored times
 
