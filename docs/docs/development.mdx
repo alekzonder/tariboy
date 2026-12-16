@@ -505,6 +505,20 @@ with a `*dispatch.Ctx` for execution services and a `registry.Request` for
 the transport context and bound arguments. Use `registry.New[C]()` with
 your own context type `C` in code independent of daemon services.
 
+The core command declarations in `internal/core/commands` also define the
+offline CLI catalog. After changing groups, help, arguments, routes or other
+CLI metadata, regenerate and commit `internal/cli/catalog_generated.go`.
+Run both commands from the repository root.
+
+```bash
+go test ./internal/cli -run '^TestCoreCatalog$' -update-catalog
+go test ./internal/cli -run '^TestCoreCatalog$'
+```
+
+The test compares the generated file and its compiled Go values against
+the registry, including hidden commands and the types of argument defaults.
+Handlers and result schemas stay outside the catalog.
+
 Give every new HTTP command a typed result: a named struct, or a slice of
 one, declared with `registry.WithResult`. A handler never returns
 `map[string]any`; `TestHTTPCommandsDeclareResultSchema` and
