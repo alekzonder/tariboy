@@ -289,3 +289,36 @@ func TestProviderConflictRejectsBothSurfaces(t *testing.T) {
 		t.Fatalf("partial registration after conflict: %v", err)
 	}
 }
+
+func TestProviderOwnGroupWithSettingsAndActions(t *testing.T) {
+	t.Parallel()
+	m := moduleManifest("weather")
+	extension := m.API.Commands[0]
+	extension.Path = "agent.weather"
+	extension.HTTP = &modproto.HTTPRoute{Method: "GET", Path: "/api/agent-weather/{name}"}
+	m.API.Commands = append(m.API.Commands, extension)
+	sets := []modulemanifest.CommandSet{{Name: m.Name, Groups: m.API.Groups, Commands: m.API.Commands}}
+	c := modulemanifest.Contribution{Name: m.Name, Settings: &modulemanifest.SettingsContribution{Title: "Weather"}}
+	for _, action := range []string{"", "now", "ls"} {
+		reg := registry.New[*Ctx]()
+		if err := reg.RegisterGroup("agent", "Agents"); err != nil {
+			t.Fatal(err)
+		}
+		if action != "" {
+			c.Commands = []modulemanifest.OperatorCommand{{Path: action, Summary: "Forecast", Action: action}}
+		}
+		err := mergeContributions(reg, sets, []modulemanifest.Contribution{c}, &fakeCaller{}, nil)
+		if action == "ls" {
+			if err == nil || len(reg.Groups()) != 1 || len(reg.Commands()) != 0 {
+				t.Fatal("action conflict left partial registration")
+			}
+			continue
+		}
+		summary, _ := reg.Group(m.Name)
+		_, api := reg.Get("weather.ls")
+		_, now := reg.Get("weather.now")
+		if err != nil || summary != m.API.Groups[0].Summary || !api || now != (action == "now") {
+			t.Errorf("action %q groups %v commands %v error %v", action, reg.Groups(), reg.Commands(), err)
+		}
+	}
+}
