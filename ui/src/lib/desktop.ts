@@ -154,7 +154,8 @@ export function opensWebLinks(): boolean {
 
 /** Whether the implicit same-origin "This daemon (local)" host exists. */
 export function hasLocalDaemon(): boolean {
-  return !isAndroidShell();
+  // Storybook must never request the relative /api of the page origin.
+  return !isAndroidShell() && import.meta.env.VITE_TARIBOY_NO_LOCAL_HOST !== "1";
 }
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);

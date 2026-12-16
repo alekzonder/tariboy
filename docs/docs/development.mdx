@@ -1364,9 +1364,10 @@ Storybook never reaches a daemon. Four layers keep it that way:
    The app config proxies `/api` to `127.0.0.1:9990`. The Storybook file has
    the same extensions and alias and no `server.proxy`. `ui/.storybook/main.ts`
    has no `viteFinal` and no addons. The Storybook file also defines
-   `VITE_TARIBOY_NO_LOCAL_HOST` as `"1"`. `fetchAllAgents`
-   (`ui/src/lib/aggregate.ts`) then leaves out the implicit host "This daemon
-   (local)", whose empty base URL would send `/api/agents` to the page origin.
+   `VITE_TARIBOY_NO_LOCAL_HOST` as `"1"`. `hasLocalDaemon`
+   (`ui/src/lib/desktop.ts`) then returns false so both the agent list and
+   the first-run form omit "This daemon (local)". Its empty base URL would
+   send `/api` requests to the page origin.
    The app never sets the variable, so it still lists that host.
 2. The `withDaemon` decorator (`ui/src/storybook/decorators.tsx`) writes a
    host registry with one host, `http://storybook.invalid`, into the

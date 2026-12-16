@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react";
+import { render, waitFor } from "@testing-library/react";
 import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import * as preview from "../../.storybook/preview";
@@ -54,7 +54,14 @@ it("mounts every story without a relative or loopback request", async () => {
   for (const [file, mod] of Object.entries(modules)) {
     const stories = composeStories(mod as never) as Record<string, React.ComponentType>;
     for (const [name, Story] of Object.entries(stories)) {
+      const start = requests.length;
       const { unmount } = render(<Story />);
+      // The lazy first-run form can mount after the usual effect window.
+      if (file.endsWith("/TerminalsPage.stories.tsx") && name === "Workspace") {
+        await waitFor(() =>
+          expect(requests.slice(start)).toContainEqual(expect.stringMatching(/\/api\/images$/)),
+        );
+      }
       // Let effects and query fetches start, then fail.
       await new Promise((resolve) => setTimeout(resolve, 20));
       unmount();
