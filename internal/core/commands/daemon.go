@@ -16,23 +16,6 @@ import (
 
 // BuildRegistry reserves CLI-only commands in daemon help.
 func BuildRegistry() *dispatch.Registry {
-	return BuildRegistryWithTransfers(RegistryHandlers{})
-}
-
-// BuildRegistryWithTransfers lets the operator CLI provide the registry and Compose clients.
-func BuildRegistryWithTransfers(handlers RegistryHandlers) *dispatch.Registry {
-	if handlers.Push == nil {
-		handlers.Push = registryCLIOnly
-	}
-	if handlers.Pull == nil {
-		handlers.Pull = registryCLIOnly
-	}
-	if handlers.Login == nil {
-		handlers.Login = registryCLIOnly
-	}
-	if handlers.Compose == nil {
-		handlers.Compose = func(string) dispatch.HandlerFunc { return composeCLIOnly }
-	}
 	r := dispatch.New()
 	mustRegister(r, versionCommand())
 	mustRegister(r, daemonStatus())
@@ -41,7 +24,7 @@ func BuildRegistryWithTransfers(handlers RegistryHandlers) *dispatch.Registry {
 	mustRegister(r, daemonRestart())
 	mustRegister(r, daemonLogs())
 	mustRegister(r, update())
-	for _, command := range composeCommands(handlers.Compose) {
+	for _, command := range composeCommands() {
 		mustRegister(r, command)
 	}
 	mustRegister(r, daemonConfigGet())
@@ -74,9 +57,9 @@ func BuildRegistryWithTransfers(handlers RegistryHandlers) *dispatch.Registry {
 	mustRegister(r, operationLs())
 	mustRegister(r, operationShow())
 	mustRegister(r, operationLog())
-	mustRegister(r, pushCmd(handlers.Push))
-	mustRegister(r, pullCmd(handlers.Pull))
-	mustRegister(r, loginCmd(handlers.Login))
+	mustRegister(r, pushCmd())
+	mustRegister(r, pullCmd())
+	mustRegister(r, loginCmd())
 	mustRegister(r, agentRun())
 	mustRegister(r, agentImageSet())
 	mustRegister(r, agentImageStatus())
@@ -267,8 +250,7 @@ func daemonStatus() dispatch.Command {
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/daemon/status"},
 		// The CLI answers locally so a stopped daemon reads "stopped", not an
 		// error; the HTTP route serves the API.
-		Local:        daemonStatusLocal,
-		ExitCodeFrom: stoppedExitCode,
+		Local: cliOnly,
 		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
 			schema := 0
 			if c.Store != nil {

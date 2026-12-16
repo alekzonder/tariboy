@@ -54,11 +54,6 @@ func (DaemonConfig) JSONSchema() *jsonschema.Schema {
 	}
 }
 
-// DaemonStopped is the local daemon status result when no daemon runs.
-type DaemonStopped struct {
-	Running bool `json:"running"`
-}
-
 // DaemonConfigEntry is the key and value daemon.config.set stored.
 type DaemonConfigEntry struct {
 	Key   string `json:"key"`

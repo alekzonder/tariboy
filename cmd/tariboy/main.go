@@ -4,21 +4,17 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
 	"os/signal"
 	"slices"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/alekzonder/tariboy/internal/assessmentcli"
 	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/cli"
 	"github.com/alekzonder/tariboy/internal/compose"
 	"github.com/alekzonder/tariboy/internal/core/client"
-	"github.com/alekzonder/tariboy/internal/core/commands"
-	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/mailcli"
 	"github.com/alekzonder/tariboy/internal/modulemanifest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/taskcli"
@@ -79,15 +75,8 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 	if len(rest) > 0 && rest[0] == "compose" {
 		rest = append([]string{"compose"}, compose.VerbFirst(rest[1:])...)
 	}
-	local := &dispatch.Ctx{
-		Log:       slog.New(slog.NewTextHandler(errOut, &slog.HandlerOptions{Level: slog.LevelWarn})),
-		BaseDir:   p.Base,
-		Socket:    sock,
-		Version:   version.Version,
-		StartedAt: time.Now(),
-		// Store stays nil: CLI-local commands touch the filesystem, not the DB.
-	}
-	reg := commands.BuildRegistryWithTransfers(commands.RegistryHandlers{
+	local := &cli.Ctx{BaseDir: p.Base, Socket: sock, Version: version.Version}
+	reg := cli.BuildRegistry(cli.RegistryHandlers{
 		Push:    registryPush,
 		Pull:    registryPull,
 		Login:   registryLogin,
@@ -109,14 +98,14 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 	// cannot claim a core name, and `daemon stop` must not wait on a wedged
 	// daemon.
 	if !isCoreCommand(reg, rest) {
-		_ = cli.LoadPluginCommands(reg, caller, os.Stdin)
+		_ = cli.LoadContributions(reg, caller, os.Stdin)
 	}
 	return cli.Run(ctx, reg, rest, caller, local, out, errOut)
 }
 
-func registerBundledModules(reg *dispatch.Registry, errOut io.Writer) []string {
-	decorators := map[string]func(*dispatch.Command){
-		"tasks":       commands.DecorateWorkflowCLI,
+func registerBundledModules(reg *cli.Registry, errOut io.Writer) []string {
+	decorators := map[string]func(*cli.Command){
+		"tasks":       cli.DecorateWorkflowCLI,
 		"assessments": assessmentcli.DecorateMetricsCLI,
 	}
 	var registered []string
@@ -163,7 +152,7 @@ func clientArgs(argv []string, group string) ([]string, bool) {
 
 // isCoreCommand reports whether argv's first word names a core group or
 // command.
-func isCoreCommand(reg *dispatch.Registry, argv []string) bool {
+func isCoreCommand(reg *cli.Registry, argv []string) bool {
 	for _, a := range argv {
 		if strings.HasPrefix(a, "-") || a == "help" {
 			continue

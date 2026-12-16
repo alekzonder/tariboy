@@ -1,4 +1,4 @@
-package commands
+package cli
 
 import (
 	"context"
@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/alekzonder/tariboy/internal/core/api"
+	"github.com/alekzonder/tariboy/internal/apierror"
 	"github.com/alekzonder/tariboy/internal/core/client"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
@@ -32,7 +32,7 @@ func followAgentLogs(ctx context.Context, sock string, p registry.Params, out io
 			if ctx.Err() != nil {
 				return nil
 			}
-			return api.UserError{Code: "stream_failed", Msg: err.Error()}
+			return apierror.UserError{Code: "stream_failed", Msg: err.Error()}
 		}
 		var res struct {
 			Events []struct {

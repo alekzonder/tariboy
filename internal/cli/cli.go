@@ -14,7 +14,6 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/apierror"
 	"github.com/alekzonder/tariboy/internal/core/client"
-	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 )
 
@@ -22,7 +21,7 @@ type Caller interface {
 	Call(method, route string, body any) (json.RawMessage, error)
 }
 
-func Run(ctx context.Context, reg *dispatch.Registry, argv []string, call Caller, local *dispatch.Ctx, out, errOut io.Writer) int {
+func Run(ctx context.Context, reg *Registry, argv []string, call Caller, local *Ctx, out, errOut io.Writer) int {
 	// Every --json is dropped to find the command; once it is known,
 	// commandArgs decides which --json tokens are the global flag.
 	rest := make([]string, 0, len(argv))
@@ -80,7 +79,7 @@ func Run(ctx context.Context, reg *dispatch.Registry, argv []string, call Caller
 
 // runNonCommand answers an argv that resolved to a group or to nothing: the
 // group's help, or an unknown-command error.
-func runNonCommand(reg *dispatch.Registry, rest []string, path string, args []string, kind string, out, errOut io.Writer) int {
+func runNonCommand(reg *Registry, rest []string, path string, args []string, kind string, out, errOut io.Writer) int {
 	if kind == "" {
 		fmt.Fprintf(errOut, "unknown command: %s\n", strings.Join(rest, " "))
 		printClosest(reg, rest[0], errOut)
@@ -100,7 +99,7 @@ func runNonCommand(reg *dispatch.Registry, rest []string, path string, args []st
 
 // resolveAbsPathArgs makes the command's path arguments absolute against the
 // CLI's working directory. It reports a failure on errOut and returns false.
-func resolveAbsPathArgs(cmd dispatch.Command, params registry.Params, errOut io.Writer) bool {
+func resolveAbsPathArgs(cmd Command, params registry.Params, errOut io.Writer) bool {
 	for _, name := range cmd.AbsPathArgs {
 		if path, ok := params[name].(string); ok && path != "" {
 			absolutePath, absErr := filepath.Abs(path)
@@ -118,7 +117,7 @@ func resolveAbsPathArgs(cmd dispatch.Command, params registry.Params, errOut io.
 // CLI-local streaming/polling composite over the daemon socket, regardless of
 // whether its non-follow path is remote (logs, channel tail). followed is false
 // when the command is not in follow mode and dispatch continues.
-func runFollow(ctx context.Context, cmd dispatch.Command, params registry.Params, local *dispatch.Ctx, out, errOut io.Writer) (code int, followed bool) {
+func runFollow(ctx context.Context, cmd Command, params registry.Params, local *Ctx, out, errOut io.Writer) (code int, followed bool) {
 	if cmd.Follow == nil || cmd.FollowFlag == "" {
 		return 0, false
 	}
@@ -139,7 +138,7 @@ func runFollow(ctx context.Context, cmd dispatch.Command, params registry.Params
 	return 0, true
 }
 
-func runLocal(ctx context.Context, cmd dispatch.Command, params registry.Params, local *dispatch.Ctx, jsonOut bool, out, errOut io.Writer) int {
+func runLocal(ctx context.Context, cmd Command, params registry.Params, local *Ctx, jsonOut bool, out, errOut io.Writer) int {
 	lc := *local
 	lc.Out, lc.ErrOut, lc.JSON = out, errOut, jsonOut
 	result, err := registry.CallLocal(&lc, ctx, cmd, params)
@@ -152,7 +151,7 @@ func runLocal(ctx context.Context, cmd dispatch.Command, params registry.Params,
 
 // runInProcess runs a command without an HTTP route through its handler, which
 // needs a local context.
-func runInProcess(ctx context.Context, cmd dispatch.Command, params registry.Params, local *dispatch.Ctx, jsonOut bool, out, errOut io.Writer) int {
+func runInProcess(ctx context.Context, cmd Command, params registry.Params, local *Ctx, jsonOut bool, out, errOut io.Writer) int {
 	if local == nil {
 		fmt.Fprintf(errOut, "command %s is not available here\n", strings.ReplaceAll(cmd.Path, ".", " "))
 		return 2
@@ -172,7 +171,7 @@ func runInProcess(ctx context.Context, cmd dispatch.Command, params registry.Par
 
 // runHTTP sends the command to the daemon: path values fill the route and the
 // remaining params form the query (GET, DELETE) or the body.
-func runHTTP(cmd dispatch.Command, params registry.Params, call Caller, jsonOut bool, out, errOut io.Writer) int {
+func runHTTP(cmd Command, params registry.Params, call Caller, jsonOut bool, out, errOut io.Writer) int {
 	route := cmd.HTTP.Path
 	for _, wc := range wildcardNames(cmd.HTTP.Path) {
 		v, ok := params[wc]
@@ -209,7 +208,7 @@ func printResult(raw json.RawMessage, jsonOut bool, out io.Writer) {
 
 // resultExitCode is the command's ExitCodeFrom applied to a successful
 // result, or 0.
-func resultExitCode(cmd dispatch.Command, raw json.RawMessage) int {
+func resultExitCode(cmd Command, raw json.RawMessage) int {
 	if cmd.ExitCodeFrom == nil {
 		return 0
 	}
@@ -219,7 +218,7 @@ func resultExitCode(cmd dispatch.Command, raw json.RawMessage) int {
 // commandArgs returns the argv after the command's depth path tokens without
 // the global --json flag, and whether that flag was given. A --json that is
 // the value of a flag taking one stays an argument.
-func commandArgs(cmd dispatch.Command, argv []string, depth int) (args []string, jsonOut bool) {
+func commandArgs(cmd Command, argv []string, depth int) (args []string, jsonOut bool) {
 	i := 0
 	for seen := 0; i < len(argv) && seen < depth; i++ {
 		if argv[i] == "--json" {
@@ -245,7 +244,7 @@ func commandArgs(cmd dispatch.Command, argv []string, depth int) (args []string,
 
 // takesValue reports whether token is a flag of cmd that consumes the next
 // token as its value, as parseArgs reads it.
-func takesValue(cmd dispatch.Command, token string) bool {
+func takesValue(cmd Command, token string) bool {
 	var name string
 	switch {
 	case strings.HasPrefix(token, "--"):
@@ -300,7 +299,7 @@ func hasHelpFlag(args []string) bool {
 
 // resolveNode returns the deepest argv prefix that matches either a command or a
 // group. kind is "command", "group", or "" (no match). args is the remaining argv.
-func resolveNode(reg *dispatch.Registry, argv []string) (path string, args []string, kind string) {
+func resolveNode(reg *Registry, argv []string) (path string, args []string, kind string) {
 	for n := len(argv); n > 0; n-- {
 		p := strings.Join(argv[:n], ".")
 		if c, ok := reg.Get(p); ok && !c.CLIHidden {
@@ -313,7 +312,7 @@ func resolveNode(reg *dispatch.Registry, argv []string) (path string, args []str
 	return "", argv, ""
 }
 
-func parseArgs(cmd dispatch.Command, args []string) (registry.Params, error) {
+func parseArgs(cmd Command, args []string) (registry.Params, error) {
 	p := registry.Params{}
 	positional, err := parseFlags(cmd, args, p)
 	if err != nil {
@@ -326,7 +325,7 @@ func parseArgs(cmd dispatch.Command, args []string) (registry.Params, error) {
 }
 
 // parseFlags stores every flag of args in p and returns the other tokens.
-func parseFlags(cmd dispatch.Command, args []string, p registry.Params) ([]string, error) {
+func parseFlags(cmd Command, args []string, p registry.Params) ([]string, error) {
 	positional := []string{}
 	i := 0
 	for i < len(args) {
@@ -405,7 +404,7 @@ func storeFlag(p registry.Params, arg registry.Arg, v any) error {
 
 // bindPositional fills the arguments flags left unset from the positional
 // tokens in declaration order, then applies required checks and defaults.
-func bindPositional(cmd dispatch.Command, positional []string, p registry.Params) error {
+func bindPositional(cmd Command, positional []string, p registry.Params) error {
 	pi := 0
 	flagsOnly := false
 	for _, arg := range cmd.Args {
@@ -441,7 +440,7 @@ func bindPositional(cmd dispatch.Command, positional []string, p registry.Params
 	return nil
 }
 
-func findArg(cmd dispatch.Command, flag string) (registry.Arg, bool) {
+func findArg(cmd Command, flag string) (registry.Arg, bool) {
 	for _, a := range cmd.Args {
 		if a.Flag == flag || a.Name == flag {
 			return a, true
@@ -510,7 +509,7 @@ func convert(a registry.Arg, s string) (any, error) {
 
 // childrenOf returns the direct group and command children of a group prefix
 // ("" for the root). Names are the last path segment.
-func childrenOf(reg *dispatch.Registry, prefix string) (groups, cmds [][2]string) {
+func childrenOf(reg *Registry, prefix string) (groups, cmds [][2]string) {
 	seen := map[string]bool{}
 	depth := 0
 	if prefix != "" {
@@ -561,7 +560,7 @@ func printSections(out io.Writer, groups, cmds [][2]string) {
 	}
 }
 
-func printRootHelp(reg *dispatch.Registry, out io.Writer) {
+func printRootHelp(reg *Registry, out io.Writer) {
 	fmt.Fprintln(out, "Usage: tariboy <command> [args]")
 	fmt.Fprintln(out)
 	groups, cmds := childrenOf(reg, "")
@@ -569,7 +568,7 @@ func printRootHelp(reg *dispatch.Registry, out io.Writer) {
 	fmt.Fprintln(out, "\nGlobal flags: --json, --help, -h, --help-json, --version")
 }
 
-func printGroupHelp(reg *dispatch.Registry, path string, out io.Writer) {
+func printGroupHelp(reg *Registry, path string, out io.Writer) {
 	display := strings.ReplaceAll(path, ".", " ")
 	fmt.Fprintf(out, "Usage: tariboy %s <command> [args]\n", display)
 	if s, ok := reg.Group(path); ok {
@@ -580,7 +579,7 @@ func printGroupHelp(reg *dispatch.Registry, path string, out io.Writer) {
 	printSections(out, groups, cmds)
 }
 
-func printCommandHelp(cmd dispatch.Command, out io.Writer) {
+func printCommandHelp(cmd Command, out io.Writer) {
 	fmt.Fprintf(out, "Usage: tariboy %s", strings.ReplaceAll(cmd.Path, ".", " "))
 	for _, a := range cmd.Args {
 		if a.Rest {
@@ -628,7 +627,7 @@ func wildcardNames(pattern string) []string {
 	return out
 }
 
-func printClosest(reg *dispatch.Registry, word string, out io.Writer) {
+func printClosest(reg *Registry, word string, out io.Writer) {
 	for _, c := range reg.Commands() {
 		if c.CLIHidden {
 			continue

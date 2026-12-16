@@ -2,7 +2,6 @@ package commands
 
 import (
 	"errors"
-	"io"
 	"path/filepath"
 	"testing"
 
@@ -42,7 +41,7 @@ func TestPushPullLoginRegisteredAndCLILocal(t *testing.T) {
 func TestComposeReservedInDaemon(t *testing.T) {
 	t.Parallel()
 	reg := BuildRegistry()
-	c := &dispatch.Ctx{Out: io.Discard, ErrOut: io.Discard}
+	c := &dispatch.Ctx{}
 	params := registry.Params{"file": filepath.Join(t.TempDir(), "missing"), "member": "dev"}
 	for _, verb := range []string{"up", "down", "start", "stop", "restart", "kill", "exec", "ps", "status", "logs", "build", "rm", "validate", "pack", "unpack", "archive", "import"} {
 		path := "compose." + verb

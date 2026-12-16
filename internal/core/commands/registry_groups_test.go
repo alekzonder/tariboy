@@ -37,7 +37,7 @@ func TestDaemonStatusRunsLocallyAndKeepsItsRoute(t *testing.T) {
 	if !ok {
 		t.Fatal("daemon.status should still exist for its HTTP route")
 	}
-	if c.CLIHidden || c.Local == nil || c.Handler == nil || c.HTTP == nil || c.ExitCodeFrom == nil {
+	if c.CLIHidden || c.Local == nil || c.Handler == nil || c.HTTP == nil {
 		t.Fatalf("daemon.status = %+v, want a visible Local command with its HTTP route", c)
 	}
 }

@@ -15,9 +15,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/core/agentdir"
 	"github.com/alekzonder/tariboy/internal/core/audit"
 	"github.com/alekzonder/tariboy/internal/core/client"
-	"github.com/alekzonder/tariboy/internal/core/commands"
 	"github.com/alekzonder/tariboy/internal/core/daemon"
-	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 	"github.com/alekzonder/tariboy/internal/paths"
 )
@@ -108,9 +106,9 @@ func TestLogsNonFollowRunsInDaemon(t *testing.T) {
 	auditPath := agentdir.New(paths.New(base).AgentsDir(), "agent-x").AuditLog()
 	audit.Open(auditPath, nil).Record("iteration_done", "system", "", map[string]any{"n": 1})
 
-	local := &dispatch.Ctx{Socket: sock} // Store stays nil, like the real CLI.
+	local := &cli.Ctx{Socket: sock}
 	var out, errOut bytes.Buffer
-	code := cli.Run(context.Background(), commands.BuildRegistry(),
+	code := cli.Run(context.Background(), integrationRegistry(),
 		[]string{"logs", "agent-x"}, c, local, &out, &errOut)
 	if code != 0 {
 		t.Fatalf("exit=%d err=%s", code, errOut.String())
@@ -144,7 +142,7 @@ func TestCLITalksToDaemon(t *testing.T) {
 	// daemon status answers locally from the socket in TARIBOY_RUNTIME_DIR, not
 	// through this caller; use a registry GET to prove cli.Run reaches the socket.
 	var out, errOut bytes.Buffer
-	code := cli.Run(context.Background(), commands.BuildRegistry(), []string{"agent", "ps"}, c, nil, &out, &errOut)
+	code := cli.Run(context.Background(), integrationRegistry(), []string{"agent", "ps"}, c, nil, &out, &errOut)
 	if code != 0 {
 		t.Fatalf("exit=%d err=%s", code, errOut.String())
 	}
@@ -152,13 +150,13 @@ func TestCLITalksToDaemon(t *testing.T) {
 		t.Fatalf("out=%q", out.String())
 	}
 
-	code = cli.Run(context.Background(), commands.BuildRegistry(),
+	code = cli.Run(context.Background(), integrationRegistry(),
 		[]string{"daemon", "config", "set", "log_level", "debug"}, c, nil, &out, &errOut)
 	if code != 0 {
 		t.Fatalf("config set exit=%d err=%s", code, errOut.String())
 	}
 	out.Reset()
-	code = cli.Run(context.Background(), commands.BuildRegistry(),
+	code = cli.Run(context.Background(), integrationRegistry(),
 		[]string{"daemon", "config", "get", "--key", "log_level"}, c, nil, &out, &errOut)
 	if code != 0 || !strings.Contains(out.String(), "log_level: debug") {
 		t.Fatalf("config get exit=%d out=%q", code, out.String())

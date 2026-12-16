@@ -7,12 +7,12 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/alekzonder/tariboy/internal/core/composecmd"
+	"github.com/alekzonder/tariboy/internal/operatorproto"
 )
 
 const (
-	DefaultFile = composecmd.DefaultFile
-	LegacyFile  = composecmd.LegacyFile
+	DefaultFile = operatorproto.DefaultFile
+	LegacyFile  = operatorproto.LegacyFile
 )
 
 // FindFile returns the compose file of dir: DefaultFile, else LegacyFile. A

@@ -110,7 +110,7 @@ func allowedCoreDependency(pkg string) bool {
 		"libs/imagekit/paths", "libs/imagekit/skill", "libs/imagekit/skillslock", "libs/imagekit/source",
 		"libs/imagekit/stores", "libs/imagekit/tfile":
 		return true
-	case "internal/modulemanifest", "internal/paths", "internal/logrotate", "internal/apierror", "internal/mailproto",
+	case "internal/modulemanifest", "internal/paths", "internal/logrotate", "internal/apierror", "internal/mailproto", "internal/operatorproto",
 		"internal/bundled", "sdk/apischema", "internal/image", "internal/imagecontract", "internal/imagefile", "internal/imageref",
 		"sdk/migrate", "sdk/protocol", "internal/portablearchive", "internal/recurrence",
 		"internal/refstore", "internal/rolefile", "internal/safefs", "internal/scriptproto",
@@ -179,6 +179,15 @@ func TestManifestDependencies(t *testing.T) {
 	for _, dep := range strings.Fields(string(goList(t, "../..", "-deps", "./internal/modulemanifest"))) {
 		if inTree(dep, core) && dep != core+"/registry" || inTree(dep, project+"/internal/modules") {
 			t.Errorf("shared manifest depends on %s", dep)
+		}
+	}
+}
+
+func TestOperatorContractDependencies(t *testing.T) {
+	t.Parallel()
+	for _, dep := range strings.Fields(string(goList(t, "../..", "-deps", "./internal/operatorproto"))) {
+		if inTree(dep, project) && dep != project+"/internal/operatorproto" && dep != project+"/internal/apierror" && dep != project+"/sdk/protocol" {
+			t.Errorf("operator contracts depend on %s", dep)
 		}
 	}
 }

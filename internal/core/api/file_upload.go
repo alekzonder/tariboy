@@ -9,10 +9,11 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/alekzonder/tariboy/internal/operatorproto"
 	"github.com/alekzonder/tariboy/internal/tidy"
 )
 
-const MaxFileUploadBytes int64 = 1 << 30
+const MaxFileUploadBytes = operatorproto.MaxFileUploadBytes
 
 type UploadResult struct {
 	Path  string `json:"path"`

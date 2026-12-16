@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/alekzonder/tariboy/internal/core/client"
-	"github.com/alekzonder/tariboy/internal/core/dispatch"
+	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/modulemanifest"
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/sdk/modkit"
@@ -29,11 +29,11 @@ func (ModuleHost) IsDaemonDown(err error) bool { return client.IsDaemonDown(err)
 // Commands validates the complete manifest before selecting the roots exposed
 // under short names in the module's own CLI.
 func (ModuleHost) Commands(module string, commands []modproto.Command, roots map[string]bool, help map[string]string) (modkit.CLICommands, error) {
-	converted, err := modulemanifest.CommandsOf(module, commands, moduleHTTP)
+	converted, err := modulemanifest.CommandsOf(module, commands, requiresHTTP)
 	if err != nil {
 		return nil, err
 	}
-	set := &moduleCommands{Registry: dispatch.New()}
+	set := &moduleCommands{Registry: registry.New[*Ctx]()}
 	groups := map[string]bool{}
 	for i, command := range converted {
 		command.Path = strings.TrimPrefix(command.Path, module+".")
@@ -62,7 +62,7 @@ func (ModuleHost) Commands(module string, commands []modproto.Command, roots map
 }
 
 type moduleCommands struct {
-	*dispatch.Registry
+	*Registry
 	commands []modproto.Command
 }
 

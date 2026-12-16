@@ -7,26 +7,25 @@ import (
 	"os"
 	"strings"
 
-	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/modulemanifest"
 )
 
-func LoadPluginCommands(reg *dispatch.Registry, call Caller, stdin io.Reader) error {
+func LoadContributions(reg *Registry, call Caller, stdin io.Reader) error {
 	raw, err := call.Call("GET", "/api/module-contributions", map[string]string{})
 	if err != nil {
 		return err
 	}
 	var response struct {
-		Plugins []modulemanifest.Contribution `json:"plugins"`
+		Contributions []modulemanifest.Contribution `json:"plugins"`
 	}
 	if err := json.Unmarshal(raw, &response); err != nil {
 		return fmt.Errorf("decode module contributions: %w", err)
 	}
-	return MergePluginCommands(reg, response.Plugins, call, stdin)
+	return MergeContributions(reg, response.Contributions, call, stdin)
 }
 
-func MergePluginCommands(reg *dispatch.Registry, contributions []modulemanifest.Contribution, call Caller, stdin io.Reader) error {
+func MergeContributions(reg *Registry, contributions []modulemanifest.Contribution, call Caller, stdin io.Reader) error {
 	for _, contribution := range contributions {
 		if _, ok := reg.Group(contribution.Name); ok {
 			return fmt.Errorf("plugin namespace %q collides with a core group", contribution.Name)
@@ -61,9 +60,9 @@ func MergePluginCommands(reg *dispatch.Registry, contributions []modulemanifest.
 			}
 			declaredArgs := append([]modulemanifest.OperatorArg(nil), command.Args...)
 			pluginName, action := contribution.Name, command.Action
-			if err := reg.Register(dispatch.Command{
+			if err := reg.Register(Command{
 				Path: pluginName + "." + command.Path, Summary: command.Summary, Args: args,
-				Handler: func(_ *dispatch.Ctx, params registry.Request) (any, error) {
+				Handler: func(_ *Ctx, params registry.Request) (any, error) {
 					data := map[string]any{}
 					for _, arg := range declaredArgs {
 						value, present := params.Params[arg.Name]

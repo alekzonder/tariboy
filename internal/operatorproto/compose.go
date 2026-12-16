@@ -1,6 +1,4 @@
-// Package composecmd shares Compose command defaults and usage order between
-// the command registry and the local client.
-package composecmd
+package operatorproto
 
 // DefaultFile is the compose file a verb reads when -f is not given.
 const DefaultFile = "Tariboycompose.yaml"

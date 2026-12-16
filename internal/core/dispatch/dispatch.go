@@ -4,7 +4,6 @@ package dispatch
 import (
 	"context"
 	"errors"
-	"io"
 	"log/slog"
 	"net"
 	"time"
@@ -34,7 +33,6 @@ type Ctx struct {
 	Store   *store.Store
 	Log     *slog.Logger
 	BaseDir string
-	Socket  string // daemon unix socket path (for CLI-local composite commands)
 	// HTTPAddr is the loopback host:port of the API/WS listener, empty when the
 	// daemon runs socket-only. The desktop app reads it from the status payload
 	// to build a base URL for a daemon it adopted rather than started.
@@ -70,11 +68,6 @@ type Ctx struct {
 	Operations *operations.Runner
 	// StoreSources pins a build to the selected Stores process.
 	StoreSources *storesource.Provider
-	// Out and ErrOut are the CLI's output streams, and JSON reports the global
-	// --json flag. The CLI sets them for a Local handler, which prints its own
-	// output.
-	Out, ErrOut io.Writer
-	JSON        bool
 }
 
 // RunSpec is the create+start request for an agent service.
@@ -203,8 +196,7 @@ type ModuleData interface {
 	AgentData() []store.ModuleData
 }
 
-// PluginControl is the daemon-side external-plugin lifecycle, implemented by
-// plugins.Host and consumed by the plugin.* command handlers.
+// The host implements lifecycle operations for the module.* command handlers.
 type PluginControl interface {
 	Install(sourcePath string, grants ...string) (map[string]any, error)
 	RemoveForOperator(name string, force bool) error

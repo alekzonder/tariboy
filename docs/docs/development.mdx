@@ -517,7 +517,10 @@ go test ./internal/cli -run '^TestCoreCatalog$'
 
 The test compares the generated file and its compiled Go values against
 the registry, including hidden commands and the types of argument defaults.
-Handlers and result schemas stay outside the catalog.
+Handlers and result schemas stay outside the catalog. Bind local handlers,
+follow mode and exit codes in `internal/cli/bindings.go`. Run
+`go test ./internal/cli -run TestCoreBindings` to check the bindings against
+the daemon declarations.
 
 Give every new HTTP command a typed result: a named struct, or a slice of
 one, declared with `registry.WithResult`. A handler never returns
@@ -588,7 +591,7 @@ contracts shared with the code that applies the changes.
   checks, validation and limits. Tasks, Compose and the Store inventory
   import it directly. The offline
   `workflow version get` and `workflow version update` commands in
-  `internal/core/commands/workflow_version.go` use the shared parser's
+  `internal/cli/bindings.go` use the shared parser's
   `DefaultFilename` and the YAML field editor in `internal/imagefile`.
 - `internal/workflowproto/workflowarchive` reads and writes portable archives,
   checks paths, executable flags, source limits and the digest, and handles

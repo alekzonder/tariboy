@@ -13,8 +13,6 @@ import (
 	"github.com/alekzonder/tariboy/internal/apierror"
 	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/client"
-	"github.com/alekzonder/tariboy/internal/core/commands"
-	"github.com/alekzonder/tariboy/internal/core/dispatch"
 	"github.com/alekzonder/tariboy/internal/core/registry"
 	"github.com/alekzonder/tariboy/internal/modulemanifest"
 )
@@ -41,33 +39,33 @@ func (c *captureCaller) Call(method, route string, body any) (json.RawMessage, e
 	return json.RawMessage(`{}`), nil
 }
 
-func testReg(t *testing.T) *dispatch.Registry {
+func testReg(t *testing.T) *Registry {
 	t.Helper()
-	r := dispatch.New()
-	r.Register(dispatch.Command{
+	r := registry.New[*Ctx]()
+	r.Register(Command{
 		Path: "daemon.status", Summary: "status",
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/daemon/status"},
-		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) { return nil, nil },
+		Handler: func(c *Ctx, p registry.Request) (any, error) { return nil, nil },
 	})
-	r.Register(dispatch.Command{
+	r.Register(Command{
 		Path: "daemon.config.set", Summary: "set config",
 		Args: []registry.Arg{
 			{Name: "key", Type: registry.String, Required: true},
 			{Name: "value", Type: registry.String, Required: true},
 		},
 		HTTP:    &registry.HTTPRoute{Method: "POST", Path: "/api/daemon/config"},
-		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) { return nil, nil },
+		Handler: func(c *Ctx, p registry.Request) (any, error) { return nil, nil },
 	})
 	return r
 }
 
-func testTreeReg(t *testing.T) *dispatch.Registry {
+func testTreeReg(t *testing.T) *Registry {
 	t.Helper()
-	r := dispatch.New()
+	r := registry.New[*Ctx]()
 	reg := func(path, summary string, args ...registry.Arg) {
-		if err := r.Register(dispatch.Command{
+		if err := r.Register(Command{
 			Path: path, Summary: summary, Args: args,
-			Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) { return nil, nil },
+			Handler: func(c *Ctx, p registry.Request) (any, error) { return nil, nil },
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -85,7 +83,7 @@ func testTreeReg(t *testing.T) *dispatch.Registry {
 	return r
 }
 
-func runHelp(t *testing.T, r *dispatch.Registry, argv ...string) (string, string, int) {
+func runHelp(t *testing.T, r *Registry, argv ...string) (string, string, int) {
 	t.Helper()
 	var out, errOut bytes.Buffer
 	code := Run(context.Background(), r, argv, &fakeCaller{result: json.RawMessage(`{}`)}, nil, &out, &errOut)
@@ -204,12 +202,12 @@ func TestRunJSONFlag(t *testing.T) {
 // can gate on it; the HTTP result itself is not an error.
 func TestRunValidateExitsNonZeroWhenInvalid(t *testing.T) {
 	t.Parallel()
-	reg := commands.BuildRegistry()
+	reg := testRegistry()
 	manifest, err := modulemanifest.Parse[struct{}]([]byte(bundled.Tasks(bundled.TaskConfig{}).Declaration))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := RegisterModule(reg, manifest, commands.DecorateWorkflowCLI); err != nil {
+	if err := RegisterModule(reg, manifest, DecorateWorkflowCLI); err != nil {
 		t.Fatal(err)
 	}
 	src := t.TempDir()
@@ -242,7 +240,7 @@ func TestRunValidateExitsNonZeroWhenInvalid(t *testing.T) {
 	// callers read the result and expect exit 0.
 	var srcOut, srcErr bytes.Buffer
 	srcInvalid := `{"valid":false,"diagnostics":[{"path":"Tariboyfile.yaml","message":"bad"}]}`
-	if code := Run(context.Background(), commands.BuildRegistry(), []string{"image", "source", "validate", "dev"}, &fakeCaller{result: json.RawMessage(srcInvalid)}, nil, &srcOut, &srcErr); code != 0 {
+	if code := Run(context.Background(), testRegistry(), []string{"image", "source", "validate", "dev"}, &fakeCaller{result: json.RawMessage(srcInvalid)}, nil, &srcOut, &srcErr); code != 0 {
 		t.Fatalf("image source validate exit=%d out=%s err=%s", code, srcOut.String(), srcErr.String())
 	}
 	// Another command with a `valid` field is not a gate.
@@ -267,7 +265,7 @@ func TestRunResolvesImageSourcePathAgainstClientCWD(t *testing.T) {
 		t.Run(verb, func(t *testing.T) {
 			caller := &fakeCaller{result: json.RawMessage(`{}`)}
 			var out, errOut bytes.Buffer
-			code := Run(context.Background(), commands.BuildRegistry(), []string{
+			code := Run(context.Background(), testRegistry(), []string{
 				"image", verb, "--name", "developer", "--path", "../source",
 			}, caller, nil, &out, &errOut)
 			if code != 0 {
@@ -286,7 +284,7 @@ func TestRunImageBuildRepeatableTags(t *testing.T) {
 	source := t.TempDir()
 	caller := &fakeCaller{result: json.RawMessage(`{}`)}
 	var out, errOut bytes.Buffer
-	code := Run(context.Background(), commands.BuildRegistry(), []string{
+	code := Run(context.Background(), testRegistry(), []string{
 		"image", "build", "--name", "reviewer", "--path", source,
 		"--tag", "latest", "--tag", "v2",
 	}, caller, nil, &out, &errOut)
@@ -303,7 +301,7 @@ func TestRunImageBuildStoreSelectorIsPositional(t *testing.T) {
 	t.Parallel()
 	caller := &fakeCaller{result: json.RawMessage(`{}`)}
 	var out, errOut bytes.Buffer
-	code := Run(context.Background(), commands.BuildRegistry(), []string{
+	code := Run(context.Background(), testRegistry(), []string{
 		"image", "build", "team/reviewer", "--tag", "v2",
 	}, caller, nil, &out, &errOut)
 	if code != 0 {
@@ -334,9 +332,9 @@ func TestRunPositionalAndFlagArgs(t *testing.T) {
 	}
 }
 
-func TestMergePluginCommandsRunsActionAndReadsSecretFile(t *testing.T) {
+func TestMergeContributionsRunsActionAndReadsSecretFile(t *testing.T) {
 	t.Parallel()
-	r := dispatch.New()
+	r := registry.New[*Ctx]()
 	caller := &fakeCaller{result: json.RawMessage(`{"configured":true}`)}
 	tokenFile := filepath.Join(t.TempDir(), "token")
 	if err := os.WriteFile(tokenFile, []byte("123:secret\n"), 0o600); err != nil {
@@ -352,13 +350,13 @@ func TestMergePluginCommandsRunsActionAndReadsSecretFile(t *testing.T) {
 			},
 		}},
 	}}
-	if err := MergePluginCommands(r, contributions, caller, strings.NewReader("")); err != nil {
+	if err := MergeContributions(r, contributions, caller, strings.NewReader("")); err != nil {
 		t.Fatal(err)
 	}
 	var out, errOut bytes.Buffer
 	code := Run(context.Background(), r, []string{
 		"telegram", "configure", "--token-file", tokenFile, "--allowed-uids", "22,11,22",
-	}, caller, &dispatch.Ctx{}, &out, &errOut)
+	}, caller, &Ctx{}, &out, &errOut)
 	if code != 0 {
 		t.Fatalf("exit=%d err=%s", code, errOut.String())
 	}
@@ -385,10 +383,10 @@ func TestMergePluginCommandsRunsActionAndReadsSecretFile(t *testing.T) {
 	}
 }
 
-func TestMergePluginCommandsRejectsCoreNamespaceCollision(t *testing.T) {
+func TestMergeContributionsRejectsCoreNamespaceCollision(t *testing.T) {
 	t.Parallel()
 	r := testTreeReg(t)
-	err := MergePluginCommands(r, []modulemanifest.Contribution{{
+	err := MergeContributions(r, []modulemanifest.Contribution{{
 		Name:     "agent",
 		Commands: []modulemanifest.OperatorCommand{{Path: "configure", Summary: "bad", Action: "configure"}},
 	}}, &fakeCaller{}, strings.NewReader(""))
@@ -397,14 +395,14 @@ func TestMergePluginCommandsRejectsCoreNamespaceCollision(t *testing.T) {
 	}
 }
 
-func TestLoadPluginCommandsDiscoversRegistry(t *testing.T) {
+func TestLoadContributionsDiscoversRegistry(t *testing.T) {
 	t.Parallel()
 	caller := &fakeCaller{result: json.RawMessage(`{
   "plugins":[{"name":"telegram","description":"Telegram integration",
     "operator_commands":[{"path":"status","summary":"Show status","action":"status"}]}]
 }`)}
-	r := dispatch.New()
-	if err := LoadPluginCommands(r, caller, strings.NewReader("")); err != nil {
+	r := registry.New[*Ctx]()
+	if err := LoadContributions(r, caller, strings.NewReader("")); err != nil {
 		t.Fatal(err)
 	}
 	if caller.method != "GET" || caller.route != "/api/module-contributions" {
@@ -416,11 +414,11 @@ func TestLoadPluginCommandsDiscoversRegistry(t *testing.T) {
 	}
 }
 
-func TestMergePluginCommandsRejectsPermissiveSecretFile(t *testing.T) {
+func TestMergeContributionsRejectsPermissiveSecretFile(t *testing.T) {
 	t.Parallel()
-	r := dispatch.New()
+	r := registry.New[*Ctx]()
 	caller := &fakeCaller{result: json.RawMessage(`{}`)}
-	if err := MergePluginCommands(r, []modulemanifest.Contribution{{
+	if err := MergeContributions(r, []modulemanifest.Contribution{{
 		Name: "telegram",
 		Commands: []modulemanifest.OperatorCommand{{
 			Path: "configure", Summary: "Configure", Action: "configure",
@@ -437,7 +435,7 @@ func TestMergePluginCommandsRejectsPermissiveSecretFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out, errOut bytes.Buffer
-	code := Run(context.Background(), r, []string{"telegram", "configure", "--token-file", path}, caller, &dispatch.Ctx{}, &out, &errOut)
+	code := Run(context.Background(), r, []string{"telegram", "configure", "--token-file", path}, caller, &Ctx{}, &out, &errOut)
 	if code == 0 || !strings.Contains(errOut.String(), "owner-only") {
 		t.Fatalf("exit=%d err=%s", code, errOut.String())
 	}
@@ -468,8 +466,8 @@ func TestRunUnknownCommand(t *testing.T) {
 func TestRunCLIHiddenNotResolvable(t *testing.T) {
 	t.Parallel()
 	var gotBody any
-	r := dispatch.New()
-	r.Register(dispatch.Command{
+	r := registry.New[*Ctx]()
+	r.Register(Command{
 		Path: "secret.store", Summary: "store", CLIHidden: true,
 		Args: []registry.Arg{
 			{Name: "name", Type: registry.String, Required: true},
@@ -477,7 +475,7 @@ func TestRunCLIHiddenNotResolvable(t *testing.T) {
 			{Name: "value", Type: registry.String, Required: true},
 		},
 		HTTP:    &registry.HTTPRoute{Method: "POST", Path: "/api/agents/{name}/secrets"},
-		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) { gotBody = p; return nil, nil },
+		Handler: func(c *Ctx, p registry.Request) (any, error) { gotBody = p; return nil, nil },
 	})
 	f := &fakeCaller{result: json.RawMessage(`{}`)}
 	var out, errOut bytes.Buffer
@@ -530,12 +528,12 @@ func TestRunSubstitutesPathValue(t *testing.T) {
 	t.Parallel()
 	var gotRoute string
 	fc := &captureCaller{route: &gotRoute}
-	r := dispatch.New()
-	r.Register(dispatch.Command{
+	r := registry.New[*Ctx]()
+	r.Register(Command{
 		Path: "agent.status", Summary: "s",
 		Args:    []registry.Arg{{Name: "name", Type: registry.String, Required: true}},
 		HTTP:    &registry.HTTPRoute{Method: "GET", Path: "/api/agents/{name}/status"},
-		Handler: func(*dispatch.Ctx, registry.Request) (any, error) { return nil, nil },
+		Handler: func(*Ctx, registry.Request) (any, error) { return nil, nil },
 	})
 	var out, errOut bytes.Buffer
 	Run(context.Background(), r, []string{"agent", "status", "smoke"}, fc, nil, &out, &errOut)
@@ -589,10 +587,10 @@ func TestParseArgsBoolSpaceValue(t *testing.T) {
 	}
 }
 
-func cmdWith(args ...registry.Arg) dispatch.Command {
-	return dispatch.Command{
+func cmdWith(args ...registry.Arg) Command {
+	return Command{
 		Path: "x", Summary: "s", Args: args,
-		Handler: func(*dispatch.Ctx, registry.Request) (any, error) { return nil, nil },
+		Handler: func(*Ctx, registry.Request) (any, error) { return nil, nil },
 	}
 }
 
@@ -646,15 +644,15 @@ func TestParseArgsShortFlag(t *testing.T) {
 
 func TestRunLocalCommand(t *testing.T) {
 	t.Parallel()
-	r := dispatch.New()
-	r.Register(dispatch.Command{
+	r := registry.New[*Ctx]()
+	r.Register(Command{
 		Path: "img.ls", Summary: "list",
-		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *Ctx, p registry.Request) (any, error) {
 			return map[string]any{"base": c.BaseDir}, nil
 		},
 	})
 	var out, errOut bytes.Buffer
-	code := Run(context.Background(), r, []string{"img", "ls"}, &fakeCaller{}, &dispatch.Ctx{BaseDir: "/b"}, &out, &errOut)
+	code := Run(context.Background(), r, []string{"img", "ls"}, &fakeCaller{}, &Ctx{BaseDir: "/b"}, &out, &errOut)
 	if code != 0 || !strings.Contains(out.String(), "base: /b") {
 		t.Fatalf("exit=%d out=%q err=%q", code, out.String(), errOut.String())
 	}
@@ -662,10 +660,10 @@ func TestRunLocalCommand(t *testing.T) {
 
 func TestRunLocalNoContext(t *testing.T) {
 	t.Parallel()
-	r := dispatch.New()
-	r.Register(dispatch.Command{
+	r := registry.New[*Ctx]()
+	r.Register(Command{
 		Path: "img.ls", Summary: "list",
-		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) { return nil, nil },
+		Handler: func(c *Ctx, p registry.Request) (any, error) { return nil, nil },
 	})
 	var out, errOut bytes.Buffer
 	if code := Run(context.Background(), r, []string{"img", "ls"}, &fakeCaller{}, nil, &out, &errOut); code != 2 {
@@ -675,15 +673,15 @@ func TestRunLocalNoContext(t *testing.T) {
 
 func TestRunLocalUserError(t *testing.T) {
 	t.Parallel()
-	r := dispatch.New()
-	r.Register(dispatch.Command{
+	r := registry.New[*Ctx]()
+	r.Register(Command{
 		Path: "img.rm", Summary: "rm",
-		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) {
+		Handler: func(c *Ctx, p registry.Request) (any, error) {
 			return nil, apierror.UserError{Code: "not_found", Msg: "no image"}
 		},
 	})
 	var out, errOut bytes.Buffer
-	code := Run(context.Background(), r, []string{"img", "rm"}, &fakeCaller{}, &dispatch.Ctx{}, &out, &errOut)
+	code := Run(context.Background(), r, []string{"img", "rm"}, &fakeCaller{}, &Ctx{}, &out, &errOut)
 	if code != 1 || !strings.Contains(errOut.String(), "not_found") {
 		t.Fatalf("exit=%d err=%q", code, errOut.String())
 	}
@@ -691,13 +689,13 @@ func TestRunLocalUserError(t *testing.T) {
 
 func TestRunLocalStringResult(t *testing.T) {
 	t.Parallel()
-	r := dispatch.New()
-	r.Register(dispatch.Command{
+	r := registry.New[*Ctx]()
+	r.Register(Command{
 		Path: "img.prompt", Summary: "prompt",
-		Handler: func(c *dispatch.Ctx, p registry.Request) (any, error) { return "line1\nline2", nil },
+		Handler: func(c *Ctx, p registry.Request) (any, error) { return "line1\nline2", nil },
 	})
 	var out, errOut bytes.Buffer
-	code := Run(context.Background(), r, []string{"img", "prompt"}, &fakeCaller{}, &dispatch.Ctx{}, &out, &errOut)
+	code := Run(context.Background(), r, []string{"img", "prompt"}, &fakeCaller{}, &Ctx{}, &out, &errOut)
 	if code != 0 || !strings.Contains(out.String(), "line1\nline2") {
 		t.Fatalf("exit=%d out=%q", code, out.String())
 	}
@@ -728,16 +726,16 @@ func TestLocalHandlerMapsAPIError(t *testing.T) {
 	t.Parallel()
 	// A CLI-local composite whose handler returns a *client.APIError must print
 	// the standard "error (code): msg" line and exit 1.
-	r := dispatch.New()
-	r.Register(dispatch.Command{
+	r := registry.New[*Ctx]()
+	r.Register(Command{
 		Path: "cp", Summary: "s",
 		Args: []registry.Arg{{Name: "src", Type: registry.String, Required: true}},
-		Handler: func(*dispatch.Ctx, registry.Request) (any, error) {
+		Handler: func(*Ctx, registry.Request) (any, error) {
 			return nil, &client.APIError{Code: "not_found", Msg: "file not found"}
 		},
 	})
 	var out, errOut bytes.Buffer
-	code := Run(context.Background(), r, []string{"cp", "x"}, &errLocalCaller{}, &dispatch.Ctx{}, &out, &errOut)
+	code := Run(context.Background(), r, []string{"cp", "x"}, &errLocalCaller{}, &Ctx{}, &out, &errOut)
 	if code != 1 || !strings.Contains(errOut.String(), "error (not_found): file not found") {
 		t.Fatalf("code=%d err=%q", code, errOut.String())
 	}

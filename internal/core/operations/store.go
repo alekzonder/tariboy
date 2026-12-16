@@ -16,11 +16,12 @@ import (
 	"unicode/utf8"
 
 	"github.com/alekzonder/tariboy/internal/core/store"
+	"github.com/alekzonder/tariboy/internal/operatorproto"
 )
 
 const (
 	StatusRunning     = "running"
-	StatusSucceeded   = "succeeded"
+	StatusSucceeded   = operatorproto.StatusSucceeded
 	StatusFailed      = "failed"
 	StatusInterrupted = "interrupted"
 )
