@@ -23,7 +23,7 @@ func mustCall(t *testing.T, c *client.Client, method, route string, body any) ma
 
 func TestGroupCommandsAndGroupMail(t *testing.T) {
 	t.Parallel()
-	_, _, c := startDaemon(t)
+	_, c := startIsolatedDaemon(t)
 	source := t.TempDir()
 	if err := os.WriteFile(source+"/Tariboyfile.yaml", []byte("schema_version: 2\nplugins: []\nskills: []\nprompts: []\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -50,7 +50,7 @@ func TestGroupCommandsAndGroupMail(t *testing.T) {
 		t.Fatalf("group members = %v", insp["members"])
 	}
 
-	// The member row carries the group assignment.
+	// The member view carries the group assignment.
 	scout := mustCall(t, c, "GET", "/api/agents/scout", map[string]string{})
 	if scout["group"] != "research" {
 		t.Fatalf("scout group = %v", scout["group"])
