@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"embed"
+	"fmt"
 
 	"github.com/alekzonder/tariboy/sdk/migrate"
 )
@@ -11,6 +12,9 @@ import (
 var migrationsFS embed.FS
 
 func (s *Store) migrate() error {
+	if err := s.backupBeforeScheduler(); err != nil {
+		return fmt.Errorf("pre-scheduler backup: %w", err)
+	}
 	return migrate.Run(s.DB, migrationsFS, "migrations", map[string]migrate.Step{
 		"canonical_timestamps": canonicalizeTimestamps,
 	})

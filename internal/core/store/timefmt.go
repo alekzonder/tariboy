@@ -90,6 +90,7 @@ var timeColumns = map[string][]string{
 	"plugins":                {"installed_at"},
 	"proxy_rules":            {"created_at"},
 	"schedules":              {"next_fire_at", "created_at"},
+	"scheduler_handover":     {"next_fire_at", "created_at"},
 	"schema_migrations":      {"applied_at"},
 	"script_result_outbox":   {"next_attempt_at", "published_at"},
 	"script_runs":            {"created_at", "started_at", "finished_at"},

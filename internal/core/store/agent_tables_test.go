@@ -8,6 +8,7 @@ import (
 // agentKeyedExempt lists agent-keyed tables that agent removal deliberately
 // leaves alone. Every entry needs a reason.
 var agentKeyedExempt = map[string]string{
+	"scheduler_handover":      "immutable transfer by incarnation, removal must not change a paged read",
 	"events":                  "audit log: kept after the agent is removed",
 	"module_agent_references": "module holds restrict agent deletion until the owner releases them",
 	"module_events":           "module event log: agent.removed is written here, and modules read it after the agent is gone",
