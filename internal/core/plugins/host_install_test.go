@@ -287,3 +287,50 @@ func TestHostInstallPackageFailuresKeepTheRunningVersion(t *testing.T) {
 		})
 	}
 }
+
+func TestModuleManifestInstall(t *testing.T) {
+	h, _, ps := newHost(t, &nameRunner{})
+	h.cfg.ModulesOff = true
+	src := writeInstallSource(t, "fresh", "1.0.0")
+	old := filepath.Join(src, legacyManifestFile)
+	current := filepath.Join(src, "module.json")
+	data := []byte(`{"name":"fresh","version":"1.0.0","protocol_version":2,"exec":"run.sh"}`)
+	if err := os.WriteFile(current, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.Install(src); err == nil {
+		t.Error("accepted conflicting manifests")
+	}
+	if _, ok, err := ps.Get("fresh"); ok || err != nil {
+		t.Fatal("conflict changed records", err)
+	}
+	if err := os.WriteFile(old, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadManifest(src); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(current, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadManifest(src); err == nil {
+		t.Error("accepted unreadable second manifest")
+	}
+	if err := os.Remove(current); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(old, current); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadManifest(src); err == nil {
+		t.Error("accepted symlink")
+	}
+	if err := os.Rename(old, current); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := h.Install(src); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

@@ -192,6 +192,9 @@ func BuildEnv(base []string, agentBin, agentName, iterationID, toolsSock string,
 	for k, v := range secrets {
 		m[k] = v
 	}
+	for _, name := range modproto.DaemonAccessEnv {
+		delete(m, name)
+	}
 	m["TARIBOY_AGENT"] = agentName
 	m["TARIBOY_ITERATION"] = iterationID
 	m["TARIBOY_TOOLS_SOCKET"] = toolsSock
@@ -232,7 +235,7 @@ func baseEnv(env []string) []string {
 	return slices.Clone(env)
 }
 
-const agentShellPrelude = `set -e
+var agentShellPrelude = `set -e
 readonly -a tariboy_harness_argv=("${@:3}")
 for script in "$1" "$2"; do
   if [[ -f "$script" ]]; then
@@ -243,6 +246,7 @@ for script in "$1" "$2"; do
     if [[ "$status" != 0 ]]; then exit "$status"; fi
   fi
 done
+builtin unset -v ` + strings.Join(modproto.ModuleLaunchEnv, " ") + ` || exit 1
 exec "${tariboy_harness_argv[@]}"`
 
 func agentShellCommand(bash, baseDir string, layout agentdir.Layout, harnessArgv []string) []string {

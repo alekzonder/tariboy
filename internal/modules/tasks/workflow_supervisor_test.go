@@ -1358,7 +1358,11 @@ func TestRedactCompletionLeavesNoPartialSecret(t *testing.T) {
 
 func TestMergeEnvLaterReplacesEarlierAndStrips(t *testing.T) {
 	t.Parallel()
-	got := mergeEnv([]string{"A=1", "B=1", "TARIBOY_TOOLS_SOCKET=x"}, []string{"B=2", "C=3"}, []string{"A=4"})
+	last := []string{"A=4"}
+	for _, name := range modproto.DaemonAccessEnv {
+		last = append(last, name+"=private")
+	}
+	got := mergeEnv([]string{"A=1", "B=1", "TARIBOY_TOOLS_SOCKET=x"}, []string{"B=2", "C=3"}, last)
 	want := []string{"A=4", "B=2", "C=3"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("mergeEnv = %v, want %v", got, want)

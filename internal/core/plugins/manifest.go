@@ -1,7 +1,9 @@
 package plugins
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/alekzonder/tariboy/internal/core/plugincaps"
+	"github.com/alekzonder/tariboy/internal/safefs"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -113,7 +116,7 @@ type SettingAction struct {
 	Fields []string `json:"fields,omitempty"`
 }
 
-// Manifest is <plugin-dir>/plugin.json.
+// Manifest describes a version of an installed package.
 type Manifest struct {
 	Name             string                `json:"name"`
 	Version          string                `json:"version"`
@@ -153,14 +156,14 @@ type Manifest struct {
 func ParseManifest(b []byte) (Manifest, error) {
 	var m Manifest
 	if err := json.Unmarshal(b, &m); err != nil {
-		return Manifest{}, fmt.Errorf("parse plugin.json: %w", err)
+		return Manifest{}, fmt.Errorf("parse module manifest: %w", err)
 	}
 	return m, nil
 }
 
-// ManifestOf reads a module's manifest as the host reads a plugin.json: through
+// ManifestOf reads a module's manifest as the host reads a package manifest: through
 // JSON and ParseManifest. A module the daemon serves in its own process has no
-// plugin.json; the daemon and the CLI read its manifest from code this way.
+// manifest file. The daemon and the CLI read its manifest from code this way.
 func ManifestOf(m modproto.Manifest) (Manifest, error) {
 	raw, err := json.Marshal(m)
 	if err != nil {
@@ -505,7 +508,7 @@ func ResolveInstalled(pluginsDir string) plugincaps.ExternalResolver {
 }
 
 // ResolveInstalledMetadata validates only active plugin capability metadata.
-// Schema-v2 images name plugins explicitly and never consume plugin.json's
+// Schema-v2 images name modules explicitly and never consume the manifest's
 // legacy prompt field, so a missing legacy prompt file must not affect them.
 func ResolveInstalledMetadata(pluginsDir string) plugincaps.ExternalResolver {
 	return resolveInstalled(pluginsDir, false)
@@ -597,10 +600,35 @@ func readConfinedPrompt(dir string, manifest Manifest) (string, error) {
 	return string(b), nil
 }
 
+const legacyManifestFile = "plugin.json"
+
+// Compare exact bytes so an older reader cannot see a different declaration.
+func manifestBytes(dir string) ([]byte, error) {
+	var data []byte
+	for _, name := range []string{"module.json", legacyManifestFile} {
+		path := filepath.Join(dir, name)
+		raw, _, err := safefs.ReadRegular(path, 0)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read %s: %w", name, err)
+		}
+		if data != nil && !bytes.Equal(data, raw) {
+			return nil, fmt.Errorf("conflicting module manifests in %s", dir)
+		}
+		data = raw
+	}
+	if data == nil {
+		return nil, fmt.Errorf("missing module manifest in %s: %w", dir, os.ErrNotExist)
+	}
+	return data, nil
+}
+
 func LoadManifest(dir string) (Manifest, error) {
-	b, err := os.ReadFile(filepath.Join(dir, "plugin.json"))
+	b, err := manifestBytes(dir)
 	if err != nil {
-		return Manifest{}, fmt.Errorf("read plugin.json: %w", err)
+		return Manifest{}, err
 	}
 	m, err := ParseManifest(b)
 	if err != nil {

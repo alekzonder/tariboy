@@ -273,7 +273,7 @@ sandbox: a module can read whatever the account can read. The controls below
 limit what it gets from the core and what reaches it.
 
 - **Tokens.** Each start of a module gets a new token in
-  `TARIBOY_PLUGIN_TOKEN`. The token is revoked when the process ends. Every
+  `TARIBOY_MODULE_TOKEN` and its legacy alias. The token is revoked when the process ends. Every
   call under `/api/module/v1/` needs it; a missing or stale token is
   `401 unauthorized`, and a protocol 1 plugin's token is `403 forbidden` there.
 - **Module sockets.** The gateway reaches Tasks, Assessments, Stores, Compose and Telegram at
@@ -600,8 +600,8 @@ socket in operator mode, so an agent that runs it sees and changes every task
 as the customer. Run workflows only with agents you trust that far.
 
 - A script receives no agent tools socket and no daemon API variables:
-  `TARIBOY_TOOLS_SOCKET`, `TARIBOY_DAEMON_SOCKET`, `TARIBOY_PLUGIN_SOCKET`, and
-  `TARIBOY_PLUGIN_TOKEN` are removed before and after the profiles and again
+  `TARIBOY_TOOLS_SOCKET`, `TARIBOY_DAEMON_SOCKET` and both sets of module
+  launch variables are removed before and after the profiles and again
   after merging all layers. Protocol variables always take precedence.
   The core isolates exported variables from profile output to prevent
   accidental capture by logging. Profiles and Bash startup code run under

@@ -13,6 +13,7 @@ import (
 	"github.com/alekzonder/tariboy/internal/telegramproto"
 	"github.com/alekzonder/tariboy/internal/version"
 	"github.com/alekzonder/tariboy/sdk/modkit"
+	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 func main() {
@@ -35,7 +36,11 @@ func main() {
 }
 
 func run(ctx context.Context) error {
-	if os.Getenv("TARIBOY_DAEMON_SOCKET") == "" || os.Getenv("TARIBOY_PLUGIN_TOKEN") == "" {
+	token, err := modproto.ModuleTokenEnv.Lookup()
+	if err != nil {
+		return err
+	}
+	if os.Getenv("TARIBOY_DAEMON_SOCKET") == "" || token == "" {
 		return errors.New("module API socket and token are required")
 	}
 	// The SDK starts serving before it calls start under the workdir lock.

@@ -252,22 +252,26 @@ func TestHostInjectsSocketAndTokenEnv(t *testing.T) {
 	waitRunning(t, h, "echo")
 
 	env := er.lastEnv()
+	if !hasEnv(env, "TARIBOY_MODULE_NAME=echo") || !hasEnv(env, "TARIBOY_MODULE_SOCKET="+sock) ||
+		!hasEnv(env, "TARIBOY_MODULE_WORKDIR="+h.workdir("echo")) || !hasEnvKey(env, "TARIBOY_MODULE_TOKEN") {
+		t.Error("missing module launch environment")
+	}
 	// (a) daemon-assigned socket + workdir + daemon socket.
 	if !hasEnv(env, "TARIBOY_PLUGIN_SOCKET="+sock) {
-		t.Fatalf("socket env not injected: %v", env)
+		t.Fatal("socket env not injected")
 	}
 	if !hasEnv(env, "TARIBOY_PLUGIN_NAME=echo") {
-		t.Fatalf("name env not injected: %v", env)
+		t.Fatal("name env not injected")
 	}
 	if !hasEnv(env, "TARIBOY_PLUGIN_WORKDIR="+filepath.Join(h.cfg.PluginsDir, "echo", "workdir")) {
-		t.Fatalf("workdir env not injected: %v", env)
+		t.Fatal("workdir env not injected")
 	}
 	if !hasEnv(env, "TARIBOY_DAEMON_SOCKET=/tmp/d.sock") {
-		t.Fatalf("daemon socket env not injected: %v", env)
+		t.Fatal("daemon socket env not injected")
 	}
 	// (b) per-life token injected by the supervisor seam.
 	if !hasEnvKey(env, "TARIBOY_PLUGIN_TOKEN") {
-		t.Fatalf("token env not injected: %v", env)
+		t.Fatal("token env not injected")
 	}
 	h.StopAll()
 }

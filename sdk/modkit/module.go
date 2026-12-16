@@ -230,7 +230,7 @@ func (e *panicError) Error() string { return fmt.Sprintf("handler panic: %v", e.
 
 // Env is what Run hands to the start function.
 type Env struct {
-	// Workdir is the module's own directory (TARIBOY_PLUGIN_WORKDIR).
+	// Workdir is the module's own directory (TARIBOY_MODULE_WORKDIR).
 	Workdir string
 	// Core is the client of the daemon's module API.
 	Core Core
@@ -265,23 +265,29 @@ type ServeConfig struct {
 	OnListening func()
 }
 
-// Run serves m until ctx ends. It reads TARIBOY_PLUGIN_SOCKET,
-// TARIBOY_PLUGIN_WORKDIR, TARIBOY_DAEMON_SOCKET and TARIBOY_PLUGIN_TOKEN (and
-// TARIBOY_PLUGIN_NAME), takes the exclusive lock of <workdir>/module.lock
+// Run serves m until ctx ends. It reads the module launch variables and
+// TARIBOY_DAEMON_SOCKET, takes the exclusive lock of <workdir>/module.lock
 // (ErrLocked when another process holds it), listens on the socket (mode
 // 0600), prints the protocol 2 handshake line and serves. start runs after the
 // handshake; when it returns an error Run shuts the server down and returns
 // it. When ctx ends Run shuts the server down gracefully (2 s) and returns nil
 // once start has returned, so start must watch its context.
 func Run(ctx context.Context, m *Module, start func(ctx context.Context, env Env) error) error {
-	return Serve(ctx, m, start, ServeConfig{
-		Name:         os.Getenv("TARIBOY_PLUGIN_NAME"),
-		Socket:       os.Getenv("TARIBOY_PLUGIN_SOCKET"),
-		Workdir:      os.Getenv("TARIBOY_PLUGIN_WORKDIR"),
-		DaemonSocket: os.Getenv("TARIBOY_DAEMON_SOCKET"),
-		Token:        os.Getenv("TARIBOY_PLUGIN_TOKEN"),
-		Handshake:    os.Stdout,
-	})
+	cfg := ServeConfig{DaemonSocket: os.Getenv("TARIBOY_DAEMON_SOCKET"), Handshake: os.Stdout}
+	for _, field := range []struct {
+		key  modproto.LaunchVariable
+		dest *string
+	}{
+		{modproto.ModuleNameEnv, &cfg.Name}, {modproto.ModuleSocketEnv, &cfg.Socket},
+		{modproto.ModuleWorkdirEnv, &cfg.Workdir}, {modproto.ModuleTokenEnv, &cfg.Token},
+	} {
+		value, err := field.key.Lookup()
+		if err != nil {
+			return err
+		}
+		*field.dest = value
+	}
+	return Serve(ctx, m, start, cfg)
 }
 
 // Serve is Run with an explicit configuration: the same socket directory
@@ -289,7 +295,7 @@ func Run(ctx context.Context, m *Module, start func(ctx context.Context, env Env
 // and shutdown.
 func Serve(ctx context.Context, m *Module, start func(ctx context.Context, env Env) error, cfg ServeConfig) error {
 	if cfg.Socket == "" || cfg.Workdir == "" {
-		return errors.New("modkit: TARIBOY_PLUGIN_SOCKET and TARIBOY_PLUGIN_WORKDIR must be set")
+		return errors.New("modkit: TARIBOY_MODULE_SOCKET and TARIBOY_MODULE_WORKDIR must be set")
 	}
 	if err := checkSocketDir(filepath.Dir(cfg.Socket)); err != nil {
 		return err

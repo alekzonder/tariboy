@@ -4,7 +4,11 @@
 // may both import it, so it imports only the standard library.
 package protocol
 
-import "time"
+import (
+	"fmt"
+	"os"
+	"time"
+)
 
 // ProtocolV2 is the manifest protocol version that declares an API, hooks and
 // events.
@@ -262,12 +266,41 @@ const (
 	ArgJSONObject = "json_object"
 )
 
-// DaemonAccessEnv names the variables that reach the agent tools socket or the
-// daemon API. A script that must not reach them, such as a workflow script or
-// an agent script run without the tools socket, never receives any of them.
-var DaemonAccessEnv = []string{
-	"TARIBOY_TOOLS_SOCKET",
-	"TARIBOY_DAEMON_SOCKET",
-	"TARIBOY_PLUGIN_SOCKET",
-	"TARIBOY_PLUGIN_TOKEN",
+// LaunchVariable pairs the current and previous spelling for protocol 2.
+type LaunchVariable struct{ Current, Legacy string }
+
+var (
+	ModuleNameEnv    = LaunchVariable{"TARIBOY_MODULE_NAME", "TARIBOY_PLUGIN_NAME"}
+	ModuleSocketEnv  = LaunchVariable{"TARIBOY_MODULE_SOCKET", "TARIBOY_PLUGIN_SOCKET"}
+	ModuleWorkdirEnv = LaunchVariable{"TARIBOY_MODULE_WORKDIR", "TARIBOY_PLUGIN_WORKDIR"}
+	ModuleTokenEnv   = LaunchVariable{"TARIBOY_MODULE_TOKEN", "TARIBOY_PLUGIN_TOKEN"}
+)
+
+// Append sets both names for compatibility with existing executables.
+func (v LaunchVariable) Append(env []string, value string) []string {
+	return append(env, v.Current+"="+value, v.Legacy+"="+value)
 }
+
+// Lookup accepts either spelling. Even an explicitly empty value must agree.
+func (v LaunchVariable) Lookup() (string, error) {
+	current, ok := os.LookupEnv(v.Current)
+	legacy, old := os.LookupEnv(v.Legacy)
+	if !ok {
+		return legacy, nil
+	}
+	if old && current != legacy {
+		return "", fmt.Errorf("conflicting values for %s and %s", v.Current, v.Legacy)
+	}
+	return current, nil
+}
+
+// ModuleLaunchEnv lists private module variables excluded from agent launches.
+var ModuleLaunchEnv = []string{
+	ModuleNameEnv.Current, ModuleNameEnv.Legacy,
+	ModuleSocketEnv.Current, ModuleSocketEnv.Legacy,
+	ModuleWorkdirEnv.Current, ModuleWorkdirEnv.Legacy,
+	ModuleTokenEnv.Current, ModuleTokenEnv.Legacy,
+}
+
+// DaemonAccessEnv lists the variables excluded from isolated script environments.
+var DaemonAccessEnv = append([]string{"TARIBOY_TOOLS_SOCKET", "TARIBOY_DAEMON_SOCKET"}, ModuleLaunchEnv...)

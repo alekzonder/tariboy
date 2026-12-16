@@ -20,8 +20,17 @@ go get "github.com/alekzonder/tariboy/sdk@$sha"
 go mod tidy
 go test ./...
 go build -o echo .
-./echo manifest
+mkdir package
+cp echo package/
+./echo manifest > package/module.json
 ```
+
+[Install the package](https://alekzonder.github.io/tariboy/architecture/modules#operating-modules) on a host that
+supports `module.json`. Earlier packages keep their original manifest name.
+If both names are present their contents must be byte-for-byte identical.
+The host supplies `TARIBOY_MODULE_NAME`, `TARIBOY_MODULE_SOCKET`,
+`TARIBOY_MODULE_WORKDIR`, `TARIBOY_MODULE_TOKEN` and their legacy aliases.
+The SDK also accepts the aliases alone and rejects conflicting values.
 
 The example uses `modkit.Main` to print the manifest or serve the module.
 The operator command `echo.say` takes a required string `text`, returns it

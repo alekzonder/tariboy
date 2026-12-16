@@ -280,11 +280,12 @@ func TestSupervisorRevokesTokenOnEveryExit(t *testing.T) {
 	found := false
 	for _, e := range mintedEnv {
 		if strings.HasPrefix(e, "TARIBOY_PLUGIN_TOKEN=") {
-			found = true
+			_, token, _ := strings.Cut(e, "=")
+			found = token != "" && hasEnv(mintedEnv, "TARIBOY_MODULE_TOKEN="+token)
 		}
 	}
 	if !found {
-		t.Fatal("minted token was not injected into the plugin env")
+		t.Fatal("expected the same minted token in both launch variables")
 	}
 }
 

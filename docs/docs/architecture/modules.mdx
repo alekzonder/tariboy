@@ -26,7 +26,7 @@ operator runs modules.
 | Core module | A module shipped beside `tariboyd` and installed and enabled by default. `scripts` runs agent scripts. `tasks` runs Native Tasks, Goal and workflows. `assessments` stores assessments and computes metrics. `stores` manages sources, automatic builds, image transfers and `image-creator`. `compose` handles teams and first-run setup. `telegram` connects forum topics and agent mail. The core can run independently of all six. |
 | External module | Any other module. The operator installs it from a directory. It speaks the same protocol, but it is not installed automatically and it cannot hold the permissions reserved for core modules. |
 
-A module is a **plugin** whose `plugin.json` declares `protocol_version: 2`.
+A module declares `protocol_version: 2`.
 There is one extension mechanism: modules use the plugin host, the plugin
 install directory, the plugin commands (`tariboy plugin …`) and the plugin
 state. A protocol 1 plugin works as described in
@@ -141,9 +141,14 @@ and a test core that denies all requests. The gateway and
 
 ## Manifest protocol 2
 
-The manifest is `plugin.json` in the version directory of the module,
-`<base-dir>/plugins/<name>/<version>/plugin.json`, as for every plugin. The
-wire types are in `sdk/protocol`; the validation is in
+Generate `module.json` beside the executable with `./echo manifest > module.json`
+for the echo example. The host keeps the package in
+`<base-dir>/plugins/<name>/<version>/`. Existing packages with `plugin.json`
+still work. Both files must be readable, regular files with identical bytes
+if both are present. The host rejects symbolic links and conflicting files
+before installing. Changing the package contents requires a new version.
+
+The wire types are in `sdk/protocol`; the validation is in
 `internal/core/plugins/manifest.go` and `manifest_v2.go`.
 
 ### Example: the scripts module
@@ -343,13 +348,18 @@ session and process group:
 | Item | Value |
 | --- | --- |
 | Working directory | `<base-dir>/plugins/<name>/workdir/` |
-| `TARIBOY_PLUGIN_NAME` | The installed name |
-| `TARIBOY_PLUGIN_SOCKET` | `<base-dir>/plugins/<name>/plugin.sock` by default. Tasks, Assessments, Stores, Compose and Telegram use `<runtime-dir>/modules/<name>.sock` to keep the socket path short |
-| `TARIBOY_PLUGIN_WORKDIR` | The working directory |
+| `TARIBOY_MODULE_NAME` | The installed name |
+| `TARIBOY_MODULE_SOCKET` | `<base-dir>/plugins/<name>/plugin.sock` by default. Tasks, Assessments, Stores, Compose and Telegram use `<runtime-dir>/modules/<name>.sock` to keep the socket path short |
+| `TARIBOY_MODULE_WORKDIR` | The working directory |
 | `TARIBOY_DAEMON_SOCKET` | The Unix socket for the module API. Tasks, Assessments, Stores, Compose and Telegram use the private listener |
 | `TARIBOY_STORES_PLUGINS_DIR` | Absolute installed plugins directory for prompt assembly, supplied only to the verified Stores process |
-| `TARIBOY_PLUGIN_TOKEN` | The module token, new for every start |
+| `TARIBOY_MODULE_TOKEN` | The module token, new for every start |
 | Other variables | The daemon's environment without `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` |
+
+The host also supplies the previous names for all four `TARIBOY_MODULE_`
+variables. The SDK accepts either spelling and rejects conflicting values
+before opening the socket. Agent, script and workflow environments exclude
+both sets of module variables.
 
 The directory `<base-dir>/plugins/<name>/`, which normally holds the socket, the
 version directories, `workdir/` and `logs/`, is created with mode `0700`.
@@ -1502,9 +1512,9 @@ same launch the core uses for an agent's processes: `cwd` is the agent's
 effective working directory; `env` is the daemon environment, the agent's
 environment and its secrets, with the agent bin directory on `PATH`; `argv`
 is the request's `argv` wrapped so that Bash first sources the global and the
-agent shell scripts; `agent_dir` is the absolute agent directory. With
-`tools_socket: false` the environment has none of `TARIBOY_TOOLS_SOCKET`,
-`TARIBOY_DAEMON_SOCKET`, `TARIBOY_PLUGIN_SOCKET` and `TARIBOY_PLUGIN_TOKEN`.
+agent shell scripts; `agent_dir` is the absolute agent directory. Only
+`tools_socket: true` includes `TARIBOY_TOOLS_SOCKET`. Both modes exclude
+`TARIBOY_DAEMON_SOCKET` and both sets of module launch variables.
 An empty `argv` is `400 bad_request`, an unknown agent `404 not_found`. When
 the agent exists but the launch cannot be built, for example because its
 secrets cannot be read or Bash is missing, the answer is
@@ -2577,7 +2587,7 @@ Before teardown, [agent removal checks](#agentremovecheck) and
 
 | Command | Effect |
 | --- | --- |
-| `tariboy plugin install DIR` | Installs and starts an external module from a directory with `plugin.json` and its executable |
+| `tariboy plugin install DIR` | Installs and starts an external module from a directory with `module.json` and its executable |
 | `tariboy plugin disable NAME` | Stops the module with reason `disable`, keeps its data and state, writes the marker `<base-dir>/plugins/<name>/disabled` |
 | `tariboy plugin enable NAME` | Removes the marker and starts the module |
 | `tariboy plugin restart NAME` | Stops with reason `handoff` and starts again |
@@ -2665,7 +2675,7 @@ The host selects [Tasks](#supervised-tasks-startup),
 [Compose](#the-compose-module) and [Telegram](#telegram-commands) before
 agent reattachment and excludes their names and files from ordinary discovery. A bundled
 install changes nothing when the active version already holds the same
-`plugin.json`, executable and agent programs, byte for byte, as the files
+manifest, executable and agent programs, byte for byte, as the files
 beside the daemon. A new version, after an update, is installed and started
 as the first life of that daemon; the version it replaces does not start.
 Different files under a version that is already installed are refused,
