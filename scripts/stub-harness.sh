@@ -113,7 +113,7 @@ if [ -n "${STUB_AI:-}" ]; then
 fi
 
 # Optional: dump this iteration's rendered prompt to a file so an e2e can assert
-# on the inline Messages section (subject/data.files a source plugin published).
+# on the inline Messages section (subject/data.files a source module published).
 # APPENDS (with a separator) rather than overwrites: an agent runs extra
 # message-triggered iterations while letters stay open, and a plain overwrite
 # would leave only the last one's prompt. Accumulating keeps every iteration's

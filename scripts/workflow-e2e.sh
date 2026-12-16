@@ -26,7 +26,7 @@ export TARIBOY_SHIM_BIN="$BIN/tariboy-shim"
 export TARIBOY_STUB_HARNESS="$ROOT/scripts/stub-harness.sh"
 unset TARIBOY_TOOLS_SOCKET TARIBOY_DAEMON_SOCKET E2E_TOKEN
 SOCK="$RUNTIME/tariboyd.sock"
-DB="$BASE/plugins/tasks/workdir/tasks.db"
+DB="$BASE/modules/tasks/workdir/tasks.db"
 DAEMON_LOG="$SANDBOX/daemon.log"
 DPID=""
 STARTED_AT=$SECONDS

@@ -23,7 +23,7 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 # Compile the current source without modifying workspace artifacts. The
 # bundled modules sit beside the daemon, as in an installation.
 cd "$ROOT"
-for name in tariboyd tariboy tariboy-tasks tariboy-module-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-module-assessments tariboy-module-stores tariboy-module-compose tariboy-module-scheduler tariboy-module-groups tariboy-shim tariboy-plugin-telegram; do
+for name in tariboyd tariboy tariboy-tasks tariboy-module-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-module-assessments tariboy-module-stores tariboy-module-compose tariboy-module-scheduler tariboy-module-groups tariboy-shim tariboy-module-telegram; do
   go build -trimpath -o "$BIN/$name" "./cmd/$name"
 done
 
@@ -43,7 +43,7 @@ HOME="$RUNTIME/home" TARIBOY_SHELL_ENV=1 PATH="$LOCAL_BIN:$RUNTIME/prerequisites
 DPID=$!
 wait_for_tasks "$BIN/tariboy" "$SOCK"
 wait_for_stores "$BIN/tariboy" "$SOCK"
-TASKS_CLIENT="$BASE/plugins/tasks/$(ttasks --version)/tariboy-tasks"
+TASKS_CLIENT="$BASE/modules/tasks/$(ttasks --version)/tariboy-tasks"
 check_shared_bins() {
   for dir in "$RUNTIME/bin" "$RUNTIME/core-bin"; do
     for name in ttasks tscripts; do
@@ -59,7 +59,7 @@ IMAGE_SOURCE="$RUNTIME/tasks-image"
 mkdir -p "$IMAGE_SOURCE/skills/tasks/scripts" "$IMAGE_SOURCE/skills/scripts/scripts"
 cat >"$IMAGE_SOURCE/Tariboyfile.yaml" <<'YAML'
 schema_version: 2
-plugins:
+capabilities:
   - name: tasks
   - name: scripts
 skills:
@@ -178,12 +178,12 @@ echo "--- tscripts runs, schedules, reruns and removes agent scripts"
 # it serves.
 for _ in $(seq 1 200); do
   case "$(readlink "$AGENT_BIN/tscripts" 2>/dev/null || true)" in
-    "$BASE/plugins/scripts/"*/tariboy-scripts) break ;;
+    "$BASE/modules/scripts/"*/tariboy-scripts) break ;;
   esac
   sleep 0.1
 done
 case "$(readlink "$AGENT_BIN/tscripts" 2>/dev/null || true)" in
-  "$BASE/plugins/scripts/"*/tariboy-scripts) ;;
+  "$BASE/modules/scripts/"*/tariboy-scripts) ;;
   *) fail "tscripts is not the scripts module's program: $(readlink "$AGENT_BIN/tscripts" 2>/dev/null || echo missing)" ;;
 esac
 tscripts() { TARIBOY_TOOLS_SOCKET="$RUNTIME/worker.sock" "$AGENT_BIN/tscripts" "$@"; }

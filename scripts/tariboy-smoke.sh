@@ -549,7 +549,7 @@ run_compose_preserve_case() {
   local base="$TARIBOY_BASE_DIR"
   local adir="$base/agents/$agent"
 
-  # Two DISTINCT images: v2 drops one plugin from `basic`, so its manifest digest
+  # Two DISTINCT images: v2 drops one capability from the fixture, so its manifest digest
   # differs from v1's (verified: distinct ref AND distinct digest). This makes the
   # up-side image swap observable.
   local ctx; ctx="$(mktemp -d)"

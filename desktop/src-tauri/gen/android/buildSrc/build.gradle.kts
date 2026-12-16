@@ -4,9 +4,9 @@ plugins {
 
 gradlePlugin {
     plugins {
-        create("pluginsForCoolKids") {
+        create("rustBuild") {
             id = "rust"
-            implementationClass = "RustPlugin"
+            implementationClass = "RustBuild"
         }
     }
 }

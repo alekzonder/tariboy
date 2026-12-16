@@ -707,7 +707,7 @@ fn collect_host_scoped(snapshot: &HostScopedSnapshot) -> Result<BundleFiles, Str
             "credentials, secrets and environment values",
             "CONTEXT.md, workdirs and user files",
             "SSH aliases and configuration",
-            "image, plugin and provisioning data",
+            "image, module and provisioning data",
         ],
         max_agent_source_bytes: 128 * 1024 * 1024,
         max_daemon_response_bytes: MAX_DAEMON_ARCHIVE_BYTES,

@@ -219,9 +219,9 @@ if [ -n "$REAL_HARNESS" ]; then
         echo "MANUAL: run 'OPENCODE_CONFIG_DIR=$opencode_bridge $real_bin' and verify inventory-proof in /skills"
         ;;
       claude)
-        plugin_name="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["name"])' "$claude_bridge/.claude-plugin/plugin.json")"
-        "$real_bin" --plugin-dir "$claude_bridge" plugin details "$plugin_name" | grep -F "inventory-proof" >/dev/null
-        echo "OK: real Claude Code plugin inventory contains inventory-proof"
+        bridge_name="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["name"])' "$claude_bridge/.claude-plugin/plugin.json")"
+        "$real_bin" --plugin-dir "$claude_bridge" plugin details "$bridge_name" | grep -F "inventory-proof" >/dev/null
+        echo "OK: real Claude Code inventory contains inventory-proof"
         ;;
       codex)
         real_agent="image-skills-real-codex"

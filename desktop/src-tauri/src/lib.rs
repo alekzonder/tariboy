@@ -1,7 +1,7 @@
 // Mobile entry point. The Android app is the browser-mode SPA in a WebView: it
 // talks to servers the user adds over their own HTTP API, so the host exposes
 // no commands and carries none of the desktop daemon, SSH, tunnel, PTY or
-// updater code in main.rs. Its one plugin keeps web links out of the WebView.
+// updater code in main.rs. It keeps web links out of the WebView.
 
 use tauri::Url;
 

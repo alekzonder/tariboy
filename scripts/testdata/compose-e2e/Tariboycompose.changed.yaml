@@ -27,7 +27,7 @@ task_queues:
       reviewers: [rev]
     workflow: development
     triggers:
-      - pattern: plugin:telegram
+      - pattern: module:telegram
         correlation_key: chat_id
         action: create_task
     env:

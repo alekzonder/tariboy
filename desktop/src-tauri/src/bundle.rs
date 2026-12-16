@@ -21,7 +21,7 @@ pub const BINARIES: [&str; 15] = [
     "tariboy-module-scheduler",
     "tariboy-module-groups",
     "tariboy-shim",
-    "tariboy-plugin-telegram",
+    "tariboy-module-telegram",
     "tbox",
 ];
 pub struct ManagedLink {
@@ -338,7 +338,7 @@ mod tests {
             "tariboy-module-scheduler",
             "tariboy-module-groups",
             "tariboy-shim",
-            "tariboy-plugin-telegram",
+            "tariboy-module-telegram",
             "tbox",
         ] {
             let path = dir.join(name);
@@ -374,6 +374,7 @@ mod tests {
             "tariboy-module-compose",
             "tariboy-module-scheduler",
             "tariboy-module-groups",
+            "tariboy-module-telegram",
         ] {
             let path = dir.join(name);
             std::fs::remove_file(&path).unwrap();

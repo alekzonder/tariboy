@@ -211,7 +211,7 @@ for command in curl python3 tmux timeout; do
 done
 
 HOME=$home sh "$stage/remote-install.sh" "$version" ".stage-alpha-$stamp"
-for name in tariboyd tariboy tariboy-tasks tariboy-mail tariboy-scripts tariboy-shim tariboy-plugin-telegram tbox; do
+for name in tariboyd tariboy tariboy-tasks tariboy-mail tariboy-scripts tariboy-shim tbox; do
   test "$("$release/$name" --version)" = "$version"
 done
 for name in tariboyd tariboy tariboy-mail tariboy-shim tbox; do
@@ -221,7 +221,7 @@ test "$(readlink "$home/.local/bin/tmail")" = "$release/tariboy-mail"
 test "$("$home/.local/bin/tmail" --version)" = "$version"
 test "$(ls -A "$home/.local/bin" | wc -l)" -eq 6
 # Module executables are discovered beside the daemon and have no CLI link.
-for name in tariboy-module-tasks tariboy-module-scripts tariboy-module-assessments tariboy-module-stores tariboy-module-compose tariboy-module-scheduler tariboy-module-groups; do
+for name in tariboy-module-tasks tariboy-module-scripts tariboy-module-assessments tariboy-module-stores tariboy-module-compose tariboy-module-scheduler tariboy-module-groups tariboy-module-telegram; do
   test "$("$release/$name" --version)" = "$version"
 done
 test ! -e "$release/ttasks"
@@ -305,7 +305,7 @@ source="$base/image-sources/alpha-remote"
 mkdir -p "$source/skills/mail" "$source/skills/loop/scripts"
 cat >"$source/Tariboyfile.yaml" <<'YAML'
 schema_version: 2
-plugins:
+capabilities:
   - name: mail
   - name: loop
 skills:
