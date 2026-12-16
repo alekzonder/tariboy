@@ -29,7 +29,7 @@ func composeManifest(t *testing.T) plugins.Manifest {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mf.OperatorDeadlines = bundled.ComposeOperatorDeadlines()
+	mf.State.OperatorDeadlines = bundled.ComposeOperatorDeadlines()
 	return mf
 }
 

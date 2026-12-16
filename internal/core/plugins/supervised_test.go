@@ -67,7 +67,7 @@ func prepareSiblings(t *testing.T, h *Host, launch TasksLaunch, src BundledModul
 	if h.serving["tasks"] == nil || h.serving["assessments"] == nil || len(h.running) != 0 || h.cfg.Tokens.Count() != 0 {
 		t.Fatal("expected both declarations before either process starts")
 	}
-	if len(h.serving["tasks"].manifest.OperatorDeadlines) == 0 || len(h.serving["assessments"].manifest.OperatorDeadlines) != 0 {
+	if len(h.serving["tasks"].manifest.State.OperatorDeadlines) == 0 || len(h.serving["assessments"].manifest.State.OperatorDeadlines) != 0 {
 		t.Fatal("workflow deadlines belong only to Tasks")
 	}
 }

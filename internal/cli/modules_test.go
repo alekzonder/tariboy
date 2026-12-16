@@ -13,15 +13,15 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/commands"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/internal/modulemanifest"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
 // moduleManifest is a protocol 2 manifest with one command, name.ls, in the
 // group name.
-func moduleManifest(name string) plugins.Manifest {
-	return plugins.Manifest{
+func moduleManifest(name string) modulemanifest.Manifest {
+	return modulemanifest.Manifest{
 		Name: name, Version: "1.0.0", ProtocolVersion: modproto.ProtocolV2, Exec: "mod",
 		Capabilities: []string{name},
 		API: modproto.API{
@@ -39,7 +39,7 @@ func moduleManifest(name string) plugins.Manifest {
 
 // installModule writes m as an installed version of its module under
 // pluginsDir; active marks the version active.
-func installModule(t *testing.T, pluginsDir string, m plugins.Manifest, active bool) string {
+func installModule(t *testing.T, pluginsDir string, m modulemanifest.Manifest, active bool) string {
 	t.Helper()
 	raw, err := json.Marshal(m)
 	if err != nil {
@@ -110,7 +110,7 @@ func TestLoadModuleCommandsSkipsInactiveModules(t *testing.T) {
 		t.Fatal(err)
 	}
 	v1 := moduleManifest("legacy")
-	v1.ProtocolVersion = plugins.ProtocolVersion
+	v1.ProtocolVersion = modulemanifest.ProtocolVersion
 	v1.API, v1.Capabilities, v1.Types = modproto.API{}, nil, []string{"tool"}
 	installModule(t, dir, v1, true)
 	if err := os.WriteFile(filepath.Join(dir, "stray-file"), nil, 0o600); err != nil {
@@ -226,5 +226,30 @@ func TestRegisterModuleWorkflowCLI(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestOfflineModuleValidationAndRollback(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	bad := moduleManifest("bad")
+	bad.API.Commands[0].ResultSchema = nil
+	installModule(t, dir, bad, true)
+	clash := moduleManifest("clash")
+	duplicate := clash.API.Commands[0]
+	duplicate.Path = "alpha.ls"
+	clash.API.Commands = append(clash.API.Commands, duplicate)
+	installModule(t, dir, clash, true)
+	installModule(t, dir, moduleManifest("alpha"), true)
+	reg := dispatch.New()
+	err := LoadModuleCommands(reg, dir)
+	if err == nil || !strings.Contains(err.Error(), "result_schema") || !strings.Contains(err.Error(), "alpha.ls") {
+		t.Fatalf("want schema and conflict errors, got %v", err)
+	}
+	if cmds := reg.Commands(); len(cmds) != 1 || cmds[0].Module != "alpha" {
+		t.Fatalf("commands after rollback: %+v", cmds)
+	}
+	if groups := reg.Groups(); len(groups) != 1 || groups[0].Path != "alpha" {
+		t.Fatalf("groups after rollback: %+v", groups)
 	}
 }

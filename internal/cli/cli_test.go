@@ -11,13 +11,12 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/internal/apierror"
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/client"
 	"github.com/alekzonder/tariboy/internal/core/commands"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/core/registry"
-	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
-	"github.com/alekzonder/tariboy/internal/version"
+	"github.com/alekzonder/tariboy/internal/modulemanifest"
 )
 
 type fakeCaller struct {
@@ -206,7 +205,7 @@ func TestRunJSONFlag(t *testing.T) {
 func TestRunValidateExitsNonZeroWhenInvalid(t *testing.T) {
 	t.Parallel()
 	reg := commands.BuildRegistry()
-	manifest, err := plugins.ManifestOf(tasksmodule.ProcessManifest(version.Version))
+	manifest, err := modulemanifest.Parse[struct{}]([]byte(bundled.Tasks(bundled.TaskConfig{}).Declaration))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -343,11 +342,11 @@ func TestMergePluginCommandsRunsActionAndReadsSecretFile(t *testing.T) {
 	if err := os.WriteFile(tokenFile, []byte("123:secret\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	contributions := []plugins.Contribution{{
+	contributions := []modulemanifest.Contribution{{
 		Name: "telegram", Description: "Telegram integration",
-		Commands: []plugins.OperatorCommand{{
+		Commands: []modulemanifest.OperatorCommand{{
 			Path: "configure", Summary: "Configure Telegram", Action: "configure",
-			Args: []plugins.OperatorArg{
+			Args: []modulemanifest.OperatorArg{
 				{Name: "token", Flag: "token-file", Type: "secret-file"},
 				{Name: "allowed_uids", Flag: "allowed-uids", Type: "integer-list", Required: true},
 			},
@@ -389,9 +388,9 @@ func TestMergePluginCommandsRunsActionAndReadsSecretFile(t *testing.T) {
 func TestMergePluginCommandsRejectsCoreNamespaceCollision(t *testing.T) {
 	t.Parallel()
 	r := testTreeReg(t)
-	err := MergePluginCommands(r, []plugins.Contribution{{
+	err := MergePluginCommands(r, []modulemanifest.Contribution{{
 		Name:     "agent",
-		Commands: []plugins.OperatorCommand{{Path: "configure", Summary: "bad", Action: "configure"}},
+		Commands: []modulemanifest.OperatorCommand{{Path: "configure", Summary: "bad", Action: "configure"}},
 	}}, &fakeCaller{}, strings.NewReader(""))
 	if err == nil {
 		t.Fatal("plugin namespace collision should be rejected")
@@ -421,11 +420,11 @@ func TestMergePluginCommandsRejectsPermissiveSecretFile(t *testing.T) {
 	t.Parallel()
 	r := dispatch.New()
 	caller := &fakeCaller{result: json.RawMessage(`{}`)}
-	if err := MergePluginCommands(r, []plugins.Contribution{{
+	if err := MergePluginCommands(r, []modulemanifest.Contribution{{
 		Name: "telegram",
-		Commands: []plugins.OperatorCommand{{
+		Commands: []modulemanifest.OperatorCommand{{
 			Path: "configure", Summary: "Configure", Action: "configure",
-			Args: []plugins.OperatorArg{{Name: "token", Flag: "token-file", Type: "secret-file", Required: true}},
+			Args: []modulemanifest.OperatorArg{{Name: "token", Flag: "token-file", Type: "secret-file", Required: true}},
 		}},
 	}}, caller, strings.NewReader("")); err != nil {
 		t.Fatal(err)

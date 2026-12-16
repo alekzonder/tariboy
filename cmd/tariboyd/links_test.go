@@ -110,7 +110,7 @@ func allowedCoreDependency(pkg string) bool {
 		"libs/imagekit/paths", "libs/imagekit/skill", "libs/imagekit/skillslock", "libs/imagekit/source",
 		"libs/imagekit/stores", "libs/imagekit/tfile":
 		return true
-	case "internal/paths", "internal/logrotate", "internal/apierror", "internal/mailproto",
+	case "internal/modulemanifest", "internal/paths", "internal/logrotate", "internal/apierror", "internal/mailproto",
 		"internal/bundled", "sdk/apischema", "internal/image", "internal/imagecontract", "internal/imagefile", "internal/imageref",
 		"sdk/migrate", "sdk/protocol", "internal/portablearchive", "internal/recurrence",
 		"internal/refstore", "internal/rolefile", "internal/safefs", "internal/scriptproto",
@@ -170,6 +170,15 @@ func TestImageClientDependencies(t *testing.T) {
 	for _, dep := range deps {
 		if inTree(dep, core) || inTree(dep, project+"/internal/modules") {
 			t.Errorf("image client depends on %s", dep)
+		}
+	}
+}
+
+func TestManifestDependencies(t *testing.T) {
+	t.Parallel()
+	for _, dep := range strings.Fields(string(goList(t, "../..", "-deps", "./internal/modulemanifest"))) {
+		if inTree(dep, core) && dep != core+"/registry" || inTree(dep, project+"/internal/modules") {
+			t.Errorf("shared manifest depends on %s", dep)
 		}
 	}
 }

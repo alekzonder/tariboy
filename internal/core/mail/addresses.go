@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/alekzonder/tariboy/internal/core/store"
+	"github.com/alekzonder/tariboy/internal/mailproto"
 )
 
 // DeadModuleRemoved is the dead reason of a letter to a module address that
@@ -27,8 +28,8 @@ var addressNameRE = regexp.MustCompile(AddressNamePattern)
 
 // CoreAddressSchemes are the recipient schemes mail resolves itself; any
 // other scheme names a module address. It is the one list: the manifest check
-// (plugins.CoreAddressSchemes) and the daemon's delivery wake read it.
-var CoreAddressSchemes = []string{"agent", "group", "plugin", "system", "user"}
+// and the daemon's delivery wake read it.
+var CoreAddressSchemes = mailproto.CoreAddressSchemes
 
 // UndeliveredSQL is true for a mail row a module has not received yet.
 const UndeliveredSQL = `(mail.seq > COALESCE((SELECT c.delivered_seq FROM mail_address_cursors c

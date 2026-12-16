@@ -1,10 +1,7 @@
 github.com/alekzonder/tariboy/cmd/tariboy	github.com/alekzonder/tariboy/internal/core/commands	8
 github.com/alekzonder/tariboy/cmd/tariboy	github.com/alekzonder/tariboy/internal/core/dispatch	8
-github.com/alekzonder/tariboy/cmd/tariboy	github.com/alekzonder/tariboy/internal/core/plugins	8
 github.com/alekzonder/tariboy/internal/assessmentcli	github.com/alekzonder/tariboy/internal/core/dispatch	8
 github.com/alekzonder/tariboy/internal/cli	github.com/alekzonder/tariboy/internal/core/dispatch	8
-github.com/alekzonder/tariboy/internal/cli	github.com/alekzonder/tariboy/internal/core/gateway	8
-github.com/alekzonder/tariboy/internal/cli	github.com/alekzonder/tariboy/internal/core/plugins	8
 github.com/alekzonder/tariboy/internal/compose	github.com/alekzonder/tariboy/internal/core/dispatch	8
 github.com/alekzonder/tariboy/internal/core/commands	github.com/alekzonder/tariboy/internal/core/client	8
 github.com/alekzonder/tariboy/internal/core/commands	github.com/alekzonder/tariboy/internal/core/composecmd	8

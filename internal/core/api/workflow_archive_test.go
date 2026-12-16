@@ -72,7 +72,7 @@ func workflowArchiveServer(t *testing.T) (http.Handler, *workflowimage.Registry,
 	if err != nil {
 		t.Fatal(err)
 	}
-	manifest.OperatorDeadlines = bundled.TasksOperatorDeadlines()
+	manifest.State.OperatorDeadlines = bundled.TasksOperatorDeadlines()
 	core := commands.BuildRegistry()
 	handler := m.Handler()
 	gw := gateway.New(core, gateway.NewHandlerBackend(func(name string) (http.Handler, bool) { return handler, name == tasksmodule.Name }), func() string { return "user:customer" }, nil, nil)

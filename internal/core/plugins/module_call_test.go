@@ -163,7 +163,7 @@ func TestPublicProviderLifetime(t *testing.T) {
 	h := moduleHost(t, func(cfg *HostConfig) {
 		cfg.OnModuleState = func(m Manifest, running bool) error {
 			if running {
-				announced <- m.ServiceLife
+				announced <- m.State.ServiceLife
 			}
 			return nil
 		}

@@ -69,7 +69,7 @@ func TestTasksStartupLaunchProvenance(t *testing.T) {
 		t.Fatal("copied manifest granted bundled permissions")
 	}
 	_, manifest, id, err := h.launchManifest(rec, dir)
-	if err != nil || len(manifest.OperatorDeadlines) == 0 {
+	if err != nil || len(manifest.State.OperatorDeadlines) == 0 {
 		t.Fatal("no Tasks deadline rules", err)
 	}
 	cfg := h.supervisorConfig(&runningPlugin{ctx: t.Context(), rec: rec}, manifest, id, SpawnSpec{Name: m.Name}, dir, io.Discard)

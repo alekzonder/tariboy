@@ -242,7 +242,7 @@ func TestWorkflowArchiveGatewayGuard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	manifest.OperatorDeadlines = bundled.TasksOperatorDeadlines()
+	manifest.State.OperatorDeadlines = bundled.TasksOperatorDeadlines()
 	reg := commands.BuildRegistry()
 	server := api.NewServer(reg, &dispatch.Ctx{Log: slog.Default()})
 	gw := gateway.New(reg, gateway.NewSocketBackend(func(name string) (string, bool) { return sock, name == tasksmodule.Name }), func() string { return "user:customer" }, nil, server.RouteTaken)

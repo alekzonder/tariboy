@@ -9,8 +9,8 @@ import (
 	"strings"
 
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
-	"github.com/alekzonder/tariboy/internal/core/gateway"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
+	"github.com/alekzonder/tariboy/internal/core/registry"
+	"github.com/alekzonder/tariboy/internal/modulemanifest"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -40,7 +40,7 @@ func LoadModuleCommands(reg *dispatch.Registry, pluginsDir string, registered ..
 	}
 	var errs []error
 	for _, e := range entries {
-		if !e.IsDir() || !plugins.ValidName(e.Name()) || slices.Contains(registered, e.Name()) {
+		if !e.IsDir() || !modulemanifest.ValidName(e.Name()) || slices.Contains(registered, e.Name()) {
 			continue
 		}
 		m, ok, err := installedModule(filepath.Join(pluginsDir, e.Name()))
@@ -56,35 +56,35 @@ func LoadModuleCommands(reg *dispatch.Registry, pluginsDir string, registered ..
 
 // installedModule reads the manifest of the active version in dir. ok is
 // false when dir holds no active, enabled protocol 2 module.
-func installedModule(dir string) (plugins.Manifest, bool, error) {
-	if _, err := os.Stat(filepath.Join(dir, "disabled")); err == nil {
-		return plugins.Manifest{}, false, nil
+func installedModule(dir string) (modulemanifest.Manifest, bool, error) {
+	if _, err := os.Stat(filepath.Join(dir, modulemanifest.DisabledMarkerFile)); err == nil {
+		return modulemanifest.Manifest{}, false, nil
 	}
-	raw, err := os.ReadFile(filepath.Join(dir, "active-version"))
+	raw, err := os.ReadFile(filepath.Join(dir, modulemanifest.ActiveVersionFile))
 	if errors.Is(err, os.ErrNotExist) {
-		return plugins.Manifest{}, false, nil
+		return modulemanifest.Manifest{}, false, nil
 	}
 	if err != nil {
-		return plugins.Manifest{}, false, err
+		return modulemanifest.Manifest{}, false, err
 	}
 	version := strings.TrimSpace(string(raw))
 	if version == "" || strings.ContainsAny(version, `/\`) || version == "." || version == ".." {
-		return plugins.Manifest{}, false, fmt.Errorf("invalid active version %q", version)
+		return modulemanifest.Manifest{}, false, fmt.Errorf("invalid active version %q", version)
 	}
-	m, err := plugins.LoadManifest(filepath.Join(dir, version))
+	m, err := modulemanifest.Load[struct{}](filepath.Join(dir, version))
 	if err != nil {
-		return plugins.Manifest{}, false, err
+		return modulemanifest.Manifest{}, false, err
 	}
 	if m.Name != filepath.Base(dir) {
-		return plugins.Manifest{}, false, fmt.Errorf("directory contains the manifest of %q", m.Name)
+		return modulemanifest.Manifest{}, false, fmt.Errorf("directory contains the manifest of %q", m.Name)
 	}
 	return m, m.ProtocolVersion == modproto.ProtocolV2, nil
 }
 
 // RegisterModule registers the groups and commands of m, all or nothing.
 // The CLI can supply a decorator when registering a module locally.
-func RegisterModule(reg *dispatch.Registry, m plugins.Manifest, decorate func(*dispatch.Command)) error {
-	cmds, groups, err := gateway.RegistryCommands(m)
+func RegisterModule(reg *dispatch.Registry, m modulemanifest.Manifest, decorate func(*dispatch.Command)) error {
+	cmds, groups, err := modulemanifest.RegistryCommands(m.Name, m.API, moduleHTTP)
 	if err != nil {
 		return err
 	}
@@ -115,4 +115,9 @@ func RegisterModule(reg *dispatch.Registry, m plugins.Manifest, decorate func(*d
 		doneCmds = append(doneCmds, c.Path)
 	}
 	return nil
+}
+
+// Module commands always use the selected transport.
+func moduleHTTP(*dispatch.Ctx, registry.Request) (any, error) {
+	return nil, errors.New("module command requires HTTP")
 }

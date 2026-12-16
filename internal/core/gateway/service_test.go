@@ -479,7 +479,7 @@ func setupGateway(t *testing.T, backend Backend) *Gateway {
 	m.Services = append(m.Services, m.Services[0])
 	m.Services[1].Name = storeproto.CatalogAddService
 	mf := serviceManifest(t, m)
-	mf.TrustedService, mf.ServiceLife = true, make(chan struct{})
+	mf.State.TrustedService, mf.State.ServiceLife = true, make(chan struct{})
 	must(t, g.Activate(mf))
 	g.ServiceTimeout = 5 * time.Millisecond
 	return g
@@ -646,7 +646,7 @@ func TestBundledServiceRequiresSameVerifiedLife(t *testing.T) {
 		}), true
 	}))
 	m := serviceManifest(t, serviceModule("one"))
-	m.ServiceLife = life
+	m.State.ServiceLife = life
 	must(t, g.Activate(m))
 	call := func() error {
 		return g.CallBundledService(t.Context(), "one", testService, servicePayload{}, &servicePayload{})
@@ -655,7 +655,7 @@ func TestBundledServiceRequiresSameVerifiedLife(t *testing.T) {
 	if calls != 0 {
 		t.Fatal("sent to unverified provider")
 	}
-	m.TrustedService = true
+	m.State.TrustedService = true
 	must(t, g.Activate(m))
 	requireServiceUnavailable(t, call(), "one")
 	requireServiceUnavailable(t, call(), "one")

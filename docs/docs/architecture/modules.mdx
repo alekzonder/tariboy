@@ -156,8 +156,12 @@ still work. Both files must be readable, regular files with identical bytes
 if both are present. The host rejects symbolic links and conflicting files
 before installing. Changing the package contents requires a new version.
 
-The wire types are in `sdk/protocol`; the validation is in
-`internal/core/plugins/manifest.go` and `manifest_v2.go`.
+The wire types are in `sdk/protocol`. The CLI and daemon use
+`internal/modulemanifest` to validate installed declarations and convert
+commands and groups into registry entries. Offline help also reads the
+declarations in `internal/bundled`. Only the host assigns provider identity,
+service trust, service lifetime and operator deadlines. These values never
+appear in the manifest JSON.
 
 ### Example: the scripts module
 

@@ -195,13 +195,6 @@ type Host struct {
 	mailKinds mailKinds
 }
 
-type Contribution struct {
-	Name        string                `json:"name"`
-	Description string                `json:"description,omitempty"`
-	Commands    []OperatorCommand     `json:"operator_commands,omitempty"`
-	Settings    *SettingsContribution `json:"settings,omitempty"`
-}
-
 type runningPlugin struct {
 	rec    Record
 	ctx    context.Context // the life's context; done once it is stopped
@@ -892,8 +885,8 @@ func (h *Host) moduleServing(rp *runningPlugin, m Manifest, packageDir string, r
 		if h.supervised[m.Name] != nil && len(m.API.ServiceRoutes) > 0 ||
 			slices.ContainsFunc(m.API.ServiceRoutes, func(route modproto.ServiceRoute) bool { return route.Public }) {
 			id := h.servingIdentity(m.Name)
-			m.ServiceLife, m.TrustedService = id.Lifetime(), id.TrustedModule()
-			if m.ServiceLife == nil {
+			m.State.ServiceLife, m.State.TrustedService = id.Lifetime(), id.TrustedModule()
+			if m.State.ServiceLife == nil {
 				return ErrNotRunning
 			}
 		}
@@ -1739,7 +1732,7 @@ func lifeManifest(rec Record, packageDir string) (Manifest, Identity, error) {
 			return Manifest{}, Identity{}, approvalError(rec.Name)
 		}
 		identity.approved = grants
-		identity.publications, err = m.compilePublications()
+		identity.publications, err = m.CompilePublications()
 		if err != nil {
 			return Manifest{}, Identity{}, err
 		}
@@ -1753,7 +1746,7 @@ func moduleIdentity(m Manifest, bundled bool) Identity {
 	return Identity{Name: m.Name, Protocol: modproto.ProtocolV2, Send: m.HasPermission(modproto.PermMailSend),
 		Permissions: m.Permissions, AgentFields: m.AgentFields,
 		Senders: m.Mail.Senders, LegacyKeyPrefixes: m.Mail.LegacyKeyPrefixes,
-		Events: m.Events, LegacyTables: m.LegacyTables, Kinds: m.Mail.kindNames(),
+		Events: m.Events, LegacyTables: m.LegacyTables, Kinds: m.Mail.KindNames(),
 		AddressSchemes: m.Mail.AddressSchemes, Bundled: bundled}
 }
 

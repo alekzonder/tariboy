@@ -117,7 +117,7 @@ func (h *Host) dropEmbedded(e *embeddedModule) {
 // checkEmbeddedManifest validates m as the manifest of a core module that has
 // no executable.
 func checkEmbeddedManifest(m Manifest) error {
-	if err := m.validate(false); err != nil {
+	if err := m.ValidateEmbedded(); err != nil {
 		return err
 	}
 	if !m.IsModule() {

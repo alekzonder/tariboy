@@ -55,7 +55,7 @@ func tasksModuleManifest(t *testing.T, manifest modproto.Manifest) plugins.Manif
 	if err := m.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	m.OperatorDeadlines = bundled.TasksOperatorDeadlines()
+	m.State.OperatorDeadlines = bundled.TasksOperatorDeadlines()
 	return m
 }
 

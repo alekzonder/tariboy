@@ -10,7 +10,8 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/core/api"
-	"github.com/alekzonder/tariboy/internal/core/mail"
+	"github.com/alekzonder/tariboy/internal/mailproto"
+	"github.com/alekzonder/tariboy/internal/modulemanifest"
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
@@ -28,12 +29,7 @@ var CoreMailSenders = []string{
 
 // CoreMailKinds are the letter kinds the core's own code sends. No module may
 // declare one of them in mail.kinds.
-var CoreMailKinds = []string{"budget.warn", "schedule.fire"}
-
-// CoreAddressSchemes are the recipient schemes the core resolves itself
-// (mail.CoreAddressSchemes, the one list). No module may declare one of them
-// in mail.address_schemes.
-var CoreAddressSchemes = mail.CoreAddressSchemes
+var CoreMailKinds = mailproto.CoreMailKinds
 
 // CanUsePrivate checks both the host-issued identity and the declared grant.
 func (id Identity) CanUsePrivate(permission string) bool {
@@ -201,7 +197,7 @@ func (id Identity) Approved(permission string) bool { return slices.Contains(id.
 func requestedGrants(m Manifest) []string {
 	var grants []string
 	for _, p := range m.Permissions {
-		if strings.HasPrefix(p, modproto.PermServicesCallPrefix) || eventPermission(p) {
+		if strings.HasPrefix(p, modproto.PermServicesCallPrefix) || modulemanifest.EventPermission(p) {
 			grants = append(grants, p)
 		}
 	}

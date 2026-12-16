@@ -26,7 +26,7 @@ func wireUsageTitles(t *testing.T, c *dispatch.Ctx, titles taskproto.TaskTitles)
 	t.Helper()
 	m := tasksmodule.New(tasksmodule.Config{Version: version.Version, Titles: titles})
 	manifest := tasksModuleManifest(t, m.FullManifest())
-	manifest.ServiceLife, manifest.TrustedService = t.Context().Done(), true
+	manifest.State.ServiceLife, manifest.State.TrustedService = t.Context().Done(), true
 	gw := tasksModuleGateway(t, dispatch.New(), manifest, m.Handler())
 	c.UsageTitles = bundled.UsageTitles(gw.CallBundledService)
 	return taskproto.Services{Call: gw.CallBundledService}

@@ -13,15 +13,14 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/internal/assessmentcli"
+	"github.com/alekzonder/tariboy/internal/bundled"
 	"github.com/alekzonder/tariboy/internal/cli"
 	"github.com/alekzonder/tariboy/internal/compose"
 	"github.com/alekzonder/tariboy/internal/core/client"
 	"github.com/alekzonder/tariboy/internal/core/commands"
 	"github.com/alekzonder/tariboy/internal/core/dispatch"
-	"github.com/alekzonder/tariboy/internal/core/plugins"
 	"github.com/alekzonder/tariboy/internal/mailcli"
-	"github.com/alekzonder/tariboy/internal/modules/assessments"
-	tasksmodule "github.com/alekzonder/tariboy/internal/modules/tasks"
+	"github.com/alekzonder/tariboy/internal/modulemanifest"
 	"github.com/alekzonder/tariboy/internal/modules/tasks/taskcli"
 	"github.com/alekzonder/tariboy/internal/paths"
 	"github.com/alekzonder/tariboy/internal/version"
@@ -96,20 +95,10 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 	})
 	// Keep bundled operator commands available for offline help before first install.
 	// The tasks.* commands stay hidden here because tariboy tasks runs ttasks.
-	if err := registerTasksModule(reg); err != nil {
-		fmt.Fprintln(errOut, "tariboy: warning:", err)
-	}
-	if err := registerAssessmentsModule(reg); err != nil {
-		fmt.Fprintln(errOut, "tariboy: warning:", err)
-	}
-	for _, manifest := range []func(string) (plugins.Manifest, error){plugins.StoresManifest, plugins.ComposeManifest} {
-		if err := registerBundledModule(reg, manifest); err != nil {
-			fmt.Fprintln(errOut, "tariboy: warning:", err)
-		}
-	}
+	registered := registerBundledModules(reg, errOut)
 	// Discover other modules from disk so help works with the daemon down.
 	if os.Getenv("TARIBOY_MODULES") != "off" {
-		if err := cli.LoadModuleCommands(reg, p.PluginsDir(), tasksmodule.Name, assessments.Name, "stores", "compose"); err != nil {
+		if err := cli.LoadModuleCommands(reg, p.PluginsDir(), registered...); err != nil {
 			fmt.Fprintln(errOut, "tariboy: warning:", err)
 		}
 	}
@@ -125,29 +114,28 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) int {
 	return cli.Run(ctx, reg, rest, caller, local, out, errOut)
 }
 
-// registerTasksModule registers the groups and commands of the tasks module.
-func registerTasksModule(reg *dispatch.Registry) error {
-	m, err := plugins.ManifestOf(tasksmodule.ProcessManifest(version.Version))
-	if err != nil {
-		return err
+func registerBundledModules(reg *dispatch.Registry, errOut io.Writer) []string {
+	decorators := map[string]func(*dispatch.Command){
+		"tasks":       commands.DecorateWorkflowCLI,
+		"assessments": assessmentcli.DecorateMetricsCLI,
 	}
-	return cli.RegisterModule(reg, m, commands.DecorateWorkflowCLI)
-}
-
-func registerAssessmentsModule(reg *dispatch.Registry) error {
-	m, err := plugins.ManifestOf(assessments.Manifest(version.Version))
-	if err != nil {
-		return err
+	var registered []string
+	for _, raw := range bundled.OperatorDeclarations() {
+		m, err := modulemanifest.Parse[struct{}]([]byte(raw))
+		if err == nil {
+			m.Version = version.Version
+			err = m.Validate()
+		}
+		if err == nil {
+			err = cli.RegisterModule(reg, m, decorators[m.Name])
+		}
+		if err != nil {
+			fmt.Fprintln(errOut, "tariboy: warning:", err)
+			continue
+		}
+		registered = append(registered, m.Name)
 	}
-	return cli.RegisterModule(reg, m, assessmentcli.DecorateMetricsCLI)
-}
-
-func registerBundledModule(reg *dispatch.Registry, manifest func(string) (plugins.Manifest, error)) error {
-	m, err := manifest(version.Version)
-	if err != nil {
-		return err
-	}
-	return cli.RegisterModule(reg, m, nil)
+	return registered
 }
 
 // tasksArgs reports whether argv's first word is tasks and returns argv

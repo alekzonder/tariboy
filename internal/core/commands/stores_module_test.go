@@ -35,7 +35,7 @@ func storesManifest(t *testing.T) plugins.Manifest {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.OperatorDeadlines = bundled.StoresOperatorDeadlines()
+	m.State.OperatorDeadlines = bundled.StoresOperatorDeadlines()
 	return m
 }
 

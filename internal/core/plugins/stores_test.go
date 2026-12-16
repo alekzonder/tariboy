@@ -22,7 +22,7 @@ func TestSupervisedStoresOperatorDeadlines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.OperatorDeadlines != nil || len(m.API.Commands) != 7 || len(m.API.RawRoutes) != 3 {
+	if m.State.OperatorDeadlines != nil || len(m.API.Commands) != 7 || len(m.API.RawRoutes) != 3 {
 		t.Fatal("unexpected Stores manifest")
 	}
 	want := map[string]modproto.OperatorDeadline{}
@@ -34,7 +34,7 @@ func TestSupervisedStoresOperatorDeadlines(t *testing.T) {
 	}
 	p := supervisedModule{source: BundledModule{Manifest: m}, provider: bundled.Stores("")}
 	for range 2 {
-		got := p.manifest().OperatorDeadlines
+		got := p.manifest().State.OperatorDeadlines
 		if !maps.Equal(got, want) {
 			t.Fatalf("deadlines = %v, want %v", got, want)
 		}
@@ -169,10 +169,10 @@ func TestSupervisedStoresSibling(t *testing.T) {
 func checkInstalledStores(t *testing.T, h *Host, m Manifest) {
 	t.Helper()
 	installed, err := LoadManifest(h.versionDir(m.Name, m.Version))
-	if err != nil || !sameManifest(m, installed) || installed.OperatorDeadlines != nil {
+	if err != nil || !sameManifest(m, installed) || installed.State.OperatorDeadlines != nil {
 		t.Fatalf("unexpected installed Stores declaration: %v", err)
 	}
-	if !maps.Equal(h.serving[m.Name].manifest.OperatorDeadlines, bundled.StoresOperatorDeadlines()) {
+	if !maps.Equal(h.serving[m.Name].manifest.State.OperatorDeadlines, bundled.StoresOperatorDeadlines()) {
 		t.Fatal("missing Stores deadlines")
 	}
 	if err := h.StartAll(t.Context()); err != nil {
