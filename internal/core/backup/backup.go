@@ -112,13 +112,20 @@ func Build(w io.Writer, s *store.Store, agentsDir, agentName string, opts Option
 }
 
 type backupSource struct {
-	incarnation string
-	revision    uint64
+	incarnation      string
+	revision         uint64
+	schedulerEffects int64
+	pendingCalendar  bool
 }
 
 func readBackupSource(db *sql.DB, name string) (backupSource, error) {
 	var source backupSource
-	err := db.QueryRow(`SELECT incarnation,goal_config_revision FROM agents JOIN agent_identities USING(name) WHERE name=?`, name).Scan(&source.incarnation, &source.revision)
+	err := db.QueryRow(`SELECT i.incarnation, goal_config_revision,
+		(SELECT count(*) FROM module_effects WHERE publisher='scheduler' AND incarnation=i.incarnation),
+		NOT EXISTS (SELECT 1 FROM module_handover WHERE table_name='scheduler_handover')
+			AND EXISTS (SELECT 1 FROM scheduler_handover WHERE agent=i.name AND incarnation=i.incarnation)
+		FROM agents JOIN agent_identities i USING(name) WHERE name=?`, name).
+		Scan(&source.incarnation, &source.revision, &source.schedulerEffects, &source.pendingCalendar)
 	if err != nil {
 		return source, fmt.Errorf("backup: read source %q: %w", name, err)
 	}
@@ -149,7 +156,7 @@ func buildWith(w io.Writer, s *store.Store, agentsDir, agentName string, opts Op
 	if err != nil {
 		return Manifest{}, err
 	}
-	modules, err := exportModules(opts.Modules, agentName)
+	modules, err := exportModules(opts.Modules, agentName, before.pendingCalendar)
 	if err != nil {
 		return Manifest{}, err
 	}
@@ -225,7 +232,7 @@ func buildWith(w io.Writer, s *store.Store, agentsDir, agentName string, opts Op
 		return Manifest{}, err
 	}
 	if before != after {
-		return Manifest{}, fmt.Errorf("backup: agent %q or its Goal configuration changed during backup", agentName)
+		return Manifest{}, fmt.Errorf("backup: agent %q, its Goal configuration or Scheduler state changed during backup", agentName)
 	}
 	return man, nil
 }
@@ -300,19 +307,23 @@ func dumpTables(db *sql.DB, agent string, opts Options, specs []tableSpec) (map[
 
 // exportModules asks the modules for their data of agent; an empty answer
 // adds no section.
-func exportModules(modules ModuleExporter, agent string) (map[string]json.RawMessage, error) {
-	if modules == nil {
-		return nil, nil
-	}
-	sections, err := modules.Export(agent)
-	if err != nil {
-		return nil, fmt.Errorf("backup: %w", err)
+func exportModules(modules ModuleExporter, agent string, pendingCalendar bool) (map[string]json.RawMessage, error) {
+	var sections map[string]json.RawMessage
+	if modules != nil {
+		var err error
+		sections, err = modules.Export(agent)
+		if err != nil {
+			return nil, fmt.Errorf("backup: %w", err)
+		}
 	}
 	out := map[string]json.RawMessage{}
 	for name, data := range sections {
 		if len(data) > 0 && string(data) != "null" {
 			out[name] = data
 		}
+	}
+	if pendingCalendar && len(out["scheduler"]) == 0 {
+		return nil, fmt.Errorf("backup: pending calendar for %q requires the scheduler module, start it and retry", agent)
 	}
 	if len(out) == 0 {
 		return nil, nil

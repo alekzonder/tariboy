@@ -92,11 +92,15 @@ func restoreLetter(tx *sql.Tx, o p.Owner, l Letter) error {
 	if v.Recipient == "" {
 		v.Recipient = p.RecipientForChannel(v.Agent, v.Channel)
 	}
-	if v.Recipient == "agent:"+v.Agent {
-		v.Recipient = "agent:" + o.Agent
-	}
 	base := v.ID
 	if v.Agent != o.Agent {
+		recipients := strings.Split(v.Recipient, ",")
+		for i, recipient := range recipients {
+			if strings.TrimSpace(recipient) == "agent:"+v.Agent {
+				recipients[i] = "agent:" + o.Agent
+			}
+		}
+		v.Recipient = strings.Join(recipients, ",")
 		if suffix, ok := strings.CutPrefix(v.ID, "sch-"+v.Agent+"-"); ok {
 			base = "sch-" + o.Agent + "-" + suffix
 		} else {

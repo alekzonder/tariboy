@@ -85,9 +85,10 @@ binaries over migrated data can run obsolete schedules.
 
 Agent archives carry current calendars in the Scheduler section. For an
 older archive the restore separates deadlines from calendars and binds
-imported schedules to the restored agent's new incarnation. A current
-section supersedes obsolete rows. Check skipped modules and partial restore
-errors. If Scheduler was unavailable, retain the archive and repeat the
+imported schedules to the restored agent's new incarnation. When the agent
+is renamed, each self-address in a schedule's recipient list follows the
+new name. A current section supersedes obsolete rows. Check skipped modules
+and partial restore errors. If Scheduler was unavailable, retain the archive and repeat the
 restore with Scheduler available. The restored core deadlines can already
 be active.
 
@@ -261,10 +262,13 @@ an agent backup. `KeepOnRemove` marks the agent history: `iterations` and
 `ai_requests`. Agent backup and restore use the rows with a backup position.
 Iteration retention deletes the tables in `store.IterationTables`.
 
-An agent backup checks the source incarnation and Goal configuration
-revision before reading the tables and again after writing the archive.
-A missing or changed source fails the backup. Restore requires exactly
-one agent row matching the manifest before it can replace a destination.
+An agent backup checks the source incarnation, Goal configuration revision
+and Scheduler receipt count before reading the tables and again after
+writing the archive. A new receipt can mean a scheduled letter arrived
+between the mail dump and calendar export. Retry if the source changes.
+If this incarnation has calendar data awaiting handover, backup requires
+a Scheduler export. Restore requires exactly one agent row matching the
+manifest before it can replace a destination.
 
 The `modules` section of `meta.json` holds each module's `agent.export`
 reply. For Tasks, `modules.tasks` holds the selected key and

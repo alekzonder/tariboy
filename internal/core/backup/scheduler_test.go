@@ -9,6 +9,7 @@ import (
 
 	"github.com/alekzonder/tariboy/internal/core/mail"
 	"github.com/alekzonder/tariboy/internal/core/schedule"
+	"github.com/alekzonder/tariboy/internal/core/store"
 	"github.com/alekzonder/tariboy/internal/core/store/storetest"
 )
 
@@ -114,5 +115,57 @@ func TestSchedulerDeadlineRename(t *testing.T) {
 	}
 	if countRows(t, s, "SELECT COUNT(*) FROM schedules WHERE agent='clone' AND enabled=1") != 1 || countRows(t, s, "SELECT COUNT(*) FROM schedules WHERE agent='bot' AND enabled=1") != 2 {
 		t.Fatal("wrong deadline cancellation")
+	}
+}
+
+func TestSchedulerBackupPending(t *testing.T) {
+	s, dir := seed(t)
+	build := func(mods ModuleExporter) error {
+		_, err := Build(&bytes.Buffer{}, s, dir, "bot", Options{Modules: mods}, clk)
+		return err
+	}
+	if _, err := s.DB.Exec(`INSERT INTO scheduler_handover
+		SELECT name, 'old', '', 'rrule', ?, '', '', '', 1, '' FROM agent_identities WHERE name='bot'`, archivedRule); err != nil {
+		t.Fatal(err)
+	}
+	if err := build(nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`UPDATE scheduler_handover SET incarnation=(SELECT incarnation FROM agent_identities WHERE name='bot')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := build(nil); err == nil || !strings.Contains(err.Error(), "scheduler") {
+		t.Fatalf("missing scheduler export: %v", err)
+	}
+	if err := build(&fakeModules{export: map[string]json.RawMessage{"scheduler": json.RawMessage(`{"rule":"FREQ=DAILY"}`)}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkHandoverDone(s.DB, "scheduler_handover", "scheduler", clk()); err != nil {
+		t.Fatal(err)
+	}
+	if err := build(nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSchedulerBackupEffect(t *testing.T) {
+	s, dir := seed(t)
+	mods := &fakeModules{export: map[string]json.RawMessage{"scheduler": json.RawMessage(`{"letters":[{"schedule":{"enabled":false}}]}`)}}
+	mods.onExport = func() {
+		if _, err := s.DB.Exec(`INSERT INTO module_effects
+			SELECT 'scheduler', incarnation, 'mail', 'schedule:one:now', 'digest' FROM agent_identities WHERE name='bot'`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := Build(&bytes.Buffer{}, s, dir, "bot", Options{Modules: mods}, clk); err == nil || !strings.Contains(err.Error(), "changed during backup") {
+		t.Fatalf("effect during export: %v", err)
+	}
+	mods.onExport = func() {
+		if _, err := s.DB.Exec(`INSERT INTO module_effects VALUES ('scheduler', 'other', 'mail', 'schedule:one:now', 'digest')`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := Build(&bytes.Buffer{}, s, dir, "bot", Options{Modules: mods}, clk); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -2941,10 +2941,11 @@ if the build or close fails.
 
 | Case | Behavior |
 | --- | --- |
-| Backup of a missing agent, or a source whose incarnation or Goal configuration revision changes during the build | `400 backup_failed`. Retry with an existing, stable source |
-| Backup; no installed module declares `agent.export` | The archive has no `modules` section |
+| Backup of a missing agent, or a source whose incarnation, Goal configuration revision or Scheduler receipt count changes during the build | `400 backup_failed`. Retry with an existing, stable source |
+| Backup without a pending calendar handover when no installed module declares `agent.export` | The archive has no `modules` section |
 | Backup; a module that declares `agent.export` is enabled and running | Its `data` goes into `meta.json` under `modules.<module>` |
 | Backup; that module is disabled, not running, or held off by `--modules=off` | `409 module_unavailable`, naming the module and its state; no archive is left. Enable or remove the module, then back up again |
+| Backup of an agent with calendar data awaiting handover when Scheduler is missing | `400 backup_failed`. Start the full installation with Scheduler enabled and retry |
 | Backup; the hook fails | `400 backup_failed`, naming the module |
 | Restore; the archive has a module section or legacy table rows, and that module is installed, enabled, running and declares `agent.import` | The core restores its rows and files, then calls `agent.import` |
 | Restore; that module is missing, disabled, down or held off by `--modules=off` | The restore succeeds without that data. The answer names the module once in `skipped_modules` |
