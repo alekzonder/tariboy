@@ -2,7 +2,8 @@ package scheduler
 
 import (
 	"context"
-	"time"
+	"database/sql"
+	"errors"
 
 	"github.com/alekzonder/tariboy/internal/recurrence"
 	p "github.com/alekzonder/tariboy/internal/schedulerproto"
@@ -92,9 +93,16 @@ func (m *Module) services() []modkit.Service {
 }
 
 func (s *process) summary(o p.Owner) (p.Summary, error) {
-	r, err := s.Rule(o.Agent, o.Incarnation)
+	var r timer
+	err := r.scan(s.db.QueryRow(timerQuery+" WHERE agent=? AND incarnation=?", o.Agent, o.Incarnation))
 	out := p.Summary{Agent: o.Agent, Incarnation: o.Incarnation, Schedule: r.Text}
-	if next, ok := recurrence.NextRRule(r.Text, s.clock(), time.Local); ok {
+	if errors.Is(err, sql.ErrNoRows) {
+		return out, nil
+	}
+	if err != nil || r.phase != "" {
+		return out, err
+	}
+	if next, ok := recurrence.NextRRule(r.Text, s.clock(), s.location); ok {
 		out.ScheduleNextAt = modkit.FormatTime(next)
 	}
 	return out, err

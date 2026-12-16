@@ -28,15 +28,17 @@ func (s *process) export(ctx context.Context, name string) (api.ExportResponse, 
 		return out, errChanged
 	}
 	a := Archive{Owner: p.Owner{Agent: name, Incarnation: v.Incarnation}, Letters: []Letter{}}
-	err = s.db.QueryRow("SELECT spec,phase,held_at FROM rules WHERE agent=? AND incarnation=?", name, v.Incarnation).Scan(&a.Rule, &a.RulePhase, &a.HeldAt)
+	var r timer
+	err = r.scan(s.db.QueryRow(timerQuery+" WHERE agent=? AND incarnation=?", name, v.Incarnation))
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return out, err
 	}
+	if err := s.settleSingleton(ctx, &r); err != nil {
+		return out, err
+	}
+	a.Rule, a.RulePhase, a.HeldAt = r.Text, r.phase, r.held
 	if a.RulePhase == "run" {
 		return out, errBusy
-	}
-	if a.RulePhase == "expired" {
-		a.RulePhase = ""
 	}
 	list, err := s.List(name, v.Incarnation)
 	if err != nil {

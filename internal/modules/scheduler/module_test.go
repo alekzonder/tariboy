@@ -208,3 +208,30 @@ func TestStartAndShutdown(t *testing.T) {
 		t.Fatal("agent export succeeded after cancellation")
 	}
 }
+
+func TestSingletonArchive(t *testing.T) {
+	for _, processed := range []bool{false, true} {
+		s, h, now := setup(t)
+		s.location = time.FixedZone("first", 0)
+		_, err := s.SetRule(alice.Agent, alice.Incarnation, singleton)
+		check(t, err)
+		ctx := t.Context()
+		check(t, s.tick(ctx))
+		*now = now.Add(9*time.Hour + 30*time.Minute)
+		h.state = "started"
+		if processed {
+			check(t, s.tick(ctx))
+		}
+		data, err := s.export(ctx, alice.Agent)
+		check(t, err)
+		s.location = time.FixedZone("second", -3600)
+		h.owner.Incarnation = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+		check(t, s.restore(ctx, api.ImportRequest{Agent: alice.Agent, Incarnation: h.owner.Incarnation, Data: data.Data}))
+		check(t, s.tick(ctx))
+		summary, err := s.summary(h.owner)
+		check(t, err)
+		if len(h.attempts) != 2 || h.attempts[1].Action != "status" || summary.ScheduleNextAt != "" {
+			t.Errorf("processed %v: %v %v", processed, h.attempts, summary)
+		}
+	}
+}

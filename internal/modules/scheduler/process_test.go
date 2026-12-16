@@ -108,8 +108,8 @@ func TestDisable(t *testing.T) {
 			add(t, s, "oneshot", "2026-01-01T00:01:00Z")
 			_, err := s.SetRule(alice.Agent, alice.Incarnation, "DTSTART:20260101T000100Z RRULE:FREQ=DAILY;COUNT=1")
 			check(t, err)
-			h.periods = []api.DisabledPeriod{{ID: 3, DisabledAt: modkit.FormatTime(*now), EnabledAt: modkit.FormatTime(now.Add(3 * time.Minute))}}
-			*now = now.Add(3 * time.Minute)
+			h.periods = []api.DisabledPeriod{{ID: 3, DisabledAt: modkit.FormatTime(*now), EnabledAt: modkit.FormatTime(now.Add(3*time.Minute + time.Second))}}
+			*now = now.Add(3*time.Minute + time.Second)
 			check(t, s.reconcile(t.Context()))
 			check(t, s.reconcile(t.Context()))
 			check(t, s.tick(t.Context()))
@@ -206,13 +206,11 @@ func TestAutomaticUnknown(t *testing.T) {
 
 func TestTimeZoneChange(t *testing.T) {
 	s, h, now := setup(t)
-	old := time.Local
-	defer func() { time.Local = old }()
-	time.Local = time.FixedZone("first", 3600)
+	s.location = time.FixedZone("first", 3600)
 	_, err := s.SetRule(alice.Agent, alice.Incarnation, "DTSTART:20260101T090000 RRULE:FREQ=DAILY")
 	check(t, err)
 	check(t, s.tick(t.Context()))
-	time.Local = time.FixedZone("second", 7200)
+	s.location = time.FixedZone("second", 7200)
 	s = &process{Store: s.Store, core: h}
 	h.state = "missed"
 	check(t, s.tick(t.Context()))
@@ -271,5 +269,65 @@ func TestManualMissedThenCancel(t *testing.T) {
 	check(t, err)
 	if len(h.attempts) != 4 || h.attempts[3].Action != "cancel" || h.attempts[2].Occurrence == h.attempts[0].Occurrence || h.attempts[2].Occurrence != h.attempts[3].Occurrence {
 		t.Fatal(h.attempts)
+	}
+}
+
+func TestCronRecoveryAfterEnable(t *testing.T) {
+	for _, delay := range []time.Duration{0, 8 * time.Minute} {
+		t.Run(delay.String(), func(t *testing.T) {
+			s, h, now := setup(t)
+			add(t, s, "cron", "* * * * *")
+			end := now.Add(2 * time.Minute)
+			h.periods = []api.DisabledPeriod{{ID: 1, DisabledAt: modkit.FormatTime(*now), EnabledAt: modkit.FormatTime(end)}}
+			*now = end.Add(delay)
+			check(t, s.reconcile(t.Context()))
+			check(t, s.tick(t.Context()))
+			check(t, s.tick(t.Context()))
+			if len(h.mails) != 1 || h.mails[0].NextFireAt != modkit.FormatTime(end) {
+				t.Fatal(h.mails)
+			}
+			rows, err := s.List(alice.Agent, alice.Incarnation)
+			check(t, err)
+			if rows[0].NextFireAt != modkit.FormatTime(now.Add(time.Minute)) {
+				t.Fatal(rows)
+			}
+		})
+	}
+}
+
+const singleton = "DTSTART:20260101T090000 RRULE:FREQ=DAILY;COUNT=1"
+
+func TestSingletonReceiptAfterZoneChange(t *testing.T) {
+	for _, disable := range []bool{false, true} {
+		s, h, now := setup(t)
+		s.location = time.FixedZone("first", 0)
+		_, err := s.SetRule(alice.Agent, alice.Incarnation, singleton)
+		check(t, err)
+		ctx := t.Context()
+		check(t, s.tick(ctx))
+		*now = now.Add(9*time.Hour + 30*time.Minute)
+		h.lost = true
+		rules, err := s.rules()
+		check(t, err)
+		if err := s.automatic(ctx, rules[0], s.gate(alice.Agent)); !errors.Is(err, modkit.ErrAutomaticIterationUnknown) {
+			t.Fatal(err)
+		}
+		h.lost = false
+		h.state = "started"
+		s.location = time.FixedZone("second", -3600)
+		if disable {
+			h.periods = []api.DisabledPeriod{{ID: 1, DisabledAt: modkit.FormatTime(*now), EnabledAt: modkit.FormatTime(now.Add(time.Hour))}}
+			*now = now.Add(time.Hour)
+		}
+		s = &process{Store: s.Store, core: h}
+		check(t, s.reconcile(ctx))
+		check(t, s.tick(ctx))
+		pending, err := s.pending(alice)
+		check(t, err)
+		summary, err := s.summary(alice)
+		check(t, err)
+		if len(h.attempts) != 3 || h.attempts[2].Action != "status" || h.attempts[2].Occurrence != h.attempts[0].Occurrence || len(pending) > 0 || summary.ScheduleNextAt != "" {
+			t.Errorf("disable %v: %v %v %v", disable, h.attempts, pending, summary)
+		}
 	}
 }

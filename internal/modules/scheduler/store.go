@@ -39,8 +39,9 @@ func RecipientForChannel(agent, channel string) string {
 }
 
 type Store struct {
-	db    *sql.DB
-	clock func() time.Time
+	db       *sql.DB
+	clock    func() time.Time
+	location *time.Location
 }
 
 func Open(workdir string, clock func() time.Time) (*Store, error) {
@@ -51,7 +52,7 @@ func Open(workdir string, clock func() time.Time) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Store{db: db, clock: clock}, nil
+	return &Store{db: db, clock: clock, location: time.Local}, nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }
@@ -156,7 +157,7 @@ func (s *Store) SetRule(agent, incarnation, text string) (Rule, error) {
 		return Rule{}, ErrInvalid
 	}
 	if text != "" {
-		normalized, err := recurrence.NormalizeRRule(text, s.clock(), time.Local)
+		normalized, err := recurrence.NormalizeRRule(text, s.clock(), s.location)
 		if err != nil {
 			return Rule{}, fmt.Errorf("%w: %w", ErrInvalid, err)
 		}
