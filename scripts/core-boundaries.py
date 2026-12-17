@@ -33,10 +33,10 @@ CONTRACT = re.compile(
 )
 
 
-def check_imports(root, allowed):
+def check_imports(root, allowed, tags=""):
     fmt = '{{if not .Standard}}{{or .ForTest .ImportPath}}\t{{.Dir}}\t{{join .Imports " "}}{{end}}'
     lines = subprocess.check_output(
-        [os.getenv("GO", "go"), "list", "-deps", "-test", "-f", fmt, "./..."],
+        [os.getenv("GO", "go"), "list", f"-tags={tags}", "-deps", "-test", "-f", fmt, "./..."],
         text=True, cwd=root,
     )
     if not lines:
@@ -84,5 +84,7 @@ if __name__ == "__main__":
         if root not in ("cmd", "internal") and not Path(root, "go.mod").is_file():
             sys.exit(f"{root}: missing go.mod")
         check_imports(root, (root, *deps))
+        if root not in ("cmd", "internal"):
+            check_imports(root, (root, *deps), "tmux")
         if root != ECHO:
             check_contracts(root)
