@@ -79,3 +79,8 @@ and advances the recipient cursor only on success. Use a stable nonempty ID
 across retries. Deduplicate side effects by ID and return
 `moduleproto.Ack{ID: event.ID}` only after handling succeeds. A reset carries
 `reset: true` and the new boundary ID. Acknowledge it after resynchronizing.
+
+A send to a missing mailbox returns the JSON-RPC code
+`MailboxUnavailable` (-32004). An event handler can acknowledge a
+greeting for an agent that was removed before delivery. Do not treat
+transient transport or storage failures as successful delivery.

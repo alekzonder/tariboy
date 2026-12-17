@@ -48,12 +48,6 @@ func validate(c AgentConfig) error {
 	default:
 		return errors.New("unknown harness")
 	}
-	if c.CWD != "" {
-		info, err := os.Stat(c.CWD)
-		if err != nil || !info.IsDir() || !filepath.IsAbs(c.CWD) {
-			return errors.New("expected an absolute working directory")
-		}
-	}
 	const maxSeconds = int((1<<63 - 1) / time.Second)
 	if c.IntervalSeconds < 0 || c.TimeoutSeconds < 0 || c.IntervalSeconds > maxSeconds || c.TimeoutSeconds > maxSeconds {
 		return errors.New("invalid interval or timeout")
@@ -80,7 +74,15 @@ func (s *Agents) configure(ctx context.Context, c AgentConfig, create bool) (Age
 	}
 	settings := c
 	settings.Capabilities = a.Capabilities
-	if create || !reflect.DeepEqual(settings, a.Config) {
+	sameSettings := !create && reflect.DeepEqual(settings, a.Config)
+	revoking := sameSettings && len(c.Capabilities) < len(a.Capabilities) && checkGrants(a.Capabilities, c.Capabilities) == nil
+	if c.CWD != "" && !revoking {
+		info, err := os.Stat(c.CWD)
+		if err != nil || !info.IsDir() || !filepath.IsAbs(c.CWD) {
+			return Agent{}, errors.New("expected an absolute working directory")
+		}
+	}
+	if !sameSettings {
 		if err := s.idle(ctx, c.Name); err != nil {
 			return Agent{}, err
 		}

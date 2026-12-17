@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"testing"
 
@@ -35,5 +36,22 @@ func TestScopedMailbox(t *testing.T) {
 	r.release("bob", "example")
 	if _, err := client.List(ctx, mailkit.ListParams{}); err == nil {
 		t.Fatal("expired token")
+	}
+}
+
+func TestUnknownRecipientRPC(t *testing.T) {
+	r, err := Open(Options{BaseDir: t.TempDir(), RuntimeDir: t.TempDir(), ShimBin: "true", MailBin: "true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	var reg rpckit.Registry
+	if err := r.Mail.register(&reg, Operator); err != nil {
+		t.Fatal(err)
+	}
+	err = reg.Call(t.Context(), "core.mail.send", mailkit.SendParams{To: []string{"agent:missing"}, Text: "hello"}, nil)
+	var rpc *rpckit.Error
+	if !errors.As(err, &rpc) || rpc.Code != -32004 {
+		t.Fatal(err)
 	}
 }

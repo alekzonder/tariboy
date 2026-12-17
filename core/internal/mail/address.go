@@ -11,6 +11,8 @@ import (
 	"github.com/alekzonder/tariboy/core/internal/module"
 )
 
+var ErrUnknown = errors.New("unknown mailbox")
+
 const Operator = "operator:local"
 
 func Check(ctx context.Context, tx *sql.Tx, address string) error {
@@ -31,5 +33,5 @@ func Check(ctx context.Context, tx *sql.Tx, address string) error {
 			return err
 		}
 	}
-	return errors.New("unknown mailbox")
+	return ErrUnknown
 }
