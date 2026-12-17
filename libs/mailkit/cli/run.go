@@ -76,20 +76,9 @@ func Run(ctx context.Context, c mail.Client, args []string, in io.Reader, out, s
 	var result any
 	switch cmd {
 	case "send":
-		send.To = strings.Split(to, ",")
-		for _, a := range send.To {
-			if !mail.ValidAddress(a) {
-				fmt.Fprintln(stderr, "invalid recipient")
-				return 2
-			}
-		}
-		if deadline != "" {
-			at, err := time.Parse(time.RFC3339Nano, deadline)
-			if err != nil || send.Notice {
-				fmt.Fprintln(stderr, "expected RFC3339 deadline for request")
-				return 2
-			}
-			send.Deadline = &at
+		if err := parseDelivery(&send, to, deadline); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 2
 		}
 		send.Text, err = body(in, send.Text)
 		if err == nil {
@@ -115,6 +104,23 @@ func Run(ctx context.Context, c mail.Client, args []string, in io.Reader, out, s
 		return 1
 	}
 	return 0
+}
+
+func parseDelivery(send *mail.SendParams, to, deadline string) error {
+	send.To = strings.Split(to, ",")
+	for _, a := range send.To {
+		if !mail.ValidAddress(a) {
+			return fmt.Errorf("invalid recipient")
+		}
+	}
+	if deadline != "" {
+		at, err := time.Parse(time.RFC3339Nano, deadline)
+		if err != nil || send.Notice {
+			return fmt.Errorf("expected RFC3339 deadline for request")
+		}
+		send.Deadline = &at
+	}
+	return nil
 }
 
 func body(in io.Reader, text string) (string, error) {
