@@ -75,10 +75,9 @@ func Help(w io.Writer) { f := flags(&Config{}); f.SetOutput(w); f.PrintDefaults(
 func Load(args []string) (Config, error) {
 	var c Config
 	home, err := os.UserHomeDir()
-	if err != nil {
-		return c, err
+	if err == nil {
+		c.BaseDir = filepath.Join(home, ".tariboy")
 	}
-	c.BaseDir = filepath.Join(home, ".tariboy")
 	c.RuntimeRoot = "/tmp"
 	var overrides Config
 	f := flags(&overrides)
@@ -102,6 +101,9 @@ func Load(args []string) (Config, error) {
 	}
 	explicit := c.File != ""
 	if !explicit {
+		if c.BaseDir == "" {
+			return c, errors.New("set HOME or specify --base-dir")
+		}
 		c.File = filepath.Join(c.BaseDir, "config.yaml")
 	}
 	if err := read(&c, explicit); err != nil {

@@ -45,3 +45,9 @@ agent_budget and iteration_budget under proxy for cost accounting and
 admission. See [proxy limits](../libs/aiproxy/README.md). Requests may
 fail during restart. The server restores active leases on the same port
 when proxying resumes.
+
+For local lifecycle control the daemon publishes daemon.json under its
+private runtime directory before starting background work. Verify the
+PID and instance against daemon.status. Only Unix HTTP accepts the private
+daemon.shutdown method with the current instance string. This avoids
+closing the requesting WebSocket before replying.
