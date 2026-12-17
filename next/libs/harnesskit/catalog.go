@@ -26,6 +26,8 @@ var (
 type Config struct {
 	// Started receives the child process group before handshake. An error aborts startup.
 	Started func(int) error `json:"-"`
+	// StartupLease is inherited as fd 3 so a child holds the host lock even before Started.
+	StartupLease *os.File `json:"-"`
 
 	Harness        string         `json:"harness"`
 	CWD            string         `json:"cwd"`

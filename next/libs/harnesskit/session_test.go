@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -519,5 +520,66 @@ func TestLaunchGuard(t *testing.T) {
 	}
 	if err := syscall.Kill(group, 0); !errors.Is(err, syscall.ESRCH) {
 		t.Fatal("unreaped process", err)
+	}
+}
+
+func TestStartupLeaseAfterCrash(t *testing.T) {
+	if dir := os.Getenv("TEST_LEASE_PARENT"); dir != "" {
+		lease, err := os.OpenFile(filepath.Join(dir, "lease"), os.O_CREATE|os.O_RDWR, 0600)
+		if err != nil || syscall.Flock(int(lease.Fd()), syscall.LOCK_SH) != nil {
+			os.Exit(1)
+		}
+		_, _ = Open(t.Context(), Config{CWD: dir, Harness: "opencode", Env: []string{"PATH=" + dir + ":/usr/bin:/bin"}, StartupLease: lease, Started: func(int) error {
+			// Crash before recording the group, leaving the child running.
+			os.Exit(77)
+			return nil
+		}})
+		os.Exit(2)
+	}
+	dir := t.TempDir()
+	script := "#!/bin/sh\ntouch started\nfor i in 1 2 3 4 5; do test -e lease || break; sleep 0.3; done\n"
+	if err := os.WriteFile(filepath.Join(dir, "opencode"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(exe, "-test.run=^TestStartupLeaseAfterCrash$")
+	cmd.Env = append(os.Environ(), "TEST_LEASE_PARENT="+dir)
+	if err := cmd.Run(); err == nil || cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 77 {
+		t.Fatal(err)
+	}
+	for until := time.Now().Add(2 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(dir, "started")); err == nil {
+			break
+		}
+		if time.Now().After(until) {
+			t.Fatal("child did not start")
+		}
+	}
+	f, err := os.Open(filepath.Join(dir, "lease"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); !errors.Is(err, syscall.EWOULDBLOCK) {
+		t.Fatal("unfenced orphan", err)
+	}
+}
+
+func TestSnapshotOutcome(t *testing.T) {
+	s := Session{turn: "one", events: make(chan Event, 2)}
+	s.finish("error", "rejected")
+	if state := s.Snapshot(); state.Outcome != "rejected" || state.Seq != 1 {
+		t.Fatal(state)
+	}
+	s.turn = "two"
+	if state := s.Snapshot(); state.Outcome != "" {
+		t.Fatal(state)
+	}
+	s.finish("done", "end_turn")
+	if state := s.Snapshot(); state.Outcome != "end_turn" || state.Seq != 2 {
+		t.Fatal(state)
 	}
 }

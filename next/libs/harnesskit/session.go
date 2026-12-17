@@ -30,7 +30,7 @@ type Session struct {
 	progressed                           bool
 	caps                                 Capabilities
 	codex, loading, starting, cancelling bool
-	cwd, id, turn                        string
+	cwd, id, turn, outcome               string
 	permissions                          map[string]approval
 	replay                               []Event
 }
@@ -74,6 +74,7 @@ func (s *Session) Capabilities() Capabilities { return s.caps }
 func (s *Session) Events() <-chan Event       { return s.events }
 
 type Snapshot struct {
+	Outcome     string
 	Seq         uint64
 	RequestID   string
 	Permissions []Event
@@ -83,6 +84,9 @@ func (s *Session) Snapshot() Snapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	state := Snapshot{Seq: s.seq, RequestID: s.turn}
+	if s.turn == "" {
+		state.Outcome = s.outcome
+	}
 	for _, p := range s.permissions {
 		e := p.event
 		e.Choices = slices.Clone(e.Choices)
@@ -119,6 +123,7 @@ func (s *Session) emit(e Event) {
 }
 
 func (s *Session) finish(kind, status string) {
+	s.outcome = status
 	s.emit(Event{Kind: kind, Status: status})
 	s.turn = ""
 	s.cancelling = false
