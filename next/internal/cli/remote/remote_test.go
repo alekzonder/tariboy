@@ -174,3 +174,37 @@ func TestWatch(t *testing.T) {
 		t.Fatal("watched write")
 	}
 }
+
+func TestCancelDuringApproval(t *testing.T) {
+	r := new(rpckit.Registry)
+	var writes atomic.Int32
+	r.SetFallback(func(ctx context.Context, method string, p json.RawMessage) (any, error) {
+		if method != "core.module.preview" {
+			writes.Add(1)
+		}
+		return json.RawMessage(`{"permissions":{}}`), nil
+	})
+	c := server(t, r)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	in, writer := io.Pipe()
+	defer writer.Close()
+	done := make(chan error, 1)
+	go func() {
+		done <- Run(ctx, c, []string{"module", "install", "."}, false, false, in, io.Discard, io.Discard)
+		in.Close()
+	}()
+	// The first byte is consumed only once the CLI is reading approval.
+	if _, err := io.WriteString(writer, "y"); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != context.Canceled || writes.Load() != 0 {
+			t.Fatalf("err %v, writes %d", err, writes.Load())
+		}
+	case <-time.After(time.Second):
+		t.Fatal("cancellation blocked waiting for stdin")
+	}
+}
