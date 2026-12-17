@@ -1,0 +1,131 @@
+// Package rpckit provides a typed JSON-RPC registry and HTTP and WebSocket transports.
+package rpckit
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/invopop/jsonschema"
+)
+
+// Registry is ready to use at its zero value. Handlers may run concurrently.
+type Registry struct {
+	mu       sync.RWMutex
+	methods  map[string]entry
+	fallback func(context.Context, string, json.RawMessage) (any, error)
+}
+
+type Method struct {
+	Name   string          `json:"name"`
+	Params json.RawMessage `json:"params"`
+	Result json.RawMessage `json:"result"`
+}
+type entry struct {
+	Method
+	invoke func(context.Context, json.RawMessage) (any, error)
+}
+
+func schema[T any]() (json.RawMessage, error) {
+	ref := jsonschema.Reflector{Anonymous: true}
+	return json.Marshal(ref.ReflectFromType(reflect.TypeFor[T]()))
+}
+
+func Register[P, R any](r *Registry, name string, fn func(context.Context, P) (R, error)) error {
+	if strings.TrimSpace(name) == "" || strings.HasPrefix(name, "rpc.") || fn == nil {
+		return errors.New("invalid RPC registration")
+	}
+	params, err := schema[P]()
+	if err != nil {
+		return err
+	}
+	result, err := schema[R]()
+	if err != nil {
+		return err
+	}
+	invoke := func(ctx context.Context, data json.RawMessage) (any, error) {
+		var in P
+		d := json.NewDecoder(bytes.NewReader(data))
+		d.DisallowUnknownFields()
+		if d.Decode(&in) != nil {
+			return nil, invalidParams()
+		}
+		return fn(ctx, in)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.methods == nil {
+		r.methods = make(map[string]entry)
+	}
+	if _, ok := r.methods[name]; ok {
+		return fmt.Errorf("duplicate RPC method %q", name)
+	}
+	r.methods[name] = entry{Method{name, params, result}, invoke}
+	return nil
+}
+
+// SetFallback routes unknown application methods. The host owns authorization.
+func (r *Registry) SetFallback(fn func(context.Context, string, json.RawMessage) (any, error)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.fallback = fn
+}
+
+// Methods returns a sorted local snapshot. Filter it before publishing it to callers.
+func (r *Registry) Methods() []Method {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]Method, 0, len(r.methods))
+	for _, e := range r.methods {
+		out = append(out, Method{e.Name, bytes.Clone(e.Params), bytes.Clone(e.Result)})
+	}
+	slices.SortFunc(out, func(a, b Method) int { return strings.Compare(a.Name, b.Name) })
+	return out
+}
+
+func (r *Registry) invoke(ctx context.Context, q request) (result any, err error) {
+	defer func() {
+		if recover() != nil {
+			result = nil
+			err = internalError()
+		}
+	}()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if r != nil && !strings.HasPrefix(q.Method, "rpc.") {
+		r.mu.RLock()
+		e, ok := r.methods[q.Method]
+		fallback := r.fallback
+		r.mu.RUnlock()
+		if ok {
+			return e.invoke(ctx, q.Params)
+		}
+		if fallback != nil {
+			return fallback(ctx, q.Method, q.Params)
+		}
+	}
+	return nil, &Error{Code: -32601, Message: "method not found"}
+}
+
+func (r *Registry) Call(ctx context.Context, method string, params, result any) error {
+	q, err := newRequest(method, params, nil)
+	if err != nil {
+		return err
+	}
+	res := r.dispatch(ctx, q)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return res.decode(result)
+}
+
+func (r *Registry) Notify(ctx context.Context, method string, params any) error {
+	return r.Call(ctx, method, params, nil)
+}
