@@ -1,0 +1,8 @@
+{
+  "name": "relay",
+  "version": "1",
+  "binary": "relay",
+  "protocol": 1,
+  "services": [{"name": "test", "methods": ["forward"]}],
+  "permissions": {"methods": ["echo.messages.ping"]}
+}
