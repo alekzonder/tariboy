@@ -82,3 +82,17 @@ func TestFlagOverridesBadEnvironment(t *testing.T) {
 		t.Fatal(c, err)
 	}
 }
+
+func TestExplicitBaseWithoutHome(t *testing.T) {
+	base := isolated(t)
+	t.Setenv("HOME", "")
+	file := filepath.Join(base, "config.yaml")
+	if err := os.WriteFile(file, []byte("base_dir: "+base), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"--base-dir", base}, {"--config", file}} {
+		if c, err := Load(args); err != nil || c.BaseDir != base {
+			t.Fatal(c, err)
+		}
+	}
+}

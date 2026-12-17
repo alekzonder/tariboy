@@ -36,7 +36,10 @@ func (d instance) endpoint(tokenFile string, stop context.CancelFunc) (*transpor
 		type shutdown struct {
 			Instance string `json:"instance"`
 		}
-		if err := rpckit.Register(app.Registry, "daemon.shutdown", func(_ context.Context, p shutdown) (bool, error) {
+		if err := rpckit.Register(app.Registry, "daemon.shutdown", func(ctx context.Context, p shutdown) (bool, error) {
+			if rpckit.PeerFromContext(ctx) != nil {
+				return false, &rpckit.Error{Code: -32601, Message: "shutdown requires local HTTP"}
+			}
 			if p.Instance != d.identity.Instance {
 				return false, &rpckit.Error{Code: -32001, Message: "daemon instance changed"}
 			}
@@ -117,6 +120,10 @@ func (d instance) serve(parent context.Context, c config.Config) error {
 		defer tcp.Close()
 		endpoints[tcp] = remote
 	}
+	if err := d.publish(c); err != nil {
+		return err
+	}
+	defer os.Remove(c.PIDFile())
 	if err := d.runtime.Start(ctx); err != nil {
 		return err
 	}
@@ -127,10 +134,6 @@ func (d instance) serve(parent context.Context, c config.Config) error {
 		go func() { failures <- srv.Serve(l) }()
 		d.logger.Info("listening", "address", l.Addr().String())
 	}
-	if err := d.publish(c); err != nil {
-		return err
-	}
-	defer os.Remove(c.PIDFile())
 	defer d.logger.Info("stopping")
 	select {
 	case <-ctx.Done():
