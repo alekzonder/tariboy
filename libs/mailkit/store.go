@@ -2,6 +2,7 @@ package mailkit
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -161,4 +162,18 @@ func (s *Store) List(ctx context.Context, tx *sql.Tx, as string, p ListParams) (
 		rows, err := tx.QueryContext(ctx, "SELECT "+columns+" FROM mail_letters WHERE "+filter+" AND id>? ORDER BY id LIMIT 100", append(args, p.After)...)
 		return collect(rows, err, true)
 	})
+}
+
+// Retire disconnects an address before reuse. Preserve the other party's
+// history, including stable letter IDs, but prevent replies to a new owner.
+func (s *Store) Retire(ctx context.Context, tx *sql.Tx, address string) error {
+	if !ValidAddress(address) {
+		return errors.New("invalid mailbox")
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE mail_letters SET
+ sender=CASE sender WHEN ?1 THEN ?2 ELSE sender END,
+ recipient=CASE recipient WHEN ?1 THEN ?2 ELSE recipient END,
+ status=CASE status WHEN 'pending' THEN 'closed' ELSE status END
+ WHERE sender=?1 OR recipient=?1`, address, "retired:"+rand.Text())
+	return err
 }

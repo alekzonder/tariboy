@@ -102,3 +102,7 @@ Use `TMAIL_FORMAT=json` for JSON by default. A dash as text reads up to
 syntax errors and 1 for operation errors. The CLI starts no services.
 
 Run `go test -race ./...` and `go vet ./...` in this directory.
+
+When reusing an address for a new owner, call Store.Retire in the removal
+transaction. It replaces the old address with a unique retired identity and
+closes pending requests. Other correspondents keep their letters.
