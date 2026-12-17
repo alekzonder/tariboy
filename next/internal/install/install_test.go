@@ -5,9 +5,11 @@ package install
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"syscall"
 	"testing"
 )
 
@@ -178,5 +180,94 @@ func TestUnknownProcessAndRetention(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, previous)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+type replacingDaemon struct {
+	*process
+	replace func()
+}
+
+func (d replacingDaemon) Stop(ctx context.Context) error {
+	d.replace()
+	return d.process.Stop(ctx)
+}
+
+func TestCurrentReplacedDuringStop(t *testing.T) {
+	for _, version := range []string{active, previous} {
+		root, p := fixture(t)
+		current := filepath.Join(root, "current")
+		if version == previous {
+			s, err := load(root)
+			must(t, err)
+			s.Pending = &transaction{Target: previous, Running: true}
+			must(t, s.save(root))
+			must(t, os.Remove(current))
+			must(t, os.Symlink(previous, current))
+		}
+		must(t, p.Start(t.Context(), filepath.Join(root, version, "tariboyd")))
+		d := replacingDaemon{p, func() {
+			must(t, os.Remove(current))
+			if version == previous {
+				must(t, os.WriteFile(current, []byte("foreign"), 0600))
+			} else {
+				must(t, os.Symlink("foreign", current))
+			}
+		}}
+		_, err := Apply(t.Context(), Request{Rollback: true}, d)
+		if err == nil {
+			t.Errorf("accepted changed current from %s", version)
+		}
+		link, _ := os.Readlink(current)
+		data, _ := os.ReadFile(current)
+		if link != "foreign" && string(data) != "foreign" {
+			t.Errorf("overwrote current from %s", version)
+		}
+	}
+}
+
+func TestHiddenAlias(t *testing.T) {
+	if os.Getenv("TEST_HIDDEN_ALIAS") == "1" {
+		if _, _, errno := syscall.Syscall(syscall.SYS_PRCTL, syscall.PR_SET_DUMPABLE, 0, 0); errno != 0 {
+			t.Fatal(errno)
+		}
+		os.Stdout.WriteString("!")
+		io.Copy(io.Discard, os.Stdin)
+		return
+	}
+	for _, name := range []string{"tariboy-shim", "tariboyd"} {
+		t.Run(name, func(t *testing.T) {
+			root, _ := fixture(t)
+			path := filepath.Join(root, old, name)
+			binary, err := os.ReadFile("/proc/self/exe")
+			must(t, err)
+			must(t, os.WriteFile(path, binary, 0755))
+			s, err := load(root)
+			must(t, err)
+			s.Checks[old], err = digest(filepath.Dir(path))
+			must(t, err)
+			must(t, s.save(root))
+			alias := filepath.Join(t.TempDir(), "helper")
+			must(t, os.Symlink(path, alias))
+			cmd := exec.Command(alias, "-test.run=^TestHiddenAlias$")
+			cmd.Env = append(os.Environ(), "TEST_HIDDEN_ALIAS=1")
+			input, err := cmd.StdinPipe()
+			must(t, err)
+			output, err := cmd.StdoutPipe()
+			must(t, err)
+			must(t, cmd.Start())
+			defer func() { input.Close(); cmd.Wait() }()
+			_, err = io.ReadFull(output, make([]byte, 1))
+			must(t, err)
+			if name == "tariboyd" {
+				if _, err := Apply(t.Context(), Request{Rollback: true}, &process{}); err == nil {
+					t.Fatal("ignored hidden daemon")
+				}
+			} else {
+				must(t, s.cleanup(root, 2))
+				_, err = os.Stat(path)
+				must(t, err)
+			}
+		})
 	}
 }

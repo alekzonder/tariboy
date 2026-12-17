@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -14,18 +13,24 @@ import (
 	"github.com/alekzonder/tariboy/next/internal/release"
 )
 
-// processes returns the versions in use by any program, and the managed
-// daemon PIDs. A failed scan blocks activation and disables pruning.
-func processes(root string, all bool) (map[string]bool, map[int]string, error) {
-	root, err := filepath.EvalSymlinks(root)
+// Linux refuses a writable open of a running executable (ETXTBSY), even
+// when /proc hides its path. Never write to or truncate the file.
+func openIdle(path string) (*os.File, error) {
+	info, err := os.Lstat(path)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("unexpected program %s", path)
+	}
+	return os.OpenFile(path, os.O_WRONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+}
+
+func processes(root string) (map[int]string, error) {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	used := map[string]bool{}
 	daemons := map[int]string{}
 	for _, entry := range entries {
 		pid, err := strconv.Atoi(entry.Name())
@@ -37,7 +42,7 @@ func processes(root string, all bool) (map[string]bool, map[int]string, error) {
 			continue
 		}
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		if info.Sys().(*syscall.Stat_t).Uid != uint32(os.Getuid()) {
 			continue
@@ -48,44 +53,57 @@ func processes(root string, all bool) (map[string]bool, map[int]string, error) {
 			continue
 		}
 		if os.IsPermission(err) {
-			// Some unrelated system services hide exe even from the same user.
-			comm, e := os.ReadFile(filepath.Join(dir, "comm"))
-			name := strings.TrimSuffix(string(comm), "\n")
-			if os.IsNotExist(e) || e == nil && name != "tariboyd" && (!all || !slices.Contains(release.Programs[:], name)) {
-				continue
-			}
+			continue // running checks installed daemon files separately.
 		}
 		if err != nil {
-			return nil, nil, fmt.Errorf("cannot inspect PID %d: %w", pid, err)
+			return nil, fmt.Errorf("cannot inspect PID %d: %w", pid, err)
 		}
-		rel, ok := strings.CutPrefix(path, root+"/")
-		if !ok {
+		if !strings.HasPrefix(path, root+"/") {
 			continue
 		}
-		v, _, _ := strings.Cut(rel, "/")
-		used[v] = true
 		if filepath.Base(strings.TrimSuffix(path, " (deleted)")) == "tariboyd" {
 			daemons[pid] = path
 		}
 	}
-	return used, daemons, nil
+	return daemons, nil
 }
 
-func running(ctx context.Context, d Daemon, root, v string) (bool, error) {
+func (s state) running(ctx context.Context, d Daemon, root, v string) (bool, error) {
 	pid, version, err := d.Status(ctx)
 	if err != nil {
 		return false, err
 	}
-	_, daemons, err := processes(root, false)
-	if err != nil {
-		return false, err
-	}
-	if pid == 0 && version == "" && len(daemons) == 0 {
-		return false, nil
-	}
 	dir, err := filepath.EvalSymlinks(root)
 	if err != nil {
 		return false, err
+	}
+	daemons, err := processes(dir)
+	if err != nil {
+		return false, err
+	}
+	// A second instance of the same executable remains busy after Stop.
+	for version := range s.Checks {
+		if !release.Valid(version) || (pid > 0 && version == v) {
+			continue
+		}
+		path := filepath.Join(dir, version)
+		info, err := os.Lstat(path)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil || !info.IsDir() {
+			return false, fmt.Errorf("cannot inspect installation %s", path)
+		}
+		f, err := openIdle(filepath.Join(path, "tariboyd"))
+		if err != nil {
+			return false, fmt.Errorf("check and stop conflicting instances manually: %w", err)
+		}
+		if err := f.Close(); err != nil {
+			return false, err
+		}
+	}
+	if pid == 0 && version == "" && len(daemons) == 0 {
+		return false, nil
 	}
 	if pid <= 0 || version != v || len(daemons) != 1 || daemons[pid] != filepath.Join(dir, v, "tariboyd") {
 		return false, fmt.Errorf("check and stop conflicting instances manually: selected PID %d version %q, managed daemons %v", pid, version, daemons)
@@ -100,11 +118,11 @@ func fingerprint(d Daemon) string {
 	return ""
 }
 
-func start(ctx context.Context, d Daemon, root, v string) error {
+func (s state) start(ctx context.Context, d Daemon, root, v string) error {
 	if err := d.Start(ctx, filepath.Join(root, v, "tariboyd")); err != nil {
 		return err
 	}
-	ok, err := running(ctx, d, root, v)
+	ok, err := s.running(ctx, d, root, v)
 	if err != nil {
 		return err
 	}
@@ -114,14 +132,14 @@ func start(ctx context.Context, d Daemon, root, v string) error {
 	return nil
 }
 
-func stop(ctx context.Context, d Daemon, root, v string) error {
+func (s state) stop(ctx context.Context, d Daemon, root, v string) error {
 	if err := d.Stop(ctx); err != nil {
 		return err
 	}
 	// RPC shutdown can complete just before the process exits.
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		ok, err := running(ctx, d, root, v)
+		ok, err := s.running(ctx, d, root, v)
 		if !ok && err == nil {
 			return nil
 		}
