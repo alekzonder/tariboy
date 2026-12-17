@@ -23,9 +23,11 @@ type Info struct {
 }
 
 type Session struct {
-	Manifest moduleproto.Manifest
-	Peer     *rpckit.Peer
-	Context  context.Context
+	progressMu sync.Mutex
+	progress   map[int64]func(moduleproto.Progress) error
+	Manifest   moduleproto.Manifest
+	Peer       *rpckit.Peer
+	Context    context.Context
 }
 
 type Hooks struct {
@@ -46,6 +48,7 @@ type Host struct {
 	wg            sync.WaitGroup
 	busy          map[string]bool
 	runs          map[string]*run
+	installations map[string]*byte
 }
 
 type run struct {
@@ -66,7 +69,7 @@ func Open(store *storage.Store, bus *events.Bus, base, runtimeDir string, hooks 
 	if err != nil {
 		return nil, err
 	}
-	return &Host{store: store, bus: bus, root: root, runtime: runtimeDir, hooks: hooks, busy: make(map[string]bool), runs: make(map[string]*run)}, nil
+	return &Host{store: store, bus: bus, root: root, runtime: runtimeDir, hooks: hooks, busy: make(map[string]bool), runs: make(map[string]*run), installations: make(map[string]*byte)}, nil
 }
 
 func (h *Host) Start(ctx context.Context) error {
@@ -288,11 +291,45 @@ func (h *Host) Disable(ctx context.Context, name string) error {
 	return nil
 }
 
+// A queued uninstall cannot outlive this host. Retire its token on removal.
+func (h *Host) PrepareUninstall(ctx context.Context, name string, purge bool) (func(context.Context) error, error) {
+	if err := h.reserve(name); err != nil {
+		return nil, err
+	}
+	defer h.release(name)
+	if _, err := h.Inspect(ctx, name); err != nil {
+		if !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		if _, statErr := os.Lstat(filepath.Join(h.root, ".removing-"+name)); statErr != nil {
+			return nil, err
+		}
+	}
+	h.mu.Lock()
+	token := h.installations[name]
+	if token == nil {
+		token = new(byte)
+		h.installations[name] = token
+	}
+	h.mu.Unlock()
+	return func(ctx context.Context) error { return h.uninstall(ctx, name, purge, token) }, nil
+}
+
 func (h *Host) Uninstall(ctx context.Context, name string, purge bool) error {
+	return h.uninstall(ctx, name, purge, nil)
+}
+
+func (h *Host) uninstall(ctx context.Context, name string, purge bool, expected *byte) error {
 	if err := h.reserve(name); err != nil {
 		return err
 	}
 	defer h.release(name)
+	h.mu.Lock()
+	token := h.installations[name]
+	h.mu.Unlock()
+	if expected != nil && expected != token {
+		return errors.New("installation changed")
+	}
 	if err := directory(h.root); err != nil {
 		return err
 	}
@@ -315,7 +352,13 @@ func (h *Host) Uninstall(ctx context.Context, name string, purge bool) error {
 		// A previous uninstall may have committed before cleanup failed.
 		if errors.Is(err, sql.ErrNoRows) {
 			if _, statErr := root.Lstat(staged); statErr == nil {
-				return root.RemoveAll(staged)
+				if err := root.RemoveAll(staged); err != nil {
+					return err
+				}
+				h.mu.Lock()
+				delete(h.installations, name)
+				h.mu.Unlock()
+				return nil
 			}
 		}
 		return err
@@ -334,6 +377,7 @@ func (h *Host) Uninstall(ctx context.Context, name string, purge bool) error {
 	}
 	h.mu.Lock()
 	delete(h.runs, name)
+	delete(h.installations, name)
 	h.mu.Unlock()
 	return root.RemoveAll(staged)
 }

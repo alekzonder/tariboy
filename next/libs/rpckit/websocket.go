@@ -131,7 +131,7 @@ func (p *Peer) Call(ctx context.Context, method string, params, result any) erro
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	ctx, cancel := callContext(ctx, method)
 	defer cancel()
 	ch := make(chan response, 1)
 	p.mu.Lock()
@@ -153,6 +153,17 @@ func (p *Peer) Call(ctx context.Context, method string, params, result any) erro
 		return res.decode(result)
 	case <-ctx.Done():
 		_ = p.Notify(p.ctx, "rpc.cancel", map[string]json.RawMessage{"id": key})
+		// An operation may already have published before it received cancellation.
+		if ctx.Value(longCallKey{}) == method {
+			select {
+			case res := <-ch:
+				if res.Error == nil {
+					return res.decode(result)
+				}
+			case <-p.Done():
+			case <-time.After(5 * time.Second):
+			}
+		}
 		return ctx.Err()
 	case <-p.Done():
 		return net.ErrClosed

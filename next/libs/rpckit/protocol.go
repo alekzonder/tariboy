@@ -81,7 +81,7 @@ func encode(v any) ([]byte, error) {
 }
 
 func (r *Registry) dispatch(ctx context.Context, q request) response {
-	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	ctx, cancel := callContext(ctx, q.Method)
 	defer cancel()
 	v, err := r.invoke(ctx, q)
 	res := response{Version: "2.0", ID: q.ID}
@@ -227,4 +227,18 @@ func replies(work []func() response, batch bool) any {
 		return out[0]
 	}
 	return out
+}
+
+type longCallKey struct{}
+
+// WithLongCall delegates timeout policy for one method to the caller.
+func WithLongCall(ctx context.Context, method string) context.Context {
+	return context.WithValue(ctx, longCallKey{}, method)
+}
+
+func callContext(ctx context.Context, method string) (context.Context, context.CancelFunc) {
+	if ctx.Value(longCallKey{}) == method {
+		return context.WithCancel(ctx)
+	}
+	return context.WithTimeout(ctx, callTimeout)
 }

@@ -54,3 +54,32 @@ func TestLocalCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestLongCallDeadline(t *testing.T) {
+	var r Registry
+	for _, method := range []string{"slow", "ordinary"} {
+		check(t, Register(&r, method, func(ctx context.Context, _ struct{}) (bool, error) { _, ok := ctx.Deadline(); return ok, nil }))
+	}
+	ctx := WithLongCall(context.Background(), "slow")
+	var deadline bool
+	check(t, r.Call(ctx, "slow", nil, &deadline))
+	if deadline {
+		t.Fatal("long call capped")
+	}
+	check(t, r.Call(ctx, "ordinary", nil, &deadline))
+	if !deadline {
+		t.Fatal("ordinary call unbounded")
+	}
+}
+
+func TestLongCallPreservesCommit(t *testing.T) {
+	var r Registry
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	check(t, Register(&r, "publish", func(context.Context, struct{}) (int, error) { cancel(); return 42, nil }))
+	var result int
+	check(t, r.Call(WithLongCall(ctx, "publish"), "publish", nil, &result))
+	if result != 42 {
+		t.Fatal(result)
+	}
+}

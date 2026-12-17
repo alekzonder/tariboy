@@ -35,3 +35,12 @@ Other mail failures leave the event pending for retry.
 
 Only install trusted programs. [Protocol permissions](../../../libs/moduleproto/README.md)
 limit RPC access and do not sandbox the process.
+
+## Count steps
+
+Run `tariboy echo count --steps 5 --delay-ms 100 --detach` with Echo enabled.
+Use `tariboy operation follow ID` to see progress and the final
+`{"count":5}`. The command accepts 1–10000 steps and a delay of
+0–60000 milliseconds per step. With the image and agent capability
+`echo.count`, `ttool echo.count '{"steps":5}'` calls the same handler
+synchronously. Keep synchronous calls within the 30-second RPC deadline.

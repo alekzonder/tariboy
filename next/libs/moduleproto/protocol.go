@@ -78,6 +78,7 @@ func Serve(ctx context.Context, name, version string, registry *rpckit.Registry)
 	for _, method := range registry.Methods() {
 		if method.Name == OperationMethod {
 			headers.Set("X-Module-Operations", "1")
+			ctx = rpckit.WithLongCall(ctx, OperationMethod)
 		}
 	}
 	peer, err := rpckit.Dial(ctx, "ws://local/", rpckit.UnixClient(socket), headers, registry)

@@ -168,6 +168,10 @@ func (h *Host) server(s *Session, token string, peers chan<- *rpckit.Peer) *http
 		if h.hooks.Registry != nil {
 			registry = h.hooks.Registry(s)
 		}
+		if err := rpckit.Register(registry, moduleproto.ProgressMethod, h.progressHandler(s)); err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
 		peer, err := rpckit.Accept(w, q, registry)
 		if err != nil {
 			return

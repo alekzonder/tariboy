@@ -46,7 +46,7 @@ func main() {
 	check(r.Start(ctx))
 	for _, path := range []string{"bin/modules/echo", "bin/modules/relay"} {
 		m := must(r.Modules.Preview(ctx, path))
-		if m.Name == "echo" && (len(m.Commands) != 1 || m.Commands[0].Name != "ping" || m.Commands[0].Method != "messages.ping") {
+		if m.Name == "echo" && (len(m.Commands) != 2 || m.Commands[0].Name != "ping" || m.Commands[0].Method != "messages.ping") {
 			panic("missing echo ping command")
 		}
 		must(r.Modules.Install(ctx, path, m.Permissions))
@@ -76,11 +76,11 @@ func main() {
 
 func checkAgent(ctx context.Context, r *core.Runtime) {
 	check(os.Mkdir("image", 0700))
-	check(os.WriteFile("image/Tariboyfile.yaml", []byte("schema_version: 2\ncapabilities:\n  - name: echo.ping\nprompts:\n  - file: ./role.md\n"), 0600))
+	check(os.WriteFile("image/Tariboyfile.yaml", []byte("schema_version: 2\ncapabilities:\n  - name: echo.ping\n  - name: echo.count\nprompts:\n  - file: ./role.md\n"), 0600))
 	check(os.WriteFile("image/role.md", []byte("ping"), 0600))
 	must(r.Images.Build("image", "sample", nil))
 	create := func(name string) {
-		must(r.Agents.Create(ctx, core.AgentConfig{Name: name, Harness: "stub", Image: "sample", Capabilities: []string{"echo.ping"}}))
+		must(r.Agents.Create(ctx, core.AgentConfig{Name: name, Harness: "stub", Image: "sample", Capabilities: []string{"echo.ping", "echo.count"}}))
 	}
 	// A deleted recipient must not block later greetings during replay.
 	check(r.Modules.Disable(ctx, "echo"))
@@ -102,6 +102,14 @@ func checkAgent(ctx context.Context, r *core.Runtime) {
 	letters := must(r.Mail.List(ctx, "agent:alice", mailkit.ListParams{}))
 	if len(letters) != 1 || letters[0].Text != "Hello, alice!" || letters[0].From != "module:echo" {
 		panic(fmt.Sprintf("unexpected greetings: %+v", letters))
+	}
+	params := json.RawMessage(`{"steps":3}`)
+	tool := must(r.Services.Tool(ctx, "alice", "echo.count", params))
+	_, run, err := r.Modules.PrepareOperation(ctx, "echo.messages.count", params)
+	check(err)
+	result := must(run(ctx, 42, nil))
+	if string(result) != `{"count":3}` || string(tool.(json.RawMessage)) != string(result) {
+		panic("count results disagree")
 	}
 	it := must(r.Iterations.Start(ctx, "alice"))
 	await(ctx, func() bool {

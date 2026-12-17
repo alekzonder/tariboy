@@ -23,7 +23,8 @@ func TestMain(m *testing.M) {
 		if err := os.WriteFile("state", []byte(token), 0600); err != nil {
 			os.Exit(1)
 		}
-		if moduleproto.Serve(context.Background(), "sample", "1", &rpckit.Registry{}) != nil {
+		var reg rpckit.Registry
+		if moduleproto.RegisterOperations(&reg) != nil || rpckit.Register(&reg, "text.run", sampleRun) != nil || moduleproto.Serve(context.Background(), "sample", "1", &reg) != nil {
 			os.Exit(2)
 		}
 		os.Exit(0)
@@ -359,7 +360,9 @@ func TestRetryFailedPurge(t *testing.T) {
 	if _, err = h.Install(ctx, dir, h.hooks.Catalog()); err == nil {
 		t.Fatal("reinstalled with outstanding purge")
 	}
-	check(t, h.Uninstall(ctx, "sample", true))
+	retry, err := h.PrepareUninstall(ctx, "sample", true)
+	check(t, err)
+	check(t, retry(ctx))
 	_, err = h.Install(ctx, dir, h.hooks.Catalog())
 	check(t, err)
 	if _, err = os.Stat(data); !os.IsNotExist(err) {
@@ -379,4 +382,92 @@ func TestPurgeRollback(t *testing.T) {
 		t.Fatal("expected purge error")
 	}
 	check(t, h.Enable(ctx, "sample"))
+}
+
+func TestApprovalIdentity(t *testing.T) {
+	h := newHost(t)
+	ctx := t.Context()
+	dir := fixture(t, "sample")
+	m, digest, err := h.PreviewDigest(ctx, dir)
+	check(t, err)
+	install, err := h.PrepareInstall(ctx, dir, m.Permissions, digest)
+	check(t, err)
+	check(t, os.WriteFile(filepath.Join(dir, m.Binary), []byte("replacement"), 0700))
+	if _, err = h.PrepareInstall(ctx, dir, m.Permissions, digest); err == nil {
+		t.Fatal("approved changed package")
+	}
+	if _, err = install(ctx); err == nil {
+		t.Fatal("published changed package")
+	}
+	_, err = h.Install(ctx, dir, m.Permissions)
+	check(t, err)
+	remove, err := h.PrepareUninstall(ctx, m.Name, true)
+	check(t, err)
+	check(t, h.Uninstall(ctx, m.Name, false))
+	_, err = h.Install(ctx, dir, m.Permissions)
+	check(t, err)
+	if err = remove(ctx); err == nil {
+		t.Fatal("purged replacement")
+	}
+	_, err = h.Inspect(ctx, m.Name)
+	check(t, err)
+}
+
+func TestModuleProgress(t *testing.T) {
+	h := newHost(t)
+	ctx := t.Context()
+	dir := fixture(t, "sample")
+	check(t, os.WriteFile(filepath.Join(dir, "module.json"), []byte(`{"name":"sample","version":"1","protocol":1,"binary":"program",
+ "services":[{"name":"text","methods":["run"]}],
+ "commands":[{"name":"run","method":"text.run","command":{"path":"sample.run","summary":"Run","model":"operation"},
+ "operation":{"stages":{"scan":"Scanning"},"result":{"count":"integer"}}}]}`), 0600))
+	_, err := h.Install(ctx, dir, moduleproto.Permissions{})
+	check(t, err)
+	check(t, h.Enable(ctx, "sample"))
+	if _, _, err = h.PrepareOperation(ctx, "sample.text.run", []byte(`{"private":1}`)); err == nil {
+		t.Fatal("unexpected argument")
+	}
+	_, run, err := h.PrepareOperation(ctx, "sample.text.run", []byte("{}"))
+	check(t, err)
+	var got []moduleproto.Progress
+	result, err := run(ctx, 7, func(p moduleproto.Progress) { got = append(got, p) })
+	check(t, err)
+	if string(result) != `{"count":1}` || len(got) != 1 || got[0].ID != 7 {
+		t.Fatal(string(result), got)
+	}
+	if out, err := run(ctx, 8, nil); err == nil || out != nil || strings.Contains(err.Error(), "private") {
+		t.Fatal("unsafe result", string(out), err)
+	}
+	check(t, h.Restart(ctx, "sample"))
+	if _, err = run(ctx, 9, nil); err == nil {
+		t.Fatal("used replacement provider")
+	}
+}
+
+func sampleRun(ctx context.Context, _ struct{}) (map[string]int, error) {
+	id := moduleproto.OperationID(ctx)
+	for _, p := range []moduleproto.Progress{{ID: id + 1, Stage: "scan", Total: 1}, {ID: id, Stage: "other", Total: 1}, {ID: id, Stage: "scan", Current: 2, Total: 1}} {
+		if err := rpckit.PeerFromContext(ctx).Call(ctx, moduleproto.ProgressMethod, p, nil); err == nil {
+			return nil, fmt.Errorf("accepted invalid progress")
+		}
+	}
+	if id == 8 {
+		return map[string]int{"private": 1}, nil
+	}
+	return map[string]int{"count": 1}, moduleproto.Report(ctx, "scan", 1, 1)
+}
+
+func TestCleanupApprovalCannotRemoveNewInstall(t *testing.T) {
+	h := newHost(t)
+	ctx := t.Context()
+	staged := filepath.Join(h.root, ".removing-sample")
+	check(t, os.Mkdir(staged, 0700))
+	remove, err := h.PrepareUninstall(ctx, "sample", true)
+	check(t, err)
+	check(t, os.Remove(staged))
+	_, err = h.Install(ctx, fixture(t, "sample"), h.hooks.Catalog())
+	check(t, err)
+	if err = remove(ctx); err == nil {
+		t.Fatal("cleanup removed new installation")
+	}
 }
