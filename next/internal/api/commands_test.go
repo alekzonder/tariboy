@@ -1,12 +1,16 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/alekzonder/tariboy/next/libs/diagnostickit"
+	"github.com/alekzonder/tariboy/next/libs/logkit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
@@ -41,9 +45,13 @@ func TestDefinitions(t *testing.T) {
 	}
 }
 func TestFindings(t *testing.T) {
+	a, err := New(nil, Identity{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	secret := errors.New("private-cause-123")
 	problem := diagnostickit.New("image.prompt_not_found", "Missing prompt").WithField("prompts[0].file").WithCause(secret)
-	err := publicError(t.Context(), "core.image.build", errors.Join(problem, secret))
+	err = a.publicError(t.Context(), "core.image.build", errors.Join(problem, secret))
 	var rpc *rpckit.Error
 	if !errors.As(err, &rpc) || rpc.Message != "Missing prompt" {
 		t.Fatal(err)
@@ -52,7 +60,33 @@ func TestFindings(t *testing.T) {
 	if strings.Contains(string(b), secret.Error()) || !strings.Contains(string(b), "image.prompt_not_found") {
 		t.Fatal(string(b))
 	}
-	if publicError(t.Context(), "core.image.build", secret).Error() == "core.image.build failed" {
+	if a.publicError(t.Context(), "core.image.build", secret).Error() == "core.image.build failed" {
 		t.Fatal("no actionable fallback")
+	}
+}
+func TestLogErrorCode(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "daemon.log")
+	l, err := logkit.Open(path, logkit.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	a := &API{Registry: new(rpckit.Registry), logger: l.Logger}
+	if err := bind(a, "core.image.list", "List images", "", "", func(context.Context, struct{}) (int, error) { return 0, errors.New("private-cause-123") }); err != nil {
+		t.Fatal(err)
+	}
+	var rpc *rpckit.Error
+	ctx := logkit.WithIDs(t.Context(), "req99", 0)
+	if !errors.As(a.Registry.Call(ctx, "core.image.list", nil, nil), &rpc) {
+		t.Fatal("no error")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{string(data), string(rpc.Data)} {
+		if strings.Contains(s, "private-cause-123") || !strings.Contains(s, "core.image.list") || !strings.Contains(s, "internal_error") || !strings.Contains(s, "req99") {
+			t.Fatal(s)
+		}
 	}
 }

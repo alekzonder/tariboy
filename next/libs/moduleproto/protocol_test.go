@@ -31,6 +31,10 @@ func TestHandshake(t *testing.T) {
 			t.Errorf("failed rejection or leaked token")
 		}
 	}
+	m.Commands = []Binding{{Operation: &OperationSchema{}}}
+	if h.Validate(m, "fresh") == nil {
+		t.Fatal("missing operation support")
+	}
 	h.Token = ""
 	if h.Validate(m, "") == nil {
 		t.Fatal("empty token accepted")
@@ -62,9 +66,12 @@ func TestServe(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if err := RegisterOperations(&module); err != nil {
+		t.Fatal(err)
+	}
 	connected := make(chan *rpckit.Peer, 1)
 	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if HandshakeFromRequest(r).Validate(Manifest{Name: "sample", Version: "1", Protocol: 1}, "fresh") != nil {
+		if HandshakeFromRequest(r).Validate(Manifest{Commands: []Binding{{Operation: &OperationSchema{}}}, Name: "sample", Version: "1", Protocol: 1}, "fresh") != nil {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}

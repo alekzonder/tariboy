@@ -124,3 +124,8 @@ each a boolean or signed 64-bit integer. Use at most 32 fields and
 32 stages. The encoded result must fit in 4096 bytes. Extra fields, nulls,
 duplicate keys and arbitrary text fail validation. Never include secrets
 or private data in metadata, progress or results.
+
+Serve advertises operation support during the authenticated handshake when
+the registry contains OperationMethod. A package declaring an operation
+must register the handler before connecting. Request-only packages need
+no additional header.
