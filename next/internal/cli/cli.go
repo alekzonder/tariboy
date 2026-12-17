@@ -14,8 +14,10 @@ import (
 	"github.com/alekzonder/tariboy/next/internal/cli/local"
 	"github.com/alekzonder/tariboy/next/internal/cli/remote"
 	"github.com/alekzonder/tariboy/next/internal/config"
+	"github.com/alekzonder/tariboy/next/internal/operationargs"
 	"github.com/alekzonder/tariboy/next/internal/version"
 	ck "github.com/alekzonder/tariboy/next/libs/commandkit"
+	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
 type options struct {
@@ -199,7 +201,29 @@ func (o options) run(ctx context.Context, commands remote.Catalog, in io.Reader,
 	if err != nil {
 		return usage(o, err, commands, key)
 	}
+	if err := validateArgs(key, params); err != nil {
+		return usage(o, err, commands, key)
+	}
 	return o.execute(ctx, commands, b, params, in, out, diagnostics)
+}
+
+func validateArgs(key string, p map[string]any) error {
+	switch key {
+	case "operation cleanup":
+		age, _ := p["older_than"].(string)
+		_, err := operationargs.ParseAge(age)
+		return err
+	case "operation list", "operation logs", "mail list":
+		for _, name := range []string{"before", "after"} {
+			if cursor, _ := p[name].(int64); cursor < 0 {
+				return fmt.Errorf("--%s must be nonnegative", name)
+			}
+		}
+		if limit, _ := p["limit"].(int); limit < 0 {
+			return errors.New("--limit must be nonnegative")
+		}
+	}
+	return nil
 }
 
 func (o options) update(ctx context.Context, commands remote.Catalog, out io.Writer) error {
@@ -258,7 +282,11 @@ func (o options) execute(ctx context.Context, commands remote.Catalog, b remote.
 			fmt.Fprintln(diagnostics, "RPC method:", b.Method)
 		}
 	}
-	return b.Run(ctx, c, p, remote.Options{Machine: o.machine, Watch: o.watch, Detach: o.detach, Verbose: o.verbose, Debug: o.debug}, in, out, diagnostics)
+	err = b.Run(ctx, c, p, remote.Options{Machine: o.machine, Watch: o.watch, Detach: o.detach, Verbose: o.verbose, Debug: o.debug}, in, out, diagnostics)
+	if rpc, ok := err.(*rpckit.Error); ok && rpc.Code == -32602 {
+		return usage(o, errors.New("invalid command parameters"), commands, strings.ReplaceAll(b.Definition.Path, ".", " "))
+	}
+	return err
 }
 
 func known(commands remote.Catalog, group string) bool {

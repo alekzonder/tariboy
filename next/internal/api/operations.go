@@ -5,11 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
-	"strconv"
-	"strings"
-	"time"
 
 	"github.com/alekzonder/tariboy/next/core"
+	"github.com/alekzonder/tariboy/next/internal/operationargs"
 	dk "github.com/alekzonder/tariboy/next/libs/diagnostickit"
 	"github.com/alekzonder/tariboy/next/libs/moduleproto"
 	op "github.com/alekzonder/tariboy/next/libs/operationkit"
@@ -92,26 +90,11 @@ func operations(a *API, r *core.Runtime, m *op.Manager) error {
 			return struct{}{}, m.Cancel(p.ID)
 		}),
 		bind(a, "daemon.operation.cleanup", "Apply retention to completed operations", "", "", func(ctx context.Context, p retention) (op.CleanupResult, error) {
-			age, err := parseAge(p.OlderThan)
+			age, err := operationargs.ParseAge(p.OlderThan)
 			if err != nil {
-				return op.CleanupResult{}, err
+				return op.CleanupResult{}, invalid(err.Error())
 			}
 			return r.Operations.Cleanup(ctx, p.DryRun, age)
 		}),
 	)
-}
-
-func parseAge(value string) (time.Duration, error) {
-	if value == "" {
-		return 0, nil
-	}
-	if days, ok := strings.CutSuffix(value, "d"); ok {
-		n, err := strconv.ParseUint(days, 10, 16)
-		if err == nil && n > 0 {
-			return time.Duration(n) * 24 * time.Hour, nil
-		}
-	} else if age, err := time.ParseDuration(value); err == nil && age > 0 {
-		return age, nil
-	}
-	return 0, invalid("expected a positive age such as 7d or 24h")
 }

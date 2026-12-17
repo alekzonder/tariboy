@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -108,6 +109,12 @@ func TestUsageMatrix(t *testing.T) {
 		{"rpc call x {", "expected json"},
 		{"image build . -n a -n b", "duplicate"},
 		{"rollback extra", "unexpected"},
+		{"operation cleanup --older-than bad", "Usage: tariboy operation cleanup"},
+		{"operation list --limit -1", "Usage: tariboy operation list"},
+		{"operation list --before -1", "Usage: tariboy operation list"},
+		{"operation logs 5 --limit -1", "Usage: tariboy operation logs"},
+		{"operation logs 5 --after -1", "Usage: tariboy operation logs"},
+		{"mail list --after -1", "Usage: tariboy mail list"},
 	} {
 		var out strings.Builder
 		err := Run(t.Context(), append(strings.Fields(tc.args), "--json"), nil, &out, io.Discard)
@@ -243,5 +250,23 @@ func TestOperationFailure(t *testing.T) {
 		if err := execution(options{}, failure); ExitCode(err) != 130 || !strings.Contains(err.Error(), "operation logs 42") {
 			t.Error(err)
 		}
+	}
+}
+
+func TestInvalidRPCParams(t *testing.T) {
+	r := new(rpckit.Registry)
+	r.SetFallback(func(context.Context, string, json.RawMessage) (any, error) {
+		return nil, &rpckit.Error{Code: -32602, Message: "private", Data: json.RawMessage(`{"error":{"code":"private","message":"private"}}`)}
+	})
+	s := httptest.NewServer(r)
+	defer s.Close()
+	t.Setenv("TARIBOY_RPC_URL", s.URL+"/rpc")
+	token := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(token, []byte("test"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	err := Run(t.Context(), []string{"agent", "list", "--token-file", token}, nil, io.Discard, io.Discard)
+	if ExitCode(err) != 2 || strings.Contains(err.Error(), "private") || !strings.Contains(err.Error(), "Usage: tariboy agent list") {
+		t.Fatal(err)
 	}
 }
