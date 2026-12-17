@@ -251,3 +251,33 @@ func TestInterruptedStream(t *testing.T) {
 		})
 	}
 }
+
+func TestReportedUsageCountsTowardBudget(t *testing.T) {
+	const failed = `{"error":{"message":"secret-key"},"usage":{"input_tokens":3}}`
+	for _, tc := range []struct {
+		name, body   string
+		status, want int
+	}{
+		{"failed JSON", failed, 200, 502},
+		{"HTTP failure", failed, 400, 400},
+		{"failed event", "event: response.failed\ndata: {\"response\":" + failed + "}\n\n", 200, 502},
+		{"multiline event", "event: message\ndata: {\"usage\":\ndata: {\"input_tokens\":3}}\n\n", 200, 200},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasPrefix(tc.body, "event:") {
+					w.Header().Set("Content-Type", "text/event-stream")
+				}
+				w.WriteHeader(tc.status)
+				io.WriteString(w, tc.body)
+			}))
+			defer provider.Close()
+			p := start(t, filepath.Join(t.TempDir(), "proxy"), Config{OpenAIURL: provider.URL, OpenAIKey: "secret-key", InputPerMillion: 1, AgentBudget: .000003})
+			endpoint := prepare(t, p, "a", "1")["OPENAI_BASE_URL"] + "/responses"
+			if body := post(t, endpoint, tc.want); tc.want == 200 && body != tc.body {
+				t.Fatalf("stream changed: %q", body)
+			}
+			post(t, endpoint, 429)
+		})
+	}
+}

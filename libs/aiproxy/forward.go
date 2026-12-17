@@ -57,16 +57,8 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		status := resp.StatusCode
-		if status < 400 {
-			status = 502
-		}
-		http.Error(w, "provider request failed", status)
-		return
-	}
 	var usage counts
-	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+	if resp.StatusCode == 200 && strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
 		started, err := stream(w, resp.Body, &usage)
 		if !p.record(agent, iteration, usage) || err != nil {
 			if started {
@@ -76,13 +68,23 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	p.forwardJSON(w, resp, agent, iteration)
+}
+
+func (p *Proxy) forwardJSON(w http.ResponseWriter, resp *http.Response, agent, iteration string) {
+	var usage counts
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
-	if err != nil || len(data) > maxResponse || usage.observe(data) != nil {
-		http.Error(w, "invalid provider response", 502)
+	valid := err == nil && len(data) <= maxResponse && usage.observe(data) == nil && resp.StatusCode == 200
+	if (valid || usage.in > 0 || usage.out > 0) && !p.record(agent, iteration, usage) {
+		http.Error(w, "accounting unavailable", 503)
 		return
 	}
-	if !p.record(agent, iteration, usage) {
-		http.Error(w, "accounting unavailable", 503)
+	if !valid {
+		status := resp.StatusCode
+		if status < 400 {
+			status = 502
+		}
+		http.Error(w, "provider request failed", status)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -222,6 +224,30 @@ func (c *counts) observe(data []byte) error {
 	return failure
 }
 
+func (c *counts) observeEvent(event []byte) error {
+	var data []byte
+	var failure error
+	for line := range bytes.Lines(event) {
+		if name, ok := bytes.CutPrefix(line, []byte("event:")); ok {
+			switch string(bytes.TrimSpace(name)) {
+			case "error", "response.failed":
+				failure = errors.New("provider failure")
+			}
+		}
+		if part, ok := bytes.CutPrefix(line, []byte("data:")); ok {
+			// bytes.Lines retains the newline SSE inserts between consecutive data fields.
+			data = append(data, part...)
+		}
+	}
+	data = bytes.TrimSpace(data)
+	if len(data) > 0 && !bytes.Equal(data, []byte("[DONE]")) {
+		if err := c.observe(data); err != nil {
+			return err
+		}
+	}
+	return failure
+}
+
 // Validate each complete event before committing it to the client.
 func stream(w http.ResponseWriter, body io.Reader, c *counts) (started bool, err error) {
 	scanner := bufio.NewScanner(body)
@@ -233,20 +259,6 @@ func stream(w http.ResponseWriter, body io.Reader, c *counts) (started bool, err
 		if len(event)+len(line)+1 > maxResponse {
 			return started, errors.New("provider event too large")
 		}
-		if name, ok := bytes.CutPrefix(line, []byte("event:")); ok {
-			switch string(bytes.TrimSpace(name)) {
-			case "error", "response.failed":
-				return started, errors.New("provider failure")
-			}
-		}
-		if data, ok := bytes.CutPrefix(line, []byte("data:")); ok {
-			data = bytes.TrimSpace(data)
-			if !bytes.Equal(data, []byte("[DONE]")) {
-				if err := c.observe(data); err != nil {
-					return started, err
-				}
-			}
-		}
 		if len(line) == 0 && len(event) == 0 {
 			continue
 		}
@@ -254,6 +266,9 @@ func stream(w http.ResponseWriter, body io.Reader, c *counts) (started bool, err
 		event = append(event, '\n')
 		if len(line) != 0 {
 			continue
+		}
+		if err := c.observeEvent(event); err != nil {
+			return started, err
 		}
 		if !started {
 			w.Header().Set("Content-Type", "text/event-stream")

@@ -27,7 +27,7 @@ Requests, JSON responses and individual stream events are limited
 to 16 MiB each. Up to 16 simultaneous upstream calls can run for up to
 15 minutes each.
 
-`Usage` totals accepted provider responses across matching iterations.
+`Usage` includes reported spend from failed responses across matching iterations.
 Empty filters match all. Prices are USD per million input and output tokens,
 rounded to the nearest billionth of a dollar per request. Zero rates
 record no spend. Agent and iteration budgets are cumulative USD limits.
