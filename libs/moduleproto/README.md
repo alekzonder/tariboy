@@ -27,7 +27,8 @@ Place a regular executable and a regular module.json together. For example,
 
 Identifiers match `[a-z][a-z0-9_-]{0,62}`. The host reserves core, daemon and rpc.
 Binary and version are single filename components. Decode limits the input to
-1 MiB. The host checks real files, symlinks, executable mode, package contents,
+1 MiB and rejects repeated, unknown or incorrectly capitalized fields.
+The host checks real files, symlinks, executable mode, package contents,
 and conflicts with installed modules or built-in commands before launch.
 
 The host routes `sample.text.count` to `text.count` on this private channel.

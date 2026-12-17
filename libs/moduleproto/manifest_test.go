@@ -38,6 +38,14 @@ func TestManifest(t *testing.T) {
 		{"other.text.count", "other.text.other"}, {"core.agent.created", "core.agent.other"},
 		{"other.text.count", `other.text.count","other.text.count`},
 		{`"binary"`, `"extra":1,"binary"`},
+		{`"binary"`, `"binary":"other","binary"`},
+		{`"binary"`, `"Binary"`},
+		{`"binary"`, `"binary":"other","b\u0069nary"`},
+		{`"permissions"`, `"permissions":{},"permissions"`},
+		{`"subscriptions"`, `"subscriptions":[],"subscriptions"`},
+		{`"subscriptions"`, `"SUBSCRIPTIONS"`},
+		{`"method"`, `"method":"other","method"`},
+		{`"methods"`, `"methodſ"`},
 	} {
 		if decode(strings.Replace(sample, pair[0], pair[1], 1)) == nil {
 			t.Errorf("accepted %q -> %q", pair[0], pair[1])
