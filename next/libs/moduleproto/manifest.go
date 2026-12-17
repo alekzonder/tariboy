@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/alekzonder/tariboy/next/libs/commandkit"
 )
 
 const Protocol = 1
@@ -33,8 +35,10 @@ type Service struct {
 
 // Binding maps a command or tool to a local service.method.
 type Binding struct {
-	Name   string `json:"name"`
-	Method string `json:"method"`
+	Name      string              `json:"name"`
+	Method    string              `json:"method"`
+	Command   *commandkit.Command `json:"command,omitempty"`
+	Operation *OperationSchema    `json:"operation,omitempty"`
 }
 
 type Permissions struct {
@@ -127,11 +131,14 @@ func (m Manifest) Validate(available Permissions) error {
 			methods[key] = true
 		}
 	}
-	for _, bindings := range [][]Binding{m.Commands, m.Tools} {
+	for kind, bindings := range [][]Binding{m.Commands, m.Tools} {
 		seen := map[string]bool{}
 		for _, b := range bindings {
 			if !identifier.MatchString(b.Name) || seen[b.Name] || !methods[b.Method] {
 				return fmt.Errorf("invalid or duplicate binding %q to %q", b.Name, b.Method)
+			}
+			if err := b.validateCommand(m.Name, kind == 1); err != nil {
+				return err
 			}
 			seen[b.Name] = true
 		}

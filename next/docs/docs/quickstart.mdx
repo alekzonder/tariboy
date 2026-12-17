@@ -44,7 +44,7 @@ capabilities:
 prompts:
   - file: ./role.md
 YAML
-tariboy image build "$demo/image" sample
+tariboy image build "$demo/image" --name sample
 tariboy image inspect sample
 ```
 
@@ -55,7 +55,7 @@ Running it can incur provider charges and executes code as your user. For
 a test using a stub instead, see [Development](development.mdx).
 
 ```bash
-tariboy agent create alice --image sample --harness codex --cwd "$demo/work" --capabilities '["mail"]' --timeout-seconds 120
+tariboy agent create alice --image sample --harness codex --cwd "$demo/work" --capability '["mail"]' --timeout-seconds 120
 tariboy iteration start alice
 tariboy --watch iteration list alice
 ```

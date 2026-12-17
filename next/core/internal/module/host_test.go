@@ -78,8 +78,10 @@ func fixture(t *testing.T, name string) string {
 func TestValidation(t *testing.T) {
 	h := newHost(t)
 	ctx := t.Context()
-	if _, err := h.Preview(ctx, fixture(t, "version")); err == nil {
-		t.Fatal("CLI collision")
+	for _, name := range []string{"version", "operation", "update", "rollback"} {
+		if _, err := h.Preview(ctx, fixture(t, name)); err == nil {
+			t.Fatal("CLI collision", name)
+		}
 	}
 	dir := fixture(t, "sample")
 	if _, err := h.Install(ctx, dir, moduleproto.Permissions{}); err == nil {

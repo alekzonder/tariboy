@@ -9,8 +9,8 @@ For example, `core.iteration.start` takes `{"name":"bob"}` and
 `{}`. Watch contains the event prefixes for supported reads.
 
 Call `daemon.discover` for current operator methods and commands. Running
-providers contribute qualified service names and CLI bindings. Their schemas
-are unconstrained because the manifest declares names only. Calls resolve
+providers contribute qualified service names and CLI bindings. Optional command definitions supply typed CLI parameters. Raw service schemas
+remain unconstrained. Calls resolve
 the provider again at invocation. Private process control stays out of
 discovery. `daemon.status` returns pid, instance and version. `daemon.usage`
 accepts optional agent and iteration filters and fails if the proxy is off.
@@ -23,7 +23,7 @@ require an explicit `{}`. Uninstall keeps data unless `purge` is true.
 Mail methods always use the local operator identity.
 
 Invalid parameters produce -32602. Application failures use -32000 and
-expose only safe messages. A missing provider or denied service returns
+expose only safe messages. Error data includes the primary diagnostic, additional findings and request ID. A missing provider or denied service returns
 -32003. Never retry writes automatically after losing a response.
 
 ## List cursors

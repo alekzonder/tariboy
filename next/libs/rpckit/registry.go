@@ -39,6 +39,11 @@ func schema[T any]() (json.RawMessage, error) {
 }
 
 func Register[P, R any](r *Registry, name string, fn func(context.Context, P) (R, error)) error {
+	return RegisterValidated(r, name, nil, fn)
+}
+
+// RegisterValidated checks the wire parameters before decoding them into P.
+func RegisterValidated[P, R any](r *Registry, name string, validate func(json.RawMessage) error, fn func(context.Context, P) (R, error)) error {
 	if strings.TrimSpace(name) == "" || strings.HasPrefix(name, "rpc.") || fn == nil {
 		return errors.New("invalid RPC registration")
 	}
@@ -51,6 +56,11 @@ func Register[P, R any](r *Registry, name string, fn func(context.Context, P) (R
 		return err
 	}
 	invoke := func(ctx context.Context, data json.RawMessage) (any, error) {
+		if validate != nil {
+			if err := validate(data); err != nil {
+				return nil, err
+			}
+		}
 		var in P
 		d := json.NewDecoder(bytes.NewReader(data))
 		d.DisallowUnknownFields()

@@ -14,6 +14,8 @@ require (
 )
 
 require (
+	github.com/alekzonder/tariboy/next/libs/commandkit v0.0.0
+	github.com/alekzonder/tariboy/next/libs/diagnostickit v0.0.0
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.1.2 // indirect
 	github.com/coder/websocket v1.8.15 // indirect
@@ -38,3 +40,7 @@ replace github.com/alekzonder/tariboy/next/libs/mailkit => ../libs/mailkit
 replace github.com/alekzonder/tariboy/next/libs/rpckit => ../libs/rpckit
 
 replace github.com/alekzonder/tariboy/next/libs/moduleproto => ../libs/moduleproto
+
+replace github.com/alekzonder/tariboy/next/libs/commandkit => ../libs/commandkit
+
+replace github.com/alekzonder/tariboy/next/libs/diagnostickit => ../libs/diagnostickit

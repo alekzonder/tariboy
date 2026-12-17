@@ -7,8 +7,19 @@ sidebar:
 ---
 
 Use `tariboy help`, `tariboy help agent create`, `tariboy version` or
-`tariboy completion bash` without a running daemon. Global flags precede
-the command. Use JSON for array and object arguments.
+`tariboy completion bash` without a running daemon. Global flags work anywhere before `--`.
+Supply arguments positionally or by name. Repeat `--tag` or `--capability`
+for lists, or pass one JSON array. Use JSON for object arguments.
+Missing required values and invalid options print the relevant help.
+Execution errors include safe diagnostics. With `--json`, read the result
+from stdout and errors from stderr. Exit codes are 0 for success, 1 for
+execution failure, 2 for usage, 3 for unavailable daemon and 130 for Ctrl+C.
+
+```sh
+tariboy image build --help
+tariboy image build . --name basic --tag trial --tag latest
+tariboy image build --source . -n basic -t trial
+```
 
 | Group | Operations |
 | --- | --- |

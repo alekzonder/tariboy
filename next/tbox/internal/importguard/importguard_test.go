@@ -33,7 +33,7 @@ func TestNoTariboyImports(t *testing.T) {
 		}
 		for _, imp := range f.Imports {
 			path, _ := strconv.Unquote(imp.Path.Value)
-			if inTree(path, repo) && !inTree(path, tbox) && !inTree(path, kit) {
+			if inTree(path, repo) && !inTree(path, tbox) && !inTree(path, kit) && path != repo+"/libs/diagnostickit" {
 				t.Errorf("%s imports %s", p, path)
 			}
 		}

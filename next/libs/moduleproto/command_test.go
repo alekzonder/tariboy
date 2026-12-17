@@ -1,0 +1,50 @@
+package moduleproto
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/alekzonder/tariboy/next/libs/rpckit"
+)
+
+func TestCommandContract(t *testing.T) {
+	spec := `"command":{"path":"sample.count","summary":"Count words","model":"operation"},"operation":{"stages":{"scan":"Scanning words"},"result":{"count":"integer"}}`
+	document := strings.Replace(sample, `"method":"text.count"`, `"method":"text.count",`+spec, 1)
+	available := Permissions{Methods: []string{"other.text.count"}, Subscriptions: []string{"core.agent.created"}}
+	m, err := Decode(strings.NewReader(document), available)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pair := range [][2]string{{"sample.count", "fake.count"}, {"operation", "local"}, {"operation", "request"}, {"Scanning words", `bad\u001b[0m`}, {"integer", "string"}, {`"count":"integer"`, `"token":"integer"`}} {
+		if _, err := Decode(strings.NewReader(strings.Replace(document, pair[0], pair[1], 1)), available); err == nil {
+			t.Errorf("accepted %q", pair)
+		}
+	}
+	o := m.Commands[0].Operation
+	for _, bad := range []string{`{"count":1,"private":"unsafe"}`, `{"count":1,"count":2}`, `{"count":null}`, `{"count":"a"}`, `{"count":1.5}`, `{}`, `[]`} {
+		if _, err := o.PublicResult(json.RawMessage(bad)); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+	var r rpckit.Registry
+	if err := rpckit.Register(&r, "text.count", func(ctx context.Context, p struct{}) (map[string]int, error) {
+		return map[string]int{"count": int(OperationID(ctx))}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := RegisterOperations(&r); err != nil {
+		t.Fatal(err)
+	}
+	var result json.RawMessage
+	if err := r.Call(t.Context(), OperationMethod, OperationCall{ID: 42, Method: "text.count", Params: json.RawMessage("{}")}, &result); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := o.PublicResult(result); err != nil || string(out) != `{"count":42}` {
+		t.Fatal(string(out), err)
+	}
+	if err := r.Call(t.Context(), "text.count", struct{}{}, &result); err != nil || string(result) != `{"count":0}` {
+		t.Fatal(string(result), err)
+	}
+}

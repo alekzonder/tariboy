@@ -9,7 +9,7 @@ sidebar:
 `tbox` (`tbox/`, built to `bin/tbox`) is a standalone binary that builds a
 Tariboy agent image from a source directory and starts an ordinary interactive
 session of Claude Code, Codex or OpenCode with the image's prompt and skills.
-There is no daemon, mail, task loop, AI proxy, tmux or budget. It shares the imagekit library with the runtime.
+There is no daemon, mail, task loop, AI proxy, tmux or budget. It shares imagekit and build diagnostics with the runtime. Skill lock warnings omit private skill names.
 
 Image sources are local directories or Stores, and a v3 Tariboyfile may pull
 skills and prompts from `git` and `url` sources. `tbox image new` assembles a
