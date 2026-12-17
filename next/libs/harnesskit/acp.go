@@ -169,6 +169,9 @@ func (s *Session) acpUpdate(u object) {
 		s.progressed = true
 		return
 	case "agent_message_chunk", "user_message_chunk":
+		if u["sessionUpdate"] == "agent_message_chunk" {
+			s.progressed = true
+		}
 		c := child(u, "content")
 		if str(c, "type") != "text" {
 			return
