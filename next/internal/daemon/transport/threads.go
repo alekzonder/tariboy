@@ -29,8 +29,18 @@ func (s *Server) threadWatch(ctx context.Context, in core.ThreadCursor) (bool, e
 		ticker := time.NewTicker(100 * time.Millisecond)
 		defer ticker.Stop()
 		first := true
+		failures := 0
 		for live.Err() == nil {
 			// The run is published before its socket is ready. Keep the last delivered cursor.
+			if err != nil {
+				failures++
+				if failures >= 10 || errors.Is(err, sql.ErrNoRows) {
+					peer.Close()
+					return
+				}
+			} else {
+				failures = 0
+			}
 			if err == nil && (first || batch.Gap || batch.RunID != in.RunID || batch.Seq != in.After) {
 				msg := struct {
 					ID string `json:"id"`
@@ -51,10 +61,6 @@ func (s *Server) threadWatch(ctx context.Context, in core.ThreadCursor) (bool, e
 			case <-ticker.C:
 			}
 			batch, err = s.threads.Watch(live, in.ID, in.RunID, in.After)
-			if errors.Is(err, sql.ErrNoRows) {
-				peer.Close()
-				return
-			}
 		}
 	}()
 	return true, nil

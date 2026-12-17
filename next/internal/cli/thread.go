@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"strings"
 	"time"
 	"unicode"
@@ -37,10 +38,20 @@ func threadStream(ctx context.Context, c config.Config, id string, in io.Reader,
 	cursor := core.ThreadCursor{ID: id}
 	var lines chan string
 	readErr := make(chan error, 1)
-	for reconnect := false; ; reconnect = true {
-		peer, err := v.connect(ctx, reconnect)
+	for attempt := 0; ; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(500 * time.Millisecond):
+			}
+		}
+		peer, err := rpckit.Dial(ctx, "ws"+strings.TrimPrefix(cl.URL, "http"), cl.Client, cl.Header, nil)
 		if err != nil {
-			return err
+			if attempt == 0 || attempt >= 20 {
+				return err
+			}
+			continue
 		}
 		if in != nil && lines == nil {
 			fmt.Fprintln(out, "Enter a message, /respond REQUEST CHOICE, /cancel or /exit")
@@ -58,30 +69,23 @@ func threadStream(ctx context.Context, c config.Config, id string, in io.Reader,
 				readErr <- scanner.Err()
 			}()
 		}
-		err = v.follow(ctx, peer, &cursor, lines, readErr, reconnect)
+		before := cursor
+		err = v.follow(ctx, peer, &cursor, lines, readErr, attempt > 0)
 		peer.Close()
-		if !errors.Is(err, errStreamLost) {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if !errors.Is(err, net.ErrClosed) && !errors.Is(err, context.DeadlineExceeded) {
 			return err
 		}
-	}
-}
-
-var errStreamLost = errors.New("thread stream disconnected")
-
-func (v threadView) connect(ctx context.Context, reconnect bool) (*rpckit.Peer, error) {
-	for attempt := 0; ; attempt++ {
-		cl := v.client
-		peer, err := rpckit.Dial(ctx, "ws"+strings.TrimPrefix(cl.URL, "http"), cl.Client, cl.Header, nil)
-		if err == nil {
-			return peer, nil
+		if cursor != before {
+			attempt = 0
 		}
-		if !reconnect || attempt >= 20 {
-			return nil, err
+		if attempt >= 20 {
+			return err
 		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(500 * time.Millisecond):
+		if err := v.print(map[string]bool{"gap": true}, "Stream disconnected, checking for gaps"); err != nil {
+			return err
 		}
 	}
 }
@@ -95,7 +99,7 @@ func (v threadView) follow(ctx context.Context, peer *rpckit.Peer, cursor *core.
 	if err = peer.Call(ctx, "core.thread.watch", cursor, nil); err != nil {
 		return err
 	}
-	if err = v.status(ctx, reconnect); err != nil {
+	if err = v.status(ctx, peer, reconnect); err != nil {
 		return err
 	}
 	for {
@@ -103,10 +107,7 @@ func (v threadView) follow(ctx context.Context, peer *rpckit.Peer, cursor *core.
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-peer.Done():
-			if err := v.print(map[string]bool{"gap": true}, "Stream disconnected, checking for gaps"); err != nil {
-				return err
-			}
-			return errStreamLost
+			return net.ErrClosed
 		case err := <-readErr:
 			return err
 		case line := <-lines:
@@ -127,7 +128,7 @@ func (v threadView) follow(ctx context.Context, peer *rpckit.Peer, cursor *core.
 				if err := v.print(map[string]bool{"gap": true}, "Event gap, refreshing status and native history"); err != nil {
 					return err
 				}
-				if err := v.status(ctx, true); err != nil {
+				if err := v.status(ctx, peer, true); err != nil {
 					return err
 				}
 			}
@@ -151,9 +152,9 @@ func (v threadView) print(data any, line string) error {
 	_, err := fmt.Fprintln(v.out, line)
 	return err
 }
-func (v threadView) status(ctx context.Context, recoverGap bool) error {
+func (v threadView) status(ctx context.Context, peer *rpckit.Peer, recoverGap bool) error {
 	var t core.Thread
-	if err := v.client.Call(ctx, "core.thread.get", v.id, &t); err != nil {
+	if err := peer.Call(ctx, "core.thread.get", v.id, &t); err != nil {
 		return err
 	}
 	if err := v.print(t, strings.TrimSpace(t.Status+" "+t.Reason)); err != nil {
@@ -168,8 +169,14 @@ func (v threadView) status(ctx context.Context, recoverGap bool) error {
 		return nil
 	}
 	var history []harnesskit.Event
-	if t.RunID == "" || v.client.Call(ctx, "core.thread.history", map[string]string{"id": v.id.ID, "run_id": t.RunID}, &history) != nil {
+	if t.RunID == "" {
 		return v.print(map[string]bool{"history_unavailable": true}, "Native history unavailable")
+	}
+	if err := peer.Call(ctx, "core.thread.history", map[string]string{"id": v.id.ID, "run_id": t.RunID}, &history); err != nil {
+		if e, ok := errors.AsType[*rpckit.Error](err); ok && e.Code == -32000 {
+			return v.print(map[string]bool{"history_unavailable": true}, "Native history unavailable")
+		}
+		return err
 	}
 	if v.machine {
 		return json.NewEncoder(v.out).Encode(map[string]any{"history": history})

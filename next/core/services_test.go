@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -137,5 +138,65 @@ func TestModuleEventFitsDelivery(t *testing.T) {
 	}
 	if err := methods.Call(t.Context(), "core.event.publish", map[string]string{"name": "sent", "data": strings.Repeat("x", rpckit.MaxMessageSize-65)}, nil); err == nil {
 		t.Fatal("published oversized event")
+	}
+}
+
+type revocableModule struct {
+	*testModules
+	revoked atomic.Bool
+}
+
+func (h *revocableModule) Ready(name string) *module.Session {
+	if h.revoked.Load() {
+		return nil
+	}
+	return h.testModules.Ready(name)
+}
+
+func TestThreadReadRevokedDuringDelivery(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	r, err := Open(Options{BaseDir: t.TempDir(), RuntimeDir: t.TempDir(), ShimBin: "true", MailBin: "true", Environment: []string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	row, err := r.Threads.Create(ctx, ThreadConfig{Title: "private", Harness: "codex", CWD: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const method = "core.thread.get"
+	session := &module.Session{Context: ctx, Manifest: moduleproto.Manifest{Name: "sample", Permissions: moduleproto.Permissions{Methods: []string{method}}}}
+	host := &revocableModule{testModules: &testModules{session: session}}
+	r.Services.host = host
+	reg := r.moduleRegistry(session)
+	var got publicThread
+	if err := reg.Call(ctx, method, ThreadID{row.ID}, &got); err != nil || got.Title != "private" {
+		t.Fatal(got, err)
+	}
+
+	// Block the authorized read inside the thread store until the launch is revoked.
+	db := r.store.DB
+	db.SetMaxOpenConns(1)
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	before := db.Stats().WaitCount
+	got = publicThread{}
+	done := make(chan error, 1)
+	go func() { done <- reg.Call(ctx, method, ThreadID{row.ID}, &got) }()
+	for db.Stats().WaitCount == before {
+		if ctx.Err() != nil {
+			t.Fatal(ctx.Err())
+		}
+		time.Sleep(time.Millisecond)
+	}
+	host.revoked.Store(true)
+	conn.Close()
+	err = <-done
+	if e, ok := errors.AsType[*rpckit.Error](err); !ok || e.Code != -32003 || got != (publicThread{}) {
+		t.Fatal(err, got)
 	}
 }
