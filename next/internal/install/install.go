@@ -131,7 +131,7 @@ func bootstrap(ctx context.Context, r Request, root, bin string) (string, error)
 	if err = s.prepare(ctx, dir, r.Version, r.Directory); err != nil {
 		return "", err
 	}
-	if err = point(dir, r.Version); err != nil {
+	if err = os.Symlink(r.Version, filepath.Join(dir, "current")); err != nil {
 		return "", err
 	}
 	if err = os.MkdirAll(bin, 0755); err != nil {
@@ -185,7 +185,7 @@ func (s state) prepare(ctx context.Context, root, v, source string) error {
 
 func (s *state) activate(ctx context.Context, d Daemon, root, bin, v string) error {
 	old := s.History[0]
-	live, err := running(ctx, d, root, old)
+	live, err := s.running(ctx, d, root, old)
 	if err != nil {
 		return err
 	}
@@ -194,13 +194,13 @@ func (s *state) activate(ctx context.Context, d Daemon, root, bin, v string) err
 		return err
 	}
 	if live {
-		err = stop(ctx, d, root, old)
+		err = s.stop(ctx, d, root, old)
 	}
 	if err == nil {
-		err = point(root, v)
+		err = point(root, old, v)
 	}
 	if err == nil && live {
-		err = start(ctx, d, root, v)
+		err = s.start(ctx, d, root, v)
 	}
 	if err == nil {
 		next := *s
@@ -240,7 +240,7 @@ func (s *state) recover(ctx context.Context, d Daemon, root, bin string) (err er
 		if p.Fingerprint != fingerprint(d) {
 			return errors.New("restore the original daemon configuration before retrying")
 		}
-		live, err := running(ctx, d, root, current)
+		live, err := s.running(ctx, d, root, current)
 		if err != nil {
 			return err
 		}
@@ -249,17 +249,17 @@ func (s *state) recover(ctx context.Context, d Daemon, root, bin string) (err er
 		}
 		if current != old {
 			if live {
-				if err = stop(ctx, d, root, current); err != nil {
+				if err = s.stop(ctx, d, root, current); err != nil {
 					return err
 				}
 				live = false
 			}
-			if err = point(root, old); err != nil {
+			if err = point(root, current, old); err != nil {
 				return err
 			}
 		}
 		if p.Running && !live {
-			if err = start(ctx, d, root, old); err != nil {
+			if err = s.start(ctx, d, root, old); err != nil {
 				return err
 			}
 		}

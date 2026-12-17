@@ -189,7 +189,7 @@ func (s state) current(root string) (string, error) {
 	return v, nil
 }
 
-func point(root, v string) error {
+func point(root, expected, v string) error {
 	dir, err := os.MkdirTemp(root, ".switch-")
 	if err != nil {
 		return err
@@ -199,32 +199,52 @@ func point(root, v string) error {
 	if err = os.Symlink(v, link); err != nil {
 		return err
 	}
-	return os.Rename(link, filepath.Join(root, "current"))
+	current := filepath.Join(root, "current")
+	got, err := os.Readlink(current)
+	if err != nil {
+		return err
+	}
+	if got != expected {
+		return fmt.Errorf("refusing to replace changed link %s -> %s", current, got)
+	}
+	return os.Rename(link, current)
+}
+
+func removeIdle(dir string) (bool, error) {
+	// Keep every probe open so no program can start during deletion.
+	for _, name := range release.Programs {
+		f, err := openIdle(filepath.Join(dir, name))
+		if err != nil {
+			return false, nil
+		}
+		defer f.Close()
+	}
+	for _, name := range release.Programs {
+		if err := os.Remove(filepath.Join(dir, name)); err != nil {
+			return false, err
+		}
+	}
+	return true, os.Remove(dir)
 }
 
 func (s state) cleanup(root string, keep int) error {
-	used, _, err := processes(root, true)
-	if err != nil {
-		return nil
-	}
 	if keep == 0 {
 		keep = 5
 	}
 	keep = max(2, keep)
 	for v := range s.Checks {
-		if !release.Valid(v) || used[v] || slices.Contains(s.History[:min(keep, len(s.History))], v) {
+		if !release.Valid(v) || slices.Contains(s.History[:min(keep, len(s.History))], v) {
 			continue
 		}
 		if s.verify(root, v) != nil {
 			continue
 		}
-		for _, name := range release.Programs {
-			if err = os.Remove(filepath.Join(root, v, name)); err != nil {
-				return err
-			}
-		}
-		if err = os.Remove(filepath.Join(root, v)); err != nil {
+		removed, err := removeIdle(filepath.Join(root, v))
+		if err != nil {
 			return err
+		}
+		if !removed {
+			continue
 		}
 		delete(s.Checks, v)
 		s.History = slices.DeleteFunc(s.History, func(item string) bool { return item == v })
