@@ -3,9 +3,9 @@ package core
 import (
 	"net/http"
 	"os"
+	"path/filepath"
 	"testing"
 
-	"github.com/alekzonder/tariboy/core/internal/agent"
 	"github.com/alekzonder/tariboy/libs/mailkit"
 	"github.com/alekzonder/tariboy/libs/rpckit"
 )
@@ -23,9 +23,7 @@ func TestMailProducer(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer r.Close()
-	if err := r.Agents.change(ctx, "created", Agent{Config: AgentConfig{Name: "bob"}}, agent.Insert); err != nil {
-		t.Fatal(err)
-	}
+	mailAgent(t, r, []string{"mail"})
 	requests, err := r.Mail.Send(ctx, Operator, mailkit.SendParams{To: []string{"agent:bob"}, Text: "ready?"})
 	if err != nil {
 		t.Fatal(err)
@@ -73,4 +71,25 @@ func TestMailProducer(t *testing.T) {
 	if err != nil || len(got) != 2 || got[0].IterationID != "first" || got[1].ID != reply.ID || got[1].IterationID != "later" || got[1].InReplyTo != requests[0].ID {
 		t.Fatal(got, err)
 	}
+}
+
+func mailAgent(t *testing.T, r *Runtime, grants []string) AgentConfig {
+	t.Helper()
+	dir := t.TempDir()
+	for name, content := range map[string]string{
+		"Tariboyfile.yaml": "schema_version: 2\ncapabilities:\n  - name: mail\nprompts:\n  - file: ./role.md\n",
+		"role.md":          "test",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := r.Images.Build(dir, "test", nil); err != nil {
+		t.Fatal(err)
+	}
+	cfg := AgentConfig{Name: "bob", Image: "test", Harness: "stub", Capabilities: grants}
+	if _, err := r.Agents.Create(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	return cfg
 }

@@ -17,7 +17,12 @@ tariboy mail list
 
 ## Inside an iteration
 
-Grant `mail` in the image and agent settings. Use the local `tmail` command.
+Declare `mail` in the image and grant it in the agent settings. Each
+`tmail` call checks the current grant, including after daemon recovery.
+Revoking it blocks the next call even though the command remains on PATH.
+The runtime still delivers queued letters in the iteration prompt.
+Watching sent mail reflects read receipts when an iteration claims letters.
+
 Substitute an actual request ID for 7.
 
 ```sh

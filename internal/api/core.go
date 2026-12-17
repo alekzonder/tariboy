@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 
@@ -77,9 +78,22 @@ func iterations(a *API, r *core.Runtime) error {
 				p.Stream = "stdout"
 			}
 			data, err := r.Iterations.Logs(ctx, p.ID, p.Stream)
-			return string(data), err
+			return logTail(string(data)), err
 		}),
 	)
+}
+
+func logTail(data string) string {
+	// Reserve room for the RPC envelope. JSON escapes can use six bytes per byte.
+	const budget = rpckit.MaxMessageSize - 4096
+	const safe = (budget - 2) / 6
+	if len(data) > safe {
+		encoded, _ := json.Marshal(data)
+		if len(encoded) > budget {
+			return data[len(data)-safe:]
+		}
+	}
+	return data
 }
 
 type build struct {
@@ -116,7 +130,7 @@ func mail(a *API, r *core.Runtime) error {
 		bind(a, "core.mail.reply", "Answer a pending request", "id text", "", func(ctx context.Context, p mailkit.ReplyParams) (mailkit.Letter, error) {
 			return r.Mail.Reply(ctx, core.Operator, p)
 		}),
-		bind(a, "core.mail.list", "List incoming, sent or threaded letters", "", "core.mail. core.module.purged", func(ctx context.Context, p mailkit.ListParams) ([]mailkit.Letter, error) {
+		bind(a, "core.mail.list", "List incoming, sent or threaded letters", "", "core.mail. core.module.purged core.iteration.started", func(ctx context.Context, p mailkit.ListParams) ([]mailkit.Letter, error) {
 			return r.Mail.List(ctx, core.Operator, p)
 		}),
 		bind(a, "core.mail.read", "Read a letter and mark it read", "id", "", func(ctx context.Context, p mailkit.ReadParams) (mailkit.Letter, error) {
