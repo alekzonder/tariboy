@@ -133,11 +133,17 @@ func TestIterationReattach(t *testing.T) {
 		}
 		c.Close()
 	}
-	if err := r.Iterations.Cancel(ctx, it.ID); err != nil {
+	cancelAndAwaitIteration(t, r, it.ID)
+}
+
+func cancelAndAwaitIteration(t *testing.T, r *core.Runtime, id string) {
+	t.Helper()
+	ctx := t.Context()
+	if err := r.Iterations.Cancel(ctx, id); err != nil {
 		t.Fatal(err)
 	}
 	awaitIteration(t, func() bool {
-		got, err := r.Iterations.Get(ctx, it.ID)
+		got, err := r.Iterations.Get(ctx, id)
 		return err == nil && got.Status == "canceled"
 	})
 }
@@ -264,7 +270,7 @@ func TestLiveGrants(t *testing.T) {
 	ctx := t.Context()
 	r := runtimeForIteration(t, iterationOptions(t, "exec sleep 12"))
 	it := launchIteration(t, r, false, 15)
-	defer r.Iterations.Cancel(ctx, it.ID)
+	defer cancelAndAwaitIteration(t, r, it.ID)
 	a, err := r.Agents.Get(ctx, "bob")
 	if err != nil {
 		t.Fatal(err)
@@ -306,7 +312,7 @@ func TestRevokeWithoutWorkingDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer r.Iterations.Cancel(ctx, it.ID)
+	defer cancelAndAwaitIteration(t, r, it.ID)
 	if err := os.Rename(cwd, cwd+".old"); err != nil {
 		t.Fatal(err)
 	}
