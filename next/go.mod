@@ -35,6 +35,7 @@ require (
 	github.com/alekzonder/tariboy/next/libs/aiproxy v0.0.0-20261217074837-e8effd3dd928
 	github.com/alekzonder/tariboy/next/libs/commandkit v0.0.0-20261217104327-449545966171
 	github.com/alekzonder/tariboy/next/libs/diagnostickit v0.0.0-20261217102703-7802524e0829
+	github.com/alekzonder/tariboy/next/libs/harnesskit v0.0.0
 	github.com/alekzonder/tariboy/next/libs/logkit v0.0.0-20261217104327-449545966171
 	github.com/alekzonder/tariboy/next/libs/operationkit v0.0.0-20261217110441-0d89944f265d
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
@@ -60,3 +61,5 @@ replace github.com/alekzonder/tariboy/next/libs/diagnostickit => ./libs/diagnost
 replace github.com/alekzonder/tariboy/next/libs/logkit => ./libs/logkit
 
 replace github.com/alekzonder/tariboy/next/libs/operationkit => ./libs/operationkit
+
+replace github.com/alekzonder/tariboy/next/libs/harnesskit => ./libs/harnesskit

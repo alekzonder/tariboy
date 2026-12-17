@@ -1,0 +1,281 @@
+package shim
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
+)
+
+type SessionTarget struct{ Owner, Run, Socket string }
+type SessionConfig struct {
+	SessionTarget
+	Config        harnesskit.Config
+	Dir, ProxyURL string
+	Idle          time.Duration
+	Deadline      time.Time
+}
+type SessionRequest struct {
+	Owner, Run, Method, Text, Permission, Choice string
+	After                                        uint64
+}
+type SessionReply struct {
+	Owner, Run, SessionID, State, Outcome, Error string
+	Resume, History                              harnesskit.Support
+	harnesskit.Snapshot
+	Gap    bool
+	Events []harnesskit.Event
+}
+
+func (r SessionReply) Err() error {
+	if r.Error == "" {
+		return nil
+	}
+	for _, e := range []error{harnesskit.ErrSessionLost, harnesskit.ErrInvalid, harnesskit.ErrBusy, harnesskit.ErrUnsupported, harnesskit.ErrRejected} {
+		if r.Error == e.Error() {
+			return e
+		}
+	}
+	return harnesskit.ErrClosed
+}
+func (r *SessionReply) fail(err error) {
+	if err != nil {
+		r.Error = err.Error()
+		r.Error = r.Err().Error()
+	}
+}
+
+const sessionFrame = 16 << 20
+
+func (t SessionTarget) Call(ctx context.Context, q SessionRequest) (SessionReply, error) {
+	var r SessionReply
+	ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
+	defer cancel()
+	c, err := (&net.Dialer{}).DialContext(ctx, "unix", t.Socket)
+	if err != nil {
+		return r, err
+	}
+	defer c.Close()
+	defer context.AfterFunc(ctx, func() { c.Close() })()
+	q.Owner, q.Run = t.Owner, t.Run
+	data, err := json.Marshal(q)
+	if err != nil || len(data) >= sessionFrame {
+		return r, harnesskit.ErrInvalid
+	}
+	if _, err = c.Write(append(data, '\n')); err != nil {
+		return r, harnesskit.ErrClosed
+	}
+	if json.NewDecoder(io.LimitReader(c, sessionFrame)).Decode(&r) != nil || r.Owner != t.Owner || r.Run != t.Run {
+		return SessionReply{}, harnesskit.ErrClosed
+	}
+	return r, r.Err()
+}
+
+func sessionMain() error {
+	syscall.CloseOnExec(3)
+	lock := os.NewFile(3, "shim.lock")
+	defer lock.Close()
+	var s SessionConfig
+	if json.NewDecoder(os.Stdin).Decode(&s) != nil || s.Owner == "" || s.Run == "" {
+		return harnesskit.ErrInvalid
+	}
+	s.Config.Env = os.Environ()
+	s.Config.Started = func(pid int) error { _, err := fmt.Fprintln(lock, pid); return err }
+	if s.ProxyURL != "" {
+		s.Config.Proxy = &harnesskit.Proxy{BaseURL: s.ProxyURL}
+	}
+	ctx := context.Background()
+	if !s.Deadline.IsZero() {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, s.Deadline)
+		defer cancel()
+	}
+	return runSession(ctx, s)
+}
+
+func runSession(ctx context.Context, c SessionConfig) error {
+	result := SessionReply{Owner: c.Owner, Run: c.Run, State: "interrupted"}
+	err := serveSession(ctx, c, &result)
+	result.fail(err)
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		result.State = "timeout"
+	}
+	data, err := json.Marshal(result)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(c.Dir, "session.json")
+	if err = os.WriteFile(path+".tmp", data, 0600); err != nil {
+		return err
+	}
+	return os.Rename(path+".tmp", path)
+}
+
+type sessionServer struct {
+	h        *harnesskit.Session
+	target   SessionTarget
+	listener net.Listener
+	mu       sync.Mutex
+	stopping bool
+	cancelID string
+	log      sessionLog
+}
+
+func serveSession(ctx context.Context, c SessionConfig, result *SessionReply) error {
+	info, err := os.Lstat(filepath.Dir(c.Socket))
+	if err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Getuid()) {
+		return harnesskit.ErrInvalid
+	}
+	ln, err := net.Listen("unix", c.Socket)
+	if err != nil {
+		return err
+	}
+	defer ln.Close()
+	if err = os.Chmod(c.Socket, 0600); err != nil {
+		return err
+	}
+	h, err := harnesskit.Open(ctx, c.Config)
+	if err != nil {
+		return err
+	}
+	defer h.Close()
+	result.SessionID = h.ID()
+	result.Resume, result.History = h.Capabilities().Resume, h.Capabilities().History
+	s := sessionServer{h: h, target: c.SessionTarget, listener: ln}
+	s.log.touch()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(ctx, func() { ln.Close(); h.Close() })()
+	drained := make(chan struct{})
+	go func() {
+		defer close(drained)
+		for e := range h.Events() {
+			s.log.add(e)
+		}
+		ln.Close()
+	}()
+	if c.Idle > 0 && result.Resume == harnesskit.Supported {
+		go s.idle(ctx, c.Idle)
+	}
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			break
+		}
+		go s.handle(conn)
+	}
+	h.Close()
+	<-drained
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopping {
+		result.State = "unloaded"
+	}
+	result.Outcome = s.log.outcome
+	return nil
+}
+
+func (s *sessionServer) idle(ctx context.Context, d time.Duration) {
+	timer := time.NewTicker(min(d, time.Second))
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+			if s.mu.TryLock() {
+				if s.h.Snapshot().RequestID == "" && s.log.expired(d) {
+					s.stopping = true
+					s.listener.Close()
+				}
+				s.mu.Unlock()
+			}
+		}
+	}
+}
+
+func (s *sessionServer) handle(c net.Conn) {
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(35 * time.Second))
+	var q SessionRequest
+	if json.NewDecoder(io.LimitReader(c, sessionFrame)).Decode(&q) != nil || q.Owner != s.target.Owner || q.Run != s.target.Run {
+		return
+	}
+	r := SessionReply{Owner: q.Owner, Run: q.Run}
+	err := s.dispatch(q, &r)
+	r.fail(err)
+	data, _ := json.Marshal(r)
+	if len(data) >= sessionFrame {
+		data, _ = json.Marshal(SessionReply{Owner: q.Owner, Run: q.Run, Error: harnesskit.ErrUnsupported.Error()})
+	}
+	c.Write(append(data, '\n'))
+	if err == nil && (q.Method == "unload" || q.Method == "remove") {
+		s.listener.Close()
+	}
+}
+
+func (s *sessionServer) dispatch(q SessionRequest, r *SessionReply) error {
+	if !s.mu.TryLock() {
+		return harnesskit.ErrBusy
+	}
+	defer s.mu.Unlock()
+	if s.stopping {
+		return harnesskit.ErrBusy
+	}
+	h := s.h
+	st := h.Snapshot()
+	caps := h.Capabilities()
+	switch q.Method {
+	case "status", "watch":
+		r.Snapshot = st
+		r.SessionID, r.Resume, r.History = h.ID(), caps.Resume, caps.History
+		r.State = "ready"
+		if st.RequestID != "" {
+			r.State = "generating"
+			if len(st.Permissions) > 0 {
+				r.State = "permission"
+			}
+			if st.RequestID == s.cancelID {
+				r.State = "cancelling"
+			}
+		}
+		s.log.read(q, r)
+	case "send":
+		defer s.log.touch()
+		if st.RequestID != "" {
+			return h.Steer(st.RequestID, q.Text)
+		}
+		return h.Send(q.Text)
+	case "respond":
+		return h.Respond(q.Permission, q.Choice)
+	case "cancel":
+		if err := h.Cancel(); err != nil {
+			return err
+		}
+		s.cancelID = st.RequestID
+	case "history":
+		var err error
+		r.Events, err = h.History(context.Background())
+		return err
+	case "unload", "remove":
+		if st.RequestID != "" || len(st.Permissions) > 0 {
+			return harnesskit.ErrBusy
+		}
+		if q.Method == "unload" && caps.Resume != harnesskit.Supported {
+			return harnesskit.ErrUnsupported
+		}
+		s.stopping = true
+	default:
+		return harnesskit.ErrInvalid
+	}
+	return nil
+}

@@ -11,6 +11,9 @@ import (
 
 // Main is the entry point for a shim executable. Pass os.Args[1:].
 func Main(args []string) error {
+	if len(args) == 1 && args[0] == "session" {
+		return sessionMain()
+	}
 	if len(args) > 0 && args[0] == "tool" {
 		return tool(args[1:], os.Stdout)
 	}

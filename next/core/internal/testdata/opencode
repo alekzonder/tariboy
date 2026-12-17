@@ -1,0 +1,22 @@
+#!/usr/bin/env python3
+import json,sys,os
+def send(**msg): print(json.dumps(msg),flush=True)
+def delta(text): send(method="session/update",params=dict(sessionId="native",update=dict(sessionUpdate="agent_message_chunk",content=dict(type="text",text=text))))
+for line in sys.stdin:
+ m=json.loads(line)
+ method=m.get("method")
+ if method=="initialize": send(id=m["id"],result=dict(protocolVersion=1,agentInfo=dict(version="2.5.1"),agentCapabilities=dict(loadSession=not os.path.exists("volatile"))))
+ elif method=="session/new": send(id=m["id"],result=dict(sessionId="native"))
+ elif method=="session/load":
+  if os.path.exists("lost"): send(id=m["id"],error=dict(code=-32002,message="Resource not found",data=dict(sessionId="native")))
+  else:
+   delta("history")
+   send(id=m["id"],result={})
+ elif method=="session/prompt":
+  turn=m["id"]
+  delta("begin")
+  send(id=100,method="session/request_permission",params=dict(sessionId="native",options=[dict(kind="reject_once",optionId="no")]))
+ elif method=="session/cancel": send(id=turn,result=dict(stopReason="cancelled"))
+ elif m["id"]==100 and m["result"]["outcome"]["outcome"]=="selected":
+  for i in range(500): delta("x"*4096)
+  send(id=turn,result=dict(stopReason="end_turn"))
