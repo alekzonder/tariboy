@@ -239,9 +239,13 @@ func TestChild(t *testing.T) {
 				return
 			}
 			prompt = id
-			switch os.Getenv("EARLY") {
-			case "thought":
-				emit("session/update", obj{"sessionId": "native", "update": obj{"sessionUpdate": "agent_thought_chunk", "content": obj{"type": "text", "text": "secret"}}}, nil)
+			switch early := os.Getenv("EARLY"); early {
+			case "image", "resource", "thought":
+				update := obj{"sessionUpdate": "agent_message_chunk", "content": obj{"type": early}}
+				if early == "thought" {
+					update = obj{"sessionUpdate": "agent_thought_chunk", "content": obj{"type": "text", "text": "secret"}}
+				}
+				emit("session/update", obj{"sessionId": "native", "update": update}, nil)
 				fallthrough
 			case "refuse":
 				w.Encode(obj{"id": id, "error": obj{"code": -32602, "message": "secret"}})
@@ -466,7 +470,7 @@ func TestUnknownCodex(t *testing.T) {
 }
 
 func TestPromptOutcome(t *testing.T) {
-	for test, want := range map[string]string{"refuse": "rejected", "malformed": "uncertain", "internal": "uncertain", "thought": "failed"} {
+	for test, want := range map[string]string{"refuse": "rejected", "malformed": "uncertain", "internal": "uncertain", "thought": "failed", "image": "failed", "resource": "failed"} {
 		t.Run(test, func(t *testing.T) {
 			c := fake(t, "claude")
 			c.Env = append(c.Env, "EARLY="+test)
