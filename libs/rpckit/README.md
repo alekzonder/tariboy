@@ -68,3 +68,10 @@ Wire errors use JSON-RPC codes -32700 (parse), -32600 (request), -32601
 (method), -32602 (params) and -32603 (internal). Return a `*rpckit.Error`
 with a public code, message and optional JSON data for application errors.
 Other handler errors and panics become internal errors.
+
+For revocable access, wrap the authenticated request context with
+`WithAuthorization(ctx, check)`. The callback runs before each registry
+invocation and immediately before each HTTP result or queued WebSocket
+frame is written. Denial prevents dispatch, blocks HTTP results with 403
+and closes WebSocket connections on attempted delivery. The host still
+checks initial access and authorizes any work outside registry dispatch.
