@@ -83,12 +83,14 @@ func (s *stream) resume(dir *os.Root, name string) (*os.File, error) {
 		return nil, err
 	}
 	defer lock.Close()
-	current, err := dir.Lstat(name)
-	if err != nil {
-		return nil, err
-	}
-	if err = validate(current); err != nil {
-		return nil, err
+	// A crash can leave only archives between rename and creation.
+	current, currentErr := dir.Lstat(name)
+	if currentErr == nil {
+		if err = validate(current); err != nil {
+			return nil, err
+		}
+	} else if !errors.Is(currentErr, os.ErrNotExist) {
+		return nil, currentErr
 	}
 	var previous os.FileInfo
 	if s.file != nil {
@@ -96,7 +98,7 @@ func (s *stream) resume(dir *os.Root, name string) (*os.File, error) {
 		if err != nil {
 			return nil, err
 		}
-		if os.SameFile(current, previous) {
+		if current != nil && os.SameFile(current, previous) {
 			return nil, nil
 		}
 	}
@@ -120,6 +122,12 @@ func (s *stream) resume(dir *os.Root, name string) (*os.File, error) {
 		if next == current {
 			next = info
 		}
+	}
+	if next == nil {
+		if previous == nil {
+			return nil, currentErr
+		}
+		return nil, nil
 	}
 	return openFile(dir, next.Name(), os.O_RDONLY, next)
 }
