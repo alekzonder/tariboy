@@ -134,3 +134,62 @@ func TestRotationDuringRead(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestFollowExpiredRestart(t *testing.T) {
+	p := t.TempDir() + "/log"
+	l, err := Open(p, Options{})
+	check(t, err)
+	l.Logger.Info("before restart")
+	check(t, l.Close())
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	var got []string
+	err = Read(ctx, p, Filter{Follow: true}, func(r Record) error {
+		got = append(got, r.Message)
+		if len(got) == 1 {
+			old := time.Now().Add(-15 * 24 * time.Hour)
+			check(t, os.Chtimes(p, old, old))
+			fresh, e := Open(p, Options{})
+			check(t, e)
+			fresh.Logger.Info("new")
+			return fresh.Close()
+		}
+		cancel()
+		return nil
+	})
+	if !errors.Is(err, context.Canceled) || strings.Join(got, ",") != "before restart,new" {
+		t.Fatal(got, err)
+	}
+}
+
+func TestFollowConcurrentRotation(t *testing.T) {
+	p := t.TempDir() + "/log"
+	const count = 80
+	l, err := Open(p, Options{MaxSize: 1, MaxFiles: count})
+	check(t, err)
+	l.Logger.Info("0")
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		for i := 1; i < count; i++ {
+			l.Logger.Info(fmt.Sprint(i))
+		}
+		done <- l.Close()
+	}()
+	n := 0
+	err = Read(ctx, p, Filter{Follow: true}, func(r Record) error {
+		if r.Message != fmt.Sprint(n) {
+			return fmt.Errorf("want %d got %s", n, r.Message)
+		}
+		n++
+		if n == count {
+			cancel()
+		}
+		return nil
+	})
+	check(t, <-done)
+	if !errors.Is(err, context.Canceled) || n != count {
+		t.Fatal(n, err)
+	}
+}
