@@ -23,6 +23,9 @@ import (
 )
 
 type Config struct {
+	ActiveThread     func(thread, run string) (bool, error) `json:"-" yaml:"-"`
+	TranscriptBodies bool
+	TranscriptDir    string
 	// Active checks retained leases before the listener starts.
 	Active func(agent, iteration string) (bool, error) `json:"-" yaml:"-"`
 
@@ -39,14 +42,16 @@ type Usage struct {
 }
 
 type Proxy struct {
-	cfg     Config
-	db      *sql.DB
-	server  *http.Server
-	busy    sync.Map
-	slots   chan struct{}
-	stopped chan struct{}
-	failed  atomic.Bool
-	cancel  context.CancelFunc
+	cfg         Config
+	db          *sql.DB
+	server      *http.Server
+	busy        sync.Map
+	audit       sync.Mutex
+	auditFailed atomic.Bool
+	slots       chan struct{}
+	stopped     chan struct{}
+	failed      atomic.Bool
+	cancel      context.CancelFunc
 }
 
 func provider(raw, host string) (string, error) {
@@ -83,13 +88,18 @@ func Open(base string, cfg Config) (*Proxy, error) {
 	if err != nil {
 		return nil, err
 	}
-	if cfg.Active != nil {
-		if err := reconcile(db, cfg.Active); err != nil {
-			db.Close()
-			return nil, err
-		}
-		cfg.Active = nil
+	if cfg.TranscriptDir == "" {
+		cfg.TranscriptDir = base
 	}
+	if !filepath.IsAbs(cfg.TranscriptDir) {
+		db.Close()
+		return nil, errors.New("absolute transcript directory required")
+	}
+	if err := reconcile(db, cfg); err != nil {
+		db.Close()
+		return nil, err
+	}
+	cfg.Active, cfg.ActiveThread = nil, nil
 	ln, err := listen(db, cfg.Listen)
 	if err != nil {
 		db.Close()
@@ -136,6 +146,9 @@ func database(base string) (*sql.DB, error) {
 	_, err = db.Exec(`
  CREATE TABLE IF NOT EXISTS listener(id INTEGER PRIMARY KEY, addr TEXT);
  CREATE TABLE IF NOT EXISTS leases(agent TEXT, iteration TEXT, token TEXT UNIQUE, PRIMARY KEY(agent, iteration));
+ CREATE TABLE IF NOT EXISTS runs(token TEXT PRIMARY KEY, run TEXT);
+ CREATE TRIGGER IF NOT EXISTS revoke AFTER DELETE ON leases BEGIN DELETE FROM runs WHERE token=OLD.token; END;
+ CREATE TABLE IF NOT EXISTS ai_requests(agent TEXT, iteration TEXT, id INTEGER, metadata BLOB, PRIMARY KEY(agent, iteration,id));
  CREATE TABLE IF NOT EXISTS usage(agent TEXT, iteration TEXT, requests INTEGER, input INTEGER, output INTEGER, nanos INTEGER, PRIMARY KEY(agent, iteration));`)
 	if err != nil {
 		db.Close()
@@ -144,20 +157,29 @@ func database(base string) (*sql.DB, error) {
 	return db, nil
 }
 
-func reconcile(db *sql.DB, active func(string, string) (bool, error)) error {
-	rows, err := db.Query("SELECT agent,iteration,rowid FROM leases")
+func reconcile(db *sql.DB, cfg Config) error {
+	rows, err := db.Query("SELECT agent,iteration,leases.rowid,COALESCE(run,iteration) FROM leases LEFT JOIN runs USING(token)")
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	var expired []int64
 	for rows.Next() {
-		var agent, iteration string
+		var agent, iteration, run string
 		var id int64
-		if err := rows.Scan(&agent, &iteration, &id); err != nil {
+		if err := rows.Scan(&agent, &iteration, &id, &run); err != nil {
 			return err
 		}
-		ok, err := active(agent, iteration)
+		ok := false
+		if agent == "" {
+			if cfg.ActiveThread != nil {
+				ok, err = cfg.ActiveThread(iteration, run)
+			}
+		} else if cfg.Active != nil {
+			ok, err = cfg.Active(agent, iteration)
+		} else {
+			ok = true
+		}
 		if err != nil {
 			return err
 		}
@@ -209,12 +231,52 @@ func listen(db *sql.DB, addr string) (net.Listener, error) {
 }
 
 func (p *Proxy) Prepare(ctx context.Context, agent, iteration, harness string) (map[string]string, error) {
-	if agent == "" || iteration == "" {
-		return nil, errors.New("missing proxy attribution")
+	return p.PrepareOwner(ctx, Owner{Agent: agent, Iteration: iteration}, iteration)
+}
+
+type Owner struct {
+	Agent     string `json:"agent,omitempty"`
+	Iteration string `json:"iteration,omitempty"`
+	Thread    string `json:"thread,omitempty"`
+}
+
+var ErrInvalidOwner = errors.New("invalid proxy owner")
+
+func (o Owner) Valid() bool {
+	component := func(s string) bool {
+		return filepath.IsLocal(s) && s != "." && filepath.Base(s) == s && !strings.ContainsAny(s, "\\\x00")
+	}
+	if o.Thread != "" {
+		return o.Agent == "" && o.Iteration == "" && component(o.Thread)
+	}
+	return component(o.Agent) && component(o.Iteration)
+}
+
+// Only threads have an empty agent key. Their second key is the stable thread ID.
+func (o Owner) key() string { return o.Iteration + o.Thread }
+
+func (p *Proxy) PrepareOwner(ctx context.Context, o Owner, run string) (map[string]string, error) {
+	if !o.Valid() || run == "" {
+		return nil, ErrInvalidOwner
+	}
+	tx, err := p.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	_, err = tx.Exec("DELETE FROM leases WHERE agent=? AND iteration=? AND COALESCE((SELECT run FROM runs WHERE runs.token=leases.token),iteration)<>?", o.Agent, o.key(), run)
+	if err != nil {
+		return nil, err
 	}
 	var token string
-	err := p.db.QueryRowContext(ctx, `INSERT INTO leases VALUES(?,?,?) ON CONFLICT(agent,iteration) DO UPDATE SET token=token RETURNING token`, agent, iteration, rand.Text()).Scan(&token)
+	err = tx.QueryRow("INSERT INTO leases VALUES(?,?,?) ON CONFLICT(agent,iteration) DO UPDATE SET token=token RETURNING token", o.Agent, o.key(), rand.Text()).Scan(&token)
 	if err != nil {
+		return nil, err
+	}
+	if _, err = tx.Exec("INSERT OR REPLACE INTO runs VALUES(?,?)", token, run); err != nil {
+		return nil, err
+	}
+	if err = tx.Commit(); err != nil {
 		return nil, err
 	}
 	base := "http://" + p.server.Addr + "/" + token
@@ -226,14 +288,39 @@ func (p *Proxy) Prepare(ctx context.Context, agent, iteration, harness string) (
 }
 
 func (p *Proxy) Finished(agent, iteration string) {
-	if _, err := p.db.Exec("DELETE FROM leases WHERE agent=? AND iteration=?", agent, iteration); err != nil {
+	p.FinishOwner(Owner{Agent: agent, Iteration: iteration}, iteration)
+}
+
+func (p *Proxy) FinishOwner(o Owner, run string) {
+	if !o.Valid() || run == "" {
+		return
+	}
+	p.audit.Lock()
+	defer p.audit.Unlock()
+	result, err := p.db.Exec("DELETE FROM leases WHERE agent=? AND iteration=? AND COALESCE((SELECT run FROM runs WHERE runs.token=leases.token),iteration)=?", o.Agent, o.key(), run)
+	if err != nil {
 		p.failed.Store(true)
+		return
+	}
+	if n, _ := result.RowsAffected(); n > 0 && p.compress(o) != nil {
+		p.auditFailed.Store(true)
 	}
 }
 
+func (p *Proxy) UsageOwner(ctx context.Context, o Owner) (Usage, error) {
+	if !o.Valid() {
+		return Usage{}, ErrInvalidOwner
+	}
+	return p.usage(ctx, o.Agent, o.key(), o.Thread != "")
+}
+
 func (p *Proxy) Usage(ctx context.Context, agent, iteration string) (Usage, error) {
+	return p.usage(ctx, agent, iteration, false)
+}
+
+func (p *Proxy) usage(ctx context.Context, agent, iteration string, thread bool) (Usage, error) {
 	var u Usage
-	err := p.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(requests),0),COALESCE(SUM(input),0),COALESCE(SUM(output),0),COALESCE(SUM(nanos),0)/1e9 FROM usage WHERE (?='' OR agent=?) AND (?='' OR iteration=?)`, agent, agent, iteration, iteration).Scan(&u.Requests, &u.InputTokens, &u.OutputTokens, &u.CostUSD)
+	err := p.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(requests),0),COALESCE(SUM(input),0),COALESCE(SUM(output),0),COALESCE(SUM(nanos),0)/1e9 FROM usage WHERE (agent='')=? AND (?='' OR agent=?) AND (?='' OR iteration=?)`, thread, agent, agent, iteration, iteration).Scan(&u.Requests, &u.InputTokens, &u.OutputTokens, &u.CostUSD)
 	return u, err
 }
 

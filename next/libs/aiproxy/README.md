@@ -36,3 +36,33 @@ same agent receive 429. Once a limit is reached subsequent requests also
 receive 429. A request can exceed the remaining budget. Accounting uses
 provider-reported counters, so an interrupted stream or a provider omitting
 usage can leave actual spend higher than recorded.
+
+## Owners and transcripts
+
+Pass either an agent and iteration or a thread ID in `Owner`. Use a unique
+run ID for each execution with `PrepareOwner` and revoke it with
+`FinishOwner`. The same active run retains its lease. A new run replaces it.
+Supply `ActiveThread` to check thread and run IDs on startup. Without this
+callback the proxy expires retained thread leases. `UsageOwner` follows a
+thread across runs. Agent budgets and the existing `Usage` filters cover
+agents only.
+
+`TranscriptDir` defaults to the proxy state directory. Use an existing
+private root (0700). Records go to `agents/NAME/iterations/ID/` or
+`threads/ID/`, in `proxy-transcript.jsonl` and a gzip archive after finish.
+Keep directories private and files at 0600. The proxy rejects links within
+these paths.
+
+Metadata is recorded by default. **Enabling TranscriptBodies stores prompts,
+source code and potentially secrets, and can consume substantial disk space.**
+Restrict both forms of `Transcript` to authorized operators. Pass zero for
+the first page and use `Page.Next` while `More` is true. The normal view
+shows changes to instructions and message history, answers and tool calls.
+Raw mode returns captured bytes. Each body is capped at 16 MiB. Check
+`Partial`, `Status`, `Diagnostic` and page warnings before interpreting
+results. A stream without a terminal event is marked incomplete even if
+the transport ended cleanly.
+
+`Reindex` restores per-owner request metadata from retained files by ID.
+It never changes accounting. Audit errors do not retry requests or undo
+recorded usage.

@@ -23,59 +23,117 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "access denied", http.StatusForbidden)
 		return
 	}
+	o := Owner{Agent: agent, Iteration: iteration}
+	if agent == "" {
+		o = Owner{Thread: iteration}
+	}
+	c := Call{Owner: o, Started: time.Now(), Status: "busy", Bodies: p.cfg.TranscriptBodies}
+	switch path {
+	case "messages", "messages/count_tokens":
+		c.Provider = "anthropic"
+	case "responses", "responses/compact", "chat/completions":
+		c.Provider = "openai"
+	}
+	if c.Provider != "" {
+		c.Route = "/v1/" + path
+	}
 	select {
 	case p.slots <- struct{}{}:
 		defer func() { <-p.slots }()
 	default:
+		p.finalize(r.Context(), token, &c)
 		http.Error(w, "proxy busy", http.StatusServiceUnavailable)
 		return
 	}
+	defer p.finalize(r.Context(), token, &c)
 	if p.failed.Load() {
+		c.Status = "accounting_error"
 		http.Error(w, "accounting unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	if p.cfg.AgentBudget > 0 || p.cfg.IterationBudget > 0 {
-		// Do not admit concurrent spend against the same budget.
+	if agent != "" && (p.cfg.AgentBudget > 0 || p.cfg.IterationBudget > 0) {
 		if _, busy := p.busy.LoadOrStore(agent, true); busy {
 			http.Error(w, "budget busy", http.StatusTooManyRequests)
 			return
 		}
 		defer p.busy.Delete(agent)
 		if !p.allowed(r.Context(), agent, iteration) {
+			c.Status = "budget_block"
 			http.Error(w, "budget unavailable or exhausted", http.StatusTooManyRequests)
 			return
 		}
 	}
-	req := p.upstream(w, r, path)
+	req := p.upstream(w, r, path, &c)
 	if req == nil {
+		c.Status = "rejected"
 		http.Error(w, "unsupported provider endpoint", http.StatusNotFound)
 		return
 	}
+	c.Status = "upstream_error"
 	resp, err := client.Do(req)
 	if err != nil {
 		http.Error(w, "provider unavailable", http.StatusBadGateway)
 		return
 	}
 	defer resp.Body.Close()
-	var usage counts
+	c.HTTPStatus = resp.StatusCode
+	if resp.StatusCode == 429 {
+		c.Status = "rate_limited"
+	}
 	if resp.StatusCode == 200 && strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
-		started, err := stream(w, resp.Body, &usage)
-		if !p.record(agent, iteration, usage) || err != nil {
-			if started {
-				panic(http.ErrAbortHandler)
-			}
-			http.Error(w, "provider stream failed", http.StatusBadGateway)
-		}
+		p.forwardStream(w, resp.Body, &c)
 		return
 	}
-	p.forwardJSON(w, resp, agent, iteration)
+	p.forwardJSON(w, resp, &c)
 }
 
-func (p *Proxy) forwardJSON(w http.ResponseWriter, resp *http.Response, agent, iteration string) {
+func (p *Proxy) forwardStream(w http.ResponseWriter, body io.Reader, c *Call) {
+	c.Stream = true
+	if c.Bodies {
+		body = io.TeeReader(body, capture{c})
+	}
+	var usage counts
+	started, err := stream(w, body, &usage)
+	if !p.record(c, usage) || err != nil {
+		c.Partial = true
+		if errors.Is(err, errClient) {
+			c.Status = "client_closed"
+		}
+		if started {
+			panic(http.ErrAbortHandler)
+		}
+		http.Error(w, "provider stream failed", http.StatusBadGateway)
+		return
+	}
+	if !usage.complete || c.Partial {
+		c.Partial = true
+		c.Status = "incomplete"
+		return
+	}
+	c.Status = "ok"
+}
+
+type capture struct{ call *Call }
+
+func (w capture) Write(b []byte) (int, error) {
+	c := w.call
+	n := min(len(b), maxResponse-len(c.Response))
+	c.Response = append(c.Response, b[:n]...)
+	if n < len(b) {
+		c.Partial = true
+	}
+	return len(b), nil
+}
+
+func (p *Proxy) forwardJSON(w http.ResponseWriter, resp *http.Response, c *Call) {
 	var usage counts
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
-	valid := err == nil && len(data) <= maxResponse && usage.observe(data) == nil && resp.StatusCode == 200
-	if (valid || usage.in > 0 || usage.out > 0) && !p.record(agent, iteration, usage) {
+	if c.Bodies {
+		c.Response = data[:min(len(data), maxResponse)]
+	}
+	c.Partial = err != nil || len(data) > maxResponse || !json.Valid(data)
+	valid := !c.Partial && usage.observe(data) == nil && resp.StatusCode == 200
+	if (valid || usage.in > 0 || usage.out > 0) && !p.record(c, usage) {
 		http.Error(w, "accounting unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -89,12 +147,16 @@ func (p *Proxy) forwardJSON(w http.ResponseWriter, resp *http.Response, agent, i
 	}
 	w.Header().Set("Content-Type", "application/json")
 	http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30 * time.Second))
-	w.Write(data)
+	c.Status = "ok"
+	if _, err := w.Write(data); err != nil {
+		c.Status = "client_closed"
+		c.Partial = true
+	}
 }
 
 const maxResponse = 16 << 20
 
-func (p *Proxy) upstream(w http.ResponseWriter, r *http.Request, path string) *http.Request {
+func (p *Proxy) upstream(w http.ResponseWriter, r *http.Request, path string, c *Call) *http.Request {
 	var base, key string
 	switch path {
 	case "messages", "messages/count_tokens":
@@ -107,9 +169,21 @@ func (p *Proxy) upstream(w http.ResponseWriter, r *http.Request, path string) *h
 	if key == "" {
 		return nil
 	}
-	var body io.Reader = http.MaxBytesReader(w, r.Body, maxResponse)
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxResponse))
+	if c.Bodies {
+		c.Request = data
+	}
+	if err != nil {
+		c.Partial = true
+		return nil
+	}
+	var request struct{ Model string }
+	if json.Unmarshal(data, &request) == nil && len(request.Model) <= 256 && !strings.Contains(request.Model, "://") {
+		c.Model = request.Model
+	}
+	var body io.Reader = bytes.NewReader(data)
 	if path == "chat/completions" {
-		body = chatBody(body)
+		body = chatBody(data)
 		if body == nil {
 			return nil
 		}
@@ -120,6 +194,9 @@ func (p *Proxy) upstream(w http.ResponseWriter, r *http.Request, path string) *h
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if strings.HasPrefix(path, "messages") {
+		if r.URL.Query().Get("beta") == "true" {
+			req.URL.RawQuery = "beta=true"
+		}
 		req.Header.Set("X-Api-Key", key)
 		req.Header.Set("Anthropic-Version", r.Header.Get("Anthropic-Version"))
 		if beta := r.Header.Get("Anthropic-Beta"); beta != "" {
@@ -132,10 +209,9 @@ func (p *Proxy) upstream(w http.ResponseWriter, r *http.Request, path string) *h
 }
 
 // Streaming chat hides its final counters unless explicitly requested.
-func chatBody(r io.Reader) io.Reader {
-	data, err := io.ReadAll(r)
+func chatBody(data []byte) io.Reader {
 	var fields map[string]json.RawMessage
-	if err != nil || json.Unmarshal(data, &fields) != nil {
+	if json.Unmarshal(data, &fields) != nil || fields == nil {
 		return nil
 	}
 	if string(fields["stream"]) != "true" {
@@ -170,21 +246,30 @@ func (p *Proxy) allowed(ctx context.Context, agent, iteration string) bool {
 	return true
 }
 
-func (p *Proxy) record(agent, iteration string, c counts) bool {
+func (p *Proxy) record(call *Call, c counts) bool {
 	nanos := math.Round((float64(c.in)*p.cfg.InputPerMillion + float64(c.out)*p.cfg.OutputPerMillion) * 1000)
+	call.Usage = Usage{Requests: 1, InputTokens: c.in, OutputTokens: c.out}
 	if nanos >= 1<<63 {
+		call.Status = "accounting_error"
 		p.failed.Store(true)
 		return false
 	}
+	call.Usage.CostUSD = nanos / 1e9
 	_, err := p.db.Exec(`INSERT INTO usage VALUES(?,?,1,?,?,?)
- ON CONFLICT(agent,iteration) DO UPDATE SET requests=requests+1,input=input+excluded.input,output=output+excluded.output,nanos=nanos+excluded.nanos`, agent, iteration, c.in, c.out, int64(nanos))
+ ON CONFLICT(agent,iteration) DO UPDATE SET requests=requests+1,input=input+excluded.input,output=output+excluded.output,nanos=nanos+excluded.nanos`, call.Owner.Agent, call.Owner.key(), c.in, c.out, int64(nanos))
 	if err != nil {
+		call.Status = "accounting_error"
 		p.failed.Store(true)
 	}
 	return err == nil
 }
 
-type counts struct{ in, out int64 }
+var errClient = errors.New("client closed")
+
+type counts struct {
+	in, out  int64
+	complete bool
+}
 
 type tokens struct {
 	Input      int64 `json:"input_tokens"`
@@ -211,6 +296,9 @@ func (c *counts) observe(data []byte) error {
 	// Providers repeat cumulative counters, including across message deltas.
 	var failure error
 	for _, e := range []envelope{event.envelope, event.Response, event.Message} {
+		if e.Type == "response.completed" || e.Type == "message_stop" {
+			c.complete = true
+		}
 		if e.Error != nil || e.Type == "error" || e.Type == "response.failed" || e.Status == "failed" {
 			failure = errors.New("provider failure")
 		}
@@ -240,7 +328,9 @@ func (c *counts) observeEvent(event []byte) error {
 		}
 	}
 	data = bytes.TrimSpace(data)
-	if len(data) > 0 && !bytes.Equal(data, []byte("[DONE]")) {
+	if bytes.Equal(data, []byte("[DONE]")) {
+		c.complete = true
+	} else if len(data) > 0 {
 		if err := c.observe(data); err != nil {
 			return err
 		}
@@ -275,10 +365,10 @@ func stream(w http.ResponseWriter, body io.Reader, c *counts) (started bool, err
 		}
 		ctl.SetWriteDeadline(time.Now().Add(30 * time.Second))
 		if _, err := w.Write(event); err != nil {
-			return true, err
+			return true, errClient
 		}
 		if err := ctl.Flush(); err != nil {
-			return true, err
+			return true, errClient
 		}
 		started = true
 		event = event[:0]
@@ -290,4 +380,28 @@ func stream(w http.ResponseWriter, body io.Reader, c *counts) (started bool, err
 		return started, io.ErrUnexpectedEOF
 	}
 	return true, nil
+}
+
+func (p *Proxy) finalize(ctx context.Context, token string, c *Call) {
+	c.DurationMS = time.Since(c.Started).Milliseconds()
+	if ctx.Err() != nil {
+		c.Status = "client_closed"
+		c.Partial = true
+	}
+	for _, secret := range []string{token, p.cfg.OpenAIKey, p.cfg.AnthropicKey} {
+		if secret == "" {
+			continue
+		}
+		if strings.Contains(c.Model, secret) {
+			c.Model = ""
+		}
+		if bytes.Contains(c.Request, []byte(secret)) || bytes.Contains(c.Response, []byte(secret)) {
+			c.Request, c.Response = nil, nil
+			c.Bodies = false
+			c.Diagnostic = "credential omitted"
+		}
+	}
+	if p.save(c) != nil {
+		p.auditFailed.Store(true)
+	}
 }
