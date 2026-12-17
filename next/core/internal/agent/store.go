@@ -61,8 +61,32 @@ func Open(db *sql.DB) (*Store, error) {
 	return &Store{db: db}, err
 }
 
+// Keep the full public settings unless a legacy row needs its original
+// encoding to fit a page.
+func (a Agent) MarshalJSON() ([]byte, error) {
+	type wire Agent
+	data, err := json.Marshal(wire(a))
+	if err != nil || len(data) <= storage.PageBytes-2 {
+		return data, err
+	}
+	a.compact()
+	return json.Marshal(wire(a))
+}
+
+func (a *Agent) compact() {
+	defaults := Config{Interactive: a.Interactive}
+	defaults.SetDefaults()
+	if a.ExecutionMode == defaults.ExecutionMode {
+		a.ExecutionMode = ""
+	}
+	if a.SessionPolicy == defaults.SessionPolicy {
+		a.SessionPolicy = ""
+	}
+}
+
 func encode(a Agent) ([]byte, error) {
-	data, err := json.Marshal(a)
+	a.compact()
+	data, err := a.MarshalJSON()
 	// Reserve both array brackets and the extra byte when running changes to false.
 	limit := storage.PageBytes - 2
 	if a.Running {
@@ -195,8 +219,18 @@ func Consume(ctx context.Context, tx *sql.Tx, name string, through int64) error 
 
 func (s *Store) ListPage(ctx context.Context, after string) ([]Agent, error) {
 	page, err := storage.JSONPage[Agent](s.db.QueryContext(ctx, "SELECT config FROM agents WHERE name>? AND config IS NOT NULL ORDER BY name", after))
+	// Defaults omitted on disk may expand when returned to the caller.
+	used := 1
 	for i := range page {
 		page[i].SetDefaults()
+		data, e := page[i].MarshalJSON()
+		if e != nil {
+			return nil, e
+		}
+		used += len(data) + 1
+		if used > storage.PageBytes {
+			return page[:i], nil
+		}
 	}
 	return page, err
 }

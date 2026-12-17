@@ -28,7 +28,11 @@ hooks. Do not reenter lifecycle mutations from these callbacks.
 
 Choose `--execution-mode exec` (the default), `tmux` for terminal access
 or `session` for programmatic control. The older `--interactive` flag
-selects tmux. Session uses Codex App Server, Claude Agent ACP or OpenCode
+selects tmux. Stored configurations and large JSON responses can omit
+default fields. A missing `execution_mode` means tmux when `interactive`
+is true and exec otherwise. A missing `session_policy` means fresh.
+
+Session uses Codex App Server, Claude Agent ACP or OpenCode
 ACP. Install the selected program and check `tariboy harness inspect NAME`.
 The runtime never switches transports automatically. Set `--permission-mode`
 to a native mode if needed. The shim denies pending approval requests and
