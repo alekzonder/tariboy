@@ -146,6 +146,7 @@ func (s *Session) call(ctx context.Context, method string, p object) (object, er
 	err := s.request(method, p, func(f frame) {
 		if method == "turn/start" && f.Result != nil {
 			s.turn = str(child(f.Result, "turn"), "id")
+			s.turnID = s.turn
 		}
 		reply <- f
 	})

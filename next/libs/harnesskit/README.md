@@ -104,3 +104,8 @@ adapters returned promptRequired for an idle steering request.
 A separate run with Proxy unset reached the same test server using each
 harness's own configuration. Codex used a named provider in the temporary
 home config. Setting OPENAI_BASE_URL alone did not establish that route.
+
+Use `ReadHistory(ctx, config)` with a known SessionID when the session is
+offline. Codex reads items without resuming. ACP requires exclusive access
+during load. For an active session use its History method. Snapshot.TurnID
+retains the native Codex turn ID after completion for history filtering.

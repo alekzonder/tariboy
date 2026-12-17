@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-func (s *Session) openCodex(ctx context.Context, c Config) error {
+func (s *Session) initCodex(ctx context.Context, c Config) error {
 	r, err := s.call(ctx, "initialize", object{"clientInfo": object{"name": "tariboy", "version": "1.0.0"}})
 	if err != nil {
 		return err
@@ -20,6 +20,15 @@ func (s *Session) openCodex(ctx context.Context, c Config) error {
 	err = s.write(object{"method": "initialized", "params": object{}})
 	s.mu.Unlock()
 	if err != nil {
+		return err
+	}
+	if s.caps.Version == verifiedVersion["codex"] {
+		s.caps.History = Supported
+	}
+	return nil
+}
+func (s *Session) openCodex(ctx context.Context, c Config) error {
+	if err := s.initCodex(ctx, c); err != nil {
 		return err
 	}
 	p := object{"cwd": c.CWD}
@@ -50,7 +59,7 @@ func (s *Session) openCodex(ctx context.Context, c Config) error {
 		method = "thread/resume"
 		p["threadId"] = c.SessionID
 	}
-	r, err = s.call(ctx, method, p)
+	r, err := s.call(ctx, method, p)
 	if err != nil {
 		return err
 	}
@@ -101,7 +110,6 @@ func (s *Session) confirmCodex(ctx context.Context, c Config, p, r object) error
 	if s.caps.Version != verifiedVersion["codex"] {
 		return nil
 	}
-	s.caps.History = Supported
 	s.caps.Resume = Supported
 	s.caps.Steering = Supported
 	s.caps.Permissions = Supported
