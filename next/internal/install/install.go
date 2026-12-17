@@ -18,6 +18,7 @@ type Request struct {
 	Version, Directory string
 	Rollback, Cleanup  bool
 	Keep               int
+	Helpers            []string
 }
 
 // Daemon reports (0, "", nil) only for a known stopped instance.
@@ -84,7 +85,10 @@ func Apply(ctx context.Context, r Request, d Daemon) (string, error) {
 		}
 	}
 	if r.Cleanup {
-		if err = s.cleanup(root, r.Keep); err != nil {
+		if _, err = s.running(ctx, d, root, target); err != nil {
+			return target, err
+		}
+		if err = s.cleanup(root, r.Keep, r.Helpers); err != nil {
 			return target, fmt.Errorf("activated %s but cleanup failed: %w", target, err)
 		}
 	}

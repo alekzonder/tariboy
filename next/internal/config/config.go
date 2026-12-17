@@ -44,9 +44,32 @@ type Proxy struct {
 	IterationBudget  float64 `yaml:"iteration_budget" json:"iteration_budget"`
 }
 
+// ExplicitHelpers resolves overrides only. Default siblings follow the active version.
+func (c Config) ExplicitHelpers() ([]string, error) {
+	var paths []string
+	for _, value := range []string{c.ShimBin, c.MailBin} {
+		if value == "" {
+			continue
+		}
+		path, err := Helper(value, value)
+		if err != nil {
+			return nil, err
+		}
+		paths = append(paths, path)
+	}
+	return paths, nil
+}
+
 // Fingerprint lets the updater verify the resolved launch settings without storing credentials.
 func (c Config) Fingerprint() string {
-	data, err := json.Marshal(c)
+	helpers, err := c.ExplicitHelpers()
+	if err != nil {
+		return ""
+	}
+	data, err := json.Marshal(struct {
+		Config
+		Helpers []string `json:"helpers,omitempty"`
+	}{c, helpers})
 	if err != nil {
 		return ""
 	}

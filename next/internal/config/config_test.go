@@ -151,3 +151,12 @@ func TestFingerprintRelativeCredentials(t *testing.T) {
 		}
 	}
 }
+
+func TestMissingHelperAllowsOfflineConfig(t *testing.T) {
+	isolated(t)
+	t.Setenv("PATH", t.TempDir())
+	c, err := Load([]string{"--shim-bin", "missing"})
+	if err != nil || c.ShimBin != "missing" || c.Fingerprint() != "" {
+		t.Fatal(c, err)
+	}
+}

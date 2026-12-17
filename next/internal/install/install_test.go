@@ -321,3 +321,25 @@ func TestManagedDaemonLock(t *testing.T) {
 		defer release()
 	}
 }
+
+func TestCleanupChecksRunningDaemonAtCurrentVersion(t *testing.T) {
+	root, p := fixture(t)
+	must(t, p.Start(t.Context(), filepath.Join(root, active, "tariboyd")))
+	if _, err := Apply(t.Context(), Request{Version: active, Cleanup: true, Keep: 2}, &process{}); err == nil {
+		t.Fatal("cleanup ignored daemon on a different socket")
+	}
+	_, err := os.Stat(filepath.Join(root, old))
+	must(t, err)
+}
+
+func TestCleanupProtectsPinnedHelpers(t *testing.T) {
+	root, p := fixture(t)
+	path := filepath.Join(root, old, "tariboy-mail")
+	link := filepath.Join(t.TempDir(), "mail")
+	must(t, os.Symlink(path, link))
+	req := Request{Version: active, Cleanup: true, Keep: 2, Helpers: []string{link}}
+	_, err := Apply(t.Context(), req, p)
+	must(t, err)
+	_, err = os.Stat(link)
+	must(t, err)
+}

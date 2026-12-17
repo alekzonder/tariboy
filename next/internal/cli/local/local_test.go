@@ -164,9 +164,24 @@ func TestVerifyBeforeShutdown(t *testing.T) {
 		check(t, os.WriteFile(c.PIDFile(), data, 0600))
 		fails(t, c, "daemon stop", "identity")
 	}
-	data, err := json.Marshal(id)
+	c.MailBin = "tariboy-mail"
+	data, err := json.Marshal(struct {
+		identity
+		Config string `json:"config_hash"`
+	}{id, c.Fingerprint()})
 	check(t, err)
 	check(t, os.WriteFile(c.PIDFile(), data, 0600))
+	original := os.Getenv("PATH")
+	other := t.TempDir()
+	check(t, os.WriteFile(filepath.Join(other, c.MailBin), []byte("#!/bin/sh\n"), 0700))
+	t.Setenv("PATH", other+":"+original)
+	d := managedDaemon{settings: c}
+	if _, _, err := d.Status(t.Context()); err == nil || !strings.Contains(err.Error(), "configuration differs") {
+		t.Errorf("changed mail helper accepted before shutdown: %v", err)
+	}
+	t.Setenv("PATH", original)
+	_, _, err = d.Status(t.Context())
+	check(t, err)
 	if out := call(t, c, "daemon status"); !strings.Contains(out, "current") {
 		t.Fatal(out)
 	}
