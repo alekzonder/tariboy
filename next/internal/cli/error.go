@@ -82,6 +82,25 @@ func execution(o options, err error) error {
 			data = envelope{Error: fallback(err)}
 		}
 	}
+	if failure, ok := errors.AsType[*remote.OperationError](err); ok {
+		op := failure.Operation
+		if failure.Cause == nil {
+			data = envelope{}
+			if json.Unmarshal(op.Diagnostic, &data) != nil || data.Error == nil {
+				d := dk.New("operation."+op.Status, "Operation "+op.Status)
+				if len(op.Diagnostic) > 0 {
+					_ = json.Unmarshal(op.Diagnostic, d)
+				}
+				data = envelope{Error: d}
+			}
+			data.Usage = ""
+			if op.RequestID != "" {
+				data.RequestID = op.RequestID
+			}
+			data.RequestID = dk.New("request", data.RequestID).Message
+		}
+		data.OperationID = op.ID
+	}
 	return data.render(o.machine, code, err)
 }
 

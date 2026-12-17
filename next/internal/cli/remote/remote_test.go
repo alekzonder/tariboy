@@ -78,7 +78,7 @@ func run(ctx context.Context, c config.Config, args []string, machine, follow bo
 	if err != nil {
 		return err
 	}
-	return b.Run(ctx, c, p, machine, follow, in, out, diagnostics)
+	return b.Run(ctx, c, p, Options{Machine: machine, Watch: follow}, in, out, diagnostics)
 }
 
 func TestOffline(t *testing.T) {
@@ -119,16 +119,37 @@ func TestCommands(t *testing.T) {
 			return json.RawMessage(`{"methods":[{"name":"demo.api.ping","params":{},"result":{}}],"commands":[{"path":["demo","ping"],"method":"demo.api.ping"},{"path":["demo","dup"],"method":"demo.api.ping"},{"path":["demo","dup"],"method":"demo.api.ping"},{"path":["agent","bad"],"method":"demo.api.ping"}]}`), nil
 		case "demo.api.ping":
 			return "pong", nil
-		case "core.agent.create", "core.mail.send", "core.module.uninstall":
+		case "core.agent.create", "core.mail.send":
 			return p, nil
-		case "core.module.preview":
-			return json.RawMessage(`{"permissions":{"methods":["core.agent.list"]}}`), nil
-		case "core.module.install":
+		case "daemon.operation.preview":
+			return json.RawMessage(`{"digest":"abc","permissions":{"methods":["core.agent.list"]}}`), nil
+		case "daemon.operation.start":
+			if strings.Contains(string(p), "uninstall") {
+				id := 1
+				if strings.Contains(string(p), `"purge":true`) {
+					id = 2
+				}
+				return map[string]int{"operation_id": id}, nil
+			}
+			if !strings.Contains(string(p), `"digest":"abc"`) {
+				t.Error(string(p))
+			}
+
 			writes.Add(1)
 			if !strings.Contains(string(p), `"path":"/`) || !strings.Contains(string(p), "core.agent.list") {
 				t.Error(string(p))
 			}
-			return true, nil
+			return map[string]int{"operation_id": 3}, nil
+		case "daemon.watch":
+			var q struct {
+				ID     string
+				Params struct{ ID int }
+			}
+			if err := json.Unmarshal(p, &q); err != nil {
+				return false, err
+			}
+			results := []string{"", `{"name":"demo"}`, `{"name":"demo","purge":true}`, "true"}
+			return true, rpckit.PeerFromContext(ctx).Notify(ctx, "daemon.changed", map[string]any{"id": q.ID, "result": map[string]any{"id": q.Params.ID, "status": "succeeded", "result": json.RawMessage(results[q.Params.ID])}})
 		default:
 			t.Error(m)
 			return nil, fmt.Errorf("unexpected method")
@@ -203,10 +224,10 @@ func TestCancelDuringApproval(t *testing.T) {
 	r := new(rpckit.Registry)
 	var writes atomic.Int32
 	r.SetFallback(func(ctx context.Context, method string, p json.RawMessage) (any, error) {
-		if method != "core.module.preview" {
+		if method != "daemon.operation.preview" {
 			writes.Add(1)
 		}
-		return json.RawMessage(`{"permissions":{}}`), nil
+		return json.RawMessage(`{"digest":"abc","permissions":{}}`), nil
 	})
 	c := server(t, r)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -230,5 +251,79 @@ func TestCancelDuringApproval(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("cancellation blocked waiting for stdin")
+	}
+}
+
+func TestOperationTailAfterDisconnect(t *testing.T) {
+	r := new(rpckit.Registry)
+	var writes atomic.Int32
+	r.SetFallback(func(ctx context.Context, method string, p json.RawMessage) (any, error) {
+		switch method {
+		case "daemon.operation.start":
+			writes.Add(1)
+			return json.RawMessage(`{"operation_id":7}`), nil
+		case "daemon.watch":
+			peer := rpckit.PeerFromContext(ctx)
+			go peer.Close()
+			return true, nil
+		case "daemon.operation.inspect":
+			return json.RawMessage(`{"id":7,"status":"succeeded","seq":2,"result":{"ok":true}}`), nil
+		case "daemon.operation.logs":
+			if strings.Contains(string(p), `"after":1`) {
+				return json.RawMessage(`[{"operation_id":7,"seq":2,"message":"last event","level":"INFO"}]`), nil
+			}
+			return json.RawMessage(`[{"operation_id":7,"seq":1,"message":"hidden event","level":"DEBUG"}]`), nil
+		default:
+			return nil, errors.New("unexpected method")
+		}
+	})
+	var out, diag strings.Builder
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	err := run(ctx, server(t, r), strings.Fields("image build . -n demo"), false, false, nil, &out, &diag)
+	if err != nil || writes.Load() != 1 || !json.Valid([]byte(out.String())) || strings.Count(diag.String(), "last event") != 1 || strings.Contains(diag.String(), "hidden event") {
+		t.Fatal(err, writes.Load(), out.String(), diag.String())
+	}
+}
+
+func TestFollowReconnect(t *testing.T) {
+	r := new(rpckit.Registry)
+	var attempts atomic.Int32
+	r.SetFallback(func(ctx context.Context, method string, p json.RawMessage) (any, error) {
+		switch method {
+		case "daemon.watch":
+			peer := rpckit.PeerFromContext(ctx)
+			if attempts.Add(1) == 1 {
+				go peer.Close()
+				return true, nil
+			}
+			return true, peer.Notify(ctx, "daemon.changed", json.RawMessage(`{"id":"cli","result":{"id":7,"status":"succeeded","seq":3,"result":{"count":3}}}`))
+		case "daemon.operation.inspect":
+			return json.RawMessage(`{"id":7,"status":"running","seq":1,"stage":"Counting"}`), nil
+		case "daemon.operation.logs":
+			if strings.Contains(string(p), `"after":1`) {
+				return json.RawMessage(`[{"operation_id":7,"seq":2,"message":"next event","level":"INFO"}]`), nil
+			}
+			if strings.Contains(string(p), `"after":2`) {
+				return json.RawMessage(`[{"operation_id":7,"seq":3,"message":"final event","level":"INFO"}]`), nil
+			}
+		}
+		t.Error(method, string(p))
+		return nil, errors.New("unexpected method")
+	})
+	var out, diag strings.Builder
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	b := Binding{}
+	b.Definition.Path = "operation.follow"
+	err := b.Run(ctx, server(t, r), map[string]any{"id": int64(7)}, Options{Machine: true}, nil, &out, &diag)
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if err != nil || attempts.Load() != 2 || diag.Len() != 0 || len(lines) != 4 {
+		t.Fatal(err, attempts.Load(), out.String(), diag.String())
+	}
+	for i, s := range []string{"Counting", "next event", "final event", `"count":3`} {
+		if !json.Valid([]byte(lines[i])) || !strings.Contains(lines[i], s) {
+			t.Fatal(lines)
+		}
 	}
 }

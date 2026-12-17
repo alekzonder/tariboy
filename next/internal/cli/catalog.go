@@ -42,6 +42,10 @@ func Builtins(data []byte) remote.Catalog {
 		ID string `json:"id"`
 	}
 	add(ck.Define[attachParams]("iteration.attach", ck.Stream(), ck.Summary("Attach to an iteration terminal"), ck.Description("Press Ctrl+] to detach. Requires a terminal without --json."), ck.Arg("id").Required().Help("Iteration ID"), ck.Examples("tariboy iteration attach 42")))
+	type followParams struct {
+		ID int64 `json:"id"`
+	}
+	add(ck.Define[followParams]("operation.follow", ck.Stream(), ck.Summary("Follow an operation to completion"), ck.Description("Show the current stage, new events and final result. Ctrl+C stops observing and leaves the operation running. Use --json for JSON Lines."), ck.Arg("id").Required().Help("Operation ID"), ck.Examples("tariboy operation follow 42")))
 	type logParams struct {
 		Follow    bool   `json:"follow"`
 		Tail      int    `json:"tail"`

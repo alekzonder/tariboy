@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alekzonder/tariboy/next/internal/cli/remote"
 	"github.com/alekzonder/tariboy/next/internal/version"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/paths"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
@@ -25,6 +26,7 @@ func TestOffline(t *testing.T) {
 		"version": version.Version, "--version": version.Version, "--json version": "\"version\"",
 		"help update": "--cleanup", "rollback --help": "tariboy rollback",
 		"help": "daemon start", "agent --help": "agent", "help module install": "install", "completion bash": "iteration",
+		"help operation follow": "Ctrl+C", "help image build": "--detach",
 	} {
 		var out bytes.Buffer
 		if err := Run(t.Context(), strings.Fields(input), strings.NewReader(""), &out, &out); err != nil || !strings.Contains(out.String(), want) {
@@ -102,6 +104,7 @@ func TestUsageMatrix(t *testing.T) {
 		{"image biuld", "Did you mean"},
 		{"image build . --nmae demo", "Did you mean"},
 		{"daemon start --watch", "--watch"},
+		{"agent list --detach", "does not support --detach"},
 		{"rpc call x {", "expected json"},
 		{"image build . -n a -n b", "duplicate"},
 		{"rollback extra", "unexpected"},
@@ -215,6 +218,30 @@ func TestMissingVersionWarning(t *testing.T) {
 	for _, text := range []string{"missing VERSION", "back up", "manually remove", "destroys"} {
 		if !strings.Contains(err.Error(), text) {
 			t.Fatal(err)
+		}
+	}
+}
+
+func TestOperationFailure(t *testing.T) {
+	for _, tc := range []struct{ status, data, want string }{
+		{"interrupted", `{"code":"operation.interrupted","hint":"Inspect for published changes."}`, "Inspect for published changes"},
+		{"failed", `{"error":{"code":"image.prompt_not_found","message":"Missing prompt"},"request_id":"abc"}`, "Missing prompt"},
+		{"canceled", "", "operation.canceled"},
+	} {
+		failure := new(remote.OperationError)
+		failure.Operation.Status = tc.status
+		failure.Operation.ID = 42
+		failure.Operation.Diagnostic = json.RawMessage(tc.data)
+		err := execution(options{machine: true}, failure)
+		if !json.Valid([]byte(err.Error())) || !strings.Contains(err.Error(), `"operation_id":42`) || !strings.Contains(err.Error(), tc.want) {
+			t.Error(err)
+		}
+		if tc.status == "failed" && !strings.Contains(err.Error(), `"request_id":"abc"`) {
+			t.Fatal(err)
+		}
+		failure.Cause = context.Canceled
+		if err := execution(options{}, failure); ExitCode(err) != 130 || !strings.Contains(err.Error(), "operation logs 42") {
+			t.Error(err)
 		}
 	}
 }

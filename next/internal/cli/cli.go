@@ -19,8 +19,8 @@ import (
 )
 
 type options struct {
-	config, command                      []string
-	machine, watch, help, verbose, debug bool
+	config, command                              []string
+	machine, watch, detach, help, verbose, debug bool
 }
 
 func parse(args []string) (options, error) {
@@ -41,6 +41,8 @@ func parse(args []string) (options, error) {
 		}
 		switch arg {
 		case "--json":
+		case "--detach":
+			o.detach = true
 		case "--watch":
 			o.watch = true
 		case "-v", "--verbose":
@@ -149,7 +151,7 @@ func (o options) run(ctx context.Context, commands remote.Catalog, in io.Reader,
 	if strings.ContainsAny(group, " \t\n") {
 		return unknown(o, commands, "", group)
 	}
-	if group == "_install" && !o.help && !o.watch {
+	if group == "_install" && !o.help && !o.watch && !o.detach {
 		return o.update(ctx, commands, out)
 	}
 	if !known(commands, group) {
@@ -186,9 +188,10 @@ func (o options) run(ctx context.Context, commands remote.Catalog, in io.Reader,
 	if o.help {
 		return o.helpText(commands, key, out)
 	}
-	if o.watch && !b.Definition.Watchable {
-		return usage(o, errors.New("command does not support --watch"), commands, key)
+	if err := o.checkMode(b); err != nil {
+		return usage(o, err, commands, key)
 	}
+
 	if key == "update" || key == "rollback" {
 		return o.update(ctx, commands, out)
 	}
@@ -255,7 +258,7 @@ func (o options) execute(ctx context.Context, commands remote.Catalog, b remote.
 			fmt.Fprintln(diagnostics, "RPC method:", b.Method)
 		}
 	}
-	return b.Run(ctx, c, p, o.machine, o.watch, in, out, diagnostics)
+	return b.Run(ctx, c, p, remote.Options{Machine: o.machine, Watch: o.watch, Detach: o.detach, Verbose: o.verbose, Debug: o.debug}, in, out, diagnostics)
 }
 
 func known(commands remote.Catalog, group string) bool {
@@ -278,4 +281,14 @@ func suggestion(commands remote.Catalog, group, name string) string {
 		}
 	}
 	return ""
+}
+
+func (o options) checkMode(b remote.Binding) error {
+	if o.detach && b.Definition.Model != "operation" {
+		return errors.New("command does not support --detach")
+	}
+	if o.watch && !b.Definition.Watchable {
+		return errors.New("command does not support --watch")
+	}
+	return nil
 }
