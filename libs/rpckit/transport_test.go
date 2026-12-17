@@ -306,3 +306,27 @@ func TestBatchCountsAgainstInboundLimit(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 }
+
+func TestHTTPRedirectCannotReplayWrites(t *testing.T) {
+	t.Parallel()
+	for _, code := range []int{307, 308} {
+		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/second" {
+				t.Errorf("%d replayed %s at second endpoint", code, r.Method)
+				return
+			}
+			http.Redirect(w, r, "/second", code)
+		}))
+		defer s.Close()
+		c := HTTPClient{URL: s.URL, Client: s.Client()}
+		if err := c.Call(t.Context(), "write", nil, nil); err == nil {
+			t.Errorf("%d accepted call redirect", code)
+		}
+		if err := c.Notify(t.Context(), "write", nil); err == nil {
+			t.Errorf("%d accepted notification redirect", code)
+		}
+		if c.Client.CheckRedirect != nil {
+			t.Error("modified shared HTTP client")
+		}
+	}
+}

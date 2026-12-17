@@ -54,6 +54,7 @@ arrival order and select on `peer.Done()` for disconnect. Call stop to
 remove the local subscription. This diverts notifications for that method
 from registry dispatch. The host defines remote subscription methods and
 resynchronization. Reconnect and request a fresh snapshot after disconnect.
+The HTTP client rejects redirects to avoid replaying writes.
 A lost reply leaves a write's outcome unknown.
 
 Messages are limited to 1 MiB and batches to 32 entries. A peer supports 32
