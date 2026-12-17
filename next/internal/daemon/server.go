@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io"
@@ -17,6 +18,7 @@ import (
 	"github.com/alekzonder/tariboy/next/internal/config"
 	"github.com/alekzonder/tariboy/next/internal/daemon/transport"
 	"github.com/alekzonder/tariboy/next/libs/aiproxy"
+	"github.com/alekzonder/tariboy/next/libs/logkit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
@@ -28,10 +30,15 @@ type instance struct {
 }
 
 func (d instance) endpoint(tokenFile string, stop context.CancelFunc) (*transport.Server, error) {
-	app, err := api.New(d.runtime, d.identity, d.proxy)
+	app, err := api.NewWithLogger(d.runtime, d.identity, d.proxy, d.logger)
 	if err != nil {
 		return nil, err
 	}
+	app.Registry.SetRequestContext(func(ctx context.Context) context.Context {
+		ctx = logkit.WithIDs(ctx, rand.Text(), 0)
+		d.logger.InfoContext(ctx, "RPC request", "component", "rpc")
+		return ctx
+	})
 	if tokenFile == "" {
 		type shutdown struct {
 			Instance string `json:"instance"`
@@ -136,7 +143,7 @@ func (d instance) serve(parent context.Context, c config.Config) error {
 		srv := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 35 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384, ErrorLog: log.New(io.Discard, "", 0)}
 		defer shutdown(srv, handler)
 		go func() { failures <- srv.Serve(l) }()
-		d.logger.Info("listening", "address", l.Addr().String())
+		d.logger.Info("listening")
 	}
 	defer d.logger.Info("stopping")
 	select {

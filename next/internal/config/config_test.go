@@ -160,3 +160,29 @@ func TestMissingHelperAllowsOfflineConfig(t *testing.T) {
 		t.Fatal(c, err)
 	}
 }
+
+func TestLegacyFingerprint(t *testing.T) {
+	c := Config{BaseDir: "/base", RuntimeDir: "/run", Proxy: Proxy{Enabled: true}}
+	if got := c.Fingerprint(); got != "16cd04b118098b7f27bb39c80ac5072c6f3cf39847c39badae24fa04f4453ce2" {
+		t.Fatal(got)
+	}
+}
+
+func TestLogSettings(t *testing.T) {
+	file := filepath.Join(isolated(t), "config.yaml")
+	for _, tc := range []struct {
+		settings string
+		valid    bool
+	}{
+		{"level: debug, rotation: {max_size: 1KB, max_files: 3, max_age_days: 1}", true},
+		{"level: trace", false}, {"rotation: {max_size: 999999999999999GB}", false},
+		{"rotation: {max_files: 1001}", false}, {"rotation: {max_age_days: -1}", false},
+	} {
+		if err := os.WriteFile(file, []byte("logging: {"+tc.settings+"}"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load([]string{"--config", file}); (err == nil) != tc.valid {
+			t.Error(tc.settings, err)
+		}
+	}
+}

@@ -24,6 +24,9 @@ func TestRotateRead(t *testing.T) {
 	check(t, e)
 	defer l.Close()
 	ctx := WithIDs(t.Context(), "req", 42)
+	if req, op := IDs(ctx); req != "req" || op != 42 {
+		t.Fatal(req, op)
+	}
 	logger := l.Logger.With("component", "image", "secret", "private")
 	logger.Debug("filtered")
 	if s, e := os.Stat(path); e != nil || s.Size() != 0 || s.Mode().Perm() != 0600 {

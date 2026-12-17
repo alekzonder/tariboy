@@ -54,3 +54,43 @@ Set `TARIBOY_BASE_DIR` consistently for both programs to share images.
 
 Subsystems own their tables. State changes and durable events share a
 transaction. Consumers see committed changes only. See [events](messaging.mdx).
+
+## Daemon logs
+
+The daemon writes private JSON Lines to `logs/daemon.log`. One daemon owns
+the writer. The CLI discards the child process's standard streams so raw
+process output cannot enter this file. Run `tariboyd` in the foreground
+to diagnose failures that occur before the log opens.
+
+The optional YAML section below shows the defaults. The threshold accepts
+`debug`, `info`, `warn` or `error`. Use whole bytes or decimal KB, MB or GB.
+The file count includes the current log and may be at most 1000. Zero
+for the file count or age selects the default. Rotation and startup
+remove expired files based on their last modification time.
+
+```yaml
+logging:
+  level: info
+  rotation:
+    max_size: 20MB
+    max_files: 5
+    max_age_days: 14
+```
+
+Read retained records directly, including while the daemon is stopped.
+Combine filters to select a minimum level, component, operation ID,
+request ID or start time. Use an RFC3339 timestamp or a positive
+duration such as `30m`. Display filters leave the recording level unchanged.
+
+```bash
+tariboy daemon logs --level warn --component rpc --since 30m
+tariboy daemon logs --tail 20 --follow
+tariboy daemon logs --request REQUEST_ID --json
+tariboy daemon logs --operation 42
+```
+
+By default all matching records are printed. `--tail` accepts 1–10000
+matching records or zero for all. `--json` emits one object per line.
+`--follow` continues across rotation until interrupted. A slow reader
+can miss files removed by retention. The reader skips legacy text,
+malformed lines and incomplete records.
