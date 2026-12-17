@@ -69,6 +69,12 @@ func update(ctx context.Context, c config.Config, flags, args []string, machine 
 		return err
 	}
 	defer unlock()
+	if r.Cleanup {
+		r.Helpers, err = c.ExplicitHelpers()
+		if err != nil {
+			return err
+		}
+	}
 	active, err := install.Apply(ctx, r, &managedDaemon{settings: c, flags: flags})
 	if err != nil {
 		return err

@@ -46,6 +46,8 @@ selects the highest numeric next prerelease. An explicit version avoids
 listing GitHub releases when rate limited. A running daemon restarts with
 the selected settings. An idle installation stays stopped. To update,
 use the same configuration flags and environment as the original launch.
+Explicit shim and mail commands must resolve to the same executable paths
+on PATH. Leave both unset to follow the new release's sibling helpers.
 Stop other instances from this installation first. Updates serialize
 with CLI lifecycle commands. A compatible shim continues during a restart,
 although in-flight calls can fail.
@@ -53,7 +55,9 @@ although in-flight calls can fail.
 Rollback returns to the previous confirmed next installation. It requires a
 successful upgrade and preserves the database. Cleanup retains five recent
 activations by default and always protects the active and previous releases
-and programs in use. Data directories are outside cleanup.
+and programs in use. Cleanup also retains releases containing explicitly
+configured helpers. Even for a same-version update, cleanup checks the
+running daemon and its settings first. Data directories are outside cleanup.
 
 If interrupted, retry the same operation with the original settings.
 The installer uses next-install.json to recover the previous activation.

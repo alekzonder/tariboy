@@ -272,13 +272,27 @@ func removeIdle(dir string) (bool, error) {
 	return true, os.Remove(dest)
 }
 
-func (s state) cleanup(root string, keep int) error {
+func (s state) cleanup(root string, keep int, helpers []string) error {
+	dir, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return err
+	}
+	var pinned []string
+	for _, helper := range helpers {
+		path, err := filepath.EvalSymlinks(helper)
+		if err != nil {
+			return err
+		}
+		if filepath.Dir(filepath.Dir(path)) == dir {
+			pinned = append(pinned, filepath.Base(filepath.Dir(path)))
+		}
+	}
 	if keep == 0 {
 		keep = 5
 	}
 	keep = max(2, keep)
 	for v := range s.Checks {
-		if !release.Valid(v) || slices.Contains(s.History[:min(keep, len(s.History))], v) {
+		if !release.Valid(v) || slices.Contains(pinned, v) || slices.Contains(s.History[:min(keep, len(s.History))], v) {
 			continue
 		}
 		if s.verify(root, v) != nil {
