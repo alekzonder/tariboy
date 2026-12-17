@@ -84,7 +84,7 @@ func TestUsage(t *testing.T) {
 	if got, err := c.Parse([]string{"-n", "basic", "--", "--"}); err != nil || got["source"] != "--" {
 		t.Fatal(got, err)
 	}
-	for _, part := range []string{"Build an image", "Reads a directory.", "Usage: tariboy image build <source> --name <name>", "Arguments:", "--source", "Required options:", "-n, --name", "Options:", "repeatable", "--detach", "Examples:", "See also:"} {
+	for _, part := range []string{"Build an image", "Reads a directory.", "Usage: image build <source> --name <name>", "Arguments:", "--source", "Required options:", "-n, --name", "Options:", "repeatable", "--detach", "Examples:", "See also: image inspect"} {
 		if !strings.Contains(c.Help(), part) {
 			t.Errorf("missing %s in %s", part, c.Help())
 		}
@@ -173,5 +173,13 @@ func TestUnknownOption(t *testing.T) {
 	_, err = c.Parse([]string{"--bad\x1bsecret"})
 	if err == nil || err.Error() != "unknown option" {
 		t.Errorf("%v", err)
+	}
+}
+
+func TestHelpFor(t *testing.T) {
+	c := image(t)
+	help := c.HelpFor("demo")
+	if !strings.Contains(help, "Usage: demo image build") || !strings.Contains(help, "See also: demo image inspect") || c.HelpFor("demo\x1b") != "" {
+		t.Fatal(help)
 	}
 }
