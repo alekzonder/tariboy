@@ -18,6 +18,8 @@ if [[ $# -eq 0 ]]; then
         go mod edit -replace "$repo/$mod=$root/$mod"
     done
     go mod edit -require "$repo/core@v0.0.0"
+elif [[ $1 == --published-deps ]]; then
+    go mod edit -replace "$repo/core=$root/core" -require "$repo/core@v0.0.0"
 else
     go get "$repo/core@$1"
     go list -m "$repo/libs/imagekit" "$repo/libs/moduleproto" "$repo/libs/rpckit"
