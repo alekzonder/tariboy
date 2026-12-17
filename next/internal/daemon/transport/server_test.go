@@ -335,3 +335,19 @@ func TestThreadRevocation(t *testing.T) {
 		t.Fatal("delivery after revocation")
 	}
 }
+
+type failedThreadWatch struct{}
+
+func (failedThreadWatch) Watch(context.Context, string, string, uint64) (core.ThreadBatch, error) {
+	return core.ThreadBatch{Gap: true}, net.ErrClosed
+}
+
+func TestThreadWatchPermanentFailure(t *testing.T) {
+	s, url, _ := serve(t, new(rpckit.Registry), nil)
+	s.threads = failedThreadWatch{}
+	peer, err := rpckit.Dial(t.Context(), url+"/rpc", nil, auth, nil)
+	check(t, err)
+	defer peer.Close()
+	check(t, peer.Call(t.Context(), "core.thread.watch", core.ThreadCursor{ID: "t", RunID: "r", After: 7}, nil))
+	await(t, peer.Done())
+}
