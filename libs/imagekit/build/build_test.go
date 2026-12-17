@@ -343,7 +343,7 @@ func TestPublishRollsBackOnSourceRecordFailure(t *testing.T) {
 }
 
 func TestLayeredDigest(t *testing.T) {
-	compat := filepath.Join("..", "..", "testdata", "compat")
+	compat := filepath.Join("..", "..", "..", "tbox", "testdata", "compat")
 	dir := filepath.Join(compat, "v2-child")
 	store := imgstore.Store{Dir: t.TempDir(), Shared: true}
 	o := opts(dir, store)

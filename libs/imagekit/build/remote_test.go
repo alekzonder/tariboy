@@ -437,7 +437,7 @@ func TestRemoteArchiveCompat(t *testing.T) {
 	if err := img.Write(&buf); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join("..", "..", "testdata", "compat", "v3-remote.tar.gz")
+	path := filepath.Join("..", "..", "..", "tbox", "testdata", "compat", "v3-remote.tar.gz")
 	if *updateCompat {
 		if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
 			t.Fatal(err)
@@ -449,7 +449,7 @@ func TestRemoteArchiveCompat(t *testing.T) {
 	}
 	got, err := archive.Read(bytes.NewReader(committed))
 	if err != nil || got.Manifest.ID != img.Manifest.ID {
-		t.Fatalf("committed archive differs from a fresh build (run go test ./internal/build -update-compat): %v", err)
+		t.Fatalf("committed archive differs from a fresh build (run go test ./build -update-compat): %v", err)
 	}
 }
 

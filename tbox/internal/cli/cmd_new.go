@@ -4,9 +4,9 @@ import (
 	"flag"
 	"fmt"
 
+	"github.com/alekzonder/tariboy/libs/imagekit/build"
 	"github.com/alekzonder/tariboy/libs/imagekit/paths"
 	"github.com/alekzonder/tariboy/libs/imagekit/stores"
-	"github.com/alekzonder/tariboy/tbox/internal/build"
 	"github.com/alekzonder/tariboy/tbox/internal/construct"
 )
 

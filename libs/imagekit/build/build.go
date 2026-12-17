@@ -23,6 +23,9 @@ const maxPromptFile = 4 << 20
 
 // Options configures one build.
 type Options struct {
+	// Tariboy keeps capabilities, runtime placeholders and Tariboy-only
+	// entries that standalone schema-v3 builds omit.
+	Tariboy   bool
 	SourceDir string
 	Name      string
 	Tags      []string
@@ -169,7 +172,7 @@ func (j *job) load() error {
 		return err
 	}
 	j.f = loaded
-	if loaded.SchemaVersion != 2 {
+	if loaded.SchemaVersion != 2 && !j.opts.Tariboy {
 		j.f = loaded.ForTbox()
 	}
 	if err := checkTariboyOnlyScopes(loaded, j.f); err != nil {

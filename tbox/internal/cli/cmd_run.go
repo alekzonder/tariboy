@@ -9,9 +9,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/alekzonder/tariboy/libs/imagekit/build"
 	"github.com/alekzonder/tariboy/libs/imagekit/imgstore"
 	"github.com/alekzonder/tariboy/libs/imagekit/paths"
-	"github.com/alekzonder/tariboy/tbox/internal/build"
 	"github.com/alekzonder/tariboy/tbox/internal/harness"
 	"github.com/alekzonder/tariboy/tbox/internal/rundir"
 )

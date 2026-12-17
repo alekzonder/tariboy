@@ -235,6 +235,9 @@ func (j *job) sourceWarnings(loaded *tfile.File) []string {
 	if j.restore != nil {
 		out = append(out, j.restore.warnings...)
 	}
+	if j.opts.Tariboy {
+		return out
+	}
 	if loaded.SchemaVersion == 2 && len(loaded.Capabilities) > 0 {
 		out = append(out, capabilitiesWarning)
 	} else if len(loaded.Capabilities) > 0 {
