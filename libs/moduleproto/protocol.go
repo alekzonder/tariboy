@@ -14,6 +14,10 @@ import (
 	"github.com/alekzonder/tariboy/libs/rpckit"
 )
 
+// MailboxUnavailable means a mail recipient does not exist. Replaying a
+// creation event for a retired agent cannot deliver to that address.
+const MailboxUnavailable = -32004
+
 const (
 	SocketEnv   = "TARIBOY_MODULE_SOCKET"
 	TokenEnv    = "TARIBOY_MODULE_TOKEN"

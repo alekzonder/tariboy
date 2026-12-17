@@ -14,7 +14,9 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/alekzonder/tariboy/core/internal/mail"
 	"github.com/alekzonder/tariboy/libs/mailkit"
+	"github.com/alekzonder/tariboy/libs/moduleproto"
 	"github.com/alekzonder/tariboy/libs/rpckit"
 )
 
@@ -26,7 +28,13 @@ func (r *Runtime) toolPath(id string) string { return r.socket(id, "tools") }
 
 func (m *Mail) register(reg *rpckit.Registry, as string) error {
 	return errors.Join(
-		rpckit.Register(reg, "core.mail.send", func(ctx context.Context, p mailkit.SendParams) ([]mailkit.Letter, error) { return m.Send(ctx, as, p) }),
+		rpckit.Register(reg, "core.mail.send", func(ctx context.Context, p mailkit.SendParams) ([]mailkit.Letter, error) {
+			letters, err := m.Send(ctx, as, p)
+			if errors.Is(err, mail.ErrUnknown) {
+				return nil, &rpckit.Error{Code: moduleproto.MailboxUnavailable, Message: "unknown mailbox"}
+			}
+			return letters, err
+		}),
 		rpckit.Register(reg, "core.mail.reply", func(ctx context.Context, p mailkit.ReplyParams) (mailkit.Letter, error) { return m.Reply(ctx, as, p) }),
 		rpckit.Register(reg, "core.mail.read", func(ctx context.Context, p mailkit.ReadParams) (mailkit.Letter, error) { return m.Read(ctx, as, p.ID) }),
 		rpckit.Register(reg, "core.mail.list", func(ctx context.Context, p mailkit.ListParams) ([]mailkit.Letter, error) { return m.List(ctx, as, p) }),

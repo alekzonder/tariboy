@@ -287,3 +287,35 @@ func TestLiveGrants(t *testing.T) {
 		t.Fatal("changed execution settings while active")
 	}
 }
+
+func TestRevokeWithoutWorkingDirectory(t *testing.T) {
+	ctx := t.Context()
+	r := runtimeForIteration(t, iterationOptions(t, "exec sleep 12"))
+	if _, err := r.Images.Build(project(t, "prompt"), "test", nil); err != nil {
+		t.Fatal(err)
+	}
+	cwd := filepath.Join(t.TempDir(), "work")
+	if err := os.Mkdir(cwd, 0700); err != nil {
+		t.Fatal(err)
+	}
+	cfg := core.AgentConfig{Name: "bob", Image: "test", Harness: "stub", CWD: cwd, Capabilities: []string{"mail"}}
+	if _, err := r.Agents.Create(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	it, err := r.Iterations.Start(ctx, "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Iterations.Cancel(ctx, it.ID)
+	if err := os.Rename(cwd, cwd+".old"); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Capabilities = nil
+	if _, err := r.Agents.Update(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Capabilities = []string{"mail"}
+	if _, err := r.Agents.Update(ctx, cfg); err == nil {
+		t.Fatal("granted access despite missing working directory")
+	}
+}
