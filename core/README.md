@@ -9,7 +9,7 @@ From a source checkout, use Go 1.26.3 or later and run
 `bash scripts/core-consumer-test.sh`. This builds the separate shim and mail
 helpers, creates an external module with local source replacements and tests
 a two-agent exchange in a temporary directory. To build just the helpers
-run `go build -C next -o ../bin/ ./cmd/tariboy-shim ./cmd/tariboy-mail`.
+run `go build -o bin/ ./cmd/tariboy-shim ./cmd/tariboy-mail`.
 
 ```go
 r, err := core.Open(core.Options{

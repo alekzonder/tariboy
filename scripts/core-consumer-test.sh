@@ -7,7 +7,7 @@ tmp=$(mktemp -d /tmp/tb-consumer.XXXXXXXX)
 trap 'rm -rf "$tmp"' EXIT
 export GOWORK=off
 mkdir "$tmp/bin" "$tmp/home"
-go build -C "$root/next" -o "$tmp/bin/" ./cmd/tariboy-shim ./cmd/tariboy-mail
+go build -C "$root" -o "$tmp/bin/" ./cmd/tariboy-shim ./cmd/tariboy-mail
 
 cd "$tmp"
 cp "$root/scripts/testdata/core-consumer/main.go" .

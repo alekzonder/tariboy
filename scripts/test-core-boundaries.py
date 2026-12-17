@@ -67,8 +67,12 @@ replace {PROJECT} => ..
         self.write("core/api_test.go", "package core_test\n")
         self.check_guard()
 
-    def test_next(self):
-        self.write("next/cmd/app/main.go", f'package main\nimport _ "{PROJECT}/sdk"\nfunc main() {{}}\n')
+    def test_apps(self):
+        self.write("cmd/app/main.go", f'package main\nimport _ "{PROJECT}/sdk"\nfunc main() {{}}\n')
+        self.check_guard("forbidden dependency " + PROJECT + "/sdk")
+
+    def test_application_library(self):
+        self.write("internal/cli/cli.go", f'package cli\nimport _ "{PROJECT}/sdk"\n')
         self.check_guard("forbidden dependency " + PROJECT + "/sdk")
 
     def test_contracts(self):

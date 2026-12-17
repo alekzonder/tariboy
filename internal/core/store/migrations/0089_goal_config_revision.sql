@@ -1,1 +1,0 @@
-ALTER TABLE agents ADD COLUMN goal_config_revision INTEGER NOT NULL DEFAULT 0;

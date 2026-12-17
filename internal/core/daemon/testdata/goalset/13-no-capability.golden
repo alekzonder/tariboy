@@ -1,6 +1,0 @@
-request: {"key":"<root>"}
-status: 404 Not Found
-body: {"error":{"code":"capability_disabled","message":"command not available: capability 'goal' not enabled for this agent"},"ok":false}
-stored goal: ""
-lease: no iteration
-focus key: no iteration
