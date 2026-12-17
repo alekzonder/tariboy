@@ -135,6 +135,12 @@ func (h *Host) launch(parent context.Context, r *run, m moduleproto.Manifest, re
 	case peer := <-peers:
 		server.Close()
 		defer peer.Close()
+		// Establish the first delivery boundary before any caller can see Ready.
+		if len(m.Permissions.Subscriptions) > 0 {
+			if _, err := h.bus.Replay(ctx, "module:"+m.Name); err != nil {
+				return fmt.Errorf("register module cursor: %w", err)
+			}
+		}
 		h.mu.Lock()
 		session.Peer = peer
 		r.session = session

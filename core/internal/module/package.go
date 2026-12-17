@@ -142,6 +142,11 @@ func (h *Host) Install(ctx context.Context, path string, approved moduleproto.Pe
 	if err = checkDir(h.root); err != nil {
 		return Info{}, err
 	}
+	if _, err = os.Lstat(filepath.Join(h.root, ".removing-"+m.Name)); err == nil {
+		return Info{}, errors.New("module cleanup pending: retry uninstall")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return Info{}, err
+	}
 	dir := filepath.Join(h.root, m.Name)
 	if err = directory(dir); err != nil {
 		return Info{}, err
