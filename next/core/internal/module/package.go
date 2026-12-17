@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/alekzonder/tariboy/next/libs/diagnostickit"
 	"github.com/alekzonder/tariboy/next/libs/moduleproto"
 	"golang.org/x/sys/unix"
 )
@@ -126,12 +127,63 @@ func readManifest(path string, catalog moduleproto.Permissions) (moduleproto.Man
 	return m, bin.Close()
 }
 
+func packageDigest(manifest, binaryHash []byte) string {
+	return fmt.Sprintf("%x", sha256.Sum256(append(manifest, binaryHash...)))
+}
+
+func (h *Host) PreviewDigest(ctx context.Context, path string) (moduleproto.Manifest, string, error) {
+	m, err := h.Preview(ctx, path)
+	if err != nil {
+		return m, "", err
+	}
+	raw, err := json.Marshal(m)
+	if err != nil {
+		return m, "", err
+	}
+	f, err := regular(filepath.Join(path, m.Binary), true)
+	if err != nil {
+		return m, "", err
+	}
+	defer f.Close()
+	hash := sha256.New()
+	if _, err = io.Copy(hash, f); err != nil {
+		return m, "", err
+	}
+	return m, packageDigest(raw, hash.Sum(nil)), nil
+}
+
+func changedPackage() error {
+	return diagnostickit.New("module.package_changed", "Module package changed").WithHint("Preview the package again and approve the new installation.")
+}
+
+func (h *Host) PrepareInstall(ctx context.Context, path string, approved moduleproto.Permissions, digest string) (func(context.Context) (Info, error), error) {
+	m, actual, err := h.PreviewDigest(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	if digest != actual {
+		return nil, changedPackage()
+	}
+	if !samePermissions(m.Permissions, approved) {
+		return nil, errors.New("module permissions require exact approval")
+	}
+	return func(ctx context.Context) (Info, error) { return h.install(ctx, path, m.Permissions, digest) }, nil
+}
+
+func samePermissions(a, b moduleproto.Permissions) bool {
+	return slices.Equal(a.Methods, b.Methods) && slices.Equal(a.Subscriptions, b.Subscriptions)
+}
+
 func (h *Host) Install(ctx context.Context, path string, approved moduleproto.Permissions) (Info, error) {
+	return h.install(ctx, path, approved, "")
+}
+
+func (h *Host) install(ctx context.Context, path string, approved moduleproto.Permissions, expected string) (Info, error) {
 	m, err := h.Preview(ctx, path)
 	if err != nil {
 		return Info{}, err
 	}
-	if !slices.Equal(m.Permissions.Methods, approved.Methods) || !slices.Equal(m.Permissions.Subscriptions, approved.Subscriptions) {
+	if !samePermissions(m.Permissions, approved) {
 		return Info{}, errors.New("module permissions require exact approval")
 	}
 	if err = h.reserve(m.Name); err != nil {
@@ -159,6 +211,9 @@ func (h *Host) Install(ctx context.Context, path string, approved moduleproto.Pe
 	if err == nil {
 		var digest []byte
 		digest, err = copyBinary(filepath.Join(path, m.Binary), filepath.Join(dest, m.Binary))
+		if err == nil && expected != "" && packageDigest(raw, digest) != expected {
+			err = changedPackage()
+		}
 		if err == nil {
 			err = h.change(ctx, m.Name, "installed", "INSERT INTO modules(name,manifest,digest) VALUES(?,?,?)", m.Name, raw, digest)
 		}
@@ -166,6 +221,9 @@ func (h *Host) Install(ctx context.Context, path string, approved moduleproto.Pe
 	if err != nil {
 		return Info{}, errors.Join(err, os.RemoveAll(dest))
 	}
+	h.mu.Lock()
+	h.installations[m.Name] = new(byte)
+	h.mu.Unlock()
 	return Info{Manifest: m}, nil
 }
 

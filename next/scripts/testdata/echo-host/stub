@@ -1,4 +1,4 @@
 #!/bin/sh
 set -eu
-test "$(ttool list)" = '["echo.ping"]'
+test "$(ttool list)" = '["echo.count","echo.ping"]'
 test "$(ttool echo.ping '{}')" = '"pong"'

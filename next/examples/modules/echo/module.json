@@ -3,9 +3,26 @@
   "version": "1.0",
   "protocol": 1,
   "binary": "echo",
-  "services": [{"name": "messages", "methods": ["ping"]}],
-  "commands": [{"name": "ping", "method": "messages.ping"}],
-  "tools": [{"name": "ping", "method": "messages.ping"}],
+  "services": [{"name": "messages", "methods": ["ping","count"]}],
+  "commands": [{"name": "ping", "method": "messages.ping"},
+    {
+      "name": "count",
+      "method": "messages.count",
+      "command": {
+        "path": "echo.count",
+        "summary": "Count steps",
+        "description": "Report progress once per step and return the final count.",
+        "model": "operation",
+        "examples": ["tariboy echo count --steps 5 --delay-ms 100"],
+        "fields": [
+          {"key":"steps","name":"steps","type":"int","required":true,"help":"Number of steps, 1 to 10000"},
+          {"key":"delay_ms","name":"delay-ms","type":"int","default":0,"help":"Milliseconds per step, 0 to 60000"}
+        ]
+      },
+      "operation": {"stages":{"count":"Counting steps"},"result":{"count":"integer"}}
+    }
+  ],
+  "tools": [{"name": "ping", "method": "messages.ping"}, {"name":"count","method":"messages.count"}],
   "permissions": {
     "methods": ["core.mail.send"],
     "subscriptions": ["core.agent.created"]

@@ -19,6 +19,10 @@ type ModuleInfo = module.Info
 
 // Modules exposes operator actions without the private provider channels.
 type Modules interface {
+	PreviewDigest(context.Context, string) (moduleproto.Manifest, string, error)
+	PrepareInstall(context.Context, string, moduleproto.Permissions, string) (func(context.Context) (ModuleInfo, error), error)
+	PrepareUninstall(context.Context, string, bool) (func(context.Context) error, error)
+	PrepareOperation(context.Context, string, json.RawMessage) (moduleproto.Binding, func(context.Context, int64, func(moduleproto.Progress)) (json.RawMessage, error), error)
 	Preview(context.Context, string) (moduleproto.Manifest, error)
 	Install(context.Context, string, moduleproto.Permissions) (ModuleInfo, error)
 	List(context.Context) ([]ModuleInfo, error)

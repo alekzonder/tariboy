@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"time"
 
 	"github.com/alekzonder/tariboy/next/libs/moduleproto"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
@@ -15,6 +16,12 @@ func main() {
 	if err := rpckit.Register(&registry, "messages.ping", func(context.Context, struct{}) (string, error) {
 		return "pong", nil
 	}); err != nil {
+		log.Fatal(err)
+	}
+	if err := rpckit.Register(&registry, "messages.count", count); err != nil {
+		log.Fatal(err)
+	}
+	if err := moduleproto.RegisterOperations(&registry); err != nil {
 		log.Fatal(err)
 	}
 	if err := rpckit.Register(&registry, moduleproto.EventMethod, greet); err != nil {
@@ -54,4 +61,31 @@ func deliver(ctx context.Context, client moduleproto.Client, event moduleproto.E
 		return moduleproto.Ack{}, err
 	}
 	return ack, nil
+}
+
+type countParams struct {
+	Steps   int `json:"steps"`
+	DelayMS int `json:"delay_ms,omitempty"`
+}
+type countResult struct {
+	Count int `json:"count"`
+}
+
+func count(ctx context.Context, p countParams) (countResult, error) {
+	if p.Steps < 1 || p.Steps > 10000 || p.DelayMS < 0 || p.DelayMS > 60000 {
+		return countResult{}, errors.New("invalid step count or delay")
+	}
+	for i := 1; i <= p.Steps; i++ {
+		if p.DelayMS > 0 {
+			select {
+			case <-ctx.Done():
+				return countResult{}, ctx.Err()
+			case <-time.After(time.Duration(p.DelayMS) * time.Millisecond):
+			}
+		}
+		if err := moduleproto.Report(ctx, "count", int64(i), int64(p.Steps)); err != nil {
+			return countResult{}, err
+		}
+	}
+	return countResult{Count: p.Steps}, nil
 }

@@ -56,3 +56,15 @@ func TestRetryAfterLostMailResponse(t *testing.T) {
 		t.Fatal("mail keys", m.keys)
 	}
 }
+
+func TestCount(t *testing.T) {
+	result, err := count(t.Context(), countParams{Steps: 3})
+	if err != nil || result.Count != 3 {
+		t.Fatal(result, err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err = count(ctx, countParams{Steps: 3, DelayMS: 1000}); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+}

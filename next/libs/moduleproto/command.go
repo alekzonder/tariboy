@@ -112,7 +112,7 @@ func RegisterOperations(r *rpckit.Registry) error {
 		if !ok || !identifier.MatchString(service) || !identifier.MatchString(method) || p.ID <= 0 {
 			return nil, errors.New("invalid operation invocation")
 		}
-		err := r.Call(context.WithValue(ctx, operationKey{}, p.ID), p.Method, p.Params, &out)
+		err := r.Call(rpckit.WithLongCall(context.WithValue(ctx, operationKey{}, p.ID), p.Method), p.Method, p.Params, &out)
 		return out, err
 	})
 }
