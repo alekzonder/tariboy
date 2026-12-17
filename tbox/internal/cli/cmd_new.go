@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"github.com/alekzonder/tariboy/libs/imagekit/build"
-	"github.com/alekzonder/tariboy/libs/imagekit/paths"
 	"github.com/alekzonder/tariboy/libs/imagekit/stores"
 	"github.com/alekzonder/tariboy/tbox/internal/construct"
 )
@@ -48,7 +47,7 @@ func runImageNew(env *Env, args []string) int {
 		fmt.Fprintln(env.Stderr, imageNewUsage)
 		return 2
 	}
-	home, err := paths.Resolve(env.Getenv)
+	home, err := openHome(env)
 	if err != nil {
 		return fail(env, err)
 	}

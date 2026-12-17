@@ -54,7 +54,7 @@ func runRun(env *Env, args []string) int {
 		fmt.Fprintf(env.Stderr, "tbox: unknown harness %q (known: %s)\n", harnessName, strings.Join(harness.Names(), ", "))
 		return 2
 	}
-	home, err := paths.Resolve(env.Getenv)
+	home, err := openHome(env)
 	if err != nil {
 		return fail(env, err)
 	}

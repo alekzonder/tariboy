@@ -226,3 +226,18 @@ func TestOldStatCacheFormatIsIgnored(t *testing.T) {
 		t.Fatalf("old cache trusted: %+v, %d reads of %d entries", second, reads, len(entries))
 	}
 }
+
+func TestBuildRejectsRedirectedStore(t *testing.T) {
+	t.Parallel()
+	base, outside := t.TempDir(), t.TempDir()
+	store := imgstore.Store{Dir: filepath.Join(base, "images")}
+	if err := os.Symlink(outside, store.Dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Build(opts(source(t, basic), store)); err == nil {
+		t.Error("built through a symlink")
+	}
+	if files, err := os.ReadDir(outside); err != nil || len(files) != 0 {
+		t.Fatalf("wrote outside store: %v %v", files, err)
+	}
+}

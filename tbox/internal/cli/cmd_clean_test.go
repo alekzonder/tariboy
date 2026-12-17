@@ -34,6 +34,7 @@ func runManifest(t *testing.T, home, digest, name string) string {
 
 func TestCleanOneImage(t *testing.T) {
 	home, codexHome := t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(home, "VERSION"), "1\n")
 	mine := runManifest(t, home, "d1", "img")
 	theirs := runManifest(t, home, "d2", "other")
 	writeFile(t, filepath.Join(codexHome, "config.toml"), "a = 1\n")
@@ -58,6 +59,7 @@ func TestCleanOneImage(t *testing.T) {
 
 func TestCleanEverything(t *testing.T) {
 	home, codexHome := t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(home, "VERSION"), "1\n")
 	runManifest(t, home, "d1", "img")
 	writeFile(t, filepath.Join(codexHome, "config.toml"), "a = 1\n")
 	writeFile(t, filepath.Join(codexHome, "work.config.toml"), "b = 2\n")
@@ -87,6 +89,7 @@ func TestCleanUsage(t *testing.T) {
 
 func TestCleanPrintsNotesForKeptFiles(t *testing.T) {
 	home, codexHome := t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(home, "VERSION"), "1\n")
 	writeFile(t, filepath.Join(codexHome, "tbox-img.config.toml"), "mine = 1\n")
 	writeFile(t, filepath.Join(home, "run", "d9", "codex", "junk"), "x")
 	code, _, errs := cleanCmd(t, home, codexHome, "img")

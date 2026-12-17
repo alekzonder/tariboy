@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/libs/imagekit/imgstore"
-	"github.com/alekzonder/tariboy/libs/imagekit/paths"
 	"github.com/alekzonder/tariboy/tbox/internal/harness"
 	"github.com/alekzonder/tariboy/tbox/internal/textsafe"
 )
@@ -65,7 +64,7 @@ func runClean(env *Env, args []string) int {
 			return fail(env, err)
 		}
 	}
-	home, err := paths.Resolve(env.Getenv)
+	home, err := openHome(env)
 	if err != nil {
 		return fail(env, err)
 	}

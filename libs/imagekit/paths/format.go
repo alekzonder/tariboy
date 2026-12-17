@@ -62,7 +62,15 @@ func checkFormat(base string) error {
 	if err := readFormat(marker); err != nil {
 		return err
 	}
-	images, err := os.Lstat(Home(base).ImagesDir())
+	if err := CheckImagesDir(Home(base).ImagesDir()); err != nil {
+		return fmt.Errorf("found format %s but %w", storageFormat, err)
+	}
+	return nil
+}
+
+// CheckImagesDir rejects redirected stores even if the directory changed after startup.
+func CheckImagesDir(dir string) error {
+	images, err := os.Lstat(filepath.Clean(dir))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -70,7 +78,7 @@ func checkFormat(base string) error {
 		return err
 	}
 	if !images.IsDir() {
-		return errors.New("found format " + storageFormat + " but images must be a directory, symlinks are forbidden")
+		return fmt.Errorf("images must be a directory, symlinks are forbidden: %s", dir)
 	}
 	return nil
 }
