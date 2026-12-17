@@ -40,11 +40,14 @@ documents that own the behavior in scope.
 | AI proxy, usage, budgets, policy, audit | `docs/docs/architecture/ai-proxy.mdx`, `docs/docs/security-controls.mdx` |
 | React UI and frontend behavior | `docs/docs/architecture/web-ui.mdx` |
 | Desktop native host, SSH, Keychain, tunnels, packaging | `docs/docs/remote-hosts.mdx`, `docs/docs/security-controls.mdx`, `docs/docs/development.mdx` |
-| Images and groups | `docs/docs/images/index.mdx`, `docs/docs/images-and-groups/index.mdx` |
+| Images and tbox | `docs/docs/images/index.mdx`, `docs/docs/binaries/tbox.mdx` |
+| Historical groups | `docs/docs/images-and-groups/index.mdx` |
 | Modules and agent tools | `docs/docs/modules/index.mdx`, `docs/docs/binaries/index.mdx` |
 | Modules and the module API | `docs/docs/architecture/modules.mdx`, `docs/docs/modules/index.mdx` |
 | Release, support, diagnostics | `docs/docs/support.mdx`, `docs/docs/security-controls.mdx`, `docs/internal-alpha-release-runbook.md` |
-| HTTP commands, response types, OpenAPI, generated UI types | `docs/docs/architecture/index.mdx` (Command registry), `docs/docs/architecture/web-ui.mdx` (API layer, API types) |
+| Core embedding, public API | `core/README.md`, `docs/docs/architecture/index.mdx` |
+| JSON-RPC, CLI, generated catalog | `internal/api/README.md`, `internal/daemon/transport/README.md`, `docs/docs/reference/commands.md` |
+| Historical UI response types | `docs/docs/architecture/web-ui.mdx` (API layer, API types) |
 | Designer stories, mockups, fixtures, handoff | `docs/docs/architecture/web-ui.mdx` (Designer workflow in Storybook) |
 
 When a task crosses boundaries, read all matching rows. For example, a Desktop
@@ -55,8 +58,12 @@ terminal change requires the loop/shim, Web UI, and Desktop documentation.
 - Never run tests against the live `~/.tariboy`, `~/.tariboyd`, or the
   live listener at `127.0.0.1:9990`.
 - Never stop or restart the user's live daemon to test a change.
-- Give every test daemon and agent isolated `TARIBOY_BASE_DIR` and
-  `TARIBOY_RUNTIME_DIR` values and disable or isolate its HTTP listener.
+- Give every test daemon and agent a temporary `HOME`, isolated `TARIBOY_BASE_DIR`
+  and `TARIBOY_RUNTIME_DIR`, tool stubs and private listeners. Isolate
+  `TBOX_HOME` or unset it to test sharing the temporary base.
+- Never add a format marker to old data. Start with a clean base. Preserve
+  active shim paths across restarts. Stop test agents explicitly.
+- Run only trusted modules. API grants do not sandbox executables.
 - Treat daemon isolation as data safety: sharing the live base can
   double-execute iterations and reap live sessions.
 - Preserve SSH host verification, loopback network boundaries, Keychain
@@ -85,15 +92,13 @@ terminal change requires the loop/shim, Web UI, and Desktop documentation.
   for mixed changes or whenever ownership is unclear. The pull request
   workflow runs `backend-check` and `frontend-check` as two parallel jobs with
   apt, cargo and staticcheck caches; see "Pull request CI" in
-  `docs/docs/development.mdx`. Backend checks cover
-  `fmt-check`, `go vet`, `staticcheck`, the `gocyclo` and `gocognit` complexity thresholds,
-  Go unit tests, the `tbox` module checks (`tbox-check`: format, vet,
-  staticcheck, complexity and tests under `tbox/`), the desktop crate compile (`desktop-rust-check`, `cargo
-  check`), Store skills, the Tasks mode E2E (`tariboy-tasks-e2e`), and
-  smoke contracts; the `test` and `tariboy-tasks-e2e` steps also check the
-  HTTP API against the committed OpenAPI snapshot;
-  frontend checks cover the UI format check (oxfmt), the generated API types
-  check (`ui-api-types`), UI typecheck, lint
+  `docs/docs/development.mdx`. Backend checks cover format, vet, staticcheck,
+  complexity and tests, module names, `make autonomous-check`, independent
+  SDK and tbox checks, the Desktop crate compile and smoke contracts.
+  Run focused tests from the affected Go module with `GOWORK=off`.
+  The autonomous checks include import boundaries, nested Go modules, a
+  standalone consumer, Echo, the daemon, distribution and shared images.
+  Frontend checks cover UI formatting, typecheck, Storybook and lint
   with the complexity and size thresholds (`complexity`, `max-lines`,
   `max-lines-per-function`, `max-params`, `max-depth`, `max-nested-callbacks`),
   unused files, exports, types and dependencies (Knip),
@@ -127,13 +132,11 @@ terminal change requires the loop/shim, Web UI, and Desktop documentation.
   as it finishes, while a failure also prints its command and complete
   diagnostics.
 - Run `make full-check` once before final handoff when the diff reaches e2e,
-  packaging, or desktop behavior. It runs `check`, then `make build`, the five core E2E scripts,
-  `full-smoke`, the browser suites, and the host's desktop gates, and it takes
-  tens of minutes. Neither target stops at the first failure; both end with a
-  summary table and fail if any step failed.
-- Individual targets still exist and may be called directly while iterating
-  (`make vet`, `make e2e`, and the rest). `make fmt` is not a check: it rewrites
-  files, and only `fmt-check` is part of `make check`.
+  packaging, or desktop behavior. This runs check, build and isolated smoke,
+  standalone image browser tests and Desktop version and lock checks.
+- Use individual targets while iterating, including `make vet` and
+  `make autonomous-check`. `make fmt` rewrites files. Use `make fmt-check`
+  to check formatting without changes.
 - Four scripts stay outside `full-check` and are run by hand:
   `scripts/product-alpha-e2e.sh` and `scripts/remote-provision-smoke.sh` need a
   disposable SSH host, `scripts/check-alpha-artifacts.sh` is a release gate
@@ -151,27 +154,25 @@ terminal change requires the loop/shim, Web UI, and Desktop documentation.
 
 ## API contract
 
-The HTTP API is described by an OpenAPI spec that the command registry derives
-from Go types. The rules below keep the Go code, the committed spec, and the UI
-types in step. See "Go control plane and modules" in `docs/docs/development.mdx`
-for the full workflow and an end-to-end example.
+- `make build` and `make build-core` produce exactly `tariboyd`, `tariboy`,
+  `tariboy-shim` and `tariboy-mail`. Build tbox and examples separately.
+  Never start the daemon implicitly or auto-install modules.
+- Use the public Go facade in `core/` from applications. Keep the SDK,
+  provider-specific modules and their schemas out of the runtime and
+  distribution, including tests and transitive imports. Keep proxy wiring
+  in the daemon. Public consumers must work outside the repository.
+- Declare operator methods, typed parameters and results in `internal/api`.
+  Update tests and regenerate `internal/cli/remote/catalog.json` with
+  `go generate ./internal/cli/remote` when command metadata changes.
+  Commit the generated catalog with its sources. Regenerate after conflicts.
+- Keep HTTP and WebSocket JSON-RPC behavior aligned. Recheck access before
+  delivery. Never automatically retry a write with an unknown outcome.
 
-- Every HTTP command in `internal/core/commands` returns a named struct, or a slice
-  of one, and declares it with `registry.WithResult[T]`. A handler never
-  returns `map[string]any`; `TestHTTPCommandsDeclareResultSchema` and
-  `TestCommandsReturnNoRawMaps` fail otherwise. A new typed operation also
-  needs a call in its domain's `typedCallSets` for
-  `TestTypedResponsesMatchOpenAPI`. The task commands live in
-  `internal/modules/tasks`, declare their results with `modkit.WithResult`,
-  get their typed calls in `typedModuleCallSets`, and change the snapshot in
-  the same way; see "The tasks module" in `docs/docs/development.mdx`.
-- A change to a command's arguments, summary, route, or result type changes
-  the contract. In the same pull request, update the snapshot
-  `internal/core/commands/testdata/openapi.json` with
-  `go test ./internal/core/commands -run TestOpenAPISnapshot -update-openapi`, and
-  regenerate `ui/src/lib/api-types.generated.ts` with
-  `cd ui && npm run api-types`. `make check` fails when either is out of date
-  (the `test` and `ui-api-types` steps).
+### Historical UI sources
+
+The earlier UI and Desktop are outside the current API contract.
+These source rules apply when maintaining those clients separately.
+
 - The UI does not declare daemon response types by hand. A domain module in
   `ui/src/lib/api/` re-exports them from the generated file. The type-only
   directory `ui/src/types/` holds one file for each domain, and components and
@@ -185,9 +186,7 @@ for the full workflow and an end-to-end example.
   shared transport in `client.ts`. Do not call `fetch` directly and do not put
   `ApiTarget` in a domain method signature. No lint or test enforces this rule;
   review does.
-- Do not edit the snapshot or the generated types file by hand. When either
-  conflicts during a rebase, do not merge it line by line: resolve the code
-  conflicts, then regenerate both files with the two commands above.
+- Do not edit generated UI types by hand or derive them from the new runtime.
 
 Commit messages:
 
@@ -238,9 +237,8 @@ Generated UI rules:
   URL. This is sufficient visual verification unless the change touches the
   native host, WebView-only behavior, packaging, or generated Desktop assets;
   those changes still require the applicable Playwright/`tauri-driver` gates.
-- `internal/storeui/dist` is embedded and committed. Rebuild it with
-  `make store-ui` in an isolated worktree at the target commit when store UI or
-  shared UI changes affect it.
+- Preserve the historical generated bundle in `modules/internal/storeui/dist`.
+  Do not stage a new distribution payload for the current runtime.
 - `tariboyd` is API/WebSocket only and does not embed a Desktop UI.
 
 ## Designer and developer roles
