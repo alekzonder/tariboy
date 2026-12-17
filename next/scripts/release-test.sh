@@ -21,6 +21,55 @@ ln "$assets/$archive" "$assets/tariboy_${version}_linux-$other.tar.gz"
 commit=0000000000000000000000000000000000000000
 if python3 scripts/release.py next-v0.1.0 "$commit" "$assets"; then exit 1; fi
 python3 scripts/release.py "next-v$version" "$commit" "$assets"
+# A failed upload can leave an empty starter that blocks the next POST.
+cat >"$tmp/gh" <<'GH'
+#!/usr/bin/env bash
+set -euo pipefail
+state="$HOME/draft"
+case "$2 ${3:-}" in
+    */commits/*) echo "$GITHUB_SHA" ;;
+    --paginate*) jq -s . "$state" ;;
+    */releases/1*) cat "$state" ;;
+    '-X POST')
+        name=${4##*=}
+        if jq -e --arg name "$name" '.assets[] | select(.name == $name)' "$state"; then
+            echo '422 duplicate asset' >&2
+            exit 1
+        fi
+        if [[ $name == install.sh && ! -e $HOME/failed ]]; then
+            touch "$HOME/failed"
+            jq '.assets += [{id:9,name:"install.sh",size:0,state:"starter"}]' "$state" >"$state.new"
+            mv "$state.new" "$state"
+            echo '502 bad gateway' >&2
+            exit 1
+        fi
+        digest=$(sha256sum "$name")
+        jq --arg name "$name" --arg digest "sha256:${digest%% *}" --argjson size "$(stat -c %s "$name")" \
+            '.assets += [{name:$name,digest:$digest,size:$size,state:"uploaded"}]' "$state" >"$state.new" ;;
+    '-X DELETE')
+        test "$4" = repos/test/repo/releases/assets/9
+        jq 'del(.assets[] | select(.id == 9))' "$state" >"$state.new" ;;
+    '-X PATCH') jq '.draft = false' "$state" | tee "$state.new" ;;
+    *) exit 1 ;;
+esac
+if [[ -f $state.new ]]; then mv "$state.new" "$state"; fi
+GH
+chmod +x "$tmp/gh"
+jq '{tag_name:.tag,target_commitish:.commit,id:1,draft:true,prerelease:true,assets:[]}' "$assets/release.json" >"$HOME/draft"
+ln -s "$PWD/scripts" "$tmp/scripts"
+(
+    cd "$tmp"
+    export LC_ALL=C PATH="$tmp:/usr/bin:/bin" GITHUB_REPOSITORY=test/repo GITHUB_REF_NAME="next-v$version" GITHUB_SHA="$commit"
+    if bash scripts/publish-release.sh; then exit 1; fi
+    jq -e '.draft and (.assets | length == 2)' "$HOME/draft"
+    cp "$HOME/draft" "$HOME/original"
+    jq '.assets[1].size = 1' "$HOME/original" >"$HOME/draft"
+    if bash scripts/publish-release.sh; then exit 1; fi
+    jq -e '.assets[1].size == 1' "$HOME/draft"
+    mv "$HOME/original" "$HOME/draft"
+    bash scripts/publish-release.sh
+    jq -e '(.draft == false) and (.assets | length == 5)' "$HOME/draft"
+)
 cat >"$tmp/curl" <<'CURL'
 #!/usr/bin/env bash
 set -eu
