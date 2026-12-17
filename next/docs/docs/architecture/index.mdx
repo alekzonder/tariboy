@@ -51,3 +51,20 @@ Each connection permits 16 watches. RPC messages are limited to 1 MiB.
 The terminal uses a separate authenticated WebSocket at `/terminal` with
 an iteration ID in the `id` query parameter. See `internal/daemon/transport/README.md`
 and `libs/rpckit/README.md` for framing, cancellation and queue limits.
+
+## Thread events
+
+Subscribe to `core.thread.events` before calling `core.thread.watch` on
+the authenticated RPC WebSocket. Supply `{"id":"ID"}` or include the last
+`run_id` and `after` sequence to reconnect. The thread ID occupies a slot
+in the same watch table and works with `daemon.unwatch`. The acknowledgment
+is true. Notifications may arrive first and contain the thread ID, run_id,
+seq, gap and ordered events. Sequence numbers are local to the run.
+The daemon polls the bounded shim buffer every 100 ms. It rechecks access
+on writes and disconnects slow peers.
+
+On a gap or disconnect refresh `core.thread.get` and available native
+`core.thread.history` with the active run_id. The latter guard prevents
+a watcher from waking an unloaded session. History can overlap recent
+events. Never replay a send automatically. Use `core.thread.respond` with
+id, permission and choice from the current permission list.

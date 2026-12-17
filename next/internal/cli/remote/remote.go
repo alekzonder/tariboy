@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"path/filepath"
 	"strings"
 	"unicode"
 
 	"github.com/alekzonder/tariboy/next/internal/config"
+	"github.com/alekzonder/tariboy/next/libs/diagnostickit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
@@ -29,12 +31,24 @@ func (b Binding) Run(ctx context.Context, c config.Config, p map[string]any, opt
 	var params any = p
 	method := b.Method
 	switch b.Definition.Path {
+	case "thread.send":
+		if err := SendThread(ctx, cl, p); err != nil {
+			return err
+		}
+		return enc.Encode(struct{}{})
 	case "rpc.methods", "rpc.describe":
 		return describe(ctx, cl, p, enc)
 	case "rpc.call", "rpc.watch":
 		method = p["method"].(string)
 		opt.Watch = opt.Watch || b.Definition.Path == "rpc.watch"
 		params = p["params"]
+	case "thread.create", "thread.list", "thread.update":
+		if cwd, ok := p["cwd"].(string); ok && cwd != "" {
+			p["cwd"], err = filepath.Abs(cwd)
+			if err != nil {
+				return err
+			}
+		}
 	case "image.build", "module.preview", "module.install":
 		key := "path"
 		if b.Definition.Path == "image.build" {
@@ -95,4 +109,18 @@ func describe(ctx context.Context, c *rpckit.HTTPClient, p map[string]any, enc *
 		}
 	}
 	return errors.New("unknown method, see tariboy rpc methods")
+}
+
+func SendThread(ctx context.Context, c *rpckit.HTTPClient, p any) error {
+	err := c.Call(ctx, "core.thread.send", p, nil)
+	if op, ok := errors.AsType[*net.OpError](err); ok && op.Op == "dial" {
+		return err
+	}
+	if errors.Is(err, rpckit.ErrTooLarge) {
+		return diagnostickit.New("thread.too_large", "Message exceeds RPC frame limit")
+	}
+	if _, ok := errors.AsType[*rpckit.Error](err); !ok && err != nil {
+		return diagnostickit.New("thread.uncertain", "Delivery uncertain").WithHint("Check thread get and thread history before resending.")
+	}
+	return err
 }

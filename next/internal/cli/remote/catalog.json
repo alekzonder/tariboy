@@ -397,6 +397,46 @@
       ]
     }
   },
+  "harness inspect": {
+    "method": "core.harness.inspect",
+    "definition": {
+      "path": "harness.inspect",
+      "summary": "Show harness installation, settings and capabilities",
+      "description": "Inspect available settings. Unknown capabilities require a live session.",
+      "model": "request",
+      "examples": [
+        "tariboy harness inspect codex"
+      ],
+      "related": [
+        "harness.list"
+      ],
+      "fields": [
+        {
+          "key": "name",
+          "name": "name",
+          "type": "string",
+          "help": "Built-in session harness",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
+  },
+  "harness list": {
+    "method": "core.harness.list",
+    "definition": {
+      "path": "harness.list",
+      "summary": "List built-in session harnesses",
+      "description": "Check installed programs and capabilities known before handshake.",
+      "model": "request",
+      "examples": [
+        "tariboy harness list"
+      ],
+      "related": [
+        "harness.inspect"
+      ]
+    }
+  },
   "image build": {
     "method": "core.image.build",
     "definition": {
@@ -1213,6 +1253,362 @@
           "name": "limit",
           "type": "int",
           "help": "Maximum records per page, up to 256"
+        }
+      ]
+    }
+  },
+  "thread cancel": {
+    "method": "core.thread.cancel",
+    "definition": {
+      "path": "thread.cancel",
+      "summary": "Cancel active generation",
+      "description": "Interrupt the current request and close pending approvals.",
+      "model": "request",
+      "examples": [
+        "tariboy thread cancel ID"
+      ],
+      "related": [
+        "thread.get"
+      ],
+      "fields": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "string",
+          "help": "Thread ID",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
+  },
+  "thread create": {
+    "method": "core.thread.create",
+    "definition": {
+      "path": "thread.create",
+      "summary": "Register a conversation",
+      "description": "Register settings without sending a message. Unload before changing active harness settings.",
+      "model": "request",
+      "examples": [
+        "tariboy thread create --harness codex --cwd ."
+      ],
+      "related": [
+        "thread.get"
+      ],
+      "fields": [
+        {
+          "key": "harness",
+          "name": "harness",
+          "type": "string",
+          "help": "Session harness",
+          "required": true
+        },
+        {
+          "key": "cwd",
+          "name": "cwd",
+          "type": "string",
+          "help": "Working directory",
+          "required": true
+        },
+        {
+          "key": "title",
+          "name": "title",
+          "type": "string",
+          "help": "Conversation title"
+        },
+        {
+          "key": "model",
+          "name": "model",
+          "type": "string",
+          "help": "Model identifier"
+        },
+        {
+          "key": "effort",
+          "name": "effort",
+          "type": "string",
+          "help": "Reasoning effort"
+        },
+        {
+          "key": "permission_mode",
+          "name": "permission-mode",
+          "type": "string",
+          "help": "Native permission mode"
+        },
+        {
+          "key": "harness_options",
+          "name": "harness-options",
+          "type": "object",
+          "help": "Harness-specific settings as a JSON object"
+        }
+      ]
+    }
+  },
+  "thread get": {
+    "method": "core.thread.get",
+    "definition": {
+      "path": "thread.get",
+      "summary": "Read conversation status and pending permissions",
+      "description": "Check current work, last outcome and pending decisions.",
+      "model": "request",
+      "examples": [
+        "tariboy thread get ID"
+      ],
+      "related": [
+        "thread.respond"
+      ],
+      "fields": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "string",
+          "help": "Thread ID",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
+  },
+  "thread history": {
+    "method": "core.thread.history",
+    "definition": {
+      "path": "thread.history",
+      "summary": "Read native conversation history",
+      "description": "Reading native history may resume an unloaded session.",
+      "model": "request",
+      "examples": [
+        "tariboy thread history ID"
+      ],
+      "related": [
+        "thread.get"
+      ],
+      "fields": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "string",
+          "help": "Thread ID",
+          "positional": true,
+          "required": true
+        },
+        {
+          "key": "run_id",
+          "name": "run-id",
+          "type": "string",
+          "help": "Read only from this active run without resuming"
+        }
+      ]
+    }
+  },
+  "thread list": {
+    "method": "core.thread.list",
+    "definition": {
+      "path": "thread.list",
+      "summary": "List conversations",
+      "description": "Filter independent conversations by working directory.",
+      "model": "request",
+      "examples": [
+        "tariboy thread list --cwd ."
+      ],
+      "related": [
+        "thread.get"
+      ],
+      "fields": [
+        {
+          "key": "cwd",
+          "name": "cwd",
+          "type": "string",
+          "help": "Working directory"
+        }
+      ]
+    }
+  },
+  "thread remove": {
+    "method": "core.thread.remove",
+    "definition": {
+      "path": "thread.remove",
+      "summary": "Remove a conversation registration",
+      "description": "Retire an idle conversation without deleting project or harness files.",
+      "model": "request",
+      "examples": [
+        "tariboy thread remove ID"
+      ],
+      "related": [
+        "thread.list"
+      ],
+      "fields": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "string",
+          "help": "Thread ID",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
+  },
+  "thread respond": {
+    "method": "core.thread.respond",
+    "definition": {
+      "path": "thread.respond",
+      "summary": "Answer a pending permission request",
+      "description": "Use one of the choices shown by thread get. Only the operator can respond.",
+      "model": "request",
+      "examples": [
+        "tariboy thread respond ID REQUEST CHOICE"
+      ],
+      "related": [
+        "thread.get"
+      ],
+      "fields": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "string",
+          "help": "Thread ID",
+          "positional": true,
+          "required": true
+        },
+        {
+          "key": "permission",
+          "name": "permission",
+          "type": "string",
+          "help": "Pending permission ID",
+          "positional": true,
+          "required": true
+        },
+        {
+          "key": "choice",
+          "name": "choice",
+          "type": "string",
+          "help": "Exact choice offered by the harness",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
+  },
+  "thread send": {
+    "method": "core.thread.send",
+    "definition": {
+      "path": "thread.send",
+      "summary": "Send a message or steer active generation",
+      "description": "Returns on delivery. Check status and history before retrying an uncertain delivery.",
+      "model": "request",
+      "examples": [
+        "tariboy thread send ID 'Check the build'"
+      ],
+      "related": [
+        "thread.get"
+      ],
+      "fields": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "string",
+          "help": "Thread ID",
+          "positional": true,
+          "required": true
+        },
+        {
+          "key": "text",
+          "name": "text",
+          "type": "string",
+          "help": "Message to the harness",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
+  },
+  "thread unload": {
+    "method": "core.thread.unload",
+    "definition": {
+      "path": "thread.unload",
+      "summary": "Release a resumable session",
+      "description": "Release an idle process while retaining its native binding.",
+      "model": "request",
+      "examples": [
+        "tariboy thread unload ID"
+      ],
+      "related": [
+        "thread.get"
+      ],
+      "fields": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "string",
+          "help": "Thread ID",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
+  },
+  "thread update": {
+    "method": "core.thread.update",
+    "definition": {
+      "path": "thread.update",
+      "summary": "Change selected settings",
+      "description": "Register settings without sending a message. Unload before changing active harness settings.",
+      "model": "request",
+      "examples": [
+        "tariboy thread update ID --model MODEL"
+      ],
+      "related": [
+        "thread.get"
+      ],
+      "fields": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "string",
+          "help": "Thread ID",
+          "positional": true,
+          "required": true
+        },
+        {
+          "key": "harness",
+          "name": "harness",
+          "type": "string",
+          "help": "Session harness"
+        },
+        {
+          "key": "cwd",
+          "name": "cwd",
+          "type": "string",
+          "help": "Working directory"
+        },
+        {
+          "key": "title",
+          "name": "title",
+          "type": "string",
+          "help": "Conversation title"
+        },
+        {
+          "key": "model",
+          "name": "model",
+          "type": "string",
+          "help": "Model identifier"
+        },
+        {
+          "key": "effort",
+          "name": "effort",
+          "type": "string",
+          "help": "Reasoning effort"
+        },
+        {
+          "key": "permission_mode",
+          "name": "permission-mode",
+          "type": "string",
+          "help": "Native permission mode"
+        },
+        {
+          "key": "harness_options",
+          "name": "harness-options",
+          "type": "object",
+          "help": "Harness-specific settings as a JSON object"
         }
       ]
     }

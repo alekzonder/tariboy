@@ -407,6 +407,47 @@ Examples:
   tariboy doctor
 ~~~
 
+## harness inspect
+
+~~~text
+Show harness installation, settings and capabilities
+Inspect available settings. Unknown capabilities require a live session.
+Usage: tariboy harness inspect <name> [options]
+
+Arguments:
+  <name> or --name  Built-in session harness (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy harness inspect codex
+
+See also: tariboy harness list
+~~~
+
+## harness list
+
+~~~text
+List built-in session harnesses
+Check installed programs and capabilities known before handshake.
+Usage: tariboy harness list [options]
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy harness list
+
+See also: tariboy harness inspect
+~~~
+
 ## image build
 
 ~~~text
@@ -1194,6 +1235,281 @@ Options:
 
 Examples:
   tariboy rpc watch core.agent.list '{}'
+~~~
+
+## thread attach
+
+~~~text
+Chat with a thread
+Interactive input only, without --json. Send one line at a time. Use /respond REQUEST CHOICE, /cancel or /exit to detach without stopping work.
+Usage: tariboy thread attach <id> [options]
+
+Arguments:
+  <id> or --id  Thread ID (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy thread attach ID
+~~~
+
+## thread cancel
+
+~~~text
+Cancel active generation
+Interrupt the current request and close pending approvals.
+Usage: tariboy thread cancel <id> [options]
+
+Arguments:
+  <id> or --id  Thread ID (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy thread cancel ID
+
+See also: tariboy thread get
+~~~
+
+## thread create
+
+~~~text
+Register a conversation
+Register settings without sending a message. Unload before changing active harness settings.
+Usage: tariboy thread create --harness <harness> --cwd <cwd> [options]
+
+Required options:
+      --harness <harness>  Session harness (string)
+      --cwd <cwd>          Working directory (string)
+
+Options:
+      --title <title>                      Conversation title (string)
+      --model <model>                      Model identifier (string)
+      --effort <effort>                    Reasoning effort (string)
+      --permission-mode <permission-mode>  Native permission mode (string)
+      --harness-options <harness-options>  Harness-specific settings as a JSON object (object)
+  -h, --help                               Show help
+  -v, --verbose                            Show detailed progress
+      --debug                              Show diagnostic messages
+      --json                               Output JSON
+
+Examples:
+  tariboy thread create --harness codex --cwd .
+
+See also: tariboy thread get
+~~~
+
+## thread get
+
+~~~text
+Read conversation status and pending permissions
+Check current work, last outcome and pending decisions.
+Usage: tariboy thread get <id> [options]
+
+Arguments:
+  <id> or --id  Thread ID (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy thread get ID
+
+See also: tariboy thread respond
+~~~
+
+## thread history
+
+~~~text
+Read native conversation history
+Reading native history may resume an unloaded session.
+Usage: tariboy thread history <id> [options]
+
+Arguments:
+  <id> or --id  Thread ID (string)
+
+Options:
+      --run-id <run-id>  Read only from this active run without resuming (string)
+  -h, --help             Show help
+  -v, --verbose          Show detailed progress
+      --debug            Show diagnostic messages
+      --json             Output JSON
+
+Examples:
+  tariboy thread history ID
+
+See also: tariboy thread get
+~~~
+
+## thread list
+
+~~~text
+List conversations
+Filter independent conversations by working directory.
+Usage: tariboy thread list [options]
+
+Options:
+      --cwd <cwd>  Working directory (string)
+  -h, --help       Show help
+  -v, --verbose    Show detailed progress
+      --debug      Show diagnostic messages
+      --json       Output JSON
+
+Examples:
+  tariboy thread list --cwd .
+
+See also: tariboy thread get
+~~~
+
+## thread remove
+
+~~~text
+Remove a conversation registration
+Retire an idle conversation without deleting project or harness files.
+Usage: tariboy thread remove <id> [options]
+
+Arguments:
+  <id> or --id  Thread ID (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy thread remove ID
+
+See also: tariboy thread list
+~~~
+
+## thread respond
+
+~~~text
+Answer a pending permission request
+Use one of the choices shown by thread get. Only the operator can respond.
+Usage: tariboy thread respond <id> <permission> <choice> [options]
+
+Arguments:
+  <id> or --id                  Thread ID (string)
+  <permission> or --permission  Pending permission ID (string)
+  <choice> or --choice          Exact choice offered by the harness (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy thread respond ID REQUEST CHOICE
+
+See also: tariboy thread get
+~~~
+
+## thread send
+
+~~~text
+Send a message or steer active generation
+Returns on delivery. Check status and history before retrying an uncertain delivery.
+Usage: tariboy thread send <id> <text> [options]
+
+Arguments:
+  <id> or --id      Thread ID (string)
+  <text> or --text  Message to the harness (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy thread send ID 'Check the build'
+
+See also: tariboy thread get
+~~~
+
+## thread unload
+
+~~~text
+Release a resumable session
+Release an idle process while retaining its native binding.
+Usage: tariboy thread unload <id> [options]
+
+Arguments:
+  <id> or --id  Thread ID (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy thread unload ID
+
+See also: tariboy thread get
+~~~
+
+## thread update
+
+~~~text
+Change selected settings
+Register settings without sending a message. Unload before changing active harness settings.
+Usage: tariboy thread update <id> [options]
+
+Arguments:
+  <id> or --id  Thread ID (string)
+
+Options:
+      --harness <harness>                  Session harness (string)
+      --cwd <cwd>                          Working directory (string)
+      --title <title>                      Conversation title (string)
+      --model <model>                      Model identifier (string)
+      --effort <effort>                    Reasoning effort (string)
+      --permission-mode <permission-mode>  Native permission mode (string)
+      --harness-options <harness-options>  Harness-specific settings as a JSON object (object)
+  -h, --help                               Show help
+  -v, --verbose                            Show detailed progress
+      --debug                              Show diagnostic messages
+      --json                               Output JSON
+
+Examples:
+  tariboy thread update ID --model MODEL
+
+See also: tariboy thread get
+~~~
+
+## thread watch
+
+~~~text
+Observe a thread
+Stream ordered events without sending input. Use --json for JSON Lines.
+Usage: tariboy thread watch <id> [options]
+
+Arguments:
+  <id> or --id  Thread ID (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy thread watch ID
 ~~~
 
 ## transcript

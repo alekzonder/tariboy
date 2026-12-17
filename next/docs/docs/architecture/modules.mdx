@@ -43,3 +43,17 @@ The operator CLI binds installation approval to the previewed package
 digest and exact permissions. The host rechecks the staged copy before
 installation. If the package changes, preview it again. Removal targets
 the installation selected at submission, including when purging data.
+
+## Thread grants
+
+Request each `core.thread.*` method by its exact name. No agent permission
+includes thread access. Metadata methods `list` and `get` expose only ID,
+title, working directory, harness and status. Content methods `history`
+and `watch` expose native history and buffered events respectively. On the
+private module channel watch returns one batch per call. Continue with
+id, run_id and after set to the last sequence. The host checks the launch
+and grant again before releasing the result.
+
+Control methods are create, update, send, cancel, unload and remove. Create
+returns the new ID. Other control methods return an empty acknowledgment.
+Permission responses and proxy transcripts remain operator-only.

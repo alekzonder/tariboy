@@ -51,15 +51,10 @@ func (s *Server) watch(ctx context.Context, in watchRequest) (bool, error) {
 	if peer == nil || len(s.watches[in.Method]) == 0 || in.ID == "" || len(in.ID) > 128 {
 		return false, &rpckit.Error{Code: -32602, Message: "watch requires a WebSocket, id and watchable method"}
 	}
-	ss := ctx.Value(sessionKey{}).(*session)
-	ss.mu.Lock()
-	if ss.active[in.ID] != nil || len(ss.active) >= 16 {
-		ss.mu.Unlock()
-		return false, &rpckit.Error{Code: -32602, Message: "duplicate id or watch limit reached"}
+	live, release, err := reserve(ctx, in.ID)
+	if err != nil {
+		return false, err
 	}
-	live, cancel := context.WithCancel(ss.ctx)
-	ss.active[in.ID] = cancel
-	ss.mu.Unlock()
 	sub := s.subscribe(in.Method)
 	if in.Params == nil {
 		in.Params = json.RawMessage("{}")
@@ -67,7 +62,7 @@ func (s *Server) watch(ctx context.Context, in watchRequest) (bool, error) {
 	var first json.RawMessage
 	initial, end := context.WithCancel(ctx)
 	unlink := context.AfterFunc(live, end)
-	err := s.reg.Call(initial, in.Method, in.Params, &first)
+	err = s.reg.Call(initial, in.Method, in.Params, &first)
 	unlink()
 	end()
 	if err == nil {
@@ -75,12 +70,7 @@ func (s *Server) watch(ctx context.Context, in watchRequest) (bool, error) {
 	}
 	if err != nil {
 		sub.stop()
-		ss.mu.Lock()
-		if live.Err() == nil {
-			delete(ss.active, in.ID)
-		}
-		ss.mu.Unlock()
-		cancel()
+		release()
 		return false, err
 	}
 	go s.refresh(live, peer, in, sub, first)
@@ -162,4 +152,24 @@ func drainClosed(events <-chan core.Event) bool {
 		}
 	}
 	return false
+}
+
+func reserve(ctx context.Context, id string) (context.Context, func(), error) {
+	ss := ctx.Value(sessionKey{}).(*session)
+	ss.mu.Lock()
+	if ss.active[id] != nil || len(ss.active) >= 16 {
+		ss.mu.Unlock()
+		return nil, nil, &rpckit.Error{Code: -32602, Message: "duplicate id or watch limit reached"}
+	}
+	live, cancel := context.WithCancel(ss.ctx)
+	ss.active[id] = cancel
+	ss.mu.Unlock()
+	return live, func() {
+		ss.mu.Lock()
+		if live.Err() == nil {
+			delete(ss.active, id)
+		}
+		ss.mu.Unlock()
+		cancel()
+	}, nil
 }

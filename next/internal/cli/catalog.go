@@ -41,6 +41,8 @@ func Builtins(data []byte) remote.Catalog {
 	type attachParams struct {
 		ID string `json:"id"`
 	}
+	add(ck.Define[attachParams]("thread.attach", ck.Stream(), ck.Summary("Chat with a thread"), ck.Description("Interactive input only, without --json. Send one line at a time. Use /respond REQUEST CHOICE, /cancel or /exit to detach without stopping work."), ck.Arg("id").Required().Help("Thread ID"), ck.Examples("tariboy thread attach ID")))
+	add(ck.Define[attachParams]("thread.watch", ck.Stream(), ck.Summary("Observe a thread"), ck.Description("Stream ordered events without sending input. Use --json for JSON Lines."), ck.Arg("id").Required().Help("Thread ID"), ck.Examples("tariboy thread watch ID")))
 	add(ck.Define[attachParams]("iteration.attach", ck.Stream(), ck.Summary("Attach to an iteration terminal"), ck.Description("Press Ctrl+] to detach. Requires a terminal without --json."), ck.Arg("id").Required().Help("Iteration ID"), ck.Examples("tariboy iteration attach 42")))
 	type followParams struct {
 		ID int64 `json:"id"`

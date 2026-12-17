@@ -14,6 +14,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/aiproxy"
 	"github.com/alekzonder/tariboy/next/libs/commandkit"
 	"github.com/alekzonder/tariboy/next/libs/diagnostickit"
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/imgstore"
 	"github.com/alekzonder/tariboy/next/libs/logkit"
 	"github.com/alekzonder/tariboy/next/libs/mailkit"
@@ -62,7 +63,7 @@ func NewWithLogger(r *core.Runtime, identity Identity, proxy *aiproxy.Proxy, log
 		})
 	}
 	err := errors.Join(
-		agents(a, r), iterations(a, r), images(a, r), mail(a, r), modules(a, r), operations(a, r, manager),
+		threads(a, r), agents(a, r), iterations(a, r), images(a, r), mail(a, r), modules(a, r), operations(a, r, manager),
 		rpckit.Register(a.Registry, "daemon.status", func(context.Context, struct{}) (Identity, error) { return identity, nil }),
 		rpckit.Register(a.Registry, "daemon.discover", func(ctx context.Context, _ struct{}) (Catalog, error) { return a.discover(ctx, r) }),
 		proxyCommands(a, proxy),
@@ -127,6 +128,18 @@ func diagnosticData(findings []diagnostickit.Diagnostic, id string) json.RawMess
 func fallback(method string, err error) diagnostickit.Diagnostic {
 	message := ""
 	switch {
+	case errors.Is(err, harnesskit.ErrSessionLost):
+		return *diagnostickit.New("thread.lost", "Native session unavailable").WithHint("Create a new thread explicitly.")
+	case errors.Is(err, harnesskit.ErrBusy):
+		return *diagnostickit.New("thread.busy", "Session busy").WithHint("Check thread get for the current state and pending permissions.")
+	case errors.Is(err, harnesskit.ErrClosed):
+		return *diagnostickit.New("thread.uncertain", "Delivery uncertain").WithHint("Check thread get and thread history before resending.")
+	case errors.Is(err, harnesskit.ErrRejected):
+		message = harnesskit.ErrRejected.Error()
+	case errors.Is(err, harnesskit.ErrInvalid):
+		message = harnesskit.ErrInvalid.Error()
+	case errors.Is(err, harnesskit.ErrUnsupported):
+		message = harnesskit.ErrUnsupported.Error()
 	case errors.Is(err, imgstore.ErrNotFound):
 		return *diagnostickit.New("image.not_found", "Image not found").WithHint("Check tariboy image list for available references.")
 	case errors.Is(err, sql.ErrNoRows):
@@ -142,6 +155,8 @@ func fallback(method string, err error) diagnostickit.Diagnostic {
 	default:
 		// Only pass through fixed domain messages. File and provider errors can contain private details.
 		switch err.Error() {
+		case "unload the thread to apply proxy changes", "changing harness or cwd requires a new thread", "unload the thread before changing harness settings":
+			message = err.Error()
 		case "proxy transcript unavailable or unsafe", "incomplete or damaged proxy transcript",
 			"agent configuration too large", "agent already exists", "agent name already used", "agent has an active iteration",
 			"invalid agent name, image or harness", "unknown harness", "invalid interval or timeout",
@@ -159,7 +174,7 @@ func fallback(method string, err error) diagnostickit.Diagnostic {
 }
 
 func (a *API) discover(ctx context.Context, r *core.Runtime) (Catalog, error) {
-	public := map[string]bool{"daemon.operation.start": true, "daemon.operation.preview": true, "daemon.status": true, "daemon.discover": true, "daemon.watch": true, "daemon.unwatch": true}
+	public := map[string]bool{"daemon.operation.start": true, "daemon.operation.preview": true, "daemon.status": true, "daemon.discover": true, "core.thread.watch": true, "daemon.watch": true, "daemon.unwatch": true}
 	for _, cmd := range a.Commands {
 		public[cmd.Method] = true
 	}

@@ -302,3 +302,36 @@ func TestTerminalEOF(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+type gatedWatch struct{ release chan struct{} }
+
+func (g gatedWatch) Watch(ctx context.Context, id, run string, after uint64) (core.ThreadBatch, error) {
+	if after == 1 {
+		select {
+		case <-g.release:
+		case <-ctx.Done():
+			return core.ThreadBatch{}, ctx.Err()
+		}
+	}
+	return core.ThreadBatch{RunID: "r", Seq: after + 1}, nil
+}
+
+func TestThreadRevocation(t *testing.T) {
+	s, url, token := serve(t, new(rpckit.Registry), nil)
+	release := make(chan struct{})
+	s.threads = gatedWatch{release}
+	peer, err := rpckit.Dial(t.Context(), url+"/rpc", nil, auth, nil)
+	check(t, err)
+	defer peer.Close()
+	events, stop, err := peer.Subscribe("core.thread.events")
+	check(t, err)
+	defer stop()
+	check(t, peer.Call(t.Context(), "core.thread.watch", core.ThreadCursor{ID: "t"}, nil))
+	await(t, events)
+	check(t, os.WriteFile(token, []byte("changed"), 0600))
+	close(release)
+	await(t, peer.Done())
+	if len(events) != 0 {
+		t.Fatal("delivery after revocation")
+	}
+}
