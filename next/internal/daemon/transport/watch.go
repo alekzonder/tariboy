@@ -60,7 +60,7 @@ func (s *Server) watch(ctx context.Context, in watchRequest) (bool, error) {
 	live, cancel := context.WithCancel(ss.ctx)
 	ss.active[in.ID] = cancel
 	ss.mu.Unlock()
-	events, stop := s.events.Subscribe()
+	sub := s.subscribe(in.Method)
 	if in.Params == nil {
 		in.Params = json.RawMessage("{}")
 	}
@@ -74,7 +74,7 @@ func (s *Server) watch(ctx context.Context, in watchRequest) (bool, error) {
 		err = peer.Notify(live, "daemon.changed", change{in.ID, first})
 	}
 	if err != nil {
-		stop()
+		sub.stop()
 		ss.mu.Lock()
 		if live.Err() == nil {
 			delete(ss.active, in.ID)
@@ -83,17 +83,33 @@ func (s *Server) watch(ctx context.Context, in watchRequest) (bool, error) {
 		cancel()
 		return false, err
 	}
-	go s.refresh(live, peer, in, events, stop, first)
+	go s.refresh(live, peer, in, sub, first)
 	return true, nil
 }
 
-func (s *Server) refresh(ctx context.Context, peer *rpckit.Peer, in watchRequest, events <-chan core.Event, stop func(), previous json.RawMessage) {
-	defer func() { stop() }()
+type subscription struct {
+	events     <-chan core.Event
+	operations <-chan struct{}
+	stop       func()
+}
+
+func (s *Server) subscribe(method string) (sub subscription) {
+	if method == "daemon.operation.inspect" && s.operations != nil {
+		sub.operations, sub.stop = s.operations.Subscribe()
+	} else {
+		sub.events, sub.stop = s.events.Subscribe()
+	}
+	return sub
+}
+
+func (s *Server) refresh(ctx context.Context, peer *rpckit.Peer, in watchRequest, sub subscription, previous json.RawMessage) {
+	defer func() { sub.stop() }()
 	for ctx.Err() == nil {
 		select {
 		case <-ctx.Done():
 			return
-		case e, ok := <-events:
+		case <-sub.operations:
+		case e, ok := <-sub.events:
 			if ok && !matches(e, s.watches[in.Method]) {
 				continue
 			}
@@ -104,9 +120,9 @@ func (s *Server) refresh(ctx context.Context, peer *rpckit.Peer, in watchRequest
 			return
 		case <-time.After(25 * time.Millisecond):
 		}
-		if drainClosed(events) {
-			stop()
-			events, stop = s.events.Subscribe()
+		if drainClosed(sub.events) {
+			sub.stop()
+			sub = s.subscribe(in.Method)
 		}
 		var next json.RawMessage
 		err := s.reg.Call(ctx, in.Method, in.Params, &next)

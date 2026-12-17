@@ -15,6 +15,7 @@ import (
 	"github.com/alekzonder/tariboy/next/core/internal/module"
 	"github.com/alekzonder/tariboy/next/core/internal/storage"
 	"github.com/alekzonder/tariboy/next/libs/mailkit"
+	"github.com/alekzonder/tariboy/next/libs/operationkit"
 )
 
 type Event = events.Event
@@ -32,6 +33,7 @@ type Runtime struct {
 	Agents     *Agents
 	Images     *Images
 	Mail       *Mail
+	Operations *operationkit.Store
 	Events     EventStream
 	Iterations *Iterations
 
@@ -94,7 +96,11 @@ func (r *Runtime) init() error {
 	if err != nil {
 		return err
 	}
-	return r.openModules()
+	if err := r.openModules(); err != nil {
+		return err
+	}
+	r.Operations, err = operationkit.Open(db, filepath.Join(r.opts.BaseDir, "operations"), r.opts.OperationPolicy)
+	return err
 }
 
 func (r *Runtime) Start(ctx context.Context) error {
@@ -163,5 +169,5 @@ func (r *Runtime) Close() error {
 	}
 	r.closed = true
 	r.bus.Close()
-	return r.store.Close()
+	return errors.Join(r.Operations.Close(), r.store.Close())
 }

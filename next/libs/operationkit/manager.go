@@ -139,6 +139,7 @@ func (m *Manager) execute(ctx context.Context, id int64, s Spec, run Run) {
 	case <-ctx.Done():
 	}
 	err := m.store.finish(id, status, result, diagnostic)
+	m.store.completed()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err != nil {

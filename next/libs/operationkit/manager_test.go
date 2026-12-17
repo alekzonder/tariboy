@@ -449,3 +449,31 @@ func TestTransientFailure(t *testing.T) {
 		t.Fatal(calls, op)
 	}
 }
+
+func TestCleanupRetryAfterCompletion(t *testing.T) {
+	s, m := setup(t, Policy{MaxBytes: 1})
+	ready := make(chan error, 1)
+	id, err := m.Start(t.Context(), spec(), func(ctx context.Context, r *Reporter) (json.RawMessage, error) {
+		ready <- r.Report(Event{Message: "running"})
+		<-ctx.Done()
+		return nil, ctx.Err()
+	})
+	check(t, err)
+	check(t, <-ready)
+	res, err := s.Cleanup(t.Context(), false, 0)
+	check(t, err)
+	if !res.OverLimit {
+		t.Fatal(res)
+	}
+	check(t, m.Cancel(id))
+	select {
+	case <-s.CleanupNeeded():
+	case <-time.After(3 * time.Second):
+		t.Fatal("no retry after completion")
+	}
+	res, err = s.Cleanup(t.Context(), false, 0)
+	check(t, err)
+	if res.OverLimit || res.Logs != 1 {
+		t.Fatal(res)
+	}
+}

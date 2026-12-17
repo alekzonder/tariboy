@@ -94,3 +94,38 @@ matching records or zero for all. `--json` emits one object per line.
 `--follow` continues across rotation until interrupted. A slow reader
 can miss files removed by retention. The reader skips legacy text,
 malformed lines and incomplete records.
+
+## Background operations
+
+The runtime stores operation history and final results in `core.db`. Each
+operation can also write a timeline to `operations/<id>/events.jsonl` and
+debug details to `operations/<id>/output.log`. Keep this directory private.
+The daemon shares one queue across operator connections, with four workers
+and a limit of 32 active and waiting jobs. Disconnecting leaves work running.
+Shutdown requests cancellation and waits for workers to record their results.
+On restart, unfinished rows become `interrupted`. Check for published changes
+before retrying. The daemon never replays these operations.
+
+The optional YAML section below shows the defaults. Ages count from
+completion, with zero days selecting the default. Sizes accept positive
+whole bytes or decimal KB, MB or GB.
+
+```yaml
+operations:
+  retention:
+    history_days: 90
+    logs_days: 30
+    logs_max_size: 1GB
+    operation_max_log_size: 50MB
+```
+
+The two files each get half the per-operation budget. Trimming retains
+the beginning and end and marks gaps. At startup and hourly, cleanup
+removes expired history with its logs, removes expired logs and frees
+space by deleting the oldest completed logs first. Active jobs are
+protected. If their logs exceed the total budget, cleanup retries after
+completion. Deleting logs alone preserves history and results.
+
+Preview manual cleanup with `tariboy operation cleanup --dry-run`.
+Use `--older-than 48h` to replace the log age for one cleanup. The history
+age and size limits still apply.

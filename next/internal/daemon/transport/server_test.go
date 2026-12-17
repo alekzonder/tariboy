@@ -34,7 +34,7 @@ func TestUnixRPC(t *testing.T) {
 		<-ctx.Done()
 		return false, ctx.Err()
 	}))
-	s, err := New(&core.Runtime{}, r, nil, "")
+	s, err := New(&core.Runtime{}, r, nil, "", nil)
 	check(t, err)
 	defer s.Close()
 	l, err := net.Listen("unix", t.TempDir()+"/rpc")
@@ -84,7 +84,7 @@ var auth = http.Header{"Authorization": {"Bearer valid"}}
 func serve(t *testing.T, r *rpckit.Registry, bus core.EventStream) (*Server, string, string) {
 	token := t.TempDir() + "/token"
 	check(t, os.WriteFile(token, []byte("valid\n"), 0600))
-	s, err := New(&core.Runtime{Events: bus}, r, map[string][]string{"read": {"test."}}, token)
+	s, err := New(&core.Runtime{Events: bus}, r, map[string][]string{"read": {"test."}}, token, nil)
 	check(t, err)
 	h := httptest.NewServer(s)
 	t.Cleanup(h.Close)

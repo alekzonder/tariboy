@@ -19,18 +19,20 @@ import (
 	"github.com/alekzonder/tariboy/next/internal/daemon/transport"
 	"github.com/alekzonder/tariboy/next/libs/aiproxy"
 	"github.com/alekzonder/tariboy/next/libs/logkit"
+	"github.com/alekzonder/tariboy/next/libs/operationkit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
 type instance struct {
-	runtime  *core.Runtime
-	proxy    *aiproxy.Proxy
-	logger   *slog.Logger
-	identity api.Identity
+	runtime    *core.Runtime
+	operations *operationkit.Manager
+	proxy      *aiproxy.Proxy
+	logger     *slog.Logger
+	identity   api.Identity
 }
 
 func (d instance) endpoint(tokenFile string, stop context.CancelFunc) (*transport.Server, error) {
-	app, err := api.NewWithLogger(d.runtime, d.identity, d.proxy, d.logger)
+	app, err := api.NewWithLogger(d.runtime, d.identity, d.proxy, d.logger, d.operations)
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +64,7 @@ func (d instance) endpoint(tokenFile string, stop context.CancelFunc) (*transpor
 			watches[cmd.Method] = cmd.Watch
 		}
 	}
-	return transport.New(d.runtime, app.Registry, watches, tokenFile)
+	return transport.New(d.runtime, app.Registry, watches, tokenFile, d.operations)
 }
 
 // The runtime owns the base lock before touching a stale socket or identity.
@@ -104,7 +106,8 @@ func (d instance) publish(c config.Config) error {
 	return os.Rename(f.Name(), c.PIDFile())
 }
 
-func (d instance) serve(parent context.Context, c config.Config) error {
+func (d instance) serve(parent context.Context, c config.Config) (result error) {
+	d.operations = operationkit.NewManager(d.runtime.Operations)
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	local, err := d.endpoint("", cancel)
@@ -138,6 +141,7 @@ func (d instance) serve(parent context.Context, c config.Config) error {
 	if err := d.runtime.Start(ctx); err != nil {
 		return err
 	}
+	d.cleanup(ctx)
 	failures := make(chan error, len(endpoints))
 	for l, handler := range endpoints {
 		srv := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 35 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384, ErrorLog: log.New(io.Discard, "", 0)}
@@ -145,14 +149,30 @@ func (d instance) serve(parent context.Context, c config.Config) error {
 		go func() { failures <- srv.Serve(l) }()
 		d.logger.Info("listening")
 	}
+	defer func() { result = errors.Join(result, d.operations.Shutdown(context.Background())) }()
 	defer d.logger.Info("stopping")
-	select {
-	case <-ctx.Done():
-		return nil
-	case err := <-failures:
-		return err
+	ticker := time.NewTicker(time.Hour)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ticker.C:
+			d.cleanup(ctx)
+		case <-d.runtime.Operations.CleanupNeeded():
+			d.cleanup(ctx)
+		case <-ctx.Done():
+			return nil
+		case err := <-failures:
+			return err
+		}
 	}
 }
+
+func (d instance) cleanup(ctx context.Context) {
+	if _, err := d.runtime.Operations.Cleanup(ctx, false, 0); err != nil && ctx.Err() == nil {
+		d.logger.Warn("Operation cleanup incomplete", "component", "operations")
+	}
+}
+
 func shutdown(s *http.Server, h *transport.Server) {
 	h.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)

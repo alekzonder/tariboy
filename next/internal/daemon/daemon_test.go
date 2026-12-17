@@ -2,7 +2,10 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +14,7 @@ import (
 
 	"github.com/alekzonder/tariboy/next/core"
 	"github.com/alekzonder/tariboy/next/internal/config"
+	"github.com/alekzonder/tariboy/next/libs/operationkit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
@@ -150,5 +154,78 @@ func TestProxyRequiresKey(t *testing.T) {
 	defer cancel()
 	if err := Run(ctx, c); err == nil || !strings.Contains(err.Error(), "key file") {
 		t.Fatal(err)
+	}
+}
+
+func TestOperationRPC(t *testing.T) {
+	c := isolated(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	r, err := core.Open(core.Options{BaseDir: c.BaseDir, RuntimeDir: c.RuntimeDir, ShimBin: "true", MailBin: "true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	m := operationkit.NewManager(r.Operations)
+	defer m.Shutdown(context.Background())
+	d := instance{runtime: r, logger: slog.Default(), operations: m}
+	token := filepath.Join(c.RuntimeDir, "token")
+	if err := os.WriteFile(token, []byte("token"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := d.endpoint(token, cancel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	h := httptest.NewServer(s)
+	defer h.Close()
+	url := "ws" + strings.TrimPrefix(h.URL, "http") + "/rpc"
+	if peer, err := rpckit.Dial(ctx, url, nil, nil, nil); err == nil {
+		peer.Close()
+		t.Fatal("unauthorized connection")
+	}
+	auth := http.Header{"Authorization": {"Bearer token"}}
+	peer, err := rpckit.Dial(ctx, url, nil, auth, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Close()
+	updates, _, err := peer.Subscribe("daemon.changed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := m.Start(ctx, operationkit.Spec{Kind: "test"}, func(ctx context.Context, r *operationkit.Reporter) (json.RawMessage, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := map[string]any{"method": "daemon.operation.inspect", "id": "a", "params": map[string]int64{"id": id}}
+	if err := peer.Call(ctx, "daemon.watch", args, nil); err != nil {
+		t.Fatal(err)
+	}
+	client := rpckit.HTTPClient{URL: h.URL + "/rpc", Client: h.Client()}
+	if err := client.Call(ctx, "daemon.operation.cancel", args["params"], nil); err == nil {
+		t.Fatal("unauthorized cancellation")
+	}
+	client.Header = auth
+	if err := client.Call(ctx, "daemon.operation.cancel", args["params"], nil); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		select {
+		case raw := <-updates:
+			var change struct{ Result operationkit.Operation }
+			if err := json.Unmarshal(raw, &change); err != nil || change.Result.ID != id {
+				t.Fatal(err, string(raw))
+			}
+			if change.Result.Status == "canceled" {
+				return
+			}
+		case <-ctx.Done():
+			t.Fatal("missed terminal status")
+		}
 	}
 }

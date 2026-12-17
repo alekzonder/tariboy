@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"context"
+	"database/sql"
 	"os"
 	"path/filepath"
 	"testing"
@@ -73,5 +74,33 @@ func TestEmptyRegistry(t *testing.T) {
 	}
 	if _, err := r.Services.Call(t.Context(), "missing.sample.method", nil); err == nil {
 		t.Fatal("uninstalled provider reachable")
+	}
+}
+
+func TestOperationsRecovery(t *testing.T) {
+	opts := core.Options{BaseDir: t.TempDir(), RuntimeDir: t.TempDir(), ShimBin: "true", MailBin: "true"}
+	r, err := core.Open(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(opts.BaseDir, "core.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec("INSERT INTO operations(kind,title,initiator,executor,request_id,status,created) VALUES('build','','','','','running',1)"); err != nil {
+		t.Fatal(err)
+	}
+	r, err = core.Open(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	op, err := r.Operations.Get(t.Context(), 1)
+	if err != nil || op.Status != "interrupted" {
+		t.Fatal(op, err)
 	}
 }

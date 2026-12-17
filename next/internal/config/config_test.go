@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func isolated(t *testing.T) string {
@@ -183,6 +184,29 @@ func TestLogSettings(t *testing.T) {
 		}
 		if _, err := Load([]string{"--config", file}); (err == nil) != tc.valid {
 			t.Error(tc.settings, err)
+		}
+	}
+}
+
+func TestOperationRetention(t *testing.T) {
+	file := filepath.Join(isolated(t), "config.yaml")
+	load := func(settings string) (Config, error) {
+		if err := os.WriteFile(file, []byte("operations: {retention: {"+settings+"}}"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return Load([]string{"--config", file})
+	}
+	c, err := load("history_days: 2, logs_days: 1, logs_max_size: 1GB, operation_max_log_size: 5KB")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := c.Operations.Policy()
+	if err != nil || p.HistoryAge != 48*time.Hour || p.LogsAge != 24*time.Hour || p.MaxBytes != 1e9 || p.OperationBytes != 5000 {
+		t.Fatal(p, err)
+	}
+	for _, s := range []string{"history_days: -1", "logs_days: 1000000", "logs_max_size: 0", "operation_max_log_size: 3GBB"} {
+		if _, err := load(s); err == nil {
+			t.Error(s)
 		}
 	}
 }

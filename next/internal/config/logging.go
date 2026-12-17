@@ -42,17 +42,26 @@ func (l Logging) Options() (logkit.Options, error) {
 		return logkit.Options{}, errors.New("invalid logging rotation limits")
 	}
 	opts := logkit.Options{Component: "daemon", MaxFiles: r.MaxFiles, MaxAge: time.Duration(r.MaxAgeDays) * day}
-	if r.MaxSize != "" {
-		raw := strings.ToUpper(r.MaxSize)
-		digits := strings.TrimRight(raw, "BKMG")
-		factor := map[string]int64{"": 1, "B": 1, "KB": 1000, "MB": 1_000_000, "GB": 1_000_000_000}[raw[len(digits):]]
-		size, err := strconv.ParseInt(digits, 10, 64)
-		if err != nil || factor == 0 || size <= 0 || size > math.MaxInt64/factor {
-			return logkit.Options{}, errors.New("invalid logging.rotation.max_size, expected bytes, KB, MB or GB")
-		}
-		opts.MaxSize = size * factor
+	size, err := byteSize(r.MaxSize, "logging.rotation.max_size")
+	if err != nil {
+		return logkit.Options{}, err
 	}
+	opts.MaxSize = size
 	level, err := LogLevel(l.Level)
 	opts.Level = level
 	return opts, err
+}
+
+func byteSize(value, field string) (int64, error) {
+	if value == "" {
+		return 0, nil
+	}
+	raw := strings.ToUpper(value)
+	digits := strings.TrimRight(raw, "BKMG")
+	factor := map[string]int64{"": 1, "B": 1, "KB": 1000, "MB": 1_000_000, "GB": 1_000_000_000}[raw[len(digits):]]
+	size, err := strconv.ParseInt(digits, 10, 64)
+	if err != nil || factor == 0 || size <= 0 || size > math.MaxInt64/factor {
+		return 0, errors.New("invalid " + field + ", expected bytes, KB, MB or GB")
+	}
+	return size * factor, nil
 }
