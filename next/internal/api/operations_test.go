@@ -1,0 +1,182 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/alekzonder/tariboy/next/core"
+	"github.com/alekzonder/tariboy/next/libs/logkit"
+	op "github.com/alekzonder/tariboy/next/libs/operationkit"
+	"github.com/alekzonder/tariboy/next/libs/rpckit"
+)
+
+func TestOperationRPC(t *testing.T) {
+	r, err := core.Open(core.Options{BaseDir: t.TempDir(), RuntimeDir: t.TempDir(), ShimBin: "true", MailBin: "true", Environment: []string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	store := r.Operations
+	m := op.NewManager(store)
+	defer m.Shutdown(context.Background())
+	a, err := NewWithLogger(r, Identity{}, nil, slog.Default(), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(logkit.WithIDs(t.Context(), "req99", 0), 5*time.Second)
+	defer cancel()
+	var started operationID
+	for _, req := range []string{
+		`{"method":"core.agent.start","params":{"name":"bob"}}`,
+		`{"method":"core.image.build","params":{"name":"basic","source":"relative"}}`,
+		`{"method":"core.image.build","params":{"name":"basic","source":"/","extra":true}}`,
+	} {
+		var rpc *rpckit.Error
+		if err := a.Registry.Call(ctx, "daemon.operation.start", json.RawMessage(req), &started); !errors.As(err, &rpc) || rpc.Code != -32602 {
+			t.Fatalf("%s: %v", req, err)
+		}
+	}
+	if rows, err := store.List(ctx, 0, 10); err != nil || len(rows) != 0 {
+		t.Fatal(rows, err)
+	}
+	ch, stop := m.Subscribe()
+	defer stop()
+	request := map[string]any{"method": "core.image.build", "params": map[string]string{"source": t.TempDir(), "name": "basic"}}
+	if err := a.Registry.Call(ctx, "daemon.operation.start", request, &started); err != nil {
+		t.Fatal(err)
+	}
+	id := map[string]int64{"id": started.ID}
+	var status op.Operation
+	for {
+		if err := a.Registry.Call(ctx, "daemon.operation.inspect", id, &status); err != nil {
+			t.Fatal(err)
+		}
+		if !status.Finished.IsZero() {
+			break
+		}
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+	}
+	if status.Status != "failed" || status.RequestID != "req99" || !strings.Contains(string(status.Diagnostic), "image.manifest_not_found") {
+		t.Fatalf("%+v %s", status, status.Diagnostic)
+	}
+	var logs []op.Event
+	if err := a.Registry.Call(ctx, "daemon.operation.logs", id, &logs); err != nil || len(logs) == 0 || logs[len(logs)-1].Seq != status.Seq {
+		t.Fatal(logs, err)
+	}
+}
+
+func TestOperationApproval(t *testing.T) {
+	r, err := core.Open(core.Options{BaseDir: t.TempDir(), RuntimeDir: t.TempDir(), ShimBin: "true", MailBin: "true", Environment: []string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	manager := op.NewManager(r.Operations)
+	defer manager.Shutdown(context.Background())
+	a, err := NewWithLogger(r, Identity{}, nil, slog.Default(), manager)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	program := filepath.Join(dir, "run")
+	if err := os.WriteFile(program, []byte("original"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "module.json"), []byte(`{"name":"sample","version":"1","protocol":1,"binary":"run","permissions":{}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var approved approval
+	if err := a.Registry.Call(t.Context(), "daemon.operation.preview", preview{dir}, &approved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(program, []byte("replacement"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	params, _ := json.Marshal(install{dir, &approved.Permissions})
+	var rpc *rpckit.Error
+	err = a.Registry.Call(t.Context(), "daemon.operation.start", startOperation{"core.module.install", params, approved.Digest}, nil)
+	if !errors.As(err, &rpc) || !strings.Contains(string(rpc.Data), "module.package_changed") {
+		t.Fatal(err)
+	}
+	if rows, err := r.Operations.List(t.Context(), 0, 1); err != nil || len(rows) != 0 {
+		t.Fatal(rows, err)
+	}
+}
+
+func TestRetentionAge(t *testing.T) {
+	for _, s := range []string{"0d", "-1h", "1", "1.2d", "999999999d"} {
+		if _, err := parseAge(s); err == nil {
+			t.Fatal(s)
+		}
+	}
+	for _, s := range []string{"7d", "168h"} {
+		if d, err := parseAge(s); err != nil || d != 7*24*time.Hour {
+			t.Fatal(s, err)
+		}
+	}
+}
+
+func TestRedactInstallation(t *testing.T) {
+	r, err := core.Open(core.Options{BaseDir: t.TempDir(), RuntimeDir: t.TempDir(), ShimBin: "true", MailBin: "true", Environment: []string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if err := r.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	manager := op.NewManager(r.Operations)
+	defer manager.Shutdown(context.Background())
+	a, err := NewWithLogger(r, Identity{}, nil, slog.Default(), manager)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "run"), []byte("original"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "module.json"), []byte(`{"name":"sk-abcdefghijklm","version":"sk-abcdefghijklm","protocol":1,"binary":"run","permissions":{}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var approved approval
+	if err := a.Registry.Call(t.Context(), "daemon.operation.preview", preview{dir}, &approved); err != nil {
+		t.Fatal(err)
+	}
+	params, _ := json.Marshal(install{dir, &approved.Permissions})
+	var started operationID
+	if err := a.Registry.Call(t.Context(), "daemon.operation.start", startOperation{"core.module.install", params, approved.Digest}, &started); err != nil {
+		t.Fatal(err)
+	}
+	updates, stop := manager.Subscribe()
+	defer stop()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	for {
+		row, err := r.Operations.Get(ctx, started.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !row.Finished.IsZero() {
+			if row.Status != "succeeded" || strings.Contains(string(row.Result), "abcdefghijklm") {
+				t.Fatal(row.Status, string(row.Result))
+			}
+			break
+		}
+		select {
+		case <-updates:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+	}
+}

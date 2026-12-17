@@ -30,6 +30,7 @@ tariboy image build --source . -n basic -t trial
 | mail | send, reply, list, read |
 | module | preview, install, list, inspect, enable, disable, restart, logs, uninstall |
 | daemon usage | Query enabled proxy accounting |
+| operation | list, inspect, logs, follow, cancel, cleanup |
 
 ## Server releases
 
@@ -55,3 +56,33 @@ state before retrying.
 Page through agent and iteration lists with `--after` set to the last name
 or iteration ID until the next page is empty. Each watch tracks one page.
 See [mail](mail.md) and [operator control](../binaries/operator-cli.mdx).
+
+## Background operations
+
+Image builds and module installation and removal run on the daemon.
+The CLI normally prints progress on stderr and the result on stdout.
+Use `-v` for details or `--debug` for diagnostic events. In JSON mode
+a single command prints the final result or a structured error. Use
+`--detach` to receive an operation ID as soon as the daemon accepts work.
+
+```sh
+tariboy image build ./developer -n developer --detach
+tariboy operation list
+tariboy operation inspect 42
+tariboy operation logs 42 --debug
+tariboy operation follow 42
+tariboy operation cancel 42
+tariboy operation cleanup --older-than 7d --dry-run
+```
+
+Replace 42 with the returned ID. Follow observes the existing operation.
+Ctrl+C and closing the terminal stop observation. To stop the work, use
+cancel. Cancellation is cooperative. A published result can still succeed.
+Check inspect and the published state before retrying after a disconnect or
+an interrupted operation. The daemon never replays these commands on restart.
+
+Use `tariboy daemon logs --operation 42` to correlate system records. Journal
+events can expire before history. A gap marks missing entries. Inspect
+reports journal problems. Cleanup applies history and log retention to
+completed work. The age override changes only the log cutoff for this run.
+Remove `--dry-run` to actually remove eligible records and logs.

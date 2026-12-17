@@ -14,8 +14,10 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/aiproxy"
 	"github.com/alekzonder/tariboy/next/libs/commandkit"
 	"github.com/alekzonder/tariboy/next/libs/diagnostickit"
+	"github.com/alekzonder/tariboy/next/libs/imagekit/imgstore"
 	"github.com/alekzonder/tariboy/next/libs/logkit"
 	"github.com/alekzonder/tariboy/next/libs/mailkit"
+	op "github.com/alekzonder/tariboy/next/libs/operationkit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
@@ -52,9 +54,9 @@ type usageParams struct {
 
 // New also accepts a nil runtime for offline schema and command generation.
 func New(r *core.Runtime, identity Identity, proxy *aiproxy.Proxy) (*API, error) {
-	return NewWithLogger(r, identity, proxy, slog.Default())
+	return NewWithLogger(r, identity, proxy, slog.Default(), nil)
 }
-func NewWithLogger(r *core.Runtime, identity Identity, proxy *aiproxy.Proxy, logger *slog.Logger) (*API, error) {
+func NewWithLogger(r *core.Runtime, identity Identity, proxy *aiproxy.Proxy, logger *slog.Logger, manager *op.Manager) (*API, error) {
 	a := &API{Registry: new(rpckit.Registry), logger: logger}
 	if r != nil && r.Services != nil {
 		a.Registry.SetFallback(func(ctx context.Context, name string, in json.RawMessage) (any, error) {
@@ -65,7 +67,7 @@ func NewWithLogger(r *core.Runtime, identity Identity, proxy *aiproxy.Proxy, log
 		})
 	}
 	err := errors.Join(
-		agents(a, r), iterations(a, r), images(a, r), mail(a, r), modules(a, r),
+		agents(a, r), iterations(a, r), images(a, r), mail(a, r), modules(a, r), operations(a, r, manager),
 		rpckit.Register(a.Registry, "daemon.status", func(context.Context, struct{}) (Identity, error) { return identity, nil }),
 		rpckit.Register(a.Registry, "daemon.discover", func(ctx context.Context, _ struct{}) (Catalog, error) { return a.discover(ctx, r) }),
 		bind(a, "daemon.usage", "Show model usage and cost", "", "", func(ctx context.Context, p usageParams) (aiproxy.Usage, error) {
@@ -82,7 +84,7 @@ func NewWithLogger(r *core.Runtime, identity Identity, proxy *aiproxy.Proxy, log
 }
 
 func bind[P, R any](a *API, method, summary, args, watch string, fn func(context.Context, P) (R, error)) error {
-	cmd := Command{Method: method, Path: strings.Split(strings.TrimPrefix(method, "core."), "."), Summary: summary, Args: strings.Fields(args), Watch: strings.Fields(watch)}
+	cmd := Command{Method: method, Path: strings.Split(strings.TrimPrefix(strings.Replace(method, "daemon.operation.", "operation.", 1), "core."), "."), Summary: summary, Args: strings.Fields(args), Watch: strings.Fields(watch)}
 	c, err := define[P](strings.Join(cmd.Path, "."), summary, args, watch)
 	if err != nil {
 		return err
@@ -108,19 +110,35 @@ func (a *API) publicError(ctx context.Context, method string, err error) error {
 	if e, ok := errors.AsType[*rpckit.Error](err); ok {
 		return e
 	}
+	findings := publicFindings(method, err)
+	a.logger.ErrorContext(ctx, method+": "+findings[0].Message, "component", "rpc", "code", findings[0].Code)
+	id, _ := logkit.IDs(ctx)
+	return &rpckit.Error{Code: -32000, Message: findings[0].Message, Data: diagnosticData(findings, id)}
+}
+
+func publicFindings(method string, err error) []diagnostickit.Diagnostic {
 	findings := diagnostickit.Public(err)
 	if len(findings) == 0 {
 		findings = []diagnostickit.Diagnostic{fallback(method, err)}
 	}
-	a.logger.ErrorContext(ctx, method+": "+findings[0].Message, "component", "rpc", "code", findings[0].Code)
-	id, _ := logkit.IDs(ctx)
-	data, _ := json.Marshal(map[string]any{"error": findings[0], "diagnostics": findings[1:], "request_id": id})
-	return &rpckit.Error{Code: -32000, Message: findings[0].Message, Data: data}
+	return findings
+}
+
+func diagnosticData(findings []diagnostickit.Diagnostic, id string) json.RawMessage {
+	for {
+		data, _ := json.Marshal(map[string]any{"error": findings[0], "diagnostics": findings[1:], "request_id": id})
+		if len(data) <= 64<<10 || len(findings) == 1 {
+			return data
+		}
+		findings = findings[:len(findings)-1]
+	}
 }
 
 func fallback(method string, err error) diagnostickit.Diagnostic {
 	message := ""
 	switch {
+	case errors.Is(err, imgstore.ErrNotFound):
+		return *diagnostickit.New("image.not_found", "Image not found").WithHint("Check tariboy image list for available references.")
 	case errors.Is(err, sql.ErrNoRows):
 		message = method + ": not found"
 	case errors.Is(err, mailkit.ErrClosed):
@@ -150,7 +168,7 @@ func fallback(method string, err error) diagnostickit.Diagnostic {
 }
 
 func (a *API) discover(ctx context.Context, r *core.Runtime) (Catalog, error) {
-	public := map[string]bool{"daemon.status": true, "daemon.discover": true, "daemon.watch": true, "daemon.unwatch": true}
+	public := map[string]bool{"daemon.operation.start": true, "daemon.operation.preview": true, "daemon.status": true, "daemon.discover": true, "daemon.watch": true, "daemon.unwatch": true}
 	for _, cmd := range a.Commands {
 		public[cmd.Method] = true
 	}

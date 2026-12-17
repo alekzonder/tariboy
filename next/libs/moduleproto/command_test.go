@@ -17,7 +17,7 @@ func TestCommandContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, pair := range [][2]string{{"sample.count", "fake.count"}, {"operation", "local"}, {"operation", "request"}, {"Scanning words", `bad\u001b[0m`}, {"integer", "string"}, {`"count":"integer"`, `"token":"integer"`}} {
+	for _, pair := range [][2]string{{"sample.count", "fake.count"}, {"operation", "local"}, {"operation", "request"}, {"Scanning words", `bad\u001b[0m`}, {"integer", "string"}, {`"count":"integer"`, `"token":"integer"`}, {`"count":"integer"`, `"sk-abcdefghijklm":"integer"`}} {
 		if _, err := Decode(strings.NewReader(strings.Replace(document, pair[0], pair[1], 1)), available); err == nil {
 			t.Errorf("accepted %q", pair)
 		}
