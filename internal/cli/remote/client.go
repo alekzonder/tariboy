@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alekzonder/tariboy/libs/rpckit"
 	"github.com/alekzonder/tariboy/internal/config"
+	"github.com/alekzonder/tariboy/libs/rpckit"
 )
 
 // Client shares transport and credentials with the terminal upgrade.

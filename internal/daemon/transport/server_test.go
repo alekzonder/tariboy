@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/core"
-	"github.com/alekzonder/tariboy/libs/rpckit"
 	"github.com/alekzonder/tariboy/internal/config"
+	"github.com/alekzonder/tariboy/libs/rpckit"
 	"github.com/coder/websocket"
 )
 

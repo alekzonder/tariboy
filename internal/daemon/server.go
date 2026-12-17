@@ -13,11 +13,11 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/core"
-	"github.com/alekzonder/tariboy/libs/aiproxy"
-	"github.com/alekzonder/tariboy/libs/rpckit"
 	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/config"
 	"github.com/alekzonder/tariboy/internal/daemon/transport"
+	"github.com/alekzonder/tariboy/libs/aiproxy"
+	"github.com/alekzonder/tariboy/libs/rpckit"
 )
 
 type instance struct {
