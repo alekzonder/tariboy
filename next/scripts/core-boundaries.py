@@ -7,7 +7,7 @@ import sys
 
 REPO = "github.com/alekzonder/tariboy"
 PROJECT = REPO + "/next"
-LIBS = ("libs/commandkit", "libs/diagnostickit", "libs/imagekit", "libs/mailkit", "libs/rpckit", "libs/moduleproto")
+LIBS = ("libs/operationkit", "libs/commandkit", "libs/diagnostickit", "libs/imagekit", "libs/mailkit", "libs/rpckit", "libs/moduleproto")
 ECHO = "examples/modules/echo"
 ALLOWED = {
     "core": LIBS,

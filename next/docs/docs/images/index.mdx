@@ -27,3 +27,13 @@ image capability and the agent's matching grant.
 For local builds targeting both programs use a shared schema 2 source.
 Schema 3 conditional entries can produce different digests because the
 standalone build skips runtime-only content.
+
+The CLI resolves the source path before submission. The daemon reads the
+directory when the job starts. Keep it available and unchanged until
+completion, including when using `--detach`. See [operation history](../reference/commands.md#background-operations).
+
+For a missing prompt, check the field in the diagnostic against the source
+manifest. For example, `prompts[0].file` is the first prompt file. Create
+the missing file or correct the relative path. Private filenames can be
+omitted. A missing manifest instead requires selecting the directory
+containing `Tariboyfile.yaml`.

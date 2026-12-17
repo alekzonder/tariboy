@@ -18,7 +18,7 @@ type OperationSchema struct {
 	Result map[string]string `json:"result"`
 }
 
-var privateKey = regexp.MustCompile(`(?i)secret|token|key|password|credential|authorization`)
+var privateKey = regexp.MustCompile(`(?i)secret|token|key|password|credential|authorization|sk-[a-z0-9_-]{10,}`)
 
 func (b Binding) validateCommand(owner string, tool bool) error {
 	c := b.Command

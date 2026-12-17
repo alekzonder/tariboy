@@ -36,6 +36,7 @@ require (
 	github.com/alekzonder/tariboy/next/libs/commandkit v0.0.0-20261217102703-7802524e0829
 	github.com/alekzonder/tariboy/next/libs/diagnostickit v0.0.0-20261217102703-7802524e0829
 	github.com/alekzonder/tariboy/next/libs/logkit v0.0.0-20261217102703-7802524e0829
+	github.com/alekzonder/tariboy/next/libs/operationkit v0.0.0-20261217102703-7802524e0829
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.1.2 // indirect
 	github.com/coder/websocket v1.8.15
@@ -57,3 +58,5 @@ replace github.com/alekzonder/tariboy/next/libs/commandkit => ./libs/commandkit
 replace github.com/alekzonder/tariboy/next/libs/diagnostickit => ./libs/diagnostickit
 
 replace github.com/alekzonder/tariboy/next/libs/logkit => ./libs/logkit
+
+replace github.com/alekzonder/tariboy/next/libs/operationkit => ./libs/operationkit

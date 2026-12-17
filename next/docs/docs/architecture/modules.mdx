@@ -29,3 +29,17 @@ See `libs/moduleproto/README.md` for manifest and handshake examples,
 [events](messaging.mdx) for acknowledgment and [Echo](../modules/index.mdx)
 for an installation exercise. Install only trusted code. API permissions
 do not sandbox the process.
+
+## Background commands
+
+An operation binding declares a typed command, stage identifiers with
+public labels and a public result schema. Register the operation handler
+before connecting. The host checks the launch, operation ID and stage
+before recording progress. Only declared integer and boolean result
+fields enter history. A lost provider or invalid result can leave side
+effects. Inspect the provider state before retrying.
+
+The operator CLI binds installation approval to the previewed package
+digest and exact permissions. The host rechecks the staged copy before
+installation. If the package changes, preview it again. Removal targets
+the installation selected at submission, including when purging data.

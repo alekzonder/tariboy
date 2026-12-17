@@ -40,3 +40,21 @@ A watch refreshes its requested page. Mail watches include module purges
 because purging a mailbox closes pending requests and retires its address.
 They also refresh on iteration starts because claiming queued letters
 marks them read in the sender’s mailbox.
+
+## Authorized operation methods
+
+Only the operator registry exposes `daemon.operation.*`. Send an absolute
+path to `daemon.operation.preview` to obtain permissions and a digest.
+Submit `{"method":"core.image.build","params":{"source":"/src","name":"basic"}}`
+to `daemon.operation.start`. Install also requires the preview digest at
+the top level and exact approved permissions inside params. A successful
+submission returns `operation_id`. Direct service calls remain synchronous.
+
+Use list with before and limit, inspect with id, logs with id, after and
+limit, cancel with id, or cleanup with dry_run and older_than. Watch inspect
+through daemon.watch. On each snapshot fetch logs after the last delivered
+sequence until caught up, including the terminal tail. Notifications can
+coalesce. After a lost connection, resume observing by ID. Never retry
+start automatically. A crash marks unfinished rows interrupted on reopen.
+The database and log files hold only public projections. Use module inspect
+for the full installed manifest.

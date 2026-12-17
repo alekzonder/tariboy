@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/next/libs/diagnostickit"
+	"github.com/alekzonder/tariboy/next/libs/imagekit/imgstore"
 	"github.com/alekzonder/tariboy/next/libs/logkit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
@@ -88,5 +89,16 @@ func TestLogErrorCode(t *testing.T) {
 		if strings.Contains(s, "private-cause-123") || !strings.Contains(s, "core.image.list") || !strings.Contains(s, "internal_error") || !strings.Contains(s, "req99") {
 			t.Fatal(s)
 		}
+	}
+}
+
+func TestMissingImageDiagnostic(t *testing.T) {
+	a, err := New(nil, Identity{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rpc *rpckit.Error
+	if !errors.As(a.publicError(t.Context(), "core.image.inspect", imgstore.ErrNotFound), &rpc) || !strings.Contains(string(rpc.Data), "image.not_found") {
+		t.Fatal(rpc)
 	}
 }

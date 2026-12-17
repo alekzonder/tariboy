@@ -2,6 +2,7 @@
 # Build the minimal distribution first. Run only the programs just built.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+scripts=$PWD/scripts
 tmp=$(mktemp -d /tmp/tb-e2e.XXXXXXXX)
 trap 'rm -rf "$tmp"' EXIT
 export GOWORK=off
@@ -127,6 +128,14 @@ def launch(daemon):
     diagnostic = json.loads(bad.stderr)
     assert diagnostic["error"]["code"] == "image.prompt_not_found", diagnostic
     assert diagnostic["error"]["field"] == "prompts[0].file" and diagnostic["request_id"], diagnostic
+    job = str(diagnostic["operation_id"])
+    stored = call("operation", "inspect", job)
+    assert stored["diagnostic"]["error"] == diagnostic["error"], stored
+    assert stored["request_id"] == diagnostic["request_id"]
+    assert b"private-123" not in run("operation", "logs", job, "--debug").stdout
+    assert b"private-123" not in run("daemon", "logs").stdout
+    for path in base.glob("core.db*"):
+        assert b"private-123" not in path.read_bytes(), path
     call("image", "build", root / "image", "--name", "sample")
     with stream("--json", "--watch", "agent", "list") as watch:
         assert json.loads(line(watch)) == []
@@ -208,3 +217,4 @@ finally:
 assert call("daemon", "status")["status"] == "stopped"
 print("isolated distribution, watch, restarts, terminal, mail and Echo passed")
 PY
+python3 -I "$scripts/operations-test.py"

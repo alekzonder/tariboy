@@ -8,6 +8,10 @@ import (
 
 func define[P any](path, summary, args, watch string) (ck.Command, error) {
 	opts := []ck.Option{ck.Summary(summary)}
+	switch path {
+	case "image.build", "module.install", "module.uninstall":
+		opts = append(opts, ck.Background())
+	}
 	if watch != "" {
 		opts = append(opts, ck.Watchable())
 	}
@@ -36,6 +40,9 @@ func argument(path, key string) (string, string) {
 		}
 		return "Agent name", "worker"
 	case "id":
+		if strings.HasPrefix(path, "operation.") {
+			return "Operation ID from operation list", "42"
+		}
 		if strings.HasPrefix(path, "mail.") {
 			return "Letter ID", "42"
 		}
@@ -62,6 +69,16 @@ func argument(path, key string) (string, string) {
 
 func details(path string) (desc, suffix, related string, flags []ck.Option) {
 	switch path {
+	case "operation.list":
+		return "Read newest operations first. Request older records with --before.", " --limit 10", "operation.inspect", []ck.Option{ck.Flag("before").Help("Return IDs below this ID"), ck.Flag("limit").Help("Maximum records per page, up to 256")}
+	case "operation.logs":
+		return "Read retained events in sequence order. Use --debug for diagnostic events.", " --debug", "operation.follow", []ck.Option{ck.Flag("after").Help("Read events after this sequence number"), ck.Flag("limit").Help("Maximum records per page, up to 256")}
+	case "operation.inspect":
+		return "Read the current stage, status, last event sequence and any result or diagnostic.", "", "operation.follow", nil
+	case "operation.cancel":
+		return "Request a cooperative stop. A result already published remains successful.", "", "operation.inspect", nil
+	case "operation.cleanup":
+		return "Expire completed logs and history according to retention settings. Active operations are protected.", " --dry-run --older-than 7d", "operation.list", []ck.Option{ck.Flag("dry_run").Help("Estimate space to free without deleting anything"), ck.Flag("older_than").Help("Override log age with a positive duration such as 7d or 24h")}
 	case "agent.create", "agent.update":
 		return "Supply the full configuration. Use agent assign to change only the image.", " --image basic --harness stub", "agent.assign", []ck.Option{
 			ck.Flag("image").Required().Help("Image reference to pin"),
@@ -75,7 +92,7 @@ func details(path string) (desc, suffix, related string, flags []ck.Option) {
 			ck.Flag("timeout_seconds").Help("Iteration time limit in seconds"),
 			ck.Flag("capabilities").Name("capability").Help("Grant a capability, repeat for more")}
 	case "image.build":
-		return "Resolve the manifest, prompts and skills and publish an immutable image.", " --name basic -t latest", "image.inspect", []ck.Option{
+		return "Read the source when execution starts and publish an immutable image. With --detach keep the directory available and unchanged until completion.", " --name basic -t latest", "image.inspect", []ck.Option{
 			ck.Flag("name").Required().Short("n").Help("Name of the resulting image"),
 			ck.Flag("tags").Name("tag").Short("t").Help("Image tag, repeat for more")}
 	case "agent.list", "iteration.list":

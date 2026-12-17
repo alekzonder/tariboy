@@ -40,3 +40,9 @@ Uninstall retains data by default. Only use `--purge` to remove it explicitly.
 For another example package put its Go main module and manifest under
 `examples/modules/NAME/` and use `make build-module NAME`. See the
 [module host](../architecture/modules.mdx) for permissions and supervision.
+
+While Echo runs, try `tariboy echo count --help` and
+`tariboy echo count --steps 5 --delay-ms 100 --detach`. Follow the returned
+ID with `tariboy operation follow ID`. The same service method returns its
+result directly through `tariboy rpc call echo.messages.count '{"steps":5}'`.
+Grant `echo.count` in the image and agent settings to use it as an agent tool.
