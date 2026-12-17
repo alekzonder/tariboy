@@ -84,7 +84,6 @@ if __name__ == "__main__":
         if root not in ("cmd", "internal") and not Path(root, "go.mod").is_file():
             sys.exit(f"{root}: missing go.mod")
         check_imports(root, (root, *deps))
-        if root not in ("cmd", "internal"):
-            check_imports(root, (root, *deps), "tmux")
+        check_imports(root, (root, *deps), "tmux")
         if root != ECHO:
             check_contracts(root)
