@@ -31,19 +31,34 @@ func iterationTurn(ctx context.Context, c SessionConfig, res *IterationResult) e
 	if err != nil {
 		return err
 	}
-	h, err := harnesskit.Open(ctx, c.Config)
-	if err != nil {
-		ln.Close()
-		return err
-	}
-	srv := sessionServer{h: h, target: c.SessionTarget, listener: ln, iteration: true}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	srv := sessionServer{target: c.SessionTarget, listener: ln, cancelIteration: cancel}
 	// A final notification can immediately follow a steering acknowledgment.
 	defer func() {
 		ln.Close()
 		srv.replies.Lock()
-		h.Close()
+		if srv.h != nil {
+			srv.h.Close()
+		}
 		srv.replies.Unlock()
 	}()
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go srv.handle(conn)
+		}
+	}()
+	h, err := harnesskit.Open(ctx, c.Config)
+	if err != nil {
+		return err
+	}
+	srv.replies.Lock()
+	srv.h = h
+	srv.replies.Unlock()
 	defer context.AfterFunc(ctx, func() { h.Close() })()
 	if c.Policy == "persistent" && h.Capabilities().Resume != harnesskit.Supported {
 		return harnesskit.ErrUnsupported
@@ -58,15 +73,10 @@ func iterationTurn(ctx context.Context, c SessionConfig, res *IterationResult) e
 		res.Delivery = "unsent"
 		return err
 	}
-	go func() {
-		for {
-			conn, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			go srv.handle(conn)
-		}
-	}()
+	if err = ctx.Err(); err != nil {
+		res.Delivery = "unsent"
+		return err
+	}
 	res.Delivery, res.TerminationReason = "unknown", "delivery uncertain"
 	err = h.Send(c.Prompt)
 	if err != nil {

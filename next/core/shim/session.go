@@ -128,15 +128,15 @@ func runSession(ctx context.Context, c SessionConfig) error {
 }
 
 type sessionServer struct {
-	h         *harnesskit.Session
-	target    SessionTarget
-	listener  net.Listener
-	mu        sync.Mutex
-	iteration bool
-	replies   sync.RWMutex
-	stopping  bool
-	cancelID  atomic.Value
-	log       sessionLog
+	h               *harnesskit.Session
+	target          SessionTarget
+	listener        net.Listener
+	mu              sync.Mutex
+	cancelIteration context.CancelFunc
+	replies         sync.RWMutex
+	stopping        bool
+	cancelID        atomic.Value
+	log             sessionLog
 }
 
 func serveSession(ctx context.Context, c SessionConfig, result *SessionReply) error {
@@ -212,7 +212,7 @@ func (s *sessionServer) handle(c net.Conn) {
 	if json.NewDecoder(io.LimitReader(c, sessionFrame)).Decode(&q) != nil || q.Owner != s.target.Owner || q.Run != s.target.Run {
 		return
 	}
-	if s.iteration {
+	if s.cancelIteration != nil {
 		s.replies.RLock()
 		defer s.replies.RUnlock()
 	}
@@ -231,36 +231,26 @@ func (s *sessionServer) handle(c net.Conn) {
 
 func (s *sessionServer) dispatch(q SessionRequest, r *SessionReply) error {
 	h := s.h
-	if q.Method == "status" || q.Method == "watch" {
-		st := h.Snapshot()
-		caps := h.Capabilities()
-		r.Snapshot = st
-		r.SessionID, r.Resume, r.History = h.ID(), caps.Resume, caps.History
-		r.State = "ready"
-		if st.RequestID != "" {
-			r.State = "generating"
-			if len(st.Permissions) > 0 {
-				r.State = "permission"
-			}
-			if st.RequestID == s.cancelID.Load() {
-				r.State = "cancelling"
-			}
-		}
-		s.log.read(q, r)
+	if s.cancelIteration != nil && q.Method == "cancel" {
+		s.cancelIteration()
 		return nil
 	}
-	if s.iteration {
-		switch q.Method {
-		case "cancel":
-			return h.Close()
-		case "steer":
+	if h == nil {
+		return harnesskit.ErrBusy
+	}
+	if q.Method == "status" || q.Method == "watch" {
+		s.status(q, r)
+		return nil
+	}
+	if s.cancelIteration != nil {
+		if q.Method == "steer" {
 			return h.Steer(h.Snapshot().RequestID, q.Text)
-		case "history":
-			if h.Capabilities().Harness != "codex" {
-				return harnesskit.ErrBusy
-			}
-		default:
+		}
+		if q.Method != "history" {
 			return harnesskit.ErrUnsupported
+		}
+		if h.Capabilities().Harness != "codex" {
+			return harnesskit.ErrBusy
 		}
 	}
 	if !s.mu.TryLock() {
@@ -320,4 +310,23 @@ func listenSession(socket string) (net.Listener, error) {
 		return nil, err
 	}
 	return ln, nil
+}
+
+func (s *sessionServer) status(q SessionRequest, r *SessionReply) {
+	h := s.h
+	st := h.Snapshot()
+	caps := h.Capabilities()
+	r.Snapshot = st
+	r.SessionID, r.Resume, r.History = h.ID(), caps.Resume, caps.History
+	r.State = "ready"
+	if st.RequestID != "" {
+		r.State = "generating"
+		if len(st.Permissions) > 0 {
+			r.State = "permission"
+		}
+		if st.RequestID == s.cancelID.Load() {
+			r.State = "cancelling"
+		}
+	}
+	s.log.read(q, r)
 }

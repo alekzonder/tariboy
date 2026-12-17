@@ -65,3 +65,36 @@ func TestRunningConfigReservesRoomToStop(t *testing.T) {
 		t.Fatal("configuration cannot fit when running changes to false")
 	}
 }
+
+func TestLegacyInteractiveAgent(t *testing.T) {
+	db, err := storage.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s, err := Open(db.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.DB.Exec("INSERT INTO agents(name,config) VALUES('bob',?)", []byte(`{"name":"bob","harness":"stub","image":"demo","interactive":true,"running":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := s.Get(t.Context(), "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.List(t.Context())
+	if err != nil || len(list) != 1 {
+		t.Fatal(list, err)
+	}
+	page, err := s.ListPage(t.Context(), "")
+	if err != nil || len(page) != 1 {
+		t.Fatal(page, err)
+	}
+	for _, got := range []Agent{a, list[0], page[0]} {
+		if got.ExecutionMode != "tmux" || got.SessionPolicy != "fresh" || !got.Running {
+			t.Fatal(got)
+		}
+	}
+}

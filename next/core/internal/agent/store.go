@@ -28,6 +28,18 @@ type Config struct {
 	Capabilities    []string `json:"capabilities,omitempty"`
 }
 
+func (c *Config) SetDefaults() {
+	if c.ExecutionMode == "" {
+		c.ExecutionMode = "exec"
+		if c.Interactive {
+			c.ExecutionMode = "tmux"
+		}
+	}
+	if c.SessionPolicy == "" {
+		c.SessionPolicy = "fresh"
+	}
+}
+
 type Agent struct {
 	Config
 	SessionID     string `json:"session_id,omitempty"`
@@ -127,6 +139,7 @@ func Get(ctx context.Context, r reader, name string) (Agent, error) {
 		return a, err
 	}
 	err := json.Unmarshal(data, &a)
+	a.SetDefaults()
 	return a, err
 }
 
@@ -147,6 +160,7 @@ func (s *Store) List(ctx context.Context) ([]Agent, error) {
 		if err := json.Unmarshal(data, &a); err != nil {
 			return nil, err
 		}
+		a.SetDefaults()
 		list = append(list, a)
 	}
 	return list, rows.Err()
@@ -180,5 +194,9 @@ func Consume(ctx context.Context, tx *sql.Tx, name string, through int64) error 
 }
 
 func (s *Store) ListPage(ctx context.Context, after string) ([]Agent, error) {
-	return storage.JSONPage[Agent](s.db.QueryContext(ctx, "SELECT config FROM agents WHERE name>? AND config IS NOT NULL ORDER BY name", after))
+	page, err := storage.JSONPage[Agent](s.db.QueryContext(ctx, "SELECT config FROM agents WHERE name>? AND config IS NOT NULL ORDER BY name", after))
+	for i := range page {
+		page[i].SetDefaults()
+	}
+	return page, err
 }
