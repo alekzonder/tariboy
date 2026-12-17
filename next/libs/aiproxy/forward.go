@@ -51,6 +51,12 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "accounting unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	data, err := c.readRequest(w, r)
+	if err != nil {
+		c.Status = "rejected"
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
 	if agent != "" && (p.cfg.AgentBudget > 0 || p.cfg.IterationBudget > 0) {
 		if _, busy := p.busy.LoadOrStore(agent, true); busy {
 			http.Error(w, "budget busy", http.StatusTooManyRequests)
@@ -63,7 +69,7 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	req := p.upstream(w, r, path, &c)
+	req := p.upstream(r, path, data, c.Provider)
 	if req == nil {
 		c.Status = "rejected"
 		http.Error(w, "unsupported provider endpoint", http.StatusNotFound)
@@ -156,30 +162,34 @@ func (p *Proxy) forwardJSON(w http.ResponseWriter, resp *http.Response, c *Call)
 
 const maxResponse = 16 << 20
 
-func (p *Proxy) upstream(w http.ResponseWriter, r *http.Request, path string, c *Call) *http.Request {
-	var base, key string
-	switch path {
-	case "messages", "messages/count_tokens":
-		base, key = p.cfg.AnthropicURL, p.cfg.AnthropicKey
-	case "responses", "responses/compact", "chat/completions":
-		base, key = p.cfg.OpenAIURL, p.cfg.OpenAIKey
-	default:
-		return nil
-	}
-	if key == "" {
-		return nil
-	}
+func (c *Call) readRequest(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxResponse))
 	if c.Bodies {
 		c.Request = data
 	}
 	if err != nil {
 		c.Partial = true
-		return nil
+		return nil, err
 	}
 	var request struct{ Model string }
 	if json.Unmarshal(data, &request) == nil && len(request.Model) <= 256 && !strings.Contains(request.Model, "://") {
 		c.Model = request.Model
+	}
+	return data, nil
+}
+
+func (p *Proxy) upstream(r *http.Request, path string, data []byte, provider string) *http.Request {
+	var base, key string
+	switch provider {
+	case "anthropic":
+		base, key = p.cfg.AnthropicURL, p.cfg.AnthropicKey
+	case "openai":
+		base, key = p.cfg.OpenAIURL, p.cfg.OpenAIKey
+	default:
+		return nil
+	}
+	if key == "" {
+		return nil
 	}
 	var body io.Reader = bytes.NewReader(data)
 	if path == "chat/completions" {
@@ -193,7 +203,7 @@ func (p *Proxy) upstream(w http.ResponseWriter, r *http.Request, path string, c 
 		return nil
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if strings.HasPrefix(path, "messages") {
+	if provider == "anthropic" {
 		if r.URL.Query().Get("beta") == "true" {
 			req.URL.RawQuery = "beta=true"
 		}
