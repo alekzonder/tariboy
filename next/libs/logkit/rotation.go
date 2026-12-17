@@ -45,7 +45,22 @@ func validate(info os.FileInfo) error {
 	return nil
 }
 
-func openFile(dir *os.Root, name string, flags int) (*os.File, error) {
+// Hold a directory lock only while changing or selecting archive names.
+func lockDirectory(dir *os.Root, mode int) (*os.File, error) {
+	d, err := dir.Open(".")
+	if err != nil {
+		return nil, err
+	}
+	if err = syscall.Flock(int(d.Fd()), mode); err != nil {
+		d.Close()
+		return nil, err
+	}
+	return d, nil
+}
+
+var errRotated = errors.New("log rotated during open")
+
+func openFile(dir *os.Root, name string, flags int, expected os.FileInfo) (*os.File, error) {
 	before, err := dir.Lstat(name)
 	if errors.Is(err, os.ErrNotExist) && flags&os.O_CREATE != 0 {
 		flags |= os.O_EXCL
@@ -54,6 +69,9 @@ func openFile(dir *os.Root, name string, flags int) (*os.File, error) {
 	} else if err = validate(before); err != nil {
 		return nil, err
 	}
+	if expected != nil && !os.SameFile(before, expected) {
+		return nil, errRotated
+	}
 	f, err := dir.OpenFile(name, flags|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0600)
 	if err != nil {
 		return nil, err
@@ -61,8 +79,8 @@ func openFile(dir *os.Root, name string, flags int) (*os.File, error) {
 	info, err := f.Stat()
 	if err == nil {
 		err = validate(info)
-		if before != nil && !os.SameFile(info, before) {
-			err = errUnsafeLog
+		if err == nil && before != nil && !os.SameFile(info, before) {
+			err = errRotated
 		}
 	}
 	if err != nil {
@@ -99,10 +117,15 @@ func Open(path string, o Options) (*Log, error) {
 }
 
 func (l *Log) prepare() error {
+	lock, err := lockDirectory(l.dir, syscall.LOCK_EX)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
 	if err := l.archives(false); err != nil {
 		return err
 	}
-	f, err := openFile(l.dir, l.name, os.O_CREATE|os.O_APPEND|os.O_RDWR)
+	f, err := openFile(l.dir, l.name, os.O_CREATE|os.O_APPEND|os.O_RDWR, nil)
 	if err != nil {
 		return err
 	}
@@ -112,7 +135,7 @@ func (l *Log) prepare() error {
 		return err
 	}
 	if time.Since(info.ModTime()) > l.opts.MaxAge {
-		return f.Truncate(0)
+		return l.rotate(info)
 	}
 	// Separate a torn final record from the next successful append.
 	if info.Size() > 0 {
@@ -192,10 +215,11 @@ func (l *Log) rotate(info os.FileInfo) error {
 	if err != nil || !os.SameFile(current, info) || validate(current) != nil {
 		return errUnsafeLog
 	}
-	if err = l.archives(true); err != nil {
+	expired := time.Since(info.ModTime()) > l.opts.MaxAge
+	if err = l.archives(!expired); err != nil {
 		return err
 	}
-	if l.opts.MaxFiles == 1 || time.Since(info.ModTime()) > l.opts.MaxAge {
+	if l.opts.MaxFiles == 1 || expired {
 		err = l.dir.Remove(l.name)
 	} else {
 		err = l.dir.Rename(l.name, archive(l.name, 1))
@@ -206,7 +230,7 @@ func (l *Log) rotate(info os.FileInfo) error {
 	if err = l.file.Close(); err != nil {
 		return err
 	}
-	l.file, err = openFile(l.dir, l.name, os.O_CREATE|os.O_EXCL|os.O_WRONLY|os.O_APPEND)
+	l.file, err = openFile(l.dir, l.name, os.O_CREATE|os.O_EXCL|os.O_WRONLY|os.O_APPEND, nil)
 	return err
 }
 
@@ -221,7 +245,12 @@ func (l *Log) write(b []byte) error {
 	}
 	info, err := l.file.Stat()
 	if err == nil && info.Size() > 0 && (info.Size()+int64(len(b)) > l.opts.MaxSize || time.Since(info.ModTime()) > l.opts.MaxAge) {
-		err = l.rotate(info)
+		var lock *os.File
+		lock, err = lockDirectory(l.dir, syscall.LOCK_EX)
+		if err == nil {
+			defer lock.Close()
+			err = l.rotate(info)
+		}
 	}
 	if err == nil {
 		_, err = l.file.Write(b)

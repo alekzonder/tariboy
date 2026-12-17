@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"syscall"
 	"time"
 )
 
@@ -73,41 +74,54 @@ func (s *stream) drain(ctx context.Context, f Filter, emit func(Record) error) e
 }
 
 // resume locates the last open file in the rotated set before advancing.
-func (s *stream) resume(dir *os.Root, name string) (string, error) {
+func (s *stream) resume(dir *os.Root, name string) (*os.File, error) {
+	lock, err := lockDirectory(dir, syscall.LOCK_SH|syscall.LOCK_NB)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return nil, errRotated
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer lock.Close()
+	current, err := dir.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if err = validate(current); err != nil {
+		return nil, err
+	}
 	var previous os.FileInfo
 	if s.file != nil {
-		info, err := s.file.Stat()
+		previous, err = s.file.Stat()
 		if err != nil {
-			return "", err
+			return nil, err
 		}
-		previous = info
-		if cur, err := dir.Lstat(name); err == nil && os.SameFile(cur, previous) {
-			return "", validate(cur)
+		if os.SameFile(current, previous) {
+			return nil, nil
 		}
 	}
 	list, err := indices(dir, name)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	next := name
+	next := current
 	for _, i := range list {
-		path := archive(name, i)
-		info, err := dir.Lstat(path)
+		info, err := dir.Lstat(archive(name, i))
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		if err = validate(info); err != nil {
-			return "", err
+			return nil, err
 		}
 		if os.SameFile(info, previous) {
-			next = name
+			next = current
 			continue
 		}
-		if next == name {
-			next = path
+		if next == current {
+			next = info
 		}
 	}
-	return next, nil
+	return openFile(dir, next.Name(), os.O_RDONLY, next)
 }
 
 func (s *stream) poll(ctx context.Context, dir *os.Root, name string, f Filter, emit func(Record) error) error {
@@ -118,13 +132,17 @@ func (s *stream) poll(ctx context.Context, dir *os.Root, name string, f Filter, 
 			}
 		}
 		// The callback may have overlapped rotation. Locate the next file afresh.
-		next, err := s.resume(dir, name)
-		if err == nil && next == "" {
-			return nil
+		file, err := s.resume(dir, name)
+		if errors.Is(err, errRotated) {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(time.Millisecond):
+				continue
+			}
 		}
-		var file *os.File
-		if err == nil {
-			file, err = openFile(dir, next, os.O_RDONLY)
+		if err == nil && file == nil {
+			return nil
 		}
 		if f.Follow && errors.Is(err, os.ErrNotExist) {
 			return nil
@@ -133,6 +151,11 @@ func (s *stream) poll(ctx context.Context, dir *os.Root, name string, f Filter, 
 			return err
 		}
 		if s.file != nil {
+			// A writer may have appended between the first EOF and rotation.
+			if err = s.drain(ctx, f, emit); err != nil {
+				file.Close()
+				return err
+			}
 			s.file.Close()
 		}
 		*s = stream{file: file, input: bufio.NewReaderSize(file, 16384)}

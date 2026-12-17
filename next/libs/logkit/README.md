@@ -31,3 +31,9 @@ match exactly when specified. Tail selects the last matching records
 an error. Files rotated out of retention between polls can be lost. The
 reader skips malformed and oversized lines and waits for a newline before
 emitting a record.
+
+Use a local filesystem with advisory directory locks. Rotation takes an
+exclusive lock while changing filenames. Readers take a shared lock while
+selecting and opening each file, then release it before calling the consumer.
+Expired current files are replaced so followers resume from the beginning
+of the new file after a restart.
