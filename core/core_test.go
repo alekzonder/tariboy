@@ -58,3 +58,20 @@ func TestNoWriteOnUnknownStorage(t *testing.T) {
 		t.Fatal(files, err)
 	}
 }
+
+func TestEmptyRegistry(t *testing.T) {
+	r, err := core.Open(core.Options{BaseDir: t.TempDir(), RuntimeDir: t.TempDir(), ShimBin: "true", MailBin: "true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if err := r.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if mods, err := r.Modules.List(t.Context()); err != nil || len(mods) != 0 {
+		t.Fatal(mods, err)
+	}
+	if _, err := r.Services.Call(t.Context(), "missing.sample.method", nil); err == nil {
+		t.Fatal("uninstalled provider reachable")
+	}
+}

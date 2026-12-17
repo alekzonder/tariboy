@@ -3,9 +3,10 @@ module github.com/alekzonder/tariboy/core
 go 1.26.3
 
 require (
-	github.com/alekzonder/tariboy/libs/imagekit v0.0.0
-	github.com/alekzonder/tariboy/libs/mailkit v0.0.0
-	github.com/alekzonder/tariboy/libs/rpckit v0.0.0
+	github.com/alekzonder/tariboy/libs/imagekit v0.0.0-20261217041326-f82acdaafeed
+	github.com/alekzonder/tariboy/libs/mailkit v0.0.0-20261217041326-f82acdaafeed
+	github.com/alekzonder/tariboy/libs/moduleproto v0.0.0-20261217041326-f82acdaafeed
+	github.com/alekzonder/tariboy/libs/rpckit v0.0.0-20261217041326-f82acdaafeed
 	github.com/creack/pty v1.1.24
 	github.com/google/uuid v1.6.0
 	golang.org/x/sys v0.45.0
@@ -35,3 +36,5 @@ replace github.com/alekzonder/tariboy/libs/imagekit => ../libs/imagekit
 replace github.com/alekzonder/tariboy/libs/mailkit => ../libs/mailkit
 
 replace github.com/alekzonder/tariboy/libs/rpckit => ../libs/rpckit
+
+replace github.com/alekzonder/tariboy/libs/moduleproto => ../libs/moduleproto

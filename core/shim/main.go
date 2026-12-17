@@ -11,6 +11,9 @@ import (
 
 // Main is the entry point for a shim executable. Pass os.Args[1:].
 func Main(args []string) error {
+	if len(args) > 0 && args[0] == "tool" {
+		return tool(args[1:], os.Stdout)
+	}
 	if len(args) >= 6 && args[0] == TmuxSupervisorMode && args[3] == "--locked" && args[4] == "--" {
 		// A pane can be scheduled after its outer shim has died. Hold a shared
 		// lease before checking the socket, so no recovery can miss a late start.
