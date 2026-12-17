@@ -1,0 +1,200 @@
+package harnesskit
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"syscall"
+	"time"
+)
+
+type object = map[string]any
+
+const maxFrame = 16 << 20
+const timeout = 30 * time.Second
+
+type frame struct {
+	ID             json.RawMessage
+	Method         string
+	Params, Result object
+	Error          json.RawMessage
+}
+
+func (s *Session) start(c Config) error {
+	args := commands[c.Harness]
+	bin := args[0]
+	if c.Env != nil {
+		bin = ""
+		path := ""
+		for _, kv := range c.Env {
+			if len(kv) >= 5 && kv[:5] == "PATH=" {
+				path = kv[5:]
+			}
+		}
+		for _, dir := range filepath.SplitList(path) {
+			if !filepath.IsAbs(dir) {
+				continue
+			}
+			if path, err := exec.LookPath(filepath.Join(dir, args[0])); err == nil {
+				bin = path
+				break
+			}
+		}
+		if bin == "" {
+			return ErrUnsupported
+		}
+	}
+	cmd := exec.Command(bin, args[1:]...)
+	cmd.Dir = c.CWD
+	cmd.Env = c.environment()
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return ErrClosed
+	}
+	s.stdin = in
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		in.Close()
+		return ErrClosed
+	}
+	if cmd.Start() != nil {
+		return ErrClosed
+	}
+	s.stdout = out
+	s.pid = cmd.Process.Pid
+	go func() {
+		scan := bufio.NewScanner(out)
+		scan.Buffer(nil, maxFrame)
+		for scan.Scan() {
+			var f frame
+			if json.Unmarshal(scan.Bytes(), &f) != nil || !s.dispatch(f) {
+				break
+			}
+		}
+		s.stop()
+		cmd.Wait()
+		s.mu.Lock()
+		if s.turn != "" {
+			s.emit(Event{Kind: "error", Status: "disconnected"})
+		}
+		close(s.events)
+		s.mu.Unlock()
+		close(s.done)
+	}()
+	return nil
+}
+
+func (s *Session) stop() {
+	s.once.Do(func() {
+		close(s.closed)
+		syscall.Kill(-s.pid, syscall.SIGKILL)
+		s.stdin.Close()
+		s.stdout.Close()
+	})
+}
+
+func (s *Session) Close() error { s.stop(); <-s.done; return nil }
+
+// All writes and frame dispatch hold mu. A stuck child cannot hold it indefinitely.
+func (s *Session) write(m object) error {
+	m["jsonrpc"] = "2.0"
+	b, err := json.Marshal(m)
+	if err != nil || len(b) >= maxFrame {
+		return ErrInvalid
+	}
+	timer := time.AfterFunc(timeout, s.stop)
+	defer timer.Stop()
+	if _, err = s.stdin.Write(append(b, '\n')); err != nil {
+		s.stop()
+		return ErrClosed
+	}
+	return nil
+}
+
+func (s *Session) request(method string, p object, cb func(frame)) error {
+	s.serial++
+	id := strconv.Itoa(s.serial)
+	s.pending[id] = cb
+	err := s.write(object{"id": s.serial, "method": method, "params": p})
+	if err != nil {
+		delete(s.pending, id)
+	}
+	return err
+}
+
+func (s *Session) call(ctx context.Context, method string, p object) (object, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	reply := make(chan frame, 1)
+	s.mu.Lock()
+	err := s.request(method, p, func(f frame) {
+		if method == "turn/start" && f.Result != nil {
+			s.turn = str(child(f.Result, "turn"), "id")
+		}
+		reply <- f
+	})
+	s.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	select {
+	case <-ctx.Done():
+		// Cancelling read-only pagination must not interrupt a concurrent turn.
+		if method != "thread/items/list" {
+			s.stop()
+		}
+		return nil, ctx.Err()
+	case <-s.closed:
+		return nil, ErrClosed
+	case f := <-reply:
+		if len(f.Error) > 0 {
+			return nil, ErrRejected
+		}
+		return f.Result, nil
+	}
+}
+
+func (s *Session) dispatch(f frame) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if f.Method == "" {
+		cb := s.pending[string(f.ID)]
+		if cb == nil || (f.Result == nil) == (len(f.Error) == 0) {
+			return false
+		}
+		delete(s.pending, string(f.ID))
+		cb(f)
+		return true
+	}
+	if len(f.ID) > 0 {
+		if s.turn != "" && !s.cancelling && s.permission(f) {
+			return true
+		}
+		return s.write(object{"id": f.ID, "error": object{"code": -32601, "message": "unsupported request"}}) == nil
+	}
+	if s.codex {
+		s.codexUpdate(f)
+	} else if f.Method == "session/update" && str(f.Params, "sessionId") == s.id {
+		s.acpUpdate(child(f.Params, "update"))
+	}
+	return true
+}
+func str(o object, key string) string   { v, _ := o[key].(string); return v }
+func child(o object, key string) object { v, _ := o[key].(object); return v }
+func list(o object, key string) []object {
+	a, _ := o[key].([]any)
+	var out []object
+	for _, item := range a {
+		if m, ok := item.(object); ok {
+			out = append(out, m)
+		}
+	}
+	return out
+}
