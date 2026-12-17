@@ -293,13 +293,10 @@ func (h *Host) Uninstall(ctx context.Context, name string, purge bool) error {
 		return err
 	}
 	defer h.release(name)
-	if _, err := h.Inspect(ctx, name); err != nil {
+	if err := directory(h.root); err != nil {
 		return err
 	}
-	if err := checkDir(h.root); err != nil {
-		return err
-	}
-	if err := checkDir(filepath.Join(h.root, name)); err != nil {
+	if err := checkDir(filepath.Join(h.root, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	root, err := os.OpenRoot(h.root)
@@ -307,20 +304,38 @@ func (h *Host) Uninstall(ctx context.Context, name string, purge bool) error {
 		return err
 	}
 	defer root.Close()
-	h.stop(name)
 	event := "uninstalled"
 	dir := filepath.Join(name, "package")
 	if purge {
 		event = "purged"
 		dir = name
 	}
+	staged := ".removing-" + name
+	if _, err := h.Inspect(ctx, name); err != nil {
+		// A previous uninstall may have committed before cleanup failed.
+		if errors.Is(err, sql.ErrNoRows) {
+			if _, statErr := root.Lstat(staged); statErr == nil {
+				return root.RemoveAll(staged)
+			}
+		}
+		return err
+	}
+	h.stop(name)
+	// Keep private data outside the install path until the database commits.
+	moveErr := root.Rename(dir, staged)
+	if moveErr != nil && !errors.Is(moveErr, os.ErrNotExist) {
+		return moveErr
+	}
 	if err := h.change(ctx, name, event, "DELETE FROM modules WHERE name=?", name); err != nil {
+		if moveErr == nil {
+			return errors.Join(err, root.Rename(staged, dir))
+		}
 		return err
 	}
 	h.mu.Lock()
 	delete(h.runs, name)
 	h.mu.Unlock()
-	return root.RemoveAll(dir)
+	return root.RemoveAll(staged)
 }
 
 func (h *Host) Logs(ctx context.Context, name string) (string, error) {

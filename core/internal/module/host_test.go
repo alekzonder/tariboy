@@ -294,3 +294,87 @@ func TestClosePendingHandshake(t *testing.T) {
 		t.Fatal("did not interrupt handshake")
 	}
 }
+
+func TestCursorBeforeReady(t *testing.T) {
+	h := newHost(t)
+	ctx := t.Context()
+	dir := fixture(t, "sample")
+	h.hooks.Catalog = func() moduleproto.Permissions {
+		return moduleproto.Permissions{Subscriptions: []string{"core.agent.created"}}
+	}
+	check(t, os.WriteFile(filepath.Join(dir, "module.json"), []byte(`{"name":"sample","version":"1","protocol":1,"binary":"program","permissions":{"subscriptions":["core.agent.created"]}}`), 0600))
+	_, err := h.Install(ctx, dir, h.hooks.Catalog())
+	check(t, err)
+	_, err = h.store.DB.Exec("CREATE TRIGGER fail_cursor BEFORE INSERT ON event_cursors BEGIN SELECT RAISE(FAIL,'cursor rejected'); END")
+	check(t, err)
+	if err := h.Enable(ctx, "sample"); err == nil || !strings.Contains(err.Error(), "cursor rejected") || h.Ready("sample") != nil {
+		t.Fatalf("advertised before registration: %v", err)
+	}
+	check(t, h.Disable(ctx, "sample"))
+	_, err = h.store.DB.Exec("DROP TRIGGER fail_cursor")
+	check(t, err)
+	check(t, h.Enable(ctx, "sample"))
+	var count int
+	check(t, h.store.DB.QueryRow("SELECT COUNT(*) FROM event_cursors WHERE consumer='module:sample'").Scan(&count))
+	if count != 1 {
+		t.Fatal("cursor missing at readiness")
+	}
+}
+
+func TestUninstallMissing(t *testing.T) {
+	h := newHost(t)
+	ctx := t.Context()
+	dir := fixture(t, "sample")
+	for _, purge := range []bool{false, true} {
+		_, err := h.Install(ctx, dir, h.hooks.Catalog())
+		check(t, err)
+		check(t, os.RemoveAll(filepath.Join(h.root, "sample")))
+		check(t, h.Uninstall(ctx, "sample", purge))
+	}
+}
+
+func TestRetryFailedPurge(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("requires enforced directory permissions")
+	}
+	h := newHost(t)
+	ctx := t.Context()
+	dir := fixture(t, "sample")
+	_, err := h.Install(ctx, dir, h.hooks.Catalog())
+	check(t, err)
+	data := filepath.Join(h.root, "sample", "data")
+	check(t, os.Mkdir(data, 0700))
+	check(t, os.WriteFile(filepath.Join(data, "secret"), nil, 0600))
+	f, err := os.Open(data)
+	check(t, err)
+	defer f.Close()
+	check(t, f.Chmod(0500))
+	err = h.Uninstall(ctx, "sample", true)
+	check(t, f.Chmod(0700))
+	if err == nil {
+		t.Fatal("expected cleanup failure")
+	}
+	if _, err = h.Install(ctx, dir, h.hooks.Catalog()); err == nil {
+		t.Fatal("reinstalled with outstanding purge")
+	}
+	check(t, h.Uninstall(ctx, "sample", true))
+	_, err = h.Install(ctx, dir, h.hooks.Catalog())
+	check(t, err)
+	if _, err = os.Stat(data); !os.IsNotExist(err) {
+		t.Fatal("retained private data")
+	}
+}
+
+func TestPurgeRollback(t *testing.T) {
+	h := newHost(t)
+	ctx := t.Context()
+	dir := fixture(t, "sample")
+	_, err := h.Install(ctx, dir, h.hooks.Catalog())
+	check(t, err)
+	_, err = h.store.DB.Exec("CREATE TRIGGER reject_delete BEFORE DELETE ON modules BEGIN SELECT RAISE(FAIL,'keep module'); END")
+	check(t, err)
+	if err = h.Uninstall(ctx, "sample", true); err == nil {
+		t.Fatal("expected purge error")
+	}
+	check(t, h.Enable(ctx, "sample"))
+}
