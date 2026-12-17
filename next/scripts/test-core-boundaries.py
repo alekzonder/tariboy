@@ -78,6 +78,19 @@ replace {PROJECT} => ..
         self.write("core/internal/run/run.go", f'package run\nimport _ "{PROJECT}/core"\n')
         self.check_guard("forbidden dependency " + PROJECT + "/core")
 
+    def test_operator_kits(self):
+        for name in ("commandkit", "diagnostickit", "logkit", "operationkit"):
+            mod = f"libs/{name}"
+            self.write(f"{mod}/go.mod", f"""module {PROJECT}/{mod}
+go 1.26.3
+require {PROJECT} v0.0.0
+replace {PROJECT} => ../..
+""")
+            self.write(f"{mod}/lib.go", f"package {name}\n")
+        self.check_guard()
+        self.write("libs/operationkit/lib.go", f'package operationkit\nimport _ "{PROJECT}/sdk"\n')
+        self.check_guard("libs/operationkit: forbidden dependency " + PROJECT + "/sdk")
+
     def test_unlisted_module(self):
         self.write("core/hidden/go.mod", "module example.com/hidden\ngo 1.26.3\n")
         self.check_guard("unlisted module core/hidden")

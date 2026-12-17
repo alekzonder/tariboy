@@ -24,3 +24,19 @@ its dependencies without local replacements.
 Use go generate ./internal/cli/remote after changing RPC metadata.
 See [architecture](architecture/index.mdx), [state](architecture/state-model.mdx)
 and [operator commands](reference/commands.md).
+
+## Operator libraries
+
+Each library in `libs/` is a Go module. Use `GOWORK=off go test ./...` from
+its directory to test it independently. The normal `make check` also
+discovers these libraries, checks their import boundaries and runs their tests.
+
+| Module | Responsibility |
+| --- | --- |
+| commandkit | Typed command declarations, argument validation and help |
+| diagnostickit | Public diagnostics and private error chains |
+| logkit | Structured logs, filtering and rotation |
+| operationkit | Background work, progress, history and retention |
+
+Keep product commands, RPC registration and provider identities in the
+applications that consume these libraries.
