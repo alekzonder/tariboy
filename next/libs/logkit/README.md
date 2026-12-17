@@ -37,3 +37,5 @@ exclusive lock while changing filenames. Readers take a shared lock while
 selecting and opening each file, then release it before calling the consumer.
 Expired current files are replaced so followers resume from the beginning
 of the new file after a restart.
+If a crash leaves only archives, Read still returns retained records in
+order. Follow waits for the replacement file after draining the archives.

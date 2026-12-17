@@ -193,3 +193,41 @@ func TestFollowConcurrentRotation(t *testing.T) {
 		t.Fatal(n, err)
 	}
 }
+
+func TestMissingCurrentAfterRotation(t *testing.T) {
+	for _, follow := range []bool{false, true} {
+		t.Run(fmt.Sprintf("follow=%t", follow), func(t *testing.T) {
+			p := t.TempDir() + "/log"
+			l, err := Open(p, Options{MaxSize: 1})
+			check(t, err)
+			l.Logger.Info("first")
+			l.Logger.Info("second")
+			check(t, l.Close())
+			check(t, os.Rename(p+".1", p+".2"))
+			check(t, os.Rename(p, p+".1"))
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			var got []string
+			err = Read(ctx, p, Filter{Follow: follow, Tail: 2}, func(r Record) error {
+				got = append(got, r.Message)
+				if follow && len(got) == 2 {
+					fresh, e := Open(p, Options{})
+					check(t, e)
+					fresh.Logger.Info("new")
+					return fresh.Close()
+				}
+				if len(got) == 3 {
+					cancel()
+				}
+				return nil
+			})
+			if follow {
+				if !errors.Is(err, context.Canceled) || strings.Join(got, ",") != "first,second,new" {
+					t.Fatal(got, err)
+				}
+			} else if err != nil || strings.Join(got, ",") != "first,second" {
+				t.Fatal(got, err)
+			}
+		})
+	}
+}
