@@ -1,0 +1,149 @@
+// Package api binds the trusted operator's RPC methods and CLI metadata.
+package api
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+
+	"github.com/alekzonder/tariboy/core"
+	"github.com/alekzonder/tariboy/libs/aiproxy"
+	"github.com/alekzonder/tariboy/libs/mailkit"
+	"github.com/alekzonder/tariboy/libs/rpckit"
+)
+
+type Identity struct {
+	PID      int    `json:"pid"`
+	Instance string `json:"instance"`
+	Version  string `json:"version"`
+}
+
+type Command struct {
+	Method  string   `json:"method"`
+	Path    []string `json:"path"`
+	Summary string   `json:"summary"`
+	Args    []string `json:"args,omitempty"`
+	Watch   []string `json:"watch,omitempty"`
+}
+
+type Catalog struct {
+	Commands []Command       `json:"commands"`
+	Methods  []rpckit.Method `json:"methods"`
+}
+
+type API struct {
+	Registry *rpckit.Registry
+	Commands []Command
+}
+
+type usageParams struct {
+	Agent     string `json:"agent,omitempty"`
+	Iteration string `json:"iteration,omitempty"`
+}
+
+// New also accepts a nil runtime for offline schema and command generation.
+func New(r *core.Runtime, identity Identity, proxy *aiproxy.Proxy) (*API, error) {
+	a := &API{Registry: new(rpckit.Registry)}
+	if r != nil && r.Services != nil {
+		a.Registry.SetFallback(func(ctx context.Context, name string, in json.RawMessage) (any, error) {
+			if strings.Count(name, ".") != 2 || strings.HasPrefix(name, "core.") || strings.HasPrefix(name, "daemon.") {
+				return nil, &rpckit.Error{Code: -32601, Message: "method not found"}
+			}
+			return r.Services.Call(ctx, name, in)
+		})
+	}
+	err := errors.Join(
+		agents(a, r), iterations(a, r), images(a, r), mail(a, r), modules(a, r),
+		rpckit.Register(a.Registry, "daemon.status", func(context.Context, struct{}) (Identity, error) { return identity, nil }),
+		rpckit.Register(a.Registry, "daemon.discover", func(ctx context.Context, _ struct{}) (Catalog, error) { return a.discover(ctx, r) }),
+		bind(a, "daemon.usage", "Show model usage and cost", "", "", func(ctx context.Context, p usageParams) (aiproxy.Usage, error) {
+			if proxy == nil {
+				return aiproxy.Usage{}, &rpckit.Error{Code: -32000, Message: "AI proxy disabled"}
+			}
+			return proxy.Usage(ctx, p.Agent, p.Iteration)
+		}),
+	)
+	if err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
+func bind[P, R any](a *API, method, summary, args, watch string, fn func(context.Context, P) (R, error)) error {
+	cmd := Command{Method: method, Path: strings.Split(strings.TrimPrefix(method, "core."), "."), Summary: summary, Args: strings.Fields(args), Watch: strings.Fields(watch)}
+	a.Commands = append(a.Commands, cmd)
+	return rpckit.Register(a.Registry, method, func(ctx context.Context, p P) (R, error) {
+		result, err := fn(ctx, p)
+		return result, publicError(method, err)
+	})
+}
+
+func publicError(method string, err error) error {
+	if err == nil {
+		return nil
+	}
+	if e, ok := errors.AsType[*rpckit.Error](err); ok {
+		return e
+	}
+	message := method + " failed"
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		message = method + ": not found"
+	case errors.Is(err, mailkit.ErrClosed):
+		message = mailkit.ErrClosed.Error()
+	case errors.Is(err, mailkit.ErrTooLarge):
+		message = mailkit.ErrTooLarge.Error()
+	case errors.Is(err, context.Canceled):
+		message = "request canceled"
+	case errors.Is(err, context.DeadlineExceeded):
+		message = "request timed out"
+	default:
+		// Only pass through fixed domain messages. File and provider errors can contain private details.
+		switch err.Error() {
+		case "agent already exists", "agent name already used", "agent has an active iteration",
+			"invalid agent name, image or harness", "unknown harness", "invalid interval or timeout",
+			"expected an absolute working directory", "iteration already finished", "unknown log stream",
+			"module already installed", "module permissions require exact approval", "module conflicts with CLI command",
+			"module operation in progress", "invalid request deadline", "reply text required",
+			"sender, recipients and text required", "invalid or duplicate recipient":
+			message = err.Error()
+		}
+	}
+	return &rpckit.Error{Code: -32000, Message: message}
+}
+
+func (a *API) discover(ctx context.Context, r *core.Runtime) (Catalog, error) {
+	public := map[string]bool{"daemon.status": true, "daemon.discover": true, "daemon.watch": true, "daemon.unwatch": true}
+	for _, cmd := range a.Commands {
+		public[cmd.Method] = true
+	}
+	methods := slices.DeleteFunc(a.Registry.Methods(), func(m rpckit.Method) bool { return !public[m.Name] })
+	c := Catalog{Commands: slices.Clone(a.Commands), Methods: methods}
+	if r == nil {
+		return c, nil
+	}
+	modules, err := r.Modules.List(ctx)
+	if err != nil {
+		return Catalog{}, publicError("core.module.list", err)
+	}
+	for _, info := range modules {
+		if !info.Running {
+			continue
+		}
+		m := info.Manifest
+		for _, s := range m.Services {
+			for _, op := range s.Methods {
+				// The manifest declares names but does not constrain the JSON payloads.
+				c.Methods = append(c.Methods, rpckit.Method{Name: m.Name + "." + s.Name + "." + op, Params: json.RawMessage("{}"), Result: json.RawMessage("{}")})
+			}
+		}
+		for _, b := range m.Commands {
+			name := m.Name + "." + b.Method
+			c.Commands = append(c.Commands, Command{Method: name, Path: []string{m.Name, b.Name}, Summary: "Call " + name})
+		}
+	}
+	return c, nil
+}
