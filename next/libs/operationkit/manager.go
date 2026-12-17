@@ -10,6 +10,7 @@ import (
 )
 
 var (
+	ErrStorage  = errors.New("operation result could not be saved")
 	ErrCapacity = errors.New("operation queue full")
 	ErrClosed   = errors.New("operation manager stopped")
 )
@@ -137,7 +138,7 @@ func (m *Manager) execute(ctx context.Context, id int64, s Spec, run Run) {
 		}
 	case <-ctx.Done():
 	}
-	_, err := m.store.db.Exec(`UPDATE operations SET status=?,result=?,diagnostic=?,finished=? WHERE id=? AND status IN ('queued','running')`, status, []byte(result), []byte(diagnostic), time.Now().UnixNano(), id)
+	err := m.store.finish(id, status, result, diagnostic)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err != nil {
@@ -187,4 +188,24 @@ func (m *Manager) invoke(ctx context.Context, id int64, s Spec, run Run) (status
 		}
 	}
 	return "failed", nil, internal
+}
+
+// Retrying the guarded row update never calls the executor a second time.
+func (s *Store) finish(id int64, status string, result, diagnostic json.RawMessage) error {
+	finished := time.Now().UTC()
+	for attempt := range 3 {
+		if attempt > 0 {
+			time.Sleep(time.Duration(attempt) * 25 * time.Millisecond)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		row, err := s.db.ExecContext(ctx, `UPDATE operations SET status=?,result=?,diagnostic=?,finished=? WHERE id=? AND status IN ('queued','running')`, status, []byte(result), []byte(diagnostic), finished.UnixNano(), id)
+		cancel()
+		if err == nil {
+			if n, e := row.RowsAffected(); e == nil && n == 1 {
+				return nil
+			}
+		}
+	}
+	s.failures.Store(id, finished)
+	return ErrStorage
 }

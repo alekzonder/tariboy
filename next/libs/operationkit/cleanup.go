@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strconv"
+	"syscall"
 	"time"
 )
 
@@ -14,9 +16,9 @@ type CleanupResult struct {
 	History   int   `json:"history"`
 }
 
-func (s *Store) measure(id int64) ([2]int64, error) {
+func (s *Store) measure(id int64, owners [3]string) ([2]int64, error) {
 	var sizes [2]int64
-	dir, err := s.directory(id, false)
+	dir, err := s.directory(id, &owners[0], false)
 	if errors.Is(err, os.ErrNotExist) {
 		return sizes, nil
 	}
@@ -29,7 +31,7 @@ func (s *Store) measure(id int64) ([2]int64, error) {
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
-		if err != nil || !info.Mode().IsRegular() {
+		if err != nil || !info.Mode().IsRegular() || identity(info) != owners[i+1] {
 			return sizes, errJournal
 		}
 		sizes[i] = info.Size()
@@ -40,10 +42,11 @@ func (s *Store) measure(id int64) ([2]int64, error) {
 type candidate struct {
 	id, finished int64
 	sizes        [2]int64
+	owners       [3]string
 }
 
 func (s *Store) candidates(ctx context.Context) ([]candidate, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id,finished,events,output FROM operations ORDER BY finished,id")
+	rows, err := s.db.QueryContext(ctx, "SELECT id,finished,dir_id,events_id,output_id FROM operations ORDER BY finished,id")
 	if err != nil {
 		return nil, err
 	}
@@ -51,7 +54,7 @@ func (s *Store) candidates(ctx context.Context) ([]candidate, error) {
 	var candidates []candidate
 	for rows.Next() {
 		var c candidate
-		if err := rows.Scan(&c.id, &c.finished, &c.sizes[0], &c.sizes[1]); err != nil {
+		if err := rows.Scan(&c.id, &c.finished, &c.owners[0], &c.owners[1], &c.owners[2]); err != nil {
 			return nil, err
 		}
 		candidates = append(candidates, c)
@@ -75,17 +78,12 @@ func (s *Store) Cleanup(ctx context.Context, dryRun bool, olderThan time.Duratio
 	}
 	var total int64
 	for i, c := range candidates {
-		if c.sizes == [2]int64{} {
+		if c.owners[0] == "" {
 			continue
 		}
-		sizes, err := s.measure(c.id)
+		sizes, err := s.measure(c.id, c.owners)
 		if err != nil {
 			return result, err
-		}
-		for j, owned := range c.sizes {
-			if owned == 0 {
-				sizes[j] = 0
-			}
 		}
 		candidates[i].sizes = sizes
 		total += sizes[0] + sizes[1]
@@ -123,24 +121,53 @@ func (s *Store) Cleanup(ctx context.Context, dryRun bool, olderThan time.Duratio
 }
 
 func (s *Store) remove(ctx context.Context, c candidate, expire bool) error {
-	dir, err := s.directory(c.id, false)
-	if err == nil {
-		defer dir.Close()
-		for i, name := range files {
-			if c.sizes[i] == 0 {
-				continue
-			}
-			if err := dir.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return err
-			}
+	var err error
+	if c.owners[0] != "" {
+		if err = s.removeFiles(c, expire); err != nil {
+			return err
 		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
 	}
 	if expire {
 		_, err = s.db.ExecContext(ctx, "DELETE FROM operations WHERE id=? AND finished=?", c.id, c.finished)
 	} else {
-		_, err = s.db.ExecContext(ctx, "UPDATE operations SET events=0,output=0,issue='logs removed' WHERE id=? AND seq>0 AND finished=?", c.id, c.finished)
+		_, err = s.db.ExecContext(ctx, "UPDATE operations SET events=0,output=0,events_id='',output_id='',issue='logs removed' WHERE id=? AND seq>0 AND finished=?", c.id, c.finished)
 	}
 	return err
+}
+
+func (s *Store) removeFiles(c candidate, expire bool) error {
+	dir, err := s.directory(c.id, &c.owners[0], false)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	for i, name := range files {
+		if c.owners[i+1] == "" {
+			continue
+		}
+		info, err := dir.Lstat(name)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil || !info.Mode().IsRegular() || identity(info) != c.owners[i+1] {
+			return errJournal
+		}
+		if err := dir.Remove(name); err != nil {
+			return err
+		}
+	}
+	if expire {
+		name := strconv.FormatInt(c.id, 10)
+		info, err := s.root.Lstat(name)
+		if err != nil || !info.IsDir() || identity(info) != c.owners[0] {
+			return errJournal
+		}
+		if err = s.root.Remove(name); err != nil && !errors.Is(err, syscall.ENOTEMPTY) {
+			return err
+		}
+	}
+	return nil
 }

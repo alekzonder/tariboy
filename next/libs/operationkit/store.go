@@ -18,11 +18,13 @@ type Policy struct {
 }
 
 type Store struct {
-	db     *sql.DB
-	dir    string
-	policy Policy
-	files  sync.Mutex
-	root   *os.Root
+	db       *sql.DB
+	dir      string
+	policy   Policy
+	files    sync.Mutex
+	root     *os.Root
+	failures sync.Map // operation ID to time of failed terminal write
+	cursors  [64]cursor
 }
 
 type Operation struct {
@@ -42,13 +44,14 @@ type Operation struct {
 	Diagnostic json.RawMessage `json:"diagnostic,omitempty"`
 	LogIssue   string          `json:"log_issue,omitempty"`
 	sizes      [2]int64
+	owners     [3]string
 }
 
 const schema = `CREATE TABLE IF NOT EXISTS operations (
  id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, title TEXT, initiator TEXT, executor TEXT, request_id TEXT,
  status TEXT, stage TEXT DEFAULT '', seq INTEGER DEFAULT 0,
  created INTEGER, started INTEGER DEFAULT 0, finished INTEGER DEFAULT 0,
- result BLOB, diagnostic BLOB, issue TEXT DEFAULT '', events INTEGER DEFAULT 0, output INTEGER DEFAULT 0
+ result BLOB, diagnostic BLOB, issue TEXT DEFAULT '', events INTEGER DEFAULT 0, output INTEGER DEFAULT 0, dir_id TEXT DEFAULT '', events_id TEXT DEFAULT '', output_id TEXT DEFAULT ''
 )`
 
 func Open(db *sql.DB, dir string, p Policy) (*Store, error) {
@@ -101,13 +104,13 @@ func Open(db *sql.DB, dir string, p Policy) (*Store, error) {
 
 func (s *Store) Close() error { return s.root.Close() }
 
-const columns = `SELECT id,kind,title,initiator,executor,request_id,status,stage,seq,created,started,finished,result,diagnostic,issue,events,output FROM operations `
+const columns = `SELECT id,kind,title,initiator,executor,request_id,status,stage,seq,created,started,finished,result,diagnostic,issue,events,output,dir_id,events_id,output_id FROM operations `
 
-func scan(row interface{ Scan(...any) error }) (Operation, error) {
+func (s *Store) scan(row interface{ Scan(...any) error }) (Operation, error) {
 	var o Operation
 	var created, started, finished int64
 	var result, diagnostic []byte
-	err := row.Scan(&o.ID, &o.Kind, &o.Title, &o.Initiator, &o.Executor, &o.RequestID, &o.Status, &o.Stage, &o.Seq, &created, &started, &finished, &result, &diagnostic, &o.LogIssue, &o.sizes[0], &o.sizes[1])
+	err := row.Scan(&o.ID, &o.Kind, &o.Title, &o.Initiator, &o.Executor, &o.RequestID, &o.Status, &o.Stage, &o.Seq, &created, &started, &finished, &result, &diagnostic, &o.LogIssue, &o.sizes[0], &o.sizes[1], &o.owners[0], &o.owners[1], &o.owners[2])
 	o.Result, o.Diagnostic = result, diagnostic
 	o.Created = time.Unix(0, created).UTC()
 	if started != 0 {
@@ -116,15 +119,20 @@ func scan(row interface{ Scan(...any) error }) (Operation, error) {
 	if finished != 0 {
 		o.Finished = time.Unix(0, finished).UTC()
 	}
+	if when, failed := s.failures.Load(o.ID); failed && o.Finished.IsZero() {
+		o.Status = "interrupted"
+		o.Finished = when.(time.Time)
+		o.Diagnostic = json.RawMessage(`{"code":"operation.storage_error","hint":"The result could not be saved. Inspect for published changes before retrying."}`)
+	}
 	return o, err
 }
 
 func (s *Store) Get(ctx context.Context, id int64) (Operation, error) {
 	s.files.Lock()
 	defer s.files.Unlock()
-	o, err := scan(s.db.QueryRowContext(ctx, columns+"WHERE id=?", id))
+	o, err := s.scan(s.db.QueryRowContext(ctx, columns+"WHERE id=?", id))
 	if err == nil && o.LogIssue == "" && o.Seq > 0 {
-		sizes, e := s.measure(id)
+		sizes, e := s.measure(id, o.owners)
 		if e != nil || sizes != o.sizes {
 			o.LogIssue = "missing or damaged logs"
 		}
@@ -151,7 +159,7 @@ func (s *Store) List(ctx context.Context, before int64, limit int) ([]Operation,
 	list := []Operation{}
 	size := 2
 	for rows.Next() {
-		o, err := scan(rows)
+		o, err := s.scan(rows)
 		if err != nil {
 			return nil, err
 		}

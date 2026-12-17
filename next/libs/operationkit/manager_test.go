@@ -327,3 +327,114 @@ func TestForeignJournal(t *testing.T) {
 		t.Fatal(string(data))
 	}
 }
+
+func TestTerminalFailure(t *testing.T) {
+	s, _ := setup(t, Policy{})
+	m := NewManager(s)
+	_, err := s.db.Exec(`CREATE TRIGGER blocked BEFORE UPDATE OF finished ON operations BEGIN SELECT RAISE(FAIL,'SECRET'); END;`)
+	check(t, err)
+	ch, stop := m.Subscribe()
+	defer stop()
+	calls := 0
+	id, err := m.Start(t.Context(), spec(), func(context.Context, *Reporter) (json.RawMessage, error) { calls++; return json.RawMessage("42"), nil })
+	check(t, err)
+	timeout := time.After(time.Second)
+	for {
+		select {
+		case <-ch:
+			op, err := s.Get(t.Context(), id)
+			check(t, err)
+			if op.Status == "interrupted" {
+				if !strings.Contains(string(op.Diagnostic), "operation.storage_error") || op.Finished.IsZero() {
+					t.Fatal(op)
+				}
+				list, err := s.List(t.Context(), 0, 1)
+				check(t, err)
+				if len(list) != 1 || list[0].Status != op.Status || !list[0].Finished.Equal(op.Finished) {
+					t.Fatal(list)
+				}
+				if !errors.Is(m.Shutdown(t.Context()), ErrStorage) || calls != 1 {
+					t.Fatal("missing failure or replay")
+				}
+				return
+			}
+		case <-timeout:
+			t.Fatal("followers blocked")
+		}
+	}
+}
+
+func TestReplacement(t *testing.T) {
+	s, m := setup(t, Policy{})
+	id, err := m.Start(t.Context(), spec(), func(_ context.Context, r *Reporter) (json.RawMessage, error) {
+		return json.RawMessage("42"), r.Report(Event{Level: "INFO", Message: "hello"})
+	})
+	check(t, err)
+	wait(t, m, id, "succeeded")
+	dir := filepath.Join(s.dir, "1")
+	file := filepath.Join(dir, "events.jsonl")
+	raw, err := os.ReadFile(file)
+	check(t, err)
+	check(t, os.Rename(file, file+".original"))
+	check(t, os.WriteFile(file, []byte(strings.ReplaceAll(string(raw), "hello", "other")), 0600))
+	events, err := s.Logs(t.Context(), id, 0, 10)
+	check(t, err)
+	if len(events) != 1 || events[0].Code != "gap" {
+		t.Error("read replacement", events)
+	}
+	_, _ = s.Cleanup(t.Context(), false, time.Nanosecond)
+	if _, err = os.Stat(file); err != nil {
+		t.Error(err)
+	}
+	check(t, os.Remove(file))
+	check(t, os.Rename(file+".original", file))
+	_, err = s.db.Exec("UPDATE operations SET finished=?", time.Now().Add(-91*24*time.Hour).UnixNano())
+	check(t, err)
+	_, err = s.Cleanup(t.Context(), false, 0)
+	check(t, err)
+	if _, err = os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("empty expired directory retained")
+	}
+}
+
+func TestLogCursor(t *testing.T) {
+	s, m := setup(t, Policy{})
+	id, err := m.Start(t.Context(), spec(), func(_ context.Context, r *Reporter) (json.RawMessage, error) {
+		for range 4 {
+			if err := r.Report(Event{Level: "INFO", Message: "hello"}); err != nil {
+				return nil, err
+			}
+		}
+		return json.RawMessage("42"), nil
+	})
+	check(t, err)
+	wait(t, m, id, "succeeded")
+	_, err = s.Logs(t.Context(), id, 0, 2)
+	check(t, err)
+	f, err := os.OpenFile(filepath.Join(s.dir, "1", "events.jsonl"), os.O_WRONLY, 0)
+	check(t, err)
+	_, err = f.WriteAt([]byte("X"), 0)
+	check(t, err)
+	check(t, f.Close())
+	page, err := s.Logs(t.Context(), id, 2, 2)
+	check(t, err)
+	if len(page) != 2 || page[0].Seq != 3 {
+		t.Fatal("reread consumed prefix", page)
+	}
+}
+
+func TestTransientFailure(t *testing.T) {
+	s, m := setup(t, Policy{})
+	_, err := s.db.Exec(`CREATE TABLE attempts (id INTEGER);
+ CREATE TRIGGER transient BEFORE UPDATE OF finished ON operations WHEN (SELECT count(*) FROM attempts)=0
+ BEGIN INSERT INTO attempts VALUES(new.id); SELECT RAISE(IGNORE); END;`)
+	check(t, err)
+	calls := 0
+	id, err := m.Start(t.Context(), spec(), func(context.Context, *Reporter) (json.RawMessage, error) { calls++; return json.RawMessage("42"), nil })
+	check(t, err)
+	op := wait(t, m, id, "succeeded")
+	check(t, m.Shutdown(t.Context()))
+	if calls != 1 || string(op.Result) != "42" {
+		t.Fatal(calls, op)
+	}
+}
