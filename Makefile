@@ -78,6 +78,7 @@ build:
 	$(GO) build -trimpath -o $(BINDIR)/tariboy-module-groups ./cmd/tariboy-module-groups
 	cd tbox && $(GO) build -trimpath -o $(abspath $(BINDIR))/tbox ./cmd/tbox
 
+build-next: BINDIR := bin/next
 build-next:
 	$(GO) build -C next -trimpath -ldflags "-X github.com/alekzonder/tariboy/next/internal/version.Version=$$(cat scripts/release-version.txt)" -o "$(abspath $(BINDIR))/" ./cmd/...
 

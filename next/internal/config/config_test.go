@@ -115,3 +115,12 @@ func TestHelper(t *testing.T) {
 		t.Fatal(got, err)
 	}
 }
+
+func TestInvalidHelper(t *testing.T) {
+	isolated(t)
+	for _, key := range []string{"--shim-bin", "--mail-bin"} {
+		if _, err := Load([]string{key, "./helper"}); err == nil {
+			t.Errorf("%s: relative path accepted", key)
+		}
+	}
+}

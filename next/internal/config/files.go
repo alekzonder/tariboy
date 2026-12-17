@@ -13,11 +13,15 @@ import (
 	"github.com/alekzonder/tariboy/libs/imagekit/paths"
 )
 
+func validHelper(value string) bool {
+	return value == "" || filepath.IsAbs(value) || value == filepath.Base(value) && value != "." && value != ".."
+}
+
 // Helper prefers siblings for the packaged distribution. Explicit names
 // are resolved using PATH, as in the embedded API.
 func Helper(value, name string) (string, error) {
 	if value != "" {
-		if !filepath.IsAbs(value) && value != filepath.Base(value) {
+		if !validHelper(value) {
 			return "", fmt.Errorf("%s must be an absolute path or command", name)
 		}
 		return exec.LookPath(value)
