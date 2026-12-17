@@ -1,4 +1,12 @@
 path	kind	identifier	count	owner	stage	line_hashes
+core/internal/execution/harness/skills.go	text	--plugin-dir	1	external:claude-code	-	4d8d749ab9d0a445
+core/internal/execution/harness/skills.go	text	claude-plugin	1	external:claude-code	-	a53d3b6f77c647f1
+core/internal/execution/harness/skills.go	text	plugin	1	external:claude-code	-	a53d3b6f77c647f1
+core/internal/execution/harness/skills_test.go	text	--plugin-dir	1	external:claude-code	-	398be9169a6adc3b
+core/internal/execution/harness/skills_test.go	text	claude-plugin	2	external:claude-code	-	58576f4c728c8cf9,58576f4c728c8cf9
+core/internal/execution/harness/skills_test.go	text	codex-plugin	1	external:codex-manifest	-	f121d9efa46aa447
+core/internal/execution/harness/skills_test.go	text	plugin	2	external:claude-code	-	58576f4c728c8cf9,58576f4c728c8cf9
+core/internal/execution/harness/skills_test.go	text	plugins	1	external:codex-cache	-	f121d9efa46aa447
 desktop/src-tauri/Cargo.lock	text	tauri-plugin	5	external:tauri-crate	-	a2d5c0c7363352aa,a2d5c0c7363352aa,a2d5c0c7363352aa,a2d5c0c7363352aa,cd863bf47d2e540d
 desktop/src-tauri/Cargo.lock	text	tauri-plugin-dialog	2	external:tauri-crate	-	319654b4c1dc5bb6,f9f00a7da24a2e43
 desktop/src-tauri/Cargo.lock	text	tauri-plugin-fs	2	external:tauri-crate	-	579501e4bba3492c,95fac9d692a1d3ff
