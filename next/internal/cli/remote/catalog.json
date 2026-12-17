@@ -1,0 +1,513 @@
+[
+  {
+    "args": [
+      "name"
+    ],
+    "fields": {
+      "capabilities": "array",
+      "cwd": "string",
+      "effort": "string",
+      "harness": "string",
+      "image": "string",
+      "interactive": "boolean",
+      "interval_seconds": "integer",
+      "model": "string",
+      "name": "string",
+      "prompt": "string",
+      "timeout_seconds": "integer"
+    },
+    "method": "core.agent.create",
+    "path": [
+      "agent",
+      "create"
+    ],
+    "summary": "Create an agent",
+    "watch": false
+  },
+  {
+    "args": [
+      "name"
+    ],
+    "fields": {
+      "capabilities": "array",
+      "cwd": "string",
+      "effort": "string",
+      "harness": "string",
+      "image": "string",
+      "interactive": "boolean",
+      "interval_seconds": "integer",
+      "model": "string",
+      "name": "string",
+      "prompt": "string",
+      "timeout_seconds": "integer"
+    },
+    "method": "core.agent.update",
+    "path": [
+      "agent",
+      "update"
+    ],
+    "summary": "Replace agent settings",
+    "watch": false
+  },
+  {
+    "args": [
+      "name",
+      "ref"
+    ],
+    "fields": {
+      "name": "string",
+      "ref": "string"
+    },
+    "method": "core.agent.assign",
+    "path": [
+      "agent",
+      "assign"
+    ],
+    "summary": "Pin an agent to an image",
+    "watch": false
+  },
+  {
+    "args": [],
+    "fields": {
+      "after": "string"
+    },
+    "method": "core.agent.list",
+    "path": [
+      "agent",
+      "list"
+    ],
+    "summary": "List agents",
+    "watch": true
+  },
+  {
+    "args": [
+      "name"
+    ],
+    "fields": {
+      "name": "string"
+    },
+    "method": "core.agent.get",
+    "path": [
+      "agent",
+      "get"
+    ],
+    "summary": "Show agent settings",
+    "watch": true
+  },
+  {
+    "args": [
+      "name"
+    ],
+    "fields": {
+      "name": "string"
+    },
+    "method": "core.agent.start",
+    "path": [
+      "agent",
+      "start"
+    ],
+    "summary": "Enable automatic iterations",
+    "watch": false
+  },
+  {
+    "args": [
+      "name"
+    ],
+    "fields": {
+      "name": "string"
+    },
+    "method": "core.agent.stop",
+    "path": [
+      "agent",
+      "stop"
+    ],
+    "summary": "Stop automatic and active iterations",
+    "watch": false
+  },
+  {
+    "args": [
+      "name"
+    ],
+    "fields": {
+      "name": "string"
+    },
+    "method": "core.agent.remove",
+    "path": [
+      "agent",
+      "remove"
+    ],
+    "summary": "Remove an agent and retire its name",
+    "watch": false
+  },
+  {
+    "args": [
+      "name"
+    ],
+    "fields": {
+      "name": "string"
+    },
+    "method": "core.iteration.start",
+    "path": [
+      "iteration",
+      "start"
+    ],
+    "summary": "Run one iteration",
+    "watch": false
+  },
+  {
+    "args": [
+      "name"
+    ],
+    "fields": {
+      "after": "string",
+      "name": "string"
+    },
+    "method": "core.iteration.list",
+    "path": [
+      "iteration",
+      "list"
+    ],
+    "summary": "List iterations for an agent",
+    "watch": true
+  },
+  {
+    "args": [
+      "id"
+    ],
+    "fields": {
+      "id": "string"
+    },
+    "method": "core.iteration.get",
+    "path": [
+      "iteration",
+      "get"
+    ],
+    "summary": "Show an iteration",
+    "watch": true
+  },
+  {
+    "args": [
+      "id"
+    ],
+    "fields": {
+      "id": "string"
+    },
+    "method": "core.iteration.cancel",
+    "path": [
+      "iteration",
+      "cancel"
+    ],
+    "summary": "Cancel a running iteration",
+    "watch": false
+  },
+  {
+    "args": [
+      "id"
+    ],
+    "fields": {
+      "id": "string"
+    },
+    "method": "core.iteration.status",
+    "path": [
+      "iteration",
+      "status"
+    ],
+    "summary": "Show live process status",
+    "watch": false
+  },
+  {
+    "args": [
+      "id",
+      "cols",
+      "rows"
+    ],
+    "fields": {
+      "cols": "integer",
+      "id": "string",
+      "rows": "integer"
+    },
+    "method": "core.iteration.resize",
+    "path": [
+      "iteration",
+      "resize"
+    ],
+    "summary": "Resize the live terminal",
+    "watch": false
+  },
+  {
+    "args": [
+      "id",
+      "stream"
+    ],
+    "fields": {
+      "id": "string",
+      "stream": "string"
+    },
+    "method": "core.iteration.logs",
+    "path": [
+      "iteration",
+      "logs"
+    ],
+    "summary": "Read stdout, stderr or shim logs",
+    "watch": false
+  },
+  {
+    "args": [],
+    "fields": {},
+    "method": "core.image.list",
+    "path": [
+      "image",
+      "list"
+    ],
+    "summary": "List images",
+    "watch": false
+  },
+  {
+    "args": [
+      "ref"
+    ],
+    "fields": {
+      "ref": "string"
+    },
+    "method": "core.image.inspect",
+    "path": [
+      "image",
+      "inspect"
+    ],
+    "summary": "Show an image by reference",
+    "watch": false
+  },
+  {
+    "args": [
+      "source",
+      "name"
+    ],
+    "fields": {
+      "name": "string",
+      "source": "string",
+      "tags": "array"
+    },
+    "method": "core.image.build",
+    "path": [
+      "image",
+      "build"
+    ],
+    "summary": "Build an image from a local directory",
+    "watch": false
+  },
+  {
+    "args": [
+      "to",
+      "text"
+    ],
+    "fields": {
+      "deadline": "string",
+      "key": "string",
+      "notice": "boolean",
+      "subject": "string",
+      "text": "string",
+      "to": "array"
+    },
+    "method": "core.mail.send",
+    "path": [
+      "mail",
+      "send"
+    ],
+    "summary": "Send a request or notice",
+    "watch": false
+  },
+  {
+    "args": [
+      "id",
+      "text"
+    ],
+    "fields": {
+      "id": "integer",
+      "text": "string"
+    },
+    "method": "core.mail.reply",
+    "path": [
+      "mail",
+      "reply"
+    ],
+    "summary": "Answer a pending request",
+    "watch": false
+  },
+  {
+    "args": [],
+    "fields": {
+      "after": "integer",
+      "sent": "boolean",
+      "thread": "integer"
+    },
+    "method": "core.mail.list",
+    "path": [
+      "mail",
+      "list"
+    ],
+    "summary": "List incoming, sent or threaded letters",
+    "watch": true
+  },
+  {
+    "args": [
+      "id"
+    ],
+    "fields": {
+      "id": "integer"
+    },
+    "method": "core.mail.read",
+    "path": [
+      "mail",
+      "read"
+    ],
+    "summary": "Read a letter and mark it read",
+    "watch": false
+  },
+  {
+    "args": [
+      "path"
+    ],
+    "fields": {
+      "path": "string"
+    },
+    "method": "core.module.preview",
+    "path": [
+      "module",
+      "preview"
+    ],
+    "summary": "Inspect requested permissions before installation",
+    "watch": false
+  },
+  {
+    "args": [
+      "path"
+    ],
+    "fields": {
+      "approved": "",
+      "path": "string"
+    },
+    "method": "core.module.install",
+    "path": [
+      "module",
+      "install"
+    ],
+    "summary": "Install a module with approved permissions",
+    "watch": false
+  },
+  {
+    "args": [],
+    "fields": {},
+    "method": "core.module.list",
+    "path": [
+      "module",
+      "list"
+    ],
+    "summary": "List installed modules",
+    "watch": true
+  },
+  {
+    "args": [
+      "name"
+    ],
+    "fields": {
+      "name": "string"
+    },
+    "method": "core.module.inspect",
+    "path": [
+      "module",
+      "inspect"
+    ],
+    "summary": "Show an installed module",
+    "watch": true
+  },
+  {
+    "args": [
+      "name"
+    ],
+    "fields": {
+      "name": "string"
+    },
+    "method": "core.module.logs",
+    "path": [
+      "module",
+      "logs"
+    ],
+    "summary": "Read module logs",
+    "watch": false
+  },
+  {
+    "args": [
+      "name"
+    ],
+    "fields": {
+      "name": "string"
+    },
+    "method": "core.module.enable",
+    "path": [
+      "module",
+      "enable"
+    ],
+    "summary": "Enable a module",
+    "watch": false
+  },
+  {
+    "args": [
+      "name"
+    ],
+    "fields": {
+      "name": "string"
+    },
+    "method": "core.module.disable",
+    "path": [
+      "module",
+      "disable"
+    ],
+    "summary": "Disable a module",
+    "watch": false
+  },
+  {
+    "args": [
+      "name"
+    ],
+    "fields": {
+      "name": "string"
+    },
+    "method": "core.module.restart",
+    "path": [
+      "module",
+      "restart"
+    ],
+    "summary": "Restart a module",
+    "watch": false
+  },
+  {
+    "args": [
+      "name"
+    ],
+    "fields": {
+      "name": "string",
+      "purge": "boolean"
+    },
+    "method": "core.module.uninstall",
+    "path": [
+      "module",
+      "uninstall"
+    ],
+    "summary": "Uninstall a module and keep its data unless purged",
+    "watch": false
+  },
+  {
+    "args": [],
+    "fields": {
+      "agent": "string",
+      "iteration": "string"
+    },
+    "method": "daemon.usage",
+    "path": [
+      "daemon",
+      "usage"
+    ],
+    "summary": "Show model usage and cost",
+    "watch": false
+  }
+]
