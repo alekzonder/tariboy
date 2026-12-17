@@ -119,7 +119,7 @@ func (h *timeline) normalize(c *Call) {
 	if c.Stream {
 		c.streamAnswer(resp, &answer)
 	} else {
-		c.answer(resp, &answer)
+		c.answer(resp, &answer, nil)
 	}
 	c.Answer = answer.String()
 	if c.Answer == "" && len(c.Tools) == 0 && c.Status == "ok" && c.Route != "/v1/messages/count_tokens" && c.Diagnostic == "" {
@@ -128,6 +128,7 @@ func (h *timeline) normalize(c *Call) {
 }
 
 func (c *Call) streamAnswer(resp []byte, answer *strings.Builder) {
+	tools := make(toolDeltas)
 	scan := bufio.NewScanner(bytes.NewReader(resp))
 	scan.Buffer(nil, maxResponse)
 	var event []byte
@@ -140,9 +141,14 @@ func (c *Call) streamAnswer(resp []byte, answer *strings.Builder) {
 		if len(line) == 0 && len(event) > 0 {
 			data := bytes.TrimSpace(event)
 			if !bytes.Equal(data, []byte("[DONE]")) {
-				c.answer(data, answer)
+				c.answer(data, answer, tools)
 			}
 			event = event[:0]
+		}
+	}
+	for _, tool := range tools {
+		if tool.args.Len() > 0 {
+			c.Tools[tool.pos].Text = tool.args.String()
 		}
 	}
 	if len(event) > 0 || scan.Err() != nil {
@@ -150,26 +156,52 @@ func (c *Call) streamAnswer(resp []byte, answer *strings.Builder) {
 	}
 }
 
-func (c *Call) answer(data []byte, text *strings.Builder) {
+type toolDelta struct {
+	pos  int
+	args strings.Builder
+}
+
+// Chat uses choice and tool indices. Anthropic uses only the block index.
+type toolDeltas map[[2]float64]*toolDelta
+
+func (c *Call) toolDelta(tools toolDeltas, choice, part object) {
+	i, _ := choice["index"].(float64)
+	j, _ := part["index"].(float64)
+	key := [2]float64{i, j}
+	tool, ok := tools[key]
+	if !ok {
+		tool = &toolDelta{pos: len(c.Tools)}
+		tools[key] = tool
+		c.Tools = append(c.Tools, Message{Role: "tool_call"})
+	}
+	m := &c.Tools[tool.pos]
+	f := obj(part["function"])
+	m.ID += str(part["id"])
+	m.Name += str(f["name"])
+	tool.args.WriteString(str(f["arguments"]))
+}
+
+func (c *Call) answer(data []byte, text *strings.Builder, tools toolDeltas) {
 	var e object
 	if json.Unmarshal(data, &e) != nil {
 		c.Diagnostic = "unparsed response"
 		return
 	}
+	block, _ := e["index"].(float64)
+	blockKey := [2]float64{-1, block}
 	switch str(e["type"]) {
 	case "response.output_text.delta":
 		text.WriteString(str(e["delta"]))
 	case "content_block_delta":
 		delta := obj(e["delta"])
 		text.WriteString(str(delta["text"]))
-		if n := len(c.Tools); n > 0 && delta["partial_json"] != nil {
-			tool := &c.Tools[n-1]
-			if tool.Text == "{}" {
-				tool.Text = ""
-			}
-			tool.Text += str(delta["partial_json"])
+		if tool := tools[blockKey]; tool != nil {
+			tool.args.WriteString(str(delta["partial_json"]))
 		}
 	case "content_block_start":
+		if tools != nil && str(obj(e["content_block"])["type"]) == "tool_use" {
+			tools[blockKey] = &toolDelta{pos: len(c.Tools)}
+		}
 		c.parts(messages([]any{e["content_block"]}, "assistant"), text)
 	case "response.completed":
 		if text.Len() == 0 && len(c.Tools) == 0 {
@@ -185,7 +217,14 @@ func (c *Call) answer(data []byte, text *strings.Builder) {
 		for _, choice := range list(e["choices"]) {
 			part := obj(choice)["message"]
 			if part == nil {
-				part = obj(choice)["delta"]
+				delta := obj(obj(choice)["delta"])
+				if tools != nil {
+					for _, tool := range list(delta["tool_calls"]) {
+						c.toolDelta(tools, obj(choice), obj(tool))
+					}
+					delete(delta, "tool_calls")
+				}
+				part = delta
 			}
 			c.parts(messages([]any{part}, "assistant"), text)
 		}

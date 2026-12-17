@@ -304,11 +304,9 @@ func (c *counts) observe(data []byte) error {
 		return err
 	}
 	// Providers repeat cumulative counters, including across message deltas.
+	c.complete = event.Type == "response.completed" || event.Type == "message_stop"
 	var failure error
 	for _, e := range []envelope{event.envelope, event.Response, event.Message} {
-		if e.Type == "response.completed" || e.Type == "message_stop" {
-			c.complete = true
-		}
 		if e.Error != nil || e.Type == "error" || e.Type == "response.failed" || e.Status == "failed" {
 			failure = errors.New("provider failure")
 		}
@@ -380,6 +378,10 @@ func stream(w http.ResponseWriter, body io.Reader, c *counts) (started bool, err
 		if err := ctl.Flush(); err != nil {
 			return true, errClient
 		}
+		// Clients may close as soon as the terminal event is flushed.
+		if c.complete {
+			return true, nil
+		}
 		started = true
 		event = event[:0]
 	}
@@ -394,24 +396,90 @@ func stream(w http.ResponseWriter, body io.Reader, c *counts) (started bool, err
 
 func (p *Proxy) finalize(ctx context.Context, token string, c *Call) {
 	c.DurationMS = time.Since(c.Started).Milliseconds()
-	if ctx.Err() != nil {
+	if ctx.Err() != nil && !(c.Stream && c.Status == "ok") {
 		c.Status = "client_closed"
 		c.Partial = true
 	}
-	for _, secret := range []string{token, p.cfg.OpenAIKey, p.cfg.AnthropicKey} {
-		if secret == "" {
-			continue
-		}
-		if strings.Contains(c.Model, secret) {
-			c.Model = ""
-		}
-		if bytes.Contains(c.Request, []byte(secret)) || bytes.Contains(c.Response, []byte(secret)) {
-			c.Request, c.Response = nil, nil
-			c.Bodies = false
-			c.Diagnostic = "credential omitted"
-		}
+	secrets := []string{token, p.cfg.OpenAIKey, p.cfg.AnthropicKey}
+	if containsCredential(c.Model, secrets) {
+		c.Model = ""
 	}
+	if c.Bodies && c.sensitive(secrets) {
+		c.Request, c.Response = nil, nil
+		c.Bodies = false
+		c.Diagnostic = "credential omitted"
+	}
+	p.audit.Lock()
+	defer p.audit.Unlock()
 	if p.save(c) != nil {
-		p.auditFailed.Store(true)
+		p.auditFailed[c.Owner] = true
 	}
+}
+
+// Inspect string literals even in SSE frames and truncated payloads.
+func escapedCredential(data []byte, secrets []string) bool {
+	for {
+		start := bytes.IndexByte(data, '"')
+		if start < 0 {
+			return false
+		}
+		data = data[start:]
+		escaped := false
+		i := 1
+		for i < len(data) && data[i] != '"' {
+			if data[i] == '\\' {
+				escaped = true
+				i++
+			}
+			i++
+		}
+		if i >= len(data) {
+			return escaped
+		}
+		if escaped {
+			var value string
+			if json.Unmarshal(data[:i+1], &value) != nil || containsCredential(value, secrets) {
+				return true
+			}
+		}
+		data = data[i+1:]
+	}
+}
+
+func containsCredential(value string, secrets []string) bool {
+	for _, secret := range secrets {
+		if secret != "" && strings.Contains(value, secret) {
+			return true
+		}
+	}
+	return false
+}
+
+func (c Call) sensitive(secrets []string) bool {
+	for _, body := range [][]byte{c.Request, c.Response} {
+		for _, secret := range secrets {
+			if secret != "" && bytes.Contains(body, []byte(secret)) {
+				return true
+			}
+		}
+		if bytes.IndexByte(body, '\\') >= 0 {
+			for line := range bytes.Lines(body) {
+				if escapedCredential(line, secrets) {
+					return true
+				}
+			}
+		}
+	}
+	// Fragments in different events can form a credential only after assembly.
+	var h timeline
+	h.normalize(&c)
+	if containsCredential(c.Answer, secrets) || containsCredential(c.Instructions, secrets) {
+		return true
+	}
+	for _, tool := range append(c.Messages, c.Tools...) {
+		if containsCredential(tool.Text, secrets) || containsCredential(tool.ID, secrets) || containsCredential(tool.Name, secrets) {
+			return true
+		}
+	}
+	return false
 }

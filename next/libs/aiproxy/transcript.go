@@ -2,6 +2,7 @@ package aiproxy
 
 import (
 	"bufio"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"crypto/rand"
@@ -152,11 +153,9 @@ func (p *Proxy) compress(o Owner) error {
 }
 
 func (p *Proxy) save(c *Call) error {
-	p.audit.Lock()
-	defer p.audit.Unlock()
 	o := c.Owner
 	var active bool
-	err := p.db.QueryRow("SELECT COALESCE(MAX(id),0)+1, EXISTS(SELECT 1 FROM leases WHERE agent=? AND iteration=?) FROM ai_requests WHERE agent=? AND iteration=?", o.Agent, o.key(), o.Agent, o.key()).Scan(&c.ID, &active)
+	err := p.db.QueryRow("SELECT COALESCE(MAX(last),0)+1, EXISTS(SELECT 1 FROM leases WHERE agent=? AND iteration=?) FROM audit_heads WHERE agent=? AND iteration=?", o.Agent, o.key(), o.Agent, o.key()).Scan(&c.ID, &active)
 	if err != nil {
 		return err
 	}
@@ -261,11 +260,12 @@ func (p *Proxy) read(ctx context.Context, o Owner, visit func(Call) error) (stri
 			}
 		}
 	}
-	var count int64
-	if err := p.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM ai_requests WHERE agent=? AND iteration=?", o.Agent, o.key()).Scan(&count); err != nil {
+	var count, head int64
+	if err := p.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE((SELECT last FROM audit_heads WHERE agent=? AND iteration=?),0)
+ FROM ai_requests WHERE agent=? AND iteration=?`, o.Agent, o.key(), o.Agent, o.key()).Scan(&count, &head); err != nil {
 		return "", errAudit
 	}
-	if count != last || p.auditFailed.Load() {
+	if count != last || last != head {
 		warning = gap
 	}
 	return warning, nil
@@ -301,6 +301,9 @@ func (p *Proxy) Transcript(ctx context.Context, o Owner, after int64, raw bool) 
 		}
 		return nil
 	})
+	if p.auditFailed[o] {
+		warning = gap
+	}
 	page.Warning = warning
 	if err == stop {
 		err = nil
@@ -324,12 +327,11 @@ func (p *Proxy) Reindex(ctx context.Context) error {
 		if warning != "" {
 			return errors.New(gap)
 		}
+		delete(p.auditFailed, o)
 		return nil
 	}
-	if err := each(ctx, root, "threads", func(_ *os.File, id string) error { return rebuild(Owner{Thread: id}) }); err != nil {
-		return err
-	}
-	return each(ctx, root, "agents", func(agents *os.File, agent string) error {
+	threadErr := each(ctx, root, "threads", func(_ *os.File, id string) error { return rebuild(Owner{Thread: id}) })
+	agentErr := each(ctx, root, "agents", func(agents *os.File, agent string) error {
 		dir, err := private(agents, agent, unix.O_DIRECTORY)
 		if err != nil {
 			return errAudit
@@ -337,6 +339,7 @@ func (p *Proxy) Reindex(ctx context.Context) error {
 		defer dir.Close()
 		return each(ctx, dir, "iterations", func(_ *os.File, id string) error { return rebuild(Owner{Agent: agent, Iteration: id}) })
 	})
+	return cmp.Or(threadErr, agentErr)
 }
 
 func each(ctx context.Context, parent *os.File, name string, visit func(*os.File, string) error) error {
@@ -348,10 +351,11 @@ func each(ctx context.Context, parent *os.File, name string, visit func(*os.File
 		return errAudit
 	}
 	defer dir.Close()
+	var failure error
 	for {
 		entries, err := dir.ReadDir(64)
 		if err == io.EOF {
-			return nil
+			return failure
 		}
 		if err != nil {
 			return errAudit
@@ -361,11 +365,11 @@ func each(ctx context.Context, parent *os.File, name string, visit func(*os.File
 				return ctx.Err()
 			}
 			if entry.Type()&os.ModeSymlink != 0 {
-				return errAudit
+				failure = errAudit
 			}
 			if entry.IsDir() {
 				if err := visit(dir, entry.Name()); err != nil {
-					return err
+					failure = err
 				}
 			}
 		}
