@@ -155,7 +155,7 @@ func (s *Agents) Assign(ctx context.Context, name, ref string) (Agent, error) {
 }
 
 func (s *Agents) change(ctx context.Context, kind string, a Agent, write func(context.Context, *sql.Tx, Agent) error) error {
-	if s.r.stopping {
+	if s.r.lifetime.Err() != nil {
 		return errors.New("runtime is stopping")
 	}
 	var e Event

@@ -48,9 +48,13 @@ func (s *Iterations) active(ctx context.Context, name string) (bool, error) {
 func (s *Iterations) Start(ctx context.Context, name string) (Iteration, error) {
 	s.r.mu.Lock()
 	defer s.r.mu.Unlock()
-	if !s.r.started || s.r.stopping {
+	if s.r.loopDone == nil || s.r.lifetime.Err() != nil {
 		return Iteration{}, errors.New("runtime not running")
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := context.AfterFunc(s.r.lifetime, cancel)
+	defer stop()
 	a, err := s.r.Agents.Get(ctx, name)
 	if err != nil {
 		return Iteration{}, err
@@ -87,7 +91,7 @@ func (s *Iterations) stop(ctx context.Context, name string) error {
 
 // Record the intent before contacting a shim that might still be starting.
 func (s *Iterations) cancel(ctx context.Context, it Iteration) error {
-	if s.r.stopping {
+	if s.r.lifetime.Err() != nil {
 		return errors.New("runtime is stopping")
 	}
 	if it.Reason == "canceled" {
