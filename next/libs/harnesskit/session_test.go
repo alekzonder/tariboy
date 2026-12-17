@@ -104,6 +104,9 @@ func TestSessionContract(t *testing.T) {
 			if err = s.Steer(p.RequestID, "late"); err != ErrBusy {
 				t.Fatal(err)
 			}
+			if name == "codex" && s.Snapshot().TurnID != "turn" {
+				t.Fatal(s.Snapshot())
+			}
 			hist, err := s.History(context.Background())
 			if err != nil || len(hist) != 1 || hist[0].Text != "history" {
 				t.Fatalf("%v %v", hist, err)
@@ -207,6 +210,9 @@ func TestChild(t *testing.T) {
 			reply(obj{"protocolVersion": 1, "agentInfo": obj{"version": version}, "_meta": obj{"steering": obj{"supported": settings}}, "agentCapabilities": obj{"loadSession": true}, "userAgent": agent})
 		case "initialized":
 		case "thread/start", "thread/resume":
+			if os.Getenv("READ_ONLY") != "" {
+				return
+			}
 			if settings {
 				if params["sandbox"] != "workspace-write" || params["approvalsReviewer"] != "auto_review" || str(child(child(child(params, "config"), "model_providers"), "tariboy"), "base_url") != "http://127.0.0.1:4567/lease/v1" {
 					return
@@ -581,5 +587,17 @@ func TestSnapshotOutcome(t *testing.T) {
 	s.finish("done", "end_turn")
 	if state := s.Snapshot(); state.Outcome != "end_turn" || state.Seq != 2 {
 		t.Fatal(state)
+	}
+}
+
+func TestReadHistory(t *testing.T) {
+	for _, name := range []string{"codex", "opencode"} {
+		c := fake(t, name)
+		c.SessionID = "native"
+		c.Env = append(c.Env, "READ_ONLY=1")
+		hist, err := ReadHistory(t.Context(), c)
+		if err != nil || len(hist) != 1 || hist[0].Text != "history" {
+			t.Fatal(hist, err)
+		}
 	}
 }

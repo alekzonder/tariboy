@@ -30,7 +30,7 @@ type Session struct {
 	progressed                           bool
 	caps                                 Capabilities
 	codex, loading, starting, cancelling bool
-	cwd, id, turn, outcome               string
+	cwd, id, turn, turnID, outcome       string
 	permissions                          map[string]approval
 	replay                               []Event
 }
@@ -41,22 +41,10 @@ type approval struct {
 }
 
 func Open(ctx context.Context, c Config) (*Session, error) {
-	caps, err := Inspect(ctx, c.Harness)
+	s, err := connect(ctx, c)
 	if err != nil {
 		return nil, err
 	}
-	if err = c.validate(caps); err != nil {
-		return nil, err
-	}
-	s := &Session{
-		caps: caps, cwd: c.CWD, id: c.SessionID, codex: c.Harness == "codex",
-		closed: make(chan struct{}), done: make(chan struct{}), events: make(chan Event, 128),
-		pending: make(map[string]func(frame)), permissions: make(map[string]approval),
-	}
-	if err = s.start(c); err != nil {
-		return nil, err
-	}
-	s.caps.Installed = true
 	if s.codex {
 		err = s.openCodex(ctx, c)
 	} else {
@@ -77,13 +65,14 @@ type Snapshot struct {
 	Outcome     string
 	Seq         uint64
 	RequestID   string
+	TurnID      string // Native Codex turn, retained through completion.
 	Permissions []Event
 }
 
 func (s *Session) Snapshot() Snapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	state := Snapshot{Seq: s.seq, RequestID: s.turn}
+	state := Snapshot{Seq: s.seq, RequestID: s.turn, TurnID: s.turnID}
 	if s.turn == "" {
 		state.Outcome = s.outcome
 	}
@@ -329,4 +318,47 @@ func permissionAction(f frame) string {
 	default:
 		return "tool"
 	}
+}
+
+func connect(ctx context.Context, c Config) (*Session, error) {
+	caps, err := Inspect(ctx, c.Harness)
+	if err != nil {
+		return nil, err
+	}
+	if err = c.validate(caps); err != nil {
+		return nil, err
+	}
+	s := &Session{
+		caps: caps, cwd: c.CWD, id: c.SessionID, codex: c.Harness == "codex",
+		closed: make(chan struct{}), done: make(chan struct{}), events: make(chan Event, 128),
+		pending: make(map[string]func(frame)), permissions: make(map[string]approval),
+	}
+	if err = s.start(c); err != nil {
+		return nil, err
+	}
+	s.caps.Installed = true
+
+	return s, nil
+}
+
+// ReadHistory queries an existing session without sending input. ACP requires
+// exclusive ownership for the duration of session/load.
+func ReadHistory(ctx context.Context, c Config) ([]Event, error) {
+	if c.SessionID == "" {
+		return nil, ErrInvalid
+	}
+	s, err := connect(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	defer s.Close()
+	if s.codex {
+		err = s.initCodex(ctx, c)
+	} else {
+		_, err = s.initACP(ctx, c)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return s.History(ctx)
 }

@@ -19,37 +19,44 @@ func support(ok bool) Support {
 	return Unsupported
 }
 
-func (s *Session) openACP(ctx context.Context, c Config) error {
+func (s *Session) initACP(ctx context.Context, c Config) (bool, error) {
 	r, err := s.call(ctx, "initialize", object{"protocolVersion": 1, "clientCapabilities": object{}})
 	if err != nil {
-		return err
+		return false, err
 	}
 	if r["protocolVersion"] != float64(1) {
-		return ErrUnsupported
+		return false, ErrUnsupported
 	}
 	caps := child(r, "agentCapabilities")
 	load := caps["loadSession"] == true
 	resume := child(child(caps, "sessionCapabilities"), "resume") != nil
 	s.caps.Version = str(child(r, "agentInfo"), "version")
 	if c.Proxy != nil && verifiedVersion[c.Harness] != s.caps.Version {
-		return ErrUnsupported
+		return false, ErrUnsupported
 	}
 	s.caps.Resume = support(load || resume)
 	s.caps.History = support(load)
 	s.caps.Permissions = Supported
 	s.caps.Steering = support(child(child(r, "_meta"), "steering")["supported"] == true)
+	return resume, nil
+}
+func (s *Session) openACP(ctx context.Context, c Config) error {
+	resume, err := s.initACP(ctx, c)
+	if err != nil {
+		return err
+	}
 	method := "session/new"
 	if c.SessionID != "" {
 		switch {
 		case resume:
 			method = "session/resume"
-		case load:
+		case s.caps.History == Supported:
 			method = "session/load"
 		default:
 			return ErrUnsupported
 		}
 	}
-	r, err = s.call(ctx, method, s.acpParams())
+	r, err := s.call(ctx, method, s.acpParams())
 	if err != nil {
 		return err
 	}
