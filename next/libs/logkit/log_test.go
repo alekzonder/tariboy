@@ -1,0 +1,136 @@
+package logkit
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+func check(t *testing.T, e error) {
+	t.Helper()
+	if e != nil {
+		t.Fatal(e)
+	}
+}
+
+func TestRotateRead(t *testing.T) {
+	path := t.TempDir() + "/log"
+	l, e := Open(path, Options{MaxSize: 1})
+	check(t, e)
+	defer l.Close()
+	ctx := WithIDs(t.Context(), "req", 42)
+	logger := l.Logger.With("component", "image", "secret", "private")
+	logger.Debug("filtered")
+	if s, e := os.Stat(path); e != nil || s.Size() != 0 || s.Mode().Perm() != 0600 {
+		t.Fatal(s, e)
+	}
+	for i := range 7 {
+		logger.WarnContext(ctx, fmt.Sprint(i), "code", "image.build", "error", errors.New("private"))
+	}
+	if _, e := os.Stat(path + ".5"); !os.IsNotExist(e) {
+		t.Fatal(e)
+	}
+	for _, suffix := range []string{"", ".1", ".2", ".3", ".4"} {
+		b, e := os.ReadFile(path + suffix)
+		check(t, e)
+		if strings.Contains(string(b), "private") {
+			t.Fatal(string(b))
+		}
+	}
+	f := Filter{Level: slog.LevelWarn, RequestID: "req", OperationID: 42, Component: "image", Since: time.Now().Add(-time.Hour), Tail: 2, Follow: true}
+	c, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	var got []string
+	e = Read(c, path, f, func(r Record) error {
+		got = append(got, r.Message)
+		if r.Code != "image.build" {
+			t.Fatal(r)
+		}
+		if len(got) == 2 {
+			logger.InfoContext(ctx, "skip")
+			logger.WarnContext(ctx, "next", "code", "image.build")
+		}
+		if len(got) == 3 {
+			cancel()
+		}
+		return nil
+	})
+	if !errors.Is(e, context.Canceled) || strings.Join(got, ",") != "5,6,next" {
+		t.Fatal(got, e)
+	}
+}
+
+func TestUnsafeAndExpired(t *testing.T) {
+	p := t.TempDir() + "/log"
+	check(t, os.WriteFile(p, []byte("malformed\n"), 0600))
+	check(t, Read(t.Context(), p, Filter{}, func(Record) error { t.Fatal("malformed"); return nil }))
+	old := time.Now().Add(-15 * 24 * time.Hour)
+	check(t, os.Chtimes(p, old, old))
+	l, e := Open(p, Options{Level: slog.LevelDebug})
+	check(t, e)
+	l.Logger.Debug("Bearer private")
+	check(t, l.Close())
+	b, e := os.ReadFile(p)
+	check(t, e)
+	if len(b) == 0 || strings.Contains(string(b), "private") || strings.Contains(string(b), "malformed") {
+		t.Fatal(string(b))
+	}
+	check(t, os.Symlink(p, p+".1"))
+	if _, e = Open(p, Options{}); e == nil {
+		t.Fatal("accepted symlink")
+	}
+	if e = Read(t.Context(), p, Filter{}, func(Record) error { return nil }); e == nil {
+		t.Fatal("followed symlink")
+	}
+}
+
+func TestCurrentSymlink(t *testing.T) {
+	p := t.TempDir() + "/log"
+	check(t, os.WriteFile(p+".other", nil, 0600))
+	check(t, os.Symlink("log.other", p))
+	if _, e := Open(p, Options{}); e == nil {
+		t.Fatal("opened symlink")
+	}
+	if e := Read(t.Context(), p, Filter{}, func(Record) error { return nil }); e == nil {
+		t.Fatal("read symlink")
+	}
+}
+
+func TestPartial(t *testing.T) {
+	p := t.TempDir() + "/log"
+	check(t, os.WriteFile(p, []byte("partial"), 0600))
+	l, e := Open(p, Options{})
+	check(t, e)
+	l.Logger.Info("safe")
+	check(t, l.Close())
+	var out []string
+	check(t, Read(t.Context(), p, Filter{}, func(r Record) error { out = append(out, r.Message); return nil }))
+	if strings.Join(out, ",") != "safe" {
+		t.Fatal(out)
+	}
+}
+
+func TestRotationDuringRead(t *testing.T) {
+	p := t.TempDir() + "/log"
+	l, e := Open(p, Options{MaxSize: 1})
+	check(t, e)
+	defer l.Close()
+	l.Logger.Info("first")
+	l.Logger.Info("second")
+	var got []string
+	check(t, Read(t.Context(), p, Filter{}, func(r Record) error {
+		got = append(got, r.Message)
+		if len(got) == 1 {
+			l.Logger.Info("third")
+		}
+		return nil
+	}))
+	if strings.Join(got, ",") != "first,second,third" {
+		t.Fatal(got)
+	}
+}

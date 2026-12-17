@@ -1,0 +1,118 @@
+// Package logkit writes and reads private, rotating system logs.
+package logkit
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"os"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+)
+
+type Options struct {
+	Level     slog.Level
+	Component string
+	MaxSize   int64
+	MaxFiles  int
+	MaxAge    time.Duration
+}
+
+type Record struct {
+	Time        time.Time  `json:"time"`
+	Level       slog.Level `json:"level"`
+	Component   string     `json:"component"`
+	Message     string     `json:"message"`
+	RequestID   string     `json:"request_id,omitempty"`
+	OperationID int64      `json:"operation_id,omitempty"`
+	Code        string     `json:"code,omitempty"`
+}
+
+type Log struct {
+	Logger  *slog.Logger
+	mu      sync.Mutex
+	opts    Options
+	dir     *os.Root
+	name    string
+	file    *os.File
+	failure error
+}
+
+type ids struct {
+	request   string
+	operation int64
+}
+
+type idsKey struct{}
+
+func WithIDs(ctx context.Context, request string, operation int64) context.Context {
+	return context.WithValue(ctx, idsKey{}, ids{request, operation})
+}
+
+var identifier = regexp.MustCompile(`^[a-zA-Z0-9_.:-]{1,128}$`)
+var sensitive = regexp.MustCompile(`(?i)://|bearer\s|(?:password|token|secret|api[_-]?key|authorization)\s*[:=]|sk-[a-z0-9_-]{10,}`)
+
+func id(s string) string {
+	if identifier.MatchString(s) && !sensitive.MatchString(s) {
+		return s
+	}
+	return ""
+}
+
+func (r *Record) sanitize() {
+	r.RequestID = id(r.RequestID)
+	r.Code = id(r.Code)
+	r.Component = id(r.Component)
+	if r.Component == "" {
+		r.Component = "system"
+	}
+	if len(r.Message) > 2048 || sensitive.MatchString(r.Message) || strings.IndexFunc(r.Message, func(c rune) bool { return !unicode.IsPrint(c) }) >= 0 {
+		r.Message = "[redacted]"
+	}
+}
+
+type handler struct {
+	log             *Log
+	component, code string
+	grouped         bool
+}
+
+func (h handler) Enabled(_ context.Context, l slog.Level) bool { return l >= h.log.opts.Level }
+func (h *handler) attr(a slog.Attr) bool {
+	if !h.grouped && a.Value.Kind() == slog.KindString {
+		switch a.Key {
+		case "component":
+			h.component = a.Value.String()
+		case "code":
+			h.code = a.Value.String()
+		}
+	}
+	return true
+}
+
+func (h handler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	for _, a := range attrs {
+		h.attr(a)
+	}
+	return h
+}
+
+func (h handler) WithGroup(name string) slog.Handler {
+	h.grouped = h.grouped || name != ""
+	return h
+}
+
+func (h handler) Handle(ctx context.Context, s slog.Record) error {
+	s.Attrs(h.attr)
+	correlation, _ := ctx.Value(idsKey{}).(ids)
+	r := Record{Time: s.Time.UTC(), Level: s.Level, Component: h.component, Message: s.Message, RequestID: correlation.request, OperationID: correlation.operation, Code: h.code}
+	r.sanitize()
+	b, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	return h.log.write(append(b, '\n'))
+}
