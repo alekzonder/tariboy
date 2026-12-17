@@ -157,11 +157,9 @@ func (p *Peer) Call(ctx context.Context, method string, params, result any) erro
 		if ctx.Value(longCallKey{}) == method {
 			select {
 			case res := <-ch:
-				if res.Error == nil {
-					return res.decode(result)
-				}
+				return res.decode(result)
 			case <-p.Done():
-			case <-time.After(5 * time.Second):
+				return net.ErrClosed
 			}
 		}
 		return ctx.Err()

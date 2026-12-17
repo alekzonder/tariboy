@@ -78,14 +78,14 @@ func (h *Host) executeOperation(ctx context.Context, s *Session, call moduleprot
 	defer func() { s.progressMu.Lock(); delete(s.progress, call.ID); s.progressMu.Unlock() }()
 	var out json.RawMessage
 	err := s.Peer.Call(rpckit.WithLongCall(ctx, moduleproto.OperationMethod), moduleproto.OperationMethod, call, &out)
-	if h.Ready(s.Manifest.Name) != s {
-		return nil, service.Denied()
-	}
-	if err != nil {
+	if err != nil || h.Ready(s.Manifest.Name) != s {
 		if ctx.Err() != nil {
-			return nil, ctx.Err()
+			rpcErr, ok := errors.AsType[*rpckit.Error](err)
+			if errors.Is(err, context.Canceled) || ok && rpcErr.Code == rpckit.Canceled {
+				return nil, ctx.Err()
+			}
 		}
-		return nil, errors.New("module operation failed")
+		return nil, diagnostickit.New("module.unconfirmed", "Module operation outcome is unconfirmed").WithHint("The module may have made changes. Inspect its state before retrying.")
 	}
 	result, err := schema.PublicResult(out)
 	if err != nil {

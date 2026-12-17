@@ -332,3 +332,22 @@ func TestHTTPRedirectCannotReplayWrites(t *testing.T) {
 		}
 	}
 }
+
+func TestLongCallWaitsForPublishedResult(t *testing.T) {
+	t.Parallel()
+	var r Registry
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	check(t, Register(&r, "publish", func(handler context.Context, _ struct{}) (int, error) {
+		cancel()
+		<-handler.Done()
+		time.Sleep(6 * time.Second)
+		return 42, nil
+	}))
+	_, peer := pair(t, &r, nil)
+	var got int
+	check(t, peer.Call(WithLongCall(ctx, "publish"), "publish", nil, &got))
+	if got != 42 {
+		t.Fatal(got)
+	}
+}

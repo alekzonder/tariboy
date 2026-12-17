@@ -83,3 +83,14 @@ func TestLongCallPreservesCommit(t *testing.T) {
 		t.Fatal(result)
 	}
 }
+
+func TestLongCallPreservesFailureAfterCancellation(t *testing.T) {
+	var r Registry
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	check(t, Register(&r, "publish", func(context.Context, struct{}) (int, error) { cancel(); return 0, errors.New("publication failed") }))
+	err := r.Call(WithLongCall(ctx, "publish"), "publish", nil, nil)
+	if e, ok := errors.AsType[*Error](err); !ok || e.Code != -32603 {
+		t.Fatal(err)
+	}
+}
