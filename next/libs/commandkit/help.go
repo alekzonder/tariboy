@@ -30,12 +30,16 @@ func (c Command) Completions() []string {
 }
 
 func (c Command) unknown(name string) error {
+	message := "unknown option"
+	if len(name) <= 64 && (strings.HasPrefix(name, "--") && keyPattern.MatchString(name[2:]) || len(name) == 2 && shortPattern.MatchString(name[1:])) {
+		message += " " + name
+	}
 	for _, candidate := range c.Completions() {
 		if closeName(name, candidate) {
-			return fmt.Errorf("unknown option. Did you mean %s?", candidate)
+			return fmt.Errorf("%s. Did you mean %s?", message, candidate)
 		}
 	}
-	return errors.New("unknown option")
+	return errors.New(message)
 }
 
 // Accept one typo, including adjacent transposition.

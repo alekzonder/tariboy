@@ -182,6 +182,9 @@ func (c Command) Parse(args []string) (map[string]any, error) {
 				value = args[i]
 			}
 		} else {
+			for len(positional) > 0 && params[positional[0].Key] != nil {
+				positional = positional[1:]
+			}
 			if len(positional) == 0 {
 				return nil, errors.New("unexpected positional argument")
 			}
