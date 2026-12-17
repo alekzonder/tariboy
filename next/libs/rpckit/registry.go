@@ -17,9 +17,10 @@ import (
 
 // Registry is ready to use at its zero value. Handlers may run concurrently.
 type Registry struct {
-	mu       sync.RWMutex
-	methods  map[string]entry
-	fallback func(context.Context, string, json.RawMessage) (any, error)
+	mu             sync.RWMutex
+	methods        map[string]entry
+	requestContext func(context.Context) context.Context
+	fallback       func(context.Context, string, json.RawMessage) (any, error)
 }
 
 type Method struct {
@@ -70,6 +71,14 @@ func Register[P, R any](r *Registry, name string, fn func(context.Context, P) (R
 	return nil
 }
 
+// SetRequestContext decorates each authorized call before invoking its handler.
+// The function must be concurrency-safe and derive its result from the supplied context.
+func (r *Registry) SetRequestContext(fn func(context.Context) context.Context) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.requestContext = fn
+}
+
 // SetFallback routes unknown application methods. The host owns authorization.
 func (r *Registry) SetFallback(fn func(context.Context, string, json.RawMessage) (any, error)) {
 	r.mu.Lock()
@@ -106,7 +115,11 @@ func (r *Registry) invoke(ctx context.Context, q request) (result any, err error
 		r.mu.RLock()
 		e, ok := r.methods[q.Method]
 		fallback := r.fallback
+		decorate := r.requestContext
 		r.mu.RUnlock()
+		if decorate != nil {
+			ctx = decorate(ctx)
+		}
 		if ok {
 			return e.invoke(ctx, q.Params)
 		}
