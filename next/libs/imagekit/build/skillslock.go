@@ -170,10 +170,6 @@ func (rs *restorer) lockEntries() map[string]lock.Entry {
 // skills-lock.json in its directory or in the Store root. With a resolver it
 // also opens tbox-lock.json, whose records pin the github skills.
 func (j *job) prepareRestore() error {
-	hdr, err := tfile.Parse(j.dir)
-	if err != nil || hdr.SchemaVersion != 2 {
-		return err
-	}
 	sets, roots, err := readSkillLocks(j.dir, j.opts.StoreRoot)
 	if err != nil || len(sets) == 0 {
 		return err

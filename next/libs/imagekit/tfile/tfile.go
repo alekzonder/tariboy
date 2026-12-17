@@ -161,10 +161,10 @@ func (f *File) validate(fields map[string]yaml.Node) error {
 		return schemaFailure("capabilities", fields["capabilities"].Line, err)
 	}
 	if len(f.Skills) > maxSkillEntries {
-		return schemaFailure("skills", fields["skills"].Line, fmt.Errorf("skills has %d entries, maximum is %d", len(f.Skills), maxSkillEntries))
+		return schemaFailure("skills", fields["skills"].Line, rule(fmt.Sprintf("Use at most %d skills.", maxSkillEntries)))
 	}
 	if len(f.Prompts) > maxPromptEntries {
-		return schemaFailure("prompts", fields["prompts"].Line, fmt.Errorf("prompts has %d entries, maximum is %d", len(f.Prompts), maxPromptEntries))
+		return schemaFailure("prompts", fields["prompts"].Line, rule(fmt.Sprintf("Use at most %d prompts.", maxPromptEntries)))
 	}
 	for i, s := range f.Skills {
 		if err := validateSkill(f.SchemaVersion, s); err != nil {
@@ -220,18 +220,18 @@ func count(values ...string) int {
 func validateRemote(schema int, git, path, ref, url, only string) error {
 	if schema == 2 {
 		if count(git, path, ref, url, only) > 0 {
-			return errors.New("git, path, ref, url and only need schema_version 3")
+			return rule("Use schema_version 3 for git, path, ref, url or only.")
 		}
 		return nil
 	}
 	if only != "" && only != onlyTariboy {
-		return fmt.Errorf("only must be %q, got %q", onlyTariboy, only)
+		return rule("Set only to tariboy or omit it.")
 	}
 	if git != "" && path == "" {
-		return errors.New("path is required with git")
+		return rule("Set path to the file or directory within the Git repository.")
 	}
 	if git == "" && (path != "" || ref != "") {
-		return errors.New("path and ref are allowed only with git")
+		return rule("Set git or remove path and ref.")
 	}
 	return nil
 }
@@ -244,7 +244,7 @@ func validateSkill(schema int, s SkillEntry) error {
 		return errors.New("exactly one of dir, git or url is required")
 	}
 	if schema == 3 && strings.HasPrefix(s.Dir, modulesPrefix) && s.Only != onlyTariboy {
-		return fmt.Errorf("dir %q needs only: %s", s.Dir, onlyTariboy)
+		return rule("Set only to tariboy for module skill directories.")
 	}
 	return nil
 }
@@ -257,7 +257,7 @@ func validatePrompt(schema int, p PromptEntry, seenRuntime map[string]bool) erro
 		return errors.New("exactly one of file, git, url or runtime is required")
 	}
 	if schema == 3 && strings.HasPrefix(p.File, modulesPrefix) && p.Only != onlyTariboy {
-		return fmt.Errorf("file %q needs only: %s", p.File, onlyTariboy)
+		return rule("Set only to tariboy for module prompt files.")
 	}
 	if p.Runtime == "" {
 		return nil

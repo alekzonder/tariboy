@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"regexp"
 	"strconv"
+	"strings"
 
 	"github.com/alekzonder/tariboy/next/libs/diagnostickit"
 	"gopkg.in/yaml.v3"
@@ -72,6 +73,9 @@ func decodeFailure(err error, fields map[string]yaml.Node) *diagnostickit.Diagno
 		line, _ := strconv.Atoi(parts[1])
 		d.WithLine(line)
 		if typ != nil {
+			if strings.Contains(msg, ": field ") && strings.Contains(msg, " not found in type ") {
+				return unknownField(msg, fields, line, err)
+			}
 			for _, key := range []string{"schema_version", "image_version", "skills", "prompts", "capabilities", "extends"} {
 				if fields[key].Line == line {
 					return schemaFailure(key, line, err)
@@ -82,13 +86,66 @@ func decodeFailure(err error, fields map[string]yaml.Node) *diagnostickit.Diagno
 	return d
 }
 
+// A YAML key is user input. Only repeat recognized public names in diagnostics.
+func unknownField(msg string, fields map[string]yaml.Node, line int, err error) *diagnostickit.Diagnostic {
+	d := schemaFailure("", line, err)
+	d.Message = "Unknown configuration field"
+	switch {
+	case strings.HasSuffix(msg, " in type tfile.File"):
+		_, key, _ := strings.Cut(msg, ": field ")
+		node := fields[strings.TrimSuffix(key, " not found in type tfile.File")]
+		if fields["capabilities"].Kind == 0 && namedEntries(node) {
+			return d.WithHint(`Rename this field to "capabilities". Keep the list of name entries.`)
+		}
+	case strings.HasSuffix(msg, " in type tfile.SkillEntry"):
+		return d.WithField("skills").WithHint("Use dir, git, path, ref, url or only in a skill entry.")
+	case strings.HasSuffix(msg, " in type tfile.PromptEntry"):
+		return d.WithField("prompts").WithHint("Use file, runtime, git, path, ref, url or only in a prompt entry.")
+	case strings.HasSuffix(msg, " in type tfile.Capability"):
+		return d.WithField("capabilities").WithHint("Use name in a capability entry.")
+	}
+	return d.WithHint("Use schema_version, image_version, extends, capabilities, skills or prompts at the top level.")
+}
+
+func namedEntries(node yaml.Node) bool {
+	if node.Kind != yaml.SequenceNode || len(node.Content) == 0 {
+		return false
+	}
+	for _, item := range node.Content {
+		if item.Kind != yaml.MappingNode || len(item.Content) != 2 || item.Content[0].Value != "name" {
+			return false
+		}
+	}
+	return true
+}
+
+// A rule contains only public guidance, never values from the manifest.
+type rule string
+
+func (r rule) Error() string { return string(r) }
+
 func schemaFailure(field string, line int, err error) *diagnostickit.Diagnostic {
-	hint := "Check field names and values against schema 2 or 3."
-	switch field {
+	hint := "Use a mapping with schema_version 2 or 3."
+	section, _, _ := strings.Cut(field, "[")
+	switch section {
 	case "schema_version":
 		hint = "Use schema_version 2 or 3."
 	case "image_version":
 		hint = "Use a semantic version such as 1.0.0."
+	case "extends":
+		hint = "Use a list of paths starting with ./, ../ or /."
+	case "capabilities":
+		hint = "Use a list of entries with a unique, nonempty name."
+	case "skills":
+		hint = "Use a list of skills. Specify exactly one of dir, git or url per entry."
+	case "prompts":
+		hint = "Use a list of prompts. Specify exactly one of file, runtime, git or url per entry."
+	}
+	if strings.HasSuffix(field, ".runtime") {
+		hint = "Use each runtime placeholder at most once. Valid names are " + strings.Join(runtimeNames, ", ") + "."
+	}
+	if r, ok := err.(rule); ok {
+		hint = r.Error()
 	}
 	return diagnostickit.New("image.schema_invalid", "Invalid image configuration").WithFile(Filename).WithLine(line).WithField(field).WithHint(hint).WithCause(err)
 }
