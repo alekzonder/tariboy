@@ -79,7 +79,7 @@ replace {PROJECT} => ..
         self.check_guard("forbidden dependency " + PROJECT + "/core")
 
     def test_operator_kits(self):
-        for name in ("commandkit", "diagnostickit", "logkit", "operationkit"):
+        for name in ("commandkit", "diagnostickit", "harnesskit", "logkit", "operationkit"):
             mod = f"libs/{name}"
             self.write(f"{mod}/go.mod", f"""module {PROJECT}/{mod}
 go 1.26.3

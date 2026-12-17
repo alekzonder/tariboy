@@ -1,0 +1,185 @@
+package harnesskit
+
+import (
+	"context"
+	"slices"
+)
+
+func (s *Session) acpParams() object {
+	p := object{"cwd": s.cwd, "mcpServers": []object{}}
+	if s.id != "" {
+		p["sessionId"] = s.id
+	}
+	return p
+}
+func support(ok bool) Support {
+	if ok {
+		return Supported
+	}
+	return Unsupported
+}
+
+func (s *Session) openACP(ctx context.Context, c Config) error {
+	r, err := s.call(ctx, "initialize", object{"protocolVersion": 1, "clientCapabilities": object{}})
+	if err != nil {
+		return err
+	}
+	if r["protocolVersion"] != float64(1) {
+		return ErrUnsupported
+	}
+	caps := child(r, "agentCapabilities")
+	load := caps["loadSession"] == true
+	resume := child(child(caps, "sessionCapabilities"), "resume") != nil
+	s.caps.Version = str(child(r, "agentInfo"), "version")
+	if c.Proxy != nil && verifiedProxy[c.Harness] != s.caps.Version {
+		return ErrUnsupported
+	}
+	s.caps.Resume = support(load || resume)
+	s.caps.History = support(load)
+	s.caps.Permissions = Supported
+	s.caps.Steering = support(child(child(r, "_meta"), "steering")["supported"] == true)
+	method := "session/new"
+	if c.SessionID != "" {
+		switch {
+		case resume:
+			method = "session/resume"
+		case load:
+			method = "session/load"
+		default:
+			return ErrUnsupported
+		}
+	}
+	r, err = s.call(ctx, method, s.acpParams())
+	if err != nil {
+		return err
+	}
+	id := str(r, "sessionId")
+	if id == "" {
+		id = c.SessionID
+	}
+	if id == "" || c.SessionID != "" && id != c.SessionID {
+		return ErrRejected
+	}
+	s.mu.Lock()
+	s.id = id
+	s.mu.Unlock()
+	if err = s.configureACP(ctx, c, r); err != nil {
+		return err
+	}
+	if c.Proxy != nil {
+		s.caps.Proxy = Supported
+	}
+	return nil
+}
+
+func option(r object, name string) object {
+	for _, o := range list(r, "configOptions") {
+		id := str(o, "id")
+		if id == name || str(o, "category") == name || name == "effort" && (id == "thought_level" || id == "reasoning_effort" || str(o, "category") == "thought_level") {
+			return o
+		}
+	}
+	return nil
+}
+
+func (s *Session) configureACP(ctx context.Context, c Config, r object) error {
+	model := c.Model
+	if c.Harness == "opencode" && c.Proxy != nil {
+		model = "tariboy/" + model
+	}
+	modes := child(r, "modes")
+	for _, field := range []struct {
+		name, value string
+		actual      *string
+	}{
+		{"model", model, &s.caps.Model}, {"effort", c.Effort, &s.caps.Effort}, {"mode", c.PermissionMode, &s.caps.PermissionMode},
+	} {
+		o := option(r, field.name)
+		if o == nil && field.name == "mode" {
+			o = object{"currentValue": modes["currentModeId"]}
+			for _, m := range list(modes, "availableModes") {
+				o["options"] = appendOption(o["options"], str(m, "id"))
+			}
+		}
+		spec := Field{Type: "string", Default: str(o, "currentValue"), ModelDependent: field.name == "effort"}
+		for _, v := range list(o, "options") {
+			if val := str(v, "value"); val != "" {
+				spec.Values = append(spec.Values, val)
+			}
+			for _, item := range list(v, "options") {
+				spec.Values = append(spec.Values, str(item, "value"))
+			}
+		}
+		key := field.name
+		if key == "mode" {
+			key = "permission_mode"
+		}
+		s.caps.Fields[key] = spec
+		*field.actual = spec.Default
+		if field.value == "" || field.value == spec.Default {
+			continue
+		}
+		if !slices.Contains(spec.Values, field.value) {
+			return ErrUnsupported
+		}
+		if str(o, "id") == "" {
+			if _, err := s.call(ctx, "session/set_mode", object{"sessionId": s.id, "modeId": field.value}); err != nil {
+				return err
+			}
+		} else {
+			updated, err := s.call(ctx, "session/set_config_option", object{"sessionId": s.id, "configId": o["id"], "value": field.value})
+			if err != nil {
+				return err
+			}
+			if str(option(updated, field.name), "currentValue") != field.value {
+				return ErrRejected
+			}
+			r = updated
+		}
+		*field.actual = field.value
+	}
+	return nil
+}
+func appendOption(a any, v string) []any {
+	items, _ := a.([]any)
+	return append(items, object{"value": v})
+}
+
+func (s *Session) acpDone(f frame) {
+	switch reason := str(f.Result, "stopReason"); reason {
+	case "end_turn", "max_tokens", "max_turn_requests", "refusal", "cancelled":
+		s.finish("done", reason)
+	default:
+		s.finish("error", "rejected")
+	}
+}
+func (s *Session) acpUpdate(u object) {
+	e := Event{ItemID: str(u, "messageId")}
+	switch str(u, "sessionUpdate") {
+	case "agent_message_chunk", "user_message_chunk":
+		c := child(u, "content")
+		if str(c, "type") != "text" {
+			return
+		}
+		e.Kind = "delta"
+		if u["sessionUpdate"] == "user_message_chunk" {
+			e.Kind = "user"
+		}
+		e.Text = str(c, "text")
+	case "tool_call", "tool_call_update":
+		e.Kind = "tool"
+		e.ItemID = str(u, "toolCallId")
+		e.Status = str(u, "status")
+		if e.Status == "completed" || e.Status == "failed" {
+			e.Kind = "result"
+		}
+	case "plan":
+		for _, entry := range list(u, "entries") {
+			s.emit(Event{Kind: "plan", Text: str(entry, "content"), Status: str(entry, "status")})
+		}
+		return
+	default:
+		return
+	}
+	s.emit(e)
+}

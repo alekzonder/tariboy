@@ -1,0 +1,271 @@
+package harnesskit
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"io"
+	"slices"
+	"strconv"
+	"sync"
+)
+
+type Event struct {
+	Seq                                                            uint64
+	Kind, SessionID, RequestID, Text, Status, PermissionID, ItemID string
+	Choices                                                        []string
+}
+
+type Session struct {
+	mu                                   sync.Mutex
+	once                                 sync.Once
+	stdin                                io.WriteCloser
+	stdout                               io.ReadCloser
+	pid, serial                          int
+	closed, done                         chan struct{}
+	pending                              map[string]func(frame)
+	events                               chan Event
+	seq                                  uint64
+	caps                                 Capabilities
+	codex, loading, starting, cancelling bool
+	cwd, id, turn                        string
+	permissions                          map[string]approval
+	replay                               []Event
+}
+type approval struct {
+	id      json.RawMessage
+	options map[string]string
+}
+
+func Open(ctx context.Context, c Config) (*Session, error) {
+	caps, err := Inspect(ctx, c.Harness)
+	if err != nil {
+		return nil, err
+	}
+	if err = c.validate(caps); err != nil {
+		return nil, err
+	}
+	s := &Session{
+		caps: caps, cwd: c.CWD, id: c.SessionID, codex: c.Harness == "codex",
+		closed: make(chan struct{}), done: make(chan struct{}), events: make(chan Event, 128),
+		pending: make(map[string]func(frame)), permissions: make(map[string]approval),
+	}
+	if err = s.start(c); err != nil {
+		return nil, err
+	}
+	s.caps.Installed = true
+	if s.codex {
+		err = s.openCodex(ctx, c)
+	} else {
+		err = s.openACP(ctx, c)
+	}
+	if err != nil {
+		s.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *Session) ID() string                 { return s.id }
+func (s *Session) Capabilities() Capabilities { return s.caps }
+func (s *Session) Events() <-chan Event       { return s.events }
+
+func (s *Session) emit(e Event) {
+	e.SessionID = s.id
+	if s.loading {
+		e.Seq = uint64(len(s.replay)) + 1
+		s.replay = append(s.replay, e)
+		return
+	}
+	if s.turn == "" {
+		return
+	}
+	e.RequestID = s.turn
+	s.seq++
+	e.Seq = s.seq
+	select {
+	case s.events <- e:
+	default:
+		// Preserve the newest state and let the next sequence number expose loss.
+		select {
+		case <-s.events:
+		default:
+		}
+		s.events <- e
+	}
+}
+
+func (s *Session) finish(kind, status string) {
+	s.emit(Event{Kind: kind, Status: status})
+	s.turn = ""
+	s.cancelling = false
+	clear(s.permissions)
+}
+
+func (s *Session) Send(text string) error {
+	if text == "" {
+		return ErrInvalid
+	}
+	s.mu.Lock()
+	if s.starting || s.cancelling || s.loading || len(s.permissions) > 0 {
+		s.mu.Unlock()
+		return ErrBusy
+	}
+	turn := s.turn
+	if turn != "" && s.caps.Steering != Supported {
+		s.mu.Unlock()
+		return ErrBusy
+	}
+	input := []object{{"type": "text", "text": text}}
+	if !s.codex && turn == "" {
+		s.turn = strconv.Itoa(s.serial + 1)
+		err := s.request("session/prompt", object{"sessionId": s.id, "prompt": input}, s.acpDone)
+		if err != nil {
+			s.turn = ""
+		}
+		s.mu.Unlock()
+		return err
+	}
+	s.starting = true
+	s.mu.Unlock()
+	defer func() { s.mu.Lock(); s.starting = false; s.mu.Unlock() }()
+	ctx := context.Background()
+	if !s.codex {
+		r, err := s.call(ctx, "_session/steering", object{"sessionId": s.id, "prompt": input, "_meta": object{"steering": object{"idleBehavior": "promptRequired"}}})
+		if err == nil && str(r, "outcome") != "injected" {
+			return ErrRejected
+		}
+		return err
+	}
+	p := object{"threadId": s.id, "input": input}
+	if turn != "" {
+		p["expectedTurnId"] = turn
+		_, err := s.call(ctx, "turn/steer", p)
+		return err
+	}
+	if s.caps.Effort != "" {
+		p["effort"] = s.caps.Effort
+	}
+	r, err := s.call(ctx, "turn/start", p)
+	if err == nil && str(child(r, "turn"), "id") == "" {
+		s.stop()
+		return ErrClosed
+	}
+	return err
+}
+
+func (s *Session) Cancel() error {
+	s.mu.Lock()
+	if s.turn == "" || s.cancelling {
+		s.mu.Unlock()
+		return ErrBusy
+	}
+	s.cancelling = true
+	for id, p := range s.permissions {
+		delete(s.permissions, id)
+		result := object{"decision": "cancel"}
+		if !s.codex {
+			result = object{"outcome": object{"outcome": "cancelled"}}
+		}
+		if err := s.write(object{"id": p.id, "result": result}); err != nil {
+			s.mu.Unlock()
+			return err
+		}
+	}
+	if !s.codex {
+		defer s.mu.Unlock()
+		return s.write(object{"method": "session/cancel", "params": object{"sessionId": s.id}})
+	}
+	turn := s.turn
+	s.mu.Unlock()
+	_, err := s.call(context.Background(), "turn/interrupt", object{"threadId": s.id, "turnId": turn})
+	if err != nil {
+		s.mu.Lock()
+		if s.turn == turn {
+			s.cancelling = false
+		}
+		s.mu.Unlock()
+	}
+	return err
+}
+
+func (s *Session) permission(f frame) bool {
+	p := f.Params
+	choices := map[string]string{"deny": ""}
+	switch f.Method {
+	case "session/request_permission":
+		if s.codex || str(p, "sessionId") != s.id {
+			return false
+		}
+		for _, o := range list(p, "options") {
+			switch str(o, "kind") {
+			case "reject_once":
+				choices["deny"] = str(o, "optionId")
+			case "allow_once":
+				choices["allow"] = str(o, "optionId")
+			}
+		}
+	case "item/commandExecution/requestApproval", "item/fileChange/requestApproval":
+		if !s.codex || str(p, "threadId") != s.id || str(p, "turnId") != s.turn {
+			return false
+		}
+		choices = map[string]string{"deny": "decline", "allow": "accept"}
+	default:
+		return false
+	}
+	id := rand.Text()
+	s.permissions[id] = approval{f.ID, choices}
+	e := Event{Kind: "permission", PermissionID: id, ItemID: str(p, "itemId")}
+	for k := range choices {
+		e.Choices = append(e.Choices, k)
+	}
+	slices.Sort(e.Choices)
+	s.emit(e)
+	return true
+}
+
+func (s *Session) Respond(id, choice string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := s.permissions[id]
+	v, ok := p.options[choice]
+	if !ok {
+		return ErrInvalid
+	}
+	delete(s.permissions, id)
+	result := object{"decision": v}
+	if !s.codex {
+		outcome := object{"outcome": "selected", "optionId": v}
+		if v == "" {
+			outcome = object{"outcome": "cancelled"}
+		}
+		result = object{"outcome": outcome}
+	}
+	return s.write(object{"id": p.id, "result": result})
+}
+
+func (s *Session) History(ctx context.Context) ([]Event, error) {
+	if s.caps.History != Supported {
+		return nil, ErrUnsupported
+	}
+	if s.codex {
+		return s.codexHistory(ctx)
+	}
+	s.mu.Lock()
+	if s.loading || s.starting || s.turn != "" {
+		s.mu.Unlock()
+		return nil, ErrBusy
+	}
+	s.loading = true
+	s.mu.Unlock()
+	_, err := s.call(ctx, "session/load", s.acpParams())
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	replay := s.replay
+	s.loading = false
+	s.replay = nil
+	if err != nil {
+		return nil, err
+	}
+	return replay, nil
+}

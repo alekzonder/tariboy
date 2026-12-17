@@ -1,0 +1,369 @@
+package harnesskit
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func fake(t *testing.T, name string) Config {
+	t.Helper()
+	dir := t.TempDir()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := map[string]string{"claude": "claude-agent-acp", "codex": "codex", "opencode": "opencode"}[name]
+	if err = os.WriteFile(filepath.Join(dir, bin), []byte("#!/bin/sh\nexec \"$TEST_EXE\" -test.run=^TestChild$\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	return Config{Harness: name, CWD: dir, Env: []string{"HOME=" + dir, "PATH=" + dir, "TEST_EXE=" + exe, "FAKE=" + name}}
+}
+
+func nextEvent(t *testing.T, s *Session, kind string) Event {
+	t.Helper()
+	select {
+	case e, ok := <-s.Events():
+		if !ok || e.Kind != kind || e.SessionID != "native" || e.RequestID == "" {
+			t.Fatalf("want %s, got %+v", kind, e)
+		}
+		return e
+	case <-time.After(4 * time.Second):
+		t.Fatalf("timeout waiting for %s", kind)
+	}
+	return Event{}
+}
+
+func TestSessionContract(t *testing.T) {
+	for _, name := range []string{"codex", "claude", "opencode"} {
+		t.Run(name, func(t *testing.T) {
+			c := fake(t, name)
+			s, err := Open(t.Context(), c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			if s.ID() != "native" {
+				t.Fatal(s.ID())
+			}
+			sent := make(chan error, 1)
+			go func() { sent <- s.Send("first") }()
+			select {
+			case err = <-sent:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("Send waited for completion")
+			}
+			e := nextEvent(t, s, "delta")
+			if e.Text != "public" || e.Seq != 1 {
+				t.Fatal(e)
+			}
+			p := nextEvent(t, s, "permission")
+			if p.RequestID != e.RequestID || p.Seq != 2 || p.PermissionID == "" {
+				t.Fatal(p)
+			}
+			if !errors.Is(s.Send("busy"), ErrBusy) {
+				t.Fatal("pending permission")
+			}
+			if err = s.Respond(p.PermissionID, "deny"); err != nil {
+				t.Fatal(err)
+			}
+			if s.Respond(p.PermissionID, "deny") == nil {
+				t.Fatal("duplicate response")
+			}
+			if nextEvent(t, s, "delta").Text != "denied" {
+				t.Fatal("expected denial")
+			}
+			if err = s.Send("steer"); err == nil {
+				t.Fatal("unexpected second turn")
+			}
+			if name != "codex" {
+				if !errors.Is(err, ErrBusy) {
+					t.Fatal(err)
+				}
+				if err = s.Cancel(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if end := nextEvent(t, s, "done"); end.RequestID != p.RequestID {
+				t.Fatal(end)
+			}
+			hist, err := s.History(context.Background())
+			if err != nil || len(hist) != 1 || hist[0].Text != "history" {
+				t.Fatalf("%v %v", hist, err)
+			}
+			if err = s.Close(); err != nil {
+				t.Fatal(err)
+			}
+			c.SessionID = "native"
+			s, err = Open(t.Context(), c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			if err = s.Send("first"); err != nil {
+				t.Fatal(err)
+			}
+			nextEvent(t, s, "delta")
+			nextEvent(t, s, "permission")
+			if err = s.Cancel(); err != nil {
+				t.Fatal(err)
+			}
+			nextEvent(t, s, "done")
+		})
+	}
+}
+
+func TestChild(t *testing.T) {
+	name := os.Getenv("FAKE")
+	if name == "" {
+		return
+	}
+	defer os.Exit(0)
+	d := json.NewDecoder(os.Stdin)
+	w := json.NewEncoder(os.Stdout)
+	type obj = map[string]any
+	var prompt any
+	settings := os.Getenv("TEST_SETTINGS") == "1"
+	model := "test"
+	if settings {
+		if strings.Contains(strings.Join(os.Environ(), " "), "=private") {
+			return
+		}
+		switch name {
+		case "claude":
+			if os.Getenv("ANTHROPIC_BASE_URL") != "http://127.0.0.1:4567/lease" {
+				return
+			}
+		case "opencode":
+			model = "tariboy/test"
+			if !strings.Contains(os.Getenv("OPENCODE_CONFIG_CONTENT"), "http://127.0.0.1:4567/lease/v1") {
+				return
+			}
+		}
+	}
+	options := []any{obj{"id": "model", "currentValue": model}, obj{"id": "effort", "currentValue": "medium", "options": []any{obj{"value": "low"}}}, obj{"id": "mode", "currentValue": "plan"}}
+	emit := func(method string, p obj, id any) {
+		m := obj{"method": method, "params": p, "jsonrpc": "2.0"}
+		if id != nil {
+			m["id"] = id
+		}
+		w.Encode(m)
+	}
+	update := func(text string) {
+		if name == "codex" {
+			emit("item/agentMessage/delta", obj{"threadId": "native", "turnId": "turn", "delta": text}, nil)
+		} else {
+			emit("session/update", obj{"sessionId": "native", "update": obj{"sessionUpdate": "agent_message_chunk", "content": obj{"type": "text", "text": text}}}, nil)
+		}
+	}
+	for {
+		var m obj
+		if d.Decode(&m) != nil {
+			return
+		}
+		id := m["id"]
+		params, _ := m["params"].(obj)
+		reply := func(r obj) { w.Encode(obj{"jsonrpc": "2.0", "id": id, "result": r}) }
+		switch m["method"] {
+		case "initialize":
+			version := map[string]string{"claude": "0.118.1", "opencode": "2.5.1"}[name]
+			if os.Getenv("UNKNOWN_VERSION") != "" {
+				version = ""
+			}
+			reply(obj{"protocolVersion": 1, "agentInfo": obj{"version": version}, "_meta": obj{"steering": obj{"supported": settings}}, "agentCapabilities": obj{"loadSession": true}, "userAgent": "codex/0.178.0"})
+		case "initialized":
+		case "thread/start", "thread/resume":
+			if settings {
+				if params["sandbox"] != "workspace-write" || params["approvalsReviewer"] != "auto_review" || str(child(child(child(params, "config"), "model_providers"), "tariboy"), "base_url") != "http://127.0.0.1:4567/lease/v1" {
+					return
+				}
+				reply(obj{"thread": obj{"id": "native"}, "modelProvider": "tariboy", "model": "test", "approvalPolicy": "on-request", "sandbox": obj{"type": "workspaceWrite"}, "approvalsReviewer": "auto_review"})
+			} else {
+				reply(obj{"thread": obj{"id": "native"}})
+			}
+		case "model/list":
+			reply(obj{"data": []any{obj{"model": "test", "supportedReasoningEfforts": []any{obj{"reasoningEffort": "low"}}}}})
+		case "session/load", "session/new":
+			if m["method"] == "session/load" {
+				update("history")
+			}
+			reply(obj{"sessionId": "native", "configOptions": options})
+		case "session/set_config_option":
+			if params["configId"] != "effort" || params["value"] != "low" {
+				return
+			}
+			options[1].(obj)["currentValue"] = "low"
+			reply(obj{"configOptions": options})
+		case "_session/steering":
+			if str(child(child(params, "_meta"), "steering"), "idleBehavior") != "promptRequired" {
+				return
+			}
+			w.Encode(obj{"id": prompt, "result": obj{"stopReason": "end_turn"}})
+			reply(obj{"outcome": "promptRequired"})
+		case "thread/items/list":
+			reply(obj{"data": []any{obj{"turnId": "turn", "item": obj{"type": "agentMessage", "text": "history"}}}})
+		case "session/prompt", "turn/start":
+			if prompt != nil {
+				return
+			}
+			prompt = id
+			if os.Getenv("LATE") != "" {
+				for range 200 {
+					update("delta")
+				}
+				w.Encode(obj{"id": id, "error": obj{"code": -1, "message": "secret"}})
+				return
+			}
+			if name == "codex" {
+				reply(obj{"turn": obj{"id": "turn", "status": "inProgress"}})
+				emit("item/reasoning/textDelta", obj{"threadId": "native", "turnId": "turn", "delta": "secret"}, nil)
+				update("public")
+				emit("item/commandExecution/requestApproval", obj{"threadId": "native", "turnId": "turn", "itemId": "command"}, "ask")
+			} else {
+				emit("session/update", obj{"sessionId": "native", "update": obj{"sessionUpdate": "agent_thought_chunk", "content": obj{"type": "text", "text": "secret"}}}, nil)
+				update("public")
+				emit("session/request_permission", obj{"sessionId": "native", "options": []any{obj{"kind": "reject_once", "optionId": "no"}}}, "ask")
+			}
+		case nil:
+			b, _ := json.Marshal(m["result"])
+			if strings.Contains(string(b), "decline") || strings.Contains(string(b), "\"no\"") {
+				update("denied")
+			}
+		case "turn/steer", "turn/interrupt":
+			emit("turn/completed", obj{"threadId": "native", "turn": obj{"id": "turn", "status": "interrupted"}}, nil)
+			if m["method"] == "turn/steer" {
+				if params["expectedTurnId"] != "turn" {
+					return
+				}
+				w.Encode(obj{"id": id, "error": obj{"code": -1, "message": "secret"}})
+			} else {
+				reply(obj{})
+			}
+		case "session/cancel":
+			id = prompt
+			reply(obj{"stopReason": "cancelled"})
+		default:
+			return
+		}
+	}
+}
+
+func TestCatalog(t *testing.T) {
+	c := fake(t, "codex")
+	caps, err := Inspect(t.Context(), c.Harness)
+	if err != nil || !caps.Installed || caps.History != Unknown {
+		t.Fatal(caps, err)
+	}
+	for _, opts := range []object{{"command": "private"}, {"sandbox": true}, {"sandbox": "read-only"}} {
+		c.PermissionMode = "yolo"
+		c.HarnessOptions = opts
+		if _, err := Open(t.Context(), c); err == nil {
+			t.Fatal("invalid options accepted")
+		}
+	}
+	c.HarnessOptions = nil
+	s, err := Open(t.Context(), c)
+	if err == nil {
+		s.Close()
+		t.Fatal("yolo accepted without server confirmation")
+	}
+	c.PermissionMode = ""
+	c.Env = append(c.Env, "PATH="+t.TempDir())
+	s, err = Open(t.Context(), c)
+	if err == nil {
+		s.Close()
+		t.Fatal("fell back to host PATH")
+	}
+}
+func TestProxyAndSettings(t *testing.T) {
+	for _, name := range []string{"claude", "codex", "opencode"} {
+		t.Run(name, func(t *testing.T) {
+			c := fake(t, name)
+			c.Env = append(c.Env, "TEST_SETTINGS=1", "ANTHROPIC_AUTH_TOKEN=private", "OPENAI_API_KEY=private")
+			c.Proxy = &Proxy{BaseURL: "http://127.0.0.1:4567/lease/v1"}
+			c.Model = "test"
+			c.Effort = "low"
+			c.PermissionMode = "plan"
+			if name == "codex" {
+				c.PermissionMode = "approve-for-me"
+			}
+			s, err := Open(t.Context(), c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			caps := s.Capabilities()
+			if caps.Proxy != Supported || caps.Effort != "low" || caps.PermissionMode != c.PermissionMode {
+				t.Fatal(caps)
+			}
+			if name != "codex" {
+				if err = s.Send("first"); err != nil {
+					t.Fatal(err)
+				}
+				nextEvent(t, s, "delta")
+				p := nextEvent(t, s, "permission")
+				if err = s.Respond(p.PermissionID, "deny"); err != nil {
+					t.Fatal(err)
+				}
+				nextEvent(t, s, "delta")
+				if err = s.Send("steer"); err != ErrRejected {
+					t.Fatal(err)
+				}
+				nextEvent(t, s, "done")
+			}
+		})
+	}
+}
+
+func TestLateFailureAndOverflow(t *testing.T) {
+	c := fake(t, "claude")
+	c.Env = append(c.Env, "LATE=1")
+	s, err := Open(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err = s.Send("test"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-s.done:
+	case <-time.After(4 * time.Second):
+		t.Fatal("child blocked by full event buffer")
+	}
+	first := true
+	var last Event
+	for e := range s.Events() {
+		if first && e.Seq <= 1 {
+			t.Fatal("missing gap")
+		}
+		first = false
+		if strings.Contains(e.Text+e.Status, "secret") {
+			t.Fatal("leaked protocol error")
+		}
+		last = e
+	}
+	if last.Kind != "error" || last.Status != "rejected" {
+		t.Fatal(last)
+	}
+}
+
+func TestProxyVersion(t *testing.T) {
+	c := fake(t, "claude")
+	c.Proxy = &Proxy{BaseURL: "http://127.0.0.1:4567/lease/v1"}
+	c.Env = append(c.Env, "UNKNOWN_VERSION=1")
+	s, err := Open(t.Context(), c)
+	if err == nil {
+		s.Close()
+		t.Fatal("unverified proxy route")
+	}
+}
