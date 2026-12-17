@@ -21,7 +21,9 @@ only on numeric loopback. Defaults use api.openai.com and api.anthropic.com.
 The proxy forwards POSTs for OpenAI Responses, Responses compact, Chat
 Completions and Anthropic Messages and token counting. A lease grants
 access to all configured endpoints. Provider failures return generic
-errors. Requests, JSON responses and individual stream lines are limited
+errors. The proxy checks each event before forwarding it. An error after
+streaming starts interrupts the connection and retains observed usage.
+Requests, JSON responses and individual stream events are limited
 to 16 MiB each. Up to 16 simultaneous upstream calls can run for up to
 15 minutes each.
 

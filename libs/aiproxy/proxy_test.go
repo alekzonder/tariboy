@@ -199,3 +199,55 @@ func TestStartupReconcilesLeases(t *testing.T) {
 		t.Fatal("lost active lease")
 	}
 }
+
+func TestProviderErrorPayloads(t *testing.T) {
+	for name, body := range map[string]string{
+		"json":      `{"error":{"message":"secret-key"}}`,
+		"event":     "event: error\ndata: {\"diagnostic\":\"secret-key\"}\n\n",
+		"nested":    "event: response.failed\ndata: {\"response\":{\"error\":{\"message\":\"secret-key\"}}}\n\n",
+		"malformed": "event: message\ndata: {\n\n",
+		"empty":     "",
+		"oversized": strings.Repeat("x", maxResponse+1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if name != "json" {
+					w.Header().Set("Content-Type", "text/event-stream")
+				}
+				io.WriteString(w, body)
+			}))
+			defer provider.Close()
+			p := start(t, filepath.Join(t.TempDir(), "proxy"), Config{OpenAIURL: provider.URL, OpenAIKey: "secret-key"})
+			post(t, prepare(t, p, "a", "1")["OPENAI_BASE_URL"]+"/responses", 502)
+		})
+	}
+}
+
+func TestInterruptedStream(t *testing.T) {
+	for name, tail := range map[string]string{"error": "data: {\"type\":\"error\",\"message\":\"secret-key\"}\n\n", "malformed": "data: {\n\n", "disconnect": ""} {
+		t.Run(name, func(t *testing.T) {
+			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				if name == "disconnect" {
+					w.Header().Set("Content-Length", "1000")
+				}
+				fmt.Fprint(w, "data: {\"usage\":{\"input_tokens\":3},\"error\":null}\n\n"+tail)
+			}))
+			defer provider.Close()
+			p := start(t, filepath.Join(t.TempDir(), "proxy"), Config{OpenAIURL: provider.URL, OpenAIKey: "secret-key"})
+			resp, err := http.Post(prepare(t, p, "a", "1")["OPENAI_BASE_URL"]+"/responses", "application/json", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			data, err := io.ReadAll(resp.Body)
+			if err == nil || !strings.Contains(string(data), "input_tokens") || strings.Contains(string(data), "secret-key") {
+				t.Fatalf("expected interrupted stream without diagnostic, got %q %v", data, err)
+			}
+			u, err := p.Usage(t.Context(), "a", "1")
+			if err != nil || u.InputTokens != 3 {
+				t.Fatalf("lost usage %+v %v", u, err)
+			}
+		})
+	}
+}
