@@ -73,9 +73,11 @@ func pair(t *testing.T, r, client *Registry) (*HTTPClient, *Peer) {
 func TestBothTransports(t *testing.T) {
 	t.Parallel()
 	var r Registry
+	type tag struct{}
+	r.SetRequestContext(func(ctx context.Context) context.Context { return context.WithValue(ctx, tag{}, true) })
 	messages := make(chan string, 2)
 	r.SetFallback(func(ctx context.Context, method string, params json.RawMessage) (any, error) {
-		if ctx.Value(identity{}) != "caller" {
+		if ctx.Value(identity{}) != "caller" || ctx.Value(tag{}) != true {
 			return nil, errors.New("lost caller")
 		}
 		switch method {
