@@ -67,8 +67,13 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	var usage counts
 	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
-		stream(w, resp.Body, &usage)
-		p.record(agent, iteration, usage)
+		started, err := stream(w, resp.Body, &usage)
+		if !p.record(agent, iteration, usage) || err != nil {
+			if started {
+				panic(http.ErrAbortHandler)
+			}
+			http.Error(w, "provider stream failed", 502)
+		}
 		return
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
@@ -188,7 +193,10 @@ type tokens struct {
 
 func (c *counts) observe(data []byte) error {
 	type envelope struct {
-		Usage tokens `json:"usage"`
+		Usage  tokens           `json:"usage"`
+		Error  *json.RawMessage `json:"error"`
+		Type   string           `json:"type"`
+		Status string           `json:"status"`
 	}
 	var event struct {
 		envelope
@@ -199,32 +207,72 @@ func (c *counts) observe(data []byte) error {
 		return err
 	}
 	// Providers repeat cumulative counters, including across message deltas.
-	for _, u := range []tokens{event.Usage, event.Response.Usage, event.Message.Usage} {
+	var failure error
+	for _, e := range []envelope{event.envelope, event.Response, event.Message} {
+		if e.Error != nil || e.Type == "error" || e.Type == "response.failed" || e.Status == "failed" {
+			failure = errors.New("provider failure")
+		}
+		u := e.Usage
 		if min(u.Input, u.Output, u.Prompt, u.Completion) < 0 {
 			return errors.New("invalid usage")
 		}
 		c.in = max(c.in, u.Input, u.Prompt)
 		c.out = max(c.out, u.Output, u.Completion)
 	}
-	return nil
+	return failure
 }
 
-func stream(w http.ResponseWriter, body io.Reader, c *counts) {
-	w.Header().Set("Content-Type", "text/event-stream")
+// Validate each complete event before committing it to the client.
+func stream(w http.ResponseWriter, body io.Reader, c *counts) (started bool, err error) {
 	scanner := bufio.NewScanner(body)
 	scanner.Buffer(nil, maxResponse)
 	ctl := http.NewResponseController(w)
+	var event []byte
 	for scanner.Scan() {
 		line := scanner.Bytes()
-		if data, ok := bytes.CutPrefix(line, []byte("data:")); ok {
-			data = bytes.TrimSpace(data)
-			if len(data) > 0 && !bytes.Equal(data, []byte("[DONE]")) && c.observe(data) != nil {
-				return
+		if len(event)+len(line)+1 > maxResponse {
+			return started, errors.New("provider event too large")
+		}
+		if name, ok := bytes.CutPrefix(line, []byte("event:")); ok {
+			switch string(bytes.TrimSpace(name)) {
+			case "error", "response.failed":
+				return started, errors.New("provider failure")
 			}
 		}
-		ctl.SetWriteDeadline(time.Now().Add(30 * time.Second))
-		if _, err := w.Write(append(line, '\n')); err != nil || ctl.Flush() != nil {
-			return
+		if data, ok := bytes.CutPrefix(line, []byte("data:")); ok {
+			data = bytes.TrimSpace(data)
+			if !bytes.Equal(data, []byte("[DONE]")) {
+				if err := c.observe(data); err != nil {
+					return started, err
+				}
+			}
 		}
+		if len(line) == 0 && len(event) == 0 {
+			continue
+		}
+		event = append(event, line...)
+		event = append(event, '\n')
+		if len(line) != 0 {
+			continue
+		}
+		if !started {
+			w.Header().Set("Content-Type", "text/event-stream")
+		}
+		ctl.SetWriteDeadline(time.Now().Add(30 * time.Second))
+		if _, err := w.Write(event); err != nil {
+			return true, err
+		}
+		if err := ctl.Flush(); err != nil {
+			return true, err
+		}
+		started = true
+		event = event[:0]
 	}
+	if err := scanner.Err(); err != nil {
+		return started, err
+	}
+	if !started || len(event) > 0 {
+		return started, io.ErrUnexpectedEOF
+	}
+	return true, nil
 }
