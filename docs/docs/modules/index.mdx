@@ -1,338 +1,42 @@
 ---
-title: Modules
-description: Understand Tariboy's built-in capabilities and instructions and its separately installed external module processes.
+title: Optional modules
+description: Build and install Echo explicitly.
 sidebar:
   label: Overview
   icon: plug
 ---
 
-An image declares **capabilities** by name. The core provides some directly,
-such as `context`. A **module** is a program the daemon installs and supervises.
-One module can provide several capabilities. For example, the Tasks module
-provides both `tasks` and `goal`.
-
-<CardGroup cols={2}>
-  <Card title="Built-in capabilities" href="/modules/built-in" icon="package-check">
-    Core capabilities such as context and messages, instruction-only entries
-    such as workdir, and capabilities provided by Tasks, Scripts, Assessments and Stores.
-  </Card>
-  <Card title="External modules" href="#external-modules" icon="unplug">
-    Bundles that the daemon installs and supervises as subprocesses.
-  </Card>
-</CardGroup>
-
-## Module protocols
-
-Both protocols share the module host, versioned packages, management commands
-(`tariboy module …`) and state. Protocol 1 supports mail sources and sinks.
-A module with `protocol_version: 2` in `module.json` can also declare operator
-commands, agent routes and services, keep its own database and call the
-module API with the permissions its manifest requests.
-
-**Core modules** ship with Tariboy
-beside `tariboyd`. The daemon installs and supervises them by default.
-`scripts` provides agent scripts. `tasks` provides Native Tasks, Goal
-and workflows. `assessments` stores assessments and computes metrics.
-`stores` manages build sources, image transfers and `image-creator`.
-`compose` manages team imports and setup. `scheduler` manages scheduled mail
-and calendar-based iterations. `groups` manages membership, leads and shared
-directories. `telegram` connects forum topics and agent mail.
-Every other module is an **external module**.
-See [Core and modules](/architecture/modules) for the protocol 2 contract
-and for operating modules.
-
-## Image capabilities
-
-Use `capabilities: [{name: context}]` in `Tariboyfile.yaml` to enable context.
-For an external capability the providing module must be installed and enabled.
-Module installation alone does not register a Store, build images or install
-skills. Use the [image build workflow](/images) for those assets.
-
-Schema-v2 images receive exactly the capabilities they declare.
-Even instruction-only entries like `workdir` add no text to the prompt. List every static instruction and runtime marker
-under the image's ordered `prompts` template. See [Images](/images) for the
-complete manifest contract.
-
-### Capabilities of an existing agent
-
-For schema-v1 images, `tariboy agent run IMAGE --capabilities loop,mail`
-sets the initial list. Send `capabilities` as a comma-separated string or an
-array of strings to `POST /api/agents`. An empty list at creation falls back
-to the schema-v1 image defaults. Schema-v2 images supply their own
-initial list. Use the command below to narrow it before starting the agent.
-
-`tariboy agent capabilities NAME` shows the capability list of an agent.
-`tariboy agent capabilities NAME --value loop,mail` replaces it (HTTP
-`POST /api/agents/{name}/capabilities` with `value` as a comma list or a string
-array). The new list applies from the next iteration. A running iteration
-keeps its capabilities and is not interrupted.
-
-For schema v2, you can remove and restore capabilities within the set declared
-by the active image. An
-unknown or repeated name returns `bad_capabilities` (HTTP 400). A known capability that
-is not in the image returns `capability_not_in_image` (HTTP 400). To add a capability,
-build an image with it and select that image with `tariboy agent image set`.
-For a schema-v1 image, the list joins the core capabilities.
-
-A new image replaces the list with the capabilities of that image. This occurs
-after `agent image set` and also after a rebuild of the agent's image ref.
-Run `agent capabilities` again after the new image is active if you need a smaller
-list. To start with no capabilities, send `{"value":[]}` to the update endpoint
-after creation and before starting. An agent without `loop` has no
-`i-am-done` and cannot finish an iteration itself.
-
-Prompt assets and Agent Skills are separate declarations. A module directory
-such as `$MODULES/jira/2.5.0/skills/triage` becomes a packaged Agent Skill only
-when an image lists it under `skills: [{dir: ...}]`; placing content under a
-module's own skills directory does not opt it in automatically. At runtime Tariboy
-uses a generated local extension for Claude Code, a bounded prompt catalog for
-Codex CLI, and an isolated config overlay for OpenCode. These integrations are
-additive to each harness's normal global and CWD discovery. Native duplicate
-precedence remains harness-owned; the Codex image entry points to its exact
-absolute `SKILL.md` path rather than replacing a native entry.
-
-## External modules
-
-An external module is a subprocess the daemon spawns and supervises. It binds
-an AF_UNIX socket, prints a one-line JSON handshake, then serves `/health` and
-its type-specific HTTP endpoints.
-
-### Protocol 1 types
-
-Types are defined in `internal/core/modulehost`:
-
-- **`mail-source`** sends letters through `POST /api/module/mail`.
-- **`mail-sink`** receives the letters addressed to it at `POST /deliver`.
-- **`tool`** and **`harness`** are accepted in a manifest, but the daemon
-  connects nothing to them yet.
-
-### Mail
-
-A protocol 1 module takes part in the [mailbox](/architecture/messaging) as the
-principal `module:<name>`. Its manifest declares what it does with mail, and
-each flag needs its type:
-
-```json
-{
-  "types": ["mail-source", "mail-sink"],
-  "mail": {"send": true, "receive": true}
-}
-```
-
-- **Inbound.** `POST /api/module/mail` with `{to, subject, text, kind, data,
-  notice, idempotency_key}`, authenticated by the module token
-  (`Authorization: Bearer …` or `X-Module-Token`), sends a letter from
-  `module:<name>`; it is a request unless `notice` is set. The response holds
-  the letters written. A repeated `idempotency_key` returns the existing letter
-  and writes nothing. When the recipient agent's inbox is at its
-  `messages_max_queue` cap, the letter is stored dead with reason
-  `queue_limit` and the route answers `409 inbox_full`, so the module can tell
-  its user. A module without `mail.send` gets `403 forbidden`, and so does a
-  letter whose `kind` a module or the core owns (see
-  [Letter kinds](/architecture/modules#letter-kinds)).
-- **Outbound.** The module host drains the inbox of `module:<name>`: it calls
-  the module's `POST /deliver` with `{letter}` for each open letter and closes
-  the letter with `close_note = delivered` when the call succeeds. A failed
-  delivery stays open, is retried, and is dead-lettered after five attempts.
-  The host wakes the drainer after a committed send; a 5-second fallback timer
-  retries failed deliveries. A module receives only letters addressed to it, so
-  it never sees its own letters.
-
-Protocol 2 modules send through `POST /api/module/v1/mail/send` with
-`mail.send`. Each send route rejects tokens from the other protocol. See
-[Module API](/architecture/modules#module-api) for permissions and sender rules.
-
-A module can send a letter directly to an agent. An operator queue trigger can turn a
-module event into a new task without giving the module authority over any
-existing task: the module sends a letter to `queue:<prefix>`, which is matched
-once and creates an ordinary Native Task. See [Task
-workflows](/task-workflows#queue-triggers).
-
-### Installation and versioning
-
-Install from a daemon-accessible directory containing a readable regular
-`module.json` and the executable. The host rejects a symlinked manifest.
+A fresh daemon runs with no modules. Install **only trusted executables**
+because providers run as your OS user. Start a private daemon using the
+[quickstart](/quickstart), then run from the repository root with Python 3
+and Make available.
 
 ```bash
-tariboy module install ./my-module
-tariboy module ls
-tariboy module inspect my-module
+make build-module echo
+tariboy module preview ./bin/modules/echo
+tariboy module install ./bin/modules/echo
+tariboy module enable echo
+tariboy echo ping
+tariboy rpc call echo.messages.ping '{}'
 ```
 
-Third-party external modules are optional and installed separately. A
-first-party module may instead ship as a sibling Tariboy executable; the daemon
-ensures its reserved manifest at startup through the same supervised-process
-and versioned-directory path. Immutable versions live side by side under
-`<base-dir>/modules/<name>/<version>`. Exactly one
-version is active and one process is supervised per module name. Reinstalling
-identical bytes is idempotent; different bytes at an existing name/version are
-rejected.
+Review the request for `core.mail.send` and `core.agent.created` before
+confirming installation. For automation, supply the exact reviewed
+permissions JSON with `--approved`. Both calls return pong. Echo greets
+new agents using the event ID as a mail key. Repeated delivery cannot
+duplicate the greeting. A [replay reset](/architecture/messaging) can
+lose greetings for events outside the retained history.
 
-| Command | Effect |
-| --- | --- |
-| `tariboy module disable NAME` | Stops the module, keeps its files and data, and writes the marker `<base-dir>/modules/<name>/disabled`. The state survives a daemon restart. |
-| `tariboy module enable NAME` | Removes the marker and starts the module. |
-| `tariboy module restart NAME` | Stops and starts the module in place. |
-| `tariboy module rm NAME` | Stops the module and deletes `<base-dir>/modules/<name>/`, its working directory included. |
-| `tariboy module logs NAME` | Shows `<base-dir>/modules/<name>/logs/module.log`. |
-
-`module rm tasks` deletes the private database. It requires `--force`
-while the supervisor is active, including during startup and restart
-attempts. Use `module disable tasks` to preserve the database.
-Read the [removal and retry rules](/architecture/modules#install-enable-disable-and-remove)
-before removing it.
-
-`disable`, `restart` and `rm` wait up to 15 seconds for the process to stop. A
-bundled module that the operator disabled stays disabled across daemon starts,
-the Telegram module included: a newer bundled version is installed, but it does
-not start.
-
-Modules run in their own sessions, so a daemon that was killed leaves them
-running. Before a module starts, the daemon stops a process that still listens
-on the module's socket when it can prove the process is that module's own: it
-has the daemon's user id, this daemon did not start it, and its executable or
-working directory lies under `<base-dir>/modules/<name>/`. Any other process is left
-alone with a warning in the daemon log. See [Leftover
-processes](/architecture/modules#leftover-processes-from-an-earlier-daemon).
-
-`tariboyd --modules=off` or `TARIBOY_MODULES=off` starts no module process at
-all, protocol 1 modules included. See [Core-only
-mode](/architecture/modules#core-only-mode).
-
-An image selects an external capability by name, not by installed version.
-Activating another version changes which executable provides that capability
-without changing the image manifest. Keep any static
-guidance explicit in the image template, normally with a `$MODULES/...` prompt
-path.
-
-### Operator CLI and settings contributions
-
-An external manifest may declare `operator_commands` and `settings`. Command
-paths are relative to the module name. For example, a `telegram` manifest command named
-`chat.setup` becomes `tariboy telegram chat setup`. The CLI obtains these
-descriptors from `GET /api/module-contributions` on the selected daemon
-and invokes actions through `POST /api/modules/{name}/action`. Core commands remain available when
-the daemon is down; contributed commands require the daemon that supplied
-their schema. Secret command arguments are file-or-stdin inputs and are never
-accepted as token values in argv.
-
-Settings descriptors use only Tariboy's built-in string, password,
-integer-list, status, and action controls. Desktop renders them under the
-selected host's **Settings → Integrations** page, one tab per descriptor. Passwords are
-write-only. A module cannot inject JavaScript, HTML, CSS, React components,
-routes, or assets into the CLI or Desktop process. The daemon validates command
-names, field types, required values, action fields, and namespace ownership
-before forwarding an action to the supervised module.
-
-Use **Settings → Integrations → Installed modules** to manage installations.
-[Declarative screens](/architecture/modules#module-screens) appear under
-**Modules**, in an agent workspace or under **Settings → Modules**.
-
-## Bundled Telegram module
-
-`tariboy-module-telegram` is installed and enabled automatically beside each
-packaged daemon. The program uses protocol 2 and keeps its module commands,
-settings and mail address. It uses the [private module API](/architecture/modules#telegram-commands)
-for commands and mail. The operator must first create a Telegram supergroup, enable
-topics, add the bot, and give the bot permission to manage topics. Bots cannot
-create a group, enable forum mode, or grant administrator rights, and Tariboy
-never changes user or bot permissions.
-
-Configure the bot with an owner-only token file (or stdin), then bind the
-existing forum supergroup:
+Grant `echo.ping` in both image capabilities and agent settings to use
+`ttool echo.ping '{}'` inside a run. Disable Echo to withdraw its commands,
+services and tools.
 
 ```bash
-tariboy telegram configure --token-file ./telegram-token --allowed-uids 123,456
-tariboy telegram chat setup --chat-id -1001234567890
-tariboy telegram status
+tariboy module disable echo
+tariboy module uninstall echo
 ```
 
-The same fields and actions are available for the selected host under
-**Settings → Integrations → Telegram**. The token is write-only. An empty
-allowed UID list is deny-all: no message or command is accepted, including from
-the configured chat, and discarded update offsets still advance so old
-messages cannot run after access is enabled later. Allowed users do not need to
-be chat administrators.
-
-Setup accepts only a forum `supergroup` and verifies the bot can manage topics.
-It creates a `tariboyd` management topic and one retained topic per current
-agent; reconciliation creates topics for later agents. Deleting an agent does
-not delete its topic. If a mapped topic is removed in Telegram, the next agent
-reply creates and records a replacement.
-
-The management topic supports:
-
-```text
-/help
-/agents
-/agent create NAME IMAGE
-/agent show NAME
-/agent set NAME FIELD VALUE
-/start NAME
-/stop NAME
-/kill NAME
-/tasks [NAME]
-/task show KEY
-/task create QUEUE TITLE
-/task assign KEY AGENT
-/task status KEY open|in_progress|done|cancelled
-/task comment KEY TEXT
-```
-
-Each agent topic supports the same lifecycle and task operations with the
-agent implied:
-
-```text
-/help
-/start
-/stop
-/kill
-/tasks
-/task show KEY
-/task create QUEUE TITLE
-/task assign KEY
-/task status KEY open|in_progress|done|cancelled
-/task comment KEY TEXT
-```
-
-`/help` prints the complete list for its topic. `/agent set` permits only
-alias, image, harness, model, effort, working directory, interactive mode, and
-loop interval, timeout, and policy settings; it cannot set environment variables or secrets. Ordinary
-text in a live agent topic is sent as a letter from `module:telegram` to the
-mapped agent, a request whose subject is the first line of the text, cut to
-60 characters. Its
-Telegram update is marked read only after the daemon has stored the letter.
-When the agent's inbox is full, the module answers in the topic that the
-message was not delivered. The agent answers with `tmail reply`, which
-addresses `module:telegram`, and the module's `/deliver` posts each letter
-from `agent:<a>` to that agent's topic. An agent writes to the customer's
-Telegram unprompted with `tmail send --to module:telegram`. A message
-without text uses its caption; one with neither, such as a sticker or an
-uncaptioned photo, is dropped. Media files themselves are not delivered.
-
-A message an authorized user forwards into an agent topic, from a channel, a
-user, a hidden user, or a chat, reaches the agent with a first line naming its
-source, for example
-`Forwarded from channel "News" (@news) https://t.me/news/123:`, followed by the
-original text. The post link is present only for public channels. The message
-`data` also carries `telegram_forward` with `type`, `date`, and, when Telegram
-provides them, `name`, `username`, `user_id` or `chat_id`, `message_id`,
-`link`, and `author_signature`. Forwarded text never runs as a command, even
-when it starts with `/`, and forwarded messages in the management topic are
-ignored.
-
-Private chats, other groups, the general topic, anonymous posts, unknown
-topics, reactions, edits, and webhooks are not supported.
-
-## Related reference
-
-- [Built-in capabilities](/modules/built-in) lists every built-in
-  capability and its command surface.
-- [Core and modules](/architecture/modules) defines protocol 2 modules,
-  the module API and the core modules.
-- [Agent capability scripts](/binaries/agent-tools) explains skill-local
-  launchers and the `tasks` compatibility shim used inside an agent.
-- [Mail](/reference/mail) defines letters, `tmail`, the mail routes,
-  schedules, and script results.
-- [Command reference](/reference/commands) lists operator and agent
-  commands.
+Uninstall retains data by default. Only use `--purge` to remove it explicitly.
+For another example package put its Go main module and manifest under
+`examples/modules/NAME/` and use `make build-module NAME`. See the
+[module host](/architecture/modules) for permissions and supervision.
