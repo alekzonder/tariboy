@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -93,6 +94,7 @@ var (
 
 type Options struct {
 	privateTmux  bool
+	lease        *os.File
 	IterationDir string
 	Agent        string
 	IterationID  string
@@ -199,6 +201,26 @@ func (s *procShim) Kill() error {
 	return nil
 }
 
+func (s *procShim) timeout(dir string, grace time.Duration, processDone <-chan struct{}) {
+	s.mu.Lock()
+	if s.pid == 0 {
+		s.mu.Unlock()
+		return
+	}
+	s.terminationReason = "hard_timeout"
+	killGroup(dir, s.pid, syscall.SIGTERM)
+	s.mu.Unlock()
+	select {
+	case <-processDone:
+	case <-time.After(grace):
+		s.mu.Lock()
+		if s.pid > 0 {
+			killGroup(dir, s.pid, syscall.SIGKILL)
+		}
+		s.mu.Unlock()
+	}
+}
+
 func (s *procShim) Screen() (string, error) {
 	return "", fmt.Errorf("screen is only available in interactive (tmux) mode")
 }
@@ -219,6 +241,18 @@ func (s *procShim) Report() ReportResult {
 		return ReportResult{Finished: false}
 	}
 	return ReportResult{Finished: true, Result: s.result}
+}
+
+// Record the group before exec while the bootstrap still holds the lease.
+// The harness can close arbitrary descriptors without losing the fence.
+func harnessCommand(argv []string, lease *os.File) *exec.Cmd {
+	if lease == nil {
+		return exec.Command(argv[0], argv[1:]...)
+	}
+	args := []string{"-c", `echo "$$" >&3 || exit 1; exec 3>&-; exec "$@"`, "tariboy-launch"}
+	cmd := exec.Command("/bin/sh", append(args, argv...)...)
+	cmd.ExtraFiles = []*os.File{lease}
+	return cmd
 }
 
 func runProcessWithStop(
@@ -250,7 +284,7 @@ func runProcessWithStop(
 	defer stopRPC()
 
 	logShim(o.IterationDir, "launch agent=%s iteration=%s argv=%q", o.Agent, o.IterationID, redactHarnessArgv(o.HarnessArgv))
-	cmd := exec.Command(o.HarnessArgv[0], o.HarnessArgv[1:]...)
+	cmd := harnessCommand(o.HarnessArgv, o.lease)
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
@@ -305,21 +339,15 @@ func runProcessWithStop(
 		}()
 	}
 	watchdog := newDeadlineWatchdog(deadline, func() {
-		s.mu.Lock()
-		s.terminationReason = "hard_timeout"
-		s.mu.Unlock()
-		killGroup(o.IterationDir, pid, syscall.SIGTERM)
-		select {
-		case <-processDone:
-		case <-time.After(grace):
-			killGroup(o.IterationDir, pid, syscall.SIGKILL)
-		}
+		s.timeout(o.IterationDir, grace, processDone)
 	})
 	s.mu.Lock()
 	s.watchdog = watchdog
 	s.mu.Unlock()
 
-	waitErr := cmd.Wait()
+	// Do not reap the leader before the remaining group is stopped. Its
+	// unreaped PID pins the group identity across all concurrent stop paths.
+	observeErr := waitChildExit(pid)
 	s.mu.Lock()
 	if s.stopTimer != nil {
 		s.stopTimer.Stop()
@@ -331,8 +359,13 @@ func runProcessWithStop(
 		<-forceStopDone
 	}
 	watchdog.Stop()
+	killGroup(o.IterationDir, pid, syscall.SIGKILL)
+	waitErr := cmd.Wait()
 	close(sampleStop)
 	sampleWG.Wait()
+	if observeErr != nil {
+		return fmt.Errorf("observe harness exit: %w", observeErr)
+	}
 	// Final sample (best-effort; the process may already be reaped).
 	if cpu, ok := readCPUms(pid); ok && cpu > lastCPUms {
 		lastCPUms = cpu
@@ -389,7 +422,11 @@ func runTmux(ctx context.Context, o Options, fallback time.Duration) error {
 	defer stopRPC()
 
 	// Replace the pane shell so the supervisor receives SIGHUP from tmux.
-	cmdStr := "exec " + shellJoin(tmuxSupervisorCommand(executable, o.TmuxSession, statusPath, o.HarnessArgv))
+	command := tmuxSupervisorCommand(executable, o.TmuxSession, statusPath, o.HarnessArgv)
+	if o.lease != nil {
+		command = slices.Insert(command, 4, "--locked")
+	}
+	cmdStr := "exec " + shellJoin(command)
 	logShim(o.IterationDir, "launch tmux agent=%s iteration=%s session=%s argv=%q", o.Agent, o.IterationID, o.TmuxSession, redactHarnessArgv(o.HarnessArgv))
 	env := os.Environ()
 	if o.privateTmux {
@@ -889,7 +926,11 @@ func isNonTerminalStdinError(err error) bool {
 // RunTmuxSupervisor owns one harness process until it is reaped. Keeping the
 // process-group leader unreaped makes its group identity stable until this
 // owner either observes normal exit or terminates the group itself.
-func RunTmuxSupervisor(_ string, statusPath string, argv []string) (retErr error) {
+func RunTmuxSupervisor(_ string, statusPath string, argv []string) error {
+	return runTmuxSupervisor(statusPath, argv, nil)
+}
+
+func runTmuxSupervisor(statusPath string, argv []string, lease *os.File) (retErr error) {
 	if len(argv) == 0 {
 		return errors.New("tmux supervisor requires a harness command")
 	}
@@ -899,7 +940,7 @@ func RunTmuxSupervisor(_ string, statusPath string, argv []string) (retErr error
 
 	exitSock := os.Getenv(tmuxSupervisorSockEnv)
 	token := os.Getenv(tmuxSupervisorTokenEnv)
-	cmd, err := newTmuxHarnessCommand(argv)
+	cmd, err := newTmuxHarnessCommand(argv, lease)
 	if err != nil {
 		return err
 	}
@@ -939,8 +980,8 @@ func RunTmuxSupervisor(_ string, statusPath string, argv []string) (retErr error
 // newTmuxHarnessCommand builds the harness command in its own process group,
 // without the supervisor's socket and token, and hands it the foreground of a
 // terminal stdin.
-func newTmuxHarnessCommand(argv []string) (*exec.Cmd, error) {
-	cmd := exec.Command(argv[0], argv[1:]...)
+func newTmuxHarnessCommand(argv []string, lease *os.File) (*exec.Cmd, error) {
+	cmd := harnessCommand(argv, lease)
 	cmd.Env = envWithout(envWithout(os.Environ(), tmuxSupervisorSockEnv), tmuxSupervisorTokenEnv)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
