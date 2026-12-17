@@ -43,7 +43,10 @@ cancellation. Inspect Iterations.Get, List and Logs to track the outcome.
 Shutdown detaches active shims. Reopen with the same paths and call Start
 to recover their results and control sockets. Supply a host Environment
 containing only values intended for child processes. By default children
-inherit the embedding application's environment. Run only trusted code.
+inherit the embedding application's environment. On open the runtime
+probes the user's login shell once for PATH and falls back to the inherited
+PATH. Set `TARIBOY_SHELL_ENV=1` to preserve an already prepared PATH or
+provide Options.Environment explicitly. Run only trusted code.
 
 Agent images stay pinned to a verified digest until an explicit assignment
 or reference change between iterations. A private archived copy survives
