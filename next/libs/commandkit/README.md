@@ -30,6 +30,7 @@ an explicit false. Requests can opt into `Watchable()`. Choose one of
 Call `cmd.Parse(args)` after removing the command path and CLI controls
 (help, verbosity, debug, JSON, detach and watch). Keep the separator and
 all subsequent tokens intact. A positional argument also has a named form.
+Positional values fill the next slot that has no value yet.
 Supply values beginning with a dash with `--name=-value` or positionally
 after `--`. Boolean switches take no value unless written as `--flag=false`.
 Slices take repeated named values or one JSON array. One positional slot

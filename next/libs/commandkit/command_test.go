@@ -147,3 +147,31 @@ func TestAdditionalTypes(t *testing.T) {
 		t.Error("rendered unsafe description")
 	}
 }
+
+func TestMixedArguments(t *testing.T) {
+	for _, key := range []string{"source", "tags"} {
+		c, err := Define[build]("copy", Summary("Copy"), Arg(key), Arg("name"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := c.Parse([]string{"--" + key, "a", "b"})
+		if err != nil || got["name"] != "b" {
+			t.Errorf("%s: %v %v", key, got, err)
+		}
+		if _, err = c.Parse([]string{"a", "b", "--name", "c"}); err == nil {
+			t.Error("accepted duplicate name")
+		}
+	}
+}
+
+func TestUnknownOption(t *testing.T) {
+	c := image(t)
+	_, err := c.Parse([]string{"--nme=secret"})
+	if err == nil || err.Error() != "unknown option --nme. Did you mean --name?" {
+		t.Errorf("%v", err)
+	}
+	_, err = c.Parse([]string{"--bad\x1bsecret"})
+	if err == nil || err.Error() != "unknown option" {
+		t.Errorf("%v", err)
+	}
+}
