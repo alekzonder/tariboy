@@ -79,6 +79,7 @@ checks initial access and authorizes any work outside registry dispatch.
 For a long-running method on a private connection, apply
 `WithLongCall(ctx, method)` both to the calling context and to the
 receiving peer's connection context. Only that method can exceed 30 seconds.
-The caller owns its deadline. After cancellation the caller waits up to
-five seconds for a successful result that may already have committed.
-Disconnect still terminates the call.
+The caller owns its deadline. After cancellation the caller waits for
+a result, an error or disconnect. A handler that returns context.Canceled
+acknowledges cancellation with code -32800. A disconnect alone leaves
+the outcome unknown. Close unresponsive peers during shutdown.

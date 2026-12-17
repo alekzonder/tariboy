@@ -11,6 +11,8 @@ import (
 )
 
 const (
+	// Canceled is a handler's acknowledgment that a long call was canceled.
+	Canceled       = -32800
 	MaxMessageSize = 1 << 20
 	maxConcurrent  = 32
 	callTimeout    = 30 * time.Second
@@ -90,7 +92,9 @@ func (r *Registry) dispatch(ctx context.Context, q request) response {
 	}
 	if err != nil {
 		res.Error = internalError()
-		if e, ok := errors.AsType[*Error](err); ok && e != nil {
+		if ctx.Value(longCallKey{}) == q.Method && errors.Is(err, context.Canceled) {
+			res.Error = &Error{Code: Canceled, Message: "call canceled"}
+		} else if e, ok := errors.AsType[*Error](err); ok && e != nil {
 			res.Error = e
 		}
 	}

@@ -229,3 +229,40 @@ func TestOperationRPC(t *testing.T) {
 		}
 	}
 }
+
+func TestShutdownOperationsDrainsAfterTimeout(t *testing.T) {
+	c := isolated(t)
+	r, err := core.Open(core.Options{BaseDir: c.BaseDir, RuntimeDir: c.RuntimeDir, ShimBin: "true", MailBin: "true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	d := instance{runtime: r, operations: operationkit.NewManager(r.Operations)}
+	started := make(chan struct{})
+	finished := make(chan struct{})
+	_, err = d.operations.Start(t.Context(), operationkit.Spec{Kind: "test"}, func(ctx context.Context, _ *operationkit.Reporter) (json.RawMessage, error) {
+		close(started)
+		<-ctx.Done()
+		time.Sleep(50 * time.Millisecond)
+		close(finished)
+		return nil, ctx.Err()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	if err := d.shutdownOperations(0); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-finished:
+	default:
+		t.Fatal("shutdown returned before worker finished")
+	}
+	if err := r.Start(t.Context()); err == nil {
+		t.Fatal("did not stop provider host")
+	}
+	if _, err := r.Modules.List(t.Context()); err != nil {
+		t.Fatal("storage closed before runtime close", err)
+	}
+}

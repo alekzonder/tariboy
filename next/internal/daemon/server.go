@@ -149,7 +149,7 @@ func (d instance) serve(parent context.Context, c config.Config) (result error) 
 		go func() { failures <- srv.Serve(l) }()
 		d.logger.Info("listening")
 	}
-	defer func() { result = errors.Join(result, d.operations.Shutdown(context.Background())) }()
+	defer func() { result = errors.Join(result, d.shutdownOperations(5*time.Second)) }()
 	defer d.logger.Info("stopping")
 	ticker := time.NewTicker(time.Hour)
 	defer ticker.Stop()
@@ -180,4 +180,16 @@ func shutdown(s *http.Server, h *transport.Server) {
 	if s.Shutdown(ctx) != nil {
 		s.Close()
 	}
+}
+
+func (d instance) shutdownOperations(grace time.Duration) error {
+	ctx, cancel := context.WithTimeout(context.Background(), grace)
+	defer cancel()
+	err := d.operations.Shutdown(ctx)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	// Disconnect unresponsive providers, then drain final writes before Close.
+	stopErr := d.runtime.Shutdown(context.Background())
+	return errors.Join(stopErr, d.operations.Shutdown(context.Background()))
 }

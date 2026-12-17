@@ -2,6 +2,7 @@ package module
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -438,7 +439,26 @@ func TestModuleProgress(t *testing.T) {
 	if out, err := run(ctx, 8, nil); err == nil || out != nil || strings.Contains(err.Error(), "private") {
 		t.Fatal("unsafe result", string(out), err)
 	}
+	cooperative, stop := context.WithCancel(ctx)
+	defer stop()
+	if _, err := run(cooperative, 11, func(moduleproto.Progress) { stop() }); !errors.Is(err, context.Canceled) {
+		t.Fatal("cancellation not acknowledged", err)
+	}
+	started := make(chan struct{})
+	done := make(chan error, 1)
+	work, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() { _, err := run(work, 10, func(moduleproto.Progress) { close(started) }); done <- err }()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("provider did not start")
+	}
+	cancel()
 	check(t, h.Restart(ctx, "sample"))
+	if err := <-done; err == nil || !strings.Contains(err.Error(), "unconfirmed") {
+		t.Fatal("lost provider cancellation", err)
+	}
 	if _, err = run(ctx, 9, nil); err == nil {
 		t.Fatal("used replacement provider")
 	}
@@ -450,6 +470,15 @@ func sampleRun(ctx context.Context, _ struct{}) (map[string]int, error) {
 		if err := rpckit.PeerFromContext(ctx).Call(ctx, moduleproto.ProgressMethod, p, nil); err == nil {
 			return nil, fmt.Errorf("accepted invalid progress")
 		}
+	}
+	if id == 11 {
+		_ = moduleproto.Report(ctx, "scan", 1, 1)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	if id == 10 {
+		_ = moduleproto.Report(ctx, "scan", 1, 1)
+		select {}
 	}
 	if id == 8 {
 		return map[string]int{"private": 1}, nil

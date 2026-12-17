@@ -146,7 +146,7 @@ func (r *Registry) Call(ctx context.Context, method string, params, result any) 
 		return err
 	}
 	res := r.dispatch(ctx, q)
-	if ctx.Err() != nil && (ctx.Value(longCallKey{}) != method || res.Error != nil) {
+	if ctx.Err() != nil && ctx.Value(longCallKey{}) != method {
 		return ctx.Err()
 	}
 	return res.decode(result)
