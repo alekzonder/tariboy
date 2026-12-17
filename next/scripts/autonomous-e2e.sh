@@ -120,6 +120,7 @@ def launch(daemon):
     missing = run("image", "build", ".", "--name", "sample", check=False)
     assert missing.returncode == 1 and b"Tariboyfile.yaml" in missing.stderr, missing
     assert b"Usage:" not in missing.stderr
+    assert missing.stderr.count(b"Tariboyfile.yaml does not exist") == 1, missing
     invalid = root / "invalid"
     invalid.mkdir(exist_ok=True)
     (invalid / "Tariboyfile.yaml").write_text("schema_version: 2\nprompts:\n  - file: ./private-123.md\n")

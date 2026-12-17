@@ -139,6 +139,10 @@ func (o *observer) update(ctx context.Context, current op.Operation) error {
 		}
 	}
 	if err := o.read(ctx, current.Seq, 0, func(e op.Event) error {
+		// The final diagnostic carries the error, hint and request ID. Keep the event in logs.
+		if !o.Machine && !o.Debug && e.Level == "ERROR" {
+			return nil
+		}
 		if !o.Machine {
 			return o.print(o.progress, e)
 		}
