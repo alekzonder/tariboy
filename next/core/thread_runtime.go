@@ -76,7 +76,7 @@ func (s *Threads) poll(ctx context.Context) error {
 				continue
 			}
 		}
-		err = s.change(ctx, m.ID, func(ctx context.Context, current *Thread) error {
+		err = s.withThread(ctx, m.ID, true, func(ctx context.Context, current *Thread) error {
 			if !active || current.RunID != m.RunID || !current.UpdatedAt.Equal(m.UpdatedAt) {
 				return nil
 			}

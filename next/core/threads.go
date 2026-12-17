@@ -30,11 +30,12 @@ type ThreadBatch struct {
 	Events []harnesskit.Event `json:"events"`
 }
 type Threads struct {
-	r       *Runtime
-	store   *thread.Store
-	busy    sync.Map
-	life    sync.RWMutex
-	stopped bool
+	r          *Runtime
+	store      *thread.Store
+	busy       sync.Map
+	refreshing sync.Map // thread ID to completion channel for the single poller
+	life       sync.RWMutex
+	stopped    bool
 }
 
 func (s *Threads) save(ctx context.Context, t *Thread) error {
@@ -113,18 +114,38 @@ func (s *Threads) List(ctx context.Context, cwd string) ([]Thread, error) {
 
 // Reject overlapping mutations instead of queuing an input behind a turn.
 func (s *Threads) change(ctx context.Context, id string, fn func(context.Context, *Thread) error) error {
+	if _, busy := s.busy.LoadOrStore(id, true); busy {
+		return harnesskit.ErrBusy
+	}
+	defer s.busy.Delete(id)
+	return s.withThread(ctx, id, false, fn)
+}
+
+func (s *Threads) withThread(ctx context.Context, id string, refresh bool, fn func(context.Context, *Thread) error) error {
 	s.life.RLock()
 	defer s.life.RUnlock()
 	if s.stopped || s.r.lifetime.Err() != nil {
 		return context.Canceled
 	}
-	if _, busy := s.busy.LoadOrStore(id, true); busy {
-		return harnesskit.ErrBusy
-	}
-	defer s.busy.Delete(id)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer context.AfterFunc(s.r.lifetime, cancel)()
+	if refresh {
+		done := make(chan struct{})
+		// Publish before checking busy so a racing change waits or we skip.
+		s.refreshing.Store(id, done)
+		defer close(done)
+		defer s.refreshing.Delete(id)
+		if _, busy := s.busy.Load(id); busy {
+			return nil
+		}
+	} else if done, ok := s.refreshing.Load(id); ok {
+		select {
+		case <-done.(chan struct{}):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 	m, err := s.store.Get(ctx, id)
 	if err != nil {
 		return err
@@ -203,6 +224,13 @@ func (s *Threads) HistoryForRun(ctx context.Context, id, run string) ([]harnessk
 		}
 		if t.SessionID == "" || t.History != harnesskit.Supported {
 			return harnesskit.ErrUnsupported
+		}
+		if t.RunID == "" && t.Harness == "codex" {
+			ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
+			defer cancel()
+			var err error
+			events, err = harnesskit.ReadHistory(ctx, harnesskit.Config{Harness: t.Harness, CWD: t.CWD, SessionID: t.SessionID, Env: s.r.opts.Environment})
+			return err
 		}
 		if err := s.ensure(ctx, t); err != nil {
 			return err

@@ -38,3 +38,8 @@ appears in that outcome until the next request begins. Disconnecting a reader le
 generation running. Idle unload requires confirmed resume support and no
 active request or pending approval. Use Remove to retire a non-resumable
 idle session when you accept losing that context.
+
+Reading history for an unloaded Codex thread leaves it unloaded and
+requires no new proxy lease. ACP history can require loading the session.
+A thread command waits for a background status write to finish. Overlapping
+user commands that need exclusive access still return busy.

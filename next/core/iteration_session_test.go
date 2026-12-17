@@ -53,9 +53,9 @@ func TestPersistentIteration(t *testing.T) {
 	if agent().SessionID != "" || agent().ResetRequired {
 		t.Fatal(agent())
 	}
-	first := run("", "completed")
-	if agent().SessionID != "native" {
-		t.Fatal(agent())
+	first := run("refusal", "completed")
+	if first.Delivery != "accepted" || first.Reason != "refusal" || agent().SessionID != "native" || agent().ResetRequired {
+		t.Fatal(first, agent())
 	}
 	run("temporary", "failed")
 	if agent().SessionID != "native" || agent().ResetRequired {
@@ -162,21 +162,7 @@ func TestFreshIteration(t *testing.T) {
 func TestCodexIterationBinding(t *testing.T) {
 	ctx := t.Context()
 	o := iterationOptions(t, "exit 1")
-	bin := t.TempDir()
-	const script = `#!/usr/bin/env python3
-import json,sys
-for line in sys.stdin:
- m=json.loads(line)
- def reply(**data): print(json.dumps(dict(id=m["id"],result=data)),flush=True)
- if m["method"]=="initialize": reply(userAgent="codex/0.178.0")
- if m["method"]=="thread/start": reply(thread=dict(id="id1"))
- if m["method"]=="turn/start": reply(turn=dict(id="t2"))
- if m["method"]=="thread/items/list":
-  reply(data=[dict(turnId=t,item=dict(type="agentMessage",text=t)) for t in ["t1","t2"]])
-`
-	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
+	bin, _ := filepath.Abs("internal/testdata")
 	o.Environment = append(o.Environment, "PATH="+bin+":/bin:/usr/bin")
 	r := runtimeForIteration(t, o)
 	if _, err := r.Images.Build(project(t, "role"), "demo", nil); err != nil {

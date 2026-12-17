@@ -160,7 +160,14 @@ func TestThreadIdleAndPrivacy(t *testing.T) {
 	o.Environment = append(o.Environment, "PATH="+bin+":/bin:/usr/bin")
 	o.ThreadIdleTimeout = 250 * time.Millisecond
 	closed := make(chan string, 1)
-	o.FinishedThread = func(id, run string) { closed <- run }
+	release := make(chan struct{})
+	o.FinishedThread = func(id, run string) {
+		closed <- run
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+	}
 	var records bytes.Buffer
 	o.Logger = slog.New(slog.NewTextHandler(&records, nil))
 	r := runtimeForIteration(t, o)
@@ -194,6 +201,17 @@ func TestThreadIdleAndPrivacy(t *testing.T) {
 	case <-time.After(4 * time.Second):
 		t.Fatal("idle shim not released")
 	}
+	// The idle poll is still finishing the run. Only competing user calls are busy.
+	wait, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+	err = r.Threads.Unload(wait, a.ID)
+	cancel()
+	close(release)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal("unload did not wait for poll", err)
+	}
+	if err := r.Threads.Unload(ctx, a.ID); err != nil {
+		t.Fatal(err)
+	}
 	end, err := r.Threads.Watch(ctx, a.ID, batch.RunID, batch.Seq)
 	if err != nil || !end.Gap || end.RunID != "" {
 		t.Fatal(end, err)
@@ -208,5 +226,41 @@ func TestThreadIdleAndPrivacy(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(o.BaseDir, "core.db"))
 	if err != nil || bytes.Contains(raw, []byte("private-prompt")) || bytes.Contains(raw, []byte(batch.Events[1].PermissionID)) {
 		t.Fatal("unexpected durable session data", err)
+	}
+}
+
+func TestThreadCodexHistory(t *testing.T) {
+	ctx := t.Context()
+	o := iterationOptions(t, "exit 1")
+	bin, _ := filepath.Abs("internal/testdata")
+	o.Environment = append(o.Environment, "PATH="+bin+":/bin:/usr/bin")
+	leases := 0
+	o.PrepareThread = func(context.Context, string, string, string) (string, error) {
+		leases++
+		return "http://127.0.0.1:1/secret/v1", nil
+	}
+	r := runtimeForIteration(t, o)
+	a, err := r.Threads.Create(ctx, core.ThreadConfig{CWD: t.TempDir(), Harness: "codex"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Threads.Unload(ctx, a.ID)
+	if err := r.Threads.Send(ctx, a.ID, "hello"); err != nil {
+		t.Fatal(err)
+	}
+	awaitIteration(t, func() bool {
+		got, err := r.Threads.Get(ctx, a.ID)
+		return err == nil && got.Reason == "completed"
+	})
+	if err := r.Threads.Unload(ctx, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	h, err := r.Threads.History(ctx, a.ID)
+	if err != nil || len(h) != 2 || h[0].Text != "t1" {
+		t.Fatal(h, err)
+	}
+	got, err := r.Threads.Get(ctx, a.ID)
+	if err != nil || got.RunID != "" || got.Status != "unloaded" || leases != 1 {
+		t.Fatal(got, leases, err)
 	}
 }

@@ -160,6 +160,9 @@ func sessionResult(it *Iteration, dir string, res shim.IterationResult, readErr 
 		it.SessionID = res.SessionID
 	}
 	it.TurnID, it.Delivery = res.TurnID, res.Delivery
+	if it.Status == "completed" && res.TerminationReason == "refusal" {
+		it.Reason = res.TerminationReason
+	}
 	if res.TerminationReason == "session lost" {
 		it.Delivery = "lost"
 	}
