@@ -10,8 +10,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/alekzonder/tariboy/libs/rpckit"
 	"github.com/alekzonder/tariboy/internal/config"
+	"github.com/alekzonder/tariboy/libs/rpckit"
 )
 
 func Run(ctx context.Context, c config.Config, args []string, machine, follow bool, in io.Reader, out, diagnostics io.Writer) error {

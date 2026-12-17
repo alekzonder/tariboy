@@ -11,10 +11,10 @@ import (
 	"path/filepath"
 
 	"github.com/alekzonder/tariboy/core"
-	"github.com/alekzonder/tariboy/libs/aiproxy"
 	"github.com/alekzonder/tariboy/internal/api"
 	"github.com/alekzonder/tariboy/internal/config"
 	"github.com/alekzonder/tariboy/internal/version"
+	"github.com/alekzonder/tariboy/libs/aiproxy"
 )
 
 func Run(parent context.Context, c config.Config) (result error) {

@@ -12,9 +12,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/alekzonder/tariboy/internal/config"
 	"github.com/alekzonder/tariboy/libs/imagekit/paths"
 	"github.com/alekzonder/tariboy/libs/rpckit"
-	"github.com/alekzonder/tariboy/internal/config"
 )
 
 type identity struct {

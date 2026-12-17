@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/libs/rpckit"
 	"github.com/alekzonder/tariboy/internal/config"
+	"github.com/alekzonder/tariboy/libs/rpckit"
 )
 
 func check(t *testing.T, err error) {
