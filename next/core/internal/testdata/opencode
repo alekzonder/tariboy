@@ -1,24 +1,41 @@
 #!/usr/bin/env python3
-import json,sys,os
+import hashlib,json,sys,os
 def send(**msg): print(json.dumps(msg),flush=True)
 def delta(text): send(method="session/update",params=dict(sessionId="native",update=dict(sessionUpdate="agent_message_chunk",content=dict(type="text",text=text))))
+mode=open("mode").read() if os.getenv("TARIBOY_ITERATION") and os.path.exists("mode") else ""
 for line in sys.stdin:
  m=json.loads(line)
  method=m.get("method")
- if method=="initialize": send(id=m["id"],result=dict(protocolVersion=1,agentInfo=dict(version="2.5.1"),agentCapabilities=dict(loadSession=not os.path.exists("volatile"))))
+ if method=="initialize": send(id=m["id"],result=dict(protocolVersion=1,_meta=dict(steering=dict(supported=mode=="steer")),agentInfo=dict(version="2.5.1"),agentCapabilities=dict(loadSession=not os.path.exists("volatile"))))
  elif method=="session/new": send(id=m["id"],result=dict(sessionId="native",configOptions=[dict(id="model",currentValue="tariboy/fake")]))
  elif method=="session/load":
-  if os.path.exists("lost"): send(id=m["id"],error=dict(code=-32002,message="Resource not found",data=dict(sessionId="native")))
+  if mode=="temporary": sys.exit()
+  if mode=="lost" or os.path.exists("lost"): send(id=m["id"],error=dict(code=-32002,message="Resource not found",data=dict(sessionId="native")))
   else:
    delta("history")
    send(id=m["id"],result=dict(configOptions=[dict(id="model",currentValue="tariboy/fake")]))
  elif method=="session/prompt":
   turn=m["id"]
+  if os.getenv("TARIBOY_ITERATION"):
+   skills=os.environ["TARIBOY_SKILLS_DIR"]
+   if os.path.isdir(skills):
+    assert "OK" in open(os.path.join(skills,"test","SKILL.md")).read()
+   with open(os.environ["TARIBOY_ITERATION"],"w") as f:
+    print(hashlib.sha256(os.environ["TARIBOY_TOOLS_TOKEN"].encode()).hexdigest(),m["params"]["prompt"][0]["text"],sep="\n",file=f)
+   if mode in ("steer","block"): continue
+   if mode=="unknown": sys.exit()
+   if mode=="reject":
+    send(id=turn,error=dict(code=-32602,message="invalid"))
+    continue
   if m["params"]["prompt"][0]["text"]=="reject":
    send(id=turn,error=dict(code=-32602,message="invalid"))
    continue
   delta("begin")
   send(id=100,method="session/request_permission",params=dict(sessionId="native",options=[dict(kind="reject_once",optionId="no")]))
+ elif method=="_session/steering":
+  assert m["params"]["_meta"]["steering"]["idleBehavior"]=="promptRequired"
+  send(id=m["id"],result=dict(outcome="injected"))
+  send(id=turn,result=dict(stopReason="end_turn"))
  elif method=="session/cancel": send(id=turn,result=dict(stopReason="cancelled"))
  elif m["id"]==100 and m["result"]["outcome"]["outcome"]=="selected":
   for i in range(500): delta("x"*4096)

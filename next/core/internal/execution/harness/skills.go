@@ -191,7 +191,7 @@ func codexSkillBridge(request SkillBridgeRequest) (SkillBridge, error) {
 	}
 	return SkillBridge{
 		Plan:   BridgePlan{SkillDestination: "skills"},
-		Launch: SkillLaunchConfig{PromptPrefix: codexSkillCatalog(request)},
+		Launch: SkillLaunchConfig{PromptPrefix: SkillCatalog(request)},
 	}, nil
 }
 
@@ -213,7 +213,7 @@ type codexCatalogEntry struct {
 	suffix      string
 }
 
-func codexSkillCatalog(request SkillBridgeRequest) string {
+func SkillCatalog(request SkillBridgeRequest) string {
 	entries := make([]codexCatalogEntry, 0, len(request.Skills))
 	minimalRunes := 0
 	for _, skill := range request.Skills {
@@ -313,7 +313,7 @@ func cursorSkillBridge(request SkillBridgeRequest) (SkillBridge, error) {
 	}
 	return SkillBridge{
 		Plan:   BridgePlan{SkillDestination: "skills"},
-		Launch: SkillLaunchConfig{PromptPrefix: codexSkillCatalog(request)},
+		Launch: SkillLaunchConfig{PromptPrefix: SkillCatalog(request)},
 	}, nil
 }
 

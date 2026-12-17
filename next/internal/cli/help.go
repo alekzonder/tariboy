@@ -4,6 +4,8 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/alekzonder/tariboy/next/internal/cli/remote"
@@ -76,10 +78,17 @@ func completion(commands remote.Catalog, out io.Writer) error {
 		if _, ok := groups[first]; !ok {
 			roots = append(roots, first)
 		}
-		groups[first] = append(groups[first], last)
+		for {
+			word, tail, more := strings.Cut(last, " ")
+			groups[first] = append(groups[first], word)
+			if !more {
+				break
+			}
+			first, last = first+" "+word, tail
+		}
 		fmt.Fprintf(&script, "        '%s'|'%s '*) words='%s' ;;\n", key, key, strings.Join(commands[key].Definition.Completions(), " "))
 	}
-	for _, group := range roots {
+	for _, group := range slices.Sorted(maps.Keys(groups)) {
 		if groups[group][0] != "" {
 			fmt.Fprintf(&script, "        '%s') words='%s' ;;\n", group, strings.Join(groups[group], " "))
 		}

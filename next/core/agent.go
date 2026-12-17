@@ -48,6 +48,21 @@ func validate(c AgentConfig) error {
 	default:
 		return errors.New("unknown harness")
 	}
+	switch c.ExecutionMode {
+	case "exec", "tmux":
+		if c.SessionPolicy != "fresh" || c.PermissionMode != "" {
+			return errors.New("session options require session mode")
+		}
+	case "session":
+		if c.SessionPolicy != "fresh" && c.SessionPolicy != "persistent" || c.Harness == "stub" || c.Harness == "cursor" {
+			return errors.New("invalid session policy or unsupported harness")
+		}
+	default:
+		return errors.New("unknown execution mode")
+	}
+	if c.Interactive && c.ExecutionMode != "tmux" {
+		return errors.New("interactive requires tmux")
+	}
 	const maxSeconds = int((1<<63 - 1) / time.Second)
 	if c.IntervalSeconds < 0 || c.TimeoutSeconds < 0 || c.IntervalSeconds > maxSeconds || c.TimeoutSeconds > maxSeconds {
 		return errors.New("invalid interval or timeout")
@@ -56,7 +71,7 @@ func validate(c AgentConfig) error {
 }
 
 func (s *Agents) configure(ctx context.Context, c AgentConfig, create bool) (Agent, error) {
-	if err := validate(c); err != nil {
+	if err := normalize(&c); err != nil {
 		return Agent{}, err
 	}
 	s.r.mu.Lock()
@@ -71,6 +86,9 @@ func (s *Agents) configure(ctx context.Context, c AgentConfig, create bool) (Age
 		}
 	} else if err != nil {
 		return Agent{}, err
+	}
+	if requiresReset(a, c) {
+		return Agent{}, errReset
 	}
 	settings := c
 	settings.Capabilities = a.Capabilities
@@ -207,6 +225,9 @@ func (s *Agents) setRunning(ctx context.Context, name string, running bool) erro
 	if err != nil {
 		return err
 	}
+	if running && a.ResetRequired {
+		return errReset
+	}
 	if a.Running != running {
 		a.Running = running
 		kind := "started"
@@ -226,4 +247,40 @@ func (s *Agents) setRunning(ctx context.Context, name string, running bool) erro
 // ListPage returns agents in name order. Continue after the last returned name.
 func (s *Agents) ListPage(ctx context.Context, after string) ([]Agent, error) {
 	return s.store.ListPage(ctx, after)
+}
+
+var errReset = errors.New("reset the agent session before continuing")
+
+func (s *Agents) ResetSession(ctx context.Context, name string) error {
+	s.r.mu.Lock()
+	defer s.r.mu.Unlock()
+	a, err := s.Get(ctx, name)
+	if err != nil {
+		return err
+	}
+	if err = s.idle(ctx, name); err != nil {
+		return err
+	}
+	if a.SessionPolicy != "persistent" {
+		return errors.New("agent has no persistent session")
+	}
+	a.SessionID, a.ResetRequired, a.Running = "", false, false
+	return s.change(ctx, "updated", a, agent.Save)
+}
+
+func requiresReset(a Agent, c AgentConfig) bool {
+	return (a.ResetRequired || a.SessionID != "") && (c.Harness != a.Harness || c.SessionPolicy != "persistent" || c.CWD != a.CWD)
+}
+
+func normalize(c *AgentConfig) error {
+	if c.ExecutionMode == "" {
+		c.ExecutionMode = "exec"
+		if c.Interactive {
+			c.ExecutionMode = "tmux"
+		}
+	}
+	if c.SessionPolicy == "" {
+		c.SessionPolicy = "fresh"
+	}
+	return validate(*c)
 }

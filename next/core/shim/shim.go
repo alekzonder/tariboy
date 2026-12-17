@@ -1346,15 +1346,19 @@ func logShim(iterDir, format string, args ...any) {
 }
 
 func writeResult(dir string, res *IterationResult) error {
+	return writeReport(dir, "result.json", res)
+}
+
+func writeReport(dir, name string, res *IterationResult) error {
 	data, err := json.MarshalIndent(res, "", "  ")
 	if err != nil {
 		return err
 	}
-	tmp := filepath.Join(dir, "result.json.tmp")
+	tmp := filepath.Join(dir, name+".tmp")
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, filepath.Join(dir, "result.json"))
+	return os.Rename(tmp, filepath.Join(dir, name))
 }
 
 func exitCode(waitErr error) int {

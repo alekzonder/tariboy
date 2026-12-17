@@ -19,6 +19,9 @@ type Config struct {
 	Model           string   `json:"model,omitempty"`
 	Effort          string   `json:"effort,omitempty"`
 	Prompt          string   `json:"prompt,omitempty"`
+	ExecutionMode   string   `json:"execution_mode,omitempty"`
+	SessionPolicy   string   `json:"session_policy,omitempty"`
+	PermissionMode  string   `json:"permission_mode,omitempty"`
 	Interactive     bool     `json:"interactive,omitempty"`
 	IntervalSeconds int      `json:"interval_seconds,omitempty"`
 	TimeoutSeconds  int      `json:"timeout_seconds,omitempty"`
@@ -27,8 +30,10 @@ type Config struct {
 
 type Agent struct {
 	Config
-	Digest  string `json:"digest"`
-	Running bool   `json:"running"`
+	SessionID     string `json:"session_id,omitempty"`
+	ResetRequired bool   `json:"reset_required,omitempty"`
+	Digest        string `json:"digest"`
+	Running       bool   `json:"running"`
 }
 
 var valid = regexp.MustCompile("^[a-z][a-z0-9_-]{0,62}$")
@@ -50,6 +55,17 @@ func encode(a Agent) ([]byte, error) {
 	limit := storage.PageBytes - 2
 	if a.Running {
 		limit--
+	}
+	// Reserve the escaped native ID and reset flag even after settings updates.
+	if a.SessionPolicy == "persistent" {
+		id, _ := json.Marshal(a.SessionID)
+		limit -= 6*1024 + 64
+		if a.SessionID != "" {
+			limit += len(id) + len(`,"session_id":`)
+		}
+		if a.ResetRequired {
+			limit += len(`,"reset_required":true`)
+		}
 	}
 	if len(data) > limit {
 		return nil, errors.New("agent configuration too large")

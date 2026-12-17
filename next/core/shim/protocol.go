@@ -111,6 +111,9 @@ type IterationResult struct {
 	CPUMs             int    `json:"cpu_ms"`
 	MemPeakKB         int    `json:"mem_peak_kb"`
 	OOM               bool   `json:"oom"`
+	SessionID         string `json:"session_id,omitempty"`
+	TurnID            string `json:"turn_id,omitempty"`
+	Delivery          string `json:"delivery,omitempty"`
 	TerminationReason string `json:"termination_reason,omitempty"`
 }
 

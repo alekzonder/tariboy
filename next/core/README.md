@@ -135,3 +135,14 @@ Options.ThreadIdleTimeout defaults to 15 minutes. PrepareThread can supply a
 private proxy base URL ending in /v1. FinishedThread receives the exact run
 to release. Active checks a lease during recovery. Hooks can run concurrently
 for different threads and must honor cancellation.
+
+## Session iterations
+
+Set AgentConfig.ExecutionMode to "session" and SessionPolicy to "fresh"
+(default) or "persistent". Use Iterations.StartWithPrompt for additional
+instructions on one run and Iterations.Send to steer a live generation.
+Iterations.History returns native events with Scope "iteration" or
+"session". Agents.ResetSession clears an idle persistent binding and
+disables scheduling. Check Agent.ResetRequired after failures and inspect
+Iterations.Logs with stream "core" or "shim". See the
+[iteration guide](../docs/docs/architecture/iteration-loop.mdx).

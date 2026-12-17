@@ -48,12 +48,18 @@ func Run(parent context.Context, c config.Config) (result error) {
 	opts.ThreadIdleTimeout = c.ThreadIdleTimeout
 	var proxy *aiproxy.Proxy
 	if c.Proxy.Enabled {
+		missingKey := func(harness string) bool {
+			return harness == "claude" && c.Proxy.AnthropicKeyFile == "" || harness != "claude" && c.Proxy.OpenAIKeyFile == ""
+		}
 		opts.Prepare = func(ctx context.Context, a core.Agent, id string) (map[string]string, error) {
+			if a.ExecutionMode == "session" && missingKey(a.Harness) {
+				return nil, errors.New("missing provider key")
+			}
 			return proxy.Prepare(ctx, a.Name, id, a.Harness)
 		}
 		opts.Finished = func(agent, id string) { proxy.Finished(agent, id) }
 		opts.PrepareThread = func(ctx context.Context, id, run, harness string) (string, error) {
-			if harness == "claude" && c.Proxy.AnthropicKeyFile == "" || harness != "claude" && c.Proxy.OpenAIKeyFile == "" {
+			if missingKey(harness) {
 				return "", errors.New("missing provider key")
 			}
 			env, err := proxy.PrepareOwner(ctx, aiproxy.Owner{Thread: id}, run)

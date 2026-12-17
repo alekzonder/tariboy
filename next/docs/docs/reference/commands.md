@@ -24,10 +24,10 @@ tariboy image build --source . -n basic -t trial
 | Group | Operations |
 | --- | --- |
 | Local | paths, doctor, config show/validate, daemon start/stop/status/restart/logs |
-| agent | create, get, update (replace settings), list, assign, start, stop, remove |
+| agent | create, get, update (replace settings), list, assign, start, stop, session reset, remove |
 | harness | list, inspect |
 | thread | create, list, get, update, send, watch, attach, respond, history, cancel, unload, remove |
-| iteration | start, get, list, status, logs, attach, resize, cancel |
+| iteration | start, get, list, status, logs, attach, resize, send, history, cancel |
 | image | build, inspect, list |
 | mail | send, reply, list, read |
 | module | preview, install, list, inspect, enable, disable, restart, logs, uninstall |
