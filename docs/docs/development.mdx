@@ -184,7 +184,7 @@ make full-check      # heavy, tens of minutes, includes check
 Run `make backend-check` for backend-only changes and `make frontend-check` for
 frontend- or documentation-only changes. Run `make check` for mixed changes or
 when ownership is unclear. The backend target runs `fmt-check`, `vet`,
-`staticcheck`, `gocyclo`, `gocognit`, `test`, `sdk-check`, `imagekit-check`, `tbox-check`, `desktop-rust-check` and
+`staticcheck`, `gocyclo`, `gocognit`, `test`, `autonomous-check`, `sdk-check`, `imagekit-check`, `tbox-check`, `desktop-rust-check` and
 smoke contracts. Its
 `test` and `tariboy-tasks-e2e` steps also check the HTTP API against the
 committed OpenAPI snapshot; see [Go control plane and modules](#go-control-plane-and-modules). The
@@ -201,6 +201,13 @@ They do not write into
 finishes.
 Successful check-step output is suppressed; failed steps print their command
 and complete diagnostics, and every run ends with a compact summary.
+
+Run `make autonomous-check` to check the dependency boundaries of the new
+standalone runtime, libraries and applications. This backend step checks
+test dependencies too. Keep the new code independent of the existing
+application packages and SDK. When adding a Go module, include it in the
+boundary check and verify that its own packages pass formatting, vet and
+tests independently of the root module.
 
 `make full-check` is the full set of checks that run unattended on a developer
 machine, not every check in the repository. It runs `check`, then `build`, the

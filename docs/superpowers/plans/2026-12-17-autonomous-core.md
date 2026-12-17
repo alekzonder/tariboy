@@ -29,7 +29,7 @@
 
 ## Stage 1 — Guard the boundary and storage format
 
-- [ ] In libs/imagekit/paths/format_test.go test concurrent first use, marker symlinks, invalid, missing, older and newer formats, config-only roots, images symlink and repeated opens. Assert no mutations on refusal and exact "1\\n" on success. Run (cd libs/imagekit && go test ./paths).
+- [ ] In libs/imagekit/paths/format_test.go test concurrent first use, marker symlinks, invalid, missing, older and newer formats, config-only roots, images symlink and repeated opens. Assert no mutations on refusal and exact "1\n" on success. Run (cd libs/imagekit && go test ./paths).
 - [ ] Implement paths.EnsureFormat(base string) error in format.go with directory locking and atomic publication. Fail before writes to incompatible roots. Include path, required/actual format and manual recovery guidance. Defer activation in tbox to stage 7 to keep this release usable.
 - [ ] Test forbidden direct, indirect and test imports with fixtures in scripts/test-core-boundaries.py. Implement scripts/core-boundaries.py using go list -deps -test across module roots and explicit allowed project paths. Verify no named provider contracts in new code, including SQL. Exercise the checker on real and synthetic graphs.
 - [ ] Add Makefile target autonomous-check, include in backend-check, verify check reporting and run make autonomous-check. Deliver the spec, plan, working guard and storage package.
