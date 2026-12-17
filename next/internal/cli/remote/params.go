@@ -39,7 +39,7 @@ func approve(ctx context.Context, c *rpckit.HTTPClient, p map[string]any, in io.
 		}
 		return preview.Digest, nil
 	}
-	if _, err := fmt.Fprintf(diagnostics, "Install %q with permissions %s? Type yes to approve: ", p["path"], b); err != nil {
+	if _, err := fmt.Fprintf(diagnostics, "Install module with permissions %s? Type yes to approve: ", b); err != nil {
 		return "", err
 	}
 	if in == nil {
