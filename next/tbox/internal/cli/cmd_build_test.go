@@ -55,7 +55,7 @@ func TestBuildImagesShowRm(t *testing.T) {
 	home, src := t.TempDir(), demoSource(t)
 
 	code, out, errs := runIn(t, home, "/", "build", "--path", src)
-	if code != 0 || errs != "" {
+	if code != 0 || !strings.Contains(errs, "Publishing image") {
 		t.Fatalf("code %d %q", code, errs)
 	}
 	lines := strings.Split(strings.TrimSpace(out), "\n")
@@ -177,7 +177,7 @@ const capabilityWarning = "warning: image declares capabilities; skills that nee
 func TestBuildPrintsWarnings(t *testing.T) {
 	home, src := t.TempDir(), capabilitySource(t)
 	code, out, errs := runIn(t, home, "/", "build", "--path", src)
-	if code != 0 || errs != capabilityWarning || strings.Contains(out, "warning") {
+	if code != 0 || !strings.HasSuffix(errs, capabilityWarning) || strings.Contains(out, "warning") {
 		t.Fatalf("code %d out %q errs %q", code, out, errs)
 	}
 }
@@ -212,5 +212,19 @@ func TestStorageFormatBeforeWrites(t *testing.T) {
 	}
 	if entries, err := os.ReadDir(home); err != nil || len(entries) != 1 || entries[0].Name() != "config.yaml" {
 		t.Fatalf("changed incompatible home: %v %v", entries, err)
+	}
+}
+
+func TestBuildDiagnosticProgress(t *testing.T) {
+	home, dir := t.TempDir(), t.TempDir()
+	for _, want := range []string{"image.manifest_not_found", "image.prompt_not_found", "Publishing image"} {
+		code, _, stderr := runIn(t, home, dir, "build", "--name", "test")
+		if !strings.Contains(stderr, want) || strings.Contains(stderr, "PRIVATE") || (code == 0) != (want == "Publishing image") {
+			t.Fatalf("%d %s", code, stderr)
+		}
+		writeFile(t, filepath.Join(dir, "Tariboyfile.yaml"), "schema_version: 3\nprompts:\n - file: ./token=PRIVATE.md\n")
+		if want == "image.prompt_not_found" {
+			writeFile(t, filepath.Join(dir, "token=PRIVATE.md"), "PRIVATE")
+		}
 	}
 }

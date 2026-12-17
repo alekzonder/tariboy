@@ -1,6 +1,7 @@
 package tfile
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -189,7 +190,7 @@ func checkPromptScope(e PromptEntry, abs string, skillDirs []string) error {
 // LayerDirs returns the canonical directories of the extends chain of dir,
 // parents first and dir last.
 func LayerDirs(dir string) ([]string, error) {
-	files, err := layers(dir)
+	files, err := layers(context.Background(), dir)
 	if err != nil {
 		return nil, err
 	}

@@ -99,6 +99,9 @@ func (rs *restorer) lookup(name string) (string, bool) {
 		got, err := skillslock.RestoreWithin(rs.ctx, rs.r, set.dir, rs.within, map[string]skillslock.Skill{name: s}, rs.pin)
 		if err != nil {
 			rs.err = fmt.Errorf("%s: %w", filepath.Join(set.dir, skillslock.Filename), err)
+			if s.SourceType == "github" && rs.r == nil {
+				rs.err = failure(rs.err, "resolver_unavailable", "Remote skill resolver unavailable", "Install local skills or restore them with tbox.").WithFile(skillslock.Filename)
+			}
 			return "", false
 		}
 		for key, e := range got.Entries {
@@ -169,8 +172,7 @@ func (rs *restorer) lockEntries() map[string]lock.Entry {
 func (j *job) prepareRestore() error {
 	hdr, err := tfile.Parse(j.dir)
 	if err != nil || hdr.SchemaVersion != 2 {
-		// Load reports a parse error with its context.
-		return nil
+		return err
 	}
 	sets, roots, err := readSkillLocks(j.dir, j.opts.StoreRoot)
 	if err != nil || len(sets) == 0 {
@@ -182,7 +184,7 @@ func (j *job) prepareRestore() error {
 		}
 	}
 	j.restore = &restorer{
-		ctx: context.Background(), r: j.opts.Resolver, roots: roots, sets: sets, pin: j.pin, within: j.opts.StoreRoot,
+		ctx: j.ctx, r: j.opts.Resolver, roots: roots, sets: sets, pin: j.pin, within: j.opts.StoreRoot,
 		dirs: map[string]string{}, entries: map[string]lock.Entry{}, keys: map[string]string{},
 	}
 	if j.opts.StoreRoot == "" {
@@ -233,7 +235,9 @@ func (j *job) recordRestored(rs *resolution) {
 func (j *job) sourceWarnings(loaded *tfile.File) []string {
 	var out []string
 	if j.restore != nil {
-		out = append(out, j.restore.warnings...)
+		for range j.restore.warnings {
+			out = append(out, "Skill content differs from skills-lock.json")
+		}
 	}
 	if j.opts.Tariboy {
 		return out

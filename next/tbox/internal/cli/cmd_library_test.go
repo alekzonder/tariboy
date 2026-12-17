@@ -174,7 +174,7 @@ func run2(t *testing.T, vars map[string]string, args ...string) (int, string, st
 func TestBuildStoreImage(t *testing.T) {
 	home, _, _ := twoStores(t)
 	code, out, errs := runIn(t, home, "/", "build", "alpha/demo", "--tag", "t1")
-	if code != 0 || errs != "" || !strings.Contains(out, "built demo:t1 ") {
+	if code != 0 || !strings.Contains(errs, "Publishing image") || !strings.Contains(out, "built demo:t1 ") {
 		t.Fatalf("%d %q %q", code, out, errs)
 	}
 	if code, out, _ = runIn(t, home, "/", "image", "show", "demo:t1"); code != 0 || !strings.Contains(out, "x: Skill x of alpha") {
@@ -212,7 +212,7 @@ func TestBuildSelectorErrors(t *testing.T) {
 func TestBuildNotesWhenAnotherSourceTakesTheName(t *testing.T) {
 	home, a, _ := twoStores(t)
 	writeFile(t, filepath.Join(a, "images/demo/note.txt"), "x")
-	if _, out, errs := runIn(t, home, "/", "build", "alpha/demo"); strings.Contains(out, "note:") || errs != "" {
+	if _, out, errs := runIn(t, home, "/", "build", "alpha/demo"); strings.Contains(out, "note:") || !strings.Contains(errs, "Checking cache") {
 		t.Fatalf("first %q %q", out, errs)
 	}
 	if _, out, _ := runIn(t, home, "/", "build", "alpha/demo"); strings.Contains(out, "note:") {
@@ -220,7 +220,7 @@ func TestBuildNotesWhenAnotherSourceTakesTheName(t *testing.T) {
 	}
 	// beta/demo holds different skill text, so its content differs.
 	code, out, errs := runIn(t, home, "/", "build", "beta/demo")
-	if code != 0 || errs != "" || !strings.Contains(out, "moved latest to new content") || !strings.Contains(out, "note: image demo now comes from beta/demo\n") {
+	if code != 0 || !strings.Contains(errs, "Publishing image") || !strings.Contains(out, "moved latest to new content") || !strings.Contains(out, "note: image demo now comes from beta/demo\n") {
 		t.Fatalf("%d %q %q", code, out, errs)
 	}
 }

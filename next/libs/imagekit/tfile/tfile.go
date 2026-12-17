@@ -15,6 +15,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/alekzonder/tariboy/next/libs/diagnostickit"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/fsafe"
 	"gopkg.in/yaml.v3"
 )
@@ -49,6 +50,7 @@ type Capability struct {
 // SkillEntry is one skills[] item. BaseDir is the directory of the
 // Tariboyfile that declared it; it is not read from YAML.
 type SkillEntry struct {
+	position
 	Dir     string `yaml:"dir,omitempty"`
 	Git     string `yaml:"git,omitempty"`
 	Path    string `yaml:"path,omitempty"`
@@ -61,6 +63,7 @@ type SkillEntry struct {
 // PromptEntry is one prompts[] item. BaseDir is the directory of the
 // Tariboyfile that declared it; it is not read from YAML.
 type PromptEntry struct {
+	position
 	layerSource string // Archive metadata only. File still controls resolution and scope.
 
 	File    string `yaml:"file,omitempty"`
@@ -99,76 +102,81 @@ func Parse(path string) (*File, error) {
 	}
 	data, err := fsafe.ReadFileNoFollow(path, maxFileSize)
 	if err != nil {
-		return nil, err
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, diagnostickit.New("image.manifest_not_found", "Tariboyfile.yaml does not exist").WithFile(Filename).WithHint("Create Tariboyfile.yaml or choose the correct source directory.").WithCause(err)
+		}
+		return nil, diagnostickit.New("image.access", "Cannot read Tariboyfile.yaml").WithFile(Filename).WithHint("Check file permissions, type and size.").WithCause(err)
 	}
-	out, err := decode(path, data)
+	var fields map[string]yaml.Node
+	if err := yaml.Unmarshal(data, &fields); err != nil {
+		return nil, decodeFailure(err, nil)
+	}
+	out, err := decode(path, data, fields)
 	if err != nil {
 		return nil, err
 	}
-	if err := validateVersionField(data); err != nil {
-		return nil, err
+	if err := validateVersionField(fields); err != nil {
+		return nil, schemaFailure("image_version", fields["image_version"].Line, err)
 	}
-	if err := out.validate(); err != nil {
+	if err := out.validate(fields); err != nil {
 		return nil, err
 	}
 	for i := range out.Skills {
 		out.Skills[i].BaseDir = out.Dir
+		out.Skills[i].position = entry(fields["skills"], "skills", i)
 	}
 	for i := range out.Prompts {
 		out.Prompts[i].BaseDir = out.Dir
+		out.Prompts[i].position = entry(fields["prompts"], "prompts", i)
 	}
 	return out, nil
 }
 
-func decode(path string, data []byte) (*File, error) {
-	var header struct {
-		SchemaVersion int `yaml:"schema_version"`
-	}
-	if err := yaml.Unmarshal(data, &header); err == nil && header.SchemaVersion == 1 {
-		return nil, errors.New("schema 1 image sources are not supported; migrate to schema 2 or 3")
-	}
+func decode(path string, data []byte, fields map[string]yaml.Node) (*File, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	var out File
 	if err := dec.Decode(&out); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", path, err)
+		return nil, decodeFailure(err, fields)
 	}
 	var trailing any
 	if err := dec.Decode(&trailing); err != io.EOF {
 		if err == nil {
 			err = errors.New("multiple YAML documents are not allowed")
 		}
-		return nil, fmt.Errorf("parse %s: %w", path, err)
+		return nil, decodeFailure(err, fields)
 	}
 	out.Dir = filepath.Dir(path)
 	return &out, nil
 }
 
-func (f *File) validate() error {
+func (f *File) validate(fields map[string]yaml.Node) error {
 	if f.SchemaVersion != 2 && f.SchemaVersion != 3 {
-		return fmt.Errorf("schema_version must be 2 or 3, got %d", f.SchemaVersion)
+		return schemaFailure("schema_version", fields["schema_version"].Line, fmt.Errorf("schema_version must be 2 or 3, got %d", f.SchemaVersion))
 	}
 	if err := validateExtends(f.Extends); err != nil {
-		return err
+		return schemaFailure("extends", fields["extends"].Line, err)
 	}
 	if err := validateCapabilities(f.Capabilities); err != nil {
-		return err
+		return schemaFailure("capabilities", fields["capabilities"].Line, err)
 	}
 	if len(f.Skills) > maxSkillEntries {
-		return fmt.Errorf("skills has %d entries, maximum is %d", len(f.Skills), maxSkillEntries)
+		return schemaFailure("skills", fields["skills"].Line, fmt.Errorf("skills has %d entries, maximum is %d", len(f.Skills), maxSkillEntries))
 	}
 	if len(f.Prompts) > maxPromptEntries {
-		return fmt.Errorf("prompts has %d entries, maximum is %d", len(f.Prompts), maxPromptEntries)
+		return schemaFailure("prompts", fields["prompts"].Line, fmt.Errorf("prompts has %d entries, maximum is %d", len(f.Prompts), maxPromptEntries))
 	}
 	for i, s := range f.Skills {
 		if err := validateSkill(f.SchemaVersion, s); err != nil {
-			return fmt.Errorf("skills[%d]: %w", i, err)
+			pos := entry(fields["skills"], "skills", i)
+			return schemaFailure(pos.field, pos.line, err)
 		}
 	}
 	seenRuntime := map[string]bool{}
 	for i, p := range f.Prompts {
 		if err := validatePrompt(f.SchemaVersion, p, seenRuntime); err != nil {
-			return fmt.Errorf("prompts[%d]: %w", i, err)
+			pos := entry(fields["prompts"], "prompts", i)
+			return schemaFailure(pos.field, pos.line, err)
 		}
 	}
 	return nil

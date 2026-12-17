@@ -87,11 +87,14 @@ func Images(dir string) (func(), error) {
 // Image permits parallel publication of different names. Lock files live
 // outside removable name directories. Raw refs never become lock paths.
 func Image(dir, name string) (func(), error) {
-	release, err := lock(context.Background(), filepath.Join(filepath.Clean(dir)+".locks", "store"), syscall.LOCK_SH)
+	return ImageContext(context.Background(), dir, name)
+}
+func ImageContext(ctx context.Context, dir, name string) (func(), error) {
+	release, err := lock(ctx, filepath.Join(filepath.Clean(dir)+".locks", "store"), syscall.LOCK_SH)
 	if err != nil {
 		return nil, err
 	}
-	unlock, err := Lock(filepath.Join(filepath.Clean(dir)+".locks", fmt.Sprintf("%x", sha256.Sum256([]byte(name)))))
+	unlock, err := LockContext(ctx, filepath.Join(filepath.Clean(dir)+".locks", fmt.Sprintf("%x", sha256.Sum256([]byte(name)))))
 	if err != nil {
 		release()
 		return nil, err

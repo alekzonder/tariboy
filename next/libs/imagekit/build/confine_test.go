@@ -52,7 +52,7 @@ func TestStoreBuildIsConfinedToStore(t *testing.T) {
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
 			err := s.build(t, body, true)
-			if err == nil || !strings.Contains(err.Error(), "outside the Store") {
+			if err == nil || !strings.Contains(privateCause(err), "outside the Store") {
 				t.Fatalf("Store build: %v", err)
 			}
 			if err := s.build(t, body, false); err != nil {
@@ -73,7 +73,7 @@ func TestStoreBuildConfinesLocalLockSources(t *testing.T) {
 			write(t, filepath.Join(s.img, skillslock.Filename),
 				`{"version":1,"skills":{"secret":{"source":"`+src+`","sourceType":"local","computedHash":"x"}}}`)
 			err := s.build(t, body, true)
-			if err == nil || !strings.Contains(err.Error(), "outside the Store") {
+			if err == nil || !strings.Contains(privateCause(err), "outside the Store") {
 				t.Fatalf("Store build: %v", err)
 			}
 			if err := s.build(t, body, false); err != nil {
