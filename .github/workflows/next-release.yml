@@ -1,0 +1,67 @@
+name: Next server release
+
+on:
+  push:
+    tags: ['next-v*']
+
+permissions:
+  contents: read
+
+concurrency: next-release-${{ github.ref }}
+
+defaults:
+  run:
+    working-directory: next
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: |
+          test "$GITHUB_REF_NAME" = "next-v$(cat scripts/release-version.txt)"
+          test "$(uname -m)" = "${{ matrix.arch }}"
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: next/go.mod
+          cache-dependency-path: next/**/go.sum
+      - run: CGO_ENABLED=0 make build
+      - run: bash scripts/release-test.sh bin assets
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: linux-${{ matrix.arch }}
+          path: next/assets/*.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: linux-*
+          merge-multiple: true
+          path: next/assets
+      - run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 scripts/release.py "$GITHUB_REF_NAME" "$GITHUB_SHA" assets
+      - run: bash scripts/publish-release.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
