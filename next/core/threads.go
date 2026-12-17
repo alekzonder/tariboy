@@ -145,8 +145,12 @@ func (s *Threads) change(ctx context.Context, id string, fn func(context.Context
 }
 
 func (s *Threads) Update(ctx context.Context, id string, in ThreadConfig) (Thread, error) {
+	return s.update(ctx, id, func(ThreadConfig) ThreadConfig { return in })
+}
+func (s *Threads) update(ctx context.Context, id string, merge func(ThreadConfig) ThreadConfig) (Thread, error) {
 	var updated Thread
 	err := s.change(ctx, id, func(ctx context.Context, t *Thread) error {
+		in := merge(t.Config)
 		if err := validateThread(ctx, &in); err != nil {
 			return err
 		}
@@ -187,8 +191,16 @@ func (s *Threads) Send(ctx context.Context, id, text string) error {
 }
 
 func (s *Threads) History(ctx context.Context, id string) ([]harnesskit.Event, error) {
+	return s.HistoryForRun(ctx, id, "")
+}
+
+// HistoryForRun with a nonempty run never launches or resumes a session.
+func (s *Threads) HistoryForRun(ctx context.Context, id, run string) ([]harnesskit.Event, error) {
 	var events []harnesskit.Event
 	err := s.change(ctx, id, func(ctx context.Context, t *Thread) error {
+		if run != "" && run != t.RunID {
+			return harnesskit.ErrBusy
+		}
 		if t.SessionID == "" || t.History != harnesskit.Supported {
 			return harnesskit.ErrUnsupported
 		}

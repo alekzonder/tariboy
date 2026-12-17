@@ -15,6 +15,9 @@ import (
 )
 
 type Server struct {
+	threads interface {
+		Watch(context.Context, string, string, uint64) (core.ThreadBatch, error)
+	}
 	reg        *rpckit.Registry
 	events     core.EventStream
 	operations *operationkit.Manager
@@ -32,7 +35,10 @@ func New(r *core.Runtime, reg *rpckit.Registry, watches map[string][]string, tok
 			return nil, err
 		}
 	}
-	s := &Server{reg: reg, operations: operations, events: r.Events, terminal: r.Iterations, watches: watches, tokenFile: tokenFile, slots: make(chan struct{}, 64)}
+	s := &Server{threads: r.Threads, reg: reg, operations: operations, events: r.Events, terminal: r.Iterations, watches: watches, tokenFile: tokenFile, slots: make(chan struct{}, 64)}
+	if err := rpckit.Register(reg, "core.thread.watch", s.threadWatch); err != nil {
+		return nil, err
+	}
 	if err := rpckit.Register(reg, "daemon.watch", s.watch); err != nil {
 		return nil, err
 	}

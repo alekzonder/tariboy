@@ -117,6 +117,7 @@ type moduleEvent struct {
 func (r *Runtime) moduleMethods(m moduleproto.Manifest) (*rpckit.Registry, error) {
 	var reg rpckit.Registry
 	err := errors.Join(
+		r.moduleThreads(&reg),
 		r.Mail.register(&reg, "module:"+m.Name),
 		rpckit.Register(&reg, "core.agent.list", func(ctx context.Context, in AgentListParams) ([]publicAgent, error) {
 			agents, err := r.Agents.ListPage(ctx, in.After)

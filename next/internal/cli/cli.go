@@ -245,8 +245,8 @@ func (o options) execute(ctx context.Context, commands remote.Catalog, b remote.
 			if p["approved"] == nil {
 				return usage(o, errors.New("module install requires --approved with --json"), commands, "module install")
 			}
-		case "iteration.attach":
-			return usage(o, errors.New("attach does not support --json"), commands, "iteration attach")
+		case "iteration.attach", "thread.attach":
+			return usage(o, errors.New("attach does not support --json"), commands, strings.ReplaceAll(b.Definition.Path, ".", " "))
 		}
 	}
 	switch b.Definition.Path {
@@ -270,6 +270,11 @@ func (o options) execute(ctx context.Context, commands remote.Catalog, b remote.
 			return usage(o, err, commands, "daemon logs")
 		}
 		return err
+	case "thread.watch", "thread.attach":
+		if b.Definition.Path == "thread.watch" {
+			in = nil
+		}
+		return threadStream(ctx, c, p["id"].(string), in, out, o.machine)
 	case "iteration.attach":
 		return attach(ctx, c, p["id"].(string), in, out)
 	}

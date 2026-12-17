@@ -34,12 +34,22 @@ func define[P any](path, summary, args, watch string) (ck.Command, error) {
 
 func argument(path, key string) (string, string) {
 	switch key {
+	case "permission":
+		return "Pending permission ID", "REQUEST"
+	case "choice":
+		return "Exact choice offered by the harness", "CHOICE"
 	case "name":
+		if path == "harness.inspect" {
+			return "Built-in session harness", "codex"
+		}
 		if strings.HasPrefix(path, "module.") {
 			return "Installed module name", "sample"
 		}
 		return "Agent name", "worker"
 	case "id":
+		if strings.HasPrefix(path, "thread.") {
+			return "Thread ID", "ID"
+		}
 		if strings.HasPrefix(path, "operation.") {
 			return "Operation ID from operation list", "42"
 		}
@@ -62,6 +72,9 @@ func argument(path, key string) (string, string) {
 	case "to":
 		return "Recipient name or JSON array of names", "worker"
 	case "text":
+		if path == "thread.send" {
+			return "Message to the harness", "'Check the build'"
+		}
 		return "Letter body", "'Check the build'"
 	}
 	panic("missing argument description: " + key)
@@ -69,6 +82,18 @@ func argument(path, key string) (string, string) {
 
 func details(path string) (desc, suffix, related string, flags []ck.Option) {
 	switch path {
+	case "thread.create", "thread.update":
+		h, c := ck.Flag("harness").Help("Session harness"), ck.Flag("cwd").Help("Working directory")
+		suffix = " --model MODEL"
+		if path == "thread.create" {
+			h, c = h.Required(), c.Required()
+			suffix = " --harness codex --cwd ."
+		}
+		return "Register settings without sending a message. Unload before changing active harness settings.", suffix, "thread.get", []ck.Option{h, c, ck.Flag("title").Help("Conversation title"), ck.Flag("model").Help("Model identifier"), ck.Flag("effort").Help("Reasoning effort"), ck.Flag("permission_mode").Help("Native permission mode"), ck.Flag("harness_options").Help("Harness-specific settings as a JSON object")}
+	case "thread.history":
+		return "Reading native history may resume an unloaded session.", "", "thread.get", []ck.Option{ck.Flag("run_id").Help("Read only from this active run without resuming")}
+	case "thread.list":
+		return "Filter independent conversations by working directory.", " --cwd .", "thread.get", []ck.Option{ck.Flag("cwd").Help("Working directory")}
 	case "operation.list":
 		return "Read newest operations first. Request older records with --before.", " --limit 10", "operation.inspect", []ck.Option{ck.Flag("before").Help("Return IDs below this ID"), ck.Flag("limit").Help("Maximum records per page, up to 256")}
 	case "operation.logs":
@@ -120,6 +145,14 @@ func details(path string) (desc, suffix, related string, flags []ck.Option) {
 }
 
 var descriptions = map[string][2]string{
+	"harness.list":     {"Check installed programs and capabilities known before handshake.", "harness.inspect"},
+	"harness.inspect":  {"Inspect available settings. Unknown capabilities require a live session.", "harness.list"},
+	"thread.get":       {"Check current work, last outcome and pending decisions.", "thread.respond"},
+	"thread.send":      {"Returns on delivery. Check status and history before retrying an uncertain delivery.", "thread.get"},
+	"thread.respond":   {"Use one of the choices shown by thread get. Only the operator can respond.", "thread.get"},
+	"thread.cancel":    {"Interrupt the current request and close pending approvals.", "thread.get"},
+	"thread.unload":    {"Release an idle process while retaining its native binding.", "thread.get"},
+	"thread.remove":    {"Retire an idle conversation without deleting project or harness files.", "thread.list"},
 	"agent.assign":     {"Resolve the reference now and pin the resulting image for future iterations.", "image.list"},
 	"agent.get":        {"Inspect the current configuration and pinned image.", "agent.list"},
 	"agent.start":      {"Enable the agent until it is stopped. Use iteration start for a single run.", "agent.stop"},

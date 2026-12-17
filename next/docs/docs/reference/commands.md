@@ -25,6 +25,8 @@ tariboy image build --source . -n basic -t trial
 | --- | --- |
 | Local | paths, doctor, config show/validate, daemon start/stop/status/restart/logs |
 | agent | create, get, update (replace settings), list, assign, start, stop, remove |
+| harness | list, inspect |
+| thread | create, list, get, update, send, watch, attach, respond, history, cancel, unload, remove |
 | iteration | start, get, list, status, logs, attach, resize, cancel |
 | image | build, inspect, list |
 | mail | send, reply, list, read |
@@ -88,3 +90,47 @@ events can expire before history. A gap marks missing entries. Inspect
 reports journal problems. Cleanup applies history and log retention to
 completed work. The age override changes only the log cutoff for this run.
 Remove `--dry-run` to actually remove eligible records and logs.
+
+## Independent conversations
+
+Use an installed session harness without an agent, image or module. Check
+`tariboy harness list` and `tariboy harness inspect codex` first. Unknown
+capabilities require a handshake with the native process. The CLI resolves
+relative directories locally. RPC callers supply absolute paths.
+
+```sh
+tariboy thread create --harness codex --cwd .
+tariboy thread list --cwd .
+tariboy thread update ID --model MODEL
+tariboy thread send ID "Review this project"
+tariboy thread get ID
+tariboy thread watch ID --json
+tariboy thread attach ID
+tariboy thread respond ID REQUEST CHOICE
+tariboy thread history ID
+tariboy thread cancel ID
+tariboy thread unload ID
+tariboy thread remove ID
+```
+
+Replace ID with the returned thread ID. Creation saves settings. Updates
+preserve omitted settings and replace a supplied `--harness-options` JSON
+object. Unload before changing active harness settings. A bound session
+keeps its original harness and directory.
+
+The first send starts the harness. A successful send acknowledges delivery
+to the adapter. During generation the adapter can steer the current turn
+or report busy. Check status and history before deciding whether to resend
+after a disconnect. A late rejection appears in the stream and in the
+status reason. A lost session requires an explicit new conversation.
+
+Watch observes events and accepts no input. With `--json` it writes JSON
+Lines with status, ordered batches and gap recovery records. Attach reads
+one message per line, including while a reply streams. Use
+`/respond REQUEST CHOICE` with the exact pending ID and an offered choice,
+or use the standalone respond command. Only the operator can decide.
+Use `/cancel` to interrupt work and `/exit` or EOF to leave it running.
+
+History depends on native support. It may resume a session unless restricted
+with `--run-id RUN`. Unload releases a resumable idle process. Remove retires
+the registration after work ends and leaves project and native files intact.
