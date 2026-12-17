@@ -3,13 +3,14 @@ package remote
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -22,12 +23,12 @@ import (
 func TestHelp(t *testing.T) {
 	t.Parallel()
 	for _, s := range []string{"agent create", "rpc describe", "module install", "daemon usage"} {
-		var w strings.Builder
-		if err := Help(strings.Fields(s), &w); err != nil || !strings.Contains(w.String(), s) || !slices.Contains(Paths(), s) {
-			t.Fatalf("%q %v", w.String(), err)
+		w := Builtins(nil)[s].Definition.HelpFor("tariboy")
+		if !strings.Contains(w, s) {
+			t.Fatal(w)
 		}
-		if s == "agent create" && !strings.Contains(w.String(), "--timeout-seconds") {
-			t.Fatal(w.String())
+		if s == "agent create" && !strings.Contains(w, "--timeout-seconds") {
+			t.Fatal(w)
 		}
 	}
 }
@@ -60,10 +61,30 @@ func server(t *testing.T, h http.Handler) config.Config {
 	return c
 }
 
+func run(ctx context.Context, c config.Config, args []string, machine, follow bool, in io.Reader, out, diagnostics io.Writer) error {
+	key := strings.Join(args[:2], " ")
+	b, ok := Builtins(nil)[key]
+	if !ok {
+		dynamic, err := Discover(ctx, c, args[0])
+		if err != nil {
+			return err
+		}
+		b, ok = dynamic[key]
+	}
+	if !ok || follow && !b.Definition.Watchable {
+		return errors.New("invalid invocation")
+	}
+	p, err := b.Definition.Parse(args[2:])
+	if err != nil {
+		return err
+	}
+	return b.Run(ctx, c, p, machine, follow, in, out, diagnostics)
+}
+
 func TestOffline(t *testing.T) {
 	c := isolated(t)
-	err := Run(t.Context(), c, []string{"agent", "list"}, true, false, nil, io.Discard, io.Discard)
-	if err == nil || !strings.Contains(err.Error(), "tariboy daemon start") {
+	err := run(t.Context(), c, []string{"agent", "list"}, true, false, nil, io.Discard, io.Discard)
+	if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, net.ErrClosed) {
 		t.Fatal(err)
 	}
 	files, err := os.ReadDir(c.RuntimeDir)
@@ -78,7 +99,7 @@ func TestTarget(t *testing.T) {
 		calls.Add(1)
 		http.Redirect(w, r, "/rpc", http.StatusTemporaryRedirect)
 	}))
-	if err := Run(t.Context(), c, []string{"agent", "stop", "bob"}, true, false, nil, io.Discard, io.Discard); err == nil || calls.Load() != 1 {
+	if err := run(t.Context(), c, []string{"agent", "stop", "bob"}, true, false, nil, io.Discard, io.Discard); err == nil || calls.Load() != 1 {
 		t.Fatal(err, calls.Load())
 	}
 	for _, u := range []string{"http://example.org/rpc", "http://127.0.0.1:123/other", "http://evil@127.0.0.1:123/rpc"} {
@@ -115,7 +136,7 @@ func TestCommands(t *testing.T) {
 	})
 	c := server(t, r)
 	for _, tc := range []struct{ args, want string }{
-		{"agent create alice --timeout-seconds 45 --interactive true", `{"interactive":true,"name":"alice","timeout_seconds":45}`},
+		{"agent create alice --image basic --harness stub --timeout-seconds 45 --interactive", `{"harness":"stub","image":"basic","interactive":true,"name":"alice","timeout_seconds":45}`},
 		{"mail send alice hi --notice", `{"notice":true,"text":"hi","to":["alice"]}`},
 		{"module uninstall demo", `{"name":"demo"}`},
 		{"module uninstall demo --purge", `{"name":"demo","purge":true}`},
@@ -127,7 +148,7 @@ func TestCommands(t *testing.T) {
 		{"module install . --approved {}", ""}, {"demo dup", ""}, {"agent bad", ""}, {"agent create alice --name bob", ""}, {"rpc call demo.api.ping [", ""},
 	} {
 		var out, diag strings.Builder
-		err := Run(t.Context(), c, strings.Fields(tc.args), true, false, strings.NewReader("yes\n"), &out, &diag)
+		err := run(t.Context(), c, strings.Fields(tc.args), tc.args != "module install .", false, strings.NewReader("yes\n"), &out, &diag)
 		if tc.want == "" {
 			if err == nil {
 				t.Errorf("%s unexpectedly succeeded", tc.args)
@@ -167,13 +188,13 @@ func TestWatch(t *testing.T) {
 	for _, cmd := range []string{"agent list", "rpc watch core.agent.list {}"} {
 		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 		w := &cancelWriter{cancel: cancel}
-		err := Run(ctx, c, strings.Fields(cmd), true, cmd == "agent list", nil, w, io.Discard)
+		err := run(ctx, c, strings.Fields(cmd), true, cmd == "agent list", nil, w, io.Discard)
 		cancel()
 		if w.data.String() != "[42]\n" {
 			t.Fatal(cmd, err, w.data.String())
 		}
 	}
-	if err := Run(t.Context(), c, []string{"agent", "stop", "bob"}, true, true, nil, io.Discard, io.Discard); err == nil {
+	if err := run(t.Context(), c, []string{"agent", "stop", "bob"}, true, true, nil, io.Discard, io.Discard); err == nil {
 		t.Fatal("watched write")
 	}
 }
@@ -194,7 +215,7 @@ func TestCancelDuringApproval(t *testing.T) {
 	defer writer.Close()
 	done := make(chan error, 1)
 	go func() {
-		done <- Run(ctx, c, []string{"module", "install", "."}, false, false, in, io.Discard, io.Discard)
+		done <- run(ctx, c, []string{"module", "install", "."}, false, false, in, io.Discard, io.Discard)
 		in.Close()
 	}()
 	// The first byte is consumed only once the CLI is reading approval.

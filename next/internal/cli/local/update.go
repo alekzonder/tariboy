@@ -7,15 +7,31 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strconv"
 
 	"github.com/alekzonder/tariboy/next/internal/config"
 	"github.com/alekzonder/tariboy/next/internal/install"
 	"github.com/alekzonder/tariboy/next/internal/release"
 	"github.com/alekzonder/tariboy/next/internal/version"
+	ck "github.com/alekzonder/tariboy/next/libs/commandkit"
 )
 
-func updateRequest(args []string) (install.Request, error) {
+var UpdateCommand = func() ck.Command {
+	type params struct {
+		Target  string `json:"target"`
+		Cleanup bool   `json:"cleanup"`
+		Keep    int    `json:"keep"`
+	}
+	c, err := ck.Define[params]("update", ck.Local(), ck.Summary("Install a next server release"), ck.Description("Preserve the previous running or stopped state."), ck.Examples("tariboy update latest --cleanup"), ck.Related("rollback"),
+		ck.Arg("target").Default("latest").Help("Release version or latest"),
+		ck.Flag("cleanup").Help("Remove old releases after installation"),
+		ck.Flag("keep").Help("Positive number of releases to retain with --cleanup (default 5)"))
+	if err != nil {
+		panic(err)
+	}
+	return c
+}()
+
+func UpdateRequest(args []string) (install.Request, error) {
 	var r install.Request
 	switch args[0] {
 	case "_install":
@@ -25,45 +41,33 @@ func updateRequest(args []string) (install.Request, error) {
 		r.Version, r.Directory = args[1], args[2]
 	case "rollback":
 		if len(args) != 1 {
-			return r, errors.New("usage: tariboy rollback")
+			return r, errors.New("unexpected argument for rollback")
 		}
 		r.Rollback = true
 	case "update":
-		r.Keep = 5
-		tail := args[1:]
-		if len(tail) > 0 && tail[0] != "--cleanup" {
-			if tail[0] != "latest" {
-				if !release.Valid(tail[0]) {
-					return r, errors.New("expected latest or a next release version")
-				}
-				r.Version = tail[0]
+		p, err := UpdateCommand.Parse(args[1:])
+		if err != nil {
+			return r, err
+		}
+		if target := p["target"].(string); target != "latest" {
+			if !release.Valid(target) {
+				return r, errors.New("expected latest or a next release version")
 			}
-			tail = tail[1:]
+			r.Version = target
 		}
-		if len(tail) > 0 && tail[0] == "--cleanup" {
-			r.Cleanup = true
-			tail = tail[1:]
-		}
-		if r.Cleanup && len(tail) == 2 && tail[0] == "--keep" {
-			n, err := strconv.Atoi(tail[1])
-			if err != nil || n < 1 {
-				return r, errors.New("--keep requires a positive integer")
+		r.Cleanup, _ = p["cleanup"].(bool)
+		r.Keep = 5
+		if n, ok := p["keep"].(int); ok {
+			if n < 1 || !r.Cleanup {
+				return r, errors.New("--keep requires --cleanup and a positive integer")
 			}
 			r.Keep = n
-			tail = nil
-		}
-		if len(tail) > 0 {
-			return r, errors.New("usage: tariboy update [latest|VERSION] [--cleanup [--keep N]]")
 		}
 	}
 	return r, nil
 }
 
-func update(ctx context.Context, c config.Config, flags, args []string, machine bool, out io.Writer) error {
-	r, err := updateRequest(args)
-	if err != nil {
-		return err
-	}
+func Update(ctx context.Context, c config.Config, flags []string, r install.Request, machine bool, out io.Writer) error {
 	unlock, err := install.Lock()
 	if err != nil {
 		return err
@@ -142,6 +146,6 @@ func (d *managedDaemon) Start(ctx context.Context, binary string) error {
 		return err
 	}
 	defer log.Close()
-	_, err = launch(ctx, d.settings, d.flags, binary, log)
+	_, err = launch(ctx, d.settings, d.flags, binary)
 	return err
 }

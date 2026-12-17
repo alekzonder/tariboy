@@ -1,70 +1,110 @@
 package remote
 
 import (
+	"context"
 	_ "embed"
 	"encoding/json"
-	"fmt"
-	"io"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/alekzonder/tariboy/next/internal/config"
+	ck "github.com/alekzonder/tariboy/next/libs/commandkit"
+	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
 //go:generate go test ./generate -run ^TestCatalog$ -update-catalog
 //go:embed catalog.json
 var catalog []byte
 
-type command struct {
-	Method, Summary string
-	Path, Args      []string
-	Watch           bool
-	Fields          map[string]string
+type Binding struct {
+	Method     string     `json:"method"`
+	Definition ck.Command `json:"definition"`
+	Raw        bool       `json:"raw,omitempty"`
 }
 
-var builtins = map[string]command{
-	"rpc methods":  {Summary: "List live RPC methods"},
-	"rpc describe": {Summary: "Show RPC schemas", Args: []string{"method"}},
-	"rpc call":     {Summary: "Call an RPC method", Args: []string{"method", "[JSON]"}},
-	"rpc watch":    {Summary: "Watch an RPC read", Args: []string{"method", "[JSON]"}},
-}
+type Catalog map[string]Binding
 
-func init() {
-	var commands []command
-	if err := json.Unmarshal(catalog, &commands); err != nil {
+func Builtins(data []byte) Catalog {
+	if data == nil {
+		data = catalog
+	}
+	var commands Catalog
+	if err := json.Unmarshal(data, &commands); err != nil {
 		panic(err)
 	}
-	for _, c := range commands {
-		builtins[strings.Join(c.Path, " ")] = c
+	type rpcArgs struct {
+		Method string          `json:"method"`
+		Params json.RawMessage `json:"params"`
 	}
+	add := func(path, summary, example string, opts ...ck.Option) {
+		c, err := ck.Define[rpcArgs](path, append(opts, ck.Summary(summary), ck.Description("Use tariboy rpc methods to discover available methods."), ck.Examples("tariboy rpc "+example))...)
+		if err != nil {
+			panic(err)
+		}
+		commands[strings.ReplaceAll(path, ".", " ")] = Binding{Definition: c}
+	}
+	method := ck.Arg("method").Required().Help("Fully qualified RPC method")
+	params := ck.Arg("params").Help("JSON parameters").Default(json.RawMessage("{}"))
+	add("rpc.methods", "List live RPC methods", "methods")
+	add("rpc.describe", "Show RPC schemas", "describe core.agent.list", method)
+	add("rpc.call", "Call an RPC method", "call core.agent.list '{}'", method, params, ck.Watchable())
+	add("rpc.watch", "Watch an RPC read", "watch core.agent.list '{}'", method, params, ck.Stream())
+	return commands
 }
 
-func Paths() []string { return slices.Sorted(maps.Keys(builtins)) }
+func (c Catalog) Paths() []string { return slices.Sorted(maps.Keys(c)) }
 
-func Help(path []string, w io.Writer) error {
-	prefix := strings.Join(path, " ")
-	var help strings.Builder
-	for _, key := range Paths() {
-		if prefix != "" && key != prefix && !strings.HasPrefix(key, prefix+" ") {
+type discovery struct {
+	Commands []struct {
+		Path       []string
+		Method     string
+		Definition *ck.Command
+	}
+	Methods []rpckit.Method
+}
+
+func Discover(ctx context.Context, c config.Config, group string) (Catalog, error) {
+	cl, err := Client(c)
+	if err != nil {
+		return nil, err
+	}
+	defer cl.Client.CloseIdleConnections()
+	var d discovery
+	if err := cl.Call(ctx, "daemon.discover", struct{}{}, &d); err != nil {
+		return nil, err
+	}
+	result := Catalog{}
+	seen := map[string]bool{}
+	flags := config.Flags()
+	for _, cmd := range d.Commands {
+		if len(cmd.Path) != 2 || cmd.Path[0] != group {
 			continue
 		}
-		c := builtins[key]
-		fmt.Fprintf(&help, "  %s %s\t%s\n", key, strings.Join(c.Args, " "), c.Summary)
-		if key == prefix {
-			if c.Watch {
-				help.WriteString("    --watch\n")
-			}
-			for _, k := range slices.Sorted(maps.Keys(c.Fields)) {
-				kind := c.Fields[k]
-				if kind == "" || kind == "array" {
-					kind = "JSON"
-				}
-				fmt.Fprintf(&help, "    --%s %s\n", strings.ReplaceAll(k, "_", "-"), kind)
+		key := strings.Join(cmd.Path, " ")
+		if seen[key] {
+			delete(result, key)
+			continue
+		}
+		seen[key] = true
+		if !strings.HasPrefix(cmd.Method, group+".") || strings.Count(cmd.Method, ".") != 2 || !slices.ContainsFunc(d.Methods, func(m rpckit.Method) bool { return m.Name == cmd.Method }) {
+			return nil, errors.New("invalid or conflicting module binding")
+		}
+		path := strings.Join(cmd.Path, ".")
+		def := cmd.Definition
+		if def == nil {
+			def = &ck.Command{Path: path, Summary: "Call a module command", Model: "request", Fields: []ck.Field{{Key: "params", Name: "params", Positional: true, Type: "json", Default: json.RawMessage("{}")}}}
+		}
+		if def.Validate() != nil || def.Path != path || strings.Count(path, ".") != 1 || def.Watchable || (def.Model != "request" && def.Model != "operation") {
+			return nil, errors.New("invalid module command")
+		}
+		for _, f := range def.Fields {
+			if flags.Lookup(f.Name) != nil || f.Name == "version" {
+				return nil, errors.New("reserved module flag")
 			}
 		}
+		result[key] = Binding{Method: cmd.Method, Definition: *def, Raw: cmd.Definition == nil}
 	}
-	if help.Len() == 0 {
-		return fmt.Errorf("unknown command %q", prefix)
-	}
-	_, err := io.WriteString(w, help.String())
-	return err
+	return result, nil
 }

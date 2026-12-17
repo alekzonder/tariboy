@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 
@@ -14,143 +15,260 @@ import (
 	"github.com/alekzonder/tariboy/next/internal/cli/remote"
 	"github.com/alekzonder/tariboy/next/internal/config"
 	"github.com/alekzonder/tariboy/next/internal/version"
+	ck "github.com/alekzonder/tariboy/next/libs/commandkit"
 )
 
 type options struct {
-	config, command      []string
-	machine, watch, help bool
+	config, command                      []string
+	machine, watch, help, verbose, debug bool
 }
 
 func parse(args []string) (options, error) {
 	var o options
-	var filtered []string
-optionsLoop:
-	for i, arg := range args {
+	if i := slices.Index(args, "--"); i >= 0 {
+		o.machine = slices.Contains(args[:i], "--json")
+	} else {
+		o.machine = slices.Contains(args, "--json")
+	}
+	flags := config.Flags()
+	alias := false
+	seen := map[string]bool{}
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			o.command = append(o.command, args[i:]...)
+			break
+		}
 		switch arg {
 		case "--json":
-			o.machine = true
 		case "--watch":
 			o.watch = true
-		case "--help", "-h":
+		case "-v", "--verbose":
+			o.verbose = true
+			arg = "--verbose"
+		case "--debug":
+			o.debug = true
+		case "-h", "--help":
 			o.help = true
+			arg = "--help"
 		case "--version":
-			if len(filtered) > 0 || i != len(args)-1 {
-				return o, errors.New("--version must be a top-level option")
-			}
-			filtered = append(filtered, "version")
-		case "--":
-			filtered = append(filtered, args[i:]...)
-			break optionsLoop
+			alias = true
 		default:
-			filtered = append(filtered, arg)
+			name, value, inline := strings.Cut(arg, "=")
+			f := flags.Lookup(strings.TrimPrefix(name, "--"))
+			if !strings.HasPrefix(arg, "--") || f == nil {
+				o.command = append(o.command, arg)
+				continue
+			}
+			o.config = append(o.config, arg)
+			if !inline {
+				if _, ok := f.Value.(interface{ IsBoolFlag() bool }); ok {
+					value = "true"
+				} else {
+					if i+1 == len(args) || strings.HasPrefix(args[i+1], "-") {
+						return o, fmt.Errorf("missing value for %s", name)
+					}
+					i++
+					value = args[i]
+					o.config = append(o.config, value)
+				}
+			}
+			if f.Value.Set(value) != nil {
+				return o, fmt.Errorf("invalid value for %s", name)
+			}
+			arg = name
 		}
+		if seen[arg] {
+			return o, fmt.Errorf("duplicate option %s", arg)
+		}
+		seen[arg] = true
 	}
-	var err error
-	o.config, o.command, err = config.Split(filtered)
-	return o, err
+	if alias {
+		if len(o.command) > 0 {
+			return o, errors.New("--version must be a top-level option")
+		}
+		o.command = []string{"version"}
+	}
+	if len(o.command) > 0 && o.command[0] == "help" {
+		o.help = true
+		o.command = o.command[1:]
+	}
+	return o, nil
 }
 
 func Run(ctx context.Context, args []string, in io.Reader, out, diagnostics io.Writer) error {
 	o, err := parse(args)
+	catalog := Builtins(nil)
 	if err != nil {
+		path := ""
+		if len(o.command) > 0 && known(catalog, o.command[0]) {
+			path = o.command[0]
+			if len(o.command) > 1 {
+				if key := path + " " + o.command[1]; catalog[key].Definition.Path != "" {
+					path = key
+				}
+			}
+		}
+		return usage(o, err, catalog, path)
+	}
+	err = o.run(ctx, catalog, in, out, diagnostics)
+	if err == nil {
+		return nil
+	}
+	var f *failure
+	if errors.As(err, &f) {
 		return err
 	}
-	cmd := o.command
-	switch {
-	case o.help || len(cmd) == 0:
-		return help(cmd, out)
-	case cmd[0] == "help":
-		return help(cmd[1:], out)
-	case cmd[0] == "version" && len(cmd) == 1:
-		if o.machine {
-			return json.NewEncoder(out).Encode(map[string]string{"version": version.Version})
+	return execution(o, err)
+}
+
+func (o options) helpText(commands remote.Catalog, key string, out io.Writer) error {
+	var text strings.Builder
+	field := "help"
+	if key == "completion bash" && !o.help {
+		field = "completion"
+		if err := completion(commands, &text); err != nil {
+			return err
 		}
-		_, err := fmt.Fprintln(out, version.Version)
+	} else if err := helpFor(commands, key, &text); err != nil {
 		return err
-	case cmd[0] == "completion":
-		return completion(cmd[1:], out)
+	}
+	if o.machine {
+		return json.NewEncoder(out).Encode(map[string]string{field: text.String()})
+	}
+	_, err := io.WriteString(out, text.String())
+	return err
+}
+
+func (o options) run(ctx context.Context, commands remote.Catalog, in io.Reader, out, diagnostics io.Writer) error {
+	cmd := o.command
+	if len(cmd) == 0 {
+		return o.helpText(commands, "", out)
+	}
+	group := cmd[0]
+	if strings.ContainsAny(group, " \t\n") {
+		return unknown(o, commands, "", group)
+	}
+	if group == "_install" && !o.help && !o.watch {
+		return o.update(ctx, commands, out)
+	}
+	if !known(commands, group) {
+		if strings.HasPrefix(group, "-") || group == "core" || group == "_install" {
+			return unknown(o, commands, "", group)
+		}
+		c, err := config.Load(o.config)
+		var dynamic remote.Catalog
+		if err == nil {
+			dynamic, err = remote.Discover(ctx, c, group)
+		}
+		if err != nil {
+			if suggestion(commands, "", group) != "" {
+				return unknown(o, commands, "", group)
+			}
+			return fmt.Errorf("unknown built-in command, module discovery unavailable: %w", err)
+		}
+		if len(dynamic) == 0 {
+			return unknown(o, commands, "", group)
+		}
+		maps.Copy(commands, dynamic)
+	}
+	key := group
+	if _, ok := commands[key]; !ok {
+		if len(cmd) == 1 {
+			return o.helpText(commands, key, out)
+		}
+		key += " " + cmd[1]
+		if _, ok := commands[key]; !ok {
+			return unknown(o, commands, group, cmd[1])
+		}
+	}
+	b := commands[key]
+	if o.help {
+		return o.helpText(commands, key, out)
+	}
+	if o.watch && !b.Definition.Watchable {
+		return usage(o, errors.New("command does not support --watch"), commands, key)
+	}
+	if key == "update" || key == "rollback" {
+		return o.update(ctx, commands, out)
+	}
+	params, err := b.Definition.Parse(cmd[len(strings.Fields(key)):])
+	if err != nil {
+		return usage(o, err, commands, key)
+	}
+	if key == "iteration attach" && o.machine {
+		return usage(o, errors.New("attach does not support --json"), commands, key)
+	}
+	return o.execute(ctx, commands, b, params, in, out, diagnostics)
+}
+
+func (o options) update(ctx context.Context, commands remote.Catalog, out io.Writer) error {
+	req, err := local.UpdateRequest(o.command)
+	if err != nil {
+		return usage(o, err, commands, o.command[0])
 	}
 	c, err := config.Load(o.config)
 	if err != nil {
 		return err
 	}
-	if isLocal(cmd) {
-		if o.watch {
-			return errors.New("local commands do not support --watch")
-		}
-		return local.Run(ctx, c, o.config, cmd, o.machine, out)
-	}
-	if len(cmd) >= 2 && cmd[0] == "iteration" && cmd[1] == "attach" {
-		if len(cmd) != 3 || o.machine || o.watch {
-			return errors.New("usage: tariboy iteration attach ID")
-		}
-		return attach(ctx, c, cmd[2], in, out)
-	}
-	return remote.Run(ctx, c, cmd, o.machine, o.watch, in, out, diagnostics)
+	return local.Update(ctx, c, o.config, req, o.machine, out)
 }
 
-var localPaths = []string{"version", "help", "update", "rollback", "completion bash", "daemon start", "daemon stop", "daemon status", "daemon restart", "daemon logs", "paths", "doctor", "config show", "config validate"}
+func (o options) execute(ctx context.Context, commands remote.Catalog, b remote.Binding, p map[string]any, in io.Reader, out, diagnostics io.Writer) error {
+	switch b.Definition.Path {
+	case "version":
+		if o.machine {
+			return json.NewEncoder(out).Encode(map[string]string{"version": version.Version})
+		}
+		_, err := fmt.Fprintln(out, version.Version)
+		return err
+	case "completion.bash":
+		return o.helpText(commands, "completion bash", out)
+	}
+	c, err := config.Load(o.config)
+	if err != nil {
+		return err
+	}
+	switch b.Definition.Path {
+	case "daemon.logs":
+		err := local.Logs(ctx, c, p, o.machine, out)
+		if errors.Is(err, local.ErrLogFilter) {
+			return usage(o, err, commands, "daemon logs")
+		}
+		return err
+	case "iteration.attach":
+		return attach(ctx, c, p["id"].(string), in, out)
+	}
+	if b.Definition.Model == "local" {
+		return local.Run(ctx, c, o.config, strings.Split(b.Definition.Path, "."), o.machine, out)
+	}
+	if !o.machine && (o.verbose || o.debug) {
+		fmt.Fprintln(diagnostics, "Calling", b.Definition.Path)
+		if o.debug && (strings.HasPrefix(b.Method, "core.") || strings.HasPrefix(b.Method, "daemon.")) {
+			fmt.Fprintln(diagnostics, "RPC method:", b.Method)
+		}
+	}
+	return b.Run(ctx, c, p, o.machine, o.watch, in, out, diagnostics)
+}
 
-func isLocal(cmd []string) bool {
-	switch cmd[0] {
-	case "update", "rollback", "_install", "paths", "doctor", "config":
-		return true
-	case "daemon":
-		return len(cmd) < 2 || cmd[1] != "usage"
+func known(commands remote.Catalog, group string) bool {
+	for key := range commands {
+		if key == group || strings.HasPrefix(key, group+" ") {
+			return true
+		}
 	}
 	return false
 }
-func help(path []string, w io.Writer) error {
-	if len(path) == 0 {
-		fmt.Fprintln(w, "Usage: tariboy [--json] [--watch] [global flags] COMMAND\n\nLocal commands:")
-		for _, p := range localPaths {
-			fmt.Fprintln(w, " ", p)
+
+func suggestion(commands remote.Catalog, group, name string) string {
+	for _, key := range commands.Paths() {
+		first, last, _ := strings.Cut(key, " ")
+		if group == "" && ck.CloseName(name, first) {
+			return first
 		}
-		fmt.Fprintln(w, "\nGlobal flags:")
-		config.Help(w)
-		fmt.Fprintln(w, "\nOperator commands:\n  iteration attach ID  (Ctrl+] to detach)")
-		return remote.Help(nil, w)
-	}
-	name := strings.Join(path, " ")
-	if name == "update" {
-		_, err := fmt.Fprintln(w, "tariboy update [latest|VERSION] [--cleanup [--keep N]]\nInstall a next server release. Keep 5 releases by default with --cleanup.")
-		return err
-	}
-	if name == "iteration" {
-		fmt.Fprintln(w, "  iteration attach ID  (Ctrl+] to detach)")
-	}
-	if name == "iteration attach" {
-		_, err := fmt.Fprintln(w, "tariboy iteration attach ID  (Ctrl+] to detach)")
-		return err
-	}
-	printed := false
-	for _, p := range localPaths {
-		if name == p || strings.HasPrefix(p, name+" ") {
-			fmt.Fprintln(w, "tariboy", p)
-			printed = true
+		if group == first && ck.CloseName(name, last) {
+			return key
 		}
 	}
-	if printed && name != "daemon" {
-		return nil
-	}
-	return remote.Help(path, w)
-}
-func completion(args []string, out io.Writer) error {
-	if len(args) > 1 || len(args) == 1 && args[0] != "bash" {
-		return errors.New("usage: tariboy completion [bash]")
-	}
-	paths := append(slices.Clone(localPaths), remote.Paths()...)
-	paths = append(paths, "iteration attach")
-	_, err := fmt.Fprintf(out, `_tariboy() {
-    local cur="${COMP_WORDS[COMP_CWORD]}" path words=""
-    for path in %s; do
-        if ((COMP_CWORD == 1)); then words+=" ${path%%%% *}"
-        elif ((COMP_CWORD == 2)) && [[ $path == "${COMP_WORDS[1]} "* ]]; then words+=" ${path#* }"
-        fi
-    done
-    COMPREPLY=( $(compgen -W "$words" -- "$cur" | sort -u) )
-}
-complete -F _tariboy tariboy
-`, "'"+strings.Join(paths, "' '")+"'")
-	return err
+	return ""
 }

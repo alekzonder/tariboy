@@ -1,513 +1,1053 @@
-[
-  {
-    "args": [
-      "name"
-    ],
-    "fields": {
-      "capabilities": "array",
-      "cwd": "string",
-      "effort": "string",
-      "harness": "string",
-      "image": "string",
-      "interactive": "boolean",
-      "interval_seconds": "integer",
-      "model": "string",
-      "name": "string",
-      "prompt": "string",
-      "timeout_seconds": "integer"
-    },
-    "method": "core.agent.create",
-    "path": [
-      "agent",
-      "create"
-    ],
-    "summary": "Create an agent",
-    "watch": false
-  },
-  {
-    "args": [
-      "name"
-    ],
-    "fields": {
-      "capabilities": "array",
-      "cwd": "string",
-      "effort": "string",
-      "harness": "string",
-      "image": "string",
-      "interactive": "boolean",
-      "interval_seconds": "integer",
-      "model": "string",
-      "name": "string",
-      "prompt": "string",
-      "timeout_seconds": "integer"
-    },
-    "method": "core.agent.update",
-    "path": [
-      "agent",
-      "update"
-    ],
-    "summary": "Replace agent settings",
-    "watch": false
-  },
-  {
-    "args": [
-      "name",
-      "ref"
-    ],
-    "fields": {
-      "name": "string",
-      "ref": "string"
-    },
+{
+  "agent assign": {
     "method": "core.agent.assign",
-    "path": [
-      "agent",
-      "assign"
-    ],
-    "summary": "Pin an agent to an image",
-    "watch": false
+    "definition": {
+      "path": "agent.assign",
+      "summary": "Pin an agent to an image",
+      "description": "Resolve the reference now and pin the resulting image for future iterations.",
+      "model": "request",
+      "examples": [
+        "tariboy agent assign worker basic:latest"
+      ],
+      "related": [
+        "image.list"
+      ],
+      "fields": [
+        {
+          "key": "name",
+          "name": "name",
+          "type": "string",
+          "help": "Agent name",
+          "positional": true,
+          "required": true
+        },
+        {
+          "key": "ref",
+          "name": "ref",
+          "type": "string",
+          "help": "Image name, tag or digest",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
   },
-  {
-    "args": [],
-    "fields": {
-      "after": "string"
-    },
-    "method": "core.agent.list",
-    "path": [
-      "agent",
-      "list"
-    ],
-    "summary": "List agents",
-    "watch": true
+  "agent create": {
+    "method": "core.agent.create",
+    "definition": {
+      "path": "agent.create",
+      "summary": "Create an agent",
+      "description": "Supply the full configuration. Use agent assign to change only the image.",
+      "model": "request",
+      "examples": [
+        "tariboy agent create worker --image basic --harness stub"
+      ],
+      "related": [
+        "agent.assign"
+      ],
+      "fields": [
+        {
+          "key": "name",
+          "name": "name",
+          "type": "string",
+          "help": "Agent name",
+          "positional": true,
+          "required": true
+        },
+        {
+          "key": "image",
+          "name": "image",
+          "type": "string",
+          "help": "Image reference to pin",
+          "required": true
+        },
+        {
+          "key": "harness",
+          "name": "harness",
+          "type": "string",
+          "help": "Program used to run iterations",
+          "required": true,
+          "enum": [
+            "claude",
+            "codex",
+            "cursor",
+            "opencode",
+            "stub"
+          ]
+        },
+        {
+          "key": "cwd",
+          "name": "cwd",
+          "type": "string",
+          "help": "Absolute working directory"
+        },
+        {
+          "key": "model",
+          "name": "model",
+          "type": "string",
+          "help": "Model identifier for the harness"
+        },
+        {
+          "key": "effort",
+          "name": "effort",
+          "type": "string",
+          "help": "Reasoning effort for the harness"
+        },
+        {
+          "key": "prompt",
+          "name": "prompt",
+          "type": "string",
+          "help": "Additional agent instructions"
+        },
+        {
+          "key": "interactive",
+          "name": "interactive",
+          "type": "bool",
+          "help": "Use an interactive terminal"
+        },
+        {
+          "key": "interval_seconds",
+          "name": "interval-seconds",
+          "type": "int",
+          "help": "Delay between iterations in seconds"
+        },
+        {
+          "key": "timeout_seconds",
+          "name": "timeout-seconds",
+          "type": "int",
+          "help": "Iteration time limit in seconds"
+        },
+        {
+          "key": "capabilities",
+          "name": "capability",
+          "type": "string",
+          "help": "Grant a capability, repeat for more",
+          "repeatable": true
+        }
+      ]
+    }
   },
-  {
-    "args": [
-      "name"
-    ],
-    "fields": {
-      "name": "string"
-    },
+  "agent get": {
     "method": "core.agent.get",
-    "path": [
-      "agent",
-      "get"
-    ],
-    "summary": "Show agent settings",
-    "watch": true
+    "definition": {
+      "path": "agent.get",
+      "summary": "Show agent settings",
+      "description": "Inspect the current configuration and pinned image.",
+      "model": "request",
+      "watchable": true,
+      "examples": [
+        "tariboy agent get worker"
+      ],
+      "related": [
+        "agent.list"
+      ],
+      "fields": [
+        {
+          "key": "name",
+          "name": "name",
+          "type": "string",
+          "help": "Agent name",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
   },
-  {
-    "args": [
-      "name"
-    ],
-    "fields": {
-      "name": "string"
-    },
-    "method": "core.agent.start",
-    "path": [
-      "agent",
-      "start"
-    ],
-    "summary": "Enable automatic iterations",
-    "watch": false
+  "agent list": {
+    "method": "core.agent.list",
+    "definition": {
+      "path": "agent.list",
+      "summary": "List agents",
+      "description": "Continue from the last item of the previous page with --after.",
+      "model": "request",
+      "watchable": true,
+      "examples": [
+        "tariboy agent list --watch"
+      ],
+      "related": [
+        "agent.get"
+      ],
+      "fields": [
+        {
+          "key": "after",
+          "name": "after",
+          "type": "string",
+          "help": "Page cursor from the last item"
+        }
+      ]
+    }
   },
-  {
-    "args": [
-      "name"
-    ],
-    "fields": {
-      "name": "string"
-    },
-    "method": "core.agent.stop",
-    "path": [
-      "agent",
-      "stop"
-    ],
-    "summary": "Stop automatic and active iterations",
-    "watch": false
-  },
-  {
-    "args": [
-      "name"
-    ],
-    "fields": {
-      "name": "string"
-    },
+  "agent remove": {
     "method": "core.agent.remove",
-    "path": [
-      "agent",
-      "remove"
-    ],
-    "summary": "Remove an agent and retire its name",
-    "watch": false
+    "definition": {
+      "path": "agent.remove",
+      "summary": "Remove an agent and retire its name",
+      "description": "The removed name cannot be reused. Check active iterations first.",
+      "model": "request",
+      "examples": [
+        "tariboy agent remove worker"
+      ],
+      "related": [
+        "iteration.list"
+      ],
+      "fields": [
+        {
+          "key": "name",
+          "name": "name",
+          "type": "string",
+          "help": "Agent name",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
   },
-  {
-    "args": [
-      "name"
-    ],
-    "fields": {
-      "name": "string"
-    },
-    "method": "core.iteration.start",
-    "path": [
-      "iteration",
-      "start"
-    ],
-    "summary": "Run one iteration",
-    "watch": false
+  "agent start": {
+    "method": "core.agent.start",
+    "definition": {
+      "path": "agent.start",
+      "summary": "Enable automatic iterations",
+      "description": "Enable the agent until it is stopped. Use iteration start for a single run.",
+      "model": "request",
+      "examples": [
+        "tariboy agent start worker"
+      ],
+      "related": [
+        "agent.stop"
+      ],
+      "fields": [
+        {
+          "key": "name",
+          "name": "name",
+          "type": "string",
+          "help": "Agent name",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
   },
-  {
-    "args": [
-      "name"
-    ],
-    "fields": {
-      "after": "string",
-      "name": "string"
-    },
-    "method": "core.iteration.list",
-    "path": [
-      "iteration",
-      "list"
-    ],
-    "summary": "List iterations for an agent",
-    "watch": true
+  "agent stop": {
+    "method": "core.agent.stop",
+    "definition": {
+      "path": "agent.stop",
+      "summary": "Stop automatic and active iterations",
+      "description": "Disable scheduling and request cancellation of the current run.",
+      "model": "request",
+      "examples": [
+        "tariboy agent stop worker"
+      ],
+      "related": [
+        "agent.start"
+      ],
+      "fields": [
+        {
+          "key": "name",
+          "name": "name",
+          "type": "string",
+          "help": "Agent name",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
   },
-  {
-    "args": [
-      "id"
-    ],
-    "fields": {
-      "id": "string"
-    },
-    "method": "core.iteration.get",
-    "path": [
-      "iteration",
-      "get"
-    ],
-    "summary": "Show an iteration",
-    "watch": true
+  "agent update": {
+    "method": "core.agent.update",
+    "definition": {
+      "path": "agent.update",
+      "summary": "Replace agent settings",
+      "description": "Supply the full configuration. Use agent assign to change only the image.",
+      "model": "request",
+      "examples": [
+        "tariboy agent update worker --image basic --harness stub"
+      ],
+      "related": [
+        "agent.assign"
+      ],
+      "fields": [
+        {
+          "key": "name",
+          "name": "name",
+          "type": "string",
+          "help": "Agent name",
+          "positional": true,
+          "required": true
+        },
+        {
+          "key": "image",
+          "name": "image",
+          "type": "string",
+          "help": "Image reference to pin",
+          "required": true
+        },
+        {
+          "key": "harness",
+          "name": "harness",
+          "type": "string",
+          "help": "Program used to run iterations",
+          "required": true,
+          "enum": [
+            "claude",
+            "codex",
+            "cursor",
+            "opencode",
+            "stub"
+          ]
+        },
+        {
+          "key": "cwd",
+          "name": "cwd",
+          "type": "string",
+          "help": "Absolute working directory"
+        },
+        {
+          "key": "model",
+          "name": "model",
+          "type": "string",
+          "help": "Model identifier for the harness"
+        },
+        {
+          "key": "effort",
+          "name": "effort",
+          "type": "string",
+          "help": "Reasoning effort for the harness"
+        },
+        {
+          "key": "prompt",
+          "name": "prompt",
+          "type": "string",
+          "help": "Additional agent instructions"
+        },
+        {
+          "key": "interactive",
+          "name": "interactive",
+          "type": "bool",
+          "help": "Use an interactive terminal"
+        },
+        {
+          "key": "interval_seconds",
+          "name": "interval-seconds",
+          "type": "int",
+          "help": "Delay between iterations in seconds"
+        },
+        {
+          "key": "timeout_seconds",
+          "name": "timeout-seconds",
+          "type": "int",
+          "help": "Iteration time limit in seconds"
+        },
+        {
+          "key": "capabilities",
+          "name": "capability",
+          "type": "string",
+          "help": "Grant a capability, repeat for more",
+          "repeatable": true
+        }
+      ]
+    }
   },
-  {
-    "args": [
-      "id"
-    ],
-    "fields": {
-      "id": "string"
-    },
-    "method": "core.iteration.cancel",
-    "path": [
-      "iteration",
-      "cancel"
-    ],
-    "summary": "Cancel a running iteration",
-    "watch": false
-  },
-  {
-    "args": [
-      "id"
-    ],
-    "fields": {
-      "id": "string"
-    },
-    "method": "core.iteration.status",
-    "path": [
-      "iteration",
-      "status"
-    ],
-    "summary": "Show live process status",
-    "watch": false
-  },
-  {
-    "args": [
-      "id",
-      "cols",
-      "rows"
-    ],
-    "fields": {
-      "cols": "integer",
-      "id": "string",
-      "rows": "integer"
-    },
-    "method": "core.iteration.resize",
-    "path": [
-      "iteration",
-      "resize"
-    ],
-    "summary": "Resize the live terminal",
-    "watch": false
-  },
-  {
-    "args": [
-      "id",
-      "stream"
-    ],
-    "fields": {
-      "id": "string",
-      "stream": "string"
-    },
-    "method": "core.iteration.logs",
-    "path": [
-      "iteration",
-      "logs"
-    ],
-    "summary": "Read stdout, stderr or shim logs",
-    "watch": false
-  },
-  {
-    "args": [],
-    "fields": {},
-    "method": "core.image.list",
-    "path": [
-      "image",
-      "list"
-    ],
-    "summary": "List images",
-    "watch": false
-  },
-  {
-    "args": [
-      "ref"
-    ],
-    "fields": {
-      "ref": "string"
-    },
-    "method": "core.image.inspect",
-    "path": [
-      "image",
-      "inspect"
-    ],
-    "summary": "Show an image by reference",
-    "watch": false
-  },
-  {
-    "args": [
-      "source",
-      "name"
-    ],
-    "fields": {
-      "name": "string",
-      "source": "string",
-      "tags": "array"
-    },
-    "method": "core.image.build",
-    "path": [
-      "image",
-      "build"
-    ],
-    "summary": "Build an image from a local directory",
-    "watch": false
-  },
-  {
-    "args": [
-      "to",
-      "text"
-    ],
-    "fields": {
-      "deadline": "string",
-      "key": "string",
-      "notice": "boolean",
-      "subject": "string",
-      "text": "string",
-      "to": "array"
-    },
-    "method": "core.mail.send",
-    "path": [
-      "mail",
-      "send"
-    ],
-    "summary": "Send a request or notice",
-    "watch": false
-  },
-  {
-    "args": [
-      "id",
-      "text"
-    ],
-    "fields": {
-      "id": "integer",
-      "text": "string"
-    },
-    "method": "core.mail.reply",
-    "path": [
-      "mail",
-      "reply"
-    ],
-    "summary": "Answer a pending request",
-    "watch": false
-  },
-  {
-    "args": [],
-    "fields": {
-      "after": "integer",
-      "sent": "boolean",
-      "thread": "integer"
-    },
-    "method": "core.mail.list",
-    "path": [
-      "mail",
-      "list"
-    ],
-    "summary": "List incoming, sent or threaded letters",
-    "watch": true
-  },
-  {
-    "args": [
-      "id"
-    ],
-    "fields": {
-      "id": "integer"
-    },
-    "method": "core.mail.read",
-    "path": [
-      "mail",
-      "read"
-    ],
-    "summary": "Read a letter and mark it read",
-    "watch": false
-  },
-  {
-    "args": [
-      "path"
-    ],
-    "fields": {
-      "path": "string"
-    },
-    "method": "core.module.preview",
-    "path": [
-      "module",
-      "preview"
-    ],
-    "summary": "Inspect requested permissions before installation",
-    "watch": false
-  },
-  {
-    "args": [
-      "path"
-    ],
-    "fields": {
-      "approved": "",
-      "path": "string"
-    },
-    "method": "core.module.install",
-    "path": [
-      "module",
-      "install"
-    ],
-    "summary": "Install a module with approved permissions",
-    "watch": false
-  },
-  {
-    "args": [],
-    "fields": {},
-    "method": "core.module.list",
-    "path": [
-      "module",
-      "list"
-    ],
-    "summary": "List installed modules",
-    "watch": true
-  },
-  {
-    "args": [
-      "name"
-    ],
-    "fields": {
-      "name": "string"
-    },
-    "method": "core.module.inspect",
-    "path": [
-      "module",
-      "inspect"
-    ],
-    "summary": "Show an installed module",
-    "watch": true
-  },
-  {
-    "args": [
-      "name"
-    ],
-    "fields": {
-      "name": "string"
-    },
-    "method": "core.module.logs",
-    "path": [
-      "module",
-      "logs"
-    ],
-    "summary": "Read module logs",
-    "watch": false
-  },
-  {
-    "args": [
-      "name"
-    ],
-    "fields": {
-      "name": "string"
-    },
-    "method": "core.module.enable",
-    "path": [
-      "module",
-      "enable"
-    ],
-    "summary": "Enable a module",
-    "watch": false
-  },
-  {
-    "args": [
-      "name"
-    ],
-    "fields": {
-      "name": "string"
-    },
-    "method": "core.module.disable",
-    "path": [
-      "module",
-      "disable"
-    ],
-    "summary": "Disable a module",
-    "watch": false
-  },
-  {
-    "args": [
-      "name"
-    ],
-    "fields": {
-      "name": "string"
-    },
-    "method": "core.module.restart",
-    "path": [
-      "module",
-      "restart"
-    ],
-    "summary": "Restart a module",
-    "watch": false
-  },
-  {
-    "args": [
-      "name"
-    ],
-    "fields": {
-      "name": "string",
-      "purge": "boolean"
-    },
-    "method": "core.module.uninstall",
-    "path": [
-      "module",
-      "uninstall"
-    ],
-    "summary": "Uninstall a module and keep its data unless purged",
-    "watch": false
-  },
-  {
-    "args": [],
-    "fields": {
-      "agent": "string",
-      "iteration": "string"
-    },
+  "daemon usage": {
     "method": "daemon.usage",
-    "path": [
-      "daemon",
-      "usage"
-    ],
-    "summary": "Show model usage and cost",
-    "watch": false
+    "definition": {
+      "path": "daemon.usage",
+      "summary": "Show model usage and cost",
+      "description": "Query the daemon's AI proxy accounting records.",
+      "model": "request",
+      "examples": [
+        "tariboy daemon usage --agent worker"
+      ],
+      "related": [
+        "agent.list"
+      ],
+      "fields": [
+        {
+          "key": "agent",
+          "name": "agent",
+          "type": "string",
+          "help": "Filter by agent name"
+        },
+        {
+          "key": "iteration",
+          "name": "iteration",
+          "type": "string",
+          "help": "Filter by iteration ID"
+        }
+      ]
+    }
+  },
+  "image build": {
+    "method": "core.image.build",
+    "definition": {
+      "path": "image.build",
+      "summary": "Build an image from a local directory",
+      "description": "Resolve the manifest, prompts and skills and publish an immutable image.",
+      "model": "request",
+      "examples": [
+        "tariboy image build . --name basic -t latest"
+      ],
+      "related": [
+        "image.inspect"
+      ],
+      "fields": [
+        {
+          "key": "source",
+          "name": "source",
+          "type": "string",
+          "help": "Directory containing Tariboyfile.yaml",
+          "positional": true,
+          "required": true
+        },
+        {
+          "key": "name",
+          "name": "name",
+          "short": "n",
+          "type": "string",
+          "help": "Name of the resulting image",
+          "required": true
+        },
+        {
+          "key": "tags",
+          "name": "tag",
+          "short": "t",
+          "type": "string",
+          "help": "Image tag, repeat for more",
+          "repeatable": true
+        }
+      ]
+    }
+  },
+  "image inspect": {
+    "method": "core.image.inspect",
+    "definition": {
+      "path": "image.inspect",
+      "summary": "Show an image by reference",
+      "description": "Resolve a reference and show the stored image metadata.",
+      "model": "request",
+      "examples": [
+        "tariboy image inspect basic:latest"
+      ],
+      "related": [
+        "image.list"
+      ],
+      "fields": [
+        {
+          "key": "ref",
+          "name": "ref",
+          "type": "string",
+          "help": "Image name, tag or digest",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
+  },
+  "image list": {
+    "method": "core.image.list",
+    "definition": {
+      "path": "image.list",
+      "summary": "List images",
+      "description": "Find references in the image store shared with tbox.",
+      "model": "request",
+      "examples": [
+        "tariboy image list"
+      ],
+      "related": [
+        "image.inspect"
+      ]
+    }
+  },
+  "iteration cancel": {
+    "method": "core.iteration.cancel",
+    "definition": {
+      "path": "iteration.cancel",
+      "summary": "Cancel a running iteration",
+      "description": "Request termination of the selected run. The agent schedule stays enabled.",
+      "model": "request",
+      "examples": [
+        "tariboy iteration cancel ITERATION_ID"
+      ],
+      "related": [
+        "agent.stop"
+      ],
+      "fields": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "string",
+          "help": "Iteration ID from iteration list",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
+  },
+  "iteration get": {
+    "method": "core.iteration.get",
+    "definition": {
+      "path": "iteration.get",
+      "summary": "Show an iteration",
+      "description": "Read the recorded state, including completed runs.",
+      "model": "request",
+      "watchable": true,
+      "examples": [
+        "tariboy iteration get ITERATION_ID"
+      ],
+      "related": [
+        "iteration.list"
+      ],
+      "fields": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "string",
+          "help": "Iteration ID from iteration list",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
+  },
+  "iteration list": {
+    "method": "core.iteration.list",
+    "definition": {
+      "path": "iteration.list",
+      "summary": "List iterations for an agent",
+      "description": "Continue from the last item of the previous page with --after.",
+      "model": "request",
+      "watchable": true,
+      "examples": [
+        "tariboy iteration list worker --watch"
+      ],
+      "related": [
+        "iteration.get"
+      ],
+      "fields": [
+        {
+          "key": "name",
+          "name": "name",
+          "type": "string",
+          "help": "Agent name",
+          "positional": true,
+          "required": true
+        },
+        {
+          "key": "after",
+          "name": "after",
+          "type": "string",
+          "help": "Page cursor from the last item"
+        }
+      ]
+    }
+  },
+  "iteration logs": {
+    "method": "core.iteration.logs",
+    "definition": {
+      "path": "iteration.logs",
+      "summary": "Read stdout, stderr or shim logs",
+      "description": "Read the retained tail of one stream for the selected run.",
+      "model": "request",
+      "examples": [
+        "tariboy iteration logs ITERATION_ID stderr"
+      ],
+      "related": [
+        "iteration.list"
+      ],
+      "fields": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "string",
+          "help": "Iteration ID from iteration list",
+          "positional": true,
+          "required": true
+        },
+        {
+          "key": "stream",
+          "name": "stream",
+          "type": "string",
+          "help": "Log stream to read",
+          "positional": true,
+          "enum": [
+            "stdout",
+            "stderr",
+            "shim"
+          ],
+          "default": "stdout"
+        }
+      ]
+    }
+  },
+  "iteration resize": {
+    "method": "core.iteration.resize",
+    "definition": {
+      "path": "iteration.resize",
+      "summary": "Resize the live terminal",
+      "description": "Set the dimensions of the running interactive session.",
+      "model": "request",
+      "examples": [
+        "tariboy iteration resize ITERATION_ID 120 40"
+      ],
+      "related": [
+        "iteration.attach"
+      ],
+      "fields": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "string",
+          "help": "Iteration ID from iteration list",
+          "positional": true,
+          "required": true
+        },
+        {
+          "key": "cols",
+          "name": "cols",
+          "type": "int",
+          "help": "Terminal width in columns",
+          "positional": true,
+          "required": true
+        },
+        {
+          "key": "rows",
+          "name": "rows",
+          "type": "int",
+          "help": "Terminal height in rows",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
+  },
+  "iteration start": {
+    "method": "core.iteration.start",
+    "definition": {
+      "path": "iteration.start",
+      "summary": "Run one iteration",
+      "description": "Start one run and return its ID for subsequent inspection.",
+      "model": "request",
+      "examples": [
+        "tariboy iteration start worker"
+      ],
+      "related": [
+        "iteration.status"
+      ],
+      "fields": [
+        {
+          "key": "name",
+          "name": "name",
+          "type": "string",
+          "help": "Agent name",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
+  },
+  "iteration status": {
+    "method": "core.iteration.status",
+    "definition": {
+      "path": "iteration.status",
+      "summary": "Show live process status",
+      "description": "Query the shim for a running iteration.",
+      "model": "request",
+      "examples": [
+        "tariboy iteration status ITERATION_ID"
+      ],
+      "related": [
+        "iteration.get"
+      ],
+      "fields": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "string",
+          "help": "Iteration ID from iteration list",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
+  },
+  "mail list": {
+    "method": "core.mail.list",
+    "definition": {
+      "path": "mail.list",
+      "summary": "List incoming, sent or threaded letters",
+      "description": "Filter the operator mailbox by direction or thread.",
+      "model": "request",
+      "watchable": true,
+      "examples": [
+        "tariboy mail list --sent"
+      ],
+      "related": [
+        "mail.read"
+      ],
+      "fields": [
+        {
+          "key": "after",
+          "name": "after",
+          "type": "int64",
+          "help": "Start after this letter ID"
+        },
+        {
+          "key": "thread",
+          "name": "thread",
+          "type": "int64",
+          "help": "Thread ID"
+        },
+        {
+          "key": "sent",
+          "name": "sent",
+          "type": "bool",
+          "help": "Show outgoing letters"
+        }
+      ]
+    }
+  },
+  "mail read": {
+    "method": "core.mail.read",
+    "definition": {
+      "path": "mail.read",
+      "summary": "Read a letter and mark it read",
+      "description": "Fetch the body and update the letter's read state.",
+      "model": "request",
+      "examples": [
+        "tariboy mail read 42"
+      ],
+      "related": [
+        "mail.list"
+      ],
+      "fields": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "int64",
+          "help": "Letter ID",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
+  },
+  "mail reply": {
+    "method": "core.mail.reply",
+    "definition": {
+      "path": "mail.reply",
+      "summary": "Answer a pending request",
+      "description": "Send a response to the sender of the selected request.",
+      "model": "request",
+      "examples": [
+        "tariboy mail reply 42 'Check the build'"
+      ],
+      "related": [
+        "mail.read"
+      ],
+      "fields": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "int64",
+          "help": "Letter ID",
+          "positional": true,
+          "required": true
+        },
+        {
+          "key": "text",
+          "name": "text",
+          "type": "string",
+          "help": "Letter body",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
+  },
+  "mail send": {
+    "method": "core.mail.send",
+    "definition": {
+      "path": "mail.send",
+      "summary": "Send a request or notice",
+      "description": "Send as the operator. A notice does not require a reply.",
+      "model": "request",
+      "examples": [
+        "tariboy mail send worker 'Check the build' --notice"
+      ],
+      "related": [
+        "mail.list"
+      ],
+      "fields": [
+        {
+          "key": "to",
+          "name": "to",
+          "type": "string",
+          "help": "Recipient name or JSON array of names",
+          "positional": true,
+          "required": true,
+          "repeatable": true
+        },
+        {
+          "key": "text",
+          "name": "text",
+          "type": "string",
+          "help": "Letter body",
+          "positional": true,
+          "required": true
+        },
+        {
+          "key": "subject",
+          "name": "subject",
+          "type": "string",
+          "help": "Subject line"
+        },
+        {
+          "key": "notice",
+          "name": "notice",
+          "type": "bool",
+          "help": "Send a notice instead of a request"
+        },
+        {
+          "key": "deadline",
+          "name": "deadline",
+          "type": "string",
+          "help": "Reply deadline in RFC 3339 format"
+        },
+        {
+          "key": "key",
+          "name": "key",
+          "type": "string",
+          "help": "Idempotency key"
+        }
+      ]
+    }
+  },
+  "module disable": {
+    "method": "core.module.disable",
+    "definition": {
+      "path": "module.disable",
+      "summary": "Disable a module",
+      "description": "Stop the provider while retaining its package and data.",
+      "model": "request",
+      "examples": [
+        "tariboy module disable sample"
+      ],
+      "related": [
+        "module.enable"
+      ],
+      "fields": [
+        {
+          "key": "name",
+          "name": "name",
+          "type": "string",
+          "help": "Installed module name",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
+  },
+  "module enable": {
+    "method": "core.module.enable",
+    "definition": {
+      "path": "module.enable",
+      "summary": "Enable a module",
+      "description": "Allow the daemon to start the installed provider.",
+      "model": "request",
+      "examples": [
+        "tariboy module enable sample"
+      ],
+      "related": [
+        "module.disable"
+      ],
+      "fields": [
+        {
+          "key": "name",
+          "name": "name",
+          "type": "string",
+          "help": "Installed module name",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
+  },
+  "module inspect": {
+    "method": "core.module.inspect",
+    "definition": {
+      "path": "module.inspect",
+      "summary": "Show an installed module",
+      "description": "Check the installed manifest, permissions and runtime state.",
+      "model": "request",
+      "watchable": true,
+      "examples": [
+        "tariboy module inspect sample"
+      ],
+      "related": [
+        "module.logs"
+      ],
+      "fields": [
+        {
+          "key": "name",
+          "name": "name",
+          "type": "string",
+          "help": "Installed module name",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
+  },
+  "module install": {
+    "method": "core.module.install",
+    "definition": {
+      "path": "module.install",
+      "summary": "Install a module with approved permissions",
+      "description": "Review the package and approve its exact permissions before installation.",
+      "model": "request",
+      "examples": [
+        "tariboy module install ./sample"
+      ],
+      "related": [
+        "module.preview"
+      ],
+      "fields": [
+        {
+          "key": "path",
+          "name": "path",
+          "type": "string",
+          "help": "Directory containing the module package",
+          "positional": true,
+          "required": true
+        },
+        {
+          "key": "approved",
+          "name": "approved",
+          "type": "object",
+          "help": "Exact permissions as JSON, otherwise prompt for approval"
+        }
+      ]
+    }
+  },
+  "module list": {
+    "method": "core.module.list",
+    "definition": {
+      "path": "module.list",
+      "summary": "List installed modules",
+      "description": "Check which installed modules are enabled and running.",
+      "model": "request",
+      "watchable": true,
+      "examples": [
+        "tariboy module list"
+      ],
+      "related": [
+        "module.inspect"
+      ]
+    }
+  },
+  "module logs": {
+    "method": "core.module.logs",
+    "definition": {
+      "path": "module.logs",
+      "summary": "Read module logs",
+      "description": "Read retained output for the selected module.",
+      "model": "request",
+      "examples": [
+        "tariboy module logs sample"
+      ],
+      "related": [
+        "module.inspect"
+      ],
+      "fields": [
+        {
+          "key": "name",
+          "name": "name",
+          "type": "string",
+          "help": "Installed module name",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
+  },
+  "module preview": {
+    "method": "core.module.preview",
+    "definition": {
+      "path": "module.preview",
+      "summary": "Inspect requested permissions before installation",
+      "description": "Review the package manifest and permissions without installing it.",
+      "model": "request",
+      "examples": [
+        "tariboy module preview ./sample"
+      ],
+      "related": [
+        "module.install"
+      ],
+      "fields": [
+        {
+          "key": "path",
+          "name": "path",
+          "type": "string",
+          "help": "Directory containing the module package",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
+  },
+  "module restart": {
+    "method": "core.module.restart",
+    "definition": {
+      "path": "module.restart",
+      "summary": "Restart a module",
+      "description": "Restart the provider process and reconnect its services.",
+      "model": "request",
+      "examples": [
+        "tariboy module restart sample"
+      ],
+      "related": [
+        "module.logs"
+      ],
+      "fields": [
+        {
+          "key": "name",
+          "name": "name",
+          "type": "string",
+          "help": "Installed module name",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
+  },
+  "module uninstall": {
+    "method": "core.module.uninstall",
+    "definition": {
+      "path": "module.uninstall",
+      "summary": "Uninstall a module and keep its data unless purged",
+      "description": "By default the module data remains available for reinstallation.",
+      "model": "request",
+      "examples": [
+        "tariboy module uninstall sample"
+      ],
+      "related": [
+        "module.list"
+      ],
+      "fields": [
+        {
+          "key": "name",
+          "name": "name",
+          "type": "string",
+          "help": "Installed module name",
+          "positional": true,
+          "required": true
+        },
+        {
+          "key": "purge",
+          "name": "purge",
+          "type": "bool",
+          "help": "Permanently delete module data"
+        }
+      ]
+    }
   }
-]
+}
