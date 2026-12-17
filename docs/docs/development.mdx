@@ -120,9 +120,14 @@ entries. They may not override `HOME`, `CODEX_HOME`, or `XDG_CONFIG_HOME`.
 
 ## Repository map
 
-The root Go module and the standalone runner in `tbox/` both use
-`libs/imagekit/` through relative `replace` directives. Keep the three modules
-together when building from source. They build with `GOWORK=off`.
+Build the nested Go modules from the same checkout with `GOWORK=off`.
+The standalone runner in `tbox/` and the embeddable runtime in `core/` use
+the same `libs/imagekit/build` package. Keep their relative `replace`
+directives intact for local development. Run `bash scripts/core-consumer-test.sh`
+to build the two helpers under `next/cmd/` and exercise a separate Go
+application with a temporary home, two agents and no daemon.
+
+The existing distribution still uses the root Go module during the transition.
 The CLI and daemon share archive validation, publication and locking in
 `internal/image`. The daemon seeds the built-in bare image.
 The shared library resolves skills, reads pinned files, assembles archives,
