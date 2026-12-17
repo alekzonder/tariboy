@@ -43,7 +43,9 @@ types. Nested JSON stays raw inside objects. Decode into the target RPC
 struct and enforce nested constraints, application rules and permissions
 before execution. The descriptor validates top-level field shapes only.
 
-Use `cmd.Help()` for text and `cmd.Completions()` for literal Bash candidates.
+Use `cmd.HelpFor("tariboy")` to prefix usage and related commands with the
+program name. `cmd.Help()` omits this prefix. Both keep examples verbatim.
+Use `cmd.Completions()` for literal Bash candidates.
 Never evaluate examples or metadata as shell code. At discovery, limit the
 incoming message before strict JSON decoding, call `cmd.Validate()` (64 KiB
 per encoded descriptor), enforce allowed models and reserved paths, and

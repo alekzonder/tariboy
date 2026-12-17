@@ -87,11 +87,15 @@ func (f Field) details() string {
 	return strings.TrimSpace(f.Help + " (" + strings.Join(notes, "; ") + ")")
 }
 
-func invocation(path string) string { return "tariboy " + strings.ReplaceAll(path, ".", " ") }
+func (c Command) Help() string { return c.HelpFor("") }
 
-func (c Command) Help() string {
-	if c.Validate() != nil {
+// HelpFor prefixes usage and related commands with program. Examples stay verbatim.
+func (c Command) HelpFor(program string) string {
+	if !safeText(program) || c.Validate() != nil {
 		return ""
+	}
+	invocation := func(path string) string {
+		return strings.TrimSpace(program + " " + strings.ReplaceAll(path, ".", " "))
 	}
 	var out strings.Builder
 	fmt.Fprintln(&out, c.Summary)
