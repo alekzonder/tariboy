@@ -161,7 +161,7 @@ func fallback(err error) *dk.Diagnostic {
 	case "installation declined", "invalid approval", "missing module permissions", "pass --approved with the exact permissions JSON":
 		return dk.New("approval_failed", msg).WithHint("Review permissions with tariboy module preview.")
 	case "watch disconnected, run again to refresh", "watch rejected", "daemon refused shutdown", "unknown method, see tariboy rpc methods",
-		"invalid module command", "invalid or conflicting module binding", "reserved module flag":
+		"invalid module command", "invalid or conflicting module binding":
 		return dk.New("command_failed", msg).WithHint("Check tariboy daemon status and tariboy rpc methods.")
 	}
 	switch {

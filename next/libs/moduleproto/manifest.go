@@ -131,17 +131,8 @@ func (m Manifest) Validate(available Permissions) error {
 			methods[key] = true
 		}
 	}
-	for kind, bindings := range [][]Binding{m.Commands, m.Tools} {
-		seen := map[string]bool{}
-		for _, b := range bindings {
-			if !identifier.MatchString(b.Name) || seen[b.Name] || !methods[b.Method] {
-				return fmt.Errorf("invalid or duplicate binding %q to %q", b.Name, b.Method)
-			}
-			if err := b.validateCommand(m.Name, kind == 1); err != nil {
-				return err
-			}
-			seen[b.Name] = true
-		}
+	if err := m.validateBindings(methods); err != nil {
+		return err
 	}
 	events := map[string]bool{}
 	for _, name := range m.Events {
@@ -169,6 +160,29 @@ func checkRequests(requested, available []string, subscription bool) error {
 			}
 		}
 		seen[name] = true
+	}
+	return nil
+}
+
+func (m Manifest) validateBindings(methods map[string]bool) error {
+	operations := map[string]bool{}
+	for kind, bindings := range [][]Binding{m.Commands, m.Tools} {
+		seen := map[string]bool{}
+		for _, b := range bindings {
+			if !identifier.MatchString(b.Name) || seen[b.Name] || !methods[b.Method] {
+				return fmt.Errorf("invalid or duplicate binding %q to %q", b.Name, b.Method)
+			}
+			if err := b.validateCommand(m.Name, kind == 1); err != nil {
+				return err
+			}
+			if b.Operation != nil {
+				if operations[b.Method] {
+					return fmt.Errorf("duplicate operation method %q", b.Method)
+				}
+				operations[b.Method] = true
+			}
+			seen[b.Name] = true
+		}
 	}
 	return nil
 }

@@ -117,7 +117,9 @@ func TestCommands(t *testing.T) {
 	r.SetFallback(func(ctx context.Context, m string, p json.RawMessage) (any, error) {
 		switch m {
 		case "daemon.discover":
-			return json.RawMessage(`{"methods":[{"name":"demo.api.ping","params":{},"result":{}}],"commands":[{"path":["demo","ping"],"method":"demo.api.ping"},{"path":["demo","dup"],"method":"demo.api.ping"},{"path":["demo","dup"],"method":"demo.api.ping"},{"path":["agent","bad"],"method":"demo.api.ping"}]}`), nil
+			return json.RawMessage(`{"methods":[{"name":"demo.api.ping","params":{},"result":{}}],"commands":[
+				{"path":["demo","bad"],"method":"demo.api.ping","definition":{"path":"demo.bad","summary":"Conflict","model":"request","fields":[{"key":"config","name":"config","type":"string"}]}},
+				{"path":["demo","ping"],"method":"demo.api.ping"},{"path":["demo","dup"],"method":"demo.api.ping"},{"path":["demo","dup"],"method":"demo.api.ping"},{"path":["agent","bad"],"method":"demo.api.ping"}]}`), nil
 		case "demo.api.ping":
 			return "pong", nil
 		case "core.agent.create", "core.mail.send":
@@ -167,7 +169,7 @@ func TestCommands(t *testing.T) {
 		{"rpc describe demo.api.ping", `{"name":"demo.api.ping","params":{},"result":{}}`},
 		{`module install . --approved {"methods":["core.agent.list"]}`, "true"},
 		{"module install token=private-package", "true"},
-		{"module install . --approved {}", ""}, {"demo dup", ""}, {"agent bad", ""}, {"agent create alice --name bob", ""}, {"rpc call demo.api.ping [", ""},
+		{"module install . --approved {}", ""}, {"demo bad", ""}, {"demo dup", ""}, {"agent bad", ""}, {"agent create alice --name bob", ""}, {"rpc call demo.api.ping [", ""},
 	} {
 		var out, diag strings.Builder
 		err := run(t.Context(), c, strings.Fields(tc.args), tc.args != "module install token=private-package", false, strings.NewReader("yes\n"), &out, &diag)

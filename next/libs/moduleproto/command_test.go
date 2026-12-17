@@ -22,6 +22,17 @@ func TestCommandContract(t *testing.T) {
 			t.Errorf("accepted %q", pair)
 		}
 	}
+	alias := m.Commands[0]
+	command := *alias.Command
+	alias.Name, command.Path, alias.Command = "alias", "sample.alias", &command
+	m.Commands = append(m.Commands, alias)
+	if err := m.Validate(available); err == nil {
+		t.Error("accepted duplicate operation method")
+	}
+	command.Model, m.Commands[1].Operation = "request", nil
+	if err := m.Validate(available); err != nil {
+		t.Fatal(err)
+	}
 	o := m.Commands[0].Operation
 	for _, bad := range []string{`{"count":1,"private":"unsafe"}`, `{"count":1,"count":2}`, `{"count":null}`, `{"count":"a"}`, `{"count":1.5}`, `{}`, `[]`} {
 		if _, err := o.PublicResult(json.RawMessage(bad)); err == nil {

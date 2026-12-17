@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/next/core"
+	"github.com/alekzonder/tariboy/next/internal/operationargs"
 	"github.com/alekzonder/tariboy/next/libs/logkit"
 	op "github.com/alekzonder/tariboy/next/libs/operationkit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
@@ -116,12 +117,12 @@ func TestOperationApproval(t *testing.T) {
 
 func TestRetentionAge(t *testing.T) {
 	for _, s := range []string{"0d", "-1h", "1", "1.2d", "999999999d"} {
-		if _, err := parseAge(s); err == nil {
+		if _, err := operationargs.ParseAge(s); err == nil {
 			t.Fatal(s)
 		}
 	}
 	for _, s := range []string{"7d", "168h"} {
-		if d, err := parseAge(s); err != nil || d != 7*24*time.Hour {
+		if d, err := operationargs.ParseAge(s); err != nil || d != 7*24*time.Hour {
 			t.Fatal(s, err)
 		}
 	}

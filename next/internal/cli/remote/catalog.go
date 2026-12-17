@@ -99,10 +99,10 @@ func Discover(ctx context.Context, c config.Config, group string) (Catalog, erro
 		if def.Validate() != nil || def.Path != path || strings.Count(path, ".") != 1 || def.Watchable || (def.Model != "request" && def.Model != "operation") {
 			return nil, errors.New("invalid module command")
 		}
-		for _, f := range def.Fields {
-			if flags.Lookup(f.Name) != nil || f.Name == "version" {
-				return nil, errors.New("reserved module flag")
-			}
+		if slices.ContainsFunc(def.Fields, func(f ck.Field) bool {
+			return flags.Lookup(f.Name) != nil || f.Name == "version"
+		}) {
+			continue
 		}
 		result[key] = Binding{Method: cmd.Method, Definition: *def, Raw: cmd.Definition == nil}
 	}
