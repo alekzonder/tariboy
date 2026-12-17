@@ -48,7 +48,9 @@ func deliver(ctx context.Context, client moduleproto.Client, event moduleproto.E
 		"text": "Hello, " + agent.Name + "!",
 		"key":  event.ID,
 	}, nil)
-	if err != nil {
+	// A recipient removed before replay cannot receive this greeting.
+	var rpcErr *rpckit.Error
+	if err != nil && !(errors.As(err, &rpcErr) && rpcErr.Code == moduleproto.MailboxUnavailable) {
 		return moduleproto.Ack{}, err
 	}
 	return ack, nil

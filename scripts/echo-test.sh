@@ -38,6 +38,9 @@ go build -mod=mod -o host .
 mkdir scripts
 cp "$root/scripts/build-module.py" scripts/
 cp "$root/Makefile" .
+mkdir examples/modules/check
+printf '{"name":"check","binary":"check"}\n' >examples/modules/check/module.json
+reject check
 make BINDIR=bin build-module relay
 go vet ./...
 mkdir home

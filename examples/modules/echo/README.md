@@ -10,7 +10,8 @@ make build-module echo
 The package in `bin/modules/echo/` contains the executable and `module.json`.
 The build does not install or start anything. To build another example, put
 its Go main module and manifest under `examples/modules/<name>/` and pass that
-name as the only argument to `make build-module`.
+name as the only argument to `make build-module`. Choose a module name
+that does not collide with an existing Make target.
 
 ## Try it with the Go host
 
@@ -28,7 +29,9 @@ The command `echo ping` and agent tool `echo.ping` both call
 Echo subscribes to `core.agent.created` and uses `core.mail.send` to send
 each new agent one greeting from `module:echo`. The mail key is the stable
 event ID so a replay after restart cannot duplicate a greeting. A cursor
-reset is acknowledged without scanning existing agents.
+reset is acknowledged without scanning existing agents. If the recipient
+was deleted before replay, Echo acknowledges the event and moves on.
+Other mail failures leave the event pending for retry.
 
 Only install trusted programs. [Protocol permissions](../../../libs/moduleproto/README.md)
 limit RPC access and do not sandbox the process.
