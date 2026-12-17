@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"syscall"
 
@@ -35,9 +36,43 @@ func Lock() (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	return exclusive(f, "another installation or daemon command is active")
+}
+
+// LockDaemon holds one lock across all releases of a managed installation.
+func LockDaemon() (func(), error) {
+	if runtime.GOOS != "linux" {
+		return func() {}, nil
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	return lockDaemon(executable)
+}
+
+func lockDaemon(executable string) (func(), error) {
+	path, err := filepath.EvalSymlinks(executable)
+	if err != nil {
+		return nil, err
+	}
+	root := filepath.Dir(filepath.Dir(path))
+	if _, err := os.Lstat(filepath.Join(root, stateName)); os.IsNotExist(err) {
+		return func() {}, nil
+	} else if err != nil {
+		return nil, err
+	}
+	f, err := os.Open(root)
+	if err != nil {
+		return nil, err
+	}
+	return exclusive(f, "another daemon is running from this installation")
+}
+
+func exclusive(f *os.File, message string) (func(), error) {
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		f.Close()
-		return nil, fmt.Errorf("another installation or daemon command is active: %w", err)
+		return nil, fmt.Errorf("%s: %w", message, err)
 	}
 	return func() { f.Close() }, nil
 }
@@ -219,12 +254,22 @@ func removeIdle(dir string) (bool, error) {
 		}
 		defer f.Close()
 	}
+	// An interruption must never leave a partially deleted release in place.
+	trash, err := os.MkdirTemp(filepath.Dir(dir), ".remove-")
+	if err != nil {
+		return false, err
+	}
+	defer os.Remove(trash)
+	dest := filepath.Join(trash, filepath.Base(dir))
+	if err := os.Rename(dir, dest); err != nil {
+		return false, err
+	}
 	for _, name := range release.Programs {
-		if err := os.Remove(filepath.Join(dir, name)); err != nil {
+		if err := os.Remove(filepath.Join(dest, name)); err != nil {
 			return false, err
 		}
 	}
-	return true, os.Remove(dir)
+	return true, os.Remove(dest)
 }
 
 func (s state) cleanup(root string, keep int) error {

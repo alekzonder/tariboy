@@ -53,8 +53,9 @@ func TestForeignLinkAndLock(t *testing.T) {
 }
 
 type process struct {
-	cmd  *exec.Cmd
-	fail string
+	cmd    *exec.Cmd
+	fail   string
+	hidden bool
 }
 
 func (p *process) Status(context.Context) (int, string, error) {
@@ -78,11 +79,26 @@ func (p *process) Start(_ context.Context, path string) error {
 	if p.fail == path {
 		return errors.New("startup failed")
 	}
-	cmd := exec.Command(path, "60")
+	cmd := exec.Command(path, "-test.run=^TestFixtureProcess$")
+	cmd.Env = append(os.Environ(), "TEST_FIXTURE_PROCESS=1")
+	if p.hidden {
+		cmd.Env = append(cmd.Env, "TEST_HIDDEN_ALIAS=1")
+	}
+	if _, err := cmd.StdinPipe(); err != nil {
+		return err
+	}
+	ready, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
 	if err := cmd.Start(); err != nil {
 		return err
 	}
 	p.cmd = cmd
+	var signal [1]byte
+	if _, err := io.ReadFull(ready, signal[:]); err != nil || signal[0] != '!' {
+		return errors.New("fixture process failed to start")
+	}
 	return nil
 }
 
@@ -94,14 +110,18 @@ const (
 
 func fixture(t *testing.T) (string, *process) {
 	root := home(t)
-	sleep, err := os.ReadFile("/bin/sleep")
+	binary, err := os.ReadFile("/proc/self/exe")
 	must(t, err)
 	s := state{History: []string{active, previous, old}, Checks: map[string]string{}}
 	for _, v := range s.History {
 		dir := filepath.Join(root, v)
 		must(t, os.MkdirAll(dir, 0700))
 		for _, name := range []string{"tariboy", "tariboyd", "tariboy-mail", "tariboy-shim"} {
-			must(t, os.WriteFile(filepath.Join(dir, name), sleep, 0755))
+			var payload []byte
+			if name == "tariboyd" || name == "tariboy-shim" {
+				payload = binary
+			}
+			must(t, os.WriteFile(filepath.Join(dir, name), payload, 0755))
 		}
 		s.Checks[v], err = digest(dir)
 		must(t, err)
@@ -226,48 +246,78 @@ func TestCurrentReplacedDuringStop(t *testing.T) {
 	}
 }
 
-func TestHiddenAlias(t *testing.T) {
+func TestFixtureProcess(t *testing.T) {
+	if os.Getenv("TEST_FIXTURE_PROCESS") != "1" {
+		return
+	}
+	path, err := os.Executable()
+	must(t, err)
+	if filepath.Base(path) == "tariboyd" {
+		unlock, err := LockDaemon()
+		must(t, err)
+		defer unlock()
+	}
 	if os.Getenv("TEST_HIDDEN_ALIAS") == "1" {
 		if _, _, errno := syscall.Syscall(syscall.SYS_PRCTL, syscall.PR_SET_DUMPABLE, 0, 0); errno != 0 {
 			t.Fatal(errno)
 		}
-		os.Stdout.WriteString("!")
-		io.Copy(io.Discard, os.Stdin)
-		return
 	}
+	os.Stdout.WriteString("!")
+	io.Copy(io.Discard, os.Stdin)
+}
+
+func TestHiddenAlias(t *testing.T) {
 	for _, name := range []string{"tariboy-shim", "tariboyd"} {
 		t.Run(name, func(t *testing.T) {
-			root, _ := fixture(t)
+			root, p := fixture(t)
 			path := filepath.Join(root, old, name)
-			binary, err := os.ReadFile("/proc/self/exe")
-			must(t, err)
-			must(t, os.WriteFile(path, binary, 0755))
-			s, err := load(root)
-			must(t, err)
-			s.Checks[old], err = digest(filepath.Dir(path))
-			must(t, err)
-			must(t, s.save(root))
 			alias := filepath.Join(t.TempDir(), "helper")
 			must(t, os.Symlink(path, alias))
-			cmd := exec.Command(alias, "-test.run=^TestHiddenAlias$")
-			cmd.Env = append(os.Environ(), "TEST_HIDDEN_ALIAS=1")
-			input, err := cmd.StdinPipe()
-			must(t, err)
-			output, err := cmd.StdoutPipe()
-			must(t, err)
-			must(t, cmd.Start())
-			defer func() { input.Close(); cmd.Wait() }()
-			_, err = io.ReadFull(output, make([]byte, 1))
-			must(t, err)
+			p.hidden = true
+			must(t, p.Start(t.Context(), alias))
 			if name == "tariboyd" {
 				if _, err := Apply(t.Context(), Request{Rollback: true}, &process{}); err == nil {
 					t.Fatal("ignored hidden daemon")
 				}
 			} else {
-				must(t, s.cleanup(root, 2))
+				_, err := Apply(t.Context(), Request{Version: active, Cleanup: true, Keep: 2}, &process{})
+				must(t, err)
 				_, err = os.Stat(path)
 				must(t, err)
 			}
 		})
+	}
+}
+
+func TestInterruptedCleanupDoesNotBlockSwitch(t *testing.T) {
+	root, p := fixture(t)
+	dir := filepath.Join(root, old)
+	// Simulate an unexpected file arriving after verification. Final rmdir fails.
+	must(t, os.WriteFile(filepath.Join(dir, "extra"), nil, 0600))
+	if _, err := removeIdle(dir); err == nil {
+		t.Fatal("unexpected file removed")
+	}
+	_, err := Apply(t.Context(), Request{Rollback: true}, p)
+	must(t, err)
+}
+
+func TestManagedDaemonLock(t *testing.T) {
+	root, p := fixture(t)
+	alias := filepath.Join(os.Getenv("HOME"), ".local/bin/tariboyd")
+	p.hidden = true
+	must(t, p.Start(t.Context(), alias))
+	for _, version := range []string{active, previous} {
+		if release, err := lockDaemon(filepath.Join(root, version, "tariboyd")); err == nil {
+			release()
+			t.Fatal("second managed daemon allowed")
+		}
+	}
+	dev := filepath.Join(t.TempDir(), "bin", "tariboyd")
+	must(t, os.MkdirAll(filepath.Dir(dev), 0700))
+	must(t, os.WriteFile(dev, nil, 0700))
+	for range 2 {
+		release, err := lockDaemon(dev)
+		must(t, err)
+		defer release()
 	}
 }
