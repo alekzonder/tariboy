@@ -51,7 +51,11 @@ build = ["tbox", "build", "--path", root / "sample", "--tag", "local"]
 def run(*args, reject=False):
     p = sp.run(args, env=env, capture_output=True, timeout=15, text=True)
     if reject:
-        assert p.returncode > 0 and str(base) in p.stderr, (args, p)
+        assert p.returncode > 0, (args, p)
+        if args[0] == "tariboy":
+            assert "storage" in p.stderr and str(base) not in p.stderr, (args, p)
+        else:
+            assert str(base) in p.stderr, (args, p)
     else:
         assert p.returncode == 0, (args, p)
     return p.stdout
