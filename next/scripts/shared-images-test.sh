@@ -88,7 +88,7 @@ for order in ("tbox", "daemon", "concurrent"):
             assert not list(base.glob(".VERSION-*"))
             local = call("image", "inspect", "sample:local")
             assert local["skills"] == ["hello"], local
-            remote = call("image", "build", root / "sample", "sample", "--tags", '["remote"]')
+            remote = call("image", "build", root / "sample", "--name", "sample", "--tag", '["remote"]')
             assert remote["digest"] == local["digest"], (remote, local)
             for tag in ("local", "remote"):
                 shown = run("tbox", "image", "show", "sample:" + tag)

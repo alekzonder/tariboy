@@ -108,7 +108,7 @@ def line(proc):
 
 
 settings = ["--image", "sample", "--harness", "stub", "--timeout-seconds", "60",
-            "--capabilities", '["mail"]']
+            "--capability", '["mail"]']
 
 
 def launch(daemon):
@@ -116,7 +116,7 @@ def launch(daemon):
     assert call("daemon", "status")["pid"] == daemon.pid
     assert call("module", "list") == []
     assert not (base / "aiproxy").exists()
-    call("image", "build", root / "image", "sample")
+    call("image", "build", root / "image", "--name", "sample")
     with stream("--json", "--watch", "agent", "list") as watch:
         assert json.loads(line(watch)) == []
         call("agent", "create", "alice", *settings, "--interactive")

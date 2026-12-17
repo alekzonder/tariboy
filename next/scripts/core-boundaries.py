@@ -7,22 +7,22 @@ import sys
 
 REPO = "github.com/alekzonder/tariboy"
 PROJECT = REPO + "/next"
-LIBS = ("libs/imagekit", "libs/mailkit", "libs/rpckit", "libs/moduleproto")
+LIBS = ("libs/commandkit", "libs/diagnostickit", "libs/imagekit", "libs/mailkit", "libs/rpckit", "libs/moduleproto")
 ECHO = "examples/modules/echo"
 ALLOWED = {
     "core": LIBS,
-    "libs/imagekit": (),
+    "libs/imagekit": ("libs/diagnostickit",),
     "libs/rpckit": (),
-    "libs/moduleproto": ("libs/rpckit",),
+    "libs/moduleproto": ("libs/rpckit", "libs/commandkit"),
     "libs/mailkit": ("libs/rpckit",),
     "libs/aiproxy": (),
     "libs/commandkit": (),
     "libs/diagnostickit": (),
     "libs/logkit": (),
     "libs/operationkit": (),
-    "cmd": ("internal", *LIBS, "core", "libs/aiproxy"),
-    "internal": (*LIBS, "core", "libs/aiproxy"),
-    ECHO: ("libs/moduleproto", "libs/rpckit"),
+    "cmd": ("internal", *LIBS, "core", "libs/aiproxy", "libs/logkit"),
+    "internal": (*LIBS, "core", "libs/aiproxy", "libs/logkit"),
+    ECHO: ("libs/commandkit", "libs/moduleproto", "libs/rpckit"),
 }
 
 # Match wire names, table names and product fields without reserving ordinary words.

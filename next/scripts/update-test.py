@@ -88,7 +88,7 @@ def verify(root):
         initial = call("daemon", "start")
         assert b"configuration differs" in call("--proxy", "update", "0.900.1", reject=True)
         assert call("daemon", "status") == initial
-        call("image", "build", image, "sample")
+        call("image", "build", image, "--name", "sample")
         call("agent", "create", "worker", "--image", "sample", "--harness", "stub")
         it = call("iteration", "start", "worker")["id"]
         for _ in range(150):

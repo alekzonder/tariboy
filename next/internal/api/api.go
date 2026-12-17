@@ -6,11 +6,15 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 
 	"github.com/alekzonder/tariboy/next/core"
 	"github.com/alekzonder/tariboy/next/libs/aiproxy"
+	"github.com/alekzonder/tariboy/next/libs/commandkit"
+	"github.com/alekzonder/tariboy/next/libs/diagnostickit"
+	"github.com/alekzonder/tariboy/next/libs/logkit"
 	"github.com/alekzonder/tariboy/next/libs/mailkit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
@@ -22,11 +26,12 @@ type Identity struct {
 }
 
 type Command struct {
-	Method  string   `json:"method"`
-	Path    []string `json:"path"`
-	Summary string   `json:"summary"`
-	Args    []string `json:"args,omitempty"`
-	Watch   []string `json:"watch,omitempty"`
+	Definition *commandkit.Command `json:"definition,omitempty"`
+	Method     string              `json:"method"`
+	Path       []string            `json:"path"`
+	Summary    string              `json:"summary"`
+	Args       []string            `json:"args,omitempty"`
+	Watch      []string            `json:"watch,omitempty"`
 }
 
 type Catalog struct {
@@ -35,6 +40,7 @@ type Catalog struct {
 }
 
 type API struct {
+	logger   *slog.Logger
 	Registry *rpckit.Registry
 	Commands []Command
 }
@@ -46,7 +52,10 @@ type usageParams struct {
 
 // New also accepts a nil runtime for offline schema and command generation.
 func New(r *core.Runtime, identity Identity, proxy *aiproxy.Proxy) (*API, error) {
-	a := &API{Registry: new(rpckit.Registry)}
+	return NewWithLogger(r, identity, proxy, slog.Default())
+}
+func NewWithLogger(r *core.Runtime, identity Identity, proxy *aiproxy.Proxy, logger *slog.Logger) (*API, error) {
+	a := &API{Registry: new(rpckit.Registry), logger: logger}
 	if r != nil && r.Services != nil {
 		a.Registry.SetFallback(func(ctx context.Context, name string, in json.RawMessage) (any, error) {
 			if strings.Count(name, ".") != 2 || strings.HasPrefix(name, "core.") || strings.HasPrefix(name, "daemon.") {
@@ -74,21 +83,49 @@ func New(r *core.Runtime, identity Identity, proxy *aiproxy.Proxy) (*API, error)
 
 func bind[P, R any](a *API, method, summary, args, watch string, fn func(context.Context, P) (R, error)) error {
 	cmd := Command{Method: method, Path: strings.Split(strings.TrimPrefix(method, "core."), "."), Summary: summary, Args: strings.Fields(args), Watch: strings.Fields(watch)}
+	c, err := define[P](strings.Join(cmd.Path, "."), summary, args, watch)
+	if err != nil {
+		return err
+	}
+	cmd.Definition = &c
 	a.Commands = append(a.Commands, cmd)
-	return rpckit.Register(a.Registry, method, func(ctx context.Context, p P) (R, error) {
+	validate := func(data json.RawMessage) error {
+		if _, err := c.ValidateParams(data); err != nil {
+			return &rpckit.Error{Code: -32602, Message: err.Error()}
+		}
+		return nil
+	}
+	return rpckit.RegisterValidated(a.Registry, method, validate, func(ctx context.Context, p P) (R, error) {
 		result, err := fn(ctx, p)
-		return result, publicError(method, err)
+		if err != nil {
+			code := "request_failed"
+			if findings := diagnostickit.Public(err); len(findings) > 0 {
+				code = findings[0].Code
+			}
+			a.logger.ErrorContext(ctx, "Command failed", "component", "rpc", "code", code)
+		}
+		return result, publicError(ctx, method, err)
 	})
 }
 
-func publicError(method string, err error) error {
+func publicError(ctx context.Context, method string, err error) error {
 	if err == nil {
 		return nil
 	}
 	if e, ok := errors.AsType[*rpckit.Error](err); ok {
 		return e
 	}
-	message := method + " failed"
+	findings := diagnostickit.Public(err)
+	if len(findings) == 0 {
+		findings = []diagnostickit.Diagnostic{fallback(method, err)}
+	}
+	id, _ := logkit.IDs(ctx)
+	data, _ := json.Marshal(map[string]any{"error": findings[0], "diagnostics": findings[1:], "request_id": id})
+	return &rpckit.Error{Code: -32000, Message: findings[0].Message, Data: data}
+}
+
+func fallback(method string, err error) diagnostickit.Diagnostic {
+	message := ""
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		message = method + ": not found"
@@ -112,7 +149,10 @@ func publicError(method string, err error) error {
 			message = err.Error()
 		}
 	}
-	return &rpckit.Error{Code: -32000, Message: message}
+	if message == "" {
+		return *diagnostickit.New("internal_error", "Unable to complete "+method).WithHint("Check tariboy daemon logs for the request ID.")
+	}
+	return *diagnostickit.New("request_failed", message)
 }
 
 func (a *API) discover(ctx context.Context, r *core.Runtime) (Catalog, error) {
@@ -127,7 +167,7 @@ func (a *API) discover(ctx context.Context, r *core.Runtime) (Catalog, error) {
 	}
 	modules, err := r.Modules.List(ctx)
 	if err != nil {
-		return Catalog{}, publicError("core.module.list", err)
+		return Catalog{}, publicError(ctx, "core.module.list", err)
 	}
 	for _, info := range modules {
 		if !info.Running {
@@ -142,7 +182,7 @@ func (a *API) discover(ctx context.Context, r *core.Runtime) (Catalog, error) {
 		}
 		for _, b := range m.Commands {
 			name := m.Name + "." + b.Method
-			c.Commands = append(c.Commands, Command{Method: name, Path: []string{m.Name, b.Name}, Summary: "Call " + name})
+			c.Commands = append(c.Commands, Command{Method: name, Path: []string{m.Name, b.Name}, Definition: b.Command, Summary: "Call " + name})
 		}
 	}
 	return c, nil

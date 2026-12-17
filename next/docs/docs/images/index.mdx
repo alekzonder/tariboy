@@ -12,7 +12,7 @@ builds local sources through `libs/imagekit`. It has no remote resolver.
 Use the same base as [tbox](../binaries/tbox.mdx) to share published archives.
 
 ```bash
-tariboy image build "$demo/image" sample --tags '["trial"]'
+tariboy image build "$demo/image" --name sample --tag '["trial"]'
 tariboy image list
 tariboy image inspect sample:trial
 tariboy agent assign alice sample:trial

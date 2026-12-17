@@ -1,0 +1,121 @@
+package api
+
+import (
+	"strings"
+
+	ck "github.com/alekzonder/tariboy/next/libs/commandkit"
+)
+
+func define[P any](path, summary, args, watch string) (ck.Command, error) {
+	opts := []ck.Option{ck.Summary(summary)}
+	if watch != "" {
+		opts = append(opts, ck.Watchable())
+	}
+	example := "tariboy " + strings.ReplaceAll(path, ".", " ")
+	for _, key := range strings.Fields(args) {
+		help, value := argument(path, key)
+		p := ck.Arg(key).Help(help)
+		if key == "stream" {
+			p = p.Enum("stdout", "stderr", "shim").Default("stdout")
+		} else {
+			p = p.Required()
+		}
+		opts = append(opts, p)
+		example += " " + value
+	}
+	desc, suffix, related, flags := details(path)
+	opts = append(opts, ck.Description(desc), ck.Examples(example+suffix), ck.Related(related))
+	return ck.Define[P](path, append(opts, flags...)...)
+}
+
+func argument(path, key string) (string, string) {
+	switch key {
+	case "name":
+		if strings.HasPrefix(path, "module.") {
+			return "Installed module name", "sample"
+		}
+		return "Agent name", "worker"
+	case "id":
+		if strings.HasPrefix(path, "mail.") {
+			return "Letter ID", "42"
+		}
+		return "Iteration ID from iteration list", "ITERATION_ID"
+	case "ref":
+		return "Image name, tag or digest", "basic:latest"
+	case "source":
+		return "Directory containing Tariboyfile.yaml", "."
+	case "path":
+		return "Directory containing the module package", "./sample"
+	case "cols":
+		return "Terminal width in columns", "120"
+	case "rows":
+		return "Terminal height in rows", "40"
+	case "stream":
+		return "Log stream to read", "stderr"
+	case "to":
+		return "Recipient name or JSON array of names", "worker"
+	case "text":
+		return "Letter body", "'Check the build'"
+	}
+	panic("missing argument description: " + key)
+}
+
+func details(path string) (desc, suffix, related string, flags []ck.Option) {
+	switch path {
+	case "agent.create", "agent.update":
+		return "Supply the full configuration. Use agent assign to change only the image.", " --image basic --harness stub", "agent.assign", []ck.Option{
+			ck.Flag("image").Required().Help("Image reference to pin"),
+			ck.Flag("harness").Required().Enum("claude", "codex", "cursor", "opencode", "stub").Help("Program used to run iterations"),
+			ck.Flag("cwd").Help("Absolute working directory"),
+			ck.Flag("model").Help("Model identifier for the harness"),
+			ck.Flag("effort").Help("Reasoning effort for the harness"),
+			ck.Flag("prompt").Help("Additional agent instructions"),
+			ck.Flag("interactive").Help("Use an interactive terminal"),
+			ck.Flag("interval_seconds").Help("Delay between iterations in seconds"),
+			ck.Flag("timeout_seconds").Help("Iteration time limit in seconds"),
+			ck.Flag("capabilities").Name("capability").Help("Grant a capability, repeat for more")}
+	case "image.build":
+		return "Resolve the manifest, prompts and skills and publish an immutable image.", " --name basic -t latest", "image.inspect", []ck.Option{
+			ck.Flag("name").Required().Short("n").Help("Name of the resulting image"),
+			ck.Flag("tags").Name("tag").Short("t").Help("Image tag, repeat for more")}
+	case "agent.list", "iteration.list":
+		return "Continue from the last item of the previous page with --after.", " --watch", strings.Split(path, ".")[0] + ".get", []ck.Option{ck.Flag("after").Help("Page cursor from the last item")}
+	case "mail.send":
+		return "Send as the operator. A notice does not require a reply.", " --notice", "mail.list", []ck.Option{ck.Flag("subject").Help("Subject line"), ck.Flag("notice").Help("Send a notice instead of a request"), ck.Flag("deadline").Help("Reply deadline in RFC 3339 format"), ck.Flag("key").Help("Idempotency key")}
+	case "mail.list":
+		return "Filter the operator mailbox by direction or thread.", " --sent", "mail.read", []ck.Option{ck.Flag("after").Help("Start after this letter ID"), ck.Flag("thread").Help("Thread ID"), ck.Flag("sent").Help("Show outgoing letters")}
+	case "module.install":
+		return "Review the package and approve its exact permissions before installation.", "", "module.preview", []ck.Option{ck.Flag("approved").Help("Exact permissions as JSON, otherwise prompt for approval")}
+	case "module.uninstall":
+		return "By default the module data remains available for reinstallation.", "", "module.list", []ck.Option{ck.Flag("purge").Help("Permanently delete module data")}
+	case "daemon.usage":
+		return "Query the daemon's AI proxy accounting records.", " --agent worker", "agent.list", []ck.Option{ck.Flag("agent").Help("Filter by agent name"), ck.Flag("iteration").Help("Filter by iteration ID")}
+	}
+	d := descriptions[path]
+	return d[0], "", d[1], nil
+}
+
+var descriptions = map[string][2]string{
+	"agent.assign":     {"Resolve the reference now and pin the resulting image for future iterations.", "image.list"},
+	"agent.get":        {"Inspect the current configuration and pinned image.", "agent.list"},
+	"agent.start":      {"Enable the agent until it is stopped. Use iteration start for a single run.", "agent.stop"},
+	"agent.stop":       {"Disable scheduling and request cancellation of the current run.", "agent.start"},
+	"agent.remove":     {"The removed name cannot be reused. Check active iterations first.", "iteration.list"},
+	"iteration.start":  {"Start one run and return its ID for subsequent inspection.", "iteration.status"},
+	"iteration.get":    {"Read the recorded state, including completed runs.", "iteration.list"},
+	"iteration.status": {"Query the shim for a running iteration.", "iteration.get"},
+	"iteration.cancel": {"Request termination of the selected run. The agent schedule stays enabled.", "agent.stop"},
+	"iteration.resize": {"Set the dimensions of the running interactive session.", "iteration.attach"},
+	"iteration.logs":   {"Read the retained tail of one stream for the selected run.", "iteration.list"},
+	"image.list":       {"Find references in the image store shared with tbox.", "image.inspect"},
+	"image.inspect":    {"Resolve a reference and show the stored image metadata.", "image.list"},
+	"mail.reply":       {"Send a response to the sender of the selected request.", "mail.read"},
+	"mail.read":        {"Fetch the body and update the letter's read state.", "mail.list"},
+	"module.preview":   {"Review the package manifest and permissions without installing it.", "module.install"},
+	"module.list":      {"Check which installed modules are enabled and running.", "module.inspect"},
+	"module.inspect":   {"Check the installed manifest, permissions and runtime state.", "module.logs"},
+	"module.logs":      {"Read retained output for the selected module.", "module.inspect"},
+	"module.enable":    {"Allow the daemon to start the installed provider.", "module.disable"},
+	"module.disable":   {"Stop the provider while retaining its package and data.", "module.enable"},
+	"module.restart":   {"Restart the provider process and reconnect its services.", "module.logs"},
+}

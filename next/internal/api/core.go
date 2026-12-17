@@ -113,11 +113,11 @@ func images(a *API, r *core.Runtime) error {
 	return errors.Join(
 		bind(a, "core.image.list", "List images", "", "", func(context.Context, struct{}) ([]core.Image, error) { return r.Images.List() }),
 		bind(a, "core.image.inspect", "Show an image by reference", "ref", "", func(_ context.Context, p reference) (core.Image, error) { return r.Images.Inspect(p.Ref) }),
-		bind(a, "core.image.build", "Build an image from a local directory", "source name", "", func(_ context.Context, p build) (core.Image, error) {
+		bind(a, "core.image.build", "Build an image from a local directory", "source", "", func(ctx context.Context, p build) (core.Image, error) {
 			if !filepath.IsAbs(p.Source) {
 				return core.Image{}, absolutePath()
 			}
-			return r.Images.Build(p.Source, p.Name, p.Tags)
+			return r.Images.BuildContext(ctx, p.Source, p.Name, p.Tags, nil)
 		}),
 	)
 }

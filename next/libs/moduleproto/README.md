@@ -84,3 +84,43 @@ A send to a missing mailbox returns the JSON-RPC code
 `MailboxUnavailable` (-32004). An event handler can acknowledge a
 greeting for an agent that was removed before delivery. Do not treat
 transient transport or storage failures as successful delivery.
+
+## Operator commands
+
+A command binding may include a serialized commandkit descriptor under
+`command`. Its path is the module name and binding name joined by a dot.
+The host accepts request and operation models. Local execution, stream
+handlers, watches and tool metadata are reserved to the host. A binding
+without a descriptor accepts a raw JSON argument.
+
+For a long command, use a binding like this in the commands array.
+
+```json
+{
+  "name": "count",
+  "method": "text.count",
+  "command": {
+    "path": "sample.count",
+    "summary": "Count words",
+    "model": "operation"
+  },
+  "operation": {
+    "stages": {"scan": "Scanning words"},
+    "result": {"count": "integer"}
+  }
+}
+```
+
+Register the service method normally. Call `moduleproto.RegisterOperations`
+on the same registry before serving. In the handler, call
+`moduleproto.Report(ctx, "scan", current, total)` and respect cancellation.
+A direct service or tool invocation keeps its normal return type and Report
+does nothing. A background invocation carries the host operation ID over the
+private channel. The host checks the session and declared stage and renders
+the label itself. Keep all labels, examples and help public.
+
+The durable result is an object containing exactly the declared fields,
+each a boolean or signed 64-bit integer. Use at most 32 fields and
+32 stages. The encoded result must fit in 4096 bytes. Extra fields, nulls,
+duplicate keys and arbitrary text fail validation. Never include secrets
+or private data in metadata, progress or results.

@@ -113,7 +113,7 @@ func readManifest(path string, catalog moduleproto.Permissions) (moduleproto.Man
 		return zero, err
 	}
 	switch m.Name {
-	case "version", "help", "completion", "config", "paths", "doctor", "agent", "iteration", "image", "mail", "module":
+	case "version", "operation", "update", "rollback", "help", "completion", "config", "paths", "doctor", "agent", "iteration", "image", "mail", "module":
 		return zero, errors.New("module conflicts with CLI command")
 	}
 	if !slices.Contains(files, m.Binary) {

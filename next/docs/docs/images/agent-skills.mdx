@@ -122,7 +122,7 @@ the source for rebuilds. The Go builder restores Superpowers dependencies from
 `skills-lock.json` with Git. Run this from the Store root.
 
 ```bash
-tariboy image build --path images/tariboy-image-creator --name tariboy-image-creator
+tariboy image build images/tariboy-image-creator --name tariboy-image-creator
 ```
 
 These are operator commands against the selected daemon. Agent builds use the
@@ -179,7 +179,7 @@ Validate before building:
 
 ```bash
 tariboy image validate --path ./reviewer-image --name reviewer --tag v1
-tariboy image build --path ./reviewer-image --name reviewer --tag v1
+tariboy image build ./reviewer-image --name reviewer --tag v1
 ```
 
 Validation is read-only. The result and the built image's **Skills** tab show

@@ -6,8 +6,7 @@ sidebar:
   icon: user-cog
 ---
 
-Follow the [quickstart](../quickstart.mdx) for an isolated example. Place global
-flags before the command. Use `tariboy --json agent list` for JSON or
+Follow the [quickstart](../quickstart.mdx) for an isolated example. Place global flags anywhere before the literal separator `--`. Use `tariboy --json agent list` for JSON or
 `tariboy --watch agent list` to follow changes.
 
 Use Ctrl+C to stop watching. Start a new watch after a disconnect. For
@@ -16,8 +15,9 @@ detach. Use `source <(tariboy completion bash)` for Bash completions.
 
 
 `tariboy config show`, `config validate`, `paths`, `doctor` and
-`daemon start|stop|status|restart|logs` run locally. Logs show the last
-64 KiB. If a daemon transition times out, check status before retrying.
+`daemon start|stop|status|restart|logs` run locally. Read all retained records with `tariboy daemon logs`, even when stopped.
+Use `--tail 50 --follow` to follow recent entries. Filter by minimum
+`--level`, `--component`, `--request`, `--operation` or `--since`. If a daemon transition times out, check status before retrying.
 Set TARIBOY_RPC_URL to http://127.0.0.1:PORT/rpc and supply --token-file
 to direct operator RPCs, watches and terminal access to a loopback listener.
 

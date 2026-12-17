@@ -9,8 +9,11 @@ require (
 )
 
 require (
+	github.com/alekzonder/tariboy/next/libs/diagnostickit v0.0.0
 	golang.org/x/text v0.37.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
 
 replace github.com/alekzonder/tariboy/next/libs/imagekit => ../libs/imagekit
+
+replace github.com/alekzonder/tariboy/next/libs/diagnostickit => ../libs/diagnostickit
