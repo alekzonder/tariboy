@@ -177,14 +177,15 @@ func (o options) run(ctx context.Context, commands remote.Catalog, in io.Reader,
 		maps.Copy(commands, dynamic)
 	}
 	key := group
-	if _, ok := commands[key]; !ok {
-		if len(cmd) == 1 {
+	for i := 1; commands[key].Definition.Path == ""; i++ {
+		if len(cmd) == i {
 			return o.helpText(commands, key, out)
 		}
-		key += " " + cmd[1]
-		if _, ok := commands[key]; !ok {
-			return unknown(o, commands, group, cmd[1])
+		next := key + " " + cmd[i]
+		if strings.ContainsAny(cmd[i], " \t\n") || !known(commands, next) {
+			return unknown(o, commands, key, cmd[i])
 		}
+		key = next
 	}
 	b := commands[key]
 	if o.help {

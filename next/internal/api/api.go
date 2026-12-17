@@ -128,6 +128,8 @@ func diagnosticData(findings []diagnostickit.Diagnostic, id string) json.RawMess
 func fallback(method string, err error) diagnostickit.Diagnostic {
 	message := ""
 	switch {
+	case strings.HasPrefix(method, "core.iteration.") && (errors.Is(err, harnesskit.ErrSessionLost) || errors.Is(err, harnesskit.ErrBusy) || errors.Is(err, harnesskit.ErrClosed)):
+		return *diagnostickit.New("iteration.unavailable", "Iteration session unavailable or busy").WithHint("Check iteration get and iteration history before retrying.")
 	case errors.Is(err, harnesskit.ErrSessionLost):
 		return *diagnostickit.New("thread.lost", "Native session unavailable").WithHint("Create a new thread explicitly.")
 	case errors.Is(err, harnesskit.ErrBusy):
@@ -155,6 +157,8 @@ func fallback(method string, err error) diagnostickit.Diagnostic {
 	default:
 		// Only pass through fixed domain messages. File and provider errors can contain private details.
 		switch err.Error() {
+		case "missing provider key", "reset the agent session before continuing", "agent has no persistent session", "unknown execution mode", "invalid session policy or unsupported harness", "session options require session mode", "interactive requires tmux":
+			message = err.Error()
 		case "unload the thread to apply proxy changes", "changing harness or cwd requires a new thread", "unload the thread before changing harness settings":
 			message = err.Error()
 		case "proxy transcript unavailable or unsafe", "incomplete or damaged proxy transcript",

@@ -112,6 +112,33 @@ def exercise(tmp):
         call("thread", "remove", tid)
         tid = None
         assert call("thread", "list") == []
+        image = tmp / "image"
+        image.mkdir()
+        (image / "role.md").write_text("private role")
+        (image / "Tariboyfile.yaml").write_text("schema_version: 2\nprompts:\n  - file: ./role.md\n")
+        call("image", "build", str(image), "--name", "demo")
+        call("agent", "create", "alice", "--image", "demo", "--harness", "opencode",
+             "--cwd", str(tmp), "--execution-mode", "session", "--session-policy", "persistent",
+             "--timeout-seconds", "20")
+        (tmp / "mode").write_text("steer")
+        iid = call("iteration", "start", "alice")["id"]
+        for _ in range(100):
+            if (tmp / iid).exists():
+                break
+            time.sleep(.05)
+        call("daemon", "restart")
+        assert call("iteration", "status", iid)["running"]
+        call("iteration", "send", iid, "private message")
+        for _ in range(100):
+            if call("iteration", "get", iid)["status"] == "completed":
+                break
+            time.sleep(.05)
+        assert call("iteration", "history", iid)["scope"] == "session"
+        assert "completed" in call("iteration", "logs", iid, "core")
+        assert call("agent", "get", "alice")["session_id"] == "native"
+        call("agent", "session", "reset", "alice")
+        assert "session_id" not in call("agent", "get", "alice")
+        assert call("thread", "list") == []
         assert "private message" not in (tmp / "base/logs/daemon.log").read_text()
     finally:
         stop_clients()

@@ -1,0 +1,166 @@
+package core
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"time"
+
+	"github.com/alekzonder/tariboy/next/core/internal/agent"
+	"github.com/alekzonder/tariboy/next/core/internal/execution"
+	"github.com/alekzonder/tariboy/next/core/internal/iteration"
+	"github.com/alekzonder/tariboy/next/core/shim"
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
+)
+
+func (s *Iterations) target(it Iteration) shim.SessionTarget {
+	return shim.SessionTarget{Owner: it.Agent, Run: it.ID, Socket: s.r.socket(it.ID, "shim")}
+}
+
+func (s *Iterations) launchSession(ctx context.Context, it Iteration, a Agent, spec execution.Spec) error {
+	c := shim.SessionConfig{SessionTarget: s.target(it), Dir: spec.IterationDir, Deadline: spec.Deadline, Policy: a.SessionPolicy, Prompt: spec.Prompt, ProxyURL: spec.ProxyURL,
+		Config: harnesskit.Config{Harness: a.Harness, SessionID: a.SessionID, CWD: spec.CWD, Model: a.Model, Effort: a.Effort, PermissionMode: a.PermissionMode}}
+	return execution.LaunchSession(ctx, execution.SessionSpec{SessionConfig: c, ShimBin: spec.ShimBin, Env: spec.Env})
+}
+
+func (s *Iterations) Send(ctx context.Context, id, text string) error {
+	it, err := s.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if it.ExecutionMode != "session" {
+		return harnesskit.ErrUnsupported
+	}
+	if it.Status != "running" || it.Reason == "canceled" {
+		return harnesskit.ErrBusy
+	}
+	_, err = s.target(it).Call(ctx, shim.SessionRequest{Method: "steer", Text: text})
+	return err
+}
+
+type IterationHistory struct {
+	Scope  string             `json:"scope"`
+	Events []harnesskit.Event `json:"events"`
+}
+
+func (s *Iterations) History(ctx context.Context, id string) (IterationHistory, error) {
+	// Serialize offline ACP loads with launches. A live generation owns its session.
+	var out IterationHistory
+	ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
+	defer cancel()
+	defer context.AfterFunc(s.r.lifetime, cancel)()
+	it, err := s.Get(ctx, id)
+	if err != nil {
+		return out, err
+	}
+	if it.ExecutionMode != "session" {
+		return out, harnesskit.ErrUnsupported
+	}
+	if it.Harness != "codex" {
+		s.r.mu.Lock()
+		defer s.r.mu.Unlock()
+	}
+	latest, err := s.store.Latest(ctx, it.Agent)
+	if err != nil {
+		return out, err
+	}
+	if latest.Status == "running" && (latest.ID == id || it.SessionID != "" && latest.SessionID == it.SessionID && latest.Harness == it.Harness) {
+		r, e := s.target(latest).Call(ctx, shim.SessionRequest{Method: "history"})
+		if e != nil {
+			return out, e
+		}
+		out.Events = r.Events
+		if latest.ID == id {
+			it.TurnID = r.TurnID
+		}
+	} else {
+		if it.SessionID == "" {
+			return out, harnesskit.ErrUnsupported
+		}
+		out.Events, err = harnesskit.ReadHistory(ctx, harnesskit.Config{Harness: it.Harness, CWD: it.CWD, SessionID: it.SessionID, Env: s.r.opts.Environment})
+		if err != nil {
+			return IterationHistory{}, err
+		}
+	}
+	out.Scope = "iteration"
+	if it.SessionPolicy == "persistent" {
+		if it.TurnID == "" || slices.ContainsFunc(out.Events, func(e harnesskit.Event) bool { return e.RequestID == "" }) {
+			out.Scope = "session"
+		} else {
+			out.Events = slices.DeleteFunc(out.Events, func(e harnesskit.Event) bool { return e.RequestID != it.TurnID })
+		}
+	}
+	return out, nil
+}
+
+func updateSession(ctx context.Context, tx *sql.Tx, it *Iteration) error {
+	if err := iteration.Update(ctx, tx, it); err != nil {
+		return err
+	}
+	if it.SessionPolicy != "persistent" {
+		return nil
+	}
+	a, err := agent.Get(ctx, tx, it.Agent)
+	if err != nil {
+		return err
+	}
+	switch {
+	case it.Delivery == "lost" || a.SessionID == "" && it.Delivery == "unknown":
+		a.ResetRequired, a.Running = true, false
+		a.SessionID = it.SessionID
+	case it.Delivery == "accepted":
+		a.SessionID = it.SessionID
+	default:
+		return nil
+	}
+	return agent.Save(ctx, tx, a)
+}
+
+func (s *Iterations) coreLog(it Iteration, stage string) {
+	dir := filepath.Join(s.r.spec(it.Agent, it.ID).IterationDir, "logs")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		s.r.opts.Logger.Warn("iteration log unavailable", "id", it.ID)
+		return
+	}
+	f, err := os.OpenFile(filepath.Join(dir, "core.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		s.r.opts.Logger.Warn("iteration log unavailable", "id", it.ID)
+		return
+	}
+	defer f.Close()
+	fmt.Fprintln(f, time.Now().UTC().Format(time.RFC3339Nano), it.ID, it.Agent, it.Trigger, it.ExecutionMode, stage, it.Status, it.Delivery, it.Reason)
+}
+
+func binding(it *Iteration, dir string) bool {
+	b, err := os.ReadFile(filepath.Join(dir, "binding.json"))
+	var res shim.IterationResult
+	if err != nil || len(b) > 16<<10 || json.Unmarshal(b, &res) != nil || res.IterationID != it.ID || res.SessionID == "" || res.Delivery == it.Delivery {
+		return false
+	}
+	if res.Delivery != "pending" && res.Delivery != "accepted" {
+		return false
+	}
+	it.SessionID, it.TurnID, it.Delivery = res.SessionID, res.TurnID, res.Delivery
+	return true
+}
+
+func sessionResult(it *Iteration, dir string, res shim.IterationResult, readErr error) {
+	if readErr != nil {
+		binding(it, dir)
+		if it.Delivery != "accepted" {
+			it.Delivery = "unknown"
+		}
+		return
+	}
+	if res.SessionID != "" {
+		it.SessionID = res.SessionID
+	}
+	it.TurnID, it.Delivery = res.TurnID, res.Delivery
+	if res.TerminationReason == "session lost" {
+		it.Delivery = "lost"
+	}
+}

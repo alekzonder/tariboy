@@ -47,7 +47,10 @@ Options:
       --model <model>                        Model identifier for the harness (string)
       --effort <effort>                      Reasoning effort for the harness (string)
       --prompt <prompt>                      Additional agent instructions (string)
-      --interactive                          Use an interactive terminal (bool)
+      --execution-mode <execution-mode>      Run directly (default), in tmux or via a native session (string; one of exec, tmux, session)
+      --session-policy <session-policy>      New context per run (default) or resume the previous session (string; one of fresh, persistent)
+      --permission-mode <permission-mode>    Native session permission mode (string)
+      --interactive                          Alias for --execution-mode tmux (bool)
       --interval-seconds <interval-seconds>  Delay between iterations in seconds (int)
       --timeout-seconds <timeout-seconds>    Iteration time limit in seconds (int)
       --capability <capability>              Grant a capability, repeat for more (string; repeatable)
@@ -128,6 +131,28 @@ Examples:
 See also: tariboy iteration list
 ~~~
 
+## agent session reset
+
+~~~text
+Forget the persistent session and disable automatic runs
+Requires an idle persistent agent. The next run sends full instructions. Enable scheduling again with agent start.
+Usage: tariboy agent session reset <name> [options]
+
+Arguments:
+  <name> or --name  Agent name (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy agent session reset worker
+
+See also: tariboy agent start
+~~~
+
 ## agent start
 
 ~~~text
@@ -191,7 +216,10 @@ Options:
       --model <model>                        Model identifier for the harness (string)
       --effort <effort>                      Reasoning effort for the harness (string)
       --prompt <prompt>                      Additional agent instructions (string)
-      --interactive                          Use an interactive terminal (bool)
+      --execution-mode <execution-mode>      Run directly (default), in tmux or via a native session (string; one of exec, tmux, session)
+      --session-policy <session-policy>      New context per run (default) or resume the previous session (string; one of fresh, persistent)
+      --permission-mode <permission-mode>    Native session permission mode (string)
+      --interactive                          Alias for --execution-mode tmux (bool)
       --interval-seconds <interval-seconds>  Delay between iterations in seconds (int)
       --timeout-seconds <timeout-seconds>    Iteration time limit in seconds (int)
       --capability <capability>              Grant a capability, repeat for more (string; repeatable)
@@ -581,6 +609,28 @@ Examples:
 See also: tariboy iteration list
 ~~~
 
+## iteration history
+
+~~~text
+Read native history and its scope
+Check scope before interpreting events. Persistent history can include the entire session.
+Usage: tariboy iteration history <id> [options]
+
+Arguments:
+  <id> or --id  Iteration ID from iteration list (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy iteration history ITERATION_ID
+
+See also: tariboy iteration get
+~~~
+
 ## iteration list
 
 ~~~text
@@ -608,13 +658,13 @@ See also: tariboy iteration get
 ## iteration logs
 
 ~~~text
-Read stdout, stderr or shim logs
+Read stdout, stderr, core or shim logs
 Read the retained tail of one stream for the selected run.
 Usage: tariboy iteration logs <id> [<stream>] [options]
 
 Arguments:
   <id> or --id          Iteration ID from iteration list (string)
-  <stream> or --stream  Log stream to read (string; one of stdout, stderr, shim; default "stdout")
+  <stream> or --stream  Log stream to read (string; one of stdout, stderr, shim, core; default "stdout")
 
 Options:
   -h, --help     Show help
@@ -652,6 +702,29 @@ Examples:
 See also: tariboy iteration attach
 ~~~
 
+## iteration send
+
+~~~text
+Steer a running session iteration
+Only the current generation can receive the text. No queue or new turn.
+Usage: tariboy iteration send <id> <text> [options]
+
+Arguments:
+  <id> or --id      Iteration ID from iteration list (string)
+  <text> or --text  Message to the harness (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy iteration send ITERATION_ID 'Check the build'
+
+See also: tariboy iteration get
+~~~
+
 ## iteration start
 
 ~~~text
@@ -663,10 +736,11 @@ Arguments:
   <name> or --name  Agent name (string)
 
 Options:
-  -h, --help     Show help
-  -v, --verbose  Show detailed progress
-      --debug    Show diagnostic messages
-      --json     Output JSON
+      --prompt <prompt>  Instructions for this run only (string)
+  -h, --help             Show help
+  -v, --verbose          Show detailed progress
+      --debug            Show diagnostic messages
+      --json             Output JSON
 
 Examples:
   tariboy iteration start worker

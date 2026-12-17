@@ -11,16 +11,23 @@ import (
 )
 
 type Iteration struct {
-	ID        string    `json:"id"`
-	Agent     string    `json:"agent"`
-	Digest    string    `json:"digest"`
-	Trigger   string    `json:"trigger"`
-	Letters   []int64   `json:"letters,omitempty"`
-	StartedAt time.Time `json:"started_at"`
-	EndedAt   time.Time `json:"ended_at,omitzero"`
-	Status    string    `json:"status"`
-	Reason    string    `json:"reason,omitempty"`
-	ExitCode  int       `json:"exit_code"`
+	ID            string    `json:"id"`
+	Agent         string    `json:"agent"`
+	ExecutionMode string    `json:"execution_mode,omitempty"`
+	SessionPolicy string    `json:"session_policy,omitempty"`
+	Harness       string    `json:"harness,omitempty"`
+	CWD           string    `json:"cwd,omitempty"`
+	SessionID     string    `json:"session_id,omitempty"`
+	TurnID        string    `json:"turn_id,omitempty"`
+	Delivery      string    `json:"delivery,omitempty"`
+	Digest        string    `json:"digest"`
+	Trigger       string    `json:"trigger"`
+	Letters       []int64   `json:"letters,omitempty"`
+	StartedAt     time.Time `json:"started_at"`
+	EndedAt       time.Time `json:"ended_at,omitzero"`
+	Status        string    `json:"status"`
+	Reason        string    `json:"reason,omitempty"`
+	ExitCode      int       `json:"exit_code"`
 }
 
 type Store struct{ db *sql.DB }

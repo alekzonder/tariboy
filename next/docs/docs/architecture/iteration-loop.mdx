@@ -23,3 +23,64 @@ The [shim](shim.mdx) owns execution. Cancellation is a durable
 request. Stopping an agent disables automatic work and requests cancellation.
 The runtime serializes lifecycle changes, including Prepare and Finished
 hooks. Do not reenter lifecycle mutations from these callbacks.
+
+## Execution modes
+
+Choose `--execution-mode exec` (the default), `tmux` for terminal access
+or `session` for programmatic control. The older `--interactive` flag
+selects tmux. Session uses Codex App Server, Claude Agent ACP or OpenCode
+ACP. Install the selected program and check `tariboy harness inspect NAME`.
+The runtime never switches transports automatically. Set `--permission-mode`
+to a native mode if needed. The shim denies pending approval requests and
+records the denial in the shim log. The [proxy](ai-proxy.mdx) requires a
+verified route for the selected harness.
+
+```sh
+tariboy agent create alice --image sample --harness codex --execution-mode session --session-policy persistent
+tariboy iteration start alice --prompt 'Check the tests'
+tariboy iteration send ID 'Focus on the parser'
+tariboy iteration history ID
+tariboy iteration logs ID core
+tariboy iteration logs ID shim
+```
+
+Each session iteration gets a new shim and fresh tool and proxy access.
+The default policy `fresh` starts with full instructions each time.
+`persistent` requires native resume support. It sends full instructions
+and the image skill catalog once. Later prompts include only the iteration
+ID, trigger, newly claimed mail and any instructions for this run. Each
+launch refreshes the pinned skill files under `TARIBOY_SKILLS_DIR`. Settings
+and image changes never reset context automatically. Reset before changing
+a bound harness, working directory or policy.
+
+Send requires a running turn with steering support. It creates no mail or
+new turn. On uncertain delivery, inspect the iteration and history before
+deciding what to do. Agent sessions stay outside the thread list.
+
+## Recovery and history
+
+Check `iteration get ID` for delivery and `agent get NAME` for
+`reset_required`. The shim records the native ID before submitting input.
+A Codex turn ID confirms acceptance. ACP requires successful completion.
+A rejected first prompt leaves the next launch eligible for full instructions.
+An uncertain first delivery or confirmed loss of native context stops the
+agent and blocks launches. Temporary resume failures retain the binding.
+After reviewing the work, reset the idle agent and explicitly enable it
+again if desired.
+
+```sh
+tariboy agent session reset alice
+tariboy agent start alice
+```
+
+Reset leaves scheduling disabled, retains iteration records and starts no
+work. The next launch uses full instructions. History comes from the
+harness. A scope of `iteration` covers one fresh session or an identified
+native turn. A scope of `session` can include other persistent iterations.
+ACP history requires exclusive access and can be busy during a run. Native
+history is unavailable for unbound exec and tmux runs. Keep history private.
+
+The private iteration `logs/core.log` records lifecycle, trigger and outcome.
+Read process diagnostics separately with the shim stream. The stdout and
+stderr log options remain available for ordinary harness runs. Session
+protocol frames stay out of logs.

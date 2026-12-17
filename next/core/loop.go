@@ -6,12 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/alekzonder/tariboy/next/core/internal/agent"
 	"github.com/alekzonder/tariboy/next/core/internal/execution"
 	"github.com/alekzonder/tariboy/next/core/internal/iteration"
+	"github.com/alekzonder/tariboy/next/core/shim"
 	"github.com/google/uuid"
 )
 
@@ -74,7 +76,7 @@ func (s *Iterations) tick(ctx context.Context, a Agent, recovering bool) error {
 	if a.IntervalSeconds > 0 && time.Since(it.EndedAt) >= time.Duration(a.IntervalSeconds)*time.Second {
 		trigger = "interval"
 	}
-	_, err = s.launch(ctx, a, trigger)
+	_, err = s.launch(ctx, a, trigger, "")
 	return err
 }
 
@@ -91,7 +93,16 @@ func (s *Iterations) observe(ctx context.Context, it Iteration, recovering bool)
 			}
 		}
 		if it.Reason == "canceled" && !recovering {
+			if it.ExecutionMode == "session" {
+				ctx, cancel := context.WithTimeout(ctx, 150*time.Millisecond)
+				defer cancel()
+				_, err := s.target(it).Call(ctx, shim.SessionRequest{Method: "cancel"})
+				return err
+			}
 			return execution.Kill(spec)
+		}
+		if it.ExecutionMode == "session" && (it.Delivery == "" || it.Delivery == "pending" && it.Harness == "codex") && binding(&it, spec.IterationDir) {
+			return s.change(ctx, "bound", &it, iteration.Update)
 		}
 		return nil
 	}
@@ -116,13 +127,17 @@ func (s *Iterations) observe(ctx context.Context, it Iteration, recovering bool)
 			it.Status = "completed"
 		}
 	}
+	if it.ExecutionMode == "session" {
+		sessionResult(&it, spec.IterationDir, res, err)
+	}
 	return s.finish(ctx, it)
 }
 
 func (s *Iterations) finish(ctx context.Context, it Iteration) error {
-	if err := s.change(ctx, "finished", &it, iteration.Update); err != nil {
+	if err := s.change(ctx, "finished", &it, updateSession); err != nil {
 		return err
 	}
+	s.coreLog(it, "finished")
 	s.r.release(it.Agent, it.ID)
 	if it.Status != "completed" && it.Status != "canceled" {
 		s.r.opts.Logger.Warn("iteration ended", "agent", it.Agent, "id", it.ID, "status", it.Status, "exit_code", it.ExitCode)
@@ -132,8 +147,17 @@ func (s *Iterations) finish(ctx context.Context, it Iteration) error {
 
 var errNoMail = errors.New("no mail pending")
 
-func (s *Iterations) launch(ctx context.Context, a Agent, trigger string) (Iteration, error) {
-	it := Iteration{Agent: a.Name, Digest: a.Digest, Trigger: trigger, Status: "running"}
+func (s *Iterations) launch(ctx context.Context, a Agent, trigger, instructions string) (Iteration, error) {
+	if a.ResetRequired {
+		return Iteration{}, errReset
+	}
+	it := Iteration{Agent: a.Name, ExecutionMode: a.ExecutionMode, SessionPolicy: a.SessionPolicy, Harness: a.Harness, SessionID: a.SessionID, Digest: a.Digest, Trigger: trigger, Status: "running"}
+	if a.ExecutionMode == "session" {
+		it.CWD = a.CWD
+		if it.CWD == "" {
+			it.CWD = filepath.Join(s.r.agentDir(a.Name), "work")
+		}
+	}
 	var prompt strings.Builder
 	err := s.change(ctx, "started", &it, func(ctx context.Context, tx *sql.Tx, it *Iteration) error {
 		ids, err := agent.Pending(ctx, tx, a.Name)
@@ -173,9 +197,17 @@ func (s *Iterations) launch(ctx context.Context, a Agent, trigger string) (Itera
 	if err != nil {
 		return Iteration{}, err
 	}
-	spec, err := s.r.prepare(ctx, a, it.ID, prompt.String())
+	s.coreLog(it, "started")
+	spec, err := s.r.prepare(ctx, a, it.ID, it.Trigger, prompt.String())
 	if err == nil {
-		err = execution.Launch(ctx, spec)
+		if instructions != "" {
+			spec.Prompt += "\n" + instructions
+		}
+		if a.ExecutionMode == "session" {
+			err = s.launchSession(ctx, it, a, spec)
+		} else {
+			err = execution.Launch(ctx, spec)
+		}
 	}
 	if err != nil {
 		it.Status, it.Reason, it.ExitCode, it.EndedAt = "failed", "launch failed", -1, time.Now().UTC()

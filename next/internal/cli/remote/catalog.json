@@ -100,10 +100,37 @@
           "help": "Additional agent instructions"
         },
         {
+          "key": "execution_mode",
+          "name": "execution-mode",
+          "type": "string",
+          "help": "Run directly (default), in tmux or via a native session",
+          "enum": [
+            "exec",
+            "tmux",
+            "session"
+          ]
+        },
+        {
+          "key": "session_policy",
+          "name": "session-policy",
+          "type": "string",
+          "help": "New context per run (default) or resume the previous session",
+          "enum": [
+            "fresh",
+            "persistent"
+          ]
+        },
+        {
+          "key": "permission_mode",
+          "name": "permission-mode",
+          "type": "string",
+          "help": "Native session permission mode"
+        },
+        {
           "key": "interactive",
           "name": "interactive",
           "type": "bool",
-          "help": "Use an interactive terminal"
+          "help": "Alias for --execution-mode tmux"
         },
         {
           "key": "interval_seconds",
@@ -189,6 +216,31 @@
       ],
       "related": [
         "iteration.list"
+      ],
+      "fields": [
+        {
+          "key": "name",
+          "name": "name",
+          "type": "string",
+          "help": "Agent name",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
+  },
+  "agent session reset": {
+    "method": "core.agent.session.reset",
+    "definition": {
+      "path": "agent.session.reset",
+      "summary": "Forget the persistent session and disable automatic runs",
+      "description": "Requires an idle persistent agent. The next run sends full instructions. Enable scheduling again with agent start.",
+      "model": "request",
+      "examples": [
+        "tariboy agent session reset worker"
+      ],
+      "related": [
+        "agent.start"
       ],
       "fields": [
         {
@@ -320,10 +372,37 @@
           "help": "Additional agent instructions"
         },
         {
+          "key": "execution_mode",
+          "name": "execution-mode",
+          "type": "string",
+          "help": "Run directly (default), in tmux or via a native session",
+          "enum": [
+            "exec",
+            "tmux",
+            "session"
+          ]
+        },
+        {
+          "key": "session_policy",
+          "name": "session-policy",
+          "type": "string",
+          "help": "New context per run (default) or resume the previous session",
+          "enum": [
+            "fresh",
+            "persistent"
+          ]
+        },
+        {
+          "key": "permission_mode",
+          "name": "permission-mode",
+          "type": "string",
+          "help": "Native session permission mode"
+        },
+        {
           "key": "interactive",
           "name": "interactive",
           "type": "bool",
-          "help": "Use an interactive terminal"
+          "help": "Alias for --execution-mode tmux"
         },
         {
           "key": "interval_seconds",
@@ -569,6 +648,31 @@
       ]
     }
   },
+  "iteration history": {
+    "method": "core.iteration.history",
+    "definition": {
+      "path": "iteration.history",
+      "summary": "Read native history and its scope",
+      "description": "Check scope before interpreting events. Persistent history can include the entire session.",
+      "model": "request",
+      "examples": [
+        "tariboy iteration history ITERATION_ID"
+      ],
+      "related": [
+        "iteration.get"
+      ],
+      "fields": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "string",
+          "help": "Iteration ID from iteration list",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
+  },
   "iteration list": {
     "method": "core.iteration.list",
     "definition": {
@@ -605,7 +709,7 @@
     "method": "core.iteration.logs",
     "definition": {
       "path": "iteration.logs",
-      "summary": "Read stdout, stderr or shim logs",
+      "summary": "Read stdout, stderr, core or shim logs",
       "description": "Read the retained tail of one stream for the selected run.",
       "model": "request",
       "examples": [
@@ -632,7 +736,8 @@
           "enum": [
             "stdout",
             "stderr",
-            "shim"
+            "shim",
+            "core"
           ],
           "default": "stdout"
         }
@@ -680,6 +785,39 @@
       ]
     }
   },
+  "iteration send": {
+    "method": "core.iteration.send",
+    "definition": {
+      "path": "iteration.send",
+      "summary": "Steer a running session iteration",
+      "description": "Only the current generation can receive the text. No queue or new turn.",
+      "model": "request",
+      "examples": [
+        "tariboy iteration send ITERATION_ID 'Check the build'"
+      ],
+      "related": [
+        "iteration.get"
+      ],
+      "fields": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "string",
+          "help": "Iteration ID from iteration list",
+          "positional": true,
+          "required": true
+        },
+        {
+          "key": "text",
+          "name": "text",
+          "type": "string",
+          "help": "Message to the harness",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
+  },
   "iteration start": {
     "method": "core.iteration.start",
     "definition": {
@@ -701,6 +839,12 @@
           "help": "Agent name",
           "positional": true,
           "required": true
+        },
+        {
+          "key": "prompt",
+          "name": "prompt",
+          "type": "string",
+          "help": "Instructions for this run only"
         }
       ]
     }

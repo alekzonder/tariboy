@@ -1,0 +1,210 @@
+package core_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/alekzonder/tariboy/next/core"
+	"github.com/alekzonder/tariboy/next/libs/mailkit"
+)
+
+func TestPersistentIteration(t *testing.T) {
+	ctx := t.Context()
+	o := iterationOptions(t, "exit 1")
+	bin, _ := filepath.Abs("internal/testdata")
+	o.Environment = append(o.Environment, "PATH="+bin+":/bin:/usr/bin")
+	cwd := t.TempDir()
+	r := runtimeForIteration(t, o)
+	if _, err := r.Images.Build(project(t, "static instructions"), "demo", nil); err != nil {
+		t.Fatal(err)
+	}
+	cfg := core.AgentConfig{Name: "bob", Image: "demo", Harness: "opencode", ExecutionMode: "session", SessionPolicy: "persistent", CWD: cwd, TimeoutSeconds: 5}
+	if _, err := r.Agents.Create(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	set := func(mode string) {
+		if err := os.WriteFile(filepath.Join(cwd, "mode"), []byte(mode), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(mode, status string) core.Iteration {
+		t.Helper()
+		set(mode)
+		it, err := r.Iterations.Start(ctx, "bob")
+		if err != nil {
+			t.Fatal(err)
+		}
+		awaitIteration(t, func() bool { it, err = r.Iterations.Get(ctx, it.ID); return err == nil && it.Status != "running" })
+		if it.Status != status {
+			t.Fatal(it)
+		}
+		return it
+	}
+	agent := func() core.Agent {
+		a, err := r.Agents.Get(ctx, "bob")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	run("reject", "failed")
+	if agent().SessionID != "" || agent().ResetRequired {
+		t.Fatal(agent())
+	}
+	first := run("", "completed")
+	if agent().SessionID != "native" {
+		t.Fatal(agent())
+	}
+	run("temporary", "failed")
+	if agent().SessionID != "native" || agent().ResetRequired {
+		t.Fatal(agent())
+	}
+	if _, err := r.Mail.Send(ctx, core.Operator, mailkit.SendParams{To: []string{"agent:bob"}, Text: "new letter"}); err != nil {
+		t.Fatal(err)
+	}
+	second := run("", "completed")
+	read := func(id string) string {
+		b, err := os.ReadFile(filepath.Join(cwd, id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	a, b := read(first.ID), read(second.ID)
+	if !strings.Contains(a, "static instructions") || strings.Contains(b, "static instructions") || !strings.Contains(b, second.ID) || !strings.Contains(b, "new letter") || !strings.Contains(b, "manual") || strings.Split(a, "\n")[0] == strings.Split(b, "\n")[0] {
+		t.Fatal("wrong prompts or reused access")
+	}
+	if h, err := r.Iterations.History(ctx, first.ID); err != nil || h.Scope != "session" || len(h.Events) != 1 {
+		t.Fatal(h, err)
+	}
+	if err := r.Iterations.Send(ctx, first.ID, "late"); err == nil {
+		t.Fatal("steered completed iteration")
+	}
+	if logs, err := r.Iterations.Logs(ctx, first.ID, "core"); err != nil || !strings.Contains(string(logs), "completed") || strings.Contains(string(logs), "static") {
+		t.Fatal(string(logs), err)
+	}
+	if ts, err := r.Threads.List(ctx, ""); err != nil || len(ts) != 0 {
+		t.Fatal(ts, err)
+	}
+	if err := r.Agents.Start(ctx, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	run("lost", "failed")
+	if agent().Running || !agent().ResetRequired {
+		t.Fatal(agent())
+	}
+	if err := r.Agents.ResetSession(ctx, "bob"); err != nil || agent().Running {
+		t.Fatal(err)
+	}
+	it := run("unknown", "failed")
+	if !agent().ResetRequired || !strings.Contains(read(it.ID), "static instructions") {
+		t.Fatal(agent())
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r = runtimeForIteration(t, o)
+	if err := r.Agents.Start(ctx, "bob"); err == nil {
+		t.Fatal("automatic restart despite uncertainty")
+	}
+	if _, err := r.Iterations.Start(ctx, "bob"); err == nil {
+		t.Fatal("replayed uncertain delivery")
+	}
+}
+
+func TestFreshIteration(t *testing.T) {
+	ctx := t.Context()
+	o := iterationOptions(t, "exit 1")
+	bin, _ := filepath.Abs("internal/testdata")
+	o.Environment = append(o.Environment, "PATH="+bin+":/bin:/usr/bin")
+	cwd := t.TempDir()
+	r := runtimeForIteration(t, o)
+	if _, err := r.Images.Build(project(t, "role"), "demo", nil); err != nil {
+		t.Fatal(err)
+	}
+	cfg := core.AgentConfig{Name: "bob", Image: "demo", Harness: "opencode", ExecutionMode: "session", CWD: cwd, TimeoutSeconds: 2}
+	if _, err := r.Agents.Create(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cwd, "mode"), []byte("block"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []string{"canceled", "timeout"} {
+		it, err := r.Iterations.StartWithPrompt(ctx, "bob", "this iteration only")
+		if err != nil {
+			t.Fatal(err)
+		}
+		awaitIteration(t, func() bool {
+			data, _ := os.ReadFile(filepath.Join(cwd, it.ID))
+			return strings.Contains(string(data), "this iteration only") && strings.Contains(string(data), "SKILL.md")
+		})
+		if status == "timeout" {
+			if err = r.Close(); err != nil {
+				t.Fatal(err)
+			}
+			awaitIteration(t, func() bool {
+				_, err := os.Stat(filepath.Join(o.BaseDir, "agents", "bob", "iterations", it.ID, "result.json"))
+				return err == nil
+			})
+			r = runtimeForIteration(t, o)
+		} else if err = r.Iterations.Cancel(ctx, it.ID); err != nil {
+			t.Fatal(err)
+		}
+		awaitIteration(t, func() bool { got, err := r.Iterations.Get(ctx, it.ID); return err == nil && got.Status == status })
+		if h, err := r.Iterations.History(ctx, it.ID); err != nil || h.Scope != "iteration" {
+			t.Fatal(h, err)
+		}
+	}
+}
+
+func TestCodexIterationBinding(t *testing.T) {
+	ctx := t.Context()
+	o := iterationOptions(t, "exit 1")
+	bin := t.TempDir()
+	const script = `#!/usr/bin/env python3
+import json,sys
+for line in sys.stdin:
+ m=json.loads(line)
+ def reply(**data): print(json.dumps(dict(id=m["id"],result=data)),flush=True)
+ if m["method"]=="initialize": reply(userAgent="codex/0.178.0")
+ if m["method"]=="thread/start": reply(thread=dict(id="id1"))
+ if m["method"]=="turn/start": reply(turn=dict(id="t2"))
+ if m["method"]=="thread/items/list":
+  reply(data=[dict(turnId=t,item=dict(type="agentMessage",text=t)) for t in ["t1","t2"]])
+`
+	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	o.Environment = append(o.Environment, "PATH="+bin+":/bin:/usr/bin")
+	r := runtimeForIteration(t, o)
+	if _, err := r.Images.Build(project(t, "role"), "demo", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "demo", Harness: "codex", ExecutionMode: "session", SessionPolicy: "persistent", TimeoutSeconds: 6}); err != nil {
+		t.Fatal(err)
+	}
+	it, err := r.Iterations.Start(ctx, "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Agents.ResetSession(ctx, "bob") == nil {
+		t.Fatal("reset active agent")
+	}
+	awaitIteration(t, func() bool {
+		row, _ := r.Iterations.Get(ctx, it.ID)
+		return row.Status == "running" && row.Delivery == "accepted" && row.TurnID == "t2"
+	})
+	if err := r.Iterations.Cancel(ctx, it.ID); err != nil {
+		t.Fatal(err)
+	}
+	awaitIteration(t, func() bool {
+		a, _ := r.Agents.Get(ctx, "bob")
+		row, _ := r.Iterations.Get(ctx, it.ID)
+		return row.Status == "canceled" && a.SessionID == "id1" && !a.ResetRequired
+	})
+	if h, err := r.Iterations.History(ctx, it.ID); err != nil || h.Scope != "iteration" || len(h.Events) != 1 || h.Events[0].Text != "t2" {
+		t.Fatal(h, err)
+	}
+}

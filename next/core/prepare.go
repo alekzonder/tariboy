@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/next/core/internal/execution"
+	"github.com/alekzonder/tariboy/next/core/internal/execution/harness"
 	"github.com/alekzonder/tariboy/next/core/internal/image"
 )
 
@@ -17,7 +18,7 @@ func (r *Runtime) spec(name, id string) execution.Spec {
 	return execution.Spec{Agent: name, IterationID: id, IterationDir: filepath.Join(r.agentDir(name), "iterations", id), Socket: r.socket(id, "shim"), ShimBin: r.opts.ShimBin}
 }
 
-func (r *Runtime) prepare(ctx context.Context, a Agent, id, prompt string) (execution.Spec, error) {
+func (r *Runtime) prepare(ctx context.Context, a Agent, id, trigger, prompt string) (execution.Spec, error) {
 	s := r.spec(a.Name, id)
 	dir := r.agentDir(a.Name)
 	img, err := image.Prepare(dir, a.Digest)
@@ -25,7 +26,7 @@ func (r *Runtime) prepare(ctx context.Context, a Agent, id, prompt string) (exec
 		return s, err
 	}
 	s.ImageName, s.ImageDigest, s.ImageSkillsDir, s.Skills = img.Name, img.Digest, img.SkillsDir, img.Descriptors
-	s.Harness, s.Model, s.Effort, s.Interactive = a.Harness, a.Model, a.Effort, a.Interactive
+	s.Harness, s.Model, s.Effort, s.Interactive = a.Harness, a.Model, a.Effort, a.ExecutionMode == "tmux"
 	if a.TimeoutSeconds > 0 {
 		s.Deadline = time.Now().Add(time.Duration(a.TimeoutSeconds) * time.Second)
 	}
@@ -42,6 +43,17 @@ func (r *Runtime) prepare(ctx context.Context, a Agent, id, prompt string) (exec
 	}
 	if prompt != "" && !slices.Contains(img.Runtime, "messages") {
 		s.Prompt += "\n" + prompt
+	}
+	if a.ExecutionMode == "session" {
+		envPrompt := "Iteration " + id + " (" + trigger + ")\n"
+		if a.SessionID != "" {
+			s.Prompt = envPrompt + prompt
+		} else {
+			s.Prompt = envPrompt + s.Prompt
+			if len(s.Skills) > 0 {
+				s.Prompt = harness.SkillCatalog(harness.SkillBridgeRequest{ImageSkillsDir: s.ImageSkillsDir, Skills: s.Skills}) + s.Prompt
+			}
+		}
 	}
 	bin := filepath.Join(s.IterationDir, "bin")
 	if err := os.MkdirAll(bin, 0700); err != nil {
@@ -81,6 +93,9 @@ exec "$TARIBOY_SHIM_BIN" tool "$@"
 		return s, err
 	}
 	env["TARIBOY_SHIM_BIN"] = r.opts.ShimBin
+	if a.ExecutionMode == "session" {
+		env["TARIBOY_SKILLS_DIR"] = s.ImageSkillsDir
+	}
 	env["TARIBOY_AGENT"] = a.Name
 	env["TARIBOY_ITERATION"] = id
 	env["TARIBOY_BASE_DIR"] = r.opts.BaseDir

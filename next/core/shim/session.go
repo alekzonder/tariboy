@@ -22,6 +22,8 @@ type SessionConfig struct {
 	SessionTarget
 	Config        harnesskit.Config
 	Dir, ProxyURL string
+	Prompt        string
+	Policy        string
 	Idle          time.Duration
 	Deadline      time.Time
 }
@@ -105,6 +107,9 @@ func sessionMain() error {
 }
 
 func runSession(ctx context.Context, c SessionConfig) error {
+	if c.Policy != "" {
+		return runIterationSession(ctx, c)
+	}
 	result := SessionReply{Owner: c.Owner, Run: c.Run, State: "interrupted"}
 	err := serveSession(ctx, c, &result)
 	result.fail(err)
@@ -123,28 +128,23 @@ func runSession(ctx context.Context, c SessionConfig) error {
 }
 
 type sessionServer struct {
-	h        *harnesskit.Session
-	target   SessionTarget
-	listener net.Listener
-	mu       sync.Mutex
-	stopping bool
-	cancelID atomic.Value
-	log      sessionLog
+	h         *harnesskit.Session
+	target    SessionTarget
+	listener  net.Listener
+	mu        sync.Mutex
+	iteration bool
+	replies   sync.RWMutex
+	stopping  bool
+	cancelID  atomic.Value
+	log       sessionLog
 }
 
 func serveSession(ctx context.Context, c SessionConfig, result *SessionReply) error {
-	info, err := os.Lstat(filepath.Dir(c.Socket))
-	if err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Getuid()) {
-		return harnesskit.ErrInvalid
-	}
-	ln, err := net.Listen("unix", c.Socket)
+	ln, err := listenSession(c.Socket)
 	if err != nil {
 		return err
 	}
 	defer ln.Close()
-	if err = os.Chmod(c.Socket, 0600); err != nil {
-		return err
-	}
 	h, err := harnesskit.Open(ctx, c.Config)
 	if err != nil {
 		return err
@@ -212,6 +212,10 @@ func (s *sessionServer) handle(c net.Conn) {
 	if json.NewDecoder(io.LimitReader(c, sessionFrame)).Decode(&q) != nil || q.Owner != s.target.Owner || q.Run != s.target.Run {
 		return
 	}
+	if s.iteration {
+		s.replies.RLock()
+		defer s.replies.RUnlock()
+	}
 	r := SessionReply{Owner: q.Owner, Run: q.Run}
 	err := s.dispatch(q, &r)
 	r.fail(err)
@@ -245,6 +249,20 @@ func (s *sessionServer) dispatch(q SessionRequest, r *SessionReply) error {
 		s.log.read(q, r)
 		return nil
 	}
+	if s.iteration {
+		switch q.Method {
+		case "cancel":
+			return h.Close()
+		case "steer":
+			return h.Steer(h.Snapshot().RequestID, q.Text)
+		case "history":
+			if h.Capabilities().Harness != "codex" {
+				return harnesskit.ErrBusy
+			}
+		default:
+			return harnesskit.ErrUnsupported
+		}
+	}
 	if !s.mu.TryLock() {
 		return harnesskit.ErrBusy
 	}
@@ -270,6 +288,7 @@ func (s *sessionServer) dispatch(q SessionRequest, r *SessionReply) error {
 		s.cancelID.Store(st.RequestID)
 	case "history":
 		var err error
+		r.TurnID = st.TurnID
 		r.Events, err = h.History(context.Background())
 		return err
 	case "unload", "remove":
@@ -284,4 +303,21 @@ func (s *sessionServer) dispatch(q SessionRequest, r *SessionReply) error {
 		return harnesskit.ErrInvalid
 	}
 	return nil
+}
+
+func listenSession(socket string) (net.Listener, error) {
+	info, err := os.Lstat(filepath.Dir(socket))
+	if err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Getuid()) {
+		return nil, harnesskit.ErrInvalid
+	}
+	ln, err := net.Listen("unix", socket)
+	if err != nil {
+		return nil, err
+	}
+
+	if err = os.Chmod(socket, 0600); err != nil {
+		ln.Close()
+		return nil, err
+	}
+	return ln, nil
 }

@@ -8,10 +8,12 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/alekzonder/tariboy/next/core/internal/execution"
 	"github.com/alekzonder/tariboy/next/core/internal/iteration"
 	"github.com/alekzonder/tariboy/next/core/shim"
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 )
 
 type Iteration = iteration.Iteration
@@ -46,6 +48,11 @@ func (s *Iterations) active(ctx context.Context, name string) (bool, error) {
 }
 
 func (s *Iterations) Start(ctx context.Context, name string) (Iteration, error) {
+	return s.StartWithPrompt(ctx, name, "")
+}
+
+// StartWithPrompt adds instructions for this iteration only.
+func (s *Iterations) StartWithPrompt(ctx context.Context, name, prompt string) (Iteration, error) {
 	s.r.mu.Lock()
 	defer s.r.mu.Unlock()
 	if s.r.loopDone == nil || s.r.lifetime.Err() != nil {
@@ -62,7 +69,7 @@ func (s *Iterations) Start(ctx context.Context, name string) (Iteration, error) 
 	if err := s.r.Agents.idle(ctx, name); err != nil {
 		return Iteration{}, err
 	}
-	return s.launch(ctx, a, "manual")
+	return s.launch(ctx, a, "manual", prompt)
 }
 
 func (s *Iterations) Cancel(ctx context.Context, id string) error {
@@ -117,15 +124,25 @@ func (s *Iterations) live(ctx context.Context, id string) (execution.Spec, error
 	if it.Status != "running" {
 		return execution.Spec{}, errors.New("iteration already finished")
 	}
+	if it.ExecutionMode == "session" {
+		return execution.Spec{}, harnesskit.ErrUnsupported
+	}
 	return s.r.spec(it.Agent, it.ID), nil
 }
 
 func (s *Iterations) Status(ctx context.Context, id string) (shim.StatusResult, error) {
-	spec, err := s.live(ctx, id)
+	it, err := s.Get(ctx, id)
 	if err != nil {
 		return shim.StatusResult{}, err
 	}
-	return execution.Status(spec)
+	if it.Status != "running" {
+		return shim.StatusResult{}, errors.New("iteration already finished")
+	}
+	if it.ExecutionMode == "session" {
+		_, err = s.target(it).Call(ctx, shim.SessionRequest{Method: "status"})
+		return shim.StatusResult{IterationID: id, Running: err == nil, StartedAt: it.StartedAt.Format(time.RFC3339Nano)}, err
+	}
+	return execution.Status(s.r.spec(it.Agent, id))
 }
 
 func (s *Iterations) Attach(ctx context.Context, id string, cols, rows int) (net.Conn, error) {
@@ -144,7 +161,7 @@ func (s *Iterations) Resize(ctx context.Context, id string, cols, rows int) erro
 	return execution.Resize(spec, cols, rows)
 }
 
-// Logs reads up to the last 512 KiB from stdout, stderr or shim.
+// Logs reads up to the last 512 KiB from stdout, stderr, core or shim.
 func (s *Iterations) Logs(ctx context.Context, id, stream string) ([]byte, error) {
 	it, err := s.Get(ctx, id)
 	if err != nil {
@@ -153,9 +170,12 @@ func (s *Iterations) Logs(ctx context.Context, id, stream string) ([]byte, error
 	var file string
 	switch stream {
 	case "stdout", "stderr":
+		if it.ExecutionMode == "session" {
+			return nil, harnesskit.ErrUnsupported
+		}
 		file = "harness." + stream + ".log"
-	case "shim":
-		file = "shim.log"
+	case "shim", "core":
+		file = stream + ".log"
 	default:
 		return nil, errors.New("unknown log stream")
 	}

@@ -22,7 +22,7 @@ type assignment struct {
 }
 
 func agents(a *API, r *core.Runtime) error {
-	const events = "core.agent."
+	const events = "core.agent. core.iteration.finished"
 	return errors.Join(
 		bind(a, "core.agent.create", "Create an agent", "name", "", func(ctx context.Context, p core.AgentConfig) (core.Agent, error) { return r.Agents.Create(ctx, p) }),
 		bind(a, "core.agent.update", "Replace agent settings", "name", "", func(ctx context.Context, p core.AgentConfig) (core.Agent, error) { return r.Agents.Update(ctx, p) }),
@@ -34,11 +34,18 @@ func agents(a *API, r *core.Runtime) error {
 		}),
 		bind(a, "core.agent.get", "Show agent settings", "name", events, func(ctx context.Context, p named) (core.Agent, error) { return r.Agents.Get(ctx, p.Name) }),
 		bind(a, "core.agent.start", "Enable automatic iterations", "name", "", func(ctx context.Context, p named) (struct{}, error) { return struct{}{}, r.Agents.Start(ctx, p.Name) }),
+		bind(a, "core.agent.session.reset", "Forget the persistent session and disable automatic runs", "name", "", func(ctx context.Context, p named) (struct{}, error) {
+			return struct{}{}, r.Agents.ResetSession(ctx, p.Name)
+		}),
 		bind(a, "core.agent.stop", "Stop automatic and active iterations", "name", "", func(ctx context.Context, p named) (struct{}, error) { return struct{}{}, r.Agents.Stop(ctx, p.Name) }),
 		bind(a, "core.agent.remove", "Remove an agent and retire its name", "name", "", func(ctx context.Context, p named) (struct{}, error) { return struct{}{}, r.Agents.Remove(ctx, p.Name) }),
 	)
 }
 
+type iterationStart struct {
+	Name   string `json:"name"`
+	Prompt string `json:"prompt,omitempty"`
+}
 type history struct {
 	Name  string `json:"name"`
 	After string `json:"after,omitempty"`
@@ -59,7 +66,9 @@ type dimensions struct {
 func iterations(a *API, r *core.Runtime) error {
 	const events = "core.iteration."
 	return errors.Join(
-		bind(a, "core.iteration.start", "Run one iteration", "name", "", func(ctx context.Context, p named) (core.Iteration, error) { return r.Iterations.Start(ctx, p.Name) }),
+		bind(a, "core.iteration.start", "Run one iteration", "name", "", func(ctx context.Context, p iterationStart) (core.Iteration, error) {
+			return r.Iterations.StartWithPrompt(ctx, p.Name, p.Prompt)
+		}),
 		bind(a, "core.iteration.list", "List iterations for an agent", "name", events, func(ctx context.Context, p history) ([]core.Iteration, error) {
 			return r.Iterations.ListPage(ctx, p.Name, p.After)
 		}),
@@ -67,13 +76,19 @@ func iterations(a *API, r *core.Runtime) error {
 		bind(a, "core.iteration.cancel", "Cancel a running iteration", "id", "", func(ctx context.Context, p iterationID) (struct{}, error) {
 			return struct{}{}, r.Iterations.Cancel(ctx, p.ID)
 		}),
+		bind(a, "core.iteration.send", "Steer a running session iteration", "id text", "", func(ctx context.Context, p core.ThreadSend) (struct{}, error) {
+			return struct{}{}, r.Iterations.Send(ctx, p.ID, p.Text)
+		}),
+		bind(a, "core.iteration.history", "Read native history and its scope", "id", "", func(ctx context.Context, p iterationID) (core.IterationHistory, error) {
+			return r.Iterations.History(ctx, p.ID)
+		}),
 		bind(a, "core.iteration.status", "Show live process status", "id", "", func(ctx context.Context, p iterationID) (shim.StatusResult, error) {
 			return r.Iterations.Status(ctx, p.ID)
 		}),
 		bind(a, "core.iteration.resize", "Resize the live terminal", "id cols rows", "", func(ctx context.Context, p dimensions) (struct{}, error) {
 			return struct{}{}, r.Iterations.Resize(ctx, p.ID, p.Cols, p.Rows)
 		}),
-		bind(a, "core.iteration.logs", "Read stdout, stderr or shim logs", "id stream", "", func(ctx context.Context, p logs) (string, error) {
+		bind(a, "core.iteration.logs", "Read stdout, stderr, core or shim logs", "id stream", "", func(ctx context.Context, p logs) (string, error) {
 			if p.Stream == "" {
 				p.Stream = "stdout"
 			}
