@@ -82,6 +82,9 @@ func TestSessionContract(t *testing.T) {
 			if nextEvent(t, s, "delta").Text != "denied" {
 				t.Fatal("expected denial")
 			}
+			if err = s.Steer("stale", "steer"); err != ErrBusy {
+				t.Fatal(err)
+			}
 			if err = s.Send("steer"); err == nil {
 				t.Fatal("unexpected second turn")
 			}
@@ -95,6 +98,9 @@ func TestSessionContract(t *testing.T) {
 			}
 			if end := nextEvent(t, s, "done"); end.RequestID != p.RequestID {
 				t.Fatal(end)
+			}
+			if err = s.Steer(p.RequestID, "late"); err != ErrBusy {
+				t.Fatal(err)
 			}
 			hist, err := s.History(context.Background())
 			if err != nil || len(hist) != 1 || hist[0].Text != "history" {
@@ -173,13 +179,30 @@ func TestChild(t *testing.T) {
 		id := m["id"]
 		params, _ := m["params"].(obj)
 		reply := func(r obj) { w.Encode(obj{"jsonrpc": "2.0", "id": id, "result": r}) }
+		if (m["method"] == "thread/resume" || m["method"] == "session/load") && os.Getenv("LOSS") != "" {
+			issue := obj{"code": -32603, "message": "secret"}
+			if os.Getenv("LOSS") == "yes" {
+				switch name {
+				case "codex":
+					issue = obj{"code": -32600, "message": "no rollout found for thread id native"}
+				case "claude":
+					issue = obj{"code": -32002, "message": "Resource not found", "data": obj{"sessionId": "native"}}
+				case "opencode":
+					issue = obj{"code": -32602, "message": "Invalid params: session not found: native", "data": obj{"sessionId": "native"}}
+				}
+			}
+			w.Encode(obj{"id": id, "error": issue})
+			continue
+		}
 		switch m["method"] {
 		case "initialize":
 			version := map[string]string{"claude": "0.118.1", "opencode": "2.5.1"}[name]
+			agent := "codex/0.178.0"
 			if os.Getenv("UNKNOWN_VERSION") != "" {
+				agent = "codex/0.1.0"
 				version = ""
 			}
-			reply(obj{"protocolVersion": 1, "agentInfo": obj{"version": version}, "_meta": obj{"steering": obj{"supported": settings}}, "agentCapabilities": obj{"loadSession": true}, "userAgent": "codex/0.178.0"})
+			reply(obj{"protocolVersion": 1, "agentInfo": obj{"version": version}, "_meta": obj{"steering": obj{"supported": settings}}, "agentCapabilities": obj{"loadSession": true}, "userAgent": agent})
 		case "initialized":
 		case "thread/start", "thread/resume":
 			if settings {
@@ -216,6 +239,20 @@ func TestChild(t *testing.T) {
 				return
 			}
 			prompt = id
+			switch os.Getenv("EARLY") {
+			case "thought":
+				emit("session/update", obj{"sessionId": "native", "update": obj{"sessionUpdate": "agent_thought_chunk", "content": obj{"type": "text", "text": "secret"}}}, nil)
+				fallthrough
+			case "refuse":
+				w.Encode(obj{"id": id, "error": obj{"code": -32602, "message": "secret"}})
+				continue
+			case "malformed":
+				reply(obj{})
+				continue
+			case "internal":
+				w.Encode(obj{"id": id, "error": obj{"code": -32603, "message": "secret"}})
+				continue
+			}
 			if os.Getenv("LATE") != "" {
 				for range 200 {
 					update("delta")
@@ -231,7 +268,12 @@ func TestChild(t *testing.T) {
 			} else {
 				emit("session/update", obj{"sessionId": "native", "update": obj{"sessionUpdate": "agent_thought_chunk", "content": obj{"type": "text", "text": "secret"}}}, nil)
 				update("public")
-				emit("session/request_permission", obj{"sessionId": "native", "options": []any{obj{"kind": "reject_once", "optionId": "no"}}}, "ask")
+				emit("session/request_permission", obj{"sessionId": "native", "toolCall": obj{"kind": "execute", "title": "secret"}, "options": []any{obj{"kind": "reject_once", "optionId": "no"}}}, "ask")
+			}
+			if os.Getenv("FLOOD") != "" {
+				for range 200 {
+					update("flood")
+				}
 			}
 		case nil:
 			b, _ := json.Marshal(m["result"])
@@ -352,7 +394,7 @@ func TestLateFailureAndOverflow(t *testing.T) {
 		}
 		last = e
 	}
-	if last.Kind != "error" || last.Status != "rejected" {
+	if last.Kind != "error" || last.Status != "failed" {
 		t.Fatal(last)
 	}
 }
@@ -365,5 +407,94 @@ func TestProxyVersion(t *testing.T) {
 	if err == nil {
 		s.Close()
 		t.Fatal("unverified proxy route")
+	}
+}
+
+func TestPendingSnapshot(t *testing.T) {
+	c := fake(t, "claude")
+	c.Env = append(c.Env, "FLOOD=1")
+	s, err := Open(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err = s.Send("test"); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(4 * time.Second)
+	for s.Snapshot().Seq < 202 {
+		if time.Now().After(deadline) {
+			t.Fatal("no burst")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if first := nextEvent(t, s, "delta"); first.Seq <= 2 {
+		t.Fatal(first)
+	}
+	state := s.Snapshot()
+	if state.RequestID == "" || len(state.Permissions) != 1 {
+		t.Fatal(state)
+	}
+	p := state.Permissions[0]
+	if p.RequestID != state.RequestID || p.Text != "execute" || len(p.Choices) != 1 || p.Choices[0] != "deny" {
+		t.Fatal(p)
+	}
+	p.Choices[0] = "allow"
+	if s.Snapshot().Permissions[0].Choices[0] != "deny" {
+		t.Fatal("shared choices")
+	}
+	if err = s.Respond(p.PermissionID, "deny"); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Snapshot().Permissions) != 0 {
+		t.Fatal("stale permission")
+	}
+}
+
+func TestUnknownCodex(t *testing.T) {
+	c := fake(t, "codex")
+	c.Env = append(c.Env, "UNKNOWN_VERSION=1")
+	s, err := Open(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	caps := s.Capabilities()
+	if caps.Resume != Unknown || caps.History != Unknown || caps.Steering != Unknown || caps.Permissions != Unknown {
+		t.Fatal(caps)
+	}
+}
+
+func TestPromptOutcome(t *testing.T) {
+	for test, want := range map[string]string{"refuse": "rejected", "malformed": "uncertain", "internal": "uncertain", "thought": "failed"} {
+		t.Run(test, func(t *testing.T) {
+			c := fake(t, "claude")
+			c.Env = append(c.Env, "EARLY="+test)
+			s, err := Open(t.Context(), c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			if err = s.Send("test"); err != nil {
+				t.Fatal(err)
+			}
+			if e := nextEvent(t, s, "error"); e.Status != want {
+				t.Fatal(e)
+			}
+		})
+	}
+}
+
+func TestSessionLoss(t *testing.T) {
+	for _, name := range []string{"codex", "opencode", "claude"} {
+		for _, loss := range []string{"yes", "no"} {
+			c := fake(t, name)
+			c.SessionID = "native"
+			c.Env = append(c.Env, "LOSS="+loss)
+			_, err := Open(t.Context(), c)
+			if err == nil || (loss == "yes") != errors.Is(err, ErrSessionLost) {
+				t.Fatalf("%s %s %v", name, loss, err)
+			}
+		}
 	}
 }

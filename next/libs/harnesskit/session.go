@@ -1,6 +1,7 @@
 package harnesskit
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -26,6 +27,7 @@ type Session struct {
 	pending                              map[string]func(frame)
 	events                               chan Event
 	seq                                  uint64
+	progressed                           bool
 	caps                                 Capabilities
 	codex, loading, starting, cancelling bool
 	cwd, id, turn                        string
@@ -35,6 +37,7 @@ type Session struct {
 type approval struct {
 	id      json.RawMessage
 	options map[string]string
+	event   Event
 }
 
 func Open(ctx context.Context, c Config) (*Session, error) {
@@ -70,6 +73,25 @@ func (s *Session) ID() string                 { return s.id }
 func (s *Session) Capabilities() Capabilities { return s.caps }
 func (s *Session) Events() <-chan Event       { return s.events }
 
+type Snapshot struct {
+	Seq         uint64
+	RequestID   string
+	Permissions []Event
+}
+
+func (s *Session) Snapshot() Snapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := Snapshot{Seq: s.seq, RequestID: s.turn}
+	for _, p := range s.permissions {
+		e := p.event
+		e.Choices = slices.Clone(e.Choices)
+		state.Permissions = append(state.Permissions, e)
+	}
+	slices.SortFunc(state.Permissions, func(a, b Event) int { return cmp.Compare(a.Seq, b.Seq) })
+	return state
+}
+
 func (s *Session) emit(e Event) {
 	e.SessionID = s.id
 	if s.loading {
@@ -82,6 +104,7 @@ func (s *Session) emit(e Event) {
 	}
 	e.RequestID = s.turn
 	s.seq++
+	s.progressed = true
 	e.Seq = s.seq
 	select {
 	case s.events <- e:
@@ -102,12 +125,22 @@ func (s *Session) finish(kind, status string) {
 	clear(s.permissions)
 }
 
-func (s *Session) Send(text string) error {
+func (s *Session) Send(text string) error { return s.send("", text) }
+
+// Steer never starts a turn, even if the expected request has already ended.
+func (s *Session) Steer(requestID, text string) error {
+	if requestID == "" {
+		return ErrInvalid
+	}
+	return s.send(requestID, text)
+}
+
+func (s *Session) send(expected, text string) error {
 	if text == "" {
 		return ErrInvalid
 	}
 	s.mu.Lock()
-	if s.starting || s.cancelling || s.loading || len(s.permissions) > 0 {
+	if expected != "" && s.turn != expected || s.starting || s.cancelling || s.loading || len(s.permissions) > 0 {
 		s.mu.Unlock()
 		return ErrBusy
 	}
@@ -118,6 +151,7 @@ func (s *Session) Send(text string) error {
 	}
 	input := []object{{"type": "text", "text": text}}
 	if !s.codex && turn == "" {
+		s.progressed = false
 		s.turn = strconv.Itoa(s.serial + 1)
 		err := s.request("session/prompt", object{"sessionId": s.id, "prompt": input}, s.acpDone)
 		if err != nil {
@@ -214,12 +248,18 @@ func (s *Session) permission(f frame) bool {
 		return false
 	}
 	id := rand.Text()
-	s.permissions[id] = approval{f.ID, choices}
+
 	e := Event{Kind: "permission", PermissionID: id, ItemID: str(p, "itemId")}
 	for k := range choices {
 		e.Choices = append(e.Choices, k)
 	}
 	slices.Sort(e.Choices)
+	e.Text = permissionAction(f)
+	e.Seq = s.seq + 1
+	e.SessionID = s.id
+	e.RequestID = s.turn
+	s.permissions[id] = approval{f.ID, choices, e}
+	e.Choices = slices.Clone(e.Choices)
 	s.emit(e)
 	return true
 }
@@ -268,4 +308,20 @@ func (s *Session) History(ctx context.Context) ([]Event, error) {
 		return nil, err
 	}
 	return replay, nil
+}
+
+// Restrict descriptions to action categories. Raw commands and tool titles can contain secrets.
+func permissionAction(f frame) string {
+	switch f.Method {
+	case "item/commandExecution/requestApproval":
+		return "execute"
+	case "item/fileChange/requestApproval":
+		return "edit"
+	}
+	switch kind := str(child(f.Params, "toolCall"), "kind"); kind {
+	case "read", "edit", "delete", "move", "search", "execute", "fetch", "switch_mode":
+		return kind
+	default:
+		return "tool"
+	}
 }

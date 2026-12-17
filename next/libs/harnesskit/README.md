@@ -11,7 +11,8 @@ The client starts only the commands below, with no shell or terminal.
 | opencode | `opencode acp` | ACP v1 | 2.5.1 |
 
 `Inspect(ctx, name)` checks the caller's PATH and reports the schema.
-Capabilities that need a handshake start as `unknown`. Use
+Capabilities that need a handshake start as `unknown`. An unverified Codex
+version retains unknown status for restore, history, steering and permissions. Use
 `session.Capabilities()` after opening. A nil Env inherits the parent
 environment. An explicit Env replaces it and must include an absolute PATH
 entry for the selected binary. Env and Proxy come from the trusted host and
@@ -43,16 +44,20 @@ return harnesskit.ErrClosed
 
 Open uses ctx for setup. The owner calls Close to end the process group.
 Record `s.ID()` and pass it as SessionID with the same harness and cwd to
-resume. A failed restore never starts a replacement. Send waits for the
+resume. A failed restore never starts a replacement. Only ErrSessionLost
+confirms missing native context. Preserve the binding for other failures. Send waits for the
 Codex turn ID or the ACP prompt write. An ACP error can arrive later.
 During generation Send binds to the active Codex turn or uses the advertised
 ACP steering extension with idle behavior `promptRequired`. A busy or
-rejected request never becomes a new turn. Cancel requests interruption.
+rejected request never becomes a new turn. Use Steer(requestID, text) for
+an iteration clarification. It rejects stale IDs and idle sessions. Cancel requests interruption.
 Respond accepts a pending one-use ID and a choice from its event.
 
 One consumer should drain Events. Sequence numbers start at one per process.
-The 128-event buffer discards the oldest entry on overflow. A gap requires
-checking native history. RequestID is a Codex turn ID or the local ACP
+The 128-event buffer discards the oldest entry on overflow. After a gap,
+use Snapshot() to recover the active request ID and pending permissions,
+including action categories and choices, then check history when available.
+Raw commands and tool titles can contain secrets and are omitted. RequestID is a Codex turn ID or the local ACP
 prompt request ID. History pages through Codex items or uses session/load
 on the idle ACP owner, separating replay from live events. ACP replay
 may lack request IDs. Events omit raw frames, stderr and thought chunks.
@@ -61,6 +66,11 @@ A frame is limited to 16 MiB. Control calls and writes time out after
 30 seconds. The owner sets its own generation deadline and closes the
 session if cancellation stalls. Check history after a disconnect or timeout
 before deciding how to proceed. No delivery is retried.
+
+For ACP prompt errors, only `rejected` signals explicit request validation
+failure before any output. Treat `failed` after output, `uncertain` for
+ambiguous failures and `disconnected` as unsafe to resend automatically.
+The native stop reason `refusal` is a completed response.
 
 ## Settings and routing
 
