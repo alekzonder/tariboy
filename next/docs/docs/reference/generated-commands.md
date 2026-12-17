@@ -807,7 +807,7 @@ Arguments:
   <path> or --path  Directory containing the module package (string)
 
 Options:
-      --approved <approved>  Exact permissions as JSON, otherwise prompt for approval (object)
+      --approved <approved>  Exact permissions as JSON. Required with --json. Otherwise prompt for approval. (object)
   -h, --help                 Show help
   -v, --verbose              Show detailed progress
       --debug                Show diagnostic messages

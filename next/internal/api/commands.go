@@ -85,7 +85,7 @@ func details(path string) (desc, suffix, related string, flags []ck.Option) {
 	case "mail.list":
 		return "Filter the operator mailbox by direction or thread.", " --sent", "mail.read", []ck.Option{ck.Flag("after").Help("Start after this letter ID"), ck.Flag("thread").Help("Thread ID"), ck.Flag("sent").Help("Show outgoing letters")}
 	case "module.install":
-		return "Review the package and approve its exact permissions before installation.", "", "module.preview", []ck.Option{ck.Flag("approved").Help("Exact permissions as JSON, otherwise prompt for approval")}
+		return "Review the package and approve its exact permissions before installation.", "", "module.preview", []ck.Option{ck.Flag("approved").Help("Exact permissions as JSON. Required with --json. Otherwise prompt for approval.")}
 	case "module.uninstall":
 		return "By default the module data remains available for reinstallation.", "", "module.list", []ck.Option{ck.Flag("purge").Help("Permanently delete module data")}
 	case "daemon.usage":
