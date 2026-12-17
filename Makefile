@@ -46,9 +46,12 @@ endif
 export TARIBOY_VITEST_MAX_WORKERS ?= $(CHECK_JOBS)
 endif
 
+override NORMAL_GOALS := build build-core install uninstall setup check module-names-check autonomous-check backend-check frontend-check designer-check check-output-contract-fixture full-check test smoke-contract-test smoke-image-skills-contract fmt fmt-check vet staticcheck gocyclo gocyclo-report gocognit gocognit-report sdk-check sdk-fmt-check sdk-vet sdk-staticcheck sdk-complexity sdk-test imagekit-check imagekit-fmt-check imagekit-vet imagekit-staticcheck imagekit-complexity imagekit-test tbox-check tbox-fmt-check tbox-vet tbox-staticcheck tbox-complexity tbox-test e2e workflow-e2e iteration-timeout-e2e group-request-deadline-e2e compose-e2e tariboy-tasks-e2e core-only-e2e smoke full-smoke ui ui-dev ui-fmt-check ui-complexity-report store-ui docs clean up start down attach a desktop desktop-mac desktop-android desktop-binaries server-archives desktop-version-check desktop-lock-check desktop-rust-check desktop-platform-check desktop-tools-check desktop-preflight desktop-smoke desktop-e2e-tools-check desktop-e2e-build desktop-e2e server-install
+.PHONY: $(NORMAL_GOALS)
+
 # Only turn a discovered, validated name into a target. Never evaluate raw goals.
 ifneq ($(filter build-module,$(MAKECMDGOALS)),)
-override module_goal := $(filter $(shell python3 scripts/build-module.py),$(word 2,$(MAKECMDGOALS)))
+override module_goal := $(filter-out $(NORMAL_GOALS),$(filter $(shell python3 scripts/build-module.py),$(word 2,$(MAKECMDGOALS))))
 ifneq ($(MAKECMDGOALS),build-module $(module_goal))
 $(error usage: make build-module <module-name>)
 endif
@@ -57,8 +60,6 @@ $(module_goal): build-module
 build-module:
 	GO="$(GO)" python3 scripts/build-module.py $(module_goal) "$(BINDIR)"
 else
-.PHONY: build build-core install uninstall setup check module-names-check autonomous-check backend-check frontend-check designer-check check-output-contract-fixture full-check test smoke-contract-test smoke-image-skills-contract fmt fmt-check vet staticcheck gocyclo gocyclo-report gocognit gocognit-report sdk-check sdk-fmt-check sdk-vet sdk-staticcheck sdk-complexity sdk-test imagekit-check imagekit-fmt-check imagekit-vet imagekit-staticcheck imagekit-complexity imagekit-test tbox-check tbox-fmt-check tbox-vet tbox-staticcheck tbox-complexity tbox-test e2e workflow-e2e iteration-timeout-e2e group-request-deadline-e2e compose-e2e tariboy-tasks-e2e core-only-e2e smoke full-smoke ui ui-dev ui-fmt-check ui-complexity-report store-ui docs clean up start down attach a desktop desktop-mac desktop-android desktop-binaries server-archives desktop-version-check desktop-lock-check desktop-rust-check desktop-platform-check desktop-tools-check desktop-preflight desktop-smoke desktop-e2e-tools-check desktop-e2e-build desktop-e2e server-install
-
 build:
 	$(GO) build -trimpath -o $(BINDIR)/tariboyd ./cmd/tariboyd
 	$(GO) build -trimpath -o $(BINDIR)/tariboy ./cmd/tariboy
