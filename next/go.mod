@@ -12,10 +12,10 @@ replace github.com/alekzonder/tariboy/next/libs/rpckit => ./libs/rpckit
 
 require (
 	github.com/alekzonder/tariboy/next/core v0.0.0
-	github.com/alekzonder/tariboy/next/libs/imagekit v0.0.0
-	github.com/alekzonder/tariboy/next/libs/mailkit v0.0.0
+	github.com/alekzonder/tariboy/next/libs/imagekit v0.0.0-20261217074837-e8effd3dd928
+	github.com/alekzonder/tariboy/next/libs/mailkit v0.0.0-20261217074837-e8effd3dd928
 	github.com/alekzonder/tariboy/next/libs/moduleproto v0.0.0
-	github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0
+	github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0-20261217074837-e8effd3dd928
 )
 
 require (
@@ -32,7 +32,7 @@ require (
 )
 
 require (
-	github.com/alekzonder/tariboy/next/libs/aiproxy v0.0.0
+	github.com/alekzonder/tariboy/next/libs/aiproxy v0.0.0-20261217074837-e8effd3dd928
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.1.2 // indirect
 	github.com/coder/websocket v1.8.15
