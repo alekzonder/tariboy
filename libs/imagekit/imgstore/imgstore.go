@@ -419,7 +419,7 @@ func (s Store) Remove(ref Ref) error {
 	}
 	defer unlock()
 	if s.protected(ref.Name) {
-		return fmt.Errorf("image %s is managed by tariboyd, use tariboy image rm", ref)
+		return fmt.Errorf("image %s is managed by tariboyd", ref)
 	}
 	defer s.prune(ref.Name)
 	digest, err := s.readTag(ref.Name, ref.Tag)
