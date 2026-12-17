@@ -1,0 +1,47 @@
+# Isolated daemon
+
+Build from the repository root with
+`go build -C next -o ../bin/next/ ./cmd/...`. Start tariboyd explicitly
+in the foreground. Use a new absolute data path for testing. Run
+`python3 scripts/daemon-test.py` for the private loopback smoke test.
+
+The server resolves command flags first, then environment variables, then
+a single optional YAML file and finally defaults. The default file is
+config.yaml in the initial base directory. Use --config or TARIBOY_CONFIG
+for an external file. A base_dir inside it never triggers another read.
+Use --help to see all flags. Environment names use TARIBOY_ and the
+upper-case flag name with underscores replacing hyphens.
+
+```yaml
+base_dir: /absolute/path/to/new/data
+runtime_dir: /tmp
+shim_bin: tariboy-shim
+mail_bin: tariboy-mail
+proxy:
+  enabled: false
+```
+
+By default the base is ~/.tariboy and runtime_dir is /tmp. The server
+adds a private subdirectory for the user and base under runtime_dir.
+Keep these paths stable across restarts. Helper executables default to
+siblings of tariboyd with fallback to PATH. Explicit helper names use
+PATH. Use absolute paths to select other executables.
+
+The base must be absent, empty, or contain the supported VERSION file.
+An old unversioned installation requires manual removal before reuse.
+Stop all storage users and save important data first. Deleting the base
+destroys shared tbox images, agents, mail and module state.
+
+The private Unix endpoint is always available during operation. To
+enable additional loopback TCP, set listen and token_file. Store secrets
+outside config.yaml in private files with mode 0600. See the
+[operator registry](internal/api/README.md) and
+[transport](internal/daemon/transport/README.md) for wire details.
+
+Enable proxy.enabled only with provider access. Supply proxy.openai_key_file
+or proxy.anthropic_key_file. Optional proxy.openai_url and proxy.anthropic_url
+select upstreams. Configure input_per_million and output_per_million,
+agent_budget and iteration_budget under proxy for cost accounting and
+admission. See [proxy limits](../libs/aiproxy/README.md). Requests may
+fail during restart. The server restores active leases on the same port
+when proxying resumes.

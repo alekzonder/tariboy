@@ -832,6 +832,7 @@ autonomous-check:
 	done
 	bash scripts/core-consumer-test.sh
 	bash scripts/echo-test.sh
+	python3 scripts/daemon-test.py
 
 module-names-check:
 	python3 scripts/module_names_test.py
