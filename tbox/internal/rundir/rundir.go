@@ -3,7 +3,6 @@
 package rundir
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -84,14 +83,14 @@ func Prepare(home paths.Home, img archive.Image, ref imgstore.Ref, harness strin
 		return Run{}, err
 	}
 	defer os.RemoveAll(stage)
-	if err := unpack(filepath.Join(stage, "image"), img.Members); err != nil {
+	if err := img.Unpack(filepath.Join(stage, "image")); err != nil {
 		return Run{}, err
 	}
-	prompt, err := promptText(img)
+	renderer, err := img.Renderer()
 	if err != nil {
 		return Run{}, err
 	}
-	if err := os.WriteFile(filepath.Join(stage, promptName), prompt, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(stage, promptName), []byte(renderer.Render(nil)), 0o600); err != nil {
 		return Run{}, err
 	}
 	// Under the lock a run that is not complete is a leftover of a crash and
@@ -132,56 +131,6 @@ func complete(run Run) bool {
 		}
 	}
 	return true
-}
-
-func unpack(root string, members []archive.Member) error {
-	if err := os.MkdirAll(root, 0o700); err != nil {
-		return err
-	}
-	for _, m := range members {
-		if !filepath.IsLocal(m.Name) {
-			return fmt.Errorf("unsafe member name %q", m.Name)
-		}
-		path := filepath.Join(root, m.Name)
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			return err
-		}
-		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-		if err != nil {
-			return err
-		}
-		_, werr := f.Write(m.Body)
-		cerr := f.Close()
-		if err := errors.Join(werr, cerr, os.Chmod(path, os.FileMode(m.Mode).Perm())); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// promptText joins the bodies of the template's file entries in order, each
-// followed by a blank line. Runtime entries add nothing.
-func promptText(img archive.Image) ([]byte, error) {
-	byName := make(map[string][]byte, len(img.Members))
-	for _, m := range img.Members {
-		byName[m.Name] = m.Body
-	}
-	var out bytes.Buffer
-	for _, e := range img.Template.Entries {
-		if e.Kind != "file" {
-			continue
-		}
-		body, ok := byName[e.ArchivePath]
-		if !ok {
-			return nil, fmt.Errorf("prompt layer %s is missing", e.ArchivePath)
-		}
-		out.Write(body)
-		if !bytes.HasSuffix(body, []byte("\n")) {
-			out.WriteByte('\n')
-		}
-		out.WriteByte('\n')
-	}
-	return out.Bytes(), nil
 }
 
 // Open reads the manifest of an unpacked image directory.
