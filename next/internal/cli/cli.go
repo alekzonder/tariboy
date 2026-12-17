@@ -24,6 +24,7 @@ type options struct {
 func parse(args []string) (options, error) {
 	var o options
 	var filtered []string
+optionsLoop:
 	for i, arg := range args {
 		switch arg {
 		case "--json":
@@ -33,15 +34,15 @@ func parse(args []string) (options, error) {
 		case "--help", "-h":
 			o.help = true
 		case "--version":
+			if len(filtered) > 0 || i != len(args)-1 {
+				return o, errors.New("--version must be a top-level option")
+			}
 			filtered = append(filtered, "version")
 		case "--":
 			filtered = append(filtered, args[i:]...)
-			args = nil
+			break optionsLoop
 		default:
 			filtered = append(filtered, arg)
-		}
-		if args == nil {
-			break
 		}
 	}
 	var err error
@@ -105,6 +106,9 @@ func help(path []string, w io.Writer) error {
 		return remote.Help(nil, w)
 	}
 	name := strings.Join(path, " ")
+	if name == "iteration" {
+		fmt.Fprintln(w, "  iteration attach ID  (Ctrl+] to detach)")
+	}
 	if name == "iteration attach" {
 		_, err := fmt.Fprintln(w, "tariboy iteration attach ID  (Ctrl+] to detach)")
 		return err

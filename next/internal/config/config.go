@@ -151,6 +151,9 @@ func (c *Config) resolve() error {
 	if !filepath.IsAbs(c.BaseDir) || !filepath.IsAbs(c.RuntimeRoot) {
 		return errors.New("base and runtime directories must be absolute")
 	}
+	if !validHelper(c.ShimBin) || !validHelper(c.MailBin) {
+		return errors.New("shim and mail helpers must be absolute paths or commands")
+	}
 	c.BaseDir = filepath.Clean(c.BaseDir)
 	sum := sha256.Sum256([]byte(c.BaseDir))
 	c.RuntimeDir = filepath.Join(c.RuntimeRoot, fmt.Sprintf("tb-%d-%x", os.Getuid(), sum[:8]))
@@ -168,12 +171,16 @@ func (c *Config) resolve() error {
 	if c.Listen != "" && c.TokenFile == "" {
 		return errors.New("TCP requires --token-file")
 	}
-	for _, cost := range []float64{c.Proxy.AgentBudget, c.Proxy.IterationBudget, c.Proxy.InputPerMillion, c.Proxy.OutputPerMillion} {
+	return c.Proxy.validate()
+}
+
+func (p Proxy) validate() error {
+	for _, cost := range []float64{p.AgentBudget, p.IterationBudget, p.InputPerMillion, p.OutputPerMillion} {
 		if cost < 0 || math.IsNaN(cost) || math.IsInf(cost, 0) {
 			return errors.New("invalid proxy price or budget")
 		}
 	}
-	for _, raw := range []string{c.Proxy.OpenAIURL, c.Proxy.AnthropicURL} {
+	for _, raw := range []string{p.OpenAIURL, p.AnthropicURL} {
 		if raw == "" {
 			continue
 		}

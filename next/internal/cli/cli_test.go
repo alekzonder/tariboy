@@ -54,3 +54,22 @@ func TestOfflineError(t *testing.T) {
 		t.Fatal(entries, err)
 	}
 }
+
+func TestVersionIsOnlyTopLevel(t *testing.T) {
+	o, err := parse([]string{"agent", "remove", "--version"})
+	if err == nil && strings.Join(o.command, " ") != "agent remove --version" {
+		t.Fatal(o)
+	}
+}
+
+func TestAliasAndHelp(t *testing.T) {
+	for _, args := range [][]string{{"--version", "agent", "remove"}, {"module", "uninstall", "--version", "--purge"}} {
+		if _, err := parse(args); err == nil {
+			t.Error("allowed mixed version invocation", args)
+		}
+	}
+	var out bytes.Buffer
+	if err := help([]string{"iteration"}, &out); err != nil || !strings.Contains(out.String(), "attach") {
+		t.Fatal(&out, err)
+	}
+}
