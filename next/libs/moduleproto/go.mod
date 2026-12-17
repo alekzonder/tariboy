@@ -2,7 +2,7 @@ module github.com/alekzonder/tariboy/next/libs/moduleproto
 
 go 1.26.3
 
-require github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0
+require github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0-20261217074837-e8effd3dd928
 
 require (
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
