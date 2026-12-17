@@ -1,0 +1,136 @@
+// Package moduleproto defines the contract between a module process and its host.
+package moduleproto
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+const Protocol = 1
+
+type Manifest struct {
+	Name        string      `json:"name"`
+	Version     string      `json:"version"`
+	Protocol    int         `json:"protocol"`
+	Binary      string      `json:"binary"`
+	Services    []Service   `json:"services,omitempty"`
+	Events      []string    `json:"events,omitempty"`
+	Commands    []Binding   `json:"commands,omitempty"`
+	Tools       []Binding   `json:"tools,omitempty"`
+	Permissions Permissions `json:"permissions"`
+}
+
+type Service struct {
+	Name    string   `json:"name"`
+	Methods []string `json:"methods"`
+}
+
+// Binding maps a command or tool to a local service.method.
+type Binding struct {
+	Name   string `json:"name"`
+	Method string `json:"method"`
+}
+
+type Permissions struct {
+	Methods       []string `json:"methods,omitempty"`
+	Subscriptions []string `json:"subscriptions,omitempty"`
+}
+
+var (
+	identifier = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,62}$`)
+	filename   = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.+-]{0,126}$`)
+)
+
+func ValidName(name string) bool {
+	return name != "rpc" && name != "core" && name != "daemon" && identifier.MatchString(name)
+}
+
+// Decode reads one bounded module.json and validates its requests against the host catalog.
+func Decode(r io.Reader, available Permissions) (Manifest, error) {
+	const limit = 1 << 20
+	data, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return Manifest{}, err
+	}
+	if len(data) > limit || !json.Valid(data) {
+		return Manifest{}, errors.New("oversized or invalid module.json")
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	var m Manifest
+	if err := dec.Decode(&m); err != nil {
+		return Manifest{}, err
+	}
+	if err := m.Validate(available); err != nil {
+		return Manifest{}, err
+	}
+	return m, nil
+}
+
+// Validate checks declarations only. The host checks package files, ownership,
+// registration conflicts with other modules, and operator grants separately.
+func (m Manifest) Validate(available Permissions) error {
+	if !ValidName(m.Name) || !filename.MatchString(m.Version) || m.Protocol != Protocol {
+		return errors.New("invalid module name, version or protocol")
+	}
+	if !filename.MatchString(m.Binary) || strings.EqualFold(m.Binary, "module.json") {
+		return errors.New("invalid module binary")
+	}
+	services, methods := map[string]bool{}, map[string]bool{}
+	for _, s := range m.Services {
+		if s.Name == "rpc" || !identifier.MatchString(s.Name) || services[s.Name] || len(s.Methods) == 0 {
+			return fmt.Errorf("invalid or duplicate service %q", s.Name)
+		}
+		services[s.Name] = true
+		for _, name := range s.Methods {
+			key := s.Name + "." + name
+			if !identifier.MatchString(name) || methods[key] {
+				return fmt.Errorf("invalid or duplicate method %q", key)
+			}
+			methods[key] = true
+		}
+	}
+	for _, bindings := range [][]Binding{m.Commands, m.Tools} {
+		seen := map[string]bool{}
+		for _, b := range bindings {
+			if !identifier.MatchString(b.Name) || seen[b.Name] || !methods[b.Method] {
+				return fmt.Errorf("invalid or duplicate binding %q to %q", b.Name, b.Method)
+			}
+			seen[b.Name] = true
+		}
+	}
+	events := map[string]bool{}
+	for _, name := range m.Events {
+		if !identifier.MatchString(name) || events[name] {
+			return fmt.Errorf("invalid or duplicate event %q", name)
+		}
+		events[name] = true
+	}
+	if err := checkRequests(m.Permissions.Methods, available.Methods, false); err != nil {
+		return err
+	}
+	return checkRequests(m.Permissions.Subscriptions, available.Subscriptions, true)
+}
+
+func checkRequests(requested, available []string, subscription bool) error {
+	seen := map[string]bool{}
+	for _, name := range requested {
+		parts := strings.Split(name, ".")
+		if (len(parts) != 3 && !(subscription && len(parts) == 2)) || parts[0] == "daemon" || parts[0] == "rpc" || seen[name] || !slices.Contains(available, name) {
+			return fmt.Errorf("invalid, unknown or duplicate permission %q", name)
+		}
+		for _, part := range parts {
+			if !identifier.MatchString(part) {
+				return fmt.Errorf("invalid permission %q", name)
+			}
+		}
+		seen[name] = true
+	}
+	return nil
+}
