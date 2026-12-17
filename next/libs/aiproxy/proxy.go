@@ -47,7 +47,7 @@ type Proxy struct {
 	server      *http.Server
 	busy        sync.Map
 	audit       sync.Mutex
-	auditFailed atomic.Bool
+	auditFailed map[Owner]bool
 	slots       chan struct{}
 	stopped     chan struct{}
 	failed      atomic.Bool
@@ -106,7 +106,7 @@ func Open(base string, cfg Config) (*Proxy, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	p := &Proxy{db: db, cfg: cfg, cancel: cancel, slots: make(chan struct{}, 16), stopped: make(chan struct{})}
+	p := &Proxy{auditFailed: make(map[Owner]bool), db: db, cfg: cfg, cancel: cancel, slots: make(chan struct{}, 16), stopped: make(chan struct{})}
 	p.server = &http.Server{
 		Addr: ln.Addr().String(), Handler: http.HandlerFunc(p.serve),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: time.Minute, IdleTimeout: time.Minute,
@@ -149,6 +149,12 @@ func database(base string) (*sql.DB, error) {
  CREATE TABLE IF NOT EXISTS runs(token TEXT PRIMARY KEY, run TEXT);
  CREATE TRIGGER IF NOT EXISTS revoke AFTER DELETE ON leases BEGIN DELETE FROM runs WHERE token=OLD.token; END;
  CREATE TABLE IF NOT EXISTS ai_requests(agent TEXT, iteration TEXT, id INTEGER, metadata BLOB, PRIMARY KEY(agent, iteration,id));
+ CREATE TABLE IF NOT EXISTS audit_heads(agent TEXT, iteration TEXT, last INTEGER, PRIMARY KEY(agent, iteration));
+ CREATE TRIGGER IF NOT EXISTS advance_head AFTER INSERT ON ai_requests BEGIN
+   INSERT INTO audit_heads VALUES(NEW.agent, NEW.iteration, NEW.id)
+   ON CONFLICT(agent,iteration) DO UPDATE SET last=MAX(last,excluded.last);
+ END;
+ INSERT OR IGNORE INTO audit_heads SELECT agent,iteration,MAX(id) FROM ai_requests GROUP BY agent,iteration;
  CREATE TABLE IF NOT EXISTS usage(agent TEXT, iteration TEXT, requests INTEGER, input INTEGER, output INTEGER, nanos INTEGER, PRIMARY KEY(agent, iteration));`)
 	if err != nil {
 		db.Close()
@@ -303,7 +309,7 @@ func (p *Proxy) FinishOwner(o Owner, run string) {
 		return
 	}
 	if n, _ := result.RowsAffected(); n > 0 && p.compress(o) != nil {
-		p.auditFailed.Store(true)
+		p.auditFailed[o] = true
 	}
 }
 

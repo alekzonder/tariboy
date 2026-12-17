@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestTranscriptLifecycle(t *testing.T) {
@@ -192,5 +193,150 @@ func TestTranscriptRecovery(t *testing.T) {
 	}
 	if err := p.Reindex(ctx); err == nil {
 		t.Fatal("corrupt transcript not reported")
+	}
+}
+
+func TestEscapedCredentials(t *testing.T) {
+	p := start(t, filepath.Join(t.TempDir(), "state"), Config{OpenAIKey: "api-key"})
+	o := Owner{Thread: "t"}
+	for _, c := range []Call{
+		{Request: []byte(`{"input":"lease\u002dtoken"}`)},
+		{Response: []byte(`{"ignored":"api\u002dkey"}`)},
+		{Stream: true, Response: []byte("data: {\"ignored\":\"api\\u002dkey\"}\n\n")},
+		{Stream: true, Response: []byte("data: {\"type\":\"response.output_text.delta\",\"delta\":\"api-\"}\n\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"key\"}\n\n")},
+	} {
+		c.Owner, c.Status, c.Bodies = o, "ok", true
+		p.finalize(t.Context(), "lease-token", &c)
+		if c.Bodies || c.Request != nil || c.Response != nil {
+			t.Error("credential stored")
+		}
+	}
+}
+
+func TestTranscriptMissingIndex(t *testing.T) {
+	ctx := t.Context()
+	p := start(t, filepath.Join(t.TempDir(), "state"), Config{})
+	endpoint := prepare(t, p, "a", "1")["OPENAI_BASE_URL"] + "/responses"
+	post(t, endpoint, 404)
+	if _, err := p.db.Exec("DELETE FROM ai_requests"); err != nil {
+		t.Fatal(err)
+	}
+	post(t, endpoint, 404)
+	if err := p.Reindex(ctx); err != nil {
+		t.Fatal(err)
+	}
+	page, err := p.Transcript(ctx, Owner{Agent: "a", Iteration: "1"}, 0, true)
+	if err != nil || len(page.Calls) != 2 || page.Calls[1].ID != 2 {
+		t.Fatal("lost request", err)
+	}
+}
+
+func TestTranscriptFailureIsolation(t *testing.T) {
+	ctx := t.Context()
+	dir := filepath.Join(t.TempDir(), "state")
+	p := start(t, dir, Config{})
+	o := Owner{Thread: "bad"}
+	env, err := p.PrepareOwner(ctx, o, "run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	post(t, env["OPENAI_BASE_URL"]+"/responses", 404)
+	path := filepath.Join(dir, "threads", "bad", archive)
+	if err := os.Symlink("missing", path); err != nil {
+		t.Fatal(err)
+	}
+	p.FinishOwner(o, "run")
+	good := Owner{Agent: "a", Iteration: "1"}
+	post(t, prepare(t, p, "a", "1")["OPENAI_BASE_URL"]+"/responses", 404)
+	page, err := p.Transcript(ctx, good, 0, false)
+	if err != nil || page.Warning != "" {
+		t.Error("unrelated warning", err)
+	}
+	if _, err := p.db.Exec("DELETE FROM ai_requests"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Reindex(ctx); err == nil {
+		t.Fatal("unsafe archive accepted")
+	}
+	page, err = p.Transcript(ctx, good, 0, false)
+	if err != nil || page.Warning != "" {
+		t.Error("healthy owner skipped", err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Reindex(ctx); err != nil {
+		t.Fatal("repair failed", err)
+	}
+	page, err = p.Transcript(ctx, o, 0, false)
+	if err != nil || page.Warning != "" {
+		t.Fatal("stale warning", err)
+	}
+}
+
+func TestInterleavedTools(t *testing.T) {
+	for _, events := range []string{
+		`data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"a","function":{"name":"A","arguments":"{"}},{"index":1,"id":"b","function":{"name":"B","arguments":"["}}]}},{"index":1,"delta":{"tool_calls":[{"index":0,"id":"c","function":{"name":"C","arguments":"1"}}]}}]}
+
+data: {"choices":[{"index":1,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"0"}}]}},{"index":0,"delta":{"tool_calls":[{"index":1,"function":{"arguments":"]"}},{"index":0,"function":{"arguments":"}"}}]}}]}
+
+`,
+		`data: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"a","name":"A","input":{}}}
+
+data: {"type":"content_block_start","index":2,"content_block":{"type":"tool_use","id":"b","name":"B","input":{}}}
+
+data: {"type":"content_block_delta","index":1,"delta":{"partial_json":"{"}}
+
+data: {"type":"content_block_delta","index":2,"delta":{"partial_json":"[]"}}
+
+data: {"type":"content_block_delta","index":1,"delta":{"partial_json":"}"}}
+
+`,
+	} {
+		c := Call{Bodies: true, Stream: true, Request: []byte("{}"), Response: []byte(events)}
+		var h timeline
+		h.normalize(&c)
+		n := 2
+		if strings.Contains(events, "choices") {
+			n = 3
+		}
+		if len(c.Tools) != n || c.Tools[0].Text != "{}" || c.Tools[1].Text != "[]" || n == 3 && c.Tools[2].Text != "10" {
+			t.Error(c.Tools)
+		}
+	}
+}
+
+func TestDelayedStreamEOF(t *testing.T) {
+	for _, event := range []string{"response.completed", "message_stop", "response.output_text.delta"} {
+		t.Run(event, func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				fmt.Fprintf(w, "data: {\"type\":%q}\n\n", event)
+				w.(http.Flusher).Flush()
+				<-r.Context().Done()
+			}))
+			defer upstream.Close()
+			p := start(t, filepath.Join(t.TempDir(), "state"), Config{OpenAIURL: upstream.URL, OpenAIKey: "api-key"})
+			resp, err := http.Post(prepare(t, p, "a", "1")["OPENAI_BASE_URL"]+"/responses", "application/json", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+				page, err := p.Transcript(t.Context(), Owner{Agent: "a", Iteration: "1"}, 0, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(page.Calls) == 0 {
+					continue
+				}
+				c := page.Calls[0]
+				if complete := event != "response.output_text.delta"; complete != (c.Status == "ok") || complete == c.Partial {
+					t.Fatal(c.Status, c.Partial)
+				}
+				return
+			}
+			t.Fatal("missing call")
+		})
 	}
 }

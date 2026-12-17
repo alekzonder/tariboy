@@ -60,9 +60,14 @@ the first page and use `Page.Next` while `More` is true. The normal view
 shows changes to instructions and message history, answers and tool calls.
 Raw mode returns captured bytes. Each body is capped at 16 MiB. Check
 `Partial`, `Status`, `Diagnostic` and page warnings before interpreting
-results. A stream without a terminal event is marked incomplete even if
-the transport ended cleanly.
+results. The proxy omits both bodies if a configured provider key or the
+current lease token appears in raw or decoded content. Other sensitive
+content may remain. A flushed terminal event completes a stream even when
+the client closes before upstream EOF. A stream without a terminal event
+is marked incomplete even if the transport ended cleanly.
 
 `Reindex` restores per-owner request metadata from retained files by ID.
-It never changes accounting. Audit errors do not retry requests or undo
-recorded usage.
+Request IDs advance independently of index deletion. Reindex continues
+past damaged owners and reports an error. After repairing files, reindex
+again to clear warnings. It never changes accounting. Audit errors do
+not retry requests or undo recorded usage.
