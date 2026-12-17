@@ -30,6 +30,8 @@ tariboy image build --source . -n basic -t trial
 | mail | send, reply, list, read |
 | module | preview, install, list, inspect, enable, disable, restart, logs, uninstall |
 | daemon usage | Query enabled proxy accounting |
+| transcript | [Read proxy calls by owner](../architecture/ai-proxy.mdx) |
+| daemon reindex | Rebuild the proxy request index |
 | operation | list, inspect, logs, follow, cancel, cleanup |
 
 ## Server releases

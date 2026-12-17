@@ -80,7 +80,7 @@ func fixture(t *testing.T, name string) string {
 func TestValidation(t *testing.T) {
 	h := newHost(t)
 	ctx := t.Context()
-	for _, name := range []string{"version", "operation", "update", "rollback"} {
+	for _, name := range []string{"version", "operation", "update", "rollback", "transcript"} {
 		if _, err := h.Preview(ctx, fixture(t, name)); err == nil {
 			t.Fatal("CLI collision", name)
 		}

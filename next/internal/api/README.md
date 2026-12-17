@@ -13,7 +13,10 @@ providers contribute qualified service names and CLI bindings. Optional command 
 remain unconstrained. Calls resolve
 the provider again at invocation. Private process control stays out of
 discovery. `daemon.status` returns pid, instance and version. `daemon.usage`
-accepts optional agent and iteration filters and fails if the proxy is off.
+accepts optional agent and iteration filters or a single thread ID.
+Use `core.transcript` with agent and iteration or thread, plus optional
+after and raw. `daemon.reindex` takes no parameters and rebuilds the index.
+All three require the proxy. See the [request audit](../../docs/docs/architecture/ai-proxy.mdx).
 
 Resolve image source and module package paths to absolute paths on the
 daemon host. Preview a package with `core.module.preview` and show the

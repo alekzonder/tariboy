@@ -23,7 +23,7 @@ import (
 
 func TestHelp(t *testing.T) {
 	t.Parallel()
-	for _, s := range []string{"agent create", "rpc describe", "module install", "daemon usage"} {
+	for _, s := range []string{"agent create", "rpc describe", "module install", "daemon usage", "transcript", "daemon reindex"} {
 		w := Builtins(nil)[s].Definition.HelpFor("tariboy")
 		if !strings.Contains(w, s) {
 			t.Fatal(w)

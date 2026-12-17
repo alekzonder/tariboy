@@ -91,6 +91,7 @@ func openProxy(ctx context.Context, c config.Config, r *core.Runtime) (*aiproxy.
 		return nil, errors.New("proxy requires a provider key file")
 	}
 	opts := aiproxy.Config{Listen: p.Listen, OpenAIURL: p.OpenAIURL, AnthropicURL: p.AnthropicURL, InputPerMillion: p.InputPerMillion, OutputPerMillion: p.OutputPerMillion, AgentBudget: p.AgentBudget, IterationBudget: p.IterationBudget}
+	opts.TranscriptBodies, opts.TranscriptDir = p.TranscriptBodies, c.BaseDir
 	for _, item := range []struct {
 		path string
 		key  *string

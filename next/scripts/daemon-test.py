@@ -1,4 +1,5 @@
 """Run only an isolated daemon and a fake provider. No external traffic."""
+import base64
 import http.client
 import http.server
 import json
@@ -64,7 +65,7 @@ def exercise(tmp, port):
                TARIBOY_RUNTIME_DIR=str(runtime), TARIBOY_BASE_DIR=str(base),
                TARIBOY_STUB_HARNESS=str(tmp / "stub"))
     binary = tmp / "tariboyd"
-    base.mkdir()
+    base.mkdir(mode=0o700)
     (base / "legacy").touch()
     failure = subprocess.run([binary], env=env, capture_output=True, timeout=5)
     assert failure.returncode and b"missing VERSION" in failure.stderr
@@ -76,6 +77,7 @@ def exercise(tmp, port):
     config = tmp / "external.yaml"
     config.write_text(f"""proxy:
   enabled: true
+  transcript_bodies: true
   openai_url: http://127.0.0.1:{port}
   openai_key_file: {key}
   input_per_million: 1
@@ -89,7 +91,7 @@ def exercise(tmp, port):
     stub.write_text("""#!/bin/sh
 set -eu
 test "$OPENAI_API_KEY" = sk-local
-fetch() { curl --noproxy '*' -fsS --max-time 4 -d '{}' "$OPENAI_BASE_URL/responses" >/dev/null; }
+fetch() { curl --noproxy '*' -fsS --max-time 4 -d '{"input":"private-prompt"}' "$OPENAI_BASE_URL/responses" >/dev/null; }
 fetch
 touch "$HOME/ready"
 while ! test -f "$HOME/resume"; do sleep 0.05; done
@@ -126,6 +128,18 @@ fetch
                 assert len(rows) == 1 and rows[0]["status"] == "completed", rows
                 usage = call(path, "daemon.usage", agent="alice", iteration=iteration)
                 assert usage["requests"] == 2 and usage["cost_usd"] == 0.00004, usage
+
+                def cli(*args):
+                    output = subprocess.check_output([tmp / "tariboy", "--json", *args], env=env, timeout=5)
+                    return json.loads(output)
+
+                owner = ["--agent", "alice", "--iteration", iteration]
+                calls = cli("transcript", *owner)["calls"]
+                assert len(calls) == 2 and all("request" not in row for row in calls)
+                cli("daemon", "reindex")
+                raw = cli("transcript", *owner, "--after", str(calls[0]["id"]), "--raw")["calls"]
+                assert len(raw) == 1 and base64.b64decode(raw[0]["request"]) == b'{"input":"private-prompt"}'
+                assert cli("daemon", "usage", *owner) == usage
             call(path, "daemon.shutdown", instance=identity["instance"])
             assert daemon.wait(timeout=8) == 0
         finally:
@@ -133,7 +147,7 @@ fetch
                 daemon.kill()
                 daemon.wait()
     log = (base / "logs/daemon.log").read_text()
-    assert "private-key" not in log and str(image) not in log
+    assert "private-prompt" not in log and "private-key" not in log and str(image) not in log
     records = [json.loads(line) for line in log.splitlines()]
     requests = [r["request_id"] for r in records if r["message"] == "RPC request"]
     assert len(set(requests)) == len(requests) >= 3

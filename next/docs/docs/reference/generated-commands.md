@@ -281,6 +281,25 @@ Examples:
   tariboy daemon logs --tail 20 --follow
 ~~~
 
+## daemon reindex
+
+~~~text
+Rebuild the AI proxy request index
+Rebuild the proxy request index from transcripts without changing usage totals.
+Usage: tariboy daemon reindex [options]
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy daemon reindex
+
+See also: tariboy transcript
+~~~
+
 ## daemon restart
 
 ~~~text
@@ -359,6 +378,7 @@ Usage: tariboy daemon usage [options]
 Options:
       --agent <agent>          Filter by agent name (string)
       --iteration <iteration>  Filter by iteration ID (string)
+      --thread <thread>        Select a thread instead of agent usage (string)
   -h, --help                   Show help
   -v, --verbose                Show detailed progress
       --debug                  Show diagnostic messages
@@ -1174,6 +1194,30 @@ Options:
 
 Examples:
   tariboy rpc watch core.agent.list '{}'
+~~~
+
+## transcript
+
+~~~text
+Read AI proxy calls for an iteration or thread
+Select --agent with --iteration, or --thread. Output may contain secrets.
+Usage: tariboy transcript [options]
+
+Options:
+      --agent <agent>          Agent name (string)
+      --iteration <iteration>  Iteration ID (string)
+      --thread <thread>        Thread ID (string)
+      --after <after>          Previous page cursor (int64)
+      --raw                    Include stored request and response bodies as base64 (bool)
+  -h, --help                   Show help
+  -v, --verbose                Show detailed progress
+      --debug                  Show diagnostic messages
+      --json                   Output JSON
+
+Examples:
+  tariboy transcript --agent worker --iteration ITERATION_ID
+
+See also: tariboy daemon usage
 ~~~
 
 ## update
