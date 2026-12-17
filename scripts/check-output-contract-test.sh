@@ -115,6 +115,9 @@ import sys
 with open("events", "a") as out:
     print("names:" + " ".join(sys.argv[1:]), file=out)
 EOF
+for script in test-core-boundaries core-boundaries; do
+  printf 'with open("events", "a") as out: print("%s", file=out)\n' "$script" >"$fixture/scripts/$script.py"
+done
 cat >"$fixture/bin/go" <<'EOF'
 #!/bin/sh
 printf 'go:%s\n' "$*" >>events
@@ -199,6 +202,7 @@ grep -Fxq 'go:test -tags=tmux example.invalid/pkg' "$fixture/events"
 test "$(grep '^names:' "$fixture/events")" = $'names:test\nnames:--final'
 test "$(grep -cx core-only-e2e "$fixture/events")" = 1
 test "$(grep -cx sdk-consumer "$fixture/events")" = 1
+test "$(grep core-boundaries "$fixture/events")" = $'test-core-boundaries\ncore-boundaries'
 grep -Eq '^cargo:check --locked --all-targets' "$fixture/events"
 
 cp "$repo_root/scripts/npm-ci-locked.sh" "$fixture/scripts/"
