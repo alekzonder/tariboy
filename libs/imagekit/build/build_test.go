@@ -414,3 +414,32 @@ func TestLayeredExcludedPrompt(t *testing.T) {
 		t.Fatalf("%+v %v", img.Template, err)
 	}
 }
+
+func TestOversizedRebuildKeepsPublishedImage(t *testing.T) {
+	dir := source(t, "schema_version: 2\nprompts:\n  - file: ./prompt.md\n")
+	store := imgstore.Store{Dir: t.TempDir(), Shared: true}
+	first := mustBuild(t, dir, store)
+	manifest := "schema_version: 2\nskills:\n"
+	for _, name := range []string{"alpha", "beta", "gamma", "delta"} {
+		manifest += "  - dir: ./skills/" + name + "\n"
+		root := filepath.Join(dir, "skills", name)
+		write(t, filepath.Join(root, "SKILL.md"), skillBody(name, "test"))
+		for i := range 1023 {
+			write(t, filepath.Join(root, fmt.Sprintf("file%d", i)), "x")
+		}
+	}
+	write(t, filepath.Join(dir, tfile.Filename), manifest)
+	if _, err := Build(opts(dir, store)); err == nil || !strings.Contains(err.Error(), "too many files") {
+		t.Errorf("expected archive member limit, got %v", err)
+	}
+	got, err := store.Open(imgstore.Ref{Name: first.Name, Tag: "latest"})
+	if err != nil || got.Manifest.Digest != first.Digest {
+		t.Errorf("latest = %q, %v", got.Manifest.Digest, err)
+	}
+	if _, digest, ok := store.Fingerprint(first.Name); !ok || digest != first.Digest {
+		t.Errorf("changed build record to %q", digest)
+	}
+	if refs := refFiles(t, store, first.Name); len(refs) != 1 {
+		t.Errorf("left invalid ref %v", refs)
+	}
+}

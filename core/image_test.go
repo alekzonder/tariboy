@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/core"
+	"github.com/alekzonder/tariboy/libs/imagekit/imgstore"
 	"github.com/alekzonder/tariboy/libs/mailkit"
 )
 
@@ -117,5 +118,40 @@ func TestImageRequirementsAndAgentEvents(t *testing.T) {
 		}
 	default:
 		t.Fatal("no creation event")
+	}
+}
+
+func TestUpdateUsesPinnedCapabilitiesAfterTagRemoval(t *testing.T) {
+	ctx := t.Context()
+	base := t.TempDir()
+	r, err := core.Open(core.Options{BaseDir: base, RuntimeDir: t.TempDir(), ShimBin: "true", MailBin: "true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	im, err := r.Images.Build(project(t, "prompt"), "test", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := core.AgentConfig{Name: "bob", Image: "test", Harness: "stub", Capabilities: []string{"mail"}}
+	if _, err := r.Agents.Create(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	store := imgstore.Store{Dir: filepath.Join(base, "images"), Shared: true}
+	if err := store.Remove(imgstore.Ref{Name: "test", Tag: "latest"}); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Capabilities = nil
+	a, err := r.Agents.Update(ctx, cfg)
+	if err != nil || len(a.Capabilities) != 0 || a.Digest != im.Digest {
+		t.Fatalf("revoke: %+v %v", a, err)
+	}
+	cfg.Capabilities = []string{"undeclared"}
+	if _, err := r.Agents.Update(ctx, cfg); err == nil {
+		t.Fatal("granted undeclared capability")
+	}
+	cfg.Capabilities = []string{"mail"}
+	if _, err := r.Agents.Update(ctx, cfg); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -119,6 +119,15 @@ func (s Store) Pin(ref, agentDir string) (Info, error) {
 	return describe(img.Manifest), nil
 }
 
+// Pinned returns verified metadata even after the shared tag moves or disappears.
+func Pinned(agentDir, digest string) (Info, error) {
+	img, err := imgstore.ReadSnapshot(filepath.Join(agentDir, "images"), digest)
+	if err != nil {
+		return Info{}, err
+	}
+	return describe(img.Manifest), nil
+}
+
 // Prepare restores a fresh copy between iterations, even if a harness modified
 // the previous skill tree or the shared archive has since been pruned.
 func Prepare(agentDir, digest string) (Prepared, error) {
