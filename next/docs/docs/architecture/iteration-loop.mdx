@@ -66,6 +66,8 @@ deciding what to do. Agent sessions stay outside the thread list.
 Check `iteration get ID` for delivery and `agent get NAME` for
 `reset_required`. The shim records the native ID before submitting input.
 A Codex turn ID confirms acceptance. ACP requires successful completion.
+An ACP `refusal` completes the turn and confirms delivery. The iteration
+retains that reason and the next persistent launch resumes the session.
 A rejected first prompt leaves the next launch eligible for full instructions.
 An uncertain first delivery or confirmed loss of native context stops the
 agent and blocks launches. Temporary resume failures retain the binding.

@@ -24,6 +24,9 @@ for line in sys.stdin:
     print(hashlib.sha256(os.environ["TARIBOY_TOOLS_TOKEN"].encode()).hexdigest(),m["params"]["prompt"][0]["text"],sep="\n",file=f)
    if mode in ("steer","block"): continue
    if mode=="unknown": sys.exit()
+   if mode=="refusal":
+    send(id=turn,result=dict(stopReason="refusal"))
+    continue
    if mode=="reject":
     send(id=turn,error=dict(code=-32602,message="invalid"))
     continue

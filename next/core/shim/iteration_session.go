@@ -108,7 +108,7 @@ func iterationTurn(ctx context.Context, c SessionConfig, res *IterationResult) e
 	}
 	res.TerminationReason = h.Snapshot().Outcome
 	switch res.TerminationReason {
-	case "completed", "end_turn", "max_tokens", "max_turn_requests":
+	case "completed", "end_turn", "max_tokens", "max_turn_requests", "refusal":
 		res.Delivery, res.ExitCode = "accepted", 0
 	case "rejected":
 		res.Delivery = "rejected"

@@ -1,0 +1,13 @@
+#!/usr/bin/env python3
+import json,sys,os
+for line in sys.stdin:
+ m=json.loads(line)
+ def reply(**data): print(json.dumps(dict(id=m["id"],result=data)),flush=True)
+ if m["method"]=="initialize": reply(userAgent="codex/0.178.0")
+ if m["method"] in ("thread/start","thread/resume"): reply(thread=dict(id="id1",modelProvider="tariboy"))
+ if m["method"]=="turn/start":
+  reply(turn=dict(id="t2"))
+  if not os.getenv("TARIBOY_ITERATION"):
+   print(json.dumps(dict(method="turn/completed",params=dict(threadId="id1",turn=dict(id="t2",status="completed")))),flush=True)
+ if m["method"]=="thread/items/list":
+  reply(data=[dict(turnId=t,item=dict(type="agentMessage",text=t)) for t in ["t1","t2"]])
