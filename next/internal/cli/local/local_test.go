@@ -214,3 +214,23 @@ func TestRestartConfigMismatch(t *testing.T) {
 		t.Fatal("changed proxy config matches")
 	}
 }
+
+func TestUpdateChecksBeforeShutdown(t *testing.T) {
+	fixture(t)
+	c, err := config.Load(nil)
+	check(t, err)
+	d := managedDaemon{settings: c}
+	d.last.PID = 1
+	log, err := config.OpenLog(c)
+	check(t, err)
+	check(t, log.Close())
+	check(t, os.Chmod(c.Log(), 0644))
+	if err := d.Stop(t.Context()); err == nil || !strings.Contains(err.Error(), "private regular log") {
+		t.Errorf("unsafe log: %v", err)
+	}
+	check(t, os.Chmod(c.Log(), 0600))
+	check(t, os.Remove(filepath.Join(os.Getenv("PATH"), "tariboy-mail")))
+	if err := d.Stop(t.Context()); err == nil || !strings.Contains(err.Error(), "tariboy-mail") {
+		t.Errorf("missing helper: %v", err)
+	}
+}

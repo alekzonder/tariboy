@@ -132,3 +132,22 @@ func TestParallelDefaults(t *testing.T) {
 		t.Fatal(c, err)
 	}
 }
+
+func TestFingerprintRelativeCredentials(t *testing.T) {
+	home := isolated(t)
+	for _, flag := range []string{"--token-file", "--proxy-openai-key-file", "--proxy-anthropic-key-file"} {
+		t.Chdir(home)
+		c, err := Load([]string{flag, "secret"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Chdir(t.TempDir())
+		other, err := Load([]string{flag, "secret"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.Fingerprint() == other.Fingerprint() {
+			t.Errorf("%s matched from different directories", flag)
+		}
+	}
+}

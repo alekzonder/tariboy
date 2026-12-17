@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strconv"
 
 	"github.com/alekzonder/tariboy/next/internal/config"
@@ -103,30 +104,34 @@ func (d *managedDaemon) Stop(ctx context.Context) error {
 	if d.last.PID == 0 {
 		return errors.New("no verified daemon to stop")
 	}
-	if err := d.validate(); err != nil {
-		return err
-	}
-	// The RPC carries the instance nonce from the last successful probe.
-	_, err := shutdown(ctx, d.settings, d.last)
-	return err
-}
-
-func (d *managedDaemon) validate() error {
-	current, err := config.Load(d.flags)
+	log, err := d.prepareRestart()
 	if err != nil {
 		return err
 	}
-	if current != d.settings {
-		return errors.New("launch settings changed during update")
+	if err := log.Close(); err != nil {
+		return err
 	}
-	return credentials(current)
+	// The RPC carries the instance nonce from the last successful probe.
+	_, err = shutdown(ctx, d.settings, d.last)
+	return err
+}
+
+func (d *managedDaemon) prepareRestart() (*os.File, error) {
+	current, err := config.Load(d.flags)
+	if err != nil {
+		return nil, err
+	}
+	if current != d.settings {
+		return nil, errors.New("launch settings changed during update")
+	}
+	if _, err := preflight(current); err != nil {
+		return nil, err
+	}
+	return config.OpenLog(current)
 }
 
 func (d *managedDaemon) Start(ctx context.Context, binary string) error {
-	if err := d.validate(); err != nil {
-		return err
-	}
-	log, err := config.OpenLog(d.settings)
+	log, err := d.prepareRestart()
 	if err != nil {
 		return err
 	}

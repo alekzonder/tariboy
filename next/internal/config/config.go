@@ -181,7 +181,24 @@ func (c *Config) resolve() error {
 	if c.Listen != "" && c.TokenFile == "" {
 		return errors.New("TCP requires --token-file")
 	}
-	return c.Proxy.validate()
+	if err := c.Proxy.validate(); err != nil {
+		return err
+	}
+	return c.resolveCredentials()
+}
+
+func (c *Config) resolveCredentials() error {
+	for _, path := range []*string{&c.TokenFile, &c.Proxy.OpenAIKeyFile, &c.Proxy.AnthropicKeyFile} {
+		if *path != "" && !filepath.IsAbs(*path) {
+			dir, err := os.Getwd()
+			if err != nil {
+				return err
+			}
+			// Preserve .. across symlinks just as opening the relative path would.
+			*path = dir + "/" + *path
+		}
+	}
+	return nil
 }
 
 func (p Proxy) validate() error {
