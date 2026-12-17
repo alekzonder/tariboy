@@ -89,10 +89,16 @@ func Run(ctx context.Context, args []string, in io.Reader, out, diagnostics io.W
 	return remote.Run(ctx, c, cmd, o.machine, o.watch, in, out, diagnostics)
 }
 
-var localPaths = []string{"version", "help", "completion bash", "daemon start", "daemon stop", "daemon status", "daemon restart", "daemon logs", "paths", "doctor", "config show", "config validate"}
+var localPaths = []string{"version", "help", "update", "rollback", "completion bash", "daemon start", "daemon stop", "daemon status", "daemon restart", "daemon logs", "paths", "doctor", "config show", "config validate"}
 
 func isLocal(cmd []string) bool {
-	return cmd[0] == "paths" || cmd[0] == "doctor" || cmd[0] == "config" || cmd[0] == "daemon" && (len(cmd) < 2 || cmd[1] != "usage")
+	switch cmd[0] {
+	case "update", "rollback", "_install", "paths", "doctor", "config":
+		return true
+	case "daemon":
+		return len(cmd) < 2 || cmd[1] != "usage"
+	}
+	return false
 }
 func help(path []string, w io.Writer) error {
 	if len(path) == 0 {
@@ -106,6 +112,10 @@ func help(path []string, w io.Writer) error {
 		return remote.Help(nil, w)
 	}
 	name := strings.Join(path, " ")
+	if name == "update" {
+		_, err := fmt.Fprintln(w, "tariboy update [latest|VERSION] [--cleanup [--keep N]]\nInstall a next server release. Keep 5 releases by default with --cleanup.")
+		return err
+	}
 	if name == "iteration" {
 		fmt.Fprintln(w, "  iteration attach ID  (Ctrl+] to detach)")
 	}

@@ -1,0 +1,73 @@
+# Linux server releases
+
+The next channel publishes four programs for x86_64 and aarch64. The
+root distribution and its latest release are independent. The next
+installer requires Bash, curl, Python 3 and a private writable home.
+For the initial release on a clean host, download the script as a file.
+
+```bash
+v=0.900.0
+url="https://github.com/alekzonder/tariboy/releases/download/next-v$v"
+curl -q -fsSL --proto '=https' "$url/install.sh" -o install.sh
+curl -q -fsSL --proto '=https' "$url/SHA256SUMS" -o SHA256SUMS
+grep '  install.sh$' SHA256SUMS | sha256sum --strict -c -
+bash install.sh "$v"
+export PATH="$HOME/.local/bin:$PATH"
+tariboy version
+tariboy daemon start
+tariboy daemon status
+tariboy --json module list
+```
+
+Check each command before continuing. Trust in the publisher and GitHub
+is required. Checksums in the same release detect damaged downloads.
+Installation creates four command links in ~/.local/bin through
+~/.local/lib/tariboy/current. It leaves the daemon stopped. The installer
+refuses previous installations and occupied command paths. A developer
+build installed with make install uses its own prefix.
+
+Before replacing a legacy installation, finish all agent work, stop its
+daemon, preserve the old programs, command links and data separately
+and start with fresh [state](architecture/state-model.mdx). Remove
+old TARIBOY_* overrides from the launch environment. Never synthesize
+a VERSION marker. No data migration is provided.
+
+## Update and rollback
+
+```bash
+tariboy update
+tariboy update 0.900.1
+tariboy update --cleanup --keep 5
+tariboy rollback
+```
+
+The version above illustrates selecting a published release. Plain update
+selects the highest numeric next prerelease. An explicit version avoids
+listing GitHub releases when rate limited. A running daemon restarts with
+the selected settings. An idle installation stays stopped. To update,
+use the same configuration flags and environment as the original launch.
+Stop other instances from this installation first. Updates serialize
+with CLI lifecycle commands. A compatible shim continues during a restart,
+although in-flight calls can fail.
+
+Rollback returns to the previous confirmed next installation. It requires a
+successful upgrade and preserves the database. Cleanup retains five recent
+activations by default and always protects the active and previous releases
+and programs in use. Data directories are outside cleanup.
+
+If interrupted, retry the same operation with the original settings.
+The installer uses next-install.json to recover the previous activation.
+If the first installation stopped while creating links, run the verified
+~/.local/lib/tariboy/current/tariboy update with the installed version.
+If recovery fails, preserve both release directories, inspect daemon status
+and logs and resolve the reported instance, path or configuration conflict.
+
+## Maintainers
+
+From next/ run `bash scripts/set-version.sh X.Y.Z`, check the diff and
+run `make full-check`. Merge after checks. Tag the verified main commit
+`next-vX.Y.Z` and push the tag. GitHub Actions builds native Linux
+archives, tests installation on both architectures and publishes a
+prerelease with release.json, install.sh and SHA256SUMS. Check all five
+assets and confirm the stable Latest has not changed. Retry a failed
+publication from the same artifacts. Published versions are immutable.

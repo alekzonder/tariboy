@@ -20,6 +20,13 @@ the command. Use JSON for array and object arguments.
 | module | preview, install, list, inspect, enable, disable, restart, logs, uninstall |
 | daemon usage | Query enabled proxy accounting |
 
+## Server releases
+
+Use [the installer](../releases.mdx) for Linux distributions. Local commands
+`tariboy update [latest|VERSION] [--cleanup [--keep N]]` and
+`tariboy rollback` operate on the next channel under your home directory.
+They preserve the previous running or stopped state.
+
 ## Discovery
 
 ```sh

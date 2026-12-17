@@ -24,7 +24,8 @@ type identity struct {
 }
 
 type status struct {
-	Status string `json:"status"`
+	Status     string `json:"status"`
+	configHash string
 	identity
 }
 
@@ -68,6 +69,10 @@ func control(ctx context.Context, c config.Config, args []string, command string
 	if err := ctx.Err(); err != nil {
 		return status{}, err
 	}
+	return launch(ctx, c, args, binary, log)
+}
+
+func launch(ctx context.Context, c config.Config, args []string, binary string, log *os.File) (status, error) {
 	cmd := exec.Command(binary, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Stdout, cmd.Stderr = log, log
@@ -153,12 +158,15 @@ func probe(ctx context.Context, c config.Config) (status, error) {
 		return status{}, fmt.Errorf("daemon identity inaccessible: %w", err)
 	}
 	defer f.Close()
-	var expected identity
+	var expected struct {
+		identity
+		Config string `json:"config_hash"`
+	}
 	data, err := io.ReadAll(io.LimitReader(f, 4097))
-	if err != nil || len(data) > 4096 || json.Unmarshal(data, &expected) != nil || expected != id || id.PID <= 0 || id.Instance == "" || id.Version == "" {
+	if err != nil || len(data) > 4096 || json.Unmarshal(data, &expected) != nil || expected.identity != id || id.PID <= 0 || id.Instance == "" || id.Version == "" {
 		return status{}, fmt.Errorf("daemon identity mismatch, check %s", c.PIDFile())
 	}
-	return status{"running", id}, nil
+	return status{Status: "running", identity: id, configHash: expected.Config}, nil
 }
 
 // A dead socket can survive a crash. Only a free storage lock confirms a stop.
