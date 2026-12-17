@@ -43,6 +43,7 @@ type candidate struct {
 	id, finished int64
 	sizes        [2]int64
 	owners       [3]string
+	skip         bool
 }
 
 func (s *Store) candidates(ctx context.Context) ([]candidate, error) {
@@ -77,20 +78,23 @@ func (s *Store) Cleanup(ctx context.Context, dryRun bool, olderThan time.Duratio
 		return result, err
 	}
 	var total int64
+	var journalErr error
 	for i, c := range candidates {
 		if c.owners[0] == "" {
 			continue
 		}
 		sizes, err := s.measure(c.id, c.owners)
 		if err != nil {
-			return result, err
+			journalErr = errJournal
+			candidates[i].skip = true
+			continue
 		}
 		candidates[i].sizes = sizes
 		total += sizes[0] + sizes[1]
 	}
 	now := time.Now()
 	for _, c := range candidates {
-		if c.finished == 0 {
+		if c.skip || c.finished == 0 {
 			continue
 		}
 		if err := ctx.Err(); err != nil {
@@ -104,6 +108,10 @@ func (s *Store) Cleanup(ctx context.Context, dryRun bool, olderThan time.Duratio
 		size := c.sizes[0] + c.sizes[1]
 		if !dryRun {
 			if err := s.remove(ctx, c, expire); err != nil {
+				if errors.Is(err, errJournal) {
+					journalErr = errJournal
+					continue
+				}
 				return result, err
 			}
 		}
@@ -117,7 +125,7 @@ func (s *Store) Cleanup(ctx context.Context, dryRun bool, olderThan time.Duratio
 		}
 	}
 	result.OverLimit = total > s.policy.MaxBytes
-	return result, nil
+	return result, journalErr
 }
 
 func (s *Store) remove(ctx context.Context, c candidate, expire bool) error {
