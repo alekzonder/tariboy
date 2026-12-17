@@ -97,18 +97,11 @@ func bind[P, R any](a *API, method, summary, args, watch string, fn func(context
 	}
 	return rpckit.RegisterValidated(a.Registry, method, validate, func(ctx context.Context, p P) (R, error) {
 		result, err := fn(ctx, p)
-		if err != nil {
-			code := "request_failed"
-			if findings := diagnostickit.Public(err); len(findings) > 0 {
-				code = findings[0].Code
-			}
-			a.logger.ErrorContext(ctx, "Command failed", "component", "rpc", "code", code)
-		}
-		return result, publicError(ctx, method, err)
+		return result, a.publicError(ctx, method, err)
 	})
 }
 
-func publicError(ctx context.Context, method string, err error) error {
+func (a *API) publicError(ctx context.Context, method string, err error) error {
 	if err == nil {
 		return nil
 	}
@@ -119,6 +112,7 @@ func publicError(ctx context.Context, method string, err error) error {
 	if len(findings) == 0 {
 		findings = []diagnostickit.Diagnostic{fallback(method, err)}
 	}
+	a.logger.ErrorContext(ctx, method+": "+findings[0].Message, "component", "rpc", "code", findings[0].Code)
 	id, _ := logkit.IDs(ctx)
 	data, _ := json.Marshal(map[string]any{"error": findings[0], "diagnostics": findings[1:], "request_id": id})
 	return &rpckit.Error{Code: -32000, Message: findings[0].Message, Data: data}
@@ -167,7 +161,7 @@ func (a *API) discover(ctx context.Context, r *core.Runtime) (Catalog, error) {
 	}
 	modules, err := r.Modules.List(ctx)
 	if err != nil {
-		return Catalog{}, publicError(ctx, "core.module.list", err)
+		return Catalog{}, a.publicError(ctx, "core.module.list", err)
 	}
 	for _, info := range modules {
 		if !info.Running {

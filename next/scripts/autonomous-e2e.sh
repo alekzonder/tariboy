@@ -116,6 +116,17 @@ def launch(daemon):
     assert call("daemon", "status")["pid"] == daemon.pid
     assert call("module", "list") == []
     assert not (base / "aiproxy").exists()
+    missing = run("image", "build", ".", "--name", "sample", check=False)
+    assert missing.returncode == 1 and b"Tariboyfile.yaml" in missing.stderr, missing
+    assert b"Usage:" not in missing.stderr
+    invalid = root / "invalid"
+    invalid.mkdir(exist_ok=True)
+    (invalid / "Tariboyfile.yaml").write_text("schema_version: 2\nprompts:\n  - file: ./private-123.md\n")
+    bad = run("--json", "image", "build", invalid, "-n", "sample", check=False)
+    assert bad.returncode == 1 and not bad.stdout and b"private-123" not in bad.stderr, bad
+    diagnostic = json.loads(bad.stderr)
+    assert diagnostic["error"]["code"] == "image.prompt_not_found", diagnostic
+    assert diagnostic["error"]["field"] == "prompts[0].file" and diagnostic["request_id"], diagnostic
     call("image", "build", root / "image", "--name", "sample")
     with stream("--json", "--watch", "agent", "list") as watch:
         assert json.loads(line(watch)) == []

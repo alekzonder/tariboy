@@ -30,10 +30,11 @@ type Client interface {
 }
 
 type Handshake struct {
-	Name     string
-	Version  string
-	Protocol int
-	Token    string `json:"-"`
+	Operations bool
+	Name       string
+	Version    string
+	Protocol   int
+	Token      string `json:"-"`
 }
 
 func HandshakeFromRequest(r *http.Request) Handshake {
@@ -46,7 +47,7 @@ func HandshakeFromRequest(r *http.Request) Handshake {
 	if err != nil {
 		return Handshake{}
 	}
-	return Handshake{Name: h.Get("X-Module-Name"), Version: h.Get("X-Module-Version"), Protocol: protocol, Token: token}
+	return Handshake{Operations: h.Get("X-Module-Operations") == "1", Name: h.Get("X-Module-Name"), Version: h.Get("X-Module-Version"), Protocol: protocol, Token: token}
 }
 
 // Validate authenticates an upgrade against a validated manifest and this launch's token.
@@ -54,6 +55,11 @@ func (h Handshake) Validate(m Manifest, token string) error {
 	if token == "" || subtle.ConstantTimeCompare([]byte(h.Token), []byte(token)) != 1 ||
 		h.Name != m.Name || h.Version != m.Version || h.Protocol != Protocol || m.Protocol != Protocol {
 		return errors.New("module handshake rejected")
+	}
+	for _, binding := range m.Commands {
+		if binding.Operation != nil && !h.Operations {
+			return errors.New("module does not support operations")
+		}
 	}
 	return nil
 }
@@ -69,6 +75,11 @@ func Serve(ctx context.Context, name, version string, registry *rpckit.Registry)
 	headers.Set("X-Module-Name", name)
 	headers.Set("X-Module-Version", version)
 	headers.Set("X-Module-Protocol", strconv.Itoa(Protocol))
+	for _, method := range registry.Methods() {
+		if method.Name == OperationMethod {
+			headers.Set("X-Module-Operations", "1")
+		}
+	}
 	peer, err := rpckit.Dial(ctx, "ws://local/", rpckit.UnixClient(socket), headers, registry)
 	if err != nil {
 		return err
