@@ -27,7 +27,7 @@ import (
 	modproto "github.com/alekzonder/tariboy/sdk/protocol"
 )
 
-var portableCapabilityName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+var portableCapabilityName = regexp.MustCompile(`^(?:[a-z0-9][a-z0-9_-]*|[a-z][a-z0-9_-]{0,62}\.[a-z][a-z0-9_-]{0,62})$`)
 
 const MaxPortableImageCompressed = modproto.MaxImageArtifactBytes
 

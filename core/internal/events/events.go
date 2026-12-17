@@ -192,3 +192,9 @@ func (b *Bus) Close() {
 	}
 	b.subscribers = nil
 }
+
+// Forget drops a consumer cursor when the operator purges its data.
+func (b *Bus) Forget(ctx context.Context, tx *sql.Tx, consumer string) error {
+	_, err := tx.ExecContext(ctx, "DELETE FROM event_cursors WHERE consumer=?", consumer)
+	return err
+}

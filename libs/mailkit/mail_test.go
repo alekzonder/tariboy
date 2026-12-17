@@ -222,3 +222,42 @@ func TestWriteBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRetire(t *testing.T) {
+	s := setup(t)
+	ctx := t.Context()
+	const address = "module:sample"
+	p := SendParams{Text: "before", To: []string{"agent:a"}, Key: "event"}
+	first, err := s.Send(ctx, nil, address, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Send(ctx, nil, "agent:a", SendParams{Text: "private", To: []string{address}}); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if err := s.Retire(ctx, tx, address); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	for _, sent := range []bool{false, true} {
+		if old, err := s.List(ctx, nil, address, ListParams{Sent: sent}); err != nil || len(old) != 0 {
+			t.Fatal(old, err)
+		}
+	}
+	if _, err := s.Reply(ctx, nil, "agent:a", ReplyParams{ID: first[0].ID, Text: "secret"}); !errors.Is(err, ErrClosed) {
+		t.Fatal(err)
+	}
+	if kept, err := s.List(ctx, nil, "agent:a", ListParams{}); err != nil || len(kept) != 1 || kept[0].Text != "before" {
+		t.Fatal(kept, err)
+	}
+	if fresh, err := s.Send(ctx, nil, address, p); err != nil || fresh[0].Duplicate {
+		t.Fatal(fresh, err)
+	}
+}

@@ -181,3 +181,15 @@ func TestIndependentPayloads(t *testing.T) {
 		<-done
 	}
 }
+
+func TestForgetIsScoped(t *testing.T) {
+	s, b := setup(t, t.TempDir(), 10)
+	replay(t, b, "a", 0)
+	replay(t, b, "b", 0)
+	appendEvents(t, s, b, 1)
+	if err := s.Update(t.Context(), func(tx *sql.Tx) error { return b.Forget(t.Context(), tx, "a") }); err != nil {
+		t.Fatal(err)
+	}
+	replay(t, b, "a", 0)
+	replay(t, b, "b", 1)
+}
