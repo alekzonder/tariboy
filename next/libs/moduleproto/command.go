@@ -35,6 +35,9 @@ func (b Binding) validateCommand(owner string, tool bool) error {
 	if c.Model != "operation" || o == nil || len(o.Stages) == 0 || len(o.Stages) > 32 || o.Result == nil || len(o.Result) > 32 {
 		return errors.New("invalid operation description")
 	}
+	return o.validate()
+}
+func (o *OperationSchema) validate() error {
 	for name, label := range o.Stages {
 		if !identifier.MatchString(name) || strings.TrimSpace(label) == "" || len(label) > 128 || strings.IndexFunc(label, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
 			return errors.New("invalid operation stage")
