@@ -136,7 +136,7 @@ fetch
 
 
 with tempfile.TemporaryDirectory(dir="/tmp", prefix="tb-d-") as work:
-    subprocess.run(["go", "build", "-C", "next", "-o", work + "/",
+    subprocess.run(["go", "build", "-o", work + "/",
                     "./cmd/tariboyd", "./cmd/tariboy-mail", "./cmd/tariboy-shim"], check=True)
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Provider) as provider:
         threading.Thread(target=provider.serve_forever, daemon=True).start()

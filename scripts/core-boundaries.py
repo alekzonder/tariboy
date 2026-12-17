@@ -15,7 +15,8 @@ ALLOWED = {
     "libs/moduleproto": ("libs/rpckit",),
     "libs/mailkit": ("libs/rpckit",),
     "libs/aiproxy": (),
-    "next": (*LIBS, "core", "libs/aiproxy"),
+    "cmd": ("internal", *LIBS, "core", "libs/aiproxy"),
+    "internal": (*LIBS, "core", "libs/aiproxy"),
     ECHO: ("libs/moduleproto", "libs/rpckit"),
 }
 
@@ -73,14 +74,14 @@ def check_contracts(root):
 
 if __name__ == "__main__":
     os.environ["GOWORK"] = "off"
-    for parent in ("core", "libs", "next", ECHO):
+    for parent in ("core", "libs", "cmd", "internal", ECHO):
         for mod in Path(parent).rglob("go.mod"):
             if str(mod.parent) not in ALLOWED:
                 sys.exit(f"unlisted module {mod.parent}")
     for root, deps in ALLOWED.items():
         if not Path(root).is_dir():
             continue
-        if root != "next" and not Path(root, "go.mod").is_file():
+        if root not in ("cmd", "internal") and not Path(root, "go.mod").is_file():
             sys.exit(f"{root}: missing go.mod")
         check_imports(root, (root, *deps))
         if root != ECHO:

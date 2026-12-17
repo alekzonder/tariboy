@@ -6,8 +6,7 @@ tmp=$(mktemp -d /tmp/tb-e2e.XXXXXXXX)
 trap 'rm -rf "$tmp"' EXIT
 export GOWORK=off
 mkdir "$tmp/bin"
-make -n build-next | grep -F "/bin/next/" >/dev/null
-make build-next BINDIR="$tmp/bin"
+make build-core BINDIR="$tmp/bin"
 python3 -I - "$tmp/bin" <<'PY'
 import os
 from pathlib import Path

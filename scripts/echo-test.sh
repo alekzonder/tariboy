@@ -24,7 +24,7 @@ reject "echo'; touch $tmp/injected; #"
 make BINDIR="$tmp/bin" build-module echo
 test -x "$tmp/bin/modules/echo/echo"
 cmp examples/modules/echo/module.json "$tmp/bin/modules/echo/module.json"
-go build -C next -o "$tmp/bin/" ./cmd/tariboy-shim ./cmd/tariboy-mail
+go build -o "$tmp/bin/" ./cmd/tariboy-shim ./cmd/tariboy-mail
 
 cd "$tmp"
 cp -R "$root/scripts/testdata/echo-host/." .
