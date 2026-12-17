@@ -433,6 +433,8 @@ func TestDaemonStoreProtectsPinnedImages(t *testing.T) {
 	}
 	if err := s.Remove(Ref{"demo", "latest"}); err == nil {
 		t.Fatal("removed daemon tag")
+	} else if strings.Contains(err.Error(), "tariboy image rm") {
+		t.Fatalf("suggested unavailable command: %v", err)
 	}
 	if _, err := os.Stat(s.refPath("demo", first.Manifest.Digest)); err != nil {
 		t.Fatal(err)

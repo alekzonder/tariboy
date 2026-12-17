@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/core"
-	"github.com/alekzonder/tariboy/libs/imagekit/imgstore"
 	"github.com/alekzonder/tariboy/libs/mailkit"
 )
 
@@ -137,8 +136,8 @@ func TestUpdateUsesPinnedCapabilitiesAfterTagRemoval(t *testing.T) {
 	if _, err := r.Agents.Create(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
-	store := imgstore.Store{Dir: filepath.Join(base, "images"), Shared: true}
-	if err := store.Remove(imgstore.Ref{Name: "test", Tag: "latest"}); err != nil {
+	// Simulate external tag loss. Shared stores refuse to remove daemon tags.
+	if err := os.Remove(filepath.Join(base, "images", "test", "tags", "latest")); err != nil {
 		t.Fatal(err)
 	}
 	cfg.Capabilities = nil
