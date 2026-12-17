@@ -46,7 +46,7 @@ endif
 export TARIBOY_VITEST_MAX_WORKERS ?= $(CHECK_JOBS)
 endif
 
-.PHONY: build build-core install uninstall setup check module-names-check backend-check frontend-check designer-check check-output-contract-fixture full-check test smoke-contract-test smoke-image-skills-contract fmt fmt-check vet staticcheck gocyclo gocyclo-report gocognit gocognit-report sdk-check sdk-fmt-check sdk-vet sdk-staticcheck sdk-complexity sdk-test imagekit-check imagekit-fmt-check imagekit-vet imagekit-staticcheck imagekit-complexity imagekit-test tbox-check tbox-fmt-check tbox-vet tbox-staticcheck tbox-complexity tbox-test e2e workflow-e2e iteration-timeout-e2e group-request-deadline-e2e compose-e2e tariboy-tasks-e2e core-only-e2e smoke full-smoke ui ui-dev ui-fmt-check ui-complexity-report store-ui docs clean up start down attach a desktop desktop-mac desktop-android desktop-binaries server-archives desktop-version-check desktop-lock-check desktop-rust-check desktop-platform-check desktop-tools-check desktop-preflight desktop-smoke desktop-e2e-tools-check desktop-e2e-build desktop-e2e server-install
+.PHONY: build build-core install uninstall setup check module-names-check autonomous-check backend-check frontend-check designer-check check-output-contract-fixture full-check test smoke-contract-test smoke-image-skills-contract fmt fmt-check vet staticcheck gocyclo gocyclo-report gocognit gocognit-report sdk-check sdk-fmt-check sdk-vet sdk-staticcheck sdk-complexity sdk-test imagekit-check imagekit-fmt-check imagekit-vet imagekit-staticcheck imagekit-complexity imagekit-test tbox-check tbox-fmt-check tbox-vet tbox-staticcheck tbox-complexity tbox-test e2e workflow-e2e iteration-timeout-e2e group-request-deadline-e2e compose-e2e tariboy-tasks-e2e core-only-e2e smoke full-smoke ui ui-dev ui-fmt-check ui-complexity-report store-ui docs clean up start down attach a desktop desktop-mac desktop-android desktop-binaries server-archives desktop-version-check desktop-lock-check desktop-rust-check desktop-platform-check desktop-tools-check desktop-preflight desktop-smoke desktop-e2e-tools-check desktop-e2e-build desktop-e2e server-install
 
 build:
 	$(GO) build -trimpath -o $(BINDIR)/tariboyd ./cmd/tariboyd
@@ -806,6 +806,19 @@ summarize() { \
 }
 endef
 
+autonomous-check:
+	python3 scripts/test-core-boundaries.py
+	python3 scripts/core-boundaries.py
+	@set -e; export GOWORK=off; \
+	for module in core libs/* next examples/modules/echo; do \
+		[ -d "$$module" ] || continue; \
+		(cd "$$module"; \
+			drift=$$("$$($(GO) env GOROOT)/bin/gofmt" -l .); \
+			if [ -n "$$drift" ]; then echo "$$module: gofmt needed: $$drift"; exit 1; fi; \
+			$(GO) vet ./...; \
+			$(GO) test ./...); \
+	done
+
 module-names-check:
 	python3 scripts/module_names_test.py
 	python3 scripts/module_names.py --final
@@ -824,6 +837,7 @@ backend-check:
 	run_step "gocognit"     '$(SUBMAKE) gocognit'; \
 	run_step "test"         '$(SUBMAKE) test'; \
 	run_step "module-names-check" '$(SUBMAKE) module-names-check'; \
+	run_step "autonomous-check" '$(SUBMAKE) autonomous-check'; \
 	run_step "sdk-check"    '$(SUBMAKE) sdk-check'; \
 	run_step "sdk-consumer" 'bash scripts/sdk-consumer-test.sh'; \
 	run_step "imagekit-check" '$(SUBMAKE) imagekit-check'; \
