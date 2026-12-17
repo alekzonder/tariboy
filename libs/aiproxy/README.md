@@ -1,0 +1,36 @@
+# aiproxy
+
+An application enables proxying by calling `Open` with an absolute, private
+state directory (created with mode 0700 if absent). The application must
+own the directory exclusively. By default the proxy binds an ephemeral
+IPv4 loopback port and reuses it on restart. Set `Listen` to a numeric
+loopback address and port to override it. Active leases prevent moving
+the listener. Supply `Config.Active` to check retained agent and iteration
+pairs before accepting traffic. A lookup error aborts startup.
+
+Pass `Prepare` results to the iteration only. They contain a bearer secret
+in the URL and placeholder API keys. Treat URLs as credentials. `Finished`
+revokes a lease for subsequent requests. `Close` cancels outstanding requests
+and preserves leases for active iterations. The private SQLite database
+holds those leases, the listener address and cumulative counters. It stores
+no prompts, responses or provider credentials.
+
+Provide keys in `OpenAIKey` and `AnthropicKey` for the providers in use.
+Optional HTTPS provider roots accept a trailing `/v1`. Plain HTTP is allowed
+only on numeric loopback. Defaults use api.openai.com and api.anthropic.com.
+The proxy forwards POSTs for OpenAI Responses, Responses compact, Chat
+Completions and Anthropic Messages and token counting. A lease grants
+access to all configured endpoints. Provider failures return generic
+errors. Requests, JSON responses and individual stream lines are limited
+to 16 MiB each. Up to 16 simultaneous upstream calls can run for up to
+15 minutes each.
+
+`Usage` totals accepted provider responses across matching iterations.
+Empty filters match all. Prices are USD per million input and output tokens,
+rounded to the nearest billionth of a dollar per request. Zero rates
+record no spend. Agent and iteration budgets are cumulative USD limits.
+Zero disables each limit. With limits enabled, concurrent calls for the
+same agent receive 429. Once a limit is reached subsequent requests also
+receive 429. A request can exceed the remaining budget. Accounting uses
+provider-reported counters, so an interrupted stream or a provider omitting
+usage can leave actual spend higher than recorded.

@@ -1,0 +1,250 @@
+// Package aiproxy provides an optional, loopback-only model gateway.
+package aiproxy
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"errors"
+	"io"
+	"log"
+	"math"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+type Config struct {
+	// Active checks retained leases before the listener starts.
+	Active func(agent, iteration string) (bool, error) `json:"-" yaml:"-"`
+
+	Listen                                                          string
+	OpenAIURL, AnthropicURL, OpenAIKey, AnthropicKey                string
+	InputPerMillion, OutputPerMillion, AgentBudget, IterationBudget float64
+}
+
+type Usage struct {
+	Requests     int64   `json:"requests"`
+	InputTokens  int64   `json:"input_tokens"`
+	OutputTokens int64   `json:"output_tokens"`
+	CostUSD      float64 `json:"cost_usd"`
+}
+
+type Proxy struct {
+	cfg     Config
+	db      *sql.DB
+	server  *http.Server
+	busy    sync.Map
+	slots   chan struct{}
+	stopped chan struct{}
+	failed  atomic.Bool
+	cancel  context.CancelFunc
+}
+
+func provider(raw, host string) (string, error) {
+	if raw == "" {
+		return "https://" + host + "/v1", nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery {
+		return "", errors.New("invalid provider URL")
+	}
+	if u.Scheme != "https" && !(u.Scheme == "http" && net.ParseIP(u.Hostname()).IsLoopback()) {
+		return "", errors.New("provider requires HTTPS or loopback")
+	}
+	return strings.TrimSuffix(strings.TrimRight(raw, "/"), "/v1") + "/v1", nil
+}
+
+func Open(base string, cfg Config) (*Proxy, error) {
+	if !filepath.IsAbs(base) {
+		return nil, errors.New("proxy requires absolute state directory")
+	}
+	for _, n := range []float64{cfg.InputPerMillion, cfg.OutputPerMillion, cfg.AgentBudget, cfg.IterationBudget} {
+		if n < 0 || math.IsNaN(n) || math.IsInf(n, 0) {
+			return nil, errors.New("invalid proxy rate or budget")
+		}
+	}
+	var err error
+	if cfg.OpenAIURL, err = provider(cfg.OpenAIURL, "api.openai.com"); err != nil {
+		return nil, err
+	}
+	if cfg.AnthropicURL, err = provider(cfg.AnthropicURL, "api.anthropic.com"); err != nil {
+		return nil, err
+	}
+	db, err := database(base)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Active != nil {
+		if err := reconcile(db, cfg.Active); err != nil {
+			db.Close()
+			return nil, err
+		}
+		cfg.Active = nil
+	}
+	ln, err := listen(db, cfg.Listen)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	p := &Proxy{db: db, cfg: cfg, cancel: cancel, slots: make(chan struct{}, 16), stopped: make(chan struct{})}
+	p.server = &http.Server{
+		Addr: ln.Addr().String(), Handler: http.HandlerFunc(p.serve),
+		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: time.Minute, IdleTimeout: time.Minute,
+		ErrorLog:    log.New(io.Discard, "", 0),
+		BaseContext: func(net.Listener) context.Context { return ctx },
+	}
+	go func() {
+		defer close(p.stopped)
+		p.server.Serve(ln)
+	}()
+	return p, nil
+}
+
+func database(base string) (*sql.DB, error) {
+	if err := os.MkdirAll(base, 0700); err != nil {
+		return nil, err
+	}
+	if info, err := os.Lstat(base); err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
+		return nil, errors.New("proxy needs a private directory")
+	}
+	path := filepath.Join(base, "proxy.db")
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
+	if err == nil {
+		err = f.Close()
+	}
+	if err != nil && !errors.Is(err, os.ErrExist) {
+		return nil, err
+	}
+	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+		return nil, errors.New("proxy needs a private database")
+	}
+	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: path}).String())
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	_, err = db.Exec(`
+ CREATE TABLE IF NOT EXISTS listener(id INTEGER PRIMARY KEY, addr TEXT);
+ CREATE TABLE IF NOT EXISTS leases(agent TEXT, iteration TEXT, token TEXT UNIQUE, PRIMARY KEY(agent, iteration));
+ CREATE TABLE IF NOT EXISTS usage(agent TEXT, iteration TEXT, requests INTEGER, input INTEGER, output INTEGER, nanos INTEGER, PRIMARY KEY(agent, iteration));`)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+func reconcile(db *sql.DB, active func(string, string) (bool, error)) error {
+	rows, err := db.Query("SELECT agent,iteration,rowid FROM leases")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var expired []int64
+	for rows.Next() {
+		var agent, iteration string
+		var id int64
+		if err := rows.Scan(&agent, &iteration, &id); err != nil {
+			return err
+		}
+		ok, err := active(agent, iteration)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			expired = append(expired, id)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, id := range expired {
+		if _, err := db.Exec("DELETE FROM leases WHERE rowid=?", id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func listen(db *sql.DB, addr string) (net.Listener, error) {
+	if addr == "" {
+		addr = "127.0.0.1:0"
+	}
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil || !net.ParseIP(host).IsLoopback() {
+		return nil, errors.New("proxy requires a loopback listener")
+	}
+	var saved string
+	var active bool
+	if err := db.QueryRow("SELECT COALESCE((SELECT addr FROM listener WHERE id=1),''), EXISTS(SELECT 1 FROM leases)").Scan(&saved, &active); err != nil {
+		return nil, err
+	}
+	if port == "0" && saved != "" {
+		if h, _, err := net.SplitHostPort(saved); err == nil && h == host {
+			addr = saved
+		}
+	}
+	if active && saved != addr {
+		return nil, errors.New("cannot move active proxy listener")
+	}
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := db.Exec("INSERT OR REPLACE INTO listener VALUES(1,?)", ln.Addr().String()); err != nil {
+		ln.Close()
+		return nil, err
+	}
+	return ln, nil
+}
+
+func (p *Proxy) Prepare(ctx context.Context, agent, iteration, harness string) (map[string]string, error) {
+	if agent == "" || iteration == "" {
+		return nil, errors.New("missing proxy attribution")
+	}
+	var token string
+	err := p.db.QueryRowContext(ctx, `INSERT INTO leases VALUES(?,?,?) ON CONFLICT(agent,iteration) DO UPDATE SET token=token RETURNING token`, agent, iteration, rand.Text()).Scan(&token)
+	if err != nil {
+		return nil, err
+	}
+	base := "http://" + p.server.Addr + "/" + token
+	return map[string]string{
+		"TARIBOY_PROXY_URL": base + "/v1",
+		"OPENAI_BASE_URL":   base + "/v1", "OPENAI_API_KEY": "sk-local",
+		"ANTHROPIC_BASE_URL": base, "ANTHROPIC_API_KEY": "sk-local",
+	}, nil
+}
+
+func (p *Proxy) Finished(agent, iteration string) {
+	if _, err := p.db.Exec("DELETE FROM leases WHERE agent=? AND iteration=?", agent, iteration); err != nil {
+		p.failed.Store(true)
+	}
+}
+
+func (p *Proxy) Usage(ctx context.Context, agent, iteration string) (Usage, error) {
+	var u Usage
+	err := p.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(requests),0),COALESCE(SUM(input),0),COALESCE(SUM(output),0),COALESCE(SUM(nanos),0)/1e9 FROM usage WHERE (?='' OR agent=?) AND (?='' OR iteration=?)`, agent, agent, iteration, iteration).Scan(&u.Requests, &u.InputTokens, &u.OutputTokens, &u.CostUSD)
+	return u, err
+}
+
+func (p *Proxy) Close() error {
+	p.cancel()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	err := p.server.Shutdown(ctx)
+	if err != nil {
+		p.server.Close()
+	}
+	<-p.stopped
+	return errors.Join(err, p.db.Close())
+}
