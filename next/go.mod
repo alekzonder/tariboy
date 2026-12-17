@@ -11,7 +11,7 @@ replace github.com/alekzonder/tariboy/next/libs/mailkit => ./libs/mailkit
 replace github.com/alekzonder/tariboy/next/libs/rpckit => ./libs/rpckit
 
 require (
-	github.com/alekzonder/tariboy/next/core v0.0.0-20261217110441-0d89944f265d
+	github.com/alekzonder/tariboy/next/core v0.0.0-20261217192525-e94e264fdbda
 	github.com/alekzonder/tariboy/next/libs/imagekit v0.0.0-20261217151711-25227060bf34
 	github.com/alekzonder/tariboy/next/libs/mailkit v0.0.0-20261217074837-e8effd3dd928
 	github.com/alekzonder/tariboy/next/libs/moduleproto v0.0.0-20261217110441-0d89944f265d
