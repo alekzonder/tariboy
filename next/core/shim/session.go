@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -126,7 +127,7 @@ type sessionServer struct {
 	listener net.Listener
 	mu       sync.Mutex
 	stopping bool
-	cancelID string
+	cancelID atomic.Value
 	log      sessionLog
 }
 
@@ -193,7 +194,7 @@ func (s *sessionServer) idle(ctx context.Context, d time.Duration) {
 			return
 		case <-timer.C:
 			if s.mu.TryLock() {
-				if s.h.Snapshot().RequestID == "" && s.log.expired(d) {
+				if st := s.h.Snapshot(); st.RequestID == "" && len(st.Permissions) == 0 && s.log.expired(st.Seq, d) {
 					s.stopping = true
 					s.listener.Close()
 				}
@@ -224,18 +225,10 @@ func (s *sessionServer) handle(c net.Conn) {
 }
 
 func (s *sessionServer) dispatch(q SessionRequest, r *SessionReply) error {
-	if !s.mu.TryLock() {
-		return harnesskit.ErrBusy
-	}
-	defer s.mu.Unlock()
-	if s.stopping {
-		return harnesskit.ErrBusy
-	}
 	h := s.h
-	st := h.Snapshot()
-	caps := h.Capabilities()
-	switch q.Method {
-	case "status", "watch":
+	if q.Method == "status" || q.Method == "watch" {
+		st := h.Snapshot()
+		caps := h.Capabilities()
 		r.Snapshot = st
 		r.SessionID, r.Resume, r.History = h.ID(), caps.Resume, caps.History
 		r.State = "ready"
@@ -244,11 +237,23 @@ func (s *sessionServer) dispatch(q SessionRequest, r *SessionReply) error {
 			if len(st.Permissions) > 0 {
 				r.State = "permission"
 			}
-			if st.RequestID == s.cancelID {
+			if st.RequestID == s.cancelID.Load() {
 				r.State = "cancelling"
 			}
 		}
 		s.log.read(q, r)
+		return nil
+	}
+	if !s.mu.TryLock() {
+		return harnesskit.ErrBusy
+	}
+	defer s.mu.Unlock()
+	if s.stopping {
+		return harnesskit.ErrBusy
+	}
+	st := h.Snapshot()
+	caps := h.Capabilities()
+	switch q.Method {
 	case "send":
 		defer s.log.touch()
 		if st.RequestID != "" {
@@ -261,7 +266,7 @@ func (s *sessionServer) dispatch(q SessionRequest, r *SessionReply) error {
 		if err := h.Cancel(); err != nil {
 			return err
 		}
-		s.cancelID = st.RequestID
+		s.cancelID.Store(st.RequestID)
 	case "history":
 		var err error
 		r.Events, err = h.History(context.Background())

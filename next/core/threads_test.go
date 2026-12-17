@@ -1,0 +1,203 @@
+package core_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/alekzonder/tariboy/next/core"
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
+)
+
+func TestThreadLifecycle(t *testing.T) {
+	ctx := t.Context()
+	o := iterationOptions(t, "exit 1")
+	bin, _ := filepath.Abs("internal/testdata")
+	o.Environment = append(o.Environment, "PATH="+bin+":/bin:/usr/bin")
+	runs := make(chan string, 10)
+	release := make(chan struct{})
+	o.PrepareThread = func(ctx context.Context, id, run, harness string) (string, error) {
+		runs <- run
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+		return "http://127.0.0.1:1/secret/v1", nil
+	}
+	r := runtimeForIteration(t, o)
+	cwd := t.TempDir()
+	config := core.ThreadConfig{CWD: cwd, Harness: "opencode", Model: "fake"}
+	a, err := r.Threads.Create(ctx, config)
+	if err != nil || a.Status != "new" || len(runs) != 0 {
+		t.Fatal(a, err)
+	}
+	id := a.ID
+	if list, err := r.Threads.List(ctx, cwd); err != nil || len(list) != 1 {
+		t.Fatal(list, err)
+	}
+	if list, err := r.Threads.List(ctx, o.BaseDir); err != nil || len(list) != 0 {
+		t.Fatal(list, err)
+	}
+	result := make(chan error, 1)
+	go func() { result <- r.Threads.Send(ctx, id, "private input") }()
+	var first string
+	select {
+	case first = <-runs:
+	case err := <-result:
+		t.Fatal(err)
+	case <-time.After(time.Second):
+		t.Fatal("launch timeout")
+	}
+	busy := r.Threads.Send(ctx, id, "busy")
+	close(release)
+	if !errors.Is(busy, harnesskit.ErrBusy) {
+		t.Fatal(busy)
+	}
+	if err := <-result; err != nil {
+		t.Fatal(err)
+	}
+	wait := func(status string) core.Thread {
+		t.Helper()
+		var got core.Thread
+		var err error
+		for until := time.Now().Add(4 * time.Second); time.Now().Before(until); time.Sleep(time.Millisecond * 10) {
+			got, err = r.Threads.Get(ctx, id)
+			if err == nil && got.Status == status {
+				return got
+			}
+		}
+		t.Fatal(status, got, err)
+		return got
+	}
+	p := wait("permission")
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r = runtimeForIteration(t, o)
+	if active, err := r.Threads.Active(ctx, id, first); err != nil || !active {
+		t.Fatal(err, active)
+	}
+	q := wait("permission")
+	if q.RunID != first || len(runs) != 0 || q.Permissions[0].PermissionID != p.Permissions[0].PermissionID {
+		t.Fatal(q)
+	}
+	for _, err := range []error{r.Threads.Send(ctx, id, "busy"), r.Threads.Unload(ctx, id), r.Threads.Remove(ctx, id)} {
+		if !errors.Is(err, harnesskit.ErrBusy) {
+			t.Fatal(err)
+		}
+	}
+	if err := r.Threads.Cancel(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	wait("ready")
+	if err := r.Threads.Unload(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	wait("unloaded")
+	h, err := r.Threads.History(ctx, id)
+	if err != nil || len(h) != 1 || h[0].Text != "history" {
+		t.Fatal(h, err)
+	}
+	if err := r.Threads.Unload(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cwd, "lost"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Threads.Send(ctx, id, "never"); !errors.Is(err, harnesskit.ErrSessionLost) {
+		t.Fatal(err)
+	}
+	if got := wait("lost"); got.SessionID != "native" {
+		t.Fatal(got)
+	}
+	if err := r.Threads.Remove(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cwd, "volatile"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	a, err = r.Threads.Create(ctx, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id = a.ID
+	if err := r.Threads.Send(ctx, id, "private"); err != nil {
+		t.Fatal(err)
+	}
+	wait("permission")
+	if err := r.Threads.Cancel(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	wait("ready")
+	if err := r.Threads.Unload(ctx, id); !errors.Is(err, harnesskit.ErrUnsupported) {
+		t.Fatal(err)
+	}
+	if err := r.Threads.Remove(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestThreadIdleAndPrivacy(t *testing.T) {
+	ctx := t.Context()
+	o := iterationOptions(t, "exit 1")
+	bin, _ := filepath.Abs("internal/testdata")
+	o.Environment = append(o.Environment, "PATH="+bin+":/bin:/usr/bin")
+	o.ThreadIdleTimeout = 250 * time.Millisecond
+	closed := make(chan string, 1)
+	o.FinishedThread = func(id, run string) { closed <- run }
+	var records bytes.Buffer
+	o.Logger = slog.New(slog.NewTextHandler(&records, nil))
+	r := runtimeForIteration(t, o)
+	events, unsubscribe := r.Events.Subscribe()
+	defer unsubscribe()
+	config := core.ThreadConfig{CWD: t.TempDir(), Harness: "opencode"}
+	a, err := r.Threads.Create(ctx, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.Title = "private-title"
+	if _, err = r.Threads.Update(ctx, a.ID, config); err != nil {
+		t.Fatal(err)
+	}
+	if err = r.Threads.Send(ctx, a.ID, "private-prompt"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2 * o.ThreadIdleTimeout)
+	batch, err := r.Threads.Watch(ctx, a.ID, "", 0)
+	if err != nil || len(batch.Events) != 2 || batch.Gap {
+		t.Fatal(batch, err)
+	}
+	if err = r.Threads.Respond(ctx, a.ID, batch.Events[1].PermissionID, "deny"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case run := <-closed:
+		if run != batch.RunID {
+			t.Fatal("wrong run")
+		}
+	case <-time.After(4 * time.Second):
+		t.Fatal("idle shim not released")
+	}
+	end, err := r.Threads.Watch(ctx, a.ID, batch.RunID, batch.Seq)
+	if err != nil || !end.Gap || end.RunID != "" {
+		t.Fatal(end, err)
+	}
+	unsubscribe()
+	for e := range events {
+		records.Write(e.Data)
+	}
+	if strings.Contains(records.String(), "private-") {
+		t.Fatal("conversation metadata in shared output")
+	}
+	raw, err := os.ReadFile(filepath.Join(o.BaseDir, "core.db"))
+	if err != nil || bytes.Contains(raw, []byte("private-prompt")) || bytes.Contains(raw, []byte(batch.Events[1].PermissionID)) {
+		t.Fatal("unexpected durable session data", err)
+	}
+}

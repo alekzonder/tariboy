@@ -210,3 +210,18 @@ func TestOperationRetention(t *testing.T) {
 		}
 	}
 }
+
+func TestThreadIdleTimeout(t *testing.T) {
+	home := isolated(t)
+	path := filepath.Join(home, "config.yaml")
+	if err := os.WriteFile(path, []byte("thread_idle_timeout: 5m\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load([]string{"--config", path})
+	if err != nil || c.ThreadIdleTimeout != 5*time.Minute {
+		t.Fatal(c, err)
+	}
+	if _, err := Load([]string{"--thread-idle-timeout=-1m"}); err == nil {
+		t.Fatal("negative timeout accepted")
+	}
+}

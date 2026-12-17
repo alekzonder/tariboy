@@ -18,7 +18,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && (os.Args[1] == "--iteration-dir" || os.Args[1] == shim.TmuxSupervisorMode) {
+	if len(os.Args) > 1 && (os.Args[1] == "session" || os.Args[1] == "--iteration-dir" || os.Args[1] == shim.TmuxSupervisorMode) {
 		if err := shim.Main(os.Args[1:]); err != nil {
 			panic(err)
 		}

@@ -70,3 +70,11 @@ compressed into a sibling `.gz` archive. Inspect these files locally if
 a single call exceeds the 1 MiB RPC limit. Check warnings for incomplete
 audit data. Reindexing rebuilds the request index from retained records
 without changing usage totals or replaying requests.
+
+Thread runs use the global proxy setting and require a verified harness
+route. Configure the Anthropic key for Claude and the OpenAI key for Codex
+or OpenCode. OpenCode also needs an explicit model. Each run gets a fresh
+lease while usage accumulates against the stable thread ID. Agent budgets
+do not apply to threads. Unload idle threads before changing proxy mode.
+After restart the daemon checks each lease against the recorded run and
+process activity. It releases access when the run finishes.

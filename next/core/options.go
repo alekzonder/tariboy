@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/alekzonder/tariboy/next/core/internal/execution"
 	"github.com/alekzonder/tariboy/next/libs/operationkit"
@@ -24,6 +25,9 @@ type Options struct {
 	EventRetention      int
 	OperationPolicy     operationkit.Policy
 	Logger              *slog.Logger
+	ThreadIdleTimeout   time.Duration
+	PrepareThread       func(ctx context.Context, id, run, harness string) (string, error)
+	FinishedThread      func(id, run string)
 	// Prepare supplies host-managed variables, for example proxy credentials.
 	Prepare func(context.Context, Agent, string) (map[string]string, error)
 	// Finished releases resources for a completed iteration, including after recovery.
@@ -31,6 +35,12 @@ type Options struct {
 }
 
 func (o *Options) resolve() error {
+	if o.ThreadIdleTimeout < 0 {
+		return errors.New("negative thread idle timeout")
+	}
+	if o.ThreadIdleTimeout == 0 {
+		o.ThreadIdleTimeout = 15 * time.Minute
+	}
 	if !filepath.IsAbs(o.BaseDir) || !filepath.IsAbs(o.RuntimeDir) {
 		return errors.New("absolute base and runtime directories required")
 	}

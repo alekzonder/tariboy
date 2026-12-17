@@ -45,12 +45,21 @@ func Run(parent context.Context, c config.Config) (result error) {
 	// Install the handler after core.Open acquires exclusive ownership and before Start.
 	logger := slog.New(slog.DiscardHandler)
 	opts := core.Options{OperationPolicy: policy, BaseDir: c.BaseDir, RuntimeDir: c.RuntimeDir, ShimBin: shim, MailBin: mail, Logger: logger}
+	opts.ThreadIdleTimeout = c.ThreadIdleTimeout
 	var proxy *aiproxy.Proxy
 	if c.Proxy.Enabled {
 		opts.Prepare = func(ctx context.Context, a core.Agent, id string) (map[string]string, error) {
 			return proxy.Prepare(ctx, a.Name, id, a.Harness)
 		}
 		opts.Finished = func(agent, id string) { proxy.Finished(agent, id) }
+		opts.PrepareThread = func(ctx context.Context, id, run, harness string) (string, error) {
+			if harness == "claude" && c.Proxy.AnthropicKeyFile == "" || harness != "claude" && c.Proxy.OpenAIKeyFile == "" {
+				return "", errors.New("missing provider key")
+			}
+			env, err := proxy.PrepareOwner(ctx, aiproxy.Owner{Thread: id}, run)
+			return env["TARIBOY_PROXY_URL"], err
+		}
+		opts.FinishedThread = func(id, run string) { proxy.FinishOwner(aiproxy.Owner{Thread: id}, run) }
 	}
 	r, err := core.Open(opts)
 	if err != nil {
@@ -105,6 +114,7 @@ func openProxy(ctx context.Context, c config.Config, r *core.Runtime) (*aiproxy.
 		}
 		*item.key = key
 	}
+	opts.ActiveThread = func(id, run string) (bool, error) { return r.Threads.Active(ctx, id, run) }
 	opts.Active = func(agent, id string) (bool, error) {
 		it, err := r.Iterations.Get(ctx, id)
 		if errors.Is(err, sql.ErrNoRows) {
