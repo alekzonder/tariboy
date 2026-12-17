@@ -1,0 +1,630 @@
+{
+  "name": "groups",
+  "version": "",
+  "protocol_version": 2,
+  "exec": "tariboy-module-groups",
+  "description": "Group membership and shared directories",
+  "requires": {
+    "core": "",
+    "modules": {}
+  },
+  "permissions": [
+    "agents.read"
+  ],
+  "capabilities": [],
+  "mail": {
+    "senders": []
+  },
+  "api": {
+    "commands": [],
+    "groups": [],
+    "raw_routes": [],
+    "agent_routes": [],
+    "service_routes": [
+      {
+        "name": "groups.assign",
+        "summary": "Assign a member",
+        "request_schema": {
+          "$ref": "#/components/schemas/Membership"
+        },
+        "result_schema": {
+          "$ref": "#/components/schemas/Snapshot"
+        },
+        "schemas": {
+          "Group": {
+            "additionalProperties": false,
+            "properties": {
+              "lead": {
+                "type": "string"
+              },
+              "members": {
+                "items": {
+                  "$ref": "#/components/schemas/Member"
+                },
+                "type": "array"
+              },
+              "name": {
+                "type": "string"
+              },
+              "shared_dir": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "lead",
+              "shared_dir",
+              "members"
+            ],
+            "type": "object"
+          },
+          "Member": {
+            "additionalProperties": false,
+            "properties": {
+              "incarnation": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "incarnation"
+            ],
+            "type": "object"
+          },
+          "Membership": {
+            "additionalProperties": false,
+            "properties": {
+              "member": {
+                "$ref": "#/components/schemas/Member"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "member"
+            ],
+            "type": "object"
+          },
+          "Snapshot": {
+            "additionalProperties": false,
+            "properties": {
+              "groups": {
+                "items": {
+                  "$ref": "#/components/schemas/Group"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "groups"
+            ],
+            "type": "object"
+          }
+        }
+      },
+      {
+        "name": "groups.create",
+        "summary": "Create or update a group",
+        "request_schema": {
+          "$ref": "#/components/schemas/Create"
+        },
+        "result_schema": {
+          "$ref": "#/components/schemas/Snapshot"
+        },
+        "schemas": {
+          "Create": {
+            "additionalProperties": false,
+            "properties": {
+              "lead": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "lead"
+            ],
+            "type": "object"
+          },
+          "Group": {
+            "additionalProperties": false,
+            "properties": {
+              "lead": {
+                "type": "string"
+              },
+              "members": {
+                "items": {
+                  "$ref": "#/components/schemas/Member"
+                },
+                "type": "array"
+              },
+              "name": {
+                "type": "string"
+              },
+              "shared_dir": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "lead",
+              "shared_dir",
+              "members"
+            ],
+            "type": "object"
+          },
+          "Member": {
+            "additionalProperties": false,
+            "properties": {
+              "incarnation": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "incarnation"
+            ],
+            "type": "object"
+          },
+          "Snapshot": {
+            "additionalProperties": false,
+            "properties": {
+              "groups": {
+                "items": {
+                  "$ref": "#/components/schemas/Group"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "groups"
+            ],
+            "type": "object"
+          }
+        }
+      },
+      {
+        "name": "groups.lead.set",
+        "summary": "Make a member the lead",
+        "request_schema": {
+          "$ref": "#/components/schemas/Membership"
+        },
+        "result_schema": {
+          "$ref": "#/components/schemas/Snapshot"
+        },
+        "schemas": {
+          "Group": {
+            "additionalProperties": false,
+            "properties": {
+              "lead": {
+                "type": "string"
+              },
+              "members": {
+                "items": {
+                  "$ref": "#/components/schemas/Member"
+                },
+                "type": "array"
+              },
+              "name": {
+                "type": "string"
+              },
+              "shared_dir": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "lead",
+              "shared_dir",
+              "members"
+            ],
+            "type": "object"
+          },
+          "Member": {
+            "additionalProperties": false,
+            "properties": {
+              "incarnation": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "incarnation"
+            ],
+            "type": "object"
+          },
+          "Membership": {
+            "additionalProperties": false,
+            "properties": {
+              "member": {
+                "$ref": "#/components/schemas/Member"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "member"
+            ],
+            "type": "object"
+          },
+          "Snapshot": {
+            "additionalProperties": false,
+            "properties": {
+              "groups": {
+                "items": {
+                  "$ref": "#/components/schemas/Group"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "groups"
+            ],
+            "type": "object"
+          }
+        }
+      },
+      {
+        "name": "groups.leave",
+        "summary": "Remove a member",
+        "request_schema": {
+          "$ref": "#/components/schemas/Membership"
+        },
+        "result_schema": {
+          "$ref": "#/components/schemas/Snapshot"
+        },
+        "schemas": {
+          "Group": {
+            "additionalProperties": false,
+            "properties": {
+              "lead": {
+                "type": "string"
+              },
+              "members": {
+                "items": {
+                  "$ref": "#/components/schemas/Member"
+                },
+                "type": "array"
+              },
+              "name": {
+                "type": "string"
+              },
+              "shared_dir": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "lead",
+              "shared_dir",
+              "members"
+            ],
+            "type": "object"
+          },
+          "Member": {
+            "additionalProperties": false,
+            "properties": {
+              "incarnation": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "incarnation"
+            ],
+            "type": "object"
+          },
+          "Membership": {
+            "additionalProperties": false,
+            "properties": {
+              "member": {
+                "$ref": "#/components/schemas/Member"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "member"
+            ],
+            "type": "object"
+          },
+          "Snapshot": {
+            "additionalProperties": false,
+            "properties": {
+              "groups": {
+                "items": {
+                  "$ref": "#/components/schemas/Group"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "groups"
+            ],
+            "type": "object"
+          }
+        }
+      },
+      {
+        "name": "groups.remove",
+        "summary": "Remove a group",
+        "request_schema": {
+          "$ref": "#/components/schemas/Remove"
+        },
+        "result_schema": {
+          "$ref": "#/components/schemas/Snapshot"
+        },
+        "schemas": {
+          "Group": {
+            "additionalProperties": false,
+            "properties": {
+              "lead": {
+                "type": "string"
+              },
+              "members": {
+                "items": {
+                  "$ref": "#/components/schemas/Member"
+                },
+                "type": "array"
+              },
+              "name": {
+                "type": "string"
+              },
+              "shared_dir": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "lead",
+              "shared_dir",
+              "members"
+            ],
+            "type": "object"
+          },
+          "Member": {
+            "additionalProperties": false,
+            "properties": {
+              "incarnation": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "incarnation"
+            ],
+            "type": "object"
+          },
+          "Remove": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "volumes": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "name",
+              "volumes"
+            ],
+            "type": "object"
+          },
+          "Snapshot": {
+            "additionalProperties": false,
+            "properties": {
+              "groups": {
+                "items": {
+                  "$ref": "#/components/schemas/Group"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "groups"
+            ],
+            "type": "object"
+          }
+        }
+      },
+      {
+        "name": "groups.rename",
+        "summary": "Rename a group",
+        "request_schema": {
+          "$ref": "#/components/schemas/Rename"
+        },
+        "result_schema": {
+          "$ref": "#/components/schemas/Snapshot"
+        },
+        "schemas": {
+          "Group": {
+            "additionalProperties": false,
+            "properties": {
+              "lead": {
+                "type": "string"
+              },
+              "members": {
+                "items": {
+                  "$ref": "#/components/schemas/Member"
+                },
+                "type": "array"
+              },
+              "name": {
+                "type": "string"
+              },
+              "shared_dir": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "lead",
+              "shared_dir",
+              "members"
+            ],
+            "type": "object"
+          },
+          "Member": {
+            "additionalProperties": false,
+            "properties": {
+              "incarnation": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "incarnation"
+            ],
+            "type": "object"
+          },
+          "Rename": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "new_name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "new_name"
+            ],
+            "type": "object"
+          },
+          "Snapshot": {
+            "additionalProperties": false,
+            "properties": {
+              "groups": {
+                "items": {
+                  "$ref": "#/components/schemas/Group"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "groups"
+            ],
+            "type": "object"
+          }
+        }
+      },
+      {
+        "name": "groups.snapshot",
+        "summary": "Read groups and members",
+        "request_schema": {
+          "$ref": "#/components/schemas/Query"
+        },
+        "result_schema": {
+          "$ref": "#/components/schemas/Snapshot"
+        },
+        "schemas": {
+          "Group": {
+            "additionalProperties": false,
+            "properties": {
+              "lead": {
+                "type": "string"
+              },
+              "members": {
+                "items": {
+                  "$ref": "#/components/schemas/Member"
+                },
+                "type": "array"
+              },
+              "name": {
+                "type": "string"
+              },
+              "shared_dir": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "lead",
+              "shared_dir",
+              "members"
+            ],
+            "type": "object"
+          },
+          "Member": {
+            "additionalProperties": false,
+            "properties": {
+              "incarnation": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "incarnation"
+            ],
+            "type": "object"
+          },
+          "Query": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "Snapshot": {
+            "additionalProperties": false,
+            "properties": {
+              "groups": {
+                "items": {
+                  "$ref": "#/components/schemas/Group"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "groups"
+            ],
+            "type": "object"
+          }
+        }
+      }
+    ]
+  },
+  "hooks": [
+    "agent.export",
+    "agent.import",
+    "data.snapshot"
+  ],
+  "events": [],
+  "agent_data": [
+    {
+      "name": "membership",
+      "on_remove": "delete",
+      "backup": true
+    }
+  ]
+}

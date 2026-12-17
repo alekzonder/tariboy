@@ -1,0 +1,122 @@
+package cli
+
+import (
+	"bytes"
+	"errors"
+	"flag"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+
+	"github.com/alekzonder/tariboy/next/libs/imagekit/imgstore"
+	"github.com/alekzonder/tariboy/next/tbox/internal/portable"
+	"github.com/alekzonder/tariboy/next/tbox/internal/version"
+)
+
+// inCwd resolves a user path against the working directory of env.
+func inCwd(env *Env, p string) string {
+	if filepath.IsAbs(p) {
+		return p
+	}
+	return filepath.Join(env.Cwd, p)
+}
+
+func runExport(env *Env, args []string) int {
+	var out string
+	var force bool
+	pos, err := parseInterleaved(env, "image export", args, func(fs *flag.FlagSet) {
+		fs.StringVar(&out, "o", "", "output file (default: NAME-TAG.tariboy-image.tar.gz in the current directory)")
+		fs.BoolVar(&force, "force", false, "overwrite an existing output file")
+	})
+	if err != nil {
+		return 2
+	}
+	if len(pos) != 1 {
+		fmt.Fprint(env.Stderr, exportUsage)
+		return 2
+	}
+	ref, err := imgstore.ParseRef(pos[0])
+	if err != nil {
+		return fail(env, err)
+	}
+	store, err := openStore(env)
+	if err != nil {
+		return fail(env, err)
+	}
+	img, err := store.Open(ref)
+	if err != nil {
+		return fail(env, err)
+	}
+	var buf bytes.Buffer
+	if err := portable.Export(&buf, img, ref, "tbox-"+version.Version); err != nil {
+		return fail(env, err)
+	}
+	name := out
+	if name == "" {
+		name = fmt.Sprintf("%s-%s.tariboy-image.tar.gz", ref.Name, ref.Tag)
+	}
+	target := inCwd(env, name)
+	if err := writeExport(target, buf.Bytes(), force); err != nil {
+		return fail(env, err)
+	}
+	fmt.Fprintf(env.Stdout, "exported %s %s to %s\n", ref, img.Manifest.Digest, target)
+	return 0
+}
+
+func runImport(env *Env, args []string) int {
+	var force bool
+	pos, err := parseInterleaved(env, "image import", args, func(fs *flag.FlagSet) {
+		fs.BoolVar(&force, "force", false, "move a tag that points at other content")
+	})
+	if err != nil {
+		return 2
+	}
+	if len(pos) != 1 {
+		fmt.Fprint(env.Stderr, importUsage)
+		return 2
+	}
+	file := pos[0]
+	store, err := openStore(env)
+	if err != nil {
+		return fail(env, err)
+	}
+	f, err := os.Open(inCwd(env, file))
+	if err != nil {
+		return fail(env, err)
+	}
+	defer f.Close()
+	img, ref, err := portable.Import(f)
+	if err != nil {
+		return fail(env, err)
+	}
+	moved, err := store.Import(ref, img, force)
+	if err != nil {
+		return fail(env, err)
+	}
+	fmt.Fprintf(env.Stdout, "imported %s %s\n", ref, img.Manifest.Digest)
+	for _, tag := range moved {
+		fmt.Fprintf(env.Stdout, "moved %s to new content\n", tag)
+	}
+	return 0
+}
+
+// writeExport writes data to target, which must not exist unless force is set.
+func writeExport(target string, data []byte, force bool) error {
+	flags := os.O_WRONLY | os.O_CREATE | os.O_TRUNC
+	if !force {
+		flags = os.O_WRONLY | os.O_CREATE | os.O_EXCL
+	}
+	f, err := os.OpenFile(target, flags, 0o644)
+	if errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("%s already exists (use --force to overwrite)", target)
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}

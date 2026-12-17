@@ -9,7 +9,10 @@ sidebar:
 `tbox` (`tbox/`, built to `bin/tbox`) is a standalone binary that builds a
 Tariboy agent image from a source directory and starts an ordinary interactive
 session of Claude Code, Codex or OpenCode with the image's prompt and skills.
-There is no daemon, mail, task loop, AI proxy, tmux or budget. It shares the imagekit library with the runtime.
+There is no daemon, mail, task loop, AI proxy, tmux or budget. It is a separate
+Go module and imports no Tariboy package, but it ships with every Tariboy
+release and carries the Tariboy version: `tbox version` prints the same value
+as `tariboy version`.
 
 Image sources are local directories or Stores, and a v3 Tariboyfile may pull
 skills and prompts from `git` and `url` sources. `tbox image new` assembles a
@@ -19,11 +22,19 @@ arguments lets you pick the image and the harness from lists.
 ## Install
 
 ```bash
-make build-tbox
+make build
 ./bin/tbox version
 ```
 
-Build tbox separately. It requires a supported harness on PATH to run an image.
+`tbox` is installed together with `tariboy` and `tmail`, at the same
+version. `make install` copies `bin/tbox` next to the other binaries. On a
+server, the release archive, `tariboy update`, the Desktop host install and
+`make server-install` put it in the versioned release directory under
+`~/.local/lib/tariboy/<version>` and link `~/.local/bin/tbox` to it, with the
+same checksums and rollback as the other binaries. The Desktop package carries
+it as well, and **Install/Update CLI** links it. `tbox` has no alias. It needs
+no Node.js and no running Tariboy. To run an image you need at least one
+supported harness on `PATH`:
 
 - Claude Code 2.1.227 or newer, the first version with `--plugin-dir`
   (verified on 2.1.325). `tbox` compares the output of `claude --version`.
@@ -92,9 +103,10 @@ takes precedence for `tbox` and keeps the standalone layout with `stores.json`,
   tbox/run/<digest>/<harness>/         standalone run directory
 ```
 
-Use a fresh base or one initialized by the current runtime. The shared
-[format check](/architecture/state-model) applies to private overrides too.
-There is no automatic migration from earlier directories.
+On first use of the shared default, migration copies valid tagged images and
+Store registrations from the old `~/.tbox` installation. Existing shared tags
+and Store names win. The old files remain available by setting
+`TBOX_HOME=$HOME/.tbox`. Explicit overrides skip automatic migration.
 
 Both programs use file locks when publishing an image. The image directory
 also records the last standalone build's source and fingerprint.
@@ -292,8 +304,17 @@ name that starts with `-` goes after `--`, for example
 fingerprint over the Tariboyfile, the `extends` layers and every local skill
 and prompt file that goes into the image. If it equals the fingerprint of the
 last build and the image is still stored under every requested tag, nothing is
-built and `tbox` prints `up to date`. Use distinct names or tags for different builds. Existing agents
-remain pinned to their assigned archives.
+built and `tbox` prints `up to date`. In shared storage, replacing a published version with
+different content requires a version change or an explicit forced build
+through Tariboy. Use `tariboy image rm` for removal in that installation.
+An isolated `TBOX_HOME` without daemon data allows version tags to move.
+When the daemon database exists, `tbox clean` keeps untagged archives
+because agents may still use them.
+
+A source that uses `extends` builds to a different digest in `tbox` and in
+Tariboy: Tariboy copies the layers into one directory, while `tbox` resolves
+each entry in its own layer. In a child layer, an `only: tariboy` skill
+replaces a parent skill of the same name, so `tbox` then packages neither.
 
 Two Stores can hold an image of the same name. They build into the same image
 name, and the later build moves the tags. `tbox` then prints the `moved` line
@@ -532,8 +553,10 @@ instead of falling back to normal mode.
 For schema v2, the archive retains capabilities and runtime prompts so the same
 image can run in Tariboy. A standalone harness ignores those declarations.
 For schema v3, `tbox` leaves capabilities and runtime prompts out of the archive.
-The build warns when the source declares capabilities. The runtime accepts local v3 sources
-with runtime entries, so the resulting digest can differ.
+The build warns when the source declares capabilities. Tariboy accepts only
+schema v2 sources. To build for the daemon, prepare a schema v2
+`Tariboyfile.yaml` with the required `capabilities`, skills and ordered
+`prompts`, then build it with Tariboy.
 
 - In schema v3, a skill or prompt entry with `only: tariboy` never enters the
   standalone archive or its fingerprint.
@@ -541,19 +564,28 @@ with runtime entries, so the resulting digest can differ.
   v3 it is accepted only with `only: tariboy`; in v2 the build fails and names
   the entry.
 
-## Standalone export and import
+## Export and import with Tariboy
 
 ```bash
 tbox image export my-image:1.0.0 -o my-image.tariboy-image.tar.gz
 tbox image import my-image.tariboy-image.tar.gz
 ```
 
-Share a published image with the daemon by choosing the same base directory.
+The file is the `tariboy-portable` envelope that `tariboy image import`
+accepts, so an image built in `tbox` imports into Tariboy, and `tbox` imports
+the export of Tariboy. A portable image whose name differs from its envelope ref
+is rejected. When the image already has the tag with other content, the import
+fails and names the ref; `--force` moves the tag to the imported content. An
+image imported from Tariboy runs as a whole; skills that need
+the daemon are still in it. Compatibility is covered by shared fixtures in
+`tbox/testdata/compat/`, and a format change in Tariboy breaks those tests.
 
 ## Known limits
 
 - Global skills of the user stay visible to every harness next to the skills of
   the image. `tbox` does not isolate the session.
+- Tariboy does not understand `schema_version: 3` yet, so a v3 source builds in
+  `tbox` only. The archive that `tbox` writes is schema v2.
 - The harness adapters were verified in live sessions against Claude Code
   2.1.325, Codex 0.166.0 and OpenCode 1.19.5: in each one the model quoted a
   marker from the prompt of the image, and in Claude Code and Codex it named a

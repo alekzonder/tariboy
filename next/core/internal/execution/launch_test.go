@@ -1,0 +1,174 @@
+package execution
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/alekzonder/tariboy/next/core/shim"
+)
+
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && (os.Args[1] == "--iteration-dir" || os.Args[1] == shim.TmuxSupervisorMode) {
+		if err := shim.Main(os.Args[1:]); err != nil {
+			panic(err)
+		}
+		return
+	}
+	os.Exit(m.Run())
+}
+
+func TestDetachedLaunch(t *testing.T) {
+	dir := t.TempDir()
+	bin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stub := filepath.Join(dir, "stub")
+	if err := os.WriteFile(stub, []byte("#!/bin/sh\ntrap '' TERM\ncat \"$1\"\nexec sleep 15\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	s := Spec{
+		ShimBin: bin, Socket: filepath.Join(dir, "s"), IterationDir: dir, IterationID: "one",
+		Agent: "a", CWD: dir, Harness: "stub", Prompt: "hello",
+		Env: []string{
+			"TARIBOY_STUB_HARNESS=" + stub, "PATH=/bin:/usr/bin",
+			"HOME=" + dir, "TARIBOY_BASE_DIR=" + dir, "TARIBOY_RUNTIME_DIR=" + dir,
+		}, Deadline: time.Now().Add(10 * time.Second),
+	}
+	if err := Launch(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := Active(s); err != nil || !ok {
+		t.Fatalf("active %v %v", ok, err)
+	}
+	if err := Launch(t.Context(), s); err == nil {
+		t.Fatal("duplicate launch")
+	}
+	until := time.Now().Add(5 * time.Second)
+	for {
+		out, _ := os.ReadFile(filepath.Join(dir, "logs", "harness.stdout.log"))
+		if string(out) == "hello" {
+			break
+		}
+		if time.Now().After(until) {
+			t.Fatalf("prompt %q", out)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	bad := s
+	bad.IterationID = "two"
+	if err := Kill(bad); err == nil {
+		t.Fatal("killed other iteration")
+	}
+	if st, err := Status(s); err != nil || st.IterationID != "one" || st.PID <= 0 {
+		t.Fatalf("status %+v %v", st, err)
+	}
+	if err := Kill(s); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		running, err := Active(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !running {
+			break
+		}
+		if time.Now().After(until) {
+			t.Fatal("failed to exit")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if res, err := Result(s); err != nil || res.ExitCode == 0 {
+		t.Fatalf("result %+v %v", res, err)
+	}
+	if _, err := Result(bad); err == nil || errors.Is(err, os.ErrNotExist) {
+		t.Fatal("identity mismatch")
+	}
+	if err := Launch(t.Context(), s); err == nil {
+		t.Fatal("replayed completed iteration")
+	}
+}
+
+func TestPrivateTerminal(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux unavailable")
+	}
+	dir, err := os.MkdirTemp("/tmp", "term-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	bin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stub := filepath.Join(dir, "stub")
+	if err := os.WriteFile(stub, []byte("#!/bin/sh\necho \"$TMUX\" > location\nexec cat\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	s := Spec{
+		ShimBin: bin, Socket: filepath.Join(dir, "shim.sock"), IterationDir: dir, IterationID: "term",
+		Agent: "a", CWD: dir, Harness: "stub", Interactive: true,
+		Env: []string{
+			"TARIBOY_STUB_HARNESS=" + stub, "SHELL=/bin/sh", "PATH=" + os.Getenv("PATH"),
+			"HOME=" + dir, "TMUX_TMPDIR=" + dir, "TARIBOY_BASE_DIR=" + dir, "TARIBOY_RUNTIME_DIR=" + dir,
+		}, Deadline: time.Now().Add(10 * time.Second),
+	}
+	if err := Launch(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = Kill(s)
+		for end := time.Now().Add(4 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+			if active, _ := Active(s); !active {
+				return
+			}
+		}
+		t.Error("terminal still active")
+	}()
+	for end := time.Now().Add(3 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		data, _ := os.ReadFile(filepath.Join(dir, "location"))
+		if len(data) == 0 {
+			continue
+		}
+		if strings.Contains(string(data), "/default,") {
+			t.Errorf("used shared tmux server %s", data)
+		}
+		for range 2 {
+			c, err := Attach(s, 80, 24)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.SetReadDeadline(time.Now().Add(time.Second))
+			_, err = c.Read(make([]byte, 1024))
+			c.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		return
+	}
+	t.Fatal("no harness")
+}
+
+func TestIncompleteResult(t *testing.T) {
+	s := Spec{IterationID: "one", IterationDir: t.TempDir()}
+	for _, raw := range []string{
+		`{"iteration_id":"one","ended_at":"2026-01-02T03:04:05Z"}`,
+		`{"iteration_id":"one","exit_code":0}`,
+		`{"iteration_id":"one","exit_code":0,"ended_at":"not a date"}`,
+	} {
+		if err := os.WriteFile(filepath.Join(s.IterationDir, "result.json"), []byte(raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Result(s); err == nil {
+			t.Errorf("accepted incomplete result %s", raw)
+		}
+	}
+}

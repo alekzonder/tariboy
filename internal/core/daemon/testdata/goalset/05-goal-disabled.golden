@@ -1,0 +1,6 @@
+request: {"key":"<disabled-task>"}
+status: 400 Bad Request
+body: {"error":{"code":"goal_failed","message":"goal is disabled"},"ok":false}
+stored goal: ""
+lease: task_id="" epic_id=""
+focus key: ""

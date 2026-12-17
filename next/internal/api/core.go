@@ -1,0 +1,185 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"path/filepath"
+
+	"github.com/alekzonder/tariboy/next/core"
+	"github.com/alekzonder/tariboy/next/core/shim"
+	"github.com/alekzonder/tariboy/next/libs/mailkit"
+	"github.com/alekzonder/tariboy/next/libs/moduleproto"
+	"github.com/alekzonder/tariboy/next/libs/rpckit"
+)
+
+type named struct {
+	Name string `json:"name"`
+}
+type assignment struct {
+	Name string `json:"name"`
+	Ref  string `json:"ref"`
+}
+
+func agents(a *API, r *core.Runtime) error {
+	const events = "core.agent."
+	return errors.Join(
+		bind(a, "core.agent.create", "Create an agent", "name", "", func(ctx context.Context, p core.AgentConfig) (core.Agent, error) { return r.Agents.Create(ctx, p) }),
+		bind(a, "core.agent.update", "Replace agent settings", "name", "", func(ctx context.Context, p core.AgentConfig) (core.Agent, error) { return r.Agents.Update(ctx, p) }),
+		bind(a, "core.agent.assign", "Pin an agent to an image", "name ref", "", func(ctx context.Context, p assignment) (core.Agent, error) {
+			return r.Agents.Assign(ctx, p.Name, p.Ref)
+		}),
+		bind(a, "core.agent.list", "List agents", "", events, func(ctx context.Context, p core.AgentListParams) ([]core.Agent, error) {
+			return r.Agents.ListPage(ctx, p.After)
+		}),
+		bind(a, "core.agent.get", "Show agent settings", "name", events, func(ctx context.Context, p named) (core.Agent, error) { return r.Agents.Get(ctx, p.Name) }),
+		bind(a, "core.agent.start", "Enable automatic iterations", "name", "", func(ctx context.Context, p named) (struct{}, error) { return struct{}{}, r.Agents.Start(ctx, p.Name) }),
+		bind(a, "core.agent.stop", "Stop automatic and active iterations", "name", "", func(ctx context.Context, p named) (struct{}, error) { return struct{}{}, r.Agents.Stop(ctx, p.Name) }),
+		bind(a, "core.agent.remove", "Remove an agent and retire its name", "name", "", func(ctx context.Context, p named) (struct{}, error) { return struct{}{}, r.Agents.Remove(ctx, p.Name) }),
+	)
+}
+
+type history struct {
+	Name  string `json:"name"`
+	After string `json:"after,omitempty"`
+}
+type iterationID struct {
+	ID string `json:"id"`
+}
+type logs struct {
+	ID     string `json:"id"`
+	Stream string `json:"stream,omitempty"`
+}
+type dimensions struct {
+	ID   string `json:"id"`
+	Cols int    `json:"cols"`
+	Rows int    `json:"rows"`
+}
+
+func iterations(a *API, r *core.Runtime) error {
+	const events = "core.iteration."
+	return errors.Join(
+		bind(a, "core.iteration.start", "Run one iteration", "name", "", func(ctx context.Context, p named) (core.Iteration, error) { return r.Iterations.Start(ctx, p.Name) }),
+		bind(a, "core.iteration.list", "List iterations for an agent", "name", events, func(ctx context.Context, p history) ([]core.Iteration, error) {
+			return r.Iterations.ListPage(ctx, p.Name, p.After)
+		}),
+		bind(a, "core.iteration.get", "Show an iteration", "id", events, func(ctx context.Context, p iterationID) (core.Iteration, error) { return r.Iterations.Get(ctx, p.ID) }),
+		bind(a, "core.iteration.cancel", "Cancel a running iteration", "id", "", func(ctx context.Context, p iterationID) (struct{}, error) {
+			return struct{}{}, r.Iterations.Cancel(ctx, p.ID)
+		}),
+		bind(a, "core.iteration.status", "Show live process status", "id", "", func(ctx context.Context, p iterationID) (shim.StatusResult, error) {
+			return r.Iterations.Status(ctx, p.ID)
+		}),
+		bind(a, "core.iteration.resize", "Resize the live terminal", "id cols rows", "", func(ctx context.Context, p dimensions) (struct{}, error) {
+			return struct{}{}, r.Iterations.Resize(ctx, p.ID, p.Cols, p.Rows)
+		}),
+		bind(a, "core.iteration.logs", "Read stdout, stderr or shim logs", "id stream", "", func(ctx context.Context, p logs) (string, error) {
+			if p.Stream == "" {
+				p.Stream = "stdout"
+			}
+			data, err := r.Iterations.Logs(ctx, p.ID, p.Stream)
+			return logTail(string(data)), err
+		}),
+	)
+}
+
+func logTail(data string) string {
+	// Reserve room for the RPC envelope. JSON escapes can use six bytes per byte.
+	const budget = rpckit.MaxMessageSize - 4096
+	const safe = (budget - 2) / 6
+	if len(data) > safe {
+		encoded, _ := json.Marshal(data)
+		if len(encoded) > budget {
+			return data[len(data)-safe:]
+		}
+	}
+	return data
+}
+
+type build struct {
+	Source string   `json:"source"`
+	Name   string   `json:"name"`
+	Tags   []string `json:"tags,omitempty"`
+}
+type reference struct {
+	Ref string `json:"ref"`
+}
+
+func absolutePath() error {
+	return &rpckit.Error{Code: -32602, Message: "expected an absolute directory path"}
+}
+
+func images(a *API, r *core.Runtime) error {
+	return errors.Join(
+		bind(a, "core.image.list", "List images", "", "", func(context.Context, struct{}) ([]core.Image, error) { return r.Images.List() }),
+		bind(a, "core.image.inspect", "Show an image by reference", "ref", "", func(_ context.Context, p reference) (core.Image, error) { return r.Images.Inspect(p.Ref) }),
+		bind(a, "core.image.build", "Build an image from a local directory", "source name", "", func(_ context.Context, p build) (core.Image, error) {
+			if !filepath.IsAbs(p.Source) {
+				return core.Image{}, absolutePath()
+			}
+			return r.Images.Build(p.Source, p.Name, p.Tags)
+		}),
+	)
+}
+
+func mail(a *API, r *core.Runtime) error {
+	return errors.Join(
+		bind(a, "core.mail.send", "Send a request or notice", "to text", "", func(ctx context.Context, p mailkit.SendParams) ([]mailkit.Letter, error) {
+			return r.Mail.Send(ctx, core.Operator, p)
+		}),
+		bind(a, "core.mail.reply", "Answer a pending request", "id text", "", func(ctx context.Context, p mailkit.ReplyParams) (mailkit.Letter, error) {
+			return r.Mail.Reply(ctx, core.Operator, p)
+		}),
+		bind(a, "core.mail.list", "List incoming, sent or threaded letters", "", "core.mail. core.module.purged core.iteration.started", func(ctx context.Context, p mailkit.ListParams) ([]mailkit.Letter, error) {
+			return r.Mail.List(ctx, core.Operator, p)
+		}),
+		bind(a, "core.mail.read", "Read a letter and mark it read", "id", "", func(ctx context.Context, p mailkit.ReadParams) (mailkit.Letter, error) {
+			return r.Mail.Read(ctx, core.Operator, p.ID)
+		}),
+	)
+}
+
+type preview struct {
+	Path string `json:"path"`
+}
+type install struct {
+	Path     string                   `json:"path"`
+	Approved *moduleproto.Permissions `json:"approved"`
+}
+type uninstall struct {
+	Name  string `json:"name"`
+	Purge bool   `json:"purge,omitempty"`
+}
+
+func modules(a *API, r *core.Runtime) error {
+	return errors.Join(
+		bind(a, "core.module.preview", "Inspect requested permissions before installation", "path", "", func(ctx context.Context, p preview) (moduleproto.Manifest, error) {
+			if !filepath.IsAbs(p.Path) {
+				return moduleproto.Manifest{}, absolutePath()
+			}
+			return r.Modules.Preview(ctx, p.Path)
+		}),
+		bind(a, "core.module.install", "Install a module with approved permissions", "path", "", func(ctx context.Context, p install) (core.ModuleInfo, error) {
+			if !filepath.IsAbs(p.Path) {
+				return core.ModuleInfo{}, absolutePath()
+			}
+			if p.Approved == nil {
+				return core.ModuleInfo{}, &rpckit.Error{Code: -32602, Message: "approved permissions required"}
+			}
+			return r.Modules.Install(ctx, p.Path, *p.Approved)
+		}),
+		bind(a, "core.module.list", "List installed modules", "", "core.module.", func(ctx context.Context, _ struct{}) ([]core.ModuleInfo, error) { return r.Modules.List(ctx) }),
+		bind(a, "core.module.inspect", "Show an installed module", "name", "core.module.", func(ctx context.Context, p named) (core.ModuleInfo, error) { return r.Modules.Inspect(ctx, p.Name) }),
+		bind(a, "core.module.logs", "Read module logs", "name", "", func(ctx context.Context, p named) (string, error) { return r.Modules.Logs(ctx, p.Name) }),
+		bind(a, "core.module.enable", "Enable a module", "name", "", func(ctx context.Context, p named) (struct{}, error) { return struct{}{}, r.Modules.Enable(ctx, p.Name) }),
+		bind(a, "core.module.disable", "Disable a module", "name", "", func(ctx context.Context, p named) (struct{}, error) {
+			return struct{}{}, r.Modules.Disable(ctx, p.Name)
+		}),
+		bind(a, "core.module.restart", "Restart a module", "name", "", func(ctx context.Context, p named) (struct{}, error) {
+			return struct{}{}, r.Modules.Restart(ctx, p.Name)
+		}),
+		bind(a, "core.module.uninstall", "Uninstall a module and keep its data unless purged", "name", "", func(ctx context.Context, p uninstall) (struct{}, error) {
+			return struct{}{}, r.Modules.Uninstall(ctx, p.Name, p.Purge)
+		}),
+	)
+}

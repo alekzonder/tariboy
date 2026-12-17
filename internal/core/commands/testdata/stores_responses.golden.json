@@ -1,0 +1,205 @@
+{
+  "store.add": {
+    "commit": "",
+    "name": "team",
+    "path": "$ROOT/store",
+    "ref": "",
+    "source": "$ROOT/store"
+  },
+  "store.auto": {
+    "auto": {
+      "images": [
+        "reviewer"
+      ],
+      "interval_minutes": 45,
+      "results": []
+    },
+    "commit": "",
+    "images": [
+      {
+        "built_version": "",
+        "error": "lstat $ROOT/store/images/broken/Tariboyfile.yaml: no such file or directory",
+        "latest_status": "missing",
+        "name": "broken",
+        "update_needed": false,
+        "version": ""
+      },
+      {
+        "built_version": "1.2.0",
+        "latest_status": "built",
+        "name": "reviewer",
+        "update_needed": true,
+        "version": "3.4.5"
+      }
+    ],
+    "name": "team",
+    "path": "$ROOT/store",
+    "ref": "",
+    "source": "$ROOT/store",
+    "workflows": [
+      {
+        "error": "lstat $ROOT/store/workflows/broken/Workflowfile.yaml: no such file or directory",
+        "name": "broken",
+        "version": ""
+      }
+    ]
+  },
+  "store.auto off": {
+    "auto": {
+      "images": [],
+      "interval_minutes": 0,
+      "results": []
+    },
+    "commit": "",
+    "images": [
+      {
+        "built_version": "",
+        "error": "lstat $ROOT/store/images/broken/Tariboyfile.yaml: no such file or directory",
+        "latest_status": "missing",
+        "name": "broken",
+        "update_needed": false,
+        "version": ""
+      },
+      {
+        "built_version": "1.2.0",
+        "latest_status": "built",
+        "name": "reviewer",
+        "update_needed": true,
+        "version": "3.4.5"
+      }
+    ],
+    "name": "team",
+    "path": "$ROOT/store",
+    "ref": "",
+    "source": "$ROOT/store",
+    "workflows": [
+      {
+        "error": "lstat $ROOT/store/workflows/broken/Workflowfile.yaml: no such file or directory",
+        "name": "broken",
+        "version": ""
+      }
+    ]
+  },
+  "store.list": [
+    {
+      "commit": "",
+      "name": "team",
+      "path": "$ROOT/store",
+      "ref": "",
+      "source": "$ROOT/store"
+    }
+  ],
+  "store.list empty": [],
+  "store.list git": [
+    {
+      "commit": "$COMMIT_MAIN",
+      "name": "repo",
+      "path": "$ROOT/base/stores/repo",
+      "ref": "",
+      "source": "https://store.example/repo.git"
+    }
+  ],
+  "store.ref default": {
+    "auto": {
+      "images": [],
+      "interval_minutes": 0,
+      "results": []
+    },
+    "commit": "$COMMIT_MAIN",
+    "images": [],
+    "name": "repo",
+    "path": "$ROOT/base/stores/repo",
+    "ref": "",
+    "source": "https://store.example/repo.git",
+    "workflows": []
+  },
+  "store.ref tag": {
+    "auto": {
+      "images": [],
+      "interval_minutes": 0,
+      "results": []
+    },
+    "commit": "$COMMIT_V1",
+    "images": [],
+    "name": "repo",
+    "path": "$ROOT/base/stores/repo",
+    "ref": "v1",
+    "source": "https://store.example/repo.git",
+    "workflows": []
+  },
+  "store.refresh": {
+    "auto": {
+      "images": [],
+      "interval_minutes": 0,
+      "results": []
+    },
+    "commit": "",
+    "images": [
+      {
+        "built_version": "",
+        "error": "lstat $ROOT/store/images/broken/Tariboyfile.yaml: no such file or directory",
+        "latest_status": "missing",
+        "name": "broken",
+        "update_needed": false,
+        "version": ""
+      },
+      {
+        "built_version": "1.2.0",
+        "latest_status": "built",
+        "name": "reviewer",
+        "update_needed": true,
+        "version": "3.4.5"
+      }
+    ],
+    "name": "team",
+    "path": "$ROOT/store",
+    "ref": "",
+    "source": "$ROOT/store",
+    "workflows": [
+      {
+        "error": "lstat $ROOT/store/workflows/broken/Workflowfile.yaml: no such file or directory",
+        "name": "broken",
+        "version": ""
+      }
+    ]
+  },
+  "store.remove": {
+    "removed": true
+  },
+  "store.show": {
+    "auto": {
+      "images": [],
+      "interval_minutes": 0,
+      "results": []
+    },
+    "commit": "",
+    "images": [
+      {
+        "built_version": "",
+        "error": "lstat $ROOT/store/images/broken/Tariboyfile.yaml: no such file or directory",
+        "latest_status": "missing",
+        "name": "broken",
+        "update_needed": false,
+        "version": ""
+      },
+      {
+        "built_version": "1.2.0",
+        "latest_status": "built",
+        "name": "reviewer",
+        "update_needed": true,
+        "version": "3.4.5"
+      }
+    ],
+    "name": "team",
+    "path": "$ROOT/store",
+    "ref": "",
+    "source": "$ROOT/store",
+    "workflows": [
+      {
+        "error": "lstat $ROOT/store/workflows/broken/Workflowfile.yaml: no such file or directory",
+        "name": "broken",
+        "version": ""
+      }
+    ]
+  }
+}

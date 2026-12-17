@@ -9,11 +9,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/alekzonder/tariboy/libs/imagekit/build"
+	"github.com/alekzonder/tariboy/libs/imagekit"
 	"github.com/alekzonder/tariboy/libs/imagekit/imgstore"
 	"github.com/alekzonder/tariboy/libs/imagekit/paths"
 	"github.com/alekzonder/tariboy/libs/imagekit/source"
 	"github.com/alekzonder/tariboy/libs/imagekit/stores"
+	"github.com/alekzonder/tariboy/tbox/internal/build"
 	"github.com/alekzonder/tariboy/tbox/internal/textsafe"
 )
 
@@ -35,11 +36,11 @@ var newResolver = func(home paths.Home) *source.Resolver {
 
 // openStore returns the image store of the environment's tbox home.
 func openStore(env *Env) (imgstore.Store, error) {
-	home, err := openHome(env)
+	home, err := paths.Resolve(env.Getenv)
 	if err != nil {
 		return imgstore.Store{}, err
 	}
-	return imgstore.Store{Dir: home.ImagesDir(), Shared: env.Getenv("TBOX_HOME") == ""}, nil
+	return imgstore.Store{Dir: home.ImagesDir(), Shared: env.Getenv("TBOX_HOME") == ""}, imagekit.MigrateImages(home.ImagesDir(), env.Getenv)
 }
 
 func fail(env *Env, err error) int {
@@ -70,7 +71,7 @@ func runBuild(env *Env, args []string) int {
 		fmt.Fprint(env.Stderr, buildUsage)
 		return 2
 	}
-	home, err := openHome(env)
+	home, err := paths.Resolve(env.Getenv)
 	if err != nil {
 		return fail(env, err)
 	}
@@ -216,12 +217,4 @@ func shortCommit(s string) string {
 		return s[:7]
 	}
 	return s
-}
-
-func openHome(env *Env) (paths.Home, error) {
-	home, err := paths.Resolve(env.Getenv)
-	if err != nil {
-		return "", err
-	}
-	return home, paths.EnsureFormat(string(home))
 }

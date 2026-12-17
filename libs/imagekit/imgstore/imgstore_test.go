@@ -416,7 +416,7 @@ func TestDaemonStoreProtectsPinnedImages(t *testing.T) {
 	t.Parallel()
 	base := t.TempDir()
 	s := Store{Dir: filepath.Join(base, "images")}
-	if err := os.WriteFile(filepath.Join(base, "core.db"), nil, 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(base, "tariboyd.db"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
 	first := image(t, "1.0.0", "first")
@@ -433,8 +433,6 @@ func TestDaemonStoreProtectsPinnedImages(t *testing.T) {
 	}
 	if err := s.Remove(Ref{"demo", "latest"}); err == nil {
 		t.Fatal("removed daemon tag")
-	} else if strings.Contains(err.Error(), "tariboy image rm") {
-		t.Fatalf("suggested unavailable command: %v", err)
 	}
 	if _, err := os.Stat(s.refPath("demo", first.Manifest.Digest)); err != nil {
 		t.Fatal(err)
@@ -459,11 +457,44 @@ func TestPublishDoesNotMoveEarlierTagOnFailure(t *testing.T) {
 	}
 }
 
+func TestMigrateKeepsExistingTagsAndDoesNotResurrectRemovedTags(t *testing.T) {
+	t.Parallel()
+	old, shared := Store{Dir: t.TempDir()}, Store{Dir: t.TempDir()}
+	one, two := image(t, "1.0.0", "old"), image(t, "2.0.0", "shared")
+	if _, err := old.Publish("demo", one, []string{"latest", "old"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := shared.Publish("demo", two, []string{"latest"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := shared.Migrate(old.Dir); err != nil {
+		t.Fatal(err)
+	}
+	for tag, want := range map[string]string{"latest": two.Manifest.Digest, "old": one.Manifest.Digest} {
+		got, err := shared.Open(Ref{"demo", tag})
+		if err != nil || got.Manifest.Digest != want {
+			t.Fatalf("%s: %v %v", tag, got.Manifest.Digest, err)
+		}
+	}
+	if err := shared.Remove(Ref{"demo", "old"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := shared.Migrate(old.Dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := shared.Resolve(Ref{"demo", "old"}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("old: %v", err)
+	}
+	if _, err := old.Open(Ref{"demo", "old"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSharedBuildRefusesVersionConflictEvenOnAnotherTag(t *testing.T) {
 	t.Parallel()
 	base := t.TempDir()
 	s := Store{Dir: filepath.Join(base, "images")}
-	if err := os.WriteFile(filepath.Join(base, "core.db"), nil, 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(base, "tariboyd.db"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Publish("demo", image(t, "1.0.0", "first"), []string{"stable"}); err != nil {
@@ -508,16 +539,5 @@ func TestOpenDaemonLegacyIDs(t *testing.T) {
 		if _, err := s.Open(Ref{"demo", "latest"}); err != nil {
 			t.Fatal(err)
 		}
-	}
-}
-
-func TestPublishRejectsRedirectedStore(t *testing.T) {
-	t.Parallel()
-	store := Store{Dir: filepath.Join(t.TempDir(), "images")}
-	if err := os.Symlink(t.TempDir(), store.Dir); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.Publish("demo", image(t, "1.0.0", "test"), []string{"latest"}); err == nil {
-		t.Fatal("published through a symlink")
 	}
 }

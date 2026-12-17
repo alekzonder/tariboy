@@ -1,0 +1,30 @@
+---
+title: Security and controls
+description: Protect local access and credentials.
+sidebar:
+  label: Security
+  icon: shield
+---
+
+The `0.500.0` source distribution assumes a trusted local user. Harnesses,
+skills and modules run with host privileges. Review code and requested
+permissions before enabling it. An RPC grant cannot isolate filesystem or
+network access. Limit the environment inherited by child processes.
+Keep secrets out of images, logs, module settings and command arguments.
+
+## Network boundaries
+
+The default endpoint is a private Unix socket. It rejects browser Origin
+headers. To add TCP, configure `listen` on loopback and `token_file` with
+a private regular file (0600). Use printable ASCII without spaces in the
+token. The server requires loopback client and Host, a matching HTTP
+Origin if present and bearer authentication. Replacing the token revokes
+old access on subsequent calls or deliveries. Do not expose the listener
+publicly. Terminal access has the same checks as operator RPC.
+
+## Credentials and control
+
+Use separate private files for [proxy credentials](architecture/ai-proxy.mdx).
+Treat lease URLs as secrets. Budget accounting can understate actual spend.
+Stop agents explicitly to prevent further work. A daemon shutdown leaves
+active shims running. See [module access](architecture/modules.mdx).

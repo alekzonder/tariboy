@@ -1,0 +1,29 @@
+---
+title: Local images
+description: Build and assign verified images.
+sidebar:
+  label: Overview
+  icon: layers
+---
+
+Use a local directory containing `Tariboyfile.yaml`, prompt files and
+optional skills. See the [complete example](../quickstart.mdx). The core
+builds local sources through `libs/imagekit`. It has no remote resolver.
+Use the same base as [tbox](../binaries/tbox.mdx) to share published archives.
+
+```bash
+tariboy image build "$demo/image" sample --tags '["trial"]'
+tariboy image list
+tariboy image inspect sample:trial
+tariboy agent assign alice sample:trial
+```
+
+The source path must be accessible on the daemon host. Images resolve
+by name, tag or digest. Assignment verifies and pins a private archive.
+Moving a shared tag leaves existing agents on their pinned digests.
+Assign a different image between iterations. A tool requires both the
+image capability and the agent's matching grant.
+
+For local builds targeting both programs use a shared schema 2 source.
+Schema 3 conditional entries can produce different digests because the
+standalone build skips runtime-only content.

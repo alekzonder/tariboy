@@ -1,0 +1,29 @@
+---
+title: Mail and events
+description: Transactional delivery, deadlines and replay.
+sidebar:
+  label: Mailbox
+  icon: mail
+---
+
+The host binds a mailbox to its authenticated owner. `libs/mailkit` stores
+one letter and thread per distinct recipient. A key deduplicates sends by
+sender and recipient even when text changes. A reply closes a pending
+request and delivers a notice in its thread. Expiration and reply compete
+for the same transition. Only the first commit wins. The runtime checks
+overdue requests again after restart. See [mail commands](../reference/mail.md).
+
+## Replay
+
+Register a durable consumer with Events.Replay before its first change.
+Each recipient has an independent cursor. Process a batch and acknowledge
+each event after success. A restart can redeliver the same ID. Use stable
+keys for side effects.
+
+**History is bounded.** On cursor loss the consumer receives a reset.
+Resynchronize from current services, acknowledge the new boundary and
+continue. Pruned history cannot be replayed. [Echo](../modules/index.mdx) deliberately
+accepts a reset without greeting preexisting agents.
+
+Events.Subscribe provides in-memory hints. The channel closes on overflow.
+Resubscribe and reread current state. Terminal data has its own stream.

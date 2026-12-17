@@ -1,0 +1,6 @@
+request: {"key":"<done-task>"}
+status: 400 Bad Request
+body: {"error":{"code":"goal_failed","message":"task <done-task> is not an active goal"},"ok":false}
+stored goal: ""
+lease: task_id="" epic_id=""
+focus key: ""

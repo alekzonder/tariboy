@@ -1,0 +1,6 @@
+request: {"key":"FLEX-NOPE"}
+status: 409 Conflict
+body: {"error":{"code":"no_iteration","message":"no iteration is currently running"},"ok":false}
+stored goal: ""
+lease: no iteration
+focus key: no iteration

@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/alekzonder/tariboy/libs/imagekit/fsafe"
+	"github.com/alekzonder/tariboy/libs/imagekit/paths"
 	"github.com/alekzonder/tariboy/libs/imagekit/skill"
 	"github.com/alekzonder/tariboy/libs/imagekit/stores"
 )
@@ -38,7 +39,7 @@ type storeInventory struct {
 }
 
 func openRegistry(env *Env) (stores.Registry, error) {
-	home, err := openHome(env)
+	home, err := paths.Resolve(env.Getenv)
 	if err != nil {
 		return stores.Registry{}, err
 	}

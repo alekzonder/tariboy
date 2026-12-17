@@ -1,0 +1,98 @@
+GO      ?= go
+BINDIR  := bin
+PREFIX  ?= $(HOME)/.local/tariboy-next
+INSTALLDIR := $(PREFIX)/bin
+BINARIES := tariboyd tariboy tariboy-shim tariboy-mail
+PAYLOADDIR := $(if $(filter /%,$(firstword $(PREFIX))),,$(CURDIR)/)$(PREFIX)/libexec/tariboy
+MODULES := . core $(wildcard libs/*/) examples/modules/echo tbox
+override NORMAL_GOALS := build build-core build-tbox install uninstall check autonomous-check full-check smoke test
+.PHONY: $(NORMAL_GOALS)
+# Only turn a discovered, validated name into a target. Never evaluate raw goals.
+ifneq ($(filter build-module,$(MAKECMDGOALS)),)
+override module_goal := $(filter-out $(NORMAL_GOALS),$(filter $(shell python3 scripts/build-module.py),$(word 2,$(MAKECMDGOALS))))
+ifneq ($(MAKECMDGOALS),build-module $(module_goal))
+$(error usage: make build-module <module-name>)
+endif
+.PHONY: build-module $(module_goal)
+$(module_goal): build-module
+build-module:
+	GO="$(GO)" python3 scripts/build-module.py $(module_goal) "$(BINDIR)"
+else
+build: build-core
+
+build-tbox:
+	cd tbox && $(GO) build -trimpath -o "$(abspath $(BINDIR))/tbox" ./cmd/tbox
+
+build-core:
+	$(GO) build -trimpath -o "$(BINDIR)/tariboyd" ./cmd/tariboyd
+	$(GO) build -trimpath -o "$(BINDIR)/tariboy" ./cmd/tariboy
+	$(GO) build -trimpath -o "$(BINDIR)/tariboy-shim" ./cmd/tariboy-shim
+	$(GO) build -trimpath -o "$(BINDIR)/tariboy-mail" ./cmd/tariboy-mail
+
+payload_owned = test ! -L "$(PAYLOADDIR)" && test ! -L "$(PAYLOADDIR)/.make-install" && test -f "$(PAYLOADDIR)/.make-install"
+define check_payload_targets
+for b in $(BINARIES); do \
+	target="$(PAYLOADDIR)/$$b"; \
+	if test -L "$$target" || { test -e "$$target" && test ! -f "$$target"; }; then \
+		echo "unexpected payload entry: $$target" >&2; exit 1; \
+	fi; \
+done
+endef
+
+install: build
+	mkdir -p "$(INSTALLDIR)" "$(PREFIX)/libexec"
+	@set -e; for link in $(BINARIES); do \
+		target="$(INSTALLDIR)/$$link"; \
+		if test -e "$$target" || test -L "$$target"; then \
+			test "$$(readlink "$$target")" = "$(PAYLOADDIR)/$$link" || { echo "refusing to replace $$target" >&2; exit 1; }; \
+		fi; \
+	done
+	@set -e; if test ! -e "$(PAYLOADDIR)" && test ! -L "$(PAYLOADDIR)"; then \
+		mkdir "$(PAYLOADDIR)"; touch "$(PAYLOADDIR)/.make-install"; \
+	fi
+	@$(payload_owned) || { echo "unmanaged payload directory: $(PAYLOADDIR)" >&2; exit 1; }
+	@$(check_payload_targets)
+	@set -e; for b in $(BINARIES); do \
+		install -m 0755 "$(BINDIR)/$$b" "$(PAYLOADDIR)/$$b"; \
+	done
+	@set -e; for link in $(BINARIES); do \
+		target="$(INSTALLDIR)/$$link"; \
+		test -L "$$target" || ln -s "$(PAYLOADDIR)/$$link" "$$target"; \
+	done
+
+uninstall:
+	@set -e; $(payload_owned) || exit 0; \
+	$(check_payload_targets); \
+	for link in $(BINARIES); do \
+		target="$(INSTALLDIR)/$$link"; \
+		if test "$$(readlink "$$target")" = "$(PAYLOADDIR)/$$link"; then rm "$$target"; fi; \
+	done; \
+	for b in $(BINARIES) .make-install; do rm -f "$(PAYLOADDIR)/$$b"; done; \
+	rmdir "$(PAYLOADDIR)" || true
+
+test:
+	@set -e; for dir in $(MODULES); do $(GO) test -C "$$dir" -tags=tmux ./...; done
+
+smoke: build
+	bash scripts/tariboy-smoke.sh "$(abspath $(BINDIR))"
+
+full-check: check smoke
+check: autonomous-check
+autonomous-check:
+	python3 scripts/test-core-boundaries.py
+	python3 scripts/core-boundaries.py
+	@set -e; drift=$$("$$($(GO) env GOROOT)/bin/gofmt" -l .); \
+		if [ -n "$$drift" ]; then echo "gofmt needed: $$drift"; exit 1; fi
+	GOWORK=off $(GO) tool -modfile=tools.mod gocyclo -over 25 -ignore '_test\.go$$' .
+	GOWORK=off $(GO) tool -modfile=tools.mod gocognit -over 65 -ignore '_test\.go$$' .
+	@set -e; for dir in $(MODULES); do \
+		(cd "$$dir"; $(GO) vet -tags=tmux ./...; \
+		GOWORK=off $(GO) tool -modfile="$(abspath tools.mod)" staticcheck -tags=tmux ./...); \
+	done
+	$(MAKE) test
+	bash scripts/core-consumer-test.sh
+	bash scripts/echo-test.sh
+	python3 scripts/daemon-test.py
+	bash scripts/autonomous-e2e.sh
+	bash scripts/shared-images-test.sh
+endif

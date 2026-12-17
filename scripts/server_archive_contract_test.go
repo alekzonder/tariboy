@@ -7,7 +7,11 @@ import (
 	"testing"
 )
 
-// Desktop and the release packager must agree on archive names.
+// The release publishes the archives SSH servers download: `tariboy update`
+// on Linux and the Desktop installer on every server platform. The archive
+// builder, the packager, the release gate, the Desktop and the updater must
+// name the same files, so drift in any one of them is caught here rather than
+// by a failed install on a host.
 func TestServerArchiveContractIsShared(t *testing.T) {
 	root := repositoryRoot(t)
 	for _, expectation := range []struct {
@@ -27,6 +31,10 @@ func TestServerArchiveContractIsShared(t *testing.T) {
 		{filepath.Join("desktop", "src-tauri", "src", "remote-download.sh"), `tariboy_${version}_linux-aarch64.tar.gz`},
 		{filepath.Join("desktop", "src-tauri", "src", "remote-download.sh"), `tariboy_${version}_darwin-arm64.tar.gz`},
 		{filepath.Join("desktop", "src-tauri", "src", "provision.rs"), `"https://github.com/alekzonder/tariboy/releases"`},
+		{filepath.Join("internal", "selfupdate", "selfupdate.go"), `DefaultBaseURL = "https://github.com/alekzonder/tariboy/releases"`},
+		{filepath.Join("internal", "selfupdate", "selfupdate.go"), `archiveFormat = "tariboy_%s_linux-%s.tar.gz"`},
+		{filepath.Join("internal", "selfupdate", "selfupdate.go"), `"amd64": "x86_64",`},
+		{filepath.Join("internal", "selfupdate", "selfupdate.go"), `"arm64": "aarch64",`},
 	} {
 		contents, err := os.ReadFile(filepath.Join(root, expectation.path))
 		if err != nil {

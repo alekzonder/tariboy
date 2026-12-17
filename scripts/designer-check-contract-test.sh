@@ -33,6 +33,6 @@ for part in \
 done
 
 # The target is not part of `check`; it must still be a declared phony target.
-make --no-print-directory -np -C "$repo_root" designer-check | grep -E '^\.PHONY:.* designer-check( |$)' >/dev/null
+grep -Eq '^\.PHONY:.* designer-check( |$)' "$repo_root/Makefile"
 
 echo "designer-check contract ok"
