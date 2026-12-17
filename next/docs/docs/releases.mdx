@@ -6,7 +6,7 @@ installer requires Bash, curl, Python 3 and a private writable home.
 For the initial release on a clean host, download the script as a file.
 
 ```bash
-v=0.900.0
+v=0.901.0
 url="https://github.com/alekzonder/tariboy/releases/download/next-v$v"
 curl -q -fsSL --proto '=https' "$url/install.sh" -o install.sh
 curl -q -fsSL --proto '=https' "$url/SHA256SUMS" -o SHA256SUMS
@@ -32,11 +32,23 @@ and start with fresh [state](architecture/state-model.mdx). Remove
 old TARIBOY_* overrides from the launch environment. Never synthesize
 a VERSION marker. No data migration is provided.
 
+## Changes in 0.901.0
+
+Review scripts before upgrading. Use `tariboy image build . --name basic`.
+The image name is now a required option. Use `--tag` and `--capability`
+for lists. JSON module installation requires explicit `--approved`.
+Use `tariboy help` offline and see [commands](reference/commands.md)
+for exit codes, log filtering and background operation controls.
+
+A running iteration can stay on its shim during update. Check
+`tariboy operation list` before restarting. A daemon restart can interrupt
+background operations. Confirm published state before running them again.
+
 ## Update and rollback
 
 ```bash
 tariboy update
-tariboy update 0.900.1
+tariboy update 0.901.0
 tariboy update --cleanup --keep 5
 tariboy rollback
 ```
