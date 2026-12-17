@@ -111,7 +111,7 @@ func (v threadView) follow(ctx context.Context, peer *rpckit.Peer, cursor *core.
 		case err := <-readErr:
 			return err
 		case line := <-lines:
-			if line == "/exit" {
+			if strings.TrimSpace(line) == "/exit" {
 				return nil
 			}
 			if err := v.input(ctx, line); err != nil {
@@ -213,7 +213,7 @@ func (v threadView) input(ctx context.Context, line string) error {
 	if len(args) == 0 {
 		return nil
 	}
-	if line == "/cancel" {
+	if strings.TrimSpace(line) == "/cancel" {
 		return v.client.Call(ctx, "core.thread.cancel", v.id, nil)
 	}
 	if args[0] == "/respond" {
