@@ -1,0 +1,260 @@
+package core
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"sync"
+	"time"
+
+	"github.com/alekzonder/tariboy/next/core/internal/thread"
+	"github.com/alekzonder/tariboy/next/core/shim"
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
+)
+
+type ThreadConfig = thread.Config
+type Thread struct {
+	thread.Metadata
+	RequestID   string             `json:"request_id,omitempty"`
+	Permissions []harnesskit.Event `json:"permissions,omitempty"`
+}
+
+type ThreadBatch struct {
+	RunID  string             `json:"run_id"`
+	Seq    uint64             `json:"seq"`
+	Gap    bool               `json:"gap"`
+	Events []harnesskit.Event `json:"events"`
+}
+type Threads struct {
+	r       *Runtime
+	store   *thread.Store
+	busy    sync.Map
+	life    sync.RWMutex
+	stopped bool
+}
+
+func (s *Threads) save(ctx context.Context, t *Thread) error {
+	t.UpdatedAt = time.Now().UTC()
+	var event Event
+	err := s.r.store.Update(ctx, func(tx *sql.Tx) error {
+		if err := thread.Save(ctx, tx, t.Metadata); err != nil {
+			return err
+		}
+		var err error
+		event, err = s.r.bus.Append(ctx, tx, "thread.changed", map[string]string{"id": t.ID, "status": t.Status})
+		return err
+	})
+	if err == nil {
+		s.r.bus.Notify(event)
+		s.r.opts.Logger.Info("thread changed", "id", t.ID, "run", t.RunID, "status", t.Status)
+	}
+	return err
+}
+
+func native(c ThreadConfig, id string) harnesskit.Config {
+	return harnesskit.Config{CWD: c.CWD, Harness: c.Harness, Model: c.Model, Effort: c.Effort, PermissionMode: c.PermissionMode, HarnessOptions: c.HarnessOptions, SessionID: id}
+}
+func validateThread(ctx context.Context, in *ThreadConfig) error {
+	if err := native(*in, "").Validate(ctx); err != nil {
+		return err
+	}
+	in.CWD = filepath.Clean(in.CWD)
+	info, err := os.Stat(in.CWD)
+	if err != nil || !info.IsDir() {
+		return harnesskit.ErrInvalid
+	}
+	return nil
+}
+func (s *Threads) Create(ctx context.Context, in ThreadConfig) (Thread, error) {
+	if err := validateThread(ctx, &in); err != nil {
+		return Thread{}, err
+	}
+	t := Thread{Metadata: thread.Metadata{Config: in, ID: rand.Text(), CreatedAt: time.Now().UTC(), Status: "new", Resume: harnesskit.Unknown, History: harnesskit.Unknown}}
+	err := s.save(ctx, &t)
+	return t, err
+}
+
+func (s *Threads) Get(ctx context.Context, id string) (Thread, error) {
+	m, err := s.store.Get(ctx, id)
+	t := Thread{Metadata: m}
+	if err == nil && t.RunID != "" {
+		err = s.snapshot(ctx, &t)
+	}
+	return t, err
+}
+
+func (s *Threads) List(ctx context.Context, cwd string) ([]Thread, error) {
+	if cwd != "" {
+		if !filepath.IsAbs(cwd) {
+			return nil, harnesskit.ErrInvalid
+		}
+		cwd = filepath.Clean(cwd)
+	}
+	list, err := s.store.List(ctx, cwd, false)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Thread, 0, len(list))
+	for _, m := range list {
+		t := Thread{Metadata: m}
+		if t.RunID != "" {
+			if err := s.snapshot(ctx, &t); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, t)
+	}
+	return out, nil
+}
+
+// Reject overlapping mutations instead of queuing an input behind a turn.
+func (s *Threads) change(ctx context.Context, id string, fn func(context.Context, *Thread) error) error {
+	s.life.RLock()
+	defer s.life.RUnlock()
+	if s.stopped || s.r.lifetime.Err() != nil {
+		return context.Canceled
+	}
+	if _, busy := s.busy.LoadOrStore(id, true); busy {
+		return harnesskit.ErrBusy
+	}
+	defer s.busy.Delete(id)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(s.r.lifetime, cancel)()
+	m, err := s.store.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	t := Thread{Metadata: m}
+	if t.RunID != "" {
+		active, err := s.active(t)
+		if err != nil {
+			return err
+		}
+		if !active {
+			if err = s.finish(ctx, &t); err != nil {
+				return err
+			}
+		}
+	}
+	return fn(ctx, &t)
+}
+
+func (s *Threads) Update(ctx context.Context, id string, in ThreadConfig) (Thread, error) {
+	var updated Thread
+	err := s.change(ctx, id, func(ctx context.Context, t *Thread) error {
+		if err := validateThread(ctx, &in); err != nil {
+			return err
+		}
+		if t.SessionID != "" && (in.CWD != t.CWD || in.Harness != t.Harness) {
+			return errors.New("changing harness or cwd requires a new thread")
+		}
+		if t.RunID != "" {
+			if t.SessionID == "" {
+				return harnesskit.ErrBusy
+			}
+			current := t.Config
+			current.Title = in.Title
+			if !reflect.DeepEqual(in, current) {
+				return errors.New("unload the thread before changing harness settings")
+			}
+		}
+		t.Config = in
+		if err := s.save(ctx, t); err != nil {
+			return err
+		}
+		updated = *t
+		return nil
+	})
+	return updated, err
+}
+
+func (s *Threads) Send(ctx context.Context, id, text string) error {
+	if text == "" {
+		return harnesskit.ErrInvalid
+	}
+	return s.change(ctx, id, func(ctx context.Context, t *Thread) error {
+		if err := s.ensure(ctx, t); err != nil {
+			return err
+		}
+		_, err := s.target(*t).Call(ctx, shim.SessionRequest{Method: "send", Text: text})
+		return err
+	})
+}
+
+func (s *Threads) History(ctx context.Context, id string) ([]harnesskit.Event, error) {
+	var events []harnesskit.Event
+	err := s.change(ctx, id, func(ctx context.Context, t *Thread) error {
+		if t.SessionID == "" || t.History != harnesskit.Supported {
+			return harnesskit.ErrUnsupported
+		}
+		if err := s.ensure(ctx, t); err != nil {
+			return err
+		}
+		reply, err := s.target(*t).Call(ctx, shim.SessionRequest{Method: "history"})
+		events = reply.Events
+		return err
+	})
+	return events, err
+}
+
+// Watch returns one bounded batch. Continue with the returned run and sequence.
+func (s *Threads) Watch(ctx context.Context, id, run string, after uint64) (ThreadBatch, error) {
+	m, err := s.store.Get(ctx, id)
+	if err != nil {
+		return ThreadBatch{}, err
+	}
+	gap := run != "" && run != m.RunID
+	if gap {
+		after = 0
+	}
+	if m.RunID == "" {
+		return ThreadBatch{Gap: gap}, nil
+	}
+	r, err := s.target(Thread{Metadata: m}).Call(ctx, shim.SessionRequest{Method: "watch", After: after})
+	return ThreadBatch{RunID: r.Run, Seq: r.Seq, Gap: gap || r.Gap || err != nil, Events: r.Events}, err
+}
+
+func (s *Threads) Respond(ctx context.Context, id, permission, choice string) error {
+	return s.control(ctx, id, shim.SessionRequest{Method: "respond", Permission: permission, Choice: choice})
+}
+func (s *Threads) Cancel(ctx context.Context, id string) error {
+	return s.control(ctx, id, shim.SessionRequest{Method: "cancel"})
+}
+func (s *Threads) Unload(ctx context.Context, id string) error {
+	return s.control(ctx, id, shim.SessionRequest{Method: "unload"})
+}
+func (s *Threads) Remove(ctx context.Context, id string) error {
+	return s.control(ctx, id, shim.SessionRequest{Method: "remove"})
+}
+func (s *Threads) control(ctx context.Context, id string, q shim.SessionRequest) error {
+	return s.change(ctx, id, func(ctx context.Context, t *Thread) error {
+		if t.RunID != "" {
+			if t.Status == "starting" {
+				return harnesskit.ErrBusy
+			}
+			if _, err := s.target(*t).Call(ctx, q); err != nil {
+				return err
+			}
+			if q.Method != "unload" && q.Method != "remove" {
+				return nil
+			}
+			if err := s.waitStopped(ctx, t); err != nil {
+				return err
+			}
+		}
+		switch q.Method {
+		case "remove":
+			t.Status = "removed"
+			return s.save(ctx, t)
+		case "unload":
+			return nil
+		default:
+			return harnesskit.ErrBusy
+		}
+	})
+}

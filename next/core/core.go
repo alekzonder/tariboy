@@ -14,6 +14,7 @@ import (
 	"github.com/alekzonder/tariboy/next/core/internal/image"
 	"github.com/alekzonder/tariboy/next/core/internal/module"
 	"github.com/alekzonder/tariboy/next/core/internal/storage"
+	"github.com/alekzonder/tariboy/next/core/internal/thread"
 	"github.com/alekzonder/tariboy/next/libs/mailkit"
 	"github.com/alekzonder/tariboy/next/libs/operationkit"
 )
@@ -36,6 +37,7 @@ type Runtime struct {
 	Operations *operationkit.Store
 	Events     EventStream
 	Iterations *Iterations
+	Threads    *Threads
 
 	opts  Options
 	store *storage.Store
@@ -87,6 +89,11 @@ func (r *Runtime) init() error {
 	if err != nil {
 		return err
 	}
+	threads, err := thread.Open(db)
+	if err != nil {
+		return err
+	}
+	r.Threads = &Threads{r: r, store: threads}
 	r.bus = bus
 	r.Events = bus
 	r.Agents = &Agents{r: r, store: agents}
@@ -110,6 +117,9 @@ func (r *Runtime) Start(ctx context.Context) error {
 		return errors.New("runtime cannot be started twice")
 	}
 	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := r.Threads.poll(ctx); err != nil {
 		return err
 	}
 	if err := r.Iterations.recover(ctx); err != nil {
@@ -142,6 +152,10 @@ func (r *Runtime) stop() {
 	if loopDone != nil {
 		<-loopDone
 	}
+	// Wait for outstanding session operations before the host closes the proxy.
+	r.Threads.life.Lock()
+	r.Threads.stopped = true
+	r.Threads.life.Unlock()
 	r.host.Close()
 	r.closeTools()
 	close(r.done)

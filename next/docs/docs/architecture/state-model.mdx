@@ -129,3 +129,15 @@ completion. Deleting logs alone preserves history and results.
 Preview manual cleanup with `tariboy operation cleanup --dry-run`.
 Use `--older-than 48h` to replace the log age for one cleanup. The history
 age and size limits still apply.
+
+## Threads
+
+The threads table in core.db stores settings, native binding, current run
+and lifecycle metadata. Durable thread notifications carry only an ID and
+status. The core logger records lifecycle transitions. Private lock and
+result files live in sessions/RUN under the base. Conversation history stays
+with the harness. The optional proxy has separate audit storage.
+
+Set `thread_idle_timeout: 15m` in YAML, `--thread-idle-timeout` or
+`TARIBOY_THREAD_IDLE_TIMEOUT` for newly launched shims. Zero selects the
+15 minute default. A detached shim enforces its original timeout.

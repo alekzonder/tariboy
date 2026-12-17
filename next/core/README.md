@@ -95,3 +95,43 @@ during a running iteration. Run `ttool list` in the agent environment to
 discover available tools, then `ttool sample.measure '{"text":"hello"}'`.
 Both use the current iteration's authenticated local socket. The core
 checks access again before returning the provider's JSON response.
+
+## Interactive threads
+
+After Start, register an independent conversation in an absolute project
+directory. Registration requires no agent, image or daemon. The first Send
+starts the shim and native harness.
+
+```go
+t, err := r.Threads.Create(ctx, core.ThreadConfig{
+    Title: "Project review", Harness: "codex", CWD: project,
+})
+if err != nil { return err }
+if err := r.Threads.Send(ctx, t.ID, "Review the project structure"); err != nil {
+    return err
+}
+batch, err := r.Threads.Watch(ctx, t.ID, "", 0)
+```
+
+Send acknowledges adapter delivery. Check Get for current status and
+pending permissions. Pass a permission ID and a listed choice to Respond.
+Use Cancel to interrupt the current request. A concurrent Send can return
+harnesskit.ErrBusy. During generation the shim targets the existing
+request when steering is supported. A disconnected caller should check
+status and History before deciding whether to resend.
+
+Watch returns one batch. Poll with batch.RunID and batch.Seq to continue.
+On Gap refresh Get and native History. History can restore an unloaded
+session and can return ErrBusy or ErrUnsupported. Treat events, settings
+and history as private. Keep them out of general logs and module APIs.
+
+List accepts an absolute cwd or an empty string for all threads. Update
+takes the complete Config from Get with your changes. Unload before changing
+harness settings. A bound session keeps its harness and directory. On
+confirmed session loss create a separate thread. Remove requires idle work
+and leaves the project, harness data and proxy audit intact.
+
+Options.ThreadIdleTimeout defaults to 15 minutes. PrepareThread can supply a
+private proxy base URL ending in /v1. FinishedThread receives the exact run
+to release. Active checks a lease during recovery. Hooks can run concurrently
+for different threads and must honor cancellation.

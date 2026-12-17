@@ -24,10 +24,10 @@ type sessionEntry struct {
 }
 
 func (l *sessionLog) touch() { l.mu.Lock(); l.last = time.Now(); l.mu.Unlock() }
-func (l *sessionLog) expired(d time.Duration) bool {
+func (l *sessionLog) expired(seq uint64, d time.Duration) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return time.Since(l.last) >= d
+	return seq == l.seq && time.Since(l.last) >= d
 }
 func (l *sessionLog) add(e harnesskit.Event) {
 	b, _ := json.Marshal(e)

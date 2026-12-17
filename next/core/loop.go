@@ -26,6 +26,9 @@ func (r *Runtime) run(ctx context.Context) {
 		case <-ticker.C:
 		case <-r.wake:
 		}
+		if err := r.Threads.poll(ctx); err != nil && ctx.Err() == nil {
+			r.opts.Logger.Error("thread poll failed")
+		}
 		if err := r.Mail.expire(ctx); err != nil && ctx.Err() == nil {
 			r.opts.Logger.Error("mail expiration", "err", err)
 		}

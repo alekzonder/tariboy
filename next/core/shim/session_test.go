@@ -33,7 +33,7 @@ func TestSessionReconnect(t *testing.T) {
 			default:
 			}
 			r, err := target.Call(ctx, SessionRequest{Method: "watch"})
-			if err == nil && r.State == kind {
+			if err == nil && r.State == kind && (kind != "permission" || len(r.Events) >= 2) {
 				return r
 			}
 			time.Sleep(time.Millisecond * 5)

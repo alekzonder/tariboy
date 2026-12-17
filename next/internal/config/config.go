@@ -15,22 +15,24 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
 
 type Config struct {
-	Operations  Operations `yaml:"operations" json:"operations,omitzero"`
-	Logging     Logging    `yaml:"logging" json:"logging,omitzero"`
-	File        string     `yaml:"-" json:"file"`
-	BaseDir     string     `yaml:"base_dir" json:"base_dir"`
-	RuntimeRoot string     `yaml:"runtime_dir" json:"runtime_dir"`
-	RuntimeDir  string     `yaml:"-" json:"runtime_path"`
-	ShimBin     string     `yaml:"shim_bin" json:"shim_bin"`
-	MailBin     string     `yaml:"mail_bin" json:"mail_bin"`
-	Listen      string     `yaml:"listen" json:"listen"`
-	TokenFile   string     `yaml:"token_file" json:"token_file"`
-	Proxy       Proxy      `yaml:"proxy" json:"proxy"`
+	ThreadIdleTimeout time.Duration `yaml:"thread_idle_timeout" json:"thread_idle_timeout,omitzero"`
+	Operations        Operations    `yaml:"operations" json:"operations,omitzero"`
+	Logging           Logging       `yaml:"logging" json:"logging,omitzero"`
+	File              string        `yaml:"-" json:"file"`
+	BaseDir           string        `yaml:"base_dir" json:"base_dir"`
+	RuntimeRoot       string        `yaml:"runtime_dir" json:"runtime_dir"`
+	RuntimeDir        string        `yaml:"-" json:"runtime_path"`
+	ShimBin           string        `yaml:"shim_bin" json:"shim_bin"`
+	MailBin           string        `yaml:"mail_bin" json:"mail_bin"`
+	Listen            string        `yaml:"listen" json:"listen"`
+	TokenFile         string        `yaml:"token_file" json:"token_file"`
+	Proxy             Proxy         `yaml:"proxy" json:"proxy"`
 }
 
 type Proxy struct {
@@ -91,6 +93,7 @@ func flags(c *Config) *flag.FlagSet {
 	f.StringVar(&c.File, "config", c.File, "YAML configuration file")
 	f.StringVar(&c.BaseDir, "base-dir", c.BaseDir, "shared data directory")
 	f.StringVar(&c.RuntimeRoot, "runtime-dir", c.RuntimeRoot, "parent directory for private sockets")
+	f.DurationVar(&c.ThreadIdleTimeout, "thread-idle-timeout", c.ThreadIdleTimeout, "unload idle resumable threads (default 15m)")
 	f.StringVar(&c.ShimBin, "shim-bin", c.ShimBin, "shim executable")
 	f.StringVar(&c.MailBin, "mail-bin", c.MailBin, "mail executable")
 	f.StringVar(&c.Listen, "listen", c.Listen, "optional loopback TCP address")
@@ -187,6 +190,9 @@ func read(c *Config, explicit bool) error {
 }
 
 func (c *Config) resolve() error {
+	if c.ThreadIdleTimeout < 0 {
+		return errors.New("negative thread idle timeout")
+	}
 	if !filepath.IsAbs(c.BaseDir) || !filepath.IsAbs(c.RuntimeRoot) {
 		return errors.New("base and runtime directories must be absolute")
 	}

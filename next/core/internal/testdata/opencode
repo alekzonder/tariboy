@@ -6,12 +6,12 @@ for line in sys.stdin:
  m=json.loads(line)
  method=m.get("method")
  if method=="initialize": send(id=m["id"],result=dict(protocolVersion=1,agentInfo=dict(version="2.5.1"),agentCapabilities=dict(loadSession=not os.path.exists("volatile"))))
- elif method=="session/new": send(id=m["id"],result=dict(sessionId="native"))
+ elif method=="session/new": send(id=m["id"],result=dict(sessionId="native",configOptions=[dict(id="model",currentValue="tariboy/fake")]))
  elif method=="session/load":
   if os.path.exists("lost"): send(id=m["id"],error=dict(code=-32002,message="Resource not found",data=dict(sessionId="native")))
   else:
    delta("history")
-   send(id=m["id"],result={})
+   send(id=m["id"],result=dict(configOptions=[dict(id="model",currentValue="tariboy/fake")]))
  elif method=="session/prompt":
   turn=m["id"]
   delta("begin")
