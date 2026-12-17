@@ -5,10 +5,12 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"time"
 
 	"github.com/alekzonder/tariboy/core"
+	"github.com/alekzonder/tariboy/libs/imagekit/imgstore"
 	"github.com/alekzonder/tariboy/libs/mailkit"
 )
 
@@ -103,6 +105,12 @@ func main() {
 		len(reply) != 1 || reply[0].Text != "pong" || reply[0].From != "agent:bob" || reply[0].InReplyTo != request[0].ID {
 		panic(fmt.Sprintf("unexpected mail: %+v %+v", request, reply))
 	}
+	// The published image library must recognize the database of the embedded runtime.
+	store := imgstore.Store{Dir: filepath.Join(opts.BaseDir, "images"), Shared: true}
+	if err := store.Remove(imgstore.Ref{Name: "scheduled", Tag: "latest"}); err == nil {
+		panic("imagekit removed an agent's pinned image")
+	}
+	must(r.Images.Inspect("scheduled"))
 	check(r.Close())
 	fmt.Println("standalone core consumer passed")
 }
