@@ -818,6 +818,7 @@ autonomous-check:
 			$(GO) vet ./...; \
 			$(GO) test ./...); \
 	done
+	bash scripts/core-consumer-test.sh
 
 module-names-check:
 	python3 scripts/module_names_test.py

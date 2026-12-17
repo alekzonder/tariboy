@@ -1,0 +1,148 @@
+// Package core runs agents and their local services independently of the daemon.
+package core
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sync"
+
+	"github.com/alekzonder/tariboy/core/internal/agent"
+	"github.com/alekzonder/tariboy/core/internal/events"
+	"github.com/alekzonder/tariboy/core/internal/image"
+	"github.com/alekzonder/tariboy/core/internal/storage"
+	"github.com/alekzonder/tariboy/libs/mailkit"
+)
+
+type Event = events.Event
+type EventStream interface {
+	Subscribe() (<-chan Event, func())
+	Replay(context.Context, string) ([]Event, error)
+	Ack(context.Context, string, int64) error
+}
+
+type Runtime struct {
+	tools      map[string]*http.Server
+	Agents     *Agents
+	Images     *Images
+	Mail       *Mail
+	Events     EventStream
+	Iterations *Iterations
+
+	opts  Options
+	store *storage.Store
+	bus   *events.Bus
+	// Serialize lifecycle changes separately from SQLite transactions.
+	mu                        sync.Mutex
+	started, stopping, closed bool
+	cancel                    context.CancelFunc
+	done                      chan struct{}
+	wake                      chan struct{}
+}
+
+func Open(o Options) (*Runtime, error) {
+	if err := o.resolve(); err != nil {
+		return nil, err
+	}
+	db, err := storage.Open(o.BaseDir)
+	if err != nil {
+		return nil, err
+	}
+	r := &Runtime{opts: o, store: db, done: make(chan struct{}), wake: make(chan struct{}, 1)}
+	if err := r.init(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return r, nil
+}
+
+func (r *Runtime) init() error {
+	r.tools = make(map[string]*http.Server)
+	if err := os.MkdirAll(r.opts.RuntimeDir, 0700); err != nil {
+		return err
+	}
+	db := r.store.DB
+	agents, err := agent.Open(db)
+	if err != nil {
+		return err
+	}
+	bus, err := events.Open(db, r.opts.EventRetention)
+	if err != nil {
+		return err
+	}
+	mail, err := mailkit.Open(db)
+	if err != nil {
+		return err
+	}
+	r.bus = bus
+	r.Events = bus
+	r.Agents = &Agents{r: r, store: agents}
+	r.Images = &Images{store: image.Store{Dir: filepath.Join(r.opts.BaseDir, "images")}}
+	r.Mail = &Mail{r: r, store: mail}
+	r.Iterations, err = openIterations(r)
+	return err
+}
+
+func (r *Runtime) Start(ctx context.Context) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.started || r.closed || r.stopping {
+		return errors.New("runtime cannot be started twice")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := r.Iterations.recover(ctx); err != nil {
+		r.closeTools()
+		return err
+	}
+	loop, cancel := context.WithCancel(context.Background())
+	r.cancel = cancel
+	r.started = true
+	go r.run(loop)
+	r.signal()
+	return nil
+}
+
+func (r *Runtime) signal() {
+	select {
+	case r.wake <- struct{}{}:
+	default:
+	}
+}
+
+// Shutdown detaches running shims. Use Agents.Stop to stop an agent explicitly.
+func (r *Runtime) Shutdown(ctx context.Context) error {
+	r.mu.Lock()
+	if !r.stopping {
+		r.stopping = true
+		if r.started {
+			r.cancel()
+		} else {
+			close(r.done)
+		}
+	}
+	r.mu.Unlock()
+	select {
+	case <-r.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (r *Runtime) Close() error {
+	if err := r.Shutdown(context.Background()); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return nil
+	}
+	r.closed = true
+	r.bus.Close()
+	return r.store.Close()
+}

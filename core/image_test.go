@@ -1,0 +1,121 @@
+package core_test
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/alekzonder/tariboy/core"
+	"github.com/alekzonder/tariboy/libs/mailkit"
+)
+
+func project(t *testing.T, body string) string {
+	t.Helper()
+	root := t.TempDir()
+	for path, data := range map[string]string{
+		"Tariboyfile.yaml": "schema_version: 2\ncapabilities:\n  - name: mail\nprompts:\n  - file: ./hello.md\nskills:\n  - dir: ./skills/test\n",
+		"hello.md":         body, "skills/test/SKILL.md": "---\nname: test\ndescription: Help with this test.\n---\nOK\n",
+	} {
+		f := filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(f), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
+}
+
+func TestAgentAndMail(t *testing.T) {
+	ctx := context.Background()
+	r, err := core.Open(core.Options{BaseDir: t.TempDir(), RuntimeDir: t.TempDir(), ShimBin: "true", MailBin: "true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if err := r.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	im, err := r.Images.Build(project(t, "hello"), "demo", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "demo", Harness: "stub"})
+	if err != nil || a.Digest != im.Digest {
+		t.Fatal(a, err)
+	}
+	if _, err := r.Mail.Send(ctx, "operator:local", mailkit.SendParams{To: []string{"agent:bob", "agent:absent"}, Text: "rollback"}); err == nil {
+		t.Fatal("missing recipient")
+	}
+	until := time.Now().Add(10 * time.Millisecond)
+	p := mailkit.SendParams{To: []string{"agent:bob"}, Text: "hi", Deadline: &until, Key: "one"}
+	for range 2 {
+		if _, err := r.Mail.Send(ctx, "operator:local", p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	inbox, err := r.Mail.List(ctx, "agent:bob", mailkit.ListParams{})
+	if err != nil || len(inbox) != 1 {
+		t.Fatal(inbox, err)
+	}
+	if _, err := r.Mail.Read(ctx, "operator:local", inbox[0].ID); err == nil {
+		t.Fatal("read recipient copy")
+	}
+	for {
+		notices, err := r.Mail.List(ctx, "operator:local", mailkit.ListParams{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(notices) == 1 && notices[0].Kind == "deadline" {
+			break
+		}
+		if time.Now().After(until.Add(4 * time.Second)) {
+			t.Fatal(notices)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := r.Agents.Remove(ctx, "bob"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestImageRequirementsAndAgentEvents(t *testing.T) {
+	ctx := t.Context()
+	r, err := core.Open(core.Options{BaseDir: t.TempDir(), RuntimeDir: t.TempDir(), ShimBin: "true", MailBin: "true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if _, err := r.Images.Build(project(t, "prompt"), "test", nil); err != nil {
+		t.Fatal(err)
+	}
+	cfg := core.AgentConfig{Name: "bob", Image: "test", Harness: "invalid"}
+	if _, err := r.Agents.Create(ctx, cfg); err == nil {
+		t.Fatal("unrecognized harness")
+	}
+	cfg.Harness = "stub"
+	cfg.Capabilities = []string{"undeclared"}
+	if _, err := r.Agents.Create(ctx, cfg); err == nil {
+		t.Fatal("unexpected grants")
+	}
+	sub, stop := r.Events.Subscribe()
+	defer stop()
+	cfg.Capabilities = []string{"mail"}
+	if _, err := r.Agents.Create(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case event := <-sub:
+		if event.Name != "core.agent.created" {
+			t.Fatal(event)
+		}
+		if _, err := r.Agents.Get(ctx, "bob"); err != nil {
+			t.Fatal(err)
+		}
+	default:
+		t.Fatal("no creation event")
+	}
+}
