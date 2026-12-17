@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"strconv"
@@ -37,6 +38,7 @@ type Reporter struct {
 	done      bool
 	seq       int64
 	sizes     [2]int64
+	owners    [3]string
 	requestID string
 }
 
@@ -68,7 +70,7 @@ func (r *Reporter) Report(e Event) error {
 	if err = r.append(e, append(line, '\n')); err != nil {
 		issue = "incomplete logs"
 	}
-	_, saveErr := s.db.Exec(`UPDATE operations SET seq=?,stage=coalesce(nullif(?,''),stage),events=?,output=?,issue=coalesce(nullif(?,''),issue) WHERE id=? AND status='running'`, r.seq, e.Stage, r.sizes[0], r.sizes[1], issue, r.id)
+	_, saveErr := s.db.Exec(`UPDATE operations SET seq=?,stage=coalesce(nullif(?,''),stage),events=?,output=?,dir_id=?,events_id=?,output_id=?,issue=coalesce(nullif(?,''),issue) WHERE id=? AND status='running'`, r.seq, e.Stage, r.sizes[0], r.sizes[1], r.owners[0], r.owners[1], r.owners[2], issue, r.id)
 	s.files.Unlock()
 	m.mu.Lock()
 	m.changed()
@@ -76,8 +78,13 @@ func (r *Reporter) Report(e Event) error {
 	return errors.Join(err, saveErr)
 }
 
+func identity(info os.FileInfo) string {
+	stat := info.Sys().(*syscall.Stat_t)
+	return fmt.Sprintf("%d:%d", stat.Dev, stat.Ino)
+}
+
 // Pin the directory and verify identity before touching any child, even for in-tree symlinks.
-func (s *Store) directory(id int64, create bool) (*os.Root, error) {
+func (s *Store) directory(id int64, owner *string, create bool) (*os.Root, error) {
 	name := strconv.FormatInt(id, 10)
 	if create {
 		if err := s.root.Mkdir(name, 0700); err != nil {
@@ -88,7 +95,7 @@ func (s *Store) directory(id int64, create bool) (*os.Root, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !info.IsDir() {
+	if !info.IsDir() || (!create && identity(info) != *owner) {
 		return nil, errJournal
 	}
 	dir, err := s.root.OpenRoot(name)
@@ -100,13 +107,14 @@ func (s *Store) directory(id int64, create bool) (*os.Root, error) {
 		dir.Close()
 		return nil, errJournal
 	}
+	*owner = identity(actual)
 	return dir, nil
 }
 
-func journalFile(dir *os.Root, name string, flags int) (*os.File, error) {
+func journalFile(dir *os.Root, name string, owner *string, flags int) (*os.File, error) {
 	if flags&os.O_CREATE == 0 {
 		info, err := dir.Lstat(name)
-		if err != nil || !info.Mode().IsRegular() {
+		if err != nil || !info.Mode().IsRegular() || identity(info) != *owner {
 			return nil, errJournal
 		}
 	}
@@ -115,16 +123,17 @@ func journalFile(dir *os.Root, name string, flags int) (*os.File, error) {
 		return nil, errJournal
 	}
 	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Sys().(*syscall.Stat_t).Nlink != 1 {
+	if err != nil || !info.Mode().IsRegular() || info.Sys().(*syscall.Stat_t).Nlink != 1 || (flags&os.O_CREATE == 0 && identity(info) != *owner) {
 		f.Close()
 		return nil, errJournal
 	}
+	*owner = identity(info)
 	return f, nil
 }
 
 func (r *Reporter) append(e Event, line []byte) error {
 	s := r.manager.store
-	dir, err := s.directory(r.id, r.sizes[0] == 0)
+	dir, err := s.directory(r.id, &r.owners[0], r.owners[0] == "")
 	if err != nil {
 		return errJournal
 	}
@@ -134,12 +143,15 @@ func (r *Reporter) append(e Event, line []byte) error {
 			break
 		}
 		flags := os.O_RDWR | os.O_APPEND
-		if r.sizes[i] == 0 {
+		if r.owners[i+1] == "" {
 			flags |= os.O_CREATE | os.O_EXCL
 		}
-		f, err := journalFile(dir, name, flags)
+		f, err := journalFile(dir, name, &r.owners[i+1], flags)
 		if err != nil {
 			return err
+		}
+		if i == 0 && r.sizes[i]+int64(len(line)) > s.policy.OperationBytes/2 {
+			s.cursors[r.id%64] = cursor{}
 		}
 		size, writeErr := appendLine(f, line, e, s.policy.OperationBytes/2, r.sizes[i])
 		closeErr := f.Close()
@@ -197,27 +209,34 @@ func appendLine(f *os.File, line []byte, e Event, limit, expected int64) (int64,
 	return expected + int64(n), err
 }
 
+type cursor struct{ id, seq, offset int64 }
+
 func (s *Store) Logs(ctx context.Context, id, after int64, limit int) ([]Event, error) {
 	s.files.Lock()
 	defer s.files.Unlock()
-	o, err := scan(s.db.QueryRowContext(ctx, columns+"WHERE id=?", id))
+	o, err := s.scan(s.db.QueryRowContext(ctx, columns+"WHERE id=?", id))
 	if err != nil {
 		return nil, err
 	}
 	if o.Seq == 0 || after >= o.Seq {
 		return []Event{}, nil
 	}
-	dir, err := s.directory(id, false)
+	dir, err := s.directory(id, &o.owners[0], false)
 	if err != nil {
 		return []Event{gap(id, o.Seq)}, nil
 	}
 	defer dir.Close()
-	f, err := journalFile(dir, files[0], os.O_RDONLY)
+	f, err := journalFile(dir, files[0], &o.owners[1], os.O_RDONLY)
 	if err != nil {
 		return []Event{gap(id, o.Seq)}, nil
 	}
 	defer f.Close()
-	scanner := bufio.NewScanner(io.LimitReader(f, o.sizes[0]))
+	slot := &s.cursors[o.ID%64]
+	var offset int64
+	if slot.id == id && slot.seq == after {
+		offset = slot.offset
+	}
+	scanner := bufio.NewScanner(io.NewSectionReader(f, offset, o.sizes[0]-offset))
 	events := []Event{}
 	size := 256
 	for scanner.Scan() {
@@ -228,6 +247,7 @@ func (s *Store) Logs(ctx context.Context, id, after int64, limit int) ([]Event, 
 		if json.Unmarshal(scanner.Bytes(), &e) != nil || e.OperationID != id || e.Seq > o.Seq {
 			break
 		}
+		offset += int64(len(scanner.Bytes()) + 1)
 		if e.Seq <= after {
 			continue
 		}
@@ -238,6 +258,7 @@ func (s *Store) Logs(ctx context.Context, id, after int64, limit int) ([]Event, 
 		}
 		events = append(events, e)
 		after = e.Seq
+		*slot = cursor{id, after, offset}
 		if len(events) >= pageLimit(limit) {
 			return events, nil
 		}

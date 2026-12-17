@@ -50,3 +50,13 @@ from completion, removing oldest completed logs first above 1 GB. Positive
 olderThan replaces only the log age. Dry runs report projected counts and
 bytes. Active rows and files remain protected. Policy zero values use
 these defaults. Time intervals use time.Duration and sizes use bytes.
+
+Terminal storage uses up to three guarded update attempts without repeating
+the worker. On exhaustion, Get and List show an interrupted snapshot with
+operation.storage_error while the store is open. Shutdown returns ErrStorage.
+After restart, normal interruption recovery applies to unfinished rows.
+
+The store records device and inode identities for each journal and its
+directory. Replacements cause a log issue and cleanup refuses to remove
+them. Expiring history also removes an empty owned directory. Sequential
+reads reuse a bounded cache of file offsets, invalidated on trimming.
