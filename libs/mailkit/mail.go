@@ -11,19 +11,20 @@ import (
 )
 
 type Letter struct {
-	Duplicate bool       `json:"-"` // Set only on Send results that reused an existing delivery.
-	ID        int64      `json:"id"`
-	Thread    int64      `json:"thread"`
-	InReplyTo int64      `json:"in_reply_to,omitempty"`
-	From      string     `json:"from"`
-	To        string     `json:"to"`
-	Subject   string     `json:"subject"`
-	Text      string     `json:"text"`
-	Kind      string     `json:"kind"`
-	Status    string     `json:"status"`
-	Read      bool       `json:"read"`
-	Created   time.Time  `json:"created"`
-	Deadline  *time.Time `json:"deadline,omitempty"`
+	Duplicate   bool       `json:"-"` // Set only on Send results that reused an existing delivery.
+	ID          int64      `json:"id"`
+	IterationID string     `json:"iteration_id,omitempty"`
+	Thread      int64      `json:"thread"`
+	InReplyTo   int64      `json:"in_reply_to,omitempty"`
+	From        string     `json:"from"`
+	To          string     `json:"to"`
+	Subject     string     `json:"subject"`
+	Text        string     `json:"text"`
+	Kind        string     `json:"kind"`
+	Status      string     `json:"status"`
+	Read        bool       `json:"read"`
+	Created     time.Time  `json:"created"`
+	Deadline    *time.Time `json:"deadline,omitempty"`
 }
 
 type SendParams struct {
@@ -79,7 +80,7 @@ func (s *Store) Send(ctx context.Context, tx *sql.Tx, from string, p SendParams)
 		// Reserve space for status changes and generated deadline notices.
 		used := 1 + 1024
 		for _, to := range p.To {
-			l, err := insert(ctx, tx, Letter{From: from, To: to, Subject: p.Subject, Text: p.Text, Deadline: p.Deadline, Status: status, Kind: "message"}, p.Key)
+			l, err := insert(ctx, tx, Letter{IterationID: s.iterationID, From: from, To: to, Subject: p.Subject, Text: p.Text, Deadline: p.Deadline, Status: status, Kind: "message"}, p.Key)
 			if err != nil {
 				return nil, err
 			}
@@ -106,7 +107,7 @@ func (s *Store) Reply(ctx context.Context, tx *sql.Tx, as string, p ReplyParams)
 		if err != nil {
 			return Letter{}, err
 		}
-		reply, err := insert(ctx, tx, Letter{From: as, To: parent.From, Thread: parent.Thread, InReplyTo: p.ID, Subject: parent.Subject, Text: p.Text, Kind: "reply", Status: "notice"}, "")
+		reply, err := insert(ctx, tx, Letter{IterationID: s.iterationID, From: as, To: parent.From, Thread: parent.Thread, InReplyTo: p.ID, Subject: parent.Subject, Text: p.Text, Kind: "reply", Status: "notice"}, "")
 		if err != nil {
 			return Letter{}, err
 		}

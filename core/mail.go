@@ -20,6 +20,11 @@ type Mail struct {
 	store *mailkit.Store
 }
 
+func (m Mail) forIteration(id string) *Mail {
+	m.store = m.store.WithIteration(id)
+	return &m
+}
+
 func (m *Mail) deliver(ctx context.Context, write func(*sql.Tx) ([]mailkit.Letter, error)) ([]mailkit.Letter, error) {
 	var letters []mailkit.Letter
 	var emitted []Event

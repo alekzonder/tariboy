@@ -38,6 +38,12 @@ return tx.Commit()
 All store methods take a transaction. Pass nil for automatic commit and
 rollback. With a supplied transaction, always roll it back on any error.
 
+A host can bind a private store handle using `store.WithIteration(id)` for
+each authenticated iteration. Send and Reply record `Letter.IterationID`
+in the same row as the delivery. The optional JSON field `iteration_id`
+is output only. A deduplicated send retains the original producer.
+The host store and generated deadline notices carry no iteration ID.
+
 Each distinct recipient gets a separate letter and thread. A nonempty key
 reuses the first row for the same sender and recipient, even if the body
 changes. On a partial retry, Send marks only reused deliveries with the transient

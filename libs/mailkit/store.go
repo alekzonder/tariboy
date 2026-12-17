@@ -8,7 +8,16 @@ import (
 	"time"
 )
 
-type Store struct{ db *sql.DB }
+type Store struct {
+	db          *sql.DB
+	iterationID string
+}
+
+// WithIteration binds outgoing sends and replies to a host-authenticated iteration.
+func (s Store) WithIteration(id string) *Store {
+	s.iterationID = id
+	return &s
+}
 
 func Open(db *sql.DB) (*Store, error) {
 	if db == nil {
@@ -19,7 +28,7 @@ func Open(db *sql.DB) (*Store, error) {
  id INTEGER PRIMARY KEY, root INTEGER, parent INTEGER NOT NULL,
  sender TEXT NOT NULL,recipient TEXT NOT NULL,subject TEXT NOT NULL,body TEXT NOT NULL,
  kind TEXT NOT NULL,status TEXT NOT NULL,is_read INTEGER NOT NULL DEFAULT 0,
- created INTEGER NOT NULL,deadline INTEGER,dedup TEXT,
+ created INTEGER NOT NULL,deadline INTEGER,dedup TEXT,iteration_id TEXT NOT NULL,
  UNIQUE(sender,recipient,dedup));
  CREATE INDEX IF NOT EXISTS mail_inbox ON mail_letters(recipient,id);
  CREATE INDEX IF NOT EXISTS mail_sent ON mail_letters(sender,id);
@@ -52,13 +61,13 @@ func within[T any](ctx context.Context, db *sql.DB, tx *sql.Tx, f func(*sql.Tx) 
 	return v, nil
 }
 
-const columns = "id,coalesce(root,id),parent,sender,recipient,subject,body,kind,status,is_read,created,deadline"
+const columns = "id,coalesce(root,id),parent,sender,recipient,subject,body,kind,status,is_read,created,deadline,iteration_id"
 
 func scan(row interface{ Scan(...any) error }) (Letter, error) {
 	var l Letter
 	var created int64
 	var due sql.NullInt64
-	err := row.Scan(&l.ID, &l.Thread, &l.InReplyTo, &l.From, &l.To, &l.Subject, &l.Text, &l.Kind, &l.Status, &l.Read, &created, &due)
+	err := row.Scan(&l.ID, &l.Thread, &l.InReplyTo, &l.From, &l.To, &l.Subject, &l.Text, &l.Kind, &l.Status, &l.Read, &created, &due, &l.IterationID)
 	if err != nil {
 		return Letter{}, err
 	}
@@ -92,10 +101,10 @@ func insert(ctx context.Context, tx *sql.Tx, l Letter, key string) (Letter, erro
 	if l.Deadline != nil {
 		due = l.Deadline.UnixNano()
 	}
-	row := tx.QueryRowContext(ctx, `INSERT INTO mail_letters(root,parent,sender,recipient,subject,body,kind,status,created,deadline,dedup)
- VALUES(nullif(?,0),?,?,?,?,?,?,?,?,?,nullif(?,''))
+	row := tx.QueryRowContext(ctx, `INSERT INTO mail_letters(root,parent,sender,recipient,subject,body,kind,status,created,deadline,dedup,iteration_id)
+ VALUES(nullif(?,0),?,?,?,?,?,?,?,?,?,nullif(?,''),?)
  ON CONFLICT(sender,recipient,dedup) DO NOTHING RETURNING `+columns,
-		l.Thread, l.InReplyTo, l.From, l.To, l.Subject, l.Text, l.Kind, l.Status, time.Now().UnixNano(), due, key)
+		l.Thread, l.InReplyTo, l.From, l.To, l.Subject, l.Text, l.Kind, l.Status, time.Now().UnixNano(), due, key, l.IterationID)
 	result, err := scan(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		result, err = scan(tx.QueryRowContext(ctx, "SELECT "+columns+" FROM mail_letters WHERE sender=? AND recipient=? AND dedup=?", l.From, l.To, key))
