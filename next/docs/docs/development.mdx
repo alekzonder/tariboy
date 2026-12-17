@@ -1,0 +1,26 @@
+# Developing the autonomous runtime
+
+Run commands from this directory's project root, the one containing go.work.
+Use Go 1.26.3 or later, Make, Bash, Python 3, Git, curl and tmux on Linux or macOS.
+The Go workspace includes the application, core, tbox, libraries and Echo.
+Use the github.com/alekzonder/tariboy/next module prefix. Keep dependencies
+inside this tree or use external libraries. Keep helpers beside the daemon.
+
+| Command | Result |
+| --- | --- |
+| make build | Four executables in bin/ |
+| make build-tbox | Standalone image runner |
+| make build-module echo | A package in bin/modules/echo |
+| make test | Go tests in every workspace module |
+| make check | Boundaries, formatting, complexity, vet, staticcheck, unit and integration tests |
+| make full-check | Checks plus an isolated distribution smoke test |
+
+Tests need a fresh HOME, TARIBOY_BASE_DIR and TARIBOY_RUNTIME_DIR and private
+listeners. Never use live paths, agents, or port 9990. Run the scripts from
+the project root. The consumer test embeds core in a separate Go application.
+Pass a published commit to bash scripts/core-consumer-test.sh to resolve
+its dependencies without local replacements.
+
+Use go generate ./internal/cli/remote after changing RPC metadata.
+See [architecture](architecture/index.mdx), [state](architecture/state-model.mdx)
+and [operator commands](reference/commands.md).

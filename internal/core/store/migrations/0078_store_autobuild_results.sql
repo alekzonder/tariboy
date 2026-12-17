@@ -1,0 +1,1 @@
+-- Reserved. Store registrations and build policy belong to the Stores module.

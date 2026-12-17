@@ -1,0 +1,30 @@
+---
+title: Operator CLI
+description: Control the local daemon and choose an RPC target.
+sidebar:
+  label: Operator CLI
+  icon: user-cog
+---
+
+Follow the [quickstart](../quickstart.mdx) for an isolated example. Place global
+flags before the command. Use `tariboy --json agent list` for JSON or
+`tariboy --watch agent list` to follow changes.
+
+Use Ctrl+C to stop watching. Start a new watch after a disconnect. For
+interactive iterations use `tariboy iteration attach ID` and Ctrl+] to
+detach. Use `source <(tariboy completion bash)` for Bash completions.
+
+
+`tariboy config show`, `config validate`, `paths`, `doctor` and
+`daemon start|stop|status|restart|logs` run locally. Logs show the last
+64 KiB. If a daemon transition times out, check status before retrying.
+Set TARIBOY_RPC_URL to http://127.0.0.1:PORT/rpc and supply --token-file
+to direct operator RPCs, watches and terminal access to a loopback listener.
+
+
+Local lifecycle operations always target the local daemon. An access error
+or an unresponsive process needs investigation. Never signal an unverified
+PID or assume it is safe to start another instance.
+
+See the [command reference](../reference/commands.md) for discovery and
+[configuration](../architecture/state-model.mdx) for paths.

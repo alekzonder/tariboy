@@ -1,0 +1,25 @@
+---
+title: Agents and iterations
+description: Launch, observe and stop work.
+sidebar:
+  label: Iteration loop
+  icon: repeat
+---
+
+Create an agent from a [pinned image](../images/index.mdx), a working directory and
+a harness. The runtime probes the login shell for PATH once and falls back
+to the inherited PATH. An embedding host can supply an explicit Environment.
+Use `TARIBOY_SHELL_ENV=1` for a prepared PATH. Make the selected harness
+available and install tmux for interactive work.
+
+Manual starts work on a created agent. Enabling the agent also permits
+wake on mail and an optional interval. A launch records the iteration
+and claims up to ten queued letters in one transaction. If launch fails,
+those letters remain readable and linked. Start another iteration explicitly
+to retry. Log reads return up to the last 512 KiB. If JSON escaping would
+exceed the RPC response budget, the daemon returns a shorter tail.
+
+The [shim](shim.mdx) owns execution. Cancellation is a durable
+request. Stopping an agent disables automatic work and requests cancellation.
+The runtime serializes lifecycle changes, including Prepare and Finished
+hooks. Do not reenter lifecycle mutations from these callbacks.

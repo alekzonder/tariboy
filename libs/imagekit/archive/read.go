@@ -30,7 +30,7 @@ const (
 )
 
 var (
-	capabilityNamePattern = regexp.MustCompile(`^(?:[a-z0-9][a-z0-9_-]*|[a-z][a-z0-9_-]{0,62}\.[a-z][a-z0-9_-]{0,62})$`)
+	capabilityNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 	skillCategories       = []string{"current-store", "store", "module", "source", "absolute"}
 )
 

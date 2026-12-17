@@ -1,0 +1,36 @@
+---
+title: Optional AI proxy
+description: Configure provider access, accounting and budgets.
+sidebar:
+  label: AI proxy
+  icon: activity
+---
+
+The runtime can run without proxying. The daemon hosts `libs/aiproxy`
+in process when enabled. Use a private external YAML config and private
+0600 key files. For example,
+
+```yaml
+proxy:
+  enabled: true
+  openai_key_file: /absolute/path/to/key
+```
+
+Enable proxy.enabled only with provider access. Supply proxy.openai_key_file
+or proxy.anthropic_key_file. Optional proxy.openai_url and proxy.anthropic_url
+select upstreams. Configure input_per_million and output_per_million,
+agent_budget and iteration_budget under proxy for cost accounting and
+admission.
+
+Each iteration receives a private lease. **Treat its URL as a credential.**
+The proxy persists leases, its loopback address and cumulative counters
+separately. A daemon outage interrupts access and can break active streams.
+On restart it verifies active iterations and reuses the port. Keep the
+port available. Lost responses are not replayed.
+
+Rates are USD per million tokens. Zero rates record no spend and zero
+budgets disable limits. Budgets block later requests with 429 once reached.
+An accepted request can exceed the remaining budget. Concurrent requests
+for one agent can also get 429 with limits enabled. Missing provider counters
+and interrupted streams can understate actual costs. Inspect
+`tariboy daemon usage` and see `libs/aiproxy/README.md` for provider limits.

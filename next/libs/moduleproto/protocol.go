@@ -1,0 +1,113 @@
+package moduleproto
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/alekzonder/tariboy/next/libs/rpckit"
+)
+
+// MailboxUnavailable means a mail recipient does not exist. Replaying a
+// creation event for a retired agent cannot deliver to that address.
+const MailboxUnavailable = -32004
+
+const (
+	SocketEnv   = "TARIBOY_MODULE_SOCKET"
+	TokenEnv    = "TARIBOY_MODULE_TOKEN"
+	EventMethod = "event"
+)
+
+type Client interface {
+	Call(ctx context.Context, method string, params, result any) error
+	Notify(ctx context.Context, method string, params any) error
+}
+
+type Handshake struct {
+	Name     string
+	Version  string
+	Protocol int
+	Token    string `json:"-"`
+}
+
+func HandshakeFromRequest(r *http.Request) Handshake {
+	h := r.Header
+	token, ok := strings.CutPrefix(h.Get("Authorization"), "Bearer ")
+	if !ok {
+		return Handshake{}
+	}
+	protocol, err := strconv.Atoi(h.Get("X-Module-Protocol"))
+	if err != nil {
+		return Handshake{}
+	}
+	return Handshake{Name: h.Get("X-Module-Name"), Version: h.Get("X-Module-Version"), Protocol: protocol, Token: token}
+}
+
+// Validate authenticates an upgrade against a validated manifest and this launch's token.
+func (h Handshake) Validate(m Manifest, token string) error {
+	if token == "" || subtle.ConstantTimeCompare([]byte(h.Token), []byte(token)) != 1 ||
+		h.Name != m.Name || h.Version != m.Version || h.Protocol != Protocol || m.Protocol != Protocol {
+		return errors.New("module handshake rejected")
+	}
+	return nil
+}
+
+// Serve connects to the private host socket and serves until cancellation or disconnect.
+func Serve(ctx context.Context, name, version string, registry *rpckit.Registry) error {
+	socket, token := os.Getenv(SocketEnv), os.Getenv(TokenEnv)
+	if !filepath.IsAbs(socket) || token == "" || !ValidName(name) || !filename.MatchString(version) || registry == nil {
+		return errors.New("invalid module configuration")
+	}
+	headers := http.Header{}
+	headers.Set("Authorization", "Bearer "+token)
+	headers.Set("X-Module-Name", name)
+	headers.Set("X-Module-Version", version)
+	headers.Set("X-Module-Protocol", strconv.Itoa(Protocol))
+	peer, err := rpckit.Dial(ctx, "ws://local/", rpckit.UnixClient(socket), headers, registry)
+	if err != nil {
+		return err
+	}
+	defer peer.Close()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-peer.Done():
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return errors.New("module connection closed")
+	}
+}
+
+// Event carries a stable delivery ID, including for a reset to a new journal boundary.
+type Event struct {
+	ID    string          `json:"id"`
+	Name  string          `json:"name,omitempty"`
+	Data  json.RawMessage `json:"data,omitempty"`
+	Reset bool            `json:"reset,omitempty"`
+}
+
+type Ack struct {
+	ID string `json:"id"`
+}
+
+// Deliver succeeds only when the recipient acknowledges this event.
+func Deliver(ctx context.Context, client Client, event Event) error {
+	if event.ID == "" || (!event.Reset && event.Name == "") {
+		return errors.New("missing event ID or name")
+	}
+	var ack Ack
+	if err := client.Call(ctx, EventMethod, event, &ack); err != nil {
+		return err
+	}
+	if ack.ID != event.ID {
+		return errors.New("event acknowledgment mismatch")
+	}
+	return nil
+}

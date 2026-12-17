@@ -1,0 +1,39 @@
+---
+title: Command reference
+description: Local control, offline command help and online discovery.
+sidebar:
+  label: Commands
+  icon: terminal
+---
+
+Use `tariboy help`, `tariboy help agent create`, `tariboy version` or
+`tariboy completion bash` without a running daemon. Global flags precede
+the command. Use JSON for array and object arguments.
+
+| Group | Operations |
+| --- | --- |
+| Local | paths, doctor, config show/validate, daemon start/stop/status/restart/logs |
+| agent | create, get, update (replace settings), list, assign, start, stop, remove |
+| iteration | start, get, list, status, logs, attach, resize, cancel |
+| image | build, inspect, list |
+| mail | send, reply, list, read |
+| module | preview, install, list, inspect, enable, disable, restart, logs, uninstall |
+| daemon usage | Query enabled proxy accounting |
+
+## Discovery
+
+```sh
+tariboy rpc methods
+tariboy rpc describe core.agent.list
+tariboy rpc call core.agent.list '{}'
+tariboy rpc watch core.agent.list '{}'
+```
+
+Running modules add their own commands dynamically. Discovery also tells
+you which reads support `--watch`. After disconnect, restart the watch for
+a fresh snapshot. A lost write response leaves the outcome unknown. Check
+state before retrying.
+
+Page through agent and iteration lists with `--after` set to the last name
+or iteration ID until the next page is empty. Each watch tracks one page.
+See [mail](mail.md) and [operator control](../binaries/operator-cli.mdx).

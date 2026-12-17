@@ -1,0 +1,42 @@
+---
+title: Optional modules
+description: Build and install Echo explicitly.
+sidebar:
+  label: Overview
+  icon: plug
+---
+
+A fresh daemon runs with no modules. Install **only trusted executables**
+because providers run as your OS user. Start a private daemon using the
+[quickstart](../quickstart.mdx), then run from the directory containing go.work with Python 3
+and Make available.
+
+```bash
+make build-module echo
+tariboy module preview ./bin/modules/echo
+tariboy module install ./bin/modules/echo
+tariboy module enable echo
+tariboy echo ping
+tariboy rpc call echo.messages.ping '{}'
+```
+
+Review the request for `core.mail.send` and `core.agent.created` before
+confirming installation. For automation, supply the exact reviewed
+permissions JSON with `--approved`. Both calls return pong. Echo greets
+new agents using the event ID as a mail key. Repeated delivery cannot
+duplicate the greeting. A [replay reset](../architecture/messaging.mdx) can
+lose greetings for events outside the retained history.
+
+Grant `echo.ping` in both image capabilities and agent settings to use
+`ttool echo.ping '{}'` inside a run. Disable Echo to withdraw its commands,
+services and tools.
+
+```bash
+tariboy module disable echo
+tariboy module uninstall echo
+```
+
+Uninstall retains data by default. Only use `--purge` to remove it explicitly.
+For another example package put its Go main module and manifest under
+`examples/modules/NAME/` and use `make build-module NAME`. See the
+[module host](../architecture/modules.mdx) for permissions and supervision.

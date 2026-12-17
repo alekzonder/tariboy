@@ -1,0 +1,16 @@
+module github.com/alekzonder/tariboy/next/tbox
+
+go 1.26.3
+
+require (
+	github.com/alekzonder/tariboy/next/libs/imagekit v0.0.0
+	golang.org/x/sys v0.44.0
+	golang.org/x/term v0.43.0
+)
+
+require (
+	golang.org/x/text v0.37.0 // indirect
+	gopkg.in/yaml.v3 v3.0.1 // indirect
+)
+
+replace github.com/alekzonder/tariboy/next/libs/imagekit => ../libs/imagekit

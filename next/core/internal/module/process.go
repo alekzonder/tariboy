@@ -1,0 +1,183 @@
+package module
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/alekzonder/tariboy/next/libs/moduleproto"
+	"github.com/alekzonder/tariboy/next/libs/rpckit"
+)
+
+// output holds the latest 64 KiB for one supervisor, including automatic retries.
+type output struct {
+	mu    sync.Mutex
+	data  []byte
+	token string
+}
+
+func (o *output) Write(p []byte) (int, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.data = append(o.data, p...)
+	if n := len(o.data) - (64 << 10); n > 0 {
+		o.data = o.data[n:]
+	}
+	return len(p), nil
+}
+
+func (o *output) String() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.redacted()
+}
+
+func (o *output) redacted() string {
+	if o.token == "" {
+		return string(o.data)
+	}
+	return strings.ReplaceAll(string(o.data), o.token, "[redacted]")
+}
+
+func (o *output) rotate(token string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.data = []byte(o.redacted())
+	o.token = token
+}
+
+func (h *Host) supervise(ctx context.Context, r *run, m moduleproto.Manifest, started chan error) {
+	defer r.cancel()
+	for attempt := 0; attempt < 3; attempt++ {
+		err := h.launch(ctx, r, m, func() {
+			if started != nil {
+				started <- nil
+				started = nil
+			}
+		})
+		if started != nil {
+			started <- err
+			started = nil
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		fmt.Fprintln(&r.log, err)
+		if attempt < 2 {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(100 * time.Millisecond << attempt):
+			}
+		}
+	}
+}
+
+func (h *Host) launch(parent context.Context, r *run, m moduleproto.Manifest, ready func()) error {
+	bin, err := h.verify(parent, m)
+	if err != nil {
+		return err
+	}
+	data := filepath.Join(h.root, m.Name, "data")
+	if err = directory(data); err != nil {
+		return err
+	}
+	dir, err := os.MkdirTemp(h.runtime, "m")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	socket := filepath.Join(dir, "s")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	token := rand.Text()
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	session := &Session{Manifest: m, Context: ctx}
+	peers := make(chan *rpckit.Peer)
+	server := h.server(session, token, peers)
+	defer server.Close()
+	go server.Serve(listener)
+
+	cmd := exec.CommandContext(ctx, bin)
+	cmd.Dir = data
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + data, "TARIBOY_MODULE_DATA_DIR=" + data, "TARIBOY_MODULE_SOCKET=" + socket, "TARIBOY_MODULE_TOKEN=" + token}
+	r.log.rotate(token)
+	defer r.log.rotate("")
+	cmd.Stdout, cmd.Stderr = &r.log, &r.log
+	cmd.WaitDelay = time.Second
+	if err = cmd.Start(); err != nil {
+		return err
+	}
+	exited := make(chan struct{})
+	go func() { _ = cmd.Wait(); cancel(); close(exited) }()
+	defer func() { cancel(); <-exited }()
+	select {
+	case <-ctx.Done():
+		return errors.New("module stopped before handshake")
+	case <-time.After(5 * time.Second):
+		return errors.New("module handshake timed out")
+	case peer := <-peers:
+		server.Close()
+		defer peer.Close()
+		// Establish the first delivery boundary before any caller can see Ready.
+		if len(m.Permissions.Subscriptions) > 0 {
+			if _, err := h.bus.Replay(ctx, "module:"+m.Name); err != nil {
+				return fmt.Errorf("register module cursor: %w", err)
+			}
+		}
+		h.mu.Lock()
+		session.Peer = peer
+		r.session = session
+		h.mu.Unlock()
+		if h.hooks.Connected != nil {
+			h.hooks.Connected(session)
+		}
+		payload := map[string]string{"name": m.Name}
+		_ = h.bus.Publish("core.module.connected", payload)
+		ready()
+		<-peer.Done()
+		_ = h.bus.Publish("core.module.disconnected", payload)
+		return errors.New("module disconnected")
+	}
+}
+
+func (h *Host) server(s *Session, token string, peers chan<- *rpckit.Peer) *http.Server {
+	var accepted atomic.Bool
+	handler := http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		if q.URL.Path != "/" || moduleproto.HandshakeFromRequest(q).Validate(s.Manifest, token) != nil || !accepted.CompareAndSwap(false, true) {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		registry := &rpckit.Registry{}
+		if h.hooks.Registry != nil {
+			registry = h.hooks.Registry(s)
+		}
+		peer, err := rpckit.Accept(w, q, registry)
+		if err != nil {
+			return
+		}
+		defer peer.Close()
+		select {
+		case peers <- peer:
+			<-peer.Done()
+		case <-s.Context.Done():
+		}
+	})
+	return &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 8192, ErrorLog: log.New(io.Discard, "", 0), BaseContext: func(net.Listener) context.Context { return s.Context }}
+}

@@ -1,0 +1,6 @@
+request: {"key":"<former-task>"}
+status: 404 Not Found
+body: {"error":{"code":"not_found","message":"task \"<former-task>\" not found"},"ok":false}
+stored goal: ""
+lease: task_id="" epic_id=""
+focus key: ""

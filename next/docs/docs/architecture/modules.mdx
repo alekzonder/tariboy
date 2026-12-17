@@ -1,0 +1,31 @@
+---
+title: Module host
+description: Supervise trusted providers over private connections.
+sidebar:
+  label: Core and modules
+  icon: boxes
+---
+
+Package a regular executable and `module.json` together. Protocol 1
+declares name, version, binary, services, events, commands, tools and
+requested permissions. The host checks package paths, conflicts and
+reserved names. The operator approves exact requests before launch.
+Changed permissions require fresh approval.
+
+Each launch has its own working directory, private Unix channel and token.
+The host validates the handshake and binds the caller identity. Calls
+between providers go through the host. A module always acts as itself.
+The host checks current grants on calls and deliveries. Tools also require
+the running provider's declaration, an image capability and an agent grant.
+
+Stopping a provider revokes its token and removes active bindings.
+Inspect enabled and running separately. Failed launches can retry twice.
+Logs retain the last 64 KiB for the current supervisor. Disabling preserves
+data. Reinstalling under the same name resumes retained state and identity.
+Explicit purge forgets the cursor and disconnects the old mailbox.
+Correspondents keep their history.
+
+See `libs/moduleproto/README.md` for manifest and handshake examples,
+[events](messaging.mdx) for acknowledgment and [Echo](../modules/index.mdx)
+for an installation exercise. Install only trusted code. API permissions
+do not sandbox the process.

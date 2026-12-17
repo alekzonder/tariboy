@@ -88,12 +88,21 @@ test "$(probe_env TARIBOY_AGENT=x CHECK_JOBS=1 GOFLAGS=-mod=mod)" = 'GOFLAGS=-mo
 test "$(probe_env)" = 'GOFLAGS=|VITEST='
 echo "Agent check parallelism contract ok"
 
+# Fast checks delegate Tasks E2E without invoking the workspace build target.
+# Its script owns isolated builds; here a fixture observes the Make dependency.
 fixture="$(mktemp -d)"
 trap 'rm -f -- "$output"; rm -rf -- "$fixture"' EXIT
 cp "$repo_root/Makefile" "$fixture/Makefile"
 mkdir "$fixture/scripts"
 mkdir -p "$fixture/internal/version"
 cp "$repo_root/internal/version/version.go" "$fixture/internal/version/version.go"
+printf '#!/bin/sh\ntouch ran-e2e\n' >"$fixture/scripts/tariboy-tasks-e2e.sh"
+chmod +x "$fixture/scripts/tariboy-tasks-e2e.sh"
+make --no-print-directory -C "$fixture" GO=false VERSION=test tariboy-tasks-e2e
+test -f "$fixture/ran-e2e"
+test ! -e "$fixture/bin"
+echo "Tasks check build isolation contract ok"
+
 # Dependency preparation must finish before either fast check starts.
 unset TARIBOY_NPM_CI_FORCE
 mkdir -p "$fixture/bin" "$fixture/fake-goroot/bin" "$fixture/empty-go" "$fixture/ui/tools/api-types" "$fixture/docs"
@@ -106,9 +115,6 @@ import sys
 with open("events", "a") as out:
     print("names:" + " ".join(sys.argv[1:]), file=out)
 EOF
-for script in test-core-boundaries core-boundaries daemon-test; do
-  printf 'with open("events", "a") as out: print("%s", file=out)\n' "$script" >"$fixture/scripts/$script.py"
-done
 cat >"$fixture/bin/go" <<'EOF'
 #!/bin/sh
 printf 'go:%s\n' "$*" >>events
@@ -148,18 +154,18 @@ cat >"$fixture/bin/node" <<'EOF'
 printf '%s\n' "${TEST_NODE_VERSION:-v22.0.0}"
 EOF
 printf '#!/bin/sh\nprintf "cargo:%%s\\n" "$*" >>%s/events\n' "$fixture" >"$fixture/bin/cargo"
-mkdir -p "$fixture/core" "$fixture/examples/modules/echo" "$fixture/desktop/src-tauri" "$fixture/tbox" "$fixture/libs/imagekit" "$fixture/sdk"
+mkdir -p "$fixture/desktop/src-tauri" "$fixture/tbox" "$fixture/libs/imagekit" "$fixture/sdk"
 # Nested targets run inside their modules, where the fake `go env GOROOT` resolves $PWD.
-ln -s ../fake-goroot "$fixture/core/fake-goroot"
-ln -s ../../../fake-goroot "$fixture/examples/modules/echo/fake-goroot"
 ln -s ../../fake-goroot "$fixture/libs/imagekit/fake-goroot"
 ln -s ../fake-goroot "$fixture/tbox/fake-goroot"
 ln -s ../fake-goroot "$fixture/sdk/fake-goroot"
 chmod +x "$fixture/bin/go" "$fixture/fake-goroot/bin/gofmt" "$fixture/bin/npm" "$fixture/bin/npx" "$fixture/bin/node" "$fixture/bin/cargo"
-for script in core-consumer-test.sh echo-test.sh autonomous-e2e.sh shared-images-test.sh tariboy-smoke-contract-test.sh package-alpha-contract-test.sh tariboy-branding-contract-test.sh make-clean-contract-test.sh server-install-contract-test.sh publish-docs-contract-test.sh ui-test-memory-gate-test.sh docs-build-cache-test.sh designer-check-contract-test.sh; do
-  printf '#!/bin/sh\necho %s >>events\n' "$script" >"$fixture/scripts/$script"
+for script in tariboy-tasks-e2e.sh tariboy-smoke-contract-test.sh package-alpha-contract-test.sh tariboy-branding-contract-test.sh make-clean-contract-test.sh server-install-contract-test.sh publish-docs-contract-test.sh ui-test-memory-gate-test.sh docs-build-cache-test.sh designer-check-contract-test.sh; do
+  printf '#!/bin/sh\nexit 0\n' >"$fixture/scripts/$script"
   chmod +x "$fixture/scripts/$script"
 done
+printf '#!/bin/sh\necho core-only-e2e >>events\n' >"$fixture/scripts/core-only-e2e.sh"
+chmod +x "$fixture/scripts/core-only-e2e.sh"
 printf '#!/bin/sh\necho sdk-consumer >>events\n' >"$fixture/scripts/sdk-consumer-test.sh"
 chmod +x "$fixture/scripts/sdk-consumer-test.sh"
 cat >"$fixture/scripts/check-output-contract-test.sh" <<'EOF'
@@ -184,22 +190,15 @@ ln -s go "$fixture/bin/tmux"
 : >"$fixture/events"
 PATH="$fixture/bin:$PATH" make --no-print-directory -C "$fixture" GO=go backend-check
 test "$(sed -n '1p' "$fixture/events")" = 'go:mod download'
-for module in tbox sdk; do
+for module in libs/imagekit tbox sdk; do
   test "$(head -1 "$fixture/$module/events")" = 'go:mod download'
   grep -Fxq 'go:test ./...' "$fixture/$module/events"
 done
-grep -Fxq 'go:test example.invalid/pkg example.invalid/cmd/tariboyd' "$fixture/events"
-for module in core libs/imagekit examples/modules/echo; do
-  test "$(head -1 "$fixture/$module/events")" = 'go:mod download'
-  grep -Fxq 'go:test -tags=tmux ./...' "$fixture/$module/events"
-  grep -Eq ' staticcheck -tags=tmux ./[.]{3}$' "$fixture/$module/events"
-done
-for step in core-consumer-test.sh echo-test.sh daemon-test autonomous-e2e.sh shared-images-test.sh; do
-  test "$(grep -Fxc "$step" "$fixture/events")" = 1
-done
+test "$(grep '^go:test .*cmd/tariboyd' "$fixture/events")" = 'go:test -tags=tmux -count=1 ./cmd/tariboyd'
+grep -Fxq 'go:test -tags=tmux example.invalid/pkg' "$fixture/events"
 test "$(grep '^names:' "$fixture/events")" = $'names:test\nnames:--final'
+test "$(grep -cx core-only-e2e "$fixture/events")" = 1
 test "$(grep -cx sdk-consumer "$fixture/events")" = 1
-test "$(grep core-boundaries "$fixture/events")" = $'test-core-boundaries\ncore-boundaries'
 grep -Eq '^cargo:check --locked --all-targets' "$fixture/events"
 
 cp "$repo_root/scripts/npm-ci-locked.sh" "$fixture/scripts/"

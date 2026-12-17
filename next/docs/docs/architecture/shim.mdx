@@ -1,0 +1,21 @@
+---
+title: The shim
+description: Supervise one iteration independently of the daemon.
+sidebar:
+  label: The shim
+  icon: shield
+---
+
+`tariboy-shim` calls `core/shim`. It owns the harness process, deadline and
+result file. Interactive runs use a private tmux server. Detaching a
+terminal leaves work running.
+
+A daemon restart checks the recorded iteration identity, activity and
+`result.json`. It can resume control of a live iteration or commit its
+completion once. An uncertain live process blocks another launch.
+If the process disappears without a result the runtime records the loss.
+There is no automatic replay of that run.
+
+Keep the same runtime and base paths on restart. The terminal, mail,
+modules and proxy can be unavailable while the daemon is down. In-flight
+requests can fail even when the harness survives.

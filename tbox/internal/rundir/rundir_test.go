@@ -171,9 +171,8 @@ func TestPromptNewlineRule(t *testing.T) {
 			img.Members[i].Body = []byte("with newline\n")
 		}
 	}
-	renderer, err := img.Renderer()
-	got := renderer.Render(nil)
-	if err != nil || got != "no newline\n\nwith newline\n\n" {
+	got, err := promptText(img)
+	if err != nil || string(got) != "no newline\n\nwith newline\n\n" {
 		t.Fatalf("%q %v", got, err)
 	}
 }

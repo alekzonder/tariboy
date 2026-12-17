@@ -9,9 +9,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/alekzonder/tariboy/libs/imagekit/build"
 	"github.com/alekzonder/tariboy/libs/imagekit/imgstore"
 	"github.com/alekzonder/tariboy/libs/imagekit/paths"
+	"github.com/alekzonder/tariboy/tbox/internal/build"
 	"github.com/alekzonder/tariboy/tbox/internal/harness"
 	"github.com/alekzonder/tariboy/tbox/internal/rundir"
 )
@@ -54,7 +54,7 @@ func runRun(env *Env, args []string) int {
 		fmt.Fprintf(env.Stderr, "tbox: unknown harness %q (known: %s)\n", harnessName, strings.Join(harness.Names(), ", "))
 		return 2
 	}
-	home, err := openHome(env)
+	home, err := paths.Resolve(env.Getenv)
 	if err != nil {
 		return fail(env, err)
 	}

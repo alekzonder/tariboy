@@ -1,0 +1,6 @@
+request: {"key":"<other-task>"}
+status: 400 Bad Request
+body: {"error":{"code":"goal_failed","message":"goal is already set to <set-goal>"},"ok":false}
+stored goal: "<set-goal>"
+lease: task_id="" epic_id=""
+focus key: ""

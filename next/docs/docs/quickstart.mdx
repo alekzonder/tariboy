@@ -1,0 +1,76 @@
+---
+title: Run your first agent
+description: Build the four programs and run a local image.
+sidebar:
+  label: Quickstart
+  icon: rocket
+---
+
+This checkout reports `0.500.0`. Use a **new data directory** even if an
+earlier installation reports the same release. The storage format has its
+own version and there is no upgrade path.
+
+## Start explicitly
+
+On Linux or macOS, use Make and Go 1.26 or later (see `go.mod` for the minimum patch).
+From the directory containing go.work,
+run these commands in a fresh shell with no Tariboy configuration overrides.
+Keep the same shell and paths for this session.
+
+```bash
+make build-core
+export PATH="$PWD/bin:$PATH"
+demo=$(mktemp -d /tmp/tb.XXXXXXXX)
+export TARIBOY_BASE_DIR="$demo/data" TARIBOY_RUNTIME_DIR="$demo/run"
+tariboy version
+tariboy help agent create
+tariboy daemon start
+tariboy daemon status
+tariboy --json agent list
+```
+
+An empty JSON array is the expected first result. A missing daemon causes
+an error. No command starts one in response to a failed connection.
+
+## Build a local image
+
+```bash
+mkdir "$demo/image" "$demo/work"
+printf '%s\n' 'Reply with a short greeting. Do not edit files.' > "$demo/image/role.md"
+cat > "$demo/image/Tariboyfile.yaml" <<'YAML'
+schema_version: 2
+capabilities:
+  - name: mail
+prompts:
+  - file: ./role.md
+YAML
+tariboy image build "$demo/image" sample
+tariboy image inspect sample
+```
+
+## Run one iteration
+
+Install and authenticate your chosen harness first. This example uses Codex.
+Running it can incur provider charges and executes code as your user. For
+a test using a stub instead, see [Development](development.mdx).
+
+```bash
+tariboy agent create alice --image sample --harness codex --cwd "$demo/work" --capabilities '["mail"]' --timeout-seconds 120
+tariboy iteration start alice
+tariboy --watch iteration list alice
+```
+
+Use Ctrl+C to leave the watch. Check the result with
+`tariboy iteration get ID` using the returned iteration ID.
+Try [Echo](modules/index.mdx) next.
+
+## Finish
+
+```bash
+tariboy agent stop alice
+tariboy daemon stop
+```
+
+Stopping the daemon alone leaves active shims running. Keep the same base
+and runtime paths for recovery. The example uses temporary storage. For
+lasting data choose a new persistent absolute base before the first start.

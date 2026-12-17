@@ -1,0 +1,21 @@
+---
+title: Programs
+description: Build the distribution and optional components.
+sidebar:
+  label: Overview
+  icon: terminal
+---
+
+`make build` and `make build-core` produce the same four executables in
+`bin/`. Use `make install` for those four. Keep them together so the
+daemon can find the helpers.
+
+| Executable | Responsibility |
+| --- | --- |
+| tariboy | [Operator CLI](operator-cli.mdx) |
+| tariboyd | Foreground [daemon](../architecture/index.mdx) |
+| tariboy-shim | Independent [iteration supervisor](../architecture/shim.mdx) |
+| tariboy-mail | [Mail helper](../reference/mail.md) exposed as tmail during execution |
+
+Build [tbox](tbox.mdx) separately with `make build-tbox`.
+[Modules](../modules/index.mdx) require their own build, install and approval.

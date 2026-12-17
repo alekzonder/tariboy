@@ -1,0 +1,52 @@
+---
+title: Autonomous core
+description: Embed the Go runtime or use it through a local daemon.
+sidebar:
+  label: Overview
+  icon: layers
+---
+
+## Embedding
+
+Import `github.com/alekzonder/tariboy/next/core`. Supply absolute BaseDir and
+RuntimeDir paths and executable names or absolute paths for ShimBin and
+MailBin. Use `core.Open`, defer `Close`, then call `Start(ctx)` for recovery
+and background work. The embedding application owns authentication and
+access to the runtime. See `core/README.md` and the executable example in
+`scripts/testdata/core-consumer/main.go`.
+
+| Runtime service | Responsibility |
+| --- | --- |
+| Agents, Iterations | [Execution](iteration-loop.mdx), history and terminal |
+| Images | Build, verify, publish and [pin local images](../images/index.mdx) |
+| Mail, Events | [Durable mail and replay](messaging.mdx) |
+| Modules, Services | [Provider supervision and routing](modules.mdx) |
+
+`Shutdown` stops new launches, stops providers and detaches active shims.
+`Close` releases resources and ownership. Reuse the same [paths](state-model.mdx)
+on restart. The daemon adds configuration, an optional [AI proxy](ai-proxy.mdx)
+and an operator interface through public APIs.
+
+## Command registry
+
+`internal/api` describes operations and their schemas. Send JSON-RPC 2.0
+requests to `/rpc` over HTTP POST or WebSocket. Use named parameters and
+`daemon.discover` for current bindings. For example, `core.agent.list`
+takes `{}`. Invalid parameters return -32602, application failures -32000
+and denied or missing providers -32003. Never replay a write automatically
+after losing its response.
+
+## Watch and terminal
+
+On WebSocket, subscribe to `daemon.changed` before calling `daemon.watch`
+with `{"id":"a","method":"core.agent.list","params":{}}`. The first
+snapshot may precede the acknowledgment. Changes carry the watch ID and
+complete result. The host coalesces events, rereads on overflow, skips
+unchanged results and rechecks authorization before sending. Use
+`daemon.unwatch` with `{"id":"a"}` to cancel. A slow connection can be
+closed. Reconnect and subscribe again for a current snapshot.
+
+Each connection permits 16 watches. RPC messages are limited to 1 MiB.
+The terminal uses a separate authenticated WebSocket at `/terminal` with
+an iteration ID in the `id` query parameter. See `internal/daemon/transport/README.md`
+and `libs/rpckit/README.md` for framing, cancellation and queue limits.

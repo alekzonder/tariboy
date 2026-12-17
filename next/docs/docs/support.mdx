@@ -1,0 +1,32 @@
+---
+title: Troubleshooting
+description: Diagnose startup, access and interrupted work.
+sidebar:
+  label: Support
+  icon: life-buoy
+---
+
+## Local checks
+
+Check `tariboy version` against the checkout (currently `0.500.0`).
+Use `tariboy paths`, `tariboy config validate`, `tariboy config show`,
+`tariboy doctor` and `tariboy daemon status`. Review
+`tariboy daemon logs` locally before sharing anything. Remove tokens,
+lease URLs, prompts and other sensitive content. Logs show the last 64 KiB.
+
+## Refused storage
+
+Verify the path, ownership and permissions. For a newer format use a
+matching program. A previous unversioned installation cannot be upgraded.
+Start with a **different empty base**. To reuse the old path, first stop
+all storage users including active agents, save important data elsewhere
+and manually remove the previous directory. **Deletion destroys agents,
+mail, modules and shared tbox images.** Never create a VERSION file yourself.
+
+## Interrupted work
+
+If status is uncertain, investigate the instance and logs before retrying.
+Never signal a PID from a stale file. Reopen with the same base and runtime
+paths. Check `tariboy iteration list NAME` before repeating any work. A
+proxy outage can interrupt requests and a disconnected watch must reconnect
+for current state. Durable event replay is limited to retained history.

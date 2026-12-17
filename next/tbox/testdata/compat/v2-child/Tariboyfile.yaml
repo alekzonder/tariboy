@@ -1,0 +1,5 @@
+schema_version: 2
+extends: [../v2-basic]
+prompts:
+  - file: ./instructions.md
+  - file: ./instructions.md

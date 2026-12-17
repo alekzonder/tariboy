@@ -1,0 +1,24 @@
+name: Next runtime
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  next-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: next/go.mod
+          cache-dependency-path: |
+            next/**/go.sum
+            next/tools.sum
+      - run: sudo apt-get update && sudo apt-get install -y tmux
+      - run: make -C next full-check

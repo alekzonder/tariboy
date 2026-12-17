@@ -1,0 +1,13 @@
+go 1.26.3
+
+use (
+	.
+	./core
+	./examples/modules/echo
+	./libs/aiproxy
+	./libs/imagekit
+	./libs/mailkit
+	./libs/moduleproto
+	./libs/rpckit
+	./tbox
+)

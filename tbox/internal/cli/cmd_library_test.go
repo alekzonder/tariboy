@@ -2,14 +2,14 @@ package cli
 
 import (
 	"bytes"
+
+	"github.com/alekzonder/tariboy/tbox/internal/build"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/alekzonder/tariboy/libs/imagekit/build"
 )
 
 // twoStores registers two dir Stores that both hold skill x and a prompt p.

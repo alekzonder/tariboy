@@ -23,7 +23,6 @@ import (
 
 	"github.com/alekzonder/tariboy/libs/imagekit/archive"
 	"github.com/alekzonder/tariboy/libs/imagekit/flock"
-	"github.com/alekzonder/tariboy/libs/imagekit/paths"
 )
 
 const (
@@ -57,17 +56,7 @@ func (s Store) refPath(name, digest string) string {
 
 // lock takes the lock of name, which keeps a prune from removing an archive
 // that a publish is about to tag.
-func (s Store) lock(name string) (func(), error) {
-	unlock, err := flock.Image(s.Dir, name)
-	if err != nil {
-		return nil, err
-	}
-	if err := paths.CheckImagesDir(s.Dir); err != nil {
-		unlock()
-		return nil, err
-	}
-	return unlock, nil
-}
+func (s Store) lock(name string) (func(), error) { return flock.Image(s.Dir, name) }
 
 // StatCachePath is the file the build keeps its per-file hash cache in.
 func (s Store) StatCachePath(name string) string {
@@ -247,11 +236,6 @@ func (s Store) publishLocked(name string, img archive.Image, tags []string, forc
 		}
 		return errors.Join(cause, restore)
 	}
-	// Validate the serialized archive under the name lock before exposing
-	// tags or build metadata. Assembly alone cannot check archive limits.
-	if _, err := ReadSnapshot(s.refsDir(name), digest); err != nil {
-		return nil, rollback(nil, err)
-	}
 	for i, tag := range tags {
 		if before[tag] == digest {
 			continue
@@ -419,7 +403,7 @@ func (s Store) Remove(ref Ref) error {
 	}
 	defer unlock()
 	if s.protected(ref.Name) {
-		return fmt.Errorf("image %s is managed by tariboyd", ref)
+		return fmt.Errorf("image %s is managed by tariboyd, use tariboy image rm", ref)
 	}
 	defer s.prune(ref.Name)
 	digest, err := s.readTag(ref.Name, ref.Tag)
@@ -512,9 +496,6 @@ func (s Store) Fingerprint(name string) (fingerprint, digest string, ok bool) {
 // recorded source directory is kept.
 func (s Store) SetFingerprint(name, fingerprint, digest string) error {
 	if err := CheckName(name); err != nil {
-		return err
-	}
-	if err := paths.CheckImagesDir(s.Dir); err != nil {
 		return err
 	}
 	old, _ := s.readRecord(name)
@@ -632,7 +613,7 @@ func (s Store) protected(name string) bool {
 	if name == "bare" {
 		return true
 	}
-	_, err := os.Lstat(filepath.Join(filepath.Dir(s.Dir), "core.db"))
+	_, err := os.Lstat(filepath.Join(filepath.Dir(s.Dir), "tariboyd.db"))
 	return !errors.Is(err, fs.ErrNotExist)
 }
 

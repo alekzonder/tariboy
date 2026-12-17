@@ -2,16 +2,11 @@ package main
 
 import (
 	"context"
-	"net/http"
 	"os"
 
-	"github.com/alekzonder/tariboy/libs/mailkit"
-	"github.com/alekzonder/tariboy/libs/mailkit/cli"
-	"github.com/alekzonder/tariboy/libs/rpckit"
+	"github.com/alekzonder/tariboy/internal/mailcli"
 )
 
 func main() {
-	client := &rpckit.HTTPClient{URL: "http://local/rpc", Client: rpckit.UnixClient(os.Getenv("TARIBOY_TOOLS_SOCKET")), Header: http.Header{}}
-	client.Header.Set("Authorization", "Bearer "+os.Getenv("TARIBOY_TOOLS_TOKEN"))
-	os.Exit(cli.Run(context.Background(), mailkit.Client{RPC: client}, os.Args[1:], os.Stdin, os.Stdout, os.Stderr, os.Getenv))
+	os.Exit(mailcli.Run(context.Background(), os.Args[1:], os.Getenv, os.Stdout, os.Stderr))
 }

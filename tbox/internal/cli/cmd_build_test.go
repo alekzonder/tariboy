@@ -200,17 +200,3 @@ func TestDefaultStoreProtectsVersionBeforeDaemonStart(t *testing.T) {
 		t.Fatalf("code %d: %s", code, out.String())
 	}
 }
-
-func TestStorageFormatBeforeWrites(t *testing.T) {
-	t.Parallel()
-	home, src := t.TempDir(), demoSource(t)
-	writeFile(t, filepath.Join(home, "config.yaml"), "")
-	for _, args := range [][]string{{"build"}, {"image", "new", "extra"}, {"store", "list"}, {"clean"}} {
-		if code, _, errs := runIn(t, home, src, args...); code != 1 || !strings.Contains(errs, "missing VERSION") {
-			t.Errorf("%v: code %d, stderr %q", args, code, errs)
-		}
-	}
-	if entries, err := os.ReadDir(home); err != nil || len(entries) != 1 || entries[0].Name() != "config.yaml" {
-		t.Fatalf("changed incompatible home: %v %v", entries, err)
-	}
-}
