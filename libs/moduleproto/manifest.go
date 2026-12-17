@@ -67,10 +67,41 @@ func Decode(r io.Reader, available Permissions) (Manifest, error) {
 	if err := dec.Decode(&m); err != nil {
 		return Manifest{}, err
 	}
+	if err := checkKeys(json.NewDecoder(bytes.NewReader(data))); err != nil {
+		return Manifest{}, err
+	}
 	if err := m.Validate(available); err != nil {
 		return Manifest{}, err
 	}
 	return m, nil
+}
+
+// encoding/json merges repeated fields and folds case. Walk the already
+// type-checked document to check each object's decoded keys independently.
+func checkKeys(dec *json.Decoder) error {
+	token, err := dec.Token()
+	if err != nil || (token != json.Delim('{') && token != json.Delim('[')) {
+		return err
+	}
+	seen := map[string]bool{}
+	for dec.More() {
+		if token == json.Delim('{') {
+			key, err := dec.Token()
+			if err != nil {
+				return err
+			}
+			name := key.(string)
+			if !identifier.MatchString(name) || seen[name] {
+				return fmt.Errorf("invalid or duplicate manifest field %q", name)
+			}
+			seen[name] = true
+		}
+		if err := checkKeys(dec); err != nil {
+			return err
+		}
+	}
+	_, err = dec.Token()
+	return err
 }
 
 // Validate checks declarations only. The host checks package files, ownership,
