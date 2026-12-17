@@ -2,7 +2,6 @@ package daemon
 
 import (
 	"context"
-	"github.com/alekzonder/tariboy/core"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -10,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/core"
 	"github.com/alekzonder/tariboy/libs/rpckit"
 	"github.com/alekzonder/tariboy/next/internal/config"
 )
@@ -142,22 +142,13 @@ func TestObstructedIdentity(t *testing.T) {
 		t.Fatalf("runtime already started before identity publication: %v", err)
 	}
 }
-func TestHelper(t *testing.T) {
-	exe, err := os.Executable()
-	if err != nil {
+
+func TestProxyRequiresKey(t *testing.T) {
+	c := isolated(t)
+	c.Proxy = config.Proxy{Enabled: true}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if err := Run(ctx, c); err == nil || !strings.Contains(err.Error(), "key file") {
 		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	name := filepath.Base(exe)
-	fallback := filepath.Join(dir, name)
-	if err := os.WriteFile(fallback, []byte("#!/bin/sh\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir)
-	if got, err := Helper("", name); err != nil || got != exe {
-		t.Fatal(got, err)
-	}
-	if got, err := Helper(name, name); err != nil || got != fallback {
-		t.Fatal(got, err)
 	}
 }

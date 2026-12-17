@@ -4,16 +4,13 @@ package transport
 import (
 	"context"
 	"crypto/subtle"
-	"errors"
-	"io"
 	"net"
 	"net/http"
-	"os"
 	"strings"
-	"syscall"
 
 	"github.com/alekzonder/tariboy/core"
 	"github.com/alekzonder/tariboy/libs/rpckit"
+	"github.com/alekzonder/tariboy/next/internal/config"
 )
 
 type Server struct {
@@ -29,7 +26,7 @@ type Server struct {
 
 func New(r *core.Runtime, reg *rpckit.Registry, watches map[string][]string, tokenFile string) (*Server, error) {
 	if tokenFile != "" {
-		if _, err := ReadToken(tokenFile); err != nil {
+		if _, err := config.ReadToken(tokenFile); err != nil {
 			return nil, err
 		}
 	}
@@ -45,31 +42,6 @@ func New(r *core.Runtime, reg *rpckit.Registry, watches map[string][]string, tok
 }
 
 func (s *Server) Close() { s.cancel() }
-
-// ReadToken validates the file at each use, including after atomic replacement.
-func ReadToken(path string) (string, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return "", err
-	}
-	if !info.Mode().IsRegular() || info.Mode().Perm()&077 != 0 {
-		return "", errors.New("token requires a private regular file")
-	}
-	b, err := io.ReadAll(io.LimitReader(f, 4097))
-	if err != nil {
-		return "", err
-	}
-	v := strings.TrimSpace(string(b))
-	if len(b) > 4096 || v == "" || strings.IndexFunc(v, func(r rune) bool { return r < 33 || r > 126 }) >= 0 {
-		return "", errors.New("invalid token file")
-	}
-	return v, nil
-}
 
 func local(q *http.Request, unix bool) bool {
 	if unix {
@@ -101,7 +73,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 		if s.tokenFile == "" {
 			return true
 		}
-		token, err := ReadToken(s.tokenFile)
+		token, err := config.ReadToken(s.tokenFile)
 		return err == nil && subtle.ConstantTimeCompare([]byte(header), []byte("Bearer "+token)) == 1
 	}
 	if !check() {

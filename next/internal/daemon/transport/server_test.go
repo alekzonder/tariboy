@@ -13,6 +13,7 @@ import (
 
 	"github.com/alekzonder/tariboy/core"
 	"github.com/alekzonder/tariboy/libs/rpckit"
+	"github.com/alekzonder/tariboy/next/internal/config"
 	"github.com/coder/websocket"
 )
 
@@ -121,11 +122,11 @@ func TestTCP(t *testing.T) {
 		}
 	}
 	check(t, os.Symlink(token, token+"link"))
-	if _, err := ReadToken(token + "link"); err == nil {
+	if _, err := config.ReadToken(token + "link"); err == nil {
 		t.Fatal("symlink")
 	}
 	check(t, os.Chmod(token, 0644))
-	if _, err := ReadToken(token); err == nil {
+	if _, err := config.ReadToken(token); err == nil {
 		t.Fatal("public token")
 	}
 }
@@ -284,4 +285,20 @@ func TestWatchLimits(t *testing.T) {
 	}
 	check(t, p.Call(t.Context(), "daemon.unwatch", map[string]string{"id": "a"}, nil))
 	check(t, watch("q"))
+}
+
+func TestTerminalEOF(t *testing.T) {
+	s, url, _ := serve(t, new(rpckit.Registry), nil)
+	a, b := net.Pipe()
+	defer b.Close()
+	s.terminal = terminalStub{conn: a}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	c, _, err := websocket.Dial(ctx, url+"/terminal?id=run&cols=80&rows=24", &websocket.DialOptions{HTTPHeader: auth})
+	check(t, err)
+	defer c.CloseNow()
+	b.Close()
+	if _, _, err := c.Read(ctx); websocket.CloseStatus(err) != websocket.StatusNormalClosure {
+		t.Fatal(err)
+	}
 }

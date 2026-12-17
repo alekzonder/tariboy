@@ -46,7 +46,7 @@ endif
 export TARIBOY_VITEST_MAX_WORKERS ?= $(CHECK_JOBS)
 endif
 
-override NORMAL_GOALS := build build-core install uninstall setup check module-names-check autonomous-check backend-check frontend-check designer-check check-output-contract-fixture full-check test smoke-contract-test smoke-image-skills-contract fmt fmt-check vet staticcheck gocyclo gocyclo-report gocognit gocognit-report sdk-check sdk-fmt-check sdk-vet sdk-staticcheck sdk-complexity sdk-test imagekit-check imagekit-fmt-check imagekit-vet imagekit-staticcheck imagekit-complexity imagekit-test tbox-check tbox-fmt-check tbox-vet tbox-staticcheck tbox-complexity tbox-test e2e workflow-e2e iteration-timeout-e2e group-request-deadline-e2e compose-e2e tariboy-tasks-e2e core-only-e2e smoke full-smoke ui ui-dev ui-fmt-check ui-complexity-report store-ui docs clean up start down attach a desktop desktop-mac desktop-android desktop-binaries server-archives desktop-version-check desktop-lock-check desktop-rust-check desktop-platform-check desktop-tools-check desktop-preflight desktop-smoke desktop-e2e-tools-check desktop-e2e-build desktop-e2e server-install
+override NORMAL_GOALS := build build-core build-next install uninstall setup check module-names-check autonomous-check backend-check frontend-check designer-check check-output-contract-fixture full-check test smoke-contract-test smoke-image-skills-contract fmt fmt-check vet staticcheck gocyclo gocyclo-report gocognit gocognit-report sdk-check sdk-fmt-check sdk-vet sdk-staticcheck sdk-complexity sdk-test imagekit-check imagekit-fmt-check imagekit-vet imagekit-staticcheck imagekit-complexity imagekit-test tbox-check tbox-fmt-check tbox-vet tbox-staticcheck tbox-complexity tbox-test e2e workflow-e2e iteration-timeout-e2e group-request-deadline-e2e compose-e2e tariboy-tasks-e2e core-only-e2e smoke full-smoke ui ui-dev ui-fmt-check ui-complexity-report store-ui docs clean up start down attach a desktop desktop-mac desktop-android desktop-binaries server-archives desktop-version-check desktop-lock-check desktop-rust-check desktop-platform-check desktop-tools-check desktop-preflight desktop-smoke desktop-e2e-tools-check desktop-e2e-build desktop-e2e server-install
 .PHONY: $(NORMAL_GOALS)
 
 # Only turn a discovered, validated name into a target. Never evaluate raw goals.
@@ -77,6 +77,9 @@ build:
 	$(GO) build -trimpath -o $(BINDIR)/tariboy-module-scheduler ./cmd/tariboy-module-scheduler
 	$(GO) build -trimpath -o $(BINDIR)/tariboy-module-groups ./cmd/tariboy-module-groups
 	cd tbox && $(GO) build -trimpath -o $(abspath $(BINDIR))/tbox ./cmd/tbox
+
+build-next:
+	$(GO) build -C next -trimpath -ldflags "-X github.com/alekzonder/tariboy/next/internal/version.Version=$$(cat scripts/release-version.txt)" -o "$(abspath $(BINDIR))/" ./cmd/...
 
 # The core-only build: the daemon and the executables it needs without a
 # module. The module executables are built by `build`. Nothing is deleted from
@@ -833,6 +836,7 @@ autonomous-check:
 	bash scripts/core-consumer-test.sh
 	bash scripts/echo-test.sh
 	python3 scripts/daemon-test.py
+	bash scripts/autonomous-e2e.sh
 
 module-names-check:
 	python3 scripts/module_names_test.py
