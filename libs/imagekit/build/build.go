@@ -14,6 +14,7 @@ import (
 	"github.com/alekzonder/tariboy/libs/imagekit/fsafe"
 	"github.com/alekzonder/tariboy/libs/imagekit/imgstore"
 	"github.com/alekzonder/tariboy/libs/imagekit/lock"
+	"github.com/alekzonder/tariboy/libs/imagekit/paths"
 	"github.com/alekzonder/tariboy/libs/imagekit/skill"
 	srcpkg "github.com/alekzonder/tariboy/libs/imagekit/source"
 	"github.com/alekzonder/tariboy/libs/imagekit/tfile"
@@ -230,7 +231,7 @@ func (j *job) upToDate(lk lock.File, res *Result) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if err := j.cache.save(j.opts.Store.StatCachePath(j.name)); err != nil {
+	if err := j.saveCache(); err != nil {
 		return false, err
 	}
 	digest, ok := upToDate(j.opts.Store, j.name, fp, j.tags)
@@ -248,7 +249,7 @@ func (j *job) publish(rs *resolution, res Result) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	if err := j.cache.save(j.opts.Store.StatCachePath(j.name)); err != nil {
+	if err := j.saveCache(); err != nil {
 		return Result{}, err
 	}
 	img, err := assemble(j.f, j.name, j.dir, j.opts.now(), rs)
@@ -365,4 +366,11 @@ func promptLayers(f *tfile.File, rs *resolution) ([]archive.PromptLayer, error) 
 		layers = append(layers, archive.PromptLayer{Source: source, Category: category, Base: filepath.Base(abs), Body: body})
 	}
 	return layers, nil
+}
+
+func (j *job) saveCache() error {
+	if err := paths.CheckImagesDir(j.opts.Store.Dir); err != nil {
+		return err
+	}
+	return j.cache.save(j.opts.Store.StatCachePath(j.name))
 }

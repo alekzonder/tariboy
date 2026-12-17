@@ -23,6 +23,7 @@ import (
 
 	"github.com/alekzonder/tariboy/libs/imagekit/archive"
 	"github.com/alekzonder/tariboy/libs/imagekit/flock"
+	"github.com/alekzonder/tariboy/libs/imagekit/paths"
 )
 
 const (
@@ -56,7 +57,17 @@ func (s Store) refPath(name, digest string) string {
 
 // lock takes the lock of name, which keeps a prune from removing an archive
 // that a publish is about to tag.
-func (s Store) lock(name string) (func(), error) { return flock.Image(s.Dir, name) }
+func (s Store) lock(name string) (func(), error) {
+	unlock, err := flock.Image(s.Dir, name)
+	if err != nil {
+		return nil, err
+	}
+	if err := paths.CheckImagesDir(s.Dir); err != nil {
+		unlock()
+		return nil, err
+	}
+	return unlock, nil
+}
 
 // StatCachePath is the file the build keeps its per-file hash cache in.
 func (s Store) StatCachePath(name string) string {
@@ -503,6 +514,9 @@ func (s Store) SetFingerprint(name, fingerprint, digest string) error {
 	if err := CheckName(name); err != nil {
 		return err
 	}
+	if err := paths.CheckImagesDir(s.Dir); err != nil {
+		return err
+	}
 	old, _ := s.readRecord(name)
 	return s.writeRecord(name, sourceRecord{Fingerprint: fingerprint, Digest: digest, Source: old.Source})
 }
@@ -618,7 +632,7 @@ func (s Store) protected(name string) bool {
 	if name == "bare" {
 		return true
 	}
-	_, err := os.Lstat(filepath.Join(filepath.Dir(s.Dir), "tariboyd.db"))
+	_, err := os.Lstat(filepath.Join(filepath.Dir(s.Dir), "core.db"))
 	return !errors.Is(err, fs.ErrNotExist)
 }
 
