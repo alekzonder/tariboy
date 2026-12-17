@@ -923,7 +923,7 @@
           "key": "approved",
           "name": "approved",
           "type": "object",
-          "help": "Exact permissions as JSON, otherwise prompt for approval"
+          "help": "Exact permissions as JSON. Required with --json. Otherwise prompt for approval."
         }
       ]
     }

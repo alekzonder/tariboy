@@ -44,9 +44,6 @@ func (b Binding) Run(ctx context.Context, c config.Config, p map[string]any, mac
 		}
 		p[key] = abs
 		if method == "core.module.install" {
-			if machine && p["approved"] == nil {
-				return errors.New("pass --approved with the exact permissions JSON in --json mode")
-			}
 			if err := approve(ctx, cl, p, in, diagnostics); err != nil {
 				return err
 			}

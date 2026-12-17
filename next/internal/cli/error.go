@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/alekzonder/tariboy/next/internal/cli/remote"
+	"github.com/alekzonder/tariboy/next/internal/config"
 	dk "github.com/alekzonder/tariboy/next/libs/diagnostickit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
@@ -78,7 +79,7 @@ func execution(o options, err error) error {
 		} else if public := dk.Public(err); len(public) > 0 {
 			data = envelope{Error: &public[0], Diagnostics: public[1:]}
 		} else {
-			data = envelope{Error: dk.New("command_failed", err.Error()).WithHint("Check settings with tariboy doctor.")}
+			data = envelope{Error: fallback(err)}
 		}
 	}
 	return data.render(o.machine, code, err)
@@ -120,4 +121,45 @@ func (e envelope) render(machine bool, code int, err error) error {
 		out.WriteString(e.Usage)
 	}
 	return &failure{err, code, strings.TrimSpace(out.String())}
+}
+
+func (o options) loadConfig() (config.Config, error) {
+	c, err := config.Load(o.config)
+	if err != nil {
+		return c, dk.New("config_invalid", "Unable to load configuration").WithHint("Check --config, file permissions and YAML settings.").WithCause(err)
+	}
+	return c, nil
+}
+
+func fallback(err error) *dk.Diagnostic {
+	// Only fixed messages may cross the CLI boundary. Paths and provider text stay private.
+	msg := err.Error()
+	switch msg {
+	case "release installation requires Linux", "no installation, run install.sh first", "already installed, use tariboy update",
+		"no previous release", "use tariboy rollback to downgrade", "restore the original daemon configuration before retrying",
+		"stop the unexpected daemon manually", "daemon configuration differs, use its original launch settings or stop it explicitly", "launch settings changed during update":
+		return dk.New("release_failed", msg).WithHint("Check tariboy version and tariboy daemon status before retrying.")
+	case "installation declined", "invalid approval", "missing module permissions", "pass --approved with the exact permissions JSON":
+		return dk.New("approval_failed", msg).WithHint("Review permissions with tariboy module preview.")
+	case "watch disconnected, run again to refresh", "watch rejected", "daemon refused shutdown", "unknown method, see tariboy rpc methods",
+		"invalid module command", "invalid or conflicting module binding", "reserved module flag":
+		return dk.New("command_failed", msg).WithHint("Check tariboy daemon status and tariboy rpc methods.")
+	}
+	switch {
+	case msg == "TARIBOY_RPC_URL must be http://LOOPBACK-IP:PORT/rpc":
+		return dk.New("invalid_endpoint", "Invalid TARIBOY_RPC_URL").WithHint("Use a loopback HTTP address with a port and the /rpc path.")
+	case strings.HasPrefix(msg, "storage "):
+
+		if cause := errors.Unwrap(err); cause != nil && strings.HasPrefix(cause.Error(), "missing VERSION in nonempty directory") {
+			return dk.New("storage_invalid", "Invalid storage: missing VERSION in nonempty directory").WithHint("Use a fresh base directory. To reuse this location, stop all storage users, back up important data and manually remove the old directory before initializing. Removal destroys tbox images, mail, agents and modules.")
+		}
+		return dk.New("storage_invalid", "Invalid storage format or permissions").WithHint("Use a fresh base directory or a compatible store without symlinks.")
+	case strings.HasPrefix(msg, "requested permissions differ from --approved:"):
+		return dk.New("approval_failed", "Requested permissions differ from --approved").WithHint("Review tariboy module preview before approving.")
+	case strings.HasPrefix(msg, "tariboyd exited"), strings.HasPrefix(msg, "waiting for daemon"):
+		return dk.New("daemon_start_failed", "Daemon did not reach the requested state").WithHint("Check tariboy daemon status and tariboy daemon logs.")
+	case errors.Is(err, context.DeadlineExceeded):
+		return dk.New("timeout", "Request timed out").WithHint("Check state before retrying.")
+	}
+	return dk.New("internal_error", "Unable to complete command").WithHint("Check tariboy doctor and tariboy daemon logs before retrying.")
 }

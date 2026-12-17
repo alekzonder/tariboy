@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -12,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/next/internal/version"
+	"github.com/alekzonder/tariboy/next/libs/imagekit/paths"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
@@ -174,6 +176,45 @@ func TestMachineHelp(t *testing.T) {
 		var out strings.Builder
 		if err := Run(t.Context(), strings.Fields(args), nil, &out, io.Discard); err != nil || !json.Valid([]byte(out.String())) {
 			t.Errorf("%s: %v", args, err)
+		}
+	}
+}
+
+func TestPrivateExecutionFailure(t *testing.T) {
+	const private = "opaque-8841-private-path"
+	t.Setenv("TARIBOY_CONFIG", filepath.Join(t.TempDir(), private))
+	for _, args := range [][]string{{"paths"}, {"paths", "--json"}} {
+		err := Run(t.Context(), args, nil, io.Discard, io.Discard)
+		if ExitCode(err) != 1 || strings.Contains(err.Error(), private) || !strings.Contains(err.Error(), "configuration") {
+			t.Errorf("%v", err)
+		}
+	}
+	err := execution(options{}, errors.New(private))
+	if strings.Contains(err.Error(), private) || !strings.Contains(err.Error(), "internal_error") {
+		t.Fatal(err)
+	}
+}
+func TestJSONInstallRequiresApproval(t *testing.T) {
+	t.Setenv("TARIBOY_CONFIG", filepath.Join(t.TempDir(), "missing"))
+	var out strings.Builder
+	err := Run(t.Context(), []string{"module", "install", ".", "--json"}, nil, &out, io.Discard)
+	if ExitCode(err) != 2 || out.Len() != 0 || !json.Valid([]byte(err.Error())) || !strings.Contains(err.Error(), "--approved") || !strings.Contains(err.Error(), "Required with --json") {
+		t.Fatal(err)
+	}
+}
+
+func TestMissingVersionWarning(t *testing.T) {
+	base := t.TempDir()
+	if err := os.WriteFile(filepath.Join(base, "legacy"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	err := execution(options{}, paths.EnsureFormat(base))
+	if err == nil || strings.Contains(err.Error(), base) {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"missing VERSION", "back up", "manually remove", "destroys"} {
+		if !strings.Contains(err.Error(), text) {
+			t.Fatal(err)
 		}
 	}
 }

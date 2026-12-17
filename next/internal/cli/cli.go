@@ -156,7 +156,7 @@ func (o options) run(ctx context.Context, commands remote.Catalog, in io.Reader,
 		if strings.HasPrefix(group, "-") || group == "core" || group == "_install" {
 			return unknown(o, commands, "", group)
 		}
-		c, err := config.Load(o.config)
+		c, err := o.loadConfig()
 		var dynamic remote.Catalog
 		if err == nil {
 			dynamic, err = remote.Discover(ctx, c, group)
@@ -196,9 +196,6 @@ func (o options) run(ctx context.Context, commands remote.Catalog, in io.Reader,
 	if err != nil {
 		return usage(o, err, commands, key)
 	}
-	if key == "iteration attach" && o.machine {
-		return usage(o, errors.New("attach does not support --json"), commands, key)
-	}
 	return o.execute(ctx, commands, b, params, in, out, diagnostics)
 }
 
@@ -207,7 +204,7 @@ func (o options) update(ctx context.Context, commands remote.Catalog, out io.Wri
 	if err != nil {
 		return usage(o, err, commands, o.command[0])
 	}
-	c, err := config.Load(o.config)
+	c, err := o.loadConfig()
 	if err != nil {
 		return err
 	}
@@ -215,6 +212,16 @@ func (o options) update(ctx context.Context, commands remote.Catalog, out io.Wri
 }
 
 func (o options) execute(ctx context.Context, commands remote.Catalog, b remote.Binding, p map[string]any, in io.Reader, out, diagnostics io.Writer) error {
+	if o.machine {
+		switch b.Definition.Path {
+		case "module.install":
+			if p["approved"] == nil {
+				return usage(o, errors.New("module install requires --approved with --json"), commands, "module install")
+			}
+		case "iteration.attach":
+			return usage(o, errors.New("attach does not support --json"), commands, "iteration attach")
+		}
+	}
 	switch b.Definition.Path {
 	case "version":
 		if o.machine {
@@ -225,7 +232,7 @@ func (o options) execute(ctx context.Context, commands remote.Catalog, b remote.
 	case "completion.bash":
 		return o.helpText(commands, "completion bash", out)
 	}
-	c, err := config.Load(o.config)
+	c, err := o.loadConfig()
 	if err != nil {
 		return err
 	}
