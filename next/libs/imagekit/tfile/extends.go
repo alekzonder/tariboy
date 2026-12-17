@@ -42,9 +42,18 @@ func LoadWith(dir string, remap Remap) (*File, error) {
 
 // LoadContext reports the start of prompt de-duplication, which reads local files.
 func LoadContext(ctx context.Context, dir string, remap Remap, loadingPrompts func()) (*File, error) {
-	layers, err := layers(ctx, dir)
+	layers, err := ParseLayers(ctx, dir)
 	if err != nil {
 		return nil, err
+	}
+	return MergeLayers(ctx, layers, remap, loadingPrompts)
+}
+
+// MergeLayers resolves prompts only after the caller has checked the parsed layers
+// and prepared any skill remapping.
+func MergeLayers(ctx context.Context, layers []*File, remap Remap, loadingPrompts func()) (*File, error) {
+	if len(layers) == 0 {
+		return nil, fmt.Errorf("missing image layers")
 	}
 	merged := &File{}
 	layeredV2 := len(layers) > 1 && !slices.ContainsFunc(layers, func(f *File) bool { return f.SchemaVersion != 2 })
@@ -70,13 +79,16 @@ func LoadContext(ctx context.Context, dir string, remap Remap, loadingPrompts fu
 	if len(merged.Prompts) > 0 && loadingPrompts != nil {
 		loadingPrompts()
 	}
-	if merged.Prompts, err = uniquePrompts(ctx, merged.Prompts, remap, merged.SkillDirs()); err != nil {
+	prompts, err := uniquePrompts(ctx, merged.Prompts, remap, merged.SkillDirs())
+	if err != nil {
 		return nil, err
 	}
+	merged.Prompts = prompts
 	return merged, nil
 }
 
-func layers(ctx context.Context, dir string) ([]*File, error) {
+// ParseLayers validates the complete manifest chain, parents first and root last.
+func ParseLayers(ctx context.Context, dir string) ([]*File, error) {
 	return WalkLayers(dir, func(path string) (*File, []string, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err

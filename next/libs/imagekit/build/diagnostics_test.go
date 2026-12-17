@@ -106,7 +106,7 @@ func TestProgress(t *testing.T) {
 		}
 		counted = counted || p.Current == 1 && p.Total == 1
 	}
-	if !warned || !counted || !slices.Equal(slices.Compact(stages), []string{"Reading Tariboyfile.yaml", "Validating configuration", "Loading prompts", "Checking cache", "Preparing skills", "Assembling image", "Publishing image", "Image built"}) {
+	if !warned || !counted || !slices.Equal(slices.Compact(stages), []string{"Validating Tariboyfile.yaml", "Loading prompts", "Checking cache", "Preparing skills", "Assembling image", "Publishing image", "Image built"}) {
 		t.Fatal(events)
 	}
 	events = nil
@@ -148,5 +148,53 @@ func TestCancelWhileWaitingToPublish(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("cancellation did not interrupt publication lock")
+	}
+}
+
+func TestValidateBeforeRestore(t *testing.T) {
+	for _, inherited := range []bool{false, true} {
+		body := "schema_version: 2\nimage_version: 0.5.12\nfeatures:\n  - name: mail\nprompts: [{file: ./missing.md}]\n"
+		dir := source(t, body)
+		if inherited {
+			write(t, filepath.Join(dir, "parent", "Tariboyfile.yaml"), body)
+			write(t, filepath.Join(dir, "Tariboyfile.yaml"), "schema_version: 2\nextends: [./parent]\n")
+		}
+		write(t, filepath.Join(dir, "skills-lock.json"), "invalid lock")
+		o := opts(dir, imgstore.Store{Dir: t.TempDir()})
+		o.Tariboy = inherited
+		var stages []string
+		o.Progress = func(p Progress) { stages = append(stages, p.Stage) }
+		_, err := BuildContext(t.Context(), o)
+		var d *diagnostickit.Diagnostic
+		if !errors.As(err, &d) || d.Code != "image.schema_invalid" || d.Field != "" || d.Line != 3 || d.File != "Tariboyfile.yaml" || !strings.Contains(d.Message, "Unknown") || !strings.Contains(d.Hint, "Rename") || !strings.Contains(d.Hint, "capabilities") {
+			t.Errorf("inherited=%v: %#v", inherited, d)
+		}
+		if !slices.Equal(stages, []string{"Validating Tariboyfile.yaml"}) || len(refFiles(t, o.Store, "demo")) != 0 {
+			t.Errorf("unexpected build work: %v", stages)
+		}
+	}
+}
+
+func TestSchemaGuidance(t *testing.T) {
+	for _, tc := range []struct{ body, help string }{
+		{"PRIVATE: password", "capabilities"},
+		{"skills: [{PRIVATE: ./secret}]", "dir"},
+		{"prompts: [{}]", "file"},
+		{"skills: [{git: PRIVATE}]", "schema_version 3"},
+		{"capabilities: [{name: mail}, {name: mail}]", "unique"},
+		{"prompts: [{runtime: PRIVATE}]", "runtime"},
+		{"skills: wrong", "list"},
+	} {
+		o := opts(source(t, "schema_version: 2\n"+tc.body+"\n"), imgstore.Store{Dir: t.TempDir()})
+		_, err := BuildContext(t.Context(), o)
+		var d *diagnostickit.Diagnostic
+		if !errors.As(err, &d) || d.Line != 2 || !strings.Contains(d.Hint, tc.help) {
+			t.Errorf("%s: %#v", tc.body, d)
+			continue
+		}
+		wire, _ := json.Marshal(d)
+		if strings.Contains(string(wire), "PRIVATE") || strings.Contains(string(wire), "secret") {
+			t.Fatalf("private content in %s", wire)
+		}
 	}
 }

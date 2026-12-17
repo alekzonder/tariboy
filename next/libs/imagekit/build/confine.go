@@ -31,18 +31,14 @@ func outsideStore(what, value string) error {
 }
 
 // confineLayers checks every directory of the extends chain.
-func (j *job) confineLayers() error {
+func (j *job) confineLayers(layers []*tfile.File) error {
 	root, err := j.storeRoot()
 	if root == "" || err != nil {
 		return err
 	}
-	dirs, err := tfile.LayerDirs(j.dir)
-	if err != nil {
-		return err
-	}
-	for _, dir := range dirs {
-		if !skillslock.Inside(root, dir) {
-			return outsideStore("extends layer", dir)
+	for _, layer := range layers {
+		if !skillslock.Inside(root, layer.Dir) {
+			return outsideStore("extends layer", layer.Dir)
 		}
 	}
 	return nil

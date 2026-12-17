@@ -37,3 +37,11 @@ manifest. For example, `prompts[0].file` is the first prompt file. Create
 the missing file or correct the relative path. Private filenames can be
 omitted. A missing manifest instead requires selecting the directory
 containing `Tariboyfile.yaml`.
+
+Both builders validate the source manifest and every inherited manifest
+before reading skill locks, loading prompts or publishing an image.
+For `image.schema_invalid`, check the reported line and field in
+`Tariboyfile.yaml`. Put lists of capability `name` entries under
+`capabilities:`. The builder
+leaves the source unchanged. Arbitrary unknown keys are omitted from
+diagnostics because they may contain private data.

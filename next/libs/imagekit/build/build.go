@@ -158,7 +158,7 @@ func newJob(ctx context.Context, opts Options) (*job, error) {
 		return nil, failure(err, "name_invalid", "invalid image name", "Start with a lowercase letter or digit and use lowercase letters, digits, dot, underscore or hyphen.").WithField("name")
 	}
 	j := &job{ctx: ctx, opts: opts, dir: dir, name: name,
-		cache: loadCache(opts.Store.StatCachePath(name)), lock: lock.File{Version: 1, Entries: map[string]lock.Entry{}}}
+		lock: lock.File{Version: 1, Entries: map[string]lock.Entry{}}}
 	if err := j.load(); err != nil {
 		j.close()
 		return nil, err
@@ -169,25 +169,29 @@ func newJob(ctx context.Context, opts Options) (*job, error) {
 // load reads the source, restoring its skills-lock.json skills, and opens
 // the lock file when the source has remote or restored entries.
 func (j *job) load() error {
-	if err := j.stage("Reading Tariboyfile.yaml"); err != nil {
+	if err := j.stage("Validating Tariboyfile.yaml"); err != nil {
 		return err
 	}
-	if err := j.confineLayers(); err != nil {
+	layers, err := tfile.ParseLayers(j.ctx, j.dir)
+	if err != nil {
 		return err
 	}
-	if err := j.prepareRestore(); err != nil {
+	if err := j.confineLayers(layers); err != nil {
 		return err
 	}
-	if err := j.stage("Validating configuration"); err != nil {
-		return err
+	if layers[len(layers)-1].SchemaVersion == 2 {
+		if err := j.prepareRestore(); err != nil {
+			return err
+		}
 	}
-	loaded, err := tfile.LoadContext(j.ctx, j.dir, j.restore.remap(), func() { j.opts.report(Progress{Stage: "Loading prompts"}) })
+	loaded, err := tfile.MergeLayers(j.ctx, layers, j.restore.remap(), func() { j.opts.report(Progress{Stage: "Loading prompts"}) })
 	if rerr := j.restore.failure(); rerr != nil {
 		return rerr
 	}
 	if err != nil {
 		return err
 	}
+	j.cache = loadCache(j.opts.Store.StatCachePath(j.name))
 	j.f = loaded
 	if loaded.SchemaVersion != 2 && !j.opts.Tariboy {
 		j.f = loaded.ForTbox()
