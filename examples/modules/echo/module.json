@@ -1,0 +1,13 @@
+{
+  "name": "echo",
+  "version": "1.0",
+  "protocol": 1,
+  "binary": "echo",
+  "services": [{"name": "messages", "methods": ["ping"]}],
+  "commands": [{"name": "ping", "method": "messages.ping"}],
+  "tools": [{"name": "ping", "method": "messages.ping"}],
+  "permissions": {
+    "methods": ["core.mail.send"],
+    "subscriptions": ["core.agent.created"]
+  }
+}
