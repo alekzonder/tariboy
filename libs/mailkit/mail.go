@@ -1,0 +1,105 @@
+// Package mailkit stores addressed mail in a host-owned SQLite database.
+package mailkit
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"regexp"
+	"strings"
+	"time"
+)
+
+type Letter struct {
+	Duplicate bool       `json:"-"` // Set only on Send results that reused an existing delivery.
+	ID        int64      `json:"id"`
+	Thread    int64      `json:"thread"`
+	InReplyTo int64      `json:"in_reply_to,omitempty"`
+	From      string     `json:"from"`
+	To        string     `json:"to"`
+	Subject   string     `json:"subject"`
+	Text      string     `json:"text"`
+	Kind      string     `json:"kind"`
+	Status    string     `json:"status"`
+	Read      bool       `json:"read"`
+	Created   time.Time  `json:"created"`
+	Deadline  *time.Time `json:"deadline,omitempty"`
+}
+
+type SendParams struct {
+	To       []string   `json:"to"`
+	Subject  string     `json:"subject,omitempty"`
+	Text     string     `json:"text"`
+	Notice   bool       `json:"notice,omitempty"`
+	Key      string     `json:"key,omitempty"`
+	Deadline *time.Time `json:"deadline,omitempty"`
+}
+
+type ReplyParams struct {
+	ID   int64  `json:"id"`
+	Text string `json:"text"`
+}
+
+type ListParams struct {
+	Sent   bool  `json:"sent,omitempty"`
+	Thread int64 `json:"thread,omitempty"`
+	After  int64 `json:"after,omitempty"`
+}
+
+type ReadParams struct {
+	ID int64 `json:"id"`
+}
+
+var address = regexp.MustCompile(`^[a-z][a-z0-9_-]*:[a-zA-Z0-9_][a-zA-Z0-9_.@+-]*$`)
+
+func ValidAddress(s string) bool { return len(s) <= 255 && address.MatchString(s) }
+
+var ErrClosed = errors.New("no open request for this recipient")
+
+func (s *Store) Send(ctx context.Context, tx *sql.Tx, from string, p SendParams) ([]Letter, error) {
+	if !ValidAddress(from) || len(p.To) == 0 || strings.TrimSpace(p.Text) == "" {
+		return nil, errors.New("sender, recipients and text required")
+	}
+	if p.Deadline != nil && (p.Notice || !time.Unix(0, p.Deadline.UnixNano()).Equal(*p.Deadline)) {
+		return nil, errors.New("invalid request deadline")
+	}
+	seen := map[string]bool{}
+	for _, to := range p.To {
+		if !ValidAddress(to) || seen[to] {
+			return nil, errors.New("invalid or duplicate recipient")
+		}
+		seen[to] = true
+	}
+	status := "pending"
+	if p.Notice {
+		status = "notice"
+	}
+	return within(ctx, s.db, tx, func(tx *sql.Tx) ([]Letter, error) {
+		var out []Letter
+		for _, to := range p.To {
+			l, err := insert(ctx, tx, Letter{From: from, To: to, Subject: p.Subject, Text: p.Text, Deadline: p.Deadline, Status: status, Kind: "message"}, p.Key)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, l)
+		}
+		return out, nil
+	})
+}
+
+func (s *Store) Reply(ctx context.Context, tx *sql.Tx, as string, p ReplyParams) (Letter, error) {
+	if strings.TrimSpace(p.Text) == "" {
+		return Letter{}, errors.New("reply text required")
+	}
+	return within(ctx, s.db, tx, func(tx *sql.Tx) (Letter, error) {
+		parent, err := scan(tx.QueryRowContext(ctx, `UPDATE mail_letters SET status='answered',is_read=1
+ WHERE id=? AND recipient=? AND status='pending' RETURNING `+columns, p.ID, as))
+		if errors.Is(err, sql.ErrNoRows) {
+			return Letter{}, ErrClosed
+		}
+		if err != nil {
+			return Letter{}, err
+		}
+		return insert(ctx, tx, Letter{From: as, To: parent.From, Thread: parent.Thread, InReplyTo: p.ID, Subject: parent.Subject, Text: p.Text, Kind: "reply", Status: "notice"}, "")
+	})
+}

@@ -1,0 +1,89 @@
+# mailkit
+
+This Go module stores letters in a SQLite connection owned by the host. The
+host authenticates the caller, validates address ownership and existence,
+reserves `system:mail`, enforces request limits, journals events and wakes
+recipients after commit. Mailkit checks the syntax of `scheme:name` addresses
+with `ValidAddress`. The client accepts no sender or mailbox identity.
+
+## Storage
+
+Use SQLite with RETURNING support. Configure a busy timeout or serialize
+writers. The tests use modernc.org/sqlite. The host chooses the driver.
+
+```go
+store, err := mailkit.Open(db)
+if err != nil {
+    return err
+}
+tx, err := db.BeginTx(ctx, nil)
+if err != nil {
+    return err
+}
+defer tx.Rollback()
+letters, err := store.Send(ctx, tx, "agent:a", mailkit.SendParams{
+    To: []string{"agent:b"}, Text: "Ready?", Key: "check-42",
+})
+if err != nil {
+    return err
+}
+if !letters[0].Duplicate {
+    if err := journal(ctx, tx, letters[0].ID); err != nil {
+        return err
+    }
+}
+return tx.Commit()
+```
+
+All store methods take a transaction. Pass nil for automatic commit and
+rollback. With a supplied transaction, always roll it back on any error.
+
+Each distinct recipient gets a separate letter and thread. A nonempty key
+reuses the first row for the same sender and recipient, even if the body
+changes. On a partial retry, Send marks only reused deliveries with the transient
+Duplicate flag. Skip event and wake processing for those rows. This flag stays
+out of storage and JSON. Send creates a pending request by default. A notice needs no reply
+and cannot have a deadline. Read marks only the recipient's copy and leaves
+the request pending. An inaccessible ID returns `sql.ErrNoRows`.
+
+Reply marks a pending request read and answered, and sends a notice in its
+thread. An unavailable or closed request returns `ErrClosed`. The host calls
+`Expire(ctx, tx, now)` periodically and after restart, repeating until the
+result is empty. Each call claims up to 100 due requests and inserts one
+deadline notice per expired request. The first committed transition wins.
+Times use UTC with nanosecond precision in the Unix int64 nanosecond range.
+
+## Client and tmail
+
+Inject an authenticated caller that implements `mailkit.Caller`.
+
+```go
+client := mailkit.Client{RPC: caller}
+return cli.Run(ctx, client, os.Args[1:], os.Stdin, os.Stdout, os.Stderr, os.Getenv)
+```
+
+| Method | Input | Result |
+| --- | --- | --- |
+| core.mail.send | SendParams | []Letter |
+| core.mail.reply | ReplyParams | Letter |
+| core.mail.list | ListParams | []Letter |
+| core.mail.read | ReadParams | Letter |
+
+List returns up to 100 letters in increasing ID order, including read and
+closed letters. Set After to the last ID for the next page. Sent selects
+outgoing letters. Thread selects both directions visible to the caller.
+
+```sh
+tmail send --to agent:b --text 'Ready?' --deadline 2030-01-01T10:00:00Z
+tmail --json inbox
+tmail read 7
+tmail reply 7 'Ready'
+tmail thread 7
+tmail sent --after 7
+```
+
+Use `TMAIL_FORMAT=json` for JSON by default. A dash as text reads up to
+1 MiB from stdin. Exit codes are 0 for success or help, 2 for command
+syntax errors and 1 for operation errors. The CLI starts no services.
+
+Run `go test -race ./...` and `go vet ./...` in this directory.
