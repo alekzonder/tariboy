@@ -56,9 +56,11 @@ func TestMarshalRoundTripAndOrder(t *testing.T) {
 	out.Dir = ""
 	for i := range out.Skills {
 		out.Skills[i].BaseDir = ""
+		out.Skills[i].position = position{}
 	}
 	for i := range out.Prompts {
 		out.Prompts[i].BaseDir = ""
+		out.Prompts[i].position = position{}
 	}
 	if !reflect.DeepEqual(in, out) {
 		t.Fatalf("round trip differs:\n%+v\n%+v", in, out)

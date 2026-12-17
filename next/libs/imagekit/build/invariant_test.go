@@ -156,7 +156,7 @@ prompts:
 		t.Fatal("build passed")
 	}
 	for _, want := range []string{"prompt ../shared/beta/notes.md is inside skill ../shared/beta", "only: tariboy", "mark the prompt only: tariboy too"} {
-		if !strings.Contains(err.Error(), want) {
+		if !strings.Contains(privateCause(err), want) {
 			t.Fatalf("err = %v, want %q", err, want)
 		}
 	}

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/alekzonder/tariboy/next/libs/diagnostickit"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/build"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/imgstore"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/paths"
@@ -43,7 +44,29 @@ func openStore(env *Env) (imgstore.Store, error) {
 }
 
 func fail(env *Env, err error) int {
-	fmt.Fprintf(env.Stderr, "tbox: %s\n", textsafe.Line(err.Error(), 2000))
+	if findings := diagnostickit.Public(err); len(findings) > 0 {
+		for _, d := range findings {
+			fmt.Fprintf(env.Stderr, "tbox: %s [%s]\n", d.Message, d.Code)
+			if d.File != "" {
+				fmt.Fprint(env.Stderr, d.File)
+				if d.Line > 0 {
+					fmt.Fprintf(env.Stderr, ":%d", d.Line)
+				}
+				fmt.Fprintln(env.Stderr)
+			}
+			if d.Field != "" {
+				fmt.Fprintln(env.Stderr, "Field:", d.Field)
+			}
+			if path := d.Details["path"]; path != "" {
+				fmt.Fprintln(env.Stderr, "Path:", path)
+			}
+			if d.Hint != "" {
+				fmt.Fprintln(env.Stderr, "Hint:", d.Hint)
+			}
+		}
+	} else {
+		fmt.Fprintf(env.Stderr, "tbox: %s\n", textsafe.Line(err.Error(), 2000))
+	}
 	return 1
 }
 
@@ -75,6 +98,11 @@ func runBuild(env *Env, args []string) int {
 		return fail(env, err)
 	}
 	opts := build.Options{Name: name, Tags: tags, Update: update}
+	opts.Progress = func(p build.Progress) {
+		if p.Stage != "" && p.Current == 0 && !p.Finished {
+			fmt.Fprintln(env.Stderr, p.Stage)
+		}
+	}
 	var label string
 	if len(pos) == 1 {
 		label = pos[0]
@@ -165,7 +193,7 @@ func buildImage(env *Env, home paths.Home, opts build.Options, label string) (bu
 	opts.Store = store
 	opts.Now = env.Now
 	opts.Resolver = newResolver(home)
-	res, err := build.Build(opts)
+	res, err := build.BuildContext(context.Background(), opts)
 	if err != nil {
 		return builtResult{}, err
 	}

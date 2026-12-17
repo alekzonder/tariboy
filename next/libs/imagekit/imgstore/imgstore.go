@@ -9,6 +9,7 @@
 package imgstore
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -58,7 +59,10 @@ func (s Store) refPath(name, digest string) string {
 // lock takes the lock of name, which keeps a prune from removing an archive
 // that a publish is about to tag.
 func (s Store) lock(name string) (func(), error) {
-	unlock, err := flock.Image(s.Dir, name)
+	return s.lockContext(context.Background(), name)
+}
+func (s Store) lockContext(ctx context.Context, name string) (func(), error) {
+	unlock, err := flock.ImageContext(ctx, s.Dir, name)
 	if err != nil {
 		return nil, err
 	}
@@ -169,22 +173,25 @@ func checkPublish(name string, tags []string) error {
 // Publish writes the archive of img when its ref is absent and points every
 // tag at it. It returns the tags that pointed at another digest before.
 func (s Store) Publish(name string, img archive.Image, tags []string) ([]string, error) {
-	return s.publish(name, img, tags, true, nil)
+	return s.publish(context.Background(), name, img, tags, true, nil)
 }
 
 // Import checks for conflicting tags under the publication lock.
 func (s Store) Import(ref Ref, img archive.Image, force bool) ([]string, error) {
-	return s.publish(ref.Name, img, []string{ref.Tag}, force, nil)
+	return s.publish(context.Background(), ref.Name, img, []string{ref.Tag}, force, nil)
 }
 
 // PublishBuild commits the source record with the tags so a concurrent build
 // cannot attach its directory to a different generation.
 func (s Store) PublishBuild(img archive.Image, tags []string, source, fingerprint string) ([]string, error) {
+	return s.PublishBuildContext(context.Background(), img, tags, source, fingerprint)
+}
+func (s Store) PublishBuildContext(ctx context.Context, img archive.Image, tags []string, source, fingerprint string) ([]string, error) {
 	rec := sourceRecord{Fingerprint: fingerprint, Digest: img.Manifest.Digest, Source: source}
-	return s.publish(img.Manifest.Name, img, tags, true, &rec)
+	return s.publish(ctx, img.Manifest.Name, img, tags, true, &rec)
 }
 
-func (s Store) publish(name string, img archive.Image, tags []string, force bool, rec *sourceRecord) ([]string, error) {
+func (s Store) publish(ctx context.Context, name string, img archive.Image, tags []string, force bool, rec *sourceRecord) ([]string, error) {
 	if err := checkPublish(name, tags); err != nil {
 		return nil, err
 	}
@@ -192,7 +199,7 @@ func (s Store) publish(name string, img archive.Image, tags []string, force bool
 	if !digestPattern.MatchString(digest) {
 		return nil, fmt.Errorf("image has no content digest")
 	}
-	unlock, err := s.lock(name)
+	unlock, err := s.lockContext(ctx, name)
 	if err != nil {
 		return nil, err
 	}
@@ -200,10 +207,10 @@ func (s Store) publish(name string, img archive.Image, tags []string, force bool
 	if err := s.checkVersion(name, img.Manifest); err != nil {
 		return nil, err
 	}
-	return s.publishLocked(name, img, tags, force, rec)
+	return s.publishLocked(ctx, name, img, tags, force, rec)
 }
 
-func (s Store) publishLocked(name string, img archive.Image, tags []string, force bool, rec *sourceRecord) ([]string, error) {
+func (s Store) publishLocked(ctx context.Context, name string, img archive.Image, tags []string, force bool, rec *sourceRecord) ([]string, error) {
 	digest := img.Manifest.Digest
 	before := map[string]string{}
 	var moved []string
@@ -252,6 +259,9 @@ func (s Store) publishLocked(name string, img archive.Image, tags []string, forc
 	if _, err := ReadSnapshot(s.refsDir(name), digest); err != nil {
 		return nil, rollback(nil, err)
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, rollback(nil, err)
+	}
 	for i, tag := range tags {
 		if before[tag] == digest {
 			continue
@@ -270,7 +280,10 @@ func (s Store) publishLocked(name string, img archive.Image, tags []string, forc
 
 // Resolve returns the digest a ref points at and the path of its archive.
 func (s Store) Resolve(ref Ref) (string, string, error) {
-	unlock, err := s.lock(ref.Name)
+	return s.ResolveContext(context.Background(), ref)
+}
+func (s Store) ResolveContext(ctx context.Context, ref Ref) (string, string, error) {
+	unlock, err := s.lockContext(ctx, ref.Name)
 	if err != nil {
 		return "", "", err
 	}

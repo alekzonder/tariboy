@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"reflect"
 
+	"github.com/alekzonder/tariboy/next/libs/diagnostickit"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/gitx"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/lock"
 	srcpkg "github.com/alekzonder/tariboy/next/libs/imagekit/source"
@@ -44,19 +45,22 @@ func promptKey(e tfile.PromptEntry) string {
 func remoteSkill(e tfile.SkillEntry) bool   { return e.Git != "" || e.URL != "" }
 func remotePrompt(e tfile.PromptEntry) bool { return e.Git != "" || e.URL != "" }
 
-// firstRemote returns a description of the first remote entry of f, or "".
-func firstRemote(f *tfile.File) string {
+// firstRemote identifies the first entry that requires a source resolver.
+func firstRemote(f *tfile.File) error {
+	missing := func(label string) *diagnostickit.Diagnostic {
+		return failure(fmt.Errorf("%s: remote entries need a source resolver", label), "resolver_unavailable", "Remote source resolver unavailable", "Use local files or build the remote source with tbox.")
+	}
 	for _, s := range f.Skills {
 		if remoteSkill(s) {
-			return "skill " + skillLabel(s)
+			return s.Locate(missing("skill " + skillLabel(s)))
 		}
 	}
 	for _, p := range f.Prompts {
 		if remotePrompt(p) {
-			return "prompt " + promptLabel(p)
+			return p.Locate(missing("prompt " + promptLabel(p)))
 		}
 	}
-	return ""
+	return nil
 }
 
 // resolution is the result of resolving every remote entry of a source.
@@ -148,10 +152,6 @@ func (rs *resolution) promptFile(e tfile.PromptEntry, remap tfile.Remap, skillDi
 
 func lockChanged(old, now lock.File) bool {
 	return !reflect.DeepEqual(old.Entries, now.Entries)
-}
-
-func noResolverError(f *tfile.File) error {
-	return fmt.Errorf("%s: remote entries need a source resolver", firstRemote(f))
 }
 
 func skillLabel(e tfile.SkillEntry) string {

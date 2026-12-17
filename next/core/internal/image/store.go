@@ -2,11 +2,12 @@
 package image
 
 import (
-	"errors"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/alekzonder/tariboy/next/libs/diagnostickit"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/archive"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/build"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/imgstore"
@@ -47,20 +48,26 @@ func describe(m archive.Manifest, tags ...string) Info {
 func (s Store) shared() imgstore.Store { return imgstore.Store{Dir: s.Dir, Shared: true} }
 
 func (s Store) Build(source, name string, tags []string) (Info, error) {
-	if source == "" {
-		return Info{}, errors.New("image source directory is required")
-	}
-	if err := paths.EnsureFormat(filepath.Dir(s.Dir)); err != nil {
+	return s.BuildContext(context.Background(), source, name, tags, nil)
+}
+func (s Store) BuildContext(ctx context.Context, source, name string, tags []string, progress func(build.Progress)) (Info, error) {
+	if err := ctx.Err(); err != nil {
 		return Info{}, err
 	}
+	if source == "" {
+		return Info{}, diagnostickit.New("image.source_invalid", "Image source directory is required").WithField("source").WithHint("Choose the directory containing Tariboyfile.yaml.")
+	}
+	if err := paths.EnsureFormat(filepath.Dir(s.Dir)); err != nil {
+		return Info{}, diagnostickit.New("image.access", "Cannot open image store").WithCause(err).WithHint("Check the base directory permissions and format.")
+	}
 	store := s.shared()
-	r, err := build.Build(build.Options{SourceDir: source, Name: name, Tags: tags, Store: store, Tariboy: true})
+	r, err := build.BuildContext(ctx, build.Options{Progress: progress, SourceDir: source, Name: name, Tags: tags, Store: store, Tariboy: true})
 	if err != nil {
 		return Info{}, err
 	}
 	img, err := store.OpenDigest(r.Name, r.Digest)
 	if err != nil {
-		return Info{}, err
+		return Info{}, diagnostickit.New("image.verify_failed", "Cannot reopen published image").WithCause(err).WithHint("Inspect the image store before retrying.")
 	}
 	return describe(img.Manifest, r.Tags...), nil
 }

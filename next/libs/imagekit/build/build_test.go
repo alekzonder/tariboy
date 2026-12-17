@@ -358,7 +358,7 @@ func TestLayeredDigest(t *testing.T) {
 	}
 	child.Skills = base.Skills
 	child.Prompts = append(base.Prompts, child.Prompts[0])
-	old, err := assemble(child, "v2-child", dir, o.now(), nil)
+	old, err := (&job{ctx: t.Context(), f: child, name: "v2-child", dir: dir, opts: o}).assemble(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -429,7 +429,7 @@ func TestOversizedRebuildKeepsPublishedImage(t *testing.T) {
 		}
 	}
 	write(t, filepath.Join(dir, tfile.Filename), manifest)
-	if _, err := Build(opts(dir, store)); err == nil || !strings.Contains(err.Error(), "too many files") {
+	if _, err := Build(opts(dir, store)); err == nil || !strings.Contains(privateCause(err), "too many files") {
 		t.Errorf("expected archive member limit, got %v", err)
 	}
 	got, err := store.Open(imgstore.Ref{Name: first.Name, Tag: "latest"})

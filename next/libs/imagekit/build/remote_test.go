@@ -222,7 +222,7 @@ func TestRemoteNilResolverNamesEntry(t *testing.T) {
 	env := newRemoteEnv(t, "")
 	env.opts.Resolver = nil
 	_, err := Build(env.opts)
-	if err == nil || !strings.Contains(err.Error(), env.repo) {
+	if err == nil || !strings.Contains(privateCause(err), env.repo) {
 		t.Fatalf("want error naming %s, got %v", env.repo, err)
 	}
 }
@@ -242,7 +242,7 @@ func TestRemoteLockPresentCacheMissingRemoteGone(t *testing.T) {
 	}
 	start := time.Now()
 	_, err := Build(env.opts)
-	if err == nil || !strings.Contains(err.Error(), env.repo) {
+	if err == nil || !strings.Contains(privateCause(err), env.repo) {
 		t.Fatalf("want error naming %s, got %v", env.repo, err)
 	}
 	if time.Since(start) > 20*time.Second {
@@ -273,7 +273,7 @@ func TestUpdateWithUnreachableRemoteChangesNothing(t *testing.T) {
 	os.RemoveAll(env.repo)
 	env.opts.Update = true
 	env.opts.Resolver.Git.Timeout = 5 * time.Second
-	if _, err := Build(env.opts); err == nil || !strings.Contains(err.Error(), env.repo) {
+	if _, err := Build(env.opts); err == nil || !strings.Contains(privateCause(err), env.repo) {
 		t.Fatalf("want error naming the address, got %v", err)
 	}
 	after, _ := os.ReadFile(filepath.Join(env.dir, lock.Filename))
@@ -377,7 +377,7 @@ func TestCorruptedCacheIsRepairedOrFailsNamingEntry(t *testing.T) {
 	os.RemoveAll(filepath.Join(string(env.opts.Resolver.Home), "cache", "git"))
 	write(t, filepath.Join(env.dir, "prompt.md"), "changed again\n")
 	env.opts.Resolver.Git.Timeout = 5 * time.Second
-	if _, err := Build(env.opts); err == nil || !strings.Contains(err.Error(), env.repo) {
+	if _, err := Build(env.opts); err == nil || !strings.Contains(privateCause(err), env.repo) {
 		t.Fatalf("want error naming %s, got %v", env.repo, err)
 	}
 }
@@ -387,7 +387,7 @@ func TestAssembleRejectsHashMismatch(t *testing.T) {
 	if _, err := Build(env.opts); err != nil {
 		t.Fatal(err)
 	}
-	j, err := newJob(env.opts)
+	j, err := newJob(t.Context(), env.opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -400,7 +400,7 @@ func TestAssembleRejectsHashMismatch(t *testing.T) {
 		e.SHA256 = strings.Repeat("0", 64)
 		rs.lock.Entries[k] = e
 	}
-	if _, err := assemble(j.f, "demo", j.dir, time.Now(), rs); err == nil || !strings.Contains(err.Error(), env.repo) {
+	if _, err := j.assemble(rs); err == nil || !strings.Contains(privateCause(err), env.repo) {
 		t.Fatalf("want mismatch error naming %s, got %v", env.repo, err)
 	}
 }

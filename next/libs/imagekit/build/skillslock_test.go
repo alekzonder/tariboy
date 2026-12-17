@@ -143,7 +143,7 @@ func TestV2SkillsLockBuild(t *testing.T) {
 	if !res.Built {
 		t.Fatalf("not built %+v", res)
 	}
-	if !slices.Equal(res.Warnings, []string{"skill a: content differs from skills-lock.json"}) {
+	if !slices.Equal(res.Warnings, []string{"Skill content differs from skills-lock.json"}) {
 		t.Fatalf("warnings %q", res.Warnings)
 	}
 	if after := treeState(t, env.root); !slices.Equal(before, after) {
@@ -233,18 +233,18 @@ func TestV2SkillMissingEverywhereFailsNamingIt(t *testing.T) {
 	env := newV2Env(t, "")
 	body := strings.Replace(fmt.Sprintf(v2Image, ""), "./.agents/skills/c\n", "./.agents/skills/c\n  - dir: ./.agents/skills/d\n", 1)
 	write(t, filepath.Join(env.img, "Tariboyfile.yaml"), body)
-	if _, err := Build(env.opts); err == nil || !strings.Contains(err.Error(), "./.agents/skills/d") {
+	if _, err := Build(env.opts); err == nil || !strings.Contains(privateCause(err), "./.agents/skills/d") {
 		t.Fatalf("err %v", err)
 	}
 }
 
 func TestV2ModulesPathFailsNamingEntry(t *testing.T) {
 	dir := source(t, "schema_version: 2\nskills:\n  - dir: $MODULES/mail/skills/mail\n")
-	if _, err := Build(opts(dir, imgstore.Store{Dir: t.TempDir()})); err == nil || !strings.Contains(err.Error(), "$MODULES/mail/skills/mail") {
+	if _, err := Build(opts(dir, imgstore.Store{Dir: t.TempDir()})); err == nil || !strings.Contains(privateCause(err), "$MODULES/mail/skills/mail") {
 		t.Fatalf("err %v", err)
 	}
 	dir = source(t, "schema_version: 2\nprompts:\n  - file: $MODULES/mail/p.md\n")
-	if _, err := Build(opts(dir, imgstore.Store{Dir: t.TempDir()})); err == nil || !strings.Contains(err.Error(), "$MODULES/mail/p.md") {
+	if _, err := Build(opts(dir, imgstore.Store{Dir: t.TempDir()})); err == nil || !strings.Contains(privateCause(err), "$MODULES/mail/p.md") {
 		t.Fatalf("err %v", err)
 	}
 }

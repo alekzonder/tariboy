@@ -1,6 +1,7 @@
 package tfile
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -36,7 +37,12 @@ func Load(dir string) (*File, error) {
 // LoadWith is Load with a path remap: prompt de-duplication reads the
 // remapped files, and the result carries remap in File.Remap.
 func LoadWith(dir string, remap Remap) (*File, error) {
-	layers, err := layers(dir)
+	return LoadContext(context.Background(), dir, remap, nil)
+}
+
+// LoadContext reports the start of prompt de-duplication, which reads local files.
+func LoadContext(ctx context.Context, dir string, remap Remap, loadingPrompts func()) (*File, error) {
+	layers, err := layers(ctx, dir)
 	if err != nil {
 		return nil, err
 	}
@@ -61,14 +67,20 @@ func LoadWith(dir string, remap Remap) (*File, error) {
 	merged.Remap = remap
 	merged.Capabilities = uniqueCapabilities(merged.Capabilities)
 	merged.Skills = uniqueSkills(merged.Skills)
-	if merged.Prompts, err = uniquePrompts(merged.Prompts, remap, merged.SkillDirs()); err != nil {
+	if len(merged.Prompts) > 0 && loadingPrompts != nil {
+		loadingPrompts()
+	}
+	if merged.Prompts, err = uniquePrompts(ctx, merged.Prompts, remap, merged.SkillDirs()); err != nil {
 		return nil, err
 	}
 	return merged, nil
 }
 
-func layers(dir string) ([]*File, error) {
+func layers(ctx context.Context, dir string) ([]*File, error) {
 	return WalkLayers(dir, func(path string) (*File, []string, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
 		f, err := Parse(path)
 		if err != nil {
 			return nil, nil, err
@@ -190,13 +202,16 @@ func promptKey(p PromptEntry, remap Remap, skillDirs []string) (string, error) {
 	return "file:" + hex.EncodeToString(sum[:]), nil
 }
 
-func uniquePrompts(prompts []PromptEntry, remap Remap, skillDirs []string) ([]PromptEntry, error) {
+func uniquePrompts(ctx context.Context, prompts []PromptEntry, remap Remap, skillDirs []string) ([]PromptEntry, error) {
 	seen := map[string]bool{}
 	out := []PromptEntry{}
 	for _, p := range prompts {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		key, err := promptKey(p, remap, skillDirs)
 		if err != nil {
-			return nil, err
+			return nil, p.Failure(err)
 		}
 		if !seen[key] {
 			seen[key] = true

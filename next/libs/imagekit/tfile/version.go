@@ -12,11 +12,7 @@ var imageVersionPattern = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\
 
 // validateVersionField checks image_version, when present, as a SemVer string
 // (same rule as internal/imagefile/version.go).
-func validateVersionField(data []byte) error {
-	var fields map[string]yaml.Node
-	if err := yaml.Unmarshal(data, &fields); err != nil {
-		return err
-	}
+func validateVersionField(fields map[string]yaml.Node) error {
 	node, present := fields["image_version"]
 	if !present {
 		return nil

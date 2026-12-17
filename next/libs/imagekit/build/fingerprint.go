@@ -3,6 +3,7 @@
 package build
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -124,11 +125,12 @@ func (c *statCache) save(path string) error {
 // relative path, mode bit and content hash, then ROLE.md. Paths of the
 // source directory do not enter it, and schema v3 omits entries dropped by ForTbox.
 func Fingerprint(f *tfile.File) (string, error) {
-	return fingerprint(f, nil, nil, nil)
+	return fingerprint(context.Background(), f, nil, nil, nil)
 }
 
 // fpInput is what the text of one entry depends on besides the entry.
 type fpInput struct {
+	ctx   context.Context
 	cache *statCache
 	lk    *lock.File
 	remap tfile.Remap
@@ -141,8 +143,8 @@ type fpInput struct {
 // github through skills-lock.json, is represented by its lock key, commit
 // and hash from lk; one without a record gives errUnknown. Local entries are
 // read through f.Remap.
-func fingerprint(f *tfile.File, cache *statCache, lk *lock.File, restored map[string]string) (string, error) {
-	in := fpInput{cache: cache, lk: lk, remap: f.Remap, restored: restored}
+func fingerprint(ctx context.Context, f *tfile.File, cache *statCache, lk *lock.File, restored map[string]string) (string, error) {
+	in := fpInput{ctx: ctx, cache: cache, lk: lk, remap: f.Remap, restored: restored}
 	var text strings.Builder
 	text.WriteString(fingerprintHeader)
 	fmt.Fprintf(&text, "schema %d\nimage_version %s\n", f.SchemaVersion, f.ImageVersion)
@@ -151,7 +153,7 @@ func fingerprint(f *tfile.File, cache *statCache, lk *lock.File, restored map[st
 	}
 	for _, s := range f.Skills {
 		if err := in.skillText(&text, s); err != nil {
-			return "", err
+			return "", s.Failure(err)
 		}
 	}
 	skillDirs := f.SkillDirs()
@@ -160,8 +162,11 @@ func fingerprint(f *tfile.File, cache *statCache, lk *lock.File, restored map[st
 			fmt.Fprintf(&text, "runtime %q\n", p.Runtime)
 			continue
 		}
-		if err := in.promptText(&text, p, skillDirs); err != nil {
+		if err := ctx.Err(); err != nil {
 			return "", err
+		}
+		if err := in.promptText(&text, p, skillDirs); err != nil {
+			return "", p.Failure(err)
 		}
 	}
 	role, err := tfile.RoleRead(f.Dir)
@@ -211,6 +216,9 @@ func (in fpInput) skillText(text *strings.Builder, s tfile.SkillEntry) error {
 	}
 	fmt.Fprintf(text, "skill %q %s\n", source, category)
 	return filepath.WalkDir(abs, func(path string, d fs.DirEntry, err error) error {
+		if canceled := in.ctx.Err(); canceled != nil {
+			return canceled
+		}
 		if err != nil {
 			return err
 		}
