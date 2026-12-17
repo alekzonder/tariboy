@@ -1,0 +1,138 @@
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/alekzonder/tariboy/core/internal/module"
+	"github.com/alekzonder/tariboy/libs/moduleproto"
+	"github.com/alekzonder/tariboy/libs/rpckit"
+)
+
+type testModules struct{ session *module.Session }
+
+func (h *testModules) Ready(name string) *module.Session {
+	if h.session != nil && name == h.session.Manifest.Name {
+		return h.session
+	}
+	return nil
+}
+func (h *testModules) Active() []*module.Session { return []*module.Session{h.session} }
+
+func TestToolAccess(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	var reg rpckit.Registry
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	if err := rpckit.Register(&reg, "text.run", func(ctx context.Context, in struct{ Block bool }) (string, error) {
+		if in.Block {
+			close(entered)
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return "", ctx.Err()
+			}
+		}
+		return "ok", nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		p, err := rpckit.Accept(w, q, &reg)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		<-p.Done()
+	}))
+	defer srv.Close()
+	peer, err := rpckit.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Close()
+	h := &testModules{session: &module.Session{Context: ctx, Peer: peer, Manifest: moduleproto.Manifest{Name: "sample", Services: []moduleproto.Service{{Name: "text", Methods: []string{"run"}}}, Tools: []moduleproto.Binding{{Name: "run", Method: "text.run"}}}}}
+	var revoked atomic.Bool
+	s := Services{host: h, grants: func(context.Context, string) ([]string, error) {
+		if revoked.Load() {
+			return nil, nil
+		}
+		return []string{"sample.run"}, nil
+	}}
+	if list, err := s.Tools(ctx, "alice"); err != nil || len(list) != 1 || list[0] != "sample.run" {
+		t.Fatal(list, err)
+	}
+	if _, err := s.Call(ctx, "sample.text.hidden", nil); err == nil {
+		t.Fatal("undeclared method")
+	}
+	done := make(chan error, 1)
+	go func() { _, err := s.Tool(ctx, "alice", "sample.run", json.RawMessage(`{"Block":true}`)); done <- err }()
+	select {
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	case <-entered:
+	}
+	if got, err := s.Call(ctx, "sample.text.run", nil); err != nil || string(got.(json.RawMessage)) != `"ok"` {
+		t.Fatal(got, err)
+	}
+	revoked.Store(true)
+	close(release)
+	if err := <-done; err == nil {
+		t.Fatal("exposed revoked result")
+	}
+	if _, err := s.Tool(ctx, "alice", "sample.run", nil); err == nil {
+		t.Fatal("allowed revoked tool")
+	}
+}
+
+func TestModuleAccess(t *testing.T) {
+	r, err := Open(Options{BaseDir: t.TempDir(), RuntimeDir: t.TempDir(), ShimBin: "true", MailBin: "true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	session := &module.Session{Context: t.Context(), Manifest: moduleproto.Manifest{Name: "sample", Permissions: moduleproto.Permissions{Methods: []string{"core.agent.list", "core.event.publish"}}, Events: []string{"sent"}}}
+	host := &testModules{session: session}
+	r.Services.host = host
+	reg := r.moduleRegistry(session)
+	for _, method := range []string{"core.agent.get", "core.agent.remove", "core.mail.list", "core.image.get"} {
+		if err := reg.Call(t.Context(), method, nil, nil); err == nil {
+			t.Fatal(method)
+		}
+	}
+	if err := reg.Call(t.Context(), "core.agent.list", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := reg.Call(t.Context(), "core.event.publish", map[string]string{"name": "core.agent.created"}, nil); err == nil {
+		t.Fatal("forged event")
+	}
+	if err := reg.Call(t.Context(), "core.event.publish", map[string]string{"name": "sent"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	host.session = nil
+	if err := reg.Call(t.Context(), "core.agent.list", nil, nil); err == nil {
+		t.Fatal("stale session")
+	}
+}
+
+func TestModuleEventFitsDelivery(t *testing.T) {
+	r, err := Open(Options{BaseDir: t.TempDir(), RuntimeDir: t.TempDir(), ShimBin: "true", MailBin: "true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	methods, err := r.moduleMethods(moduleproto.Manifest{Name: "sample", Events: []string{"sent"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := methods.Call(t.Context(), "core.event.publish", map[string]string{"name": "sent", "data": strings.Repeat("x", rpckit.MaxMessageSize-65)}, nil); err == nil {
+		t.Fatal("published oversized event")
+	}
+}
