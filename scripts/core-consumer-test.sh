@@ -14,7 +14,7 @@ cp "$root/scripts/testdata/core-consumer/main.go" .
 go mod init example.com/consumer
 repo=github.com/alekzonder/tariboy
 if [[ $# -eq 0 ]]; then
-    for mod in core libs/imagekit libs/mailkit libs/rpckit; do
+    for mod in core libs/imagekit libs/mailkit libs/rpckit libs/moduleproto; do
         go mod edit -replace "$repo/$mod=$root/$mod"
     done
     go mod edit -require "$repo/core@v0.0.0"

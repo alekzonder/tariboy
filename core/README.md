@@ -63,3 +63,30 @@ Prepare and Finished hooks run while the lifecycle lock is held. Do not
 call lifecycle mutations from these callbacks. A launch claims up to ten
 queued letters. If it fails, those letters remain readable and linked to
 the iteration. Start a fresh iteration explicitly to retry the work.
+
+## Optional modules
+
+Only install trusted executables. Each process runs as the host user with
+its own working directory and private connection. RPC permissions cannot
+isolate processes from the host filesystem or prevent direct OS access.
+
+After Start, use Modules.Preview(ctx, path) to display the manifest. Pass
+only the exact approved permissions to Modules.Install. Enable starts the
+installed provider. Send operator requests with Services.Call using the
+full provider.service.method name and JSON parameters. Use Modules.List,
+Inspect, Logs, Restart and Disable to manage providers. Logs retain the
+latest 64 KiB for the current supervisor. A failed launch can retry twice.
+Inspect enabled and running separately.
+
+Modules.Uninstall(ctx, name, false) keeps local state, including the mailbox
+and delivery cursor. Installing the same name resumes that identity. Use
+true only for an explicit purge. This removes the data directory, forgets
+the delivery position and disconnects the old mailbox. Correspondents
+retain their history. Pending requests to and from that address close.
+
+A tool requires its qualified name in both the image capabilities and the
+agent's Capabilities. Agents.Update accepts changes to just these grants
+during a running iteration. Run `ttool list` in the agent environment to
+discover available tools, then `ttool sample.measure '{"text":"hello"}'`.
+Both use the current iteration's authenticated local socket. The core
+checks access again before returning the provider's JSON response.

@@ -131,3 +131,7 @@ func (m *Mail) expire(ctx context.Context) error {
 		}
 	}
 }
+
+func (m *Mail) purgeModule(ctx context.Context, tx *sql.Tx, name string) error {
+	return m.store.Retire(ctx, tx, "module:"+name)
+}

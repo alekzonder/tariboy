@@ -75,6 +75,12 @@ func (r *Runtime) prepare(ctx context.Context, a Agent, id, prompt string) (exec
 		return s, err
 	}
 	env["PATH"] = bin + ":" + env["PATH"]
+	if err := os.WriteFile(filepath.Join(bin, "ttool"), []byte(`#!/bin/sh
+exec "$TARIBOY_SHIM_BIN" tool "$@"
+`), 0700); err != nil {
+		return s, err
+	}
+	env["TARIBOY_SHIM_BIN"] = r.opts.ShimBin
 	env["TARIBOY_AGENT"] = a.Name
 	env["TARIBOY_ITERATION"] = id
 	env["TARIBOY_BASE_DIR"] = r.opts.BaseDir

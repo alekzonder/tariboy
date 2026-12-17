@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -35,6 +36,20 @@ func (m *Mail) register(reg *rpckit.Registry, as string) error {
 func (r *Runtime) serveTools(name, id, token string) error {
 	var reg rpckit.Registry
 	if err := r.Mail.forIteration(id).register(&reg, "agent:"+name); err != nil {
+		return err
+	}
+	if err := rpckit.Register(&reg, "core.tool.list", func(ctx context.Context, _ struct{}) ([]string, error) {
+		return r.Services.Tools(ctx, name)
+	}); err != nil {
+		return err
+	}
+	type call struct {
+		Name   string          `json:"name"`
+		Params json.RawMessage `json:"params"`
+	}
+	if err := rpckit.Register(&reg, "core.tool.call", func(ctx context.Context, p call) (any, error) {
+		return r.Services.Tool(ctx, name, p.Name, p.Params)
+	}); err != nil {
 		return err
 	}
 	path := r.toolPath(id)

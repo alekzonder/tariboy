@@ -259,3 +259,31 @@ func TestIterationLaunchFailure(t *testing.T) {
 		t.Fatal("host hook error exposed")
 	}
 }
+
+func TestLiveGrants(t *testing.T) {
+	ctx := t.Context()
+	r := runtimeForIteration(t, iterationOptions(t, "exec sleep 12"))
+	it := launchIteration(t, r, false, 15)
+	defer r.Iterations.Cancel(ctx, it.ID)
+	a, err := r.Agents.Get(ctx, "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Capabilities = []string{"mail"}
+	if _, err := r.Agents.Update(ctx, a.Config); err != nil {
+		t.Fatal(err)
+	}
+	a.Capabilities = nil
+	if saved, err := r.Agents.Update(ctx, a.Config); err != nil || len(saved.Capabilities) != 0 {
+		t.Fatal(saved, err)
+	}
+	a.Capabilities = []string{"other.tool"}
+	if _, err := r.Agents.Update(ctx, a.Config); err == nil {
+		t.Fatal("granted unrequested tool")
+	}
+	a.Capabilities = nil
+	a.Prompt = "new"
+	if _, err := r.Agents.Update(ctx, a.Config); err == nil {
+		t.Fatal("changed execution settings while active")
+	}
+}

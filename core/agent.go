@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"time"
 
@@ -31,7 +32,8 @@ func (s *Agents) Create(ctx context.Context, c AgentConfig) (Agent, error) {
 	return s.configure(ctx, c, true)
 }
 
-// Update replaces the settings between iterations, keeping the pinned image
+// Update accepts capability changes during an iteration. Other settings
+// can only change between iterations. It keeps the pinned image
 // until the reference changes or Assign explicitly resolves it again.
 func (s *Agents) Update(ctx context.Context, c AgentConfig) (Agent, error) {
 	return s.configure(ctx, c, false)
@@ -76,8 +78,12 @@ func (s *Agents) configure(ctx context.Context, c AgentConfig, create bool) (Age
 	} else if err != nil {
 		return Agent{}, err
 	}
-	if err := s.idle(ctx, c.Name); err != nil {
-		return Agent{}, err
+	settings := c
+	settings.Capabilities = a.Capabilities
+	if create || !reflect.DeepEqual(settings, a.Config) {
+		if err := s.idle(ctx, c.Name); err != nil {
+			return Agent{}, err
+		}
 	}
 	if create || a.Image != c.Image {
 		if err := s.pin(&a, c); err != nil {
@@ -114,7 +120,8 @@ func checkGrants(requested, granted []string) error {
 }
 
 func (s *Agents) checkCapabilities(a Agent, c AgentConfig) error {
-	if slices.Equal(a.Capabilities, c.Capabilities) {
+	// Revocation must still work if the snapshot has become unreadable.
+	if checkGrants(a.Capabilities, c.Capabilities) == nil {
 		return nil
 	}
 	info, err := image.Pinned(s.r.agentDir(a.Name), a.Digest)

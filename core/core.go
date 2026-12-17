@@ -12,6 +12,7 @@ import (
 	"github.com/alekzonder/tariboy/core/internal/agent"
 	"github.com/alekzonder/tariboy/core/internal/events"
 	"github.com/alekzonder/tariboy/core/internal/image"
+	"github.com/alekzonder/tariboy/core/internal/module"
 	"github.com/alekzonder/tariboy/core/internal/storage"
 	"github.com/alekzonder/tariboy/libs/mailkit"
 )
@@ -25,6 +26,9 @@ type EventStream interface {
 
 type Runtime struct {
 	tools      map[string]*http.Server
+	Modules    Modules
+	host       *module.Host
+	Services   *Services
 	Agents     *Agents
 	Images     *Images
 	Mail       *Mail
@@ -87,7 +91,10 @@ func (r *Runtime) init() error {
 	r.Images = &Images{store: image.Store{Dir: filepath.Join(r.opts.BaseDir, "images")}}
 	r.Mail = &Mail{r: r, store: mail}
 	r.Iterations, err = openIterations(r)
-	return err
+	if err != nil {
+		return err
+	}
+	return r.openModules()
 }
 
 func (r *Runtime) Start(ctx context.Context) error {
@@ -100,6 +107,10 @@ func (r *Runtime) Start(ctx context.Context) error {
 		return err
 	}
 	if err := r.Iterations.recover(ctx); err != nil {
+		r.closeTools()
+		return err
+	}
+	if err := r.host.Start(r.lifetime); err != nil {
 		r.closeTools()
 		return err
 	}
@@ -125,6 +136,7 @@ func (r *Runtime) stop() {
 	if loopDone != nil {
 		<-loopDone
 	}
+	r.host.Close()
 	r.closeTools()
 	close(r.done)
 }
