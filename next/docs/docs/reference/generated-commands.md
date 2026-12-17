@@ -391,7 +391,7 @@ Examples:
 
 ~~~text
 Build an image from a local directory
-Resolve the manifest, prompts and skills and publish an immutable image.
+Read the source when execution starts and publish an immutable image. With --detach keep the directory available and unchanged until completion.
 Usage: tariboy image build <source> --name <name> [options]
 
 Arguments:
@@ -402,6 +402,7 @@ Required options:
 
 Options:
   -t, --tag <tag>  Image tag, repeat for more (string; repeatable)
+      --detach     Return the operation ID immediately
   -h, --help       Show help
   -v, --verbose    Show detailed progress
       --debug      Show diagnostic messages
@@ -808,6 +809,7 @@ Arguments:
 
 Options:
       --approved <approved>  Exact permissions as JSON. Required with --json. Otherwise prompt for approval. (object)
+      --detach               Return the operation ID immediately
   -h, --help                 Show help
   -v, --verbose              Show detailed progress
       --debug                Show diagnostic messages
@@ -917,6 +919,7 @@ Arguments:
 
 Options:
       --purge    Permanently delete module data (bool)
+      --detach   Return the operation ID immediately
   -h, --help     Show help
   -v, --verbose  Show detailed progress
       --debug    Show diagnostic messages
@@ -926,6 +929,137 @@ Examples:
   tariboy module uninstall sample
 
 See also: tariboy module list
+~~~
+
+## operation cancel
+
+~~~text
+Request cancellation
+Request a cooperative stop. A result already published remains successful.
+Usage: tariboy operation cancel <id> [options]
+
+Arguments:
+  <id> or --id  Operation ID from operation list (int64)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy operation cancel 42
+
+See also: tariboy operation inspect
+~~~
+
+## operation cleanup
+
+~~~text
+Apply retention to completed operations
+Expire completed logs and history according to retention settings. Active operations are protected.
+Usage: tariboy operation cleanup [options]
+
+Options:
+      --dry-run                  Estimate space to free without deleting anything (bool)
+      --older-than <older-than>  Override log age with a positive duration such as 7d or 24h (string)
+  -h, --help                     Show help
+  -v, --verbose                  Show detailed progress
+      --debug                    Show diagnostic messages
+      --json                     Output JSON
+
+Examples:
+  tariboy operation cleanup --dry-run --older-than 7d
+
+See also: tariboy operation list
+~~~
+
+## operation follow
+
+~~~text
+Follow an operation to completion
+Show the current stage, new events and final result. Ctrl+C stops observing and leaves the operation running. Use --json for JSON Lines.
+Usage: tariboy operation follow <id> [options]
+
+Arguments:
+  <id> or --id  Operation ID (int64)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy operation follow 42
+~~~
+
+## operation inspect
+
+~~~text
+Inspect an operation
+Read the current stage, status, last event sequence and any result or diagnostic.
+Usage: tariboy operation inspect <id> [options]
+
+Arguments:
+  <id> or --id  Operation ID from operation list (int64)
+
+Options:
+      --watch    Follow changes
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy operation inspect 42
+
+See also: tariboy operation follow
+~~~
+
+## operation list
+
+~~~text
+List recent operations
+Read newest operations first. Request older records with --before.
+Usage: tariboy operation list [options]
+
+Options:
+      --before <before>  Return IDs below this ID (int64)
+      --limit <limit>    Maximum records per page, up to 256 (int)
+  -h, --help             Show help
+  -v, --verbose          Show detailed progress
+      --debug            Show diagnostic messages
+      --json             Output JSON
+
+Examples:
+  tariboy operation list --limit 10
+
+See also: tariboy operation inspect
+~~~
+
+## operation logs
+
+~~~text
+Read operation events
+Read retained events in sequence order. Use --debug for diagnostic events.
+Usage: tariboy operation logs <id> [options]
+
+Arguments:
+  <id> or --id  Operation ID from operation list (int64)
+
+Options:
+      --after <after>  Read events after this sequence number (int64)
+      --limit <limit>  Maximum records per page, up to 256 (int)
+  -h, --help           Show help
+  -v, --verbose        Show detailed progress
+      --debug          Show diagnostic messages
+      --json           Output JSON
+
+Examples:
+  tariboy operation logs 42 --debug
+
+See also: tariboy operation follow
 ~~~
 
 ## paths

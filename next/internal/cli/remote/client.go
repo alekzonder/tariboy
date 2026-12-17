@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -37,7 +36,7 @@ func Client(c config.Config) (*rpckit.HTTPClient, error) {
 	return cl, nil
 }
 
-func watch(ctx context.Context, c *rpckit.HTTPClient, method string, params any, out io.Writer) error {
+func watch(ctx context.Context, c *rpckit.HTTPClient, method string, params any, receive func(json.RawMessage) error) error {
 	peer, err := rpckit.Dial(ctx, "ws"+strings.TrimPrefix(c.URL, "http"), c.Client, c.Header, nil)
 	if err != nil {
 		return err
@@ -55,7 +54,7 @@ func watch(ctx context.Context, c *rpckit.HTTPClient, method string, params any,
 	if !ok {
 		return errors.New("watch rejected")
 	}
-	enc := json.NewEncoder(out)
+
 	for {
 		select {
 		case <-ctx.Done():
@@ -70,7 +69,7 @@ func watch(ctx context.Context, c *rpckit.HTTPClient, method string, params any,
 			if json.Unmarshal(b, &msg) != nil || msg.ID != "cli" || len(msg.Result) == 0 {
 				return errors.New("invalid watch update")
 			}
-			if err := enc.Encode(msg.Result); err != nil {
+			if err := receive(msg.Result); err != nil {
 				return err
 			}
 		}

@@ -381,8 +381,8 @@
     "definition": {
       "path": "image.build",
       "summary": "Build an image from a local directory",
-      "description": "Resolve the manifest, prompts and skills and publish an immutable image.",
-      "model": "request",
+      "description": "Read the source when execution starts and publish an immutable image. With --detach keep the directory available and unchanged until completion.",
+      "model": "operation",
       "examples": [
         "tariboy image build . --name basic -t latest"
       ],
@@ -903,7 +903,7 @@
       "path": "module.install",
       "summary": "Install a module with approved permissions",
       "description": "Review the package and approve its exact permissions before installation.",
-      "model": "request",
+      "model": "operation",
       "examples": [
         "tariboy module install ./sample"
       ],
@@ -1025,7 +1025,7 @@
       "path": "module.uninstall",
       "summary": "Uninstall a module and keep its data unless purged",
       "description": "By default the module data remains available for reinstallation.",
-      "model": "request",
+      "model": "operation",
       "examples": [
         "tariboy module uninstall sample"
       ],
@@ -1046,6 +1046,152 @@
           "name": "purge",
           "type": "bool",
           "help": "Permanently delete module data"
+        }
+      ]
+    }
+  },
+  "operation cancel": {
+    "method": "daemon.operation.cancel",
+    "definition": {
+      "path": "operation.cancel",
+      "summary": "Request cancellation",
+      "description": "Request a cooperative stop. A result already published remains successful.",
+      "model": "request",
+      "examples": [
+        "tariboy operation cancel 42"
+      ],
+      "related": [
+        "operation.inspect"
+      ],
+      "fields": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "int64",
+          "help": "Operation ID from operation list",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
+  },
+  "operation cleanup": {
+    "method": "daemon.operation.cleanup",
+    "definition": {
+      "path": "operation.cleanup",
+      "summary": "Apply retention to completed operations",
+      "description": "Expire completed logs and history according to retention settings. Active operations are protected.",
+      "model": "request",
+      "examples": [
+        "tariboy operation cleanup --dry-run --older-than 7d"
+      ],
+      "related": [
+        "operation.list"
+      ],
+      "fields": [
+        {
+          "key": "dry_run",
+          "name": "dry-run",
+          "type": "bool",
+          "help": "Estimate space to free without deleting anything"
+        },
+        {
+          "key": "older_than",
+          "name": "older-than",
+          "type": "string",
+          "help": "Override log age with a positive duration such as 7d or 24h"
+        }
+      ]
+    }
+  },
+  "operation inspect": {
+    "method": "daemon.operation.inspect",
+    "definition": {
+      "path": "operation.inspect",
+      "summary": "Inspect an operation",
+      "description": "Read the current stage, status, last event sequence and any result or diagnostic.",
+      "model": "request",
+      "watchable": true,
+      "examples": [
+        "tariboy operation inspect 42"
+      ],
+      "related": [
+        "operation.follow"
+      ],
+      "fields": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "int64",
+          "help": "Operation ID from operation list",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
+  },
+  "operation list": {
+    "method": "daemon.operation.list",
+    "definition": {
+      "path": "operation.list",
+      "summary": "List recent operations",
+      "description": "Read newest operations first. Request older records with --before.",
+      "model": "request",
+      "examples": [
+        "tariboy operation list --limit 10"
+      ],
+      "related": [
+        "operation.inspect"
+      ],
+      "fields": [
+        {
+          "key": "before",
+          "name": "before",
+          "type": "int64",
+          "help": "Return IDs below this ID"
+        },
+        {
+          "key": "limit",
+          "name": "limit",
+          "type": "int",
+          "help": "Maximum records per page, up to 256"
+        }
+      ]
+    }
+  },
+  "operation logs": {
+    "method": "daemon.operation.logs",
+    "definition": {
+      "path": "operation.logs",
+      "summary": "Read operation events",
+      "description": "Read retained events in sequence order. Use --debug for diagnostic events.",
+      "model": "request",
+      "examples": [
+        "tariboy operation logs 42 --debug"
+      ],
+      "related": [
+        "operation.follow"
+      ],
+      "fields": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "int64",
+          "help": "Operation ID from operation list",
+          "positional": true,
+          "required": true
+        },
+        {
+          "key": "after",
+          "name": "after",
+          "type": "int64",
+          "help": "Read events after this sequence number"
+        },
+        {
+          "key": "limit",
+          "name": "limit",
+          "type": "int",
+          "help": "Maximum records per page, up to 256"
         }
       ]
     }
