@@ -1,0 +1,84 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func isolated(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	for _, pair := range os.Environ() {
+		k, _, _ := strings.Cut(pair, "=")
+		if strings.HasPrefix(k, "TARIBOY_") {
+			t.Setenv(k, "")
+		}
+	}
+	t.Setenv("HOME", root)
+	return root
+}
+
+func TestPrecedence(t *testing.T) {
+	home := isolated(t)
+	file := filepath.Join(home, "external.yaml")
+	data := "base_dir: " + home + "/custom\nshim_bin: from-file\nmail_bin: configured\nproxy:\n  enabled: true\n  input_per_million: 5\n"
+	if err := os.WriteFile(file, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TARIBOY_CONFIG", file)
+	t.Setenv("TARIBOY_SHIM_BIN", "from-env")
+	t.Setenv("TARIBOY_PROXY_INPUT_PER_MILLION", "3.5")
+	c, err := Load([]string{"--mail-bin", "from-cli", "--proxy=false"})
+	if err != nil || c.BaseDir != home+"/custom" || c.ShimBin != "from-env" || c.MailBin != "from-cli" || c.Proxy.Enabled || c.Proxy.InputPerMillion != 3.5 {
+		t.Fatal(c, err)
+	}
+	if _, err := os.Stat(c.BaseDir); !os.IsNotExist(err) {
+		t.Fatal("created data before preflight")
+	}
+	t.Setenv("TARIBOY_BASE_DIR", home+"/other")
+	other, err := Load(nil)
+	if err != nil || other.RuntimeDir == c.RuntimeDir || !other.Proxy.Enabled {
+		t.Fatal(other, err)
+	}
+}
+
+func TestDefaultFileReadOnce(t *testing.T) {
+	home := isolated(t)
+	base := filepath.Join(home, ".tariboy")
+	if err := os.Mkdir(base, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, "config.yaml"), []byte("base_dir: "+home+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte("unexpected: true"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(nil)
+	if err != nil || c.BaseDir != home || c.Listen != "" || c.Proxy.Enabled {
+		t.Fatal(c, err)
+	}
+}
+
+func TestRejectInvalid(t *testing.T) {
+	home := isolated(t)
+	file := filepath.Join(home, "config.yaml")
+	for _, data := range []string{"unknown: secret", "listen: 0.0.0.0:8000\ntoken_file: /token", "listen: 127.0.0.1:8080", "proxy:\n  agent_budget: -1", "---\n{}\n---\n{}", "base_dir: relative"} {
+		if err := os.WriteFile(file, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load([]string{"--config", file}); err == nil || strings.Contains(err.Error(), "secret") {
+			t.Fatalf("%s: %v", data, err)
+		}
+	}
+}
+
+func TestFlagOverridesBadEnvironment(t *testing.T) {
+	isolated(t)
+	t.Setenv("TARIBOY_PROXY", "bad")
+	if c, err := Load([]string{"--proxy=false"}); err != nil || c.Proxy.Enabled {
+		t.Fatal(c, err)
+	}
+}

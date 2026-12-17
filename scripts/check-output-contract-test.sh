@@ -115,7 +115,7 @@ import sys
 with open("events", "a") as out:
     print("names:" + " ".join(sys.argv[1:]), file=out)
 EOF
-for script in test-core-boundaries core-boundaries; do
+for script in test-core-boundaries core-boundaries daemon-test; do
   printf 'with open("events", "a") as out: print("%s", file=out)\n' "$script" >"$fixture/scripts/$script.py"
 done
 cat >"$fixture/bin/go" <<'EOF'
