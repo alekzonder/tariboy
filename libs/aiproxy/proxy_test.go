@@ -72,7 +72,7 @@ func TestProxy(t *testing.T) {
 			w.Header().Set("Content-Type", "text/event-stream")
 			fmt.Fprint(w, "data: {\"message\":{\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}}\n\ndata: {\"usage\":{\"output_tokens\":4}}\n\n")
 		case "/v1/chat/completions":
-			http.Error(w, "secret-openai", 401)
+			http.Error(w, "secret-openai", http.StatusUnauthorized)
 		default:
 			t.Errorf("unknown path %q", r.URL.Path)
 		}

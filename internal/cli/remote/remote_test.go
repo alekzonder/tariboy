@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/libs/rpckit"
 	"github.com/alekzonder/tariboy/internal/config"
+	"github.com/alekzonder/tariboy/libs/rpckit"
 )
 
 func TestHelp(t *testing.T) {
@@ -74,7 +74,10 @@ func TestOffline(t *testing.T) {
 
 func TestTarget(t *testing.T) {
 	var calls atomic.Int32
-	c := server(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1); http.Redirect(w, r, "/rpc", 307) }))
+	c := server(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		http.Redirect(w, r, "/rpc", http.StatusTemporaryRedirect)
+	}))
 	if err := Run(t.Context(), c, []string{"agent", "stop", "bob"}, true, false, nil, io.Discard, io.Discard); err == nil || calls.Load() != 1 {
 		t.Fatal(err, calls.Load())
 	}

@@ -30,7 +30,7 @@ func TestAgentTool(t *testing.T) {
 	}
 	srv := http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 		if q.Header.Get("Authorization") != "Bearer token" {
-			http.Error(w, "denied", 403)
+			http.Error(w, "denied", http.StatusForbidden)
 			return
 		}
 		reg.ServeHTTP(w, q)
