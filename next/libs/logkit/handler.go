@@ -52,6 +52,12 @@ func WithIDs(ctx context.Context, request string, operation int64) context.Conte
 	return context.WithValue(ctx, idsKey{}, ids{request, operation})
 }
 
+// IDs returns the request and operation IDs, or zero values when absent.
+func IDs(ctx context.Context) (string, int64) {
+	v, _ := ctx.Value(idsKey{}).(ids)
+	return v.request, v.operation
+}
+
 var identifier = regexp.MustCompile(`^[a-zA-Z0-9_.:-]{1,128}$`)
 var sensitive = regexp.MustCompile(`(?i)://|bearer\s|(?:password|token|secret|api[_-]?key|authorization)\s*[:=]|sk-[a-z0-9_-]{10,}`)
 
@@ -107,8 +113,8 @@ func (h handler) WithGroup(name string) slog.Handler {
 
 func (h handler) Handle(ctx context.Context, s slog.Record) error {
 	s.Attrs(h.attr)
-	correlation, _ := ctx.Value(idsKey{}).(ids)
-	r := Record{Time: s.Time.UTC(), Level: s.Level, Component: h.component, Message: s.Message, RequestID: correlation.request, OperationID: correlation.operation, Code: h.code}
+	request, operation := IDs(ctx)
+	r := Record{Time: s.Time.UTC(), Level: s.Level, Component: h.component, Message: s.Message, RequestID: request, OperationID: operation, Code: h.code}
 	r.sanitize()
 	b, err := json.Marshal(r)
 	if err != nil {

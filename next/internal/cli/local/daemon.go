@@ -69,13 +69,13 @@ func control(ctx context.Context, c config.Config, args []string, command string
 	if err := ctx.Err(); err != nil {
 		return status{}, err
 	}
-	return launch(ctx, c, args, binary, log)
+	return launch(ctx, c, args, binary)
 }
 
-func launch(ctx context.Context, c config.Config, args []string, binary string, log *os.File) (status, error) {
+func launch(ctx context.Context, c config.Config, args []string, binary string) (status, error) {
 	cmd := exec.Command(binary, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	cmd.Stdout, cmd.Stderr = log, log
+	// Leave child streams on the null device. Only the daemon writes structured logs.
 	if err := cmd.Start(); err != nil {
 		return status{}, err
 	}

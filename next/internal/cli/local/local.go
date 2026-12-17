@@ -20,9 +20,6 @@ func Run(ctx context.Context, c config.Config, configArgs, args []string, machin
 	if !machine {
 		enc.SetIndent("", "  ")
 	}
-	if len(args) > 0 && (args[0] == "update" || args[0] == "rollback" || args[0] == "_install") {
-		return update(ctx, c, configArgs, args, machine, out)
-	}
 	command := strings.Join(args, " ")
 	if len(args) != len(strings.Fields(command)) {
 		return errors.New("invalid local command")
@@ -38,15 +35,7 @@ func Run(ctx context.Context, c config.Config, configArgs, args []string, machin
 		}
 		return enc.Encode(map[string]bool{"valid": true})
 	case "daemon logs":
-		tail, err := readTail(c.Log())
-		if err != nil {
-			return err
-		}
-		if machine {
-			return enc.Encode(map[string]string{"logs": tail})
-		}
-		_, err = io.WriteString(out, tail)
-		return err
+		return Logs(ctx, c, nil, machine, out)
 	case "doctor", "daemon status", "daemon start", "daemon stop", "daemon restart":
 		if command != "daemon status" && command != "doctor" {
 			unlock, err := install.Lock()
@@ -122,20 +111,4 @@ func privateFile(path string) (*os.File, error) {
 		return nil, fmt.Errorf("expected a private regular file at %s", path)
 	}
 	return f, nil
-}
-
-func readTail(path string) (string, error) {
-	f, err := privateFile(path)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	const limit = 64 << 10
-	end, err := f.Seek(0, io.SeekEnd)
-	if err != nil {
-		return "", err
-	}
-	size := min(limit, end)
-	data, err := io.ReadAll(io.NewSectionReader(f, end-size, size))
-	return string(data), err
 }

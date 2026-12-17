@@ -132,12 +132,21 @@ fetch
             if daemon.poll() is None:
                 daemon.kill()
                 daemon.wait()
-    assert "private-key" not in (base / "logs/daemon.log").read_text()
+    log = (base / "logs/daemon.log").read_text()
+    assert "private-key" not in log and str(image) not in log
+    records = [json.loads(line) for line in log.splitlines()]
+    requests = [r["request_id"] for r in records if r["message"] == "RPC request"]
+    assert len(set(requests)) == len(requests) >= 3
+    offline = subprocess.check_output(
+        [tmp / "tariboy", "daemon", "logs", "--json", "--level", "info",
+         "--component", "rpc", "--request", requests[-1], "--tail", "1", "--since", "1h"],
+        env=env, timeout=5)
+    assert json.loads(offline)["request_id"] == requests[-1]
 
 
 with tempfile.TemporaryDirectory(dir="/tmp", prefix="tb-d-") as work:
     subprocess.run(["go", "build", "-o", work + "/",
-                    "./cmd/tariboyd", "./cmd/tariboy-mail", "./cmd/tariboy-shim"], check=True)
+                    "./cmd/tariboy", "./cmd/tariboyd", "./cmd/tariboy-mail", "./cmd/tariboy-shim"], check=True)
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Provider) as provider:
         threading.Thread(target=provider.serve_forever, daemon=True).start()
         try:

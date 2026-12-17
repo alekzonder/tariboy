@@ -51,7 +51,7 @@ func PrivateDir(dir string) error {
 	return nil
 }
 
-// OpenLog validates the shared base before the CLI redirects any diagnostics.
+// OpenLog preflights the private daemon file before stopping a running instance.
 func OpenLog(c Config) (*os.File, error) {
 	if err := paths.EnsureFormat(c.BaseDir); err != nil {
 		return nil, err
@@ -64,7 +64,7 @@ func OpenLog(c Config) (*os.File, error) {
 		return nil, err
 	}
 	st, err := f.Stat()
-	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 {
+	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) || st.Sys().(*syscall.Stat_t).Nlink != 1 {
 		f.Close()
 		return nil, errors.New("expected a private regular log file")
 	}

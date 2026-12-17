@@ -15,14 +15,18 @@ import (
 	"github.com/alekzonder/tariboy/next/internal/config"
 	"github.com/alekzonder/tariboy/next/internal/version"
 	"github.com/alekzonder/tariboy/next/libs/aiproxy"
+	"github.com/alekzonder/tariboy/next/libs/imagekit/paths"
+	"github.com/alekzonder/tariboy/next/libs/logkit"
 )
 
 func Run(parent context.Context, c config.Config) (result error) {
-	logFile, err := config.OpenLog(c)
+	logOptions, err := c.Logging.Options()
 	if err != nil {
 		return err
 	}
-	defer logFile.Close()
+	if err := paths.EnsureFormat(c.BaseDir); err != nil {
+		return err
+	}
 	if err := config.PrivateDir(c.RuntimeDir); err != nil {
 		return err
 	}
@@ -34,7 +38,8 @@ func Run(parent context.Context, c config.Config) (result error) {
 	if err != nil {
 		return err
 	}
-	logger := slog.New(slog.NewTextHandler(logFile, nil))
+	// Install the handler after core.Open acquires exclusive ownership and before Start.
+	logger := slog.New(slog.DiscardHandler)
 	opts := core.Options{BaseDir: c.BaseDir, RuntimeDir: c.RuntimeDir, ShimBin: shim, MailBin: mail, Logger: logger}
 	var proxy *aiproxy.Proxy
 	if c.Proxy.Enabled {
@@ -47,20 +52,32 @@ func Run(parent context.Context, c config.Config) (result error) {
 	if err != nil {
 		return err
 	}
+	var log *logkit.Log
 	defer func() {
 		result = errors.Join(result, r.Shutdown(context.Background()))
 		if proxy != nil {
 			result = errors.Join(result, proxy.Close())
 		}
+		if log != nil {
+			result = errors.Join(result, log.Close())
+		}
 		result = errors.Join(result, r.Close())
 	}()
+	if err := config.PrivateDir(filepath.Dir(c.Log())); err != nil {
+		return err
+	}
+	log, err = logkit.Open(c.Log(), logOptions)
+	if err != nil {
+		return err
+	}
+	*logger = *log.Logger.With("component", "core")
 	if c.Proxy.Enabled {
 		proxy, err = openProxy(parent, c, r)
 		if err != nil {
 			return err
 		}
 	}
-	d := instance{runtime: r, proxy: proxy, logger: logger, identity: api.Identity{PID: os.Getpid(), Instance: rand.Text(), Version: version.Version}}
+	d := instance{runtime: r, proxy: proxy, logger: log.Logger, identity: api.Identity{PID: os.Getpid(), Instance: rand.Text(), Version: version.Version}}
 	return d.serve(parent, c)
 }
 
