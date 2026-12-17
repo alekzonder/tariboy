@@ -71,10 +71,17 @@ def exercise(tmp):
         attach("rejected")
         watch("rejected")
         assert wait("ready")["reason"] == "rejected"
+        repl.stdin.write(" reject \n")
+        repl.stdin.flush()
+        attach("Choices")
+        watch("permission")
+        repl.stdin.write("/cancel \n")
+        repl.stdin.flush()
+        wait("ready")
         call("thread", "send", tid, "private message")
         attach("Choices")
         watch("permission")
-        repl.stdin.write("/exit\n")
+        repl.stdin.write("/exit \n")
         repl.stdin.flush()
         repl.wait(timeout=5)
         assert repl.returncode == 0
