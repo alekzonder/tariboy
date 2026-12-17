@@ -131,9 +131,19 @@ func approve(ctx context.Context, c *rpckit.HTTPClient, p map[string]any, in io.
 	if in == nil {
 		return errors.New("pass --approved with the exact permissions JSON")
 	}
-	scanner := bufio.NewScanner(in)
-	if !scanner.Scan() || strings.TrimSpace(scanner.Text()) != "yes" {
-		return errors.New("installation declined")
+	// stdin belongs to the caller. A blocked read ends when the CLI exits or the caller closes it.
+	answer := make(chan bool, 1)
+	go func() {
+		scanner := bufio.NewScanner(in)
+		answer <- scanner.Scan() && strings.TrimSpace(scanner.Text()) == "yes"
+	}()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case yes := <-answer:
+		if !yes {
+			return errors.New("installation declined")
+		}
 	}
 	p["approved"] = preview.Permissions
 	return nil
