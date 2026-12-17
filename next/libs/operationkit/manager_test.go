@@ -382,7 +382,18 @@ func TestReplacement(t *testing.T) {
 	if len(events) != 1 || events[0].Code != "gap" {
 		t.Error("read replacement", events)
 	}
-	_, _ = s.Cleanup(t.Context(), false, time.Nanosecond)
+	other, err := m.Start(t.Context(), spec(), func(_ context.Context, r *Reporter) (json.RawMessage, error) {
+		return json.RawMessage("42"), r.Report(Event{Level: "INFO", Message: "verified"})
+	})
+	check(t, err)
+	wait(t, m, other, "succeeded")
+	result, err := s.Cleanup(t.Context(), false, time.Nanosecond)
+	if !errors.Is(err, errJournal) || result.Logs != 1 {
+		t.Errorf("cleanup returned %+v, %v", result, err)
+	}
+	if _, err = os.Stat(filepath.Join(s.dir, "2", "events.jsonl")); !errors.Is(err, os.ErrNotExist) {
+		t.Error("verified journal retained")
+	}
 	if _, err = os.Stat(file); err != nil {
 		t.Error(err)
 	}

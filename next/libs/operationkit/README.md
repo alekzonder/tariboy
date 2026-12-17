@@ -60,3 +60,6 @@ The store records device and inode identities for each journal and its
 directory. Replacements cause a log issue and cleanup refuses to remove
 them. Expiring history also removes an empty owned directory. Sequential
 reads reuse a bounded cache of file offsets, invalidated on trimming.
+
+Cleanup skips journals that fail ownership checks and returns an error
+alongside the counts for other verified operations.
