@@ -157,7 +157,7 @@ func checkBackendJob(t *testing.T, root string, job workflowJob) {
 		t.Errorf("setup-go go-version-file = %q, want go.mod", got)
 	}
 	apt := job.Steps[4].With
-	if got, want := strings.Fields(apt.Packages), []string{"ripgrep", "libwebkit2gtk-4.1-dev", "libxdo-dev", "libssl-dev", "libayatana-appindicator3-dev", "librsvg2-dev"}; !slices.Equal(got, want) {
+	if got, want := strings.Fields(apt.Packages), []string{"ripgrep", "tmux", "curl", "libwebkit2gtk-4.1-dev", "libxdo-dev", "libssl-dev", "libayatana-appindicator3-dev", "librsvg2-dev"}; !slices.Equal(got, want) {
 		t.Errorf("apt cache packages = %v, want %v", got, want)
 	}
 	if apt.Version == "" {

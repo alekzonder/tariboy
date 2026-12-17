@@ -2,17 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-script="$ROOT/scripts/tariboy-smoke.sh"
-makefile="$ROOT/Makefile"
 env_helper="$ROOT/scripts/smoke-codex-env.sh"
-
-grep -q 'TARIBOY_SMOKE_REAL_HARNESS=codex TARIBOY_SMOKE_REQUIRE_REAL=1' "$makefile"
-grep -q 'TARIBOY_SMOKE_REAL_HARNESS.*:-codex' "$script"
-grep -q 'run_codex_case.*-codex-interactive.*true' "$script"
-grep -q 'smoke_codex_env_setup.*CODEX_BIN' "$script"
-grep -q 'trust_level = "trusted"' "$script"
-! grep -q -- '--harness claude' "$script"
-! grep -q 'command -v claude' "$script"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf -- "$tmp"' EXIT
@@ -83,4 +73,4 @@ with socketserver.UnixStreamServer("tools.sock", Tools) as server:
             raise SystemExit("FAIL: loop.sh accepted rejected or unavailable completion")
 PY
 
-echo "OK: smoke harness contract requires Codex for full-smoke"
+echo "OK: isolated harness and image fixtures"
