@@ -5,7 +5,7 @@ go 1.26.3
 require (
 	github.com/alekzonder/tariboy/next/libs/imagekit v0.0.0-20261217074837-e8effd3dd928
 	github.com/alekzonder/tariboy/next/libs/mailkit v0.0.0-20261217074837-e8effd3dd928
-	github.com/alekzonder/tariboy/next/libs/moduleproto v0.0.0
+	github.com/alekzonder/tariboy/next/libs/moduleproto v0.0.0-20261217075804-c5477acdb267
 	github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0-20261217074837-e8effd3dd928
 	github.com/creack/pty v1.1.24
 	github.com/google/uuid v1.6.0
