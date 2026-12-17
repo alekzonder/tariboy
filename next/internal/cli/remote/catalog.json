@@ -347,6 +347,21 @@
       ]
     }
   },
+  "daemon reindex": {
+    "method": "daemon.reindex",
+    "definition": {
+      "path": "daemon.reindex",
+      "summary": "Rebuild the AI proxy request index",
+      "description": "Rebuild the proxy request index from transcripts without changing usage totals.",
+      "model": "request",
+      "examples": [
+        "tariboy daemon reindex"
+      ],
+      "related": [
+        "transcript"
+      ]
+    }
+  },
   "daemon usage": {
     "method": "daemon.usage",
     "definition": {
@@ -372,6 +387,12 @@
           "name": "iteration",
           "type": "string",
           "help": "Filter by iteration ID"
+        },
+        {
+          "key": "thread",
+          "name": "thread",
+          "type": "string",
+          "help": "Select a thread instead of agent usage"
         }
       ]
     }
@@ -1192,6 +1213,53 @@
           "name": "limit",
           "type": "int",
           "help": "Maximum records per page, up to 256"
+        }
+      ]
+    }
+  },
+  "transcript": {
+    "method": "core.transcript",
+    "definition": {
+      "path": "transcript",
+      "summary": "Read AI proxy calls for an iteration or thread",
+      "description": "Select --agent with --iteration, or --thread. Output may contain secrets.",
+      "model": "request",
+      "examples": [
+        "tariboy transcript --agent worker --iteration ITERATION_ID"
+      ],
+      "related": [
+        "daemon.usage"
+      ],
+      "fields": [
+        {
+          "key": "agent",
+          "name": "agent",
+          "type": "string",
+          "help": "Agent name"
+        },
+        {
+          "key": "iteration",
+          "name": "iteration",
+          "type": "string",
+          "help": "Iteration ID"
+        },
+        {
+          "key": "thread",
+          "name": "thread",
+          "type": "string",
+          "help": "Thread ID"
+        },
+        {
+          "key": "after",
+          "name": "after",
+          "type": "int64",
+          "help": "Previous page cursor"
+        },
+        {
+          "key": "raw",
+          "name": "raw",
+          "type": "bool",
+          "help": "Include stored request and response bodies as base64"
         }
       ]
     }

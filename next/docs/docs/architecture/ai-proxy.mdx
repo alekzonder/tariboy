@@ -34,3 +34,39 @@ An accepted request can exceed the remaining budget. Concurrent requests
 for one agent can also get 429 with limits enabled. Missing provider counters
 and interrupted streams can understate actual costs. Inspect
 `tariboy daemon usage` and see `libs/aiproxy/README.md` for provider limits.
+
+## Request audit
+
+With the proxy enabled, the daemon records request metadata and observed
+usage. **Request and response bodies may contain code, prompts and secrets.
+Storing them can consume substantial disk space.** To retain bodies for
+future calls, set `transcript_bodies: true` under `proxy` and restart the
+daemon. The default is false. Turning capture off leaves existing files
+in place.
+
+Use a trusted operator connection and keep both output and files private.
+The transcript and reindex methods are unavailable through the module RPC
+channel. Modules still run with your OS permissions.
+
+```sh
+tariboy transcript --agent worker --iteration ITERATION_ID
+tariboy transcript --agent worker --iteration ITERATION_ID --raw
+tariboy transcript --thread THREAD_ID
+tariboy daemon usage --thread THREAD_ID
+tariboy daemon reindex
+```
+
+Select one agent and iteration pair or a single thread ID. The default
+view includes available instruction changes, messages and replies when
+bodies were captured. Use `--raw` for stored body bytes encoded as base64.
+When `more` is true, pass `next` as `--after` with the same owner.
+An empty page means no calls were found after the cursor. A recorded
+call can have zero cost. A disabled proxy returns an error.
+
+Keep the base and owner directories at mode 0700 and audit files at 0600.
+Under the base directory, each owner has a private `proxy-transcript.jsonl`
+in `agents/NAME/iterations/ID/` or `threads/ID/`. Closed records are
+compressed into a sibling `.gz` archive. Inspect these files locally if
+a single call exceeds the 1 MiB RPC limit. Check warnings for incomplete
+audit data. Reindexing rebuilds the request index from retained records
+without changing usage totals or replaying requests.

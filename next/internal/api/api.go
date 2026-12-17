@@ -47,11 +47,6 @@ type API struct {
 	Commands []Command
 }
 
-type usageParams struct {
-	Agent     string `json:"agent,omitempty"`
-	Iteration string `json:"iteration,omitempty"`
-}
-
 // New also accepts a nil runtime for offline schema and command generation.
 func New(r *core.Runtime, identity Identity, proxy *aiproxy.Proxy) (*API, error) {
 	return NewWithLogger(r, identity, proxy, slog.Default(), nil)
@@ -70,12 +65,7 @@ func NewWithLogger(r *core.Runtime, identity Identity, proxy *aiproxy.Proxy, log
 		agents(a, r), iterations(a, r), images(a, r), mail(a, r), modules(a, r), operations(a, r, manager),
 		rpckit.Register(a.Registry, "daemon.status", func(context.Context, struct{}) (Identity, error) { return identity, nil }),
 		rpckit.Register(a.Registry, "daemon.discover", func(ctx context.Context, _ struct{}) (Catalog, error) { return a.discover(ctx, r) }),
-		bind(a, "daemon.usage", "Show model usage and cost", "", "", func(ctx context.Context, p usageParams) (aiproxy.Usage, error) {
-			if proxy == nil {
-				return aiproxy.Usage{}, &rpckit.Error{Code: -32000, Message: "AI proxy disabled"}
-			}
-			return proxy.Usage(ctx, p.Agent, p.Iteration)
-		}),
+		proxyCommands(a, proxy),
 	)
 	if err != nil {
 		return nil, err
@@ -152,7 +142,8 @@ func fallback(method string, err error) diagnostickit.Diagnostic {
 	default:
 		// Only pass through fixed domain messages. File and provider errors can contain private details.
 		switch err.Error() {
-		case "agent configuration too large", "agent already exists", "agent name already used", "agent has an active iteration",
+		case "proxy transcript unavailable or unsafe", "incomplete or damaged proxy transcript",
+			"agent configuration too large", "agent already exists", "agent name already used", "agent has an active iteration",
 			"invalid agent name, image or harness", "unknown harness", "invalid interval or timeout",
 			"expected an absolute working directory", "iteration already finished", "unknown log stream",
 			"module already installed", "module permissions require exact approval", "module conflicts with CLI command",

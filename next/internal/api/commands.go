@@ -105,8 +105,15 @@ func details(path string) (desc, suffix, related string, flags []ck.Option) {
 		return "Review the package and approve its exact permissions before installation.", "", "module.preview", []ck.Option{ck.Flag("approved").Help("Exact permissions as JSON. Required with --json. Otherwise prompt for approval.")}
 	case "module.uninstall":
 		return "By default the module data remains available for reinstallation.", "", "module.list", []ck.Option{ck.Flag("purge").Help("Permanently delete module data")}
+	case "transcript":
+		return "Select --agent with --iteration, or --thread. Output may contain secrets.", " --agent worker --iteration ITERATION_ID", "daemon.usage", []ck.Option{
+			ck.Flag("agent").Help("Agent name"), ck.Flag("iteration").Help("Iteration ID"),
+			ck.Flag("thread").Help("Thread ID"), ck.Flag("after").Help("Previous page cursor"),
+			ck.Flag("raw").Help("Include stored request and response bodies as base64")}
+	case "daemon.reindex":
+		return "Rebuild the proxy request index from transcripts without changing usage totals.", "", "transcript", nil
 	case "daemon.usage":
-		return "Query the daemon's AI proxy accounting records.", " --agent worker", "agent.list", []ck.Option{ck.Flag("agent").Help("Filter by agent name"), ck.Flag("iteration").Help("Filter by iteration ID")}
+		return "Query the daemon's AI proxy accounting records.", " --agent worker", "agent.list", []ck.Option{ck.Flag("agent").Help("Filter by agent name"), ck.Flag("iteration").Help("Filter by iteration ID"), ck.Flag("thread").Help("Select a thread instead of agent usage")}
 	}
 	d := descriptions[path]
 	return d[0], "", d[1], nil

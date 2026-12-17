@@ -34,6 +34,7 @@ type Config struct {
 }
 
 type Proxy struct {
+	TranscriptBodies bool    `yaml:"transcript_bodies" json:"transcript_bodies,omitzero"`
 	Enabled          bool    `yaml:"enabled" json:"enabled"`
 	Listen           string  `yaml:"listen" json:"listen"`
 	OpenAIURL        string  `yaml:"openai_url" json:"openai_url"`
@@ -96,6 +97,7 @@ func flags(c *Config) *flag.FlagSet {
 	f.StringVar(&c.TokenFile, "token-file", c.TokenFile, "TCP bearer token file")
 	p := &c.Proxy
 	f.BoolVar(&p.Enabled, "proxy", p.Enabled, "enable AI proxy")
+	f.BoolVar(&p.TranscriptBodies, "proxy-transcript-bodies", p.TranscriptBodies, "store sensitive request and response bodies on disk (may use substantial space)")
 	f.StringVar(&p.Listen, "proxy-listen", p.Listen, "proxy loopback address")
 	f.StringVar(&p.OpenAIURL, "proxy-openai-url", p.OpenAIURL, "OpenAI upstream")
 	f.StringVar(&p.AnthropicURL, "proxy-anthropic-url", p.AnthropicURL, "Anthropic upstream")
