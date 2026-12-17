@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/next/internal/config"
+	op "github.com/alekzonder/tariboy/next/libs/operationkit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
@@ -165,11 +166,11 @@ func TestCommands(t *testing.T) {
 		{"rpc methods", `[{"name":"demo.api.ping","params":{},"result":{}}]`},
 		{"rpc describe demo.api.ping", `{"name":"demo.api.ping","params":{},"result":{}}`},
 		{`module install . --approved {"methods":["core.agent.list"]}`, "true"},
-		{"module install .", "true"},
+		{"module install token=private-package", "true"},
 		{"module install . --approved {}", ""}, {"demo dup", ""}, {"agent bad", ""}, {"agent create alice --name bob", ""}, {"rpc call demo.api.ping [", ""},
 	} {
 		var out, diag strings.Builder
-		err := run(t.Context(), c, strings.Fields(tc.args), tc.args != "module install .", false, strings.NewReader("yes\n"), &out, &diag)
+		err := run(t.Context(), c, strings.Fields(tc.args), tc.args != "module install token=private-package", false, strings.NewReader("yes\n"), &out, &diag)
 		if tc.want == "" {
 			if err == nil {
 				t.Errorf("%s unexpectedly succeeded", tc.args)
@@ -179,7 +180,7 @@ func TestCommands(t *testing.T) {
 		if err != nil || out.String() != tc.want+"\n" {
 			t.Errorf("%s: %v %q", tc.args, err, out.String())
 		}
-		if tc.args == "module install ." && !strings.Contains(diag.String(), "core.agent.list") {
+		if tc.args == "module install token=private-package" && (!strings.Contains(diag.String(), "core.agent.list") || strings.Contains(diag.String(), "private-package")) {
 			t.Error(diag.String())
 		}
 	}
@@ -325,5 +326,13 @@ func TestFollowReconnect(t *testing.T) {
 		if !json.Valid([]byte(lines[i])) || !strings.Contains(lines[i], s) {
 			t.Fatal(lines)
 		}
+	}
+}
+
+func TestVerboseStage(t *testing.T) {
+	var out strings.Builder
+	o := observer{Options: Options{Verbose: true}}
+	if err := o.print(&out, op.Event{Seq: 1, Level: "INFO", Stage: "Counting", Message: "Counting"}); err != nil || out.String() != "1 INFO Counting\n" {
+		t.Fatal(err, out.String())
 	}
 }
