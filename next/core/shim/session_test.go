@@ -78,3 +78,13 @@ func TestSessionReconnect(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestLaggingLogPreservesSnapshotOutcome(t *testing.T) {
+	var log sessionLog
+	log.add(harnesskit.Event{Seq: 1, Kind: "error", Status: "rejected"})
+	r := SessionReply{Snapshot: harnesskit.Snapshot{Seq: 2, Outcome: "end_turn"}}
+	log.read(SessionRequest{Method: "status"}, &r)
+	if r.Outcome != "end_turn" {
+		t.Fatal("old event replaced snapshot", r.Outcome)
+	}
+}

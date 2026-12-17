@@ -14,6 +14,9 @@ for line in sys.stdin:
    send(id=m["id"],result=dict(configOptions=[dict(id="model",currentValue="tariboy/fake")]))
  elif method=="session/prompt":
   turn=m["id"]
+  if m["params"]["prompt"][0]["text"]=="reject":
+   send(id=turn,error=dict(code=-32602,message="invalid"))
+   continue
   delta("begin")
   send(id=100,method="session/request_permission",params=dict(sessionId="native",options=[dict(kind="reject_once",optionId="no")]))
  elif method=="session/cancel": send(id=turn,result=dict(stopReason="cancelled"))

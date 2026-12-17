@@ -30,8 +30,8 @@ type SessionRequest struct {
 	After                                        uint64
 }
 type SessionReply struct {
-	Owner, Run, SessionID, State, Outcome, Error string
-	Resume, History                              harnesskit.Support
+	Owner, Run, SessionID, State, Error string
+	Resume, History                     harnesskit.Support
 	harnesskit.Snapshot
 	Gap    bool
 	Events []harnesskit.Event
@@ -90,6 +90,7 @@ func sessionMain() error {
 		return harnesskit.ErrInvalid
 	}
 	s.Config.Env = os.Environ()
+	s.Config.StartupLease = lock
 	s.Config.Started = func(pid int) error { _, err := fmt.Fprintln(lock, pid); return err }
 	if s.ProxyURL != "" {
 		s.Config.Proxy = &harnesskit.Proxy{BaseURL: s.ProxyURL}
@@ -181,7 +182,7 @@ func serveSession(ctx context.Context, c SessionConfig, result *SessionReply) er
 	if s.stopping {
 		result.State = "unloaded"
 	}
-	result.Outcome = s.log.outcome
+	result.Outcome = h.Snapshot().Outcome
 	return nil
 }
 
