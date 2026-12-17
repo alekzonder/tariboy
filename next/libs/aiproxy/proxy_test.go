@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -103,20 +104,24 @@ func TestProxy(t *testing.T) {
 	b := prepare(t, p, "b", "1")["OPENAI_BASE_URL"]
 	post(t, b+"/chat/completions", 401)
 	post(t, b+"/responses", 200)
-	files, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, f := range files {
-		path := filepath.Join(dir, f.Name())
+	if err := filepath.WalkDir(dir, func(path string, f fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
 		info, err := f.Info()
 		if err != nil || info.Mode().Perm()&0077 != 0 {
 			t.Fatal("insecure state")
+		}
+		if f.IsDir() {
+			return nil
 		}
 		data, err := os.ReadFile(path)
 		if err != nil || strings.Contains(string(data), "secret-") {
 			t.Fatal("unsafe storage")
 		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 func TestUnsafeConfig(t *testing.T) {
