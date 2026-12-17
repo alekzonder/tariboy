@@ -46,7 +46,7 @@ func TestThreadLifecycle(t *testing.T) {
 		t.Fatal(list, err)
 	}
 	result := make(chan error, 1)
-	go func() { result <- r.Threads.Send(ctx, id, "private input") }()
+	go func() { result <- r.Threads.Send(ctx, id, "reject") }()
 	var first string
 	select {
 	case first = <-runs:
@@ -76,7 +76,16 @@ func TestThreadLifecycle(t *testing.T) {
 		t.Fatal(status, got, err)
 		return got
 	}
+	if got := wait("ready"); got.Reason != "rejected" {
+		t.Fatal("missing async rejection", got)
+	}
+	if err := r.Threads.Send(ctx, id, "private input"); err != nil {
+		t.Fatal(err)
+	}
 	p := wait("permission")
+	if p.Reason != "" {
+		t.Fatal("stale outcome after retry", p.Reason)
+	}
 	if err := r.Close(); err != nil {
 		t.Fatal(err)
 	}

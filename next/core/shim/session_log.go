@@ -15,7 +15,6 @@ type sessionLog struct {
 	entries []sessionEntry
 	size    int
 	seq     uint64
-	outcome string
 	last    time.Time
 }
 type sessionEntry struct {
@@ -35,9 +34,6 @@ func (l *sessionLog) add(e harnesskit.Event) {
 	defer l.mu.Unlock()
 	l.seq = e.Seq
 	l.last = time.Now()
-	if e.Kind == "done" || e.Kind == "error" {
-		l.outcome = e.Status
-	}
 	l.size += len(b)
 	l.entries = append(l.entries, sessionEntry{e, len(b)})
 	for l.size > 512<<10 {
@@ -49,7 +45,6 @@ func (l *sessionLog) add(e harnesskit.Event) {
 func (l *sessionLog) read(q SessionRequest, r *SessionReply) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	r.Outcome = l.outcome
 	if q.Method != "watch" {
 		return
 	}
