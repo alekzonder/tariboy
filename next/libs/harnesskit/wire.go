@@ -20,7 +20,7 @@ type frame struct {
 	ID             json.RawMessage
 	Method         string
 	Params, Result object
-	Error          json.RawMessage
+	Error          *rpcError
 }
 
 func (s *Session) start(c Config) error {
@@ -79,7 +79,7 @@ func (s *Session) start(c Config) error {
 		cmd.Wait()
 		s.mu.Lock()
 		if s.turn != "" {
-			s.emit(Event{Kind: "error", Status: "disconnected"})
+			s.finish("error", "disconnected")
 		}
 		close(s.events)
 		s.mu.Unlock()
@@ -154,7 +154,10 @@ func (s *Session) call(ctx context.Context, method string, p object) (object, er
 	case <-s.closed:
 		return nil, ErrClosed
 	case f := <-reply:
-		if len(f.Error) > 0 {
+		if f.Error != nil {
+			if f.Error.sessionLost(method, s.id) {
+				return nil, ErrSessionLost
+			}
 			return nil, ErrRejected
 		}
 		return f.Result, nil
@@ -166,7 +169,7 @@ func (s *Session) dispatch(f frame) bool {
 	defer s.mu.Unlock()
 	if f.Method == "" {
 		cb := s.pending[string(f.ID)]
-		if cb == nil || (f.Result == nil) == (len(f.Error) == 0) {
+		if cb == nil || (f.Result == nil) == (f.Error == nil) {
 			return false
 		}
 		delete(s.pending, string(f.ID))
@@ -197,4 +200,27 @@ func list(o object, key string) []object {
 		}
 	}
 	return out
+}
+
+type rpcError struct {
+	Code    int
+	Message string
+	Data    json.RawMessage
+}
+
+func (e *rpcError) sessionLost(method, id string) bool {
+	if id == "" {
+		return false
+	}
+	switch method {
+	case "thread/resume":
+		return e.Code == -32600 && e.Message == "no rollout found for thread id "+id
+	case "session/load", "session/resume":
+		var data struct{ SessionID string }
+		if json.Unmarshal(e.Data, &data) != nil || data.SessionID != id {
+			return false
+		}
+		return e.Code == -32002 && e.Message == "Resource not found" || e.Code == -32602 && e.Message == "Invalid params: session not found: "+id
+	}
+	return false
 }

@@ -15,6 +15,7 @@ import (
 )
 
 var (
+	ErrSessionLost = errors.New("native session not found")
 	ErrUnsupported = errors.New("unsupported harness operation or setting")
 	ErrBusy        = errors.New("session busy")
 	ErrClosed      = errors.New("harness disconnected; delivery uncertain")
@@ -58,7 +59,7 @@ type Capabilities struct {
 }
 
 // These releases were exercised against a controlled upstream (see README).
-var verifiedProxy = map[string]string{
+var verifiedVersion = map[string]string{
 	"codex": "0.178.0", "claude": "0.118.1", "opencode": "2.5.1",
 }
 

@@ -31,7 +31,7 @@ func (s *Session) openACP(ctx context.Context, c Config) error {
 	load := caps["loadSession"] == true
 	resume := child(child(caps, "sessionCapabilities"), "resume") != nil
 	s.caps.Version = str(child(r, "agentInfo"), "version")
-	if c.Proxy != nil && verifiedProxy[c.Harness] != s.caps.Version {
+	if c.Proxy != nil && verifiedVersion[c.Harness] != s.caps.Version {
 		return ErrUnsupported
 	}
 	s.caps.Resume = support(load || resume)
@@ -150,12 +150,24 @@ func (s *Session) acpDone(f frame) {
 	case "end_turn", "max_tokens", "max_turn_requests", "refusal", "cancelled":
 		s.finish("done", reason)
 	default:
-		s.finish("error", "rejected")
+		status := "uncertain"
+		if s.progressed {
+			status = "failed"
+		} else if f.Error != nil {
+			switch f.Error.Code {
+			case -32600, -32601, -32602:
+				status = "rejected"
+			}
+		}
+		s.finish("error", status)
 	}
 }
 func (s *Session) acpUpdate(u object) {
 	e := Event{ItemID: str(u, "messageId")}
 	switch str(u, "sessionUpdate") {
+	case "agent_thought_chunk":
+		s.progressed = true
+		return
 	case "agent_message_chunk", "user_message_chunk":
 		c := child(u, "content")
 		if str(c, "type") != "text" {

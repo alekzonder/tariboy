@@ -13,7 +13,7 @@ func (s *Session) openCodex(ctx context.Context, c Config) error {
 	}
 	version, _, _ := strings.Cut(str(r, "userAgent"), " ")
 	_, s.caps.Version, _ = strings.Cut(version, "/")
-	if c.Proxy != nil && verifiedProxy[c.Harness] != s.caps.Version {
+	if c.Proxy != nil && verifiedVersion[c.Harness] != s.caps.Version {
 		return ErrUnsupported
 	}
 	s.mu.Lock()
@@ -98,6 +98,9 @@ func (s *Session) confirmCodex(ctx context.Context, c Config, p, r object) error
 		}
 	}
 	s.caps.Effort = c.Effort
+	if s.caps.Version != verifiedVersion["codex"] {
+		return nil
+	}
 	s.caps.History = Supported
 	s.caps.Resume = Supported
 	s.caps.Steering = Supported
