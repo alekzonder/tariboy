@@ -20,40 +20,40 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) {
 	var agent, iteration string
 	if r.Method != "POST" || r.Host != p.server.Addr || r.Header.Get("Origin") != "" || r.URL.RawPath != "" ||
 		p.db.QueryRowContext(r.Context(), "SELECT agent, iteration FROM leases WHERE token=?", token).Scan(&agent, &iteration) != nil {
-		http.Error(w, "access denied", 403)
+		http.Error(w, "access denied", http.StatusForbidden)
 		return
 	}
 	select {
 	case p.slots <- struct{}{}:
 		defer func() { <-p.slots }()
 	default:
-		http.Error(w, "proxy busy", 503)
+		http.Error(w, "proxy busy", http.StatusServiceUnavailable)
 		return
 	}
 	if p.failed.Load() {
-		http.Error(w, "accounting unavailable", 503)
+		http.Error(w, "accounting unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	if p.cfg.AgentBudget > 0 || p.cfg.IterationBudget > 0 {
 		// Do not admit concurrent spend against the same budget.
 		if _, busy := p.busy.LoadOrStore(agent, true); busy {
-			http.Error(w, "budget busy", 429)
+			http.Error(w, "budget busy", http.StatusTooManyRequests)
 			return
 		}
 		defer p.busy.Delete(agent)
 		if !p.allowed(r.Context(), agent, iteration) {
-			http.Error(w, "budget unavailable or exhausted", 429)
+			http.Error(w, "budget unavailable or exhausted", http.StatusTooManyRequests)
 			return
 		}
 	}
 	req := p.upstream(w, r, path)
 	if req == nil {
-		http.Error(w, "unsupported provider endpoint", 404)
+		http.Error(w, "unsupported provider endpoint", http.StatusNotFound)
 		return
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		http.Error(w, "provider unavailable", 502)
+		http.Error(w, "provider unavailable", http.StatusBadGateway)
 		return
 	}
 	defer resp.Body.Close()
@@ -64,7 +64,7 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) {
 			if started {
 				panic(http.ErrAbortHandler)
 			}
-			http.Error(w, "provider stream failed", 502)
+			http.Error(w, "provider stream failed", http.StatusBadGateway)
 		}
 		return
 	}
@@ -76,7 +76,7 @@ func (p *Proxy) forwardJSON(w http.ResponseWriter, resp *http.Response, agent, i
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
 	valid := err == nil && len(data) <= maxResponse && usage.observe(data) == nil && resp.StatusCode == 200
 	if (valid || usage.in > 0 || usage.out > 0) && !p.record(agent, iteration, usage) {
-		http.Error(w, "accounting unavailable", 503)
+		http.Error(w, "accounting unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	if !valid {
