@@ -21,10 +21,10 @@ ALLOWED = {
 
 # Match wire names, table names and product fields without reserving ordinary words.
 PROVIDERS = r"(?:tasks|assessments|groups|stores|scripts|scheduler|telegram|compose|epics|workflows|calendar|echo)"
-TABLES = rf"(?:{PROVIDERS}|(?:tasks?|epics?|groups?|stores?|scripts?|scheduled|scheduler|telegram|compose|assessments?|workflows?|calendar)_\w+)"
+TABLES = rf"(?:{PROVIDERS}|(?:tasks?|epics?|groups?|stores?|scripts?|scheduled|scheduler|telegram|compose|assessments?|workflows?|calendar|echo)_\w+)"
 CONTRACT = re.compile(
-    rf"""['"`]{PROVIDERS}[.:]|\btariboy-module-{PROVIDERS}\b"""
-    rf"""|(?:provider|module)(?:id|name)?["']?\s*[:=(]+\s*['"`]{PROVIDERS}['"`]"""
+    rf"""(?:['"`]|(?m:^[ \t]*-[ \t]+))(?:[\w-]+\.)*{PROVIDERS}[.:]|\btariboy-module-{PROVIDERS}\b"""
+    rf"""|(?:\bcase\s+|(?:provider|module)(?:\.?(?:id|name))?["']?\s*[:=!(]+\s*)['"`]{PROVIDERS}['"`]"""
     rf"|\b(?:from|join|into|update|table(?:\s+if\s+not\s+exists)?)\s+[\"`\[]?{TABLES}\b"
     r"|(?:task|epic|group|workflow|assessment)_?id\b|\b(?:ttasks|tscripts)\b"
     r"|\bTARIBOY_(?:TASKS?|EPIC|GROUPS?|WORKFLOW|SCRIPTS?|TELEGRAM|SCHEDULER|ASSESSMENTS?)_",
