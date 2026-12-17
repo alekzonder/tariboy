@@ -16,8 +16,7 @@ import (
 )
 
 func (r *Runtime) run(ctx context.Context) {
-	defer close(r.done)
-	defer r.closeTools()
+	defer close(r.loopDone)
 	ticker := time.NewTicker(200 * time.Millisecond)
 	defer ticker.Stop()
 	for {

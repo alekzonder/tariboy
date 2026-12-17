@@ -8,10 +8,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+
+	"github.com/alekzonder/tariboy/core/internal/execution"
 )
 
 // Options configures one local runtime. Environment is an optional replacement
-// for the host environment inherited by child processes.
+// for the host environment. By default child PATH comes from the login shell
+// unless the launcher has already set TARIBOY_SHELL_ENV.
 type Options struct {
 	BaseDir, RuntimeDir string
 	ShimBin, MailBin    string
@@ -36,11 +40,6 @@ func (o *Options) resolve() error {
 	if o.EventRetention == 0 {
 		o.EventRetention = 10000
 	}
-	if o.Environment == nil {
-		o.Environment = os.Environ()
-	} else {
-		o.Environment = append([]string(nil), o.Environment...)
-	}
 	for _, item := range []struct {
 		path *string
 		name string
@@ -58,4 +57,16 @@ func (o *Options) resolve() error {
 		*item.path = p
 	}
 	return nil
+}
+
+// Probe once, after storage validation, without changing the embedding process.
+func (o *Options) resolveEnvironment() {
+	if o.Environment != nil {
+		o.Environment = slices.Clone(o.Environment)
+		return
+	}
+	o.Environment = os.Environ()
+	if os.Getenv("TARIBOY_SHELL_ENV") == "" {
+		o.Environment = append(o.Environment, "PATH="+execution.UserPath(context.Background()))
+	}
 }

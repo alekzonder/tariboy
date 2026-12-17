@@ -35,11 +35,13 @@ type Runtime struct {
 	store *storage.Store
 	bus   *events.Bus
 	// Serialize lifecycle changes separately from SQLite transactions.
-	mu                        sync.Mutex
-	started, stopping, closed bool
-	cancel                    context.CancelFunc
-	done                      chan struct{}
-	wake                      chan struct{}
+	mu       sync.Mutex
+	closed   bool
+	lifetime context.Context
+	loopDone chan struct{}
+	cancel   context.CancelFunc
+	done     chan struct{}
+	wake     chan struct{}
 }
 
 func Open(o Options) (*Runtime, error) {
@@ -50,11 +52,14 @@ func Open(o Options) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
+	o.resolveEnvironment()
 	r := &Runtime{opts: o, store: db, done: make(chan struct{}), wake: make(chan struct{}, 1)}
 	if err := r.init(); err != nil {
 		db.Close()
 		return nil, err
 	}
+	r.lifetime, r.cancel = context.WithCancel(context.Background())
+	context.AfterFunc(r.lifetime, r.stop)
 	return r, nil
 }
 
@@ -88,7 +93,7 @@ func (r *Runtime) init() error {
 func (r *Runtime) Start(ctx context.Context) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.started || r.closed || r.stopping {
+	if r.loopDone != nil || r.lifetime.Err() != nil {
 		return errors.New("runtime cannot be started twice")
 	}
 	if err := ctx.Err(); err != nil {
@@ -98,10 +103,8 @@ func (r *Runtime) Start(ctx context.Context) error {
 		r.closeTools()
 		return err
 	}
-	loop, cancel := context.WithCancel(context.Background())
-	r.cancel = cancel
-	r.started = true
-	go r.run(loop)
+	r.loopDone = make(chan struct{})
+	go r.run(r.lifetime)
 	r.signal()
 	return nil
 }
@@ -113,18 +116,22 @@ func (r *Runtime) signal() {
 	}
 }
 
+// Cancellation must reach hooks even when a launch holds mu. Wait for
+// manual launches and the loop before closing their shared tool servers.
+func (r *Runtime) stop() {
+	r.mu.Lock()
+	loopDone := r.loopDone
+	r.mu.Unlock()
+	if loopDone != nil {
+		<-loopDone
+	}
+	r.closeTools()
+	close(r.done)
+}
+
 // Shutdown detaches running shims. Use Agents.Stop to stop an agent explicitly.
 func (r *Runtime) Shutdown(ctx context.Context) error {
-	r.mu.Lock()
-	if !r.stopping {
-		r.stopping = true
-		if r.started {
-			r.cancel()
-		} else {
-			close(r.done)
-		}
-	}
-	r.mu.Unlock()
+	r.cancel()
 	select {
 	case <-r.done:
 		return nil
