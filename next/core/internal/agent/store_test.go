@@ -98,3 +98,97 @@ func TestLegacyInteractiveAgent(t *testing.T) {
 		}
 	}
 }
+
+func legacyStore(t *testing.T) (*storage.Store, *Store) {
+	t.Helper()
+	db, err := storage.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	s, err := Open(db.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return db, s
+}
+
+func TestLegacyAgentStopAtPageLimit(t *testing.T) {
+	ctx := t.Context()
+	db, s := legacyStore(t)
+	for _, interactive := range []bool{false, true} {
+		legacy := Agent{Config: Config{Name: "bob", Image: "demo", Harness: "stub", Interactive: interactive, Prompt: "x"}, Digest: "ab", Running: true}
+		data, err := json.Marshal(legacy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		legacy.Prompt = strings.Repeat("x", storage.PageBytes-len(data)-2)
+		data, err = json.Marshal(legacy)
+		if err != nil || len(data) != storage.PageBytes-3 {
+			t.Fatal(len(data), err)
+		}
+		if _, err = db.DB.Exec("INSERT OR REPLACE INTO agents(name,config) VALUES('bob',?)", data); err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.Get(ctx, "bob")
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.Running = false
+		if err = db.Update(ctx, func(tx *sql.Tx) error { return Save(ctx, tx, a) }); err != nil {
+			t.Fatal(err)
+		}
+		page, err := s.ListPage(ctx, "")
+		if err != nil || len(page) != 1 || page[0].Running || page[0].ExecutionMode != a.ExecutionMode || page[0].SessionPolicy != "fresh" || page[0].Prompt != a.Prompt {
+			t.Fatal("stopped row failed to round-trip", err)
+		}
+		data, err = json.Marshal(page)
+		if err != nil || len(data) > storage.PageBytes {
+			t.Fatal("page too large", len(data), err)
+		}
+	}
+}
+
+func TestLegacyAgentPageBudget(t *testing.T) {
+	db, s := legacyStore(t)
+	for _, name := range []string{"a", "b"} {
+		row := Agent{Config: Config{Name: name, Harness: "stub", Image: "demo", Prompt: "x"}}
+		data, err := json.Marshal(row)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row.Prompt = strings.Repeat("x", storage.PageBytes/2-len(data)-1)
+		data, err = json.Marshal(row)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = db.DB.Exec("INSERT INTO agents(name,config) VALUES(?,?)", name, data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	after := ""
+	for _, want := range []string{"a", "b"} {
+		page, err := s.ListPage(t.Context(), after)
+		if err != nil || len(page) != 1 || page[0].Name != want {
+			t.Fatal(len(page), err)
+		}
+		after = page[0].Name
+	}
+}
+
+func TestExplicitModesSurviveCompactEncoding(t *testing.T) {
+	for _, c := range []Config{{ExecutionMode: "tmux", SessionPolicy: "fresh"}, {ExecutionMode: "session", SessionPolicy: "persistent"}} {
+		data, err := encode(Agent{Config: c})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got Agent
+		if err = json.Unmarshal(data, &got); err != nil {
+			t.Fatal(err)
+		}
+		got.SetDefaults()
+		if got.ExecutionMode != c.ExecutionMode || got.SessionPolicy != c.SessionPolicy {
+			t.Fatal(got)
+		}
+	}
+}
