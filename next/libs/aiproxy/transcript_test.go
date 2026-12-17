@@ -164,3 +164,33 @@ func TestTimeline(t *testing.T) {
 		t.Fatal(c)
 	}
 }
+
+func TestTranscriptRecovery(t *testing.T) {
+	ctx := t.Context()
+	dir := filepath.Join(t.TempDir(), "state")
+	o := Owner{Agent: "a", Iteration: "1"}
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"error":{"message":"provider-secret"},"usage":{"input_tokens":3}}`)
+	}))
+	defer upstream.Close()
+	p := start(t, dir, Config{OpenAIKey: "provider-secret", OpenAIURL: upstream.URL, TranscriptBodies: true, AgentBudget: 1e-6, InputPerMillion: 1})
+	endpoint := prepare(t, p, "a", "1")["OPENAI_BASE_URL"] + "/responses"
+	post(t, endpoint, 502)
+	path := filepath.Join(dir, "agents", "a", "iterations", "1", "proxy-transcript.jsonl")
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(`{"owner":`); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	post(t, endpoint, 429)
+	page, err := p.Transcript(ctx, o, 0, true)
+	if err != nil || len(page.Calls) != 2 || page.Warning == "" || page.Calls[0].Bodies || page.Calls[0].Response != nil || page.Calls[1].Status != "budget_block" || page.Calls[1].Model != "example" {
+		t.Fatal("missing damage warning, redaction or budget refusal", err)
+	}
+	if err := p.Reindex(ctx); err == nil {
+		t.Fatal("corrupt transcript not reported")
+	}
+}
