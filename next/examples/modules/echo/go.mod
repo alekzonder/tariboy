@@ -3,8 +3,8 @@ module github.com/alekzonder/tariboy/next/examples/modules/echo
 go 1.26.3
 
 require (
-	github.com/alekzonder/tariboy/next/libs/moduleproto v0.0.0-20261217104327-449545966171
-	github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0-20261217104327-449545966171
+	github.com/alekzonder/tariboy/next/libs/moduleproto v0.0.0-20261217110441-0d89944f265d
+	github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0-20261217110441-0d89944f265d
 )
 
 require (

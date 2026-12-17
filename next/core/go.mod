@@ -5,8 +5,8 @@ go 1.26.3
 require (
 	github.com/alekzonder/tariboy/next/libs/imagekit v0.0.0-20261217104327-449545966171
 	github.com/alekzonder/tariboy/next/libs/mailkit v0.0.0-20261217074837-e8effd3dd928
-	github.com/alekzonder/tariboy/next/libs/moduleproto v0.0.0-20261217104327-449545966171
-	github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0-20261217104327-449545966171
+	github.com/alekzonder/tariboy/next/libs/moduleproto v0.0.0-20261217110441-0d89944f265d
+	github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0-20261217110441-0d89944f265d
 	github.com/creack/pty v1.1.24
 	github.com/google/uuid v1.6.0
 	golang.org/x/sys v0.45.0
@@ -16,7 +16,7 @@ require (
 require (
 	github.com/alekzonder/tariboy/next/libs/commandkit v0.0.0-20261217104327-449545966171 // indirect
 	github.com/alekzonder/tariboy/next/libs/diagnostickit v0.0.0-20261217102703-7802524e0829
-	github.com/alekzonder/tariboy/next/libs/operationkit v0.0.0-20261217102703-7802524e0829
+	github.com/alekzonder/tariboy/next/libs/operationkit v0.0.0-20261217110441-0d89944f265d
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.1.2 // indirect
 	github.com/coder/websocket v1.8.15 // indirect
