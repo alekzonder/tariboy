@@ -32,7 +32,7 @@ require (
 )
 
 require (
-	github.com/alekzonder/tariboy/next/libs/aiproxy v0.0.0-20261217074837-e8effd3dd928
+	github.com/alekzonder/tariboy/next/libs/aiproxy v0.0.0-20261217175850-5a4dbe36b647
 	github.com/alekzonder/tariboy/next/libs/commandkit v0.0.0-20261217104327-449545966171
 	github.com/alekzonder/tariboy/next/libs/diagnostickit v0.0.0-20261217102703-7802524e0829
 	github.com/alekzonder/tariboy/next/libs/harnesskit v0.0.0-20261217184656-d343c95f999c
