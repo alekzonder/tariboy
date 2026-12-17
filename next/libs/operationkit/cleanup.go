@@ -63,6 +63,20 @@ func (s *Store) candidates(ctx context.Context) ([]candidate, error) {
 	return candidates, rows.Err()
 }
 
+// CleanupNeeded coalesces completions after a cleanup found active logs over budget.
+func (s *Store) CleanupNeeded() <-chan struct{} { return s.retry }
+
+func (s *Store) completed() {
+	s.files.Lock()
+	defer s.files.Unlock()
+	if s.overLimit {
+		select {
+		case s.retry <- struct{}{}:
+		default:
+		}
+	}
+}
+
 func (s *Store) Cleanup(ctx context.Context, dryRun bool, olderThan time.Duration) (CleanupResult, error) {
 	s.files.Lock()
 	defer s.files.Unlock()
@@ -125,6 +139,9 @@ func (s *Store) Cleanup(ctx context.Context, dryRun bool, olderThan time.Duratio
 		}
 	}
 	result.OverLimit = total > s.policy.MaxBytes
+	if !dryRun {
+		s.overLimit = result.OverLimit
+	}
 	return result, journalErr
 }
 

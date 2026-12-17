@@ -20,16 +20,17 @@ import (
 )
 
 type Config struct {
-	Logging     Logging `yaml:"logging" json:"logging,omitzero"`
-	File        string  `yaml:"-" json:"file"`
-	BaseDir     string  `yaml:"base_dir" json:"base_dir"`
-	RuntimeRoot string  `yaml:"runtime_dir" json:"runtime_dir"`
-	RuntimeDir  string  `yaml:"-" json:"runtime_path"`
-	ShimBin     string  `yaml:"shim_bin" json:"shim_bin"`
-	MailBin     string  `yaml:"mail_bin" json:"mail_bin"`
-	Listen      string  `yaml:"listen" json:"listen"`
-	TokenFile   string  `yaml:"token_file" json:"token_file"`
-	Proxy       Proxy   `yaml:"proxy" json:"proxy"`
+	Operations  Operations `yaml:"operations" json:"operations,omitzero"`
+	Logging     Logging    `yaml:"logging" json:"logging,omitzero"`
+	File        string     `yaml:"-" json:"file"`
+	BaseDir     string     `yaml:"base_dir" json:"base_dir"`
+	RuntimeRoot string     `yaml:"runtime_dir" json:"runtime_dir"`
+	RuntimeDir  string     `yaml:"-" json:"runtime_path"`
+	ShimBin     string     `yaml:"shim_bin" json:"shim_bin"`
+	MailBin     string     `yaml:"mail_bin" json:"mail_bin"`
+	Listen      string     `yaml:"listen" json:"listen"`
+	TokenFile   string     `yaml:"token_file" json:"token_file"`
+	Proxy       Proxy      `yaml:"proxy" json:"proxy"`
 }
 
 type Proxy struct {
@@ -211,6 +212,9 @@ func (c *Config) resolve() error {
 		return err
 	}
 	if _, err := c.Logging.Options(); err != nil {
+		return err
+	}
+	if _, err := c.Operations.Policy(); err != nil {
 		return err
 	}
 	return c.resolveCredentials()

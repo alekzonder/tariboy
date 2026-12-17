@@ -11,6 +11,7 @@ import (
 	"slices"
 
 	"github.com/alekzonder/tariboy/next/core/internal/execution"
+	"github.com/alekzonder/tariboy/next/libs/operationkit"
 )
 
 // Options configures one local runtime. Environment is an optional replacement
@@ -21,6 +22,7 @@ type Options struct {
 	ShimBin, MailBin    string
 	Environment         []string
 	EventRetention      int
+	OperationPolicy     operationkit.Policy
 	Logger              *slog.Logger
 	// Prepare supplies host-managed variables, for example proxy credentials.
 	Prepare func(context.Context, Agent, string) (map[string]string, error)

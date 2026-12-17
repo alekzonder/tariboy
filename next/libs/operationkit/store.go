@@ -18,13 +18,15 @@ type Policy struct {
 }
 
 type Store struct {
-	db       *sql.DB
-	dir      string
-	policy   Policy
-	files    sync.Mutex
-	root     *os.Root
-	failures sync.Map // operation ID to time of failed terminal write
-	cursors  [64]cursor
+	db        *sql.DB
+	dir       string
+	policy    Policy
+	files     sync.Mutex
+	overLimit bool
+	retry     chan struct{}
+	root      *os.Root
+	failures  sync.Map // operation ID to time of failed terminal write
+	cursors   [64]cursor
 }
 
 type Operation struct {
@@ -99,7 +101,7 @@ func Open(db *sql.DB, dir string, p Policy) (*Store, error) {
 		root.Close()
 		return nil, err
 	}
-	return &Store{db: db, root: root, dir: dir, policy: p}, nil
+	return &Store{db: db, root: root, dir: dir, policy: p, retry: make(chan struct{}, 1)}, nil
 }
 
 func (s *Store) Close() error { return s.root.Close() }

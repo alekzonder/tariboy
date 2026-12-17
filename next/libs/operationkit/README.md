@@ -44,9 +44,9 @@ half the 50 MB operation budget. Trimming retains whole records at both
 ends with a gap marker. Very small limits that cannot fit a record or
 marker produce a journal error.
 
-The host calls Cleanup at startup and hourly. Retry after completion when
-OverLimit is true. Cleanup keeps history for 90 days and logs for 30 days
-from completion, removing oldest completed logs first above 1 GB. Positive
+The host calls Cleanup at startup and hourly. Retry when CleanupNeeded signals a
+completion after a non-dry-run cleanup reported OverLimit. Cleanup keeps
+history for 90 days and logs for 30 days from completion, removing oldest completed logs first above 1 GB. Positive
 olderThan replaces only the log age. Dry runs report projected counts and
 bytes. Active rows and files remain protected. Policy zero values use
 these defaults. Time intervals use time.Duration and sizes use bytes.

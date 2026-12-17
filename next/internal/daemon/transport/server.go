@@ -10,27 +10,29 @@ import (
 
 	"github.com/alekzonder/tariboy/next/core"
 	"github.com/alekzonder/tariboy/next/internal/config"
+	"github.com/alekzonder/tariboy/next/libs/operationkit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
 type Server struct {
-	reg       *rpckit.Registry
-	events    core.EventStream
-	terminal  terminal
-	watches   map[string][]string
-	tokenFile string
-	ctx       context.Context
-	cancel    context.CancelFunc
-	slots     chan struct{}
+	reg        *rpckit.Registry
+	events     core.EventStream
+	operations *operationkit.Manager
+	terminal   terminal
+	watches    map[string][]string
+	tokenFile  string
+	ctx        context.Context
+	cancel     context.CancelFunc
+	slots      chan struct{}
 }
 
-func New(r *core.Runtime, reg *rpckit.Registry, watches map[string][]string, tokenFile string) (*Server, error) {
+func New(r *core.Runtime, reg *rpckit.Registry, watches map[string][]string, tokenFile string, operations *operationkit.Manager) (*Server, error) {
 	if tokenFile != "" {
 		if _, err := config.ReadToken(tokenFile); err != nil {
 			return nil, err
 		}
 	}
-	s := &Server{reg: reg, events: r.Events, terminal: r.Iterations, watches: watches, tokenFile: tokenFile, slots: make(chan struct{}, 64)}
+	s := &Server{reg: reg, operations: operations, events: r.Events, terminal: r.Iterations, watches: watches, tokenFile: tokenFile, slots: make(chan struct{}, 64)}
 	if err := rpckit.Register(reg, "daemon.watch", s.watch); err != nil {
 		return nil, err
 	}
