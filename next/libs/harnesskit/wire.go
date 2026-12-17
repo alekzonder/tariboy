@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
@@ -49,6 +50,9 @@ func (s *Session) start(c Config) error {
 	}
 	cmd := exec.Command(bin, args[1:]...)
 	cmd.Dir = c.CWD
+	if c.StartupLease != nil {
+		cmd.ExtraFiles = []*os.File{c.StartupLease}
+	}
 	cmd.Env = c.environment()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	in, err := cmd.StdinPipe()
