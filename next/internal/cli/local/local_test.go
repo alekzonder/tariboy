@@ -187,3 +187,30 @@ func TestVerifyBeforeShutdown(t *testing.T) {
 		t.Fatal("no shutdown")
 	}
 }
+
+func TestUpdateArguments(t *testing.T) {
+	for _, raw := range []string{"update --keep 3", "update 0.500.0", "update --force", "rollback latest", "_install 0.900.0", "update latest extra", "update --cleanup --keep 0", "update 0.900.1 --keep 2"} {
+		if _, err := updateRequest(strings.Fields(raw)); err == nil {
+			t.Errorf("accepted %q", raw)
+		}
+	}
+	req, err := updateRequest([]string{"update", "0.900.2", "--cleanup", "--keep", "2"})
+	if err != nil || req.Version != "0.900.2" || !req.Cleanup || req.Keep != 2 {
+		t.Fatal(req, err)
+	}
+	for _, raw := range []string{"update", "update latest"} {
+		req, err := updateRequest(strings.Fields(raw))
+		if err != nil || req.Version != "" || req.Keep != 5 {
+			t.Fatal(req, err)
+		}
+	}
+}
+
+func TestRestartConfigMismatch(t *testing.T) {
+	c := fixture(t)
+	other := c
+	other.Proxy.Enabled = true
+	if c.Fingerprint() == other.Fingerprint() {
+		t.Fatal("changed proxy config matches")
+	}
+}

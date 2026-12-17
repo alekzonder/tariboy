@@ -16,6 +16,7 @@ func TestOffline(t *testing.T) {
 	t.Setenv("TARIBOY_CONFIG", filepath.Join(home, "missing"))
 	for input, want := range map[string]string{
 		"version": version.Version, "--version": version.Version, "--json version": "\"version\"",
+		"help update": "--cleanup", "rollback --help": "tariboy rollback",
 		"help": "daemon start", "agent --help": "agent", "help module install": "install", "completion bash": "iteration",
 	} {
 		var out bytes.Buffer

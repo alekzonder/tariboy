@@ -87,7 +87,11 @@ func (d instance) publish(c config.Config) error {
 		return err
 	}
 	defer os.Remove(f.Name())
-	if err := errors.Join(json.NewEncoder(f).Encode(d.identity), f.Close()); err != nil {
+	record := struct {
+		api.Identity
+		Config string `json:"config_hash"`
+	}{d.identity, c.Fingerprint()}
+	if err := errors.Join(json.NewEncoder(f).Encode(record), f.Close()); err != nil {
 		return err
 	}
 	return os.Rename(f.Name(), c.PIDFile())

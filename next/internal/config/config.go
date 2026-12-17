@@ -3,6 +3,7 @@ package config
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -41,6 +42,15 @@ type Proxy struct {
 	OutputPerMillion float64 `yaml:"output_per_million" json:"output_per_million"`
 	AgentBudget      float64 `yaml:"agent_budget" json:"agent_budget"`
 	IterationBudget  float64 `yaml:"iteration_budget" json:"iteration_budget"`
+}
+
+// Fingerprint lets the updater verify the resolved launch settings without storing credentials.
+func (c Config) Fingerprint() string {
+	data, err := json.Marshal(c)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(data))
 }
 
 func (c Config) Socket() string  { return filepath.Join(c.RuntimeDir, "rpc.sock") }

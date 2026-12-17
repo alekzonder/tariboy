@@ -77,6 +77,8 @@ smoke: build
 	bash scripts/tariboy-smoke.sh "$(abspath $(BINDIR))"
 
 full-check: check smoke
+	bash scripts/release-test.sh "$(abspath $(BINDIR))"
+	python3 scripts/update-test.py
 check: autonomous-check
 autonomous-check:
 	python3 scripts/test-core-boundaries.py

@@ -12,12 +12,16 @@ import (
 	"syscall"
 
 	"github.com/alekzonder/tariboy/next/internal/config"
+	"github.com/alekzonder/tariboy/next/internal/install"
 )
 
 func Run(ctx context.Context, c config.Config, configArgs, args []string, machine bool, out io.Writer) error {
 	enc := json.NewEncoder(out)
 	if !machine {
 		enc.SetIndent("", "  ")
+	}
+	if len(args) > 0 && (args[0] == "update" || args[0] == "rollback" || args[0] == "_install") {
+		return update(ctx, c, configArgs, args, machine, out)
 	}
 	command := strings.Join(args, " ")
 	if len(args) != len(strings.Fields(command)) {
@@ -44,6 +48,13 @@ func Run(ctx context.Context, c config.Config, configArgs, args []string, machin
 		_, err = io.WriteString(out, tail)
 		return err
 	case "doctor", "daemon status", "daemon start", "daemon stop", "daemon restart":
+		if command != "daemon status" && command != "doctor" {
+			unlock, err := install.Lock()
+			if err != nil {
+				return err
+			}
+			defer unlock()
+		}
 		state, err := control(ctx, c, configArgs, command)
 		if err != nil {
 			return err
