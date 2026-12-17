@@ -3,6 +3,7 @@ package transport
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"strconv"
@@ -56,15 +57,19 @@ func (s *Server) stream(w http.ResponseWriter, q *http.Request, check func() boo
 		buf := make([]byte, 32<<10)
 		for {
 			n, err := conn.Read(buf)
-			if n > 0 && check() {
+			if !check() {
+				return
+			}
+			if n > 0 {
 				write, done := context.WithTimeout(ctx, 5*time.Second)
 				sendErr := ws.Write(write, websocket.MessageBinary, buf[:n])
 				done()
 				if sendErr != nil {
 					return
 				}
-			} else {
-				return
+			}
+			if err == io.EOF {
+				ws.Close(websocket.StatusNormalClosure, "terminal exited")
 			}
 			if err != nil {
 				return

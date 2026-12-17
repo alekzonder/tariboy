@@ -96,3 +96,22 @@ func TestExplicitBaseWithoutHome(t *testing.T) {
 		}
 	}
 }
+func TestHelper(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	name := filepath.Base(exe)
+	fallback := filepath.Join(dir, name)
+	if err := os.WriteFile(fallback, []byte("#!/bin/sh\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	if got, err := Helper("", name); err != nil || got != exe {
+		t.Fatal(got, err)
+	}
+	if got, err := Helper(name, name); err != nil || got != fallback {
+		t.Fatal(got, err)
+	}
+}

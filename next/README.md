@@ -51,3 +51,40 @@ private runtime directory before starting background work. Verify the
 PID and instance against daemon.status. Only Unix HTTP accepts the private
 daemon.shutdown method with the current instance string. This avoids
 closing the requesting WebSocket before replying.
+
+## Operator CLI
+
+Build the four programs with `make build-next BINDIR=/absolute/output`.
+Place global flags before the command. No client command implicitly starts
+the server. Example for a fresh root with the programs on PATH
+
+```sh
+export TARIBOY_BASE_DIR="$(mktemp -d)"
+tariboy version
+tariboy help agent create
+tariboy daemon start
+tariboy --json agent list
+tariboy --watch agent list
+tariboy daemon stop
+```
+
+Use Ctrl+C to stop watching. Start a new watch after a disconnect. For
+interactive iterations use `tariboy iteration attach ID` and Ctrl+] to
+detach. Use `source <(tariboy completion bash)` for Bash completions.
+After command schema changes run `go generate -C next ./internal/cli/remote`
+and commit the generated offline catalog. Tests check for drift.
+
+`tariboy config show`, `config validate`, `paths`, `doctor` and
+`daemon start|stop|status|restart|logs` run locally. Logs show the last
+64 KiB. If a daemon transition times out, check status before retrying.
+Set TARIBOY_RPC_URL to http://127.0.0.1:PORT/rpc and supply --token-file
+to direct operator RPCs, watches and terminal access to a loopback listener.
+
+Build a separate example with `make build-module echo` and install with
+`tariboy module install ./bin/modules/echo`. Review the permissions before
+confirming. To automate approval, pass the exact permissions JSON in
+--approved. Enable with `tariboy module enable echo`, then use
+`tariboy echo ping` or `tariboy rpc call echo.messages.ping '{}'`.
+Use `rpc methods`, `rpc describe METHOD` and `rpc watch METHOD JSON`
+to inspect or watch supported reads. Module commands disappear when
+disabled. Uninstall retains module data unless --purge is explicit.

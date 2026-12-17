@@ -6,90 +6,31 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"errors"
-	"fmt"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"syscall"
 
 	"github.com/alekzonder/tariboy/core"
 	"github.com/alekzonder/tariboy/libs/aiproxy"
-	"github.com/alekzonder/tariboy/libs/imagekit/paths"
 	"github.com/alekzonder/tariboy/next/internal/api"
 	"github.com/alekzonder/tariboy/next/internal/config"
-	"github.com/alekzonder/tariboy/next/internal/daemon/transport"
 	"github.com/alekzonder/tariboy/next/internal/version"
 )
 
-// Helper prefers siblings for the packaged distribution. Explicit names
-// are resolved using PATH, as in the embedded API.
-func Helper(value, name string) (string, error) {
-	if value != "" {
-		if !filepath.IsAbs(value) && value != filepath.Base(value) {
-			return "", fmt.Errorf("%s must be an absolute path or command", name)
-		}
-		return exec.LookPath(value)
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		return "", err
-	}
-	sibling := filepath.Join(filepath.Dir(exe), name)
-	if _, err := os.Lstat(sibling); !errors.Is(err, os.ErrNotExist) {
-		return exec.LookPath(sibling)
-	}
-	return exec.LookPath(name)
-}
-
-func privateDir(dir string) error {
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	st, err := os.Lstat(dir)
-	if err != nil {
-		return err
-	}
-	if !st.IsDir() || st.Mode().Perm()&0077 != 0 || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Getuid()) {
-		return fmt.Errorf("expected a private directory owned by the current user at %s", dir)
-	}
-	return nil
-}
-
-// OpenLog validates the shared base before the CLI redirects any diagnostics.
-func OpenLog(c config.Config) (*os.File, error) {
-	if err := paths.EnsureFormat(c.BaseDir); err != nil {
-		return nil, err
-	}
-	if err := privateDir(filepath.Dir(c.Log())); err != nil {
-		return nil, err
-	}
-	f, err := os.OpenFile(c.Log(), os.O_WRONLY|os.O_CREATE|os.O_APPEND|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0600)
-	if err != nil {
-		return nil, err
-	}
-	st, err := f.Stat()
-	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 {
-		f.Close()
-		return nil, errors.New("expected a private regular log file")
-	}
-	return f, nil
-}
-
 func Run(parent context.Context, c config.Config) (result error) {
-	logFile, err := OpenLog(c)
+	logFile, err := config.OpenLog(c)
 	if err != nil {
 		return err
 	}
 	defer logFile.Close()
-	if err := privateDir(c.RuntimeDir); err != nil {
+	if err := config.PrivateDir(c.RuntimeDir); err != nil {
 		return err
 	}
-	shim, err := Helper(c.ShimBin, "tariboy-shim")
+	shim, err := config.Helper(c.ShimBin, "tariboy-shim")
 	if err != nil {
 		return err
 	}
-	mail, err := Helper(c.MailBin, "tariboy-mail")
+	mail, err := config.Helper(c.MailBin, "tariboy-mail")
 	if err != nil {
 		return err
 	}
@@ -125,6 +66,9 @@ func Run(parent context.Context, c config.Config) (result error) {
 
 func openProxy(ctx context.Context, c config.Config, r *core.Runtime) (*aiproxy.Proxy, error) {
 	p := c.Proxy
+	if p.OpenAIKeyFile == "" && p.AnthropicKeyFile == "" {
+		return nil, errors.New("proxy requires a provider key file")
+	}
 	opts := aiproxy.Config{Listen: p.Listen, OpenAIURL: p.OpenAIURL, AnthropicURL: p.AnthropicURL, InputPerMillion: p.InputPerMillion, OutputPerMillion: p.OutputPerMillion, AgentBudget: p.AgentBudget, IterationBudget: p.IterationBudget}
 	for _, item := range []struct {
 		path string
@@ -133,7 +77,7 @@ func openProxy(ctx context.Context, c config.Config, r *core.Runtime) (*aiproxy.
 		if item.path == "" {
 			continue
 		}
-		key, err := transport.ReadToken(item.path)
+		key, err := config.ReadToken(item.path)
 		if err != nil {
 			return nil, err
 		}

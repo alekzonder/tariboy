@@ -188,3 +188,13 @@ func (c *Config) resolve() error {
 	}
 	return nil
 }
+
+// Split returns leading daemon flags unchanged so an explicit launch can
+// forward the same settings to the child.
+func Split(args []string) (prefix, command []string, err error) {
+	f := flags(&Config{})
+	if err := f.Parse(args); err != nil {
+		return nil, nil, err
+	}
+	return args[:len(args)-f.NArg()], f.Args(), nil
+}
