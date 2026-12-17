@@ -16,6 +16,7 @@ require (
 require (
 	github.com/alekzonder/tariboy/next/libs/commandkit v0.0.0-20261217104327-449545966171 // indirect
 	github.com/alekzonder/tariboy/next/libs/diagnostickit v0.0.0-20261217102703-7802524e0829
+	github.com/alekzonder/tariboy/next/libs/harnesskit v0.0.0
 	github.com/alekzonder/tariboy/next/libs/operationkit v0.0.0-20261217110441-0d89944f265d
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.1.2 // indirect
@@ -47,3 +48,5 @@ replace github.com/alekzonder/tariboy/next/libs/commandkit => ../libs/commandkit
 replace github.com/alekzonder/tariboy/next/libs/diagnostickit => ../libs/diagnostickit
 
 replace github.com/alekzonder/tariboy/next/libs/operationkit => ../libs/operationkit
+
+replace github.com/alekzonder/tariboy/next/libs/harnesskit => ../libs/harnesskit
