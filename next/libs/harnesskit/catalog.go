@@ -24,6 +24,9 @@ var (
 )
 
 type Config struct {
+	// Started receives the child process group before handshake. An error aborts startup.
+	Started func(int) error `json:"-"`
+
 	Harness        string         `json:"harness"`
 	CWD            string         `json:"cwd"`
 	SessionID      string         `json:"session_id,omitempty"`
@@ -153,4 +156,13 @@ func (c Config) environment() []string {
 		}}})
 		return append(clean, "OPENCODE_CONFIG_CONTENT="+string(cfg), "OPENCODE_DISABLE_AUTOUPDATE=1", "OPENCODE_DISABLE_MODELS_FETCH=1")
 	}
+}
+
+// Validate checks static settings without starting a harness.
+func (c Config) Validate(ctx context.Context) error {
+	caps, err := Inspect(ctx, c.Harness)
+	if err != nil {
+		return err
+	}
+	return c.validate(caps)
 }

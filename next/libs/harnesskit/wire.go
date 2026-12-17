@@ -66,6 +66,13 @@ func (s *Session) start(c Config) error {
 	}
 	s.stdout = out
 	s.pid = cmd.Process.Pid
+	if c.Started != nil {
+		if err := c.Started(s.pid); err != nil {
+			s.stop()
+			cmd.Wait()
+			return err
+		}
+	}
 	go func() {
 		scan := bufio.NewScanner(out)
 		scan.Buffer(nil, maxFrame)

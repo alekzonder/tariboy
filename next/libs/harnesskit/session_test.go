@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -500,5 +501,23 @@ func TestSessionLoss(t *testing.T) {
 				t.Fatalf("%s %s %v", name, loss, err)
 			}
 		}
+	}
+}
+
+func TestLaunchGuard(t *testing.T) {
+	c := fake(t, "opencode")
+	c.HarnessOptions = map[string]any{"unknown": true}
+	if !errors.Is(c.Validate(t.Context()), ErrUnsupported) {
+		t.Fatal("invalid options accepted")
+	}
+	c.HarnessOptions = nil
+	var group int
+	refused := errors.New("cannot record process group")
+	c.Started = func(pid int) error { group = pid; return refused }
+	if _, err := Open(t.Context(), c); !errors.Is(err, refused) || group <= 1 {
+		t.Fatalf("pid %d: %v", group, err)
+	}
+	if err := syscall.Kill(group, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Fatal("unreaped process", err)
 	}
 }
