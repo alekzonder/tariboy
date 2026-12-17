@@ -5,9 +5,13 @@ use (
 	./core
 	./examples/modules/echo
 	./libs/aiproxy
+	./libs/commandkit
+	./libs/diagnostickit
 	./libs/imagekit
+	./libs/logkit
 	./libs/mailkit
 	./libs/moduleproto
+	./libs/operationkit
 	./libs/rpckit
 	./tbox
 )
