@@ -236,6 +236,11 @@ func (s Store) publishLocked(name string, img archive.Image, tags []string, forc
 		}
 		return errors.Join(cause, restore)
 	}
+	// Validate the serialized archive under the name lock before exposing
+	// tags or build metadata. Assembly alone cannot check archive limits.
+	if _, err := ReadSnapshot(s.refsDir(name), digest); err != nil {
+		return nil, rollback(nil, err)
+	}
 	for i, tag := range tags {
 		if before[tag] == digest {
 			continue

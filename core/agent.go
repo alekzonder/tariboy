@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/core/internal/agent"
+	"github.com/alekzonder/tariboy/core/internal/image"
 )
 
 type Agent = agent.Agent
@@ -116,12 +117,9 @@ func (s *Agents) checkCapabilities(a Agent, c AgentConfig) error {
 	if slices.Equal(a.Capabilities, c.Capabilities) {
 		return nil
 	}
-	info, err := s.r.Images.Inspect(c.Image)
+	info, err := image.Pinned(s.r.agentDir(a.Name), a.Digest)
 	if err != nil {
 		return err
-	}
-	if info.Digest != a.Digest {
-		return errors.New("image tag moved, assign the intended version before changing permissions")
 	}
 	return checkGrants(info.Capabilities, c.Capabilities)
 }
