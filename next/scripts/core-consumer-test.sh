@@ -20,7 +20,7 @@ if [[ $# -eq 0 ]]; then
     go mod edit -require "$repo/core@v0.0.0"
 else
     go get "$repo/core@$1"
-    go list -m "$repo/libs/imagekit"
+    go list -m "$repo/libs/imagekit" "$repo/libs/moduleproto" "$repo/libs/rpckit"
 fi
 go build -mod=mod -o consumer .
 

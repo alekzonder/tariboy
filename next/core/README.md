@@ -5,6 +5,11 @@ runtime and controls access to the API. No daemon or product modules are
 required. See the [standalone consumer](../scripts/testdata/core-consumer/main.go)
 for a complete example.
 
+For a separate application, run
+`go get github.com/alekzonder/tariboy/next/core@main` in its Go module.
+Build the two helpers from the matching revision. When working inside this
+checkout, go.work selects the local libraries.
+
 From the directory containing go.work, use Go 1.26.3 or later and run
 `bash scripts/core-consumer-test.sh`. This builds the separate shim and mail
 helpers, creates an external module with local source replacements and tests
