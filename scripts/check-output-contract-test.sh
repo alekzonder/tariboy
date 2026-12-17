@@ -96,7 +96,7 @@ mkdir -p "$fixture/internal/version"
 cp "$repo_root/internal/version/version.go" "$fixture/internal/version/version.go"
 # Dependency preparation must finish before either fast check starts.
 unset TARIBOY_NPM_CI_FORCE
-mkdir -p "$fixture/bin" "$fixture/fake-goroot/bin" "$fixture/empty-go" "$fixture/ui" "$fixture/docs"
+mkdir -p "$fixture/bin" "$fixture/fake-goroot/bin" "$fixture/empty-go" "$fixture/ui/tools/api-types" "$fixture/docs"
 cat >"$fixture/scripts/module_names_test.py" <<'EOF'
 with open("events", "a") as out:
     print("names:test", file=out)
@@ -203,21 +203,25 @@ test "$(grep core-boundaries "$fixture/events")" = $'test-core-boundaries\ncore-
 grep -Eq '^cargo:check --locked --all-targets' "$fixture/events"
 
 cp "$repo_root/scripts/npm-ci-locked.sh" "$fixture/scripts/"
-printf '{}\n' | tee "$fixture/ui/package-lock.json" "$fixture/docs/package-lock.json" "$fixture/ui/package.json" >"$fixture/docs/package.json"
+printf '{}\n' | tee "$fixture/ui/package-lock.json" "$fixture/docs/package-lock.json" "$fixture/ui/package.json" \
+  "$fixture/ui/tools/api-types/package-lock.json" "$fixture/ui/tools/api-types/package.json" >"$fixture/docs/package.json"
 : >"$fixture/events"
+: >"$fixture/ui/tools/events"
 PATH="$fixture/bin:$PATH" make --no-print-directory -C "$fixture" frontend-check
+test "$(cat "$fixture/ui/tools/events")" = 'api-types:npm ci --no-audit --no-fund'
 test "$(sed -n '1p' "$fixture/events")" = 'ui:npm ci --no-audit --no-fund'
 test "$(sed -n '2p' "$fixture/events")" = 'docs:npm ci --no-audit --no-fund'
 test "$(sed -n '3p' "$fixture/events")" = 'ui:npm run fmt:check'
-test "$(sed -n '4p' "$fixture/events")" = 'ui:npx tsc -b --checkers 1'
-test "$(sed -n '5p' "$fixture/events")" = 'ui:npm run lint'
-test "$(sed -n '6p' "$fixture/events")" = 'ui:npm run knip'
-test "$(sed -n '7p' "$fixture/events")" = 'memory-gate'
-test "$(sed -n '8p' "$fixture/events")" = 'ui:npm test'
-sed -n '9p' "$fixture/events" | grep -Eq '^ui:npm run build-storybook -- --output-dir .*/storybook-static --quiet$'
-test "$(sed -n '10p' "$fixture/events")" = 'ui:npm run branding:check'
-test "$(sed -n '11p' "$fixture/events")" = 'ui:npm run bundle:budget'
-test "$(sed -n '12p' "$fixture/events")" = 'docs:cached-build'
+test "$(sed -n '4p' "$fixture/events")" = 'ui:npm run api-types:check'
+test "$(sed -n '5p' "$fixture/events")" = 'ui:npx tsc -b --checkers 1'
+test "$(sed -n '6p' "$fixture/events")" = 'ui:npm run lint'
+test "$(sed -n '7p' "$fixture/events")" = 'ui:npm run knip'
+test "$(sed -n '8p' "$fixture/events")" = 'memory-gate'
+test "$(sed -n '9p' "$fixture/events")" = 'ui:npm test'
+sed -n '10p' "$fixture/events" | grep -Eq '^ui:npm run build-storybook -- --output-dir .*/storybook-static --quiet$'
+test "$(sed -n '11p' "$fixture/events")" = 'ui:npm run branding:check'
+test "$(sed -n '12p' "$fixture/events")" = 'ui:npm run bundle:budget'
+test "$(sed -n '13p' "$fixture/events")" = 'docs:cached-build'
 echo "Check dependency preparation contract ok"
 
 # Format drift fails the aggregate without skipping the later steps.
