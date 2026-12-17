@@ -1,0 +1,201 @@
+package aiproxy
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func start(t *testing.T, dir string, cfg Config) *Proxy {
+	t.Helper()
+	p, err := Open(dir, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := p.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return p
+}
+func prepare(t *testing.T, p *Proxy, a, i string) map[string]string {
+	t.Helper()
+	env, err := p.Prepare(t.Context(), a, i, "codex")
+	if err != nil || env["OPENAI_API_KEY"] == "" || env["ANTHROPIC_API_KEY"] == "" || strings.Contains(fmt.Sprint(env), "secret") {
+		t.Fatalf("bad environment: %v", err)
+	}
+	return env
+}
+func post(t *testing.T, endpoint string, status int) string {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), "POST", endpoint, strings.NewReader(`{"model":"example"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer placeholder")
+	req.Header.Set("Cookie", "private")
+	resp, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil || resp.StatusCode != status || strings.Contains(string(data), "secret") {
+		t.Fatalf("got status %d want %d, body %s err %v", resp.StatusCode, status, data, err)
+	}
+	return string(data)
+}
+func TestProxy(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "proxy")
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Cookie") != "" {
+			t.Error("cookie forwarded")
+		}
+		switch r.URL.Path {
+		case "/v1/responses":
+			if r.Header.Get("Authorization") != "Bearer secret-openai" {
+				t.Error("openai auth")
+			}
+			fmt.Fprint(w, `{"usage":{"input_tokens":2,"output_tokens":3}}`)
+		case "/v1/messages":
+			if r.Header.Get("x-api-key") != "secret-anthropic" || r.Header.Get("Authorization") != "" {
+				t.Error("anthropic auth")
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprint(w, "data: {\"message\":{\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}}\n\ndata: {\"usage\":{\"output_tokens\":4}}\n\n")
+		case "/v1/chat/completions":
+			http.Error(w, "secret-openai", 401)
+		default:
+			t.Errorf("unknown path %q", r.URL.Path)
+		}
+	}))
+	defer provider.Close()
+	cfg := Config{OpenAIURL: provider.URL, AnthropicURL: provider.URL + "/v1", OpenAIKey: "secret-openai", AnthropicKey: "secret-anthropic", InputPerMillion: 1, OutputPerMillion: 2, IterationBudget: .000008, AgentBudget: .000017}
+	p := start(t, dir, cfg)
+	env := prepare(t, p, "a", "1")
+	endpoint := env["TARIBOY_PROXY_URL"] + "/responses"
+	post(t, endpoint, 200)
+	post(t, endpoint, 429)
+	if err := p.Close(); err != nil {
+		t.Fatal(err)
+	}
+	p = start(t, dir, cfg)
+	post(t, endpoint, 429)
+	other := prepare(t, p, "a", "2")
+	if !strings.Contains(post(t, other["ANTHROPIC_BASE_URL"]+"/v1/messages", 200), "output_tokens") {
+		t.Error("missing stream")
+	}
+	post(t, prepare(t, p, "a", "3")["OPENAI_BASE_URL"]+"/responses", 429)
+	u, err := p.Usage(t.Context(), "a", "")
+	if err != nil || u != (Usage{Requests: 2, InputTokens: 3, OutputTokens: 7, CostUSD: .000017}) {
+		t.Fatalf("%+v %v", u, err)
+	}
+	p.Finished("a", "1")
+	post(t, endpoint, 403)
+	b := prepare(t, p, "b", "1")["OPENAI_BASE_URL"]
+	post(t, b+"/chat/completions", 401)
+	post(t, b+"/responses", 200)
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		path := filepath.Join(dir, f.Name())
+		info, err := f.Info()
+		if err != nil || info.Mode().Perm()&0077 != 0 {
+			t.Fatal("insecure state")
+		}
+		data, err := os.ReadFile(path)
+		if err != nil || strings.Contains(string(data), "secret-") {
+			t.Fatal("unsafe storage")
+		}
+	}
+}
+func TestUnsafeConfig(t *testing.T) {
+	for _, cfg := range []Config{{Listen: "0.0.0.0:0"}, {OpenAIURL: "http://example.org"}, {AgentBudget: -1}} {
+		if p, err := Open(filepath.Join(t.TempDir(), "proxy"), cfg); err == nil {
+			p.Close()
+			t.Fatal("accepted unsafe config")
+		}
+	}
+}
+func TestCloseCancelsStream(t *testing.T) {
+	done := make(chan struct{})
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(done)
+		io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {}\n\n")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	defer provider.Close()
+	p := start(t, filepath.Join(t.TempDir(), "proxy"), Config{OpenAIURL: provider.URL, OpenAIKey: "key"})
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "POST", prepare(t, p, "a", "i")["TARIBOY_PROXY_URL"]+"/responses", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if err := p.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+	case <-ctx.Done():
+		t.Fatal("provider still active")
+	}
+}
+
+func TestChatStreamRequestsUsage(t *testing.T) {
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if !strings.Contains(string(body), `"include_usage":true`) || !strings.Contains(string(body), `"model":"example"`) {
+			t.Errorf("missing usage option or model: %s", body)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":20}}\n\ndata: [DONE]\n\n")
+	}))
+	defer provider.Close()
+	p := start(t, filepath.Join(t.TempDir(), "proxy"), Config{OpenAIURL: provider.URL, OpenAIKey: "private"})
+	endpoint := prepare(t, p, "a", "1")["OPENAI_BASE_URL"] + "/chat/completions"
+	resp, err := http.Post(endpoint, "application/json", strings.NewReader(`{"model":"example","stream":true,"stream_options":{"include_usage":false}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	io.Copy(io.Discard, resp.Body)
+	u, err := p.Usage(t.Context(), "", "1")
+	if err != nil || u.InputTokens != 100 || u.OutputTokens != 20 {
+		t.Fatalf("%+v %v", u, err)
+	}
+}
+
+func TestStartupReconcilesLeases(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "proxy")
+	p := start(t, dir, Config{})
+	expired := prepare(t, p, "a", "1")["TARIBOY_PROXY_URL"]
+	active := prepare(t, p, "b", "2")["TARIBOY_PROXY_URL"]
+	if err := p.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if q, err := Open(dir, Config{Active: func(a, i string) (bool, error) { return false, context.Canceled }}); err == nil {
+		q.Close()
+		t.Fatal("opened without verifying active leases")
+	}
+	p = start(t, dir, Config{Active: func(a, i string) (bool, error) { return a == "b" && i == "2", nil }})
+	post(t, expired+"/responses", 403)
+	if active != prepare(t, p, "b", "2")["TARIBOY_PROXY_URL"] {
+		t.Fatal("lost active lease")
+	}
+}
