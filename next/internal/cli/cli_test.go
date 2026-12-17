@@ -2,12 +2,17 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/alekzonder/tariboy/next/internal/version"
+	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
 func TestOffline(t *testing.T) {
@@ -48,7 +53,7 @@ func TestOfflineError(t *testing.T) {
 	t.Setenv("TARIBOY_RUNTIME_DIR", root)
 	var out bytes.Buffer
 	err = Run(t.Context(), []string{"agent", "list"}, strings.NewReader(""), &out, &out)
-	if err == nil || !strings.Contains(err.Error(), "daemon start") {
+	if ExitCode(err) != 3 || !strings.Contains(err.Error(), "daemon start") {
 		t.Fatal(err)
 	}
 	if entries, err := os.ReadDir(root); err != nil || len(entries) > 0 {
@@ -70,7 +75,105 @@ func TestAliasAndHelp(t *testing.T) {
 		}
 	}
 	var out bytes.Buffer
-	if err := help([]string{"iteration"}, &out); err != nil || !strings.Contains(out.String(), "attach") {
+	if err := helpFor(Builtins(nil), "iteration", &out); err != nil || !strings.Contains(out.String(), "attach") {
 		t.Fatal(&out, err)
+	}
+}
+
+func TestOfflineHelp(t *testing.T) {
+	t.Setenv("TARIBOY_CONFIG", filepath.Join(t.TempDir(), "missing"))
+	for _, path := range append(Builtins(nil).Paths(), "daemon", "image", "agent") {
+		var out strings.Builder
+		if err := Run(t.Context(), append(strings.Fields(path), "-h"), nil, &out, io.Discard); err != nil || !strings.Contains(out.String(), "Usage: tariboy "+path) || !strings.Contains(out.String(), "Examples:") {
+			t.Errorf("%s: incomplete help: %v", path, err)
+		}
+	}
+}
+func TestUsageMatrix(t *testing.T) {
+	t.Setenv("TARIBOY_CONFIG", filepath.Join(t.TempDir(), "missing"))
+	for _, tc := range []struct{ args, want string }{
+		{"image build .", "--name"},
+		{"image build . basic", "unexpected"},
+		{"image build --source . . -n demo", "unexpected"},
+		{"agent create demo --timeout-seconds no", "expected int"},
+		{"imgae build", "Did you mean"},
+		{"image biuld", "Did you mean"},
+		{"image build . --nmae demo", "Did you mean"},
+		{"daemon start --watch", "--watch"},
+		{"rpc call x {", "expected json"},
+		{"image build . -n a -n b", "duplicate"},
+		{"rollback extra", "unexpected"},
+	} {
+		var out strings.Builder
+		err := Run(t.Context(), append(strings.Fields(tc.args), "--json"), nil, &out, io.Discard)
+		if ExitCode(err) != 2 || !json.Valid([]byte(err.Error())) || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "Usage: tariboy") || out.Len() != 0 {
+			t.Errorf("%s: %v", tc.args, err)
+		}
+	}
+}
+
+func TestRawAndGlobalFlags(t *testing.T) {
+	for _, tc := range []struct {
+		args      []string
+		key, want string
+	}{
+		{[]string{"rpc", "--debug", "call", "--config", "missing", "demo.ping", "--", "{\"value\":\"--json\",\"separator\":\"--\"}"}, "params", `{"value":"--json","separator":"--"}`},
+		{[]string{"image", "--base-dir", "/tmp/demo", "build", "-n", "sample", "--", "--json"}, "source", `"--json"`},
+		{[]string{"image", "build", "--source=.", "-n", "sample", "-t", "a", "--tag", `["b","c"]`}, "tags", `["a","b","c"]`},
+	} {
+		o, err := parse(tc.args)
+		if err != nil || o.machine {
+			t.Fatal(o, err)
+		}
+		c := Builtins(nil)[strings.Join(o.command[:2], " ")].Definition
+		p, err := c.Parse(o.command[2:])
+		raw, _ := json.Marshal(p[tc.key])
+		if err != nil || string(raw) != tc.want {
+			t.Fatal(o, err, string(raw))
+		}
+	}
+}
+
+func TestCompletion(t *testing.T) {
+	var buf strings.Builder
+	if err := completion(Builtins(nil), &buf); err != nil {
+		t.Fatal(err)
+	}
+	script := buf.String() + `
+ COMP_WORDS=(tariboy --json image build --na)
+ COMP_CWORD=4
+ _tariboy
+ printf '%s' "${COMPREPLY[@]}"
+ `
+	if got, err := exec.Command("bash", "-c", script).CombinedOutput(); err != nil || string(got) != "--name" {
+		t.Fatal(string(got), err)
+	}
+}
+
+func TestErrorEnvelope(t *testing.T) {
+	rpc := &rpckit.Error{Code: -32000, Message: "private", Data: json.RawMessage(`{"error":{"code":"image.prompt_not_found","message":"Missing prompt","details":{"path":"./role.md","secret":"private"},"hint":"Create the file"},"request_id":"abc"}`)}
+	for _, machine := range []bool{false, true} {
+		err := execution(options{machine: machine}, rpc)
+		if ExitCode(err) != 1 || json.Valid([]byte(err.Error())) != machine || strings.Contains(err.Error(), "private") || strings.Contains(err.Error(), "Usage:") {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"./role.md", "Missing prompt", "Create the file", "abc", "image.prompt_not_found"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Fatal(err)
+			}
+		}
+	}
+	if ExitCode(nil) != 0 || ExitCode(context.Canceled) != 130 {
+		t.Fatal("exit codes")
+	}
+}
+
+func TestMachineHelp(t *testing.T) {
+	t.Setenv("TARIBOY_CONFIG", filepath.Join(t.TempDir(), "missing"))
+	for _, args := range []string{"--json help", "--json image", "--json help image build", "--json completion bash"} {
+		var out strings.Builder
+		if err := Run(t.Context(), strings.Fields(args), nil, &out, io.Discard); err != nil || !json.Valid([]byte(out.String())) {
+			t.Errorf("%s: %v", args, err)
+		}
 	}
 }

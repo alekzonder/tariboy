@@ -1,0 +1,68 @@
+package cli
+
+import (
+	"strings"
+
+	"github.com/alekzonder/tariboy/next/internal/cli/local"
+	"github.com/alekzonder/tariboy/next/internal/cli/remote"
+	"github.com/alekzonder/tariboy/next/internal/config"
+	ck "github.com/alekzonder/tariboy/next/libs/commandkit"
+)
+
+// Builtins combines the generated wire catalog with client-side commands.
+func Builtins(data []byte) remote.Catalog {
+	commands := remote.Builtins(data)
+	add := func(c ck.Command, err error) {
+		if err != nil {
+			panic(err)
+		}
+		key := strings.ReplaceAll(c.Path, ".", " ")
+		if _, dup := commands[key]; dup {
+			panic("duplicate command " + key)
+		}
+		commands[key] = remote.Binding{Definition: c}
+	}
+	add(local.UpdateCommand, nil)
+	for _, cmd := range []struct{ path, summary, description string }{
+		{"version", "Print the CLI version", "Works without a daemon or configuration."},
+		{"paths", "Show resolved storage and runtime paths", "Use these paths to locate the daemon socket, status file and logs."},
+		{"doctor", "Check local setup", "Check daemon status, credentials and helper executables."},
+		{"daemon.start", "Start the local daemon", "Launch with the selected configuration."},
+		{"daemon.stop", "Stop the local daemon", "Active iterations can continue under their shims."},
+		{"daemon.restart", "Restart the local daemon", "Use the selected configuration when restarting."},
+		{"daemon.status", "Check the local daemon", "Show running state and available process information."},
+		{"config.show", "Show resolved settings", "Include environment and command-line overrides."},
+		{"config.validate", "Check configuration", "Validate settings and configured credential files."},
+		{"rollback", "Activate the previous release", "Restore the previous running or stopped state."},
+		{"completion.bash", "Print Bash completion", "Source the output in Bash to complete built-in commands and flags."},
+	} {
+		add(ck.Define[struct{}](cmd.path, ck.Local(), ck.Summary(cmd.summary), ck.Description(cmd.description), ck.Examples("tariboy "+strings.ReplaceAll(cmd.path, ".", " "))))
+	}
+	type attachParams struct {
+		ID string `json:"id"`
+	}
+	add(ck.Define[attachParams]("iteration.attach", ck.Stream(), ck.Summary("Attach to an iteration terminal"), ck.Description("Press Ctrl+] to detach. Requires a terminal without --json."), ck.Arg("id").Required().Help("Iteration ID"), ck.Examples("tariboy iteration attach 42")))
+	type logParams struct {
+		Follow    bool   `json:"follow"`
+		Tail      int    `json:"tail"`
+		Level     string `json:"level"`
+		Component string `json:"component"`
+		Operation int64  `json:"operation"`
+		Request   string `json:"request"`
+		Since     string `json:"since"`
+	}
+	add(ck.Define[logParams]("daemon.logs", ck.Local(), ck.Summary("Read local daemon logs"), ck.Description("Read retained logs even while the daemon is stopped."), ck.Examples("tariboy daemon logs --tail 20 --follow"),
+		ck.Flag("follow").Help("Continue reading new records"),
+		ck.Flag("tail").Help("Last 1–10000 matching records, 0 for all").Default(0),
+		ck.Flag("level").Help("Minimum severity").Enum("debug", "info", "warn", "error").Default("debug"),
+		ck.Flag("component").Help("Component name"), ck.Flag("operation").Help("Positive operation ID"), ck.Flag("request").Help("Request ID"), ck.Flag("since").Help("RFC3339 timestamp or positive duration such as 30m")))
+	flags := config.Flags()
+	for _, b := range commands {
+		for _, f := range b.Definition.Fields {
+			if flags.Lookup(f.Name) != nil || f.Name == "version" {
+				panic("reserved flag " + f.Name)
+			}
+		}
+	}
+	return commands
+}

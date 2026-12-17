@@ -35,15 +35,15 @@ func (c Command) unknown(name string) error {
 		message += " " + name
 	}
 	for _, candidate := range c.Completions() {
-		if closeName(name, candidate) {
+		if CloseName(name, candidate) {
 			return fmt.Errorf("%s. Did you mean %s?", message, candidate)
 		}
 	}
 	return errors.New(message)
 }
 
-// Accept one typo, including adjacent transposition.
-func closeName(a, b string) bool {
+// CloseName accepts one typo, including adjacent transposition.
+func CloseName(a, b string) bool {
 	if len(a) > len(b) {
 		a, b = b, a
 	}
