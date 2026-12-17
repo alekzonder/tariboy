@@ -11,6 +11,23 @@ import (
 
 // Main is the entry point for a shim executable. Pass os.Args[1:].
 func Main(args []string) error {
+	if len(args) >= 6 && args[0] == TmuxSupervisorMode && args[3] == "--locked" && args[4] == "--" {
+		// A pane can be scheduled after its outer shim has died. Hold a shared
+		// lease before checking the socket, so no recovery can miss a late start.
+		path := filepath.Join(filepath.Dir(filepath.Dir(args[2])), "shim.lock")
+		lease, err := os.OpenFile(path, os.O_RDWR, 0)
+		if err != nil {
+			return err
+		}
+		defer lease.Close()
+		if err := syscall.Flock(int(lease.Fd()), syscall.LOCK_SH|syscall.LOCK_NB); err != nil {
+			return err
+		}
+		if _, err := Dial(os.Getenv(tmuxSupervisorSockEnv)).Status(); err != nil {
+			return err
+		}
+		return runTmuxSupervisor(args[2], args[5:], lease)
+	}
 	if len(args) >= 5 && args[0] == TmuxSupervisorMode && args[3] == "--" {
 		return RunTmuxSupervisor(args[1], args[2], args[4:])
 	}
@@ -32,7 +49,8 @@ func Main(args []string) error {
 	}
 	if *locked {
 		syscall.CloseOnExec(3)
-		defer syscall.Close(3)
+		o.lease = os.NewFile(3, "shim.lock")
+		defer o.lease.Close()
 		if o.TmuxSession != "" {
 			// A shared server retains the first client's environment across agents.
 			// Keep its Unix path short even with a deeply nested runtime directory.

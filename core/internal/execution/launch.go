@@ -6,10 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -109,7 +112,7 @@ func Launch(ctx context.Context, s Spec) error {
 		return err
 	}
 	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_SH|syscall.LOCK_NB); err != nil {
 		return err
 	}
 	argv, env, err := prepare(ctx, s)
@@ -149,11 +152,27 @@ func Active(s Spec) (bool, error) {
 		return false, err
 	}
 	defer f.Close()
-	err = syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB)
+	err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 	if errors.Is(err, syscall.EWOULDBLOCK) {
 		return true, nil
 	}
-	return false, err
+	if err != nil {
+		return false, err
+	}
+	data, err := io.ReadAll(io.LimitReader(f, 32))
+	if err != nil || len(data) == 0 {
+		return false, err
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil || pid <= 1 {
+		return false, errors.New("invalid harness group")
+	}
+	// A dead shim cannot vouch for its group. Never send a real signal to a
+	// recovered PID; even a reused group must block a second launch.
+	if errors.Is(syscall.Kill(-pid, 0), syscall.ESRCH) {
+		return false, nil
+	}
+	return liveGroup(pid)
 }
 
 func Result(s Spec) (shim.IterationResult, error) {
