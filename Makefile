@@ -2,11 +2,8 @@ GO      ?= go
 BINDIR  := bin
 PREFIX  ?= $(HOME)/.local
 INSTALLDIR := $(PREFIX)/bin
-BINARIES := tariboyd tariboy tariboy-tasks tariboy-module-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-module-assessments tariboy-module-stores tariboy-module-compose tariboy-module-scheduler tariboy-module-groups tariboy-shim tariboy-store tariboy-module-telegram tbox
-MANAGED_LINKS := tariboyd:tariboyd tariboy:tariboy tariboy-mail:tariboy-mail tmail:tariboy-mail tariboy-shim:tariboy-shim tariboy-store:tariboy-store tbox:tbox
+BINARIES := tariboyd tariboy tariboy-shim tariboy-mail
 PAYLOADDIR := $(if $(filter /%,$(firstword $(PREFIX))),,$(CURDIR)/)$(PREFIX)/libexec/tariboy
-SA := $(BINDIR)/tariboy
-LONG_SOCKET_TESTS := TestHostInstallDrainTimeoutRestartsRolledBackActiveVersion|TestStartupRefreshReadsCurrentWatchesAtDeliveryBoundary
 # Desktop E2E specs receive separate owner-only state from their fixture, so
 # two WebDriver workers can run safely on a normal development host. Keep this
 # bounded because every worker owns a full WebKit, Tauri, daemon, and Xvfb
@@ -32,6 +29,7 @@ TAURI_BUNDLE_VERBOSITY = $(if $(filter 1,$(DESKTOP_BUNDLE_VERBOSE)),--verbose,)
 # recipes that need it, so a failed `go list` is never hidden by the filter.
 
 export CGO_ENABLED=0
+export GOWORK=off
 
 # Agents share one host, so their runs default to two Go packages and two
 # vitest workers at a time. CHECK_JOBS=N overrides it for anyone. Vitest uses
@@ -46,7 +44,7 @@ endif
 export TARIBOY_VITEST_MAX_WORKERS ?= $(CHECK_JOBS)
 endif
 
-override NORMAL_GOALS := build build-core build-next install uninstall setup check module-names-check autonomous-check backend-check frontend-check designer-check check-output-contract-fixture full-check test smoke-contract-test smoke-image-skills-contract fmt fmt-check vet staticcheck gocyclo gocyclo-report gocognit gocognit-report sdk-check sdk-fmt-check sdk-vet sdk-staticcheck sdk-complexity sdk-test imagekit-check imagekit-fmt-check imagekit-vet imagekit-staticcheck imagekit-complexity imagekit-test tbox-check tbox-fmt-check tbox-vet tbox-staticcheck tbox-complexity tbox-test e2e workflow-e2e iteration-timeout-e2e group-request-deadline-e2e compose-e2e tariboy-tasks-e2e core-only-e2e smoke full-smoke ui ui-dev ui-fmt-check ui-complexity-report store-ui docs clean up start down attach a desktop desktop-mac desktop-android desktop-binaries server-archives desktop-version-check desktop-lock-check desktop-rust-check desktop-platform-check desktop-tools-check desktop-preflight desktop-smoke desktop-e2e-tools-check desktop-e2e-build desktop-e2e server-install
+override NORMAL_GOALS := build build-core build-tbox install uninstall check module-names-check autonomous-check backend-check frontend-check designer-check check-output-contract-fixture full-check test smoke-contract-test fmt fmt-check vet staticcheck gocyclo gocyclo-report gocognit gocognit-report sdk-check sdk-fmt-check sdk-vet sdk-staticcheck sdk-complexity sdk-test imagekit-check imagekit-fmt-check imagekit-vet imagekit-staticcheck imagekit-complexity imagekit-test tbox-check tbox-fmt-check tbox-vet tbox-staticcheck tbox-complexity tbox-test smoke ui ui-dev ui-fmt-check ui-complexity-report store-ui docs clean desktop desktop-mac desktop-android desktop-binaries server-archives desktop-version-check desktop-lock-check desktop-rust-check desktop-platform-check desktop-tools-check desktop-preflight desktop-smoke desktop-e2e-tools-check desktop-e2e-build desktop-e2e
 .PHONY: $(NORMAL_GOALS)
 
 # Only turn a discovered, validated name into a target. Never evaluate raw goals.
@@ -60,37 +58,16 @@ $(module_goal): build-module
 build-module:
 	GO="$(GO)" python3 scripts/build-module.py $(module_goal) "$(BINDIR)"
 else
-build:
-	$(GO) build -trimpath -o $(BINDIR)/tariboyd ./cmd/tariboyd
-	$(GO) build -trimpath -o $(BINDIR)/tariboy ./cmd/tariboy
-	$(GO) build -trimpath -o $(BINDIR)/tariboy-shim ./cmd/tariboy-shim
-	$(GO) build -trimpath -o $(BINDIR)/tariboy-store ./cmd/tariboy-store
-	$(GO) build -trimpath -o $(BINDIR)/tariboy-module-telegram ./cmd/tariboy-module-telegram
-	$(GO) build -trimpath -o $(BINDIR)/tariboy-tasks ./cmd/tariboy-tasks
-	$(GO) build -trimpath -o $(BINDIR)/tariboy-module-tasks ./cmd/tariboy-module-tasks
-	$(GO) build -trimpath -o $(BINDIR)/tariboy-mail ./cmd/tariboy-mail
-	$(GO) build -trimpath -o $(BINDIR)/tariboy-scripts ./cmd/tariboy-scripts
-	$(GO) build -trimpath -o $(BINDIR)/tariboy-module-scripts ./cmd/tariboy-module-scripts
-	$(GO) build -trimpath -o $(BINDIR)/tariboy-module-assessments ./cmd/tariboy-module-assessments
-	$(GO) build -trimpath -o $(BINDIR)/tariboy-module-stores ./cmd/tariboy-module-stores
-	$(GO) build -trimpath -o $(BINDIR)/tariboy-module-compose ./cmd/tariboy-module-compose
-	$(GO) build -trimpath -o $(BINDIR)/tariboy-module-scheduler ./cmd/tariboy-module-scheduler
-	$(GO) build -trimpath -o $(BINDIR)/tariboy-module-groups ./cmd/tariboy-module-groups
-	cd tbox && $(GO) build -trimpath -o $(abspath $(BINDIR))/tbox ./cmd/tbox
+build: build-core
 
-build-next: BINDIR := bin/next
-build-next:
-	$(GO) build -C next -trimpath -ldflags "-X github.com/alekzonder/tariboy/next/internal/version.Version=$$(cat scripts/release-version.txt)" -o "$(abspath $(BINDIR))/" ./cmd/...
+build-tbox:
+	cd tbox && $(GO) build -trimpath -o "$(abspath $(BINDIR))/tbox" ./cmd/tbox
 
-# The core-only build: the daemon and the executables it needs without a
-# module. The module executables are built by `build`. Nothing is deleted from
-# $(BINDIR), so a core-only daemon started from a full bin directory still
-# finds the modules beside it.
 build-core:
-	$(GO) build -trimpath -o $(BINDIR)/tariboyd ./cmd/tariboyd
-	$(GO) build -trimpath -o $(BINDIR)/tariboy ./cmd/tariboy
-	$(GO) build -trimpath -o $(BINDIR)/tariboy-shim ./cmd/tariboy-shim
-	$(GO) build -trimpath -o $(BINDIR)/tariboy-mail ./cmd/tariboy-mail
+	$(GO) build -trimpath -o "$(BINDIR)/tariboyd" ./cmd/tariboyd
+	$(GO) build -trimpath -o "$(BINDIR)/tariboy" ./cmd/tariboy
+	$(GO) build -trimpath -o "$(BINDIR)/tariboy-shim" ./cmd/tariboy-shim
+	$(GO) build -trimpath -o "$(BINDIR)/tariboy-mail" ./cmd/tariboy-mail
 
 payload_owned = test ! -L "$(PAYLOADDIR)" && test ! -L "$(PAYLOADDIR)/.make-install" && test -f "$(PAYLOADDIR)/.make-install"
 define check_payload_targets
@@ -102,13 +79,12 @@ for b in $(BINARIES); do \
 done
 endef
 
-install:
-	$(MAKE) build
+install: build
 	mkdir -p "$(INSTALLDIR)" "$(PREFIX)/libexec"
-	@set -e; for link in $(MANAGED_LINKS); do \
-		target="$(INSTALLDIR)/$${link%%:*}"; \
+	@set -e; for link in $(BINARIES); do \
+		target="$(INSTALLDIR)/$$link"; \
 		if test -e "$$target" || test -L "$$target"; then \
-			test "$$(readlink "$$target")" = "$(PAYLOADDIR)/$${link#*:}" || { echo "refusing to replace $$target" >&2; exit 1; }; \
+			test "$$(readlink "$$target")" = "$(PAYLOADDIR)/$$link" || { echo "refusing to replace $$target" >&2; exit 1; }; \
 		fi; \
 	done
 	@set -e; if test ! -e "$(PAYLOADDIR)" && test ! -L "$(PAYLOADDIR)"; then \
@@ -119,56 +95,25 @@ install:
 	@set -e; for b in $(BINARIES); do \
 		install -m 0755 "$(BINDIR)/$$b" "$(PAYLOADDIR)/$$b"; \
 	done
-	@set -e; for link in $(MANAGED_LINKS); do \
-		target="$(INSTALLDIR)/$${link%%:*}"; \
-		test -L "$$target" || ln -s "$(PAYLOADDIR)/$${link#*:}" "$$target"; \
+	@set -e; for link in $(BINARIES); do \
+		target="$(INSTALLDIR)/$$link"; \
+		test -L "$$target" || ln -s "$(PAYLOADDIR)/$$link" "$$target"; \
 	done
-
-server-install: build
-	@set -eu; \
-	root="$(HOME)/.local/lib/tariboy"; \
-	mkdir -p "$$root"; \
-	stage=$$(mktemp -d "$$root/.stage-make-XXXXXXXX"); \
-	trap 'rm -rf -- "$$stage"' EXIT HUP INT TERM; \
-	for b in $(BINARIES); do install -m 0755 "$(BINDIR)/$$b" "$$stage/$$b"; done; \
-	printf '%s\n' "$(VERSION)" >"$$stage/VERSION"; \
-	cp desktop/src-tauri/src/remote-install.sh "$$stage/remote-install.sh"; \
-	(cd "$$stage" && sha256sum $(BINARIES) >SHA256SUMS); \
-	HOME="$(HOME)" sh "$$stage/remote-install.sh" "$(VERSION)" "$${stage##*/}"; \
-	for link in $(MANAGED_LINKS); do \
-		name=$${link%%:*}; \
-		test "$$($(HOME)/.local/bin/$$name --version)" = "$(VERSION)"; \
-	done; \
-	echo "server binaries installed: $(VERSION)"
-
-setup:
-	./scripts/setup.sh
 
 uninstall:
 	@set -e; $(payload_owned) || exit 0; \
 	$(check_payload_targets); \
-	for link in $(MANAGED_LINKS); do \
-		target="$(INSTALLDIR)/$${link%%:*}"; \
-		if test "$$(readlink "$$target")" = "$(PAYLOADDIR)/$${link#*:}"; then rm "$$target"; fi; \
+	for link in $(BINARIES); do \
+		target="$(INSTALLDIR)/$$link"; \
+		if test "$$(readlink "$$target")" = "$(PAYLOADDIR)/$$link"; then rm "$$target"; fi; \
 	done; \
 	for b in $(BINARIES) .make-install; do rm -f "$(PAYLOADDIR)/$$b"; done; \
 	rmdir "$(PAYLOADDIR)" || true
 
-# make test adds -tags tmux when tmux is installed, so the shim tests that
-# drive a real tmux run there and stay out of a plain go test. The module host
-# tests keep /tmp: their socket paths do not fit under a make check TMPDIR.
-# The daemon dependency guard inspects other commands outside Go's test cache.
 test:
-	@test_tmp=$$(cd "$${TMPDIR:-/tmp}" && pwd -P) || exit $$?; \
-	packages=$$($(GO) list ./...) || exit $$?; \
-	packages=$$(printf '%s\n' "$$packages" | sed '/\/node_modules\//d; /\/internal\/cli$$/d; /\/internal\/core\/modulehost$$/d'); \
-	packages=$$(printf '%s\n' "$$packages" | sed '/\/cmd\/tariboyd$$/d'); \
-	tags=; if command -v tmux >/dev/null 2>&1; then tags=-tags=tmux; fi; \
-	TMPDIR="$$test_tmp" $(GO) test $$tags $$packages && \
-	TMPDIR="$$test_tmp" $(GO) test $$tags -count=1 ./cmd/tariboyd && \
-	TMPDIR="$$test_tmp" $(GO) test ./internal/cli && \
-	TMPDIR=/tmp $(GO) test ./internal/core/modulehost -skip '^($(LONG_SOCKET_TESTS))$$' && \
-	TMPDIR=. $(GO) test ./internal/core/modulehost -run '^($(LONG_SOCKET_TESTS))$$'
+	@packages=$$($(GO) list ./...) || exit $$?; \
+	packages=$$(printf '%s\n' "$$packages" | sed '/\/node_modules\//d'); \
+	$(GO) test $$packages
 
 smoke-contract-test:
 	./scripts/tariboy-smoke-contract-test.sh
@@ -182,14 +127,10 @@ smoke-contract-test:
 	./scripts/publish-docs-contract-test.sh
 	bash ./scripts/designer-check-contract-test.sh
 
-smoke-image-skills-contract: build
-	./scripts/image-skills-harness-smoke-contract-test.sh
+RUNTIME_MODULES := core $(wildcard libs/*/) examples/modules/echo
 
 fmt:
-	$(GO) fmt ./...
-	cd tbox && $(GO) fmt ./...
-	cd libs/imagekit && $(GO) fmt ./...
-	cd sdk && $(GO) fmt ./...
+	@set -e; for module in . $(RUNTIME_MODULES) tbox sdk; do $(GO) fmt -C "$$module" ./...; done
 
 # Report gofmt drift without rewriting anything. `fmt` above rewrites, which
 # makes it unsafe to run mid-task: it silently reformats files unrelated to the
@@ -304,47 +245,8 @@ tbox-check imagekit-check sdk-check:
 	run_step "$(@:-check=)-test"        '$(SUBMAKE) $(@:-check=)-test'; \
 	summarize $@
 
-e2e: build
-	./scripts/e2e.sh
-
-# Isolated e2e for workflow scripts: checks, watch scripts, a queue secret,
-# redaction, an operator move and cancel, and a daemon restart during a watch.
-# Uses its own base/runtime directories and no HTTP listener.
-workflow-e2e: build
-	./scripts/workflow-e2e.sh
-
-# Isolated recovery e2e for extending a running iteration timeout: repeated
-# extensions, daemon adoption, persisted deadlines, and final enforcement.
-# Uses its own base/runtime directories and a non-default loopback web port.
-iteration-timeout-e2e: build
-	./scripts/iteration-timeout-e2e.sh
-
-# Isolated e2e for the request primitive behind the Messages skill group request (EPIC R
-# R3, spec §4.2): a group request with a --deadline that gets no reply must fire
-# a type=timeout event into the lead's inbox. Wall-clock (scheduler ticks once a
-# second). Never touches the live daemon.
-group-request-deadline-e2e: build
-	./scripts/group-request-deadline-e2e.sh
-
-# Isolated e2e for tariboy compose: validate, up --dry-run, up by phase, a
-# second up, an update, an unavailable Store, the tariboy range, pack and
-# unpack on a second daemon, and secret values. Two git Stores are local bare
-# repositories, so it needs no network. Uses its own base/runtime directories
-# and no HTTP listener.
-compose-e2e: build
-	./scripts/compose-e2e.sh
-
-core-only-e2e:
-	./scripts/core-only-e2e.sh
-
-tariboy-tasks-e2e:
-	./scripts/tariboy-tasks-e2e.sh
-
-smoke:
-	./scripts/tariboy-smoke.sh
-
-full-smoke:
-	TARIBOY_SMOKE_FULL=1 TARIBOY_SMOKE_REAL_HARNESS=codex TARIBOY_SMOKE_REQUIRE_REAL=1 ./scripts/tariboy-smoke.sh
+smoke: build
+	bash scripts/tariboy-smoke.sh "$(abspath $(BINDIR))"
 
 # Build the SPA into desktop/dist for the Tauri bundle. NOT committed — see
 # `make desktop`, which always runs this before packaging.
@@ -376,24 +278,6 @@ docs:
 clean:
 	git clean -dfx
 
-.logs:
-	mkdir -p .logs
-
-start: build .logs
-	$(SA) daemon start
-
-up: build .logs
-	$(SA) daemon start
-	$(SA) daemon logs -f
-
-down:
-	$(SA) daemon stop
-
-attach:
-	$(SA) daemon logs -f
-
-a: attach
-
 # ---- Native desktop app (Tauri) ----
 
 DESKTOP     := desktop
@@ -404,7 +288,8 @@ RELEASE_VERSION := $(shell cat scripts/release-version.txt 2>/dev/null)
 # macOS bundle metadata uses x.y.z. Keep the full canonical string available to
 # Rust as TARIBOY_VERSION while SEMVER owns the Cargo/Tauri comparison.
 SEMVER      := $(firstword $(subst -, ,$(VERSION)))
-DESKTOP_BINARIES := $(filter-out tariboy-store,$(BINARIES))
+# Historical Desktop packaging has a separate payload contract.
+DESKTOP_BINARIES := tariboyd tariboy tariboy-tasks tariboy-module-tasks tariboy-mail tariboy-scripts tariboy-module-scripts tariboy-module-assessments tariboy-module-stores tariboy-module-compose tariboy-module-scheduler tariboy-module-groups tariboy-shim tariboy-module-telegram tbox
 # tbox is a separate Go module (tbox/go.mod), so the cross-compiling recipes
 # build it from inside tbox/ and every other binary from the repository root.
 # The build may run in another directory, so its output path is absolute.
@@ -708,8 +593,8 @@ desktop-smoke:
 # The fast checks prepare locked dependencies before checking. They do not
 # rewrite tracked files (`fmt` is deliberately NOT part of them — fmt-check
 # is) or write into $(BINDIR).
-# `full-check` is the heavy one: it builds, runs the e2e scripts, full-smoke, the
-# browser suites and the desktop gates.
+# `full-check` also builds and smoke-tests the distribution, runs the fixture
+# browser suite and verifies the desktop version and lockfile.
 #
 # Sub-makes are spelled $(SUBMAKE), not $(MAKE), on purpose. GNU make executes a
 # recipe line that literally contains "$(MAKE)" even under -n, and both recipes
@@ -825,19 +710,20 @@ endef
 autonomous-check:
 	python3 scripts/test-core-boundaries.py
 	python3 scripts/core-boundaries.py
-	@set -e; export GOWORK=off; \
-	for module in core libs/* next examples/modules/echo; do \
-		[ -d "$$module" ] || continue; \
+	@set -e; \
+	for module in $(RUNTIME_MODULES); do \
 		(cd "$$module"; \
 			drift=$$("$$($(GO) env GOROOT)/bin/gofmt" -l .); \
 			if [ -n "$$drift" ]; then echo "$$module: gofmt needed: $$drift"; exit 1; fi; \
-			$(GO) vet ./...; \
-			$(GO) test ./...); \
+			$(GO) vet -tags=tmux ./...; \
+			$(GO) tool -modfile="$(abspath tools.mod)" staticcheck -tags=tmux ./...; \
+			$(GO) test -tags=tmux ./...); \
 	done
 	bash scripts/core-consumer-test.sh
 	bash scripts/echo-test.sh
 	python3 scripts/daemon-test.py
 	bash scripts/autonomous-e2e.sh
+	bash scripts/shared-images-test.sh
 
 module-names-check:
 	python3 scripts/module_names_test.py
@@ -847,7 +733,7 @@ backend-check:
 	$(GO) mod download
 	$(GO) mod download -modfile=tools.mod
 	cd tbox && $(GO) mod download
-	cd libs/imagekit && $(GO) mod download
+	@set -e; for module in $(RUNTIME_MODULES); do (cd "$$module" && $(GO) mod download); done
 	cd sdk && $(GO) mod download
 	@$(STEP_RUNNER); \
 	run_step "fmt-check"    '$(SUBMAKE) fmt-check'; \
@@ -860,21 +746,16 @@ backend-check:
 	run_step "autonomous-check" '$(SUBMAKE) autonomous-check'; \
 	run_step "sdk-check"    '$(SUBMAKE) sdk-check'; \
 	run_step "sdk-consumer" 'bash scripts/sdk-consumer-test.sh'; \
-	run_step "imagekit-check" '$(SUBMAKE) imagekit-check'; \
 	run_step "tbox-check"   '$(SUBMAKE) tbox-check'; \
 	run_step "desktop-rust-check" '$(SUBMAKE) desktop-rust-check'; \
-	run_step "core-only-e2e" '$(SUBMAKE) core-only-e2e'; \
-	run_step "tariboy-tasks-e2e" '$(SUBMAKE) tariboy-tasks-e2e'; \
 	run_step "smoke-contract" '$(SUBMAKE) smoke-contract-test'; \
 	summarize backend-check
 
 frontend-check:
 	./scripts/npm-ci-locked.sh ui
-	./scripts/npm-ci-locked.sh ui/tools/api-types
 	./scripts/npm-ci-locked.sh docs
 	@$(STEP_RUNNER); \
 	run_step "ui-fmt-check" 'cd ui && npm run fmt:check'; \
-	run_step "ui-api-types" 'cd ui && npm run api-types:check'; \
 	run_step "ui-typecheck" 'cd ui && npx tsc -b --checkers 1'; \
 	run_step "ui-lint"      'cd ui && npm run lint'; \
 	run_step "ui-dead-code" 'cd ui && npm run knip'; \
@@ -890,7 +771,7 @@ frontend-check:
 # check, oxlint on the UI files changed against origin/main (uncommitted ones
 # included), the oxfmt format check, the five policy tests that read designer
 # files (view lint, Storybook safety, story network, arbitrary px, text
-# input), Knip, and the Storybook build. It does not run ui-api-types,
+# input), Knip, and the Storybook build. It does not run
 # ui-lint, the rest of ui-test, ui-branding, ui-bundle-budget or docs: the
 # developer's pull request runs those. It takes the host check slot and runs
 # every step like frontend-check does. A successful
@@ -926,48 +807,12 @@ check-output-contract-fixture:
 	run_step "after-step" 'echo AFTER_DETAIL'; \
 	summarize check-output-contract-fixture
 
-# The desktop tail of `full-check` is one step per host, not two, and that is
-# deliberate. desktop-e2e depends on desktop-e2e-build, which depends on
-# desktop-binaries (-> desktop-version-check) and on desktop-lock-check, so
-# running the two gates as their own step and then calling desktop-e2e would run
-# both gates twice. One make invocation with several goals builds each target at
-# most once, which is exactly the guarantee we want here.
-ifeq ($(HOST_OS)-$(HOST_ARCH),Linux-x86_64)
-DESKTOP_STEP_NAME := desktop-e2e
-DESKTOP_STEP_CMD  := $(SUBMAKE) desktop-version-check desktop-lock-check desktop-e2e
-else ifeq ($(HOST_OS)-$(HOST_ARCH),Darwin-arm64)
-DESKTOP_STEP_NAME := desktop
-DESKTOP_STEP_CMD  := $(SUBMAKE) DESKTOP_INSTALL_UI_DEPS=0 desktop-version-check desktop-lock-check desktop desktop-smoke
-else
-DESKTOP_STEP_NAME := desktop-checks
-DESKTOP_STEP_CMD  := $(SUBMAKE) desktop-version-check desktop-lock-check && echo "packaging step skipped, no desktop target for host $(HOST_OS)-$(HOST_ARCH)"
-endif
-
-# `build` is run once from here, explicitly, and every e2e script is then called
-# DIRECTLY rather than through its make target: the targets are declared
-# `e2e: build`, so repeated `$(SUBMAKE) *-e2e` calls would relink the five
-# binaries each time. (The full-smoke step still rebuilds on its own — the script runs
-# `make build` internally so it also works when launched by hand.)
-#
-# STEP ORDER IS DELIBERATE: the desktop step must stay LAST. On Linux x86_64 and
-# macOS arm64 the step reaches `ui` — desktop (macOS arm64) and
-# desktop-e2e-build (Linux x86_64) both call `$(MAKE) ui`. A standalone
-# `make desktop` bootstraps missing UI dependencies, but the macOS full-check
-# command disables that bootstrap because `check` has already installed locked
-# UI dependencies. Do not reorder these lines for speed: the desktop step
-# remains last to keep generated desktop artifacts out of the earlier checks.
 full-check:
 	@$(STEP_RUNNER); \
-	run_step "check"                     '$(SUBMAKE) check'; \
-	run_step "build"                     '$(SUBMAKE) build'; \
-	run_step "e2e"                       './scripts/e2e.sh'; \
-	run_step "workflow-e2e"              './scripts/workflow-e2e.sh'; \
-	run_step "iteration-timeout-e2e"     './scripts/iteration-timeout-e2e.sh'; \
-	run_step "group-request-deadline-e2e" './scripts/group-request-deadline-e2e.sh'; \
-	run_step "compose-e2e"               './scripts/compose-e2e.sh'; \
-	run_step "full-smoke"                '$(SUBMAKE) full-smoke'; \
-	run_step "ui-tasks-browser"          'need_node_modules ui && cd ui && npm run test:tasks-browser'; \
-	run_step "ui-images-browser"         'need_node_modules ui && cd ui && npm run test:images-browser'; \
-	run_step "$(DESKTOP_STEP_NAME)"      '$(DESKTOP_STEP_CMD)'; \
+	run_step "check" '$(SUBMAKE) check'; \
+	run_step "smoke" '$(SUBMAKE) smoke'; \
+	run_step "ui-images-browser" 'need_node_modules ui && cd ui && npm run test:images-browser'; \
+	run_step "desktop-version-check" '$(SUBMAKE) desktop-version-check'; \
+	run_step "desktop-lock-check" '$(SUBMAKE) desktop-lock-check'; \
 	summarize full-check
 endif

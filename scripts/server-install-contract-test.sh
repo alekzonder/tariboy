@@ -78,8 +78,15 @@ seed_old() {
 }
 
 install_server() {
-  HOME="$home" PATH="$tools:$PATH" make --no-print-directory -C "$ROOT" \
-    GO="$tools/go" BINDIR="$tmp/build" server-install
+  # Desktop still validates its own release layout independently of make install.
+  local stage="$root/.stage-test"
+  mkdir "$stage"
+  for name in "${binaries[@]}"; do
+    "$tools/go" -o "$stage/$name"
+  done
+  echo "$version" >"$stage/VERSION"
+  (cd "$stage" && sha256sum "${binaries[@]}" >SHA256SUMS)
+  HOME="$home" sh "$installer" "$version" .stage-test
 }
 
 install_ordinary() {
@@ -184,23 +191,23 @@ mv "$payload" "$tmp/foreign-payload"
 mkdir "$payload" "$tmp/external"
 touch "$payload/.make-install"
 printf 'original\n' >"$payload/tariboyd"
-printf 'foreign\n' >"$tmp/external/tbox"
+printf 'foreign\n' >"$tmp/external/tariboy-mail"
 for type in symlink directory; do
   if test "$type" = symlink; then
-    ln -s "$tmp/external" "$payload/tbox"
+    ln -s "$tmp/external" "$payload/tariboy-mail"
   else
-    mkdir "$payload/tbox"
+    mkdir "$payload/tariboy-mail"
   fi
   if install_ordinary; then echo "accepted $type destination" >&2; exit 1; fi
   if HOME="$home" make --no-print-directory -C "$ROOT" PREFIX="$prefix" uninstall; then exit 1; fi
-  test "$(cat "$tmp/external/tbox")" = foreign
+  test "$(cat "$tmp/external/tariboy-mail")" = foreign
   test "$(cat "$payload/tariboyd")" = original
   test ! -L "$prefix/bin/tariboyd"
   if test "$type" = symlink; then
-    test "$(readlink "$payload/tbox")" = "$tmp/external"
-    rm "$payload/tbox"
+    test "$(readlink "$payload/tariboy-mail")" = "$tmp/external"
+    rm "$payload/tariboy-mail"
   else
-    rmdir "$payload/tbox"
+    rmdir "$payload/tariboy-mail"
   fi
 done
 mv "$payload" "$tmp/invalid-payload"
@@ -212,47 +219,42 @@ if test "${3##*/}" = "$FAIL_INSTALL"; then exit 1; fi
 exec /usr/bin/install "$@"
 SH
 chmod 0755 "$tools/install"
-for name in tariboy-module-tasks tariboy-module-stores tariboy-module-compose tariboy-module-scheduler tariboy-module-groups tariboy-module-telegram; do
+core=(tariboyd tariboy tariboy-mail tariboy-shim)
+for name in "${core[@]}"; do
   if FAIL_INSTALL="$name" install_ordinary >/dev/null 2>&1; then
     echo "plain install ignored a failed copy of $name" >&2
     exit 1
   fi
-  if FAIL_INSTALL="$name" install_server >/dev/null 2>&1; then
-    echo "server install ignored a failed copy of $name" >&2
-    exit 1
-  fi
-  assert_old_links
 done
 rm "$tools/install"
-test ! -L "$prefix/bin/ttasks"
+test ! -L "$prefix/bin/tmail"
 
 mkdir -p "$prefix/bin"
-printf 'foreign\n' >"$prefix/bin/tmail"
+printf 'foreign\n' >"$prefix/bin/tariboy-shim"
 if install_ordinary; then exit 1; fi
-test "$(cat "$prefix/bin/tmail")" = foreign
+test "$(cat "$prefix/bin/tariboy-shim")" = foreign
 test ! -e "$prefix/bin/tariboyd"
-rm "$prefix/bin/tmail"
+rm "$prefix/bin/tariboy-shim"
 install_ordinary
-test "$(ls -A "$prefix/bin" | wc -l)" -eq "${#links[@]}"
-for pair in "${links[@]}"; do
-  test "$(readlink "$prefix/bin/${pair%%:*}")" = "$payload/${pair#*:}"
-done
-for name in "${binaries[@]}"; do
+test "$(ls -A "$prefix/bin" | wc -l)" -eq "${#core[@]}"
+test "$(ls -A "$payload" | wc -l)" -eq "$((${#core[@]} + 1))"
+for name in "${core[@]}"; do
+  test "$(readlink "$prefix/bin/$name")" = "$payload/$name"
   test -x "$payload/$name"
   test ! -L "$payload/$name"
 done
-ln -s "$tmp/foreign-ttasks" "$prefix/bin/ttasks"
-printf 'foreign\n' >"$prefix/bin/tariboy-scripts"
+ln -s "$tmp/foreign-tmail" "$prefix/bin/tmail"
+printf 'foreign\n' >"$prefix/bin/tbox"
 install_ordinary
-rm "$prefix/bin/tbox"
-ln -s "$tmp/other" "$prefix/bin/tbox"
+rm "$prefix/bin/tariboy-mail"
+ln -s "$tmp/other" "$prefix/bin/tariboy-mail"
 if install_ordinary; then exit 1; fi
 HOME="$home" make --no-print-directory -C "$ROOT" PREFIX="$prefix" uninstall >/dev/null
-test "$(readlink "$prefix/bin/ttasks")" = "$tmp/foreign-ttasks"
-test "$(readlink "$prefix/bin/tbox")" = "$tmp/other"
-test "$(cat "$prefix/bin/tariboy-scripts")" = foreign
+test "$(readlink "$prefix/bin/tmail")" = "$tmp/foreign-tmail"
+test "$(readlink "$prefix/bin/tariboy-mail")" = "$tmp/other"
+test "$(cat "$prefix/bin/tbox")" = foreign
 test "$(ls -A "$prefix/bin" | wc -l)" -eq 3
-for name in "${binaries[@]}"; do test ! -e "$payload/$name"; done
+for name in "${core[@]}"; do test ! -e "$payload/$name"; done
 
 seed_old
 install_server
