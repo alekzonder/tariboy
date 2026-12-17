@@ -3,7 +3,7 @@ module github.com/alekzonder/tariboy/next/tbox
 go 1.26.3
 
 require (
-	github.com/alekzonder/tariboy/next/libs/imagekit v0.0.0-20261217104327-449545966171
+	github.com/alekzonder/tariboy/next/libs/imagekit v0.0.0-20261217151711-25227060bf34
 	golang.org/x/sys v0.44.0
 	golang.org/x/term v0.43.0
 )
