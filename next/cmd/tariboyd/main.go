@@ -11,6 +11,7 @@ import (
 
 	"github.com/alekzonder/tariboy/next/internal/config"
 	"github.com/alekzonder/tariboy/next/internal/daemon"
+	"github.com/alekzonder/tariboy/next/internal/install"
 	"github.com/alekzonder/tariboy/next/internal/version"
 )
 
@@ -24,10 +25,15 @@ func main() {
 		config.Help(os.Stdout)
 		return
 	}
+	var unlock func()
+	if err == nil {
+		unlock, err = install.LockDaemon()
+	}
 	if err == nil {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		err = daemon.Run(ctx, c)
 		stop()
+		unlock()
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "tariboyd:", err)
