@@ -45,6 +45,10 @@ replace {PROJECT} => ..
                 self.check_guard("forbidden dependency " + PROJECT + "/sdk")
                 (self.root / "core" / file).unlink()
 
+    def test_tagged_import(self):
+        self.write("core/tagged_test.go", f'//go:build tmux\n\npackage core\nimport _ "{PROJECT}/sdk"\n')
+        self.check_guard("forbidden dependency " + PROJECT + "/sdk")
+
     def test_transitive(self):
         self.write("libs/rpckit/go.mod", f"module {PROJECT}/libs/rpckit\ngo 1.26.3\n")
         self.write("libs/rpckit/bridge.go", f'package bridge\nimport _ "{PROJECT}/sdk"\n')
