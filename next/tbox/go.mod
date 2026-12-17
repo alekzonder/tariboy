@@ -9,7 +9,7 @@ require (
 )
 
 require (
-	github.com/alekzonder/tariboy/next/libs/diagnostickit v0.0.0
+	github.com/alekzonder/tariboy/next/libs/diagnostickit v0.0.0-20261217102703-7802524e0829
 	golang.org/x/text v0.37.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
