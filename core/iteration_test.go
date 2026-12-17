@@ -1,0 +1,261 @@
+package core_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/alekzonder/tariboy/core"
+	"github.com/alekzonder/tariboy/core/shim"
+	"github.com/alekzonder/tariboy/libs/mailkit"
+)
+
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && (os.Args[1] == "--iteration-dir" || os.Args[1] == shim.TmuxSupervisorMode) {
+		if err := shim.Main(os.Args[1:]); err != nil {
+			panic(err)
+		}
+		return
+	}
+	os.Exit(m.Run())
+}
+
+func iterationOptions(t *testing.T, script string) core.Options {
+	t.Helper()
+	bin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := os.MkdirTemp("/tmp", "iter-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	stub := filepath.Join(dir, "stub")
+	if err := os.WriteFile(stub, []byte("#!/bin/sh\n"+script+"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	base := t.TempDir()
+	return core.Options{BaseDir: base, RuntimeDir: dir, ShimBin: bin, MailBin: "true", Environment: []string{"HOME=" + dir, "SHELL=/bin/sh", "PATH=" + os.Getenv("PATH"), "TARIBOY_STUB_HARNESS=" + stub, "TARIBOY_BASE_DIR=" + base, "TARIBOY_RUNTIME_DIR=" + dir, "TMUX_TMPDIR=" + dir}}
+}
+
+func runtimeForIteration(t *testing.T, o core.Options) *core.Runtime {
+	t.Helper()
+	r, err := core.Open(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := r.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := r.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func launchIteration(t *testing.T, r *core.Runtime, interactive bool, timeout int) core.Iteration {
+	t.Helper()
+	im, err := r.Images.Build(project(t, "hello"), "demo", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "demo", Harness: "stub", Interactive: interactive, TimeoutSeconds: timeout}); err != nil {
+		t.Fatal(err)
+	}
+	it, err := r.Iterations.Start(ctx, "bob")
+	if err != nil || it.Digest != im.Digest {
+		t.Fatal(it, err)
+	}
+	return it
+}
+
+func awaitIteration(t *testing.T, ready func() bool) {
+	t.Helper()
+	for end := time.Now().Add(8 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if ready() {
+			return
+		}
+	}
+	t.Fatal("iteration did not reach expected state")
+}
+
+func TestIterationReattach(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux unavailable")
+	}
+	o := iterationOptions(t, "exec cat")
+	ctx := t.Context()
+	r := runtimeForIteration(t, o)
+	it := launchIteration(t, r, true, 15)
+	pid := 0
+	for n := range 2 {
+		if n == 1 {
+			if err := r.Close(); err != nil {
+				t.Fatal(err)
+			}
+			r = runtimeForIteration(t, o)
+			if _, err := r.Iterations.Start(ctx, "bob"); err == nil {
+				t.Fatal("duplicate launch")
+			}
+		}
+		awaitIteration(t, func() bool {
+			st, err := r.Iterations.Status(ctx, it.ID)
+			if err != nil || st.PID == 0 {
+				return false
+			}
+			if pid != 0 && st.PID != pid {
+				t.Fatal("harness replaced")
+			}
+			pid = st.PID
+			return true
+		})
+		c, err := r.Iterations.Attach(ctx, it.ID, 80, 24)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.SetReadDeadline(time.Now().Add(time.Second))
+		if _, err := c.Read(make([]byte, 1024)); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Iterations.Resize(ctx, it.ID, 90, 25); err != nil {
+			t.Fatal(err)
+		}
+		c.Close()
+	}
+	if err := r.Iterations.Cancel(ctx, it.ID); err != nil {
+		t.Fatal(err)
+	}
+	awaitIteration(t, func() bool {
+		got, err := r.Iterations.Get(ctx, it.ID)
+		return err == nil && got.Status == "canceled"
+	})
+}
+
+func TestIterationDetachedDeadline(t *testing.T) {
+	o := iterationOptions(t, "cat \"$1\"; exec sleep 15")
+	r := runtimeForIteration(t, o)
+	ctx := t.Context()
+	if _, err := r.Events.Replay(ctx, "test"); err != nil {
+		t.Fatal(err)
+	}
+	it := launchIteration(t, r, false, 2)
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	awaitIteration(t, func() bool {
+		_, err := os.Stat(filepath.Join(o.BaseDir, "agents", "bob", "iterations", it.ID, "result.json"))
+		return err == nil
+	})
+	for range 2 {
+		r = runtimeForIteration(t, o)
+		awaitIteration(t, func() bool { got, err := r.Iterations.Get(ctx, it.ID); return err == nil && got.Status != "running" })
+		rows, err := r.Iterations.List(ctx, "bob")
+		if err != nil || len(rows) != 1 || rows[0].ID != it.ID || rows[0].Status != "timeout" {
+			t.Fatal(rows, err)
+		}
+		events, err := r.Events.Replay(ctx, "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, e := range events {
+			if e.Name == "core.iteration.finished" {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Fatal(events)
+		}
+		if logs, err := r.Iterations.Logs(ctx, it.ID, "stdout"); err != nil || len(logs) == 0 {
+			t.Fatal(string(logs), err)
+		}
+		if err := r.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestIterationLost(t *testing.T) {
+	o := iterationOptions(t, "exit 0")
+	o.ShimBin = "true"
+	r := runtimeForIteration(t, o)
+	it := launchIteration(t, r, false, 10)
+	awaitIteration(t, func() bool {
+		got, err := r.Iterations.Get(t.Context(), it.ID)
+		return err == nil && got.Status == "lost" && got.Reason != ""
+	})
+}
+
+func TestIterationCancelAfterExit(t *testing.T) {
+	o := iterationOptions(t, "exit 0")
+	r := runtimeForIteration(t, o)
+	ctx := t.Context()
+	it := launchIteration(t, r, false, 5)
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	awaitIteration(t, func() bool {
+		_, err := os.Stat(filepath.Join(o.BaseDir, "agents", "bob", "iterations", it.ID, "result.json"))
+		return err == nil
+	})
+	r, err := core.Open(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if err := r.Agents.Stop(ctx, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	awaitIteration(t, func() bool { got, err := r.Iterations.Get(ctx, it.ID); return err == nil && got.Status == "completed" })
+}
+
+func TestIterationLaunchFailure(t *testing.T) {
+	var logs bytes.Buffer
+	o := iterationOptions(t, "exit 0")
+	o.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+	o.Prepare = func(context.Context, core.Agent, string) (map[string]string, error) {
+		return nil, errors.New("private credentials")
+	}
+	r := runtimeForIteration(t, o)
+	ctx := t.Context()
+	if _, err := r.Images.Build(project(t, "hello"), "demo", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "demo", Harness: "stub"}); err != nil {
+		t.Fatal(err)
+	}
+	mail, err := r.Mail.Send(ctx, core.Operator, mailkit.SendParams{To: []string{"agent:bob"}, Text: "input"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Agents.Start(ctx, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	awaitIteration(t, func() bool {
+		rows, err := r.Iterations.List(ctx, "bob")
+		return err == nil && len(rows) == 1 && rows[0].Status == "failed" && len(rows[0].Letters) == 1 && rows[0].Letters[0] == mail[0].ID
+	})
+	if _, err := r.Mail.Read(ctx, "agent:bob", mail[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(logs.String(), "private credentials") {
+		t.Fatal("host hook error exposed")
+	}
+}

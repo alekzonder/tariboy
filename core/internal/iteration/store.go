@@ -1,0 +1,84 @@
+// Package iteration owns the launch record and iteration history.
+package iteration
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"time"
+)
+
+type Iteration struct {
+	ID        string    `json:"id"`
+	Agent     string    `json:"agent"`
+	Digest    string    `json:"digest"`
+	Trigger   string    `json:"trigger"`
+	Letters   []int64   `json:"letters,omitempty"`
+	StartedAt time.Time `json:"started_at"`
+	EndedAt   time.Time `json:"ended_at,omitzero"`
+	Status    string    `json:"status"`
+	Reason    string    `json:"reason,omitempty"`
+	ExitCode  int       `json:"exit_code"`
+}
+
+type Store struct{ db *sql.DB }
+
+func Open(db *sql.DB) (*Store, error) {
+	_, err := db.Exec(`
+ CREATE TABLE IF NOT EXISTS iterations(id TEXT PRIMARY KEY, agent TEXT NOT NULL, running BOOLEAN NOT NULL, data BLOB NOT NULL);
+ CREATE UNIQUE INDEX IF NOT EXISTS one_iteration ON iterations(agent) WHERE running;
+ CREATE INDEX IF NOT EXISTS history ON iterations(agent);`)
+	return &Store{db}, err
+}
+
+func Insert(ctx context.Context, tx *sql.Tx, it Iteration) error {
+	data, err := json.Marshal(it)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO iterations(id,agent,running,data) VALUES(?,?,TRUE,?)", it.ID, it.Agent, data)
+	return err
+}
+
+// Only the first terminal transition can commit a completion event.
+func Update(ctx context.Context, tx *sql.Tx, it *Iteration) error {
+	data, err := json.Marshal(it)
+	if err != nil {
+		return err
+	}
+	return tx.QueryRowContext(ctx, "UPDATE iterations SET running=?,data=? WHERE id=? AND running RETURNING id", it.Status == "running", data, it.ID).Scan(&it.ID)
+}
+
+func scan(row interface{ Scan(...any) error }) (Iteration, error) {
+	var it Iteration
+	var data []byte
+	if err := row.Scan(&data); err != nil {
+		return it, err
+	}
+	err := json.Unmarshal(data, &it)
+	return it, err
+}
+
+func (s *Store) Get(ctx context.Context, id string) (Iteration, error) {
+	return scan(s.db.QueryRowContext(ctx, "SELECT data FROM iterations WHERE id=?", id))
+}
+func (s *Store) Latest(ctx context.Context, name string) (Iteration, error) {
+	return scan(s.db.QueryRowContext(ctx, "SELECT data FROM iterations WHERE agent=? ORDER BY rowid DESC LIMIT 1", name))
+}
+
+func (s *Store) List(ctx context.Context, name string) ([]Iteration, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT data FROM iterations WHERE agent=? ORDER BY rowid DESC", name)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list := []Iteration{}
+	for rows.Next() {
+		it, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, it)
+	}
+	return list, rows.Err()
+}
