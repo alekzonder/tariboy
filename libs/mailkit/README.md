@@ -69,9 +69,18 @@ return cli.Run(ctx, client, os.Args[1:], os.Stdin, os.Stdout, os.Stderr, os.Gete
 | core.mail.list | ListParams | []Letter |
 | core.mail.read | ReadParams | Letter |
 
-List returns up to 100 letters in increasing ID order, including read and
-closed letters. Set After to the last ID for the next page. Sent selects
+List returns a prefix of up to 100 letters and 768 KiB of compact JSON in
+increasing ID order, including read and closed letters. Continue with After
+(`--after`) set to the last ID until an empty page arrives. Sent selects
 outgoing letters. Thread selects both directions visible to the caller.
+
+Use a 1 MiB or larger RPC frame with enough space for the envelope. Bound
+incoming requests at the host. Send checks the complete JSON array across
+all recipients against 767 KiB, reserving 1 KiB for status changes and
+deadline notices. Reply checks the resulting letter including its inherited
+subject against the 768 KiB page budget. Roll back the host transaction on
+`ErrTooLarge` and reduce the text or recipient count before retrying.
+Expire is an internal batch operation. Publish its notices individually.
 
 ```sh
 tmail send --to agent:b --text 'Ready?' --deadline 2030-01-01T10:00:00Z
