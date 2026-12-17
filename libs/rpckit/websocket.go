@@ -99,6 +99,9 @@ func (p *Peer) write() {
 	for {
 		select {
 		case b := <-p.send:
+			if !authorized(p.ctx) {
+				return
+			}
 			ctx, cancel := context.WithTimeout(p.ctx, 5*time.Second)
 			err := p.conn.Write(ctx, websocket.MessageText, b)
 			cancel()
