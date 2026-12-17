@@ -3,6 +3,7 @@ package mailkit
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 )
@@ -69,6 +70,23 @@ func scan(row interface{ Scan(...any) error }) (Letter, error) {
 	return l, nil
 }
 
+const maxResultBytes = 768 << 10
+
+var ErrTooLarge = errors.New("mail result exceeds size limit")
+
+// Count the opening bracket once and a comma or closing bracket per letter.
+func addSize(used int, l Letter) (int, error) {
+	encoded, err := json.Marshal(l)
+	if err != nil {
+		return 0, err
+	}
+	used += len(encoded) + 1
+	if used > maxResultBytes {
+		return 0, ErrTooLarge
+	}
+	return used, nil
+}
+
 func insert(ctx context.Context, tx *sql.Tx, l Letter, key string) (Letter, error) {
 	var due any
 	if l.Deadline != nil {
@@ -92,16 +110,26 @@ func (s *Store) Read(ctx context.Context, tx *sql.Tx, as string, id int64) (Lett
 	})
 }
 
-func collect(rows *sql.Rows, err error) ([]Letter, error) {
+func collect(rows *sql.Rows, err error, page bool) ([]Letter, error) {
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []Letter{}
+	used := 1
 	for rows.Next() {
 		l, err := scan(rows)
 		if err != nil {
 			return nil, err
+		}
+		if page {
+			used, err = addSize(used, l)
+			if errors.Is(err, ErrTooLarge) && len(out) > 0 {
+				break
+			}
+			if err != nil {
+				return nil, err
+			}
 		}
 		out = append(out, l)
 	}
@@ -121,6 +149,7 @@ func (s *Store) List(ctx context.Context, tx *sql.Tx, as string, p ListParams) (
 		args = []any{p.Thread, as, as}
 	}
 	return within(ctx, s.db, tx, func(tx *sql.Tx) ([]Letter, error) {
-		return collect(tx.QueryContext(ctx, "SELECT "+columns+" FROM mail_letters WHERE "+filter+" AND id>? ORDER BY id LIMIT 100", append(args, p.After)...))
+		rows, err := tx.QueryContext(ctx, "SELECT "+columns+" FROM mail_letters WHERE "+filter+" AND id>? ORDER BY id LIMIT 100", append(args, p.After)...)
+		return collect(rows, err, true)
 	})
 }

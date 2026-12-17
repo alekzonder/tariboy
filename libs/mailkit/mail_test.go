@@ -2,7 +2,9 @@ package mailkit
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -152,5 +154,71 @@ func TestPartialRetry(t *testing.T) {
 	l, err := s.List(ctx, nil, "agent:b", ListParams{})
 	if err != nil || len(l) != 1 || l[0].Duplicate {
 		t.Fatal(l, err)
+	}
+}
+
+func TestPageBudget(t *testing.T) {
+	s := setup(t)
+	ctx := t.Context()
+	at := time.Now().UTC()
+	var ids []int64
+	for range 20 {
+		l, err := s.Send(ctx, nil, "agent:a", SendParams{To: []string{"agent:b"}, Deadline: &at, Text: strings.Repeat("x", 60<<10)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, l[0].ID)
+	}
+	var p ListParams
+	for {
+		page, err := s.List(ctx, nil, "agent:b", p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(page) == 0 {
+			break
+		}
+		b, err := json.Marshal(page)
+		if err != nil || len(b) > 768<<10 {
+			t.Fatalf("page %d bytes: %v", len(b), err)
+		}
+		for _, l := range page {
+			if len(ids) == 0 || ids[0] != l.ID {
+				t.Fatalf("unexpected id %d", l.ID)
+			}
+			ids = ids[1:]
+			p.After = l.ID
+		}
+	}
+	if len(ids) != 0 {
+		t.Fatal("missing", ids)
+	}
+	if notices, err := s.Expire(ctx, nil, at); err != nil || len(notices) != 20 {
+		t.Fatal(len(notices), err)
+	}
+}
+
+func TestWriteBudget(t *testing.T) {
+	s := setup(t)
+	ctx := t.Context()
+	p := SendParams{To: []string{"agent:b", "agent:c"}, Text: strings.Repeat("<", 70<<10)}
+	if _, err := s.Send(ctx, nil, "agent:a", p); !errors.Is(err, ErrTooLarge) {
+		t.Fatal("expected oversize error", err)
+	}
+	if l, err := s.List(ctx, nil, "agent:b", ListParams{}); err != nil || len(l) != 0 {
+		t.Fatal(len(l), err)
+	}
+	p.To = p.To[:1]
+	l, err := s.Send(ctx, nil, "agent:a", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply := ReplyParams{ID: l[0].ID, Text: strings.Repeat("x", 768<<10)}
+	if _, err := s.Reply(ctx, nil, "agent:b", reply); !errors.Is(err, ErrTooLarge) {
+		t.Fatal("expected oversize error", err)
+	}
+	reply.Text = "ok"
+	if _, err := s.Reply(ctx, nil, "agent:b", reply); err != nil {
+		t.Fatal(err)
 	}
 }

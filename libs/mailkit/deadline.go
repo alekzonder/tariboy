@@ -10,9 +10,11 @@ import (
 // Expire claims a batch of due requests and delivers the notices in the same transaction.
 func (s *Store) Expire(ctx context.Context, tx *sql.Tx, now time.Time) ([]Letter, error) {
 	return within(ctx, s.db, tx, func(tx *sql.Tx) ([]Letter, error) {
-		due, err := collect(tx.QueryContext(ctx, `UPDATE mail_letters SET status='expired'
+		rows, err := tx.QueryContext(ctx, `UPDATE mail_letters SET status='expired'
  WHERE id IN (SELECT id FROM mail_letters WHERE status='pending' AND deadline<=? ORDER BY deadline,id LIMIT 100)
- RETURNING `+columns, now.UnixNano()))
+ RETURNING `+columns, now.UnixNano())
+		// Every claimed request must receive a notice, even across a page boundary.
+		due, err := collect(rows, err, false)
 		if err != nil {
 			return nil, err
 		}
