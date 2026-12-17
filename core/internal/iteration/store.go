@@ -6,6 +6,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"time"
+
+	"github.com/alekzonder/tariboy/core/internal/storage"
 )
 
 type Iteration struct {
@@ -81,4 +83,13 @@ func (s *Store) List(ctx context.Context, name string) ([]Iteration, error) {
 		list = append(list, it)
 	}
 	return list, rows.Err()
+}
+
+func (s *Store) ListPage(ctx context.Context, name, after string) ([]Iteration, error) {
+	if after == "" {
+		return storage.JSONPage[Iteration](s.db.QueryContext(ctx, "SELECT data FROM iterations WHERE agent=? ORDER BY rowid DESC", name))
+	}
+	return storage.JSONPage[Iteration](s.db.QueryContext(ctx, `SELECT data FROM iterations
+ WHERE agent=? AND rowid < (SELECT rowid FROM iterations WHERE agent=? AND id=?)
+ ORDER BY rowid DESC`, name, name, after))
 }

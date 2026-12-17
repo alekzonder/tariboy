@@ -222,3 +222,8 @@ func (s *Agents) setRunning(ctx context.Context, name string, running bool) erro
 	}
 	return nil
 }
+
+// ListPage returns agents in name order. Continue after the last returned name.
+func (s *Agents) ListPage(ctx context.Context, after string) ([]Agent, error) {
+	return s.store.ListPage(ctx, after)
+}

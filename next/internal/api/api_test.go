@@ -164,4 +164,60 @@ func TestOperator(t *testing.T) {
 		t.Fatal("accepted missing grant")
 	}
 	call("module.install", map[string]any{"path": dir, "approved": m.Permissions}, nil)
+
+	checkPurge(t, r, a, client)
+	checkPages(t, a, call)
+}
+
+func checkPurge(t *testing.T, r *core.Runtime, a *API, client mailkit.Client) {
+	ctx := t.Context()
+
+	letters, err := client.Send(ctx, mailkit.SendParams{To: []string{"module:sample"}, Text: "question"})
+	if err != nil || len(letters) != 1 || letters[0].Status != "pending" {
+		t.Fatal(letters, err)
+	}
+	changes, stop := r.Events.Subscribe()
+	defer stop()
+	if err := a.Registry.Call(ctx, "core.module.uninstall", map[string]any{"name": "sample", "purge": true}, nil); err != nil {
+		t.Fatal(err)
+	}
+	sent, err := client.List(ctx, mailkit.ListParams{Thread: letters[0].Thread})
+	if err != nil || len(sent) != 1 || sent[0].Status != "closed" || !strings.HasPrefix(sent[0].To, "retired:") {
+		t.Fatal(sent, err)
+	}
+	for len(changes) > 0 {
+		e := <-changes
+		for _, cmd := range a.Commands {
+			if cmd.Method == "core.mail.list" && slices.Contains(cmd.Watch, e.Name) {
+				return
+			}
+		}
+	}
+	t.Fatal("mail watch missed purge")
+}
+
+func checkPages(t *testing.T, a *API, call func(string, any, any)) {
+	oversized := core.AgentConfig{Name: "giant", Image: "demo", Harness: "stub", Prompt: strings.Repeat("x", rpckit.MaxMessageSize-1024)}
+	if err := a.Registry.Call(t.Context(), "core.agent.create", oversized, nil); err == nil || !strings.Contains(err.Error(), "too large") {
+		t.Fatal("oversized agent", err)
+	}
+
+	for _, name := range []string{"carol", "dana"} {
+		call("agent.create", core.AgentConfig{Name: name, Image: "demo", Harness: "stub", Prompt: strings.Repeat("x", 550000)}, nil)
+	}
+	var page []core.Agent
+	call("agent.list", nil, &page)
+	if len(page) != 2 || page[1].Name != "carol" {
+		t.Fatal(len(page))
+	}
+	call("agent.list", map[string]string{"after": page[1].Name}, &page)
+	if len(page) != 1 || page[0].Name != "dana" {
+		t.Fatal(len(page))
+	}
+	call("agent.list", map[string]string{"after": "dana"}, &page)
+	if len(page) != 0 {
+		t.Fatal("expected end of list")
+	}
+
+	call("iteration.list", map[string]string{"name": "bob", "after": "missing"}, nil)
 }

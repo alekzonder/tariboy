@@ -25,3 +25,16 @@ Mail methods always use the local operator identity.
 Invalid parameters produce -32602. Application failures use -32000 and
 expose only safe messages. A missing provider or denied service returns
 -32003. Never retry writes automatically after losing a response.
+
+## List cursors
+
+`core.agent.list` and `core.iteration.list` return JSON arrays of up to
+100 records and 1,044,480 encoded bytes. Agent configurations must fit in
+a single page. Start without `after`. Pass the last agent's `name` or the
+last iteration's `id` as `after` until the array is empty. For example,
+`{"name":"bob","after":"..."}` reads older iterations for bob. Agent names
+sort in ascending order. Iterations run newest first. Module callers can
+also page through public agent metadata with `after`.
+
+A watch refreshes its requested page. Mail watches include module purges
+because purging a mailbox closes pending requests and retires its address.
