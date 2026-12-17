@@ -38,3 +38,5 @@ also page through public agent metadata with `after`.
 
 A watch refreshes its requested page. Mail watches include module purges
 because purging a mailbox closes pending requests and retires its address.
+They also refresh on iteration starts because claiming queued letters
+marks them read in the sender’s mailbox.

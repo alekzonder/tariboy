@@ -16,7 +16,8 @@ Manual starts work on a created agent. Enabling the agent also permits
 wake on mail and an optional interval. A launch records the iteration
 and claims up to ten queued letters in one transaction. If launch fails,
 those letters remain readable and linked. Start another iteration explicitly
-to retry. Log reads return up to the last 512 KiB.
+to retry. Log reads return up to the last 512 KiB. If JSON escaping would
+exceed the RPC response budget, the daemon returns a shorter tail.
 
 The [shim](/architecture/shim) owns execution. Cancellation is a durable
 request. Stopping an agent disables automatic work and requests cancellation.

@@ -43,7 +43,7 @@ func (m *Mail) register(reg *rpckit.Registry, as string) error {
 
 func (r *Runtime) serveTools(name, id, token string) error {
 	var reg rpckit.Registry
-	if err := r.Mail.forIteration(id).register(&reg, "agent:"+name); err != nil {
+	if err := r.Mail.forIteration(name, id).register(&reg, "agent:"+name); err != nil {
 		return err
 	}
 	if err := rpckit.Register(&reg, "core.tool.list", func(ctx context.Context, _ struct{}) ([]string, error) {

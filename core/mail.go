@@ -3,11 +3,13 @@ package core
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/alekzonder/tariboy/core/internal/agent"
 	"github.com/alekzonder/tariboy/core/internal/mail"
+	"github.com/alekzonder/tariboy/core/internal/service"
 	"github.com/alekzonder/tariboy/libs/mailkit"
 )
 
@@ -16,13 +18,27 @@ const Operator = mail.Operator
 // Mail is the trusted host API. Remote handlers must supply the authenticated
 // sender themselves. A module or agent never chooses its own identity.
 type Mail struct {
-	r     *Runtime
-	store *mailkit.Store
+	r         *Runtime
+	store     *mailkit.Store
+	agentName string
 }
 
-func (m Mail) forIteration(id string) *Mail {
+func (m Mail) forIteration(name, id string) *Mail {
+	m.agentName = name
 	m.store = m.store.WithIteration(id)
 	return &m
+}
+
+// Check the live grant in the same transaction as the mailbox operation.
+func (m *Mail) checkCaller(ctx context.Context, tx *sql.Tx, as string) error {
+	if m.agentName == "" {
+		return mail.Check(ctx, tx, as)
+	}
+	a, err := agent.Get(ctx, tx, m.agentName)
+	if err != nil || !slices.Contains(a.Capabilities, "mail") {
+		return service.Denied()
+	}
+	return nil
 }
 
 func (m *Mail) deliver(ctx context.Context, write func(*sql.Tx) ([]mailkit.Letter, error)) ([]mailkit.Letter, error) {
@@ -73,7 +89,7 @@ func (m *Mail) deliver(ctx context.Context, write func(*sql.Tx) ([]mailkit.Lette
 
 func (m *Mail) Send(ctx context.Context, from string, p mailkit.SendParams) ([]mailkit.Letter, error) {
 	return m.deliver(ctx, func(tx *sql.Tx) ([]mailkit.Letter, error) {
-		if err := mail.Check(ctx, tx, from); err != nil {
+		if err := m.checkCaller(ctx, tx, from); err != nil {
 			return nil, err
 		}
 		for _, to := range p.To {
@@ -86,7 +102,7 @@ func (m *Mail) Send(ctx context.Context, from string, p mailkit.SendParams) ([]m
 }
 func (m *Mail) Reply(ctx context.Context, as string, p mailkit.ReplyParams) (mailkit.Letter, error) {
 	out, err := m.deliver(ctx, func(tx *sql.Tx) ([]mailkit.Letter, error) {
-		if err := mail.Check(ctx, tx, as); err != nil {
+		if err := m.checkCaller(ctx, tx, as); err != nil {
 			return nil, err
 		}
 		reply, err := m.store.Reply(ctx, tx, as, p)
@@ -98,13 +114,25 @@ func (m *Mail) Reply(ctx context.Context, as string, p mailkit.ReplyParams) (mai
 	return out[0], nil
 }
 func (m *Mail) List(ctx context.Context, as string, p mailkit.ListParams) ([]mailkit.Letter, error) {
-	return m.store.List(ctx, nil, as, p)
+	if m.agentName == "" {
+		return m.store.List(ctx, nil, as, p)
+	}
+	var letters []mailkit.Letter
+	err := m.r.store.Update(ctx, func(tx *sql.Tx) error {
+		if err := m.checkCaller(ctx, tx, as); err != nil {
+			return err
+		}
+		var err error
+		letters, err = m.store.List(ctx, tx, as, p)
+		return err
+	})
+	return letters, err
 }
 func (m *Mail) Read(ctx context.Context, as string, id int64) (mailkit.Letter, error) {
 	var l mailkit.Letter
 	var e Event
 	err := m.r.store.Update(ctx, func(tx *sql.Tx) error {
-		if err := mail.Check(ctx, tx, as); err != nil {
+		if err := m.checkCaller(ctx, tx, as); err != nil {
 			return err
 		}
 		var err error

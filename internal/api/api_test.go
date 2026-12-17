@@ -155,6 +155,8 @@ func TestOperator(t *testing.T) {
 	if err != nil || len(letters) != 1 || letters[0].From != core.Operator {
 		t.Fatal(letters, err)
 	}
+	it := checkClaim(t, r, a, client)
+	checkLogs(t, a, base, it)
 	dir = t.TempDir()
 	write("module.json", `{"name":"sample","version":"1","protocol":1,"binary":"program","permissions":{"methods":["core.agent.list"]}}`)
 	write("program", "#!/bin/sh\nexit 1\n")
@@ -167,6 +169,42 @@ func TestOperator(t *testing.T) {
 
 	checkPurge(t, r, a, client)
 	checkPages(t, a, call)
+}
+
+func checkClaim(t *testing.T, r *core.Runtime, a *API, client mailkit.Client) core.Iteration {
+	ctx := t.Context()
+	changes, stop := r.Events.Subscribe()
+	defer stop()
+	// The empty PATH fails preparation after the transaction claims the letter.
+	it, err := r.Iterations.Start(ctx, "bob")
+	if err == nil || len(it.Letters) != 1 {
+		t.Fatal(it, err)
+	}
+	sent, err := client.List(ctx, mailkit.ListParams{Sent: true})
+	if err != nil || len(sent) != 1 || !sent[0].Read {
+		t.Fatal(sent, err)
+	}
+	checkMailWatch(t, a, changes)
+	return it
+}
+
+func checkLogs(t *testing.T, a *API, base string, it core.Iteration) {
+	ctx := t.Context()
+	dir := filepath.Join(base, "agents", it.Agent, "iterations", it.ID, "logs")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, ch := range []string{"a", "\x00"} {
+		data := strings.Repeat(ch, 512<<10-4) + "tail"
+		if err := os.WriteFile(filepath.Join(dir, "harness.stdout.log"), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		err := a.Registry.Call(ctx, "core.iteration.logs", iterationID{it.ID}, &got)
+		if err != nil || !strings.HasSuffix(got, "tail") || (ch == "a" && got != data) {
+			t.Errorf("log tail length %d, err %v", len(got), err)
+		}
+	}
 }
 
 func checkPurge(t *testing.T, r *core.Runtime, a *API, client mailkit.Client) {
@@ -185,15 +223,20 @@ func checkPurge(t *testing.T, r *core.Runtime, a *API, client mailkit.Client) {
 	if err != nil || len(sent) != 1 || sent[0].Status != "closed" || !strings.HasPrefix(sent[0].To, "retired:") {
 		t.Fatal(sent, err)
 	}
+	checkMailWatch(t, a, changes)
+}
+
+func checkMailWatch(t *testing.T, a *API, changes <-chan core.Event) {
+	t.Helper()
 	for len(changes) > 0 {
 		e := <-changes
 		for _, cmd := range a.Commands {
-			if cmd.Method == "core.mail.list" && slices.Contains(cmd.Watch, e.Name) {
+			if cmd.Method == "core.mail.list" && slices.ContainsFunc(cmd.Watch, func(prefix string) bool { return strings.HasPrefix(e.Name, prefix) }) {
 				return
 			}
 		}
 	}
-	t.Fatal("mail watch missed purge")
+	t.Error("mail watch missed change")
 }
 
 func checkPages(t *testing.T, a *API, call func(string, any, any)) {
