@@ -71,7 +71,8 @@ func validate(c AgentConfig) error {
 }
 
 func (s *Agents) configure(ctx context.Context, c AgentConfig, create bool) (Agent, error) {
-	if err := normalize(&c); err != nil {
+	c.SetDefaults()
+	if err := validate(c); err != nil {
 		return Agent{}, err
 	}
 	s.r.mu.Lock()
@@ -270,17 +271,4 @@ func (s *Agents) ResetSession(ctx context.Context, name string) error {
 
 func requiresReset(a Agent, c AgentConfig) bool {
 	return (a.ResetRequired || a.SessionID != "") && (c.Harness != a.Harness || c.SessionPolicy != "persistent" || c.CWD != a.CWD)
-}
-
-func normalize(c *AgentConfig) error {
-	if c.ExecutionMode == "" {
-		c.ExecutionMode = "exec"
-		if c.Interactive {
-			c.ExecutionMode = "tmux"
-		}
-	}
-	if c.SessionPolicy == "" {
-		c.SessionPolicy = "fresh"
-	}
-	return validate(*c)
 }

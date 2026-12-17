@@ -208,3 +208,57 @@ for line in sys.stdin:
 		t.Fatal(h, err)
 	}
 }
+
+func TestIterationCancelDuringHandshake(t *testing.T) {
+	ctx := t.Context()
+	o := iterationOptions(t, "exit 1")
+	bin := t.TempDir()
+	const script = `#!/usr/bin/env python3
+import json,sys,time,os
+for line in sys.stdin:
+ m=json.loads(line)
+ def reply(**data): print(json.dumps(dict(id=m["id"],result=data)),flush=True)
+ if m["method"]=="initialize":
+  open("opening","w").close()
+  while not os.path.exists("release"): time.sleep(.01)
+  reply(protocolVersion=1,agentCapabilities=dict(loadSession=True))
+ elif m["method"]=="session/new": reply(sessionId="new")
+ elif m["method"]=="session/prompt":
+  open("sent","w").close()
+  reply(stopReason="end_turn")
+`
+	if err := os.WriteFile(filepath.Join(bin, "opencode"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	o.Environment = append(o.Environment, "PATH="+bin+":/bin:/usr/bin")
+	cwd := t.TempDir()
+	r := runtimeForIteration(t, o)
+	if _, err := r.Images.Build(project(t, "role"), "demo", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "demo", Harness: "opencode", ExecutionMode: "session", SessionPolicy: "persistent", TimeoutSeconds: 6, CWD: cwd}); err != nil {
+		t.Fatal(err)
+	}
+	it, err := r.Iterations.Start(ctx, "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	awaitIteration(t, func() bool { _, err := os.Stat(filepath.Join(cwd, "opening")); return err == nil })
+	if err := r.Agents.Stop(ctx, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	awaitIteration(t, func() bool { it, err = r.Iterations.Get(ctx, it.ID); return err == nil && it.Status != "running" })
+	if err := os.WriteFile(filepath.Join(cwd, "release"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if it.Status != "canceled" || it.Delivery != "unsent" {
+		t.Fatal(it)
+	}
+	if _, err := os.Stat(filepath.Join(cwd, "sent")); !os.IsNotExist(err) {
+		t.Fatal("prompt sent after stop")
+	}
+	a, err := r.Agents.Get(ctx, "bob")
+	if err != nil || a.ResetRequired || a.SessionID != "" {
+		t.Fatal(a, err)
+	}
+}
