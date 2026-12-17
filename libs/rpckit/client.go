@@ -11,11 +11,13 @@ import (
 	"sync/atomic"
 )
 
+func refuseRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
 // UnixClient routes HTTP and WebSocket requests exclusively to socket.
 func UnixClient(socket string) *http.Client {
 	return &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", socket)
-	}}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	}}, CheckRedirect: refuseRedirect}
 }
 
 type HTTPClient struct {
@@ -56,7 +58,10 @@ func (c *HTTPClient) post(ctx context.Context, method string, params, result any
 	if client == nil {
 		client = http.DefaultClient
 	}
-	resp, err := client.Do(req)
+	// A 307 or 308 could replay a completed write.
+	local := *client
+	local.CheckRedirect = refuseRedirect
+	resp, err := local.Do(req)
 	if err != nil {
 		return err
 	}
