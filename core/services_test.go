@@ -110,6 +110,9 @@ func TestModuleAccess(t *testing.T) {
 	if err := reg.Call(t.Context(), "core.agent.list", nil, nil); err != nil {
 		t.Fatal(err)
 	}
+	if err := reg.Call(t.Context(), "core.agent.list", map[string]string{"after": "test"}, nil); err != nil {
+		t.Fatal(err)
+	}
 	if err := reg.Call(t.Context(), "core.event.publish", map[string]string{"name": "core.agent.created"}, nil); err == nil {
 		t.Fatal("forged event")
 	}

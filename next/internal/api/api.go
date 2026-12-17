@@ -103,7 +103,7 @@ func publicError(method string, err error) error {
 	default:
 		// Only pass through fixed domain messages. File and provider errors can contain private details.
 		switch err.Error() {
-		case "agent already exists", "agent name already used", "agent has an active iteration",
+		case "agent configuration too large", "agent already exists", "agent name already used", "agent has an active iteration",
 			"invalid agent name, image or harness", "unknown harness", "invalid interval or timeout",
 			"expected an absolute working directory", "iteration already finished", "unknown log stream",
 			"module already installed", "module permissions require exact approval", "module conflicts with CLI command",

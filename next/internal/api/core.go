@@ -28,7 +28,9 @@ func agents(a *API, r *core.Runtime) error {
 		bind(a, "core.agent.assign", "Pin an agent to an image", "name ref", "", func(ctx context.Context, p assignment) (core.Agent, error) {
 			return r.Agents.Assign(ctx, p.Name, p.Ref)
 		}),
-		bind(a, "core.agent.list", "List agents", "", events, func(ctx context.Context, _ struct{}) ([]core.Agent, error) { return r.Agents.List(ctx) }),
+		bind(a, "core.agent.list", "List agents", "", events, func(ctx context.Context, p core.AgentListParams) ([]core.Agent, error) {
+			return r.Agents.ListPage(ctx, p.After)
+		}),
 		bind(a, "core.agent.get", "Show agent settings", "name", events, func(ctx context.Context, p named) (core.Agent, error) { return r.Agents.Get(ctx, p.Name) }),
 		bind(a, "core.agent.start", "Enable automatic iterations", "name", "", func(ctx context.Context, p named) (struct{}, error) { return struct{}{}, r.Agents.Start(ctx, p.Name) }),
 		bind(a, "core.agent.stop", "Stop automatic and active iterations", "name", "", func(ctx context.Context, p named) (struct{}, error) { return struct{}{}, r.Agents.Stop(ctx, p.Name) }),
@@ -36,6 +38,10 @@ func agents(a *API, r *core.Runtime) error {
 	)
 }
 
+type history struct {
+	Name  string `json:"name"`
+	After string `json:"after,omitempty"`
+}
 type iterationID struct {
 	ID string `json:"id"`
 }
@@ -53,7 +59,9 @@ func iterations(a *API, r *core.Runtime) error {
 	const events = "core.iteration."
 	return errors.Join(
 		bind(a, "core.iteration.start", "Run one iteration", "name", "", func(ctx context.Context, p named) (core.Iteration, error) { return r.Iterations.Start(ctx, p.Name) }),
-		bind(a, "core.iteration.list", "List iterations for an agent", "name", events, func(ctx context.Context, p named) ([]core.Iteration, error) { return r.Iterations.List(ctx, p.Name) }),
+		bind(a, "core.iteration.list", "List iterations for an agent", "name", events, func(ctx context.Context, p history) ([]core.Iteration, error) {
+			return r.Iterations.ListPage(ctx, p.Name, p.After)
+		}),
 		bind(a, "core.iteration.get", "Show an iteration", "id", events, func(ctx context.Context, p iterationID) (core.Iteration, error) { return r.Iterations.Get(ctx, p.ID) }),
 		bind(a, "core.iteration.cancel", "Cancel a running iteration", "id", "", func(ctx context.Context, p iterationID) (struct{}, error) {
 			return struct{}{}, r.Iterations.Cancel(ctx, p.ID)
@@ -108,7 +116,7 @@ func mail(a *API, r *core.Runtime) error {
 		bind(a, "core.mail.reply", "Answer a pending request", "id text", "", func(ctx context.Context, p mailkit.ReplyParams) (mailkit.Letter, error) {
 			return r.Mail.Reply(ctx, core.Operator, p)
 		}),
-		bind(a, "core.mail.list", "List incoming, sent or threaded letters", "", "core.mail.", func(ctx context.Context, p mailkit.ListParams) ([]mailkit.Letter, error) {
+		bind(a, "core.mail.list", "List incoming, sent or threaded letters", "", "core.mail. core.module.purged", func(ctx context.Context, p mailkit.ListParams) ([]mailkit.Letter, error) {
 			return r.Mail.List(ctx, core.Operator, p)
 		}),
 		bind(a, "core.mail.read", "Read a letter and mark it read", "id", "", func(ctx context.Context, p mailkit.ReadParams) (mailkit.Letter, error) {

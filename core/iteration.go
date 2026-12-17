@@ -197,3 +197,8 @@ func (s *Iterations) change(ctx context.Context, kind string, it *Iteration, wri
 	}
 	return err
 }
+
+// ListPage returns iterations newest first. Continue after the last returned ID.
+func (s *Iterations) ListPage(ctx context.Context, name, after string) ([]Iteration, error) {
+	return s.store.ListPage(ctx, name, after)
+}

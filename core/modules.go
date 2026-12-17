@@ -91,6 +91,10 @@ func (r *Runtime) moduleRegistry(p *module.Session) *rpckit.Registry {
 	return &reg
 }
 
+type AgentListParams struct {
+	After string `json:"after,omitempty"`
+}
+
 type publicAgent struct {
 	Name    string `json:"name"`
 	Running bool   `json:"running"`
@@ -110,8 +114,8 @@ func (r *Runtime) moduleMethods(m moduleproto.Manifest) (*rpckit.Registry, error
 	var reg rpckit.Registry
 	err := errors.Join(
 		r.Mail.register(&reg, "module:"+m.Name),
-		rpckit.Register(&reg, "core.agent.list", func(ctx context.Context, _ struct{}) ([]publicAgent, error) {
-			agents, err := r.Agents.List(ctx)
+		rpckit.Register(&reg, "core.agent.list", func(ctx context.Context, in AgentListParams) ([]publicAgent, error) {
+			agents, err := r.Agents.ListPage(ctx, in.After)
 			if err != nil {
 				return nil, err
 			}

@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+
+	"github.com/alekzonder/tariboy/core/internal/storage"
 )
 
 type Config struct {
@@ -42,8 +44,21 @@ func Open(db *sql.DB) (*Store, error) {
 	return &Store{db: db}, err
 }
 
-func Insert(ctx context.Context, tx *sql.Tx, a Agent) error {
+func encode(a Agent) ([]byte, error) {
 	data, err := json.Marshal(a)
+	// Reserve both array brackets and the extra byte when running changes to false.
+	limit := storage.PageBytes - 2
+	if a.Running {
+		limit--
+	}
+	if len(data) > limit {
+		return nil, errors.New("agent configuration too large")
+	}
+	return data, err
+}
+
+func Insert(ctx context.Context, tx *sql.Tx, a Agent) error {
+	data, err := encode(a)
 	if err != nil {
 		return err
 	}
@@ -60,7 +75,7 @@ func Insert(ctx context.Context, tx *sql.Tx, a Agent) error {
 }
 
 func Save(ctx context.Context, tx *sql.Tx, a Agent) error {
-	data, err := json.Marshal(a)
+	data, err := encode(a)
 	if err != nil {
 		return err
 	}
@@ -146,4 +161,8 @@ func Pending(ctx context.Context, tx *sql.Tx, name string) ([]int64, error) {
 func Consume(ctx context.Context, tx *sql.Tx, name string, through int64) error {
 	_, err := tx.ExecContext(ctx, "DELETE FROM agent_inbox WHERE agent=? AND letter<=?", name, through)
 	return err
+}
+
+func (s *Store) ListPage(ctx context.Context, after string) ([]Agent, error) {
+	return storage.JSONPage[Agent](s.db.QueryContext(ctx, "SELECT config FROM agents WHERE name>? AND config IS NOT NULL ORDER BY name", after))
 }
