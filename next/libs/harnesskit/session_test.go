@@ -627,3 +627,56 @@ func TestReadHistory(t *testing.T) {
 		}
 	}
 }
+
+func TestCodexIterationErrors(t *testing.T) {
+	const model = "gpt-6.2-terra"
+	const message = "The 'gpt-6.2-terra' model is not supported when using Codex with a ChatGPT account."
+	const code = "model_not_found"
+	known := object{"codexErrorInfo": "modelNotFound", "message": message}
+	notify := func(thread, turn string, retry bool) object {
+		return object{"threadId": thread, "turnId": turn, "willRetry": retry, "error": known}
+	}
+	for _, tc := range []struct {
+		name                          string
+		notification, failure         object
+		status, wantCode, wantMessage string
+	}{
+		{"missing", nil, nil, "failed", "", ""},
+		{"unknown", nil, object{"message": message}, "failed", "", ""},
+		{"unsafe", nil, object{"codexErrorInfo": "modelNotFound", "message": message + "\nhttps://secret"}, "failed", code, ""},
+		{"final", notify("a", "b", false), nil, "failed", code, message},
+		{"other thread", notify("x", "b", false), nil, "failed", "", ""},
+		{"other turn", notify("a", "x", false), nil, "failed", "", ""},
+		{"retry", notify("a", "b", true), nil, "failed", "", ""},
+		{"retried successfully", notify("a", "b", true), nil, "completed", "", ""},
+		{"wrong model", nil, object{"codexErrorInfo": "modelNotFound", "message": strings.Replace(message, model, "gpt-5", 1)}, "failed", code, ""},
+		{"success", notify("a", "b", false), nil, "completed", "", ""},
+		{"cancel", notify("a", "b", false), known, "interrupted", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := Session{id: "a", turn: "b", iteration: true, events: make(chan Event, 1)}
+			if err := s.confirmCodex(Config{Model: model}, nil, object{"thread": object{"id": "a"}, "model": model}); err != nil {
+				t.Fatal(err)
+			}
+			if tc.notification != nil {
+				s.codexUpdate(frame{Method: "error", Params: tc.notification})
+				if st := s.Snapshot(); st.ErrorCode != "" || st.ErrorMessage != "" {
+					t.Fatal(st)
+				}
+			}
+			s.codexUpdate(frame{Method: "turn/completed", Params: object{"threadId": "a", "turn": object{"id": "b", "error": tc.failure, "status": tc.status}}})
+			if st := s.Snapshot(); st.ErrorCode != tc.wantCode || st.ErrorMessage != tc.wantMessage || st.Outcome != tc.status {
+				t.Fatal(st)
+			}
+		})
+	}
+}
+
+func TestCodexErrorModel(t *testing.T) {
+	for _, model := range []string{"https://example.com", "gpt-6\nsecret", "sk-123", strings.Repeat("x", 1024), "gpt-6.2-terra"} {
+		got := CodexErrorModel("The '" + model + "' model is not supported when using Codex with a ChatGPT account.")
+		if model == "gpt-6.2-terra" && got != model || model != "gpt-6.2-terra" && got != "" {
+			t.Errorf("%q yielded %q", model, got)
+		}
+	}
+}

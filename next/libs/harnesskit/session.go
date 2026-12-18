@@ -35,6 +35,8 @@ type Session struct {
 	caps                                 Capabilities
 	codex, loading, starting, cancelling bool
 	cwd, id, turn, turnID, outcome       string
+	configuredModel                      string
+	errorCode, errorMessage              string
 	permissions                          map[string]approval
 	replay                               []Event
 }
@@ -60,12 +62,14 @@ func (s *Session) ID() string           { return s.id }
 func (s *Session) Events() <-chan Event { return s.events }
 
 type Snapshot struct {
-	Accepted    bool
-	Outcome     string
-	Seq         uint64
-	RequestID   string
-	TurnID      string // Native Codex turn, retained through completion.
-	Permissions []Event
+	Accepted     bool
+	Outcome      string
+	ErrorCode    string `json:"error_code,omitempty"`
+	ErrorMessage string `json:"error_message,omitempty"`
+	Seq          uint64
+	RequestID    string
+	TurnID       string // Native Codex turn, retained through completion.
+	Permissions  []Event
 }
 
 func (s *Session) Snapshot() Snapshot {
@@ -78,6 +82,9 @@ func (s *Session) snapshotLocked() Snapshot {
 	state := Snapshot{Accepted: s.accepted, Seq: s.seq, RequestID: s.turn, TurnID: s.turnID}
 	if s.turn == "" {
 		state.Outcome = s.outcome
+		if s.outcome == "failed" {
+			state.ErrorCode, state.ErrorMessage = s.errorCode, s.errorMessage
+		}
 	}
 	for _, p := range s.permissions {
 		e := p.event
@@ -170,6 +177,7 @@ func (s *Session) send(expected, text string) error {
 		s.accepted = false
 		s.turnID = ""
 		s.outcome = ""
+		s.errorCode, s.errorMessage = "", ""
 	}
 	input := []object{{"type": "text", "text": text}}
 	if !s.codex && turn == "" {

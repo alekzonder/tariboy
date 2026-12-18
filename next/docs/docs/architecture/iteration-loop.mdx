@@ -89,6 +89,13 @@ Iterations.SendKeys. SendKeys adds no Enter. Successful terminal input confirms 
 only. Exec has no interactive input. On uncertain delivery, inspect the iteration and history before
 deciding what to do. Agent sessions stay outside the thread list.
 
+For failed Codex session turns, check `iteration get ID` and the private
+`core` and `shim` logs. A model rejection can include `error_code`
+(`model_not_found`) and an optional `error_message` when the response matches
+the known ChatGPT account message for the configured model. These details
+survive restart and stay out of iteration lists and daemon events. Older
+records and unrecognized failures keep their original reason.
+
 ## Recovery and history
 
 Check `iteration get ID` for delivery and `agent get NAME` for

@@ -1,6 +1,9 @@
 package core_test
 
 import (
+	"bytes"
+	"encoding/json"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -283,5 +286,81 @@ func iterationSteerAfterRestart(t *testing.T) {
 	})
 	if err := r.Iterations.Send(ctx, it.ID, "late"); err == nil {
 		t.Fatal("late input")
+	}
+}
+
+func TestCodexIterationFailure(t *testing.T) {
+	const message = "The 'gpt-6.2-terra' model is not supported when using Codex with a ChatGPT account."
+	ctx := t.Context()
+	o := iterationOptions(t, "exit 1")
+	var daemon bytes.Buffer
+	o.Logger = slog.New(slog.NewTextHandler(&daemon, nil))
+	bin, _ := filepath.Abs("internal/testdata")
+	o.Environment = append(o.Environment, "PATH="+bin+":/bin:/usr/bin")
+	r := runtimeForIteration(t, o)
+	if _, err := r.Images.Build(project(t, "role"), "demo", nil); err != nil {
+		t.Fatal(err)
+	}
+	cfg := core.AgentConfig{Name: "bob", Image: "demo", Harness: "codex", Model: "gpt-6.2-terra", ExecutionMode: "session", TimeoutSeconds: 6}
+	if _, err := r.Agents.Create(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Events.Replay(ctx, "test"); err != nil {
+		t.Fatal(err)
+	}
+	started, err := r.Iterations.Start(ctx, "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	awaitIteration(t, func() bool {
+		_, err := os.Stat(filepath.Join(o.BaseDir, "agents", "bob", "iterations", started.ID, "result.json"))
+		return err == nil
+	})
+	for range 2 {
+		r = runtimeForIteration(t, o)
+		it, err := r.Iterations.Get(ctx, started.ID)
+		if err != nil || it.Status != "failed" || it.Reason != "failed" || it.ExitCode != -1 || it.Delivery != "accepted" || it.ErrorCode != "model_not_found" || it.ErrorMessage != message {
+			t.Fatal(it, err)
+		}
+		for _, stream := range []string{"shim", "core"} {
+			data, err := r.Iterations.Logs(ctx, it.ID, stream)
+			if err != nil || !strings.Contains(string(data), "model_not_found  "+message) || strings.Contains(string(data), "private details") {
+				t.Fatal(string(data), err)
+			}
+		}
+		list, err := r.Iterations.List(ctx, "bob")
+		if err != nil || len(list) != 1 {
+			t.Fatal(list, err)
+		}
+		page, err := r.Iterations.ListPage(ctx, "bob", "")
+		if err != nil || len(page) != 1 {
+			t.Fatal(page, err)
+		}
+		events, err := r.Events.Replay(ctx, "test")
+		if err != nil || len(events) == 0 {
+			t.Fatal(events, err)
+		}
+		if err := r.Close(); err != nil {
+			t.Fatal(err)
+		}
+		public, err := json.Marshal([]any{list, page, events, daemon.String()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, private := range []string{"error_code", "error_message", "model_not_found", message, "private details"} {
+			if strings.Contains(string(public), private) {
+				t.Fatal(string(public))
+			}
+		}
+	}
+}
+
+func TestCodexIterationLegacyRecord(t *testing.T) {
+	var it core.Iteration
+	if err := json.Unmarshal([]byte(`{"id":"old","status":"failed","reason":"failed","harness":"codex","execution_mode":"session"}`), &it); err != nil || it.Status != "failed" || it.ErrorCode != "" || it.ErrorMessage != "" {
+		t.Fatal(it, err)
 	}
 }

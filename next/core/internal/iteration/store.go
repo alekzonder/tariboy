@@ -27,6 +27,8 @@ type Iteration struct {
 	EndedAt       time.Time `json:"ended_at,omitzero"`
 	Status        string    `json:"status"`
 	Reason        string    `json:"reason,omitempty"`
+	ErrorCode     string    `json:"error_code,omitempty"`
+	ErrorMessage  string    `json:"error_message,omitempty"`
 	ExitCode      int       `json:"exit_code"`
 }
 
@@ -94,14 +96,21 @@ func (s *Store) List(ctx context.Context, name string) ([]Iteration, error) {
 		}
 		list = append(list, it)
 	}
-	return list, rows.Err()
+	return summaries(list, rows.Err())
+}
+
+func summaries(list []Iteration, err error) ([]Iteration, error) {
+	for i := range list {
+		list[i].ErrorCode, list[i].ErrorMessage = "", ""
+	}
+	return list, err
 }
 
 func (s *Store) ListPage(ctx context.Context, name, after string) ([]Iteration, error) {
 	if after == "" {
-		return storage.JSONPage[Iteration](s.db.QueryContext(ctx, "SELECT data FROM iterations WHERE agent=? ORDER BY rowid DESC", name))
+		return summaries(storage.JSONPage[Iteration](s.db.QueryContext(ctx, "SELECT data FROM iterations WHERE agent=? ORDER BY rowid DESC", name)))
 	}
-	return storage.JSONPage[Iteration](s.db.QueryContext(ctx, `SELECT data FROM iterations
+	return summaries(storage.JSONPage[Iteration](s.db.QueryContext(ctx, `SELECT data FROM iterations
  WHERE agent=? AND rowid < (SELECT rowid FROM iterations WHERE agent=? AND id=?)
- ORDER BY rowid DESC`, name, name, after))
+ ORDER BY rowid DESC`, name, name, after)))
 }

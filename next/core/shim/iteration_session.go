@@ -21,6 +21,11 @@ func runIterationSession(ctx context.Context, c SessionConfig) error {
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		res.ExitCode, res.TerminationReason = -1, "hard_timeout"
 	}
+	if res.TerminationReason == "failed" && res.ErrorCode != "" {
+		logShim(c.Dir, "%s", Diagnostic(res.ErrorCode, res.ErrorMessage))
+	} else {
+		res.ErrorCode, res.ErrorMessage = "", ""
+	}
 	res.EndedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	logShim(c.Dir, "delivery %s exit %d %s", res.Delivery, res.ExitCode, res.TerminationReason)
 	return writeResult(c.Dir, &res)
@@ -122,6 +127,7 @@ func waitIterationTurn(h harnesskit.Harness, dir string, res *IterationResult) e
 		res.Delivery = "accepted"
 	}
 	res.TerminationReason = st.Outcome
+	res.ErrorCode, res.ErrorMessage = st.ErrorCode, st.ErrorMessage
 	switch res.TerminationReason {
 	case "completed", "end_turn", "max_tokens", "max_turn_requests", "refusal":
 		res.ExitCode = 0

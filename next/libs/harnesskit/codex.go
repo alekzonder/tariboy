@@ -2,6 +2,7 @@ package harnesskit
 
 import (
 	"context"
+	"regexp"
 	"strings"
 )
 
@@ -73,6 +74,7 @@ func (s *Session) confirmCodex(c Config, p, r object) error {
 	}
 	s.mu.Lock()
 	s.id = id
+	s.configuredModel = c.Model
 	s.mu.Unlock()
 	if c.Proxy != nil {
 		if str(r, "modelProvider") != "tariboy" && str(thread, "modelProvider") != "tariboy" {
@@ -110,6 +112,30 @@ func (s *Session) confirmCodex(c Config, p, r object) error {
 	return nil
 }
 
+var codexModelError = regexp.MustCompile(`^The '(gpt-[0-9]+([.][0-9]+)?(-[a-z0-9]+)*)' model is not supported when using Codex with a ChatGPT account[.]$`)
+
+// CodexErrorModel returns the model only for a safe, recognized diagnostic.
+func CodexErrorModel(message string) string {
+	if len(message) <= 1024 {
+		if match := codexModelError.FindStringSubmatch(message); match != nil && len(match[1]) <= 128 {
+			return match[1]
+		}
+	}
+	return ""
+}
+
+func (s *Session) codexFailure(e object) {
+	s.errorCode, s.errorMessage = "", ""
+	if !s.iteration || str(e, "codexErrorInfo") != "modelNotFound" {
+		return
+	}
+	s.errorCode = "model_not_found"
+	message := str(e, "message")
+	if s.configuredModel != "" && CodexErrorModel(message) == s.configuredModel {
+		s.errorMessage = message
+	}
+}
+
 func (s *Session) codexUpdate(f frame) {
 	p := f.Params
 	if str(p, "threadId") != s.id || s.turn == "" {
@@ -124,6 +150,11 @@ func (s *Session) codexUpdate(f frame) {
 		case "completed", "interrupted":
 			s.finish("done", status)
 		default:
+			if status != "failed" || s.cancelling {
+				s.codexFailure(nil)
+			} else if failure := child(t, "error"); failure != nil {
+				s.codexFailure(failure)
+			}
 			s.finish("error", "failed")
 		}
 		return
@@ -132,6 +163,12 @@ func (s *Session) codexUpdate(f frame) {
 		return
 	}
 	switch f.Method {
+	case "error":
+		if p["willRetry"] == false {
+			s.codexFailure(child(p, "error"))
+		} else {
+			s.codexFailure(nil)
+		}
 	case "item/agentMessage/delta":
 		s.emit(Event{Kind: "delta", Text: str(p, "delta"), ItemID: str(p, "itemId")})
 	case "turn/plan/updated":
