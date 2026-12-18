@@ -42,6 +42,11 @@ func (b Binding) Run(ctx context.Context, c config.Config, p map[string]any, opt
 		method = p["method"].(string)
 		opt.Watch = opt.Watch || b.Definition.Path == "rpc.watch"
 		params = p["params"]
+	case "harness.inspect":
+		if p["cwd"] == nil {
+			p["cwd"] = "."
+		}
+		fallthrough
 	case "thread.create", "thread.list", "thread.update":
 		if cwd, ok := p["cwd"].(string); ok && cwd != "" {
 			p["cwd"], err = filepath.Abs(cwd)

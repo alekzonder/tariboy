@@ -2,6 +2,8 @@
 import json
 from pathlib import Path
 import queue
+import select
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -12,11 +14,21 @@ def exercise(tmp):
     cli = tmp / "tariboy"
     env = dict(HOME=str(tmp), PATH=f"{tmp}:/usr/bin:/bin", TARIBOY_SHELL_ENV="1",
                TARIBOY_BASE_DIR=str(tmp / "base"), TARIBOY_RUNTIME_DIR=str(tmp / "run"))
+    (tmp / "tmux").symlink_to(shutil.which("tmux"))
     (tmp / "opencode").symlink_to(Path("core/internal/testdata/opencode").resolve())
 
     def call(*args):
         return json.loads(subprocess.check_output([cli, "--json", *args], cwd=tmp, env=env, timeout=10))
 
+    def reject(*args):
+        result = subprocess.run([cli, "--json", *args], cwd=tmp, env=env, capture_output=True, timeout=10)
+        assert result.returncode and b"private" not in result.stderr, result
+        return result.stderr
+
+    stub = tmp / "stub"
+    stub.write_text("#!/bin/sh\nstty -echo\necho ready\nwhile IFS= read -r line; do printf 'got [%s]\\n' \"$line\"; done\n")
+    stub.chmod(0o700)
+    env["TARIBOY_STUB_HARNESS"] = str(stub)
     clients = []
 
     def stop_clients():
@@ -59,6 +71,13 @@ def exercise(tmp):
     try:
         assert len(call("harness", "list")) == 3
         assert call("harness", "inspect", "opencode")["Installed"]
+        inspected = call("harness", "inspect", "opencode", "--mode", "tmux",
+                         "--model", "custom/alias", "--refresh", "--cwd", ".")
+        assert inspected["Mode"] == "tmux" and inspected["Model"] == "custom/alias"
+        for args, flag in [(("harness", "inspect"), "--refresh"),
+                           (("iteration", "send-keys"), "--items"),
+                           (("iteration", "screen"), "tmux")]:
+            assert flag in subprocess.check_output([cli, *args, "--help"], cwd=tmp, env=env, text=True)
         tid = call("thread", "create", "--harness", "opencode", "--cwd", ".")["id"]
         assert call("thread", "list", "--cwd", ".")[0]["id"] == tid
         assert call("thread", "update", tid, "--title", "test")["cwd"] == str(tmp)
@@ -135,6 +154,7 @@ def exercise(tmp):
             time.sleep(.05)
         call("daemon", "restart")
         assert call("iteration", "status", iid)["running"]
+        assert b"tmux" in reject("iteration", "screen", iid)
         call("iteration", "send", iid, "private message")
         for _ in range(100):
             if call("iteration", "get", iid)["status"] == "completed":
@@ -146,6 +166,40 @@ def exercise(tmp):
         call("agent", "session", "reset", "alice")
         assert "session_id" not in call("agent", "get", "alice")
         assert call("thread", "list") == []
+        assert b"finished" in reject("iteration", "screen", iid)
+        call("agent", "create", "terminal", "--image", "demo", "--harness", "stub",
+             "--cwd", str(tmp), "--execution-mode", "tmux", "--timeout-seconds", "20")
+        iid = call("iteration", "start", "terminal")["id"]
+        try:
+            def screen(expected):
+                for _ in range(100):
+                    snap = subprocess.run([cli, "--json", "iteration", "screen", iid], cwd=tmp,
+                                          env=env, capture_output=True, timeout=10)
+                    data = json.loads(snap.stdout) if not snap.returncode else ""
+                    if expected in data:
+                        return
+                    time.sleep(.05)
+                raise AssertionError(data)
+
+            screen("ready")
+            for _ in range(2):
+                client = subprocess.Popen([cli, "iteration", "attach", iid], cwd=tmp, env=env,
+                                          stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+                clients.append(client)
+                assert select.select([client.stdout], [], [], 5)[0] and client.stdout.read(1)
+            call("iteration", "resize", iid, "120", "40")
+            clients[-1].communicate(b"\x1d", timeout=5)
+            assert clients[-1].returncode == 0
+            call("iteration", "resize", iid, "100", "30")
+            assert b"Invalid" in reject("iteration", "send-keys", iid, "--items",
+                                        '[{"text":"private"},{"key":"NotAKey"}]')
+            call("iteration", "send-keys", iid, "--items", '[{"text":"Enter"}]')
+            call("iteration", "send-keys", iid, "--items", '[{"text":" ✓ "},{"key":"Enter"}]')
+            screen("got [Enter ✓ ]")
+            call("iteration", "send", iid, " private message ")
+            screen("got [ private message ]")
+        finally:
+            call("iteration", "cancel", iid)
         assert "private message" not in (tmp / "base/logs/daemon.log").read_text()
     finally:
         stop_clients()

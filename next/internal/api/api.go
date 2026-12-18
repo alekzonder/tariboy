@@ -63,7 +63,7 @@ func NewWithLogger(r *core.Runtime, identity Identity, proxy *aiproxy.Proxy, log
 		})
 	}
 	err := errors.Join(
-		threads(a, r), agents(a, r), iterations(a, r), images(a, r), mail(a, r), modules(a, r), operations(a, r, manager),
+		threads(a, r, proxy != nil), agents(a, r), iterations(a, r), images(a, r), mail(a, r), modules(a, r), operations(a, r, manager),
 		rpckit.Register(a.Registry, "daemon.status", func(context.Context, struct{}) (Identity, error) { return identity, nil }),
 		rpckit.Register(a.Registry, "daemon.discover", func(ctx context.Context, _ struct{}) (Catalog, error) { return a.discover(ctx, r) }),
 		proxyCommands(a, proxy),
@@ -83,8 +83,17 @@ func bind[P, R any](a *API, method, summary, args, watch string, fn func(context
 	cmd.Definition = &c
 	a.Commands = append(a.Commands, cmd)
 	validate := func(data json.RawMessage) error {
-		if _, err := c.ValidateParams(data); err != nil {
+		params, err := c.ValidateParams(data)
+		if err != nil {
 			return &rpckit.Error{Code: -32602, Message: err.Error()}
+		}
+		if method == "core.iteration.send-keys" {
+			// Reject ambiguous items before decoding empty strings into KeyItem zero values.
+			for _, item := range params["items"].([]map[string]json.RawMessage) {
+				if len(item) != 1 || item["text"] == nil && item["key"] == nil {
+					return &rpckit.Error{Code: -32602, Message: "items require exactly one text or key"}
+				}
+			}
 		}
 		return nil
 	}
@@ -125,11 +134,30 @@ func diagnosticData(findings []diagnostickit.Diagnostic, id string) json.RawMess
 	}
 }
 
+func iterationDiagnostic(method string, err error) *diagnostickit.Diagnostic {
+	switch {
+	case method == "core.iteration.send-keys" && err.Error() == harnesskit.ErrInvalid.Error():
+		return diagnostickit.New("iteration.invalid_keys", "Invalid terminal text or key name").WithHint("Use one text or key per item and a supported key such as Enter.")
+	case (method == "core.iteration.screen" || method == "core.iteration.send-keys" || method == "core.iteration.resize") && errors.Is(err, harnesskit.ErrUnsupported):
+		return diagnostickit.New("iteration.no_terminal", "This command requires a running tmux iteration")
+	case errors.Is(err, harnesskit.ErrSessionLost), errors.Is(err, harnesskit.ErrBusy), errors.Is(err, harnesskit.ErrClosed):
+		return diagnostickit.New("iteration.unavailable", "Iteration session unavailable or busy").WithHint("Check iteration get and iteration history before retrying.")
+	case method == "core.iteration.resize" && err.Error() == harnesskit.ErrClosed.Error():
+		return diagnostickit.New("iteration.detached", "Resize requires an attached terminal")
+	case method == "core.iteration.resize" && err.Error() == harnesskit.ErrInvalid.Error():
+		return diagnostickit.New("iteration.dimensions", "Terminal rows and columns must be between 1 and 65535")
+	}
+	return nil
+}
+
 func fallback(method string, err error) diagnostickit.Diagnostic {
+	if strings.HasPrefix(method, "core.iteration.") {
+		if d := iterationDiagnostic(method, err); d != nil {
+			return *d
+		}
+	}
 	message := ""
 	switch {
-	case strings.HasPrefix(method, "core.iteration.") && (errors.Is(err, harnesskit.ErrSessionLost) || errors.Is(err, harnesskit.ErrBusy) || errors.Is(err, harnesskit.ErrClosed)):
-		return *diagnostickit.New("iteration.unavailable", "Iteration session unavailable or busy").WithHint("Check iteration get and iteration history before retrying.")
 	case errors.Is(err, harnesskit.ErrSessionLost):
 		return *diagnostickit.New("thread.lost", "Native session unavailable").WithHint("Create a new thread explicitly.")
 	case errors.Is(err, harnesskit.ErrBusy):
@@ -172,9 +200,19 @@ func fallback(method string, err error) diagnostickit.Diagnostic {
 		}
 	}
 	if message == "" {
-		return *diagnostickit.New("internal_error", "Unable to complete "+method).WithHint("Check tariboy daemon logs for the request ID.")
+		return unavailable(method)
 	}
 	return *diagnostickit.New("request_failed", message)
+}
+
+func unavailable(method string) diagnostickit.Diagnostic {
+	if method == "core.iteration.screen" || method == "core.iteration.resize" {
+		return *diagnostickit.New("iteration.terminal_unavailable", "Terminal unavailable").WithHint("Check iteration status and wait for the tmux pane to start.")
+	}
+	if method == "core.iteration.send-keys" || method == "core.iteration.send" {
+		return *diagnostickit.New("iteration.uncertain", "Input delivery uncertain").WithHint("Check iteration status and screen or history before resending.")
+	}
+	return *diagnostickit.New("internal_error", "Unable to complete "+method).WithHint("Check tariboy daemon logs for the request ID.")
 }
 
 func (a *API) discover(ctx context.Context, r *core.Runtime) (Catalog, error) {

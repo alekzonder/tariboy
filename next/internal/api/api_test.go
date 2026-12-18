@@ -51,7 +51,7 @@ func TestOffline(t *testing.T) {
 	}
 	for _, path := range []string{
 		"agent create", "agent update", "agent list", "agent assign", "agent get", "agent start", "agent stop", "agent remove",
-		"iteration start", "iteration status", "iteration resize", "iteration list", "iteration cancel", "iteration get", "iteration logs",
+		"iteration screen", "iteration send-keys", "iteration start", "iteration status", "iteration resize", "iteration list", "iteration cancel", "iteration get", "iteration logs",
 		"image build", "image list", "image inspect", "mail send", "mail reply", "mail read", "mail list",
 		"module preview", "module install", "module list", "module inspect", "module enable", "module disable", "module restart", "module logs", "module uninstall", "daemon usage",
 	} {

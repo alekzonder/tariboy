@@ -439,20 +439,24 @@ Examples:
 
 ~~~text
 Show harness installation, settings and capabilities
-Inspect available settings. Unknown capabilities require a live session.
+Discover settings without a prompt. Suggestions do not guarantee provider access.
 Usage: tariboy harness inspect <name> [options]
 
 Arguments:
-  <name> or --name  Built-in session harness (string)
+  <name> or --name  Built-in harness (string)
 
 Options:
-  -h, --help     Show help
-  -v, --verbose  Show detailed progress
-      --debug    Show diagnostic messages
-      --json     Output JSON
+      --mode <mode>    Execution mode (default session) (string; one of session, exec, tmux)
+      --model <model>  Model identifier for effort suggestions (string)
+      --cwd <cwd>      Project directory (default current directory) (string)
+      --refresh        Bypass the five-minute cache (bool)
+  -h, --help           Show help
+  -v, --verbose        Show detailed progress
+      --debug          Show diagnostic messages
+      --json           Output JSON
 
 Examples:
-  tariboy harness inspect codex
+  tariboy harness inspect codex --mode session --model MODEL
 
 See also: tariboy harness list
 ~~~
@@ -702,11 +706,33 @@ Examples:
 See also: tariboy iteration attach
 ~~~
 
+## iteration screen
+
+~~~text
+Capture a running tmux pane
+Read private terminal output including bounded scrollback.
+Usage: tariboy iteration screen <id> [options]
+
+Arguments:
+  <id> or --id  Iteration ID from iteration list (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy iteration screen ITERATION_ID
+
+See also: tariboy iteration send-keys
+~~~
+
 ## iteration send
 
 ~~~text
-Steer a running session iteration
-Only the current generation can receive the text. No queue or new turn.
+Steer a session turn or send text and Enter to tmux
+Send literal text and one Enter in tmux, or steer an active session turn. No queue or new turn.
 Usage: tariboy iteration send <id> <text> [options]
 
 Arguments:
@@ -723,6 +749,31 @@ Examples:
   tariboy iteration send ITERATION_ID 'Check the build'
 
 See also: tariboy iteration get
+~~~
+
+## iteration send-keys
+
+~~~text
+Write ordered text and keys to a running tmux pane
+Use exactly one text or key per item. No automatic Enter. Never replay uncertain input.
+Usage: tariboy iteration send-keys <id> --items <items> [options]
+
+Arguments:
+  <id> or --id  Iteration ID from iteration list (string)
+
+Required options:
+      --items <items>  JSON array of 1 to 256 items totaling at most 64 KiB (object; repeatable)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy iteration send-keys ITERATION_ID --items '[{"text":"Enter"},{"key":"Enter"}]'
+
+See also: tariboy iteration screen
 ~~~
 
 ## iteration start

@@ -481,10 +481,10 @@
     "definition": {
       "path": "harness.inspect",
       "summary": "Show harness installation, settings and capabilities",
-      "description": "Inspect available settings. Unknown capabilities require a live session.",
+      "description": "Discover settings without a prompt. Suggestions do not guarantee provider access.",
       "model": "request",
       "examples": [
-        "tariboy harness inspect codex"
+        "tariboy harness inspect codex --mode session --model MODEL"
       ],
       "related": [
         "harness.list"
@@ -494,9 +494,38 @@
           "key": "name",
           "name": "name",
           "type": "string",
-          "help": "Built-in session harness",
+          "help": "Built-in harness",
           "positional": true,
           "required": true
+        },
+        {
+          "key": "mode",
+          "name": "mode",
+          "type": "string",
+          "help": "Execution mode (default session)",
+          "enum": [
+            "session",
+            "exec",
+            "tmux"
+          ]
+        },
+        {
+          "key": "model",
+          "name": "model",
+          "type": "string",
+          "help": "Model identifier for effort suggestions"
+        },
+        {
+          "key": "cwd",
+          "name": "cwd",
+          "type": "string",
+          "help": "Project directory (default current directory)"
+        },
+        {
+          "key": "refresh",
+          "name": "refresh",
+          "type": "bool",
+          "help": "Bypass the five-minute cache"
         }
       ]
     }
@@ -785,12 +814,37 @@
       ]
     }
   },
+  "iteration screen": {
+    "method": "core.iteration.screen",
+    "definition": {
+      "path": "iteration.screen",
+      "summary": "Capture a running tmux pane",
+      "description": "Read private terminal output including bounded scrollback.",
+      "model": "request",
+      "examples": [
+        "tariboy iteration screen ITERATION_ID"
+      ],
+      "related": [
+        "iteration.send-keys"
+      ],
+      "fields": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "string",
+          "help": "Iteration ID from iteration list",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
+  },
   "iteration send": {
     "method": "core.iteration.send",
     "definition": {
       "path": "iteration.send",
-      "summary": "Steer a running session iteration",
-      "description": "Only the current generation can receive the text. No queue or new turn.",
+      "summary": "Steer a session turn or send text and Enter to tmux",
+      "description": "Send literal text and one Enter in tmux, or steer an active session turn. No queue or new turn.",
       "model": "request",
       "examples": [
         "tariboy iteration send ITERATION_ID 'Check the build'"
@@ -814,6 +868,39 @@
           "help": "Message to the harness",
           "positional": true,
           "required": true
+        }
+      ]
+    }
+  },
+  "iteration send-keys": {
+    "method": "core.iteration.send-keys",
+    "definition": {
+      "path": "iteration.send-keys",
+      "summary": "Write ordered text and keys to a running tmux pane",
+      "description": "Use exactly one text or key per item. No automatic Enter. Never replay uncertain input.",
+      "model": "request",
+      "examples": [
+        "tariboy iteration send-keys ITERATION_ID --items '[{\"text\":\"Enter\"},{\"key\":\"Enter\"}]'"
+      ],
+      "related": [
+        "iteration.screen"
+      ],
+      "fields": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "string",
+          "help": "Iteration ID from iteration list",
+          "positional": true,
+          "required": true
+        },
+        {
+          "key": "items",
+          "name": "items",
+          "type": "object",
+          "help": "JSON array of 1 to 256 items totaling at most 64 KiB",
+          "required": true,
+          "repeatable": true
         }
       ]
     }
