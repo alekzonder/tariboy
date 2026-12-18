@@ -35,7 +35,7 @@ type process struct {
 }
 
 func newProcess(c Config) (Harness, error) {
-	caps, err := Catalog(c.Harness, c.Mode)
+	caps, err := c.Catalog()
 	if err != nil {
 		return nil, err
 	}
@@ -74,8 +74,9 @@ func newProcess(c Config) (Harness, error) {
 		}
 		c.Tmux = &tc
 	}
-	_, err = c.program()
-	caps.Installed = err == nil
+	if c.Harness == "claude" {
+		c.SessionID = ensureUUID(c.SessionID)
+	}
 	caps.Model, caps.Effort, caps.PermissionMode = c.Model, c.Effort, c.PermissionMode
 	return &process{config: c, caps: caps, status: Status{State: "new", ExitCode: -1, SessionID: c.SessionID}, events: make(chan Event, 2), done: make(chan struct{})}, nil
 }

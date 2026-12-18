@@ -363,7 +363,7 @@ func (c Config) ValidateSkills(parent context.Context, probe SkillSupportProbe) 
 	if err := c.Validate(parent); err != nil {
 		return err
 	}
-	executable, err := c.program()
+	executable, err := c.Executable()
 	if err != nil {
 		return err
 	}

@@ -27,7 +27,7 @@ var sessionNamespace = uuid.MustParse("2f1c8d3e-9b4a-4c6d-8e0f-1a2b3c4d5e6f")
 // unique per iteration.
 func ensureUUID(sid string) string {
 	if sid == "" {
-		return "00000000-0000-0000-0000-000000000000"
+		return uuid.NewString()
 	}
 	if _, err := uuid.Parse(sid); err == nil {
 		return sid
@@ -43,7 +43,8 @@ func probeCommand(ctx context.Context, bin string, args ...string) *exec.Cmd {
 	return cmd
 }
 
-func (c Config) program() (string, error) {
+// Executable resolves the harness program in the launch environment.
+func (c Config) Executable() (string, error) {
 	switch c.Harness {
 	case "cursor":
 		return c.executable("agent")
@@ -64,13 +65,16 @@ func (c Config) program() (string, error) {
 		}
 		return "", ErrUnsupported
 	}
+	if _, ok := commands[c.Harness]; !ok {
+		return "", ErrUnsupported
+	}
 	return c.executable(c.Harness)
 }
 
 // Preflight checks the actual CLI and proxy route without opening a conversation.
 // Session protocols check their native handshake independently.
 func Preflight(ctx context.Context, c Config) (Capabilities, error) {
-	caps, err := Catalog(c.Harness, c.Mode)
+	caps, err := c.Catalog()
 	if err != nil {
 		return caps, err
 	}
@@ -85,7 +89,7 @@ func (c Config) preflight(ctx context.Context, caps *Capabilities) (string, erro
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	bin, err := c.program()
+	bin, err := c.Executable()
 	caps.Installed = err == nil
 	if err != nil {
 		return "", err
@@ -143,7 +147,7 @@ func (c Config) launch(bin string) (argv, env []string, err error) {
 		if !tui {
 			argv = append(argv, "-p", "--output-format", "stream-json", "--verbose")
 		}
-		argv = append(argv, "--dangerously-skip-permissions", "--session-id", ensureUUID(c.SessionID))
+		argv = append(argv, "--dangerously-skip-permissions", "--session-id", c.SessionID)
 		if c.Proxy != nil {
 			argv = append(argv, "--setting-sources", "")
 		}
