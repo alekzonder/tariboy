@@ -67,31 +67,9 @@ func (r *Runtime) prepare(ctx context.Context, a Agent, id, trigger, prompt stri
 	if err := os.Symlink(r.opts.MailBin, filepath.Join(bin, "tmail")); err != nil {
 		return s, err
 	}
-	env := map[string]string{}
-	for _, kv := range r.opts.Environment {
-		key, value, ok := strings.Cut(kv, "=")
-		if ok {
-			env[key] = value
-		}
-	}
-	if r.opts.Prepare != nil {
-		extra, err := r.opts.Prepare(ctx, a, id)
-		if err != nil {
-			return s, err
-		}
-		for k, v := range extra {
-			env[k] = v
-		}
-		if url, ok := extra["TARIBOY_PROXY_URL"]; ok {
-			if url == "" {
-				return s, diagnostickit.New("proxy.route", fmt.Sprintf("%s %s version unknown: proxy lease unavailable", a.Harness, a.ExecutionMode))
-			}
-			s.ProxyURL = url
-			delete(env, "TARIBOY_PROXY_URL")
-		}
-	}
-	if env["PATH"] == "" {
-		return s, errors.New("agent PATH is empty")
+	env, err := r.prepareEnvironment(ctx, a, &s)
+	if err != nil {
+		return s, err
 	}
 	token, err := r.newTools(a.Name, id, s.IterationDir)
 	if err != nil {
@@ -117,4 +95,34 @@ exec "$TARIBOY_SHIM_BIN" tool "$@"
 		s.Env = append(s.Env, k+"="+v)
 	}
 	return s, nil
+}
+
+func (r *Runtime) prepareEnvironment(ctx context.Context, a Agent, s *execution.Spec) (map[string]string, error) {
+	env := map[string]string{}
+	for _, kv := range r.opts.Environment {
+		key, value, ok := strings.Cut(kv, "=")
+		if ok {
+			env[key] = value
+		}
+	}
+	if r.opts.Prepare != nil {
+		extra, err := r.opts.Prepare(ctx, a, s.IterationID)
+		if err != nil {
+			return nil, err
+		}
+		for k, v := range extra {
+			env[k] = v
+		}
+		if url, ok := extra["TARIBOY_PROXY_URL"]; ok {
+			if url == "" {
+				return nil, diagnostickit.New("proxy.route", fmt.Sprintf("%s %s version unknown: proxy lease unavailable", a.Harness, a.ExecutionMode))
+			}
+			s.ProxyURL = url
+			delete(env, "TARIBOY_PROXY_URL")
+		}
+	}
+	if env["PATH"] == "" {
+		return nil, errors.New("agent PATH is empty")
+	}
+	return env, nil
 }

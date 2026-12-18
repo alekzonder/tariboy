@@ -98,14 +98,18 @@ func iterationTurn(ctx context.Context, c SessionConfig, res *IterationResult) e
 	srv.replies.Lock()
 	srv.h = h
 	srv.replies.Unlock()
+	return waitIterationTurn(h, c.Dir, res)
+}
+
+func waitIterationTurn(h harnesskit.Harness, dir string, res *IterationResult) error {
 	for event := range h.Events() {
 		if event.Kind == "started" {
 			continue
 		}
 		st := h.Status()
 		for _, p := range st.Permissions {
-			logShim(c.Dir, "permission denied")
-			if err = h.Respond(p.PermissionID, "deny"); err != nil {
+			logShim(dir, "permission denied")
+			if err := h.Respond(p.PermissionID, "deny"); err != nil {
 				return err
 			}
 		}
