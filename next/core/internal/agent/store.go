@@ -143,7 +143,18 @@ func Save(ctx context.Context, tx *sql.Tx, a Agent) error {
 	return nil
 }
 
-// Retire the address so a new agent cannot inherit private mail or work files.
+// A NULL config reserves the name until filesystem and host cleanup finish.
+func (s *Store) Removing(ctx context.Context, name string) (bool, error) {
+	var pending bool
+	err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM agents WHERE name=? AND config IS NULL)", name).Scan(&pending)
+	return pending, err
+}
+
+func (s *Store) Forget(ctx context.Context, name string) error {
+	_, err := s.db.ExecContext(ctx, "DELETE FROM agents WHERE name=? AND config IS NULL", name)
+	return err
+}
+
 func Remove(ctx context.Context, tx *sql.Tx, name string) error {
 	if _, err := tx.ExecContext(ctx, "DELETE FROM agent_inbox WHERE agent=?", name); err != nil {
 		return err

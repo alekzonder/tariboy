@@ -105,6 +105,11 @@ func (s *Agents) configure(ctx context.Context, c AgentConfig, create bool) (Age
 			return Agent{}, err
 		}
 	}
+	if create {
+		if err := s.finishPendingRemoval(ctx, c.Name, nil); err != nil {
+			return Agent{}, err
+		}
+	}
 	if create || a.Image != c.Image {
 		if err := s.pin(&a, c); err != nil {
 			return Agent{}, err
@@ -201,19 +206,6 @@ func (s *Agents) change(ctx context.Context, kind string, a Agent, write func(co
 		s.r.signal()
 	}
 	return err
-}
-
-func (s *Agents) Remove(ctx context.Context, name string) error {
-	s.r.mu.Lock()
-	defer s.r.mu.Unlock()
-	a, err := s.Get(ctx, name)
-	if err != nil {
-		return err
-	}
-	if err := s.idle(ctx, name); err != nil {
-		return err
-	}
-	return s.change(ctx, "removed", a, func(ctx context.Context, tx *sql.Tx, a Agent) error { return agent.Remove(ctx, tx, a.Name) })
 }
 
 func (s *Agents) Start(ctx context.Context, name string) error { return s.setRunning(ctx, name, true) }

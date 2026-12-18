@@ -40,6 +40,11 @@ func Open(db *sql.DB) (*Store, error) {
 	return &Store{db}, err
 }
 
+func RemoveAgent(ctx context.Context, tx *sql.Tx, name string) error {
+	_, err := tx.ExecContext(ctx, "DELETE FROM iterations WHERE agent=?", name)
+	return err
+}
+
 func Insert(ctx context.Context, tx *sql.Tx, it Iteration) error {
 	data, err := json.Marshal(it)
 	if err != nil {

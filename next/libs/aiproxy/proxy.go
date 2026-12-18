@@ -47,6 +47,7 @@ type Proxy struct {
 	server      *http.Server
 	busy        sync.Map
 	audit       sync.Mutex
+	inflight    map[string]int
 	auditFailed map[Owner]bool
 	slots       chan struct{}
 	stopped     chan struct{}
@@ -106,7 +107,7 @@ func Open(base string, cfg Config) (*Proxy, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	p := &Proxy{auditFailed: make(map[Owner]bool), db: db, cfg: cfg, cancel: cancel, slots: make(chan struct{}, 16), stopped: make(chan struct{})}
+	p := &Proxy{inflight: make(map[string]int), auditFailed: make(map[Owner]bool), db: db, cfg: cfg, cancel: cancel, slots: make(chan struct{}, 16), stopped: make(chan struct{})}
 	p.server = &http.Server{
 		Addr: ln.Addr().String(), Handler: http.HandlerFunc(p.serve),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: time.Minute, IdleTimeout: time.Minute,
@@ -340,4 +341,53 @@ func (p *Proxy) Close() error {
 	}
 	<-p.stopped
 	return errors.Join(err, p.db.Close())
+}
+
+// RemoveAgent excludes transcript writers and reindexing during file removal.
+func (p *Proxy) RemoveAgent(ctx context.Context, name string, removeFiles func() error) error {
+	if name == "" {
+		return ErrInvalidOwner
+	}
+	p.audit.Lock()
+	defer p.audit.Unlock()
+	if p.inflight[name] > 0 {
+		return errors.New("agent still has active proxy requests")
+	}
+	tx, err := p.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, table := range []string{"leases", "usage", "ai_requests", "audit_heads"} {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE agent=?", name); err != nil {
+			return err
+		}
+	}
+	if err := removeFiles(); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	for o := range p.auditFailed {
+		if o.Agent == name {
+			delete(p.auditFailed, o)
+		}
+	}
+	return nil
+}
+
+// RemoveOfflineAgent handles an existing database while proxying is disabled.
+func RemoveOfflineAgent(ctx context.Context, base, name string, removeFiles func() error) error {
+	if _, err := os.Lstat(filepath.Join(base, "proxy.db")); errors.Is(err, os.ErrNotExist) {
+		return removeFiles()
+	} else if err != nil {
+		return err
+	}
+	db, err := database(base)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	return (&Proxy{db: db}).RemoveAgent(ctx, name, removeFiles)
 }

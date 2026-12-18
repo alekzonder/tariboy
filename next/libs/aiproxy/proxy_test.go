@@ -286,3 +286,42 @@ func TestReportedUsageCountsTowardBudget(t *testing.T) {
 		})
 	}
 }
+
+func TestRemoveAgent(t *testing.T) {
+	ctx := t.Context()
+	base := filepath.Join(t.TempDir(), "proxy")
+	p := start(t, base, Config{})
+	for _, name := range []string{"bob", "alice", ""} {
+		if _, err := p.db.Exec("INSERT INTO usage VALUES(?, '1', 1, 0, 0, 0)", name); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.db.Exec("INSERT INTO ai_requests VALUES(?, '1', 1, NULL)", name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p.inflight["bob"] = 1
+	if err := p.RemoveAgent(ctx, "bob", func() error { t.Fatal("removed during request"); return nil }); err == nil {
+		t.Fatal("expected busy")
+	}
+	delete(p.inflight, "bob")
+	if err := p.RemoveAgent(ctx, "bob", func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"usage", "ai_requests", "audit_heads"} {
+		var n, other int
+		if err := p.db.QueryRow("SELECT count(*),sum(agent!='bob') FROM "+table).Scan(&n, &other); err != nil || n != 2 || other != 2 {
+			t.Fatal(table, n, other, err)
+		}
+	}
+
+	if err := p.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveOfflineAgent(ctx, base, "alice", func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	p = start(t, base, Config{})
+	if u, err := p.Usage(ctx, "alice", ""); err != nil || u.Requests != 0 {
+		t.Fatal(u, err)
+	}
+}

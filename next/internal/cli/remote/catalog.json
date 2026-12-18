@@ -37,7 +37,7 @@
     "definition": {
       "path": "agent.create",
       "summary": "Create an agent",
-      "description": "Supply the full configuration. Use agent assign to change only the image.",
+      "description": "Supply the full configuration. Use agent assign to change only the image. Reusing a removed name permanently clears any remaining agent data.",
       "model": "request",
       "examples": [
         "tariboy agent create worker --image basic --harness stub"
@@ -208,8 +208,8 @@
     "method": "core.agent.remove",
     "definition": {
       "path": "agent.remove",
-      "summary": "Remove an agent and retire its name",
-      "description": "The removed name cannot be reused. Check active iterations first.",
+      "summary": "Remove an agent and its data",
+      "description": "Permanently delete the agent directory, iterations, logs and proxy usage. Disconnect mail and free the name. External working directories are preserved. Finish active iterations first.",
       "model": "request",
       "examples": [
         "tariboy agent remove worker"

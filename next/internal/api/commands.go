@@ -115,7 +115,11 @@ func details(path string) (desc, suffix, related string, flags []ck.Option) {
 	case "operation.cleanup":
 		return "Expire completed logs and history according to retention settings. Active operations are protected.", " --dry-run --older-than 7d", "operation.list", []ck.Option{ck.Flag("dry_run").Help("Estimate space to free without deleting anything"), ck.Flag("older_than").Help("Override log age with a positive duration such as 7d or 24h")}
 	case "agent.create", "agent.update":
-		return "Supply the full configuration. Use agent assign to change only the image.", " --image basic --harness stub", "agent.assign", []ck.Option{
+		desc = "Supply the full configuration. Use agent assign to change only the image."
+		if path == "agent.create" {
+			desc += " Reusing a removed name permanently clears any remaining agent data."
+		}
+		return desc, " --image basic --harness stub", "agent.assign", []ck.Option{
 			ck.Flag("image").Required().Help("Image reference to pin"),
 			ck.Flag("harness").Required().Enum("claude", "codex", "cursor", "opencode", "stub").Help("Program used to run iterations"),
 			ck.Flag("cwd").Help("Absolute working directory"),
@@ -173,7 +177,7 @@ var descriptions = map[string][2]string{
 	"agent.get":           {"Inspect the current configuration and pinned image.", "agent.list"},
 	"agent.start":         {"Enable the agent until it is stopped. Use iteration start for a single run.", "agent.stop"},
 	"agent.stop":          {"Disable scheduling and request cancellation of the current run.", "agent.start"},
-	"agent.remove":        {"The removed name cannot be reused. Check active iterations first.", "iteration.list"},
+	"agent.remove":        {"Permanently delete the agent directory, iterations, logs and proxy usage. Disconnect mail and free the name. External working directories are preserved. Finish active iterations first.", "iteration.list"},
 	"iteration.get":       {"Read the recorded state, including completed runs.", "iteration.list"},
 	"iteration.status":    {"Query the shim for a running iteration.", "iteration.get"},
 	"iteration.cancel":    {"Request termination of the selected run. The agent schedule stays enabled.", "agent.stop"},

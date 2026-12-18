@@ -24,6 +24,22 @@ request. Stopping an agent disables automatic work and requests cancellation.
 The runtime serializes lifecycle changes, including Prepare and Finished
 hooks. Do not reenter lifecycle mutations from these callbacks.
 
+## Removing an agent
+
+Finish any active iteration before running `tariboy agent remove NAME`.
+Removal permanently deletes the agent directory, including its default
+workspace, pinned image, iteration logs and proxy transcripts. It clears
+iteration history, queued deliveries, proxy usage and the request index.
+Mail is disconnected so other correspondents retain their history without
+being able to reply to a new owner. Shared images, external working
+directories and native history stored by the harness outside the agent
+directory are untouched.
+
+The name can be reused with an empty mailbox and a fresh budget. If cleanup
+fails, retry removal. Creating an agent under a previously removed name
+also finishes outstanding cleanup, including data retained by earlier
+versions. Back up any files you need before reusing such a name.
+
 ## Execution modes
 
 Choose `--execution-mode exec` (the default), `tmux` for terminal access

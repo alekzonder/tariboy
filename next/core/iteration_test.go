@@ -392,3 +392,85 @@ func TestProxyGateStoredAgent(t *testing.T) {
 		})
 	}
 }
+
+func TestRemoveAgent(t *testing.T) {
+	ctx := t.Context()
+	o := iterationOptions(t, "touch private")
+	r := runtimeForIteration(t, o)
+	it := launchIteration(t, r, false, 0)
+	awaitIteration(t, func() bool {
+		got, err := r.Iterations.Get(ctx, it.ID)
+		return err == nil && got.Status != "running"
+	})
+	dir := filepath.Join(o.BaseDir, "agents", "bob")
+	if _, err := os.Stat(filepath.Join(dir, "work", "private")); err != nil {
+		t.Fatal(err)
+	}
+	p := mailkit.SendParams{To: []string{"agent:bob"}, Text: "old", Key: "one"}
+	if _, err := r.Mail.Send(ctx, core.Operator, p); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Agents.Remove(ctx, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Error("agent files remain", err)
+	}
+	if _, err := r.Iterations.Get(ctx, it.ID); err == nil {
+		t.Error("old iteration readable")
+	}
+	cfg := core.AgentConfig{Name: "bob", Image: "demo", Harness: "stub", CWD: t.TempDir()}
+	if _, err := r.Agents.Create(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if inbox, err := r.Mail.List(ctx, "agent:bob", mailkit.ListParams{}); err != nil || len(inbox) != 0 {
+		t.Fatal(inbox, err)
+	}
+	p.Text = "new"
+	if letters, err := r.Mail.Send(ctx, core.Operator, p); err != nil || len(letters) != 1 || letters[0].Text != "new" {
+		t.Fatal(letters, err)
+	}
+	if err := r.Agents.Remove(ctx, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(cfg.CWD); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRemoveAgentRetry(t *testing.T) {
+	ctx := t.Context()
+	o := iterationOptions(t, "true")
+	blocked := true
+	o.RemoveAgent = func(_ context.Context, _ string, cleanup func() error) error {
+		if blocked {
+			return os.ErrPermission
+		}
+		return cleanup()
+	}
+	r := runtimeForIteration(t, o)
+	if _, err := r.Images.Build(project(t, "hello"), "demo", nil); err != nil {
+		t.Fatal(err)
+	}
+	cfg := core.AgentConfig{Name: "bob", Image: "demo", Harness: "stub"}
+	if _, err := r.Agents.Create(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Agents.Remove(ctx, "bob"); !errors.Is(err, os.ErrPermission) {
+		t.Fatal(err)
+	}
+	if _, err := r.Agents.Create(ctx, cfg); !errors.Is(err, os.ErrPermission) {
+		t.Fatal(err)
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	blocked = false
+	r = runtimeForIteration(t, o)
+	if _, err := r.Agents.Create(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Agents.Create(ctx, cfg); err == nil {
+		t.Fatal("duplicate live agent")
+	}
+}

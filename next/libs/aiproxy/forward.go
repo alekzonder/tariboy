@@ -18,11 +18,23 @@ var client = &http.Client{Timeout: 15 * time.Minute, CheckRedirect: func(*http.R
 func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) {
 	token, path, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/v1/")
 	var agent, iteration string
+	p.audit.Lock()
 	if r.Method != "POST" || r.Host != p.server.Addr || r.Header.Get("Origin") != "" || r.URL.RawPath != "" ||
 		p.db.QueryRowContext(r.Context(), "SELECT agent, iteration FROM leases WHERE token=?", token).Scan(&agent, &iteration) != nil {
+		p.audit.Unlock()
 		http.Error(w, "access denied", http.StatusForbidden)
 		return
 	}
+	p.inflight[agent]++
+	p.audit.Unlock()
+	defer func() {
+		p.audit.Lock()
+		defer p.audit.Unlock()
+		p.inflight[agent]--
+		if p.inflight[agent] == 0 {
+			delete(p.inflight, agent)
+		}
+	}()
 	o := Owner{Agent: agent, Iteration: iteration}
 	if agent == "" {
 		o = Owner{Thread: iteration}
