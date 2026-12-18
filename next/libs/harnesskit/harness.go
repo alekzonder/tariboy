@@ -61,7 +61,7 @@ type lifecycle struct {
 }
 
 func newSession(c Config) (*Session, error) {
-	caps, err := Catalog(c.Harness, c.Mode)
+	caps, err := c.Catalog()
 	if err != nil || caps.Mode != "session" {
 		return nil, ErrUnsupported
 	}
@@ -74,8 +74,6 @@ func newSession(c Config) (*Session, error) {
 		proxy := *c.Proxy
 		c.Proxy = &proxy
 	}
-	_, lookupErr := c.executable(c.Harness)
-	caps.Installed = lookupErr == nil
 	s := &Session{
 		iteration: c.Iteration,
 		caps:      caps, cwd: c.CWD, id: c.SessionID, codex: c.Harness == "codex",

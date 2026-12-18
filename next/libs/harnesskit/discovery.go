@@ -8,7 +8,7 @@ import (
 
 // Discover asks only for metadata. A non-nil error can accompany partial results.
 func Discover(ctx context.Context, c Config) (Capabilities, error) {
-	caps, err := Catalog(c.Harness, c.Mode)
+	caps, err := c.Catalog()
 	if err != nil {
 		return caps, err
 	}
@@ -20,8 +20,7 @@ func Discover(ctx context.Context, c Config) (Capabilities, error) {
 	if c.Harness == "cursor" || c.Harness == "stub" {
 		return caps, ErrUnsupported
 	}
-	bin, err := c.executable(c.Harness)
-	caps.Installed = err == nil
+	bin, err := c.Executable()
 	if err != nil {
 		return caps, ErrUnsupported
 	}

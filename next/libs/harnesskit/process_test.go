@@ -256,7 +256,7 @@ func TestDiscoverModelsTimeout(t *testing.T) {
 	c := processFixture(t, "opencode", "exec", "sleep 4 & exit 0")
 	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
-	bin, _ := c.program()
+	bin, _ := c.Executable()
 	caps, _ := Catalog("opencode", "exec")
 	start := time.Now()
 	if openCodeModels(ctx, c, bin, &caps) == nil || time.Since(start) > time.Second {
@@ -366,4 +366,44 @@ func TestTerminalSupervisorOutlivesOwner(t *testing.T) {
 	}
 	defer term.close()
 	waitFor(t, func() bool { _, err := term.call(t.Context(), "", "has-session"); return err != nil })
+}
+
+func TestClaudeProcessSessionID(t *testing.T) {
+	for _, mode := range []string{"exec", "tmux"} {
+		t.Run(mode, func(t *testing.T) {
+			if _, err := exec.LookPath("tmux"); mode == "tmux" && err != nil {
+				t.Skip(err)
+			}
+			c := processFixture(t, "claude", mode, `while [ "$#" -gt 1 ]; do
+if [ "$1" = --session-id ]; then echo "$2" >> ids; exit; fi
+shift
+done`)
+			var ids []string
+			for range 2 {
+				h := startProcess(t, c)
+				<-h.Events()
+				ids = append(ids, h.Status().SessionID)
+			}
+			b, err := os.ReadFile(filepath.Join(c.CWD, "ids"))
+			if err != nil || ids[0] == ids[1] || !claudeID.MatchString(ids[0]) || !claudeID.MatchString(ids[1]) || string(b) != strings.Join(ids, "\n")+"\n" {
+				t.Fatalf("status %q, arguments %q, error %v", ids, b, err)
+			}
+		})
+	}
+}
+
+func TestConfiguredCatalog(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	c := processFixture(t, "agent", "exec", "exit 0")
+	c.Harness = "cursor"
+	c.Env = append([]string{"PATH=" + t.TempDir()}, c.Env...)
+	caps, err := c.Catalog()
+	bin, lookupErr := c.Executable()
+	if err != nil || !caps.Installed || lookupErr != nil || bin != filepath.Join(c.CWD, "agent") {
+		t.Fatal(caps, err, bin, lookupErr)
+	}
+	c.Env = append(c.Env, "PATH=")
+	if caps, err = c.Catalog(); err != nil || caps.Installed {
+		t.Fatal(caps, err)
+	}
 }

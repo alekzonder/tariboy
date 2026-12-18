@@ -40,7 +40,8 @@ original stream of conversation events only.
 Set PromptPath to a private absolute file containing the complete initial
 prompt. Keep it available until exit. Set Bare for a promptless launch.
 Exec uses stdin for Claude, Codex and OpenCode. Claude also takes stdin in
-tmux. Codex and OpenCode TUIs and Cursor need an argument shorter than
+tmux. Claude exec and tmux use a fresh UUID for each blank SessionID.
+Status reports the UUID passed to the CLI. Codex and OpenCode TUIs and Cursor need an argument shorter than
 131072 bytes. Stub reads the path itself from its single argument and
 requires an absolute TARIBOY_STUB_HARNESS in Env. Cursor uses `agent`.
 Use trusted environments only. Process launches preserve unattended
@@ -119,6 +120,9 @@ on error. An empty list can indicate missing metadata. The library stores
 no cache. The CLI catalog cannot establish access through a provider.
 
 `Inspect(ctx, name)` checks the caller's PATH and reports the schema.
+Use config.Catalog() to check installation in the launch environment and
+config.Executable() to resolve the same program as Start. The last PATH
+entry in Env wins when PATH is set repeatedly.
 Capabilities that need a handshake start as `unknown`. An unverified Codex
 version retains unknown status for restore, history, steering and permissions. Use
 `session.Capabilities()` after opening. A nil Env inherits the parent

@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -101,17 +100,17 @@ func Inspect(ctx context.Context, name string) (Capabilities, error) {
 
 // Catalog returns the static schema for one mode. Empty mode selects session.
 func Catalog(name, mode string) (Capabilities, error) {
+	return Config{Harness: name, Mode: mode}.Catalog()
+}
+
+// Catalog checks installation using the same environment as Start.
+func (c Config) Catalog() (Capabilities, error) {
+	name, mode := c.Harness, c.Mode
 	if mode == "" {
 		mode = "session"
 	}
 	modes := []string{"exec", "tmux"}
-	bin := name
-	switch name {
-	case "cursor":
-		bin = "agent"
-	case "stub":
-		bin = os.Getenv("TARIBOY_STUB_HARNESS")
-	default:
+	if name != "cursor" && name != "stub" {
 		if _, ok := commands[name]; !ok {
 			return Capabilities{}, ErrUnsupported
 		}
@@ -120,7 +119,7 @@ func Catalog(name, mode string) (Capabilities, error) {
 	if !slices.Contains(modes, mode) {
 		return Capabilities{}, ErrUnsupported
 	}
-	_, err := exec.LookPath(bin)
+	_, err := c.Executable()
 	caps := Capabilities{
 		Mode: mode, Modes: modes, Harness: name, Transport: "acp-v1", Installed: err == nil,
 		Send: support(mode != "exec"), Terminal: support(mode == "tmux"),
@@ -271,7 +270,7 @@ func (c Config) Validate(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	caps, err := Catalog(c.Harness, c.Mode)
+	caps, err := c.Catalog()
 	if err != nil {
 		return err
 	}
