@@ -58,7 +58,10 @@ Tmux requires a local tmux executable. Each run owns a private server.
 Send pastes literal text and presses Enter once. Multiline text uses
 bracketed paste when the application enables it. SendKeys takes an
 ordered sequence of KeyItem values with either Text or Key and adds no
-Enter. A partial write has unknown outcome. Never retry automatically.
+Enter. All keys are validated before the batch starts. Use Enter, Escape,
+Tab, BTab, Space, BSpace, Up, Down, Left, Right, Home, End, Insert,
+Delete, PageUp, PageDown, F1 through F12, or C-a through C-z. Use Text
+for literal characters. A partial write has unknown outcome. Never retry automatically.
 Screen captures the pane and up to 10000 lines of scrollback with escapes.
 Attach returns a separate PTY per client. Closing it detaches only that
 client. Resize applies to all attached PTYs.

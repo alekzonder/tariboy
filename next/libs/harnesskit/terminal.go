@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -105,10 +106,15 @@ func (t *terminal) bootstrap(ctx context.Context, argv []string) (int, error) {
 		args = append(args, "-e", kv)
 	}
 	if len(t.Supervisor) == 0 {
-		// In standalone mode tmux sends HUP on pane destruction. Keep a
-		// group leader to stop even a child that ignores terminal hangup.
-		const supervise = `trap 'kill -KILL 0' HUP; exec 4<&0; "$@" <&4 4<&- & wait "$!"`
-		argv = append([]string{"/bin/sh", "-c", supervise, "harness"}, argv...)
+		// Save the foreground result before stopping the entire group, including
+		// this shell. Its unreaped PID pins the group until the kill.
+		const supervise = `trap 'kill -KILL 0' HUP
+exec 4<&0
+"$@" <&4 4<&- &
+wait "$!"
+"$0" set-option -p -t "$TMUX_PANE" @harness_exit "$?"
+kill -KILL 0`
+		argv = append([]string{"/bin/sh", "-c", supervise, t.bin}, argv...)
 	}
 	gate := shellQuote(t.bin) + " wait-for launch && exec "
 	args = append(args, gate+shellJoin(append(t.Supervisor, argv...)))
@@ -144,6 +150,10 @@ func (t *terminal) close() {
 
 func (t *terminal) wait(ctx context.Context) int {
 	defer t.close()
+	format := "#{pane_dead} #{pane_dead_status}"
+	if len(t.Supervisor) == 0 {
+		format = "#{pane_dead} #{@harness_exit}"
+	}
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 	for {
@@ -168,7 +178,7 @@ func (t *terminal) wait(ctx context.Context) int {
 			}
 			return t.exitCode(-1)
 		case <-ticker.C:
-			state, err := t.call(ctx, "", "display-message", "-p", "-t", t.pane, "#{pane_dead} #{pane_dead_status}")
+			state, err := t.call(ctx, "", "display-message", "-p", "-t", t.pane, format)
 			if ctx.Err() != nil {
 				continue
 			}
@@ -219,6 +229,9 @@ func (p *process) Send(text string) error {
 	return p.SendKeys([]KeyItem{{Text: text}, {Key: "Enter"}})
 }
 
+// tmux treats an unknown key name as literal input.
+var terminalKey = regexp.MustCompile(`^(Enter|Escape|Tab|BTab|Space|BSpace|Up|Down|Left|Right|Home|End|Insert|Delete|PageUp|PageDown|F([1-9]|1[0-2])|C-[a-z])$`)
+
 func (p *process) SendKeys(items []KeyItem) error {
 	t, err := p.terminal()
 	if err != nil {
@@ -228,7 +241,7 @@ func (p *process) SendKeys(items []KeyItem) error {
 		return ErrInvalid
 	}
 	for _, item := range items {
-		if (item.Text == "") == (item.Key == "") || !utf8.ValidString(item.Text) || strings.ContainsRune(item.Text, 0) || strings.ContainsAny(item.Key, ";\x00\n\r ") || strings.HasPrefix(item.Key, "-") {
+		if (item.Text == "") == (item.Key == "") || !utf8.ValidString(item.Text) || strings.ContainsRune(item.Text, 0) || item.Key != "" && !terminalKey.MatchString(item.Key) {
 			return ErrInvalid
 		}
 	}
