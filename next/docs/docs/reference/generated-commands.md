@@ -32,7 +32,7 @@ See also: tariboy image list
 
 ~~~text
 Create an agent
-Supply the full configuration. Use agent assign to change only the image.
+Supply the full configuration. Use agent assign to change only the image. Reusing a removed name permanently clears any remaining agent data.
 Usage: tariboy agent create <name> --image <image> --harness <harness> [options]
 
 Arguments:
@@ -112,8 +112,8 @@ See also: tariboy agent get
 ## agent remove
 
 ~~~text
-Remove an agent and retire its name
-The removed name cannot be reused. Check active iterations first.
+Remove an agent and its data
+Permanently delete the agent directory, iterations, logs and proxy usage. Disconnect mail and free the name. External working directories are preserved. Finish active iterations first.
 Usage: tariboy agent remove <name> [options]
 
 Arguments:

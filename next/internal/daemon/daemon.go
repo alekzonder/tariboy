@@ -50,6 +50,12 @@ func Run(parent context.Context, c config.Config) (result error) {
 	opts := core.Options{OperationPolicy: policy, BaseDir: c.BaseDir, RuntimeDir: c.RuntimeDir, ShimBin: shim, MailBin: mail, Logger: logger}
 	opts.ThreadIdleTimeout = c.ThreadIdleTimeout
 	var proxy *aiproxy.Proxy
+	opts.RemoveAgent = func(ctx context.Context, name string, removeFiles func() error) error {
+		if proxy != nil {
+			return proxy.RemoveAgent(ctx, name, removeFiles)
+		}
+		return aiproxy.RemoveOfflineAgent(ctx, filepath.Join(c.BaseDir, "aiproxy"), name, removeFiles)
+	}
 	if c.Proxy.Enabled {
 		lease := func(ctx context.Context, owner aiproxy.Owner, run, name, mode string) (string, error) {
 			if err := proxyRoute(c.Proxy, name, mode); err != nil {

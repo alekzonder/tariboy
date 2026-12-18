@@ -48,7 +48,7 @@ func TestState(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := db.Update(ctx, func(tx *sql.Tx) error { return Insert(ctx, tx, a) }); err == nil {
-		t.Fatal("reused mailbox")
+		t.Fatal("reused name during cleanup")
 	}
 }
 

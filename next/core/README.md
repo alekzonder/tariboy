@@ -56,9 +56,11 @@ effective PATH for executable discovery. Run only trusted code.
 
 Agent images stay pinned to a verified digest until an explicit assignment
 or reference change between iterations. A private archived copy survives
-shared tag removal. Removing an agent retires its name to avoid reusing its
-mailbox. Historical files and snapshots are retained. External working
-directories are never removed.
+shared tag removal. Removing an idle agent deletes its directory, iteration
+history and private snapshots. Other correspondents keep their mail history.
+Options.RemoveAgent lets the host coordinate file deletion with its own
+cleanup. It must call removeFiles and be safe to retry. The name becomes
+available after cleanup. External working directories are preserved.
 
 Events.Subscribe gives live hints, with a closed channel on overflow.
 Register a durable consumer with Events.Replay before its first change,

@@ -33,6 +33,8 @@ type Options struct {
 	Prepare func(context.Context, Agent, string) (map[string]string, error)
 	// Finished releases resources for a completed iteration, including after recovery.
 	Finished func(agent, iteration string)
+	// RemoveAgent must run removeFiles while host writers are excluded. May be retried.
+	RemoveAgent func(ctx context.Context, name string, removeFiles func() error) error
 }
 
 func (o *Options) resolve() error {

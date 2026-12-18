@@ -39,7 +39,7 @@ func agents(a *API, r *core.Runtime) error {
 			return struct{}{}, r.Agents.ResetSession(ctx, p.Name)
 		}),
 		bind(a, "core.agent.stop", "Stop automatic and active iterations", "name", "", func(ctx context.Context, p named) (struct{}, error) { return struct{}{}, r.Agents.Stop(ctx, p.Name) }),
-		bind(a, "core.agent.remove", "Remove an agent and retire its name", "name", "", func(ctx context.Context, p named) (struct{}, error) { return struct{}{}, r.Agents.Remove(ctx, p.Name) }),
+		bind(a, "core.agent.remove", "Remove an agent and its data", "name", "", func(ctx context.Context, p named) (struct{}, error) { return struct{}{}, r.Agents.Remove(ctx, p.Name) }),
 	)
 }
 
