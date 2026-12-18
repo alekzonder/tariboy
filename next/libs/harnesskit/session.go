@@ -71,6 +71,10 @@ type Snapshot struct {
 func (s *Session) Snapshot() Snapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.snapshotLocked()
+}
+
+func (s *Session) snapshotLocked() Snapshot {
 	state := Snapshot{Accepted: s.accepted, Seq: s.seq, RequestID: s.turn, TurnID: s.turnID}
 	if s.turn == "" {
 		state.Outcome = s.outcome
