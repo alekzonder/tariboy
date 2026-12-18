@@ -2,6 +2,7 @@ package harnesskit
 
 import (
 	"context"
+	"runtime"
 	"slices"
 	"testing"
 )
@@ -184,5 +185,33 @@ func TestHarnessContractCompletion(t *testing.T) {
 	st := h.Status()
 	if !st.Accepted || st.RequestID != "" || st.Outcome != "end_turn" || h.Send("late") != ErrBusy {
 		t.Fatal(st)
+	}
+}
+
+func TestHarnessContractStatusDuringClose(t *testing.T) {
+	for range 500 {
+		s := &Session{
+			life: lifecycle{state: "running"}, turn: "active",
+			permissions: map[string]approval{"pending": {}},
+			events:      make(chan Event, 1), done: make(chan struct{}),
+		}
+		// Mirror the wire reader finishing an active turn on process exit.
+		go func() {
+			s.mu.Lock()
+			s.finish("error", "disconnected")
+			s.mu.Unlock()
+			close(s.done)
+		}()
+		for {
+			st := s.Status()
+			if st.State != "closed" {
+				runtime.Gosched()
+				continue
+			}
+			if st.RequestID != "" || len(st.Permissions) != 0 || st.Outcome != "disconnected" {
+				t.Fatalf("inconsistent status after close: %+v", st)
+			}
+			break
+		}
 	}
 }

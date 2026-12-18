@@ -193,7 +193,9 @@ func (s *Session) Status() Status {
 	if st.State == "new" || st.State == "starting" {
 		return st
 	}
-	st.PID, st.SessionID, st.Snapshot = s.pid, s.id, s.Snapshot()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st.PID, st.SessionID, st.Snapshot = s.pid, s.id, s.snapshotLocked()
 	select {
 	case <-s.done:
 		st.State = "closed"
