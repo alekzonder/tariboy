@@ -2,6 +2,7 @@ package harnesskit
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -14,13 +15,6 @@ import (
 )
 
 var claudeID = regexp.MustCompile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
-
-func (c Config) validClaudeArgs() bool {
-	if c.SessionID != "" && !claudeID.MatchString(c.SessionID) {
-		return false
-	}
-	return !strings.HasPrefix(c.Model, "-") && !strings.HasPrefix(c.Effort, "-") && !strings.ContainsRune(c.Effort, 0)
-}
 
 type claudeState struct {
 	dir      string
@@ -40,6 +34,9 @@ func (s *Session) claudeArgs(c Config, args []string) []string {
 		args = append(args, "--session-id", s.id)
 	} else {
 		args = append(args, "--resume", s.id)
+	}
+	if c.discovery {
+		args = append(args, "--no-session-persistence")
 	}
 	if c.Model != "" {
 		args = append(args, "--model", c.Model)
@@ -100,7 +97,9 @@ func (s *Session) openClaude(ctx context.Context, c Config) error {
 			return ErrRejected
 		}
 		caps.Model, caps.Effort = c.Model, c.Effort
+		s.mu.Lock()
 		caps.Resume, caps.History, caps.Permissions = Supported, support(s.claude.dir != ""), Supported
+		s.mu.Unlock()
 		if c.Proxy != nil {
 			caps.Proxy = Supported
 		}
@@ -135,7 +134,9 @@ func claudeModels(caps *Capabilities, models []object) {
 
 func (s *Session) claudeFrame(line []byte) bool {
 	var m object
-	if json.Unmarshal(line, &m) != nil {
+	decoder := json.NewDecoder(bytes.NewReader(line))
+	decoder.UseNumber() // Preserve tool input exactly when returning an approval.
+	if decoder.Decode(&m) != nil || len(bytes.TrimSpace(line[decoder.InputOffset():])) != 0 {
 		return false
 	}
 	s.mu.Lock()
@@ -222,7 +223,7 @@ func (s *Session) claudeDone(m object) {
 		status := "uncertain"
 		if s.progressed {
 			status = "failed"
-		} else if m["api_error_status"] == float64(400) {
+		} else if m["api_error_status"] == json.Number("400") {
 			status = "rejected"
 		}
 		s.finish("error", status)

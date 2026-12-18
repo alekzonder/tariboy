@@ -29,27 +29,9 @@ func (s *Session) start(c Config) error {
 	if c.Harness == "claude" {
 		args = s.claudeArgs(c, args)
 	}
-	bin := args[0]
-	if c.Env != nil {
-		bin = ""
-		path := ""
-		for _, kv := range c.Env {
-			if len(kv) >= 5 && kv[:5] == "PATH=" {
-				path = kv[5:]
-			}
-		}
-		for _, dir := range filepath.SplitList(path) {
-			if !filepath.IsAbs(dir) {
-				continue
-			}
-			if path, err := exec.LookPath(filepath.Join(dir, args[0])); err == nil {
-				bin = path
-				break
-			}
-		}
-		if bin == "" {
-			return ErrUnsupported
-		}
+	bin, err := c.executable(args[0])
+	if err != nil {
+		return err
 	}
 	cmd := exec.Command(bin, args[1:]...)
 	cmd.Dir = c.CWD
@@ -69,6 +51,8 @@ func (s *Session) start(c Config) error {
 		return ErrClosed
 	}
 	if cmd.Start() != nil {
+		in.Close()
+		out.Close()
 		return ErrClosed
 	}
 	s.stdout = out
@@ -104,6 +88,9 @@ func (s *Session) start(c Config) error {
 		if s.claude != nil {
 			close(s.claude.init)
 		}
+		if s.lifecycleEvents && s.seq != 0 {
+			s.publish(Event{Kind: "exited", SessionID: s.id})
+		}
 		close(s.events)
 		s.mu.Unlock()
 		close(s.done)
@@ -119,8 +106,6 @@ func (s *Session) stop() {
 		s.stdout.Close()
 	})
 }
-
-func (s *Session) Close() error { s.stop(); <-s.done; return nil }
 
 // All writes and frame dispatch hold mu. A stuck child cannot hold it indefinitely.
 func (s *Session) write(m object) error {
@@ -161,6 +146,7 @@ func (s *Session) call(ctx context.Context, method string, p object) (object, er
 		if method == "turn/start" && f.Result != nil {
 			s.turn = str(child(f.Result, "turn"), "id")
 			s.turnID = s.turn
+			s.accepted = s.turn != ""
 		}
 		reply <- f
 	})
@@ -249,4 +235,28 @@ func (e *rpcError) sessionLost(method, id string) bool {
 		return e.Code == -32002 && e.Message == "Resource not found" || e.Code == -32602 && e.Message == "Invalid params: session not found: "+id
 	}
 	return false
+}
+
+func (c Config) executable(name string) (string, error) {
+	if c.Env == nil {
+		if path, err := exec.LookPath(name); err == nil {
+			return path, nil
+		}
+		return "", ErrUnsupported
+	}
+	var path string
+	for _, kv := range c.Env {
+		if len(kv) >= 5 && kv[:5] == "PATH=" {
+			path = kv[5:]
+		}
+	}
+	for _, dir := range filepath.SplitList(path) {
+		if !filepath.IsAbs(dir) {
+			continue
+		}
+		if path, err := exec.LookPath(filepath.Join(dir, name)); err == nil {
+			return path, nil
+		}
+	}
+	return "", ErrUnsupported
 }

@@ -2,7 +2,6 @@ package harnesskit
 
 import (
 	"context"
-	"slices"
 	"strings"
 )
 
@@ -63,10 +62,10 @@ func (s *Session) openCodex(ctx context.Context, c Config) error {
 	if err != nil {
 		return err
 	}
-	return s.confirmCodex(ctx, c, p, r)
+	return s.confirmCodex(c, p, r)
 }
 
-func (s *Session) confirmCodex(ctx context.Context, c Config, p, r object) error {
+func (s *Session) confirmCodex(c Config, p, r object) error {
 	thread := child(r, "thread")
 	id := str(thread, "id")
 	if id == "" || c.SessionID != "" && id != c.SessionID {
@@ -99,11 +98,6 @@ func (s *Session) confirmCodex(ctx context.Context, c Config, p, r object) error
 		expected := map[string]string{"read-only": "readOnly", "workspace-write": "workspaceWrite", "danger-full-access": "dangerFullAccess"}
 		if str(child(r, "sandbox"), "type") != expected[sandbox] {
 			return ErrUnsupported
-		}
-	}
-	if c.Effort != "" {
-		if err := s.checkEffort(ctx, c.Effort); err != nil {
-			return err
 		}
 	}
 	s.caps.Effort = c.Effort
@@ -205,35 +199,6 @@ func (s *Session) codexHistory(ctx context.Context) ([]Event, error) {
 		}
 		if cursor == p["cursor"] {
 			return nil, ErrRejected
-		}
-		p["cursor"] = cursor
-	}
-}
-
-func (s *Session) checkEffort(ctx context.Context, effort string) error {
-	p := object{"includeHidden": true}
-	for {
-		r, err := s.call(ctx, "model/list", p)
-		if err != nil {
-			return err
-		}
-		for _, model := range list(r, "data") {
-			if str(model, "model") != s.caps.Model {
-				continue
-			}
-			field := Field{Type: "string", ModelDependent: true, Default: str(model, "defaultReasoningEffort")}
-			for _, level := range list(model, "supportedReasoningEfforts") {
-				field.Values = append(field.Values, str(level, "reasoningEffort"))
-			}
-			if !slices.Contains(field.Values, effort) {
-				return ErrUnsupported
-			}
-			s.caps.Fields["effort"] = field
-			return nil
-		}
-		cursor := str(r, "nextCursor")
-		if cursor == "" || p["cursor"] == cursor {
-			return ErrUnsupported
 		}
 		p["cursor"] = cursor
 	}

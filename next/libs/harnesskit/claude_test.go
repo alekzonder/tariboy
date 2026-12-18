@@ -60,6 +60,11 @@ func TestClaudeStreamJSON(t *testing.T) {
 	if e := nextEvent(t, s, "done"); e.Status != "cancelled" {
 		t.Fatal(e)
 	}
+	send("large")
+	if err = s.Respond(nextEvent(t, s, "permission").PermissionID, "allow"); err != nil {
+		t.Fatal(err)
+	}
+	nextEvent(t, s, "done")
 	send("reject")
 	if e := nextEvent(t, s, "error"); e.Status != "rejected" || e.Text != "" {
 		t.Fatal(e)
@@ -135,6 +140,9 @@ func claudeChild() {
 		return
 	}
 	id := value("--session-id")
+	if os.Getenv("READ_ONLY") != "" && !slices.Contains(os.Args, "--no-session-persistence") {
+		return
+	}
 	if want := os.Getenv("EXPECTED"); want != "" {
 		if value("--resume") != want {
 			return
@@ -149,6 +157,7 @@ func claudeChild() {
 		return
 	}
 	d, w := json.NewDecoder(os.Stdin), json.NewEncoder(os.Stdout)
+	d.UseNumber()
 	result := func(text string) {
 		w.Encode(object{"type": "result", "subtype": "success", "session_id": id, "result": text, "is_error": false, "stop_reason": "end_turn"})
 	}
@@ -167,12 +176,16 @@ func claudeChild() {
 			if os.Getenv("UNKNOWN_VERSION") != "" {
 				v = "0.0.1"
 			}
-			w.Encode(object{"type": "control_response", "response": object{"request_id": m["request_id"], "subtype": "success", "response": object{"claude_code_version": v, "current_permission_mode": mode}}})
+			w.Encode(object{"type": "control_response", "response": object{"request_id": m["request_id"], "subtype": "success", "response": object{"claude_code_version": v, "current_permission_mode": mode, "models": []object{{"value": "alias", "supportedEffortLevels": []string{"high"}}}}}})
 			if child(m, "request")["subtype"] == "interrupt" {
 				w.Encode(object{"type": "result", "session_id": id, "subtype": "error_during_execution", "terminal_reason": "aborted_streaming", "is_error": true})
 			}
 		case "control_response":
 			r := child(m, "response")
+			if r["request_id"] == "large" && child(child(r, "response"), "updatedInput")["id"] == json.Number("9007199254740993") {
+				result("")
+				continue
+			}
 			if r["request_id"] != "ask" || child(r, "response")["behavior"] != "deny" {
 				return
 			}
@@ -190,6 +203,8 @@ func claudeChild() {
 				result("message")
 			case "final":
 				result("final")
+			case "large":
+				w.Encode(object{"type": "control_request", "request_id": "large", "request": object{"subtype": "can_use_tool", "input": object{"id": 9007199254740993}}})
 			case "ask":
 				w.Encode(object{"type": "control_request", "request_id": "ask", "request": object{"subtype": "can_use_tool", "tool_name": "Bash", "input": object{"command": "private"}}})
 			case "thinking_delta", "input_json_delta":

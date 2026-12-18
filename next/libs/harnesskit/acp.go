@@ -102,13 +102,13 @@ func (s *Session) configureACP(ctx context.Context, c Config, r object) error {
 		{"model", model, &s.caps.Model}, {"effort", c.Effort, &s.caps.Effort}, {"mode", c.PermissionMode, &s.caps.PermissionMode},
 	} {
 		o := option(r, field.name)
-		if o == nil && field.name == "mode" {
+		if o == nil && field.name == "mode" && modes != nil {
 			o = object{"currentValue": modes["currentModeId"]}
 			for _, m := range list(modes, "availableModes") {
 				o["options"] = appendOption(o["options"], str(m, "id"))
 			}
 		}
-		spec := Field{Type: "string", Default: str(o, "currentValue"), ModelDependent: field.name == "effort"}
+		spec := Field{Support: support(o != nil), Type: "string", Default: str(o, "currentValue"), ModelDependent: field.name == "effort"}
 		for _, v := range list(o, "options") {
 			if val := str(v, "value"); val != "" {
 				spec.Values = append(spec.Values, val)
@@ -126,7 +126,7 @@ func (s *Session) configureACP(ctx context.Context, c Config, r object) error {
 		if field.value == "" || field.value == spec.Default {
 			continue
 		}
-		if !slices.Contains(spec.Values, field.value) {
+		if field.name == "mode" && !slices.Contains(spec.Values, field.value) || field.name != "mode" && str(o, "id") == "" {
 			return ErrUnsupported
 		}
 		if str(o, "id") == "" {

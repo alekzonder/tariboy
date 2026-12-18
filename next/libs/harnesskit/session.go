@@ -18,6 +18,9 @@ type Event struct {
 }
 
 type Session struct {
+	life                                 lifecycle
+	lifecycleEvents                      bool
+	iteration, submitted, accepted       bool
 	claude                               *claudeState
 	mu                                   sync.Mutex
 	once                                 sync.Once
@@ -43,29 +46,21 @@ type approval struct {
 }
 
 func Open(ctx context.Context, c Config) (*Session, error) {
-	s, err := connect(ctx, c)
+	s, err := newSession(c)
 	if err != nil {
 		return nil, err
 	}
-	if s.claude != nil {
-		err = s.openClaude(ctx, c)
-	} else if s.codex {
-		err = s.openCodex(ctx, c)
-	} else {
-		err = s.openACP(ctx, c)
-	}
-	if err != nil {
-		s.Close()
+	if err = s.Start(ctx); err != nil {
 		return nil, err
 	}
 	return s, nil
 }
 
-func (s *Session) ID() string                 { return s.id }
-func (s *Session) Capabilities() Capabilities { return s.caps }
-func (s *Session) Events() <-chan Event       { return s.events }
+func (s *Session) ID() string           { return s.id }
+func (s *Session) Events() <-chan Event { return s.events }
 
 type Snapshot struct {
+	Accepted    bool
 	Outcome     string
 	Seq         uint64
 	RequestID   string
@@ -76,7 +71,7 @@ type Snapshot struct {
 func (s *Session) Snapshot() Snapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	state := Snapshot{Seq: s.seq, RequestID: s.turn, TurnID: s.turnID}
+	state := Snapshot{Accepted: s.accepted, Seq: s.seq, RequestID: s.turn, TurnID: s.turnID}
 	if s.turn == "" {
 		state.Outcome = s.outcome
 	}
@@ -100,8 +95,12 @@ func (s *Session) emit(e Event) {
 		return
 	}
 	e.RequestID = s.turn
-	s.seq++
 	s.progressed = true
+	s.publish(e)
+}
+
+func (s *Session) publish(e Event) {
+	s.seq++
 	e.Seq = s.seq
 	select {
 	case s.events <- e:
@@ -116,6 +115,9 @@ func (s *Session) emit(e Event) {
 }
 
 func (s *Session) finish(kind, status string) {
+	if kind == "done" && status != "cancelled" && status != "interrupted" {
+		s.accepted = true
+	}
 	s.outcome = status
 	s.emit(Event{Kind: kind, Status: status})
 	s.turn = ""
@@ -133,19 +135,37 @@ func (s *Session) Steer(requestID, text string) error {
 	return s.send(requestID, text)
 }
 
+func (s *Session) canSend(expected string) bool {
+	if s.starting || s.cancelling || s.loading || len(s.permissions) > 0 {
+		return false
+	}
+	if expected != "" && expected != s.turn {
+		return false
+	}
+	if s.turn != "" {
+		return s.caps.Steering == Supported
+	}
+	return !s.iteration || !s.submitted
+}
+
 func (s *Session) send(expected, text string) error {
+	if !s.ready() {
+		return ErrClosed
+	}
 	if text == "" {
 		return ErrInvalid
 	}
 	s.mu.Lock()
-	if expected != "" && s.turn != expected || s.starting || s.cancelling || s.loading || len(s.permissions) > 0 {
+	if !s.canSend(expected) {
 		s.mu.Unlock()
 		return ErrBusy
 	}
 	turn := s.turn
-	if turn != "" && s.caps.Steering != Supported {
-		s.mu.Unlock()
-		return ErrBusy
+	if turn == "" {
+		s.submitted = true
+		s.accepted = false
+		s.turnID = ""
+		s.outcome = ""
 	}
 	input := []object{{"type": "text", "text": text}}
 	if !s.codex && turn == "" {
@@ -195,6 +215,9 @@ func (s *Session) send(expected, text string) error {
 }
 
 func (s *Session) Cancel() error {
+	if !s.ready() {
+		return ErrClosed
+	}
 	s.mu.Lock()
 	if s.turn == "" || s.cancelling {
 		s.mu.Unlock()
@@ -279,6 +302,9 @@ func (s *Session) ask(a approval, e Event) {
 }
 
 func (s *Session) Respond(id, choice string) error {
+	if !s.ready() {
+		return ErrClosed
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p := s.permissions[id]
@@ -302,6 +328,9 @@ func (s *Session) Respond(id, choice string) error {
 }
 
 func (s *Session) History(ctx context.Context) ([]Event, error) {
+	if !s.ready() {
+		return nil, ErrClosed
+	}
 	if s.caps.History != Supported {
 		return nil, ErrUnsupported
 	}
@@ -347,23 +376,18 @@ func permissionAction(f frame) string {
 }
 
 func connect(ctx context.Context, c Config) (*Session, error) {
-	caps, err := Inspect(ctx, c.Harness)
+	s, err := newSession(c)
 	if err != nil {
 		return nil, err
 	}
-	if err = c.validate(caps); err != nil {
+	if err = ctx.Err(); err != nil {
 		return nil, err
-	}
-	s := &Session{
-		caps: caps, cwd: c.CWD, id: c.SessionID, codex: c.Harness == "codex",
-		closed: make(chan struct{}), done: make(chan struct{}), events: make(chan Event, 128),
-		pending: make(map[string]func(frame)), permissions: make(map[string]approval),
 	}
 	if err = s.start(c); err != nil {
 		return nil, err
 	}
+	s.life.state = "running"
 	s.caps.Installed = true
-
 	return s, nil
 }
 
