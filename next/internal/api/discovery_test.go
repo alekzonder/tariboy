@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/next/core"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
@@ -149,6 +150,51 @@ func TestTerminalCommands(t *testing.T) {
 		err := a.Registry.Call(t.Context(), "core.iteration.send-keys", map[string]any{"id": "id", "items": items}, nil)
 		if err == nil || !strings.Contains(err.Error(), "items") || strings.Contains(err.Error(), "private") {
 			t.Fatal(err)
+		}
+	}
+}
+
+func TestDiscoveryUsesLaunchPath(t *testing.T) {
+	bin, cwd := t.TempDir(), t.TempDir()
+	t.Setenv("PATH", "/usr/bin:/bin")
+	t.Setenv("HOME", t.TempDir())
+	script := `#!/bin/sh
+case "$1" in
+--version) version-helper;;
+acp) read line; echo '{"id":1,"result":{"protocolVersion":1,"agentInfo":{"version":"2.5.1"}}}'; cat >/dev/null;;
+models) echo probe >> count; echo provider/test;;
+esac`
+	if err := os.WriteFile(filepath.Join(bin, "opencode"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	r, err := core.Open(core.Options{BaseDir: t.TempDir(), RuntimeDir: t.TempDir(), ShimBin: "true", MailBin: "true",
+		Environment: append(os.Environ(), "PATH="+bin+":/usr/bin:/bin")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	a, err := New(r, Identity{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list []harnesskit.Capabilities
+	if err := a.Registry.Call(t.Context(), "core.harness.list", nil, &list); err != nil {
+		t.Fatal(err)
+	}
+	for _, caps := range list {
+		if caps.Harness == "opencode" && !caps.Installed {
+			t.Error("opencode missing in list")
+		}
+	}
+	for i, version := range []string{"2.5.1", "2.5.1", "2.5.2"} {
+		if err := os.WriteFile(filepath.Join(bin, "version-helper"), []byte("#!/bin/sh\necho "+version), 0700); err != nil {
+			t.Fatal(err)
+		}
+		var got inspection
+		err := a.Registry.Call(t.Context(), "core.harness.inspect", map[string]string{"name": "opencode", "cwd": cwd}, &got)
+		count, _ := os.ReadFile(filepath.Join(cwd, "count"))
+		if err != nil || !got.Installed || len(got.Fields["model"].Values) != 1 || strings.Count(string(count), "probe") != 1+i/2 {
+			t.Fatalf("step %d: probes %q, got %+v err %v", i, count, got, err)
 		}
 	}
 }

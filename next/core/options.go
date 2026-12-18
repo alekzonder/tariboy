@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/alekzonder/tariboy/next/core/internal/execution"
@@ -81,4 +82,14 @@ func (o *Options) resolveEnvironment() {
 	if os.Getenv("TARIBOY_SHELL_ENV") == "" {
 		o.Environment = append(o.Environment, "PATH="+execution.UserPath(context.Background()))
 	}
+}
+
+// HarnessPath returns the effective executable search path for new launches.
+func (r *Runtime) HarnessPath() string {
+	for _, item := range slices.Backward(r.opts.Environment) {
+		if path, ok := strings.CutPrefix(item, "PATH="); ok {
+			return path
+		}
+	}
+	return ""
 }

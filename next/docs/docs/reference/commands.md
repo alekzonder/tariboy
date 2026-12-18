@@ -98,7 +98,8 @@ tariboy harness inspect codex --mode session --model MODEL --cwd .
 tariboy harness inspect opencode --mode tmux --model provider/model --refresh
 ```
 
-Inspect starts the installed CLI for metadata without sending a prompt.
+List and inspect use the runtime’s launch PATH, including the login shell
+PATH when available. Inspect starts the installed CLI for metadata without sending a prompt.
 Use a trusted project directory. The CLI defaults to the current directory
 and resolves it locally. Supply an absolute `cwd` to `core.harness.inspect`
 over RPC or omit it to use the daemon directory. Mode defaults to session.
