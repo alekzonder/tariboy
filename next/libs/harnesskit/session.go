@@ -18,6 +18,7 @@ type Event struct {
 }
 
 type Session struct {
+	claude                               *claudeState
 	mu                                   sync.Mutex
 	once                                 sync.Once
 	stdin                                io.WriteCloser
@@ -38,6 +39,7 @@ type approval struct {
 	id      json.RawMessage
 	options map[string]string
 	event   Event
+	input   object
 }
 
 func Open(ctx context.Context, c Config) (*Session, error) {
@@ -45,7 +47,9 @@ func Open(ctx context.Context, c Config) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	if s.codex {
+	if s.claude != nil {
+		err = s.openClaude(ctx, c)
+	} else if s.codex {
 		err = s.openCodex(ctx, c)
 	} else {
 		err = s.openACP(ctx, c)
@@ -147,7 +151,15 @@ func (s *Session) send(expected, text string) error {
 	if !s.codex && turn == "" {
 		s.progressed = false
 		s.turn = strconv.Itoa(s.serial + 1)
-		err := s.request("session/prompt", object{"sessionId": s.id, "prompt": input}, s.acpDone)
+		var err error
+		if s.claude != nil {
+			s.serial++
+			s.claude.streamed = false
+			s.claude.hasText = false
+			err = s.write(object{"type": "user", "session_id": s.id, "message": object{"role": "user", "content": text}})
+		} else {
+			err = s.request("session/prompt", object{"sessionId": s.id, "prompt": input}, s.acpDone)
+		}
 		if err != nil {
 			s.turn = ""
 		}
@@ -189,6 +201,11 @@ func (s *Session) Cancel() error {
 		return ErrBusy
 	}
 	s.cancelling = true
+	if s.claude != nil {
+		defer s.mu.Unlock()
+		clear(s.permissions)
+		return s.claudeControl("interrupt", s.turn)
+	}
 	for id, p := range s.permissions {
 		delete(s.permissions, id)
 		result := object{"decision": "cancel"}
@@ -241,21 +258,24 @@ func (s *Session) permission(f frame) bool {
 	default:
 		return false
 	}
-	id := rand.Text()
+	s.ask(approval{id: f.ID, options: choices}, Event{Kind: "permission", ItemID: str(p, "itemId"), Text: permissionAction(f)})
+	return true
+}
 
-	e := Event{Kind: "permission", PermissionID: id, ItemID: str(p, "itemId")}
-	for k := range choices {
+func (s *Session) ask(a approval, e Event) {
+	id := rand.Text()
+	e.PermissionID = id
+	for k := range a.options {
 		e.Choices = append(e.Choices, k)
 	}
 	slices.Sort(e.Choices)
-	e.Text = permissionAction(f)
 	e.Seq = s.seq + 1
 	e.SessionID = s.id
 	e.RequestID = s.turn
-	s.permissions[id] = approval{f.ID, choices, e}
+	a.event = e
+	s.permissions[id] = a
 	e.Choices = slices.Clone(e.Choices)
 	s.emit(e)
-	return true
 }
 
 func (s *Session) Respond(id, choice string) error {
@@ -267,6 +287,9 @@ func (s *Session) Respond(id, choice string) error {
 		return ErrInvalid
 	}
 	delete(s.permissions, id)
+	if s.claude != nil {
+		return s.claudeRespond(p, v)
+	}
 	result := object{"decision": v}
 	if !s.codex {
 		outcome := object{"outcome": "selected", "optionId": v}
@@ -281,6 +304,9 @@ func (s *Session) Respond(id, choice string) error {
 func (s *Session) History(ctx context.Context) ([]Event, error) {
 	if s.caps.History != Supported {
 		return nil, ErrUnsupported
+	}
+	if s.claude != nil {
+		return claudeHistory(ctx, s.claude.dir, s.id)
 	}
 	if s.codex {
 		return s.codexHistory(ctx)
@@ -346,6 +372,12 @@ func connect(ctx context.Context, c Config) (*Session, error) {
 func ReadHistory(ctx context.Context, c Config) ([]Event, error) {
 	if c.SessionID == "" {
 		return nil, ErrInvalid
+	}
+	if c.Harness == "claude" {
+		if err := c.Validate(ctx); err != nil {
+			return nil, err
+		}
+		return claudeHistory(ctx, claudeDir(c), c.SessionID)
 	}
 	s, err := connect(ctx, c)
 	if err != nil {

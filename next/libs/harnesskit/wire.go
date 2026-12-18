@@ -26,6 +26,9 @@ type frame struct {
 
 func (s *Session) start(c Config) error {
 	args := commands[c.Harness]
+	if c.Harness == "claude" {
+		args = s.claudeArgs(c, args)
+	}
 	bin := args[0]
 	if c.Env != nil {
 		bin = ""
@@ -81,6 +84,12 @@ func (s *Session) start(c Config) error {
 		scan := bufio.NewScanner(out)
 		scan.Buffer(nil, maxFrame)
 		for scan.Scan() {
+			if s.claude != nil {
+				if !s.claudeFrame(scan.Bytes()) {
+					break
+				}
+				continue
+			}
 			var f frame
 			if json.Unmarshal(scan.Bytes(), &f) != nil || !s.dispatch(f) {
 				break
@@ -91,6 +100,9 @@ func (s *Session) start(c Config) error {
 		s.mu.Lock()
 		if s.turn != "" {
 			s.finish("error", "disconnected")
+		}
+		if s.claude != nil {
+			close(s.claude.init)
 		}
 		close(s.events)
 		s.mu.Unlock()
@@ -112,7 +124,9 @@ func (s *Session) Close() error { s.stop(); <-s.done; return nil }
 
 // All writes and frame dispatch hold mu. A stuck child cannot hold it indefinitely.
 func (s *Session) write(m object) error {
-	m["jsonrpc"] = "2.0"
+	if s.claude == nil {
+		m["jsonrpc"] = "2.0"
+	}
 	b, err := json.Marshal(m)
 	if err != nil || len(b) >= maxFrame {
 		return ErrInvalid

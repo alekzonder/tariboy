@@ -20,8 +20,7 @@ func fake(t *testing.T, name string) Config {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bin := map[string]string{"claude": "claude-agent-acp", "codex": "codex", "opencode": "opencode"}[name]
-	if err = os.WriteFile(filepath.Join(dir, bin), []byte("#!/bin/sh\nexec \"$TEST_EXE\" -test.run=^TestChild$\n"), 0700); err != nil {
+	if err = os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\nexec \"$TEST_EXE\" -test.run=^TestChild$ -- \"$@\"\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
@@ -32,7 +31,7 @@ func nextEvent(t *testing.T, s *Session, kind string) Event {
 	t.Helper()
 	select {
 	case e, ok := <-s.Events():
-		if !ok || e.Kind != kind || e.SessionID != "native" || e.RequestID == "" {
+		if !ok || e.Kind != kind || e.SessionID != s.ID() || e.RequestID == "" {
 			t.Fatalf("want %s, got %+v", kind, e)
 		}
 		return e
@@ -43,7 +42,7 @@ func nextEvent(t *testing.T, s *Session, kind string) Event {
 }
 
 func TestSessionContract(t *testing.T) {
-	for _, name := range []string{"codex", "claude", "opencode"} {
+	for _, name := range []string{"codex", "opencode"} {
 		t.Run(name, func(t *testing.T) {
 			c := fake(t, name)
 			s, err := Open(t.Context(), c)
@@ -139,6 +138,10 @@ func TestChild(t *testing.T) {
 		return
 	}
 	defer os.Exit(0)
+	if name == "claude" {
+		claudeChild()
+		return
+	}
 	d := json.NewDecoder(os.Stdin)
 	w := json.NewEncoder(os.Stdout)
 	type obj = map[string]any
@@ -149,12 +152,7 @@ func TestChild(t *testing.T) {
 		if strings.Contains(strings.Join(os.Environ(), " "), "=private") {
 			return
 		}
-		switch name {
-		case "claude":
-			if os.Getenv("ANTHROPIC_BASE_URL") != "http://127.0.0.1:4567/lease" {
-				return
-			}
-		case "opencode":
+		if name == "opencode" {
 			model = "tariboy/test"
 			if !strings.Contains(os.Getenv("OPENCODE_CONFIG_CONTENT"), "http://127.0.0.1:4567/lease/v1") {
 				return
@@ -190,8 +188,6 @@ func TestChild(t *testing.T) {
 				switch name {
 				case "codex":
 					issue = obj{"code": -32600, "message": "no rollout found for thread id native"}
-				case "claude":
-					issue = obj{"code": -32002, "message": "Resource not found", "data": obj{"sessionId": "native"}}
 				case "opencode":
 					issue = obj{"code": -32602, "message": "Invalid params: session not found: native", "data": obj{"sessionId": "native"}}
 				}
@@ -201,7 +197,7 @@ func TestChild(t *testing.T) {
 		}
 		switch m["method"] {
 		case "initialize":
-			version := map[string]string{"claude": "0.118.1", "opencode": "2.5.1"}[name]
+			version := "2.5.1"
 			agent := "codex/0.178.0"
 			if os.Getenv("UNKNOWN_VERSION") != "" {
 				agent = "codex/0.1.0"
@@ -339,7 +335,7 @@ func TestCatalog(t *testing.T) {
 	}
 }
 func TestProxyAndSettings(t *testing.T) {
-	for _, name := range []string{"claude", "codex", "opencode"} {
+	for _, name := range []string{"codex", "opencode"} {
 		t.Run(name, func(t *testing.T) {
 			c := fake(t, name)
 			c.Env = append(c.Env, "TEST_SETTINGS=1", "ANTHROPIC_AUTH_TOKEN=private", "OPENAI_API_KEY=private")
@@ -379,7 +375,7 @@ func TestProxyAndSettings(t *testing.T) {
 }
 
 func TestLateFailureAndOverflow(t *testing.T) {
-	c := fake(t, "claude")
+	c := fake(t, "opencode")
 	c.Env = append(c.Env, "LATE=1")
 	s, err := Open(t.Context(), c)
 	if err != nil {
@@ -412,7 +408,8 @@ func TestLateFailureAndOverflow(t *testing.T) {
 }
 
 func TestProxyVersion(t *testing.T) {
-	c := fake(t, "claude")
+	c := fake(t, "opencode")
+	c.Model = "test"
 	c.Proxy = &Proxy{BaseURL: "http://127.0.0.1:4567/lease/v1"}
 	c.Env = append(c.Env, "UNKNOWN_VERSION=1")
 	s, err := Open(t.Context(), c)
@@ -423,7 +420,7 @@ func TestProxyVersion(t *testing.T) {
 }
 
 func TestPendingSnapshot(t *testing.T) {
-	c := fake(t, "claude")
+	c := fake(t, "opencode")
 	c.Env = append(c.Env, "FLOOD=1")
 	s, err := Open(t.Context(), c)
 	if err != nil {
@@ -480,7 +477,7 @@ func TestUnknownCodex(t *testing.T) {
 func TestPromptOutcome(t *testing.T) {
 	for test, want := range map[string]string{"refuse": "rejected", "malformed": "uncertain", "internal": "uncertain", "thought": "failed", "image": "failed", "resource": "failed"} {
 		t.Run(test, func(t *testing.T) {
-			c := fake(t, "claude")
+			c := fake(t, "opencode")
 			c.Env = append(c.Env, "EARLY="+test)
 			s, err := Open(t.Context(), c)
 			if err != nil {
@@ -498,7 +495,7 @@ func TestPromptOutcome(t *testing.T) {
 }
 
 func TestSessionLoss(t *testing.T) {
-	for _, name := range []string{"codex", "opencode", "claude"} {
+	for _, name := range []string{"codex", "opencode"} {
 		for _, loss := range []string{"yes", "no"} {
 			c := fake(t, name)
 			c.SessionID = "native"
