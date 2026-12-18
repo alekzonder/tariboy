@@ -64,6 +64,12 @@ func TestClaudeStreamJSON(t *testing.T) {
 	if e := nextEvent(t, s, "error"); e.Status != "rejected" || e.Text != "" {
 		t.Fatal(e)
 	}
+	for _, kind := range []string{"thinking_delta", "input_json_delta"} {
+		send(kind)
+		if e := nextEvent(t, s, "error"); e.Status != "failed" || e.Text != "" {
+			t.Errorf("%s: %+v", kind, e)
+		}
+	}
 	send("lost")
 	if e := nextEvent(t, s, "error"); e.Status != "disconnected" {
 		t.Fatal(e)
@@ -186,6 +192,11 @@ func claudeChild() {
 				result("final")
 			case "ask":
 				w.Encode(object{"type": "control_request", "request_id": "ask", "request": object{"subtype": "can_use_tool", "tool_name": "Bash", "input": object{"command": "private"}}})
+			case "thinking_delta", "input_json_delta":
+				kind := str(child(m, "message"), "content")
+				key := map[string]string{"thinking_delta": "thinking", "input_json_delta": "partial_json"}[kind]
+				w.Encode(object{"type": "stream_event", "session_id": id, "event": object{"type": "content_block_delta", "delta": object{"type": kind, key: "private"}}})
+				fallthrough
 			case "reject":
 				w.Encode(object{"type": "assistant", "session_id": id, "is_api_error_message": true, "message": object{"content": []object{{"type": "text", "text": "private"}}}})
 				w.Encode(object{"type": "result", "session_id": id, "subtype": "success", "is_error": true, "api_error_status": 400, "result": "private"})
