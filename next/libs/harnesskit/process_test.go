@@ -104,17 +104,43 @@ func TestTerminal(t *testing.T) {
 	if err = h.SendKeys([]KeyItem{{Text: "Enter"}, {Key: "Enter"}, {Key: "C-c"}, {Key: "C-d"}}); err != nil {
 		t.Fatal(err)
 	}
+	if err = h.Send("single"); err != nil {
+		t.Fatal(err)
+	}
 	if err = h.Send("  Δ\n雪 "); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool {
 		data, _ := os.ReadFile(filepath.Join(c.CWD, "input"))
-		return string(data) == "Enter\r\x03\x04\x1b[200~  Δ\n雪 \x1b[201~\r"
+		return string(data) == "\x1b[200~Enter\x1b[201~\r\x03\x04"+
+			"\x1b[200~single\x1b[201~\r\x1b[200~  Δ\n雪 \x1b[201~\r"
 	})
 	if h.Cancel() != nil || h.Close() != nil || h.Send("late") != ErrClosed {
 		t.Fatal(h.Status())
 	}
 }
+func TestTerminalRawPaste(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip(err)
+	}
+	c := processFixture(t, "stub", "tmux", "stty raw -echo; echo READY; cat >input")
+	h := startProcess(t, c)
+	waitFor(t, func() bool {
+		scr, _ := h.Screen()
+		return strings.Contains(scr, "READY")
+	})
+	if err := h.Send("single"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.SendKeys([]KeyItem{{Text: "Enter"}, {Key: "Enter"}}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool {
+		data, _ := os.ReadFile(filepath.Join(c.CWD, "input"))
+		return string(data) == "single\rEnter\r"
+	})
+}
+
 func waitFor(t *testing.T, ok func() bool) {
 	t.Helper()
 	for range 200 {
