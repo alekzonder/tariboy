@@ -166,6 +166,8 @@ def exchange(iteration):
     wait(lambda: call("iteration", "get", bob)["status"] != "running")
     for agent, expected in (("alice", iteration), ("bob", bob)):
         row, = call("iteration", "list", agent)
+        journal = call("iteration", "logs", expected)
+        assert "[shim]" in journal and "[core]" in journal, journal
         assert row["id"] == expected and row["status"] == "completed", row
     assert Path("starts").read_text() == "started\n"
     request, = json.loads(Path("request").read_text())

@@ -118,12 +118,13 @@ func iterations(a *API, r *core.Runtime) error {
 		bind(a, "core.iteration.resize", "Resize the live terminal", "id cols rows", "", func(ctx context.Context, p dimensions) (struct{}, error) {
 			return struct{}{}, r.Iterations.Resize(ctx, p.ID, p.Cols, p.Rows)
 		}),
-		bind(a, "core.iteration.logs", "Read stdout, stderr, core or shim logs", "id stream", "", func(ctx context.Context, p logs) (string, error) {
-			if p.Stream == "" {
-				p.Stream = "stdout"
-			}
+		bind(a, "core.iteration.logs", "Read the combined iteration journal or a single log stream", "id stream", "", func(ctx context.Context, p logs) (string, error) {
 			data, err := r.Iterations.Logs(ctx, p.ID, p.Stream)
-			return logTail(string(data)), err
+			tail := logTail(string(data))
+			if p.Stream == "" && len(tail) < len(data) {
+				tail = string(core.TrimJournal(data, len(tail)))
+			}
+			return tail, err
 		}),
 	)
 }

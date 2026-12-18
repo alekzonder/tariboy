@@ -67,6 +67,7 @@ tariboy agent create alice --image sample --harness codex --execution-mode sessi
 tariboy iteration start alice --prompt 'Check the tests'
 tariboy iteration send ID 'Focus on the parser'
 tariboy iteration history ID
+tariboy iteration logs ID
 tariboy iteration logs ID core
 tariboy iteration logs ID shim
 ```
@@ -122,6 +123,13 @@ ACP history requires exclusive access and can be busy during a run. Native
 history is unavailable for unbound exec and tmux runs. Keep history private.
 
 The private iteration `logs/core.log` records lifecycle, trigger and outcome.
-Read process diagnostics separately with the shim stream. The stdout and
-stderr log options remain available for ordinary harness runs. Session
-protocol frames stay out of logs.
+The combined journal merges core and shim timestamps with process output.
+Each exec write and tmux pane read records the byte offset and UTC receipt
+time in a private `.idx` file beside the raw log. Lines use the time of
+their first retained byte. Ties keep source order (core, shim, stdout,
+stderr) and line order within each source. Tmux combines terminal output
+in stdout. Session protocol frames stay out of logs.
+
+Without timestamps, including older process logs, lines appear in separate
+source blocks marked “время неизвестно”. Their relative timing is unknown.
+Missing and unsupported streams are skipped. Read errors are reported.

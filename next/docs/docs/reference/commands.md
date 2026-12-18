@@ -119,6 +119,18 @@ path overrides disable reuse. Use `--refresh` after
 changes outside these files, such as a provider catalog update. Restarting
 the daemon clears the cache. Launch checks always run independently.
 
+## Iteration logs
+
+`tariboy iteration logs ID` and `core.iteration.logs` without `stream`
+return a combined journal with UTC times and source labels. The tail is
+limited to 512 KiB and may be shortened to fit the RPC response. Treat it
+as private because it can contain process output.
+
+Scripts that previously relied on the default stdout must now use
+`tariboy iteration logs ID stdout` or set `stream` to `stdout` in RPC.
+An explicit `core`, `shim`, `stdout` or `stderr` selects the original stream.
+Session runs support only `core` and `shim`.
+
 ## Terminal input
 
 ```sh

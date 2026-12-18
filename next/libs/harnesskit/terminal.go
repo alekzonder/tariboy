@@ -21,6 +21,7 @@ import (
 type TerminalConfig struct {
 	Session, LogPath string
 	Supervisor, Env  []string
+	LogCommand       []string // Optional pipe-pane consumer in place of appending to LogPath.
 	Exited           <-chan struct{}
 	ExitCode         func() (int, error)
 }
@@ -133,8 +134,13 @@ kill -KILL 0`
 	if err != nil || pid <= 0 {
 		return 0, ErrClosed
 	}
-	if t.LogPath != "" {
-		if _, err = t.call(ctx, "", "pipe-pane", "-t", t.pane, "cat >> "+shellQuote(strings.ReplaceAll(t.LogPath, "#", "##"))); err != nil {
+	if len(t.LogCommand) > 0 || t.LogPath != "" {
+		command := "cat >> " + shellQuote(t.LogPath)
+		if len(t.LogCommand) > 0 {
+			command = "exec " + shellJoin(t.LogCommand)
+		}
+		command = strings.NewReplacer("#", "##", "%", "%%").Replace(command)
+		if _, err = t.call(ctx, "", "pipe-pane", "-t", t.pane, command); err != nil {
 			return 0, err
 		}
 	}

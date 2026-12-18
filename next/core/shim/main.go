@@ -2,9 +2,12 @@ package shim
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"syscall"
+
+	"github.com/alekzonder/tariboy/next/core/internal/logindex"
 )
 
 // Main is the entry point for a shim executable. Pass os.Args[1:].
@@ -14,6 +17,18 @@ func Main(args []string) error {
 	}
 	if len(args) > 0 && args[0] == "tool" {
 		return tool(args[1:], os.Stdout)
+	}
+	if len(args) == 3 && args[0] == TmuxSupervisorMode && args[1] == "--log" {
+		w, err := logindex.Create(args[2])
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(w, os.Stdin)
+		w.Close()
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(args[2]+".done", nil, 0600)
 	}
 	if len(args) >= 6 && args[0] == TmuxSupervisorMode && args[3] == "--locked" && args[4] == "--" {
 		// A pane can be scheduled after its outer shim has died. Hold a shared

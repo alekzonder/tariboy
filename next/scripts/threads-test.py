@@ -162,6 +162,7 @@ def exercise(tmp):
             time.sleep(.05)
         assert call("iteration", "history", iid)["scope"] == "session"
         assert "completed" in call("iteration", "logs", iid, "core")
+        assert "[shim] opening session" in call("iteration", "logs", iid)
         assert call("agent", "get", "alice")["session_id"] == "native"
         call("agent", "session", "reset", "alice")
         assert "session_id" not in call("agent", "get", "alice")
