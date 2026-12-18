@@ -260,11 +260,8 @@ func (p *process) SendKeys(items []KeyItem) error {
 		if item.Key != "" {
 			_, err = t.call(ctx, "", "send-keys", "-t", t.pane, item.Key)
 		} else {
-			args := []string{"load-buffer", "-b", "literal", "-", ";", "paste-buffer", "-b", "literal", "-d", "-r", "-t", t.pane}
-			if strings.ContainsAny(item.Text, "\n\r") {
-				args = append(args, "-p")
-			}
-			_, err = t.call(ctx, item.Text, args...)
+			_, err = t.call(ctx, item.Text, "load-buffer", "-b", "literal", "-", ";",
+				"paste-buffer", "-b", "literal", "-d", "-r", "-p", "-t", t.pane)
 		}
 		if err != nil {
 			return err
