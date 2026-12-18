@@ -14,6 +14,7 @@ import (
 func TestDiscoveryCache(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("OPENCODE_CONFIG", "")
 	t.Setenv("PATH", home+":"+os.Getenv("PATH"))
 	write := func(name, value string) {
 		t.Helper()
@@ -27,6 +28,7 @@ case "$1" in
 --version) cat "$HOME/version";;
 models)
 echo probe >> "$HOME/count"
+if test -n "$OPENCODE_CONFIG"; then cat "$OPENCODE_CONFIG"; exit; fi
 if test -f "$HOME/empty"; then exit 1; fi
 echo provider/test
 if test -f "$HOME/fail"; then echo secret >&2; exit 1; fi
@@ -96,6 +98,16 @@ esac
 	probe(15, false, true)
 	os.Remove(filepath.Join(home, "empty"))
 	probe(16, false, false)
+	t.Run("relative project override", func(t *testing.T) {
+		t.Setenv("OPENCODE_CONFIG", "custom.conf")
+		for _, model := range []string{"provider/first", "provider/second"} {
+			write("custom.conf", model)
+			got, err := d.inspect(t.Context(), p)
+			if values := got.Fields["model"].Values; err != nil || len(values) != 1 || values[0] != model {
+				t.Fatalf("want %s, got %v (%v)", model, values, err)
+			}
+		}
+	})
 	d.managed = true
 	p.Model = "alias"
 	got, err := d.inspect(t.Context(), p)

@@ -234,6 +234,10 @@ func fingerprintVersion(ctx context.Context, h io.Writer, bin, cwd string) bool 
 }
 
 func settingDigest(path string) ([]byte, bool) {
+	// A harness may resolve overrides relative to its project instead of the daemon.
+	if !filepath.IsAbs(path) {
+		return nil, false
+	}
 	info, err := os.Stat(path)
 	if os.IsNotExist(err) {
 		return nil, true
