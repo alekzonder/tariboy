@@ -1,0 +1,250 @@
+package harnesskit
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// sessionNamespace anchors the UUIDv5 derivation of session ids. It is an
+// arbitrary fixed UUID; changing it would remap every iteration to a new
+// session id, so treat it as stable.
+var sessionNamespace = uuid.MustParse("2f1c8d3e-9b4a-4c6d-8e0f-1a2b3c4d5e6f")
+
+// ensureUUID returns a valid UUID string for use as a harness --session-id.
+// claude requires --session-id to be a UUID, but tariboy identifies
+// iterations with human-readable ids like "daring-sparrow-20260705161437-1".
+// A value that already parses as a UUID is passed through unchanged; anything
+// else is mapped to a deterministic UUIDv5 so the session id stays stable and
+// unique per iteration.
+func ensureUUID(sid string) string {
+	if sid == "" {
+		return "00000000-0000-0000-0000-000000000000"
+	}
+	if _, err := uuid.Parse(sid); err == nil {
+		return sid
+	}
+	return uuid.NewSHA1(sessionNamespace, []byte(sid)).String()
+}
+
+func probeCommand(ctx context.Context, bin string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = time.Second
+	return cmd
+}
+
+func (c Config) program() (string, error) {
+	switch c.Harness {
+	case "cursor":
+		return c.executable("agent")
+	case "stub":
+		env := c.Env
+		if env == nil {
+			env = os.Environ()
+		}
+		for i := len(env) - 1; i >= 0; i-- {
+			if path, ok := strings.CutPrefix(env[i], "TARIBOY_STUB_HARNESS="); ok {
+				if filepath.IsAbs(path) {
+					if _, err := exec.LookPath(path); err == nil {
+						return path, nil
+					}
+				}
+				break
+			}
+		}
+		return "", ErrUnsupported
+	}
+	return c.executable(c.Harness)
+}
+
+// Preflight checks the actual CLI and proxy route without opening a conversation.
+// Session protocols check their native handshake independently.
+func Preflight(ctx context.Context, c Config) (Capabilities, error) {
+	caps, err := Catalog(c.Harness, c.Mode)
+	if err != nil {
+		return caps, err
+	}
+	if err = c.validate(caps); err != nil {
+		return caps, err
+	}
+	_, err = c.preflight(ctx, &caps)
+	return caps, err
+}
+
+func (c Config) preflight(ctx context.Context, caps *Capabilities) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	bin, err := c.program()
+	caps.Installed = err == nil
+	if err != nil {
+		return "", err
+	}
+	if c.Mode == "tmux" {
+		if _, err = c.executable("tmux"); err != nil {
+			return "", err
+		}
+	}
+	if c.Proxy == nil {
+		return bin, nil
+	}
+	if caps.Provider == "" || caps.VerifiedVersion == "" {
+		return "", ErrUnsupported
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	cmd := probeCommand(ctx, bin, "--version")
+	cmd.Dir, cmd.Env = c.CWD, c.environment()
+	out := &boundedOutput{remaining: 4096}
+	cmd.Stdout = out
+	if err = cmd.Run(); err != nil || out.remaining == 0 {
+		return "", ErrRejected
+	}
+	version := strings.TrimSpace(out.buf.String())
+	switch c.Harness {
+	case "claude":
+		version = strings.TrimSuffix(version, " (Claude Code)")
+	case "codex":
+		version = strings.TrimPrefix(version, "codex-cli ")
+	case "opencode":
+		version = strings.TrimPrefix(version, "opencode v")
+	}
+	if version != caps.VerifiedVersion {
+		caps.Proxy = Unsupported
+		if match := semanticVersion.FindStringSubmatch(version); match != nil {
+			caps.Version = strings.Join(match[1:], ".")
+		}
+		return "", ErrUnsupported
+	}
+	caps.Proxy, caps.Version = Supported, version
+	return bin, nil
+}
+
+func (c Config) launch(bin string) (argv, env []string, err error) {
+	tui := c.Mode == "tmux"
+	argv = []string{bin}
+	env = c.environment()
+	switch c.Harness {
+	case "stub":
+		return append(argv, c.PromptPath), env, nil
+	case "codex":
+		argv = append(argv, c.codexFlags()...)
+	case "claude":
+		if !tui {
+			argv = append(argv, "-p", "--output-format", "stream-json", "--verbose")
+		}
+		argv = append(argv, "--dangerously-skip-permissions", "--session-id", ensureUUID(c.SessionID))
+		if c.Proxy != nil {
+			argv = append(argv, "--setting-sources", "")
+		}
+		if c.Effort != "" {
+			argv = append(argv, "--effort", c.Effort)
+		}
+		if !c.Bare {
+			env = append([]string{"CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false"}, env...)
+		}
+	case "cursor":
+		if !tui {
+			argv = append(argv, "-p", "--output-format", "stream-json", "--trust")
+		}
+		argv = append(argv, "--force")
+	case "opencode":
+		if !tui {
+			argv = append(argv, "run")
+		}
+		if tui || c.Proxy != nil {
+			argv = append(argv, "--standalone")
+		}
+		if tui && c.Proxy == nil && c.Model != "" {
+			env, err = openCodeTUIModel(env, c.Model)
+			if err != nil {
+				return nil, nil, err
+			}
+		}
+		if c.Proxy != nil {
+			c.Model = "tariboy/" + c.Model
+		}
+	}
+	if c.Model != "" && !(c.Harness == "opencode" && tui) {
+		argv = append(argv, "--model", c.Model)
+	}
+	if c.Bare {
+		return argv, env, nil
+	}
+	argv = append(argv, c.Skills.Args...)
+	env = append(env, c.Skills.Env...)
+	argv, err = c.withPrompt(argv)
+	return argv, env, err
+}
+
+func (c Config) withPrompt(argv []string) ([]string, error) {
+	// Keep large prompts out of argv except where the TUI requires a tty.
+	if c.Harness == "cursor" || c.Mode == "tmux" && c.Harness != "claude" {
+		info, err := os.Stat(c.PromptPath)
+		if err != nil || info.Size() >= 32*4096 {
+			return nil, ErrInvalid
+		}
+		flag := "--"
+		if c.Harness == "opencode" {
+			flag = "--prompt"
+		}
+		// A sentinel preserves trailing newlines in the prompt.
+		const positional = `p=$(cat <"$1" && printf .) || exit 1; shift; exec "$@" "${p%.}"`
+		argv = append([]string{"/bin/sh", "-c", positional, "prompt", c.PromptPath}, argv...)
+		return append(argv, flag), nil
+	}
+	const stdin = `p=$1; shift; exec "$@" <"$p"`
+	return append([]string{"/bin/sh", "-c", stdin, "prompt", c.PromptPath}, argv...), nil
+}
+
+func (c Config) codexFlags() []string {
+	approval := "--yolo"
+	if c.PermissionMode == "approve-for-me" {
+		approval = "--approve-for-me"
+	}
+	args := []string{"-c", "allow_login_shell=false", approval, "--cd", c.CWD}
+	if c.Mode == "exec" {
+		args = append([]string{"exec", "--json", "--skip-git-repo-check"}, args...)
+	}
+	if c.Proxy != nil {
+		args = append(args, "-c", `model_provider="tariboy"`,
+			"-c", `model_providers.tariboy.name="Tariboy"`,
+			"-c", "model_providers.tariboy.base_url="+strconv.Quote(c.Proxy.BaseURL),
+			"-c", `model_providers.tariboy.env_key="OPENAI_API_KEY"`,
+			"-c", `model_providers.tariboy.wire_api="responses"`)
+	}
+	if c.Effort != "" {
+		args = append(args, "-c", "model_reasoning_effort="+strconv.Quote(c.Effort))
+	}
+	return args
+}
+
+// OpenCode 2.5.1 accepts --model for run but its TUI reads the config.
+func openCodeTUIModel(env []string, model string) ([]string, error) {
+	const key = "OPENCODE_CONFIG_CONTENT="
+	config := map[string]json.RawMessage{}
+	for i := len(env) - 1; i >= 0; i-- {
+		if raw, ok := strings.CutPrefix(env[i], key); ok {
+			if raw != "" && (json.Unmarshal([]byte(raw), &config) != nil || config == nil) {
+				return nil, ErrInvalid
+			}
+			break
+		}
+	}
+	config["model"], _ = json.Marshal(model)
+	b, err := json.Marshal(config)
+	if err != nil {
+		return nil, ErrInvalid
+	}
+	return append(env, key+string(b)), nil
+}

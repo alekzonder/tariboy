@@ -1,10 +1,11 @@
-// Package harnesskit runs one native harness session over private stdio.
+// Package harnesskit runs one harness process, private terminal or native session.
 package harnesskit
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/url"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -25,6 +27,12 @@ var (
 )
 
 type Config struct {
+	PromptPath     string            `json:"prompt_path,omitempty"`
+	Bare           bool              `json:"bare,omitempty"`
+	Skills         SkillLaunchConfig `json:"skills,omitempty"`
+	Stdout, Stderr io.Writer         `json:"-"`
+	TermGrace      time.Duration     `json:"-"`
+	Tmux           *TerminalConfig   `json:"-"`
 	// Started receives the child process group before handshake. An error aborts startup.
 	Started func(int) error `json:"-"`
 	// StartupLease is inherited as fd 3 so a child holds the host lock even before Started.
@@ -44,7 +52,8 @@ type Config struct {
 	Proxy          *Proxy         `json:"-"`
 }
 type Proxy struct {
-	BaseURL string `json:"-"`
+	BaseURL  string `json:"-"`
+	Provider string `json:"-"`
 }
 type Support string
 
@@ -158,6 +167,9 @@ func Catalog(name, mode string) (Capabilities, error) {
 }
 
 func processCatalog(c Capabilities) Capabilities {
+	// Process routes must be rechecked separately from the native protocols.
+	c.VerifiedVersion = map[string]string{"claude": "2.1.346", "opencode": "2.5.1", "codex": "0.178.0"}[c.Harness]
+	c.RequiresProxyModel = c.Harness == "opencode"
 	c.Transport = c.Mode
 	c.History, c.Resume, c.Steering, c.Permissions = Unsupported, Unsupported, Unsupported, Unsupported
 	if c.Provider == "" {
@@ -206,12 +218,16 @@ func (c Config) validate(caps Capabilities) error {
 		return ErrInvalid
 	}
 	if c.Proxy != nil {
-		return c.validateProxy()
+		return c.validateProxy(caps)
 	}
 	return nil
 }
 
-func (c Config) validateProxy() error {
+func (c Config) validateProxy(caps Capabilities) error {
+	if caps.Provider == "" || c.Proxy.Provider != "" && c.Proxy.Provider != caps.Provider {
+		return ErrUnsupported
+	}
+
 	u, err := url.Parse(c.Proxy.BaseURL)
 	if err != nil || u.Scheme != "http" || !net.ParseIP(u.Hostname()).IsLoopback() || u.Port() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || !strings.HasSuffix(c.Proxy.BaseURL, "/v1") {
 		return ErrInvalid
