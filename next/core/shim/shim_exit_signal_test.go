@@ -1,87 +1,14 @@
 package shim
 
 import (
-	"context"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 )
-
-// failOnTmux makes any tmux call fail the test: the waits below must end
-// without consulting the has-session fallback.
-func failOnTmux(t *testing.T) {
-	t.Helper()
-	old := execCommand
-	t.Cleanup(func() { execCommand = old })
-	execCommand = func(name string, args ...string) *exec.Cmd {
-		t.Errorf("unexpected command %s %v", name, args)
-		return exec.Command("/bin/false")
-	}
-}
-
-// waitEnd runs waitTmuxEnd in a goroutine so a regression fails instead of
-// hanging the package.
-func waitEnd(t *testing.T, ctx context.Context, exited <-chan struct{}, fallback <-chan time.Time) tmuxWaitEnd {
-	t.Helper()
-	got := make(chan tmuxWaitEnd, 1)
-	go func() { got <- waitTmuxEnd(ctx, "managed", exited, fallback) }()
-	select {
-	case end := <-got:
-		return end
-	case <-time.After(5 * time.Second):
-		t.Fatal("waitTmuxEnd did not return")
-		return ""
-	}
-}
-
-func TestWaitTmuxEndReturnsOnSupervisorSignalWithoutTicker(t *testing.T) {
-	failOnTmux(t)
-	exited := make(chan struct{})
-	close(exited)
-	if end := waitEnd(t, context.Background(), exited, nil); end != tmuxEndHarnessExited {
-		t.Fatalf("end = %q, want %q", end, tmuxEndHarnessExited)
-	}
-}
-
-func TestWaitTmuxEndReturnsOnContextCancel(t *testing.T) {
-	failOnTmux(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if end := waitEnd(t, ctx, make(chan struct{}), nil); end != tmuxEndCanceled {
-		t.Fatalf("end = %q, want %q", end, tmuxEndCanceled)
-	}
-}
-
-func TestWaitTmuxEndFallbackTickEndsOnlyWhenSessionIsGone(t *testing.T) {
-	old := execCommand
-	t.Cleanup(func() { execCommand = old })
-	checks := 0
-	execCommand = func(name string, args ...string) *exec.Cmd {
-		if name != "tmux" || len(args) == 0 || args[0] != "has-session" {
-			t.Errorf("unexpected command %s %v", name, args)
-		}
-		checks++
-		if checks == 1 {
-			return exec.Command("true") // still alive on the first tick
-		}
-		return exec.Command("/bin/false")
-	}
-	ticks := make(chan time.Time, 2)
-	ticks <- time.Time{}
-	ticks <- time.Time{}
-	if end := waitEnd(t, context.Background(), make(chan struct{}), ticks); end != tmuxEndSessionGone {
-		t.Fatalf("end = %q, want %q", end, tmuxEndSessionGone)
-	}
-	if checks != 2 {
-		t.Fatalf("has-session checks = %d, want 2", checks)
-	}
-}
 
 func serveShortSocket(t *testing.T, h Handler) string {
 	t.Helper()
@@ -101,7 +28,7 @@ func serveShortSocket(t *testing.T, h Handler) string {
 }
 
 func TestHarnessExitedRPCClosesWaitChannelOnce(t *testing.T) {
-	s := &tmuxShim{session: "managed", supervisorToken: "run", harnessExited: make(chan struct{})}
+	s := &processShim{supervisorToken: "run", harnessExited: make(chan struct{})}
 	sock := serveShortSocket(t, s)
 	for i := 0; i < 2; i++ {
 		if err := Dial(sock).NotifyHarnessExited("run"); err != nil {
@@ -123,7 +50,7 @@ func TestHarnessExitedRPCUnsupportedByProcessShim(t *testing.T) {
 }
 
 func TestRunTmuxSupervisorReportsExitAfterStatusAndHidesSocket(t *testing.T) {
-	s := &tmuxShim{session: "managed", supervisorToken: "run", harnessExited: make(chan struct{})}
+	s := &processShim{supervisorToken: "run", harnessExited: make(chan struct{})}
 	sock := serveShortSocket(t, s)
 	t.Setenv(tmuxSupervisorSockEnv, sock)
 	t.Setenv(tmuxSupervisorTokenEnv, "run")
@@ -158,158 +85,8 @@ func TestRunTmuxSupervisorIgnoresUnreachableExitSocket(t *testing.T) {
 	}
 }
 
-func TestRunTmuxEndsOnSupervisorReportWithoutFallbackTick(t *testing.T) {
-	shortenPaneCloseWait(t, 20*time.Millisecond)
-	old := execCommand
-	t.Cleanup(func() { execCommand = old })
-	var mu sync.Mutex
-	alive := true
-	var supervisor *exec.Cmd
-	execCommand = func(name string, args ...string) *exec.Cmd {
-		mu.Lock()
-		defer mu.Unlock()
-		switch args[0] {
-		case "new-session":
-			return exec.Command("/bin/sh", "-c", "printf @42")
-		case "new-window":
-			// Run the pane command with the window environment, as tmux would.
-			if len(args) != 8 || args[1] != "-e" || args[3] != "-e" {
-				t.Errorf("new-window args = %#v", args)
-				return exec.Command("/bin/false")
-			}
-			supervisor = exec.Command("/bin/sh", "-c", args[7])
-			supervisor.Env = append(os.Environ(), args[2], args[4])
-			if err := supervisor.Start(); err != nil {
-				t.Errorf("start supervisor: %v", err)
-			}
-			return exec.Command("true")
-		case "has-session":
-			// Only the post-report pane-close check runs: the fallback tick is
-			// an hour away. This pane never closes on its own.
-			return exec.Command("true")
-		case "list-sessions":
-			if alive {
-				return exec.Command("/bin/sh", "-c", "printf managed")
-			}
-			return exec.Command("/bin/sh", "-c", "printf 'no server running on x' >&2; exit 1")
-		case "kill-session":
-			alive = false
-			return exec.Command("true")
-		default:
-			return exec.Command("true")
-		}
-	}
-
-	dir, err := os.MkdirTemp("", "shimrun")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	if err := os.MkdirAll(filepath.Join(dir, "logs"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan error, 1)
-	go func() {
-		done <- runTmux(context.Background(), Options{
-			IterationDir: dir, Agent: "managed", IterationID: "managed-1",
-			TmuxSession: "managed", HarnessArgv: []string{"/bin/sh", "-c", "exit 7"},
-		}, time.Hour)
-	}()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("runTmux did not end after the supervisor report")
-	}
-	mu.Lock()
-	sup := supervisor
-	stillAlive := alive
-	mu.Unlock()
-	if sup != nil {
-		if err := sup.Wait(); err != nil {
-			t.Fatalf("supervisor: %v", err)
-		}
-	}
-	if stillAlive {
-		t.Fatal("runTmux returned without removing the session")
-	}
-	data, err := os.ReadFile(filepath.Join(dir, "result.json"))
-	if err != nil || !strings.Contains(string(data), `"exit_code": 7`) {
-		t.Fatalf("result.json = %s, %v; want exit_code 7", data, err)
-	}
-}
-
-// tmuxSessionRecorder fakes tmux for endTmuxSession: has-session reports the
-// session alive for aliveChecks calls, then gone; kill-session is recorded.
-func tmuxSessionRecorder(t *testing.T, aliveChecks int) *[]string {
-	t.Helper()
-	old := execCommand
-	t.Cleanup(func() { execCommand = old })
-	var mu sync.Mutex
-	var calls []string
-	checks := 0
-	execCommand = func(_ string, args ...string) *exec.Cmd {
-		mu.Lock()
-		defer mu.Unlock()
-		calls = append(calls, args[0])
-		switch args[0] {
-		case "has-session":
-			checks++
-			if checks <= aliveChecks {
-				return exec.Command("true")
-			}
-			return exec.Command("/bin/false")
-		case "list-sessions":
-			return exec.Command("/bin/sh", "-c", "printf managed")
-		default:
-			return exec.Command("true")
-		}
-	}
-	return &calls
-}
-
-func shortenPaneCloseWait(t *testing.T, wait time.Duration) {
-	t.Helper()
-	oldWait, oldPoll := tmuxPaneCloseWait, tmuxPaneClosePoll
-	tmuxPaneCloseWait, tmuxPaneClosePoll = wait, time.Millisecond
-	t.Cleanup(func() { tmuxPaneCloseWait, tmuxPaneClosePoll = oldWait, oldPoll })
-}
-
-func TestEndTmuxSessionLetsReportedPaneCloseOnItsOwn(t *testing.T) {
-	shortenPaneCloseWait(t, 5*time.Second)
-	calls := tmuxSessionRecorder(t, 2)
-	endTmuxSession(t.TempDir(), "managed", tmuxEndHarnessExited)
-	for _, call := range *calls {
-		if call == "kill-session" {
-			t.Fatalf("session killed although it closed on its own: %v", *calls)
-		}
-	}
-}
-
-func TestEndTmuxSessionKillsReportedPaneThatStaysOpen(t *testing.T) {
-	shortenPaneCloseWait(t, 20*time.Millisecond)
-	calls := tmuxSessionRecorder(t, 1<<30)
-	endTmuxSession(t.TempDir(), "managed", tmuxEndHarnessExited)
-	if (*calls)[len(*calls)-1] != "kill-session" {
-		t.Fatalf("calls = %v, want kill-session after the bounded wait", *calls)
-	}
-}
-
-func TestEndTmuxSessionKillsAtOnceOnCancel(t *testing.T) {
-	shortenPaneCloseWait(t, 5*time.Second)
-	calls := tmuxSessionRecorder(t, 1<<30)
-	endTmuxSession(t.TempDir(), "managed", tmuxEndCanceled)
-	for _, call := range *calls {
-		if call == "has-session" {
-			t.Fatalf("cancellation waited for the pane: %v", *calls)
-		}
-	}
-}
-
 func TestHarnessStartedRPCSetsStatusPIDUntilExit(t *testing.T) {
-	s := &tmuxShim{session: "managed", supervisorToken: "run", harnessExited: make(chan struct{})}
+	s := &processShim{supervisorToken: "run", harnessExited: make(chan struct{})}
 	sock := serveShortSocket(t, s)
 	if st := s.Status(); st.PID != 0 {
 		t.Fatalf("pid before start = %d; want 0", st.PID)
@@ -337,7 +114,7 @@ func TestHarnessStartedRPCUnsupportedByProcessShim(t *testing.T) {
 
 // The supervisor reports the pid of the harness it started.
 func TestRunTmuxSupervisorReportsHarnessPID(t *testing.T) {
-	s := &tmuxShim{session: "managed", supervisorToken: "run", harnessExited: make(chan struct{})}
+	s := &processShim{supervisorToken: "run", harnessExited: make(chan struct{})}
 	sock := serveShortSocket(t, s)
 	t.Setenv(tmuxSupervisorSockEnv, sock)
 	t.Setenv(tmuxSupervisorTokenEnv, "run")
@@ -371,7 +148,7 @@ func TestTmuxShimIgnoresForeignSupervisorReport(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(iter, "logs"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	s := &tmuxShim{session: "managed", iterationDir: iter, supervisorToken: "mine", harnessExited: make(chan struct{})}
+	s := &processShim{iterationDir: iter, supervisorToken: "mine", harnessExited: make(chan struct{})}
 	sock := serveShortSocket(t, s)
 	for _, token := range []string{"previous", ""} {
 		if err := Dial(sock).NotifyHarnessStarted(4242, token); err == nil {

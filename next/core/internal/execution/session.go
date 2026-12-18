@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"syscall"
 
 	"github.com/alekzonder/tariboy/next/core/shim"
+	"github.com/alekzonder/tariboy/next/libs/diagnostickit"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 )
 
@@ -22,10 +24,26 @@ type SessionSpec struct {
 // The inherited lock spans fork through result publication. Stdin carries
 // private bootstrap data once, independently of the daemon's lifetime.
 func LaunchSession(ctx context.Context, s SessionSpec) error {
-	if s.Run == "" || s.Owner == "" || !filepath.IsAbs(s.Dir) || !filepath.IsAbs(s.Socket) {
+	return launch(ctx, s, nil)
+}
+
+func launch(ctx context.Context, s SessionSpec, process *Spec) error {
+	if s.ShimBin == "" || s.Run == "" || s.Owner == "" || !filepath.IsAbs(s.Dir) || !filepath.IsAbs(s.Socket) {
 		return harnesskit.ErrInvalid
 	}
-	if err := s.Config.Validate(ctx); err != nil {
+	s.Config.Env = s.Env
+	if s.ProxyURL != "" {
+		s.Config.Proxy = &harnesskit.Proxy{BaseURL: s.ProxyURL}
+	}
+	if process != nil || s.Config.Proxy != nil {
+		caps, err := harnesskit.Preflight(ctx, s.Config)
+		if s.Config.Proxy != nil && (err != nil || caps.Proxy != harnesskit.Supported) {
+			return routeError(caps, err)
+		}
+		if err != nil {
+			return err
+		}
+	} else if err := s.Config.Validate(ctx); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(s.Dir, 0700); err != nil {
@@ -39,6 +57,14 @@ func LaunchSession(ctx context.Context, s SessionSpec) error {
 	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_SH|syscall.LOCK_NB); err != nil {
 		return err
 	}
+	if process != nil {
+		if err := os.MkdirAll(filepath.Join(s.Dir, "logs"), 0700); err != nil {
+			return err
+		}
+		if err := prepare(ctx, *process, &s.Config); err != nil {
+			return err
+		}
+	}
 	data, err := json.Marshal(s.SessionConfig)
 	if err != nil {
 		return err
@@ -46,6 +72,9 @@ func LaunchSession(ctx context.Context, s SessionSpec) error {
 	cmd := exec.Command(s.ShimBin, "session")
 	cmd.Stdin = bytes.NewReader(data)
 	cmd.Env = s.Env
+	if process != nil {
+		cmd.Dir = s.Config.CWD
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.ExtraFiles = []*os.File{lock}
 	if err = ctx.Err(); err != nil {
@@ -56,4 +85,29 @@ func LaunchSession(ctx context.Context, s SessionSpec) error {
 	}
 	go cmd.Wait()
 	return nil
+}
+
+// Only catalog fields and the parsed numeric version are public.
+func routeError(c harnesskit.Capabilities, err error) error {
+	if c.Harness == "" {
+		return harnesskit.ErrUnsupported
+	}
+	version := c.Version
+	if version == "" {
+		version = "unknown"
+	}
+	reason := "proxy route requires version " + c.VerifiedVersion
+	switch {
+	case c.VerifiedVersion == "":
+		reason = "no verified proxy route"
+	case err == harnesskit.ErrInvalid && c.RequiresProxyModel:
+		reason = "check proxy settings and supply an unqualified model"
+	case err == harnesskit.ErrInvalid:
+		reason = "invalid proxy settings"
+	case !c.Installed:
+		reason = "CLI unavailable"
+	case c.Version == "":
+		reason = "cannot verify proxy route for required version " + c.VerifiedVersion
+	}
+	return diagnostickit.New("proxy.route", fmt.Sprintf("%s %s version %s: %s", c.Harness, c.Mode, version, reason))
 }

@@ -5,32 +5,28 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
-	"github.com/alekzonder/tariboy/next/core/internal/execution/harness"
 	"github.com/alekzonder/tariboy/next/core/internal/execution/userpath"
 	"github.com/alekzonder/tariboy/next/core/shim"
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 )
 
-type SkillDescriptor = harness.SkillDescriptor
-
 type Spec struct {
-	ShimBin, Socket, IterationDir, IterationID, Agent, CWD  string
-	Harness, Prompt, Model, Effort, ProxyURL, CodexApproval string
-	Interactive, Bare                                       bool
-	Env                                                     []string
-	Deadline                                                time.Time
-	Skills                                                  []SkillDescriptor
-	ImageName, ImageDigest, ImageSkillsDir                  string
+	ShimBin, Socket, IterationDir, IterationID, Agent, CWD string
+	Harness, Prompt, Model, Effort, ProxyURL               string
+	Interactive                                            bool
+	Env                                                    []string
+	Deadline                                               time.Time
+	Skills                                                 []harnesskit.SkillDescriptor
+	ImageName, ImageDigest, ImageSkillsDir                 string
 }
 
 func UserPath(ctx context.Context) string {
@@ -41,104 +37,62 @@ func UserPath(ctx context.Context) string {
 	return path
 }
 
-func prepare(ctx context.Context, s Spec) ([]string, []string, error) {
-	adapter, err := harness.Get(s.Harness, s.Env)
-	if err != nil {
-		return nil, nil, err
-	}
-	executable, err := harness.FindExecutable(adapter.Executable(), s.Env, s.CWD)
-	if err != nil {
-		return nil, nil, fmt.Errorf("%s: %w", s.Harness, err)
-	}
+func prepare(ctx context.Context, s Spec, cfg *harnesskit.Config) error {
 	bridgeDir := filepath.Join(s.IterationDir, "bridge", s.Harness)
-	bridge, err := adapter.SkillBridge(harness.SkillBridgeRequest{
+	bridge, err := harnesskit.PlanSkills(s.Harness, harnesskit.SkillBridgeRequest{
 		ImageName: s.ImageName, ImageDigest: s.ImageDigest, ImageSkillsDir: s.ImageSkillsDir,
 		Skills: s.Skills, BridgeDir: bridgeDir,
 	})
 	if err != nil {
-		return nil, nil, err
+		return err
 	}
 	if len(bridge.Plan.Files) > 0 {
 		if err := os.MkdirAll(bridgeDir, 0700); err != nil {
-			return nil, nil, err
+			return err
 		}
 		if err := os.Symlink(s.ImageSkillsDir, filepath.Join(bridgeDir, bridge.Plan.SkillDestination)); err != nil {
-			return nil, nil, err
+			return err
 		}
 		for _, f := range bridge.Plan.Files {
 			path := filepath.Join(bridgeDir, f.Path)
 			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-				return nil, nil, err
+				return err
 			}
 			if err := os.WriteFile(path, f.Body, f.Mode); err != nil {
-				return nil, nil, err
+				return err
 			}
 		}
 	}
-	if err := harness.ValidateSkillBridgeSupport(ctx, s.CWD, s.Env, executable, s.Harness, bridge.Support); err != nil {
-		return nil, nil, err
+	if err := cfg.ValidateSkills(ctx, bridge.Support); err != nil {
+		return err
 	}
 	prompt := filepath.Join(s.IterationDir, "PROMPT.md")
 	if err := os.WriteFile(prompt, []byte(bridge.Launch.PromptPrefix+s.Prompt), 0600); err != nil {
-		return nil, nil, err
+		return err
 	}
-	argv, env, err := adapter.Command(s.CWD, prompt, harness.Config{
-		SessionID: s.IterationID, Model: s.Model, Effort: s.Effort, Interactive: s.Interactive,
-		Bare: s.Bare, ProxyURL: s.ProxyURL, CodexApproval: s.CodexApproval,
-	})
-	if err != nil {
-		return nil, nil, err
-	}
-	if s.Harness == "stub" {
-		argv[0] = executable
-	}
-	return append(argv, bridge.Launch.Args...), append(append(env, s.Env...), bridge.Launch.Env...), nil
+	cfg.PromptPath, cfg.Skills = prompt, bridge.Launch
+	return nil
 }
 
-// Launch checks cancellation through preparation. Once started, the shim and
-// its watchdog must survive host shutdown. The host only reaps the process.
 func Launch(ctx context.Context, s Spec) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if s.IterationID == "" || s.ShimBin == "" || !filepath.IsAbs(s.Socket) || !filepath.IsAbs(s.IterationDir) || !filepath.IsAbs(s.CWD) {
-		return errors.New("invalid iteration paths or identity")
-	}
-	if err := os.MkdirAll(filepath.Join(s.IterationDir, "logs"), 0700); err != nil {
-		return err
-	}
-	lock, err := os.OpenFile(filepath.Join(s.IterationDir, "shim.lock"), os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
-	if err != nil {
-		return err
-	}
-	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_SH|syscall.LOCK_NB); err != nil {
-		return err
-	}
-	argv, env, err := prepare(ctx, s)
-	if err != nil {
-		return err
-	}
-	args := []string{"--iteration-dir", s.IterationDir, "--iteration-id", s.IterationID, "--agent", s.Agent, "--shim-sock", s.Socket, "--locked"}
-	if !s.Deadline.IsZero() {
-		args = append(args, "--hard-deadline", s.Deadline.UTC().Format(time.RFC3339Nano))
-	}
+	mode := "exec"
 	if s.Interactive {
-		args = append(args, "--tmux-session", "tariboy-"+s.IterationID)
+		mode = "tmux"
 	}
-	cmd := exec.Command(s.ShimBin, append(append(args, "--"), argv...)...)
-	cmd.Env = env
-	cmd.Dir = s.CWD
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	cmd.ExtraFiles = []*os.File{lock}
-	if err := ctx.Err(); err != nil {
-		return err
+	return launch(ctx, SessionSpec{ShimBin: s.ShimBin, Env: s.Env, SessionConfig: shim.SessionConfig{
+		SessionTarget: shim.SessionTarget{Owner: s.Agent, Run: s.IterationID, Socket: s.Socket},
+		Dir:           s.IterationDir, Deadline: s.Deadline, ProxyURL: s.ProxyURL,
+		Config: harnesskit.Config{Mode: mode, Harness: s.Harness, SessionID: s.IterationID, CWD: s.CWD, Model: s.Model, Effort: s.Effort},
+	}}, &s)
+}
+
+func Screen(s Spec) (string, error)  { return client(s).Screen() }
+func Send(s Spec, text string) error { return client(s).SendKeys(text) }
+func SendKeys(s Spec, items []harnesskit.KeyItem) error {
+	if len(items) == 0 {
+		return harnesskit.ErrInvalid
 	}
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	go cmd.Wait()
-	return nil
+	return client(s).SendKeysItems(items)
 }
 
 // Active covers startup before the RPC socket exists and shutdown through

@@ -64,8 +64,12 @@ launch refreshes the pinned skill files under `TARIBOY_SKILLS_DIR`. Settings
 and image changes never reset context automatically. Reset before changing
 a bound harness, working directory or policy.
 
-Send requires a running turn with steering support. It creates no mail or
-new turn. On uncertain delivery, inspect the iteration and history before
+For session iterations, Send requires a running turn with steering support.
+It creates no mail or new turn. In tmux, Send writes literal text and one
+Enter to the active pane. The Go methods Iterations.Screen and
+Iterations.SendKeys read that pane and send ordered literal text or named
+keys. SendKeys adds no Enter. Successful terminal input confirms a write
+only. Exec has no interactive input. On uncertain delivery, inspect the iteration and history before
 deciding what to do. Agent sessions stay outside the thread list.
 
 ## Recovery and history

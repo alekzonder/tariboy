@@ -84,11 +84,18 @@ exec sleep 12`)
 				t.Fatal(err)
 			}
 			await(t, func() bool { return errors.Is(syscall.Kill(outer, 0), syscall.ESRCH) })
+			var serverPID int
 			if interactive {
 				b, _ := os.ReadFile(filepath.Join(s.CWD, "location"))
-				socket, _, _ := strings.Cut(string(b), ",")
-				if filepath.Base(socket) == "server" && strings.HasPrefix(socket, "/tmp/tariboy-tmux-") {
-					defer os.Remove(filepath.Dir(socket))
+				socket, rest, _ := strings.Cut(string(b), ",")
+				raw, _, _ := strings.Cut(rest, ",")
+				serverPID, err = strconv.Atoi(raw)
+				if err != nil || serverPID < 2 {
+					t.Fatal("missing server PID")
+				}
+				if filepath.Base(socket) == "server" && strings.HasPrefix(socket, "/tmp/harnesskit-") {
+					defer os.RemoveAll(filepath.Dir(socket))
+					defer exec.Command("tmux", "-S", socket, "kill-server").Run()
 				}
 			}
 			if err := syscall.Kill(pid, 0); err != nil {
@@ -101,6 +108,9 @@ exec sleep 12`)
 				t.Fatal(err)
 			}
 			await(t, func() bool { active, err := Active(s); return !active && err == nil })
+			if interactive {
+				await(t, func() bool { return errors.Is(syscall.Kill(serverPID, 0), syscall.ESRCH) || zombieChild(serverPID) })
+			}
 		})
 	}
 }
@@ -146,4 +156,24 @@ func zombieChild(pid int) bool {
 	}
 	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
 	return errors.Is(err, os.ErrNotExist) || strings.Contains(string(b), ") Z ")
+}
+
+func TestShimSignalStopsResistantHarness(t *testing.T) {
+	s := orphanSpec(t, false, `trap '' TERM; echo "$PPID" >outer; exec sleep 15`)
+	if err := Launch(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	var pid int
+	await(t, func() bool {
+		b, _ := os.ReadFile(filepath.Join(s.CWD, "outer"))
+		pid, _ = strconv.Atoi(strings.TrimSpace(string(b)))
+		return pid > 1
+	})
+	if err := syscall.Kill(pid, syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	await(t, func() bool { active, err := Active(s); return !active && err == nil })
+	if res, err := Result(s); err != nil || res.ExitCode != 137 {
+		t.Fatal(res, err)
+	}
 }

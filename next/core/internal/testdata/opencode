@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import hashlib,json,sys,os
+if sys.argv[1:]==["--version"]: print("2.5.1"); sys.exit()
 def send(**msg): print(json.dumps(msg),flush=True)
 def delta(text): send(method="session/update",params=dict(sessionId="native",update=dict(sessionUpdate="agent_message_chunk",content=dict(type="text",text=text))))
 mode=open("mode").read() if os.getenv("TARIBOY_ITERATION") and os.path.exists("mode") else ""

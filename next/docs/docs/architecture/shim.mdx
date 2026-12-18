@@ -6,9 +6,17 @@ sidebar:
   icon: shield
 ---
 
-`tariboy-shim` calls `core/shim`. It owns the harness process, deadline and
-result file. Interactive runs use a private tmux server. Detaching a
-terminal leaves work running.
+`tariboy-shim` calls `core/shim`. It owns one HarnessKit instance,
+the deadline, private control socket and result file. The host prepares
+image skills, instructions and tools, then passes launch settings over stdin.
+HarnessKit builds the command and environment and runs the process.
+The startup lock covers the handoff until the process group is recorded.
+
+Interactive runs use a private tmux server. The pane supervisor reacquires
+the startup lock, checks the shim socket and reports the child PID and exit
+using a per-run token. It saves the exit status before reporting completion.
+Each terminal client gets its own PTY. Detaching leaves other clients and
+the iteration running.
 
 A daemon restart checks the recorded iteration identity, activity and
 `result.json`. It can resume control of a live iteration or commit its
@@ -39,7 +47,7 @@ generation running. Idle unload requires confirmed resume support and no
 active request or pending approval. Use Remove to retire a non-resumable
 idle session when you accept losing that context.
 
-Reading history for an unloaded Codex thread leaves it unloaded and
+Reading history for an unloaded Codex or Claude thread leaves it unloaded and
 requires no new proxy lease. ACP history can require loading the session.
 A thread command waits for a background status write to finish. Overlapping
 user commands that need exclusive access still return busy.

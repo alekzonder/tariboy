@@ -61,9 +61,8 @@ def call(path, method, **params):
 def exercise(tmp, port):
     base = tmp / "base"
     runtime = tmp / "run"
-    env = dict(HOME=str(tmp), PATH="/usr/bin:/bin", TARIBOY_SHELL_ENV="1",
-               TARIBOY_RUNTIME_DIR=str(runtime), TARIBOY_BASE_DIR=str(base),
-               TARIBOY_STUB_HARNESS=str(tmp / "stub"))
+    env = dict(HOME=str(tmp), PATH=f"{tmp}:/usr/bin:/bin", TARIBOY_SHELL_ENV="1",
+               TARIBOY_RUNTIME_DIR=str(runtime), TARIBOY_BASE_DIR=str(base))
     binary = tmp / "tariboyd"
     base.mkdir(mode=0o700)
     (base / "legacy").touch()
@@ -87,9 +86,14 @@ def exercise(tmp, port):
     image.mkdir()
     (image / "Tariboyfile.yaml").write_text("schema_version: 2\nprompts:\n  - file: ./role.md\n")
     (image / "role.md").write_text("test")
-    stub = tmp / "stub"
+    stub = tmp / "codex"
     stub.write_text("""#!/bin/sh
 set -eu
+if [ "$1" = --version ]; then echo "codex-cli 0.178.0"; exit; fi
+test "$1" = exec
+for arg; do
+  case "$arg" in model_providers.tariboy.base_url=*) OPENAI_BASE_URL=$(printf '%s' "${arg#*=}" | tr -d '"');; esac
+done
 test "$OPENAI_API_KEY" = sk-local
 fetch() { curl --noproxy '*' -fsS --max-time 4 -d '{"input":"private-prompt"}' "$OPENAI_BASE_URL/responses" >/dev/null; }
 fetch
@@ -114,7 +118,7 @@ fetch
                 assert not (base / "aiproxy").exists()
                 assert not call(path, "core.module.list")
                 call(path, "core.image.build", source=str(image), name="sample")
-                call(path, "core.agent.create", name="alice", image="sample", harness="stub", timeout_seconds=45)
+                call(path, "core.agent.create", name="alice", image="sample", harness="codex", timeout_seconds=45)
             elif phase == "first":
                 iteration = call(path, "core.iteration.start", name="alice")["id"]
                 wait((tmp / "ready").exists, daemon)

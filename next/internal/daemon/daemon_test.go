@@ -14,6 +14,7 @@ import (
 
 	"github.com/alekzonder/tariboy/next/core"
 	"github.com/alekzonder/tariboy/next/internal/config"
+	"github.com/alekzonder/tariboy/next/libs/diagnostickit"
 	"github.com/alekzonder/tariboy/next/libs/operationkit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
@@ -264,5 +265,19 @@ func TestShutdownOperationsDrainsAfterTimeout(t *testing.T) {
 	}
 	if _, err := r.Modules.List(t.Context()); err != nil {
 		t.Fatal("storage closed before runtime close", err)
+	}
+}
+
+func TestProxyGate(t *testing.T) {
+	for _, mode := range []string{"exec", "tmux", "session"} {
+		for _, name := range []string{"codex", "claude", "opencode", "cursor", "stub"} {
+			if err := proxyRoute(config.Proxy{}, name, mode); err == nil || len(diagnostickit.Public(err)) != 1 || !strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), mode) {
+				t.Fatal(name, mode, err)
+			}
+			err := proxyRoute(config.Proxy{OpenAIKeyFile: "file"}, name, mode)
+			if (err == nil) != (name == "codex" || name == "opencode") {
+				t.Fatal(name, mode, err)
+			}
+		}
 	}
 }

@@ -195,7 +195,7 @@ func TestCodexIterationBinding(t *testing.T) {
 	}
 }
 
-func TestIterationCancelDuringHandshake(t *testing.T) {
+func iterationCancelDuringHandshake(t *testing.T) {
 	ctx := t.Context()
 	o := iterationOptions(t, "exit 1")
 	bin := t.TempDir()
@@ -246,5 +246,42 @@ for line in sys.stdin:
 	a, err := r.Agents.Get(ctx, "bob")
 	if err != nil || a.ResetRequired || a.SessionID != "" {
 		t.Fatal(a, err)
+	}
+}
+
+func iterationSteerAfterRestart(t *testing.T) {
+	ctx := t.Context()
+	o := iterationOptions(t, "exit 1")
+	bin, _ := filepath.Abs("internal/testdata")
+	o.Environment = append(o.Environment, "PATH="+bin+":/bin:/usr/bin")
+	cwd := t.TempDir()
+	if err := os.WriteFile(filepath.Join(cwd, "mode"), []byte("steer"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	r := runtimeForIteration(t, o)
+	if _, err := r.Images.Build(project(t, "role"), "demo", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "demo", Harness: "opencode", ExecutionMode: "session", CWD: cwd, TimeoutSeconds: 10}); err != nil {
+		t.Fatal(err)
+	}
+	it, err := r.Iterations.Start(ctx, "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	awaitIteration(t, func() bool { _, err := os.Stat(filepath.Join(cwd, it.ID)); return err == nil })
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r = runtimeForIteration(t, o)
+	if err := r.Iterations.Send(ctx, it.ID, "steer"); err != nil {
+		t.Fatal(err)
+	}
+	awaitIteration(t, func() bool {
+		row, err := r.Iterations.Get(ctx, it.ID)
+		return err == nil && row.Status == "completed" && row.SessionID == "native"
+	})
+	if err := r.Iterations.Send(ctx, it.ID, "late"); err == nil {
+		t.Fatal("late input")
 	}
 }

@@ -6,12 +6,14 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"time"
 
 	"github.com/alekzonder/tariboy/next/core/internal/execution"
 	"github.com/alekzonder/tariboy/next/core/shim"
+	"github.com/alekzonder/tariboy/next/libs/diagnostickit"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 )
 
@@ -123,7 +125,11 @@ func (s *Threads) ensure(ctx context.Context, t *Thread) error {
 	if o.PrepareThread != nil {
 		url, err := o.PrepareThread(ctx, t.ID, t.RunID, t.Harness)
 		if err != nil || url == "" {
-			return errors.Join(errors.New("thread proxy preparation failed"), s.finish(context.WithoutCancel(ctx), t))
+			if len(diagnostickit.Public(err)) == 0 {
+				caps, _ := harnesskit.Catalog(t.Harness, "session")
+				err = diagnostickit.New("proxy.lease", fmt.Sprintf("%s session requires version %s: provider key or lease unavailable", caps.Harness, caps.VerifiedVersion))
+			}
+			return errors.Join(err, s.finish(context.WithoutCancel(ctx), t))
 		}
 		spec.ProxyURL = url
 	}

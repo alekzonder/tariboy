@@ -13,6 +13,7 @@ import (
 
 	"github.com/alekzonder/tariboy/next/core/internal/agent"
 	"github.com/alekzonder/tariboy/next/core/internal/image"
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 )
 
 type Agent = agent.Agent
@@ -43,10 +44,8 @@ func validate(c AgentConfig) error {
 	if !agent.Valid(c.Name) || c.Image == "" || c.Harness == "" {
 		return errors.New("invalid agent name, image or harness")
 	}
-	switch c.Harness {
-	case "claude", "codex", "cursor", "opencode", "stub":
-	default:
-		return errors.New("unknown harness")
+	if _, err := harnesskit.Catalog(c.Harness, c.ExecutionMode); err != nil {
+		return err
 	}
 	switch c.ExecutionMode {
 	case "exec", "tmux":
@@ -54,7 +53,7 @@ func validate(c AgentConfig) error {
 			return errors.New("session options require session mode")
 		}
 	case "session":
-		if c.SessionPolicy != "fresh" && c.SessionPolicy != "persistent" || c.Harness == "stub" || c.Harness == "cursor" {
+		if c.SessionPolicy != "fresh" && c.SessionPolicy != "persistent" {
 			return errors.New("invalid session policy or unsupported harness")
 		}
 	default:
