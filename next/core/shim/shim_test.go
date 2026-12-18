@@ -707,3 +707,22 @@ func readNULTerminatedArgs(t *testing.T, path string) []string {
 	parts := strings.Split(string(data[:len(data)-1]), "\x00")
 	return parts
 }
+
+func TestTmuxLogDrainTimeoutWarns(t *testing.T) {
+	dir := t.TempDir()
+	logs := filepath.Join(dir, "logs")
+	if err := os.Mkdir(logs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		waitTmuxLog(dir, filepath.Join(logs, "private-pane"))
+	})
+	data, err := os.ReadFile(filepath.Join(logs, "shim.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, message, _ := strings.Cut(string(data), " ")
+	if message != "WARN tmux log drain timed out, journal may be incomplete\n" {
+		t.Fatalf("unexpected shim log %q", data)
+	}
+}

@@ -562,6 +562,17 @@ func readVmRSS(pid int) (int, bool) {
 	return 0, false
 }
 
+func waitTmuxLog(dir, logPath string) {
+	// pipe-pane drains asynchronously after the supervisor and pane exit.
+	for range 100 {
+		if _, err := os.Stat(logPath + ".done"); err == nil {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	logShim(dir, "WARN tmux log drain timed out, journal may be incomplete")
+}
+
 func runProcess(ctx context.Context, c SessionConfig) error {
 	s := &processShim{iterationID: c.Run, iterationDir: c.Dir, startedAt: formatTime(time.Now())}
 	cfg := c.Config
@@ -618,13 +629,7 @@ func runProcess(ctx context.Context, c SessionConfig) error {
 		logShim(c.Dir, "started %s pid=%d", cfg.Mode, st.PID)
 		s.wait(res)
 		if cfg.Mode == "tmux" {
-			// pipe-pane drains asynchronously after the supervisor and pane exit.
-			for range 100 {
-				if _, err := os.Stat(logPath + ".done"); err == nil {
-					break
-				}
-				time.Sleep(10 * time.Millisecond)
-			}
+			waitTmuxLog(c.Dir, logPath)
 		}
 	}
 	s.mu.Lock()
