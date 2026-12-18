@@ -184,7 +184,7 @@ def exercise(tmp):
             screen("ready")
             for _ in range(2):
                 client = subprocess.Popen([cli, "iteration", "attach", iid], cwd=tmp, env=env,
-                                          stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+                                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
                 clients.append(client)
                 assert select.select([client.stdout], [], [], 5)[0] and client.stdout.read(1)
             call("iteration", "resize", iid, "120", "40")
@@ -198,6 +198,13 @@ def exercise(tmp):
             screen("got [Enter ✓ ]")
             call("iteration", "send", iid, " private message ")
             screen("got [ private message ]")
+            survivor = clients[-2].stdout
+            output = b""
+            while b"private message" not in output:
+                assert select.select([survivor], [], [], 5)[0], output
+                chunk = survivor.read(4096)
+                assert chunk, output
+                output += chunk
         finally:
             call("iteration", "cancel", iid)
         assert "private message" not in (tmp / "base/logs/daemon.log").read_text()

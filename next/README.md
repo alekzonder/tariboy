@@ -39,7 +39,7 @@ want their work to end.
 ## Distribution
 
 `make build` and `make build-core` build four programs in `bin/`.
-Keep them together. The repository version is `0.902.0`.
+Keep them together. The repository version is `0.903.0`.
 
 | Program | Role |
 | --- | --- |
