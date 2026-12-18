@@ -32,12 +32,19 @@ selects tmux. Stored configurations and large JSON responses can omit
 default fields. A missing `execution_mode` means tmux when `interactive`
 is true and exec otherwise. A missing `session_policy` means fresh.
 
-Session uses Codex App Server, Claude Agent ACP or OpenCode
+Session uses Codex App Server, Claude Code stream-json or OpenCode
 ACP. Install the selected program and check `tariboy harness inspect NAME`.
 The runtime never switches transports automatically. Set `--permission-mode`
 to a native mode if needed. The shim denies pending approval requests and
 records the denial in the shim log. The [proxy](ai-proxy.mdx) requires a
 verified route for the selected harness.
+
+Claude sessions run `claude -p` directly. Install Claude Code 2.1.346 for
+verified resume, history, approvals, settings and proxy support. Claude
+cannot safely steer an active turn. Wait for completion before sending
+another thread prompt. In proxy mode Claude ignores user, project and
+local settings files. Keep the same Claude configuration directory and
+working directory to read the native session history.
 
 ```sh
 tariboy agent create alice --image sample --harness codex --execution-mode session --session-policy persistent
@@ -65,7 +72,7 @@ deciding what to do. Agent sessions stay outside the thread list.
 
 Check `iteration get ID` for delivery and `agent get NAME` for
 `reset_required`. The shim records the native ID before submitting input.
-A Codex turn ID confirms acceptance. ACP requires successful completion.
+A Codex turn ID confirms acceptance. Claude and ACP require successful completion.
 An ACP `refusal` completes the turn and confirms delivery. The iteration
 retains that reason and the next persistent launch resumes the session.
 A rejected first prompt leaves the next launch eligible for full instructions.

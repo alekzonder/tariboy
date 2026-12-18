@@ -65,12 +65,12 @@ type Capabilities struct {
 
 // These releases were exercised against a controlled upstream (see README).
 var verifiedVersion = map[string]string{
-	"codex": "0.178.0", "claude": "0.118.1", "opencode": "2.5.1",
+	"codex": "0.178.0", "claude": "2.1.346", "opencode": "2.5.1",
 }
 
 var commands = map[string][]string{
 	"codex":    {"codex", "app-server"},
-	"claude":   {"claude-agent-acp"},
+	"claude":   {"claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--permission-prompt-tool", "stdio"},
 	"opencode": {"opencode", "acp"},
 }
 
@@ -92,6 +92,11 @@ func Inspect(ctx context.Context, name string) (Capabilities, error) {
 			"effort":          {Type: "string", Default: "native", ModelDependent: true},
 			"permission_mode": {Type: "string", Default: "native"},
 		}, HarnessOptions: map[string]Field{}}
+	if name == "claude" {
+		caps.Transport = "stream-json"
+		caps.Steering = Unsupported
+		caps.Fields["permission_mode"] = Field{Type: "string", Default: "native", Values: []string{"default", "plan", "acceptEdits", "dontAsk"}}
+	}
 	if name == "codex" {
 		caps.Transport = "app-server"
 		caps.Fields["permission_mode"] = Field{Type: "string", Default: "native", Values: []string{"yolo", "approve-for-me", "on-request", "never", "untrusted", "on-failure"}}
@@ -120,14 +125,22 @@ func (c Config) validate(caps Capabilities) error {
 			return ErrUnsupported
 		}
 	}
+	if c.Harness == "claude" && !c.validClaudeArgs() {
+		return ErrInvalid
+	}
 	if c.Proxy != nil {
-		u, err := url.Parse(c.Proxy.BaseURL)
-		if err != nil || u.Scheme != "http" || !net.ParseIP(u.Hostname()).IsLoopback() || u.Port() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || !strings.HasSuffix(c.Proxy.BaseURL, "/v1") {
-			return ErrInvalid
-		}
-		if c.Harness == "opencode" && (c.Model == "" || strings.Contains(c.Model, "/")) {
-			return ErrInvalid
-		}
+		return c.validateProxy()
+	}
+	return nil
+}
+
+func (c Config) validateProxy() error {
+	u, err := url.Parse(c.Proxy.BaseURL)
+	if err != nil || u.Scheme != "http" || !net.ParseIP(u.Hostname()).IsLoopback() || u.Port() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || !strings.HasSuffix(c.Proxy.BaseURL, "/v1") {
+		return ErrInvalid
+	}
+	if c.Harness == "opencode" && (c.Model == "" || strings.Contains(c.Model, "/")) {
+		return ErrInvalid
 	}
 	return nil
 }
