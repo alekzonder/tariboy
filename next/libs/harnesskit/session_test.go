@@ -134,6 +134,10 @@ func TestSessionContract(t *testing.T) {
 
 func TestChild(t *testing.T) {
 	name := os.Getenv("FAKE")
+	if name == "opencode" && os.Args[len(os.Args)-1] == "--standalone" {
+		os.Stdout.WriteString("example/two\nother/one\n")
+		os.Exit(0)
+	}
 	if name == "" {
 		return
 	}
@@ -206,6 +210,10 @@ func TestChild(t *testing.T) {
 			reply(obj{"protocolVersion": 1, "agentInfo": obj{"version": version}, "_meta": obj{"steering": obj{"supported": settings}}, "agentCapabilities": obj{"loadSession": true}, "userAgent": agent})
 		case "initialized":
 		case "thread/start", "thread/resume":
+			if os.Getenv("CUSTOM") != "" {
+				reply(obj{"thread": obj{"id": "native"}, "model": params["model"]})
+				continue
+			}
 			if os.Getenv("READ_ONLY") != "" {
 				return
 			}
@@ -218,6 +226,14 @@ func TestChild(t *testing.T) {
 				reply(obj{"thread": obj{"id": "native"}})
 			}
 		case "model/list":
+			if params["cursor"] == nil {
+				reply(obj{"nextCursor": "more", "data": []any{obj{"model": "other"}}})
+				continue
+			}
+			if os.Getenv("FAIL_PAGE") != "" {
+				w.Encode(obj{"id": id, "error": obj{"code": -32602}})
+				continue
+			}
 			reply(obj{"data": []any{obj{"model": "test", "supportedReasoningEfforts": []any{obj{"reasoningEffort": "low"}}}}})
 		case "session/load", "session/new":
 			if m["method"] == "session/load" {
@@ -225,6 +241,15 @@ func TestChild(t *testing.T) {
 			}
 			reply(obj{"sessionId": "native", "configOptions": options})
 		case "session/set_config_option":
+			if os.Getenv("CUSTOM") != "" {
+				for _, o := range options {
+					if o.(obj)["id"] == params["configId"] {
+						o.(obj)["currentValue"] = params["value"]
+					}
+				}
+				reply(obj{"configOptions": options})
+				continue
+			}
 			if params["configId"] != "effort" || params["value"] != "low" {
 				return
 			}
@@ -239,6 +264,10 @@ func TestChild(t *testing.T) {
 		case "thread/items/list":
 			reply(obj{"data": []any{obj{"turnId": "turn", "item": obj{"type": "agentMessage", "text": "history"}}}})
 		case "session/prompt", "turn/start":
+			if os.Getenv("CUSTOM") != "" && params["effort"] == "future" {
+				w.Encode(obj{"id": id, "error": obj{"code": -32602}})
+				continue
+			}
 			if prompt != nil {
 				return
 			}

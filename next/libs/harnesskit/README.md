@@ -2,13 +2,66 @@
 
 A standalone Go client for one native session per process on Linux or macOS.
 Use a trusted project, an absolute working directory and a private environment.
-The client starts only the commands below, with no shell or terminal.
+The session client starts the commands below over private stdio.
 
 | Harness | Command | Protocol | Verified proxy version |
 | --- | --- | --- | --- |
 | codex | `codex app-server` | App Server | 0.178.0 |
 | claude | `claude -p` | bidirectional stream-json | 2.1.346 |
 | opencode | `opencode acp` | ACP v1 | 2.5.1 |
+
+## Execution contract
+
+Use `New(config)` for a single execution. It validates settings without
+launching anything. Call `Start(ctx)` once. The context governs startup
+only. A failed start cleans up the child. `Close()` is safe before start,
+during startup and repeatedly after exit. The empty mode selects session.
+This release implements session through New. The catalog also describes
+exec and tmux for the host. New rejects those modes until their launchers
+are available. Session terminal operations return ErrUnsupported.
+
+`Status()` combines PID, StartedAt and State (new, starting, running or
+closed) with SessionID, sequence cursor, active RequestID, retained TurnID,
+Accepted, Outcome and pending permissions. Accepted becomes true on a
+confirmed Codex turn ID or successful Claude or ACP completion. A false
+value alone cannot establish rejection. On disconnect preserve the binding
+and investigate before sending again.
+
+For an agent set `Iteration: true`. Persist Status().SessionID and have
+the owner call Send with the first prompt before allowing external input.
+Every subsequent Send can only steer that active request. A late send
+returns ErrBusy. For a thread, leave Iteration false to allow another turn
+after completion. The New event stream includes started after handshake
+and exited before closure. Ignore started when checking turn completion.
+The compatibility entry point Open starts the same session and keeps its
+original stream of conversation events only.
+
+## Catalog and discovery
+
+`Catalog(name, mode)` reports modes, static fields and adapter policy.
+Cursor and stub support only exec and tmux. Provider identifies the key
+family for managed access. RequiresProxyModel indicates a mandatory model.
+VerifiedVersion is the tested release for the selected mode. An empty
+version provides no verified route. Always check the live handshake with
+a fresh lease. Discovery never authorizes a route. OfflineHistory means
+the host can read without activating the thread. ExclusiveHistory marks
+reads that need sole ownership. AcceptsOnStart marks the native turn
+acknowledgment checkpoint.
+
+`Discover(ctx, config)` reads settings on demand in the configured project
+and environment. It ignores SessionID and never sends a prompt. Codex
+uses every page of model/list. Claude initializes with persistence disabled.
+OpenCode initializes ACP without creating a session and runs
+`opencode models --standalone`. A provider-qualified model filters that
+list. ACP effort and permission options depend on an active session.
+Inspect the running object's capabilities for these choices.
+
+Field.Support distinguishes unknown, supported and unsupported settings.
+Values and Default describe choices. Model, Effort and PermissionMode
+describe the requested selection during discovery and the runtime selection
+after startup. Discover again when model changes. Preserve partial results
+on error. An empty list can indicate missing metadata. The library stores
+no cache. The CLI catalog cannot establish access through a provider.
 
 `Inspect(ctx, name)` checks the caller's PATH and reports the schema.
 Capabilities that need a handshake start as `unknown`. An unverified Codex
@@ -93,9 +146,11 @@ missing-target response for the requested UUID confirms it.
 
 ## Settings and routing
 
-Omit model, effort and permission_mode to use native defaults. ACP uses
-advertised configuration choices, applying model before effort. Codex
-checks explicit effort against model/list. Its optional harness_options
+Omit model, effort and permission_mode to use native defaults. Model and effort
+choices are hints. Custom strings pass through unchanged and a harness
+can reject them. ACP applies model before effort and checks the resulting
+selection. Permission modes and sandbox choices are closed lists. The
+optional Codex harness_options
 sandbox takes read-only, workspace-write or danger-full-access.
 It conflicts with yolo (danger-full-access, never ask) and approve-for-me
 (workspace-write, on-request, auto_review). Unknown options fail validation.

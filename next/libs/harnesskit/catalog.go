@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 var (
@@ -29,6 +30,9 @@ type Config struct {
 	// StartupLease is inherited as fd 3 so a child holds the host lock even before Started.
 	StartupLease *os.File `json:"-"`
 
+	Mode           string `json:"mode,omitempty"`
+	Iteration      bool   `json:"iteration,omitempty"`
+	discovery      bool
 	Harness        string         `json:"harness"`
 	CWD            string         `json:"cwd"`
 	SessionID      string         `json:"session_id,omitempty"`
@@ -51,16 +55,21 @@ const (
 )
 
 type Field struct {
+	Support                 Support
 	Type                    string
 	Values                  []string
 	Default                 string
 	ModelDependent, Mutable bool
 }
 type Capabilities struct {
-	Harness, Transport, Version, Model, Effort, PermissionMode string
-	Installed                                                  bool
-	History, Resume, Steering, Permissions, Proxy              Support
-	Fields, HarnessOptions                                     map[string]Field
+	Mode, Provider, VerifiedVersion                                      string
+	Modes                                                                []string
+	OfflineHistory, ExclusiveHistory, AcceptsOnStart, RequiresProxyModel bool
+	Send, Terminal                                                       Support
+	Harness, Transport, Version, Model, Effort, PermissionMode           string
+	Installed                                                            bool
+	History, Resume, Steering, Permissions, Proxy                        Support
+	Fields, HarnessOptions                                               map[string]Field
 }
 
 // These releases were exercised against a controlled upstream (see README).
@@ -78,36 +87,97 @@ func Inspect(ctx context.Context, name string) (Capabilities, error) {
 	if err := ctx.Err(); err != nil {
 		return Capabilities{}, err
 	}
-	cmd, ok := commands[name]
-	if !ok {
+	return Catalog(name, "")
+}
+
+// Catalog returns the static schema for one mode. Empty mode selects session.
+func Catalog(name, mode string) (Capabilities, error) {
+	if mode == "" {
+		mode = "session"
+	}
+	modes := []string{"exec", "tmux"}
+	bin := name
+	switch name {
+	case "cursor":
+		bin = "agent"
+	case "stub":
+		bin = os.Getenv("TARIBOY_STUB_HARNESS")
+	default:
+		if _, ok := commands[name]; !ok {
+			return Capabilities{}, ErrUnsupported
+		}
+		modes = append(modes, "session")
+	}
+	if !slices.Contains(modes, mode) {
 		return Capabilities{}, ErrUnsupported
 	}
-	_, err := exec.LookPath(cmd[0])
-	caps := Capabilities{Harness: name, Transport: "acp-v1", Installed: err == nil,
+	_, err := exec.LookPath(bin)
+	caps := Capabilities{
+		Mode: mode, Modes: modes, Harness: name, Transport: "acp-v1", Installed: err == nil,
+		Send: support(mode != "exec"), Terminal: support(mode == "tmux"),
 		History: Unknown, Resume: Unknown, Steering: Unknown, Permissions: Unknown, Proxy: Unknown,
 		Fields: map[string]Field{
-			"harness":         {Type: "string", Values: []string{name}},
-			"cwd":             {Type: "absolute-path"},
-			"model":           {Type: "string", Default: "native"},
-			"effort":          {Type: "string", Default: "native", ModelDependent: true},
-			"permission_mode": {Type: "string", Default: "native"},
+			"harness":         {Support: Supported, Type: "string", Values: []string{name}},
+			"cwd":             {Support: Supported, Type: "absolute-path"},
+			"model":           {Support: Supported, Type: "string", Default: "native"},
+			"effort":          {Support: Supported, Type: "string", Default: "native", ModelDependent: true},
+			"permission_mode": {Support: Supported, Type: "string", Default: "native"},
 		}, HarnessOptions: map[string]Field{}}
+	switch name {
+	case "claude":
+		caps.Provider = "anthropic"
+	case "codex", "opencode":
+		caps.Provider = "openai"
+	}
+	if mode != "session" {
+		return processCatalog(caps), nil
+	}
+	caps.VerifiedVersion = verifiedVersion[name]
+	caps.OfflineHistory = name != "opencode"
+	caps.ExclusiveHistory = name == "opencode"
+	caps.RequiresProxyModel = name == "opencode"
+	caps.AcceptsOnStart = name == "codex"
+	if name == "opencode" {
+		for _, key := range []string{"model", "effort", "permission_mode"} {
+			f := caps.Fields[key]
+			f.Support = Unknown
+			caps.Fields[key] = f
+		}
+	}
 	if name == "claude" {
 		caps.Transport = "stream-json"
 		caps.Steering = Unsupported
-		caps.Fields["permission_mode"] = Field{Type: "string", Default: "native", Values: []string{"default", "plan", "acceptEdits", "dontAsk"}}
+		caps.Fields["permission_mode"] = Field{Support: Supported, Type: "string", Default: "native", Values: []string{"default", "plan", "acceptEdits", "dontAsk"}}
 	}
 	if name == "codex" {
 		caps.Transport = "app-server"
-		caps.Fields["permission_mode"] = Field{Type: "string", Default: "native", Values: []string{"yolo", "approve-for-me", "on-request", "never", "untrusted", "on-failure"}}
-		caps.Fields["effort"] = Field{Type: "string", Default: "native", ModelDependent: true, Values: []string{"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"}}
-		caps.HarnessOptions["sandbox"] = Field{Type: "string", Default: "native", Values: []string{"read-only", "workspace-write", "danger-full-access"}}
+		caps.Fields["permission_mode"] = Field{Support: Supported, Type: "string", Default: "native", Values: []string{"yolo", "approve-for-me", "on-request", "never", "untrusted", "on-failure"}}
+		caps.HarnessOptions["sandbox"] = Field{Support: Supported, Type: "string", Default: "native", Values: []string{"read-only", "workspace-write", "danger-full-access"}}
 	}
 	return caps, nil
 }
 
+func processCatalog(c Capabilities) Capabilities {
+	c.Transport = c.Mode
+	c.History, c.Resume, c.Steering, c.Permissions = Unsupported, Unsupported, Unsupported, Unsupported
+	if c.Provider == "" {
+		c.Proxy = Unsupported
+	}
+	if c.Harness == "stub" {
+		c.Fields["model"] = Field{Type: "string", Support: Unsupported}
+	}
+	if c.Harness != "codex" && c.Harness != "claude" {
+		c.Fields["effort"] = Field{Type: "string", Support: Unsupported}
+	}
+	c.Fields["permission_mode"] = Field{Type: "string", Support: Unsupported}
+	if c.Harness == "codex" {
+		c.Fields["permission_mode"] = Field{Type: "string", Support: Supported, Default: "yolo", Values: []string{"yolo", "approve-for-me"}}
+	}
+	return c
+}
+
 func (c Config) validate(caps Capabilities) error {
-	if !filepath.IsAbs(c.CWD) || strings.ContainsRune(c.Model, 0) {
+	if !filepath.IsAbs(c.CWD) || strings.ContainsRune(c.CWD, 0) {
 		return ErrInvalid
 	}
 	for key, value := range c.HarnessOptions {
@@ -120,12 +190,19 @@ func (c Config) validate(caps Capabilities) error {
 			return ErrInvalid
 		}
 	}
-	for k, v := range map[string]string{"effort": c.Effort, "permission_mode": c.PermissionMode} {
-		if values := caps.Fields[k].Values; v != "" && len(values) > 0 && !slices.Contains(values, v) {
+	for k, v := range map[string]string{"model": c.Model, "effort": c.Effort, "permission_mode": c.PermissionMode} {
+		if v == "" {
+			continue
+		}
+		if !utf8.ValidString(v) || strings.ContainsAny(v, "\x00\r\n") || strings.HasPrefix(v, "-") || strings.TrimSpace(v) != v {
+			return ErrInvalid
+		}
+		f := caps.Fields[k]
+		if f.Support == Unsupported || k == "permission_mode" && len(f.Values) > 0 && !slices.Contains(f.Values, v) {
 			return ErrUnsupported
 		}
 	}
-	if c.Harness == "claude" && !c.validClaudeArgs() {
+	if caps.Mode == "session" && c.Harness == "claude" && c.SessionID != "" && !claudeID.MatchString(c.SessionID) {
 		return ErrInvalid
 	}
 	if c.Proxy != nil {
@@ -175,7 +252,10 @@ func (c Config) environment() []string {
 
 // Validate checks static settings without starting a harness.
 func (c Config) Validate(ctx context.Context) error {
-	caps, err := Inspect(ctx, c.Harness)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	caps, err := Catalog(c.Harness, c.Mode)
 	if err != nil {
 		return err
 	}
