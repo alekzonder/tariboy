@@ -121,8 +121,8 @@ request when steering is supported. A disconnected caller should check
 status and History before deciding whether to resend.
 
 Watch returns one batch. Poll with batch.RunID and batch.Seq to continue.
-On Gap refresh Get and native History. History can restore an unloaded
-session and can return ErrBusy or ErrUnsupported. Treat events, settings
+On Gap refresh Get and native History. Reading an unloaded thread
+leaves it unloaded. History can return ErrBusy or ErrUnsupported. Treat events, settings
 and history as private. Keep them out of general logs and module APIs.
 
 List accepts an absolute cwd or an empty string for all threads. Update

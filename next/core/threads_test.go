@@ -110,11 +110,22 @@ func TestThreadLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait("unloaded")
+	trace := filepath.Join(cwd, "history-methods")
+	if err := os.WriteFile(trace, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
 	h, err := r.Threads.History(ctx, id)
 	if err != nil || len(h) != 1 || h[0].Text != "history" {
 		t.Fatal(h, err)
 	}
-	if err := r.Threads.Unload(ctx, id); err != nil {
+	got, err := r.Threads.Get(ctx, id)
+	if err != nil || got.RunID != "" || got.Status != "unloaded" || got.SessionID != "native" || len(runs) != 0 {
+		t.Fatal(got, len(runs), err)
+	}
+	if methods, err := os.ReadFile(trace); err != nil || string(methods) != "initialize\nsession/load\n" {
+		t.Fatal(string(methods), err)
+	}
+	if err := os.Remove(trace); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(cwd, "lost"), nil, 0600); err != nil {

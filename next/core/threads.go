@@ -225,11 +225,10 @@ func (s *Threads) HistoryForRun(ctx context.Context, id, run string) ([]harnessk
 		if t.SessionID == "" || t.History != harnesskit.Supported {
 			return harnesskit.ErrUnsupported
 		}
-		caps, err := harnesskit.Catalog(t.Harness, "session")
-		if err != nil {
-			return err
-		}
-		if t.RunID == "" && caps.OfflineHistory {
+		// The thread guard also serializes exclusive ACP history loads.
+		// Never issue a run or proxy lease for an unloaded history read.
+		if t.RunID == "" {
+			var err error
 			ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
 			defer cancel()
 			events, err = harnesskit.ReadHistory(ctx, harnesskit.Config{Harness: t.Harness, CWD: t.CWD, SessionID: t.SessionID, Env: s.r.opts.Environment})
