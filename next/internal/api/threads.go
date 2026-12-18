@@ -21,11 +21,14 @@ type decision struct {
 
 func threads(a *API, r *core.Runtime, managed bool) error {
 	discovery := discoveryCache{managed: managed}
+	if r != nil {
+		discovery.path = "PATH=" + r.HarnessPath()
+	}
 	return errors.Join(
 		bind(a, "core.harness.list", "List built-in session harnesses", "", "", func(ctx context.Context, _ struct{}) ([]harnesskit.Capabilities, error) {
 			var result []harnesskit.Capabilities
 			for _, name := range []string{"claude", "codex", "opencode"} {
-				c, err := harnesskit.Inspect(ctx, name)
+				c, err := (harnesskit.Config{Harness: name, Env: discovery.environment()}).Catalog()
 				if err != nil {
 					return nil, err
 				}

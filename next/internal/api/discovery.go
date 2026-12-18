@@ -41,30 +41,40 @@ type suggestions struct {
 }
 
 type discoveryCache struct {
+	path    string
 	managed bool
 	mu      sync.Mutex
 	entries map[[32]byte]suggestions
 }
 
+func (d *discoveryCache) environment() []string {
+	env := os.Environ()
+	if d.path != "" {
+		env = append(env, d.path)
+	}
+	return env
+}
+
 func (d *discoveryCache) inspect(ctx context.Context, p inspectRequest) (inspection, error) {
-	caps, err := harnesskit.Catalog(p.Name, p.Mode)
+	c := harnesskit.Config{Harness: p.Name, Mode: p.Mode, Model: p.Model, CWD: p.CWD, Env: d.environment()}
+	caps, err := c.Catalog()
 	if err != nil {
 		return inspection{}, err
 	}
-	if p.CWD == "" {
-		p.CWD, err = os.Getwd()
+	if c.CWD == "" {
+		c.CWD, err = os.Getwd()
 		if err != nil {
 			return inspection{}, err
 		}
 	}
-	c := harnesskit.Config{Harness: p.Name, Model: p.Model, Mode: caps.Mode, CWD: p.CWD}
+	c.Mode = caps.Mode
 	if err = c.Validate(ctx); err != nil {
 		return inspection{}, err
 	}
 	caps.Model = p.Model
 	result := inspection{Capabilities: caps}
 	if !caps.Installed {
-		result.Notice = "Harness executable not found on the daemon PATH"
+		result.Notice = "Harness executable not found on the launch PATH"
 		return result, nil
 	}
 	if caps.Provider == "" {
@@ -186,7 +196,7 @@ func (d *discoveryCache) store(key [32]byte, s suggestions) {
 // Hash settings instead of retaining project paths, environment or credentials.
 func discoveryKey(ctx context.Context, c harnesskit.Config) ([32]byte, bool) {
 	var key [32]byte
-	bin, err := exec.LookPath(c.Harness)
+	bin, err := c.Executable()
 	if err != nil {
 		return key, false
 	}
@@ -194,14 +204,20 @@ func discoveryKey(ctx context.Context, c harnesskit.Config) ([32]byte, bool) {
 	if err != nil {
 		return key, false
 	}
+	env := map[string]string{}
+	for _, item := range c.Env {
+		if key, value, ok := strings.Cut(item, "="); ok {
+			env[key] = value
+		}
+	}
 	cwd, err := filepath.EvalSymlinks(c.CWD)
-	if err != nil || os.Getenv("HOME") == "" {
+	if err != nil || env["HOME"] == "" {
 		return key, false
 	}
 	h := sha256.New()
 	enc := json.NewEncoder(h)
-	enc.Encode([]any{bin, info.ModTime(), info.Size(), c.Harness, c.Mode, c.Model, c.CWD, cwd, c.Proxy != nil, os.Environ()})
-	for _, path := range settingsFiles(cwd) {
+	enc.Encode([]any{bin, info.ModTime(), info.Size(), c.Harness, c.Mode, c.Model, c.CWD, cwd, c.Proxy != nil, env})
+	for _, path := range settingsFiles(cwd, env) {
 		enc.Encode(path)
 		data, ok := settingDigest(path)
 		if !ok {
@@ -209,18 +225,18 @@ func discoveryKey(ctx context.Context, c harnesskit.Config) ([32]byte, bool) {
 		}
 		enc.Encode(data)
 	}
-	if c.Proxy == nil && !fingerprintVersion(ctx, h, bin, c.CWD) {
+	if c.Proxy == nil && !fingerprintVersion(ctx, h, bin, c) {
 		return key, false
 	}
 	copy(key[:], h.Sum(nil))
 	return key, true
 }
 
-func fingerprintVersion(ctx context.Context, h io.Writer, bin, cwd string) bool {
+func fingerprintVersion(ctx context.Context, h io.Writer, bin string, c harnesskit.Config) bool {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, "--version")
-	cmd.Dir = cwd
+	cmd.Dir, cmd.Env = c.CWD, c.Env
 	cmd.WaitDelay = time.Second
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
@@ -255,7 +271,7 @@ func settingDigest(path string) ([]byte, bool) {
 	return h.Sum(nil), err == nil && n == info.Size()
 }
 
-func settingsFiles(cwd string) []string {
+func settingsFiles(cwd string, env map[string]string) []string {
 	var files []string
 	add := func(dir string, names ...string) {
 		for _, name := range names {
@@ -268,7 +284,7 @@ func settingsFiles(cwd string) []string {
 			break
 		}
 	}
-	home := os.Getenv("HOME")
+	home := env["HOME"]
 	add(home, ".claude.json", ".codex/config.toml", ".codex/auth.json", ".claude/settings.json", ".claude/.credentials.json", ".local/share/opencode/auth.json", ".config/opencode/opencode.json", ".config/opencode/opencode.jsonc")
 	for name, names := range map[string][]string{
 		"CODEX_HOME":          {"config.toml", "auth.json"},
@@ -277,11 +293,11 @@ func settingsFiles(cwd string) []string {
 		"XDG_DATA_HOME":       {"opencode/auth.json"},
 		"OPENCODE_CONFIG_DIR": {"opencode.json", "opencode.jsonc"},
 	} {
-		if dir := os.Getenv(name); dir != "" {
+		if dir := env[name]; dir != "" {
 			add(dir, names...)
 		}
 	}
-	if path := os.Getenv("OPENCODE_CONFIG"); path != "" {
+	if path := env["OPENCODE_CONFIG"]; path != "" {
 		files = append(files, path)
 	}
 	slices.Sort(files)
