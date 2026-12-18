@@ -46,13 +46,13 @@ func TestThreadGrants(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "program"), []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	for _, method := range []string{"core.thread.get", "core.thread.list", "core.thread.history", "core.thread.watch", "core.thread.send", "core.thread.cancel", "core.thread.create", "core.thread.update", "core.thread.unload", "core.thread.remove", "core.thread.respond", "core.transcript"} {
+	for _, method := range []string{"core.thread.get", "core.thread.list", "core.thread.history", "core.thread.watch", "core.thread.send", "core.thread.cancel", "core.thread.create", "core.thread.update", "core.thread.unload", "core.thread.remove", "core.thread.respond", "core.transcript", "core.iteration.send-keys", "core.iteration.screen", "core.harness.inspect"} {
 		manifest := fmt.Sprintf(`{"name":"sample","protocol":1,"version":"1","binary":"program","permissions":{"methods":[%q]}}`, method)
 		if err := os.WriteFile(filepath.Join(dir, "module.json"), []byte(manifest), 0600); err != nil {
 			t.Fatal(err)
 		}
 		_, err := r.Modules.Preview(t.Context(), dir)
-		if (err != nil) != (method == "core.thread.respond" || method == "core.transcript") {
+		if (err != nil) != (method == "core.thread.respond" || method == "core.transcript" || method == "core.iteration.send-keys" || method == "core.iteration.screen" || method == "core.harness.inspect") {
 			t.Errorf("grant %s: %v", method, err)
 		}
 	}

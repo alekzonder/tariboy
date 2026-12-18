@@ -19,7 +19,8 @@ type decision struct {
 	Choice     string `json:"choice"`
 }
 
-func threads(a *API, r *core.Runtime) error {
+func threads(a *API, r *core.Runtime, managed bool) error {
+	discovery := discoveryCache{managed: managed}
 	return errors.Join(
 		bind(a, "core.harness.list", "List built-in session harnesses", "", "", func(ctx context.Context, _ struct{}) ([]harnesskit.Capabilities, error) {
 			var result []harnesskit.Capabilities
@@ -32,9 +33,7 @@ func threads(a *API, r *core.Runtime) error {
 			}
 			return result, nil
 		}),
-		bind(a, "core.harness.inspect", "Show harness installation, settings and capabilities", "name", "", func(ctx context.Context, p named) (harnesskit.Capabilities, error) {
-			return harnesskit.Inspect(ctx, p.Name)
-		}),
+		bind(a, "core.harness.inspect", "Show harness installation, settings and capabilities", "name", "", discovery.inspect),
 		bind(a, "core.thread.create", "Register a conversation", "", "", func(ctx context.Context, p core.ThreadConfig) (core.Thread, error) { return r.Threads.Create(ctx, p) }),
 		bind(a, "core.thread.update", "Change selected settings", "id", "", func(ctx context.Context, p core.ThreadPatch) (core.Thread, error) { return r.Threads.Patch(ctx, p) }),
 		bind(a, "core.thread.list", "List conversations", "", "", func(ctx context.Context, p core.ThreadFilter) ([]core.Thread, error) {

@@ -66,9 +66,10 @@ a bound harness, working directory or policy.
 
 For session iterations, Send requires a running turn with steering support.
 It creates no mail or new turn. In tmux, Send writes literal text and one
-Enter to the active pane. The Go methods Iterations.Screen and
-Iterations.SendKeys read that pane and send ordered literal text or named
-keys. SendKeys adds no Enter. Successful terminal input confirms a write
+Enter to the active pane. Operators can read the pane with `iteration screen ID` and send
+[ordered text and keys](../reference/commands.md#terminal-input) with
+`iteration send-keys ID --items JSON`. They call Iterations.Screen and
+Iterations.SendKeys. SendKeys adds no Enter. Successful terminal input confirms a write
 only. Exec has no interactive input. On uncertain delivery, inspect the iteration and history before
 deciding what to do. Agent sessions stay outside the thread list.
 

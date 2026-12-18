@@ -27,7 +27,7 @@ tariboy image build --source . -n basic -t trial
 | agent | create, get, update (replace settings), list, assign, start, stop, session reset, remove |
 | harness | list, inspect |
 | thread | create, list, get, update, send, watch, attach, respond, history, cancel, unload, remove |
-| iteration | start, get, list, status, logs, attach, resize, send, history, cancel |
+| iteration | start, get, list, status, logs, attach, resize, screen, send, send-keys, history, cancel |
 | image | build, inspect, list |
 | mail | send, reply, list, read |
 | module | preview, install, list, inspect, enable, disable, restart, logs, uninstall |
@@ -90,6 +90,51 @@ events can expire before history. A gap marks missing entries. Inspect
 reports journal problems. Cleanup applies history and log retention to
 completed work. The age override changes only the log cutoff for this run.
 Remove `--dry-run` to actually remove eligible records and logs.
+
+## Harness settings
+
+```sh
+tariboy harness inspect codex --mode session --model MODEL --cwd .
+tariboy harness inspect opencode --mode tmux --model provider/model --refresh
+```
+
+Inspect starts the installed CLI for metadata without sending a prompt.
+Use a trusted project directory. The CLI defaults to the current directory
+and resolves it locally. Supply an absolute `cwd` to `core.harness.inspect`
+over RPC or omit it to use the daemon directory. Mode defaults to session.
+Use a bare model ID for managed OpenCode. Managed inspection uses isolated
+settings without issuing a proxy lease.
+
+Model and effort choices are suggestions. You can enter an alias or another
+ID even if the CLI omits it. Check effort again when changing models.
+A list of choices cannot establish provider access. Some settings only
+become available in a live session. Inspect reports limitations in `Notice`.
+When a refresh fails, `Stale: true` marks older choices for the same context.
+
+Each daemon listener keeps up to 64 sets of suggestions in memory for
+five minutes of reuse. It checks the CLI version, mode, model, directory, environment
+and standard user and project settings before reuse. Use `--refresh` after
+changes outside these files, such as a provider catalog update. Restarting
+the daemon clears the cache. Launch checks always run independently.
+
+## Terminal input
+
+```sh
+tariboy iteration screen ID
+tariboy iteration send ID 'Enter'
+tariboy iteration send-keys ID --items '[{"text":"Enter"},{"key":"Enter"}]'
+```
+
+These examples target an active tmux iteration. The last two both type
+the word Enter and press Return. Only `send` appends Return automatically.
+Use one nonempty `text` or `key` per item in order, up to 256 items and
+64 KiB total. Named keys include Enter, Escape, Tab, BTab, Space, BSpace,
+Up, Down, Left, Right, Home, End, Insert, Delete, PageUp, PageDown, F1
+through F12 and C-a through C-z.
+Keep screen output private. It includes bounded scrollback and may be
+shortened to fit the RPC response. Use `--json` to preserve control characters.
+Resize requires an attached client. Successful writes confirm terminal
+input only. On a lost reply check the screen before resending.
 
 ## Independent conversations
 

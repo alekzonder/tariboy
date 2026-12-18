@@ -29,6 +29,15 @@ Invalid parameters produce -32602. Application failures use -32000 and
 expose only safe messages. Error data includes the primary diagnostic, additional findings and request ID. A missing provider or denied service returns
 -32003. Never retry writes automatically after losing a response.
 
+## Operator discovery and terminals
+
+`core.harness.inspect` accepts name and optional mode, model, cwd and refresh.
+The result extends harness capabilities with optional Notice and Stale.
+`core.iteration.screen` takes an id and returns a private string.
+`core.iteration.send-keys` takes `{"id":"ID","items":[{"text":"Enter"},{"key":"Enter"}]}`.
+Only a running tmux iteration accepts these terminal commands. See the
+[operator guide](../../docs/docs/reference/commands.md#terminal-input).
+
 ## List cursors
 
 `core.agent.list` and `core.iteration.list` return JSON arrays of up to

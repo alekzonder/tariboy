@@ -8,6 +8,7 @@ import (
 
 	"github.com/alekzonder/tariboy/next/core"
 	"github.com/alekzonder/tariboy/next/core/shim"
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/mailkit"
 	"github.com/alekzonder/tariboy/next/libs/moduleproto"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
@@ -57,6 +58,25 @@ type logs struct {
 	ID     string `json:"id"`
 	Stream string `json:"stream,omitempty"`
 }
+type terminalInput struct {
+	ID    string               `json:"id"`
+	Items []harnesskit.KeyItem `json:"items"`
+}
+
+func (p terminalInput) validate() error {
+	size := 0
+	for _, item := range p.Items {
+		if (item.Text == "") == (item.Key == "") {
+			return &rpckit.Error{Code: -32602, Message: "items require exactly one nonempty text or key"}
+		}
+		size += len(item.Text) + len(item.Key)
+	}
+	if len(p.Items) == 0 || len(p.Items) > 256 || size > 64<<10 {
+		return &rpckit.Error{Code: -32602, Message: "expected 1 to 256 items totaling at most 64 KiB"}
+	}
+	return nil
+}
+
 type dimensions struct {
 	ID   string `json:"id"`
 	Cols int    `json:"cols"`
@@ -76,7 +96,17 @@ func iterations(a *API, r *core.Runtime) error {
 		bind(a, "core.iteration.cancel", "Cancel a running iteration", "id", "", func(ctx context.Context, p iterationID) (struct{}, error) {
 			return struct{}{}, r.Iterations.Cancel(ctx, p.ID)
 		}),
-		bind(a, "core.iteration.send", "Steer a running session iteration", "id text", "", func(ctx context.Context, p core.ThreadSend) (struct{}, error) {
+		bind(a, "core.iteration.screen", "Capture a running tmux pane", "id", "", func(ctx context.Context, p iterationID) (string, error) {
+			data, err := r.Iterations.Screen(ctx, p.ID)
+			return logTail(data), err
+		}),
+		bind(a, "core.iteration.send-keys", "Write ordered text and keys to a running tmux pane", "id", "", func(ctx context.Context, p terminalInput) (struct{}, error) {
+			if err := p.validate(); err != nil {
+				return struct{}{}, err
+			}
+			return struct{}{}, r.Iterations.SendKeys(ctx, p.ID, p.Items)
+		}),
+		bind(a, "core.iteration.send", "Steer a session turn or send text and Enter to tmux", "id text", "", func(ctx context.Context, p core.ThreadSend) (struct{}, error) {
 			return struct{}{}, r.Iterations.Send(ctx, p.ID, p.Text)
 		}),
 		bind(a, "core.iteration.history", "Read native history and its scope", "id", "", func(ctx context.Context, p iterationID) (core.IterationHistory, error) {

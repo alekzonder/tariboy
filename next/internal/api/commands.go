@@ -40,7 +40,7 @@ func argument(path, key string) (string, string) {
 		return "Exact choice offered by the harness", "CHOICE"
 	case "name":
 		if path == "harness.inspect" {
-			return "Built-in session harness", "codex"
+			return "Built-in harness", "codex"
 		}
 		if strings.HasPrefix(path, "module.") {
 			return "Installed module name", "sample"
@@ -82,6 +82,14 @@ func argument(path, key string) (string, string) {
 
 func details(path string) (desc, suffix, related string, flags []ck.Option) {
 	switch path {
+	case "iteration.send-keys":
+		return "Use exactly one text or key per item. No automatic Enter. Never replay uncertain input.", ` --items '[{"text":"Enter"},{"key":"Enter"}]'`, "iteration.screen", []ck.Option{ck.Flag("items").Required().Help("JSON array of 1 to 256 items totaling at most 64 KiB")}
+	case "harness.inspect":
+		return "Discover settings without a prompt. Suggestions do not guarantee provider access.", " --mode session --model MODEL", "harness.list", []ck.Option{
+			ck.Flag("mode").Enum("session", "exec", "tmux").Help("Execution mode (default session)"),
+			ck.Flag("model").Help("Model identifier for effort suggestions"),
+			ck.Flag("cwd").Help("Project directory (default current directory)"),
+			ck.Flag("refresh").Help("Bypass the five-minute cache")}
 	case "iteration.start":
 		return "Start one run and return its ID for subsequent inspection.", "", "iteration.status", []ck.Option{ck.Flag("prompt").Help("Instructions for this run only")}
 	case "thread.create", "thread.update":
@@ -151,7 +159,7 @@ func details(path string) (desc, suffix, related string, flags []ck.Option) {
 
 var descriptions = map[string][2]string{
 	"harness.list":        {"Check installed programs and capabilities known before handshake.", "harness.inspect"},
-	"harness.inspect":     {"Inspect available settings. Unknown capabilities require a live session.", "harness.list"},
+	"iteration.screen":    {"Read private terminal output including bounded scrollback.", "iteration.send-keys"},
 	"thread.get":          {"Check current work, last outcome and pending decisions.", "thread.respond"},
 	"thread.send":         {"Returns on delivery. Check status and history before retrying an uncertain delivery.", "thread.get"},
 	"thread.respond":      {"Use one of the choices shown by thread get. Only the operator can respond.", "thread.get"},
@@ -159,7 +167,7 @@ var descriptions = map[string][2]string{
 	"thread.unload":       {"Release an idle process while retaining its native binding.", "thread.get"},
 	"thread.remove":       {"Retire an idle conversation without deleting project or harness files.", "thread.list"},
 	"agent.session.reset": {"Requires an idle persistent agent. The next run sends full instructions. Enable scheduling again with agent start.", "agent.start"},
-	"iteration.send":      {"Only the current generation can receive the text. No queue or new turn.", "iteration.get"},
+	"iteration.send":      {"Send literal text and one Enter in tmux, or steer an active session turn. No queue or new turn.", "iteration.get"},
 	"iteration.history":   {"Check scope before interpreting events. Persistent history can include the entire session.", "iteration.get"},
 	"agent.assign":        {"Resolve the reference now and pin the resulting image for future iterations.", "image.list"},
 	"agent.get":           {"Inspect the current configuration and pinned image.", "agent.list"},
