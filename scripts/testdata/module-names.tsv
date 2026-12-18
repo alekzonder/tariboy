@@ -172,14 +172,6 @@ ui/vite.storybook.config.ts	text	plugin-react	1	external:vite-api	-	edf1f0b3b89a
 ui/vite.storybook.config.ts	text	plugins	1	external:vite-api	-	5e781343e5834ab1
 ui/vite.tasks-test.config.ts	text	plugin-react	1	external:vite-api	-	edf1f0b3b89a67af
 ui/vite.tasks-test.config.ts	text	plugins	1	external:vite-api	-	5e781343e5834ab1
-next/core/internal/execution/harness/skills.go	text	--plugin-dir	1	external:claude-code	-	4d8d749ab9d0a445
-next/core/internal/execution/harness/skills.go	text	claude-plugin	1	external:claude-code	-	a53d3b6f77c647f1
-next/core/internal/execution/harness/skills.go	text	plugin	1	external:claude-code	-	a53d3b6f77c647f1
-next/core/internal/execution/harness/skills_test.go	text	--plugin-dir	1	external:claude-code	-	398be9169a6adc3b
-next/core/internal/execution/harness/skills_test.go	text	claude-plugin	2	external:claude-code	-	58576f4c728c8cf9,58576f4c728c8cf9
-next/core/internal/execution/harness/skills_test.go	text	codex-plugin	1	external:codex-manifest	-	f121d9efa46aa447
-next/core/internal/execution/harness/skills_test.go	text	plugin	2	external:claude-code	-	58576f4c728c8cf9,58576f4c728c8cf9
-next/core/internal/execution/harness/skills_test.go	text	plugins	1	external:codex-cache	-	f121d9efa46aa447
 next/docs/docs/binaries/tbox.mdx	text	--plugin-dir	3	external:claude-code	-	51634d958cec249e,c93a2451db6aa838,dee06fe271893dca
 next/docs/docs/binaries/tbox.mdx	text	claude-plugin	1	external:claude-code	-	f792cc8842009096
 next/docs/docs/binaries/tbox.mdx	text	codex-plugin	1	external:codex-manifest	-	f51171f8d6861cce

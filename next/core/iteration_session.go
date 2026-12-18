@@ -32,14 +32,35 @@ func (s *Iterations) Send(ctx context.Context, id, text string) error {
 	if err != nil {
 		return err
 	}
-	if it.ExecutionMode != "session" {
+	if it.ExecutionMode != "tmux" && it.ExecutionMode != "session" {
 		return harnesskit.ErrUnsupported
 	}
 	if it.Status != "running" || it.Reason == "canceled" {
 		return harnesskit.ErrBusy
 	}
+	if it.ExecutionMode == "tmux" {
+		return execution.Send(s.r.spec(it.Agent, id), text)
+	}
 	_, err = s.target(it).Call(ctx, shim.SessionRequest{Method: "steer", Text: text})
 	return err
+}
+
+// Screen captures the current private tmux pane and its bounded scrollback.
+func (s *Iterations) Screen(ctx context.Context, id string) (string, error) {
+	spec, err := s.live(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	return execution.Screen(spec)
+}
+
+// SendKeys writes ordered text or named keys without adding Enter.
+func (s *Iterations) SendKeys(ctx context.Context, id string, items []harnesskit.KeyItem) error {
+	spec, err := s.live(ctx, id)
+	if err != nil {
+		return err
+	}
+	return execution.SendKeys(spec, items)
 }
 
 type IterationHistory struct {
@@ -60,7 +81,11 @@ func (s *Iterations) History(ctx context.Context, id string) (IterationHistory, 
 	if it.ExecutionMode != "session" {
 		return out, harnesskit.ErrUnsupported
 	}
-	if it.Harness != "codex" {
+	caps, err := harnesskit.Catalog(it.Harness, it.ExecutionMode)
+	if err != nil {
+		return out, err
+	}
+	if caps.ExclusiveHistory {
 		s.r.mu.Lock()
 		defer s.r.mu.Unlock()
 	}

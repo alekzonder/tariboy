@@ -136,6 +136,14 @@ private proxy base URL ending in /v1. FinishedThread receives the exact run
 to release. Active checks a lease during recovery. Hooks can run concurrently
 for different threads and must honor cancellation.
 
+## Terminal iterations
+
+With AgentConfig.ExecutionMode set to "tmux", Iterations.Send writes literal
+text followed by Enter. Use Iterations.SendKeys for a sequence such as
+`[]harnesskit.KeyItem{{Text: "Enter"}, {Key: "Enter"}}`. Iterations.Screen
+captures the private pane. Always target the running iteration ID and
+avoid replaying uncertain input. Exec supports no terminal operations.
+
 ## Session iterations
 
 Set AgentConfig.ExecutionMode to "session" and SessionPolicy to "fresh"

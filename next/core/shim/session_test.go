@@ -52,7 +52,7 @@ func TestSessionReconnect(t *testing.T) {
 	}
 	a := wait("permission")
 	b := wait("permission")
-	if a.Run != target.Run || a.Permissions[0].PermissionID != b.Permissions[0].PermissionID || b.Events[0].Text != "begin" {
+	if a.Run != target.Run || a.Permissions[0].PermissionID != b.Permissions[0].PermissionID || b.Events[0].Kind != "started" || b.Events[1].Text != "begin" {
 		t.Fatal("reconnect")
 	}
 	request := SessionRequest{Method: "respond", Permission: a.Permissions[0].PermissionID, Choice: "deny"}

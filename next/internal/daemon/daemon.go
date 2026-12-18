@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -15,6 +16,8 @@ import (
 	"github.com/alekzonder/tariboy/next/internal/config"
 	"github.com/alekzonder/tariboy/next/internal/version"
 	"github.com/alekzonder/tariboy/next/libs/aiproxy"
+	"github.com/alekzonder/tariboy/next/libs/diagnostickit"
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/paths"
 	"github.com/alekzonder/tariboy/next/libs/logkit"
 )
@@ -48,22 +51,23 @@ func Run(parent context.Context, c config.Config) (result error) {
 	opts.ThreadIdleTimeout = c.ThreadIdleTimeout
 	var proxy *aiproxy.Proxy
 	if c.Proxy.Enabled {
-		missingKey := func(harness string) bool {
-			return harness == "claude" && c.Proxy.AnthropicKeyFile == "" || harness != "claude" && c.Proxy.OpenAIKeyFile == ""
+		lease := func(ctx context.Context, owner aiproxy.Owner, run, name, mode string) (string, error) {
+			if err := proxyRoute(c.Proxy, name, mode); err != nil {
+				return "", err
+			}
+			env, err := proxy.PrepareOwner(ctx, owner, run)
+			if err != nil || env["TARIBOY_PROXY_URL"] == "" {
+				return "", diagnostickit.New("proxy.route", fmt.Sprintf("%s %s version unknown: proxy lease unavailable", name, mode))
+			}
+			return env["TARIBOY_PROXY_URL"], nil
 		}
 		opts.Prepare = func(ctx context.Context, a core.Agent, id string) (map[string]string, error) {
-			if a.ExecutionMode == "session" && missingKey(a.Harness) {
-				return nil, errors.New("missing provider key")
-			}
-			return proxy.Prepare(ctx, a.Name, id, a.Harness)
+			url, err := lease(ctx, aiproxy.Owner{Agent: a.Name, Iteration: id}, id, a.Harness, a.ExecutionMode)
+			return map[string]string{"TARIBOY_PROXY_URL": url}, err
 		}
 		opts.Finished = func(agent, id string) { proxy.Finished(agent, id) }
 		opts.PrepareThread = func(ctx context.Context, id, run, harness string) (string, error) {
-			if missingKey(harness) {
-				return "", errors.New("missing provider key")
-			}
-			env, err := proxy.PrepareOwner(ctx, aiproxy.Owner{Thread: id}, run)
-			return env["TARIBOY_PROXY_URL"], err
+			return lease(ctx, aiproxy.Owner{Thread: id}, run, harness, "session")
 		}
 		opts.FinishedThread = func(id, run string) { proxy.FinishOwner(aiproxy.Owner{Thread: id}, run) }
 	}
@@ -129,4 +133,24 @@ func openProxy(ctx context.Context, c config.Config, r *core.Runtime) (*aiproxy.
 		return it.Agent == agent && it.Status == "running", err
 	}
 	return aiproxy.Open(filepath.Join(c.BaseDir, "aiproxy"), opts)
+}
+
+func proxyRoute(p config.Proxy, name, mode string) error {
+	c, err := harnesskit.Catalog(name, mode)
+	if err != nil {
+		if mode != "session" {
+			return harnesskit.ErrUnsupported
+		}
+		c, err = harnesskit.Catalog(name, "exec")
+		if err != nil {
+			return harnesskit.ErrUnsupported
+		}
+	}
+	if c.Mode != mode || c.VerifiedVersion == "" || c.Provider != "anthropic" && c.Provider != "openai" {
+		return diagnostickit.New("proxy.route", fmt.Sprintf("%s %s version unknown: no verified proxy route", name, mode))
+	}
+	if c.Provider == "anthropic" && p.AnthropicKeyFile == "" || c.Provider == "openai" && p.OpenAIKeyFile == "" {
+		return diagnostickit.New("proxy.route", fmt.Sprintf("%s %s requires version %s: missing %s provider key", name, mode, c.VerifiedVersion, c.Provider))
+	}
+	return nil
 }

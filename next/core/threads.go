@@ -225,10 +225,13 @@ func (s *Threads) HistoryForRun(ctx context.Context, id, run string) ([]harnessk
 		if t.SessionID == "" || t.History != harnesskit.Supported {
 			return harnesskit.ErrUnsupported
 		}
-		if t.RunID == "" && t.Harness == "codex" {
+		caps, err := harnesskit.Catalog(t.Harness, "session")
+		if err != nil {
+			return err
+		}
+		if t.RunID == "" && caps.OfflineHistory {
 			ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
 			defer cancel()
-			var err error
 			events, err = harnesskit.ReadHistory(ctx, harnesskit.Config{Harness: t.Harness, CWD: t.CWD, SessionID: t.SessionID, Env: s.r.opts.Environment})
 			return err
 		}

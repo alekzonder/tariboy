@@ -13,7 +13,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && (os.Args[1] == "--iteration-dir" || os.Args[1] == shim.TmuxSupervisorMode) {
+	if len(os.Args) > 1 && (os.Args[1] == "session" || os.Args[1] == shim.TmuxSupervisorMode) {
 		if err := shim.Main(os.Args[1:]); err != nil {
 			panic(err)
 		}
@@ -140,17 +140,45 @@ func TestPrivateTerminal(t *testing.T) {
 		if strings.Contains(string(data), "/default,") {
 			t.Errorf("used shared tmux server %s", data)
 		}
+		first, err := Attach(s, 80, 24)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer first.Close()
+		if err := first.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := first.Read(make([]byte, 1024)); err != nil {
+			t.Fatal(err)
+		}
 		for range 2 {
 			c, err := Attach(s, 80, 24)
 			if err != nil {
 				t.Fatal(err)
 			}
 			c.SetReadDeadline(time.Now().Add(time.Second))
+			if err := Resize(s, 98, 27); err != nil {
+				t.Fatal(err)
+			}
 			_, err = c.Read(make([]byte, 1024))
 			c.Close()
 			if err != nil {
 				t.Fatal(err)
 			}
+		}
+		if err := Resize(s, 100, 30); err != nil {
+			t.Fatal(err)
+		}
+		if err := shim.Dial(s.Socket).SendKeys("no-id"); err == nil {
+			t.Fatal("missing terminal identity")
+		}
+		wrong := s
+		wrong.IterationID = "other"
+		if _, err := Screen(wrong); err == nil {
+			t.Fatal("wrong screen")
+		}
+		if err := Send(wrong, "other"); err == nil {
+			t.Fatal("wrong terminal")
 		}
 		return
 	}
@@ -169,6 +197,32 @@ func TestIncompleteResult(t *testing.T) {
 		}
 		if _, err := Result(s); err == nil {
 			t.Errorf("accepted incomplete result %s", raw)
+		}
+	}
+}
+
+func TestPrivateProcessResults(t *testing.T) {
+	for _, interactive := range []bool{false, true} {
+		s := orphanSpec(t, interactive, `if [ "$1" = --version ]; then echo "codex-cli 0.178.0"; exit; fi
+case "$*" in *private-token*) exit 23;; esac
+exit 1`)
+		if err := os.Rename(filepath.Join(s.CWD, "stub"), filepath.Join(s.CWD, "codex")); err != nil {
+			t.Fatal(err)
+		}
+		s.Harness = "codex"
+		s.Env = append(s.Env, "PATH="+s.CWD+":"+os.Getenv("PATH"))
+		s.ProxyURL = "http://127.0.0.1:1/private-token/v1"
+		s.Prompt = "private-prompt"
+		if err := Launch(t.Context(), s); err != nil {
+			t.Fatal(err)
+		}
+		await(t, func() bool { active, err := Active(s); return !active && err == nil })
+		if res, err := Result(s); err != nil || res.ExitCode != 23 {
+			t.Fatal(res, err)
+		}
+		data, err := os.ReadFile(filepath.Join(s.CWD, "logs", "shim.log"))
+		if err != nil || strings.Contains(string(data), "private-") {
+			t.Fatal("unexpected private output", err)
 		}
 	}
 }

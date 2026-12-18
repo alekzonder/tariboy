@@ -14,11 +14,13 @@ import (
 
 	"github.com/alekzonder/tariboy/next/core"
 	"github.com/alekzonder/tariboy/next/core/shim"
+	"github.com/alekzonder/tariboy/next/libs/diagnostickit"
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/mailkit"
 )
 
 func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && (os.Args[1] == "session" || os.Args[1] == "--iteration-dir" || os.Args[1] == shim.TmuxSupervisorMode) {
+	if len(os.Args) > 1 && (os.Args[1] == "session" || os.Args[1] == shim.TmuxSupervisorMode) {
 		if err := shim.Main(os.Args[1:]); err != nil {
 			panic(err)
 		}
@@ -90,7 +92,14 @@ func awaitIteration(t *testing.T, ready func() bool) {
 	t.Fatal("iteration did not reach expected state")
 }
 
-func TestIterationReattach(t *testing.T) {
+func TestUnifiedExecution(t *testing.T) {
+	t.Run("exec", iterationDetachedDeadline)
+	t.Run("tmux", iterationReattach)
+	t.Run("session", iterationSteerAfterRestart)
+	t.Run("cancel during handshake", iterationCancelDuringHandshake)
+}
+
+func iterationReattach(t *testing.T) {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux unavailable")
 	}
@@ -120,6 +129,16 @@ func TestIterationReattach(t *testing.T) {
 			pid = st.PID
 			return true
 		})
+		if err := r.Iterations.SendKeys(ctx, it.ID, []harnesskit.KeyItem{{Text: "Enter"}, {Key: "Enter"}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Iterations.Send(ctx, it.ID, "hello 世界"); err != nil {
+			t.Fatal(err)
+		}
+		awaitIteration(t, func() bool {
+			screen, err := r.Iterations.Screen(ctx, it.ID)
+			return err == nil && strings.Contains(screen, "Enter") && strings.Contains(screen, "hello 世界")
+		})
 		c, err := r.Iterations.Attach(ctx, it.ID, 80, 24)
 		if err != nil {
 			t.Fatal(err)
@@ -134,6 +153,9 @@ func TestIterationReattach(t *testing.T) {
 		c.Close()
 	}
 	cancelAndAwaitIteration(t, r, it.ID)
+	if err := r.Iterations.Send(ctx, it.ID, "late"); err == nil {
+		t.Fatal("late input")
+	}
 }
 
 func cancelAndAwaitIteration(t *testing.T, r *core.Runtime, id string) {
@@ -148,7 +170,7 @@ func cancelAndAwaitIteration(t *testing.T, r *core.Runtime, id string) {
 	})
 }
 
-func TestIterationDetachedDeadline(t *testing.T) {
+func iterationDetachedDeadline(t *testing.T) {
 	o := iterationOptions(t, "cat \"$1\"; exec sleep 15")
 	r := runtimeForIteration(t, o)
 	ctx := t.Context()
@@ -156,6 +178,12 @@ func TestIterationDetachedDeadline(t *testing.T) {
 		t.Fatal(err)
 	}
 	it := launchIteration(t, r, false, 2)
+	if err := r.Iterations.Send(ctx, it.ID, "exec"); !errors.Is(err, harnesskit.ErrUnsupported) {
+		t.Fatal(err)
+	}
+	if _, err := r.Iterations.Screen(ctx, it.ID); !errors.Is(err, harnesskit.ErrUnsupported) {
+		t.Fatal(err)
+	}
 	if err := r.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -323,5 +351,44 @@ func TestRevokeWithoutWorkingDirectory(t *testing.T) {
 	cfg.Capabilities = []string{"mail"}
 	if _, err := r.Agents.Update(ctx, cfg); err == nil {
 		t.Fatal("granted access despite missing working directory")
+	}
+}
+
+func TestProxyGateStoredAgent(t *testing.T) {
+	for _, mode := range []string{"exec", "tmux", "session"} {
+		t.Run(mode, func(t *testing.T) {
+			o := iterationOptions(t, "exit 1")
+			o.Environment = append(o.Environment, "PATH="+o.RuntimeDir+":/bin:/usr/bin")
+			if err := os.WriteFile(filepath.Join(o.RuntimeDir, "codex"), []byte("#!/bin/sh\nif [ \"$1\" = --version ]; then echo 99.0.0; exit; fi\ntouch \"$HOME/leaked\"\n"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			r := runtimeForIteration(t, o)
+			ctx := t.Context()
+			if _, err := r.Images.Build(project(t, "hello"), "demo", nil); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "demo", Harness: "codex", ExecutionMode: mode}); err != nil {
+				t.Fatal(err)
+			}
+			if err := r.Close(); err != nil {
+				t.Fatal(err)
+			}
+			url := ""
+			o.Prepare = func(context.Context, core.Agent, string) (map[string]string, error) {
+				return map[string]string{"TARIBOY_PROXY_URL": url}, nil
+			}
+			r = runtimeForIteration(t, o)
+			if _, err := r.Iterations.Start(ctx, "bob"); err == nil || !strings.Contains(err.Error(), "lease") {
+				t.Fatalf("missing lease %v", err)
+			}
+			url = "http://127.0.0.1:1/secret/v1"
+			_, err := r.Iterations.Start(ctx, "bob")
+			if err == nil || len(diagnostickit.Public(err)) != 1 || !strings.Contains(err.Error(), "99.0.0") || strings.Contains(err.Error(), "secret") {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(filepath.Join(o.RuntimeDir, "leaked")); !os.IsNotExist(err) {
+				t.Fatal("launched")
+			}
+		})
 	}
 }

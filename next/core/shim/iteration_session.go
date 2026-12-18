@@ -33,13 +33,15 @@ func iterationTurn(ctx context.Context, c SessionConfig, res *IterationResult) e
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	var h harnesskit.Harness
 	srv := sessionServer{target: c.SessionTarget, listener: ln, cancelIteration: cancel}
 	// A final notification can immediately follow a steering acknowledgment.
 	defer func() {
 		ln.Close()
 		srv.replies.Lock()
-		if srv.h != nil {
-			srv.h.Close()
+		srv.h = nil
+		if h != nil {
+			h.Close()
 		}
 		srv.replies.Unlock()
 	}()
@@ -52,21 +54,20 @@ func iterationTurn(ctx context.Context, c SessionConfig, res *IterationResult) e
 			go srv.handle(conn)
 		}
 	}()
-	h, err := harnesskit.Open(ctx, c.Config)
+	c.Config.Iteration = true
+	h, err = startSession(ctx, c.Config)
 	if err != nil {
 		return err
 	}
-	srv.replies.Lock()
-	srv.h = h
-	srv.replies.Unlock()
 	defer context.AfterFunc(ctx, func() { h.Close() })()
 	if c.Policy == "persistent" && h.Capabilities().Resume != harnesskit.Supported {
 		return harnesskit.ErrUnsupported
 	}
-	if len(h.ID()) > 1024 {
+	id := h.Status().SessionID
+	if id == "" || len(id) > 1024 {
 		return harnesskit.ErrInvalid
 	}
-	res.SessionID = h.ID()
+	res.SessionID = id
 	// A crash after this point can mean the first prompt was delivered.
 	res.Delivery = "pending"
 	if err = writeReport(c.Dir, "binding.json", res); err != nil {
@@ -85,8 +86,8 @@ func iterationTurn(ctx context.Context, c SessionConfig, res *IterationResult) e
 		}
 		return err
 	}
-	if c.Config.Harness == "codex" {
-		res.TurnID, res.Delivery = h.Snapshot().TurnID, "accepted"
+	if st := h.Status(); st.Accepted && h.Capabilities().AcceptsOnStart {
+		res.TurnID, res.Delivery = st.TurnID, "accepted"
 		if len(res.TurnID) > 1024 {
 			res.TurnID = ""
 		}
@@ -94,8 +95,14 @@ func iterationTurn(ctx context.Context, c SessionConfig, res *IterationResult) e
 			logShim(c.Dir, "could not save acceptance checkpoint")
 		}
 	}
-	for range h.Events() {
-		st := h.Snapshot()
+	srv.replies.Lock()
+	srv.h = h
+	srv.replies.Unlock()
+	for event := range h.Events() {
+		if event.Kind == "started" {
+			continue
+		}
+		st := h.Status()
 		for _, p := range st.Permissions {
 			logShim(c.Dir, "permission denied")
 			if err = h.Respond(p.PermissionID, "deny"); err != nil {
@@ -106,10 +113,14 @@ func iterationTurn(ctx context.Context, c SessionConfig, res *IterationResult) e
 			break
 		}
 	}
-	res.TerminationReason = h.Snapshot().Outcome
+	st := h.Status()
+	if st.Accepted {
+		res.Delivery = "accepted"
+	}
+	res.TerminationReason = st.Outcome
 	switch res.TerminationReason {
 	case "completed", "end_turn", "max_tokens", "max_turn_requests", "refusal":
-		res.Delivery, res.ExitCode = "accepted", 0
+		res.ExitCode = 0
 	case "rejected":
 		res.Delivery = "rejected"
 	}

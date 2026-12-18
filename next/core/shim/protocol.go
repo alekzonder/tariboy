@@ -11,6 +11,8 @@ import (
 	"net"
 	"sync/atomic"
 	"time"
+
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 )
 
 // defaultClientTimeout bounds how long a Client waits on a single RPC
@@ -44,7 +46,7 @@ const (
 	MethodResize          = "resize"
 	// MethodHarnessExited is sent by the tmux pane supervisor after it records
 	// the harness exit status. A shim without the method answers -32601; the
-	// supervisor ignores that and the shim's has-session fallback applies.
+	// supervisor ignores that and HarnessKit also monitors the pane.
 	// Both supervisor reports carry the token of the shim run that started
 	// the pane; a shim rejects a report with another token (-32602).
 	MethodHarnessExited = "harness_exited"
@@ -91,10 +93,7 @@ type ScreenResult struct {
 // KeyItem is one unit sent to the interactive terminal: either literal Text
 // (typed as-is, no Enter) or a named tmux Key (e.g. "Up", "Enter", "Escape",
 // "C-c"). Exactly one field is set per item.
-type KeyItem struct {
-	Text string `json:"text,omitempty"`
-	Key  string `json:"key,omitempty"`
-}
+type KeyItem = harnesskit.KeyItem
 
 // SendKeysParams carries either a legacy single line (Keys, sent with a trailing
 // Enter) or a list of raw Items (sent with no forced Enter). Items win when set.
@@ -183,15 +182,18 @@ func serveConn(conn net.Conn, h Handler) {
 	// long-lived stream; the one-shot path keeps (and re-sets) it through to
 	// the response write.
 	_ = conn.SetDeadline(time.Now().Add(serverConnTimeout())) // a failure surfaces on the next read or write
-	dec := json.NewDecoder(conn)
+	dec := json.NewDecoder(io.LimitReader(conn, sessionFrame))
 	var req Request
 	if err := dec.Decode(&req); err != nil {
-		writeResp(conn, Response{JSONRPC: "2.0", Error: &RPCError{Code: -32700, Message: "parse error: " + err.Error()}})
+		writeResp(conn, Response{JSONRPC: "2.0", Error: &RPCError{Code: -32700, Message: "parse error"}})
 		conn.Close()
 		return
 	}
 
-	if req.IterationID != "" && req.IterationID != h.Status().IterationID {
+	// The pane supervisor probes status during bootstrap and authenticates
+	// its reports with the per-run token. All controls target one iteration.
+	bootstrap := req.Method == MethodStatus || req.Method == MethodHarnessStarted || req.Method == MethodHarnessExited
+	if (!bootstrap || req.IterationID != "") && req.IterationID != h.Status().IterationID {
 		writeResp(conn, Response{JSONRPC: "2.0", ID: req.ID, Error: &RPCError{Code: -32602, Message: "iteration mismatch"}})
 		conn.Close()
 		return

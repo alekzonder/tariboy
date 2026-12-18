@@ -187,10 +187,10 @@ func TestThreadIdleAndPrivacy(t *testing.T) {
 	}
 	time.Sleep(2 * o.ThreadIdleTimeout)
 	batch, err := r.Threads.Watch(ctx, a.ID, "", 0)
-	if err != nil || len(batch.Events) != 2 || batch.Gap {
+	if err != nil || len(batch.Events) != 3 || batch.Events[0].Kind != "started" || batch.Gap {
 		t.Fatal(batch, err)
 	}
-	if err = r.Threads.Respond(ctx, a.ID, batch.Events[1].PermissionID, "deny"); err != nil {
+	if err = r.Threads.Respond(ctx, a.ID, batch.Events[2].PermissionID, "deny"); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -224,7 +224,7 @@ func TestThreadIdleAndPrivacy(t *testing.T) {
 		t.Fatal("conversation metadata in shared output")
 	}
 	raw, err := os.ReadFile(filepath.Join(o.BaseDir, "core.db"))
-	if err != nil || bytes.Contains(raw, []byte("private-prompt")) || bytes.Contains(raw, []byte(batch.Events[1].PermissionID)) {
+	if err != nil || bytes.Contains(raw, []byte("private-prompt")) || bytes.Contains(raw, []byte(batch.Events[2].PermissionID)) {
 		t.Fatal("unexpected durable session data", err)
 	}
 }
@@ -233,7 +233,7 @@ func TestThreadCodexHistory(t *testing.T) {
 	ctx := t.Context()
 	o := iterationOptions(t, "exit 1")
 	bin, _ := filepath.Abs("internal/testdata")
-	o.Environment = append(o.Environment, "PATH="+bin+":/bin:/usr/bin")
+	o.Environment = append(o.Environment, "PATH="+o.RuntimeDir+":"+bin+":/bin:/usr/bin")
 	leases := 0
 	o.PrepareThread = func(context.Context, string, string, string) (string, error) {
 		leases++
@@ -261,6 +261,18 @@ func TestThreadCodexHistory(t *testing.T) {
 	}
 	got, err := r.Threads.Get(ctx, a.ID)
 	if err != nil || got.RunID != "" || got.Status != "unloaded" || leases != 1 {
+		t.Fatal(got, leases, err)
+	}
+	// Restoring this binding must recheck the selected binary before a prompt.
+	if err := os.WriteFile(filepath.Join(o.RuntimeDir, "codex"), []byte("#!/bin/sh\necho 'private-data 9.0.0'\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	err = r.Threads.Send(ctx, a.ID, "private-prompt")
+	if err == nil || !strings.Contains(err.Error(), "9.0.0") || strings.Contains(err.Error(), "private") {
+		t.Fatal(err)
+	}
+	got, err = r.Threads.Get(ctx, a.ID)
+	if err != nil || got.RunID != "" || got.SessionID != "id1" || leases != 2 {
 		t.Fatal(got, leases, err)
 	}
 }

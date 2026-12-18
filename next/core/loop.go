@@ -101,7 +101,7 @@ func (s *Iterations) observe(ctx context.Context, it Iteration, recovering bool)
 			}
 			return execution.Kill(spec)
 		}
-		if it.ExecutionMode == "session" && (it.Delivery == "" || it.Delivery == "pending" && it.Harness == "codex") && binding(&it, spec.IterationDir) {
+		if it.ExecutionMode == "session" && (it.Delivery == "" || it.Delivery == "pending") && binding(&it, spec.IterationDir) {
 			return s.change(ctx, "bound", &it, iteration.Update)
 		}
 		return nil

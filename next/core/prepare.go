@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,8 +11,9 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/next/core/internal/execution"
-	"github.com/alekzonder/tariboy/next/core/internal/execution/harness"
 	"github.com/alekzonder/tariboy/next/core/internal/image"
+	"github.com/alekzonder/tariboy/next/libs/diagnostickit"
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 )
 
 func (r *Runtime) spec(name, id string) execution.Spec {
@@ -25,7 +27,10 @@ func (r *Runtime) prepare(ctx context.Context, a Agent, id, trigger, prompt stri
 	if err != nil {
 		return s, err
 	}
-	s.ImageName, s.ImageDigest, s.ImageSkillsDir, s.Skills = img.Name, img.Digest, img.SkillsDir, img.Descriptors
+	s.ImageName, s.ImageDigest, s.ImageSkillsDir = img.Name, img.Digest, img.SkillsDir
+	for _, d := range img.Descriptors {
+		s.Skills = append(s.Skills, harnesskit.SkillDescriptor{Name: d.Name, Description: d.Description, TreeSHA256: d.TreeSHA256})
+	}
 	s.Harness, s.Model, s.Effort, s.Interactive = a.Harness, a.Model, a.Effort, a.ExecutionMode == "tmux"
 	if a.TimeoutSeconds > 0 {
 		s.Deadline = time.Now().Add(time.Duration(a.TimeoutSeconds) * time.Second)
@@ -51,7 +56,7 @@ func (r *Runtime) prepare(ctx context.Context, a Agent, id, trigger, prompt stri
 		} else {
 			s.Prompt = envPrompt + s.Prompt
 			if len(s.Skills) > 0 {
-				s.Prompt = harness.SkillCatalog(harness.SkillBridgeRequest{ImageSkillsDir: s.ImageSkillsDir, Skills: s.Skills}) + s.Prompt
+				s.Prompt = harnesskit.SkillCatalog(harnesskit.SkillBridgeRequest{ImageSkillsDir: s.ImageSkillsDir, Skills: s.Skills}) + s.Prompt
 			}
 		}
 	}
@@ -77,7 +82,13 @@ func (r *Runtime) prepare(ctx context.Context, a Agent, id, trigger, prompt stri
 		for k, v := range extra {
 			env[k] = v
 		}
-		s.ProxyURL = extra["TARIBOY_PROXY_URL"]
+		if url, ok := extra["TARIBOY_PROXY_URL"]; ok {
+			if url == "" {
+				return s, diagnostickit.New("proxy.route", fmt.Sprintf("%s %s version unknown: proxy lease unavailable", a.Harness, a.ExecutionMode))
+			}
+			s.ProxyURL = url
+			delete(env, "TARIBOY_PROXY_URL")
+		}
 	}
 	if env["PATH"] == "" {
 		return s, errors.New("agent PATH is empty")

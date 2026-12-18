@@ -124,8 +124,11 @@ func (s *Iterations) live(ctx context.Context, id string) (execution.Spec, error
 	if it.Status != "running" {
 		return execution.Spec{}, errors.New("iteration already finished")
 	}
-	if it.ExecutionMode == "session" {
+	if it.ExecutionMode != "tmux" {
 		return execution.Spec{}, harnesskit.ErrUnsupported
+	}
+	if it.Reason == "canceled" {
+		return execution.Spec{}, harnesskit.ErrBusy
 	}
 	return s.r.spec(it.Agent, it.ID), nil
 }
@@ -139,8 +142,8 @@ func (s *Iterations) Status(ctx context.Context, id string) (shim.StatusResult, 
 		return shim.StatusResult{}, errors.New("iteration already finished")
 	}
 	if it.ExecutionMode == "session" {
-		_, err = s.target(it).Call(ctx, shim.SessionRequest{Method: "status"})
-		return shim.StatusResult{IterationID: id, Running: err == nil, StartedAt: it.StartedAt.Format(time.RFC3339Nano)}, err
+		reply, err := s.target(it).Call(ctx, shim.SessionRequest{Method: "status"})
+		return shim.StatusResult{IterationID: id, PID: reply.PID, Running: err == nil, StartedAt: it.StartedAt.Format(time.RFC3339Nano)}, err
 	}
 	return execution.Status(s.r.spec(it.Agent, id))
 }

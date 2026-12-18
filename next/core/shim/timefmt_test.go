@@ -22,8 +22,8 @@ func TestShimDeadlineAcceptsAnyRFC3339(t *testing.T) {
 		want.In(time.FixedZone("x", 3600)).Format(time.RFC3339),
 		want.Format(time.RFC3339Nano),
 	} {
-		if got := initialDeadline(Options{HardDeadline: in}); !got.Equal(want) {
-			t.Errorf("initialDeadline(%q) = %s", in, got)
+		if got, err := parseInputTime(in); err != nil || !got.Equal(want) {
+			t.Errorf("parseInputTime(%q) = %s", in, got)
 		}
 		w := newDeadlineWatchdog(time.Time{}, func() {})
 		if err := w.Set(in); err != nil {

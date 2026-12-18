@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
@@ -33,6 +34,7 @@ type SessionRequest struct {
 }
 type SessionReply struct {
 	Owner, Run, SessionID, State, Error string
+	PID                                 int
 	Resume, History                     harnesskit.Support
 	harnesskit.Snapshot
 	Gap    bool
@@ -93,11 +95,21 @@ func sessionMain() error {
 	}
 	s.Config.Env = os.Environ()
 	s.Config.StartupLease = lock
-	s.Config.Started = func(pid int) error { _, err := fmt.Fprintln(lock, pid); return err }
 	if s.ProxyURL != "" {
 		s.Config.Proxy = &harnesskit.Proxy{BaseURL: s.ProxyURL}
 	}
-	ctx := context.Background()
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	if s.Config.Mode == "exec" || s.Config.Mode == "tmux" {
+		// Follow the directory inherited at fork even if it was renamed during startup.
+		cwd, err := os.Getwd()
+		if err != nil {
+			return err
+		}
+		s.Config.CWD = cwd
+		return runProcess(ctx, s)
+	}
+	s.Config.Started = func(pid int) error { _, err := fmt.Fprintln(lock, pid); return err }
 	if !s.Deadline.IsZero() {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithDeadline(ctx, s.Deadline)
@@ -128,7 +140,7 @@ func runSession(ctx context.Context, c SessionConfig) error {
 }
 
 type sessionServer struct {
-	h               *harnesskit.Session
+	h               harnesskit.Harness
 	target          SessionTarget
 	listener        net.Listener
 	mu              sync.Mutex
@@ -139,18 +151,29 @@ type sessionServer struct {
 	log             sessionLog
 }
 
+func startSession(ctx context.Context, c harnesskit.Config) (harnesskit.Harness, error) {
+	h, err := harnesskit.New(c)
+	if err != nil {
+		return nil, err
+	}
+	if err = h.Start(ctx); err != nil {
+		return nil, err
+	}
+	return h, nil
+}
+
 func serveSession(ctx context.Context, c SessionConfig, result *SessionReply) error {
 	ln, err := listenSession(c.Socket)
 	if err != nil {
 		return err
 	}
 	defer ln.Close()
-	h, err := harnesskit.Open(ctx, c.Config)
+	h, err := startSession(ctx, c.Config)
 	if err != nil {
 		return err
 	}
 	defer h.Close()
-	result.SessionID = h.ID()
+	result.SessionID = h.Status().SessionID
 	result.Resume, result.History = h.Capabilities().Resume, h.Capabilities().History
 	s := sessionServer{h: h, target: c.SessionTarget, listener: ln}
 	s.log.touch()
@@ -182,7 +205,7 @@ func serveSession(ctx context.Context, c SessionConfig, result *SessionReply) er
 	if s.stopping {
 		result.State = "unloaded"
 	}
-	result.Outcome = h.Snapshot().Outcome
+	result.Outcome = h.Status().Outcome
 	return nil
 }
 
@@ -195,7 +218,7 @@ func (s *sessionServer) idle(ctx context.Context, d time.Duration) {
 			return
 		case <-timer.C:
 			if s.mu.TryLock() {
-				if st := s.h.Snapshot(); st.RequestID == "" && len(st.Permissions) == 0 && s.log.expired(st.Seq, d) {
+				if st := s.h.Status(); st.RequestID == "" && len(st.Permissions) == 0 && s.log.expired(st.Seq, d) {
 					s.stopping = true
 					s.listener.Close()
 				}
@@ -244,12 +267,12 @@ func (s *sessionServer) dispatch(q SessionRequest, r *SessionReply) error {
 	}
 	if s.cancelIteration != nil {
 		if q.Method == "steer" {
-			return h.Steer(h.Snapshot().RequestID, q.Text)
+			return h.Send(q.Text)
 		}
 		if q.Method != "history" {
 			return harnesskit.ErrUnsupported
 		}
-		if h.Capabilities().Harness != "codex" {
+		if h.Capabilities().ExclusiveHistory {
 			return harnesskit.ErrBusy
 		}
 	}
@@ -260,15 +283,12 @@ func (s *sessionServer) dispatch(q SessionRequest, r *SessionReply) error {
 	if s.stopping {
 		return harnesskit.ErrBusy
 	}
-	st := h.Snapshot()
-	caps := h.Capabilities()
-	switch q.Method {
-	case "send":
+	if q.Method == "send" {
 		defer s.log.touch()
-		if st.RequestID != "" {
-			return h.Steer(st.RequestID, q.Text)
-		}
 		return h.Send(q.Text)
+	}
+	st := h.Status()
+	switch q.Method {
 	case "respond":
 		return h.Respond(q.Permission, q.Choice)
 	case "cancel":
@@ -285,7 +305,7 @@ func (s *sessionServer) dispatch(q SessionRequest, r *SessionReply) error {
 		if st.RequestID != "" || len(st.Permissions) > 0 {
 			return harnesskit.ErrBusy
 		}
-		if q.Method == "unload" && caps.Resume != harnesskit.Supported {
+		if q.Method == "unload" && h.Capabilities().Resume != harnesskit.Supported {
 			return harnesskit.ErrUnsupported
 		}
 		s.stopping = true
@@ -314,10 +334,10 @@ func listenSession(socket string) (net.Listener, error) {
 
 func (s *sessionServer) status(q SessionRequest, r *SessionReply) {
 	h := s.h
-	st := h.Snapshot()
+	st := h.Status()
 	caps := h.Capabilities()
-	r.Snapshot = st
-	r.SessionID, r.Resume, r.History = h.ID(), caps.Resume, caps.History
+	r.PID, r.Snapshot = st.PID, st.Snapshot
+	r.SessionID, r.Resume, r.History = st.SessionID, caps.Resume, caps.History
 	r.State = "ready"
 	if st.RequestID != "" {
 		r.State = "generating"
