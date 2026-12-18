@@ -185,6 +185,10 @@ func (s *Session) claudeFrame(line []byte) bool {
 func (s *Session) claudeMessage(m object) {
 	if m["type"] == "stream_event" {
 		d := child(child(m, "event"), "delta")
+		if d["type"] == "thinking_delta" || d["type"] == "input_json_delta" {
+			s.progressed = true
+			return
+		}
 		if text := str(d, "text"); d["type"] == "text_delta" && text != "" {
 			s.claude.streamed, s.claude.hasText = true, true
 			s.emit(Event{Kind: "delta", Text: text})
