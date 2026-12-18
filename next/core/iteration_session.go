@@ -157,6 +157,9 @@ func (s *Iterations) coreLog(it Iteration, stage string) {
 		return
 	}
 	defer f.Close()
+	if it.ErrorCode != "" {
+		fmt.Fprintln(f, time.Now().UTC().Format(time.RFC3339Nano), shim.Diagnostic(it.ErrorCode, it.ErrorMessage))
+	}
 	fmt.Fprintln(f, time.Now().UTC().Format(time.RFC3339Nano), it.ID, it.Agent, it.Trigger, it.ExecutionMode, stage, it.Status, it.Delivery, it.Reason)
 }
 
@@ -185,6 +188,12 @@ func sessionResult(it *Iteration, dir string, res shim.IterationResult, readErr 
 		it.SessionID = res.SessionID
 	}
 	it.TurnID, it.Delivery = res.TurnID, res.Delivery
+	if it.Harness == "codex" && it.Status == "failed" && it.Reason == "failed" && res.ErrorCode == "model_not_found" {
+		it.ErrorCode = res.ErrorCode
+		if harnesskit.CodexErrorModel(res.ErrorMessage) != "" {
+			it.ErrorMessage = res.ErrorMessage
+		}
+	}
 	if it.Status == "completed" && res.TerminationReason == "refusal" {
 		it.Reason = res.TerminationReason
 	}

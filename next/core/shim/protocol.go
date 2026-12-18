@@ -114,6 +114,16 @@ type IterationResult struct {
 	TurnID            string `json:"turn_id,omitempty"`
 	Delivery          string `json:"delivery,omitempty"`
 	TerminationReason string `json:"termination_reason,omitempty"`
+	ErrorCode         string `json:"error_code,omitempty"`
+	ErrorMessage      string `json:"error_message,omitempty"`
+}
+
+// Diagnostic formats the private failure line shared by both iteration logs.
+func Diagnostic(code, message string) string {
+	if message == "" {
+		return code
+	}
+	return code + "  " + message
 }
 
 type ReportResult struct {
