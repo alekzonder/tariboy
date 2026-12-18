@@ -199,12 +199,17 @@ def exercise(tmp):
             call("iteration", "send", iid, " private message ")
             screen("got [ private message ]")
             survivor = clients[-2].stdout
-            output = b""
-            while b"private message" not in output:
-                assert select.select([survivor], [], [], 5)[0], output
+            deadline = time.monotonic() + 5
+            target = b"private message"
+            tail = b""
+            while True:
+                remaining = deadline - time.monotonic()
+                assert remaining > 0 and select.select([survivor], [], [], remaining)[0], tail
                 chunk = survivor.read(4096)
-                assert chunk, output
-                output += chunk
+                assert chunk, tail
+                if target in tail + chunk:
+                    break
+                tail = (tail + chunk)[1 - len(target):]
         finally:
             call("iteration", "cancel", iid)
         assert "private message" not in (tmp / "base/logs/daemon.log").read_text()
