@@ -93,10 +93,15 @@ func shellQuote(s string) string {
 
 // Hold the pane at a gate until output collection and the exact target are ready.
 func (t *terminal) bootstrap(ctx context.Context, argv []string) (int, error) {
+	// A supervisor with durable status needs no dead pane if the host dies.
+	remain := "on"
+	if len(t.Supervisor) > 0 && t.ExitCode != nil {
+		remain = "off"
+	}
 	_, err := t.call(ctx, "", "new-session", "-d", "-x", "120", "-y", "38", "-s", t.Session, "/bin/sleep 60",
 		";", "set-option", "-g", "default-shell", "/bin/sh",
 		";", "set-option", "-g", "history-limit", "10000",
-		";", "set-option", "-gw", "remain-on-exit", "on",
+		";", "set-option", "-gw", "remain-on-exit", remain,
 		";", "set-option", "-gw", "window-size", "latest")
 	if err != nil {
 		return 0, err
