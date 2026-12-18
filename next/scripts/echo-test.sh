@@ -30,7 +30,7 @@ cd "$tmp"
 cp -R "$root/scripts/testdata/echo-host/." .
 go mod init example.com/host
 repo=github.com/alekzonder/tariboy/next
-for mod in core libs/operationkit libs/commandkit libs/diagnostickit libs/imagekit libs/mailkit libs/rpckit libs/moduleproto; do
+for mod in core libs/harnesskit libs/operationkit libs/commandkit libs/diagnostickit libs/imagekit libs/mailkit libs/rpckit libs/moduleproto; do
     go mod edit -replace "$repo/$mod=$root/$mod"
 done
 go mod edit -require "$repo/core@v0.0.0"
