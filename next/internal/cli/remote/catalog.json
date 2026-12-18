@@ -738,8 +738,8 @@
     "method": "core.iteration.logs",
     "definition": {
       "path": "iteration.logs",
-      "summary": "Read stdout, stderr, core or shim logs",
-      "description": "Read the retained tail of one stream for the selected run.",
+      "summary": "Read the combined iteration journal or a single log stream",
+      "description": "Merge available streams by UTC receive time. Untimed lines are grouped by source. Scripts expecting process output must request stdout explicitly.",
       "model": "request",
       "examples": [
         "tariboy iteration logs ITERATION_ID stderr"
@@ -760,15 +760,14 @@
           "key": "stream",
           "name": "stream",
           "type": "string",
-          "help": "Log stream to read",
+          "help": "Read a single raw stream",
           "positional": true,
           "enum": [
             "stdout",
             "stderr",
             "shim",
             "core"
-          ],
-          "default": "stdout"
+          ]
         }
       ]
     }

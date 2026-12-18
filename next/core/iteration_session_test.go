@@ -325,7 +325,7 @@ func TestCodexIterationFailure(t *testing.T) {
 		if err != nil || it.Status != "failed" || it.Reason != "failed" || it.ExitCode != -1 || it.Delivery != "accepted" || it.ErrorCode != "model_not_found" || it.ErrorMessage != message {
 			t.Fatal(it, err)
 		}
-		for _, stream := range []string{"shim", "core"} {
+		for _, stream := range []string{"shim", "core", ""} {
 			data, err := r.Iterations.Logs(ctx, it.ID, stream)
 			if err != nil || !strings.Contains(string(data), "model_not_found  "+message) || strings.Contains(string(data), "private details") {
 				t.Fatal(string(data), err)

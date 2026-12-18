@@ -4,10 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"io"
 	"net"
-	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/alekzonder/tariboy/next/core/internal/execution"
@@ -164,41 +161,20 @@ func (s *Iterations) Resize(ctx context.Context, id string, cols, rows int) erro
 	return execution.Resize(spec, cols, rows)
 }
 
-// Logs reads up to the last 512 KiB from stdout, stderr, core or shim.
+// Logs reads up to the last 512 KiB from one stream, or a merged journal for an empty stream.
 func (s *Iterations) Logs(ctx context.Context, id, stream string) ([]byte, error) {
 	it, err := s.Get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	var file string
-	switch stream {
-	case "stdout", "stderr":
-		if it.ExecutionMode == "session" {
-			return nil, harnesskit.ErrUnsupported
-		}
-		file = "harness." + stream + ".log"
-	case "shim", "core":
-		file = stream + ".log"
-	default:
-		return nil, errors.New("unknown log stream")
-	}
 	dir := s.r.spec(it.Agent, it.ID).IterationDir
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return nil, err
+	if stream == "" {
+		return combinedLogs(dir, it.ExecutionMode == "session")
 	}
-	defer root.Close()
-	f, err := root.Open(filepath.Join("logs", file))
-	if err != nil {
-		return nil, err
+	if it.ExecutionMode == "session" && (stream == "stdout" || stream == "stderr") {
+		return nil, harnesskit.ErrUnsupported
 	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	const limit = 512 << 10
-	return io.ReadAll(io.NewSectionReader(f, max(0, info.Size()-limit), limit))
+	return rawLog(dir, stream)
 }
 
 func (s *Iterations) change(ctx context.Context, kind string, it *Iteration, write func(context.Context, *sql.Tx, *Iteration) error) error {

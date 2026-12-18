@@ -662,13 +662,13 @@ See also: tariboy iteration get
 ## iteration logs
 
 ~~~text
-Read stdout, stderr, core or shim logs
-Read the retained tail of one stream for the selected run.
+Read the combined iteration journal or a single log stream
+Merge available streams by UTC receive time. Untimed lines are grouped by source. Scripts expecting process output must request stdout explicitly.
 Usage: tariboy iteration logs <id> [<stream>] [options]
 
 Arguments:
   <id> or --id          Iteration ID from iteration list (string)
-  <stream> or --stream  Log stream to read (string; one of stdout, stderr, shim, core; default "stdout")
+  <stream> or --stream  Read a single raw stream (string; one of stdout, stderr, shim, core)
 
 Options:
   -h, --help     Show help

@@ -200,9 +200,12 @@ func checkLogs(t *testing.T, a *API, base string, it core.Iteration) {
 			t.Fatal(err)
 		}
 		var got string
-		err := a.Registry.Call(ctx, "core.iteration.logs", iterationID{it.ID}, &got)
+		err := a.Registry.Call(ctx, "core.iteration.logs", logs{it.ID, "stdout"}, &got)
 		if err != nil || !strings.HasSuffix(got, "tail") || (ch == "a" && got != data) {
 			t.Errorf("log tail length %d, err %v", len(got), err)
+		}
+		if err := a.Registry.Call(ctx, "core.iteration.logs", iterationID{it.ID}, &got); err != nil || !strings.Contains(got, "[stdout] ") || !strings.HasSuffix(got, "tail\n") {
+			t.Fatal(len(got), err)
 		}
 	}
 }

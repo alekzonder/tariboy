@@ -20,7 +20,7 @@ func define[P any](path, summary, args, watch string) (ck.Command, error) {
 		help, value := argument(path, key)
 		p := ck.Arg(key).Help(help)
 		if key == "stream" {
-			p = p.Enum("stdout", "stderr", "shim", "core").Default("stdout")
+			p = p.Enum("stdout", "stderr", "shim", "core")
 		} else {
 			p = p.Required()
 		}
@@ -68,7 +68,7 @@ func argument(path, key string) (string, string) {
 	case "rows":
 		return "Terminal height in rows", "40"
 	case "stream":
-		return "Log stream to read", "stderr"
+		return "Read a single raw stream", "stderr"
 	case "to":
 		return "Recipient name or JSON array of names", "worker"
 	case "text":
@@ -182,7 +182,7 @@ var descriptions = map[string][2]string{
 	"iteration.status":    {"Query the shim for a running iteration.", "iteration.get"},
 	"iteration.cancel":    {"Request termination of the selected run. The agent schedule stays enabled.", "agent.stop"},
 	"iteration.resize":    {"Set the dimensions of the running interactive session.", "iteration.attach"},
-	"iteration.logs":      {"Read the retained tail of one stream for the selected run.", "iteration.list"},
+	"iteration.logs":      {"Merge available streams by UTC receive time. Untimed lines are grouped by source. Scripts expecting process output must request stdout explicitly.", "iteration.list"},
 	"image.list":          {"Find references in the image store shared with tbox.", "image.inspect"},
 	"image.inspect":       {"Resolve a reference and show the stored image metadata.", "image.list"},
 	"mail.reply":          {"Send a response to the sender of the selected request.", "mail.read"},

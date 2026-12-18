@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/alekzonder/tariboy/next/core/internal/logindex"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"golang.org/x/sys/unix"
 )
@@ -570,12 +571,12 @@ func runProcess(ctx context.Context, c SessionConfig) error {
 			return err
 		}
 	} else {
-		stdout, err := os.OpenFile(logPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
+		stdout, err := logindex.Create(logPath)
 		if err != nil {
 			return err
 		}
 		defer stdout.Close()
-		stderr, err := os.OpenFile(filepath.Join(c.Dir, "logs", "harness.stderr.log"), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
+		stderr, err := logindex.Create(filepath.Join(c.Dir, "logs", "harness.stderr.log"))
 		if err != nil {
 			return err
 		}
@@ -616,6 +617,15 @@ func runProcess(ctx context.Context, c SessionConfig) error {
 		s.mu.Unlock()
 		logShim(c.Dir, "started %s pid=%d", cfg.Mode, st.PID)
 		s.wait(res)
+		if cfg.Mode == "tmux" {
+			// pipe-pane drains asynchronously after the supervisor and pane exit.
+			for range 100 {
+				if _, err := os.Stat(logPath + ".done"); err == nil {
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		}
 	}
 	s.mu.Lock()
 	s.harnessPID, s.finished, s.result = 0, true, res
@@ -669,7 +679,7 @@ func (s *processShim) supervise(cfg *harnesskit.Config, socket, logPath string) 
 	s.harnessExited = make(chan struct{})
 	session := "tariboy-" + s.iterationID
 	cfg.Tmux = &harnesskit.TerminalConfig{
-		Session: session, LogPath: logPath, Exited: s.harnessExited,
+		Session: session, LogCommand: []string{bin, TmuxSupervisorMode, "--log", logPath}, Exited: s.harnessExited,
 		ExitCode:   func() (int, error) { return readTmuxExitStatus(path) },
 		Supervisor: []string{bin, TmuxSupervisorMode, session, path, "--locked", "--"},
 		Env:        []string{tmuxSupervisorSockEnv + "=" + socket, tmuxSupervisorTokenEnv + "=" + token},
