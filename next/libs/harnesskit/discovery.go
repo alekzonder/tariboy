@@ -3,7 +3,6 @@ package harnesskit
 import (
 	"bufio"
 	"context"
-	"os/exec"
 	"strings"
 )
 
@@ -96,7 +95,7 @@ func codexModels(ctx context.Context, s *Session, c *Capabilities) error {
 }
 
 func openCodeModels(ctx context.Context, c Config, bin string, caps *Capabilities) error {
-	cmd := exec.CommandContext(ctx, bin, "models", "--standalone")
+	cmd := probeCommand(ctx, bin, "models", "--standalone")
 	cmd.Dir, cmd.Env = c.CWD, c.environment()
 	out, err := cmd.StdoutPipe()
 	if err != nil || cmd.Start() != nil {
@@ -107,6 +106,8 @@ func openCodeModels(ctx context.Context, c Config, bin string, caps *Capabilitie
 	if c.Proxy != nil {
 		provider, qualified = "tariboy", true
 	}
+	stop := context.AfterFunc(ctx, func() { out.Close() })
+	defer stop()
 	scan := bufio.NewScanner(out)
 	for scan.Scan() {
 		id := scan.Text()

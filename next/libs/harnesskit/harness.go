@@ -31,6 +31,7 @@ type KeyItem struct {
 }
 
 type Status struct {
+	ExitCode int
 	Snapshot
 	State, SessionID string
 	PID              int
@@ -39,6 +40,9 @@ type Status struct {
 
 // New validates configuration and captures launch settings without executing a CLI.
 func New(c Config) (Harness, error) {
+	if c.Mode == "exec" || c.Mode == "tmux" {
+		return newProcess(c)
+	}
 	s, err := newSession(c)
 	if err != nil {
 		return nil, err

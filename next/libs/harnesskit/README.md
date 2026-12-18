@@ -1,6 +1,6 @@
 # harnesskit
 
-A standalone Go client for one native session per process on Linux or macOS.
+A standalone Go client for one execution on Linux or macOS.
 Use a trusted project, an absolute working directory and a private environment.
 The session client starts the commands below over private stdio.
 
@@ -16,9 +16,8 @@ Use `New(config)` for a single execution. It validates settings without
 launching anything. Call `Start(ctx)` once. The context governs startup
 only. A failed start cleans up the child. `Close()` is safe before start,
 during startup and repeatedly after exit. The empty mode selects session.
-This release implements session through New. The catalog also describes
-exec and tmux for the host. New rejects those modes until their launchers
-are available. Session terminal operations return ErrUnsupported.
+Set Mode to `exec` for one command or `tmux` for a terminal.
+Session terminal operations return ErrUnsupported.
 
 `Status()` combines PID, StartedAt and State (new, starting, running or
 closed) with SessionID, sequence cursor, active RequestID, retained TurnID,
@@ -35,6 +34,58 @@ after completion. The New event stream includes started after handshake
 and exited before closure. Ignore started when checking turn completion.
 The compatibility entry point Open starts the same session and keeps its
 original stream of conversation events only.
+
+## Processes and terminals
+
+Set PromptPath to a private absolute file containing the complete initial
+prompt. Keep it available until exit. Set Bare for a promptless launch.
+Exec uses stdin for Claude, Codex and OpenCode. Claude also takes stdin in
+tmux. Codex and OpenCode TUIs and Cursor need an argument shorter than
+131072 bytes. Stub reads the path itself from its single argument and
+requires an absolute TARIBOY_STUB_HARNESS in Env. Cursor uses `agent`.
+Use trusted environments only. Process launches preserve unattended
+agent permissions, including Claude bypass, Cursor force and Codex yolo
+unless you select approve-for-me. The CLI may still require onboarding.
+
+Use Stdout and Stderr for private exec output. In tmux set Tmux.LogPath
+for the combined pane log in a private directory. Neither stream appears
+in Events. Drain Events until closed, then read Status().ExitCode. A
+missing status gives -1. Cancel requests termination and changes state to
+stopping. Close waits for cleanup. Exec escalates SIGTERM after TermGrace
+(default two seconds). Subsequent input is unsupported in exec.
+
+Tmux requires a local tmux executable. Each run owns a private server.
+Send pastes literal text and presses Enter once. Multiline text uses
+bracketed paste when the application enables it. SendKeys takes an
+ordered sequence of KeyItem values with either Text or Key and adds no
+Enter. A partial write has unknown outcome. Never retry automatically.
+Screen captures the pane and up to 10000 lines of scrollback with escapes.
+Attach returns a separate PTY per client. Closing it detaches only that
+client. Resize applies to all attached PTYs.
+
+Hosts can use Started to record the exec process group or pane leader.
+With StartupLease, ProcessCommand writes the group ID to fd 3 before
+exec. A leased terminal requires a TerminalConfig.Supervisor prefix to
+reacquire its lock in the pane and launch the appended argv with
+ProcessCommand. Supply supervisor-only variables in TerminalConfig.Env,
+strip them before launching the child, then signal Exited after recording
+the result. ExitCode reads that result. The host owns authentication,
+watchdogs, accounting, recovery and durable files.
+
+Call PlanSkills with pinned descriptors. Materialize its Plan under
+the private bridge directory, run config.ValidateSkills(ctx, bridge.Support),
+prepend bridge.Launch.PromptPrefix to the prompt file once and pass
+bridge.Launch as Config.Skills. Use launch settings only from a trusted host.
+
+Preflight(ctx, config) checks the selected executable and tmux when needed.
+With Proxy it checks the exact CLI version against the table above. Exec
+and tmux were verified separately for the same three versions. Cursor
+and stub have no managed route. Supply Proxy.Provider to check the lease
+family against the catalog (openai for Codex and OpenCode, anthropic for
+Claude). The caller must obtain a fresh lease. Start repeats verification
+before passing the prompt. Proxy-free execution uses native credentials.
+OpenCode TUI reads the model from OPENCODE_CONFIG_CONTENT and requires
+valid JSON there when overriding the model.
 
 ## Catalog and discovery
 
@@ -186,3 +237,12 @@ Use `ReadHistory(ctx, config)` with a known SessionID when the session is
 offline. Codex reads items without resuming. ACP requires exclusive access
 during load. For an active session use its History method. Snapshot.TurnID
 retains the native Codex turn ID after completion for history filtering.
+
+
+On 2026-12-18 Linux probes exercised exec and tmux with all three
+listed clients using both managed routing and native configuration.
+The test server saw prompt and background requests on the selected
+loopback routes. OpenCode used a provider-qualified model for run and
+an isolated provider in standalone TUI mode. Its internal transport
+also required ephemeral ports. Claude TUI requested explicit first-run
+confirmation. Tests used temporary homes and dummy keys.
