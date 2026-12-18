@@ -98,7 +98,10 @@ func TestTerminal(t *testing.T) {
 	if h.Resize(120, 33) != nil || a.Close() != nil || h.Resize(80, 24) != nil {
 		t.Fatal("resize")
 	}
-	if err = h.SendKeys([]KeyItem{{Text: "Enter"}, {Key: "Enter"}}); err != nil {
+	if err = h.SendKeys([]KeyItem{{Text: "unexpected"}, {Key: "Enetr"}, {Key: "Enter"}}); err != ErrInvalid {
+		t.Fatal("invalid batch", err)
+	}
+	if err = h.SendKeys([]KeyItem{{Text: "Enter"}, {Key: "Enter"}, {Key: "C-c"}, {Key: "C-d"}}); err != nil {
 		t.Fatal(err)
 	}
 	if err = h.Send("  Δ\n雪 "); err != nil {
@@ -106,7 +109,7 @@ func TestTerminal(t *testing.T) {
 	}
 	waitFor(t, func() bool {
 		data, _ := os.ReadFile(filepath.Join(c.CWD, "input"))
-		return string(data) == "Enter\r\x1b[200~  Δ\n雪 \x1b[201~\r"
+		return string(data) == "Enter\r\x03\x04\x1b[200~  Δ\n雪 \x1b[201~\r"
 	})
 	if h.Cancel() != nil || h.Close() != nil || h.Send("late") != ErrClosed {
 		t.Fatal(h.Status())
@@ -266,6 +269,26 @@ func TestTerminalCancelStopsChild(t *testing.T) {
 	time.Sleep(500 * time.Millisecond)
 	if _, err := os.Stat(filepath.Join(c.CWD, "leaked")); !os.IsNotExist(err) {
 		t.Fatal("child survived close")
+	}
+}
+
+func TestTerminalExitStopsBackgroundChild(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip(err)
+	}
+	c := processFixture(t, "stub", "tmux", `trap '' HUP TERM
+ (sleep 0.4; touch leaked) &
+ exit 23`)
+	h := startProcess(t, c)
+	for range h.Events() {
+	}
+	h.Close()
+	if h.Status().ExitCode != 23 {
+		t.Fatal(h.Status())
+	}
+	time.Sleep(500 * time.Millisecond)
+	if _, err := os.Stat(filepath.Join(c.CWD, "leaked")); !os.IsNotExist(err) {
+		t.Fatal("background child survived normal exit")
 	}
 }
 
