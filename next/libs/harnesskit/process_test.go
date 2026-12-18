@@ -326,3 +326,18 @@ func TestRouteProvider(t *testing.T) {
 		t.Fatal(caps, err)
 	}
 }
+
+func TestTerminalSupervisorOutlivesOwner(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip(err)
+	}
+	c := processFixture(t, "stub", "tmux", "exit 0")
+	c.Tmux = &TerminalConfig{Session: "orphan", Supervisor: []string{"/bin/sh", "-c", `exec "$@"`, "supervisor"}, ExitCode: func() (int, error) { return 0, nil }}
+	// Simulate a host crash between launch and wait. The supervisor still exits.
+	term, _, err := startTerminal(t.Context(), c, []string{"/bin/true"}, c.Env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer term.close()
+	waitFor(t, func() bool { _, err := term.call(t.Context(), "", "has-session"); return err != nil })
+}
