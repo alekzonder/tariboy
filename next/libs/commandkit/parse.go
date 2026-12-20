@@ -112,6 +112,10 @@ func (c Command) ValidateParams(raw []byte) (map[string]any, error) {
 	return c.finish(params)
 }
 
+func (f Field) acceptsNumericBool(value string) bool {
+	return f.NumericBool && (value == "0" || value == "1")
+}
+
 func (f Field) parse(value string) (any, error) {
 	if !utf8.ValidString(value) {
 		return nil, fmt.Errorf("invalid UTF-8 for --%s", f.Name)
@@ -128,6 +132,9 @@ func (f Field) parse(value string) (any, error) {
 		values := reflect.MakeSlice(reflect.SliceOf(types[f.Type]), 1, 1)
 		values.Index(0).Set(reflect.ValueOf(item))
 		return values.Interface(), nil
+	}
+	if f.acceptsNumericBool(value) {
+		return value == "1", nil
 	}
 	if f.Type == "string" {
 		raw, _ := json.Marshal(value)
@@ -173,6 +180,9 @@ func (c Command) Parse(args []string) (map[string]any, error) {
 			switch {
 			case inline:
 				value = v
+			case i+1 < len(args) && f.acceptsNumericBool(args[i+1]):
+				i++
+				value = args[i]
 			case f.Type == "bool" && !f.Repeatable:
 				value = "true"
 			case i+1 == len(args) || isOption(args[i+1]):

@@ -27,16 +27,17 @@ type Command struct {
 }
 
 type Field struct {
-	Key        string          `json:"key"`
-	Name       string          `json:"name"`
-	Short      string          `json:"short,omitempty"`
-	Type       string          `json:"type"`
-	Help       string          `json:"help,omitempty"`
-	Positional bool            `json:"positional,omitempty"`
-	Required   bool            `json:"required,omitempty"`
-	Repeatable bool            `json:"repeatable,omitempty"`
-	Enum       []string        `json:"enum,omitempty"`
-	Default    json.RawMessage `json:"default,omitempty"`
+	Key         string          `json:"key"`
+	Name        string          `json:"name"`
+	Short       string          `json:"short,omitempty"`
+	Type        string          `json:"type"`
+	Help        string          `json:"help,omitempty"`
+	Positional  bool            `json:"positional,omitempty"`
+	Required    bool            `json:"required,omitempty"`
+	NumericBool bool            `json:"numeric_bool,omitempty"`
+	Repeatable  bool            `json:"repeatable,omitempty"`
+	Enum        []string        `json:"enum,omitempty"`
+	Default     json.RawMessage `json:"default,omitempty"`
 }
 
 type Option interface{ apply(*Command) error }
@@ -72,7 +73,10 @@ type Parameter struct{ field Field }
 func Flag(key string) Parameter {
 	return Parameter{Field{Key: key, Name: strings.ReplaceAll(key, "_", "-")}}
 }
-func Arg(key string) Parameter                 { p := Flag(key); p.field.Positional = true; return p }
+func Arg(key string) Parameter { p := Flag(key); p.field.Positional = true; return p }
+
+// NumericBool allows a following 0 or 1 when it cannot be a positional argument.
+func (p Parameter) NumericBool() Parameter     { p.field.NumericBool = true; return p }
 func (p Parameter) Required() Parameter        { p.field.Required = true; return p }
 func (p Parameter) Help(s string) Parameter    { p.field.Help = s; return p }
 func (p Parameter) Name(s string) Parameter    { p.field.Name = s; return p }
@@ -244,7 +248,7 @@ func (f Field) validate() error {
 	if !keyPattern.MatchString(f.Key) || !keyPattern.MatchString(f.Name) || f.Short != "" && !shortPattern.MatchString(f.Short) || !safeText(f.Help) {
 		return errors.New("invalid parameter name or help")
 	}
-	if types[f.Type] == nil {
+	if types[f.Type] == nil || f.NumericBool && (f.Type != "bool" || f.Repeatable) {
 		return fmt.Errorf("invalid type for --%s", f.Name)
 	}
 	seen := map[string]bool{}

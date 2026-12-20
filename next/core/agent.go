@@ -87,6 +87,11 @@ func (s *Agents) configure(ctx context.Context, c AgentConfig, create bool) (Age
 	} else if err != nil {
 		return Agent{}, err
 	}
+	return s.saveConfig(ctx, a, c, create)
+}
+
+// saveConfig requires the runtime lock and a validated configuration.
+func (s *Agents) saveConfig(ctx context.Context, a Agent, c AgentConfig, create bool) (Agent, error) {
 	if requiresReset(a, c) {
 		return Agent{}, errReset
 	}

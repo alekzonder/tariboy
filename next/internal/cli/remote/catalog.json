@@ -37,7 +37,7 @@
     "definition": {
       "path": "agent.create",
       "summary": "Create an agent",
-      "description": "Supply the full configuration. Use agent assign to change only the image. Reusing a removed name permanently clears any remaining agent data.",
+      "description": "Reusing a removed name permanently clears any remaining agent data.",
       "model": "request",
       "examples": [
         "tariboy agent create worker --image basic --harness stub"
@@ -130,7 +130,8 @@
           "key": "interactive",
           "name": "interactive",
           "type": "bool",
-          "help": "Alias for --execution-mode tmux"
+          "help": "Select tmux (1) or exec (0)",
+          "numeric_bool": true
         },
         {
           "key": "interval_seconds",
@@ -336,11 +337,11 @@
     "method": "core.agent.update",
     "definition": {
       "path": "agent.update",
-      "summary": "Replace agent settings",
-      "description": "Supply the full configuration. Use agent assign to change only the image.",
+      "summary": "Update selected agent settings",
+      "description": "Only supplied settings change. Use --prompt '' to clear the prompt or --capability [] to revoke all grants.",
       "model": "request",
       "examples": [
-        "tariboy agent update worker --image basic --harness stub"
+        "tariboy agent update worker --effort low"
       ],
       "related": [
         "agent.assign"
@@ -358,15 +359,13 @@
           "key": "image",
           "name": "image",
           "type": "string",
-          "help": "Image reference to pin",
-          "required": true
+          "help": "Image reference to pin"
         },
         {
           "key": "harness",
           "name": "harness",
           "type": "string",
           "help": "Program used to run iterations",
-          "required": true,
           "enum": [
             "claude",
             "codex",
@@ -430,7 +429,8 @@
           "key": "interactive",
           "name": "interactive",
           "type": "bool",
-          "help": "Alias for --execution-mode tmux"
+          "help": "Select tmux (1) or exec (0)",
+          "numeric_bool": true
         },
         {
           "key": "interval_seconds",

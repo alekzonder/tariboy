@@ -142,6 +142,7 @@ func TestOperator(t *testing.T) {
 	write("hello.md", "Hello")
 	call("image.build", map[string]string{"source": dir, "name": "demo"}, nil)
 	call("agent.create", core.AgentConfig{Name: "bob", Image: "demo", Harness: "stub"}, nil)
+	checkAgentUpdate(t, call)
 	var agents []core.Agent
 	call("agent.list", nil, &agents)
 	if len(agents) != 1 || agents[0].Name != "bob" {
@@ -266,4 +267,41 @@ func checkPages(t *testing.T, a *API, call func(string, any, any)) {
 	}
 
 	call("iteration.list", map[string]string{"name": "bob", "after": "missing"}, nil)
+}
+
+func TestAgentUpdateFlags(t *testing.T) {
+	t.Parallel()
+	a, err := New(nil, Identity{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, cmd := range a.Commands {
+		if cmd.Method != "core.agent.update" {
+			continue
+		}
+		for _, value := range []string{"1", "0"} {
+			p, err := cmd.Definition.Parse([]string{"--interactive", value, "--name", "test"})
+			if err != nil || len(p) != 2 || p["name"] != "test" || p["interactive"] != (value == "1") {
+				t.Fatal(p, err)
+			}
+		}
+		return
+	}
+	t.Fatal("missing agent update")
+}
+
+func checkAgentUpdate(t *testing.T, call func(string, any, any)) {
+	t.Helper()
+	call("agent.update", map[string]any{"name": "bob", "model": "small", "timeout_seconds": 10, "prompt": "hello", "interactive": true}, nil)
+	var a core.Agent
+	call("agent.get", map[string]string{"name": "bob"}, &a)
+	if a.ExecutionMode != "tmux" || a.TimeoutSeconds != 10 || a.Prompt != "hello" {
+		t.Fatal(a)
+	}
+	call("agent.update", map[string]any{"name": "bob", "timeout_seconds": 0, "prompt": "", "interactive": false}, nil)
+	var b core.Agent
+	call("agent.get", map[string]string{"name": "bob"}, &b)
+	if b.ExecutionMode != "exec" || b.Interactive || b.TimeoutSeconds != 0 || b.Prompt != "" || b.Model != "small" || b.Image != "demo" || b.Harness != "stub" || b.Digest != a.Digest {
+		t.Fatal(b)
+	}
 }

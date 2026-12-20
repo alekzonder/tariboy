@@ -24,7 +24,7 @@ tariboy image build --source . -n basic -t trial
 | Group | Operations |
 | --- | --- |
 | Local | paths, doctor, config show/validate, daemon start/stop/status/restart/logs |
-| agent | create, get, update (replace settings), list, assign, start, stop, session reset, remove |
+| agent | create, get, update (selected settings), list, assign, start, stop, session reset, remove |
 | harness | list, inspect |
 | thread | create, list, get, update, send, watch, attach, respond, history, cancel, unload, remove |
 | iteration | start, get, list, status, logs, attach, resize, screen, send, send-keys, history, cancel |
@@ -39,6 +39,27 @@ tariboy image build --source . -n basic -t trial
 By default results are [plain text](../binaries/operator-cli.mdx#reading-results),
 even in a pipe. Use `tariboy -v agent list` for extra columns or
 `tariboy --json agent list` for all fields in automation.
+
+## Updating an agent
+
+Only the name is required for `agent update`. The daemon applies the supplied
+fields together and validates the resulting settings before saving. Omitted
+fields keep their values. The same rules apply to `core.agent.update` over RPC
+and `Agents.Patch` in Go. The Go method `Agents.Update` replaces the full config.
+
+```sh
+tariboy agent update test --effort low
+tariboy agent update --interactive 1 --name test
+tariboy agent update test --timeout-seconds 0 --prompt ''
+tariboy agent update test --capability '[]'
+```
+
+Use `--interactive` or `--interactive 1` for tmux and `--interactive 0` for
+exec. RPC accepts JSON booleans. When leaving session mode, clear any
+session-only options with `--session-policy fresh --permission-mode ''`
+in the same command. [Reset a bound session](../architecture/iteration-loop.mdx)
+before changing its policy. A supplied capability list replaces all grants.
+An empty list revokes them all.
 
 ## Server releases
 

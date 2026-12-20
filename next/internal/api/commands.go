@@ -118,13 +118,15 @@ func details(path string) (desc, suffix, related string, flags []ck.Option) {
 	case "operation.cleanup":
 		return "Expire completed logs and history according to retention settings. Active operations are protected.", " --dry-run --older-than 7d", "operation.list", []ck.Option{ck.Flag("dry_run").Help("Estimate space to free without deleting anything"), ck.Flag("older_than").Help("Override log age with a positive duration such as 7d or 24h")}
 	case "agent.create", "agent.update":
-		desc = "Supply the full configuration. Use agent assign to change only the image."
+		image := ck.Flag("image").Help("Image reference to pin")
+		harness := ck.Flag("harness").Enum("claude", "codex", "cursor", "opencode", "stub").Help("Program used to run iterations")
+		desc, suffix = "Only supplied settings change. Use --prompt '' to clear the prompt or --capability [] to revoke all grants.", " --effort low"
 		if path == "agent.create" {
-			desc += " Reusing a removed name permanently clears any remaining agent data."
+			image, harness = image.Required(), harness.Required()
+			desc, suffix = "Reusing a removed name permanently clears any remaining agent data.", " --image basic --harness stub"
 		}
-		return desc, " --image basic --harness stub", "agent.assign", []ck.Option{
-			ck.Flag("image").Required().Help("Image reference to pin"),
-			ck.Flag("harness").Required().Enum("claude", "codex", "cursor", "opencode", "stub").Help("Program used to run iterations"),
+		return desc, suffix, "agent.assign", []ck.Option{
+			image, harness,
 			ck.Flag("cwd").Help("Absolute working directory"),
 			ck.Flag("model").Help("Model identifier for the harness"),
 			ck.Flag("effort").Help("Reasoning effort for the harness"),
@@ -132,7 +134,7 @@ func details(path string) (desc, suffix, related string, flags []ck.Option) {
 			ck.Flag("execution_mode").Enum("exec", "tmux", "session").Help("Run directly (default), in tmux or via a native session"),
 			ck.Flag("session_policy").Enum("fresh", "persistent").Help("New context per run (default) or resume the previous session"),
 			ck.Flag("permission_mode").Help("Native session permission mode"),
-			ck.Flag("interactive").Help("Alias for --execution-mode tmux"),
+			ck.Flag("interactive").NumericBool().Help("Select tmux (1) or exec (0)"),
 			ck.Flag("interval_seconds").Help("Delay between iterations in seconds"),
 			ck.Flag("timeout_seconds").Help("Iteration time limit in seconds"),
 			ck.Flag("capabilities").Name("capability").Help("Grant a capability, repeat for more")}
