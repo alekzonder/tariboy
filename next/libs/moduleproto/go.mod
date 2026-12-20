@@ -5,7 +5,7 @@ go 1.26.3
 require github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0-20261217110441-0d89944f265d
 
 require (
-	github.com/alekzonder/tariboy/next/libs/commandkit v0.0.0-20261217104327-449545966171
+	github.com/alekzonder/tariboy/next/libs/commandkit v0.0.0-20261220053504-c4bc4739838a
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.1.2 // indirect
 	github.com/coder/websocket v1.8.15 // indirect

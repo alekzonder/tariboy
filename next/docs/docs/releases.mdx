@@ -32,6 +32,12 @@ and start with fresh [state](architecture/state-model.mdx). Remove
 old TARIBOY_* overrides from the launch environment. Never synthesize
 a VERSION marker. No data migration is provided.
 
+## Changes in 0.904.0
+
+The operator CLI now prints plain text by default, including in pipes and
+redirected files. Add `--json` to scripts that parse results before upgrading.
+Use `-v` for more columns and full text. See [operator output](binaries/operator-cli.mdx#reading-results).
+
 ## Changes in 0.901.0
 
 Review scripts before upgrading. Use `tariboy image build . --name basic`.
