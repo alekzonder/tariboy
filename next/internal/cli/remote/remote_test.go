@@ -196,13 +196,22 @@ func TestCommands(t *testing.T) {
 }
 
 type cancelWriter struct {
+	first  chan<- struct{}
 	cancel context.CancelFunc
 	data   strings.Builder
 }
 
-func (w *cancelWriter) Write(p []byte) (int, error) { w.cancel(); return w.data.Write(p) }
+func (w *cancelWriter) Write(p []byte) (int, error) {
+	if w.data.Len() == 0 {
+		w.first <- struct{}{}
+	} else {
+		w.cancel()
+	}
+	return w.data.Write(p)
+}
 
 func TestWatch(t *testing.T) {
+	first := make(chan struct{}, 1)
 	r := new(rpckit.Registry)
 	r.SetFallback(func(ctx context.Context, m string, p json.RawMessage) (any, error) {
 		var q struct{ ID, Method string }
@@ -210,13 +219,21 @@ func TestWatch(t *testing.T) {
 			t.Error(m, string(p))
 			return false, fmt.Errorf("wrong watch")
 		}
-		return true, rpckit.PeerFromContext(ctx).Notify(ctx, "daemon.changed", map[string]any{"id": q.ID, "result": []int{42}})
+		peer := rpckit.PeerFromContext(ctx)
+		go func() {
+			select {
+			case <-first:
+				_ = peer.Notify(t.Context(), "daemon.changed", map[string]any{"id": q.ID, "result": []int{43}})
+			case <-peer.Done():
+			}
+		}()
+		return true, peer.Notify(ctx, "daemon.changed", map[string]any{"id": q.ID, "result": []int{42}})
 	})
 	c := server(t, r)
-	for machine, want := range map[bool]string{true: "[42]\n", false: "42\n"} {
+	for machine, want := range map[bool]string{true: "[42]\n[43]\n", false: "42\n\n43\n"} {
 		for _, cmd := range []string{"agent list", "rpc watch core.agent.list {}"} {
 			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-			w := &cancelWriter{cancel: cancel}
+			w := &cancelWriter{cancel: cancel, first: first}
 			err := run(ctx, c, strings.Fields(cmd), machine, cmd == "agent list", nil, w, io.Discard)
 			cancel()
 			if w.data.String() != want {
