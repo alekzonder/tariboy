@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"strings"
 	"testing"
 
 	ck "github.com/alekzonder/tariboy/next/libs/commandkit"
@@ -88,6 +89,21 @@ func TestWrappedTable(t *testing.T) {
 		var b bytes.Buffer
 		if err := New(&b, false, false, layout).Encode(json.RawMessage(data)); err != nil || b.String() != want {
 			t.Fatal(b.String(), err)
+		}
+	}
+}
+
+func TestSparseRowsDoNotRepeatOversizedLabels(t *testing.T) {
+	key := strings.Repeat("x", 10000)
+	rows := make([]map[string]int, 1000)
+	for i := range rows {
+		rows[i] = map[string]int{"x": i}
+	}
+	rows[0][key] = 1
+	for _, layout := range []*ck.Output{nil, {Columns: []ck.Column{{Field: "x", Title: key}}}} {
+		var b bytes.Buffer
+		if err := New(&b, false, false, layout).Encode(rows); err != nil || b.Len() > 100000 || !strings.Contains(b.String(), "999") {
+			t.Fatalf("%d bytes, %v", b.Len(), err)
 		}
 	}
 }

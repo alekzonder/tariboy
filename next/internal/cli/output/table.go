@@ -104,6 +104,14 @@ func table(b *strings.Builder, items []any, indent string, layout *ck.Output, wi
 	}
 	sizes := fit(rows, cols, width, len(indent), verbose)
 	if cards || sizes == nil {
+		// Sparse records can multiply a long heading by the whole page.
+		longest := 0
+		for _, name := range rows[0] {
+			longest = max(longest, len(name))
+		}
+		if (len(indent)+longest+4)*len(cols)*len(items) > 8<<20 {
+			return false
+		}
 		for i, item := range items {
 			if i > 0 {
 				b.WriteByte('\n')
