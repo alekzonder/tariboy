@@ -8,6 +8,9 @@ import (
 
 func define[P any](path, summary, args, watch string) (ck.Command, error) {
 	opts := []ck.Option{ck.Summary(summary)}
+	if cols := listColumns[path]; cols != nil {
+		opts = append(opts, ck.WithOutput(ck.Output{Columns: cols}))
+	}
 	switch path {
 	case "image.build", "module.install", "module.uninstall":
 		opts = append(opts, ck.Background())
@@ -194,4 +197,34 @@ var descriptions = map[string][2]string{
 	"module.enable":       {"Allow the daemon to start the installed provider.", "module.disable"},
 	"module.disable":      {"Stop the provider while retaining its package and data.", "module.enable"},
 	"module.restart":      {"Restart the provider process and reconnect its services.", "module.logs"},
+}
+
+var listColumns = map[string][]ck.Column{
+	"agent.list": {
+		{Field: "name"}, {Field: "running", Title: "Status", Format: "running"}, {Field: "image"}, {Field: "model"},
+		{Field: "execution_mode", Title: "Mode", Verbose: true}, {Field: "session_policy", Title: "Session", Verbose: true},
+	},
+	"iteration.list": {
+		{Field: "id"}, {Field: "status"}, {Field: "trigger"}, {Field: "started_at"},
+		{Field: "ended_at", Verbose: true}, {Field: "error_code", Verbose: true}, {Field: "reason", Verbose: true},
+	},
+	"image.list": {
+		{Field: "name"}, {Field: "image_version", Title: "Version"}, {Field: "digest"}, {Field: "built_at", Verbose: true},
+	},
+	"thread.list": {
+		{Field: "id"}, {Field: "status"}, {Field: "harness"}, {Field: "title", Truncate: true},
+		{Field: "model", Verbose: true}, {Field: "cwd", Verbose: true},
+	},
+	"mail.list": {
+		{Field: "id"}, {Field: "from"}, {Field: "to"}, {Field: "status"}, {Field: "subject", Truncate: true},
+		{Field: "thread", Verbose: true}, {Field: "created", Verbose: true},
+	},
+	"module.list": {
+		{Parent: "manifest", Field: "name"}, {Parent: "manifest", Field: "version"}, {Field: "enabled"}, {Field: "running"},
+		{Parent: "manifest", Field: "binary", Verbose: true},
+	},
+	"operation.list": {
+		{Field: "id"}, {Field: "status"}, {Field: "kind"}, {Field: "title", Truncate: true},
+		{Field: "stage", Verbose: true}, {Field: "created", Verbose: true}, {Field: "finished", Verbose: true},
+	},
 }

@@ -28,3 +28,16 @@ PID or assume it is safe to start another instance.
 
 See the [command reference](../reference/commands.md) for discovery and
 [configuration](../architecture/state-model.mdx) for paths.
+
+## Reading results
+
+Plain text is the default even when you redirect stdout. Lists use tables,
+objects use indented fields, and successful empty acknowledgments print
+`OK`. An empty list prints `No results`. Watch snapshots are separated by a
+blank line. Use `-v` for extra columns and full values. A narrow terminal
+can shorten descriptive text or switch to one record per block. Identifiers
+stay intact. Pipes and files preserve the full values in the selected columns.
+
+Use `--json` explicitly in scripts that parse results, including pipelines.
+For example, `tariboy --json agent list | jq '.[].name'` returns agent names.
+JSON keeps the original result fields and uses JSON Lines for watches.

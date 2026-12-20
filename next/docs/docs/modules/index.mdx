@@ -46,3 +46,29 @@ While Echo runs, try `tariboy echo count --help` and
 ID with `tariboy operation follow ID`. The same service method returns its
 result directly through `tariboy rpc call echo.messages.count '{"steps":5}'`.
 Grant `echo.count` in the image and agent settings to use it as an agent tool.
+
+## Command output
+
+The operator CLI automatically formats results from discovered commands.
+To customize a list, add an optional `output` to the binding’s `command`
+object. For example, a service returning rows with an ID, subject and
+creation time can declare the following metadata.
+
+```json
+{
+  "output": {
+    "columns": [
+      {"field": "id"},
+      {"field": "subject", "title": "Subject", "truncate": true},
+      {"field": "created", "verbose": true}
+    ]
+  }
+}
+```
+
+Columns appear in declaration order. Use `list_field` inside `output` if an
+object wraps the array. For a nested value such as `manifest.name`, set
+`parent` to `manifest` and `field` to `name`. The optional `running` format
+displays a boolean as running or stopped. Include at least one default
+column. Reserve `truncate` for descriptive text, keeping identifiers and
+pagination keys complete. The CLI ignores the layout with `--json`.

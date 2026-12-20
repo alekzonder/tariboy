@@ -27,7 +27,11 @@ func columns(items []any, layout *ck.Output, verbose bool) []ck.Column {
 		for _, c := range layout.Columns {
 			if !c.Verbose || verbose {
 				cols = append(cols, c)
-				found = found || keys[c.Field]
+				if c.Parent == "" {
+					found = found || keys[c.Field]
+				} else if !found {
+					found = slices.ContainsFunc(items, func(item any) bool { _, ok := lookup(c, item); return ok })
+				}
 			}
 		}
 		if found {
@@ -41,7 +45,17 @@ func columns(items []any, layout *ck.Output, verbose bool) []ck.Column {
 	return cols
 }
 
-func formatted(c ck.Column, v any) any {
+func lookup(c ck.Column, item any) (any, bool) {
+	row := item.(map[string]any)
+	if c.Parent != "" {
+		row, _ = row[c.Parent].(map[string]any)
+	}
+	v, ok := row[c.Field]
+	return v, ok
+}
+
+func formatted(c ck.Column, item any) any {
+	v, _ := lookup(c, item)
 	if on, ok := v.(bool); ok && c.Format == "running" {
 		if on {
 			return "running"
@@ -78,7 +92,7 @@ func table(b *strings.Builder, items []any, indent string, layout *ck.Output, wi
 	for _, item := range items {
 		row := make([]string, len(cols))
 		for i, c := range cols {
-			v := formatted(c, item.(map[string]any)[c.Field])
+			v := formatted(c, item)
 			if complexValue(v) {
 				cards = true
 				continue
@@ -96,7 +110,7 @@ func table(b *strings.Builder, items []any, indent string, layout *ck.Output, wi
 			}
 			fields := map[string]any{}
 			for _, c := range cols {
-				fields[heading(c)] = formatted(c, item.(map[string]any)[c.Field])
+				fields[heading(c)] = formatted(c, item)
 			}
 			render(b, fields, indent, nil, width, verbose)
 		}

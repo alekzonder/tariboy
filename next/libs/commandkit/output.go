@@ -9,6 +9,7 @@ type Output struct {
 }
 
 type Column struct {
+	Parent   string `json:"parent,omitempty"`
 	Field    string `json:"field"`
 	Title    string `json:"title,omitempty"`
 	Format   string `json:"format,omitempty"`
@@ -27,10 +28,11 @@ func (o Output) validate() error {
 	seen := map[string]bool{}
 	visible := false
 	for _, c := range o.Columns {
-		if !keyPattern.MatchString(c.Field) || seen[c.Field] || !safeText(c.Title) || (c.Format != "" && c.Format != "running") {
+		key := c.Parent + "." + c.Field
+		if (c.Parent != "" && !keyPattern.MatchString(c.Parent)) || !keyPattern.MatchString(c.Field) || seen[key] || !safeText(c.Title) || (c.Format != "" && c.Format != "running") {
 			return errors.New("invalid output column")
 		}
-		seen[c.Field] = true
+		seen[key] = true
 		visible = visible || !c.Verbose
 	}
 	if !visible {

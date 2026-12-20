@@ -186,6 +186,10 @@ func TestCommands(t *testing.T) {
 			t.Error(diag.String())
 		}
 	}
+	var result strings.Builder
+	if err := run(t.Context(), c, strings.Fields("module uninstall demo"), false, false, nil, &result, io.Discard); err != nil || result.String() != "Name  demo\n" {
+		t.Fatal(result.String(), err)
+	}
 	if writes.Load() != 2 {
 		t.Fatal(writes.Load())
 	}
@@ -209,13 +213,15 @@ func TestWatch(t *testing.T) {
 		return true, rpckit.PeerFromContext(ctx).Notify(ctx, "daemon.changed", map[string]any{"id": q.ID, "result": []int{42}})
 	})
 	c := server(t, r)
-	for _, cmd := range []string{"agent list", "rpc watch core.agent.list {}"} {
-		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-		w := &cancelWriter{cancel: cancel}
-		err := run(ctx, c, strings.Fields(cmd), true, cmd == "agent list", nil, w, io.Discard)
-		cancel()
-		if w.data.String() != "[42]\n" {
-			t.Fatal(cmd, err, w.data.String())
+	for machine, want := range map[bool]string{true: "[42]\n", false: "42\n"} {
+		for _, cmd := range []string{"agent list", "rpc watch core.agent.list {}"} {
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			w := &cancelWriter{cancel: cancel}
+			err := run(ctx, c, strings.Fields(cmd), machine, cmd == "agent list", nil, w, io.Discard)
+			cancel()
+			if w.data.String() != want {
+				t.Fatal(cmd, err, w.data.String())
+			}
 		}
 	}
 	if err := run(t.Context(), c, []string{"agent", "stop", "bob"}, true, true, nil, io.Discard, io.Discard); err == nil {
@@ -284,7 +290,7 @@ func TestOperationTailAfterDisconnect(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	err := run(ctx, server(t, r), strings.Fields("image build . -n demo"), false, false, nil, &out, &diag)
-	if err != nil || writes.Load() != 1 || !json.Valid([]byte(out.String())) || strings.Count(diag.String(), "last event") != 1 || strings.Contains(diag.String(), "hidden event") {
+	if err != nil || writes.Load() != 1 || out.String() != "Ok  true\n" || strings.Count(diag.String(), "last event") != 1 || strings.Contains(diag.String(), "hidden event") {
 		t.Fatal(err, writes.Load(), out.String(), diag.String())
 	}
 }
@@ -336,5 +342,37 @@ func TestVerboseStage(t *testing.T) {
 	o := observer{Options: Options{Verbose: true}}
 	if err := o.print(&out, op.Event{Seq: 1, Level: "INFO", Stage: "Counting", Message: "Counting"}); err != nil || out.String() != "1 INFO Counting\n" {
 		t.Fatal(err, out.String())
+	}
+}
+
+func TestResultFormats(t *testing.T) {
+	r := new(rpckit.Registry)
+	r.SetFallback(func(ctx context.Context, m string, p json.RawMessage) (any, error) {
+		switch m {
+		case "daemon.discover":
+			return json.RawMessage(`{"methods":[{"name":"demo.api.list","params":{},"result":{}}],"commands":[{"path":["demo","list"],"method":"demo.api.list","definition":{"path":"demo.list","summary":"Demo","model":"request","output":{"columns":[{"field":"name","title":"Worker"}]}}}]}`), nil
+		case "daemon.operation.start":
+			return map[string]int{"operation_id": 23}, nil
+		case "core.module.list":
+			return json.RawMessage(`[{"manifest":{"name":"echo","version":"1"},"enabled":true,"running":false}]`), nil
+		default:
+			return json.RawMessage(`[{"name":"alice","running":true,"image":"basic","model":"one"}]`), nil
+		}
+	})
+	c := server(t, r)
+	for cmd, want := range map[string]string{
+		"agent list":                "NAME   STATUS   IMAGE  MODEL\nalice  running  basic  one\n",
+		"demo list":                 "WORKER\nalice\n",
+		"module list":               "NAME  VERSION  ENABLED  RUNNING\necho  1        true     false\n",
+		"rpc call demo.api.list {}": "IMAGE  MODEL  NAME   RUNNING\nbasic  one    alice  true\n",
+	} {
+		var out strings.Builder
+		if err := run(t.Context(), c, strings.Fields(cmd), false, false, nil, &out, io.Discard); err != nil || out.String() != want {
+			t.Errorf("%s %q %v", cmd, out.String(), err)
+		}
+	}
+	var out strings.Builder
+	if err := Builtins(nil)["image build"].Run(t.Context(), c, map[string]any{"source": "."}, Options{Detach: true}, nil, &out, io.Discard); err != nil || out.String() != "Operation id  23\n" {
+		t.Fatal(out.String(), err)
 	}
 }
