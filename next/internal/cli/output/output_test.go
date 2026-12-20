@@ -78,3 +78,16 @@ func TestCollidingHeadings(t *testing.T) {
 		t.Fatal(b.String(), err)
 	}
 }
+
+func TestWrappedTable(t *testing.T) {
+	layout := &ck.Output{ListField: "rows", Columns: []ck.Column{{Parent: "meta", Field: "name"}}}
+	for data, want := range map[string]string{
+		`{"rows":[{"meta":{"name":"Саша"}}],"total":1}`: "Rows\n  NAME\n  Саша\nTotal  1\n",
+		`{"rows":[{"meta":"other"}]}`:                   "Rows\n  META\n  other\n",
+	} {
+		var b bytes.Buffer
+		if err := New(&b, false, false, layout).Encode(json.RawMessage(data)); err != nil || b.String() != want {
+			t.Fatal(b.String(), err)
+		}
+	}
+}

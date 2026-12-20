@@ -36,6 +36,10 @@ tariboy image build --source . -n basic -t trial
 | daemon reindex | Rebuild the proxy request index |
 | operation | list, inspect, logs, follow, cancel, cleanup |
 
+By default results are [plain text](../binaries/operator-cli.mdx#reading-results),
+even in a pipe. Use `tariboy -v agent list` for extra columns or
+`tariboy --json agent list` for all fields in automation.
+
 ## Server releases
 
 Use [the installer](../releases.mdx) for Linux distributions. Local commands

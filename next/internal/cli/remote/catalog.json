@@ -183,6 +183,34 @@
   "agent list": {
     "method": "core.agent.list",
     "definition": {
+      "output": {
+        "columns": [
+          {
+            "field": "name"
+          },
+          {
+            "field": "running",
+            "title": "Status",
+            "format": "running"
+          },
+          {
+            "field": "image"
+          },
+          {
+            "field": "model"
+          },
+          {
+            "field": "execution_mode",
+            "title": "Mode",
+            "verbose": true
+          },
+          {
+            "field": "session_policy",
+            "title": "Session",
+            "verbose": true
+          }
+        ]
+      },
       "path": "agent.list",
       "summary": "List agents",
       "description": "Continue from the last item of the previous page with --after.",
@@ -614,6 +642,24 @@
   "image list": {
     "method": "core.image.list",
     "definition": {
+      "output": {
+        "columns": [
+          {
+            "field": "name"
+          },
+          {
+            "field": "image_version",
+            "title": "Version"
+          },
+          {
+            "field": "digest"
+          },
+          {
+            "field": "built_at",
+            "verbose": true
+          }
+        ]
+      },
       "path": "image.list",
       "summary": "List images",
       "description": "Find references in the image store shared with tbox.",
@@ -705,6 +751,34 @@
   "iteration list": {
     "method": "core.iteration.list",
     "definition": {
+      "output": {
+        "columns": [
+          {
+            "field": "id"
+          },
+          {
+            "field": "status"
+          },
+          {
+            "field": "trigger"
+          },
+          {
+            "field": "started_at"
+          },
+          {
+            "field": "ended_at",
+            "verbose": true
+          },
+          {
+            "field": "error_code",
+            "verbose": true
+          },
+          {
+            "field": "reason",
+            "verbose": true
+          }
+        ]
+      },
       "path": "iteration.list",
       "summary": "List iterations for an agent",
       "description": "Continue from the last item of the previous page with --after.",
@@ -963,6 +1037,34 @@
   "mail list": {
     "method": "core.mail.list",
     "definition": {
+      "output": {
+        "columns": [
+          {
+            "field": "id"
+          },
+          {
+            "field": "from"
+          },
+          {
+            "field": "to"
+          },
+          {
+            "field": "status"
+          },
+          {
+            "field": "subject",
+            "truncate": true
+          },
+          {
+            "field": "thread",
+            "verbose": true
+          },
+          {
+            "field": "created",
+            "verbose": true
+          }
+        ]
+      },
       "path": "mail.list",
       "summary": "List incoming, sent or threaded letters",
       "description": "Filter the operator mailbox by direction or thread.",
@@ -1222,6 +1324,29 @@
   "module list": {
     "method": "core.module.list",
     "definition": {
+      "output": {
+        "columns": [
+          {
+            "parent": "manifest",
+            "field": "name"
+          },
+          {
+            "parent": "manifest",
+            "field": "version"
+          },
+          {
+            "field": "enabled"
+          },
+          {
+            "field": "running"
+          },
+          {
+            "parent": "manifest",
+            "field": "binary",
+            "verbose": true
+          }
+        ]
+      },
       "path": "module.list",
       "summary": "List installed modules",
       "description": "Check which installed modules are enabled and running.",
@@ -1424,6 +1549,35 @@
   "operation list": {
     "method": "daemon.operation.list",
     "definition": {
+      "output": {
+        "columns": [
+          {
+            "field": "id"
+          },
+          {
+            "field": "status"
+          },
+          {
+            "field": "kind"
+          },
+          {
+            "field": "title",
+            "truncate": true
+          },
+          {
+            "field": "stage",
+            "verbose": true
+          },
+          {
+            "field": "created",
+            "verbose": true
+          },
+          {
+            "field": "finished",
+            "verbose": true
+          }
+        ]
+      },
       "path": "operation.list",
       "summary": "List recent operations",
       "description": "Read newest operations first. Request older records with --before.",
@@ -1632,6 +1786,31 @@
   "thread list": {
     "method": "core.thread.list",
     "definition": {
+      "output": {
+        "columns": [
+          {
+            "field": "id"
+          },
+          {
+            "field": "status"
+          },
+          {
+            "field": "harness"
+          },
+          {
+            "field": "title",
+            "truncate": true
+          },
+          {
+            "field": "model",
+            "verbose": true
+          },
+          {
+            "field": "cwd",
+            "verbose": true
+          }
+        ]
+      },
       "path": "thread.list",
       "summary": "List conversations",
       "description": "Filter independent conversations by working directory.",

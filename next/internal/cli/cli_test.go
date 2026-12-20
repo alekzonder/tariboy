@@ -270,3 +270,13 @@ func TestInvalidRPCParams(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestLocalOutput(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	for args, want := range map[string]string{"config validate": "Valid  true\n", "--json -v config validate": "{\"valid\":true}\n"} {
+		var out bytes.Buffer
+		if err := Run(t.Context(), strings.Fields(args), nil, &out, io.Discard); err != nil || out.String() != want {
+			t.Error(args, err, out.String())
+		}
+	}
+}

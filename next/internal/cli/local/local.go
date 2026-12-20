@@ -3,7 +3,6 @@ package local
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -11,15 +10,13 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/alekzonder/tariboy/next/internal/cli/output"
 	"github.com/alekzonder/tariboy/next/internal/config"
 	"github.com/alekzonder/tariboy/next/internal/install"
 )
 
 func Run(ctx context.Context, c config.Config, configArgs, args []string, machine bool, out io.Writer) error {
-	enc := json.NewEncoder(out)
-	if !machine {
-		enc.SetIndent("", "  ")
-	}
+	enc := output.New(out, machine, false, nil)
 	command := strings.Join(args, " ")
 	if len(args) != len(strings.Fields(command)) {
 		return errors.New("invalid local command")

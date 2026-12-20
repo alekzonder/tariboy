@@ -46,7 +46,7 @@ def check_operations():
     assert call("operation", "list") == []
     assert call("module", "list") == []
     p = run("image", "build", "image", "-n", "basic", "-v")
-    assert b"#" in p.stderr and b"digest" in p.stdout, p
+    assert b"#" in p.stderr and b"Digest " in p.stdout, p
     job = call("image", "build", "image", "-n", "basic", "--detach")["operation_id"]
     run("operation", "follow", job)
     status = inspect(job)

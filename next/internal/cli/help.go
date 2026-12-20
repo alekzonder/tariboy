@@ -35,7 +35,7 @@ func helpFor(commands remote.Catalog, path string, w io.Writer) error {
 		}
 	}
 	if path == "" {
-		text.WriteString("\nGlobal flags:\n  -h, --help    Show help\n  -v, --verbose Show details\n      --debug   Show diagnostics\n      --json    Output JSON\n      --version Show version\n")
+		text.WriteString("\nGlobal flags:\n  -h, --help    Show help\n  -v, --verbose Show additional columns and details\n      --debug   Show diagnostics\n      --json    Output JSON instead of plain text (also for pipes)\n      --version Show version\n")
 		config.Help(&text)
 		examples.WriteString("  tariboy help image build\n")
 	}

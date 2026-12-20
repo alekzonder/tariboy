@@ -8,6 +8,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/alekzonder/tariboy/next/internal/cli/output"
 	dk "github.com/alekzonder/tariboy/next/libs/diagnostickit"
 	op "github.com/alekzonder/tariboy/next/libs/operationkit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
@@ -17,7 +18,7 @@ type observer struct {
 	Options
 	client        *rpckit.HTTPClient
 	out, progress io.Writer
-	enc           *json.Encoder
+	enc           *output.Encoder
 	id, after     int64
 	follow, seen  bool
 }
@@ -73,7 +74,7 @@ func (o *observer) run(ctx context.Context, b Binding, p map[string]any, in io.R
 	if o.Machine && o.follow {
 		return o.enc.Encode(result)
 	}
-	return renderResult(result.Result, o.Machine, o.out, o.enc)
+	return o.enc.Encode(result.Result)
 }
 
 const inspect = "daemon.operation.inspect"

@@ -4,13 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"path/filepath"
-	"strings"
-	"unicode"
 
+	"github.com/alekzonder/tariboy/next/internal/cli/output"
 	"github.com/alekzonder/tariboy/next/internal/config"
 	"github.com/alekzonder/tariboy/next/libs/diagnostickit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
@@ -24,10 +22,7 @@ func (b Binding) Run(ctx context.Context, c config.Config, p map[string]any, opt
 		return err
 	}
 	defer cl.Client.CloseIdleConnections()
-	enc := json.NewEncoder(out)
-	if !opt.Machine {
-		enc.SetIndent("", "  ")
-	}
+	enc := output.New(out, opt.Machine, opt.Verbose, b.Definition.Output)
 	var params any = p
 	method := b.Method
 	switch b.Definition.Path {
@@ -69,8 +64,7 @@ func (b Binding) Run(ctx context.Context, c config.Config, p map[string]any, opt
 		params = p["params"]
 	}
 	if opt.Watch {
-		stream := json.NewEncoder(out)
-		return watch(ctx, cl, method, params, func(data json.RawMessage) error { return stream.Encode(data) })
+		return watch(ctx, cl, method, params, func(data json.RawMessage) error { return enc.Encode(data) })
 	}
 	if b.Definition.Model == "operation" || b.Definition.Path == "operation.follow" || b.Definition.Path == "operation.logs" {
 		o := observer{Options: opt, client: cl, out: out, progress: diagnostics, enc: enc}
@@ -80,27 +74,10 @@ func (b Binding) Run(ctx context.Context, c config.Config, p map[string]any, opt
 	if err := cl.Call(ctx, method, params, &result); err != nil {
 		return err
 	}
-	return renderResult(result, opt.Machine, out, enc)
-}
-
-func renderResult(result json.RawMessage, machine bool, out io.Writer, enc *json.Encoder) error {
-	if !machine && len(result) > 0 && result[0] == '"' {
-		var s string
-		if err := json.Unmarshal(result, &s); err != nil {
-			return err
-		}
-		_, err := fmt.Fprintln(out, strings.Map(func(r rune) rune {
-			if r != '\n' && !unicode.IsPrint(r) {
-				return '?'
-			}
-			return r
-		}, s))
-		return err
-	}
 	return enc.Encode(result)
 }
 
-func describe(ctx context.Context, c *rpckit.HTTPClient, p map[string]any, enc *json.Encoder) error {
+func describe(ctx context.Context, c *rpckit.HTTPClient, p map[string]any, enc *output.Encoder) error {
 	var d discovery
 	if err := c.Call(ctx, "daemon.discover", struct{}{}, &d); err != nil {
 		return err
