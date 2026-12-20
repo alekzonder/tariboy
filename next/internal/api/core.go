@@ -26,7 +26,7 @@ func agents(a *API, r *core.Runtime) error {
 	const events = "core.agent. core.iteration.finished"
 	return errors.Join(
 		bind(a, "core.agent.create", "Create an agent", "name", "", func(ctx context.Context, p core.AgentConfig) (core.Agent, error) { return r.Agents.Create(ctx, p) }),
-		bind(a, "core.agent.update", "Replace agent settings", "name", "", func(ctx context.Context, p core.AgentConfig) (core.Agent, error) { return r.Agents.Update(ctx, p) }),
+		bind(a, "core.agent.update", "Update selected agent settings", "name", "", func(ctx context.Context, p core.AgentPatch) (core.Agent, error) { return r.Agents.Patch(ctx, p) }),
 		bind(a, "core.agent.assign", "Pin an agent to an image", "name ref", "", func(ctx context.Context, p assignment) (core.Agent, error) {
 			return r.Agents.Assign(ctx, p.Name, p.Ref)
 		}),

@@ -32,7 +32,7 @@ See also: tariboy image list
 
 ~~~text
 Create an agent
-Supply the full configuration. Use agent assign to change only the image. Reusing a removed name permanently clears any remaining agent data.
+Reusing a removed name permanently clears any remaining agent data.
 Usage: tariboy agent create <name> --image <image> --harness <harness> [options]
 
 Arguments:
@@ -50,7 +50,7 @@ Options:
       --execution-mode <execution-mode>      Run directly (default), in tmux or via a native session (string; one of exec, tmux, session)
       --session-policy <session-policy>      New context per run (default) or resume the previous session (string; one of fresh, persistent)
       --permission-mode <permission-mode>    Native session permission mode (string)
-      --interactive                          Alias for --execution-mode tmux (bool)
+      --interactive                          Select tmux (1) or exec (0) (bool)
       --interval-seconds <interval-seconds>  Delay between iterations in seconds (int)
       --timeout-seconds <timeout-seconds>    Iteration time limit in seconds (int)
       --capability <capability>              Grant a capability, repeat for more (string; repeatable)
@@ -200,18 +200,16 @@ See also: tariboy agent start
 ## agent update
 
 ~~~text
-Replace agent settings
-Supply the full configuration. Use agent assign to change only the image.
-Usage: tariboy agent update <name> --image <image> --harness <harness> [options]
+Update selected agent settings
+Only supplied settings change. Use --prompt '' to clear the prompt or --capability [] to revoke all grants.
+Usage: tariboy agent update <name> [options]
 
 Arguments:
   <name> or --name  Agent name (string)
 
-Required options:
-      --image <image>      Image reference to pin (string)
-      --harness <harness>  Program used to run iterations (string; one of claude, codex, cursor, opencode, stub)
-
 Options:
+      --image <image>                        Image reference to pin (string)
+      --harness <harness>                    Program used to run iterations (string; one of claude, codex, cursor, opencode, stub)
       --cwd <cwd>                            Absolute working directory (string)
       --model <model>                        Model identifier for the harness (string)
       --effort <effort>                      Reasoning effort for the harness (string)
@@ -219,7 +217,7 @@ Options:
       --execution-mode <execution-mode>      Run directly (default), in tmux or via a native session (string; one of exec, tmux, session)
       --session-policy <session-policy>      New context per run (default) or resume the previous session (string; one of fresh, persistent)
       --permission-mode <permission-mode>    Native session permission mode (string)
-      --interactive                          Alias for --execution-mode tmux (bool)
+      --interactive                          Select tmux (1) or exec (0) (bool)
       --interval-seconds <interval-seconds>  Delay between iterations in seconds (int)
       --timeout-seconds <timeout-seconds>    Iteration time limit in seconds (int)
       --capability <capability>              Grant a capability, repeat for more (string; repeatable)
@@ -229,7 +227,7 @@ Options:
       --json                                 Output JSON
 
 Examples:
-  tariboy agent update worker --image basic --harness stub
+  tariboy agent update worker --effort low
 
 See also: tariboy agent assign
 ~~~

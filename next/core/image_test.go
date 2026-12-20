@@ -154,3 +154,30 @@ func TestUpdateUsesPinnedCapabilitiesAfterTagRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAgentPatch(t *testing.T) {
+	ctx := t.Context()
+	r, err := core.Open(core.Options{BaseDir: t.TempDir(), RuntimeDir: t.TempDir(), ShimBin: "true", MailBin: "true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if _, err := r.Images.Build(project(t, "prompt"), "test", nil); err != nil {
+		t.Fatal(err)
+	}
+	cfg := core.AgentConfig{Name: "bob", Image: "test", Harness: "codex", ExecutionMode: "session", Capabilities: []string{"mail"}}
+	if _, err := r.Agents.Create(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	a, err := r.Agents.Patch(ctx, core.AgentPatch{Name: "bob", Interactive: new(true)})
+	if err != nil || a.ExecutionMode != "tmux" || len(a.Capabilities) != 1 {
+		t.Fatal(a, err)
+	}
+	if _, err := r.Agents.Patch(ctx, core.AgentPatch{Name: "bob", TimeoutSeconds: new(-1), Model: new("bad")}); err == nil {
+		t.Fatal("accepted invalid timeout")
+	}
+	b, err := r.Agents.Patch(ctx, core.AgentPatch{Name: "bob", ExecutionMode: new("session"), Capabilities: &[]string{}})
+	if err != nil || b.ExecutionMode != "session" || b.Interactive || len(b.Capabilities) != 0 || b.Model != "" {
+		t.Fatal(b, err)
+	}
+}
