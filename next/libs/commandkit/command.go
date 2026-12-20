@@ -15,6 +15,7 @@ import (
 )
 
 type Command struct {
+	Output      *Output  `json:"output,omitempty"`
 	Path        string   `json:"path"`
 	Summary     string   `json:"summary"`
 	Description string   `json:"description,omitempty"`
@@ -192,6 +193,11 @@ func safeText(s string) bool {
 
 // Validate checks a descriptor again after discovery or JSON decoding.
 func (c Command) Validate() error {
+	if c.Output != nil {
+		if err := c.Output.validate(); err != nil {
+			return err
+		}
+	}
 	b, err := json.Marshal(c)
 	if err != nil || len(b) > 65536 || !pathPattern.MatchString(c.Path) || strings.TrimSpace(c.Summary) == "" {
 		return errors.New("invalid or oversized command description")
