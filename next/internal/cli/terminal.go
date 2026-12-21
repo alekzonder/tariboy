@@ -42,7 +42,11 @@ func attach(parent context.Context, c config.Config, id string, in io.Reader, ou
 	cols, rows := size(fd)
 	u.Path = "/terminal"
 	u.RawQuery = fmt.Sprintf("id=%s&cols=%d&rows=%d", url.QueryEscape(id), cols, rows)
-	u.Scheme = "ws"
+	if u.Scheme == "https" {
+		u.Scheme = "wss"
+	} else {
+		u.Scheme = "ws"
+	}
 	ctx, stop := context.WithCancelCause(parent)
 	defer stop(nil)
 	ws, _, err := websocket.Dial(ctx, u.String(), &websocket.DialOptions{HTTPClient: client.Client, HTTPHeader: client.Header})

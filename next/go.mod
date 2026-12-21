@@ -18,6 +18,8 @@ require (
 	github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0-20261217110441-0d89944f265d
 )
 
+require golang.org/x/crypto v0.51.0 // indirect
+
 require (
 	github.com/clipperhouse/displaywidth v0.11.0
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
@@ -35,6 +37,7 @@ require (
 
 require (
 	github.com/alekzonder/tariboy/next/libs/aiproxy v0.0.0-20261217175850-5a4dbe36b647
+	github.com/alekzonder/tariboy/next/libs/authkit v0.0.0
 	github.com/alekzonder/tariboy/next/libs/commandkit v0.0.0-20261220053504-c4bc4739838a
 	github.com/alekzonder/tariboy/next/libs/diagnostickit v0.0.0-20261217102703-7802524e0829
 	github.com/alekzonder/tariboy/next/libs/harnesskit v0.0.0-20261218062736-71c5cae08a3a
@@ -65,3 +68,5 @@ replace github.com/alekzonder/tariboy/next/libs/logkit => ./libs/logkit
 replace github.com/alekzonder/tariboy/next/libs/operationkit => ./libs/operationkit
 
 replace github.com/alekzonder/tariboy/next/libs/harnesskit => ./libs/harnesskit
+
+replace github.com/alekzonder/tariboy/next/libs/authkit => ./libs/authkit

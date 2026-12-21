@@ -187,8 +187,23 @@ func (s state) prepare(ctx context.Context, root, v, source string) error {
 	return os.Rename(payload, path)
 }
 
+func compatible(ctx context.Context, d Daemon, root, v string) error {
+	if guard, ok := d.(interface {
+		Compatible(context.Context, string) error
+	}); ok {
+		return guard.Compatible(ctx, filepath.Join(root, v, "tariboyd"))
+	}
+	return nil
+}
+
 func (s *state) activate(ctx context.Context, d Daemon, root, bin, v string) error {
 	old := s.History[0]
+	if err := compatible(ctx, d, root, v); err != nil {
+		return err
+	}
+	if err := compatible(ctx, d, root, old); err != nil {
+		return err
+	}
 	live, err := s.running(ctx, d, root, old)
 	if err != nil {
 		return err
@@ -241,6 +256,9 @@ func (s *state) recover(ctx context.Context, d Daemon, root, bin string) (err er
 		return err
 	}
 	if !initial {
+		if err = compatible(ctx, d, root, old); err != nil {
+			return err
+		}
 		if p.Fingerprint != fingerprint(d) {
 			return errors.New("restore the original daemon configuration before retrying")
 		}

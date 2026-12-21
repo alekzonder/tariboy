@@ -100,7 +100,7 @@ func Discover(ctx context.Context, c config.Config, group string) (Catalog, erro
 			return nil, errors.New("invalid module command")
 		}
 		if slices.ContainsFunc(def.Fields, func(f ck.Field) bool {
-			return flags.Lookup(f.Name) != nil || f.Name == "version"
+			return flags.Lookup(f.Name) != nil || f.Name == "context" || f.Name == "version"
 		}) {
 			continue
 		}

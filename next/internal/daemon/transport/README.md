@@ -2,14 +2,23 @@
 
 Use JSON-RPC 2.0 over HTTP POST or WebSocket at `/rpc`.
 `rpckit.UnixClient(socket)` works with `http://local/rpc` and
-`ws://local/rpc`. Unix requests require a Unix listener and no Origin.
-TCP requires loopback client and Host, an exact same-host HTTP Origin
-when present and an `Authorization: Bearer <token>` header. The private
+`ws://local/rpc`. With no explicit access mode, Unix requests require a Unix listener and no Origin.
+Local TCP requires a loopback client and Host and an exact same-host HTTP
+Origin when present. Explicit local mode allows anonymous operator access.
+Legacy TCP additionally requires an `Authorization: Bearer <token>` header. The private
 regular token file contains printable ASCII without spaces, up to 4096
 bytes including surrounding whitespace. Replacing it revokes old access
 at the next call or delivery. Each server accepts 64 concurrent requests
 including open sockets. The limits and cancellation protocol in
 [the RPC library](../../../libs/rpckit/README.md) apply.
+
+Secure mode replaces the Unix socket with a loopback admin listener.
+It rejects Origin and requires the root Bearer token after the local client
+checks the daemon proof. Public HTTPS and WSS require a registered client
+certificate and a Bearer credential for its owner. Only POST `/login` omits
+the Bearer credential. An Origin must match the HTTPS origin exactly.
+Send account commands via POST `/auth`. Public streams recheck credentials
+on calls, writes and once per second while idle.
 
 ## Watching a read
 
@@ -37,3 +46,11 @@ access rules. Binary frames carry raw PTY bytes in both directions.
 Send a text frame such as `{"cols":100,"rows":25}` to resize. Dimensions
 must be 1 through 65535. Input frames are limited to 64 KiB. Writes
 time out after five seconds. Disconnect detaches from the iteration.
+
+In local mode the TCP listener is anonymous on 127.0.0.1. In secure mode
+the operator socket is disabled. Public TLS requires a registered client
+certificate and an owner-matched bearer on both transports. POST /login
+exchanges a JSON user and password for a session after mTLS. POST /auth
+dispatches authenticated account actions. The separate loopback listener
+requires the root bearer. CLI clients verify /proof on the same connection
+before sending root credentials. See [configuration](../../../docs/docs/security-controls.mdx).

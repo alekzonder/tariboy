@@ -21,6 +21,7 @@ import (
 )
 
 type options struct {
+	target                                       string
 	config, command                              []string
 	machine, watch, detach, help, verbose, debug bool
 }
@@ -33,6 +34,13 @@ func parse(args []string) (options, error) {
 		o.machine = slices.Contains(args, "--json")
 	}
 	flags := config.Flags()
+	flags.Func("context", "", func(name string) error {
+		if name == "" {
+			return errors.New("empty context")
+		}
+		o.target = name
+		return nil
+	})
 	alias := false
 	seen := map[string]bool{}
 	for i := 0; i < len(args); i++ {
@@ -64,7 +72,7 @@ func parse(args []string) (options, error) {
 				o.command = append(o.command, arg)
 				continue
 			}
-			o.config = append(o.config, arg)
+			start := i
 			if !inline {
 				if _, ok := f.Value.(interface{ IsBoolFlag() bool }); ok {
 					value = "true"
@@ -74,8 +82,10 @@ func parse(args []string) (options, error) {
 					}
 					i++
 					value = args[i]
-					o.config = append(o.config, value)
 				}
+			}
+			if name != "--context" {
+				o.config = append(o.config, args[start:i+1]...)
 			}
 			if f.Value.Set(value) != nil {
 				return o, fmt.Errorf("invalid value for %s", name)
@@ -160,7 +170,7 @@ func (o options) run(ctx context.Context, commands remote.Catalog, in io.Reader,
 		if strings.HasPrefix(group, "-") || group == "core" || group == "_install" {
 			return unknown(o, commands, "", group)
 		}
-		c, err := o.loadConfig()
+		c, err := o.loadConfig(false)
 		var dynamic remote.Catalog
 		if err == nil {
 			dynamic, err = remote.Discover(ctx, c, group)
@@ -232,7 +242,7 @@ func (o options) update(ctx context.Context, commands remote.Catalog, out io.Wri
 	if err != nil {
 		return usage(o, err, commands, o.command[0])
 	}
-	c, err := o.loadConfig()
+	c, err := o.loadConfig(true)
 	if err != nil {
 		return err
 	}
@@ -260,7 +270,11 @@ func (o options) execute(ctx context.Context, commands remote.Catalog, b remote.
 	case "completion.bash":
 		return o.helpText(commands, "completion bash", out)
 	}
-	c, err := o.loadConfig()
+	path := b.Definition.Path
+	if b.Definition.Model == "local" && isAccessCommand(path) {
+		return o.access(ctx, path, p, in, out, diagnostics)
+	}
+	c, err := o.loadConfig(b.Definition.Model == "local")
 	if err != nil {
 		return err
 	}

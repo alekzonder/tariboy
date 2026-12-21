@@ -23,6 +23,7 @@ func Builtins(data []byte) remote.Catalog {
 		commands[key] = remote.Binding{Definition: c}
 	}
 	add(local.UpdateCommand, nil)
+	accessCommands(add)
 	for _, cmd := range []struct{ path, summary, description string }{
 		{"version", "Print the CLI version", "Works without a daemon or configuration."},
 		{"paths", "Show resolved storage and runtime paths", "Use these paths to locate the daemon socket, status file and logs."},
@@ -65,7 +66,7 @@ func Builtins(data []byte) remote.Catalog {
 	flags := config.Flags()
 	for _, b := range commands {
 		for _, f := range b.Definition.Fields {
-			if flags.Lookup(f.Name) != nil || f.Name == "version" {
+			if flags.Lookup(f.Name) != nil || f.Name == "context" || f.Name == "version" {
 				panic("reserved flag " + f.Name)
 			}
 		}

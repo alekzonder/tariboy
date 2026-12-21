@@ -16,6 +16,10 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--auth-schema" {
+		fmt.Println("1")
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "--version" {
 		fmt.Println(version.Version)
 		return
@@ -31,6 +35,7 @@ func main() {
 	}
 	if err == nil {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		config.ScrubEnv()
 		err = daemon.Run(ctx, c)
 		stop()
 		unlock()

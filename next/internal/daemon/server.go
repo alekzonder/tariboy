@@ -2,7 +2,7 @@ package daemon
 
 import (
 	"context"
-	"crypto/rand"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"io"
@@ -18,7 +18,7 @@ import (
 	"github.com/alekzonder/tariboy/next/internal/config"
 	"github.com/alekzonder/tariboy/next/internal/daemon/transport"
 	"github.com/alekzonder/tariboy/next/libs/aiproxy"
-	"github.com/alekzonder/tariboy/next/libs/logkit"
+	"github.com/alekzonder/tariboy/next/libs/authkit"
 	"github.com/alekzonder/tariboy/next/libs/operationkit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
@@ -31,17 +31,19 @@ type instance struct {
 	identity   api.Identity
 }
 
-func (d instance) endpoint(tokenFile string, stop context.CancelFunc) (*transport.Server, error) {
-	app, err := api.NewWithLogger(d.runtime, d.identity, d.proxy, d.logger, d.operations)
+func (d instance) endpoint(access transport.Access, stop context.CancelFunc) (*transport.Server, error) {
+	var err error
+	var app *api.API
+	if access.Recovery {
+		app = &api.API{Registry: new(rpckit.Registry)}
+		err = rpckit.Register(app.Registry, "daemon.status", func(context.Context, struct{}) (api.Identity, error) { return d.identity, nil })
+	} else {
+		app, err = api.NewWithLogger(d.runtime, d.identity, d.proxy, d.logger, d.operations)
+	}
 	if err != nil {
 		return nil, err
 	}
-	app.Registry.SetRequestContext(func(ctx context.Context) context.Context {
-		ctx = logkit.WithIDs(ctx, rand.Text(), 0)
-		d.logger.InfoContext(ctx, "RPC request", "component", "rpc")
-		return ctx
-	})
-	if tokenFile == "" {
+	if access.Kind == transport.Unix || access.Kind == transport.Admin {
 		type shutdown struct {
 			Instance string `json:"instance"`
 		}
@@ -64,7 +66,8 @@ func (d instance) endpoint(tokenFile string, stop context.CancelFunc) (*transpor
 			watches[cmd.Method] = cmd.Watch
 		}
 	}
-	return transport.New(d.runtime, app.Registry, watches, tokenFile, d.operations)
+	access.Logger = d.logger
+	return transport.New(d.runtime, app.Registry, watches, access, d.operations)
 }
 
 // The runtime owns the base lock before touching a stale socket or identity.
@@ -107,41 +110,43 @@ func (d instance) publish(c config.Config) error {
 }
 
 func (d instance) serve(parent context.Context, c config.Config) (result error) {
-	d.operations = operationkit.NewManager(d.runtime.Operations)
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
-	local, err := d.endpoint("", cancel)
-	if err != nil {
-		return err
+	if !c.AuthRecovery {
+		d.operations = operationkit.NewManager(d.runtime.Operations)
+		defer func() { result = errors.Join(result, d.shutdownOperations(5*time.Second)) }()
 	}
-	defer local.Close()
-	unix, err := socket(c.Socket())
-	if err != nil {
-		return err
-	}
-	defer unix.Close()
-	endpoints := map[net.Listener]*transport.Server{unix: local}
-	if c.Listen != "" {
-		remote, err := d.endpoint(c.TokenFile, cancel)
+	var store *authkit.Store
+	if c.Mode == "secure" {
+		var err error
+		store, err = authkit.Open(c.BaseDir, c.Auth)
 		if err != nil {
 			return err
 		}
-		defer remote.Close()
-		tcp, err := net.Listen("tcp", c.Listen)
-		if err != nil {
-			return err
+		defer store.Close()
+	}
+	endpoints := make(map[net.Listener]*transport.Server)
+	defer func() {
+		for l, h := range endpoints {
+			l.Close()
+			h.Close()
 		}
-		defer tcp.Close()
-		endpoints[tcp] = remote
+	}()
+	if err := d.bind(endpoints, c, store, cancel); err != nil {
+		return err
 	}
 	if err := d.publish(c); err != nil {
 		return err
 	}
 	defer os.Remove(c.PIDFile())
-	if err := d.runtime.Start(ctx); err != nil {
-		return err
+	var cleanup <-chan struct{}
+	if !c.AuthRecovery {
+		if err := d.runtime.Start(ctx); err != nil {
+			return err
+		}
+		d.cleanup(ctx)
+		cleanup = d.runtime.Operations.CleanupNeeded()
 	}
-	d.cleanup(ctx)
 	failures := make(chan error, len(endpoints))
 	for l, handler := range endpoints {
 		srv := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 35 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384, ErrorLog: log.New(io.Discard, "", 0)}
@@ -149,15 +154,17 @@ func (d instance) serve(parent context.Context, c config.Config) (result error) 
 		go func() { failures <- srv.Serve(l) }()
 		d.logger.Info("listening")
 	}
-	defer func() { result = errors.Join(result, d.shutdownOperations(5*time.Second)) }()
+
 	defer d.logger.Info("stopping")
 	ticker := time.NewTicker(time.Hour)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ticker.C:
-			d.cleanup(ctx)
-		case <-d.runtime.Operations.CleanupNeeded():
+			if !c.AuthRecovery {
+				d.cleanup(ctx)
+			}
+		case <-cleanup:
 			d.cleanup(ctx)
 		case <-ctx.Done():
 			return nil
@@ -192,4 +199,54 @@ func (d instance) shutdownOperations(grace time.Duration) error {
 	// Disconnect unresponsive providers, then drain final writes before Close.
 	stopErr := d.runtime.Shutdown(context.Background())
 	return errors.Join(stopErr, d.operations.Shutdown(context.Background()))
+}
+
+func (d instance) bind(endpoints map[net.Listener]*transport.Server, c config.Config, store *authkit.Store, cancel context.CancelFunc) error {
+	add := func(addr string, a transport.Access) error {
+		h, err := d.endpoint(a, cancel)
+		if err != nil {
+			return err
+		}
+		var l net.Listener
+		switch a.Kind {
+		case transport.Unix:
+			l, err = socket(addr)
+		case transport.Public:
+			var cfg *tls.Config
+			cfg, err = store.TLS()
+			if err == nil {
+				l, err = tls.Listen("tcp", addr, cfg)
+			}
+		default:
+			l, err = net.Listen("tcp", addr)
+		}
+		if err != nil {
+			h.Close()
+			return err
+		}
+		endpoints[l] = h
+		return nil
+	}
+	if store != nil {
+		if !c.AuthRecovery {
+			if err := add(c.Listen, transport.Access{Kind: transport.Public, Store: store}); err != nil {
+				return err
+			}
+		}
+		key, err := config.NewProof(c)
+		if err != nil {
+			return err
+		}
+		return add(c.AdminListen, transport.Access{Kind: transport.Admin, Store: store, Proof: config.AdminProof(key), Recovery: c.AuthRecovery})
+	}
+	if err := add(c.Socket(), transport.Access{Kind: transport.Unix}); err != nil {
+		return err
+	}
+	if c.Listen == "" {
+		return nil
+	}
+	if c.Mode == "local" {
+		return add(c.Listen, transport.Access{Kind: transport.Local})
+	}
+	return add(c.Listen, transport.Access{Kind: transport.Legacy, TokenFile: c.TokenFile})
 }

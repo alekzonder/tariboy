@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/next/internal/config"
+	"github.com/alekzonder/tariboy/next/libs/authkit"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/paths"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
@@ -29,8 +31,25 @@ type status struct {
 	identity
 }
 
+type rootKey struct{}
+
+func rootContext(ctx context.Context, c config.Config) (context.Context, error) {
+	if c.Mode != "secure" {
+		return ctx, nil
+	}
+	token, err := config.RootToken(c)
+	if err != nil {
+		return ctx, err
+	}
+	return context.WithValue(ctx, rootKey{}, token), nil
+}
+
 func control(ctx context.Context, c config.Config, args []string, command string) (status, error) {
 	if err := ctx.Err(); err != nil {
+		return status{}, err
+	}
+	ctx, err := rootContext(ctx, c)
+	if err != nil {
 		return status{}, err
 	}
 	start := command == "daemon start" || command == "daemon restart"
@@ -42,6 +61,9 @@ func control(ctx context.Context, c config.Config, args []string, command string
 	state, err := probe(ctx, c)
 	if err != nil {
 		return status{}, err
+	}
+	if command == "daemon start" && c.Mode == "secure" && state.PID != 0 && state.configHash != c.Fingerprint() {
+		return status{}, errors.New("running daemon settings differ, check recovery mode and stop it explicitly")
 	}
 	var binary string
 	if start || command == "doctor" {
@@ -72,8 +94,28 @@ func control(ctx context.Context, c config.Config, args []string, command string
 	return launch(ctx, c, args, binary)
 }
 
+func checkLaunchToken(ctx context.Context, c config.Config) error {
+	if c.Mode != "secure" {
+		return nil
+	}
+	token, _ := ctx.Value(rootKey{}).(string)
+	store, err := authkit.Open(c.BaseDir, c.Auth)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	if !store.Root(token) {
+		return errors.New("invalid root token")
+	}
+	return nil
+}
+
 func launch(ctx context.Context, c config.Config, args []string, binary string) (status, error) {
+	if err := checkLaunchToken(ctx, c); err != nil {
+		return status{}, err
+	}
 	cmd := exec.Command(binary, args...)
+	cmd.Env = config.ChildEnv()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	// Leave child streams on the null device. Only the daemon writes structured logs.
 	if err := cmd.Start(); err != nil {
@@ -118,6 +160,19 @@ func callRPC(ctx context.Context, c config.Config, method string, params, result
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	client := rpckit.HTTPClient{URL: "http://local/rpc", Client: rpckit.UnixClient(c.Socket())}
+	if c.Mode == "secure" {
+		token, _ := ctx.Value(rootKey{}).(string)
+		if token == "" {
+			return errors.New("root token required")
+		}
+		cl, err := config.AdminClient(c)
+		if err != nil {
+			return err
+		}
+		client.URL = "http://" + c.AdminListen + "/rpc"
+		client.Client = cl
+		client.Header = http.Header{"Authorization": {"Bearer " + token}}
+	}
 	defer client.Client.CloseIdleConnections()
 	return client.Call(ctx, method, params, result)
 }
@@ -133,15 +188,21 @@ func probe(ctx context.Context, c config.Config) (status, error) {
 	if !st.IsDir() || st.Mode().Perm()&0077 != 0 || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Getuid()) {
 		return status{}, fmt.Errorf("daemon inaccessible: check ownership and permissions at %s", c.RuntimeDir)
 	}
-	st, err = os.Lstat(c.Socket())
-	if errors.Is(err, os.ErrNotExist) {
+	if c.Mode != "secure" {
+		st, err = os.Lstat(c.Socket())
+		if errors.Is(err, os.ErrNotExist) {
+			return stopped(c)
+		}
+		if err != nil {
+			return status{}, fmt.Errorf("daemon inaccessible: %w", err)
+		}
+		if st.Mode()&os.ModeSocket == 0 {
+			return status{}, fmt.Errorf("daemon inaccessible: expected Unix socket at %s", c.Socket())
+		}
+	} else if _, err := os.Lstat(c.PIDFile()); errors.Is(err, os.ErrNotExist) {
 		return stopped(c)
-	}
-	if err != nil {
-		return status{}, fmt.Errorf("daemon inaccessible: %w", err)
-	}
-	if st.Mode()&os.ModeSocket == 0 {
-		return status{}, fmt.Errorf("daemon inaccessible: expected Unix socket at %s", c.Socket())
+	} else if err != nil {
+		return status{}, err
 	}
 	var id identity
 	err = callRPC(ctx, c, "daemon.status", struct{}{}, &id)

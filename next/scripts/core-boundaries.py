@@ -16,13 +16,14 @@ ALLOWED = {
     "libs/moduleproto": ("libs/rpckit", "libs/commandkit"),
     "libs/mailkit": ("libs/rpckit",),
     "libs/aiproxy": (),
+    "libs/authkit": (),
     "libs/harnesskit": (),
     "libs/commandkit": (),
     "libs/diagnostickit": (),
     "libs/logkit": (),
     "libs/operationkit": (),
-    "cmd": ("internal", *LIBS, "core", "libs/aiproxy", "libs/logkit"),
-    "internal": (*LIBS, "core", "libs/aiproxy", "libs/logkit"),
+    "cmd": ("internal", *LIBS, "core", "libs/authkit", "libs/aiproxy", "libs/logkit"),
+    "internal": (*LIBS, "core", "libs/authkit", "libs/aiproxy", "libs/logkit"),
     ECHO: ("libs/commandkit", "libs/moduleproto", "libs/rpckit"),
 }
 

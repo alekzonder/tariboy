@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
+	"time"
 
 	"github.com/alekzonder/tariboy/next/internal/config"
 	"github.com/alekzonder/tariboy/next/internal/install"
@@ -68,6 +70,11 @@ func UpdateRequest(args []string) (install.Request, error) {
 }
 
 func Update(ctx context.Context, c config.Config, flags []string, r install.Request, machine bool, out io.Writer) error {
+	ctx, err := rootContext(ctx, c)
+	if err != nil {
+		return err
+	}
+	c.Context = ""
 	unlock, err := install.Lock()
 	if err != nil {
 		return err
@@ -148,4 +155,19 @@ func (d *managedDaemon) Start(ctx context.Context, binary string) error {
 	defer log.Close()
 	_, err = launch(ctx, d.settings, d.flags, binary)
 	return err
+}
+
+func (d *managedDaemon) Compatible(ctx context.Context, path string) error {
+	if d.settings.Mode != "secure" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, "--auth-schema")
+	cmd.Env = config.ChildEnv()
+	out, err := cmd.Output()
+	if err != nil || string(out) != "1\n" {
+		return errors.New("release does not support secure authentication schema 1")
+	}
+	return nil
 }
