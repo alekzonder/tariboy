@@ -67,6 +67,35 @@ func TestSecure(t *testing.T) {
 	}
 	client, token, id := issue("alice")
 	_, bob, _ := issue("bob")
+	t.Run("token revokes itself", func(t *testing.T) {
+		data, err := store.Do(root, authkit.Request{Action: "token.create", User: "alice", Name: "temporary"})
+		check(t, err)
+		apiToken := data.(map[string]string)
+		for _, want := range []int{http.StatusOK, http.StatusUnauthorized} {
+			q, err := http.NewRequest("POST", h.URL+"/auth", strings.NewReader(`{"action":"token.revoke","id":"`+apiToken["id"]+`"}`))
+			check(t, err)
+			q.Header.Set("Authorization", "Bearer "+apiToken["token"])
+			res, err := client.Do(q)
+			check(t, err)
+			res.Body.Close()
+			if res.StatusCode != want {
+				t.Errorf("status %d want %d", res.StatusCode, want)
+			}
+		}
+		if !strings.Contains(logs.String(), "object="+apiToken["id"]+" success=true") {
+			t.Error("missing successful token revocation audit")
+		}
+	})
+	t.Run("delete audit", func(t *testing.T) {
+		user, err := store.Do(root, authkit.Request{Action: "user.create", User: "eve", Password: "pass"})
+		check(t, err)
+		q := httptest.NewRequest("POST", "/auth", strings.NewReader(`{"action":"user.delete","user":"eve"}`))
+		w := httptest.NewRecorder()
+		s.manage(w, q, &root)
+		if w.Code != http.StatusOK || !strings.Contains(logs.String(), "action=user.delete subject=root object="+user.(map[string]string)["id"]+" success=true") {
+			t.Error("missing deleted user ID in audit")
+		}
+	})
 	touched := func() string {
 		data, err := store.Do(root, authkit.Request{Action: "session.list", User: "alice"})
 		check(t, err)

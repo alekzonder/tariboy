@@ -66,6 +66,9 @@ func usage(o options, err error, c remote.Catalog, path string) error {
 
 func execution(o options, err error) error {
 	code := ExitCode(err)
+	if d, ok := errors.AsType[*dk.Diagnostic](err); ok && d.Code == "logout_unconfirmed" {
+		return envelope{Error: d}.render(o.machine, code, err)
+	}
 	var data envelope
 	switch code {
 	case 130:

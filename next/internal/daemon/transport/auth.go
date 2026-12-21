@@ -238,7 +238,7 @@ func (s *Server) audit(ctx context.Context, p authkit.Principal, r authkit.Reque
 
 func revokes(action string) bool {
 	switch action {
-	case "logout", "password.change", "cert.revoke", "session.revoke":
+	case "logout", "password.change", "cert.revoke", "session.revoke", "token.revoke":
 		return true
 	}
 	return false

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/alekzonder/tariboy/next/internal/cli/remote"
 	"github.com/alekzonder/tariboy/next/internal/version"
+	dk "github.com/alekzonder/tariboy/next/libs/diagnostickit"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/paths"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
@@ -277,6 +279,16 @@ func TestLocalOutput(t *testing.T) {
 		var out bytes.Buffer
 		if err := Run(t.Context(), strings.Fields(args), nil, &out, io.Discard); err != nil || out.String() != want {
 			t.Error(args, err, out.String())
+		}
+	}
+}
+
+func TestLogoutUnconfirmed(t *testing.T) {
+	warning := dk.New("logout_unconfirmed", "Local session removed. Server revocation unconfirmed.").WithCause(&net.OpError{Op: "dial", Err: errors.New("private")})
+	for _, machine := range []bool{false, true} {
+		err := execution(options{machine: machine}, warning)
+		if ExitCode(err) != 3 || !strings.Contains(err.Error(), warning.Code) || !strings.Contains(err.Error(), warning.Message) || strings.Contains(err.Error(), "private") {
+			t.Errorf("machine=%v: %v", machine, err)
 		}
 	}
 }
