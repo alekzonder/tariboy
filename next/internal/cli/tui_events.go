@@ -11,6 +11,10 @@ type timeline []harnesskit.Event
 
 func (l *timeline) add(events []harnesskit.Event) {
 	l.appendEvents(events)
+	l.trim()
+}
+
+func (l *timeline) trim() int {
 	// Keep live rendering bounded. Explicit history remains complete.
 	size := 0
 	for i := len(*l) - 1; i >= 0; i-- {
@@ -19,9 +23,10 @@ func (l *timeline) add(events []harnesskit.Event) {
 		if size > 192<<10 && i < len(*l)-1 {
 			*l = slices.Delete(*l, 0, i)
 			(*l)[0] = harnesskit.Event{Kind: "notice", Text: "Earlier events omitted · F2 for history"}
-			break
+			return i + 1
 		}
 	}
+	return 0
 }
 
 func (l *timeline) appendEvents(events []harnesskit.Event) {

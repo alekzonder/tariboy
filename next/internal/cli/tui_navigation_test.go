@@ -170,3 +170,21 @@ func TestTUIChoiceSearch(t *testing.T) {
 		t.Fatal("did not choose harness")
 	}
 }
+
+func TestTUIPendingPageFocus(t *testing.T) {
+	m := navModel(t)
+	m.sections()
+	cmd := m.loadPage("Choices", func() apply { return func() tea.Cmd { return m.showText("Choices", "Ready") } })
+	pressKey(m, tea.KeyTab)
+	typeKeys(m, "/desk")
+	pressKey(m, tea.KeyEnter)
+	pressKey(m, tea.KeyF1)
+	m.Update(cmd())
+	if m.top().title != "Keyboard" {
+		t.Fatal("covered help")
+	}
+	pressKey(m, tea.KeyEscape)
+	if !m.onSide() || m.top().text.GetContent() != "Ready" {
+		t.Fatal("lost sidebar focus or delayed result")
+	}
+}

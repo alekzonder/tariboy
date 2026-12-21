@@ -120,21 +120,15 @@ func (m *workspace) pickSetting(p *page) tea.Cmd {
 		return nil
 	}
 	run := m.runner(o.command, formArgs(m.commands[o.command].Definition, nil, o.params), true)
-	m.showText(o.command, "Loading choices…")
-	pending := m.top()
-	return func() tea.Msg {
+	return m.loadPage(o.command, func() apply {
 		data, err := run()
-		return apply(func() tea.Cmd {
-			if m.top() != pending || len(m.pages) < 2 || m.pages[len(m.pages)-2] != p {
-				return nil
-			}
-			m.pages = m.pages[:len(m.pages)-1]
+		return func() tea.Cmd {
 			if err != nil {
 				return m.showText(o.command, err.Error())
 			}
 			return m.settingMenu(p, data)
-		})
-	}
+		}
+	})
 }
 
 func (m *workspace) settingMenu(p *page, data []byte) tea.Cmd {

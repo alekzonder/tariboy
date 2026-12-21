@@ -78,6 +78,8 @@ type workspace struct {
 	feed                   viewport.Model
 	events, history        timeline
 	historyInfo            string
+	replayTurn             string
+	liveLines              []int
 	unread                 int
 	conversations          map[string]conversation
 	cursorRPC              core.ThreadCursor

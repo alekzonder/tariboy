@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -88,4 +89,25 @@ func (m *workspace) menuKey(p *page, k tea.KeyPressMsg) tea.Cmd {
 		return m.choose(p, p.cursor)
 	}
 	return nil
+}
+
+// A lookup may finish while another page covers it or the sidebar has focus.
+// Its callback pushes one result page, which takes the loading page's place.
+func (m *workspace) loadPage(title string, load func() apply) tea.Cmd {
+	m.showText(title, "Loading…")
+	pending := m.top()
+	return func() tea.Msg {
+		show := load()
+		return apply(func() tea.Cmd {
+			i := slices.Index(m.pages, pending)
+			if i < 0 {
+				return nil
+			}
+			cmd := show()
+			m.pages[i] = m.top()
+			m.pages[i].side = pending.side
+			m.pages = m.pages[:len(m.pages)-1]
+			return cmd
+		})
+	}
 }

@@ -228,7 +228,7 @@ func (m *workspace) open(t target) tea.Cmd {
 	m.pages = nil
 	m.epoch++
 	m.events, m.history = nil, nil
-	m.unread, m.historyInfo = 0, ""
+	m.unread, m.historyInfo, m.replayTurn = 0, "", ""
 	m.journal, m.notice = "", ""
 	m.iteration = core.Iteration{}
 	m.feed.SetContent("")
