@@ -68,6 +68,15 @@ func Client(c config.Config) (*rpckit.HTTPClient, error) {
 	return cl, nil
 }
 
+func Subscribe(ctx context.Context, p *rpckit.Peer, id, method string, params any) error {
+	var ok bool
+	err := p.Call(ctx, "daemon.watch", map[string]any{"method": method, "params": params, "id": id}, &ok)
+	if err == nil && !ok {
+		return errors.New("watch rejected")
+	}
+	return err
+}
+
 func watch(ctx context.Context, c *rpckit.HTTPClient, method string, params any, receive func(json.RawMessage) error) error {
 	peer, err := rpckit.Dial(ctx, "ws"+strings.TrimPrefix(c.URL, "http"), c.Client, c.Header, nil)
 	if err != nil {
@@ -79,12 +88,8 @@ func watch(ctx context.Context, c *rpckit.HTTPClient, method string, params any,
 		return err
 	}
 	defer stop()
-	var ok bool
-	if err := peer.Call(ctx, "daemon.watch", map[string]any{"method": method, "params": params, "id": "cli"}, &ok); err != nil {
+	if err := Subscribe(ctx, peer, "cli", method, params); err != nil {
 		return err
-	}
-	if !ok {
-		return errors.New("watch rejected")
 	}
 
 	for {

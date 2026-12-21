@@ -103,11 +103,12 @@ func iterationTurn(ctx context.Context, c SessionConfig, res *IterationResult) e
 	srv.replies.Lock()
 	srv.h = h
 	srv.replies.Unlock()
-	return waitIterationTurn(h, c.Dir, res)
+	return waitIterationTurn(h, c.Dir, res, &srv.log)
 }
 
-func waitIterationTurn(h harnesskit.Harness, dir string, res *IterationResult) error {
+func waitIterationTurn(h harnesskit.Harness, dir string, res *IterationResult, log *sessionLog) error {
 	for event := range h.Events() {
+		log.add(event)
 		if event.Kind == "started" {
 			continue
 		}

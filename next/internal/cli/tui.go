@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"strings"
-	"time"
 
 	"charm.land/bubbles/v2/textarea"
 	"charm.land/bubbles/v2/viewport"
@@ -90,8 +89,8 @@ type workspace struct {
 	stop                   context.CancelFunc
 	pages                  []*page
 	busy                   bool
-	refreshing             bool
-	refreshAgain           bool
+	listEpoch              int
+	stopLists              context.CancelFunc
 }
 
 func editor() textarea.Model {
@@ -119,11 +118,9 @@ func newWorkspace(ctx context.Context, o options, c config.Config, commands remo
 	return m
 }
 
-type tick time.Time
 type apply func() tea.Cmd
 
-func pulse() tea.Cmd               { return tea.Tick(3*time.Second, func(t time.Time) tea.Msg { return tick(t) }) }
-func (m *workspace) Init() tea.Cmd { return tea.Batch(m.refresh(), pulse()) }
+func (m *workspace) Init() tea.Cmd { return m.refresh() }
 func (m *workspace) top() *page {
 	if len(m.pages) > 0 {
 		return m.pages[len(m.pages)-1]
@@ -137,11 +134,8 @@ func (m *workspace) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.resize(x.Width, x.Height)
 	case tea.KeyPressMsg:
 		return m, m.key(x)
-	case tick:
-		if m.refreshing {
-			return m, pulse()
-		}
-		return m, tea.Batch(pulse(), m.refresh())
+	case listUpdate:
+		return m, m.receiveLists(x)
 	case apply:
 		return m, x()
 	case streamUpdate:
@@ -287,7 +281,7 @@ func (m *workspace) workspaceKey(k tea.KeyPressMsg) tea.Cmd {
 	case "f4":
 		return m.form("agent create", nil)
 	case "f5":
-		if m.top() == nil && m.selected.kind == "thread" {
+		if m.top() == nil && m.selected.id != "" {
 			side := m.side
 			cmd := m.open(m.selected)
 			m.focus(side)

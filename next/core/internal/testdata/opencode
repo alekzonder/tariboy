@@ -25,7 +25,9 @@ for line in sys.stdin:
     assert "OK" in open(os.path.join(skills,"test","SKILL.md")).read()
    with open(os.environ["TARIBOY_ITERATION"],"w") as f:
     print(hashlib.sha256(os.environ["TARIBOY_TOOLS_TOKEN"].encode()).hexdigest(),m["params"]["prompt"][0]["text"],sep="\n",file=f)
-   if mode in ("steer","block"): continue
+   if mode in ("steer","block"):
+    delta("live reply")
+    continue
    if mode=="unknown": sys.exit()
    if mode=="refusal":
     send(id=turn,result=dict(stopReason="refusal"))

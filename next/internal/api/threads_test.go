@@ -73,3 +73,21 @@ func TestThreadObservationCannotResume(t *testing.T) {
 	}
 	t.Fatal("missing history")
 }
+
+func TestSessionReadsAreWatchableCommands(t *testing.T) {
+	a, err := New(nil, Identity{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"core.agent.activity", "core.iteration.output", "core.thread.list"} {
+		found := false
+		for _, cmd := range a.Commands {
+			if cmd.Method == name && len(cmd.Watch) > 0 && cmd.Definition != nil {
+				found = true
+			}
+		}
+		if !found {
+			t.Error(name)
+		}
+	}
+}

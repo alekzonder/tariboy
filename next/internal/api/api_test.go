@@ -45,7 +45,7 @@ func TestOffline(t *testing.T) {
 				t.Fatal(cmd)
 			}
 		}
-		if (len(cmd.Watch) > 0) != slices.Contains([]string{"agent list", "agent get", "iteration get", "iteration list", "mail list", "module list", "module inspect", "operation inspect"}, path) {
+		if (len(cmd.Watch) > 0) != slices.Contains([]string{"thread list", "agent activity", "iteration output", "agent list", "agent get", "iteration get", "iteration list", "mail list", "module list", "module inspect", "operation inspect"}, path) {
 			t.Fatal(cmd)
 		}
 	}

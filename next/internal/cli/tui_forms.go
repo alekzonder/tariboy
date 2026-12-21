@@ -324,7 +324,7 @@ func (m *workspace) finish(p *page, data []byte, err error) tea.Cmd {
 		if err != nil {
 			m.notice = key + " failed · check state before retrying"
 		}
-		return m.refresh()
+		return nil
 	}
 	p.locked = false
 	m.notice = ""
@@ -333,7 +333,7 @@ func (m *workspace) finish(p *page, data []byte, err error) tea.Cmd {
 	}
 	m.pages = m.pages[:len(m.pages)-1]
 	if len(data) == 0 {
-		return m.refresh()
+		return nil
 	}
 	return m.result(key, data)
 }
@@ -422,8 +422,8 @@ func (m *workspace) result(key string, data []byte) tea.Cmd {
 	case "agent update", "thread update", "thread respond", "thread cancel", "iteration cancel", "agent start", "agent stop", "iteration start":
 		m.pages = nil
 		m.notice = key + " accepted"
-		return m.refresh()
+		return nil
 	}
 	m.showText(key, string(data))
-	return m.refresh()
+	return nil
 }

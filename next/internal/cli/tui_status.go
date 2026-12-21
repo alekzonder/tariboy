@@ -1,13 +1,10 @@
 package cli
 
 import (
-	"context"
 	"strings"
-	"sync"
 
 	"charm.land/lipgloss/v2"
 	"github.com/alekzonder/tariboy/next/core"
-	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
 func threadActivity(t core.Thread) string {
@@ -60,34 +57,6 @@ func agentActivity(a core.Agent, it core.Iteration) string {
 		return "Idle"
 	}
 	return "Unknown"
-}
-
-// Running enables automatic launches. Only the newest iteration records current work.
-func readActivity(ctx context.Context, cl *rpckit.HTTPClient, rows []sessionRow) {
-	var wg sync.WaitGroup
-	slots := make(chan struct{}, 4)
-	for i := range rows {
-		row := &rows[i]
-		a, ok := row.settings.(core.Agent)
-		if !ok {
-			continue
-		}
-		slots <- struct{}{}
-		wg.Go(func() {
-			defer func() { <-slots }()
-			var list []core.Iteration
-			if err := cl.Call(ctx, "core.iteration.list", map[string]string{"name": a.Name}, &list); err != nil {
-				row.latest.Status = "unavailable"
-				row.status = "Unknown"
-				return
-			}
-			if len(list) > 0 {
-				row.latest = list[0]
-			}
-			row.status = agentActivity(a, row.latest)
-		})
-	}
-	wg.Wait()
 }
 
 func (m *workspace) markCompletions(rows []sessionRow) {

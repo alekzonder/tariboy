@@ -162,13 +162,13 @@ func expire(ctx context.Context, cancel context.CancelFunc, check func() bool) {
 // Classify each built-in explicitly before exposing it on the public listener.
 func sharedMethod(name string) bool {
 	switch name {
-	case "core.agent.assign", "core.agent.create", "core.agent.get",
+	case "core.agent.activity", "core.agent.assign", "core.agent.create", "core.agent.get",
 		"core.agent.list", "core.agent.remove", "core.agent.session.reset",
 		"core.agent.start", "core.agent.stop", "core.agent.update",
 		"core.harness.inspect", "core.harness.list", "core.image.build",
 		"core.image.inspect", "core.image.list", "core.iteration.cancel",
 		"core.iteration.get", "core.iteration.history", "core.iteration.list",
-		"core.iteration.logs", "core.iteration.resize", "core.iteration.screen",
+		"core.iteration.logs", "core.iteration.output", "core.iteration.resize", "core.iteration.screen",
 		"core.iteration.send", "core.iteration.send-keys", "core.iteration.start",
 		"core.iteration.status", "core.mail.list", "core.mail.read",
 		"core.mail.reply", "core.mail.send", "core.module.disable",

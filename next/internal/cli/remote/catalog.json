@@ -1,4 +1,28 @@
 {
+  "agent activity": {
+    "method": "core.agent.activity",
+    "definition": {
+      "path": "agent.activity",
+      "summary": "List agents with their latest iteration",
+      "description": "Pass the next cursor to --after until it is empty. A changed revision invalidates subsequent pages.",
+      "model": "request",
+      "watchable": true,
+      "examples": [
+        "tariboy agent activity --watch"
+      ],
+      "related": [
+        "agent.list"
+      ],
+      "fields": [
+        {
+          "key": "after",
+          "name": "after",
+          "type": "string",
+          "help": "Previous page cursor"
+        }
+      ]
+    }
+  },
   "agent assign": {
     "method": "core.agent.assign",
     "definition": {
@@ -842,6 +866,32 @@
             "shim",
             "core"
           ]
+        }
+      ]
+    }
+  },
+  "iteration output": {
+    "method": "core.iteration.output",
+    "definition": {
+      "path": "iteration.output",
+      "summary": "Read the current iteration output",
+      "description": "Watch a bounded snapshot of session events, terminal output or the journal. Use history for a completed session.",
+      "model": "request",
+      "watchable": true,
+      "examples": [
+        "tariboy iteration output ITERATION_ID"
+      ],
+      "related": [
+        "iteration.history"
+      ],
+      "fields": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "string",
+          "help": "Iteration ID from iteration list",
+          "positional": true,
+          "required": true
         }
       ]
     }
@@ -1815,6 +1865,7 @@
       "summary": "List conversations",
       "description": "Filter independent conversations by working directory.",
       "model": "request",
+      "watchable": true,
       "examples": [
         "tariboy thread list --cwd ."
       ],
