@@ -28,6 +28,7 @@ Conversation
 
 Forms
   Tab / Shift+Tab  field     Ctrl+S  submit     Esc  back
+  F7  list choices     Ctrl+N  cycle values or load suggestions
   Lists accept JSON arrays. Clear an existing list with [].
   Type true or false for switches. Use absolute paths on the server.`
 
