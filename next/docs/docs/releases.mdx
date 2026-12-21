@@ -32,6 +32,18 @@ and start with fresh [state](architecture/state-model.mdx). Remove
 old TARIBOY_* overrides from the launch environment. Never synthesize
 a VERSION marker. No data migration is provided.
 
+## Changes in 0.907.0
+
+The [interactive workspace](binaries/operator-cli.mdx#interactive-workspace)
+shows when threads and agents are working or idle. Threads waiting for
+approval display `Approve`.
+Background completions stay visible until you open the session or new
+work starts. The agent header shows automatic scheduling separately.
+
+Press F7 in a form to see choices for the current field. Permission modes
+depend on the selected harness. You can also look up models, reasoning
+effort levels, images and capabilities. Existing permissions stay unchanged.
+
 ## Changes in 0.906.0
 
 Run `tariboy tui` to open the [interactive workspace](binaries/operator-cli.mdx#interactive-workspace).
