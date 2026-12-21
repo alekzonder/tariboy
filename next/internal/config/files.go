@@ -82,7 +82,7 @@ func ReadToken(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !info.Mode().IsRegular() || info.Mode().Perm()&077 != 0 {
+	if !info.Mode().IsRegular() || info.Mode().Perm()&077 != 0 || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
 		return "", errors.New("token requires a private regular file")
 	}
 	b, err := io.ReadAll(io.LimitReader(f, 4097))

@@ -75,6 +75,7 @@ test:
 
 smoke: build
 	bash scripts/tariboy-smoke.sh "$(abspath $(BINDIR))"
+	bash scripts/secure-api-test.sh "$(abspath $(BINDIR))"
 
 full-check: check smoke
 	bash scripts/release-test.sh "$(abspath $(BINDIR))"

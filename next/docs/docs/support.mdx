@@ -30,3 +30,22 @@ Never signal a PID from a stale file. Reopen with the same base and runtime
 paths. Check `tariboy iteration list NAME` before repeating any work. A
 proxy outage can interrupt requests and a disconnected watch must reconnect
 for current state. Durable event replay is limited to retained history.
+
+## Secure recovery
+
+If the root token is lost, stop the verified daemon using its service
+manager or SIGTERM to a verified process. Run `tariboy auth root-token
+reset` with the original secure configuration while stopped. Save the
+new token, discard stale copies and update any token file. Pass
+`--save-root-token` to replace the saved copy directly.
+
+Renew an internal server certificate with `tariboy --context root server
+renew` and restart. For expired TLS material preventing startup, start
+`tariboyd --auth-recovery` in the foreground. Only the local authenticated
+maintenance API runs. Use a second shell with the same configuration.
+For an expired internal CA run `tariboy --context root ca rotate --confirm`
+first. This invalidates previously issued client certificates. Renew
+the internal server certificate or replace external files, stop recovery
+with `tariboy daemon stop` and start normally. After CA rotation distribute
+the new public trust material and reissue client certificates. Restore a
+consistent private backup for lost keys or database damage.

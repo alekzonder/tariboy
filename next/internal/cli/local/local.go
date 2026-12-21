@@ -13,6 +13,7 @@ import (
 	"github.com/alekzonder/tariboy/next/internal/cli/output"
 	"github.com/alekzonder/tariboy/next/internal/config"
 	"github.com/alekzonder/tariboy/next/internal/install"
+	"github.com/alekzonder/tariboy/next/libs/authkit"
 )
 
 func Run(ctx context.Context, c config.Config, configArgs, args []string, machine bool, out io.Writer) error {
@@ -60,7 +61,19 @@ func Run(ctx context.Context, c config.Config, configArgs, args []string, machin
 }
 
 func credentials(c config.Config) error {
-	if c.Listen != "" {
+	if c.Mode == "secure" {
+		store, err := authkit.Open(c.BaseDir, c.Auth)
+		if err != nil {
+			return errors.New("check secure authentication storage and initialization")
+		}
+		defer store.Close()
+		if !c.AuthRecovery {
+			if _, err = store.TLS(); err != nil {
+				return errors.New("check server certificate, private key and client CA or use --auth-recovery")
+			}
+		}
+	}
+	if c.Listen != "" && c.Mode == "" {
 		if _, err := config.ReadToken(c.TokenFile); err != nil {
 			return fmt.Errorf("TCP token: %w", err)
 		}

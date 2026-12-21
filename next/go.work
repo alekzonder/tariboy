@@ -5,6 +5,7 @@ use (
 	./core
 	./examples/modules/echo
 	./libs/aiproxy
+	./libs/authkit
 	./libs/commandkit
 	./libs/diagnostickit
 	./libs/harnesskit

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +15,8 @@ import (
 
 	"github.com/alekzonder/tariboy/next/core"
 	"github.com/alekzonder/tariboy/next/internal/config"
+	"github.com/alekzonder/tariboy/next/internal/daemon/transport"
+	"github.com/alekzonder/tariboy/next/libs/authkit"
 	"github.com/alekzonder/tariboy/next/libs/diagnostickit"
 	"github.com/alekzonder/tariboy/next/libs/operationkit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
@@ -174,7 +177,7 @@ func TestOperationRPC(t *testing.T) {
 	if err := os.WriteFile(token, []byte("token"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	s, err := d.endpoint(token, cancel)
+	s, err := d.endpoint(transport.Access{Kind: transport.Legacy, TokenFile: token}, cancel)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,6 +281,83 @@ func TestProxyGate(t *testing.T) {
 			if (err == nil) != (name == "codex" || name == "opencode") {
 				t.Fatal(name, mode, err)
 			}
+		}
+	}
+}
+
+func TestRecovery(t *testing.T) {
+	c := isolated(t)
+	c.Mode, c.AuthRecovery = "secure", true
+	c.Auth.ServerNames = "127.0.0.1"
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.AdminListen = l.Addr().String()
+	l.Close()
+	c.ShimBin = "/missing"
+	lock, err := config.LockBase(c.BaseDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, err := authkit.Init(c.BaseDir, c.Auth)
+	lock.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- Run(ctx, c) }()
+	for {
+		if _, err := os.Stat(c.PIDFile()); err == nil {
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("recovery failed: %v", err)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	client, err := config.AdminClient(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.CloseIdleConnections()
+	rpc := rpckit.HTTPClient{Client: client, URL: "http://" + c.AdminListen + "/rpc", Header: http.Header{"Authorization": {"Bearer " + secret}}}
+	var status struct{ Instance string }
+	if err := rpc.Call(ctx, "daemon.status", nil, &status); err != nil || status.Instance == "" {
+		t.Fatal(status, err)
+	}
+	for _, method := range []string{"daemon.discover", "core.agent.list", "daemon.watch"} {
+		if err := rpc.Call(ctx, method, nil, nil); err == nil {
+			t.Fatal(method)
+		}
+	}
+	for action, want := range map[string]int{"ca.show": 200, "server.renew": 200, "user.list": 403} {
+		q, err := http.NewRequestWithContext(ctx, "POST", "http://"+c.AdminListen+"/auth", strings.NewReader(`{"action":"`+action+`"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		q.Header = rpc.Header
+		res, err := client.Do(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != want {
+			t.Fatal(action, res.StatusCode)
+		}
+	}
+	if err := rpc.Call(ctx, "daemon.shutdown", map[string]string{"instance": status.Instance}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{c.Socket(), c.BaseDir + "/core.db"} {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Fatal(p, err)
 		}
 	}
 }

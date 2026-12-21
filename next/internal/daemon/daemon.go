@@ -37,6 +37,26 @@ func Run(parent context.Context, c config.Config) (result error) {
 	if err := config.PrivateDir(c.RuntimeDir); err != nil {
 		return err
 	}
+	id := api.Identity{PID: os.Getpid(), Instance: rand.Text(), Version: version.Version}
+	if c.AuthRecovery {
+		if c.Mode != "secure" {
+			return errors.New("recovery requires secure mode")
+		}
+		lock, err := config.LockBase(c.BaseDir)
+		if err != nil {
+			return err
+		}
+		defer lock.Close()
+		if err := config.PrivateDir(filepath.Dir(c.Log())); err != nil {
+			return err
+		}
+		log, err := logkit.Open(c.Log(), logOptions)
+		if err != nil {
+			return err
+		}
+		defer log.Close()
+		return instance{logger: log.Logger, identity: id}.serve(parent, c)
+	}
 	shim, err := config.Helper(c.ShimBin, "tariboy-shim")
 	if err != nil {
 		return err
@@ -92,6 +112,9 @@ func Run(parent context.Context, c config.Config) (result error) {
 		}
 		result = errors.Join(result, r.Close())
 	}()
+	if err := c.CheckBase(); err != nil {
+		return err
+	}
 	if err := config.PrivateDir(filepath.Dir(c.Log())); err != nil {
 		return err
 	}
@@ -106,7 +129,7 @@ func Run(parent context.Context, c config.Config) (result error) {
 			return err
 		}
 	}
-	d := instance{runtime: r, proxy: proxy, logger: log.Logger, identity: api.Identity{PID: os.Getpid(), Instance: rand.Text(), Version: version.Version}}
+	d := instance{runtime: r, proxy: proxy, logger: log.Logger, identity: id}
 	return d.serve(parent, c)
 }
 

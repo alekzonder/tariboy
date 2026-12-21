@@ -232,6 +232,210 @@ Examples:
 See also: tariboy agent assign
 ~~~
 
+## auth init
+
+~~~text
+Initialize secure access with the daemon stopped
+Initialize secure access with the daemon stopped.
+Usage: tariboy auth init [options]
+
+Options:
+      --save-root-token  Save privately instead of printing (bool)
+  -h, --help             Show help
+  -v, --verbose          Show detailed progress
+      --debug            Show diagnostic messages
+      --json             Output JSON
+
+Examples:
+  tariboy auth init --save-root-token
+~~~
+
+## auth root-token reset
+
+~~~text
+Replace the root token with the daemon stopped
+Replace the root token with the daemon stopped.
+Usage: tariboy auth root-token reset [options]
+
+Options:
+      --save-root-token  Save privately instead of printing (bool)
+  -h, --help             Show help
+  -v, --verbose          Show detailed progress
+      --debug            Show diagnostic messages
+      --json             Output JSON
+
+Examples:
+  tariboy auth root-token reset --save-root-token
+~~~
+
+## ca rotate
+
+~~~text
+Replace the built-in CA and invalidate old chains
+Replace the built-in CA and invalidate old chains.
+Usage: tariboy ca rotate --confirm [options]
+
+Required options:
+      --confirm  Confirm CA replacement (bool)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy ca rotate --confirm
+~~~
+
+## ca show
+
+~~~text
+Print the public CA certificate
+Print the public CA certificate.
+Usage: tariboy ca show [options]
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy ca show
+~~~
+
+## cert csr
+
+~~~text
+Generate a local private key and signing request
+Generate a local private key and signing request.
+Usage: tariboy cert csr --out <out> [options]
+
+Required options:
+      --out <out>  New private output directory (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy cert csr --out laptop
+~~~
+
+## cert import
+
+~~~text
+Register a client certificate
+Register a client certificate.
+Usage: tariboy cert import <user> --name <name> --cert <cert> [options]
+
+Arguments:
+  <user> or --user  Login name (string)
+
+Required options:
+      --name <name>  Credential name (string)
+      --cert <cert>  PEM certificate chain (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy cert import alice --name laptop --cert client.pem
+~~~
+
+## cert issue
+
+~~~text
+Issue a client key and certificate
+Issue a client key and certificate.
+Usage: tariboy cert issue <user> --name <name> --out <out> [options]
+
+Arguments:
+  <user> or --user  Login name (string)
+
+Required options:
+      --name <name>  Credential name (string)
+      --out <out>    New private output directory (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy cert issue alice --name laptop --out alice
+~~~
+
+## cert list
+
+~~~text
+List cert records
+List cert records.
+Usage: tariboy cert list [options]
+
+Options:
+      --user <user>  User to manage as root (string)
+  -h, --help         Show help
+  -v, --verbose      Show detailed progress
+      --debug        Show diagnostic messages
+      --json         Output JSON
+
+Examples:
+  tariboy cert list
+~~~
+
+## cert revoke
+
+~~~text
+Revoke a cert
+Revoke a cert.
+Usage: tariboy cert revoke <id> [options]
+
+Arguments:
+  <id> or --id  Credential ID (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy cert revoke ID
+~~~
+
+## cert sign
+
+~~~text
+Sign a client request
+Sign a client request.
+Usage: tariboy cert sign <user> --name <name> --csr <csr> --out <out> [options]
+
+Arguments:
+  <user> or --user  Login name (string)
+
+Required options:
+      --name <name>  Credential name (string)
+      --csr <csr>    PEM signing request (string)
+      --out <out>    New private output directory (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy cert sign alice --name laptop --csr client.csr --out signed
+~~~
+
 ## completion bash
 
 ~~~text
@@ -281,6 +485,133 @@ Options:
 
 Examples:
   tariboy config validate
+~~~
+
+## context add
+
+~~~text
+Copy client credentials to a new profile
+Copy client credentials to a new profile.
+Usage: tariboy context add <name> --url <url> --client-cert <client-cert> --client-key <client-key> [options]
+
+Arguments:
+  <name> or --name  Context name (string)
+
+Required options:
+      --url <url>                  HTTPS server origin (string)
+      --client-cert <client-cert>  Client PEM chain (string)
+      --client-key <client-key>    Private client PEM key (string)
+
+Options:
+      --ca-cert <ca-cert>  Server CA PEM instead of system roots (string)
+  -h, --help               Show help
+  -v, --verbose            Show detailed progress
+      --debug              Show diagnostic messages
+      --json               Output JSON
+
+Examples:
+  tariboy context add team --url https://example.com --client-cert client.pem --client-key client.key
+~~~
+
+## context delete
+
+~~~text
+Delete local copies only, log out first
+Delete local copies only, log out first.
+Usage: tariboy context delete <name> [options]
+
+Arguments:
+  <name> or --name  Context name (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy context delete team
+~~~
+
+## context list
+
+~~~text
+List available contexts
+List available contexts.
+Usage: tariboy context list [options]
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy context list
+~~~
+
+## context replace
+
+~~~text
+Replace the client certificate for the same server and user
+Replace the client certificate for the same server and user.
+Usage: tariboy context replace <name> --client-cert <client-cert> --client-key <client-key> [options]
+
+Arguments:
+  <name> or --name  Context name (string)
+
+Required options:
+      --client-cert <client-cert>  Client PEM chain (string)
+      --client-key <client-key>    Private client PEM key (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy context replace team --client-cert client.pem --client-key client.key
+~~~
+
+## context show
+
+~~~text
+Show context and server
+Show context and server.
+Usage: tariboy context show [<name>] [options]
+
+Arguments:
+  <name> or --name  Context name (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy context show
+~~~
+
+## context use
+
+~~~text
+Select the default context
+Select the default context.
+Usage: tariboy context use <name> [options]
+
+Arguments:
+  <name> or --name  Context name (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy context use team
 ~~~
 
 ## daemon logs
@@ -819,6 +1150,43 @@ Examples:
 See also: tariboy iteration get
 ~~~
 
+## login
+
+~~~text
+Start a session with a hidden password or one line on stdin
+Start a session with a hidden password or one line on stdin.
+Usage: tariboy login [<user>] [options]
+
+Arguments:
+  <user> or --user  Login name (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy login alice
+~~~
+
+## logout
+
+~~~text
+Revoke and forget the current session
+Revoke and forget the current session.
+Usage: tariboy logout [options]
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy logout
+~~~
+
 ## mail list
 
 ~~~text
@@ -1246,6 +1614,23 @@ Examples:
 See also: tariboy operation follow
 ~~~
 
+## password change
+
+~~~text
+Enter current and new passwords on separate lines
+Enter current and new passwords on separate lines.
+Usage: tariboy password change [options]
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy password change
+~~~
+
 ## paths
 
 ~~~text
@@ -1358,6 +1743,61 @@ Options:
 
 Examples:
   tariboy rpc watch core.agent.list '{}'
+~~~
+
+## server renew
+
+~~~text
+Issue a new built-in server certificate
+Issue a new built-in server certificate.
+Usage: tariboy server renew [options]
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy server renew
+~~~
+
+## session list
+
+~~~text
+List session records
+List session records.
+Usage: tariboy session list [options]
+
+Options:
+      --user <user>  User to manage as root (string)
+  -h, --help         Show help
+  -v, --verbose      Show detailed progress
+      --debug        Show diagnostic messages
+      --json         Output JSON
+
+Examples:
+  tariboy session list
+~~~
+
+## session revoke
+
+~~~text
+Revoke a session
+Revoke a session.
+Usage: tariboy session revoke <id> [options]
+
+Arguments:
+  <id> or --id  Credential ID (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy session revoke ID
 ~~~
 
 ## thread attach
@@ -1635,6 +2075,66 @@ Examples:
   tariboy thread watch ID
 ~~~
 
+## token create
+
+~~~text
+Issue an API token once
+Issue an API token once.
+Usage: tariboy token create --name <name> [options]
+
+Required options:
+      --name <name>  Credential name (string)
+
+Options:
+      --user <user>  User to manage as root (string)
+      --ttl <ttl>    Duration or never (default 90 days) (string)
+  -h, --help         Show help
+  -v, --verbose      Show detailed progress
+      --debug        Show diagnostic messages
+      --json         Output JSON
+
+Examples:
+  tariboy token create --name automation
+~~~
+
+## token list
+
+~~~text
+List token records
+List token records.
+Usage: tariboy token list [options]
+
+Options:
+      --user <user>  User to manage as root (string)
+  -h, --help         Show help
+  -v, --verbose      Show detailed progress
+      --debug        Show diagnostic messages
+      --json         Output JSON
+
+Examples:
+  tariboy token list
+~~~
+
+## token revoke
+
+~~~text
+Revoke a token
+Revoke a token.
+Usage: tariboy token revoke <id> [options]
+
+Arguments:
+  <id> or --id  Credential ID (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy token revoke ID
+~~~
+
 ## transcript
 
 ~~~text
@@ -1681,6 +2181,83 @@ Examples:
   tariboy update latest --cleanup
 
 See also: tariboy rollback
+~~~
+
+## user create
+
+~~~text
+Create a user with a hidden password or one line on stdin
+Create a user with a hidden password or one line on stdin.
+Usage: tariboy user create <user> [options]
+
+Arguments:
+  <user> or --user  Login name (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy user create alice
+~~~
+
+## user delete
+
+~~~text
+Delete a user and revoke access
+Delete a user and revoke access.
+Usage: tariboy user delete <user> [options]
+
+Arguments:
+  <user> or --user  Login name (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy user delete alice
+~~~
+
+## user list
+
+~~~text
+List users
+List users.
+Usage: tariboy user list [options]
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy user list
+~~~
+
+## user reset-password
+
+~~~text
+Read a new password and revoke sessions
+Read a new password and revoke sessions.
+Usage: tariboy user reset-password <user> [options]
+
+Arguments:
+  <user> or --user  Login name (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy user reset-password alice
 ~~~
 
 ## version

@@ -305,3 +305,20 @@ func checkAgentUpdate(t *testing.T, call func(string, any, any)) {
 		t.Fatal(b)
 	}
 }
+
+func TestProviderActivity(t *testing.T) {
+	p := &providers{live: true}
+	r := &core.Runtime{Modules: p}
+	calls := 0
+	ctx := WithActivity(t.Context(), func(touch bool) bool { calls++; return touch })
+	if providerActivity(ctx, r, "sample.messages.missing") == nil || calls != 0 {
+		t.Fatal("unknown method renewed session")
+	}
+	if err := providerActivity(ctx, r, "sample.messages.ping"); err != nil || calls != 1 {
+		t.Fatal("valid method", err, calls)
+	}
+	p.live = false
+	if providerActivity(ctx, r, "sample.messages.ping") == nil || calls != 1 {
+		t.Fatal("stopped provider renewed session")
+	}
+}

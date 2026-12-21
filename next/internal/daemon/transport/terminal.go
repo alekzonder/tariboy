@@ -24,7 +24,7 @@ type size struct {
 
 func (d size) valid() bool { return d.Cols > 0 && d.Rows > 0 && d.Cols <= 65535 && d.Rows <= 65535 }
 
-func (s *Server) stream(w http.ResponseWriter, q *http.Request, check func() bool) {
+func (s *Server) stream(w http.ResponseWriter, q *http.Request, check func(bool) bool) {
 	args := q.URL.Query()
 	id := args.Get("id")
 	cols, _ := strconv.Atoi(args.Get("cols"))
@@ -41,7 +41,7 @@ func (s *Server) stream(w http.ResponseWriter, q *http.Request, check func() boo
 	ws.SetReadLimit(64 << 10)
 	ctx, cancel := context.WithCancel(q.Context())
 	defer cancel()
-	if !check() {
+	if !check(false) {
 		return
 	}
 	conn, err := s.terminal.Attach(ctx, id, cols, rows)
@@ -57,7 +57,7 @@ func (s *Server) stream(w http.ResponseWriter, q *http.Request, check func() boo
 		buf := make([]byte, 32<<10)
 		for {
 			n, err := conn.Read(buf)
-			if !check() {
+			if !check(false) {
 				return
 			}
 			if n > 0 {
@@ -78,7 +78,7 @@ func (s *Server) stream(w http.ResponseWriter, q *http.Request, check func() boo
 	}()
 	for {
 		typ, msg, err := ws.Read(ctx)
-		if err != nil || !check() {
+		if err != nil || !check(true) {
 			return
 		}
 		if typ == websocket.MessageText {

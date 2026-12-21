@@ -47,14 +47,14 @@ func invalid(msg string) error { return &rpckit.Error{Code: -32602, Message: msg
 
 func operations(a *API, r *core.Runtime, m *op.Manager) error {
 	return errors.Join(
-		rpckit.Register(a.Registry, "daemon.operation.preview", func(ctx context.Context, p preview) (approval, error) {
+		RegisterOperator(a.Registry, "daemon.operation.preview", nil, func(ctx context.Context, p preview) (approval, error) {
 			if !filepath.IsAbs(p.Path) {
 				return approval{}, absolutePath()
 			}
 			manifest, digest, err := r.Modules.PreviewDigest(ctx, p.Path)
 			return approval{manifest.Permissions, digest}, a.publicError(ctx, "daemon.operation.preview", err)
 		}),
-		rpckit.Register(a.Registry, "daemon.operation.start", func(ctx context.Context, p startOperation) (operationID, error) {
+		RegisterOperator(a.Registry, "daemon.operation.start", nil, func(ctx context.Context, p startOperation) (operationID, error) {
 			if m == nil {
 				return operationID{}, &rpckit.Error{Code: -32000, Message: "Operation manager unavailable"}
 			}

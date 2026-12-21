@@ -141,3 +141,20 @@ with the harness. The optional proxy has separate audit storage.
 Set `thread_idle_timeout: 15m` in YAML, `--thread-idle-timeout` or
 `TARIBOY_THREAD_IDLE_TIMEOUT` for newly launched shims. Zero selects the
 15 minute default. A detached shim enforces its original timeout.
+
+## Authentication storage
+
+The [secure configuration](../security-controls.mdx#secure-setup) uses
+`auth/auth.db` in the base for users, password hashes, certificate
+registrations, sessions and token hashes. Keep it together with its private
+CA and server keys in backups. Never copy the auth directory to a client.
+The shared storage format stays unchanged. Once initialized, this daemon
+requires secure mode for that base. Do not start an older binary manually.
+Managed updates and rollback verify authentication schema support.
+
+Use `--access-mode` or `TARIBOY_ACCESS_MODE` for YAML `mode`.
+Set `auth.ca_life`, `auth.server_life` and `auth.client_life` as Go
+durations to override 3650, 365 and 365 days respectively. Leaf validity
+is limited by the signing CA. Sessions expire at the earlier of the idle
+and absolute deadlines. Incoming user activity extends the idle deadline.
+Background pushes do not keep a session alive.

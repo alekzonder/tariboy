@@ -17,22 +17,28 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/alekzonder/tariboy/next/libs/authkit"
 	"gopkg.in/yaml.v3"
 )
 
 type Config struct {
-	ThreadIdleTimeout time.Duration `yaml:"thread_idle_timeout" json:"thread_idle_timeout,omitzero"`
-	Operations        Operations    `yaml:"operations" json:"operations,omitzero"`
-	Logging           Logging       `yaml:"logging" json:"logging,omitzero"`
-	File              string        `yaml:"-" json:"file"`
-	BaseDir           string        `yaml:"base_dir" json:"base_dir"`
-	RuntimeRoot       string        `yaml:"runtime_dir" json:"runtime_dir"`
-	RuntimeDir        string        `yaml:"-" json:"runtime_path"`
-	ShimBin           string        `yaml:"shim_bin" json:"shim_bin"`
-	MailBin           string        `yaml:"mail_bin" json:"mail_bin"`
-	Listen            string        `yaml:"listen" json:"listen"`
-	TokenFile         string        `yaml:"token_file" json:"token_file"`
-	Proxy             Proxy         `yaml:"proxy" json:"proxy"`
+	Context           string          `yaml:"-" json:"-"`
+	Mode              string          `yaml:"mode" json:"mode,omitempty"`
+	AdminListen       string          `yaml:"admin_listen" json:"admin_listen,omitempty"`
+	AuthRecovery      bool            `yaml:"-" json:"auth_recovery,omitempty"`
+	Auth              authkit.Options `yaml:"auth" json:"auth,omitzero"`
+	ThreadIdleTimeout time.Duration   `yaml:"thread_idle_timeout" json:"thread_idle_timeout,omitzero"`
+	Operations        Operations      `yaml:"operations" json:"operations,omitzero"`
+	Logging           Logging         `yaml:"logging" json:"logging,omitzero"`
+	File              string          `yaml:"-" json:"file"`
+	BaseDir           string          `yaml:"base_dir" json:"base_dir"`
+	RuntimeRoot       string          `yaml:"runtime_dir" json:"runtime_dir"`
+	RuntimeDir        string          `yaml:"-" json:"runtime_path"`
+	ShimBin           string          `yaml:"shim_bin" json:"shim_bin"`
+	MailBin           string          `yaml:"mail_bin" json:"mail_bin"`
+	Listen            string          `yaml:"listen" json:"listen"`
+	TokenFile         string          `yaml:"token_file" json:"token_file"`
+	Proxy             Proxy           `yaml:"proxy" json:"proxy"`
 }
 
 type Proxy struct {
@@ -96,7 +102,8 @@ func flags(c *Config) *flag.FlagSet {
 	f.DurationVar(&c.ThreadIdleTimeout, "thread-idle-timeout", c.ThreadIdleTimeout, "unload idle resumable threads (default 15m)")
 	f.StringVar(&c.ShimBin, "shim-bin", c.ShimBin, "shim executable")
 	f.StringVar(&c.MailBin, "mail-bin", c.MailBin, "mail executable")
-	f.StringVar(&c.Listen, "listen", c.Listen, "optional loopback TCP address")
+	authFlags(f, c)
+	f.StringVar(&c.Listen, "listen", c.Listen, "operator TCP address")
 	f.StringVar(&c.TokenFile, "token-file", c.TokenFile, "TCP bearer token file")
 	p := &c.Proxy
 	f.BoolVar(&p.Enabled, "proxy", p.Enabled, "enable AI proxy")
@@ -205,16 +212,14 @@ func (c *Config) resolve() error {
 	if len(c.RuntimeDir) > 74 {
 		return errors.New("runtime path too long for Unix sockets, choose a shorter --runtime-dir")
 	}
-	for _, addr := range []string{c.Listen, c.Proxy.Listen} {
-		if addr != "" {
-			a, err := netip.ParseAddrPort(addr)
-			if err != nil || !a.Addr().IsLoopback() {
-				return errors.New("listen address must be a loopback IP and port")
-			}
+	if c.Proxy.Listen != "" {
+		a, err := netip.ParseAddrPort(c.Proxy.Listen)
+		if err != nil || !a.Addr().IsLoopback() {
+			return errors.New("proxy listen address must be a loopback IP and port")
 		}
 	}
-	if c.Listen != "" && c.TokenFile == "" {
-		return errors.New("TCP requires --token-file")
+	if err := c.access(); err != nil {
+		return err
 	}
 	if err := c.Proxy.validate(); err != nil {
 		return err

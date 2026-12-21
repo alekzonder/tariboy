@@ -142,11 +142,19 @@ func (e envelope) render(machine bool, code int, err error) error {
 	return &failure{err, code, strings.TrimSpace(out.String())}
 }
 
-func (o options) loadConfig() (config.Config, error) {
+func (o options) loadConfig(local bool) (config.Config, error) {
+	name, err := remote.Target(o.target, local)
+	if err != nil {
+		return config.Config{}, err
+	}
+	if name != "" && name != "root" && name != "local" {
+		return config.Config{Context: name}, nil
+	}
 	c, err := config.Load(o.config)
 	if err != nil {
 		return c, dk.New("config_invalid", "Unable to load configuration").WithHint("Check --config, file permissions and YAML settings.").WithCause(err)
 	}
+	c.Context = name
 	return c, nil
 }
 
@@ -154,6 +162,10 @@ func fallback(err error) *dk.Diagnostic {
 	// Only fixed messages may cross the CLI boundary. Paths and provider text stay private.
 	msg := err.Error()
 	switch msg {
+	case "invalid root token", "set TARIBOY_ROOT_TOKEN_FILE to a private root token file", "root token required", "local daemon proof failed",
+		"running daemon settings differ, check recovery mode and stop it explicitly", "check secure authentication storage and initialization",
+		"check server certificate, private key and client CA or use --auth-recovery", "release does not support secure authentication schema 1":
+		return dk.New("secure_access_failed", msg).WithHint("Check secure mode, local root credentials and daemon configuration.")
 	case "release installation requires Linux", "no installation, run install.sh first", "already installed, use tariboy update",
 		"no previous release", "use tariboy rollback to downgrade", "restore the original daemon configuration before retrying",
 		"stop the unexpected daemon manually", "daemon configuration differs, use its original launch settings or stop it explicitly", "launch settings changed during update":

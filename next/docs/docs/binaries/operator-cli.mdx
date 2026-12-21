@@ -41,3 +41,48 @@ stay intact. Pipes and files preserve the full values in the selected columns.
 Use `--json` explicitly in scripts that parse results, including pipelines.
 For example, `tariboy --json agent list | jq '.[].name'` returns agent names.
 JSON keeps the original result fields and uses JSON Lines for watches.
+
+## Secure contexts
+
+First configure [secure access](../security-controls.mdx#secure-setup).
+Copy each client's public CA, client certificate chain and private key
+through a trusted channel. If the server has a publicly trusted certificate,
+omit `--ca-cert`. The client checks the server name and chain.
+
+```bash
+tariboy context add team --url https://agents.example.com:8443 \
+  --ca-cert ca.pem --client-cert client.pem --client-key client.key
+tariboy context use team
+tariboy login alice
+tariboy agent list
+tariboy --context team token create --name ci --ttl 720h
+TARIBOY_CONTEXT=team tariboy cert list
+tariboy session list
+tariboy logout
+```
+
+Choose the target with `--context`, then `TARIBOY_CONTEXT`, then the
+saved selection. The fallback is `local`. Flags and environment never
+change the saved selection. Use `context list` and `context show` to
+inspect profiles. The built-in `root` uses only the local secure admin
+address. Local daemon control and updates use the local configuration
+and require the root token in secure mode. Clear explicit remote targets
+before running them.
+
+The CLI copies credentials to private files under
+`tariboy-next-contexts` in the OS user configuration directory. Keep
+that directory private. Use `context replace team --client-cert new.pem
+--client-key new.key` for another certificate of the same user on the
+same server. Log out before `context delete team`. Deletion removes
+local copies only. If logout cannot reach the server, revoke the session
+separately. Use `session revoke ID` and `token revoke ID` for revocation.
+Change your password with `password change` and log in again.
+
+For automation supply `TARIBOY_TOKEN` from a secret store in the selected
+user context. To avoid a saved profile, also set `TARIBOY_URL`,
+`TARIBOY_CLIENT_CERT`, `TARIBOY_CLIENT_KEY` and, for private server trust,
+`TARIBOY_CA_CERT`. Use an HTTPS origin without a path. Clear explicit
+context selectors and `TARIBOY_RPC_URL` first. Use a short-lived token
+where possible. The default lifetime is 90 days. Choose `--ttl never`
+only if manual revocation is appropriate. Record the token at creation,
+as it cannot be displayed again.

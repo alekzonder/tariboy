@@ -59,13 +59,16 @@ func NewWithLogger(r *core.Runtime, identity Identity, proxy *aiproxy.Proxy, log
 			if strings.Count(name, ".") != 2 || strings.HasPrefix(name, "core.") || strings.HasPrefix(name, "daemon.") {
 				return nil, &rpckit.Error{Code: -32601, Message: "method not found"}
 			}
+			if err := providerActivity(ctx, r, name); err != nil {
+				return nil, err
+			}
 			return r.Services.Call(ctx, name, in)
 		})
 	}
 	err := errors.Join(
 		threads(a, r, proxy != nil), agents(a, r), iterations(a, r), images(a, r), mail(a, r), modules(a, r), operations(a, r, manager),
-		rpckit.Register(a.Registry, "daemon.status", func(context.Context, struct{}) (Identity, error) { return identity, nil }),
-		rpckit.Register(a.Registry, "daemon.discover", func(ctx context.Context, _ struct{}) (Catalog, error) { return a.discover(ctx, r) }),
+		RegisterOperator(a.Registry, "daemon.status", nil, func(context.Context, struct{}) (Identity, error) { return identity, nil }),
+		RegisterOperator(a.Registry, "daemon.discover", nil, func(ctx context.Context, _ struct{}) (Catalog, error) { return a.discover(ctx, r) }),
 		proxyCommands(a, proxy),
 	)
 	if err != nil {
@@ -97,7 +100,7 @@ func bind[P, R any](a *API, method, summary, args, watch string, fn func(context
 		}
 		return nil
 	}
-	return rpckit.RegisterValidated(a.Registry, method, validate, func(ctx context.Context, p P) (R, error) {
+	return RegisterOperator(a.Registry, method, validate, func(ctx context.Context, p P) (R, error) {
 		result, err := fn(ctx, p)
 		return result, a.publicError(ctx, method, err)
 	})

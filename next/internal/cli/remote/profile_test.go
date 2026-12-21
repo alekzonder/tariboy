@@ -1,0 +1,124 @@
+package remote
+
+import (
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/alekzonder/tariboy/next/internal/config"
+	"github.com/alekzonder/tariboy/next/libs/authkit"
+)
+
+func TestSessionIsolation(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+	t.Setenv("TARIBOY_TOKEN", "")
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/login":
+			if r.Header.Get("Authorization") != "" {
+				t.Error("credential sent during login")
+			}
+			fmt.Fprint(w, `{"token":"PRIVATE"}`)
+		case "/auth":
+			if r.Header.Get("Authorization") != "Bearer PRIVATE" {
+				t.Error("missing session")
+			}
+			http.Redirect(w, r, "/leak", http.StatusTemporaryRedirect)
+		default:
+			t.Error("followed redirect")
+		}
+	}))
+	defer server.Close()
+	private, err := x509.MarshalPKCS8PrivateKey(server.TLS.Certificates[0].PrivateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, key := filepath.Join(home, "cert"), filepath.Join(home, "key")
+	if err = os.WriteFile(cert, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(key, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	command := func(action, name string) any {
+		t.Helper()
+		value, err := ContextCommand("context."+action, "", map[string]any{"name": name, "url": server.URL, "client_cert": cert, "client_key": key, "ca_cert": cert})
+		if err != nil {
+			t.Fatal(action, err)
+		}
+		return value
+	}
+	command("add", "a")
+	command("add", "b")
+	command("use", "a")
+	c := config.Config{Context: "a"}
+	data, err := Auth(t.Context(), c, authkit.Request{Action: "login"})
+	if err != nil || strings.Contains(string(data), "PRIVATE") {
+		t.Fatal("login", err)
+	}
+	command("replace", "a")
+	for _, action := range []string{"list", "show"} {
+		b, _ := json.Marshal(command(action, "a"))
+		if strings.Contains(string(b), "PRIVATE") || strings.Contains(string(b), "Key") {
+			t.Fatal("leaked credential")
+		}
+	}
+	if _, err = Client(config.Config{Context: "b"}); err == nil {
+		t.Fatal("other context inherited session")
+	}
+	t.Setenv("TARIBOY_URL", server.URL)
+	t.Setenv("TARIBOY_CLIENT_CERT", cert)
+	t.Setenv("TARIBOY_CLIENT_KEY", key)
+	name, err := Target("", false)
+	if err != nil || name == "a" {
+		t.Fatal("inherited default target", err)
+	}
+	if _, err = Client(config.Config{Context: name}); err == nil {
+		t.Fatal("direct target inherited session")
+	}
+	if _, err = Target("b", false); err == nil {
+		t.Fatal("mixed direct and named targets")
+	}
+	if _, err = Auth(t.Context(), c, authkit.Request{Action: "logout"}); err == nil || !strings.Contains(err.Error(), "unconfirmed") {
+		t.Fatal("unconfirmed logout", err)
+	}
+	if _, err = Client(c); err == nil {
+		t.Fatal("session retained after logout")
+	}
+	dir, err := profileDir(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Chmod(filepath.Join(dir, "a", "profile.json"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = load("a"); err == nil {
+		t.Fatal("unsafe profile accepted")
+	}
+	command("delete", "a")
+	if active, err := selected(); err != nil || active != "local" {
+		t.Fatal(active, err)
+	}
+	if err = os.Symlink(filepath.Join(dir, "b"), filepath.Join(dir, "a")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = load("a"); err == nil {
+		t.Fatal("symlink accepted")
+	}
+}
+
+func TestPartialTarget(t *testing.T) {
+	t.Setenv("TARIBOY_CLIENT_KEY", "private.key")
+	if _, err := Target("production", false); err == nil {
+		t.Fatal("mixed direct credentials and profile")
+	}
+}

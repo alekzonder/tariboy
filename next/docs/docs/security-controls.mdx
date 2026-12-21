@@ -6,7 +6,7 @@ sidebar:
   icon: shield
 ---
 
-The `0.904.0` source distribution assumes a trusted local user. Harnesses,
+The `0.904.0` source distribution assumes trusted operators. Harnesses,
 skills and modules run with host privileges. Review code and requested
 permissions before enabling it. An RPC grant cannot isolate filesystem or
 network access. Limit the environment inherited by child processes.
@@ -28,3 +28,80 @@ Use separate private files for [proxy credentials](architecture/ai-proxy.mdx).
 Treat lease URLs as secrets. Budget accounting can understate actual spend.
 Stop agents explicitly to prevent further work. A daemon shutdown leaves
 active shims running. See [module access](architecture/modules.mdx).
+
+## Local HTTP
+
+Explicit `mode: local` adds anonymous HTTP and WebSocket on an explicit
+`listen: 127.0.0.1:PORT` alongside the private Unix socket. Every local
+process and any tunnel to that port can control agents. Never forward it
+to untrusted clients. With no mode configured the original Unix and
+optional loopback token settings above still apply.
+
+## Secure setup
+
+Give access only to operators who can be trusted to execute code as
+the daemon account. All users can manage all agents, interact with
+terminals, install modules and remove history. Agents and modules can
+potentially access the daemon account's files including authentication
+state. Unix permissions do not isolate processes using the same account.
+
+Back up the base and stop the daemon before enabling secure mode. Keep
+the configuration outside a fresh base. Set `TARIBOY_CONFIG` to its
+absolute path for both the daemon and local CLI. Replace the example
+hostname with the DNS name or IP clients use and limit network access
+to the public port to intended clients.
+
+```yaml
+mode: secure
+listen: 0.0.0.0:8443
+admin_listen: 127.0.0.1:8444
+auth:
+  server_names: agents.example.com,127.0.0.1
+  idle: 168h
+  absolute: 720h
+```
+
+Public HTTPS and WSS require a registered client certificate even for
+login. A password starts a session. RPC, watch and terminal then require
+a session or API token belonging to the same user as the certificate.
+The local HTTP admin port accepts only the indefinite root token for
+operations. It gives complete control. Never forward this port. There
+is no operator Unix socket in secure mode.
+
+```bash
+tariboy auth init
+tariboy daemon start
+tariboy --context root user create alice
+tariboy --context root cert issue alice --name laptop --out alice-laptop
+tariboy --context root cert list --user alice
+```
+
+Store the root token securely when printed. Enter it when prompted or
+set `TARIBOY_ROOT_TOKEN_FILE` to a private 0600 file. Alternatively,
+`auth init --save-root-token` stores a copy at `auth/root.token` in
+the base instead of printing it. Enter passwords at the prompt or feed
+a single line on stdin. Transfer the issued client directory securely
+and remove unnecessary copies. Never share the daemon's private CA file.
+Export the public certificate with `tariboy --context root ca show`.
+
+For client-side key generation, run `tariboy cert csr --out laptop`
+on the client. Transfer only client.csr to the operator. Run
+`tariboy --context root cert sign alice --name desktop --csr client.csr
+--out signed` and return the signed certificate and public CA to the
+client. Use the original private key to create a
+[context](binaries/operator-cli.mdx#secure-contexts).
+
+For an existing server certificate configure absolute `auth.server_cert`
+and `auth.server_key` PEM paths instead of server_names. Trust the CA
+that issued that server certificate on clients. For existing client
+certificates configure `auth.client_ca` and register each leaf separately
+with `tariboy --context root cert import alice --name workstation --cert
+chain.pem`. Supply the full client chain when connecting.
+
+Issue replacements manually under fresh names. A device name is a
+label, so anyone who copies the key can use it. Run `cert revoke ID`
+to disconnect that certificate. Other certificates of that user can
+still use their tokens and sessions. Password changes and root's
+`user reset-password alice` revoke sessions. Revoke API tokens separately
+or use `user delete alice` to remove all of that user's access. Existing
+background work continues. See [recovery](support.mdx#secure-recovery).
