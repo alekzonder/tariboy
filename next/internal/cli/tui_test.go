@@ -125,7 +125,7 @@ func TestTUIInteractiveEdits(t *testing.T) {
 	m.form("agent update", map[string]string{"name": "alice", "prompt": "original"})
 	p := m.top()
 	p.form.input.SetValue("sample")
-	m.pageKey(p, tea.KeyPressMsg{Code: tea.KeyTab})
+	m.pageKey(p, tea.KeyPressMsg{Code: tea.KeyDown})
 	if p.form.values["image"] != "sample" {
 		t.Fatal(p.form.values)
 	}
@@ -154,8 +154,8 @@ func TestTUIClicksAndChoice(t *testing.T) {
 		t.Fatal(m.feed.GetContent())
 	}
 	m.form("agent create", nil)
-	m.key(tea.KeyPressMsg{Code: tea.KeyTab})
-	m.key(tea.KeyPressMsg{Code: tea.KeyTab})
+	m.key(tea.KeyPressMsg{Code: tea.KeyDown})
+	m.key(tea.KeyPressMsg{Code: tea.KeyDown})
 	m.key(tea.KeyPressMsg{Code: 'n', Mod: tea.ModCtrl})
 	if m.top().form.input.Value() != "claude" {
 		t.Fatal("harness selector")
@@ -196,7 +196,7 @@ func TestTUIFormPreservesUneditedPrompt(t *testing.T) {
 	m.form("agent update", map[string]string{"name": "alice", "prompt": prompt})
 	p := m.top()
 	for range p.form.def.Fields {
-		m.key(tea.KeyPressMsg{Code: tea.KeyTab})
+		m.key(tea.KeyPressMsg{Code: tea.KeyDown})
 	}
 	if got := p.form.values["prompt"]; got != prompt {
 		t.Errorf("prompt changed to %q", got)
@@ -264,7 +264,7 @@ func TestTUIDelayedInput(t *testing.T) {
 	}
 	m.form("agent create", nil)
 	paste = m.paste(read)
-	m.key(tea.KeyPressMsg{Code: tea.KeyTab})
+	m.key(tea.KeyPressMsg{Code: tea.KeyDown})
 	m.Update(paste())
 	if m.top().form.input.Value() != "" {
 		t.Fatal("crossed fields")

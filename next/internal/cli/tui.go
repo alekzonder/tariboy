@@ -50,12 +50,14 @@ type choice struct {
 	run           func() tea.Cmd
 }
 type page struct {
-	title  string
-	items  []choice
-	cursor int
-	text   *viewport.Model
-	form   *commandForm
-	locked bool
+	title      string
+	items, all []choice
+	query      string
+	side       bool
+	cursor     int
+	text       *viewport.Model
+	form       *commandForm
+	locked     bool
 }
 type workspace struct {
 	sideHits               map[int]int
@@ -162,9 +164,19 @@ func (m *workspace) edit(msg tea.Msg) tea.Cmd {
 	if k, ok := msg.(tea.KeyPressMsg); ok && k.String() == "ctrl+v" {
 		return m.paste(textarea.Paste)
 	}
+	if m.onSide() {
+		return nil
+	}
 	var cmd tea.Cmd
 	if p := m.top(); p != nil {
-		if p.form != nil {
+		if paste, ok := msg.(tea.PasteMsg); ok && p.all != nil {
+			p.filterItems(p.query + paste.Content)
+			return nil
+		}
+		if p.form != nil && !p.locked && p.cursor < len(p.form.def.Fields) {
+			if _, ok := msg.(tea.PasteMsg); ok {
+				p.form.editing = true
+			}
 			p.form.input, cmd = p.form.input.Update(msg)
 		}
 	} else if !m.side {
@@ -192,7 +204,6 @@ func (m *workspace) paste(read tea.Cmd) tea.Cmd {
 
 func (m *workspace) focus(side bool) tea.Cmd {
 	m.side = side || m.selected.id == ""
-	m.search = false
 	if m.side {
 		m.input.Blur()
 		return nil
@@ -209,24 +220,39 @@ func (m *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 	if key == "ctrl+c" {
 		return tea.Quit
 	}
-	if key == "esc" {
-		m.notice = ""
-		if len(m.pages) > 0 {
+	if key == "tab" || key == "shift+tab" {
+		return m.switchPane()
+	}
+	if p := m.top(); p != nil && !p.side {
+		if key == "esc" {
+			m.notice = ""
+			if p.form != nil && p.form.editing {
+				p.form.load(p)
+				return nil
+			}
 			m.pages = m.pages[:len(m.pages)-1]
 			return nil
 		}
-		if m.search || m.side {
+		return m.pageKey(p, k)
+	}
+	if key == "esc" {
+		m.notice = ""
+		if m.side || m.top() != nil {
+			m.search = false
 			m.filter = ""
 			m.cursor = 0
+			return nil
 		}
 		return m.focus(true)
 	}
-	if p := m.top(); p != nil {
-		return m.pageKey(p, k)
-	}
-	if m.search {
+	if m.search && m.onSide() {
 		return m.searchKey(k)
 	}
+	return m.workspaceKey(k)
+}
+
+func (m *workspace) workspaceKey(k tea.KeyPressMsg) tea.Cmd {
+	key := k.String()
 	switch key {
 	case "ctrl+k":
 		return m.sections()
@@ -254,10 +280,8 @@ func (m *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 		m.feed.PageDown()
 	case "ctrl+end":
 		m.feed.GotoBottom()
-	case "tab":
-		return m.focus(!m.side)
 	default:
-		if m.side {
+		if m.onSide() {
 			return m.sideKey(k)
 		}
 		if key == "enter" {
@@ -273,10 +297,7 @@ func (m *workspace) searchKey(k tea.KeyPressMsg) tea.Cmd {
 	case "enter", "down":
 		m.search = false
 	case "backspace":
-		r := []rune(m.filter)
-		if len(r) > 0 {
-			m.filter = string(r[:len(r)-1])
-		}
+		m.filter = deleteRune(m.filter)
 	default:
 		m.filter += k.Text
 	}
@@ -290,9 +311,9 @@ func (m *workspace) sideKey(k tea.KeyPressMsg) tea.Cmd {
 	case "/":
 		m.search = true
 	case "up":
-		m.cursor = max(0, m.cursor-1)
+		m.cursor = (m.cursor + len(rows)) % (len(rows) + 1)
 	case "down":
-		m.cursor = min(len(rows), m.cursor+1)
+		m.cursor = (m.cursor + 1) % (len(rows) + 1)
 	case "home":
 		m.cursor = 0
 	case "end":
@@ -314,21 +335,7 @@ func (m *workspace) pageKey(p *page, k tea.KeyPressMsg) tea.Cmd {
 		*p.text, _ = p.text.Update(k)
 		return nil
 	}
-	switch k.String() {
-	case "up", "shift+tab":
-		p.cursor = max(p.cursor-1, 0)
-	case "down", "tab":
-		p.cursor = min(p.cursor+1, len(p.items)-1)
-	case "home":
-		p.cursor = 0
-	case "end":
-		p.cursor = len(p.items) - 1
-	case "enter":
-		if len(p.items) > 0 {
-			return p.items[p.cursor].run()
-		}
-	}
-	return nil
+	return m.menuKey(p, k)
 }
 
 func (m *workspace) menu(title string, items []choice) tea.Cmd {
@@ -362,22 +369,13 @@ func (m *workspace) filtered() []sessionRow {
 
 func (m *workspace) click(x, y int) tea.Cmd {
 	if p := m.top(); p != nil {
-		if x < m.sideWidth() || y < 3 || y >= m.height-3 || p.text != nil {
+		if p.locked {
 			return nil
 		}
-		if p.form != nil {
-			i := max(0, p.cursor-max(1, m.height-13)+1) + y - 3
-			if i < len(p.form.def.Fields) {
-				p.form.move(p, i)
-			}
-			return nil
+		p.side = x < m.sideWidth()
+		if !p.side {
+			return m.pageClick(p, y)
 		}
-		i := max(0, p.cursor-max(1, (m.height-6)/2)+1) + (y-3)/2
-		if i < len(p.items) {
-			p.cursor = i
-			return p.items[i].run()
-		}
-		return nil
 	}
 	if x < m.sideWidth() {
 		switch y {
@@ -411,4 +409,27 @@ func (m *workspace) click(x, y int) tea.Cmd {
 		return nil
 	}
 	return m.focus(false)
+}
+
+func (m *workspace) pageClick(p *page, y int) tea.Cmd {
+	if y < 3 || y >= m.height-3 || p.text != nil {
+		return nil
+	}
+	if p.form != nil {
+		count := max(1, m.height-13)
+		i := max(0, p.cursor-count+1) + y - 3
+		if y-3 < count && i < len(p.form.def.Fields)+2 {
+			p.form.move(p, i)
+			if i >= len(p.form.def.Fields) {
+				return m.formAction(p)
+			}
+		}
+		return nil
+	}
+	count := max(1, (m.height-6)/2)
+	i := max(0, p.cursor-count+1) + (y-3)/2
+	if (y-3)/2 < count && i < len(p.items) {
+		return m.choose(p, i)
+	}
+	return nil
 }

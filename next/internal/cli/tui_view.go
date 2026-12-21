@@ -28,7 +28,10 @@ Conversation
   F5  refresh     Esc  back     Ctrl+C  exit and leave work running
 
 Forms
-  Tab / Shift+Tab  field     Ctrl+S  submit     Esc  back
+  Tab / Shift+Tab  switch panes     /  search menus or fields
+  ↑ ↓  cycle     Home / End  first / last     Enter  choose or edit
+  Type to edit     Enter  apply     Esc  undo edit or go back
+  Ctrl+S / Cmd+S  submit     Ctrl+J  new line
   F7  list choices     Ctrl+N  cycle values or load suggestions
   Lists accept JSON arrays. Clear an existing list with [].
   Type true or false for switches. Use absolute paths on the server.`
@@ -54,7 +57,7 @@ func short(s string, w int) string {
 }
 func (m *workspace) sideWidth() int {
 	if m.width < 64 {
-		if m.side && m.top() == nil {
+		if m.onSide() {
 			return m.width
 		}
 		return 0
@@ -103,13 +106,19 @@ func (m *workspace) View() tea.View {
 		panes = append(panes, lipgloss.NewStyle().Width(m.width-left).Padding(1, 2, 0).Height(m.height-2).MaxHeight(m.height-2).Render(body))
 	}
 	hints := "Ctrl K Workspace    F2 Actions    Tab Focus    Ctrl T Tools    F1 Help    Ctrl C Exit"
-	if m.side {
+	if m.onSide() {
 		hints = "Enter Open   / Search   F3 Thread   F4 Agent   Ctrl K Workspace   F1 Help"
 	}
-	if p := m.top(); p != nil {
-		hints = "↑ ↓ Select    Enter Open    Esc Back"
+	if p := m.top(); p != nil && !p.side {
+		hints = "↑ ↓ Select    / Search    Enter Open    Tab Pane    Esc Back"
+		if p.all != nil {
+			hints = "↑ ↓ Select    Enter Choose    Tab Pane    Esc Cancel search"
+		}
 		if p.form != nil {
-			hints = "Ctrl S Submit    Tab Next    Shift Tab Previous    Esc Back"
+			hints = "↑ ↓ Field   / Search   Enter Select   Ctrl S Submit   Tab Pane   Esc Back"
+		}
+		if p.form != nil && p.form.editing {
+			hints = "Enter Apply   Ctrl J Newline   Esc Undo edit   Ctrl S Submit   Tab Pane"
 		}
 		if p.text != nil {
 			hints = "↑ ↓ Scroll    PgUp PgDn Page    Esc Back"
@@ -171,7 +180,7 @@ func (m *workspace) sidebar(w int) string {
 		}
 	}
 	bottom := violet.Render("≡ Workspace  ^K")
-	if m.side && m.cursor == len(rows) {
+	if m.onSide() && m.cursor == len(rows) {
 		bottom = highlight.Render("≡ Workspace  ^K")
 	}
 	body := head + strings.Join(lines, "\n") + strings.Repeat("\n", space-len(lines)+1) + bottom
@@ -268,7 +277,17 @@ func eventLine(e harnesskit.Event, expanded bool) string {
 
 func (m *workspace) pageView(p *page) string {
 	w := m.bodyWidth()
-	head := mint.Render(short(p.title, w)) + "\n\n"
+	title := p.title
+	if p.all != nil {
+		title = "/ " + p.query + "▏  ·  " + title
+	}
+	if !p.side {
+		title = "❯ " + title
+	}
+	head := mint.Render(short(title, w)) + "\n\n"
+	if p.all != nil && len(p.items) == 0 {
+		return head + muted.Render("No matches")
+	}
 	if p.text != nil {
 		return head + p.text.View()
 	}
@@ -282,7 +301,7 @@ func (m *workspace) pageView(p *page) string {
 	for i := start; i < min(start+count, len(p.items)); i++ {
 		it := p.items[i]
 		line := short(it.label, w)
-		if i == p.cursor {
+		if i == p.cursor && !p.side {
 			line = highlight.Width(w).Render(line)
 		}
 		fmt.Fprintln(&b, line)

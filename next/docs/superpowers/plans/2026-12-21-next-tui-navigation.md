@@ -54,7 +54,16 @@ Use a private HOME, TARIBOY_BASE_DIR, TARIBOY_RUNTIME_DIR and tmux socket for te
   per-thread offsets and follow the tail only when already at the bottom.
 - [ ] Run go test -race ./internal/cli/... and verify no races or failed tests.
 
-## 4. Integration and release
+## 4. Tool details added during implementation
+
+- [ ] In libs/harnesskit test Codex, Claude and ACP events for useful command
+  summaries, paths, tool names and exit status. Exclude credentials, arbitrary
+  arguments, environment values and raw output.
+- [ ] Merge summaries from start and completion in tui_events.go and render
+  concrete actions above IDs in tui_view.go, including in history.
+- [ ] Verify go test -C libs/harnesskit ./... and go test ./internal/cli.
+
+## 5. Integration and release
 
 - [ ] Update F1 and docs/docs/binaries/operator-cli.mdx. Exercise a private
   ACP double and tmux, including panel switches, history after unload and resize.
