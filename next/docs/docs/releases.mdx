@@ -32,6 +32,23 @@ and start with fresh [state](architecture/state-model.mdx). Remove
 old TARIBOY_* overrides from the launch environment. Never synthesize
 a VERSION marker. No data migration is provided.
 
+## Changes in 0.908.0
+
+In the [interactive workspace](binaries/operator-cli.mdx#interactive-workspace),
+use Up and Down to cycle through actions, nested menus and form fields.
+Press / to search, Tab or Shift+Tab to switch panes and End to select
+the final form action. Ctrl+S submits, as does Cmd+S on terminals that
+forward Super+S.
+
+Opening a thread loads available history even after unload. Scroll with
+the wheel, Page Up and Page Down or Shift+Up and Shift+Down. Ctrl+Home
+goes to the beginning and Ctrl+End resumes following new output.
+F5 retries a history read.
+
+Tool calls can now show a command preview, file paths, a tool name and
+an exit code. Previews omit unrecognized arguments and raw output.
+Press Ctrl+T to see details.
+
 ## Changes in 0.907.0
 
 The [interactive workspace](binaries/operator-cli.mdx#interactive-workspace)
