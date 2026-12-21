@@ -165,10 +165,11 @@ func (s *Session) call(ctx context.Context, method string, p object) (object, er
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	codexHistory := method == "thread/turns/list" || method == "thread/items/list"
 	select {
 	case <-ctx.Done():
 		// Cancelling read-only pagination must not interrupt a concurrent turn.
-		if method != "thread/items/list" && method != "session/list" {
+		if !codexHistory && method != "session/list" {
 			s.stop()
 		}
 		return nil, ctx.Err()
@@ -176,6 +177,9 @@ func (s *Session) call(ctx context.Context, method string, p object) (object, er
 		return nil, ErrClosed
 	case f := <-reply:
 		if f.Error != nil {
+			if codexHistory && f.Error.Code == -32601 {
+				return nil, ErrUnsupported
+			}
 			if f.Error.sessionLost(method, s.id) {
 				return nil, ErrSessionLost
 			}

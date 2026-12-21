@@ -238,10 +238,26 @@ func codexItem(item object) Event {
 }
 
 func (s *Session) codexHistory(ctx context.Context) ([]Event, error) {
-	p := object{"threadId": s.id, "sortDirection": "asc"}
+	p := object{"threadId": s.id, "sortDirection": "asc", "itemsView": "full"}
+	method := "thread/turns/list"
 	var events []Event
+	add := func(turn string, item object) {
+		e := codexItem(item)
+		if e.Kind == "" {
+			return
+		}
+		e.SessionID = s.id
+		e.RequestID = turn
+		e.Seq = uint64(len(events)) + 1
+		events = append(events, e)
+	}
 	for {
-		r, err := s.call(ctx, "thread/items/list", p)
+		r, err := s.call(ctx, method, p)
+		if err == ErrUnsupported && method == "thread/turns/list" && p["cursor"] == nil {
+			method = "thread/items/list"
+			delete(p, "itemsView")
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -249,14 +265,16 @@ func (s *Session) codexHistory(ctx context.Context) ([]Event, error) {
 			return nil, ErrUnsupported
 		}
 		for _, row := range list(r, "data") {
-			e := codexItem(child(row, "item"))
-			if e.Kind == "" {
+			if method == "thread/items/list" {
+				add(str(row, "turnId"), child(row, "item"))
 				continue
 			}
-			e.SessionID = s.id
-			e.RequestID = str(row, "turnId")
-			e.Seq = uint64(len(events)) + 1
-			events = append(events, e)
+			if _, ok := row["items"].([]any); !ok || str(row, "id") == "" {
+				return nil, ErrUnsupported
+			}
+			for _, item := range list(row, "items") {
+				add(str(row, "id"), item)
+			}
 		}
 		cursor := str(r, "nextCursor")
 		if cursor == "" {

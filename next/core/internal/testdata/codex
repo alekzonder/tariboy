@@ -18,5 +18,8 @@ for line in sys.stdin:
  if m["method"]=="thread/read":
   assert m["params"]==dict(threadId="id1",includeTurns=False)
   reply(thread=dict(id="id1",name="Archived project",preview="private prompt"))
+ if m["method"]=="thread/turns/list":
+  assert m["params"]==dict(threadId="id1",sortDirection="asc",itemsView="full")
+  reply(data=[dict(id=t,items=[dict(type="agentMessage",text=t)]) for t in ["t1","t2"]])
  if m["method"]=="thread/items/list":
   reply(data=[dict(turnId=t,item=dict(type="agentMessage",text=t)) for t in ["t1","t2"]])

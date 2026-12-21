@@ -256,6 +256,22 @@ func TestThreadIdleAndPrivacy(t *testing.T) {
 	}
 }
 
+func TestThreadCanReadHistory(t *testing.T) {
+	var th core.Thread
+	th.Harness, th.History = "codex", harnesskit.Unknown
+	if th.CanReadHistory() {
+		t.Fatal("missing session")
+	}
+	th.SessionID = "native"
+	if !th.CanReadHistory() {
+		t.Fatal("Codex can probe history without resuming")
+	}
+	th.Harness = "opencode"
+	if th.CanReadHistory() {
+		t.Fatal("ACP requires confirmed support")
+	}
+}
+
 func TestThreadCodexHistory(t *testing.T) {
 	ctx := t.Context()
 	o := iterationOptions(t, "exit 1")

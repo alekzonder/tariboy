@@ -281,6 +281,28 @@ func TestChild(t *testing.T) {
 			reply(obj{"outcome": "promptRequired"})
 		case "thread/items/list":
 			reply(obj{"data": []any{obj{"turnId": "turn", "item": obj{"type": "agentMessage", "text": "history"}}}})
+		case "thread/turns/list":
+			switch os.Getenv("CODEX_TURNS") {
+			case "":
+				w.Encode(obj{"id": id, "error": obj{"code": -32601}})
+				continue
+			case "denied":
+				w.Encode(obj{"id": id, "error": obj{"code": -32603}})
+				continue
+			}
+			if params["threadId"] != "native" || params["sortDirection"] != "asc" || params["itemsView"] != "full" {
+				return
+			}
+			switch params["cursor"] {
+			case nil:
+				items := []any{obj{"type": "userMessage", "content": []any{obj{"type": "text", "text": "question"}}},
+					obj{"type": "commandExecution", "id": "exec", "command": "git status --short; git diff"}}
+				reply(obj{"data": []any{obj{"id": "first", "items": items}}, "nextCursor": "more"})
+			case "more":
+				reply(obj{"data": []any{obj{"id": "second", "items": []any{obj{"type": "agentMessage", "text": "answer"}}}}})
+			default:
+				return
+			}
 		case "session/prompt", "turn/start":
 			if os.Getenv("CUSTOM") != "" && params["effort"] == "future" {
 				w.Encode(obj{"id": id, "error": obj{"code": -32602}})
@@ -643,6 +665,41 @@ func TestReadHistory(t *testing.T) {
 		if err != nil || len(hist) != 1 || hist[0].Text != "history" {
 			t.Fatal(hist, err)
 		}
+	}
+}
+
+func TestCodexTurnHistoryAfterUpgrade(t *testing.T) {
+	c := fake(t, "codex")
+	c.SessionID = "native"
+	c.Env = append(c.Env, "READ_ONLY=1", "UNKNOWN_VERSION=1", "CODEX_TURNS=1")
+	events, title, err := c.ReadHistoryWithTitle(t.Context())
+	if err != nil || len(events) != 3 || title == nil || *title != "Test project" {
+		t.Fatal(events, title, err)
+	}
+	for i, turn := range []string{"first", "first", "second"} {
+		if e := events[i]; e.RequestID != turn || e.SessionID != "native" || e.Seq != uint64(i+1) {
+			t.Fatal(e)
+		}
+	}
+	if events[0].Text != "question" || events[1].ItemID != "exec" || events[1].Command != "git status --short; git diff" || events[2].Text != "answer" {
+		t.Fatal(events)
+	}
+	c.Proxy = &Proxy{BaseURL: "http://127.0.0.1:4567/lease/v1"}
+	if _, err := ReadHistory(t.Context(), c); !errors.Is(err, ErrUnsupported) {
+		t.Fatal("unverified proxy route", err)
+	}
+}
+
+func TestCodexHistoryFallback(t *testing.T) {
+	c := fake(t, "codex")
+	c.SessionID = "native"
+	c.Env = append(c.Env, "READ_ONLY=1", "UNKNOWN_VERSION=1")
+	if events, err := ReadHistory(t.Context(), c); err != nil || len(events) != 1 || events[0].Text != "history" {
+		t.Fatal(events, err)
+	}
+	c.Env = append(c.Env, "CODEX_TURNS=denied")
+	if _, err := ReadHistory(t.Context(), c); !errors.Is(err, ErrRejected) {
+		t.Fatal("expected rejection without fallback", err)
 	}
 }
 
