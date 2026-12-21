@@ -53,6 +53,9 @@ func (s *Threads) snapshot(ctx context.Context, t *Thread) error {
 	t.Status, t.Reason, t.SessionID = r.State, r.Outcome, r.SessionID
 	t.Resume, t.History = r.Resume, r.History
 	t.RequestID, t.Permissions = r.RequestID, r.Permissions
+	if r.NativeTitle != nil {
+		t.NativeTitle = *r.NativeTitle
+	}
 	return nil
 }
 
@@ -74,7 +77,7 @@ func (s *Threads) poll(ctx context.Context) error {
 			if err = s.snapshot(ctx, &t); err != nil {
 				return err
 			}
-			if t.Status == m.Status && t.Reason == m.Reason && t.SessionID == m.SessionID {
+			if t.Status == m.Status && t.Reason == m.Reason && t.SessionID == m.SessionID && t.NativeTitle == m.NativeTitle {
 				continue
 			}
 		}
@@ -195,6 +198,9 @@ func (s *Threads) finish(ctx context.Context, t *Thread) error {
 	if json.Unmarshal(data, &r) == nil && r.Owner == t.ID && r.Run == run {
 		if r.SessionID != "" && (t.SessionID == "" || r.SessionID == t.SessionID) {
 			t.SessionID, t.Resume, t.History = r.SessionID, r.Resume, r.History
+			if r.NativeTitle != nil {
+				t.NativeTitle = *r.NativeTitle
+			}
 			if r.State == "unloaded" {
 				t.Status, t.Reason = "unloaded", r.Outcome
 			}

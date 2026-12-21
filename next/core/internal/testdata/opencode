@@ -36,6 +36,7 @@ for line in sys.stdin:
   if m["params"]["prompt"][0]["text"]=="reject":
    send(id=turn,error=dict(code=-32602,message="invalid"))
    continue
+  send(method="session/update",params=dict(sessionId="native",update=dict(sessionUpdate="session_info_update",title="ACP title")))
   delta("begin")
   send(id=100,method="session/request_permission",params=dict(sessionId="native",options=[dict(kind="reject_once",optionId="no")]))
  elif method=="_session/steering":

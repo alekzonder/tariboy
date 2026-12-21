@@ -15,5 +15,8 @@ for line in sys.stdin:
    print(json.dumps(dict(method="turn/completed",params=dict(threadId="id1",turn=dict(id="t2",status="failed",error=error)))),flush=True)
   elif not os.getenv("TARIBOY_ITERATION"):
    print(json.dumps(dict(method="turn/completed",params=dict(threadId="id1",turn=dict(id="t2",status="completed")))),flush=True)
+ if m["method"]=="thread/read":
+  assert m["params"]==dict(threadId="id1",includeTurns=False)
+  reply(thread=dict(id="id1",name="Archived project",preview="private prompt"))
  if m["method"]=="thread/items/list":
   reply(data=[dict(turnId=t,item=dict(type="agentMessage",text=t)) for t in ["t1","t2"]])

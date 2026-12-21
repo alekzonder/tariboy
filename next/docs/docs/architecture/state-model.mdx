@@ -133,8 +133,13 @@ age and size limits still apply.
 ## Threads
 
 The threads table in core.db stores settings, native binding, current run
-and lifecycle metadata. Durable thread notifications carry only an ID and
-status. The core logger records lifecycle transitions. Private lock and
+and lifecycle metadata. The optional `native_title` in the metadata JSON
+caches the latest name reported by the harness. It survives unload and
+restart independently of the operator's `title`. An explicit native clear
+removes it. Missing metadata leaves it unchanged. Reading an unloaded
+history can refresh the cached name without creating a run. Native names
+may contain private text. Tariboy never derives them from prompt previews.
+Durable thread notifications carry only an ID and status. The core logger records lifecycle transitions. Private lock and
 result files live in sessions/RUN under the base. Conversation history stays
 with the harness. The optional proxy has separate audit storage.
 
