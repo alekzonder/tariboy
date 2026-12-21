@@ -23,6 +23,11 @@ type Thread struct {
 	Permissions []harnesskit.Event `json:"permissions,omitempty"`
 }
 
+// CanReadHistory allows a read-only Codex query even if the handshake was inconclusive.
+func (t Thread) CanReadHistory() bool {
+	return t.SessionID != "" && (t.History == harnesskit.Supported || t.Harness == "codex" && t.History == harnesskit.Unknown)
+}
+
 type ThreadBatch struct {
 	RunID  string             `json:"run_id"`
 	Seq    uint64             `json:"seq"`
@@ -222,7 +227,7 @@ func (s *Threads) HistoryForRun(ctx context.Context, id, run string) ([]harnessk
 		if run != "" && run != t.RunID {
 			return harnesskit.ErrBusy
 		}
-		if t.SessionID == "" || t.History != harnesskit.Supported {
+		if !t.CanReadHistory() {
 			return harnesskit.ErrUnsupported
 		}
 		// The thread guard also serializes exclusive ACP history loads.

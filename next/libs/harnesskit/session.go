@@ -348,6 +348,9 @@ func (s *Session) History(ctx context.Context) ([]Event, error) {
 	if !s.ready() {
 		return nil, ErrClosed
 	}
+	if s.codex {
+		return s.codexHistory(ctx)
+	}
 	if s.caps.History != Supported {
 		return nil, ErrUnsupported
 	}
@@ -359,9 +362,6 @@ func (s *Session) History(ctx context.Context) ([]Event, error) {
 			s.mu.Unlock()
 		}
 		return events, err
-	}
-	if s.codex {
-		return s.codexHistory(ctx)
 	}
 	s.mu.Lock()
 	if s.loading || s.starting || s.turn != "" {

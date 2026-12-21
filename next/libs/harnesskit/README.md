@@ -124,7 +124,9 @@ Use config.Catalog() to check installation in the launch environment and
 config.Executable() to resolve the same program as Start. The last PATH
 entry in Env wins when PATH is set repeatedly.
 Capabilities that need a handshake start as `unknown`. An unverified Codex
-version retains unknown status for restore, history, steering and permissions. Use
+version retains unknown status for restore, history, steering and permissions.
+Codex history can still be queried when support is unknown. A read never
+authorizes proxy routing, restore, steering or permissions. Use
 `session.Capabilities()` after opening. A nil Env inherits the parent
 environment. An explicit Env replaces it and must include an absolute PATH
 entry for the selected binary. Env and Proxy come from the trusted host and
@@ -186,7 +188,9 @@ harness reports it. Common credential flags, headers and inline environment
 assignments are masked before delivery. This is best effort. Treat command
 text in events and native history as private and keep it out of logs.
 RequestID is a Codex turn ID or the local Claude or ACP
-prompt request ID. History pages through Codex items or uses session/load
+prompt request ID. Codex history requests full turns in ascending order via
+`thread/turns/list`. Only a method-not-found response on the first page
+selects `thread/items/list` instead. Both paths preserve turn IDs. ACP uses session/load
 on the idle ACP owner, separating replay from live events. ACP replay
 may lack request IDs. Events omit raw frames, stderr and thought chunks.
 Tool events report identifiers and state. Treat all text as private.

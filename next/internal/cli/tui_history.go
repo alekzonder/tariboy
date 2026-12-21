@@ -30,7 +30,7 @@ func (v threadView) snapshot(ctx context.Context, peer *rpckit.Peer, b core.Thre
 	t := s.thread
 	switch {
 	case t.SessionID == "" && t.Status == "new":
-	case t.SessionID == "" || t.History != harnesskit.Supported:
+	case !t.CanReadHistory():
 		s.info = "Native history unavailable · F5 retry"
 	default:
 		params := map[string]string{"id": v.id.ID, "run_id": t.RunID}
