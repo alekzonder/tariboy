@@ -190,6 +190,10 @@ func (s *Session) acpUpdate(u object) {
 		e.Text = str(c, "text")
 	case "tool_call", "tool_call_update":
 		e.Kind = "tool"
+		switch kind := str(u, "kind"); kind {
+		case "read", "edit", "delete", "move", "search", "execute", "fetch", "switch_mode":
+			e.Text = kind
+		}
 		e.ItemID = str(u, "toolCallId")
 		e.Status = str(u, "status")
 		if e.Status == "completed" || e.Status == "failed" {

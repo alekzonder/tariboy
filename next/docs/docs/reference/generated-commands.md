@@ -2159,6 +2159,24 @@ Examples:
 See also: tariboy daemon usage
 ~~~
 
+## tui
+
+~~~text
+Open the interactive operator workspace
+Browse threads and agents. Press Ctrl+K for workspace sections, F2 for actions and Ctrl+C to exit. Requires a terminal without --json.
+Usage: tariboy tui [options]
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy tui
+  tariboy --context team tui
+~~~
+
 ## update
 
 ~~~text

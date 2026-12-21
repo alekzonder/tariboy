@@ -204,6 +204,7 @@ func codexItem(item object) Event {
 		e.Text = str(item, "text")
 	case "commandExecution", "fileChange", "mcpToolCall", "dynamicToolCall", "webSearch", "collabAgentToolCall":
 		e.Kind = "tool"
+		e.Text = str(item, "type")
 		e.Status = str(item, "status")
 	}
 	return e

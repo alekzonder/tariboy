@@ -29,6 +29,62 @@ PID or assume it is safe to start another instance.
 See the [command reference](../reference/commands.md) for discovery and
 [configuration](../architecture/state-model.mdx) for paths.
 
+## Interactive workspace
+
+Run `tariboy tui` or `tariboy --context team tui` in a terminal. The
+workspace uses the selected CLI target and never starts a daemon implicitly.
+Changing the saved default takes effect on your next launch. Both input and
+output must be terminals. Use the individual CLI commands for scripts.
+
+| Key | Action |
+| --- | --- |
+| Up / Down, Enter | Choose and open a thread or agent |
+| / | Filter sessions by name or ID, then press Enter to leave search |
+| Tab | Switch between the session list and the editor |
+| F3 / F4 | Create a thread or an agent |
+| F2 / F6 | Open actions for the active session or edit its settings |
+| Ctrl+K | Open the workspace sections |
+| Enter / Ctrl+J | Send a message or insert a newline |
+| Ctrl+T | Expand or collapse tool details |
+| Page Up / Page Down / Ctrl+End | Read earlier output or follow the tail |
+| F5 / F1 | Refresh sessions or show keyboard help |
+| Esc / Ctrl+C | Go back or exit without stopping work |
+
+Click a session to open it or a tool row to toggle its details. Below
+64 columns the list and conversation share one pane. Use Tab to switch.
+Drafts stay in memory while switching sessions. Leaving the workspace
+discards them. Session lists and the current iteration refresh every
+three seconds during use. After a minute without typing, press F5 to
+refresh. The active thread has its own live event stream.
+
+Thread events combine text fragments and match tool results to the
+corresponding call. Tool names or categories come from known harness
+fields. Raw arguments and outputs are excluded. F2 shows current
+permission choices. Select a response and review it before submitting.
+Live output retains a bounded tail. Use History for the available native
+record. A reconnect can show overlapping events after a gap. Check status
+and history before resending an uncertain message.
+
+For an idle agent, sending starts a single iteration. For a running session,
+it requests steering. In tmux, sending writes the text plus Enter. Use
+F2 to attach and Ctrl+] to return. Exec has no interactive input while
+running. The agent view uses the current screen, native history with its
+scope, or the iteration journal. Automatic runs can be enabled or stopped
+separately. Select Iterations under F2 to inspect an earlier run.
+
+Ctrl+K opens mail, images, modules, operations, access, settings, daemon,
+harnesses, usage and audit, RPC, threads and agents. Open a list and choose
+a record for actions with its ID filled in. Discover a running module's
+commands under Installed modules. Background submissions return an ID.
+Use Operations to inspect progress, follow or cancel the job.
+
+Forms use Tab and Shift+Tab between fields. Ctrl+N cycles choices for
+an enum or switch. Supply lists as JSON arrays and objects as JSON.
+Use paths accessible on the server. Ctrl+S submits. F6 saves only changed
+settings, so clearing a string or supplying zero is meaningful. Password
+prompts, module approval and streaming commands use the regular CLI
+terminal. Keep output private, especially one-time tokens, history and logs.
+
 ## Reading results
 
 Plain text is the default even when you redirect stdout. Lists use tables,

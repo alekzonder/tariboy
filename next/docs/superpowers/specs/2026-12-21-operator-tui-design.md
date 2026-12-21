@@ -14,22 +14,35 @@ threads и агентов, отвечает на запросы инструме
 
 ## Рабочее место
 
+На экране 120 × 36 под левую панель отвести примерно четверть ширины.
+Закрепить поиск и переход в Workspace. В списке только две группы с
+созданием через +. Показывать статус рядом с названием. Отдельные разделы
+открываются через Ctrl+K. Сохранять свободную строку между репликами.
+
 ~~~text
- tariboy   local                                   F1 Help   Ctrl+C Exit
- Threads                       | Review   codex   ready
- > Review             ready    | You   Check the tests
-   Notes         permission    | Tool  commandExecution  #a1  completed
- Agents                        | Assistant   All tests passed.
-   builder          enabled    |
- + New thread                  |
- + New agent                   |
- Mail                          |
- Images                        |
- Modules                       |
- Operations                    | Message
- Access                        | > _
- Settings                      |
- Tab Focus   F2 Actions   F3 Thread   F4 Agent   F5 Refresh   F6 Edit
+  ◆ tariboy       local     │  Check mail delivery                           ● ready
+                            │
+  / Search sessions         │  You
+                            │  Проверь повторную доставку писем.
+  THREADS            +      │
+    Check mail delivery     │  Assistant
+  ! Review changes          │  Добавлю проверку повторной отправки с тем же ключом.
+    Test plan               │
+                            │    ▸ ✓  fileChange           completed
+  AGENTS             +      │    ▾ ×  commandExecution     failed
+  ● backend                 │       Item    item_18
+    reviewer                │       Turn    turn_04
+    docs                    │    ▸ ✓  commandExecution     completed
+                            │
+                            │  Assistant
+                            │  Исправил путь к фикстуре. Повторный запуск прошёл.
+                            │
+                            │
+                            │  ❯ Message this thread…
+                            │
+  ≡ Workspace        ^K     │  codex · gpt-5 · high              ~/work/tariboy/next
+
+  Ctrl K Workspace     F2 Actions     Tab Focus     Ctrl T Tools     Esc Back
 ~~~
 
 Команда требует интерактивный терминал, поддерживает контекст CLI,
@@ -76,7 +89,9 @@ Enter для отправки. Esc возвращает из формы, выб�
 
 ## Реализация и проверка
 
-Предлагается tview с tcell в CLI. Использовать текущие каталоги, RPC,
+Для этой компоновки предложены Bubble Tea, Bubbles и Lip Gloss. Они дают
+управление фокусом и прокруткой при потоковых обновлениях. Альтернатива
+tview и tcell упрощает типовые формы. Использовать текущие каталоги, RPC,
 контексты, диагностику и авторизацию. Внешние данные отображать как текст.
 Разделить фоновые чтения и отрисовку, игнорировать поздние ответы для
 предыдущего выбора. Повторять только чтения. После неопределённой

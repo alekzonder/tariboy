@@ -30,7 +30,7 @@ tariboy daemon status
 tariboy --json agent list
 ```
 
-The empty list means the daemon is ready. Continue with the
+The empty list means the daemon is ready. Open the [interactive workspace](docs/docs/binaries/operator-cli.mdx#interactive-workspace) with `tariboy tui` or continue with the
 [quickstart](docs/docs/quickstart.mdx) to build your first image and run
 an agent. Finish with `tariboy daemon stop` in the same shell. The CLI
 never starts a daemon implicitly. Stop active agents separately if you

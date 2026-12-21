@@ -1,0 +1,293 @@
+package cli
+
+import (
+	"cmp"
+	"fmt"
+	"strings"
+	"unicode"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/alekzonder/tariboy/next/core"
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
+	"github.com/charmbracelet/x/ansi"
+)
+
+const tuiHelp = `Sessions
+  ↑ ↓  select     Enter  open     /  search     Tab  switch focus
+  F3   new thread      F4  new agent      F6  edit settings
+  F2   actions, approvals, history and iteration controls
+  Ctrl+K   mail, images, modules, operations, access and settings
+
+Conversation
+  Enter  send     Ctrl+J  new line     Ctrl+T  tool details
+  PgUp / PgDn  scroll     Ctrl+End  follow output
+  Sending to an idle agent starts one iteration.
+  Session input steers a turn when supported. Tmux adds Enter.
+  F5  refresh     Esc  back     Ctrl+C  exit and leave work running
+
+Forms
+  Tab / Shift+Tab  field     Ctrl+S  submit     Esc  back
+  Lists accept JSON arrays. Clear an existing list with [].
+  Type true or false for switches. Use absolute paths on the server.`
+
+var (
+	mint      = lipgloss.NewStyle().Foreground(lipgloss.Color("#9edfd1"))
+	muted     = lipgloss.NewStyle().Foreground(lipgloss.Color("#9aa8be"))
+	violet    = lipgloss.NewStyle().Foreground(lipgloss.Color("#c3b4ff"))
+	amber     = lipgloss.NewStyle().Foreground(lipgloss.Color("#f5c27b"))
+	highlight = mint.Background(lipgloss.Color("#253e46")).Bold(true)
+)
+
+func safeText(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r != '\n' && !unicode.IsPrint(r) {
+			return ' '
+		}
+		return r
+	}, s)
+}
+func short(s string, w int) string {
+	return ansi.Truncate(strings.ReplaceAll(safeText(s), "\n", " "), max(1, w), "…")
+}
+func (m *workspace) sideWidth() int {
+	if m.width < 64 {
+		if m.side && m.top() == nil {
+			return m.width
+		}
+		return 0
+	}
+	return min(34, max(21, m.width/4))
+}
+func (m *workspace) bodyWidth() int {
+	if m.width < 64 {
+		return max(8, m.width-4)
+	}
+	return m.width - m.sideWidth() - 4
+}
+func (m *workspace) resize(w, h int) {
+	m.width, m.height = w, h
+	width := m.bodyWidth()
+	m.input.SetWidth(width)
+	m.feed.SetWidth(width)
+	m.feed.SetHeight(max(1, h-11))
+	if m.selected.id != "" {
+		m.renderFeed()
+	}
+	for _, p := range m.pages {
+		if p.text != nil {
+			p.text.SetWidth(width)
+			p.text.SetHeight(max(1, h-7))
+		}
+		if p.form != nil {
+			p.form.input.SetWidth(width)
+		}
+	}
+}
+func (m *workspace) View() tea.View {
+	if m.width < 30 || m.height < 14 {
+		return tea.NewView("Resize to 30 × 14 or larger")
+	}
+	left := m.sideWidth()
+	var panes []string
+	if left > 0 {
+		panes = append(panes, m.sidebar(left))
+	}
+	if left < m.width {
+		body := m.conversation()
+		if p := m.top(); p != nil {
+			body = m.pageView(p)
+		}
+		panes = append(panes, lipgloss.NewStyle().Width(m.width-left).Padding(1, 2, 0).Height(m.height-2).MaxHeight(m.height-2).Render(body))
+	}
+	hints := "Ctrl K Workspace    F2 Actions    Tab Focus    Ctrl T Tools    F1 Help    Ctrl C Exit"
+	if m.side {
+		hints = "Enter Open   / Search   F3 Thread   F4 Agent   Ctrl K Workspace   F1 Help"
+	}
+	if p := m.top(); p != nil {
+		hints = "↑ ↓ Select    Enter Open    Esc Back"
+		if p.form != nil {
+			hints = "Ctrl S Submit    Tab Next    Shift Tab Previous    Esc Back"
+		}
+		if p.text != nil {
+			hints = "↑ ↓ Scroll    PgUp PgDn Page    Esc Back"
+		}
+	}
+	foot := muted.Render(short(hints, m.width-2))
+	if m.notice != "" {
+		foot = amber.Render(short(m.notice, m.width-2))
+	}
+	v := tea.NewView(lipgloss.JoinHorizontal(lipgloss.Top, panes...) + "\n " + foot)
+	v.AltScreen = true
+	v.MouseMode = tea.MouseModeCellMotion
+	return v
+}
+
+func (m *workspace) sidebar(w int) string {
+	width := w - 3
+	nav := []string{}
+	hits := map[int]int{}
+	at := 0
+	rows := m.filtered()
+	for index, group := range []string{"thread", "agent"} {
+		hits[len(nav)] = -1 - index
+		key := "F3"
+		if group == "agent" {
+			key = "F4"
+		}
+		nav = append(nav, muted.Render(strings.ToUpper(group)+"S  + "+key))
+		for i, s := range rows {
+			if s.kind != group {
+				continue
+			}
+			label := "  " + s.title
+			if strings.HasPrefix(s.status, "permission") || s.status == "reset required" {
+				label = "! " + s.title
+			} else if s.status == "enabled" || strings.HasPrefix(s.status, "generating") {
+				label = "● " + s.title
+			}
+			label = short(label, width)
+			if i == m.cursor {
+				at = len(nav)
+			}
+			switch {
+			case m.side && i == m.cursor:
+				label = highlight.Width(width).Render(label)
+			case s.target == m.selected:
+				label = mint.Render(label)
+			case strings.HasPrefix(label, "!"):
+				label = amber.Render(label)
+			}
+			hits[len(nav)] = i
+			nav = append(nav, label)
+		}
+		nav = append(nav, "")
+	}
+	search := muted.Render("/ Search sessions")
+	if m.search || m.filter != "" {
+		search = mint.Render(short("/ "+m.filter+"▏", width))
+	}
+	head := mint.Render(short("◆ tariboy  "+m.config.Context, width)) + "\n\n" + search + "\n\n"
+	space := m.height - 10
+	step := 1
+	if len(nav)*2 <= space {
+		step = 2
+		nav = strings.Split(strings.Join(nav, "\n\n"), "\n")
+	}
+	start := min(max(0, at-space+1), max(0, len(nav)-space))
+	lines := nav[start:min(len(nav), start+space)]
+	m.sideHits = map[int]int{}
+	for line, i := range hits {
+		if n := step*line - start; n >= 0 && n < len(lines) {
+			m.sideHits[n+5] = i
+		}
+	}
+	bottom := violet.Render("≡ Workspace  ^K")
+	if m.side && m.cursor == len(rows) {
+		bottom = highlight.Render("≡ Workspace  ^K")
+	}
+	body := head + strings.Join(lines, "\n") + strings.Repeat("\n", space-len(lines)+1) + bottom
+	return lipgloss.NewStyle().Background(lipgloss.Color("#171e2b")).Width(w).Height(m.height-2).Padding(1, 1, 0, 2).Render(body)
+}
+
+func (m *workspace) conversation() string {
+	if m.selected.id == "" {
+		return mint.Render("Welcome to Tariboy") + "\n\n" + lipgloss.NewStyle().Width(m.bodyWidth()).Render("Select a thread or agent on the left.\n\nF3    New thread\nF4    New agent\nCtrl K    Workspace\nF1    Keyboard shortcuts")
+	}
+	s := m.current()
+	key, _ := m.destination()
+	hint := map[string]string{"thread send": "Message this thread…", "iteration start": "Start a new iteration…", "iteration send": "Steer the current turn…"}[key]
+	if m.iteration.Status == "running" && m.iteration.ExecutionMode == "tmux" {
+		hint = "Send to tmux + Enter…"
+	}
+	m.input.Placeholder = cmp.Or(hint, "Read only · "+m.iteration.Status)
+	status := s.status
+	if t, ok := s.settings.(core.Thread); ok && len(t.Permissions) > 0 {
+		status = "Permission required · F2"
+	}
+	w := m.bodyWidth()
+	header := mint.Render(short(s.title, w/2)) + "  " + muted.Render(short(status, w/2-2))
+	return header + "\n\n" + m.feed.View() + "\n\n" + m.input.View() + "\n" + muted.Render(short(s.meta, w))
+}
+
+func (m *workspace) renderFeed() {
+	bottom := m.feed.AtBottom()
+	var b strings.Builder
+	m.toolHits = map[int]int{}
+	if m.toggled == nil {
+		m.toggled = map[int]bool{}
+	}
+	line := 0
+	appendText := func(text string) {
+		wrapped := ansi.Hardwrap(text, m.feed.Width(), true)
+		b.WriteString(wrapped)
+		line += strings.Count(wrapped, "\n")
+	}
+	appendText(safeText(m.journal))
+	for i, e := range m.events {
+		if e.Kind == "tool" || e.Kind == "result" {
+			m.toolHits[line] = i
+		}
+		appendText(eventLine(e, m.expanded != m.toggled[i]))
+	}
+	if b.Len() == 0 {
+		b.WriteString(muted.Render("Waiting for messages · F2 for history"))
+	}
+	m.feed.SetContent(b.String())
+	if bottom {
+		m.feed.GotoBottom()
+	}
+}
+func eventLine(e harnesskit.Event, expanded bool) string {
+	text, status := safeText(e.Text), safeText(e.Status)
+	switch e.Kind {
+	case "delta", "message":
+		return "\n" + violet.Render("Assistant") + "\n" + text + "\n"
+	case "user":
+		return "\n" + mint.Render("You") + "\n" + text + "\n"
+	case "permission":
+		return amber.Render("! Permission · "+text+"   "+safeText(strings.Join(e.Choices, " / "))) + "\n"
+	case "tool", "result":
+		icon := mint.Render("✓")
+		if status == "failed" || status == "declined" {
+			icon = amber.Render("×")
+		} else if e.Kind == "tool" && status != "completed" {
+			icon = violet.Render("·")
+		}
+		status = cmp.Or(status, e.Kind)
+		line := fmt.Sprintf("%s  %-22s  %s\n", icon, cmp.Or(text, "Tool"), status)
+		if expanded {
+			return "  ▾ " + line + muted.Render("      Item  "+safeText(e.ItemID)+"\n      Turn  "+safeText(e.RequestID)) + "\n"
+		}
+		return "  ▸ " + line
+	case "error":
+		return amber.Render(status+" "+text) + "\n"
+	default:
+		return muted.Render(strings.TrimSpace(safeText(e.Kind)+"  "+status+"  "+text)) + "\n"
+	}
+}
+
+func (m *workspace) pageView(p *page) string {
+	w := m.bodyWidth()
+	head := mint.Render(short(p.title, w)) + "\n\n"
+	if p.text != nil {
+		return head + p.text.View()
+	}
+	if p.form != nil {
+		return head + m.formView(p)
+	}
+	count := max(1, (m.height-6)/2)
+	start := max(0, p.cursor-count+1)
+	var b strings.Builder
+	b.WriteString(head)
+	for i := start; i < min(start+count, len(p.items)); i++ {
+		it := p.items[i]
+		line := short(it.label, w)
+		if i == p.cursor {
+			line = highlight.Width(w).Render(line)
+		}
+		fmt.Fprintln(&b, line)
+		fmt.Fprintln(&b, muted.Render(short(it.detail, w)))
+	}
+	return b.String()
+}

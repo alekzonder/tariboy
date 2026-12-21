@@ -250,15 +250,11 @@ func (o options) update(ctx context.Context, commands remote.Catalog, out io.Wri
 }
 
 func (o options) execute(ctx context.Context, commands remote.Catalog, b remote.Binding, p map[string]any, in io.Reader, out, diagnostics io.Writer) error {
-	if o.machine {
-		switch b.Definition.Path {
-		case "module.install":
-			if p["approved"] == nil {
-				return usage(o, errors.New("module install requires --approved with --json"), commands, "module install")
-			}
-		case "iteration.attach", "thread.attach":
-			return usage(o, errors.New("attach does not support --json"), commands, strings.ReplaceAll(b.Definition.Path, ".", " "))
-		}
+	if b.Definition.Path == "tui" {
+		return o.runTUI(ctx, commands, in, out)
+	}
+	if err := o.checkJSON(commands, b, p); err != nil {
+		return err
 	}
 	switch b.Definition.Path {
 	case "version":
@@ -337,6 +333,20 @@ func (o options) checkMode(b remote.Binding) error {
 	}
 	if o.watch && !b.Definition.Watchable {
 		return errors.New("command does not support --watch")
+	}
+	return nil
+}
+
+func (o options) checkJSON(commands remote.Catalog, b remote.Binding, p map[string]any) error {
+	if o.machine {
+		switch b.Definition.Path {
+		case "module.install":
+			if p["approved"] == nil {
+				return usage(o, errors.New("module install requires --approved with --json"), commands, "module install")
+			}
+		case "iteration.attach", "thread.attach":
+			return usage(o, errors.New("attach does not support --json"), commands, strings.ReplaceAll(b.Definition.Path, ".", " "))
+		}
 	}
 	return nil
 }
