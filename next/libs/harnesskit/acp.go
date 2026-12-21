@@ -34,6 +34,7 @@ func (s *Session) initACP(ctx context.Context, c Config) (bool, error) {
 	if c.Proxy != nil && verifiedVersion[c.Harness] != s.caps.Version {
 		return false, ErrUnsupported
 	}
+	s.listTitles = child(child(caps, "sessionCapabilities"), "list") != nil
 	s.caps.Resume = support(load || resume)
 	s.caps.History = support(load)
 	s.caps.Permissions = Supported
@@ -156,6 +157,10 @@ func (s *Session) acpDone(f frame) {
 	switch reason := str(f.Result, "stopReason"); reason {
 	case "end_turn", "max_tokens", "max_turn_requests", "refusal", "cancelled":
 		s.finish("done", reason)
+		if s.listTitles && s.title == nil && !s.iteration {
+			s.listTitles = false
+			go s.lookupTitle(context.Background())
+		}
 	default:
 		status := "uncertain"
 		if s.progressed {
@@ -172,6 +177,11 @@ func (s *Session) acpDone(f frame) {
 func (s *Session) acpUpdate(u object) {
 	e := Event{ItemID: str(u, "messageId")}
 	switch str(u, "sessionUpdate") {
+	case "session_info_update":
+		if title := nativeTitle(u, "title"); title != nil {
+			s.title = title
+		}
+		return
 	case "agent_thought_chunk":
 		s.progressed = true
 		return

@@ -345,28 +345,35 @@ func claudeDir(c Config) string {
 	return filepath.Join(dir, "projects", projectChar.ReplaceAllString(cwd, "-"))
 }
 
-func claudeHistory(ctx context.Context, dir, id string) ([]Event, error) {
+func claudeHistory(ctx context.Context, dir, id string) ([]Event, *string, error) {
 	if dir == "" {
-		return nil, ErrUnsupported
+		return nil, nil, ErrUnsupported
 	}
 	f, err := os.OpenInRoot(dir, id+".jsonl")
 	if err != nil {
-		return nil, ErrClosed
+		return nil, nil, ErrClosed
 	}
 	defer f.Close()
 	scan := bufio.NewScanner(f)
 	scan.Buffer(nil, maxFrame)
 	var events []Event
+	var custom, generated *string
 	for scan.Scan() {
 		if err = ctx.Err(); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		var m object
 		if json.Unmarshal(scan.Bytes(), &m) != nil {
-			return nil, ErrClosed
+			return nil, nil, ErrClosed
 		}
 		if m["sessionId"] != id {
 			continue
+		}
+		switch m["type"] {
+		case "custom-title":
+			custom = nativeTitle(m, "customTitle")
+		case "ai-title":
+			generated = nativeTitle(m, "aiTitle")
 		}
 		for _, e := range claudeEvents(m) {
 			e.SessionID = id
@@ -375,7 +382,10 @@ func claudeHistory(ctx context.Context, dir, id string) ([]Event, error) {
 		}
 	}
 	if scan.Err() != nil {
-		return nil, ErrClosed
+		return nil, nil, ErrClosed
 	}
-	return events, nil
+	if custom != nil {
+		return events, custom, nil
+	}
+	return events, generated, nil
 }

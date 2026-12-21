@@ -74,6 +74,9 @@ func (s *Session) confirmCodex(c Config, p, r object) error {
 	}
 	s.mu.Lock()
 	s.id = id
+	if s.title == nil {
+		s.title = nativeTitle(thread, "name")
+	}
 	s.configuredModel = c.Model
 	s.mu.Unlock()
 	if c.Proxy != nil {
@@ -138,7 +141,16 @@ func (s *Session) codexFailure(e object) {
 
 func (s *Session) codexUpdate(f frame) {
 	p := f.Params
-	if str(p, "threadId") != s.id || s.turn == "" {
+	if s.id == "" || str(p, "threadId") != s.id {
+		return
+	}
+	if f.Method == "thread/name/updated" {
+		if title := nativeTitle(p, "threadName"); title != nil {
+			s.title = title
+		}
+		return
+	}
+	if s.turn == "" {
 		return
 	}
 	if f.Method == "turn/completed" {
