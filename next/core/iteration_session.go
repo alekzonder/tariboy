@@ -68,6 +68,19 @@ type IterationHistory struct {
 	Events []harnesskit.Event `json:"events"`
 }
 
+// Watch reads the running session's bounded event buffer without replaying history.
+func (s *Iterations) Watch(ctx context.Context, id string, after uint64) (ThreadBatch, error) {
+	it, err := s.Get(ctx, id)
+	if err != nil {
+		return ThreadBatch{}, err
+	}
+	if it.Status != "running" || it.ExecutionMode != "session" {
+		return ThreadBatch{}, harnesskit.ErrUnsupported
+	}
+	r, err := s.target(it).Call(ctx, shim.SessionRequest{Method: "watch", After: after})
+	return ThreadBatch{RunID: id, Seq: r.Seq, Gap: r.Gap, Events: r.Events}, err
+}
+
 func (s *Iterations) History(ctx context.Context, id string) (IterationHistory, error) {
 	// Serialize offline ACP loads with launches. A live generation owns its session.
 	var out IterationHistory
@@ -200,4 +213,13 @@ func sessionResult(it *Iteration, dir string, res shim.IterationResult, readErr 
 	if res.TerminationReason == "session lost" {
 		it.Delivery = "lost"
 	}
+}
+
+// IterationOutput is a bounded snapshot. A watch replaces the previous snapshot.
+type IterationOutput struct {
+	ID     string             `json:"id"`
+	Status string             `json:"status"`
+	Events []harnesskit.Event `json:"events,omitempty"`
+	Gap    bool               `json:"gap,omitempty"`
+	Text   string             `json:"text,omitempty"`
 }

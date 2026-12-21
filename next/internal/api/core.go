@@ -33,6 +33,9 @@ func agents(a *API, r *core.Runtime) error {
 		bind(a, "core.agent.list", "List agents", "", events, func(ctx context.Context, p core.AgentListParams) ([]core.Agent, error) {
 			return r.Agents.ListPage(ctx, p.After)
 		}),
+		bind(a, "core.agent.activity", "List agents with their latest iteration", "", "core.agent. core.iteration.", func(ctx context.Context, p core.AgentListParams) (core.AgentActivityPage, error) {
+			return r.Agents.Activity(ctx, p.After)
+		}),
 		bind(a, "core.agent.get", "Show agent settings", "name", events, func(ctx context.Context, p named) (core.Agent, error) { return r.Agents.Get(ctx, p.Name) }),
 		bind(a, "core.agent.start", "Enable automatic iterations", "name", "", func(ctx context.Context, p named) (struct{}, error) { return struct{}{}, r.Agents.Start(ctx, p.Name) }),
 		bind(a, "core.agent.session.reset", "Forget the persistent session and disable automatic runs", "name", "", func(ctx context.Context, p named) (struct{}, error) {
@@ -112,6 +115,9 @@ func iterations(a *API, r *core.Runtime) error {
 		bind(a, "core.iteration.history", "Read native history and its scope", "id", "", func(ctx context.Context, p iterationID) (core.IterationHistory, error) {
 			return r.Iterations.History(ctx, p.ID)
 		}),
+		bind(a, "core.iteration.output", "Read the current iteration output", "id", "iteration.output core.iteration.finished", func(ctx context.Context, p iterationID) (core.IterationOutput, error) {
+			return iterationOutput(ctx, r.Iterations, p.ID)
+		}),
 		bind(a, "core.iteration.status", "Show live process status", "id", "", func(ctx context.Context, p iterationID) (shim.StatusResult, error) {
 			return r.Iterations.Status(ctx, p.ID)
 		}),
@@ -119,14 +125,18 @@ func iterations(a *API, r *core.Runtime) error {
 			return struct{}{}, r.Iterations.Resize(ctx, p.ID, p.Cols, p.Rows)
 		}),
 		bind(a, "core.iteration.logs", "Read the combined iteration journal or a single log stream", "id stream", "", func(ctx context.Context, p logs) (string, error) {
-			data, err := r.Iterations.Logs(ctx, p.ID, p.Stream)
-			tail := logTail(string(data))
-			if p.Stream == "" && len(tail) < len(data) {
-				tail = string(core.TrimJournal(data, len(tail)))
-			}
-			return tail, err
+			return iterationLogs(ctx, r.Iterations, p.ID, p.Stream)
 		}),
 	)
+}
+
+func iterationLogs(ctx context.Context, s *core.Iterations, id, stream string) (string, error) {
+	data, err := s.Logs(ctx, id, stream)
+	tail := logTail(string(data))
+	if stream == "" && len(tail) < len(data) {
+		tail = string(core.TrimJournal(data, len(tail)))
+	}
+	return tail, err
 }
 
 func logTail(data string) string {
@@ -228,4 +238,28 @@ func modules(a *API, r *core.Runtime) error {
 			return struct{}{}, r.Modules.Uninstall(ctx, p.Name, p.Purge)
 		}),
 	)
+}
+
+func iterationOutput(ctx context.Context, s *core.Iterations, id string) (core.IterationOutput, error) {
+	it, err := s.Get(ctx, id)
+	if err != nil {
+		return core.IterationOutput{}, err
+	}
+	out := core.IterationOutput{ID: id, Status: it.Status}
+	if it.Status == "running" {
+		switch it.ExecutionMode {
+		case "session":
+			if b, err := s.Watch(ctx, id, 0); err == nil && len(b.Events) > 0 {
+				out.Events, out.Gap = b.Events, b.Gap
+				return out, nil
+			}
+		case "tmux":
+			if text, err := s.Screen(ctx, id); err == nil {
+				out.Text = logTail(text)
+				return out, nil
+			}
+		}
+	}
+	out.Text, err = iterationLogs(ctx, s, id, "")
+	return out, err
 }

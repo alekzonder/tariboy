@@ -142,6 +142,8 @@ func details(path string) (desc, suffix, related string, flags []ck.Option) {
 		return "Read the source when execution starts and publish an immutable image. With --detach keep the directory available and unchanged until completion.", " --name basic -t latest", "image.inspect", []ck.Option{
 			ck.Flag("name").Required().Short("n").Help("Name of the resulting image"),
 			ck.Flag("tags").Name("tag").Short("t").Help("Image tag, repeat for more")}
+	case "agent.activity":
+		return "Pass the next cursor to --after until it is empty. A changed revision invalidates subsequent pages.", " --watch", "agent.list", []ck.Option{ck.Flag("after").Help("Previous page cursor")}
 	case "agent.list", "iteration.list":
 		return "Continue from the last item of the previous page with --after.", " --watch", strings.Split(path, ".")[0] + ".get", []ck.Option{ck.Flag("after").Help("Page cursor from the last item")}
 	case "mail.send":
@@ -167,6 +169,7 @@ func details(path string) (desc, suffix, related string, flags []ck.Option) {
 }
 
 var descriptions = map[string][2]string{
+	"iteration.output":    {"Watch a bounded snapshot of session events, terminal output or the journal. Use history for a completed session.", "iteration.history"},
 	"harness.list":        {"Check installed programs and capabilities known before handshake.", "harness.inspect"},
 	"iteration.screen":    {"Read private terminal output including bounded scrollback.", "iteration.send-keys"},
 	"thread.get":          {"Check current work, last outcome and pending decisions.", "thread.respond"},

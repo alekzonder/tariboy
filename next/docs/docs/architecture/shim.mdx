@@ -52,3 +52,9 @@ no new proxy lease. For ACP the adapter briefly loads the exact native
 session under the thread guard without sending a prompt.
 A thread command waits for a background status write to finish. Overlapping
 user commands that need exclusive access still return busy.
+
+Session iterations also keep a 512 KiB event buffer in the shim.
+While iterations run, the daemon's observation loop signals output
+watchers to reread the buffer, tmux pane or journal. This signal is
+transient. Only changed snapshots reach the client. A gap means that
+the beginning of the output has left the buffer.

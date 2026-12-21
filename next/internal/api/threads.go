@@ -39,7 +39,7 @@ func threads(a *API, r *core.Runtime, managed bool) error {
 		bind(a, "core.harness.inspect", "Show harness installation, settings and capabilities", "name", "", discovery.inspect),
 		bind(a, "core.thread.create", "Register a conversation", "", "", func(ctx context.Context, p core.ThreadConfig) (core.Thread, error) { return r.Threads.Create(ctx, p) }),
 		bind(a, "core.thread.update", "Change selected settings", "id", "", func(ctx context.Context, p core.ThreadPatch) (core.Thread, error) { return r.Threads.Patch(ctx, p) }),
-		bind(a, "core.thread.list", "List conversations", "", "", func(ctx context.Context, p core.ThreadFilter) ([]core.Thread, error) {
+		bind(a, "core.thread.list", "List conversations", "", "thread.changed", func(ctx context.Context, p core.ThreadFilter) ([]core.Thread, error) {
 			return r.Threads.List(ctx, p.CWD)
 		}),
 		bind(a, "core.thread.get", "Read conversation status and pending permissions", "id", "", func(ctx context.Context, p core.ThreadID) (core.Thread, error) { return r.Threads.Get(ctx, p.ID) }),

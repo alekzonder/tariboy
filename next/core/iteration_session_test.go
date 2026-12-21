@@ -135,6 +135,7 @@ func TestFreshIteration(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, status := range []string{"canceled", "timeout"} {
+		updates, stop := r.Events.Subscribe()
 		it, err := r.Iterations.StartWithPrompt(ctx, "bob", "this iteration only")
 		if err != nil {
 			t.Fatal(err)
@@ -143,6 +144,23 @@ func TestFreshIteration(t *testing.T) {
 			data, _ := os.ReadFile(filepath.Join(cwd, it.ID))
 			return strings.Contains(string(data), "this iteration only") && strings.Contains(string(data), "SKILL.md")
 		})
+		awaitIteration(t, func() bool {
+			select {
+			case e := <-updates:
+				if e.Name != "iteration.output" {
+					return false
+				}
+			default:
+				return false
+			}
+			b, err := r.Iterations.Watch(ctx, it.ID, 0)
+			return err == nil && b.Seq > 0 && len(b.Events) > 0 && b.Events[len(b.Events)-1].Text == "live reply"
+		})
+		stop()
+		page, err := r.Agents.Activity(ctx, "")
+		if err != nil || len(page.Items) != 1 || page.Next != "" || page.Items[0].Latest == nil || page.Items[0].Latest.ID != it.ID || page.Items[0].Latest.Status != "running" {
+			t.Fatal(page, err)
+		}
 		if status == "timeout" {
 			if err = r.Close(); err != nil {
 				t.Fatal(err)
@@ -156,6 +174,10 @@ func TestFreshIteration(t *testing.T) {
 			t.Fatal(err)
 		}
 		awaitIteration(t, func() bool { got, err := r.Iterations.Get(ctx, it.ID); return err == nil && got.Status == status })
+		updated, err := r.Agents.Activity(ctx, "")
+		if err != nil || updated.Revision <= page.Revision || updated.Items[0].Latest.Status != status {
+			t.Fatal(updated, err)
+		}
 		if h, err := r.Iterations.History(ctx, it.ID); err != nil || h.Scope != "iteration" {
 			t.Fatal(h, err)
 		}

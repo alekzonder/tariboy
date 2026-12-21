@@ -8,12 +8,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/alekzonder/tariboy/next/core"
-	"github.com/alekzonder/tariboy/next/internal/cli/remote"
-	"github.com/alekzonder/tariboy/next/internal/config"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
@@ -44,38 +41,6 @@ func threadRow(t core.Thread) sessionRow {
 	return sessionRow{target: target{"thread", t.ID}, title: title, status: threadActivity(t), meta: strings.Join([]string{t.Harness, t.Model, t.Effort, t.CWD}, "  "), settings: t}
 }
 
-func readSessions(ctx context.Context, cl *rpckit.HTTPClient) ([]sessionRow, error) {
-	var threads []core.Thread
-	err := cl.Call(ctx, "core.thread.list", struct{}{}, &threads)
-	if err != nil {
-		return nil, err
-	}
-	var rows []sessionRow
-	for _, t := range threads {
-		rows = append(rows, threadRow(t))
-	}
-	after := ""
-	for {
-		var agents []core.Agent
-		if err := cl.Call(ctx, "core.agent.list", map[string]string{"after": after}, &agents); err != nil {
-			return nil, err
-		}
-		if len(agents) == 0 {
-			readActivity(ctx, cl, rows)
-			return rows, nil
-		}
-		for _, a := range agents {
-			a.SetDefaults()
-			rows = append(rows, sessionRow{target: target{"agent", a.Name}, title: a.Name, meta: strings.Join([]string{a.Harness, a.ExecutionMode, a.SessionPolicy, a.Model, a.Image}, "  "), settings: a})
-		}
-		last := agents[len(agents)-1].Name
-		if last <= after {
-			return nil, fmt.Errorf("invalid agent cursor")
-		}
-		after = last
-	}
-}
-
 func (m *workspace) current() sessionRow {
 	for _, s := range m.sessions {
 		if s.target == m.selected {
@@ -83,59 +48,6 @@ func (m *workspace) current() sessionRow {
 		}
 	}
 	return sessionRow{target: m.selected, title: m.selected.id}
-}
-
-func (m *workspace) refresh() tea.Cmd {
-	if m.refreshing {
-		m.refreshAgain = true
-		return nil
-	}
-	m.refreshing = true
-	previous := agentView{m.iteration, m.events, m.journal}
-	ctx, c, sel, epoch := m.ctx, m.config, m.selected, m.epoch
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		defer cancel()
-		cl, err := remote.Client(c)
-		var rows []sessionRow
-		var agent agentView
-		if err == nil {
-			defer cl.Client.CloseIdleConnections()
-			rows, err = readSessions(ctx, cl)
-			if err == nil && sel.kind == "agent" {
-				for _, row := range rows {
-					if row.target == sel {
-						agent = readAgent(ctx, cl, row.latest, previous)
-						break
-					}
-				}
-			}
-		}
-		return apply(func() tea.Cmd {
-			m.refreshing = false
-			if epoch != m.epoch || m.refreshAgain {
-				m.refreshAgain = false
-				return m.refresh()
-			}
-			if err != nil {
-				for i := range m.sessions {
-					m.sessions[i].status = "Unknown"
-				}
-				if sel.kind == "agent" {
-					m.iteration.Status = "unavailable"
-				}
-				m.notice = execution(options{}, err).Error()
-				return nil
-			}
-			m.replaceRows(rows)
-			if sel.kind == "agent" && m.selected == sel {
-				m.iteration, m.journal = agent.it, agent.text
-				m.events = agent.events
-				m.renderFeed()
-			}
-			return nil
-		})
-	}
 }
 
 func (m *workspace) replaceRows(rows []sessionRow) {
@@ -173,33 +85,14 @@ type agentView struct {
 	text   string
 }
 
-// Offline history can launch an exclusive ACP session. Read it once per selection.
-func (v agentView) reusable(it core.Iteration) bool {
-	return it.ID != "" && it.ID == v.it.ID && it.Status == v.it.Status && it.Status != "running" && it.ExecutionMode == "session"
+func iterationHeader(it core.Iteration) string {
+	return fmt.Sprintf("Iteration %s   %s   %s   %s\n", it.ID, it.Trigger, it.Status, it.Reason)
 }
 
-func readAgent(ctx context.Context, cl *rpckit.HTTPClient, it core.Iteration, previous agentView) agentView {
-	a := agentView{it: it}
-	if it.Status == "unavailable" {
-		a.text = "Iteration status unavailable · F5 to retry"
-		return a
-	}
-	if it.ID == "" {
-		a.text = "No iterations yet. Enter instructions to start one."
-		return a
-	}
-	if previous.reusable(a.it) {
-		return previous
-	}
-	params := core.ThreadID{ID: a.it.ID}
-	a.text = fmt.Sprintf("Iteration %s   %s   %s   %s\n", a.it.ID, a.it.Trigger, a.it.Status, a.it.Reason)
-	method := "core.iteration.logs"
-	switch a.it.ExecutionMode {
-	case "tmux":
-		if a.it.Status == "running" {
-			method = "core.iteration.screen"
-		}
-	case "session":
+func readAgent(ctx context.Context, cl *rpckit.Peer, it core.Iteration) agentView {
+	a := agentView{it: it, text: iterationHeader(it)}
+	params := core.ThreadID{ID: it.ID}
+	if it.ExecutionMode == "session" {
 		var h core.IterationHistory
 		if err := cl.Call(ctx, "core.iteration.history", params, &h); err == nil && len(h.Events) > 0 {
 			a.text += "History scope · " + h.Scope + "\n"
@@ -209,7 +102,7 @@ func readAgent(ctx context.Context, cl *rpckit.HTTPClient, it core.Iteration, pr
 		a.text += "Native history unavailable · showing journal\n"
 	}
 	var result string
-	if err := cl.Call(ctx, method, params, &result); err != nil {
+	if err := cl.Call(ctx, "core.iteration.logs", params, &result); err != nil {
 		result = execution(options{}, err).Error()
 	}
 	a.text += "\n" + result
@@ -247,7 +140,7 @@ func (m *workspace) open(t target) tea.Cmd {
 	focus := m.focus(t.id == "")
 	if t.kind == "agent" {
 		m.iteration.Status = "loading"
-		return tea.Batch(focus, m.refresh())
+		return tea.Batch(focus, m.observeAgent(m.current().latest))
 	}
 	if t.kind != "thread" {
 		return focus
@@ -265,7 +158,12 @@ func (m *workspace) open(t target) tea.Cmd {
 	}
 	ctx, cancel := context.WithCancel(m.ctx)
 	m.stop = cancel
-	return tea.Batch(focus, watchSession(ctx, m.config, m.cursorRPC, m.epoch))
+	c, cursor := m.config, m.cursorRPC
+	return tea.Batch(focus, stream(ctx, m.epoch, false, func(send func(any)) {
+		if err := observeThread(ctx, c, cursor, nil, io.Discard, false, send); err != nil && ctx.Err() == nil {
+			send(err)
+		}
+	}))
 }
 
 type streamUpdate struct {
@@ -274,7 +172,9 @@ type streamUpdate struct {
 	next  tea.Cmd
 }
 
-func watchSession(ctx context.Context, c config.Config, cursor core.ThreadCursor, epoch int) tea.Cmd {
+type listUpdate streamUpdate
+
+func stream(ctx context.Context, epoch int, lists bool, run func(func(any))) tea.Cmd {
 	return func() tea.Msg {
 		ch := make(chan any, 8)
 		send := func(data any) {
@@ -285,17 +185,22 @@ func watchSession(ctx context.Context, c config.Config, cursor core.ThreadCursor
 		}
 		go func() {
 			defer close(ch)
-			if err := observeThread(ctx, c, cursor, nil, io.Discard, false, send); err != nil && ctx.Err() == nil {
-				send(err)
-			}
+			run(send)
 		}()
 		var next tea.Cmd
 		next = func() tea.Msg {
-			v, ok := <-ch
-			if !ok {
+			select {
+			case <-ctx.Done():
 				return nil
+			case v, ok := <-ch:
+				if !ok {
+					return nil
+				}
+				if lists {
+					return listUpdate{epoch, v, next}
+				}
+				return streamUpdate{epoch, v, next}
 			}
-			return streamUpdate{epoch, v, next}
 		}
 		return next()
 	}
@@ -305,26 +210,26 @@ func (m *workspace) receive(x streamUpdate) tea.Cmd {
 	if x.epoch != m.epoch {
 		return nil
 	}
-	var cmd tea.Cmd
 	switch data := x.data.(type) {
+	case agentView:
+		m.historyInfo = ""
+		m.iteration, m.journal, m.events = data.it, data.text, data.events
 	case threadSnapshot:
 		m.restoreHistory(data)
 	case core.ThreadBatch:
 		m.cursorRPC.RunID, m.cursorRPC.After = data.RunID, data.Seq
 		m.appendLive(data.Events)
-		for _, e := range data.Events {
-			if e.PermissionID != "" || e.Kind == "done" || e.Kind == "error" {
-				cmd = m.refresh()
-				break
-			}
-		}
 	case string:
 		m.events.add([]harnesskit.Event{{Kind: "notice", Text: data}})
 	case error:
-		m.historyInfo = "Stream stopped · F5 retry · " + execution(options{}, data).Error()
+		hint := "Stream stopped · F5 retry · "
+		if m.selected.kind == "agent" {
+			hint = "Output disconnected · retrying · "
+		}
+		m.historyInfo = hint + execution(options{}, data).Error()
 	}
 	m.renderFeed()
-	return tea.Batch(cmd, x.next)
+	return x.next
 }
 
 func (m *workspace) destination() (string, map[string]string) {
@@ -394,7 +299,7 @@ func (m *workspace) send() tea.Cmd {
 					delete(m.drafts, sel)
 				}
 			}
-			return m.refresh()
+			return nil
 		})
 	}
 }

@@ -64,9 +64,16 @@ or quitting. Wait for any pending one-time credentials before switching.
 Click a tool row to toggle its details. Below
 64 columns the list and conversation share one pane. Use Tab to switch.
 Drafts stay in memory while switching sessions. Leaving the workspace
-discards them. Session lists and the current iteration refresh every
-three seconds while the workspace is open, including while you wait.
-The active thread also has its own live event stream.
+discards them. The workspace follows session lists, activity and the
+selected agent's output over WebSocket. The active thread has its own
+event stream. The workspace reconnects list and agent subscriptions after
+a disconnect. F5 reloads the selection and lists. One-time actions use
+HTTP and are never automatically repeated.
+
+The same subscriptions are available outside the workspace. Run
+`tariboy thread list --watch`, `tariboy agent activity --watch` or
+`tariboy iteration output ID --watch`. Each output update replaces the
+previous snapshot. For a completed session, use `tariboy iteration history ID`.
 
 The sidebar shows actual activity for each session. `Working` means an
 active turn or iteration. `Idle` means no work is in progress. `Approve`

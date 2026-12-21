@@ -291,17 +291,16 @@ func TestTUIDelayedCompletion(t *testing.T) {
 
 func TestTUIHistoryReuse(t *testing.T) {
 	it := core.Iteration{ID: "first", Status: "completed", ExecutionMode: "session"}
-	v := agentView{it: it}
-	if !v.reusable(it) {
-		t.Fatal("would restart offline harness on every tick")
+	m := navModel(t)
+	if m.observeAgent(it) == nil || m.observeAgent(it) != nil {
+		t.Fatal("would restart offline harness on every list update")
 	}
 	it.ID = "second"
-	if v.reusable(it) {
+	if m.observeAgent(it) == nil {
 		t.Fatal("showing previous iteration")
 	}
 	it.Status = "running"
-	v.it = it
-	if v.reusable(it) {
+	if m.observeAgent(it) == nil {
 		t.Fatal("stale live view")
 	}
 }

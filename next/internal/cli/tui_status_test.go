@@ -2,53 +2,21 @@ package cli
 
 import (
 	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"charm.land/lipgloss/v2"
 	"github.com/alekzonder/tariboy/next/core"
 	"github.com/alekzonder/tariboy/next/internal/config"
-	"github.com/alekzonder/tariboy/next/libs/rpckit"
 	"github.com/charmbracelet/x/ansi"
 )
 
 func TestTUIAgentActivity(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var q struct {
-			ID     int
-			Method string
-			Params struct{ Name, After string }
-		}
-		if err := json.NewDecoder(r.Body).Decode(&q); err != nil {
-			t.Error(err)
-			return
-		}
-		var result any = []string{}
-		switch q.Method {
-		case "core.thread.list":
-		case "core.agent.list":
-			if q.Params.After == "" {
-				result = []map[string]any{{"name": "automatic", "running": true}, {"name": "manual"}, {"name": "offline"}}
-			}
-		case "core.iteration.list":
-			switch q.Params.Name {
-			case "automatic":
-				result = []core.Iteration{{ID: "a", Status: "completed"}}
-			case "manual":
-				result = []core.Iteration{{ID: "b", Status: "running"}, {ID: "c", Status: "failed"}}
-			default:
-				w.WriteHeader(503)
-				return
-			}
-		default:
-			t.Error(q.Method)
-		}
-		json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": q.ID, "result": result})
-	}))
-	defer srv.Close()
-	rows, err := readSessions(t.Context(), &rpckit.HTTPClient{URL: srv.URL, Client: srv.Client()})
+	rows, err := activityRows(t.Context(), nil, json.RawMessage(`{"items":[
+		{"agent":{"name":"automatic","running":true},"latest":{"id":"a","status":"completed"}},
+		{"agent":{"name":"manual"},"latest":{"id":"b","status":"running"}},
+		{"agent":{"name":"offline"},"latest":{"status":"unavailable"}}
+	]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,16 +103,13 @@ func TestTUIBusySend(t *testing.T) {
 	}
 }
 
-func TestTUIQueuedRefresh(t *testing.T) {
-	m := newWorkspace(t.Context(), options{}, config.Config{}, Builtins(nil))
-	m.refreshing = true
-	m.Update(tick{})
-	if m.refreshAgain {
-		t.Fatal("timer queued overlapping refresh")
-	}
+func TestTUIStaleLists(t *testing.T) {
+	m := navModel(t)
 	m.refresh()
-	if !m.refreshAgain {
-		t.Fatal("dropped refresh after mutation")
+	m.refresh()
+	m.receiveLists(listUpdate{epoch: m.listEpoch - 1, data: []sessionRow{{title: "stale"}}})
+	if len(m.sessions) != 0 {
+		t.Fatal("applied stale snapshot")
 	}
 }
 

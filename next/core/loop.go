@@ -50,34 +50,41 @@ func (s *Iterations) poll(ctx context.Context, recovering bool) error {
 	if err != nil {
 		return err
 	}
+	active := false
 	for _, a := range agents {
-		if err := s.tick(ctx, a, recovering); err != nil {
+		running, err := s.tick(ctx, a, recovering)
+		active = active || running
+		if err != nil {
 			if recovering || ctx.Err() != nil {
 				return err
 			}
 			s.r.opts.Logger.Error("iteration", "agent", a.Name, "err", err)
 		}
 	}
+	// A single transient hint covers files, panes and shim output between lifecycle events.
+	if active && !recovering {
+		return s.r.bus.Publish("iteration.output", nil)
+	}
 	return nil
 }
 
-func (s *Iterations) tick(ctx context.Context, a Agent, recovering bool) error {
+func (s *Iterations) tick(ctx context.Context, a Agent, recovering bool) (bool, error) {
 	it, err := s.store.Latest(ctx, a.Name)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return err
+		return false, err
 	}
 	if it.Status == "running" {
-		return s.observe(ctx, it, recovering)
+		return true, s.observe(ctx, it, recovering)
 	}
 	if recovering || !a.Running {
-		return nil
+		return false, nil
 	}
 	trigger := "mail"
 	if a.IntervalSeconds > 0 && time.Since(it.EndedAt) >= time.Duration(a.IntervalSeconds)*time.Second {
 		trigger = "interval"
 	}
 	_, err = s.launch(ctx, a, trigger, "")
-	return err
+	return false, err
 }
 
 func (s *Iterations) observe(ctx context.Context, it Iteration, recovering bool) error {
