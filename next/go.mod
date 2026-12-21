@@ -11,19 +11,38 @@ replace github.com/alekzonder/tariboy/next/libs/mailkit => ./libs/mailkit
 replace github.com/alekzonder/tariboy/next/libs/rpckit => ./libs/rpckit
 
 require (
+	charm.land/bubbles/v2 v2.2.2
+	charm.land/bubbletea/v2 v2.4.1
+	charm.land/lipgloss/v2 v2.1.1
 	github.com/alekzonder/tariboy/next/core v0.0.0-20261218051404-0ee312ceb7bf
 	github.com/alekzonder/tariboy/next/libs/imagekit v0.0.0-20261217151711-25227060bf34
 	github.com/alekzonder/tariboy/next/libs/mailkit v0.0.0-20261217074837-e8effd3dd928
 	github.com/alekzonder/tariboy/next/libs/moduleproto v0.0.0-20261217110441-0d89944f265d
 	github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0-20261217110441-0d89944f265d
+	github.com/charmbracelet/x/ansi v0.12.0
 )
 
-require golang.org/x/crypto v0.51.0 // indirect
+require (
+	github.com/atotto/clipboard v0.1.4 // indirect
+	github.com/bits-and-blooms/bitset v1.24.6 // indirect
+	github.com/charmbracelet/colorprofile v0.4.3 // indirect
+	github.com/charmbracelet/ultraviolet v0.0.0-20261204153200-39a299002c94 // indirect
+	github.com/charmbracelet/x/term v0.2.2 // indirect
+	github.com/charmbracelet/x/termios v0.1.1 // indirect
+	github.com/charmbracelet/x/windows v0.2.2 // indirect
+	github.com/lucasb-eyer/go-colorful v1.4.1 // indirect
+	github.com/mattn/go-runewidth v0.0.31 // indirect
+	github.com/muesli/cancelreader v0.2.2 // indirect
+	github.com/rivo/uniseg v0.4.8-0.20261110175422-3a370411ca06 // indirect
+	github.com/xo/terminfo v1.0.0 // indirect
+	golang.org/x/crypto v0.51.0 // indirect
+	golang.org/x/sync v0.22.0 // indirect
+)
 
 require (
 	github.com/clipperhouse/displaywidth v0.11.0
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
-	github.com/dustin/go-humanize v1.0.1 // indirect
+	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/mattn/go-isatty v0.0.20 // indirect
 	github.com/ncruces/go-strftime v1.0.0 // indirect
@@ -50,7 +69,7 @@ require (
 	github.com/invopop/jsonschema v0.14.0 // indirect
 	github.com/pb33f/ordered-map/v2 v2.3.1 // indirect
 	go.yaml.in/yaml/v4 v4.0.0-rc.2 // indirect
-	golang.org/x/sys v0.45.0 // indirect
+	golang.org/x/sys v0.47.0 // indirect
 	golang.org/x/term v0.43.0
 	gopkg.in/yaml.v3 v3.0.1
 )

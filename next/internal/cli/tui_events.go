@@ -1,0 +1,57 @@
+package cli
+
+import (
+	"cmp"
+	"slices"
+
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
+)
+
+type timeline []harnesskit.Event
+
+func (l *timeline) add(events []harnesskit.Event) {
+	l.appendEvents(events)
+	// Keep live rendering bounded. Explicit history remains complete.
+	size := 0
+	for i := len(*l) - 1; i >= 0; i-- {
+		e := (*l)[i]
+		size += len(e.Text) + len(e.ItemID) + len(e.RequestID) + len(e.Status) + 128
+		if size > 192<<10 && i < len(*l)-1 {
+			*l = slices.Delete(*l, 0, i)
+			(*l)[0] = harnesskit.Event{Kind: "notice", Text: "Earlier events omitted · F2 for history"}
+			break
+		}
+	}
+}
+
+func (l *timeline) appendEvents(events []harnesskit.Event) {
+	for _, e := range events {
+		rows := *l
+		if e.Kind == "delta" && len(rows) > 0 {
+			last := &rows[len(rows)-1]
+			if last.Kind == e.Kind && last.RequestID == e.RequestID && last.ItemID == e.ItemID && len(last.Text) < 64<<10 {
+				last.Text += e.Text
+				continue
+			}
+		}
+		if (e.Kind == "tool" || e.Kind == "result") && e.ItemID != "" && rows.mergeTool(e) {
+			continue
+		}
+		*l = append(rows, e)
+	}
+}
+
+func (l timeline) mergeTool(e harnesskit.Event) bool {
+	for i := len(l) - 1; i >= 0; i-- {
+		old := &l[i]
+		if old.Kind == "tool" && old.ItemID == e.ItemID && old.RequestID == e.RequestID && old.SessionID == e.SessionID {
+			e.Text = cmp.Or(e.Text, old.Text)
+			if e.Kind == "tool" {
+				e.Status = cmp.Or(e.Status, old.Status)
+			}
+			*old = e
+			return true
+		}
+	}
+	return false
+}

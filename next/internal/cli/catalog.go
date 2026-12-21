@@ -23,6 +23,7 @@ func Builtins(data []byte) remote.Catalog {
 		commands[key] = remote.Binding{Definition: c}
 	}
 	add(local.UpdateCommand, nil)
+	add(ck.Define[struct{}]("tui", ck.Stream(), ck.Summary("Open the interactive operator workspace"), ck.Description("Browse threads and agents. Press Ctrl+K for workspace sections, F2 for actions and Ctrl+C to exit. Requires a terminal without --json."), ck.Examples("tariboy tui", "tariboy --context team tui")))
 	accessCommands(add)
 	for _, cmd := range []struct{ path, summary, description string }{
 		{"version", "Print the CLI version", "Works without a daemon or configuration."},

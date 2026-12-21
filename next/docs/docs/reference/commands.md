@@ -23,6 +23,7 @@ tariboy image build --source . -n basic -t trial
 
 | Group | Operations |
 | --- | --- |
+| tui | [Interactive workspace](../binaries/operator-cli.mdx#interactive-workspace) for threads, agents and operator commands |
 | Local | paths, doctor, config show/validate, daemon start/stop/status/restart/logs |
 | agent | create, get, update (selected settings), list, assign, start, stop, session reset, remove |
 | harness | list, inspect |

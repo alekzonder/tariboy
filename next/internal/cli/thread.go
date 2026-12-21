@@ -24,9 +24,14 @@ type threadView struct {
 	id      core.ThreadID
 	out     io.Writer
 	machine bool
+	notify  func(any)
 }
 
 func threadStream(ctx context.Context, c config.Config, id string, in io.Reader, out io.Writer, machine bool) error {
+	return observeThread(ctx, c, core.ThreadCursor{ID: id}, in, out, machine, nil)
+}
+
+func observeThread(ctx context.Context, c config.Config, cursor core.ThreadCursor, in io.Reader, out io.Writer, machine bool, notify func(any)) error {
 	cl, err := remote.Client(c)
 	if err != nil {
 		return err
@@ -34,8 +39,8 @@ func threadStream(ctx context.Context, c config.Config, id string, in io.Reader,
 	defer cl.Client.CloseIdleConnections()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	v := threadView{cl, core.ThreadID{ID: id}, out, machine}
-	cursor := core.ThreadCursor{ID: id}
+	v := threadView{cl, core.ThreadID{ID: cursor.ID}, out, machine, notify}
+
 	var lines chan string
 	readErr := make(chan error, 1)
 	for attempt := 0; ; attempt++ {
@@ -132,7 +137,9 @@ func (v threadView) follow(ctx context.Context, peer *rpckit.Peer, cursor *core.
 					return err
 				}
 			}
-			if v.machine {
+			if v.notify != nil {
+				v.notify(b)
+			} else if v.machine {
 				err = json.NewEncoder(v.out).Encode(data)
 			} else {
 				err = v.events(b.Events)
@@ -146,6 +153,10 @@ func (v threadView) follow(ctx context.Context, peer *rpckit.Peer, cursor *core.
 }
 
 func (v threadView) print(data any, line string) error {
+	if v.notify != nil {
+		v.notify(line)
+		return nil
+	}
 	if v.machine {
 		return json.NewEncoder(v.out).Encode(data)
 	}
@@ -157,10 +168,12 @@ func (v threadView) status(ctx context.Context, peer *rpckit.Peer, recoverGap bo
 	if err := peer.Call(ctx, "core.thread.get", v.id, &t); err != nil {
 		return err
 	}
-	if err := v.print(t, strings.TrimSpace(t.Status+" "+t.Reason)); err != nil {
+	if v.notify != nil {
+		v.notify(t)
+	} else if err := v.print(t, strings.TrimSpace(t.Status+" "+t.Reason)); err != nil {
 		return err
 	}
-	if !v.machine {
+	if !v.machine && v.notify == nil {
 		if err := v.events(t.Permissions); err != nil {
 			return err
 		}
@@ -177,6 +190,10 @@ func (v threadView) status(ctx context.Context, peer *rpckit.Peer, recoverGap bo
 			return v.print(map[string]bool{"history_unavailable": true}, "Native history unavailable")
 		}
 		return err
+	}
+	if v.notify != nil {
+		v.notify(history)
+		return nil
 	}
 	if v.machine {
 		return json.NewEncoder(v.out).Encode(map[string]any{"history": history})

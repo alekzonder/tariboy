@@ -293,9 +293,20 @@ func claudeEvents(m object) []Event {
 		case "text":
 			events = append(events, Event{Kind: kind, Text: str(part, "text")})
 		case "tool_use":
-			events = append(events, Event{Kind: "tool", ItemID: str(part, "id")})
+			e := Event{Kind: "tool", ItemID: str(part, "id")}
+			switch name := str(part, "name"); name {
+			case "Read", "Write", "Edit", "MultiEdit", "Bash", "Glob", "Grep", "WebFetch", "WebSearch", "TodoWrite", "Agent", "Task", "NotebookEdit":
+				e.Text = name
+			}
+			events = append(events, e)
 		case "tool_result":
-			events = append(events, Event{Kind: "result", ItemID: str(part, "tool_use_id")})
+			e := Event{Kind: "result", ItemID: str(part, "tool_use_id")}
+			if part["is_error"] == true {
+				e.Status = "failed"
+			} else if part["is_error"] == false {
+				e.Status = "completed"
+			}
+			events = append(events, e)
 		}
 	}
 	return events
