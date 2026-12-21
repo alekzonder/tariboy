@@ -32,6 +32,18 @@ and start with fresh [state](architecture/state-model.mdx). Remove
 old TARIBOY_* overrides from the launch environment. Never synthesize
 a VERSION marker. No data migration is provided.
 
+## Changes in 0.909.0
+
+The [interactive workspace](binaries/operator-cli.mdx#interactive-workspace)
+shows up to two lines of each shell command. Click either line or press
+Ctrl+T to see the full command supplied by the harness. Common credential
+arguments are masked. Treat command text as private.
+
+Threads use the native session name when available. An explicit title
+set in F6 takes priority. Clear it to use the native name again. Names
+survive unload and restart. Opening an older thread can recover its name
+from history. Unnamed threads show the project and a short ID.
+
 ## Changes in 0.908.0
 
 In the [interactive workspace](binaries/operator-cli.mdx#interactive-workspace),
