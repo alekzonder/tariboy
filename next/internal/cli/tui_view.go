@@ -22,16 +22,16 @@ const tuiHelp = `Sessions
 
 Conversation
   Enter  send     Ctrl+J  new line     Ctrl+T  tool details
-  PgUp / PgDn  scroll     Ctrl+End  follow output
+  PgUp / PgDn  page    Shift+↑ ↓  line    Ctrl+Home / End  top / follow
   Sending to an idle agent starts one iteration.
   Session input steers a turn when supported. Tmux adds Enter.
-  F5  refresh     Esc  back     Ctrl+C  exit and leave work running
+  F5  reload history     Esc  back     Ctrl+C  exit and leave work running
 
 Forms
   Tab / Shift+Tab  switch panes     /  search menus or fields
   ↑ ↓  cycle     Home / End  first / last     Enter  choose or edit
   Type to edit     Enter  apply     Esc  undo edit or go back
-  Ctrl+S / Cmd+S  submit     Ctrl+J  new line
+  End  select final action     Ctrl+S / Cmd+S  submit     Ctrl+J  new line
   F7  list choices     Ctrl+N  cycle values or load suggestions
   Lists accept JSON arrays. Clear an existing list with [].
   Type true or false for switches. Use absolute paths on the server.`
@@ -105,7 +105,7 @@ func (m *workspace) View() tea.View {
 		}
 		panes = append(panes, lipgloss.NewStyle().Width(m.width-left).Padding(1, 2, 0).Height(m.height-2).MaxHeight(m.height-2).Render(body))
 	}
-	hints := "Ctrl K Workspace    F2 Actions    Tab Focus    Ctrl T Tools    F1 Help    Ctrl C Exit"
+	hints := "Ctrl K Workspace    F2 Actions    Tab Focus    PgUp/Dn Scroll    Ctrl T Tools    F1 Help"
 	if m.onSide() {
 		hints = "Enter Open   / Search   F3 Thread   F4 Agent   Ctrl K Workspace   F1 Help"
 	}
@@ -215,7 +215,7 @@ func (m *workspace) conversation() string {
 	}
 	w := m.bodyWidth()
 	header := mint.Render(short(s.title, w/2)) + "  " + muted.Render(short(status, w/2-2))
-	return header + "\n\n" + m.feed.View() + "\n\n" + m.input.View() + "\n" + muted.Render(short(s.meta, w))
+	return header + "\n\n" + m.feed.View() + "\n" + mint.Render(short(m.readingLine(), w)) + "\n" + m.input.View() + "\n" + muted.Render(short(cmp.Or(m.historyInfo, s.meta), w))
 }
 
 func (m *workspace) renderFeed() {
@@ -232,14 +232,18 @@ func (m *workspace) renderFeed() {
 		line += strings.Count(wrapped, "\n")
 	}
 	appendText(safeText(m.journal))
-	for i, e := range m.events {
-		if e.Kind == "tool" || e.Kind == "result" {
-			m.toolHits[line] = i
+	i := 0
+	for _, events := range []timeline{m.history, m.events} {
+		for _, e := range events {
+			if e.Kind == "tool" || e.Kind == "result" {
+				m.toolHits[line] = i
+			}
+			appendText(eventLine(e, m.expanded != m.toggled[i]))
+			i++
 		}
-		appendText(eventLine(e, m.expanded != m.toggled[i]))
 	}
 	if b.Len() == 0 {
-		b.WriteString(muted.Render("Waiting for messages · F2 for history"))
+		b.WriteString(muted.Render(short(m.emptyFeed(), m.bodyWidth())))
 	}
 	m.feed.SetContent(b.String())
 	if bottom {
@@ -263,9 +267,28 @@ func eventLine(e harnesskit.Event, expanded bool) string {
 			icon = violet.Render("·")
 		}
 		status = cmp.Or(status, e.Kind)
-		line := fmt.Sprintf("%s  %-22s  %s\n", icon, cmp.Or(text, "Tool"), status)
+		if e.ExitCode != nil {
+			status += fmt.Sprintf(" · exit %d", *e.ExitCode)
+		}
+		label := cmp.Or(text, "Tool")
+		if e.Detail != "" {
+			if expanded {
+				status += "\n      " + safeText(e.Detail)
+			} else {
+				label = short(e.Detail, 60)
+			}
+		} else if expanded {
+			status += "\n      No command or target available"
+		}
+		line := fmt.Sprintf("%s  %-22s  %s\n", icon, label, status)
 		if expanded {
-			return "  ▾ " + line + muted.Render("      Item  "+safeText(e.ItemID)+"\n      Turn  "+safeText(e.RequestID)) + "\n"
+			if e.ItemID != "" {
+				line += muted.Render("      Item  "+safeText(e.ItemID)) + "\n"
+			}
+			if e.RequestID != "" {
+				line += muted.Render("      Turn  "+safeText(e.RequestID)) + "\n"
+			}
+			return "  ▾ " + line
 		}
 		return "  ▸ " + line
 	case "error":

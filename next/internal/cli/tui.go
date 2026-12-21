@@ -76,7 +76,9 @@ type workspace struct {
 	input                  textarea.Model
 	drafts                 map[target]string
 	feed                   viewport.Model
-	events                 timeline
+	events, history        timeline
+	historyInfo            string
+	unread                 int
 	conversations          map[string]conversation
 	cursorRPC              core.ThreadCursor
 	iteration              core.Iteration
@@ -152,6 +154,9 @@ func (m *workspace) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		} else {
 			m.feed, _ = m.feed.Update(x)
+			if m.feed.AtBottom() {
+				m.unread = 0
+			}
 		}
 		return m, nil
 	default:
@@ -253,6 +258,12 @@ func (m *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 
 func (m *workspace) workspaceKey(k tea.KeyPressMsg) tea.Cmd {
 	key := k.String()
+	if scrollHistory(&m.feed, key) {
+		if m.feed.AtBottom() {
+			m.unread = 0
+		}
+		return nil
+	}
 	switch key {
 	case "ctrl+k":
 		return m.sections()
@@ -265,6 +276,12 @@ func (m *workspace) workspaceKey(k tea.KeyPressMsg) tea.Cmd {
 	case "f4":
 		return m.form("agent create", nil)
 	case "f5":
+		if m.top() == nil && m.selected.kind == "thread" {
+			side := m.side
+			cmd := m.open(m.selected)
+			m.focus(side)
+			return tea.Batch(cmd, m.refresh())
+		}
 		return m.refresh()
 	case "f6":
 		if m.selected.id != "" {
@@ -274,12 +291,6 @@ func (m *workspace) workspaceKey(k tea.KeyPressMsg) tea.Cmd {
 		m.expanded = !m.expanded
 		clear(m.toggled)
 		m.renderFeed()
-	case "pgup":
-		m.feed.PageUp()
-	case "pgdown":
-		m.feed.PageDown()
-	case "ctrl+end":
-		m.feed.GotoBottom()
 	default:
 		if m.onSide() {
 			return m.sideKey(k)
@@ -332,7 +343,9 @@ func (m *workspace) pageKey(p *page, k tea.KeyPressMsg) tea.Cmd {
 		return m.formKey(p, k)
 	}
 	if p.text != nil {
-		*p.text, _ = p.text.Update(k)
+		if !scrollHistory(p.text, k.String()) {
+			*p.text, _ = p.text.Update(k)
+		}
 		return nil
 	}
 	return m.menuKey(p, k)

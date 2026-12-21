@@ -206,6 +206,21 @@ func codexItem(item object) Event {
 		e.Kind = "tool"
 		e.Text = str(item, "type")
 		e.Status = str(item, "status")
+		switch e.Text {
+		case "commandExecution":
+			e.Detail = commandSummary(str(item, "command"))
+			if code, ok := item["exitCode"].(float64); ok && code == float64(int(code)) {
+				n := int(code)
+				e.ExitCode = &n
+			}
+		case "fileChange":
+			e.Detail = toolPaths(list(item, "changes"))
+		case "mcpToolCall", "dynamicToolCall", "collabAgentToolCall":
+			e.Detail = toolName(str(item, "tool"))
+			if server := toolName(str(item, "server")); server != "" && e.Detail != "" {
+				e.Detail = server + "." + e.Detail
+			}
+		}
 	}
 	return e
 }
