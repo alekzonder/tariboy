@@ -21,6 +21,7 @@ const tuiHelp = `Sessions
   Ctrl+K   mail, images, modules, operations, access and settings
 
 Conversation
+  ←  session list when the message is empty
   Enter  send     Ctrl+J  new line     Ctrl+T  tool details
   PgUp / PgDn  page    Shift+↑ ↓  line    Ctrl+Home / End  top / follow
   Sending to an idle agent starts one iteration.
@@ -29,6 +30,7 @@ Conversation
 
 Forms
   Tab / Shift+Tab  switch panes     /  search menus or fields
+  Open a session from any page. Confirm before discarding changes.
   ↑ ↓  cycle     Home / End  first / last     Enter  choose or edit
   Type to edit     Enter  apply     Esc  undo edit or go back
   End  select final action     Ctrl+S / Cmd+S  submit     Ctrl+J  new line
@@ -107,7 +109,7 @@ func (m *workspace) View() tea.View {
 	}
 	hints := "Ctrl K Workspace    F2 Actions    Tab Focus    PgUp/Dn Scroll    Ctrl T Tools    F1 Help"
 	if m.onSide() {
-		hints = "Enter Open   / Search   F3 Thread   F4 Agent   Ctrl K Workspace   F1 Help"
+		hints = "Enter Open   / Search   Tab Pane   F3 Thread   F4 Agent   Ctrl K Workspace   F1 Help"
 	}
 	if p := m.top(); p != nil && !p.side {
 		hints = "↑ ↓ Select    / Search    Enter Open    Tab Pane    Esc Back"
@@ -121,7 +123,10 @@ func (m *workspace) View() tea.View {
 			hints = "Enter Apply   Ctrl J Newline   Esc Undo edit   Ctrl S Submit   Tab Pane"
 		}
 		if p.text != nil {
-			hints = "↑ ↓ Scroll    PgUp PgDn Page    Esc Back"
+			hints = "↑ ↓ Scroll    PgUp PgDn Page    Tab Pane    Esc Back"
+		}
+		if p.confirm {
+			hints = "↑ ↓ Select    Enter Choose    Esc Keep editing"
 		}
 	}
 	foot := muted.Render(short(hints, m.width-2))
@@ -162,7 +167,11 @@ func (m *workspace) sidebar(w int) string {
 	}
 	search := muted.Render("/ Search sessions")
 	if m.search || m.filter != "" {
-		search = mint.Render(short("/ "+m.filter+"▏", width))
+		cursor := ""
+		if m.search && m.onSide() {
+			cursor = "▏"
+		}
+		search = mint.Render(short("/ "+m.filter+cursor, width))
 	}
 	head := mint.Render(short("◆ tariboy  "+m.config.Context, width)) + "\n\n" + search + "\n\n"
 	space := m.height - 10
@@ -181,7 +190,7 @@ func (m *workspace) sidebar(w int) string {
 	}
 	bottom := violet.Render("≡ Workspace  ^K")
 	if m.onSide() && m.cursor == len(rows) {
-		bottom = highlight.Render("≡ Workspace  ^K")
+		bottom = highlight.Render("❯ Workspace  ^K")
 	}
 	body := head + strings.Join(lines, "\n") + strings.Repeat("\n", space-len(lines)+1) + bottom
 	return lipgloss.NewStyle().Background(lipgloss.Color("#171e2b")).Width(w).Height(m.height-2).Padding(1, 1, 0, 2).Render(body)
@@ -353,6 +362,9 @@ func (m *workspace) pageView(p *page) string {
 		it := p.items[i]
 		line := short(it.label, w)
 		if i == p.cursor && !p.side {
+			if p.confirm {
+				line = short("❯ "+it.label, w)
+			}
 			line = highlight.Width(w).Render(line)
 		}
 		fmt.Fprintln(&b, line)

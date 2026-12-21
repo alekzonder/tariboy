@@ -42,6 +42,7 @@ output must be terminals. Use the individual CLI commands for scripts.
 | Home / End | Jump to the first or last item |
 | / | Search sessions, menus, choices or form fields by name |
 | Tab / Shift+Tab | Switch panes while keeping the open page and edits |
+| Left | Focus the session list when the message is empty |
 | F3 / F4 | Create a thread or an agent |
 | F2 / F6 | Open actions for the active session or edit its settings |
 | Ctrl+K | Open the workspace sections |
@@ -53,7 +54,14 @@ output must be terminals. Use the individual CLI commands for scripts.
 | F5 / F1 | Refresh sessions and reload thread history or show keyboard help |
 | Esc / Ctrl+C | Go back or exit without stopping work |
 
-Click a session to open it or a tool row to toggle its details. Below
+From any menu, search or form, press Tab and select a thread or agent
+with Up, Down and Enter. Click a session to open it directly. The ❯
+marker shows the focused row. Tab returns to the page without closing it.
+If you would lose unsaved form edits, choose Keep editing (also Esc) or
+Discard changes. The prompt also applies when closing a changed form
+or quitting. Wait for any pending one-time credentials before switching.
+
+Click a tool row to toggle its details. Below
 64 columns the list and conversation share one pane. Use Tab to switch.
 Drafts stay in memory while switching sessions. Leaving the workspace
 discards them. Session lists and the current iteration refresh every
@@ -133,8 +141,8 @@ effort levels. Custom values can still be typed. The image picker inserts
 a digest. Each capability selection toggles one grant requested by the
 image. Supply lists as JSON arrays and objects as JSON.
 Use paths accessible on the server. Move to the last row with End and
-press Enter on Save changes, Create, Send or Run. Cancel discards the
-form. Ctrl+S also submits. Cmd+S works if the terminal sends Super+S.
+press Enter on Save changes, Create, Send or Run. Cancel closes the
+form after confirming any edits. Ctrl+S also submits. Cmd+S works if the terminal sends Super+S.
 F6 saves only changed
 settings, so clearing a string or supplying zero is meaningful. Password
 prompts, module approval and streaming commands use the regular CLI

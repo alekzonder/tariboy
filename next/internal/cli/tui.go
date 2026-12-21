@@ -58,6 +58,7 @@ type page struct {
 	text       *viewport.Model
 	form       *commandForm
 	locked     bool
+	confirm    bool
 }
 type workspace struct {
 	sideHits               map[int]int
@@ -224,8 +225,17 @@ func (m *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 		m.notice = "Waiting for one-time credentials…"
 		return nil
 	}
+	if p := m.top(); p != nil && p.confirm {
+		switch key {
+		case "esc":
+			return m.choose(p, 0)
+		case "up", "down", "enter", "home", "end":
+			return m.menuKey(p, k)
+		}
+		return nil
+	}
 	if key == "ctrl+c" {
-		return tea.Quit
+		return m.leave(m.pages, func() tea.Cmd { return tea.Quit })
 	}
 	if key == "tab" || key == "shift+tab" {
 		return m.switchPane()
@@ -237,8 +247,7 @@ func (m *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 				p.form.load(p)
 				return nil
 			}
-			m.pages = m.pages[:len(m.pages)-1]
-			return nil
+			return m.back()
 		}
 		return m.pageKey(p, k)
 	}
@@ -297,6 +306,9 @@ func (m *workspace) workspaceKey(k tea.KeyPressMsg) tea.Cmd {
 		if m.onSide() {
 			return m.sideKey(k)
 		}
+		if key == "left" && m.input.Value() == "" {
+			return m.focus(true)
+		}
 		if key == "enter" {
 			return m.send()
 		}
@@ -335,7 +347,7 @@ func (m *workspace) sideKey(k tea.KeyPressMsg) tea.Cmd {
 		if m.cursor >= len(rows) {
 			return m.sections()
 		}
-		return m.open(rows[m.cursor].target)
+		return m.selectSession(rows[m.cursor].target)
 	}
 	return nil
 }
@@ -384,10 +396,12 @@ func (m *workspace) filtered() []sessionRow {
 
 func (m *workspace) click(x, y int) tea.Cmd {
 	if p := m.top(); p != nil {
-		if p.locked {
+		if p.locked || p.confirm && x < m.sideWidth() {
 			return nil
 		}
-		p.side = x < m.sideWidth()
+		if p.side != (x < m.sideWidth()) {
+			m.switchPane()
+		}
 		if !p.side {
 			return m.pageClick(p, y)
 		}
@@ -411,7 +425,7 @@ func (m *workspace) click(x, y int) tea.Cmd {
 			rows := m.filtered()
 			if i < len(rows) {
 				m.cursor = i
-				return m.open(rows[i].target)
+				return m.selectSession(rows[i].target)
 			}
 		}
 		return nil

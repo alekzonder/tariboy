@@ -20,6 +20,7 @@ type commandForm struct {
 	key             string
 	def             ck.Command
 	initial, values map[string]string
+	opened          map[string]string
 	input           textarea.Model
 	displayed       string
 	editing         bool
@@ -64,6 +65,7 @@ func (m *workspace) form(key string, defaults map[string]string) tea.Cmd {
 	if key == "thread create" {
 		f.values["cwd"] = "."
 	}
+	f.opened = maps.Clone(f.values)
 	p := &page{title: key, form: f}
 	for p.cursor < len(def.Fields) && defaults[def.Fields[p.cursor].Key] != "" {
 		p.cursor++
@@ -81,6 +83,19 @@ func (m *workspace) form(key string, defaults map[string]string) tea.Cmd {
 		return f.input.Focus()
 	}
 	return nil
+}
+
+func (f *commandForm) changed(p *page) bool {
+	for i, field := range f.def.Fields {
+		value := f.values[field.Key]
+		if i == p.cursor && f.input.Value() != f.displayed {
+			value = f.input.Value()
+		}
+		if value != f.opened[field.Key] {
+			return true
+		}
+	}
+	return false
 }
 
 func (f *commandForm) load(p *page) {
@@ -137,9 +152,7 @@ func (f *commandForm) label(i int) string {
 
 func (m *workspace) formAction(p *page) tea.Cmd {
 	if p.cursor == len(p.form.def.Fields) {
-		m.notice = ""
-		m.pages = m.pages[:len(m.pages)-1]
-		return nil
+		return m.back()
 	}
 	return m.submit(p)
 }
