@@ -22,6 +22,7 @@ type commandForm struct {
 	initial, values map[string]string
 	input           textarea.Model
 	displayed       string
+	editing         bool
 	options         fieldOptions
 }
 
@@ -69,6 +70,9 @@ func (m *workspace) form(key string, defaults map[string]string) tea.Cmd {
 	}
 	if p.cursor == len(def.Fields) {
 		p.cursor = 0
+		if len(def.Fields) == 0 {
+			p.cursor = 1
+		}
 	}
 	m.pages = append(m.pages, p)
 	f.input.SetWidth(m.bodyWidth())
@@ -80,6 +84,10 @@ func (m *workspace) form(key string, defaults map[string]string) tea.Cmd {
 }
 
 func (f *commandForm) load(p *page) {
+	f.editing = false
+	if p.cursor >= len(f.def.Fields) {
+		return
+	}
 	field := f.def.Fields[p.cursor]
 	f.options = f.fieldOptions(field)
 	f.input.SetValue(f.values[field.Key])
@@ -88,7 +96,7 @@ func (f *commandForm) load(p *page) {
 }
 
 func (f *commandForm) save(p *page) {
-	if value := f.input.Value(); value != f.displayed {
+	if value := f.input.Value(); p.cursor < len(f.def.Fields) && value != f.displayed {
 		f.values[f.def.Fields[p.cursor].Key] = value
 		f.displayed = value
 	}
@@ -100,61 +108,152 @@ func (f *commandForm) move(p *page, i int) {
 	f.load(p)
 }
 
+func (f *commandForm) action() string {
+	switch f.key {
+	case "agent update", "thread update", "config set":
+		return "Save changes"
+	case "agent create":
+		return "Create agent"
+	case "thread create":
+		return "Create thread"
+	case "mail send", "mail reply", "iteration send", "thread send":
+		return "Send"
+	}
+	if strings.HasSuffix(f.key, " remove") || strings.HasSuffix(f.key, " delete") {
+		return "Delete"
+	}
+	return "Run"
+}
+
+func (f *commandForm) label(i int) string {
+	switch i {
+	case len(f.def.Fields):
+		return "Cancel"
+	case len(f.def.Fields) + 1:
+		return f.action()
+	}
+	return f.def.Fields[i].Name
+}
+
+func (m *workspace) formAction(p *page) tea.Cmd {
+	if p.cursor == len(p.form.def.Fields) {
+		m.notice = ""
+		m.pages = m.pages[:len(m.pages)-1]
+		return nil
+	}
+	return m.submit(p)
+}
+
+func (m *workspace) formSearch(p *page) tea.Cmd {
+	f := p.form
+	items := make([]choice, len(f.def.Fields)+2)
+	for i := range items {
+		items[i] = choice{label: f.label(i), run: func() tea.Cmd { f.move(p, i); return nil }}
+	}
+	return m.searchPage(p, items)
+}
+
 func (m *workspace) formKey(p *page, k tea.KeyPressMsg) tea.Cmd {
 	f := p.form
+	n := len(f.def.Fields)
+	key := k.String()
+	if key == "ctrl+s" || key == "super+s" {
+		return m.submit(p)
+	}
+	if f.editing {
+		if key == "enter" {
+			f.save(p)
+			f.editing = false
+			return nil
+		}
+		if (key == "up" || key == "down") && strings.Contains(f.input.Value(), "\n") {
+			return m.edit(k)
+		}
+		if key != "up" && key != "down" && key != "f7" && key != "ctrl+n" {
+			return m.edit(k)
+		}
+	}
+	switch key {
+	case "/":
+		return m.formSearch(p)
+	case "up":
+		f.move(p, (p.cursor+n+1)%(n+2))
+	case "down":
+		f.move(p, (p.cursor+1)%(n+2))
+	case "home":
+		f.move(p, 0)
+	case "end":
+		f.move(p, n+1)
+	default:
+		if p.cursor >= n {
+			if key == "enter" {
+				return m.formAction(p)
+			}
+			return nil
+		}
+		return m.fieldKey(p, k)
+	}
+	m.notice = ""
+	return nil
+}
+
+func (m *workspace) fieldKey(p *page, k tea.KeyPressMsg) tea.Cmd {
+	f := p.form
+	choices := f.options.values
 	switch k.String() {
-	case "f7", "ctrl+n":
-		choices := f.options.values
-		if k.String() == "f7" || len(choices) == 0 {
+	case "ctrl+n":
+		if len(choices) == 0 {
 			return m.pickSetting(p)
 		}
 		f.input.SetValue(choices[(slices.Index(choices, f.input.Value())+1)%len(choices)])
 		return nil
-	case "ctrl+s":
-		return m.submit(p)
-	case "tab", "shift+tab", "enter":
-		n := len(f.def.Fields)
-		if n == 0 {
-			if k.String() == "enter" {
-				return m.submit(p)
-			}
-			return nil
+	case "f7":
+		return m.pickSetting(p)
+	case "enter":
+		if len(choices) > 0 || f.options.command != "" {
+			return m.pickSetting(p)
 		}
-		step := 1
-		if k.String() == "shift+tab" {
-			step = -1
-		}
-		f.move(p, (p.cursor+step+n)%n)
-		m.notice = ""
-		return nil
+		f.editing = true
+		return f.input.Focus()
 	}
+	f.editing = true
 	return m.edit(k)
+}
+
+func (f *commandForm) line(p *page, i, w int) string {
+	if i >= len(f.def.Fields) {
+		return short("  [ "+f.label(i)+" ]", w)
+	}
+	field := f.def.Fields[i]
+	label := field.Name
+	if field.Required {
+		label += " *"
+	}
+	value := f.values[field.Key]
+	if i == p.cursor {
+		value = f.input.Value()
+	}
+	if len(field.Enum) > 0 || field.Type == "bool" || i == p.cursor && (len(f.options.values) > 0 || f.options.command != "") {
+		label += " ▾"
+	}
+	return short(fmt.Sprintf(" %-21s %s", label, value), w)
 }
 
 func (m *workspace) formView(p *page) string {
 	f := p.form
 	w := m.bodyWidth()
-	if len(f.def.Fields) == 0 {
-		return short(f.def.Summary, w) + "\n\n" + short(f.def.Description, w) + "\n\n" + mint.Render("Enter to run · Esc to cancel")
-	}
 	var b strings.Builder
 	count := max(1, m.height-13)
 	start := max(0, p.cursor-count+1)
-	for i := start; i < min(start+count, len(f.def.Fields)); i++ {
-		field := f.def.Fields[i]
-		label := field.Name
-		if field.Required {
-			label += " *"
-		}
-		value := f.values[field.Key]
-		if i == p.cursor {
-			value = f.input.Value()
-		}
-		line := short(fmt.Sprintf(" %-21s %s", label, value), w)
-		if i == p.cursor {
+	for i := start; i < min(start+count, len(f.def.Fields)+2); i++ {
+		line := f.line(p, i, w)
+		if i == p.cursor && !p.side {
 			line = highlight.Width(w).Render(line)
 		}
 		fmt.Fprintln(&b, line)
+	}
+	if p.cursor >= len(f.def.Fields) {
+		return b.String() + "\n" + short(f.def.Summary, w) + "\n" + short(f.def.Description, w) + "\n\n" + mint.Render(short("Enter · "+f.label(p.cursor), w))
 	}
 	help := f.options.hint()
 	detail := f.def.Description

@@ -118,7 +118,7 @@ func (m *workspace) sessionLabel(s sessionRow, i, width int) string {
 	state := m.activity(s)
 	title := short(s.title, width-len(state)-1)
 	gap := strings.Repeat(" ", max(1, width-lipgloss.Width(title)-len(state)))
-	if m.side && i == m.cursor {
+	if m.onSide() && i == m.cursor {
 		return highlight.Width(width).Render(title + gap + state)
 	}
 	if s.target == m.selected {

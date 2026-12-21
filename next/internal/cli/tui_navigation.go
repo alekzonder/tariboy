@@ -1,0 +1,91 @@
+package cli
+
+import (
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+)
+
+func (m *workspace) onSide() bool {
+	if p := m.top(); p != nil {
+		return p.side
+	}
+	return m.side
+}
+
+func (m *workspace) switchPane() tea.Cmd {
+	if p := m.top(); p != nil {
+		p.side = !p.side
+		return nil
+	}
+	return m.focus(!m.side)
+}
+
+func (m *workspace) searchPage(p *page, items []choice) tea.Cmd {
+	s := &page{title: p.title, all: items, items: items}
+	m.pages = append(m.pages, s)
+	return nil
+}
+
+func (p *page) filterItems(text string) {
+	p.query = text
+	p.cursor = 0
+	p.items = nil
+	query := strings.ToLower(strings.ReplaceAll(text, "_", "-"))
+	for _, it := range p.all {
+		if strings.Contains(strings.ToLower(strings.ReplaceAll(it.label, "_", "-")), query) {
+			p.items = append(p.items, it)
+		}
+	}
+}
+
+func deleteRune(text string) string {
+	r := []rune(text)
+	return string(r[:max(0, len(r)-1)])
+}
+
+func (m *workspace) choose(p *page, i int) tea.Cmd {
+	item := p.items[i]
+	if p.all != nil {
+		m.pages = m.pages[:len(m.pages)-1]
+	} else {
+		p.cursor = i
+	}
+	return item.run()
+}
+
+func (m *workspace) menuKey(p *page, k tea.KeyPressMsg) tea.Cmd {
+	n := len(p.items)
+	if p.all != nil {
+		if k.String() == "backspace" {
+			p.filterItems(deleteRune(p.query))
+			return nil
+		}
+		if k.Text != "" {
+			p.filterItems(p.query + k.Text)
+			return nil
+		}
+	} else if k.String() == "/" {
+		choices := make([]choice, len(p.items))
+		for i, it := range p.items {
+			choices[i] = choice{it.label, it.detail, func() tea.Cmd { return m.choose(p, i) }}
+		}
+		return m.searchPage(p, choices)
+	}
+	if n == 0 {
+		return nil
+	}
+	switch k.String() {
+	case "up":
+		p.cursor = (p.cursor + n - 1) % n
+	case "down":
+		p.cursor = (p.cursor + 1) % n
+	case "home":
+		p.cursor = 0
+	case "end":
+		p.cursor = n - 1
+	case "enter":
+		return m.choose(p, p.cursor)
+	}
+	return nil
+}
