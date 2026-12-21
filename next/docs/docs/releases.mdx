@@ -32,6 +32,17 @@ and start with fresh [state](architecture/state-model.mdx). Remove
 old TARIBOY_* overrides from the launch environment. Never synthesize
 a VERSION marker. No data migration is provided.
 
+## Changes in 0.910.0
+
+In the [interactive workspace](binaries/operator-cli.mdx#interactive-workspace),
+press Left in an empty message to focus the session list. From a menu,
+search or form, press Tab and open a thread or agent with Enter. The
+workspace asks before discarding unsaved edits. Press Esc to keep editing.
+
+Threads and agent iterations can read Codex history after an app-server
+upgrade. The reader requests full turns and falls back to the older item
+list when needed. Opening an unloaded thread leaves it unloaded.
+
 ## Changes in 0.909.0
 
 The [interactive workspace](binaries/operator-cli.mdx#interactive-workspace)
