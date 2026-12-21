@@ -81,13 +81,18 @@ messages, the workspace shows your position and counts new messages.
 Returning to the thread restores the reading position. Press Ctrl+End
 to follow new output again.
 
-A tool row can show a command preview, affected file paths, an MCP tool
-name or an exit code. For example, `$ git status --short` identifies the
-command even when the row is folded. Expand it for the category and IDs.
-Previews use recognized commands and selected arguments. An ellipsis
-marks omitted text. Unknown commands may have only a category. Raw input
-objects, environment values and tool output are excluded. F2 shows current
-permission choices. Review a response before submitting.
+Tool rows show up to two lines of the command, sized to the pane.
+An ellipsis marks a shortened preview. Click either line or press Ctrl+T
+to see the complete command supplied by the harness, including chained
+commands and line breaks. The expanded view also shows the category,
+available exit code and IDs. Older events may contain only a summary.
+File and MCP calls can show affected paths or the tool name.
+
+Common credential arguments and environment assignments are masked as
+`[redacted]`. Treat commands and history as private. Shell text may
+contain sensitive values that masking cannot recognize. Tool output and
+raw input objects stay excluded. F2 shows current permission choices.
+Review a response before submitting.
 
 For an idle agent, sending starts a single iteration. For a running session,
 it requests steering when supported. Claude sessions are read-only during a turn. In tmux, sending writes the text plus Enter. Use

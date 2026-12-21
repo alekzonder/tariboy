@@ -239,10 +239,15 @@ func (m *workspace) renderFeed() {
 			if part == 1 {
 				m.liveLines = append(m.liveLines, line)
 			}
+			start := line
+			expanded := m.expanded != m.toggled[i]
+			appendText(eventLine(e, expanded, m.feed.Width()))
 			if e.Kind == "tool" || e.Kind == "result" {
-				m.toolHits[line] = i
+				m.toolHits[start] = i
+				if !expanded && line > start+1 {
+					m.toolHits[start+1] = i
+				}
 			}
-			appendText(eventLine(e, m.expanded != m.toggled[i]))
 			i++
 		}
 	}
@@ -255,7 +260,22 @@ func (m *workspace) renderFeed() {
 		m.feed.GotoBottom()
 	}
 }
-func eventLine(e harnesskit.Event, expanded bool) string {
+func commandPreview(command, status string, width int) string {
+	// Both lines start after the disclosure arrow and the status icon.
+	room := max(1, width-7)
+	last := max(1, room-2-ansi.StringWidth(status))
+	text := "$ " + strings.ReplaceAll(safeText(command), "\n", " ↵ ")
+	if ansi.StringWidth(text) <= last {
+		return text
+	}
+	first := ansi.Truncate(text, room, "")
+	if i := strings.LastIndexByte(first, ' '); i > len(first)/2 && ansi.StringWidth(text[i+1:]) <= last {
+		return text[:i] + "\n       " + text[i+1:]
+	}
+	return first + "\n       " + short(text[len(first):], last)
+}
+
+func eventLine(e harnesskit.Event, expanded bool, width int) string {
 	text, status := safeText(e.Text), safeText(e.Status)
 	switch e.Kind {
 	case "delta", "message":
@@ -276,14 +296,17 @@ func eventLine(e harnesskit.Event, expanded bool) string {
 			status += fmt.Sprintf(" · exit %d", *e.ExitCode)
 		}
 		label := cmp.Or(text, "Tool")
-		if e.Detail != "" {
-			if expanded {
-				status += "\n      " + safeText(e.Detail)
-			} else {
-				label = short(e.Detail, 60)
+		if !expanded && e.Command != "" {
+			return "  ▸ " + icon + "  " + commandPreview(e.Command, status, width) + "  " + status + "\n"
+		}
+		if expanded {
+			detail := cmp.Or(e.Detail, "No command or target available")
+			if e.Command != "" {
+				detail = "$ " + e.Command
 			}
-		} else if expanded {
-			status += "\n      No command or target available"
+			status += "\n      " + safeText(detail)
+		} else if e.Detail != "" {
+			label = short(e.Detail, width-9-ansi.StringWidth(status))
 		}
 		line := fmt.Sprintf("%s  %-22s  %s\n", icon, label, status)
 		if expanded {

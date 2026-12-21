@@ -1,6 +1,9 @@
 package harnesskit
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestToolLabels(t *testing.T) {
 	c := codexItem(object{"type": "commandExecution", "id": "a", "command": "secret"})
@@ -65,5 +68,47 @@ func TestToolDetails(t *testing.T) {
 	}}})
 	if events[0].Detail != "$ pwd" || events[1].Detail != "/tmp/main.go" {
 		t.Fatal(events)
+	}
+}
+
+func TestFullToolCommand(t *testing.T) {
+	const command = "/bin/bash -lc 'git status --short; ./scripts/check --format=wide a b c d e f g h i j k l m n\nprintf \"готово\"'"
+	input := object{"command": command, "env": object{"token": "private"}}
+	c := codexItem(object{"type": "commandExecution", "command": command, "aggregatedOutput": "private"})
+	s := Session{loading: true}
+	s.acpUpdate(object{"sessionUpdate": "tool_call", "kind": "execute", "rawInput": input})
+	claude := claudeEvents(object{"type": "assistant", "message": object{"content": []any{object{"type": "tool_use", "name": "Bash", "input": input}}}})
+	for _, e := range []Event{c, s.replay[0], claude[0]} {
+		if e.Command != command || e.Detail == command {
+			t.Fatalf("command or preview lost: %+v", e)
+		}
+	}
+}
+
+func TestCommandCredentials(t *testing.T) {
+	for _, command := range []string{
+		"PROMPT='some private data' git show",
+		"SECRET=private make check",
+		"tool --token private --api-key='private value'",
+		"curl -H 'Authorization: Bearer private' https://example.com",
+		"curl https://name:private@example.com?token=private",
+		"tmail reply --body 'private message'",
+		"curl -u alice:private https://example.com",
+		"curl -H 'Authorization: Bearer private' --cookie 'secret=private' http://example.com",
+		"curl -H 'Authorization: token private' http://example.com",
+	} {
+		e := codexItem(object{"type": "commandExecution", "command": command + "; pwd"})
+		if strings.Contains(e.Command, "private") || !strings.HasSuffix(e.Command, "; pwd") {
+			t.Errorf("unexpected command %q", e.Command)
+		}
+	}
+}
+
+func TestKeepCommandOptions(t *testing.T) {
+	const command = "git status -u --short; python -u ./run.py --format=json"
+	var e Event
+	e.setCommand(command)
+	if e.Command != command {
+		t.Fatal(e.Command)
 	}
 }

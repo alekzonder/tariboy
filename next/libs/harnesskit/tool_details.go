@@ -37,20 +37,20 @@ func toolPaths(entries []object) string {
 	return strings.Join(paths, ", ")
 }
 
-func toolInput(input object) string {
+func (e *Event) setToolInput(input object) {
 	if command := str(input, "command"); command != "" {
-		return commandSummary(command)
+		e.setCommand(command)
+		return
 	}
 	for _, k := range []string{"file_path", "filePath", "path", "notebook_path"} {
 		if path := str(input, k); fileName.MatchString(path) {
-			return path
+			e.Detail = path
+			return
 		}
 	}
-	return ""
 }
 
-// Construct a preview from known words only. Never copy a shell tail, title,
-// environment, free-form argument or output into a persistent event.
+// Keep the original compact Detail field for older clients.
 func commandSummary(command string) string {
 	command = strings.TrimSpace(command)
 	first, rest, _ := strings.Cut(command, "\n")
@@ -98,4 +98,30 @@ func commandPath(bin, word string) bool {
 		return fileName.MatchString(word) && (strings.HasPrefix(word, "./") || strings.HasPrefix(word, "/") || strings.HasSuffix(word, ".md") || strings.HasSuffix(word, ".go"))
 	}
 	return false
+}
+
+// Mask common credential forms before the command crosses the event boundary.
+// Shell source can contain arbitrary private text, so treat events as private.
+const shellValue = `(?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^\s;|&'"\\])+`
+
+var (
+	commandEnv    = regexp.MustCompile(`(^|[\s;|&'"])([A-Za-z_][A-Za-z0-9_]*=)` + shellValue)
+	commandFlag   = regexp.MustCompile(`(?i)(--(?:[\w-]+-)?(?:token|secret|password|passwd|api[-_]?key|access[-_]?key|body|cookie|user)(?:=|\s+))` + shellValue)
+	commandHeader = regexp.MustCompile(`(?i)((?:authorization|x-api-key|cookie):\s*(?:(?:bearer|basic|token)\s+)?)[^\s'";]+`)
+	commandUser   = regexp.MustCompile(`(-u\s*)['"]?[^\s:'"]+:[^\s;'"]+`)
+	commandURL    = regexp.MustCompile(`(?i)(https?://)[^/@\s'"]+@`)
+	commandQuery  = regexp.MustCompile(`(?i)([?&](?:access_token|token|key|api_key|password|secret)=)[^&\s;'"#]+`)
+)
+
+func (e *Event) setCommand(command string) {
+	if command == "" {
+		return
+	}
+	e.Detail = commandSummary(command)
+	command = commandEnv.ReplaceAllString(command, "${1}${2}[redacted]")
+	command = commandFlag.ReplaceAllString(command, "${1}[redacted]")
+	command = commandHeader.ReplaceAllString(command, "${1}[redacted]")
+	command = commandUser.ReplaceAllString(command, "${1}[redacted]")
+	command = commandURL.ReplaceAllString(command, "${1}[redacted]@")
+	e.Command = commandQuery.ReplaceAllString(command, "${1}[redacted]")
 }

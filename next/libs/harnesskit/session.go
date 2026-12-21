@@ -12,6 +12,7 @@ import (
 )
 
 type Event struct {
+	Command                                                        string `json:",omitempty"`
 	Detail                                                         string `json:",omitempty"`
 	ExitCode                                                       *int   `json:",omitempty"`
 	Seq                                                            uint64

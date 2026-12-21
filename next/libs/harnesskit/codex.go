@@ -208,7 +208,7 @@ func codexItem(item object) Event {
 		e.Status = str(item, "status")
 		switch e.Text {
 		case "commandExecution":
-			e.Detail = commandSummary(str(item, "command"))
+			e.setCommand(str(item, "command"))
 			if code, ok := item["exitCode"].(float64); ok && code == float64(int(code)) {
 				n := int(code)
 				e.ExitCode = &n
