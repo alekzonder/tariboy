@@ -21,6 +21,8 @@ type Event struct {
 }
 
 type Session struct {
+	title                                *string
+	listTitles                           bool
 	life                                 lifecycle
 	lifecycleEvents                      bool
 	iteration, submitted, accepted       bool
@@ -350,7 +352,13 @@ func (s *Session) History(ctx context.Context) ([]Event, error) {
 		return nil, ErrUnsupported
 	}
 	if s.claude != nil {
-		return claudeHistory(ctx, s.claude.dir, s.id)
+		events, title, err := claudeHistory(ctx, s.claude.dir, s.id)
+		if err == nil && title != nil {
+			s.mu.Lock()
+			s.title = title
+			s.mu.Unlock()
+		}
+		return events, err
 	}
 	if s.codex {
 		return s.codexHistory(ctx)
@@ -409,18 +417,28 @@ func connect(ctx context.Context, c Config) (*Session, error) {
 // ReadHistory queries an existing session without sending input. ACP requires
 // exclusive ownership for the duration of session/load.
 func ReadHistory(ctx context.Context, c Config) ([]Event, error) {
+	events, _, err := c.readHistory(ctx, false)
+	return events, err
+}
+
+// ReadHistoryWithTitle reuses the offline history reader for optional metadata.
+func (c Config) ReadHistoryWithTitle(ctx context.Context) ([]Event, *string, error) {
+	return c.readHistory(ctx, true)
+}
+
+func (c Config) readHistory(ctx context.Context, withTitle bool) ([]Event, *string, error) {
 	if c.SessionID == "" {
-		return nil, ErrInvalid
+		return nil, nil, ErrInvalid
 	}
 	if c.Harness == "claude" {
 		if err := c.Validate(ctx); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		return claudeHistory(ctx, claudeDir(c), c.SessionID)
 	}
 	s, err := connect(ctx, c)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer s.Close()
 	if s.codex {
@@ -429,7 +447,11 @@ func ReadHistory(ctx context.Context, c Config) ([]Event, error) {
 		_, err = s.initACP(ctx, c)
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return s.History(ctx)
+	events, err := s.History(ctx)
+	if err == nil && withTitle && (s.codex || s.listTitles) && s.SessionTitle() == nil {
+		s.lookupTitle(ctx)
+	}
+	return events, s.SessionTitle(), err
 }

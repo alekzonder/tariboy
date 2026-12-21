@@ -207,7 +207,25 @@ func TestChild(t *testing.T) {
 				agent = "codex/0.1.0"
 				version = ""
 			}
-			reply(obj{"protocolVersion": 1, "agentInfo": obj{"version": version}, "_meta": obj{"steering": obj{"supported": settings}}, "agentCapabilities": obj{"loadSession": true}, "userAgent": agent})
+			caps := obj{"loadSession": true}
+			if os.Getenv("TITLES") != "" {
+				caps["sessionCapabilities"] = obj{"list": obj{}}
+			}
+			reply(obj{"protocolVersion": 1, "agentInfo": obj{"version": version}, "_meta": obj{"steering": obj{"supported": settings}}, "agentCapabilities": caps, "userAgent": agent})
+		case "thread/read":
+			if params["threadId"] != "native" || params["includeTurns"] != false {
+				return
+			}
+			reply(obj{"thread": obj{"id": "native", "name": "Test project", "preview": "private"}})
+		case "session/list":
+			if os.Getenv("TITLES") == "" {
+				return
+			}
+			if params["cursor"] == nil {
+				reply(obj{"sessions": []any{obj{"sessionId": "other", "title": "Wrong"}}, "nextCursor": "more"})
+				continue
+			}
+			reply(obj{"sessions": []any{obj{"sessionId": "native", "title": "Test project"}}})
 		case "initialized":
 		case "thread/start", "thread/resume":
 			if os.Getenv("CUSTOM") != "" {

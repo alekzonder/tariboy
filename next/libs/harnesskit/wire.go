@@ -143,6 +143,15 @@ func (s *Session) call(ctx context.Context, method string, p object) (object, er
 	reply := make(chan frame, 1)
 	s.mu.Lock()
 	err := s.request(method, p, func(f frame) {
+		// Bind before the next notification can arrive on the reader goroutine.
+		if s.id == "" && f.Result != nil {
+			switch method {
+			case "thread/start":
+				s.id = str(child(f.Result, "thread"), "id")
+			case "session/new":
+				s.id = str(f.Result, "sessionId")
+			}
+		}
 		if method == "turn/start" && f.Result != nil {
 			s.turn = str(child(f.Result, "turn"), "id")
 			s.turnID = s.turn
@@ -159,7 +168,7 @@ func (s *Session) call(ctx context.Context, method string, p object) (object, er
 	select {
 	case <-ctx.Done():
 		// Cancelling read-only pagination must not interrupt a concurrent turn.
-		if method != "thread/items/list" {
+		if method != "thread/items/list" && method != "session/list" {
 			s.stop()
 		}
 		return nil, ctx.Err()
@@ -196,7 +205,7 @@ func (s *Session) dispatch(f frame) bool {
 	}
 	if s.codex {
 		s.codexUpdate(f)
-	} else if f.Method == "session/update" && str(f.Params, "sessionId") == s.id {
+	} else if f.Method == "session/update" && s.id != "" && str(f.Params, "sessionId") == s.id {
 		s.acpUpdate(child(f.Params, "update"))
 	}
 	return true

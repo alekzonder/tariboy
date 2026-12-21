@@ -108,10 +108,21 @@ func TestClaudeResume(t *testing.T) {
 	}
 	row := object{"sessionId": c.SessionID, "type": "assistant", "message": object{"content": []object{{"type": "thinking", "thinking": "private"}, {"type": "text", "text": "history"}}}}
 	data, _ := json.Marshal(row)
+	for _, title := range []object{
+		{"type": "custom-title", "sessionId": c.SessionID, "customTitle": "Claude project"},
+		{"type": "ai-title", "sessionId": c.SessionID, "aiTitle": "Generated"},
+		{"type": "custom-title", "sessionId": "other", "customTitle": "Wrong"},
+	} {
+		line, _ := json.Marshal(title)
+		data = append(append(data, '\n'), line...)
+	}
 	if err = os.WriteFile(filepath.Join(dir, c.SessionID+".jsonl"), data, 0600); err != nil {
 		t.Fatal(err)
 	}
-	hist, err := ReadHistory(t.Context(), Config{Harness: "claude", CWD: c.CWD, SessionID: c.SessionID, Env: []string{"HOME=" + c.CWD}})
+	hist, title, err := (Config{Harness: "claude", CWD: c.CWD, SessionID: c.SessionID, Env: []string{"HOME=" + c.CWD}}).ReadHistoryWithTitle(t.Context())
+	if title == nil || *title != "Claude project" {
+		t.Fatal(title, err)
+	}
 	if err != nil || len(hist) != 1 || hist[0].Text != "history" {
 		t.Fatal(hist, err)
 	}

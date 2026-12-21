@@ -165,6 +165,17 @@ rejected request never becomes a new turn. Use Steer(requestID, text) for
 an iteration clarification. It rejects stale IDs and idle sessions. Cancel requests interruption.
 Respond accepts a pending one-use ID and a choice from its event.
 
+Use `SessionTitle()` for the latest matching session name. A nil pointer
+means no title metadata has arrived. An empty string means the name was
+cleared. ACP session metadata updates and Codex name changes can arrive
+between turns. Title updates do not advance the event sequence.
+
+`Config.ReadHistoryWithTitle(ctx)` reads an offline history with optional
+title metadata. It reuses the same process, tries Codex thread/read or
+advertised ACP session/list, and reads Claude title entries from the
+session log. A failed title lookup leaves the history available. Treat
+names as private metadata because a provider may derive them from input.
+
 One consumer should drain Events. Sequence numbers start at one per process.
 The 128-event buffer discards the oldest entry on overflow. After a gap,
 use Snapshot() to recover the active request ID and pending permissions,
