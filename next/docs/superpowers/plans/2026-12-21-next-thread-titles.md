@@ -27,23 +27,23 @@ Keep builds with the published harnesskit dependency working.
 
 ## 1. Harness metadata
 
-- [ ] Add failing title tests in libs/harnesskit for ACP and Codex session
+- [x] Add failing title tests in libs/harnesskit for ACP and Codex session
   binding, idle updates, nulls, matching list entries and control characters.
-- [ ] Add Session.SessionTitle and capture session_info_update, Codex thread
+- [x] Add Session.SessionTitle and capture session_info_update, Codex thread
   names and thread/name/updated. Use advertised ACP list support as a fallback.
   Recover metadata on offline history reads using the same native process
   or Claude log. Treat missing optional metadata as nonfatal.
-- [ ] Run go test -C libs/harnesskit ./... and inspect the diff.
+- [x] Run go test -C libs/harnesskit ./... and inspect the diff.
 
 ## 2. Lifecycle and workspace
 
-- [ ] Add failing lifecycle tests in core/threads_test.go with private fixtures
+- [x] Add failing lifecycle tests in core/threads_test.go with private fixtures
   and CLI tests for precedence, clearing, unnamed fallback and ID search.
-- [ ] In core/shim/session.go include optional native title in status and final
+- [x] In core/shim/session.go include optional native title in status and final
   results. Update core/internal/thread/store.go, core/thread_runtime.go and
   core/threads.go for polling, unload and history enrichment.
-- [ ] Use manual title, native title, then project and short ID in
+- [x] Use manual title, native title, then project and short ID in
   internal/cli/tui_sessions.go. Keep the settings editor bound to manual title.
-- [ ] Update operator, storage and harness documentation. Run CLI and core
+- [x] Update operator, storage and harness documentation. Run CLI and core
   tests, make check, published-dependency consumer and private tmux checks.
   Inspect git diff --check and commit the tested change in this worktree.

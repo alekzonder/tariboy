@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -32,7 +33,15 @@ type sessionRow struct {
 }
 
 func threadRow(t core.Thread) sessionRow {
-	return sessionRow{target: target{"thread", t.ID}, title: cmp.Or(t.Title, t.ID), status: threadActivity(t), meta: strings.Join([]string{t.Harness, t.Model, t.Effort, t.CWD}, "  "), settings: t}
+	title := cmp.Or(strings.TrimSpace(t.Title), t.NativeTitle)
+	if title == "" {
+		project := filepath.Base(t.CWD)
+		if project == "." || project == "/" {
+			project = cmp.Or(t.Harness, "Thread")
+		}
+		title = project + " · " + t.ID[:min(6, len(t.ID))]
+	}
+	return sessionRow{target: target{"thread", t.ID}, title: title, status: threadActivity(t), meta: strings.Join([]string{t.Harness, t.Model, t.Effort, t.CWD}, "  "), settings: t}
 }
 
 func readSessions(ctx context.Context, cl *rpckit.HTTPClient) ([]sessionRow, error) {

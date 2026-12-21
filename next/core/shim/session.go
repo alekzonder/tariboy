@@ -33,12 +33,20 @@ type SessionRequest struct {
 	After                                        uint64
 }
 type SessionReply struct {
+	NativeTitle                         *string `json:",omitempty"`
 	Owner, Run, SessionID, State, Error string
 	PID                                 int
 	Resume, History                     harnesskit.Support
 	harnesskit.Snapshot
 	Gap    bool
 	Events []harnesskit.Event
+}
+
+// Older harnesskit versions and process harnesses can omit title metadata.
+func (r *SessionReply) readTitle(h harnesskit.Harness) {
+	if source, ok := h.(interface{ SessionTitle() *string }); ok {
+		r.NativeTitle = source.SessionTitle()
+	}
 }
 
 func (r SessionReply) Err() error {
@@ -206,6 +214,7 @@ func serveSession(ctx context.Context, c SessionConfig, result *SessionReply) er
 		result.State = "unloaded"
 	}
 	result.Outcome = h.Status().Outcome
+	result.readTitle(h)
 	return nil
 }
 
@@ -337,6 +346,9 @@ func (s *sessionServer) status(q SessionRequest, r *SessionReply) {
 	st := h.Status()
 	caps := h.Capabilities()
 	r.PID, r.Snapshot = st.PID, st.Snapshot
+	if q.Method == "status" && s.cancelIteration == nil {
+		r.readTitle(h)
+	}
 	r.SessionID, r.Resume, r.History = st.SessionID, caps.Resume, caps.History
 	r.State = "ready"
 	if st.RequestID != "" {

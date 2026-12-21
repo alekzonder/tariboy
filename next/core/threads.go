@@ -231,7 +231,20 @@ func (s *Threads) HistoryForRun(ctx context.Context, id, run string) ([]harnessk
 			var err error
 			ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
 			defer cancel()
-			events, err = harnesskit.ReadHistory(ctx, harnesskit.Config{Harness: t.Harness, CWD: t.CWD, SessionID: t.SessionID, Env: s.r.opts.Environment})
+			c := harnesskit.Config{Harness: t.Harness, CWD: t.CWD, SessionID: t.SessionID, Env: s.r.opts.Environment}
+			// Keep standalone core builds compatible with earlier harnesskit releases.
+			if reader, ok := any(c).(interface {
+				ReadHistoryWithTitle(context.Context) ([]harnesskit.Event, *string, error)
+			}); ok {
+				var title *string
+				events, title, err = reader.ReadHistoryWithTitle(ctx)
+				if err == nil && title != nil && t.NativeTitle != *title {
+					t.NativeTitle = *title
+					return s.save(ctx, t)
+				}
+			} else {
+				events, err = harnesskit.ReadHistory(ctx, c)
+			}
 			return err
 		}
 		if err := s.ensure(ctx, t); err != nil {

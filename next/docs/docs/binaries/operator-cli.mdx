@@ -69,6 +69,17 @@ means the state could not be verified. The agent header shows `Auto on`
 or `Manual` separately, since enabling automatic runs can leave an agent
 idle while it waits for mail or a timer.
 
+The thread list and conversation header prefer the title you set in F6.
+Clear that field to use the native session name again. The workspace
+recognizes ACP title updates, Codex thread names and title entries in
+Claude history. An unnamed thread shows its working directory name and
+the first six characters of its ID. Search by displayed name or full ID.
+
+Listing threads reads cached metadata and active session status. Opening
+an older unloaded thread can recover its title during the history read.
+Title changes appear on the next workspace refresh. The operator RPC
+returns the editable `title` and optional `native_title` separately.
+
 Opening a thread loads its native history, even when unloaded. Reading
 history sends no prompt. Availability depends on the harness and session.
 If the harness is busy or history is unavailable, you can still read live

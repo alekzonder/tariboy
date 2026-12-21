@@ -22,16 +22,17 @@ type Config struct {
 
 type Metadata struct {
 	Config
-	ID        string             `json:"id"`
-	SessionID string             `json:"session_id,omitempty"`
-	RunID     string             `json:"run_id,omitempty"`
-	Status    string             `json:"status"`
-	Proxied   bool               `json:"proxied,omitempty"`
-	Reason    string             `json:"reason,omitempty"`
-	Resume    harnesskit.Support `json:"resume"`
-	History   harnesskit.Support `json:"history"`
-	CreatedAt time.Time          `json:"created_at"`
-	UpdatedAt time.Time          `json:"updated_at"`
+	NativeTitle string             `json:"native_title,omitempty"`
+	ID          string             `json:"id"`
+	SessionID   string             `json:"session_id,omitempty"`
+	RunID       string             `json:"run_id,omitempty"`
+	Status      string             `json:"status"`
+	Proxied     bool               `json:"proxied,omitempty"`
+	Reason      string             `json:"reason,omitempty"`
+	Resume      harnesskit.Support `json:"resume"`
+	History     harnesskit.Support `json:"history"`
+	CreatedAt   time.Time          `json:"created_at"`
+	UpdatedAt   time.Time          `json:"updated_at"`
 }
 
 type Store struct{ db *sql.DB }

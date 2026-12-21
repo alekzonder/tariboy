@@ -83,6 +83,13 @@ func TestThreadLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := wait("permission")
+	if p.NativeTitle != "ACP title" || p.Title != "" {
+		t.Fatal("missing ACP title", p)
+	}
+	manual := "Operator title"
+	if _, err := r.Threads.Patch(ctx, core.ThreadPatch{ID: id, Title: &manual}); err != nil {
+		t.Fatal(err)
+	}
 	if p.Reason != "" {
 		t.Fatal("stale outcome after retry", p.Reason)
 	}
@@ -94,6 +101,9 @@ func TestThreadLifecycle(t *testing.T) {
 		t.Fatal(err, active)
 	}
 	q := wait("permission")
+	if q.Title != manual || q.NativeTitle != "ACP title" {
+		t.Fatal("lost titles after restart", q)
+	}
 	if q.RunID != first || len(runs) != 0 || q.Permissions[0].PermissionID != p.Permissions[0].PermissionID {
 		t.Fatal(q)
 	}
@@ -109,7 +119,13 @@ func TestThreadLifecycle(t *testing.T) {
 	if err := r.Threads.Unload(ctx, id); err != nil {
 		t.Fatal(err)
 	}
-	wait("unloaded")
+	if u := wait("unloaded"); u.NativeTitle != "ACP title" || u.Title != manual {
+		t.Fatal("lost title after unload", u)
+	}
+	empty := ""
+	if u, err := r.Threads.Patch(ctx, core.ThreadPatch{ID: id, Title: &empty}); err != nil || u.Title != "" || u.NativeTitle != "ACP title" {
+		t.Fatal("clear manual title", err, u)
+	}
 	trace := filepath.Join(cwd, "history-methods")
 	if err := os.WriteFile(trace, nil, 0600); err != nil {
 		t.Fatal(err)
@@ -231,7 +247,7 @@ func TestThreadIdleAndPrivacy(t *testing.T) {
 	for e := range events {
 		records.Write(e.Data)
 	}
-	if strings.Contains(records.String(), "private-") {
+	if strings.Contains(records.String(), "private-") || strings.Contains(records.String(), "ACP title") {
 		t.Fatal("conversation metadata in shared output")
 	}
 	raw, err := os.ReadFile(filepath.Join(o.BaseDir, "core.db"))
@@ -271,6 +287,9 @@ func TestThreadCodexHistory(t *testing.T) {
 		t.Fatal(h, err)
 	}
 	got, err := r.Threads.Get(ctx, a.ID)
+	if got.NativeTitle != "Archived project" || got.Title != "" {
+		t.Fatal("missing offline name", got)
+	}
 	if err != nil || got.RunID != "" || got.Status != "unloaded" || leases != 1 {
 		t.Fatal(got, leases, err)
 	}

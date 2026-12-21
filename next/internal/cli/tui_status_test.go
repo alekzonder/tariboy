@@ -147,3 +147,36 @@ func TestTUIQueuedRefresh(t *testing.T) {
 		t.Fatal("dropped refresh after mutation")
 	}
 }
+
+func TestTUIThreadTitle(t *testing.T) {
+	m := navModel(t)
+	var th core.Thread
+	th.ID, th.CWD, th.Harness = "ABCDEFGH1234", "/work/tariboy", "codex"
+	if row := threadRow(th); row.title != "tariboy · ABCDEF" {
+		t.Fatal(row.title)
+	}
+	th.NativeTitle = "Native title"
+	m.replaceRows([]sessionRow{threadRow(th)})
+	m.open(target{"thread", th.ID})
+	m.input.SetValue("draft")
+	m.filter = "native"
+	if len(m.filtered()) != 1 || !strings.Contains(m.conversation(), "Native title") {
+		t.Fatal("native title not displayed")
+	}
+	m.settings()
+	if title := m.top().form.values["title"]; title != "" {
+		t.Fatalf("copied native title to override: %q", title)
+	}
+	m.pages = nil
+	th.Title = "Manual"
+	th.NativeTitle = "Changed"
+	m.filter = th.ID
+	m.replaceRows([]sessionRow{threadRow(th)})
+	if len(m.filtered()) != 1 || m.current().title != "Manual" || m.input.Value() != "draft" {
+		t.Fatal("rename lost selection or draft")
+	}
+	th.Title = ""
+	if row := threadRow(th); row.title != "Changed" {
+		t.Fatal(row.title)
+	}
+}
