@@ -398,7 +398,7 @@ func (m *workspace) result(key string, data []byte) tea.Cmd {
 			fmt.Fprintln(&b, "Scope · "+h.Scope)
 		}
 		for _, e := range l {
-			b.WriteString(eventLine(e, true))
+			b.WriteString(eventLine(e, true, m.bodyWidth()))
 		}
 		if len(l) == 0 {
 			b.WriteString("No history")

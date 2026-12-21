@@ -114,7 +114,7 @@ func TestTUIBounds(t *testing.T) {
 	if len(l) > 4 {
 		t.Errorf("unbounded %d", len(l))
 	}
-	s := eventLine(harnesskit.Event{Kind: "permission", Choices: []string{"\x1b]52;bad"}}, false)
+	s := eventLine(harnesskit.Event{Kind: "permission", Choices: []string{"\x1b]52;bad"}}, false, 80)
 	if strings.Contains(s, "\x1b]52") {
 		t.Errorf("unsafe permission: %q", s)
 	}

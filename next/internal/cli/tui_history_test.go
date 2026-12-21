@@ -102,7 +102,7 @@ func TestTUIToolDetails(t *testing.T) {
 		t.Fatal(l)
 	}
 	for _, expanded := range []bool{false, true} {
-		line := eventLine(l[0], expanded)
+		line := eventLine(l[0], expanded, 80)
 		if !strings.Contains(line, "$ git status") || !strings.Contains(line, "exit 1") || strings.Contains(line, "exec-1") != expanded {
 			t.Fatal(line)
 		}
@@ -154,5 +154,42 @@ func TestTUITrimWhileReading(t *testing.T) {
 	m.receive(streamUpdate{epoch: m.epoch, data: core.ThreadBatch{Events: []harnesskit.Event{{Kind: "message", Text: strings.Repeat("y", 40<<10)}}}})
 	if !strings.Contains(m.feed.View(), "retained") || m.unread != 1 {
 		t.Fatal("reading position or count lost", m.feed.YOffset(), m.unread)
+	}
+}
+
+func TestTUIExpandedCommand(t *testing.T) {
+	const command = "git status --short; ./scripts/check --mode=full\nprintf 'готово'"
+	var l timeline
+	l.add([]harnesskit.Event{
+		{Kind: "tool", Text: "commandExecution", Detail: "$ git status --short ; …", Command: command, ItemID: "exec-1"},
+		{Kind: "result", Status: "failed", ItemID: "exec-1"},
+	})
+	if collapsed := eventLine(l[0], false, 44); !strings.Contains(collapsed, "scripts") || !strings.Contains(collapsed, "…") {
+		t.Fatal(collapsed)
+	}
+	if expanded := eventLine(l[0], true, 44); !strings.Contains(expanded, "$ "+command) || strings.Contains(expanded, "…") || !strings.Contains(expanded, "exec-1") {
+		t.Fatal(expanded)
+	}
+	if expanded := eventLine(harnesskit.Event{Kind: "tool", Command: "custom --flag\x1b]52;bad"}, true, 44); strings.Contains(expanded, "\x1b]52") || !strings.Contains(expanded, "custom --flag") {
+		t.Fatal(expanded)
+	}
+}
+
+func TestTUICommandPreviewWidth(t *testing.T) {
+	m := navModel(t)
+	m.open(target{"thread", "a"})
+	command := "git status --short; ./project/check " + strings.Repeat("argument ", 9) + "last-argument"
+	m.events = timeline{{Kind: "tool", ItemID: "1", Detail: "$ git status --short ; …", Command: command, Status: "failed"}}
+	m.resize(168, 32)
+	if s := m.feed.GetContent(); !strings.Contains(s, "last-argument") || strings.Contains(s, "…") || strings.Count(s, "\n") > 2 {
+		t.Fatal(s)
+	}
+	m.resize(80, 24)
+	if s := m.feed.GetContent(); !strings.Contains(s, "project/check") || !strings.Contains(s, "…") || !strings.Contains(s, "failed") || strings.Count(s, "\n") > 2 {
+		t.Fatal(s)
+	}
+	m.Update(tea.MouseClickMsg{X: 35, Y: 4, Button: tea.MouseLeft})
+	if s := m.feed.GetContent(); !strings.Contains(s, "last-argument") || strings.Contains(s, "…") {
+		t.Fatal(s)
 	}
 }

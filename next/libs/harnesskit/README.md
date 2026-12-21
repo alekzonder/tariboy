@@ -169,7 +169,12 @@ One consumer should drain Events. Sequence numbers start at one per process.
 The 128-event buffer discards the oldest entry on overflow. After a gap,
 use Snapshot() to recover the active request ID and pending permissions,
 including action categories and choices, then check history when available.
-Raw commands and tool titles can contain secrets and are omitted. RequestID is a Codex turn ID or the local Claude or ACP
+Permission events omit commands and tool titles. Tool events can include
+a compact `Detail` and the complete shell source in `Command` when the
+harness reports it. Common credential flags, headers and inline environment
+assignments are masked before delivery. This is best effort. Treat command
+text in events and native history as private and keep it out of logs.
+RequestID is a Codex turn ID or the local Claude or ACP
 prompt request ID. History pages through Codex items or uses session/load
 on the idle ACP owner, separating replay from live events. ACP replay
 may lack request IDs. Events omit raw frames, stderr and thought chunks.

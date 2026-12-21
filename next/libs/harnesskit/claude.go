@@ -297,7 +297,7 @@ func claudeEvents(m object) []Event {
 			switch name := str(part, "name"); name {
 			case "Read", "Write", "Edit", "MultiEdit", "Bash", "Glob", "Grep", "WebFetch", "WebSearch", "TodoWrite", "Agent", "Task", "NotebookEdit":
 				e.Text = name
-				e.Detail = toolInput(child(part, "input"))
+				e.setToolInput(child(part, "input"))
 			default:
 				if strings.HasPrefix(name, "mcp__") {
 					e.Detail = toolName(name)

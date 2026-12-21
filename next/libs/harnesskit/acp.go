@@ -194,7 +194,7 @@ func (s *Session) acpUpdate(u object) {
 		case "read", "edit", "delete", "move", "search", "execute", "fetch", "switch_mode":
 			e.Text = kind
 		}
-		e.Detail = toolInput(child(u, "rawInput"))
+		e.setToolInput(child(u, "rawInput"))
 		if e.Detail == "" {
 			e.Detail = toolPaths(list(u, "locations"))
 		}
