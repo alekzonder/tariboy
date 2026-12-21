@@ -16,6 +16,7 @@ import (
 const tuiHelp = `Sessions
   ↑ ↓  select     Enter  open     /  search     Tab  switch focus
   F3   new thread      F4  new agent      F6  edit settings
+  Working  active run     Approve  F2 needed     Done  finished in background
   F2   actions, approvals, history and iteration controls
   Ctrl+K   mail, images, modules, operations, access and settings
 
@@ -141,23 +142,9 @@ func (m *workspace) sidebar(w int) string {
 			if s.kind != group {
 				continue
 			}
-			label := "  " + s.title
-			if strings.HasPrefix(s.status, "permission") || s.status == "reset required" {
-				label = "! " + s.title
-			} else if s.status == "enabled" || strings.HasPrefix(s.status, "generating") {
-				label = "● " + s.title
-			}
-			label = short(label, width)
+			label := m.sessionLabel(s, i, width)
 			if i == m.cursor {
 				at = len(nav)
-			}
-			switch {
-			case m.side && i == m.cursor:
-				label = highlight.Width(width).Render(label)
-			case s.target == m.selected:
-				label = mint.Render(label)
-			case strings.HasPrefix(label, "!"):
-				label = amber.Render(label)
 			}
 			hits[len(nav)] = i
 			nav = append(nav, label)
@@ -202,9 +189,20 @@ func (m *workspace) conversation() string {
 		hint = "Send to tmux + Enter…"
 	}
 	m.input.Placeholder = cmp.Or(hint, "Read only · "+m.iteration.Status)
-	status := s.status
-	if t, ok := s.settings.(core.Thread); ok && len(t.Permissions) > 0 {
-		status = "Permission required · F2"
+	status := m.activity(s)
+	switch current := s.settings.(type) {
+	case core.Agent:
+		if current.Running {
+			status += " · Auto on"
+		} else {
+			status += " · Manual"
+		}
+	case core.Thread:
+		if current.Status == "permission" {
+			status = "Approval needed · F2"
+		} else if status != "Unknown" && status != "Sending" {
+			status += " · " + strings.TrimSpace(current.Status+" "+current.Reason)
+		}
 	}
 	w := m.bodyWidth()
 	header := mint.Render(short(s.title, w/2)) + "  " + muted.Render(short(status, w/2-2))

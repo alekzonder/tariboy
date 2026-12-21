@@ -26,10 +26,11 @@ type sessionRow struct {
 	target
 	title, status, meta string
 	settings            any
+	latest              core.Iteration
 }
 
 func threadRow(t core.Thread) sessionRow {
-	return sessionRow{target{"thread", t.ID}, cmp.Or(t.Title, t.ID), strings.TrimSpace(t.Status + " " + t.Reason), strings.Join([]string{t.Harness, t.Model, t.Effort, t.CWD}, "  "), t}
+	return sessionRow{target: target{"thread", t.ID}, title: cmp.Or(t.Title, t.ID), status: threadActivity(t), meta: strings.Join([]string{t.Harness, t.Model, t.Effort, t.CWD}, "  "), settings: t}
 }
 
 func readSessions(ctx context.Context, cl *rpckit.HTTPClient) ([]sessionRow, error) {
@@ -49,18 +50,12 @@ func readSessions(ctx context.Context, cl *rpckit.HTTPClient) ([]sessionRow, err
 			return nil, err
 		}
 		if len(agents) == 0 {
+			readActivity(ctx, cl, rows)
 			return rows, nil
 		}
 		for _, a := range agents {
 			a.SetDefaults()
-			state := "manual"
-			if a.Running {
-				state = "enabled"
-			}
-			if a.ResetRequired {
-				state = "reset required"
-			}
-			rows = append(rows, sessionRow{target{"agent", a.Name}, a.Name, state, strings.Join([]string{a.Harness, a.ExecutionMode, a.SessionPolicy, a.Model, a.Image}, "  "), a})
+			rows = append(rows, sessionRow{target: target{"agent", a.Name}, title: a.Name, meta: strings.Join([]string{a.Harness, a.ExecutionMode, a.SessionPolicy, a.Model, a.Image}, "  "), settings: a})
 		}
 		last := agents[len(agents)-1].Name
 		if last <= after {
@@ -81,6 +76,7 @@ func (m *workspace) current() sessionRow {
 
 func (m *workspace) refresh() tea.Cmd {
 	if m.refreshing {
+		m.refreshAgain = true
 		return nil
 	}
 	m.refreshing = true
@@ -96,15 +92,27 @@ func (m *workspace) refresh() tea.Cmd {
 			defer cl.Client.CloseIdleConnections()
 			rows, err = readSessions(ctx, cl)
 			if err == nil && sel.kind == "agent" {
-				agent = readAgent(ctx, cl, sel.id, previous)
+				for _, row := range rows {
+					if row.target == sel {
+						agent = readAgent(ctx, cl, row.latest, previous)
+						break
+					}
+				}
 			}
 		}
 		return apply(func() tea.Cmd {
 			m.refreshing = false
-			if epoch != m.epoch {
+			if epoch != m.epoch || m.refreshAgain {
+				m.refreshAgain = false
 				return m.refresh()
 			}
 			if err != nil {
+				for i := range m.sessions {
+					m.sessions[i].status = "Unknown"
+				}
+				if sel.kind == "agent" {
+					m.iteration.Status = "unavailable"
+				}
 				m.notice = execution(options{}, err).Error()
 				return nil
 			}
@@ -120,6 +128,7 @@ func (m *workspace) refresh() tea.Cmd {
 }
 
 func (m *workspace) replaceRows(rows []sessionRow) {
+	m.markCompletions(rows)
 	old := m.filtered()
 	m.sessions = rows
 	next := m.filtered()
@@ -158,19 +167,16 @@ func (v agentView) reusable(it core.Iteration) bool {
 	return it.ID != "" && it.ID == v.it.ID && it.Status == v.it.Status && it.Status != "running" && it.ExecutionMode == "session"
 }
 
-func readAgent(ctx context.Context, cl *rpckit.HTTPClient, name string, previous agentView) agentView {
-	var a agentView
-	var list []core.Iteration
-	if err := cl.Call(ctx, "core.iteration.list", map[string]string{"name": name}, &list); err != nil {
-		a.text = execution(options{}, err).Error()
-		a.it.Status = "unavailable"
+func readAgent(ctx context.Context, cl *rpckit.HTTPClient, it core.Iteration, previous agentView) agentView {
+	a := agentView{it: it}
+	if it.Status == "unavailable" {
+		a.text = "Iteration status unavailable · F5 to retry"
 		return a
 	}
-	if len(list) == 0 {
+	if it.ID == "" {
 		a.text = "No iterations yet. Enter instructions to start one."
 		return a
 	}
-	a.it = list[0]
 	if previous.reusable(a.it) {
 		return previous
 	}
@@ -211,6 +217,11 @@ func (m *workspace) open(t target) tea.Cmd {
 		m.conversations[m.selected.id] = conversation{m.events, m.cursorRPC}
 	}
 	m.selected = t
+	for i, s := range m.sessions {
+		if s.target == t && s.status == "Done" {
+			m.sessions[i].status = "Idle"
+		}
+	}
 	m.input.SetValue(m.drafts[t])
 	m.pages = nil
 	m.epoch++
@@ -340,6 +351,7 @@ func (m *workspace) send() tea.Cmd {
 	}
 	sel := m.selected
 	m.busy = true
+	m.sending = sel
 	m.notice = "Sending…"
 	if sel.kind == "thread" {
 		m.events.add([]harnesskit.Event{{Kind: "user", Text: value}})
@@ -350,6 +362,7 @@ func (m *workspace) send() tea.Cmd {
 		_, err := run()
 		return apply(func() tea.Cmd {
 			m.busy = false
+			m.sending = target{}
 			if err != nil {
 				m.notice = sel.id + " · " + err.Error()
 				if m.selected == sel && sel.kind == "thread" {
