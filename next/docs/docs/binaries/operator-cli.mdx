@@ -78,12 +78,31 @@ a record for actions with its ID filled in. Discover a running module's
 commands under Installed modules. Background submissions return an ID.
 Use Operations to inspect progress, follow or cancel the job.
 
-Forms use Tab and Shift+Tab between fields. Ctrl+N cycles choices for
-an enum or switch. Supply lists as JSON arrays and objects as JSON.
+Forms use Tab and Shift+Tab between fields. Press F7 to list choices,
+Enter to insert a value or Esc to keep the current entry. Ctrl+N cycles
+fixed choices or opens the lookup. Model and effort lookups run
+`harness inspect` on the selected server without sending a prompt.
+Choose the harness and execution mode first, then the model for its
+effort levels. Custom values can still be typed. The image picker inserts
+a digest. Each capability selection toggles one grant requested by the
+image. Supply lists as JSON arrays and objects as JSON.
 Use paths accessible on the server. Ctrl+S submits. F6 saves only changed
 settings, so clearing a string or supplying zero is meaningful. Password
 prompts, module approval and streaming commands use the regular CLI
 terminal. Keep output private, especially one-time tokens, history and logs.
+
+### Session permissions
+
+For an idle agent, open F6, set `execution-mode` to `session`, then use
+F7 on `permission-mode` and save with Ctrl+S. A blank mode uses the
+harness default. Agents automatically deny interactive permission
+requests. Threads offer those requests under F2.
+
+For Codex, `yolo` sets `danger-full-access` and disables approval prompts.
+Use it only for trusted workloads. The `never` policy alone keeps the
+existing sandbox. `approve-for-me` requests workspace write access with
+automatic review. Claude has separate choices. OpenCode reports its
+ACP mode IDs when a session opens, so enter an ID manually if known.
 
 ## Reading results
 

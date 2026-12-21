@@ -22,6 +22,7 @@ type commandForm struct {
 	initial, values map[string]string
 	input           textarea.Model
 	displayed       string
+	options         fieldOptions
 }
 
 func formArgs(cmd ck.Command, initial, values map[string]string) []string {
@@ -79,7 +80,9 @@ func (m *workspace) form(key string, defaults map[string]string) tea.Cmd {
 }
 
 func (f *commandForm) load(p *page) {
-	f.input.SetValue(f.values[f.def.Fields[p.cursor].Key])
+	field := f.def.Fields[p.cursor]
+	f.options = f.fieldOptions(field)
+	f.input.SetValue(f.values[field.Key])
 	// The editor normalizes tabs and line endings. Preserve untouched source text.
 	f.displayed = f.input.Value()
 }
@@ -100,18 +103,12 @@ func (f *commandForm) move(p *page, i int) {
 func (m *workspace) formKey(p *page, k tea.KeyPressMsg) tea.Cmd {
 	f := p.form
 	switch k.String() {
-	case "ctrl+n":
-		if len(f.def.Fields) == 0 {
-			return nil
+	case "f7", "ctrl+n":
+		choices := f.options.values
+		if k.String() == "f7" || len(choices) == 0 {
+			return m.pickSetting(p)
 		}
-		field := f.def.Fields[p.cursor]
-		choices := field.Enum
-		if field.Type == "bool" {
-			choices = []string{"true", "false"}
-		}
-		if len(choices) > 0 {
-			f.input.SetValue(choices[(slices.Index(choices, f.input.Value())+1)%len(choices)])
-		}
+		f.input.SetValue(choices[(slices.Index(choices, f.input.Value())+1)%len(choices)])
 		return nil
 	case "ctrl+s":
 		return m.submit(p)
@@ -159,18 +156,17 @@ func (m *workspace) formView(p *page) string {
 		}
 		fmt.Fprintln(&b, line)
 	}
-	field := f.def.Fields[p.cursor]
-	help := field.Help
-	if len(field.Enum) > 0 {
-		help = "Ctrl N · " + strings.Join(field.Enum, " / ")
+	help := f.options.hint()
+	detail := f.def.Description
+	if len(f.options.values) > 0 {
+		detail = f.options.help
 	}
-	if field.Type == "bool" {
-		help = "Ctrl N · true / false · " + help
+	if f.def.Fields[p.cursor].Key == "permission_mode" && f.values["harness"] == "codex" {
+		if warning := codexPermissions[f.input.Value()]; warning != "" {
+			detail = warning
+		}
 	}
-	if field.Repeatable {
-		help += " · JSON array"
-	}
-	fmt.Fprintf(&b, "\n%s\n%s\n%s", muted.Render(short(help, w)), f.input.View(), muted.Render(short(f.def.Description, w)))
+	fmt.Fprintf(&b, "\n%s\n%s\n%s", muted.Render(short(help, w)), f.input.View(), muted.Render(short(detail, w)))
 	return b.String()
 }
 
