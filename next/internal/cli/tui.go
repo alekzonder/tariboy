@@ -55,6 +55,7 @@ type page struct {
 	cursor int
 	text   *viewport.Model
 	form   *commandForm
+	locked bool
 }
 type workspace struct {
 	sideHits               map[int]int
@@ -159,6 +160,9 @@ func (m *workspace) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *workspace) edit(msg tea.Msg) tea.Cmd {
+	if k, ok := msg.(tea.KeyPressMsg); ok && k.String() == "ctrl+v" {
+		return m.paste(textarea.Paste)
+	}
 	var cmd tea.Cmd
 	if p := m.top(); p != nil {
 		if p.form != nil {
@@ -168,6 +172,23 @@ func (m *workspace) edit(msg tea.Msg) tea.Cmd {
 		m.input, cmd = m.input.Update(msg)
 	}
 	return cmd
+}
+
+func (m *workspace) paste(read tea.Cmd) tea.Cmd {
+	epoch, p := m.epoch, m.top()
+	field := 0
+	if p != nil {
+		field = p.cursor
+	}
+	return func() tea.Msg {
+		msg := read()
+		return apply(func() tea.Cmd {
+			if m.epoch != epoch || m.top() != p || p != nil && p.cursor != field {
+				return nil
+			}
+			return m.edit(msg)
+		})
+	}
 }
 
 func (m *workspace) focus(side bool) tea.Cmd {
@@ -182,6 +203,10 @@ func (m *workspace) focus(side bool) tea.Cmd {
 
 func (m *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 	key := k.String()
+	if p := m.top(); p != nil && p.locked {
+		m.notice = "Waiting for one-time credentials…"
+		return nil
+	}
 	if key == "ctrl+c" {
 		return tea.Quit
 	}

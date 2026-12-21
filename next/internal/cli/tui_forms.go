@@ -21,6 +21,7 @@ type commandForm struct {
 	def             ck.Command
 	initial, values map[string]string
 	input           textarea.Model
+	displayed       string
 }
 
 func formArgs(cmd ck.Command, initial, values map[string]string) []string {
@@ -71,22 +72,33 @@ func (m *workspace) form(key string, defaults map[string]string) tea.Cmd {
 	m.pages = append(m.pages, p)
 	f.input.SetWidth(m.bodyWidth())
 	if len(def.Fields) > 0 {
-		f.input.SetValue(f.values[def.Fields[p.cursor].Key])
+		f.load(p)
 		return f.input.Focus()
 	}
 	return nil
 }
 
-func (f *commandForm) move(p *page, i int) {
-	f.values[f.def.Fields[p.cursor].Key] = f.input.Value()
-	p.cursor = i
+func (f *commandForm) load(p *page) {
 	f.input.SetValue(f.values[f.def.Fields[p.cursor].Key])
+	// The editor normalizes tabs and line endings. Preserve untouched source text.
+	f.displayed = f.input.Value()
 }
+
+func (f *commandForm) save(p *page) {
+	if value := f.input.Value(); value != f.displayed {
+		f.values[f.def.Fields[p.cursor].Key] = value
+		f.displayed = value
+	}
+}
+
+func (f *commandForm) move(p *page, i int) {
+	f.save(p)
+	p.cursor = i
+	f.load(p)
+}
+
 func (m *workspace) formKey(p *page, k tea.KeyPressMsg) tea.Cmd {
 	f := p.form
-	if len(f.def.Fields) > 0 {
-		f.values[f.def.Fields[p.cursor].Key] = f.input.Value()
-	}
 	switch k.String() {
 	case "ctrl+n":
 		if len(f.def.Fields) == 0 {
@@ -164,6 +176,9 @@ func (m *workspace) formView(p *page) string {
 
 func (m *workspace) submit(p *page) tea.Cmd {
 	f := p.form
+	if len(f.def.Fields) > 0 {
+		f.save(p)
+	}
 	args := formArgs(f.def, f.initial, f.values)
 	params, err := f.def.Parse(args)
 	if err == nil {
@@ -178,6 +193,7 @@ func (m *workspace) submit(p *page) tea.Cmd {
 	}
 	m.busy = true
 	m.notice = "Running " + f.key + "…"
+	p.locked = f.key == "auth root-token reset" || f.key == "auth init" || f.key == "token create"
 	if f.def.Model == "stream" || params["follow"] == true && f.key == "daemon logs" {
 		return m.terminal(f.key, args)
 	}
@@ -188,20 +204,30 @@ func (m *workspace) submit(p *page) tea.Cmd {
 	run := m.runner(f.key, args, machine)
 	return func() tea.Msg {
 		data, err := run()
-		return apply(func() tea.Cmd {
-			m.busy = false
-			m.notice = ""
-			if err != nil {
-				return m.showText(f.key+" · error", err.Error())
-			}
-			if m.top() != p {
-				m.notice = f.key + " completed"
-				return m.refresh()
-			}
-			m.pages = m.pages[:len(m.pages)-1]
-			return m.result(f.key, data)
-		})
+		return apply(func() tea.Cmd { return m.finish(p, data, err) })
 	}
+}
+
+func (m *workspace) finish(p *page, data []byte, err error) tea.Cmd {
+	m.busy = false
+	key := p.form.key
+	if m.top() != p {
+		m.notice = key + " completed"
+		if err != nil {
+			m.notice = key + " failed · check state before retrying"
+		}
+		return m.refresh()
+	}
+	p.locked = false
+	m.notice = ""
+	if err != nil {
+		return m.showText(key+" · error", err.Error())
+	}
+	m.pages = m.pages[:len(m.pages)-1]
+	if len(data) == 0 {
+		return m.refresh()
+	}
+	return m.result(key, data)
 }
 
 // Keep arguments inside the process, including prompts and JSON bodies.
@@ -224,6 +250,7 @@ func (m *workspace) runner(key string, args []string, machine bool) func() ([]by
 }
 
 func (m *workspace) terminal(key string, args []string) tea.Cmd {
+	p := m.top()
 	bin, err := os.Executable()
 	if err != nil {
 		m.busy = false
@@ -241,19 +268,10 @@ func (m *workspace) terminal(key string, args []string) tea.Cmd {
 		cmd.Stdout = &out
 	}
 	return tea.ExecProcess(cmd, func(err error) tea.Msg {
-		return apply(func() tea.Cmd {
-			m.busy = false
-			m.notice = ""
-			if err != nil {
-				m.notice = key + " stopped · check state before retrying"
-				return nil
-			}
-			m.pages = m.pages[:len(m.pages)-1]
-			if out.Len() > 0 {
-				m.showText(key, out.String())
-			}
-			return m.refresh()
-		})
+		if err != nil {
+			err = fmt.Errorf("%s stopped · check state before retrying: %w", key, err)
+		}
+		return apply(func() tea.Cmd { return m.finish(p, out.Bytes(), err) })
 	})
 }
 

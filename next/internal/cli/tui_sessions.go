@@ -84,6 +84,7 @@ func (m *workspace) refresh() tea.Cmd {
 		return nil
 	}
 	m.refreshing = true
+	previous := agentView{m.iteration, m.events, m.journal}
 	ctx, c, sel, epoch := m.ctx, m.config, m.selected, m.epoch
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -95,7 +96,7 @@ func (m *workspace) refresh() tea.Cmd {
 			defer cl.Client.CloseIdleConnections()
 			rows, err = readSessions(ctx, cl)
 			if err == nil && sel.kind == "agent" {
-				agent = readAgent(ctx, cl, sel.id)
+				agent = readAgent(ctx, cl, sel.id, previous)
 			}
 		}
 		return apply(func() tea.Cmd {
@@ -129,8 +130,20 @@ func (m *workspace) replaceRows(rows []sessionRow) {
 	}
 	m.cursor = min(m.cursor, len(next))
 	if m.selected.id != "" && m.current().settings == nil {
+		p := m.top()
 		m.open(target{})
+		if p != nil && (p.locked || p.text != nil) {
+			m.pages = []*page{p}
+		}
 		m.notice = "Session no longer available"
+	}
+	for t := range m.drafts {
+		if !slices.ContainsFunc(rows, func(row sessionRow) bool { return row.target == t }) {
+			delete(m.drafts, t)
+			if t.kind == "thread" {
+				delete(m.conversations, t.id)
+			}
+		}
 	}
 }
 
@@ -140,7 +153,12 @@ type agentView struct {
 	text   string
 }
 
-func readAgent(ctx context.Context, cl *rpckit.HTTPClient, name string) agentView {
+// Offline history can launch an exclusive ACP session. Read it once per selection.
+func (v agentView) reusable(it core.Iteration) bool {
+	return it.ID != "" && it.ID == v.it.ID && it.Status == v.it.Status && it.Status != "running" && it.ExecutionMode == "session"
+}
+
+func readAgent(ctx context.Context, cl *rpckit.HTTPClient, name string, previous agentView) agentView {
 	var a agentView
 	var list []core.Iteration
 	if err := cl.Call(ctx, "core.iteration.list", map[string]string{"name": name}, &list); err != nil {
@@ -153,6 +171,9 @@ func readAgent(ctx context.Context, cl *rpckit.HTTPClient, name string) agentVie
 		return a
 	}
 	a.it = list[0]
+	if previous.reusable(a.it) {
+		return previous
+	}
 	params := core.ThreadID{ID: a.it.ID}
 	a.text = fmt.Sprintf("Iteration %s   %s   %s   %s\n", a.it.ID, a.it.Trigger, a.it.Status, a.it.Reason)
 	method := "core.iteration.logs"
@@ -291,7 +312,10 @@ func (m *workspace) destination() (string, map[string]string) {
 		return "", nil
 	}
 	if m.iteration.Status == "running" {
-		if m.iteration.ExecutionMode == "session" || m.iteration.ExecutionMode == "tmux" {
+		if m.iteration.Reason == "canceled" {
+			return "", nil
+		}
+		if m.iteration.ExecutionMode == "session" && m.iteration.Harness != "claude" || m.iteration.ExecutionMode == "tmux" {
 			return "iteration send", map[string]string{"id": m.iteration.ID}
 		}
 		return "", nil
