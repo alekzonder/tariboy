@@ -54,8 +54,17 @@ Click a session to open it or a tool row to toggle its details. Below
 64 columns the list and conversation share one pane. Use Tab to switch.
 Drafts stay in memory while switching sessions. Leaving the workspace
 discards them. Session lists and the current iteration refresh every
-three seconds during use. After a minute without typing, press F5 to
-refresh. The active thread has its own live event stream.
+three seconds while the workspace is open, including while you wait.
+The active thread also has its own live event stream.
+
+The sidebar shows actual activity for each session. `Working` means an
+active turn or iteration. `Idle` means no work is in progress. `Approve`
+means a thread needs your decision under F2. When the workspace observes
+a background run finish, `Done` stays visible until you open the session
+or a new run starts. Errors and timeouts have their own labels. `Unknown`
+means the state could not be verified. The agent header shows `Auto on`
+or `Manual` separately, since enabling automatic runs can leave an agent
+idle while it waits for mail or a timer.
 
 Thread events combine text fragments and match tool results to the
 corresponding call. Tool names or categories come from known harness

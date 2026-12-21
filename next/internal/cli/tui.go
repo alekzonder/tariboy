@@ -67,7 +67,7 @@ type workspace struct {
 	commands               remote.Catalog
 	width, height          int
 	sessions               []sessionRow
-	selected               target
+	selected, sending      target
 	cursor                 int
 	side, search, expanded bool
 	filter, notice         string
@@ -84,7 +84,7 @@ type workspace struct {
 	pages                  []*page
 	busy                   bool
 	refreshing             bool
-	lastKey                time.Time
+	refreshAgain           bool
 }
 
 func editor() textarea.Model {
@@ -106,7 +106,7 @@ func editor() textarea.Model {
 }
 
 func newWorkspace(ctx context.Context, o options, c config.Config, commands remote.Catalog) *workspace {
-	m := &workspace{ctx: ctx, opts: o, config: c, commands: commands, side: true, input: editor(), feed: viewport.New(), drafts: map[target]string{}, conversations: map[string]conversation{}, lastKey: time.Now()}
+	m := &workspace{ctx: ctx, opts: o, config: c, commands: commands, side: true, input: editor(), feed: viewport.New(), drafts: map[target]string{}, conversations: map[string]conversation{}}
 
 	m.resize(80, 24)
 	return m
@@ -129,13 +129,12 @@ func (m *workspace) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.resize(x.Width, x.Height)
 	case tea.KeyPressMsg:
-		m.lastKey = time.Now()
 		return m, m.key(x)
 	case tick:
-		if time.Since(m.lastKey) < time.Minute {
-			return m, tea.Batch(pulse(), m.refresh())
+		if m.refreshing {
+			return m, pulse()
 		}
-		return m, pulse()
+		return m, tea.Batch(pulse(), m.refresh())
 	case apply:
 		return m, x()
 	case streamUpdate:
