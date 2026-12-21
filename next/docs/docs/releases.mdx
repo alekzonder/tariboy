@@ -32,6 +32,15 @@ and start with fresh [state](architecture/state-model.mdx). Remove
 old TARIBOY_* overrides from the launch environment. Never synthesize
 a VERSION marker. No data migration is provided.
 
+## Changes in 0.905.0
+
+Existing installations keep their previous listener settings. To add
+remote operators, read [secure setup](security-controls.mdx#secure-setup)
+and configure [CLI contexts](binaries/operator-cli.mdx#secure-contexts).
+Secure mode requires mutual TLS plus a session or API token on the public
+interface. Back up the base before initialization. After initialization,
+rollback to a release without secure mode is blocked.
+
 ## Changes in 0.904.0
 
 The operator CLI now prints plain text by default, including in pipes and

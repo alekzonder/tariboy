@@ -37,7 +37,7 @@ require (
 
 require (
 	github.com/alekzonder/tariboy/next/libs/aiproxy v0.0.0-20261217175850-5a4dbe36b647
-	github.com/alekzonder/tariboy/next/libs/authkit v0.0.0
+	github.com/alekzonder/tariboy/next/libs/authkit v0.0.0-20261221033728-d6a1afc9bf3b
 	github.com/alekzonder/tariboy/next/libs/commandkit v0.0.0-20261220053504-c4bc4739838a
 	github.com/alekzonder/tariboy/next/libs/diagnostickit v0.0.0-20261217102703-7802524e0829
 	github.com/alekzonder/tariboy/next/libs/harnesskit v0.0.0-20261218062736-71c5cae08a3a
