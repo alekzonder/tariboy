@@ -55,8 +55,12 @@ func (s *Store) Do(p Principal, r Request) (any, error) {
 	if p.Root && p.ID != "" {
 		switch r.Action {
 		case "user.delete":
-			delete(s.attempts, p.ID)
-			return s.change("DELETE FROM users WHERE id=?", p.ID)
+			result, err := s.change("DELETE FROM users WHERE id=?", p.ID)
+			if err == nil {
+				delete(s.attempts, p.ID)
+				result["id"] = p.ID
+			}
+			return result, err
 		case "user.reset-password":
 			return s.passwordUpdate(p.ID, r)
 		case "cert.issue", "cert.sign", "cert.import":
