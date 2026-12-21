@@ -104,8 +104,11 @@ func (v threadView) follow(ctx context.Context, peer *rpckit.Peer, cursor *core.
 	if err = peer.Call(ctx, "core.thread.watch", cursor, nil); err != nil {
 		return err
 	}
-	if err = v.status(ctx, peer, reconnect); err != nil {
-		return err
+	first := true
+	if v.notify == nil {
+		if err = v.status(ctx, peer, reconnect); err != nil {
+			return err
+		}
 	}
 	for {
 		select {
@@ -129,6 +132,18 @@ func (v threadView) follow(ctx context.Context, peer *rpckit.Peer, cursor *core.
 			if err := json.Unmarshal(data, &b); err != nil {
 				return err
 			}
+			if v.notify != nil {
+				if first || b.Gap {
+					if err := v.snapshot(ctx, peer, b); err != nil {
+						return err
+					}
+				} else {
+					v.notify(b)
+				}
+				first = false
+				cursor.RunID, cursor.After = b.RunID, b.Seq
+				continue
+			}
 			if b.Gap {
 				if err := v.print(map[string]bool{"gap": true}, "Event gap, refreshing status and native history"); err != nil {
 					return err
@@ -137,9 +152,7 @@ func (v threadView) follow(ctx context.Context, peer *rpckit.Peer, cursor *core.
 					return err
 				}
 			}
-			if v.notify != nil {
-				v.notify(b)
-			} else if v.machine {
+			if v.machine {
 				err = json.NewEncoder(v.out).Encode(data)
 			} else {
 				err = v.events(b.Events)
@@ -168,12 +181,10 @@ func (v threadView) status(ctx context.Context, peer *rpckit.Peer, recoverGap bo
 	if err := peer.Call(ctx, "core.thread.get", v.id, &t); err != nil {
 		return err
 	}
-	if v.notify != nil {
-		v.notify(t)
-	} else if err := v.print(t, strings.TrimSpace(t.Status+" "+t.Reason)); err != nil {
+	if err := v.print(t, strings.TrimSpace(t.Status+" "+t.Reason)); err != nil {
 		return err
 	}
-	if !v.machine && v.notify == nil {
+	if !v.machine {
 		if err := v.events(t.Permissions); err != nil {
 			return err
 		}
@@ -190,10 +201,6 @@ func (v threadView) status(ctx context.Context, peer *rpckit.Peer, recoverGap bo
 			return v.print(map[string]bool{"history_unavailable": true}, "Native history unavailable")
 		}
 		return err
-	}
-	if v.notify != nil {
-		v.notify(history)
-		return nil
 	}
 	if v.machine {
 		return json.NewEncoder(v.out).Encode(map[string]any{"history": history})

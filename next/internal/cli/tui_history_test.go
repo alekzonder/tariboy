@@ -1,0 +1,110 @@
+package cli
+
+import (
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/alekzonder/tariboy/next/core"
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
+)
+
+func TestTUIScroll(t *testing.T) {
+	m := navModel(t)
+	a := target{"thread", "a"}
+	m.open(a)
+	m.receive(streamUpdate{epoch: m.epoch, data: core.ThreadBatch{Events: []harnesskit.Event{{Kind: "message", Text: strings.Repeat("x\n", 90)}}}})
+	if !m.feed.AtBottom() {
+		t.Fatal("not following")
+	}
+	pressKey(m, tea.KeyHome, tea.ModCtrl)
+	if m.feed.YOffset() != 0 {
+		t.Fatal("not at top")
+	}
+	pressKey(m, tea.KeyDown, tea.ModShift)
+	if m.feed.YOffset() != 1 {
+		t.Fatal("expected a single line")
+	}
+	m.receive(streamUpdate{epoch: m.epoch, data: core.ThreadBatch{Events: []harnesskit.Event{{Kind: "delta", Text: "first"}, {Kind: "delta", Text: "second"}}}})
+	if m.feed.YOffset() != 1 || !strings.Contains(m.View().Content, "1 new") {
+		t.Fatal("lost reading position or counted fragments")
+	}
+	m.open(target{"thread", "b"})
+	m.open(a)
+	if m.feed.YOffset() != 1 || !strings.Contains(m.View().Content, "1 new") {
+		t.Fatal("did not restore scroll")
+	}
+	pressKey(m, tea.KeyEnd, tea.ModCtrl)
+	if !m.feed.AtBottom() || strings.Contains(m.View().Content, "1 new") {
+		t.Fatal("not following")
+	}
+}
+
+func TestTUIHistory(t *testing.T) {
+	m := navModel(t)
+	m.open(target{"thread", "a"})
+	var th core.Thread
+	th.ID, th.SessionID, th.Status = "a", "s", "unloaded"
+	th.History = harnesskit.Supported
+	events := []harnesskit.Event{{Kind: "user", Text: "question"}, {Kind: "message", ItemID: "1", Text: "answer"}}
+	s := threadSnapshot{thread: th, history: events}
+	m.receive(streamUpdate{epoch: m.epoch, data: s})
+	if !strings.Contains(m.feed.GetContent(), "question") {
+		t.Fatal("no unloaded history")
+	}
+	s.thread.Status = "ready"
+	s.batch = core.ThreadBatch{RunID: "r", Seq: 2, Events: []harnesskit.Event{{Kind: "delta", Text: "answer", ItemID: "1"}, {Kind: "done"}}}
+	m.receive(streamUpdate{epoch: m.epoch, data: s})
+	if strings.Count(m.feed.GetContent(), "answer") != 1 || m.cursorRPC.After != 2 {
+		t.Fatal("duplicate replay", m.feed.GetContent())
+	}
+	s.thread.Status = "generating"
+	s.thread.RequestID = "turn"
+	s.history = append(events, harnesskit.Event{Kind: "message", ItemID: "2", Text: "partial"})
+	s.batch.Events = append(s.batch.Events, harnesskit.Event{Kind: "delta", ItemID: "2", RequestID: "turn", Text: "partial text"})
+	m.receive(streamUpdate{epoch: m.epoch, data: s})
+	if strings.Count(m.feed.GetContent(), "partial") != 1 || !strings.Contains(m.feed.GetContent(), "partial text") {
+		t.Fatal(m.feed.GetContent())
+	}
+	m.open(target{"thread", "b"})
+	m.receive(streamUpdate{epoch: m.epoch - 1, data: s})
+	if strings.Contains(m.feed.GetContent(), "question") {
+		t.Fatal("wrong session")
+	}
+	m.receive(streamUpdate{epoch: m.epoch, data: threadSnapshot{}})
+	if !strings.Contains(m.feed.GetContent(), "first message") {
+		t.Fatal("empty state")
+	}
+}
+
+func TestTUIHistoryInFlight(t *testing.T) {
+	m := navModel(t)
+	m.resize(120, 36)
+	var th core.Thread
+	th.ID, th.SessionID, th.Status = "t", "s", "unloaded"
+	m.replaceRows([]sessionRow{threadRow(th)})
+	m.open(target{"thread", "t"})
+	m.input.SetValue("next")
+	if m.send() != nil || m.input.Value() != "next" {
+		t.Fatal("sent during history read")
+	}
+	m.receive(streamUpdate{epoch: m.epoch, data: threadSnapshot{thread: th, info: "History unavailable · F5 retry", batch: core.ThreadBatch{Events: []harnesskit.Event{{Kind: "message", Text: "live"}}}}})
+	if !strings.Contains(m.View().Content, "F5 retry") || !strings.Contains(m.feed.GetContent(), "live") || m.send() == nil {
+		t.Fatal("history error blocked live conversation")
+	}
+}
+
+func TestTUIToolDetails(t *testing.T) {
+	var l timeline
+	code := 1
+	l.add([]harnesskit.Event{{Kind: "tool", Text: "commandExecution", Detail: "$ git status", ItemID: "exec-1"}, {Kind: "result", Status: "failed", ExitCode: &code, ItemID: "exec-1"}})
+	if len(l) != 1 {
+		t.Fatal(l)
+	}
+	for _, expanded := range []bool{false, true} {
+		line := eventLine(l[0], expanded)
+		if !strings.Contains(line, "$ git status") || !strings.Contains(line, "exit 1") || strings.Contains(line, "exec-1") != expanded {
+			t.Fatal(line)
+		}
+	}
+}

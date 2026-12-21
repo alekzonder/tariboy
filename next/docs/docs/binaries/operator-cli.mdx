@@ -38,16 +38,19 @@ output must be terminals. Use the individual CLI commands for scripts.
 
 | Key | Action |
 | --- | --- |
-| Up / Down, Enter | Choose and open a thread or agent |
-| / | Filter sessions by name or ID, then press Enter to leave search |
-| Tab | Switch between the session list and the editor |
+| Up / Down, Enter | Cycle through rows and open the selection |
+| Home / End | Jump to the first or last item |
+| / | Search sessions, menus, choices or form fields by name |
+| Tab / Shift+Tab | Switch panes while keeping the open page and edits |
 | F3 / F4 | Create a thread or an agent |
 | F2 / F6 | Open actions for the active session or edit its settings |
 | Ctrl+K | Open the workspace sections |
 | Enter / Ctrl+J | Send a message or insert a newline |
 | Ctrl+T | Expand or collapse tool details |
-| Page Up / Page Down / Ctrl+End | Read earlier output or follow the tail |
-| F5 / F1 | Refresh sessions or show keyboard help |
+| Page Up / Page Down | Scroll by page |
+| Shift+Up / Shift+Down | Scroll by line |
+| Ctrl+Home / Ctrl+End | Jump to the beginning or resume following output |
+| F5 / F1 | Refresh sessions and reload thread history or show keyboard help |
 | Esc / Ctrl+C | Go back or exit without stopping work |
 
 Click a session to open it or a tool row to toggle its details. Below
@@ -66,13 +69,25 @@ means the state could not be verified. The agent header shows `Auto on`
 or `Manual` separately, since enabling automatic runs can leave an agent
 idle while it waits for mail or a timer.
 
-Thread events combine text fragments and match tool results to the
-corresponding call. Tool names or categories come from known harness
-fields. Raw arguments and outputs are excluded. F2 shows current
-permission choices. Select a response and review it before submitting.
-Live output retains a bounded tail. Use History for the available native
-record. A reconnect can show overlapping events after a gap. Check status
-and history before resending an uncertain message.
+Opening a thread loads its native history, even when unloaded. Reading
+history sends no prompt. Availability depends on the harness and session.
+If the harness is busy or history is unavailable, you can still read live
+events. Press F5 to retry or choose History under F2 for a separate view.
+Live output retains a bounded tail. A reconnect can show overlapping
+events after a gap. Check history before resending an uncertain message.
+
+Scroll with the wheel or Page Up and Page Down. While reading earlier
+messages, the workspace shows your position and counts new messages.
+Returning to the thread restores the reading position. Press Ctrl+End
+to follow new output again.
+
+A tool row can show a command preview, affected file paths, an MCP tool
+name or an exit code. For example, `$ git status --short` identifies the
+command even when the row is folded. Expand it for the category and IDs.
+Previews use recognized commands and selected arguments. An ellipsis
+marks omitted text. Unknown commands may have only a category. Raw input
+objects, environment values and tool output are excluded. F2 shows current
+permission choices. Review a response before submitting.
 
 For an idle agent, sending starts a single iteration. For a running session,
 it requests steering when supported. Claude sessions are read-only during a turn. In tmux, sending writes the text plus Enter. Use
@@ -87,15 +102,24 @@ a record for actions with its ID filled in. Discover a running module's
 commands under Installed modules. Background submissions return an ID.
 Use Operations to inspect progress, follow or cancel the job.
 
-Forms use Tab and Shift+Tab between fields. Press F7 to list choices,
-Enter to insert a value or Esc to keep the current entry. Ctrl+N cycles
+Use Up and Down to move between fields. In menus, lists of choices and
+forms, press / to search, Enter to select a match or Esc to cancel search.
+Finding a form action only selects it. Press Enter again to run it.
+
+Press Enter on a field to edit it or open its choices. Typing starts an
+edit. Enter accepts an edit and Esc reverts it. While editing, / inserts
+a literal slash, Ctrl+J adds a line and arrows move within multiline text.
+Press F7 to list choices, Enter to select or Esc to return. Ctrl+N cycles
 fixed choices or opens the lookup. Model and effort lookups run
 `harness inspect` on the selected server without sending a prompt.
 Choose the harness and execution mode first, then the model for its
 effort levels. Custom values can still be typed. The image picker inserts
 a digest. Each capability selection toggles one grant requested by the
 image. Supply lists as JSON arrays and objects as JSON.
-Use paths accessible on the server. Ctrl+S submits. F6 saves only changed
+Use paths accessible on the server. Move to the last row with End and
+press Enter on Save changes, Create, Send or Run. Cancel discards the
+form. Ctrl+S also submits. Cmd+S works if the terminal sends Super+S.
+F6 saves only changed
 settings, so clearing a string or supplying zero is meaningful. Password
 prompts, module approval and streaming commands use the regular CLI
 terminal. Keep output private, especially one-time tokens, history and logs.

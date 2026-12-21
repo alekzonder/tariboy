@@ -194,6 +194,10 @@ func (s *Session) acpUpdate(u object) {
 		case "read", "edit", "delete", "move", "search", "execute", "fetch", "switch_mode":
 			e.Text = kind
 		}
+		e.Detail = toolInput(child(u, "rawInput"))
+		if e.Detail == "" {
+			e.Detail = toolPaths(list(u, "locations"))
+		}
 		e.ItemID = str(u, "toolCallId")
 		e.Status = str(u, "status")
 		if e.Status == "completed" || e.Status == "failed" {

@@ -22,3 +22,45 @@ func TestToolLabels(t *testing.T) {
 		t.Errorf("Claude %+v", events)
 	}
 }
+
+func TestToolDetails(t *testing.T) {
+	for command, want := range map[string]string{
+		"/bin/bash -lc 'pwd; ls -la'":                            "$ pwd ; ls -la",
+		"go test ./internal/cli/...":                             "$ go test ./internal/cli/...",
+		"cat README.md":                                          "$ cat README.md",
+		"cat --password secret.txt":                              "$ cat …",
+		"cat auth.secret.token":                                  "$ cat …",
+		"/bin/bash -lc 'pwd && ls -la'":                          "$ pwd && ls -la",
+		"/usr/bin/zsh -lc 'git status --short'":                  "$ git status --short",
+		"go test ./...":                                          "$ go test ./...",
+		"tmail reply --body secret":                              "$ tmail reply …",
+		"curl -H 'Authorization: secret' https://secret.invalid": "$ curl …",
+		"echo secret":                                            "$ echo …",
+		"git status --token=secret":                              "$ git status …",
+		"SECRET=secret pwd":                                      "$ pwd",
+		"secret":                                                 "",
+	} {
+		e := codexItem(object{"type": "commandExecution", "command": command, "exitCode": float64(1), "aggregatedOutput": "secret"})
+		if e.Detail != want || e.ExitCode == nil || *e.ExitCode != 1 {
+			t.Errorf("%q got %+v", command, e)
+		}
+	}
+	mcp := codexItem(object{"type": "mcpToolCall", "server": "github", "tool": "get_issue", "arguments": object{"token": "secret"}})
+	change := codexItem(object{"type": "fileChange", "changes": []any{object{"path": "src/main.go", "diff": "secret"}}})
+	if mcp.Detail != "github.get_issue" || change.Detail != "src/main.go" {
+		t.Fatal(mcp, change)
+	}
+	s := Session{loading: true}
+	s.acpUpdate(object{"sessionUpdate": "tool_call", "kind": "execute", "rawInput": object{"command": "git diff", "env": "secret"}})
+	s.acpUpdate(object{"sessionUpdate": "tool_call", "kind": "read", "locations": []any{object{"path": "docs/guide.md"}}})
+	if s.replay[0].Detail != "$ git diff" || s.replay[1].Detail != "docs/guide.md" {
+		t.Fatal(s.replay)
+	}
+	events := claudeEvents(object{"type": "assistant", "message": object{"content": []any{
+		object{"type": "tool_use", "name": "Bash", "input": object{"command": "pwd"}},
+		object{"type": "tool_use", "name": "Read", "input": object{"file_path": "/tmp/main.go"}},
+	}}})
+	if events[0].Detail != "$ pwd" || events[1].Detail != "/tmp/main.go" {
+		t.Fatal(events)
+	}
+}

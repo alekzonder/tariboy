@@ -18,8 +18,10 @@ import (
 )
 
 type conversation struct {
-	events timeline
-	cursor core.ThreadCursor
+	events, history timeline
+	cursor          core.ThreadCursor
+	offset, unread  int
+	reading         bool
 }
 
 type sessionRow struct {
@@ -214,7 +216,7 @@ func (m *workspace) open(t target) tea.Cmd {
 		m.drafts[m.selected] = m.input.Value()
 	}
 	if m.selected.kind == "thread" {
-		m.conversations[m.selected.id] = conversation{m.events, m.cursorRPC}
+		m.conversations[m.selected.id] = conversation{events: m.events, history: m.history, cursor: m.cursorRPC, offset: m.feed.YOffset(), unread: m.unread, reading: !m.feed.AtBottom()}
 	}
 	m.selected = t
 	for i, s := range m.sessions {
@@ -225,7 +227,8 @@ func (m *workspace) open(t target) tea.Cmd {
 	m.input.SetValue(m.drafts[t])
 	m.pages = nil
 	m.epoch++
-	m.events = nil
+	m.events, m.history = nil, nil
+	m.unread, m.historyInfo = 0, ""
 	m.journal, m.notice = "", ""
 	m.iteration = core.Iteration{}
 	m.feed.SetContent("")
@@ -242,8 +245,15 @@ func (m *workspace) open(t target) tea.Cmd {
 	}
 	saved := m.conversations[t.id]
 	m.events, m.cursorRPC = saved.events, saved.cursor
+	m.history, m.unread = saved.history, saved.unread
+	m.historyInfo = loadingHistory
 	m.cursorRPC.ID = t.id
 	m.renderFeed()
+	if saved.reading {
+		m.feed.SetYOffset(saved.offset)
+	} else {
+		m.feed.GotoBottom()
+	}
 	ctx, cancel := context.WithCancel(m.ctx)
 	m.stop = cancel
 	return tea.Batch(focus, watchSession(ctx, m.config, m.cursorRPC, m.epoch))
@@ -288,28 +298,21 @@ func (m *workspace) receive(x streamUpdate) tea.Cmd {
 	}
 	var cmd tea.Cmd
 	switch data := x.data.(type) {
-	case core.Thread:
-		for i, s := range m.sessions {
-			if s.target == m.selected {
-				m.sessions[i] = threadRow(data)
-			}
-		}
+	case threadSnapshot:
+		m.restoreHistory(data)
 	case core.ThreadBatch:
 		m.cursorRPC.RunID, m.cursorRPC.After = data.RunID, data.Seq
-		m.events.add(data.Events)
+		m.appendLive(data.Events)
 		for _, e := range data.Events {
 			if e.PermissionID != "" || e.Kind == "done" || e.Kind == "error" {
 				cmd = m.refresh()
 				break
 			}
 		}
-	case []harnesskit.Event:
-		m.events.add([]harnesskit.Event{{Kind: "notice", Text: "Recovered history · may overlap live events"}})
-		m.events.add(data)
 	case string:
 		m.events.add([]harnesskit.Event{{Kind: "notice", Text: data}})
 	case error:
-		m.notice = "Stream stopped · reopen session. " + execution(options{}, data).Error()
+		m.historyInfo = "Stream stopped · F5 retry · " + execution(options{}, data).Error()
 	}
 	m.renderFeed()
 	return tea.Batch(cmd, x.next)
@@ -338,6 +341,10 @@ func (m *workspace) send() tea.Cmd {
 	key, p := m.destination()
 	value := m.input.Value()
 	if m.busy || strings.TrimSpace(value) == "" {
+		return nil
+	}
+	if t, ok := m.current().settings.(core.Thread); ok && t.SessionID != "" && m.historyInfo == loadingHistory {
+		m.notice = loadingHistory + " Press Enter again when ready"
 		return nil
 	}
 	if key == "" {

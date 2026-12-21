@@ -12,6 +12,8 @@ import (
 )
 
 type Event struct {
+	Detail                                                         string `json:",omitempty"`
+	ExitCode                                                       *int   `json:",omitempty"`
 	Seq                                                            uint64
 	Kind, SessionID, RequestID, Text, Status, PermissionID, ItemID string
 	Choices                                                        []string
