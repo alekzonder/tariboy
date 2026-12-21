@@ -15,11 +15,63 @@ func (m *workspace) onSide() bool {
 }
 
 func (m *workspace) switchPane() tea.Cmd {
+	m.search = false
 	if p := m.top(); p != nil {
 		p.side = !p.side
+		if p.form != nil {
+			if !p.side {
+				return p.form.input.Focus()
+			}
+			p.form.input.Blur()
+		}
 		return nil
 	}
 	return m.focus(!m.side)
+}
+
+func (m *workspace) selectSession(t target) tea.Cmd {
+	return m.leave(m.pages, func() tea.Cmd {
+		m.search = false
+		m.notice = ""
+		return m.open(t)
+	})
+}
+
+func (m *workspace) back() tea.Cmd {
+	n := len(m.pages) - 1
+	return m.leave(m.pages[n:], func() tea.Cmd {
+		m.notice = ""
+		m.pages = m.pages[:n]
+		return nil
+	})
+}
+
+// Check every page the action would remove, including forms behind a picker.
+func (m *workspace) leave(pages []*page, proceed apply) tea.Cmd {
+	for _, p := range pages {
+		if p.form == nil || !p.form.changed(p) {
+			continue
+		}
+		m.notice = ""
+		keep := func() tea.Cmd {
+			m.pages = m.pages[:len(m.pages)-1]
+			if m.onSide() {
+				return m.switchPane()
+			}
+			return nil
+		}
+		discard := func() tea.Cmd {
+			m.pages = m.pages[:len(m.pages)-1]
+			return proceed()
+		}
+		m.menu("Leave without saving?", []choice{
+			{"Keep editing", "Return to the form", keep},
+			{"Discard changes", "Unsaved edits will be lost", discard},
+		})
+		m.top().confirm = true
+		return nil
+	}
+	return proceed()
 }
 
 func (m *workspace) searchPage(p *page, items []choice) tea.Cmd {

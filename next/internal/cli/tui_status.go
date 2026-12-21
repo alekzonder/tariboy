@@ -116,9 +116,14 @@ func (m *workspace) activity(s sessionRow) string {
 
 func (m *workspace) sessionLabel(s sessionRow, i, width int) string {
 	state := m.activity(s)
-	title := short(s.title, width-len(state)-1)
+	label := s.title
+	focused := m.onSide() && i == m.cursor
+	if focused {
+		label = "❯ " + label
+	}
+	title := short(label, width-len(state)-1)
 	gap := strings.Repeat(" ", max(1, width-lipgloss.Width(title)-len(state)))
-	if m.onSide() && i == m.cursor {
+	if focused {
 		return highlight.Width(width).Render(title + gap + state)
 	}
 	if s.target == m.selected {

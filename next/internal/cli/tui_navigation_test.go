@@ -122,6 +122,11 @@ func TestTUIFormNavigation(t *testing.T) {
 	}
 	pressKey(m, tea.KeyUp)
 	pressKey(m, tea.KeyEnter)
+	if !strings.Contains(m.View().Content, "Discard changes") {
+		t.Fatal("Cancel lost changes")
+	}
+	pressKey(m, tea.KeyDown)
+	pressKey(m, tea.KeyEnter)
 	if m.top() != nil {
 		t.Fatal("Cancel")
 	}
@@ -186,5 +191,150 @@ func TestTUIPendingPageFocus(t *testing.T) {
 	pressKey(m, tea.KeyEscape)
 	if !m.onSide() || m.top().text.GetContent() != "Ready" {
 		t.Fatal("lost sidebar focus or delayed result")
+	}
+}
+
+func TestTUIComposerLeft(t *testing.T) {
+	for _, kind := range []string{"agent", "thread"} {
+		m := navModel(t)
+		m.open(target{kind, "a"})
+		for _, draft := range []string{"hello", " "} {
+			m.input.SetValue(draft)
+			pressKey(m, tea.KeyLeft)
+			if m.onSide() || m.input.Value() != draft || m.input.Column() != len(draft)-1 {
+				t.Fatal("intercepted editing", kind, draft)
+			}
+		}
+		m.input.Reset()
+		pressKey(m, tea.KeyLeft)
+		if !m.onSide() || m.input.Focused() {
+			t.Fatal("empty composer kept focus", kind)
+		}
+	}
+}
+
+func TestTUINestedSwitch(t *testing.T) {
+	for _, width := range []int{50, 100} {
+		m := navModel(t)
+		m.resize(width, 30)
+		m.sessions = []sessionRow{
+			{target: target{"thread", "a"}, title: "First"},
+			{target: target{"agent", "b"}, title: "Second"},
+		}
+		m.open(m.sessions[0].target)
+		pressKey(m, tea.KeyTab)
+		typeKeys(m, "/")
+		pressKey(m, tea.KeyTab)
+		m.sections()
+		m.form("thread create", nil)
+		pressKey(m, tea.KeyEnter)
+		typeKeys(m, "/cod")
+		pressKey(m, tea.KeyTab)
+		pressKey(m, tea.KeyDown)
+		if !m.onSide() || !strings.Contains(m.View().Content, "❯ Second") {
+			t.Fatal("missing session cursor", m.View().Content)
+		}
+		pressKey(m, tea.KeyEnter)
+		if m.top() != nil || m.selected != m.sessions[1].target || m.onSide() {
+			t.Fatal("could not open agent from nested menu")
+		}
+		m.showText("Info", "details")
+		pressKey(m, tea.KeyTab, tea.ModShift)
+		pressKey(m, tea.KeyUp)
+		pressKey(m, tea.KeyEnter)
+		if m.top() != nil || m.selected != m.sessions[0].target {
+			t.Fatal("could not return to thread")
+		}
+	}
+}
+
+func TestTUIConfirmSwitch(t *testing.T) {
+	m := navModel(t)
+	m.resize(100, 30)
+	first, second := target{"thread", "a"}, target{"agent", "b"}
+	m.sessions = []sessionRow{{target: first, title: "First"}, {target: second, title: "Second"}}
+	m.open(first)
+	m.input.SetValue("draft")
+	m.form("agent create", nil)
+	p := m.top()
+	typeKeys(m, "edited")
+	pressKey(m, tea.KeyTab)
+	pressKey(m, tea.KeyDown)
+	pressKey(m, tea.KeyEnter)
+	if m.selected != first || !strings.Contains(m.View().Content, "Discard changes") {
+		t.Fatal("left without confirmation")
+	}
+	pressKey(m, tea.KeyTab)
+	m.click(2, 7)
+	pressKey(m, tea.KeyEnter)
+	if m.top() != p || m.onSide() || p.form.input.Value() != "edited" || !p.form.input.Focused() {
+		t.Fatal("default choice must keep the active edit")
+	}
+	pressKey(m, tea.KeyDown)
+	typeKeys(m, "/cw")
+	search := m.top()
+	pressKey(m, tea.KeyTab)
+	pressKey(m, tea.KeyEnter)
+	pressKey(m, tea.KeyEscape)
+	if m.top() != search || search.query != "cw" || m.onSide() {
+		t.Fatal("lost covered form or search")
+	}
+	pressKey(m, tea.KeyTab)
+	pressKey(m, tea.KeyEnter)
+	m.sessions[0], m.sessions[1] = m.sessions[1], m.sessions[0]
+	pressKey(m, tea.KeyDown)
+	pressKey(m, tea.KeyEnter)
+	if m.top() != nil || m.selected != second || m.drafts[first] != "draft" || m.onSide() {
+		t.Fatal("wrong session after confirmation")
+	}
+}
+
+func TestTUIClickSwitch(t *testing.T) {
+	m := navModel(t)
+	m.resize(100, 30)
+	dest := target{"thread", "a"}
+	m.sessions = []sessionRow{{target: dest, title: "First"}}
+	m.form("thread create", nil)
+	pressKey(m, tea.KeyEnter)
+	typeKeys(m, "/codex")
+	pressKey(m, tea.KeyEnter)
+	for y, line := range strings.Split(m.View().Content, "\n") {
+		if strings.Contains(line, "First") {
+			m.click(2, y)
+			break
+		}
+	}
+	if !strings.Contains(m.View().Content, "Discard changes") {
+		t.Fatal("choice discarded without confirmation")
+	}
+	m.click(40, 5)
+	if m.selected != dest || m.top() != nil {
+		t.Fatal("click did not confirm")
+	}
+}
+
+func TestTUILeaveForm(t *testing.T) {
+	m := navModel(t)
+	m.form("thread update", map[string]string{"id": "a", "title": "old"})
+	typeKeys(m, "/title")
+	pressKey(m, tea.KeyEnter)
+	p := m.top()
+	p.form.input.SetValue("new")
+	pressKey(m, tea.KeyDown)
+	pressKey(m, tea.KeyEscape)
+	if !strings.Contains(m.View().Content, "Discard changes") {
+		t.Fatal("Esc lost changes")
+	}
+	pressKey(m, tea.KeyEscape)
+	pressKey(m, tea.KeyUp)
+	p.form.input.SetValue("old")
+	pressKey(m, tea.KeyEscape)
+	if m.top() != nil {
+		t.Fatal("restored values prompted")
+	}
+	m.form("agent create", nil)
+	typeKeys(m, "draft")
+	if cmd := pressKey(m, 'c', tea.ModCtrl); cmd != nil || !strings.Contains(m.View().Content, "Discard changes") {
+		t.Fatal("quit lost changes")
 	}
 }
