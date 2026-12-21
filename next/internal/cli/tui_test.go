@@ -189,3 +189,119 @@ func TestTUISectionTargets(t *testing.T) {
 		}
 	}
 }
+
+func TestTUIFormPreservesUneditedPrompt(t *testing.T) {
+	m := newWorkspace(t.Context(), options{}, config.Config{}, Builtins(nil))
+	const prompt = "start\r\n\tindented"
+	m.form("agent update", map[string]string{"name": "alice", "prompt": prompt})
+	p := m.top()
+	for range p.form.def.Fields {
+		m.key(tea.KeyPressMsg{Code: tea.KeyTab})
+	}
+	if got := p.form.values["prompt"]; got != prompt {
+		t.Errorf("prompt changed to %q", got)
+	}
+}
+
+func TestTUIForgetDeletedAgents(t *testing.T) {
+	m := newWorkspace(t.Context(), options{}, config.Config{}, Builtins(nil))
+	for _, name := range []string{"alice", "bob"} {
+		m.open(target{"agent", name})
+		m.input.SetValue("private")
+	}
+	m.replaceRows(nil)
+	for _, name := range []string{"alice", "bob"} {
+		m.open(target{"agent", name})
+		if m.input.Value() != "" {
+			t.Error("draft restored for", name)
+		}
+	}
+}
+
+func TestTUIOneTimeResult(t *testing.T) {
+	m := newWorkspace(t.Context(), options{}, config.Config{}, Builtins(nil))
+	m.open(target{"agent", "alice"})
+	m.form("auth root-token reset", nil)
+	p := m.top()
+	if m.submit(p) == nil {
+		t.Fatal(m.notice)
+	}
+	// Simulate a delayed reply without ever executing the reset.
+	m.key(tea.KeyPressMsg{Code: tea.KeyEscape})
+	m.replaceRows(nil)
+	if m.top() != p {
+		t.Fatal("discarded one-time result destination")
+	}
+	m.finish(p, []byte("token"), nil)
+	if m.top().text.GetContent() != "token" {
+		t.Fatal("missing result")
+	}
+}
+
+func TestTUIReadOnlyIteration(t *testing.T) {
+	m := newWorkspace(t.Context(), options{}, config.Config{}, Builtins(nil))
+	m.open(target{"agent", "alice"})
+	for _, it := range []core.Iteration{
+		{ExecutionMode: "session", Harness: "claude", Status: "running"},
+		{ExecutionMode: "tmux", Status: "running", Reason: "canceled"},
+	} {
+		m.iteration = it
+		if key, _ := m.destination(); key != "" {
+			t.Error("offered", key, it)
+		}
+	}
+}
+
+func TestTUIDelayedInput(t *testing.T) {
+	m := newWorkspace(t.Context(), options{}, config.Config{}, Builtins(nil))
+	read := func() tea.Msg { return tea.PasteMsg{Content: "private"} }
+	m.open(target{"thread", "a"})
+	paste := m.paste(read)
+	m.open(target{"thread", "b"})
+	m.Update(paste())
+	if m.input.Value() != "" {
+		t.Fatal("crossed sessions")
+	}
+	m.form("agent create", nil)
+	paste = m.paste(read)
+	m.key(tea.KeyPressMsg{Code: tea.KeyTab})
+	m.Update(paste())
+	if m.top().form.input.Value() != "" {
+		t.Fatal("crossed fields")
+	}
+	m.Update(m.paste(read)())
+	if m.top().form.input.Value() != "private" {
+		t.Fatal("lost paste")
+	}
+}
+
+func TestTUIDelayedCompletion(t *testing.T) {
+	m := newWorkspace(t.Context(), options{}, config.Config{}, Builtins(nil))
+	m.form("iteration attach", nil)
+	p := m.top()
+	m.pages = nil
+	m.finish(p, nil, nil)
+	m.form("thread create", nil)
+	next := m.top()
+	m.finish(p, nil, io.EOF)
+	if m.top() != next {
+		t.Fatal("stale error over new form")
+	}
+}
+
+func TestTUIHistoryReuse(t *testing.T) {
+	it := core.Iteration{ID: "first", Status: "completed", ExecutionMode: "session"}
+	v := agentView{it: it}
+	if !v.reusable(it) {
+		t.Fatal("would restart offline harness on every tick")
+	}
+	it.ID = "second"
+	if v.reusable(it) {
+		t.Fatal("showing previous iteration")
+	}
+	it.Status = "running"
+	v.it = it
+	if v.reusable(it) {
+		t.Fatal("stale live view")
+	}
+}

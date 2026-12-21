@@ -66,10 +66,10 @@ record. A reconnect can show overlapping events after a gap. Check status
 and history before resending an uncertain message.
 
 For an idle agent, sending starts a single iteration. For a running session,
-it requests steering. In tmux, sending writes the text plus Enter. Use
+it requests steering when supported. Claude sessions are read-only during a turn. In tmux, sending writes the text plus Enter. Use
 F2 to attach and Ctrl+] to return. Exec has no interactive input while
 running. The agent view uses the current screen, native history with its
-scope, or the iteration journal. Automatic runs can be enabled or stopped
+scope, or the iteration journal. Reopen a completed session to reload its history. Automatic runs can be enabled or stopped
 separately. Select Iterations under F2 to inspect an earlier run.
 
 Ctrl+K opens mail, images, modules, operations, access, settings, daemon,
