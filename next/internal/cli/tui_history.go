@@ -55,33 +55,54 @@ func (m *workspace) restoreHistory(s threadSnapshot) {
 		}
 	}
 	m.cursorRPC.RunID, m.cursorRPC.After = b.RunID, b.Seq
-	m.events.add(b.Events)
+	m.replayTurn = ""
+	m.appendLive(b.Events)
 	if len(s.history) == 0 {
 		return
 	}
-	// Native history contains prior turns. Keep only the current unfinished
-	// request from the watch replay, including outstanding approval events.
-	var live timeline
-	if t.RequestID != "" {
-		for _, e := range m.events {
-			if e.RequestID == t.RequestID {
-				live.appendEvents([]harnesskit.Event{e})
-			}
-		}
-	}
 	m.history = nil
 	m.history.appendEvents(s.history)
-	if len(live) > 0 {
-		ids := map[string]bool{}
-		for _, e := range live {
-			if e.ItemID != "" {
-				ids[e.ItemID] = true
-			}
+	m.replayTurn = t.RequestID
+	// A native read can lag the watch. Keep messages absent from the snapshot.
+	m.events = slices.DeleteFunc(m.events, func(e harnesskit.Event) bool {
+		switch e.Kind {
+		case "done", "started", "permission", "plan":
+			return e.RequestID == "" || e.RequestID != m.replayTurn
 		}
-		m.history = slices.DeleteFunc(m.history, func(e harnesskit.Event) bool { return ids[e.ItemID] && e.Kind != "user" })
-	}
-	m.events = live
+		if m.replayTurn != "" && e.RequestID == m.replayTurn {
+			m.preferLive(e)
+			return false
+		}
+		return m.history.match(e) >= 0
+	})
 	clear(m.toggled)
+}
+
+func (history timeline) match(live harnesskit.Event) int {
+	for i := len(history) - 1; i >= 0; i-- {
+		h := history[i]
+		if h.SessionID != "" && live.SessionID != "" && h.SessionID != live.SessionID || h.RequestID != "" && live.RequestID != "" && h.RequestID != live.RequestID {
+			continue
+		}
+		if live.ItemID != "" {
+			if live.ItemID == h.ItemID && live.Kind != "permission" {
+				return i
+			}
+			continue
+		}
+		// Claude text and local prompts have no stable item ID.
+		if live.Text != "" && live.Text == h.Text && (live.Kind == h.Kind || live.Kind == "delta" && h.Kind == "message") {
+			return i
+		}
+	}
+	return -1
+}
+
+// The watch can queue the same item while the native read is in flight.
+func (m *workspace) preferLive(e harnesskit.Event) {
+	if i := m.history.match(e); i >= 0 {
+		m.history = slices.Delete(m.history, i, i+1)
+	}
 }
 
 func scrollHistory(v *viewport.Model, key string) bool {
@@ -120,13 +141,34 @@ func (m *workspace) appendLive(events []harnesskit.Event) {
 		m.unread = 0
 	}
 	before := len(m.events)
-	m.events.add(events)
+	m.events.appendEvents(events)
+	if m.replayTurn != "" {
+		for _, e := range m.events[max(0, before-1):] {
+			if e.RequestID == m.replayTurn {
+				m.preferLive(e)
+			}
+		}
+		for _, e := range events {
+			if e.Kind == "done" || e.Kind == "error" {
+				m.replayTurn = ""
+				break
+			}
+		}
+	}
 	if !m.feed.AtBottom() {
-		for _, e := range m.events[min(before, len(m.events)):] {
+		for _, e := range m.events[before:] {
 			switch e.Kind {
 			case "user", "message", "delta":
 				m.unread++
 			}
+		}
+	}
+	if removed := m.events.trim(); removed > 0 && len(m.liveLines) > 0 && !m.feed.AtBottom() {
+		// The first surviving row is now preceded by one omission notice.
+		top := m.liveLines[0]
+		if offset := m.feed.YOffset(); offset > top {
+			resume := m.liveLines[min(removed, len(m.liveLines)-1)]
+			m.feed.SetYOffset(top + max(0, offset-resume+1))
 		}
 	}
 }

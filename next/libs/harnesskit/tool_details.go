@@ -7,6 +7,7 @@ import (
 )
 
 var (
+	assignment    = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*=[a-zA-Z0-9_./-]*$`)
 	identifier    = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,95}$`)
 	fileName      = regexp.MustCompile(`^[a-zA-Z0-9_./-]{1,180}$`)
 	shell         = regexp.MustCompile(`^(?:/[^ ]*/)?(?:ba|z|da)?sh +-(?:lc|c) +(.+)$`)
@@ -65,11 +66,11 @@ func commandSummary(command string) string {
 			break
 		}
 		if bin == "" {
-			if strings.Contains(word, "=") {
+			if assignment.MatchString(word) {
 				continue
 			}
 			bin = filepath.Base(word)
-			if !program.MatchString(bin) {
+			if !fileName.MatchString(word) || !program.MatchString(bin) {
 				rest = "…"
 				break
 			}

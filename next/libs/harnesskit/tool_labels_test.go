@@ -25,6 +25,9 @@ func TestToolLabels(t *testing.T) {
 
 func TestToolDetails(t *testing.T) {
 	for command, want := range map[string]string{
+		"PROMPT='/bin/cat /private/value now' pwd":               "",
+		"PROMPT='please cat /private/value now' pwd":             "",
+		"PROMPT=please\\ cat /private/value pwd":                 "",
 		"/bin/bash -lc 'pwd; ls -la'":                            "$ pwd ; ls -la",
 		"go test ./internal/cli/...":                             "$ go test ./internal/cli/...",
 		"cat README.md":                                          "$ cat README.md",

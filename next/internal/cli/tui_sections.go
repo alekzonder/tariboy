@@ -162,25 +162,19 @@ func (m *workspace) iterationActions(id string) []choice {
 func (m *workspace) records(title, key string, params map[string]string) tea.Cmd {
 	args := formArgs(m.commands[key].Definition, nil, params)
 	run := m.runner(key, args, true)
-	parent := m.top()
-	m.notice = "Loading " + title + "…"
-	return func() tea.Msg {
+	return m.loadPage(title, func() apply {
 		data, err := run()
 		var rows []json.RawMessage
 		if err == nil {
 			err = json.Unmarshal(data, &rows)
 		}
-		return apply(func() tea.Cmd {
-			if parent != m.top() {
-				return nil
-			}
-			m.notice = ""
+		return func() tea.Cmd {
 			if err != nil {
 				return m.showText(title, err.Error())
 			}
 			return m.rowMenu(title, key, params, rows)
-		})
-	}
+		}
+	})
 }
 
 func (m *workspace) rowMenu(title, key string, params map[string]string, rows []json.RawMessage) tea.Cmd {
@@ -273,13 +267,10 @@ func (m *workspace) recordActions(key string, r map[string]string, data json.Raw
 }
 
 func (m *workspace) discover(group string) tea.Cmd {
-	ctx, c, parent := m.ctx, m.config, m.top()
-	return func() tea.Msg {
+	ctx, c := m.ctx, m.config
+	return m.loadPage(group, func() apply {
 		bindings, err := remote.Discover(ctx, c, group)
-		return apply(func() tea.Cmd {
-			if m.top() != parent {
-				return nil
-			}
+		return func() tea.Cmd {
 			if err != nil {
 				return m.showText(group, execution(options{}, err).Error())
 			}
@@ -290,6 +281,6 @@ func (m *workspace) discover(group string) tea.Cmd {
 				items = append(items, m.command(key, nil))
 			}
 			return m.menu(group, items)
-		})
-	}
+		}
+	})
 }

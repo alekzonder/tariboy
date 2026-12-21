@@ -233,8 +233,12 @@ func (m *workspace) renderFeed() {
 	}
 	appendText(safeText(m.journal))
 	i := 0
-	for _, events := range []timeline{m.history, m.events} {
+	m.liveLines = m.liveLines[:0]
+	for part, events := range []timeline{m.history, m.events} {
 		for _, e := range events {
+			if part == 1 {
+				m.liveLines = append(m.liveLines, line)
+			}
 			if e.Kind == "tool" || e.Kind == "result" {
 				m.toolHits[line] = i
 			}
@@ -242,6 +246,7 @@ func (m *workspace) renderFeed() {
 			i++
 		}
 	}
+	m.liveLines = append(m.liveLines, line)
 	if b.Len() == 0 {
 		b.WriteString(muted.Render(short(m.emptyFeed(), m.bodyWidth())))
 	}

@@ -108,3 +108,51 @@ func TestTUIToolDetails(t *testing.T) {
 		}
 	}
 }
+
+func TestTUIReconcileQueuedHistory(t *testing.T) {
+	m := navModel(t)
+	m.open(target{"thread", "a"})
+	var th core.Thread
+	th.ID, th.SessionID, th.RequestID = "a", "s", "run"
+	m.events = timeline{{Kind: "user", Text: "new prompt"}, {Kind: "delta", RequestID: "previous", Text: "absent from history"}}
+	s := threadSnapshot{thread: th, history: []harnesskit.Event{
+		{Kind: "message", SessionID: "s", RequestID: "old", ItemID: "1", Text: "earlier"},
+		{Kind: "message", SessionID: "s", RequestID: "run", ItemID: "1", Text: "overlap"},
+	}}
+	m.receive(streamUpdate{epoch: m.epoch, data: s})
+	for _, part := range []string{"over", "lap", " after"} {
+		m.receive(streamUpdate{epoch: m.epoch, data: core.ThreadBatch{Events: []harnesskit.Event{{Kind: "delta", SessionID: "s", RequestID: "run", ItemID: "1", Text: part}}}})
+	}
+	feed := m.feed.GetContent()
+	for _, want := range []string{"new prompt", "absent from history", "earlier", "overlap", "overlap after"} {
+		if strings.Count(feed, want) != 1 {
+			t.Errorf("want %q exactly once in %q", want, feed)
+		}
+	}
+}
+
+func TestTUIReconcileWithoutIDs(t *testing.T) {
+	m := navModel(t)
+	m.open(target{"thread", "a"})
+	var th core.Thread
+	th.ID, th.SessionID, th.RequestID = "a", "s", "run"
+	m.events = timeline{{Kind: "user", Text: "question"}}
+	s := threadSnapshot{thread: th, history: []harnesskit.Event{{Kind: "user", Text: "question"}, {Kind: "delta", SessionID: "s", Text: "some answer"}}}
+	s.batch.Events = []harnesskit.Event{{Kind: "delta", SessionID: "s", RequestID: "run", Text: "some answer"}}
+	m.receive(streamUpdate{epoch: m.epoch, data: s})
+	if feed := m.feed.GetContent(); strings.Count(feed, "question") != 1 || strings.Count(feed, "some answer") != 1 {
+		t.Fatal(feed)
+	}
+}
+
+func TestTUITrimWhileReading(t *testing.T) {
+	m := navModel(t)
+	m.open(target{"thread", "a"})
+	m.events.add([]harnesskit.Event{{Kind: "message", Text: strings.Repeat("x", 160<<10)}, {Kind: "message", Text: strings.Repeat("retained\n", 90)}})
+	m.renderFeed()
+	m.feed.ScrollUp(30)
+	m.receive(streamUpdate{epoch: m.epoch, data: core.ThreadBatch{Events: []harnesskit.Event{{Kind: "message", Text: strings.Repeat("y", 40<<10)}}}})
+	if !strings.Contains(m.feed.View(), "retained") || m.unread != 1 {
+		t.Fatal("reading position or count lost", m.feed.YOffset(), m.unread)
+	}
+}
