@@ -15,8 +15,11 @@ import (
 func (j *job) prepareMCP() error {
 	var total int64
 	for _, s := range j.f.MCP {
-		root := "mcp/" + s.Name
-		files, size, err := skill.ReadTree(filepath.Join(s.BaseDir, s.Dir), func(rel string) error {
+		root, err := filepath.Abs(filepath.Join(s.BaseDir, s.Dir))
+		if err != nil {
+			return s.Failure(err)
+		}
+		files, size, err := skill.ReadTree(root, func(rel string) error {
 			if !utf8.ValidString(rel) || strings.Contains(rel, "\\") || strings.HasPrefix(filepath.Base(rel), ".wh.") {
 				return errors.New("invalid MCP path")
 			}
@@ -37,7 +40,7 @@ func (j *job) prepareMCP() error {
 		if err != nil {
 			return s.Failure(err)
 		}
-		srv := archive.MCPServer{Name: s.Name, ArchiveRoot: root, Command: cmd, Args: s.Args, TreeSHA256: hash}
+		srv := archive.MCPServer{Name: s.Name, ArchiveRoot: "mcp/" + s.Name, Command: cmd, Args: s.Args, TreeSHA256: hash}
 		j.mcp = append(j.mcp, archive.MCPTree{Server: srv, Files: files})
 	}
 	return nil

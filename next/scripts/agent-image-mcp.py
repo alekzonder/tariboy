@@ -198,6 +198,13 @@ wire_api = "responses"
             call("daemon", "stop")
 
 
+for invalid_id in ([], True):
+    ping = dict(jsonrpc="2.0", method="ping", id=invalid_id)
+    reply = json.loads(subprocess.check_output(
+        ["store/images/example-mcp/mcp/example/server", "--prefix", "tariboy"],
+        input=json.dumps(ping) + "\n", text=True, timeout=5))
+    assert reply["id"] is None and reply["error"]["code"] == -32600, reply
+
 with tempfile.TemporaryDirectory(dir="/tmp") as tmp, http.server.ThreadingHTTPServer(
         ("127.0.0.1", 0), Provider) as server:
     server.requests = queue.Queue()
