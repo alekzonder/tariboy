@@ -182,6 +182,9 @@ func TestOpenCodeSkillBridgeUsesAbsoluteConfigOverlay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !reflect.DeepEqual(bridge.Support.Args, []string{"debug", "config", "--standalone"}) {
+		t.Fatal(bridge.Support.Args)
+	}
 	wantEnv := []string{"OPENCODE_CONFIG_DIR=" + request.BridgeDir}
 	if !reflect.DeepEqual(bridge.Launch.Env, wantEnv) || len(bridge.Launch.Args) != 0 || bridge.Plan.SkillDestination != "skills" {
 		t.Fatalf("bridge = %#v", bridge)
@@ -325,7 +328,7 @@ func TestValidateSkillBridgeSupportChecksVersionsAndCapabilities(t *testing.T) {
 	}
 	t.Run("capability", func(t *testing.T) {
 		c := versionFixture(t, "opencode", `{"skills":{"paths":["/bridge/skills"]}}`)
-		probe := SkillSupportProbe{Args: []string{"debug", "config"}, RequiredOutput: "/bridge/skills", Contract: "OPENCODE_CONFIG_DIR skills.paths"}
+		probe := SkillSupportProbe{Args: []string{"debug", "config", "--standalone"}, RequiredOutput: "/bridge/skills", Contract: "OPENCODE_CONFIG_DIR skills.paths"}
 		if err := c.ValidateSkills(t.Context(), probe); err != nil {
 			t.Fatal(err)
 		}

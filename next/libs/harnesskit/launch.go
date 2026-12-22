@@ -167,7 +167,7 @@ func (c Config) launch(bin string) (argv, env []string, err error) {
 		if !tui {
 			argv = append(argv, "run")
 		}
-		if tui || c.Proxy != nil || len(c.MCP) > 0 {
+		if tui || c.Proxy != nil || len(c.MCP) > 0 || len(c.Skills.Env) > 0 {
 			argv = append(argv, "--standalone")
 		}
 		env, err = c.openCodeEnv(env)

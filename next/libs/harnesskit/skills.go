@@ -325,7 +325,7 @@ func openCodeSkillBridge(request SkillBridgeRequest) (SkillBridge, error) {
 		Plan:   BridgePlan{SkillDestination: "skills", Files: []BridgeFile{config}},
 		Launch: SkillLaunchConfig{Env: []string{env}},
 		Support: SkillSupportProbe{
-			Args: []string{"debug", "config"}, Env: []string{env}, RequiredOutput: skillsPath,
+			Args: []string{"debug", "config", "--standalone"}, Env: []string{env}, RequiredOutput: skillsPath,
 			Contract: "OPENCODE_CONFIG_DIR skills.paths",
 		},
 	}, nil
