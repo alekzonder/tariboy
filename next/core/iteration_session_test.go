@@ -435,6 +435,10 @@ mcp:
 	}
 	cwd := t.TempDir()
 	capture := filepath.Join(cwd, "mcp")
+	trace := filepath.Join(cwd, "history-methods")
+	if err := os.WriteFile(trace, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "unsupported", Image: "demo", Harness: "stub"}); err != nil {
 		t.Fatal(err)
 	}
@@ -474,5 +478,15 @@ mcp:
 		} else if len(servers) != 1 || servers[0].Name != "tb_example" || servers[0].Command != command || !slices.Equal(servers[0].Args, []string{"--prefix", `private "value"`}) {
 			t.Fatal(servers)
 		}
+	}
+	methods, err := os.ReadFile(trace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opens := slices.DeleteFunc(strings.Fields(string(methods)), func(m string) bool {
+		return m != "session/new" && m != "session/load"
+	})
+	if !slices.Equal(opens, []string{"session/new", "session/load", "session/load"}) {
+		t.Fatalf("unexpected session methods: %v", opens)
 	}
 }

@@ -121,6 +121,17 @@ func TestMCPParentsAndRegistry(t *testing.T) {
 	}
 }
 
+func TestMCPRelativeFingerprint(t *testing.T) {
+	t.Chdir(mcpSource(t, ""))
+	f, err := tfile.Parse(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Fingerprint(f); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestMCPCache(t *testing.T) {
 	dir := mcpSource(t, "prompts: [{file: ./prompt.md}]\n")
 	o := opts(dir, imgstore.Store{Dir: t.TempDir()})

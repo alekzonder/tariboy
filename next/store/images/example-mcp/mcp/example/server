@@ -62,7 +62,8 @@ for line in sys.stdin.buffer:
         response = error(-32700, "Parse error")
     else:
         if (not isinstance(request, dict) or request.get("jsonrpc") != "2.0"
-                or not isinstance(request.get("method"), str)):
+                or not isinstance(request.get("method"), str)
+                or ("id" in request and type(request["id"]) not in (str, int))):
             response = error(-32600, "Invalid request")
         elif "id" not in request:
             continue  # Notifications, including notifications/initialized, have no reply.
