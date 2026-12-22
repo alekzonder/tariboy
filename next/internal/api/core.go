@@ -193,7 +193,7 @@ func mail(a *API, r *core.Runtime) error {
 		bind(a, "core.mail.reply", "Answer a pending request", "id text", "", func(ctx context.Context, p mailkit.ReplyParams) (mailkit.Letter, error) {
 			return r.Mail.Reply(ctx, core.Operator, p)
 		}),
-		bind(a, "core.mail.list", "List incoming, sent or threaded letters", "", "core.mail. core.module.purged core.iteration.started", func(ctx context.Context, p mailkit.ListParams) ([]mailkit.Letter, error) {
+		bind(a, "core.mail.list", "List incoming, sent or threaded letters", "", "core.mail. core.module.purged", func(ctx context.Context, p mailkit.ListParams) ([]mailkit.Letter, error) {
 			return r.Mail.List(ctx, core.Operator, p)
 		}),
 		bind(a, "core.mail.read", "Read a letter and mark it read", "id", "", func(ctx context.Context, p mailkit.ReadParams) (mailkit.Letter, error) {

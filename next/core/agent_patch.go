@@ -36,6 +36,9 @@ func (s *Agents) Patch(ctx context.Context, p AgentPatch) (Agent, error) {
 	}
 	c := a.Config
 	setIfPresent(&c.Image, p.Image)
+	if a.Image != c.Image {
+		c.Capabilities = nil
+	}
 	setIfPresent(&c.Harness, p.Harness)
 	setIfPresent(&c.CWD, p.CWD)
 	setIfPresent(&c.Model, p.Model)

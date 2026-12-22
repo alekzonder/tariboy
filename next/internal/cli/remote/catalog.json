@@ -28,7 +28,7 @@
     "definition": {
       "path": "agent.assign",
       "summary": "Pin an agent to an image",
-      "description": "Resolve the reference now and pin the resulting image for future iterations.",
+      "description": "Pin the image and reset grants to all its capabilities.",
       "model": "request",
       "examples": [
         "tariboy agent assign worker basic:latest"
@@ -61,7 +61,7 @@
     "definition": {
       "path": "agent.create",
       "summary": "Create an agent",
-      "description": "Reusing a removed name permanently clears any remaining agent data.",
+      "description": "All image capabilities are granted by default. Reusing a removed name permanently clears any remaining agent data.",
       "model": "request",
       "examples": [
         "tariboy agent create worker --image basic --harness stub"
@@ -362,7 +362,7 @@
     "definition": {
       "path": "agent.update",
       "summary": "Update selected agent settings",
-      "description": "Only supplied settings change. Use --prompt '' to clear the prompt or --capability [] to revoke all grants.",
+      "description": "Changing the image resets grants to its capabilities. Use --prompt '' to clear the prompt or --capability [] to revoke all grants.",
       "model": "request",
       "examples": [
         "tariboy agent update worker --effort low"

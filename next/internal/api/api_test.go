@@ -138,7 +138,7 @@ func TestOperator(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("Tariboyfile.yaml", "schema_version: 4\nprompts:\n  - file: ./hello.md\n")
+	write("Tariboyfile.yaml", "schema_version: 4\ncapabilities: [{name: mail}]\nprompts:\n  - file: ./hello.md\n")
 	write("hello.md", "Hello")
 	call("image.build", map[string]string{"source": dir, "name": "demo"}, nil)
 	call("agent.create", core.AgentConfig{Name: "bob", Image: "demo", Harness: "stub"}, nil)
@@ -156,7 +156,7 @@ func TestOperator(t *testing.T) {
 	if err != nil || len(letters) != 1 || letters[0].From != core.Operator {
 		t.Fatal(letters, err)
 	}
-	it := checkClaim(t, r, a, client)
+	it := checkClaim(t, r, client)
 	checkLogs(t, a, base, it)
 	dir = t.TempDir()
 	write("module.json", `{"name":"sample","version":"1","protocol":1,"binary":"program","permissions":{"methods":["core.agent.list"]}}`)
@@ -172,20 +172,17 @@ func TestOperator(t *testing.T) {
 	checkPages(t, a, call)
 }
 
-func checkClaim(t *testing.T, r *core.Runtime, a *API, client mailkit.Client) core.Iteration {
+func checkClaim(t *testing.T, r *core.Runtime, client mailkit.Client) core.Iteration {
 	ctx := t.Context()
-	changes, stop := r.Events.Subscribe()
-	defer stop()
 	// The empty PATH fails preparation after the transaction claims the letter.
 	it, err := r.Iterations.Start(ctx, "bob")
 	if err == nil || len(it.Letters) != 1 {
 		t.Fatal(it, err)
 	}
 	sent, err := client.List(ctx, mailkit.ListParams{Sent: true})
-	if err != nil || len(sent) != 1 || !sent[0].Read {
+	if err != nil || len(sent) != 1 || sent[0].Read {
 		t.Fatal(sent, err)
 	}
-	checkMailWatch(t, a, changes)
 	return it
 }
 

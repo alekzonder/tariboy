@@ -354,7 +354,7 @@ func TestImageSessionResume(t *testing.T) {
 }
 
 func TestPrepareProcessImage(t *testing.T) {
-	for _, tc := range []struct{ mode, harness string }{{"exec", "codex"}, {"tmux", "cursor"}, {"exec", "claude"}, {"tmux", "opencode"}} {
+	for _, tc := range []struct{ mode, harness string }{{"session", "claude"}, {"session", "opencode"}, {"exec", "codex"}, {"tmux", "cursor"}, {"exec", "claude"}, {"tmux", "opencode"}} {
 		t.Run(tc.mode+"-"+tc.harness, func(t *testing.T) {
 			dir := t.TempDir()
 			req := skillBridgeRequest(tc.harness)
@@ -364,6 +364,12 @@ func TestPrepareProcessImage(t *testing.T) {
 			cfg.Mode = tc.mode
 			if _, err := cfg.PrepareImage(t.Context(), dir, "instructions", true, req); err != nil {
 				t.Fatal(err)
+			}
+			if tc.mode == "session" {
+				if cfg.PromptPath != "" || len(cfg.Skills.Args)+len(cfg.Skills.Env) == 0 || cfg.Skills.PromptPrefix != "" {
+					t.Fatal(cfg.Skills)
+				}
+				return
 			}
 			b, err := os.ReadFile(cfg.PromptPath)
 			if err != nil || !strings.HasSuffix(string(b), "instructions") {

@@ -237,14 +237,9 @@ func validateTemplate(template Template) error {
 
 func validateEntry(i int, entry TemplateEntry, seen map[string]bool) error {
 	switch entry.Kind {
-	case "runtime":
-		if !tfile.IsRuntime(entry.Runtime) || entry.ArchivePath != "" || seen["runtime:"+entry.Runtime] {
-			return fmt.Errorf("invalid runtime template entry %d", i)
-		}
-		seen["runtime:"+entry.Runtime] = true
 	case "file":
 		clean := path.Clean(entry.ArchivePath)
-		if entry.Runtime != "" || clean != entry.ArchivePath || !strings.HasPrefix(clean, layersPrefix) || seen[clean] || entry.Size < 0 || len(entry.SHA256) != 64 {
+		if clean != entry.ArchivePath || !strings.HasPrefix(clean, layersPrefix) || seen[clean] || entry.Size < 0 || len(entry.SHA256) != 64 {
 			return fmt.Errorf("invalid file template entry %d", i)
 		}
 		seen[clean] = true

@@ -40,12 +40,12 @@ func (s *Session) start(c Config) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(bin, args[1:]...)
+	cmd := exec.Command(bin, append(args[1:], c.Skills.Args...)...)
 	cmd.Dir = c.CWD
 	if c.StartupLease != nil {
 		cmd.ExtraFiles = []*os.File{c.StartupLease}
 	}
-	cmd.Env = c.environment()
+	cmd.Env = append(c.environment(), c.Skills.Env...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	in, err := cmd.StdinPipe()
 	if err != nil {

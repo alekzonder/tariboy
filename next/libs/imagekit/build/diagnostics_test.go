@@ -182,7 +182,7 @@ func TestSchemaGuidance(t *testing.T) {
 		{"prompts: [{}]", "file"},
 		{"skills: [{git: PRIVATE}]", "path"},
 		{"capabilities: [{name: mail}, {name: mail}]", "unique"},
-		{"prompts: [{runtime: PRIVATE}]", "runtime"},
+		{"prompts: [{runtime: PRIVATE}]", "file"},
 		{"skills: wrong", "list"},
 	} {
 		o := opts(source(t, "schema_version: 4\n"+tc.body+"\n"), imgstore.Store{Dir: t.TempDir()})

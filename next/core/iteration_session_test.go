@@ -79,7 +79,7 @@ func TestPersistentIteration(t *testing.T) {
 		return string(b)
 	}
 	a, b := read(first.ID), read(second.ID)
-	if !strings.Contains(a, "static instructions") || strings.Contains(b, "static instructions") || !strings.Contains(b, second.ID) || !strings.Contains(b, "new letter") || !strings.Contains(b, "manual") || strings.Split(a, "\n")[0] == strings.Split(b, "\n")[0] {
+	if strings.SplitN(a, "\n", 2)[1] != "static instructions\n\n\n" || strings.SplitN(b, "\n", 2)[1] != "static instructions\n\n\n" || strings.Split(a, "\n")[0] == strings.Split(b, "\n")[0] {
 		t.Fatal("wrong prompts or reused access")
 	}
 	if h, err := r.Iterations.History(ctx, first.ID); err != nil || h.Scope != "session" || len(h.Events) != 1 {
@@ -130,7 +130,7 @@ func TestFreshIteration(t *testing.T) {
 	if _, err := r.Images.Build(project(t, "role"), "demo", nil); err != nil {
 		t.Fatal(err)
 	}
-	cfg := core.AgentConfig{Name: "bob", Image: "demo", Harness: "opencode", ExecutionMode: "session", CWD: cwd, TimeoutSeconds: 2}
+	cfg := core.AgentConfig{Name: "bob", Image: "demo", Harness: "opencode", ExecutionMode: "session", Prompt: "user instructions", CWD: cwd, TimeoutSeconds: 2}
 	if _, err := r.Agents.Create(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestFreshIteration(t *testing.T) {
 		}
 		awaitIteration(t, func() bool {
 			data, _ := os.ReadFile(filepath.Join(cwd, it.ID))
-			return strings.Contains(string(data), "this iteration only") && strings.Contains(string(data), "SKILL.md")
+			return strings.HasSuffix(string(data), "\nrole\n\nuser instructions\nthis iteration only\n")
 		})
 		awaitIteration(t, func() bool {
 			select {
@@ -229,6 +229,7 @@ func iterationCancelDuringHandshake(t *testing.T) {
 	bin := t.TempDir()
 	const script = `#!/usr/bin/env python3
 import json,sys,time,os
+if sys.argv[1:]==["debug","config"]: print(open(os.path.join(os.environ["OPENCODE_CONFIG_DIR"],"opencode.json")).read()); sys.exit()
 for line in sys.stdin:
  m=json.loads(line)
  def reply(**data): print(json.dumps(dict(id=m["id"],result=data)),flush=True)
@@ -452,7 +453,7 @@ mcp:
 	command := filepath.Join(o.BaseDir, "images", "snapshots", img.Digest, "mcp", "example", "my server")
 	for i, ref := range []string{"demo", "demo", "basic"} {
 		a, err := r.Agents.Assign(ctx, cfg.Name, ref)
-		if err != nil || a.ExecutionMode != "session" || !slices.Equal(a.Capabilities, []string{"mail"}) || (i > 0 && a.SessionID != "native") {
+		if err != nil || a.ExecutionMode != "session" || !slices.Equal(a.Capabilities, []string{"mail"}) || a.SessionID != []string{"", "native", ""}[i] {
 			t.Fatal(a, err)
 		}
 		if err := os.WriteFile(capture, nil, 0600); err != nil {
@@ -473,7 +474,7 @@ mcp:
 		}
 		if ref == "basic" {
 			if len(servers) != 0 {
-				t.Fatal("stale MCP server on resume")
+				t.Fatal("stale MCP server after reassignment")
 			}
 		} else if len(servers) != 1 || servers[0].Name != "tb_example" || servers[0].Command != command || !slices.Equal(servers[0].Args, []string{"--prefix", `private "value"`}) {
 			t.Fatal(servers)
@@ -486,7 +487,7 @@ mcp:
 	opens := slices.DeleteFunc(strings.Fields(string(methods)), func(m string) bool {
 		return m != "session/new" && m != "session/load"
 	})
-	if !slices.Equal(opens, []string{"session/new", "session/load", "session/load"}) {
+	if !slices.Equal(opens, []string{"session/new", "session/load", "session/new"}) {
 		t.Fatalf("unexpected session methods: %v", opens)
 	}
 }

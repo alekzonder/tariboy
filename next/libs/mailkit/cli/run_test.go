@@ -19,6 +19,11 @@ func (endpoint) Call(ctx context.Context, method string, params, result any) err
 		return err
 	}
 	switch method {
+	case "core.mail.current":
+		if string(body) != "{}" {
+			return json.Unmarshal([]byte("[]"), result)
+		}
+		return json.Unmarshal([]byte(`[{"id":7,"text":"hello","status":"pending"},{"id":8,"status":"notice"}]`), result)
 	case "core.mail.send":
 		if string(body) != `{"to":["agent:b"],"text":"hello"}` {
 			return fmt.Errorf("unexpected params %s", body)
@@ -45,6 +50,9 @@ func TestRun(t *testing.T) {
 		code int
 	}{
 		{"send --to agent:b --text -", true, `"id":7`, 0},
+		{"current", false, "tmail reply 7", 0},
+		{"current", false, "tmail ack 8", 0},
+		{"current", true, `"id":7`, 0},
 		{"inbox", false, "hello", 0},
 		{"reply 7 yes", false, "yes", 0},
 		{"read 7", false, "access denied", 1},

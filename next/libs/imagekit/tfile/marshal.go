@@ -18,13 +18,12 @@ type marshalSkill struct {
 }
 
 type marshalPrompt struct {
-	File    string `yaml:"file,omitempty"`
-	Git     string `yaml:"git,omitempty"`
-	URL     string `yaml:"url,omitempty"`
-	Runtime string `yaml:"runtime,omitempty"`
-	Path    string `yaml:"path,omitempty"`
-	Ref     string `yaml:"ref,omitempty"`
-	Only    string `yaml:"only,omitempty"`
+	File string `yaml:"file,omitempty"`
+	Git  string `yaml:"git,omitempty"`
+	URL  string `yaml:"url,omitempty"`
+	Path string `yaml:"path,omitempty"`
+	Ref  string `yaml:"ref,omitempty"`
+	Only string `yaml:"only,omitempty"`
 }
 
 type marshalFile struct {
@@ -50,7 +49,7 @@ func Marshal(f *File) ([]byte, error) {
 		m.Skills = append(m.Skills, marshalSkill{Dir: s.Dir, Git: s.Git, URL: s.URL, Path: s.Path, Ref: s.Ref, Only: s.Only})
 	}
 	for _, p := range f.Prompts {
-		m.Prompts = append(m.Prompts, marshalPrompt{File: p.File, Git: p.Git, URL: p.URL, Runtime: p.Runtime, Path: p.Path, Ref: p.Ref, Only: p.Only})
+		m.Prompts = append(m.Prompts, marshalPrompt{File: p.File, Git: p.Git, URL: p.URL, Path: p.Path, Ref: p.Ref, Only: p.Only})
 	}
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)

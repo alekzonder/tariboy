@@ -29,7 +29,7 @@ new agents using the event ID as a mail key. Repeated delivery cannot
 duplicate the greeting. A [replay reset](../architecture/messaging.mdx) can
 lose greetings for events outside the retained history.
 
-Grant `echo.ping` in both image capabilities and agent settings to use
+Declare `echo.ping` in the image to use
 `ttool echo.ping '{}'` inside a run. Disable Echo to withdraw its commands,
 services and tools.
 
@@ -47,7 +47,7 @@ While Echo runs, try `tariboy echo count --help` and
 `tariboy echo count --steps 5 --delay-ms 100 --detach`. Follow the returned
 ID with `tariboy operation follow ID`. The same service method returns its
 result directly through `tariboy rpc call echo.messages.count '{"steps":5}'`.
-Grant `echo.count` in the image and agent settings to use it as an agent tool.
+Declare `echo.count` in the image to use it as an agent tool.
 
 ## Command output
 

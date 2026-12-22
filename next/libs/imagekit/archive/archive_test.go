@@ -22,7 +22,7 @@ func sample(t *testing.T) Image {
 	if err != nil {
 		t.Fatal(err)
 	}
-	img, err := Assemble("demo", time.Time{}, []skill.Prepared{sk}, []PromptLayer{{Source: "./a", Base: "a", Body: []byte("hello")}, {Runtime: "messages"}}, nil, Capability{Name: "mail"})
+	img, err := Assemble("demo", time.Time{}, []skill.Prepared{sk}, []PromptLayer{{Source: "./a", Base: "a", Body: []byte("hello")}}, nil, Capability{Name: "mail"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func TestRoleTree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(img.Manifest.Capabilities) != 1 || len(img.Manifest.Skills) != 1 || img.Template.Entries[1].Runtime != "messages" {
+	if len(img.Manifest.Capabilities) != 1 || len(img.Manifest.Skills) != 1 || len(img.Template.Entries) != 1 {
 		t.Fatal(img)
 	}
 }

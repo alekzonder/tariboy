@@ -37,8 +37,8 @@ grep -q exchange "$1"
 case "$TARIBOY_AGENT" in
     alice) exec tmail send --to agent:bob --text ping ;;
     bob)
-        grep -q ping "$1"
-        id=$(tmail inbox | awk 'NR == 1 {print $1}')
+        ! grep -q ping "$1"
+        id=$(tmail current | awk 'NR == 1 {print $1}')
         exec tmail reply "$id" pong ;;
     *) exit 1 ;;
 esac

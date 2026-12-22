@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -260,4 +261,53 @@ func TestRetire(t *testing.T) {
 	if fresh, err := s.Send(ctx, nil, address, p); err != nil || fresh[0].Duplicate {
 		t.Fatal(fresh, err)
 	}
+}
+
+func TestDeliveryRetries(t *testing.T) {
+	s := setup(t)
+	ctx := t.Context()
+	as := "agent:b"
+	now := time.Now()
+	send := func(notice bool) int64 {
+		l, err := s.Send(ctx, nil, "agent:a", SendParams{Text: "test", To: []string{as}, Notice: notice})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l[0].ID
+	}
+	id := send(false)
+	notice := send(true)
+	claim := func(want ...int64) {
+		t.Helper()
+		got, err := s.Claim(ctx, nil, as, "run", now)
+		if err != nil || !slices.Equal(got, want) {
+			t.Fatal(got, want, err)
+		}
+	}
+	claim(id, notice)
+	if _, err := s.Ack(ctx, nil, as, id); err == nil {
+		t.Fatal("request acknowledged without reply")
+	}
+	if _, err := s.Ack(ctx, nil, as, notice); err != nil {
+		t.Fatal(err)
+	}
+	for attempt := 0; attempt < 5; attempt++ {
+		if attempt > 0 {
+			claim(id)
+		}
+		if err := s.FinishDelivery(ctx, nil, "run", now, true); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add((30 * time.Second << attempt) - time.Millisecond)
+		claim()
+		now = now.Add(time.Millisecond)
+	}
+	claim()
+	fresh := send(false)
+	claim(fresh)
+	if _, err := s.Reply(ctx, nil, as, ReplyParams{ID: fresh, Text: "ok"}); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Hour)
+	claim()
 }

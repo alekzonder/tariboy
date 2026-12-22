@@ -52,9 +52,11 @@ to continue a native session, or select `--execution-mode exec` or
 `--execution-mode tmux` explicitly. On create, `--interactive 0` keeps the
 default and `--interactive 1` selects tmux.
 
-Review [image servers](../images/index.mdx#local-mcp-servers) before
-creating or reassigning an agent. The image authorizes them together
-without separate `--capability` flags.
+Creation grants all image capabilities unless you supply a list.
+Review [image servers](../images/index.mdx#local-mcp-servers) and capabilities
+before assignment. `agent assign` restores all grants, even for the same
+digest. Changing the image reference in an update also defaults to the new
+image grants. A changed digest resets the persistent session binding.
 
 ## Updating an agent
 

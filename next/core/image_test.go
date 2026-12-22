@@ -299,3 +299,30 @@ func TestAgentExecutionDefaults(t *testing.T) {
 		t.Fatal(a, err)
 	}
 }
+
+func TestImageChangeGrants(t *testing.T) {
+	ctx := t.Context()
+	r, err := core.Open(core.Options{BaseDir: t.TempDir(), RuntimeDir: t.TempDir(), ShimBin: "true", MailBin: "true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	for _, name := range []string{"a", "b"} {
+		if _, err := r.Images.Build(project(t, name), name, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "a", Harness: "stub"})
+	if err != nil || len(a.Capabilities) != 1 {
+		t.Fatal(a, err)
+	}
+	b, err := r.Agents.Patch(ctx, core.AgentPatch{Name: "bob", Image: new("b"), Capabilities: &[]string{}})
+	if err != nil || len(b.Capabilities) != 0 {
+		t.Fatal(b, err)
+	}
+	b.Image = "a"
+	a, err = r.Agents.Update(ctx, b.Config)
+	if err != nil || len(a.Capabilities) != 1 {
+		t.Fatal(a, err)
+	}
+}

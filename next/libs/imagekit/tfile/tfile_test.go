@@ -28,7 +28,7 @@ func parseBody(t *testing.T, body string) (*File, error) {
 }
 
 func TestParseValid(t *testing.T) {
-	f, err := parseBody(t, "schema_version: 4\ncapabilities:\n  - name: mail\nskills:\n  - dir: ./s\nprompts:\n  - file: ./a.md\n  - runtime: goal\n")
+	f, err := parseBody(t, "schema_version: 4\ncapabilities:\n  - name: mail\nskills:\n  - dir: ./s\nprompts:\n  - file: ./a.md\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,6 +80,7 @@ func TestParseRejects(t *testing.T) {
 		"git no path":          "schema_version: 4\nskills:\n  - git: https://x\n",
 		"only other":           "schema_version: 4\nskills:\n  - dir: ./s\n    only: other\n",
 		"129 skills":           many,
+		"removed runtime":      "schema_version: 4\nprompts: [{runtime: messages}]\n",
 		"duplicate rt":         "schema_version: 4\nprompts:\n  - runtime: goal\n  - runtime: goal\n",
 		"unknown rt":           "schema_version: 4\nprompts:\n  - runtime: nope\n",
 		"bad from":             "schema_version: 4\nfrom: [base]\n",
@@ -105,7 +106,6 @@ prompts:
   - file: ./a.md
   - file: ./b.md
     only: tariboy
-  - runtime: workdir
 `)
 	if err != nil {
 		t.Fatal(err)
@@ -180,17 +180,6 @@ func TestRoleRead(t *testing.T) {
 	write(t, dir, "ROLE.md", strings.Repeat("x", 501))
 	if _, err := RoleRead(dir); err == nil {
 		t.Fatal("expected a length error")
-	}
-}
-
-func TestIsRuntime(t *testing.T) {
-	for _, name := range []string{"identity", "goal", "workdir", "context", "messages", "awaiting-replies", "user-prompt", "one-shot"} {
-		if !IsRuntime(name) {
-			t.Fatalf("IsRuntime(%q) = false", name)
-		}
-	}
-	if IsRuntime("mail") || IsRuntime("") {
-		t.Fatal("IsRuntime accepted an unknown name")
 	}
 }
 

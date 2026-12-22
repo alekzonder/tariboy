@@ -59,7 +59,7 @@ prompts:
 		}
 	}
 	prepared, err := s.Prepare(built.Digest)
-	if err != nil || !strings.Contains(prepared.Render(nil), "compatibility fixture") || len(prepared.Descriptors) != 1 {
+	if err != nil || !strings.Contains(prepared.Render(), "compatibility fixture") || len(prepared.Descriptors) != 1 {
 		t.Fatalf("prepared %+v %v", prepared, err)
 	}
 	info, err := os.Stat(filepath.Join(prepared.SkillsDir, "hello-skill", "scripts", "run.sh"))
@@ -70,7 +70,7 @@ prompts:
 
 func TestRuntimeBuildKeepsCapabilities(t *testing.T) {
 	src := t.TempDir()
-	if err := os.WriteFile(filepath.Join(src, "Tariboyfile.yaml"), []byte("schema_version: 4\ncapabilities:\n  - name: mail\nprompts:\n  - runtime: identity\n  - file: ./prompt.md\n    only: tariboy\n  - runtime: user-prompt\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(src, "Tariboyfile.yaml"), []byte("schema_version: 4\ncapabilities:\n  - name: mail\nprompts:\n  - file: ./prompt.md\n    only: tariboy\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(src, "prompt.md"), []byte("private"), 0600); err != nil {
@@ -82,13 +82,10 @@ func TestRuntimeBuildKeepsCapabilities(t *testing.T) {
 		t.Fatalf("build %+v %v", built, err)
 	}
 	p, err := s.Prepare(built.Digest)
-	if err != nil || !strings.Contains(p.Render(nil), "private") {
+	if err != nil || !strings.Contains(p.Render(), "private") {
 		t.Fatalf("prepare %+v %v", p, err)
 	}
-	if !slices.Equal(p.Runtime, []string{"identity", "user-prompt"}) {
-		t.Fatal(p.Runtime)
-	}
-	if got := p.Render(map[string]string{"identity": "bob", "user-prompt": "hello"}); got != "bob\n\nprivate\n\nhello\n\n" {
+	if got := p.Render(); got != "private\n\n" {
 		t.Fatalf("prompt order %q", got)
 	}
 }

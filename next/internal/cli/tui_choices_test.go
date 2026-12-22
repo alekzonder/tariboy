@@ -236,3 +236,15 @@ func TestTUICompactSettings(t *testing.T) {
 		t.Fatal(m.View().Content)
 	}
 }
+
+func TestNewAgentGrantsDefaultToImage(t *testing.T) {
+	m := newWorkspace(t.Context(), options{}, config.Config{}, Builtins(nil))
+	m.form("agent create", map[string]string{"image": "basic", "harness": "codex"})
+	selectSetting(t, m, "capabilities")
+	p := m.top()
+	m.settingMenu(p, []byte(`{"capabilities":["mail"]}`))
+	pressKey(m, tea.KeyEnter)
+	if p.form.input.Value() != "[]" {
+		t.Fatal(p.form.input.Value())
+	}
+}

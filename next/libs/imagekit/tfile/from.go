@@ -159,14 +159,12 @@ func uniqueSkills(skills []SkillEntry) []SkillEntry {
 	return out
 }
 
-// promptKey identifies a prompt for de-duplication: a runtime name, a remote
+// promptKey identifies a prompt for de-duplication: a remote
 // source, or the SHA-256 of a local file. An entry marked only: tariboy never
 // reaches the archive, so it is keyed by its declared location and its file
 // is not read. Any other unreadable local file is an error.
 func promptKey(p PromptEntry, remap Remap, skillDirs []string) (string, error) {
 	switch {
-	case p.Runtime != "":
-		return "runtime:" + p.Runtime, nil
 	case p.Git != "":
 		return "git:" + p.Git + "|" + p.Path + "|" + p.Ref, nil
 	case p.URL != "":

@@ -203,7 +203,7 @@ func TestDetachedRegistryOperations(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "Tariboyfile.yaml"), []byte("schema_version: 4\nprompts:\n- runtime: identity\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "Tariboyfile.yaml"), []byte("schema_version: 4\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.Images.Build(dir, "demo", nil); err != nil {

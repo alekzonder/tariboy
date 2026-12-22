@@ -36,7 +36,7 @@ an error. No command starts one in response to a failed connection.
 
 ```bash
 mkdir "$demo/image" "$demo/work"
-printf '%s\n' 'Reply with a short greeting. Do not edit files.' > "$demo/image/role.md"
+printf '%s\n' 'Run tmail current and follow its guidance. Reply with a short greeting. Do not edit files.' > "$demo/image/role.md"
 cat > "$demo/image/Tariboyfile.yaml" <<'YAML'
 schema_version: 4
 capabilities:
@@ -55,7 +55,7 @@ Running it can incur provider charges and executes code as your user. For
 a test using a stub instead, see [Development](development.mdx).
 
 ```bash
-tariboy agent create alice --image sample --harness codex --cwd "$demo/work" --capability '["mail"]' --timeout-seconds 120
+tariboy agent create alice --image sample --harness codex --cwd "$demo/work" --timeout-seconds 120
 tariboy iteration start alice
 tariboy --watch iteration list alice
 ```

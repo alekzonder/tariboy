@@ -34,53 +34,27 @@ func (img Image) Unpack(root string) error {
 	return nil
 }
 
-// Renderer keeps only the ordered prompt layers and runtime keys, without
-// retaining skill files. Common keys include identity, workdir, messages,
-// one-shot and user-prompt.
-type Renderer struct {
-	Runtime []string
-	layers  []PromptLayer
-}
+// Renderer keeps the ordered prompt text without retaining skill files.
+type Renderer struct{ prompt string }
 
 func (img Image) Renderer() (Renderer, error) {
 	byName := make(map[string][]byte, len(img.Members))
 	for _, m := range img.Members {
 		byName[m.Name] = m.Body
 	}
-	var r Renderer
-	for _, e := range img.Template.Entries {
-		layer := PromptLayer{Runtime: e.Runtime}
-		if e.Kind == "runtime" {
-			r.Runtime = append(r.Runtime, e.Runtime)
-		} else {
-			body, ok := byName[e.ArchivePath]
-			if !ok {
-				return Renderer{}, fmt.Errorf("prompt layer %s is missing", e.ArchivePath)
-			}
-			layer.Body = body
-		}
-		r.layers = append(r.layers, layer)
-	}
-	return r, nil
-}
-
-// Render inserts nonempty runtime values in template order. Each layer
-// ends with a blank line. Standalone runs pass nil for file layers alone.
-func (r Renderer) Render(values map[string]string) string {
 	var out strings.Builder
-	for _, layer := range r.layers {
-		body := string(layer.Body)
-		if layer.Runtime != "" {
-			body = values[layer.Runtime]
-			if body == "" {
-				continue
-			}
+	for _, e := range img.Template.Entries {
+		body, ok := byName[e.ArchivePath]
+		if !ok {
+			return Renderer{}, fmt.Errorf("prompt layer %s is missing", e.ArchivePath)
 		}
-		out.WriteString(body)
-		if !strings.HasSuffix(body, "\n") {
+		out.Write(body)
+		if len(body) == 0 || body[len(body)-1] != '\n' {
 			out.WriteByte('\n')
 		}
 		out.WriteByte('\n')
 	}
-	return out.String()
+	return Renderer{out.String()}, nil
 }
+
+func (r Renderer) Render() string { return r.prompt }

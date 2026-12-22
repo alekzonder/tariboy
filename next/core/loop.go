@@ -3,14 +3,12 @@ package core
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
+	"slices"
 	"time"
 
-	"github.com/alekzonder/tariboy/next/core/internal/agent"
 	"github.com/alekzonder/tariboy/next/core/internal/execution"
 	"github.com/alekzonder/tariboy/next/core/internal/iteration"
 	"github.com/alekzonder/tariboy/next/core/shim"
@@ -141,7 +139,14 @@ func (s *Iterations) observe(ctx context.Context, it Iteration, recovering bool)
 }
 
 func (s *Iterations) finish(ctx context.Context, it Iteration) error {
-	if err := s.change(ctx, "finished", &it, updateSession); err != nil {
+	if err := s.change(ctx, "finished", &it, func(ctx context.Context, tx *sql.Tx, it *Iteration) error {
+		if len(it.Letters) > 0 {
+			if err := s.r.Mail.store.FinishDelivery(ctx, tx, it.ID, it.EndedAt, it.Status != "completed"); err != nil {
+				return err
+			}
+		}
+		return updateSession(ctx, tx, it)
+	}); err != nil {
 		return err
 	}
 	s.coreLog(it, "finished")
@@ -165,36 +170,21 @@ func (s *Iterations) launch(ctx context.Context, a Agent, trigger, instructions 
 			it.CWD = filepath.Join(s.r.agentDir(a.Name), "work")
 		}
 	}
-	var prompt strings.Builder
+	it.ID = uuid.NewString()
 	err := s.change(ctx, "started", &it, func(ctx context.Context, tx *sql.Tx, it *Iteration) error {
-		ids, err := agent.Pending(ctx, tx, a.Name)
-		if err != nil {
-			return err
-		}
-		if len(ids) == 0 && trigger == "mail" {
-			return errNoMail
-		}
-		if len(ids) > 0 {
-			if trigger != "manual" {
-				it.Trigger = "mail"
-			}
-			it.Letters = ids
-			prompt.WriteString("Inbox:\n")
-			enc := json.NewEncoder(&prompt)
-			for _, id := range ids {
-				letter, err := s.r.Mail.store.Read(ctx, tx, "agent:"+a.Name, id)
-				if err != nil {
-					return err
-				}
-				if err := enc.Encode(letter); err != nil {
-					return err
-				}
-			}
-			if err := agent.Consume(ctx, tx, a.Name, ids[len(ids)-1]); err != nil {
+		if slices.Contains(a.Capabilities, "mail") {
+			ids, err := s.r.Mail.store.Claim(ctx, tx, "agent:"+a.Name, it.ID, time.Now())
+			if err != nil {
 				return err
 			}
+			it.Letters = ids
 		}
-		it.ID = uuid.NewString()
+		if len(it.Letters) == 0 && trigger == "mail" {
+			return errNoMail
+		}
+		if len(it.Letters) > 0 && trigger != "manual" {
+			it.Trigger = "mail"
+		}
 		it.StartedAt = time.Now().UTC()
 		return iteration.Insert(ctx, tx, *it)
 	})
@@ -205,7 +195,7 @@ func (s *Iterations) launch(ctx context.Context, a Agent, trigger, instructions 
 		return Iteration{}, err
 	}
 	s.coreLog(it, "started")
-	spec, err := s.r.prepare(ctx, a, it.ID, it.Trigger, prompt.String())
+	spec, err := s.r.prepare(ctx, a, it.ID)
 	if err == nil {
 		if instructions != "" {
 			spec.Prompt += "\n" + instructions
