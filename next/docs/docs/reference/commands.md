@@ -17,6 +17,8 @@ execution failure, 2 for usage, 3 for unavailable daemon and 130 for Ctrl+C.
 
 ```sh
 tariboy image build --help
+tariboy image build . -t ghcr.io/team/basic:0.1
+tariboy image push ghcr.io/team/basic:0.1
 tariboy image build . --name basic --tag trial --tag latest
 tariboy image build --source . -n basic -t trial
 ```

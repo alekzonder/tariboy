@@ -290,7 +290,7 @@ func (m *workspace) submit(p *page) tea.Cmd {
 	args := formArgs(f.def, f.initial, f.values)
 	params, err := f.def.Parse(args)
 	if err == nil {
-		err = validateArgs(f.key, params)
+		err = prepareArgs(f.key, params)
 	}
 	if err != nil {
 		m.notice = err.Error()

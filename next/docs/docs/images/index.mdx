@@ -16,15 +16,18 @@ Start with the [quickstart](../quickstart.mdx). The source directory must
 be readable by the daemon until the build finishes.
 
 ```bash
-tariboy image build "$demo/image" -n sample -t trial
-tariboy image build "$demo/image" -n sample -t trial --no-cache
+tariboy image build "$demo/image" -t sample:trial
+tariboy image build "$demo/image" -t sample:trial --no-cache
 tariboy image list
 tariboy image inspect sample:trial
 tariboy agent assign alice sample:trial
 ```
 
-With no tags, build sets `latest`. Otherwise it updates only the supplied
-tags. Repeat `-t` for several tags. Names and tags are local references
+Use `-t NAME[:TAG]` before or after the source directory. Omitting the tag
+selects `latest`. Repeat the full reference to set several tags on one
+repository, for example `-t sample:trial -t sample:latest`. The equivalent
+form `--name sample -t trial -t latest` also works. A registry hostname may
+include a port. Omit the URL scheme. Names and tags are local references
 and do not affect the OCI manifest digest. Use `name:tag`,
 `name@sha256:HEX` or `sha256:HEX` with the full 64 hexadecimal digits.
 Inspect, create and assign resolve locally. Build or pull first.
@@ -80,12 +83,17 @@ filenames and unknown keys may be omitted from diagnostics.
 ## Push and pull
 
 ```bash
-tariboy image push sample:trial ghcr.io/team/sample:1.0.0
+tariboy image build "$demo/image" -t ghcr.io/team/sample:1.0.0
+tariboy image push ghcr.io/team/sample:1.0.0
 tariboy image pull ghcr.io/team/sample:1.0.0
 tariboy agent assign alice ghcr.io/team/sample:1.0.0
 ```
 
-Push requires an explicit registry and destination tag. It preserves
+With one argument, push uploads the selected local image to the same
+registry name and tag. An omitted tag selects `latest`. To publish a local
+name under a different reference, specify a tagged destination with
+`tariboy image push sample:trial ghcr.io/team/sample:1.0.0`.
+Both forms require an explicit registry hostname. Push preserves
 the digest and local tags. Pull by digest to pin a specific publication
 without moving a local tag. Build, push and pull use the existing
 [operations queue](../reference/commands.md#background-operations)
