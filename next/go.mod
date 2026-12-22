@@ -14,8 +14,8 @@ require (
 	charm.land/bubbles/v2 v2.2.2
 	charm.land/bubbletea/v2 v2.4.1
 	charm.land/lipgloss/v2 v2.1.1
-	github.com/alekzonder/tariboy/next/core v0.0.0-20261218051404-0ee312ceb7bf
-	github.com/alekzonder/tariboy/next/libs/imagekit v0.0.0-20261217151711-25227060bf34
+	github.com/alekzonder/tariboy/next/core v0.0.0-20261222044023-d7c37feab6e3
+	github.com/alekzonder/tariboy/next/libs/imagekit v0.0.0-20261222044023-d7c37feab6e3
 	github.com/alekzonder/tariboy/next/libs/mailkit v0.0.0-20261217074837-e8effd3dd928
 	github.com/alekzonder/tariboy/next/libs/moduleproto v0.0.0-20261217110441-0d89944f265d
 	github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0-20261217110441-0d89944f265d
@@ -66,7 +66,7 @@ require (
 	github.com/alekzonder/tariboy/next/libs/authkit v0.0.0-20261221033728-d6a1afc9bf3b
 	github.com/alekzonder/tariboy/next/libs/commandkit v0.0.0-20261220053504-c4bc4739838a
 	github.com/alekzonder/tariboy/next/libs/diagnostickit v0.0.0-20261217102703-7802524e0829
-	github.com/alekzonder/tariboy/next/libs/harnesskit v0.0.0-20261218062736-71c5cae08a3a
+	github.com/alekzonder/tariboy/next/libs/harnesskit v0.0.0-20261222044023-d7c37feab6e3
 	github.com/alekzonder/tariboy/next/libs/logkit v0.0.0-20261217104327-449545966171
 	github.com/alekzonder/tariboy/next/libs/operationkit v0.0.0-20261217110441-0d89944f265d
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
