@@ -43,7 +43,7 @@ func writeFile(t *testing.T, path, body string) {
 func demoSource(t *testing.T) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "demo")
-	writeFile(t, filepath.Join(dir, "Tariboyfile.yaml"), "schema_version: 3\nimage_version: 1.0.0\nskills:\n  - dir: ./skills/hello\nprompts:\n  - file: ./p.md\n")
+	writeFile(t, filepath.Join(dir, "Tariboyfile.yaml"), "schema_version: 4\nskills:\n  - dir: ./skills/hello\nprompts:\n  - file: ./p.md\n")
 	writeFile(t, filepath.Join(dir, "skills/hello/SKILL.md"), "---\nname: hello\ndescription: Says hello\n---\nbody\n")
 	writeFile(t, filepath.Join(dir, "p.md"), "prompt\n")
 	old := time.Now().Add(-time.Hour)
@@ -59,7 +59,7 @@ func TestBuildImagesShowRm(t *testing.T) {
 		t.Fatalf("code %d %q", code, errs)
 	}
 	lines := strings.Split(strings.TrimSpace(out), "\n")
-	if len(lines) != 2 || !strings.HasPrefix(lines[0], "built demo:1.0.0 ") || !strings.HasPrefix(lines[1], "built demo:latest ") {
+	if len(lines) != 1 || !strings.HasPrefix(lines[0], "built demo:latest ") {
 		t.Fatalf("build output %q", out)
 	}
 	digest := strings.Fields(lines[0])[2]
@@ -69,14 +69,17 @@ func TestBuildImagesShowRm(t *testing.T) {
 		t.Fatalf("second build %d %q", code, out)
 	}
 
+	if code, out, _ = runIn(t, home, src, "build", "--no-cache"); code != 0 || out != "built demo:latest "+digest+"\n" {
+		t.Fatalf("no-cache %d %q", code, out)
+	}
 	writeFile(t, filepath.Join(src, "skills/hello/SKILL.md"), "---\nname: hello\ndescription: Says hello\n---\nchanged\n")
 	code, out, _ = runIn(t, home, "/", "build", "--path", src)
-	if code != 0 || !strings.Contains(out, "moved latest to new content\n") || !strings.Contains(out, "moved 1.0.0 to new content\n") {
+	if code != 0 || !strings.Contains(out, "moved latest to new content\n") {
 		t.Fatalf("rebuild %d %q", code, out)
 	}
 
 	code, out, _ = runIn(t, home, "/", "images")
-	if code != 0 || !strings.Contains(out, "NAME") || !strings.Contains(out, "demo") || !strings.Contains(out, "1.0.0") {
+	if code != 0 || !strings.Contains(out, "NAME") || !strings.Contains(out, "demo") || !strings.Contains(out, "latest") || strings.Contains(out, "VERSION") {
 		t.Fatalf("images %d %q", code, out)
 	}
 
@@ -85,12 +88,10 @@ func TestBuildImagesShowRm(t *testing.T) {
 		t.Fatalf("show %d %q", code, out)
 	}
 
-	for _, ref := range []string{"demo", "demo:1.0.0"} {
-		if code, _, errs = runIn(t, home, "/", "image", "rm", ref); code != 0 {
-			t.Fatalf("rm %s: %d %q", ref, code, errs)
-		}
+	ref := "demo"
+	if code, _, errs = runIn(t, home, "/", "image", "rm", ref); code != 0 {
+		t.Fatalf("rm %s: %d %q", ref, code, errs)
 	}
-	// The older archive is still in refs/ but untagged, so it does not list.
 	code, out, _ = runIn(t, home, "/", "images")
 	if code != 0 || strings.Contains(out, "demo") {
 		t.Fatalf("images after rm %d %q", code, out)
@@ -141,7 +142,7 @@ func TestBuildUpdatePrintsUpdatedLine(t *testing.T) {
 	t.Cleanup(func() { newResolver = prev })
 
 	dir := filepath.Join(t.TempDir(), "remote-demo")
-	writeFile(t, filepath.Join(dir, "Tariboyfile.yaml"), "schema_version: 3\nimage_version: 1.0.0\nskills:\n  - git: "+repo+"\n    path: skills/gamma\n")
+	writeFile(t, filepath.Join(dir, "Tariboyfile.yaml"), "schema_version: 4\nskills:\n  - git: "+repo+"\n    path: skills/gamma\n")
 	home := t.TempDir()
 	if code, _, errs := runIn(t, home, "/", "build", "--path", dir); code != 0 {
 		t.Fatalf("first build %d %q", code, errs)
@@ -164,11 +165,11 @@ func TestBuildUpdatePrintsUpdatedLine(t *testing.T) {
 	}
 }
 
-// capabilitySource is a schema v2 source that declares a capability.
+// capabilitySource is a schema v4 source that declares a capability.
 func capabilitySource(t *testing.T) string {
 	t.Helper()
 	dir := demoSource(t)
-	writeFile(t, filepath.Join(dir, "Tariboyfile.yaml"), "schema_version: 2\ncapabilities:\n  - name: mail\nskills:\n  - dir: ./skills/hello\n")
+	writeFile(t, filepath.Join(dir, "Tariboyfile.yaml"), "schema_version: 4\ncapabilities:\n  - name: mail\nskills:\n  - dir: ./skills/hello\n")
 	return dir
 }
 
@@ -182,7 +183,7 @@ func TestBuildPrintsWarnings(t *testing.T) {
 	}
 }
 
-func TestDefaultStoreProtectsVersionBeforeDaemonStart(t *testing.T) {
+func TestDefaultStoreAllowsMovingLatestBeforeDaemonStart(t *testing.T) {
 	t.Parallel()
 	home, src := t.TempDir(), demoSource(t)
 	var out bytes.Buffer
@@ -196,7 +197,7 @@ func TestDefaultStoreProtectsVersionBeforeDaemonStart(t *testing.T) {
 		t.Fatal(out.String())
 	}
 	writeFile(t, filepath.Join(src, "p.md"), "changed")
-	if code := runBuild(&env, []string{"--path", src}); code == 0 || !strings.Contains(out.String(), "image_version") {
+	if code := runBuild(&env, []string{"--path", src}); code != 0 || !strings.Contains(out.String(), "moved latest") {
 		t.Fatalf("code %d: %s", code, out.String())
 	}
 }
@@ -222,9 +223,26 @@ func TestBuildDiagnosticProgress(t *testing.T) {
 		if !strings.Contains(stderr, want) || strings.Contains(stderr, "PRIVATE") || (code == 0) != (want == "Publishing image") {
 			t.Fatalf("%d %s", code, stderr)
 		}
-		writeFile(t, filepath.Join(dir, "Tariboyfile.yaml"), "schema_version: 3\nprompts:\n - file: ./token=PRIVATE.md\n")
+		writeFile(t, filepath.Join(dir, "Tariboyfile.yaml"), "schema_version: 4\nprompts:\n - file: ./token=PRIVATE.md\n")
 		if want == "image.prompt_not_found" {
 			writeFile(t, filepath.Join(dir, "token=PRIVATE.md"), "PRIVATE")
 		}
+	}
+}
+
+func TestStoreBuildRequiresLocalParent(t *testing.T) {
+	home, a, _ := twoStores(t)
+	writeFile(t, filepath.Join(a, "images/demo/Tariboyfile.yaml"), "schema_version: 4\nfrom: registry.invalid/team/base:dev\n")
+	if code, _, errs := runIn(t, home, "/", "build", "alpha/demo"); code != 1 || !strings.Contains(errs, "pull") || !strings.Contains(errs, "import") {
+		t.Fatalf("missing parent: %d %q", code, errs)
+	}
+	if code, _, errs := runIn(t, home, "/", "build", "--path", demoSource(t), "--name", "registry.invalid/team/base", "--tag", "dev"); code != 0 {
+		t.Fatal(errs)
+	}
+	if code, _, errs := runIn(t, home, "/", "build", "alpha/demo"); code != 0 {
+		t.Fatal(errs)
+	}
+	if code, out, errs := runIn(t, home, "/", "image", "show", "demo"); code != 0 || !strings.Contains(out, "hello: Says hello") {
+		t.Fatalf("inherited image: %d %q %q", code, out, errs)
 	}
 }

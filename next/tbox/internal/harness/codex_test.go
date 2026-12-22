@@ -66,13 +66,13 @@ func TestCodexPrepare(t *testing.T) {
 	if !slices.Equal(launch.Env, wantEnv) || len(launch.Notes) != 0 {
 		t.Fatalf("env %v notes %v", launch.Env, launch.Notes)
 	}
-	module := filepath.Join(home, "plugins", "cache", "tbox", "demo", "1.2.0")
+	module := filepath.Join(home, "plugins", "cache", "tbox", "demo", testDigest[:12])
 	manifest := readFile(t, filepath.Join(module, ".codex-plugin", "plugin.json"))
 	var m map[string]string
 	if err := json.Unmarshal([]byte(manifest), &m); err != nil {
 		t.Fatal(err)
 	}
-	if m["name"] != "demo" || m["version"] != "1.2.0" || m["skills"] != "./skills/" || m["description"] == "" || len(m) != 4 {
+	if m["name"] != "demo" || m["version"] != testDigest[:12] || m["skills"] != "./skills/" || m["description"] == "" || len(m) != 4 {
 		t.Fatalf("module.json %s", manifest)
 	}
 	if body := readFile(t, filepath.Join(module, "skills", "beta", "SKILL.md")); !strings.Contains(body, "beta body") {
@@ -124,7 +124,6 @@ func TestCodexHomeDefaultsToHome(t *testing.T) {
 
 func TestCodexVersionFromDigest(t *testing.T) {
 	run := codexRun(t, "")
-	run.ImageVersion = ""
 	f, home := codexHost(t, "0.170.2")
 	if _, err := (codex{}).Prepare(context.Background(), f.host(), run, nil); err != nil {
 		t.Fatal(err)
@@ -163,7 +162,7 @@ func TestCodexSecondPrepareSameDigestRewritesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := []string{
-		filepath.Join(home, "plugins", "cache", "tbox", "demo", "1.2.0", ".codex-plugin", "plugin.json"),
+		filepath.Join(home, "plugins", "cache", "tbox", "demo", testDigest[:12], ".codex-plugin", "plugin.json"),
 		filepath.Join(home, "tbox-demo.config.toml"),
 	}
 	old := time.Now().Add(-time.Hour).Truncate(time.Second)
@@ -189,9 +188,8 @@ func TestCodexNewDigestReplacesCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	cache := filepath.Join(home, "plugins", "cache", "tbox", "demo")
-	writeFile(t, filepath.Join(cache, "1.2.0", "skills", "stale", "SKILL.md"), "stale", 0o600)
+	writeFile(t, filepath.Join(cache, testDigest[:12], "skills", "stale", "SKILL.md"), "stale", 0o600)
 	run.Digest = strings.Repeat("f", 64)
-	run.ImageVersion = "1.3.0"
 	if _, err := (codex{}).Prepare(context.Background(), f.host(), run, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +198,7 @@ func TestCodexNewDigestReplacesCache(t *testing.T) {
 	for _, e := range entries {
 		names = append(names, e.Name())
 	}
-	if !slices.Equal(names, []string{".tbox-digest", "1.3.0"}) {
+	if !slices.Equal(names, []string{".tbox-digest", "ffffffffffff"}) {
 		t.Fatalf("cache entries %v", names)
 	}
 	if !strings.Contains(readFile(t, filepath.Join(cache, ".tbox-digest")), run.Digest) {
@@ -272,7 +270,7 @@ func TestCodexSimultaneousFirstLaunches(t *testing.T) {
 	if err := errors.Join(errs...); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(home, "plugins", "cache", "tbox", "demo", "1.2.0", "skills", "alpha", "SKILL.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(home, "plugins", "cache", "tbox", "demo", testDigest[:12], "skills", "alpha", "SKILL.md")); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -311,7 +309,7 @@ func TestCodexCleanOneImage(t *testing.T) {
 			t.Fatalf("%s kept: %v", gone, err)
 		}
 	}
-	for _, kept := range []string{"plugins/cache/tbox/other/1.2.0/.codex-plugin/plugin.json", "tbox-other.config.toml"} {
+	for _, kept := range []string{"plugins/cache/tbox/other/0123456789ab/.codex-plugin/plugin.json", "tbox-other.config.toml"} {
 		if _, err := os.Stat(filepath.Join(home, kept)); err != nil {
 			t.Fatalf("%s removed: %v", kept, err)
 		}

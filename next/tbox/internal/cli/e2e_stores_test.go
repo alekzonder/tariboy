@@ -96,8 +96,7 @@ func TestStoreImageEndToEnd(t *testing.T) {
 	gitIn(t, ext, "commit", "-q", "-m", "ext")
 
 	repo := t.TempDir()
-	put(t, filepath.Join(repo, "images/demo/Tariboyfile.yaml"), fmt.Sprintf(`schema_version: 3
-image_version: 1.0.0
+	put(t, filepath.Join(repo, "images/demo/Tariboyfile.yaml"), fmt.Sprintf(`schema_version: 4
 skills:
   - dir: ../../skills/local-skill
   - git: %s
@@ -116,7 +115,7 @@ skills:
 	if out := h.tbox("prompts"); out != "s/process\n" {
 		t.Fatalf("prompts %q", out)
 	}
-	if out := h.tbox("images"); !regexp.MustCompile(`s/demo\s+1\.0\.0\s+not built`).MatchString(out) {
+	if out := h.tbox("images"); !regexp.MustCompile(`s/demo\s+not built`).MatchString(out) {
 		t.Fatalf("images before build:\n%s", out)
 	}
 	out := h.tbox("run", "s/demo", "claude")
@@ -132,7 +131,7 @@ skills:
 	if strings.Join(skills, ",") != "local-skill,remote-skill" {
 		t.Fatalf("session skills %q in\n%s", skills, out)
 	}
-	if out := h.tbox("images"); !regexp.MustCompile(`s/demo\s+1\.0\.0\s+built`).MatchString(out) {
+	if out := h.tbox("images"); !regexp.MustCompile(`s/demo\s+built`).MatchString(out) {
 		t.Fatalf("images after build:\n%s", out)
 	}
 	if out := h.tbox("run", "s/demo", "claude"); strings.Contains(out, "built ") {
@@ -147,7 +146,7 @@ skills:
 	}
 }
 
-func TestStoreSchemaV2ImageWithSkillsLock(t *testing.T) {
+func TestStoreImageWithSkillsLock(t *testing.T) {
 	gitEnv(t)
 	h := newStoreHarness(t)
 	repo := t.TempDir()
@@ -156,7 +155,7 @@ func TestStoreSchemaV2ImageWithSkillsLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	put(t, filepath.Join(repo, "images/old/Tariboyfile.yaml"), "schema_version: 2\nimage_version: 1.0.0\ncapabilities:\n  - name: mail\nskills:\n  - dir: ./.agents/skills/b\n")
+	put(t, filepath.Join(repo, "images/old/Tariboyfile.yaml"), "schema_version: 4\ncapabilities:\n  - name: mail\nskills:\n  - dir: ./.agents/skills/b\n")
 	put(t, filepath.Join(repo, "images/old/"+skillslock.Filename), fmt.Sprintf(`{"version":1,"skills":{"b":{"source":"../../skills/b","sourceType":"local","computedHash":%q}}}`, hash))
 	gitIn(t, repo, "init", "-q", "-b", "main")
 	gitIn(t, repo, "add", ".")

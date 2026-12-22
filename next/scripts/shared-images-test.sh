@@ -12,8 +12,7 @@ go build -C tbox -o "$tmp/bin/tbox" ./cmd/tbox
 cd "$tmp"
 mkdir -p sample/skills/hello
 cat > sample/Tariboyfile.yaml <<'YAML'
-schema_version: 2
-image_version: 1.0.0
+schema_version: 4
 skills:
   - dir: ./skills/hello
 prompts:
@@ -41,6 +40,7 @@ import json
 from pathlib import Path
 import subprocess as sp
 import time
+import tarfile
 
 root = Path.cwd()
 env = dict(HOME=root, PATH=f"{root}/bin:/usr/bin:/bin", TARIBOY_SHELL_ENV="1",
@@ -88,7 +88,7 @@ for order in ("tbox", "daemon", "concurrent"):
             assert call("daemon", "status")["pid"] == daemon.pid
             if order == "daemon":
                 run(*build)
-            assert (base / "VERSION").read_bytes() == b"1\n"
+            assert (base / "VERSION").read_bytes() == b"2\n"
             assert not list(base.glob(".VERSION-*"))
             local = call("image", "inspect", "sample:local")
             assert local["skills"] == ["hello"], local
@@ -106,6 +106,16 @@ for order in ("tbox", "daemon", "concurrent"):
             daemon.terminate()
             daemon.wait(timeout=10)
 
+run(*build, "--name", "team/sample")
+run("tbox", "image", "export", "team/sample:local", "-o", "sample.tar")
+with tarfile.open("sample.tar", "r:") as layout:
+    assert {"index.json", "oci-layout"} <= set(layout.getnames())
+env["TARIBOY_BASE_DIR"] = root / "offline"
+run("tbox", "image", "import", "sample.tar")
+assert local["digest"] in run("tbox", "image", "show", "team/sample:local")
+run("tbox", "run", "team/sample:local", "claude")
+run("tbox", "run", "team/sample@sha256:" + local["digest"], "claude")
+
 outside = root / "outside"
 outside.mkdir()
 for bad in ("unversioned", "stale", "symlink"):
@@ -114,7 +124,7 @@ for bad in ("unversioned", "stale", "symlink"):
     if bad == "unversioned":
         (base / "config.yaml").write_text("{}\n")
     else:
-        (base / "VERSION").write_text("0\n" if bad == "stale" else "1\n")
+        (base / "VERSION").write_text("1\n" if bad == "stale" else "2\n")
     if bad == "symlink":
         (base / "images").symlink_to(outside)
 
@@ -128,12 +138,12 @@ for bad in ("unversioned", "stale", "symlink"):
 
 private = env["TBOX_HOME"] = root / ".tbox"
 run(*build)
-assert (private / "VERSION").read_bytes() == b"1\n"
+assert (private / "VERSION").read_bytes() == b"2\n"
 assert "sample:local" in run("tbox", "image", "show", "sample:local")
 assert before == contents() and not list(outside.iterdir())
 
 del env["TBOX_HOME"], env["TARIBOY_BASE_DIR"]
 assert "sample" not in run("tbox", "images")
-assert (root / ".tariboy-next/VERSION").read_bytes() == b"1\n"
+assert (root / ".tariboy-next/VERSION").read_bytes() == b"2\n"
 assert not (root / ".tariboy-next/images").exists()
 PY

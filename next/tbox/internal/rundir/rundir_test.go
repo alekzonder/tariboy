@@ -7,9 +7,9 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/next/libs/imagekit/archive"
-	"github.com/alekzonder/tariboy/next/libs/imagekit/imgstore"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/paths"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/skill"
+	"strings"
 )
 
 func fixtureImage(t *testing.T, withRuntime bool) archive.Image {
@@ -22,10 +22,12 @@ func fixtureImage(t *testing.T, withRuntime bool) archive.Image {
 		{Source: "a", Base: "a.md", Body: []byte("first\n")},
 		{Source: "b", Base: "b.md", Body: []byte("second\n")},
 	}
-	img, err := archive.Assemble("demo", "1.0.0", time.Date(2026, 11, 16, 0, 0, 0, 0, time.UTC), []skill.Prepared{prep}, prompts, nil)
+	img, err := archive.Assemble("demo", "", time.Date(2026, 11, 16, 0, 0, 0, 0, time.UTC), []skill.Prepared{prep}, prompts, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	img.Manifest.Digest = strings.Repeat("a", 64)
+	img.Manifest.Tag = "latest"
 	if withRuntime {
 		e := img.Template.Entries
 		img.Template.Entries = []archive.TemplateEntry{e[0], {Kind: "runtime", Runtime: "codex"}, e[1]}
@@ -33,14 +35,24 @@ func fixtureImage(t *testing.T, withRuntime bool) archive.Image {
 	return img
 }
 
-func TestPrepareUnpacksWithModes(t *testing.T) {
+func snapshotDir(t *testing.T, img archive.Image) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := img.Unpack(dir); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func TestPrepareUsesSnapshot(t *testing.T) {
 	home := paths.Home(t.TempDir())
 	img := fixtureImage(t, false)
-	run, err := Prepare(home, img, imgstore.Ref{Name: "demo", Tag: "latest"}, "codex")
+	snapshot := snapshotDir(t, img)
+	run, err := Prepare(home, img, snapshot, "codex")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if run.Dir != home.RunDir(img.Manifest.Digest, "codex") || run.SkillsDir != filepath.Join(run.ImageDir, "skills") || run.Tag != "latest" || run.Name != "demo" {
+	if run.Dir != filepath.Join(home.RunRoot(), "demo", img.Manifest.Digest, "codex") || run.ImageDir != snapshot || run.SkillsDir != filepath.Join(run.ImageDir, "skills") || run.Tag != "latest" || run.Name != "demo" {
 		t.Fatalf("run %+v", run)
 	}
 	info, err := os.Stat(filepath.Join(run.SkillsDir, "hello-skill", "scripts", "run.sh"))
@@ -52,14 +64,15 @@ func TestPrepareUnpacksWithModes(t *testing.T) {
 		t.Fatalf("prompt %q %v", got, err)
 	}
 	opened, err := Open(run.ImageDir)
-	if err != nil || opened.Name != "demo" || opened.Digest != img.Manifest.Digest || len(opened.Skills) != 1 {
+	if err != nil || opened.ImageDir != snapshot || len(opened.Skills) != 1 {
 		t.Fatalf("open %+v %v", opened, err)
 	}
 }
 
 func TestPromptSkipsRuntimeEntries(t *testing.T) {
 	home := paths.Home(t.TempDir())
-	run, err := Prepare(home, fixtureImage(t, true), imgstore.Ref{Name: "demo", Tag: "latest"}, "codex")
+	img := fixtureImage(t, true)
+	run, err := Prepare(home, img, snapshotDir(t, img), "codex")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,8 +85,8 @@ func TestPromptSkipsRuntimeEntries(t *testing.T) {
 func TestPrepareReusesCompleteRun(t *testing.T) {
 	home := paths.Home(t.TempDir())
 	img := fixtureImage(t, false)
-	ref := imgstore.Ref{Name: "demo", Tag: "latest"}
-	run, err := Prepare(home, img, ref, "codex")
+	snapshot := snapshotDir(t, img)
+	run, err := Prepare(home, img, snapshot, "codex")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +97,7 @@ func TestPrepareReusesCompleteRun(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := Prepare(home, img, ref, "codex"); err != nil {
+	if _, err := Prepare(home, img, snapshot, "codex"); err != nil {
 		t.Fatal(err)
 	}
 	for _, f := range files {
@@ -111,13 +124,13 @@ func TestOpenRejectsBrokenDirectories(t *testing.T) {
 func TestPrepareConcurrent(t *testing.T) {
 	home := paths.Home(t.TempDir())
 	img := fixtureImage(t, false)
-	ref := imgstore.Ref{Name: "demo", Tag: "latest"}
+	snapshot := snapshotDir(t, img)
 	const n = 8
 	errs := make(chan error, n)
 	runs := make(chan Run, n)
 	for i := 0; i < n; i++ {
 		go func() {
-			run, err := Prepare(home, img, ref, "codex")
+			run, err := Prepare(home, img, snapshot, "codex")
 			errs <- err
 			runs <- run
 		}()
@@ -136,28 +149,12 @@ func TestPrepareConcurrent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Prepare(home, img, ref, "codex"); err != nil {
+	if _, err := Prepare(home, img, snapshot, "codex"); err != nil {
 		t.Fatal(err)
 	}
 	again, _ := os.Stat(filepath.Join(last.ImageDir, "manifest.json"))
 	if !os.SameFile(first, again) {
 		t.Fatal("complete run was replaced")
-	}
-}
-
-func TestPrepareSweepsStaleStages(t *testing.T) {
-	home := paths.Home(t.TempDir())
-	img := fixtureImage(t, false)
-	dir := home.RunDir(img.Manifest.Digest, "codex")
-	stale := filepath.Join(dir, ".stage-old")
-	if err := os.MkdirAll(stale, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Prepare(home, img, imgstore.Ref{Name: "demo", Tag: "latest"}, "codex"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(stale); !os.IsNotExist(err) {
-		t.Fatalf("stale stage kept: %v", err)
 	}
 }
 
@@ -179,7 +176,8 @@ func TestPromptNewlineRule(t *testing.T) {
 }
 
 func TestOpenRefusesSymlinkedSkillDir(t *testing.T) {
-	run, err := Prepare(paths.Home(t.TempDir()), fixtureImage(t, false), imgstore.Ref{Name: "demo", Tag: "latest"}, "codex")
+	img := fixtureImage(t, false)
+	run, err := Prepare(paths.Home(t.TempDir()), img, snapshotDir(t, img), "codex")
 	if err != nil {
 		t.Fatal(err)
 	}

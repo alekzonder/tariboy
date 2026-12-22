@@ -33,7 +33,7 @@ func storeRepo(t *testing.T) string {
 	repo := t.TempDir()
 	writeFile(t, filepath.Join(repo, "skills/hello/SKILL.md"), "---\nname: hello\ndescription: Says hello\n---\nbody\n")
 	writeFile(t, filepath.Join(repo, "skills/bad/SKILL.md"), "nothing\n")
-	writeFile(t, filepath.Join(repo, "images/demo/Tariboyfile.yaml"), "schema_version: 3\nimage_version: 1.0.0\n")
+	writeFile(t, filepath.Join(repo, "images/demo/Tariboyfile.yaml"), "schema_version: 4\n")
 	writeFile(t, filepath.Join(repo, "prompts/p.md"), "p\n")
 	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "."}, {"commit", "-q", "-m", "one"}} {
 		cmd := exec.Command("git", args...)
@@ -81,7 +81,7 @@ func TestStoreCommands(t *testing.T) {
 	if code != 0 || errs != "" {
 		t.Fatalf("show %d %q", code, errs)
 	}
-	for _, want := range []string{"name: main\n", "kind: git\n", "source: " + url + "\n", "ref: main\n", "commit: ", "images:\n  demo\t1.0.0\tschema 3\n", "skills:\n", "  hello\tSays hello\n", "  bad\terror: ", "prompts:\n  p\n"} {
+	for _, want := range []string{"name: main\n", "kind: git\n", "source: " + url + "\n", "ref: main\n", "commit: ", "images:\n  demo\tschema 4\n", "skills:\n", "  hello\tSays hello\n", "  bad\terror: ", "prompts:\n  p\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("show output lacks %q:\n%s", want, out)
 		}
@@ -138,7 +138,7 @@ func TestStoreShowSanitizesUntrustedText(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "skills/hello/SKILL.md"), "---\nname: hello\ndescription: \"ok\\e[31m red\\nforged\\tline\"\n---\nbody\n")
 	writeFile(t, filepath.Join(dir, "skills/evil\nforged/SKILL.md"), "x")
 	writeFile(t, filepath.Join(dir, "prompts/p\x1b[2Jq.md"), "p")
-	writeFile(t, filepath.Join(dir, "images/v/Tariboyfile.yaml"), "schema_version: 3\nimage_version: 1.0.0\n")
+	writeFile(t, filepath.Join(dir, "images/v/Tariboyfile.yaml"), "schema_version: 4\n")
 	home := t.TempDir()
 	if code, _, errs := runIn(t, home, "/", "store", "add", "s", dir); code != 0 {
 		t.Fatalf("add %d %q", code, errs)

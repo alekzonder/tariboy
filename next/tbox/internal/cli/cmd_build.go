@@ -79,12 +79,13 @@ func newFlags(name string, w io.Writer) *flag.FlagSet {
 func runBuild(env *Env, args []string) int {
 	var path, name string
 	var tags tagList
-	var update bool
+	var update, noCache bool
 	pos, err := parseInterleaved(env, "build", args, func(fs *flag.FlagSet) {
 		fs.StringVar(&path, "path", "", "directory of the Tariboyfile")
 		fs.StringVar(&name, "name", "", "image name (default: the directory name)")
 		fs.BoolVar(&update, "update", false, "re-resolve remote entries and rewrite tbox-lock.json")
-		fs.Var(&tags, "tag", "tag to publish; repeatable (default: image_version and latest)")
+		fs.BoolVar(&noCache, "no-cache", false, "rebuild all local sources without using cached results")
+		fs.Var(&tags, "tag", "tag to publish; repeatable (default: latest)")
 	})
 	if err != nil {
 		return 2
@@ -97,7 +98,7 @@ func runBuild(env *Env, args []string) int {
 	if err != nil {
 		return fail(env, err)
 	}
-	opts := build.Options{Name: name, Tags: tags, Update: update}
+	opts := build.Options{Name: name, Tags: tags, Update: update, NoCache: noCache}
 	opts.Progress = func(p build.Progress) {
 		if p.Stage != "" && p.Current == 0 && !p.Finished {
 			fmt.Fprintln(env.Stderr, p.Stage)

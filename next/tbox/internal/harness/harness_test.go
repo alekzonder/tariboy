@@ -75,14 +75,14 @@ func twoSkillRun(t *testing.T, prompt string) rundir.Run {
 	writeFile(t, filepath.Join(skills, "beta", "SKILL.md"), "---\nname: beta\ndescription: Second\n  skill.\n---\nbeta body\n", 0o600)
 	writeFile(t, filepath.Join(dir, "PROMPT.md"), prompt, 0o600)
 	return rundir.Run{
-		Dir:          dir,
-		ImageDir:     image,
-		SkillsDir:    skills,
-		PromptPath:   filepath.Join(dir, "PROMPT.md"),
-		Name:         "demo",
-		Tag:          "latest",
-		Digest:       "abc",
-		ImageVersion: "1.2.0",
+		Dir:        dir,
+		ImageDir:   image,
+		SkillsDir:  skills,
+		PromptPath: filepath.Join(dir, "PROMPT.md"),
+		Name:       "demo",
+		Tag:        "latest",
+		Digest:     "abc",
+
 		Skills: []skill.Metadata{
 			{Name: "alpha", Description: "First skill.", ArchiveRoot: "skills/alpha"},
 			{Name: "beta", Description: "Second\n  skill.", ArchiveRoot: "skills/beta"},
@@ -170,12 +170,10 @@ func TestCopySkillsRejectsSymlink(t *testing.T) {
 	}
 }
 
-// fakeRunDir lays out <home>/run/<digest>/<harness>/image/manifest.json for
-// an image name.
 func fakeRunDir(t *testing.T, home paths.Home, digest, harness, name string) string {
 	t.Helper()
-	dir := home.RunDir(digest, harness)
-	writeFile(t, filepath.Join(dir, "image", "manifest.json"), `{"schema_version":2,"name":"`+name+`","skills":[]}`, 0o600)
+	dir := filepath.Join(home.RunRoot(), name, digest, harness)
+	writeFile(t, filepath.Join(dir, "PROMPT.md"), "test", 0600)
 	return filepath.Dir(dir)
 }
 
@@ -224,21 +222,5 @@ func TestCleanAllEverything(t *testing.T) {
 func TestCleanAllWithoutRunRoot(t *testing.T) {
 	if err := CleanAll((&fakeHost{}).host(), paths.Home(t.TempDir()), "img"); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestCleanAllNotesUnreadableRunDir(t *testing.T) {
-	f := &fakeHost{}
-	home := paths.Home(t.TempDir())
-	writeFile(t, filepath.Join(home.RunRoot(), "d3", "opencode", "junk"), "x", 0o600)
-	if err := CleanAll(f.host(), home, "img"); err != nil {
-		t.Fatal(err)
-	}
-	dir := filepath.Join(home.RunRoot(), "d3")
-	if _, err := os.Stat(dir); err != nil {
-		t.Fatalf("unreadable run dir removed: %v", err)
-	}
-	if len(f.notes) != 1 || !strings.Contains(f.notes[0], dir) || !strings.Contains(f.notes[0], "tbox clean") {
-		t.Fatalf("notes %q", f.notes)
 	}
 }

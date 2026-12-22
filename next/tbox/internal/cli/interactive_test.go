@@ -134,7 +134,7 @@ func TestInteractiveImageNew(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(src, "instructions.md")); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(r.out, "built demo:0.1.0 ") {
+	if !strings.Contains(r.out, "built demo:latest ") {
 		t.Fatalf("out %q", r.out)
 	}
 	_, show, _ := runIn(t, home, "/", "image", "show", "demo")
@@ -220,7 +220,7 @@ func buildTwo(t *testing.T, home string) {
 	t.Helper()
 	for _, n := range []string{"alpha", "beta"} {
 		src := demoSource(t)
-		writeFile(t, filepath.Join(src, "Tariboyfile.yaml"), "schema_version: 3\nimage_version: 1.0.0\nskills:\n  - dir: ./skills/hello\n")
+		writeFile(t, filepath.Join(src, "Tariboyfile.yaml"), "schema_version: 4\nskills:\n  - dir: ./skills/hello\n")
 		if c, _, e := runIn(t, home, "/", "build", "--path", src, "--name", n); c != 0 {
 			t.Fatal(e)
 		}
@@ -230,7 +230,7 @@ func buildTwo(t *testing.T, home string) {
 func TestInteractiveRunPicksImageAndOnlyHarness(t *testing.T) {
 	home := t.TempDir()
 	buildTwo(t, home)
-	term := &fakeTerm{keys: keys(one(kDown), one(kDown), one(kDown), one(kEnter))} // beta:latest
+	term := &fakeTerm{keys: keys(one(kDown), one(kEnter))} // beta:latest
 	r := runInteractive(t, home, term, []string{"claude"}, "run", "--", "--model", "x")
 	if r.call == nil {
 		t.Fatalf("no exec: %d %q", r.code, r.err)
@@ -373,7 +373,7 @@ func TestInteractiveRunStoreImageRows(t *testing.T) {
 	localRegistry(t)
 	home := t.TempDir()
 	store := t.TempDir()
-	writeFile(t, filepath.Join(store, "images/img/Tariboyfile.yaml"), "schema_version: 3\nimage_version: 1.0.0\n")
+	writeFile(t, filepath.Join(store, "images/img/Tariboyfile.yaml"), "schema_version: 4\n")
 	if c, _, e := runIn(t, home, "/", "store", "add", "s", store); c != 0 {
 		t.Fatal(e)
 	}

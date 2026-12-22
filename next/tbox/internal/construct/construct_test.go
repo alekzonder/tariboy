@@ -147,7 +147,7 @@ func TestCreateAddressesEachStoreKind(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if file.SchemaVersion != 3 || file.ImageVersion != "0.1.0" {
+	if file.SchemaVersion != 4 {
 		t.Fatalf("header %+v", file)
 	}
 	text, _ := os.ReadFile(filepath.Join(dir, "Tariboyfile.yaml"))
@@ -216,12 +216,12 @@ func TestCreateInstructionsPrompt(t *testing.T) {
 		t.Fatalf("instructions: %q", body)
 	}
 
-	dir, err = Create(f.reg, f.home, Spec{Name: "both", Prompts: []stores.Selector{sel("d", "dp")}, NewPrompt: true, Version: "2.0.0"})
+	dir, err = Create(f.reg, f.home, Spec{Name: "both", Prompts: []stores.Selector{sel("d", "dp")}, NewPrompt: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	file, _ = tfile.Parse(dir)
-	if len(file.Prompts) != 2 || file.Prompts[1].File != "./instructions.md" || file.ImageVersion != "2.0.0" {
+	if len(file.Prompts) != 2 || file.Prompts[1].File != "./instructions.md" {
 		t.Fatalf("%+v", file)
 	}
 }
@@ -238,9 +238,9 @@ func TestCreateErrors(t *testing.T) {
 		{"unknown prompt", Spec{Name: "x", Prompts: []stores.Selector{sel("g", "zzz")}}, "gp"},
 		{"duplicate name", Spec{Name: "x", Skills: []stores.Selector{sel("g", "other"), sel("d", "other")}}, "g/other"},
 		{"bad name", Spec{Name: "Bad Name"}, "invalid image name"},
-		{"dot name", Spec{Name: ".old-x"}, "must start with a lower-case letter or digit"},
-		{"dash name", Spec{Name: "-x"}, "must start with a lower-case letter or digit"},
-		{"bad version", Spec{Name: "x", Version: "nope"}, "version"},
+		{"dot name", Spec{Name: ".old-x"}, "invalid image name"},
+		{"dash name", Spec{Name: "-x"}, "invalid image name"},
+		{"nested name", Spec{Name: "team/demo"}, "invalid image name"},
 	}
 	for _, c := range cases {
 		_, err := Create(f.reg, f.home, c.spec)

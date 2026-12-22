@@ -9,7 +9,7 @@ import (
 	"github.com/alekzonder/tariboy/next/tbox/internal/construct"
 )
 
-const imageNewUsage = "usage: tbox image new NAME [--skill STORE/SKILL]... [--prompt STORE/PROMPT]... [--new-prompt] [--version V] [--force] [--no-build]"
+const imageNewUsage = "usage: tbox image new NAME [--skill STORE/SKILL]... [--prompt STORE/PROMPT]... [--new-prompt] [--force] [--no-build]"
 
 // selectorList is a repeatable flag of STORE/NAME selectors.
 type selectorList struct {
@@ -29,13 +29,11 @@ func (s *selectorList) Set(v string) error {
 
 func runImageNew(env *Env, args []string) int {
 	var skills, prompts selectorList
-	var version string
 	var newPrompt, force, noBuild bool
 	pos, err := parseInterleaved(env, "image new", args, func(fs *flag.FlagSet) {
 		fs.Var(&skills, "skill", "skill to add as STORE/SKILL; repeatable")
 		fs.Var(&prompts, "prompt", "prompt to add as STORE/PROMPT; repeatable")
 		fs.BoolVar(&newPrompt, "new-prompt", false, "add an empty instructions.md after the prompts")
-		fs.StringVar(&version, "version", "", "image_version (default "+construct.DefaultVersion+")")
 		fs.BoolVar(&force, "force", false, "replace an existing source")
 		fs.BoolVar(&noBuild, "no-build", false, "create the source without building it")
 	})
@@ -70,7 +68,7 @@ func runImageNew(env *Env, args []string) int {
 		return fail(env, err)
 	}
 	dir, err := construct.Create(reg, home, construct.Spec{
-		Name: pos[0], Version: version, Skills: skills.list, Prompts: prompts.list,
+		Name: pos[0], Skills: skills.list, Prompts: prompts.list,
 		NewPrompt: newPrompt, Force: force,
 		Warn: func(m string) { fmt.Fprintf(env.Stderr, "warning: %s\n", safe(m)) },
 	})

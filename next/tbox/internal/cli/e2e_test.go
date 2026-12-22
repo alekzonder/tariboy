@@ -63,7 +63,7 @@ func TestEndToEnd(t *testing.T) {
 		"if [ \"$1\" = --version ]; then echo '2.1.325 (Claude Code)'; exit 0; fi\n"+
 		"tbox skills\ntbox skill exec hello-skill scripts/run.sh ok\n")
 	home := t.TempDir()
-	fixture, err := filepath.Abs("../../testdata/compat/v2-basic")
+	fixture, err := filepath.Abs("../../testdata/compat/v4-basic")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -22,7 +22,7 @@ func twoStores(t *testing.T) (home, a, b string) {
 		writeFile(t, filepath.Join(dir, "skills/x/SKILL.md"), "---\nname: x\ndescription: Skill x of "+name+"\n---\nbody of "+name+"\n")
 		writeFile(t, filepath.Join(dir, "skills/x/scripts/run.sh"), "echo\n")
 		writeFile(t, filepath.Join(dir, "prompts/p.md"), "prompt of "+name+"\n")
-		writeFile(t, filepath.Join(dir, "images/demo/Tariboyfile.yaml"), "schema_version: 3\nimage_version: 1.0.0\nskills:\n  - dir: ../../skills/x\n")
+		writeFile(t, filepath.Join(dir, "images/demo/Tariboyfile.yaml"), "schema_version: 4\nskills:\n  - dir: ../../skills/x\n")
 		if code, _, errs := runIn(t, home, "/", "store", "add", name, dir); code != 0 {
 			t.Fatalf("add %s: %q", name, errs)
 		}
@@ -150,13 +150,15 @@ func TestImagesShowsStoreImageStatus(t *testing.T) {
 		t.Fatal(errs)
 	}
 	_, out, _ = runIn(t, home, "/", "images")
-	if !strings.Contains(out, "NAME") || !regexpRow(out, `alpha/demo\s+1\.0\.0\s+built`) || !regexpRow(out, `beta/demo\s+1\.0\.0\s+built`) {
+	if !strings.Contains(out, "NAME") || !regexpRow(out, `alpha/demo\s+built`) || !regexpRow(out, `beta/demo\s+built`) {
 		t.Fatalf("after build %q", out)
 	}
-	writeFile(t, filepath.Join(a, "images/demo/Tariboyfile.yaml"), "schema_version: 3\nimage_version: 2.0.0\nskills:\n  - dir: ../../skills/x\n")
+	if code, _, errs := runIn(t, home, "/", "image", "rm", "demo"); code != 0 {
+		t.Fatal(errs)
+	}
 	writeFile(t, filepath.Join(a, "images/broken/Tariboyfile.yaml"), "schema_version: nine\n")
 	_, out, _ = runIn(t, home, "/", "images")
-	if !regexpRow(out, `alpha/demo\s+2\.0\.0\s+not built`) || !strings.Contains(out, "alpha/broken") || !strings.Contains(out, "error") {
+	if !regexpRow(out, `alpha/demo\s+not built`) || !strings.Contains(out, "alpha/broken") || !strings.Contains(out, "error") {
 		t.Fatalf("changed %q", out)
 	}
 }
@@ -285,7 +287,7 @@ func TestBuildOutputSanitizesUntrustedText(t *testing.T) {
 func TestBuildRefusesSymlinkedImagesDirectory(t *testing.T) {
 	localRegistry(t)
 	home, dir, other := t.TempDir(), t.TempDir(), t.TempDir()
-	writeFile(t, filepath.Join(other, "demo/Tariboyfile.yaml"), "schema_version: 3\nimage_version: 1.0.0\n")
+	writeFile(t, filepath.Join(other, "demo/Tariboyfile.yaml"), "schema_version: 4\n")
 	if err := os.Symlink(other, filepath.Join(dir, "images")); err != nil {
 		t.Fatal(err)
 	}
@@ -317,7 +319,7 @@ func TestRootLevelSkillListsOnlyRootFiles(t *testing.T) {
 func TestBuildStoreImageWithInvalidDirectoryName(t *testing.T) {
 	localRegistry(t)
 	home, dir := t.TempDir(), t.TempDir()
-	writeFile(t, filepath.Join(dir, "images/Demo/Tariboyfile.yaml"), "schema_version: 3\nimage_version: 1.0.0\n")
+	writeFile(t, filepath.Join(dir, "images/Demo/Tariboyfile.yaml"), "schema_version: 4\n")
 	if code, _, errs := runIn(t, home, "/", "store", "add", "s", dir); code != 0 {
 		t.Fatal(errs)
 	}

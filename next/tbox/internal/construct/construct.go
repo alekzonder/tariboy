@@ -27,8 +27,6 @@ import (
 const staleAge = time.Hour
 
 const (
-	// DefaultVersion is the image_version of a source with no --version.
-	DefaultVersion = "0.1.0"
 	// InstructionsFile is the prompt the constructor writes for the author.
 	InstructionsFile = "instructions.md"
 
@@ -37,9 +35,9 @@ const (
 
 // Spec describes the source to create.
 type Spec struct {
-	Name, Version string
-	Skills        []stores.Selector
-	Prompts       []stores.Selector
+	Name    string
+	Skills  []stores.Selector
+	Prompts []stores.Selector
 	// NewPrompt adds an empty instructions.md after the selected prompts. It
 	// is added anyway when no prompt was selected.
 	NewPrompt bool
@@ -71,14 +69,8 @@ type promptPlan struct {
 
 // Create writes the source for spec and returns its directory.
 func Create(reg stores.Registry, home paths.Home, spec Spec) (string, error) {
-	if err := checkName(spec.Name); err != nil {
+	if err := CheckName(spec.Name); err != nil {
 		return "", err
-	}
-	if spec.Version == "" {
-		spec.Version = DefaultVersion
-	}
-	if err := tfile.ValidImageVersion(spec.Version); err != nil {
-		return "", fmt.Errorf("image version: %w", err)
 	}
 	dir := filepath.Join(home.SourcesDir(), spec.Name)
 	unlock, err := flock.Lock(filepath.Join(home.SourcesDir(), ".create-"+spec.Name+".lock"))
@@ -105,17 +97,12 @@ func Create(reg stores.Registry, home paths.Home, spec Spec) (string, error) {
 	return dir, nil
 }
 
-// checkName accepts an image name that also starts with a lower-case letter
-// or digit: the sources directory keeps its own .new-* and .old-* entries,
-// and a leading - reads as an option.
-func checkName(name string) error {
-	if err := imgstore.CheckName(name); err != nil {
-		return err
+// CheckName requires a single source directory under sources/.
+func CheckName(name string) error {
+	if strings.Contains(name, "/") {
+		return fmt.Errorf("invalid image name %q: a source needs a single directory name", name)
 	}
-	if c := name[0]; (c < 'a' || c > 'z') && (c < '0' || c > '9') {
-		return fmt.Errorf("invalid image name %q: it must start with a lower-case letter or digit", name)
-	}
-	return nil
+	return imgstore.CheckName(name)
 }
 
 type loaded struct {
@@ -322,7 +309,7 @@ func writeSource(dir string, spec Spec, skills []skillPlan, prompts []promptPlan
 		return err
 	}
 	defer os.RemoveAll(stage)
-	file := &tfile.File{SchemaVersion: 3, ImageVersion: spec.Version}
+	file := &tfile.File{SchemaVersion: 4}
 	for _, s := range skills {
 		file.Skills = append(file.Skills, s.entry)
 		if s.copy {

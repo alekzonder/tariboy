@@ -10,8 +10,6 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/next/libs/imagekit/archive"
-	"github.com/alekzonder/tariboy/next/libs/imagekit/imgstore"
-	"github.com/alekzonder/tariboy/next/libs/imagekit/paths"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/skill"
 	"github.com/alekzonder/tariboy/next/tbox/internal/rundir"
 )
@@ -35,15 +33,15 @@ func newSession(t *testing.T) *session {
 	if err != nil {
 		t.Fatal(err)
 	}
-	img, err := archive.Assemble("demo", "1.0.0", time.Date(2026, 11, 16, 0, 0, 0, 0, time.UTC), []skill.Prepared{prep}, nil, nil)
+	img, err := archive.Assemble("demo", "", time.Date(2026, 11, 16, 0, 0, 0, 0, time.UTC), []skill.Prepared{prep}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := rundir.Prepare(paths.Home(t.TempDir()), img, imgstore.Ref{Name: "demo", Tag: "latest"}, "codex")
-	if err != nil {
+	dir := t.TempDir()
+	if err := img.Unpack(dir); err != nil {
 		t.Fatal(err)
 	}
-	return &session{dir: run.ImageDir}
+	return &session{dir: dir}
 }
 
 func (s *session) run(imageDir string, args ...string) int {
