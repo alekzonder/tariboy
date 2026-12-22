@@ -21,6 +21,19 @@ layer hiding a file does not erase it from a parent's blobs. Processes with
 the same UID can access the daemon account's files and change permissions
 on shared snapshots. A damaged snapshot blocks launch for all its users.
 
+## Image MCP servers
+
+Assigning an [image](images/index.mdx#local-mcp-servers) authorizes **every**
+server in its final role, including inherited servers. Build, inspect,
+push, pull and assignment execute none of them. A harness can start them
+as soon as it connects, before a tool call or approval. They run as the
+host user. OCI provides packaging only. Review all layers and dependencies.
+
+Native environment inheritance depends on the harness. Tariboy adds no
+special credential forwarding to MCP. Keep secrets out of arguments,
+which can appear in the process list, and out of image files and layers.
+Native tool approvals and Tariboy capability grants such as mail still apply.
+
 ## Network boundaries
 
 The default endpoint is a private Unix socket. It rejects browser Origin

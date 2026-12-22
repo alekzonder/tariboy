@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""A local stdio MCP server with one read-only echo tool."""
+import argparse
+import json
+import sys
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--prefix", required=True)
+prefix = parser.parse_args().prefix
+
+echo = {
+    "name": "echo",
+    "description": "Return text with the configured prefix.",
+    "inputSchema": {
+        "type": "object",
+        "properties": {"text": {"type": "string"}},
+        "required": ["text"],
+        "additionalProperties": False,
+    },
+    "annotations": {
+        "readOnlyHint": True, "destructiveHint": False,
+        "idempotentHint": True, "openWorldHint": False,
+    },
+}
+
+
+def error(code, message):
+    return {"error": {"code": code, "message": message}}
+
+
+def dispatch(method, params):
+    if not isinstance(params, dict):
+        return error(-32602, "Invalid params")
+    if method == "initialize":
+        version = params.get("protocolVersion")
+        if not isinstance(version, str):
+            return error(-32602, "Expected protocolVersion")
+        return {"result": {
+            "protocolVersion": version,
+            "capabilities": {"tools": {}},
+            "serverInfo": {"name": "example", "version": "1.0"},
+        }}
+    if method == "ping":
+        return {"result": {}}
+    if method == "tools/list":
+        return {"result": {"tools": [echo]}}
+    if method == "tools/call":
+        args = params.get("arguments")
+        if params.get("name") != "echo":
+            return error(-32602, "Unknown tool")
+        if not isinstance(args, dict) or len(args) != 1 or not isinstance(args.get("text"), str):
+            return error(-32602, "Expected a text string")
+        return {"result": {"content": [{"type": "text", "text": prefix + " " + args["text"]}]}}
+    return error(-32601, "Method not found")
+
+
+for line in sys.stdin.buffer:
+    request_id = None
+    try:
+        request = json.loads(line)
+    except (ValueError, RecursionError):
+        response = error(-32700, "Parse error")
+    else:
+        if (not isinstance(request, dict) or request.get("jsonrpc") != "2.0"
+                or not isinstance(request.get("method"), str)):
+            response = error(-32600, "Invalid request")
+        elif "id" not in request:
+            continue  # Notifications, including notifications/initialized, have no reply.
+        else:
+            request_id = request["id"]
+            response = dispatch(request["method"], request.get("params", {}))
+    print(json.dumps(dict(jsonrpc="2.0", id=request_id, **response)), flush=True)

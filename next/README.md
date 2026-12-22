@@ -9,7 +9,8 @@ it through a local daemon and CLI. Both work without installed modules.
 **Breaking change.** Start with an empty data directory. Earlier databases,
 commands, APIs, desktop clients and modules are incompatible. There is no
 migration. Never add a VERSION marker to existing data. Keep previous
-installations separate, including images shared with tbox. Use storage format 2 and Tariboyfile schema 4. Docker Engine is unnecessary.
+installations separate, including images shared with tbox. Use storage format 2
+and Tariboyfile schema 4 or 5. Docker Engine is unnecessary.
 
 ## Start a private daemon
 
@@ -35,6 +36,12 @@ The empty list means the daemon is ready. Open the [interactive workspace](docs/
 an agent. Finish with `tariboy daemon stop` in the same shell. The CLI
 never starts a daemon implicitly. Stop active agents separately if you
 want their work to end.
+
+New Codex, Claude Code and OpenCode agents start a fresh session per iteration.
+Use `--session-policy persistent` to resume or `--execution-mode exec` for
+a one-shot command. See [execution modes](docs/docs/architecture/iteration-loop.mdx#execution-modes).
+To include local tools in a role, try the [schema 5 MCP example](docs/docs/images/index.mdx#local-mcp-servers).
+Review the whole image before assignment. Its servers run with your OS permissions.
 
 ## Distribution
 

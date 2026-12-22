@@ -11,7 +11,7 @@ Tariboy agent image from a source directory and starts an ordinary interactive
 session of Claude Code, Codex or OpenCode with the image's prompt and skills.
 There is no daemon, mail, task loop, AI proxy, tmux or budget. It shares imagekit and build diagnostics with the runtime. Skill lock warnings omit private skill names.
 
-Image sources are local directories or Stores, and a v4 Tariboyfile may pull
+Image sources are local directories or Stores, and a v4 or v5 Tariboyfile may pull
 skills and prompts from `git` and `url` sources. `tbox image new` assembles a
 source from the skills and prompts of your Stores, and `tbox run` without
 arguments lets you pick the image and the harness from lists.
@@ -256,7 +256,9 @@ of its stderr, with credentials masked; no other `git` output is shown.
 tbox build --path ./my-image
 ```
 
-The source is a directory with a `Tariboyfile.yaml` of `schema_version` 4.
+The source is a directory with a `Tariboyfile.yaml` of `schema_version` 4 or 5.
+You can build, export and import images with [MCP servers](../images/index.mdx#local-mcp-servers).
+`tbox run` rejects these images before starting the harness. Use a Tariboy agent to run them.
 `tbox build` without arguments builds the current directory. `tbox build
 STORE/IMAGE` uses `images/<image>` of the Store; `--path` and a selector
 exclude each other. A Store image is confined to its Store: a `from`
@@ -278,7 +280,7 @@ both. Store builds and refreshes wait for each other.
 
 ### Remote entries and `tbox-lock.json`
 
-In a v4 Tariboyfile a skill is exactly one of `dir`, `git` or `url`, and a
+In a v4 or v5 Tariboyfile a skill is exactly one of `dir`, `git` or `url`, and a
 prompt one of `file`, `git`, `url` or `runtime`:
 
 ```yaml

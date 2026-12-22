@@ -1,0 +1,7 @@
+schema_version: 5
+from: ../basic
+mcp:
+  - name: example
+    dir: ./mcp/example
+    command: ./server
+    args: ["--prefix", "tariboy"]
