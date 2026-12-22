@@ -241,6 +241,9 @@ func watchOutput(ctx context.Context, p *rpckit.Peer, it core.Iteration, send fu
 				a.text += "Earlier output omitted\n"
 			}
 			a.events.add(out.Events)
+			if it.ExecutionMode == "tmux" {
+				out.Text = strings.TrimRight(out.Text, "\n")
+			}
 			a.text += out.Text
 			send(a)
 		}

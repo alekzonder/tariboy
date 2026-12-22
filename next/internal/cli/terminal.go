@@ -14,6 +14,7 @@ import (
 
 	"github.com/alekzonder/tariboy/next/internal/cli/remote"
 	"github.com/alekzonder/tariboy/next/internal/config"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/coder/websocket"
 	"golang.org/x/term"
 )
@@ -64,6 +65,13 @@ func attach(parent context.Context, c config.Config, id string, in io.Reader, ou
 		}
 		defer term.Restore(fd, old)
 		go resize(ctx, ws, fd)
+	}
+	if f, ok := out.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
+		// Ctrl+] cuts the stream before tmux can restore its scroll region and input modes.
+		defer io.WriteString(out, ansi.ResetModeMouseNormal+ansi.ResetModeMouseButtonEvent+
+			ansi.ResetModeMouseAnyEvent+ansi.ResetModeMouseExtSgr+ansi.ResetModeFocusEvent+
+			ansi.ResetModeBracketedPaste+ansi.ResetModeCursorKeys+ansi.KeypadNumericMode+
+			ansi.ResetStyle+ansi.ShowCursor+ansi.SetTopBottomMargins(0, 0)+ansi.ResetModeAltScreenSaveCursor)
 	}
 	go forwardInput(ctx, stop, ws, in)
 	for {

@@ -24,6 +24,16 @@ type fieldOptions struct {
 	params        map[string]string
 }
 
+func (f *commandForm) mode() string {
+	if strings.HasPrefix(f.key, "thread ") {
+		return "session"
+	}
+	if f.key == "agent create" && f.values["execution_mode"] == "" {
+		return harnesskit.DefaultExecutionMode(f.values["harness"])
+	}
+	return cmp.Or(f.values["execution_mode"], "exec")
+}
+
 func (f *commandForm) fieldOptions(field ck.Field) fieldOptions {
 	o := fieldOptions{values: field.Enum, help: field.Help}
 	if field.Type == "bool" {
@@ -32,21 +42,17 @@ func (f *commandForm) fieldOptions(field ck.Field) fieldOptions {
 	if field.Repeatable {
 		o.help += " · JSON array"
 	}
-	switch f.key {
-	case "agent create", "agent update", "thread create", "thread update":
-	default:
+	if f.key == "iteration send-keys" && field.Key == "items" {
+		o.help = "Type text or JSON · F7 append key"
+	}
+	if f.key == "agent assign" && field.Key == "ref" {
+		o.command = "image list"
+	}
+	if !f.grouped() {
 		return o
 	}
 	name := f.values["harness"]
-	thread := strings.HasPrefix(f.key, "thread ")
-	mode := cmp.Or(f.values["execution_mode"], "exec")
-	if thread {
-		mode = "session"
-	} else if f.values["interactive"] == "true" && f.values["execution_mode"] == "" {
-		mode = "tmux"
-	} else if f.key == "agent create" && f.values["execution_mode"] == "" && field.Key != "harness" {
-		mode = harnesskit.DefaultExecutionMode(name)
-	}
+	mode := f.mode()
 	switch field.Key {
 	case "image":
 		o.command = "image list"
@@ -62,7 +68,7 @@ func (f *commandForm) fieldOptions(field ck.Field) fieldOptions {
 			o.help = "Choose an image first · JSON array"
 		}
 	case "harness":
-		if mode == "session" {
+		if mode == "session" && (f.key != "agent create" || f.values["execution_mode"] != "") {
 			o.values = []string{"claude", "codex", "opencode"}
 		}
 	case "execution_mode":
@@ -115,6 +121,9 @@ func (o fieldOptions) hint() string {
 
 func (m *workspace) pickSetting(p *page) tea.Cmd {
 	o := p.form.options
+	if p.form.key == "iteration send-keys" && p.form.def.Fields[p.cursor].Key == "items" {
+		return m.keyPicker(p.form)
+	}
 	if o.command == "" {
 		if len(o.values) > 0 {
 			return m.settingMenu(p, nil)
@@ -162,10 +171,14 @@ func (m *workspace) settingMenu(p *page, data []byte) tea.Cmd {
 		if err := json.Unmarshal(data, &images); err != nil {
 			return m.showText(title, err.Error())
 		}
+		f.imageLabels = details
 		for _, img := range images {
 			ref := img.Name + "@sha256:" + img.Digest
 			values = append(values, ref)
-			details[ref] = img.Name + "  " + strings.Join(img.Tags, ", ")
+			details[ref] = img.Name
+			if len(img.Tags) > 0 {
+				details[ref] += ":" + strings.Join(img.Tags, ", ")
+			}
 		}
 	case "image inspect":
 		var img core.Image
@@ -185,13 +198,15 @@ func (m *workspace) settingMenu(p *page, data []byte) tea.Cmd {
 	var items []choice
 	for _, v := range values {
 		label, detail := cmp.Or(v, "Native default"), details[v]
-		if field.Key == "image" {
+		if f.options.command == "image list" {
 			label, detail = detail, v
 		}
 		if field.Key == "capabilities" {
 			detail = "Add grant"
+			label = "[ ] " + v
 			if slices.Contains(grants, v) {
 				detail = "Remove grant"
+				label = "[x] " + v
 			}
 		}
 		items = append(items, choice{label, detail, func() tea.Cmd {
@@ -214,4 +229,29 @@ func (m *workspace) settingMenu(p *page, data []byte) tea.Cmd {
 		m.top().cursor = i
 	}
 	return cmd
+}
+
+func (m *workspace) keyPicker(f *commandForm) tea.Cmd {
+	var items []json.RawMessage
+	value := f.input.Value()
+	if strings.HasPrefix(strings.TrimSpace(value), "[") {
+		if json.Unmarshal([]byte(value), &items) != nil {
+			m.notice = "Expected a valid list of keys"
+			return nil
+		}
+	} else if value != "" {
+		text, _ := json.Marshal(map[string]string{"text": value})
+		items = append(items, text)
+	}
+	var keys []choice
+	for _, key := range strings.Fields("Enter Escape Tab BTab Space BSpace Up Down Left Right Home End Insert Delete PageUp PageDown F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12 C-c C-d") {
+		keys = append(keys, choice{key, "Append to input", func() tea.Cmd {
+			entry, _ := json.Marshal(map[string]string{"key": key})
+			data, _ := json.Marshal(append(items, entry))
+			f.input.SetValue(string(data))
+			m.pages = m.pages[:len(m.pages)-1]
+			return f.input.Focus()
+		}})
+	}
+	return m.menu("Append terminal key", keys)
 }

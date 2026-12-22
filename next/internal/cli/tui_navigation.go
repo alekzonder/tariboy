@@ -75,7 +75,7 @@ func (m *workspace) leave(pages []*page, proceed apply) tea.Cmd {
 }
 
 func (m *workspace) searchPage(p *page, items []choice) tea.Cmd {
-	s := &page{title: p.title, all: items, items: items}
+	s := &page{actions: p.actions, title: p.title, all: items, items: items}
 	m.pages = append(m.pages, s)
 	return nil
 }
@@ -86,7 +86,7 @@ func (p *page) filterItems(text string) {
 	p.items = nil
 	query := strings.ToLower(strings.ReplaceAll(text, "_", "-"))
 	for _, it := range p.all {
-		if strings.Contains(strings.ToLower(strings.ReplaceAll(it.label, "_", "-")), query) {
+		if strings.Contains(strings.ToLower(strings.ReplaceAll(it.label, "_", "-")), query) || p.actions && strings.Contains(strings.ToLower(actionLabels[it.label]), query) {
 			p.items = append(p.items, it)
 		}
 	}
@@ -123,7 +123,7 @@ func (m *workspace) menuKey(p *page, k tea.KeyPressMsg) tea.Cmd {
 		for i, it := range p.items {
 			choices[i] = choice{it.label, it.detail, func() tea.Cmd { return m.choose(p, i) }}
 		}
-		return m.searchPage(p, choices)
+		return m.searchPage(p, append(choices, p.extra...))
 	}
 	if n == 0 {
 		return nil

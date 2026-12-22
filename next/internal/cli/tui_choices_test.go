@@ -130,3 +130,109 @@ func TestTUIOpenCodeMode(t *testing.T) {
 		t.Fatal("guessed ACP permission IDs")
 	}
 }
+
+func TestTUIDestructiveForms(t *testing.T) {
+	for key, field := range map[string]string{"agent remove": "name", "thread remove": "id", "agent session reset": "name"} {
+		t.Run(key, func(t *testing.T) {
+			m := navModel(t)
+			m.form(key, map[string]string{field: "atlas"})
+			if !m.top().confirm || m.top().cursor != 0 || !strings.Contains(m.View().Content, "atlas") {
+				t.Fatal("missing confirmation for atlas")
+			}
+			pressKey(m, 's', tea.ModCtrl)
+			pressKey(m, tea.KeyEnter)
+			if m.busy || m.top() != nil {
+				t.Fatal("did not cancel")
+			}
+			m.form(key, nil)
+			typeKeys(m, "atlas")
+			pressKey(m, 's', tea.ModCtrl)
+			if m.busy || m.top().confirm {
+				t.Fatal("save shortcut enabled")
+			}
+			pressKey(m, tea.KeyEnter)
+			pressKey(m, tea.KeyEnd)
+			pressKey(m, tea.KeyEnter)
+			if !m.top().confirm {
+				t.Fatal("missing confirmation")
+			}
+			pressKey(m, tea.KeyDown)
+			if pressKey(m, tea.KeyEnter) == nil || !m.busy {
+				t.Fatal("did not dispatch")
+			}
+		})
+	}
+}
+
+func TestTUIContextForm(t *testing.T) {
+	m := navModel(t)
+	m.form("agent update", map[string]string{"name": "atlas", "interactive": "true"})
+	p := m.top()
+	for _, field := range p.form.def.Fields {
+		if field.Key == "name" || field.Key == "interactive" {
+			t.Fatal(field.Key)
+		}
+	}
+	if !strings.Contains(p.title, "atlas") {
+		t.Fatal(p.title)
+	}
+	selectSetting(t, m, "prompt")
+	typeKeys(m, "review")
+	if !strings.Contains(m.View().Content, "1 changed") {
+		t.Fatal(m.View().Content)
+	}
+}
+
+func TestTUILoadedSettings(t *testing.T) {
+	m := navModel(t)
+	m.form("thread update", map[string]string{"id": "abc", "run_id": "run", "session_id": "session"})
+	p := m.top()
+	selectSetting(t, m, "harness_options")
+	p.form.input.SetValue("{")
+	if !strings.Contains(m.View().Content, "JSON") || m.submit(p) != nil || m.busy {
+		t.Fatal("invalid options accepted")
+	}
+	p.form.input.SetValue("{}")
+	m.submit(p)
+	if !m.top().confirm || !strings.Contains(m.View().Content, "Unload and apply") {
+		t.Fatal(m.View().Content)
+	}
+	pressKey(m, tea.KeyEscape)
+	if m.top() != p || p.form.input.Value() != "{}" {
+		t.Fatal("lost edits")
+	}
+	p.form.input.SetValue("")
+	selectSetting(t, m, "title")
+	typeKeys(m, "Title")
+	if m.submit(p) == nil || !m.busy {
+		t.Fatal("rename required unload")
+	}
+}
+
+func TestTUICompactSettings(t *testing.T) {
+	m := navModel(t)
+	m.resize(63, 18)
+	m.form("agent create", map[string]string{"harness": "codex"})
+	p := m.top()
+	selectSetting(t, m, "execution_mode")
+	if view := m.View().Content; !strings.Contains(view, "session (default)") || !strings.Contains(view, "8/13") {
+		t.Fatal(view)
+	}
+	selectSetting(t, m, "interval_seconds")
+	typeKeys(m, "-1")
+	for _, line := range strings.Split(m.View().Content, "\n") {
+		if strings.Contains(line, "interval-seconds") && !strings.Contains(line, "-1") {
+			t.Fatal("short edit moved away from its label")
+		}
+	}
+	if !strings.Contains(m.View().Content, "whole seconds") {
+		t.Fatal(m.View().Content)
+	}
+	pressKey(m, tea.KeyEscape)
+	selectSetting(t, m, "image")
+	m.settingMenu(p, []byte(`[{"name":"sample","tags":["latest"],"digest":"0123456789abcdef"}]`))
+	pressKey(m, tea.KeyEnter)
+	if p.form.input.Value() != "sample@sha256:0123456789abcdef" || !strings.Contains(m.View().Content, "sample:latest") {
+		t.Fatal(m.View().Content)
+	}
+}

@@ -49,17 +49,20 @@ type choice struct {
 	run           func() tea.Cmd
 }
 type page struct {
-	title      string
-	items, all []choice
-	query      string
-	side       bool
-	cursor     int
-	text       *viewport.Model
-	form       *commandForm
-	locked     bool
-	confirm    bool
+	actions           bool
+	title             string
+	items, all, extra []choice
+	query             string
+	side              bool
+	cursor            int
+	text              *viewport.Model
+	form              *commandForm
+	locked            bool
+	confirm           bool
 }
 type workspace struct {
+	collapsed              bool
+	toolFocus              int
 	sideHits               map[int]int
 	toolHits               map[int]int
 	toggled                map[int]bool
@@ -216,16 +219,18 @@ func (m *workspace) focus(side bool) tea.Cmd {
 func (m *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 	key := k.String()
 	if p := m.top(); p != nil && p.locked {
-		m.notice = "Waiting for one-time credentials…"
+		m.notice = "Waiting for command to finish…"
 		return nil
 	}
 	if p := m.top(); p != nil && p.confirm {
-		switch key {
-		case "esc":
-			return m.choose(p, 0)
-		case "up", "down", "enter", "home", "end":
-			return m.menuKey(p, k)
-		}
+		return m.confirmKey(p, k)
+	}
+	if !m.busy && !strings.HasPrefix(m.notice, "Sessions disconnected") {
+		m.notice = ""
+	}
+	if key == "ctrl+g" {
+		m.collapsed = !m.collapsed
+		m.resize(m.width, m.height)
 		return nil
 	}
 	if key == "ctrl+c" {
@@ -246,6 +251,11 @@ func (m *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 		return m.pageKey(p, k)
 	}
 	if key == "esc" {
+		if m.toolFocus > 0 {
+			m.toolFocus = 0
+			m.renderFeed()
+			return nil
+		}
 		m.notice = ""
 		if m.side || m.top() != nil {
 			m.search = false
@@ -268,6 +278,19 @@ func (m *workspace) workspaceKey(k tea.KeyPressMsg) tea.Cmd {
 			m.unread = 0
 		}
 		return nil
+	}
+	if !m.onSide() {
+		if key == "alt+up" || key == "alt+down" {
+			return m.pickTool(key == "alt+up")
+		}
+		if m.toolFocus > 0 {
+			if key == "enter" {
+				m.toggleTool(m.toolFocus - 1)
+				return nil
+			}
+			m.toolFocus = 0
+			m.renderFeed()
+		}
 	}
 	switch key {
 	case "ctrl+k":
@@ -313,7 +336,12 @@ func (m *workspace) workspaceKey(k tea.KeyPressMsg) tea.Cmd {
 
 func (m *workspace) searchKey(k tea.KeyPressMsg) tea.Cmd {
 	switch k.String() {
-	case "enter", "down":
+	case "enter":
+		m.search = false
+		if len(m.filtered()) > 0 {
+			return m.sideKey(k)
+		}
+	case "down":
 		m.search = false
 	case "backspace":
 		m.filter = deleteRune(m.filter)
@@ -327,6 +355,17 @@ func (m *workspace) searchKey(k tea.KeyPressMsg) tea.Cmd {
 func (m *workspace) sideKey(k tea.KeyPressMsg) tea.Cmd {
 	rows := m.filtered()
 	switch k.String() {
+	case "left", "right":
+		group := "agent"
+		if k.String() == "left" {
+			group = "thread"
+		}
+		for i, s := range rows {
+			if s.kind == group {
+				m.cursor = i
+				break
+			}
+		}
 	case "/":
 		m.search = true
 	case "up":
@@ -351,6 +390,12 @@ func (m *workspace) pageKey(p *page, k tea.KeyPressMsg) tea.Cmd {
 		return m.formKey(p, k)
 	}
 	if p.text != nil {
+		if len(p.items) > 0 {
+			if !scrollHistory(p.text, k.String()) && k.String() != "/" {
+				return m.menuKey(p, k)
+			}
+			return nil
+		}
 		if !scrollHistory(p.text, k.String()) {
 			*p.text, _ = p.text.Update(k)
 		}
@@ -426,8 +471,7 @@ func (m *workspace) click(x, y int) tea.Cmd {
 	}
 	if y >= 3 && y < 3+m.feed.Height() {
 		if i, ok := m.toolHits[m.feed.YOffset()+y-3]; ok {
-			m.toggled[i] = !m.toggled[i]
-			m.renderFeed()
+			m.toggleTool(i)
 		}
 		return nil
 	}
@@ -435,6 +479,12 @@ func (m *workspace) click(x, y int) tea.Cmd {
 }
 
 func (m *workspace) pageClick(p *page, y int) tea.Cmd {
+	if p.text != nil && len(p.items) > 0 {
+		if i := y - 4 - p.text.Height(); i >= 0 && i < len(p.items) {
+			return m.choose(p, i)
+		}
+		return nil
+	}
 	if y < 3 || y >= m.height-3 || p.text != nil {
 		return nil
 	}
@@ -449,10 +499,24 @@ func (m *workspace) pageClick(p *page, y int) tea.Cmd {
 		}
 		return nil
 	}
-	count := max(1, (m.height-6)/2)
-	i := max(0, p.cursor-count+1) + (y-3)/2
-	if (y-3)/2 < count && i < len(p.items) {
+	count, step := m.menuLayout(p)
+	i := max(0, p.cursor-count+1) + (y-3)/step
+	if (y-3)/step < count && i < len(p.items) {
 		return m.choose(p, i)
+	}
+	return nil
+}
+
+func (m *workspace) confirmKey(p *page, k tea.KeyPressMsg) tea.Cmd {
+	key := k.String()
+	if p.text != nil && scrollHistory(p.text, key) {
+		return nil
+	}
+	switch key {
+	case "esc":
+		return m.choose(p, 0)
+	case "up", "down", "enter", "home", "end":
+		return m.menuKey(p, k)
 	}
 	return nil
 }

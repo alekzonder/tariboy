@@ -3,7 +3,6 @@ package cli
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"io"
 	"path/filepath"
 	"slices"
@@ -55,7 +54,11 @@ func (m *workspace) replaceRows(rows []sessionRow) {
 	old := m.filtered()
 	m.sessions = rows
 	next := m.filtered()
-	if m.cursor < len(old) {
+	if !m.onSide() && m.selected.id != "" {
+		if i := slices.IndexFunc(next, func(r sessionRow) bool { return r.target == m.selected }); i >= 0 {
+			m.cursor = i
+		}
+	} else if m.cursor < len(old) {
 		if i := slices.IndexFunc(next, func(r sessionRow) bool { return r.target == old[m.cursor].target }); i >= 0 {
 			m.cursor = i
 		}
@@ -86,7 +89,7 @@ type agentView struct {
 }
 
 func iterationHeader(it core.Iteration) string {
-	return fmt.Sprintf("Iteration %s   %s   %s   %s\n", it.ID, it.Trigger, it.Status, it.Reason)
+	return strings.TrimSpace(it.Trigger+" · "+it.Status+" "+it.Reason) + "\n"
 }
 
 func readAgent(ctx context.Context, cl *rpckit.Peer, it core.Iteration) agentView {
@@ -121,6 +124,12 @@ func (m *workspace) open(t target) tea.Cmd {
 		m.conversations[m.selected.id] = conversation{events: m.events, history: m.history, cursor: m.cursorRPC, offset: m.feed.YOffset(), unread: m.unread, reading: !m.feed.AtBottom()}
 	}
 	m.selected = t
+	for i, s := range m.filtered() {
+		if s.target == t {
+			m.cursor = i
+			break
+		}
+	}
 	for i, s := range m.sessions {
 		if s.target == t && s.status == "Done" {
 			m.sessions[i].status = "Idle"
@@ -134,6 +143,7 @@ func (m *workspace) open(t target) tea.Cmd {
 	m.journal, m.notice = "", ""
 	m.iteration = core.Iteration{}
 	m.feed.SetContent("")
+	m.toolFocus = 0
 	m.expanded = false
 	clear(m.toggled)
 	clear(m.toolHits)

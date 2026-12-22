@@ -15,14 +15,18 @@ import (
 
 const tuiHelp = `Sessions
   ↑ ↓  select     Enter  open     /  search     Tab  switch focus
+  Ctrl+G  single pane    ← / →  jump to threads / agents in the list
   F3   new thread      F4  new agent      F6  edit settings
   Working  active run     Approve  F2 needed     Done  finished in background
   F2   actions, approvals, history and iteration controls
+  /    search all commands from Ctrl+K or include More actions in F2
+  Delete and reset require an explicit choice. Ctrl+] detaches a terminal.
   Ctrl+K   mail, images, modules, operations, access and settings
 
 Conversation
   ←  session list when the message is empty
   Enter  send     Ctrl+J  new line     Ctrl+T  tool details
+  Alt+↑ ↓  select tool    Enter  toggle    Esc  write
   PgUp / PgDn  page    Shift+↑ ↓  line    Ctrl+Home / End  top / follow
   Sending to an idle agent starts one iteration.
   Session input steers a turn when supported. Tmux adds Enter.
@@ -48,6 +52,9 @@ var (
 
 func safeText(s string) string {
 	return strings.Map(func(r rune) rune {
+		if r == 0x1b {
+			return '␛'
+		}
 		if r != '\n' && !unicode.IsPrint(r) {
 			return ' '
 		}
@@ -58,7 +65,7 @@ func short(s string, w int) string {
 	return ansi.Truncate(strings.ReplaceAll(safeText(s), "\n", " "), max(1, w), "…")
 }
 func (m *workspace) sideWidth() int {
-	if m.width < 64 {
+	if m.width < 64 || m.collapsed {
 		if m.onSide() {
 			return m.width
 		}
@@ -67,7 +74,7 @@ func (m *workspace) sideWidth() int {
 	return min(34, max(21, m.width/4))
 }
 func (m *workspace) bodyWidth() int {
-	if m.width < 64 {
+	if m.width < 64 || m.collapsed {
 		return max(8, m.width-4)
 	}
 	return m.width - m.sideWidth() - 4
@@ -84,7 +91,7 @@ func (m *workspace) resize(w, h int) {
 	for _, p := range m.pages {
 		if p.text != nil {
 			p.text.SetWidth(width)
-			p.text.SetHeight(max(1, h-7))
+			p.text.SetHeight(m.reviewHeight(p))
 		}
 		if p.form != nil {
 			p.form.input.SetWidth(width)
@@ -107,9 +114,9 @@ func (m *workspace) View() tea.View {
 		}
 		panes = append(panes, lipgloss.NewStyle().Width(m.width-left).Padding(1, 2, 0).Height(m.height-2).MaxHeight(m.height-2).Render(body))
 	}
-	hints := "Ctrl K Workspace    F2 Actions    Tab Focus    PgUp/Dn Scroll    Ctrl T Tools    F1 Help"
+	hints := "Enter Send  ^J Newline  F2 Actions  F6 Settings  ^T Tools  Tab Pane  F1 Help"
 	if m.onSide() {
-		hints = "Enter Open   / Search   Tab Pane   F3 Thread   F4 Agent   Ctrl K Workspace   F1 Help"
+		hints = "Enter Open  / Search  ←→ Group  Tab Pane  F3 Thread  F4 Agent  ^K Menu  F1 Help"
 	}
 	if p := m.top(); p != nil && !p.side {
 		hints = "↑ ↓ Select    / Search    Enter Open    Tab Pane    Esc Back"
@@ -117,19 +124,28 @@ func (m *workspace) View() tea.View {
 			hints = "↑ ↓ Select    Enter Choose    Tab Pane    Esc Cancel search"
 		}
 		if p.form != nil {
-			hints = "↑ ↓ Field   / Search   Enter Select   Ctrl S Submit   Tab Pane   Esc Back"
+			hints = "↑↓ Field  / Search  ^S Submit  Esc Back  Enter Select  Tab Pane"
 		}
 		if p.form != nil && p.form.editing {
 			hints = "Enter Apply   Ctrl J Newline   Esc Undo edit   Ctrl S Submit   Tab Pane"
 		}
+		if p.form != nil && p.form.destructive() {
+			hints = "End Select action   Enter Review   Esc Back"
+		}
 		if p.text != nil {
 			hints = "↑ ↓ Scroll    PgUp PgDn Page    Tab Pane    Esc Back"
 		}
+		if p.text != nil && len(p.items) > 0 {
+			hints = "↑↓ Select   Enter Choose   PgUp/Dn Scroll   Esc Back"
+		}
 		if p.confirm {
-			hints = "↑ ↓ Select    Enter Choose    Esc Keep editing"
+			hints = "↑ ↓ Select    Enter Choose    Esc Back"
 		}
 	}
 	foot := muted.Render(short(hints, m.width-2))
+	if m.toolFocus > 0 && m.top() == nil && !m.onSide() {
+		foot = mint.Render(short("Alt+↑↓ Tool   Enter Toggle   Esc Write", m.width-2))
+	}
 	if m.notice != "" {
 		foot = amber.Render(short(m.notice, m.width-2))
 	}
@@ -218,12 +234,12 @@ func (m *workspace) conversation() string {
 	case core.Thread:
 		if current.Status == "permission" {
 			status = "Approval needed · F2"
-		} else if status != "Unknown" && status != "Sending" {
-			status += " · " + strings.TrimSpace(current.Status+" "+current.Reason)
+		} else if current.Status == "unloaded" {
+			status += " · Unloaded"
 		}
 	}
 	w := m.bodyWidth()
-	header := mint.Render(short(s.title, w/2)) + "  " + muted.Render(short(status, w/2-2))
+	header := mint.Render(middle(strings.ReplaceAll(safeText(s.title), "\n", " "), w/2)) + "  " + muted.Render(short(status, w/2-2))
 	return header + "\n\n" + m.feed.View() + "\n" + mint.Render(short(m.readingLine(), w)) + "\n" + m.input.View() + "\n" + muted.Render(short(cmp.Or(m.historyInfo, s.meta), w))
 }
 
@@ -240,17 +256,35 @@ func (m *workspace) renderFeed() {
 		b.WriteString(wrapped)
 		line += strings.Count(wrapped, "\n")
 	}
-	appendText(safeText(m.journal))
+	appendText(safeText(ansi.Strip(m.journal)))
 	i := 0
 	m.liveLines = m.liveLines[:0]
 	for part, events := range []timeline{m.history, m.events} {
+		failed := 0
 		for _, e := range events {
 			if part == 1 {
 				m.liveLines = append(m.liveLines, line)
 			}
 			start := line
 			expanded := m.expanded != m.toggled[i]
-			appendText(eventLine(e, expanded, m.feed.Width()))
+			if e.Kind == "started" || e.Kind == "user" {
+				failed = 0
+			}
+			if (e.Kind == "tool" || e.Kind == "result") && toolFailed(e) {
+				failed++
+			}
+			if e.Kind == "done" && failed > 0 {
+				e.Text += fmt.Sprintf(" · %d failed tool", failed)
+				if failed > 1 {
+					e.Text += "s"
+				}
+				failed = 0
+			}
+			rendered := eventLine(e, expanded, m.feed.Width())
+			if m.toolFocus == i+1 && (e.Kind == "tool" || e.Kind == "result") {
+				rendered = mint.Render("❯ ") + strings.TrimPrefix(rendered, "  ")
+			}
+			appendText(rendered)
 			if e.Kind == "tool" || e.Kind == "result" {
 				m.toolHits[start] = i
 				if !expanded && line > start+1 {
@@ -273,66 +307,52 @@ func commandPreview(command, status string, width int) string {
 	// Both lines start after the disclosure arrow and the status icon.
 	room := max(1, width-7)
 	last := max(1, room-2-ansi.StringWidth(status))
+	if parts := shellWrapper.FindStringSubmatch(command); parts != nil {
+		command = cmp.Or(parts[1], parts[2])
+	}
 	text := "$ " + strings.ReplaceAll(safeText(command), "\n", " ↵ ")
 	if ansi.StringWidth(text) <= last {
 		return text
 	}
 	first := ansi.Truncate(text, room, "")
-	if i := strings.LastIndexByte(first, ' '); i > len(first)/2 && ansi.StringWidth(text[i+1:]) <= last {
-		return text[:i] + "\n       " + text[i+1:]
+	if len(first) == len(text) || text[len(first)] != ' ' {
+		if i := strings.LastIndexByte(first, ' '); i > 1 {
+			first = first[:i]
+		}
 	}
-	return first + "\n       " + short(text[len(first):], last)
+	rest := strings.TrimLeft(text[len(first):], " ")
+	return first + "\n       " + short(rest, last)
 }
 
 func eventLine(e harnesskit.Event, expanded bool, width int) string {
 	text, status := safeText(e.Text), safeText(e.Status)
 	switch e.Kind {
 	case "delta", "message":
-		return "\n" + violet.Render("Assistant") + "\n" + text + "\n"
+		return "\n" + violet.Render("Assistant") + "\n" + chatMarkdown(text) + "\n"
 	case "user":
 		return "\n" + mint.Render("You") + "\n" + text + "\n"
+	case "notice":
+		return muted.Render(text) + "\n"
+	case "started":
+		return ""
+	case "done":
+		return muted.Render(strings.TrimSpace("Turn "+cmp.Or(status, "finished")+" "+text)) + "\n"
 	case "permission":
-		return amber.Render("! Permission · "+text+"   "+safeText(strings.Join(e.Choices, " / "))) + "\n"
+		return amber.Render("Permission requested · "+text) + "\n"
 	case "tool", "result":
-		icon := mint.Render("✓")
-		if status == "failed" || status == "declined" {
-			icon = amber.Render("×")
-		} else if e.Kind == "tool" && status != "completed" {
-			icon = violet.Render("·")
-		}
-		status = cmp.Or(status, e.Kind)
-		if e.ExitCode != nil {
-			status += fmt.Sprintf(" · exit %d", *e.ExitCode)
-		}
-		label := cmp.Or(text, "Tool")
-		if !expanded && e.Command != "" {
-			return "  ▸ " + icon + "  " + commandPreview(e.Command, status, width) + "  " + status + "\n"
-		}
-		if expanded {
-			detail := cmp.Or(e.Call, e.Detail, "No command or target available")
-			if e.Command != "" {
-				detail = "$ " + e.Command
-			}
-			status += "\n      " + safeText(detail)
-		} else if e.Detail != "" {
-			label = short(e.Detail, width-9-ansi.StringWidth(status))
-		}
-		line := fmt.Sprintf("%s  %-22s  %s\n", icon, label, status)
-		if expanded {
-			if e.ItemID != "" {
-				line += muted.Render("      Item  "+safeText(e.ItemID)) + "\n"
-			}
-			if e.RequestID != "" {
-				line += muted.Render("      Turn  "+safeText(e.RequestID)) + "\n"
-			}
-			return "  ▾ " + line
-		}
-		return "  ▸ " + line
+		return toolLine(e, expanded, width)
 	case "error":
 		return amber.Render(status+" "+text) + "\n"
 	default:
 		return muted.Render(strings.TrimSpace(safeText(e.Kind)+"  "+status+"  "+text)) + "\n"
 	}
+}
+
+func (m *workspace) menuLayout(p *page) (int, int) {
+	if p.actions {
+		return max(1, m.height-8), 1
+	}
+	return max(1, (m.height-6)/2), 2
 }
 
 func (m *workspace) pageView(p *page) string {
@@ -349,26 +369,84 @@ func (m *workspace) pageView(p *page) string {
 		return head + muted.Render("No matches")
 	}
 	if p.text != nil {
+		if len(p.items) > 0 {
+			body := head + p.text.View() + "\n\n"
+			for i, item := range p.items {
+				line := short("  "+item.label, w)
+				if i == p.cursor && !p.side {
+					line = highlight.Width(w).Render(short("❯ "+item.label, w))
+				}
+				body += line + "\n"
+			}
+			return body
+		}
 		return head + p.text.View()
 	}
 	if p.form != nil {
 		return head + m.formView(p)
 	}
-	count := max(1, (m.height-6)/2)
+	count, _ := m.menuLayout(p)
 	start := max(0, p.cursor-count+1)
 	var b strings.Builder
 	b.WriteString(head)
 	for i := start; i < min(start+count, len(p.items)); i++ {
 		it := p.items[i]
-		line := short(it.label, w)
+		label := it.label
+		if p.actions {
+			label = cmp.Or(actionLabels[it.label], it.label)
+		}
+		line := short(label, w)
 		if i == p.cursor && !p.side {
-			if p.confirm {
-				line = short("❯ "+it.label, w)
-			}
+			line = short("❯ "+label, w)
 			line = highlight.Width(w).Render(line)
 		}
 		fmt.Fprintln(&b, line)
+		if !p.actions {
+			fmt.Fprintln(&b, muted.Render(short(it.detail, w)))
+		}
+	}
+	if p.actions {
+		it := p.items[p.cursor]
+		fmt.Fprintln(&b)
 		fmt.Fprintln(&b, muted.Render(short(it.detail, w)))
+		if actionLabels[it.label] != "" {
+			fmt.Fprint(&b, mint.Render(short(it.label, w)))
+		}
 	}
 	return b.String()
+}
+
+func (m *workspace) pickTool(previous bool) tea.Cmd {
+	first, last := -1, -1
+	for line, i := range m.toolHits {
+		if previous && (m.toolFocus == 0 || i+1 < m.toolFocus) && line > last {
+			last = line
+		}
+		if !previous && i+1 > m.toolFocus && (first < 0 || line < first) {
+			first = line
+		}
+	}
+	line := first
+	if previous {
+		line = last
+	}
+	if line < 0 {
+		m.notice = "No more tools"
+		return nil
+	}
+	i := m.toolHits[line]
+	if prev, ok := m.toolHits[line-1]; ok && prev == i {
+		line--
+	}
+	m.toolFocus = i + 1
+	m.renderFeed()
+	m.feed.SetYOffset(max(0, line-1))
+	return nil
+}
+
+func (m *workspace) toggleTool(i int) {
+	offset := m.feed.YOffset()
+	m.toggled[i] = !m.toggled[i]
+	m.renderFeed()
+	m.feed.SetYOffset(offset)
 }
