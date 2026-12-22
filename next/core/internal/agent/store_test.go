@@ -116,8 +116,8 @@ func legacyStore(t *testing.T) (*storage.Store, *Store) {
 func TestLegacyAgentStopAtPageLimit(t *testing.T) {
 	ctx := t.Context()
 	db, s := legacyStore(t)
-	for _, interactive := range []bool{false, true} {
-		legacy := Agent{Config: Config{Name: "bob", Image: "demo", Harness: "stub", Interactive: interactive, Prompt: "x"}, Digest: "ab", Running: true}
+	for interactive, want := range map[bool]string{true: "tmux", false: "exec"} {
+		legacy := Agent{Config: Config{Name: "bob", Image: "demo", Harness: "codex", Interactive: interactive, Prompt: "x"}, Digest: "ab", Running: true}
 		data, err := json.Marshal(legacy)
 		if err != nil {
 			t.Fatal(err)
@@ -133,6 +133,9 @@ func TestLegacyAgentStopAtPageLimit(t *testing.T) {
 		a, err := s.Get(ctx, "bob")
 		if err != nil {
 			t.Fatal(err)
+		}
+		if a.ExecutionMode != want {
+			t.Fatal(a.ExecutionMode)
 		}
 		a.Running = false
 		if err = db.Update(ctx, func(tx *sql.Tx) error { return Save(ctx, tx, a) }); err != nil {

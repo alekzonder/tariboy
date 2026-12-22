@@ -3,13 +3,16 @@ package core_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/alekzonder/tariboy/next/core"
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/mailkit"
 )
 
@@ -384,5 +387,92 @@ func TestCodexIterationLegacyRecord(t *testing.T) {
 	var it core.Iteration
 	if err := json.Unmarshal([]byte(`{"id":"old","status":"failed","reason":"failed","harness":"codex","execution_mode":"session"}`), &it); err != nil || it.Status != "failed" || it.ErrorCode != "" || it.ErrorMessage != "" {
 		t.Fatal(it, err)
+	}
+}
+
+func TestPinnedMCPThroughShim(t *testing.T) {
+	ctx := t.Context()
+	o := iterationOptions(t, "exit 1")
+	bin, _ := filepath.Abs("internal/testdata")
+	o.Environment = append(o.Environment, "PATH="+bin+":/bin:/usr/bin")
+	r := runtimeForIteration(t, o)
+	if _, err := r.Images.Build(project(t, "role"), "basic", nil); err != nil {
+		t.Fatal(err)
+	}
+	source := t.TempDir()
+	if err := os.Mkdir(filepath.Join(source, "tools"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(source, "tools", "my server"), []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	const role = `schema_version: 5
+from: basic
+mcp:
+  - name: example
+    dir: ./tools
+    command: ./my server
+    args: ["--prefix", 'private "value"']
+`
+	if err := os.WriteFile(filepath.Join(source, "Tariboyfile.yaml"), []byte(role), 0600); err != nil {
+		t.Fatal(err)
+	}
+	img, err := r.Images.Build(source, "demo", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(source); err != nil {
+		t.Fatal(err)
+	}
+	info, err := r.Images.Inspect("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(info)
+	if err != nil || len(info.MCP) != 1 || info.MCP[0].Name != "example" || info.MCP[0].Command != "my server" ||
+		bytes.Contains(data, []byte("private")) || bytes.Contains(data, []byte(o.BaseDir)) {
+		t.Fatalf("inspect: %s %v", data, err)
+	}
+	cwd := t.TempDir()
+	capture := filepath.Join(cwd, "mcp")
+	if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "unsupported", Image: "demo", Harness: "stub"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Iterations.Start(ctx, "unsupported"); !errors.Is(err, harnesskit.ErrUnsupported) {
+		t.Fatal("expected MCP refusal before launching stub", err)
+	}
+	cfg := core.AgentConfig{Name: "bob", Image: "demo", Harness: "opencode", SessionPolicy: "persistent", CWD: cwd, TimeoutSeconds: 5, Capabilities: []string{"mail"}}
+	if _, err := r.Agents.Create(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	command := filepath.Join(o.BaseDir, "images", "snapshots", img.Digest, "mcp", "example", "my server")
+	for i, ref := range []string{"demo", "demo", "basic"} {
+		a, err := r.Agents.Assign(ctx, cfg.Name, ref)
+		if err != nil || a.ExecutionMode != "session" || !slices.Equal(a.Capabilities, []string{"mail"}) || (i > 0 && a.SessionID != "native") {
+			t.Fatal(a, err)
+		}
+		if err := os.WriteFile(capture, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		it, err := r.Iterations.Start(ctx, cfg.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		awaitIteration(t, func() bool { it, err = r.Iterations.Get(ctx, it.ID); return err == nil && it.Status != "running" })
+		if it.Status != "completed" || it.SessionID != "native" {
+			t.Fatal(it)
+		}
+		raw, err := os.ReadFile(capture)
+		var servers []harnesskit.MCPServer
+		if err != nil || json.Unmarshal(raw, &servers) != nil || servers == nil {
+			t.Fatal(string(raw), err)
+		}
+		if ref == "basic" {
+			if len(servers) != 0 {
+				t.Fatal("stale MCP server on resume")
+			}
+		} else if len(servers) != 1 || servers[0].Name != "tb_example" || servers[0].Command != command || !slices.Equal(servers[0].Args, []string{"--prefix", `private "value"`}) {
+			t.Fatal(servers)
+		}
 	}
 }

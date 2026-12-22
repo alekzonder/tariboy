@@ -57,11 +57,17 @@ func TestTUIAgentModeHints(t *testing.T) {
 	m := newWorkspace(t.Context(), options{}, config.Config{}, Builtins(nil))
 	m.form("agent create", map[string]string{"harness": "codex"})
 	selectSetting(t, m, "permission_mode")
+	if !strings.Contains(m.View().Content, "yolo") {
+		t.Fatal("missing default session permissions")
+	}
+	selectSetting(t, m, "execution_mode")
+	m.top().form.input.SetValue("exec")
+	selectSetting(t, m, "permission_mode")
 	if !strings.Contains(m.View().Content, "execution-mode") {
 		t.Fatal("missing session prerequisite")
 	}
 	selectSetting(t, m, "execution_mode")
-	m.top().form.input.SetValue("session")
+	m.top().form.input.SetValue("")
 	selectSetting(t, m, "permission_mode")
 	m.key(tea.KeyPressMsg{Code: tea.KeyF7})
 	m.key(tea.KeyPressMsg{Code: tea.KeyDown})

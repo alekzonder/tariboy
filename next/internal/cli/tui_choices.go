@@ -37,14 +37,16 @@ func (f *commandForm) fieldOptions(field ck.Field) fieldOptions {
 	default:
 		return o
 	}
+	name := f.values["harness"]
 	thread := strings.HasPrefix(f.key, "thread ")
 	mode := cmp.Or(f.values["execution_mode"], "exec")
 	if thread {
 		mode = "session"
 	} else if f.values["interactive"] == "true" && f.values["execution_mode"] == "" {
 		mode = "tmux"
+	} else if f.key == "agent create" && f.values["execution_mode"] == "" && field.Key != "harness" {
+		mode = harnesskit.DefaultExecutionMode(name)
 	}
-	name := f.values["harness"]
 	switch field.Key {
 	case "image":
 		o.command = "image list"

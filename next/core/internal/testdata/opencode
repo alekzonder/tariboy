@@ -7,6 +7,8 @@ mode=open("mode").read() if os.getenv("TARIBOY_ITERATION") and os.path.exists("m
 for line in sys.stdin:
  m=json.loads(line)
  method=m.get("method")
+ if method in ("session/new","session/load") and os.path.exists("mcp"):
+  with open("mcp","w") as log: json.dump(m["params"]["mcpServers"],log)
  if os.path.exists("history-methods"):
   with open("history-methods","a") as log: print(method,file=log)
  if method=="initialize": send(id=m["id"],result=dict(protocolVersion=1,_meta=dict(steering=dict(supported=mode=="steer")),agentInfo=dict(version="2.5.1"),agentCapabilities=dict(loadSession=not os.path.exists("volatile"))))

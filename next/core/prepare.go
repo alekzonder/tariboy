@@ -30,6 +30,11 @@ func (r *Runtime) prepare(ctx context.Context, a Agent, id, trigger, prompt stri
 	for _, d := range img.Descriptors {
 		s.Image.Skills = append(s.Image.Skills, harnesskit.SkillDescriptor{Name: d.Name, Description: d.Description, TreeSHA256: d.TreeSHA256})
 	}
+	for _, server := range img.Servers {
+		s.Image.MCP = append(s.Image.MCP, harnesskit.MCPServer{
+			Name: server.Name, Command: filepath.Join(img.SnapshotDir, server.ArchiveRoot, server.Command), Args: server.Args,
+		})
+	}
 	s.Harness, s.Model, s.Effort, s.Interactive = a.Harness, a.Model, a.Effort, a.ExecutionMode == "tmux"
 	if a.TimeoutSeconds > 0 {
 		s.Deadline = time.Now().Add(time.Duration(a.TimeoutSeconds) * time.Second)

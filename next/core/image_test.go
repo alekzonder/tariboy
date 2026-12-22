@@ -248,3 +248,54 @@ func TestSharedPinnedAgents(t *testing.T) {
 		t.Fatal("launched with corrupted skill")
 	}
 }
+
+func TestAgentExecutionDefaults(t *testing.T) {
+	ctx := t.Context()
+	o := iterationOptions(t, "exit 1")
+	r := runtimeForIteration(t, o)
+	if _, err := r.Images.Build(project(t, "role"), "demo", nil); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name, harness, mode string
+		interactive         bool
+		want                string
+	}{
+		{"default", "codex", "", false, "session"},
+		{"claude", "claude", "", false, "session"},
+		{"opencode", "opencode", "", false, "session"},
+		{"stub", "stub", "", false, "exec"},
+		{"cursor", "cursor", "", false, "exec"},
+		{"interactive", "codex", "", true, "tmux"},
+		{"exec", "codex", "exec", false, "exec"},
+		{"tmux", "codex", "tmux", false, "tmux"},
+	}
+	for _, tc := range tests {
+		cfg := core.AgentConfig{Name: tc.name, Harness: tc.harness, Image: "demo", ExecutionMode: tc.mode, Interactive: tc.interactive}
+		a, err := r.Agents.Create(ctx, cfg)
+		if err != nil || a.ExecutionMode != tc.want || a.SessionPolicy != "fresh" {
+			t.Errorf("create %s: %+v %v", tc.name, a, err)
+		}
+		cfg.Model, cfg.ExecutionMode = "other", ""
+		if a, err = r.Agents.Update(ctx, cfg); err != nil || a.ExecutionMode != tc.want {
+			t.Errorf("update %s: %+v %v", tc.name, a, err)
+		}
+	}
+	if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "unsupported", Image: "demo", Harness: "stub", ExecutionMode: "session"}); err == nil {
+		t.Fatal("accepted unsupported session")
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r = runtimeForIteration(t, o)
+	for _, tc := range tests {
+		a, err := r.Agents.Get(ctx, tc.name)
+		if err != nil || a.ExecutionMode != tc.want || a.SessionPolicy != "fresh" || a.Model != "other" {
+			t.Errorf("restart %s: %+v %v", tc.name, a, err)
+		}
+	}
+	a, err := r.Agents.Patch(ctx, core.AgentPatch{Name: "default", Interactive: new(false)})
+	if err != nil || a.ExecutionMode != "exec" {
+		t.Fatal(a, err)
+	}
+}

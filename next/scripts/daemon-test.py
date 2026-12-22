@@ -118,7 +118,7 @@ fetch
                 assert not (base / "aiproxy").exists()
                 assert not call(path, "core.module.list")
                 call(path, "core.image.build", source=str(image), name="sample")
-                call(path, "core.agent.create", name="alice", image="sample", harness="codex", timeout_seconds=45)
+                call(path, "core.agent.create", name="alice", image="sample", harness="codex", execution_mode="exec", timeout_seconds=45)
             elif phase == "first":
                 iteration = call(path, "core.iteration.start", name="alice")["id"]
                 wait((tmp / "ready").exists, daemon)
@@ -137,6 +137,10 @@ fetch
                     output = subprocess.check_output([tmp / "tariboy", "--json", *args], env=env, timeout=5)
                     return json.loads(output)
 
+                agent = cli("agent", "create", "bob", "--image", "sample", "--harness", "codex", "--interactive", "0")
+                assert agent["execution_mode"] == "session" and agent["session_policy"] == "fresh", agent
+                agent = cli("agent", "update", "bob", "--interactive", "0")
+                assert agent["execution_mode"] == "exec", agent
                 owner = ["--agent", "alice", "--iteration", iteration]
                 calls = cli("transcript", *owner)["calls"]
                 assert len(calls) == 2 and all("request" not in row for row in calls)

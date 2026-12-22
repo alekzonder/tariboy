@@ -15,19 +15,27 @@ import (
 
 type Store struct{ Dir string }
 
+type MCPInfo struct {
+	Name    string `json:"name"`
+	Command string `json:"command"`
+}
+
 type Info struct {
-	Name         string   `json:"name"`
-	Digest       string   `json:"digest"`
-	BuiltAt      string   `json:"built_at"`
-	Tags         []string `json:"tags,omitempty"`
-	Skills       []string `json:"skills,omitempty"`
-	Capabilities []string `json:"capabilities,omitempty"`
+	Name         string    `json:"name"`
+	Digest       string    `json:"digest"`
+	BuiltAt      string    `json:"built_at"`
+	Tags         []string  `json:"tags,omitempty"`
+	Skills       []string  `json:"skills,omitempty"`
+	Capabilities []string  `json:"capabilities,omitempty"`
+	MCP          []MCPInfo `json:"mcp,omitempty"`
 }
 
 type Prepared struct {
 	archive.Renderer
 	Info
+	SnapshotDir string
 	SkillsDir   string
+	Servers     []archive.MCPServer
 	Descriptors []skill.Metadata
 }
 
@@ -41,6 +49,9 @@ func describe(m archive.Manifest, tags ...string) Info {
 	}
 	for _, c := range m.Capabilities {
 		i.Capabilities = append(i.Capabilities, c.Name)
+	}
+	for _, server := range m.MCP {
+		i.MCP = append(i.MCP, MCPInfo{Name: server.Name, Command: server.Command})
 	}
 	return i
 }
@@ -128,5 +139,10 @@ func (s Store) Prepare(digest string) (Prepared, error) {
 	if err != nil {
 		return Prepared{}, err
 	}
-	return Prepared{Info: describe(img.Manifest), Descriptors: img.Manifest.Skills, Renderer: renderer, SkillsDir: filepath.Join(store.SnapshotDir(digest), "skills")}, nil
+	snapshot := store.SnapshotDir(digest)
+	return Prepared{
+		Info: describe(img.Manifest), Renderer: renderer, SnapshotDir: snapshot,
+		Descriptors: img.Manifest.Skills, SkillsDir: filepath.Join(snapshot, "skills"),
+		Servers: img.Manifest.MCP,
+	}, nil
 }
