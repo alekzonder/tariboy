@@ -229,7 +229,7 @@ func iterationCancelDuringHandshake(t *testing.T) {
 	bin := t.TempDir()
 	const script = `#!/usr/bin/env python3
 import json,sys,time,os
-if sys.argv[1:]==["debug","config"]: print(open(os.path.join(os.environ["OPENCODE_CONFIG_DIR"],"opencode.json")).read()); sys.exit()
+if sys.argv[1:]==["debug","config","--standalone"]: print(open(os.path.join(os.environ["OPENCODE_CONFIG_DIR"],"opencode.json")).read()); sys.exit()
 for line in sys.stdin:
  m=json.loads(line)
  def reply(**data): print(json.dumps(dict(id=m["id"],result=data)),flush=True)

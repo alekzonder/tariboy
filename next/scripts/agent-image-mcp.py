@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import queue
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -129,6 +130,8 @@ wire_api = "responses"
         body, reply = request(iid)
         assert marker in str(body["input"]), agent
         assert has_echo(body, codex) == echo, agent
+        assert "image-skill-fixture" in str(body), agent
+        assert ("## Image skills" in str(body)) == codex, agent
         if echo:
             # The fixture alone knows the challenge. Require the exact tool output.
             nonce = uuid4().hex
@@ -168,8 +171,16 @@ wire_api = "responses"
 
     call("daemon", "start")
     try:
+        images = home / "images"
+        for name in ("basic", "example-mcp"):
+            shutil.copytree(Path("store/images", name), images / name)
+        skill = images / "basic/skills/image-skill-fixture"
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text("---\nname: image-skill-fixture\ndescription: Check tool results.\n---\nCheck results.\n")
+        with (images / "basic/Tariboyfile.yaml").open("a") as manifest:
+            manifest.write("skills:\n  - dir: ./skills/image-skill-fixture\n")
         for image in ("example-mcp", "basic"):
-            call("image", "build", Path("store/images", image).resolve(), "-t", image)
+            call("image", "build", images / image, "-t", image)
         for harness in ("codex", "opencode"):
             print(f"Testing {harness}", flush=True)
             plain, batch, session = (harness + suffix for suffix in ("-basic", "-exec", "-session"))

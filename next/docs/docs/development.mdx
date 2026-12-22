@@ -30,7 +30,7 @@ and [operator commands](reference/commands.md).
 
 ## Native MCP test
 
-Install Codex 0.178.0 or 0.179.0 and OpenCode 2.5.1 on PATH, plus Python 3
+Install Codex 0.178.0 or 0.179.0 and OpenCode 2.6.6 on PATH, plus Python 3
 and `ps`. Run from the project root.
 
 ```sh
@@ -39,7 +39,7 @@ python3 scripts/agent-image-mcp.py
 ```
 
 The test uses temporary homes and state, a private daemon and a loopback
-Responses fixture. No model account is required. It checks real tool
+Responses fixture. No model account is required. It checks native OpenCode skills, the Codex catalog and real tool
 results in exec and session, persistent resume, reassignment, concurrent
 isolation, unchanged configuration and cleanup after completion and
 cancellation. Claude Code MCP coverage uses argument tests only.
