@@ -32,6 +32,23 @@ and start with fresh [state](architecture/state-model.mdx). Remove
 old TARIBOY_* overrides from the launch environment. Never synthesize
 a VERSION marker. No data migration is provided.
 
+## Changes in 0.913.0
+
+The [interactive workspace](binaries/operator-cli.mdx#interactive-workspace)
+shows available actions in F2 and opens session history, details and logs
+directly. Review a permission request with its thread directory and the
+matching tool when available. Removing a thread or agent and resetting a
+session require explicit confirmation.
+
+Use Ctrl+G for a single pane, Alt+Up or Alt+Down to select a tool and
+Enter to toggle its details. Assistant replies support basic Markdown.
+F6 groups settings and marks edits. A loaded thread can be unloaded
+before applying changes. Terminal previews omit control sequences and
+Ctrl+] restores the workspace after attachment.
+
+Keep your current format 2 base. Existing running TUI clients need to
+reopen the workspace to use the new interface.
+
 ## Changes in 0.912.0
 
 Package [local MCP servers](images/index.mdx#local-mcp-servers) in a schema 5
