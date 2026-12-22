@@ -173,7 +173,11 @@ func TestMCPProcess(t *testing.T) {
 				}
 				c := processFixture(t, name, mode, `printf '%s\n' "$@" >args; printf '%s' "$OPENCODE_CONFIG_CONTENT" >config`)
 				c.MCP, c.Model = imageMCP(), "custom/test"
-				c.Env = append(c.Env, "OPENCODE_CONFIG_CONTENT=stale", `OPENCODE_CONFIG_CONTENT={"theme":"custom","mcp":{"mine":{"enabled":false}}}`)
+				if name == "opencode" {
+					c.MCP[0].Command += "{env:TB_PATH}"
+					c.MCP[0].Args = append(c.MCP[0].Args, "{env:TB_EXAMPLE_TEXT}")
+				}
+				c.Env = append(c.Env, "OPENCODE_CONFIG_CONTENT=stale", `OPENCODE_CONFIG_CONTENT={"theme":"custom","mcp":{"mine":{"enabled":false,"command":["{env:USER_CONFIG}"]}}}`)
 				h := startProcess(t, c)
 				for range h.Events() {
 				}
@@ -199,6 +203,11 @@ func TestMCPProcess(t *testing.T) {
 				}
 				if err != nil || json.Unmarshal(data, &config) != nil || !strings.Contains(string(args), "--standalone") || config.Theme != "custom" || mode == "tmux" && config.Model != c.Model {
 					t.Fatal(string(args), string(data), err)
+				}
+				for _, literal := range []string{`\u007benv:TB_PATH}`, `\u007benv:TB_EXAMPLE_TEXT}`, "{env:USER_CONFIG}"} {
+					if !strings.Contains(string(data), literal) {
+						t.Errorf("missing %q in raw config %s", literal, data)
+					}
 				}
 				server := config.MCP["tb_example-1"]
 				if _, ok := config.MCP["mine"]; !ok || len(config.MCP) != 3 || server.Type != "local" || !slices.Equal(server.Command, append([]string{c.MCP[0].Command}, c.MCP[0].Args...)) {

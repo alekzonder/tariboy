@@ -111,8 +111,11 @@ func (c Config) addOpenCodeMCP(config map[string]json.RawMessage) error {
 		if _, ok := servers[s.nativeName()]; ok {
 			return ErrInvalid
 		}
+		command, _ := json.Marshal(append([]string{s.Command}, s.Args...))
+		// OpenCode expands {env:...} before parsing JSON.
+		escaped := strings.ReplaceAll(string(command), "{", `\u007b`)
 		servers[s.nativeName()], _ = json.Marshal(object{
-			"type": "local", "command": append([]string{s.Command}, s.Args...),
+			"type": "local", "command": json.RawMessage(escaped),
 		})
 	}
 	config["mcp"], _ = json.Marshal(servers)
