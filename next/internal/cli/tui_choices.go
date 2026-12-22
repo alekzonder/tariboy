@@ -186,6 +186,9 @@ func (m *workspace) settingMenu(p *page, data []byte) tea.Cmd {
 			return m.showText(title, err.Error())
 		}
 		values = img.Capabilities
+		if f.key == "agent create" {
+			grants = slices.Clone(values)
+		}
 		if v := f.input.Value(); v != "" && json.Unmarshal([]byte(v), &grants) != nil {
 			return m.showText(title, "Expected a JSON array of capabilities")
 		}

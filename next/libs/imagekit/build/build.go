@@ -25,7 +25,7 @@ const maxPromptFile = 4 << 20
 // Options configures one build.
 type Options struct {
 	Progress func(Progress)
-	// Tariboy keeps capabilities, runtime placeholders and Tariboy-only
+	// Tariboy keeps capabilities and Tariboy-only
 	// entries that standalone schema-v4 builds omit.
 	Tariboy   bool
 	NoCache   bool
@@ -406,10 +406,6 @@ func promptLayers(ctx context.Context, f *tfile.File, rs *resolution) ([]archive
 	for _, entry := range f.Prompts {
 		if err := ctx.Err(); err != nil {
 			return nil, err
-		}
-		if entry.Runtime != "" {
-			layers = append(layers, archive.PromptLayer{Runtime: entry.Runtime})
-			continue
 		}
 		abs, source, category, err := rs.promptFile(entry, f.Remap, skillDirs)
 		if err != nil {

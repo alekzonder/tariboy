@@ -32,7 +32,7 @@ func entry(n yaml.Node, key string, i int) position {
 	if item.Kind == yaml.MappingNode {
 		for k := 0; k < len(item.Content); k += 2 {
 			switch item.Content[k].Value {
-			case "file", "dir", "url", "git", "runtime":
+			case "file", "dir", "url", "git":
 				p.field += "." + item.Content[k].Value
 				p.line = item.Content[k].Line
 				return p
@@ -102,7 +102,7 @@ func unknownField(msg string, fields map[string]yaml.Node, line int, err error) 
 	case strings.HasSuffix(msg, " in type tfile.SkillEntry"):
 		return d.WithField("skills").WithHint("Use dir, git, path, ref, url or only in a skill entry.")
 	case strings.HasSuffix(msg, " in type tfile.PromptEntry"):
-		return d.WithField("prompts").WithHint("Use file, runtime, git, path, ref, url or only in a prompt entry.")
+		return d.WithField("prompts").WithHint("Use file, git, path, ref, url or only in a prompt entry.")
 	case strings.HasSuffix(msg, " in type tfile.Capability"):
 		return d.WithField("capabilities").WithHint("Use name in a capability entry.")
 	}
@@ -141,10 +141,7 @@ func schemaFailure(field string, line int, err error) *diagnostickit.Diagnostic 
 	case "skills":
 		hint = "Use a list of skills. Specify exactly one of dir, git or url per entry."
 	case "prompts":
-		hint = "Use a list of prompts. Specify exactly one of file, runtime, git or url per entry."
-	}
-	if strings.HasSuffix(field, ".runtime") {
-		hint = "Use each runtime placeholder at most once. Valid names are " + strings.Join(runtimeNames, ", ") + "."
+		hint = "Use a list of prompts. Specify exactly one of file, git or url per entry."
 	}
 	if r, ok := err.(rule); ok {
 		hint = r.Error()

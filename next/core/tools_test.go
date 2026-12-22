@@ -19,6 +19,12 @@ func TestScopedMailbox(t *testing.T) {
 	}
 	defer r.Close()
 	cfg := mailAgent(t, r, nil)
+	if a, err := r.Agents.Get(ctx, "bob"); err != nil || len(a.Capabilities) != 1 {
+		t.Fatal(a, err)
+	}
+	if _, err := r.Agents.Update(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
 	dir := r.spec("bob", "example").IterationDir
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
@@ -37,7 +43,8 @@ func TestScopedMailbox(t *testing.T) {
 	denied := func() {
 		t.Helper()
 		for method, p := range map[string]any{
-			"list":  mailkit.ListParams{},
+			"list":    mailkit.ListParams{},
+			"current": mailkit.CurrentParams{}, "ack": mailkit.ReadParams{ID: 1},
 			"read":  mailkit.ReadParams{ID: 1},
 			"reply": mailkit.ReplyParams{ID: 1, Text: "reply"},
 			"send":  mailkit.SendParams{To: []string{Operator}, Text: "test"},

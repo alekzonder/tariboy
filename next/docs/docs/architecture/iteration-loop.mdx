@@ -14,9 +14,9 @@ available and install tmux for interactive work.
 
 Manual starts work on a created agent. Enabling the agent also permits
 wake on mail and an optional interval. A launch records the iteration
-and claims up to ten queued letters in one transaction. If launch fails,
-those letters remain readable and linked. Start another iteration explicitly
-to retry. Log reads return up to the last 512 KiB. If JSON escaping would
+and assigns up to ten eligible letters in one transaction for agents with
+mail access. See [mail delivery and retry limits](../reference/mail.md).
+Log reads return up to the last 512 KiB. If JSON escaping would
 exceed the RPC response budget, the daemon returns a shorter tail.
 
 The [shim](shim.mdx) owns execution. Cancellation is a durable
@@ -79,14 +79,15 @@ tariboy iteration logs ID shim
 ```
 
 Each session iteration gets a new shim and fresh tool and proxy access.
-The default policy `fresh` starts with full instructions each time.
-`persistent` requires native resume support. It sends full instructions
-and the image skill catalog once. Later prompts include only the iteration
-ID, trigger, newly claimed mail and any instructions for this run. Each
-launch checks the pinned snapshot and points `TARIBOY_SKILLS_DIR` at its skills.
-Reset the session to replace a previous role and catalog after reassignment. Settings
-and image changes never reset context automatically. Reset before changing
-a bound harness, working directory or policy.
+The default policy `fresh` starts a new conversation each time.
+`persistent` requires native resume support. Both receive the static
+image instructions, agent prompt and explicit per-run input each time.
+The core adds no iteration header, trigger or inbox.
+
+Changing the image digest automatically clears the session binding and
+reset requirement. This preserves scheduling and previous iteration history.
+Assigning the same digest keeps the binding. Reset manually before changing
+a bound harness, working directory or policy while keeping the same digest.
 
 For session iterations, Send requires a running turn with steering support.
 It creates no mail or new turn. In tmux, Send writes literal text and one
@@ -104,6 +105,15 @@ the known ChatGPT account message for the configured model. These details
 survive restart and stay out of iteration lists and daemon events. Older
 records and unrecognized failures keep their original reason.
 
+## Image skills
+
+Each launch exposes the verified skills directory as `TARIBOY_SKILLS_DIR`.
+Claude Code receives a private plugin and OpenCode receives a private
+`skills.paths` configuration, including on resume. A failed native setup
+fails the launch. Codex and Cursor receive a bounded catalog with absolute
+paths to the packaged SKILL.md files. HarnessKit adds this catalog only
+when starting a new conversation or process. It leaves the image unchanged.
+
 ## Image MCP servers
 
 Codex, Claude Code and OpenCode support [local image servers](../images/index.mdx#local-mcp-servers)
@@ -114,9 +124,8 @@ end with the iteration, including cancellation. A daemon stop leaves a live
 shim and its servers running. Standalone threads and offline history reads
 receive no image servers.
 
-After reassignment, the next iteration drops removed servers even if
-previous tool calls are still in the conversation. Reset to clear that
-context. Cursor and stub reject an image with MCP before sending a prompt.
+After reassignment, the next iteration uses only the new image servers.
+Cursor and stub reject an image with MCP before sending a prompt.
 Once connected, the harness handles tool errors and approvals.
 
 Codex 0.178.0 and 0.179.0 support persistent resume. Use 0.178.0 for

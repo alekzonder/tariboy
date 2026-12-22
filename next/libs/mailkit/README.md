@@ -74,6 +74,10 @@ return cli.Run(ctx, client, os.Args[1:], os.Stdin, os.Stdout, os.Stderr, os.Gete
 | core.mail.reply | ReplyParams | Letter |
 | core.mail.list | ListParams | []Letter |
 | core.mail.read | ReadParams | Letter |
+| core.mail.current (agent only) | CurrentParams | []Letter |
+| core.mail.ack (agent only) | ReadParams | Letter |
+
+Agents use Peek for read and Current for the assigned batch. Neither changes read state. Reply handles requests and Ack handles notices. Claim records attempts and FinishDelivery schedules retries in the iteration transaction.
 
 List returns a prefix of up to 100 letters and 768 KiB of compact JSON in
 increasing ID order, including read and closed letters. Continue with After

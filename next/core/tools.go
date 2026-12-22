@@ -27,6 +27,18 @@ func (r *Runtime) socket(id, suffix string) string {
 func (r *Runtime) toolPath(id string) string { return r.socket(id, "tools") }
 
 func (m *Mail) register(reg *rpckit.Registry, as string) error {
+	if m.agentName != "" {
+		if err := errors.Join(
+			rpckit.Register(reg, "core.mail.current", func(ctx context.Context, p mailkit.CurrentParams) ([]mailkit.Letter, error) {
+				return m.current(ctx, as, p.After)
+			}),
+			rpckit.Register(reg, "core.mail.ack", func(ctx context.Context, p mailkit.ReadParams) (mailkit.Letter, error) {
+				return m.markRead(ctx, as, p.ID)
+			}),
+		); err != nil {
+			return err
+		}
+	}
 	return errors.Join(
 		rpckit.Register(reg, "core.mail.send", func(ctx context.Context, p mailkit.SendParams) ([]mailkit.Letter, error) {
 			letters, err := m.Send(ctx, as, p)

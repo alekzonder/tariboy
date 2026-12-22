@@ -1,3 +1,5 @@
 schema_version: 4
 capabilities:
   - name: mail
+prompts:
+  - file: ./mail.md

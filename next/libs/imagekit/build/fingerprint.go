@@ -162,10 +162,6 @@ func (j *job) fingerprint(lk *lock.File, prepared *preparedInputs) (string, erro
 	}
 	skillDirs := f.SkillDirs()
 	for i, p := range f.Prompts {
-		if p.Runtime != "" {
-			fmt.Fprintf(&text, "runtime %q\n", p.Runtime)
-			continue
-		}
 		if err := j.ctx.Err(); err != nil {
 			return "", err
 		}

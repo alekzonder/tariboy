@@ -72,9 +72,14 @@ drain batches, and call Events.Ack after processing each event. On reset
 refresh from the services before acknowledging the new boundary.
 
 Prepare and Finished hooks run while the lifecycle lock is held. Do not
-call lifecycle mutations from these callbacks. A launch claims up to ten
-queued letters. If it fails, those letters remain readable and linked to
-the iteration. Start a fresh iteration explicitly to retry the work.
+call lifecycle mutations from these callbacks. With the mail grant, launches
+assign up to ten letters for `tmail current`. Reading leaves them unhandled.
+The agent must reply to requests and acknowledge notices. Automatic
+delivery stops after five attempts per letter. See the [mail reference](../docs/docs/reference/mail.md).
+
+Creation defaults to all image capabilities. Assign and changes to the
+image reference replace grants. A change of digest clears the native
+session binding without deleting history or disabling scheduling.
 
 ## Optional modules
 
@@ -96,7 +101,7 @@ true only for an explicit purge. This removes the data directory, forgets
 the delivery position and disconnects the old mailbox. Correspondents
 retain their history. Pending requests to and from that address close.
 
-A tool requires its qualified name in both the image capabilities and the
+Creation and assignment grant image capabilities by default. A tool requires its qualified name in both the image capabilities and the
 agent's Capabilities. Agents.Update accepts changes to just these grants
 during a running iteration. Run `ttool list` in the agent environment to
 discover available tools, then `ttool sample.measure '{"text":"hello"}'`.

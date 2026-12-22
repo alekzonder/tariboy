@@ -281,7 +281,7 @@ both. Store builds and refreshes wait for each other.
 ### Remote entries and `tbox-lock.json`
 
 In a v4 or v5 Tariboyfile a skill is exactly one of `dir`, `git` or `url`, and a
-prompt one of `file`, `git`, `url` or `runtime`:
+prompt one of `file`, `git` or `url`:
 
 ```yaml
 schema_version: 4
@@ -501,10 +501,10 @@ instead of falling back to normal mode.
 
 ## What `tbox` ignores
 
-Standalone source builds omit capabilities, runtime prompts and entries
+Standalone source builds omit capabilities and entries
 marked `only: tariboy`. Mark module-dependent entries this way too.
-Prebuilt parents retain all layers. Standalone sessions ignore capabilities
-and runtime prompts. Filtering is not a security boundary.
+Prebuilt parents retain all layers. Standalone sessions ignore capabilities.
+Filtering is not a security boundary.
 
 ## Standalone export and import
 

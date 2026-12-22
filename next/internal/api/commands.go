@@ -127,12 +127,12 @@ func details(path string) (desc, suffix, related string, flags []ck.Option) {
 		interactive := "Select tmux (1) or exec (0)"
 		image := ck.Flag("image").Help("Image reference to pin")
 		harness := ck.Flag("harness").Enum("claude", "codex", "cursor", "opencode", "stub").Help("Program used to run iterations")
-		desc, suffix = "Only supplied settings change. Use --prompt '' to clear the prompt or --capability [] to revoke all grants.", " --effort low"
+		desc, suffix = "Changing the image resets grants to its capabilities. Use --prompt '' to clear the prompt or --capability [] to revoke all grants.", " --effort low"
 		if path == "agent.create" {
 			mode = "Default to session when supported, otherwise exec"
 			interactive = "Select tmux (1) or leave the mode unchanged (0)"
 			image, harness = image.Required(), harness.Required()
-			desc, suffix = "Reusing a removed name permanently clears any remaining agent data.", " --image basic --harness stub"
+			desc, suffix = "All image capabilities are granted by default. Reusing a removed name permanently clears any remaining agent data.", " --image basic --harness stub"
 		}
 		return desc, suffix, "agent.assign", []ck.Option{
 			image, harness,
@@ -191,7 +191,7 @@ var descriptions = map[string][2]string{
 	"agent.session.reset": {"Requires an idle persistent agent. The next run sends full instructions. Enable scheduling again with agent start.", "agent.start"},
 	"iteration.send":      {"Send literal text and one Enter in tmux, or steer an active session turn. No queue or new turn.", "iteration.get"},
 	"iteration.history":   {"Check scope before interpreting events. Persistent history can include the entire session.", "iteration.get"},
-	"agent.assign":        {"Resolve the reference now and pin the resulting image for future iterations.", "image.list"},
+	"agent.assign":        {"Pin the image and reset grants to all its capabilities.", "image.list"},
 	"agent.get":           {"Inspect the current configuration and pinned image.", "agent.list"},
 	"agent.start":         {"Enable the agent until it is stopped. Use iteration start for a single run.", "agent.stop"},
 	"agent.stop":          {"Disable scheduling and request cancellation of the current run.", "agent.start"},

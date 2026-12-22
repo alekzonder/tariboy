@@ -121,15 +121,12 @@ func mergedPrompts(parent archive.Image, prompts []archive.PromptLayer) []archiv
 	var out []archive.PromptLayer
 	seen := map[string]bool{}
 	for i, e := range parent.Template.Entries {
-		seen[e.Runtime+e.SHA256] = true
+		seen[e.SHA256] = true
 		base := strings.TrimPrefix(filepath.Base(e.ArchivePath), fmt.Sprintf("%03d-", i))
-		out = append(out, archive.PromptLayer{Base: base, Source: e.Source, Category: e.Category, Runtime: e.Runtime, Body: files[e.ArchivePath]})
+		out = append(out, archive.PromptLayer{Base: base, Source: e.Source, Category: e.Category, Body: files[e.ArchivePath]})
 	}
 	for _, p := range prompts {
-		key := p.Runtime
-		if key == "" {
-			key = fmt.Sprintf("%x", sha256.Sum256(p.Body))
-		}
+		key := fmt.Sprintf("%x", sha256.Sum256(p.Body))
 		if !seen[key] {
 			seen[key] = true
 			out = append(out, p)

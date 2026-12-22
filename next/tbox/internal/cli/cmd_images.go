@@ -178,10 +178,6 @@ func printImage(env *Env, ref string, img archive.Image) {
 	}
 	fmt.Fprintf(w, "prompt layers (%d):\n", len(img.Template.Entries))
 	for _, e := range img.Template.Entries {
-		src := e.Source
-		if e.Kind == "runtime" {
-			src = "runtime " + e.Runtime
-		}
-		fmt.Fprintf(w, "  %s (%s)\n", safe(src), safe(e.Category))
+		fmt.Fprintf(w, "  %s (%s)\n", safe(e.Source), safe(e.Category))
 	}
 }

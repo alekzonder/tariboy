@@ -93,14 +93,15 @@ func (s *Agents) configure(ctx context.Context, c AgentConfig, create bool) (Age
 	if err := validate(c); err != nil {
 		return Agent{}, err
 	}
+	if !create && a.Image != c.Image {
+		c.Capabilities = nil
+	}
 	return s.saveConfig(ctx, a, c, create)
 }
 
 // saveConfig requires the runtime lock and a validated configuration.
 func (s *Agents) saveConfig(ctx context.Context, a Agent, c AgentConfig, create bool) (Agent, error) {
-	if requiresReset(a, c) {
-		return Agent{}, errReset
-	}
+	previous := a
 	settings := c
 	settings.Capabilities = a.Capabilities
 	sameSettings := !create && reflect.DeepEqual(settings, a.Config)
@@ -122,13 +123,19 @@ func (s *Agents) saveConfig(ctx context.Context, a Agent, c AgentConfig, create 
 		}
 	}
 	if create || a.Image != c.Image {
-		if err := s.pin(&a, c); err != nil {
+		a.Config = c
+		if err := s.pin(&a); err != nil {
 			return Agent{}, err
 		}
-	} else if err := s.checkCapabilities(a, c); err != nil {
-		return Agent{}, err
+	} else {
+		if err := s.checkCapabilities(a, c); err != nil {
+			return Agent{}, err
+		}
+		a.Config = c
 	}
-	a.Config = c
+	if a.Digest == previous.Digest && requiresReset(previous, c) {
+		return Agent{}, errReset
+	}
 	if create {
 		return a, s.change(ctx, "created", a, agent.Insert)
 	}
@@ -167,15 +174,20 @@ func (s *Agents) checkCapabilities(a Agent, c AgentConfig) error {
 	return checkGrants(info.Capabilities, c.Capabilities)
 }
 
-func (s *Agents) pin(a *Agent, c AgentConfig) error {
-	info, err := s.r.Images.Inspect(c.Image)
+func (s *Agents) pin(a *Agent) error {
+	info, err := s.r.Images.Inspect(a.Image)
 	if err != nil {
 		return err
 	}
-	if err := checkGrants(info.Capabilities, c.Capabilities); err != nil {
+	if a.Capabilities == nil {
+		a.Capabilities = info.Capabilities
+	} else if err := checkGrants(info.Capabilities, a.Capabilities); err != nil {
 		return err
 	}
-	a.Image, a.Digest = c.Image, info.Digest
+	if a.Digest != info.Digest {
+		a.SessionID, a.ResetRequired = "", false
+	}
+	a.Digest = info.Digest
 	return nil
 }
 
@@ -189,9 +201,8 @@ func (s *Agents) Assign(ctx context.Context, name, ref string) (Agent, error) {
 	if err := s.idle(ctx, name); err != nil {
 		return Agent{}, err
 	}
-	c := a.Config
-	c.Image = ref
-	if err := s.pin(&a, c); err != nil {
+	a.Image, a.Capabilities = ref, nil
+	if err := s.pin(&a); err != nil {
 		return Agent{}, err
 	}
 	return a, s.change(ctx, "updated", a, agent.Save)

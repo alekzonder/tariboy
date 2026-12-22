@@ -10,9 +10,9 @@ import (
 
 func TestLoadFromMerge(t *testing.T) {
 	root := t.TempDir()
-	write(t, root, "base/Tariboyfile.yaml", "schema_version: 4\ncapabilities:\n  - name: mail\nskills:\n  - dir: ./skills/a\n  - dir: ./skills/b\nprompts:\n  - file: ./p.md\n  - runtime: goal\n")
+	write(t, root, "base/Tariboyfile.yaml", "schema_version: 4\ncapabilities:\n  - name: mail\nskills:\n  - dir: ./skills/a\n  - dir: ./skills/b\nprompts:\n  - file: ./p.md\n")
 	write(t, root, "base/p.md", "same")
-	write(t, root, "child/Tariboyfile.yaml", "schema_version: 4\nfrom: ../base\ncapabilities:\n  - name: mail\n  - name: goal\nskills:\n  - dir: ./other/a\n  - git: https://x/r\n    path: skills/c\nprompts:\n  - file: ./q.md\n  - runtime: goal\n")
+	write(t, root, "child/Tariboyfile.yaml", "schema_version: 4\nfrom: ../base\ncapabilities:\n  - name: mail\n  - name: goal\nskills:\n  - dir: ./other/a\n  - git: https://x/r\n    path: skills/c\nprompts:\n  - file: ./q.md\n")
 	write(t, root, "child/q.md", "same")
 	f, err := Load(root + "/child")
 	if err != nil {
@@ -32,8 +32,8 @@ func TestLoadFromMerge(t *testing.T) {
 	if strings.Join(got, ",") != want {
 		t.Fatalf("skills %v", got)
 	}
-	// q.md has the same content as p.md, runtime goal is repeated.
-	if len(f.Prompts) != 2 || f.Prompts[0].File != "./p.md" || f.Prompts[1].Runtime != "goal" {
+	// q.md has the same content as p.md.
+	if len(f.Prompts) != 1 || f.Prompts[0].File != "./p.md" {
 		t.Fatalf("prompts %+v", f.Prompts)
 	}
 }

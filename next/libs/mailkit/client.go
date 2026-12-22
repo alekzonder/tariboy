@@ -32,3 +32,29 @@ func (c Client) Read(ctx context.Context, id int64) (Letter, error) {
 	err := c.RPC.Call(ctx, "core.mail.read", ReadParams{ID: id}, &out)
 	return out, err
 }
+
+type CurrentParams struct {
+	After int64 `json:"after,omitempty"`
+}
+
+func (c Client) Current(ctx context.Context) ([]Letter, error) {
+	letters := []Letter{}
+	var p CurrentParams
+	for {
+		var page []Letter
+		if err := c.RPC.Call(ctx, "core.mail.current", p, &page); err != nil {
+			return nil, err
+		}
+		if len(page) == 0 {
+			return letters, nil
+		}
+		letters = append(letters, page...)
+		p.After = page[len(page)-1].ID
+	}
+}
+
+func (c Client) Ack(ctx context.Context, id int64) (Letter, error) {
+	var out Letter
+	err := c.RPC.Call(ctx, "core.mail.ack", ReadParams{ID: id}, &out)
+	return out, err
+}

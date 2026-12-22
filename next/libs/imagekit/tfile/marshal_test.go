@@ -22,7 +22,6 @@ func TestMarshalRoundTripAndOrder(t *testing.T) {
 			{File: "./p.md"},
 			{Git: "https://example.com/r.git", Path: "prompts/p.md", Ref: "abc"},
 			{URL: "https://example.com/p.md", Only: "tariboy"},
-			{Runtime: "identity"},
 		},
 	}
 	data, err := Marshal(in)

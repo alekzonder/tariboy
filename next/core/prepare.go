@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -19,7 +18,7 @@ func (r *Runtime) spec(name, id string) execution.Spec {
 	return execution.Spec{Agent: name, IterationID: id, IterationDir: filepath.Join(r.agentDir(name), "iterations", id), Socket: r.socket(id, "shim"), ShimBin: r.opts.ShimBin}
 }
 
-func (r *Runtime) prepare(ctx context.Context, a Agent, id, trigger, prompt string) (execution.Spec, error) {
+func (r *Runtime) prepare(ctx context.Context, a Agent, id string) (execution.Spec, error) {
 	s := r.spec(a.Name, id)
 	dir := r.agentDir(a.Name)
 	img, err := r.Images.store.Prepare(a.Digest)
@@ -46,21 +45,7 @@ func (r *Runtime) prepare(ctx context.Context, a Agent, id, trigger, prompt stri
 			return s, err
 		}
 	}
-	s.Prompt = img.Render(map[string]string{"identity": a.Name, "user-prompt": a.Prompt, "messages": prompt, "workdir": s.CWD})
-	if !slices.Contains(img.Runtime, "user-prompt") && a.Prompt != "" {
-		s.Prompt += "\n" + a.Prompt
-	}
-	if prompt != "" && !slices.Contains(img.Runtime, "messages") {
-		s.Prompt += "\n" + prompt
-	}
-	if a.ExecutionMode == "session" {
-		envPrompt := "Iteration " + id + " (" + trigger + ")\n"
-		if a.SessionID != "" {
-			s.Prompt = envPrompt + prompt
-		} else {
-			s.Prompt = envPrompt + s.Prompt
-		}
-	}
+	s.Prompt = img.Render() + a.Prompt
 	bin := filepath.Join(s.IterationDir, "bin")
 	if err := os.MkdirAll(bin, 0700); err != nil {
 		return s, err

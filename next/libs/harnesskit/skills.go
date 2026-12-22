@@ -448,17 +448,6 @@ func (c *Config) PrepareImage(ctx context.Context, dir, prompt string, first boo
 		}
 		c.Env = append(c.Env, "TARIBOY_SKILLS_DIR="+req.ImageSkillsDir)
 	}
-	if c.Mode == "" || c.Mode == "session" {
-		if len(req.Skills) > 0 {
-			if err := validateCatalogSkillBridgeRequest(req, c.Harness); err != nil {
-				return "", err
-			}
-			if first {
-				prompt = SkillCatalog(req) + prompt
-			}
-		}
-		return prompt, nil
-	}
 	bridge, err := PlanSkills(c.Harness, req)
 	if err != nil {
 		return "", err
@@ -472,11 +461,16 @@ func (c *Config) PrepareImage(ctx context.Context, dir, prompt string, first boo
 	if first {
 		prompt = bridge.Launch.PromptPrefix + prompt
 	}
+	bridge.Launch.PromptPrefix = ""
+	c.Skills = bridge.Launch
+	if c.Mode == "" || c.Mode == "session" {
+		return prompt, nil
+	}
 	path := filepath.Join(dir, "PROMPT.md")
 	if err := os.WriteFile(path, []byte(prompt), 0600); err != nil {
 		return "", err
 	}
-	c.PromptPath, c.Skills = path, bridge.Launch
+	c.PromptPath = path
 	return prompt, nil
 }
 

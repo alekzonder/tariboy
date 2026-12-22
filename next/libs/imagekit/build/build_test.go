@@ -167,7 +167,7 @@ func TestBuildNewTagRebuildsPointers(t *testing.T) {
 	}
 }
 
-func TestBuildDropsRuntimeAndCapabilities(t *testing.T) {
+func TestBuildDropsCapabilities(t *testing.T) {
 	dir := source(t, `schema_version: 4
 capabilities:
   - name: some-capability
@@ -175,7 +175,6 @@ skills:
   - dir: ./skills/alpha
 prompts:
   - file: ./prompt.md
-  - runtime: identity
 `)
 	store := imgstore.Store{Dir: t.TempDir()}
 	res, err := Build(opts(dir, store))
@@ -193,7 +192,7 @@ prompts:
 		t.Fatalf("capabilities %v", img.Manifest.Capabilities)
 	}
 	for _, e := range img.Template.Entries {
-		if e.Kind != "file" || e.Runtime != "" {
+		if e.Kind != "file" {
 			t.Fatalf("entry %+v", e)
 		}
 	}
@@ -305,7 +304,6 @@ func TestTariboyKeepsDaemonEntries(t *testing.T) {
 capabilities:
   - name: mail
 prompts:
-  - runtime: identity
   - file: ./prompt.md
 `)
 	store := imgstore.Store{Dir: t.TempDir()}
@@ -318,7 +316,7 @@ prompts:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(img.Manifest.Capabilities) != 1 || img.Manifest.Capabilities[0].Name != "mail" || len(img.Template.Entries) != 2 || img.Template.Entries[0].Runtime != "identity" {
+	if len(img.Manifest.Capabilities) != 1 || img.Manifest.Capabilities[0].Name != "mail" || len(img.Template.Entries) != 1 {
 		t.Fatalf("capabilities %+v, prompts %+v", img.Manifest.Capabilities, img.Template.Entries)
 	}
 }

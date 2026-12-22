@@ -30,7 +30,7 @@ See also: tariboy agent list
 
 ~~~text
 Pin an agent to an image
-Resolve the reference now and pin the resulting image for future iterations.
+Pin the image and reset grants to all its capabilities.
 Usage: tariboy agent assign <name> <ref> [options]
 
 Arguments:
@@ -53,7 +53,7 @@ See also: tariboy image list
 
 ~~~text
 Create an agent
-Reusing a removed name permanently clears any remaining agent data.
+All image capabilities are granted by default. Reusing a removed name permanently clears any remaining agent data.
 Usage: tariboy agent create <name> --image <image> --harness <harness> [options]
 
 Arguments:
@@ -222,7 +222,7 @@ See also: tariboy agent start
 
 ~~~text
 Update selected agent settings
-Only supplied settings change. Use --prompt '' to clear the prompt or --capability [] to revoke all grants.
+Changing the image resets grants to its capabilities. Use --prompt '' to clear the prompt or --capability [] to revoke all grants.
 Usage: tariboy agent update <name> [options]
 
 Arguments:

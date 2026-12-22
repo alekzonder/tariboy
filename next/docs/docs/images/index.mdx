@@ -34,10 +34,19 @@ Inspect, create and assign resolve locally. Build or pull first.
 
 Create and assign pin the current digest. Moving a tag leaves existing
 agents on that digest. Reassign between iterations to change the role.
-Capabilities such as mail require both an image request and an operator
-grant. Assigning the image authorizes all its MCP servers.
-Reset a persistent session to load a different initial prompt
-and skill catalog.
+On creation the agent gets all image capabilities by default.
+An explicit assignment restores the full set, including previously revoked
+grants. A new digest starts a new conversation on the next iteration.
+Review capabilities and MCP servers before assigning an image.
+
+## Static prompts
+
+Prompt layers contain files. Remove old `runtime` entries and rebuild
+affected images. Each iteration gets the ordered text, agent instructions
+and any user prompt for this run. To use mail, declare the capability and
+include instructions to run [tmail current](../reference/mail.md). The
+`basic` role includes both. HarnessKit handles [skill discovery](../architecture/iteration-loop.mdx#image-skills)
+separately at launch.
 
 ## Source and inheritance
 
@@ -53,7 +62,6 @@ skills:
   - dir: ./skills/review
 prompts:
   - file: ./instructions.md
-  - runtime: messages
 ```
 
 Omit `from` for an independent image. A single parent can be a directory
@@ -65,7 +73,7 @@ again to update a cached tag. Short names always stay local.
 
 The child reuses the parent layers. A skill with the same name replaces
 its whole directory. Parent prompts precede child prompts, with duplicate
-file contents and runtime entries omitted. Capabilities combine by name.
+file contents omitted. Capabilities combine by name.
 A child `ROLE.md` replaces the inherited description.
 
 A normal build checks inputs and reuses matching results or layers.

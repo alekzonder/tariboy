@@ -71,7 +71,7 @@ func main() {
 	for _, name := range []string{"alice", "bob"} {
 		must(r.Agents.Create(ctx, core.AgentConfig{
 			Name: name, Harness: "stub", Image: "exchange",
-			TimeoutSeconds: 8, Capabilities: []string{"mail"},
+			TimeoutSeconds: 8,
 		}))
 	}
 	check(r.Agents.Start(ctx, "bob"))

@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/alekzonder/tariboy/next/core/internal/agent"
@@ -53,15 +52,6 @@ func (m *Mail) deliver(ctx context.Context, write func(*sql.Tx) ([]mailkit.Lette
 		for _, l := range letters {
 			if l.Duplicate {
 				continue
-			}
-			if name, ok := strings.CutPrefix(l.To, "agent:"); ok {
-				if _, err := agent.Get(ctx, tx, name); err == nil {
-					if err := agent.Queue(ctx, tx, name, l.ID); err != nil {
-						return err
-					}
-				} else if err != sql.ErrNoRows {
-					return err
-				}
 			}
 			notice := struct {
 				ID int64  `json:"id"`
@@ -129,6 +119,22 @@ func (m *Mail) List(ctx context.Context, as string, p mailkit.ListParams) ([]mai
 	return letters, err
 }
 func (m *Mail) Read(ctx context.Context, as string, id int64) (mailkit.Letter, error) {
+	if m.agentName != "" {
+		var l mailkit.Letter
+		err := m.r.store.Update(ctx, func(tx *sql.Tx) error {
+			if err := m.checkCaller(ctx, tx, as); err != nil {
+				return err
+			}
+			var err error
+			l, err = m.store.Peek(ctx, tx, as, id)
+			return err
+		})
+		return l, err
+	}
+	return m.markRead(ctx, as, id)
+}
+
+func (m *Mail) markRead(ctx context.Context, as string, id int64) (mailkit.Letter, error) {
 	var l mailkit.Letter
 	var e Event
 	err := m.r.store.Update(ctx, func(tx *sql.Tx) error {
@@ -136,7 +142,11 @@ func (m *Mail) Read(ctx context.Context, as string, id int64) (mailkit.Letter, e
 			return err
 		}
 		var err error
-		l, err = m.store.Read(ctx, tx, as, id)
+		if m.agentName != "" {
+			l, err = m.store.Ack(ctx, tx, as, id)
+		} else {
+			l, err = m.store.Read(ctx, tx, as, id)
+		}
 		if err != nil {
 			return err
 		}
@@ -162,4 +172,17 @@ func (m *Mail) expire(ctx context.Context) error {
 
 func (m *Mail) purgeModule(ctx context.Context, tx *sql.Tx, name string) error {
 	return m.store.Retire(ctx, tx, "module:"+name)
+}
+
+func (m *Mail) current(ctx context.Context, as string, after int64) ([]mailkit.Letter, error) {
+	var letters []mailkit.Letter
+	err := m.r.store.Update(ctx, func(tx *sql.Tx) error {
+		if err := m.checkCaller(ctx, tx, as); err != nil {
+			return err
+		}
+		var err error
+		letters, err = m.store.Current(ctx, tx, as, after)
+		return err
+	})
+	return letters, err
 }

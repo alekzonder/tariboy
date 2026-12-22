@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import hashlib,json,sys,os
 if sys.argv[1:]==["--version"]: print("2.5.1"); sys.exit()
+if sys.argv[1:]==["debug","config"]: print(open(os.path.join(os.environ["OPENCODE_CONFIG_DIR"],"opencode.json")).read()); sys.exit()
 def send(**msg): print(json.dumps(msg),flush=True)
 def delta(text): send(method="session/update",params=dict(sessionId="native",update=dict(sessionUpdate="agent_message_chunk",content=dict(type="text",text=text))))
 mode=open("mode").read() if os.getenv("TARIBOY_ITERATION") and os.path.exists("mode") else ""
@@ -24,6 +25,7 @@ for line in sys.stdin:
   if os.getenv("TARIBOY_ITERATION"):
    skills=os.environ["TARIBOY_SKILLS_DIR"]
    if os.path.isdir(skills):
+    assert os.path.samefile(os.path.join(os.environ["OPENCODE_CONFIG_DIR"],"skills"),skills)
     assert "OK" in open(os.path.join(skills,"test","SKILL.md")).read()
    with open(os.environ["TARIBOY_ITERATION"],"w") as f:
     print(hashlib.sha256(os.environ["TARIBOY_TOOLS_TOKEN"].encode()).hexdigest(),m["params"]["prompt"][0]["text"],sep="\n",file=f)

@@ -42,7 +42,6 @@ type Member struct {
 // TemplateEntry has the JSON of internal/image TemplateEntry.
 type TemplateEntry struct {
 	Kind        string `json:"kind"`
-	Runtime     string `json:"runtime,omitempty"`
 	Source      string `json:"source,omitempty"`
 	Category    string `json:"category,omitempty"`
 	ArchivePath string `json:"archive_path,omitempty"`
@@ -79,7 +78,6 @@ type Manifest struct {
 // PromptLayer is one packaged prompt file. Base is the source file's base
 // name.
 type PromptLayer struct {
-	Runtime  string
 	Source   string
 	Category string
 	Base     string
@@ -124,7 +122,7 @@ func Assemble(name string, builtAt time.Time, skills []skill.Prepared, prompts [
 }
 
 // AssemblePrepared packages the validated inputs of either frontend. The daemon
-// supplies the resolved capability list and runtime entries in the template.
+// supplies the resolved capability list.
 func AssemblePrepared(man Manifest, template Template, layers []Member, skills []skill.Prepared) (Image, error) {
 	templateJSON, err := json.MarshalIndent(template, "", "  ")
 	if err != nil {
@@ -151,10 +149,6 @@ func promptEntries(prompts []PromptLayer) ([]TemplateEntry, []Member, error) {
 	layers := make([]Member, 0, len(prompts))
 	var total int64
 	for i, p := range prompts {
-		if p.Runtime != "" {
-			entries = append(entries, TemplateEntry{Kind: "runtime", Runtime: p.Runtime})
-			continue
-		}
 		size := int64(len(p.Body))
 		if total > maxPromptBytes-size {
 			return nil, nil, fmt.Errorf("prompt layers exceed %d aggregate bytes", maxPromptBytes)

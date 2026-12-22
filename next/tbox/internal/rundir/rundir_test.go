@@ -12,7 +12,7 @@ import (
 	"strings"
 )
 
-func fixtureImage(t *testing.T, withRuntime bool) archive.Image {
+func fixtureImage(t *testing.T) archive.Image {
 	t.Helper()
 	prep, err := skill.Prepare(filepath.Join("..", "..", "testdata", "compat", "skills", "hello-skill"), "dir", "")
 	if err != nil {
@@ -28,10 +28,6 @@ func fixtureImage(t *testing.T, withRuntime bool) archive.Image {
 	}
 	img.Manifest.Digest = strings.Repeat("a", 64)
 	img.Manifest.Tag = "latest"
-	if withRuntime {
-		e := img.Template.Entries
-		img.Template.Entries = []archive.TemplateEntry{e[0], {Kind: "runtime", Runtime: "codex"}, e[1]}
-	}
 	return img
 }
 
@@ -46,7 +42,7 @@ func snapshotDir(t *testing.T, img archive.Image) string {
 
 func TestPrepareUsesSnapshot(t *testing.T) {
 	home := paths.Home(t.TempDir())
-	img := fixtureImage(t, false)
+	img := fixtureImage(t)
 	snapshot := snapshotDir(t, img)
 	run, err := Prepare(home, img, snapshot, "codex")
 	if err != nil {
@@ -69,9 +65,9 @@ func TestPrepareUsesSnapshot(t *testing.T) {
 	}
 }
 
-func TestPromptSkipsRuntimeEntries(t *testing.T) {
+func TestPromptOrder(t *testing.T) {
 	home := paths.Home(t.TempDir())
-	img := fixtureImage(t, true)
+	img := fixtureImage(t)
 	run, err := Prepare(home, img, snapshotDir(t, img), "codex")
 	if err != nil {
 		t.Fatal(err)
@@ -84,7 +80,7 @@ func TestPromptSkipsRuntimeEntries(t *testing.T) {
 
 func TestPrepareReusesCompleteRun(t *testing.T) {
 	home := paths.Home(t.TempDir())
-	img := fixtureImage(t, false)
+	img := fixtureImage(t)
 	snapshot := snapshotDir(t, img)
 	run, err := Prepare(home, img, snapshot, "codex")
 	if err != nil {
@@ -123,7 +119,7 @@ func TestOpenRejectsBrokenDirectories(t *testing.T) {
 
 func TestPrepareConcurrent(t *testing.T) {
 	home := paths.Home(t.TempDir())
-	img := fixtureImage(t, false)
+	img := fixtureImage(t)
 	snapshot := snapshotDir(t, img)
 	const n = 8
 	errs := make(chan error, n)
@@ -159,7 +155,7 @@ func TestPrepareConcurrent(t *testing.T) {
 }
 
 func TestPromptNewlineRule(t *testing.T) {
-	img := fixtureImage(t, false)
+	img := fixtureImage(t)
 	for i := range img.Members {
 		switch img.Members[i].Name {
 		case img.Template.Entries[0].ArchivePath:
@@ -169,14 +165,14 @@ func TestPromptNewlineRule(t *testing.T) {
 		}
 	}
 	renderer, err := img.Renderer()
-	got := renderer.Render(nil)
+	got := renderer.Render()
 	if err != nil || got != "no newline\n\nwith newline\n\n" {
 		t.Fatalf("%q %v", got, err)
 	}
 }
 
 func TestOpenRefusesSymlinkedSkillDir(t *testing.T) {
-	img := fixtureImage(t, false)
+	img := fixtureImage(t)
 	run, err := Prepare(paths.Home(t.TempDir()), img, snapshotDir(t, img), "codex")
 	if err != nil {
 		t.Fatal(err)
@@ -195,7 +191,7 @@ func TestOpenRefusesSymlinkedSkillDir(t *testing.T) {
 }
 
 func TestPrepareRefusesMCP(t *testing.T) {
-	img := fixtureImage(t, false)
+	img := fixtureImage(t)
 	img.Manifest.MCP = []archive.MCPServer{{Name: "example"}}
 	_, err := Prepare(paths.Home(t.TempDir()), img, t.TempDir(), "codex")
 	if err == nil || !strings.Contains(err.Error(), "MCP") {

@@ -1,4 +1,4 @@
-// Package agent owns agent configuration and the durable wake queue.
+// Package agent owns agent configuration.
 package agent
 
 import (
@@ -56,8 +56,7 @@ type Store struct{ db *sql.DB }
 
 func Open(db *sql.DB) (*Store, error) {
 	_, err := db.Exec(`
- CREATE TABLE IF NOT EXISTS agents(name TEXT PRIMARY KEY, config BLOB);
- CREATE TABLE IF NOT EXISTS agent_inbox(agent TEXT NOT NULL,letter INTEGER NOT NULL, PRIMARY KEY(agent,letter));`)
+ CREATE TABLE IF NOT EXISTS agents(name TEXT PRIMARY KEY, config BLOB);`)
 	return &Store{db: db}, err
 }
 
@@ -156,9 +155,6 @@ func (s *Store) Forget(ctx context.Context, name string) error {
 }
 
 func Remove(ctx context.Context, tx *sql.Tx, name string) error {
-	if _, err := tx.ExecContext(ctx, "DELETE FROM agent_inbox WHERE agent=?", name); err != nil {
-		return err
-	}
 	_, err := tx.ExecContext(ctx, "UPDATE agents SET config=NULL WHERE name=?", name)
 	return err
 }
@@ -199,33 +195,6 @@ func (s *Store) List(ctx context.Context) ([]Agent, error) {
 		list = append(list, a)
 	}
 	return list, rows.Err()
-}
-
-func Queue(ctx context.Context, tx *sql.Tx, name string, id int64) error {
-	_, err := tx.ExecContext(ctx, "INSERT INTO agent_inbox(agent,letter) VALUES(?,?)", name, id)
-	return err
-}
-
-func Pending(ctx context.Context, tx *sql.Tx, name string) ([]int64, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT letter FROM agent_inbox WHERE agent=? ORDER BY letter LIMIT 10", name)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var ids []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
-}
-
-func Consume(ctx context.Context, tx *sql.Tx, name string, through int64) error {
-	_, err := tx.ExecContext(ctx, "DELETE FROM agent_inbox WHERE agent=? AND letter<=?", name, through)
-	return err
 }
 
 func (s *Store) ListPage(ctx context.Context, after string) ([]Agent, error) {

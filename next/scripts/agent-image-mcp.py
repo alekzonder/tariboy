@@ -184,7 +184,7 @@ wire_api = "responses"
             resumed = turn(session)
             call("agent", "assign", session, "basic")
             reassigned = turn(session, echo=False)
-            assert sid and sid == resumed == reassigned, harness
+            assert sid and sid == resumed and reassigned and sid != reassigned, harness
             turn(batch, cancel=True)
             call("agent", "assign", plain, "example-mcp")
             turn(plain, cancel=True)

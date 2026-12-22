@@ -378,6 +378,9 @@ func (f *commandForm) preview(key, value string) string {
 			return "fresh (default)"
 		}
 	case "capabilities":
+		if value == "" && f.key == "agent create" {
+			return "All image capabilities"
+		}
 		var grants []string
 		if json.Unmarshal([]byte(value), &grants) == nil {
 			return cmp.Or(strings.Join(grants, ", "), "None")

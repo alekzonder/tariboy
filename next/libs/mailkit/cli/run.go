@@ -16,13 +16,20 @@ import (
 )
 
 const usage = `tmail [--json] COMMAND
+  current          Show letters assigned to this iteration with next steps
+  ack ID           Confirm a notice or incoming reply without sending mail
   inbox [--after ID]
   sent [--after ID]
   thread [--after ID] ID
   read ID
   reply ID TEXT
   send --to ADDRESS[,ADDRESS] --text TEXT [--subject SUBJECT] [--key KEY] [--notice | --deadline RFC3339]
-TEXT may be - for standard input.`
+Start with tmail current. Viewing letters leaves them unread.
+Reply once to every pending request before its deadline. Use ack for notices
+and incoming replies. Unhandled mail can wake you again.
+Use inbox for history, including read and closed letters. Pass the last ID
+to --after to fetch another page. TEXT may be - for standard input.
+Example: tmail reply 42 "Tests passed"`
 
 func Run(ctx context.Context, c mail.Client, args []string, in io.Reader, out, stderr io.Writer, getenv func(string) string) int {
 	asJSON := getenv("TMAIL_FORMAT") == "json"
@@ -51,7 +58,7 @@ func Run(ctx context.Context, c mail.Client, args []string, in io.Reader, out, s
 	case "inbox", "sent", "thread":
 		flags.Int64Var(&list.After, "after", 0, "")
 		list.Sent = cmd == "sent"
-	case "read", "reply":
+	case "read", "reply", "ack", "current":
 	default:
 		fmt.Fprintln(stderr, usage)
 		return 2
@@ -61,7 +68,7 @@ func Run(ctx context.Context, c mail.Client, args []string, in io.Reader, out, s
 		fmt.Fprintln(out, usage)
 		return 0
 	}
-	if err != nil || list.After < 0 || flags.NArg() != map[string]int{"thread": 1, "read": 1, "reply": 2}[cmd] {
+	if err != nil || list.After < 0 || flags.NArg() != map[string]int{"ack": 1, "thread": 1, "read": 1, "reply": 2}[cmd] {
 		fmt.Fprintln(stderr, usage)
 		return 2
 	}
@@ -90,14 +97,26 @@ func Run(ctx context.Context, c mail.Client, args []string, in io.Reader, out, s
 		if err == nil {
 			result, err = c.Reply(ctx, mail.ReplyParams{ID: id, Text: text})
 		}
+	case "current":
+		result, err = c.Current(ctx)
+	case "ack":
+		result, err = c.Ack(ctx, id)
 	case "read":
 		result, err = c.Read(ctx, id)
 	default:
 		list.Thread = id
 		result, err = c.List(ctx, list)
 	}
+	return output(out, stderr, result, err, cmd, asJSON)
+}
+
+func output(out, stderr io.Writer, result any, err error, cmd string, asJSON bool) int {
 	if err == nil {
-		err = render(out, result, asJSON)
+		if cmd == "current" && !asJSON {
+			err = renderCurrent(out, result.([]mail.Letter))
+		} else {
+			err = render(out, result, asJSON)
+		}
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, safe(err.Error()))
@@ -163,4 +182,27 @@ func safe(text string) string {
 		}
 		return r
 	}, text)
+}
+
+func renderCurrent(out io.Writer, letters []mail.Letter) error {
+	if len(letters) == 0 {
+		_, err := fmt.Fprintln(out, "No mail assigned to this iteration.")
+		return err
+	}
+	for _, l := range letters {
+		action := "Already handled or closed. No action required."
+		switch {
+		case l.Status == "pending":
+			action = fmt.Sprintf("Reply once with tmail reply %d TEXT", l.ID)
+			if l.Deadline != nil {
+				action += " before " + l.Deadline.Format(time.RFC3339)
+			}
+		case l.Status == "notice" && !l.Read:
+			action = fmt.Sprintf("After processing, run tmail ack %d", l.ID)
+		}
+		if _, err := fmt.Fprintf(out, "%d %s [%s] %q\nMessage: %q\n%s\n\n", l.ID, safe(l.From), l.Status, l.Subject, l.Text, action); err != nil {
+			return err
+		}
+	}
+	return nil
 }

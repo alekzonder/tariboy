@@ -70,7 +70,7 @@ func Prepare(home paths.Home, img archive.Image, snapshot, harness string) (Run,
 	if err != nil {
 		return Run{}, err
 	}
-	if err := imgstore.WriteFileAtomic(run.PromptPath, []byte(renderer.Render(nil))); err != nil {
+	if err := imgstore.WriteFileAtomic(run.PromptPath, []byte(renderer.Render())); err != nil {
 		return Run{}, err
 	}
 	return run, nil

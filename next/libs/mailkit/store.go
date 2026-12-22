@@ -34,6 +34,9 @@ func Open(db *sql.DB) (*Store, error) {
  CREATE INDEX IF NOT EXISTS mail_inbox ON mail_letters(recipient,id);
  CREATE INDEX IF NOT EXISTS mail_sent ON mail_letters(sender,id);
  CREATE INDEX IF NOT EXISTS mail_thread ON mail_letters(coalesce(root,id));
+ CREATE TABLE IF NOT EXISTS mail_delivery(letter INTEGER PRIMARY KEY,run TEXT NOT NULL,attempts INTEGER NOT NULL,failures INTEGER NOT NULL DEFAULT 0,retry INTEGER);
+ CREATE INDEX IF NOT EXISTS mail_run ON mail_delivery(run,letter);
+ CREATE INDEX IF NOT EXISTS mail_open ON mail_letters(recipient,id) WHERE status='pending' OR (status='notice' AND is_read=0);
  CREATE INDEX IF NOT EXISTS mail_due ON mail_letters(deadline) WHERE status='pending';`)
 	if err != nil {
 		return nil, err

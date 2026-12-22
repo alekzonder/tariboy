@@ -29,17 +29,7 @@ func TestState(t *testing.T) {
 	if err := db.Update(ctx, func(tx *sql.Tx) error { return Insert(ctx, tx, a) }); err == nil {
 		t.Fatal("duplicate")
 	}
-	if err := db.Update(ctx, func(tx *sql.Tx) error { return Queue(ctx, tx, "bob", 5) }); err != nil {
-		t.Fatal(err)
-	}
 	if err := db.Update(ctx, func(tx *sql.Tx) error {
-		ids, err := Pending(ctx, tx, "bob")
-		if err != nil || len(ids) != 1 || ids[0] != 5 {
-			t.Fatal(ids, err)
-		}
-		if err := Consume(ctx, tx, "bob", 5); err != nil {
-			return err
-		}
 		return Remove(ctx, tx, "bob")
 	}); err != nil {
 		t.Fatal(err)

@@ -11,7 +11,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -30,17 +29,6 @@ const (
 	onlyTariboy      = "tariboy"
 	modulesPrefix    = "$MODULES/"
 )
-
-// runtimeNames are the runtime placeholders of internal/imagecontract.
-var runtimeNames = []string{
-	"identity", "goal", "workdir", "context", "messages",
-	"awaiting-replies", "user-prompt", "one-shot",
-}
-
-// IsRuntime reports whether name is a runtime placeholder.
-func IsRuntime(name string) bool {
-	return slices.Contains(runtimeNames, name)
-}
 
 // Capability is a capability declaration. tbox keeps it and never runs it.
 type Capability struct {
@@ -69,7 +57,6 @@ type PromptEntry struct {
 	Path    string `yaml:"path,omitempty"`
 	Ref     string `yaml:"ref,omitempty"`
 	URL     string `yaml:"url,omitempty"`
-	Runtime string `yaml:"runtime,omitempty"`
 	Only    string `yaml:"only,omitempty"`
 	BaseDir string `yaml:"-"`
 }
@@ -170,9 +157,8 @@ func (f *File) validate(fields map[string]yaml.Node) error {
 			return schemaFailure(pos.field, pos.line, err)
 		}
 	}
-	seenRuntime := map[string]bool{}
 	for i, p := range f.Prompts {
-		if err := validatePrompt(p, seenRuntime); err != nil {
+		if err := validatePrompt(p); err != nil {
 			pos := entry(fields["prompts"], "prompts", i)
 			return schemaFailure(pos.field, pos.line, err)
 		}
@@ -230,31 +216,20 @@ func validateSkill(s SkillEntry) error {
 	return nil
 }
 
-func validatePrompt(p PromptEntry, seenRuntime map[string]bool) error {
+func validatePrompt(p PromptEntry) error {
 	if err := validateRemote(p.Git, p.Path, p.Ref, p.URL, p.Only); err != nil {
 		return err
 	}
-	if count(p.File, p.Git, p.URL, p.Runtime) != 1 {
-		return errors.New("exactly one of file, git, url or runtime is required")
+	if count(p.File, p.Git, p.URL) != 1 {
+		return errors.New("exactly one of file, git or url is required")
 	}
 	if strings.HasPrefix(p.File, modulesPrefix) && p.Only != onlyTariboy {
 		return rule("Set only to tariboy for module prompt files.")
 	}
-	if p.Runtime == "" {
-		return nil
-	}
-	if !IsRuntime(p.Runtime) {
-		return fmt.Errorf("unknown runtime placeholder %q", p.Runtime)
-	}
-	if seenRuntime[p.Runtime] {
-		return fmt.Errorf("duplicate runtime placeholder %q", p.Runtime)
-	}
-	seenRuntime[p.Runtime] = true
 	return nil
 }
 
-// ForTbox returns a copy without entries marked only: tariboy and without
-// runtime prompts. Capabilities are emptied.
+// ForTbox drops capabilities and Tariboy-only entries.
 func (f *File) ForTbox() *File {
 	out := *f
 	out.Capabilities = []Capability{}
@@ -266,7 +241,7 @@ func (f *File) ForTbox() *File {
 		}
 	}
 	for _, p := range f.Prompts {
-		if p.Only != onlyTariboy && p.Runtime == "" {
+		if p.Only != onlyTariboy {
 			out.Prompts = append(out.Prompts, p)
 		}
 	}

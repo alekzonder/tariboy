@@ -12,7 +12,7 @@ import (
 )
 
 func TestV4FromChain(t *testing.T) {
-	base := source(t, "schema_version: 4\ncapabilities: [{name: mail}]\nskills: [{dir: ./skills/alpha}, {dir: ./skills/beta}]\nprompts: [{file: ./prompt.md}, {runtime: goal}]\n")
+	base := source(t, "schema_version: 4\ncapabilities: [{name: mail}]\nskills: [{dir: ./skills/alpha}, {dir: ./skills/beta}]\nprompts: [{file: ./prompt.md}]\n")
 	write(t, filepath.Join(base, "skills/alpha/obsolete"), "old")
 	write(t, filepath.Join(base, "ROLE.md"), "parent")
 	child := source(t, "")
@@ -20,13 +20,13 @@ func TestV4FromChain(t *testing.T) {
 	o := opts(child, imgstore.Store{Dir: t.TempDir()})
 	o.Tariboy = true
 	buildChild := func(from string) string {
-		write(t, manifest, "schema_version: 4\nfrom: "+from+"\ncapabilities: [{name: mail}, {name: goal}]\nskills: [{dir: ./skills/alpha}]\nprompts: [{runtime: goal}, {file: ./prompt.md}, {file: ./extra.md}]\n")
+		write(t, manifest, "schema_version: 4\nfrom: "+from+"\ncapabilities: [{name: mail}, {name: goal}]\nskills: [{dir: ./skills/alpha}]\nprompts: [{file: ./prompt.md}, {file: ./extra.md}]\n")
 		r, err := Build(o)
 		if err != nil {
 			t.Fatal(err)
 		}
 		img, err := o.Store.Open(imgstore.Ref{Name: r.Name, Tag: "latest"})
-		if err != nil || len(img.Manifest.Capabilities) != 2 || len(img.Manifest.Skills) != 2 || img.Manifest.Role == nil || img.Manifest.Role.Text != "parent" || len(img.Template.Entries) != 3 || img.Template.Entries[1].Runtime != "goal" {
+		if err != nil || len(img.Manifest.Capabilities) != 2 || len(img.Manifest.Skills) != 2 || img.Manifest.Role == nil || img.Manifest.Role.Text != "parent" || len(img.Template.Entries) != 2 {
 			t.Fatalf("bad inheritance %+v %+v %v", img.Manifest, img.Template, err)
 		}
 		for _, m := range img.Members {
@@ -94,7 +94,7 @@ func TestFromRegistry(t *testing.T) {
 	t.Cleanup(srv.Close)
 	ref := strings.TrimPrefix(srv.URL, "http://") + "/team/base:release"
 	publisher := imgstore.Store{Dir: t.TempDir()}
-	parent := opts(source(t, "schema_version: 4\ncapabilities: [{name: mail}]\nprompts: [{runtime: goal}]\n"), publisher)
+	parent := opts(source(t, "schema_version: 4\ncapabilities: [{name: mail}]\nprompts: [{file: ./prompt.md}]\n"), publisher)
 	parent.Tariboy = true
 	if _, err := Build(parent); err != nil {
 		t.Fatal(err)
@@ -122,7 +122,7 @@ func TestFromRegistry(t *testing.T) {
 		t.Fatal(err)
 	}
 	img, err := child.Store.OpenReference("demo")
-	if err != nil || len(img.Manifest.Capabilities) != 1 || len(img.Template.Entries) != 1 || img.Template.Entries[0].Runtime != "goal" {
+	if err != nil || len(img.Manifest.Capabilities) != 1 || len(img.Template.Entries) != 1 {
 		t.Fatal(img.Manifest, img.Template, err)
 	}
 }

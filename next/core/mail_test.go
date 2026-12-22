@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/alekzonder/tariboy/next/libs/mailkit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
@@ -40,7 +41,7 @@ func TestMailProducer(t *testing.T) {
 		}}
 	}
 	first := tools("first")
-	if _, err := first.Read(ctx, requests[0].ID); err != nil {
+	if l, err := first.Read(ctx, requests[0].ID); err != nil || l.Read {
 		t.Fatal(err)
 	}
 	p := mailkit.SendParams{To: []string{Operator}, Text: "working", Notice: true, Key: "status"}
@@ -92,4 +93,85 @@ func mailAgent(t *testing.T, r *Runtime, grants []string) AgentConfig {
 		t.Fatal(err)
 	}
 	return cfg
+}
+
+func TestMailWakeAfterRestart(t *testing.T) {
+	ctx := t.Context()
+	o := Options{BaseDir: t.TempDir(), RuntimeDir: t.TempDir(), ShimBin: "true", MailBin: "true"}
+	o.Environment = []string{"PATH=" + os.Getenv("PATH"), "TARIBOY_STUB_HARNESS=/bin/true"}
+	open := func() *Runtime {
+		r, err := Open(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { r.Close() })
+		return r
+	}
+	r := open()
+	cfg := mailAgent(t, r, nil)
+	if _, err := r.Agents.Update(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	send := func(text string) {
+		if _, err := r.Mail.Send(ctx, Operator, mailkit.SendParams{To: []string{"agent:bob"}, Text: text}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send("first")
+	wake := func() Iteration {
+		t.Helper()
+		a, err := r.Agents.Get(ctx, "bob")
+		if err != nil {
+			t.Fatal(err)
+		}
+		it, err := r.Iterations.launch(ctx, a, "mail", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return it
+	}
+	if it := wake(); it.ID != "" {
+		t.Fatal("mail disabled", it)
+	}
+	if a, err := r.Agents.Assign(ctx, "bob", "test"); err != nil || len(a.Capabilities) != 1 {
+		t.Fatal(a, err)
+	}
+	it := wake()
+	if len(it.Letters) != 1 {
+		t.Fatal(it)
+	}
+	send("later")
+	m := r.Mail.forIteration("bob", it.ID)
+	for range 2 {
+		current, err := m.current(ctx, "agent:bob", 0)
+		if err != nil || len(current) != 1 || current[0].Text != "first" || current[0].Read {
+			t.Fatal(current, err)
+		}
+	}
+	it.Status = "completed"
+	it.EndedAt = time.Now().Add(-2 * time.Second)
+	if err := r.Iterations.finish(ctx, it); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r = open()
+	next := wake()
+	if len(next.Letters) != 2 || next.Letters[0] != it.Letters[0] {
+		t.Fatal(next)
+	}
+	for _, id := range next.Letters {
+		if _, err := r.Mail.Reply(ctx, "agent:bob", mailkit.ReplyParams{ID: id, Text: "done"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	next.Status = "completed"
+	next.EndedAt = it.EndedAt
+	if err := r.Iterations.finish(ctx, next); err != nil {
+		t.Fatal(err)
+	}
+	if it := wake(); it.ID != "" {
+		t.Fatal(it)
+	}
 }
