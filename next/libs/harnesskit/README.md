@@ -201,10 +201,12 @@ The 128-event buffer discards the oldest entry on overflow. After a gap,
 use Snapshot() to recover the active request ID and pending permissions,
 including action categories and choices, then check history when available.
 Permission events omit commands and tool titles. Tool events can include
-a compact `Detail` and the complete shell source in `Command` when the
-harness reports it. Common credential flags, headers and inline environment
-assignments are masked before delivery. This is best effort. Treat command
-text in events and native history as private and keep it out of logs.
+a compact `Detail`, shell source in `Command` or formatted MCP calls with
+JSON arguments in `Call` when the harness reports them. OpenCode can report
+multiple calls on completion, one per line in `Call`. Common credential
+fields, flags, headers and shell environment assignments are masked before
+delivery. This is best effort. Treat commands and arguments in events and
+native history as private and keep them out of logs.
 RequestID is a Codex turn ID or the local Claude or ACP
 prompt request ID. Codex history requests full turns in ascending order via
 `thread/turns/list`. Only a method-not-found response on the first page

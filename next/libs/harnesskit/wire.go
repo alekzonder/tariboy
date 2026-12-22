@@ -2,6 +2,7 @@ package harnesskit
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -22,6 +23,12 @@ type frame struct {
 	Method         string
 	Params, Result object
 	Error          *rpcError
+}
+
+func decodeLine(line []byte, dst any) bool {
+	decoder := json.NewDecoder(bytes.NewReader(line))
+	decoder.UseNumber() // Keep tool arguments exact in approvals, events and history.
+	return decoder.Decode(dst) == nil && len(bytes.TrimSpace(line[decoder.InputOffset():])) == 0
 }
 
 func (s *Session) start(c Config) error {
@@ -75,7 +82,7 @@ func (s *Session) start(c Config) error {
 				continue
 			}
 			var f frame
-			if json.Unmarshal(scan.Bytes(), &f) != nil || !s.dispatch(f) {
+			if !decodeLine(scan.Bytes(), &f) || !s.dispatch(f) {
 				break
 			}
 		}

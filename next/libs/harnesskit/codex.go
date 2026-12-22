@@ -2,7 +2,9 @@ package harnesskit
 
 import (
 	"context"
+	"encoding/json"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -229,8 +231,8 @@ func codexItem(item object) Event {
 		switch e.Text {
 		case "commandExecution":
 			e.setCommand(str(item, "command"))
-			if code, ok := item["exitCode"].(float64); ok && code == float64(int(code)) {
-				n := int(code)
+			code, _ := item["exitCode"].(json.Number)
+			if n, err := strconv.Atoi(code.String()); err == nil {
 				e.ExitCode = &n
 			}
 		case "fileChange":
@@ -239,6 +241,9 @@ func codexItem(item object) Event {
 			e.Detail = toolName(str(item, "tool"))
 			if server := toolName(str(item, "server")); server != "" && e.Detail != "" {
 				e.Detail = server + "." + e.Detail
+			}
+			if e.Text == "mcpToolCall" {
+				e.Call = toolCall(e.Detail, child(item, "arguments"))
 			}
 		}
 	}

@@ -157,6 +157,25 @@ func TestTUITrimWhileReading(t *testing.T) {
 	}
 }
 
+func TestTUIExpandedMCPCall(t *testing.T) {
+	m := navModel(t)
+	m.open(target{"thread", "a"})
+	call := `tb_example.echo({"text":"` + strings.Repeat("x", 160) + `","flag":true})`
+	m.events.add([]harnesskit.Event{
+		{Kind: "tool", Text: "mcpToolCall", Detail: "tb_example.echo", Call: call, ItemID: "exec-1", RequestID: "turn-1"},
+		{Kind: "result", Status: "completed", ItemID: "exec-1", RequestID: "turn-1"},
+	})
+	m.renderFeed()
+	if s := m.feed.GetContent(); !strings.Contains(s, "tb_example.echo") || strings.Contains(s, "text") {
+		t.Fatal(s)
+	}
+	pressKey(m, 't', tea.ModCtrl)
+	s := strings.ReplaceAll(m.feed.GetContent(), "\n", "")
+	if !strings.Contains(s, call) || !strings.Contains(s, "completed") || !strings.Contains(s, "turn-1") || strings.Contains(s, "$ ") {
+		t.Fatal(s)
+	}
+}
+
 func TestTUIExpandedCommand(t *testing.T) {
 	const command = "git status --short; ./scripts/check --mode=full\nprintf 'готово'"
 	var l timeline

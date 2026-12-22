@@ -19,7 +19,7 @@ func (l *timeline) trim() int {
 	size := 0
 	for i := len(*l) - 1; i >= 0; i-- {
 		e := (*l)[i]
-		size += len(e.Text) + len(e.Detail) + len(e.Command) + len(e.ItemID) + len(e.RequestID) + len(e.Status) + 128
+		size += len(e.Text) + len(e.Detail) + len(e.Command) + len(e.Call) + len(e.ItemID) + len(e.RequestID) + len(e.Status) + 128
 		if size > 192<<10 && i < len(*l)-1 {
 			*l = slices.Delete(*l, 0, i)
 			(*l)[0] = harnesskit.Event{Kind: "notice", Text: "Earlier events omitted · F2 for history"}
@@ -52,6 +52,7 @@ func (l timeline) mergeTool(e harnesskit.Event) bool {
 		if old.Kind == "tool" && old.ItemID == e.ItemID && old.RequestID == e.RequestID && old.SessionID == e.SessionID {
 			e.Text = cmp.Or(e.Text, old.Text)
 			e.Detail = cmp.Or(e.Detail, old.Detail)
+			e.Call = cmp.Or(e.Call, old.Call)
 			e.Command = cmp.Or(e.Command, old.Command)
 			if e.ExitCode == nil {
 				e.ExitCode = old.ExitCode

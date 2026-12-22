@@ -1,6 +1,7 @@
 package harnesskit
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -21,6 +22,44 @@ func toolName(name string) string {
 		return name
 	}
 	return ""
+}
+
+func toolCall(name string, input object) string {
+	if name == "" || input == nil {
+		return ""
+	}
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(maskArgument("", input)); err != nil {
+		return ""
+	}
+	return name + "(" + strings.TrimSuffix(b.String(), "\n") + ")"
+}
+
+var credentialKey = regexp.MustCompile(`(?i)(?:^auth|authorization|cookie|password|passwd|passphrase|secret|token|api[-_]?key|access[-_]?key|private[-_]?key|credentials?|^env)$`)
+
+func maskArgument(key string, value any) any {
+	if credentialKey.MatchString(key) {
+		return "[redacted]"
+	}
+	switch v := value.(type) {
+	case object:
+		out := make(object, len(v))
+		for k, item := range v {
+			out[k] = maskArgument(k, item)
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = maskArgument(key, item)
+		}
+		return out
+	case string:
+		return maskCredentials(v, key == "command")
+	}
+	return value
 }
 
 func toolPaths(entries []object) string {
@@ -118,10 +157,16 @@ func (e *Event) setCommand(command string) {
 		return
 	}
 	e.Detail = commandSummary(command)
-	command = commandEnv.ReplaceAllString(command, "${1}${2}[redacted]")
+	e.Command = maskCredentials(command, true)
+}
+
+func maskCredentials(command string, shell bool) string {
+	if shell {
+		command = commandEnv.ReplaceAllString(command, "${1}${2}[redacted]")
+	}
 	command = commandFlag.ReplaceAllString(command, "${1}[redacted]")
 	command = commandHeader.ReplaceAllString(command, "${1}[redacted]")
 	command = commandUser.ReplaceAllString(command, "${1}[redacted]")
 	command = commandURL.ReplaceAllString(command, "${1}[redacted]@")
-	e.Command = commandQuery.ReplaceAllString(command, "${1}[redacted]")
+	return commandQuery.ReplaceAllString(command, "${1}[redacted]")
 }

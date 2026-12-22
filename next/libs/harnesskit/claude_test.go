@@ -9,6 +9,18 @@ import (
 	"testing"
 )
 
+func TestClaudeHistoryMCPArguments(t *testing.T) {
+	dir := t.TempDir()
+	data := `{"sessionId":"s","type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__test__get","input":{"id":9007199254740993}}]}}`
+	if err := os.WriteFile(filepath.Join(dir, "s.jsonl"), []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	events, _, err := claudeHistory(t.Context(), dir, "s")
+	if err != nil || len(events) != 1 || events[0].Call != `mcp__test__get({"id":9007199254740993})` {
+		t.Fatal(events, err)
+	}
+}
+
 func TestClaudeStreamJSON(t *testing.T) {
 	c := fake(t, "claude")
 	c.Model, c.Effort, c.PermissionMode = "alias", "low", "plan"

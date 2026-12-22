@@ -1,6 +1,7 @@
 package harnesskit
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -46,7 +47,7 @@ func TestToolDetails(t *testing.T) {
 		"SECRET=secret pwd":                                      "$ pwd",
 		"secret":                                                 "",
 	} {
-		e := codexItem(object{"type": "commandExecution", "command": command, "exitCode": float64(1), "aggregatedOutput": "secret"})
+		e := codexItem(object{"type": "commandExecution", "command": command, "exitCode": json.Number("1"), "aggregatedOutput": "secret"})
 		if e.Detail != want || e.ExitCode == nil || *e.ExitCode != 1 {
 			t.Errorf("%q got %+v", command, e)
 		}
@@ -68,6 +69,41 @@ func TestToolDetails(t *testing.T) {
 	}}})
 	if events[0].Detail != "$ pwd" || events[1].Detail != "/tmp/main.go" {
 		t.Fatal(events)
+	}
+}
+
+func TestFullMCPCall(t *testing.T) {
+	input := object{"text": "привет", "items": []any{object{"n": 42, "apiKey": "private"}, false, nil}}
+	const args = `({"items":[{"apiKey":"[redacted]","n":42},false,null],"text":"привет"})`
+	c := codexItem(object{"type": "mcpToolCall", "server": "tb_example", "tool": "echo", "arguments": input, "result": "private"})
+	if c.Detail != "tb_example.echo" || c.Call != c.Detail+args || c.Command != "" {
+		t.Errorf("Codex %+v", c)
+	}
+	claude := claudeEvents(object{"type": "assistant", "message": object{"content": []any{
+		object{"type": "tool_use", "name": "mcp__tb_example__echo", "input": input},
+	}}})
+	if claude[0].Call != "mcp__tb_example__echo"+args {
+		t.Errorf("Claude %+v", claude)
+	}
+	s := Session{loading: true}
+	s.acpUpdate(object{"sessionUpdate": "tool_call_update", "status": "completed",
+		"rawOutput": object{"metadata": object{"toolCalls": []any{
+			object{"tool": "tb_example.echo", "input": input, "output": "private"},
+			object{"tool": "tb_example.ping", "input": object{}},
+		}}}})
+	if s.replay[0].Call != "tb_example.echo"+args+"\ntb_example.ping({})" {
+		t.Errorf("OpenCode %+v", s.replay)
+	}
+}
+
+func TestMCPCallCredentials(t *testing.T) {
+	e := codexItem(object{"type": "mcpToolCall", "tool": "fetch", "arguments": object{
+		"headers":      object{"Authorization": "Bearer private", "X-API-Key": "private"},
+		"access_token": "private", "password": "private", "url": "https://name:private@example.com?token=private",
+		"command": "curl --token private", "query": "id=123",
+	}})
+	if strings.Contains(e.Call, "private") || !strings.Contains(e.Call, "id=123") || !strings.Contains(e.Call, "[redacted]") {
+		t.Fatal(e.Call)
 	}
 }
 

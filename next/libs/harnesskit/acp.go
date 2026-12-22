@@ -2,7 +2,9 @@ package harnesskit
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
+	"strings"
 )
 
 func (s *Session) acpParams(mcp []MCPServer) object {
@@ -28,7 +30,7 @@ func (s *Session) initACP(ctx context.Context, c Config) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if r["protocolVersion"] != float64(1) {
+	if r["protocolVersion"] != json.Number("1") {
 		return false, ErrUnsupported
 	}
 	caps := child(r, "agentCapabilities")
@@ -209,6 +211,18 @@ func (s *Session) acpUpdate(u object) {
 			e.Text = kind
 		}
 		e.setToolInput(child(u, "rawInput"))
+		// OpenCode reports calls inside execute as structured metadata on completion.
+		var calls []string
+		for _, call := range list(child(child(u, "rawOutput"), "metadata"), "toolCalls") {
+			name := toolName(str(call, "tool"))
+			if !strings.Contains(name, ".") {
+				continue
+			}
+			if text := toolCall(name, child(call, "input")); text != "" {
+				calls = append(calls, text)
+			}
+		}
+		e.Call = strings.Join(calls, "\n")
 		if e.Detail == "" {
 			e.Detail = toolPaths(list(u, "locations"))
 		}

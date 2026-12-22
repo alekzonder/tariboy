@@ -2,7 +2,6 @@ package harnesskit
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -134,9 +133,7 @@ func claudeModels(caps *Capabilities, models []object) {
 
 func (s *Session) claudeFrame(line []byte) bool {
 	var m object
-	decoder := json.NewDecoder(bytes.NewReader(line))
-	decoder.UseNumber() // Preserve tool input exactly when returning an approval.
-	if decoder.Decode(&m) != nil || len(bytes.TrimSpace(line[decoder.InputOffset():])) != 0 {
+	if !decodeLine(line, &m) {
 		return false
 	}
 	s.mu.Lock()
@@ -301,6 +298,7 @@ func claudeEvents(m object) []Event {
 			default:
 				if strings.HasPrefix(name, "mcp__") {
 					e.Detail = toolName(name)
+					e.Call = toolCall(e.Detail, child(part, "input"))
 				}
 			}
 			events = append(events, e)
@@ -363,7 +361,7 @@ func claudeHistory(ctx context.Context, dir, id string) ([]Event, *string, error
 			return nil, nil, err
 		}
 		var m object
-		if json.Unmarshal(scan.Bytes(), &m) != nil {
+		if !decodeLine(scan.Bytes(), &m) {
 			return nil, nil, ErrClosed
 		}
 		if m["sessionId"] != id {

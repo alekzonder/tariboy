@@ -309,7 +309,7 @@ func eventLine(e harnesskit.Event, expanded bool, width int) string {
 			return "  ▸ " + icon + "  " + commandPreview(e.Command, status, width) + "  " + status + "\n"
 		}
 		if expanded {
-			detail := cmp.Or(e.Detail, "No command or target available")
+			detail := cmp.Or(e.Call, e.Detail, "No command or target available")
 			if e.Command != "" {
 				detail = "$ " + e.Command
 			}

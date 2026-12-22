@@ -112,12 +112,15 @@ An ellipsis marks a shortened preview. Click either line or press Ctrl+T
 to see the complete command supplied by the harness, including chained
 commands and line breaks. The expanded view also shows the category,
 available exit code and IDs. Older events may contain only a summary.
-File and MCP calls can show affected paths or the tool name.
+File operations can show affected paths. Expand an MCP call to see its
+name and all reported arguments as JSON, for example
+`tb_example.echo({"text":"hello"})`. OpenCode reports nested calls
+when the enclosing tool finishes.
 
-Common credential arguments and environment assignments are masked as
-`[redacted]`. Treat commands and history as private. Shell text may
-contain sensitive values that masking cannot recognize. Tool output and
-raw input objects stay excluded. F2 shows current permission choices.
+Common credential fields and shell environment assignments are masked as
+`[redacted]`. Treat commands, arguments and history as private. Free text
+may contain sensitive values that masking cannot recognize. Tool output
+stays excluded. F2 shows current permission choices.
 Review a response before submitting.
 
 For an idle agent, sending starts a single iteration. For a running session,
