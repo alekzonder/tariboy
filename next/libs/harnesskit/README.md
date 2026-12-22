@@ -139,7 +139,9 @@ no cache. The CLI catalog cannot establish access through a provider.
 Use config.Catalog() to check installation in the launch environment and
 config.Executable() to resolve the same program as Start. The last PATH
 entry in Env wins when PATH is set repeatedly.
-Capabilities that need a handshake start as `unknown`. An unverified Codex
+Capabilities that need a handshake start as `unknown`. Codex 0.179.0 has
+also been verified for native resume only. Use 0.178.0 for the proxy,
+history, steering and permissions. An unverified Codex
 version retains unknown status for restore, history, steering and permissions.
 Codex history can still be queried when support is unknown. A read never
 authorizes proxy routing, restore, steering or permissions. Use
