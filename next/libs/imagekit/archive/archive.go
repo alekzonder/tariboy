@@ -69,6 +69,7 @@ type Manifest struct {
 	BuiltAt              string           `json:"-"`
 	Capabilities         []Capability     `json:"capabilities"`
 	Skills               []skill.Metadata `json:"skills"`
+	MCP                  []MCPServer      `json:"mcp,omitempty"`
 	PromptTemplateSHA256 string           `json:"prompt_template_sha256"`
 	Role                 *tfile.Role      `json:"role,omitempty"`
 	Digest               string           `json:"-"`
@@ -134,7 +135,7 @@ func AssemblePrepared(man Manifest, template Template, layers []Member, skills [
 	man.Skills = make([]skill.Metadata, 0, len(skills))
 	for _, s := range skills {
 		man.Skills = append(man.Skills, s.Metadata)
-		members = append(members, skillMembers(s)...)
+		members = append(members, treeMembers(s.Metadata.ArchiveRoot, s.Files)...)
 	}
 	if err := sealManifest(&man, members); err != nil {
 		return Image{}, err
@@ -166,14 +167,14 @@ func promptEntries(prompts []PromptLayer) ([]TemplateEntry, []Member, error) {
 	return entries, layers, nil
 }
 
-func skillMembers(s skill.Prepared) []Member {
-	out := make([]Member, 0, len(s.Files))
-	for _, file := range s.Files {
+func treeMembers(root string, files []skill.File) []Member {
+	out := make([]Member, 0, len(files))
+	for _, file := range files {
 		mode := modeFile
 		if file.Executable {
 			mode = modeExecutable
 		}
-		out = append(out, Member{Name: s.Metadata.ArchiveRoot + "/" + file.RelativePath, Mode: mode, Body: file.Body})
+		out = append(out, Member{Name: root + "/" + file.RelativePath, Mode: mode, Body: file.Body})
 	}
 	return out
 }

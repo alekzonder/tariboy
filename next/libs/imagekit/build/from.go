@@ -83,7 +83,14 @@ func (j *job) inherit(in preparedInputs) (archive.Image, error) {
 			caps = append(caps, c)
 		}
 	}
-	return archive.Assemble(j.name, j.opts.now(), mergedSkills(parent, in.skills), mergedPrompts(parent, in.prompts), role, caps...)
+	img, err := archive.Assemble(j.name, j.opts.now(), mergedSkills(parent, in.skills), mergedPrompts(parent, in.prompts), role, caps...)
+	if err != nil {
+		return archive.Image{}, err
+	}
+	if err := img.AddMCP(parent, j.mcp); err != nil {
+		return archive.Image{}, failure(err, "mcp_invalid", "MCP configuration too large", "Use at most 16 servers and 16 KiB of MCP metadata across the image.").WithField("mcp")
+	}
+	return img, nil
 }
 
 func mergedSkills(parent archive.Image, skills []skill.Prepared) []skill.Prepared {

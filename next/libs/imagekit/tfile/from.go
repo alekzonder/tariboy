@@ -48,6 +48,13 @@ func MergeLayers(ctx context.Context, layers []*File, remap Remap, loadingPrompt
 	}
 	merged := &File{}
 	for _, l := range layers {
+		if err := l.CheckMCPParent(len(merged.MCP) > 0); err != nil {
+			return nil, err
+		}
+		for _, srv := range l.MCP {
+			merged.MCP = slices.DeleteFunc(merged.MCP, func(old MCPEntry) bool { return old.Name == srv.Name })
+			merged.MCP = append(merged.MCP, srv)
+		}
 		merged.Capabilities = append(merged.Capabilities, l.Capabilities...)
 		merged.Skills = append(merged.Skills, l.Skills...)
 		merged.Prompts = append(merged.Prompts, l.Prompts...)

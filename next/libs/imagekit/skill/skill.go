@@ -190,7 +190,7 @@ func verifyCurrentMember(parent *os.File, name, displayPath string, opened os.Fi
 	return nil
 }
 
-func walkSkillDirectory(dir *os.File, root, relDir string, beforeOpen func(string) error, files *[]File, total *int64) error {
+func walkSkillDirectory(dir *os.File, root, relDir string, skipEvals bool, beforeOpen func(string) error, files *[]File, total *int64) error {
 	dirBefore, err := dir.Stat()
 	if err != nil {
 		return err
@@ -204,6 +204,12 @@ func walkSkillDirectory(dir *os.File, root, relDir string, beforeOpen func(strin
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
 	for _, entry := range entries {
+		// Skill evals are authoring evidence, never read during an iteration,
+		// so a root-level evals directory stays out of the packaged image.
+		if skipEvals && entry.Name() == "evals" && entry.IsDir() {
+			continue
+		}
+
 		if err := walkSkillEntry(dir, entry, root, relDir, beforeOpen, files, total); err != nil {
 			return err
 		}
@@ -224,11 +230,6 @@ func walkSkillEntry(dir *os.File, entry os.DirEntry, root, relDir string, before
 	name := entry.Name()
 	if name == "." || name == ".." || strings.ContainsRune(name, filepath.Separator) {
 		return fmt.Errorf("invalid skill member name %q", name)
-	}
-	// Skill evals are authoring evidence, never read during an iteration,
-	// so a root-level evals directory stays out of the packaged image.
-	if relDir == "" && name == "evals" && entry.IsDir() {
-		return nil
 	}
 	rel := name
 	if relDir != "" {
@@ -252,7 +253,7 @@ func walkSkillEntry(dir *os.File, entry os.DirEntry, root, relDir string, before
 	}
 	switch {
 	case opened.IsDir():
-		err = walkSkillDirectory(member, root, rel, beforeOpen, files, total)
+		err = walkSkillDirectory(member, root, rel, false, beforeOpen, files, total)
 	case opened.Mode().IsRegular():
 		err = collectSkillFile(member, opened, relSlash, displayPath, files, total)
 	default:
@@ -348,36 +349,10 @@ func PreparePinned(dir, expected, source, category string, beforeDescend func(st
 		return Prepared{}, errors.New("skill source root changed while resolving")
 	}
 	root = canonicalRoot
-	rootFile, err := openPinnedSkillRoot(root)
+	files, total, err := readTree(root, true, beforeDescend)
 	if err != nil {
 		return Prepared{}, err
 	}
-	defer rootFile.Close()
-	openedRootInfo, err := rootFile.Stat()
-	if err != nil {
-		return Prepared{}, err
-	}
-	rootInfo, err := os.Lstat(root)
-	if err != nil {
-		return Prepared{}, err
-	}
-	if !rootInfo.IsDir() || rootInfo.Mode()&os.ModeSymlink != 0 {
-		return Prepared{}, errors.New("skill source must be a regular directory")
-	}
-	if !openedRootInfo.IsDir() || !os.SameFile(rootInfo, openedRootInfo) {
-		return Prepared{}, errors.New("skill source changed while opening")
-	}
-	files := make([]File, 0)
-	var total int64
-	err = walkSkillDirectory(rootFile, root, "", beforeDescend, &files, &total)
-	if err != nil {
-		return Prepared{}, err
-	}
-	currentRootInfo, err := os.Lstat(root)
-	if err != nil || !snapshotUnchanged(openedRootInfo, currentRootInfo) {
-		return Prepared{}, errors.New("skill source root changed while reading")
-	}
-	sort.Slice(files, func(i, j int) bool { return files[i].RelativePath < files[j].RelativePath })
 	var skillBody []byte
 	for _, file := range files {
 		if file.RelativePath == "SKILL.md" {
@@ -434,4 +409,44 @@ func ValidateSet(skills []Prepared) error {
 		total += skill.Metadata.Size
 	}
 	return nil
+}
+
+// ReadTree pins each directory without following links and keeps all files,
+// including evals, for non-skill image trees.
+func ReadTree(root string, beforeDescend func(string) error) ([]File, int64, error) {
+	return readTree(root, false, beforeDescend)
+}
+
+func readTree(root string, skipEvals bool, beforeDescend func(string) error) ([]File, int64, error) {
+	rootFile, err := openPinnedSkillRoot(root)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rootFile.Close()
+	openedRootInfo, err := rootFile.Stat()
+	if err != nil {
+		return nil, 0, err
+	}
+	rootInfo, err := os.Lstat(root)
+	if err != nil {
+		return nil, 0, err
+	}
+	if !rootInfo.IsDir() || rootInfo.Mode()&os.ModeSymlink != 0 {
+		return nil, 0, errors.New("skill source must be a regular directory")
+	}
+	if !openedRootInfo.IsDir() || !os.SameFile(rootInfo, openedRootInfo) {
+		return nil, 0, errors.New("skill source changed while opening")
+	}
+	files := make([]File, 0)
+	var total int64
+	err = walkSkillDirectory(rootFile, root, "", skipEvals, beforeDescend, &files, &total)
+	if err != nil {
+		return nil, 0, err
+	}
+	currentRootInfo, err := os.Lstat(root)
+	if err != nil || !snapshotUnchanged(openedRootInfo, currentRootInfo) {
+		return nil, 0, errors.New("skill source root changed while reading")
+	}
+	sort.Slice(files, func(i, j int) bool { return files[i].RelativePath < files[j].RelativePath })
+	return files, total, nil
 }

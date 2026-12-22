@@ -138,6 +138,7 @@ type job struct {
 	f        *tfile.File
 	tags     []string
 	parent   archive.Image
+	mcp      []archive.MCPTree
 	cache    *statCache
 	remote   bool
 	lock     lock.File
@@ -190,6 +191,9 @@ func newJob(ctx context.Context, opts Options) (*job, error) {
 }
 
 func (j *job) load(loaded *tfile.File) error {
+	if err := loaded.CheckMCPParent(len(j.parent.Manifest.MCP) > 0); err != nil {
+		return err
+	}
 	j.dir = loaded.Dir
 	if err := j.prepareRestore(); err != nil {
 		return err
@@ -206,6 +210,9 @@ func (j *job) load(loaded *tfile.File) error {
 		return err
 	}
 	if err := j.confineEntries(); err != nil {
+		return err
+	}
+	if err := j.prepareMCP(); err != nil {
 		return err
 	}
 	if len(j.f.Prompts) > 0 {
