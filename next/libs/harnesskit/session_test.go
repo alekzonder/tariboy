@@ -213,6 +213,9 @@ func TestChild(t *testing.T) {
 		case "initialize":
 			version := "2.5.1"
 			agent := "codex/0.178.0"
+			if v := os.Getenv("CODEX_VERSION"); v != "" {
+				agent = "codex/" + v
+			}
 			if os.Getenv("UNKNOWN_VERSION") != "" {
 				agent = "codex/0.1.0"
 				version = ""
@@ -539,6 +542,25 @@ func TestPendingSnapshot(t *testing.T) {
 	}
 	if len(s.Snapshot().Permissions) != 0 {
 		t.Fatal("stale permission")
+	}
+}
+
+func TestCodex179ResumeOnly(t *testing.T) {
+	c := fake(t, "codex")
+	c.Env = append(c.Env, "CODEX_VERSION=0.179.0")
+	c.SessionID = "native"
+	s, err := Open(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	caps := s.Capabilities()
+	if caps.Resume != Supported || caps.History != Unknown || caps.Steering != Unknown || caps.Permissions != Unknown {
+		t.Fatal(caps)
+	}
+	c.Proxy = &Proxy{BaseURL: "http://127.0.0.1:4567/lease/v1"}
+	if _, err := Open(t.Context(), c); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("unverified proxy route: %v", err)
 	}
 }
 
