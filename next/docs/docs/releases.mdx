@@ -32,6 +32,23 @@ and start with fresh [state](architecture/state-model.mdx). Remove
 old TARIBOY_* overrides from the launch environment. Never synthesize
 a VERSION marker. No data migration is provided.
 
+## Changes in 0.914.0
+
+Agent images now use [static prompts](images/index.mdx#static-prompts).
+Remove `runtime` entries and rebuild affected images. Rebuild and reassign
+`basic` to pick up the instructions for [tmail current](reference/mail.md).
+Viewing a letter leaves it unread. Reply to requests and acknowledge
+notices. Enabled agents get up to five attempts per letter.
+
+Review grants before assigning an image. Creation defaults to all image
+capabilities and reassignment restores them. A different digest resets
+the persistent session binding and preserves iteration history.
+Claude Code and OpenCode load packaged skills natively. Codex and Cursor
+use a catalog with absolute paths. MCP remains native.
+
+Finish active iterations before upgrading. Keep the existing format 2
+base. Outstanding requests can wake enabled agents with mail access.
+
 ## Changes in 0.913.0
 
 The [interactive workspace](binaries/operator-cli.mdx#interactive-workspace)

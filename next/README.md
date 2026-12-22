@@ -46,7 +46,7 @@ Review the whole image before assignment. Its servers run with your OS permissio
 ## Distribution
 
 `make build` and `make build-core` build four programs in `bin/`.
-Keep them together. The repository version is `0.913.0`.
+Keep them together. The repository version is `0.914.0`.
 
 | Program | Role |
 | --- | --- |
