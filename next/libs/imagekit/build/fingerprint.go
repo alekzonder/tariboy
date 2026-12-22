@@ -121,7 +121,11 @@ func (c *statCache) save(path string) error {
 
 // Fingerprint hashes the local inputs of a source stage.
 func Fingerprint(f *tfile.File) (string, error) {
-	return (&job{ctx: context.Background(), f: f}).fingerprint(nil, nil)
+	j := job{ctx: context.Background(), f: f}
+	if err := j.prepareMCP(); err != nil {
+		return "", err
+	}
+	return j.fingerprint(nil, nil)
 }
 
 // fpInput is what the text of one entry depends on besides the entry.
@@ -151,6 +155,10 @@ func (j *job) fingerprint(lk *lock.File, prepared *preparedInputs) (string, erro
 		if err := in.skillText(&text, i, s); err != nil {
 			return "", s.Failure(err)
 		}
+	}
+	for _, tree := range j.mcp {
+		srv := tree.Server
+		fmt.Fprintf(&text, "mcp %q %q %q %s\n", srv.Name, srv.Command, srv.Args, srv.TreeSHA256)
 	}
 	skillDirs := f.SkillDirs()
 	for i, p := range f.Prompts {

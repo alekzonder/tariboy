@@ -156,6 +156,9 @@ func checkManifestFields(m Manifest, body []byte) error {
 	if m.SchemaVersion != 2 || m.PromptTemplateSHA256 == "" {
 		return errors.New("invalid role manifest")
 	}
+	if len(m.MCP) > 0 && !utf8.Valid(body) {
+		return errors.New("invalid MCP manifest encoding")
+	}
 	if err := checkRole(m.Role, body); err != nil {
 		return err
 	}
@@ -251,14 +254,16 @@ func validateEntry(i int, entry TemplateEntry, seen map[string]bool) error {
 	return nil
 }
 
-// checkMembers verifies the prompt layers and skills and rejects any member
-// neither of them nor the manifest and template claim.
+// checkMembers rejects any file outside the declared role.
 func checkMembers(man Manifest, template Template, members map[string]Member) error {
 	want := map[string]bool{manifestName: true, templateName: true}
 	if err := checkLayers(template, members, want); err != nil {
 		return err
 	}
 	if err := checkSkills(man.Skills, members, want); err != nil {
+		return err
+	}
+	if err := checkMCP(man.MCP, members, want); err != nil {
 		return err
 	}
 	for name := range members {
@@ -301,7 +306,7 @@ func checkSkills(skills []skill.Metadata, members map[string]Member, want map[st
 			return fmt.Errorf("invalid schema-v2 skill metadata at index %d", i)
 		}
 		roots[meta.ArchiveRoot] = true
-		files := skillFiles(meta, members, want)
+		files := treeFiles(meta.ArchiveRoot, members, want)
 		if err := skill.ValidatePrepared(meta, files); err != nil {
 			return fmt.Errorf("invalid schema-v2 skill %q: %w", meta.Name, err)
 		}
@@ -310,10 +315,10 @@ func checkSkills(skills []skill.Metadata, members map[string]Member, want map[st
 	return skill.ValidateSet(prepared)
 }
 
-// skillFiles collects the members under the skill's archive root, sorted by
+// treeFiles collects the members under the archive root, sorted by
 // relative path, and marks them in want.
-func skillFiles(meta skill.Metadata, members map[string]Member, want map[string]bool) []skill.File {
-	prefix := meta.ArchiveRoot + "/"
+func treeFiles(root string, members map[string]Member, want map[string]bool) []skill.File {
+	prefix := root + "/"
 	var files []skill.File
 	for name, m := range members {
 		rel, ok := strings.CutPrefix(name, prefix)

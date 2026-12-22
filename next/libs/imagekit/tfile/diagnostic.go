@@ -76,7 +76,7 @@ func decodeFailure(err error, fields map[string]yaml.Node) *diagnostickit.Diagno
 			if strings.Contains(msg, ": field ") && strings.Contains(msg, " not found in type ") {
 				return unknownField(msg, fields, line, err)
 			}
-			for _, key := range []string{"schema_version", "skills", "prompts", "capabilities", "from"} {
+			for _, key := range []string{"schema_version", "skills", "prompts", "capabilities", "from", "mcp"} {
 				if fields[key].Line == line {
 					return schemaFailure(key, line, err)
 				}
@@ -97,6 +97,8 @@ func unknownField(msg string, fields map[string]yaml.Node, line int, err error) 
 		if fields["capabilities"].Kind == 0 && namedEntries(node) {
 			return d.WithHint(`Rename this field to "capabilities". Keep the list of name entries.`)
 		}
+	case strings.HasSuffix(msg, " in type tfile.MCPEntry"):
+		return d.WithField("mcp").WithHint("Use name, dir, command and optional args in an MCP entry.")
 	case strings.HasSuffix(msg, " in type tfile.SkillEntry"):
 		return d.WithField("skills").WithHint("Use dir, git, path, ref, url or only in a skill entry.")
 	case strings.HasSuffix(msg, " in type tfile.PromptEntry"):
@@ -104,7 +106,7 @@ func unknownField(msg string, fields map[string]yaml.Node, line int, err error) 
 	case strings.HasSuffix(msg, " in type tfile.Capability"):
 		return d.WithField("capabilities").WithHint("Use name in a capability entry.")
 	}
-	return d.WithHint("Use schema_version, from, capabilities, skills or prompts at the top level.")
+	return d.WithHint("Use schema_version, from, capabilities, skills, prompts or mcp at the top level.")
 }
 
 func namedEntries(node yaml.Node) bool {
@@ -125,15 +127,17 @@ type rule string
 func (r rule) Error() string { return string(r) }
 
 func schemaFailure(field string, line int, err error) *diagnostickit.Diagnostic {
-	hint := "Use a mapping with schema_version 4."
+	hint := "Use a mapping with schema_version 4 or 5."
 	section, _, _ := strings.Cut(field, "[")
 	switch section {
 	case "schema_version":
-		hint = "Use schema_version 4."
+		hint = "Use schema_version 4 or 5."
 	case "from":
 		hint = "Use an image reference or a path starting with ./, ../ or /."
 	case "capabilities":
 		hint = "Use a list of entries with a unique, nonempty name."
+	case "mcp":
+		hint = "Use schema_version 5 and a list of MCP servers with name, dir, command and optional string args."
 	case "skills":
 		hint = "Use a list of skills. Specify exactly one of dir, git or url per entry."
 	case "prompts":

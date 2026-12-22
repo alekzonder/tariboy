@@ -1,4 +1,4 @@
-// Package tfile parses Tariboyfile.yaml (schema v4), follows local parents
+// Package tfile parses Tariboyfile.yaml (schemas v4 and v5), follows local parents
 // and resolves local entries. Remote entries are fetched by the source
 // package.
 package tfile
@@ -82,6 +82,7 @@ type File struct {
 	Capabilities  []Capability  `yaml:"capabilities"`
 	Skills        []SkillEntry  `yaml:"skills"`
 	Prompts       []PromptEntry `yaml:"prompts"`
+	MCP           []MCPEntry    `yaml:"mcp,omitempty"`
 	// Remap is the path remap LoadWith was given; nil for none. Resolvers of
 	// the file's entries pass it on.
 	Remap Remap `yaml:"-"`
@@ -145,8 +146,11 @@ func decode(path string, data []byte, fields map[string]yaml.Node) (*File, error
 }
 
 func (f *File) validate(fields map[string]yaml.Node) error {
-	if f.SchemaVersion != 4 {
-		return schemaFailure("schema_version", fields["schema_version"].Line, fmt.Errorf("schema_version must be 4, got %d", f.SchemaVersion))
+	if f.SchemaVersion != 4 && f.SchemaVersion != 5 {
+		return schemaFailure("schema_version", fields["schema_version"].Line, fmt.Errorf("schema_version must be 4 or 5, got %d", f.SchemaVersion))
+	}
+	if err := f.validateMCP(fields["mcp"]); err != nil {
+		return err
 	}
 	if node, ok := fields["from"]; ok && (node.Tag != "!!str" || strings.TrimSpace(f.From) == "") {
 		return schemaFailure("from", node.Line, errors.New("from requires a path or image reference"))

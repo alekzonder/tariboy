@@ -77,10 +77,11 @@ func checkEntry(h *tar.Header) error {
 	if !ok || path.Clean(n) != n || strings.Contains(n, "\\") || !filepath.IsLocal(n) || len(n) > 512 || h.Typeflag != tar.TypeReg || h.Linkname != "" || h.Mode != 0600 && h.Mode != 0700 {
 		return errors.New("unsafe OCI layer entry")
 	}
-	if n != "manifest.json" && n != "prompt/template.json" && !strings.HasPrefix(n, "prompt/layers/") && !strings.HasPrefix(n, "skills/") {
+	tree := strings.HasPrefix(n, "skills/") || strings.HasPrefix(n, "mcp/")
+	if n != "manifest.json" && n != "prompt/template.json" && !strings.HasPrefix(n, "prompt/layers/") && !tree {
 		return errors.New("unexpected agent image file")
 	}
-	if strings.HasPrefix(path.Base(n), ".wh.") && (path.Base(n) != ".wh..wh..opq" || h.Size != 0 || !strings.HasPrefix(n, "skills/") || strings.Count(n, "/") != 2) {
+	if strings.HasPrefix(path.Base(n), ".wh.") && (path.Base(n) != ".wh..wh..opq" || h.Size != 0 || !tree || strings.Count(n, "/") != 2) {
 		return errors.New("unsupported whiteout")
 	}
 	return nil

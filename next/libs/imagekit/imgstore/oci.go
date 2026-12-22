@@ -216,39 +216,47 @@ func (s Store) assemble(ctx context.Context, img archive.Image, parent string, n
 	return desc.Digest.Hex, err
 }
 
-// Keep complete changed skill trees. An opaque directory masks obsolete inherited files.
-func delta(base, img archive.Image) [2][]archive.Member {
-	var layers [2][]archive.Member
+// Keep changed trees whole. Opaque directories mask obsolete inherited files.
+func delta(base, img archive.Image) [3][]archive.Member {
+	var layers [3][]archive.Member
 	trees := map[string]string{}
 	for _, sk := range base.Manifest.Skills {
-		trees[sk.Name] = sk.TreeSHA256
+		trees[sk.ArchiveRoot] = sk.TreeSHA256
+	}
+	for _, srv := range base.Manifest.MCP {
+		trees[srv.ArchiveRoot] = srv.TreeSHA256
+	}
+	appendTree := func(layer int, root, hash string) {
+		if old, ok := trees[root]; ok {
+			if old == hash {
+				return
+			}
+			layers[layer] = append(layers[layer], archive.Member{Name: root + "/.wh..wh..opq", Mode: 0600})
+		}
+		for _, file := range img.Members {
+			if strings.HasPrefix(file.Name, root+"/") {
+				layers[layer] = append(layers[layer], file)
+			}
+		}
 	}
 	for _, sk := range img.Manifest.Skills {
-		if old, ok := trees[sk.Name]; ok {
-			if old == sk.TreeSHA256 {
-				continue
-			}
-			layers[0] = append(layers[0], archive.Member{Name: sk.ArchiveRoot + "/.wh..wh..opq", Mode: 0600})
-		}
-		pref := sk.ArchiveRoot + "/"
-		for _, file := range img.Members {
-			if strings.HasPrefix(file.Name, pref) {
-				layers[0] = append(layers[0], file)
-			}
-		}
+		appendTree(0, sk.ArchiveRoot, sk.TreeSHA256)
+	}
+	for _, srv := range img.Manifest.MCP {
+		appendTree(1, srv.ArchiveRoot, srv.TreeSHA256)
 	}
 	previous := map[string][]byte{}
 	for _, f := range base.Members {
 		previous[f.Name] = f.Body
 	}
 	for _, f := range img.Members {
-		if strings.HasPrefix(f.Name, "skills/") {
+		if strings.HasPrefix(f.Name, "skills/") || strings.HasPrefix(f.Name, "mcp/") {
 			continue
 		}
 		if body, ok := previous[f.Name]; ok && bytes.Equal(body, f.Body) {
 			continue
 		}
-		layers[1] = append(layers[1], f)
+		layers[2] = append(layers[2], f)
 	}
 	return layers
 }

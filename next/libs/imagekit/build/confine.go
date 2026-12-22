@@ -9,7 +9,7 @@ import (
 )
 
 // A Store image is confined to its Store, like tariboy's Store builds: every
-// from layer, local skill directory and local prompt file must lie inside
+// from layer, local skill, MCP directory and prompt file must lie inside
 // the canonical Store root. Remote entries, and skills restored into the tbox
 // cache from skills-lock.json, are exempt; local skills-lock.json sources are
 // confined by the restorer. A --path build (no StoreRoot) is not confined.
@@ -42,7 +42,7 @@ func (j *job) confineLayer(dir string) error {
 	return nil
 }
 
-// confineEntries checks the local skill and prompt entries as written,
+// confineEntries checks the local entries as written,
 // before the skills-lock.json remap. A path that cannot be located is left
 // to the build, which reports it.
 func (j *job) confineEntries() error {
@@ -56,6 +56,11 @@ func (j *job) confineEntries() error {
 		}
 		if abs, err := tfile.EntryPath(s.BaseDir, s.Dir, "skill"); err == nil && !insideStore(root, abs) {
 			return outsideStore("skill", s.Dir)
+		}
+	}
+	for _, s := range j.f.MCP {
+		if !insideStore(root, filepath.Join(s.BaseDir, s.Dir)) {
+			return outsideStore("mcp", s.Dir)
 		}
 	}
 	for _, p := range j.f.Prompts {
