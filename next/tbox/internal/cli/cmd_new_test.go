@@ -40,7 +40,7 @@ func TestImageNewBuildsFromDirStore(t *testing.T) {
 		t.Fatalf("new: %d %q %q", code, out, errs)
 	}
 	src := filepath.Join(home, "sources", "demo")
-	if !strings.Contains(out, "created "+src+"\n") || !strings.Contains(out, "built demo:0.1.0 ") {
+	if !strings.Contains(out, "created "+src+"\n") || !strings.Contains(out, "built demo:latest ") {
 		t.Fatalf("output %q", out)
 	}
 	code, out, _ = runIn(t, home, "/", "image", "show", "demo")
@@ -50,7 +50,7 @@ func TestImageNewBuildsFromDirStore(t *testing.T) {
 	if code, out, _ = runIn(t, home, "/", "image", "new", "demo", "--skill", "s/a"); code != 1 || out != "" {
 		t.Fatalf("existing source: %d %q", code, out)
 	}
-	if code, out, errs = runIn(t, home, "/", "image", "new", "demo", "--skill", "s/a", "--force", "--version", "0.2.0"); code != 0 || !strings.Contains(out, "built demo:0.2.0 ") {
+	if code, out, errs = runIn(t, home, "/", "image", "new", "demo", "--skill", "s/a", "--force"); code != 0 || !strings.Contains(out, "built demo:latest ") {
 		t.Fatalf("force: %d %q %q", code, out, errs)
 	}
 }
@@ -126,7 +126,7 @@ func TestImageNewRebuildsAfterStoreRemovalAndEdit(t *testing.T) {
 	body, _ := os.ReadFile(filepath.Join(src, "Tariboyfile.yaml"))
 	writeFile(t, filepath.Join(src, "Tariboyfile.yaml"), string(body)+"  - file: ./instructions.md\n")
 	code, out, errs := runIn(t, home, "/", "build", "--path", src)
-	if code != 0 || !strings.Contains(out, "built demo:0.1.0") {
+	if code != 0 || !strings.Contains(out, "built demo:latest") {
 		t.Fatalf("rebuild: %d %q %q", code, out, errs)
 	}
 }
@@ -142,7 +142,7 @@ func TestImageNewNoBuildThenFirstBuildWithoutStore(t *testing.T) {
 	}
 	runIn(t, home, "/", "store", "remove", "g")
 	code, out, errs := runIn(t, home, "/", "build", "--path", filepath.Join(home, "sources", "demo"))
-	if code != 0 || !strings.Contains(out, "built demo:0.1.0") {
+	if code != 0 || !strings.Contains(out, "built demo:latest") {
 		t.Fatalf("%d %q %q", code, out, errs)
 	}
 }
@@ -157,7 +157,7 @@ func TestImageNewRootSkills(t *testing.T) {
 	home := t.TempDir()
 	runIn(t, home, "/", "store", "add", "d", root)
 	code, out, errs := runIn(t, home, "/", "image", "new", "fromdir", "--skill", "d/rooty")
-	if code != 0 || !strings.Contains(out, "built fromdir:0.1.0") {
+	if code != 0 || !strings.Contains(out, "built fromdir:latest") {
 		t.Fatalf("dir store: %d %q %q", code, out, errs)
 	}
 	if _, out, _ := runIn(t, home, "/", "image", "show", "fromdir"); !strings.Contains(out, "rooty: Root skill") {
@@ -175,7 +175,7 @@ func TestImageNewRootSkills(t *testing.T) {
 	}
 	runIn(t, home, "/", "store", "add", "g", "file://"+grepo)
 	code, out, errs = runIn(t, home, "/", "image", "new", "fromgit", "--skill", "g/gitroot")
-	if code != 0 || !strings.Contains(out, "built fromgit:0.1.0") {
+	if code != 0 || !strings.Contains(out, "built fromgit:latest") {
 		t.Fatalf("git store: %d %q %q", code, out, errs)
 	}
 	if _, out, _ := runIn(t, home, "/", "image", "show", "fromgit"); !strings.Contains(out, "gitroot: Git root skill") {

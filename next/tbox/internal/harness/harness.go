@@ -93,9 +93,7 @@ func Installed(host Host) []string {
 }
 
 // CleanAll removes what tbox prepared for harness sessions: every adapter's
-// files outside $TBOX_HOME and the run directories. With an image name it
-// limits both to that image; its run directories are found by the image name
-// in their unpacked manifest, so run directories of removed tags go too.
+// files outside $TBOX_HOME and the selected run directories.
 func CleanAll(host Host, home paths.Home, image string) error {
 	var errs []error
 	for _, n := range names {
@@ -105,50 +103,11 @@ func CleanAll(host Host, home paths.Home, image string) error {
 			}
 		}
 	}
-	if image == "" {
-		errs = append(errs, os.RemoveAll(home.RunRoot()))
-		return errors.Join(errs...)
+	root := home.RunRoot()
+	if image != "" {
+		root = rundir.ImageRoot(home, image)
 	}
-	digests, err := os.ReadDir(home.RunRoot())
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		errs = append(errs, err)
-	}
-	for _, d := range digests {
-		if !d.IsDir() {
-			continue
-		}
-		dir := filepath.Join(home.RunRoot(), d.Name())
-		mine, readable := runOfImage(dir, image)
-		switch {
-		case mine:
-			errs = append(errs, os.RemoveAll(dir))
-		case !readable:
-			host.note("tbox: kept run directory %s: its image cannot be read; tbox clean without an image removes it", dir)
-		}
-	}
-	return errors.Join(errs...)
-}
-
-// runOfImage reports whether any harness run under the digest directory dir
-// holds an unpacked image named image, and whether every run there could be
-// read.
-func runOfImage(dir, image string) (mine, readable bool) {
-	runs, _ := os.ReadDir(dir)
-	readable = true
-	for _, r := range runs {
-		if !r.IsDir() {
-			continue
-		}
-		run, err := rundir.Open(filepath.Join(dir, r.Name(), "image"))
-		if err != nil {
-			readable = false
-			continue
-		}
-		if run.Name == image {
-			return true, true
-		}
-	}
-	return false, readable
+	return errors.Join(append(errs, os.RemoveAll(root))...)
 }
 
 // lookPath resolves a harness binary with an error that names it.
@@ -165,6 +124,8 @@ func imageEnv(run rundir.Run) []string {
 	ref := run.Name
 	if run.Tag != "" {
 		ref += ":" + run.Tag
+	} else if run.Name != "sha256:"+run.Digest {
+		ref += "@sha256:" + run.Digest
 	}
 	return []string{agentmode.EnvImageDir + "=" + run.ImageDir, agentmode.EnvImage + "=" + ref}
 }

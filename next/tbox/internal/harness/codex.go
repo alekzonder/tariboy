@@ -232,14 +232,7 @@ func fillCodexModule(stage string, run rundir.Run, rec codexRecord) error {
 	return os.WriteFile(filepath.Join(stage, codexDigestFile), append(body, '\n'), 0o600)
 }
 
-// codexModuleVersion is the image version, else the first 12 digest
-// characters. A version that is not a safe single path element falls back
-// to the digest too.
 func codexModuleVersion(run rundir.Run) string {
-	v := strings.TrimSpace(run.ImageVersion)
-	if v != "" && v != "." && v != ".." && !strings.ContainsAny(v, `/\`) {
-		return v
-	}
 	d := run.Digest
 	if len(d) > 12 {
 		d = d[:12]

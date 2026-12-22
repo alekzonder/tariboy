@@ -42,7 +42,7 @@ func TestClaudePrepareTwoSkills(t *testing.T) {
 		t.Fatalf("env %v", launch.Env)
 	}
 	manifest, err := os.ReadFile(filepath.Join(module, ".claude-plugin", "plugin.json"))
-	if err != nil || string(manifest) != "{\n  \"name\": \"demo\",\n  \"version\": \"1.2.0\"\n}\n" {
+	if err != nil || string(manifest) != "{\n  \"name\": \"demo\",\n  \"version\": \"0.0.0\"\n}\n" {
 		t.Fatalf("module.json %q %v", manifest, err)
 	}
 	body, err := os.ReadFile(filepath.Join(module, "skills", "beta", "SKILL.md"))
@@ -84,9 +84,8 @@ func TestClaudePrepareIsIdempotent(t *testing.T) {
 	}
 }
 
-func TestClaudeEmptyPromptAndNoVersion(t *testing.T) {
+func TestClaudeEmptyPrompt(t *testing.T) {
 	run := twoSkillRun(t, "")
-	run.ImageVersion = ""
 	launch, err := claude{}.Prepare(context.Background(), claudeHost("2.1.227").host(), run, nil)
 	if err != nil {
 		t.Fatal(err)

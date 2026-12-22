@@ -22,7 +22,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/alekzonder/tariboy/next/tbox/internal/rundir"
 )
@@ -119,14 +118,10 @@ func writeClaudeModule(run rundir.Run) (string, error) {
 }
 
 func claudeManifest(run rundir.Run) ([]byte, error) {
-	version := strings.TrimSpace(run.ImageVersion)
-	if version == "" {
-		version = "0.0.0"
-	}
 	body, err := json.MarshalIndent(struct {
 		Name    string `json:"name"`
 		Version string `json:"version"`
-	}{moduleName(run.Name), version}, "", "  ")
+	}{moduleName(run.Name), "0.0.0"}, "", "  ")
 	if err != nil {
 		return nil, err
 	}

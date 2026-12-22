@@ -53,9 +53,9 @@ func runImages(env *Env, args []string) int {
 	}
 	if len(entries) > 0 {
 		tw := tabwriter.NewWriter(env.Stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "NAME\tTAG\tVERSION\tDIGEST\tBUILT")
+		fmt.Fprintln(tw, "NAME\tTAG\tDIGEST\tBUILT")
 		for _, e := range entries {
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", safe(e.Name), safe(e.Tag), safe(e.ImageVersion), safe(short(e.Digest)), safe(e.BuiltAt))
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", safe(e.Name), safe(e.Tag), safe(short(e.Digest)), safe(e.BuiltAt))
 		}
 		if err := tw.Flush(); err != nil {
 			return fail(env, err)
@@ -68,9 +68,9 @@ func runImages(env *Env, args []string) int {
 		fmt.Fprintln(env.Stdout)
 	}
 	tw := tabwriter.NewWriter(env.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "STORE/IMAGE\tVERSION\tSTATUS")
+	fmt.Fprintln(tw, "STORE/IMAGE\tSTATUS")
 	for _, r := range rows {
-		fmt.Fprintf(tw, "%s\t%s\t%s\n", r[0], r[1], r[2])
+		fmt.Fprintf(tw, "%s\t%s\n", r[0], r[1])
 	}
 	if err := tw.Flush(); err != nil {
 		return fail(env, err)
@@ -78,10 +78,8 @@ func runImages(env *Env, args []string) int {
 	return 0
 }
 
-// storeImageRows lists the images of every Store as STORE/IMAGE, VERSION and
-// STATUS: built when a built image of that name has the same image_version,
-// not built, or the error of the row. Cells are already safe to print.
-func storeImageRows(env *Env, built []imgstore.Entry) [][3]string {
+// Store status indicates whether a local tag exists for this image name.
+func storeImageRows(env *Env, built []imgstore.Entry) [][2]string {
 	r, err := openRegistry(env)
 	if err != nil {
 		return nil
@@ -91,23 +89,23 @@ func storeImageRows(env *Env, built []imgstore.Entry) [][3]string {
 		fmt.Fprintf(env.Stderr, "warning: %s\n", safe(err.Error()))
 		return nil
 	}
-	have := map[[2]string]bool{}
+	have := map[string]bool{}
 	for _, e := range built {
-		have[[2]string{e.Name, e.ImageVersion}] = true
+		have[e.Name] = true
 	}
-	var rows [][3]string
+	var rows [][2]string
 	for _, si := range all {
 		for _, i := range si.inv.Images {
 			label := safe(si.store.Name) + "/" + safe(i.Name)
 			switch {
 			case i.Err != "" && i.Name == "":
-				rows = append(rows, [3]string{safe(si.store.Name), "", "error: " + safe(i.Err)})
+				rows = append(rows, [2]string{safe(si.store.Name), "error: " + safe(i.Err)})
 			case i.Err != "":
-				rows = append(rows, [3]string{label, "", "error: " + safe(i.Err)})
-			case have[[2]string{i.Name, i.Version}]:
-				rows = append(rows, [3]string{label, safe(i.Version), "built"})
+				rows = append(rows, [2]string{label, "error: " + safe(i.Err)})
+			case have[i.Name]:
+				rows = append(rows, [2]string{label, "built"})
 			default:
-				rows = append(rows, [3]string{label, safe(i.Version), "not built"})
+				rows = append(rows, [2]string{label, "not built"})
 			}
 		}
 	}
@@ -129,20 +127,18 @@ func runImage(env *Env, args []string) int {
 		fmt.Fprint(env.Stderr, imageUsage)
 		return 2
 	}
-	// An image named before the name rule was tightened can still be shown
-	// and removed.
-	ref, err := imgstore.ParseExistingRef(pos[0])
-	if err != nil {
-		return fail(env, err)
-	}
 	store, err := openStore(env)
 	if err != nil {
 		return fail(env, err)
 	}
 	if args[0] == "rm" {
+		ref, err := imgstore.ParseRef(pos[0])
+		if err != nil {
+			return fail(env, err)
+		}
 		return removeImage(env, store, ref)
 	}
-	return showImage(env, store, ref)
+	return showImage(env, store, pos[0])
 }
 
 func removeImage(env *Env, store imgstore.Store, ref imgstore.Ref) int {
@@ -156,22 +152,22 @@ func removeImage(env *Env, store imgstore.Store, ref imgstore.Ref) int {
 	return 0
 }
 
-func showImage(env *Env, store imgstore.Store, ref imgstore.Ref) int {
-	img, err := store.Open(ref)
+func showImage(env *Env, store imgstore.Store, ref string) int {
+	img, err := store.OpenReference(ref)
 	if err != nil {
 		return fail(env, err)
+	}
+	if img.Manifest.Tag != "" {
+		ref = img.Manifest.Name + ":" + img.Manifest.Tag
 	}
 	printImage(env, ref, img)
 	return 0
 }
 
-func printImage(env *Env, ref imgstore.Ref, img archive.Image) {
+func printImage(env *Env, ref string, img archive.Image) {
 	m := img.Manifest
 	w := env.Stdout
 	fmt.Fprintf(w, "ref: %s\nname: %s\ndigest: %s\n", ref, safe(m.Name), safe(m.Digest))
-	if m.ImageVersion != "" {
-		fmt.Fprintf(w, "version: %s\n", safe(m.ImageVersion))
-	}
 	fmt.Fprintf(w, "built: %s\nschema: %d\n", safe(m.BuiltAt), m.SchemaVersion)
 	if m.Role != nil {
 		fmt.Fprintf(w, "role: %s\n", safe(m.Role.Text))

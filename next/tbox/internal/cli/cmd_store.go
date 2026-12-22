@@ -150,7 +150,7 @@ func printInventory(w io.Writer, inv stores.Inventory) {
 			fmt.Fprintf(w, "  %s\terror: %s\n", safe(i.Name), safe(i.Err))
 			continue
 		}
-		fmt.Fprintf(w, "  %s\t%s\tschema %d\n", safe(i.Name), safe(i.Version), i.Schema)
+		fmt.Fprintf(w, "  %s\tschema %d\n", safe(i.Name), i.Schema)
 	}
 	fmt.Fprintln(w, "skills:")
 	for _, s := range inv.Skills {

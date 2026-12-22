@@ -9,9 +9,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/alekzonder/tariboy/next/libs/imagekit/imgstore"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/paths"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/stores"
+	"github.com/alekzonder/tariboy/next/tbox/internal/construct"
 	"github.com/alekzonder/tariboy/next/tbox/internal/harness"
 	"github.com/alekzonder/tariboy/next/tbox/internal/tui"
 )
@@ -94,7 +94,7 @@ func checkNewName(home paths.Home, name string, force bool) error {
 // newNameProblem returns a short reason for the prompt and the full error,
 // both empty when name is acceptable.
 func newNameProblem(home paths.Home, name string, force bool) (string, error) {
-	if err := imgstore.CheckName(name); err != nil {
+	if err := construct.CheckName(name); err != nil {
 		return err.Error(), err
 	}
 	dir := filepath.Join(home.SourcesDir(), name)
@@ -255,10 +255,10 @@ func pickImage(env *Env, t tui.Terminal) (string, error) {
 	}
 	var items []tui.Item
 	var refs []string
-	have := map[[2]string]bool{}
+	have := map[string]bool{}
 	for _, e := range built {
-		have[[2]string{e.Name, e.ImageVersion}] = true
-		items = append(items, tui.Item{Label: e.Name + ":" + e.Tag, Detail: strings.TrimSpace(e.ImageVersion + " " + short(e.Digest))})
+		have[e.Name] = true
+		items = append(items, tui.Item{Label: e.Name + ":" + e.Tag, Detail: short(e.Digest)})
 		refs = append(refs, e.Name+":"+e.Tag)
 	}
 	if r, rerr := openRegistry(env); rerr == nil {
@@ -269,10 +269,10 @@ func pickImage(env *Env, t tui.Terminal) (string, error) {
 						continue
 					}
 					status := "not built"
-					if have[[2]string{i.Name, i.Version}] {
+					if have[i.Name] {
 						status = "built"
 					}
-					items = append(items, tui.Item{Label: si.store.Name + "/" + i.Name, Detail: strings.TrimSpace(i.Version + " " + status)})
+					items = append(items, tui.Item{Label: si.store.Name + "/" + i.Name, Detail: status})
 					refs = append(refs, si.store.Name+"/"+i.Name)
 				}
 			}

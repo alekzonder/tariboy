@@ -66,11 +66,11 @@ func runRun(env *Env, args []string) int {
 	if code != 0 {
 		return code
 	}
-	img, err := store.Open(ref)
+	img, err := store.OpenReference(ref)
 	if err != nil {
 		return failMissing(env, store, ref, err)
 	}
-	run, err := rundir.Prepare(home.RunHome(env.Getenv), img, ref, harnessName)
+	run, err := rundir.Prepare(home.RunHome(env.Getenv), img, store.SnapshotDir(img.Manifest.Digest), harnessName)
 	if err != nil {
 		return fail(env, err)
 	}
@@ -100,28 +100,24 @@ func splitDashDash(args []string) (own, extra []string) {
 
 // resolveRunRef returns the image to run, building it first for --path and
 // for a STORE/IMAGE selector.
-func resolveRunRef(env *Env, home paths.Home, path string, pos []string) (imgstore.Ref, int) {
+func resolveRunRef(env *Env, home paths.Home, path string, pos []string) (string, int) {
 	opts := build.Options{Tags: []string{"latest"}}
 	label := ""
 	switch {
 	case path != "":
 		opts.SourceDir = absDir(env, path)
-	case strings.Contains(pos[0], "/"):
+	case strings.Contains(pos[0], "/") && !strings.ContainsAny(pos[0], ":@"):
 		label = pos[0]
 	default:
-		ref, err := imgstore.ParseRef(pos[0])
-		if err != nil {
-			return imgstore.Ref{}, fail(env, err)
-		}
-		return ref, 0
+		return pos[0], 0
 	}
 	res, err := buildImage(env, home, opts, label)
 	if err != nil {
-		return imgstore.Ref{}, fail(env, err)
+		return "", fail(env, err)
 	}
 	printWarnings(env, res.Result)
 	printRunBuild(env, res)
-	return imgstore.Ref{Name: res.Name, Tag: "latest"}, 0
+	return res.Name + ":latest", 0
 }
 
 func printRunBuild(env *Env, res builtResult) {
@@ -139,11 +135,11 @@ func printRunBuild(env *Env, res builtResult) {
 }
 
 // failMissing reports a missing image together with the built images.
-func failMissing(env *Env, store imgstore.Store, ref imgstore.Ref, err error) int {
+func failMissing(env *Env, store imgstore.Store, ref string, err error) int {
 	if !errors.Is(err, imgstore.ErrNotFound) {
 		return fail(env, err)
 	}
-	fmt.Fprintf(env.Stderr, "tbox: image %s not found\n", ref)
+	fmt.Fprintf(env.Stderr, "tbox: image %s not found\n", safe(ref))
 	entries, lerr := store.List()
 	if lerr != nil || len(entries) == 0 {
 		fmt.Fprintln(env.Stderr, "no images are built; run tbox build --path DIR")

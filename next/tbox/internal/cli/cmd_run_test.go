@@ -153,3 +153,21 @@ func TestImageNewHintEndsWithNewline(t *testing.T) {
 		t.Fatalf("%d %q", r.code, r.err)
 	}
 }
+
+func TestRunExplicitLocalReferenceBeforeStoreSelector(t *testing.T) {
+	home := t.TempDir()
+	code, out, err := runIn(t, home, "/", "build", "--path", demoSource(t), "--name", "team/demo", "--tag", "trial")
+	if code != 0 {
+		t.Fatal(err)
+	}
+	digest := strings.Fields(out)[2]
+	for _, ref := range []string{"team/demo:trial", "team/demo@sha256:" + digest, "sha256:" + digest} {
+		code, stderr, call := runWithExec(t, home, "/", "run", ref, "claude")
+		if code != 0 || call == nil || !slices.Contains(call.env, "TBOX_IMAGE_DIR="+filepath.Join(home, "images", "snapshots", digest)) || !slices.Contains(call.env, "TBOX_IMAGE="+ref) {
+			t.Fatalf("run %s: %d %q %+v", ref, code, stderr, call)
+		}
+	}
+	if code, stderr, _ := runWithExec(t, home, "/", "run", "team/demo:missing", "claude"); code != 1 || strings.Contains(stderr, "store not found") {
+		t.Fatalf("missing explicit reference: %d %q", code, stderr)
+	}
+}
