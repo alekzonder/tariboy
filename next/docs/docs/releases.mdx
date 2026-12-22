@@ -32,6 +32,24 @@ and start with fresh [state](architecture/state-model.mdx). Remove
 old TARIBOY_* overrides from the launch environment. Never synthesize
 a VERSION marker. No data migration is provided.
 
+## Changes in 0.912.0
+
+Package [local MCP servers](images/index.mdx#local-mcp-servers) in a schema 5
+agent image. Codex, OpenCode and Claude Code receive the assigned servers
+on every iteration, including resume. Only assign trusted images. Their
+servers can run with your OS permissions as soon as the harness connects.
+Schema 4 roles without MCP continue to work. Keep your existing format 2 base.
+
+New agents use [native sessions](architecture/iteration-loop.mdx#execution-modes)
+with fresh context when supported. Select `--execution-mode exec` to run
+directly or `--session-policy persistent` to resume between iterations.
+Existing agents retain their execution mode. Codex 0.179.0 supports
+resume. The AI proxy still requires Codex 0.178.0.
+
+Build with `tariboy image build ./store/images/basic -t basic:dev`.
+A full registry reference also works with `-t` and as the single argument
+to `tariboy image push`.
+
 ## Changes in 0.911.0
 
 [Agent images](images/index.mdx) now use OCI layers. Build and run locally,

@@ -2,4 +2,4 @@
 package version
 
 // Version mirrors the standalone runtime pin via scripts/set-version.sh.
-const Version = "0.911.0"
+const Version = "0.912.0"
