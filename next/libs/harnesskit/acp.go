@@ -5,8 +5,12 @@ import (
 	"slices"
 )
 
-func (s *Session) acpParams() object {
-	p := object{"cwd": s.cwd, "mcpServers": []object{}}
+func (s *Session) acpParams(mcp []MCPServer) object {
+	servers := make([]object, 0, len(mcp))
+	for _, server := range mcp {
+		servers = append(servers, object{"name": server.nativeName(), "command": server.Command, "args": server.args(), "env": []object{}})
+	}
+	p := object{"cwd": s.cwd, "mcpServers": servers}
 	if s.id != "" {
 		p["sessionId"] = s.id
 	}
@@ -57,7 +61,7 @@ func (s *Session) openACP(ctx context.Context, c Config) error {
 			return ErrUnsupported
 		}
 	}
-	r, err := s.call(ctx, method, s.acpParams())
+	r, err := s.call(ctx, method, s.acpParams(c.MCP))
 	if err != nil {
 		return err
 	}

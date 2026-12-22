@@ -50,7 +50,7 @@ func (s *Session) claudeArgs(c Config, args []string) []string {
 	if c.Proxy != nil {
 		args = append(args, "--setting-sources", "")
 	}
-	return args
+	return c.claudeMCP(args)
 }
 
 func (s *Session) claudeControl(kind, id string) error {

@@ -199,6 +199,16 @@ func TestChild(t *testing.T) {
 			w.Encode(obj{"id": id, "error": issue})
 			continue
 		}
+		if method := os.Getenv("CAPTURE_MCP"); method != "" && m["method"] == method {
+			servers := params["mcpServers"]
+			if name == "codex" {
+				servers = child(params, "config")["mcp_servers"]
+			}
+			data, _ := json.Marshal(servers)
+			if err := os.WriteFile("mcp", data, 0600); err != nil {
+				return
+			}
+		}
 		switch m["method"] {
 		case "initialize":
 			version := "2.5.1"
@@ -208,6 +218,9 @@ func TestChild(t *testing.T) {
 				version = ""
 			}
 			caps := obj{"loadSession": true}
+			if os.Getenv("CAPTURE_MCP") == "session/resume" {
+				caps["sessionCapabilities"] = obj{"resume": obj{}}
+			}
 			if os.Getenv("TITLES") != "" {
 				caps["sessionCapabilities"] = obj{"list": obj{}}
 			}
@@ -253,7 +266,7 @@ func TestChild(t *testing.T) {
 				continue
 			}
 			reply(obj{"data": []any{obj{"model": "test", "supportedReasoningEfforts": []any{obj{"reasoningEffort": "low"}}}}})
-		case "session/load", "session/new":
+		case "session/load", "session/new", "session/resume":
 			if m["method"] == "session/load" {
 				update("history")
 			}

@@ -86,6 +86,16 @@ writes PROMPT.md. For sessions send the returned text after persisting the
 native ID. Set first to false on resume to omit the catalog. Use a fresh
 config for each run and supply launch settings only from a trusted host.
 
+Pass verified stdio servers in SkillBridgeRequest.MCP on every launch,
+including resume. Each MCPServer contains the server name from the image,
+a clean absolute command path and literal arguments. Codex, Claude and
+OpenCode receive these servers under the reserved prefix `tb_` in session,
+exec and tmux. Keep arguments free of secrets. They can appear in the
+process list. Cursor and stub reject MCP. History and discovery skip it.
+The serialized descriptor list may use up to 64 KiB. OpenCode requires
+valid JSON in OPENCODE_CONFIG_CONTENT when merging servers and rejects
+duplicate server names. Proxy mode keeps its isolated provider settings.
+
 Preflight(ctx, config) checks the selected executable and tmux when needed.
 With Proxy it checks the exact CLI version against the table above. Exec
 and tmux were verified separately for the same three versions. Cursor
@@ -98,6 +108,8 @@ valid JSON there when overriding the model.
 
 ## Catalog and discovery
 
+`DefaultExecutionMode(name)` selects session for new agents when supported
+and exec otherwise. Use the recorded mode when restoring an existing agent.
 `Catalog(name, mode)` reports modes, static fields and adapter policy.
 Cursor and stub support only exec and tmux. Provider identifies the key
 family for managed access. RequiresProxyModel indicates a mandatory model.

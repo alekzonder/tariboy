@@ -370,7 +370,7 @@ func (s *Session) History(ctx context.Context) ([]Event, error) {
 	}
 	s.loading = true
 	s.mu.Unlock()
-	_, err := s.call(ctx, "session/load", s.acpParams())
+	_, err := s.call(ctx, "session/load", s.acpParams(nil))
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	replay := s.replay
@@ -427,6 +427,7 @@ func (c Config) ReadHistoryWithTitle(ctx context.Context) ([]Event, *string, err
 }
 
 func (c Config) readHistory(ctx context.Context, withTitle bool) ([]Event, *string, error) {
+	c.MCP = nil
 	if c.SessionID == "" {
 		return nil, nil, ErrInvalid
 	}

@@ -53,6 +53,7 @@ type SkillBridgeRequest struct {
 	// active image. Prompt catalogs name skill files under it.
 	ImageSkillsDir string
 	Skills         []SkillDescriptor
+	MCP            []MCPServer
 }
 
 type SkillLaunchConfig struct {
@@ -428,6 +429,10 @@ func PlanSkills(name string, r SkillBridgeRequest) (SkillBridge, error) {
 func (c *Config) PrepareImage(ctx context.Context, dir, prompt string, first bool, req SkillBridgeRequest) (string, error) {
 	if !filepath.IsAbs(dir) || (len(req.Skills) > 0 && !filepath.IsAbs(req.ImageSkillsDir)) {
 		return "", ErrInvalid
+	}
+	c.MCP = req.MCP
+	if err := c.validateMCP(); err != nil {
+		return "", err
 	}
 	req.BridgeDir = filepath.Join(dir, "bridge", c.Harness)
 	if req.ImageSkillsDir != "" {
