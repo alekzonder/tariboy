@@ -66,7 +66,7 @@ func builtin(ctx context.Context, r *core.Runtime, p startOperation) (op.Run, er
 		return func(ctx context.Context, out *op.Reporter) (json.RawMessage, error) {
 			var stage string
 			var started time.Time
-			image, err := r.Images.BuildContext(ctx, in.Source, in.Name, in.Tags, func(progress core.ImageProgress) {
+			image, err := r.Images.BuildContext(ctx, in.Source, in.Name, in.Tags, in.NoCache, func(progress core.ImageProgress) {
 				event := op.Event{Level: "INFO", Message: progress.Stage, Stage: progress.Stage, Current: int64(progress.Current), Total: int64(progress.Total)}
 				if progress.Warning != "" {
 					event.Message = progress.Warning
@@ -85,6 +85,18 @@ func builtin(ctx context.Context, r *core.Runtime, p startOperation) (op.Run, er
 			}
 			return json.Marshal(publicImage(image))
 		}, nil
+	case "core.image.push":
+		var in push
+		if decode.Decode(&in) != nil {
+			return nil, invalid("invalid push parameters")
+		}
+		return transfer("Pushing image", func(ctx context.Context) (core.Image, error) { return r.Images.Push(ctx, in.Ref, in.Target) }), nil
+	case "core.image.pull":
+		var in reference
+		if decode.Decode(&in) != nil {
+			return nil, invalid("invalid pull parameters")
+		}
+		return transfer("Pulling image", func(ctx context.Context) (core.Image, error) { return r.Images.Pull(ctx, in.Ref) }), nil
 	case "core.module.install":
 		var in install
 		if decode.Decode(&in) != nil || in.Approved == nil || p.Digest == "" {
@@ -126,10 +138,20 @@ func builtin(ctx context.Context, r *core.Runtime, p startOperation) (op.Run, er
 	return nil, invalid("no executor for command")
 }
 
+func transfer(stage string, run func(context.Context) (core.Image, error)) op.Run {
+	return func(ctx context.Context, out *op.Reporter) (json.RawMessage, error) {
+		out.Report(op.Event{Stage: stage, Message: stage, Level: "INFO"})
+		image, err := run(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(publicImage(image))
+	}
+}
+
 func clean(s string) string { return dk.New("operation", s).Message }
 func publicImage(image core.Image) core.Image {
 	image.Name = clean(image.Name)
-	image.ImageVersion = clean(image.ImageVersion)
 	for _, list := range [][]string{image.Skills, image.Capabilities, image.Tags} {
 		for i := range list {
 			list[i] = clean(list[i])

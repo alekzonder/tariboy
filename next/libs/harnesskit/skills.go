@@ -422,3 +422,77 @@ func PlanSkills(name string, r SkillBridgeRequest) (SkillBridge, error) {
 		return SkillBridge{}, ErrUnsupported
 	}
 }
+
+// PrepareImage sets up a private launch against shared, read-only skills.
+// Session callers send the returned text. Process callers use PromptPath.
+func (c *Config) PrepareImage(ctx context.Context, dir, prompt string, first bool, req SkillBridgeRequest) (string, error) {
+	if !filepath.IsAbs(dir) || (len(req.Skills) > 0 && !filepath.IsAbs(req.ImageSkillsDir)) {
+		return "", ErrInvalid
+	}
+	req.BridgeDir = filepath.Join(dir, "bridge", c.Harness)
+	if req.ImageSkillsDir != "" {
+		env := c.Env
+		if env == nil {
+			env = os.Environ()
+		}
+		c.Env = make([]string, 0, len(env)+1)
+		for _, kv := range env {
+			if !strings.HasPrefix(kv, "TARIBOY_SKILLS_DIR=") {
+				c.Env = append(c.Env, kv)
+			}
+		}
+		c.Env = append(c.Env, "TARIBOY_SKILLS_DIR="+req.ImageSkillsDir)
+	}
+	if c.Mode == "" || c.Mode == "session" {
+		if len(req.Skills) > 0 {
+			if err := validateCatalogSkillBridgeRequest(req, c.Harness); err != nil {
+				return "", err
+			}
+			if first {
+				prompt = SkillCatalog(req) + prompt
+			}
+		}
+		return prompt, nil
+	}
+	bridge, err := PlanSkills(c.Harness, req)
+	if err != nil {
+		return "", err
+	}
+	if err := writeBridge(req, bridge.Plan); err != nil {
+		return "", err
+	}
+	if err := c.ValidateSkills(ctx, bridge.Support); err != nil {
+		return "", err
+	}
+	if first {
+		prompt = bridge.Launch.PromptPrefix + prompt
+	}
+	path := filepath.Join(dir, "PROMPT.md")
+	if err := os.WriteFile(path, []byte(prompt), 0600); err != nil {
+		return "", err
+	}
+	c.PromptPath, c.Skills = path, bridge.Launch
+	return prompt, nil
+}
+
+func writeBridge(req SkillBridgeRequest, plan BridgePlan) error {
+	if len(plan.Files) == 0 {
+		return nil
+	}
+	if err := os.MkdirAll(req.BridgeDir, 0700); err != nil {
+		return err
+	}
+	if err := os.Symlink(req.ImageSkillsDir, filepath.Join(req.BridgeDir, plan.SkillDestination)); err != nil {
+		return err
+	}
+	for _, f := range plan.Files {
+		path := filepath.Join(req.BridgeDir, f.Path)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			return err
+		}
+		if err := os.WriteFile(path, f.Body, f.Mode); err != nil {
+			return err
+		}
+	}
+	return nil
+}

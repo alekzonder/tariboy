@@ -77,7 +77,7 @@ func mailAgent(t *testing.T, r *Runtime, grants []string) AgentConfig {
 	t.Helper()
 	dir := t.TempDir()
 	for name, content := range map[string]string{
-		"Tariboyfile.yaml": "schema_version: 2\ncapabilities:\n  - name: mail\nprompts:\n  - file: ./role.md\n",
+		"Tariboyfile.yaml": "schema_version: 4\ncapabilities:\n  - name: mail\nprompts:\n  - file: ./role.md\n",
 		"role.md":          "test",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0600); err != nil {

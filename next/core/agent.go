@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/next/core/internal/agent"
-	"github.com/alekzonder/tariboy/next/core/internal/image"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 )
 
@@ -154,7 +153,7 @@ func (s *Agents) checkCapabilities(a Agent, c AgentConfig) error {
 	if checkGrants(a.Capabilities, c.Capabilities) == nil {
 		return nil
 	}
-	info, err := image.Pinned(s.r.agentDir(a.Name), a.Digest)
+	info, err := s.r.Images.Inspect("sha256:" + a.Digest)
 	if err != nil {
 		return err
 	}
@@ -162,7 +161,7 @@ func (s *Agents) checkCapabilities(a Agent, c AgentConfig) error {
 }
 
 func (s *Agents) pin(a *Agent, c AgentConfig) error {
-	info, err := s.r.Images.store.Pin(c.Image, s.r.agentDir(c.Name))
+	info, err := s.r.Images.Inspect(c.Image)
 	if err != nil {
 		return err
 	}

@@ -214,7 +214,7 @@ func rowLabel(key string, r map[string]string) (string, string) {
 	case "mail list":
 		return "#" + r["id"] + "  " + cmp.Or(r["subject"], r["text"]), r["from"] + " → " + r["to"] + "  " + r["status"]
 	case "image list":
-		return r["name"] + "  " + r["image_version"], r["digest"]
+		return r["name"] + "  " + r["tags"], r["digest"]
 	case "module list":
 		return r["name"], "enabled " + r["enabled"] + "  running " + r["running"]
 	case "operation list":

@@ -25,8 +25,7 @@ type Spec struct {
 	Interactive                                            bool
 	Env                                                    []string
 	Deadline                                               time.Time
-	Skills                                                 []harnesskit.SkillDescriptor
-	ImageName, ImageDigest, ImageSkillsDir                 string
+	Image                                                  harnesskit.SkillBridgeRequest
 }
 
 func UserPath(ctx context.Context) string {
@@ -35,43 +34,6 @@ func UserPath(ctx context.Context) string {
 		return os.Getenv("PATH")
 	}
 	return path
-}
-
-func prepare(ctx context.Context, s Spec, cfg *harnesskit.Config) error {
-	bridgeDir := filepath.Join(s.IterationDir, "bridge", s.Harness)
-	bridge, err := harnesskit.PlanSkills(s.Harness, harnesskit.SkillBridgeRequest{
-		ImageName: s.ImageName, ImageDigest: s.ImageDigest, ImageSkillsDir: s.ImageSkillsDir,
-		Skills: s.Skills, BridgeDir: bridgeDir,
-	})
-	if err != nil {
-		return err
-	}
-	if len(bridge.Plan.Files) > 0 {
-		if err := os.MkdirAll(bridgeDir, 0700); err != nil {
-			return err
-		}
-		if err := os.Symlink(s.ImageSkillsDir, filepath.Join(bridgeDir, bridge.Plan.SkillDestination)); err != nil {
-			return err
-		}
-		for _, f := range bridge.Plan.Files {
-			path := filepath.Join(bridgeDir, f.Path)
-			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-				return err
-			}
-			if err := os.WriteFile(path, f.Body, f.Mode); err != nil {
-				return err
-			}
-		}
-	}
-	if err := cfg.ValidateSkills(ctx, bridge.Support); err != nil {
-		return err
-	}
-	prompt := filepath.Join(s.IterationDir, "PROMPT.md")
-	if err := os.WriteFile(prompt, []byte(bridge.Launch.PromptPrefix+s.Prompt), 0600); err != nil {
-		return err
-	}
-	cfg.PromptPath, cfg.Skills = prompt, bridge.Launch
-	return nil
 }
 
 func Launch(ctx context.Context, s Spec) error {

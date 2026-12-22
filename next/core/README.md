@@ -55,9 +55,13 @@ provide Options.Environment explicitly. Runtime.HarnessPath returns the
 effective PATH for executable discovery. Run only trusted code.
 
 Agent images stay pinned to a verified digest until an explicit assignment
-or reference change between iterations. A private archived copy survives
-shared tag removal. Removing an idle agent deletes its directory, iteration
-history and private snapshots. Other correspondents keep their mail history.
+or reference change between iterations. Images.Build and Images.BuildContext
+publish local OCI images. Pass true for noCache in BuildContext for a fresh
+build. Images.Push(ctx, ref, target) and Images.Pull(ctx, ref) use the
+host's registry credentials. Each launch verifies the shared read-only
+snapshot even after a tag moves or disappears. Removing an idle agent
+deletes its directory and iteration history. Shared snapshots and other
+correspondents' mail history survive removal.
 Options.RemoveAgent lets the host coordinate file deletion with its own
 cleanup. It must call removeFiles and be safe to retry. The name becomes
 available after cleanup. External working directories are preserved.

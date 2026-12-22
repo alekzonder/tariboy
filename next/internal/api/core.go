@@ -153,9 +153,14 @@ func logTail(data string) string {
 }
 
 type build struct {
-	Source string   `json:"source"`
-	Name   string   `json:"name"`
-	Tags   []string `json:"tags,omitempty"`
+	Source  string   `json:"source"`
+	Name    string   `json:"name"`
+	Tags    []string `json:"tags,omitempty"`
+	NoCache bool     `json:"no_cache,omitempty"`
+}
+type push struct {
+	Ref    string `json:"ref"`
+	Target string `json:"target"`
 }
 type reference struct {
 	Ref string `json:"ref"`
@@ -169,11 +174,13 @@ func images(a *API, r *core.Runtime) error {
 	return errors.Join(
 		bind(a, "core.image.list", "List images", "", "", func(context.Context, struct{}) ([]core.Image, error) { return r.Images.List() }),
 		bind(a, "core.image.inspect", "Show an image by reference", "ref", "", func(_ context.Context, p reference) (core.Image, error) { return r.Images.Inspect(p.Ref) }),
+		bind(a, "core.image.push", "Push a local image to an OCI registry", "ref target", "", func(ctx context.Context, p push) (core.Image, error) { return r.Images.Push(ctx, p.Ref, p.Target) }),
+		bind(a, "core.image.pull", "Pull an image from an OCI registry", "ref", "", func(ctx context.Context, p reference) (core.Image, error) { return r.Images.Pull(ctx, p.Ref) }),
 		bind(a, "core.image.build", "Build an image from a local directory", "source", "", func(ctx context.Context, p build) (core.Image, error) {
 			if !filepath.IsAbs(p.Source) {
 				return core.Image{}, absolutePath()
 			}
-			return r.Images.BuildContext(ctx, p.Source, p.Name, p.Tags, nil)
+			return r.Images.BuildContext(ctx, p.Source, p.Name, p.Tags, p.NoCache, nil)
 		}),
 	)
 }

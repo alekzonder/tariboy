@@ -121,7 +121,7 @@ func TestObstructedIdentity(t *testing.T) {
 	}
 	defer r.Close()
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "Tariboyfile.yaml"), []byte("schema_version: 2\nprompts:\n  - file: ./role.md\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "Tariboyfile.yaml"), []byte("schema_version: 4\nprompts:\n  - file: ./role.md\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "role.md"), []byte("hello"), 0600); err != nil {

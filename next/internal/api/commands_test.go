@@ -31,8 +31,8 @@ func TestDefinitions(t *testing.T) {
 			}
 		}
 		if cmd.Method == "core.image.build" {
-			p, e := c.Parse([]string{".", "-n", "test", "--tag", "a", "-t", "b"})
-			if e != nil || p["name"] != "test" || len(p["tags"].([]string)) != 2 {
+			p, e := c.Parse([]string{".", "-n", "test", "--tag", "a", "-t", "b", "--no-cache"})
+			if e != nil || p["no_cache"] != true || p["name"] != "test" || len(p["tags"].([]string)) != 2 {
 				t.Fatal(e, p)
 			}
 			if _, e := c.Parse([]string{".", "test"}); e == nil {

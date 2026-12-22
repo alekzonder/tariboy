@@ -61,7 +61,7 @@ func launch(ctx context.Context, s SessionSpec, process *Spec) error {
 		if err := os.MkdirAll(filepath.Join(s.Dir, "logs"), 0700); err != nil {
 			return err
 		}
-		if err := prepare(ctx, *process, &s.Config); err != nil {
+		if _, err := s.Config.PrepareImage(ctx, s.Dir, process.Prompt, true, process.Image); err != nil {
 			return err
 		}
 	}
@@ -71,7 +71,7 @@ func launch(ctx context.Context, s SessionSpec, process *Spec) error {
 	}
 	cmd := exec.Command(s.ShimBin, "session")
 	cmd.Stdin = bytes.NewReader(data)
-	cmd.Env = s.Env
+	cmd.Env = s.Config.Env
 	if process != nil {
 		cmd.Dir = s.Config.CWD
 	}

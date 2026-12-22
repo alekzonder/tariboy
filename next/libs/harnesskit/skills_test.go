@@ -335,3 +335,49 @@ func TestValidateSkillBridgeSupportChecksVersionsAndCapabilities(t *testing.T) {
 		}
 	})
 }
+
+func TestImageSessionResume(t *testing.T) {
+	req := skillBridgeRequest("codex")
+	for _, first := range []bool{true, false} {
+		cfg := Config{Mode: "session", Harness: "codex", Env: []string{"TARIBOY_SKILLS_DIR=stale"}}
+		prompt, err := cfg.PrepareImage(t.Context(), t.TempDir(), "current", first, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if first && (strings.Count(prompt, "## Image skills") != 1 || !strings.HasSuffix(prompt, "current")) || !first && prompt != "current" {
+			t.Fatal(prompt)
+		}
+		if !reflect.DeepEqual(cfg.Env, []string{"TARIBOY_SKILLS_DIR=" + req.ImageSkillsDir}) {
+			t.Fatal(cfg.Env)
+		}
+	}
+}
+
+func TestPrepareProcessImage(t *testing.T) {
+	for _, tc := range []struct{ mode, harness string }{{"exec", "codex"}, {"tmux", "cursor"}, {"exec", "claude"}, {"tmux", "opencode"}} {
+		t.Run(tc.mode+"-"+tc.harness, func(t *testing.T) {
+			dir := t.TempDir()
+			req := skillBridgeRequest(tc.harness)
+			req.ImageSkillsDir = t.TempDir()
+			link := filepath.Join(dir, "bridge", tc.harness, "skills")
+			cfg := versionFixture(t, tc.harness, "2.2.0 "+link)
+			cfg.Mode = tc.mode
+			if _, err := cfg.PrepareImage(t.Context(), dir, "instructions", true, req); err != nil {
+				t.Fatal(err)
+			}
+			b, err := os.ReadFile(cfg.PromptPath)
+			if err != nil || !strings.HasSuffix(string(b), "instructions") {
+				t.Fatal(string(b), err)
+			}
+			if tc.harness == "codex" || tc.harness == "cursor" {
+				if strings.Count(string(b), "## Image skills") != 1 || !strings.Contains(string(b), req.ImageSkillsDir) {
+					t.Fatal(string(b))
+				}
+				return
+			}
+			if to, err := os.Readlink(link); err != nil || to != req.ImageSkillsDir || string(b) != "instructions" {
+				t.Fatal(to, string(b), err)
+			}
+		})
+	}
+}

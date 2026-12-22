@@ -22,9 +22,15 @@ func (s *Iterations) target(it Iteration) shim.SessionTarget {
 }
 
 func (s *Iterations) launchSession(ctx context.Context, it Iteration, a Agent, spec execution.Spec) error {
-	c := shim.SessionConfig{SessionTarget: s.target(it), Dir: spec.IterationDir, Deadline: spec.Deadline, Policy: a.SessionPolicy, Prompt: spec.Prompt, ProxyURL: spec.ProxyURL,
+	c := shim.SessionConfig{SessionTarget: s.target(it), Dir: spec.IterationDir, Deadline: spec.Deadline, Policy: a.SessionPolicy, ProxyURL: spec.ProxyURL,
 		Config: harnesskit.Config{Harness: a.Harness, SessionID: a.SessionID, CWD: spec.CWD, Model: a.Model, Effort: a.Effort, PermissionMode: a.PermissionMode}}
-	return execution.LaunchSession(ctx, execution.SessionSpec{SessionConfig: c, ShimBin: spec.ShimBin, Env: spec.Env})
+	c.Config.Env = spec.Env
+	prompt, err := c.Config.PrepareImage(ctx, c.Dir, spec.Prompt, a.SessionID == "", spec.Image)
+	if err != nil {
+		return err
+	}
+	c.Prompt = prompt
+	return execution.LaunchSession(ctx, execution.SessionSpec{SessionConfig: c, ShimBin: spec.ShimBin, Env: c.Config.Env})
 }
 
 func (s *Iterations) Send(ctx context.Context, id, text string) error {

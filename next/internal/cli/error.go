@@ -183,8 +183,11 @@ func fallback(err error) *dk.Diagnostic {
 	case msg == "TARIBOY_RPC_URL must be http://LOOPBACK-IP:PORT/rpc":
 		return dk.New("invalid_endpoint", "Invalid TARIBOY_RPC_URL").WithHint("Use a loopback HTTP address with a port and the /rpc path.")
 	case strings.HasPrefix(msg, "storage "):
-
-		if cause := errors.Unwrap(err); cause != nil && strings.HasPrefix(cause.Error(), "missing VERSION in nonempty directory") {
+		cause := errors.Unwrap(err)
+		if cause != nil && strings.HasPrefix(cause.Error(), "found format 1,") {
+			return dk.New("storage_invalid", "This release requires storage VERSION 2").WithHint("Keep the VERSION 1 data intact and select an empty base directory with TARIBOY_BASE_DIR.")
+		}
+		if cause != nil && strings.HasPrefix(cause.Error(), "missing VERSION in nonempty directory") {
 			return dk.New("storage_invalid", "Invalid storage: missing VERSION in nonempty directory").WithHint("Use a fresh base directory. To reuse this location, stop all storage users, back up important data and manually remove the old directory before initializing. Removal destroys tbox images, mail, agents and modules.")
 		}
 		return dk.New("storage_invalid", "Invalid storage format or permissions").WithHint("Use a fresh base directory or a compatible store without symlinks.")

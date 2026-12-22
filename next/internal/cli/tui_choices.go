@@ -161,8 +161,9 @@ func (m *workspace) settingMenu(p *page, data []byte) tea.Cmd {
 			return m.showText(title, err.Error())
 		}
 		for _, img := range images {
-			values = append(values, img.Digest)
-			details[img.Digest] = img.Name + "  " + img.ImageVersion + "  " + strings.Join(img.Tags, ", ")
+			ref := img.Name + "@sha256:" + img.Digest
+			values = append(values, ref)
+			details[ref] = img.Name + "  " + strings.Join(img.Tags, ", ")
 		}
 	case "image inspect":
 		var img core.Image

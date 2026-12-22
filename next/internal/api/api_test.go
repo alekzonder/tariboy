@@ -52,7 +52,7 @@ func TestOffline(t *testing.T) {
 	for _, path := range []string{
 		"agent create", "agent update", "agent list", "agent assign", "agent get", "agent start", "agent stop", "agent remove",
 		"iteration screen", "iteration send-keys", "iteration start", "iteration status", "iteration resize", "iteration list", "iteration cancel", "iteration get", "iteration logs",
-		"image build", "image list", "image inspect", "mail send", "mail reply", "mail read", "mail list",
+		"image build", "image push", "image pull", "image list", "image inspect", "mail send", "mail reply", "mail read", "mail list",
 		"module preview", "module install", "module list", "module inspect", "module enable", "module disable", "module restart", "module logs", "module uninstall", "daemon usage",
 	} {
 		if !paths[path] {
@@ -138,7 +138,7 @@ func TestOperator(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("Tariboyfile.yaml", "schema_version: 2\nprompts:\n  - file: ./hello.md\n")
+	write("Tariboyfile.yaml", "schema_version: 4\nprompts:\n  - file: ./hello.md\n")
 	write("hello.md", "Hello")
 	call("image.build", map[string]string{"source": dir, "name": "demo"}, nil)
 	call("agent.create", core.AgentConfig{Name: "bob", Image: "demo", Harness: "stub"}, nil)

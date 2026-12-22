@@ -174,7 +174,7 @@ func fallback(method string, err error) diagnostickit.Diagnostic {
 	case errors.Is(err, harnesskit.ErrUnsupported):
 		message = harnesskit.ErrUnsupported.Error()
 	case errors.Is(err, imgstore.ErrNotFound):
-		return *diagnostickit.New("image.not_found", "Image not found").WithHint("Check tariboy image list for available references.")
+		return *diagnostickit.New("image.not_found", "Image not found").WithHint("Build or pull the image, then check tariboy image list.")
 	case errors.Is(err, sql.ErrNoRows):
 		message = method + ": not found"
 	case errors.Is(err, mailkit.ErrClosed):
@@ -209,6 +209,9 @@ func fallback(method string, err error) diagnostickit.Diagnostic {
 }
 
 func unavailable(method string) diagnostickit.Diagnostic {
+	if method == "core.image.push" || method == "core.image.pull" {
+		return *diagnostickit.New("image.registry_failed", "Cannot transfer the image").WithHint("Check the image reference, registry endpoint and credentials on the daemon host.")
+	}
 	if method == "core.iteration.screen" || method == "core.iteration.resize" {
 		return *diagnostickit.New("iteration.terminal_unavailable", "Terminal unavailable").WithHint("Check iteration status and wait for the tmux pane to start.")
 	}

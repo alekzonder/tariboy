@@ -388,8 +388,14 @@ func TestResultFormats(t *testing.T) {
 			t.Errorf("%s %q %v", cmd, out.String(), err)
 		}
 	}
-	var out strings.Builder
-	if err := Builtins(nil)["image build"].Run(t.Context(), c, map[string]any{"source": "."}, Options{Detach: true}, nil, &out, io.Discard); err != nil || out.String() != "Operation id  23\n" {
-		t.Fatal(out.String(), err)
+	for command, params := range map[string]map[string]any{
+		"image build": {"source": ".", "no_cache": true},
+		"image pull":  {"ref": "localhost:5000/demo:test"},
+		"image push":  {"ref": "demo", "target": "localhost:5000/demo:test"},
+	} {
+		var out strings.Builder
+		if err := Builtins(nil)[command].Run(t.Context(), c, params, Options{Detach: true}, nil, &out, io.Discard); err != nil || out.String() != "Operation id  23\n" {
+			t.Fatal(command, out.String(), err)
+		}
 	}
 }
