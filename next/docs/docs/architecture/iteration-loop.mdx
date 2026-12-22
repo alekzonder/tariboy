@@ -42,11 +42,17 @@ versions. Back up any files you need before reusing such a name.
 
 ## Execution modes
 
-Choose `--execution-mode exec` (the default), `tmux` for terminal access
-or `session` for programmatic control. The older `--interactive` flag
-selects tmux. Stored configurations and large JSON responses can omit
-default fields. A missing `execution_mode` means tmux when `interactive`
-is true and exec otherwise. A missing `session_policy` means fresh.
+New agents default to `session` for Codex, Claude Code and OpenCode, with
+a fresh conversation per iteration. Cursor and stub default to `exec`.
+Choose `--execution-mode exec` for one command or `--execution-mode tmux`
+for terminal access. Requesting an unsupported mode fails.
+
+The older `--interactive 1` selects tmux. On create, `--interactive 0`
+uses the harness default. On update it explicitly selects exec.
+Existing agents keep their mode on reassignment and unrelated updates.
+In stored records and compact responses a missing `execution_mode`
+still means tmux when `interactive` is true and exec otherwise.
+A missing `session_policy` means fresh.
 
 Session uses Codex App Server, Claude Code stream-json or OpenCode
 ACP. Install the selected program and check `tariboy harness inspect NAME`.
@@ -97,6 +103,24 @@ For failed Codex session turns, check `iteration get ID` and the private
 the known ChatGPT account message for the configured model. These details
 survive restart and stay out of iteration lists and daemon events. Older
 records and unrecognized failures keep their original reason.
+
+## Image MCP servers
+
+Codex, Claude Code and OpenCode support [local image servers](../images/index.mdx#local-mcp-servers)
+in session, exec and tmux. The shim passes verified commands from the pinned
+snapshot to the harness. Each launch supplies the current set privately,
+including on resume, without writing user or project settings. The servers
+end with the iteration, including cancellation. A daemon stop leaves a live
+shim and its servers running. Standalone threads and offline history reads
+receive no image servers.
+
+After reassignment, the next iteration drops removed servers even if
+previous tool calls are still in the conversation. Reset to clear that
+context. Cursor and stub reject an image with MCP before sending a prompt.
+Once connected, the harness handles tool errors and approvals.
+
+Codex 0.178.0 and 0.179.0 support persistent resume. Use 0.178.0 for
+verified history, steering, permission handling and the [proxy](ai-proxy.mdx).
 
 ## Recovery and history
 

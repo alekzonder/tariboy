@@ -6,8 +6,8 @@ sidebar:
   icon: layers
 ---
 
-An agent image packages a role, skills, prompt template and requested
-capabilities. Tariboy reads OCI layers in Go. Local builds and launches
+An agent image packages a role, skills, prompt template, requested
+capabilities and optional local MCP servers. Tariboy reads OCI layers in Go. Local builds and launches
 work offline without Docker Engine, a Docker socket or a registry account.
 
 ## Build and assign
@@ -34,8 +34,9 @@ Inspect, create and assign resolve locally. Build or pull first.
 
 Create and assign pin the current digest. Moving a tag leaves existing
 agents on that digest. Reassign between iterations to change the role.
-An agent can use a tool only when the image requests it and the operator
-grants it. Reset a persistent session to load a different initial prompt
+Capabilities such as mail require both an image request and an operator
+grant. Assigning the image authorizes all its MCP servers.
+Reset a persistent session to load a different initial prompt
 and skill catalog.
 
 ## Source and inheritance
@@ -79,6 +80,63 @@ the capabilities and grants needed by each tool. The daemon builds local
 files. For remote source entries see [tbox](../binaries/tbox.mdx).
 For `image.schema_invalid`, check the reported line and field. Private
 filenames and unknown keys may be omitted from diagnostics.
+
+## Local MCP servers
+
+Schema 5 adds an optional `mcp` list. The example in
+`store/images/example-mcp/Tariboyfile.yaml` inherits the schema 4
+`basic` role and adds one local stdio server.
+
+```yaml
+schema_version: 5
+from: ../basic
+mcp:
+  - name: example
+    dir: ./mcp/example
+    command: ./server
+    args: ["--prefix", "tariboy"]
+```
+
+From the project root, start the [private daemon](../quickstart.mdx#start-explicitly).
+Install Python 3 for this example and configure Codex for model access.
+The iteration can incur provider charges.
+
+```sh
+tariboy image build ./store/images/example-mcp -t example-mcp:dev
+tariboy image inspect example-mcp:dev
+tariboy agent create demo --image example-mcp:dev --harness codex
+tariboy iteration start demo --prompt 'Call echo on tb_example with text hello and return the result.'
+```
+
+The tool returns `tariboy hello`. The harness and model decide whether
+to call it. For a repeatable test with a local model fixture, see
+[development](../development.mdx#native-mcp-test).
+
+- Give each server a unique name per stage matching `[a-z][a-z0-9_-]{0,31}`.
+  Reserve the native prefix `tb_` for image servers.
+- Resolve `dir` relative to the declaring file. Set `command` to a relative
+  path to an executable regular file within that tree. Avoid `..`, symlinks
+  and special files. There is no PATH search for the command.
+- Optional `args` are literal strings without NUL, passed separately
+  without a shell. Only local stdio is supported. There are no `url`
+  or `env` fields. Keep [secrets](../security-controls.mdx#image-mcp-servers)
+  out of both files and arguments.
+- Allow up to 16 servers and 16 KiB of compact JSON metadata. Each tree
+  may contain up to 1,024 files, 8 MiB per file and 32 MiB total.
+  The combined MCP limit is 128 MiB. Whole-image limits also apply.
+
+Schema 4 rejects `mcp`. Every child of a role containing servers must use
+schema 5, including when a parent tag moves. Children inherit each server
+unless a same-name entry replaces its entire directory and configuration.
+Only changed trees need a new MCP layer. Changing just arguments updates
+metadata. Inspect shows names and relative commands and omits arguments.
+
+Install any required interpreter or compatible binary dependencies on
+the execution host. Tariboy installs nothing. Read resources relative to
+the executable in the shared read-only `mcp/NAME/` snapshot directory.
+Keep writable state elsewhere. The agent's working directory stays the same.
+[tbox](../binaries/tbox.mdx) can build and transfer these images. Run them
+through [agent iterations](../architecture/iteration-loop.mdx#image-mcp-servers).
 
 ## Push and pull
 

@@ -43,6 +43,19 @@ By default results are [plain text](../binaries/operator-cli.mdx#reading-results
 even in a pipe. Use `tariboy -v agent list` for extra columns or
 `tariboy --json agent list` for all fields in automation.
 
+## Creating an agent
+
+`tariboy agent create NAME --image IMAGE --harness codex` starts with
+`session` and a fresh conversation per iteration. Claude Code and OpenCode
+use the same defaults. Cursor and stub use exec. Add `--session-policy persistent`
+to continue a native session, or select `--execution-mode exec` or
+`--execution-mode tmux` explicitly. On create, `--interactive 0` keeps the
+default and `--interactive 1` selects tmux.
+
+Review [image servers](../images/index.mdx#local-mcp-servers) before
+creating or reassigning an agent. The image authorizes them together
+without separate `--capability` flags.
+
 ## Updating an agent
 
 Only the name is required for `agent update`. The daemon applies the supplied
@@ -62,7 +75,8 @@ exec. RPC accepts JSON booleans. When leaving session mode, clear any
 session-only options with `--session-policy fresh --permission-mode ''`
 in the same command. [Reset a bound session](../architecture/iteration-loop.mdx)
 before changing its policy. A supplied capability list replaces all grants.
-An empty list revokes them all.
+An empty list revokes those capability grants. To remove an image server,
+assign a role without it before the next iteration.
 
 ## Server releases
 
