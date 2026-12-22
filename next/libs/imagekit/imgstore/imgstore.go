@@ -1,26 +1,19 @@
-// Package imgstore keeps built images in the shared images directory:
-//
-//	<Dir>/<name>/refs/<digest>.tar.gz   one archive per content digest
-//	<Dir>/<name>/tags/<tag>             the digest a tag points at
-//	<Dir>/<name>/source.json            fingerprint of the last build
-//
-// Writes are atomic (temporary file, fsync, rename). Publish, ImportArchive,
-// Remove and PruneUntagged share per-name locks with tariboyd.
+// Package imgstore manages local names, OCI blobs and verified role snapshots.
 package imgstore
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/alekzonder/tariboy/next/libs/imagekit/archive"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/flock"
@@ -29,7 +22,7 @@ import (
 
 const (
 	tmpPrefix     = ".tmp-"
-	refSuffix     = ".tar.gz"
+	refSuffix     = ".ref"
 	sourceFile    = "source.json"
 	statCacheFile = "stat-cache.json"
 )
@@ -45,18 +38,20 @@ type Store struct {
 
 // Entry is one tag of the listing.
 type Entry struct {
-	Name, Tag, Digest, ImageVersion, BuiltAt string
+	Name, Tag, Digest, BuiltAt string
 }
 
-func (s Store) nameDir(name string) string { return filepath.Join(s.Dir, name) }
-func (s Store) refsDir(name string) string { return filepath.Join(s.Dir, name, "refs") }
-func (s Store) tagsDir(name string) string { return filepath.Join(s.Dir, name, "tags") }
+func (s Store) nameDir(name string) string {
+	return filepath.Join(s.Dir, "names", url.PathEscape(name))
+}
+func (s Store) refsDir(name string) string { return filepath.Join(s.nameDir(name), "refs") }
+func (s Store) tagsDir(name string) string { return filepath.Join(s.nameDir(name), "tags") }
 
 func (s Store) refPath(name, digest string) string {
 	return filepath.Join(s.refsDir(name), digest+refSuffix)
 }
 
-// lock takes the lock of name, which keeps a prune from removing an archive
+// lock takes the lock of name, which keeps a prune from removing a reference
 // that a publish is about to tag.
 func (s Store) lock(name string) (func(), error) {
 	return s.lockContext(context.Background(), name)
@@ -170,48 +165,31 @@ func checkPublish(name string, tags []string) error {
 	return nil
 }
 
-// Publish writes the archive of img when its ref is absent and points every
-// tag at it. It returns the tags that pointed at another digest before.
 func (s Store) Publish(name string, img archive.Image, tags []string) ([]string, error) {
-	return s.publish(context.Background(), name, img, tags, true, nil)
+	img.Manifest.Name = name
+	_, moved, err := s.PublishOCI(context.Background(), img, tags, "", "", "", false)
+	return moved, err
 }
 
-// Import checks for conflicting tags under the publication lock.
-func (s Store) Import(ref Ref, img archive.Image, force bool) ([]string, error) {
-	return s.publish(context.Background(), ref.Name, img, []string{ref.Tag}, force, nil)
-}
-
-// PublishBuild commits the source record with the tags so a concurrent build
-// cannot attach its directory to a different generation.
-func (s Store) PublishBuild(img archive.Image, tags []string, source, fingerprint string) ([]string, error) {
-	return s.PublishBuildContext(context.Background(), img, tags, source, fingerprint)
-}
-func (s Store) PublishBuildContext(ctx context.Context, img archive.Image, tags []string, source, fingerprint string) ([]string, error) {
-	rec := sourceRecord{Fingerprint: fingerprint, Digest: img.Manifest.Digest, Source: source}
-	return s.publish(ctx, img.Manifest.Name, img, tags, true, &rec)
-}
-
-func (s Store) publish(ctx context.Context, name string, img archive.Image, tags []string, force bool, rec *sourceRecord) ([]string, error) {
+func (s Store) publish(ctx context.Context, name, digest string, tags []string, force bool, rec *sourceRecord) ([]string, error) {
 	if err := checkPublish(name, tags); err != nil {
 		return nil, err
-	}
-	digest := img.Manifest.Digest
-	if !digestPattern.MatchString(digest) {
-		return nil, fmt.Errorf("image has no content digest")
 	}
 	unlock, err := s.lockContext(ctx, name)
 	if err != nil {
 		return nil, err
 	}
 	defer unlock()
-	if err := s.checkVersion(name, img.Manifest); err != nil {
-		return nil, err
-	}
-	return s.publishLocked(ctx, name, img, tags, force, rec)
+	return s.publishLocked(ctx, name, digest, tags, force, rec)
 }
 
-func (s Store) publishLocked(ctx context.Context, name string, img archive.Image, tags []string, force bool, rec *sourceRecord) ([]string, error) {
-	digest := img.Manifest.Digest
+func (s Store) publishLocked(ctx context.Context, name, digest string, tags []string, force bool, rec *sourceRecord) ([]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if len(tags) == 0 && rec != nil {
+		return nil, s.writeRecord(name, *rec)
+	}
 	before := map[string]string{}
 	var moved []string
 	for _, tag := range tags {
@@ -232,7 +210,7 @@ func (s Store) publishLocked(ctx context.Context, name string, img archive.Image
 	}
 	created := false
 	if _, err := os.Stat(s.refPath(name, digest)); errors.Is(err, fs.ErrNotExist) {
-		if err := writeAtomic(s.refsDir(name), digest+refSuffix, func(w io.Writer) error { return writeContent(w, img) }); err != nil {
+		if err := WriteFileAtomic(s.refPath(name, digest), []byte(time.Now().UTC().Format(time.RFC3339Nano))); err != nil {
 			return nil, err
 		}
 		created = true
@@ -254,11 +232,6 @@ func (s Store) publishLocked(ctx context.Context, name string, img archive.Image
 		}
 		return errors.Join(cause, restore)
 	}
-	// Validate the serialized archive under the name lock before exposing
-	// tags or build metadata. Assembly alone cannot check archive limits.
-	if _, err := ReadSnapshot(s.refsDir(name), digest); err != nil {
-		return nil, rollback(nil, err)
-	}
 	if err := ctx.Err(); err != nil {
 		return nil, rollback(nil, err)
 	}
@@ -278,7 +251,7 @@ func (s Store) publishLocked(ctx context.Context, name string, img archive.Image
 	return moved, nil
 }
 
-// Resolve returns the digest a ref points at and the path of its archive.
+// Resolve returns the digest a ref points at and the path of its record.
 func (s Store) Resolve(ref Ref) (string, string, error) {
 	return s.ResolveContext(context.Background(), ref)
 }
@@ -299,69 +272,36 @@ func (s Store) resolve(ref Ref) (string, string, error) {
 	path := s.refPath(ref.Name, digest)
 	if _, err := os.Stat(path); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return "", "", fmt.Errorf("%w: archive of %s is missing", ErrNotFound, ref)
+			return "", "", fmt.Errorf("%w: record of %s is missing", ErrNotFound, ref)
 		}
 		return "", "", err
 	}
 	return digest, path, nil
 }
 
-// Open reads and validates the archive a ref points at. The archive must
-// hold the content the tag names.
 func (s Store) Open(ref Ref) (archive.Image, error) {
-	unlock, err := s.lock(ref.Name)
+	return s.openContext(context.Background(), ref)
+}
+func (s Store) openContext(ctx context.Context, ref Ref) (archive.Image, error) {
+	d, _, err := s.ResolveContext(ctx, ref)
 	if err != nil {
 		return archive.Image{}, err
 	}
-	defer unlock()
-	digest, path, err := s.resolve(ref)
-	if err != nil {
-		return archive.Image{}, err
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return archive.Image{}, err
-	}
-	defer f.Close()
-	hash := sha256.New()
-	img, err := archive.Read(io.TeeReader(f, hash))
-	if err != nil {
-		return archive.Image{}, err
-	}
-	// Daemon archives can be addressed by a legacy manifest ID or file hash.
-	legacy := img.Manifest.ID
-	if legacy == "" {
-		legacy = fmt.Sprintf("%x", hash.Sum(nil))
-	}
-	if img.Manifest.Digest != digest && legacy != digest {
-		return archive.Image{}, fmt.Errorf("archive of %s has content digest %s, not %s", ref, img.Manifest.Digest, digest)
-	}
-	return img, nil
+	img, err := s.OpenDigest(ref.Name, d)
+	img.Manifest.Tag = ref.Tag
+	return img, err
 }
 
-// manifestReadHook, when set, is called with the path of every archive List
-// reads a manifest from.
-var manifestReadHook func(path string)
-
-// listManifest reads only manifest.json of the archive of name and digest.
 func (s Store) listManifest(name, digest string) (archive.Manifest, error) {
-	path := s.refPath(name, digest)
-	if manifestReadHook != nil {
-		manifestReadHook(path)
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return archive.Manifest{}, err
-	}
-	defer f.Close()
-	return archive.ReadManifest(f)
+	ts, err := os.ReadFile(s.refPath(name, digest))
+	return archive.Manifest{Name: name, Digest: digest, BuiltAt: string(ts)}, err
 }
 
 // List returns one entry per tag, sorted by name and tag. It reads only
 // manifest.json, once per archive, and does not validate the archive; Open
 // does. A tag whose manifest cannot be read is skipped.
 func (s Store) List() ([]Entry, error) {
-	dirs, err := os.ReadDir(s.Dir)
+	dirs, err := os.ReadDir(filepath.Join(s.Dir, "names"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -370,10 +310,11 @@ func (s Store) List() ([]Entry, error) {
 	}
 	var out []Entry
 	for _, d := range dirs {
-		if !d.IsDir() || CheckExistingName(d.Name()) != nil {
+		name, err := url.PathUnescape(d.Name())
+		if err != nil || !d.IsDir() || CheckExistingName(name) != nil {
 			continue
 		}
-		entries, err := s.listName(d.Name())
+		entries, err := s.listName(name)
 		if err != nil {
 			return nil, err
 		}
@@ -409,7 +350,7 @@ func (s Store) listName(name string) ([]Entry, error) {
 		if man == nil {
 			continue
 		}
-		out = append(out, Entry{Name: name, Tag: tag, Digest: digest, ImageVersion: man.ImageVersion, BuiltAt: man.BuiltAt})
+		out = append(out, Entry{Name: name, Tag: tag, Digest: digest, BuiltAt: man.BuiltAt})
 	}
 	return out, nil
 }
@@ -466,22 +407,6 @@ func (s Store) prune(name string) {
 		return
 	}
 	_ = os.RemoveAll(s.nameDir(name))
-}
-
-// ImportArchive validates an archive from r and publishes it under name with
-// tags. The image keeps its content digest.
-func (s Store) ImportArchive(name string, r io.Reader, tags []string) (archive.Image, error) {
-	if err := checkPublish(name, tags); err != nil {
-		return archive.Image{}, err
-	}
-	img, err := archive.Read(r)
-	if err != nil {
-		return archive.Image{}, err
-	}
-	if _, err := s.Publish(name, img, tags); err != nil {
-		return archive.Image{}, err
-	}
-	return img, nil
 }
 
 type sourceRecord struct {
@@ -617,7 +542,7 @@ func (s Store) PruneUntagged(name string) ([]string, error) {
 
 // PruneAllUntagged runs PruneUntagged for every image name.
 func (s Store) PruneAllUntagged() ([]Pruned, error) {
-	dirs, err := os.ReadDir(s.Dir)
+	dirs, err := os.ReadDir(filepath.Join(s.Dir, "names"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -626,12 +551,13 @@ func (s Store) PruneAllUntagged() ([]Pruned, error) {
 	}
 	var out []Pruned
 	for _, d := range dirs {
-		if !d.IsDir() || CheckExistingName(d.Name()) != nil {
+		name, err := url.PathUnescape(d.Name())
+		if err != nil || !d.IsDir() || CheckExistingName(name) != nil {
 			continue
 		}
-		digests, err := s.PruneUntagged(d.Name())
+		digests, err := s.PruneUntagged(name)
 		for _, digest := range digests {
-			out = append(out, Pruned{Name: d.Name(), Digest: digest})
+			out = append(out, Pruned{Name: name, Digest: digest})
 		}
 		if err != nil {
 			return out, err
@@ -647,71 +573,6 @@ func (s Store) protected(name string) bool {
 	}
 	_, err := os.Lstat(filepath.Join(filepath.Dir(s.Dir), "core.db"))
 	return !errors.Is(err, fs.ErrNotExist)
-}
-
-// Legacy imports need an ID that agrees with their new content-addressed path.
-func writeContent(w io.Writer, img archive.Image) error {
-	if img.Manifest.ID != img.Manifest.Digest {
-		img.Members = slices.Clone(img.Members)
-		for i, m := range img.Members {
-			if m.Name != "manifest.json" {
-				continue
-			}
-			var fields map[string]any
-			if err := json.Unmarshal(m.Body, &fields); err != nil {
-				return err
-			}
-			fields["id"] = img.Manifest.Digest
-			body, err := json.Marshal(fields)
-			if err != nil {
-				return err
-			}
-			img.Members[i].Body = body
-			break
-		}
-	}
-	return img.Write(w)
-}
-
-// The daemon reserves an image version across all tags, even after a tag moves.
-func (s Store) checkVersion(name string, man archive.Manifest) error {
-	if man.ImageVersion == "" || (!s.Shared && !s.protected(name)) {
-		return nil
-	}
-	refs, err := os.ReadDir(s.refsDir(name))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	var conflict error
-	for _, entry := range refs {
-		id, ok := strings.CutSuffix(entry.Name(), refSuffix)
-		if !ok || !digestPattern.MatchString(id) {
-			continue
-		}
-		if id == man.Digest {
-			return nil
-		}
-		old, err := s.listManifest(name, id)
-		if err != nil || old.ImageVersion != man.ImageVersion {
-			continue
-		}
-		if old.ID == "" || old.ID == fmt.Sprintf("%x", sha256.Sum256([]byte(name+"\n"+old.ImageVersion))) {
-			f, err := os.Open(s.refPath(name, id))
-			if err != nil {
-				return err
-			}
-			img, err := archive.Read(f)
-			f.Close()
-			if err == nil && img.Manifest.Digest == man.Digest {
-				return nil
-			}
-		}
-		conflict = fmt.Errorf("image %s:%s already exists with different content. Bump image_version or use tariboy image build --force", name, man.ImageVersion)
-	}
-	return conflict
 }
 
 func (s Store) BuildSource(name, digest string) string {

@@ -29,7 +29,7 @@ tariboy image build --source . -n basic -t trial
 | harness | list, inspect |
 | thread | create, list, get, update, send, watch, attach, respond, history, cancel, unload, remove |
 | iteration | start, get, list, status, logs, attach, resize, screen, send, send-keys, history, cancel |
-| image | build, inspect, list |
+| image | build, inspect, list, push, pull |
 | mail | send, reply, list, read |
 | module | preview, install, list, inspect, enable, disable, restart, logs, uninstall |
 | daemon usage | Query enabled proxy accounting |

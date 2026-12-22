@@ -141,7 +141,7 @@ def exercise(tmp):
         image = tmp / "image"
         image.mkdir()
         (image / "role.md").write_text("private role")
-        (image / "Tariboyfile.yaml").write_text("schema_version: 2\nprompts:\n  - file: ./role.md\n")
+        (image / "Tariboyfile.yaml").write_text("schema_version: 4\nprompts:\n  - file: ./role.md\n")
         call("image", "build", str(image), "--name", "demo")
         call("agent", "create", "alice", "--image", "demo", "--harness", "opencode",
              "--cwd", str(tmp), "--execution-mode", "session", "--session-policy", "persistent",

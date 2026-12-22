@@ -84,7 +84,7 @@ def exercise(tmp, port):
 """)
     image = tmp / "image"
     image.mkdir()
-    (image / "Tariboyfile.yaml").write_text("schema_version: 2\nprompts:\n  - file: ./role.md\n")
+    (image / "Tariboyfile.yaml").write_text("schema_version: 4\nprompts:\n  - file: ./role.md\n")
     (image / "role.md").write_text("test")
     stub = tmp / "codex"
     stub.write_text("""#!/bin/sh

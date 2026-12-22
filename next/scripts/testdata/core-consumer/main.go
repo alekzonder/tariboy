@@ -27,7 +27,7 @@ func must[T any](v T, err error) T {
 
 func build(r *core.Runtime, name string) core.Image {
 	check(os.Mkdir(name, 0700))
-	check(os.WriteFile(name+"/Tariboyfile.yaml", []byte("schema_version: 2\ncapabilities:\n  - name: mail\nprompts:\n  - file: ./role.md\n"), 0600))
+	check(os.WriteFile(name+"/Tariboyfile.yaml", []byte("schema_version: 4\ncapabilities:\n  - name: mail\nprompts:\n  - file: ./role.md\n"), 0600))
 	check(os.WriteFile(name+"/role.md", []byte(name), 0600))
 	return must(r.Images.Build(name, name, nil))
 }

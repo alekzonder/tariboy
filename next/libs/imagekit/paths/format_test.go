@@ -19,7 +19,7 @@ func TestEnsureFormatConcurrentFirstUse(t *testing.T) {
 					t.Error(err)
 					return
 				}
-				if data, err := os.ReadFile(filepath.Join(base, "VERSION")); err != nil || string(data) != "1\n" {
+				if data, err := os.ReadFile(filepath.Join(base, "VERSION")); err != nil || string(data) != "2\n" {
 					t.Errorf("VERSION = %q, %v", data, err)
 				}
 			})
@@ -58,9 +58,9 @@ func TestEnsureFormatRefusesWithoutChanges(t *testing.T) {
 		{"leading zero", "VERSION", "01\n", "", []string{"invalid"}},
 		{"trailing data", "VERSION", "1\n2\n", "", []string{"invalid"}},
 		{"older", "VERSION", "0\n", "", []string{"format 0", "compatible"}},
-		{"newer", "VERSION", "2\n", "", []string{"format 2", "compatible"}},
-		{"marker link", "target", "1\n", "VERSION", []string{"symlink"}},
-		{"images link", "VERSION", "1\n", "images", []string{"images", "symlink"}},
+		{"newer", "VERSION", "3\n", "", []string{"format 3", "compatible"}},
+		{"marker link", "target", "2\n", "VERSION", []string{"symlink"}},
+		{"images link", "VERSION", "2\n", "images", []string{"images", "symlink"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			base := t.TempDir()
@@ -83,7 +83,7 @@ func TestEnsureFormatRefusesWithoutChanges(t *testing.T) {
 			if err == nil {
 				t.Fatal("accepted incompatible root")
 			}
-			for _, part := range append(tc.want, base, "requires format 1") {
+			for _, part := range append(tc.want, base, "requires format 2") {
 				if !strings.Contains(err.Error(), part) {
 					t.Errorf("%v lacks %q", err, part)
 				}

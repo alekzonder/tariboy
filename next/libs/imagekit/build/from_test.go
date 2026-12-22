@@ -2,6 +2,7 @@ package build
 
 import (
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -123,5 +124,32 @@ func TestFromRegistry(t *testing.T) {
 	img, err := child.Store.OpenReference("demo")
 	if err != nil || len(img.Manifest.Capabilities) != 1 || len(img.Template.Entries) != 1 || img.Template.Entries[0].Runtime != "goal" {
 		t.Fatal(img.Manifest, img.Template, err)
+	}
+}
+
+func TestBuildRepairsMissingLayer(t *testing.T) {
+	o := opts(source(t, basic), imgstore.Store{Dir: t.TempDir()})
+	first, err := Build(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, err := filepath.Glob(filepath.Join(o.Store.Dir, "cache", "gzip-v1", "*"))
+	if err != nil || len(keys) == 0 {
+		t.Fatal(keys, err)
+	}
+	layer, err := os.ReadFile(keys[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(o.Store.Dir, "blobs", "sha256", string(layer))
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Build(o)
+	if err != nil || !got.Built || got.Digest != first.Digest {
+		t.Fatalf("missing layer not rebuilt: %+v %v", got, err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -33,7 +33,7 @@ func newSession(t *testing.T) *session {
 	if err != nil {
 		t.Fatal(err)
 	}
-	img, err := archive.Assemble("demo", "", time.Date(2026, 11, 16, 0, 0, 0, 0, time.UTC), []skill.Prepared{prep}, nil, nil)
+	img, err := archive.Assemble("demo", time.Date(2026, 11, 16, 0, 0, 0, 0, time.UTC), []skill.Prepared{prep}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

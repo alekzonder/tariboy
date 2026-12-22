@@ -37,7 +37,7 @@ it, err := r.Iterations.Start(ctx, "bob")
 
 Use absolute data and short private runtime directories. Each helper can
 be an absolute path or a command on PATH. Use a fresh data directory.
-A missing or empty directory receives a VERSION marker containing 1.
+A missing or empty directory receives a VERSION marker containing 2.
 An existing unversioned installation is refused. Back up important files
 before manually removing an incompatible directory. Removing the shared
 base destroys images used by tbox as well as mail, agent and module data.

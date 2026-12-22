@@ -283,7 +283,7 @@ func TestInteractiveRunPathAsksHarness(t *testing.T) {
 	if screen := term.out.String(); !strings.Contains(screen, "codex") {
 		t.Fatalf("harness list not shown: %q", screen)
 	}
-	if r.call.argv[0] != "claude" || !hasEnv(r.call.env, "TBOX_IMAGE=demo:latest") {
+	if r.call.argv[0] != "claude" || !strings.Contains(strings.Join(r.call.env, "\n"), "TBOX_IMAGE=demo@sha256:") {
 		t.Fatalf("exec %v %v", r.call.argv, r.call.env)
 	}
 }

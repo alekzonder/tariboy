@@ -117,7 +117,7 @@ func resolveRunRef(env *Env, home paths.Home, path string, pos []string) (string
 	}
 	printWarnings(env, res.Result)
 	printRunBuild(env, res)
-	return res.Name + ":latest", 0
+	return res.Name + "@sha256:" + res.Digest, 0
 }
 
 func printRunBuild(env *Env, res builtResult) {

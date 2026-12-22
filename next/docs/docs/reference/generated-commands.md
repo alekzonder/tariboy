@@ -844,6 +844,7 @@ Required options:
   -n, --name <name>  Name of the resulting image (string)
 
 Options:
+      --no-cache   Rebuild local sources without the build cache (bool)
   -t, --tag <tag>  Image tag, repeat for more (string; repeatable)
       --detach     Return the operation ID immediately
   -h, --help       Show help
@@ -894,6 +895,53 @@ Options:
 
 Examples:
   tariboy image list
+
+See also: tariboy image inspect
+~~~
+
+## image pull
+
+~~~text
+Pull an image from an OCI registry
+Download and verify the image on the daemon host before updating local references.
+Usage: tariboy image pull <ref> [options]
+
+Arguments:
+  <ref> or --ref  Registry repository with tag or digest (string)
+
+Options:
+      --detach   Return the operation ID immediately
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy image pull ghcr.io/team/basic:latest
+
+See also: tariboy image list
+~~~
+
+## image push
+
+~~~text
+Push a local image to an OCI registry
+Upload the selected image without changing local tags. The daemon uses its own registry credentials.
+Usage: tariboy image push <ref> <target> [options]
+
+Arguments:
+  <ref> or --ref        Image name, tag or digest (string)
+  <target> or --target  Registry repository with an explicit destination tag (string)
+
+Options:
+      --detach   Return the operation ID immediately
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy image push basic:latest ghcr.io/team/basic:latest
 
 See also: tariboy image inspect
 ~~~

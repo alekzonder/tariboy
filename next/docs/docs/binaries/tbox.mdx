@@ -11,7 +11,7 @@ Tariboy agent image from a source directory and starts an ordinary interactive
 session of Claude Code, Codex or OpenCode with the image's prompt and skills.
 There is no daemon, mail, task loop, AI proxy, tmux or budget. It shares imagekit and build diagnostics with the runtime. Skill lock warnings omit private skill names.
 
-Image sources are local directories or Stores, and a v3 Tariboyfile may pull
+Image sources are local directories or Stores, and a v4 Tariboyfile may pull
 skills and prompts from `git` and `url` sources. `tbox image new` assembles a
 source from the skills and prompts of your Stores, and `tbox run` without
 arguments lets you pick the image and the harness from lists.
@@ -43,13 +43,13 @@ binary cannot block `tbox run`.
 
 | Command | Does |
 | --- | --- |
-| `tbox build [--path DIR] [--name NAME] [--tag TAG]... [--update]` | Build the image of a source directory; without `--path`, of the current directory. |
-| `tbox build STORE/IMAGE [--name NAME] [--tag TAG]... [--update]` | Build an image of a Store. |
+| `tbox build [--path DIR] [--name NAME] [--tag TAG]... [--update] [--no-cache]` | Build the image of a source directory; without `--path`, of the current directory. |
+| `tbox build STORE/IMAGE [--name NAME] [--tag TAG]... [--update] [--no-cache]` | Build an image of a Store. |
 | `tbox images` | List the built images, then the images of the Stores. |
 | `tbox image show REF`, `tbox image rm REF` | Show or remove a built image. |
-| `tbox image export REF [-o FILE] [--force]` | Write a portable archive. |
-| `tbox image import FILE [--force]` | Install a portable archive. |
-| `tbox image new [NAME] [--skill STORE/SKILL]... [--prompt STORE/PROMPT]... [--new-prompt] [--version V] [--force] [--no-build]` | Create an image source from Store skills and prompts, then build it. |
+| `tbox image export REF [-o FILE] [--force]` | Write a portable OCI layout tar. |
+| `tbox image import FILE [--force]` | Install a portable OCI layout tar. |
+| `tbox image new [NAME] [--skill STORE/SKILL]... [--prompt STORE/PROMPT]... [--new-prompt] [--force] [--no-build]` | Create an image source from Store skills and prompts, then build it. |
 | `tbox run [IMAGE [HARNESS]] [-- ARGS...]` | Start a harness session; missing arguments are chosen from lists. |
 | `tbox run IMAGE HARNESS [-- ARGS...]` | Start a harness session. |
 | `tbox run STORE/IMAGE HARNESS [-- ARGS...]` | Build if changed, then start. |
@@ -57,7 +57,7 @@ binary cannot block `tbox run`.
 | `tbox store add NAME SOURCE [--ref REF]`, `list`, `show NAME`, `refresh NAME`, `ref NAME REF`, `remove NAME` | Manage Stores. |
 | `tbox skills`, `tbox skill STORE/SKILL` (outside a session) | List the skills of all Stores, or show one. |
 | `tbox prompts`, `tbox prompt STORE/PROMPT` | List the prompts of all Stores, or print one. |
-| `tbox clean [IMAGE]` | Remove run directories, harness files and untagged image archives. |
+| `tbox clean [IMAGE]` | Remove run directories, harness files and untagged references. |
 | `tbox skills`, `tbox skill NAME`, `tbox skill exec NAME SCRIPT [ARGS...]` (inside a session) | List and show the skills of the session image, or run a script. |
 | `tbox version`, `tbox --version` | Print the version. |
 | `tbox help`, `tbox --help`, `tbox -h` | Print the list of commands. |
@@ -86,10 +86,11 @@ takes precedence for `tbox` and keeps the standalone layout with `stores.json`,
   cache/                               Git mirrors and resolved sources
   locks/                               lock files for read-only sources
   sources/<name>/                      sources created by tbox image new
-  images/<name>/refs/<digest>.tar.gz   built archives
-  images/<name>/tags/<tag>             pointer to a digest
+  images/blobs/sha256/                 OCI objects
+  images/snapshots/<digest>/           verified roles
+  images/names/<escaped-name>/         references and tags
   images.locks/                        interprocess locks
-  tbox/run/<digest>/<harness>/         standalone run directory
+  tbox/run/<name>/<digest>/<harness>/  standalone run directory
 ```
 
 Use a fresh base or one initialized by the current runtime. The shared
@@ -98,8 +99,7 @@ There is no automatic migration from earlier directories.
 
 Both programs use file locks when publishing an image. The image directory
 also records the last standalone build's source and fingerprint.
-A run directory holds the unpacked image
-(`image/`), the joined prompt (`PROMPT.md`) and the files generated for that
+A run directory holds the joined prompt (`PROMPT.md`) and the files generated for that
 harness. `tbox` never writes into your working directory, with two
 exceptions: `tbox image export` without `-o` writes the archive there, and a
 build writes `tbox-lock.json` next to a Tariboyfile that has remote entries
@@ -165,18 +165,9 @@ An image directory whose name is not a valid image name (for example one with
 upper-case letters) is listed, but `tbox build STORE/IMAGE` then needs
 `--name`.
 
-`tbox images` ends with a table `STORE/IMAGE  VERSION  STATUS`. The status is
-`built` when a built image of that name has the same `image_version`,
-`not built`, or the error of the row.
-
-### Official Store
-
-The public Tariboy Store was verified with `tbox`: all six of its images built.
-Two warnings appeared: one for images that declare `capabilities`, and one for a
-skill whose upstream moved since `skills-lock.json` was written (its computed
-hash differs from the recorded one). These images contain skills that need the
-Tariboy daemon; they build and run in `tbox`, but those skills do nothing
-useful without it.
+Use an explicit tag or digest for a built repository name containing
+slashes. A bare `STORE/IMAGE` selects a Store. Convert earlier Store
+sources to [schema 4](../images/index.mdx) before building.
 
 ## Create an image from Store skills
 
@@ -185,20 +176,19 @@ skills and prompts of different Stores without writing a Tariboyfile by hand.
 
 ```bash
 tbox image new review --skill team/review --skill team/security --prompt team/process
-tbox image new notes --skill team/review --new-prompt --version 0.2.0
+tbox image new notes --skill team/review --new-prompt
 tbox image new                 # interactive: name, skills, prompts
 ```
 
 Flags: `--skill STORE/SKILL` and `--prompt STORE/PROMPT` repeat, in the order
 given; `--new-prompt` adds an empty `instructions.md` after the prompts (it is
-added anyway when no prompt is selected); `--version` sets `image_version`
-(default `0.1.0`); `--force` replaces an existing source; `--no-build` only
+added anyway when no prompt is selected). `--force` replaces an existing source; `--no-build` only
 writes the source. Without `--skill`, `--prompt` and `--new-prompt`, the
 command is interactive. Inside a session it is rejected like every other
 build command.
 
 The source is written to `$TBOX_HOME/sources/<name>/` and nowhere else; `tbox`
-never writes into a Store. The `Tariboyfile.yaml` is schema v3, and the source
+never writes into a Store. The `Tariboyfile.yaml` is schema v4, and the source
 never names a Store, so it keeps building after the Store is removed or
 renamed. Each entry is addressed by where the Store keeps the item:
 
@@ -266,34 +256,20 @@ of its stderr, with credentials masked; no other `git` output is shown.
 tbox build --path ./my-image
 ```
 
-The source is a directory with a `Tariboyfile.yaml` of `schema_version` 2 or 3.
+The source is a directory with a `Tariboyfile.yaml` of `schema_version` 4.
 `tbox build` without arguments builds the current directory. `tbox build
 STORE/IMAGE` uses `images/<image>` of the Store; `--path` and a selector
-exclude each other. A Store image is confined to its Store: an `extends`
+exclude each other. A Store image is confined to its Store: a `from`
 layer, a local skill directory or a local prompt file whose path, absolute or
 relative, leads outside the Store root is a build error; an absolute path
 inside the Store is accepted. Remote entries are not confined. The name
 defaults to the directory name, so to the
-image name for a Store image, not `store/image`. Without `--tag` the image is published
-under its `image_version` and under `latest`. The archive uses the Tariboy
-schema v2 format byte for byte, so Tariboy imports it.
-
-An image name is lower-case letters, digits, `.`, `_` and `-`, and its first
-character is a letter or a digit. A tag uses the same characters, or is a
-SemVer version, and does not start with `.`. This is stricter than Tariboy,
-which also accepts a name that starts with `.`, `_` or `-`; a Tariboy export
-with such a name cannot be imported into `tbox`. An image with such a name
-that an earlier `tbox` built is still listed by `tbox images`, and
-`tbox image show`, `tbox image rm` and `tbox clean IMAGE` accept its name. A
-name that starts with `-` goes after `--`, for example
-`tbox image rm -- -x:latest`.
-
-`tbox` builds only when the source changed. Before each build it computes a
-fingerprint over the Tariboyfile, the `extends` layers and every local skill
-and prompt file that goes into the image. If it equals the fingerprint of the
-last build and the image is still stored under every requested tag, nothing is
-built and `tbox` prints `up to date`. Use distinct names or tags for different builds. Existing agents
-remain pinned to their assigned archives.
+image name for a Store image, not `store/image`. Without `--tag` the image gets `latest` only.
+Use `--no-cache` to rebuild local stages without updating remote locks.
+The [OCI builder](../images/index.mdx) accepts one parent. For a prebuilt
+parent, pull it with Tariboy into the shared base or import it first.
+A build checks source contents, locks and the parent digest before reusing
+a cached result. Existing agents remain pinned to their assigned digests.
 
 Two Stores can hold an image of the same name. They build into the same image
 name, and the later build moves the tags. `tbox` then prints the `moved` line
@@ -302,11 +278,11 @@ both. Store builds and refreshes wait for each other.
 
 ### Remote entries and `tbox-lock.json`
 
-In a v3 Tariboyfile a skill is exactly one of `dir`, `git` or `url`, and a
+In a v4 Tariboyfile a skill is exactly one of `dir`, `git` or `url`, and a
 prompt one of `file`, `git`, `url` or `runtime`:
 
 ```yaml
-schema_version: 3
+schema_version: 4
 skills:
   - git: https://github.com/obra/superpowers
     path: skills/brainstorming
@@ -348,15 +324,15 @@ records and the cache. The network is used only by `tbox build --update`,
 that has no lock record. Offline, an unchanged image still runs; a build that
 needs an uncached remote entry fails with the entry named.
 
-### `skills-lock.json` in v2 images
+### `skills-lock.json` in image sources
 
-A schema v2 image can come from the `npx skills` tooling, with
+An image can come from the `npx skills` tooling, with
 `skills-lock.json` next to the Tariboyfile or at the Store root and no
 `.agents/skills/` in the checkout. `tbox` restores the `github` entries itself
 into its cache (`cache/`) and reads the `local` entries in place, inside the
 Store for a Store build; it does not change the Store. For a `--path` build, an
 `.agents/skills/<name>` directory that is present on disk is used as it is;
-for a Store build the skills are always restored from the lock. An `extends`
+for a Store build the skills are always restored from the lock. A `from`
 layer outside the image directory gets no `.agents/skills` remapping. It
 supports `github`
 sources (`source` plus `skillPath`, fetched at the default branch since the v2
@@ -403,12 +379,11 @@ image (`tbox build` and `tbox store add` are named) or no harness installed
 with `tbox run: IMAGE and HARNESS are required when stdin or stderr is not a
 terminal`.
 
-`tbox run` unpacks the image into `run/<digest>/<harness>/image/` if that is not
-done yet, joins the static prompt layers into `PROMPT.md`, generates the
+`tbox run` verifies the shared snapshot, joins the static prompt layers into `PROMPT.md`, generates the
 harness files, prints notes to stderr, and then **replaces itself** with the
 harness process in the current directory and terminal. `tbox` does not stay in
 the process tree. The harness gets your full environment, with
-`TBOX_IMAGE_DIR=<run directory>/image` and `TBOX_IMAGE=<name>:<tag>` added; an
+`TBOX_IMAGE_DIR=<snapshot directory>` and `TBOX_IMAGE` (tag or digest reference) added; an
 entry of the same name in your environment is replaced.
 
 | Harness | Skills | Prompt | Written outside `$TBOX_HOME` |
@@ -493,14 +468,9 @@ tbox clean my-image   # one image
 `tbox-<name>.config.toml` profiles whose first line is the
 `# Written by tbox` header. A `tbox-*.config.toml` without that header is kept,
 and a note names it. It removes nothing else: `config.toml` and the rest of
-`$CODEX_HOME` stay byte for byte as they were. In standalone storage without a daemon database it also removes the archives in
-`images/<name>/refs/` that no tag points at any more, such as the previous
-build of a moved tag, and, when it removed any, prints how many. Tagged images stay;
-remove those with `tbox image rm`.
-
-`tbox clean IMAGE` finds the run directories of the image by the manifest of
-the unpacked image. A run directory whose image cannot be read is kept, and a
-note names it; `tbox clean` without an image removes it.
+`$CODEX_HOME` stay byte for byte as they were. Standalone cleanup can also
+prune untagged references when there is no daemon database. Shared blobs and
+snapshots remain on disk. Remove tags with `tbox image rm`.
 
 ## Inside a session
 
@@ -529,23 +499,16 @@ instead of falling back to normal mode.
 
 ## What `tbox` ignores
 
-For schema v2, the archive retains capabilities and runtime prompts so the same
-image can run in Tariboy. A standalone harness ignores those declarations.
-For schema v3, `tbox` leaves capabilities and runtime prompts out of the archive.
-The build warns when the source declares capabilities. The runtime accepts local v3 sources
-with runtime entries, so the resulting digest can differ.
-
-- In schema v3, a skill or prompt entry with `only: tariboy` never enters the
-  standalone archive or its fingerprint.
-- A `$MODULES/...` path needs a module directory that `tbox` does not have. In
-  v3 it is accepted only with `only: tariboy`; in v2 the build fails and names
-  the entry.
+Standalone source builds omit capabilities, runtime prompts and entries
+marked `only: tariboy`. Mark module-dependent entries this way too.
+Prebuilt parents retain all layers. Standalone sessions ignore capabilities
+and runtime prompts. Filtering is not a security boundary.
 
 ## Standalone export and import
 
 ```bash
-tbox image export my-image:1.0.0 -o my-image.tariboy-image.tar.gz
-tbox image import my-image.tariboy-image.tar.gz
+tbox image export my-image:1.0.0 -o my-image.oci.tar
+tbox image import my-image.oci.tar
 ```
 
 Share a published image with the daemon by choosing the same base directory.

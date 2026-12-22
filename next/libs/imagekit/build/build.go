@@ -326,8 +326,7 @@ func upToDate(ctx context.Context, store imgstore.Store, name, fp string, tags [
 			return "", false
 		}
 	}
-	_, err := store.OpenDigest("", digest)
-	return digest, err == nil
+	return digest, store.Cached(ctx, digest)
 }
 
 func buildTags(tags []string) ([]string, error) {

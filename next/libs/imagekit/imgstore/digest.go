@@ -1,80 +1,128 @@
 package imgstore
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
+	"syscall"
 
 	"github.com/alekzonder/tariboy/next/libs/imagekit/archive"
+	"github.com/alekzonder/tariboy/next/libs/imagekit/paths"
 )
 
-// ValidDigest reports whether s is a canonical content digest.
-func ValidDigest(s string) bool { return digestPattern.MatchString(s) }
+func ValidDigest(d string) bool             { return digestPattern.MatchString(d) }
+func (s Store) SnapshotDir(d string) string { return filepath.Join(s.Dir, "snapshots", d) }
 
-// OpenDigest reads a content-addressed archive even after its last tag moved.
-// With no name, search all images for this digest.
-func (s Store) OpenDigest(name, digest string) (archive.Image, error) {
-	if !ValidDigest(digest) {
-		return archive.Image{}, fmt.Errorf("invalid image digest %q", digest)
+func (s Store) OpenReference(ref string) (archive.Image, error) {
+	return s.OpenReferenceContext(context.Background(), ref)
+}
+func (s Store) OpenReferenceContext(ctx context.Context, ref string) (archive.Image, error) {
+	if err := ctx.Err(); err != nil {
+		return archive.Image{}, err
 	}
+	if ValidDigest(strings.TrimPrefix(ref, "sha256:")) {
+		return s.OpenDigest("", strings.TrimPrefix(ref, "sha256:"))
+	}
+	if n, d, ok := strings.Cut(ref, "@"); ok {
+		if n == "" {
+			return archive.Image{}, errors.New("expected repository before digest")
+		}
+		return s.OpenDigest(n, strings.TrimPrefix(d, "sha256:"))
+	}
+	r, err := ParseRef(ref)
+	if err != nil {
+		return archive.Image{}, err
+	}
+	return s.openContext(ctx, r)
+}
+
+// OpenDigest reads the published tree even after its last tag moved.
+func (s Store) OpenDigest(name, d string) (archive.Image, error) {
+	if !ValidDigest(d) {
+		return archive.Image{}, errors.New("invalid image digest")
+	}
+	if err := paths.CheckImagesDir(s.Dir); err != nil {
+		return archive.Image{}, err
+	}
+	var info archive.Manifest
 	if name != "" {
 		if err := CheckName(name); err != nil {
 			return archive.Image{}, err
 		}
-		return s.openDigest(name, digest)
-	}
-	entries, err := os.ReadDir(s.Dir)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return archive.Image{}, err
-	}
-	for _, entry := range entries {
-		if entry.IsDir() && CheckName(entry.Name()) == nil {
-			img, err := s.openDigest(entry.Name(), digest)
-			if !errors.Is(err, ErrNotFound) {
-				return img, err
-			}
+		var err error
+		info, err = s.listManifest(name, d)
+		if errors.Is(err, os.ErrNotExist) {
+			return archive.Image{}, ErrNotFound
+		}
+		if err != nil {
+			return archive.Image{}, err
 		}
 	}
-	return archive.Image{}, fmt.Errorf("%w: %s", ErrNotFound, digest)
-}
-
-func (s Store) openDigest(name, digest string) (archive.Image, error) {
-	unlock, err := s.lock(name)
+	img, err := s.snapshot(d)
 	if err != nil {
 		return archive.Image{}, err
 	}
-	defer unlock()
-	return ReadSnapshot(s.refsDir(name), digest)
-}
-
-// WriteSnapshot atomically pins a verified image in a private directory.
-func WriteSnapshot(dir string, img archive.Image) error {
-	if !ValidDigest(img.Manifest.Digest) {
-		return errors.New("invalid image digest")
-	}
-	return writeAtomic(dir, img.Manifest.Digest+refSuffix, img.Write)
-}
-
-// ReadSnapshot verifies the archive against the requested content digest.
-func ReadSnapshot(dir, digest string) (archive.Image, error) {
-	if !ValidDigest(digest) {
-		return archive.Image{}, fmt.Errorf("invalid image digest %q", digest)
-	}
-	f, err := os.Open(filepath.Join(dir, digest+refSuffix))
-	if errors.Is(err, os.ErrNotExist) {
-		return archive.Image{}, fmt.Errorf("%w: %s", ErrNotFound, digest)
-	}
-	if err != nil {
-		return archive.Image{}, err
-	}
-	defer f.Close()
-	img, err := archive.Read(f)
-	if err != nil {
-		return archive.Image{}, err
-	}
-	if img.Manifest.Digest != digest {
-		return archive.Image{}, fmt.Errorf("expected image digest %s, got %s", digest, img.Manifest.Digest)
-	}
+	img.Manifest.Name = name
+	img.Manifest.BuiltAt = info.BuiltAt
+	img.Manifest.Digest = d
 	return img, nil
+}
+
+func (s Store) snapshot(d string) (archive.Image, error) {
+	_, cfg, err := s.metadata(d)
+	if err != nil {
+		return archive.Image{}, err
+	}
+	dir := s.SnapshotDir(d)
+	var members []archive.Member
+	var total int64
+	dirs := map[string]bool{}
+	err = filepath.WalkDir(dir, func(file string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		mode := info.Mode()
+		if entry.IsDir() {
+			if mode.Perm() != 0700 || len(dirs) > 8192 {
+				return errors.New("invalid snapshot directory")
+			}
+			dirs[file] = true
+			return nil
+		}
+		for parent := filepath.Dir(file); dirs[parent]; parent = filepath.Dir(parent) {
+			delete(dirs, parent)
+		}
+		if st, ok := info.Sys().(*syscall.Stat_t); ok && st.Nlink != 1 {
+			return errors.New("linked snapshot file")
+		}
+		total += info.Size()
+		if !mode.IsRegular() || (mode != 0400 && mode != 0500) || total > maxExpanded || len(members) >= 4096 {
+			return fmt.Errorf("invalid file in agent image snapshot")
+		}
+		body, err := os.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(dir, file)
+		if err != nil {
+			return err
+		}
+		members = append(members, archive.Member{Name: filepath.ToSlash(rel), Mode: int64(mode) | 0200, Body: body})
+		return nil
+	})
+	if err != nil {
+		return archive.Image{}, err
+	}
+	if len(dirs) > 0 {
+		return archive.Image{}, errors.New("unexpected empty directory in snapshot")
+	}
+	return verifyTree(members, cfg)
 }

@@ -235,7 +235,7 @@ func TestRunStoreImageBuildsThenExecs(t *testing.T) {
 	}
 	var ok bool
 	for _, kv := range call.env {
-		ok = ok || kv == "TBOX_IMAGE=demo:latest"
+		ok = ok || strings.HasPrefix(kv, "TBOX_IMAGE=demo@sha256:")
 	}
 	if !ok {
 		t.Fatalf("env %v", call.env)

@@ -22,7 +22,7 @@ func fixtureImage(t *testing.T, withRuntime bool) archive.Image {
 		{Source: "a", Base: "a.md", Body: []byte("first\n")},
 		{Source: "b", Base: "b.md", Body: []byte("second\n")},
 	}
-	img, err := archive.Assemble("demo", "", time.Date(2026, 11, 16, 0, 0, 0, 0, time.UTC), []skill.Prepared{prep}, prompts, nil)
+	img, err := archive.Assemble("demo", time.Date(2026, 11, 16, 0, 0, 0, 0, time.UTC), []skill.Prepared{prep}, prompts, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

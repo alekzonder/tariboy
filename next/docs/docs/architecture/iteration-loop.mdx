@@ -28,7 +28,7 @@ hooks. Do not reenter lifecycle mutations from these callbacks.
 
 Finish any active iteration before running `tariboy agent remove NAME`.
 Removal permanently deletes the agent directory, including its default
-workspace, pinned image, iteration logs and proxy transcripts. It clears
+workspace, iteration logs and proxy transcripts. It clears
 iteration history, queued deliveries, proxy usage and the request index.
 Mail is disconnected so other correspondents retain their history without
 being able to reply to a new owner. Shared images, external working
@@ -77,7 +77,8 @@ The default policy `fresh` starts with full instructions each time.
 `persistent` requires native resume support. It sends full instructions
 and the image skill catalog once. Later prompts include only the iteration
 ID, trigger, newly claimed mail and any instructions for this run. Each
-launch refreshes the pinned skill files under `TARIBOY_SKILLS_DIR`. Settings
+launch checks the pinned snapshot and points `TARIBOY_SKILLS_DIR` at its skills.
+Reset the session to replace a previous role and catalog after reassignment. Settings
 and image changes never reset context automatically. Reset before changing
 a bound harness, working directory or policy.
 

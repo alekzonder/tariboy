@@ -20,7 +20,7 @@ func (j *job) loadParents(layers []*tfile.File) error {
 		if err := j.stage("Resolving parent image"); err != nil {
 			return err
 		}
-		parent, err := j.opts.Store.OpenReference(ref)
+		parent, err := j.opts.Store.OpenReferenceContext(j.ctx, ref)
 		if errors.Is(err, imgstore.ErrNotFound) && j.opts.Tariboy && imgstore.RegistryRef(ref) {
 			if err := j.stage("Pulling parent image"); err != nil {
 				return err
@@ -83,7 +83,7 @@ func (j *job) inherit(in preparedInputs) (archive.Image, error) {
 			caps = append(caps, c)
 		}
 	}
-	return archive.Assemble(j.name, "", j.opts.now(), mergedSkills(parent, in.skills), mergedPrompts(parent, in.prompts), role, caps...)
+	return archive.Assemble(j.name, j.opts.now(), mergedSkills(parent, in.skills), mergedPrompts(parent, in.prompts), role, caps...)
 }
 
 func mergedSkills(parent archive.Image, skills []skill.Prepared) []skill.Prepared {
