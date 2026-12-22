@@ -71,7 +71,7 @@ the instructions reuses unchanged skill layers during normal builds.
 
 To convert v2 or v3 sources, set `schema_version: 4`, remove
 `image_version` and choose release tags on the command line. Replace
-`extends` with a single `from` chain. Remove legacy `plugins` and review
+`extends` with a single `from` chain. Remove legacy tool declarations and review
 the capabilities and grants needed by each tool. The daemon builds local
 files. For remote source entries see [tbox](../binaries/tbox.mdx).
 For `image.schema_invalid`, check the reported line and field. Private
