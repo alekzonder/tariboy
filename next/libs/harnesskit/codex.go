@@ -35,9 +35,16 @@ func (s *Session) openCodex(ctx context.Context, c Config) error {
 	if c.Model != "" {
 		p["model"] = c.Model
 	}
+	config := object{}
 	if c.Proxy != nil {
 		p["modelProvider"] = "tariboy"
-		p["config"] = object{"model_providers": object{"tariboy": object{"name": "Tariboy", "wire_api": "responses", "base_url": c.Proxy.BaseURL, "env_key": "OPENAI_API_KEY"}}}
+		config["model_providers"] = object{"tariboy": object{"name": "Tariboy", "wire_api": "responses", "base_url": c.Proxy.BaseURL, "env_key": "OPENAI_API_KEY"}}
+	}
+	if len(c.MCP) > 0 {
+		config["mcp_servers"] = c.mcpServers()
+	}
+	if len(config) > 0 {
+		p["config"] = config
 	}
 	if sandbox, ok := c.HarnessOptions["sandbox"]; ok {
 		p["sandbox"] = sandbox

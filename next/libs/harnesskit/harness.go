@@ -69,6 +69,7 @@ func newSession(c Config) (*Session, error) {
 		return nil, err
 	}
 	c.Env = slices.Clone(c.Env)
+	c.MCP = cloneMCP(c.MCP)
 	c.HarnessOptions = maps.Clone(c.HarnessOptions)
 	if c.Proxy != nil {
 		proxy := *c.Proxy

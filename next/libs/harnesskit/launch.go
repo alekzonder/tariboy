@@ -148,6 +148,7 @@ func (c Config) launch(bin string) (argv, env []string, err error) {
 			argv = append(argv, "-p", "--output-format", "stream-json", "--verbose")
 		}
 		argv = append(argv, "--dangerously-skip-permissions", "--session-id", c.SessionID)
+		argv = c.claudeMCP(argv)
 		if c.Proxy != nil {
 			argv = append(argv, "--setting-sources", "")
 		}
@@ -166,14 +167,12 @@ func (c Config) launch(bin string) (argv, env []string, err error) {
 		if !tui {
 			argv = append(argv, "run")
 		}
-		if tui || c.Proxy != nil {
+		if tui || c.Proxy != nil || len(c.MCP) > 0 {
 			argv = append(argv, "--standalone")
 		}
-		if tui && c.Proxy == nil && c.Model != "" {
-			env, err = openCodeTUIModel(env, c.Model)
-			if err != nil {
-				return nil, nil, err
-			}
+		env, err = c.openCodeEnv(env)
+		if err != nil {
+			return nil, nil, err
 		}
 		if c.Proxy != nil {
 			c.Model = "tariboy/" + c.Model
@@ -230,11 +229,20 @@ func (c Config) codexFlags() []string {
 	if c.Effort != "" {
 		args = append(args, "-c", "model_reasoning_effort="+strconv.Quote(c.Effort))
 	}
+	for _, server := range c.MCP {
+		key := "mcp_servers." + server.nativeName()
+		args = append(args, "-c", key+".command="+codexMCPValue(server.Command),
+			"-c", key+".args="+codexMCPValue(server.args()))
+	}
 	return args
 }
 
 // OpenCode 2.5.1 accepts --model for run but its TUI reads the config.
-func openCodeTUIModel(env []string, model string) ([]string, error) {
+func (c Config) openCodeEnv(env []string) ([]string, error) {
+	setModel := c.Mode == "tmux" && c.Proxy == nil && c.Model != ""
+	if !setModel && len(c.MCP) == 0 {
+		return env, nil
+	}
 	const key = "OPENCODE_CONFIG_CONTENT="
 	config := map[string]json.RawMessage{}
 	for i := len(env) - 1; i >= 0; i-- {
@@ -245,10 +253,23 @@ func openCodeTUIModel(env []string, model string) ([]string, error) {
 			break
 		}
 	}
-	config["model"], _ = json.Marshal(model)
+	if setModel {
+		config["model"], _ = json.Marshal(c.Model)
+	}
+	if len(c.MCP) > 0 {
+		if err := c.addOpenCodeMCP(config); err != nil {
+			return nil, err
+		}
+	}
 	b, err := json.Marshal(config)
-	if err != nil {
+	if err != nil || len(key)+len(b) >= 128<<10 {
 		return nil, ErrInvalid
 	}
-	return append(env, key+string(b)), nil
+	clean := make([]string, 0, len(env)+1)
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, key) {
+			clean = append(clean, kv)
+		}
+	}
+	return append(clean, key+string(b)), nil
 }

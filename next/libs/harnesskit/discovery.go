@@ -13,6 +13,7 @@ func Discover(ctx context.Context, c Config) (Capabilities, error) {
 		return caps, err
 	}
 	c.SessionID = ""
+	c.MCP = nil
 	if err = c.validate(caps); err != nil {
 		return caps, err
 	}

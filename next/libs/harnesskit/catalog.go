@@ -26,6 +26,7 @@ var (
 )
 
 type Config struct {
+	MCP            []MCPServer       `json:"mcp,omitempty"`
 	PromptPath     string            `json:"prompt_path,omitempty"`
 	Bare           bool              `json:"bare,omitempty"`
 	Skills         SkillLaunchConfig `json:"skills,omitempty"`
@@ -96,6 +97,14 @@ func Inspect(ctx context.Context, name string) (Capabilities, error) {
 		return Capabilities{}, err
 	}
 	return Catalog(name, "")
+}
+
+// DefaultExecutionMode selects a mode for a new agent only.
+func DefaultExecutionMode(name string) string {
+	if _, ok := commands[name]; ok {
+		return "session"
+	}
+	return "exec"
 }
 
 // Catalog returns the static schema for one mode. Empty mode selects session.
@@ -188,6 +197,9 @@ func processCatalog(c Capabilities) Capabilities {
 }
 
 func (c Config) validate(caps Capabilities) error {
+	if err := c.validateMCP(); err != nil {
+		return err
+	}
 	if !filepath.IsAbs(c.CWD) || strings.ContainsRune(c.CWD, 0) {
 		return ErrInvalid
 	}
