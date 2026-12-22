@@ -32,6 +32,21 @@ and start with fresh [state](architecture/state-model.mdx). Remove
 old TARIBOY_* overrides from the launch environment. Never synthesize
 a VERSION marker. No data migration is provided.
 
+## Changes in 0.911.0
+
+[Agent images](images/index.mdx) now use OCI layers. Build and run locally,
+share parent layers with `from`, rebuild with `--no-cache` or transfer a
+release with `tariboy image push` and `tariboy image pull`. Each assigned
+digest has a shared snapshot. The registry uses the daemon user's Docker
+credentials. Docker Engine is unnecessary.
+
+**Incompatible storage change.** Finish active work, unload threads and
+stop the daemon and standalone sessions before upgrading. Move the old
+base aside, run `tariboy update 0.911.0` and start the daemon with an empty
+base. Convert sources to schema 4, remove `image_version` and rebuild.
+There is no automatic migration. To roll back, stop the new daemon,
+move its base aside and restore the old base with its original binaries.
+
 ## Changes in 0.910.0
 
 In the [interactive workspace](binaries/operator-cli.mdx#interactive-workspace),
