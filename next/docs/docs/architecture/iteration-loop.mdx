@@ -108,7 +108,7 @@ records and unrecognized failures keep their original reason.
 ## Image skills
 
 Each launch exposes the verified skills directory as `TARIBOY_SKILLS_DIR`.
-Claude Code receives a private plugin and OpenCode receives a private
+Claude Code loads skills from a private directory and OpenCode receives a private
 `skills.paths` configuration, including on resume. A failed native setup
 fails the launch. Codex and Cursor receive a bounded catalog with absolute
 paths to the packaged SKILL.md files. HarnessKit adds this catalog only
