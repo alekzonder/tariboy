@@ -183,10 +183,11 @@ func TestTUIExpandedCommand(t *testing.T) {
 		{Kind: "tool", Text: "commandExecution", Detail: "$ git status --short ; …", Command: command, ItemID: "exec-1"},
 		{Kind: "result", Status: "failed", ItemID: "exec-1"},
 	})
-	if collapsed := eventLine(l[0], false, 44); !strings.Contains(collapsed, "scripts") || !strings.Contains(collapsed, "…") {
+	if collapsed := eventLine(l[0], false, 44); !strings.Contains(collapsed, "scripts") || !strings.Contains(collapsed, "готово") {
 		t.Fatal(collapsed)
 	}
-	if expanded := eventLine(l[0], true, 44); !strings.Contains(expanded, "$ "+command) || strings.Contains(expanded, "…") || !strings.Contains(expanded, "exec-1") {
+	expanded := strings.ReplaceAll(eventLine(l[0], true, 80), "\n       ", "\n")
+	if !strings.Contains(expanded, "$ "+command) || strings.Contains(expanded, "…") || !strings.Contains(expanded, "exec-1") {
 		t.Fatal(expanded)
 	}
 	if expanded := eventLine(harnesskit.Event{Kind: "tool", Command: "custom --flag\x1b]52;bad"}, true, 44); strings.Contains(expanded, "\x1b]52") || !strings.Contains(expanded, "custom --flag") {

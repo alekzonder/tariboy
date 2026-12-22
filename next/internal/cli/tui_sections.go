@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"maps"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/alekzonder/tariboy/next/core"
@@ -77,7 +78,13 @@ func (m *workspace) sections() tea.Cmd {
 	for _, name := range []string{"Mail", "Images", "Modules", "Operations", "Access", "Settings", "Daemon", "Harnesses", "Usage & audit", "RPC", "Threads", "Agents"} {
 		items = append(items, choice{name, sectionHint[name], func() tea.Cmd { return m.section(name) }})
 	}
-	return m.menu("Workspace · "+m.config.Context, items)
+	m.menu("Workspace · "+m.config.Context, items)
+	for _, key := range m.commands.Paths() {
+		if sectionFor(key) != "" {
+			m.top().extra = append(m.top().extra, m.command(key, nil))
+		}
+	}
+	return nil
 }
 
 var sectionHint = map[string]string{
@@ -117,64 +124,58 @@ func (m *workspace) section(name string) tea.Cmd {
 	return m.menu(name, items)
 }
 
-func (m *workspace) actions() tea.Cmd {
-	s := m.current()
-	if s.id == "" {
-		return m.sections()
-	}
-	var items []choice
-	add := func(keys []string, p map[string]string) {
-		for _, key := range keys {
-			items = append(items, m.command(key, p))
-		}
-	}
-	if t, ok := s.settings.(core.Thread); ok {
-		for _, request := range t.Permissions {
-			for _, answer := range request.Choices {
-				v := map[string]string{"id": s.id, "permission": request.PermissionID, "choice": answer}
-				items = append(items, choice{answer + " · " + request.Text, request.PermissionID, func() tea.Cmd { return m.form("thread respond", v) }})
-			}
-		}
-		add([]string{"thread history", "thread get", "thread cancel", "thread unload", "thread remove"}, map[string]string{"id": s.id})
-		add([]string{"transcript", "daemon usage"}, map[string]string{"thread": s.id})
-	} else if s.kind == "agent" {
-		p := map[string]string{"name": s.id}
-		items = append(items, choice{"Iterations", "Select a run", func() tea.Cmd { return m.records("Iterations", "iteration list", p) }})
-		if m.iteration.ID != "" {
-			items = append(items, m.iterationActions(m.iteration.ID)...)
-		}
-		add([]string{"agent get", "iteration start", "agent start", "agent stop", "agent assign", "agent session reset", "agent remove"}, p)
-		add([]string{"mail send"}, map[string]string{"to": "agent:" + s.id})
-		add([]string{"daemon usage"}, map[string]string{"agent": s.id})
-	}
-	items = append(items, choice{"Edit settings", "F6", m.settings})
-	return m.menu(s.title+" · Actions", items)
-}
-
-func (m *workspace) iterationActions(id string) []choice {
-	var items []choice
-	for _, key := range []string{"iteration get", "iteration logs", "iteration history", "iteration cancel", "iteration status", "iteration attach", "iteration screen", "iteration send-keys", "iteration resize", "iteration send"} {
-		items = append(items, m.command(key, map[string]string{"id": id}))
-	}
-	return append(items, m.command("transcript", map[string]string{"agent": m.selected.id, "iteration": id}))
-}
-
 func (m *workspace) records(title, key string, params map[string]string) tea.Cmd {
 	args := formArgs(m.commands[key].Definition, nil, params)
-	run := m.runner(key, args, true)
+	reader := workspace{ctx: m.ctx, opts: m.opts, commands: m.commands}
+	run := reader.runner(key, args, true)
 	return m.loadPage(title, func() apply {
 		data, err := run()
 		var rows []json.RawMessage
 		if err == nil {
 			err = json.Unmarshal(data, &rows)
 		}
+		next := reader.nextRecords(key, params, rows)
 		return func() tea.Cmd {
 			if err != nil {
 				return m.showText(title, err.Error())
 			}
-			return m.rowMenu(title, key, params, rows)
+			cmd := m.rowMenu(title, key, params, rows)
+			if next != nil {
+				p := m.top()
+				p.items = append(p.items, choice{"Next page", "Esc returns to this page", func() tea.Cmd { return m.records(title, key, next) }})
+			}
+			return cmd
 		}
 	})
+}
+
+// A page can end at the byte limit even with fewer than 100 records.
+func (m *workspace) nextRecords(key string, params map[string]string, rows []json.RawMessage) map[string]string {
+	if len(rows) == 0 {
+		return nil
+	}
+	cursor := "after"
+	switch key {
+	case "operation list":
+		cursor = "before"
+	case "iteration list", "mail list":
+	default:
+		return nil
+	}
+	last := recordOf(rows[len(rows)-1]).fields()["id"]
+	if last == "" || last == params[cursor] {
+		return nil
+	}
+	next := map[string]string{}
+	maps.Copy(next, params)
+	next[cursor] = last
+	args := formArgs(m.commands[key].Definition, nil, next)
+	data, err := m.runner(key, args, true)()
+	var more []json.RawMessage
+	if err == nil && json.Unmarshal(data, &more) == nil && len(more) == 0 {
+		return nil
+	}
+	return next
 }
 
 func (m *workspace) rowMenu(title, key string, params map[string]string, rows []json.RawMessage) tea.Cmd {
@@ -192,20 +193,7 @@ func (m *workspace) rowMenu(title, key string, params map[string]string, rows []
 		label, detail := rowLabel(key, fields)
 		choices = append(choices, choice{label, detail, func() tea.Cmd { return m.recordActions(key, fields, row) }})
 	}
-	if len(rows) > 0 {
-		last := recordOf(rows[len(rows)-1]).fields()
-		next := map[string]string{}
-		maps.Copy(next, params)
-		switch key {
-		case "operation list":
-			next["before"] = last["id"]
-		case "iteration list", "mail list":
-			next["after"] = last["id"]
-		default:
-			return m.menu(title, choices)
-		}
-		choices = append(choices, choice{"Next page", "Esc returns to this page", func() tea.Cmd { return m.records(title, key, next) }})
-	}
+
 	return m.menu(title, choices)
 }
 
@@ -220,7 +208,11 @@ func rowLabel(key string, r map[string]string) (string, string) {
 	case "operation list":
 		return "#" + r["id"] + "  " + r["title"], r["status"] + "  " + r["stage"]
 	case "iteration list":
-		return r["status"] + "  " + r["trigger"] + "  " + r["started_at"], r["id"]
+		stamp := r["started_at"]
+		if t, err := time.Parse(time.RFC3339, stamp); err == nil {
+			stamp = t.Local().Format("Jan 02 15:04")
+		}
+		return r["status"] + "  " + r["trigger"] + "  " + stamp, r["id"]
 	case "harness list":
 		return cmp.Or(r["Harness"], r["name"], r["Name"]), "Installed " + r["Installed"]
 	default:
@@ -247,7 +239,11 @@ func (m *workspace) recordActions(key string, r map[string]string, data json.Raw
 	}
 	switch key {
 	case "iteration list":
-		items = append(items, m.iterationActions(r["id"])...)
+		var it core.Iteration
+		if json.Unmarshal(data, &it) == nil && it.ID != "" {
+			items = append(items, m.iterationActions(it)...)
+			items = append(items, m.command("transcript", map[string]string{"agent": m.selected.id, "iteration": it.ID}))
+		}
 	case "mail list":
 		items = append(items, choice{"Conversation", "Related letters", func() tea.Cmd { return m.records("Conversation", key, map[string]string{"thread": r["thread"]}) }})
 	case "module list":

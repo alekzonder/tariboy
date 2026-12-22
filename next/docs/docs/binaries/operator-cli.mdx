@@ -43,11 +43,14 @@ output must be terminals. Use the individual CLI commands for scripts.
 | / | Search sessions, menus, choices or form fields by name |
 | Tab / Shift+Tab | Switch panes while keeping the open page and edits |
 | Left | Focus the session list when the message is empty |
+| Left / Right in the list | Jump to threads / agents |
+| Ctrl+G | Toggle single-pane mode |
 | F3 / F4 | Create a thread or an agent |
 | F2 / F6 | Open actions for the active session or edit its settings |
 | Ctrl+K | Open the workspace sections |
 | Enter / Ctrl+J | Send a message or insert a newline |
-| Ctrl+T | Expand or collapse tool details |
+| Ctrl+T | Expand or collapse all tool details |
+| Alt+Up / Alt+Down | Select the previous or next tool. Enter toggles details and Esc returns to writing |
 | Page Up / Page Down | Scroll by page |
 | Shift+Up / Shift+Down | Scroll by line |
 | Ctrl+Home / Ctrl+End | Jump to the beginning or resume following output |
@@ -56,12 +59,17 @@ output must be terminals. Use the individual CLI commands for scripts.
 
 From any menu, search or form, press Tab and select a thread or agent
 with Up, Down and Enter. Click a session to open it directly. The ❯
-marker shows the focused row. Tab returns to the page without closing it.
+marker shows the focused row. A dot marks the open session when the
+cursor is elsewhere. Long titles keep their ending. In session search,
+Enter opens the first match and Down moves into the results. Tab returns to the page without closing it.
 If you would lose unsaved form edits, choose Keep editing (also Esc) or
 Discard changes. The prompt also applies when closing a changed form
 or quitting. Wait for any pending one-time credentials before switching.
 
-Click a tool row to toggle its details. Below
+The conversation formats headings, emphasis, lists, inline code and
+fenced code in assistant replies. A turn can finish even if some tools
+failed. The live summary counts reported failures. Click a tool row to
+toggle its details. Below
 64 columns the list and conversation share one pane. Use Tab to switch.
 Drafts stay in memory while switching sessions. Leaving the workspace
 discards them. The workspace follows session lists, activity and the
@@ -120,8 +128,13 @@ when the enclosing tool finishes.
 Common credential fields and shell environment assignments are masked as
 `[redacted]`. Treat commands, arguments and history as private. Free text
 may contain sensitive values that masking cannot recognize. Tool output
-stays excluded. F2 shows current permission choices.
-Review a response before submitting.
+stays excluded. When a thread needs approval, press F2.
+Select the relevant request if several are pending. Review the thread
+directory and matching tool details when provided. Scroll with PgUp and
+PgDn. Back leaves the request pending. Choosing an answer with Enter
+or a click sends it immediately. Only choices offered by the harness
+are available. If details are missing, check the thread before allowing.
+Other actions returns to the session commands.
 
 For an idle agent, sending starts a single iteration. For a running session,
 it requests steering when supported. Claude sessions are read-only during a turn. In tmux, sending writes the text plus Enter. Use
@@ -129,6 +142,14 @@ F2 to attach and Ctrl+] to return. Exec has no interactive input while
 running. The agent view uses the current screen, native history with its
 scope, or the iteration journal. Reopen a completed session to reload its history. Automatic runs can be enabled or stopped
 separately. Select Iterations under F2 to inspect an earlier run.
+
+F2 adapts to the current session. Open available history, logs, status
+or details directly. More actions groups image assignment, mail,
+diagnostics and removal when applicable. Search with / by label or CLI
+command, including actions in More. The full command forms remain in
+Ctrl+K. Search there with / across sections. In Send terminal keys, type
+literal text or a JSON array, then use F7 to append named keys. Submit
+to send the sequence. Resize needs an attached terminal.
 
 Ctrl+K opens mail, images, modules, operations, access, settings, daemon,
 harnesses, usage and audit, RPC, threads and agents. Open a list and choose
@@ -153,8 +174,17 @@ image. Supply lists as JSON arrays and objects as JSON.
 Use paths accessible on the server. Move to the last row with End and
 press Enter on Save changes, Create, Send or Run. Cancel closes the
 form after confirming any edits. Ctrl+S also submits. Cmd+S works if the terminal sends Super+S.
-F6 saves only changed
-settings, so clearing a string or supplying zero is meaningful. Password
+F6 keeps the target fixed and marks changed fields. Only changes
+are sent, so clearing a string or supplying zero is meaningful.
+Select execution-mode directly in agent forms. To edit a loaded
+thread, a title change can be applied immediately. Unload and apply
+first unloads an idle thread and then submits the update. If the second
+step fails, the thread stays unloaded. Return to the form to review
+the edits. A bound harness or directory requires a new thread.
+
+Removing a thread or agent and resetting an agent session require
+a separate confirmation. The default is Cancel. Save shortcuts cannot
+confirm these actions. Select Delete or Reset and press Enter. Password
 prompts, module approval and streaming commands use the regular CLI
 terminal. Keep output private, especially one-time tokens, history and logs.
 

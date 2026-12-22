@@ -2,18 +2,22 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	"github.com/alekzonder/tariboy/next/core"
 	ck "github.com/alekzonder/tariboy/next/libs/commandkit"
+	"github.com/charmbracelet/x/ansi"
 )
 
 type commandForm struct {
@@ -21,6 +25,7 @@ type commandForm struct {
 	def             ck.Command
 	initial, values map[string]string
 	opened          map[string]string
+	imageLabels     map[string]string
 	input           textarea.Model
 	displayed       string
 	editing         bool
@@ -65,8 +70,12 @@ func (m *workspace) form(key string, defaults map[string]string) tea.Cmd {
 	if key == "thread create" {
 		f.values["cwd"] = "."
 	}
-	f.opened = maps.Clone(f.values)
 	p := &page{title: key, form: f}
+	if f.grouped() {
+		f.configureSettings(p)
+		def = f.def
+	}
+	f.opened = maps.Clone(f.values)
 	for p.cursor < len(def.Fields) && defaults[def.Fields[p.cursor].Key] != "" {
 		p.cursor++
 	}
@@ -80,23 +89,53 @@ func (m *workspace) form(key string, defaults map[string]string) tea.Cmd {
 	f.input.SetWidth(m.bodyWidth())
 	if len(def.Fields) > 0 {
 		f.load(p)
+		if f.destructive() && defaults[def.Fields[0].Key] != "" {
+			return m.formActionConfirm(p, true)
+		}
 		return f.input.Focus()
 	}
 	return nil
 }
 
-func (f *commandForm) changed(p *page) bool {
-	for i, field := range f.def.Fields {
-		value := f.values[field.Key]
-		if i == p.cursor && f.input.Value() != f.displayed {
-			value = f.input.Value()
-		}
-		if value != f.opened[field.Key] {
+func (f *commandForm) configureSettings(p *page) {
+	if f.key == "agent update" && f.initial["name"] != "" && f.initial["execution_mode"] == "" {
+		config := core.AgentConfig{Interactive: f.initial["interactive"] == "true"}
+		config.SetDefaults()
+		f.values["execution_mode"], f.initial["execution_mode"] = config.ExecutionMode, config.ExecutionMode
+	}
+	// Keep the catalog intact for validation and submission of the fixed target.
+	fields := slices.DeleteFunc(slices.Clone(f.def.Fields), func(field ck.Field) bool {
+		if field.Required && f.initial[field.Key] != "" {
+			p.title += " · " + f.initial[field.Key]
 			return true
 		}
-	}
-	return false
+		return field.Key == "interactive"
+	})
+	groups := []string{"Basics", "Model", "Run", "Access", "Advanced"}
+	slices.SortStableFunc(fields, func(a, b ck.Field) int {
+		return slices.Index(groups, fieldGroup(a.Key)) - slices.Index(groups, fieldGroup(b.Key))
+	})
+	f.def.Fields = fields
 }
+
+func (f *commandForm) value(p *page, i int) string {
+	if i == p.cursor && f.input.Value() != f.displayed {
+		return f.input.Value()
+	}
+	return f.values[f.def.Fields[i].Key]
+}
+
+func (f *commandForm) changes(p *page) int {
+	count := 0
+	for i, field := range f.def.Fields {
+		if f.value(p, i) != f.opened[field.Key] {
+			count++
+		}
+	}
+	return count
+}
+
+func (f *commandForm) changed(p *page) bool { return f.changes(p) > 0 }
 
 func (f *commandForm) load(p *page) {
 	f.editing = false
@@ -127,6 +166,8 @@ func (f *commandForm) action() string {
 	switch f.key {
 	case "agent update", "thread update", "config set":
 		return "Save changes"
+	case "agent session reset":
+		return "Reset"
 	case "agent create":
 		return "Create agent"
 	case "thread create":
@@ -154,7 +195,56 @@ func (m *workspace) formAction(p *page) tea.Cmd {
 	if p.cursor == len(p.form.def.Fields) {
 		return m.back()
 	}
+	if p.form.destructive() {
+		return m.formActionConfirm(p, false)
+	}
 	return m.submit(p)
+}
+
+func (f *commandForm) destructive() bool {
+	return f.key == "agent remove" || f.key == "thread remove" || f.key == "agent session reset"
+}
+
+func (m *workspace) formActionConfirm(p *page, direct bool) tea.Cmd {
+	f := p.form
+	target := cmp.Or(f.values["name"], f.values["id"])
+	if target == "" {
+		m.notice = "Enter a target first"
+		return nil
+	}
+	warning := f.def.Summary
+	switch f.key {
+	case "agent remove":
+		warning = "Lose data, iterations, logs, usage and mail access."
+	case "thread remove":
+		warning = "Remove thread. Project and harness files stay."
+	case "agent session reset":
+		warning = "Forget session and disable automatic runs."
+	}
+	return m.confirmForm(f.key+" · "+target, f.action(), warning, direct, func() tea.Cmd { return m.submit(p) })
+}
+
+func (m *workspace) confirmForm(title, action, warning string, direct bool, run apply) tea.Cmd {
+	m.notice = ""
+	actionTitle, target, _ := strings.Cut(title, " · ")
+	m.showText(actionTitle, target+"\n"+warning)
+	p := m.top()
+	p.items = []choice{
+		{"Cancel", "Keep current settings", func() tea.Cmd {
+			m.pages = m.pages[:len(m.pages)-1]
+			if direct {
+				return m.back()
+			}
+			return nil
+		}},
+		{action, warning, func() tea.Cmd {
+			m.pages = m.pages[:len(m.pages)-1]
+			return run()
+		}},
+	}
+	p.text.SetHeight(m.reviewHeight(p))
+	p.confirm = true
+	return nil
 }
 
 func (m *workspace) formSearch(p *page) tea.Cmd {
@@ -171,6 +261,10 @@ func (m *workspace) formKey(p *page, k tea.KeyPressMsg) tea.Cmd {
 	n := len(f.def.Fields)
 	key := k.String()
 	if key == "ctrl+s" || key == "super+s" {
+		if f.destructive() {
+			m.notice = "Select " + f.action() + " and press Enter"
+			return nil
+		}
 		return m.submit(p)
 	}
 	if f.editing {
@@ -233,23 +327,137 @@ func (m *workspace) fieldKey(p *page, k tea.KeyPressMsg) tea.Cmd {
 	return m.edit(k)
 }
 
+func (f *commandForm) grouped() bool {
+	return f.key == "agent create" || f.key == "agent update" || f.key == "thread create" || f.key == "thread update"
+}
+
+func fieldGroup(key string) string {
+	switch key {
+	case "model", "effort", "prompt":
+		return "Model"
+	case "execution_mode", "session_policy", "interval_seconds", "timeout_seconds":
+		return "Run"
+	case "permission_mode", "capabilities":
+		return "Access"
+	case "harness_options":
+		return "Advanced"
+	}
+	return "Basics"
+}
+
+func (f *commandForm) preview(key, value string) string {
+	switch key {
+	case "cwd":
+		if value != "" && strings.HasPrefix(f.key, "thread ") {
+			if path, err := filepath.Abs(value); err == nil {
+				return path
+			}
+		}
+	case "image":
+		name, digest, _ := strings.Cut(value, "@sha256:")
+		if value == f.initial["image"] {
+			digest = cmp.Or(digest, f.initial["digest"])
+		}
+		if digest != "" {
+			return cmp.Or(f.imageLabels[value], name) + " · " + digest[:min(8, len(digest))]
+		}
+	case "interval_seconds", "timeout_seconds":
+		if value != "" {
+			return value + " s"
+		}
+	case "model", "effort", "permission_mode":
+		if value == "" {
+			return "Native default"
+		}
+	case "execution_mode":
+		if value == "" && f.values["harness"] != "" && f.key == "agent create" {
+			return f.mode() + " (default)"
+		}
+	case "session_policy":
+		if value == "" && f.mode() == "session" {
+			return "fresh (default)"
+		}
+	case "capabilities":
+		var grants []string
+		if json.Unmarshal([]byte(value), &grants) == nil {
+			return cmp.Or(strings.Join(grants, ", "), "None")
+		}
+	}
+	return value
+}
+
 func (f *commandForm) line(p *page, i, w int) string {
+	prefix := "  "
+	if i == p.cursor && !p.side {
+		prefix = "❯ "
+	}
 	if i >= len(f.def.Fields) {
-		return short("  [ "+f.label(i)+" ]", w)
+		label := f.label(i)
+		if label == "Save changes" {
+			label += fmt.Sprintf(" · %d changed", f.changes(p))
+		}
+		return short(prefix+"[ "+label+" ]", w)
 	}
 	field := f.def.Fields[i]
 	label := field.Name
+	value := f.value(p, i)
+	if value != f.opened[field.Key] {
+		prefix += "● "
+	} else {
+		prefix += "  "
+	}
 	if field.Required {
 		label += " *"
-	}
-	value := f.values[field.Key]
-	if i == p.cursor {
-		value = f.input.Value()
 	}
 	if len(field.Enum) > 0 || field.Type == "bool" || i == p.cursor && (len(f.options.values) > 0 || f.options.command != "") {
 		label += " ▾"
 	}
-	return short(fmt.Sprintf(" %-21s %s", label, value), w)
+	if i == p.cursor && f.editing {
+		value = "…"
+	} else {
+		value = f.preview(field.Key, value)
+	}
+	if w >= 47 && f.grouped() {
+		group := fieldGroup(field.Key)
+		if i > 0 && fieldGroup(f.def.Fields[i-1].Key) == group {
+			group = ""
+		}
+		prefix = fmt.Sprintf("%-9s", group) + prefix
+	}
+	return short(fmt.Sprintf("%s%-20s %s", prefix, label, value), w)
+}
+
+func (f *commandForm) fieldWarning(field ck.Field, value string) string {
+	if f.key == "iteration resize" {
+		return "Requires an attached terminal"
+	}
+	if f.key == "iteration attach" {
+		return "Ctrl+] detaches and leaves the iteration running"
+	}
+	switch field.Key {
+	case "harness_options":
+		if value != "" && (!json.Valid([]byte(value)) || !strings.HasPrefix(strings.TrimSpace(value), "{")) {
+			return "Expected a JSON object · {} clears options"
+		}
+	case "interval_seconds", "timeout_seconds":
+		if n, err := strconv.Atoi(value); value != "" && (err != nil || n < 0) {
+			return "Use whole seconds, zero or greater"
+		}
+	case "cwd", "harness":
+		if f.key == "thread update" && f.initial["session_id"] != "" {
+			return "Changing this requires a new thread"
+		}
+	case "permission_mode":
+		if f.values["harness"] == "codex" && codexPermissions[value] != "" {
+			return codexPermissions[value]
+		}
+	case "session_policy":
+		return "fresh starts over · persistent resumes the last run"
+	}
+	if f.key == "thread update" && f.initial["run_id"] != "" && field.Key != "title" {
+		return "Loaded · unload before applying changes"
+	}
+	return ""
 }
 
 func (m *workspace) formView(p *page) string {
@@ -258,27 +466,34 @@ func (m *workspace) formView(p *page) string {
 	var b strings.Builder
 	count := max(1, m.height-13)
 	start := max(0, p.cursor-count+1)
-	for i := start; i < min(start+count, len(f.def.Fields)+2); i++ {
+	n := len(f.def.Fields)
+	inline := false
+	for i := start; i < min(start+count, n+2); i++ {
 		line := f.line(p, i, w)
 		if i == p.cursor && !p.side {
-			line = highlight.Width(w).Render(line)
+			if f.editing && !strings.Contains(f.input.Value(), "\n") && ansi.StringWidth(f.input.Value())+len(f.label(i))+7 < w {
+				head := "❯ " + f.label(i) + " "
+				edit, _, _ := strings.Cut(f.input.View(), "\n")
+				line = highlight.Render(head) + ansi.Truncate(edit, w-ansi.StringWidth(head), "")
+				inline = true
+			} else {
+				line = highlight.Width(w).Render(line)
+			}
 		}
 		fmt.Fprintln(&b, line)
 	}
-	if p.cursor >= len(f.def.Fields) {
+	if p.cursor >= n {
 		return b.String() + "\n" + short(f.def.Summary, w) + "\n" + short(f.def.Description, w) + "\n\n" + mint.Render(short("Enter · "+f.label(p.cursor), w))
 	}
-	help := f.options.hint()
-	detail := f.def.Description
-	if len(f.options.values) > 0 {
-		detail = f.options.help
+	field := f.def.Fields[p.cursor]
+	fmt.Fprintln(&b, mint.Render(short(fmt.Sprintf("%d/%d · %s · %d changed", p.cursor+1, n, fieldGroup(field.Key), f.changes(p)), w)))
+	fmt.Fprintln(&b, muted.Render(short(f.options.hint(), w)))
+	if warning := f.fieldWarning(field, f.input.Value()); warning != "" {
+		fmt.Fprintln(&b, amber.Render(short(warning, w)))
 	}
-	if f.def.Fields[p.cursor].Key == "permission_mode" && f.values["harness"] == "codex" {
-		if warning := codexPermissions[f.input.Value()]; warning != "" {
-			detail = warning
-		}
+	if f.editing && !inline {
+		b.WriteString(f.input.View())
 	}
-	fmt.Fprintf(&b, "\n%s\n%s\n%s", muted.Render(short(help, w)), f.input.View(), muted.Render(short(detail, w)))
 	return b.String()
 }
 
@@ -287,10 +502,25 @@ func (m *workspace) submit(p *page) tea.Cmd {
 	if len(f.def.Fields) > 0 {
 		f.save(p)
 	}
-	args := formArgs(f.def, f.initial, f.values)
-	params, err := f.def.Parse(args)
+	def := m.commands[f.key].Definition
+	values := f.values
+	if text := values["items"]; f.key == "iteration send-keys" && text != "" && !strings.HasPrefix(strings.TrimSpace(text), "[") {
+		data, _ := json.Marshal([]map[string]string{{"text": text}})
+		values = maps.Clone(values)
+		values["items"] = string(data)
+	}
+	args := formArgs(def, f.initial, values)
+	params, err := def.Parse(args)
 	if err == nil {
 		err = prepareArgs(f.key, params)
+	}
+	if err == nil && f.key == "thread update" && f.initial["session_id"] != "" && (params["cwd"] != nil || params["harness"] != nil) {
+		err = fmt.Errorf("changing harness or cwd requires a new thread")
+	}
+	for _, key := range []string{"interval_seconds", "timeout_seconds"} {
+		if n, ok := params[key].(int); ok && n < 0 {
+			err = fmt.Errorf("%s must be nonnegative", key)
+		}
 	}
 	if err != nil {
 		m.notice = err.Error()
@@ -299,6 +529,19 @@ func (m *workspace) submit(p *page) tea.Cmd {
 	if m.busy {
 		return nil
 	}
+	if f.key == "thread update" && f.initial["run_id"] != "" {
+		for key := range params {
+			if key == "id" || key == "title" {
+				continue
+			}
+			return m.confirmForm("Loaded thread · "+f.values["id"], "Unload and apply", "Stop the idle session before updating settings.", false, func() tea.Cmd { return m.executeForm(p, args, params, true) })
+		}
+	}
+	return m.executeForm(p, args, params, false)
+}
+
+func (m *workspace) executeForm(p *page, args []string, params map[string]any, unload bool) tea.Cmd {
+	f := p.form
 	m.busy = true
 	m.notice = "Running " + f.key + "…"
 	p.locked = f.key == "auth root-token reset" || f.key == "auth init" || f.key == "token create"
@@ -308,8 +551,18 @@ func (m *workspace) submit(p *page) tea.Cmd {
 	if f.key == "login" || f.key == "password change" || f.key == "user create" || f.key == "user reset-password" || f.key == "module install" {
 		return m.terminal(f.key, args)
 	}
-	machine := f.key == "thread create" || f.key == "agent create" || f.key == "thread history" || f.key == "iteration history"
-	run := m.runner(f.key, args, machine)
+	run := m.runner(f.key, args, machineResult(f.key))
+	if unload {
+		stop := m.runner("thread unload", []string{"--id=" + f.values["id"]}, false)
+		p.locked = true
+		update := run
+		run = func() ([]byte, error) {
+			if _, err := stop(); err != nil {
+				return nil, err
+			}
+			return update()
+		}
+	}
 	return func() tea.Msg {
 		data, err := run()
 		return apply(func() tea.Cmd { return m.finish(p, data, err) })
@@ -336,6 +589,14 @@ func (m *workspace) finish(p *page, data []byte, err error) tea.Cmd {
 		return nil
 	}
 	return m.result(key, data)
+}
+
+func machineResult(key string) bool {
+	switch key {
+	case "thread create", "agent create", "thread history", "iteration history", "iteration screen", "iteration logs":
+		return true
+	}
+	return false
 }
 
 // Keep arguments inside the process, including prompts and JSON bodies.
@@ -379,12 +640,20 @@ func (m *workspace) terminal(key string, args []string) tea.Cmd {
 		if err != nil {
 			err = fmt.Errorf("%s stopped · check state before retrying: %w", key, err)
 		}
-		return apply(func() tea.Cmd { return m.finish(p, out.Bytes(), err) })
+		return apply(func() tea.Cmd {
+			return tea.Batch(tea.RequestWindowSize, tea.ClearScreen, m.finish(p, out.Bytes(), err))
+		})
 	})
 }
 
 func (m *workspace) result(key string, data []byte) tea.Cmd {
 	switch key {
+	case "iteration screen", "iteration logs":
+		var text string
+		if err := json.Unmarshal(data, &text); err != nil {
+			return m.showText(key+" · error", err.Error())
+		}
+		return m.showText(key, ansi.Strip(text))
 	case "thread create", "agent create":
 		var created struct{ ID, Name string }
 		if json.Unmarshal(data, &created) == nil {

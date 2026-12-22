@@ -5,6 +5,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/alekzonder/tariboy/next/core"
+	"github.com/charmbracelet/x/ansi"
 )
 
 func threadActivity(t core.Thread) string {
@@ -85,12 +86,14 @@ func (m *workspace) activity(s sessionRow) string {
 
 func (m *workspace) sessionLabel(s sessionRow, i, width int) string {
 	state := m.activity(s)
-	label := s.title
+	label := strings.ReplaceAll(safeText(s.title), "\n", " ")
 	focused := m.onSide() && i == m.cursor
 	if focused {
 		label = "❯ " + label
+	} else if s.target == m.selected {
+		label = "• " + label
 	}
-	title := short(label, width-len(state)-1)
+	title := middle(label, width-len(state)-1)
 	gap := strings.Repeat(" ", max(1, width-lipgloss.Width(title)-len(state)))
 	if focused {
 		return highlight.Width(width).Render(title + gap + state)
@@ -109,4 +112,12 @@ func (m *workspace) sessionLabel(s sessionRow, i, width int) string {
 		style = amber.Bold(true)
 	}
 	return title + gap + style.Render(state)
+}
+
+func middle(label string, width int) string {
+	if ansi.StringWidth(label) <= width {
+		return label
+	}
+	tail := max(2, width/3)
+	return ansi.Truncate(label, width-tail, "…") + ansi.TruncateLeft(label, ansi.StringWidth(label)-tail, "")
 }
