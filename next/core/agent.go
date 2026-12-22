@@ -29,12 +29,16 @@ func (s *Agents) Get(ctx context.Context, name string) (Agent, error) { return s
 func (s *Agents) List(ctx context.Context) ([]Agent, error)           { return s.store.List(ctx) }
 
 func (s *Agents) Create(ctx context.Context, c AgentConfig) (Agent, error) {
+	if c.ExecutionMode == "" && !c.Interactive {
+		c.ExecutionMode = harnesskit.DefaultExecutionMode(c.Harness)
+	}
 	return s.configure(ctx, c, true)
 }
 
 // Update accepts capability changes during an iteration. Other settings
 // can only change between iterations. It keeps the pinned image
 // until the reference changes or Assign explicitly resolves it again.
+// An omitted mode keeps the current mode unless Interactive selects tmux.
 func (s *Agents) Update(ctx context.Context, c AgentConfig) (Agent, error) {
 	return s.configure(ctx, c, false)
 }
@@ -69,10 +73,6 @@ func validate(c AgentConfig) error {
 }
 
 func (s *Agents) configure(ctx context.Context, c AgentConfig, create bool) (Agent, error) {
-	c.SetDefaults()
-	if err := validate(c); err != nil {
-		return Agent{}, err
-	}
 	s.r.mu.Lock()
 	defer s.r.mu.Unlock()
 	a, err := s.Get(ctx, c.Name)
@@ -84,6 +84,13 @@ func (s *Agents) configure(ctx context.Context, c AgentConfig, create bool) (Age
 			return Agent{}, err
 		}
 	} else if err != nil {
+		return Agent{}, err
+	}
+	if !create && c.ExecutionMode == "" && !c.Interactive {
+		c.ExecutionMode = a.ExecutionMode
+	}
+	c.SetDefaults()
+	if err := validate(c); err != nil {
 		return Agent{}, err
 	}
 	return s.saveConfig(ctx, a, c, create)

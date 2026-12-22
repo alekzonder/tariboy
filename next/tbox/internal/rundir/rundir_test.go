@@ -193,3 +193,12 @@ func TestOpenRefusesSymlinkedSkillDir(t *testing.T) {
 		t.Fatal("symlinked skill directory accepted")
 	}
 }
+
+func TestPrepareRefusesMCP(t *testing.T) {
+	img := fixtureImage(t, false)
+	img.Manifest.MCP = []archive.MCPServer{{Name: "example"}}
+	_, err := Prepare(paths.Home(t.TempDir()), img, t.TempDir(), "codex")
+	if err == nil || !strings.Contains(err.Error(), "MCP") {
+		t.Fatal(err)
+	}
+}

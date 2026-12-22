@@ -123,10 +123,14 @@ func details(path string) (desc, suffix, related string, flags []ck.Option) {
 	case "operation.cleanup":
 		return "Expire completed logs and history according to retention settings. Active operations are protected.", " --dry-run --older-than 7d", "operation.list", []ck.Option{ck.Flag("dry_run").Help("Estimate space to free without deleting anything"), ck.Flag("older_than").Help("Override log age with a positive duration such as 7d or 24h")}
 	case "agent.create", "agent.update":
+		mode := "Run directly, in tmux or via a native session"
+		interactive := "Select tmux (1) or exec (0)"
 		image := ck.Flag("image").Help("Image reference to pin")
 		harness := ck.Flag("harness").Enum("claude", "codex", "cursor", "opencode", "stub").Help("Program used to run iterations")
 		desc, suffix = "Only supplied settings change. Use --prompt '' to clear the prompt or --capability [] to revoke all grants.", " --effort low"
 		if path == "agent.create" {
+			mode = "Default to session when supported, otherwise exec"
+			interactive = "Select tmux (1) or leave the mode unchanged (0)"
 			image, harness = image.Required(), harness.Required()
 			desc, suffix = "Reusing a removed name permanently clears any remaining agent data.", " --image basic --harness stub"
 		}
@@ -136,10 +140,10 @@ func details(path string) (desc, suffix, related string, flags []ck.Option) {
 			ck.Flag("model").Help("Model identifier for the harness"),
 			ck.Flag("effort").Help("Reasoning effort for the harness"),
 			ck.Flag("prompt").Help("Additional agent instructions"),
-			ck.Flag("execution_mode").Enum("exec", "tmux", "session").Help("Run directly (default), in tmux or via a native session"),
+			ck.Flag("execution_mode").Enum("exec", "tmux", "session").Help(mode),
 			ck.Flag("session_policy").Enum("fresh", "persistent").Help("New context per run (default) or resume the previous session"),
 			ck.Flag("permission_mode").Help("Native session permission mode"),
-			ck.Flag("interactive").NumericBool().Help("Select tmux (1) or exec (0)"),
+			ck.Flag("interactive").NumericBool().Help(interactive),
 			ck.Flag("interval_seconds").Help("Delay between iterations in seconds"),
 			ck.Flag("timeout_seconds").Help("Iteration time limit in seconds"),
 			ck.Flag("capabilities").Name("capability").Help("Grant a capability, repeat for more")}
@@ -200,7 +204,7 @@ var descriptions = map[string][2]string{
 	"image.push":          {"Upload the selected image without changing local tags. The daemon uses its own registry credentials.", "image.inspect"},
 	"image.pull":          {"Download and verify the image on the daemon host before updating local references.", "image.list"},
 	"image.list":          {"Find references in the image store shared with tbox.", "image.inspect"},
-	"image.inspect":       {"Resolve a reference and show the stored image metadata.", "image.list"},
+	"image.inspect":       {"Show image metadata, including MCP server names and relative commands.", "image.list"},
 	"mail.reply":          {"Send a response to the sender of the selected request.", "mail.read"},
 	"mail.read":           {"Fetch the body and update the letter's read state.", "mail.list"},
 	"module.preview":      {"Review the package manifest and permissions without installing it.", "module.install"},

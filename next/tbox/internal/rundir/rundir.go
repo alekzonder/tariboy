@@ -37,6 +37,9 @@ func ImageRoot(home paths.Home, name string) string {
 // Prepare renders only static instructions. Native harness adapters read skills from the snapshot.
 func Prepare(home paths.Home, img archive.Image, snapshot, harness string) (Run, error) {
 	m := img.Manifest
+	if len(m.MCP) > 0 {
+		return Run{}, errors.New("tbox run does not support images with MCP servers")
+	}
 	if m.Digest == "" || harness == "" || snapshot == "" {
 		return Run{}, errors.New("image digest, snapshot and harness are required")
 	}

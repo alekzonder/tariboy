@@ -68,10 +68,10 @@ Options:
       --model <model>                        Model identifier for the harness (string)
       --effort <effort>                      Reasoning effort for the harness (string)
       --prompt <prompt>                      Additional agent instructions (string)
-      --execution-mode <execution-mode>      Run directly (default), in tmux or via a native session (string; one of exec, tmux, session)
+      --execution-mode <execution-mode>      Default to session when supported, otherwise exec (string; one of exec, tmux, session)
       --session-policy <session-policy>      New context per run (default) or resume the previous session (string; one of fresh, persistent)
       --permission-mode <permission-mode>    Native session permission mode (string)
-      --interactive                          Select tmux (1) or exec (0) (bool)
+      --interactive                          Select tmux (1) or leave the mode unchanged (0) (bool)
       --interval-seconds <interval-seconds>  Delay between iterations in seconds (int)
       --timeout-seconds <timeout-seconds>    Iteration time limit in seconds (int)
       --capability <capability>              Grant a capability, repeat for more (string; repeatable)
@@ -235,7 +235,7 @@ Options:
       --model <model>                        Model identifier for the harness (string)
       --effort <effort>                      Reasoning effort for the harness (string)
       --prompt <prompt>                      Additional agent instructions (string)
-      --execution-mode <execution-mode>      Run directly (default), in tmux or via a native session (string; one of exec, tmux, session)
+      --execution-mode <execution-mode>      Run directly, in tmux or via a native session (string; one of exec, tmux, session)
       --session-policy <session-policy>      New context per run (default) or resume the previous session (string; one of fresh, persistent)
       --permission-mode <permission-mode>    Native session permission mode (string)
       --interactive                          Select tmux (1) or exec (0) (bool)
@@ -861,7 +861,7 @@ See also: tariboy image inspect
 
 ~~~text
 Show an image by reference
-Resolve a reference and show the stored image metadata.
+Show image metadata, including MCP server names and relative commands.
 Usage: tariboy image inspect <ref> [options]
 
 Arguments:

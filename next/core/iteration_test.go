@@ -355,7 +355,7 @@ func TestRevokeWithoutWorkingDirectory(t *testing.T) {
 }
 
 func TestProxyGateStoredAgent(t *testing.T) {
-	for _, mode := range []string{"exec", "tmux", "session"} {
+	for _, mode := range []string{"exec", "tmux", "session", ""} {
 		t.Run(mode, func(t *testing.T) {
 			o := iterationOptions(t, "exit 1")
 			o.Environment = append(o.Environment, "PATH="+o.RuntimeDir+":/bin:/usr/bin")
@@ -382,7 +382,10 @@ func TestProxyGateStoredAgent(t *testing.T) {
 				t.Fatalf("missing lease %v", err)
 			}
 			url = "http://127.0.0.1:1/secret/v1"
-			_, err := r.Iterations.Start(ctx, "bob")
+			it, err := r.Iterations.Start(ctx, "bob")
+			if mode == "" && it.ExecutionMode != "session" {
+				t.Fatal("failed session changed mode", it)
+			}
 			if err == nil || len(diagnostickit.Public(err)) != 1 || !strings.Contains(err.Error(), "99.0.0") || strings.Contains(err.Error(), "secret") {
 				t.Fatal(err)
 			}

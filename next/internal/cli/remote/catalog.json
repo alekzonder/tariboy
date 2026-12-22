@@ -127,7 +127,7 @@
           "key": "execution_mode",
           "name": "execution-mode",
           "type": "string",
-          "help": "Run directly (default), in tmux or via a native session",
+          "help": "Default to session when supported, otherwise exec",
           "enum": [
             "exec",
             "tmux",
@@ -154,7 +154,7 @@
           "key": "interactive",
           "name": "interactive",
           "type": "bool",
-          "help": "Select tmux (1) or exec (0)",
+          "help": "Select tmux (1) or leave the mode unchanged (0)",
           "numeric_bool": true
         },
         {
@@ -426,7 +426,7 @@
           "key": "execution_mode",
           "name": "execution-mode",
           "type": "string",
-          "help": "Run directly (default), in tmux or via a native session",
+          "help": "Run directly, in tmux or via a native session",
           "enum": [
             "exec",
             "tmux",
@@ -649,7 +649,7 @@
     "definition": {
       "path": "image.inspect",
       "summary": "Show an image by reference",
-      "description": "Resolve a reference and show the stored image metadata.",
+      "description": "Show image metadata, including MCP server names and relative commands.",
       "model": "request",
       "examples": [
         "tariboy image inspect basic:latest"
