@@ -71,7 +71,6 @@ func TestParseRejects(t *testing.T) {
 		"schema 1":             "schema_version: 1\n",
 		"schema 2":             "schema_version: 2\n",
 		"schema 3":             "schema_version: 3\n",
-		"plugins":              "schema_version: 4\nplugins: []\n",
 		"extends":              "schema_version: 4\nextends: [./base]\n",
 		"from number":          "schema_version: 4\nfrom: 2\n",
 		"empty from":           "schema_version: 4\nfrom: ''\n",

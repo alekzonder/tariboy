@@ -189,7 +189,7 @@ next/tbox/internal/harness/claude_test.go	text	plugin	4	external:claude-code	-	3
 next/tbox/internal/harness/codex.go	text	codex-plugin	2	external:codex-manifest	-	2ace0165107d8bb8,e6ddfff6dd7ea189
 next/tbox/internal/harness/codex.go	text	plugin	2	external:codex-manifest	-	2ace0165107d8bb8,e6ddfff6dd7ea189
 next/tbox/internal/harness/codex.go	text	plugins	9	external:codex-cache	-	21f08b8f37dfc388,28427aeff008bac1,3acd2084223459c6,459e2a64ecd326e7,471dc6ef8f3233ac,7e550aa13f60b3c3,84e7e96552ca960b,866764dd38deec67,8e057b015a6d2b32
-next/tbox/internal/harness/codex_test.go	text	codex-plugin	4	external:codex-manifest	-	040060239884de36,138dcf7396bc5811,b620d57ef93ee3e5,c86153a330a8a7f2
-next/tbox/internal/harness/codex_test.go	text	plugin	4	external:codex-manifest	-	040060239884de36,138dcf7396bc5811,b620d57ef93ee3e5,c86153a330a8a7f2
-next/tbox/internal/harness/codex_test.go	text	plugins	19	external:codex-cache	-	06feef39029365ee,08aec3a66a984ad1,0eaec87932166d73,138dcf7396bc5811,2770c203626239c5,4399dcb2391df7fb,69738d88797e0a92,7d36ed9c092cadec,7f54682517c8d384,82f09e42c5c39d1b,8f3b3323181dea2e,9f4097595586ae95,b5e289ae160f8113,b620d57ef93ee3e5,b91645c2a5a8d0fe,bc0e6b4f33201e7b,c86153a330a8a7f2,cac71c873eb43491,f933172b836b972e
+next/tbox/internal/harness/codex_test.go	text	codex-plugin	4	external:codex-manifest	-	040060239884de36,7fc424fd538b8375,91e6e3eb71e35d91,c86153a330a8a7f2
+next/tbox/internal/harness/codex_test.go	text	plugin	4	external:codex-manifest	-	040060239884de36,7fc424fd538b8375,91e6e3eb71e35d91,c86153a330a8a7f2
+next/tbox/internal/harness/codex_test.go	text	plugins	19	external:codex-cache	-	06feef39029365ee,08aec3a66a984ad1,0eaec87932166d73,19aff2f0dae42c51,2770c203626239c5,4399dcb2391df7fb,69738d88797e0a92,7d36ed9c092cadec,7fc424fd538b8375,812733e7b837e51d,82f09e42c5c39d1b,8f3b3323181dea2e,91e6e3eb71e35d91,9f4097595586ae95,b5e289ae160f8113,b91645c2a5a8d0fe,bc0e6b4f33201e7b,c86153a330a8a7f2,f933172b836b972e
 next/tbox/internal/harness/harness_test.go	text	plugins	1	external:codex-cache	-	a29436cd5d03293b
