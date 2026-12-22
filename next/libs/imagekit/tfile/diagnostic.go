@@ -76,7 +76,7 @@ func decodeFailure(err error, fields map[string]yaml.Node) *diagnostickit.Diagno
 			if strings.Contains(msg, ": field ") && strings.Contains(msg, " not found in type ") {
 				return unknownField(msg, fields, line, err)
 			}
-			for _, key := range []string{"schema_version", "image_version", "skills", "prompts", "capabilities", "extends"} {
+			for _, key := range []string{"schema_version", "skills", "prompts", "capabilities", "from"} {
 				if fields[key].Line == line {
 					return schemaFailure(key, line, err)
 				}
@@ -104,7 +104,7 @@ func unknownField(msg string, fields map[string]yaml.Node, line int, err error) 
 	case strings.HasSuffix(msg, " in type tfile.Capability"):
 		return d.WithField("capabilities").WithHint("Use name in a capability entry.")
 	}
-	return d.WithHint("Use schema_version, image_version, extends, capabilities, skills or prompts at the top level.")
+	return d.WithHint("Use schema_version, from, capabilities, skills or prompts at the top level.")
 }
 
 func namedEntries(node yaml.Node) bool {
@@ -125,15 +125,13 @@ type rule string
 func (r rule) Error() string { return string(r) }
 
 func schemaFailure(field string, line int, err error) *diagnostickit.Diagnostic {
-	hint := "Use a mapping with schema_version 2 or 3."
+	hint := "Use a mapping with schema_version 4."
 	section, _, _ := strings.Cut(field, "[")
 	switch section {
 	case "schema_version":
-		hint = "Use schema_version 2 or 3."
-	case "image_version":
-		hint = "Use a semantic version such as 1.0.0."
-	case "extends":
-		hint = "Use a list of paths starting with ./, ../ or /."
+		hint = "Use schema_version 4."
+	case "from":
+		hint = "Use an image reference or a path starting with ./, ../ or /."
 	case "capabilities":
 		hint = "Use a list of entries with a unique, nonempty name."
 	case "skills":

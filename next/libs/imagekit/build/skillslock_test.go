@@ -22,8 +22,7 @@ import (
 	srcpkg "github.com/alekzonder/tariboy/next/libs/imagekit/source"
 )
 
-const v2Image = `schema_version: 2
-image_version: 1.0.0
+const v4Image = `schema_version: 4
 %s
 skills:
   - dir: ./.agents/skills/a
@@ -34,11 +33,11 @@ prompts:
   - file: ./own.md
 `
 
-// v2Env is a Store checkout under $TBOX_HOME/stores/acme with image img,
+// v4Env is a Store checkout under $TBOX_HOME/stores/acme with image img,
 // whose skills come from skills-lock.json: a from github (served by a local
 // repository), b from a local path of the image lock (which wins over the
 // Store root's b), c from a local path of the Store root lock.
-type v2Env struct {
+type v4Env struct {
 	home  paths.Home
 	root  string
 	img   string
@@ -47,7 +46,7 @@ type v2Env struct {
 	opts  Options
 }
 
-func newV2Env(t *testing.T, capabilities string) v2Env {
+func newV4Env(t *testing.T, capabilities string) v4Env {
 	t.Helper()
 	repo := newRemote(t)
 	write(t, filepath.Join(repo, "skills/a/SKILL.md"), skillBody("a", "remote a"))
@@ -57,7 +56,7 @@ func newV2Env(t *testing.T, capabilities string) v2Env {
 	home := paths.Home(t.TempDir())
 	root := filepath.Join(home.StoresDir(), "acme")
 	img := filepath.Join(root, "images", "img")
-	write(t, filepath.Join(img, "Tariboyfile.yaml"), fmt.Sprintf(v2Image, capabilities))
+	write(t, filepath.Join(img, "Tariboyfile.yaml"), fmt.Sprintf(v4Image, capabilities))
 	write(t, filepath.Join(img, "own.md"), "own prompt\n")
 	write(t, filepath.Join(root, "skills/b/SKILL.md"), skillBody("b", "image b"))
 	write(t, filepath.Join(root, "store-skills/b/SKILL.md"), skillBody("b", "store b"))
@@ -100,7 +99,7 @@ func newV2Env(t *testing.T, capabilities string) v2Env {
 			return missing
 		},
 	}
-	return v2Env{home: home, root: root, img: img, repo: repo, store: store, opts: o}
+	return v4Env{home: home, root: root, img: img, repo: repo, store: store, opts: o}
 }
 
 // treeState lists every path under dir with its mode and content hash.
@@ -133,8 +132,8 @@ func treeState(t *testing.T, dir string) []string {
 	return out
 }
 
-func TestV2SkillsLockBuild(t *testing.T) {
-	env := newV2Env(t, "")
+func TestV4SkillsLockBuild(t *testing.T) {
+	env := newV4Env(t, "")
 	before := treeState(t, env.root)
 	res, err := Build(env.opts)
 	if err != nil {
@@ -197,8 +196,8 @@ func TestV2SkillsLockBuild(t *testing.T) {
 	}
 }
 
-func TestV2SkillsLockUpdateFollowsDefaultBranch(t *testing.T) {
-	env := newV2Env(t, "")
+func TestV4SkillsLockUpdateFollowsDefaultBranch(t *testing.T) {
+	env := newV4Env(t, "")
 	first, err := Build(env.opts)
 	if err != nil {
 		t.Fatal(err)
@@ -215,8 +214,8 @@ func TestV2SkillsLockUpdateFollowsDefaultBranch(t *testing.T) {
 	}
 }
 
-func TestV2SkillsLockCapabilitiesWarning(t *testing.T) {
-	env := newV2Env(t, "capabilities:\n  - name: mail")
+func TestV4SkillsLockCapabilitiesWarning(t *testing.T) {
+	env := newV4Env(t, "capabilities:\n  - name: mail")
 	res, err := Build(env.opts)
 	if err != nil {
 		t.Fatal(err)
@@ -229,28 +228,28 @@ func TestV2SkillsLockCapabilitiesWarning(t *testing.T) {
 	}
 }
 
-func TestV2SkillMissingEverywhereFailsNamingIt(t *testing.T) {
-	env := newV2Env(t, "")
-	body := strings.Replace(fmt.Sprintf(v2Image, ""), "./.agents/skills/c\n", "./.agents/skills/c\n  - dir: ./.agents/skills/d\n", 1)
+func TestV4SkillMissingEverywhereFailsNamingIt(t *testing.T) {
+	env := newV4Env(t, "")
+	body := strings.Replace(fmt.Sprintf(v4Image, ""), "./.agents/skills/c\n", "./.agents/skills/c\n  - dir: ./.agents/skills/d\n", 1)
 	write(t, filepath.Join(env.img, "Tariboyfile.yaml"), body)
 	if _, err := Build(env.opts); err == nil || !strings.Contains(privateCause(err), "./.agents/skills/d") {
 		t.Fatalf("err %v", err)
 	}
 }
 
-func TestV2ModulesPathFailsNamingEntry(t *testing.T) {
-	dir := source(t, "schema_version: 2\nskills:\n  - dir: $MODULES/mail/skills/mail\n")
-	if _, err := Build(opts(dir, imgstore.Store{Dir: t.TempDir()})); err == nil || !strings.Contains(privateCause(err), "$MODULES/mail/skills/mail") {
+func TestV4ModulesPathFailsNamingEntry(t *testing.T) {
+	dir := source(t, "schema_version: 4\nskills:\n  - dir: $MODULES/mail/skills/mail\n    only: tariboy\n")
+	if _, err := Build(Options{Tariboy: true, SourceDir: dir, Store: imgstore.Store{Dir: t.TempDir()}}); err == nil || !strings.Contains(privateCause(err), "$MODULES/mail/skills/mail") {
 		t.Fatalf("err %v", err)
 	}
-	dir = source(t, "schema_version: 2\nprompts:\n  - file: $MODULES/mail/p.md\n")
-	if _, err := Build(opts(dir, imgstore.Store{Dir: t.TempDir()})); err == nil || !strings.Contains(privateCause(err), "$MODULES/mail/p.md") {
+	dir = source(t, "schema_version: 4\nprompts:\n  - file: $MODULES/mail/p.md\n    only: tariboy\n")
+	if _, err := Build(Options{Tariboy: true, SourceDir: dir, Store: imgstore.Store{Dir: t.TempDir()}}); err == nil || !strings.Contains(privateCause(err), "$MODULES/mail/p.md") {
 		t.Fatalf("err %v", err)
 	}
 }
 
-func TestV2LocalOnlyLockNeedsNoResolver(t *testing.T) {
-	dir := source(t, "schema_version: 2\nskills:\n  - dir: ./.agents/skills/alpha\n")
+func TestV4LocalOnlyLockNeedsNoResolver(t *testing.T) {
+	dir := source(t, "schema_version: 4\nskills:\n  - dir: ./.agents/skills/alpha\n")
 	write(t, filepath.Join(dir, skillslock.Filename), `{"version":1,"skills":{"alpha":{"source":"./skills/alpha","sourceType":"local","computedHash":"x"}}}`)
 	res, err := Build(opts(dir, imgstore.Store{Dir: t.TempDir()}))
 	if err != nil || !res.Built {
@@ -261,8 +260,8 @@ func TestV2LocalOnlyLockNeedsNoResolver(t *testing.T) {
 	}
 }
 
-func TestV2InstalledSkillUsedAsIsForPathBuild(t *testing.T) {
-	dir := source(t, "schema_version: 2\nskills:\n  - dir: ./.agents/skills/alpha\n")
+func TestV4InstalledSkillUsedAsIsForPathBuild(t *testing.T) {
+	dir := source(t, "schema_version: 4\nskills:\n  - dir: ./.agents/skills/alpha\n")
 	write(t, filepath.Join(dir, ".agents/skills/alpha/SKILL.md"), skillBody("alpha", "installed"))
 	write(t, filepath.Join(dir, skillslock.Filename), `{"version":1,"skills":{"alpha":{"source":"./missing/alpha","sourceType":"local","computedHash":"x"}}}`)
 	store := imgstore.Store{Dir: t.TempDir()}
@@ -279,8 +278,8 @@ func TestV2InstalledSkillUsedAsIsForPathBuild(t *testing.T) {
 	}
 }
 
-func TestV2StoreBuildRestoresOverInstalledSkill(t *testing.T) {
-	env := newV2Env(t, "")
+func TestV4StoreBuildRestoresOverInstalledSkill(t *testing.T) {
+	env := newV4Env(t, "")
 	write(t, filepath.Join(env.img, ".agents/skills/b/SKILL.md"), skillBody("b", "installed b"))
 	if _, err := Build(env.opts); err != nil {
 		t.Fatal(err)
@@ -296,7 +295,7 @@ func TestV2StoreBuildRestoresOverInstalledSkill(t *testing.T) {
 }
 
 func TestDaemonReusesTboxSkillPinOffline(t *testing.T) {
-	env := newV2Env(t, "")
+	env := newV4Env(t, "")
 	if _, err := Build(env.opts); err != nil {
 		t.Fatal(err)
 	}

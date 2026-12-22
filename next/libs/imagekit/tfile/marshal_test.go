@@ -10,9 +10,8 @@ import (
 
 func TestMarshalRoundTripAndOrder(t *testing.T) {
 	in := &File{
-		SchemaVersion: 3,
-		ImageVersion:  "1.2.3",
-		Extends:       []string{"./base"},
+		SchemaVersion: 4,
+		From:          "./base",
 		Capabilities:  []Capability{{Name: "p"}},
 		Skills: []SkillEntry{
 			{Dir: "/abs/skill"},
@@ -32,7 +31,7 @@ func TestMarshalRoundTripAndOrder(t *testing.T) {
 	}
 	text := string(data)
 	last := -1
-	for _, key := range []string{"schema_version:", "image_version:", "extends:", "capabilities:", "skills:", "prompts:"} {
+	for _, key := range []string{"schema_version:", "from:", "capabilities:", "skills:", "prompts:"} {
 		i := strings.Index(text, "\n"+key)
 		if key == "schema_version:" {
 			i = strings.Index(text, key)
@@ -68,7 +67,7 @@ func TestMarshalRoundTripAndOrder(t *testing.T) {
 }
 
 func TestMarshalEmptyListsParse(t *testing.T) {
-	data, err := Marshal(&File{SchemaVersion: 3})
+	data, err := Marshal(&File{SchemaVersion: 4})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +82,7 @@ func TestMarshalEmptyListsParse(t *testing.T) {
 
 func TestMarshalHostileValuesRoundTrip(t *testing.T) {
 	hostile := []string{"1.0", "true", "null", "~", "https://h.example/r.git#frag:x", "-lead", "has some  spaces", "./путь/файл.md", "line1\nline2", "yes", "0x1F", "- a", "k: v", "'q'", " pad "}
-	in := &File{SchemaVersion: 3, ImageVersion: "1.0.0"}
+	in := &File{SchemaVersion: 4}
 	for _, h := range hostile {
 		in.Skills = append(in.Skills, SkillEntry{Git: h, Path: h, Ref: h})
 		in.Prompts = append(in.Prompts, PromptEntry{File: h})

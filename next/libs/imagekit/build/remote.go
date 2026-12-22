@@ -132,13 +132,18 @@ func resolve(ctx context.Context, r *srcpkg.Resolver, f *tfile.File, old lock.Fi
 	return rs, nil
 }
 
+func describeSource(e lock.Entry) string {
+	e.URL = portable(gitx.DisplayAddress(e.URL))
+	return srcpkg.Describe(e)
+}
+
 // skillDir resolves a skill entry to its directory, source text and category.
 func (rs *resolution) skillDir(e tfile.SkillEntry, remap tfile.Remap) (string, string, string, error) {
 	if !remoteSkill(e) {
 		return tfile.ResolveSkillDirWith(e, remap)
 	}
 	key := skillKey(e)
-	return rs.skills[key], srcpkg.Describe(rs.lock.Entries[key]), "source", nil
+	return rs.skills[key], describeSource(rs.lock.Entries[key]), "source", nil
 }
 
 // promptFile resolves a prompt entry to its file, source text and category.
@@ -147,7 +152,7 @@ func (rs *resolution) promptFile(e tfile.PromptEntry, remap tfile.Remap, skillDi
 		return tfile.ResolvePromptFileWith(e, remap, skillDirs...)
 	}
 	key := promptKey(e)
-	return rs.prompts[key], srcpkg.Describe(rs.lock.Entries[key]), "source", nil
+	return rs.prompts[key], describeSource(rs.lock.Entries[key]), "source", nil
 }
 
 func lockChanged(old, now lock.File) bool {

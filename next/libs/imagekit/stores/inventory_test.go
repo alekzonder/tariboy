@@ -22,8 +22,8 @@ const goodSkill = "---\nname: hello\ndescription: Says hello\n---\nbody\n"
 
 func TestInventoryStandardLayout(t *testing.T) {
 	root := t.TempDir()
-	write(t, filepath.Join(root, "images/zeta/Tariboyfile.yaml"), "schema_version: 3\nimage_version: 1.2.3\n")
-	write(t, filepath.Join(root, "images/alpha/Tariboyfile.yaml"), "schema_version: 2\n")
+	write(t, filepath.Join(root, "images/zeta/Tariboyfile.yaml"), "schema_version: 4\n")
+	write(t, filepath.Join(root, "images/alpha/Tariboyfile.yaml"), "schema_version: 4\n")
 	write(t, filepath.Join(root, "images/broken/Tariboyfile.yaml"), "schema_version: [\n")
 	write(t, filepath.Join(root, "skills/hello/SKILL.md"), goodSkill)
 	write(t, filepath.Join(root, "skills/bad/SKILL.md"), "no frontmatter\n")
@@ -38,13 +38,13 @@ func TestInventoryStandardLayout(t *testing.T) {
 	if len(got.Images) != 3 || got.Images[0].Name != "alpha" || got.Images[1].Name != "broken" || got.Images[2].Name != "zeta" {
 		t.Fatalf("images %+v", got.Images)
 	}
-	if a := got.Images[0]; a.Schema != 2 || a.Err != "" || a.Dir != filepath.Join(root, "images/alpha") {
+	if a := got.Images[0]; a.Schema != 4 || a.Err != "" || a.Dir != filepath.Join(root, "images/alpha") {
 		t.Fatalf("alpha %+v", a)
 	}
 	if got.Images[1].Err == "" {
 		t.Fatal("broken image has no Err")
 	}
-	if z := got.Images[2]; z.Version != "1.2.3" || z.Schema != 3 {
+	if z := got.Images[2]; z.Schema != 4 {
 		t.Fatalf("zeta %+v", z)
 	}
 	if len(got.Skills) != 2 || got.Skills[0].Name != "bad" || got.Skills[0].Err == "" ||
@@ -92,7 +92,7 @@ func TestInventoryIgnoresSymlinks(t *testing.T) {
 	root := t.TempDir()
 	outside := t.TempDir()
 	write(t, filepath.Join(outside, "SKILL.md"), goodSkill)
-	write(t, filepath.Join(outside, "Tariboyfile.yaml"), "schema_version: 3\n")
+	write(t, filepath.Join(outside, "Tariboyfile.yaml"), "schema_version: 4\n")
 	write(t, filepath.Join(outside, "p.md"), "p")
 	write(t, filepath.Join(root, "skills/good/SKILL.md"), goodSkill)
 	for link, target := range map[string]string{
@@ -149,7 +149,7 @@ func TestInventoryCapsRows(t *testing.T) {
 	root := t.TempDir()
 	for i := 0; i < maxRows+5; i++ {
 		write(t, filepath.Join(root, fmt.Sprintf("prompts/p%04d.md", i)), "p")
-		write(t, filepath.Join(root, fmt.Sprintf("images/i%04d/Tariboyfile.yaml", i)), "schema_version: 3\n")
+		write(t, filepath.Join(root, fmt.Sprintf("images/i%04d/Tariboyfile.yaml", i)), "schema_version: 4\n")
 	}
 	got := inv(t, root)
 	if len(got.Images) != maxRows+1 || got.Images[maxRows].Err != "… 5 more not shown" {

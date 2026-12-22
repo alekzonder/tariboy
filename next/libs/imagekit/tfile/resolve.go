@@ -154,9 +154,6 @@ func ResolvePromptFileWith(e PromptEntry, remap Remap, skillDirs ...string) (str
 	if info.Size() > maxFileSize {
 		return "", "", "", fmt.Errorf("prompt path %q exceeds %d bytes", e.File, maxFileSize)
 	}
-	if e.layerSource != "" {
-		return abs, e.layerSource, category, nil
-	}
 	return abs, e.File, category, nil
 }
 
@@ -187,10 +184,10 @@ func checkPromptScope(e PromptEntry, abs string, skillDirs []string) error {
 	return nil
 }
 
-// LayerDirs returns the canonical directories of the extends chain of dir,
+// LayerDirs returns the canonical directories of the from chain of dir,
 // parents first and dir last.
 func LayerDirs(dir string) ([]string, error) {
-	files, err := ParseLayers(context.Background(), dir)
+	files, err := ParseLayers(context.Background(), dir, nil)
 	if err != nil {
 		return nil, err
 	}

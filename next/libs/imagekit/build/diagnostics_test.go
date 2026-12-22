@@ -25,11 +25,11 @@ func TestBuildDiagnostics(t *testing.T) {
 		{"yaml_invalid", "schema_version: [PRIVATE\n", "", 1},
 		{"schema_invalid", "schema_version: PRIVATE\n", "schema_version", 1},
 		{"schema_invalid", "schema_version: 99\n", "schema_version", 1},
-		{"schema_invalid", "schema_version: 3\nprompts: [{}]\n", "prompts[0]", 2},
-		{"prompt_not_found", "schema_version: 3\nprompts:\n - file: ./token=PRIVATE.md\n", "prompts[0].file", 3},
-		{"prompt_not_found", "schema_version: 3\nprompts:\n - file: ./ghp_PRIVATE.md\n", "prompts[0].file", 3},
-		{"skill_invalid", "schema_version: 3\nskills:\n - dir: ./PRIVATE\n", "skills[0].dir", 3},
-		{"resolver_unavailable", "schema_version: 3\nprompts:\n - url: https://PRIVATE\n", "prompts[0].url", 3},
+		{"schema_invalid", "schema_version: 4\nprompts: [{}]\n", "prompts[0]", 2},
+		{"prompt_not_found", "schema_version: 4\nprompts:\n - file: ./token=PRIVATE.md\n", "prompts[0].file", 3},
+		{"prompt_not_found", "schema_version: 4\nprompts:\n - file: ./ghp_PRIVATE.md\n", "prompts[0].file", 3},
+		{"skill_invalid", "schema_version: 4\nskills:\n - dir: ./PRIVATE\n", "skills[0].dir", 3},
+		{"resolver_unavailable", "schema_version: 4\nprompts:\n - url: https://PRIVATE\n", "prompts[0].url", 3},
 		{"name_invalid", basic, "name", 0},
 		{"tag_invalid", basic, "tags", 0},
 		{"access", basic, "", 0},
@@ -51,7 +51,7 @@ func TestBuildDiagnostics(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "publish_failed":
-				write(t, filepath.Join(o.Store.Dir, "demo", "refs"), "PRIVATE")
+				write(t, filepath.Join(o.Store.Dir, "names", "demo", "refs"), "PRIVATE")
 			case "name_invalid":
 				o.Name = "PRIVATE"
 			case "tag_invalid":
@@ -153,11 +153,11 @@ func TestCancelWhileWaitingToPublish(t *testing.T) {
 
 func TestValidateBeforeRestore(t *testing.T) {
 	for _, inherited := range []bool{false, true} {
-		body := "schema_version: 2\nimage_version: 0.5.12\nfeatures:\n  - name: mail\nprompts: [{file: ./missing.md}]\n"
+		body := "schema_version: 4\nfeatures:\n  - name: mail\nprompts: [{file: ./missing.md}]\n"
 		dir := source(t, body)
 		if inherited {
 			write(t, filepath.Join(dir, "parent", "Tariboyfile.yaml"), body)
-			write(t, filepath.Join(dir, "Tariboyfile.yaml"), "schema_version: 2\nextends: [./parent]\n")
+			write(t, filepath.Join(dir, "Tariboyfile.yaml"), "schema_version: 4\nfrom: ./parent\n")
 		}
 		write(t, filepath.Join(dir, "skills-lock.json"), "invalid lock")
 		o := opts(dir, imgstore.Store{Dir: t.TempDir()})
@@ -166,7 +166,7 @@ func TestValidateBeforeRestore(t *testing.T) {
 		o.Progress = func(p Progress) { stages = append(stages, p.Stage) }
 		_, err := BuildContext(t.Context(), o)
 		var d *diagnostickit.Diagnostic
-		if !errors.As(err, &d) || d.Code != "image.schema_invalid" || d.Field != "" || d.Line != 3 || d.File != "Tariboyfile.yaml" || !strings.Contains(d.Message, "Unknown") || !strings.Contains(d.Hint, "Rename") || !strings.Contains(d.Hint, "capabilities") {
+		if !errors.As(err, &d) || d.Code != "image.schema_invalid" || d.Field != "" || d.Line != 2 || d.File != "Tariboyfile.yaml" || !strings.Contains(d.Message, "Unknown") || !strings.Contains(d.Hint, "Rename") || !strings.Contains(d.Hint, "capabilities") {
 			t.Errorf("inherited=%v: %#v", inherited, d)
 		}
 		if !slices.Equal(stages, []string{"Validating Tariboyfile.yaml"}) || len(refFiles(t, o.Store, "demo")) != 0 {
@@ -180,12 +180,12 @@ func TestSchemaGuidance(t *testing.T) {
 		{"PRIVATE: password", "capabilities"},
 		{"skills: [{PRIVATE: ./secret}]", "dir"},
 		{"prompts: [{}]", "file"},
-		{"skills: [{git: PRIVATE}]", "schema_version 3"},
+		{"skills: [{git: PRIVATE}]", "path"},
 		{"capabilities: [{name: mail}, {name: mail}]", "unique"},
 		{"prompts: [{runtime: PRIVATE}]", "runtime"},
 		{"skills: wrong", "list"},
 	} {
-		o := opts(source(t, "schema_version: 2\n"+tc.body+"\n"), imgstore.Store{Dir: t.TempDir()})
+		o := opts(source(t, "schema_version: 4\n"+tc.body+"\n"), imgstore.Store{Dir: t.TempDir()})
 		_, err := BuildContext(t.Context(), o)
 		var d *diagnostickit.Diagnostic
 		if !errors.As(err, &d) || d.Line != 2 || !strings.Contains(d.Hint, tc.help) {

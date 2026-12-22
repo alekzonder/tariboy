@@ -12,6 +12,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -21,7 +22,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/imagekit/tfile"
 )
 
-const fingerprintHeader = "tbox-source/1\n"
+const fingerprintHeader = "oci-source/4\n"
 
 // racyWindow is how close to the moment of hashing a file's mtime or change
 // time may be before the cached hash is not trusted: a write in the same
@@ -118,14 +119,9 @@ func (c *statCache) save(path string) error {
 	return writeAtomic(path, data)
 }
 
-// Fingerprint is the SHA-256 of the canonical text of a source: the
-// resolved, tbox-visible Tariboyfile (schema, image_version, and the skill
-// and prompt entries of the whole extends chain, which Load has flattened),
-// then for every packaged local skill file and prompt file its entry value,
-// relative path, mode bit and content hash, then ROLE.md. Paths of the
-// source directory do not enter it, and schema v3 omits entries dropped by ForTbox.
+// Fingerprint hashes the local inputs of a source stage.
 func Fingerprint(f *tfile.File) (string, error) {
-	return fingerprint(context.Background(), f, nil, nil, nil)
+	return (&job{ctx: context.Background(), f: f}).fingerprint(nil, nil)
 }
 
 // fpInput is what the text of one entry depends on besides the entry.
@@ -137,41 +133,47 @@ type fpInput struct {
 	// restored maps the directory of a skill restored from github through
 	// skills-lock.json to its lock key.
 	restored map[string]string
+	prepared *preparedInputs
 }
 
-// fingerprint hashes the source. A remote entry, and a skill restored from
-// github through skills-lock.json, is represented by its lock key, commit
-// and hash from lk; one without a record gives errUnknown. Local entries are
-// read through f.Remap.
-func fingerprint(ctx context.Context, f *tfile.File, cache *statCache, lk *lock.File, restored map[string]string) (string, error) {
-	in := fpInput{ctx: ctx, cache: cache, lk: lk, remap: f.Remap, restored: restored}
+// Cache lookup can use stat hints. Publication always uses the verified
+// bytes prepared for this stage, even when a file changes after lookup.
+func (j *job) fingerprint(lk *lock.File, prepared *preparedInputs) (string, error) {
+	f := j.f
+	in := fpInput{ctx: j.ctx, cache: j.cache, lk: lk, remap: f.Remap, restored: j.restore.restoredKeys(), prepared: prepared}
 	var text strings.Builder
 	text.WriteString(fingerprintHeader)
-	fmt.Fprintf(&text, "schema %d\nimage_version %s\n", f.SchemaVersion, f.ImageVersion)
+	fmt.Fprintf(&text, "tariboy %t\nparent %s\n", j.opts.Tariboy, j.parent.Manifest.Digest)
 	for _, p := range f.Capabilities {
 		fmt.Fprintf(&text, "capability %q\n", p.Name)
 	}
-	for _, s := range f.Skills {
-		if err := in.skillText(&text, s); err != nil {
+	for i, s := range f.Skills {
+		if err := in.skillText(&text, i, s); err != nil {
 			return "", s.Failure(err)
 		}
 	}
 	skillDirs := f.SkillDirs()
-	for _, p := range f.Prompts {
+	for i, p := range f.Prompts {
 		if p.Runtime != "" {
 			fmt.Fprintf(&text, "runtime %q\n", p.Runtime)
 			continue
 		}
-		if err := ctx.Err(); err != nil {
+		if err := j.ctx.Err(); err != nil {
 			return "", err
 		}
-		if err := in.promptText(&text, p, skillDirs); err != nil {
+		if err := in.promptText(&text, i, p, skillDirs); err != nil {
 			return "", p.Failure(err)
 		}
 	}
-	role, err := tfile.RoleRead(f.Dir)
-	if err != nil {
-		return "", err
+	var role *tfile.Role
+	if prepared != nil {
+		role = prepared.role
+	} else {
+		var err error
+		role, err = tfile.RoleRead(f.Dir)
+		if err != nil {
+			return "", err
+		}
 	}
 	if role == nil {
 		text.WriteString("role none\n")
@@ -181,13 +183,6 @@ func fingerprint(ctx context.Context, f *tfile.File, cache *statCache, lk *lock.
 	}
 	sum := sha256.Sum256([]byte(text.String()))
 	return hex.EncodeToString(sum[:]), nil
-}
-
-func modeText(info fs.FileInfo) string {
-	if info.Mode().Perm()&0o100 != 0 {
-		return "0700"
-	}
-	return "0600"
 }
 
 func remoteText(text *strings.Builder, kind, key string, lk *lock.File) error {
@@ -202,7 +197,7 @@ func remoteText(text *strings.Builder, kind, key string, lk *lock.File) error {
 	return nil
 }
 
-func (in fpInput) skillText(text *strings.Builder, s tfile.SkillEntry) error {
+func (in fpInput) skillText(text *strings.Builder, i int, s tfile.SkillEntry) error {
 	if remoteSkill(s) {
 		return remoteText(text, "skill", skillKey(s), in.lk)
 	}
@@ -214,8 +209,22 @@ func (in fpInput) skillText(text *strings.Builder, s tfile.SkillEntry) error {
 		fmt.Fprintf(text, "skill %q %s restored\n", source, category)
 		return remoteText(text, "skill", key, in.lk)
 	}
-	fmt.Fprintf(text, "skill %q %s\n", source, category)
-	return filepath.WalkDir(abs, func(path string, d fs.DirEntry, err error) error {
+	var tree string
+	if in.prepared != nil {
+		tree = in.prepared.skills[i].Metadata.TreeSHA256
+	} else {
+		tree, err = in.treeHash(abs)
+		if err != nil {
+			return err
+		}
+	}
+	fmt.Fprintf(text, "skill %q %s %s\n", portable(source), category, tree)
+	return nil
+}
+
+func (in fpInput) treeHash(abs string) (string, error) {
+	var files []skill.File
+	err := filepath.WalkDir(abs, func(path string, d fs.DirEntry, err error) error {
 		if canceled := in.ctx.Err(); canceled != nil {
 			return canceled
 		}
@@ -238,20 +247,26 @@ func (in fpInput) skillText(text *strings.Builder, s tfile.SkillEntry) error {
 			return err
 		}
 		if !info.Mode().IsRegular() {
-			// skill.Prepare rejects it with a precise error during the build.
-			fmt.Fprintf(text, "  special %q\n", rel)
-			return nil
+			return fmt.Errorf("invalid skill member %q", rel)
+		}
+		if len(files) >= skill.MaxFilesPerSkill {
+			return fmt.Errorf("too many files in skill")
 		}
 		sum, err := in.cache.hash(path, info)
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(text, "  file %q %s %s\n", rel, modeText(info), sum)
+		files = append(files, skill.File{RelativePath: rel, Size: info.Size(), SHA256: sum, Executable: info.Mode().Perm()&0100 != 0})
 		return nil
 	})
+	if err != nil {
+		return "", err
+	}
+	sort.Slice(files, func(i, j int) bool { return files[i].RelativePath < files[j].RelativePath })
+	return skill.TreeHash(files)
 }
 
-func (in fpInput) promptText(text *strings.Builder, p tfile.PromptEntry, skillDirs []string) error {
+func (in fpInput) promptText(text *strings.Builder, i int, p tfile.PromptEntry, skillDirs []string) error {
 	if remotePrompt(p) {
 		return remoteText(text, "prompt", promptKey(p), in.lk)
 	}
@@ -259,14 +274,19 @@ func (in fpInput) promptText(text *strings.Builder, p tfile.PromptEntry, skillDi
 	if err != nil {
 		return err
 	}
-	info, err := os.Lstat(abs)
-	if err != nil {
-		return err
+	var sum string
+	if in.prepared != nil {
+		sum = fmt.Sprintf("%x", sha256.Sum256(in.prepared.prompts[i].Body))
+	} else {
+		info, err := os.Lstat(abs)
+		if err != nil {
+			return err
+		}
+		sum, err = in.cache.hash(abs, info)
+		if err != nil {
+			return err
+		}
 	}
-	sum, err := in.cache.hash(abs, info)
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(text, "prompt %q %s %s %s\n", source, category, modeText(info), sum)
+	fmt.Fprintf(text, "prompt %q %s %s\n", portable(source), category, sum)
 	return nil
 }

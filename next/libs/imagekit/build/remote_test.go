@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"flag"
 	"fmt"
 	"maps"
 	"net/http"
@@ -18,13 +17,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alekzonder/tariboy/next/libs/imagekit/archive"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/fetch"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/gitx"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/imgstore"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/lock"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/paths"
 	srcpkg "github.com/alekzonder/tariboy/next/libs/imagekit/source"
+	"github.com/alekzonder/tariboy/next/libs/imagekit/tfile"
 )
 
 func gitIn(t *testing.T, dir string, args ...string) string {
@@ -89,8 +88,7 @@ func newRemoteEnv(t *testing.T, extra string) remoteEnv {
 	repo := newRemote(t)
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write(tarball(t)) }))
 	t.Cleanup(srv.Close)
-	body := fmt.Sprintf(`schema_version: 3
-image_version: 1.0.0
+	body := fmt.Sprintf(`schema_version: 4
 skills:
   - git: %s
     path: skills/gamma
@@ -179,7 +177,7 @@ func TestRemoteNewCommitNeedsUpdate(t *testing.T) {
 		t.Fatalf("with --update %+v %v", res, err)
 	}
 	slices.Sort(res.Moved)
-	if !slices.Equal(res.Moved, []string{"1.0.0", "latest"}) {
+	if !slices.Equal(res.Moved, []string{"latest"}) {
 		t.Fatalf("moved %v", res.Moved)
 	}
 	if got := commits(readLock(t, env.dir)); slices.Equal(got, oldCommits) || !slices.Contains(got, newCommit) {
@@ -253,7 +251,7 @@ func TestRemoteLockPresentCacheMissingRemoteGone(t *testing.T) {
 func tagDigests(t *testing.T, env remoteEnv) map[string]string {
 	t.Helper()
 	out := map[string]string{}
-	for _, tag := range []string{"1.0.0", "latest"} {
+	for _, tag := range []string{"latest"} {
 		d, _, err := env.store.Resolve(imgstore.Ref{Name: "demo", Tag: tag})
 		if err != nil {
 			t.Fatal(err)
@@ -287,8 +285,7 @@ func TestLockFollowsTariboyfileChanges(t *testing.T) {
 	if _, err := Build(env.opts); err != nil {
 		t.Fatal(err)
 	}
-	body := fmt.Sprintf(`schema_version: 3
-image_version: 1.0.0
+	body := fmt.Sprintf(`schema_version: 4
 skills:
   - git: %s
     path: skills/gamma
@@ -400,22 +397,17 @@ func TestAssembleRejectsHashMismatch(t *testing.T) {
 		e.SHA256 = strings.Repeat("0", 64)
 		rs.lock.Entries[k] = e
 	}
-	if _, err := j.assemble(rs); err == nil || !strings.Contains(privateCause(err), env.repo) {
+	if _, err := j.prepare(rs); err == nil || !strings.Contains(privateCause(err), env.repo) {
 		t.Fatalf("want mismatch error naming %s, got %v", env.repo, err)
 	}
 }
 
-var updateCompat = flag.Bool("update-compat", false, "regenerate testdata/compat/v3-remote.tar.gz")
-
-// TestRemoteArchiveCompat keeps the committed archive of a source with a git
-// skill and a git prompt equal to a fresh build; the root module validates
-// the committed file with tariboy's portable image contract.
-func TestRemoteArchiveCompat(t *testing.T) {
+func TestRemoteSkillCategory(t *testing.T) {
 	t.Setenv("GIT_AUTHOR_DATE", "2026-11-16T00:00:00Z")
 	t.Setenv("GIT_COMMITTER_DATE", "2026-11-16T00:00:00Z")
 	env := newRemoteEnv(t, "")
 	const logical = "https://github.com/acme/skills"
-	body := fmt.Sprintf("schema_version: 3\nimage_version: 1.0.0\nskills:\n  - git: %s\n    path: skills/gamma\nprompts:\n  - git: %s\n    path: docs/review.md\n", logical, logical)
+	body := fmt.Sprintf("schema_version: 4\nskills:\n  - git: %s\n    path: skills/gamma\nprompts:\n  - git: %s\n    path: docs/review.md\n", logical, logical)
 	write(t, filepath.Join(env.dir, "Tariboyfile.yaml"), body)
 	env.opts.Resolver.RewriteURL = func(u string) string {
 		if u == logical {
@@ -433,24 +425,6 @@ func TestRemoteArchiveCompat(t *testing.T) {
 	if got := img.Manifest.Skills[0].Category; got != "source" {
 		t.Fatalf("category %q", got)
 	}
-	var buf bytes.Buffer
-	if err := img.Write(&buf); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join("..", "..", "..", "tbox", "testdata", "compat", "v3-remote.tar.gz")
-	if *updateCompat {
-		if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	committed, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := archive.Read(bytes.NewReader(committed))
-	if err != nil || got.Manifest.ID != img.Manifest.ID {
-		t.Fatalf("committed archive differs from a fresh build (run go test ./build -update-compat): %v", err)
-	}
 }
 
 func TestRemoteBuildGitRootSkill(t *testing.T) {
@@ -461,7 +435,7 @@ func TestRemoteBuildGitRootSkill(t *testing.T) {
 	gitIn(t, rootRepo, "add", ".")
 	gitIn(t, rootRepo, "commit", "-q", "-m", "first")
 	_ = repo
-	dir := source(t, fmt.Sprintf("schema_version: 3\nimage_version: 1.0.0\nskills:\n  - git: %s\n    path: .\n    ref: main\n", rootRepo))
+	dir := source(t, fmt.Sprintf("schema_version: 4\nskills:\n  - git: %s\n    path: .\n    ref: main\n", rootRepo))
 	o := opts(dir, imgstore.Store{Dir: t.TempDir()})
 	o.Resolver = &srcpkg.Resolver{Home: paths.Home(t.TempDir()), Git: gitx.Git{AllowLocal: true, Timeout: 30 * time.Second}}
 	res, err := Build(o)
@@ -471,5 +445,17 @@ func TestRemoteBuildGitRootSkill(t *testing.T) {
 	img, err := o.Store.Open(imgstore.Ref{Name: res.Name, Tag: "latest"})
 	if err != nil || len(img.Manifest.Skills) != 1 || img.Manifest.Skills[0].Name != "rootish" {
 		t.Fatalf("%v %+v", err, img.Manifest.Skills)
+	}
+}
+
+func TestPortableRemoteMetadata(t *testing.T) {
+	rs := resolution{lock: lock.File{Entries: map[string]lock.Entry{}}}
+	for _, addr := range []string{"https://example.com/file?auth=secret", "/private/secret/repo"} {
+		e := tfile.SkillEntry{Git: addr, Path: "skills/demo"}
+		rs.lock.Entries[skillKey(e)] = lock.Entry{Kind: "git", URL: addr, Path: e.Path}
+		_, desc, _, err := rs.skillDir(e, nil)
+		if err != nil || strings.Contains(desc, "secret") {
+			t.Fatalf("source not portable: %s %v", desc, err)
+		}
 	}
 }

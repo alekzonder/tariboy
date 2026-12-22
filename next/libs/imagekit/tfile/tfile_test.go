@@ -28,14 +28,14 @@ func parseBody(t *testing.T, body string) (*File, error) {
 }
 
 func TestParseValid(t *testing.T) {
-	f, err := parseBody(t, "schema_version: 2\nimage_version: 1.2.3\ncapabilities:\n  - name: mail\nskills:\n  - dir: ./s\nprompts:\n  - file: ./a.md\n  - runtime: goal\n")
+	f, err := parseBody(t, "schema_version: 4\ncapabilities:\n  - name: mail\nskills:\n  - dir: ./s\nprompts:\n  - file: ./a.md\n  - runtime: goal\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.SchemaVersion != 2 || f.ImageVersion != "1.2.3" || f.Skills[0].BaseDir != f.Dir {
+	if f.SchemaVersion != 4 || f.Skills[0].BaseDir != f.Dir {
 		t.Fatalf("unexpected %+v", f)
 	}
-	v3 := `schema_version: 3
+	v4 := `schema_version: 4
 skills:
   - git: https://example.com/r
     path: skills/x
@@ -51,7 +51,7 @@ prompts:
   - file: ./a.md
     only: tariboy
 `
-	f, err = parseBody(t, v3)
+	f, err = parseBody(t, v4)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,28 +61,31 @@ prompts:
 }
 
 func TestParseRejects(t *testing.T) {
-	many := "schema_version: 3\nskills:\n"
+	many := "schema_version: 4\nskills:\n"
 	for i := 0; i < 129; i++ {
 		many += fmt.Sprintf("  - dir: ./s%d\n", i)
 	}
 	cases := map[string]string{
-		"unknown key":          "schema_version: 2\nbogus: 1\n",
-		"unknown requirement":  "schema_version: 3\nrequirements: [{name: example}]\n",
+		"unknown key":          "schema_version: 4\nbogus: 1\n",
+		"unknown requirement":  "schema_version: 4\nrequirements: [{name: example}]\n",
 		"schema 1":             "schema_version: 1\n",
-		"schema 4":             "schema_version: 4\n",
-		"two documents":        "schema_version: 2\n---\nschema_version: 2\n",
-		"bad semver":           "schema_version: 2\nimage_version: 1.2\n",
-		"v2 git":               "schema_version: 2\nskills:\n  - git: https://x\n    path: p\n",
-		"v2 only":              "schema_version: 2\nskills:\n  - dir: ./s\n    only: tariboy\n",
-		"dir and git":          "schema_version: 3\nskills:\n  - dir: ./s\n    git: https://x\n    path: p\n",
-		"git no path":          "schema_version: 3\nskills:\n  - git: https://x\n",
-		"only other":           "schema_version: 3\nskills:\n  - dir: ./s\n    only: other\n",
+		"schema 2":             "schema_version: 2\n",
+		"schema 3":             "schema_version: 3\n",
+		"plugins":              "schema_version: 4\nplugins: []\n",
+		"extends":              "schema_version: 4\nextends: [./base]\n",
+		"from number":          "schema_version: 4\nfrom: 2\n",
+		"empty from":           "schema_version: 4\nfrom: ''\n",
+		"two documents":        "schema_version: 4\n---\nschema_version: 4\n",
+		"version":              "schema_version: 4\nimage_version: 1.2.3\n",
+		"dir and git":          "schema_version: 4\nskills:\n  - dir: ./s\n    git: https://x\n    path: p\n",
+		"git no path":          "schema_version: 4\nskills:\n  - git: https://x\n",
+		"only other":           "schema_version: 4\nskills:\n  - dir: ./s\n    only: other\n",
 		"129 skills":           many,
-		"duplicate rt":         "schema_version: 3\nprompts:\n  - runtime: goal\n  - runtime: goal\n",
-		"unknown rt":           "schema_version: 3\nprompts:\n  - runtime: nope\n",
-		"bad extends":          "schema_version: 3\nextends:\n  - base\n",
-		"capabilities no only": "schema_version: 3\nskills:\n  - dir: $MODULES/x\n",
-		"prompt two kinds":     "schema_version: 3\nprompts:\n  - file: ./a\n    runtime: goal\n",
+		"duplicate rt":         "schema_version: 4\nprompts:\n  - runtime: goal\n  - runtime: goal\n",
+		"unknown rt":           "schema_version: 4\nprompts:\n  - runtime: nope\n",
+		"bad from":             "schema_version: 4\nfrom: [base]\n",
+		"capabilities no only": "schema_version: 4\nskills:\n  - dir: $MODULES/x\n",
+		"prompt two kinds":     "schema_version: 4\nprompts:\n  - file: ./a\n    runtime: goal\n",
 	}
 	for name, body := range cases {
 		if _, err := parseBody(t, body); err == nil {
@@ -92,7 +95,7 @@ func TestParseRejects(t *testing.T) {
 }
 
 func TestForTbox(t *testing.T) {
-	f, err := parseBody(t, `schema_version: 3
+	f, err := parseBody(t, `schema_version: 4
 capabilities:
   - name: mail
 skills:
@@ -181,19 +184,6 @@ func TestRoleRead(t *testing.T) {
 	}
 }
 
-func TestValidImageVersion(t *testing.T) {
-	for _, v := range []string{"1.0.0", "0.3.0-rc.1", "1.2.3+build.5"} {
-		if err := ValidImageVersion(v); err != nil {
-			t.Fatalf("ValidImageVersion(%q) = %v", v, err)
-		}
-	}
-	for _, v := range []string{"", "v1.0.0", "1.0", "1.0.0-01", "01.0.0"} {
-		if err := ValidImageVersion(v); err == nil {
-			t.Fatalf("ValidImageVersion(%q) accepted", v)
-		}
-	}
-}
-
 func TestIsRuntime(t *testing.T) {
 	for _, name := range []string{"identity", "goal", "workdir", "context", "messages", "awaiting-replies", "user-prompt", "one-shot"} {
 		if !IsRuntime(name) {
@@ -202,5 +192,11 @@ func TestIsRuntime(t *testing.T) {
 	}
 	if IsRuntime("mail") || IsRuntime("") {
 		t.Fatal("IsRuntime accepted an unknown name")
+	}
+}
+
+func TestFromV4(t *testing.T) {
+	if _, err := parseBody(t, "schema_version: 4\nfrom: base:dev\n"); err != nil {
+		t.Fatal(err)
 	}
 }
