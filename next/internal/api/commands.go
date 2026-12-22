@@ -12,7 +12,7 @@ func define[P any](path, summary, args, watch string) (ck.Command, error) {
 		opts = append(opts, ck.WithOutput(ck.Output{Columns: cols}))
 	}
 	switch path {
-	case "image.build", "module.install", "module.uninstall":
+	case "image.build", "image.push", "image.pull", "module.install", "module.uninstall":
 		opts = append(opts, ck.Background())
 	}
 	if watch != "" {
@@ -60,7 +60,12 @@ func argument(path, key string) (string, string) {
 			return "Letter ID", "42"
 		}
 		return "Iteration ID from iteration list", "ITERATION_ID"
+	case "target":
+		return "Registry repository with an explicit destination tag", "ghcr.io/team/basic:latest"
 	case "ref":
+		if path == "image.pull" {
+			return "Registry repository with tag or digest", "ghcr.io/team/basic:latest"
+		}
 		return "Image name, tag or digest", "basic:latest"
 	case "source":
 		return "Directory containing Tariboyfile.yaml", "."
@@ -141,6 +146,7 @@ func details(path string) (desc, suffix, related string, flags []ck.Option) {
 	case "image.build":
 		return "Read the source when execution starts and publish an immutable image. With --detach keep the directory available and unchanged until completion.", " --name basic -t latest", "image.inspect", []ck.Option{
 			ck.Flag("name").Required().Short("n").Help("Name of the resulting image"),
+			ck.Flag("no_cache").Help("Rebuild local sources without the build cache"),
 			ck.Flag("tags").Name("tag").Short("t").Help("Image tag, repeat for more")}
 	case "agent.activity":
 		return "Pass the next cursor to --after until it is empty. A changed revision invalidates subsequent pages.", " --watch", "agent.list", []ck.Option{ck.Flag("after").Help("Previous page cursor")}
@@ -191,6 +197,8 @@ var descriptions = map[string][2]string{
 	"iteration.cancel":    {"Request termination of the selected run. The agent schedule stays enabled.", "agent.stop"},
 	"iteration.resize":    {"Set the dimensions of the running interactive session.", "iteration.attach"},
 	"iteration.logs":      {"Merge available streams by UTC receive time. Untimed lines are grouped by source. Scripts expecting process output must request stdout explicitly.", "iteration.list"},
+	"image.push":          {"Upload the selected image without changing local tags. The daemon uses its own registry credentials.", "image.inspect"},
+	"image.pull":          {"Download and verify the image on the daemon host before updating local references.", "image.list"},
 	"image.list":          {"Find references in the image store shared with tbox.", "image.inspect"},
 	"image.inspect":       {"Resolve a reference and show the stored image metadata.", "image.list"},
 	"mail.reply":          {"Send a response to the sender of the selected request.", "mail.read"},
@@ -214,7 +222,7 @@ var listColumns = map[string][]ck.Column{
 		{Field: "ended_at", Verbose: true}, {Field: "error_code", Verbose: true}, {Field: "reason", Verbose: true},
 	},
 	"image.list": {
-		{Field: "name"}, {Field: "image_version", Title: "Version"}, {Field: "digest"}, {Field: "built_at", Verbose: true},
+		{Field: "name"}, {Field: "tags"}, {Field: "digest"}, {Field: "built_at", Verbose: true},
 	},
 	"thread.list": {
 		{Field: "id"}, {Field: "status"}, {Field: "harness"}, {Field: "title", Truncate: true},

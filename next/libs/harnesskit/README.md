@@ -77,10 +77,14 @@ strip them before launching the child, then signal Exited after recording
 the result. ExitCode reads that result. The host owns authentication,
 watchdogs, accounting, recovery and durable files.
 
-Call PlanSkills with pinned descriptors. Materialize its Plan under
-the private bridge directory, run config.ValidateSkills(ctx, bridge.Support),
-prepend bridge.Launch.PromptPrefix to the prompt file once and pass
-bridge.Launch as Config.Skills. Use launch settings only from a trusted host.
+For agent images call config.PrepareImage(ctx, dir, prompt, first, request)
+with a private absolute run directory and a SkillBridgeRequest containing
+the pinned image name, 64-character lowercase hex digest, absolute shared
+skills directory and descriptors. PrepareImage sets TARIBOY_SKILLS_DIR in
+config.Env. For exec and tmux it prepares the bridge, checks support and
+writes PROMPT.md. For sessions send the returned text after persisting the
+native ID. Set first to false on resume to omit the catalog. Use a fresh
+config for each run and supply launch settings only from a trusted host.
 
 Preflight(ctx, config) checks the selected executable and tmux when needed.
 With Proxy it checks the exact CLI version against the table above. Exec

@@ -628,6 +628,12 @@
           "required": true
         },
         {
+          "key": "no_cache",
+          "name": "no-cache",
+          "type": "bool",
+          "help": "Rebuild local sources without the build cache"
+        },
+        {
           "key": "tags",
           "name": "tag",
           "short": "t",
@@ -672,8 +678,7 @@
             "field": "name"
           },
           {
-            "field": "image_version",
-            "title": "Version"
+            "field": "tags"
           },
           {
             "field": "digest"
@@ -693,6 +698,64 @@
       ],
       "related": [
         "image.inspect"
+      ]
+    }
+  },
+  "image pull": {
+    "method": "core.image.pull",
+    "definition": {
+      "path": "image.pull",
+      "summary": "Pull an image from an OCI registry",
+      "description": "Download and verify the image on the daemon host before updating local references.",
+      "model": "operation",
+      "examples": [
+        "tariboy image pull ghcr.io/team/basic:latest"
+      ],
+      "related": [
+        "image.list"
+      ],
+      "fields": [
+        {
+          "key": "ref",
+          "name": "ref",
+          "type": "string",
+          "help": "Registry repository with tag or digest",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
+  },
+  "image push": {
+    "method": "core.image.push",
+    "definition": {
+      "path": "image.push",
+      "summary": "Push a local image to an OCI registry",
+      "description": "Upload the selected image without changing local tags. The daemon uses its own registry credentials.",
+      "model": "operation",
+      "examples": [
+        "tariboy image push basic:latest ghcr.io/team/basic:latest"
+      ],
+      "related": [
+        "image.inspect"
+      ],
+      "fields": [
+        {
+          "key": "ref",
+          "name": "ref",
+          "type": "string",
+          "help": "Image name, tag or digest",
+          "positional": true,
+          "required": true
+        },
+        {
+          "key": "target",
+          "name": "target",
+          "type": "string",
+          "help": "Registry repository with an explicit destination tag",
+          "positional": true,
+          "required": true
+        }
       ]
     }
   },

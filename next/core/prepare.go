@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/next/core/internal/execution"
-	"github.com/alekzonder/tariboy/next/core/internal/image"
 	"github.com/alekzonder/tariboy/next/libs/diagnostickit"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 )
@@ -23,13 +22,13 @@ func (r *Runtime) spec(name, id string) execution.Spec {
 func (r *Runtime) prepare(ctx context.Context, a Agent, id, trigger, prompt string) (execution.Spec, error) {
 	s := r.spec(a.Name, id)
 	dir := r.agentDir(a.Name)
-	img, err := image.Prepare(dir, a.Digest)
+	img, err := r.Images.store.Prepare(a.Digest)
 	if err != nil {
 		return s, err
 	}
-	s.ImageName, s.ImageDigest, s.ImageSkillsDir = img.Name, img.Digest, img.SkillsDir
+	s.Image.ImageName, s.Image.ImageDigest, s.Image.ImageSkillsDir = a.Image, img.Digest, img.SkillsDir
 	for _, d := range img.Descriptors {
-		s.Skills = append(s.Skills, harnesskit.SkillDescriptor{Name: d.Name, Description: d.Description, TreeSHA256: d.TreeSHA256})
+		s.Image.Skills = append(s.Image.Skills, harnesskit.SkillDescriptor{Name: d.Name, Description: d.Description, TreeSHA256: d.TreeSHA256})
 	}
 	s.Harness, s.Model, s.Effort, s.Interactive = a.Harness, a.Model, a.Effort, a.ExecutionMode == "tmux"
 	if a.TimeoutSeconds > 0 {
@@ -55,9 +54,6 @@ func (r *Runtime) prepare(ctx context.Context, a Agent, id, trigger, prompt stri
 			s.Prompt = envPrompt + prompt
 		} else {
 			s.Prompt = envPrompt + s.Prompt
-			if len(s.Skills) > 0 {
-				s.Prompt = harnesskit.SkillCatalog(harnesskit.SkillBridgeRequest{ImageSkillsDir: s.ImageSkillsDir, Skills: s.Skills}) + s.Prompt
-			}
 		}
 	}
 	bin := filepath.Join(s.IterationDir, "bin")
@@ -82,9 +78,6 @@ exec "$TARIBOY_SHIM_BIN" tool "$@"
 		return s, err
 	}
 	env["TARIBOY_SHIM_BIN"] = r.opts.ShimBin
-	if a.ExecutionMode == "session" {
-		env["TARIBOY_SKILLS_DIR"] = s.ImageSkillsDir
-	}
 	env["TARIBOY_AGENT"] = a.Name
 	env["TARIBOY_ITERATION"] = id
 	env["TARIBOY_BASE_DIR"] = r.opts.BaseDir

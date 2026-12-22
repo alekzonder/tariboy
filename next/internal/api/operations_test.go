@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -178,6 +180,69 @@ func TestRedactInstallation(t *testing.T) {
 		case <-updates:
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
+		}
+	}
+}
+
+func TestDetachedRegistryOperations(t *testing.T) {
+	t.Setenv("DOCKER_CONFIG", t.TempDir())
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "private-registry-response", http.StatusForbidden)
+	}))
+	defer server.Close()
+	ref := strings.TrimPrefix(server.URL, "http://") + "/team/demo:test"
+	r, err := core.Open(core.Options{BaseDir: t.TempDir(), RuntimeDir: t.TempDir(), ShimBin: "true", MailBin: "true", Environment: []string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	manager := op.NewManager(r.Operations)
+	defer manager.Shutdown(context.Background())
+	a, err := NewWithLogger(r, Identity{}, nil, slog.Default(), manager)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "Tariboyfile.yaml"), []byte("schema_version: 4\nprompts:\n- runtime: identity\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Images.Build(dir, "demo", nil); err != nil {
+		t.Fatal(err)
+	}
+	updates, stop := manager.Subscribe()
+	defer stop()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	for method, params := range map[string]any{"core.image.push": push{"demo", ref}, "core.image.pull": reference{ref}} {
+		request := map[string]any{"method": method, "params": params}
+		var started operationID
+		submit, disconnect := context.WithCancel(ctx)
+		err := a.Registry.Call(submit, "daemon.operation.start", request, &started)
+		disconnect()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for {
+			row, err := r.Operations.Get(ctx, started.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !row.Finished.IsZero() {
+				var events []op.Event
+				if err := a.Registry.Call(ctx, "daemon.operation.logs", map[string]int64{"id": started.ID}, &events); err != nil {
+					t.Fatal(err)
+				}
+				logs, _ := json.Marshal(events)
+				if row.Status != "failed" || row.Kind != method || !strings.Contains(string(row.Diagnostic), "image.registry_denied") || len(events) < 3 || strings.Contains(string(row.Diagnostic)+string(logs), "private-registry-response") {
+					t.Fatal(row, string(logs))
+				}
+				break
+			}
+			select {
+			case <-updates:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
 		}
 	}
 }

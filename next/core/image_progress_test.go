@@ -15,7 +15,7 @@ func TestImageBuildContext(t *testing.T) {
 	images := Images{store: image.Store{Dir: filepath.Join(t.TempDir(), "images")}}
 	source := t.TempDir()
 	manifest := filepath.Join(source, "Tariboyfile.yaml")
-	if err := os.WriteFile(manifest, []byte("schema_version: 2\nprompts:\n- file: ./role.md\n"), 0600); err != nil {
+	if err := os.WriteFile(manifest, []byte("schema_version: 4\nprompts:\n- file: ./role.md\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	_, err := images.Build(source, "demo", nil)
@@ -28,7 +28,7 @@ func TestImageBuildContext(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	got, err := images.BuildContext(ctx, source, "demo", nil, func(p ImageProgress) {
+	got, err := images.BuildContext(ctx, source, "demo", nil, true, func(p ImageProgress) {
 		if p.Finished {
 			cancel()
 		}

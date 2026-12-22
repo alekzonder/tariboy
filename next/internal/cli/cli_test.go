@@ -292,3 +292,14 @@ func TestLogoutUnconfirmed(t *testing.T) {
 		}
 	}
 }
+
+func TestVersionOneWarning(t *testing.T) {
+	base := t.TempDir()
+	if err := os.WriteFile(filepath.Join(base, "VERSION"), []byte("1\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	err := execution(options{}, paths.EnsureFormat(base))
+	if err == nil || !strings.Contains(err.Error(), "VERSION 2") || strings.Contains(err.Error(), base) {
+		t.Fatal(err)
+	}
+}

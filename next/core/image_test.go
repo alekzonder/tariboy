@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,7 +16,7 @@ func project(t *testing.T, body string) string {
 	t.Helper()
 	root := t.TempDir()
 	for path, data := range map[string]string{
-		"Tariboyfile.yaml": "schema_version: 2\ncapabilities:\n  - name: mail\nprompts:\n  - file: ./hello.md\nskills:\n  - dir: ./skills/test\n",
+		"Tariboyfile.yaml": "schema_version: 4\ncapabilities:\n  - name: mail\nprompts:\n  - file: ./hello.md\nskills:\n  - dir: ./skills/test\n",
 		"hello.md":         body, "skills/test/SKILL.md": "---\nname: test\ndescription: Help with this test.\n---\nOK\n",
 	} {
 		f := filepath.Join(root, path)
@@ -136,8 +137,8 @@ func TestUpdateUsesPinnedCapabilitiesAfterTagRemoval(t *testing.T) {
 	if _, err := r.Agents.Create(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
-	// Simulate external tag loss. Shared stores refuse to remove daemon tags.
-	if err := os.Remove(filepath.Join(base, "images", "test", "tags", "latest")); err != nil {
+	// Simulate external tag loss. Shared stores protect daemon tags.
+	if err := os.Remove(filepath.Join(base, "images", "names", "test", "tags", "latest")); err != nil {
 		t.Fatal(err)
 	}
 	cfg.Capabilities = nil
@@ -179,5 +180,71 @@ func TestAgentPatch(t *testing.T) {
 	b, err := r.Agents.Patch(ctx, core.AgentPatch{Name: "bob", ExecutionMode: new("session"), Capabilities: &[]string{}})
 	if err != nil || b.ExecutionMode != "session" || b.Interactive || len(b.Capabilities) != 0 || b.Model != "" {
 		t.Fatal(b, err)
+	}
+}
+
+func TestSharedPinnedAgents(t *testing.T) {
+	ctx := t.Context()
+	o := iterationOptions(t, "echo \"$TARIBOY_SKILLS_DIR\"; cat \"$1\"")
+	r := runtimeForIteration(t, o)
+	im, err := r.Images.Build(project(t, "original"), "demo", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"alice", "bob"} {
+		if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: name, Harness: "stub", Image: "demo"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := r.Images.Build(project(t, "changed"), "demo", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r = runtimeForIteration(t, o)
+	skills := filepath.Join(o.BaseDir, "images", "snapshots", im.Digest, "skills")
+	file := filepath.Join(skills, "test", "SKILL.md")
+	before, err := os.Stat(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"alice", "bob"} {
+		it, err := r.Iterations.Start(ctx, name)
+		if err != nil || it.Digest != im.Digest {
+			t.Fatal(it, err)
+		}
+		awaitIteration(t, func() bool { run, err := r.Iterations.Get(ctx, it.ID); return err == nil && !run.EndedAt.IsZero() })
+		dir := filepath.Join(o.BaseDir, "agents", name)
+		output, err := os.ReadFile(filepath.Join(dir, "iterations", it.ID, "logs", "harness.stdout.log"))
+		if err != nil || strings.TrimSpace(string(output)) != skills+"\noriginal" {
+			t.Fatal(string(output), err)
+		}
+		for _, sub := range []string{"image", "images"} {
+			if _, err := os.Stat(filepath.Join(dir, sub)); !os.IsNotExist(err) {
+				t.Fatal("private copy", sub, err)
+			}
+		}
+		if name == "alice" {
+			if err := r.Agents.Remove(ctx, name); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	after, err := os.Stat(file)
+	if err != nil || !os.SameFile(before, after) {
+		t.Fatal("snapshot replaced", err)
+	}
+	if err := os.Chmod(file, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("changed"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(file, after.Mode().Perm()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Iterations.Start(ctx, "bob"); err == nil {
+		t.Fatal("launched with corrupted skill")
 	}
 }

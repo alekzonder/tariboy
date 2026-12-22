@@ -106,7 +106,7 @@ func TestUncertainOwner(t *testing.T) {
 	fails(t, c, "daemon status", "inaccessible")
 	check(t, os.Chmod(c.RuntimeDir, 0700))
 	check(t, os.Mkdir(c.BaseDir, 0700))
-	check(t, os.WriteFile(filepath.Join(c.BaseDir, "VERSION"), []byte("1\n"), 0600))
+	check(t, os.WriteFile(filepath.Join(c.BaseDir, "VERSION"), []byte("2\n"), 0600))
 	lock, err := os.Create(filepath.Join(c.BaseDir, "core.db.lock"))
 	check(t, err)
 	defer lock.Close()
@@ -184,7 +184,7 @@ func TestVerifyBeforeShutdown(t *testing.T) {
 		t.Fatal(out)
 	}
 	check(t, os.Mkdir(c.BaseDir, 0700))
-	check(t, os.WriteFile(filepath.Join(c.BaseDir, "VERSION"), []byte("1\n"), 0600))
+	check(t, os.WriteFile(filepath.Join(c.BaseDir, "VERSION"), []byte("2\n"), 0600))
 	check(t, os.Symlink(c.RuntimeDir, filepath.Dir(c.Log())))
 	fails(t, c, "daemon restart", "private directory")
 	if len(stopped) > 0 {
