@@ -12,6 +12,7 @@ import (
 // Builtins combines the generated wire catalog with client-side commands.
 func Builtins(data []byte) remote.Catalog {
 	commands := remote.Builtins(data)
+	imageCommands(commands)
 	add := func(c ck.Command, err error) {
 		if err != nil {
 			panic(err)

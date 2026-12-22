@@ -834,26 +834,25 @@ See also: tariboy harness inspect
 
 ~~~text
 Build an image from a local directory
-Read the source when execution starts and publish an immutable image. With --detach keep the directory available and unchanged until completion.
-Usage: tariboy image build <source> --name <name> [options]
+Use -t NAME[:TAG] or --name NAME with separate tags. With --detach keep the source directory available until completion.
+Usage: tariboy image build <source> [options]
 
 Arguments:
   <source> or --source  Directory containing Tariboyfile.yaml (string)
 
-Required options:
-  -n, --name <name>  Name of the resulting image (string)
-
 Options:
-      --no-cache   Rebuild local sources without the build cache (bool)
-  -t, --tag <tag>  Image tag, repeat for more (string; repeatable)
-      --detach     Return the operation ID immediately
-  -h, --help       Show help
-  -v, --verbose    Show detailed progress
-      --debug      Show diagnostic messages
-      --json       Output JSON
+  -n, --name <name>  Repository or a single NAME[:TAG] (string)
+      --no-cache     Rebuild local sources without the build cache (bool)
+  -t, --tag <tag>    NAME[:TAG] or a tag with --name. Repeat for the same repository (string; repeatable)
+      --detach       Return the operation ID immediately
+  -h, --help         Show help
+  -v, --verbose      Show detailed progress
+      --debug        Show diagnostic messages
+      --json         Output JSON
 
 Examples:
-  tariboy image build . --name basic -t latest
+  tariboy image build . -t ghcr.io/team/basic:0.1
+  tariboy image build . -n basic -t dev -t latest
 
 See also: tariboy image inspect
 ~~~
@@ -927,11 +926,11 @@ See also: tariboy image list
 ~~~text
 Push a local image to an OCI registry
 Upload the selected image without changing local tags. The daemon uses its own registry credentials.
-Usage: tariboy image push <ref> <target> [options]
+Usage: tariboy image push <ref> [<target>] [options]
 
 Arguments:
   <ref> or --ref        Image name, tag or digest (string)
-  <target> or --target  Registry repository with an explicit destination tag (string)
+  <target> or --target  Alternate registry destination with an explicit tag (string)
 
 Options:
       --detach   Return the operation ID immediately
@@ -941,6 +940,7 @@ Options:
       --json     Output JSON
 
 Examples:
+  tariboy image push ghcr.io/team/basic:0.1
   tariboy image push basic:latest ghcr.io/team/basic:latest
 
 See also: tariboy image inspect

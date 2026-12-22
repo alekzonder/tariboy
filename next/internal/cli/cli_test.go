@@ -100,6 +100,16 @@ func TestUsageMatrix(t *testing.T) {
 	t.Setenv("TARIBOY_CONFIG", filepath.Join(t.TempDir(), "missing"))
 	for _, tc := range []struct{ args, want string }{
 		{"image build .", "--name"},
+		{"image build . -t https://ghcr.io/team/basic:v1", "without a URL scheme"},
+		{"image build . --name https://ghcr.io/team/basic:v1", "without a URL scheme"},
+		{"image build . -t one:a -t two:b", "same repository"},
+		{"image build . -t demo:", "tag"},
+		{"image build . -t demo@sha256:abc", "tag"},
+		{"image build . -n demo:v1 -t v2", "--name"},
+		{"image build . --name basic -t basic:dev", "plain tag"},
+		{"image push demo:dev", "registry"},
+		{"image push demo:dev ghcr.io/team/basic", "explicit tag"},
+		{"image push ghcr.io/team/basic@sha256:abc", "tag"},
 		{"image build . basic", "unexpected"},
 		{"image build --source . . -n demo", "unexpected"},
 		{"agent create demo --timeout-seconds no", "expected int"},
@@ -301,5 +311,34 @@ func TestVersionOneWarning(t *testing.T) {
 	err := execution(options{}, paths.EnsureFormat(base))
 	if err == nil || !strings.Contains(err.Error(), "VERSION 2") || strings.Contains(err.Error(), base) {
 		t.Fatal(err)
+	}
+}
+
+func TestImageReferences(t *testing.T) {
+	const repo = "ghcr.io/alekzonder/tariboy/basic"
+	const ref = repo + ":0.1"
+	commands := Builtins(nil)
+	for _, tc := range []struct {
+		command, args, want string
+	}{
+		{"image build", ". -t " + ref, `{"name":"` + repo + `","source":".","tags":["0.1"]}`},
+		{"image build", "-t basic . --no-cache", `{"name":"basic","no_cache":true,"source":".","tags":["latest"]}`},
+		{"image build", ". --tag localhost:5000/basic:dev -t localhost:5000/basic:latest", `{"name":"localhost:5000/basic","source":".","tags":["dev","latest"]}`},
+		{"image build", ". --name " + ref, `{"name":"` + repo + `","source":".","tags":["0.1"]}`},
+		{"image build", ". --name basic -t dev -t stable", `{"name":"basic","source":".","tags":["dev","stable"]}`},
+		{"image push", ref, `{"ref":"` + ref + `","target":"` + ref + `"}`},
+		{"image push", "localhost:5000/basic", `{"ref":"localhost:5000/basic","target":"localhost:5000/basic:latest"}`},
+		{"image push", "basic:dev " + ref, `{"ref":"basic:dev","target":"` + ref + `"}`},
+	} {
+		t.Run(tc.command+" "+tc.args, func(t *testing.T) {
+			p, err := commands[tc.command].Definition.Parse(strings.Fields(tc.args))
+			if err == nil {
+				err = prepareArgs(tc.command, p)
+			}
+			raw, _ := json.Marshal(p)
+			if err != nil || string(raw) != tc.want {
+				t.Fatalf("got %s, %v; want %s", raw, err, tc.want)
+			}
+		})
 	}
 }

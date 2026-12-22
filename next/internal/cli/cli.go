@@ -212,14 +212,18 @@ func (o options) run(ctx context.Context, commands remote.Catalog, in io.Reader,
 	if err != nil {
 		return usage(o, err, commands, key)
 	}
-	if err := validateArgs(key, params); err != nil {
+	if err := prepareArgs(key, params); err != nil {
 		return usage(o, err, commands, key)
 	}
 	return o.execute(ctx, commands, b, params, in, out, diagnostics)
 }
 
-func validateArgs(key string, p map[string]any) error {
+func prepareArgs(key string, p map[string]any) error {
 	switch key {
+	case "image build":
+		return buildArgs(p)
+	case "image push":
+		return pushArgs(p)
 	case "operation cleanup":
 		age, _ := p["older_than"].(string)
 		_, err := operationargs.ParseAge(age)
