@@ -76,7 +76,7 @@ func main() {
 
 func checkAgent(ctx context.Context, r *core.Runtime) {
 	check(os.Mkdir("image", 0700))
-	check(os.WriteFile("image/Tariboyfile.yaml", []byte("schema_version: 2\ncapabilities:\n  - name: echo.ping\n  - name: echo.count\nprompts:\n  - file: ./role.md\n"), 0600))
+	check(os.WriteFile("image/Tariboyfile.yaml", []byte("schema_version: 4\ncapabilities:\n  - name: echo.ping\n  - name: echo.count\nprompts:\n  - file: ./role.md\n"), 0600))
 	check(os.WriteFile("image/role.md", []byte("ping"), 0600))
 	must(r.Images.Build("image", "sample", nil))
 	create := func(name string) {

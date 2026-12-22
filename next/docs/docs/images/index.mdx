@@ -1,47 +1,112 @@
 ---
-title: Local images
-description: Build and assign verified images.
+title: OCI agent images
+description: Build locally, publish a role and run agents from a pinned digest.
 sidebar:
   label: Overview
   icon: layers
 ---
 
-Use a local directory containing `Tariboyfile.yaml`, prompt files and
-optional skills. See the [complete example](../quickstart.mdx). The core
-builds local sources through `libs/imagekit`. It has no remote resolver.
-Use the same base as [tbox](../binaries/tbox.mdx) to share published archives.
+An agent image packages a role, skills, prompt template and requested
+capabilities. Tariboy reads OCI layers in Go. Local builds and launches
+work offline without Docker Engine, a Docker socket or a registry account.
+
+## Build and assign
+
+Start with the [quickstart](../quickstart.mdx). The source directory must
+be readable by the daemon until the build finishes.
 
 ```bash
-tariboy image build "$demo/image" --name sample --tag '["trial"]'
+tariboy image build "$demo/image" -n sample -t trial
+tariboy image build "$demo/image" -n sample -t trial --no-cache
 tariboy image list
 tariboy image inspect sample:trial
 tariboy agent assign alice sample:trial
 ```
 
-The source path must be accessible on the daemon host. Images resolve
-by name, tag or digest. Assignment verifies and pins a private archive.
-Moving a shared tag leaves existing agents on their pinned digests.
-Assign a different image between iterations. A tool requires both the
-image capability and the agent's matching grant.
+With no tags, build sets `latest`. Otherwise it updates only the supplied
+tags. Repeat `-t` for several tags. Names and tags are local references
+and do not affect the OCI manifest digest. Use `name:tag`,
+`name@sha256:HEX` or `sha256:HEX` with the full 64 hexadecimal digits.
+Inspect, create and assign resolve locally. Build or pull first.
 
-For local builds targeting both programs use a shared schema 2 source.
-Schema 3 conditional entries can produce different digests because the
-standalone build skips runtime-only content.
+Create and assign pin the current digest. Moving a tag leaves existing
+agents on that digest. Reassign between iterations to change the role.
+An agent can use a tool only when the image requests it and the operator
+grants it. Reset a persistent session to load a different initial prompt
+and skill catalog.
 
-The CLI resolves the source path before submission. The daemon reads the
-directory when the job starts. Keep it available and unchanged until
-completion, including when using `--detach`. See [operation history](../reference/commands.md#background-operations).
+## Source and inheritance
 
-For a missing prompt, check the field in the diagnostic against the source
-manifest. For example, `prompts[0].file` is the first prompt file. Create
-the missing file or correct the relative path. Private filenames can be
-omitted. A missing manifest instead requires selecting the directory
-containing `Tariboyfile.yaml`.
+Create `Tariboyfile.yaml` in the role directory. This example assumes a
+sibling directory named `base` with its own source.
 
-Both builders validate the source manifest and every inherited manifest
-before reading skill locks, loading prompts or publishing an image.
-For `image.schema_invalid`, check the reported line and field in
-`Tariboyfile.yaml`. Put lists of capability `name` entries under
-`capabilities:`. The builder
-leaves the source unchanged. Arbitrary unknown keys are omitted from
-diagnostics because they may contain private data.
+```yaml
+schema_version: 4
+from: ../base
+capabilities:
+  - name: mail
+skills:
+  - dir: ./skills/review
+prompts:
+  - file: ./instructions.md
+  - runtime: messages
+```
+
+Omit `from` for an independent image. A single parent can be a directory
+(start with `./`, `../` or `/`), a local reference like `base:dev` or a
+fully qualified registry reference. Relative paths start at the declaring
+file. Local stages build recursively without publishing user tags.
+A missing registry parent is pulled once by the daemon. Explicitly pull
+again to update a cached tag. Short names always stay local.
+
+The child reuses the parent layers. A skill with the same name replaces
+its whole directory. Parent prompts precede child prompts, with duplicate
+file contents and runtime entries omitted. Capabilities combine by name.
+A child `ROLE.md` replaces the inherited description.
+
+A normal build checks inputs and reuses matching results or layers.
+`--no-cache` rebuilds all local source stages. It leaves locked dependencies,
+prebuilt parents and existing verified snapshots in place. Changing just
+the instructions reuses unchanged skill layers during normal builds.
+
+To convert v2 or v3 sources, set `schema_version: 4`, remove
+`image_version` and choose release tags on the command line. Replace
+`extends` with a single `from` chain. Remove legacy `plugins` and review
+the capabilities and grants needed by each tool. The daemon builds local
+files. For remote source entries see [tbox](../binaries/tbox.mdx).
+For `image.schema_invalid`, check the reported line and field. Private
+filenames and unknown keys may be omitted from diagnostics.
+
+## Push and pull
+
+```bash
+tariboy image push sample:trial ghcr.io/team/sample:1.0.0
+tariboy image pull ghcr.io/team/sample:1.0.0
+tariboy agent assign alice ghcr.io/team/sample:1.0.0
+```
+
+Push requires an explicit registry and destination tag. It preserves
+the digest and local tags. Pull by digest to pin a specific publication
+without moving a local tag. Build, push and pull use the existing
+[operations queue](../reference/commands.md#background-operations)
+and support `--detach` and cancellation.
+
+Configure registry credentials on the **daemon host** for the user running
+`tariboyd`. Its Docker configuration lives in `$DOCKER_CONFIG/config.json`
+or `~/.docker/config.json`. Make configured credential helpers available
+on its PATH. Public repositories allow anonymous access. There is no
+separate Tariboy login. Use HTTPS with a trusted certificate. Plain HTTP
+is limited to anonymous tests at `127.0.0.1:PORT`.
+
+## Storage and recovery
+
+Use a fresh [format 2 base](../architecture/state-model.mdx). Move the old
+base aside while all users are stopped. Never edit VERSION to convert a
+database. Rebuild sources or pull OCI images. Old archives cannot be imported.
+
+Build and pull verify OCI digests, file types, limits and final role hashes
+before moving tags. Each digest has a single snapshot shared by all agents.
+Launch verifies the tree without extracting it again. If it is damaged,
+stop affected work and repeat build or pull from trusted inputs. Keep the
+compressed blobs for inheritance and push. Removing a tag does not reclaim
+shared blobs or snapshots.

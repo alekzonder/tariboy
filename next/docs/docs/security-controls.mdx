@@ -12,6 +12,15 @@ permissions before enabling it. An RPC grant cannot isolate filesystem or
 network access. Limit the environment inherited by child processes.
 Keep secrets out of images, logs, module settings and command arguments.
 
+## Registry access
+
+[Image transfers](images/index.mdx) use the daemon account's Docker configuration.
+Use narrowly scoped credentials and trusted registries. A digest verifies bytes.
+Review the publisher and all inherited layers before using a role. A child
+layer hiding a file does not erase it from a parent's blobs. Processes with
+the same UID can access the daemon account's files and change permissions
+on shared snapshots. A damaged snapshot blocks launch for all its users.
+
 ## Network boundaries
 
 The default endpoint is a private Unix socket. It rejects browser Origin

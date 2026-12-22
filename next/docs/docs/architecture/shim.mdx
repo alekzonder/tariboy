@@ -8,8 +8,9 @@ sidebar:
 
 `tariboy-shim` calls `core/shim`. It owns one HarnessKit instance,
 the deadline, private control socket and result file. The host prepares
-image skills, instructions and tools, then passes launch settings over stdin.
-HarnessKit builds the command and environment and runs the process.
+the verified snapshot path, skill descriptors, rendered instructions and tools.
+HarnessKit prepares the skill catalog or bridge, prompt, command and environment.
+The shim receives launch settings over stdin and runs the process.
 The startup lock covers the handoff until the process group is recorded.
 
 Interactive runs use a private tmux server. The pane supervisor reacquires

@@ -12,7 +12,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const storageFormat = "1"
+const storageFormat = "2"
 
 // EnsureFormat checks the shared storage root before any other data is written.
 // Only a missing or empty directory can receive an initial VERSION.

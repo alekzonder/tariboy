@@ -3,7 +3,6 @@ package archive
 import (
 	"archive/tar"
 	"bytes"
-	"compress/gzip"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,7 +12,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/alekzonder/tariboy/next/libs/imagekit/skill"
@@ -22,7 +20,6 @@ import (
 
 // Limits of internal/image portable_validate.go.
 const (
-	maxCompressed  = int64(64 << 20)
 	maxPathBytes   = 512
 	maxMembers     = 4096
 	maxExpanded    = int64(256 << 20)
@@ -34,41 +31,16 @@ var (
 	skillCategories       = []string{"current-store", "store", "module", "source", "absolute"}
 )
 
-// strictManifest is the schema of manifest.json in a v2 archive, decoded
-// with unknown fields rejected (internal/image v2PortableManifest).
-type strictManifest struct {
-	SchemaVersion        int              `json:"schema_version"`
-	ImageVersion         string           `json:"image_version,omitempty"`
-	ID                   string           `json:"id,omitempty"`
-	Name                 string           `json:"name"`
-	Tag                  string           `json:"tag,omitempty"`
-	BuiltAt              string           `json:"built_at"`
-	Capabilities         []Capability     `json:"capabilities"`
-	Skills               []skill.Metadata `json:"skills"`
-	PromptTemplateSHA256 string           `json:"prompt_template_sha256"`
-	Role                 *tfile.Role      `json:"role,omitempty"`
-}
-
-// Read reads and validates a schema-v2 archive with the rules tariboy applies
-// to a portable image: member types, modes, paths and limits, a strict
-// manifest and template, layer and skill integrity, no unexpected member,
-// and the manifest id rule of contentID. Manifest.Digest is always the
-// recomputed content digest. Capabilities and runtime entries are accepted. Read
-// does not touch the filesystem.
-func Read(r io.Reader) (Image, error) {
-	compressed, err := io.ReadAll(io.LimitReader(r, maxCompressed+1))
-	if err != nil {
-		return Image{}, err
-	}
-	if int64(len(compressed)) > maxCompressed {
-		return Image{}, errors.New("image archive exceeds compressed size limit")
-	}
-	members, err := readMembers(compressed)
-	if err != nil {
-		return Image{}, err
+// Validate verifies the complete role tree after OCI layer application.
+func Validate(members []Member) (Image, error) {
+	if len(members) > maxMembers {
+		return Image{}, errors.New("too many image files")
 	}
 	byName := make(map[string]Member, len(members))
 	for _, m := range members {
+		if _, exists := byName[m.Name]; exists || !cleanRel(m.Name) || len(m.Name) > maxPathBytes || (m.Mode != modeFile && m.Mode != modeExecutable) {
+			return Image{}, fmt.Errorf("invalid image member %q", m.Name)
+		}
 		byName[m.Name] = m
 	}
 	man, err := readManifest(byName)
@@ -82,19 +54,11 @@ func Read(r io.Reader) (Image, error) {
 	if err := checkMembers(man, template, byName); err != nil {
 		return Image{}, err
 	}
-	if man.Digest, err = contentID(man, members); err != nil {
-		return Image{}, err
-	}
 	return Image{Manifest: man, Template: template, Members: members}, nil
 }
 
-func readMembers(compressed []byte) ([]Member, error) {
-	gz, err := gzip.NewReader(bytes.NewReader(compressed))
-	if err != nil {
-		return nil, err
-	}
-	defer gz.Close()
-	tr := tar.NewReader(gz)
+func ReadMembers(r io.Reader) ([]Member, error) {
+	tr := tar.NewReader(r)
 	var members []Member
 	seen := map[string]bool{}
 	var expanded int64
@@ -181,40 +145,16 @@ func readManifest(members map[string]Member) (Manifest, error) {
 }
 
 func decodeManifest(body []byte) (Manifest, error) {
-	var strict strictManifest
-	if err := decodeStrict(body, &strict); err != nil {
-		return Manifest{}, fmt.Errorf("invalid schema-v2 manifest: %w", err)
+	var man Manifest
+	if err := decodeStrict(body, &man); err != nil {
+		return Manifest{}, fmt.Errorf("invalid agent manifest: %w", err)
 	}
-	if err := checkManifestFields(strict, body); err != nil {
-		return Manifest{}, err
-	}
-	man := Manifest{
-		SchemaVersion:        strict.SchemaVersion,
-		ImageVersion:         strict.ImageVersion,
-		ID:                   strict.ID,
-		Name:                 strict.Name,
-		BuiltAt:              strict.BuiltAt,
-		Capabilities:         append([]Capability{}, strict.Capabilities...),
-		Skills:               append([]skill.Metadata{}, strict.Skills...),
-		PromptTemplateSHA256: strict.PromptTemplateSHA256,
-		Role:                 strict.Role,
-	}
-	return man, nil
+	return man, checkManifestFields(man, body)
 }
 
-// checkManifestFields is internal/image validateV2ManifestFields without the
-// ref: the name only has to be present.
-func checkManifestFields(m strictManifest, body []byte) error {
-	if m.SchemaVersion != 2 || m.Name == "" || m.PromptTemplateSHA256 == "" {
-		return errors.New("invalid schema-v2 manifest identity")
-	}
-	if m.ImageVersion != "" {
-		if err := tfile.ValidImageVersion(m.ImageVersion); err != nil {
-			return err
-		}
-	}
-	if _, err := time.Parse(time.RFC3339Nano, m.BuiltAt); err != nil {
-		return errors.New("invalid schema-v2 manifest built_at")
+func checkManifestFields(m Manifest, body []byte) error {
+	if m.SchemaVersion != 2 || m.PromptTemplateSHA256 == "" {
+		return errors.New("invalid role manifest")
 	}
 	if err := checkRole(m.Role, body); err != nil {
 		return err
@@ -374,7 +314,7 @@ func checkSkills(skills []skill.Metadata, members map[string]Member, want map[st
 // relative path, and marks them in want.
 func skillFiles(meta skill.Metadata, members map[string]Member, want map[string]bool) []skill.File {
 	prefix := meta.ArchiveRoot + "/"
-	files := make([]skill.File, 0, meta.FileCount)
+	var files []skill.File
 	for name, m := range members {
 		rel, ok := strings.CutPrefix(name, prefix)
 		if !ok {
@@ -391,71 +331,4 @@ func skillFiles(meta skill.Metadata, members map[string]Member, want map[string]
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].RelativePath < files[j].RelativePath })
 	return files
-}
-
-// contentID applies the id rule of internal/image archiveDigest and returns
-// the content digest of members, the identity tbox uses. An empty id (older
-// unversioned archives) and the legacy RefID(name, image_version) are
-// accepted as tariboy accepts them; any other id must equal the digest.
-func contentID(man Manifest, members []Member) (string, error) {
-	digest, err := ContentDigest(members)
-	if err != nil {
-		return "", err
-	}
-	if man.ID != "" && man.ID != legacyRefID(man.Name, man.ImageVersion) && man.ID != digest {
-		return "", errors.New("image manifest id does not match content digest")
-	}
-	return digest, nil
-}
-
-// legacyRefID is internal/image RefID: the id older releases derived from
-// the name and image_version. It is empty without an image_version.
-func legacyRefID(name, imageVersion string) string {
-	if imageVersion == "" {
-		return ""
-	}
-	return sha256hex([]byte(name + "\n" + imageVersion))
-}
-
-// maxManifestBytes bounds manifest.json read by ReadManifest.
-const maxManifestBytes = int64(16 << 20)
-
-// ReadManifest decodes manifest.json, the first member of an archive Write
-// produced, without reading or validating the other members. It is for
-// listings; Read is the validating reader. Digest is left empty.
-func ReadManifest(r io.Reader) (Manifest, error) {
-	gz, err := gzip.NewReader(io.LimitReader(r, maxCompressed+1))
-	if err != nil {
-		return Manifest{}, err
-	}
-	defer gz.Close()
-	tr := tar.NewReader(gz)
-	h, err := tr.Next()
-	if err != nil {
-		return Manifest{}, err
-	}
-	if h.Name != manifestName || h.Typeflag != tar.TypeReg || h.Size < 0 || h.Size > maxManifestBytes {
-		return Manifest{}, errors.New("image archive does not start with manifest.json")
-	}
-	body, err := io.ReadAll(io.LimitReader(tr, h.Size))
-	if err != nil {
-		return Manifest{}, err
-	}
-	return decodeManifest(body)
-}
-
-// TariboyDigest is the digest internal/image archiveDigest gives img stored
-// as the archive file body, which tariboy's export records and its import
-// compares: the sha256 of body when the manifest has no id, the id itself
-// when it is the legacy RefID(name, image_version), and the content digest
-// otherwise. tbox keeps the content digest (Manifest.Digest) as the image
-// identity; this digest is only for the portable envelope.
-func TariboyDigest(img Image, body []byte) string {
-	switch {
-	case img.Manifest.ID == "":
-		return sha256hex(body)
-	case img.Manifest.ID == legacyRefID(img.Manifest.Name, img.Manifest.ImageVersion):
-		return img.Manifest.ID
-	}
-	return img.Manifest.Digest
 }

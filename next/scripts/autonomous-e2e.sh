@@ -22,7 +22,7 @@ make build-module echo BINDIR="$tmp/bin"
 cd "$tmp"
 mkdir image
 printf 'proxy:\n  enabled: false\n' > external.yaml
-printf 'schema_version: 2\ncapabilities:\n  - name: mail\nprompts:\n  - file: ./role.md\n' > image/Tariboyfile.yaml
+printf 'schema_version: 4\ncapabilities:\n  - name: mail\nprompts:\n  - file: ./role.md\n' > image/Tariboyfile.yaml
 echo exchange > image/role.md
 cat > stub <<'STUB'
 #!/bin/sh
@@ -123,7 +123,7 @@ def launch(daemon):
     assert missing.stderr.count(b"Tariboyfile.yaml does not exist") == 1, missing
     invalid = root / "invalid"
     invalid.mkdir(exist_ok=True)
-    (invalid / "Tariboyfile.yaml").write_text("schema_version: 2\nprompts:\n  - file: ./private-123.md\n")
+    (invalid / "Tariboyfile.yaml").write_text("schema_version: 4\nprompts:\n  - file: ./private-123.md\n")
     bad = run("--json", "image", "build", invalid, "-n", "sample", check=False)
     assert bad.returncode == 1 and not bad.stdout and b"private-123" not in bad.stderr, bad
     diagnostic = json.loads(bad.stderr)

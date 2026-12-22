@@ -92,10 +92,19 @@ func TestReadRejectsRawHeaders(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := Read(bytes.NewReader(rawArchive(t, c.members)))
+			_, err := ReadLayer(rawArchive(t, c.members))
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("err = %v, want %q", err, c.want)
 			}
 		})
 	}
+}
+
+func ReadLayer(compressed []byte) ([]Member, error) {
+	gz, err := gzip.NewReader(bytes.NewReader(compressed))
+	if err != nil {
+		return nil, err
+	}
+	defer gz.Close()
+	return ReadMembers(gz)
 }

@@ -2,14 +2,14 @@
 
 Run these commands from `next/`. From its parent use `make -C next build` or `make -C next check`. Binaries go to `next/bin/`. The default installation prefix is `~/.local/tariboy-next`. The daemon and tbox share `~/.tariboy-next`. Use a fresh shell without older TARIBOY_* or TBOX_HOME overrides. Use explicit binary paths when running both versions.
 
-Run coding agents from local images, give them a terminal and let them
+Run coding agents from [local or registry-backed OCI images](docs/docs/images/index.mdx), give them a terminal and let them
 exchange mail. Embed the [Go runtime](core/README.md) directly or operate
 it through a local daemon and CLI. Both work without installed modules.
 
 **Breaking change.** Start with an empty data directory. Earlier databases,
 commands, APIs, desktop clients and modules are incompatible. There is no
 migration. Never add a VERSION marker to existing data. Keep previous
-installations separate, including images shared with tbox.
+installations separate, including images shared with tbox. Use storage format 2 and Tariboyfile schema 4. Docker Engine is unnecessary.
 
 ## Start a private daemon
 

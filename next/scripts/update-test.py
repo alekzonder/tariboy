@@ -82,7 +82,7 @@ def verify(root):
     call("rollback", reject=True)
     image = root / "sample"
     image.mkdir()
-    (image / "Tariboyfile.yaml").write_text("schema_version: 2\nprompts:\n  - file: ./role.md\n")
+    (image / "Tariboyfile.yaml").write_text("schema_version: 4\nprompts:\n  - file: ./role.md\n")
     (image / "role.md").write_text("wait")
     try:
         initial = call("daemon", "start")

@@ -9,7 +9,7 @@ sidebar:
 ## First start
 
 The daemon, standalone runtime and tbox share a format check. An absent
-or empty root receives a regular `VERSION` file containing 1 and a newline.
+or empty root receives a regular `VERSION` file containing 2 and a newline.
 Concurrent first writers serialize publication. Format validation precedes
 database, image and log writes. A separate lock limits a base to one runtime
 owner while allowing tbox to publish images.
@@ -47,6 +47,12 @@ PATH. Use absolute paths to select other executables.
 `core.db` holds SQLite state. The base also contains `agents/`, `images/`,
 `modules/`, `logs/` and optional `aiproxy/` state. Use a short runtime
 path for sockets and daemon.json. Keep it intact while any shim is running.
+`images/blobs/sha256/` contains OCI objects, `images/names/` holds local
+references and `images/snapshots/HEX/` holds one verified role per digest.
+Agents store their assigned digest in SQLite and share those files.
+Roll back binaries only with their matching base. Stop all users first
+and move incompatible directories aside without changing their markers.
+
 Set `TARIBOY_BASE_DIR` consistently for both programs to share images.
 `TBOX_HOME` takes precedence for tbox. Do not symlink the image store.
 

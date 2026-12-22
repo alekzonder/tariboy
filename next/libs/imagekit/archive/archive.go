@@ -1,15 +1,10 @@
-// Package archive writes and reads image archives in the tariboy schema-v2
-// byte format (internal/image build_v2.go and portable_validate.go), so an
-// archive tbox builds imports into tariboy and the reverse.
+// Package archive assembles and validates the role files carried by OCI images.
 package archive
 
 import (
-	"archive/tar"
-	"compress/gzip"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"regexp"
 	"strings"
 	"time"
@@ -67,15 +62,11 @@ type Capability struct {
 	Name string `json:"name"`
 }
 
-// Manifest has the JSON of the manifest marshalV2Manifest writes. Digest and
-// Tag are never written: Digest equals ID after Assemble and Read, Tag is
-// for callers.
+// Manifest contains only role data. The store supplies identity and publication time.
 type Manifest struct {
 	SchemaVersion        int              `json:"schema_version"`
-	ImageVersion         string           `json:"image_version,omitempty"`
-	ID                   string           `json:"id,omitempty"`
-	Name                 string           `json:"name"`
-	BuiltAt              string           `json:"built_at"`
+	Name                 string           `json:"-"`
+	BuiltAt              string           `json:"-"`
 	Capabilities         []Capability     `json:"capabilities"`
 	Skills               []skill.Metadata `json:"skills"`
 	PromptTemplateSHA256 string           `json:"prompt_template_sha256"`
@@ -102,10 +93,8 @@ type Image struct {
 	Members  []Member
 }
 
-// Assemble builds the image the way BuildV2 does for the same skills, prompt
-// files and role: same members, order, modes, layer names, template hash and
-// content-digest id.
-func Assemble(name, imageVersion string, builtAt time.Time, skills []skill.Prepared, prompts []PromptLayer, role *tfile.Role, capabilities ...Capability) (Image, error) {
+// Assemble prepares the normalized role tree before OCI packaging.
+func Assemble(name string, builtAt time.Time, skills []skill.Prepared, prompts []PromptLayer, role *tfile.Role, capabilities ...Capability) (Image, error) {
 	if name == "" {
 		return Image{}, errors.New("image name is required")
 	}
@@ -123,7 +112,6 @@ func Assemble(name, imageVersion string, builtAt time.Time, skills []skill.Prepa
 	template := Template{SchemaVersion: 2, Entries: entries, SHA256: hash}
 	man := Manifest{
 		SchemaVersion: 2,
-		ImageVersion:  imageVersion,
 		Name:          name,
 		BuiltAt:       builtAt.UTC().Format(timeLayout),
 		Capabilities:  append([]Capability{}, capabilities...),
@@ -190,42 +178,10 @@ func skillMembers(s skill.Prepared) []Member {
 	return out
 }
 
-// sealManifest sets the id to the content digest of members, computed with a
-// manifest that does not carry it yet, and stores the final manifest JSON in
-// members[0].
 func sealManifest(man *Manifest, members []Member) error {
 	var err error
-	man.ID = ""
-	if members[0].Body, err = json.MarshalIndent(man, "", "  "); err != nil {
-		return err
-	}
-	if man.ID, err = ContentDigest(members); err != nil {
-		return err
-	}
-	if members[0].Body, err = json.MarshalIndent(man, "", "  "); err != nil {
-		return err
-	}
-	man.Digest = man.ID
-	return nil
-}
-
-// Write writes the image as a gzip tar with the header fields of
-// internal/image writeTarFileMode.
-func (img Image) Write(w io.Writer) error {
-	gz := gzip.NewWriter(w)
-	tw := tar.NewWriter(gz)
-	for _, m := range img.Members {
-		if err := tw.WriteHeader(&tar.Header{Name: m.Name, Mode: m.Mode, Size: int64(len(m.Body)), Typeflag: tar.TypeReg}); err != nil {
-			return err
-		}
-		if _, err := tw.Write(m.Body); err != nil {
-			return err
-		}
-	}
-	if err := tw.Close(); err != nil {
-		return err
-	}
-	return gz.Close()
+	members[0].Body, err = json.MarshalIndent(man, "", "  ")
+	return err
 }
 
 // Skill returns the metadata of the named skill and its members, named
