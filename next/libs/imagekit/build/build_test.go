@@ -55,8 +55,7 @@ func age(t *testing.T, dir string) {
 	}
 }
 
-const basic = `schema_version: 3
-image_version: 1.0.0
+const basic = `schema_version: 4
 skills:
   - dir: ./skills/alpha
   - dir: ./skills/beta
@@ -71,7 +70,7 @@ func opts(dir string, store imgstore.Store) Options {
 
 func refFiles(t *testing.T, store imgstore.Store, name string) []string {
 	t.Helper()
-	entries, _ := os.ReadDir(filepath.Join(store.Dir, name, "refs"))
+	entries, _ := os.ReadDir(filepath.Join(store.Dir, "names", name, "refs"))
 	var out []string
 	for _, e := range entries {
 		out = append(out, e.Name())
@@ -83,7 +82,7 @@ func TestBuildFirstAndUnchanged(t *testing.T) {
 	dir := source(t, basic)
 	store := imgstore.Store{Dir: t.TempDir()}
 	first, err := Build(opts(dir, store))
-	if err != nil || !first.Built || first.Name != "demo" || !slices.Equal(first.Tags, []string{"1.0.0", "latest"}) {
+	if err != nil || !first.Built || first.Name != "demo" || !slices.Equal(first.Tags, []string{"latest"}) {
 		t.Fatalf("%+v %v", first, err)
 	}
 	second, err := Build(opts(dir, store))
@@ -105,7 +104,7 @@ func TestBuildSkillEditMovesTags(t *testing.T) {
 		t.Fatalf("%+v %v", second, err)
 	}
 	slices.Sort(second.Moved)
-	if !slices.Equal(second.Moved, []string{"1.0.0", "latest"}) {
+	if !slices.Equal(second.Moved, []string{"latest"}) {
 		t.Fatalf("moved %v", second.Moved)
 	}
 	if got := refFiles(t, store, "demo"); len(got) != 2 {
@@ -144,7 +143,7 @@ func TestBuildTouchWithoutChange(t *testing.T) {
 	}
 }
 
-func TestBuildChangedPromptAndVersion(t *testing.T) {
+func TestBuildChangedPrompt(t *testing.T) {
 	dir := source(t, basic)
 	store := imgstore.Store{Dir: t.TempDir()}
 	if _, err := Build(opts(dir, store)); err != nil {
@@ -153,11 +152,6 @@ func TestBuildChangedPromptAndVersion(t *testing.T) {
 	write(t, filepath.Join(dir, "prompt.md"), "changed\n")
 	if res, _ := Build(opts(dir, store)); !res.Built {
 		t.Fatal("prompt change not built")
-	}
-	write(t, filepath.Join(dir, "Tariboyfile.yaml"), basic[:len("schema_version: 3\n")]+"image_version: 1.1.0\n"+basic[len("schema_version: 3\nimage_version: 1.0.0\n"):])
-	res, err := Build(opts(dir, store))
-	if err != nil || !res.Built || !slices.Contains(res.Tags, "1.1.0") {
-		t.Fatalf("%+v %v", res, err)
 	}
 }
 
@@ -174,7 +168,7 @@ func TestBuildNewTagRebuildsPointers(t *testing.T) {
 }
 
 func TestBuildDropsRuntimeAndCapabilities(t *testing.T) {
-	dir := source(t, `schema_version: 3
+	dir := source(t, `schema_version: 4
 capabilities:
   - name: some-capability
 skills:
@@ -192,7 +186,7 @@ prompts:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(res.Warnings, "tbox omits declared capabilities when building a standalone archive from schema v3 sources") {
+	if !slices.Contains(res.Warnings, capabilitiesWarning) {
 		t.Fatalf("warnings %q", res.Warnings)
 	}
 	if len(img.Manifest.Capabilities) != 0 {
@@ -207,7 +201,7 @@ prompts:
 
 func TestBuildRejectsBadNames(t *testing.T) {
 	store := imgstore.Store{Dir: t.TempDir()}
-	for _, name := range []string{"My Image", "Demo", "a/b", ".."} {
+	for _, name := range []string{"My Image", "Demo", "a//b", ".."} {
 		dir := source(t, basic)
 		o := opts(dir, store)
 		o.Name = name
@@ -217,13 +211,13 @@ func TestBuildRejectsBadNames(t *testing.T) {
 	}
 	// The rule allows lowercase letters, digits, dot, underscore, hyphen.
 	o := opts(source(t, basic), store)
-	o.Name = "my.image_1-x"
+	o.Name = "registry.local:5000/org/my.image_1-x"
 	if _, err := Build(o); err != nil {
 		t.Errorf("valid name rejected: %v", err)
 	}
 	// A source directory named like "My Image" fails without --name.
 	bad := filepath.Join(t.TempDir(), "My Image")
-	write(t, filepath.Join(bad, "Tariboyfile.yaml"), "schema_version: 3\nskills: []\nprompts: []\n")
+	write(t, filepath.Join(bad, "Tariboyfile.yaml"), "schema_version: 4\nskills: []\nprompts: []\n")
 	if _, err := Build(opts(bad, store)); err == nil {
 		t.Error("directory name My Image accepted")
 	}
@@ -241,7 +235,7 @@ func TestBuildImageReadsBack(t *testing.T) {
 	if _, err := Build(opts(dir, store)); err != nil {
 		t.Fatal(err)
 	}
-	img, err := store.Open(imgstore.Ref{Name: "demo", Tag: "1.0.0"})
+	img, err := store.Open(imgstore.Ref{Name: "demo", Tag: "latest"})
 	if err != nil || img.Manifest.Role == nil || len(img.Manifest.Skills) != 1 {
 		t.Fatalf("%+v %v", img.Manifest, err)
 	}
@@ -306,8 +300,8 @@ func fingerprintOf(t *testing.T, dir string) string {
 	return fp
 }
 
-func TestSharedV2ArchiveKeepsDaemonEntries(t *testing.T) {
-	dir := source(t, `schema_version: 2
+func TestTariboyKeepsDaemonEntries(t *testing.T) {
+	dir := source(t, `schema_version: 4
 capabilities:
   - name: mail
 prompts:
@@ -315,7 +309,9 @@ prompts:
   - file: ./prompt.md
 `)
 	store := imgstore.Store{Dir: t.TempDir()}
-	if _, err := Build(opts(dir, store)); err != nil {
+	o := opts(dir, store)
+	o.Tariboy = true
+	if _, err := Build(o); err != nil {
 		t.Fatal(err)
 	}
 	img, err := store.Open(imgstore.Ref{Name: "demo", Tag: "latest"})
@@ -331,7 +327,7 @@ func TestPublishRollsBackOnSourceRecordFailure(t *testing.T) {
 	t.Parallel()
 	dir := source(t, basic)
 	store := imgstore.Store{Dir: t.TempDir()}
-	if err := os.MkdirAll(filepath.Join(store.Dir, "demo", "source.json"), 0700); err != nil {
+	if err := os.MkdirAll(filepath.Join(store.Dir, "names", "demo", "source.json"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Build(opts(dir, store)); err == nil {
@@ -342,69 +338,10 @@ func TestPublishRollsBackOnSourceRecordFailure(t *testing.T) {
 	}
 }
 
-func TestLayeredDigest(t *testing.T) {
-	compat := filepath.Join("..", "..", "..", "tbox", "testdata", "compat")
-	dir := filepath.Join(compat, "v2-child")
-	store := imgstore.Store{Dir: t.TempDir(), Shared: true}
-	o := opts(dir, store)
-	// Reproduce the old flattened input with original, unstaged prompt names.
-	base, err := tfile.Parse(filepath.Join(compat, "v2-basic"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	child, err := tfile.Parse(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	child.Skills = base.Skills
-	child.Prompts = append(base.Prompts, child.Prompts[0])
-	old, err := (&job{ctx: t.Context(), f: child, name: "v2-child", dir: dir, opts: o}).assemble(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	const previous = "32a433709c7220fc4532e10c47d97cad8bf0502527892ff4ff6ca2720e5b8bc6"
-	if old.Manifest.Digest != previous {
-		t.Fatalf("old digest %s", old.Manifest.Digest)
-	}
-	fp, err := Fingerprint(child)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.PublishBuild(old, []string{"latest", "previous"}, dir, fp); err != nil {
-		t.Fatal(err)
-	}
-	res, err := Build(o)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want, err := os.ReadFile(filepath.Join(compat, "v2-child.digest"))
-	if err != nil || !res.Built || res.Digest != strings.TrimSpace(string(want)) {
-		t.Fatalf("rebuild %+v %v", res, err)
-	}
-	prior, err := store.Open(imgstore.Ref{Name: res.Name, Tag: "previous"})
-	if err != nil || prior.Manifest.Digest != previous {
-		t.Fatalf("previous %s %v", prior.Manifest.Digest, err)
-	}
-	img, err := store.Open(imgstore.Ref{Name: res.Name, Tag: "latest"})
-	if err != nil || img.Manifest.Digest != res.Digest || len(img.Template.Entries) != 2 {
-		t.Fatalf("latest %+v %v", img.Template, err)
-	}
-	for i, name := range []string{"v2-basic", "v2-child"} {
-		entry := img.Template.Entries[i]
-		want, err := os.ReadFile(filepath.Join(compat, name, "instructions.md"))
-		if err != nil || entry.Source != fmt.Sprintf("./.tariboy-extends/%d/instructions.md", i) || entry.ArchivePath != img.Members[i+2].Name || string(img.Members[i+2].Body) != string(want) {
-			t.Fatalf("layer %d: %+v %v", i, entry, err)
-		}
-	}
-	if again, err := Build(o); err != nil || again.Built || again.Digest != res.Digest {
-		t.Fatalf("unchanged %+v %v", again, err)
-	}
-}
-
 func TestLayeredExcludedPrompt(t *testing.T) {
 	dir := source(t, basic)
-	write(t, filepath.Join(dir, "../base", tfile.Filename), "schema_version: 3\nprompts:\n  - file: ./missing.md\n    only: tariboy\n")
-	write(t, filepath.Join(dir, tfile.Filename), basic+"extends: [../base]\n")
+	write(t, filepath.Join(dir, "../base", tfile.Filename), "schema_version: 4\nprompts:\n  - file: ./missing.md\n    only: tariboy\n")
+	write(t, filepath.Join(dir, tfile.Filename), basic+"from: ../base\n")
 	store := imgstore.Store{Dir: t.TempDir()}
 	if _, err := Build(opts(dir, store)); err != nil {
 		t.Fatal(err)
@@ -416,10 +353,10 @@ func TestLayeredExcludedPrompt(t *testing.T) {
 }
 
 func TestOversizedRebuildKeepsPublishedImage(t *testing.T) {
-	dir := source(t, "schema_version: 2\nprompts:\n  - file: ./prompt.md\n")
+	dir := source(t, "schema_version: 4\nprompts:\n  - file: ./prompt.md\n")
 	store := imgstore.Store{Dir: t.TempDir(), Shared: true}
 	first := mustBuild(t, dir, store)
-	manifest := "schema_version: 2\nskills:\n"
+	manifest := "schema_version: 4\nskills:\n"
 	for _, name := range []string{"alpha", "beta", "gamma", "delta"} {
 		manifest += "  - dir: ./skills/" + name + "\n"
 		root := filepath.Join(dir, "skills", name)

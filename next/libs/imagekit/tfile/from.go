@@ -5,31 +5,22 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
-	"strings"
+
+	"github.com/alekzonder/tariboy/next/libs/imagekit/fsafe"
 )
 
-const maxExtendsDepth = 16
-
-// ExtendsPromptDir is reserved for local prompt files in an assembled v2 source.
-const ExtendsPromptDir = ".tariboy-extends"
-
-// LayerPromptPath names a layer's local prompt relative to the assembled source.
-func LayerPromptPath(layer int, rel string) string {
-	return filepath.Join(ExtendsPromptDir, strconv.Itoa(layer), rel)
-}
+const maxFromDepth = 16
 
 // ErrRemoteUnsupported is returned by the local resolvers for git and url
 // entries; the source package fetches those.
 var ErrRemoteUnsupported = fmt.Errorf("remote sources are not supported yet")
 
-// Load parses the Tariboyfile in dir and flattens its extends chain. Parents
+// Load parses the Tariboyfile in dir and flattens its from chain. Parents
 // come first, the file itself last. Capabilities keep the first declaration,
 // skills keep the last one per skill identity, prompts are de-duplicated. The
-// result has no Extends; entries keep the BaseDir of their own layer.
+// result retains any image reference; entries keep the BaseDir of their own layer.
 func Load(dir string) (*File, error) {
 	return LoadWith(dir, nil)
 }
@@ -42,7 +33,7 @@ func LoadWith(dir string, remap Remap) (*File, error) {
 
 // LoadContext reports the start of prompt de-duplication, which reads local files.
 func LoadContext(ctx context.Context, dir string, remap Remap, loadingPrompts func()) (*File, error) {
-	layers, err := ParseLayers(ctx, dir)
+	layers, err := ParseLayers(ctx, dir, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -56,15 +47,7 @@ func MergeLayers(ctx context.Context, layers []*File, remap Remap, loadingPrompt
 		return nil, fmt.Errorf("missing image layers")
 	}
 	merged := &File{}
-	layeredV2 := len(layers) > 1 && !slices.ContainsFunc(layers, func(f *File) bool { return f.SchemaVersion != 2 })
-	for k, l := range layers {
-		if layeredV2 {
-			for i, p := range l.Prompts {
-				if strings.HasPrefix(p.File, "./") {
-					l.Prompts[i].layerSource = "./" + filepath.ToSlash(LayerPromptPath(k, filepath.FromSlash(p.File)))
-				}
-			}
-		}
+	for _, l := range layers {
 		merged.Capabilities = append(merged.Capabilities, l.Capabilities...)
 		merged.Skills = append(merged.Skills, l.Skills...)
 		merged.Prompts = append(merged.Prompts, l.Prompts...)
@@ -72,7 +55,7 @@ func MergeLayers(ctx context.Context, layers []*File, remap Remap, loadingPrompt
 	root := layers[len(layers)-1]
 	merged.Dir = root.Dir
 	merged.SchemaVersion = root.SchemaVersion
-	merged.ImageVersion = root.ImageVersion
+	merged.From = layers[0].From
 	merged.Remap = remap
 	merged.Capabilities = uniqueCapabilities(merged.Capabilities)
 	merged.Skills = uniqueSkills(merged.Skills)
@@ -88,64 +71,46 @@ func MergeLayers(ctx context.Context, layers []*File, remap Remap, loadingPrompt
 }
 
 // ParseLayers validates the complete manifest chain, parents first and root last.
-func ParseLayers(ctx context.Context, dir string) ([]*File, error) {
-	return WalkLayers(dir, func(path string) (*File, []string, error) {
-		if err := ctx.Err(); err != nil {
-			return nil, nil, err
-		}
-		f, err := Parse(path)
-		if err != nil {
-			return nil, nil, err
-		}
-		return f, f.Extends, nil
-	})
-}
-
-// WalkLayers loads each canonical directory once, parents first in declaration
-// order. The caller chooses which source schemas to accept.
-func WalkLayers[T any](dir string, load func(string) (T, []string, error)) ([]T, error) {
-	var out []T
+func ParseLayers(ctx context.Context, dir string, check func(string) error) ([]*File, error) {
+	var layers []*File
 	seen := map[string]bool{}
-	var visit func(dir string, stack []string) error
-	visit = func(dir string, stack []string) error {
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		canonical, err := filepath.EvalSymlinks(dir)
 		if err != nil {
-			return fmt.Errorf("extends: image %s is missing: %w", dir, err)
+			return nil, fmt.Errorf("from: image %s is missing: %w", dir, err)
 		}
 		canonical, err = filepath.Abs(canonical)
 		if err != nil {
-			return err
-		}
-		if slices.Contains(stack, canonical) {
-			return fmt.Errorf("extends: cycle through %s", canonical)
-		}
-		if len(stack) >= maxExtendsDepth {
-			return fmt.Errorf("extends: chain is deeper than %d images", maxExtendsDepth)
+			return nil, err
 		}
 		if seen[canonical] {
-			return nil
+			return nil, fmt.Errorf("from: cycle through %s", canonical)
 		}
-		f, parents, err := load(canonical)
-		if err != nil {
-			return fmt.Errorf("extends: %s: %w", canonical, err)
+		if len(layers) >= maxFromDepth {
+			return nil, fmt.Errorf("from: chain is deeper than %d images", maxFromDepth)
 		}
-		stack = append(stack, canonical)
-		for _, parent := range parents {
-			if !filepath.IsAbs(parent) {
-				parent = filepath.Join(canonical, parent)
-			}
-			if err := visit(parent, stack); err != nil {
-				return err
+		if check != nil {
+			if err := check(canonical); err != nil {
+				return nil, err
 			}
 		}
 		seen[canonical] = true
-		out = append(out, f)
-		return nil
+		f, err := Parse(canonical)
+		if err != nil {
+			return nil, err
+		}
+		layers = append(layers, f)
+		parent, ok := lexicalPath(f.Dir, f.From)
+		if !ok {
+			break
+		}
+		dir = parent
 	}
-	if err := visit(dir, nil); err != nil {
-		return nil, err
-	}
-	return out, nil
+	slices.Reverse(layers)
+	return layers, nil
 }
 
 func uniqueCapabilities(capabilities []Capability) []Capability {
@@ -206,7 +171,7 @@ func promptKey(p PromptEntry, remap Remap, skillDirs []string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("prompt %q: %w", p.File, err)
 	}
-	body, err := os.ReadFile(path)
+	body, err := fsafe.ReadFileNoFollow(path, maxFileSize)
 	if err != nil {
 		return "", fmt.Errorf("prompt %q: %w", p.File, err)
 	}

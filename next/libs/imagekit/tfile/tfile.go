@@ -1,4 +1,4 @@
-// Package tfile parses Tariboyfile.yaml (schema v2 and v3), flattens extends
+// Package tfile parses Tariboyfile.yaml (schema v4), follows local parents
 // and resolves local entries. Remote entries are fetched by the source
 // package.
 package tfile
@@ -64,8 +64,6 @@ type SkillEntry struct {
 // Tariboyfile that declared it; it is not read from YAML.
 type PromptEntry struct {
 	position
-	layerSource string // Archive metadata only. File still controls resolution and scope.
-
 	File    string `yaml:"file,omitempty"`
 	Git     string `yaml:"git,omitempty"`
 	Path    string `yaml:"path,omitempty"`
@@ -80,8 +78,7 @@ type PromptEntry struct {
 type File struct {
 	Dir           string        `yaml:"-"`
 	SchemaVersion int           `yaml:"schema_version"`
-	ImageVersion  string        `yaml:"image_version,omitempty"`
-	Extends       []string      `yaml:"extends,omitempty"`
+	From          string        `yaml:"from,omitempty"`
 	Capabilities  []Capability  `yaml:"capabilities"`
 	Skills        []SkillEntry  `yaml:"skills"`
 	Prompts       []PromptEntry `yaml:"prompts"`
@@ -114,9 +111,6 @@ func Parse(path string) (*File, error) {
 	out, err := decode(path, data, fields)
 	if err != nil {
 		return nil, err
-	}
-	if err := validateVersionField(fields); err != nil {
-		return nil, schemaFailure("image_version", fields["image_version"].Line, err)
 	}
 	if err := out.validate(fields); err != nil {
 		return nil, err
@@ -151,11 +145,11 @@ func decode(path string, data []byte, fields map[string]yaml.Node) (*File, error
 }
 
 func (f *File) validate(fields map[string]yaml.Node) error {
-	if f.SchemaVersion != 2 && f.SchemaVersion != 3 {
-		return schemaFailure("schema_version", fields["schema_version"].Line, fmt.Errorf("schema_version must be 2 or 3, got %d", f.SchemaVersion))
+	if f.SchemaVersion != 4 {
+		return schemaFailure("schema_version", fields["schema_version"].Line, fmt.Errorf("schema_version must be 4, got %d", f.SchemaVersion))
 	}
-	if err := validateExtends(f.Extends); err != nil {
-		return schemaFailure("extends", fields["extends"].Line, err)
+	if node, ok := fields["from"]; ok && (node.Tag != "!!str" || strings.TrimSpace(f.From) == "") {
+		return schemaFailure("from", node.Line, errors.New("from requires a path or image reference"))
 	}
 	if err := validateCapabilities(f.Capabilities); err != nil {
 		return schemaFailure("capabilities", fields["capabilities"].Line, err)
@@ -167,25 +161,16 @@ func (f *File) validate(fields map[string]yaml.Node) error {
 		return schemaFailure("prompts", fields["prompts"].Line, rule(fmt.Sprintf("Use at most %d prompts.", maxPromptEntries)))
 	}
 	for i, s := range f.Skills {
-		if err := validateSkill(f.SchemaVersion, s); err != nil {
+		if err := validateSkill(s); err != nil {
 			pos := entry(fields["skills"], "skills", i)
 			return schemaFailure(pos.field, pos.line, err)
 		}
 	}
 	seenRuntime := map[string]bool{}
 	for i, p := range f.Prompts {
-		if err := validatePrompt(f.SchemaVersion, p, seenRuntime); err != nil {
+		if err := validatePrompt(p, seenRuntime); err != nil {
 			pos := entry(fields["prompts"], "prompts", i)
 			return schemaFailure(pos.field, pos.line, err)
-		}
-	}
-	return nil
-}
-
-func validateExtends(extends []string) error {
-	for i, parent := range extends {
-		if !strings.HasPrefix(parent, "./") && !strings.HasPrefix(parent, "../") && !filepath.IsAbs(parent) {
-			return fmt.Errorf("extends[%d]: path %q must use ./, ../, or an absolute path", i, parent)
 		}
 	}
 	return nil
@@ -215,15 +200,7 @@ func count(values ...string) int {
 	return n
 }
 
-// validateRemote checks the git/path/ref/url/only fields shared by skills and
-// prompts. Schema v2 allows none of them.
-func validateRemote(schema int, git, path, ref, url, only string) error {
-	if schema == 2 {
-		if count(git, path, ref, url, only) > 0 {
-			return rule("Use schema_version 3 for git, path, ref, url or only.")
-		}
-		return nil
-	}
+func validateRemote(git, path, ref, url, only string) error {
 	if only != "" && only != onlyTariboy {
 		return rule("Set only to tariboy or omit it.")
 	}
@@ -236,27 +213,27 @@ func validateRemote(schema int, git, path, ref, url, only string) error {
 	return nil
 }
 
-func validateSkill(schema int, s SkillEntry) error {
-	if err := validateRemote(schema, s.Git, s.Path, s.Ref, s.URL, s.Only); err != nil {
+func validateSkill(s SkillEntry) error {
+	if err := validateRemote(s.Git, s.Path, s.Ref, s.URL, s.Only); err != nil {
 		return err
 	}
 	if count(s.Dir, s.Git, s.URL) != 1 {
 		return errors.New("exactly one of dir, git or url is required")
 	}
-	if schema == 3 && strings.HasPrefix(s.Dir, modulesPrefix) && s.Only != onlyTariboy {
+	if strings.HasPrefix(s.Dir, modulesPrefix) && s.Only != onlyTariboy {
 		return rule("Set only to tariboy for module skill directories.")
 	}
 	return nil
 }
 
-func validatePrompt(schema int, p PromptEntry, seenRuntime map[string]bool) error {
-	if err := validateRemote(schema, p.Git, p.Path, p.Ref, p.URL, p.Only); err != nil {
+func validatePrompt(p PromptEntry, seenRuntime map[string]bool) error {
+	if err := validateRemote(p.Git, p.Path, p.Ref, p.URL, p.Only); err != nil {
 		return err
 	}
 	if count(p.File, p.Git, p.URL, p.Runtime) != 1 {
 		return errors.New("exactly one of file, git, url or runtime is required")
 	}
-	if schema == 3 && strings.HasPrefix(p.File, modulesPrefix) && p.Only != onlyTariboy {
+	if strings.HasPrefix(p.File, modulesPrefix) && p.Only != onlyTariboy {
 		return rule("Set only to tariboy for module prompt files.")
 	}
 	if p.Runtime == "" {
@@ -279,7 +256,6 @@ func (f *File) ForTbox() *File {
 	out.Capabilities = []Capability{}
 	out.Skills = []SkillEntry{}
 	out.Prompts = []PromptEntry{}
-	out.Extends = slices.Clone(f.Extends)
 	for _, s := range f.Skills {
 		if s.Only != onlyTariboy {
 			out.Skills = append(out.Skills, s)

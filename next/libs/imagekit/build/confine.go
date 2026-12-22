@@ -9,7 +9,7 @@ import (
 )
 
 // A Store image is confined to its Store, like tariboy's Store builds: every
-// extends layer, local skill directory and local prompt file must lie inside
+// from layer, local skill directory and local prompt file must lie inside
 // the canonical Store root. Remote entries, and skills restored into the tbox
 // cache from skills-lock.json, are exempt; local skills-lock.json sources are
 // confined by the restorer. A --path build (no StoreRoot) is not confined.
@@ -30,16 +30,14 @@ func outsideStore(what, value string) error {
 	return fmt.Errorf("%s %q points outside the Store", what, value)
 }
 
-// confineLayers checks every directory of the extends chain.
-func (j *job) confineLayers(layers []*tfile.File) error {
+// confineLayer runs before reading a manifest, including inherited ones.
+func (j *job) confineLayer(dir string) error {
 	root, err := j.storeRoot()
-	if root == "" || err != nil {
+	if err != nil || root == "" {
 		return err
 	}
-	for _, layer := range layers {
-		if !skillslock.Inside(root, layer.Dir) {
-			return outsideStore("extends layer", layer.Dir)
-		}
+	if !skillslock.Inside(root, dir) {
+		return outsideStore("from layer", dir)
 	}
 	return nil
 }

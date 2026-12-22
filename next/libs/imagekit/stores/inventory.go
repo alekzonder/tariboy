@@ -33,9 +33,9 @@ func moreText(n int) string { return fmt.Sprintf("… %d more not shown", n) }
 
 // Image is an image source found in a Store.
 type Image struct {
-	Name, Dir, Version string
-	Schema             int
-	Err                string
+	Name, Dir string
+	Schema    int
+	Err       string
 }
 
 // Skill is a skill found in a Store.
@@ -110,7 +110,7 @@ func readImages(dir string) []Image {
 		} else if f, err := tfile.Parse(file); err != nil {
 			row.Err = err.Error()
 		} else {
-			row.Version, row.Schema = f.ImageVersion, f.SchemaVersion
+			row.Schema = f.SchemaVersion
 		}
 		out = append(out, row)
 	}

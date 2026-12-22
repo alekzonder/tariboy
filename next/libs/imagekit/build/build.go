@@ -26,8 +26,9 @@ const maxPromptFile = 4 << 20
 type Options struct {
 	Progress func(Progress)
 	// Tariboy keeps capabilities, runtime placeholders and Tariboy-only
-	// entries that standalone schema-v3 builds omit.
+	// entries that standalone schema-v4 builds omit.
 	Tariboy   bool
+	NoCache   bool
 	SourceDir string
 	Name      string
 	Tags      []string
@@ -38,7 +39,7 @@ type Options struct {
 	// Resolver fetches remote entries; nil makes a remote entry an error.
 	Resolver *srcpkg.Resolver
 	// StoreRoot is the root of the Store checkout that holds SourceDir, or
-	// empty. Its skills-lock.json applies to a schema v2 source.
+	// empty. Its skills-lock.json applies to the source.
 	StoreRoot string
 }
 
@@ -46,7 +47,6 @@ type Options struct {
 type Result struct {
 	Name           string
 	Digest         string
-	ImageVersion   string
 	Tags           []string
 	Built          bool
 	Moved          []string
@@ -78,11 +78,18 @@ func run(ctx context.Context, opts Options) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	return j.build()
+}
+
+func (j *job) build() (Result, error) {
 	defer j.close()
-	for _, w := range j.warnings {
-		opts.report(Progress{Warning: w})
+	opts, ctx := j.opts, j.ctx
+	if len(j.tags) > 0 {
+		for _, w := range j.warnings {
+			opts.report(Progress{Warning: w})
+		}
 	}
-	res := Result{Name: j.name, ImageVersion: j.f.ImageVersion, Tags: j.tags, Warnings: j.warnings}
+	res := Result{Name: j.name, Tags: j.tags, Warnings: j.warnings, Updates: j.updates}
 	res.PreviousSource, _ = opts.Store.SourceDir(j.name)
 	if !(opts.Update && j.remote) {
 		current := j.withRestored(j.lock)
@@ -94,6 +101,7 @@ func run(ctx context.Context, opts Options) (Result, error) {
 		}
 	}
 	var rs *resolution
+	var err error
 	if j.remote {
 		if err := j.stage("Resolving remote sources"); err != nil {
 			return Result{}, err
@@ -102,7 +110,7 @@ func run(ctx context.Context, opts Options) (Result, error) {
 			return Result{}, failure(err, "resolve_failed", "Cannot resolve remote source", "Check the remote source, revision and lock file.")
 		}
 		j.recordRestored(rs)
-		res.Updates = rs.updates
+		res.Updates = append(res.Updates, rs.updates...)
 		if done, err := j.upToDate(rs.lock, &res); done || err != nil {
 			if done && err == nil {
 				err = j.writeLock(rs.lock)
@@ -129,6 +137,7 @@ type job struct {
 	name     string
 	f        *tfile.File
 	tags     []string
+	parent   archive.Image
 	cache    *statCache
 	remote   bool
 	lock     lock.File
@@ -136,6 +145,7 @@ type job struct {
 	unlock   func()
 	restore  *restorer
 	warnings []string
+	updates  []Update
 }
 
 // close releases the lock-file lock.
@@ -159,56 +169,54 @@ func newJob(ctx context.Context, opts Options) (*job, error) {
 	}
 	j := &job{ctx: ctx, opts: opts, dir: dir, name: name,
 		lock: lock.File{Version: 1, Entries: map[string]lock.Entry{}}}
-	if err := j.load(); err != nil {
+	if j.tags, err = buildTags(opts.Tags); err != nil {
+		return nil, failure(err, "tag_invalid", "Invalid image tag", "Use letters, digits, underscores, dots or hyphens.").WithField("tags")
+	}
+	if err := j.stage("Validating Tariboyfile.yaml"); err != nil {
+		return nil, err
+	}
+	layers, err := tfile.ParseLayers(ctx, dir, j.confineLayer)
+	if err != nil {
+		return nil, err
+	}
+	if err = j.loadParents(layers); err != nil {
+		return nil, err
+	}
+	if err = j.load(layers[len(layers)-1]); err != nil {
 		j.close()
 		return nil, err
 	}
 	return j, nil
 }
 
-// load reads the source, restoring its skills-lock.json skills, and opens
-// the lock file when the source has remote or restored entries.
-func (j *job) load() error {
-	if err := j.stage("Validating Tariboyfile.yaml"); err != nil {
+func (j *job) load(loaded *tfile.File) error {
+	j.dir = loaded.Dir
+	if err := j.prepareRestore(); err != nil {
 		return err
 	}
-	layers, err := tfile.ParseLayers(j.ctx, j.dir)
-	if err != nil {
-		return err
+	if !j.opts.NoCache {
+		j.cache = loadCache(j.opts.Store.StatCachePath(j.name))
 	}
-	if err := j.confineLayers(layers); err != nil {
-		return err
-	}
-	if layers[len(layers)-1].SchemaVersion == 2 {
-		if err := j.prepareRestore(); err != nil {
-			return err
-		}
-	}
-	loaded, err := tfile.MergeLayers(j.ctx, layers, j.restore.remap(), func() { j.opts.report(Progress{Stage: "Loading prompts"}) })
-	if rerr := j.restore.failure(); rerr != nil {
-		return rerr
-	}
-	if err != nil {
-		return err
-	}
-	j.cache = loadCache(j.opts.Store.StatCachePath(j.name))
 	j.f = loaded
-	if loaded.SchemaVersion != 2 && !j.opts.Tariboy {
+	if !j.opts.Tariboy {
 		j.f = loaded.ForTbox()
 	}
+	j.f.Remap = j.restore.remap()
 	if err := checkTariboyOnlyScopes(loaded, j.f); err != nil {
 		return err
 	}
 	if err := j.confineEntries(); err != nil {
 		return err
 	}
+	if len(j.f.Prompts) > 0 {
+		if err := j.stage("Loading prompts"); err != nil {
+			return err
+		}
+	}
 	if err := j.restore.prime(j.f); err != nil {
 		return err
 	}
-	if j.tags, err = buildTags(j.opts.Tags, j.f.ImageVersion); err != nil {
-		return failure(err, "tag_invalid", "Invalid image tag", "Use a lowercase tag or semantic version.").WithField("tags")
-	}
-	j.warnings = j.sourceWarnings(loaded)
+	j.warnings = append(j.warnings, j.sourceWarnings(loaded)...)
 	remote := firstRemote(j.f)
 	j.remote = remote != nil || len(j.restore.lockEntries()) > 0
 	if remote == nil {
@@ -245,10 +253,13 @@ func (j *job) openLock() error {
 // upToDate computes the fingerprint from lk and reports whether the stored
 // image already matches it. An unknown fingerprint is never up to date.
 func (j *job) upToDate(lk lock.File, res *Result) (bool, error) {
+	if j.opts.NoCache {
+		return false, nil
+	}
 	if err := j.stage("Checking cache"); err != nil {
 		return false, err
 	}
-	fp, err := fingerprint(j.ctx, j.f, j.cache, &lk, j.restore.restoredKeys())
+	fp, err := j.fingerprint(&lk, nil)
 	if errors.Is(err, errUnknown) {
 		return false, nil
 	}
@@ -269,29 +280,31 @@ func (j *job) publish(rs *resolution, res Result) (Result, error) {
 	if rs != nil {
 		lk = rs.lock
 	}
-	fp, err := fingerprint(j.ctx, j.f, j.cache, &lk, j.restore.restoredKeys())
+	inputs, err := j.prepare(rs)
 	if err != nil {
 		return Result{}, err
 	}
-	if err := j.saveCache(); err != nil {
+	fp, err := j.fingerprint(&lk, &inputs)
+	if err != nil {
 		return Result{}, err
 	}
-	img, err := j.assemble(rs)
+	img, err := j.inherit(inputs)
 	if err != nil {
 		return Result{}, err
 	}
 	if err := j.stage("Publishing image"); err != nil {
 		return Result{}, err
 	}
-	if res.Moved, err = j.opts.Store.PublishBuildContext(j.ctx, img, j.tags, j.dir, fp); err != nil {
-		return Result{}, failure(err, "publish_failed", "Cannot publish image", "Check the store and bump image_version if the content changed.")
+	res.Digest, res.Moved, err = j.opts.Store.PublishOCI(j.ctx, img, j.tags, j.dir, fp, j.parent.Manifest.Digest, j.opts.NoCache)
+	if err != nil {
+		return Result{}, failure(err, "publish_failed", "Cannot publish image", "Check the image store and available space.")
 	}
 	if rs != nil {
 		if err := j.writeLock(rs.lock); err != nil {
 			return Result{}, err
 		}
 	}
-	res.Digest, res.Built = img.Manifest.Digest, true
+	res.Built = true
 	return res, nil
 }
 
@@ -313,18 +326,13 @@ func upToDate(ctx context.Context, store imgstore.Store, name, fp string, tags [
 			return "", false
 		}
 	}
-	return digest, true
+	_, err := store.OpenDigest("", digest)
+	return digest, err == nil
 }
 
-// buildTags returns the tags to publish: the requested ones, or image_version
-// and latest. Duplicates are dropped.
-func buildTags(requested []string, imageVersion string) ([]string, error) {
-	tags := requested
+func buildTags(tags []string) ([]string, error) {
 	if len(tags) == 0 {
-		if imageVersion != "" {
-			tags = append(tags, imageVersion)
-		}
-		tags = append(tags, "latest")
+		tags = []string{"latest"}
 	}
 	seen := map[string]bool{}
 	var out []string
@@ -340,48 +348,50 @@ func buildTags(requested []string, imageVersion string) ([]string, error) {
 	return out, nil
 }
 
-func (j *job) assemble(rs *resolution) (archive.Image, error) {
+type preparedInputs struct {
+	skills  []skill.Prepared
+	prompts []archive.PromptLayer
+	role    *tfile.Role
+}
+
+func (j *job) prepare(rs *resolution) (preparedInputs, error) {
 	f := j.f
 	if len(f.Skills) > 0 {
 		if err := j.stage("Preparing skills"); err != nil {
-			return archive.Image{}, err
+			return preparedInputs{}, err
 		}
 	}
 	skills := make([]skill.Prepared, 0, len(f.Skills))
 	for i, entry := range f.Skills {
 		abs, source, category, err := rs.skillDir(entry, f.Remap)
 		if err != nil {
-			return archive.Image{}, entry.Failure(err)
+			return preparedInputs{}, entry.Failure(err)
 		}
-		prepared, err := skill.Prepare(abs, source, category)
+		prepared, err := skill.Prepare(abs, portable(source), category)
 		if err == nil {
 			err = rs.verifySkill(entry, prepared.Metadata.TreeSHA256)
 		}
 		if err != nil {
-			return archive.Image{}, entry.Failure(fmt.Errorf("skill %s: %w", skillLabel(entry), err))
+			return preparedInputs{}, entry.Failure(fmt.Errorf("skill %s: %w", skillLabel(entry), err))
 		}
 		skills = append(skills, prepared)
 		j.opts.report(Progress{Stage: "Preparing skills", Current: i + 1, Total: len(f.Skills)})
 		if err := j.ctx.Err(); err != nil {
-			return archive.Image{}, err
+			return preparedInputs{}, err
 		}
 	}
 	if err := j.stage("Assembling image"); err != nil {
-		return archive.Image{}, err
+		return preparedInputs{}, err
 	}
 	prompts, err := promptLayers(j.ctx, f, rs)
 	if err != nil {
-		return archive.Image{}, err
+		return preparedInputs{}, err
 	}
 	role, err := tfile.RoleRead(j.dir)
 	if err != nil {
-		return archive.Image{}, err
+		return preparedInputs{}, err
 	}
-	var capabilities []archive.Capability
-	for _, p := range f.Capabilities {
-		capabilities = append(capabilities, archive.Capability{Name: p.Name})
-	}
-	return archive.Assemble(j.name, f.ImageVersion, j.opts.now(), skills, prompts, role, capabilities...)
+	return preparedInputs{skills, prompts, role}, nil
 }
 
 func promptLayers(ctx context.Context, f *tfile.File, rs *resolution) ([]archive.PromptLayer, error) {
@@ -406,7 +416,7 @@ func promptLayers(ctx context.Context, f *tfile.File, rs *resolution) ([]archive
 		if err := rs.verifyPrompt(entry, body); err != nil {
 			return nil, entry.Failure(fmt.Errorf("prompt %s: %w", promptLabel(entry), err))
 		}
-		layers = append(layers, archive.PromptLayer{Source: source, Category: category, Base: filepath.Base(abs), Body: body})
+		layers = append(layers, archive.PromptLayer{Source: portable(source), Category: category, Base: filepath.Base(abs), Body: body})
 	}
 	return layers, nil
 }

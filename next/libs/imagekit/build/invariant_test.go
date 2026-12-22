@@ -21,10 +21,10 @@ func mustBuild(t *testing.T, dir string, store imgstore.Store) Result {
 	return res
 }
 
-// TestBuildSeesSameSizeEditWithPreservedMtime rewrites a prompt with a body
+// TestSameStatRewrite rewrites a prompt with a body
 // of the same length and puts the old mtime back, as cp -p, rsync -t and tar
 // extraction do. The build must still see the change.
-func TestBuildSeesSameSizeEditWithPreservedMtime(t *testing.T) {
+func TestSameStatRewrite(t *testing.T) {
 	trustFreshFiles(t)
 	for _, mode := range []string{"in place", "replaced"} {
 		t.Run(mode, func(t *testing.T) {
@@ -97,16 +97,16 @@ func TestBuildRebuildsOnEveryContentChange(t *testing.T) {
 	}
 }
 
-// extendsSource writes a parent layer with a skill and a prompt and a child
+// layeredSource writes a parent layer with a skill and a prompt and a child
 // that extends it, and returns both directories.
-func extendsSource(t *testing.T) (parent, child string) {
+func layeredSource(t *testing.T) (parent, child string) {
 	t.Helper()
 	root := t.TempDir()
 	parent, child = filepath.Join(root, "parent"), filepath.Join(root, "demo")
-	write(t, filepath.Join(parent, "Tariboyfile.yaml"), "schema_version: 3\nskills:\n  - dir: ./skills/base\nprompts:\n  - file: ./base.md\n")
+	write(t, filepath.Join(parent, "Tariboyfile.yaml"), "schema_version: 4\nskills:\n  - dir: ./skills/base\nprompts:\n  - file: ./base.md\n")
 	write(t, filepath.Join(parent, "skills/base/SKILL.md"), skillBody("base", "one"))
 	write(t, filepath.Join(parent, "base.md"), "base prompt\n")
-	write(t, filepath.Join(child, "Tariboyfile.yaml"), "schema_version: 3\nimage_version: 1.0.0\nextends:\n  - ../parent\nprompts:\n  - file: ./child.md\n")
+	write(t, filepath.Join(child, "Tariboyfile.yaml"), "schema_version: 4\nfrom: ../parent\nprompts:\n  - file: ./child.md\n")
 	write(t, filepath.Join(child, "child.md"), "child prompt\n")
 	age(t, root)
 	return parent, child
@@ -119,7 +119,7 @@ func TestBuildRebuildsOnParentLayerEdit(t *testing.T) {
 	}
 	for name, rel := range cases {
 		t.Run(name, func(t *testing.T) {
-			parent, child := extendsSource(t)
+			parent, child := layeredSource(t)
 			store := imgstore.Store{Dir: t.TempDir()}
 			first := mustBuild(t, child, store)
 			if again := mustBuild(t, child, store); again.Built {
@@ -140,7 +140,7 @@ func TestBuildRebuildsOnParentLayerEdit(t *testing.T) {
 // only: tariboy passes Load, which sees every skill, and then has no skill
 // directory left in the tbox view. The error says why.
 func TestBuildNamesTariboyOnlySkillOfPrompt(t *testing.T) {
-	dir := source(t, `schema_version: 3
+	dir := source(t, `schema_version: 4
 skills:
   - dir: ./skills/alpha
   - dir: ../shared/beta

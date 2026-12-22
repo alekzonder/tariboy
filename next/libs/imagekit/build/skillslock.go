@@ -21,7 +21,7 @@ type lockSet struct {
 	skills map[string]skillslock.Skill
 }
 
-// restorer restores the skills of a schema v2 source from its
+// restorer restores the skills of a source from its
 // skills-lock.json files on demand: only a skill that the Tariboyfile reaches
 // through <root>/.agents/skills/<name> is restored, at most once.
 type restorer struct {
@@ -166,7 +166,7 @@ func (rs *restorer) lockEntries() map[string]lock.Entry {
 	return rs.entries
 }
 
-// prepareRestore sets up the restorer of a schema v2 source that has a
+// prepareRestore sets up the restorer of a source that has a
 // skills-lock.json in its directory or in the Store root. With a resolver it
 // also opens tbox-lock.json, whose records pin the github skills.
 func (j *job) prepareRestore() error {
@@ -238,10 +238,8 @@ func (j *job) sourceWarnings(loaded *tfile.File) []string {
 	if j.opts.Tariboy {
 		return out
 	}
-	if loaded.SchemaVersion == 2 && len(loaded.Capabilities) > 0 {
+	if len(loaded.Capabilities) > 0 {
 		out = append(out, capabilitiesWarning)
-	} else if len(loaded.Capabilities) > 0 {
-		out = append(out, "tbox omits declared capabilities when building a standalone archive from schema v3 sources")
 	}
 	return out
 }
