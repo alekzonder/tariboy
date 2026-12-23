@@ -341,3 +341,42 @@ func TestTUILeaveForm(t *testing.T) {
 		t.Fatal("quit lost changes")
 	}
 }
+
+func TestTUIFormSurvivesMissingSession(t *testing.T) {
+	for _, side := range []bool{false, true} {
+		m := navModel(t)
+		m.resize(30, 14)
+		m.open(target{"thread", "abc"})
+		m.form("agent create", nil)
+		p := m.top()
+		typeKeys(m, "draft")
+		if side {
+			pressKey(m, tea.KeyTab)
+		}
+		m.replaceRows(nil)
+		if m.top() != p || m.onSide() != side || p.form.input.Value() != "draft" || m.selected.id != "" {
+			t.Error("form lost", side)
+		}
+	}
+	m := navModel(t)
+	m.open(target{"thread", "abc"})
+	m.form("thread update", map[string]string{"id": "abc"})
+	m.replaceRows(nil)
+	if m.top() != nil {
+		t.Error("settings still target removed thread")
+	}
+}
+
+func TestTUIHiddenActivityAndEmptySlash(t *testing.T) {
+	m := navModel(t)
+	m.sessions = []sessionRow{{target: target{"agent", "bg"}, status: "Working"}}
+	m.open(target{"thread", "abc"})
+	m.historyInfo = ""
+	if m.tick() != nil {
+		t.Error("clock still active for hidden agent")
+	}
+	typeKeys(m, "/tmp/none")
+	if !strings.Contains(m.View().Content, "No matches") {
+		t.Error("empty result clipped")
+	}
+}

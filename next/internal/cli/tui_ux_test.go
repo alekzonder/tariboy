@@ -88,7 +88,7 @@ func TestUXCodexExec(t *testing.T) {
 12:00:01 [stdout] {"type":"turn.completed"}`
 	m.receive(streamUpdate{epoch: m.epoch, data: agentView{it: core.Iteration{Harness: "codex", ExecutionMode: "exec", Status: "completed"}, text: log}})
 	view := ansi.Strip(m.feed.GetContent())
-	if !strings.Contains(view, "Hello\nworld") || strings.Contains(view, "item.completed") {
+	if !strings.Contains(view, "Hello\n  world") || strings.Contains(view, "item.completed") {
 		t.Fatal(view)
 	}
 }
