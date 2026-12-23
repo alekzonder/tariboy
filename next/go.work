@@ -3,7 +3,6 @@ go 1.26.3
 use (
 	.
 	./core
-	./examples/modules/echo
 	./libs/aiproxy
 	./libs/authkit
 	./libs/commandkit
@@ -15,5 +14,6 @@ use (
 	./libs/moduleproto
 	./libs/operationkit
 	./libs/rpckit
+	./modules/echo
 	./tbox
 )

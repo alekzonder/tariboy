@@ -8,7 +8,9 @@ import sys
 REPO = "github.com/alekzonder/tariboy"
 PROJECT = REPO + "/next"
 LIBS = ("libs/harnesskit", "libs/operationkit", "libs/commandkit", "libs/diagnostickit", "libs/imagekit", "libs/mailkit", "libs/rpckit", "libs/moduleproto")
-ECHO = "examples/modules/echo"
+PROVIDER_DIRS = {str(p.parent) for p in Path("modules").glob("*/module.json")
+                 if re.fullmatch(r"[a-z][a-z0-9_-]{0,62}", p.parent.name)
+                 and not p.is_symlink() and not p.parent.is_symlink()}
 ALLOWED = {
     "core": LIBS,
     "libs/imagekit": ("libs/diagnostickit",),
@@ -24,7 +26,7 @@ ALLOWED = {
     "libs/operationkit": (),
     "cmd": ("internal", *LIBS, "core", "libs/authkit", "libs/aiproxy", "libs/logkit"),
     "internal": (*LIBS, "core", "libs/authkit", "libs/aiproxy", "libs/logkit"),
-    ECHO: ("libs/commandkit", "libs/moduleproto", "libs/rpckit"),
+    **dict.fromkeys(PROVIDER_DIRS, ("libs/commandkit", "libs/moduleproto", "libs/rpckit")),
 }
 
 # Match wire names, table names and product fields without reserving ordinary words.
@@ -83,7 +85,7 @@ def check_contracts(root):
 
 if __name__ == "__main__":
     os.environ["GOWORK"] = "off"
-    for parent in ("core", "libs", "cmd", "internal", ECHO):
+    for parent in ("core", "libs", "cmd", "internal", "modules"):
         for mod in Path(parent).rglob("go.mod"):
             if str(mod.parent) not in ALLOWED:
                 sys.exit(f"unlisted module {mod.parent}")
@@ -94,5 +96,5 @@ if __name__ == "__main__":
             sys.exit(f"{root}: missing go.mod")
         check_imports(root, (root, *deps))
         check_imports(root, (root, *deps), "tmux")
-        if root != ECHO:
+        if root not in PROVIDER_DIRS:
             check_contracts(root)

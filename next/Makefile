@@ -4,12 +4,13 @@ PREFIX  ?= $(HOME)/.local/tariboy-next
 INSTALLDIR := $(PREFIX)/bin
 BINARIES := tariboyd tariboy tariboy-shim tariboy-mail
 PAYLOADDIR := $(if $(filter /%,$(firstword $(PREFIX))),,$(CURDIR)/)$(PREFIX)/libexec/tariboy
-MODULES := . core $(wildcard libs/*/) examples/modules/echo tbox
+override PROVIDERS = $(shell python3 scripts/build-module.py)
+MODULES = . core $(wildcard libs/*/) $(addprefix modules/,$(PROVIDERS)) tbox
 override NORMAL_GOALS := build build-core build-tbox install uninstall check autonomous-check full-check smoke test
 .PHONY: $(NORMAL_GOALS)
 # Only turn a discovered, validated name into a target. Never evaluate raw goals.
 ifneq ($(filter build-module,$(MAKECMDGOALS)),)
-override module_goal := $(filter-out $(NORMAL_GOALS),$(filter $(shell python3 scripts/build-module.py),$(word 2,$(MAKECMDGOALS))))
+override module_goal := $(filter-out $(NORMAL_GOALS),$(filter $(PROVIDERS),$(word 2,$(MAKECMDGOALS))))
 ifneq ($(MAKECMDGOALS),build-module $(module_goal))
 $(error usage: make build-module <module-name>)
 endif

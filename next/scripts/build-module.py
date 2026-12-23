@@ -1,4 +1,4 @@
-"""List safe Make goals or build a single local example package."""
+"""List safe Make goals or build a single local module package."""
 import json
 import os
 from pathlib import Path
@@ -9,7 +9,9 @@ import sys
 
 
 def sources():
-    for path in Path("examples/modules").glob("*/module.json"):
+    if Path("modules").is_symlink():
+        sys.exit("refusing symlinked modules directory")
+    for path in Path("modules").glob("*/module.json"):
         name = path.parent.name
         if (re.fullmatch(r"[a-z][a-z0-9_-]{0,62}", name)
                 and name not in {"rpc", "core", "daemon", "build-module"}
@@ -30,13 +32,24 @@ if (data["name"] != name or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", bina
         or binary.lower() == "module.json"):
     sys.exit("invalid module name or binary")
 
+commands = {binary: "."}
+for program in data.get("programs", []):
+    client = program["name"]
+    src = manifest.parent / "cmd" / client
+    if (not re.fullmatch(r"[a-z][a-z0-9_-]{0,62}", client)
+            or client in commands or client == binary.lower()
+            or src.parent.is_symlink() or src.is_symlink()):
+        sys.exit("invalid module program")
+    commands[client] = f"./cmd/{client}"
+
 dest = Path(bindir).absolute() / "modules" / name
 if dest.is_symlink() or dest.parent.is_symlink():
     sys.exit("refusing symlinked module output")
 dest.mkdir(parents=True, exist_ok=True)
 for path in dest.iterdir():
-    if path.name not in {binary, manifest.name} or path.is_symlink() or not path.is_file():
+    if path.name not in {*commands, manifest.name} or path.is_symlink() or not path.is_file():
         sys.exit(f"unexpected file in module output: {path}")
-subprocess.run([os.environ.get("GO", "go"), "build", "-trimpath", "-o", dest / binary, "."],
-               cwd=manifest.parent, check=True, env=dict(os.environ, GOWORK="off"))
+for output, source in commands.items():
+    subprocess.run([os.environ.get("GO", "go"), "build", "-trimpath", "-o", dest / output, source],
+                   cwd=manifest.parent, check=True, env=dict(os.environ, GOWORK="off"))
 shutil.copyfile(manifest, dest / manifest.name)
