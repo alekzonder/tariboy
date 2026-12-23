@@ -213,9 +213,6 @@ func sessionResult(it *Iteration, dir string, res shim.IterationResult, readErr 
 			it.ErrorMessage = res.ErrorMessage
 		}
 	}
-	if it.Status == "completed" && res.TerminationReason == "refusal" {
-		it.Reason = res.TerminationReason
-	}
 	if res.TerminationReason == "session lost" {
 		it.Delivery = "lost"
 	}

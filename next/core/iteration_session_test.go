@@ -59,10 +59,17 @@ func TestPersistentIteration(t *testing.T) {
 	if agent().SessionID != "" || agent().ResetRequired {
 		t.Fatal(agent())
 	}
-	first := run("refusal", "completed")
-	if first.Delivery != "accepted" || first.Reason != "refusal" || agent().SessionID != "native" || agent().ResetRequired {
-		t.Fatal(first, agent())
+	failedTurn := func(reason string) core.Iteration {
+		t.Helper()
+		it := run(reason, "failed")
+		if it.ExitCode == 0 || it.Delivery != "accepted" || it.Reason != reason || agent().SessionID != "native" || agent().ResetRequired {
+			t.Fatal(it, agent())
+		}
+		return it
 	}
+	first := failedTurn("refusal")
+	failedTurn("max_tokens")
+	failedTurn("max_turn_requests")
 	run("temporary", "failed")
 	if agent().SessionID != "native" || agent().ResetRequired {
 		t.Fatal(agent())
@@ -88,7 +95,7 @@ func TestPersistentIteration(t *testing.T) {
 	if err := r.Iterations.Send(ctx, first.ID, "late"); err == nil {
 		t.Fatal("steered completed iteration")
 	}
-	if logs, err := r.Iterations.Logs(ctx, first.ID, "core"); err != nil || !strings.Contains(string(logs), "completed") || strings.Contains(string(logs), "static") {
+	if logs, err := r.Iterations.Logs(ctx, first.ID, "core"); err != nil || !strings.Contains(string(logs), "failed") || strings.Contains(string(logs), "static") {
 		t.Fatal(string(logs), err)
 	}
 	if ts, err := r.Threads.List(ctx, ""); err != nil || len(ts) != 0 {
