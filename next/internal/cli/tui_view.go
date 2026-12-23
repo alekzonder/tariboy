@@ -410,7 +410,7 @@ func eventLine(e harnesskit.Event, expanded bool, width int) string {
 	text, status := safeText(e.Text), safeText(e.Status)
 	switch e.Kind {
 	case "delta", "message":
-		return "\n" + violet.Render("Assistant") + "\n" + chatMarkdown(text) + "\n"
+		return "\n" + violet.Render("Assistant") + "\n" + chatMarkdown(text, width) + "\n"
 	case "user":
 		return "\n" + mint.Render("You") + "\n" + text + "\n"
 	case "notice":
