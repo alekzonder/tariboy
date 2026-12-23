@@ -119,7 +119,7 @@ func (q *transaction) queues(action string, in Input, agent Actor) (any, error) 
 		queues[i].Owners = owners
 	}
 	if action == "queues" {
-		return queues, nil
+		return fitPage(queues, nil)
 	}
 	return queues[0], nil
 }

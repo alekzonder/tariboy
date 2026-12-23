@@ -9,7 +9,7 @@ make build-core BINDIR="$tmp/bin"
 make build-module tasks BINDIR="$tmp/bin"
 cd "$tmp"
 mkdir image
-printf 'proxy:\n  enabled: false\nmail:\n  max_message_size: 4KiB\n' > external.yaml
+printf 'proxy:\n  enabled: false\nmail:\n  max_message_size: 4KiB\n  max_result_size: 5KiB\n' > external.yaml
 echo 'Read current mail and use ttasks.' > image/role.md
 cat > image/Tariboyfile.yaml <<'YAML'
 schema_version: 4

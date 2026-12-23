@@ -102,26 +102,40 @@ func (s *server) deliver(ctx context.Context, client moduleproto.Client, d store
 	case d.Kind == "event":
 		err = client.Call(ctx, "core.event.publish", map[string]any{"name": strings.TrimPrefix(d.Subject, "tasks."), "data": json.RawMessage(d.Text)}, nil)
 	default:
-		to := "operator:local"
-		if d.Name != "" {
-			to = "agent:" + d.Name
-		}
-		mail := mailkit.Client{RPC: client}
-		p := mailkit.SendParams{To: []string{to}, IfInstance: d.Instance, Key: d.ID, Notice: true, Subject: d.Subject, Text: d.Text}
-		_, err = mail.Send(ctx, p)
-		// Retry only after an explicit size rejection, preserving the delivery key.
-		if rpcErr, ok := errors.AsType[*rpckit.Error](err); ok && d.Kind == "mention" {
-			var limits struct {
-				Size int `json:"max_message_size"`
-			}
-			if json.Unmarshal(rpcErr.Data, &limits) == nil && limits.Size >= 64 {
-				p.Subject, p.Text = d.FitMention(limits.Size)
-				_, err = mail.Send(ctx, p)
-			}
-		}
+		err = sendNotice(ctx, mailkit.Client{RPC: client}, d)
 	}
 	if err != nil {
 		return err
 	}
 	return s.Ack(ctx, d.ID)
+}
+
+func sendNotice(ctx context.Context, mail mailkit.Client, d store.Delivery) error {
+	to := "operator:local"
+	if d.Name != "" {
+		to = "agent:" + d.Name
+	}
+	p := mailkit.SendParams{To: []string{to}, IfInstance: d.Instance, Key: d.ID, Notice: true, Subject: d.Subject, Text: d.Text}
+	for {
+		_, err := mail.Send(ctx, p)
+		rpcErr, ok := errors.AsType[*rpckit.Error](err)
+		if !ok || rpcErr.Code != -32602 || d.Kind != "mention" {
+			return err
+		}
+		// Only definite size rejections are safe to retry immediately. The
+		// result budget also counts envelope overhead and JSON escaping.
+		var limits struct {
+			Size int `json:"max_message_size"`
+		}
+		size := len(p.Text) + len(p.Subject)
+		if rpcErr.Message == mailkit.ErrTooLarge.Error() {
+			limits.Size = size / 2
+		} else if json.Unmarshal(rpcErr.Data, &limits) != nil {
+			return err
+		}
+		if limits.Size < 64 || limits.Size >= size {
+			return err
+		}
+		p.Subject, p.Text = d.FitMention(limits.Size)
+	}
 }

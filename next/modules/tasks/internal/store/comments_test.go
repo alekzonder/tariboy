@@ -191,6 +191,9 @@ func TestCodeExamplesCannotInvite(t *testing.T) {
 		"backtick-fence":    "````markdown\n```\n@bob\n````",
 		"tilde-fence":       "~~~~markdown\n~~~\n@bob\n~~~~~",
 		"indented":          "    @bob\n\t@carol",
+		"quoted":            "> ~~~\n> @bob\n> ~~~",
+		"tab":               " \t@bob",
+		"list-fence":        "- ~~~\n  @bob\n  ~~~",
 		"escaped-and-path":  "\\@bob https://example.org/@carol",
 	} {
 		t.Run(name, func(t *testing.T) {
