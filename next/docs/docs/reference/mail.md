@@ -17,8 +17,9 @@ tariboy mail list
 
 ## Inside an iteration
 
-Declare `mail` in the image and include a static instruction to run
-`tmail current` at the start of every iteration. See `store/images/basic/mail.md`.
+Inherit the [basic image](../images/index.mdx#static-prompts) or declare
+the `mail` capability, include `store/skills/mail` and instruct the agent to
+load that skill at the start of every iteration. The skill runs `tmail current` first.
 Creation and assignment grant image capabilities by default. Each call checks
 the live grant. Revocation stops mail wakes and blocks further calls.
 

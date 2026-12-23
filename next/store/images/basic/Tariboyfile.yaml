@@ -1,5 +1,7 @@
 schema_version: 4
 capabilities:
   - name: mail
+skills:
+  - dir: ../../skills/mail
 prompts:
-  - file: ./mail.md
+  - file: ./role.md

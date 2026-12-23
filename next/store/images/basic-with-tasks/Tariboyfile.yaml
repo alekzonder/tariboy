@@ -1,0 +1,12 @@
+schema_version: 4
+from: ../basic
+capabilities:
+  - name: tasks.goal
+  - name: tasks.list
+  - name: tasks.show
+  - name: tasks.comments
+  - name: tasks.comment
+  - name: tasks.update
+  - name: tasks.done
+skills:
+  - dir: ../../skills/tasks
