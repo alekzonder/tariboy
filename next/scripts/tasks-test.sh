@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+# Run only disposable, locally built programs, with no operator credentials.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d /tmp/tb-tasks.XXXXXXXX)
+trap 'rm -rf "$tmp"' EXIT
+export GOWORK=off
+make build-core BINDIR="$tmp/bin"
+make build-module tasks BINDIR="$tmp/bin"
+cd "$tmp"
+mkdir image
+printf 'proxy:\n  enabled: false\nmail:\n  max_message_size: 4KiB\n' > external.yaml
+echo 'Read current mail and use ttasks.' > image/role.md
+cat > image/Tariboyfile.yaml <<'YAML'
+schema_version: 4
+capabilities:
+  - name: mail
+  - name: tasks.goal
+  - name: tasks.show
+  - name: tasks.comment
+  - name: tasks.done
+  - name: tasks.update
+prompts:
+  - file: ./role.md
+YAML
+cat > stub <<'STUB'
+#!/usr/bin/python3
+import json
+import os
+from pathlib import Path
+import subprocess as sp
+import time
+
+home = Path.home()
+def call(*args):
+    return json.loads(sp.check_output([args[0], "--json", *args[1:]], timeout=10))
+
+for letter in call("tmail", "current"):
+    assert letter["from"] == "module:tasks"
+    assert sp.call(["ttasks", "show", "DEV-1"]) != 0
+    assert sp.call(["ttool", "tasks.comment", '{"key":"DEV-2","text":"fake","author":"customer"}']) != 0
+    if os.environ["TARIBOY_AGENT"] == "alice":
+        key = call("ttasks", "goal")["key"]
+        if key == "DEV-2":
+            call("ttasks", "update", key, "--status", "in_progress")
+            (home / "started").touch()
+            until = time.monotonic() + 30
+            while not (home / "resume").exists():
+                assert time.monotonic() < until
+                time.sleep(.05)
+            assert call("ttasks", "goal")["key"] == key
+            call("ttasks", "update", key, "--status", "waiting")
+            call("ttasks", "comment", key, "@bob @agent:bob check " + "ж"*3000)
+        else:
+            assert key == "DEV-3"
+            call("ttasks", "done", key)
+    else:
+        assert "check" in letter["text"] and letter["text"].endswith("...")
+        assert call("ttasks", "show", "DEV-2")["level"] == "comment"
+        assert sp.call(["ttasks", "done", "DEV-2"]) != 0
+        call("ttasks", "comment", "DEV-2", "@customer reviewed")
+    call("tmail", "ack", str(letter["id"]))
+STUB
+chmod 700 stub
+
+python3 -I - <<'PY'
+import json
+from pathlib import Path
+import subprocess as sp
+import time
+
+root = Path.cwd()
+pkg = root / "bin/modules/tasks"
+env = dict(HOME=root, PATH=f"{root}/bin:{root}/.local/bin:/usr/bin:/bin",
+           TARIBOY_SHELL_ENV="1", TARIBOY_CONFIG=root / "external.yaml",
+           TARIBOY_STUB_HARNESS=root / "stub", TARIBOY_BASE_DIR=root / "base",
+           TARIBOY_RUNTIME_DIR=root / "run")
+
+def run(*args, client="tariboy", ok=True):
+    p = sp.run([client, "--json", *args], env=env, capture_output=True, timeout=20)
+    assert (p.returncode == 0) == ok, (client, args, p.stdout, p.stderr)
+    if ok and p.stdout:
+        return json.loads(p.stdout)
+
+def task(*args, **kw):
+    return run(*args, client="ttasks", **kw)
+
+def wait(check):
+    end = time.monotonic() + 30
+    while not check():
+        if time.monotonic() > end:
+            for name in ("alice", "bob"):
+                for it in run("iteration", "list", name):
+                    print(it["status"], run("iteration", "logs", it["id"]))
+            raise TimeoutError(check)
+        time.sleep(.1)
+
+run("daemon", "start")
+try:
+    permissions = json.loads((pkg / "module.json").read_text())["permissions"]
+    run("module", "install", pkg, "--approved", json.dumps(permissions))
+    run("module", "enable", "tasks")
+    run("module", "link", pkg, "ttasks")
+    run("image", "build", root / "image", "-n", "sample")
+    for name in ("alice", "bob"):
+        run("agent", "create", name, "--image", "sample", "--harness", "stub")
+        run("agent", "start", name)
+    task("queue-create", "DEV")
+    task("create", "DEV", "hidden")
+    task("create", "DEV", "initial", "--assignee", "alice")
+    wait(Path("started").exists)
+    task("create", "DEV", "urgent", "--assignee", "alice", "--importance", "100")
+    run("module", "restart", "tasks")
+    Path("resume").touch()
+    wait(lambda: task("show", "DEV-3")["status"] == "done")
+    wait(lambda: any("reviewed" in m["text"] for m in run("mail", "list")))
+    assert [c["author"] for c in task("comments", "DEV-2")] == ["alice", "bob"]
+    assert task("show", "DEV-2")["status"] == "waiting"
+    for name, count in (("alice", 2), ("bob", 1)):
+        wait(lambda: all(i["status"] != "running" for i in run("iteration", "list", name)))
+        history = run("iteration", "list", name)
+        assert [i["status"] for i in history] == ["completed"] * count, history
+    task("access", "DEV-2", "remove", "bob")
+    run("module", "disable", "tasks")
+    task("list", ok=False)
+    run("module", "enable", "tasks")
+    assert len(task("list")) == 3
+    run("module", "unlink", "ttasks")
+except Exception:
+    print(run("module", "logs", "tasks"))
+    raise
+finally:
+    run("daemon", "stop")
+print("isolated task CLI, agent ACL, two goals and mention delivery passed")
+PY

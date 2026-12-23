@@ -6,7 +6,7 @@ sidebar:
   icon: boxes
 ---
 
-Package a regular executable and `module.json` together. Protocol 1
+Package a server executable, optional client programs and `module.json` together. Protocol 1
 declares name, version, binary, services, events, commands, tools and
 requested permissions. The host checks package paths, conflicts and
 reserved names. The operator approves exact requests before launch.
@@ -17,6 +17,19 @@ The host validates the handshake and binds the caller identity. Calls
 between providers go through the host. A module always acts as itself.
 The host checks current grants on calls and deliveries. Tools also require
 the running provider's declaration, an image capability and an agent grant.
+
+An opt-in `caller_context` wraps calls with a host-authenticated identity.
+Only a live tools call carries the agent instance and iteration. A new
+agent with a reused name receives a fresh instance. A provider with
+`core.agent.snapshot` can read scheduling state and live grants. Set
+`if_instance` on a single-recipient agent delivery to reject a stale mailbox.
+Providers may subscribe to `core.iteration.finished` and reconcile missed
+events against the latest snapshot. These grants are independent.
+
+Each manifest program lists the local tools that need it. New iterations
+get a private copy for granted tools. Conflicting unmanaged PATH entries
+prevent injection of that program. Use ttool and inspect the host warning.
+The installation digest includes program names and contents.
 
 Stopping a provider revokes its token and removes active bindings.
 Inspect enabled and running separately. Failed launches can retry twice.

@@ -56,6 +56,8 @@ Keep them together. The repository version is `0.916.0`.
 | `tariboy-mail` | Supplies the agent's local mail command |
 
 Build [tbox](docs/docs/binaries/tbox.mdx) separately with `make build-tbox`.
+Use [Tasks and Goal](docs/docs/modules/tasks.mdx) to delegate work through Mail.
+Build its optional server and ttasks client with `make build-module tasks`.
 Try [Echo](docs/docs/modules/index.mdx) with `make build-module echo`.
 Only install trusted modules. They execute with your OS permissions.
 
