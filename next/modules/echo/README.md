@@ -9,7 +9,7 @@ make build-module echo
 
 The package in `bin/modules/echo/` contains the executable and `module.json`.
 The build does not install or start anything. To build another example, put
-its Go main module and manifest under `examples/modules/<name>/` and pass that
+its Go main module and manifest under `modules/<name>/` and pass that
 name as the only argument to `make build-module`. Choose a module name
 that does not collide with an existing Make target.
 
@@ -18,7 +18,7 @@ that does not collide with an existing Make target.
 Run `bash scripts/echo-test.sh` from the directory containing go.work. This builds a
 temporary copy, installs it in an isolated runtime, approves the permissions
 and enables the module. It also builds a second process to call Echo through
-the host. See [the standalone host](../../../scripts/testdata/echo-host/main.go)
+the host. See [the standalone host](../../scripts/testdata/echo-host/main.go)
 for the Go API.
 
 The command `echo ping` and agent tool `echo.ping` both call
@@ -33,7 +33,7 @@ reset is acknowledged without scanning existing agents. If the recipient
 was deleted before replay, Echo acknowledges the event and moves on.
 Other mail failures leave the event pending for retry.
 
-Only install trusted programs. [Protocol permissions](../../../libs/moduleproto/README.md)
+Only install trusted programs. [Protocol permissions](../../libs/moduleproto/README.md)
 limit RPC access and do not sandbox the process.
 
 ## Count steps

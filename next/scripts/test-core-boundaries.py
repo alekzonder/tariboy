@@ -91,6 +91,16 @@ replace {PROJECT} => ../..
         self.write("libs/operationkit/lib.go", f'package operationkit\nimport _ "{PROJECT}/sdk"\n')
         self.check_guard("libs/operationkit: forbidden dependency " + PROJECT + "/sdk")
 
+    def test_provider_imports(self):
+        self.write("modules/sample/go.mod", f"""module {PROJECT}/modules/sample
+go 1.26.3
+require {PROJECT} v0.0.0
+replace {PROJECT} => ../..
+""")
+        self.write("modules/sample/module.json", '{"name":"sample"}')
+        self.write("modules/sample/main.go", 'package main\nimport _ "' + PROJECT + '/sdk"\nfunc main() {}\n')
+        self.check_guard("modules/sample: forbidden dependency " + PROJECT + "/sdk")
+
     def test_unlisted_module(self):
         self.write("core/hidden/go.mod", "module example.com/hidden\ngo 1.26.3\n")
         self.check_guard("unlisted module core/hidden")

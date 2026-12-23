@@ -23,7 +23,7 @@ reject "echo'; touch $tmp/injected; #"
 
 make BINDIR="$tmp/bin" build-module echo
 test -x "$tmp/bin/modules/echo/echo"
-cmp examples/modules/echo/module.json "$tmp/bin/modules/echo/module.json"
+cmp modules/echo/module.json "$tmp/bin/modules/echo/module.json"
 go build -o "$tmp/bin/" ./cmd/tariboy-shim ./cmd/tariboy-mail
 
 cd "$tmp"
@@ -38,8 +38,8 @@ go build -mod=mod -o host .
 mkdir scripts
 cp "$root/scripts/build-module.py" scripts/
 cp "$root/Makefile" .
-mkdir examples/modules/check
-printf '{"name":"check","binary":"check"}\n' >examples/modules/check/module.json
+mkdir modules/check
+printf '{"name":"check","binary":"check"}\n' >modules/check/module.json
 reject check
 make BINDIR=bin build-module relay
 go vet ./...

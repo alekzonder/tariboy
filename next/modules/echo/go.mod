@@ -1,4 +1,4 @@
-module github.com/alekzonder/tariboy/next/examples/modules/echo
+module github.com/alekzonder/tariboy/next/modules/echo
 
 go 1.26.3
 
@@ -17,8 +17,8 @@ require (
 	go.yaml.in/yaml/v4 v4.0.0-rc.2 // indirect
 )
 
-replace github.com/alekzonder/tariboy/next/libs/moduleproto => ../../../libs/moduleproto
+replace github.com/alekzonder/tariboy/next/libs/moduleproto => ../../libs/moduleproto
 
-replace github.com/alekzonder/tariboy/next/libs/rpckit => ../../../libs/rpckit
+replace github.com/alekzonder/tariboy/next/libs/rpckit => ../../libs/rpckit
 
-replace github.com/alekzonder/tariboy/next/libs/commandkit => ../../../libs/commandkit
+replace github.com/alekzonder/tariboy/next/libs/commandkit => ../../libs/commandkit
