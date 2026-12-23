@@ -62,7 +62,7 @@ if [ "$2" = show ]; then echo '{"version":7}'; fi
 		os.Unsetenv(key)
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "calls"))
-	if err != nil || string(data) != "tasks show DEV-1 --json\ntasks update DEV-1 --title $(no) --importance=-9 --version=7\n" {
+	if err != nil || string(data) != "tasks show DEV-1 --json\ntasks update DEV-1 --title $(no) --importance=-9 --expected-version=7\n" {
 		t.Fatalf("calls %s: %v", data, err)
 	}
 }

@@ -55,9 +55,10 @@ tariboy agent start bob
 ```
 
 Updates, assignments, moves and completion check the task version.
-Use `--version N` to protect edits based on an earlier view. Without this
-flag ttasks fetches the latest version first. Supply a version explicitly
-when using the corresponding RPC or discovered tariboy command.
+Use `--expected-version N` to protect edits based on an earlier view.
+Without this flag, `ttasks` fetches the latest version first. With
+`tariboy tasks`, pass `--expected-version N` explicitly. Direct RPC calls
+still use the `version` field.
 Use `--limit` (up to 100) and `--offset` on lists. Large rows can shorten a page to fit RPC. Advance
 the offset by the number returned until the page is empty. Filter tasks by
 `--queue`, `--assignee`, `--parent` and `--status`.
