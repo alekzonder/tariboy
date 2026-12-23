@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/alekzonder/tariboy/next/core"
@@ -52,6 +53,12 @@ func (m *workspace) current() sessionRow {
 
 func (m *workspace) replaceRows(rows []sessionRow) {
 	m.markCompletions(rows)
+	m.trackWork(rows)
+	for t := range m.uncertain {
+		if !slices.ContainsFunc(rows, func(row sessionRow) bool { return row.target == t }) {
+			delete(m.uncertain, t)
+		}
+	}
 	old := m.filtered()
 	m.sessions = rows
 	next := m.filtered()
@@ -144,6 +151,7 @@ func (m *workspace) open(t target) tea.Cmd {
 	m.input.SetValue(m.drafts[t])
 	m.pages = nil
 	m.epoch++
+	m.clock.history = time.Now()
 	m.notice, m.historyInfo, m.replayTurn = "", "", ""
 	if !reload {
 		m.events, m.history = nil, nil
@@ -295,6 +303,10 @@ func (m *workspace) send() tea.Cmd {
 		}
 		return nil
 	}
+	if m.uncertain[m.selected] {
+		m.notice = "Delivery unknown · F2 review history before retrying"
+		return nil
+	}
 	if key == "iteration start" {
 		p["prompt"] = value
 	} else {
@@ -308,35 +320,39 @@ func (m *workspace) send() tea.Cmd {
 	run := m.runner(key, formArgs(m.commands[key].Definition, nil, p), false)
 	return func() tea.Msg {
 		_, err := run()
-		return apply(func() tea.Cmd {
-			m.busy = false
-			m.sending = target{}
-			if err != nil {
-				m.notice = deliveryNotice(err)
-				if m.selected != sel {
-					m.notice = sel.id + " · " + m.notice
-				}
-			} else {
-				m.notice = ""
-				if sel.kind == "thread" {
-					prompt := []harnesskit.Event{{Kind: "user", Text: value}}
-					if m.selected == sel {
-						m.events.add(prompt)
-						m.renderFeed()
-					} else if c, ok := m.conversations[sel.id]; ok {
-						c.events.add(prompt)
-						m.conversations[sel.id] = c
-					}
-				}
-				if m.selected == sel && m.input.Value() == value {
-					m.input.Reset()
-				}
-				if m.drafts[sel] == value {
-					delete(m.drafts, sel)
-				}
+		return apply(func() tea.Cmd { m.finishSend(sel, value, err); return nil })
+	}
+}
+
+func (m *workspace) finishSend(sel target, value string, err error) {
+	m.busy = false
+	m.sending = target{}
+	if err != nil {
+		m.notice = deliveryNotice(err)
+		if strings.HasPrefix(m.notice, "Delivery unknown") {
+			m.uncertain[sel] = true
+		}
+		if m.selected != sel {
+			m.notice = sel.id + " · " + m.notice
+		}
+	} else {
+		m.notice = ""
+		if sel.kind == "thread" {
+			prompt := []harnesskit.Event{{Kind: "user", Text: value}}
+			if m.selected == sel {
+				m.events.add(prompt)
+				m.renderFeed()
+			} else if c, ok := m.conversations[sel.id]; ok {
+				c.events.add(prompt)
+				m.conversations[sel.id] = c
 			}
-			return nil
-		})
+		}
+		if m.selected == sel && m.input.Value() == value {
+			m.input.Reset()
+		}
+		if m.drafts[sel] == value {
+			delete(m.drafts, sel)
+		}
 	}
 }
 

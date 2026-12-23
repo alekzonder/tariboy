@@ -1,0 +1,80 @@
+package cli
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/alekzonder/tariboy/next/core"
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
+	"github.com/charmbracelet/x/ansi"
+)
+
+func TestTUIActivity(t *testing.T) {
+	m := navModel(t)
+	m.Init()
+	if !strings.Contains(ansi.Strip(m.View().Content), "Loading sessions") {
+		t.Error("no list loader")
+	}
+	var th core.Thread
+	th.ID, th.Status, th.RunID, th.RequestID = "one", "generating", "r", "t"
+	m.Update(listUpdate{epoch: m.listEpoch, data: []sessionRow{threadRow(th)}})
+	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	view := func() string { return ansi.Strip(m.View().Content) }
+	if !strings.Contains(view(), "Working (0s • esc to interrupt)") {
+		t.Error(view())
+	}
+	start := m.clock.work[m.selected]
+	start.at = time.Now().Add(-12 * time.Second)
+	m.clock.work[m.selected] = start
+	m.Update(activityTick(time.Now()))
+	if !strings.Contains(view(), "Working (12s") || !m.clock.pending {
+		t.Fatal(view())
+	}
+	th.Status = "permission"
+	th.Permissions = []harnesskit.Event{{PermissionID: "request", Command: "ls -l", Choices: []string{"allow", "deny"}}}
+	m.Update(listUpdate{epoch: m.listEpoch, data: []sessionRow{threadRow(th)}})
+	if !strings.Contains(view(), "ls -l") || strings.Contains(view(), "esc to interrupt") {
+		t.Fatal(view())
+	}
+}
+
+func TestTUIIdleTick(t *testing.T) {
+	m := navModel(t)
+	m.Init()
+	m.Update(listUpdate{epoch: m.listEpoch, data: []sessionRow{}})
+	_, cmd := m.Update(activityTick(time.Now()))
+	if m.clock.pending || cmd != nil {
+		t.Fatal("idle clock still running")
+	}
+}
+
+func TestTUIDeliveryWarning(t *testing.T) {
+	m := navModel(t)
+	var th core.Thread
+	th.ID, th.Status = "abc", "new"
+	m.sessions = []sessionRow{threadRow(th)}
+	th.ID = "other"
+	m.sessions = append(m.sessions, threadRow(th))
+	m.open(m.sessions[0].target)
+	m.input.SetValue("draft")
+	m.send()
+	m.open(m.sessions[1].target)
+	m.input.SetValue("later")
+	m.finishSend(m.sessions[0].target, "draft", errors.New("timeout"))
+	if m.input.Value() != "later" || m.activity(m.sessions[0]) != "Delivery unknown" {
+		t.Fatal(m.notice, m.activity(m.sessions[0]))
+	}
+	m.open(m.sessions[0].target)
+	if m.send() != nil || m.input.Value() != "draft" {
+		t.Fatal("retried uncertain send")
+	}
+	m.actions()
+	typeKeys(m, "/dismiss delivery")
+	pressKey(m, tea.KeyEnter)
+	if m.activity(m.sessions[0]) != "Idle" || m.input.Value() != "draft" || m.busy {
+		t.Fatal("dismissal changed draft or sent")
+	}
+}

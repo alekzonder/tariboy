@@ -159,6 +159,7 @@ func (m *workspace) menuKey(p *page, k tea.KeyPressMsg) tea.Cmd {
 func (m *workspace) loadPage(title string, load func() apply) tea.Cmd {
 	m.showText(title, "Loading…")
 	pending := m.top()
+	pending.loading = true
 	return func() tea.Msg {
 		show := load()
 		return apply(func() tea.Cmd {

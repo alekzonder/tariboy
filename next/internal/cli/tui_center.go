@@ -246,7 +246,11 @@ func (m *workspace) sidebar(w int) string {
 		if m.tab != 0 || m.filter != "" {
 			msg = "No matches · Esc clear"
 		}
-		lines = append(lines, muted.Render(short(msg, width)))
+		if !m.clock.lists.IsZero() {
+			lines = append(lines, ansi.Truncate(m.progress("Loading sessions", m.clock.lists, false), width, "…"))
+		} else {
+			lines = append(lines, muted.Render(short(msg, width)))
+		}
 	} else {
 		nav, hits, at := m.centerRows(rows, width, w == m.width || m.height < 21)
 		space := max(1, m.height-len(lines)-5)
@@ -281,7 +285,7 @@ func (m *workspace) sessionLabel(s sessionRow, i, width int, peer string, compac
 		icon = "!"
 		style = amber
 	case 2:
-		icon = "●"
+		icon = m.pulse()
 		style = violet
 	case 3:
 		if state == "Done" {

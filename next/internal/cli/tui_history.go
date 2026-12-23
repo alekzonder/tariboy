@@ -184,6 +184,9 @@ func (m *workspace) appendLive(events []harnesskit.Event) {
 }
 
 func (m *workspace) emptyFeed() string {
+	if m.historyInfo == loadingHistory {
+		return ""
+	}
 	if m.historyInfo != "" {
 		return m.historyInfo
 	}

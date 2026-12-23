@@ -44,7 +44,7 @@ func (m *workspace) actions() tea.Cmd {
 	if s.id == "" {
 		return m.sections()
 	}
-	if t, ok := s.settings.(core.Thread); ok && len(t.Permissions) == 1 {
+	if t, ok := s.settings.(core.Thread); ok && len(t.Permissions) == 1 && !m.uncertain[s.target] {
 		return m.review(t, t.Permissions[0])
 	}
 	return m.actionMenu(s)
@@ -88,6 +88,12 @@ func (m *workspace) actionMenu(s sessionRow) tea.Cmd {
 	default:
 		m.notice = "Waiting for session status"
 		return nil
+	}
+	if m.uncertain[s.target] {
+		items = append(items, choice{"Dismiss delivery warning", "Keep draft · does not resend", func() tea.Cmd {
+			delete(m.uncertain, s.target)
+			return m.back()
+		}})
 	}
 	items = append(items, choice{"Edit settings", "F6", m.settings})
 	if remove != "" {
