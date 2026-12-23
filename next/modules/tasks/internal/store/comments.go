@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/alekzonder/tariboy/next/modules/tasks/internal/taskerr"
 	"github.com/doug-martin/goqu/v9"
 	"github.com/google/uuid"
 )
@@ -98,7 +99,7 @@ func (q *transaction) comments(in Input) ([]Comment, error) {
 
 func (q *transaction) comment(task Task, in Input, mentions []Actor) (Comment, error) {
 	if strings.TrimSpace(in.Text) == "" {
-		return Comment{}, errors.New("empty comment")
+		return Comment{}, taskerr.Invalid("empty comment", "Supply a nonempty comment.")
 	}
 	c := Comment{Key: task.Key, Author: q.actor.author(), Text: in.Text, Created: timestamp()}
 	r, err := q.Insert("comments").Prepared(true).Rows(goqu.Record{"key": task.Key, "author": c.Author, "text": c.Text, "created": c.Created}).Executor().ExecContext(q.ctx)

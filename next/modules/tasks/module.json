@@ -64,7 +64,7 @@
             "key": "limit",
             "name": "limit",
             "type": "int",
-            "help": "Page size"
+            "help": "Page size (default 50, maximum 100)"
           },
           {
             "key": "offset",
@@ -87,7 +87,7 @@
             "key": "queue",
             "name": "queue",
             "type": "string",
-            "help": "Queue prefix",
+            "help": "Queue prefix, e.g. DEV (1–32 characters, A–Z first, then A–Z or 0–9)",
             "positional": true,
             "required": true
           }
@@ -106,7 +106,7 @@
             "key": "queue",
             "name": "queue",
             "type": "string",
-            "help": "Queue prefix",
+            "help": "Queue prefix, e.g. DEV (1–32 characters, A–Z first, then A–Z or 0–9)",
             "positional": true,
             "required": true
           },
@@ -139,13 +139,23 @@
       "command": {
         "path": "tasks.create",
         "summary": "Create a task or subtask",
+        "description": "Use an existing queue prefix such as DEV. The queue assigns the next task key automatically.",
         "model": "request",
+        "examples": [
+          "tariboy tasks create DEV 'Check timeouts' --assignee alice",
+          "tariboy tasks create DEV 'Reproduce the delay' --parent DEV-2"
+        ],
+        "related": [
+          "tasks.queues",
+          "tasks.queue-create",
+          "tasks.assign"
+        ],
         "fields": [
           {
             "key": "queue",
             "name": "queue",
             "type": "string",
-            "help": "Queue prefix",
+            "help": "Queue prefix, e.g. DEV (1–32 characters, A–Z first, then A–Z or 0–9)",
             "positional": true,
             "required": true
           },
@@ -167,7 +177,7 @@
             "key": "parent",
             "name": "parent",
             "type": "string",
-            "help": "Parent key"
+            "help": "Parent task key in the same queue, e.g. DEV-2"
           },
           {
             "key": "assignee",
@@ -237,13 +247,13 @@
             "key": "queue",
             "name": "queue",
             "type": "string",
-            "help": "Queue prefix"
+            "help": "Queue prefix, e.g. DEV (1–32 characters, A–Z first, then A–Z or 0–9)"
           },
           {
             "key": "parent",
             "name": "parent",
             "type": "string",
-            "help": "Parent key"
+            "help": "Parent task key in the same queue, e.g. DEV-2"
           },
           {
             "key": "assignee",
@@ -261,7 +271,7 @@
             "key": "limit",
             "name": "limit",
             "type": "int",
-            "help": "Page size"
+            "help": "Page size (default 50, maximum 100)"
           },
           {
             "key": "offset",
@@ -541,7 +551,7 @@
             "key": "limit",
             "name": "limit",
             "type": "int",
-            "help": "Page size"
+            "help": "Page size (default 50, maximum 100)"
           },
           {
             "key": "offset",

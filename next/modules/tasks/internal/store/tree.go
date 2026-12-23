@@ -1,9 +1,9 @@
 package store
 
 import (
-	"errors"
 	"fmt"
 
+	"github.com/alekzonder/tariboy/next/modules/tasks/internal/taskerr"
 	"github.com/doug-martin/goqu/v9"
 	"github.com/google/uuid"
 )
@@ -36,10 +36,10 @@ func (q *transaction) checkParent(task Task, parent string) error {
 		return ErrForbidden
 	}
 	if next.Queue != task.Queue {
-		return errors.New("parent in different queue")
+		return taskerr.Invalid("parent in different queue", "Choose a parent in the same queue.")
 	}
 	if terminal(next.Category) && !terminal(task.Category) {
-		return errors.New("parent is closed")
+		return taskerr.Invalid("parent is closed", "Choose an open parent or reopen it first.")
 	}
 	ancestors := q.Select(goqu.V(parent)).Union(q.From("tasks").Select("tasks.parent").
 		Join(goqu.T("ancestors"), goqu.On(goqu.I("ancestors.key").Eq(goqu.I("tasks.key")))))
@@ -50,7 +50,7 @@ func (q *transaction) checkParent(task Task, parent string) error {
 		return err
 	}
 	if cycle {
-		return errors.New("parent cycle")
+		return taskerr.Invalid("parent cycle", "Choose a parent outside this subtree.")
 	}
 	return nil
 }
@@ -72,7 +72,7 @@ func (q *transaction) transition(task Task, status string) error {
 		return err
 	}
 	if !ok {
-		return errors.New("unknown status")
+		return taskerr.Invalid("unknown status", "See ttasks update --help for available statuses.")
 	}
 	if terminal(task.Category) {
 		if !q.actor.Operator || status != "open" {
@@ -84,7 +84,7 @@ func (q *transaction) transition(task Task, status string) error {
 				return err
 			}
 			if terminal(parent.Category) {
-				return errors.New("open the parent first")
+				return taskerr.Invalid("open the parent first", "Reopen the parent before reopening this task.")
 			}
 		}
 	}
@@ -93,10 +93,10 @@ func (q *transaction) transition(task Task, status string) error {
 		return err
 	}
 	if open && terminal(category) {
-		return errors.New("unfinished subtasks")
+		return taskerr.Invalid("unfinished subtasks", "Finish or cancel all subtasks first.")
 	}
 	if !open && status == "waiting_subtasks" {
-		return errors.New("no unfinished subtasks")
+		return taskerr.Invalid("no unfinished subtasks", "Use waiting_subtasks only when a subtask is still open.")
 	}
 	return nil
 }

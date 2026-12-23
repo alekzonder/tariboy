@@ -14,19 +14,25 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/alekzonder/tariboy/next/libs/commandkit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
+	"github.com/alekzonder/tariboy/next/modules/tasks/internal/taskerr"
 )
 
 var markers = []string{"TARIBOY_AGENT", "TARIBOY_ITERATION", "TARIBOY_SKILLS_DIR", "TARIBOY_TOOLS_SOCKET", "TARIBOY_TOOLS_TOKEN"}
 
-func operator(ctx context.Context, args []string, out io.Writer) error {
-	cmd := exec.CommandContext(ctx, "tariboy", append([]string{"tasks"}, args...)...)
-	cmd.Stdout, cmd.Stderr = out, os.Stderr
-	return cmd.Run()
+func operator(ctx context.Context, args ...string) *exec.Cmd {
+	return exec.CommandContext(ctx, "tariboy", append([]string{"tasks"}, args...)...)
 }
 
 func tool(ctx context.Context, client *rpckit.HTTPClient, name string, params map[string]any, result any) error {
-	return client.Call(ctx, "core.tool.call", map[string]any{"name": "tasks." + name, "params": params}, result)
+	err := client.Call(ctx, "core.tool.call", map[string]any{"name": "tasks." + name, "params": params}, result)
+	if e, ok := errors.AsType[*rpckit.Error](err); ok {
+		if d := taskerr.Decode(e.Data); d != nil {
+			return d
+		}
+	}
+	return err
 }
 
 func version(ctx context.Context, client *rpckit.HTTPClient, key string) (int64, error) {
@@ -34,11 +40,11 @@ func version(ctx context.Context, client *rpckit.HTTPClient, key string) (int64,
 		Version int64 `json:"version"`
 	}
 	if client == nil {
-		var buf strings.Builder
-		if err := operator(ctx, []string{"show", key, "--json"}, &buf); err != nil {
+		buf, err := operator(ctx, "show", key, "--json").Output()
+		if err != nil {
 			return 0, err
 		}
-		if err := json.Unmarshal([]byte(buf.String()), &item); err != nil {
+		if err := json.Unmarshal(buf, &item); err != nil {
 			return 0, err
 		}
 	} else if err := tool(ctx, client, "show", map[string]any{"key": key}, &item); err != nil {
@@ -50,16 +56,21 @@ func version(ctx context.Context, client *rpckit.HTTPClient, key string) (int64,
 	return item.Version, nil
 }
 
-func Run(ctx context.Context, args []string, out io.Writer) error {
-	var client *rpckit.HTTPClient
-	if slices.ContainsFunc(markers, func(k string) bool { _, set := os.LookupEnv(k); return set }) {
-		socket, token := os.Getenv("TARIBOY_TOOLS_SOCKET"), os.Getenv("TARIBOY_TOOLS_TOKEN")
-		if !filepath.IsAbs(socket) || token == "" {
-			return errors.New("incomplete iteration environment")
+func synopsis(name string, fields []commandkit.Field) string {
+	for _, field := range fields {
+		if !field.Positional {
+			continue
 		}
-		client = &rpckit.HTTPClient{URL: "http://local/", Client: rpckit.UnixClient(socket), Header: http.Header{"Authorization": {"Bearer " + token}}}
-		defer client.Client.CloseIdleConnections()
+		arg := "<" + field.Name + ">"
+		if !field.Required {
+			arg = "[" + arg + "]"
+		}
+		name += " " + arg
 	}
+	return name
+}
+
+func Run(ctx context.Context, args []string, out io.Writer) error {
 	var positional []string
 	var help, compact bool
 	for i, a := range args {
@@ -77,52 +88,86 @@ func Run(ctx context.Context, args []string, out io.Writer) error {
 			break
 		}
 	}
+	if len(positional) > 0 && positional[0] == "help" {
+		positional, help = positional[1:], true
+	}
 	m := Manifest()
 	if len(positional) == 0 {
 		fmt.Fprintln(out, "Usage: ttasks COMMAND [arguments] [--json]")
 		for _, b := range m.Commands {
-			fmt.Fprintf(out, "  %-15s %s\n", b.Name, b.Command.Summary)
+			fmt.Fprintf(out, "  %-36s %s\n", synopsis(b.Name, b.Command.Fields), b.Command.Summary)
 		}
+		fmt.Fprintln(out, "\nUse ttasks help COMMAND for arguments and examples.")
+		fmt.Fprintln(out, "Example: ttasks create DEV 'Check timeouts' --assignee alice")
 		return nil
 	}
 	name := positional[0]
+	suggestion := ""
 	for _, b := range m.Commands {
 		if b.Name != name {
+			if commandkit.CloseName(name, b.Name) {
+				suggestion = " Did you mean ttasks " + b.Name + "?"
+			}
 			continue
 		}
 		if help {
-			fmt.Fprint(out, strings.ReplaceAll(b.Command.HelpFor("ttasks"), "ttasks tasks ", "ttasks "))
+			text := strings.ReplaceAll(b.Command.HelpFor("tariboy"), "tariboy tasks ", "ttasks ")
+			for line := range strings.SplitAfterSeq(text, "\n") {
+				// commandkit includes operator-only flags that ttasks does not parse.
+				if !strings.Contains(line, "--verbose") && !strings.Contains(line, "--debug") {
+					fmt.Fprint(out, line)
+				}
+			}
 			return nil
 		}
 		params, err := b.Command.Parse(positional[1:])
 		if err != nil {
+			return taskerr.Invalid(err.Error(), "Run ttasks "+name+" --help for usage.")
+		}
+		queue, _ := params["queue"].(string)
+		if err := taskerr.CheckQueue(name, queue); err != nil {
 			return err
 		}
-		if slices.Contains([]string{"update", "assign", "move", "done"}, name) && params["version"] == nil {
-			v, err := version(ctx, client, params["key"].(string))
-			if err != nil {
-				return err
-			}
-			params["version"] = v
-			flag := "--" + expectedVersionFlag + "=" + strconv.FormatInt(v, 10)
-			if i := slices.Index(args, "--"); i >= 0 {
-				args = slices.Insert(args, i, flag)
-			} else {
-				args = append(args, flag)
-			}
-		}
-		if client == nil {
-			return operator(ctx, args, out)
-		}
-		var result json.RawMessage
-		if err := tool(ctx, client, name, params, &result); err != nil {
-			return err
-		}
-		enc := json.NewEncoder(out)
-		if !compact {
-			enc.SetIndent("", "  ")
-		}
-		return enc.Encode(result)
+		return execute(ctx, args, out, name, params, compact)
 	}
-	return errors.New("unknown command, see ttasks --help")
+	return taskerr.Invalid("Unknown command."+suggestion, "Run ttasks --help to list commands.")
+}
+
+func execute(ctx context.Context, args []string, out io.Writer, name string, params map[string]any, compact bool) error {
+	var client *rpckit.HTTPClient
+	if slices.ContainsFunc(markers, func(k string) bool { _, set := os.LookupEnv(k); return set }) {
+		socket, token := os.Getenv("TARIBOY_TOOLS_SOCKET"), os.Getenv("TARIBOY_TOOLS_TOKEN")
+		if !filepath.IsAbs(socket) || token == "" {
+			return errors.New("incomplete iteration environment")
+		}
+		client = &rpckit.HTTPClient{URL: "http://local/", Client: rpckit.UnixClient(socket), Header: http.Header{"Authorization": {"Bearer " + token}}}
+		defer client.Client.CloseIdleConnections()
+	}
+	if slices.Contains([]string{"update", "assign", "move", "done"}, name) && params["version"] == nil {
+		v, err := version(ctx, client, params["key"].(string))
+		if err != nil {
+			return err
+		}
+		params["version"] = v
+		flag := "--" + expectedVersionFlag + "=" + strconv.FormatInt(v, 10)
+		if i := slices.Index(args, "--"); i >= 0 {
+			args = slices.Insert(args, i, flag)
+		} else {
+			args = append(args, flag)
+		}
+	}
+	if client == nil {
+		cmd := operator(ctx, args...)
+		cmd.Stdout, cmd.Stderr = out, os.Stderr
+		return cmd.Run()
+	}
+	var result json.RawMessage
+	if err := tool(ctx, client, name, params, &result); err != nil {
+		return err
+	}
+	enc := json.NewEncoder(out)
+	if !compact {
+		enc.SetIndent("", "  ")
+	}
+	return enc.Encode(result)
 }

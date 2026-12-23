@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alekzonder/tariboy/next/modules/tasks/internal/taskerr"
 	"github.com/doug-martin/goqu/v9"
 )
 
@@ -48,8 +49,11 @@ func (s *Store) Do(ctx context.Context, actor Actor, action string, in Input) (a
 	if !actor.Operator && (actor.Instance == "" || actor.Name == "") {
 		return nil, ErrForbidden
 	}
+	if err := taskerr.CheckQueue(action, in.Queue); err != nil {
+		return nil, err
+	}
 	if in.Offset < 0 || in.Limit < 0 || in.Limit > 100 {
-		return nil, errors.New("invalid page, limit must be at most 100")
+		return nil, taskerr.Invalid("invalid page, limit must be at most 100", "Use --limit 0–100 and a nonnegative --offset.")
 	}
 	// Host calls must not hold the database connection.
 	var agent Actor
@@ -255,7 +259,7 @@ func fields(in Input) (goqu.Record, error) {
 	values := goqu.Record{}
 	if in.Title != "" {
 		if strings.TrimSpace(in.Title) == "" {
-			return nil, errors.New("empty title")
+			return nil, taskerr.Invalid("empty title", "Supply a nonempty task title.")
 		}
 		values["title"] = in.Title
 	}
@@ -278,7 +282,7 @@ func fields(in Input) (goqu.Record, error) {
 
 func (q *transaction) create(in Input, agent Actor) (Task, error) {
 	if in.Title == "" {
-		return Task{}, errors.New("empty title")
+		return Task{}, taskerr.Invalid("empty title", "Supply a nonempty task title.")
 	}
 	if in.Status != "" {
 		return Task{}, errors.New("initial status is set by the queue")
@@ -310,7 +314,7 @@ func (q *transaction) create(in Input, agent Actor) (Task, error) {
 		return Task{}, err
 	}
 	if !ok {
-		return Task{}, ErrNotFound
+		return Task{}, ErrQueueNotFound
 	}
 	key := fmt.Sprintf("%s-%d", in.Queue, number)
 	values["key"], values["queue"] = key, in.Queue

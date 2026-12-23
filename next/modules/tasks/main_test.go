@@ -31,6 +31,13 @@ func TestServeRequiresPrivateDataDir(t *testing.T) {
 	}
 }
 
+func TestPrivateError(t *testing.T) {
+	e := publicError("create", errors.New("private database path"))
+	if strings.Contains(e.Message+string(e.Data), "private") || !strings.Contains(string(e.Data), "tasks.internal_error") {
+		t.Fatal(e, string(e.Data))
+	}
+}
+
 func TestTasksProvider(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
@@ -117,6 +124,24 @@ func TestTasksProvider(t *testing.T) {
 	}
 	if err := call(op, "queue-create", `{"queue":"DEV"}`, nil); err != nil {
 		t.Fatal(err)
+	}
+	for _, tc := range []struct{ action, params, code, hint string }{
+		{"create", `{"queue":"DEV-2","title":"private","assignee":"missing"}`, "tasks.invalid_input", "--parent DEV-2"},
+		{"create", `{"queue":"OPS","title":"private"}`, "tasks.not_found", "queues"},
+		{"create", `{"queue":"DEV","title":"private","parent":"DEV-3"}`, "tasks.not_found", "show"},
+		{"create", `{"queue":"DEV","title":"private","assignee":"missing"}`, "tasks.unknown_agent", "agent list"},
+		{"queue-create", `{"queue":"DEV"}`, "tasks.conflict", "queues"},
+		{"show", `{"key":"DEV-1"}`, "tasks.not_found", "list"},
+	} {
+		err := call(op, tc.action, tc.params, nil)
+		e, ok := errors.AsType[*rpckit.Error](err)
+		var data struct {
+			Error struct{ Code, Message, Hint string }
+		}
+		if !ok || json.Unmarshal(e.Data, &data) != nil || data.Error.Code != tc.code ||
+			!strings.Contains(data.Error.Hint, tc.hint) || data.Error.Message == "" || strings.Contains(string(e.Data), "private") {
+			t.Errorf("%s %s: %v, diagnostic %+v", tc.action, tc.params, err, data)
+		}
 	}
 	var task store.Task
 	if err := call(op, "create", `{"queue":"DEV","title":"private","assignee":"bob"}`, &task); err != nil || task.Key != "DEV-1" {

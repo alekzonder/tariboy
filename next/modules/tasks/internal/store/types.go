@@ -4,13 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 )
 
 var (
-	ErrUnknownAgent = errors.New("unknown agent")
-	ErrNotFound     = errors.New("not_found")
-	ErrForbidden    = errors.New("forbidden")
-	ErrConflict     = errors.New("conflict")
+	ErrUnknownAgent  = errors.New("unknown agent")
+	ErrNotFound      = errors.New("not_found")
+	ErrQueueNotFound = fmt.Errorf("queue: %w", ErrNotFound)
+	ErrForbidden     = errors.New("forbidden")
+	ErrConflict      = errors.New("conflict")
 )
 
 type Store struct {
