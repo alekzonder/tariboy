@@ -26,14 +26,23 @@ func (r *Runtime) socket(id, suffix string) string {
 }
 func (r *Runtime) toolPath(id string) string { return r.socket(id, "tools") }
 
+func mailResult[T any](value T, err error) (T, error) {
+	for _, limit := range []error{mailkit.ErrQueueFull, mailkit.ErrMessageTooLarge, mailkit.ErrTooLarge} {
+		if errors.Is(err, limit) {
+			return value, &rpckit.Error{Code: -32602, Message: limit.Error()}
+		}
+	}
+	return value, err
+}
+
 func (m *Mail) register(reg *rpckit.Registry, as string) error {
 	if m.agentName != "" {
 		if err := errors.Join(
 			rpckit.Register(reg, "core.mail.current", func(ctx context.Context, p mailkit.CurrentParams) ([]mailkit.Letter, error) {
-				return m.current(ctx, as, p.After)
+				return mailResult(m.current(ctx, as, p.After))
 			}),
 			rpckit.Register(reg, "core.mail.ack", func(ctx context.Context, p mailkit.ReadParams) (mailkit.Letter, error) {
-				return m.markRead(ctx, as, p.ID)
+				return mailResult(m.markRead(ctx, as, p.ID))
 			}),
 		); err != nil {
 			return err
@@ -45,11 +54,17 @@ func (m *Mail) register(reg *rpckit.Registry, as string) error {
 			if errors.Is(err, mail.ErrUnknown) {
 				return nil, &rpckit.Error{Code: moduleproto.MailboxUnavailable, Message: "unknown mailbox"}
 			}
-			return letters, err
+			return mailResult(letters, err)
 		}),
-		rpckit.Register(reg, "core.mail.reply", func(ctx context.Context, p mailkit.ReplyParams) (mailkit.Letter, error) { return m.Reply(ctx, as, p) }),
-		rpckit.Register(reg, "core.mail.read", func(ctx context.Context, p mailkit.ReadParams) (mailkit.Letter, error) { return m.Read(ctx, as, p.ID) }),
-		rpckit.Register(reg, "core.mail.list", func(ctx context.Context, p mailkit.ListParams) ([]mailkit.Letter, error) { return m.List(ctx, as, p) }),
+		rpckit.Register(reg, "core.mail.reply", func(ctx context.Context, p mailkit.ReplyParams) (mailkit.Letter, error) {
+			return mailResult(m.Reply(ctx, as, p))
+		}),
+		rpckit.Register(reg, "core.mail.read", func(ctx context.Context, p mailkit.ReadParams) (mailkit.Letter, error) {
+			return mailResult(m.Read(ctx, as, p.ID))
+		}),
+		rpckit.Register(reg, "core.mail.list", func(ctx context.Context, p mailkit.ListParams) ([]mailkit.Letter, error) {
+			return mailResult(m.List(ctx, as, p))
+		}),
 	)
 }
 

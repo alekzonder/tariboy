@@ -67,7 +67,7 @@ func Run(parent context.Context, c config.Config) (result error) {
 	}
 	// Install the handler after core.Open acquires exclusive ownership and before Start.
 	logger := slog.New(slog.DiscardHandler)
-	opts := core.Options{OperationPolicy: policy, BaseDir: c.BaseDir, RuntimeDir: c.RuntimeDir, ShimBin: shim, MailBin: mail, Logger: logger}
+	opts := core.Options{MailPolicy: c.Mail.Policy, OperationPolicy: policy, BaseDir: c.BaseDir, RuntimeDir: c.RuntimeDir, ShimBin: shim, MailBin: mail, Logger: logger}
 	opts.ThreadIdleTimeout = c.ThreadIdleTimeout
 	var proxy *aiproxy.Proxy
 	opts.RemoveAgent = func(ctx context.Context, name string, removeFiles func() error) error {

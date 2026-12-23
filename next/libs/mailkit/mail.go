@@ -80,11 +80,11 @@ func (s *Store) Send(ctx context.Context, tx *sql.Tx, from string, p SendParams)
 		// Reserve space for status changes and generated deadline notices.
 		used := 1 + 1024
 		for _, to := range p.To {
-			l, err := insert(ctx, tx, Letter{IterationID: s.iterationID, From: from, To: to, Subject: p.Subject, Text: p.Text, Deadline: p.Deadline, Status: status, Kind: "message"}, p.Key)
+			l, err := s.insert(ctx, tx, Letter{IterationID: s.iterationID, From: from, To: to, Subject: p.Subject, Text: p.Text, Deadline: p.Deadline, Status: status, Kind: "message"}, p.Key)
 			if err != nil {
 				return nil, err
 			}
-			used, err = addSize(used, l)
+			used, err = s.addSize(used, l)
 			if err != nil {
 				return nil, err
 			}
@@ -107,11 +107,11 @@ func (s *Store) Reply(ctx context.Context, tx *sql.Tx, as string, p ReplyParams)
 		if err != nil {
 			return Letter{}, err
 		}
-		reply, err := insert(ctx, tx, Letter{IterationID: s.iterationID, From: as, To: parent.From, Thread: parent.Thread, InReplyTo: p.ID, Subject: parent.Subject, Text: p.Text, Kind: "reply", Status: "notice"}, "")
+		reply, err := s.insert(ctx, tx, Letter{IterationID: s.iterationID, From: as, To: parent.From, Thread: parent.Thread, InReplyTo: p.ID, Subject: parent.Subject, Text: p.Text, Kind: "reply", Status: "notice"}, "")
 		if err != nil {
 			return Letter{}, err
 		}
-		if _, err = addSize(1, reply); err != nil {
+		if _, err = s.addSize(1, reply); err != nil {
 			return Letter{}, err
 		}
 		return reply, nil

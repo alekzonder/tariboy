@@ -225,3 +225,26 @@ func TestThreadIdleTimeout(t *testing.T) {
 		t.Fatal("negative timeout accepted")
 	}
 }
+
+func TestMailPolicy(t *testing.T) {
+	file := filepath.Join(isolated(t), "config.yaml")
+	load := func(settings string) (Config, error) {
+		if err := os.WriteFile(file, []byte("mail: {"+settings+"}"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return Load([]string{"--config", file})
+	}
+	c, err := load("max_queue_size: 4, max_message_size: 8KiB, batch_size: 2, max_batch_size: 16KiB, max_result_size: 900KiB, retry_delay: 2m, error_max_attempts: 9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := c.Mail.Policy
+	if p.MaxQueueSize != 4 || p.MaxMessageSize != 8192 || p.MaxBatchSize != 16384 || p.BatchSize != 2 || p.MaxResultSize != 900<<10 || p.RetryDelay != 2*time.Minute || p.MaxAttempts != 5 || p.ErrorMaxAttempts != 9 {
+		t.Fatal(p)
+	}
+	for _, s := range []string{"max_queue_size: 0", "max_message_size: 80KiB", "max_result_size: 1MiB", "retry_delay: -1s", "error_retry_delay: 31m", "page_size: 0", "error_max_attempts: 0"} {
+		if _, err := load(s); err == nil {
+			t.Error(s)
+		}
+	}
+}

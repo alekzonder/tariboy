@@ -179,6 +179,10 @@ func fallback(method string, err error) diagnostickit.Diagnostic {
 		message = method + ": not found"
 	case errors.Is(err, mailkit.ErrClosed):
 		message = mailkit.ErrClosed.Error()
+	case errors.Is(err, mailkit.ErrQueueFull):
+		message = mailkit.ErrQueueFull.Error()
+	case errors.Is(err, mailkit.ErrMessageTooLarge):
+		message = mailkit.ErrMessageTooLarge.Error()
 	case errors.Is(err, mailkit.ErrTooLarge):
 		message = mailkit.ErrTooLarge.Error()
 	case errors.Is(err, context.Canceled):

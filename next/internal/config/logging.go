@@ -57,11 +57,11 @@ func byteSize(value, field string) (int64, error) {
 		return 0, nil
 	}
 	raw := strings.ToUpper(value)
-	digits := strings.TrimRight(raw, "BKMG")
-	factor := map[string]int64{"": 1, "B": 1, "KB": 1000, "MB": 1_000_000, "GB": 1_000_000_000}[raw[len(digits):]]
+	digits := strings.TrimRight(raw, "BKMIG")
+	factor := map[string]int64{"": 1, "B": 1, "KB": 1000, "MB": 1_000_000, "GB": 1_000_000_000, "KIB": 1 << 10, "MIB": 1 << 20, "GIB": 1 << 30}[raw[len(digits):]]
 	size, err := strconv.ParseInt(digits, 10, 64)
 	if err != nil || factor == 0 || size <= 0 || size > math.MaxInt64/factor {
-		return 0, errors.New("invalid " + field + ", expected bytes, KB, MB or GB")
+		return 0, errors.New("invalid " + field + ", expected bytes, KB, MB, GB, KiB, MiB or GiB")
 	}
 	return size * factor, nil
 }

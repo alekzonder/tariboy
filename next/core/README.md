@@ -73,9 +73,10 @@ refresh from the services before acknowledging the new boundary.
 
 Prepare and Finished hooks run while the lifecycle lock is held. Do not
 call lifecycle mutations from these callbacks. With the mail grant, launches
-assign up to ten letters for `tmail current`. Reading leaves them unhandled.
+assign a batch of letters for `tmail current`. Reading leaves them unhandled.
 The agent must reply to requests and acknowledge notices. Automatic
-delivery stops after five attempts per letter. See the [mail reference](../docs/docs/reference/mail.md).
+delivery stops at either the unanswered or error limit. Set MailPolicy
+from mailkit.DefaultPolicy() to override individual limits. See the [mail reference](../docs/docs/reference/mail.md).
 
 Creation defaults to all image capabilities. Assign and changes to the
 image reference replace grants. A change of digest clears the native

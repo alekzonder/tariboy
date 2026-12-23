@@ -3,21 +3,26 @@ package mailkit
 import (
 	"context"
 	"database/sql"
+	"math/bits"
 	"time"
 )
 
-const maxAttempts = 5
-
-// Claim counts launches, including those where the agent never calls tmail.
+// Claim takes a FIFO prefix. A legacy letter larger than the batch travels alone.
 func (s *Store) Claim(ctx context.Context, tx *sql.Tx, as, run string, now time.Time) ([]int64, error) {
 	return within(ctx, s.db, tx, func(tx *sql.Tx) ([]int64, error) {
-		rows, err := tx.QueryContext(ctx, `INSERT INTO mail_delivery(letter,run,attempts)
- SELECT id,?,1 FROM mail_letters LEFT JOIN mail_delivery ON letter=id
+		// Keep attempts as total launches, including unfinished runs from older databases.
+		p := s.policy
+		rows, err := tx.QueryContext(ctx, `WITH eligible AS (
+ SELECT id,length(CAST(subject AS BLOB))+length(CAST(body AS BLOB)) AS bytes
+ FROM mail_letters LEFT JOIN mail_delivery ON letter=id
  WHERE recipient=? AND (status='pending' OR (status='notice' AND is_read=0))
- AND (deadline IS NULL OR deadline>?) AND (letter IS NULL OR (attempts<? AND retry<=?))
- ORDER BY id LIMIT 10
+ AND (deadline IS NULL OR deadline>?) AND (letter IS NULL OR (attempts-failures<? AND failures<? AND retry<=?))
+ ORDER BY id LIMIT ?)
+ INSERT INTO mail_delivery(letter,run,attempts)
+ SELECT id,?,1 FROM (SELECT id,bytes,sum(bytes) OVER (ORDER BY id) AS total FROM eligible)
+ WHERE total<=? OR total=bytes ORDER BY id
  ON CONFLICT(letter) DO UPDATE SET attempts=attempts+1,run=excluded.run,retry=NULL
- RETURNING letter`, run, as, now.UnixNano(), maxAttempts, now.UnixNano())
+ RETURNING letter`, as, now.UnixNano(), p.MaxAttempts, p.ErrorMaxAttempts, now.UnixNano(), p.BatchSize, run, p.MaxBatchSize)
 		if err != nil {
 			return nil, err
 		}
@@ -37,10 +42,15 @@ func (s *Store) Claim(ctx context.Context, tx *sql.Tx, as, run string, now time.
 // FinishDelivery schedules unanswered letters from completion, even across restarts.
 func (s *Store) FinishDelivery(ctx context.Context, tx *sql.Tx, run string, end time.Time, failed bool) error {
 	_, err := within(ctx, s.db, tx, func(tx *sql.Tx) (sql.Result, error) {
-		return tx.ExecContext(ctx, `UPDATE mail_delivery SET
- retry=? + CASE WHEN ? THEN min(?, ? << failures) ELSE ? END,
- failures=CASE WHEN ? THEN failures+1 ELSE 0 END WHERE run=?`,
-			end.UnixNano(), failed, 10*time.Minute, 30*time.Second, time.Second, failed, run)
+		p := s.policy
+		if !failed {
+			return tx.ExecContext(ctx, "UPDATE mail_delivery SET retry=? WHERE run=? AND retry IS NULL", end.Add(p.RetryDelay).UnixNano(), run)
+		}
+		// Cap before shifting so large failure counts cannot wrap the delay.
+		shifts := bits.Len64(uint64(p.ErrorRetryMaxDelay / p.ErrorRetryDelay))
+		return tx.ExecContext(ctx, `UPDATE mail_delivery SET failures=failures+1,
+ retry=? + CASE WHEN failures>=? THEN ? ELSE ? << failures END
+ WHERE run=? AND retry IS NULL`, end.UnixNano(), shifts, p.ErrorRetryMaxDelay, p.ErrorRetryDelay, run)
 	})
 	return err
 }
@@ -48,19 +58,19 @@ func (s *Store) FinishDelivery(ctx context.Context, tx *sql.Tx, run string, end 
 func (s *Store) Current(ctx context.Context, tx *sql.Tx, as string, after int64) ([]Letter, error) {
 	return within(ctx, s.db, tx, func(tx *sql.Tx) ([]Letter, error) {
 		rows, err := tx.QueryContext(ctx, "SELECT "+columns+` FROM mail_letters
- WHERE recipient=? AND id>? AND id IN (SELECT letter FROM mail_delivery WHERE run=?) ORDER BY id`, as, after, s.iterationID)
-		return collect(rows, err, true)
+ WHERE recipient=? AND id>? AND id IN (SELECT letter FROM mail_delivery WHERE run=?) ORDER BY id LIMIT ?`, as, after, s.iterationID, s.policy.PageSize)
+		return s.collect(rows, err, true)
 	})
 }
 
 func (s *Store) Peek(ctx context.Context, tx *sql.Tx, as string, id int64) (Letter, error) {
 	return within(ctx, s.db, tx, func(tx *sql.Tx) (Letter, error) {
-		return scan(tx.QueryRowContext(ctx, "SELECT "+columns+" FROM mail_letters WHERE id=? AND recipient=?", id, as))
+		return s.single(tx.QueryRowContext(ctx, "SELECT "+columns+" FROM mail_letters WHERE id=? AND recipient=?", id, as))
 	})
 }
 
 func (s *Store) Ack(ctx context.Context, tx *sql.Tx, as string, id int64) (Letter, error) {
 	return within(ctx, s.db, tx, func(tx *sql.Tx) (Letter, error) {
-		return scan(tx.QueryRowContext(ctx, "UPDATE mail_letters SET is_read=1 WHERE id=? AND recipient=? AND status='notice' RETURNING "+columns, id, as))
+		return s.single(tx.QueryRowContext(ctx, "UPDATE mail_letters SET is_read=1 WHERE id=? AND recipient=? AND status='notice' RETURNING "+columns, id, as))
 	})
 }

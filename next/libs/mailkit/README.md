@@ -12,7 +12,8 @@ Use SQLite with RETURNING support. Configure a busy timeout or serialize
 writers. The tests use modernc.org/sqlite. The host chooses the driver.
 
 ```go
-store, err := mailkit.Open(db)
+policy := mailkit.DefaultPolicy()
+store, err := mailkit.OpenWithPolicy(db, policy)
 if err != nil {
     return err
 }
@@ -55,8 +56,8 @@ the request pending. An inaccessible ID returns `sql.ErrNoRows`.
 Reply marks a pending request read and answered, and sends a notice in its
 thread. An unavailable or closed request returns `ErrClosed`. The host calls
 `Expire(ctx, tx, now)` periodically and after restart, repeating until the
-result is empty. Each call claims up to 100 due requests and inserts one
-deadline notice per expired request. The first committed transition wins.
+result is empty. Each call closes up to Policy.PageSize due requests.
+The persistent mail_outbox holds deadline notices until the agent has space. The first committed transition wins.
 Times use UTC with nanosecond precision in the Unix int64 nanosecond range.
 
 ## Client and tmail
@@ -77,18 +78,22 @@ return cli.Run(ctx, client, os.Args[1:], os.Stdin, os.Stdout, os.Stderr, os.Gete
 | core.mail.current (agent only) | CurrentParams | []Letter |
 | core.mail.ack (agent only) | ReadParams | Letter |
 
-Agents use Peek for read and Current for the assigned batch. Neither changes read state. Reply handles requests and Ack handles notices. Claim records attempts and FinishDelivery schedules retries in the iteration transaction.
+Agents use Peek for read and Current for the assigned batch. Neither changes read state. Reply handles requests and Ack handles notices. Claim assigns a FIFO batch within BatchSize and MaxBatchSize.
+FinishDelivery counts completed attempts and technical errors separately
+and schedules retries in the iteration transaction. Pending requests and
+unread notices count against MaxQueueSize per agent. A full queue returns
+ErrQueueFull. MaxMessageSize counts subject and text bytes together.
 
-List returns a prefix of up to 100 letters and 768 KiB of compact JSON in
+By default List returns a prefix of up to 100 letters and 768 KiB of compact JSON in
 increasing ID order, including read and closed letters. Continue with After
 (`--after`) set to the last ID until an empty page arrives. Sent selects
 outgoing letters. Thread selects both directions visible to the caller.
 
 Use a 1 MiB or larger RPC frame with enough space for the envelope. Bound
 incoming requests at the host. Send checks the complete JSON array across
-all recipients against 767 KiB, reserving 1 KiB for status changes and
+all recipients against MaxResultSize, reserving 1 KiB for status changes and
 deadline notices. Reply checks the resulting letter including its inherited
-subject against the 768 KiB page budget. Roll back the host transaction on
+subject against the configured page budget. Roll back the host transaction on
 `ErrTooLarge` and reduce the text or recipient count before retrying.
 Expire is an internal batch operation. Publish its notices individually.
 
