@@ -39,6 +39,8 @@ proxy:
 
 By default the base is ~/.tariboy-next and runtime_dir is /tmp. The server
 adds a private subdirectory for the user and base under runtime_dir.
+The optional [mail settings](../reference/mail.md#configuration) control
+queue capacity, message and batch sizes, RPC pages and retries.
 Keep these paths stable across restarts. Helper executables default to
 siblings of tariboyd with fallback to PATH. Explicit helper names use
 PATH. Use absolute paths to select other executables.

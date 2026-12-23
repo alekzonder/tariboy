@@ -1,6 +1,7 @@
 package mailkit
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -160,11 +161,12 @@ func TestPartialRetry(t *testing.T) {
 
 func TestPageBudget(t *testing.T) {
 	s := setup(t)
+	s.policy.MaxResultSize = 64 << 10
 	ctx := t.Context()
 	at := time.Now().UTC()
 	var ids []int64
 	for range 20 {
-		l, err := s.Send(ctx, nil, "agent:a", SendParams{To: []string{"agent:b"}, Deadline: &at, Text: strings.Repeat("x", 60<<10)})
+		l, err := s.Send(ctx, nil, "agent:a", SendParams{To: []string{"agent:b"}, Deadline: &at, Text: strings.Repeat("x", 30<<10)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -180,7 +182,7 @@ func TestPageBudget(t *testing.T) {
 			break
 		}
 		b, err := json.Marshal(page)
-		if err != nil || len(b) > 768<<10 {
+		if err != nil || int64(len(b)) > s.policy.MaxResultSize {
 			t.Fatalf("page %d bytes: %v", len(b), err)
 		}
 		for _, l := range page {
@@ -201,8 +203,9 @@ func TestPageBudget(t *testing.T) {
 
 func TestWriteBudget(t *testing.T) {
 	s := setup(t)
+	s.policy.MaxResultSize = 256 << 10
 	ctx := t.Context()
-	p := SendParams{To: []string{"agent:b", "agent:c"}, Text: strings.Repeat("<", 70<<10)}
+	p := SendParams{To: []string{"agent:b", "agent:c"}, Text: strings.Repeat("<", 30<<10)}
 	if _, err := s.Send(ctx, nil, "agent:a", p); !errors.Is(err, ErrTooLarge) {
 		t.Fatal("expected oversize error", err)
 	}
@@ -214,8 +217,8 @@ func TestWriteBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reply := ReplyParams{ID: l[0].ID, Text: strings.Repeat("x", 768<<10)}
-	if _, err := s.Reply(ctx, nil, "agent:b", reply); !errors.Is(err, ErrTooLarge) {
+	reply := ReplyParams{ID: l[0].ID, Text: strings.Repeat("x", 33<<10)}
+	if _, err := s.Reply(ctx, nil, "agent:b", reply); !errors.Is(err, ErrMessageTooLarge) {
 		t.Fatal("expected oversize error", err)
 	}
 	reply.Text = "ok"
@@ -291,23 +294,156 @@ func TestDeliveryRetries(t *testing.T) {
 	if _, err := s.Ack(ctx, nil, as, notice); err != nil {
 		t.Fatal(err)
 	}
-	for attempt := 0; attempt < 5; attempt++ {
+	s.policy.ErrorMaxAttempts = 8
+	for attempt := 0; attempt < 8; attempt++ {
 		if attempt > 0 {
 			claim(id)
 		}
 		if err := s.FinishDelivery(ctx, nil, "run", now, true); err != nil {
 			t.Fatal(err)
 		}
-		now = now.Add((30 * time.Second << attempt) - time.Millisecond)
+		now = now.Add((min(time.Minute<<attempt, 30*time.Minute)) - time.Millisecond)
 		claim()
 		now = now.Add(time.Millisecond)
 	}
 	claim()
 	fresh := send(false)
+	for i := range 5 {
+		claim(fresh)
+		if err := s.FinishDelivery(ctx, nil, "run", now, i == 1); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(time.Hour)
+	}
 	claim(fresh)
+	if err := s.FinishDelivery(ctx, nil, "run", now, false); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Hour)
+	claim()
 	if _, err := s.Reply(ctx, nil, as, ReplyParams{ID: fresh, Text: "ok"}); err != nil {
 		t.Fatal(err)
 	}
 	now = now.Add(time.Hour)
 	claim()
+}
+
+func TestMailLimits(t *testing.T) {
+	s := setup(t)
+	ctx := t.Context()
+	p := SendParams{To: []string{"agent:b"}, Text: strings.Repeat("я", 16<<10) + "!"}
+	if _, err := s.Send(ctx, nil, "agent:a", p); !errors.Is(err, ErrMessageTooLarge) {
+		t.Fatal(err)
+	}
+	s.policy.MaxQueueSize = 2
+	p.Text = strings.Repeat("я", 10<<10)
+	p.Key = "one"
+	first, err := s.Send(ctx, nil, "agent:a", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Key = "two"
+	if _, err = s.Send(ctx, nil, "agent:a", p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Send(ctx, nil, "agent:a", p); err != nil {
+		t.Fatal(err)
+	}
+	p.Key = ""
+	p.To = []string{"agent:c", "agent:b"}
+	if _, err = s.Send(ctx, nil, "agent:a", p); !errors.Is(err, ErrQueueFull) {
+		t.Fatal(err)
+	}
+	if got, err := s.List(ctx, nil, "agent:c", ListParams{}); err != nil || len(got) != 0 {
+		t.Fatal(got, err)
+	}
+	s.policy.MaxBatchSize = 32 << 10
+	for i, run := range []string{"a", "b"} {
+		ids, err := s.Claim(ctx, nil, "agent:b", run, time.Now())
+		if err != nil || len(ids) != 1 || ids[0] != first[0].ID+int64(i) {
+			t.Fatal(ids, err)
+		}
+	}
+	if _, err = s.Reply(ctx, nil, "agent:b", ReplyParams{ID: first[0].ID, Text: "ok"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Send(ctx, nil, "agent:a", p); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFullDeadlineQueue(t *testing.T) {
+	s := setup(t)
+	s.policy.MaxQueueSize = 1
+	ctx := t.Context()
+	at := time.Now()
+	for _, to := range []string{"agent:b", "agent:c"} {
+		if _, err := s.Send(ctx, nil, "agent:a", SendParams{Text: "hi", To: []string{to}, Deadline: &at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, want := range []int{1, 0, 1, 0} {
+		notices, err := s.Expire(ctx, nil, at)
+		if err != nil || len(notices) != want {
+			t.Fatal(notices, err)
+		}
+		if want == 0 {
+			got, err := s.List(ctx, nil, "agent:a", ListParams{})
+			if err != nil || len(got) == 0 {
+				t.Fatal(got, err)
+			}
+			if _, err := s.Ack(ctx, nil, "agent:a", got[len(got)-1].ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+func TestReducedResultLimit(t *testing.T) {
+	s := setup(t)
+	ctx := t.Context()
+	got, err := s.Send(ctx, nil, "agent:a", SendParams{Text: strings.Repeat("<", 16<<10), To: []string{"agent:b"}, Notice: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.policy.MaxResultSize = 64 << 10
+	for _, read := range []func(context.Context, *sql.Tx, string, int64) (Letter, error){s.Peek, s.Ack, s.Read} {
+		if _, err := read(ctx, nil, "agent:b", got[0].ID); !errors.Is(err, ErrTooLarge) {
+			t.Fatal(err)
+		}
+	}
+	s.policy = DefaultPolicy()
+	l, err := s.Peek(ctx, nil, "agent:b", got[0].ID)
+	if err != nil || l.Read {
+		t.Fatal(l.Read, err)
+	}
+}
+
+func TestBatchAndPageCounts(t *testing.T) {
+	s := setup(t)
+	s.policy.BatchSize = 2
+	s.policy.PageSize = 1
+	s.policy.RetryDelay = 7 * time.Second
+	ctx := t.Context()
+	now := time.Now()
+	for range 3 {
+		if _, err := s.Send(ctx, nil, "agent:a", SendParams{Text: "test", To: []string{"agent:b"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ids, err := s.Claim(ctx, nil, "agent:b", "first", now); err != nil || len(ids) != 2 {
+		t.Fatal(ids, err)
+	}
+	if got, err := s.WithIteration("first").Current(ctx, nil, "agent:b", 0); err != nil || len(got) != 1 {
+		t.Fatal(len(got), err)
+	}
+	if err := s.FinishDelivery(ctx, nil, "first", now, false); err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []int{1, 2} {
+		ids, err := s.Claim(ctx, nil, "agent:b", []string{"second", "third"}[i], now.Add(time.Duration(i+6)*time.Second))
+		if err != nil || len(ids) != want {
+			t.Fatal(ids, err)
+		}
+	}
 }

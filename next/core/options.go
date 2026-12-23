@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/next/core/internal/execution"
+	"github.com/alekzonder/tariboy/next/libs/mailkit"
 	"github.com/alekzonder/tariboy/next/libs/operationkit"
 )
 
@@ -25,6 +26,7 @@ type Options struct {
 	Environment         []string
 	EventRetention      int
 	OperationPolicy     operationkit.Policy
+	MailPolicy          mailkit.Policy
 	Logger              *slog.Logger
 	ThreadIdleTimeout   time.Duration
 	PrepareThread       func(ctx context.Context, id, run, harness string) (string, error)

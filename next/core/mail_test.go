@@ -19,6 +19,8 @@ func TestMailProducer(t *testing.T) {
 	}
 	defer os.RemoveAll(dir)
 	o := Options{BaseDir: t.TempDir(), RuntimeDir: dir, ShimBin: "true", MailBin: "true"}
+	o.MailPolicy = mailkit.DefaultPolicy()
+	o.MailPolicy.MaxQueueSize = 1
 	r, err := Open(o)
 	if err != nil {
 		t.Fatal(err)
@@ -41,6 +43,9 @@ func TestMailProducer(t *testing.T) {
 		}}
 	}
 	first := tools("first")
+	if _, err := first.Send(ctx, mailkit.SendParams{To: []string{"agent:bob"}, Text: "overflow"}); err == nil || err.Error() != mailkit.ErrQueueFull.Error() {
+		t.Fatal(err)
+	}
 	if l, err := first.Read(ctx, requests[0].ID); err != nil || l.Read {
 		t.Fatal(err)
 	}
@@ -149,7 +154,7 @@ func TestMailWakeAfterRestart(t *testing.T) {
 		}
 	}
 	it.Status = "completed"
-	it.EndedAt = time.Now().Add(-2 * time.Second)
+	it.EndedAt = time.Now().Add(-31 * time.Second)
 	if err := r.Iterations.finish(ctx, it); err != nil {
 		t.Fatal(err)
 	}

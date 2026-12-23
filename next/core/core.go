@@ -85,7 +85,7 @@ func (r *Runtime) init() error {
 	if err != nil {
 		return err
 	}
-	mail, err := mailkit.Open(db)
+	mail, err := mailkit.OpenWithPolicy(db, r.opts.MailPolicy)
 	if err != nil {
 		return err
 	}

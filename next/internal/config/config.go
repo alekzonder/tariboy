@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/next/libs/authkit"
+	"github.com/alekzonder/tariboy/next/libs/mailkit"
 	"gopkg.in/yaml.v3"
 )
 
@@ -28,6 +29,7 @@ type Config struct {
 	AuthRecovery      bool            `yaml:"-" json:"auth_recovery,omitempty"`
 	Auth              authkit.Options `yaml:"auth" json:"auth,omitzero"`
 	ThreadIdleTimeout time.Duration   `yaml:"thread_idle_timeout" json:"thread_idle_timeout,omitzero"`
+	Mail              Mail            `yaml:"mail" json:"mail,omitzero"`
 	Operations        Operations      `yaml:"operations" json:"operations,omitzero"`
 	Logging           Logging         `yaml:"logging" json:"logging,omitzero"`
 	File              string          `yaml:"-" json:"file"`
@@ -73,6 +75,10 @@ func (c Config) ExplicitHelpers() ([]string, error) {
 
 // Fingerprint lets the updater verify the resolved launch settings without storing credentials.
 func (c Config) Fingerprint() string {
+	// Keep the updater fingerprint stable for installations without mail overrides.
+	if c.Mail.Policy == mailkit.DefaultPolicy() {
+		c.Mail = Mail{}
+	}
 	helpers, err := c.ExplicitHelpers()
 	if err != nil {
 		return ""
@@ -123,6 +129,7 @@ func Help(w io.Writer) { f := flags(&Config{}); f.SetOutput(w); f.PrintDefaults(
 
 func Load(args []string) (Config, error) {
 	var c Config
+	c.Mail.Policy = mailkit.DefaultPolicy()
 	home, err := os.UserHomeDir()
 	if err == nil {
 		c.BaseDir = filepath.Join(home, ".tariboy-next")
@@ -225,6 +232,9 @@ func (c *Config) resolve() error {
 		return err
 	}
 	if _, err := c.Logging.Options(); err != nil {
+		return err
+	}
+	if err := c.Mail.resolve(); err != nil {
 		return err
 	}
 	if _, err := c.Operations.Policy(); err != nil {
