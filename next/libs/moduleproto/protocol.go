@@ -29,6 +29,31 @@ type Client interface {
 	Notify(ctx context.Context, method string, params any) error
 }
 
+// Caller is set by the host, never by the sender's parameters.
+type Caller struct {
+	Kind      string `json:"kind"`
+	Name      string `json:"name"`
+	Instance  string `json:"instance,omitempty"`
+	Iteration string `json:"iteration,omitempty"`
+}
+
+// Invocation wraps service parameters for providers requesting caller_context.
+type Invocation struct {
+	Caller Caller          `json:"caller"`
+	Params json.RawMessage `json:"params"`
+}
+
+// AgentSnapshot exposes scheduling state and live grants without the agent configuration.
+type AgentSnapshot struct {
+	Name         string   `json:"name"`
+	Instance     string   `json:"instance"`
+	Running      bool     `json:"running"`
+	Active       bool     `json:"active"`
+	LatestID     string   `json:"latest_id"`
+	LatestStatus string   `json:"latest_status"`
+	Capabilities []string `json:"capabilities"`
+}
+
 type Handshake struct {
 	Operations bool
 	Name       string
@@ -66,6 +91,12 @@ func (h Handshake) Validate(m Manifest, token string) error {
 
 // Serve connects to the private host socket and serves until cancellation or disconnect.
 func Serve(ctx context.Context, name, version string, registry *rpckit.Registry) error {
+	return ServeWithClient(ctx, name, version, registry, nil)
+}
+
+// ServeWithClient runs background work for the life of the connection.
+// The callback must return on cancellation. ServeWithClient waits for it.
+func ServeWithClient(ctx context.Context, name, version string, registry *rpckit.Registry, run func(context.Context, Client)) error {
 	socket, token := os.Getenv(SocketEnv), os.Getenv(TokenEnv)
 	if !filepath.IsAbs(socket) || token == "" || !ValidName(name) || !filename.MatchString(version) || registry == nil {
 		return errors.New("invalid module configuration")
@@ -86,6 +117,18 @@ func Serve(ctx context.Context, name, version string, registry *rpckit.Registry)
 		return err
 	}
 	defer peer.Close()
+	if run != nil {
+		live, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			run(live, peer)
+		}()
+		defer func() {
+			cancel()
+			<-done
+		}()
+	}
 	select {
 	case <-ctx.Done():
 		return ctx.Err()

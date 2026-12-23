@@ -447,3 +447,11 @@ func TestBatchAndPageCounts(t *testing.T) {
 		}
 	}
 }
+
+func TestConditionalSendRequiresHostCheck(t *testing.T) {
+	s := setup(t)
+	p := SendParams{To: []string{"agent:b"}, Text: "notice", IfInstance: "old"}
+	if _, err := s.Send(t.Context(), nil, "module:a", p); err == nil {
+		t.Fatal("ignored recipient condition")
+	}
+}

@@ -91,7 +91,19 @@ func TestServe(t *testing.T) {
 		t.Fatal("wrong version connected")
 	}
 	done := make(chan error, 1)
-	go func() { done <- Serve(ctx, "sample", "1", &module) }()
+	started := make(chan string, 1)
+	stopped := make(chan struct{})
+	go func() {
+		done <- ServeWithClient(ctx, "sample", "1", &module, func(live context.Context, c Client) {
+			defer close(stopped)
+			var out string
+			if err := c.Call(live, "other.text.count", Event{ID: "connected"}, &out); err != nil {
+				t.Error(err)
+			}
+			started <- out
+			<-live.Done()
+		})
+	}()
 	select {
 	case p := <-connected:
 		defer p.Close()
@@ -102,7 +114,15 @@ func TestServe(t *testing.T) {
 		if err := Deliver(ctx, p, Event{ID: "boundary", Reset: true}); err != nil {
 			t.Fatal(err)
 		}
-		cancel()
+		select {
+		case result := <-started:
+			if result != "connected" {
+				t.Fatal(result)
+			}
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		p.Close()
 	case err := <-done:
 		t.Fatalf("serve exited: %v", err)
 	case <-ctx.Done():
@@ -110,6 +130,11 @@ func TestServe(t *testing.T) {
 	}
 	select {
 	case <-done:
+		select {
+		case <-stopped:
+		default:
+			t.Fatal("background callback survived disconnect")
+		}
 	case <-time.After(time.Second):
 		t.Fatal("serve leaked")
 	}

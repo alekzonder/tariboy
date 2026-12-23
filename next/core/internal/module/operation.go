@@ -43,6 +43,12 @@ func (h *Host) PrepareOperation(ctx context.Context, method string, params json.
 			return zero, nil, &rpckit.Error{Code: -32602, Message: "invalid module operation parameters"}
 		}
 		raw, err := json.Marshal(values)
+		if err == nil && s.Manifest.CallerContext {
+			raw, err = json.Marshal(moduleproto.Invocation{
+				Caller: moduleproto.Caller{Kind: "operator", Name: "local"},
+				Params: raw,
+			})
+		}
 		if err != nil {
 			return zero, nil, err
 		}

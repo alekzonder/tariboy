@@ -3,7 +3,9 @@ package core
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/alekzonder/tariboy/next/core/internal/agent"
@@ -81,6 +83,20 @@ func (m *Mail) Send(ctx context.Context, from string, p mailkit.SendParams) ([]m
 	return m.deliver(ctx, func(tx *sql.Tx) ([]mailkit.Letter, error) {
 		if err := m.checkCaller(ctx, tx, from); err != nil {
 			return nil, err
+		}
+		if p.IfInstance != "" {
+			if len(p.To) != 1 || !strings.HasPrefix(p.To[0], "agent:") {
+				return nil, errors.New("if_instance requires one agent")
+			}
+			var match bool
+			err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM agents WHERE name=? AND instance=? AND config IS NOT NULL)", strings.TrimPrefix(p.To[0], "agent:"), p.IfInstance).Scan(&match)
+			if err != nil {
+				return nil, err
+			}
+			if !match {
+				return nil, mail.ErrUnknown
+			}
+			p.IfInstance = ""
 		}
 		for _, to := range p.To {
 			if err := mail.Check(ctx, tx, to); err != nil {

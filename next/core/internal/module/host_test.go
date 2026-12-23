@@ -131,7 +131,7 @@ func TestLifecycle(t *testing.T) {
 	req.Header.Set("X-Module-Protocol", "1")
 	req.Header.Set("Authorization", "Bearer "+string(token))
 	rec := httptest.NewRecorder()
-	h.server(second, string(next), nil).Handler.ServeHTTP(rec, req)
+	h.server(second, string(next), nil, nil).Handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden {
 		t.Fatal("old token accepted")
 	}
@@ -420,7 +420,7 @@ func TestModuleProgress(t *testing.T) {
 	ctx := t.Context()
 	dir := fixture(t, "sample")
 	check(t, os.WriteFile(filepath.Join(dir, "module.json"), []byte(`{"name":"sample","version":"1","protocol":1,"binary":"program",
- "services":[{"name":"text","methods":["run"]}],
+ "caller_context":true, "services":[{"name":"text","methods":["run"]}],
  "commands":[{"name":"run","method":"text.run","command":{"path":"sample.run","summary":"Run","model":"operation"},
  "operation":{"stages":{"scan":"Scanning"},"result":{"count":"integer"}}}]}`), 0600))
 	_, err := h.Install(ctx, dir, moduleproto.Permissions{})
@@ -470,7 +470,10 @@ func TestModuleProgress(t *testing.T) {
 	}
 }
 
-func sampleRun(ctx context.Context, _ struct{}) (map[string]int, error) {
+func sampleRun(ctx context.Context, in moduleproto.Invocation) (map[string]int, error) {
+	if in.Caller != (moduleproto.Caller{Kind: "operator", Name: "local"}) || string(in.Params) != "{}" {
+		return nil, errors.New("missing operation caller")
+	}
 	id := moduleproto.OperationID(ctx)
 	for _, p := range []moduleproto.Progress{{ID: id + 1, Stage: "scan", Total: 1}, {ID: id, Stage: "other", Total: 1}, {ID: id, Stage: "scan", Current: 2, Total: 1}} {
 		if err := rpckit.PeerFromContext(ctx).Call(ctx, moduleproto.ProgressMethod, p, nil); err == nil {
@@ -675,4 +678,39 @@ func TestCleanupRetryRetiresApproval(t *testing.T) {
 		t.Fatal("old approval removed unrelated staging")
 	}
 	check(t, checkDir(staged))
+}
+
+func TestBackgroundCallWaitsForPublication(t *testing.T) {
+	h := newHost(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	h.hooks.Registry = func(*Session) *rpckit.Registry {
+		var reg rpckit.Registry
+		check(t, rpckit.Register(&reg, "core.agent.list", func(context.Context, struct{}) (bool, error) { return true, nil }))
+		return &reg
+	}
+	s := &Session{Context: ctx, Manifest: moduleproto.Manifest{Name: "sample", Version: "1", Protocol: 1}}
+	peers := make(chan *rpckit.Peer)
+	published := make(chan struct{})
+	srv := httptest.NewServer(h.server(s, "fresh", peers, published).Handler)
+	defer srv.Close()
+	headers := http.Header{}
+	headers.Set("X-Module-Name", "sample")
+	headers.Set("X-Module-Version", "1")
+	headers.Set("X-Module-Protocol", "1")
+	headers.Set("Authorization", "Bearer fresh")
+	client, err := rpckit.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil, headers, nil)
+	check(t, err)
+	defer client.Close()
+	s.Peer = <-peers
+	defer s.Peer.Close()
+	done := make(chan error, 1)
+	go func() { done <- client.Call(ctx, "core.agent.list", nil, nil) }()
+	select {
+	case err := <-done:
+		t.Fatal("invoked provider before session publication", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(published)
+	check(t, <-done)
 }

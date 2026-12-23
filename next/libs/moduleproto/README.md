@@ -71,6 +71,53 @@ Inside a registered module handler, `rpckit.PeerFromContext(ctx)` provides a
 moduleproto.Client for calls and notifications back to the host. Pass a bounded
 context to Call. The host routes calls to other modules over their own connections.
 
+For background work, call `ServeWithClient(ctx, name, version, registry, run)`.
+The host accepts calls after registering the session and its event cursor.
+The callback `run(ctx context.Context, client moduleproto.Client)` runs once
+per connection. Use that client with bounded contexts derived from the callback
+context. Return promptly on cancellation or disconnect. ServeWithClient waits
+for the callback to finish before returning.
+
+## Caller identity
+
+Set `"caller_context": true` in the manifest to receive a
+`moduleproto.Invocation` for each service, tool and operation handler.
+For example, the host sends this envelope for an agent tool call.
+
+```json
+{
+  "caller": {"kind":"agent","name":"alice","instance":"A31F","iteration":"run-123"},
+  "params": {"text":"sample"}
+}
+```
+
+The host sets `caller`. Only the contents of `params` come from the sender.
+Validate the raw parameters before use. Authorize the caller separately for
+each method. Operator calls carry `kind: operator` and `name: local`.
+Calls from another provider carry `kind: module` and that provider's name.
+Agent calls require the current iteration and a live tool grant. The
+instance stays stable across configuration changes and restarts. A new
+agent under a reused name has a different instance.
+
+Handlers without this opt-in continue to receive their original parameters.
+The event handler always receives `moduleproto.Event`.
+
+## Agent state and conditional mail
+
+Request `core.agent.snapshot` and pass `{"name":"alice"}` to receive
+`moduleproto.AgentSnapshot`. The result includes the name, instance and
+live capability names. The `running` flag represents automatic scheduling.
+The `active` flag means an iteration is in progress. The most recent
+iteration supplies `latest_id` and `latest_status`, both empty before
+the first run. Subscribe to `core.iteration.finished` to receive the
+iteration ID, agent name and terminal status.
+
+With `core.mail.send` permission, supply `if_instance` and a single
+`agent:NAME` recipient to bind a send to the intended agent. The host checks
+the instance in the mail write transaction. A missing agent on snapshot
+or an absent or replaced recipient on conditional send returns
+`MailboxUnavailable` (-32004). Use a stable mail key for retries.
+
 ## Durable events
 
 Register a handler for `moduleproto.EventMethod` with input moduleproto.Event
