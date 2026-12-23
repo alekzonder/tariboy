@@ -132,7 +132,9 @@ func (m *workspace) View() tea.View {
 		panes = append(panes, lipgloss.NewStyle().Width(m.width-left).Padding(1, 2, 0).Height(m.height-2).MaxHeight(m.height-2).Render(body))
 	}
 	info := ""
-	if m.notice != "" {
+	if m.busy {
+		info = ansi.Truncate(m.progress(safeText(cmp.Or(m.notice, "Working")), m.clock.action, false), m.width-2, "…")
+	} else if m.notice != "" {
 		info = amber.Render(short(m.notice, m.width-2))
 	} else if m.onSide() {
 		rows := m.filtered()
@@ -243,7 +245,15 @@ func (m *workspace) conversation() string {
 	}
 	status = short(status, w-10)
 	header := mint.Render(middle(strings.ReplaceAll(safeText(s.title), "\n", " "), w-2-ansi.StringWidth(status))) + "  " + muted.Render(status)
-	return header + "\n" + subtitle + "\n" + m.feed.View() + "\n" + m.composerRule(w) + "\n" + m.input.View() + "\n" + muted.Render(short(cmp.Or(m.historyInfo, s.meta), w))
+	rule := m.composerRule(w)
+	if live := m.liveStatus(s, w); live != "" {
+		rule = live + "\n" + rule
+	}
+	info := m.historyInfo
+	if info == loadingHistory {
+		info = ""
+	}
+	return header + "\n" + subtitle + "\n" + m.feed.View() + "\n" + rule + "\n" + m.input.View() + "\n" + muted.Render(short(cmp.Or(info, s.meta), w))
 }
 
 func (m *workspace) composerRule(w int) string {
@@ -395,6 +405,9 @@ func (m *workspace) menuLayout(p *page) (int, int) {
 func (m *workspace) pageView(p *page) string {
 	w := m.bodyWidth()
 	title := p.title
+	if p.loading {
+		title = m.pulse() + " " + title
+	}
 	if p.all != nil {
 		title = "/ " + p.query + "▏  ·  " + title
 	}

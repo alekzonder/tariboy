@@ -31,6 +31,7 @@ func (m *workspace) receiveLists(x listUpdate) tea.Cmd {
 	if x.epoch != m.listEpoch {
 		return nil
 	}
+	m.clock.lists = time.Time{}
 	switch v := x.data.(type) {
 	case error:
 		for i := range m.sessions {
@@ -197,6 +198,8 @@ func (m *workspace) observeAgent(it core.Iteration) tea.Cmd {
 	}
 	ctx, cancel := context.WithCancel(m.ctx)
 	m.stop = cancel
+	m.clock.history = time.Now()
+	m.historyInfo = loadingHistory
 	c := m.config
 	return stream(ctx, m.epoch, false, func(send func(any)) {
 		observe(ctx, c, send, func(p *rpckit.Peer) error {

@@ -61,9 +61,12 @@ type page struct {
 	text              *viewport.Model
 	form              *commandForm
 	locked            bool
+	loading           bool
 	confirm, slash    bool
 }
 type workspace struct {
+	clock                  activityClock
+	uncertain              map[target]bool
 	collapsed, largeInput  bool
 	byProject, help        bool
 	tab                    int
@@ -123,7 +126,7 @@ func editor() textarea.Model {
 }
 
 func newWorkspace(ctx context.Context, o options, c config.Config, commands remote.Catalog) *workspace {
-	m := &workspace{ctx: ctx, opts: o, config: c, commands: commands, side: true, input: editor(), feed: viewport.New(), drafts: map[target]string{}, conversations: map[string]conversation{}}
+	m := &workspace{uncertain: map[target]bool{}, ctx: ctx, opts: o, config: c, commands: commands, side: true, input: editor(), feed: viewport.New(), drafts: map[target]string{}, conversations: map[string]conversation{}}
 
 	m.resize(80, 24)
 	return m
@@ -131,7 +134,10 @@ func newWorkspace(ctx context.Context, o options, c config.Config, commands remo
 
 type apply func() tea.Cmd
 
-func (m *workspace) Init() tea.Cmd { return m.refresh() }
+func (m *workspace) Init() tea.Cmd {
+	m.clock.lists = time.Now()
+	return tea.Batch(m.refresh(), m.tick())
+}
 func (m *workspace) top() *page {
 	if len(m.pages) > 0 {
 		return m.pages[len(m.pages)-1]
@@ -140,6 +146,20 @@ func (m *workspace) top() *page {
 }
 
 func (m *workspace) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if _, ok := msg.(activityTick); ok {
+		m.clock.pending = false
+		m.clock.frame++
+		return m, m.tick()
+	}
+	wasBusy := m.busy
+	model, cmd := m.update(msg)
+	if m.busy && !wasBusy {
+		m.clock.action = time.Now()
+	}
+	return model, tea.Batch(cmd, m.tick())
+}
+
+func (m *workspace) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch x := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.resize(x.Width, x.Height)

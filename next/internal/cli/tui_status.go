@@ -84,6 +84,9 @@ func (m *workspace) markCompletions(rows []sessionRow) {
 }
 
 func (m *workspace) activity(s sessionRow) string {
+	if m.uncertain[s.target] {
+		return "Delivery unknown"
+	}
 	if s.target == m.sending && m.sending.id != "" {
 		return "Sending"
 	}
