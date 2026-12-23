@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net"
 	"sync"
-	"time"
 
 	"github.com/alekzonder/tariboy/next/core/internal/agent"
 	"github.com/alekzonder/tariboy/next/core/internal/execution"
@@ -120,6 +119,12 @@ func (s *Iterations) cancel(ctx context.Context, it Iteration, stop *Agent) erro
 	return err
 }
 
+func (s *Iterations) spec(it Iteration) execution.Spec {
+	spec := s.r.spec(it.Agent, it.ID)
+	spec.Mode, spec.StartedAt = it.ExecutionMode, it.StartedAt
+	return spec
+}
+
 func (s *Iterations) live(ctx context.Context, id string) (execution.Spec, error) {
 	it, err := s.Get(ctx, id)
 	if err != nil {
@@ -128,13 +133,14 @@ func (s *Iterations) live(ctx context.Context, id string) (execution.Spec, error
 	if it.Status != "running" {
 		return execution.Spec{}, errors.New("iteration already finished")
 	}
-	if it.ExecutionMode != "tmux" {
+	spec := s.spec(it)
+	if !spec.Features().Terminal {
 		return execution.Spec{}, harnesskit.ErrUnsupported
 	}
 	if it.Reason == "canceled" {
 		return execution.Spec{}, harnesskit.ErrBusy
 	}
-	return s.r.spec(it.Agent, it.ID), nil
+	return spec, nil
 }
 
 func (s *Iterations) Status(ctx context.Context, id string) (shim.StatusResult, error) {
@@ -145,11 +151,7 @@ func (s *Iterations) Status(ctx context.Context, id string) (shim.StatusResult, 
 	if it.Status != "running" {
 		return shim.StatusResult{}, errors.New("iteration already finished")
 	}
-	if it.ExecutionMode == "session" {
-		reply, err := s.target(it).Call(ctx, shim.SessionRequest{Method: "status"})
-		return shim.StatusResult{IterationID: id, PID: reply.PID, Running: err == nil, StartedAt: it.StartedAt.Format(time.RFC3339Nano)}, err
-	}
-	return execution.Status(s.r.spec(it.Agent, id))
+	return execution.Status(ctx, s.spec(it))
 }
 
 func (s *Iterations) Attach(ctx context.Context, id string, cols, rows int) (net.Conn, error) {
@@ -174,11 +176,12 @@ func (s *Iterations) Logs(ctx context.Context, id, stream string) ([]byte, error
 	if err != nil {
 		return nil, err
 	}
-	dir := s.r.spec(it.Agent, it.ID).IterationDir
+	spec := s.spec(it)
+	dir := spec.IterationDir
 	if stream == "" {
-		return combinedLogs(dir, it.ExecutionMode == "session")
+		return combinedLogs(dir, spec.Features().Session)
 	}
-	if it.ExecutionMode == "session" && (stream == "stdout" || stream == "stderr") {
+	if spec.Features().Session && (stream == "stdout" || stream == "stderr") {
 		return nil, harnesskit.ErrUnsupported
 	}
 	return rawLog(dir, stream)

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/next/core"
+	"github.com/alekzonder/tariboy/next/core/shim"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/mailkit"
 )
@@ -325,10 +327,17 @@ func iterationSteerAfterRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	awaitIteration(t, func() bool { _, err := os.Stat(filepath.Join(cwd, it.ID)); return err == nil })
+	if _, err := r.Agents.Patch(ctx, core.AgentPatch{Name: "bob", ExecutionMode: new("exec")}); err != nil {
+		t.Fatal(err)
+	}
 	if err := r.Close(); err != nil {
 		t.Fatal(err)
 	}
 	r = runtimeForIteration(t, o)
+	awaitIteration(t, func() bool {
+		st, err := r.Iterations.Status(ctx, it.ID)
+		return err == nil && st.IterationID == it.ID && st.Running && st.PID > 0 && st.StartedAt == it.StartedAt.Format(time.RFC3339Nano)
+	})
 	if err := r.Iterations.Send(ctx, it.ID, "steer"); err != nil {
 		t.Fatal(err)
 	}
@@ -700,4 +709,53 @@ func TestSteerDuringStartup(t *testing.T) {
 		t.Fatal(err)
 	}
 	awaitIteration(t, func() bool { row, _ := r.Iterations.Get(ctx, it.ID); return row.Status == "completed" })
+}
+
+func TestIterationForwardsExecutionMode(t *testing.T) {
+	for _, mode := range []string{"exec", "tmux", "session"} {
+		t.Run(mode, func(t *testing.T) {
+			if mode == "tmux" {
+				if _, err := exec.LookPath("tmux"); err != nil {
+					t.Skip("tmux unavailable")
+				}
+			}
+			o := iterationOptions(t, "exit 1")
+			o.ShimBin = filepath.Join(o.RuntimeDir, "capture")
+			if err := os.WriteFile(o.ShimBin, []byte(`#!/bin/sh
+cat > "$HOME/config.tmp" && mv "$HOME/config.tmp" "$HOME/config"
+`), 0700); err != nil {
+				t.Fatal(err)
+			}
+			r := runtimeForIteration(t, o)
+			if _, err := r.Images.Build(project(t, "instructions"), "demo", nil); err != nil {
+				t.Fatal(err)
+			}
+			cfg := core.AgentConfig{Name: "bob", Image: "demo", Harness: "stub", ExecutionMode: mode}
+			if mode == "session" {
+				cfg.Harness, cfg.PermissionMode = "codex", "on-request"
+			}
+			if _, err := r.Agents.Create(t.Context(), cfg); err != nil {
+				t.Fatal(err)
+			}
+			it, err := r.Iterations.StartWithPrompt(t.Context(), "bob", "input")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var c shim.SessionConfig
+			awaitIteration(t, func() bool {
+				data, err := os.ReadFile(filepath.Join(o.RuntimeDir, "config"))
+				return err == nil && json.Unmarshal(data, &c) == nil
+			})
+			if c.Config.Mode != mode || c.Run != it.ID || c.Config.PermissionMode != cfg.PermissionMode {
+				t.Fatalf("shim got mode %q, run %q, permission %q", c.Config.Mode, c.Run, c.Config.PermissionMode)
+			}
+			if mode == "session" {
+				if !strings.HasSuffix(c.Prompt, "input") || c.Config.PromptPath != "" || c.Config.SessionID != "" || c.Policy != "fresh" {
+					t.Fatal("expected a fresh session with inline input")
+				}
+			} else if data, err := os.ReadFile(c.Config.PromptPath); err != nil || !bytes.HasSuffix(data, []byte("input")) || c.Prompt != "" || c.Config.SessionID != it.ID {
+				t.Fatal("expected a per-run process prompt file", err)
+			}
+		})
+	}
 }

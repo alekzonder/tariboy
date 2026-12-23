@@ -44,6 +44,13 @@ versions. Back up any files you need before reusing such a name.
 
 ## Execution modes
 
+Core records the selected mode on the iteration and passes it unchanged
+to HarnessKit through the shim. HarnessKit defines which modes use a native
+session, provide a terminal or accept input. The execution package uses
+these features to contact the running shim, including after a restart.
+Changing agent settings affects the next launch. Core owns the session
+policy and persists delivery and resume state.
+
 New agents default to `session` for Codex, Claude Code and OpenCode, with
 a fresh conversation per iteration. Cursor and stub default to `exec`.
 Choose `--execution-mode exec` for one command or `--execution-mode tmux`

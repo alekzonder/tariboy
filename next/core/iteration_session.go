@@ -18,44 +18,24 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 )
 
-func (s *Iterations) target(it Iteration) shim.SessionTarget {
-	return shim.SessionTarget{Owner: it.Agent, Run: it.ID, Socket: s.r.socket(it.ID, "shim")}
-}
-
-func (s *Iterations) launchSession(ctx context.Context, it Iteration, a Agent, spec execution.Spec) error {
-	c := shim.SessionConfig{SessionTarget: s.target(it), Dir: spec.IterationDir, Deadline: spec.Deadline, Policy: a.SessionPolicy, ProxyURL: spec.ProxyURL,
-		Config: harnesskit.Config{Harness: a.Harness, SessionID: a.SessionID, CWD: spec.CWD, Model: a.Model, Effort: a.Effort, PermissionMode: a.PermissionMode}}
-	c.Config.Env = spec.Env
-	prompt, err := c.Config.PrepareImage(ctx, c.Dir, spec.Prompt, a.SessionID == "", spec.Image)
-	if err != nil {
-		return err
-	}
-	c.Prompt = prompt
-	return execution.LaunchSession(ctx, execution.SessionSpec{SessionConfig: c, ShimBin: spec.ShimBin, Env: c.Config.Env})
-}
-
 func (s *Iterations) Send(ctx context.Context, id, text string) error {
 	it, err := s.Get(ctx, id)
 	if err != nil {
 		return err
 	}
-	if it.ExecutionMode != "tmux" && it.ExecutionMode != "session" {
+	spec := s.spec(it)
+	if !spec.Features().Send {
 		return harnesskit.ErrUnsupported
 	}
 	if it.Status != "running" || it.Reason == "canceled" {
 		return harnesskit.ErrBusy
 	}
-	if it.ExecutionMode == "tmux" {
-		return execution.Send(s.r.spec(it.Agent, id), text)
-	}
-	target := s.target(it)
-	if it.Delivery == "" || it.Delivery == "pending" {
-		if err := s.waitForTurn(ctx, it.ID, target); err != nil {
+	if spec.Features().Session && (it.Delivery == "" || it.Delivery == "pending") {
+		if err := s.waitForTurn(ctx, it.ID, spec.Target()); err != nil {
 			return err
 		}
 	}
-	_, err = target.Call(ctx, shim.SessionRequest{Method: "steer", Text: text})
-	return err
+	return execution.Send(ctx, spec, text)
 }
 
 // A running row can precede both the socket and the first turn. Only poll
@@ -117,10 +97,11 @@ func (s *Iterations) Watch(ctx context.Context, id string, after uint64) (Thread
 	if err != nil {
 		return ThreadBatch{}, err
 	}
-	if it.Status != "running" || it.ExecutionMode != "session" {
+	spec := s.spec(it)
+	if it.Status != "running" || !spec.Features().Session {
 		return ThreadBatch{}, harnesskit.ErrUnsupported
 	}
-	r, err := s.target(it).Call(ctx, shim.SessionRequest{Method: "watch", After: after})
+	r, err := spec.Target().Call(ctx, shim.SessionRequest{Method: "watch", After: after})
 	return ThreadBatch{RunID: id, Seq: r.Seq, Gap: r.Gap, Events: r.Events}, err
 }
 
@@ -155,7 +136,7 @@ func (s *Iterations) History(ctx context.Context, id string) (IterationHistory, 
 	if err != nil {
 		return out, err
 	}
-	if it.ExecutionMode != "session" {
+	if !s.spec(it).Features().Session {
 		return out, harnesskit.ErrUnsupported
 	}
 	caps, err := harnesskit.Catalog(it.Harness, it.ExecutionMode)
@@ -173,7 +154,7 @@ func (s *Iterations) History(ctx context.Context, id string) (IterationHistory, 
 		return out, err
 	}
 	if latest.Status == "running" && (latest.ID == id || it.SessionID != "" && latest.SessionID == it.SessionID && latest.Harness == it.Harness) {
-		r, e := s.target(latest).Call(ctx, shim.SessionRequest{Method: "history"})
+		r, e := s.spec(latest).Target().Call(ctx, shim.SessionRequest{Method: "history"})
 		if e != nil {
 			return out, e
 		}

@@ -11,7 +11,7 @@ import (
 	"github.com/alekzonder/tariboy/next/core/internal/agent"
 	"github.com/alekzonder/tariboy/next/core/internal/execution"
 	"github.com/alekzonder/tariboy/next/core/internal/iteration"
-	"github.com/alekzonder/tariboy/next/core/shim"
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/google/uuid"
 )
 
@@ -86,7 +86,7 @@ func (s *Iterations) tick(ctx context.Context, a Agent, recovering bool) (bool, 
 }
 
 func (s *Iterations) observe(ctx context.Context, it Iteration, recovering bool) error {
-	spec := s.r.spec(it.Agent, it.ID)
+	spec := s.spec(it)
 	active, err := execution.Active(spec)
 	if err != nil {
 		return err
@@ -98,15 +98,9 @@ func (s *Iterations) observe(ctx context.Context, it Iteration, recovering bool)
 			}
 		}
 		if it.Reason == "canceled" && !recovering {
-			if it.ExecutionMode == "session" {
-				ctx, cancel := context.WithTimeout(ctx, 150*time.Millisecond)
-				defer cancel()
-				_, err := s.target(it).Call(ctx, shim.SessionRequest{Method: "cancel"})
-				return err
-			}
-			return execution.Kill(spec)
+			return execution.Cancel(ctx, spec)
 		}
-		if it.ExecutionMode == "session" && (it.Delivery == "" || it.Delivery == "pending") && binding(&it, spec.IterationDir) {
+		if spec.Features().Session && (it.Delivery == "" || it.Delivery == "pending") && binding(&it, spec.IterationDir) {
 			return s.change(ctx, "bound", &it, func(tx *sql.Tx) (bool, error) { return false, iteration.Update(ctx, tx, &it) })
 		}
 		return nil
@@ -132,7 +126,7 @@ func (s *Iterations) observe(ctx context.Context, it Iteration, recovering bool)
 			it.Status = "completed"
 		}
 	}
-	if it.ExecutionMode == "session" {
+	if spec.Features().Session {
 		sessionResult(&it, spec.IterationDir, res, err)
 	}
 	return s.finish(ctx, it)
@@ -167,7 +161,7 @@ func (s *Iterations) launch(ctx context.Context, a Agent, trigger, instructions 
 		return Iteration{}, err
 	}
 	it := Iteration{Agent: a.Name, ExecutionMode: a.ExecutionMode, SessionPolicy: a.SessionPolicy, Harness: a.Harness, SessionID: a.SessionID, Digest: a.Digest, Trigger: trigger, Status: "running"}
-	if a.ExecutionMode == "session" {
+	if harnesskit.DescribeMode(a.ExecutionMode).Session {
 		it.CWD = s.r.agentCWD(a)
 	}
 	it.ID = uuid.NewString()
@@ -200,11 +194,7 @@ func (s *Iterations) launch(ctx context.Context, a Agent, trigger, instructions 
 		if instructions != "" {
 			spec.Prompt += "\n" + instructions
 		}
-		if a.ExecutionMode == "session" {
-			err = s.launchSession(ctx, it, a, spec)
-		} else {
-			err = execution.Launch(ctx, spec)
-		}
+		err = execution.Launch(ctx, spec)
 	}
 	if err != nil {
 		it.Status, it.Reason, it.ExitCode, it.EndedAt = "failed", "launch failed", -1, time.Now().UTC()

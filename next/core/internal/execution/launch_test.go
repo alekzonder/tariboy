@@ -35,7 +35,7 @@ func TestDetachedLaunch(t *testing.T) {
 	}
 	s := Spec{
 		ShimBin: bin, Socket: filepath.Join(dir, "s"), IterationDir: dir, IterationID: "one",
-		Agent: "a", CWD: dir, Harness: "stub", Prompt: "hello",
+		Agent: "a", CWD: dir, Harness: "stub", Mode: "exec", Prompt: "hello",
 		Env: []string{
 			"GOCOVERDIR=" + cmp.Or(os.Getenv("GOCOVERDIR"), dir),
 			"TARIBOY_STUB_HARNESS=" + stub, "PATH=/bin:/usr/bin",
@@ -64,13 +64,13 @@ func TestDetachedLaunch(t *testing.T) {
 	}
 	bad := s
 	bad.IterationID = "two"
-	if err := Kill(bad); err == nil {
+	if err := Cancel(t.Context(), bad); err == nil {
 		t.Fatal("killed other iteration")
 	}
-	if st, err := Status(s); err != nil || st.IterationID != "one" || st.PID <= 0 {
+	if st, err := Status(t.Context(), s); err != nil || st.IterationID != "one" || st.PID <= 0 {
 		t.Fatalf("status %+v %v", st, err)
 	}
-	if err := Kill(s); err != nil {
+	if err := Cancel(t.Context(), s); err != nil {
 		t.Fatal(err)
 	}
 	for {
@@ -116,7 +116,7 @@ func TestPrivateTerminal(t *testing.T) {
 	}
 	s := Spec{
 		ShimBin: bin, Socket: filepath.Join(dir, "shim.sock"), IterationDir: dir, IterationID: "term",
-		Agent: "a", CWD: dir, Harness: "stub", Interactive: true,
+		Agent: "a", CWD: dir, Harness: "stub", Mode: "tmux",
 		Env: []string{
 			"GOCOVERDIR=" + cmp.Or(os.Getenv("GOCOVERDIR"), dir),
 			"TARIBOY_STUB_HARNESS=" + stub, "SHELL=/bin/sh", "PATH=" + os.Getenv("PATH"),
@@ -127,7 +127,7 @@ func TestPrivateTerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() {
-		_ = Kill(s)
+		_ = Cancel(t.Context(), s)
 		for end := time.Now().Add(4 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
 			if active, _ := Active(s); !active {
 				return
@@ -186,7 +186,7 @@ func TestPrivateTerminal(t *testing.T) {
 	if _, err := Screen(wrong); err == nil {
 		t.Fatal("wrong screen")
 	}
-	if err := Send(wrong, "other"); err == nil {
+	if err := Send(t.Context(), wrong, "other"); err == nil {
 		t.Fatal("wrong terminal")
 	}
 }

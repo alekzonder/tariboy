@@ -576,8 +576,9 @@ func waitTmuxLog(dir, logPath string) {
 func runProcess(ctx context.Context, c SessionConfig) error {
 	s := &processShim{iterationID: c.Run, iterationDir: c.Dir, startedAt: formatTime(time.Now())}
 	cfg := c.Config
+	terminal := harnesskit.DescribeMode(cfg.Mode).Terminal
 	logPath := filepath.Join(c.Dir, "logs", "harness.stdout.log")
-	if cfg.Mode == "tmux" {
+	if terminal {
 		if err := s.supervise(&cfg, c.Socket, logPath); err != nil {
 			return err
 		}
@@ -622,13 +623,13 @@ func runProcess(ctx context.Context, c SessionConfig) error {
 	} else {
 		st := h.Status()
 		s.mu.Lock()
-		if cfg.Mode == "exec" {
+		if !terminal {
 			s.harnessPID = st.PID
 		}
 		s.mu.Unlock()
 		logShim(c.Dir, "started %s pid=%d", cfg.Mode, st.PID)
 		s.wait(res)
-		if cfg.Mode == "tmux" {
+		if terminal {
 			waitTmuxLog(c.Dir, logPath)
 		}
 	}

@@ -108,7 +108,7 @@ func sessionMain() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
-	if s.Config.Mode == "exec" || s.Config.Mode == "tmux" {
+	if !harnesskit.DescribeMode(s.Config.Mode).Session {
 		// Follow the directory inherited at fork even if it was renamed during startup.
 		cwd, err := os.Getwd()
 		if err != nil {
