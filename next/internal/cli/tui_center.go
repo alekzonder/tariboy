@@ -1,0 +1,313 @@
+package cli
+
+import (
+	"cmp"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/alekzonder/tariboy/next/core"
+	"github.com/charmbracelet/x/ansi"
+)
+
+var filters = [...]string{"All", "Needs you", "Working", "Ready"}
+
+func project(s sessionRow) string {
+	switch v := s.settings.(type) {
+	case core.Agent:
+		return v.CWD
+	case core.Thread:
+		return v.CWD
+	}
+	return ""
+}
+
+func (m *workspace) group(s sessionRow) string {
+	if m.byProject {
+		return project(s)
+	}
+	if s.kind == "agent" {
+		return "Agents"
+	}
+	return "Threads"
+}
+
+func bucket(state string) int {
+	switch state {
+	case "Starting", "Sending", "Working", "Stopping", "Terminal":
+		return 2
+	case "Done", "Stopped", "Idle":
+		return 3
+	default:
+		return 1
+	}
+}
+
+func (m *workspace) matches(s sessionRow) bool {
+	return m.filter == "" || strings.Contains(strings.ToLower(s.title+" "+s.id+" "+project(s)), strings.ToLower(m.filter))
+}
+
+func (m *workspace) filtered() []sessionRow {
+	if !m.byProject && m.filter == "" && m.tab == 0 {
+		return m.sessions
+	}
+	var rows []sessionRow
+	for _, s := range m.sessions {
+		if m.matches(s) && (m.tab == 0 || bucket(m.activity(s)) == m.tab) {
+			rows = append(rows, s)
+		}
+	}
+	if m.byProject {
+		slices.SortStableFunc(rows, func(a, b sessionRow) int { return strings.Compare(project(a), project(b)) })
+	}
+	return rows
+}
+
+func (m *workspace) pointAt(t target) bool {
+	m.cursor = 0
+	for i, s := range m.filtered() {
+		if s.target == t {
+			m.cursor = i
+			return true
+		}
+	}
+	return false
+}
+
+func (m *workspace) changeGroup(tab int, byProject bool) {
+	var t target
+	if rows := m.filtered(); m.cursor < len(rows) {
+		t = rows[m.cursor].target
+	}
+	m.byProject, m.tab = byProject, tab
+	m.pointAt(t)
+}
+
+func (m *workspace) jumpGroup(rows []sessionRow, step int) {
+	if len(rows) == 0 {
+		return
+	}
+	i := m.cursor
+	for range rows {
+		i = (i + step + len(rows)) % len(rows)
+		if m.group(rows[i]) != m.group(rows[m.cursor]) {
+			break
+		}
+	}
+	for i > 0 && m.group(rows[i-1]) == m.group(rows[i]) {
+		i--
+	}
+	m.cursor = i
+}
+
+func (m *workspace) sideKey(k tea.KeyPressMsg) tea.Cmd {
+	rows := m.filtered()
+	switch k.String() {
+	case "n":
+		return m.menu("New session", []choice{
+			{"Thread", "New conversation", func() tea.Cmd { return m.form("thread create", nil) }},
+			{"Agent", "New agent", func() tea.Cmd { return m.form("agent create", nil) }},
+		})
+	case "/":
+		m.search = true
+	case "ctrl+g":
+		m.changeGroup(m.tab, !m.byProject)
+	case "tab", "shift+tab":
+		step := 1
+		if k.String() == "shift+tab" {
+			step = -1
+		}
+		m.changeGroup((m.tab+len(filters)+step)%len(filters), m.byProject)
+	case "shift+up":
+		m.jumpGroup(rows, -1)
+	case "shift+down":
+		m.jumpGroup(rows, 1)
+	case "home":
+		m.cursor = 0
+	case "end":
+		m.cursor = max(0, len(rows)-1)
+	case "up", "down":
+		if len(rows) > 0 {
+			step := 1
+			if k.String() == "up" {
+				step = -1
+			}
+			m.cursor = (m.cursor + len(rows) + step) % len(rows)
+		}
+	case "right", "enter":
+		if m.cursor < len(rows) {
+			return m.selectSession(rows[m.cursor].target)
+		}
+	}
+	return nil
+}
+
+func (m *workspace) filterLine(width int) string {
+	var counts [len(filters)]int
+	for _, s := range m.sessions {
+		if m.matches(s) {
+			counts[0]++
+			counts[bucket(m.activity(s))]++
+		}
+	}
+	m.filterHits = make(map[int]int)
+	line := ""
+	start := 0
+	if width < 52 {
+		start = m.tab / 2 * 2
+	}
+	for i := start; i < len(filters); i++ {
+		label := fmt.Sprintf("%s %d", filters[i], counts[i])
+		pos := ansi.StringWidth(line)
+		if pos+len(label) > width {
+			return line + "›"
+		}
+		for x := range len(label) {
+			m.filterHits[pos+x+1] = i
+		}
+		if i == m.tab {
+			label = mint.Bold(true).Render(label)
+		} else {
+			label = muted.Render(label)
+		}
+		line += label + "  "
+	}
+	return line
+}
+
+func (m *workspace) centerRows(rows []sessionRow, width int, compact bool) ([]string, []int, int) {
+	var lines []string
+	var hits []int
+	at := 0
+	peers := similarTitles(rows, width)
+	names := map[string]string{}
+	for _, s := range rows {
+		dir := project(s)
+		base := filepath.Base(dir)
+		if other, ok := names[base]; ok && other != dir {
+			names[base] = ""
+		} else {
+			names[base] = dir
+		}
+	}
+	for i, s := range rows {
+		if i == 0 || m.group(rows[i-1]) != m.group(s) {
+			g := m.group(s)
+			count := 1
+			for i+count < len(rows) && m.group(rows[i+count]) == g {
+				count++
+			}
+			if m.byProject {
+				if g == "" {
+					g = "No project"
+				} else if base := filepath.Base(g); names[base] != "" {
+					g = base
+				}
+			}
+			lines = append(lines, lipgloss.NewStyle().Bold(true).Render(short(g, width-5))+muted.Render(fmt.Sprintf(" %d", count)))
+			hits = append(hits, -1)
+		}
+		label := m.sessionLabel(s, i, width, peers[i], compact)
+		for _, line := range strings.Split(label, "\n") {
+			if i == m.cursor {
+				at = len(lines)
+			}
+			lines = append(lines, line)
+			hits = append(hits, i)
+		}
+	}
+	return lines, hits, at
+}
+
+func (m *workspace) sidebar(w int) string {
+	width := w - 3
+	mode := "by Type"
+	if m.byProject {
+		mode = "by Project"
+	}
+	if m.onSide() {
+		mode += " ^g"
+	}
+	title := short("Command Center", width-len(mode)-1)
+	header := lipgloss.NewStyle().Bold(true).Render(title) + strings.Repeat(" ", max(1, width-len(mode)-ansi.StringWidth(title))) + muted.Render(mode)
+	lines := []string{header, ansi.Truncate(m.filterLine(width), width, "…"), muted.Render(strings.Repeat("─", width))}
+	m.sideHits = map[int]int{}
+	rows := m.filtered()
+	if m.search || m.filter != "" {
+		lines = append(lines, mint.Render(short(fmt.Sprintf("/ %s▏ %d/%d", m.filter, len(rows), len(m.sessions)), width)))
+	}
+	if m.help && m.onSide() {
+		lines = append(lines, strings.Split(centerHelp, "\n")...)
+	} else if len(rows) == 0 {
+		msg := "No sessions · n new"
+		if m.tab != 0 || m.filter != "" {
+			msg = "No matches · Esc clear"
+		}
+		lines = append(lines, muted.Render(short(msg, width)))
+	} else {
+		nav, hits, at := m.centerRows(rows, width, w == m.width || m.height < 21)
+		space := max(1, m.height-len(lines)-5)
+		start := max(0, at-space+1)
+		for i := start; i < min(start+space, len(nav)); i++ {
+			if hits[i] >= 0 {
+				m.sideHits[len(lines)+1] = hits[i]
+			}
+			lines = append(lines, nav[i])
+		}
+	}
+	body := lipgloss.NewStyle().Padding(1, 1, 0, 1).Width(w).Height(m.height - 2).MaxHeight(m.height - 2)
+	if w < m.width {
+		body = body.BorderRight(true).BorderStyle(lipgloss.NormalBorder()).BorderForeground(lipgloss.Color("8"))
+	}
+	return body.Render(strings.Join(lines, "\n"))
+}
+
+func (m *workspace) sessionLabel(s sessionRow, i, width int, peer string, compact bool) string {
+	state := m.activity(s)
+	marker := "  "
+	focused := m.onSide() && i == m.cursor
+	if focused {
+		marker = "› "
+	} else if s.target == m.selected {
+		marker = "• "
+	}
+	icon := "○"
+	style := muted
+	switch bucket(state) {
+	case 1:
+		icon = "!"
+		style = amber
+	case 2:
+		icon = "●"
+		style = violet
+	case 3:
+		if state == "Done" {
+			icon = "✓"
+			style = mint
+		}
+	}
+	detail := state
+	if dir := project(s); dir != "" && !m.byProject {
+		detail = sessionMeta(state, filepath.Base(dir))
+	}
+	if m.byProject {
+		detail = sessionMeta(state, cmp.Or(s.kind, "Session"))
+	}
+	titleWidth := width - 4
+	if compact {
+		detail = short(detail, min(width/2, max(len(state), width/3)))
+		titleWidth -= ansi.StringWidth(detail) + 1
+	}
+	title := marker + style.Render(icon) + " " + m.sessionTitle(s, titleWidth, peer)
+	line := title + "\n    " + style.Render(short(detail, width-4))
+	if compact {
+		line = title + strings.Repeat(" ", max(1, width-ansi.StringWidth(title)-ansi.StringWidth(detail))) + style.Render(detail)
+	}
+	if focused {
+		return highlight.Width(width).Render(line)
+	}
+	return line
+}

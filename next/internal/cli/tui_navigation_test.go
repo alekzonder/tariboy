@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/alekzonder/tariboy/next/internal/config"
+	"github.com/charmbracelet/x/ansi"
 )
 
 func navModel(t *testing.T) *workspace {
@@ -225,14 +226,15 @@ func TestTUINestedSwitch(t *testing.T) {
 		m.open(m.sessions[0].target)
 		pressKey(m, tea.KeyTab)
 		typeKeys(m, "/")
-		pressKey(m, tea.KeyTab)
+		pressKey(m, tea.KeyEsc)
+		pressKey(m, tea.KeyRight)
 		m.sections()
 		m.form("thread create", nil)
 		pressKey(m, tea.KeyEnter)
 		typeKeys(m, "/cod")
 		pressKey(m, tea.KeyTab)
 		pressKey(m, tea.KeyDown)
-		if !m.onSide() || !strings.Contains(m.View().Content, "❯ Second") {
+		if !m.onSide() || !strings.Contains(ansi.Strip(m.View().Content), "› ! Second") {
 			t.Fatal("missing session cursor", m.View().Content)
 		}
 		pressKey(m, tea.KeyEnter)
@@ -308,7 +310,7 @@ func TestTUIClickSwitch(t *testing.T) {
 	if !strings.Contains(m.View().Content, "Discard changes") {
 		t.Fatal("choice discarded without confirmation")
 	}
-	m.click(40, 5)
+	m.click(40, 5+m.pageOffset(m.top()))
 	if m.selected != dest || m.top() != nil {
 		t.Fatal("click did not confirm")
 	}

@@ -4,7 +4,6 @@ import (
 	"slices"
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/alekzonder/tariboy/next/core"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -115,7 +114,7 @@ func (m *workspace) sessionTitle(s sessionRow, width int, peer string) string {
 	start := 0
 	if m.filter != "" {
 		match := strings.ToLower(m.filter)
-		if !strings.Contains(strings.ToLower(label), match) {
+		if !strings.Contains(strings.ToLower(label), match) && strings.Contains(strings.ToLower(s.id), match) {
 			label = safeText(s.id)
 		}
 		before, _, _ := strings.Cut(strings.ToLower(label), match)
@@ -144,36 +143,6 @@ func (m *workspace) sessionTitle(s sessionRow, width int, peer string) string {
 	return ansi.Truncate(label, width, "…")
 }
 
-func (m *workspace) sessionLabel(s sessionRow, i, width int, peer string) string {
-	state := m.activity(s)
-	focused := m.onSide() && i == m.cursor
-	marker := ""
-	if focused {
-		marker = "❯ "
-	} else if s.target == m.selected {
-		marker = "• "
-	}
-	title := marker + m.sessionTitle(s, width-len(state)-1-ansi.StringWidth(marker), peer)
-	gap := strings.Repeat(" ", max(1, width-lipgloss.Width(title)-len(state)))
-	if focused {
-		return highlight.Width(width).Render(title + gap + state)
-	}
-	if s.target == m.selected {
-		title = mint.Render(title)
-	}
-	style := muted
-	switch state {
-	case "Working", "Terminal", "Starting", "Stopping", "Sending":
-		style = violet.Bold(true)
-	case "Done":
-		style = mint.Bold(true)
-	case "Idle":
-	default:
-		style = amber.Bold(true)
-	}
-	return title + gap + style.Render(state)
-}
-
 func middle(label string, width int) string {
 	if ansi.StringWidth(label) <= width {
 		return label
@@ -183,14 +152,7 @@ func middle(label string, width int) string {
 }
 
 func (m *workspace) sessionSummary(s sessionRow) string {
-	var dir string
-	switch current := s.settings.(type) {
-	case core.Agent:
-		dir = current.CWD
-	case core.Thread:
-		dir = current.CWD
-	}
-	return short(sessionMeta(s.title, m.activity(s), dir), m.width-2)
+	return short(sessionMeta(s.title, m.activity(s), project(s)), m.width-2)
 }
 
 func sessionHint(a core.Agent) string {

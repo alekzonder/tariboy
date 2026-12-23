@@ -79,7 +79,7 @@ func TestTUINavigateChat(t *testing.T) {
 	if !strings.Contains(ansi.Strip(m.sidebar(21)), "12") {
 		t.Error("missing suffix")
 	}
-	pressKey(m, tea.KeyRight)
+	pressKey(m, tea.KeyDown, tea.ModShift)
 	if m.cursor != 1 {
 		t.Error("missing group shortcut")
 	}
@@ -89,7 +89,8 @@ func TestTUINavigateChat(t *testing.T) {
 		t.Fatal("extra Enter")
 	}
 	m.notice = "old"
-	pressKey(m, 'g', tea.ModCtrl)
+	pressKey(m, 'x', tea.ModCtrl)
+	typeKeys(m, "o")
 	if m.sideWidth() != 0 || m.notice != "" {
 		t.Fatal("sidebar or notice")
 	}
@@ -97,7 +98,7 @@ func TestTUINavigateChat(t *testing.T) {
 	if m.sideWidth() == 0 {
 		t.Fatal("no way back")
 	}
-	pressKey(m, tea.KeyTab)
+	pressKey(m, tea.KeyRight)
 	m.events = timeline{{Kind: "tool", ItemID: "a1", Command: "pwd"}, {Kind: "tool", ItemID: "a2", Command: "date"}}
 	m.renderFeed()
 	pressKey(m, tea.KeyUp, tea.ModAlt)

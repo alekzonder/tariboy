@@ -24,7 +24,7 @@ func TestTUIAgentActivity(t *testing.T) {
 	m.replaceRows(rows)
 	view := ansi.Strip(m.sidebar(21))
 	for _, line := range []string{"automatic Idle", "manual Working", "offline Unknown"} {
-		if !strings.Contains(strings.Join(strings.Fields(view), " "), line) {
+		if !strings.Contains(strings.Join(strings.Fields(strings.ReplaceAll(view, "│", "")), " "), line) {
 			t.Errorf("want %q in %s", line, view)
 		}
 	}

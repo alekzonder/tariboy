@@ -33,6 +33,14 @@ func (m *workspace) selectSession(t target) tea.Cmd {
 	return m.leave(m.pages, func() tea.Cmd {
 		m.search = false
 		m.notice = ""
+		if !slices.ContainsFunc(m.sessions, func(s sessionRow) bool { return s.target == t }) {
+			m.notice = "Session no longer available"
+			return nil
+		}
+		if t == m.selected {
+			m.pages = nil
+			return m.focus(false)
+		}
 		return m.open(t)
 	})
 }
@@ -111,6 +119,9 @@ func (m *workspace) menuKey(p *page, k tea.KeyPressMsg) tea.Cmd {
 	n := len(p.items)
 	if p.all != nil {
 		if k.String() == "backspace" {
+			if p.slash && p.query == "" {
+				return m.back()
+			}
 			p.filterItems(deleteRune(p.query))
 			return nil
 		}
