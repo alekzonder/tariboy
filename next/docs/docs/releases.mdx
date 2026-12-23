@@ -32,6 +32,27 @@ and start with fresh [state](architecture/state-model.mdx). Remove
 old TARIBOY_* overrides from the launch environment. Never synthesize
 a VERSION marker. No data migration is provided.
 
+## Changes in 0.916.0
+
+Codex 0.179.0 accepts steering during a session iteration. The workspace
+keeps unsent messages and distinguishes a busy turn from uncertain delivery.
+Use F6 to edit a running agent. Settings and new grants apply on the next
+launch. Revocations take effect immediately.
+
+A [persistent session](architecture/iteration-loop.mdx#execution-modes)
+survives temporary switches to fresh, exec and tmux. Codex can resume in a
+new directory with its previous conversation. Incompatible harness, image
+or directory changes pause launches. Restore the settings shown by
+`agent get` to resume the previous schedule, or explicitly reset the idle
+session. Reset disables automatic runs. A new image digest now requires
+this decision when a persistent session is bound.
+
+This release also improves cancellation, daemon recovery, module cleanup
+and terminal attachment. Keep the existing format 2 base. Reopen TUI
+clients after upgrading. Existing shims retain their original code until
+they exit. Before rolling back, finish active work and restore any saved
+binding. Earlier versions do not recognize paused sessions or grant limits.
+
 ## Changes in 0.915.0
 
 In the [interactive workspace](binaries/operator-cli.mdx#interactive-workspace),
