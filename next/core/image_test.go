@@ -37,9 +37,6 @@ func TestAgentAndMail(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer r.Close()
-	if err := r.Start(ctx); err != nil {
-		t.Fatal(err)
-	}
 	im, err := r.Images.Build(project(t, "hello"), "demo", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -51,7 +48,7 @@ func TestAgentAndMail(t *testing.T) {
 	if _, err := r.Mail.Send(ctx, "operator:local", mailkit.SendParams{To: []string{"agent:bob", "agent:absent"}, Text: "rollback"}); err == nil {
 		t.Fatal("missing recipient")
 	}
-	until := time.Now().Add(10 * time.Millisecond)
+	until := time.Now()
 	p := mailkit.SendParams{To: []string{"agent:bob"}, Text: "hi", Deadline: &until, Key: "one"}
 	for range 2 {
 		if _, err := r.Mail.Send(ctx, "operator:local", p); err != nil {
@@ -64,6 +61,10 @@ func TestAgentAndMail(t *testing.T) {
 	}
 	if _, err := r.Mail.Read(ctx, "operator:local", inbox[0].ID); err == nil {
 		t.Fatal("read recipient copy")
+	}
+	// Start the expiry loop only after checking the original delivery.
+	if err := r.Start(ctx); err != nil {
+		t.Fatal(err)
 	}
 	for {
 		notices, err := r.Mail.List(ctx, "operator:local", mailkit.ListParams{})
@@ -170,16 +171,32 @@ func TestAgentPatch(t *testing.T) {
 	if _, err := r.Agents.Create(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
-	a, err := r.Agents.Patch(ctx, core.AgentPatch{Name: "bob", Interactive: new(true)})
+	a, err := r.Agents.Patch(ctx, core.AgentPatch{Name: "bob", Interactive: new(true), Prompt: new("hello")})
 	if err != nil || a.ExecutionMode != "tmux" || len(a.Capabilities) != 1 {
 		t.Fatal(a, err)
 	}
-	if _, err := r.Agents.Patch(ctx, core.AgentPatch{Name: "bob", TimeoutSeconds: new(-1), Model: new("bad")}); err == nil {
-		t.Fatal("accepted invalid timeout")
+	for _, patch := range []core.AgentPatch{
+		{Name: "bob", IntervalSeconds: new(-1), Model: new("bad")},
+		{Name: "bob", TimeoutSeconds: new(-1), Model: new("bad")},
+	} {
+		if _, err := r.Agents.Patch(ctx, patch); err == nil {
+			t.Fatal("accepted negative duration", patch)
+		}
 	}
 	b, err := r.Agents.Patch(ctx, core.AgentPatch{Name: "bob", ExecutionMode: new("session"), Capabilities: &[]string{}})
 	if err != nil || b.ExecutionMode != "session" || b.Interactive || len(b.Capabilities) != 0 || b.Model != "" {
 		t.Fatal(b, err)
+	}
+	saved, err := r.Agents.Get(ctx, "bob")
+	if err != nil || saved.Prompt != "hello" {
+		t.Fatal(saved, err)
+	}
+	if _, err := r.Agents.Patch(ctx, core.AgentPatch{Name: "bob", Prompt: new("")}); err != nil {
+		t.Fatal(err)
+	}
+	saved, err = r.Agents.Get(ctx, "bob")
+	if err != nil || saved.Prompt != "" {
+		t.Fatal(saved, err)
 	}
 }
 

@@ -22,7 +22,7 @@ import (
 // t.Setenv or change TERM, or send SIGHUP to the test process, which every
 // in-process RunTmuxSupervisor would receive.
 func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && os.Args[1] == TmuxSupervisorMode {
+	if len(os.Args) > 1 && (os.Args[1] == TmuxSupervisorMode || os.Args[1] == "session") {
 		if err := Main(os.Args[1:]); err != nil {
 			os.Exit(1)
 		}
@@ -63,18 +63,18 @@ func waitForPIDFile(path string, timeout time.Duration) int {
 
 func processGone(pid int) bool { return syscall.Kill(pid, 0) != nil }
 
-// processStopped reports whether pid is in the stopped state, from
+// hasProcessState reads the child state from
 // /proc/<pid>/stat on Linux and ps elsewhere.
-func processStopped(pid int) bool {
+func hasProcessState(pid int, state byte) bool {
 	if data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat"); err == nil {
 		// The state follows the parenthesised command name.
 		if i := strings.LastIndexByte(string(data), ')'); i >= 0 && i+2 < len(data) {
-			return data[i+2] == 'T'
+			return data[i+2] == state
 		}
 		return false
 	}
 	out, err := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
-	return err == nil && strings.HasPrefix(strings.TrimSpace(string(out)), "T")
+	return err == nil && strings.HasPrefix(strings.TrimSpace(string(out)), string(state))
 }
 
 // A zero deadline means "no hard timeout" — the watchdog must never fire on its
@@ -239,7 +239,7 @@ exit 23
 		t.Fatal(err)
 	}
 	// The supervisor's wait is notified once the harness is really stopped.
-	if !waitFor(2*time.Second, func() bool { return processStopped(pid) }) {
+	if !waitFor(2*time.Second, func() bool { return hasProcessState(pid, 'T') }) {
 		t.Fatal("harness did not stop after SIGSTOP")
 	}
 	if err := syscall.Kill(pid, syscall.SIGCONT); err != nil && !errors.Is(err, syscall.ESRCH) {
@@ -724,5 +724,60 @@ func TestTmuxLogDrainTimeoutWarns(t *testing.T) {
 	_, message, _ := strings.Cut(string(data), " ")
 	if message != "WARN tmux log drain timed out, journal may be incomplete\n" {
 		t.Fatalf("unexpected shim log %q", data)
+	}
+}
+
+func TestProcessDeadlineAndReport(t *testing.T) {
+	s := &processShim{}
+	client := Dial(serveShortSocket(t, s))
+	if err := client.SetHardDeadline(formatTime(time.Now())); err == nil {
+		t.Fatal("set deadline without a watchdog")
+	}
+	if r, err := client.Report(); err != nil || r.Finished || r.Result != nil {
+		t.Fatalf("running: %+v, %v", r, err)
+	}
+	fired := make(chan struct{})
+	s.mu.Lock()
+	s.watchdog = newDeadlineWatchdog(time.Time{}, func() { close(fired) })
+	s.mu.Unlock()
+	defer s.watchdog.Stop()
+	if err := client.SetHardDeadline("bad"); err == nil {
+		t.Fatal("accepted malformed deadline")
+	}
+	if err := client.SetHardDeadline(formatTime(time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-fired:
+	case <-time.After(time.Second):
+		t.Fatal("watchdog never fired")
+	}
+	s.mu.Lock()
+	s.finished, s.result = true, &IterationResult{ExitCode: 137, TerminationReason: "hard_timeout"}
+	s.mu.Unlock()
+	if r, err := client.Report(); err != nil || !r.Finished || r.Result == nil || *r.Result != *s.result {
+		t.Fatalf("completed: %+v, %v", r, err)
+	}
+}
+
+func TestObserveAlreadyExitedHarness(t *testing.T) {
+	cmd := exec.Command("/bin/true")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer cmd.Wait()
+	pid := cmd.Process.Pid
+	if !waitFor(2*time.Second, func() bool { return hasProcessState(pid, 'Z') }) {
+		t.Fatal("child did not exit")
+	}
+	done := make(chan error, 1)
+	go func() { done <- waitChildExit(pid) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("missed child exit before observation")
 	}
 }

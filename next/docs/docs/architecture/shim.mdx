@@ -17,7 +17,9 @@ Interactive runs use a private tmux server. The pane supervisor reacquires
 the startup lock, checks the shim socket and reports the child PID and exit
 using a per-run token. It saves the exit status before reporting completion.
 Each terminal client gets its own PTY. Detaching leaves other clients and
-the iteration running.
+the iteration running. On the private control socket the Attach request
+and acknowledgment each end in one LF byte. All subsequent bytes belong
+to the terminal stream, including an initial newline.
 
 A daemon restart checks the recorded iteration identity, activity and
 `result.json`. It can resume control of a live iteration or commit its

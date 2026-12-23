@@ -243,6 +243,14 @@ func (h *Host) start(ctx context.Context, name string, restart bool) error {
 	if err != nil {
 		return err
 	}
+	root, err := h.openRoot(name)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	if err := restoreRemoval(root, info.Manifest); err != nil {
+		return err
+	}
 	if !info.Enabled {
 		if restart {
 			return errors.New("module disabled")
@@ -330,13 +338,7 @@ func (h *Host) uninstall(ctx context.Context, name string, purge bool, expected 
 	if expected != nil && expected != token {
 		return errors.New("installation changed")
 	}
-	if err := directory(h.root); err != nil {
-		return err
-	}
-	if err := checkDir(filepath.Join(h.root, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	root, err := os.OpenRoot(h.root)
+	root, err := h.openRoot(name)
 	if err != nil {
 		return err
 	}
@@ -348,7 +350,8 @@ func (h *Host) uninstall(ctx context.Context, name string, purge bool, expected 
 		dir = name
 	}
 	staged := ".removing-" + name
-	if _, err := h.Inspect(ctx, name); err != nil {
+	info, err := h.Inspect(ctx, name)
+	if err != nil {
 		// A previous uninstall may have committed before cleanup failed.
 		if errors.Is(err, sql.ErrNoRows) {
 			if _, statErr := root.Lstat(staged); statErr == nil {
@@ -364,6 +367,9 @@ func (h *Host) uninstall(ctx context.Context, name string, purge bool, expected 
 		return err
 	}
 	h.stop(name)
+	if err := restoreRemoval(root, info.Manifest); err != nil {
+		return err
+	}
 	// Keep private data outside the install path until the database commits.
 	moveErr := root.Rename(dir, staged)
 	if moveErr != nil && !errors.Is(moveErr, os.ErrNotExist) {
@@ -380,6 +386,41 @@ func (h *Host) uninstall(ctx context.Context, name string, purge bool, expected 
 	delete(h.installations, name)
 	h.mu.Unlock()
 	return root.RemoveAll(staged)
+}
+
+func (h *Host) openRoot(name string) (*os.Root, error) {
+	if err := directory(h.root); err != nil {
+		return nil, err
+	}
+	if err := checkDir(filepath.Join(h.root, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	return os.OpenRoot(h.root)
+}
+
+// A surviving DB row means the rename never committed. Only a purge
+// moves the entire module directory. The caller holds the name reservation.
+func restoreRemoval(root *os.Root, m moduleproto.Manifest) error {
+	staged := ".removing-" + m.Name
+	info, err := root.Lstat(staged)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return errors.New("expected staged module directory")
+	}
+	if _, err := root.Lstat(m.Name); errors.Is(err, os.ErrNotExist) {
+		return root.Rename(staged, m.Name)
+	} else if err != nil {
+		return err
+	}
+	if _, err := packageContents(root.FS(), staged, m.Binary); err != nil {
+		return err
+	}
+	return root.Rename(staged, filepath.Join(m.Name, "package"))
 }
 
 func (h *Host) Logs(ctx context.Context, name string) (string, error) {

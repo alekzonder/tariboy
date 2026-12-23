@@ -30,9 +30,17 @@ func TestControlBindBeforeStart(t *testing.T) {
 		if err := os.MkdirAll(filepath.Join(dir, "logs"), 0700); err != nil {
 			t.Fatal(err)
 		}
-		err := runProcess(t.Context(), SessionConfig{SessionTarget: SessionTarget{Socket: busySocketPath(t), Run: "run"}, Dir: dir, Config: harnesskit.Config{CWD: dir, Harness: "stub", Mode: mode, Bare: true}})
+		stub := filepath.Join(dir, "stub")
+		if err := os.WriteFile(stub, []byte("#!/bin/sh\n: > started\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		env := append(os.Environ(), "TARIBOY_STUB_HARNESS="+stub)
+		err := runProcess(t.Context(), SessionConfig{SessionTarget: SessionTarget{Socket: busySocketPath(t), Run: "run"}, Dir: dir, Config: harnesskit.Config{CWD: dir, Env: env, Harness: "stub", Mode: mode, Bare: true}})
 		if err == nil || !strings.Contains(err.Error(), "bind shim rpc socket") {
 			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "started")); !os.IsNotExist(err) {
+			t.Fatalf("%s harness started before socket bind: %v", mode, err)
 		}
 	}
 }

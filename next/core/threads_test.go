@@ -135,6 +135,12 @@ func TestThreadLifecycle(t *testing.T) {
 	if err := os.WriteFile(trace, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
+	if data, err := r.Threads.HistoryForRun(ctx, id, first); !errors.Is(err, harnesskit.ErrBusy) || len(data) != 0 || len(runs) != 0 {
+		t.Fatal("stale run read or launched a session", data, err)
+	}
+	if methods, err := os.ReadFile(trace); err != nil || len(methods) != 0 {
+		t.Fatal("stale run contacted harness", string(methods), err)
+	}
 	h, err := r.Threads.History(ctx, id)
 	if err != nil || len(h) != 1 || h[0].Text != "history" {
 		t.Fatal(h, err)
@@ -217,7 +223,17 @@ func TestThreadIdleAndPrivacy(t *testing.T) {
 	if err = r.Threads.Send(ctx, a.ID, "private-prompt"); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(2 * o.ThreadIdleTimeout)
+	awaitIteration(t, func() bool {
+		got, err := r.Threads.Get(ctx, a.ID)
+		return err == nil && got.Status == "permission" && len(got.Permissions) > 0
+	})
+	// A pending permission must survive the idle timeout.
+	select {
+	case run := <-closed:
+		close(release)
+		t.Fatal("idle shutdown while awaiting permission", run)
+	case <-time.After(2 * o.ThreadIdleTimeout):
+	}
 	batch, err := r.Threads.Watch(ctx, a.ID, "", 0)
 	if err != nil || len(batch.Events) != 3 || batch.Events[0].Kind != "started" || batch.Gap {
 		t.Fatal(batch, err)

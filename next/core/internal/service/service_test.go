@@ -4,7 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strconv"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/alekzonder/tariboy/next/core/internal/events"
 	"github.com/alekzonder/tariboy/next/core/internal/storage"
@@ -42,67 +46,97 @@ func TestRevocation(t *testing.T) {
 }
 
 func TestDelivery(t *testing.T) {
+	synctest.Test(t, testDelivery)
+}
+
+func testDelivery(t *testing.T) {
 	ctx := t.Context()
-	s, err := storage.Open(t.TempDir())
+	store, err := storage.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
-	b, err := events.Open(s.DB, 2)
+	defer store.Close()
+	bus, err := events.Open(store.DB, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer b.Close()
-	var calls []moduleproto.Event
+	defer bus.Close()
+	const name = "core.agent.created"
+	send := func(name string) events.Event {
+		t.Helper()
+		var event events.Event
+		if err := store.Update(ctx, func(tx *sql.Tx) error {
+			var err error
+			event, err = bus.Append(ctx, tx, name, 1)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		bus.Notify(event)
+		return event
+	}
 	var reg rpckit.Registry
-	err = rpckit.Register(&reg, moduleproto.EventMethod, func(_ context.Context, e moduleproto.Event) (moduleproto.Ack, error) {
+	var calls []moduleproto.Event
+	resume := make(chan struct{})
+	err = rpckit.Register(&reg, moduleproto.EventMethod, func(ctx context.Context, e moduleproto.Event) (moduleproto.Ack, error) {
 		calls = append(calls, e)
-		if len(calls) == 1 {
+		switch len(calls) {
+		case 1:
 			return moduleproto.Ack{}, errors.New("retry")
+		case 2:
+			select {
+			case <-resume:
+			case <-ctx.Done():
+				return moduleproto.Ack{}, ctx.Err()
+			}
 		}
 		return moduleproto.Ack{ID: e.ID}, nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	current := true
-	sub := Subscription{Bus: b, Consumer: "module:test", Names: []string{"core.agent.created"}, Current: func() bool { return current }, Client: &reg}
-	drain := func() error {
-		batch, err := b.Replay(ctx, sub.Consumer)
-		if err != nil {
-			return err
-		}
-		return sub.drain(ctx, batch)
+	life, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var revoked atomic.Bool
+	sub := Subscription{Bus: bus, Consumer: "module:test", Names: []string{name}, Current: func() bool { return !revoked.Load() }, Client: &reg}
+	sub.Start(life)
+	send("private")
+	send(name)
+	synctest.Wait()
+	time.Sleep(time.Second)
+	synctest.Wait()
+	if len(calls) != 2 || calls[0].ID != calls[1].ID || calls[0].Name != name {
+		t.Fatal("expected redelivery", calls)
 	}
-	appendEvent := func(name string) {
-		if err := s.Update(ctx, func(tx *sql.Tx) error { _, err := b.Append(ctx, tx, name, 1); return err }); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := drain(); err != nil {
-		t.Fatal(err)
-	}
-	appendEvent("private")
-	appendEvent("core.agent.created")
-	if drain() == nil {
-		t.Fatal("missing failure")
-	}
-	if err := drain(); err != nil || len(calls) != 2 || calls[0].Name != "core.agent.created" || calls[0].ID != calls[1].ID {
-		t.Fatal(calls, err)
+	// Exhaust the live hint queue and prune history while the recipient is blocked.
+	for range 100 {
+		bus.Notify(events.Event{})
 	}
 	for range 3 {
-		appendEvent("private")
+		send("private")
 	}
-	if err := drain(); err != nil || len(calls) != 3 || !calls[2].Reset {
-		t.Fatal(calls, err)
+	close(resume)
+	synctest.Wait()
+	if len(calls) != 3 || !calls[2].Reset {
+		t.Fatal("expected reset", calls)
 	}
-	appendEvent("core.agent.created")
-	current = false
-	if drain() == nil || len(calls) != 3 {
-		t.Fatal("delivered after revoke")
+	revoked.Store(true)
+	next := send(name)
+	synctest.Wait()
+	if len(calls) != 3 {
+		t.Fatal("delivered after revoke", calls)
 	}
-	current = true
-	if err := drain(); err != nil || len(calls) != 4 || calls[3].Reset {
-		t.Fatal(calls, err)
+	revoked.Store(false)
+	time.Sleep(time.Second)
+	synctest.Wait()
+	if len(calls) != 4 || calls[3].ID != strconv.FormatInt(next.ID, 10) || calls[3].Reset {
+		t.Fatal("failed to resubscribe", calls)
+	}
+	cancel()
+	synctest.Wait()
+	send(name)
+	synctest.Wait()
+	if len(calls) != 4 {
+		t.Fatal("delivery after cancellation", calls)
 	}
 }

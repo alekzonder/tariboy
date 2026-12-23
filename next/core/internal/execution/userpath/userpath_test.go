@@ -308,3 +308,19 @@ func waitFor(d time.Duration, f func() bool) bool {
 	}
 	return f()
 }
+
+func TestResolveCombinedOutputLimit(t *testing.T) {
+	const stdout = "\x00TARIBOY_PATH\x00/\x00TARIBOY_PATH\x00"
+	for _, extra := range []int{0, 1} {
+		shell := writeShell(t, 0700, fmt.Sprintf(`printf '%%*s' %d '' >&2
+PATH=/ /bin/sh -c "$2"
+`, (64<<10)-len(stdout)+extra))
+		got, err := Resolve(t.Context(), shell)
+		if extra == 0 && (err != nil || got != "/") {
+			t.Fatalf("at limit: %q, %v", got, err)
+		}
+		if extra == 1 && !errors.Is(err, errOutputTooLarge) {
+			t.Fatalf("over limit: %q, %v", got, err)
+		}
+	}
+}

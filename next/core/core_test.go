@@ -35,6 +35,9 @@ func TestOwnerAndReopen(t *testing.T) {
 	if err := r.Close(); err != nil {
 		t.Fatal(err)
 	}
+	if err := r.Close(); err != nil {
+		t.Fatal("second close", err)
+	}
 	if _, err := os.Stat(filepath.Join(dir, "core.db")); err != nil {
 		t.Fatal(err)
 	}

@@ -4,7 +4,6 @@
 package shim
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -217,18 +216,18 @@ func serveConn(conn net.Conn, h Handler) {
 		}
 		var p AttachParams
 		_ = json.Unmarshal(req.Params, &p) // optional params: defaults apply when absent or malformed
-		// Clear the deadline before the ACK/Attach: the attach stream is
-		// long-lived and must have no deadline once Attach owns the conn.
-		_ = conn.SetDeadline(time.Time{})                     // clearing the deadline; a failure surfaces on the next I/O
-		writeResp(conn, Response{JSONRPC: "2.0", ID: req.ID}) // ACK
 		defer conn.Close()
-		// dec's internal buffer may already hold bytes read past the
-		// request line: at minimum the trailing newline json.Encoder
-		// always appends (a framing artifact, not stream data), and
-		// possibly genuine stream bytes the client sent right after.
-		// Strip the framing newline, then replay whatever's left so
-		// Attach sees a contiguous, uncorrupted stream.
-		streamConn := newPrefixedConn(conn, bytes.NewReader(trimEncoderNewline(dec.Buffered())))
+		streamConn, err := attachStream(conn, dec)
+		if err != nil {
+			writeResp(conn, Response{JSONRPC: "2.0", ID: req.ID, Error: &RPCError{Code: -32700, Message: "parse error"}})
+			return
+		}
+		if err := json.NewEncoder(conn).Encode(Response{JSONRPC: "2.0", ID: req.ID}); err != nil {
+			return
+		}
+		if err := conn.SetDeadline(time.Time{}); err != nil {
+			return
+		}
 		_ = sh.Attach(streamConn, p) // stream ended; nothing more to write on a raw tunnel
 		return
 	}
@@ -515,7 +514,7 @@ func (c *Client) Attach(cols, rows int) (net.Conn, error) {
 		return nil, err
 	}
 	// Read the ACK line (a Response with Error==nil) without consuming stream bytes.
-	dec := json.NewDecoder(conn)
+	dec := json.NewDecoder(io.LimitReader(conn, sessionFrame))
 	var resp Response
 	if err := dec.Decode(&resp); err != nil {
 		conn.Close()
@@ -525,54 +524,42 @@ func (c *Client) Attach(cols, rows int) (net.Conn, error) {
 		conn.Close()
 		return nil, resp.Error
 	}
-	// NOTE: dec may have buffered stream bytes past the ACK's own framing
-	// newline; callers must read via the returned prefixedConn (see
-	// newPrefixedConn) so no output is lost, and the framing newline
-	// itself must not be mistaken for stream data.
+	stream, err := attachStream(conn, dec)
+	if err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("attach ack: %w", err)
+	}
 	if err := conn.SetDeadline(time.Time{}); err != nil {
 		conn.Close()
 		return nil, err
 	}
-	return newPrefixedConn(conn, bytes.NewReader(trimEncoderNewline(dec.Buffered()))), nil
+	return stream, nil
 }
 
 func (c *Client) Resize(cols, rows int) error {
 	return c.call(MethodResize, ResizeParams{Cols: cols, Rows: rows}, nil)
 }
 
-// prefixedConn wraps a net.Conn whose ACK-reading json.Decoder may have
-// buffered bytes past the ACK line; those buffered bytes are replayed first
-// so no stream data is lost.
 type prefixedConn struct {
 	net.Conn
-	pre io.Reader // buffered bytes read by the ACK decoder, replayed first
+	pre io.Reader
 }
 
-func newPrefixedConn(c net.Conn, buffered io.Reader) net.Conn {
-	return &prefixedConn{Conn: c, pre: io.MultiReader(buffered, c)}
-}
 func (p *prefixedConn) Read(b []byte) (int, error) { return p.pre.Read(b) }
 
-// trimEncoderNewline reads r (a json.Decoder's Buffered() leftover) and
-// strips exactly one leading '\n', the framing delimiter json.Encoder always
-// appends after a value and that Decode never consumes. Without this, that
-// delimiter would be mistaken for the first byte of a subsequent raw stream
-// (e.g. the attach request/ACK immediately followed by tunnel data),
-// corrupting it by one spurious byte.
-//
-// Caveat: this relies on the framing newline already being present in
-// Buffered() by the time we read it, which holds for a well-behaved client
-// that issues a single Write per Encode over a local unix-socket connection
-// (the common case here). If the kernel ever delivered the newline in a
-// separate read from the JSON body (e.g. body and newline split across TCP
-// segments, or a client that writes the newline separately), Buffered()
-// could still be empty of it at this point and it would leak through as the
-// first stream byte instead of being stripped. Low risk for local unix-socket
-// IPC but not airtight.
-func trimEncoderNewline(r io.Reader) []byte {
-	b, _ := io.ReadAll(r)
-	if len(b) > 0 && b[0] == '\n' {
-		return b[1:]
+// Decode stops before the LF, which may be buffered with the first terminal
+// bytes or still in the socket. Consume exactly one LF under the RPC deadline.
+func attachStream(conn net.Conn, dec *json.Decoder) (net.Conn, error) {
+	r := io.MultiReader(dec.Buffered(), conn)
+	var delimiter [1]byte
+	if dec.InputOffset() >= sessionFrame {
+		return nil, fmt.Errorf("attach frame too large")
 	}
-	return b
+	if _, err := io.ReadFull(r, delimiter[:]); err != nil {
+		return nil, err
+	}
+	if delimiter[0] != '\n' {
+		return nil, fmt.Errorf("invalid attach delimiter")
+	}
+	return &prefixedConn{conn, r}, nil
 }

@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -191,6 +193,12 @@ func (h *Host) install(ctx context.Context, path string, approved moduleproto.Pe
 	}
 	defer h.release(m.Name)
 
+	// Preview's snapshot predates the name reservation.
+	if _, err := h.Inspect(ctx, m.Name); err == nil {
+		return Info{}, errors.New("module already installed")
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return Info{}, err
+	}
 	if err = checkDir(h.root); err != nil {
 		return Info{}, err
 	}
@@ -204,7 +212,7 @@ func (h *Host) install(ctx context.Context, path string, approved moduleproto.Pe
 		return Info{}, err
 	}
 	dest := filepath.Join(dir, "package")
-	if err = os.Mkdir(dest, 0700); err != nil {
+	if err = preparePackage(dest, m.Binary); err != nil {
 		return Info{}, err
 	}
 	raw, err := json.Marshal(m)
@@ -225,6 +233,29 @@ func (h *Host) install(ctx context.Context, path string, approved moduleproto.Pe
 	h.installations[m.Name] = new(byte)
 	h.mu.Unlock()
 	return Info{Manifest: m}, nil
+}
+
+// Only an empty directory or a single copied executable can precede the INSERT.
+func preparePackage(dir, binary string) error {
+	if err := directory(dir); err != nil {
+		return err
+	}
+	found, err := packageContents(os.DirFS(dir), ".", binary)
+	if err != nil || !found {
+		return err
+	}
+	return os.Remove(filepath.Join(dir, binary))
+}
+
+func packageContents(root fs.FS, dir, binary string) (bool, error) {
+	entries, err := fs.ReadDir(root, dir)
+	if err != nil || len(entries) == 0 {
+		return false, err
+	}
+	if len(entries) != 1 || entries[0].Name() != binary || !entries[0].Type().IsRegular() {
+		return false, errors.New("unexpected installed package contents")
+	}
+	return true, nil
 }
 
 func copyBinary(src, dest string) ([]byte, error) {
@@ -256,12 +287,8 @@ func (h *Host) verify(ctx context.Context, m moduleproto.Manifest) (string, erro
 			return "", err
 		}
 	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
+	if _, err := packageContents(os.DirFS(dir), ".", m.Binary); err != nil {
 		return "", err
-	}
-	if len(entries) != 1 || entries[0].Name() != m.Binary {
-		return "", errors.New("unexpected installed package contents")
 	}
 	bin := filepath.Join(dir, m.Binary)
 	f, err := regular(bin, true)

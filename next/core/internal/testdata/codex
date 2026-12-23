@@ -1,25 +1,29 @@
 #!/usr/bin/env python3
 import json,sys,os
 if sys.argv[1:]==["--version"]: print("0.178.0"); sys.exit()
+session,turn="id1","t2"
+if os.path.exists("session-id"):
+ session=open("session-id").read()
+ turn="turn-"+session
 for line in sys.stdin:
  m=json.loads(line)
  def reply(**data): print(json.dumps(dict(id=m["id"],result=data)),flush=True)
  if m["method"]=="initialize": reply(userAgent="codex/0.178.0")
  if m["method"] in ("thread/start","thread/resume"):
   model=m["params"].get("model","")
-  reply(thread=dict(id="id1",modelProvider="tariboy"),model=model)
+  reply(thread=dict(id=session,modelProvider="tariboy"),model=model)
  if m["method"]=="turn/start":
-  reply(turn=dict(id="t2"))
+  reply(turn=dict(id=turn))
   if model=="gpt-6.2-terra":
    error=dict(codexErrorInfo="modelNotFound",message=f"The '{model}' model is not supported when using Codex with a ChatGPT account.",additionalDetails="private details")
-   print(json.dumps(dict(method="turn/completed",params=dict(threadId="id1",turn=dict(id="t2",status="failed",error=error)))),flush=True)
+   print(json.dumps(dict(method="turn/completed",params=dict(threadId=session,turn=dict(id=turn,status="failed",error=error)))),flush=True)
   elif not os.getenv("TARIBOY_ITERATION"):
-   print(json.dumps(dict(method="turn/completed",params=dict(threadId="id1",turn=dict(id="t2",status="completed")))),flush=True)
+   print(json.dumps(dict(method="turn/completed",params=dict(threadId=session,turn=dict(id=turn,status="completed")))),flush=True)
  if m["method"]=="thread/read":
-  assert m["params"]==dict(threadId="id1",includeTurns=False)
-  reply(thread=dict(id="id1",name="Archived project",preview="private prompt"))
+  assert m["params"]==dict(threadId=session,includeTurns=False)
+  reply(thread=dict(id=session,name="Archived project",preview="private prompt"))
  if m["method"]=="thread/turns/list":
-  assert m["params"]==dict(threadId="id1",sortDirection="asc",itemsView="full")
-  reply(data=[dict(id=t,items=[dict(type="agentMessage",text=t)]) for t in ["t1","t2"]])
+  assert m["params"]==dict(threadId=session,sortDirection="asc",itemsView="full")
+  reply(data=[dict(id=t,items=[dict(type="agentMessage",text=t)]) for t in ["t1",turn]])
  if m["method"]=="thread/items/list":
-  reply(data=[dict(turnId=t,item=dict(type="agentMessage",text=t)) for t in ["t1","t2"]])
+  reply(data=[dict(turnId=t,item=dict(type="agentMessage",text=t)) for t in ["t1",turn]])

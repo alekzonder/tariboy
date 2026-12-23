@@ -11,7 +11,6 @@ import (
 )
 
 func TestCombinedIterationLogs(t *testing.T) {
-	t.Run("session", TestCodexIterationFailure)
 	for _, mode := range []string{"exec", "tmux"} {
 		t.Run(mode, func(t *testing.T) {
 			if _, err := exec.LookPath("tmux"); mode == "tmux" && err != nil {

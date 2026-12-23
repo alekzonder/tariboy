@@ -1,11 +1,13 @@
 package storage
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/alekzonder/tariboy/next/libs/imagekit/paths"
 )
@@ -88,5 +90,34 @@ func TestRollback(t *testing.T) {
 	}
 	if _, err := store.DB.Exec("CREATE TABLE example (id INTEGER PRIMARY KEY)"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCancelBeforeCommit(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.DB.Exec("CREATE TABLE example(id INTEGER)"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	err = s.Update(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.Exec("INSERT INTO example VALUES(1)"); err != nil {
+			t.Fatal(err)
+		}
+		cancel()
+		return nil
+	})
+	if !errors.Is(err, context.Canceled) && !errors.Is(err, sql.ErrTxDone) {
+		t.Fatal(err)
+	}
+	check, stop := context.WithTimeout(t.Context(), 2*time.Second)
+	defer stop()
+	var n int
+	if err := s.DB.QueryRowContext(check, "SELECT count(*) FROM example").Scan(&n); err != nil || n != 0 {
+		t.Fatal(n, err)
 	}
 }

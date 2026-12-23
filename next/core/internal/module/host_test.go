@@ -2,6 +2,7 @@ package module
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -80,7 +81,7 @@ func fixture(t *testing.T, name string) string {
 func TestValidation(t *testing.T) {
 	h := newHost(t)
 	ctx := t.Context()
-	for _, name := range []string{"version", "operation", "update", "rollback", "transcript", "tui"} {
+	for _, name := range []string{"version", "operation", "update", "rollback", "help", "transcript", "tui"} {
 		if _, err := h.Preview(ctx, fixture(t, name)); err == nil {
 			t.Fatal("CLI collision", name)
 		}
@@ -454,6 +455,11 @@ func TestModuleProgress(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("provider did not start")
 	}
+	duplicate, stopDuplicate := context.WithTimeout(ctx, time.Second)
+	defer stopDuplicate()
+	if _, err := run(duplicate, 10, nil); err == nil || !strings.Contains(err.Error(), "duplicate operation ID") {
+		t.Fatal("duplicate operation", err)
+	}
 	cancel()
 	check(t, h.Restart(ctx, "sample"))
 	if err := <-done; err == nil || !strings.Contains(err.Error(), "unconfirmed") {
@@ -499,4 +505,174 @@ func TestCleanupApprovalCannotRemoveNewInstall(t *testing.T) {
 	if err = remove(ctx); err == nil {
 		t.Fatal("cleanup removed new installation")
 	}
+}
+
+func TestInterruptedUninstall(t *testing.T) {
+	for _, purge := range []bool{false, true} {
+		t.Run(fmt.Sprintf("retry purge=%t", purge), func(t *testing.T) {
+			h := newHost(t)
+			ctx := t.Context()
+			source := fixture(t, "sample")
+			_, err := h.Install(ctx, source, h.hooks.Catalog())
+			check(t, err)
+			dir := filepath.Join(h.root, "sample")
+			data := filepath.Join(dir, "data")
+			check(t, os.Mkdir(data, 0700))
+			check(t, os.WriteFile(filepath.Join(data, "state"), []byte("keep"), 0600))
+			from := dir
+			if purge {
+				from = filepath.Join(dir, "package")
+			}
+			staged := filepath.Join(h.root, ".removing-sample")
+			check(t, os.Rename(from, staged))
+			retry, err := h.PrepareUninstall(ctx, "sample", purge)
+			check(t, err)
+			check(t, retry(ctx))
+			if _, err := h.Inspect(ctx, "sample"); !errors.Is(err, sql.ErrNoRows) {
+				t.Fatal("installation still registered", err)
+			}
+			if _, err := os.Stat(staged); !errors.Is(err, os.ErrNotExist) {
+				t.Fatal("staging still present", err)
+			}
+			_, err = h.Install(ctx, source, h.hooks.Catalog())
+			check(t, err)
+			got, err := os.ReadFile(filepath.Join(data, "state"))
+			if purge && !errors.Is(err, os.ErrNotExist) || !purge && (err != nil || string(got) != "keep") {
+				t.Fatal("wrong data after reinstall", string(got), err)
+			}
+			if err := retry(ctx); err == nil {
+				t.Fatal("old cleanup approval removed replacement")
+			}
+		})
+	}
+}
+
+func TestInterruptedInstall(t *testing.T) {
+	h := newHost(t)
+	ctx := t.Context()
+	source := fixture(t, "sample")
+	dir := filepath.Join(h.root, "sample")
+	dest := filepath.Join(dir, "package")
+	data := filepath.Join(dir, "data")
+	check(t, os.MkdirAll(data, 0700))
+	check(t, os.WriteFile(filepath.Join(data, "state"), []byte("keep"), 0600))
+	for _, copied := range []bool{false, true} {
+		check(t, os.Mkdir(dest, 0700))
+		if copied {
+			check(t, os.WriteFile(filepath.Join(dest, "program"), []byte("partial"), 0700))
+		}
+		info, err := h.Install(ctx, source, h.hooks.Catalog())
+		check(t, err)
+		_, err = h.verify(ctx, info.Manifest)
+		check(t, err)
+		if got, err := os.ReadFile(filepath.Join(data, "state")); err != nil || string(got) != "keep" {
+			t.Fatal("lost retained data", string(got), err)
+		}
+		check(t, h.Uninstall(ctx, "sample", false))
+	}
+}
+
+func TestInstallRejectsPackageRedirect(t *testing.T) {
+	h := newHost(t)
+	dir := filepath.Join(h.root, "sample")
+	check(t, os.Mkdir(dir, 0700))
+	target := t.TempDir()
+	source := fixture(t, "sample")
+	dest := filepath.Join(dir, "package")
+	check(t, os.Symlink(target, dest))
+	if _, err := h.Install(t.Context(), source, h.hooks.Catalog()); err == nil {
+		t.Fatal("accepted redirected package")
+	}
+	check(t, os.Remove(dest))
+	check(t, os.Mkdir(dest, 0700))
+	check(t, os.WriteFile(filepath.Join(dest, "unexpected"), []byte("keep"), 0600))
+	if _, err := h.Install(t.Context(), source, h.hooks.Catalog()); err == nil {
+		t.Fatal("accepted unexpected contents")
+	}
+	if got, err := os.ReadFile(filepath.Join(dest, "unexpected")); err != nil || string(got) != "keep" {
+		t.Fatal("lost unexpected file", string(got), err)
+	}
+}
+
+func TestInstallRechecksRegistration(t *testing.T) {
+	h := newHost(t)
+	ctx := t.Context()
+	source := fixture(t, "sample")
+	catalog := h.hooks.Catalog
+	var winner Info
+	h.hooks.Catalog = func() moduleproto.Permissions {
+		// Commit a competing install after Preview took its snapshot.
+		h.hooks.Catalog = catalog
+		var err error
+		winner, err = h.Install(ctx, source, catalog())
+		check(t, err)
+		return catalog()
+	}
+	if _, err := h.Install(ctx, source, catalog()); err == nil {
+		t.Fatal("duplicate install")
+	}
+	_, err := h.verify(ctx, winner.Manifest)
+	check(t, err)
+}
+
+func TestLogTail(t *testing.T) {
+	var log output
+	const size = 64 << 10
+	for _, part := range []string{"discard", strings.Repeat("a", size-4), "tail"} {
+		n, err := log.Write([]byte(part))
+		if n != len(part) || err != nil {
+			t.Fatal(n, err)
+		}
+	}
+	if got := log.String(); got != strings.Repeat("a", size-4)+"tail" {
+		t.Fatalf("wrong log tail (%d bytes)", len(got))
+	}
+	log.rotate("secret-token")
+	_, _ = log.Write([]byte("secret-"))
+	_, _ = log.Write([]byte("token"))
+	for range 2 {
+		if got := log.String(); strings.Contains(got, "secret-token") || !strings.HasSuffix(got, "tail[redacted]") {
+			t.Fatal("unsafe logs after split token")
+		}
+		log.rotate("new-token")
+	}
+}
+
+func TestRestoreInterruptedRemoval(t *testing.T) {
+	h := newHost(t)
+	ctx := t.Context()
+	_, err := h.Install(ctx, fixture(t, "sample"), h.hooks.Catalog())
+	check(t, err)
+	check(t, h.Enable(ctx, "sample"))
+	h.Close()
+	dir := filepath.Join(h.root, "sample")
+	state := filepath.Join(dir, "data", "retained")
+	check(t, os.WriteFile(state, []byte("keep"), 0600))
+	check(t, os.Rename(dir, filepath.Join(h.root, ".removing-sample")))
+	resumed, err := Open(h.store, h.bus, filepath.Dir(h.root), h.runtime, h.hooks)
+	check(t, err)
+	defer resumed.Close()
+	check(t, resumed.Start(ctx))
+	if resumed.Ready("sample") == nil {
+		t.Fatal("enabled module did not recover")
+	}
+	check(t, resumed.Uninstall(ctx, "sample", false))
+	if got, err := os.ReadFile(state); err != nil || string(got) != "keep" {
+		t.Fatal("lost retained data", string(got), err)
+	}
+}
+
+func TestCleanupRetryRetiresApproval(t *testing.T) {
+	h := newHost(t)
+	ctx := t.Context()
+	staged := filepath.Join(h.root, ".removing-sample")
+	check(t, os.Mkdir(staged, 0700))
+	retry, err := h.PrepareUninstall(ctx, "sample", true)
+	check(t, err)
+	check(t, retry(ctx))
+	check(t, os.Mkdir(staged, 0700))
+	if err := retry(ctx); err == nil {
+		t.Fatal("old approval removed unrelated staging")
+	}
+	check(t, checkDir(staged))
 }

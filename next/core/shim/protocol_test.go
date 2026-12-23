@@ -1,8 +1,9 @@
 package shim
 
 import (
-	"encoding/json"
+	"bufio"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -184,20 +185,78 @@ func TestServeConnAttachEcho(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	conn.Write([]byte("ping"))
-	buf := make([]byte, 4)
-	io.ReadFull(conn, buf)
-	if string(buf) != "ping" {
-		t.Fatalf("got %q", buf)
+	if err := conn.SetDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(conn, "ping"); err != nil {
+		t.Fatal(err)
+	}
+	checkPayload(t, conn, "ping")
+}
+
+func checkPayload(t *testing.T, r io.Reader, want string) {
+	t.Helper()
+	buf := make([]byte, len(want))
+	if _, err := io.ReadFull(r, buf); err != nil || string(buf) != want {
+		t.Fatalf("read %q, want %q: %v", buf, want, err)
+	}
+}
+
+func TestAttachFraming(t *testing.T) {
+	const payload = "\nping"
+	for _, split := range []bool{false, true} {
+		write := func(c net.Conn, frame string) {
+			if split {
+				io.WriteString(c, frame)
+				frame = ""
+			}
+			io.WriteString(c, frame+"\n"+payload)
+		}
+		t.Run(fmt.Sprintf("ack/split=%t", split), func(t *testing.T) {
+			client, server := net.Pipe()
+			defer server.Close()
+			defer client.Close()
+			go func() {
+				bufio.NewReader(server).ReadString('\n')
+				write(server, `{"jsonrpc":"2.0","id":1}`)
+			}()
+			stream, err := (&Client{conn: client}).Attach(80, 24)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stream.SetReadDeadline(time.Now().Add(time.Second))
+			checkPayload(t, stream, payload)
+		})
+		t.Run(fmt.Sprintf("request/split=%t", split), func(t *testing.T) {
+			client, server := net.Pipe()
+			defer server.Close()
+			defer client.Close()
+			client.SetDeadline(time.Now().Add(time.Second))
+			go serveConn(server, echoStream{Handler: &fakeHandler{}})
+			go write(client, `{"jsonrpc":"2.0","id":1,"method":"attach"}`)
+			r := bufio.NewReader(client)
+			if _, err := r.ReadString('\n'); err != nil {
+				t.Fatal(err)
+			}
+			checkPayload(t, r, payload)
+		})
 	}
 }
 
 func TestResizeParamsRoundTrip(t *testing.T) {
-	t.Parallel()
-	b, _ := json.Marshal(ResizeParams{Cols: 120, Rows: 40})
-	var p ResizeParams
-	if err := json.Unmarshal(b, &p); err != nil || p.Cols != 120 || p.Rows != 40 {
-		t.Fatalf("roundtrip: %v %+v", err, p)
+	client, server := net.Pipe()
+	h := &dispatchFullHandler{}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		serveConn(server, h)
+	}()
+	if err := (&Client{conn: client}).Resize(120, 40); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	if len(h.calls) != 1 || h.calls[0] != "resize:120x40" {
+		t.Fatalf("handler calls %v", h.calls)
 	}
 }
 
@@ -289,5 +348,21 @@ func TestServeConnClosesOnSilentClient(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("server did not close a silent conn within bounded time — pre-decode deadline regression")
+	}
+}
+
+func TestAttachRequiresDelimiter(t *testing.T) {
+	for _, suffix := range []string{"", "x"} {
+		client, server := net.Pipe()
+		go func() {
+			defer server.Close()
+			bufio.NewReader(server).ReadString('\n')
+			io.WriteString(server, `{"jsonrpc":"2.0","id":1}`+suffix)
+		}()
+		stream, err := (&Client{conn: client}).Attach(80, 24)
+		client.Close()
+		if err == nil || stream != nil {
+			t.Fatalf("accepted ACK with delimiter %q", suffix)
+		}
 	}
 }

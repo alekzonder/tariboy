@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -45,7 +46,12 @@ func iterationOptions(t *testing.T, script string) core.Options {
 		t.Fatal(err)
 	}
 	base := t.TempDir()
-	return core.Options{BaseDir: base, RuntimeDir: dir, ShimBin: bin, MailBin: "true", Environment: []string{"HOME=" + dir, "SHELL=/bin/sh", "PATH=" + os.Getenv("PATH"), "TARIBOY_STUB_HARNESS=" + stub, "TARIBOY_BASE_DIR=" + base, "TARIBOY_RUNTIME_DIR=" + dir, "TMUX_TMPDIR=" + dir}}
+	// Keep the instrumented shim's coverage warning out of the terminal.
+	return core.Options{BaseDir: base, RuntimeDir: dir, ShimBin: bin, MailBin: "true", Environment: []string{
+		"GOCOVERDIR=" + cmp.Or(os.Getenv("GOCOVERDIR"), dir),
+		"HOME=" + dir, "SHELL=/bin/sh", "PATH=" + os.Getenv("PATH"), "TARIBOY_STUB_HARNESS=" + stub,
+		"TARIBOY_BASE_DIR=" + base, "TARIBOY_RUNTIME_DIR=" + dir, "TMUX_TMPDIR=" + dir,
+	}}
 }
 
 func runtimeForIteration(t *testing.T, o core.Options) *core.Runtime {

@@ -32,7 +32,7 @@ type ThreadPatch struct {
 	Model          *string        `json:"model,omitempty"`
 	Effort         *string        `json:"effort,omitempty"`
 	PermissionMode *string        `json:"permission_mode,omitempty"`
-	HarnessOptions map[string]any `json:"harness_options,omitempty"`
+	HarnessOptions map[string]any `json:"harness_options,omitzero"`
 }
 
 // Patch merges changes inside the same mutation lock as Update.

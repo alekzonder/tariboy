@@ -185,3 +185,27 @@ func TestExplicitModesSurviveCompactEncoding(t *testing.T) {
 		}
 	}
 }
+
+func TestPersistentSessionAtPageLimit(t *testing.T) {
+	db, s := legacyStore(t)
+	ctx := t.Context()
+	a := Agent{Running: true, Config: Config{Name: "bob", Image: "demo", Harness: "codex", ExecutionMode: "session", SessionPolicy: "persistent", Prompt: "x"}}
+	data, err := json.Marshal(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Prompt = strings.Repeat("x", storage.PageBytes-len(data)-2-(6*1024+64))
+	if err := db.Update(ctx, func(tx *sql.Tx) error { return Insert(ctx, tx, a) }); err != nil {
+		t.Fatal(err)
+	}
+	a.Running = false
+	a.SessionID = strings.Repeat("<", 1024)
+	a.ResetRequired = true
+	if err := db.Update(ctx, func(tx *sql.Tx) error { return Save(ctx, tx, a) }); err != nil {
+		t.Fatal(err)
+	}
+	page, err := s.ListPage(ctx, "")
+	if err != nil || len(page) != 1 || !page[0].ResetRequired || page[0].Running || page[0].SessionID != a.SessionID || page[0].Prompt != a.Prompt {
+		t.Fatal("session did not round-trip", err)
+	}
+}

@@ -1,6 +1,7 @@
 package execution
 
 import (
+	"cmp"
 	"errors"
 	"os"
 	"os/exec"
@@ -36,6 +37,7 @@ func TestDetachedLaunch(t *testing.T) {
 		ShimBin: bin, Socket: filepath.Join(dir, "s"), IterationDir: dir, IterationID: "one",
 		Agent: "a", CWD: dir, Harness: "stub", Prompt: "hello",
 		Env: []string{
+			"GOCOVERDIR=" + cmp.Or(os.Getenv("GOCOVERDIR"), dir),
 			"TARIBOY_STUB_HARNESS=" + stub, "PATH=/bin:/usr/bin",
 			"HOME=" + dir, "TARIBOY_BASE_DIR=" + dir, "TARIBOY_RUNTIME_DIR=" + dir,
 		}, Deadline: time.Now().Add(10 * time.Second),
@@ -116,6 +118,7 @@ func TestPrivateTerminal(t *testing.T) {
 		ShimBin: bin, Socket: filepath.Join(dir, "shim.sock"), IterationDir: dir, IterationID: "term",
 		Agent: "a", CWD: dir, Harness: "stub", Interactive: true,
 		Env: []string{
+			"GOCOVERDIR=" + cmp.Or(os.Getenv("GOCOVERDIR"), dir),
 			"TARIBOY_STUB_HARNESS=" + stub, "SHELL=/bin/sh", "PATH=" + os.Getenv("PATH"),
 			"HOME=" + dir, "TMUX_TMPDIR=" + dir, "TARIBOY_BASE_DIR=" + dir, "TARIBOY_RUNTIME_DIR=" + dir,
 		}, Deadline: time.Now().Add(10 * time.Second),
@@ -132,67 +135,77 @@ func TestPrivateTerminal(t *testing.T) {
 		}
 		t.Error("terminal still active")
 	}()
-	for end := time.Now().Add(3 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+	var socket string
+	await(t, func() bool {
 		data, _ := os.ReadFile(filepath.Join(dir, "location"))
-		if len(data) == 0 {
-			continue
-		}
-		if strings.Contains(string(data), "/default,") {
-			t.Errorf("used shared tmux server %s", data)
-		}
-		first, err := Attach(s, 80, 24)
+		var ok bool
+		socket, _, ok = strings.Cut(string(data), ",")
+		return ok && socket != ""
+	})
+	if filepath.Base(socket) == "default" {
+		t.Fatalf("used shared tmux server %s", socket)
+	}
+	first, err := Attach(s, 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	if err := first.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := first.Read(make([]byte, 1024)); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		c, err := Attach(s, 80, 24)
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer first.Close()
-		if err := first.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		c.SetReadDeadline(time.Now().Add(time.Second))
+		if err := Resize(s, 98, 27); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := first.Read(make([]byte, 1024)); err != nil {
+		_, err = c.Read(make([]byte, 1024))
+		c.Close()
+		if err != nil {
 			t.Fatal(err)
 		}
-		for range 2 {
-			c, err := Attach(s, 80, 24)
-			if err != nil {
-				t.Fatal(err)
-			}
-			c.SetReadDeadline(time.Now().Add(time.Second))
-			if err := Resize(s, 98, 27); err != nil {
-				t.Fatal(err)
-			}
-			_, err = c.Read(make([]byte, 1024))
-			c.Close()
-			if err != nil {
-				t.Fatal(err)
-			}
-		}
-		if err := Resize(s, 100, 30); err != nil {
-			t.Fatal(err)
-		}
-		if err := shim.Dial(s.Socket).SendKeys("no-id"); err == nil {
-			t.Fatal("missing terminal identity")
-		}
-		wrong := s
-		wrong.IterationID = "other"
-		if _, err := Screen(wrong); err == nil {
-			t.Fatal("wrong screen")
-		}
-		if err := Send(wrong, "other"); err == nil {
-			t.Fatal("wrong terminal")
-		}
-		return
 	}
-	t.Fatal("no harness")
+	if err := Resize(s, 100, 30); err != nil {
+		t.Fatal(err)
+	}
+	await(t, func() bool {
+		sizes, err := exec.Command("tmux", "-S", socket, "list-clients", "-F", "#{client_width}x#{client_height}").Output()
+		return err == nil && strings.TrimSpace(string(sizes)) == "100x30"
+	})
+	if err := shim.Dial(s.Socket).SendKeys("no-id"); err == nil {
+		t.Fatal("missing terminal identity")
+	}
+	wrong := s
+	wrong.IterationID = "other"
+	if _, err := Screen(wrong); err == nil {
+		t.Fatal("wrong screen")
+	}
+	if err := Send(wrong, "other"); err == nil {
+		t.Fatal("wrong terminal")
+	}
 }
 
 func TestIncompleteResult(t *testing.T) {
 	s := Spec{IterationID: "one", IterationDir: t.TempDir()}
+	path := filepath.Join(s.IterationDir, "result.json")
+	if err := os.WriteFile(path, []byte(`{"iteration_id":"one","exit_code":0,"ended_at":"2026-01-02T03:04:05Z"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Result(s); err != nil || got.ExitCode != 0 {
+		t.Fatalf("explicit success: %+v, %v", got, err)
+	}
 	for _, raw := range []string{
 		`{"iteration_id":"one","ended_at":"2026-01-02T03:04:05Z"}`,
 		`{"iteration_id":"one","exit_code":0}`,
 		`{"iteration_id":"one","exit_code":0,"ended_at":"not a date"}`,
 	} {
-		if err := os.WriteFile(filepath.Join(s.IterationDir, "result.json"), []byte(raw), 0600); err != nil {
+		if err := os.WriteFile(path, []byte(raw), 0600); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := Result(s); err == nil {
@@ -224,5 +237,32 @@ exit 1`)
 		if err != nil || strings.Contains(string(data), "private-") {
 			t.Fatal("unexpected private output", err)
 		}
+	}
+}
+
+func TestLaunchFailureReleasesLock(t *testing.T) {
+	s := orphanSpec(t, false, "exit 0")
+	s.ShimBin = filepath.Join(s.CWD, "missing")
+	if err := Launch(t.Context(), s); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("start missing shim: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(s.IterationDir, "shim.lock")); err != nil {
+		t.Fatal(err)
+	}
+	if active, err := Active(s); err != nil || active {
+		t.Fatalf("active after failed launch: %v, %v", active, err)
+	}
+}
+
+func TestProxyVersionUnknown(t *testing.T) {
+	s := orphanSpec(t, false, "echo private-version")
+	if err := os.Rename(filepath.Join(s.CWD, "stub"), filepath.Join(s.CWD, "codex")); err != nil {
+		t.Fatal(err)
+	}
+	s.Harness, s.ProxyURL = "codex", "http://127.0.0.1:1/private-token/v1"
+	s.Env = append(s.Env, "PATH="+s.CWD+":"+os.Getenv("PATH"))
+	err := Launch(t.Context(), s)
+	if err == nil || !strings.Contains(err.Error(), "version unknown: cannot verify proxy route") || strings.Contains(err.Error(), "private") {
+		t.Fatalf("missing CLI version: %v", err)
 	}
 }
