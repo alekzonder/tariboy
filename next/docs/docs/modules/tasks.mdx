@@ -68,7 +68,8 @@ Updates, assignments, moves and completion check the task version.
 Use `--version N` to protect edits based on an earlier view. Without this
 flag ttasks fetches the latest version first. Supply a version explicitly
 when using the corresponding RPC or discovered tariboy command.
-Use `--limit` (up to 100) and `--offset` on lists. Filter tasks by
+Use `--limit` (up to 100) and `--offset` on lists. Large rows can shorten a page to fit RPC. Advance
+the offset by the number returned until the page is empty. Filter tasks by
 `--queue`, `--assignee`, `--parent` and `--status`.
 
 ## Discussion and access
@@ -95,7 +96,8 @@ Use an empty parent to move to the root, or an empty assignee to unassign.
 Anyone who can comment can invite an agent with `@alice` or `@agent:alice`.
 It grants access to the full history and sends one notice per recipient per
 comment. `@customer` addresses the local operator. Use `@agent:customer`
-for an agent with that login. Unknown names are reported. Self-mentions
+for an agent with that login. Unknown names are reported. Put mentions outside code and quoted lines.
+Self-mentions
 send nothing. Remove access at its source to revoke it. Previous letters
 remain in Mail. Deleting and recreating an agent gives it a new identity.
 

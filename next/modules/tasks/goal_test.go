@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/alekzonder/tariboy/next/libs/rpckit"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/alekzonder/tariboy/next/libs/mailkit"
@@ -14,9 +16,10 @@ import (
 
 type fakeHost struct {
 	moduleproto.Client
-	snapshot  moduleproto.AgentSnapshot
-	sent      map[string]mailkit.Letter
-	loseReply bool
+	snapshot      moduleproto.AgentSnapshot
+	sent          map[string]mailkit.Letter
+	loseReply     bool
+	smallEnvelope bool
 }
 
 func (h *fakeHost) Call(_ context.Context, method string, input, result any) error {
@@ -27,6 +30,9 @@ func (h *fakeHost) Call(_ context.Context, method string, input, result any) err
 		p := input.(mailkit.SendParams)
 		if !p.Notice || p.Key == "" || p.IfInstance != h.snapshot.Instance {
 			return errors.New("unsafe send")
+		}
+		if h.smallEnvelope && len(p.Text)+len(p.Subject) > 3800 {
+			return &rpckit.Error{Code: -32602, Message: mailkit.ErrTooLarge.Error()}
 		}
 		letter, ok := h.sent[p.Key]
 		if !ok {
@@ -166,7 +172,7 @@ func TestWaitingReleasesPinBeforeResuming(t *testing.T) {
 }
 
 func TestGoalRecovery(t *testing.T) {
-	for _, scenario := range []string{"offline", "retry", "pin during failure", "tied", "empty"} {
+	for _, scenario := range []string{"offline", "retry", "pin during failure", "tied", "empty", "reassigned"} {
 		t.Run(scenario, func(t *testing.T) {
 			ctx := t.Context()
 			s, err := store.Open(filepath.Join(t.TempDir(), "tasks.db"))
@@ -211,6 +217,12 @@ func TestGoalRecovery(t *testing.T) {
 				host.sent[k] = l
 			}
 			switch scenario {
+			case "reassigned":
+				apply("assign", store.Input{Key: "DEV-1", Version: 1})
+				apply("assign", store.Input{Key: "DEV-1", Version: 2, Agent: "bob"})
+				if got := run("goal", "", "1"); got.Key != "" {
+					t.Fatal(got)
+				}
 			case "offline":
 				host.snapshot.LatestID = "2"
 				if got := run("goal", "", "2"); got.Key != "DEV-2" {
@@ -280,4 +292,37 @@ func TestEventCommitDoesNotWaitForMail(t *testing.T) {
 	if err := s.reconcile(ctx, host, "sync"); err != nil || len(host.sent) != 1 {
 		t.Fatal(err, host.sent)
 	}
+}
+
+func TestNoticeFitsMailResult(t *testing.T) {
+	ctx := t.Context()
+	db, err := store.Open(filepath.Join(t.TempDir(), "tasks.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.DB.Close()
+	s := server{Store: db}
+	host := &fakeHost{snapshot: moduleproto.AgentSnapshot{Instance: "abc"}, sent: map[string]mailkit.Letter{}, smallEnvelope: true}
+	db.Resolve = func(context.Context, string) (string, error) { return "abc", nil }
+	for action, input := range []store.Input{{Queue: "DEV"}, {Queue: "DEV", Title: "work"}, {Key: "DEV-1", Text: "@bob " + strings.Repeat("ж", 2000)}} {
+		if _, err := s.Do(ctx, store.Actor{Operator: true}, []string{"queue-create", "create", "comment"}[action], input); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pending, err := s.Pending(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range pending {
+		if d.Kind == "mention" {
+			if err := s.deliver(ctx, host, d); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.HasPrefix(host.sent[d.ID].Text, "DEV-1 comment #1") {
+				t.Fatal("missing reference")
+			}
+			return
+		}
+	}
+	t.Fatal("missing mention")
 }

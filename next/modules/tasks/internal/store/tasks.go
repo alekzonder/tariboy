@@ -88,16 +88,23 @@ func (s *Store) Do(ctx context.Context, actor Actor, action string, in Input) (a
 			return nil, err
 		}
 	}
-	if body != "" {
-		data, err := json.Marshal(result)
-		if err != nil {
-			return nil, err
-		}
-		if _, err = q.Insert("requests").Prepared(true).Rows(goqu.Record{"actor": actor.Instance, "request_id": in.RequestID, "result": string(data), "body": body}).Executor().ExecContext(q.ctx); err != nil {
-			return nil, err
-		}
+	if err = q.record(in.RequestID, body, result); err != nil {
+		return nil, err
 	}
 	return result, tx.Commit()
+}
+
+func (q *transaction) record(id, body string, result any) error {
+	switch result.(type) {
+	case []Queue, []Task, []Comment:
+		return nil // fitPage already measured the encoded rows.
+	}
+	data, err := encodeResult(result)
+	if err != nil || body == "" {
+		return err
+	}
+	_, err = q.Insert("requests").Prepared(true).Rows(goqu.Record{"actor": q.actor.Instance, "request_id": id, "result": string(data), "body": body}).Executor().ExecContext(q.ctx)
+	return err
 }
 
 func (q *transaction) request(action string, in Input) (string, any, error) {
@@ -150,7 +157,7 @@ func (q *transaction) run(action string, in Input, agent Actor, mentions []Actor
 				ds = ds.Where(goqu.I("t." + field).Eq(value))
 			}
 		}
-		return q.list(page(ds, in))
+		return fitPage(q.list(page(ds, in)))
 	}
 	task, err := q.get(in.Key)
 	if err != nil {

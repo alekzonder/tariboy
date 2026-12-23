@@ -23,15 +23,20 @@ func (s *Store) SaveGoal(ctx context.Context, a Actor, data string) error {
 	return err
 }
 
-// Clear a pin in the task transaction. A rapid resume or reassignment
+// Release the pin and invalidate the frozen choice in the task transaction. A rapid resume or reassignment
 // before the next background scan must not resurrect it.
 func (q *transaction) releaseGoal(instance, key string) error {
 	if instance == "" {
 		return nil
 	}
-	_, err := q.Update("goal_state").Prepared(true).
-		Set(goqu.Record{"data": goqu.L("json_remove(data, '$.pinned')")}).
-		Where(goqu.Ex{"instance": instance}, goqu.L("json_extract(data, '$.pinned') = ?", key)).
-		Executor().ExecContext(q.ctx)
-	return err
+	for _, field := range []string{"$.pinned", "$.Frozen"} {
+		_, err := q.Update("goal_state").Prepared(true).
+			Set(goqu.Record{"data": goqu.L("json_remove(data, ?)", field)}).
+			Where(goqu.Ex{"instance": instance}, goqu.L("json_extract(data, ?) = ?", field, key)).
+			Executor().ExecContext(q.ctx)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }

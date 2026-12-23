@@ -15,7 +15,7 @@ import (
 
 var (
 	login   = regexp.MustCompile("^[a-z][a-z0-9_-]{0,62}$")
-	fence   = regexp.MustCompile("^ {0,3}(`{3,}|~{3,})(.*)$")
+	fence   = regexp.MustCompile("^ {0,3}(?:(?:[-+*]|[0-9]{1,9}[.)])[ \t]+)?(`{3,}|~{3,})(.*)$")
 	ticks   = regexp.MustCompile("`+")
 	mention = regexp.MustCompile(`(?:^|[\s\pZ\p{Ps}\p{Pi}"',;:!])@(agent:)?([\pL\pN_@.\-]*)`)
 )
@@ -39,7 +39,7 @@ func prose(text string) string {
 				continue
 			}
 		}
-		if block != "" || strings.HasPrefix(line, "    ") || strings.HasPrefix(line, "\t") {
+		if block != "" || strings.HasPrefix(line, "    ") || strings.HasPrefix(strings.TrimLeft(line, " "), "\t") || strings.HasPrefix(strings.TrimLeft(line, " "), ">") {
 			continue
 		}
 		start := 0
@@ -93,7 +93,7 @@ func (q *transaction) comments(in Input) ([]Comment, error) {
 	list := []Comment{}
 	ds := q.From("comments").Prepared(true).Where(goqu.Ex{"key": in.Key}).Order(goqu.C("created").Asc(), goqu.C("id").Asc())
 	err := page(ds, in).ScanStructsContext(q.ctx, &list)
-	return list, err
+	return fitPage(list, err)
 }
 
 func (q *transaction) comment(task Task, in Input, mentions []Actor) (Comment, error) {
@@ -114,6 +114,15 @@ func (q *transaction) comment(task Task, in Input, mentions []Actor) (Comment, e
 			continue
 		}
 		if err = q.invite(task, c, recipient); err != nil {
+			return c, err
+		}
+	}
+	if len(mentions) > 0 {
+		updated, err := q.get(task.Key)
+		if err != nil {
+			return c, err
+		}
+		if _, err = encodeResult(updated); err != nil {
 			return c, err
 		}
 	}

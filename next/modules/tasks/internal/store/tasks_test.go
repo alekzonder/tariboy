@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -261,5 +262,27 @@ func TestRevokedReplayHidesResult(t *testing.T) {
 	result, err := s.Do(t.Context(), alice, "comment", in)
 	if !errors.Is(err, ErrNotFound) || result != nil {
 		t.Fatal("replayed hidden result", result, err)
+	}
+}
+
+func TestRPCSizeBoundaries(t *testing.T) {
+	s := setup(t)
+	big := strings.Repeat("x", 600<<10)
+	task := run(t, s, customer, "create", Input{Queue: "DEV", Title: big}).(Task)
+	run(t, s, customer, "create", Input{Queue: "DEV", Title: big})
+	if page := run(t, s, customer, "list", Input{}).([]Task); len(page) != 1 {
+		t.Errorf("oversized task page: %d", len(page))
+	}
+	for range 2 {
+		run(t, s, customer, "comment", Input{Key: task.Key, Text: big})
+	}
+	if page := run(t, s, customer, "comments", Input{Key: task.Key}).([]Comment); len(page) != 1 {
+		t.Errorf("oversized comments page: %d", len(page))
+	}
+	if _, err := s.Do(t.Context(), customer, "update", Input{Key: task.Key, Description: &big, Version: 1}); err == nil {
+		t.Fatal("committed unreadable task")
+	}
+	if got := show(t, s, customer, task.Key); got.Version != 1 {
+		t.Fatal("failed edit changed version")
 	}
 }
