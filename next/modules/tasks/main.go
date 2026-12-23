@@ -12,6 +12,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 	"github.com/alekzonder/tariboy/next/modules/tasks/internal/cli"
 	"github.com/alekzonder/tariboy/next/modules/tasks/internal/store"
+	"github.com/alekzonder/tariboy/next/modules/tasks/internal/taskerr"
 )
 
 type server struct {
@@ -48,7 +49,7 @@ func serve() error {
 		if err := rpckit.Register(&reg, b.Method, func(ctx context.Context, call moduleproto.Invocation) (any, error) {
 			result, err := s.invoke(ctx, b.Name, call)
 			if err != nil {
-				return nil, &rpckit.Error{Code: -32010, Message: err.Error()}
+				return nil, publicError(b.Name, err)
 			}
 			return result, nil
 		}); err != nil {
@@ -59,4 +60,40 @@ func serve() error {
 		return err
 	}
 	return moduleproto.ServeWithClient(context.Background(), manifest.Name, manifest.Version, &reg, s.run)
+}
+
+// Keep database, transport and host error text off both RPC channels.
+func publicError(action string, err error) *rpckit.Error {
+	d := diagnostic(action, err)
+	return &rpckit.Error{Code: -32010, Message: d.Message, Data: d.Data()}
+}
+
+func diagnostic(action string, err error) *taskerr.Diagnostic {
+	if d, ok := errors.AsType[*taskerr.Diagnostic](err); ok {
+		return d
+	}
+	switch err {
+	case store.ErrUnknownAgent:
+		return &taskerr.Diagnostic{Code: "tasks.unknown_agent", Message: "unknown agent", Hint: "Check the login with tariboy agent list."}
+	case store.ErrQueueNotFound:
+		return &taskerr.Diagnostic{Code: "tasks.not_found", Message: "Queue not found.", Hint: "Check the prefix with ttasks queues."}
+	case store.ErrNotFound:
+		if action == "create" {
+			return &taskerr.Diagnostic{Code: "tasks.not_found", Message: "Parent task not found.", Hint: "Check --parent with ttasks show KEY."}
+		}
+		return &taskerr.Diagnostic{Code: "tasks.not_found", Message: "Task not found.", Hint: "Check the key with ttasks list."}
+	case store.ErrForbidden:
+		return &taskerr.Diagnostic{Code: "tasks.forbidden", Message: "forbidden", Hint: "Check queue ownership and task permissions."}
+	case store.ErrConflict:
+		switch action {
+		case "queue-create":
+			return &taskerr.Diagnostic{Code: "tasks.conflict", Message: "Queue already exists.", Hint: "Run ttasks queues to list queues."}
+		case "create", "access", "comment":
+			return &taskerr.Diagnostic{Code: "tasks.conflict", Message: "Request ID already used with different parameters.", Hint: "Use a new --request-id for a different request."}
+		}
+		return &taskerr.Diagnostic{Code: "tasks.conflict", Message: "Task version conflict.", Hint: "Review ttasks show KEY before editing again."}
+	case rpckit.ErrTooLarge:
+		return taskerr.Invalid("Task result too large.", "Shorten the task or comment text.")
+	}
+	return &taskerr.Diagnostic{Code: "tasks.internal_error", Message: "Tasks command failed.", Hint: "Check tariboy module logs tasks."}
 }

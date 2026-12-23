@@ -8,6 +8,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/moduleproto"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 	"github.com/alekzonder/tariboy/next/modules/tasks/internal/store"
+	"github.com/alekzonder/tariboy/next/modules/tasks/internal/taskerr"
 )
 
 func actor(c moduleproto.Caller) (store.Actor, error) {
@@ -37,7 +38,7 @@ func decode(action string, raw json.RawMessage) (store.Input, error) {
 func snapshot(ctx context.Context, client moduleproto.Client, name string) (moduleproto.AgentSnapshot, error) {
 	var snap moduleproto.AgentSnapshot
 	if name == "" {
-		return snap, errors.New("agent login required")
+		return snap, taskerr.Invalid("agent login required", "Use ttasks goal AGENT as an operator.")
 	}
 	err := client.Call(ctx, "core.agent.snapshot", map[string]string{"name": name}, &snap)
 	if e, ok := errors.AsType[*rpckit.Error](err); ok && e.Code == moduleproto.MailboxUnavailable {

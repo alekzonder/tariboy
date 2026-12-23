@@ -9,6 +9,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/mailkit"
 	"github.com/alekzonder/tariboy/next/libs/moduleproto"
 	"github.com/alekzonder/tariboy/next/modules/tasks/internal/store"
+	"github.com/alekzonder/tariboy/next/modules/tasks/internal/taskerr"
 	"github.com/google/uuid"
 )
 
@@ -137,7 +138,7 @@ func goal(ctx context.Context, s *store.Store, client moduleproto.Client, snap m
 	}
 	if action == "pin" || action == "reset" {
 		if action == "pin" && candidate(tasks, key) == nil {
-			return goalView{}, errors.New("goal must be an eligible assigned task")
+			return goalView{}, taskerr.Invalid("goal must be an eligible assigned task", "Choose an open or in_progress task assigned to this agent.")
 		}
 		g.Pinned, g.Paused = key, ""
 	}

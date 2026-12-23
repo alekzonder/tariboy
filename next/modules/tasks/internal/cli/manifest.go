@@ -50,6 +50,14 @@ func Manifest() moduleproto.Manifest {
 			program.Tools = append(program.Tools, name)
 		}
 		b.Command = &commandkit.Command{Path: "tasks." + name, Summary: summary, Model: "request", Fields: fields}
+		if name == "create" {
+			b.Command.Description = "Use an existing queue prefix such as DEV. The queue assigns the next task key automatically."
+			b.Command.Examples = []string{
+				"tariboy tasks create DEV 'Check timeouts' --assignee alice",
+				"tariboy tasks create DEV 'Reproduce the delay' --parent DEV-2",
+			}
+			b.Command.Related = []string{"tasks.queues", "tasks.queue-create", "tasks.assign"}
+		}
 		if name == "list" {
 			b.Command.Output = &commandkit.Output{Columns: []commandkit.Column{
 				{Field: "key"}, {Field: "priority"}, {Field: "importance"}, {Field: "status"}, {Field: "assignee"}, {Field: "title", Truncate: true},
@@ -57,7 +65,7 @@ func Manifest() moduleproto.Manifest {
 		}
 		m.Commands = append(m.Commands, b)
 	}
-	queue := arg("queue", "Queue prefix")
+	queue := arg("queue", "Queue prefix, e.g. DEV (1–32 characters, A–Z first, then A–Z or 0–9)")
 	key := arg("key", "Task key, e.g. DEV-42")
 	agent := arg("agent", "Agent login")
 	op := arg("operation", "Add or remove a login")
@@ -66,16 +74,16 @@ func Manifest() moduleproto.Manifest {
 	description := field("description", "Task description")
 	priority := field("priority", "P0 is highest, default P2")
 	importance := field("importance", "Higher first within priority, default 0")
-	parent := field("parent", "Parent key")
+	parent := field("parent", "Parent task key in the same queue, e.g. DEV-2")
 	assignee := field("assignee", "Assigned agent login")
 	status := field("status", "open, in_progress, waiting, waiting_subtasks, done or cancelled")
-	limit, offset := field("limit", "Page size"), field("offset", "Skip this many results")
+	limit, offset := field("limit", "Page size (default 50, maximum 100)"), field("offset", "Skip this many results")
 	request := field("request_id", "Unique retry key for this operation")
 	bind("queues", "List visible queues", limit, offset)
 	bind("queue-create", "Create a queue", queue)
 	bind("owners", "Change queue ownership", queue, op, agent)
 	bind("create", "Create a task or subtask", queue, arg("title", "Task title"), description, parent, assignee, priority, importance, request)
-	bind("list", "List visible tasks by priority and importance", field("queue", "Queue prefix"), parent, assignee, status, limit, offset)
+	bind("list", "List visible tasks by priority and importance", field("queue", queue.Help), parent, assignee, status, limit, offset)
 	bind("show", "Read a task", key)
 	bind("update", "Edit a task or explicitly set its status", key, field("title", "Task title"), description, status, priority, importance, version)
 	bind("done", "Complete a task", key, version)

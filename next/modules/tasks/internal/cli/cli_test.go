@@ -145,10 +145,15 @@ func TestHelpAndValidation(t *testing.T) {
 		want string
 	}{
 		{nil, "Usage: ttasks"},
+		{nil, "create <queue> <title>"},
+		{[]string{"help"}, "ttasks help COMMAND"},
+		{[]string{"help", "create"}, "ttasks create DEV "},
+		{[]string{"create", "--help"}, "--parent DEV-2"},
 		{[]string{"done", "--help"}, "--expected-version"},
 	} {
 		var out bytes.Buffer
-		if err := Run(t.Context(), tc.args, &out); err != nil || !strings.Contains(out.String(), tc.want) || strings.Contains(out.String(), "ttasks tasks ") {
+		if err := Run(t.Context(), tc.args, &out); err != nil || !strings.Contains(out.String(), tc.want) ||
+			strings.Contains(out.String(), "ttasks tasks ") || strings.Contains(out.String(), "--verbose") || strings.Contains(out.String(), "--debug") {
 			t.Fatalf("%v: %q, %v", tc.args, out.String(), err)
 		}
 	}
@@ -156,6 +161,36 @@ func TestHelpAndValidation(t *testing.T) {
 		var out bytes.Buffer
 		if err := Run(t.Context(), args, &out); err == nil || out.Len() != 0 {
 			t.Fatalf("accepted %v: %q", args, out.String())
+		}
+	}
+}
+
+func TestOfflineUsage(t *testing.T) {
+	t.Setenv("TARIBOY_AGENT", "alice")
+	t.Setenv("TARIBOY_TOOLS_SOCKET", "")
+	var out bytes.Buffer
+	if err := Run(t.Context(), []string{"help", "create"}, &out); err != nil || !strings.Contains(out.String(), "Usage: ttasks create") {
+		t.Fatal(out.String(), err)
+	}
+	for _, tc := range []struct {
+		args []string
+		want []string
+	}{
+		{[]string{"create", "DEV-2", "что ты умеешь?", "--assignee", "tasker"}, []string{"task key", "queue", "create DEV ", "--parent DEV-2"}},
+		{[]string{"create", "--queue=OPS-91", "title"}, []string{"create OPS ", "--parent OPS-91"}},
+		{[]string{"create", "dev", "title"}, []string{"queue prefix", "DEV"}},
+		{[]string{"create", "DEV"}, []string{"<title>", "ttasks create --help"}},
+		{[]string{"craete"}, []string{"Did you mean ttasks create"}},
+	} {
+		out.Reset()
+		err := Run(t.Context(), tc.args, &out)
+		if err == nil || out.Len() != 0 || strings.Contains(err.Error(), "что ты") {
+			t.Fatalf("%v: %q, %v", tc.args, out.String(), err)
+		}
+		for _, want := range tc.want {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%v: %v, want %q", tc.args, err, want)
+			}
 		}
 	}
 }

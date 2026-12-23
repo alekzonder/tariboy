@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"errors"
-	"regexp"
 
 	"github.com/doug-martin/goqu/v9"
 )
@@ -75,20 +74,21 @@ func (q *transaction) changeMember(table, field, key, op string, agent Actor) er
 	}
 }
 
-var prefix = regexp.MustCompile("^[A-Z][A-Z0-9]{0,31}$")
-
 func (q *transaction) queues(action string, in Input, agent Actor) (any, error) {
 	ds := q.From("queues").Prepared(true).Select("prefix", "model").Order(goqu.C("prefix").Asc())
 	if action != "queues" {
 		if !q.actor.Operator {
 			return nil, ErrForbidden
 		}
-		if !prefix.MatchString(in.Queue) {
-			return nil, errors.New("invalid queue prefix")
-		}
 		if action == "queue-create" {
-			if _, err := q.Insert("queues").Prepared(true).Rows(goqu.Record{"prefix": in.Queue}).Executor().ExecContext(q.ctx); err != nil {
+			result, err := q.Insert("queues").Prepared(true).Rows(goqu.Record{"prefix": in.Queue}).OnConflict(goqu.DoNothing()).Executor().ExecContext(q.ctx)
+			if err != nil {
 				return nil, err
+			}
+			if n, err := result.RowsAffected(); err != nil {
+				return nil, err
+			} else if n == 0 {
+				return nil, ErrConflict
 			}
 		}
 		ds = ds.Where(goqu.Ex{"prefix": in.Queue})
@@ -104,7 +104,7 @@ func (q *transaction) queues(action string, in Input, agent Actor) (any, error) 
 		return nil, err
 	}
 	if action != "queues" && len(queues) == 0 {
-		return nil, ErrNotFound
+		return nil, ErrQueueNotFound
 	}
 	if action == "owners" {
 		if err := q.changeMember("owners", "queue", in.Queue, in.Operation, agent); err != nil {

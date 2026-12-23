@@ -24,7 +24,8 @@ def call(*args):
 
 for letter in call("tmail", "current"):
     assert letter["from"] == "module:tasks"
-    assert sp.call(["ttasks", "show", "DEV-1"]) != 0
+    hidden = sp.run(["ttasks", "show", "DEV-1", "--json"], capture_output=True)
+    assert hidden.returncode and json.loads(hidden.stderr)["error"]["code"] == "tasks.not_found"
     assert sp.call(["ttool", "tasks.comment", '{"key":"DEV-2","text":"fake","author":"customer"}']) != 0
     if os.environ["TARIBOY_AGENT"] == "alice":
         key = call("ttasks", "goal")["key"]
@@ -72,6 +73,9 @@ def run(*args, client="tariboy", ok=True):
     assert (p.returncode == 0) == ok, (client, args, p.stdout, p.stderr)
     if ok and p.stdout:
         return json.loads(p.stdout)
+    if not ok:
+        assert not p.stdout, p.stdout
+        return json.loads(p.stderr)["error"]
 
 def task(*args, **kw):
     return run(*args, client="ttasks", **kw)
@@ -102,6 +106,11 @@ try:
         run("agent", "create", name, "--image", "basic-with-tasks", "--harness", "stub")
         run("agent", "start", name)
     task("queue-create", "DEV")
+    assert task("create", "DEV-2", "что ты умеешь?", "--assignee", "tasker", ok=False)["code"] == "tasks.invalid_input"
+    assert task("create", "DEV", "test", "--assignee", "missing", ok=False)["code"] == "tasks.unknown_agent"
+    assert task("done", "DEV-99", ok=False)["code"] == "tasks.not_found"
+    missing = sp.run(["ttasks", "done", "DEV-99"], env=env, capture_output=True, timeout=20)
+    assert missing.returncode and b"Task not found" in missing.stderr and b"Hint:" in missing.stderr, missing
     task("create", "DEV", "hidden")
     initial = task("create", "DEV", "initial")
     assigned = task("assign", "DEV-2", "alice")
@@ -119,7 +128,7 @@ try:
         history = run("iteration", "list", name)
         assert [i["status"] for i in history] == ["completed"] * count, history
     task("access", "DEV-2", "remove", "bob")
-    task("update", "DEV-2", "--status", "open", "--expected-version", str(initial["version"]), ok=False)
+    assert task("update", "DEV-2", "--status", "open", "--expected-version", str(initial["version"]), ok=False)["code"] == "tasks.conflict"
     assert task("show", "DEV-2")["status"] == "waiting"
     assert task("update", "DEV-2", "--title", "reviewed")["title"] == "reviewed"
     moved = task("move", "DEV-1", "DEV-2")

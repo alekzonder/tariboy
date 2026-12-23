@@ -16,6 +16,7 @@ tariboy module install ./bin/modules/tasks
 tariboy module enable tasks
 tariboy module link ./bin/modules/tasks ttasks
 ttasks --help
+ttasks help create
 ```
 
 The operator CLI runs as customer through the configured `tariboy tasks`
@@ -41,6 +42,13 @@ lists, details, discussion, status changes and completion. For delegation,
 grant individual tools such as `tasks.create`, `tasks.assign`, `tasks.move`,
 `tasks.access` and `tasks.queues`.
 
+Use `ttasks help COMMAND` or `ttasks COMMAND --help` offline.
+The first argument to `create` is an existing queue prefix such as `DEV`.
+Prefixes start with A–Z and contain up to 32 uppercase ASCII letters or digits.
+The queue assigns the next task key automatically. To create a subtask of
+`DEV-2`, use `ttasks create DEV 'Check logs' --parent DEV-2`. To give
+the existing task to an agent, use `ttasks assign DEV-2 alice`.
+
 With existing agents alice and bob, try the following as customer.
 
 ```sh
@@ -53,6 +61,11 @@ ttasks list --queue DEV
 tariboy agent start alice
 tariboy agent start bob
 ```
+
+Check queue names with `ttasks queues` and agent logins with
+`tariboy agent list`. With `--json`, read results from stdout and Tasks
+diagnostics from stderr. A missing task and a hidden task both report
+`tasks.not_found`.
 
 Updates, assignments, moves and completion check the task version.
 Use `--expected-version N` to protect edits based on an earlier view.
