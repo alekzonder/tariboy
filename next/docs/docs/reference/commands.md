@@ -56,7 +56,7 @@ Creation grants all image capabilities unless you supply a list.
 Review [image servers](../images/index.mdx#local-mcp-servers) and capabilities
 before assignment. `agent assign` restores all grants, even for the same
 digest. Changing the image reference in an update also defaults to the new
-image grants. A changed digest resets the persistent session binding.
+image grants. A changed digest pauses persistent resume.
 
 ## Updating an agent
 
@@ -73,10 +73,12 @@ tariboy agent update test --capability '[]'
 ```
 
 Use `--interactive` or `--interactive 1` for tmux and `--interactive 0` for
-exec. RPC accepts JSON booleans. When leaving session mode, clear any
-session-only options with `--session-policy fresh --permission-mode ''`
-in the same command. [Reset a bound session](../architecture/iteration-loop.mdx)
-before changing its policy. A supplied capability list replaces all grants.
+exec. RPC accepts JSON booleans. When leaving session mode a patch clears
+omitted session-only options. Settings apply to the next launch even when
+saved during a run. Incompatible persistent settings pause launches.
+Inspect `agent get NAME` and restore the previous settings or explicitly
+[reset the session](../architecture/iteration-loop.mdx#recovery-and-history).
+A supplied capability list replaces all grants. Additions wait for the next launch.
 An empty list revokes those capability grants. To remove an image server,
 assign a role without it before the next iteration.
 

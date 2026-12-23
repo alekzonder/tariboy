@@ -139,6 +139,10 @@ func diagnosticData(findings []diagnostickit.Diagnostic, id string) json.RawMess
 
 func iterationDiagnostic(method string, err error) *diagnostickit.Diagnostic {
 	switch {
+	case method == "core.iteration.send" && errors.Is(err, harnesskit.ErrBusy):
+		return diagnostickit.New("iteration.busy", "Input not sent. The iteration is not ready for input.")
+	case method == "core.iteration.send" && errors.Is(err, harnesskit.ErrUnsupported):
+		return diagnostickit.New("iteration.no_steering", "Input not sent. This harness version or execution mode does not support steering.")
 	case method == "core.iteration.send-keys" && err.Error() == harnesskit.ErrInvalid.Error():
 		return diagnostickit.New("iteration.invalid_keys", "Invalid terminal text or key name").WithHint("Use one text or key per item and a supported key such as Enter.")
 	case (method == "core.iteration.screen" || method == "core.iteration.send-keys" || method == "core.iteration.resize") && errors.Is(err, harnesskit.ErrUnsupported):

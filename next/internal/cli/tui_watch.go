@@ -149,6 +149,9 @@ func activityRows(ctx context.Context, peer *rpckit.Peer, raw json.RawMessage) (
 			row := sessionRow{target: target{"agent", a.Name}, title: a.Name, meta: sessionMeta(a.Harness, a.ExecutionMode, a.SessionPolicy, a.Model, a.Image), settings: a}
 			if item.Latest != nil {
 				row.latest = *item.Latest
+				if row.latest.Status == "running" {
+					row.meta = "Next · " + row.meta
+				}
 			}
 			row.status = agentActivity(a, row.latest)
 			rows = append(rows, row)

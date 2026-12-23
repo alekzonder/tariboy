@@ -192,3 +192,49 @@ func TestMailWakeAfterRestart(t *testing.T) {
 		t.Fatal(it)
 	}
 }
+
+func TestLiveGrantChanges(t *testing.T) {
+	ctx := t.Context()
+	o := Options{BaseDir: t.TempDir(), RuntimeDir: t.TempDir(), ShimBin: "true", MailBin: "true"}
+	o.Environment = []string{"PATH=" + os.Getenv("PATH"), "TARIBOY_STUB_HARNESS=/bin/true"}
+	r, err := Open(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	cfg := mailAgent(t, r, nil)
+	a, err := r.Agents.Get(ctx, "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	it, err := r.Iterations.launch(ctx, a, "manual", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := r.Mail.forIteration("bob", it.ID)
+	check := func(want bool) {
+		t.Helper()
+		_, err := m.current(ctx, "agent:bob", 0)
+		grants, e := r.Services.grants(ctx, "bob")
+		if (err == nil) != want || e != nil || (len(grants) > 0) != want {
+			t.Fatal(want, err, e, grants)
+		}
+	}
+	check(true)
+	if _, err := r.Agents.Update(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
+	if _, err := r.Agents.Assign(ctx, "bob", "test"); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
+	it.Status = "completed"
+	it.EndedAt = time.Now()
+	if err := r.Iterations.finish(ctx, it); err != nil {
+		t.Fatal(err)
+	}
+	if grants, err := r.Services.grants(ctx, "bob"); err != nil || len(grants) != 1 {
+		t.Fatal(grants, err)
+	}
+}

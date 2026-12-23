@@ -38,6 +38,9 @@ func threadActivity(t core.Thread) string {
 }
 
 func agentActivity(a core.Agent, it core.Iteration) string {
+	if it.Status != "running" && a.SessionConflict() != "" {
+		return "Paused"
+	}
 	if a.ResetRequired {
 		return "Reset"
 	}
@@ -188,4 +191,14 @@ func (m *workspace) sessionSummary(s sessionRow) string {
 		dir = current.CWD
 	}
 	return short(sessionMeta(s.title, m.activity(s), dir), m.width-2)
+}
+
+func sessionHint(a core.Agent) string {
+	if a.ResetRequired {
+		return "Review history · F2 Reset session"
+	}
+	if field := a.SessionConflict(); field != "" {
+		return "F6 Restore " + field + " · F2 Reset session"
+	}
+	return ""
 }

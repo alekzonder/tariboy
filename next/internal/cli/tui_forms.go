@@ -787,7 +787,7 @@ func (m *workspace) finish(p *page, data []byte, err error) tea.Cmd {
 
 func machineResult(key string) bool {
 	switch key {
-	case "mail send", "thread create", "agent create", "thread history", "iteration history", "iteration screen", "iteration logs":
+	case "agent update", "agent assign", "mail send", "thread create", "agent create", "thread history", "iteration history", "iteration screen", "iteration logs":
 		return true
 	}
 	return false
@@ -894,7 +894,18 @@ func (m *workspace) result(key string, data []byte) tea.Cmd {
 		m.showText(key, "")
 		m.top().text.SetContent(b.String())
 		return nil
-	case "agent update", "thread update", "thread respond", "thread cancel", "iteration cancel", "agent start", "agent stop", "iteration start":
+	case "agent update", "agent assign":
+		m.pages = nil
+		var a core.Agent
+		_ = json.Unmarshal(data, &a)
+		m.notice = "Settings saved · Effective next iteration"
+		if reason := sessionHint(a); reason != "" {
+			m.notice = "Saved · Next run paused · " + reason
+		} else if a.SavedSession != nil {
+			m.notice = "Saved for next iteration · Persistent session preserved"
+		}
+		return nil
+	case "thread update", "thread respond", "thread cancel", "iteration cancel", "agent start", "agent stop", "iteration start":
 		m.pages = nil
 		m.notice = key + " accepted"
 		return nil

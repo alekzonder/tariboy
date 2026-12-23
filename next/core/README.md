@@ -79,8 +79,8 @@ delivery stops at either the unanswered or error limit. Set MailPolicy
 from mailkit.DefaultPolicy() to override individual limits. See the [mail reference](../docs/docs/reference/mail.md).
 
 Creation defaults to all image capabilities. Assign and changes to the
-image reference replace grants. A change of digest clears the native
-session binding without deleting history or disabling scheduling.
+image reference replace grants. A change of digest pauses persistent resume.
+Restore the original digest or explicitly reset the idle session.
 
 ## Optional modules
 
@@ -103,8 +103,9 @@ the delivery position and disconnects the old mailbox. Correspondents
 retain their history. Pending requests to and from that address close.
 
 Creation and assignment grant image capabilities by default. A tool requires its qualified name in both the image capabilities and the
-agent's Capabilities. Agents.Update accepts changes to just these grants
-during a running iteration. Run `ttool list` in the agent environment to
+agent's Capabilities. Agents.Update and Agents.Patch save changes during a
+run for the next launch. Revocations take effect immediately. Check
+Agent.SessionConflict() for a setting that prevents persistent resume. Run `ttool list` in the agent environment to
 discover available tools, then `ttool sample.measure '{"text":"hello"}'`.
 Both use the current iteration's authenticated local socket. The core
 checks access again before returning the provider's JSON response.

@@ -465,3 +465,47 @@ func TestIterationListPage(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionConflictPausesSchedule(t *testing.T) {
+	ctx := t.Context()
+	r := loopRuntime(t)
+	cfg := mailAgent(t, r, nil)
+	cfg.Harness, cfg.ExecutionMode, cfg.SessionPolicy = "opencode", "session", "persistent"
+	cfg.CWD, cfg.IntervalSeconds = t.TempDir(), 1
+	a, err := r.Agents.Update(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Agents.Start(ctx, a.Name); err != nil {
+		t.Fatal(err)
+	}
+	it := Iteration{ID: "first", Agent: a.Name, Status: "running", ExecutionMode: a.ExecutionMode, SessionPolicy: a.SessionPolicy, Harness: a.Harness, CWD: a.CWD, Digest: a.Digest}
+	recordIterations(t, r, it)
+	if _, err := r.Agents.Patch(ctx, AgentPatch{Name: a.Name, CWD: new(t.TempDir())}); err != nil {
+		t.Fatal(err)
+	}
+	it.Status, it.Delivery, it.SessionID = "completed", "accepted", "native"
+	if err := r.Iterations.finish(ctx, it); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r = openLoop(t, r.opts)
+	paused, err := r.Agents.Get(ctx, a.Name)
+	if err != nil || !paused.Running || paused.SessionConflict() != "working directory" {
+		t.Fatal(paused, err)
+	}
+	for range 2 {
+		if _, err := r.Iterations.tick(ctx, paused, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if rows, err := r.Iterations.List(ctx, a.Name); err != nil || len(rows) != 1 {
+		t.Fatal(rows, err)
+	}
+	restored, err := r.Agents.Patch(ctx, AgentPatch{Name: a.Name, CWD: &cfg.CWD})
+	if err != nil || !restored.Running || restored.SessionConflict() != "" || restored.SessionID != "native" {
+		t.Fatal(restored, err)
+	}
+}

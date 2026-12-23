@@ -482,6 +482,14 @@ mcp:
 		if err != nil || a.ExecutionMode != "session" || !slices.Equal(a.Capabilities, []string{"mail"}) || a.SessionID != []string{"", "native", ""}[i] {
 			t.Fatal(a, err)
 		}
+		if ref == "basic" {
+			if _, err := r.Iterations.Start(ctx, cfg.Name); err == nil {
+				t.Fatal("resumed with a changed image")
+			}
+			if err := r.Agents.ResetSession(ctx, cfg.Name); err != nil {
+				t.Fatal(err)
+			}
+		}
 		if err := os.WriteFile(capture, nil, 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -569,4 +577,127 @@ func TestSessionBindingsByAgent(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestLivePersistentSettings(t *testing.T) {
+	ctx := t.Context()
+	o := iterationOptions(t, "exit 1")
+	bin, _ := filepath.Abs("internal/testdata")
+	o.Environment = append(o.Environment, "PATH="+bin+":/bin:/usr/bin")
+	r := runtimeForIteration(t, o)
+	for _, ref := range []string{"demo", "other"} {
+		if _, err := r.Images.Build(project(t, ref), ref, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := core.AgentConfig{Name: "bob", Image: "demo", Harness: "codex", SessionPolicy: "persistent", TimeoutSeconds: 15}
+	if _, err := r.Agents.Create(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	start := func() core.Iteration {
+		t.Helper()
+		it, err := r.Iterations.Start(ctx, "bob")
+		if err != nil {
+			t.Fatal(err)
+		}
+		awaitIteration(t, func() bool { row, _ := r.Iterations.Get(ctx, it.ID); return row.Delivery == "accepted" })
+		return it
+	}
+	finish := func(it core.Iteration, wantID string) {
+		t.Helper()
+		cancelAndAwaitIteration(t, r, it.ID)
+		a, err := r.Agents.Get(ctx, "bob")
+		if err != nil || a.SessionID != wantID || a.ResetRequired || a.Prompt != "updated" {
+			t.Fatal(a, err)
+		}
+		row, err := r.Iterations.Get(ctx, it.ID)
+		if err != nil || row.SessionID != "id1" || row.CWD != it.CWD || row.Digest != it.Digest {
+			t.Fatal(row, err)
+		}
+	}
+	patch := func(p core.AgentPatch) core.Agent {
+		t.Helper()
+		p.Name = "bob"
+		a, err := r.Agents.Patch(ctx, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	first := start()
+	patch(core.AgentPatch{Prompt: new("updated"), Effort: new("low"), TimeoutSeconds: new(20)})
+	finish(first, "id1")
+	second := start()
+	if second.SessionID != "id1" {
+		t.Fatal(second)
+	}
+	cwd := t.TempDir()
+	patch(core.AgentPatch{CWD: &cwd})
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r = runtimeForIteration(t, o)
+	finish(second, "id1")
+	third := start()
+	if third.CWD != cwd || third.SessionID != "id1" {
+		t.Fatal(third)
+	}
+	if _, err := r.Agents.Assign(ctx, "bob", "other"); err != nil {
+		t.Fatal(err)
+	}
+	finish(third, "")
+	if _, err := r.Iterations.Start(ctx, "bob"); err == nil || !strings.Contains(err.Error(), "image") {
+		t.Fatal(err)
+	}
+	if a, err := r.Agents.Assign(ctx, "bob", "demo"); err != nil || a.SessionID != "id1" {
+		t.Fatal(a, err)
+	}
+	fourth := start()
+	patch(core.AgentPatch{SessionPolicy: new("fresh")})
+	finish(fourth, "")
+	fresh := start()
+	if fresh.SessionID != "" {
+		t.Fatal(fresh)
+	}
+	finish(fresh, "")
+	if a := patch(core.AgentPatch{SessionPolicy: new("persistent"), PermissionMode: new("never")}); a.SessionID != "id1" {
+		t.Fatal(a)
+	}
+	a := patch(core.AgentPatch{ExecutionMode: new("exec")})
+	if a.SessionPolicy != "fresh" || a.PermissionMode != "" || a.SessionID != "" {
+		t.Fatal(a)
+	}
+	patch(core.AgentPatch{ExecutionMode: new("session"), SessionPolicy: new("persistent"), Harness: new("opencode")})
+	if _, err := r.Iterations.Start(ctx, "bob"); err == nil || !strings.Contains(err.Error(), "harness") {
+		t.Fatal(err)
+	}
+	if a := patch(core.AgentPatch{Harness: new("codex")}); a.SessionID != "id1" {
+		t.Fatal(a)
+	}
+}
+
+func TestSteerDuringStartup(t *testing.T) {
+	ctx := t.Context()
+	o := iterationOptions(t, "exit 1")
+	bin, _ := filepath.Abs("internal/testdata")
+	o.Environment = append(o.Environment, "PATH="+bin+":/bin:/usr/bin")
+	r := runtimeForIteration(t, o)
+	if _, err := r.Images.Build(project(t, "role"), "demo", nil); err != nil {
+		t.Fatal(err)
+	}
+	cwd := t.TempDir()
+	if err := os.WriteFile(filepath.Join(cwd, "mode"), []byte("steer"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "demo", Harness: "opencode", CWD: cwd, TimeoutSeconds: 6}); err != nil {
+		t.Fatal(err)
+	}
+	it, err := r.Iterations.Start(ctx, "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Iterations.Send(ctx, it.ID, "steer"); err != nil {
+		t.Fatal(err)
+	}
+	awaitIteration(t, func() bool { row, _ := r.Iterations.Get(ctx, it.ID); return row.Status == "completed" })
 }

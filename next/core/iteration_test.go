@@ -323,8 +323,8 @@ func TestLiveGrants(t *testing.T) {
 	}
 	a.Capabilities = nil
 	a.Prompt = "new"
-	if _, err := r.Agents.Update(ctx, a.Config); err == nil {
-		t.Fatal("changed execution settings while active")
+	if saved, err := r.Agents.Update(ctx, a.Config); err != nil || saved.Prompt != "new" {
+		t.Fatal(saved, err)
 	}
 }
 

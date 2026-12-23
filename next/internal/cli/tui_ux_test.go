@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -132,5 +134,46 @@ func TestUXPermissionsAfterSwitch(t *testing.T) {
 	m.receive(streamUpdate{epoch: m.epoch, data: core.ThreadBatch{Events: []harnesskit.Event{{Kind: "tool", ItemID: "cmd", Command: "pwd"}}}})
 	if !strings.Contains(m.View().Content, "pwd") {
 		t.Fatal("missing tool after asynchronous load")
+	}
+}
+
+func TestUXAgentUpdateAndSend(t *testing.T) {
+	m := navModel(t)
+	m.result("agent update", []byte("{}"))
+	if !strings.Contains(m.notice, "next iteration") {
+		t.Fatal(m.notice)
+	}
+	for _, code := range []string{"iteration.busy", "iteration.no_steering"} {
+		if text := deliveryNotice(errors.New("Code: " + code)); !strings.Contains(text, "Not sent") {
+			t.Error(text)
+		}
+	}
+}
+
+func TestUXIncompatibleSession(t *testing.T) {
+	m := navModel(t)
+	raw := []byte(`{"name":"bot","harness":"claude","session_policy":"persistent","saved_session":{"id":"id","harness":"codex"},"running":true}`)
+	var a core.Agent
+	if err := json.Unmarshal(raw, &a); err != nil {
+		t.Fatal(err)
+	}
+	row := sessionRow{target: target{"agent", "bot"}, title: "bot", settings: a, status: agentActivity(a, core.Iteration{})}
+	m.sessions = []sessionRow{row}
+	m.open(row.target)
+	m.result("agent update", raw)
+	if !strings.Contains(m.notice, "harness") || !strings.Contains(m.notice, "F6") {
+		t.Fatal(m.notice)
+	}
+	m.notice = ""
+	m.iteration = core.Iteration{Status: "completed"}
+	if view := ansi.Strip(m.View().Content); !strings.Contains(view, "Paused") || !strings.Contains(view, "codex") || strings.Count(view, "F6 Restore") != 1 {
+		t.Fatal(view)
+	}
+	if key, _ := m.destination(); key != "" {
+		t.Fatal(key)
+	}
+	m.iteration = core.Iteration{ID: "i", Status: "running", Harness: "codex", ExecutionMode: "session"}
+	if key, _ := m.destination(); key != "iteration send" {
+		t.Fatal(key)
 	}
 }
