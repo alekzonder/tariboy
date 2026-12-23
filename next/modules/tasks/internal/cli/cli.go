@@ -104,10 +104,11 @@ func Run(ctx context.Context, args []string, out io.Writer) error {
 				return err
 			}
 			params["version"] = v
+			flag := "--" + expectedVersionFlag + "=" + strconv.FormatInt(v, 10)
 			if i := slices.Index(args, "--"); i >= 0 {
-				args = slices.Insert(args, i, "--version="+strconv.FormatInt(v, 10))
+				args = slices.Insert(args, i, flag)
 			} else {
-				args = append(args, "--version="+strconv.FormatInt(v, 10))
+				args = append(args, flag)
 			}
 		}
 		if client == nil {

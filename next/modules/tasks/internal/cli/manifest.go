@@ -8,6 +8,8 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/moduleproto"
 )
 
+const expectedVersionFlag = "expected-version"
+
 func field(key, help string) commandkit.Field {
 	f := commandkit.Field{Key: key, Name: strings.ReplaceAll(key, "_", "-"), Help: help, Type: "string"}
 	switch key {
@@ -60,6 +62,7 @@ func Manifest() moduleproto.Manifest {
 	agent := arg("agent", "Agent login")
 	op := arg("operation", "Add or remove a login")
 	version := field("version", "Expected task version (ttasks fetches the latest if omitted)")
+	version.Name = expectedVersionFlag
 	description := field("description", "Task description")
 	priority := field("priority", "P0 is highest, default P2")
 	importance := field("importance", "Higher first within priority, default 0")

@@ -345,7 +345,7 @@
           },
           {
             "key": "version",
-            "name": "version",
+            "name": "expected-version",
             "type": "int64",
             "help": "Expected task version (ttasks fetches the latest if omitted)"
           }
@@ -370,7 +370,7 @@
           },
           {
             "key": "version",
-            "name": "version",
+            "name": "expected-version",
             "type": "int64",
             "help": "Expected task version (ttasks fetches the latest if omitted)"
           }
@@ -403,7 +403,7 @@
           },
           {
             "key": "version",
-            "name": "version",
+            "name": "expected-version",
             "type": "int64",
             "help": "Expected task version (ttasks fetches the latest if omitted)"
           }
@@ -436,7 +436,7 @@
           },
           {
             "key": "version",
-            "name": "version",
+            "name": "expected-version",
             "type": "int64",
             "help": "Expected task version (ttasks fetches the latest if omitted)"
           }

@@ -103,7 +103,9 @@ try:
         run("agent", "start", name)
     task("queue-create", "DEV")
     task("create", "DEV", "hidden")
-    task("create", "DEV", "initial", "--assignee", "alice")
+    initial = task("create", "DEV", "initial")
+    assigned = task("assign", "DEV-2", "alice")
+    assert assigned["assignee"] == "alice"
     wait(Path("started").exists)
     task("create", "DEV", "urgent", "--assignee", "alice", "--importance", "100")
     run("module", "restart", "tasks")
@@ -117,6 +119,12 @@ try:
         history = run("iteration", "list", name)
         assert [i["status"] for i in history] == ["completed"] * count, history
     task("access", "DEV-2", "remove", "bob")
+    task("update", "DEV-2", "--status", "open", "--expected-version", str(initial["version"]), ok=False)
+    assert task("show", "DEV-2")["status"] == "waiting"
+    assert task("update", "DEV-2", "--title", "reviewed")["title"] == "reviewed"
+    moved = task("move", "DEV-1", "DEV-2")
+    assert moved["parent"] == "DEV-2"
+    assert task("done", "DEV-1", "--expected-version", str(moved["version"]))["status"] == "done"
     run("module", "disable", "tasks")
     task("list", ok=False)
     run("module", "enable", "tasks")
