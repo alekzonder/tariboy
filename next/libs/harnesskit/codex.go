@@ -142,6 +142,8 @@ func (s *Session) confirmCodex(c Config, p, r object) error {
 	return nil
 }
 
+const codexModelNotFound = "model_not_found"
+
 var codexModelError = regexp.MustCompile(`^The '(gpt-[0-9]+([.][0-9]+)?(-[a-z0-9]+)*)' model is not supported when using Codex with a ChatGPT account[.]$`)
 
 // CodexErrorModel returns the model only for a safe, recognized diagnostic.
@@ -159,7 +161,7 @@ func (s *Session) codexFailure(e object) {
 	if !s.iteration || str(e, "codexErrorInfo") != "modelNotFound" {
 		return
 	}
-	s.errorCode = "model_not_found"
+	s.errorCode = codexModelNotFound
 	message := str(e, "message")
 	if s.configuredModel != "" && CodexErrorModel(message) == s.configuredModel {
 		s.errorMessage = message

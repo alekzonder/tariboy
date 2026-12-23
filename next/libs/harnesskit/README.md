@@ -19,6 +19,10 @@ during startup and repeatedly after exit. The empty mode selects session.
 Set Mode to `exec` for one command or `tmux` for a terminal.
 Session terminal operations return ErrUnsupported.
 
+Use `ResumeAcrossCWD` when rebinding a saved session, `CanReadHistory`
+to check reported history support and `SafeSessionError` before storing
+failed session diagnostics. These checks do not launch or probe executables.
+
 `Status()` combines PID, StartedAt and State (new, starting, running or
 closed) with SessionID, sequence cursor, active RequestID, retained TurnID,
 Accepted, Outcome and pending permissions. Accepted becomes true on a
