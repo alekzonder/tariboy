@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -27,6 +28,12 @@ func TestOffline(t *testing.T) {
 	}
 	if err := a.Registry.Call(t.Context(), "daemon.usage", nil, nil); err == nil || !strings.Contains(err.Error(), "disabled") {
 		t.Fatal(err)
+	}
+	for _, method := range []string{"daemon.usage", "core.transcript"} {
+		rpc, ok := errors.AsType[*rpckit.Error](a.Registry.Call(t.Context(), method, nil, nil))
+		if !ok || !strings.Contains(string(rpc.Data), "proxy.disabled") {
+			t.Errorf("no public diagnostic for %s", method)
+		}
 	}
 	methods := a.Registry.Methods()
 	paths := map[string]bool{}

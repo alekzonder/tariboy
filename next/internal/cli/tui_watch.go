@@ -146,7 +146,7 @@ func activityRows(ctx context.Context, peer *rpckit.Peer, raw json.RawMessage) (
 		for _, item := range page.Items {
 			a := item.Agent
 			a.SetDefaults()
-			row := sessionRow{target: target{"agent", a.Name}, title: a.Name, meta: strings.Join([]string{a.Harness, a.ExecutionMode, a.SessionPolicy, a.Model, a.Image}, "  "), settings: a}
+			row := sessionRow{target: target{"agent", a.Name}, title: a.Name, meta: sessionMeta(a.Harness, a.ExecutionMode, a.SessionPolicy, a.Model, a.Image), settings: a}
 			if item.Latest != nil {
 				row.latest = *item.Latest
 			}

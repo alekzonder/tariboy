@@ -231,6 +231,12 @@ func codexItem(item object) Event {
 		switch e.Text {
 		case "commandExecution":
 			e.setCommand(str(item, "command"))
+			e.OutputPreview = commandOutput(str(item, "aggregatedOutput"))
+			if d, ok := item["durationMs"].(json.Number); ok {
+				if ms, err := d.Int64(); err == nil && ms >= 0 {
+					e.DurationMS = &ms
+				}
+			}
 			code, _ := item["exitCode"].(json.Number)
 			if n, err := strconv.Atoi(code.String()); err == nil {
 				e.ExitCode = &n

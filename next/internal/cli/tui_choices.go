@@ -3,6 +3,7 @@ package cli
 import (
 	"cmp"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -12,10 +13,58 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 )
 
-var codexPermissions = map[string]string{
-	"yolo":           "Full access · no sandbox or approvals",
-	"never":          "No approval prompts · sandbox unchanged",
-	"approve-for-me": "Workspace write · automatic review",
+var permissions = map[string]struct{ label, detail string }{
+	"":               {"Native default", "Use harness sandbox and approval settings"},
+	"yolo":           {"Full access", "Full access · no sandbox or approvals"},
+	"never":          {"Never ask", "Keep sandbox · never request approval"},
+	"approve-for-me": {"Automatic review", "Workspace write · automatic review"},
+	"on-request":     {"Ask on request", "Keep sandbox · ask when Codex requests"},
+	"untrusted":      {"Review untrusted commands", "Keep sandbox · ask on untrusted commands"},
+	"on-failure":     {"Ask after failure", "Ask to retry outside the sandbox on failure"},
+	"default":        {"Standard approvals", "Keep sandbox · ask for restricted tools"},
+	"plan":           {"Plan only", "Keep sandbox · plan only, no edits"},
+	"acceptEdits":    {"Allow file edits", "Keep sandbox · auto-approve file edits"},
+	"dontAsk":        {"Deny when prompted", "Keep sandbox · deny tools needing approval"},
+}
+
+var settingLabels = map[string]string{
+	"name": "Name", "id": "Thread ID", "image": "Image", "harness": "Harness",
+	"cwd": "Directory", "model": "Model", "title": "Title", "effort": "Effort",
+	"prompt": "Instructions", "execution_mode": "Execution mode", "session_policy": "Session policy",
+	"interval_seconds": "Run interval", "timeout_seconds": "Timeout", "capabilities": "Image grants",
+	"permission_mode": "Permissions", "harness_options": "Harness options",
+}
+
+var modeLabels = map[string]string{
+	"session": "Session", "exec": "One command (exec)", "tmux": "Terminal (tmux)",
+	"fresh": "Fresh each run", "persistent": "Resume (persistent)",
+}
+
+func (f *commandForm) defaultMode(key string) string {
+	switch key {
+	case "execution_mode":
+		if f.key == "agent create" && f.values["harness"] != "" {
+			return harnesskit.DefaultExecutionMode(f.values["harness"])
+		}
+	case "session_policy":
+		if f.mode() == "session" {
+			return "fresh"
+		}
+	}
+	return ""
+}
+
+func (f *commandForm) selectedValue(field ck.Field) string {
+	if v := f.input.Value(); v != "" {
+		return v
+	}
+	if len(field.Default) > 0 {
+		var value any
+		if json.Unmarshal(field.Default, &value) == nil {
+			return fmt.Sprint(value)
+		}
+	}
+	return f.defaultMode(field.Key)
 }
 
 type fieldOptions struct {
@@ -78,7 +127,7 @@ func (f *commandForm) fieldOptions(field ck.Field) fieldOptions {
 	case "session_policy":
 		if mode != "session" {
 			o.values = nil
-			o.help = "Set execution-mode to session for persistent context"
+			o.help = "Select Session under Run to resume context"
 		}
 	case "permission_mode", "model", "effort":
 		return f.harnessOptions(field, mode, name)
@@ -88,11 +137,11 @@ func (f *commandForm) fieldOptions(field ck.Field) fieldOptions {
 
 func (f *commandForm) harnessOptions(field ck.Field, mode, name string) fieldOptions {
 	if field.Key == "permission_mode" && mode != "session" {
-		return fieldOptions{help: "Set execution-mode to session for permission-mode"}
+		return fieldOptions{help: "Select Session under Run to set permissions"}
 	}
 	caps, err := harnesskit.Catalog(name, mode)
 	if err != nil {
-		return fieldOptions{help: "Choose a compatible harness and execution-mode first"}
+		return fieldOptions{help: "Choose a compatible harness and execution mode"}
 	}
 	spec := caps.Fields[field.Key]
 	if spec.Support == harnesskit.Unsupported {
@@ -147,7 +196,7 @@ func (m *workspace) settingMenu(p *page, data []byte) tea.Cmd {
 	field := f.def.Fields[p.cursor]
 	values := f.options.values
 	details := map[string]string{}
-	title := field.Name
+	title := f.fieldLabel(field)
 	var grants []string
 	switch f.options.command {
 	case "harness inspect":
@@ -186,21 +235,41 @@ func (m *workspace) settingMenu(p *page, data []byte) tea.Cmd {
 			return m.showText(title, err.Error())
 		}
 		values = img.Capabilities
-		if f.key == "agent create" {
+		if f.allGrants(f.input.Value()) {
 			grants = slices.Clone(values)
-		}
-		if v := f.input.Value(); v != "" && json.Unmarshal([]byte(v), &grants) != nil {
+		} else if v := f.input.Value(); v != "" && json.Unmarshal([]byte(v), &grants) != nil {
 			return m.showText(title, "Expected a JSON array of capabilities")
 		}
 	}
 	if field.Key == "permission_mode" {
 		title += " · " + f.values["harness"]
-		details = codexPermissions
+		if strings.HasPrefix(f.key, "agent ") {
+			title += " · Agent denies approval requests"
+		}
 		values = append([]string{""}, values...)
 	}
+	return m.openSettingChoices(p, title, values, grants, details)
+}
+
+func (m *workspace) openSettingChoices(p *page, title string, values, grants []string, details map[string]string) tea.Cmd {
+	f := p.form
+	field := f.def.Fields[p.cursor]
+	selected := f.selectedValue(field)
 	var items []choice
 	for _, v := range values {
 		label, detail := cmp.Or(v, "Native default"), details[v]
+		if field.Key == "permission_mode" {
+			label, detail = permissions[v].label, permissions[v].detail
+			if v != "" {
+				label += " · " + v
+			}
+		}
+		if field.Key == "execution_mode" || field.Key == "session_policy" {
+			label, detail = cmp.Or(modeLabels[v], v), v
+			if f.input.Value() == "" && v == selected {
+				label += " (default)"
+			}
+		}
 		if f.options.command == "image list" {
 			label, detail = detail, v
 		}
@@ -222,16 +291,25 @@ func (m *workspace) settingMenu(p *page, data []byte) tea.Cmd {
 				b, _ := json.Marshal(grants)
 				v = string(b)
 			}
-			f.input.SetValue(v)
+			if v != selected {
+				f.chooseValue(p, v)
+			}
 			m.pages = m.pages[:len(m.pages)-1]
 			return f.input.Focus()
 		}})
 	}
 	cmd := m.menu(title, items)
-	if i := slices.Index(values, f.input.Value()); i >= 0 {
+	if i := slices.Index(values, selected); i >= 0 {
 		m.top().cursor = i
 	}
 	return cmd
+}
+
+func (f *commandForm) chooseValue(p *page, value string) {
+	f.input.SetValue(value)
+	if !f.editing {
+		f.save(p)
+	}
 }
 
 func (m *workspace) keyPicker(f *commandForm) tea.Cmd {

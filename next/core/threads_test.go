@@ -112,7 +112,12 @@ func TestThreadLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := r.Threads.Cancel(ctx, id); err != nil {
+	for _, stale := range [][2]string{{"other", q.RequestID}, {q.RunID, "other"}} {
+		if err := r.Threads.CancelTurn(ctx, id, stale[0], stale[1]); !errors.Is(err, harnesskit.ErrBusy) {
+			t.Fatal("canceled stale turn", err)
+		}
+	}
+	if err := r.Threads.CancelTurn(ctx, id, q.RunID, q.RequestID); err != nil {
 		t.Fatal(err)
 	}
 	wait("ready")

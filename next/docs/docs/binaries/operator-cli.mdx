@@ -46,21 +46,26 @@ output must be terminals. Use the individual CLI commands for scripts.
 | Left / Right in the list | Jump to threads / agents |
 | Ctrl+G | Toggle single-pane mode |
 | F3 / F4 | Create a thread or an agent |
-| F2 / F6 | Open actions for the active session or edit its settings |
+| F2 / F6 | Open actions or settings for the focused row or open conversation |
 | Ctrl+K | Open the workspace sections |
 | Enter / Ctrl+J | Send a message or insert a newline |
+| F8 | Expand or shrink the message editor |
+| Alt+D | Inspect IDs and masked command of the selected tool |
 | Ctrl+T | Expand or collapse all tool details |
 | Alt+Up / Alt+Down | Select the previous or next tool. Enter toggles details and Esc returns to writing |
 | Page Up / Page Down | Scroll by page |
 | Shift+Up / Shift+Down | Scroll by line |
 | Ctrl+Home / Ctrl+End | Jump to the beginning or resume following output |
 | F5 / F1 | Refresh sessions and reload thread history or show keyboard help |
-| Esc / Ctrl+C | Go back or exit without stopping work |
+| Esc | Close a page, leave tool selection or stop the active turn when the empty editor shows Esc Stop |
+| Ctrl+C | Exit without stopping work |
 
 From any menu, search or form, press Tab and select a thread or agent
 with Up, Down and Enter. Click a session to open it directly. The ❯
 marker shows the focused row. A dot marks the open session when the
-cursor is elsewhere. Long titles keep their ending. In session search,
+cursor is elsewhere. Similar titles show the distinguishing part or a short ID.
+The footer shows the selected session, status and directory. Search
+reveals the matching text and counts results. Esc in the list clears the filter. In session search,
 Enter opens the first match and Down moves into the results. Tab returns to the page without closing it.
 If you would lose unsaved form edits, choose Keep editing (also Esc) or
 Discard changes. The prompt also applies when closing a changed form
@@ -76,7 +81,13 @@ discards them. The workspace follows session lists, activity and the
 selected agent's output over WebSocket. The active thread has its own
 event stream. The workspace reconnects list and agent subscriptions after
 a disconnect. F5 reloads the selection and lists. One-time actions use
-HTTP and are never automatically repeated.
+HTTP and are never automatically repeated. A rejected message stays in
+the editor. If delivery is uncertain, check history before resending.
+Esc Stop cancels a generating thread or a running non-terminal iteration
+without disabling automatic runs. The workspace sends the observed run
+and request IDs for thread cancellation. The CLI accepts the same guard
+with `thread cancel ID --run-id RUN --request-id REQUEST`. Omitting both
+retains unconditional cancellation of the current turn.
 
 The same subscriptions are available outside the workspace. Run
 `tariboy thread list --watch`, `tariboy agent activity --watch` or
@@ -119,7 +130,10 @@ Tool rows show up to two lines of the command, sized to the pane.
 An ellipsis marks a shortened preview. Click either line or press Ctrl+T
 to see the complete command supplied by the harness, including chained
 commands and line breaks. The expanded view also shows the category,
-available exit code and IDs. Older events may contain only a summary.
+available exit code, elapsed time and a bounded Codex command output
+preview. Press Alt+D on the selected tool for its IDs and original masked
+command. F5 keeps matching calls expanded. Ctrl+End leaves tool selection
+and follows new output. Older events may contain only a summary.
 File operations can show affected paths. Expand an MCP call to see its
 name and all reported arguments as JSON, for example
 `tb_example.echo({"text":"hello"})`. OpenCode reports nested calls
@@ -127,9 +141,11 @@ when the enclosing tool finishes.
 
 Common credential fields and shell environment assignments are masked as
 `[redacted]`. Treat commands, arguments and history as private. Free text
-may contain sensitive values that masking cannot recognize. Tool output
-stays excluded. When a thread needs approval, press F2.
-Select the relevant request if several are pending. Review the thread
+may contain sensitive values that masking cannot recognize. A command preview includes up to the first and last four lines within
+2 KiB. Suspected credential dumps are suppressed. Treat all output as
+private, including event and history RPCs. When a thread needs approval, press F2.
+Multiple requests are numbered and show their matching commands when
+available. Select one to inspect its request ID and directory. Review the thread
 directory and matching tool details when provided. Scroll with PgUp and
 PgDn. Back leaves the request pending. Choosing an answer with Enter
 or a click sends it immediately. Only choices offered by the harness
@@ -138,12 +154,19 @@ Other actions returns to the session commands.
 
 For an idle agent, sending starts a single iteration. For a running session,
 it requests steering when supported. Claude sessions are read-only during a turn. In tmux, sending writes the text plus Enter. Use
-F2 to attach and Ctrl+] to return. Exec has no interactive input while
-running. The agent view uses the current screen, native history with its
+F2 to attach and Ctrl+] to return. Terminal indicates an open process.
+In preview, function keys belong to Tariboy. Exec has no interactive input while
+running. Codex exec replies appear in the conversation when recognized.
+View logs keeps the journal. Agent input can include image instructions. The agent view uses the current screen, native history with its
 scope, or the iteration journal. Reopen a completed session to reload its history. Automatic runs can be enabled or stopped
 separately. Select Iterations under F2 to inspect an earlier run.
 
-F2 adapts to the current session. Open available history, logs, status
+F2 follows keyboard focus. From the list it opens the selected session
+before showing actions. With the conversation focused it acts on that
+conversation. Cancel, unload, attach, enabling and stopping automatic
+runs execute directly. Stop agent also cancels an active iteration.
+Usage and transcript actions apply the current filters directly and
+require a configured AI proxy. Mail receipts open the corresponding conversation. Open available history, logs, status
 or details directly. More actions groups image assignment, mail,
 diagnostics and removal when applicable. Search with / by label or CLI
 command, including actions in More. The full command forms remain in
@@ -161,6 +184,9 @@ Use Up and Down to move between fields. In menus, lists of choices and
 forms, press / to search, Enter to select a match or Esc to cancel search.
 Finding a form action only selects it. Press Enter again to run it.
 
+Open or close a Model, Run, Access or Advanced group with Enter or a
+click. Field search includes collapsed groups and accepts CLI names.
+F6 opens at Model. Validation moves to the field that needs attention.
 Press Enter on a field to edit it or open its choices. Typing starts an
 edit. Enter accepts an edit and Esc reverts it. While editing, / inserts
 a literal slash, Ctrl+J adds a line and arrows move within multiline text.
@@ -176,11 +202,12 @@ press Enter on Save changes, Create, Send or Run. Cancel closes the
 form after confirming any edits. Ctrl+S also submits. Cmd+S works if the terminal sends Super+S.
 F6 keeps the target fixed and marks changed fields. Only changes
 are sent, so clearing a string or supplying zero is meaningful.
-Select execution-mode directly in agent forms. To edit a loaded
+Select Execution mode under Run in agent forms. To edit a loaded
 thread, a title change can be applied immediately. Unload and apply
 first unloads an idle thread and then submits the update. If the second
 step fails, the thread stays unloaded. Return to the form to review
-the edits. A bound harness or directory requires a new thread.
+the edits. Changing the harness or directory of a bound thread opens a choice
+to review a prefilled new thread. Only submitting that form creates it.
 
 Removing a thread or agent and resetting an agent session require
 a separate confirmation. The default is Cancel. Save shortcuts cannot
@@ -190,8 +217,8 @@ terminal. Keep output private, especially one-time tokens, history and logs.
 
 ### Session permissions
 
-For an idle agent, open F6, set `execution-mode` to `session`, then use
-F7 on `permission-mode` and save with Ctrl+S. A blank mode uses the
+For an idle agent, open F6, set Execution mode to `session`, then use
+F7 on Permissions and save with Ctrl+S. A blank mode uses the
 harness default. Agents automatically deny interactive permission
 requests. Threads offer those requests under F2.
 

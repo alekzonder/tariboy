@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/alekzonder/tariboy/next/libs/aiproxy"
+	"github.com/alekzonder/tariboy/next/libs/diagnostickit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
@@ -18,7 +19,7 @@ type transcriptParams struct {
 }
 
 func proxyCommands(a *API, proxy *aiproxy.Proxy) error {
-	disabled := &rpckit.Error{Code: -32000, Message: "AI proxy disabled"}
+	disabled := diagnostickit.New("proxy.disabled", "AI proxy disabled").WithHint("Usage and transcripts require proxy.enabled on the daemon.")
 	return errors.Join(
 		bind(a, "daemon.usage", "Show model usage and cost", "", "", func(ctx context.Context, o aiproxy.Owner) (aiproxy.Usage, error) {
 			if proxy == nil {

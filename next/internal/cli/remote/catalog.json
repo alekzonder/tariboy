@@ -1759,7 +1759,7 @@
     "definition": {
       "path": "thread.cancel",
       "summary": "Cancel active generation",
-      "description": "Interrupt the current request and close pending approvals.",
+      "description": "Interrupt the current request and close pending approvals. Supply both IDs to guard against a changed turn.",
       "model": "request",
       "examples": [
         "tariboy thread cancel ID"
@@ -1775,6 +1775,18 @@
           "help": "Thread ID",
           "positional": true,
           "required": true
+        },
+        {
+          "key": "run_id",
+          "name": "run-id",
+          "type": "string",
+          "help": "Expected run ID"
+        },
+        {
+          "key": "request_id",
+          "name": "request-id",
+          "type": "string",
+          "help": "Expected active request ID"
         }
       ]
     }

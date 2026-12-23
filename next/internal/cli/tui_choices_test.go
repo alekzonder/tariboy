@@ -11,9 +11,9 @@ import (
 func selectSetting(t *testing.T, m *workspace, key string) {
 	t.Helper()
 	p := m.top()
-	for i, field := range p.form.def.Fields {
+	for _, field := range p.form.fields {
 		if field.Key == key {
-			p.form.move(p, i)
+			p.form.focusField(p, key)
 			return
 		}
 	}
@@ -63,7 +63,7 @@ func TestTUIAgentModeHints(t *testing.T) {
 	selectSetting(t, m, "execution_mode")
 	m.top().form.input.SetValue("exec")
 	selectSetting(t, m, "permission_mode")
-	if !strings.Contains(m.View().Content, "execution-mode") {
+	if !strings.Contains(m.View().Content, "Select Session") {
 		t.Fatal("missing session prerequisite")
 	}
 	selectSetting(t, m, "execution_mode")
@@ -215,13 +215,13 @@ func TestTUICompactSettings(t *testing.T) {
 	m.form("agent create", map[string]string{"harness": "codex"})
 	p := m.top()
 	selectSetting(t, m, "execution_mode")
-	if view := m.View().Content; !strings.Contains(view, "session (default)") || !strings.Contains(view, "8/13") {
+	if view := m.View().Content; !strings.Contains(view, "Session (default)") || !strings.Contains(view, "8/13") {
 		t.Fatal(view)
 	}
 	selectSetting(t, m, "interval_seconds")
 	typeKeys(m, "-1")
 	for _, line := range strings.Split(m.View().Content, "\n") {
-		if strings.Contains(line, "interval-seconds") && !strings.Contains(line, "-1") {
+		if strings.Contains(line, "Run interval") && !strings.Contains(line, "-1") {
 			t.Fatal("short edit moved away from its label")
 		}
 	}
@@ -246,5 +246,159 @@ func TestNewAgentGrantsDefaultToImage(t *testing.T) {
 	pressKey(m, tea.KeyEnter)
 	if p.form.input.Value() != "[]" {
 		t.Fatal(p.form.input.Value())
+	}
+}
+
+func TestTUICompactCreation(t *testing.T) {
+	for _, cmd := range []string{"agent create", "thread create"} {
+		m := navModel(t)
+		m.form(cmd, map[string]string{"harness": "codex"})
+		p := m.top()
+		view := m.View().Content
+		for _, label := range []string{"Directory", "▸ Model", "▸ Access", "Native default", p.form.action()} {
+			if !strings.Contains(view, label) {
+				t.Fatalf("%s missing %s\n%s", cmd, label, view)
+			}
+		}
+		if strings.Contains(view, "Effort") {
+			t.Fatal(view)
+		}
+		typeKeys(m, "/effort")
+		pressKey(m, tea.KeyEnter)
+		typeKeys(m, "high")
+		pressKey(m, tea.KeyUp)
+		pressKey(m, tea.KeyUp)
+		pressKey(m, tea.KeyEnter)
+		if !p.form.changed(p) || p.form.values["effort"] != "high" || strings.Contains(m.View().Content, "Effort") {
+			t.Fatal(m.View().Content)
+		}
+		m.Update(tea.PasteMsg{Content: "ignored"})
+		for y, line := range strings.Split(m.View().Content, "\n") {
+			if strings.Contains(line, "▸ Model") {
+				m.click(40, y)
+				break
+			}
+		}
+		if !strings.Contains(m.View().Content, "high") || p.form.values[""] != "" {
+			t.Fatal(m.View().Content)
+		}
+	}
+}
+
+func TestTUIEffectiveDefaults(t *testing.T) {
+	m := navModel(t)
+	m.form("agent create", map[string]string{"harness": "codex"})
+	p := m.top()
+	for key, want := range map[string]string{"execution-mode": "session", "session-policy": "fresh"} {
+		typeKeys(m, "/"+key)
+		pressKey(m, tea.KeyEnter)
+		pressKey(m, tea.KeyEnter)
+		menu := m.top()
+		if menu == p || !strings.Contains(strings.ToLower(menu.items[menu.cursor].label), want) {
+			t.Fatalf("%s: %s", key, m.View().Content)
+		}
+		pressKey(m, tea.KeyEnter)
+		if p.form.input.Value() != "" || p.form.changed(p) {
+			t.Fatal("accepting default pinned it")
+		}
+	}
+}
+
+func TestTUISettingsFeedback(t *testing.T) {
+	m := navModel(t)
+	m.form("agent update", map[string]string{"name": "atlas", "harness": "codex"})
+	p := m.top()
+	if p.form.def.Fields[p.cursor].Key != "model" {
+		t.Fatal(m.View().Content)
+	}
+	typeKeys(m, "/timeout")
+	pressKey(m, tea.KeyEnter)
+	typeKeys(m, "abc")
+	pressKey(m, tea.KeyEnter)
+	pressKey(m, tea.KeyEnd)
+	pressKey(m, tea.KeyEnter)
+	view := m.View().Content
+	if p.form.def.Fields[p.cursor].Key != "timeout_seconds" || !strings.Contains(view, "whole seconds") || strings.Contains(view, "timeout-seconds") || m.notice != "" {
+		t.Fatal(view)
+	}
+}
+
+func TestTUIBoundThreadSettings(t *testing.T) {
+	m := navModel(t)
+	m.form("thread update", map[string]string{"id": "abc", "run_id": "run", "session_id": "sess", "harness": "codex", "cwd": "/old"})
+	p := m.top()
+	if strings.Contains(strings.ToLower(m.View().Content), "unload") {
+		t.Fatal(m.View().Content)
+	}
+	selectSetting(t, m, "cwd")
+	p.form.input.SetValue("/new")
+	if !strings.Contains(m.View().Content, "new thread") {
+		t.Fatal(m.View().Content)
+	}
+	m.submit(p)
+	if !m.top().confirm || !strings.Contains(m.View().Content, "Create with these settings") {
+		t.Fatal(m.View().Content)
+	}
+	pressKey(m, tea.KeyDown)
+	pressKey(m, tea.KeyEnter)
+	if m.busy || m.top().form.key != "thread create" || m.top().form.values["cwd"] != "/new" || m.top().form.values["id"] != "" {
+		t.Fatal("incorrect new thread defaults")
+	}
+}
+
+func TestTUIPermissionDetails(t *testing.T) {
+	for _, name := range []string{"codex", "claude"} {
+		m := navModel(t)
+		m.form("thread create", map[string]string{"harness": name})
+		selectSetting(t, m, "permission_mode")
+		pressKey(m, tea.KeyEnter)
+		for _, item := range m.top().items {
+			if item.detail == "" {
+				t.Errorf("missing explanation for %s / %s", name, item.label)
+			}
+		}
+	}
+}
+
+func TestTUIAccessSummary(t *testing.T) {
+	m := navModel(t)
+	m.form("thread update", map[string]string{"id": "abc", "harness": "claude", "permission_mode": "acceptEdits"})
+	if view := m.View().Content; !strings.Contains(view, "Allow file edits") || strings.Contains(view, "acceptEdits") {
+		t.Fatal(view)
+	}
+	m.form("agent create", map[string]string{"harness": "codex"})
+	selectSetting(t, m, "execution_mode")
+	pressKey(m, tea.KeyEnter)
+	pressKey(m, tea.KeyHome)
+	pressKey(m, tea.KeyEnter)
+	if view := m.View().Content; !strings.Contains(view, "Full access") {
+		t.Fatal(view)
+	}
+}
+
+func TestTUIThreadConfirmationTarget(t *testing.T) {
+	m := navModel(t)
+	m.sessions = []sessionRow{{target: target{"thread", "12345678abc"}, title: "Original"}}
+	m.form("thread remove", map[string]string{"id": "12345678abc"})
+	if view := m.View().Content; !strings.Contains(view, "Original · 12345678") {
+		t.Fatal(view)
+	}
+}
+
+func TestTUIChangedImageGrants(t *testing.T) {
+	m := navModel(t)
+	m.form("agent update", map[string]string{"name": "atlas", "image": "old", "capabilities": `["mail"]`})
+	p := m.top()
+	selectSetting(t, m, "image")
+	p.form.input.SetValue("new")
+	selectSetting(t, m, "capabilities")
+	m.settingMenu(p, []byte(`{"capabilities":["mail","tools"]}`))
+	pressKey(m, tea.KeyEnd)
+	pressKey(m, tea.KeyEnter)
+	pressKey(m, tea.KeyEnd)
+	def := m.commands["agent update"].Definition
+	args := formArgs(def, p.form.initial, p.form.values)
+	if !strings.Contains(strings.Join(args, " "), `--capability=["mail"]`) {
+		t.Fatalf("omitting the selected subset grants all: %s", args)
 	}
 }

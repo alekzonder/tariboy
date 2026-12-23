@@ -49,6 +49,8 @@ type choice struct {
 	run           func() tea.Cmd
 }
 type page struct {
+	refreshDetails    func()
+	aliases           map[string]string
 	actions           bool
 	title             string
 	items, all, extra []choice
@@ -61,11 +63,12 @@ type page struct {
 	confirm           bool
 }
 type workspace struct {
-	collapsed              bool
+	collapsed, largeInput  bool
 	toolFocus              int
 	sideHits               map[int]int
 	toolHits               map[int]int
-	toggled                map[int]bool
+	tools                  []toolRow
+	toggled                map[toolID]bool
 	ctx                    context.Context
 	opts                   options
 	config                 config.Config
@@ -99,7 +102,7 @@ type workspace struct {
 func editor() textarea.Model {
 	input := textarea.New()
 	input.SetPromptFunc(2, func(p textarea.PromptInfo) string {
-		if p.LineNumber == 0 {
+		if p.LineNumber == 0 && p.Focused {
 			return "❯ "
 		}
 		return "  "
@@ -178,7 +181,7 @@ func (m *workspace) edit(msg tea.Msg) tea.Cmd {
 			p.filterItems(p.query + paste.Content)
 			return nil
 		}
-		if p.form != nil && !p.locked && p.cursor < len(p.form.def.Fields) {
+		if p.form != nil && !p.locked && p.cursor < len(p.form.def.Fields) && p.form.def.Fields[p.cursor].Key != "" {
 			if _, ok := msg.(tea.PasteMsg); ok {
 				p.form.editing = true
 			}
@@ -209,7 +212,11 @@ func (m *workspace) paste(read tea.Cmd) tea.Cmd {
 
 func (m *workspace) focus(side bool) tea.Cmd {
 	m.side = side || m.selected.id == ""
-	if m.side {
+	if m.side && m.toolFocus > 0 {
+		m.toolFocus = 0
+		m.renderFeed()
+	}
+	if m.side || m.toolFocus > 0 {
 		m.input.Blur()
 		return nil
 	}
@@ -252,9 +259,7 @@ func (m *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 	}
 	if key == "esc" {
 		if m.toolFocus > 0 {
-			m.toolFocus = 0
-			m.renderFeed()
-			return nil
+			return m.leaveTool()
 		}
 		m.notice = ""
 		if m.side || m.top() != nil {
@@ -262,6 +267,9 @@ func (m *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 			m.filter = ""
 			m.cursor = 0
 			return nil
+		}
+		if key, id := m.stopAction(); key != "" && m.input.Value() == "" {
+			return m.action(key, id).run()
 		}
 		return m.focus(true)
 	}
@@ -274,22 +282,23 @@ func (m *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 func (m *workspace) workspaceKey(k tea.KeyPressMsg) tea.Cmd {
 	key := k.String()
 	if scrollHistory(&m.feed, key) {
-		if m.feed.AtBottom() {
-			m.unread = 0
-		}
-		return nil
+		return m.afterScroll(key)
 	}
 	if !m.onSide() {
 		if key == "alt+up" || key == "alt+down" {
 			return m.pickTool(key == "alt+up")
 		}
 		if m.toolFocus > 0 {
-			if key == "enter" {
+			switch key {
+			case "enter":
 				m.toggleTool(m.toolFocus - 1)
 				return nil
+			case "alt+d":
+				return m.toolDiagnostics()
+			case "ctrl+t", "f5":
+			default:
+				m.leaveTool()
 			}
-			m.toolFocus = 0
-			m.renderFeed()
 		}
 	}
 	switch key {
@@ -298,7 +307,7 @@ func (m *workspace) workspaceKey(k tea.KeyPressMsg) tea.Cmd {
 	case "f1":
 		return m.showText("Keyboard", tuiHelp)
 	case "f2":
-		return m.actions()
+		return m.focusedAction(false)
 	case "f3":
 		return m.form("thread create", nil)
 	case "f4":
@@ -312,9 +321,7 @@ func (m *workspace) workspaceKey(k tea.KeyPressMsg) tea.Cmd {
 		}
 		return m.refresh()
 	case "f6":
-		if m.selected.id != "" {
-			return m.settings()
-		}
+		return m.focusedAction(true)
 	case "ctrl+t":
 		m.expanded = !m.expanded
 		clear(m.toggled)
@@ -323,15 +330,25 @@ func (m *workspace) workspaceKey(k tea.KeyPressMsg) tea.Cmd {
 		if m.onSide() {
 			return m.sideKey(k)
 		}
-		if key == "left" && m.input.Value() == "" {
-			return m.focus(true)
-		}
-		if key == "enter" {
-			return m.send()
-		}
-		return m.edit(k)
+		return m.composerKey(k)
 	}
 	return nil
+}
+
+func (m *workspace) composerKey(k tea.KeyPressMsg) tea.Cmd {
+	key := k.String()
+	if key == "f8" {
+		m.largeInput = !m.largeInput
+		m.resize(m.width, m.height)
+		return nil
+	}
+	if key == "left" && m.input.Value() == "" {
+		return m.focus(true)
+	}
+	if key == "enter" {
+		return m.send()
+	}
+	return m.edit(k)
 }
 
 func (m *workspace) searchKey(k tea.KeyPressMsg) tea.Cmd {
@@ -495,6 +512,9 @@ func (m *workspace) pageClick(p *page, y int) tea.Cmd {
 			p.form.move(p, i)
 			if i >= len(p.form.def.Fields) {
 				return m.formAction(p)
+			}
+			if p.form.def.Fields[i].Key == "" {
+				p.form.toggleGroup(p)
 			}
 		}
 		return nil

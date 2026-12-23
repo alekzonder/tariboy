@@ -124,6 +124,7 @@ func TestTUIInteractiveEdits(t *testing.T) {
 	m := newWorkspace(t.Context(), options{}, config.Config{}, Builtins(nil))
 	m.form("agent update", map[string]string{"name": "alice", "prompt": "original"})
 	p := m.top()
+	selectSetting(t, m, "image")
 	p.form.input.SetValue("sample")
 	m.pageKey(p, tea.KeyPressMsg{Code: tea.KeyDown})
 	if p.form.values["image"] != "sample" {
@@ -150,7 +151,7 @@ func TestTUIClicksAndChoice(t *testing.T) {
 	m.events = timeline{{Kind: "tool", ItemID: "tool1"}, {Kind: "tool", ItemID: "tool2"}}
 	m.renderFeed()
 	m.Update(tea.MouseClickMsg{X: 35, Y: 3, Button: tea.MouseLeft})
-	if !strings.Contains(m.feed.GetContent(), "tool1") || strings.Contains(m.feed.GetContent(), "tool2") {
+	if !strings.HasPrefix(m.feed.GetContent(), "  ▾ ") || strings.Count(m.feed.GetContent(), "▾") != 1 {
 		t.Fatal(m.feed.GetContent())
 	}
 	m.form("agent create", nil)

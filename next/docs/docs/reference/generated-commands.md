@@ -1916,17 +1916,19 @@ Examples:
 
 ~~~text
 Cancel active generation
-Interrupt the current request and close pending approvals.
+Interrupt the current request and close pending approvals. Supply both IDs to guard against a changed turn.
 Usage: tariboy thread cancel <id> [options]
 
 Arguments:
   <id> or --id  Thread ID (string)
 
 Options:
-  -h, --help     Show help
-  -v, --verbose  Show detailed progress
-      --debug    Show diagnostic messages
-      --json     Output JSON
+      --run-id <run-id>          Expected run ID (string)
+      --request-id <request-id>  Expected active request ID (string)
+  -h, --help                     Show help
+  -v, --verbose                  Show detailed progress
+      --debug                    Show diagnostic messages
+      --json                     Output JSON
 
 Examples:
   tariboy thread cancel ID

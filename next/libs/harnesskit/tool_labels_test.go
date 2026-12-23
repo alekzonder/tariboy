@@ -148,3 +148,29 @@ func TestKeepCommandOptions(t *testing.T) {
 		t.Fatal(e.Command)
 	}
 }
+
+func TestCodexCommandOutput(t *testing.T) {
+	out := "first\n" + strings.Repeat("middle\n", 23) + "last\n"
+	item := object{"type": "commandExecution", "status": "completed", "aggregatedOutput": out, "durationMs": json.Number("0")}
+	e := codexItem(item)
+	if e.DurationMS == nil || *e.DurationMS != 0 || !strings.HasPrefix(e.OutputPreview, "first\n") || !strings.HasSuffix(e.OutputPreview, "last") || !strings.Contains(e.OutputPreview, "…") || strings.Count(e.OutputPreview, "\n") > 8 {
+		t.Fatal(e)
+	}
+	for _, data := range []string{
+		"API_TOKEN=private value", "Authorization: Bearer private", "https://a:private@host/",
+		"{\"access_token\": \"private\"}", "-----BEGIN OPENSSH PRIVATE KEY-----\nprivate\n-----END OPENSSH PRIVATE KEY-----", "PATH=/bin\nFOO=private",
+	} {
+		item["aggregatedOutput"] = data
+		if got := codexItem(item).OutputPreview; strings.Contains(got, "private") || !strings.Contains(got, "[redacted]") {
+			t.Errorf("unsafe preview %q", got)
+		}
+	}
+	item["aggregatedOutput"] = "first" + strings.Repeat("界", 3000) + "last"
+	if got := codexItem(item).OutputPreview; len(got) > 2048 || !strings.HasPrefix(got, "first") || !strings.HasSuffix(got, "last") || strings.Contains(got, "�") {
+		t.Errorf("bad preview length %d", len(got))
+	}
+	item["type"] = "mcpToolCall"
+	if got := codexItem(item); got.OutputPreview != "" || got.DurationMS != nil {
+		t.Fatal("unrelated tool exposed output")
+	}
+}

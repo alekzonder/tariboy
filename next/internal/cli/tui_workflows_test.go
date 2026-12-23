@@ -102,7 +102,7 @@ func TestTUINavigateChat(t *testing.T) {
 	m.renderFeed()
 	pressKey(m, tea.KeyUp, tea.ModAlt)
 	pressKey(m, tea.KeyEnter)
-	if !strings.Contains(m.feed.GetContent(), "a2") || strings.Contains(m.feed.GetContent(), "a1") {
+	if !strings.Contains(ansi.Strip(m.feed.GetContent()), "❯ ▾ ·  $ date") || strings.Count(m.feed.GetContent(), "▾") != 1 {
 		t.Fatal(m.feed.GetContent())
 	}
 }

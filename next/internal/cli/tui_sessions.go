@@ -3,6 +3,7 @@ package cli
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"io"
 	"path/filepath"
 	"slices"
@@ -37,7 +38,7 @@ func threadRow(t core.Thread) sessionRow {
 		}
 		title = project + " · " + t.ID[:min(6, len(t.ID))]
 	}
-	return sessionRow{target: target{"thread", t.ID}, title: title, status: threadActivity(t), meta: strings.Join([]string{t.Harness, t.Model, t.Effort, t.CWD}, "  "), settings: t}
+	return sessionRow{target: target{"thread", t.ID}, title: title, status: threadActivity(t), meta: sessionMeta(t.Harness, t.Model, t.Effort, t.CWD), settings: t}
 }
 
 func (m *workspace) current() sessionRow {
@@ -89,7 +90,11 @@ type agentView struct {
 }
 
 func iterationHeader(it core.Iteration) string {
-	return strings.TrimSpace(it.Trigger+" · "+it.Status+" "+it.Reason) + "\n"
+	reason := it.Reason
+	if reason == it.Status {
+		reason = ""
+	}
+	return strings.TrimSpace(it.Trigger+" · "+it.Status+" "+reason) + "\n"
 }
 
 func readAgent(ctx context.Context, cl *rpckit.Peer, it core.Iteration) agentView {
@@ -123,6 +128,7 @@ func (m *workspace) open(t target) tea.Cmd {
 	if m.selected.kind == "thread" {
 		m.conversations[m.selected.id] = conversation{events: m.events, history: m.history, cursor: m.cursorRPC, offset: m.feed.YOffset(), unread: m.unread, reading: !m.feed.AtBottom()}
 	}
+	reload := t == m.selected
 	m.selected = t
 	for i, s := range m.filtered() {
 		if s.target == t {
@@ -138,15 +144,17 @@ func (m *workspace) open(t target) tea.Cmd {
 	m.input.SetValue(m.drafts[t])
 	m.pages = nil
 	m.epoch++
-	m.events, m.history = nil, nil
-	m.unread, m.historyInfo, m.replayTurn = 0, "", ""
-	m.journal, m.notice = "", ""
-	m.iteration = core.Iteration{}
-	m.feed.SetContent("")
-	m.toolFocus = 0
-	m.expanded = false
-	clear(m.toggled)
-	clear(m.toolHits)
+	m.notice, m.historyInfo, m.replayTurn = "", "", ""
+	if !reload {
+		m.events, m.history = nil, nil
+		m.unread, m.journal = 0, ""
+		m.iteration = core.Iteration{}
+		m.feed.SetContent("")
+		m.toolFocus, m.tools = 0, nil
+		m.expanded = false
+		clear(m.toggled)
+		clear(m.toolHits)
+	}
 	focus := m.focus(t.id == "")
 	if t.kind == "agent" {
 		m.iteration.Status = "loading"
@@ -222,6 +230,7 @@ func (m *workspace) receive(x streamUpdate) tea.Cmd {
 	}
 	switch data := x.data.(type) {
 	case agentView:
+		data.renderExec()
 		m.historyInfo = ""
 		m.iteration, m.journal, m.events = data.it, data.text, data.events
 	case threadSnapshot:
@@ -239,6 +248,11 @@ func (m *workspace) receive(x streamUpdate) tea.Cmd {
 		m.historyInfo = hint + execution(options{}, data).Error()
 	}
 	m.renderFeed()
+	for _, p := range m.pages {
+		if p.refreshDetails != nil {
+			p.refreshDetails()
+		}
+	}
 	return x.next
 }
 
@@ -284,10 +298,7 @@ func (m *workspace) send() tea.Cmd {
 	m.busy = true
 	m.sending = sel
 	m.notice = "Sending…"
-	if sel.kind == "thread" {
-		m.events.add([]harnesskit.Event{{Kind: "user", Text: value}})
-		m.renderFeed()
-	}
+
 	run := m.runner(key, formArgs(m.commands[key].Definition, nil, p), false)
 	return func() tea.Msg {
 		_, err := run()
@@ -295,13 +306,22 @@ func (m *workspace) send() tea.Cmd {
 			m.busy = false
 			m.sending = target{}
 			if err != nil {
-				m.notice = sel.id + " · " + err.Error()
-				if m.selected == sel && sel.kind == "thread" {
-					m.events.add([]harnesskit.Event{{Kind: "error", Text: err.Error()}})
-					m.renderFeed()
+				m.notice = deliveryNotice(err)
+				if m.selected != sel {
+					m.notice = sel.id + " · " + m.notice
 				}
 			} else {
 				m.notice = ""
+				if sel.kind == "thread" {
+					prompt := []harnesskit.Event{{Kind: "user", Text: value}}
+					if m.selected == sel {
+						m.events.add(prompt)
+						m.renderFeed()
+					} else if c, ok := m.conversations[sel.id]; ok {
+						c.events.add(prompt)
+						m.conversations[sel.id] = c
+					}
+				}
 				if m.selected == sel && m.input.Value() == value {
 					m.input.Reset()
 				}
@@ -311,5 +331,40 @@ func (m *workspace) send() tea.Cmd {
 			}
 			return nil
 		})
+	}
+}
+
+func deliveryNotice(err error) string {
+	switch {
+	case strings.Contains(err.Error(), "Code: thread.busy"):
+		return "Not sent · Session busy · Enter to retry when ready"
+	case strings.Contains(err.Error(), "Code: iteration.unavailable"):
+		return "Iteration busy or unavailable · check history before retrying"
+	default:
+		return "Delivery unknown · F2 history before retrying · " + err.Error()
+	}
+}
+
+func (a *agentView) renderExec() {
+	if a.it.ExecutionMode != "exec" || a.it.Harness != "codex" {
+		return
+	}
+	var messages timeline
+	for line := range strings.SplitSeq(a.text, "\n") {
+		_, raw, ok := strings.Cut(line, "[stdout] ")
+		if !ok {
+			continue
+		}
+		var frame struct {
+			Type string
+			Item struct{ Type, Text string }
+		}
+		if json.Unmarshal([]byte(raw), &frame) == nil && frame.Type == "item.completed" && frame.Item.Type == "agent_message" && frame.Item.Text != "" {
+			messages = append(messages, harnesskit.Event{Kind: "message", Text: frame.Item.Text})
+		}
+	}
+	if len(messages) > 0 {
+		a.text = iterationHeader(a.it) + "F2 · View logs for raw journal\n"
+		a.events = messages
 	}
 }

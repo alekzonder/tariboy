@@ -13,6 +13,12 @@ type historyRequest struct {
 	RunID string `json:"run_id,omitempty"`
 }
 
+type cancelRequest struct {
+	ID        string `json:"id"`
+	RunID     string `json:"run_id,omitempty"`
+	RequestID string `json:"request_id,omitempty"`
+}
+
 type decision struct {
 	ID         string `json:"id"`
 	Permission string `json:"permission"`
@@ -52,8 +58,8 @@ func threads(a *API, r *core.Runtime, managed bool) error {
 		bind(a, "core.thread.respond", "Answer a pending permission request", "id permission choice", "", func(ctx context.Context, p decision) (struct{}, error) {
 			return struct{}{}, r.Threads.Respond(ctx, p.ID, p.Permission, p.Choice)
 		}),
-		bind(a, "core.thread.cancel", "Cancel active generation", "id", "", func(ctx context.Context, p core.ThreadID) (struct{}, error) {
-			return struct{}{}, r.Threads.Cancel(ctx, p.ID)
+		bind(a, "core.thread.cancel", "Cancel active generation", "id", "", func(ctx context.Context, p cancelRequest) (struct{}, error) {
+			return struct{}{}, r.Threads.CancelTurn(ctx, p.ID, p.RunID, p.RequestID)
 		}),
 		bind(a, "core.thread.unload", "Release a resumable session", "id", "", func(ctx context.Context, p core.ThreadID) (struct{}, error) {
 			return struct{}{}, r.Threads.Unload(ctx, p.ID)

@@ -103,7 +103,7 @@ func TestTUIToolDetails(t *testing.T) {
 	}
 	for _, expanded := range []bool{false, true} {
 		line := eventLine(l[0], expanded, 80)
-		if !strings.Contains(line, "$ git status") || !strings.Contains(line, "exit 1") || strings.Contains(line, "exec-1") != expanded {
+		if !strings.Contains(line, "$ git status") || !strings.Contains(line, "exit 1") || strings.Contains(line, "exec-1") || strings.Contains(line, "Output unavailable") != expanded {
 			t.Fatal(line)
 		}
 	}
@@ -171,7 +171,7 @@ func TestTUIExpandedMCPCall(t *testing.T) {
 	}
 	pressKey(m, 't', tea.ModCtrl)
 	s := strings.ReplaceAll(m.feed.GetContent(), "\n", "")
-	if !strings.Contains(s, call) || !strings.Contains(s, "completed") || !strings.Contains(s, "turn-1") || strings.Contains(s, "$ ") {
+	if !strings.Contains(s, call) || !strings.Contains(s, "completed") || strings.Contains(s, "turn-1") || strings.Contains(s, "$ ") {
 		t.Fatal(s)
 	}
 }
@@ -183,11 +183,11 @@ func TestTUIExpandedCommand(t *testing.T) {
 		{Kind: "tool", Text: "commandExecution", Detail: "$ git status --short ; …", Command: command, ItemID: "exec-1"},
 		{Kind: "result", Status: "failed", ItemID: "exec-1"},
 	})
-	if collapsed := eventLine(l[0], false, 44); !strings.Contains(collapsed, "scripts") || !strings.Contains(collapsed, "готово") {
+	if collapsed := eventLine(l[0], false, 44); !strings.Contains(collapsed, "scripts") || !strings.Contains(collapsed, "…") {
 		t.Fatal(collapsed)
 	}
-	expanded := strings.ReplaceAll(eventLine(l[0], true, 80), "\n       ", "\n")
-	if !strings.Contains(expanded, "$ "+command) || strings.Contains(expanded, "…") || !strings.Contains(expanded, "exec-1") {
+	expanded := strings.ReplaceAll(eventLine(l[0], true, 80), "  failed\n       ", "\n")
+	if !strings.Contains(expanded, "$ "+command) || strings.Contains(expanded, "…") || strings.Contains(expanded, "exec-1") {
 		t.Fatal(expanded)
 	}
 	if expanded := eventLine(harnesskit.Event{Kind: "tool", Command: "custom --flag\x1b]52;bad"}, true, 44); strings.Contains(expanded, "\x1b]52") || !strings.Contains(expanded, "custom --flag") {
@@ -211,5 +211,78 @@ func TestTUICommandPreviewWidth(t *testing.T) {
 	m.Update(tea.MouseClickMsg{X: 35, Y: 4, Button: tea.MouseLeft})
 	if s := m.feed.GetContent(); !strings.Contains(s, "last-argument") || strings.Contains(s, "…") {
 		t.Fatal(s)
+	}
+}
+
+func TestTUIToolAnchor(t *testing.T) {
+	m := navModel(t)
+	m.open(target{"thread", "a"})
+	var th core.Thread
+	th.ID, th.SessionID = "a", "s"
+	h := timeline{{Kind: "message", Text: strings.Repeat("before\n", 30)},
+		{Kind: "tool", ItemID: "same", RequestID: "first", Command: "pwd", Status: "completed"},
+		{Kind: "tool", ItemID: "same", RequestID: "second", Command: "date", Status: "completed"},
+		{Kind: "message", Text: strings.Repeat("after\n", 30)}}
+	send := func() { m.receive(streamUpdate{epoch: m.epoch, data: threadSnapshot{thread: th, history: h}}) }
+	send()
+	pressKey(m, tea.KeyUp, tea.ModAlt)
+	row := func() int {
+		for i, line := range strings.Split(m.feed.View(), "\n") {
+			if strings.Contains(line, "❯") && strings.Contains(line, "date") {
+				return i
+			}
+		}
+		return -1
+	}
+	start := row()
+	if start < 0 {
+		t.Fatal(m.feed.View())
+	}
+	pressKey(m, tea.KeyEnter)
+	if row() != start || !strings.Contains(m.feed.View(), "Output unavailable") {
+		t.Fatal(m.feed.View())
+	}
+	pressKey(m, tea.KeyF5)
+	h = append(timeline{{Kind: "notice", Text: "earlier"}}, h...)
+	send()
+	if row() != start || strings.Count(m.feed.View(), "▾") != 1 {
+		t.Fatal(m.feed.View())
+	}
+	pressKey(m, 't', tea.ModCtrl)
+	if row() != start || strings.Count(m.feed.GetContent(), "▾") != 2 {
+		t.Fatal(m.feed.View())
+	}
+	pressKey(m, tea.KeyEscape)
+	pressKey(m, tea.KeyEnd, tea.ModCtrl)
+	pressKey(m, 't', tea.ModCtrl)
+	pressKey(m, 't', tea.ModCtrl)
+	if !m.feed.AtBottom() {
+		t.Fatal("no longer following")
+	}
+}
+
+func TestTUIToolAtBottom(t *testing.T) {
+	m := navModel(t)
+	m.resize(80, 24)
+	m.open(target{"thread", "a"})
+	m.events = timeline{
+		{Kind: "message", Text: strings.Repeat("before\n", 30)},
+		{Kind: "result", ItemID: "a", Command: "pwd", Status: "completed"},
+		{Kind: "result", ItemID: "b", Command: "date", Status: "completed", OutputPreview: "first\n2\n3\n4\n…\n22\n23\n24\nlast"},
+		{Kind: "message", Text: strings.Repeat("after\n", 5)},
+	}
+	m.renderFeed()
+	if !m.feed.AtBottom() {
+		t.Fatal("should begin at bottom")
+	}
+	pressKey(m, tea.KeyUp, tea.ModAlt)
+	pressKey(m, tea.KeyEnter)
+	if got := m.feed.View(); !strings.Contains(got, "❯") || !strings.Contains(got, "$ date") || !strings.Contains(got, "first") || !strings.Contains(got, "last") {
+		t.Fatal(got)
+	}
+	pressKey(m, tea.KeyEnd, tea.ModCtrl)
+	m.receive(streamUpdate{epoch: m.epoch, data: core.ThreadBatch{Events: timeline{{Kind: "message", Text: "new tail"}}}})
+	if !m.feed.AtBottom() || !strings.Contains(m.feed.View(), "new tail") {
+		t.Fatal("Ctrl+End did not resume following")
 	}
 }
