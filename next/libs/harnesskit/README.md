@@ -114,6 +114,9 @@ valid JSON there when overriding the model.
 
 `DefaultExecutionMode(name)` selects session for new agents when supported
 and exec otherwise. Use the recorded mode when restoring an existing agent.
+`DescribeMode(mode)` reports the session, terminal and Send features without
+probing PATH. Use these for supervision and recovery. Validate the selected
+harness with Catalog and check live capabilities before steering or resuming.
 `Catalog(name, mode)` reports modes, static fields and adapter policy.
 Cursor and stub support only exec and tmux. Provider identifies the key
 family for managed access. RequiresProxyModel indicates a mandatory model.

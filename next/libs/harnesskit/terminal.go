@@ -220,7 +220,7 @@ func (t *terminal) exitCode(code int) int {
 func (p *process) terminal() (*terminal, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.caps.Mode != "tmux" {
+	if p.caps.Terminal != Supported {
 		return nil, ErrUnsupported
 	}
 	if p.status.State != "running" {

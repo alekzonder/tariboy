@@ -40,7 +40,7 @@ type Status struct {
 
 // New validates configuration and captures launch settings without executing a CLI.
 func New(c Config) (Harness, error) {
-	if c.Mode == "exec" || c.Mode == "tmux" {
+	if !DescribeMode(c.Mode).Session {
 		return newProcess(c)
 	}
 	s, err := newSession(c)
@@ -62,7 +62,7 @@ type lifecycle struct {
 
 func newSession(c Config) (*Session, error) {
 	caps, err := c.Catalog()
-	if err != nil || caps.Mode != "session" {
+	if err != nil || !DescribeMode(caps.Mode).Session {
 		return nil, ErrUnsupported
 	}
 	if err = c.validate(caps); err != nil {

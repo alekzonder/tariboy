@@ -63,7 +63,7 @@ func newProcess(c Config) (Harness, error) {
 		proxy := *c.Proxy
 		c.Proxy = &proxy
 	}
-	if c.Mode == "tmux" {
+	if DescribeMode(c.Mode).Terminal {
 		var tc TerminalConfig
 		if c.Tmux != nil {
 			tc = *c.Tmux
@@ -149,7 +149,7 @@ func (p *process) spawn(ctx context.Context, c Config, caps *Capabilities) (int,
 	if err = ctx.Err(); err != nil {
 		return 0, nil, err
 	}
-	if c.Mode == "tmux" {
+	if DescribeMode(c.Mode).Terminal {
 		t, pid, err := startTerminal(ctx, c, argv, env)
 		if err != nil {
 			return 0, nil, err
