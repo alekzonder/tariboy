@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/textarea"
 	"charm.land/bubbles/v2/viewport"
@@ -60,10 +61,14 @@ type page struct {
 	text              *viewport.Model
 	form              *commandForm
 	locked            bool
-	confirm           bool
+	confirm, slash    bool
 }
 type workspace struct {
 	collapsed, largeInput  bool
+	byProject, help        bool
+	tab                    int
+	chord                  time.Time
+	filterHits             map[int]int
 	toolFocus              int
 	sideHits               map[int]int
 	toolHits               map[int]int
@@ -235,20 +240,30 @@ func (m *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 	if !m.busy && !strings.HasPrefix(m.notice, "Sessions disconnected") {
 		m.notice = ""
 	}
-	if key == "ctrl+g" {
-		m.collapsed = !m.collapsed
-		m.resize(m.width, m.height)
-		return nil
+	if m.top() == nil {
+		if cmd, ok := m.workspaceShortcut(k); ok {
+			return cmd
+		}
 	}
 	if key == "ctrl+c" {
 		return m.leave(m.pages, func() tea.Cmd { return tea.Quit })
 	}
 	if key == "tab" || key == "shift+tab" {
-		return m.switchPane()
+		if m.top() != nil {
+			return m.switchPane()
+		}
+		if m.onSide() {
+			m.search = false
+			return m.sideKey(k)
+		}
+		return m.center()
 	}
 	if p := m.top(); p != nil && !p.side {
 		if key == "esc" {
 			m.notice = ""
+			if p.slash {
+				m.input.SetValue("/" + p.query)
+			}
 			if p.form != nil && p.form.editing {
 				p.form.load(p)
 				return nil
@@ -258,20 +273,7 @@ func (m *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 		return m.pageKey(p, k)
 	}
 	if key == "esc" {
-		if m.toolFocus > 0 {
-			return m.leaveTool()
-		}
-		m.notice = ""
-		if m.side || m.top() != nil {
-			m.search = false
-			m.filter = ""
-			m.cursor = 0
-			return nil
-		}
-		if key, id := m.stopAction(); key != "" && m.input.Value() == "" {
-			return m.action(key, id).run()
-		}
-		return m.focus(true)
+		return m.escape()
 	}
 	if m.search && m.onSide() {
 		return m.searchKey(k)
@@ -281,7 +283,7 @@ func (m *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 
 func (m *workspace) workspaceKey(k tea.KeyPressMsg) tea.Cmd {
 	key := k.String()
-	if scrollHistory(&m.feed, key) {
+	if !m.onSide() && scrollHistory(&m.feed, key) {
 		return m.afterScroll(key)
 	}
 	if !m.onSide() {
@@ -342,8 +344,13 @@ func (m *workspace) composerKey(k tea.KeyPressMsg) tea.Cmd {
 		m.resize(m.width, m.height)
 		return nil
 	}
-	if key == "left" && m.input.Value() == "" {
-		return m.focus(true)
+	if m.input.Value() == "" {
+		switch key {
+		case "left":
+			return m.center()
+		case "/":
+			return m.commandsMenu()
+		}
 	}
 	if key == "enter" {
 		return m.send()
@@ -366,39 +373,6 @@ func (m *workspace) searchKey(k tea.KeyPressMsg) tea.Cmd {
 		m.filter += k.Text
 	}
 	m.cursor = 0
-	return nil
-}
-
-func (m *workspace) sideKey(k tea.KeyPressMsg) tea.Cmd {
-	rows := m.filtered()
-	switch k.String() {
-	case "left", "right":
-		group := "agent"
-		if k.String() == "left" {
-			group = "thread"
-		}
-		for i, s := range rows {
-			if s.kind == group {
-				m.cursor = i
-				break
-			}
-		}
-	case "/":
-		m.search = true
-	case "up":
-		m.cursor = (m.cursor + len(rows)) % (len(rows) + 1)
-	case "down":
-		m.cursor = (m.cursor + 1) % (len(rows) + 1)
-	case "home":
-		m.cursor = 0
-	case "end":
-		m.cursor = len(rows)
-	case "enter":
-		if m.cursor >= len(rows) {
-			return m.sections()
-		}
-		return m.selectSession(rows[m.cursor].target)
-	}
 	return nil
 }
 
@@ -437,19 +411,6 @@ func (m *workspace) showText(title, text string) tea.Cmd {
 	return nil
 }
 
-func (m *workspace) filtered() []sessionRow {
-	if m.filter == "" {
-		return m.sessions
-	}
-	var result []sessionRow
-	for _, s := range m.sessions {
-		if strings.Contains(strings.ToLower(s.title+" "+s.id), strings.ToLower(m.filter)) {
-			result = append(result, s)
-		}
-	}
-	return result
-}
-
 func (m *workspace) click(x, y int) tea.Cmd {
 	if p := m.top(); p != nil {
 		if p.locked || p.confirm && x < m.sideWidth() {
@@ -459,32 +420,11 @@ func (m *workspace) click(x, y int) tea.Cmd {
 			m.switchPane()
 		}
 		if !p.side {
-			return m.pageClick(p, y)
+			return m.pageClick(p, y-m.pageOffset(p))
 		}
 	}
 	if x < m.sideWidth() {
-		switch y {
-		case 3:
-			m.focus(true)
-			m.search = true
-			return nil
-		case m.height - 5:
-			return m.sections()
-		}
-		if i, ok := m.sideHits[y]; ok {
-			if i == -1 {
-				return m.form("thread create", nil)
-			}
-			if i == -2 {
-				return m.form("agent create", nil)
-			}
-			rows := m.filtered()
-			if i < len(rows) {
-				m.cursor = i
-				return m.selectSession(rows[i].target)
-			}
-		}
-		return nil
+		return m.centerClick(x, y)
 	}
 	if y >= 3 && y < 3+m.feed.Height() {
 		if i, ok := m.toolHits[m.feed.YOffset()+y-3]; ok {

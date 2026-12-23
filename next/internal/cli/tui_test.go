@@ -144,13 +144,13 @@ func TestTUIClicksAndChoice(t *testing.T) {
 	m.resize(120, 36)
 	m.sessions = []sessionRow{{target: target{"thread", "a"}, title: "alpha"}}
 	m.View()
-	m.Update(tea.MouseClickMsg{X: 5, Y: 7, Button: tea.MouseLeft})
+	m.Update(tea.MouseClickMsg{X: 5, Y: 5, Button: tea.MouseLeft})
 	if m.selected.id != "a" {
 		t.Fatal("session click")
 	}
 	m.events = timeline{{Kind: "tool", ItemID: "tool1"}, {Kind: "tool", ItemID: "tool2"}}
 	m.renderFeed()
-	m.Update(tea.MouseClickMsg{X: 35, Y: 3, Button: tea.MouseLeft})
+	m.Update(tea.MouseClickMsg{X: m.sideWidth() + 2, Y: 3, Button: tea.MouseLeft})
 	if !strings.HasPrefix(m.feed.GetContent(), "  ▾ ") || strings.Count(m.feed.GetContent(), "▾") != 1 {
 		t.Fatal(m.feed.GetContent())
 	}

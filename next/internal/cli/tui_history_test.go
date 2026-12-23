@@ -209,7 +209,7 @@ func TestTUICommandPreviewWidth(t *testing.T) {
 		t.Fatal(s)
 	}
 	m.Update(tea.MouseClickMsg{X: 35, Y: 4, Button: tea.MouseLeft})
-	if s := m.feed.GetContent(); !strings.Contains(s, "last-argument") || strings.Contains(s, "…") {
+	if s := strings.ReplaceAll(m.feed.GetContent(), "\n       ", ""); !strings.Contains(s, "last-argument") || strings.Contains(s, "…") {
 		t.Fatal(s)
 	}
 }

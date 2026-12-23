@@ -67,16 +67,16 @@ func short(s string, w int) string {
 	return ansi.Truncate(strings.ReplaceAll(safeText(s), "\n", " "), max(1, w), "…")
 }
 func (m *workspace) sideWidth() int {
-	if m.width < 64 || m.collapsed {
+	if m.width < 100 || m.collapsed {
 		if m.onSide() {
 			return m.width
 		}
 		return 0
 	}
-	return min(34, max(21, m.width/4))
+	return min(48, m.width*3/10)
 }
 func (m *workspace) bodyWidth() int {
-	if m.width < 64 || m.collapsed {
+	if m.width < 100 || m.collapsed {
 		return max(8, m.width-4)
 	}
 	return m.width - m.sideWidth() - 4
@@ -120,8 +120,14 @@ func (m *workspace) View() tea.View {
 	}
 	if left < m.width {
 		body := m.conversation()
+		if m.help && !m.onSide() {
+			body = m.helpView()
+		}
 		if p := m.top(); p != nil {
 			body = m.pageView(p)
+			if n := m.pageOffset(p); n > 0 {
+				body = m.contextAbove(body, n)
+			}
 		}
 		panes = append(panes, lipgloss.NewStyle().Width(m.width-left).Padding(1, 2, 0).Height(m.height-2).MaxHeight(m.height-2).Render(body))
 	}
@@ -135,6 +141,9 @@ func (m *workspace) View() tea.View {
 		}
 	}
 	foot := muted.Render(m.shortcuts())
+	if left > 0 && left < m.width && !m.onSide() {
+		foot = muted.Render(short("^x a focus Command Center", left-2) + strings.Repeat(" ", max(2, left-25)) + short(m.shortcuts(), m.width-left-2))
+	}
 	v := tea.NewView(lipgloss.JoinHorizontal(lipgloss.Top, panes...) + "\n " + info + "\n " + foot)
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
@@ -144,9 +153,12 @@ func (m *workspace) View() tea.View {
 func (m *workspace) shortcuts() string {
 	var hints string
 	if m.onSide() {
-		hints = "Enter Open  / Search  F2 Actions  F6 Settings  ←→ Group  Tab Pane  F1 Help"
+		hints = "? Help  Esc Back  ↑↓ Move  → Open  / Search  Tab Filter  ^G Group  ^K Workspace"
+		if m.top() != nil {
+			hints = "? Help  Esc Back  ↑↓ Move  → Open  / Search  Tab Pane"
+		}
 		if m.search || m.filter != "" {
-			hints = "Enter Open  Esc Clear  ↓ Results  Tab Pane"
+			hints = "Enter Open  Esc Clear  ↓ Results"
 		}
 	} else if p := m.top(); p != nil {
 		switch {
@@ -170,7 +182,7 @@ func (m *workspace) shortcuts() string {
 	} else if m.toolFocus > 0 {
 		hints = "Enter Toggle  Esc Write  Alt+D Diagnostics  Alt+↑↓ Tool"
 	} else {
-		hints = "F2 Actions  F6 Settings  ^T Tools  Tab Pane  F1 Help"
+		hints = "← Sessions  ? Help  ^K Workspace  F2 Actions  F6 Settings"
 		if key, _ := m.destination(); key != "" {
 			hints = "Enter Send  ^J Newline  " + hints
 		}
@@ -182,63 +194,6 @@ func (m *workspace) shortcuts() string {
 		hints = hints[:strings.LastIndex(hints, "  ")]
 	}
 	return hints
-}
-
-func (m *workspace) sidebar(w int) string {
-	width := w - 3
-	nav := []string{}
-	hits := map[int]int{}
-	at := 0
-	rows := m.filtered()
-	peers := similarTitles(rows, width)
-	for index, group := range []string{"thread", "agent"} {
-		hits[len(nav)] = -1 - index
-		key := "F3"
-		if group == "agent" {
-			key = "F4"
-		}
-		nav = append(nav, muted.Render(strings.ToUpper(group)+"S  + "+key))
-		if m.height >= 30 {
-			nav = append(nav, "")
-		}
-		for i, s := range rows {
-			if s.kind != group {
-				continue
-			}
-			label := m.sessionLabel(s, i, width, peers[i])
-			if i == m.cursor {
-				at = len(nav)
-			}
-			hits[len(nav)] = i
-			nav = append(nav, label)
-		}
-		nav = append(nav, "")
-	}
-	search := muted.Render("/ Search sessions")
-	if m.search || m.filter != "" {
-		cursor := ""
-		if m.search && m.onSide() {
-			cursor = "▏"
-		}
-		count := fmt.Sprintf(" %d/%d", len(rows), len(m.sessions))
-		search = mint.Render(short("/ "+m.filter+cursor, width-len(count)) + count)
-	}
-	head := mint.Render(short("◆ tariboy  "+m.config.Context, width)) + "\n\n" + search + "\n\n"
-	space := m.height - 10
-	start := min(max(0, at-space+1), max(0, len(nav)-space))
-	lines := nav[start:min(len(nav), start+space)]
-	m.sideHits = map[int]int{}
-	for line, i := range hits {
-		if n := line - start; n >= 0 && n < len(lines) {
-			m.sideHits[n+5] = i
-		}
-	}
-	bottom := violet.Render("≡ Workspace  ^K")
-	if m.onSide() && m.cursor == len(rows) {
-		bottom = highlight.Render("❯ Workspace  ^K")
-	}
-	body := head + strings.Join(lines, "\n") + strings.Repeat("\n", space-len(lines)+1) + bottom
-	return lipgloss.NewStyle().Background(lipgloss.Color("#171e2b")).Width(w).Height(m.height-2).Padding(1, 1, 0, 2).Render(body)
 }
 
 func (m *workspace) conversation() string {
@@ -491,23 +446,30 @@ func (m *workspace) pageView(p *page) string {
 		it := p.items[p.cursor]
 		fmt.Fprintln(&b)
 		fmt.Fprintln(&b, muted.Render(short(it.detail, w)))
-		if p.all == nil {
-			return m.actionContext(b.String(), w)
-		}
+
 	}
 	return b.String()
 }
 
-func (m *workspace) actionContext(menu string, width int) string {
-	space := m.height - 5 - strings.Count(menu, "\n")
-	if space < 2 {
-		return menu
+func (m *workspace) pageOffset(p *page) int {
+	if p.form != nil || m.selected.id == "" || p.text != nil && len(p.items) == 0 {
+		return 0
 	}
-	lines := strings.Split(strings.TrimSpace(m.feed.View()), "\n")
-	if len(lines) == 1 && lines[0] == "" {
-		return menu
+	_, step := m.menuLayout(p)
+	height := 2 + step*len(p.items)
+	if p.text != nil {
+		height = 3 + p.text.Height() + len(p.items)
 	}
-	return menu + muted.Render(strings.Repeat("─", width)) + "\n" + strings.Join(lines[max(0, len(lines)-space):], "\n")
+	if p.actions {
+		height += 2
+	}
+	return max(0, m.height-3-height)
+}
+
+func (m *workspace) contextAbove(body string, n int) string {
+	history := strings.Split(strings.TrimSpace(m.feed.View()), "\n")
+	history = history[max(0, len(history)-n+1):]
+	return strings.Repeat("\n", n-len(history)-1) + strings.Join(history, "\n") + strings.Repeat("\n", min(1, len(history))) + muted.Render(strings.Repeat("─", m.bodyWidth())) + "\n" + body
 }
 
 type toolID struct {

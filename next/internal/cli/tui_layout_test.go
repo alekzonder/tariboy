@@ -96,7 +96,7 @@ func TestTUITerminalPreview(t *testing.T) {
 	for _, width := range []int{120, 80, 64, 48, 30} {
 		m.resize(width, 16)
 		view := ansi.Strip(m.View().Content)
-		if strings.Contains(view, "Working") || !strings.Contains(view, "preview") || !strings.Contains(view, "F2 Attach") ||
+		if strings.Contains(view, "Working (") || !strings.Contains(view, "preview") || !strings.Contains(view, "F2 Attach") ||
 			!strings.Contains(view, "Ctrl+]") || lipgloss.Width(view) > width || lipgloss.Height(view) > m.height {
 			t.Fatal(view)
 		}
@@ -118,7 +118,7 @@ func TestTUIIdenticalTitles(t *testing.T) {
 		t.Error(got)
 	}
 	m.sessions[0].status = "Starting"
-	if view := m.sidebar(m.sideWidth()); lipgloss.Height(view) != m.height-2 || !strings.Contains(ansi.Strip(view), "ABCDEF  Starting") {
+	if view := m.sidebar(m.sideWidth()); lipgloss.Height(view) != m.height-2 || !strings.Contains(strings.Join(strings.Fields(ansi.Strip(view)), " "), "ABCDEF Starting") {
 		t.Error(view)
 	}
 	typeKeys(m, "/ijkl5")

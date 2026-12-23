@@ -64,7 +64,7 @@ func (m *workspace) replaceRows(rows []sessionRow) {
 			m.cursor = i
 		}
 	}
-	m.cursor = min(m.cursor, len(next))
+	m.cursor = min(m.cursor, max(0, len(next)-1))
 	if m.selected.id != "" && m.current().settings == nil {
 		p := m.top()
 		m.open(target{})
