@@ -48,6 +48,17 @@ replace {PROJECT} => ..
             self.write("core/old.go", f'package core\nimport _ "{old}"\n')
             self.check_guard("forbidden dependency " + old)
 
+    def test_harness_rules(self):
+        self.write("core/adapter_test.go", 'package core\nconst fixture = "codex"\n')
+        self.write("core/testdata/adapter.go", 'package main\nconst name = "claude"\n')
+        self.write("core/core.go", 'package core\ntype Page struct { Cursor string `json:"cursor"` }\n')
+        self.check_guard()
+        for value in ('"codex"', '`claude`', '"opencode"', '"cursor"', '"stub"',
+                      'harnesskit.CodexErrorModel', '"model_not_found"'):
+            with self.subTest(value=value):
+                self.write("core/core.go", f"package core\nvar name = {value}\n")
+                self.check_guard("harness contract")
+
     def test_imports(self):
         for file in ("direct.go", "only_test.go"):
             with self.subTest(file=file):

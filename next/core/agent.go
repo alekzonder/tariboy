@@ -331,7 +331,10 @@ func (r *Runtime) bindSession(a *Agent, id, harness, digest, cwd string) {
 		a.SessionID = ""
 	}
 	b := a.SavedSession
-	if b != nil && a.SessionPolicy == "persistent" && b.Harness == a.Harness && b.Digest == a.Digest && (a.Harness == "codex" || b.CWD == r.agentCWD(*a)) {
+	if b == nil || a.SessionPolicy != "persistent" || b.Harness != a.Harness || b.Digest != a.Digest {
+		return
+	}
+	if harnesskit.ResumeAcrossCWD(a.Harness) || b.CWD == r.agentCWD(*a) {
 		a.SessionID, a.SavedSession = b.ID, nil
 	}
 }

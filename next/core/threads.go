@@ -23,9 +23,9 @@ type Thread struct {
 	Permissions []harnesskit.Event `json:"permissions,omitempty"`
 }
 
-// CanReadHistory allows a read-only Codex query even if the handshake was inconclusive.
+// CanReadHistory reports whether the bound session allows a history request.
 func (t Thread) CanReadHistory() bool {
-	return t.SessionID != "" && (t.History == harnesskit.Supported || t.Harness == "codex" && t.History == harnesskit.Unknown)
+	return t.SessionID != "" && harnesskit.CanReadHistory(t.Harness, t.History)
 }
 
 type ThreadBatch struct {
@@ -230,25 +230,18 @@ func (s *Threads) HistoryForRun(ctx context.Context, id, run string) ([]harnessk
 		if !t.CanReadHistory() {
 			return harnesskit.ErrUnsupported
 		}
-		// The thread guard also serializes exclusive ACP history loads.
+		// The thread guard also serializes exclusive history loads.
 		// Never issue a run or proxy lease for an unloaded history read.
 		if t.RunID == "" {
 			var err error
 			ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
 			defer cancel()
 			c := harnesskit.Config{Harness: t.Harness, CWD: t.CWD, SessionID: t.SessionID, Env: s.r.opts.Environment}
-			// Keep standalone core builds compatible with earlier harnesskit releases.
-			if reader, ok := any(c).(interface {
-				ReadHistoryWithTitle(context.Context) ([]harnesskit.Event, *string, error)
-			}); ok {
-				var title *string
-				events, title, err = reader.ReadHistoryWithTitle(ctx)
-				if err == nil && title != nil && t.NativeTitle != *title {
-					t.NativeTitle = *title
-					return s.save(ctx, t)
-				}
-			} else {
-				events, err = harnesskit.ReadHistory(ctx, c)
+			var title *string
+			events, title, err = c.ReadHistoryWithTitle(ctx)
+			if err == nil && title != nil && t.NativeTitle != *title {
+				t.NativeTitle = *title
+				return s.save(ctx, t)
 			}
 			return err
 		}

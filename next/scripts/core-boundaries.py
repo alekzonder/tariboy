@@ -32,6 +32,10 @@ ALLOWED = {
 # Match wire names, table names and product fields without reserving ordinary words.
 PROVIDERS = r"(?:tasks|assessments|groups|stores|scripts|scheduler|telegram|compose|epics|workflows|calendar|echo)"
 TABLES = rf"(?:{PROVIDERS}|(?:tasks?|epics?|groups?|stores?|scripts?|scheduled|scheduler|telegram|compose|assessments?|workflows?|calendar|echo)_\w+)"
+HARNESSES = r"(?:codex|claude|opencode|cursor|stub)"
+HARNESS_CONTRACT = re.compile(
+    rf'(?<!json:)["`](?:{HARNESSES}|model_not_found)["`]|\bharnesskit\.{HARNESSES}\w*', re.I,
+)
 CONTRACT = re.compile(
     rf"""(?:['"`]|(?m:^[ \t]*-[ \t]+))(?:[\w-]+\.)*{PROVIDERS}[.:]|\btariboy-module-{PROVIDERS}\b"""
     rf"""|(?:\bcase\s+|(?:provider|module)(?:\.?(?:id|name))?["']?\s*[:=!(]+\s*)['"`]{PROVIDERS}['"`]"""
@@ -77,10 +81,14 @@ def check_contracts(root):
         if file.parent == Path("libs/imagekit/stores"):
             # Shared legacy catalog filenames belong to the standalone runner.
             source = re.sub(r'"stores\.(db|json|lock)"', '""', source)
-        match = CONTRACT.search(source)
-        if match:
-            line = source.count("\n", 0, match.start()) + 1
-            sys.exit(f"{file}:{line}: provider contract {match.group()!r}")
+        rules = [("provider", CONTRACT)]
+        if (root == "core" and file.suffix == ".go"
+                and not file.name.endswith("_test.go") and "testdata" not in file.parts):
+            rules.append(("harness", HARNESS_CONTRACT))
+        for kind, pattern in rules:
+            if match := pattern.search(source):
+                line = source.count("\n", 0, match.start()) + 1
+                sys.exit(f"{file}:{line}: {kind} contract {match.group()!r}")
 
 
 if __name__ == "__main__":
