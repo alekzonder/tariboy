@@ -135,9 +135,11 @@ verified history, steering, permission handling and the [proxy](ai-proxy.mdx).
 
 Check `iteration get ID` for delivery and `agent get NAME` for
 `reset_required`. The shim records the native ID before submitting input.
-A Codex turn ID confirms acceptance. Claude and ACP require successful completion.
-An ACP `refusal` completes the turn and confirms delivery. The iteration
-retains that reason and the next persistent launch resumes the session.
+A Codex turn ID confirms acceptance. Claude and ACP confirm delivery on
+a final response. Only `completed` and `end_turn` count as successful session
+iterations. The runtime records `max_tokens`, `max_turn_requests` and `refusal`
+as `failed` with the original reason. Unhandled mail uses the error retry
+budget. Confirmed delivery preserves the persistent session for the next launch.
 A rejected first prompt leaves the next launch eligible for full instructions.
 An uncertain first delivery or confirmed loss of native context stops the
 agent and blocks launches. Temporary resume failures retain the binding.

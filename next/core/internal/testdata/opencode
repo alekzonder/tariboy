@@ -33,8 +33,8 @@ for line in sys.stdin:
     delta("live reply")
     continue
    if mode=="unknown": sys.exit()
-   if mode=="refusal":
-    send(id=turn,result=dict(stopReason="refusal"))
+   if mode in ("refusal","max_tokens","max_turn_requests"):
+    send(id=turn,result=dict(stopReason=mode))
     continue
    if mode=="reject":
     send(id=turn,error=dict(code=-32602,message="invalid"))

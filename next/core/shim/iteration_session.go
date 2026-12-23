@@ -130,7 +130,7 @@ func waitIterationTurn(h harnesskit.Harness, dir string, res *IterationResult, l
 	res.TerminationReason = st.Outcome
 	res.ErrorCode, res.ErrorMessage = st.ErrorCode, st.ErrorMessage
 	switch res.TerminationReason {
-	case "completed", "end_turn", "max_tokens", "max_turn_requests", "refusal":
+	case "completed", "end_turn":
 		res.ExitCode = 0
 	case "rejected":
 		res.Delivery = "rejected"
