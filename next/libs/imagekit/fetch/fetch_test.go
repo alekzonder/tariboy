@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -314,5 +315,33 @@ func TestZipTooManyMembers(t *testing.T) {
 	lim.MaxMembers = 10
 	if err := ExtractArchiveWith(zipData(t, entries), filepath.Join(t.TempDir(), "o"), lim); err == nil || !strings.Contains(err.Error(), "too many") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestStoreLayoutAndFailedTarStaging(t *testing.T) {
+	for _, prefix := range []string{"", "release/"} {
+		dest := filepath.Join(t.TempDir(), "store")
+		data := zipData(t, []entry{{name: prefix + "skills/demo/SKILL.md", body: "demo"}})
+		if err := ExtractStoreArchive(data, dest); err != nil {
+			t.Fatal(err)
+		}
+		if got := readTree(t, dest); got["skills/demo/SKILL.md"] != "demo" {
+			t.Fatal(got)
+		}
+	}
+	dest := filepath.Join(t.TempDir(), "tree")
+	data := tarGz(t, []entry{{name: "ok", body: "ok"}, {name: "alias", typ: tar.TypeLink, link: "ok"}})
+	r, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	err = ExtractTar(r, dest, DefaultLimits)
+	var link *LinkError
+	if !errors.As(err, &link) || !strings.Contains(err.Error(), "alias") {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dest); !os.IsNotExist(err) {
+		t.Fatal("partial tree published", err)
 	}
 }

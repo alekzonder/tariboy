@@ -559,3 +559,35 @@ func TestLegacyImportWaitsForDaemonCatalog(t *testing.T) {
 		t.Fatalf("replaced existing registration: %+v, %v", s, err)
 	}
 }
+
+func TestLegacyImportRollsBackPartialCopyAndCanRetry(t *testing.T) {
+	home := t.TempDir()
+	old := Registry{Home: paths.Home(filepath.Join(home, ".tbox"))}
+	dest := Registry{Home: paths.Home(t.TempDir())}
+	one := Store{Name: "one", Kind: KindURL, Source: "https://h/one.zip"}
+	two := Store{Name: "two", Kind: KindURL, Source: "https://h/two.zip"}
+	write(t, filepath.Join(old.Root(one), "prompt.md"), "one")
+	if err := old.Save([]Store{one, two}); err != nil {
+		t.Fatal(err)
+	}
+	if err := dest.ImportLegacy(home); err == nil {
+		t.Fatal("imported missing source")
+	}
+	if _, err := os.Stat(dest.Root(one)); !os.IsNotExist(err) {
+		t.Fatal("left partial import", err)
+	}
+	write(t, filepath.Join(old.Root(two), "prompt.md"), "two")
+	if err := dest.ImportLegacy(home); err != nil {
+		t.Fatal(err)
+	}
+	for _, store := range []Store{one, two} {
+		if got, err := dest.Get(store.Name); err != nil || got.Source != store.Source || got.ID == "" {
+			t.Fatal(got, err)
+		}
+		for _, r := range []Registry{old, dest} {
+			if data, err := os.ReadFile(filepath.Join(r.Root(store), "prompt.md")); err != nil || string(data) != store.Name {
+				t.Fatal(string(data), err)
+			}
+		}
+	}
+}

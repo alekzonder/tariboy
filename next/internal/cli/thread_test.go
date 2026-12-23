@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"github.com/alekzonder/tariboy/next/core"
 	"github.com/alekzonder/tariboy/next/internal/cli/remote"
 	"github.com/alekzonder/tariboy/next/internal/config"
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
@@ -110,5 +112,47 @@ func TestThreadRecoveryDisconnect(t *testing.T) {
 	err = threadStream(ctx, config.Config{TokenFile: token}, "id", nil, io.Discard, true)
 	if e, ok := errors.AsType[*rpckit.Error](err); !ok || e.Code != -32003 || watches.Load() != 4 {
 		t.Fatal(err, watches.Load())
+	}
+}
+
+func TestThreadInputAndDisplay(t *testing.T) {
+	var reg rpckit.Registry
+	calls := make(chan string, 5)
+	reg.SetFallback(func(ctx context.Context, method string, p json.RawMessage) (any, error) {
+		var fields map[string]string
+		if err := json.Unmarshal(p, &fields); err != nil {
+			return nil, err
+		}
+		if fields["id"] != "thread_1" {
+			t.Error("wrong thread", fields)
+		}
+		calls <- method + ":" + fields["text"] + fields["permission"] + fields["choice"]
+		return true, nil
+	})
+	srv := httptest.NewServer(&reg)
+	defer srv.Close()
+	var out bytes.Buffer
+	v := threadView{client: &rpckit.HTTPClient{URL: srv.URL}, id: core.ThreadID{ID: "thread_1"}, out: &out}
+	for _, line := range []string{"  ", "/respond invalid", "  verbatim  ", "/respond perm_2 allow", " /cancel "} {
+		if err := v.input(t.Context(), line); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(calls) != 3 || <-calls != "core.thread.send:  verbatim  " || <-calls != "core.thread.respond:perm_2allow" || <-calls != "core.thread.cancel:" {
+		t.Fatal("unexpected thread requests")
+	}
+	if !strings.Contains(out.String(), "Usage /respond") {
+		t.Fatal(out.String())
+	}
+	out.Reset()
+	err := v.events([]harnesskit.Event{
+		{Kind: "delta", Text: "start\x1b[2J"},
+		{Kind: "tool", Status: "done", Text: "file"},
+		{PermissionID: "perm_2", Text: "read?", Choices: []string{"allow", "deny"}},
+	})
+	for _, want := range []string{"start?[2J", "[tool] done file", "Permission perm_2 read?", `Choices ["allow" "deny"]`} {
+		if err != nil || !strings.Contains(out.String(), want) {
+			t.Fatalf("missing %q in %q: %v", want, out.String(), err)
+		}
 	}
 }

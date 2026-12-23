@@ -183,3 +183,25 @@ func TestHelpFor(t *testing.T) {
 		t.Fatal(help)
 	}
 }
+
+func TestNumericBool(t *testing.T) {
+	type options struct {
+		Interactive bool `json:"interactive"`
+	}
+	c, err := Define[options]("agent.create", Summary("Create an agent"), Flag("interactive").NumericBool())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for arg, want := range map[string]bool{"0": false, "1": true} {
+		got, err := c.Parse([]string{"--interactive", arg})
+		if err != nil || got["interactive"] != want {
+			t.Fatal(arg, got, err)
+		}
+	}
+	if _, err := c.Parse([]string{"--interactive", "2"}); err == nil {
+		t.Fatal("accepted non-boolean number")
+	}
+	if _, err := c.ValidateParams([]byte(`{"interactive":1}`)); err == nil {
+		t.Fatal("accepted CLI shorthand in JSON")
+	}
+}

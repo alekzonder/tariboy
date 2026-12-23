@@ -521,3 +521,19 @@ func TestCreateRefusesRootSkillOfStoreWithContent(t *testing.T) {
 		})
 	}
 }
+
+func TestReplaceRestoresSourceOnRenameFailure(t *testing.T) {
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "src")
+	file := filepath.Join(dir, InstructionsFile)
+	write(t, file, "original")
+	if err := replace(filepath.Join(parent, "missing"), dir, true, nil); err == nil {
+		t.Fatal("replaced source from missing stage")
+	}
+	if data, err := os.ReadFile(file); err != nil || string(data) != "original" {
+		t.Fatalf("previous source lost: %q, %v", data, err)
+	}
+	if entries, err := os.ReadDir(parent); err != nil || len(entries) != 1 {
+		t.Fatalf("leftover backup: %v, %v", entries, err)
+	}
+}

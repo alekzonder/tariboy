@@ -29,6 +29,9 @@ func TestRoundTrip(t *testing.T) {
 	if err != nil || len(got.Entries) != 2 || got.Entries[Key("url", "https://h/a.tgz", "", "")].SHA256 != "s2" {
 		t.Fatalf("%+v %v", got, err)
 	}
+	if pin := got.Pin(Key("git", "https://h/r", "skills/a", "v1")); pin == nil || pin.Commit != "c1" || got.Pin("unknown") != nil {
+		t.Fatal(pin)
+	}
 }
 
 func TestReadMissingIsEmpty(t *testing.T) {

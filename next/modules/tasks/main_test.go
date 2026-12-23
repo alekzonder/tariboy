@@ -1,0 +1,165 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/alekzonder/tariboy/next/libs/moduleproto"
+	"github.com/alekzonder/tariboy/next/libs/rpckit"
+	"github.com/alekzonder/tariboy/next/modules/tasks/internal/store"
+)
+
+func TestServeRequiresPrivateDataDir(t *testing.T) {
+	if os.Getenv("TASKS_TEST_MAIN") == "1" {
+		main()
+		return
+	}
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestServeRequiresPrivateDataDir$")
+	cmd.Env = append(os.Environ(), "TASKS_TEST_MAIN=1", "TARIBOY_MODULE_DATA_DIR=relative", moduleproto.SocketEnv+"=")
+	out, err := cmd.CombinedOutput()
+	if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 1 || !strings.Contains(string(out), "private module data") {
+		t.Fatalf("tasks: %q, %v", out, err)
+	}
+}
+
+func TestTasksProvider(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	dir, err := os.MkdirTemp("/tmp", "tasks-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	t.Setenv("TARIBOY_MODULE_DATA_DIR", dir)
+	t.Setenv(moduleproto.SocketEnv, filepath.Join(dir, "host"))
+	t.Setenv(moduleproto.TokenEnv, "test")
+	ln, err := net.Listen("unix", os.Getenv(moduleproto.SocketEnv))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var reg rpckit.Registry
+	snap := moduleproto.AgentSnapshot{Name: "bob", Instance: "agent1", Active: true, LatestID: "iteration1"}
+	if err := rpckit.Register(&reg, "core.agent.snapshot", func(_ context.Context, p map[string]string) (moduleproto.AgentSnapshot, error) {
+		if p["name"] != snap.Name {
+			return moduleproto.AgentSnapshot{}, &rpckit.Error{Code: moduleproto.MailboxUnavailable, Message: "absent"}
+		}
+		return snap, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	type published struct {
+		Name string
+		Data map[string]any
+	}
+	events := make(chan published, 1)
+	if err := rpckit.Register(&reg, "core.event.publish", func(ctx context.Context, event published) (bool, error) {
+		select {
+		case events <- event:
+			return true, nil
+		case <-ctx.Done():
+			return false, ctx.Err()
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	connected := make(chan *rpckit.Peer, 1)
+	host := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := moduleproto.HandshakeFromRequest(r).Validate(manifest, "test"); err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		peer, err := rpckit.Accept(w, r, &reg)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		connected <- peer
+		<-peer.Done()
+	})}
+	go host.Serve(ln)
+	defer host.Close()
+	done := make(chan error, 1)
+	go func() { done <- serve() }()
+	var peer *rpckit.Peer
+	select {
+	case peer = <-connected:
+	case err := <-done:
+		t.Fatal(err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	defer func() {
+		peer.Close()
+		select {
+		case err := <-done:
+			if err == nil || !strings.Contains(err.Error(), "connection closed") {
+				t.Errorf("disconnect: %v", err)
+			}
+		case <-ctx.Done():
+			t.Error(ctx.Err())
+		}
+	}()
+	op := moduleproto.Caller{Kind: "operator", Name: "local"}
+	bob := moduleproto.Caller{Kind: "agent", Name: snap.Name, Instance: snap.Instance, Iteration: snap.LatestID}
+	call := func(caller moduleproto.Caller, action, params string, out any) error {
+		return peer.Call(ctx, "items."+action, moduleproto.Invocation{Caller: caller, Params: json.RawMessage(params)}, out)
+	}
+	if err := call(op, "queue-create", `{"queue":"DEV"}`, nil); err != nil {
+		t.Fatal(err)
+	}
+	var task store.Task
+	if err := call(op, "create", `{"queue":"DEV","title":"private","assignee":"bob"}`, &task); err != nil || task.Key != "DEV-1" {
+		t.Fatal(task, err)
+	}
+	select {
+	case event := <-events:
+		if event.Name != "created" || event.Data["key"] != task.Key || event.Data["id"] == nil || event.Data["version"] != float64(task.Version) || len(event.Data) != 3 {
+			t.Fatalf("unexpected public event: %+v", event)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if err := peer.Call(ctx, moduleproto.EventMethod, moduleproto.Event{}, nil); err == nil {
+		t.Fatal("acknowledged event without an ID")
+	}
+	if err := moduleproto.Deliver(ctx, peer, moduleproto.Event{ID: "reset1", Reset: true}); err != nil {
+		t.Fatal(err)
+	}
+	var shown store.Task
+	if err := call(bob, "show", `{"key":"DEV-1"}`, &shown); err != nil || shown.Title != "private" {
+		t.Fatal(shown, err)
+	}
+	var view goalView
+	if err := call(bob, "goal", "{}", &view); err != nil || view.Agent != bob.Name || view.Key != task.Key {
+		t.Fatal(view, err)
+	}
+	stale := bob
+	stale.Iteration = "old"
+	for _, tc := range []struct {
+		who            moduleproto.Caller
+		action, params string
+		want           error
+	}{
+		{stale, "goal", "{}", store.ErrForbidden},
+		{bob, "goal", `{"agent":"alice"}`, store.ErrForbidden},
+		{bob, "reset", `{"agent":"bob"}`, store.ErrForbidden},
+		{op, "goal", `{"agent":"alice"}`, store.ErrUnknownAgent},
+		{moduleproto.Caller{}, "list", "{}", store.ErrForbidden},
+	} {
+		err := call(tc.who, tc.action, tc.params, nil)
+		if e, ok := errors.AsType[*rpckit.Error](err); !ok || e.Code != -32010 || e.Message != tc.want.Error() {
+			t.Errorf("%s %s: %v, want %v", tc.action, tc.params, err, tc.want)
+		}
+	}
+}

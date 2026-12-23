@@ -2,7 +2,9 @@ package tui
 
 import (
 	"errors"
+	"io"
 	"os"
+	"os/exec"
 	"sync"
 	"syscall"
 	"testing"
@@ -178,5 +180,41 @@ func TestSignalQueuedAtCloseIsReraised(t *testing.T) {
 		case <-time.After(2 * time.Second):
 			t.Fatalf("run %d: signal queued at Close was dropped", i)
 		}
+	}
+}
+
+func TestTerminalStream(t *testing.T) {
+	in, out := pipeFiles(t)
+	if _, err := Open(in, out); !errors.Is(err, ErrNoTerminal) {
+		t.Fatal(err)
+	}
+	term := &realTerm{in: in, out: out, buf: []byte("\x1b[")}
+	if cols, rows := term.Size(); cols != 80 || rows != 24 {
+		t.Fatalf("fallback size %dx%d", cols, rows)
+	}
+	if _, err := term.Write([]byte("A\x01界\x1b")); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []Key{{Code: KeyUp}, {Code: KeyRune, Rune: '界'}, {Code: KeyEsc}} {
+		if got, err := term.ReadKey(); err != nil || got != want {
+			t.Fatalf("got %+v, %v, want %+v", got, err, want)
+		}
+	}
+	out.Close()
+	if _, err := term.ReadKey(); !errors.Is(err, io.EOF) {
+		t.Fatal(err)
+	}
+}
+
+func TestQuitExitsWithoutStackDump(t *testing.T) {
+	if os.Getenv("TBOX_TEST_QUIT") == "1" {
+		raiseDefault(syscall.SIGQUIT)
+		return
+	}
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestQuitExitsWithoutStackDump$")
+	cmd.Env = append(os.Environ(), "TBOX_TEST_QUIT=1")
+	out, err := cmd.CombinedOutput()
+	if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 128+int(syscall.SIGQUIT) || len(out) > 0 {
+		t.Fatalf("quit: %q, %v", out, err)
 	}
 }

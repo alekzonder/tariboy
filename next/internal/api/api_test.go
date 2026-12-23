@@ -148,7 +148,19 @@ func TestOperator(t *testing.T) {
 	write("Tariboyfile.yaml", "schema_version: 4\ncapabilities: [{name: mail}]\nprompts:\n  - file: ./hello.md\n")
 	write("hello.md", "Hello")
 	call("image.build", map[string]string{"source": dir, "name": "demo"}, nil)
+	var built core.Image
+	call("image.inspect", reference{"demo"}, &built)
+	var images []core.Image
+	call("image.list", nil, &images)
+	if len(images) != 1 || images[0].Digest != built.Digest || built.Digest == "" {
+		t.Fatal(images, built)
+	}
 	call("agent.create", core.AgentConfig{Name: "bob", Image: "demo", Harness: "stub"}, nil)
+	var assigned core.Agent
+	call("agent.assign", assignment{"bob", "demo"}, &assigned)
+	if assigned.Digest != built.Digest {
+		t.Fatal(assigned)
+	}
 	checkAgentUpdate(t, call)
 	var agents []core.Agent
 	call("agent.list", nil, &agents)
@@ -175,6 +187,13 @@ func TestOperator(t *testing.T) {
 	}
 	call("module.install", map[string]any{"path": dir, "approved": m.Permissions}, nil)
 
+	var installed []core.ModuleInfo
+	call("module.list", nil, &installed)
+	var info core.ModuleInfo
+	call("module.inspect", named{"sample"}, &info)
+	if len(installed) != 1 || installed[0].Manifest.Name != "sample" || info.Manifest.Name != "sample" || info.Enabled {
+		t.Fatal(installed, info)
+	}
 	checkPurge(t, r, a, client)
 	checkPages(t, a, call)
 }
@@ -212,6 +231,10 @@ func checkLogs(t *testing.T, a *API, base string, it core.Iteration) {
 		if err := a.Registry.Call(ctx, "core.iteration.logs", iterationID{it.ID}, &got); err != nil || !strings.Contains(got, "[stdout] ") || !strings.HasSuffix(got, "tail\n") {
 			t.Fatal(len(got), err)
 		}
+	}
+	var output core.IterationOutput
+	if err := a.Registry.Call(ctx, "core.iteration.output", iterationID{it.ID}, &output); err != nil || output.ID != it.ID || output.Status == "running" || !strings.HasSuffix(output.Text, "tail\n") {
+		t.Fatalf("journal fallback: id=%q status=%q bytes=%d error=%v", output.ID, output.Status, len(output.Text), err)
 	}
 }
 

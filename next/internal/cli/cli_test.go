@@ -259,7 +259,7 @@ func TestOperationFailure(t *testing.T) {
 			t.Fatal(err)
 		}
 		failure.Cause = context.Canceled
-		if err := execution(options{}, failure); ExitCode(err) != 130 || !strings.Contains(err.Error(), "operation logs 42") {
+		if err := execution(options{}, failure); ExitCode(err) != 130 || !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "operation logs 42") {
 			t.Error(err)
 		}
 	}

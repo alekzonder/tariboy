@@ -343,3 +343,23 @@ func TestCleanupProtectsPinnedHelpers(t *testing.T) {
 	_, err = os.Stat(link)
 	must(t, err)
 }
+
+func TestInvalidInstallationHistory(t *testing.T) {
+	root := t.TempDir()
+	for _, s := range []state{
+		{},
+		{History: []string{active}},
+		{History: []string{active}, Checks: map[string]string{active: "digest"}, Pending: &transaction{Target: previous}},
+	} {
+		must(t, s.save(root))
+		if _, err := load(root); err == nil {
+			t.Fatalf("accepted invalid installation: %+v", s)
+		}
+	}
+	s := state{History: []string{active}}
+	for _, req := range []Request{{Rollback: true}, {Version: previous}, {Version: "invalid"}} {
+		if _, err := s.selectVersion(t.Context(), req); err == nil {
+			t.Fatalf("accepted %+v", req)
+		}
+	}
+}

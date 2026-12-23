@@ -1,6 +1,7 @@
 package module
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -12,7 +13,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -25,13 +25,18 @@ import (
 type output struct {
 	mu    sync.Mutex
 	data  []byte
-	token string
+	token []byte
 }
 
 func (o *output) Write(p []byte) (int, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	// A token may start in the previous write. Mask it before trimming its prefix.
+	start := max(0, len(o.data)-len(o.token)+1)
 	o.data = append(o.data, p...)
+	if len(o.token) > 0 && bytes.Contains(o.data[start:], o.token) {
+		o.data = append(o.data[:start], bytes.ReplaceAll(o.data[start:], o.token, []byte("[redacted]"))...)
+	}
 	if n := len(o.data) - (64 << 10); n > 0 {
 		o.data = o.data[n:]
 	}
@@ -41,21 +46,19 @@ func (o *output) Write(p []byte) (int, error) {
 func (o *output) String() string {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	return o.redacted()
-}
-
-func (o *output) redacted() string {
-	if o.token == "" {
-		return string(o.data)
+	// Withhold a possible split token only while this launch can still write.
+	for n := min(len(o.data), len(o.token)-1); n > 0; n-- {
+		if bytes.HasSuffix(o.data, o.token[:n]) {
+			return string(o.data[:len(o.data)-n])
+		}
 	}
-	return strings.ReplaceAll(string(o.data), o.token, "[redacted]")
+	return string(o.data)
 }
 
 func (o *output) rotate(token string) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	o.data = []byte(o.redacted())
-	o.token = token
+	o.token = []byte(token)
 }
 
 func (h *Host) supervise(ctx context.Context, r *run, m moduleproto.Manifest, started chan error) {

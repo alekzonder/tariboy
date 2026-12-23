@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/next/core/shim"
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 )
 
 func TestMain(m *testing.M) {
@@ -188,6 +189,46 @@ func TestPrivateTerminal(t *testing.T) {
 	}
 	if err := Send(t.Context(), wrong, "other"); err == nil {
 		t.Fatal("wrong terminal")
+	}
+	if err := SendKeys(s, nil); !errors.Is(err, harnesskit.ErrInvalid) {
+		t.Fatal("accepted empty key sequence", err)
+	}
+	if err := SendKeys(s, []harnesskit.KeyItem{{Text: "literal Enter"}, {Key: "Enter"}}); err != nil {
+		t.Fatal(err)
+	}
+	await(t, func() bool {
+		screen, err := Screen(s)
+		return err == nil && strings.Count(screen, "literal Enter") >= 2
+	})
+}
+
+func TestUserPathFallback(t *testing.T) {
+	t.Setenv("PATH", "/inherited")
+	t.Setenv("SHELL", "relative")
+	if got := UserPath(t.Context()); got != "/inherited" {
+		t.Fatalf("fallback = %q", got)
+	}
+	shell := filepath.Join(t.TempDir(), "login")
+	if err := os.WriteFile(shell, []byte("#!/bin/sh\nPATH=/resolved; eval \"$2\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHELL", shell)
+	if got := UserPath(t.Context()); got != "/resolved" {
+		t.Fatalf("login path = %q", got)
+	}
+}
+
+func TestIncompleteLaunch(t *testing.T) {
+	t.Parallel()
+	s := Spec{Mode: "session", IterationDir: t.TempDir(), IterationID: "one"}
+	if err := Launch(t.Context(), s); !errors.Is(err, harnesskit.ErrInvalid) {
+		t.Fatalf("missing session policy: %v", err)
+	}
+	if err := LaunchSession(t.Context(), SessionSpec{SessionConfig: shim.SessionConfig{Dir: s.IterationDir, SessionTarget: s.Target()}}); !errors.Is(err, harnesskit.ErrInvalid) {
+		t.Fatalf("incomplete session: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(s.IterationDir, "shim.lock")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unexpected lock after validation: %v", err)
 	}
 }
 

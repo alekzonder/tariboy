@@ -2,6 +2,7 @@ package shim
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -75,5 +76,64 @@ for line in sys.stdin:
 	var binding IterationResult
 	if err != nil || json.Unmarshal(data, &binding) != nil || binding.SessionID != "id1" || binding.Delivery != "pending" || binding.TurnID != "" {
 		t.Fatalf("recovery binding: %s, %v", data, err)
+	}
+}
+
+func TestIterationSessionReports(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		harness, model, prompt, delivery, reason string
+		exit                                     int
+	}{
+		{"codex", "", "ok", "accepted", "completed", 0},
+		{"codex", "gpt-6.2-terra", "ok", "accepted", "failed", -1},
+		{"opencode", "", "ok", "accepted", "end_turn", 0},
+		{"opencode", "", "reject", "rejected", "rejected", -1},
+	} {
+		t.Run(tc.harness+"/"+tc.reason, func(t *testing.T) {
+			c := fixtureSession(t, tc.harness)
+			c.Policy, c.Prompt, c.Config.Model = "persistent", tc.prompt, tc.model
+			if err := os.Mkdir(filepath.Join(c.Dir, "logs"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			if err := runSession(ctx, c); err != nil {
+				t.Fatal(err)
+			}
+			read := func(name string) IterationResult {
+				t.Helper()
+				data, err := os.ReadFile(filepath.Join(c.Dir, name))
+				if err != nil {
+					t.Fatal(err)
+				}
+				var r IterationResult
+				if err := json.Unmarshal(data, &r); err != nil {
+					t.Fatal(err)
+				}
+				return r
+			}
+			r := read("result.json")
+			if r.IterationID != c.Run || r.EndedAt == "" || r.Delivery != tc.delivery || r.TerminationReason != tc.reason || r.ExitCode != tc.exit {
+				t.Fatalf("result = %+v", r)
+			}
+			b := read("binding.json")
+			if b.SessionID == "" || b.SessionID != r.SessionID || b.IterationID != r.IterationID || b.EndedAt != "" {
+				t.Fatalf("binding = %+v, result = %+v", b, r)
+			}
+			if tc.harness == "codex" && (b.TurnID != "t2" || b.Delivery != "accepted") {
+				t.Fatalf("missing turn acceptance: %+v", b)
+			}
+			log, err := os.ReadFile(filepath.Join(c.Dir, "logs", "shim.log"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.reason == "failed" && (r.ErrorCode != "model_not_found" || !bytes.Contains(log, []byte(r.ErrorCode)) || bytes.Contains(log, []byte("private details"))) {
+				t.Fatalf("unsafe or missing diagnostic: %+v %s", r, log)
+			}
+			if tc.reason == "end_turn" && !bytes.Contains(log, []byte("permission denied")) {
+				t.Fatal("permission was not denied")
+			}
+		})
 	}
 }

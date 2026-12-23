@@ -235,3 +235,58 @@ func TestReadMeta(t *testing.T) {
 		t.Fatal("missing frontmatter accepted")
 	}
 }
+
+func TestSkillMetadataRequiresStrings(t *testing.T) {
+	if !ValidName("demo-2") || ValidName("-demo") || ValidName("demo--2") {
+		t.Fatal("bad skill name policy")
+	}
+	for _, bad := range []string{"metadata: [demo]", "metadata: {1: abc}", "metadata: {version: 1}", "metadata: {nested: {a: b}}", "license: true", "compatibility: '  '", "description: &alias something", "1: test"} {
+		body := strings.Replace(goodSkill, "name: demo", "name: demo\n"+bad, 1)
+		if _, _, err := ReadMeta([]byte(body)); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+	valid := strings.Replace(goodSkill, "name: demo", "name: demo\nmetadata: {version: '1'}\ncompatibility: Linux", 1)
+	if name, _, err := ReadMeta([]byte(valid)); err != nil || name != "demo" {
+		t.Fatal(name, err)
+	}
+}
+
+func TestReadRegularAndTree(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "evals", "case.md")
+	writeFile(t, path, "test", 0600)
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, opened, err := ReadRegular(path, before)
+	if err != nil || !os.SameFile(opened, before) || string(got) != "test" {
+		t.Fatal(string(got), err)
+	}
+	files, n, err := ReadTree(root, nil)
+	if err != nil || len(files) != 1 || n != 4 || files[0].RelativePath != "evals/case.md" {
+		t.Fatal(files, n, err)
+	}
+	if err := os.Rename(path, path+".old"); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, path, "other", 0600)
+	if _, _, err := ReadRegular(path, before); err == nil {
+		t.Fatal("accepted replaced file")
+	}
+}
+
+func TestSkillNameLengthMatchesFrontmatter(t *testing.T) {
+	for _, size := range []int{64, 65} {
+		name := strings.Repeat("a", size)
+		body := strings.Replace(goodSkill, "name: demo", "name: "+name, 1)
+		_, _, err := ReadMeta([]byte(body))
+		if valid := ValidName(name); valid != (size <= 64) || valid != (err == nil) {
+			t.Errorf("length %d: ValidName = %v, ReadMeta error = %v", size, valid, err)
+		}
+	}
+}

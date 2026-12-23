@@ -399,3 +399,50 @@ func TestResultFormats(t *testing.T) {
 		}
 	}
 }
+
+func TestOperationLogs(t *testing.T) {
+	var reg rpckit.Registry
+	reg.SetFallback(func(ctx context.Context, method string, p json.RawMessage) (any, error) {
+		var req struct{ ID, After, Limit int64 }
+		if err := json.Unmarshal(p, &req); err != nil {
+			return nil, err
+		}
+		if method == "daemon.operation.inspect" {
+			return op.Operation{ID: req.ID, Seq: 3}, nil
+		}
+		if method != "daemon.operation.logs" || req.Limit != 1 {
+			return nil, errors.New("unexpected request")
+		}
+		if req.ID == 2 {
+			return []op.Event{}, nil
+		}
+		if req.ID == 3 {
+			return []op.Event{{OperationID: 4, Seq: 3}}, nil
+		}
+		if req.ID == 4 {
+			return []op.Event{{OperationID: 4, Seq: req.After}}, nil
+		}
+		if req.After == 1 {
+			return []op.Event{{OperationID: 1, Seq: 2, Level: "DEBUG", Message: "hidden"}}, nil
+		}
+		if req.After != 2 {
+			return nil, errors.New("unexpected cursor")
+		}
+		return []op.Event{{OperationID: 1, Seq: 3, Level: "INFO", Message: "visible"}}, nil
+	})
+	c := server(t, &reg)
+	for _, id := range []string{"1", "2", "3", "4"} {
+		var out strings.Builder
+		err := run(t.Context(), c, []string{"operation", "logs", id, "--after", "1", "--limit", "1"}, true, false, nil, &out, io.Discard)
+		if id != "1" {
+			if err == nil || out.Len() != 0 {
+				t.Errorf("accepted incomplete or mismatched logs for %s: %v %s", id, err, out.String())
+			}
+			continue
+		}
+		var events []op.Event
+		if err != nil || json.Unmarshal([]byte(out.String()), &events) != nil || len(events) != 1 || events[0].Message != "visible" {
+			t.Fatal(out.String(), err)
+		}
+	}
+}

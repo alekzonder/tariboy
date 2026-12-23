@@ -53,6 +53,17 @@ func TestProcess(t *testing.T) {
 	defer lease.Close()
 	c.StartupLease = lease
 	h := startProcess(t, c)
+	caps := h.Capabilities()
+	if caps.Mode != "exec" || len(caps.Modes) == 0 {
+		t.Fatal(caps)
+	}
+	caps.Modes[0] = "changed"
+	if h.Capabilities().Modes[0] == "changed" {
+		t.Fatal("capabilities share mutable state")
+	}
+	if history, err := h.History(t.Context()); err != ErrUnsupported || history != nil || h.Respond("id", "deny") != ErrUnsupported {
+		t.Fatal(history, err)
+	}
 	if h.Send("ignored") != ErrUnsupported || h.SendKeys(nil) != ErrUnsupported {
 		t.Fatal("exec input")
 	}

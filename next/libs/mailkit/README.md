@@ -84,6 +84,10 @@ and schedules retries in the iteration transaction. Pending requests and
 unread notices count against MaxQueueSize per agent. A full queue returns
 ErrQueueFull. MaxMessageSize counts subject and text bytes together.
 
+`Client.Current` reads pages until the host returns an empty page. Letter IDs
+must increase within and across pages. A repeated or out-of-order ID stops
+the call with an error and discards the partial batch.
+
 By default List returns a prefix of up to 100 letters and 768 KiB of compact JSON in
 increasing ID order, including read and closed letters. Continue with After
 (`--after`) set to the last ID until an empty page arrives. Sent selects

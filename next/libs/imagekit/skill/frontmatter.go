@@ -137,7 +137,7 @@ func parseFrontmatter(body []byte) (frontmatter, error) {
 func normalizeFrontmatter(out frontmatter) (frontmatter, error) {
 	out.Name = strings.TrimSpace(out.Name)
 	out.Description = strings.TrimSpace(out.Description)
-	if out.Name == "" || !skillNamePattern.MatchString(out.Name) || utf8.RuneCountInString(out.Name) > maxSkillNameLength {
+	if !ValidName(out.Name) {
 		return frontmatter{}, fmt.Errorf("invalid Agent Skill name %q", out.Name)
 	}
 	if out.Description == "" || utf8.RuneCountInString(out.Description) > maxDescriptionLength {
@@ -163,4 +163,7 @@ func ReadMeta(body []byte) (name, description string, err error) {
 	return fm.Name, fm.Description, nil
 }
 
-func ValidName(name string) bool { return skillNamePattern.MatchString(name) }
+// ValidName checks the 64-character limit and ASCII syntax of an Agent Skill name.
+func ValidName(name string) bool {
+	return len(name) <= maxSkillNameLength && skillNamePattern.MatchString(name)
+}

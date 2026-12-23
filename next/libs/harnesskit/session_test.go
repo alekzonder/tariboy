@@ -826,3 +826,18 @@ func TestCodexResumeWrongDirectory(t *testing.T) {
 		t.Fatalf("resume in unexpected cwd: %v", err)
 	}
 }
+
+func TestACPLegacyModeOptions(t *testing.T) {
+	s := Session{caps: Capabilities{Fields: map[string]Field{}}}
+	result := object{"modes": object{"currentModeId": "plan", "availableModes": []any{object{"id": "plan"}, object{"id": "build"}}}}
+	if err := s.configureACP(t.Context(), Config{}, result); err != nil {
+		t.Fatal(err)
+	}
+	mode := s.caps.Fields["permission_mode"]
+	if s.caps.PermissionMode != "plan" || mode.Support != Supported || strings.Join(mode.Values, ",") != "plan,build" {
+		t.Fatal(s.caps)
+	}
+	if err := s.configureACP(t.Context(), Config{PermissionMode: "unknown"}, result); err != ErrUnsupported {
+		t.Fatal(err)
+	}
+}

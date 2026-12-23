@@ -326,3 +326,48 @@ func TestNoticeFitsMailResult(t *testing.T) {
 	}
 	t.Fatal("missing mention")
 }
+
+func TestNoticeRetriesOnlyForSmallerKnownLimit(t *testing.T) {
+	d := store.Delivery{ID: "mention_123", Kind: "mention", Name: "bob", Instance: "abc", Subject: "DEV-1", Text: "DEV-1 comment #1 " + strings.Repeat("x", 120)}
+	for _, tc := range []struct {
+		data  string
+		retry bool
+	}{
+		{`[]`, false},
+		{`{}`, false},
+		{`{"max_message_size":32}`, false},
+		{`{"max_message_size":500}`, false},
+		{`{"max_message_size":80}`, true},
+	} {
+		rejection := &rpckit.Error{Code: -32602, Message: "message limit", Data: json.RawMessage(tc.data)}
+		host := &noticeHost{err: rejection}
+		err := sendNotice(t.Context(), mailkit.Client{RPC: host}, d)
+		if !tc.retry {
+			if err != rejection || len(host.calls) != 1 {
+				t.Fatalf("unexpected retry for %s: %v, %v", tc.data, host.calls, err)
+			}
+			continue
+		}
+		if err != nil || len(host.calls) != 2 {
+			t.Fatal(host.calls, err)
+		}
+		retry := host.calls[1]
+		if retry.Key != d.ID || retry.IfInstance != d.Instance || len(retry.Subject)+len(retry.Text) > 80 || !strings.HasPrefix(retry.Text, "DEV-1 comment #1") {
+			t.Fatal(retry)
+		}
+	}
+}
+
+type noticeHost struct {
+	moduleproto.Client
+	calls []mailkit.SendParams
+	err   error
+}
+
+func (h *noticeHost) Call(_ context.Context, _ string, input, _ any) error {
+	h.calls = append(h.calls, input.(mailkit.SendParams))
+	if len(h.calls) == 1 {
+		return h.err
+	}
+	return nil
+}

@@ -8,6 +8,20 @@ export HOME="$tmp/home" TARIBOY_BASE_DIR="$tmp/base" TARIBOY_RUNTIME_DIR="$tmp/r
 export assets="$tmp/assets"
 mkdir "$HOME" "$assets"
 version=$(cat scripts/release-version.txt)
+# Exercise version changes in a disposable copy of the pinned files.
+mkdir "$tmp/pins"
+cp --parents README.md docs/docs/{quickstart,security-controls,support}.mdx \
+    {internal,tbox/internal}/version/version.go scripts/{set-version.sh,release-version.txt} "$tmp/pins"
+(
+    cd "$tmp/pins"
+    bash scripts/set-version.sh 1.2.3
+    bash scripts/set-version.sh --check
+    test "$(cat scripts/release-version.txt)" = 1.2.3
+    if bash scripts/set-version.sh 1.02.4; then exit 1; fi
+    echo '1.2.3' >>README.md
+    if bash scripts/set-version.sh 1.2.4; then exit 1; fi
+    test "$(cat scripts/release-version.txt)" = 1.2.3
+)
 arch=$(uname -m)
 archive="tariboy_${version}_linux-$arch.tar.gz"
 tar --format=ustar --mtime=@0 --owner=0 --group=0 -czf "$assets/$archive" -C "${1:-bin}" tariboy tariboyd tariboy-mail tariboy-shim

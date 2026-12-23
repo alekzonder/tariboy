@@ -33,6 +33,16 @@ func TestThreadCommands(t *testing.T) {
 	if updated.CWD != cwd || updated.Title != "demo" || updated.Model != "test" {
 		t.Fatal(updated)
 	}
+	var rows []core.Thread
+	call("thread.list", core.ThreadFilter{CWD: cwd}, &rows)
+	if len(rows) != 1 || rows[0].ID != thread.ID {
+		t.Fatal(rows)
+	}
+	var got core.Thread
+	call("thread.get", core.ThreadID{ID: thread.ID}, &got)
+	if got.Model != "test" || got.Title != "demo" {
+		t.Fatal(got)
+	}
 	call("thread.remove", map[string]string{"id": thread.ID}, nil)
 }
 

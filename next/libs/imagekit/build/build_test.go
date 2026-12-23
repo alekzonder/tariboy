@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/alekzonder/tariboy/next/libs/imagekit/archive"
@@ -376,5 +377,16 @@ func TestOversizedRebuildKeepsPublishedImage(t *testing.T) {
 	}
 	if refs := refFiles(t, store, first.Name); len(refs) != 1 {
 		t.Errorf("left invalid ref %v", refs)
+	}
+}
+
+func TestStatCacheRequiresNativeFileIdentity(t *testing.T) {
+	files := fstest.MapFS{"prompt.md": {Data: []byte("hello")}}
+	info, err := files.Stat("prompt.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := statOf(info); ok {
+		t.Fatal("trusted a file without inode and change time")
 	}
 }

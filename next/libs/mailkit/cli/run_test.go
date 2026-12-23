@@ -36,6 +36,11 @@ func (endpoint) Call(ctx context.Context, method string, params, result any) err
 			return fmt.Errorf("unexpected params %s", body)
 		}
 		return json.Unmarshal([]byte(`{"id":8,"text":"yes"}`), result)
+	case "core.mail.ack":
+		if string(body) != `{"id":8}` {
+			return fmt.Errorf("unexpected params %s", body)
+		}
+		return json.Unmarshal([]byte(`{"id":8,"read":true}`), result)
 	case "core.mail.read":
 		return fmt.Errorf("access denied")
 	}
@@ -58,6 +63,13 @@ func TestRun(t *testing.T) {
 		{"read 7", false, "access denied", 1},
 		{"--help", false, "tmail", 0},
 		{"read abc", false, "id", 2},
+		{"--json ack 8", false, `"read":true`, 0},
+		{"inbox --after -1", false, "tmail", 2},
+		{"send --to agent:a,b --text hello", false, "invalid recipient", 2},
+		{"send --to agent:a --text hello --notice --deadline 2030-01-01T10:00:00Z", false, "deadline", 2},
+		{"send --to agent:b", false, "text required", 1},
+		{"send --help", false, "tmail", 0},
+		{"unknown", false, "tmail", 2},
 	} {
 		var out, stderr bytes.Buffer
 		env := func(k string) string {

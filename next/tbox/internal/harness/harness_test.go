@@ -224,3 +224,57 @@ func TestCleanAllWithoutRunRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestFailedProfileWritesCleanUpTemporaryFiles(t *testing.T) {
+	home := t.TempDir()
+	path := codexProfilePath(home, "demo")
+	writeFile(t, filepath.Join(path, "keep"), "original", 0600)
+	for _, save := range []func() error{
+		func() error { return writeCodexProfile(home, "demo", []byte("new")) },
+		func() error { return writeIfChanged(path, []byte("new")) },
+	} {
+		if err := save(); err == nil {
+			t.Fatal("replaced a directory with a profile")
+		}
+		if entries, err := os.ReadDir(home); err != nil || len(entries) != 1 {
+			t.Fatalf("temporary files left behind: %v, %v", entries, err)
+		}
+		if !sameFile(filepath.Join(path, "keep"), []byte("original")) {
+			t.Fatal("existing directory changed")
+		}
+	}
+}
+
+func TestSwapDirKeepsPreviousModuleOnRenameFailure(t *testing.T) {
+	parent := t.TempDir()
+	target := filepath.Join(parent, "module")
+	path := filepath.Join(target, "skill")
+	writeFile(t, path, "before", 0600)
+	if err := swapDir(filepath.Join(parent, "missing"), target); err == nil {
+		t.Fatal("expected rename failure")
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "before" {
+		t.Fatalf("previous module lost: %q, %v", data, err)
+	}
+}
+
+func TestSwapDirKeepsBackupAfterFailedRestore(t *testing.T) {
+	parent := t.TempDir()
+	// Moving this symlink aside also makes its own parent path unreachable.
+	link := filepath.Join(parent, "module")
+	if err := os.Symlink(".", link); err != nil {
+		t.Fatal(err)
+	}
+	err := swapDir(filepath.Join(parent, "missing"), filepath.Join(link, "module"))
+	if err == nil || !strings.Contains(err.Error(), "previous module kept") {
+		t.Fatalf("expected rollback error, got %v", err)
+	}
+	sweepStaging(parent)
+	entries, err := os.ReadDir(parent)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("backup lost: %v, %v", entries, err)
+	}
+	if got, err := os.Readlink(filepath.Join(parent, entries[0].Name(), "tree")); err != nil || got != "." {
+		t.Fatalf("previous module lost: %q, %v", got, err)
+	}
+}

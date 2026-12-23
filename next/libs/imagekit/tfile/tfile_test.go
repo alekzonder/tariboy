@@ -188,3 +188,61 @@ func TestFromV4(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestMCPEntryValidationAndLocations(t *testing.T) {
+	const document = `schema_version: 5
+skills:
+  - dir: ./review
+mcp:
+  - name: demo
+    dir: ./tools
+    command: ./bin/run
+    args: ["--count", "1"]
+`
+	f, err := parseBody(t, document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.MCP) != 1 || f.MCP[0].BaseDir != f.Dir || f.MCP[0].Args[1] != "1" {
+		t.Fatal(f.MCP)
+	}
+	if d := f.MCP[0].Failure(os.ErrNotExist); d.Code != "image.mcp_invalid" || d.Field != "mcp[0].dir" || d.Line != 6 || !errors.Is(d, os.ErrNotExist) {
+		t.Fatalf("%+v", *d)
+	}
+	if d := f.Skills[0].Failure(os.ErrNotExist); d.Code != "image.skill_invalid" || d.Field != "skills[0].dir" || d.Line != 3 || !errors.Is(d, os.ErrNotExist) {
+		t.Fatalf("%+v", *d)
+	}
+	for _, change := range [][2]string{
+		{"version: 5", "version: 4"}, {"name: demo", "name: true"}, {"./tools", "../tools"}, {"./bin/run", "/bin/run"},
+		{"./bin/run", "./bin/../run"}, {`"1"`, "1"}, {`"1"`, "null"}, {`"1"`, `"a\0b"`}, {`["--count", "1"]`, "null"},
+		{"name: demo", "name: demo\n    dir: ./other\n    command: run\n  - name: demo"},
+	} {
+		if _, err := parseBody(t, strings.Replace(document, change[0], change[1], 1)); err == nil {
+			t.Errorf("accepted %q", change)
+		}
+	}
+}
+
+func TestLayerDirsAndEntryPaths(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, child := filepath.Join(root, "base"), filepath.Join(root, "child")
+	write(t, base, Filename, "schema_version: 4\n")
+	write(t, child, Filename, "schema_version: 4\nfrom: ../base\n")
+	dirs, err := LayerDirs(child)
+	if err != nil || len(dirs) != 2 || dirs[0] != base || dirs[1] != child {
+		t.Fatal(dirs, err)
+	}
+	if got, err := EntryPath(child, "../base", "skill"); err != nil || got != base {
+		t.Fatal(got, err)
+	}
+	if _, err := EntryPath(child, "$MODULES/base", "skill"); err == nil {
+		t.Fatal("unexpected module root")
+	}
+	write(t, base, Filename, "schema_version: 4\nfrom: ../child\n")
+	if _, err := LayerDirs(child); err == nil {
+		t.Fatal("accepted inheritance cycle")
+	}
+}

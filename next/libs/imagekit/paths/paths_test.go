@@ -30,6 +30,7 @@ func TestHomeSubdirs(t *testing.T) {
 		h.RunRoot():                    "/r/run",
 		h.RunDir("sha256:ab", "codex"): "/r/run/sha256:ab/codex",
 		h.StoresDir():                  "/r/stores",
+		h.StoreWorkdir().StoresDir():   "/r/modules/stores/workdir/stores",
 		h.CacheDir():                   "/r/cache",
 		h.SourcesDir():                 "/r/sources",
 	}

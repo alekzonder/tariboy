@@ -105,6 +105,18 @@ func TestValidation(t *testing.T) {
 func TestLifecycle(t *testing.T) {
 	h := newHost(t)
 	ctx := t.Context()
+	installed := func(want bool) {
+		t.Helper()
+		var got bool
+		check(t, h.store.Update(ctx, func(tx *sql.Tx) error {
+			var err error
+			got, err = Installed(ctx, tx, "sample")
+			return err
+		}))
+		if got != want {
+			t.Fatalf("installed = %t, want %t", got, want)
+		}
+	}
 	dir := fixture(t, "sample")
 	m, err := h.Preview(ctx, dir)
 	check(t, err)
@@ -136,6 +148,7 @@ func TestLifecycle(t *testing.T) {
 		t.Fatal("old token accepted")
 	}
 	check(t, h.Disable(ctx, m.Name))
+	installed(true)
 	if len(h.Active()) != 0 || second.Context.Err() == nil {
 		t.Fatal("not revoked")
 	}
@@ -145,6 +158,7 @@ func TestLifecycle(t *testing.T) {
 		t.Fatal("missing or unsafe logs")
 	}
 	check(t, h.Uninstall(ctx, m.Name, false))
+	installed(false)
 	_, err = os.Stat(state)
 	check(t, err)
 	_, err = h.Install(ctx, dir, m.Permissions)
@@ -638,6 +652,50 @@ func TestLogTail(t *testing.T) {
 			t.Fatal("unsafe logs after split token")
 		}
 		log.rotate("new-token")
+	}
+}
+
+func TestLogRedactsBeforeTruncation(t *testing.T) {
+	t.Parallel()
+	const size = 64 << 10
+	const token = "fixture-secret"
+	tail := strings.Repeat("x", size-len("secret"))
+	for _, parts := range [][]string{{token + tail}, {"fixture-", "secret" + tail}, {"fixture-", "secret", tail}} {
+		var log output
+		log.rotate(token)
+		for _, part := range parts {
+			n, err := log.Write([]byte(part))
+			if err != nil || n != len(part) {
+				t.Fatal(n, err)
+			}
+		}
+		checkTail := func() {
+			t.Helper()
+			if got := log.String(); len(got) != size || !strings.HasSuffix(got, tail) || strings.Contains(got, "secret") {
+				t.Fatalf("unsafe or truncated log tail (%d bytes)", len(got))
+			}
+		}
+		checkTail()
+		log.rotate("")
+		checkTail()
+		log.rotate("replacement")
+		checkTail()
+	}
+}
+
+func TestLogHidesPendingTokenPrefix(t *testing.T) {
+	t.Parallel()
+	var log output
+	log.rotate("fixture-secret")
+	_, _ = log.Write([]byte("info fixture-"))
+	if strings.Contains(log.String(), "fixture-") {
+		t.Fatal("exposed partial token between writes")
+	}
+	_, _ = log.Write([]byte("text off"))
+	log.rotate("other-secret")
+	_, _ = log.Write([]byte("other-secret"))
+	if got := log.String(); got != "info fixture-text off[redacted]" {
+		t.Fatalf("unexpected rotated log %q", got)
 	}
 }
 
