@@ -15,6 +15,7 @@ import (
 
 func approve(ctx context.Context, c *rpckit.HTTPClient, p map[string]any, in io.Reader, diagnostics io.Writer) (string, error) {
 	var preview struct {
+		Programs    json.RawMessage `json:"programs"`
 		Digest      string
 		Permissions map[string]any `json:"permissions"`
 	}
@@ -38,6 +39,11 @@ func approve(ctx context.Context, c *rpckit.HTTPClient, p map[string]any, in io.
 			return "", fmt.Errorf("requested permissions differ from --approved: %s", b)
 		}
 		return preview.Digest, nil
+	}
+	if len(preview.Programs) != 0 {
+		if _, err := fmt.Fprintf(diagnostics, "Module programs %s\n", preview.Programs); err != nil {
+			return "", err
+		}
 	}
 	if _, err := fmt.Fprintf(diagnostics, "Install module with permissions %s? Type yes to approve: ", b); err != nil {
 		return "", err

@@ -1465,6 +1465,27 @@ Examples:
 See also: tariboy module preview
 ~~~
 
+## module link
+
+~~~text
+Link a trusted module program in ~/.local/bin
+Copy the program from a local package. An existing command must be managed by the same module.
+Usage: tariboy module link <path> <name> [options]
+
+Arguments:
+  <path> or --path  Local package directory (string)
+  <name> or --name  Declared program name (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy module link ./sample tsample
+~~~
+
 ## module list
 
 ~~~text
@@ -1573,6 +1594,26 @@ Examples:
   tariboy module uninstall sample
 
 See also: tariboy module list
+~~~
+
+## module unlink
+
+~~~text
+Remove a linked module program
+Remove only an unchanged local link and its private copy.
+Usage: tariboy module unlink <name> [options]
+
+Arguments:
+  <name> or --name  Declared program name (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy module unlink tsample
 ~~~
 
 ## operation cancel

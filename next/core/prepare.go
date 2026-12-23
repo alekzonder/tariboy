@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/alekzonder/tariboy/next/core/internal/execution"
 	"github.com/alekzonder/tariboy/next/libs/diagnostickit"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
+	"github.com/alekzonder/tariboy/next/libs/moduleproto"
 )
 
 func (r *Runtime) spec(name, id string) execution.Spec {
@@ -55,6 +57,9 @@ func (r *Runtime) prepare(ctx context.Context, a Agent, id string) (execution.Sp
 	}
 	env, err := r.prepareEnvironment(ctx, a, &s)
 	if err != nil {
+		return s, err
+	}
+	if err := r.preparePrograms(ctx, a, bin, s.CWD, env); err != nil {
 		return s, err
 	}
 	token, err := r.newTools(a.Name, id, s.IterationDir)
@@ -108,4 +113,38 @@ func (r *Runtime) prepareEnvironment(ctx context.Context, a Agent, s *execution.
 		return nil, errors.New("agent PATH is empty")
 	}
 	return env, nil
+}
+
+func (r *Runtime) preparePrograms(ctx context.Context, a Agent, bin, cwd string, env map[string]string) error {
+	for _, session := range r.host.Active() {
+		m := session.Manifest
+		for i, p := range m.Programs {
+			if !slices.ContainsFunc(p.Tools, func(tool string) bool { return slices.Contains(a.Capabilities, m.Name+"."+tool) }) {
+				continue
+			}
+			if programConflict(env["PATH"], env["HOME"], cwd, m.Name, p.Name) {
+				r.opts.Logger.Warn("module program conflicts with PATH, use ttool instead", "agent", a.Name, "module", m.Name, "program", p.Name)
+				continue
+			}
+			if err := r.host.CopyProgram(ctx, session, i, bin); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func programConflict(path, home, cwd, owner, name string) bool {
+	for _, dir := range filepath.SplitList(path) {
+		if !filepath.IsAbs(dir) {
+			dir = filepath.Join(cwd, dir)
+		}
+		file := filepath.Join(dir, name)
+		if _, err := os.Lstat(file); errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		provider, _, err := moduleproto.LinkedProgram(home, file)
+		return err != nil || provider != owner
+	}
+	return false
 }

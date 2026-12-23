@@ -267,6 +267,8 @@ func (o options) execute(ctx context.Context, commands remote.Catalog, b remote.
 		}
 		_, err := fmt.Fprintln(out, version.Version)
 		return err
+	case "module.link", "module.unlink":
+		return local.Program(b.Definition.Path, p, o.machine, out)
 	case "completion.bash":
 		return o.helpText(commands, "completion bash", out)
 	}

@@ -1,11 +1,13 @@
 ---
 title: Optional modules
-description: Build and install Echo explicitly.
+description: Build, review and install optional modules and their clients.
 sidebar:
   label: Overview
   icon: plug
 ---
 
+Try Echo below for a minimal provider, or see [Tasks and Goal](tasks.mdx)
+for queues, agent assignments and the optional `ttasks` client.
 The name `tui` is reserved for the operator workspace.
 
 A fresh daemon runs with no modules. Install **only trusted executables**
@@ -40,7 +42,7 @@ tariboy module uninstall echo
 
 Uninstall retains data by default. Only use `--purge` to remove it explicitly.
 For another example package put its Go main module and manifest under
-`examples/modules/NAME/` and use `make build-module NAME`. See the
+`modules/NAME/` and use `make build-module NAME`. See the
 [module host](../architecture/modules.mdx) for permissions and supervision.
 
 While Echo runs, try `tariboy echo count --help` and
@@ -48,6 +50,43 @@ While Echo runs, try `tariboy echo count --help` and
 ID with `tariboy operation follow ID`. The same service method returns its
 result directly through `tariboy rpc call echo.messages.count '{"steps":5}'`.
 Declare `echo.count` in the image to use it as an agent tool.
+
+## Package a client
+
+Each directory under `modules/` needs its own `go.mod` and `module.json`.
+For a client, put the Go main package in `cmd/NAME/` inside the provider
+and add a `programs` array to the manifest. Each entry names a program and
+one or more local tool bindings. For example, a provider with a `measure`
+tool can declare the following array.
+
+```json
+[{"name":"tcount","tools":["measure"]}]
+```
+
+Review all executables before approving a package. The package must contain
+exactly its manifest, server and declared clients. Symlinks and duplicate
+or reserved program names are rejected. The host checks approved bytes
+again during installation and at launch.
+
+Installing on a daemon leaves the operator's PATH alone. To install a local
+command, include `~/.local/bin` in PATH and run the following commands
+with a trusted local package. Use `unlink` when you no longer need it.
+
+```sh
+tariboy module link ./bin/modules/sample tcount
+tariboy module unlink tcount
+```
+
+The link points to a verified private copy under
+`~/.local/share/tariboy-next/programs/`. Repeat `link` to update it.
+Both commands refuse foreign paths or modified copies.
+
+Each new iteration receives a checked copy from the active provider if
+the agent has a grant for at least one linked tool. It takes precedence
+over a managed local link for the same provider. A foreign command on
+PATH prevents that copy and produces a daemon warning. Use `ttool` to
+invoke an allowed tool directly. Calls still require a live grant and
+provider even when an older iteration retains its copy.
 
 ## Command output
 

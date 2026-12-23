@@ -26,6 +26,13 @@ func Builtins(data []byte) remote.Catalog {
 	add(local.UpdateCommand, nil)
 	add(ck.Define[struct{}]("tui", ck.Stream(), ck.Summary("Open the interactive operator workspace"), ck.Description("Browse threads and agents. Press Ctrl+K for workspace sections, F2 for actions and Ctrl+C to exit. Requires a terminal without --json."), ck.Examples("tariboy tui", "tariboy --context team tui")))
 	accessCommands(add)
+	type programArgs struct {
+		Path string `json:"path"`
+		Name string `json:"name"`
+	}
+	program := ck.Arg("name").Required().Help("Declared program name")
+	add(ck.Define[programArgs]("module.link", ck.Local(), ck.Summary("Link a trusted module program in ~/.local/bin"), ck.Description("Copy the program from a local package. An existing command must be managed by the same module."), ck.Arg("path").Required().Help("Local package directory"), program, ck.Examples("tariboy module link ./sample tsample")))
+	add(ck.Define[programArgs]("module.unlink", ck.Local(), ck.Summary("Remove a linked module program"), ck.Description("Remove only an unchanged local link and its private copy."), program, ck.Examples("tariboy module unlink tsample")))
 	for _, cmd := range []struct{ path, summary, description string }{
 		{"version", "Print the CLI version", "Works without a daemon or configuration."},
 		{"paths", "Show resolved storage and runtime paths", "Use these paths to locate the daemon socket, status file and logs."},

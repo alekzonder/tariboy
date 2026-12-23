@@ -125,7 +125,7 @@ func TestCommands(t *testing.T) {
 		case "core.agent.create", "core.mail.send":
 			return p, nil
 		case "daemon.operation.preview":
-			return json.RawMessage(`{"digest":"abc","permissions":{"methods":["core.agent.list"]}}`), nil
+			return json.RawMessage(`{"digest":"abc","programs":[{"name":"tcount","tools":["run"]}],"permissions":{"methods":["core.agent.list"]}}`), nil
 		case "daemon.operation.start":
 			if strings.Contains(string(p), "uninstall") {
 				id := 1
@@ -182,7 +182,7 @@ func TestCommands(t *testing.T) {
 		if err != nil || out.String() != tc.want+"\n" {
 			t.Errorf("%s: %v %q", tc.args, err, out.String())
 		}
-		if tc.args == "module install token=private-package" && (!strings.Contains(diag.String(), "core.agent.list") || strings.Contains(diag.String(), "private-package")) {
+		if tc.args == "module install token=private-package" && (!strings.Contains(diag.String(), "tcount") || !strings.Contains(diag.String(), "core.agent.list") || strings.Contains(diag.String(), "private-package")) {
 			t.Error(diag.String())
 		}
 	}

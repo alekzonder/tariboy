@@ -39,6 +39,7 @@ type startOperation struct {
 	Digest string          `json:"digest,omitempty"`
 }
 type approval struct {
+	Programs    []moduleproto.Program   `json:"programs,omitempty"`
 	Permissions moduleproto.Permissions `json:"permissions"`
 	Digest      string                  `json:"digest"`
 }
@@ -52,7 +53,7 @@ func operations(a *API, r *core.Runtime, m *op.Manager) error {
 				return approval{}, absolutePath()
 			}
 			manifest, digest, err := r.Modules.PreviewDigest(ctx, p.Path)
-			return approval{manifest.Permissions, digest}, a.publicError(ctx, "daemon.operation.preview", err)
+			return approval{Programs: manifest.Programs, Permissions: manifest.Permissions, Digest: digest}, a.publicError(ctx, "daemon.operation.preview", err)
 		}),
 		RegisterOperator(a.Registry, "daemon.operation.start", nil, func(ctx context.Context, p startOperation) (operationID, error) {
 			if m == nil {
