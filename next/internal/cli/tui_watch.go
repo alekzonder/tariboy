@@ -34,6 +34,7 @@ func (m *workspace) receiveLists(x listUpdate) tea.Cmd {
 	m.clock.lists = time.Time{}
 	switch v := x.data.(type) {
 	case error:
+		defer m.pointAt(m.focusedRow())
 		for i := range m.sessions {
 			m.sessions[i].status = "Unknown"
 			m.sessions[i].latest.Status = "unavailable"

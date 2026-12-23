@@ -39,11 +39,22 @@ func toolLine(e harnesskit.Event, expanded bool, width int) string {
 	}
 	line := arrow + icon + "  "
 	if e.Command != "" {
-		line += commandPreview(e.Command, status, width, expanded)
+		verb := "Ran"
+		if e.Kind == "tool" && !failed && e.Status != "completed" {
+			verb = "Running"
+		}
+		line = arrow + icon + " " + verb + " " + commandPreview(e.Command, status, width, len(verb), expanded)
+		if !expanded && e.OutputPreview != "" {
+			first, _, _ := strings.Cut(e.OutputPreview, "\n")
+			line += muted.Render("    └ "+short(first, width-6)) + "\n"
+		}
 	} else {
 		label := cmp.Or(e.Text, "Tool")
 		if !expanded {
 			label = cmp.Or(e.Detail, label)
+			if e.Text == "read" || e.Text == "search" {
+				label = "Explored " + label
+			}
 		}
 		line += short(label, width-9-ansi.StringWidth(status)) + "  " + status + "\n"
 		if expanded {
@@ -74,7 +85,7 @@ func outputLine(e harnesskit.Event, width int) string {
 	return muted.Render("       "+title) + "\n" + text
 }
 
-func commandPreview(command, status string, width int, expanded bool) string {
+func commandPreview(command, status string, width, verbWidth int, expanded bool) string {
 	if parts := shellWrapper.FindStringSubmatch(command); parts != nil {
 		if parts[1] != "" {
 			command = parts[1]
@@ -88,7 +99,7 @@ func commandPreview(command, status string, width int, expanded bool) string {
 		text = strings.ReplaceAll(text, "\n", " ↵ ")
 	}
 	first, rest, more := strings.Cut(text, "\n")
-	head := ansi.Truncate(first, max(1, room-2-ansi.StringWidth(status)), "")
+	head := ansi.Truncate(first, max(1, room-verbWidth-2-ansi.StringWidth(status)), "")
 	if len(head) < len(first) {
 		if i := strings.LastIndexByte(head, ' '); i > 1 {
 			head = head[:i]

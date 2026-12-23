@@ -39,6 +39,10 @@ func TestTUIActivity(t *testing.T) {
 	if !strings.Contains(view(), "ls -l") || strings.Contains(view(), "esc to interrupt") {
 		t.Fatal(view())
 	}
+	m.click(2, 3+m.feed.Height())
+	if m.top() == nil || !strings.Contains(m.top().title, "Permission") {
+		t.Error("click did not open the pending approval")
+	}
 }
 
 func TestTUIIdleTick(t *testing.T) {
@@ -77,4 +81,19 @@ func TestTUIDeliveryWarning(t *testing.T) {
 	if m.activity(m.sessions[0]) != "Idle" || m.input.Value() != "draft" || m.busy {
 		t.Fatal("dismissal changed draft or sent")
 	}
+}
+
+func TestTUIFilteredDelivery(t *testing.T) {
+	m := navModel(t)
+	m.sessions = []sessionRow{
+		{target: target{"thread", "sender"}, status: "Idle"},
+		{target: target{"agent", "running"}, status: "Working"},
+	}
+	m.sending = m.sessions[0].target
+	m.tab, m.cursor = 2, 1
+	m.finishSend(m.sending, "sent", nil)
+	if m.cursor != 0 {
+		t.Fatal("focus moved off the working agent")
+	}
+	pressKey(m, tea.KeyDown, tea.ModShift)
 }

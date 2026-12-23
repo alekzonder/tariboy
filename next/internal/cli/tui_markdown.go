@@ -126,11 +126,7 @@ func (r reply) table(n *ext.Table, width int) string {
 	t := table.New().Border(lipgloss.NormalBorder()).BorderStyle(muted).Headers(rows[0]...).Rows(rows[1:]...).StyleFunc(func(row, col int) lipgloss.Style {
 		return lipgloss.NewStyle().Bold(row == table.HeaderRow).Padding(0, 1)
 	})
-	rendered := t.String()
-	if lipgloss.Width(rendered) > width {
-		return t.Width(width).String()
-	}
-	return rendered
+	return t.Width(width).FitContent().String()
 }
 
 func codeText(source, lang string) string {

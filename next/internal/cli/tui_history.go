@@ -45,6 +45,7 @@ func (v threadView) snapshot(ctx context.Context, peer *rpckit.Peer, b core.Thre
 }
 
 func (m *workspace) restoreHistory(s threadSnapshot) {
+	defer m.pointAt(m.focusedRow())
 	t, b := s.thread, s.batch
 	m.historyInfo = s.info
 	if strings.HasPrefix(m.notice, loadingHistory) {
@@ -53,6 +54,8 @@ func (m *workspace) restoreHistory(s threadSnapshot) {
 	for i, row := range m.sessions {
 		if row.target == m.selected {
 			m.sessions[i] = threadRow(t)
+			m.trackWork(m.sessions)
+			break
 		}
 	}
 	m.cursorRPC.RunID, m.cursorRPC.After = b.RunID, b.Seq
