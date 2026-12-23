@@ -1,6 +1,8 @@
 package flock
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -84,4 +86,39 @@ func TestLockFollowsARemovedFile(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("third lock never acquired")
 	}
+}
+
+func TestImageLockScopeAndCancellation(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "images")
+	blocked := func() {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		defer cancel()
+		if unlock, err := ImageContext(ctx, dir, "team/a"); err == nil {
+			unlock()
+			t.Fatal("acquired blocked image lock")
+		} else if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatal(err)
+		}
+	}
+	one, err := Image(dir, "team/a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	two, err := ImageContext(ctx, dir, "team/b")
+	if err != nil {
+		one()
+		t.Fatal(err)
+	}
+	two()
+	blocked()
+	one()
+	all, err := Images(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer all()
+	blocked()
 }

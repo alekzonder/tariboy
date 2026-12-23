@@ -234,3 +234,16 @@ func TestMissingCurrentAfterRotation(t *testing.T) {
 		})
 	}
 }
+
+func TestGroupedFieldsCannotReplaceTopLevelMetadata(t *testing.T) {
+	path := t.TempDir() + "/log"
+	l, err := Open(path, Options{})
+	check(t, err)
+	l.Logger.With("component", "image", "code", "start").WithGroup("detail").With("component", "client").Info("building", "code", "override")
+	check(t, l.Close())
+	var got []Record
+	check(t, Read(t.Context(), path, Filter{}, func(r Record) error { got = append(got, r); return nil }))
+	if len(got) != 1 || got[0].Component != "image" || got[0].Code != "start" {
+		t.Fatal(got)
+	}
+}

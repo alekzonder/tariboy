@@ -361,3 +361,38 @@ func TestRecovery(t *testing.T) {
 		}
 	}
 }
+
+func TestSocketReplacement(t *testing.T) {
+	c := isolated(t)
+	if err := config.PrivateDir(c.RuntimeDir); err != nil {
+		t.Fatal(err)
+	}
+	path := c.Socket()
+	if err := os.WriteFile(path, []byte("owned"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if l, err := socket(path); err == nil {
+		l.Close()
+		t.Fatal("replaced a regular file")
+	}
+	if b, err := os.ReadFile(path); err != nil || string(b) != "owned" {
+		t.Fatal(string(b), err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	stale, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale.SetUnlinkOnClose(false)
+	stale.Close()
+	l, err := socket(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	if info, err := os.Lstat(path); err != nil || info.Mode()&os.ModeSocket == 0 || info.Mode().Perm() != 0600 {
+		t.Fatal(info, err)
+	}
+}

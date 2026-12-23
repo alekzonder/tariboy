@@ -386,3 +386,18 @@ func TestInteractiveRunStoreImageRows(t *testing.T) {
 		t.Fatalf("list %q", got)
 	}
 }
+
+func TestLibraryErrorsExplainNextAction(t *testing.T) {
+	home := t.TempDir()
+	env := &Env{Getenv: func(key string) string { return map[string]string{"TBOX_HOME": home}[key] }, Stderr: io.Discard}
+	reg, err := openRegistry(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := selectorArg(env, reg, "prompt", nil, promptNames); err == nil || err.Error() != "usage: tbox prompt STORE/PROMPT" {
+		t.Fatalf("missing selector: %v", err)
+	}
+	if _, err := pickImage(env, &fakeTerm{}); err == nil || !strings.Contains(err.Error(), "tbox build") || !strings.Contains(err.Error(), "tbox store add") {
+		t.Fatalf("empty image list: %v", err)
+	}
+}

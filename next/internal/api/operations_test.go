@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/next/core"
-	"github.com/alekzonder/tariboy/next/internal/operationargs"
 	"github.com/alekzonder/tariboy/next/libs/logkit"
 	op "github.com/alekzonder/tariboy/next/libs/operationkit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
@@ -49,6 +48,17 @@ func TestOperationRPC(t *testing.T) {
 	if rows, err := store.List(ctx, 0, 10); err != nil || len(rows) != 0 {
 		t.Fatal(rows, err)
 	}
+	for method, params := range map[string]any{
+		"list":    page{Before: -1},
+		"logs":    eventPage{ID: 1, Limit: -1},
+		"cleanup": retention{OlderThan: "0d"},
+		"preview": preview{Path: "relative"},
+	} {
+		err := a.Registry.Call(ctx, "daemon.operation."+method, params, nil)
+		if rpc, ok := errors.AsType[*rpckit.Error](err); !ok || rpc.Code != -32602 {
+			t.Errorf("%s accepted invalid parameters or returned the wrong error: %v", method, err)
+		}
+	}
 	ch, stop := m.Subscribe()
 	defer stop()
 	request := map[string]any{"method": "core.image.build", "params": map[string]string{"source": t.TempDir(), "name": "basic"}}
@@ -76,6 +86,13 @@ func TestOperationRPC(t *testing.T) {
 	var logs []op.Event
 	if err := a.Registry.Call(ctx, "daemon.operation.logs", id, &logs); err != nil || len(logs) == 0 || logs[len(logs)-1].Seq != status.Seq {
 		t.Fatal(logs, err)
+	}
+	if err := a.Registry.Call(ctx, "daemon.operation.cleanup", retention{DryRun: true, OlderThan: "7d"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	var rows []op.Operation
+	if err := a.Registry.Call(ctx, "daemon.operation.list", page{Limit: 1}, &rows); err != nil || len(rows) != 1 || rows[0].ID != started.ID {
+		t.Fatal(rows, err)
 	}
 }
 
@@ -114,19 +131,6 @@ func TestOperationApproval(t *testing.T) {
 	}
 	if rows, err := r.Operations.List(t.Context(), 0, 1); err != nil || len(rows) != 0 {
 		t.Fatal(rows, err)
-	}
-}
-
-func TestRetentionAge(t *testing.T) {
-	for _, s := range []string{"0d", "-1h", "1", "1.2d", "999999999d"} {
-		if _, err := operationargs.ParseAge(s); err == nil {
-			t.Fatal(s)
-		}
-	}
-	for _, s := range []string{"7d", "168h"} {
-		if d, err := operationargs.ParseAge(s); err != nil || d != 7*24*time.Hour {
-			t.Fatal(s, err)
-		}
 	}
 }
 
@@ -244,5 +248,14 @@ func TestDetachedRegistryOperations(t *testing.T) {
 				t.Fatal(ctx.Err())
 			}
 		}
+	}
+}
+
+func TestPublicImageRedactsOperationHistory(t *testing.T) {
+	const secret = "sk-abcdefghijklm"
+	got := publicImage(core.Image{Name: secret, Tags: []string{"latest", secret}, Capabilities: []string{secret}, Skills: []string{secret}})
+	b, err := json.Marshal(got)
+	if err != nil || strings.Contains(string(b), "abcdefghijklm") || got.Tags[0] != "latest" {
+		t.Fatalf("unsafe or incomplete image summary: %s %v", b, err)
 	}
 }

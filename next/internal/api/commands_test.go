@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/alekzonder/tariboy/next/libs/diagnostickit"
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/imgstore"
 	"github.com/alekzonder/tariboy/next/libs/logkit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
@@ -100,5 +101,25 @@ func TestMissingImageDiagnostic(t *testing.T) {
 	var rpc *rpckit.Error
 	if !errors.As(a.publicError(t.Context(), "core.image.inspect", imgstore.ErrNotFound), &rpc) || !strings.Contains(string(rpc.Data), "image.not_found") {
 		t.Fatal(rpc)
+	}
+}
+
+func TestIterationDiagnostics(t *testing.T) {
+	for _, tc := range []struct {
+		method string
+		err    error
+		code   string
+	}{
+		{"send", harnesskit.ErrBusy, "iteration.busy"},
+		{"send", harnesskit.ErrUnsupported, "iteration.no_steering"},
+		{"send-keys", errors.New(harnesskit.ErrInvalid.Error()), "iteration.invalid_keys"},
+		{"screen", harnesskit.ErrUnsupported, "iteration.no_terminal"},
+		{"history", harnesskit.ErrSessionLost, "iteration.unavailable"},
+		{"resize", errors.New(harnesskit.ErrClosed.Error()), "iteration.detached"},
+		{"resize", errors.New(harnesskit.ErrInvalid.Error()), "iteration.dimensions"},
+	} {
+		if got := fallback("core.iteration."+tc.method, tc.err); got.Code != tc.code {
+			t.Errorf("%s: got %s, want %s", tc.method, got.Code, tc.code)
+		}
 	}
 }

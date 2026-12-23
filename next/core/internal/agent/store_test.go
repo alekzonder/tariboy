@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -26,6 +27,12 @@ func TestState(t *testing.T) {
 	if err := db.Update(ctx, func(tx *sql.Tx) error { return Insert(ctx, tx, a) }); err == nil {
 		t.Fatal("duplicate")
 	}
+	if err := s.Forget(ctx, a.Name); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Get(ctx, a.Name); err != nil {
+		t.Fatal("forgot live agent", err)
+	}
 	if err := db.Update(ctx, func(tx *sql.Tx) error {
 		return Remove(ctx, tx, "bob")
 	}); err != nil {
@@ -36,6 +43,85 @@ func TestState(t *testing.T) {
 	}
 	if err := db.Update(ctx, func(tx *sql.Tx) error { return Insert(ctx, tx, a) }); err == nil {
 		t.Fatal("reused name during cleanup")
+	}
+	if pending, err := s.Removing(ctx, a.Name); err != nil || !pending {
+		t.Fatal("missing cleanup marker", err)
+	}
+	if err := db.Update(ctx, func(tx *sql.Tx) error { return Save(ctx, tx, a) }); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal("updated agent during cleanup", err)
+	}
+	if err := s.Forget(ctx, a.Name); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Update(ctx, func(tx *sql.Tx) error { return Insert(ctx, tx, a) }); err != nil {
+		t.Fatal("name unavailable after cleanup", err)
+	}
+}
+
+func TestRevokedGrantsStayRevokedUntilEnd(t *testing.T) {
+	t.Parallel()
+	db, _ := legacyStore(t)
+	ctx := t.Context()
+	a := Agent{Config: Config{Name: "bob", Capabilities: []string{"mail", "sample.run"}}}
+	if err := db.Update(ctx, func(tx *sql.Tx) error { return Insert(ctx, tx, a) }); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want ...string) {
+		t.Helper()
+		if got, err := LiveGrants(ctx, db.DB, a.Name); err != nil || !slices.Equal(got, want) {
+			t.Fatalf("live grants = %v, %v, want %v", got, err, want)
+		}
+	}
+	edit := func(caps ...string) {
+		t.Helper()
+		a.Capabilities = caps
+		if err := db.Update(ctx, func(tx *sql.Tx) error {
+			if err := LimitGrants(ctx, tx, a); err != nil {
+				return err
+			}
+			return Save(ctx, tx, a)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	edit("mail", "other.run")
+	check("mail")
+	edit("sample.run")
+	check()
+	edit("mail", "sample.run")
+	check()
+	if err := db.Update(ctx, func(tx *sql.Tx) error { return EndGrants(ctx, tx, a.Name) }); err != nil {
+		t.Fatal(err)
+	}
+	check("mail", "sample.run")
+}
+
+func TestNameBoundaries(t *testing.T) {
+	t.Parallel()
+	if !Valid("a") || !Valid("a-0_"+strings.Repeat("b", 59)) {
+		t.Fatal("rejected valid agent name")
+	}
+	for _, name := range []string{"", "A", "1a", "a/b", "a\n", strings.Repeat("a", 64)} {
+		if Valid(name) {
+			t.Errorf("accepted %q", name)
+		}
+	}
+}
+
+func TestSavedSessionConflicts(t *testing.T) {
+	t.Parallel()
+	a := Agent{Config: Config{Harness: "opencode"}, Digest: "new"}
+	for _, tc := range []struct{ harness, digest, policy, want string }{
+		{"codex", "old", "persistent", "harness"},
+		{"opencode", "old", "persistent", "image digest"},
+		{"opencode", "new", "persistent", "working directory"},
+		{"codex", "old", "fresh", ""},
+	} {
+		a.SavedSession = &SavedSession{Harness: tc.harness, Digest: tc.digest, CWD: "/other"}
+		a.SessionPolicy = tc.policy
+		if got := a.SessionConflict(); got != tc.want {
+			t.Fatalf("conflict = %q, want %q", got, tc.want)
+		}
 	}
 }
 
@@ -48,7 +134,7 @@ func TestRunningConfigReservesRoomToStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.Prompt = strings.Repeat("x", storage.PageBytes-len(data)-1)
-	if _, err := encode(a); err == nil {
+	if err := CheckSize(a); err == nil {
 		t.Fatal("configuration cannot fit when running changes to false")
 	}
 }

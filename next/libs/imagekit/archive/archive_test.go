@@ -91,3 +91,50 @@ func TestReadRejects(t *testing.T) {
 		})
 	}
 }
+
+func TestUnpackPreservesMembers(t *testing.T) {
+	img := sample(t)
+	meta, files, ok := img.Skill("hello")
+	if !ok || meta.Name != "hello" || len(files) != 1 || files[0].Name != "SKILL.md" {
+		t.Fatal(meta, files, ok)
+	}
+	if _, _, ok := img.Skill("missing"); ok {
+		t.Fatal("missing skill found")
+	}
+	root := filepath.Join(t.TempDir(), "tree")
+	if err := img.Unpack(root); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range img.Members {
+		path := filepath.Join(root, m.Name)
+		if got, err := os.ReadFile(path); err != nil || string(got) != string(m.Body) {
+			t.Fatalf("%s: %q, %v", m.Name, got, err)
+		}
+		if fi, err := os.Stat(path); err != nil || int64(fi.Mode().Perm()) != m.Mode {
+			t.Fatal(m.Name, fi, err)
+		}
+	}
+	img.Members[0].Body = []byte("replacement")
+	if err := img.Unpack(root); !os.IsExist(err) {
+		t.Fatal("overwriting existing member:", err)
+	}
+	img.Members = []Member{{Name: "../escape"}}
+	if err := img.Unpack(root); err == nil {
+		t.Fatal("accepted nonlocal path")
+	}
+}
+
+func TestRendererFollowsTemplateOrder(t *testing.T) {
+	img := Image{
+		Template: Template{Entries: []TemplateEntry{{ArchivePath: "b"}, {ArchivePath: "a"}}},
+		Members:  []Member{{Name: "a", Body: []byte("second\n")}, {Name: "b", Body: []byte("first")}},
+	}
+	r, err := img.Renderer()
+	if err != nil || r.Render() != "first\n\nsecond\n\n" {
+		t.Fatal(r.Render(), err)
+	}
+	img.Members = img.Members[:1]
+	if _, err := img.Renderer(); err == nil {
+		t.Fatal("missing prompt layer accepted")
+	}
+}

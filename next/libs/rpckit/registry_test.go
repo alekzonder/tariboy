@@ -94,3 +94,23 @@ func TestLongCallPreservesFailureAfterCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestNotifyChecksAccessAndMasksHandlerErrors(t *testing.T) {
+	var r Registry
+	var calls int
+	check(t, Register(&r, "event", func(_ context.Context, p input) (bool, error) {
+		calls++
+		if p.Value < 0 {
+			return false, errors.New("private detail")
+		}
+		return true, nil
+	}))
+	check(t, r.Notify(t.Context(), "event", input{1}))
+	denied := WithAuthorization(t.Context(), func() bool { return false })
+	if err := r.Notify(denied, "event", input{2}); err == nil || err.Error() != "access denied" || calls != 1 {
+		t.Fatal(err, calls)
+	}
+	if err := r.Notify(t.Context(), "event", input{-1}); err == nil || err.Error() != "internal error" || calls != 2 {
+		t.Fatal(err, calls)
+	}
+}

@@ -60,16 +60,18 @@ func wait(t *testing.T, m *Manager, id int64, status string) Operation {
 func TestLifecycle(t *testing.T) {
 	s, m := setup(t, Policy{Workers: 1, Capacity: 2})
 	ctx, cancel := context.WithCancel(t.Context())
-	entered := make(chan struct{})
+	entered := make(chan int64, 1)
 	run := func(ctx context.Context, r *Reporter) (json.RawMessage, error) {
-		close(entered)
+		entered <- r.ID()
 		<-ctx.Done()
 		return json.RawMessage("42"), nil
 	}
 	id, err := m.Start(ctx, spec(), run)
 	check(t, err)
 	cancel()
-	<-entered
+	if got := <-entered; got != id {
+		t.Fatal(got, id)
+	}
 	wait(t, m, id, "running")
 	never := func(context.Context, *Reporter) (json.RawMessage, error) {
 		t.Error("ran canceled work")

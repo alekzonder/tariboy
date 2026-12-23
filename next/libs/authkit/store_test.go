@@ -375,3 +375,14 @@ func TestRejectIncompleteAuth(t *testing.T) {
 		t.Fatal("accepted incomplete auth database")
 	}
 }
+
+func TestPrincipalJSONOmitsPrivateCredentials(t *testing.T) {
+	p := Principal{ID: "user_1", User: "alice", credential: "private-token", cert: &x509.Certificate{Raw: []byte("private-cert")}, session: true}
+	public := Principal{ID: p.ID, User: p.User}
+	if a, b := string(must(json.Marshal(p))), string(must(json.Marshal(public))); a != b || !strings.Contains(a, "alice") {
+		t.Fatal("private fields changed principal JSON or user missing")
+	}
+	if got := string(must(json.Marshal(Options{ServerNames: "localhost"}))); got != `{"server_names":"localhost"}` {
+		t.Fatal(got)
+	}
+}

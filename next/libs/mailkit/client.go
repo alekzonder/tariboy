@@ -1,6 +1,9 @@
 package mailkit
 
-import "context"
+import (
+	"context"
+	"errors"
+)
 
 // Caller is implemented by the host's authenticated RPC client.
 type Caller interface {
@@ -48,8 +51,13 @@ func (c Client) Current(ctx context.Context) ([]Letter, error) {
 		if len(page) == 0 {
 			return letters, nil
 		}
+		for i := range page {
+			if page[i].ID <= p.After {
+				return nil, errors.New("core.mail.current returned non-increasing letter IDs")
+			}
+			p.After = page[i].ID
+		}
 		letters = append(letters, page...)
-		p.After = page[len(page)-1].ID
 	}
 }
 

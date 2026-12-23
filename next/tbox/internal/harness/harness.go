@@ -139,7 +139,7 @@ func moduleName(image string) string {
 	return nonKebab.ReplaceAllString(image, "-")
 }
 
-// stagePrefix names the staging and retired directories of a module swap.
+// stagePrefix names the staging directories of a module swap.
 const stagePrefix = ".module-"
 
 // sweepStaging removes staging directories left in dir by crashed launches.
@@ -155,22 +155,30 @@ func sweepStaging(dir string) {
 // existing target is first renamed aside and removed after the swap, so
 // target never holds a partial tree. The caller holds the lock of the parent.
 func swapDir(stage, target string) error {
-	if _, err := os.Lstat(target); err == nil {
-		old, err := os.MkdirTemp(filepath.Dir(target), stagePrefix+"old-")
-		if err != nil {
-			return err
-		}
-		// os.Rename refuses an existing directory as the destination, so the
-		// old tree moves inside the retired directory.
-		if err := os.Rename(target, filepath.Join(old, "tree")); err != nil {
-			os.Remove(old)
-			return err
-		}
-		defer os.RemoveAll(old)
-	} else if !errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Lstat(target); errors.Is(err, fs.ErrNotExist) {
+		return os.Rename(stage, target)
+	} else if err != nil {
 		return err
 	}
-	return os.Rename(stage, target)
+	// Keep failed rollbacks outside the pattern removed by sweepStaging.
+	old, err := os.MkdirTemp(filepath.Dir(target), ".backup-")
+	if err != nil {
+		return err
+	}
+	backup := filepath.Join(old, "tree")
+	if err := os.Rename(target, backup); err != nil {
+		_ = os.Remove(old)
+		return err
+	}
+	if err := os.Rename(stage, target); err != nil {
+		if restoreErr := os.Rename(backup, target); restoreErr != nil {
+			return fmt.Errorf("%w (previous module kept at %s after restore failed with %w)", err, backup, restoreErr)
+		}
+		_ = os.Remove(old)
+		return err
+	}
+	_ = os.RemoveAll(old)
+	return nil
 }
 
 var semver = regexp.MustCompile(`(\d+)\.(\d+)\.(\d+)`)

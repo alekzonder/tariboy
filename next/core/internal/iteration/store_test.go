@@ -82,4 +82,16 @@ func TestHistoryPages(t *testing.T) {
 	if remaining != 0 {
 		t.Fatal(remaining)
 	}
+	if got, err := s.Latest(ctx, "bob"); err != nil || got.ID != strconv.Itoa(count-1) {
+		t.Fatalf("latest bob iteration = %q, %v", got.ID, err)
+	}
+	if err := db.Update(ctx, func(tx *sql.Tx) error { return RemoveAgent(ctx, tx, "bob") }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Latest(ctx, "bob"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("removed agent still has history: %v", err)
+	}
+	if got, err := s.Latest(ctx, "alice"); err != nil || got.ID != "foreign" {
+		t.Fatal("lost unrelated history", got, err)
+	}
 }

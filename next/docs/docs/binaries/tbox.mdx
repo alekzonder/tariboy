@@ -397,6 +397,10 @@ entry of the same name in your environment is replaced.
 An image with no skills gets no extension or skill path, and an image with an empty
 prompt gets no prompt flag.
 
+If replacing a Claude Code or Codex extension fails, `tbox` restores the
+previous copy. If the restore also fails, the error gives the path to the
+backup in a `.backup-*` directory. Recover that copy before running `tbox clean`.
+
 ### Claude Code
 
 `tbox` writes `module/.claude-plugin/plugin.json` and a copy of the skills into

@@ -242,3 +242,43 @@ func TestRunTmuxSupervisorRetriesInterruptedReap(t *testing.T) {
 		t.Fatalf("signals = %v, want a single SIGKILL before the reap", got)
 	}
 }
+
+func TestLockedSupervisorRequiresLiveShim(t *testing.T) {
+	dir := t.TempDir()
+	status := filepath.Join(dir, "logs", "status")
+	if err := os.Mkdir(filepath.Dir(status), 0700); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{TmuxSupervisorMode, "managed", status, "--locked", "--", "/bin/true"}
+	if err := Main(args); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing lease: %v", err)
+	}
+	lock, err := os.Create(filepath.Join(dir, "shim.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	if err := Main(args); !errors.Is(err, syscall.EWOULDBLOCK) {
+		t.Fatalf("exclusive lease: %v", err)
+	}
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_UN); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(tmuxSupervisorSockEnv, filepath.Join(dir, "absent"))
+	if err := Main(args); err == nil {
+		t.Fatal("started without a live shim")
+	}
+	if _, err := os.Stat(status); !os.IsNotExist(err) {
+		t.Fatalf("unexpected status before live shim: %v", err)
+	}
+	t.Setenv(tmuxSupervisorSockEnv, serveShortSocket(t, &fakeHandler{}))
+	if err := Main(args); err != nil {
+		t.Fatal(err)
+	}
+	if code, err := readTmuxExitStatus(status); err != nil || code != 0 {
+		t.Fatalf("status = %d, %v", code, err)
+	}
+}

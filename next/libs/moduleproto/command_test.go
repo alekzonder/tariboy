@@ -59,3 +59,12 @@ func TestCommandContract(t *testing.T) {
 		t.Fatal(string(result), err)
 	}
 }
+
+func TestReportRequiresPeerOnlyForOperations(t *testing.T) {
+	if err := Report(t.Context(), "scan", 1, 2); err != nil {
+		t.Fatal(err)
+	}
+	if err := Report(context.WithValue(t.Context(), operationKey{}, int64(42)), "scan", 1, 2); err == nil {
+		t.Fatal("lost progress without a peer")
+	}
+}

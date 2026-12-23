@@ -248,3 +248,61 @@ func TestMailPolicy(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenLogRejectsUnsafeTargets(t *testing.T) {
+	c := Config{BaseDir: t.TempDir()}
+	f, err := OpenLog(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(c.Log(), 0644); err != nil {
+		t.Fatal(err)
+	}
+	reject := func() {
+		t.Helper()
+		if f, err := OpenLog(c); err == nil {
+			f.Close()
+			t.Fatal("accepted unsafe log target")
+		}
+	}
+	reject()
+	if err := os.Chmod(c.Log(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	other := c.BaseDir + "/other"
+	if err := os.Link(c.Log(), other); err != nil {
+		t.Fatal(err)
+	}
+	reject()
+	if err := os.Remove(c.Log()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(other, c.Log()); err != nil {
+		t.Fatal(err)
+	}
+	reject()
+	if err := os.Remove(c.Log()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Dir(c.Log()), 0755); err != nil {
+		t.Fatal(err)
+	}
+	reject()
+	if _, err := os.Lstat(c.Log()); !os.IsNotExist(err) {
+		t.Fatal("created log in public directory", err)
+	}
+}
+
+func TestSplitDaemonFlags(t *testing.T) {
+	args := []string{"--base-dir", "/tmp/private", "--proxy=false", "agent", "list", "--json"}
+	flags, command, err := Split(args)
+	if err != nil || strings.Join(flags, " ") != "--base-dir /tmp/private --proxy=false" || strings.Join(command, " ") != "agent list --json" {
+		t.Fatal(flags, command, err)
+	}
+	if _, _, err := Split([]string{"--runtime-dir"}); err == nil {
+		t.Fatal("accepted missing flag value")
+	}
+}

@@ -584,3 +584,13 @@ func TestSkillNameValidatesFrontmatter(t *testing.T) {
 		t.Fatalf("%q %v", name, err)
 	}
 }
+
+func TestDescribeResolvedSource(t *testing.T) {
+	e := lock.Entry{Kind: "git", URL: "https://h/repo", Path: "x", Ref: "main", Commit: "abc"}
+	if got := Describe(e); got != "git:https://h/repo#x@abc" {
+		t.Fatal(got)
+	}
+	if got := Describe(lock.Entry{Kind: "url", URL: "https://h/demo.zip"}); got != "url:https://h/demo.zip" {
+		t.Fatal(got)
+	}
+}

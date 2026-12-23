@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -124,5 +125,122 @@ func TestTUIAgentReconnect(t *testing.T) {
 	m.receiveLists(listUpdate{epoch: m.listEpoch, data: []sessionRow{row}})
 	if m.journal == "live" {
 		t.Fatal("old run still visible")
+	}
+}
+
+func TestTUIIterationOutput(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	var reg rpckit.Registry
+	reg.SetFallback(func(ctx context.Context, method string, params json.RawMessage) (any, error) {
+		switch method {
+		case "daemon.watch":
+			var in struct {
+				ID, Method string
+				Params     core.ThreadID
+			}
+			if err := json.Unmarshal(params, &in); err != nil || in.ID != "output" || in.Method != "core.iteration.output" || in.Params.ID != "iter_1" {
+				t.Errorf("unexpected subscription: %s", params)
+				return false, nil
+			}
+			for _, status := range []string{"running", "completed"} {
+				out := core.IterationOutput{ID: in.Params.ID, Status: status, Gap: true, Text: "pane\n\n"}
+				if err := rpckit.PeerFromContext(ctx).Notify(ctx, "daemon.changed", map[string]any{"id": in.ID, "result": out}); err != nil {
+					return false, err
+				}
+			}
+			return true, nil
+		case "core.iteration.history":
+			return core.IterationHistory{}, nil
+		case "core.iteration.logs":
+			return "saved output", nil
+		case "core.thread.get":
+			return map[string]string{"id": "thread_1", "status": "new"}, nil
+		}
+		t.Error("unexpected call", method)
+		return nil, context.Canceled
+	})
+	srv := httptest.NewServer(&reg)
+	defer srv.Close()
+	p, err := rpckit.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/rpc", srv.Client(), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	var updates []agentView
+	it := core.Iteration{ID: "iter_1", ExecutionMode: "tmux", Status: "running"}
+	err = watchOutput(ctx, p, it, func(v any) { updates = append(updates, v.(agentView)) })
+	if err != nil || len(updates) != 1 || !strings.HasSuffix(updates[0].text, "Earlier output omitted\npane") {
+		t.Fatal(updates, err)
+	}
+	it.Status, it.ExecutionMode = "completed", "session"
+	if a := readAgent(ctx, p, it); !strings.Contains(a.text, "showing journal") || !strings.HasSuffix(a.text, "saved output") {
+		t.Fatal(a.text)
+	}
+	var snap threadSnapshot
+	v := threadView{id: core.ThreadID{ID: "thread_1"}, notify: func(data any) { snap = data.(threadSnapshot) }}
+	if err := v.snapshot(ctx, p, core.ThreadBatch{Seq: 42}); err != nil || snap.batch.Seq != 42 || snap.thread.ID != "thread_1" || snap.info != "" {
+		t.Fatal(snap, err)
+	}
+}
+
+func TestTUIMailPaginationAndModuleDiscovery(t *testing.T) {
+	var reg rpckit.Registry
+	reg.SetFallback(func(ctx context.Context, method string, params json.RawMessage) (any, error) {
+		switch method {
+		case "core.mail.list":
+			var q struct {
+				Sent  bool
+				After int64
+			}
+			if err := json.Unmarshal(params, &q); err != nil || !q.Sent {
+				t.Errorf("lost sent filter: %s", params)
+			}
+			switch q.After {
+			case 0:
+				return json.RawMessage(`[{"id":7,"subject":"first"}]`), nil
+			case 7:
+				return json.RawMessage(`[{"id":8,"subject":"last"}]`), nil
+			case 8:
+				return json.RawMessage("[]"), nil
+			}
+		case "daemon.discover":
+			return json.RawMessage(`{"methods":[{"name":"sample.messages.ping"}],"commands":[{"path":["sample","ping"],"method":"sample.messages.ping"}]}`), nil
+		}
+		t.Error("unexpected request", method, string(params))
+		return nil, context.Canceled
+	})
+	srv := httptest.NewServer(&reg)
+	defer srv.Close()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("TARIBOY_CONFIG", "")
+	t.Setenv("TARIBOY_BASE_DIR", t.TempDir())
+	dir, err := os.MkdirTemp("/tmp", "pages-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	t.Setenv("TARIBOY_RUNTIME_DIR", dir)
+	t.Setenv("TARIBOY_RPC_URL", srv.URL+"/rpc")
+	m := navModel(t)
+	m.config = config.Config{Mode: "local", Listen: srv.Listener.Addr().String()}
+	m.opts = options{config: []string{"--access-mode=local", "--listen=" + m.config.Listen}}
+	params := map[string]string{"sent": "true"}
+	m.records("Sent", "mail list", params)().(apply)()
+	first := m.top()
+	if len(first.items) != 2 || !strings.Contains(first.items[0].label, "first") || first.items[1].label != "Next page" {
+		t.Fatal(m.View().Content)
+	}
+	first.items[1].run()().(apply)()
+	if items := m.top().items; len(items) != 1 || !strings.Contains(items[0].label, "last") || params["after"] != "" {
+		t.Fatal(items, params)
+	}
+	m.back()
+	if m.top() != first {
+		t.Fatal("lost the original page")
+	}
+	m.discover("sample")().(apply)()
+	if len(m.top().items) != 1 || m.commands["sample ping"].Method != "sample.messages.ping" {
+		t.Fatal(m.View().Content)
 	}
 }

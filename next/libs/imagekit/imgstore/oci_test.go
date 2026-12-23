@@ -16,6 +16,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/alekzonder/tariboy/next/libs/imagekit/archive"
+	"github.com/alekzonder/tariboy/next/libs/imagekit/skill"
 	"github.com/google/go-containerregistry/pkg/registry"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 )
@@ -205,5 +207,143 @@ func TestRegistryRefusesDowngrade(t *testing.T) {
 	_, err := (Store{Dir: t.TempDir()}).Pull(context.Background(), "registry.example.com/demo:dev")
 	if err == nil || contacted.Load() {
 		t.Fatal("followed insecure registry redirect", err)
+	}
+}
+
+func TestCachedRequiresSnapshotAndLayers(t *testing.T) {
+	s := Store{Dir: t.TempDir()}
+	d, _, err := s.PublishOCI(t.Context(), image(t, "one"), []string{"latest"}, "./source", "fp", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.Cached(t.Context(), d) || s.Cached(t.Context(), "missing") {
+		t.Fatal("bad cache hit")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if s.Cached(ctx, d) {
+		t.Fatal("ignored cancellation")
+	}
+	m, _, err := s.metadata(d)
+	if err != nil || len(m.Layers) == 0 {
+		t.Fatal(m, err)
+	}
+	if err := os.Remove(s.blob(m.Layers[0].Digest.Hex)); err != nil {
+		t.Fatal(err)
+	}
+	if s.Cached(t.Context(), d) {
+		t.Fatal("snapshot without a layer was reused")
+	}
+}
+
+func TestInheritedImageReusesParentAndRepairsSnapshot(t *testing.T) {
+	s := Store{Dir: t.TempDir()}
+	ctx := t.Context()
+	parent, _, err := s.PublishOCI(ctx, image(t, "first"), []string{"base"}, "", "", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := image(t, "second")
+	d, _, err := s.PublishOCI(ctx, child, []string{"latest"}, "", "", parent, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, _, err := s.metadata(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, _, err := s.metadata(d)
+	if err != nil || len(m.Layers) != len(base.Layers)+1 || m.Layers[0].Digest != base.Layers[0].Digest {
+		t.Fatal(m, err)
+	}
+	if err := os.Chmod(filepath.Join(s.SnapshotDir(d), "manifest.json"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if s.Cached(ctx, d) {
+		t.Fatal("reused writable snapshot")
+	}
+	again, _, err := s.PublishOCI(ctx, child, []string{"latest"}, "", "", parent, true)
+	if err != nil || again != d || !s.Cached(ctx, d) {
+		t.Fatal(again, d, err)
+	}
+	for digest, want := range map[string]string{parent: "first", d: "second"} {
+		got, err := s.OpenReference("sha256:" + digest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := got.Renderer()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := r.Render(); got != want+"\n\n" {
+			t.Fatal(got)
+		}
+	}
+}
+
+func TestImportRejectsDamagedLayoutWithoutMovingTag(t *testing.T) {
+	s := Store{Dir: t.TempDir()}
+	img := image(t, "first")
+	if _, err := s.Publish("demo", img, []string{"latest"}); err != nil {
+		t.Fatal(err)
+	}
+	newStore := Store{Dir: t.TempDir()}
+	if _, err := newStore.Publish("demo", image(t, "new"), []string{"latest"}); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := newStore.Export(Ref{"demo", "latest"}, &buf); err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range [][2]string{
+		{"oci-layout", "unexpected"},
+		{"1.0.0", "9.0.0"},
+		{"demo:latest", "bad!:latest"},
+		{`"architecture":"amd64"`, `"architecture":"other"`},
+	} {
+		data := bytes.Replace(buf.Bytes(), []byte(change[0]), []byte(change[1]), 1)
+		if bytes.Equal(data, buf.Bytes()) {
+			t.Fatalf("missing fixture field %q", change[0])
+		}
+		if _, err := s.Import(bytes.NewReader(data), true); err == nil {
+			t.Fatalf("accepted damaged layout after replacing %q", change[0])
+		}
+	}
+	if got, err := s.OpenReference("demo"); err != nil || got.Manifest.Digest != img.Manifest.Digest {
+		t.Fatal(got.Manifest, err)
+	}
+}
+
+func TestDeltaReplacesChangedTreesAndReusesUnchangedOnes(t *testing.T) {
+	makeImage := func(digest string) archive.Image {
+		return archive.Image{
+			Manifest: archive.Manifest{
+				Skills: []skill.Metadata{{ArchiveRoot: "skills/demo", TreeSHA256: digest}},
+				MCP:    []archive.MCPServer{{ArchiveRoot: "mcp/echo", TreeSHA256: digest}},
+			},
+			Members: []archive.Member{{Name: "skills/demo/SKILL.md"}, {Name: "mcp/echo/run"}, {Name: "manifest.json"}},
+		}
+	}
+	base := makeImage("old")
+	if same := delta(base, base); len(same[0])+len(same[1])+len(same[2]) != 0 {
+		t.Fatal(same)
+	}
+	got := delta(base, makeImage("new"))
+	for i, root := range []string{"skills/demo", "mcp/echo"} {
+		if len(got[i]) != 2 || got[i][0].Name != root+"/.wh..wh..opq" || got[i][1].Name != base.Members[i].Name {
+			t.Fatal(got[i])
+		}
+	}
+}
+
+func TestRegistryRequiresQualifiedReferenceAndExplicitPushTag(t *testing.T) {
+	s := Store{Dir: t.TempDir()}
+	for _, ref := range []string{"demo", "registry.example.test/../demo:tag", "registry.example.test/team/demo:tag@sha256:" + strings.Repeat("1", 64)} {
+		if _, err := remoteRef(ref); err == nil {
+			t.Errorf("accepted %q", ref)
+		}
+	}
+	if _, err := s.Push(t.Context(), "missing", "registry.example.test/team/demo"); err == nil || !strings.Contains(err.Error(), "with tag") {
+		t.Fatal(err)
 	}
 }

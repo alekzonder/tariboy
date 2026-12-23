@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/next/internal/config"
+	"github.com/alekzonder/tariboy/next/internal/install"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
@@ -246,4 +247,34 @@ func TestUpdateChecksBeforeShutdown(t *testing.T) {
 	if err := d.Stop(t.Context()); err == nil || !strings.Contains(err.Error(), "tariboy-mail") {
 		t.Errorf("missing helper: %v", err)
 	}
+}
+
+func TestUpdatePreflight(t *testing.T) {
+	fixture(t)
+	c, err := config.Load(nil)
+	check(t, err)
+	var out bytes.Buffer
+	c.ShimBin = "missing-shim"
+	if err := Update(t.Context(), c, nil, install.Request{Cleanup: true}, true, &out); err == nil || !strings.Contains(err.Error(), "missing-shim") || out.Len() != 0 {
+		t.Fatal("cleanup ignored missing helper", err)
+	}
+	unlock, err := install.Lock()
+	check(t, err)
+	unlock()
+	d := managedDaemon{settings: c}
+	if err := d.Start(t.Context(), "/missing"); err == nil || !strings.Contains(err.Error(), "launch settings changed") {
+		t.Fatal("restart ignored changed launch settings", err)
+	}
+}
+
+func TestProxyCredentials(t *testing.T) {
+	c := fixture(t)
+	c.Proxy.Enabled = true
+	fails(t, c, "config validate", "provider key")
+	key := filepath.Join(os.Getenv("HOME"), "key")
+	check(t, os.WriteFile(key, []byte("fixture"), 0600))
+	c.Proxy.OpenAIKeyFile = key
+	call(t, c, "config validate")
+	c.Proxy.AnthropicKeyFile = key + ".missing"
+	fails(t, c, "config validate", "proxy key")
 }

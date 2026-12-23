@@ -387,3 +387,47 @@ func TestPublishRejectsRedirectedStore(t *testing.T) {
 		t.Fatal("published through a symlink")
 	}
 }
+
+func TestBuildRecordIsSpecificToRepositoryAndDigest(t *testing.T) {
+	ref, err := ParseExistingRef("localhost:5000/team/demo:dev")
+	if err != nil || ref.Name != "localhost:5000/team/demo" || ref.Tag != "dev" {
+		t.Fatal(ref, err)
+	}
+	s := Store{Dir: t.TempDir()}
+	if err := s.SetFingerprint(ref.Name, "fp", "d1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetSourceDir(ref.Name, "/src", "d1"); err != nil {
+		t.Fatal(err)
+	}
+	if s.BuildSource(ref.Name, "d1") != "/src" || s.BuildSource(ref.Name, "d2") != "" {
+		t.Fatal("stale source lookup")
+	}
+	if dir := filepath.Dir(s.StatCachePath(ref.Name)); filepath.Dir(dir) != filepath.Join(s.Dir, "names") {
+		t.Fatal(dir)
+	}
+}
+
+func TestPublishRollsBackTagsAndRefOnRecordFailure(t *testing.T) {
+	s := Store{Dir: t.TempDir()}
+	one, two := image(t, "one"), image(t, "two")
+	if _, err := s.Publish("demo", one, []string{"latest"}); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate failure of the last atomic rename, after both tags have moved.
+	if err := os.Mkdir(filepath.Join(s.nameDir("demo"), sourceFile), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.PublishOCI(t.Context(), two, []string{"latest", "dev"}, "./src", "fp", "", false); err == nil {
+		t.Fatal("overwrote a directory")
+	}
+	got, err := s.OpenReference("demo")
+	if err != nil || got.Manifest.Digest != one.Manifest.Digest {
+		t.Fatal(got.Manifest, err)
+	}
+	for _, ref := range []string{"demo:dev", "demo@sha256:" + two.Manifest.Digest} {
+		if _, err := s.OpenReference(ref); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("left %s: %v", ref, err)
+		}
+	}
+}

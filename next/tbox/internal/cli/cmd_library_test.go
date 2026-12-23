@@ -364,3 +364,12 @@ func TestBodiesOnTerminalShowControlCharacters(t *testing.T) {
 		t.Fatalf("skill to a pipe: %q", got)
 	}
 }
+
+func TestSkillsWarnsAndSkipsBrokenEntry(t *testing.T) {
+	home, a, _ := twoStores(t)
+	writeFile(t, filepath.Join(a, "skills/x/SKILL.md"), "missing front matter")
+	code, out, errs := runIn(t, home, "/", "skills")
+	if code != 0 || out != "beta/x\tSkill x of beta\n" || !strings.Contains(errs, "warning: alpha/x:") {
+		t.Fatalf("%d %q %q", code, out, errs)
+	}
+}

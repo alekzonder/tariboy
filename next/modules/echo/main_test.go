@@ -3,7 +3,10 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
+	"os/exec"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/alekzonder/tariboy/next/libs/moduleproto"
@@ -66,5 +69,30 @@ func TestCount(t *testing.T) {
 	cancel()
 	if _, err = count(ctx, countParams{Steps: 3, DelayMS: 1000}); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
+	}
+}
+
+func TestMainRejectsMissingCredentials(t *testing.T) {
+	if os.Getenv("ECHO_TEST_MAIN") == "1" {
+		main()
+		return
+	}
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestMainRejectsMissingCredentials$")
+	cmd.Env = append(os.Environ(), "ECHO_TEST_MAIN=1", moduleproto.SocketEnv+"=", moduleproto.TokenEnv+"=")
+	out, err := cmd.CombinedOutput()
+	if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 1 || !strings.Contains(string(out), "invalid module configuration") {
+		t.Fatalf("echo: %q, %v", out, err)
+	}
+}
+
+func TestCountLimits(t *testing.T) {
+	for _, p := range []countParams{{}, {Steps: 10001}, {Steps: 1, DelayMS: -1}, {Steps: 1, DelayMS: 60001}} {
+		if _, err := count(t.Context(), p); err == nil {
+			t.Fatalf("accepted %+v", p)
+		}
+	}
+	got, err := count(t.Context(), countParams{Steps: 10000})
+	if err != nil || got.Count != 10000 {
+		t.Fatal(got, err)
 	}
 }

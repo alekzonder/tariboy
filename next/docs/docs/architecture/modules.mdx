@@ -33,7 +33,9 @@ The installation digest includes program names and contents.
 
 Stopping a provider revokes its token and removes active bindings.
 Inspect enabled and running separately. Failed launches can retry twice.
-Logs retain the last 64 KiB for the current supervisor. Disabling preserves
+Logs retain the last 64 KiB for the current supervisor. The host masks the
+launch token before trimming the log, including tokens split across writes.
+Keep logs private because other sensitive text can still appear. Disabling preserves
 data. Reinstalling under the same name resumes retained state and identity.
 Explicit purge forgets the cursor and disconnects the old mailbox.
 Correspondents keep their history.

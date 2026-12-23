@@ -89,3 +89,26 @@ func TestRuntimeBuildKeepsCapabilities(t *testing.T) {
 		t.Fatalf("prompt order %q", got)
 	}
 }
+
+func TestInvalidReferencesLeaveTagsIntact(t *testing.T) {
+	t.Parallel()
+	s := Store{Dir: filepath.Join(t.TempDir(), "images")}
+	src := t.TempDir()
+	if err := os.WriteFile(filepath.Join(src, "Tariboyfile.yaml"), []byte("schema_version: 4\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	built, err := s.Build(src, "demo", []string{"stable", "latest"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Push(t.Context(), "demo:stable", "local:tag"); err == nil {
+		t.Fatal("accepted push without a registry")
+	}
+	if _, err := s.Pull(t.Context(), "demo:latest"); err == nil {
+		t.Fatal("accepted pull without a registry")
+	}
+	list, err := s.List()
+	if err != nil || len(list) != 1 || list[0].Digest != built.Digest || !slices.Equal(list[0].Tags, []string{"latest", "stable"}) {
+		t.Fatalf("unexpected tags after failed transfers: %+v, %v", list, err)
+	}
+}

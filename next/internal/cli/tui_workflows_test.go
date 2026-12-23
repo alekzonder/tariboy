@@ -31,7 +31,8 @@ func TestTUIContextActions(t *testing.T) {
 	m.iteration.Status = "running"
 	m.iteration.ExecutionMode = "tmux"
 	m.actions()
-	typeKeys(m, "/iteration attach")
+	typeKeys(m, "/iteration attach界")
+	pressKey(m, tea.KeyBackspace)
 	if len(m.top().items) != 1 {
 		t.Fatal("attach missing")
 	}

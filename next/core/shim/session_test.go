@@ -161,3 +161,43 @@ func TestSessionFrameAndOwner(t *testing.T) {
 		t.Fatalf("over frame limit: %v", err)
 	}
 }
+
+func fixtureSession(t *testing.T, harness string) SessionConfig {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "session-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	bin, err := filepath.Abs("../internal/testdata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return SessionConfig{
+		SessionTarget: SessionTarget{Owner: "a", Run: "b", Socket: filepath.Join(dir, "s")},
+		Dir:           dir,
+		Config: harnesskit.Config{
+			CWD: dir, Harness: harness, Mode: "session",
+			Env: []string{"PATH=" + bin + ":/bin:/usr/bin", "HOME=" + dir, "TARIBOY_BASE_DIR=" + dir, "TARIBOY_RUNTIME_DIR=" + dir},
+		},
+	}
+}
+
+func TestIdleSessionRecordsUnload(t *testing.T) {
+	t.Parallel()
+	c := fixtureSession(t, "codex")
+	c.Idle = 10 * time.Millisecond
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := runSession(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(c.Dir, "session.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reply SessionReply
+	if err := json.Unmarshal(data, &reply); err != nil || reply.State != "unloaded" || reply.SessionID != "id1" || reply.Err() != nil {
+		t.Fatalf("idle result = %s, %v", data, err)
+	}
+}
