@@ -13,7 +13,7 @@ func TestTUIChatMarkdown(t *testing.T) {
 	const input = "## Answer\n- **bold** and *italic* with `a*b`\n```go\n  **literal**\n```\n2 * 3 * 4\n\x1b]52;bad"
 	for _, kind := range []string{"delta", "message"} {
 		got := eventLine(harnesskit.Event{Kind: kind, Text: input}, false, 80)
-		if !strings.Contains(ansi.Strip(got), "Answer\n• bold and italic with a*b\n    **literal**\n2 * 3 * 4") || strings.Contains(got, "\x1b]52") {
+		if !strings.Contains(ansi.Strip(got), "Answer\n• bold and italic with a*b\n    **literal**\n\n2 * 3 * 4") || strings.Contains(got, "\x1b]52") {
 			t.Fatal(got)
 		}
 	}

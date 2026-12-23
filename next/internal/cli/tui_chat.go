@@ -11,48 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-var (
-	heading      = regexp.MustCompile("^#{1,6} +")
-	inlineMarkup = regexp.MustCompile("`[^`]+`|" + `\*\*[^*]+\*\*|\*[^*\s]([^*]*[^*\s])?\*`)
-	shellWrapper = regexp.MustCompile(`^(?:/[^ ]*/)?(?:ba|z|da)?sh -l?c (?:'([^']+)'|("(?:[^"\\]|\\.)*"))$`)
-)
-
-func chatMarkdown(text string) string {
-	var lines []string
-	code := false
-	for line := range strings.SplitSeq(text, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "```") && (!code || trimmed == "```") {
-			code = !code
-			continue
-		}
-		if code {
-			lines = append(lines, mint.Render("  "+line))
-			continue
-		}
-		if strings.HasPrefix(trimmed, "- ") || strings.HasPrefix(trimmed, "* ") || strings.HasPrefix(trimmed, "+ ") {
-			line = strings.Replace(line, trimmed[:2], "• ", 1)
-		}
-		title := heading.MatchString(line)
-		if title {
-			line = heading.ReplaceAllString(line, "")
-		}
-		line = inlineMarkup.ReplaceAllStringFunc(line, func(s string) string {
-			if s[0] == '`' {
-				return mint.Render(s[1 : len(s)-1])
-			}
-			if strings.HasPrefix(s, "**") {
-				return violet.Bold(true).Render(s[2 : len(s)-2])
-			}
-			return violet.Italic(true).Render(s[1 : len(s)-1])
-		})
-		if title {
-			line = violet.Bold(true).Render(line)
-		}
-		lines = append(lines, line)
-	}
-	return strings.Join(lines, "\n")
-}
+var shellWrapper = regexp.MustCompile(`^(?:/[^ ]*/)?(?:ba|z|da)?sh -l?c (?:'([^']+)'|("(?:[^"\\]|\\.)*"))$`)
 
 func toolFailed(e harnesskit.Event) bool {
 	return e.Status == "failed" || (e.ExitCode != nil && *e.ExitCode != 0)
