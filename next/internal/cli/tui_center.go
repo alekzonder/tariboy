@@ -221,8 +221,14 @@ func (m *workspace) centerRows(rows []sessionRow, width int, compact bool) ([]st
 	at := 0
 	peers := similarTitles(rows, width)
 	names := projectNames(rows)
+	spaced := m.height >= 21 && (!compact || 2*len(rows)+10 <= m.height)
 	for i, s := range rows {
-		if i == 0 || m.group(rows[i-1]) != m.group(s) {
+		first := i == 0 || m.group(rows[i-1]) != m.group(s)
+		if spaced || first && m.height >= 18 {
+			lines = append(lines, "")
+			hits = append(hits, -1)
+		}
+		if first {
 			g := m.group(s)
 			count := 1
 			for i+count < len(rows) && m.group(rows[i+count]) == g {
@@ -250,6 +256,13 @@ func (m *workspace) centerRows(rows []sessionRow, width int, compact bool) ([]st
 	return lines, hits, at
 }
 
+func (m *workspace) filterRow() int {
+	if m.height >= 21 {
+		return 3
+	}
+	return 2
+}
+
 func (m *workspace) sidebar(w int) string {
 	width := w - 3
 	mode := "by Type"
@@ -261,7 +274,9 @@ func (m *workspace) sidebar(w int) string {
 	}
 	title := short("Command Center", width-len(mode)-1)
 	header := lipgloss.NewStyle().Bold(true).Render(title) + strings.Repeat(" ", max(1, width-len(mode)-ansi.StringWidth(title))) + muted.Render(mode)
-	lines := []string{header, ansi.Truncate(m.filterLine(width), width, "…"), muted.Render(strings.Repeat("─", width))}
+	lines := make([]string, m.filterRow()-1)
+	lines[0] = header
+	lines = append(lines, ansi.Truncate(m.filterLine(width), width, "…"), muted.Render(strings.Repeat("─", width)))
 	m.sideHits = map[int]int{}
 	rows := m.filtered()
 	if m.search || m.filter != "" {
@@ -333,13 +348,25 @@ func (m *workspace) sessionLabel(s sessionRow, i, width int, peer, dir string, c
 		detail = short(detail, min(width/2, max(len(state), width/3)))
 		titleWidth -= ansi.StringWidth(detail) + 1
 	}
-	title := marker + style.Render(icon) + " " + m.sessionTitle(s, titleWidth, peer)
-	line := title + "\n    " + style.Render(short(detail, width-4))
+	detail = short(detail, width-4)
+	// An inner ANSI reset would clear the selection background under the name.
+	if !focused {
+		icon = style.Render(icon)
+		detail = style.Render(detail)
+	}
+	title := marker + icon + " " + m.sessionTitle(s, titleWidth, peer)
 	if compact {
-		line = title + strings.Repeat(" ", max(1, width-ansi.StringWidth(title)-ansi.StringWidth(detail))) + style.Render(detail)
+		title += strings.Repeat(" ", max(1, width-ansi.StringWidth(title)-ansi.StringWidth(detail))) + detail
 	}
 	if focused {
-		return highlight.Width(width).Render(line)
+		title = highlight.Width(width).Render(title)
 	}
-	return line
+	if compact {
+		return title
+	}
+	detail = "    " + detail
+	if focused {
+		detail = highlight.Bold(false).Width(width).Render(detail)
+	}
+	return title + "\n" + detail
 }
