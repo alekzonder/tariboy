@@ -160,6 +160,11 @@ avoid replaying uncertain input. Exec supports no terminal operations.
 
 ## Session iterations
 
+Core checks the session policy, harness identity and image digest before
+rebinding a session. The [harnesskit library](../libs/harnesskit/README.md)
+defines whether a directory change is allowed, when history can be read
+and which failure details are safe to store.
+
 Set AgentConfig.ExecutionMode to "session" and SessionPolicy to "fresh"
 (default) or "persistent". Use Iterations.StartWithPrompt for additional
 instructions on one run and Iterations.Send to steer a live generation.

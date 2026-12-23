@@ -267,11 +267,8 @@ func sessionResult(it *Iteration, dir string, res shim.IterationResult, readErr 
 		it.SessionID = res.SessionID
 	}
 	it.TurnID, it.Delivery = res.TurnID, res.Delivery
-	if it.Harness == "codex" && it.Status == "failed" && it.Reason == "failed" && res.ErrorCode == "model_not_found" {
-		it.ErrorCode = res.ErrorCode
-		if harnesskit.CodexErrorModel(res.ErrorMessage) != "" {
-			it.ErrorMessage = res.ErrorMessage
-		}
+	if it.Status == "failed" && it.Reason == "failed" {
+		it.ErrorCode, it.ErrorMessage = harnesskit.SafeSessionError(it.Harness, res.ErrorCode, res.ErrorMessage)
 	}
 	if res.TerminationReason == "session lost" {
 		it.Delivery = "lost"
