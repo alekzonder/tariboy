@@ -86,7 +86,7 @@ func (p *page) filterItems(text string) {
 	p.items = nil
 	query := strings.ToLower(strings.ReplaceAll(text, "_", "-"))
 	for _, it := range p.all {
-		if strings.Contains(strings.ToLower(strings.ReplaceAll(it.label, "_", "-")), query) || p.actions && strings.Contains(strings.ToLower(actionLabels[it.label]), query) {
+		if strings.Contains(strings.ToLower(strings.ReplaceAll(it.label, "_", "-")), query) || strings.Contains(p.aliases[it.label], query) || p.actions && strings.Contains(strings.ToLower(actionLabels[it.label]), query) {
 			p.items = append(p.items, it)
 		}
 	}

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 var (
@@ -169,4 +170,36 @@ func maskCredentials(command string, shell bool) string {
 	command = commandUser.ReplaceAllString(command, "${1}[redacted]")
 	command = commandURL.ReplaceAllString(command, "${1}[redacted]@")
 	return commandQuery.ReplaceAllString(command, "${1}[redacted]")
+}
+
+// Suppress the whole preview for possible credential dumps, including multiline values.
+var sensitiveOutput = regexp.MustCompile(`(?im)(-----BEGIN .*PRIVATE KEY|\bbearer\s+|\b(?:sk-|gh[pousr]_)[a-z0-9_-]{12,}|(?:auth|authorization|cookie|password|passwd|passphrase|secret|token|api[-_]?key|access[-_]?key|private[-_]?key|credentials?)["']?\s*[:=]|^\s*(?:export\s+)?[\w]+\s*=)`)
+
+func commandOutput(output string) string {
+	if output == "" {
+		return ""
+	}
+	output = strings.Map(func(r rune) rune {
+		if r != '\n' && !unicode.IsPrint(r) {
+			return ' '
+		}
+		return r
+	}, strings.TrimRight(output, "\r\n"))
+	if sensitiveOutput.MatchString(output) {
+		return "[redacted]"
+	}
+	output = maskCredentials(output, true)
+	// Bound both the displayed lines and bytes carried by private event buffers.
+	if strings.Count(output, "\n") >= 8 {
+		head, tail := output, output
+		for range 4 {
+			head = head[strings.IndexByte(head, '\n')+1:]
+			tail = tail[:strings.LastIndexByte(tail, '\n')]
+		}
+		output = output[:len(output)-len(head)] + "…" + output[len(tail):]
+	}
+	if len(output) > 2048 {
+		output = strings.ToValidUTF8(output[:1020], "") + "\n…\n" + strings.ToValidUTF8(output[len(output)-1020:], "")
+	}
+	return output
 }

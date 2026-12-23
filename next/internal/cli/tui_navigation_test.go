@@ -117,9 +117,10 @@ func TestTUIFormNavigation(t *testing.T) {
 		t.Fatal(p.form.values)
 	}
 	pressKey(m, tea.KeyEnd)
-	if cmd := pressKey(m, tea.KeyEnter); cmd != nil || m.notice == "" {
+	if cmd := pressKey(m, tea.KeyEnter); cmd != nil || p.cursor != 0 || !strings.Contains(m.View().Content, "Name is required") {
 		t.Fatal("missing validation")
 	}
+	pressKey(m, tea.KeyEnd)
 	pressKey(m, tea.KeyUp)
 	pressKey(m, tea.KeyEnter)
 	if !strings.Contains(m.View().Content, "Discard changes") {

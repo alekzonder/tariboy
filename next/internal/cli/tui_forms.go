@@ -23,6 +23,9 @@ import (
 type commandForm struct {
 	key             string
 	def             ck.Command
+	fields          []ck.Field
+	expanded        map[string]bool
+	problem         string
 	initial, values map[string]string
 	opened          map[string]string
 	imageLabels     map[string]string
@@ -67,12 +70,22 @@ func (m *workspace) form(key string, defaults map[string]string) tea.Cmd {
 	if key == "agent update" || key == "thread update" {
 		maps.Copy(f.initial, defaults)
 	}
-	if key == "thread create" {
+	if key == "thread create" && defaults["cwd"] == "" {
 		f.values["cwd"] = "."
 	}
 	p := &page{title: key, form: f}
+	f.fields = def.Fields
 	if f.grouped() {
-		f.configureSettings(p)
+		p.title = map[string]string{
+			"thread create": "New thread", "agent create": "New agent",
+			"thread update": "Thread settings", "agent update": "Agent settings",
+		}[key]
+		f.configureSettings()
+		if id := f.initial["id"]; id != "" {
+			p.title += " · " + m.threadTarget(id)
+		} else if name := f.initial["name"]; name != "" {
+			p.title += " · " + name
+		}
 		def = f.def
 	}
 	f.opened = maps.Clone(f.values)
@@ -88,7 +101,11 @@ func (m *workspace) form(key string, defaults map[string]string) tea.Cmd {
 	m.pages = append(m.pages, p)
 	f.input.SetWidth(m.bodyWidth())
 	if len(def.Fields) > 0 {
-		f.load(p)
+		if f.initial["name"] != "" || f.initial["id"] != "" {
+			f.focusField(p, "model")
+		} else {
+			f.load(p)
+		}
 		if f.destructive() && defaults[def.Fields[0].Key] != "" {
 			return m.formActionConfirm(p, true)
 		}
@@ -97,7 +114,7 @@ func (m *workspace) form(key string, defaults map[string]string) tea.Cmd {
 	return nil
 }
 
-func (f *commandForm) configureSettings(p *page) {
+func (f *commandForm) configureSettings() {
 	if f.key == "agent update" && f.initial["name"] != "" && f.initial["execution_mode"] == "" {
 		config := core.AgentConfig{Interactive: f.initial["interactive"] == "true"}
 		config.SetDefaults()
@@ -105,30 +122,74 @@ func (f *commandForm) configureSettings(p *page) {
 	}
 	// Keep the catalog intact for validation and submission of the fixed target.
 	fields := slices.DeleteFunc(slices.Clone(f.def.Fields), func(field ck.Field) bool {
-		if field.Required && f.initial[field.Key] != "" {
-			p.title += " · " + f.initial[field.Key]
-			return true
-		}
-		return field.Key == "interactive"
+		return field.Required && f.initial[field.Key] != "" || field.Key == "interactive"
 	})
 	groups := []string{"Basics", "Model", "Run", "Access", "Advanced"}
 	slices.SortStableFunc(fields, func(a, b ck.Field) int {
 		return slices.Index(groups, fieldGroup(a.Key)) - slices.Index(groups, fieldGroup(b.Key))
 	})
-	f.def.Fields = fields
+	f.fields = fields
+	f.expanded = map[string]bool{}
+	f.rebuildRows()
 }
 
-func (f *commandForm) value(p *page, i int) string {
-	if i == p.cursor && f.input.Value() != f.displayed {
+func (m *workspace) threadTarget(id string) string {
+	for _, row := range m.sessions {
+		if row.kind == "thread" && row.id == id && row.title != "" {
+			return short(row.title, max(10, m.bodyWidth()-30)) + " · " + id[:min(8, len(id))]
+		}
+	}
+	return id
+}
+
+// Group headings have no key and never enter the command catalog.
+func (f *commandForm) rebuildRows() {
+	f.def.Fields = nil
+	group := "Basics"
+	for _, field := range f.fields {
+		if next := fieldGroup(field.Key); group != next {
+			group = next
+			f.def.Fields = append(f.def.Fields, ck.Field{Name: group})
+		}
+		if group == "Basics" || f.expanded[group] {
+			f.def.Fields = append(f.def.Fields, field)
+		}
+	}
+}
+
+func (f *commandForm) focusField(p *page, key string) {
+	f.save(p)
+	if group := fieldGroup(key); f.grouped() && group != "Basics" && !f.expanded[group] {
+		f.expanded[group] = true
+		f.rebuildRows()
+	}
+	for i, field := range f.def.Fields {
+		if field.Key == key {
+			p.cursor = i
+			f.load(p)
+			return
+		}
+	}
+}
+
+func (f *commandForm) toggleGroup(p *page) {
+	group := f.def.Fields[p.cursor].Name
+	f.expanded[group] = !f.expanded[group]
+	f.rebuildRows()
+	f.load(p)
+}
+
+func (f *commandForm) value(p *page, key string) string {
+	if p.cursor < len(f.def.Fields) && f.def.Fields[p.cursor].Key == key && f.input.Value() != f.displayed {
 		return f.input.Value()
 	}
-	return f.values[f.def.Fields[i].Key]
+	return f.values[key]
 }
 
 func (f *commandForm) changes(p *page) int {
 	count := 0
-	for i, field := range f.def.Fields {
-		if f.value(p, i) != f.opened[field.Key] {
+	for _, field := range f.fields {
+		if f.value(p, field.Key) != f.opened[field.Key] {
 			count++
 		}
 	}
@@ -139,6 +200,7 @@ func (f *commandForm) changed(p *page) bool { return f.changes(p) > 0 }
 
 func (f *commandForm) load(p *page) {
 	f.editing = false
+	f.problem = ""
 	if p.cursor >= len(f.def.Fields) {
 		return
 	}
@@ -150,8 +212,20 @@ func (f *commandForm) load(p *page) {
 }
 
 func (f *commandForm) save(p *page) {
-	if value := f.input.Value(); p.cursor < len(f.def.Fields) && value != f.displayed {
-		f.values[f.def.Fields[p.cursor].Key] = value
+	if value := f.input.Value(); p.cursor < len(f.def.Fields) && f.def.Fields[p.cursor].Key != "" && value != f.displayed {
+		key := f.def.Fields[p.cursor].Key
+		if key == "image" && f.key == "agent update" {
+			// A replacement image grants everything unless the patch sends an explicit subset.
+			before := f.initial["capabilities"]
+			f.initial["capabilities"] = ""
+			if value == f.initial["image"] {
+				f.initial["capabilities"] = f.opened["capabilities"]
+			}
+			if f.values["capabilities"] == before {
+				f.values["capabilities"] = f.initial["capabilities"]
+			}
+		}
+		f.values[key] = value
 		f.displayed = value
 	}
 }
@@ -188,7 +262,14 @@ func (f *commandForm) label(i int) string {
 	case len(f.def.Fields) + 1:
 		return f.action()
 	}
-	return f.def.Fields[i].Name
+	return f.fieldLabel(f.def.Fields[i])
+}
+
+func (f *commandForm) fieldLabel(field ck.Field) string {
+	if f.grouped() {
+		return cmp.Or(settingLabels[field.Key], field.Name)
+	}
+	return field.Name
 }
 
 func (m *workspace) formAction(p *page) tea.Cmd {
@@ -217,11 +298,12 @@ func (m *workspace) formActionConfirm(p *page, direct bool) tea.Cmd {
 	case "agent remove":
 		warning = "Lose data, iterations, logs, usage and mail access."
 	case "thread remove":
+		target = m.threadTarget(target)
 		warning = "Remove thread. Project and harness files stay."
 	case "agent session reset":
 		warning = "Forget session and disable automatic runs."
 	}
-	return m.confirmForm(f.key+" · "+target, f.action(), warning, direct, func() tea.Cmd { return m.submit(p) })
+	return m.confirmForm(actionLabels[f.key]+" · "+target, f.action(), warning, direct, func() tea.Cmd { return m.submit(p) })
 }
 
 func (m *workspace) confirmForm(title, action, warning string, direct bool, run apply) tea.Cmd {
@@ -249,11 +331,19 @@ func (m *workspace) confirmForm(title, action, warning string, direct bool, run 
 
 func (m *workspace) formSearch(p *page) tea.Cmd {
 	f := p.form
-	items := make([]choice, len(f.def.Fields)+2)
-	for i := range items {
-		items[i] = choice{label: f.label(i), run: func() tea.Cmd { f.move(p, i); return nil }}
+	items := make([]choice, 0, len(f.fields)+2)
+	aliases := map[string]string{}
+	for _, field := range f.fields {
+		label := f.fieldLabel(field)
+		aliases[label] = strings.ReplaceAll(field.Key, "_", "-") + " " + field.Name
+		items = append(items, choice{label: label, run: func() tea.Cmd { f.focusField(p, field.Key); return nil }})
 	}
-	return m.searchPage(p, items)
+	for i := len(f.def.Fields); i < len(f.def.Fields)+2; i++ {
+		items = append(items, choice{label: f.label(i), run: func() tea.Cmd { f.move(p, i); return nil }})
+	}
+	m.searchPage(p, items)
+	m.top().aliases = aliases
+	return nil
 }
 
 func (m *workspace) formKey(p *page, k tea.KeyPressMsg) tea.Cmd {
@@ -306,13 +396,21 @@ func (m *workspace) formKey(p *page, k tea.KeyPressMsg) tea.Cmd {
 
 func (m *workspace) fieldKey(p *page, k tea.KeyPressMsg) tea.Cmd {
 	f := p.form
+	if f.def.Fields[p.cursor].Key == "" {
+		if k.String() == "enter" {
+			f.toggleGroup(p)
+		}
+		return nil
+	}
+	f.problem = ""
 	choices := f.options.values
 	switch k.String() {
 	case "ctrl+n":
 		if len(choices) == 0 {
 			return m.pickSetting(p)
 		}
-		f.input.SetValue(choices[(slices.Index(choices, f.input.Value())+1)%len(choices)])
+		i := slices.Index(choices, f.selectedValue(f.def.Fields[p.cursor]))
+		f.chooseValue(p, choices[(i+1)%len(choices)])
 		return nil
 	case "f7":
 		return m.pickSetting(p)
@@ -348,6 +446,9 @@ func fieldGroup(key string) string {
 func (f *commandForm) preview(key, value string) string {
 	switch key {
 	case "cwd":
+		if value == "" && f.key == "agent create" {
+			return "Agent workspace"
+		}
 		if value != "" && strings.HasPrefix(f.key, "thread ") {
 			if path, err := filepath.Abs(value); err == nil {
 				return path
@@ -365,21 +466,23 @@ func (f *commandForm) preview(key, value string) string {
 		if value != "" {
 			return value + " s"
 		}
-	case "model", "effort", "permission_mode":
+	case "permission_mode":
+		return f.permissionPreview(value)
+	case "model", "effort":
 		if value == "" {
 			return "Native default"
 		}
-	case "execution_mode":
-		if value == "" && f.values["harness"] != "" && f.key == "agent create" {
-			return f.mode() + " (default)"
+	case "execution_mode", "session_policy":
+		if v := f.defaultMode(key); value == "" && v != "" {
+			return modeLabels[v] + " (default)"
 		}
-	case "session_policy":
-		if value == "" && f.mode() == "session" {
-			return "fresh (default)"
-		}
+		return cmp.Or(modeLabels[value], value)
 	case "capabilities":
-		if value == "" && f.key == "agent create" {
-			return "All image capabilities"
+		if f.allGrants(value) {
+			return "All image grants"
+		}
+		if value == "" {
+			return "None"
 		}
 		var grants []string
 		if json.Unmarshal([]byte(value), &grants) == nil {
@@ -387,6 +490,46 @@ func (f *commandForm) preview(key, value string) string {
 		}
 	}
 	return value
+}
+
+func (f *commandForm) allGrants(value string) bool {
+	return value == "" && (f.key == "agent create" || f.values["image"] != f.initial["image"])
+}
+
+func (f *commandForm) permissionPreview(value string) string {
+	if value == "" && f.mode() != "session" {
+		switch f.values["harness"] {
+		case "codex":
+			return "Full access, no approvals"
+		case "claude":
+			return "Bypass permissions"
+		case "cursor":
+			return "Force enabled"
+		}
+	}
+	if f.values["harness"] == "codex" || f.values["harness"] == "claude" {
+		if value == "yolo" {
+			return "Full access, no approvals"
+		}
+		return cmp.Or(permissions[value].label, value)
+	}
+	return cmp.Or(value, "Native default")
+}
+
+func (f *commandForm) groupSummary(p *page, group string) string {
+	switch group {
+	case "Model":
+		return f.preview("model", f.value(p, "model"))
+	case "Run":
+		return f.preview("execution_mode", f.value(p, "execution_mode"))
+	case "Access":
+		access := f.permissionPreview(f.value(p, "permission_mode"))
+		if strings.HasPrefix(f.key, "agent ") {
+			access += " · " + f.preview("capabilities", f.value(p, "capabilities"))
+		}
+		return access
+	}
+	return "Harness options"
 }
 
 func (f *commandForm) line(p *page, i, w int) string {
@@ -402,8 +545,14 @@ func (f *commandForm) line(p *page, i, w int) string {
 		return short(prefix+"[ "+label+" ]", w)
 	}
 	field := f.def.Fields[i]
-	label := field.Name
-	value := f.value(p, i)
+	if field.Key == "" {
+		if f.expanded[field.Name] {
+			return short(prefix+"▾ "+field.Name, w)
+		}
+		return short(prefix+"▸ "+fmt.Sprintf("%-10s %s", field.Name, f.groupSummary(p, field.Name)), w)
+	}
+	label := f.label(i)
+	value := f.value(p, field.Key)
 	if value != f.opened[field.Key] {
 		prefix += "● "
 	} else {
@@ -420,14 +569,11 @@ func (f *commandForm) line(p *page, i, w int) string {
 	} else {
 		value = f.preview(field.Key, value)
 	}
-	if w >= 47 && f.grouped() {
-		group := fieldGroup(field.Key)
-		if i > 0 && fieldGroup(f.def.Fields[i-1].Key) == group {
-			group = ""
-		}
-		prefix = fmt.Sprintf("%-9s", group) + prefix
+	head := fmt.Sprintf("%s%-*s ", prefix, min(18, w/3), label)
+	if field.Key == "cwd" {
+		value = middle(strings.ReplaceAll(safeText(value), "\n", " "), max(6, w-ansi.StringWidth(head)))
 	}
-	return short(fmt.Sprintf("%s%-20s %s", prefix, label, value), w)
+	return short(head+value, w)
 }
 
 func (f *commandForm) fieldWarning(field ck.Field, value string) string {
@@ -451,13 +597,13 @@ func (f *commandForm) fieldWarning(field ck.Field, value string) string {
 			return "Changing this requires a new thread"
 		}
 	case "permission_mode":
-		if f.values["harness"] == "codex" && codexPermissions[value] != "" {
-			return codexPermissions[value]
+		if value != "" && (f.values["harness"] == "codex" || f.values["harness"] == "claude") && permissions[value].detail != "" {
+			return permissions[value].detail
 		}
 	case "session_policy":
-		return "fresh starts over · persistent resumes the last run"
+		return "Start over or resume the last run"
 	}
-	if f.key == "thread update" && f.initial["run_id"] != "" && field.Key != "title" {
+	if f.key == "thread update" && f.initial["run_id"] != "" && field.Key != "title" && value != f.opened[field.Key] {
 		return "Loaded · unload before applying changes"
 	}
 	return ""
@@ -486,18 +632,57 @@ func (m *workspace) formView(p *page) string {
 		fmt.Fprintln(&b, line)
 	}
 	if p.cursor >= n {
+		if f.grouped() {
+			return b.String() + "\n" + mint.Render(short("Enter · "+f.label(p.cursor), w))
+		}
 		return b.String() + "\n" + short(f.def.Summary, w) + "\n" + short(f.def.Description, w) + "\n\n" + mint.Render(short("Enter · "+f.label(p.cursor), w))
 	}
 	field := f.def.Fields[p.cursor]
-	fmt.Fprintln(&b, mint.Render(short(fmt.Sprintf("%d/%d · %s · %d changed", p.cursor+1, n, fieldGroup(field.Key), f.changes(p)), w)))
+	if field.Key == "" {
+		hint := "Enter to expand"
+		if f.expanded[field.Name] {
+			hint = "Enter to collapse"
+		}
+		return b.String() + "\n" + mint.Render(short(hint+" · "+field.Name, w))
+	}
+	position := slices.IndexFunc(f.fields, func(other ck.Field) bool { return field.Key == other.Key })
+	fmt.Fprintln(&b, mint.Render(short(fmt.Sprintf("%d/%d · %s · %d changed", position+1, len(f.fields), fieldGroup(field.Key), f.changes(p)), w)))
 	fmt.Fprintln(&b, muted.Render(short(f.options.hint(), w)))
-	if warning := f.fieldWarning(field, f.input.Value()); warning != "" {
+	if warning := cmp.Or(f.problem, f.fieldWarning(field, f.input.Value())); warning != "" {
 		fmt.Fprintln(&b, amber.Render(short(warning, w)))
 	}
 	if f.editing && !inline {
 		b.WriteString(f.input.View())
 	}
 	return b.String()
+}
+
+func (m *workspace) validationError(p *page, err error) {
+	f := p.form
+	message := err.Error()
+	words := strings.Fields(message)
+	for _, field := range f.fields {
+		if !slices.Contains(words, "--"+field.Name) && !slices.Contains(words, "<"+field.Name+">") {
+			continue
+		}
+		f.focusField(p, field.Key)
+		switch {
+		case field.Required && f.input.Value() == "":
+			f.problem = f.fieldLabel(field) + " is required"
+		case field.Key == "timeout_seconds" || field.Key == "interval_seconds":
+			f.problem = "Use whole seconds, zero or greater"
+		case field.Repeatable:
+			f.problem = "Enter a JSON array"
+		case field.Type == "object":
+			f.problem = "Enter a JSON object"
+		case len(field.Enum) > 0:
+			f.problem = "Choose one of " + strings.Join(field.Enum, ", ")
+		default:
+			f.problem = strings.ReplaceAll(message, "--"+field.Name, f.fieldLabel(field))
+		}
+		return
+	}
+	m.notice = message
 }
 
 func (m *workspace) submit(p *page) tea.Cmd {
@@ -518,15 +703,21 @@ func (m *workspace) submit(p *page) tea.Cmd {
 		err = prepareArgs(f.key, params)
 	}
 	if err == nil && f.key == "thread update" && f.initial["session_id"] != "" && (params["cwd"] != nil || params["harness"] != nil) {
-		err = fmt.Errorf("changing harness or cwd requires a new thread")
+		return m.confirmForm("New thread required · "+m.threadTarget(f.values["id"]), "Create with these settings", "Review a new thread. The original will stay unchanged.", false, func() tea.Cmd {
+			defaults := map[string]string{}
+			for _, field := range m.commands["thread create"].Definition.Fields {
+				defaults[field.Key] = values[field.Key]
+			}
+			return m.form("thread create", defaults)
+		})
 	}
 	for _, key := range []string{"interval_seconds", "timeout_seconds"} {
 		if n, ok := params[key].(int); ok && n < 0 {
-			err = fmt.Errorf("%s must be nonnegative", key)
+			err = fmt.Errorf("--%s must be nonnegative", strings.ReplaceAll(key, "_", "-"))
 		}
 	}
 	if err != nil {
-		m.notice = err.Error()
+		m.validationError(p, err)
 		return nil
 	}
 	if m.busy {
@@ -537,7 +728,7 @@ func (m *workspace) submit(p *page) tea.Cmd {
 			if key == "id" || key == "title" {
 				continue
 			}
-			return m.confirmForm("Loaded thread · "+f.values["id"], "Unload and apply", "Stop the idle session before updating settings.", false, func() tea.Cmd { return m.executeForm(p, args, params, true) })
+			return m.confirmForm("Loaded thread · "+m.threadTarget(f.values["id"]), "Unload and apply", "Stop the idle session before updating settings.", false, func() tea.Cmd { return m.executeForm(p, args, params, true) })
 		}
 	}
 	return m.executeForm(p, args, params, false)
@@ -596,7 +787,7 @@ func (m *workspace) finish(p *page, data []byte, err error) tea.Cmd {
 
 func machineResult(key string) bool {
 	switch key {
-	case "thread create", "agent create", "thread history", "iteration history", "iteration screen", "iteration logs":
+	case "mail send", "thread create", "agent create", "thread history", "iteration history", "iteration screen", "iteration logs":
 		return true
 	}
 	return false
@@ -651,6 +842,18 @@ func (m *workspace) terminal(key string, args []string) tea.Cmd {
 
 func (m *workspace) result(key string, data []byte) tea.Cmd {
 	switch key {
+	case "mail send":
+		var rows []json.RawMessage
+		if json.Unmarshal(data, &rows) == nil {
+			var items []choice
+			for _, row := range rows {
+				r := recordOf(row).fields()
+				items = append(items, choice{"#" + r["id"] + " → " + r["to"] + " · " + r["status"], "Open conversation", func() tea.Cmd {
+					return m.records("Conversation", "mail list", map[string]string{"thread": r["thread"]})
+				}})
+			}
+			return m.menu("Mail sent", items)
+		}
 	case "iteration screen", "iteration logs":
 		var text string
 		if err := json.Unmarshal(data, &text); err != nil {
@@ -683,7 +886,7 @@ func (m *workspace) result(key string, data []byte) tea.Cmd {
 			fmt.Fprintln(&b, "Scope · "+h.Scope)
 		}
 		for _, e := range l {
-			b.WriteString(eventLine(e, true, m.bodyWidth()))
+			b.WriteString(conversationLine(e, true, m.bodyWidth(), key == "iteration history"))
 		}
 		if len(l) == 0 {
 			b.WriteString("No history")

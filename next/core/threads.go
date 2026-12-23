@@ -285,6 +285,27 @@ func (s *Threads) Respond(ctx context.Context, id, permission, choice string) er
 func (s *Threads) Cancel(ctx context.Context, id string) error {
 	return s.control(ctx, id, shim.SessionRequest{Method: "cancel"})
 }
+
+// CancelTurn checks the observed turn under the same guard as Send.
+func (s *Threads) CancelTurn(ctx context.Context, id, run, request string) error {
+	if run == "" && request == "" {
+		return s.Cancel(ctx, id)
+	}
+	return s.change(ctx, id, func(ctx context.Context, t *Thread) error {
+		if t.RunID == "" || t.RunID != run || request == "" {
+			return harnesskit.ErrBusy
+		}
+		if err := s.snapshot(ctx, t); err != nil {
+			return err
+		}
+		if t.RequestID != request {
+			return harnesskit.ErrBusy
+		}
+		_, err := s.target(*t).Call(ctx, shim.SessionRequest{Method: "cancel"})
+		return err
+	})
+}
+
 func (s *Threads) Unload(ctx context.Context, id string) error {
 	return s.control(ctx, id, shim.SessionRequest{Method: "unload"})
 }

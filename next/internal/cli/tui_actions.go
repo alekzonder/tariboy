@@ -2,6 +2,7 @@ package cli
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -52,10 +53,21 @@ func (m *workspace) actions() tea.Cmd {
 func (m *workspace) actionMenu(s sessionRow) tea.Cmd {
 	var items, more []choice
 	var remove string
+	var refresh func()
 	switch a := s.settings.(type) {
 	case core.Thread:
 		for _, r := range a.Permissions {
-			items = append(items, choice{"Review · " + r.Text, m.requestDetail(r), func() tea.Cmd { return m.review(a, r) }})
+			items = append(items, choice{run: func() tea.Cmd { return m.review(a, r) }})
+		}
+		if len(a.Permissions) > 0 {
+			refresh = func() {
+				for i, r := range a.Permissions {
+					detail := m.requestDetail(r)
+					items[i].label = fmt.Sprintf("%d/%d · %s · %s", i+1, len(a.Permissions), r.Text, detail)
+					items[i].detail = detail
+				}
+			}
+			refresh()
 		}
 		if a.Status == "generating" || a.Status == "permission" {
 			items = append(items, m.action("thread cancel", s.id))
@@ -67,35 +79,12 @@ func (m *workspace) actionMenu(s sessionRow) tea.Cmd {
 		if a.Status == "ready" && a.Resume == harnesskit.Supported {
 			more = append(more, m.action("thread unload", s.id))
 		}
-		more = append(more, m.command("transcript", map[string]string{"thread": s.id}), m.command("daemon usage", map[string]string{"thread": s.id}))
+		more = append(more, m.inspectAction("transcript", map[string]string{"thread": s.id}), m.inspectAction("daemon usage", map[string]string{"thread": s.id}))
 		if a.Status == "ready" || a.Status == "new" || a.Status == "unloaded" || a.Status == "lost" || a.Status == "interrupted" {
 			remove = "thread remove"
 		}
 	case core.Agent:
-		it := m.iteration
-		idle := it.Status != "running" && it.Status != "loading" && it.Status != "unavailable"
-		if idle && !a.ResetRequired {
-			items = append(items, m.action("iteration start", s.id))
-		}
-		if a.Running {
-			items = append(items, m.action("agent stop", s.id))
-		} else if !a.ResetRequired {
-			items = append(items, m.action("agent start", s.id))
-		}
-		items = append(items, choice{"Iterations", "Select a run", func() tea.Cmd { return m.records("Iterations", "iteration list", map[string]string{"name": s.id}) }})
-		if it.ID != "" {
-			items = append(items, m.iterationActions(it)...)
-			more = append(more, m.command("transcript", map[string]string{"agent": s.id, "iteration": it.ID}))
-		}
-		items = append(items, m.action("agent get", s.id))
-		more = append(more, m.command("mail send", map[string]string{"to": "agent:" + s.id}), m.command("daemon usage", map[string]string{"agent": s.id}))
-		if idle {
-			more = append(more, m.action("agent assign", s.id))
-			if a.SessionPolicy == "persistent" {
-				more = append(more, m.action("agent session reset", s.id))
-			}
-			remove = "agent remove"
-		}
+		items, more, remove = m.agentActions(s, a)
 	default:
 		m.notice = "Waiting for session status"
 		return nil
@@ -108,6 +97,7 @@ func (m *workspace) actionMenu(s sessionRow) tea.Cmd {
 		items = append(items, choice{"More actions →", "Management and diagnostics", func() tea.Cmd { m.menu(s.title+" · More", more); m.top().actions = true; return nil }})
 	}
 	m.menu(s.title+" · Actions", items)
+	m.top().refreshDetails = refresh
 	m.top().extra = more
 	m.top().actions = true
 	return nil
@@ -118,24 +108,55 @@ func (m *workspace) action(key, id string) choice {
 	if strings.HasPrefix(key, "agent ") || key == "iteration start" {
 		field = "name"
 	}
-	item := m.command(key, map[string]string{field: id})
+	params := map[string]string{field: id}
+	item := m.command(key, params)
 	switch key {
-	case "thread get", "thread history", "agent get", "iteration get", "iteration history", "iteration logs", "iteration status", "iteration screen":
-		args := formArgs(m.commands[key].Definition, nil, map[string]string{field: id})
+	case "thread cancel":
+		observed, _ := m.current().settings.(core.Thread)
+		params["run_id"], params["request_id"] = observed.RunID, observed.RequestID
 		item.run = func() tea.Cmd {
-			run := m.runner(key, args, machineResult(key))
-			return m.loadPage(key, func() apply {
-				data, err := run()
-				return func() tea.Cmd {
-					if err != nil {
-						return m.showText(key+" · error", err.Error())
-					}
-					return m.result(key, data)
-				}
-			})
+			current, ok := m.current().settings.(core.Thread)
+			if !ok || current.ID != id || current.RunID == "" || current.RequestID == "" || current.RunID != observed.RunID || current.RequestID != observed.RequestID {
+				m.notice = "Turn changed · refresh with F5"
+				return nil
+			}
+			return m.runAction(key, params)
 		}
+	case "iteration cancel", "iteration attach", "thread unload", "agent start", "agent stop":
+		item.run = func() tea.Cmd { return m.runAction(key, params) }
+	case "thread get", "thread history", "agent get", "iteration get", "iteration history", "iteration logs", "iteration status", "iteration screen":
+		return m.inspectAction(key, params)
 	}
 	return item
+}
+
+func (m *workspace) runAction(key string, params map[string]string) tea.Cmd {
+	if m.busy {
+		return nil
+	}
+	if key == "iteration attach" {
+		m.form(key, params)
+		return m.submit(m.top())
+	}
+	args := formArgs(m.commands[key].Definition, nil, params)
+	run := m.runner(key, args, false)
+	m.busy = true
+	m.notice = actionLabels[key] + "…"
+	for m.top() != nil && m.top().actions {
+		m.back()
+	}
+	sel := m.selected
+	return func() tea.Msg {
+		_, err := run()
+		return apply(func() tea.Cmd {
+			m.busy = false
+			m.notice = actionLabels[key] + " · accepted"
+			if err != nil {
+				m.notice = sel.id + " · " + err.Error()
+			}
+			return nil
+		})
+	}
 }
 
 func (m *workspace) iterationActions(it core.Iteration) []choice {
@@ -175,8 +196,14 @@ func (m *workspace) requestDetail(r harnesskit.Event) string {
 }
 
 func (m *workspace) review(t core.Thread, r harnesskit.Event) tea.Cmd {
-	m.showText("Permission · "+r.Text, "Thread directory · "+t.CWD+"\n\n"+m.requestDetail(r))
+	index := slices.IndexFunc(t.Permissions, func(e harnesskit.Event) bool { return e.PermissionID == r.PermissionID })
+	m.showText(fmt.Sprintf("Permission · %s · %d/%d", r.Text, index+1, len(t.Permissions)), "")
 	p := m.top()
+	p.refreshDetails = func() {
+		body := "Thread directory · " + t.CWD + "\nRequest · " + r.PermissionID[:min(8, len(r.PermissionID))] + "\n" + m.requestDetail(r)
+		p.text.SetContent(safeText(body))
+		p.text.SetHeight(m.reviewHeight(p))
+	}
 	p.items = []choice{{"Back", "Keep pending", m.back}}
 	answers := slices.Clone(r.Choices)
 	if i := slices.Index(answers, "deny"); i > 0 {
@@ -185,10 +212,10 @@ func (m *workspace) review(t core.Thread, r harnesskit.Event) tea.Cmd {
 	for _, answer := range answers {
 		p.items = append(p.items, choice{answer, "", func() tea.Cmd { return m.answer(t.ID, r.PermissionID, answer) }})
 	}
-	if len(t.Permissions) == 1 {
+	if len(t.Permissions) == 1 && len(m.pages) == 1 {
 		p.items = append(p.items, choice{"Other actions", "", func() tea.Cmd { m.back(); return m.actionMenu(m.current()) }})
 	}
-	p.text.SetHeight(m.reviewHeight(p))
+	p.refreshDetails()
 	return nil
 }
 
@@ -231,19 +258,124 @@ func (m *workspace) answer(id, permission, answer string) tea.Cmd {
 		return apply(func() tea.Cmd {
 			m.busy = false
 			if err != nil {
-				m.notice = "Permission · " + id + " · " + err.Error()
-				return nil
+				m.notice = "Decision failed · F2 to review · " + err.Error()
+				return m.refresh()
 			}
 			m.notice = "Permission · " + answer
+			for i, row := range m.sessions {
+				if row.target == (target{"thread", id}) {
+					current := row.settings.(core.Thread)
+					current.Permissions = slices.DeleteFunc(slices.Clone(current.Permissions), func(e harnesskit.Event) bool { return e.PermissionID == permission })
+					m.sessions[i].settings = current
+				}
+			}
 			if m.selected.id == id && m.selected.kind == "thread" {
 				for i, e := range m.events {
 					if e.Kind == "permission" && e.PermissionID == permission {
-						m.events[i] = harnesskit.Event{Kind: "notice", Text: m.notice}
+						m.events[i] = harnesskit.Event{Kind: "notice", Text: m.notice + " · " + m.requestDetail(e)}
 					}
 				}
 				m.renderFeed()
 			}
-			return nil
+			return m.refresh()
 		})
 	}
+}
+
+func (m *workspace) stopAction() (string, string) {
+	if t, ok := m.current().settings.(core.Thread); ok && t.Status == "generating" && t.RunID != "" && t.RequestID != "" {
+		return "thread cancel", t.ID
+	}
+	it := m.iteration
+	if m.selected.kind == "agent" && it.Status == "running" && it.ID != "" && it.Reason != "canceled" && it.ExecutionMode != "tmux" {
+		return "iteration cancel", it.ID
+	}
+	return "", ""
+}
+
+func (m *workspace) focusedAction(settings bool) tea.Cmd {
+	show := m.actions
+	if settings {
+		show = m.settings
+	}
+	if !m.onSide() {
+		return show()
+	}
+	rows := m.filtered()
+	if m.cursor >= len(rows) {
+		return m.sections()
+	}
+	t := rows[m.cursor].target
+	if t == m.selected && !settings {
+		if th, ok := m.current().settings.(core.Thread); ok && len(th.Permissions) == 1 {
+			return m.actions()
+		}
+	}
+	return m.leave(m.pages, func() tea.Cmd {
+		if !slices.ContainsFunc(m.sessions, func(row sessionRow) bool { return row.target == t }) {
+			m.notice = "Session no longer available"
+			return nil
+		}
+		m.search = false
+		var cmd tea.Cmd
+		if t != m.selected {
+			cmd = m.open(t)
+		} else {
+			m.pages = nil
+			cmd = m.focus(false)
+		}
+		return tea.Batch(cmd, show())
+	})
+}
+
+func (m *workspace) agentActions(s sessionRow, a core.Agent) (items, more []choice, remove string) {
+	it := m.iteration
+	idle := it.Status != "running" && it.Status != "loading" && it.Status != "unavailable"
+	if idle && !a.ResetRequired {
+		items = append(items, m.action("iteration start", s.id))
+	}
+	if it.ID != "" && it.Status == "running" {
+		items = append(items, m.iterationActions(it)...)
+	}
+	if a.Running {
+		items = append(items, m.action("agent stop", s.id))
+	} else if !a.ResetRequired {
+		items = append(items, m.action("agent start", s.id))
+	}
+	items = append(items, choice{"Iterations", "Select a run", func() tea.Cmd { return m.records("Iterations", "iteration list", map[string]string{"name": s.id}) }})
+	if it.ID != "" {
+		if idle {
+			items = append(items, m.iterationActions(it)...)
+		}
+		more = append(more, m.inspectAction("transcript", map[string]string{"agent": s.id, "iteration": it.ID}))
+	}
+	items = append(items, m.action("agent get", s.id))
+	more = append(more, m.command("mail send", map[string]string{"to": "agent:" + s.id}), m.inspectAction("daemon usage", map[string]string{"agent": s.id}))
+	if idle {
+		more = append(more, m.action("agent assign", s.id))
+		if a.SessionPolicy == "persistent" {
+			more = append(more, m.action("agent session reset", s.id))
+		}
+		remove = "agent remove"
+	}
+	return items, more, remove
+}
+
+func (m *workspace) inspectAction(key string, params map[string]string) choice {
+	detail := m.commands[key].Definition.Summary
+	if key == "transcript" || key == "daemon usage" {
+		detail = "Requires the daemon AI proxy · Ctrl+K for custom filters"
+	}
+	return choice{key, detail, func() tea.Cmd {
+		run := m.runner(key, formArgs(m.commands[key].Definition, nil, params), machineResult(key))
+		return m.loadPage(key, func() apply {
+			data, err := run()
+			return func() tea.Cmd {
+				if err != nil {
+					return m.showText(actionLabels[key], err.Error())
+				}
+				return m.result(key, data)
+			}
+		})
+	}}
 }

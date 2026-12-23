@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"charm.land/bubbles/v2/viewport"
+	tea "charm.land/bubbletea/v2"
 	"github.com/alekzonder/tariboy/next/core"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
@@ -75,7 +76,6 @@ func (m *workspace) restoreHistory(s threadSnapshot) {
 		}
 		return m.history.match(e) >= 0
 	})
-	clear(m.toggled)
 }
 
 func (history timeline) match(live harnesskit.Event) int {
@@ -123,6 +123,16 @@ func scrollHistory(v *viewport.Model, key string) bool {
 		return false
 	}
 	return true
+}
+
+func (m *workspace) afterScroll(key string) tea.Cmd {
+	if m.feed.AtBottom() {
+		m.unread = 0
+	}
+	if key == "ctrl+end" && m.toolFocus > 0 {
+		return m.leaveTool()
+	}
+	return nil
 }
 
 func (m *workspace) readingLine() string {

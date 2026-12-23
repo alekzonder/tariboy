@@ -12,6 +12,8 @@ import (
 )
 
 type Event struct {
+	OutputPreview                                                  string `json:",omitempty"`
+	DurationMS                                                     *int64 `json:",omitempty"`
 	Call                                                           string `json:",omitempty"`
 	Command                                                        string `json:",omitempty"`
 	Detail                                                         string `json:",omitempty"`

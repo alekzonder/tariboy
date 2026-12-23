@@ -108,6 +108,8 @@ func details(path string) (desc, suffix, related string, flags []ck.Option) {
 			suffix = " --harness codex --cwd ."
 		}
 		return "Register settings without sending a message. Unload before changing active harness settings.", suffix, "thread.get", []ck.Option{h, c, ck.Flag("title").Help("Conversation title"), ck.Flag("model").Help("Model identifier"), ck.Flag("effort").Help("Reasoning effort"), ck.Flag("permission_mode").Help("Native permission mode"), ck.Flag("harness_options").Help("Harness-specific settings as a JSON object")}
+	case "thread.cancel":
+		return "Interrupt the current request and close pending approvals. Supply both IDs to guard against a changed turn.", "", "thread.get", []ck.Option{ck.Flag("run_id").Help("Expected run ID"), ck.Flag("request_id").Help("Expected active request ID")}
 	case "thread.history":
 		return "Reading native history may resume an unloaded session.", "", "thread.get", []ck.Option{ck.Flag("run_id").Help("Read only from this active run without resuming")}
 	case "thread.list":
@@ -169,8 +171,6 @@ func details(path string) (desc, suffix, related string, flags []ck.Option) {
 			ck.Flag("agent").Help("Agent name"), ck.Flag("iteration").Help("Iteration ID"),
 			ck.Flag("thread").Help("Thread ID"), ck.Flag("after").Help("Previous page cursor"),
 			ck.Flag("raw").Help("Include stored request and response bodies as base64")}
-	case "daemon.reindex":
-		return "Rebuild the proxy request index from transcripts without changing usage totals.", "", "transcript", nil
 	case "daemon.usage":
 		return "Query the daemon's AI proxy accounting records.", " --agent worker", "agent.list", []ck.Option{ck.Flag("agent").Help("Filter by agent name"), ck.Flag("iteration").Help("Filter by iteration ID"), ck.Flag("thread").Help("Select a thread instead of agent usage")}
 	}
@@ -179,13 +179,13 @@ func details(path string) (desc, suffix, related string, flags []ck.Option) {
 }
 
 var descriptions = map[string][2]string{
+	"daemon.reindex":      {"Rebuild the proxy request index from transcripts without changing usage totals.", "transcript"},
 	"iteration.output":    {"Watch a bounded snapshot of session events, terminal output or the journal. Use history for a completed session.", "iteration.history"},
 	"harness.list":        {"Check installed programs and capabilities known before handshake.", "harness.inspect"},
 	"iteration.screen":    {"Read private terminal output including bounded scrollback.", "iteration.send-keys"},
 	"thread.get":          {"Check current work, last outcome and pending decisions.", "thread.respond"},
 	"thread.send":         {"Returns on delivery. Check status and history before retrying an uncertain delivery.", "thread.get"},
 	"thread.respond":      {"Use one of the choices shown by thread get. Only the operator can respond.", "thread.get"},
-	"thread.cancel":       {"Interrupt the current request and close pending approvals.", "thread.get"},
 	"thread.unload":       {"Release an idle process while retaining its native binding.", "thread.get"},
 	"thread.remove":       {"Retire an idle conversation without deleting project or harness files.", "thread.list"},
 	"agent.session.reset": {"Requires an idle persistent agent. The next run sends full instructions. Enable scheduling again with agent start.", "agent.start"},

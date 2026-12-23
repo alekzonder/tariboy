@@ -51,6 +51,11 @@ Treat lease URLs as secrets. Budget accounting can understate actual spend.
 Stop agents explicitly to prevent further work. A daemon shutdown leaves
 active shims running. See [module access](architecture/modules.mdx).
 
+Operators with session event or history access can see bounded previews of
+Codex command output. Common credential patterns are masked, but arbitrary
+text can still include private information. Protect exported histories and
+watch output as carefully as terminal logs.
+
 ## Local HTTP
 
 Explicit `mode: local` adds anonymous HTTP and WebSocket on an explicit

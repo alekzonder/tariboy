@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -37,11 +38,43 @@ func TestTUIChatShellPreview(t *testing.T) {
 	code := 1
 	e := harnesskit.Event{Kind: "result", Command: "/bin/bash -lc 'pwd && printf hello && git status --short'", Status: "failed", ExitCode: &code, ItemID: "call-id"}
 	got := ansi.Strip(eventLine(e, false, 40))
-	if !strings.Contains(got, "$ pwd && printf hello && git\n       status") || strings.Contains(got, "bash") || !strings.Contains(got, "failed · exit 1") {
+	if !strings.Contains(got, "$ pwd && printf  failed · exit 1\n       hello && git status") || strings.Contains(got, "bash") || !strings.Contains(got, "failed · exit 1") {
 		t.Fatal(got)
 	}
 	expanded := ansi.Strip(eventLine(e, true, 40))
-	if !strings.Contains(strings.ReplaceAll(expanded, "\n       ", ""), e.Command) || !strings.Contains(expanded, "Output unavailable") || !strings.Contains(expanded, e.ItemID) {
+	if !strings.Contains(expanded, "git status --short") || !strings.Contains(expanded, "Output unavailable") || strings.Contains(expanded, e.ItemID) {
 		t.Fatal(expanded)
+	}
+}
+
+func TestTUICommandOutput(t *testing.T) {
+	code, duration := 0, int64(21)
+	e := harnesskit.Event{Kind: "result", Command: `/bin/bash -lc "printf \"line %s\\n\" {1..25}"`, ItemID: "call-id", RequestID: "turn-id", Status: "completed", ExitCode: &code, DurationMS: &duration, OutputPreview: "first\n…\nlast\x1b]52;bad"}
+	for _, expanded := range []bool{false, true} {
+		got := ansi.Strip(eventLine(e, expanded, 44))
+		first, _, _ := strings.Cut(got, "\n")
+		if !strings.Contains(first, "$ printf") || !strings.Contains(first, "exit 0") || strings.Contains(got, "bash") || strings.Contains(got, "call-id") || strings.Contains(got, "turn-id") {
+			t.Fatal(got)
+		}
+		if strings.Contains(got, "first") != expanded || strings.Contains(got, "last") != expanded || expanded && !strings.Contains(got, "21ms") || strings.Contains(got, "\x1b]52") {
+			t.Fatal(got)
+		}
+	}
+	m := navModel(t)
+	m.open(target{"thread", "abc"})
+	m.events = timeline{e}
+	m.renderFeed()
+	pressKey(m, tea.KeyUp, tea.ModAlt)
+	pressKey(m, 'd', tea.ModAlt)
+	if got := ansi.Strip(m.View().Content); !strings.Contains(got, e.Command) || !strings.Contains(got, e.ItemID) || !strings.Contains(got, e.RequestID) {
+		t.Fatal(got)
+	}
+}
+
+func TestTUICommandMissingOutput(t *testing.T) {
+	code := 0
+	e := harnesskit.Event{Kind: "result", Detail: "$ pwd", Status: "completed", ExitCode: &code}
+	if got := ansi.Strip(eventLine(e, true, 80)); !strings.Contains(got, "exit 0") || !strings.Contains(got, "Output unavailable") {
+		t.Fatal(got)
 	}
 }

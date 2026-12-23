@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"slices"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -45,6 +46,9 @@ func agentActivity(a core.Agent, it core.Iteration) string {
 		if it.Reason == "canceled" {
 			return "Stopping"
 		}
+		if it.ExecutionMode == "tmux" {
+			return "Terminal"
+		}
 		return "Working"
 	case "failed":
 		return "Failed"
@@ -71,7 +75,7 @@ func (m *workspace) markCompletions(rows []sessionRow) {
 			continue
 		}
 		finished := s.latest.Status == "completed" && s.latest.ID != old.latest.ID && old.status != "Unknown"
-		if old.status == "Working" || old.status == "Done" || finished {
+		if old.status == "Working" || old.status == "Terminal" || old.status == "Done" || finished {
 			rows[i].status = "Done"
 		}
 	}
@@ -84,16 +88,69 @@ func (m *workspace) activity(s sessionRow) string {
 	return s.status
 }
 
-func (m *workspace) sessionLabel(s sessionRow, i, width int) string {
-	state := m.activity(s)
-	label := strings.ReplaceAll(safeText(s.title), "\n", " ")
-	focused := m.onSide() && i == m.cursor
-	if focused {
-		label = "❯ " + label
-	} else if s.target == m.selected {
-		label = "• " + label
+func sessionMeta(parts ...string) string {
+	return strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), " · ")
+}
+
+// Compare titles as they appear at the narrowest label width, reserving
+// room for the marker, a space and the longest status.
+func similarTitles(rows []sessionRow, width int) []string {
+	peers := make([]string, len(rows))
+	seen := map[string]int{}
+	for i, s := range rows {
+		key := middle(s.title, width-11)
+		if j, ok := seen[key]; ok {
+			peers[i], peers[j] = rows[j].title, s.title
+		}
+		seen[key] = i
 	}
-	title := middle(label, width-len(state)-1)
+	return peers
+}
+
+func (m *workspace) sessionTitle(s sessionRow, width int, peer string) string {
+	label := strings.ReplaceAll(safeText(s.title), "\n", " ")
+	start := 0
+	if m.filter != "" {
+		match := strings.ToLower(m.filter)
+		if !strings.Contains(strings.ToLower(label), match) {
+			label = safeText(s.id)
+		}
+		before, _, _ := strings.Cut(strings.ToLower(label), match)
+		start = ansi.StringWidth(before)
+	} else if peer == "" {
+		return middle(label, width)
+	} else if peer == s.title {
+		id := ansi.Truncate(safeText(s.id), 6, "")
+		if width < ansi.StringWidth(id)+2 {
+			return id
+		}
+		return short(label, width-1-ansi.StringWidth(id)) + " " + id
+	} else {
+		// Center the window on the first differing character.
+		for i, r := range s.title {
+			if i >= len(peer) || !strings.HasPrefix(peer[i:], string(r)) {
+				start = ansi.StringWidth(s.title[:i])
+				break
+			}
+		}
+	}
+	left := min(ansi.StringWidth(label)-width+1, start-max(0, (width-2-ansi.StringWidth(m.filter))/2))
+	if left > 0 {
+		label = ansi.TruncateLeft(label, left, "…")
+	}
+	return ansi.Truncate(label, width, "…")
+}
+
+func (m *workspace) sessionLabel(s sessionRow, i, width int, peer string) string {
+	state := m.activity(s)
+	focused := m.onSide() && i == m.cursor
+	marker := ""
+	if focused {
+		marker = "❯ "
+	} else if s.target == m.selected {
+		marker = "• "
+	}
+	title := marker + m.sessionTitle(s, width-len(state)-1-ansi.StringWidth(marker), peer)
 	gap := strings.Repeat(" ", max(1, width-lipgloss.Width(title)-len(state)))
 	if focused {
 		return highlight.Width(width).Render(title + gap + state)
@@ -103,7 +160,7 @@ func (m *workspace) sessionLabel(s sessionRow, i, width int) string {
 	}
 	style := muted
 	switch state {
-	case "Working", "Starting", "Stopping", "Sending":
+	case "Working", "Terminal", "Starting", "Stopping", "Sending":
 		style = violet.Bold(true)
 	case "Done":
 		style = mint.Bold(true)
@@ -120,4 +177,15 @@ func middle(label string, width int) string {
 	}
 	tail := max(2, width/3)
 	return ansi.Truncate(label, width-tail, "…") + ansi.TruncateLeft(label, ansi.StringWidth(label)-tail, "")
+}
+
+func (m *workspace) sessionSummary(s sessionRow) string {
+	var dir string
+	switch current := s.settings.(type) {
+	case core.Agent:
+		dir = current.CWD
+	case core.Thread:
+		dir = current.CWD
+	}
+	return short(sessionMeta(s.title, m.activity(s), dir), m.width-2)
 }

@@ -100,6 +100,11 @@ func (m *workspace) section(name string) tea.Cmd {
 		items = append(items, choice{label, m.commands[key].Definition.Summary, func() tea.Cmd { return m.records(label, key, params) }})
 	}
 	switch name {
+	case "Settings":
+		for _, key := range []string{"config show", "config validate", "paths", "doctor", "version", "completion bash", "update", "rollback"} {
+			items = append(items, m.command(key, nil))
+		}
+		return m.menu(name, items)
 	case "Mail":
 		list("Inbox", "mail list", nil)
 		list("Sent", "mail list", map[string]string{"sent": "true"})
@@ -210,9 +215,12 @@ func rowLabel(key string, r map[string]string) (string, string) {
 	case "iteration list":
 		stamp := r["started_at"]
 		if t, err := time.Parse(time.RFC3339, stamp); err == nil {
-			stamp = t.Local().Format("Jan 02 15:04")
+			stamp = t.Local().Format("Jan 02 15:04:05")
+			if end, err := time.Parse(time.RFC3339, r["ended_at"]); err == nil {
+				stamp += " · " + end.Sub(t).Round(time.Second).String()
+			}
 		}
-		return r["status"] + "  " + r["trigger"] + "  " + stamp, r["id"]
+		return r["status"] + "  " + r["trigger"] + "  " + stamp, strings.TrimSpace(r["harness"] + " " + r["execution_mode"] + " · " + short(r["id"], 10))
 	case "harness list":
 		return cmp.Or(r["Harness"], r["name"], r["Name"]), "Installed " + r["Installed"]
 	default:
@@ -241,8 +249,11 @@ func (m *workspace) recordActions(key string, r map[string]string, data json.Raw
 	case "iteration list":
 		var it core.Iteration
 		if json.Unmarshal(data, &it) == nil && it.ID != "" {
-			items = append(items, m.iterationActions(it)...)
-			items = append(items, m.command("transcript", map[string]string{"agent": m.selected.id, "iteration": it.ID}))
+			items = m.iterationActions(it)
+			items = append(items, m.inspectAction("transcript", map[string]string{"agent": it.Agent, "iteration": it.ID}))
+			m.menu(title, items)
+			m.top().actions = true
+			return nil
 		}
 	case "mail list":
 		items = append(items, choice{"Conversation", "Related letters", func() tea.Cmd { return m.records("Conversation", key, map[string]string{"thread": r["thread"]}) }})

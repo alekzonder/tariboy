@@ -1,0 +1,154 @@
+package cli
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/alekzonder/tariboy/next/core"
+	"github.com/charmbracelet/x/ansi"
+)
+
+func TestTUISidebarContext(t *testing.T) {
+	m := navModel(t)
+	for i := 1; i <= 16; i++ {
+		var th core.Thread
+		th.ID, th.CWD, th.Status = fmt.Sprintf("session-%d", i), "/code", "ready"
+		th.Title = fmt.Sprintf("tariboy • issue %02d • review ветки main", i)
+		m.sessions = append(m.sessions, threadRow(th))
+	}
+	view := ansi.Strip(m.sidebar(m.sideWidth()))
+	for _, number := range []string{"01", "02", "08", "11"} {
+		if !strings.Contains(view, number) {
+			t.Fatalf("missing %s in %s", number, view)
+		}
+	}
+	typeKeys(m, "/08")
+	view = ansi.Strip(m.View().Content)
+	if !strings.Contains(view, m.sessions[7].title) || !strings.Contains(view, "/code") ||
+		!strings.Contains(view, "1/16") || !strings.Contains(view, "Esc Clear") {
+		t.Fatal(view)
+	}
+	for y, i := range m.sideHits {
+		if i == 0 && !strings.Contains(strings.Split(view, "\n")[y], "08") {
+			t.Fatal("match hidden in result", view)
+		}
+	}
+	pressKey(m, tea.KeyEsc)
+	if m.filter != "" || m.search {
+		t.Fatal("filter still active")
+	}
+}
+
+func TestTUICompactFooter(t *testing.T) {
+	m := navModel(t)
+	m.resize(48, 16)
+	m.form("agent create", nil)
+	m.notice = "Validation failed"
+	view := ansi.Strip(m.View().Content)
+	lines := strings.Split(view, "\n")
+	if len(lines) > m.height || lipgloss.Width(view) > m.width ||
+		!strings.Contains(lines[len(lines)-2], m.notice) ||
+		!strings.Contains(lines[len(lines)-1], "Submit") || strings.Contains(lines[len(lines)-1], "…") {
+		t.Fatal(view)
+	}
+}
+
+func TestTUIComposerLayout(t *testing.T) {
+	m := navModel(t)
+	m.open(target{"thread", "chat"})
+	draft := "one\ntwo\nthree\nfour\nfive\nsix\nseven"
+	m.edit(tea.PasteMsg{Content: draft})
+	view := ansi.Strip(m.View().Content)
+	if !strings.Contains(view, "5–7/7") || !strings.Contains(view, "F8") || !strings.Contains(view, "──") {
+		t.Error(view)
+	}
+	pressKey(m, tea.KeyF8)
+	if view = ansi.Strip(m.View().Content); !strings.Contains(view, "one") || !strings.Contains(view, "seven") || m.input.Value() != draft {
+		t.Error(view)
+	}
+	m.resize(48, 16)
+	if view = ansi.Strip(m.View().Content); !strings.Contains(view, "seven") || !strings.Contains(view, "2–7/7") {
+		t.Error(view)
+	}
+	pressKey(m, tea.KeyF8)
+	m.input.Reset()
+	m.events = timeline{{Kind: "tool", ItemID: "cmd", Command: "pwd"}}
+	m.renderFeed()
+	pressKey(m, tea.KeyUp, tea.ModAlt)
+	if view = ansi.Strip(m.View().Content); strings.Count(view, "❯") != 1 || !strings.Contains(view, "Alt+D") {
+		t.Error(view)
+	}
+}
+
+func TestTUITerminalPreview(t *testing.T) {
+	m := navModel(t)
+	it := core.Iteration{Status: "running", ExecutionMode: "tmux"}
+	s := sessionRow{target: target{"agent", "console"}, title: "console", settings: core.Agent{}, latest: it, status: agentActivity(core.Agent{}, it)}
+	m.sessions = []sessionRow{s}
+	m.open(s.target)
+	m.iteration = it
+	if view := ansi.Strip(m.View().Content); !strings.Contains(view, "Keys go to Tariboy") {
+		t.Error(view)
+	}
+	for _, width := range []int{120, 80, 64, 48, 30} {
+		m.resize(width, 16)
+		view := ansi.Strip(m.View().Content)
+		if strings.Contains(view, "Working") || !strings.Contains(view, "preview") || !strings.Contains(view, "F2 Attach") ||
+			!strings.Contains(view, "Ctrl+]") || lipgloss.Width(view) > width || lipgloss.Height(view) > m.height {
+			t.Fatal(view)
+		}
+	}
+}
+
+func TestTUIIdenticalTitles(t *testing.T) {
+	m := navModel(t)
+	for _, id := range []string{"ABCDEF1234", "GHIJKL5678"} {
+		var th core.Thread
+		th.ID, th.Title, th.Harness, th.CWD = id, "Fix bug", "codex", "/a work tree"
+		m.sessions = append(m.sessions, threadRow(th))
+	}
+	view := ansi.Strip(m.sidebar(m.sideWidth()))
+	if !strings.Contains(view, "ABCDEF") || !strings.Contains(view, "GHIJKL") {
+		t.Error(view)
+	}
+	if got := m.sessions[0].meta; got != "codex · /a work tree" {
+		t.Error(got)
+	}
+	m.sessions[0].status = "Starting"
+	if view := m.sidebar(m.sideWidth()); lipgloss.Height(view) != m.height-2 || !strings.Contains(ansi.Strip(view), "ABCDEF  Starting") {
+		t.Error(view)
+	}
+	typeKeys(m, "/ijkl5")
+	if view = ansi.Strip(m.sidebar(m.sideWidth())); !strings.Contains(view, "IJKL5") {
+		t.Error(view)
+	}
+}
+
+func TestTUIReadOnlyHints(t *testing.T) {
+	m := navModel(t)
+	m.open(target{"agent", "bot"})
+	m.iteration = core.Iteration{ID: "i", Status: "running", ExecutionMode: "exec"}
+	view := m.View().Content
+	if strings.Contains(view, "Enter Send") || !strings.Contains(view, "Esc Stop") {
+		t.Error(view)
+	}
+}
+
+func TestTUIStopHint(t *testing.T) {
+	m := navModel(t)
+	var th core.Thread
+	th.ID, th.Title, th.RunID, th.RequestID, th.Status = "id", "thread", "run", "request", "generating"
+	m.sessions = []sessionRow{threadRow(th)}
+	m.open(m.sessions[0].target)
+	m.resize(30, 14)
+	if !strings.Contains(m.View().Content, "Esc Stop") {
+		t.Fatal(m.View().Content)
+	}
+	m.input.SetValue("draft")
+	if strings.Contains(m.View().Content, "Esc Stop") {
+		t.Fatal(m.View().Content)
+	}
+}
