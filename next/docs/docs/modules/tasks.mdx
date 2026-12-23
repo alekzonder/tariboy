@@ -26,30 +26,20 @@ accidental mode changes. Processes sharing an OS account still trust one another
 
 ## Give an agent work
 
-Declare the capabilities it needs in the image. Keep the corresponding
-agent grants enabled. For example, a worker can use the following list.
+After enabling Tasks, build the worker image from the project root.
+The build includes its local parent automatically.
 
-```yaml
-capabilities:
-  - name: mail
-  - name: tasks.goal
-  - name: tasks.show
-  - name: tasks.list
-  - name: tasks.comments
-  - name: tasks.comment
-  - name: tasks.update
-  - name: tasks.done
+```sh
+tariboy image build ./store/images/basic-with-tasks -t basic-with-tasks:dev
+tariboy image inspect basic-with-tasks:dev
+tariboy agent create alice --image basic-with-tasks:dev --harness codex
 ```
 
-For delegation, grant individual tools such as `tasks.create`, `tasks.assign`,
-`tasks.move`, `tasks.access` and `tasks.queues`. Add static instructions to the
-image, for example
-
-> Run tmail current at the start of each iteration. For a Goal notice run
-> ttasks goal and ttasks show KEY. Check the assignment and status before
-> working. If the goal is empty, acknowledge the old notice and skip it.
-> For a mention, read the task and discussion. Leave results in a comment.
-> Set the status explicitly. Run tmail ack ID for each processed notice.
+`basic-with-tasks` inherits Mail from `basic` and adds the `tasks` skill
+from `store/skills/tasks`. Keep the image grants enabled for Goal, task
+lists, details, discussion, status changes and completion. For delegation,
+grant individual tools such as `tasks.create`, `tasks.assign`, `tasks.move`,
+`tasks.access` and `tasks.queues`.
 
 With existing agents alice and bob, try the following as customer.
 

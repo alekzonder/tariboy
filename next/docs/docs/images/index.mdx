@@ -44,10 +44,20 @@ Review capabilities and MCP servers before assigning an image.
 
 Prompt layers contain files. Remove old `runtime` entries and rebuild
 affected images. Each iteration gets the ordered text, agent instructions
-and any user prompt for this run. To use mail, declare the capability and
-include instructions to run [tmail current](../reference/mail.md). The
-`basic` role includes both. HarnessKit handles [skill discovery](../architecture/iteration-loop.mdx#image-skills)
-separately at launch.
+and any user prompt for this run. HarnessKit handles
+[skill discovery](../architecture/iteration-loop.mdx#image-skills) separately
+at launch.
+
+The `basic` image grants [Mail](../reference/mail.md) and its startup prompt
+loads the `mail` skill each iteration. The [Tasks](../modules/tasks.mdx)
+image inherits that behavior and adds the `tasks` skill and worker capabilities.
+Build either image from the project root. Keep `store/skills` alongside
+`store/images` if you copy the sources.
+
+```sh
+tariboy image build ./store/images/basic -t basic:dev
+tariboy image build ./store/images/basic-with-tasks -t basic-with-tasks:dev
+```
 
 ## Source and inheritance
 

@@ -7,22 +7,9 @@ trap 'rm -rf "$tmp"' EXIT
 export GOWORK=off
 make build-core BINDIR="$tmp/bin"
 make build-module tasks BINDIR="$tmp/bin"
+images=$PWD/store/images
 cd "$tmp"
-mkdir image
 printf 'proxy:\n  enabled: false\nmail:\n  max_message_size: 4KiB\n  max_result_size: 5KiB\n' > external.yaml
-echo 'Read current mail and use ttasks.' > image/role.md
-cat > image/Tariboyfile.yaml <<'YAML'
-schema_version: 4
-capabilities:
-  - name: mail
-  - name: tasks.goal
-  - name: tasks.show
-  - name: tasks.comment
-  - name: tasks.done
-  - name: tasks.update
-prompts:
-  - file: ./role.md
-YAML
 cat > stub <<'STUB'
 #!/usr/bin/python3
 import json
@@ -42,6 +29,7 @@ for letter in call("tmail", "current"):
     if os.environ["TARIBOY_AGENT"] == "alice":
         key = call("ttasks", "goal")["key"]
         if key == "DEV-2":
+            assert [task["key"] for task in call("ttasks", "list")] == [key]
             call("ttasks", "update", key, "--status", "in_progress")
             (home / "started").touch()
             until = time.monotonic() + 30
@@ -57,18 +45,21 @@ for letter in call("tmail", "current"):
     else:
         assert "check" in letter["text"] and letter["text"].endswith("...")
         assert call("ttasks", "show", "DEV-2")["level"] == "comment"
+        assert call("ttasks", "comments", "DEV-2")[0]["author"] == "alice"
         assert sp.call(["ttasks", "done", "DEV-2"]) != 0
         call("ttasks", "comment", "DEV-2", "@customer reviewed")
     call("tmail", "ack", str(letter["id"]))
 STUB
 chmod 700 stub
 
-python3 -I - <<'PY'
+python3 -I - "$images" <<'PY'
 import json
 from pathlib import Path
 import subprocess as sp
+import sys
 import time
 
+images = Path(sys.argv[1])
 root = Path.cwd()
 pkg = root / "bin/modules/tasks"
 env = dict(HOME=root, PATH=f"{root}/bin:{root}/.local/bin:/usr/bin:/bin",
@@ -101,9 +92,14 @@ try:
     run("module", "install", pkg, "--approved", json.dumps(permissions))
     run("module", "enable", "tasks")
     run("module", "link", pkg, "ttasks")
-    run("image", "build", root / "image", "-n", "sample")
+    for image, skills in (("basic", ["mail"]), ("basic-with-tasks", ["mail", "tasks"])):
+        run("image", "build", images / image, "-t", image)
+        built = run("image", "inspect", image)
+        assert built["skills"] == skills
+        if image == "basic":
+            assert built["capabilities"] == ["mail"]
     for name in ("alice", "bob"):
-        run("agent", "create", name, "--image", "sample", "--harness", "stub")
+        run("agent", "create", name, "--image", "basic-with-tasks", "--harness", "stub")
         run("agent", "start", name)
     task("queue-create", "DEV")
     task("create", "DEV", "hidden")
