@@ -1,0 +1,686 @@
+{
+  "caller_context": true,
+  "programs": [
+    {
+      "name": "ttasks",
+      "tools": [
+        "queues",
+        "create",
+        "list",
+        "show",
+        "update",
+        "done",
+        "assign",
+        "move",
+        "access",
+        "comment",
+        "comments",
+        "goal"
+      ]
+    }
+  ],
+  "name": "tasks",
+  "version": "1.0",
+  "protocol": 1,
+  "binary": "tariboy-module-tasks",
+  "services": [
+    {
+      "name": "items",
+      "methods": [
+        "queues",
+        "queue-create",
+        "owners",
+        "create",
+        "list",
+        "show",
+        "update",
+        "done",
+        "assign",
+        "move",
+        "access",
+        "comment",
+        "comments",
+        "goal",
+        "pin",
+        "reset"
+      ]
+    }
+  ],
+  "events": [
+    "created",
+    "updated",
+    "commented"
+  ],
+  "commands": [
+    {
+      "name": "queues",
+      "method": "items.queues",
+      "command": {
+        "path": "tasks.queues",
+        "summary": "List visible queues",
+        "model": "request",
+        "fields": [
+          {
+            "key": "limit",
+            "name": "limit",
+            "type": "int",
+            "help": "Page size"
+          },
+          {
+            "key": "offset",
+            "name": "offset",
+            "type": "int",
+            "help": "Skip this many results"
+          }
+        ]
+      }
+    },
+    {
+      "name": "queue-create",
+      "method": "items.queue-create",
+      "command": {
+        "path": "tasks.queue-create",
+        "summary": "Create a queue",
+        "model": "request",
+        "fields": [
+          {
+            "key": "queue",
+            "name": "queue",
+            "type": "string",
+            "help": "Queue prefix",
+            "positional": true,
+            "required": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "owners",
+      "method": "items.owners",
+      "command": {
+        "path": "tasks.owners",
+        "summary": "Change queue ownership",
+        "model": "request",
+        "fields": [
+          {
+            "key": "queue",
+            "name": "queue",
+            "type": "string",
+            "help": "Queue prefix",
+            "positional": true,
+            "required": true
+          },
+          {
+            "key": "operation",
+            "name": "operation",
+            "type": "string",
+            "help": "Add or remove a login",
+            "positional": true,
+            "required": true,
+            "enum": [
+              "add",
+              "remove"
+            ]
+          },
+          {
+            "key": "agent",
+            "name": "agent",
+            "type": "string",
+            "help": "Agent login",
+            "positional": true,
+            "required": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "create",
+      "method": "items.create",
+      "command": {
+        "path": "tasks.create",
+        "summary": "Create a task or subtask",
+        "model": "request",
+        "fields": [
+          {
+            "key": "queue",
+            "name": "queue",
+            "type": "string",
+            "help": "Queue prefix",
+            "positional": true,
+            "required": true
+          },
+          {
+            "key": "title",
+            "name": "title",
+            "type": "string",
+            "help": "Task title",
+            "positional": true,
+            "required": true
+          },
+          {
+            "key": "description",
+            "name": "description",
+            "type": "string",
+            "help": "Task description"
+          },
+          {
+            "key": "parent",
+            "name": "parent",
+            "type": "string",
+            "help": "Parent key"
+          },
+          {
+            "key": "assignee",
+            "name": "assignee",
+            "type": "string",
+            "help": "Assigned agent login"
+          },
+          {
+            "key": "priority",
+            "name": "priority",
+            "type": "string",
+            "help": "P0 is highest, default P2",
+            "enum": [
+              "P0",
+              "P1",
+              "P2",
+              "P3"
+            ]
+          },
+          {
+            "key": "importance",
+            "name": "importance",
+            "type": "int64",
+            "help": "Higher first within priority, default 0"
+          },
+          {
+            "key": "request_id",
+            "name": "request-id",
+            "type": "string",
+            "help": "Unique retry key for this operation"
+          }
+        ]
+      }
+    },
+    {
+      "name": "list",
+      "method": "items.list",
+      "command": {
+        "output": {
+          "columns": [
+            {
+              "field": "key"
+            },
+            {
+              "field": "priority"
+            },
+            {
+              "field": "importance"
+            },
+            {
+              "field": "status"
+            },
+            {
+              "field": "assignee"
+            },
+            {
+              "field": "title",
+              "truncate": true
+            }
+          ]
+        },
+        "path": "tasks.list",
+        "summary": "List visible tasks by priority and importance",
+        "model": "request",
+        "fields": [
+          {
+            "key": "queue",
+            "name": "queue",
+            "type": "string",
+            "help": "Queue prefix"
+          },
+          {
+            "key": "parent",
+            "name": "parent",
+            "type": "string",
+            "help": "Parent key"
+          },
+          {
+            "key": "assignee",
+            "name": "assignee",
+            "type": "string",
+            "help": "Assigned agent login"
+          },
+          {
+            "key": "status",
+            "name": "status",
+            "type": "string",
+            "help": "open, in_progress, waiting, waiting_subtasks, done or cancelled"
+          },
+          {
+            "key": "limit",
+            "name": "limit",
+            "type": "int",
+            "help": "Page size"
+          },
+          {
+            "key": "offset",
+            "name": "offset",
+            "type": "int",
+            "help": "Skip this many results"
+          }
+        ]
+      }
+    },
+    {
+      "name": "show",
+      "method": "items.show",
+      "command": {
+        "path": "tasks.show",
+        "summary": "Read a task",
+        "model": "request",
+        "fields": [
+          {
+            "key": "key",
+            "name": "key",
+            "type": "string",
+            "help": "Task key, e.g. DEV-42",
+            "positional": true,
+            "required": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "update",
+      "method": "items.update",
+      "command": {
+        "path": "tasks.update",
+        "summary": "Edit a task or explicitly set its status",
+        "model": "request",
+        "fields": [
+          {
+            "key": "key",
+            "name": "key",
+            "type": "string",
+            "help": "Task key, e.g. DEV-42",
+            "positional": true,
+            "required": true
+          },
+          {
+            "key": "title",
+            "name": "title",
+            "type": "string",
+            "help": "Task title"
+          },
+          {
+            "key": "description",
+            "name": "description",
+            "type": "string",
+            "help": "Task description"
+          },
+          {
+            "key": "status",
+            "name": "status",
+            "type": "string",
+            "help": "open, in_progress, waiting, waiting_subtasks, done or cancelled"
+          },
+          {
+            "key": "priority",
+            "name": "priority",
+            "type": "string",
+            "help": "P0 is highest, default P2",
+            "enum": [
+              "P0",
+              "P1",
+              "P2",
+              "P3"
+            ]
+          },
+          {
+            "key": "importance",
+            "name": "importance",
+            "type": "int64",
+            "help": "Higher first within priority, default 0"
+          },
+          {
+            "key": "version",
+            "name": "version",
+            "type": "int64",
+            "help": "Expected task version (ttasks fetches the latest if omitted)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "done",
+      "method": "items.done",
+      "command": {
+        "path": "tasks.done",
+        "summary": "Complete a task",
+        "model": "request",
+        "fields": [
+          {
+            "key": "key",
+            "name": "key",
+            "type": "string",
+            "help": "Task key, e.g. DEV-42",
+            "positional": true,
+            "required": true
+          },
+          {
+            "key": "version",
+            "name": "version",
+            "type": "int64",
+            "help": "Expected task version (ttasks fetches the latest if omitted)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "assign",
+      "method": "items.assign",
+      "command": {
+        "path": "tasks.assign",
+        "summary": "Assign an agent (empty login clears)",
+        "model": "request",
+        "fields": [
+          {
+            "key": "key",
+            "name": "key",
+            "type": "string",
+            "help": "Task key, e.g. DEV-42",
+            "positional": true,
+            "required": true
+          },
+          {
+            "key": "agent",
+            "name": "agent",
+            "type": "string",
+            "help": "Agent login",
+            "positional": true,
+            "required": true
+          },
+          {
+            "key": "version",
+            "name": "version",
+            "type": "int64",
+            "help": "Expected task version (ttasks fetches the latest if omitted)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "move",
+      "method": "items.move",
+      "command": {
+        "path": "tasks.move",
+        "summary": "Move a subtree (empty parent moves to root)",
+        "model": "request",
+        "fields": [
+          {
+            "key": "key",
+            "name": "key",
+            "type": "string",
+            "help": "Task key, e.g. DEV-42",
+            "positional": true,
+            "required": true
+          },
+          {
+            "key": "parent",
+            "name": "parent",
+            "type": "string",
+            "help": "New parent key",
+            "positional": true,
+            "required": true
+          },
+          {
+            "key": "version",
+            "name": "version",
+            "type": "int64",
+            "help": "Expected task version (ttasks fetches the latest if omitted)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "access",
+      "method": "items.access",
+      "command": {
+        "path": "tasks.access",
+        "summary": "Change explicit comment access",
+        "model": "request",
+        "fields": [
+          {
+            "key": "key",
+            "name": "key",
+            "type": "string",
+            "help": "Task key, e.g. DEV-42",
+            "positional": true,
+            "required": true
+          },
+          {
+            "key": "operation",
+            "name": "operation",
+            "type": "string",
+            "help": "Add or remove a login",
+            "positional": true,
+            "required": true,
+            "enum": [
+              "add",
+              "remove"
+            ]
+          },
+          {
+            "key": "agent",
+            "name": "agent",
+            "type": "string",
+            "help": "Agent login",
+            "positional": true,
+            "required": true
+          },
+          {
+            "key": "request_id",
+            "name": "request-id",
+            "type": "string",
+            "help": "Unique retry key for this operation"
+          }
+        ]
+      }
+    },
+    {
+      "name": "comment",
+      "method": "items.comment",
+      "command": {
+        "path": "tasks.comment",
+        "summary": "Append a comment and notify @mentions",
+        "model": "request",
+        "fields": [
+          {
+            "key": "key",
+            "name": "key",
+            "type": "string",
+            "help": "Task key, e.g. DEV-42",
+            "positional": true,
+            "required": true
+          },
+          {
+            "key": "text",
+            "name": "text",
+            "type": "string",
+            "help": "Comment body",
+            "positional": true,
+            "required": true
+          },
+          {
+            "key": "request_id",
+            "name": "request-id",
+            "type": "string",
+            "help": "Unique retry key for this operation"
+          }
+        ]
+      }
+    },
+    {
+      "name": "comments",
+      "method": "items.comments",
+      "command": {
+        "path": "tasks.comments",
+        "summary": "Read the discussion",
+        "model": "request",
+        "fields": [
+          {
+            "key": "key",
+            "name": "key",
+            "type": "string",
+            "help": "Task key, e.g. DEV-42",
+            "positional": true,
+            "required": true
+          },
+          {
+            "key": "limit",
+            "name": "limit",
+            "type": "int",
+            "help": "Page size"
+          },
+          {
+            "key": "offset",
+            "name": "offset",
+            "type": "int",
+            "help": "Skip this many results"
+          }
+        ]
+      }
+    },
+    {
+      "name": "goal",
+      "method": "items.goal",
+      "command": {
+        "path": "tasks.goal",
+        "summary": "Read current goal (operator supplies login)",
+        "model": "request",
+        "fields": [
+          {
+            "key": "agent",
+            "name": "agent",
+            "type": "string",
+            "help": "Agent login",
+            "positional": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "pin",
+      "method": "items.pin",
+      "command": {
+        "path": "tasks.pin",
+        "summary": "Pin an assigned task",
+        "model": "request",
+        "fields": [
+          {
+            "key": "agent",
+            "name": "agent",
+            "type": "string",
+            "help": "Agent login",
+            "positional": true,
+            "required": true
+          },
+          {
+            "key": "key",
+            "name": "key",
+            "type": "string",
+            "help": "Task key, e.g. DEV-42",
+            "positional": true,
+            "required": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "reset",
+      "method": "items.reset",
+      "command": {
+        "path": "tasks.reset",
+        "summary": "Resume automatic selection",
+        "model": "request",
+        "fields": [
+          {
+            "key": "agent",
+            "name": "agent",
+            "type": "string",
+            "help": "Agent login",
+            "positional": true,
+            "required": true
+          }
+        ]
+      }
+    }
+  ],
+  "tools": [
+    {
+      "name": "queues",
+      "method": "items.queues"
+    },
+    {
+      "name": "create",
+      "method": "items.create"
+    },
+    {
+      "name": "list",
+      "method": "items.list"
+    },
+    {
+      "name": "show",
+      "method": "items.show"
+    },
+    {
+      "name": "update",
+      "method": "items.update"
+    },
+    {
+      "name": "done",
+      "method": "items.done"
+    },
+    {
+      "name": "assign",
+      "method": "items.assign"
+    },
+    {
+      "name": "move",
+      "method": "items.move"
+    },
+    {
+      "name": "access",
+      "method": "items.access"
+    },
+    {
+      "name": "comment",
+      "method": "items.comment"
+    },
+    {
+      "name": "comments",
+      "method": "items.comments"
+    },
+    {
+      "name": "goal",
+      "method": "items.goal"
+    }
+  ],
+  "permissions": {
+    "methods": [
+      "core.agent.snapshot",
+      "core.mail.send",
+      "core.mail.list",
+      "core.event.publish"
+    ],
+    "subscriptions": [
+      "core.agent.created",
+      "core.agent.updated",
+      "core.agent.removed",
+      "core.agent.started",
+      "core.agent.stopped",
+      "core.iteration.finished"
+    ]
+  }
+}
