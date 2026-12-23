@@ -17,10 +17,7 @@ func TestState(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	s, err := Open(db.DB)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := New(db.DB)
 	ctx := context.Background()
 	a := Agent{Config: Config{Name: "bob", Image: "demo", Harness: "stub"}, Digest: "ab"}
 	if err := db.Update(ctx, func(tx *sql.Tx) error { return Insert(ctx, tx, a) }); err != nil {
@@ -62,10 +59,7 @@ func TestLegacyInteractiveAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	s, err := Open(db.DB)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := New(db.DB)
 	_, err = db.DB.Exec("INSERT INTO agents(name,config) VALUES('bob',?)", []byte(`{"name":"bob","harness":"stub","image":"demo","interactive":true,"running":true}`))
 	if err != nil {
 		t.Fatal(err)
@@ -96,10 +90,7 @@ func legacyStore(t *testing.T) (*storage.Store, *Store) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	s, err := Open(db.DB)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := New(db.DB)
 	return db, s
 }
 
@@ -210,35 +201,20 @@ func TestPersistentSessionAtPageLimit(t *testing.T) {
 	}
 }
 
-func TestLegacyInstances(t *testing.T) {
+func TestInstanceAfterOlderWriter(t *testing.T) {
 	db, err := storage.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.DB.Exec(`CREATE TABLE agents(name TEXT PRIMARY KEY, config BLOB);
-	INSERT INTO agents VALUES ('one','{}'),('two','{}')`); err != nil {
+	if _, err := db.DB.Exec(`INSERT INTO agents(name,config,instance) VALUES ('existing','{}','fixed');
+		INSERT INTO agents(name,config) VALUES ('late','{}')`); err != nil {
 		t.Fatal(err)
 	}
-	read := func(name string) string {
-		t.Helper()
-		var instance string
-		if err := db.DB.QueryRow("SELECT instance FROM agents WHERE name=?", name).Scan(&instance); err != nil {
-			t.Fatal(err)
-		}
-		return instance
-	}
-	if _, err := Open(db.DB); err != nil {
-		t.Fatal(err)
-	}
-	first := read("one")
-	if first == "" || read("two") == first {
-		t.Fatal("missing or shared instance")
-	}
-	if _, err := Open(db.DB); err != nil {
-		t.Fatal(err)
-	}
-	if read("one") != first {
-		t.Fatal("instance lost on restart")
+	var late, existing string
+	err = db.DB.QueryRow(`SELECT a.instance,b.instance FROM agents a,agents b
+		WHERE a.name='late' AND b.name='existing'`).Scan(&late, &existing)
+	if err != nil || late == "" || existing != "fixed" {
+		t.Fatal(late, existing, err)
 	}
 }

@@ -54,16 +54,18 @@ func Open(path string) (*Store, error) {
 }
 
 func migrate(db *sql.DB, files fs.FS) error {
-	provider, err := goose.NewProvider(goose.DialectSQLite3, db, files)
+	provider, err := goose.NewProvider(goose.DialectSQLite3, db, files, goose.WithDisableGlobalRegistry(true))
 	if err != nil {
 		return err
 	}
-	var nonempty bool
-	if err = db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema)").Scan(&nonempty); err != nil {
+	q := goqu.New("sqlite3", db)
+	var name string
+	nonempty, err := q.From("sqlite_schema").Prepared(true).Select("name").Limit(1).ScanVal(&name)
+	if err != nil {
 		return err
 	}
 	if nonempty {
-		if err = checkHistory(db, provider.ListSources()); err != nil {
+		if err = checkHistory(q, provider.ListSources()); err != nil {
 			return err
 		}
 	}
@@ -72,12 +74,15 @@ func migrate(db *sql.DB, files fs.FS) error {
 		return err
 	}
 	// A goose version alone cannot identify another application's schema.
-	_, err = db.Exec("SELECT tasks.version,queues.model,comments.author,deliveries.sent,goal_state.data FROM tasks,queues,comments,deliveries,goal_state,owners,access,waiting,statuses,requests LIMIT 0")
+	_, err = q.From("tasks", "queues", "comments", "deliveries", "goal_state", "owners", "access", "waiting", "statuses", "requests").
+		Select("tasks.version", "queues.model", "comments.author", "deliveries.sent", "goal_state.data").
+		Prepared(true).Where(goqu.L("0")).Executor().Exec()
 	return err
 }
 
-func checkHistory(db *sql.DB, sources []*goose.Source) error {
-	rows, err := db.Query("SELECT version_id,is_applied FROM goose_db_version ORDER BY id")
+func checkHistory(db *goqu.Database, sources []*goose.Source) error {
+	rows, err := db.From(goose.DefaultTablename).Prepared(true).Select("version_id", "is_applied").
+		Order(goqu.C("id").Asc()).Executor().Query()
 	if err != nil {
 		return fmt.Errorf("incompatible tasks database: %w", err)
 	}

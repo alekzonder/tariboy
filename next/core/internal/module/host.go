@@ -14,6 +14,8 @@ import (
 	"github.com/alekzonder/tariboy/next/core/internal/storage"
 	"github.com/alekzonder/tariboy/next/libs/moduleproto"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
+	"github.com/doug-martin/goqu/v9"
+	"github.com/doug-martin/goqu/v9/exp"
 )
 
 type Info struct {
@@ -61,12 +63,6 @@ type run struct {
 func Open(store *storage.Store, bus *events.Bus, base, runtimeDir string, hooks Hooks) (*Host, error) {
 	root := filepath.Join(base, "modules")
 	if err := directory(root); err != nil {
-		return nil, err
-	}
-	_, err := store.DB.Exec(`CREATE TABLE IF NOT EXISTS modules (
- name TEXT PRIMARY KEY, manifest BLOB NOT NULL, digest BLOB NOT NULL, enabled BOOLEAN NOT NULL DEFAULT FALSE
- )`)
-	if err != nil {
 		return nil, err
 	}
 	return &Host{store: store, bus: bus, root: root, runtime: runtimeDir, hooks: hooks, busy: make(map[string]bool), runs: make(map[string]*run), installations: make(map[string]*byte)}, nil
@@ -136,12 +132,13 @@ func (h *Host) Active() []*Session {
 
 func Installed(ctx context.Context, tx *sql.Tx, name string) (bool, error) {
 	var found bool
-	err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM modules WHERE name=?)", name).Scan(&found)
-	return found, err
+	return goqu.NewTx("sqlite3", tx).From("modules").Prepared(true).Select(goqu.V(true)).
+		Where(goqu.Ex{"name": name}).ScanValContext(ctx, &found)
 }
 
 func (h *Host) List(ctx context.Context) ([]Info, error) {
-	rows, err := h.store.DB.QueryContext(ctx, "SELECT manifest,enabled FROM modules ORDER BY name")
+	rows, err := goqu.New("sqlite3", h.store.DB).From("modules").Prepared(true).
+		Select("manifest", "enabled").Order(goqu.C("name").Asc()).Executor().QueryContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -211,9 +208,19 @@ func (h *Host) release(name string, programs ...moduleproto.Program) {
 	h.wg.Done()
 }
 
-func (h *Host) change(ctx context.Context, name, event, statement string, args ...any) error {
+var sqlite = goqu.Dialect("sqlite3")
+
+func setEnabled(name string, enabled bool) *goqu.UpdateDataset {
+	return sqlite.Update("modules").Prepared(true).Set(goqu.Record{"enabled": enabled}).Where(goqu.Ex{"name": name})
+}
+
+func (h *Host) change(ctx context.Context, name, event string, query exp.SQLExpression) error {
+	statement, args, err := query.ToSQL()
+	if err != nil {
+		return err
+	}
 	var e events.Event
-	err := h.store.Update(ctx, func(tx *sql.Tx) error {
+	err = h.store.Update(ctx, func(tx *sql.Tx) error {
 		result, err := tx.ExecContext(ctx, statement, args...)
 		if err != nil {
 			return err
@@ -266,7 +273,7 @@ func (h *Host) start(ctx context.Context, name string, restart bool) error {
 		if restart {
 			return errors.New("module disabled")
 		}
-		if err = h.change(ctx, name, "enabled", "UPDATE modules SET enabled=TRUE WHERE name=?", name); err != nil {
+		if err = h.change(ctx, name, "enabled", setEnabled(name, true)); err != nil {
 			return err
 		}
 	} else if info.Running && !restart {
@@ -303,7 +310,7 @@ func (h *Host) Disable(ctx context.Context, name string) error {
 		return err
 	}
 	defer h.release(name)
-	if err := h.change(ctx, name, "disabled", "UPDATE modules SET enabled=FALSE WHERE name=?", name); err != nil {
+	if err := h.change(ctx, name, "disabled", setEnabled(name, false)); err != nil {
 		return err
 	}
 	h.stop(name)
@@ -386,7 +393,7 @@ func (h *Host) uninstall(ctx context.Context, name string, purge bool, expected 
 	if moveErr != nil && !errors.Is(moveErr, os.ErrNotExist) {
 		return moveErr
 	}
-	if err := h.change(ctx, name, event, "DELETE FROM modules WHERE name=?", name); err != nil {
+	if err := h.change(ctx, name, event, sqlite.Delete("modules").Prepared(true).Where(goqu.Ex{"name": name})); err != nil {
 		if moveErr == nil {
 			return errors.Join(err, root.Rename(staged, dir))
 		}

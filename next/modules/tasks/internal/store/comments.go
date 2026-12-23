@@ -179,7 +179,8 @@ func (s *Store) Pending(ctx context.Context) ([]Delivery, error) {
 }
 
 func (s *Store) Ack(ctx context.Context, id string) error {
-	_, err := s.DB.ExecContext(ctx, "UPDATE deliveries SET sent=1 WHERE id=?", id)
+	_, err := goqu.New("sqlite3", s.DB).Update("deliveries").Prepared(true).
+		Set(goqu.Record{"sent": 1}).Where(goqu.Ex{"id": id}).Executor().ExecContext(ctx)
 	return err
 }
 

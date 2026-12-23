@@ -35,6 +35,41 @@ Use go generate ./internal/cli/remote after changing RPC metadata.
 See [architecture](architecture/index.mdx), [state](architecture/state-model.mdx)
 and [operator commands](reference/commands.md).
 
+## SQLite
+
+Build queries with goqu v9 and the `sqlite3` dialect. Use `Prepared(true)`
+on the executed dataset and pass values as arguments. Keep table names,
+columns and sort expressions under application control. Use
+`goqu.NewTx("sqlite3", tx)` for work inside a caller's transaction.
+Preserve the transaction across state changes and their durable events.
+
+Each package embeds its own `migrations/sqlite/*.sql` files and runs a
+local goose v3 provider on open. The embedding application can have
+unrelated migrations, so keep the global registry disabled.
+
+| Owning package | Database | Version table |
+| --- | --- | --- |
+| `core/internal/storage` | `core.db` | `goose_db_version` |
+| `libs/mailkit` | Host connection, normally `core.db` | `goose_mailkit_version` |
+| `libs/operationkit` | Host connection, normally `core.db` | `goose_operationkit_version` |
+| `libs/authkit` | `auth.db` | `goose_db_version` |
+| `libs/aiproxy` | `proxy.db` | `goose_db_version` |
+| `modules/tasks/internal/store` | `tasks.db` | `goose_db_version` |
+
+For a schema change, add the next numbered file in the owner's directory.
+Keep published files unchanged. Start with `-- +goose Up` and terminate each
+statement with a semicolon. Keep goose's default transaction so the change
+and its version commit together. Wrap trigger definitions in
+`-- +goose StatementBegin` and `-- +goose StatementEnd`.
+Core step 2 uses a registered Go migration because older databases shipped
+both with and without the agent instance column.
+
+Test a fresh database and an upgrade from the previous schema with data.
+Reopen the result and check that the data survived. The Tasks store's
+`TestMigrations` also exercises rollback and retry after a failed step.
+Run the owning module's tests with `GOWORK=off go test ./...` and then
+`make check` from the workspace root.
+
 ## Native MCP test
 
 Install Codex 0.178.0 or 0.179.0 and OpenCode 2.6.6 on PATH, plus Python 3

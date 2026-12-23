@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/doug-martin/goqu/v9"
 )
 
 var client = &http.Client{Timeout: 15 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -18,9 +20,10 @@ var client = &http.Client{Timeout: 15 * time.Minute, CheckRedirect: func(*http.R
 func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) {
 	token, path, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/v1/")
 	var agent, iteration string
+	lease := p.db.From("leases").Select("agent", "iteration").Where(goqu.Ex{"token": token})
 	p.audit.Lock()
 	if r.Method != "POST" || r.Host != p.server.Addr || r.Header.Get("Origin") != "" || r.URL.RawPath != "" ||
-		p.db.QueryRowContext(r.Context(), "SELECT agent, iteration FROM leases WHERE token=?", token).Scan(&agent, &iteration) != nil {
+		p.db.scan(r.Context(), lease, &agent, &iteration) != nil {
 		p.audit.Unlock()
 		http.Error(w, "access denied", http.StatusForbidden)
 		return
@@ -277,8 +280,15 @@ func (p *Proxy) record(call *Call, c counts) bool {
 		return false
 	}
 	call.Usage.CostUSD = nanos / 1e9
-	_, err := p.db.Exec(`INSERT INTO usage VALUES(?,?,1,?,?,?)
- ON CONFLICT(agent,iteration) DO UPDATE SET requests=requests+1,input=input+excluded.input,output=output+excluded.output,nanos=nanos+excluded.nanos`, call.Owner.Agent, call.Owner.key(), c.in, c.out, int64(nanos))
+	_, err := p.db.Insert("usage").Prepared(true).Rows(goqu.Record{
+		"agent": call.Owner.Agent, "iteration": call.Owner.key(), "requests": 1,
+		"input": c.in, "output": c.out, "nanos": int64(nanos),
+	}).OnConflict(goqu.DoUpdate("agent,iteration", goqu.Record{
+		"requests": goqu.L("requests + 1"),
+		"input":    goqu.L("input + excluded.input"),
+		"output":   goqu.L("output + excluded.output"),
+		"nanos":    goqu.L("nanos + excluded.nanos"),
+	})).Executor().Exec()
 	if err != nil {
 		call.Status = "accounting_error"
 		p.failed.Store(true)

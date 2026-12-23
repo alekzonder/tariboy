@@ -13,8 +13,10 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/alekzonder/tariboy/next/core/internal/storage"
 	"github.com/alekzonder/tariboy/next/libs/diagnostickit"
 	"github.com/alekzonder/tariboy/next/libs/moduleproto"
+	"github.com/doug-martin/goqu/v9"
 )
 
 func directory(path string) error {
@@ -178,7 +180,8 @@ func (h *Host) install(ctx context.Context, path string, approved moduleproto.Pe
 			err = changedPackage()
 		}
 		if err == nil {
-			err = h.change(ctx, m.Name, "installed", "INSERT INTO modules(name,manifest,digest) VALUES(?,?,?)", m.Name, raw, digest)
+			err = h.change(ctx, m.Name, "installed", sqlite.Insert("modules").Prepared(true).
+				Rows(goqu.Record{"name": m.Name, "manifest": raw, "digest": digest}))
 		}
 	}
 	if err != nil {
@@ -263,9 +266,16 @@ func copyBinary(src, dest string) ([]byte, error) {
 	return hash, err
 }
 
-func (h *Host) verify(ctx context.Context, m moduleproto.Manifest) (string, error) {
+func (h *Host) digest(ctx context.Context, name string) ([]byte, error) {
 	var digest []byte
-	if err := h.store.DB.QueryRowContext(ctx, "SELECT digest FROM modules WHERE name=?", m.Name).Scan(&digest); err != nil {
+	query := goqu.From("modules").Select("digest").Where(goqu.Ex{"name": name})
+	err := storage.Scan(ctx, h.store.DB, query, &digest)
+	return digest, err
+}
+
+func (h *Host) verify(ctx context.Context, m moduleproto.Manifest) (string, error) {
+	digest, err := h.digest(ctx, m.Name)
+	if err != nil {
 		return "", err
 	}
 	if err := m.Validate(m.Permissions); err != nil {
@@ -297,8 +307,8 @@ func (h *Host) CopyProgram(ctx context.Context, s *Session, index int, bin strin
 	if h.Ready(m.Name) != s {
 		return errors.New("module unavailable")
 	}
-	var digest []byte
-	if err := h.store.DB.QueryRowContext(ctx, "SELECT digest FROM modules WHERE name=?", m.Name).Scan(&digest); err != nil {
+	digest, err := h.digest(ctx, m.Name)
+	if err != nil {
 		return err
 	}
 	name := m.Programs[index].Name

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/next/core/internal/storage"
+	"github.com/doug-martin/goqu/v9"
 )
 
 type Iteration struct {
@@ -32,18 +33,15 @@ type Iteration struct {
 	ExitCode      int       `json:"exit_code"`
 }
 
-type Store struct{ db *sql.DB }
+type Store struct{ db *goqu.Database }
 
-func Open(db *sql.DB) (*Store, error) {
-	_, err := db.Exec(`
- CREATE TABLE IF NOT EXISTS iterations(id TEXT PRIMARY KEY, agent TEXT NOT NULL, running BOOLEAN NOT NULL, data BLOB NOT NULL);
- CREATE UNIQUE INDEX IF NOT EXISTS one_iteration ON iterations(agent) WHERE running;
- CREATE INDEX IF NOT EXISTS history ON iterations(agent);`)
-	return &Store{db}, err
+func New(db *sql.DB) *Store {
+	return &Store{goqu.New("sqlite3", db)}
 }
 
 func RemoveAgent(ctx context.Context, tx *sql.Tx, name string) error {
-	_, err := tx.ExecContext(ctx, "DELETE FROM iterations WHERE agent=?", name)
+	_, err := goqu.NewTx("sqlite3", tx).Delete("iterations").Prepared(true).
+		Where(goqu.Ex{"agent": name}).Executor().ExecContext(ctx)
 	return err
 }
 
@@ -52,7 +50,9 @@ func Insert(ctx context.Context, tx *sql.Tx, it Iteration) error {
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, "INSERT INTO iterations(id,agent,running,data) VALUES(?,?,TRUE,?)", it.ID, it.Agent, data)
+	_, err = goqu.NewTx("sqlite3", tx).Insert("iterations").Prepared(true).
+		Rows(goqu.Record{"id": it.ID, "agent": it.Agent, "running": true, "data": data}).
+		Executor().ExecContext(ctx)
 	return err
 }
 
@@ -62,36 +62,60 @@ func Update(ctx context.Context, tx *sql.Tx, it *Iteration) error {
 	if err != nil {
 		return err
 	}
-	return tx.QueryRowContext(ctx, "UPDATE iterations SET running=?,data=? WHERE id=? AND running RETURNING id", it.Status == "running", data, it.ID).Scan(&it.ID)
+	result, err := goqu.NewTx("sqlite3", tx).Update("iterations").Prepared(true).
+		Set(goqu.Record{"running": it.Status == "running", "data": data}).
+		Where(goqu.Ex{"id": it.ID, "running": true}).Executor().ExecContext(ctx)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err == nil && n == 0 {
+		return sql.ErrNoRows
+	}
+	return err
 }
 
-func scan(row interface{ Scan(...any) error }) (Iteration, error) {
+func read(ctx context.Context, query *goqu.SelectDataset) (Iteration, error) {
 	var it Iteration
 	var data []byte
-	if err := row.Scan(&data); err != nil {
+	found, err := query.ScanValContext(ctx, &data)
+	if err != nil {
 		return it, err
 	}
-	err := json.Unmarshal(data, &it)
+	if !found {
+		return it, sql.ErrNoRows
+	}
+	err = json.Unmarshal(data, &it)
 	return it, err
 }
 
 func (s *Store) Get(ctx context.Context, id string) (Iteration, error) {
-	return scan(s.db.QueryRowContext(ctx, "SELECT data FROM iterations WHERE id=?", id))
+	return read(ctx, s.db.From("iterations").Prepared(true).Select("data").Where(goqu.Ex{"id": id}))
 }
+
+func (s *Store) history(name string) *goqu.SelectDataset {
+	return s.db.From("iterations").Prepared(true).Select("data").
+		Where(goqu.Ex{"agent": name}).Order(goqu.C("rowid").Desc())
+}
+
 func (s *Store) Latest(ctx context.Context, name string) (Iteration, error) {
-	return scan(s.db.QueryRowContext(ctx, "SELECT data FROM iterations WHERE agent=? ORDER BY rowid DESC LIMIT 1", name))
+	return read(ctx, s.history(name).Limit(1))
 }
 
 func (s *Store) List(ctx context.Context, name string) ([]Iteration, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT data FROM iterations WHERE agent=? ORDER BY rowid DESC", name)
+	rows, err := s.history(name).Executor().QueryContext(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	list := []Iteration{}
 	for rows.Next() {
-		it, err := scan(rows)
-		if err != nil {
+		var it Iteration
+		var data []byte
+		if err := rows.Scan(&data); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(data, &it); err != nil {
 			return nil, err
 		}
 		list = append(list, it)
@@ -107,10 +131,10 @@ func summaries(list []Iteration, err error) ([]Iteration, error) {
 }
 
 func (s *Store) ListPage(ctx context.Context, name, after string) ([]Iteration, error) {
-	if after == "" {
-		return summaries(storage.JSONPage[Iteration](s.db.QueryContext(ctx, "SELECT data FROM iterations WHERE agent=? ORDER BY rowid DESC", name)))
+	query := s.history(name)
+	if after != "" {
+		cursor := s.db.From("iterations").Select("rowid").Where(goqu.Ex{"agent": name, "id": after})
+		query = query.Where(goqu.C("rowid").Lt(cursor))
 	}
-	return summaries(storage.JSONPage[Iteration](s.db.QueryContext(ctx, `SELECT data FROM iterations
- WHERE agent=? AND rowid < (SELECT rowid FROM iterations WHERE agent=? AND id=?)
- ORDER BY rowid DESC`, name, name, after)))
+	return summaries(storage.JSONPage[Iteration](query.Executor().QueryContext(ctx)))
 }

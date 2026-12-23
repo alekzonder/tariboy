@@ -16,9 +16,6 @@ func TestCheckMailbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if _, err := agent.Open(s.DB); err != nil {
-		t.Fatal(err)
-	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)

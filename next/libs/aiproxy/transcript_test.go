@@ -90,10 +90,10 @@ func TestTranscriptLifecycle(t *testing.T) {
 	if err != nil || strings.Count(string(data), "\n") != 3 {
 		t.Fatal("bad archive", err)
 	}
-	if _, err := p.db.Exec("DELETE FROM ai_requests"); err != nil {
-		t.Fatal(err)
-	}
-	for range 2 {
+	for _, table := range []string{"ai_requests", "audit_heads"} {
+		if _, err := p.db.Exec("DELETE FROM " + table); err != nil {
+			t.Fatal(err)
+		}
 		if err := p.Reindex(ctx); err != nil {
 			t.Fatal(err)
 		}

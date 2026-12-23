@@ -7,6 +7,8 @@ import (
 	"errors"
 	"sync"
 	"time"
+
+	"github.com/doug-martin/goqu/v9"
 )
 
 var (
@@ -73,7 +75,10 @@ func (m *Manager) Start(ctx context.Context, s Spec, run Run) (int64, error) {
 	if len(m.active) >= m.store.policy.Capacity {
 		return 0, ErrCapacity
 	}
-	row, err := m.store.db.ExecContext(ctx, `INSERT INTO operations(kind,title,initiator,executor,request_id,status,created) VALUES(?,?,?,?,?,'queued',?)`, s.Kind, s.Title, s.Initiator, s.Executor, s.RequestID, time.Now().UnixNano())
+	row, err := m.store.q.Insert("operations").Rows(goqu.Record{
+		"kind": s.Kind, "title": s.Title, "initiator": s.Initiator, "executor": s.Executor,
+		"request_id": s.RequestID, "status": "queued", "created": time.Now().UnixNano(),
+	}).Prepared(true).Executor().ExecContext(ctx)
 	if err != nil {
 		return 0, err
 	}
@@ -126,7 +131,9 @@ func (m *Manager) execute(ctx context.Context, id int64, s Spec, run Run) {
 	case m.workers <- struct{}{}:
 		defer func() { <-m.workers }()
 		if ctx.Err() == nil {
-			_, err := m.store.db.Exec("UPDATE operations SET status='running',started=? WHERE id=? AND status='queued'", time.Now().UnixNano(), id)
+			_, err := m.store.q.Update("operations").Set(goqu.Record{
+				"status": "running", "started": time.Now().UnixNano(),
+			}).Where(goqu.Ex{"id": id, "status": "queued"}).Prepared(true).Executor().Exec()
 			m.mu.Lock()
 			m.changed()
 			m.mu.Unlock()
@@ -194,12 +201,15 @@ func (m *Manager) invoke(ctx context.Context, id int64, s Spec, run Run) (status
 // Retrying the guarded row update never calls the executor a second time.
 func (s *Store) finish(id int64, status string, result, diagnostic json.RawMessage) error {
 	finished := time.Now().UTC()
+	update := s.q.Update("operations").Set(goqu.Record{
+		"status": status, "result": []byte(result), "diagnostic": []byte(diagnostic), "finished": finished.UnixNano(),
+	}).Where(goqu.C("id").Eq(id), goqu.C("status").In("queued", "running")).Prepared(true).Executor()
 	for attempt := range 3 {
 		if attempt > 0 {
 			time.Sleep(time.Duration(attempt) * 25 * time.Millisecond)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		row, err := s.db.ExecContext(ctx, `UPDATE operations SET status=?,result=?,diagnostic=?,finished=? WHERE id=? AND status IN ('queued','running')`, status, []byte(result), []byte(diagnostic), finished.UnixNano(), id)
+		row, err := update.ExecContext(ctx)
 		cancel()
 		if err == nil {
 			if n, e := row.RowsAffected(); e == nil && n == 1 {

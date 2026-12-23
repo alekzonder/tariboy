@@ -22,14 +22,6 @@ type Iterations struct {
 	readers sync.WaitGroup
 }
 
-func openIterations(r *Runtime) (*Iterations, error) {
-	s, err := iteration.Open(r.store.DB)
-	if err != nil {
-		return nil, err
-	}
-	return &Iterations{r: r, store: s, reading: make(map[string]bool)}, nil
-}
-
 func (s *Iterations) Get(ctx context.Context, id string) (Iteration, error) {
 	return s.store.Get(ctx, id)
 }

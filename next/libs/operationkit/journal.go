@@ -13,6 +13,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/doug-martin/goqu/v9"
 )
 
 type Event struct {
@@ -66,11 +68,19 @@ func (r *Reporter) Report(e Event) error {
 	m := r.manager
 	s := m.store
 	s.files.Lock()
-	issue := ""
-	if err = r.append(e, append(line, '\n')); err != nil {
-		issue = "incomplete logs"
+	err = r.append(e, append(line, '\n'))
+	changes := goqu.Record{
+		"seq": r.seq, "events": r.sizes[0], "output": r.sizes[1],
+		"dir_id": r.owners[0], "events_id": r.owners[1], "output_id": r.owners[2],
 	}
-	_, saveErr := s.db.Exec(`UPDATE operations SET seq=?,stage=coalesce(nullif(?,''),stage),events=?,output=?,dir_id=?,events_id=?,output_id=?,issue=coalesce(nullif(?,''),issue) WHERE id=? AND status='running'`, r.seq, e.Stage, r.sizes[0], r.sizes[1], r.owners[0], r.owners[1], r.owners[2], issue, r.id)
+	if e.Stage != "" {
+		changes["stage"] = e.Stage
+	}
+	if err != nil {
+		changes["issue"] = "incomplete logs"
+	}
+	_, saveErr := s.q.Update("operations").Set(changes).
+		Where(goqu.Ex{"id": r.id, "status": "running"}).Prepared(true).Executor().Exec()
 	s.files.Unlock()
 	m.mu.Lock()
 	m.changed()
@@ -214,7 +224,7 @@ type cursor struct{ id, seq, offset int64 }
 func (s *Store) Logs(ctx context.Context, id, after int64, limit int) ([]Event, error) {
 	s.files.Lock()
 	defer s.files.Unlock()
-	o, err := s.scan(s.db.QueryRowContext(ctx, columns+"WHERE id=?", id))
+	o, err := s.get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -264,7 +274,8 @@ func (s *Store) Logs(ctx context.Context, id, after int64, limit int) ([]Event, 
 		}
 	}
 	if after < o.Seq {
-		_, err = s.db.ExecContext(ctx, "UPDATE operations SET issue='damaged logs' WHERE id=? AND issue=''", id)
+		_, err = s.q.Update("operations").Set(goqu.Record{"issue": "damaged logs"}).
+			Where(goqu.Ex{"id": id, "issue": ""}).Prepared(true).Executor().ExecContext(ctx)
 		if err != nil {
 			return events, err
 		}

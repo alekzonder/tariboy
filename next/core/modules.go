@@ -12,6 +12,7 @@ import (
 	"github.com/alekzonder/tariboy/next/core/internal/agent"
 	"github.com/alekzonder/tariboy/next/core/internal/module"
 	"github.com/alekzonder/tariboy/next/core/internal/service"
+	"github.com/alekzonder/tariboy/next/core/internal/storage"
 	"github.com/alekzonder/tariboy/next/libs/moduleproto"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
@@ -166,10 +167,8 @@ func (r *Runtime) moduleMethods(m moduleproto.Manifest) (*rpckit.Registry, error
 func (r *Runtime) agentSnapshot(ctx context.Context, in agentName) (moduleproto.AgentSnapshot, error) {
 	var out moduleproto.AgentSnapshot
 	var config, grants, latest []byte
-	err := r.store.DB.QueryRowContext(ctx, `SELECT a.name, a.instance, a.config, g.grants,
- (SELECT data FROM iterations WHERE agent=a.name ORDER BY rowid DESC LIMIT 1)
- FROM agents a LEFT JOIN active_grants g ON g.name=a.name
- WHERE a.name=? AND a.config IS NOT NULL`, in.Name).Scan(&out.Name, &out.Instance, &config, &grants, &latest)
+	query := agent.WithGrants(in.Name).Select("agents.name", "agents.instance", "agents.config", "active_grants.grants", latestIteration())
+	err := storage.Scan(ctx, r.store.DB, query, &out.Name, &out.Instance, &config, &grants, &latest)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, &rpckit.Error{Code: moduleproto.MailboxUnavailable, Message: "unknown agent"}
 	}

@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	"github.com/alekzonder/tariboy/next/core/internal/storage"
+	"github.com/doug-martin/goqu/v9"
 )
 
 type Config struct {
@@ -79,27 +80,10 @@ var valid = regexp.MustCompile("^[a-z][a-z0-9_-]{0,62}$")
 
 func Valid(name string) bool { return valid.MatchString(name) }
 
-type Store struct{ db *sql.DB }
+type Store struct{ db *goqu.Database }
 
-func Open(db *sql.DB) (*Store, error) {
-	_, err := db.Exec(`
- CREATE TABLE IF NOT EXISTS agents(name TEXT PRIMARY KEY, config BLOB, instance TEXT);
- CREATE TABLE IF NOT EXISTS active_grants(name TEXT PRIMARY KEY, grants BLOB NOT NULL);`)
-	if err != nil {
-		return nil, err
-	}
-	var present bool
-	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('agents') WHERE name='instance')").Scan(&present); err != nil {
-		return nil, err
-	}
-	if !present {
-		if _, err := db.Exec("ALTER TABLE agents ADD COLUMN instance TEXT"); err != nil {
-			return nil, err
-		}
-	}
-	// Backfill legacy rows, including agents created while running an older binary.
-	_, err = db.Exec("UPDATE agents SET instance=hex(randomblob(16)) WHERE instance IS NULL")
-	return &Store{db: db}, err
+func New(db *sql.DB) *Store {
+	return &Store{goqu.New("sqlite3", db)}
 }
 
 // Keep the full public settings unless a legacy row needs its original
@@ -161,7 +145,9 @@ func Insert(ctx context.Context, tx *sql.Tx, a Agent) error {
 	if err != nil {
 		return err
 	}
-	result, err := tx.ExecContext(ctx, "INSERT INTO agents(name,config,instance) VALUES(?,?,hex(randomblob(16))) ON CONFLICT DO NOTHING", a.Name, data)
+	result, err := goqu.NewTx("sqlite3", tx).Insert("agents").Prepared(true).
+		Rows(goqu.Record{"name": a.Name, "config": data}).
+		OnConflict(goqu.DoNothing()).Executor().ExecContext(ctx)
 	if err != nil {
 		return err
 	}
@@ -178,7 +164,9 @@ func Save(ctx context.Context, tx *sql.Tx, a Agent) error {
 	if err != nil {
 		return err
 	}
-	result, err := tx.ExecContext(ctx, "UPDATE agents SET config=? WHERE name=? AND config IS NOT NULL", data, a.Name)
+	result, err := goqu.NewTx("sqlite3", tx).Update("agents").Prepared(true).
+		Set(goqu.Record{"config": data}).Where(goqu.Ex{"name": a.Name}, goqu.C("config").IsNotNull()).
+		Executor().ExecContext(ctx)
 	if err != nil {
 		return err
 	}
@@ -193,28 +181,27 @@ func Save(ctx context.Context, tx *sql.Tx, a Agent) error {
 // A NULL config reserves the name until filesystem and host cleanup finish.
 func (s *Store) Removing(ctx context.Context, name string) (bool, error) {
 	var pending bool
-	err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM agents WHERE name=? AND config IS NULL)", name).Scan(&pending)
-	return pending, err
+	return s.db.From("agents").Prepared(true).Select(goqu.V(true)).
+		Where(goqu.Ex{"name": name, "config": nil}).ScanValContext(ctx, &pending)
 }
 
 func (s *Store) Forget(ctx context.Context, name string) error {
-	_, err := s.db.ExecContext(ctx, "DELETE FROM agents WHERE name=? AND config IS NULL", name)
+	_, err := s.db.Delete("agents").Prepared(true).
+		Where(goqu.Ex{"name": name, "config": nil}).Executor().ExecContext(ctx)
 	return err
 }
 
 func Remove(ctx context.Context, tx *sql.Tx, name string) error {
-	_, err := tx.ExecContext(ctx, "UPDATE agents SET config=NULL WHERE name=?", name)
+	_, err := goqu.NewTx("sqlite3", tx).Update("agents").Prepared(true).
+		Set(goqu.Record{"config": nil}).Where(goqu.Ex{"name": name}).Executor().ExecContext(ctx)
 	return err
 }
 
-type reader interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}
-
-func Get(ctx context.Context, r reader, name string) (Agent, error) {
+func Get(ctx context.Context, r storage.Reader, name string) (Agent, error) {
 	var a Agent
 	var data []byte
-	if err := r.QueryRowContext(ctx, "SELECT config FROM agents WHERE name=? AND config IS NOT NULL", name).Scan(&data); err != nil {
+	query := goqu.From("agents").Select("config").Where(goqu.Ex{"name": name}, goqu.C("config").IsNotNull())
+	if err := storage.Scan(ctx, r, query, &data); err != nil {
 		return a, err
 	}
 	err := json.Unmarshal(data, &a)
@@ -223,8 +210,14 @@ func Get(ctx context.Context, r reader, name string) (Agent, error) {
 }
 
 func (s *Store) Get(ctx context.Context, name string) (Agent, error) { return Get(ctx, s.db, name) }
+
+func (s *Store) list() *goqu.SelectDataset {
+	return s.db.From("agents").Prepared(true).
+		Select("config").Where(goqu.C("config").IsNotNull()).Order(goqu.C("name").Asc())
+}
+
 func (s *Store) List(ctx context.Context) ([]Agent, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT config FROM agents WHERE config IS NOT NULL ORDER BY name")
+	rows, err := s.list().Executor().QueryContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -246,7 +239,7 @@ func (s *Store) List(ctx context.Context) ([]Agent, error) {
 }
 
 func (s *Store) ListPage(ctx context.Context, after string) ([]Agent, error) {
-	page, err := storage.JSONPage[Agent](s.db.QueryContext(ctx, "SELECT config FROM agents WHERE name>? AND config IS NOT NULL ORDER BY name", after))
+	page, err := storage.JSONPage[Agent](s.list().Where(goqu.C("name").Gt(after)).Executor().QueryContext(ctx))
 	// Defaults omitted on disk may expand when returned to the caller.
 	used := 1
 	for i := range page {
@@ -263,12 +256,17 @@ func (s *Store) ListPage(ctx context.Context, after string) ([]Agent, error) {
 	return page, err
 }
 
+func WithGrants(name string) *goqu.SelectDataset {
+	return goqu.From("agents").
+		LeftJoin(goqu.T("active_grants"), goqu.On(goqu.I("agents.name").Eq(goqu.I("active_grants.name")))).
+		Where(goqu.Ex{"agents.name": name}, goqu.I("agents.config").IsNotNull())
+}
+
 // LiveGrants checks the running iteration's remaining grants in the caller's
 // transaction. A new role must never give an old process more authority.
-func LiveGrants(ctx context.Context, r reader, name string) ([]string, error) {
+func LiveGrants(ctx context.Context, r storage.Reader, name string) ([]string, error) {
 	var config, data []byte
-	err := r.QueryRowContext(ctx, `SELECT a.config, g.grants FROM agents a
- LEFT JOIN active_grants g ON a.name=g.name WHERE a.name=? AND a.config IS NOT NULL`, name).Scan(&config, &data)
+	err := storage.Scan(ctx, r, WithGrants(name).Select("agents.config", "active_grants.grants"), &config, &data)
 	if err != nil {
 		return nil, err
 	}
@@ -292,11 +290,15 @@ func LimitGrants(ctx context.Context, tx *sql.Tx, a Agent) error {
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, "INSERT OR REPLACE INTO active_grants(name,grants) VALUES(?,?)", a.Name, data)
+	_, err = goqu.NewTx("sqlite3", tx).Insert("active_grants").Prepared(true).
+		Rows(goqu.Record{"name": a.Name, "grants": data}).
+		OnConflict(goqu.DoUpdate("name", goqu.Record{"grants": goqu.I("excluded.grants")})).
+		Executor().ExecContext(ctx)
 	return err
 }
 
 func EndGrants(ctx context.Context, tx *sql.Tx, name string) error {
-	_, err := tx.ExecContext(ctx, "DELETE FROM active_grants WHERE name=?", name)
+	_, err := goqu.NewTx("sqlite3", tx).Delete("active_grants").Prepared(true).
+		Where(goqu.Ex{"name": name}).Executor().ExecContext(ctx)
 	return err
 }

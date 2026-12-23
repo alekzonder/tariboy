@@ -8,6 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"sync"
+
+	"github.com/alekzonder/tariboy/next/core/internal/storage"
+	"github.com/doug-martin/goqu/v9"
 )
 
 type Event struct {
@@ -28,17 +31,9 @@ func Open(db *sql.DB, retain int) (*Bus, error) {
 	if retain <= 0 {
 		return nil, errors.New("event retention must be positive")
 	}
-	_, err := db.Exec(`
- CREATE TABLE IF NOT EXISTS events (
-  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, data BLOB NOT NULL
- );
- CREATE TABLE IF NOT EXISTS event_cursors (
-  consumer TEXT PRIMARY KEY, ack INTEGER NOT NULL, offered INTEGER NOT NULL, reset BOOLEAN NOT NULL DEFAULT FALSE
- );`)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := db.Exec("DELETE FROM events WHERE id <= (SELECT max(id) FROM events) - ?", retain); err != nil {
+	q := goqu.New("sqlite3", db)
+	cutoff := q.From("events").Select(goqu.L("max(id) - ?", retain))
+	if _, err := q.Delete("events").Prepared(true).Where(goqu.C("id").Lte(cutoff)).Executor().Exec(); err != nil {
 		return nil, err
 	}
 	return &Bus{db: db, retain: retain, subscribers: make(map[chan Event]struct{})}, nil
@@ -50,12 +45,18 @@ func (b *Bus) Append(ctx context.Context, tx *sql.Tx, name string, data any) (Ev
 	if err != nil {
 		return Event{}, err
 	}
-	var id int64
-	err = tx.QueryRowContext(ctx, "INSERT INTO events(name,data) VALUES(?,?) RETURNING id", name, raw).Scan(&id)
+	q := goqu.NewTx("sqlite3", tx)
+	result, err := q.Insert("events").Prepared(true).Rows(goqu.Record{"name": name, "data": raw}).
+		Executor().ExecContext(ctx)
 	if err != nil {
 		return Event{}, err
 	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM events WHERE id <= ?", id-int64(b.retain)); err != nil {
+	id, err := result.LastInsertId()
+	if err != nil {
+		return Event{}, err
+	}
+	if _, err := q.Delete("events").Prepared(true).Where(goqu.C("id").Lte(id - int64(b.retain))).
+		Executor().ExecContext(ctx); err != nil {
 		return Event{}, err
 	}
 	return Event{ID: id, Name: name, Data: raw}, nil
@@ -73,13 +74,21 @@ func (b *Bus) Replay(ctx context.Context, consumer string) ([]Event, error) {
 	}
 	defer tx.Rollback()
 	var oldest, latest int64
-	if err := tx.QueryRowContext(ctx, "SELECT coalesce((SELECT min(id) FROM events),0),coalesce((SELECT max(id) FROM events),0)").Scan(&oldest, &latest); err != nil {
+	bounds := goqu.Select(
+		goqu.COALESCE(goqu.From("events").Select(goqu.MIN("id")), 0),
+		goqu.COALESCE(goqu.From("events").Select(goqu.MAX("id")), 0),
+	)
+	if err := storage.Scan(ctx, tx, bounds, &oldest, &latest); err != nil {
 		return nil, err
 	}
 	var ack int64
-	err = tx.QueryRowContext(ctx, "SELECT ack FROM event_cursors WHERE consumer=?", consumer).Scan(&ack)
+	cursor := goqu.Ex{"consumer": consumer}
+	q := goqu.NewTx("sqlite3", tx)
+	err = storage.Scan(ctx, tx, goqu.From("event_cursors").Select("ack").Where(cursor), &ack)
 	if errors.Is(err, sql.ErrNoRows) {
-		if _, err := tx.ExecContext(ctx, "INSERT INTO event_cursors(consumer,ack,offered) VALUES(?,?,?)", consumer, latest, latest); err != nil {
+		if _, err := q.Insert("event_cursors").Prepared(true).
+			Rows(goqu.Record{"consumer": consumer, "ack": latest, "offered": latest}).
+			Executor().ExecContext(ctx); err != nil {
 			return nil, err
 		}
 		return nil, tx.Commit()
@@ -97,7 +106,9 @@ func (b *Bus) Replay(ctx context.Context, consumer string) ([]Event, error) {
 		}
 	}
 	if n := len(batch); n > 0 {
-		if _, err := tx.ExecContext(ctx, "UPDATE event_cursors SET offered=?, reset=? WHERE consumer=?", batch[n-1].ID, batch[0].Reset, consumer); err != nil {
+		if _, err := q.Update("event_cursors").Prepared(true).
+			Set(goqu.Record{"offered": batch[n-1].ID, "reset": batch[0].Reset}).
+			Where(cursor).Executor().ExecContext(ctx); err != nil {
 			return nil, err
 		}
 	}
@@ -108,7 +119,8 @@ func (b *Bus) Replay(ctx context.Context, consumer string) ([]Event, error) {
 }
 
 func readBatch(ctx context.Context, tx *sql.Tx, ack int64) ([]Event, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT id,name,data FROM events WHERE id>? ORDER BY id LIMIT 100", ack)
+	rows, err := goqu.NewTx("sqlite3", tx).From("events").Prepared(true).Select("id", "name", "data").
+		Where(goqu.C("id").Gt(ack)).Order(goqu.C("id").Asc()).Limit(100).Executor().QueryContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -126,9 +138,15 @@ func readBatch(ctx context.Context, tx *sql.Tx, ack int64) ([]Event, error) {
 
 // Ack advances the durable cursor through the last successfully processed ID.
 func (b *Bus) Ack(ctx context.Context, consumer string, id int64) error {
-	result, err := b.db.ExecContext(ctx, `UPDATE event_cursors SET ack=?1
- WHERE consumer=?2 AND ?1>0 AND ?1 BETWEEN ack AND offered
- AND (NOT reset OR ?1=offered)`, id, consumer)
+	if id <= 0 {
+		return errors.New("invalid event acknowledgment")
+	}
+	allowed := goqu.And(
+		goqu.Ex{"consumer": consumer}, goqu.C("ack").Lte(id), goqu.C("offered").Gte(id),
+		goqu.Or(goqu.C("reset").IsFalse(), goqu.C("offered").Eq(id)),
+	)
+	result, err := goqu.New("sqlite3", b.db).Update("event_cursors").Prepared(true).
+		Set(goqu.Record{"ack": id}).Where(allowed).Executor().ExecContext(ctx)
 	if err != nil {
 		return err
 	}
@@ -195,6 +213,7 @@ func (b *Bus) Close() {
 
 // Forget drops a consumer cursor when the operator purges its data.
 func (b *Bus) Forget(ctx context.Context, tx *sql.Tx, consumer string) error {
-	_, err := tx.ExecContext(ctx, "DELETE FROM event_cursors WHERE consumer=?", consumer)
+	_, err := goqu.NewTx("sqlite3", tx).Delete("event_cursors").Prepared(true).
+		Where(goqu.Ex{"consumer": consumer}).Executor().ExecContext(ctx)
 	return err
 }

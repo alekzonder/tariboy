@@ -455,3 +455,38 @@ func TestConditionalSendRequiresHostCheck(t *testing.T) {
 		t.Fatal("ignored recipient condition")
 	}
 }
+
+func TestMailMigrations(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	// The initial schema matches pre-goose databases, without any version table.
+	initial, err := migrations.ReadFile("migrations/sqlite/00001_initial.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(string(initial)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(`INSERT INTO mail_letters(id,parent,sender,recipient,subject,body,kind,status,created,iteration_id)
+		VALUES(1,0,'agent:a','agent:b','','before goose','message','pending',1,'run')`); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.Peek(t.Context(), nil, "agent:b", 1)
+	if err != nil || got.Text != "before goose" || got.IterationID != "run" {
+		t.Fatal(got, err)
+	}
+	if _, err = db.Exec("INSERT INTO goose_mailkit_version(version_id,is_applied) VALUES(9223372036854775807,1)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = Open(db); err == nil {
+		t.Fatal("accepted future mail schema")
+	}
+}

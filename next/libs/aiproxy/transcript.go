@@ -12,6 +12,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/doug-martin/goqu/v9"
 	"golang.org/x/sys/unix"
 )
 
@@ -155,7 +156,11 @@ func (p *Proxy) compress(o Owner) error {
 func (p *Proxy) save(c *Call) error {
 	o := c.Owner
 	var active bool
-	err := p.db.QueryRow("SELECT COALESCE(MAX(last),0)+1, EXISTS(SELECT 1 FROM leases WHERE agent=? AND iteration=?) FROM audit_heads WHERE agent=? AND iteration=?", o.Agent, o.key(), o.Agent, o.key()).Scan(&c.ID, &active)
+	lease := p.db.From("leases").Where(o.filter())
+	q := p.db.From("audit_heads").Where(o.filter()).Select(
+		goqu.L("? + 1", goqu.COALESCE(goqu.MAX("last"), 0)), goqu.L("EXISTS ?", lease),
+	)
+	err := p.db.scan(context.Background(), q, &c.ID, &active)
 	if err != nil {
 		return err
 	}
@@ -204,7 +209,10 @@ func (p *Proxy) index(ctx context.Context, c Call) error {
 	if err != nil {
 		return err
 	}
-	_, err = p.db.ExecContext(ctx, "INSERT OR REPLACE INTO ai_requests VALUES(?,?,?,?)", c.Owner.Agent, c.Owner.key(), c.ID, metadata)
+	_, err = p.db.Insert("ai_requests").Prepared(true).Rows(goqu.Record{
+		"agent": c.Owner.Agent, "iteration": c.Owner.key(), "id": c.ID, "metadata": metadata,
+	}).OnConflict(goqu.DoUpdate("agent,iteration,id", goqu.Record{"metadata": goqu.I("excluded.metadata")})).
+		Executor().ExecContext(ctx)
 	return err
 }
 
@@ -261,8 +269,9 @@ func (p *Proxy) read(ctx context.Context, o Owner, visit func(Call) error) (stri
 		}
 	}
 	var count, head int64
-	if err := p.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE((SELECT last FROM audit_heads WHERE agent=? AND iteration=?),0)
- FROM ai_requests WHERE agent=? AND iteration=?`, o.Agent, o.key(), o.Agent, o.key()).Scan(&count, &head); err != nil {
+	lastID := p.db.From("audit_heads").Select("last").Where(o.filter())
+	q := p.db.From("ai_requests").Where(o.filter()).Select(goqu.COUNT("*"), goqu.COALESCE(lastID, 0))
+	if err := p.db.scan(ctx, q, &count, &head); err != nil {
 		return "", errAudit
 	}
 	if count != last || last != head {

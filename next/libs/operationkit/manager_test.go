@@ -477,3 +477,39 @@ func TestCleanupRetryAfterCompletion(t *testing.T) {
 		t.Fatal(res)
 	}
 }
+
+func TestOperationMigrations(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	check(t, err)
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	// The initial schema matches pre-goose databases, without any version table.
+	initial, err := migrations.ReadFile("migrations/sqlite/00001_initial.sql")
+	check(t, err)
+	_, err = db.Exec(string(initial))
+	check(t, err)
+	_, err = db.Exec(`INSERT INTO operations(id,kind,title,initiator,executor,request_id,status,created,finished,result)
+		VALUES(1,'build','','','','','succeeded',1,2,?)`, []byte("42"))
+	check(t, err)
+	store, err := Open(db, filepath.Join(t.TempDir(), "operations"), Policy{})
+	check(t, err)
+	defer store.Close()
+	got, err := store.Get(t.Context(), 1)
+	check(t, err)
+	if string(got.Result) != "42" {
+		t.Fatal(got)
+	}
+	_, err = db.Exec("INSERT INTO goose_operationkit_version(version_id,is_applied) VALUES(9223372036854775807,1)")
+	check(t, err)
+	_, err = db.Exec("UPDATE operations SET status='running',finished=0 WHERE id=1")
+	check(t, err)
+	if future, err := Open(db, store.dir, Policy{}); err == nil {
+		future.Close()
+		t.Fatal("accepted future operation schema")
+	}
+	got, err = store.Get(t.Context(), 1)
+	check(t, err)
+	if got.Status != "running" {
+		t.Fatal("changed operation in a future schema", got)
+	}
+}

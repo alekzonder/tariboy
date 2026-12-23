@@ -9,32 +9,32 @@ import (
 )
 
 // Only direct grants propagate. Reading an ancestor cannot open its other children.
-const rights = `(WITH RECURSIVE
- direct(key, power) AS (
-   SELECT key, 3 FROM tasks WHERE instance=?
-   UNION SELECT key, 2 FROM access WHERE instance=?
- ),
- down(key, power) AS (
-   SELECT key, power FROM direct
-   UNION SELECT t.key, d.power FROM tasks t JOIN down d ON t.parent=d.key
- ),
- up(key) AS (
-   SELECT key FROM direct
-   UNION SELECT t.parent FROM tasks t JOIN up u ON t.key=u.key WHERE t.parent IS NOT NULL
- )
- SELECT key, MAX(power) AS power FROM (
-   SELECT key, power FROM down
-   UNION ALL SELECT key, 1 FROM up
-   UNION ALL SELECT key, 3 FROM tasks WHERE queue IN (SELECT queue FROM owners WHERE instance=?)
- ) GROUP BY key) AS rights`
+func (q *transaction) rights() *goqu.SelectDataset {
+	match := goqu.Ex{"instance": q.actor.Instance}
+	direct := q.From("tasks").Select("key", goqu.V(3)).Where(match).
+		Union(q.From("access").Select("key", goqu.V(2)).Where(match))
+	down := q.From("direct").Select("key", "power").Union(
+		q.From("tasks").Select("tasks.key", "down.power").
+			Join(goqu.T("down"), goqu.On(goqu.I("tasks.parent").Eq(goqu.I("down.key")))))
+	up := q.From("direct").Select("key").Union(
+		q.From("tasks").Select("tasks.parent").
+			Join(goqu.T("up"), goqu.On(goqu.I("tasks.key").Eq(goqu.I("up.key")))).
+			Where(goqu.I("tasks.parent").IsNotNull()))
+	owned := q.From("owners").Select("queue").Where(match)
+	all := q.From("down").Select("key", "power").
+		UnionAll(q.From("up").Select("key", goqu.V(1))).
+		UnionAll(q.From("tasks").Select("key", goqu.V(3)).Where(goqu.C("queue").In(owned)))
+	return q.From(all.As("grants")).WithRecursive("direct(key,power)", direct).
+		WithRecursive("down(key,power)", down).WithRecursive("up(key)", up).
+		Select("key", goqu.MAX("power").As("power")).GroupBy("key")
+}
 
 func (q *transaction) visible() *goqu.SelectDataset {
 	ds := q.From(goqu.T("tasks").As("t")).Prepared(true)
 	if q.actor.Operator {
 		return ds
 	}
-	id := q.actor.Instance
-	return ds.Join(goqu.L(rights, id, id, id), goqu.On(goqu.I("rights.key").Eq(goqu.I("t.key"))))
+	return ds.Join(q.rights().As("rights"), goqu.On(goqu.I("rights.key").Eq(goqu.I("t.key"))))
 }
 
 func (q *transaction) canRoot(queue string) error {
@@ -126,12 +126,13 @@ func (q *transaction) queues(action string, in Input, agent Actor) (any, error) 
 
 func (s *Store) Agents(ctx context.Context) ([]Actor, error) {
 	agents := []Actor{}
-	err := goqu.New("sqlite3", s.DB).ScanStructsContext(ctx, &agents, `
- SELECT name,instance FROM owners
- UNION SELECT name,instance FROM access
- UNION SELECT assignee,instance FROM tasks WHERE instance<>''
- UNION SELECT name,instance FROM deliveries WHERE sent=0 AND instance<>''
- UNION SELECT name,instance FROM goal_state`)
+	q := goqu.New("sqlite3", s.DB)
+	assigned := goqu.C("instance").Neq("")
+	err := q.From("owners").Prepared(true).Select("name", "instance").
+		Union(q.From("access").Select("name", "instance")).
+		Union(q.From("tasks").Select("assignee", "instance").Where(assigned)).
+		Union(q.From("deliveries").Select("name", "instance").Where(goqu.Ex{"sent": 0}, assigned)).
+		Union(q.From("goal_state").Select("name", "instance")).ScanStructsContext(ctx, &agents)
 	return agents, err
 }
 

@@ -5,27 +5,35 @@ import (
 	"database/sql"
 	"fmt"
 	"time"
+
+	"github.com/doug-martin/goqu/v9"
 )
 
 // Expire closes requests even if the sender has no room for a notice yet.
 func (s *Store) Expire(ctx context.Context, tx *sql.Tx, now time.Time) ([]Letter, error) {
-	return within(ctx, s.db, tx, func(tx *sql.Tx) ([]Letter, error) {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO mail_outbox SELECT id FROM mail_letters
- WHERE status='pending' AND deadline<=? ORDER BY deadline,id LIMIT ?`, now.UnixNano(), s.policy.PageSize); err != nil {
+	return within(ctx, s.db, tx, func(tx *goqu.TxDatabase) ([]Letter, error) {
+		id := goqu.C("id")
+		expired := tx.From("mail_letters").Select(id).
+			Where(goqu.C("status").Eq("pending"), goqu.C("deadline").Lte(now.UnixNano())).
+			Order(goqu.C("deadline").Asc(), id.Asc()).Limit(uint(s.policy.PageSize))
+		if _, err := tx.Insert("mail_outbox").Cols("letter").FromQuery(expired).
+			Prepared(true).Executor().ExecContext(ctx); err != nil {
 			return nil, err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE mail_letters SET status='expired'
- WHERE status='pending' AND id IN (SELECT letter FROM mail_outbox)`); err != nil {
+		if _, err := tx.Update("mail_letters").Set(goqu.Record{"status": "expired"}).
+			Where(goqu.C("status").Eq("pending"), id.In(tx.From("mail_outbox").Select("letter"))).
+			Prepared(true).Executor().ExecContext(ctx); err != nil {
 			return nil, err
 		}
-		rows, err := tx.QueryContext(ctx, "SELECT "+columns+` FROM mail_letters WHERE id IN (
- SELECT id FROM (SELECT id,sender,row_number() OVER (PARTITION BY sender ORDER BY id) AS position
- FROM mail_letters JOIN mail_outbox ON id=letter) AS sender_address
- WHERE sender NOT LIKE 'agent:%' OR position <= ? - (
- SELECT count(*) FROM mail_letters AS inbox WHERE inbox.recipient=sender_address.sender
- AND (status='pending' OR (status='notice' AND is_read=0))))
- ORDER BY id LIMIT ?`, s.policy.MaxQueueSize, s.policy.PageSize)
-		due, err := s.collect(rows, err, false)
+		position := goqu.ROW_NUMBER().Over(goqu.W().PartitionBy("sender").OrderBy(id.Asc()))
+		outbox := tx.From("mail_letters").WithDialect(returningDialect).
+			Join(goqu.T("mail_outbox"), goqu.On(id.Eq(goqu.C("letter")))).
+			Select(id, "sender", position.As("position"))
+		queued := tx.From(goqu.T("mail_letters").As("inbox")).Select(goqu.COUNT("*")).
+			Where(goqu.I("inbox.recipient").Eq(goqu.I("outbox.sender")), openLetter)
+		ready := tx.From(outbox.As("outbox")).Select(id).
+			Where(goqu.Or(goqu.C("sender").NotLike("agent:%"), goqu.C("position").Lte(goqu.L("? - ?", s.policy.MaxQueueSize, queued))))
+		due, err := s.collect(ctx, tx, id.In(ready), false)
 		if err != nil {
 			return nil, err
 		}
@@ -35,7 +43,7 @@ func (s *Store) Expire(ctx context.Context, tx *sql.Tx, now time.Time) ([]Letter
 			if err != nil {
 				return nil, err
 			}
-			if _, err = tx.ExecContext(ctx, "DELETE FROM mail_outbox WHERE letter=?", l.ID); err != nil {
+			if _, err = tx.Delete("mail_outbox").Where(goqu.C("letter").Eq(l.ID)).Prepared(true).Executor().ExecContext(ctx); err != nil {
 				return nil, err
 			}
 		}

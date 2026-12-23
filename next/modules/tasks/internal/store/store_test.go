@@ -1,10 +1,15 @@
 package store
 
 import (
+	"context"
+	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 	"testing/fstest"
+
+	"github.com/pressly/goose/v3"
 )
 
 func openDB(t *testing.T, path string) *Store {
@@ -91,4 +96,12 @@ func TestRefuseSymlink(t *testing.T) {
 		s.DB.Close()
 		t.Fatal("opened unrelated file")
 	}
+}
+
+func TestIgnoreHostMigrations(t *testing.T) {
+	t.Cleanup(goose.ResetGlobalMigrations)
+	goose.AddNamedMigrationContext("99999_host.go", func(context.Context, *sql.Tx) error {
+		return errors.New("host migration ran on tasks database")
+	}, nil)
+	openDB(t, filepath.Join(t.TempDir(), "tasks.db"))
 }

@@ -63,7 +63,7 @@ func openDB(path string) (*sql.DB, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec("PRAGMA schema_version"); err != nil {
+	if err := migrate(db); err != nil {
 		db.Close()
 		return nil, err
 	}
