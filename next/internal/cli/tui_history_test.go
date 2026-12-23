@@ -286,3 +286,33 @@ func TestTUIToolAtBottom(t *testing.T) {
 		t.Fatal("Ctrl+End did not resume following")
 	}
 }
+
+func TestTUIHistoryKeepsLiveApproval(t *testing.T) {
+	m := navModel(t)
+	var th core.Thread
+	th.ID, th.Status = "x", "ready"
+	m.replaceRows([]sessionRow{threadRow(th)})
+	m.open(m.sessions[0].target)
+	s := threadSnapshot{thread: th}
+	th.Status = "permission"
+	th.Permissions = []harnesskit.Event{{PermissionID: "new"}}
+	m.replaceRows([]sessionRow{threadRow(th)})
+	m.restoreHistory(s)
+	if m.current().status != "Approve" {
+		t.Fatal("history replaced a live permission")
+	}
+}
+
+func TestTUIReadingAnchor(t *testing.T) {
+	m := navModel(t)
+	m.resize(120, 32)
+	m.open(target{"thread", "a"})
+	m.history = timeline{{Kind: "message", Text: strings.Repeat("before ", 200)}, {Kind: "message", Text: "anchor"}, {Kind: "message", Text: strings.Repeat("after ", 400)}}
+	m.renderFeed()
+	before, _, _ := strings.Cut(m.feed.GetContent(), "anchor")
+	m.feed.SetYOffset(strings.Count(before, "\n"))
+	m.resize(42, 20)
+	if !strings.Contains(strings.Split(m.feed.View(), "\n")[0], "anchor") {
+		t.Fatal("resize lost place")
+	}
+}

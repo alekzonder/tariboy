@@ -183,21 +183,44 @@ func (m *workspace) filterLine(width int) string {
 	return line
 }
 
+// Add parent components only where two server directories share a name.
+func projectNames(rows []sessionRow) map[string]string {
+	names := map[string]string{}
+	for _, s := range rows {
+		if dir := project(s); dir != "" {
+			names[dir] = filepath.Base(dir)
+		}
+	}
+	for {
+		counts := map[string]int{}
+		for _, name := range names {
+			counts[name]++
+		}
+		changed := false
+		for dir, name := range names {
+			if counts[name] < 2 || dir == name {
+				continue
+			}
+			parent := strings.TrimSuffix(strings.TrimSuffix(dir, name), "/")
+			start := strings.LastIndexByte(parent, '/') + 1
+			if start >= len(dir)-len(name) {
+				start = 0
+			}
+			names[dir] = dir[start:]
+			changed = true
+		}
+		if !changed {
+			return names
+		}
+	}
+}
+
 func (m *workspace) centerRows(rows []sessionRow, width int, compact bool) ([]string, []int, int) {
 	var lines []string
 	var hits []int
 	at := 0
 	peers := similarTitles(rows, width)
-	names := map[string]string{}
-	for _, s := range rows {
-		dir := project(s)
-		base := filepath.Base(dir)
-		if other, ok := names[base]; ok && other != dir {
-			names[base] = ""
-		} else {
-			names[base] = dir
-		}
-	}
+	names := projectNames(rows)
 	for i, s := range rows {
 		if i == 0 || m.group(rows[i-1]) != m.group(s) {
 			g := m.group(s)
@@ -208,14 +231,14 @@ func (m *workspace) centerRows(rows []sessionRow, width int, compact bool) ([]st
 			if m.byProject {
 				if g == "" {
 					g = "No project"
-				} else if base := filepath.Base(g); names[base] != "" {
-					g = base
+				} else {
+					g = names[g]
 				}
 			}
 			lines = append(lines, lipgloss.NewStyle().Bold(true).Render(short(g, width-5))+muted.Render(fmt.Sprintf(" %d", count)))
 			hits = append(hits, -1)
 		}
-		label := m.sessionLabel(s, i, width, peers[i], compact)
+		label := m.sessionLabel(s, i, width, peers[i], names[project(s)], compact)
 		for _, line := range strings.Split(label, "\n") {
 			if i == m.cursor {
 				at = len(lines)
@@ -274,7 +297,7 @@ func (m *workspace) sidebar(w int) string {
 	return body.Render(strings.Join(lines, "\n"))
 }
 
-func (m *workspace) sessionLabel(s sessionRow, i, width int, peer string, compact bool) string {
+func (m *workspace) sessionLabel(s sessionRow, i, width int, peer, dir string, compact bool) string {
 	state := m.activity(s)
 	marker := "  "
 	focused := m.onSide() && i == m.cursor
@@ -299,8 +322,8 @@ func (m *workspace) sessionLabel(s sessionRow, i, width int, peer string, compac
 		}
 	}
 	detail := state
-	if dir := project(s); dir != "" && !m.byProject {
-		detail = sessionMeta(state, filepath.Base(dir))
+	if dir != "" && !m.byProject {
+		detail = sessionMeta(state, dir)
 	}
 	if m.byProject {
 		detail = sessionMeta(state, cmp.Or(s.kind, "Session"))

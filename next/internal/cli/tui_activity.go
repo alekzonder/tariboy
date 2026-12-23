@@ -35,7 +35,7 @@ func (m *workspace) tick() tea.Cmd {
 	}
 	if !busy {
 		for _, s := range m.sessions {
-			if bucket(s.status) == 2 {
+			if (m.sideWidth() > 0 || s.target == m.selected) && bucket(s.status) == 2 {
 				busy = true
 				break
 			}

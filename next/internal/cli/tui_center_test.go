@@ -90,3 +90,25 @@ func TestTUIShortcuts(t *testing.T) {
 		t.Fatal("chord lost draft")
 	}
 }
+
+func TestTUILongProjectNames(t *testing.T) {
+	m := navModel(t)
+	m.resize(120, 32)
+	for _, id := range []string{"teamA", "teamB"} {
+		var th core.Thread
+		th.ID, th.Title, th.CWD, th.Status = id, "work", "/a/very/long/shared/working/directory/"+id+"/app", "ready"
+		m.sessions = append(m.sessions, threadRow(th))
+	}
+	for _, byProject := range []bool{false, true} {
+		m.changeGroup(0, byProject)
+		selected := m.focusedRow()
+		m.replaceRows([]sessionRow{m.sessions[1], m.sessions[0]})
+		if m.focusedRow() != selected {
+			t.Fatal("live reorder changed selection")
+		}
+		view := ansi.Strip(m.sidebar(m.sideWidth()))
+		if !strings.Contains(view, "teamA/app") || !strings.Contains(view, "teamB/app") {
+			t.Error("ambiguous projects", m.byProject)
+		}
+	}
+}

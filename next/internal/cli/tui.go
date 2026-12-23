@@ -94,7 +94,7 @@ type workspace struct {
 	events, history        timeline
 	historyInfo            string
 	replayTurn             string
-	liveLines              []int
+	eventLines, liveLines  []int
 	unread                 int
 	conversations          map[target]conversation
 	cursorRPC              core.ThreadCursor

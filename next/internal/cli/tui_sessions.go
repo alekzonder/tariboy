@@ -75,11 +75,18 @@ func (m *workspace) replaceRows(rows []sessionRow) {
 	}
 	m.cursor = min(m.cursor, max(0, len(next)-1))
 	if m.selected.id != "" && m.current().settings == nil {
-		p := m.top()
-		m.open(target{})
-		if p != nil && (p.locked || p.text != nil) {
-			m.pages = []*page{p}
+		pages := m.pages
+		for i, p := range pages {
+			if p.actions || p.slash || p.refreshDetails != nil || p.form != nil && (p.form.initial["id"] == m.selected.id || p.form.initial["name"] == m.selected.id) {
+				pages = pages[:i]
+				break
+			}
 		}
+		if p := m.top(); p != nil && (p.locked || p.text != nil && len(p.items) == 0) && len(pages) < len(m.pages) {
+			pages = []*page{p}
+		}
+		m.open(target{})
+		m.pages = pages
 		m.notice = "Session no longer available"
 	}
 	for t := range m.drafts {

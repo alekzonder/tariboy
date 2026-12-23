@@ -96,6 +96,19 @@ func (m *workspace) sizeEditor() {
 	}
 }
 func (m *workspace) resize(w, h int) {
+	offset := m.feed.YOffset()
+	event := -1
+	if !m.feed.AtBottom() && m.toolFocus == 0 {
+		for i, start := range m.eventLines {
+			if start > offset {
+				break
+			}
+			event = i
+		}
+		if event >= 0 {
+			offset -= m.eventLines[event]
+		}
+	}
 	m.width, m.height = w, h
 	width := m.bodyWidth()
 	bottom := m.feed.AtBottom()
@@ -108,6 +121,13 @@ func (m *workspace) resize(w, h int) {
 	}
 	if m.selected.id != "" {
 		m.renderFeed()
+		if event >= 0 && event < len(m.eventLines) {
+			start := m.eventLines[event]
+			if event+1 < len(m.eventLines) {
+				offset = min(offset, max(0, m.eventLines[event+1]-start-1))
+			}
+			m.feed.SetYOffset(start + offset)
+		}
 	}
 	for _, p := range m.pages {
 		if p.text != nil {
@@ -318,13 +338,11 @@ func (m *workspace) renderFeed() {
 		line += strings.Count(wrapped, "\n")
 	}
 	appendText(safeText(ansi.Strip(m.journal)))
-	m.liveLines = m.liveLines[:0]
-	for part, events := range []timeline{m.history, m.events} {
+	m.eventLines = m.eventLines[:0]
+	for _, events := range []timeline{m.history, m.events} {
 		failed := 0
 		for _, e := range events {
-			if part == 1 {
-				m.liveLines = append(m.liveLines, line)
-			}
+			m.eventLines = append(m.eventLines, line)
 			start := line
 			if e.Kind == "started" || e.Kind == "user" {
 				failed = 0
@@ -364,7 +382,7 @@ func (m *workspace) renderFeed() {
 			}
 		}
 	}
-	m.liveLines = append(m.liveLines, line)
+	m.liveLines = append(m.eventLines[len(m.history):], line)
 	if b.Len() == 0 {
 		b.WriteString(muted.Render(short(m.emptyFeed(), m.bodyWidth())))
 	}
@@ -399,7 +417,7 @@ func eventLine(e harnesskit.Event, expanded bool, width int) string {
 	text, status := safeText(e.Text), safeText(e.Status)
 	switch e.Kind {
 	case "delta", "message":
-		return "\n• " + chatMarkdown(text, width-2) + "\n"
+		return "\n• " + strings.ReplaceAll(chatMarkdown(text, width-2), "\n", "\n  ") + "\n"
 	case "user":
 		return "\n" + lipgloss.NewStyle().Background(lipgloss.Color("236")).Width(width).Render("› "+text) + "\n"
 	case "notice":
@@ -493,7 +511,7 @@ func (m *workspace) pageOffset(p *page) int {
 		return 0
 	}
 	_, step := m.menuLayout(p)
-	height := 2 + step*len(p.items)
+	height := 2 + max(1, step*len(p.items))
 	if p.text != nil {
 		height = 3 + p.text.Height() + len(p.items)
 	}

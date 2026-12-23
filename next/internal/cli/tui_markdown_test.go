@@ -29,3 +29,10 @@ func TestTUIRichMarkdown(t *testing.T) {
 		}
 	}
 }
+
+func TestTUIReplyTableAlignment(t *testing.T) {
+	out := ansi.Strip(eventLine(harnesskit.Event{Kind: "message", Text: "| x | y |\n|---|---|\n| 1 | 2 |"}, false, 40))
+	if !strings.Contains(out, "• ┌") || !strings.Contains(out, "\n  └") {
+		t.Fatal(out)
+	}
+}
