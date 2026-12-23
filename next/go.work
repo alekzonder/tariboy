@@ -15,5 +15,6 @@ use (
 	./libs/operationkit
 	./libs/rpckit
 	./modules/echo
+	./modules/tasks
 	./tbox
 )
