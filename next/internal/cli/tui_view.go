@@ -14,8 +14,8 @@ import (
 )
 
 const tuiHelp = `Sessions
-  ↑ ↓  select     Enter  open     /  search     Tab  switch focus
-  Ctrl+G  single pane    ← / →  jump to threads / agents in the list
+  ↑ ↓  select     → / Enter  open     /  search     Esc  back
+  Ctrl+G  group by type / project     Tab  filter     Shift+↑ ↓  group
   F3   new thread      F4  new agent      F6  edit settings
   Working  active run     Approve  F2 needed     Done  finished in background
   F2 / F6  act on the focused row or open conversation
@@ -24,7 +24,8 @@ const tuiHelp = `Sessions
   Ctrl+K   mail, images, modules, operations, access and settings
 
 Conversation
-  ←  session list when the message is empty
+  ←  sessions with empty input    Ctrl+X A  sessions    Ctrl+X O  chat only
+  ?  shortcuts     /  commands     Esc  keep literal slash input
   Enter  send     Ctrl+J  new line     Ctrl+T  tool details
   F8  expand or shrink editor
   Alt+↑ ↓  select tool    Enter  toggle    Alt+D  diagnostics    Esc  write
@@ -81,18 +82,27 @@ func (m *workspace) bodyWidth() int {
 	}
 	return m.width - m.sideWidth() - 4
 }
+func (m *workspace) sizeEditor() {
+	height := min(3, m.input.Height())
+	if m.largeInput {
+		height = max(3, m.height-10)
+	}
+	bottom := m.feed.AtBottom()
+	m.input.MaxHeight = max(3, height)
+	m.input.SetHeight(height)
+	m.feed.SetHeight(max(1, m.height-9-height))
+	if bottom {
+		m.feed.GotoBottom()
+	}
+}
 func (m *workspace) resize(w, h int) {
 	m.width, m.height = w, h
 	width := m.bodyWidth()
 	bottom := m.feed.AtBottom()
 	m.input.SetWidth(width)
-	height := 3
-	if m.largeInput {
-		height = max(3, h-10)
-	}
-	m.input.SetHeight(height)
+	m.sizeEditor()
 	m.feed.SetWidth(width)
-	m.feed.SetHeight(max(1, h-8-height))
+
 	if bottom {
 		m.feed.GotoBottom()
 	}
@@ -121,7 +131,7 @@ func (m *workspace) View() tea.View {
 	if left < m.width {
 		body := m.conversation()
 		if m.help && !m.onSide() {
-			body = m.helpView()
+			body = m.contextAbove(m.helpView(), max(1, m.height-9))
 		}
 		if p := m.top(); p != nil {
 			body = m.pageView(p)
@@ -144,7 +154,7 @@ func (m *workspace) View() tea.View {
 	}
 	foot := muted.Render(m.shortcuts())
 	if left > 0 && left < m.width && !m.onSide() {
-		foot = muted.Render(short("^x a focus Command Center", left-2) + strings.Repeat(" ", max(2, left-25)) + short(m.shortcuts(), m.width-left-2))
+		foot = muted.Render(short("^x a focus Command Center", left-2) + strings.Repeat(" ", max(2, left-25)) + m.shortcuts())
 	}
 	v := tea.NewView(lipgloss.JoinHorizontal(lipgloss.Top, panes...) + "\n " + info + "\n " + foot)
 	v.AltScreen = true
@@ -185,6 +195,9 @@ func (m *workspace) shortcuts() string {
 		hints = "Enter Toggle  Esc Write  Alt+D Diagnostics  Alt+↑↓ Tool"
 	} else {
 		hints = "← Sessions  ? Help  ^K Workspace  F2 Actions  F6 Settings"
+		if m.input.Value() != "" {
+			hints = "^X A Sessions  ^K Workspace  F2 Actions  F6 Settings"
+		}
 		if key, _ := m.destination(); key != "" {
 			hints = "Enter Send  ^J Newline  " + hints
 		}
@@ -192,7 +205,11 @@ func (m *workspace) shortcuts() string {
 			hints = "Esc Stop  " + hints
 		}
 	}
-	for ansi.StringWidth(hints) > m.width-2 {
+	limit := m.width - 2
+	if !m.onSide() {
+		limit -= m.sideWidth()
+	}
+	for ansi.StringWidth(hints) > limit {
 		hints = hints[:strings.LastIndex(hints, "  ")]
 	}
 	return hints
@@ -200,7 +217,7 @@ func (m *workspace) shortcuts() string {
 
 func (m *workspace) conversation() string {
 	if m.selected.id == "" {
-		return mint.Render("Welcome to Tariboy") + "\n\n" + lipgloss.NewStyle().Width(m.bodyWidth()).Render("Select a thread or agent on the left.\n\nF3    New thread\nF4    New agent\nCtrl K    Workspace\nF1    Keyboard shortcuts")
+		return mint.Bold(true).Render(">_ Tariboy  "+short(m.config.Context, m.bodyWidth()-12)) + "\n\n" + lipgloss.NewStyle().Width(m.bodyWidth()).Render("Select a thread or agent on the left.\n\nF3    New thread\nF4    New agent\nCtrl K    Workspace\nF1    Keyboard shortcuts")
 	}
 	s := m.current()
 	key, _ := m.destination()
@@ -244,16 +261,21 @@ func (m *workspace) conversation() string {
 		subtitle = amber.Render(keys)
 	}
 	status = short(status, w-10)
-	header := mint.Render(middle(strings.ReplaceAll(safeText(s.title), "\n", " "), w-2-ansi.StringWidth(status))) + "  " + muted.Render(status)
-	rule := m.composerRule(w)
-	if live := m.liveStatus(s, w); live != "" {
-		rule = live + "\n" + rule
+	name := strings.ReplaceAll(safeText(s.title), "\n", " ")
+	prefix := ">_ Tariboy · "
+	if w-ansi.StringWidth(status) < 20 {
+		prefix = ""
 	}
+	header := lipgloss.NewStyle().Bold(true).Render(prefix+middle(name, w-2-ansi.StringWidth(status)-ansi.StringWidth(prefix))) + "  " + muted.Render(status)
+	if !terminal {
+		subtitle = muted.Render(short(sessionMeta(project(s), s.kind, m.config.Context), w))
+	}
+	rule := m.liveStatus(s, w) + "\n" + m.composerRule(w)
 	info := m.historyInfo
 	if info == loadingHistory {
 		info = ""
 	}
-	return header + "\n" + subtitle + "\n" + m.feed.View() + "\n" + rule + "\n" + m.input.View() + "\n" + muted.Render(short(cmp.Or(info, s.meta), w))
+	return header + "\n" + subtitle + "\n" + m.feed.View() + "\n" + rule + "\n" + m.input.View() + "\n" + muted.Render(strings.Repeat("─", w)) + "\n" + muted.Render(short(cmp.Or(info, s.meta), w))
 }
 
 func (m *workspace) composerRule(w int) string {
@@ -335,8 +357,10 @@ func (m *workspace) renderFeed() {
 			appendText(rendered)
 			m.tools = append(m.tools, toolRow{id, start, line - start, e})
 			m.toolHits[start] = i
-			if !expanded && line > start+1 {
-				m.toolHits[start+1] = i
+			if !expanded {
+				for y := start + 1; y < line; y++ {
+					m.toolHits[y] = i
+				}
 			}
 		}
 	}
@@ -375,9 +399,9 @@ func eventLine(e harnesskit.Event, expanded bool, width int) string {
 	text, status := safeText(e.Text), safeText(e.Status)
 	switch e.Kind {
 	case "delta", "message":
-		return "\n" + violet.Render("Assistant") + "\n" + chatMarkdown(text, width) + "\n"
+		return "\n• " + chatMarkdown(text, width-2) + "\n"
 	case "user":
-		return "\n" + mint.Render("You") + "\n" + text + "\n"
+		return "\n" + lipgloss.NewStyle().Background(lipgloss.Color("236")).Width(width).Render("› "+text) + "\n"
 	case "notice":
 		return muted.Render(text) + "\n"
 	case "started":
@@ -389,7 +413,7 @@ func eventLine(e harnesskit.Event, expanded bool, width int) string {
 	case "tool", "result":
 		return toolLine(e, expanded, width)
 	case "error":
-		return amber.Render(status+" "+text) + "\n"
+		return lipgloss.NewStyle().Foreground(lipgloss.Color("1")).Render("■ "+status+" "+text) + "\n"
 	default:
 		return muted.Render(strings.TrimSpace(safeText(e.Kind)+"  "+status+"  "+text)) + "\n"
 	}

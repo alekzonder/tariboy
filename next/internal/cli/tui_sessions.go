@@ -17,10 +17,12 @@ import (
 )
 
 type conversation struct {
-	events, history timeline
-	cursor          core.ThreadCursor
-	offset, unread  int
-	reading         bool
+	events, history   timeline
+	cursor            core.ThreadCursor
+	offset, unread    int
+	reading, expanded bool
+	toggled           map[toolID]bool
+	iterationID       string
 }
 
 type sessionRow struct {
@@ -83,9 +85,7 @@ func (m *workspace) replaceRows(rows []sessionRow) {
 	for t := range m.drafts {
 		if !slices.ContainsFunc(rows, func(row sessionRow) bool { return row.target == t }) {
 			delete(m.drafts, t)
-			if t.kind == "thread" {
-				delete(m.conversations, t.id)
-			}
+			delete(m.conversations, t)
 		}
 	}
 }
@@ -131,10 +131,13 @@ func (m *workspace) open(t target) tea.Cmd {
 	}
 	if m.selected.id != "" {
 		m.drafts[m.selected] = m.input.Value()
+		saved := conversation{offset: m.feed.YOffset(), unread: m.unread, reading: !m.feed.AtBottom(), expanded: m.expanded, toggled: m.toggled, iterationID: m.iteration.ID}
+		if m.selected.kind == "thread" {
+			saved.events, saved.history, saved.cursor = m.events, m.history, m.cursorRPC
+		}
+		m.conversations[m.selected] = saved
 	}
-	if m.selected.kind == "thread" {
-		m.conversations[m.selected.id] = conversation{events: m.events, history: m.history, cursor: m.cursorRPC, offset: m.feed.YOffset(), unread: m.unread, reading: !m.feed.AtBottom()}
-	}
+	saved := m.conversations[t]
 	reload := t == m.selected
 	m.selected = t
 	for i, s := range m.filtered() {
@@ -149,6 +152,7 @@ func (m *workspace) open(t target) tea.Cmd {
 		}
 	}
 	m.input.SetValue(m.drafts[t])
+	m.sizeEditor()
 	m.pages = nil
 	m.epoch++
 	m.clock.history = time.Now()
@@ -159,8 +163,7 @@ func (m *workspace) open(t target) tea.Cmd {
 		m.iteration = core.Iteration{}
 		m.feed.SetContent("")
 		m.toolFocus, m.tools = 0, nil
-		m.expanded = false
-		clear(m.toggled)
+		m.expanded, m.toggled = saved.expanded, saved.toggled
 		clear(m.toolHits)
 	}
 	focus := m.focus(t.id == "")
@@ -171,7 +174,6 @@ func (m *workspace) open(t target) tea.Cmd {
 	if t.kind != "thread" {
 		return focus
 	}
-	saved := m.conversations[t.id]
 	m.events, m.cursorRPC = saved.events, saved.cursor
 	m.history, m.unread = saved.history, saved.unread
 	m.historyInfo = loadingHistory
@@ -256,6 +258,14 @@ func (m *workspace) receive(x streamUpdate) tea.Cmd {
 		m.historyInfo = hint + execution(options{}, data).Error()
 	}
 	m.renderFeed()
+	if m.selected.kind == "agent" && len(m.feed.GetContent()) > 0 {
+		if saved, ok := m.conversations[m.selected]; ok {
+			if saved.reading && saved.iterationID == m.iteration.ID {
+				m.feed.SetYOffset(saved.offset)
+			}
+			delete(m.conversations, m.selected)
+		}
+	}
 	for _, p := range m.pages {
 		if p.refreshDetails != nil {
 			p.refreshDetails()
@@ -325,6 +335,9 @@ func (m *workspace) send() tea.Cmd {
 }
 
 func (m *workspace) finishSend(sel target, value string, err error) {
+	if m.tab != 0 {
+		defer m.pointAt(m.focusedRow())
+	}
 	m.busy = false
 	m.sending = target{}
 	if err != nil {
@@ -342,13 +355,14 @@ func (m *workspace) finishSend(sel target, value string, err error) {
 			if m.selected == sel {
 				m.events.add(prompt)
 				m.renderFeed()
-			} else if c, ok := m.conversations[sel.id]; ok {
+			} else if c, ok := m.conversations[sel]; ok {
 				c.events.add(prompt)
-				m.conversations[sel.id] = c
+				m.conversations[sel] = c
 			}
 		}
 		if m.selected == sel && m.input.Value() == value {
 			m.input.Reset()
+			m.sizeEditor()
 		}
 		if m.drafts[sel] == value {
 			delete(m.drafts, sel)

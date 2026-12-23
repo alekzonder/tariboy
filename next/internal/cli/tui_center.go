@@ -77,17 +77,22 @@ func (m *workspace) pointAt(t target) bool {
 	return false
 }
 
-func (m *workspace) changeGroup(tab int, byProject bool) {
-	var t target
+func (m *workspace) focusedRow() target {
 	if rows := m.filtered(); m.cursor < len(rows) {
-		t = rows[m.cursor].target
+		return rows[m.cursor].target
 	}
+	return target{}
+}
+
+func (m *workspace) changeGroup(tab int, byProject bool) {
+	t := m.focusedRow()
 	m.byProject, m.tab = byProject, tab
 	m.pointAt(t)
 }
 
 func (m *workspace) jumpGroup(rows []sessionRow, step int) {
-	if len(rows) == 0 {
+	if m.cursor >= len(rows) {
+		m.cursor = 0
 		return
 	}
 	i := m.cursor

@@ -38,13 +38,16 @@ output must be terminals. Use the individual CLI commands for scripts.
 
 | Key | Action |
 | --- | --- |
-| Up / Down, Enter | Cycle through rows and open the selection |
+| Up / Down, Right or Enter | Move through sessions and open the selection |
 | Home / End | Jump to the first or last item |
-| / | Search sessions, menus, choices or form fields by name |
-| Tab / Shift+Tab | Switch panes while keeping the open page and edits |
-| Left | Focus the session list when the message is empty |
-| Left / Right in the list | Jump to threads / agents |
-| Ctrl+G | Toggle single-pane mode |
+| / | Search the list, menu or form. With an empty message, open commands |
+| ? | Show shortcuts in the list or an empty editor |
+| n | Choose a new thread or agent in the list |
+| Tab / Shift+Tab | Cycle list filters. With a page open, switch panes and keep edits |
+| Left | Focus the session list with a completely empty editor |
+| Ctrl+X then A or O | Focus the list even with a draft, or show only the conversation |
+| Shift+Up / Shift+Down in the list | Jump to the previous or next group |
+| Ctrl+G in the list | Switch between grouping by type and by project |
 | F3 / F4 | Create a thread or an agent |
 | F2 / F6 | Open actions or settings for the focused row or open conversation |
 | Ctrl+K | Open the workspace sections |
@@ -60,29 +63,49 @@ output must be terminals. Use the individual CLI commands for scripts.
 | Esc | Close a page, leave tool selection or stop the active turn when the empty editor shows Esc Stop |
 | Ctrl+C | Exit without stopping work |
 
-From any menu, search or form, press Tab and select a thread or agent
-with Up, Down and Enter. Click a session to open it directly. The ❯
-marker shows the focused row. A dot marks the open session when the
-cursor is elsewhere. Similar titles show the distinguishing part or a short ID.
-The footer shows the selected session, status and directory. Search
-reveals the matching text and counts results. Esc in the list clears the filter. In session search,
-Enter opens the first match and Down moves into the results. Tab returns to the page without closing it.
+Command Center opens with Threads above Agents. Project groups use the
+working directories configured on the server. At 100 columns and above
+the conversation fits beside the list. Smaller terminals show the focused
+pane. The minimum size is 30 columns by 14 lines.
+
+Use Left in an empty editor, then Up or Down to preview the selection
+in the footer. Right, Enter or a click opens it. The › marker follows
+the cursor. A dot marks the open session. Esc clears a search first,
+then hides the list and returns to the open conversation. Tab from the
+editor focuses the list. With a page open, Tab returns to the page.
+
+Search by name, ID or directory. Enter opens a match and Down moves into
+the results. The counts for All, Needs you, Working and Ready follow the
+search. Needs you includes approval requests, failures, lost sessions
+and uncertain delivery.
+
+In an empty editor, type `/` to choose `/new`, `/agent`, `/sessions`,
+`/actions`, `/settings`, `/workspace` or `/help`. Esc keeps the literal text
+in the editor. Pasting a path leaves it as text.
+
 If you would lose unsaved form edits, choose Keep editing (also Esc) or
 Discard changes. The prompt also applies when closing a changed form
 or quitting. Wait for any pending one-time credentials before switching.
 
-The conversation formats headings, emphasis, lists, inline code and
-fenced code in assistant replies. A turn can finish even if some tools
-failed. The live summary counts reported failures. Click a tool row to
-toggle its details. Below
-64 columns the list and conversation share one pane. Use Tab to switch.
-Drafts stay in memory while switching sessions. Leaving the workspace
-discards them. The workspace follows session lists, activity and the
+Assistant replies in history and live output support Markdown headings,
+emphasis, strikethrough, lists, quotes, links, tables, inline code and
+fenced code with syntax highlighting. The operator's messages and tool
+output stay literal. Click a command to expand its preview. A turn can
+finish even if some tools failed. The live summary counts reported failures.
+
+The line above the editor shows loading, sending, elapsed work time and
+pending approvals. Click a request or press F2 to review it. Back and
+Esc leave the request pending. Drafts, tool expansion and reading position
+stay in memory while switching sessions. The workspace follows session lists, activity and the
 selected agent's output over WebSocket. The active thread has its own
 event stream. The workspace reconnects list and agent subscriptions after
 a disconnect. F5 reloads the selection and lists. One-time actions use
 HTTP and are never automatically repeated. A rejected message stays in
-the editor. If delivery is uncertain, check history before resending.
+the editor. If you see `Delivery unknown`, check the original session's
+history or logs. Use F2 and `Dismiss delivery warning` there to allow
+sending again. Dismissal keeps the draft. Resending may create a duplicate.
+Exiting the workspace discards drafts and delivery warnings.
+
 Esc Stop cancels a generating thread or a running non-terminal iteration
 without disabling automatic runs. The workspace sends the observed run
 and request IDs for thread cancellation. The CLI accepts the same guard

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"os"
 	"strings"
 	"time"
@@ -95,7 +96,7 @@ type workspace struct {
 	replayTurn             string
 	liveLines              []int
 	unread                 int
-	conversations          map[string]conversation
+	conversations          map[target]conversation
 	cursorRPC              core.ThreadCursor
 	iteration              core.Iteration
 	journal                string
@@ -111,7 +112,7 @@ func editor() textarea.Model {
 	input := textarea.New()
 	input.SetPromptFunc(2, func(p textarea.PromptInfo) string {
 		if p.LineNumber == 0 && p.Focused {
-			return "❯ "
+			return "› "
 		}
 		return "  "
 	})
@@ -126,8 +127,10 @@ func editor() textarea.Model {
 }
 
 func newWorkspace(ctx context.Context, o options, c config.Config, commands remote.Catalog) *workspace {
-	m := &workspace{uncertain: map[target]bool{}, ctx: ctx, opts: o, config: c, commands: commands, side: true, input: editor(), feed: viewport.New(), drafts: map[target]string{}, conversations: map[string]conversation{}}
+	m := &workspace{uncertain: map[target]bool{}, ctx: ctx, opts: o, config: c, commands: commands, side: true, input: editor(), feed: viewport.New(), drafts: map[target]string{}, conversations: map[target]conversation{}}
 
+	m.input.DynamicHeight = true
+	m.input.MaxContentHeight = math.MaxInt
 	m.resize(80, 24)
 	return m
 }
@@ -214,6 +217,7 @@ func (m *workspace) edit(msg tea.Msg) tea.Cmd {
 		}
 	} else if !m.side {
 		m.input, cmd = m.input.Update(msg)
+		m.sizeEditor()
 	}
 	return cmd
 }
@@ -283,6 +287,7 @@ func (m *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 			m.notice = ""
 			if p.slash {
 				m.input.SetValue("/" + p.query)
+				m.sizeEditor()
 			}
 			if p.form != nil && p.form.editing {
 				p.form.load(p)
@@ -445,6 +450,16 @@ func (m *workspace) click(x, y int) tea.Cmd {
 	}
 	if x < m.sideWidth() {
 		return m.centerClick(x, y)
+	}
+	if m.help {
+		m.help = false
+		return nil
+	}
+	if y == 3+m.feed.Height() {
+		if th, ok := m.current().settings.(core.Thread); ok && len(th.Permissions) > 0 {
+			m.focus(false)
+			return m.actions()
+		}
 	}
 	if y >= 3 && y < 3+m.feed.Height() {
 		if i, ok := m.toolHits[m.feed.YOffset()+y-3]; ok {

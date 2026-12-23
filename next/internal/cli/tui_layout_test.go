@@ -152,3 +152,32 @@ func TestTUIStopHint(t *testing.T) {
 		t.Fatal(m.View().Content)
 	}
 }
+
+func TestTUICodexLayout(t *testing.T) {
+	m := navModel(t)
+	a := target{"thread", "abc"}
+	m.open(a)
+	m.events = timeline{{Kind: "user", Text: "привет"}, {Kind: "message", Text: "ответ"}, {Kind: "tool", Command: "pwd", ItemID: "1"}, {Kind: "result", Status: "completed", Command: "ls", OutputPreview: "first\nsecond", ItemID: "2"}}
+	m.renderFeed()
+	for _, size := range [][2]int{{120, 32}, {78, 32}, {30, 14}} {
+		m.resize(size[0], size[1])
+		feed := ansi.Strip(m.feed.GetContent())
+		for _, want := range []string{"› привет", "• ответ", "Running", "Ran", "└ first"} {
+			if !strings.Contains(feed, want) {
+				t.Errorf("missing %q in %s", want, feed)
+				break
+			}
+		}
+		view := ansi.Strip(m.View().Content)
+		if lipgloss.Width(view) > size[0] || lipgloss.Height(view) > size[1] || strings.Count(view, "────") < 2 || !strings.Contains(view, "Tariboy") {
+			t.Error(view)
+		}
+	}
+	m.resize(120, 32)
+	m.toggleTool(1)
+	m.open(target{"agent", "backend"})
+	m.open(a)
+	if !strings.Contains(m.feed.GetContent(), "second") {
+		t.Error("tool lost expansion")
+	}
+}
