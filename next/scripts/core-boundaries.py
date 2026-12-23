@@ -33,6 +33,10 @@ ALLOWED = {
 PROVIDERS = r"(?:tasks|assessments|groups|stores|scripts|scheduler|telegram|compose|epics|workflows|calendar|echo)"
 TABLES = rf"(?:{PROVIDERS}|(?:tasks?|epics?|groups?|stores?|scripts?|scheduled|scheduler|telegram|compose|assessments?|workflows?|calendar|echo)_\w+)"
 HARNESSES = r"(?:codex|claude|opencode|cursor|stub)"
+MODE_CONTRACT = re.compile(
+    r'\.(?:ExecutionMode|Mode)\s*(?:==|!=)\s*["`](?:exec|tmux|session)["`]'
+    r'|\bswitch\s+[\w.]+\.ExecutionMode\s*{'
+)
 HARNESS_CONTRACT = re.compile(
     rf'(?<!json:)["`](?:{HARNESSES}|model_not_found)["`]|\bharnesskit\.{HARNESSES}\w*', re.I,
 )
@@ -84,7 +88,7 @@ def check_contracts(root):
         rules = [("provider", CONTRACT)]
         if (root == "core" and file.suffix == ".go"
                 and not file.name.endswith("_test.go") and "testdata" not in file.parts):
-            rules.append(("harness", HARNESS_CONTRACT))
+            rules.extend([("harness", HARNESS_CONTRACT), ("execution mode", MODE_CONTRACT)])
         for kind, pattern in rules:
             if match := pattern.search(source):
                 line = source.count("\n", 0, match.start()) + 1

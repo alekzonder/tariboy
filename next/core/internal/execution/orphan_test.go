@@ -17,7 +17,9 @@ import (
 
 func orphanSpec(t *testing.T, interactive bool, script string) Spec {
 	t.Helper()
+	mode := "exec"
 	if interactive {
+		mode = "tmux"
 		if _, err := exec.LookPath("tmux"); err != nil {
 			t.Skip("tmux unavailable")
 		}
@@ -35,7 +37,7 @@ func orphanSpec(t *testing.T, interactive bool, script string) Spec {
 	if err := os.WriteFile(stub, []byte("#!/bin/sh\n"+script+"\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	return Spec{ShimBin: bin, Socket: filepath.Join(dir, "shim.sock"), IterationDir: dir, IterationID: "orphan", Agent: "a", CWD: dir, Harness: "stub", Interactive: interactive,
+	return Spec{ShimBin: bin, Socket: filepath.Join(dir, "shim.sock"), IterationDir: dir, IterationID: "orphan", Agent: "a", CWD: dir, Harness: "stub", Mode: mode,
 		Env:      []string{"GOCOVERDIR=" + cmp.Or(os.Getenv("GOCOVERDIR"), dir), "HOME=" + dir, "TARIBOY_BASE_DIR=" + dir, "TARIBOY_RUNTIME_DIR=" + dir, "SHELL=/bin/sh", "PATH=" + os.Getenv("PATH"), "TARIBOY_STUB_HARNESS=" + stub, "TMUX_TMPDIR=" + dir},
 		Deadline: time.Now().Add(10 * time.Second)}
 }
@@ -68,7 +70,7 @@ exec sleep 12`)
 			}
 			var pid int
 			await(t, func() bool {
-				st, err := Status(s)
+				st, err := Status(t.Context(), s)
 				_, e := os.Stat(filepath.Join(s.CWD, "location"))
 				pid = st.PID
 				return e == nil && err == nil && pid > 1
@@ -138,7 +140,7 @@ wait`)
 				})
 				cleanupChild(t, child)
 				if !timeout {
-					if err := Kill(s); err != nil {
+					if err := Cancel(t.Context(), s); err != nil {
 						t.Fatal(err)
 					}
 				}

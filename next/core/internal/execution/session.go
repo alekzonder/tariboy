@@ -27,23 +27,16 @@ func LaunchSession(ctx context.Context, s SessionSpec) error {
 	return launch(ctx, s, nil)
 }
 
-func launch(ctx context.Context, s SessionSpec, process *Spec) error {
+func launch(ctx context.Context, s SessionSpec, iteration *Spec) error {
 	if s.ShimBin == "" || s.Run == "" || s.Owner == "" || !filepath.IsAbs(s.Dir) || !filepath.IsAbs(s.Socket) {
 		return harnesskit.ErrInvalid
 	}
+	session := harnesskit.DescribeMode(s.Config.Mode).Session
 	s.Config.Env = s.Env
 	if s.ProxyURL != "" {
 		s.Config.Proxy = &harnesskit.Proxy{BaseURL: s.ProxyURL}
 	}
-	if process != nil || s.Config.Proxy != nil {
-		caps, err := harnesskit.Preflight(ctx, s.Config)
-		if s.Config.Proxy != nil && (err != nil || caps.Proxy != harnesskit.Supported) {
-			return routeError(caps, err)
-		}
-		if err != nil {
-			return err
-		}
-	} else if err := s.Config.Validate(ctx); err != nil {
+	if err := s.preflight(ctx); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(s.Dir, 0700); err != nil {
@@ -57,12 +50,18 @@ func launch(ctx context.Context, s SessionSpec, process *Spec) error {
 	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_SH|syscall.LOCK_NB); err != nil {
 		return err
 	}
-	if process != nil {
+	if !session {
 		if err := os.MkdirAll(filepath.Join(s.Dir, "logs"), 0700); err != nil {
 			return err
 		}
-		if _, err := s.Config.PrepareImage(ctx, s.Dir, process.Prompt, true, process.Image); err != nil {
+	}
+	if iteration != nil {
+		prompt, err := s.Config.PrepareImage(ctx, s.Dir, iteration.Prompt, !session || iteration.SessionID == "", iteration.Image)
+		if err != nil {
 			return err
+		}
+		if session {
+			s.Prompt = prompt
 		}
 	}
 	data, err := json.Marshal(s.SessionConfig)
@@ -72,7 +71,7 @@ func launch(ctx context.Context, s SessionSpec, process *Spec) error {
 	cmd := exec.Command(s.ShimBin, "session")
 	cmd.Stdin = bytes.NewReader(data)
 	cmd.Env = s.Config.Env
-	if process != nil {
+	if !session {
 		cmd.Dir = s.Config.CWD
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
@@ -85,6 +84,17 @@ func launch(ctx context.Context, s SessionSpec, process *Spec) error {
 	}
 	go cmd.Wait()
 	return nil
+}
+
+func (s SessionSpec) preflight(ctx context.Context) error {
+	if s.Config.Proxy == nil && harnesskit.DescribeMode(s.Config.Mode).Session {
+		return s.Config.Validate(ctx)
+	}
+	caps, err := harnesskit.Preflight(ctx, s.Config)
+	if s.Config.Proxy != nil && (err != nil || caps.Proxy != harnesskit.Supported) {
+		return routeError(caps, err)
+	}
+	return err
 }
 
 // Only catalog fields and the parsed numeric version are public.

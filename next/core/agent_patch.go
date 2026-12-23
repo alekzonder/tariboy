@@ -1,6 +1,10 @@
 package core
 
-import "context"
+import (
+	"context"
+
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
+)
 
 // AgentPatch keeps omitted settings. An empty capabilities list revokes all grants.
 type AgentPatch struct {
@@ -60,7 +64,7 @@ func (s *Agents) Patch(ctx context.Context, p AgentPatch) (Agent, error) {
 		}
 	}
 	c.SetDefaults()
-	if a.ExecutionMode == "session" && c.ExecutionMode != "session" {
+	if harnesskit.DescribeMode(a.ExecutionMode).Session && !harnesskit.DescribeMode(c.ExecutionMode).Session {
 		if p.SessionPolicy == nil {
 			c.SessionPolicy = "fresh"
 		}

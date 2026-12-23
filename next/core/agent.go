@@ -52,19 +52,14 @@ func validate(c AgentConfig) error {
 	if _, err := harnesskit.Catalog(c.Harness, c.ExecutionMode); err != nil {
 		return err
 	}
-	switch c.ExecutionMode {
-	case "exec", "tmux":
-		if c.SessionPolicy != "fresh" || c.PermissionMode != "" {
-			return errors.New("session options require session mode")
-		}
-	case "session":
-		if c.SessionPolicy != "fresh" && c.SessionPolicy != "persistent" {
-			return errors.New("invalid session policy or unsupported harness")
-		}
-	default:
-		return errors.New("unknown execution mode")
+	features := harnesskit.DescribeMode(c.ExecutionMode)
+	if !features.Session && (c.SessionPolicy != "fresh" || c.PermissionMode != "") {
+		return errors.New("session options require session mode")
 	}
-	if c.Interactive && c.ExecutionMode != "tmux" {
+	if c.SessionPolicy != "fresh" && c.SessionPolicy != "persistent" {
+		return errors.New("invalid session policy or unsupported harness")
+	}
+	if c.Interactive && !features.Terminal {
 		return errors.New("interactive requires tmux")
 	}
 	const maxSeconds = int((1<<63 - 1) / time.Second)

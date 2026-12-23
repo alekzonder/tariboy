@@ -22,9 +22,9 @@ import (
 type Spec struct {
 	ShimBin, Socket, IterationDir, IterationID, Agent, CWD string
 	Harness, Prompt, Model, Effort, ProxyURL               string
-	Interactive                                            bool
+	Mode, SessionID, SessionPolicy, PermissionMode         string
 	Env                                                    []string
-	Deadline                                               time.Time
+	Deadline, StartedAt                                    time.Time
 	Image                                                  harnesskit.SkillBridgeRequest
 }
 
@@ -36,20 +36,43 @@ func UserPath(ctx context.Context) string {
 	return path
 }
 
+func (s Spec) Features() harnesskit.ModeFeatures {
+	// A missing mode in old iteration records follows the process control protocol.
+	if s.Mode == "" {
+		return harnesskit.ModeFeatures{}
+	}
+	return harnesskit.DescribeMode(s.Mode)
+}
+
+func (s Spec) Target() shim.SessionTarget {
+	return shim.SessionTarget{Owner: s.Agent, Run: s.IterationID, Socket: s.Socket}
+}
+
 func Launch(ctx context.Context, s Spec) error {
-	mode := "exec"
-	if s.Interactive {
-		mode = "tmux"
+	if s.Mode == "" || s.Features().Session && s.SessionPolicy == "" {
+		return harnesskit.ErrInvalid
+	}
+	cfg := harnesskit.Config{Mode: s.Mode, Harness: s.Harness, SessionID: s.SessionID,
+		CWD: s.CWD, Model: s.Model, Effort: s.Effort, PermissionMode: s.PermissionMode}
+	if !s.Features().Session {
+		cfg.SessionID = s.IterationID
 	}
 	return launch(ctx, SessionSpec{ShimBin: s.ShimBin, Env: s.Env, SessionConfig: shim.SessionConfig{
-		SessionTarget: shim.SessionTarget{Owner: s.Agent, Run: s.IterationID, Socket: s.Socket},
-		Dir:           s.IterationDir, Deadline: s.Deadline, ProxyURL: s.ProxyURL,
-		Config: harnesskit.Config{Mode: mode, Harness: s.Harness, SessionID: s.IterationID, CWD: s.CWD, Model: s.Model, Effort: s.Effort},
+		SessionTarget: s.Target(), Dir: s.IterationDir, Deadline: s.Deadline, ProxyURL: s.ProxyURL,
+		Config: cfg, Policy: s.SessionPolicy,
 	}}, &s)
 }
 
-func Screen(s Spec) (string, error)  { return client(s).Screen() }
-func Send(s Spec, text string) error { return client(s).SendKeys(text) }
+func Screen(s Spec) (string, error) { return client(s).Screen() }
+
+func Send(ctx context.Context, s Spec, text string) error {
+	if s.Features().Session {
+		_, err := s.Target().Call(ctx, shim.SessionRequest{Method: "steer", Text: text})
+		return err
+	}
+	return client(s).SendKeys(text)
+}
+
 func SendKeys(s Spec, items []harnesskit.KeyItem) error {
 	if len(items) == 0 {
 		return harnesskit.ErrInvalid
@@ -119,13 +142,27 @@ func client(s Spec) *shim.Client {
 	return c
 }
 
-func Status(s Spec) (shim.StatusResult, error) {
+func Status(ctx context.Context, s Spec) (shim.StatusResult, error) {
+	if s.Features().Session {
+		reply, err := s.Target().Call(ctx, shim.SessionRequest{Method: "status"})
+		return shim.StatusResult{IterationID: s.IterationID, PID: reply.PID, Running: err == nil, StartedAt: s.StartedAt.Format(time.RFC3339Nano)}, err
+	}
 	st, err := client(s).Status()
 	if err == nil && (st.IterationID == "" || st.IterationID != s.IterationID) {
 		return shim.StatusResult{}, errors.New("iteration status identity mismatch")
 	}
 	return st, err
 }
-func Kill(s Spec) error                               { return client(s).Kill() }
+
+func Cancel(ctx context.Context, s Spec) error {
+	if s.Features().Session {
+		ctx, cancel := context.WithTimeout(ctx, 150*time.Millisecond)
+		defer cancel()
+		_, err := s.Target().Call(ctx, shim.SessionRequest{Method: "cancel"})
+		return err
+	}
+	return client(s).Kill()
+}
+
 func Attach(s Spec, cols, rows int) (net.Conn, error) { return client(s).Attach(cols, rows) }
 func Resize(s Spec, cols, rows int) error             { return client(s).Resize(cols, rows) }

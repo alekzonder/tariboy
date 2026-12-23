@@ -59,6 +59,12 @@ replace {PROJECT} => ..
                 self.write("core/core.go", f"package core\nvar name = {value}\n")
                 self.check_guard("harness contract")
 
+    def test_execution_mode_dispatch(self):
+        for expression in ('if it.ExecutionMode == "session" {}', 'if cfg.Mode != "tmux" {}', 'switch c.ExecutionMode {}'):
+            with self.subTest(expression=expression):
+                self.write("core/core.go", f"package core\nfunc run() {{ {expression} }}\n")
+                self.check_guard("execution mode contract")
+
     def test_imports(self):
         for file in ("direct.go", "only_test.go"):
             with self.subTest(file=file):

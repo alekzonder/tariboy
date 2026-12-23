@@ -36,7 +36,8 @@ func (r *Runtime) prepare(ctx context.Context, a Agent, id string) (execution.Sp
 			Name: server.Name, Command: filepath.Join(img.SnapshotDir, server.ArchiveRoot, server.Command), Args: server.Args,
 		})
 	}
-	s.Harness, s.Model, s.Effort, s.Interactive = a.Harness, a.Model, a.Effort, a.ExecutionMode == "tmux"
+	s.Harness, s.Model, s.Effort, s.Mode = a.Harness, a.Model, a.Effort, a.ExecutionMode
+	s.SessionID, s.SessionPolicy, s.PermissionMode = a.SessionID, a.SessionPolicy, a.PermissionMode
 	if a.TimeoutSeconds > 0 {
 		s.Deadline = time.Now().Add(time.Duration(a.TimeoutSeconds) * time.Second)
 	}
