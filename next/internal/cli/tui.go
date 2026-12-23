@@ -70,6 +70,7 @@ type workspace struct {
 	uncertain              map[target]bool
 	collapsed, largeInput  bool
 	byProject, help        bool
+	keepOpen               bool
 	tab                    int
 	chord                  time.Time
 	filterHits             map[int]int
@@ -241,6 +242,10 @@ func (m *workspace) paste(read tea.Cmd) tea.Cmd {
 
 func (m *workspace) focus(side bool) tea.Cmd {
 	m.side = side || m.selected.id == ""
+	if !m.side && m.tab != 0 && !m.keepOpen {
+		m.keepOpen = true
+		m.pointAt(m.selected)
+	}
 	if m.side && m.toolFocus > 0 {
 		m.toolFocus = 0
 		m.renderFeed()

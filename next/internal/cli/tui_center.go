@@ -50,13 +50,18 @@ func (m *workspace) matches(s sessionRow) bool {
 	return m.filter == "" || strings.Contains(strings.ToLower(s.title+" "+s.id+" "+project(s)), strings.ToLower(m.filter))
 }
 
+// Keep the open conversation in place when its status changes under a filter.
+func (m *workspace) pinned(s sessionRow) bool {
+	return m.keepOpen && s.target == m.selected
+}
+
 func (m *workspace) filtered() []sessionRow {
 	if !m.byProject && m.filter == "" && m.tab == 0 {
 		return m.sessions
 	}
 	var rows []sessionRow
 	for _, s := range m.sessions {
-		if m.matches(s) && (m.tab == 0 || bucket(m.activity(s)) == m.tab) {
+		if m.matches(s) && (m.tab == 0 || bucket(m.activity(s)) == m.tab || m.pinned(s)) {
 			rows = append(rows, s)
 		}
 	}
@@ -86,6 +91,9 @@ func (m *workspace) focusedRow() target {
 
 func (m *workspace) changeGroup(tab int, byProject bool) {
 	t := m.focusedRow()
+	if m.tab != tab {
+		m.keepOpen = m.selected.id != "" && bucket(m.activity(m.current())) == tab
+	}
 	m.byProject, m.tab = byProject, tab
 	m.pointAt(t)
 }
@@ -152,23 +160,36 @@ func (m *workspace) sideKey(k tea.KeyPressMsg) tea.Cmd {
 
 func (m *workspace) filterLine(width int) string {
 	var counts [len(filters)]int
+	extra := ""
 	for _, s := range m.sessions {
 		if m.matches(s) {
 			counts[0]++
-			counts[bucket(m.activity(s))]++
+			status := bucket(m.activity(s))
+			counts[status]++
+			if m.tab != 0 && status != m.tab && m.pinned(s) {
+				extra = " +1"
+			}
 		}
 	}
+	var labels [len(filters)]string
+	for i, name := range filters {
+		labels[i] = fmt.Sprintf("%s %d", name, counts[i])
+	}
+	labels[m.tab] = "[" + labels[m.tab] + extra + "]"
 	m.filterHits = make(map[int]int)
 	line := ""
 	start := 0
-	if width < 52 {
-		start = m.tab / 2 * 2
+	for start < m.tab && len(strings.Join(labels[start:m.tab+1], "  ")) > width {
+		start++
 	}
-	for i := start; i < len(filters); i++ {
-		label := fmt.Sprintf("%s %d", filters[i], counts[i])
+	for i := start; i < len(labels); i++ {
+		label := labels[i]
 		pos := ansi.StringWidth(line)
 		if pos+len(label) > width {
-			return line + "›"
+			if pos <= width {
+				return strings.TrimSuffix(line, " ") + "›"
+			}
+			break
 		}
 		for x := range len(label) {
 			m.filterHits[pos+x+1] = i
@@ -180,7 +201,7 @@ func (m *workspace) filterLine(width int) string {
 		}
 		line += label + "  "
 	}
-	return line
+	return strings.TrimSuffix(line, "  ")
 }
 
 // Add parent components only where two server directories share a name.

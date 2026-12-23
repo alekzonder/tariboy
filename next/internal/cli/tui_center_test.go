@@ -162,3 +162,70 @@ func TestTUICommandCenterFocusAndSpacing(t *testing.T) {
 		m.tab = 0
 	}
 }
+
+func TestTUIOpenAgentStaysVisibleDuringMail(t *testing.T) {
+	m := navModel(t)
+	m.resize(145, 46)
+	agent := func(name, status string) sessionRow {
+		var a core.Agent
+		a.Name, a.CWD = name, "/work/project"
+		it := core.Iteration{ID: name, Trigger: "mail", Status: status}
+		return sessionRow{target: target{"agent", name}, title: name, settings: a, latest: it, status: agentActivity(a, it)}
+	}
+	tasker := agent("tasker", "completed")
+	other := agent("writer", "completed")
+	m.replaceRows([]sessionRow{tasker, other})
+	pressKey(m, tea.KeyTab, tea.ModShift)
+	pressKey(m, tea.KeyEnter)
+	m.input.SetValue("draft")
+	m.replaceRows([]sessionRow{agent("writer", "running"), agent("tasker", "running")})
+	view := ansi.Strip(m.sidebar(m.sideWidth()))
+	if !strings.Contains(view, "tasker") || !strings.Contains(view, "Working · project") || strings.Contains(view, "writer") || m.focusedRow() != tasker.target {
+		t.Fatalf("lost the open agent on the Ready tab:\n%s", view)
+	}
+	if !strings.Contains(view, "[Ready 0 +1]") || !strings.Contains(view, "Working 2") {
+		t.Error(view)
+	}
+	pressKey(m, tea.KeyTab)
+	pressKey(m, 'g', tea.ModCtrl)
+	if m.focusedRow() != tasker.target || m.input.Value() != "draft" || m.tab != 3 {
+		t.Fatal("lost agent, filter or draft after focus change")
+	}
+	m.replaceRows([]sessionRow{other, tasker})
+	if len(m.filtered()) != 2 || m.focusedRow() != tasker.target || !strings.Contains(ansi.Strip(m.sidebar(m.sideWidth())), "[Ready 2]") {
+		t.Fatal("completion did not restore normal filtering", m.tab, len(m.filtered()), m.focusedRow(), ansi.Strip(m.sidebar(m.sideWidth())))
+	}
+	pressKey(m, tea.KeyTab, tea.ModShift)
+	if len(m.filtered()) != 0 {
+		t.Fatal("explicit Working filter included an idle agent")
+	}
+	m.replaceRows([]sessionRow{other, agent("tasker", "running")})
+	pressKey(m, tea.KeyRight)
+	m.replaceRows([]sessionRow{other, tasker})
+	if m.focusedRow() != tasker.target {
+		t.Fatal("returning to the same agent lost it when work finished")
+	}
+}
+
+func TestTUIOpenThreadStatusRespectsSearchAndRemoval(t *testing.T) {
+	m := navModel(t)
+	var th core.Thread
+	th.ID, th.Title, th.Status = "id", "Build", "generating"
+	m.replaceRows([]sessionRow{threadRow(th)})
+	m.changeGroup(2, false)
+	pressKey(m, tea.KeyEnter)
+	th.Status = "permission"
+	m.replaceRows([]sessionRow{threadRow(th)})
+	if m.focusedRow() != m.selected || m.activity(m.current()) != "Approve" {
+		t.Fatal("approval hid the open thread")
+	}
+	m.filter = "unrelated"
+	if len(m.filtered()) != 0 {
+		t.Fatal("search must still exclude the open thread")
+	}
+	m.filter = ""
+	m.replaceRows(nil)
+	if m.selected.id != "" || len(m.filtered()) != 0 {
+		t.Fatal("removed thread still present")
+	}
+}
