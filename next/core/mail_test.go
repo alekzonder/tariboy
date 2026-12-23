@@ -1,9 +1,11 @@
 package core
 
 import (
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,6 +23,7 @@ func TestMailProducer(t *testing.T) {
 	o := Options{BaseDir: t.TempDir(), RuntimeDir: dir, ShimBin: "true", MailBin: "true"}
 	o.MailPolicy = mailkit.DefaultPolicy()
 	o.MailPolicy.MaxQueueSize = 1
+	o.MailPolicy.MaxMessageSize = 4096
 	r, err := Open(o)
 	if err != nil {
 		t.Fatal(err)
@@ -46,6 +49,10 @@ func TestMailProducer(t *testing.T) {
 		}}
 	}
 	first := tools("first")
+	_, err = first.Send(ctx, mailkit.SendParams{To: []string{"agent:bob"}, Text: strings.Repeat("x", 4097)})
+	if rpcErr, ok := errors.AsType[*rpckit.Error](err); !ok || string(rpcErr.Data) != `{"max_message_size":4096}` {
+		t.Fatal("missing message limit", err)
+	}
 	if _, err := first.Send(ctx, mailkit.SendParams{To: []string{"agent:bob"}, Text: "overflow"}); err == nil || err.Error() != mailkit.ErrQueueFull.Error() {
 		t.Fatal(err)
 	}

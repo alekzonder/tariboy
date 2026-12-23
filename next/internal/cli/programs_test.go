@@ -45,6 +45,9 @@ func TestLocalModulePrograms(t *testing.T) {
 	}
 	check(os.Remove(link))
 	check(install())
+	// Recreate an interruption after copying the client but before publishing its link.
+	check(os.Remove(link))
+	check(install())
 	check(os.WriteFile(client, []byte("updated"), 0700))
 	if data, err := os.ReadFile(link); err != nil || string(data) != "original" {
 		t.Fatal(string(data), err)

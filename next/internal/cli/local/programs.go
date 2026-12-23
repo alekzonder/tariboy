@@ -94,11 +94,23 @@ func linkProgram(home, path, link, owner, previous string) error {
 	if target == previous {
 		return nil
 	}
-	if err = os.Link(tmp, target); err != nil {
+	created := false
+	if err = os.Link(tmp, target); err == nil {
+		created = true
+	} else if errors.Is(err, os.ErrExist) {
+		// A crash between linking the verified copy and publishing it leaves this target.
+		got, readErr := moduleproto.CopyExecutable(target, io.Discard)
+		if readErr != nil || !bytes.Equal(got, hash) {
+			return errors.New("unverified local program target")
+		}
+	} else {
 		return err
 	}
 	if err = publishLink(link, target, previous, stage); err != nil {
-		return errors.Join(err, os.Remove(target))
+		if created {
+			return errors.Join(err, os.Remove(target))
+		}
+		return err
 	}
 	if previous != "" {
 		return os.Remove(previous)

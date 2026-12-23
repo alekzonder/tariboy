@@ -2,6 +2,8 @@ package core
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -41,7 +43,17 @@ func TestPrepareEnvironment(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		bin := filepath.Join(spec.IterationDir, "bin")
+		if err := os.WriteFile(filepath.Join(bin, "provider"), []byte("client"), 0700); err != nil {
+			t.Fatal(err)
+		}
 		r.release(a.Name, id)
+		if _, err := os.Stat(bin); !os.IsNotExist(err) {
+			t.Fatal("retained iteration programs", err)
+		}
+		if _, err := os.Stat(spec.IterationDir); err != nil {
+			t.Fatal("lost iteration artifacts", err)
+		}
 		if spec.Effort != "high" || spec.ProxyURL != lease {
 			t.Fatal("lost effort or proxy lease")
 		}
