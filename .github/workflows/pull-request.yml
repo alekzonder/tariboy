@@ -2,6 +2,7 @@ name: Pull request checks
 
 on:
   pull_request:
+    paths-ignore: ['next/**']
   # A run on main saves the apt, cargo and staticcheck caches; pull requests can restore
   # caches of their base branch, so a new pull request starts warm.
   push:

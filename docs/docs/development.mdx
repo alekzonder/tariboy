@@ -217,9 +217,12 @@ and a UI type error together.
 
 ### Pull request CI
 
-The workflow `.github/workflows/pull-request.yml` runs for every pull request
-and for every push to `main`. It does not run `make check` as one job. It runs
-the two groups of `make check` as two jobs in parallel:
+Every pull request runs `next-check` from `.github/workflows/next.yml`.
+When all changes are under `next/`, this is the only check. A change
+outside `next/` also triggers `.github/workflows/pull-request.yml`,
+including on mixed pull requests. Both workflows run on pushes to `main`.
+
+The root workflow runs the two groups of `make check` in parallel.
 
 | Job | Installs | Runs |
 | --- | --- | --- |
@@ -229,8 +232,8 @@ the two groups of `make check` as two jobs in parallel:
 The steps of each job are the steps of the Makefile target, so the two jobs
 together run every step of `make check`. A test in `scripts/pr_workflow_test.go`
 fails when the jobs and the `run_group` entries of the `check` recipe differ.
-To make the checks required on `main`, mark both job names, `backend-check` and
-`frontend-check`, as required status checks.
+Keep `backend-check` and `frontend-check` optional in branch protection so
+pull requests that skip the root workflow can merge.
 
 The `backend-check` job uses three caches:
 
