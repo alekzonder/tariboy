@@ -32,6 +32,23 @@ and start with fresh [state](architecture/state-model.mdx). Remove
 old TARIBOY_* overrides from the launch environment. Never synthesize
 a VERSION marker. No data migration is provided.
 
+## Changes in 0.915.0
+
+In the [interactive workspace](binaries/operator-cli.mdx#interactive-workspace),
+F2 and F6 follow the focused session. Esc stops the current turn when
+the editor is empty and shows Esc Stop. F8 expands the editor. Open
+groups in forms with Enter and find hidden fields with /.
+
+Codex tool details now include bounded output previews and timing when
+available. Alt+D opens diagnostics for a selected tool. Operators with
+event or history access may see sensitive output despite credential
+masking. Keep those results private.
+
+This release also includes [mail limits](reference/mail.md#configuration)
+and reports refusals and token or request limits as failed session
+iterations. Keep the existing format 2 base. Reopen running TUI clients
+after upgrading. Existing shims keep their original code until they exit.
+
 ## Changes in 0.914.0
 
 Agent images now use [static prompts](images/index.mdx#static-prompts).
