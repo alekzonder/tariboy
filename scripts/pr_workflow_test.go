@@ -106,8 +106,12 @@ func checkEvents(t *testing.T, on map[string]yaml.Node) {
 	if !ok {
 		t.Fatal("workflow does not run for pull_request events")
 	}
-	if pullRequest.Kind != yaml.ScalarNode || pullRequest.Tag != "!!null" {
-		t.Fatal("pull_request event must not have branch, path, or activity filters")
+	var filters map[string][]string
+	if err := pullRequest.Decode(&filters); err != nil {
+		t.Fatalf("decode pull_request event: %v", err)
+	}
+	if len(filters) != 1 || !slices.Equal(filters["paths-ignore"], []string{"next/**"}) {
+		t.Fatalf("pull_request filters = %v, want only paths-ignore: [next/**]", filters)
 	}
 	// A push to main saves caches that every pull request can restore.
 	push, ok := on["push"]
