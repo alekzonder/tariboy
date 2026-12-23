@@ -15,14 +15,57 @@ import (
 
 var (
 	login   = regexp.MustCompile("^[a-z][a-z0-9_-]{0,62}$")
-	code    = regexp.MustCompile("(?s)```.*?(?:```|$)|~~~.*?(?:~~~|$)|`[^`]*`")
-	mention = regexp.MustCompile(`(?:^|[^\pL\pN_@.\-])@(agent:)?([\pL\pN_@.\-]*)`)
+	fence   = regexp.MustCompile("^ {0,3}(`{3,}|~{3,})(.*)$")
+	ticks   = regexp.MustCompile("`+")
+	mention = regexp.MustCompile(`(?:^|[\s\pZ\p{Ps}\p{Pi}"',;:!])@(agent:)?([\pL\pN_@.\-]*)`)
 )
+
+// Mentions grant access. Keep code hidden until the matching delimiter,
+// even when a longer example contains a shorter span or fence.
+func prose(text string) string {
+	var out strings.Builder
+	var block string
+	span := 0
+	for line := range strings.SplitSeq(text, "\n") {
+		if m := fence.FindStringSubmatch(line); m != nil && span == 0 {
+			if block != "" {
+				if strings.HasPrefix(m[1], block) && strings.TrimSpace(m[2]) == "" {
+					block = ""
+				}
+				continue
+			}
+			if m[1][0] == '~' || !strings.Contains(m[2], "`") {
+				block = m[1]
+				continue
+			}
+		}
+		if block != "" || strings.HasPrefix(line, "    ") || strings.HasPrefix(line, "\t") {
+			continue
+		}
+		start := 0
+		for _, run := range ticks.FindAllStringIndex(line, -1) {
+			width := run[1] - run[0]
+			if span == 0 {
+				out.WriteString(line[start:run[0]])
+				out.WriteByte(' ')
+				span = width
+			} else if span == width {
+				span = 0
+			}
+			start = run[1]
+		}
+		if span == 0 {
+			out.WriteString(line[start:])
+			out.WriteByte('\n')
+		}
+	}
+	return out.String()
+}
 
 func (s *Store) mentions(ctx context.Context, author Actor, text string) ([]Actor, error) {
 	var targets []Actor
 	seen := map[string]bool{}
-	for _, match := range mention.FindAllStringSubmatch(code.ReplaceAllString(text, " "), -1) {
+	for _, match := range mention.FindAllStringSubmatch(prose(text), -1) {
 		name := strings.TrimRight(match[2], ".")
 		if !login.MatchString(name) {
 			continue

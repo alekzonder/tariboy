@@ -183,3 +183,26 @@ func TestOutboxFailureRollsBackInvitation(t *testing.T) {
 		t.Fatal(v)
 	}
 }
+
+func TestCodeExamplesCannotInvite(t *testing.T) {
+	for name, text := range map[string]string{
+		"double-backticks":  "literal ``@bob``, ``use `@carol` as example``",
+		"mismatched-inline": "``x` @bob ``` @carol ``",
+		"backtick-fence":    "````markdown\n```\n@bob\n````",
+		"tilde-fence":       "~~~~markdown\n~~~\n@bob\n~~~~~",
+		"indented":          "    @bob\n\t@carol",
+		"escaped-and-path":  "\\@bob https://example.org/@carol",
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := setup(t)
+			task := create(t, s, "", "")
+			run(t, s, customer, "comment", Input{Key: task.Key, Text: text + "\n@alice"})
+			if got := show(t, s, customer, task.Key); !slices.Equal(got.Access, []string{"alice"}) {
+				t.Fatal(got.Access)
+			}
+			if got := notices(t, s, "mention"); len(got) != 1 || got[0].Name != "alice" {
+				t.Fatal(got)
+			}
+		})
+	}
+}
