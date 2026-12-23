@@ -206,7 +206,7 @@ func (m *workspace) review(t core.Thread, r harnesskit.Event) tea.Cmd {
 	m.showText(fmt.Sprintf("Permission · %s · %d/%d", r.Text, index+1, len(t.Permissions)), "")
 	p := m.top()
 	p.refreshDetails = func() {
-		body := "Thread directory · " + t.CWD + "\nRequest · " + r.PermissionID[:min(8, len(r.PermissionID))] + "\n" + m.requestDetail(r)
+		body := "Thread directory · " + t.CWD + "\nRequest · " + shortID(r.PermissionID, 8) + "\n" + m.requestDetail(r)
 		p.text.SetContent(safeText(body))
 		p.text.SetHeight(m.reviewHeight(p))
 	}

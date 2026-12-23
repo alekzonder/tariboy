@@ -2,23 +2,29 @@ package core
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/alekzonder/tariboy/next/core/internal/execution"
 	"github.com/alekzonder/tariboy/next/core/shim"
 	"github.com/alekzonder/tariboy/next/libs/diagnostickit"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
+	"github.com/google/uuid"
 )
 
 func (s *Threads) target(t Thread) shim.SessionTarget {
-	return shim.SessionTarget{Owner: t.ID, Run: t.RunID, Socket: filepath.Join(s.r.opts.RuntimeDir, "t"+t.RunID)}
+	// Keep the socket path short and reconnect to shims launched before run IDs had a prefix.
+	socket := s.r.socket(t.RunID, "thread")
+	if !strings.HasPrefix(t.RunID, "run_") {
+		socket = filepath.Join(s.r.opts.RuntimeDir, "t"+t.RunID)
+	}
+	return shim.SessionTarget{Owner: t.ID, Run: t.RunID, Socket: socket}
 }
 func (s *Threads) dir(t Thread) string { return filepath.Join(s.r.opts.BaseDir, "sessions", t.RunID) }
 func (s *Threads) active(t Thread) (bool, error) {
@@ -117,7 +123,7 @@ func (s *Threads) ensure(ctx context.Context, t *Thread) error {
 		return errors.New("runtime not running")
 	}
 	o := s.r.opts
-	t.RunID, t.Status, t.Reason = rand.Text(), "starting", ""
+	t.RunID, t.Status, t.Reason = "run_"+uuid.NewString(), "starting", ""
 	t.Proxied = o.PrepareThread != nil
 	if err := s.save(ctx, t); err != nil {
 		return err

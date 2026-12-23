@@ -20,6 +20,7 @@ import (
 
 	"github.com/doug-martin/goqu/v9"
 	_ "github.com/doug-martin/goqu/v9/dialect/sqlite3"
+	"github.com/google/uuid"
 	"github.com/pressly/goose/v3"
 	"golang.org/x/crypto/argon2"
 	_ "modernc.org/sqlite"
@@ -264,11 +265,11 @@ func otherwise(d, fallback time.Duration) time.Duration {
 }
 
 func (s *Store) grant(owner, name string, session bool, ttl time.Duration) (map[string]string, error) {
-	prefix := "token_"
+	idPrefix, secretPrefix := "tok_", "token_"
 	if session {
-		prefix = "session_"
+		idPrefix, secretPrefix = "sess_", "session_"
 	}
-	id, token := rand.Text(), secret(prefix)
+	id, token := idPrefix+uuid.NewString(), secret(secretPrefix)
 	now := s.now()
 	var expires any
 	if ttl != 0 {

@@ -114,7 +114,7 @@ func TestAddEachKindAndList(t *testing.T) {
 	ctx := context.Background()
 
 	g, err := r.Add(ctx, "g", "file://"+repo, "")
-	if err != nil || g.Kind != KindGit || g.Commit == "" || g.Source != "file://"+repo {
+	if err != nil || g.Kind != KindGit || !strings.HasPrefix(g.ID, "store_") || g.Commit == "" || g.Source != "file://"+repo {
 		t.Fatalf("git add %+v %v", g, err)
 	}
 	u, err := r.Add(ctx, "u", base+"/x.tar.gz", "")

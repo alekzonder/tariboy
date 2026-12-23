@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"errors"
 	"os"
@@ -14,6 +13,7 @@ import (
 	"github.com/alekzonder/tariboy/next/core/internal/thread"
 	"github.com/alekzonder/tariboy/next/core/shim"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
+	"github.com/google/uuid"
 )
 
 type ThreadConfig = thread.Config
@@ -79,7 +79,7 @@ func (s *Threads) Create(ctx context.Context, in ThreadConfig) (Thread, error) {
 	if err := validateThread(ctx, &in); err != nil {
 		return Thread{}, err
 	}
-	t := Thread{Metadata: thread.Metadata{Config: in, ID: rand.Text(), CreatedAt: time.Now().UTC(), Status: "new", Resume: harnesskit.Unknown, History: harnesskit.Unknown}}
+	t := Thread{Metadata: thread.Metadata{Config: in, ID: "thread_" + uuid.NewString(), CreatedAt: time.Now().UTC(), Status: "new", Resume: harnesskit.Unknown, History: harnesskit.Unknown}}
 	err := s.save(ctx, &t)
 	return t, err
 }

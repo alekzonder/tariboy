@@ -5,7 +5,6 @@ package stores
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,6 +18,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/imagekit/fsafe"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/gitx"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/paths"
+	"github.com/google/uuid"
 )
 
 // Kind is the source kind of a Store.
@@ -221,7 +221,7 @@ func (r Registry) Add(ctx context.Context, name, source, ref string) (Store, err
 		if err != nil {
 			return nil, err
 		}
-		s.ID = rand.Text()
+		s.ID = "store_" + uuid.NewString()
 		out = s
 		return append(list, s), nil
 	})

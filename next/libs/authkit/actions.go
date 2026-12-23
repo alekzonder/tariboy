@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"github.com/doug-martin/goqu/v9"
+	"github.com/google/uuid"
 )
 
 func validName(s string) bool {
@@ -143,7 +144,7 @@ func (s *Store) passwordUpdate(id string, r Request) (map[string]string, error) 
 		if !validName(r.User) || strings.EqualFold(r.User, "root") {
 			return nil, errors.New("invalid user")
 		}
-		id = rand.Text()
+		id = "user_" + uuid.NewString()
 		if _, err := s.q.Insert("users").Prepared(true).Rows(goqu.Record{
 			"id": id, "login": r.User, "salt": salt, "argon2id_v1": hash,
 		}).Executor().Exec(); err != nil {

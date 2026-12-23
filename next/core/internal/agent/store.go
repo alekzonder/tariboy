@@ -11,6 +11,7 @@ import (
 
 	"github.com/alekzonder/tariboy/next/core/internal/storage"
 	"github.com/doug-martin/goqu/v9"
+	"github.com/google/uuid"
 )
 
 type Config struct {
@@ -146,7 +147,7 @@ func Insert(ctx context.Context, tx *sql.Tx, a Agent) error {
 		return err
 	}
 	result, err := goqu.NewTx("sqlite3", tx).Insert("agents").Prepared(true).
-		Rows(goqu.Record{"name": a.Name, "config": data}).
+		Rows(goqu.Record{"name": a.Name, "config": data, "instance": "agent_" + uuid.NewString()}).
 		OnConflict(goqu.DoNothing()).Executor().ExecContext(ctx)
 	if err != nil {
 		return err

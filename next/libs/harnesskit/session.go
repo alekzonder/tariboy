@@ -3,12 +3,12 @@ package harnesskit
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"io"
 	"slices"
-	"strconv"
 	"sync"
+
+	"github.com/google/uuid"
 )
 
 type Event struct {
@@ -190,10 +190,9 @@ func (s *Session) send(expected, text string) error {
 	input := []object{{"type": "text", "text": text}}
 	if !s.codex && turn == "" {
 		s.progressed = false
-		s.turn = strconv.Itoa(s.serial + 1)
+		s.turn = "req_" + uuid.NewString()
 		var err error
 		if s.claude != nil {
-			s.serial++
 			s.claude.streamed = false
 			s.claude.hasText = false
 			err = s.write(object{"type": "user", "session_id": s.id, "message": object{"role": "user", "content": text}})
@@ -306,7 +305,7 @@ func (s *Session) permission(f frame) bool {
 }
 
 func (s *Session) ask(a approval, e Event) {
-	id := rand.Text()
+	id := "perm_" + uuid.NewString()
 	e.PermissionID = id
 	for k := range a.options {
 		e.Choices = append(e.Choices, k)

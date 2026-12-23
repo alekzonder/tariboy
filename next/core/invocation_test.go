@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/alekzonder/tariboy/next/core/internal/agent"
@@ -126,7 +127,7 @@ func TestAgentSnapshotAndConditionalMail(t *testing.T) {
 		return got, err
 	}
 	before, err := snapshot()
-	if err != nil || before.Name != "bob" || before.Instance == "" || before.Running || before.Active || !slices.Equal(before.Capabilities, []string{"mail"}) {
+	if err != nil || before.Name != "bob" || !strings.HasPrefix(before.Instance, "agent_") || before.Running || before.Active || !slices.Equal(before.Capabilities, []string{"mail"}) {
 		t.Fatal(before, err)
 	}
 	if err := r.Agents.Start(ctx, "bob"); err != nil {

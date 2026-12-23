@@ -120,6 +120,10 @@ func TestTUIThreadTitle(t *testing.T) {
 	if row := threadRow(th); row.title != "tariboy · ABCDEF" {
 		t.Fatal(row.title)
 	}
+	th.ID = "thread_01234567-89ab-4cde-8123-456789abcdef"
+	if row := threadRow(th); row.title != "tariboy · 012345" {
+		t.Fatal(row.title)
+	}
 	th.NativeTitle = "Native title"
 	m.replaceRows([]sessionRow{threadRow(th)})
 	m.open(target{"thread", th.ID})

@@ -128,7 +128,7 @@ func (q *transaction) reconcile(key string) error {
 		return err
 	}
 	if !ok || open {
-		cycle = uuid.NewString()
+		cycle = "cycle_" + uuid.NewString()
 		// goqu's sqlite3 dialect disables WHERE on conflict updates.
 		reset := goqu.DoUpdate("key", goqu.Record{"cycle": goqu.I("excluded.cycle"), "ready": 0}).
 			Where(goqu.I("waiting.ready").Eq(1))

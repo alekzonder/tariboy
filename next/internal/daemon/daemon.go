@@ -3,7 +3,6 @@ package daemon
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -20,6 +19,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/paths"
 	"github.com/alekzonder/tariboy/next/libs/logkit"
+	"github.com/google/uuid"
 )
 
 func Run(parent context.Context, c config.Config) (result error) {
@@ -37,7 +37,7 @@ func Run(parent context.Context, c config.Config) (result error) {
 	if err := config.PrivateDir(c.RuntimeDir); err != nil {
 		return err
 	}
-	id := api.Identity{PID: os.Getpid(), Instance: rand.Text(), Version: version.Version}
+	id := api.Identity{PID: os.Getpid(), Instance: "daemon_" + uuid.NewString(), Version: version.Version}
 	if c.AuthRecovery {
 		if c.Mode != "secure" {
 			return errors.New("recovery requires secure mode")
