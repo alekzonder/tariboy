@@ -10,7 +10,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
-	"database/sql"
 	"encoding/hex"
 	"encoding/pem"
 	"errors"
@@ -20,6 +19,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/doug-martin/goqu/v9"
 )
 
 const year = 365 * 24 * time.Hour
@@ -48,14 +49,15 @@ func (s *Store) save(name string, result map[string]string) (map[string]string, 
 	if err = errors.Join(err, f.Close()); err != nil {
 		return nil, err
 	}
-	var tx *sql.Tx
+	var tx *goqu.TxDatabase
 	if name == "ca" {
-		tx, err = s.db.Begin()
+		tx, err = s.q.Begin()
 		if err != nil {
 			return nil, err
 		}
 		defer tx.Rollback()
-		if _, err = tx.Exec("UPDATE certs SET revoked=? WHERE builtin=1 AND revoked IS NULL", s.now().UnixNano()); err != nil {
+		if _, err = tx.Update("certs").Prepared(true).Set(goqu.Record{"revoked": s.now().UnixNano()}).
+			Where(goqu.Ex{"builtin": 1, "revoked": nil}).Executor().Exec(); err != nil {
 			return nil, err
 		}
 	}
@@ -315,10 +317,15 @@ func (s *Store) register(owner, name string, result map[string]string, builtin b
 	}
 	fp := digest(leaf.Raw)
 	id := rand.Text()
-	if _, err = s.db.Exec("UPDATE certs SET revoked=? WHERE owner=? AND expires<=? AND revoked IS NULL", now.UnixNano(), owner, now.UnixNano()); err != nil {
+	if _, err = s.q.Update("certs").Prepared(true).Set(goqu.Record{"revoked": now.UnixNano()}).
+		Where(goqu.Ex{"owner": owner, "revoked": nil}, goqu.C("expires").Lte(now.UnixNano())).Executor().Exec(); err != nil {
 		return nil, err
 	}
-	_, err = s.db.Exec("INSERT INTO certs VALUES(?,?,?,?,?,?,?,?,NULL,?)", id, owner, name, fp, leaf.SerialNumber.String(), leaf.Issuer.String(), now.UnixNano(), expires.UnixNano(), builtin)
+	_, err = s.q.Insert("certs").Prepared(true).Rows(goqu.Record{
+		"id": id, "owner": owner, "name": name, "fingerprint": fp, "builtin": builtin,
+		"serial": leaf.SerialNumber.String(), "issuer": leaf.Issuer.String(),
+		"created": now.UnixNano(), "expires": expires.UnixNano(),
+	}).Executor().Exec()
 	if err != nil {
 		return nil, errors.New("cannot register certificate or device name")
 	}

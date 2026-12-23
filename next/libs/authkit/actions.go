@@ -2,10 +2,13 @@ package authkit
 
 import (
 	"crypto/rand"
+	"database/sql"
 	"errors"
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/doug-martin/goqu/v9"
 )
 
 func validName(s string) bool {
@@ -34,13 +37,13 @@ func (s *Store) Do(p Principal, r Request) (any, error) {
 		case "server.renew":
 			return s.renew()
 		case "user.list":
-			return s.list("SELECT id,login AS user FROM users ORDER BY login")
+			return list(s.q.From("users").Select("id", goqu.C("login").As("user")).Order(goqu.C("login").Asc()))
 		case "user.create":
 			return s.passwordUpdate("", r)
 		}
 		p.ID = ""
 		if r.User != "" {
-			if err := s.db.QueryRow("SELECT id FROM users WHERE login=?", r.User).Scan(&p.ID); err != nil {
+			if err := s.scan(s.q.From("users").Select("id").Where(goqu.Ex{"login": r.User}), &p.ID); err != nil {
 				return nil, ErrDenied
 			}
 		}
@@ -55,7 +58,7 @@ func (s *Store) Do(p Principal, r Request) (any, error) {
 	if p.Root && p.ID != "" {
 		switch r.Action {
 		case "user.delete":
-			result, err := s.change("DELETE FROM users WHERE id=?", p.ID)
+			result, err := change(s.q.Delete("users").Prepared(true).Where(goqu.Ex{"id": p.ID}).Executor().Exec())
 			if err == nil {
 				delete(s.attempts, p.ID)
 				result["id"] = p.ID
@@ -75,6 +78,10 @@ func (s *Store) Do(p Principal, r Request) (any, error) {
 
 func (s *Store) selfService(p Principal, r Request) (any, error) {
 	owner := p.ID
+	scope := goqu.Ex{}
+	if owner != "" {
+		scope["owner"] = owner
+	}
 
 	switch r.Action {
 	case "password.change":
@@ -93,15 +100,16 @@ func (s *Store) selfService(p Principal, r Request) (any, error) {
 		r.Action = "session.revoke"
 		fallthrough
 	case "session.revoke", "token.revoke":
-		return s.change("UPDATE credentials SET revoked=? WHERE id=? AND session=? AND (?='' OR owner=?) AND revoked IS NULL", s.now().UnixNano(), r.ID, r.Action == "session.revoke", owner, owner)
+		return change(s.q.Update("credentials").Prepared(true).Set(goqu.Record{"revoked": s.now().UnixNano()}).
+			Where(scope, goqu.Ex{"id": r.ID, "session": r.Action == "session.revoke", "revoked": nil}).Executor().Exec())
 	case "cert.revoke":
-		return s.change("UPDATE certs SET revoked=? WHERE id=? AND (?='' OR owner=?) AND revoked IS NULL", s.now().UnixNano(), r.ID, owner, owner)
+		return change(s.q.Update("certs").Prepared(true).Set(goqu.Record{"revoked": s.now().UnixNano()}).
+			Where(scope, goqu.Ex{"id": r.ID, "revoked": nil}).Executor().Exec())
 	case "cert.list":
-		return s.list(`SELECT c.id,login AS user,name,lower(hex(fingerprint)) AS fingerprint,serial,issuer,created,expires,revoked
- FROM certs c JOIN users u ON u.id=c.owner WHERE (?='' OR owner=?) ORDER BY created`, owner, owner)
+		return list(s.owned("certs", scope).SelectAppend(
+			goqu.Func("lower", goqu.Func("hex", goqu.C("fingerprint"))).As("fingerprint"), "serial", "issuer"))
 	case "session.list", "token.list":
-		return s.list(`SELECT c.id,login AS user,name,created,touched,expires,revoked FROM credentials c JOIN users u ON u.id=c.owner
- WHERE session=? AND (?='' OR owner=?) ORDER BY created`, r.Action == "session.list", owner, owner)
+		return list(s.owned("credentials", scope).SelectAppend("touched").Where(goqu.Ex{"session": r.Action == "session.list"}))
 	case "token.create":
 		if owner == "" || (!p.Root && !p.session) {
 			return nil, ErrDenied
@@ -136,27 +144,30 @@ func (s *Store) passwordUpdate(id string, r Request) (map[string]string, error) 
 			return nil, errors.New("invalid user")
 		}
 		id = rand.Text()
-		if _, err := s.db.Exec("INSERT INTO users VALUES(?,?,?,?)", id, r.User, salt, hash); err != nil {
+		if _, err := s.q.Insert("users").Prepared(true).Rows(goqu.Record{
+			"id": id, "login": r.User, "salt": salt, "argon2id_v1": hash,
+		}).Executor().Exec(); err != nil {
 			return nil, errors.New("cannot create user")
 		}
 		return map[string]string{"id": id, "user": r.User}, nil
 	}
-	tx, err := s.db.Begin()
+	tx, err := s.q.Begin()
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
-	if _, err = tx.Exec("UPDATE users SET salt=?,argon2id_v1=? WHERE id=?", salt, hash, id); err != nil {
+	if _, err = tx.Update("users").Prepared(true).Set(goqu.Record{"salt": salt, "argon2id_v1": hash}).
+		Where(goqu.Ex{"id": id}).Executor().Exec(); err != nil {
 		return nil, err
 	}
-	if _, err = tx.Exec("UPDATE credentials SET revoked=? WHERE owner=? AND session=1 AND revoked IS NULL", s.now().UnixNano(), id); err != nil {
+	if _, err = tx.Update("credentials").Prepared(true).Set(goqu.Record{"revoked": s.now().UnixNano()}).
+		Where(goqu.Ex{"owner": id, "session": 1, "revoked": nil}).Executor().Exec(); err != nil {
 		return nil, err
 	}
 	return map[string]string{"id": id}, tx.Commit()
 }
 
-func (s *Store) change(query string, args ...any) (map[string]string, error) {
-	result, err := s.db.Exec(query, args...)
+func change(result sql.Result, err error) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -166,8 +177,15 @@ func (s *Store) change(query string, args ...any) (map[string]string, error) {
 	return map[string]string{"status": "ok"}, nil
 }
 
-func (s *Store) list(query string, args ...any) ([]map[string]string, error) {
-	rows, err := s.db.Query(query, args...)
+func (s *Store) owned(table string, scope goqu.Ex) *goqu.SelectDataset {
+	return s.q.From(goqu.T(table).As("c")).
+		Select("c.id", goqu.C("login").As("user"), "name", "created", "expires", "revoked").
+		Join(goqu.T("users"), goqu.On(goqu.I("users.id").Eq(goqu.I("c.owner")))).
+		Where(scope).Order(goqu.C("created").Asc())
+}
+
+func list(ds *goqu.SelectDataset) ([]map[string]string, error) {
+	rows, err := ds.Prepared(true).Executor().Query()
 	if err != nil {
 		return nil, err
 	}

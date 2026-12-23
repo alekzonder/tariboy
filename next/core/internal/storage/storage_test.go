@@ -121,3 +121,61 @@ func TestCancelBeforeCommit(t *testing.T) {
 		t.Fatal(n, err)
 	}
 }
+
+func TestMigrateAgentInstances(t *testing.T) {
+	for _, schema := range []string{
+		"CREATE TABLE agents(name TEXT PRIMARY KEY, config BLOB)",
+		"CREATE TABLE agents(name TEXT PRIMARY KEY, config BLOB, instance TEXT)",
+	} {
+		base := t.TempDir()
+		if err := paths.EnsureFormat(base); err != nil {
+			t.Fatal(err)
+		}
+		db, err := sql.Open("sqlite", filepath.Join(base, "core.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(schema + "; INSERT INTO agents(name,config) VALUES ('one','{}'),('two',NULL)"); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		read := func() [2]string {
+			t.Helper()
+			store, err := Open(base)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer store.Close()
+			var ids [2]string
+			if err := store.DB.QueryRow(`SELECT a.instance,b.instance FROM agents a, agents b
+				WHERE a.name='one' AND a.config='{}' AND b.name='two' AND b.config IS NULL`).Scan(&ids[0], &ids[1]); err != nil {
+				t.Fatal(err)
+			}
+			return ids
+		}
+		first := read()
+		if first[0] == "" || first[1] == "" || first[0] == first[1] || first != read() {
+			t.Fatal("missing, shared or unstable instance", first)
+		}
+	}
+}
+
+func TestRefuseFutureCoreSchema(t *testing.T) {
+	base := t.TempDir()
+	store, err := Open(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec("INSERT INTO goose_db_version(version_id,is_applied) VALUES(999999,1)"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := Open(base); err == nil {
+		s.Close()
+		t.Fatal("accepted future core database")
+	}
+}

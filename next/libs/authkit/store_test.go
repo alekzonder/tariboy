@@ -323,3 +323,48 @@ func TestFailedRotationKeepsCerts(t *testing.T) {
 		t.Fatal("successful rotation retained certificate")
 	}
 }
+
+func TestMigrateAuth(t *testing.T) {
+	base := t.TempDir()
+	o := Options{ServerNames: "localhost"}
+	secret := must(Init(base, o))
+	s := must(Open(base, o))
+	must(s.Do(root, Request{Action: "user.create", User: "alice", Password: "pass"}))
+	pair := must(s.Do(root, Request{Action: "cert.issue", User: "alice", Name: "device"})).(map[string]string)
+	block, _ := pem.Decode([]byte(pair["cert"]))
+	leaf := must(x509.ParseCertificate(block.Bytes))
+	token := must(s.Login(leaf, "alice", "pass"))
+	// Before Goose, settings.version was the only schema marker.
+	must(s.db.Exec("DROP TABLE IF EXISTS goose_db_version"))
+	s.Close()
+
+	s = must(Open(base, o))
+	defer s.Close()
+	if !s.Root(secret) {
+		t.Fatal("lost root credential")
+	}
+	must(s.Check(leaf, token, false))
+	var applied int
+	if err := s.db.QueryRow("SELECT count(*) FROM goose_db_version WHERE version_id=1 AND is_applied").Scan(&applied); err != nil || applied != 1 {
+		t.Fatalf("initial migration applied %d times: %v", applied, err)
+	}
+	must(s.db.Exec("INSERT INTO goose_db_version(version_id, is_applied) VALUES (99999999999999, 1)"))
+	if future, err := Open(base, o); err == nil {
+		future.Close()
+		t.Fatal("accepted newer auth database")
+	}
+}
+
+func TestRejectIncompleteAuth(t *testing.T) {
+	base := t.TempDir()
+	o := Options{ServerNames: "localhost"}
+	must(Init(base, o))
+	s := must(Open(base, o))
+	defer s.Close()
+	must(s.db.Exec("DROP TABLE IF EXISTS goose_db_version"))
+	must(s.db.Exec("DROP TABLE certs"))
+	if broken, err := Open(base, o); err == nil {
+		broken.Close()
+		t.Fatal("accepted incomplete auth database")
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"github.com/alekzonder/tariboy/next/core/internal/mail"
 	"github.com/alekzonder/tariboy/next/core/internal/service"
 	"github.com/alekzonder/tariboy/next/libs/mailkit"
+	"github.com/doug-martin/goqu/v9"
 )
 
 const Operator = mail.Operator
@@ -89,11 +90,13 @@ func (m *Mail) Send(ctx context.Context, from string, p mailkit.SendParams) ([]m
 				return nil, errors.New("if_instance requires one agent")
 			}
 			var match bool
-			err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM agents WHERE name=? AND instance=? AND config IS NOT NULL)", strings.TrimPrefix(p.To[0], "agent:"), p.IfInstance).Scan(&match)
+			found, err := goqu.NewTx("sqlite3", tx).From("agents").Prepared(true).Select(goqu.V(true)).
+				Where(goqu.Ex{"name": strings.TrimPrefix(p.To[0], "agent:"), "instance": p.IfInstance},
+					goqu.C("config").IsNotNull()).ScanValContext(ctx, &match)
 			if err != nil {
 				return nil, err
 			}
-			if !match {
+			if !found {
 				return nil, mail.ErrUnknown
 			}
 			p.IfInstance = ""

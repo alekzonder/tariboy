@@ -15,10 +15,7 @@ func TestThreadList(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	s, err := Open(db.DB)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := New(db.DB)
 	ctx := t.Context()
 	save := func(id, cwd, run, status string) {
 		t.Helper()

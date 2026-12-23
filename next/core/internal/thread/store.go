@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
+	"github.com/doug-martin/goqu/v9"
+	_ "github.com/doug-martin/goqu/v9/dialect/sqlite3"
 )
 
 type Config struct {
@@ -35,23 +37,36 @@ type Metadata struct {
 	UpdatedAt   time.Time          `json:"updated_at"`
 }
 
-type Store struct{ db *sql.DB }
+type Store struct{ db *goqu.Database }
 
-func Open(db *sql.DB) (*Store, error) {
-	_, err := db.Exec("CREATE TABLE IF NOT EXISTS threads(id TEXT PRIMARY KEY, cwd TEXT NOT NULL, run TEXT NOT NULL, metadata BLOB NOT NULL)")
-	return &Store{db}, err
+func New(db *sql.DB) *Store {
+	return &Store{goqu.New("sqlite3", db)}
 }
+
 func (s *Store) Get(ctx context.Context, id string) (Metadata, error) {
 	var b []byte
 	var m Metadata
-	if err := s.db.QueryRowContext(ctx, "SELECT metadata FROM threads WHERE id=?", id).Scan(&b); err != nil {
+	found, err := s.db.From("threads").Prepared(true).Select("metadata").
+		Where(goqu.Ex{"id": id}).ScanValContext(ctx, &b)
+	if err != nil {
 		return m, err
 	}
-	err := json.Unmarshal(b, &m)
+	if !found {
+		return m, sql.ErrNoRows
+	}
+	err = json.Unmarshal(b, &m)
 	return m, err
 }
+
 func (s *Store) List(ctx context.Context, cwd string, active bool) ([]Metadata, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT metadata FROM threads WHERE (?1='' OR cwd=?1) AND (NOT ?2 OR run!='') ORDER BY rowid DESC", cwd, active)
+	query := s.db.From("threads").Prepared(true).Select("metadata").Order(goqu.C("rowid").Desc())
+	if cwd != "" {
+		query = query.Where(goqu.Ex{"cwd": cwd})
+	}
+	if active {
+		query = query.Where(goqu.C("run").Neq(""))
+	}
+	rows, err := query.Executor().QueryContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -70,15 +85,21 @@ func (s *Store) List(ctx context.Context, cwd string, active bool) ([]Metadata, 
 	}
 	return list, rows.Err()
 }
+
 func Save(ctx context.Context, tx *sql.Tx, m Metadata) error {
+	q := goqu.NewTx("sqlite3", tx)
 	if m.Status == "removed" {
-		_, err := tx.ExecContext(ctx, "DELETE FROM threads WHERE id=?", m.ID)
+		_, err := q.Delete("threads").Prepared(true).Where(goqu.Ex{"id": m.ID}).Executor().ExecContext(ctx)
 		return err
 	}
 	data, err := json.Marshal(m)
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO threads VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET cwd=excluded.cwd,run=excluded.run,metadata=excluded.metadata`, m.ID, m.CWD, m.RunID, data)
+	_, err = q.Insert("threads").Prepared(true).
+		Rows(goqu.Record{"id": m.ID, "cwd": m.CWD, "run": m.RunID, "metadata": data}).
+		OnConflict(goqu.DoUpdate("id", goqu.Record{
+			"cwd": goqu.I("excluded.cwd"), "run": goqu.I("excluded.run"), "metadata": goqu.I("excluded.metadata"),
+		})).Executor().ExecContext(ctx)
 	return err
 }

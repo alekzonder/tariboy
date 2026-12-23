@@ -1,13 +1,16 @@
 package authkit
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"crypto/x509"
 	"database/sql"
+	"embed"
 	"encoding/base64"
 	"errors"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -15,22 +18,42 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/doug-martin/goqu/v9"
+	_ "github.com/doug-martin/goqu/v9/dialect/sqlite3"
+	"github.com/pressly/goose/v3"
 	"golang.org/x/crypto/argon2"
 	_ "modernc.org/sqlite"
 )
 
-const schema = `
-CREATE TABLE settings(version INTEGER PRIMARY KEY CHECK(version=1), root BLOB NOT NULL);
-CREATE TABLE users(id TEXT PRIMARY KEY, login TEXT UNIQUE NOT NULL, salt BLOB NOT NULL, argon2id_v1 BLOB NOT NULL);
-CREATE TABLE certs(id TEXT PRIMARY KEY, owner TEXT REFERENCES users ON DELETE SET NULL, name TEXT NOT NULL, fingerprint BLOB UNIQUE NOT NULL, serial TEXT, issuer TEXT, created INTEGER, expires INTEGER, revoked INTEGER, builtin INTEGER);
-CREATE UNIQUE INDEX active_names ON certs(owner,name) WHERE revoked IS NULL;
-CREATE TABLE credentials(id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users ON DELETE CASCADE, name TEXT NOT NULL, session INTEGER NOT NULL, hash BLOB UNIQUE NOT NULL, created INTEGER, touched INTEGER, expires INTEGER, revoked INTEGER);
-`
+//go:embed migrations/sqlite/*.sql
+var migrations embed.FS
+
+func migrate(db *sql.DB) error {
+	files, err := fs.Sub(migrations, "migrations/sqlite")
+	if err != nil {
+		return err
+	}
+	provider, err := goose.NewProvider(goose.DialectSQLite3, db, files, goose.WithDisableGlobalRegistry(true))
+	if err != nil {
+		return err
+	}
+	ctx := context.Background()
+	current, target, err := provider.GetVersions(ctx)
+	if err != nil {
+		return err
+	}
+	if current > target {
+		return errors.New("auth database newer than binary")
+	}
+	_, err = provider.Up(ctx)
+	return err
+}
 
 type Store struct {
 	blockBuiltin bool
 	dir          string
 	db           *sql.DB
+	q            *goqu.Database
 	o            Options
 	now          func() time.Time
 	mu           sync.Mutex
@@ -76,7 +99,7 @@ func connect(dir string, o Options) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	return &Store{dir: dir, db: db, o: o, now: time.Now, attempts: make(map[string]window)}, nil
+	return &Store{dir: dir, db: db, q: goqu.New("sqlite3", db), o: o, now: time.Now, attempts: make(map[string]window)}, nil
 }
 
 func Init(base string, o Options) (string, error) {
@@ -97,11 +120,12 @@ func Init(base string, o Options) (string, error) {
 		return "", err
 	}
 	defer s.Close()
-	if _, err = s.db.Exec(schema); err != nil {
+	if err = migrate(s.db); err != nil {
 		return "", err
 	}
 	token := secret("root_")
-	if _, err = s.db.Exec("INSERT INTO settings VALUES(1,?)", digest([]byte(token))); err != nil {
+	if _, err = s.q.Insert("settings").Prepared(true).
+		Rows(goqu.Record{"version": 1, "root": digest([]byte(token))}).Executor().Exec(); err != nil {
 		return "", err
 	}
 	if _, err = s.rotate(); err != nil {
@@ -134,7 +158,18 @@ func Open(base string, o Options) (*Store, error) {
 		s.Close()
 		return nil, errors.New("invalid auth database")
 	}
-	if _, err = s.pair("ca"); err != nil {
+	// Only adopt a complete pre-Goose database. Never recreate missing credential tables.
+	tables := []string{"users", "certs", "credentials"}
+	n, err := s.q.From("sqlite_schema").Prepared(true).
+		Where(goqu.Ex{"type": "table", "name": tables}).Count()
+	if err != nil || n != int64(len(tables)) {
+		s.Close()
+		return nil, errors.New("invalid auth database")
+	}
+	if _, err = s.pair("ca"); err == nil {
+		err = migrate(s.db)
+	}
+	if err != nil {
 		s.Close()
 		return nil, err
 	}
@@ -143,9 +178,17 @@ func Open(base string, o Options) (*Store, error) {
 
 func (s *Store) Close() error { return s.db.Close() }
 
+func (s *Store) scan(ds *goqu.SelectDataset, dest ...any) error {
+	query, args, err := ds.Prepared(true).ToSQL()
+	if err != nil {
+		return err
+	}
+	return s.db.QueryRow(query, args...).Scan(dest...)
+}
+
 func (s *Store) rootHash() []byte {
 	var hash []byte
-	if s.db.QueryRow("SELECT root FROM settings WHERE version=1").Scan(&hash) != nil {
+	if s.scan(s.q.From("settings").Select("root").Where(goqu.Ex{"version": 1}), &hash) != nil {
 		return nil
 	}
 	return hash
@@ -162,7 +205,8 @@ func Reset(base string) (string, error) {
 	}
 	defer s.Close()
 	token := secret("root_")
-	if _, err = s.db.Exec("UPDATE settings SET root=? WHERE version=1", digest([]byte(token))); err != nil {
+	if _, err = s.q.Update("settings").Prepared(true).Set(goqu.Record{"root": digest([]byte(token))}).
+		Where(goqu.Ex{"version": 1}).Executor().Exec(); err != nil {
 		return "", err
 	}
 	return token, nil
@@ -184,7 +228,7 @@ func (s *Store) verify(id, password string) error {
 	w.count++
 	s.attempts[id] = w
 	var salt, hash []byte
-	err := s.db.QueryRow("SELECT salt,argon2id_v1 FROM users WHERE id=?", id).Scan(&salt, &hash)
+	err := s.scan(s.q.From("users").Select("salt", "argon2id_v1").Where(goqu.Ex{"id": id}), &salt, &hash)
 	if err != nil || len(password) > 1024 || subtle.ConstantTimeCompare(passwordHash(password, salt), hash) != 1 {
 		return ErrDenied
 	}
@@ -230,7 +274,10 @@ func (s *Store) grant(owner, name string, session bool, ttl time.Duration) (map[
 	if ttl != 0 {
 		expires = now.Add(ttl).UnixNano()
 	}
-	_, err := s.db.Exec("INSERT INTO credentials VALUES(?,?,?,?,?,?,?,?,NULL)", id, owner, name, session, digest([]byte(token)), now.UnixNano(), now.UnixNano(), expires)
+	_, err := s.q.Insert("credentials").Prepared(true).Rows(goqu.Record{
+		"id": id, "owner": owner, "name": name, "session": session, "hash": digest([]byte(token)),
+		"created": now.UnixNano(), "touched": now.UnixNano(), "expires": expires,
+	}).Executor().Exec()
 	if err != nil {
 		return nil, err
 	}
@@ -243,7 +290,13 @@ func (s *Store) owner(cert *x509.Certificate) (Principal, error) {
 		return p, ErrDenied
 	}
 	now := s.now()
-	err := s.db.QueryRow("SELECT u.id,u.login FROM users u JOIN certs c ON c.owner=u.id WHERE fingerprint=? AND revoked IS NULL AND expires>? AND (builtin=0 OR NOT ?)", digest(cert.Raw), now.UnixNano(), s.blockBuiltin).Scan(&p.ID, &p.User)
+	ds := s.q.From("users").Select("users.id", "login").
+		Join(goqu.T("certs"), goqu.On(goqu.I("certs.owner").Eq(goqu.I("users.id")))).
+		Where(goqu.Ex{"fingerprint": digest(cert.Raw), "revoked": nil}, goqu.C("expires").Gt(now.UnixNano()))
+	if s.blockBuiltin {
+		ds = ds.Where(goqu.Ex{"builtin": 0})
+	}
+	err := s.scan(ds, &p.ID, &p.User)
 	if err != nil || now.Before(cert.NotBefore) {
 		return Principal{}, ErrDenied
 	}
@@ -263,14 +316,20 @@ func (s *Store) check(cert *x509.Certificate, hash []byte, id string, touch bool
 	}
 	now := s.now()
 	cutoff := now.Add(-otherwise(s.o.Idle, 7*24*time.Hour)).UnixNano()
-	err = s.db.QueryRow(`SELECT id,session FROM credentials WHERE owner=? AND (hash=? OR id=?) AND revoked IS NULL
- AND (expires IS NULL OR expires>?) AND (session=0 OR touched>?)`, p.ID, hash, id, now.UnixNano(), cutoff).Scan(&p.credential, &p.session)
+	ds := s.q.From("credentials").Select("id", "session").Where(
+		goqu.Ex{"owner": p.ID, "revoked": nil},
+		goqu.ExOr{"hash": hash, "id": id},
+		goqu.Or(goqu.C("expires").IsNull(), goqu.C("expires").Gt(now.UnixNano())),
+		goqu.Or(goqu.C("session").Eq(0), goqu.C("touched").Gt(cutoff)),
+	)
+	err = s.scan(ds, &p.credential, &p.session)
 	if err != nil {
 		return Principal{}, ErrDenied
 	}
 	p.cert = cert
 	if touch {
-		if _, err = s.db.Exec("UPDATE credentials SET touched=? WHERE id=?", now.UnixNano(), p.credential); err != nil {
+		if _, err = s.q.Update("credentials").Prepared(true).Set(goqu.Record{"touched": now.UnixNano()}).
+			Where(goqu.Ex{"id": p.credential}).Executor().Exec(); err != nil {
 			return Principal{}, err
 		}
 	}

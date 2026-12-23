@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/doug-martin/goqu/v9"
 )
 
 type Letter struct {
@@ -79,7 +81,7 @@ func (s *Store) Send(ctx context.Context, tx *sql.Tx, from string, p SendParams)
 	if p.Notice {
 		status = "notice"
 	}
-	return within(ctx, s.db, tx, func(tx *sql.Tx) ([]Letter, error) {
+	return within(ctx, s.db, tx, func(tx *goqu.TxDatabase) ([]Letter, error) {
 		var out []Letter
 		// Reserve space for status changes and generated deadline notices.
 		used := 1 + 1024
@@ -102,9 +104,9 @@ func (s *Store) Reply(ctx context.Context, tx *sql.Tx, as string, p ReplyParams)
 	if strings.TrimSpace(p.Text) == "" {
 		return Letter{}, errors.New("reply text required")
 	}
-	return within(ctx, s.db, tx, func(tx *sql.Tx) (Letter, error) {
-		parent, err := scan(tx.QueryRowContext(ctx, `UPDATE mail_letters SET status='answered',is_read=1
- WHERE id=? AND recipient=? AND status='pending' RETURNING `+columns, p.ID, as))
+	return within(ctx, s.db, tx, func(tx *goqu.TxDatabase) (Letter, error) {
+		parent, err := queryLetter(ctx, tx, updateLetter(tx,
+			goqu.Record{"status": "answered", "is_read": 1}, goqu.Ex{"id": p.ID, "recipient": as, "status": "pending"}))
 		if errors.Is(err, sql.ErrNoRows) {
 			return Letter{}, ErrClosed
 		}

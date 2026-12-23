@@ -9,6 +9,9 @@ import (
 	"os"
 	"sync"
 	"time"
+
+	"github.com/doug-martin/goqu/v9"
+	_ "github.com/doug-martin/goqu/v9/dialect/sqlite3"
 )
 
 type Policy struct {
@@ -19,6 +22,7 @@ type Policy struct {
 
 type Store struct {
 	db        *sql.DB
+	q         *goqu.Database
 	dir       string
 	policy    Policy
 	files     sync.Mutex
@@ -48,13 +52,6 @@ type Operation struct {
 	sizes      [2]int64
 	owners     [3]string
 }
-
-const schema = `CREATE TABLE IF NOT EXISTS operations (
- id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, title TEXT, initiator TEXT, executor TEXT, request_id TEXT,
- status TEXT, stage TEXT DEFAULT '', seq INTEGER DEFAULT 0,
- created INTEGER, started INTEGER DEFAULT 0, finished INTEGER DEFAULT 0,
- result BLOB, diagnostic BLOB, issue TEXT DEFAULT '', events INTEGER DEFAULT 0, output INTEGER DEFAULT 0, dir_id TEXT DEFAULT '', events_id TEXT DEFAULT '', output_id TEXT DEFAULT ''
-)`
 
 func Open(db *sql.DB, dir string, p Policy) (*Store, error) {
 	if p.Workers == 0 {
@@ -94,19 +91,36 @@ func Open(db *sql.DB, dir string, p Policy) (*Store, error) {
 		root.Close()
 		return nil, errJournal
 	}
-	if _, err = db.Exec(schema); err == nil {
-		_, err = db.Exec(`UPDATE operations SET status='interrupted',finished=?,diagnostic=? WHERE status IN ('queued','running')`, time.Now().UnixNano(), []byte(`{"code":"operation.interrupted","hint":"Inspect for published changes before retrying."}`))
+	store := &Store{db: db, q: goqu.New("sqlite3", db), root: root, dir: dir, policy: p, retry: make(chan struct{}, 1)}
+	if err = migrate(db); err == nil {
+		_, err = store.q.Update("operations").Set(goqu.Record{
+			"status": "interrupted", "finished": time.Now().UnixNano(),
+			"diagnostic": []byte(`{"code":"operation.interrupted","hint":"Inspect for published changes before retrying."}`),
+		}).Where(goqu.C("status").In("queued", "running")).Prepared(true).Executor().Exec()
 	}
 	if err != nil {
 		root.Close()
 		return nil, err
 	}
-	return &Store{db: db, root: root, dir: dir, policy: p, retry: make(chan struct{}, 1)}, nil
+	return store, nil
 }
 
 func (s *Store) Close() error { return s.root.Close() }
 
-const columns = `SELECT id,kind,title,initiator,executor,request_id,status,stage,seq,created,started,finished,result,diagnostic,issue,events,output,dir_id,events_id,output_id FROM operations `
+func (s *Store) operations() *goqu.SelectDataset {
+	return s.q.From("operations").Select(
+		"id", "kind", "title", "initiator", "executor", "request_id", "status", "stage", "seq",
+		"created", "started", "finished", "result", "diagnostic", "issue", "events", "output",
+		"dir_id", "events_id", "output_id").Prepared(true)
+}
+
+func (s *Store) get(ctx context.Context, id int64) (Operation, error) {
+	query, args, err := s.operations().Where(goqu.C("id").Eq(id)).ToSQL()
+	if err != nil {
+		return Operation{}, err
+	}
+	return s.scan(s.db.QueryRowContext(ctx, query, args...))
+}
 
 func (s *Store) scan(row interface{ Scan(...any) error }) (Operation, error) {
 	var o Operation
@@ -132,7 +146,7 @@ func (s *Store) scan(row interface{ Scan(...any) error }) (Operation, error) {
 func (s *Store) Get(ctx context.Context, id int64) (Operation, error) {
 	s.files.Lock()
 	defer s.files.Unlock()
-	o, err := s.scan(s.db.QueryRowContext(ctx, columns+"WHERE id=?", id))
+	o, err := s.get(ctx, id)
 	if err == nil && o.LogIssue == "" && o.Seq > 0 {
 		sizes, e := s.measure(id, o.owners)
 		if e != nil || sizes != o.sizes {
@@ -153,7 +167,11 @@ func pageLimit(n int) int {
 
 // List returns newest first. Pass zero for the first page.
 func (s *Store) List(ctx context.Context, before int64, limit int) ([]Operation, error) {
-	rows, err := s.db.QueryContext(ctx, columns+"WHERE ?=0 OR id<? ORDER BY id DESC LIMIT ?", before, before, pageLimit(limit))
+	query := s.operations().Order(goqu.C("id").Desc()).Limit(uint(pageLimit(limit)))
+	if before != 0 {
+		query = query.Where(goqu.C("id").Lt(before))
+	}
+	rows, err := query.Executor().QueryContext(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -19,10 +19,7 @@ func TestHistoryPages(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	s, err := Open(db.DB)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := New(db.DB)
 	ctx := t.Context()
 	const count = 240
 	err = db.Update(ctx, func(tx *sql.Tx) error {

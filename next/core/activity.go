@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	"github.com/alekzonder/tariboy/next/core/internal/storage"
+	"github.com/doug-martin/goqu/v9"
 )
 
 // AgentActivityPage includes a revision so a watch on the first page also
@@ -20,15 +21,20 @@ type AgentActivity struct {
 	Latest *Iteration `json:"latest,omitempty"`
 }
 
+func latestIteration() *goqu.SelectDataset {
+	return goqu.From("iterations").Select("data").Where(goqu.C("agent").Eq(goqu.I("agents.name"))).
+		Order(goqu.C("rowid").Desc()).Limit(1)
+}
+
 func (s *Agents) Activity(ctx context.Context, after string) (AgentActivityPage, error) {
 	page := AgentActivityPage{Items: []AgentActivity{}}
 	db := s.r.store.DB
-	if err := db.QueryRowContext(ctx, "SELECT coalesce(max(id),0) FROM events").Scan(&page.Revision); err != nil {
+	if err := storage.Scan(ctx, db, goqu.From("events").Select(goqu.COALESCE(goqu.MAX("id"), 0)), &page.Revision); err != nil {
 		return page, err
 	}
-	rows, err := db.QueryContext(ctx, `SELECT config,
- (SELECT data FROM iterations WHERE agent=agents.name ORDER BY rowid DESC LIMIT 1)
- FROM agents WHERE config IS NOT NULL AND name>? ORDER BY name LIMIT 101`, after)
+	rows, err := goqu.New("sqlite3", db).From("agents").Prepared(true).
+		Select("config", latestIteration()).Where(goqu.C("config").IsNotNull(), goqu.C("name").Gt(after)).
+		Order(goqu.C("name").Asc()).Limit(101).Executor().QueryContext(ctx)
 	if err != nil {
 		return page, err
 	}

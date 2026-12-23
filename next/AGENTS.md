@@ -13,3 +13,8 @@ The root HTTP registry, UI and release tooling apply only to the older tree.
 
 Keep the root safety rules. Use temporary HOME, TARIBOY_BASE_DIR and
 TARIBOY_RUNTIME_DIR values for tests. Never use live state or listeners.
+
+Use prepared goqu datasets for database queries. Keep schema changes in
+numbered, embedded goose migrations under the owning package's migrations/sqlite/.
+Never edit a released migration. Add an upgrade test with existing data.
+See the SQLite section in docs/docs/development.mdx.

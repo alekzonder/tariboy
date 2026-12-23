@@ -2,6 +2,7 @@ package aiproxy
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"io"
 	"io/fs"
@@ -13,6 +14,50 @@ import (
 	"testing"
 	"time"
 )
+
+func TestProxyMigration(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "proxy.db")
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer legacy.Close()
+	if _, err := legacy.Exec(`
+		CREATE TABLE ai_requests(agent TEXT, iteration TEXT, id INTEGER, metadata BLOB, PRIMARY KEY(agent, iteration,id));
+		INSERT INTO ai_requests VALUES('a','1',4,NULL);
+		CREATE TABLE usage(agent TEXT, iteration TEXT, requests INTEGER, input INTEGER, output INTEGER, nanos INTEGER, PRIMARY KEY(agent, iteration));
+		INSERT INTO usage VALUES('a','1',4,8,2,500000000);`); err != nil {
+		t.Fatal(err)
+	}
+	if err := legacy.Close(); err != nil {
+		t.Fatal(err)
+	}
+	p := start(t, dir, Config{})
+	if u, err := p.Usage(t.Context(), "a", "1"); err != nil || u != (Usage{4, 8, 2, .5}) {
+		t.Fatal(u, err)
+	}
+	c := Call{Owner: Owner{Agent: "a", Iteration: "1"}}
+	if err := p.save(&c); err != nil || c.ID != 5 {
+		t.Fatal(c.ID, err)
+	}
+	if _, err := p.db.Exec("INSERT INTO goose_db_version(version_id,is_applied) VALUES(999999999999999,1)"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if db, err := database(dir); err == nil {
+		db.Close()
+		t.Fatal("opened newer proxy schema")
+	}
+}
 
 func start(t *testing.T, dir string, cfg Config) *Proxy {
 	t.Helper()

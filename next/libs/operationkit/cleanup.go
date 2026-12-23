@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"syscall"
 	"time"
+
+	"github.com/doug-martin/goqu/v9"
 )
 
 type CleanupResult struct {
@@ -47,7 +49,8 @@ type candidate struct {
 }
 
 func (s *Store) candidates(ctx context.Context) ([]candidate, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id,finished,dir_id,events_id,output_id FROM operations ORDER BY finished,id")
+	rows, err := s.q.From("operations").Select("id", "finished", "dir_id", "events_id", "output_id").
+		Order(goqu.C("finished").Asc(), goqu.C("id").Asc()).Prepared(true).Executor().QueryContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -152,10 +155,13 @@ func (s *Store) remove(ctx context.Context, c candidate, expire bool) error {
 			return err
 		}
 	}
+	match := goqu.Ex{"id": c.id, "finished": c.finished}
 	if expire {
-		_, err = s.db.ExecContext(ctx, "DELETE FROM operations WHERE id=? AND finished=?", c.id, c.finished)
+		_, err = s.q.Delete("operations").Where(match).Prepared(true).Executor().ExecContext(ctx)
 	} else {
-		_, err = s.db.ExecContext(ctx, "UPDATE operations SET events=0,output=0,events_id='',output_id='',issue='logs removed' WHERE id=? AND seq>0 AND finished=?", c.id, c.finished)
+		_, err = s.q.Update("operations").Set(goqu.Record{
+			"events": 0, "output": 0, "events_id": "", "output_id": "", "issue": "logs removed",
+		}).Where(match, goqu.C("seq").Gt(0)).Prepared(true).Executor().ExecContext(ctx)
 	}
 	return err
 }

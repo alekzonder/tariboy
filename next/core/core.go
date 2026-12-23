@@ -12,6 +12,7 @@ import (
 	"github.com/alekzonder/tariboy/next/core/internal/agent"
 	"github.com/alekzonder/tariboy/next/core/internal/events"
 	"github.com/alekzonder/tariboy/next/core/internal/image"
+	"github.com/alekzonder/tariboy/next/core/internal/iteration"
 	"github.com/alekzonder/tariboy/next/core/internal/module"
 	"github.com/alekzonder/tariboy/next/core/internal/storage"
 	"github.com/alekzonder/tariboy/next/core/internal/thread"
@@ -77,10 +78,6 @@ func (r *Runtime) init() error {
 		return err
 	}
 	db := r.store.DB
-	agents, err := agent.Open(db)
-	if err != nil {
-		return err
-	}
 	bus, err := events.Open(db, r.opts.EventRetention)
 	if err != nil {
 		return err
@@ -89,20 +86,13 @@ func (r *Runtime) init() error {
 	if err != nil {
 		return err
 	}
-	threads, err := thread.Open(db)
-	if err != nil {
-		return err
-	}
-	r.Threads = &Threads{r: r, store: threads}
+	r.Threads = &Threads{r: r, store: thread.New(db)}
 	r.bus = bus
 	r.Events = bus
-	r.Agents = &Agents{r: r, store: agents}
+	r.Agents = &Agents{r: r, store: agent.New(db)}
 	r.Images = &Images{store: image.Store{Dir: filepath.Join(r.opts.BaseDir, "images")}}
 	r.Mail = &Mail{r: r, store: mail}
-	r.Iterations, err = openIterations(r)
-	if err != nil {
-		return err
-	}
+	r.Iterations = &Iterations{r: r, store: iteration.New(db), reading: make(map[string]bool)}
 	if err := r.openModules(); err != nil {
 		return err
 	}

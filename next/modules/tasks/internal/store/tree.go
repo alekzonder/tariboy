@@ -41,10 +41,11 @@ func (q *transaction) checkParent(task Task, parent string) error {
 	if terminal(next.Category) && !terminal(task.Category) {
 		return errors.New("parent is closed")
 	}
+	ancestors := q.Select(goqu.V(parent)).Union(q.From("tasks").Select("tasks.parent").
+		Join(goqu.T("ancestors"), goqu.On(goqu.I("ancestors.key").Eq(goqu.I("tasks.key")))))
 	var cycle bool
-	_, err = q.Select(goqu.L(`EXISTS(WITH RECURSIVE ancestors(key) AS (
-   SELECT ? UNION SELECT t.parent FROM tasks t JOIN ancestors a ON a.key=t.key
- ) SELECT 1 FROM ancestors WHERE key=?)`, parent, task.Key)).Prepared(true).ScanValContext(q.ctx, &cycle)
+	_, err = q.From("ancestors").WithRecursive("ancestors(key)", ancestors).Prepared(true).
+		Select(goqu.V(true)).Where(goqu.Ex{"key": task.Key}).ScanValContext(q.ctx, &cycle)
 	if err != nil {
 		return err
 	}
@@ -102,11 +103,15 @@ func (q *transaction) transition(task Task, status string) error {
 
 // A cycle survives an unassigned interval and changes only on new work.
 func (q *transaction) reconcile(key string) error {
-	var status, name, instance string
-	if err := q.QueryRowContext(q.ctx, "SELECT status,assignee,instance FROM tasks WHERE key=?", key).Scan(&status, &name, &instance); err != nil {
+	var task struct{ Status, Assignee, Instance string }
+	found, err := q.From("tasks").Prepared(true).Where(goqu.Ex{"key": key}).ScanStructContext(q.ctx, &task)
+	if err != nil {
 		return err
 	}
-	if status != "waiting_subtasks" {
+	if !found {
+		return ErrNotFound
+	}
+	if task.Status != "waiting_subtasks" {
 		if _, err := q.Delete("waiting").Prepared(true).Where(goqu.Ex{"key": key}).Executor().ExecContext(q.ctx); err != nil {
 			return err
 		}
@@ -124,8 +129,12 @@ func (q *transaction) reconcile(key string) error {
 	}
 	if !ok || open {
 		cycle = uuid.NewString()
-		if _, err = q.ExecContext(q.ctx, `INSERT INTO waiting(key,cycle,ready) VALUES(?,?,0)
- ON CONFLICT(key) DO UPDATE SET cycle=excluded.cycle,ready=0 WHERE waiting.ready=1`, key, cycle); err != nil {
+		// goqu's sqlite3 dialect disables WHERE on conflict updates.
+		reset := goqu.DoUpdate("key", goqu.Record{"cycle": goqu.I("excluded.cycle"), "ready": 0}).
+			Where(goqu.I("waiting.ready").Eq(1))
+		if _, err = q.Insert("waiting").WithDialect("default").Prepared(true).
+			Rows(goqu.Record{"key": key, "cycle": cycle, "ready": 0}).
+			OnConflict(reset).Executor().ExecContext(q.ctx); err != nil {
 			return err
 		}
 		_, err = q.Delete("deliveries").Prepared(true).Where(goqu.Ex{"kind": "subtasks", "key": key}).Executor().ExecContext(q.ctx)
@@ -134,14 +143,14 @@ func (q *transaction) reconcile(key string) error {
 	if _, err = q.Update("waiting").Prepared(true).Set(goqu.Record{"ready": 1}).Where(goqu.Ex{"key": key}).Executor().ExecContext(q.ctx); err != nil {
 		return err
 	}
-	if _, err = q.Delete("deliveries").Prepared(true).Where(goqu.Ex{"kind": "subtasks", "key": key, "sent": 0}, goqu.C("instance").Neq(instance)).Executor().ExecContext(q.ctx); err != nil {
+	if _, err = q.Delete("deliveries").Prepared(true).Where(goqu.Ex{"kind": "subtasks", "key": key, "sent": 0}, goqu.C("instance").Neq(task.Instance)).Executor().ExecContext(q.ctx); err != nil {
 		return err
 	}
-	if instance == "" {
+	if task.Instance == "" {
 		return nil
 	}
 	return q.enqueue(Delivery{
-		ID: fmt.Sprintf("subtasks:%s:%s:%s", key, cycle, instance), Kind: "subtasks", Key: key, Name: name, Instance: instance,
+		ID: fmt.Sprintf("subtasks:%s:%s:%s", key, cycle, task.Instance), Kind: "subtasks", Key: key, Name: task.Assignee, Instance: task.Instance,
 		Subject: key + " subtasks completed", Text: "No unfinished subtasks remain. Check assignment and review " + key + " before updating its status.",
 	})
 }

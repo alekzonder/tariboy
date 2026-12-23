@@ -4,7 +4,6 @@ package aiproxy
 import (
 	"context"
 	"crypto/rand"
-	"database/sql"
 	"errors"
 	"io"
 	"log"
@@ -19,7 +18,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	_ "modernc.org/sqlite"
+	"github.com/doug-martin/goqu/v9"
+	"github.com/doug-martin/goqu/v9/exp"
 )
 
 type Config struct {
@@ -43,7 +43,7 @@ type Usage struct {
 
 type Proxy struct {
 	cfg         Config
-	db          *sql.DB
+	db          *proxyDB
 	server      *http.Server
 	busy        sync.Map
 	audit       sync.Mutex
@@ -121,51 +121,11 @@ func Open(base string, cfg Config) (*Proxy, error) {
 	return p, nil
 }
 
-func database(base string) (*sql.DB, error) {
-	if err := os.MkdirAll(base, 0700); err != nil {
-		return nil, err
-	}
-	if info, err := os.Lstat(base); err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
-		return nil, errors.New("proxy needs a private directory")
-	}
-	path := filepath.Join(base, "proxy.db")
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
-	if err == nil {
-		err = f.Close()
-	}
-	if err != nil && !errors.Is(err, os.ErrExist) {
-		return nil, err
-	}
-	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
-		return nil, errors.New("proxy needs a private database")
-	}
-	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: path}).String())
-	if err != nil {
-		return nil, err
-	}
-	db.SetMaxOpenConns(1)
-	_, err = db.Exec(`
- CREATE TABLE IF NOT EXISTS listener(id INTEGER PRIMARY KEY, addr TEXT);
- CREATE TABLE IF NOT EXISTS leases(agent TEXT, iteration TEXT, token TEXT UNIQUE, PRIMARY KEY(agent, iteration));
- CREATE TABLE IF NOT EXISTS runs(token TEXT PRIMARY KEY, run TEXT);
- CREATE TRIGGER IF NOT EXISTS revoke AFTER DELETE ON leases BEGIN DELETE FROM runs WHERE token=OLD.token; END;
- CREATE TABLE IF NOT EXISTS ai_requests(agent TEXT, iteration TEXT, id INTEGER, metadata BLOB, PRIMARY KEY(agent, iteration,id));
- CREATE TABLE IF NOT EXISTS audit_heads(agent TEXT, iteration TEXT, last INTEGER, PRIMARY KEY(agent, iteration));
- CREATE TRIGGER IF NOT EXISTS advance_head AFTER INSERT ON ai_requests BEGIN
-   INSERT INTO audit_heads VALUES(NEW.agent, NEW.iteration, NEW.id)
-   ON CONFLICT(agent,iteration) DO UPDATE SET last=MAX(last,excluded.last);
- END;
- INSERT OR IGNORE INTO audit_heads SELECT agent,iteration,MAX(id) FROM ai_requests GROUP BY agent,iteration;
- CREATE TABLE IF NOT EXISTS usage(agent TEXT, iteration TEXT, requests INTEGER, input INTEGER, output INTEGER, nanos INTEGER, PRIMARY KEY(agent, iteration));`)
-	if err != nil {
-		db.Close()
-		return nil, err
-	}
-	return db, nil
-}
-
-func reconcile(db *sql.DB, cfg Config) error {
-	rows, err := db.Query("SELECT agent,iteration,leases.rowid,COALESCE(run,iteration) FROM leases LEFT JOIN runs USING(token)")
+func reconcile(db *proxyDB, cfg Config) error {
+	rows, err := db.From("leases").Prepared(true).
+		LeftJoin(goqu.T("runs"), goqu.Using("token")).
+		Select("agent", "iteration", "leases.rowid", goqu.COALESCE(goqu.C("run"), goqu.C("iteration"))).
+		Executor().Query()
 	if err != nil {
 		return err
 	}
@@ -198,14 +158,14 @@ func reconcile(db *sql.DB, cfg Config) error {
 		return err
 	}
 	for _, id := range expired {
-		if _, err := db.Exec("DELETE FROM leases WHERE rowid=?", id); err != nil {
+		if _, err := db.Delete("leases").Prepared(true).Where(goqu.Ex{"rowid": id}).Executor().Exec(); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func listen(db *sql.DB, addr string) (net.Listener, error) {
+func listen(db *proxyDB, addr string) (net.Listener, error) {
 	if addr == "" {
 		addr = "127.0.0.1:0"
 	}
@@ -215,7 +175,9 @@ func listen(db *sql.DB, addr string) (net.Listener, error) {
 	}
 	var saved string
 	var active bool
-	if err := db.QueryRow("SELECT COALESCE((SELECT addr FROM listener WHERE id=1),''), EXISTS(SELECT 1 FROM leases)").Scan(&saved, &active); err != nil {
+	address := db.From("listener").Select("addr").Where(goqu.Ex{"id": 1})
+	state := db.Select(goqu.COALESCE(address, ""), goqu.L("EXISTS ?", db.From("leases")))
+	if err := db.scan(context.Background(), state, &saved, &active); err != nil {
 		return nil, err
 	}
 	if port == "0" && saved != "" {
@@ -230,7 +192,9 @@ func listen(db *sql.DB, addr string) (net.Listener, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := db.Exec("INSERT OR REPLACE INTO listener VALUES(1,?)", ln.Addr().String()); err != nil {
+	_, err = db.Insert("listener").Prepared(true).Rows(goqu.Record{"id": 1, "addr": ln.Addr().String()}).
+		OnConflict(goqu.DoUpdate("id", goqu.Record{"addr": goqu.I("excluded.addr")})).Executor().Exec()
+	if err != nil {
 		ln.Close()
 		return nil, err
 	}
@@ -262,6 +226,15 @@ func (o Owner) Valid() bool {
 // Only threads have an empty agent key. Their second key is the stable thread ID.
 func (o Owner) key() string { return o.Iteration + o.Thread }
 
+func (o Owner) filter() goqu.Ex {
+	return goqu.Ex{"agent": o.Agent, "iteration": o.key()}
+}
+
+func (db *proxyDB) leaseRun() exp.SQLFunctionExpression {
+	run := db.From("runs").Select("run").Where(goqu.I("runs.token").Eq(goqu.I("leases.token")))
+	return goqu.COALESCE(run, goqu.C("iteration"))
+}
+
 func (p *Proxy) PrepareOwner(ctx context.Context, o Owner, run string) (map[string]string, error) {
 	if !o.Valid() || run == "" {
 		return nil, ErrInvalidOwner
@@ -271,16 +244,26 @@ func (p *Proxy) PrepareOwner(ctx context.Context, o Owner, run string) (map[stri
 		return nil, err
 	}
 	defer tx.Rollback()
-	_, err = tx.Exec("DELETE FROM leases WHERE agent=? AND iteration=? AND COALESCE((SELECT run FROM runs WHERE runs.token=leases.token),iteration)<>?", o.Agent, o.key(), run)
+	_, err = tx.Delete("leases").Prepared(true).Where(o.filter(), p.db.leaseRun().Neq(run)).Executor().ExecContext(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var token string
-	err = tx.QueryRow("INSERT INTO leases VALUES(?,?,?) ON CONFLICT(agent,iteration) DO UPDATE SET token=token RETURNING token", o.Agent, o.key(), rand.Text()).Scan(&token)
+	found, err := tx.From("leases").Prepared(true).Select("token").Where(o.filter()).ScanValContext(ctx, &token)
 	if err != nil {
 		return nil, err
 	}
-	if _, err = tx.Exec("INSERT OR REPLACE INTO runs VALUES(?,?)", token, run); err != nil {
+	if !found {
+		token = rand.Text()
+		if _, err = tx.Insert("leases").Prepared(true).Rows(goqu.Record{
+			"agent": o.Agent, "iteration": o.key(), "token": token,
+		}).Executor().ExecContext(ctx); err != nil {
+			return nil, err
+		}
+	}
+	_, err = tx.Insert("runs").Prepared(true).Rows(goqu.Record{"token": token, "run": run}).
+		OnConflict(goqu.DoUpdate("token", goqu.Record{"run": goqu.I("excluded.run")})).Executor().ExecContext(ctx)
+	if err != nil {
 		return nil, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -304,7 +287,7 @@ func (p *Proxy) FinishOwner(o Owner, run string) {
 	}
 	p.audit.Lock()
 	defer p.audit.Unlock()
-	result, err := p.db.Exec("DELETE FROM leases WHERE agent=? AND iteration=? AND COALESCE((SELECT run FROM runs WHERE runs.token=leases.token),iteration)=?", o.Agent, o.key(), run)
+	result, err := p.db.Delete("leases").Prepared(true).Where(o.filter(), p.db.leaseRun().Eq(run)).Executor().Exec()
 	if err != nil {
 		p.failed.Store(true)
 		return
@@ -327,7 +310,20 @@ func (p *Proxy) Usage(ctx context.Context, agent, iteration string) (Usage, erro
 
 func (p *Proxy) usage(ctx context.Context, agent, iteration string, thread bool) (Usage, error) {
 	var u Usage
-	err := p.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(requests),0),COALESCE(SUM(input),0),COALESCE(SUM(output),0),COALESCE(SUM(nanos),0)/1e9 FROM usage WHERE (agent='')=? AND (?='' OR agent=?) AND (?='' OR iteration=?)`, thread, agent, agent, iteration, iteration).Scan(&u.Requests, &u.InputTokens, &u.OutputTokens, &u.CostUSD)
+	q := p.db.From("usage").Select(
+		goqu.COALESCE(goqu.SUM("requests"), 0), goqu.COALESCE(goqu.SUM("input"), 0),
+		goqu.COALESCE(goqu.SUM("output"), 0), goqu.COALESCE(goqu.SUM("nanos"), 0),
+	)
+	if thread || agent != "" {
+		q = q.Where(goqu.Ex{"agent": agent})
+	} else {
+		q = q.Where(goqu.C("agent").Neq(""))
+	}
+	if iteration != "" {
+		q = q.Where(goqu.Ex{"iteration": iteration})
+	}
+	err := p.db.scan(ctx, q, &u.Requests, &u.InputTokens, &u.OutputTokens, &u.CostUSD)
+	u.CostUSD /= 1e9
 	return u, err
 }
 
@@ -359,7 +355,7 @@ func (p *Proxy) RemoveAgent(ctx context.Context, name string, removeFiles func()
 	}
 	defer tx.Rollback()
 	for _, table := range []string{"leases", "usage", "ai_requests", "audit_heads"} {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE agent=?", name); err != nil {
+		if _, err := tx.Delete(table).Prepared(true).Where(goqu.Ex{"agent": name}).Executor().ExecContext(ctx); err != nil {
 			return err
 		}
 	}

@@ -8,6 +8,10 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"github.com/doug-martin/goqu/v9"
+	_ "github.com/doug-martin/goqu/v9/dialect/sqlite3"
+	"github.com/doug-martin/goqu/v9/exp"
 )
 
 type Store struct {
@@ -36,31 +40,16 @@ func OpenWithPolicy(db *sql.DB, p Policy) (*Store, error) {
 	if db == nil {
 		return nil, errors.New("mailkit requires a database")
 	}
-	_, err := db.Exec(`
- CREATE TABLE IF NOT EXISTS mail_letters(
- id INTEGER PRIMARY KEY, root INTEGER, parent INTEGER NOT NULL,
- sender TEXT NOT NULL,recipient TEXT NOT NULL,subject TEXT NOT NULL,body TEXT NOT NULL,
- kind TEXT NOT NULL,status TEXT NOT NULL,is_read INTEGER NOT NULL DEFAULT 0,
- created INTEGER NOT NULL,deadline INTEGER,dedup TEXT,iteration_id TEXT NOT NULL,
- UNIQUE(sender,recipient,dedup));
- CREATE INDEX IF NOT EXISTS mail_inbox ON mail_letters(recipient,id);
- CREATE INDEX IF NOT EXISTS mail_sent ON mail_letters(sender,id);
- CREATE INDEX IF NOT EXISTS mail_thread ON mail_letters(coalesce(root,id));
- CREATE TABLE IF NOT EXISTS mail_outbox(letter INTEGER PRIMARY KEY);
- CREATE TABLE IF NOT EXISTS mail_delivery(letter INTEGER PRIMARY KEY,run TEXT NOT NULL,attempts INTEGER NOT NULL,failures INTEGER NOT NULL DEFAULT 0,retry INTEGER);
- CREATE INDEX IF NOT EXISTS mail_run ON mail_delivery(run,letter);
- CREATE INDEX IF NOT EXISTS mail_open ON mail_letters(recipient,id) WHERE status='pending' OR (status='notice' AND is_read=0);
- CREATE INDEX IF NOT EXISTS mail_due ON mail_letters(deadline) WHERE status='pending';`)
-	if err != nil {
+	if err := migrate(db); err != nil {
 		return nil, err
 	}
 	return &Store{db: db, policy: p}, nil
 }
 
 // A supplied transaction belongs to the caller, including rollback on any error.
-func within[T any](ctx context.Context, db *sql.DB, tx *sql.Tx, f func(*sql.Tx) (T, error)) (T, error) {
+func within[T any](ctx context.Context, db *sql.DB, tx *sql.Tx, f func(*goqu.TxDatabase) (T, error)) (T, error) {
 	if tx != nil {
-		return f(tx)
+		return f(goqu.NewTx("sqlite3", tx))
 	}
 	var zero T
 	tx, err := db.BeginTx(ctx, nil)
@@ -68,7 +57,7 @@ func within[T any](ctx context.Context, db *sql.DB, tx *sql.Tx, f func(*sql.Tx) 
 		return zero, err
 	}
 	defer tx.Rollback()
-	v, err := f(tx)
+	v, err := f(goqu.NewTx("sqlite3", tx))
 	if err != nil {
 		return zero, err
 	}
@@ -78,7 +67,28 @@ func within[T any](ctx context.Context, db *sql.DB, tx *sql.Tx, f func(*sql.Tx) 
 	return v, nil
 }
 
-const columns = "id,coalesce(root,id),parent,sender,recipient,subject,body,kind,status,is_read,created,deadline,iteration_id"
+// goqu's sqlite3 dialect disables RETURNING and window functions. Its default
+// dialect emits both with SQLite-compatible placeholders.
+const returningDialect = "default"
+
+var thread = goqu.COALESCE(goqu.C("root"), goqu.C("id"))
+var columns = []any{"id", thread, "parent", "sender", "recipient", "subject", "body", "kind", "status", "is_read", "created", "deadline", "iteration_id"}
+
+// Match the mail_open partial index.
+var openLetter = goqu.L("(status='pending' OR (status='notice' AND is_read=0))")
+
+func queryLetter(ctx context.Context, tx *goqu.TxDatabase, query exp.SQLExpression) (Letter, error) {
+	stmt, args, err := query.ToSQL()
+	if err != nil {
+		return Letter{}, err
+	}
+	return scan(tx.QueryRowContext(ctx, stmt, args...))
+}
+
+func updateLetter(tx *goqu.TxDatabase, changes goqu.Record, match goqu.Ex) *goqu.UpdateDataset {
+	return tx.Update("mail_letters").WithDialect(returningDialect).
+		Set(changes).Where(match).Returning(columns...).Prepared(true)
+}
 
 func scan(row interface{ Scan(...any) error }) (Letter, error) {
 	var l Letter
@@ -114,18 +124,21 @@ func (s *Store) addSize(used int, l Letter) (int, error) {
 	return used, nil
 }
 
-func (s *Store) insert(ctx context.Context, tx *sql.Tx, l Letter, key string) (Letter, error) {
+func (s *Store) insert(ctx context.Context, tx *goqu.TxDatabase, l Letter, key string) (Letter, error) {
 	var due any
 	if l.Deadline != nil {
 		due = l.Deadline.UnixNano()
 	}
-	row := tx.QueryRowContext(ctx, `INSERT INTO mail_letters(root,parent,sender,recipient,subject,body,kind,status,created,deadline,dedup,iteration_id)
- VALUES(nullif(?,0),?,?,?,?,?,?,?,?,?,nullif(?,''),?)
- ON CONFLICT(sender,recipient,dedup) DO NOTHING RETURNING `+columns,
-		l.Thread, l.InReplyTo, l.From, l.To, l.Subject, l.Text, l.Kind, l.Status, time.Now().UnixNano(), due, key, l.IterationID)
-	result, err := scan(row)
+	query := tx.Insert("mail_letters").WithDialect(returningDialect).Rows(goqu.Record{
+		"root": goqu.Func("NULLIF", l.Thread, 0), "parent": l.InReplyTo, "sender": l.From,
+		"recipient": l.To, "subject": l.Subject, "body": l.Text, "kind": l.Kind, "status": l.Status,
+		"created": time.Now().UnixNano(), "deadline": due, "dedup": goqu.Func("NULLIF", key, ""),
+		"iteration_id": l.IterationID,
+	}).OnConflict(goqu.DoNothing()).Returning(columns...).Prepared(true)
+	result, err := queryLetter(ctx, tx, query)
 	if errors.Is(err, sql.ErrNoRows) {
-		result, err = scan(tx.QueryRowContext(ctx, "SELECT "+columns+" FROM mail_letters WHERE sender=? AND recipient=? AND dedup=?", l.From, l.To, key))
+		result, err = queryLetter(ctx, tx, tx.From("mail_letters").Select(columns...).
+			Where(goqu.Ex{"sender": l.From, "recipient": l.To, "dedup": key}).Prepared(true))
 		result.Duplicate = err == nil
 	}
 	if err != nil || result.Duplicate {
@@ -136,7 +149,8 @@ func (s *Store) insert(ctx context.Context, tx *sql.Tx, l Letter, key string) (L
 	}
 	if strings.HasPrefix(l.To, "agent:") {
 		var count int
-		err = tx.QueryRowContext(ctx, "SELECT count(*) FROM mail_letters WHERE recipient=? AND (status='pending' OR (status='notice' AND is_read=0))", l.To).Scan(&count)
+		_, err = tx.From("mail_letters").Select(goqu.COUNT("*")).
+			Where(goqu.C("recipient").Eq(l.To), openLetter).Prepared(true).ScanValContext(ctx, &count)
 		if err == nil && count > s.policy.MaxQueueSize {
 			return Letter{}, ErrQueueFull
 		}
@@ -144,8 +158,8 @@ func (s *Store) insert(ctx context.Context, tx *sql.Tx, l Letter, key string) (L
 	return result, err
 }
 
-func (s *Store) single(row *sql.Row) (Letter, error) {
-	l, err := scan(row)
+func (s *Store) single(ctx context.Context, tx *goqu.TxDatabase, query exp.SQLExpression) (Letter, error) {
+	l, err := queryLetter(ctx, tx, query)
 	if err == nil {
 		_, err = s.addSize(1, l)
 	}
@@ -156,12 +170,14 @@ func (s *Store) single(row *sql.Row) (Letter, error) {
 }
 
 func (s *Store) Read(ctx context.Context, tx *sql.Tx, as string, id int64) (Letter, error) {
-	return within(ctx, s.db, tx, func(tx *sql.Tx) (Letter, error) {
-		return s.single(tx.QueryRowContext(ctx, "UPDATE mail_letters SET is_read=1 WHERE id=? AND recipient=? RETURNING "+columns, id, as))
+	return within(ctx, s.db, tx, func(tx *goqu.TxDatabase) (Letter, error) {
+		return s.single(ctx, tx, updateLetter(tx, goqu.Record{"is_read": 1}, goqu.Ex{"id": id, "recipient": as}))
 	})
 }
 
-func (s *Store) collect(rows *sql.Rows, err error, page bool) ([]Letter, error) {
+func (s *Store) collect(ctx context.Context, tx *goqu.TxDatabase, filter exp.Expression, page bool) ([]Letter, error) {
+	rows, err := tx.From("mail_letters").Select(columns...).Where(filter).
+		Order(goqu.C("id").Asc()).Limit(uint(s.policy.PageSize)).Prepared(true).Executor().QueryContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -191,17 +207,15 @@ func (s *Store) List(ctx context.Context, tx *sql.Tx, as string, p ListParams) (
 	if !ValidAddress(as) || p.After < 0 || p.Thread < 0 || p.Sent && p.Thread != 0 {
 		return nil, errors.New("invalid mailbox query")
 	}
-	filter, args := "recipient=?", []any{as}
+	var filter exp.Expression = goqu.C("recipient").Eq(as)
 	if p.Sent {
-		filter = "sender=?"
+		filter = goqu.C("sender").Eq(as)
 	}
 	if p.Thread != 0 {
-		filter = "coalesce(root,id)=? AND (recipient=? OR sender=?)"
-		args = []any{p.Thread, as, as}
+		filter = goqu.And(thread.Eq(p.Thread), goqu.ExOr{"recipient": as, "sender": as})
 	}
-	return within(ctx, s.db, tx, func(tx *sql.Tx) ([]Letter, error) {
-		rows, err := tx.QueryContext(ctx, "SELECT "+columns+" FROM mail_letters WHERE "+filter+" AND id>? ORDER BY id LIMIT ?", append(args, p.After, s.policy.PageSize)...)
-		return s.collect(rows, err, true)
+	return within(ctx, s.db, tx, func(tx *goqu.TxDatabase) ([]Letter, error) {
+		return s.collect(ctx, tx, goqu.And(filter, goqu.C("id").Gt(p.After)), true)
 	})
 }
 
@@ -211,13 +225,17 @@ func (s *Store) Retire(ctx context.Context, tx *sql.Tx, address string) error {
 	if !ValidAddress(address) {
 		return errors.New("invalid mailbox")
 	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM mail_outbox WHERE letter IN (SELECT id FROM mail_letters WHERE sender=?)", address); err != nil {
-		return err
-	}
-	_, err := tx.ExecContext(ctx, `UPDATE mail_letters SET
- sender=CASE sender WHEN ?1 THEN ?2 ELSE sender END,
- recipient=CASE recipient WHEN ?1 THEN ?2 ELSE recipient END,
- status=CASE status WHEN 'pending' THEN 'closed' ELSE status END
- WHERE sender=?1 OR recipient=?1`, address, "retired:"+rand.Text())
+	_, err := within(ctx, s.db, tx, func(tx *goqu.TxDatabase) (sql.Result, error) {
+		sent := tx.From("mail_letters").Select("id").Where(goqu.C("sender").Eq(address))
+		if _, err := tx.Delete("mail_outbox").Where(goqu.C("letter").In(sent)).Prepared(true).Executor().ExecContext(ctx); err != nil {
+			return nil, err
+		}
+		retired := "retired:" + rand.Text()
+		return tx.Update("mail_letters").Set(goqu.Record{
+			"sender":    goqu.Case().When(goqu.C("sender").Eq(address), retired).Else(goqu.C("sender")),
+			"recipient": goqu.Case().When(goqu.C("recipient").Eq(address), retired).Else(goqu.C("recipient")),
+			"status":    goqu.Case().When(goqu.C("status").Eq("pending"), "closed").Else(goqu.C("status")),
+		}).Where(goqu.ExOr{"sender": address, "recipient": address}).Prepared(true).Executor().ExecContext(ctx)
+	})
 	return err
 }

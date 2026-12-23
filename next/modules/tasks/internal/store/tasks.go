@@ -319,7 +319,7 @@ func (q *transaction) create(in Input, agent Actor) (Task, error) {
 	}
 	values["assignee"], values["instance"] = agent.Name, agent.Instance
 	values["author"] = q.actor.author()
-	values["status"] = goqu.L("(SELECT status FROM statuses WHERE initial=1)")
+	values["status"] = q.From("statuses").Select("status").Where(goqu.Ex{"initial": 1})
 	values["created"] = timestamp()
 	values["updated"] = values["created"]
 	if _, err = q.Insert("tasks").Prepared(true).Rows(values).Executor().ExecContext(q.ctx); err != nil {

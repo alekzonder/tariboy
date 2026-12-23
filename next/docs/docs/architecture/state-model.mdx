@@ -63,6 +63,15 @@ Set `TARIBOY_BASE_DIR` consistently for both programs to share images.
 Subsystems own their tables. State changes and durable events share a
 transaction. Consumers see committed changes only. See [events](messaging.mdx).
 
+SQLite schemas are versioned separately from the directory's `VERSION`.
+Within format 2, opening an existing database applies pending embedded
+goose migrations automatically. Core, mail and background operations
+track their migrations independently in `core.db`. Authentication, the
+proxy and Tasks each keep their history in their own database.
+Back up the stopped installation before upgrading. A newer schema stops
+the corresponding store from opening. Restore the matching backup when
+rolling back binaries. Never edit migration history by hand.
+
 ## Daemon logs
 
 The daemon writes private JSON Lines to `logs/daemon.log`. One daemon owns

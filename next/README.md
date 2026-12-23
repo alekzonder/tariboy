@@ -6,11 +6,12 @@ Run coding agents from [local or registry-backed OCI images](docs/docs/images/in
 exchange mail. Embed the [Go runtime](core/README.md) directly or operate
 it through a local daemon and CLI. Both work without installed modules.
 
-**Breaking change.** Start with an empty data directory. Earlier databases,
-commands, APIs, desktop clients and modules are incompatible. There is no
-migration. Never add a VERSION marker to existing data. Keep previous
-installations separate, including images shared with tbox. Use storage format 2
-and Tariboyfile schema 4 or 5. Docker Engine is unnecessary.
+**Breaking change.** Start with an empty data directory when switching from
+the original distribution. Earlier storage formats, commands, APIs, desktop
+clients and modules are incompatible. Never add a VERSION marker to existing
+data. Keep previous installations separate, including images shared with tbox.
+Within storage format 2, [SQLite migrations](docs/docs/architecture/state-model.mdx#transactions)
+run automatically on open. Use Tariboyfile schema 4 or 5. Docker Engine is unnecessary.
 
 ## Start a private daemon
 
