@@ -463,7 +463,7 @@ func (c *Config) PrepareImage(ctx context.Context, dir, prompt string, first boo
 	}
 	bridge.Launch.PromptPrefix = ""
 	c.Skills = bridge.Launch
-	if c.Mode == "" || c.Mode == "session" {
+	if DescribeMode(c.Mode).Session {
 		return prompt, nil
 	}
 	path := filepath.Join(dir, "PROMPT.md")

@@ -94,7 +94,7 @@ func (c Config) preflight(ctx context.Context, caps *Capabilities) (string, erro
 	if err != nil {
 		return "", err
 	}
-	if c.Mode == "tmux" {
+	if DescribeMode(c.Mode).Terminal {
 		if _, err = c.executable("tmux"); err != nil {
 			return "", err
 		}
@@ -135,7 +135,7 @@ func (c Config) preflight(ctx context.Context, caps *Capabilities) (string, erro
 }
 
 func (c Config) launch(bin string) (argv, env []string, err error) {
-	tui := c.Mode == "tmux"
+	tui := DescribeMode(c.Mode).Terminal
 	argv = []string{bin}
 	env = c.environment()
 	switch c.Harness {
@@ -192,7 +192,7 @@ func (c Config) launch(bin string) (argv, env []string, err error) {
 
 func (c Config) withPrompt(argv []string) ([]string, error) {
 	// Keep large prompts out of argv except where the TUI requires a tty.
-	if c.Harness == "cursor" || c.Mode == "tmux" && c.Harness != "claude" {
+	if c.Harness == "cursor" || DescribeMode(c.Mode).Terminal && c.Harness != "claude" {
 		info, err := os.Stat(c.PromptPath)
 		if err != nil || info.Size() >= 32*4096 {
 			return nil, ErrInvalid
@@ -216,7 +216,7 @@ func (c Config) codexFlags() []string {
 		approval = "--approve-for-me"
 	}
 	args := []string{"-c", "allow_login_shell=false", approval, "--cd", c.CWD}
-	if c.Mode == "exec" {
+	if !DescribeMode(c.Mode).Terminal {
 		args = append([]string{"exec", "--json", "--skip-git-repo-check"}, args...)
 	}
 	if c.Proxy != nil {
@@ -239,7 +239,7 @@ func (c Config) codexFlags() []string {
 
 // OpenCode 2.5.1 accepts --model for run but its TUI reads the config.
 func (c Config) openCodeEnv(env []string) ([]string, error) {
-	setModel := c.Mode == "tmux" && c.Proxy == nil && c.Model != ""
+	setModel := DescribeMode(c.Mode).Terminal && c.Proxy == nil && c.Model != ""
 	if !setModel && len(c.MCP) == 0 {
 		return env, nil
 	}

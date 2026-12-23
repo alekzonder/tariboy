@@ -99,6 +99,24 @@ func Inspect(ctx context.Context, name string) (Capabilities, error) {
 	return Catalog(name, "")
 }
 
+// ModeFeatures describes the execution lifecycle before a harness starts.
+type ModeFeatures struct {
+	Session, Terminal, Send bool
+}
+
+// DescribeMode needs no executable or handshake. As in Config, an empty mode
+// selects a session. Use Catalog to validate a harness and mode together.
+func DescribeMode(mode string) ModeFeatures {
+	switch mode {
+	case "", "session":
+		return ModeFeatures{Session: true, Send: true}
+	case "tmux":
+		return ModeFeatures{Terminal: true, Send: true}
+	default:
+		return ModeFeatures{}
+	}
+}
+
 // DefaultExecutionMode selects a mode for a new agent only.
 func DefaultExecutionMode(name string) string {
 	if _, ok := commands[name]; ok {
@@ -128,10 +146,11 @@ func (c Config) Catalog() (Capabilities, error) {
 	if !slices.Contains(modes, mode) {
 		return Capabilities{}, ErrUnsupported
 	}
+	features := DescribeMode(mode)
 	_, err := c.Executable()
 	caps := Capabilities{
 		Mode: mode, Modes: modes, Harness: name, Transport: "acp-v1", Installed: err == nil,
-		Send: support(mode != "exec"), Terminal: support(mode == "tmux"),
+		Send: support(features.Send), Terminal: support(features.Terminal),
 		History: Unknown, Resume: Unknown, Steering: Unknown, Permissions: Unknown, Proxy: Unknown,
 		Fields: map[string]Field{
 			"harness":         {Support: Supported, Type: "string", Values: []string{name}},
@@ -146,7 +165,7 @@ func (c Config) Catalog() (Capabilities, error) {
 	case "codex", "opencode":
 		caps.Provider = "openai"
 	}
-	if mode != "session" {
+	if !features.Session {
 		return processCatalog(caps), nil
 	}
 	caps.VerifiedVersion = verifiedVersion[name]
@@ -225,7 +244,7 @@ func (c Config) validate(caps Capabilities) error {
 			return ErrUnsupported
 		}
 	}
-	if caps.Mode == "session" && c.Harness == "claude" && c.SessionID != "" && !claudeID.MatchString(c.SessionID) {
+	if DescribeMode(caps.Mode).Session && c.Harness == "claude" && c.SessionID != "" && !claudeID.MatchString(c.SessionID) {
 		return ErrInvalid
 	}
 	if c.Proxy != nil {
