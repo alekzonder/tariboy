@@ -164,7 +164,7 @@ func (s *Iterations) launch(ctx context.Context, a Agent, trigger, instructions 
 	if harnesskit.DescribeMode(a.ExecutionMode).Session {
 		it.CWD = s.r.agentCWD(a)
 	}
-	it.ID = uuid.NewString()
+	it.ID = "iter_" + uuid.NewString()
 	err := s.change(ctx, "started", &it, func(tx *sql.Tx) (bool, error) {
 		if slices.Contains(a.Capabilities, "mail") {
 			ids, err := s.r.Mail.store.Claim(ctx, tx, "agent:"+a.Name, it.ID, time.Now())

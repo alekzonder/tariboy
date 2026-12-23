@@ -8,6 +8,14 @@ import subprocess
 import tempfile
 import threading
 import time
+from uuid import UUID
+
+
+def check_id(value, prefix):
+    kind, _, raw = value.partition("_")
+    assert kind == prefix and raw, value
+    parsed = UUID(raw)
+    assert parsed.version == 4 and str(parsed) == raw, value
 
 
 def exercise(tmp):
@@ -79,6 +87,7 @@ def exercise(tmp):
                            (("iteration", "screen"), "tmux")]:
             assert flag in subprocess.check_output([cli, *args, "--help"], cwd=tmp, env=env, text=True)
         tid = call("thread", "create", "--harness", "opencode", "--cwd", ".")["id"]
+        check_id(tid, "thread")
         assert call("thread", "list", "--cwd", ".")[0]["id"] == tid
         assert call("thread", "update", tid, "--title", "test")["cwd"] == str(tmp)
         _, watch = stream("watch", "--json")
@@ -104,7 +113,10 @@ def exercise(tmp):
         repl.stdin.flush()
         repl.wait(timeout=5)
         assert repl.returncode == 0
-        wait("permission")
+        pending = wait("permission")
+        check_id(pending["run_id"], "run")
+        check_id(pending["request_id"], "req")
+        check_id(pending["permissions"][0]["PermissionID"], "perm")
         call("daemon", "restart")
         watch('"gap":true')
         watch('"status":"permission"')
@@ -148,6 +160,7 @@ def exercise(tmp):
              "--timeout-seconds", "20")
         (tmp / "mode").write_text("steer")
         iid = call("iteration", "start", "alice")["id"]
+        check_id(iid, "iter")
         for _ in range(100):
             if (tmp / iid).exists():
                 break

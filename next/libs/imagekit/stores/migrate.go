@@ -2,13 +2,13 @@ package stores
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 
 	"github.com/alekzonder/tariboy/next/libs/imagekit/paths"
+	"github.com/google/uuid"
 )
 
 // ImportLegacy copies the original default registry once. Leave the old
@@ -81,7 +81,7 @@ func (r Registry) ImportLegacy(home string) error {
 			}
 			copied = append(copied, r.Root(s))
 		}
-		s.ID = rand.Text()
+		s.ID = "store_" + uuid.NewString()
 		list = append(list, s)
 	}
 	if err := r.Save(list); err != nil {

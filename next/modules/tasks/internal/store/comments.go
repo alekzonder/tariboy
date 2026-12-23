@@ -148,13 +148,13 @@ func (q *transaction) invite(task Task, c Comment, recipient Actor) error {
 	subject := clipped(task.Key+" "+task.Title, 256)
 	body := fmt.Sprintf("%s comment #%d by %s:\n%s", task.Key, c.ID, c.Author, c.Text)
 	return q.enqueue(Delivery{
-		ID: fmt.Sprintf("mention:%d:%s:%s", c.ID, recipient.Instance, uuid.NewString()), Kind: "mention", Key: task.Key,
+		ID: "mention_" + uuid.NewString(), Kind: "mention", Key: task.Key,
 		Name: recipient.Name, Instance: recipient.Instance, Subject: subject, Text: clipped(body, (32<<10)-len(subject)),
 	})
 }
 
 func (q *transaction) event(task Task, kind string, comment int64) error {
-	d := Delivery{ID: uuid.NewString(), Kind: "event", Key: task.Key, Subject: "tasks." + kind}
+	d := Delivery{ID: "event_" + uuid.NewString(), Kind: "event", Key: task.Key, Subject: "tasks." + kind}
 	payload := map[string]any{"id": d.ID, "key": task.Key, "version": task.Version}
 	if comment != 0 {
 		payload["comment_id"] = comment

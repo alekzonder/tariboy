@@ -2,7 +2,6 @@ package mailkit
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -12,6 +11,7 @@ import (
 	"github.com/doug-martin/goqu/v9"
 	_ "github.com/doug-martin/goqu/v9/dialect/sqlite3"
 	"github.com/doug-martin/goqu/v9/exp"
+	"github.com/google/uuid"
 )
 
 type Store struct {
@@ -230,7 +230,7 @@ func (s *Store) Retire(ctx context.Context, tx *sql.Tx, address string) error {
 		if _, err := tx.Delete("mail_outbox").Where(goqu.C("letter").In(sent)).Prepared(true).Executor().ExecContext(ctx); err != nil {
 			return nil, err
 		}
-		retired := "retired:" + rand.Text()
+		retired := "retired:" + uuid.NewString()
 		return tx.Update("mail_letters").Set(goqu.Record{
 			"sender":    goqu.Case().When(goqu.C("sender").Eq(address), retired).Else(goqu.C("sender")),
 			"recipient": goqu.Case().When(goqu.C("recipient").Eq(address), retired).Else(goqu.C("recipient")),

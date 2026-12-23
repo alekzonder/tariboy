@@ -2,7 +2,6 @@ package transport
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -18,6 +17,7 @@ import (
 	"github.com/alekzonder/tariboy/next/internal/config"
 	"github.com/alekzonder/tariboy/next/libs/authkit"
 	"github.com/alekzonder/tariboy/next/libs/logkit"
+	"github.com/google/uuid"
 )
 
 type Listener int
@@ -82,13 +82,15 @@ type credentials struct {
 }
 type credentialsKey struct{}
 
+func newRequestID() string { return "req_" + uuid.NewString() }
+
 // Watch refreshes inherit the connection context without the request session.
 func (s *Server) requestContext(ctx context.Context) context.Context {
 	c, _ := ctx.Value(credentialsKey{}).(credentials)
 	if s.access.Kind == Public && ctx.Value(sessionKey{}) != nil && c.verify != nil {
 		ctx = api.WithActivity(ctx, c.verify)
 	}
-	ctx = logkit.WithIDs(ctx, rand.Text(), 0)
+	ctx = logkit.WithIDs(ctx, newRequestID(), 0)
 	if s.access.Logger != nil {
 		s.access.Logger.InfoContext(ctx, "RPC request", "component", "rpc", "subject", c.id)
 	}
@@ -233,7 +235,7 @@ func (s *Server) audit(ctx context.Context, p authkit.Principal, r authkit.Reque
 	} else if r.Action == "login" {
 		action = "login"
 	}
-	s.access.Logger.InfoContext(logkit.WithIDs(ctx, rand.Text(), 0), "authentication", "action", action, "subject", subject(p), "object", object, "success", err == nil)
+	s.access.Logger.InfoContext(logkit.WithIDs(ctx, newRequestID(), 0), "authentication", "action", action, "subject", subject(p), "object", object, "success", err == nil)
 }
 
 func revokes(action string) bool {
@@ -250,7 +252,7 @@ func (s *Server) reject(w http.ResponseWriter, q *http.Request, status int) {
 		if status == http.StatusTooManyRequests {
 			action = "limited"
 		}
-		logger.InfoContext(logkit.WithIDs(q.Context(), rand.Text(), 0), "authentication", "action", action, "success", false)
+		logger.InfoContext(logkit.WithIDs(q.Context(), newRequestID(), 0), "authentication", "action", action, "success", false)
 	}
 	w.WriteHeader(status)
 }

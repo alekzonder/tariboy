@@ -9,6 +9,7 @@ import (
 	"encoding/pem"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -70,6 +71,9 @@ func TestAccess(t *testing.T) {
 	}
 	denied(a, bt)
 	alice := must(s.Check(a, at, true))
+	if !strings.HasPrefix(alice.credential, "sess_") || !strings.HasPrefix(at, "session_") {
+		t.Fatal("invalid session ID or secret prefix")
+	}
 	if _, err := s.Do(alice, Request{Action: "user.list"}); err == nil {
 		t.Fatal("user admin")
 	}
@@ -271,6 +275,9 @@ func TestConcurrentRevoke(t *testing.T) {
 	api := must(s.Do(root, Request{Action: "token.create", Name: "build", User: "alice", TTL: "1h"})).(map[string]string)
 	token := api["token"]
 	p := must(s.Check(leaf, token, false))
+	if !strings.HasPrefix(p.ID, "user_") || !strings.HasPrefix(pair["id"], "cert_") || !strings.HasPrefix(api["id"], "tok_") {
+		t.Fatal("missing user, certificate or token ID prefix")
+	}
 	for _, action := range []string{"cert.list", "token.list"} {
 		list := must(s.Do(p, Request{Action: action})).([]map[string]string)
 		if len(list) != 1 || list[0]["id"] == "" || list[0]["token"] != "" || list[0]["key"] != "" || list[0]["hash"] != "" {

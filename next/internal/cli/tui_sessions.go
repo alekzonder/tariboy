@@ -32,6 +32,13 @@ type sessionRow struct {
 	latest              core.Iteration
 }
 
+func shortID(id string, n int) string {
+	if _, value, ok := strings.Cut(id, "_"); ok {
+		id = value
+	}
+	return id[:min(n, len(id))]
+}
+
 func threadRow(t core.Thread) sessionRow {
 	title := cmp.Or(strings.TrimSpace(t.Title), t.NativeTitle)
 	if title == "" {
@@ -39,7 +46,7 @@ func threadRow(t core.Thread) sessionRow {
 		if project == "." || project == "/" {
 			project = cmp.Or(t.Harness, "Thread")
 		}
-		title = project + " · " + t.ID[:min(6, len(t.ID))]
+		title = project + " · " + shortID(t.ID, 6)
 	}
 	return sessionRow{target: target{"thread", t.ID}, title: title, status: threadActivity(t), meta: sessionMeta(t.Harness, t.Model, t.Effort, t.CWD), settings: t}
 }

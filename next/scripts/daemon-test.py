@@ -114,6 +114,7 @@ fetch
             path, = runtime.glob("*/rpc.sock")
             identity = call(path, "daemon.status")
             assert identity["pid"] == daemon.pid
+            assert identity["instance"].startswith("daemon_")
             if phase == "off":
                 assert not (base / "aiproxy").exists()
                 assert not call(path, "core.module.list")
@@ -159,6 +160,7 @@ fetch
     records = [json.loads(line) for line in log.splitlines()]
     requests = [r["request_id"] for r in records if r["message"] == "RPC request"]
     assert len(set(requests)) == len(requests) >= 3
+    assert all(r.startswith("req_") for r in requests)
     offline = subprocess.check_output(
         [tmp / "tariboy", "daemon", "logs", "--json", "--level", "info",
          "--component", "rpc", "--request", requests[-1], "--tail", "1", "--since", "1h"],

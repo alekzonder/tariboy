@@ -136,7 +136,7 @@ func (f *commandForm) configureSettings() {
 func (m *workspace) threadTarget(id string) string {
 	for _, row := range m.sessions {
 		if row.kind == "thread" && row.id == id && row.title != "" {
-			return short(row.title, max(10, m.bodyWidth()-30)) + " · " + id[:min(8, len(id))]
+			return short(row.title, max(10, m.bodyWidth()-30)) + " · " + shortID(id, 8)
 		}
 	}
 	return id

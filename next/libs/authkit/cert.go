@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/doug-martin/goqu/v9"
+	"github.com/google/uuid"
 )
 
 const year = 365 * 24 * time.Hour
@@ -316,7 +317,7 @@ func (s *Store) register(owner, name string, result map[string]string, builtin b
 		}
 	}
 	fp := digest(leaf.Raw)
-	id := rand.Text()
+	id := "cert_" + uuid.NewString()
 	if _, err = s.q.Update("certs").Prepared(true).Set(goqu.Record{"revoked": now.UnixNano()}).
 		Where(goqu.Ex{"owner": owner, "revoked": nil}, goqu.C("expires").Lte(now.UnixNano())).Executor().Exec(); err != nil {
 		return nil, err

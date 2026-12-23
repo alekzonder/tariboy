@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -10,6 +9,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/mailkit"
 	"github.com/alekzonder/tariboy/next/libs/moduleproto"
 	"github.com/alekzonder/tariboy/next/modules/tasks/internal/store"
+	"github.com/google/uuid"
 )
 
 type goalView struct {
@@ -146,7 +146,7 @@ func goal(ctx context.Context, s *store.Store, client moduleproto.Client, snap m
 		return g.goalView, save()
 	}
 	if g.Retry == "" {
-		g.Retry, g.Boundary = "goal-"+rand.Text(), snap.LatestID
+		g.Retry, g.Boundary = "goal_"+uuid.NewString(), snap.LatestID
 	}
 	if err := save(); err != nil {
 		return goalView{}, err
