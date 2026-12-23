@@ -143,8 +143,12 @@ func TestTUIClicksAndChoice(t *testing.T) {
 	m := newWorkspace(t.Context(), options{}, config.Config{}, Builtins(nil))
 	m.resize(120, 36)
 	m.sessions = []sessionRow{{target: target{"thread", "a"}, title: "alpha"}}
-	m.View()
-	m.Update(tea.MouseClickMsg{X: 5, Y: 5, Button: tea.MouseLeft})
+	for y, line := range strings.Split(m.View().Content, "\n") {
+		if strings.Contains(line, "alpha") {
+			m.Update(tea.MouseClickMsg{X: 5, Y: y, Button: tea.MouseLeft})
+			break
+		}
+	}
 	if m.selected.id != "a" {
 		t.Fatal("session click")
 	}

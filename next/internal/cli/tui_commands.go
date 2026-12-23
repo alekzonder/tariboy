@@ -132,7 +132,7 @@ func (m *workspace) centerClick(x, y int) tea.Cmd {
 		m.help = false
 		return nil
 	}
-	if y == 2 {
+	if y == m.filterRow() {
 		if tab, ok := m.filterHits[x]; ok {
 			m.focus(true)
 			m.changeGroup(tab, m.byProject)
