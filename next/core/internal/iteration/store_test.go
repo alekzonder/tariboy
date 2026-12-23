@@ -3,6 +3,7 @@ package iteration
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"strconv"
 	"strings"
 	"testing"
@@ -38,6 +39,22 @@ func TestHistoryPages(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	late := Iteration{ID: "0", Agent: "bob", Status: "failed"}
+	err = db.Update(ctx, func(tx *sql.Tx) error { return Update(ctx, tx, &late) })
+	if !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal("accepted repeat completion", err)
+	}
+	if got, err := s.Get(ctx, "0"); err != nil || got.Status != "done" {
+		t.Fatal(got.Status, err)
+	}
+	if err := db.Update(ctx, func(tx *sql.Tx) error {
+		return Insert(ctx, tx, Iteration{ID: "foreign", Agent: "alice", Status: "running"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := s.ListPage(ctx, "bob", "foreign"); err != nil || len(rows) != 0 {
+		t.Fatal(len(rows), err)
 	}
 	all, err := s.List(ctx, "bob")
 	if err != nil || len(all) != count {

@@ -5,8 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"net"
+	"sync"
 	"time"
 
+	"github.com/alekzonder/tariboy/next/core/internal/agent"
 	"github.com/alekzonder/tariboy/next/core/internal/execution"
 	"github.com/alekzonder/tariboy/next/core/internal/iteration"
 	"github.com/alekzonder/tariboy/next/core/shim"
@@ -15,8 +17,10 @@ import (
 
 type Iteration = iteration.Iteration
 type Iterations struct {
-	r     *Runtime
-	store *iteration.Store
+	r       *Runtime
+	store   *iteration.Store
+	reading map[string]bool // Exclusive native history reads, guarded by r.mu.
+	readers sync.WaitGroup
 }
 
 func openIterations(r *Runtime) (*Iterations, error) {
@@ -24,7 +28,7 @@ func openIterations(r *Runtime) (*Iterations, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Iterations{r, s}, nil
+	return &Iterations{r: r, store: s, reading: make(map[string]bool)}, nil
 }
 
 func (s *Iterations) Get(ctx context.Context, id string) (Iteration, error) {
@@ -79,38 +83,41 @@ func (s *Iterations) Cancel(ctx context.Context, id string) error {
 	if it.Status != "running" {
 		return errors.New("iteration already finished")
 	}
-	return s.cancel(ctx, it)
-}
-
-func (s *Iterations) stop(ctx context.Context, name string) error {
-	it, err := s.store.Latest(ctx, name)
-	if errors.Is(err, sql.ErrNoRows) {
+	if !s.needsCancel(it) {
 		return nil
 	}
-	if err != nil || it.Status != "running" {
-		return err
+	return s.cancel(ctx, it, nil)
+}
+
+func (s *Iterations) needsCancel(it Iteration) bool {
+	if it.Status != "running" || it.Reason == "canceled" {
+		return false
 	}
-	return s.cancel(ctx, it)
+	// An exit published before the next poll wins over a late Stop.
+	_, err := execution.Result(s.r.spec(it.Agent, it.ID))
+	return err != nil
 }
 
 // Record the intent before contacting a shim that might still be starting.
-func (s *Iterations) cancel(ctx context.Context, it Iteration) error {
+func (s *Iterations) cancel(ctx context.Context, it Iteration, stop *Agent) error {
 	if s.r.lifetime.Err() != nil {
 		return errors.New("runtime is stopping")
 	}
-	if it.Reason == "canceled" {
-		return nil
-	}
-	// An exit published before the next poll wins over a late Stop.
-	if _, err := execution.Result(s.r.spec(it.Agent, it.ID)); err == nil {
-		return nil
-	}
 	it.Reason = "canceled"
-	if err := s.change(ctx, "canceling", &it, iteration.Update); err != nil {
-		return err
+	err := s.change(ctx, "canceling", &it, func(tx *sql.Tx) (bool, error) {
+		stopped := stop != nil && stop.Running
+		if stopped {
+			stop.Running = false
+			if err := agent.Save(ctx, tx, *stop); err != nil {
+				return false, err
+			}
+		}
+		return stopped, iteration.Update(ctx, tx, &it)
+	})
+	if err == nil {
+		s.r.signal()
 	}
-	s.r.signal()
-	return nil
+	return err
 }
 
 func (s *Iterations) live(ctx context.Context, id string) (execution.Spec, error) {
@@ -177,13 +184,19 @@ func (s *Iterations) Logs(ctx context.Context, id, stream string) ([]byte, error
 	return rawLog(dir, stream)
 }
 
-func (s *Iterations) change(ctx context.Context, kind string, it *Iteration, write func(context.Context, *sql.Tx, *Iteration) error) error {
-	var e Event
+func (s *Iterations) change(ctx context.Context, kind string, it *Iteration, write func(*sql.Tx) (stopped bool, err error)) error {
+	var e, stop Event
 	err := s.r.store.Update(ctx, func(tx *sql.Tx) error {
-		if err := write(ctx, tx, it); err != nil {
+		stopped, err := write(tx)
+		if err != nil {
 			return err
 		}
-		var err error
+		if stopped {
+			stop, err = s.r.Agents.appendEvent(ctx, tx, "stopped", it.Agent)
+			if err != nil {
+				return err
+			}
+		}
 		e, err = s.r.bus.Append(ctx, tx, "core.iteration."+kind, struct {
 			ID     string `json:"id"`
 			Agent  string `json:"agent"`
@@ -192,6 +205,9 @@ func (s *Iterations) change(ctx context.Context, kind string, it *Iteration, wri
 		return err
 	})
 	if err == nil {
+		if stop.ID != 0 {
+			s.r.bus.Notify(stop)
+		}
 		s.r.bus.Notify(e)
 	}
 	return err

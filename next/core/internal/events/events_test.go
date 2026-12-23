@@ -85,6 +85,9 @@ func TestReplayRestartAndReset(t *testing.T) {
 	if err := b.Ack(ctx, "b", reset.ID-1); err == nil {
 		t.Fatal("partial reset acknowledgment accepted")
 	}
+	if again := replay(t, b, "b", 1)[0]; !again.Reset || again.ID != reset.ID {
+		t.Fatal("reset lost after failed acknowledgment", again)
+	}
 	next := appendEvents(t, s, b, 1)
 	if err := b.Ack(ctx, "b", reset.ID); err != nil {
 		t.Fatal(err)

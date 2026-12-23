@@ -1,10 +1,14 @@
 package shim
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -86,5 +90,74 @@ func TestLaggingLogPreservesSnapshotOutcome(t *testing.T) {
 	log.read(SessionRequest{Method: "status"}, &r)
 	if r.Outcome != "end_turn" {
 		t.Fatal("old event replaced snapshot", r.Outcome)
+	}
+}
+
+func TestSessionLogLimit(t *testing.T) {
+	const limit = 512 << 10
+	var log sessionLog
+	event := harnesskit.Event{Seq: 1, Kind: "text", Text: "x"}
+	raw, err := json.Marshal(event)
+	if err != nil {
+		t.Fatal(err)
+	}
+	event.Text += strings.Repeat("x", limit-len(raw))
+	log.add(event)
+	read := func() SessionReply {
+		var reply SessionReply
+		log.read(SessionRequest{Method: "watch"}, &reply)
+		return reply
+	}
+	if r := read(); r.Gap || r.Seq != 1 || len(r.Events) != 1 || r.Events[0].Text != event.Text {
+		t.Fatalf("at limit: gap=%v seq=%d events=%d", r.Gap, r.Seq, len(r.Events))
+	}
+	event.Seq++
+	event.Text += "x"
+	log.add(event)
+	if r := read(); !r.Gap || r.Seq != 2 || len(r.Events) != 0 {
+		t.Fatalf("oversized event: gap=%v seq=%d events=%d", r.Gap, r.Seq, len(r.Events))
+	}
+	log.add(harnesskit.Event{Seq: 3, Text: "after"})
+	if r := read(); !r.Gap || r.Seq != 3 || len(r.Events) != 1 || r.Events[0].Text != "after" {
+		t.Fatalf("after gap: gap=%v seq=%d events=%d", r.Gap, r.Seq, len(r.Events))
+	}
+}
+
+func TestSessionFrameAndOwner(t *testing.T) {
+	target := SessionTarget{Owner: "a", Run: "b", Socket: filepath.Join(t.TempDir(), "socket")}
+	l, err := net.Listen("unix", target.Socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go func() {
+		for _, owner := range []string{"a", "other"} {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			if _, err := bufio.NewReader(c).ReadBytes('\n'); err == nil {
+				json.NewEncoder(c).Encode(SessionReply{Owner: owner, Run: "b"})
+			}
+			c.Close()
+		}
+	}()
+	q := SessionRequest{Owner: target.Owner, Run: target.Run, Method: "send"}
+	raw, err := json.Marshal(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	q.Text = strings.Repeat("x", sessionFrame-len(raw)-1)
+	if _, err := target.Call(ctx, q); err != nil {
+		t.Fatalf("at frame limit: %v", err)
+	}
+	if r, err := target.Call(ctx, SessionRequest{Method: "status"}); !errors.Is(err, harnesskit.ErrClosed) || r.Owner != "" {
+		t.Fatalf("foreign owner: %q, %v", r.Owner, err)
+	}
+	q.Text += "x"
+	if _, err := target.Call(ctx, q); !errors.Is(err, harnesskit.ErrInvalid) {
+		t.Fatalf("over frame limit: %v", err)
 	}
 }

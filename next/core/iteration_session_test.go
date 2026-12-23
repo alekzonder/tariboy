@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alekzonder/tariboy/next/core"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
@@ -19,6 +20,9 @@ import (
 func TestPersistentIteration(t *testing.T) {
 	ctx := t.Context()
 	o := iterationOptions(t, "exit 1")
+	o.MailPolicy = mailkit.DefaultPolicy()
+	o.MailPolicy.MaxAttempts, o.MailPolicy.ErrorMaxAttempts = 1, 2
+	o.MailPolicy.ErrorRetryDelay = time.Nanosecond
 	bin, _ := filepath.Abs("internal/testdata")
 	o.Environment = append(o.Environment, "PATH="+bin+":/bin:/usr/bin")
 	cwd := t.TempDir()
@@ -67,9 +71,24 @@ func TestPersistentIteration(t *testing.T) {
 		}
 		return it
 	}
+	mail, err := r.Mail.Send(ctx, core.Operator, mailkit.SendParams{To: []string{"agent:bob"}, Text: "retry"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	first := failedTurn("refusal")
-	failedTurn("max_tokens")
-	failedTurn("max_turn_requests")
+	if !slices.Equal(first.Letters, []int64{mail[0].ID}) {
+		t.Fatal(first)
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r = runtimeForIteration(t, o)
+	if retry := failedTurn("max_tokens"); !slices.Equal(retry.Letters, first.Letters) {
+		t.Fatal("missing error retry after restart", retry)
+	}
+	if exhausted := failedTurn("max_turn_requests"); len(exhausted.Letters) != 0 {
+		t.Fatal("exceeded error retry budget", exhausted)
+	}
 	run("temporary", "failed")
 	if agent().SessionID != "native" || agent().ResetRequired {
 		t.Fatal(agent())
@@ -496,5 +515,58 @@ mcp:
 	})
 	if !slices.Equal(opens, []string{"session/new", "session/load", "session/new"}) {
 		t.Fatalf("unexpected session methods: %v", opens)
+	}
+}
+
+func TestSessionBindingsByAgent(t *testing.T) {
+	ctx := t.Context()
+	o := iterationOptions(t, "exit 1")
+	bin, err := filepath.Abs("internal/testdata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.Environment = append(o.Environment, "PATH="+bin+":/bin:/usr/bin")
+	r := runtimeForIteration(t, o)
+	if _, err := r.Images.Build(project(t, "role"), "demo", nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, harness := range []string{"codex", "opencode"} {
+		var runs []core.Iteration
+		for _, suffix := range []string{"a", "b"} {
+			name := harness + "-" + suffix
+			dir := t.TempDir()
+			for file, data := range map[string]string{"session-id": name, "mode": "refusal"} {
+				if err := os.WriteFile(filepath.Join(dir, file), []byte(data), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cfg := core.AgentConfig{Name: name, Harness: harness, CWD: dir, Image: "demo", SessionPolicy: "persistent", TimeoutSeconds: 10}
+			if harness == "codex" {
+				cfg.Model = "gpt-6.2-terra"
+			}
+			if _, err := r.Agents.Create(ctx, cfg); err != nil {
+				t.Fatal(err)
+			}
+			it, err := r.Iterations.Start(ctx, name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			runs = append(runs, it)
+		}
+		for _, it := range runs {
+			awaitIteration(t, func() bool { row, err := r.Iterations.Get(ctx, it.ID); return err == nil && row.Status != "running" })
+			a, err := r.Agents.Get(ctx, it.Agent)
+			if err != nil || a.SessionID != it.Agent || a.ResetRequired {
+				t.Fatal(it.Agent, a.SessionID, err)
+			}
+			h, err := r.Iterations.History(ctx, it.ID)
+			want := it.Agent
+			if harness == "codex" {
+				want = "turn-" + it.Agent
+			}
+			if err != nil || len(h.Events) != 1 || h.Events[0].Text != want {
+				t.Fatal(it.Agent, h, err)
+			}
+		}
 	}
 }

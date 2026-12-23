@@ -44,6 +44,13 @@ digest and exact permissions. The host rechecks the staged copy before
 installation. If the package changes, preview it again. Removal targets
 the installation selected at submission, including when purging data.
 
+After an interrupted install, retry with the same package. The host can
+replace an incomplete executable while retaining module data. It refuses
+unexpected files in the package directory. If uninstall was interrupted
+before the database commit, enabling the module or retrying uninstall
+restores the staged files first. A retry without `--purge` keeps the data.
+After commit, retrying uninstall finishes the previously approved cleanup.
+
 ## Thread grants
 
 Request each `core.thread.*` method by its exact name. No agent permission
@@ -56,4 +63,6 @@ and grant again before releasing the result.
 
 Control methods are create, update, send, cancel, unload and remove. Create
 returns the new ID. Other control methods return an empty acknowledgment.
+For `core.thread.update`, omit `harness_options` to keep current settings or
+send an empty object to clear them before switching harnesses.
 Permission responses and proxy transcripts remain operator-only.

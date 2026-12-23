@@ -3,6 +3,7 @@ package shim
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"strings"
 	"testing"
@@ -30,8 +31,8 @@ func (h *dispatchBaseHandler) Report() ReportResult { return ReportResult{Finish
 type dispatchFullHandler struct{ dispatchBaseHandler }
 
 func (h *dispatchFullHandler) Attach(net.Conn, AttachParams) error { return nil }
-func (h *dispatchFullHandler) Resize(ResizeParams) error {
-	h.calls = append(h.calls, "resize")
+func (h *dispatchFullHandler) Resize(p ResizeParams) error {
+	h.calls = append(h.calls, fmt.Sprintf("resize:%dx%d", p.Cols, p.Rows))
 	return h.err
 }
 func (h *dispatchFullHandler) SetHardDeadline(deadline string) error {
@@ -75,10 +76,10 @@ func TestDispatchWireContract(t *testing.T) {
 		{name: "sendkeys without params", method: MethodSendKeys, want: ok, wantCalls: "sendkeys:"},
 		{name: "sendkeys bad params", method: MethodSendKeys, params: `{"keys":1}`, wantCode: -32602, wantMsg: "cannot unmarshal"},
 		{name: "sendkeys failure", method: MethodSendKeys, params: `{}`, handleErr: boom, wantCode: -32002, wantMsg: "boom", wantCalls: "sendkeys:"},
-		{name: "resize", method: MethodResize, params: `{"cols":80,"rows":24}`, want: ok, wantCalls: "resize"},
+		{name: "resize", method: MethodResize, params: `{"cols":80,"rows":24}`, want: ok, wantCalls: "resize:80x24"},
 		{name: "resize unsupported", base: true, method: MethodResize, params: `{}`, wantCode: -32601, wantMsg: "resize unsupported"},
 		{name: "resize without params", method: MethodResize, wantCode: -32602, wantMsg: "unexpected end of JSON input"},
-		{name: "resize failure", method: MethodResize, params: `{}`, handleErr: boom, wantCode: -32003, wantMsg: "boom", wantCalls: "resize"},
+		{name: "resize failure", method: MethodResize, params: `{}`, handleErr: boom, wantCode: -32003, wantMsg: "boom", wantCalls: "resize:0x0"},
 		{name: "deadline", method: MethodSetHardDeadline, params: `{"deadline":"d"}`, want: ok, wantCalls: "deadline:d"},
 		{name: "deadline unsupported", base: true, method: MethodSetHardDeadline, wantCode: -32601, wantMsg: "hard deadline updates unsupported"},
 		{name: "deadline without params", method: MethodSetHardDeadline, wantCode: -32602, wantMsg: "unexpected end of JSON input"},

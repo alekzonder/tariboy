@@ -80,12 +80,16 @@ func (o *Options) resolve() error {
 func (o *Options) resolveEnvironment() {
 	if o.Environment != nil {
 		o.Environment = slices.Clone(o.Environment)
-		return
+	} else {
+		o.Environment = os.Environ()
+		if os.Getenv("TARIBOY_SHELL_ENV") == "" {
+			o.Environment = append(o.Environment, "PATH="+execution.UserPath(context.Background()))
+		}
 	}
-	o.Environment = os.Environ()
-	if os.Getenv("TARIBOY_SHELL_ENV") == "" {
-		o.Environment = append(o.Environment, "PATH="+execution.UserPath(context.Background()))
-	}
+	// Proxy leases belong to a single run and come from the prepare hooks.
+	o.Environment = slices.DeleteFunc(o.Environment, func(item string) bool {
+		return strings.HasPrefix(item, "TARIBOY_PROXY_URL=")
+	})
 }
 
 // HarnessPath returns the effective executable search path for new launches.

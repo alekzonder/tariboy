@@ -143,6 +143,9 @@ func (s *Agents) saveConfig(ctx context.Context, a Agent, c AgentConfig, create 
 }
 
 func (s *Agents) idle(ctx context.Context, name string) error {
+	if s.r.Iterations.reading[name] {
+		return harnesskit.ErrBusy
+	}
 	busy, err := s.r.Iterations.active(ctx, name)
 	if err != nil {
 		return err
@@ -218,9 +221,7 @@ func (s *Agents) change(ctx context.Context, kind string, a Agent, write func(co
 			return err
 		}
 		var err error
-		e, err = s.r.bus.Append(ctx, tx, "core.agent."+kind, struct {
-			Name string `json:"name"`
-		}{a.Name})
+		e, err = s.appendEvent(ctx, tx, kind, a.Name)
 		return err
 	})
 	if err == nil {
@@ -230,32 +231,48 @@ func (s *Agents) change(ctx context.Context, kind string, a Agent, write func(co
 	return err
 }
 
-func (s *Agents) Start(ctx context.Context, name string) error { return s.setRunning(ctx, name, true) }
-func (s *Agents) Stop(ctx context.Context, name string) error  { return s.setRunning(ctx, name, false) }
-func (s *Agents) setRunning(ctx context.Context, name string, running bool) error {
+func (s *Agents) appendEvent(ctx context.Context, tx *sql.Tx, kind, name string) (Event, error) {
+	return s.r.bus.Append(ctx, tx, "core.agent."+kind, struct {
+		Name string `json:"name"`
+	}{name})
+}
+
+func (s *Agents) Start(ctx context.Context, name string) error {
 	s.r.mu.Lock()
 	defer s.r.mu.Unlock()
 	a, err := s.Get(ctx, name)
 	if err != nil {
 		return err
 	}
-	if running && a.ResetRequired {
+	if a.ResetRequired {
 		return errReset
 	}
-	if a.Running != running {
-		a.Running = running
-		kind := "started"
-		if !running {
-			kind = "stopped"
-		}
-		if err := s.change(ctx, kind, a, agent.Save); err != nil {
-			return err
-		}
+	if a.Running {
+		return nil
 	}
-	if !running {
-		return s.r.Iterations.stop(ctx, name)
+	a.Running = true
+	return s.change(ctx, "started", a, agent.Save)
+}
+
+func (s *Agents) Stop(ctx context.Context, name string) error {
+	s.r.mu.Lock()
+	defer s.r.mu.Unlock()
+	a, err := s.Get(ctx, name)
+	if err != nil {
+		return err
 	}
-	return nil
+	it, err := s.r.Iterations.store.Latest(ctx, name)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if s.r.Iterations.needsCancel(it) {
+		return s.r.Iterations.cancel(ctx, it, &a)
+	}
+	if !a.Running {
+		return nil
+	}
+	a.Running = false
+	return s.change(ctx, "stopped", a, agent.Save)
 }
 
 // ListPage returns agents in name order. Continue after the last returned name.

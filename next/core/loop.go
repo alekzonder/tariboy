@@ -74,7 +74,7 @@ func (s *Iterations) tick(ctx context.Context, a Agent, recovering bool) (bool, 
 	if it.Status == "running" {
 		return true, s.observe(ctx, it, recovering)
 	}
-	if recovering || !a.Running {
+	if recovering || !a.Running || s.reading[a.Name] {
 		return false, nil
 	}
 	trigger := "mail"
@@ -107,7 +107,7 @@ func (s *Iterations) observe(ctx context.Context, it Iteration, recovering bool)
 			return execution.Kill(spec)
 		}
 		if it.ExecutionMode == "session" && (it.Delivery == "" || it.Delivery == "pending") && binding(&it, spec.IterationDir) {
-			return s.change(ctx, "bound", &it, iteration.Update)
+			return s.change(ctx, "bound", &it, func(tx *sql.Tx) (bool, error) { return false, iteration.Update(ctx, tx, &it) })
 		}
 		return nil
 	}
@@ -139,13 +139,13 @@ func (s *Iterations) observe(ctx context.Context, it Iteration, recovering bool)
 }
 
 func (s *Iterations) finish(ctx context.Context, it Iteration) error {
-	if err := s.change(ctx, "finished", &it, func(ctx context.Context, tx *sql.Tx, it *Iteration) error {
+	if err := s.change(ctx, "finished", &it, func(tx *sql.Tx) (bool, error) {
 		if len(it.Letters) > 0 {
 			if err := s.r.Mail.store.FinishDelivery(ctx, tx, it.ID, it.EndedAt, it.Status != "completed"); err != nil {
-				return err
+				return false, err
 			}
 		}
-		return updateSession(ctx, tx, it)
+		return updateSession(ctx, tx, &it)
 	}); err != nil {
 		return err
 	}
@@ -171,22 +171,22 @@ func (s *Iterations) launch(ctx context.Context, a Agent, trigger, instructions 
 		}
 	}
 	it.ID = uuid.NewString()
-	err := s.change(ctx, "started", &it, func(ctx context.Context, tx *sql.Tx, it *Iteration) error {
+	err := s.change(ctx, "started", &it, func(tx *sql.Tx) (bool, error) {
 		if slices.Contains(a.Capabilities, "mail") {
 			ids, err := s.r.Mail.store.Claim(ctx, tx, "agent:"+a.Name, it.ID, time.Now())
 			if err != nil {
-				return err
+				return false, err
 			}
 			it.Letters = ids
 		}
 		if len(it.Letters) == 0 && trigger == "mail" {
-			return errNoMail
+			return false, errNoMail
 		}
 		if len(it.Letters) > 0 && trigger != "manual" {
 			it.Trigger = "mail"
 		}
 		it.StartedAt = time.Now().UTC()
-		return iteration.Insert(ctx, tx, *it)
+		return false, iteration.Insert(ctx, tx, it)
 	})
 	if errors.Is(err, errNoMail) {
 		return Iteration{}, nil

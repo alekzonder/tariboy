@@ -14,7 +14,7 @@ import (
 func TestZombieGroupCanFinish(t *testing.T) {
 	s := Spec{IterationDir: t.TempDir()}
 	cmd := exec.Command("/bin/true")
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -30,6 +30,18 @@ func TestZombieGroupCanFinish(t *testing.T) {
 	if err := syscall.Kill(-pid, 0); err != nil {
 		t.Fatal(err)
 	}
+	child := exec.Command("/bin/sleep", "10")
+	child.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pgid: pid}
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if active, err := Active(s); err != nil || !active {
+		t.Errorf("live member failed to block recovery: %v %v", active, err)
+	}
+	if err := child.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	child.Wait()
 	if active, err := Active(s); err != nil || active {
 		t.Fatalf("zombie blocks recovery: %v %v", active, err)
 	}

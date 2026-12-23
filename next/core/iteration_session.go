@@ -87,8 +87,29 @@ func (s *Iterations) Watch(ctx context.Context, id string, after uint64) (Thread
 	return ThreadBatch{RunID: id, Seq: r.Seq, Gap: r.Gap, Events: r.Events}, err
 }
 
+// Reserve the agent under the lifecycle lock, then release it before harness I/O.
+func (s *Iterations) beginHistory(name string) error {
+	s.r.mu.Lock()
+	defer s.r.mu.Unlock()
+	if err := s.r.lifetime.Err(); err != nil {
+		return err
+	}
+	if s.reading[name] {
+		return harnesskit.ErrBusy
+	}
+	s.reading[name] = true
+	s.readers.Add(1)
+	return nil
+}
+
+func (s *Iterations) endHistory(name string) {
+	s.r.mu.Lock()
+	delete(s.reading, name)
+	s.r.mu.Unlock()
+	s.readers.Done()
+}
+
 func (s *Iterations) History(ctx context.Context, id string) (IterationHistory, error) {
-	// Serialize offline ACP loads with launches. A live generation owns its session.
 	var out IterationHistory
 	ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
 	defer cancel()
@@ -105,8 +126,10 @@ func (s *Iterations) History(ctx context.Context, id string) (IterationHistory, 
 		return out, err
 	}
 	if caps.ExclusiveHistory {
-		s.r.mu.Lock()
-		defer s.r.mu.Unlock()
+		if err := s.beginHistory(it.Agent); err != nil {
+			return out, err
+		}
+		defer s.endHistory(it.Agent)
 	}
 	latest, err := s.store.Latest(ctx, it.Agent)
 	if err != nil {
@@ -141,17 +164,18 @@ func (s *Iterations) History(ctx context.Context, id string) (IterationHistory, 
 	return out, nil
 }
 
-func updateSession(ctx context.Context, tx *sql.Tx, it *Iteration) error {
+func updateSession(ctx context.Context, tx *sql.Tx, it *Iteration) (bool, error) {
 	if err := iteration.Update(ctx, tx, it); err != nil {
-		return err
+		return false, err
 	}
 	if it.SessionPolicy != "persistent" {
-		return nil
+		return false, nil
 	}
 	a, err := agent.Get(ctx, tx, it.Agent)
 	if err != nil {
-		return err
+		return false, err
 	}
+	wasRunning := a.Running
 	switch {
 	case it.Delivery == "lost" || a.SessionID == "" && it.Delivery == "unknown":
 		a.ResetRequired, a.Running = true, false
@@ -159,9 +183,9 @@ func updateSession(ctx context.Context, tx *sql.Tx, it *Iteration) error {
 	case it.Delivery == "accepted":
 		a.SessionID = it.SessionID
 	default:
-		return nil
+		return false, nil
 	}
-	return agent.Save(ctx, tx, a)
+	return wasRunning && !a.Running, agent.Save(ctx, tx, a)
 }
 
 func (s *Iterations) coreLog(it Iteration, stage string) {

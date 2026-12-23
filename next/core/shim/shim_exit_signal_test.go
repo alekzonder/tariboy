@@ -100,6 +100,9 @@ func TestHarnessStartedRPCSetsStatusPIDUntilExit(t *testing.T) {
 	if err := Dial(sock).NotifyHarnessExited("run"); err != nil {
 		t.Fatal(err)
 	}
+	if err := Dial(sock).NotifyHarnessStarted(8484, "run"); err != nil {
+		t.Fatal(err)
+	}
 	if st := s.Status(); st.PID != 0 {
 		t.Fatalf("pid after exit = %d; want 0", st.PID)
 	}

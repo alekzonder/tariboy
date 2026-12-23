@@ -1,6 +1,7 @@
 package execution
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -35,7 +36,7 @@ func orphanSpec(t *testing.T, interactive bool, script string) Spec {
 		t.Fatal(err)
 	}
 	return Spec{ShimBin: bin, Socket: filepath.Join(dir, "shim.sock"), IterationDir: dir, IterationID: "orphan", Agent: "a", CWD: dir, Harness: "stub", Interactive: interactive,
-		Env:      []string{"HOME=" + dir, "TARIBOY_BASE_DIR=" + dir, "TARIBOY_RUNTIME_DIR=" + dir, "SHELL=/bin/sh", "PATH=" + os.Getenv("PATH"), "TARIBOY_STUB_HARNESS=" + stub, "TMUX_TMPDIR=" + dir},
+		Env:      []string{"GOCOVERDIR=" + cmp.Or(os.Getenv("GOCOVERDIR"), dir), "HOME=" + dir, "TARIBOY_BASE_DIR=" + dir, "TARIBOY_RUNTIME_DIR=" + dir, "SHELL=/bin/sh", "PATH=" + os.Getenv("PATH"), "TARIBOY_STUB_HARNESS=" + stub, "TMUX_TMPDIR=" + dir},
 		Deadline: time.Now().Add(10 * time.Second)}
 }
 
@@ -72,6 +73,7 @@ exec sleep 12`)
 				pid = st.PID
 				return e == nil && err == nil && pid > 1
 			})
+			cleanupChild(t, pid)
 			data, err := os.ReadFile(filepath.Join(s.CWD, "outer"))
 			if err != nil {
 				t.Fatal(err)
@@ -134,6 +136,7 @@ wait`)
 					child, _ = strconv.Atoi(strings.TrimSpace(string(data)))
 					return child > 1
 				})
+				cleanupChild(t, child)
 				if !timeout {
 					if err := Kill(s); err != nil {
 						t.Fatal(err)
@@ -141,7 +144,6 @@ wait`)
 				}
 				await(t, func() bool { active, err := Active(s); return !active && err == nil })
 				if err := syscall.Kill(child, 0); err == nil && !zombieChild(child) {
-					syscall.Kill(child, syscall.SIGKILL)
 					t.Fatal("resistant child survived completion")
 				}
 			})
@@ -176,4 +178,18 @@ func TestShimSignalStopsResistantHarness(t *testing.T) {
 	if res, err := Result(s); err != nil || res.ExitCode != 137 {
 		t.Fatal(res, err)
 	}
+}
+
+func cleanupChild(t *testing.T, pid int) {
+	t.Helper()
+	p, err := os.FindProcess(pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		defer p.Release()
+		if t.Failed() {
+			_ = p.Kill()
+		}
+	})
 }

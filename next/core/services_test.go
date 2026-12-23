@@ -26,6 +26,25 @@ func (h *testModules) Ready(name string) *module.Session {
 }
 func (h *testModules) Active() []*module.Session { return []*module.Session{h.session} }
 
+func toolProvider(t *testing.T, ctx context.Context, reg *rpckit.Registry) *rpckit.Peer {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		p, err := rpckit.Accept(w, q, reg)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		<-p.Done()
+	}))
+	t.Cleanup(srv.Close)
+	peer, err := rpckit.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { peer.Close() })
+	return peer
+}
+
 func TestToolAccess(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -45,20 +64,7 @@ func TestToolAccess(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
-		p, err := rpckit.Accept(w, q, &reg)
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		<-p.Done()
-	}))
-	defer srv.Close()
-	peer, err := rpckit.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer peer.Close()
+	peer := toolProvider(t, ctx, &reg)
 	h := &testModules{session: &module.Session{Context: ctx, Peer: peer, Manifest: moduleproto.Manifest{Name: "sample", Services: []moduleproto.Service{{Name: "text", Methods: []string{"run"}}}, Tools: []moduleproto.Binding{{Name: "run", Method: "text.run"}}}}}
 	var revoked atomic.Bool
 	s := Services{host: h, grants: func(context.Context, string) ([]string, error) {

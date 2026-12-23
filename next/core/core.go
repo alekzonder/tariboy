@@ -153,6 +153,7 @@ func (r *Runtime) stop() {
 		<-loopDone
 	}
 	// Wait for outstanding session operations before the host closes the proxy.
+	r.Iterations.readers.Wait()
 	r.Threads.life.Lock()
 	r.Threads.stopped = true
 	r.Threads.life.Unlock()

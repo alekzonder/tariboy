@@ -20,7 +20,9 @@ Log reads return up to the last 512 KiB. If JSON escaping would
 exceed the RPC response budget, the daemon returns a shorter tail.
 
 The [shim](shim.mdx) owns execution. Cancellation is a durable
-request. Stopping an agent disables automatic work and requests cancellation.
+request. Stopping an agent commits the scheduling change, cancellation
+request and events in one transaction. If the shim has already published
+a result, the runtime preserves that result.
 The runtime serializes lifecycle changes, including Prepare and Finished
 hooks. Do not reenter lifecycle mutations from these callbacks.
 
@@ -142,7 +144,9 @@ as `failed` with the original reason. Unhandled mail uses the error retry
 budget. Confirmed delivery preserves the persistent session for the next launch.
 A rejected first prompt leaves the next launch eligible for full instructions.
 An uncertain first delivery or confirmed loss of native context stops the
-agent and blocks launches. Temporary resume failures retain the binding.
+agent and blocks launches. If automatic work was enabled, subscribers
+receive `core.agent.stopped` with the same commit as the iteration result.
+Temporary resume failures retain the binding.
 After reviewing the work, reset the idle agent and explicitly enable it
 again if desired.
 
@@ -155,7 +159,9 @@ Reset leaves scheduling disabled, retains iteration records and starts no
 work. The next launch uses full instructions. History comes from the
 harness. A scope of `iteration` covers one fresh session or an identified
 native turn. A scope of `session` can include other persistent iterations.
-ACP history requires exclusive access and can be busy during a run. Native
+ACP history requires exclusive access for the selected agent. During the
+read, manual starts for that agent return busy and automatic starts wait
+for a later poll. Other agents can still launch or stop. Native
 history is unavailable for unbound exec and tmux runs. Keep history private.
 
 The private iteration `logs/core.log` records lifecycle, trigger and outcome.

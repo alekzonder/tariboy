@@ -31,6 +31,8 @@ have no verified route. Changing modes or using native credentials requires
 an explicit configuration change.
 
 Each iteration receives a private lease. **Treat its URL as a credential.**
+Core drops inherited `TARIBOY_PROXY_URL` values from the harness environment.
+Only the host's preparation hook can supply the lease for a new run.
 The proxy persists leases, its loopback address and cumulative counters
 separately. A daemon outage interrupts access and can break active streams.
 On restart it verifies active iterations and reuses the port. Keep the

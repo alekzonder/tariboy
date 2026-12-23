@@ -27,6 +27,9 @@ func TestMailProducer(t *testing.T) {
 	}
 	defer r.Close()
 	mailAgent(t, r, []string{"mail"})
+	if _, err := r.Events.Replay(ctx, "mail-test"); err != nil {
+		t.Fatal(err)
+	}
 	requests, err := r.Mail.Send(ctx, Operator, mailkit.SendParams{To: []string{"agent:bob"}, Text: "ready?"})
 	if err != nil {
 		t.Fatal(err)
@@ -73,6 +76,15 @@ func TestMailProducer(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer r.Close()
+	events, err := r.Events.Replay(ctx, "mail-test")
+	if err != nil || len(events) != 3 {
+		t.Fatal("expected one event per request, notice and reply", events, err)
+	}
+	for _, event := range events {
+		if event.Name != "core.mail.received" {
+			t.Fatal(event)
+		}
+	}
 	got, err := r.Mail.List(ctx, Operator, mailkit.ListParams{})
 	if err != nil || len(got) != 2 || got[0].IterationID != "first" || got[1].ID != reply.ID || got[1].IterationID != "later" || got[1].InReplyTo != requests[0].ID {
 		t.Fatal(got, err)
