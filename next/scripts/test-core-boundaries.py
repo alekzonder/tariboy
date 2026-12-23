@@ -101,6 +101,12 @@ replace {PROJECT} => ../..
         self.write("modules/sample/main.go", 'package main\nimport _ "' + PROJECT + '/sdk"\nfunc main() {}\n')
         self.check_guard("modules/sample: forbidden dependency " + PROJECT + "/sdk")
 
+    def test_reserved_provider(self):
+        self.write("modules/rpc/go.mod", f"module {PROJECT}/modules/rpc\ngo 1.26.3\n")
+        self.write("modules/rpc/module.json", '{"name":"rpc"}')
+        self.write("modules/rpc/main.go", 'package main\nfunc main() {}\n')
+        self.check_guard("unlisted module modules/rpc")
+
     def test_unlisted_module(self):
         self.write("core/hidden/go.mod", "module example.com/hidden\ngo 1.26.3\n")
         self.check_guard("unlisted module core/hidden")

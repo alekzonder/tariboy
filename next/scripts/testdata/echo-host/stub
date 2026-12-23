@@ -1,4 +1,14 @@
 #!/bin/sh
 set -eu
-test "$(ttool list)" = '["echo.count","echo.ping"]'
+case "$(ttool list)" in
+  '["echo.count","echo.ping","relay.forward"]')
+    if test -f "$HOME/../bin/trelay"; then
+        test "$(command -v trelay)" = "${HOME%/*}/bin/trelay"
+    else
+        test "$(trelay)" = 'relay client'
+    fi
+    test "$(ttool relay.forward '{}')" = '"pong"' ;;
+  '["echo.count","echo.ping"]') test -z "$(command -v trelay)" ;;
+  *) exit 1 ;;
+esac
 test "$(ttool echo.ping '{}')" = '"pong"'

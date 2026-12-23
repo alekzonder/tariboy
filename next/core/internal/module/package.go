@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,7 +15,6 @@ import (
 
 	"github.com/alekzonder/tariboy/next/libs/diagnostickit"
 	"github.com/alekzonder/tariboy/next/libs/moduleproto"
-	"golang.org/x/sys/unix"
 )
 
 func directory(path string) error {
@@ -35,22 +33,6 @@ func checkDir(path string) error {
 		return fmt.Errorf("expected directory at %s", path)
 	}
 	return nil
-}
-
-func regular(path string, executable bool) (*os.File, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
-	if err != nil {
-		return nil, err
-	}
-	fi, err := f.Stat()
-	if err == nil && (!fi.Mode().IsRegular() || executable && fi.Mode()&0111 == 0) {
-		err = fmt.Errorf("invalid module file %s", path)
-	}
-	if err != nil {
-		f.Close()
-		return nil, err
-	}
-	return f, nil
 }
 
 func (h *Host) Preview(ctx context.Context, path string) (moduleproto.Manifest, error) {
@@ -76,42 +58,7 @@ func (h *Host) Preview(ctx context.Context, path string) (moduleproto.Manifest, 
 			catalog.Subscriptions = append(catalog.Subscriptions, m.Name+"."+event)
 		}
 	}
-	m, err := readManifest(filepath.Clean(path), catalog)
-	if err != nil {
-		return zero, err
-	}
-	for _, item := range list {
-		if item.Manifest.Name == m.Name {
-			return zero, errors.New("module already installed")
-		}
-	}
-	return m, nil
-}
-
-func readManifest(path string, catalog moduleproto.Permissions) (moduleproto.Manifest, error) {
-	var zero moduleproto.Manifest
-	info, err := os.Lstat(path)
-	if err != nil {
-		return zero, err
-	}
-	if !info.IsDir() {
-		return zero, errors.New("expected module package directory")
-	}
-	dir, err := os.Open(path)
-	if err != nil {
-		return zero, err
-	}
-	defer dir.Close()
-	files, err := dir.Readdirnames(3)
-	if err != nil || len(files) != 2 || !slices.Contains(files, "module.json") {
-		return zero, errors.New("expected only module.json and one binary")
-	}
-	f, err := regular(filepath.Join(path, "module.json"), false)
-	if err != nil {
-		return zero, err
-	}
-	defer f.Close()
-	m, err := moduleproto.Decode(f, catalog)
+	m, err := moduleproto.ReadPackage(path, &catalog)
 	if err != nil {
 		return zero, err
 	}
@@ -119,14 +66,25 @@ func readManifest(path string, catalog moduleproto.Permissions) (moduleproto.Man
 	case "version", "operation", "update", "rollback", "help", "completion", "config", "paths", "doctor", "agent", "iteration", "image", "mail", "module", "thread", "harness", "transcript", "tui":
 		return zero, errors.New("module conflicts with CLI command")
 	}
-	if !slices.Contains(files, m.Binary) {
-		return zero, errors.New("missing declared module binary")
+	return m, checkConflicts(list, m)
+}
+
+func checkConflicts(list []Info, m moduleproto.Manifest) error {
+	names := map[string]bool{}
+	for _, p := range m.Programs {
+		names[p.Name] = true
 	}
-	bin, err := regular(filepath.Join(path, m.Binary), true)
-	if err != nil {
-		return zero, err
+	for _, item := range list {
+		if item.Manifest.Name == m.Name {
+			return errors.New("module already installed")
+		}
+		for _, p := range item.Manifest.Programs {
+			if names[p.Name] {
+				return fmt.Errorf("program %q already supplied by %s", p.Name, item.Manifest.Name)
+			}
+		}
 	}
-	return m, bin.Close()
+	return nil
 }
 
 func packageDigest(manifest, binaryHash []byte) string {
@@ -142,16 +100,11 @@ func (h *Host) PreviewDigest(ctx context.Context, path string) (moduleproto.Mani
 	if err != nil {
 		return m, "", err
 	}
-	f, err := regular(filepath.Join(path, m.Binary), true)
+	digest, err := executables(path, "", m)
 	if err != nil {
 		return m, "", err
 	}
-	defer f.Close()
-	hash := sha256.New()
-	if _, err = io.Copy(hash, f); err != nil {
-		return m, "", err
-	}
-	return m, packageDigest(raw, hash.Sum(nil)), nil
+	return m, packageDigest(raw, digest), nil
 }
 
 func changedPackage() error {
@@ -188,15 +141,17 @@ func (h *Host) install(ctx context.Context, path string, approved moduleproto.Pe
 	if !samePermissions(m.Permissions, approved) {
 		return Info{}, errors.New("module permissions require exact approval")
 	}
-	if err = h.reserve(m.Name); err != nil {
+	if err = h.reserve(m.Name, m.Programs...); err != nil {
 		return Info{}, err
 	}
-	defer h.release(m.Name)
+	defer h.release(m.Name, m.Programs...)
 
 	// Preview's snapshot predates the name reservation.
-	if _, err := h.Inspect(ctx, m.Name); err == nil {
-		return Info{}, errors.New("module already installed")
-	} else if !errors.Is(err, sql.ErrNoRows) {
+	list, err := h.List(ctx)
+	if err != nil {
+		return Info{}, err
+	}
+	if err = checkConflicts(list, m); err != nil {
 		return Info{}, err
 	}
 	if err = checkDir(h.root); err != nil {
@@ -212,13 +167,13 @@ func (h *Host) install(ctx context.Context, path string, approved moduleproto.Pe
 		return Info{}, err
 	}
 	dest := filepath.Join(dir, "package")
-	if err = preparePackage(dest, m.Binary); err != nil {
+	if err = preparePackage(dest, m); err != nil {
 		return Info{}, err
 	}
 	raw, err := json.Marshal(m)
 	if err == nil {
 		var digest []byte
-		digest, err = copyBinary(filepath.Join(path, m.Binary), filepath.Join(dest, m.Binary))
+		digest, err = executables(path, dest, m)
 		if err == nil && expected != "" && packageDigest(raw, digest) != expected {
 			err = changedPackage()
 		}
@@ -227,7 +182,7 @@ func (h *Host) install(ctx context.Context, path string, approved moduleproto.Pe
 		}
 	}
 	if err != nil {
-		return Info{}, errors.Join(err, os.RemoveAll(dest))
+		return Info{}, errors.Join(err, preparePackage(dest, m))
 	}
 	h.mu.Lock()
 	h.installations[m.Name] = new(byte)
@@ -235,42 +190,77 @@ func (h *Host) install(ctx context.Context, path string, approved moduleproto.Pe
 	return Info{Manifest: m}, nil
 }
 
-// Only an empty directory or a single copied executable can precede the INSERT.
-func preparePackage(dir, binary string) error {
+// A crash can leave any prefix of the executable copies. Inspect everything
+// before removing even one file, and never touch the adjacent data directory.
+func preparePackage(dir string, m moduleproto.Manifest) error {
 	if err := directory(dir); err != nil {
 		return err
 	}
-	found, err := packageContents(os.DirFS(dir), ".", binary)
-	if err != nil || !found {
+	entries, err := packageContents(os.DirFS(dir), ".", m)
+	if err != nil {
 		return err
 	}
-	return os.Remove(filepath.Join(dir, binary))
+	for _, entry := range entries {
+		if err := os.Remove(filepath.Join(dir, entry.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-func packageContents(root fs.FS, dir, binary string) (bool, error) {
+func packageContents(root fs.FS, dir string, m moduleproto.Manifest) ([]fs.DirEntry, error) {
 	entries, err := fs.ReadDir(root, dir)
-	if err != nil || len(entries) == 0 {
-		return false, err
-	}
-	if len(entries) != 1 || entries[0].Name() != binary || !entries[0].Type().IsRegular() {
-		return false, errors.New("unexpected installed package contents")
-	}
-	return true, nil
-}
-
-func copyBinary(src, dest string) ([]byte, error) {
-	f, err := regular(src, true)
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	names := m.Executables()
+	for _, e := range entries {
+		if !e.Type().IsRegular() || !slices.Contains(names, e.Name()) {
+			return nil, errors.New("unexpected installed package contents")
+		}
+	}
+	return entries, nil
+}
+
+// Preserve the server-only digest. Bind each additional hash to its filename.
+func executables(src, dest string, m moduleproto.Manifest) ([]byte, error) {
+	var digest []byte
+	for i, name := range m.Executables() {
+		path := filepath.Join(src, name)
+		var hash []byte
+		var err error
+		if dest == "" {
+			hash, err = moduleproto.CopyExecutable(path, io.Discard)
+		} else {
+			hash, err = copyBinary(path, filepath.Join(dest, name))
+		}
+		if err != nil {
+			return nil, err
+		}
+		if i > 0 {
+			hash = programHash(name, hash)
+		}
+		digest = append(digest, hash...)
+	}
+	return digest, nil
+}
+
+func programHash(name string, hash []byte) []byte {
+	sum := sha256.Sum256(append([]byte(name), hash...))
+	return sum[:]
+}
+
+func copyBinary(src, dest string) ([]byte, error) {
 	out, err := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0700)
 	if err != nil {
 		return nil, err
 	}
-	hash := sha256.New()
-	_, err = io.Copy(io.MultiWriter(out, hash), f)
-	return hash.Sum(nil), errors.Join(err, out.Sync(), out.Close())
+	hash, err := moduleproto.CopyExecutable(src, out)
+	err = errors.Join(err, out.Sync(), out.Close())
+	if err != nil {
+		err = errors.Join(err, os.Remove(dest))
+	}
+	return hash, err
 }
 
 func (h *Host) verify(ctx context.Context, m moduleproto.Manifest) (string, error) {
@@ -278,7 +268,7 @@ func (h *Host) verify(ctx context.Context, m moduleproto.Manifest) (string, erro
 	if err := h.store.DB.QueryRowContext(ctx, "SELECT digest FROM modules WHERE name=?", m.Name).Scan(&digest); err != nil {
 		return "", err
 	}
-	if !moduleproto.ValidName(m.Name) || filepath.Base(m.Binary) != m.Binary {
+	if err := m.Validate(m.Permissions); err != nil {
 		return "", errors.New("invalid installed module")
 	}
 	dir := filepath.Join(h.root, m.Name, "package")
@@ -287,21 +277,39 @@ func (h *Host) verify(ctx context.Context, m moduleproto.Manifest) (string, erro
 			return "", err
 		}
 	}
-	if _, err := packageContents(os.DirFS(dir), ".", m.Binary); err != nil {
+	if _, err := packageContents(os.DirFS(dir), ".", m); err != nil {
 		return "", err
 	}
-	bin := filepath.Join(dir, m.Binary)
-	f, err := regular(bin, true)
+	hash, err := executables(dir, "", m)
 	if err != nil {
 		return "", err
 	}
-	defer f.Close()
-	hash := sha256.New()
-	if _, err = io.Copy(hash, f); err != nil {
-		return "", err
-	}
-	if !bytes.Equal(hash.Sum(nil), digest) {
+	if !bytes.Equal(hash, digest) {
 		return "", errors.New("installed executable has changed")
 	}
-	return bin, nil
+	return filepath.Join(dir, m.Binary), nil
+}
+
+// CopyProgram checks the bytes actually delivered to an iteration, even if the
+// provider's installed package has changed since its launch.
+func (h *Host) CopyProgram(ctx context.Context, s *Session, index int, bin string) error {
+	m := s.Manifest
+	if h.Ready(m.Name) != s {
+		return errors.New("module unavailable")
+	}
+	var digest []byte
+	if err := h.store.DB.QueryRowContext(ctx, "SELECT digest FROM modules WHERE name=?", m.Name).Scan(&digest); err != nil {
+		return err
+	}
+	name := m.Programs[index].Name
+	dest := filepath.Join(bin, name)
+	hash, err := copyBinary(filepath.Join(h.root, m.Name, "package", name), dest)
+	if err != nil {
+		return err
+	}
+	start := (index + 1) * sha256.Size
+	if start+sha256.Size > len(digest) || !bytes.Equal(programHash(name, hash), digest[start:start+sha256.Size]) || h.Ready(m.Name) != s {
+		return errors.Join(changedPackage(), os.Remove(dest))
+	}
+	return nil
 }

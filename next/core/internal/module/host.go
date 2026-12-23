@@ -176,7 +176,7 @@ func (h *Host) Inspect(ctx context.Context, name string) (Info, error) {
 }
 
 // Reserve one name without holding a lock across SQL, process I/O or callbacks.
-func (h *Host) reserve(name string) error {
+func (h *Host) reserve(name string, programs ...moduleproto.Program) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if !moduleproto.ValidName(name) {
@@ -188,13 +188,24 @@ func (h *Host) reserve(name string) error {
 	if h.busy[name] {
 		return errors.New("module operation in progress")
 	}
+	for _, p := range programs {
+		if h.busy["program:"+p.Name] {
+			return errors.New("module program installation in progress")
+		}
+	}
+	for _, p := range programs {
+		h.busy["program:"+p.Name] = true
+	}
 	h.busy[name] = true
 	h.wg.Add(1)
 	return nil
 }
 
-func (h *Host) release(name string) {
+func (h *Host) release(name string, programs ...moduleproto.Program) {
 	h.mu.Lock()
+	for _, p := range programs {
+		delete(h.busy, "program:"+p.Name)
+	}
 	delete(h.busy, name)
 	h.mu.Unlock()
 	h.wg.Done()
@@ -417,7 +428,7 @@ func restoreRemoval(root *os.Root, m moduleproto.Manifest) error {
 	} else if err != nil {
 		return err
 	}
-	if _, err := packageContents(root.FS(), staged, m.Binary); err != nil {
+	if _, err := packageContents(root.FS(), staged, m); err != nil {
 		return err
 	}
 	return root.Rename(staged, filepath.Join(m.Name, "package"))

@@ -76,11 +76,11 @@ func main() {
 
 func checkAgent(ctx context.Context, r *core.Runtime) {
 	check(os.Mkdir("image", 0700))
-	check(os.WriteFile("image/Tariboyfile.yaml", []byte("schema_version: 4\ncapabilities:\n  - name: echo.ping\n  - name: echo.count\nprompts:\n  - file: ./role.md\n"), 0600))
+	check(os.WriteFile("image/Tariboyfile.yaml", []byte("schema_version: 4\ncapabilities:\n  - name: echo.ping\n  - name: echo.count\n  - name: relay.forward\nprompts:\n  - file: ./role.md\n"), 0600))
 	check(os.WriteFile("image/role.md", []byte("ping"), 0600))
 	must(r.Images.Build("image", "sample", nil))
 	create := func(name string) {
-		must(r.Agents.Create(ctx, core.AgentConfig{Name: name, Harness: "stub", Image: "sample", Capabilities: []string{"echo.ping", "echo.count"}}))
+		must(r.Agents.Create(ctx, core.AgentConfig{Name: name, Harness: "stub", Image: "sample", Capabilities: []string{"echo.ping", "echo.count", "relay.forward"}}))
 	}
 	// A deleted recipient must not block later greetings during replay.
 	check(r.Modules.Disable(ctx, "echo"))
@@ -111,6 +111,18 @@ func checkAgent(ctx context.Context, r *core.Runtime) {
 	if string(result) != `{"count":3}` || string(tool.(json.RawMessage)) != string(result) {
 		panic("count results disagree")
 	}
+	checkIteration(ctx, r)
+	check(os.WriteFile("bin/trelay", []byte("#!/bin/sh\nexit 1\n"), 0700))
+	checkIteration(ctx, r)
+	check(os.Remove("bin/trelay"))
+	must(r.Agents.Patch(ctx, core.AgentPatch{Name: "alice", Capabilities: &[]string{"echo.ping", "echo.count"}}))
+	if _, err := r.Services.Tool(ctx, "alice", "relay.forward", nil); err == nil {
+		panic("revoked client grant remained active")
+	}
+	checkIteration(ctx, r)
+}
+
+func checkIteration(ctx context.Context, r *core.Runtime) {
 	it := must(r.Iterations.Start(ctx, "alice"))
 	await(ctx, func() bool {
 		rows := must(r.Iterations.List(ctx, "alice"))
@@ -118,7 +130,7 @@ func checkAgent(ctx context.Context, r *core.Runtime) {
 			return false
 		}
 		if rows[0].Status != "completed" {
-			panic(must(r.Iterations.Logs(ctx, it.ID, "stderr")))
+			panic(string(must(r.Iterations.Logs(ctx, it.ID, "stderr"))))
 		}
 		return true
 	})

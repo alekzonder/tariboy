@@ -8,9 +8,9 @@ import sys
 REPO = "github.com/alekzonder/tariboy"
 PROJECT = REPO + "/next"
 LIBS = ("libs/harnesskit", "libs/operationkit", "libs/commandkit", "libs/diagnostickit", "libs/imagekit", "libs/mailkit", "libs/rpckit", "libs/moduleproto")
-PROVIDER_DIRS = {str(p.parent) for p in Path("modules").glob("*/module.json")
-                 if re.fullmatch(r"[a-z][a-z0-9_-]{0,62}", p.parent.name)
-                 and not p.is_symlink() and not p.parent.is_symlink()}
+PROVIDER_DIRS = {"modules/" + name for name in subprocess.check_output(
+    [sys.executable, Path(__file__).with_name("build-module.py")], text=True,
+).split()}
 ALLOWED = {
     "core": LIBS,
     "libs/imagekit": ("libs/diagnostickit",),
@@ -26,7 +26,7 @@ ALLOWED = {
     "libs/operationkit": (),
     "cmd": ("internal", *LIBS, "core", "libs/authkit", "libs/aiproxy", "libs/logkit"),
     "internal": (*LIBS, "core", "libs/authkit", "libs/aiproxy", "libs/logkit"),
-    **dict.fromkeys(PROVIDER_DIRS, ("libs/commandkit", "libs/moduleproto", "libs/rpckit")),
+    **dict.fromkeys(PROVIDER_DIRS, ("libs/commandkit", "libs/moduleproto", "libs/rpckit", "libs/mailkit")),
 }
 
 # Match wire names, table names and product fields without reserving ordinary words.
