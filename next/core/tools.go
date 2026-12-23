@@ -54,6 +54,14 @@ func (m *Mail) register(reg *rpckit.Registry, as string) error {
 			if errors.Is(err, mail.ErrUnknown) {
 				return nil, &rpckit.Error{Code: moduleproto.MailboxUnavailable, Message: "unknown mailbox"}
 			}
+			if errors.Is(err, mailkit.ErrMessageTooLarge) {
+				limit := m.r.opts.MailPolicy.MaxMessageSize
+				if limit == 0 {
+					limit = mailkit.DefaultPolicy().MaxMessageSize
+				}
+				data, _ := json.Marshal(map[string]int64{"max_message_size": limit})
+				return nil, &rpckit.Error{Code: -32602, Message: err.Error(), Data: data}
+			}
 			return mailResult(letters, err)
 		}),
 		rpckit.Register(reg, "core.mail.reply", func(ctx context.Context, p mailkit.ReplyParams) (mailkit.Letter, error) {
@@ -135,6 +143,10 @@ func (r *Runtime) release(name, id string) {
 	if srv := r.tools[id]; srv != nil {
 		srv.Close()
 		delete(r.tools, id)
+	}
+	// Terminal iterations keep logs and results, but no longer need private program copies.
+	if err := os.RemoveAll(filepath.Join(r.spec(name, id).IterationDir, "bin")); err != nil {
+		r.opts.Logger.Warn("remove iteration programs", "id", id, "err", err)
 	}
 	if r.opts.Finished != nil {
 		r.opts.Finished(name, id)
