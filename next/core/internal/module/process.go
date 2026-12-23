@@ -110,7 +110,8 @@ func (h *Host) launch(parent context.Context, r *run, m moduleproto.Manifest, re
 	defer cancel()
 	session := &Session{Manifest: m, Context: ctx}
 	peers := make(chan *rpckit.Peer)
-	server := h.server(session, token, peers)
+	published := make(chan struct{})
+	server := h.server(session, token, peers, published)
 	defer server.Close()
 	go server.Serve(listener)
 
@@ -145,6 +146,7 @@ func (h *Host) launch(parent context.Context, r *run, m moduleproto.Manifest, re
 		session.Peer = peer
 		r.session = session
 		h.mu.Unlock()
+		close(published)
 		if h.hooks.Connected != nil {
 			h.hooks.Connected(session)
 		}
@@ -157,7 +159,7 @@ func (h *Host) launch(parent context.Context, r *run, m moduleproto.Manifest, re
 	}
 }
 
-func (h *Host) server(s *Session, token string, peers chan<- *rpckit.Peer) *http.Server {
+func (h *Host) server(s *Session, token string, peers chan<- *rpckit.Peer, published <-chan struct{}) *http.Server {
 	var accepted atomic.Bool
 	handler := http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 		if q.URL.Path != "/" || moduleproto.HandshakeFromRequest(q).Validate(s.Manifest, token) != nil || !accepted.CompareAndSwap(false, true) {
@@ -172,6 +174,15 @@ func (h *Host) server(s *Session, token string, peers chan<- *rpckit.Peer) *http
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
+		// A provider can call back as soon as the WebSocket upgrade completes.
+		registry.SetRequestContext(func(ctx context.Context) context.Context {
+			select {
+			case <-published:
+			case <-ctx.Done():
+			case <-s.Context.Done():
+			}
+			return ctx
+		})
 		peer, err := rpckit.Accept(w, q, registry)
 		if err != nil {
 			return

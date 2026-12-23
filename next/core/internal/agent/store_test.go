@@ -209,3 +209,36 @@ func TestPersistentSessionAtPageLimit(t *testing.T) {
 		t.Fatal("session did not round-trip", err)
 	}
 }
+
+func TestLegacyInstances(t *testing.T) {
+	db, err := storage.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.DB.Exec(`CREATE TABLE agents(name TEXT PRIMARY KEY, config BLOB);
+	INSERT INTO agents VALUES ('one','{}'),('two','{}')`); err != nil {
+		t.Fatal(err)
+	}
+	read := func(name string) string {
+		t.Helper()
+		var instance string
+		if err := db.DB.QueryRow("SELECT instance FROM agents WHERE name=?", name).Scan(&instance); err != nil {
+			t.Fatal(err)
+		}
+		return instance
+	}
+	if _, err := Open(db.DB); err != nil {
+		t.Fatal(err)
+	}
+	first := read("one")
+	if first == "" || read("two") == first {
+		t.Fatal("missing or shared instance")
+	}
+	if _, err := Open(db.DB); err != nil {
+		t.Fatal(err)
+	}
+	if read("one") != first {
+		t.Fatal("instance lost on restart")
+	}
+}

@@ -83,7 +83,7 @@ func (r *Runtime) serveTools(name, id, token string) error {
 		Params json.RawMessage `json:"params"`
 	}
 	if err := rpckit.Register(&reg, "core.tool.call", func(ctx context.Context, p call) (any, error) {
-		return r.Services.Tool(ctx, name, p.Name, p.Params)
+		return r.Services.tool(ctx, name, id, p.Name, p.Params)
 	}); err != nil {
 		return err
 	}

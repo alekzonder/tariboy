@@ -83,8 +83,22 @@ type Store struct{ db *sql.DB }
 
 func Open(db *sql.DB) (*Store, error) {
 	_, err := db.Exec(`
- CREATE TABLE IF NOT EXISTS agents(name TEXT PRIMARY KEY, config BLOB);
+ CREATE TABLE IF NOT EXISTS agents(name TEXT PRIMARY KEY, config BLOB, instance TEXT);
  CREATE TABLE IF NOT EXISTS active_grants(name TEXT PRIMARY KEY, grants BLOB NOT NULL);`)
+	if err != nil {
+		return nil, err
+	}
+	var present bool
+	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('agents') WHERE name='instance')").Scan(&present); err != nil {
+		return nil, err
+	}
+	if !present {
+		if _, err := db.Exec("ALTER TABLE agents ADD COLUMN instance TEXT"); err != nil {
+			return nil, err
+		}
+	}
+	// Backfill legacy rows, including agents created while running an older binary.
+	_, err = db.Exec("UPDATE agents SET instance=hex(randomblob(16)) WHERE instance IS NULL")
 	return &Store{db: db}, err
 }
 
@@ -147,7 +161,7 @@ func Insert(ctx context.Context, tx *sql.Tx, a Agent) error {
 	if err != nil {
 		return err
 	}
-	result, err := tx.ExecContext(ctx, "INSERT INTO agents(name,config) VALUES(?,?) ON CONFLICT DO NOTHING", a.Name, data)
+	result, err := tx.ExecContext(ctx, "INSERT INTO agents(name,config,instance) VALUES(?,?,hex(randomblob(16))) ON CONFLICT DO NOTHING", a.Name, data)
 	if err != nil {
 		return err
 	}

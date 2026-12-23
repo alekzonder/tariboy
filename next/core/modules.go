@@ -41,7 +41,7 @@ func (r *Runtime) openModules() error {
 		return err
 	}
 	catalog := func() moduleproto.Permissions {
-		p := moduleproto.Permissions{Subscriptions: []string{"core.agent.created", "core.agent.updated", "core.agent.removed", "core.agent.started", "core.agent.stopped"}}
+		p := moduleproto.Permissions{Subscriptions: []string{"core.agent.created", "core.agent.updated", "core.agent.removed", "core.agent.started", "core.agent.stopped", "core.iteration.finished"}}
 		for _, method := range methods.Methods() {
 			p.Methods = append(p.Methods, method.Name)
 		}
@@ -54,7 +54,7 @@ func (r *Runtime) openModules() error {
 		return err
 	}
 	r.host, r.Modules = host, host
-	r.Services = &Services{host: host, grants: func(ctx context.Context, name string) ([]string, error) {
+	r.Services = &Services{host: host, snapshot: r.agentSnapshot, grants: func(ctx context.Context, name string) ([]string, error) {
 		return agent.LiveGrants(ctx, r.store.DB, name)
 	}}
 	return nil
@@ -83,7 +83,7 @@ func (r *Runtime) moduleRegistry(p *module.Session) *rpckit.Registry {
 		}
 		return service.Checked(ctx, p.Context, allowed, func(ctx context.Context) (any, error) {
 			if !strings.HasPrefix(method, "core.") {
-				return r.Services.Call(ctx, method, params)
+				return r.Services.call(ctx, moduleproto.Caller{Kind: "module", Name: p.Manifest.Name}, method, params)
 			}
 			var out json.RawMessage
 			if err := local.Call(ctx, method, params, &out); err != nil {
@@ -130,6 +130,7 @@ func (r *Runtime) moduleMethods(m moduleproto.Manifest) (*rpckit.Registry, error
 			}
 			return list, nil
 		}),
+		rpckit.Register(&reg, "core.agent.snapshot", r.agentSnapshot),
 		rpckit.Register(&reg, "core.agent.get", func(ctx context.Context, in agentName) (publicAgent, error) {
 			a, err := r.Agents.Get(ctx, in.Name)
 			return publicAgent{a.Name, a.Running}, err
@@ -159,4 +160,38 @@ func (r *Runtime) moduleMethods(m moduleproto.Manifest) (*rpckit.Registry, error
 		}),
 	)
 	return &reg, err
+}
+
+// Read the current instance, restricted grants and latest iteration in one SQLite snapshot.
+func (r *Runtime) agentSnapshot(ctx context.Context, in agentName) (moduleproto.AgentSnapshot, error) {
+	var out moduleproto.AgentSnapshot
+	var config, grants, latest []byte
+	err := r.store.DB.QueryRowContext(ctx, `SELECT a.name, a.instance, a.config, g.grants,
+ (SELECT data FROM iterations WHERE agent=a.name ORDER BY rowid DESC LIMIT 1)
+ FROM agents a LEFT JOIN active_grants g ON g.name=a.name
+ WHERE a.name=? AND a.config IS NOT NULL`, in.Name).Scan(&out.Name, &out.Instance, &config, &grants, &latest)
+	if errors.Is(err, sql.ErrNoRows) {
+		return out, &rpckit.Error{Code: moduleproto.MailboxUnavailable, Message: "unknown agent"}
+	}
+	if err != nil {
+		return out, err
+	}
+	var a Agent
+	if err := json.Unmarshal(config, &a); err != nil {
+		return out, err
+	}
+	out.Running, out.Capabilities = a.Running, a.Capabilities
+	if grants != nil {
+		if err := json.Unmarshal(grants, &out.Capabilities); err != nil {
+			return out, err
+		}
+	}
+	if latest != nil {
+		var it Iteration
+		if err := json.Unmarshal(latest, &it); err != nil {
+			return out, err
+		}
+		out.LatestID, out.LatestStatus, out.Active = it.ID, it.Status, it.Status == "running"
+	}
+	return out, nil
 }

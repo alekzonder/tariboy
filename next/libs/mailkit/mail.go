@@ -28,12 +28,13 @@ type Letter struct {
 }
 
 type SendParams struct {
-	To       []string   `json:"to"`
-	Subject  string     `json:"subject,omitempty"`
-	Text     string     `json:"text"`
-	Notice   bool       `json:"notice,omitempty"`
-	Key      string     `json:"key,omitempty"`
-	Deadline *time.Time `json:"deadline,omitempty"`
+	IfInstance string     `json:"if_instance,omitempty"`
+	To         []string   `json:"to"`
+	Subject    string     `json:"subject,omitempty"`
+	Text       string     `json:"text"`
+	Notice     bool       `json:"notice,omitempty"`
+	Key        string     `json:"key,omitempty"`
+	Deadline   *time.Time `json:"deadline,omitempty"`
 }
 
 type ReplyParams struct {
@@ -58,6 +59,9 @@ func ValidAddress(s string) bool { return len(s) <= 255 && address.MatchString(s
 var ErrClosed = errors.New("no open request for this recipient")
 
 func (s *Store) Send(ctx context.Context, tx *sql.Tx, from string, p SendParams) ([]Letter, error) {
+	if p.IfInstance != "" {
+		return nil, errors.New("mail host must verify recipient instance")
+	}
 	if !ValidAddress(from) || len(p.To) == 0 || strings.TrimSpace(p.Text) == "" {
 		return nil, errors.New("sender, recipients and text required")
 	}

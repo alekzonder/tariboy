@@ -8,6 +8,7 @@ import (
 
 	"github.com/alekzonder/tariboy/next/core/internal/module"
 	"github.com/alekzonder/tariboy/next/core/internal/service"
+	"github.com/alekzonder/tariboy/next/libs/moduleproto"
 )
 
 // Services resolves qualified methods and tools against live provider sessions.
@@ -16,11 +17,16 @@ type Services struct {
 		Ready(string) *module.Session
 		Active() []*module.Session
 	}
-	grants func(context.Context, string) ([]string, error)
+	snapshot func(context.Context, agentName) (moduleproto.AgentSnapshot, error)
+	grants   func(context.Context, string) ([]string, error)
 }
 
 // Call invokes a provider as the operator. A successful result is json.RawMessage.
 func (s *Services) Call(ctx context.Context, name string, params json.RawMessage) (any, error) {
+	return s.call(ctx, moduleproto.Caller{Kind: "operator", Name: "local"}, name, params)
+}
+
+func (s *Services) call(ctx context.Context, caller moduleproto.Caller, name string, params json.RawMessage) (any, error) {
 	owner, local, _ := strings.Cut(name, ".")
 	session := s.host.Ready(owner)
 	if session == nil {
@@ -29,7 +35,7 @@ func (s *Services) Call(ctx context.Context, name string, params json.RawMessage
 	group, method, _ := strings.Cut(local, ".")
 	for _, decl := range session.Manifest.Services {
 		if decl.Name == group && slices.Contains(decl.Methods, method) {
-			return s.invoke(ctx, session, local, params, nil)
+			return s.invoke(ctx, session, local, params, caller, "")
 		}
 	}
 	return nil, service.Denied()
@@ -37,6 +43,10 @@ func (s *Services) Call(ctx context.Context, name string, params json.RawMessage
 
 // Tool invokes a declared binding with the agent's current image-approved grant.
 func (s *Services) Tool(ctx context.Context, agent, tool string, params json.RawMessage) (any, error) {
+	return s.tool(ctx, agent, "", tool, params)
+}
+
+func (s *Services) tool(ctx context.Context, agent, id, tool string, params json.RawMessage) (any, error) {
 	owner, local, _ := strings.Cut(tool, ".")
 	session := s.host.Ready(owner)
 	if session == nil {
@@ -44,25 +54,41 @@ func (s *Services) Tool(ctx context.Context, agent, tool string, params json.Raw
 	}
 	for _, binding := range session.Manifest.Tools {
 		if binding.Name == local {
-			return s.invoke(ctx, session, binding.Method, params, func(ctx context.Context) bool {
-				grants, err := s.grants(ctx, agent)
-				return err == nil && slices.Contains(grants, tool)
-			})
+			caller := moduleproto.Caller{Kind: "agent", Name: agent, Iteration: id}
+			return s.invoke(ctx, session, binding.Method, params, caller, tool)
 		}
 	}
 	return nil, service.Denied()
 }
 
-func (s *Services) invoke(ctx context.Context, p *module.Session, method string, params json.RawMessage, grant func(context.Context) bool) (any, error) {
+func (s *Services) invoke(ctx context.Context, p *module.Session, method string, params json.RawMessage, caller moduleproto.Caller, tool string) (any, error) {
+	grant := func(ctx context.Context) bool {
+		if !p.Manifest.CallerContext {
+			grants, err := s.grants(ctx, caller.Name)
+			return err == nil && slices.Contains(grants, tool)
+		}
+		snap, err := s.snapshot(ctx, agentName{caller.Name})
+		if err != nil || !snap.Active ||
+			(caller.Iteration != "" && snap.LatestID != caller.Iteration) ||
+			(caller.Instance != "" && snap.Instance != caller.Instance) {
+			return false
+		}
+		caller.Instance, caller.Iteration = snap.Instance, snap.LatestID
+		return slices.Contains(snap.Capabilities, tool)
+	}
 	allowed := func(ctx context.Context) bool {
-		return (grant == nil || grant(ctx)) && s.host.Ready(p.Manifest.Name) == p
+		return (tool == "" || grant(ctx)) && s.host.Ready(p.Manifest.Name) == p
 	}
 	return service.Checked(ctx, p.Context, allowed, func(ctx context.Context) (any, error) {
 		if params == nil {
 			params = json.RawMessage("{}")
 		}
+		var in any = params
+		if p.Manifest.CallerContext {
+			in = moduleproto.Invocation{Caller: caller, Params: params}
+		}
 		var out json.RawMessage
-		if err := p.Peer.Call(ctx, method, params, &out); err != nil {
+		if err := p.Peer.Call(ctx, method, in, &out); err != nil {
 			return nil, err
 		}
 		return out, nil
