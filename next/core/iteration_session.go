@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -47,8 +48,44 @@ func (s *Iterations) Send(ctx context.Context, id, text string) error {
 	if it.ExecutionMode == "tmux" {
 		return execution.Send(s.r.spec(it.Agent, id), text)
 	}
-	_, err = s.target(it).Call(ctx, shim.SessionRequest{Method: "steer", Text: text})
+	target := s.target(it)
+	if it.Delivery == "" || it.Delivery == "pending" {
+		if err := s.waitForTurn(ctx, it.ID, target); err != nil {
+			return err
+		}
+	}
+	_, err = target.Call(ctx, shim.SessionRequest{Method: "steer", Text: text})
 	return err
+}
+
+// A running row can precede both the socket and the first turn. Only poll
+// status during startup, never replay a write with an uncertain result.
+func (s *Iterations) waitForTurn(ctx context.Context, id string, target shim.SessionTarget) error {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		status, err := target.Call(ctx, shim.SessionRequest{Method: "status"})
+		if err == nil {
+			if status.State != "generating" {
+				return harnesskit.ErrBusy
+			}
+			return nil
+		}
+		if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, harnesskit.ErrBusy) {
+			return harnesskit.ErrBusy
+		}
+		select {
+		case <-ctx.Done():
+			return harnesskit.ErrBusy
+		case <-ticker.C:
+			it, err := s.Get(ctx, id)
+			if err != nil || it.Status != "running" || it.Reason == "canceled" {
+				return harnesskit.ErrBusy
+			}
+		}
+	}
 }
 
 // Screen captures the current private tmux pane and its bounded scrollback.
@@ -164,7 +201,7 @@ func (s *Iterations) History(ctx context.Context, id string) (IterationHistory, 
 	return out, nil
 }
 
-func updateSession(ctx context.Context, tx *sql.Tx, it *Iteration) (bool, error) {
+func (s *Iterations) updateSession(ctx context.Context, tx *sql.Tx, it *Iteration) (bool, error) {
 	if err := iteration.Update(ctx, tx, it); err != nil {
 		return false, err
 	}
@@ -177,14 +214,13 @@ func updateSession(ctx context.Context, tx *sql.Tx, it *Iteration) (bool, error)
 	}
 	wasRunning := a.Running
 	switch {
-	case it.Delivery == "lost" || a.SessionID == "" && it.Delivery == "unknown":
+	case it.Delivery == "lost" || a.SessionID == "" && a.SavedSession == nil && it.Delivery == "unknown":
 		a.ResetRequired, a.Running = true, false
-		a.SessionID = it.SessionID
 	case it.Delivery == "accepted":
-		a.SessionID = it.SessionID
 	default:
 		return false, nil
 	}
+	s.r.bindSession(&a, it.SessionID, it.Harness, it.Digest, it.CWD)
 	return wasRunning && !a.Running, agent.Save(ctx, tx, a)
 }
 

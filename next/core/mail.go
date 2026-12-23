@@ -33,8 +33,8 @@ func (m *Mail) checkCaller(ctx context.Context, tx *sql.Tx, as string) error {
 	if m.agentName == "" {
 		return mail.Check(ctx, tx, as)
 	}
-	a, err := agent.Get(ctx, tx, m.agentName)
-	if err != nil || !slices.Contains(a.Capabilities, "mail") {
+	caps, err := agent.LiveGrants(ctx, tx, m.agentName)
+	if err != nil || !slices.Contains(caps, "mail") {
 		return service.Denied()
 	}
 	return nil

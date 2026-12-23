@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/alekzonder/tariboy/next/core/internal/agent"
 	"github.com/alekzonder/tariboy/next/core/internal/module"
 	"github.com/alekzonder/tariboy/next/core/internal/service"
 	"github.com/alekzonder/tariboy/next/libs/moduleproto"
@@ -54,8 +55,7 @@ func (r *Runtime) openModules() error {
 	}
 	r.host, r.Modules = host, host
 	r.Services = &Services{host: host, grants: func(ctx context.Context, name string) ([]string, error) {
-		a, err := r.Agents.Get(ctx, name)
-		return a.Capabilities, err
+		return agent.LiveGrants(ctx, r.store.DB, name)
 	}}
 	return nil
 }

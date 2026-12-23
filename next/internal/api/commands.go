@@ -129,7 +129,7 @@ func details(path string) (desc, suffix, related string, flags []ck.Option) {
 		interactive := "Select tmux (1) or exec (0)"
 		image := ck.Flag("image").Help("Image reference to pin")
 		harness := ck.Flag("harness").Enum("claude", "codex", "cursor", "opencode", "stub").Help("Program used to run iterations")
-		desc, suffix = "Changing the image resets grants to its capabilities. Use --prompt '' to clear the prompt or --capability [] to revoke all grants.", " --effort low"
+		desc, suffix = "Save settings for the next run. Restore incompatible persistent settings or explicitly reset the session. Use --prompt '' to clear instructions or --capability [] to revoke grants immediately.", " --effort low"
 		if path == "agent.create" {
 			mode = "Default to session when supported, otherwise exec"
 			interactive = "Select tmux (1) or leave the mode unchanged (0)"
@@ -188,10 +188,10 @@ var descriptions = map[string][2]string{
 	"thread.respond":      {"Use one of the choices shown by thread get. Only the operator can respond.", "thread.get"},
 	"thread.unload":       {"Release an idle process while retaining its native binding.", "thread.get"},
 	"thread.remove":       {"Retire an idle conversation without deleting project or harness files.", "thread.list"},
-	"agent.session.reset": {"Requires an idle persistent agent. The next run sends full instructions. Enable scheduling again with agent start.", "agent.start"},
+	"agent.session.reset": {"Requires an idle agent with persistent policy or a saved session. The next run sends full instructions. Enable scheduling again with agent start.", "agent.start"},
 	"iteration.send":      {"Send literal text and one Enter in tmux, or steer an active session turn. No queue or new turn.", "iteration.get"},
 	"iteration.history":   {"Check scope before interpreting events. Persistent history can include the entire session.", "iteration.get"},
-	"agent.assign":        {"Pin the image and reset grants to all its capabilities.", "image.list"},
+	"agent.assign":        {"Pin the image for the next run and restore its grants. A different digest pauses persistent resume until you restore the image or reset the session.", "image.list"},
 	"agent.get":           {"Inspect the current configuration and pinned image.", "agent.list"},
 	"agent.start":         {"Enable the agent until it is stopped. Use iteration start for a single run.", "agent.stop"},
 	"agent.stop":          {"Disable scheduling and request cancellation of the current run.", "agent.start"},

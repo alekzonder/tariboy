@@ -272,6 +272,9 @@ func (m *workspace) destination() (string, map[string]string) {
 		}
 		return "", nil
 	}
+	if a, ok := m.current().settings.(core.Agent); ok && sessionHint(a) != "" {
+		return "", nil
+	}
 	return "iteration start", map[string]string{"name": m.selected.id}
 }
 
@@ -287,6 +290,9 @@ func (m *workspace) send() tea.Cmd {
 	}
 	if key == "" {
 		m.notice = "Input unavailable for this iteration"
+		if a, ok := m.current().settings.(core.Agent); ok && m.iteration.Status != "running" && sessionHint(a) != "" {
+			m.notice = sessionHint(a)
+		}
 		return nil
 	}
 	if key == "iteration start" {
@@ -338,6 +344,10 @@ func deliveryNotice(err error) string {
 	switch {
 	case strings.Contains(err.Error(), "Code: thread.busy"):
 		return "Not sent · Session busy · Enter to retry when ready"
+	case strings.Contains(err.Error(), "Code: iteration.busy"):
+		return "Not sent · Iteration not ready · Draft kept"
+	case strings.Contains(err.Error(), "Code: iteration.no_steering"):
+		return "Not sent · Steering unsupported · Send after this run"
 	case strings.Contains(err.Error(), "Code: iteration.unavailable"):
 		return "Iteration busy or unavailable · check history before retrying"
 	default:

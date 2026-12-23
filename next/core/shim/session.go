@@ -276,6 +276,9 @@ func (s *sessionServer) dispatch(q SessionRequest, r *SessionReply) error {
 	}
 	if s.cancelIteration != nil {
 		if q.Method == "steer" {
+			if h.Capabilities().Steering != harnesskit.Supported {
+				return harnesskit.ErrUnsupported
+			}
 			return h.Send(q.Text)
 		}
 		if q.Method != "history" {

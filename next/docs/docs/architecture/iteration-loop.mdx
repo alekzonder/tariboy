@@ -86,12 +86,25 @@ The default policy `fresh` starts a new conversation each time.
 image instructions, agent prompt and explicit per-run input each time.
 The core adds no iteration header, trigger or inbox.
 
-Changing the image digest automatically clears the session binding and
-reset requirement. This preserves scheduling and previous iteration history.
-Assigning the same digest keeps the binding. Reset manually before changing
-a bound harness, working directory or policy while keeping the same digest.
+Save settings at any time. A running iteration keeps its launch configuration.
+New grants apply on the next launch. Revocations take effect immediately.
+Changing model, effort, instructions, permission mode or timing keeps the
+persistent session. Codex also accepts a different working directory on
+resume. It retains the previous conversation, including project context.
+
+Switching to fresh, exec or tmux leaves the persistent session in
+`saved_session`. Switching back resumes it when compatible. A different
+harness, image digest or non-Codex working directory prevents persistent
+resume. The runtime keeps the old binding, pauses automatic launches and
+rejects manual starts before claiming mail. Restore the original values
+shown by `agent get` to continue automatically if scheduling was enabled.
+For an old image, use `sha256:HEX` with its original digest and review grants.
+To abandon the binding explicitly, reset the idle agent. Reset disables
+scheduling and retains the iteration records. Confirmed context loss or
+uncertain first delivery still requires a reset even after reverting settings.
 
 For session iterations, Send requires a running turn with steering support.
+During startup it waits up to three seconds for a turn before sending.
 It creates no mail or new turn. In tmux, Send writes literal text and one
 Enter to the active pane. Operators can read the pane with `iteration screen ID` and send
 [ordered text and keys](../reference/commands.md#terminal-input) with
@@ -130,8 +143,8 @@ After reassignment, the next iteration uses only the new image servers.
 Cursor and stub reject an image with MCP before sending a prompt.
 Once connected, the harness handles tool errors and approvals.
 
-Codex 0.178.0 and 0.179.0 support persistent resume. Use 0.178.0 for
-verified history, steering, permission handling and the [proxy](ai-proxy.mdx).
+Codex 0.178.0 and 0.179.0 support persistent resume and steering. Use 0.178.0 for
+verified history, permission handling and the [proxy](ai-proxy.mdx).
 
 ## Recovery and history
 

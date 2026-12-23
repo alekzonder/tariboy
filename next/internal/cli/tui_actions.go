@@ -331,7 +331,8 @@ func (m *workspace) focusedAction(settings bool) tea.Cmd {
 func (m *workspace) agentActions(s sessionRow, a core.Agent) (items, more []choice, remove string) {
 	it := m.iteration
 	idle := it.Status != "running" && it.Status != "loading" && it.Status != "unavailable"
-	if idle && !a.ResetRequired {
+	blocked := a.ResetRequired || a.SessionConflict() != ""
+	if idle && !blocked {
 		items = append(items, m.action("iteration start", s.id))
 	}
 	if it.ID != "" && it.Status == "running" {
@@ -339,7 +340,7 @@ func (m *workspace) agentActions(s sessionRow, a core.Agent) (items, more []choi
 	}
 	if a.Running {
 		items = append(items, m.action("agent stop", s.id))
-	} else if !a.ResetRequired {
+	} else if !blocked {
 		items = append(items, m.action("agent start", s.id))
 	}
 	items = append(items, choice{"Iterations", "Select a run", func() tea.Cmd { return m.records("Iterations", "iteration list", map[string]string{"name": s.id}) }})
@@ -351,9 +352,9 @@ func (m *workspace) agentActions(s sessionRow, a core.Agent) (items, more []choi
 	}
 	items = append(items, m.action("agent get", s.id))
 	more = append(more, m.command("mail send", map[string]string{"to": "agent:" + s.id}), m.inspectAction("daemon usage", map[string]string{"agent": s.id}))
+	more = append(more, m.action("agent assign", s.id))
 	if idle {
-		more = append(more, m.action("agent assign", s.id))
-		if a.SessionPolicy == "persistent" {
+		if a.SessionPolicy == "persistent" || a.SavedSession != nil || a.ResetRequired {
 			more = append(more, m.action("agent session reset", s.id))
 		}
 		remove = "agent remove"

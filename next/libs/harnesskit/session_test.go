@@ -244,6 +244,10 @@ func TestChild(t *testing.T) {
 			reply(obj{"sessions": []any{obj{"sessionId": "native", "title": "Test project"}}})
 		case "initialized":
 		case "thread/start", "thread/resume":
+			if os.Getenv("WRONG_CWD") != "" {
+				reply(obj{"thread": obj{"id": "native"}, "cwd": "/unexpected"})
+				continue
+			}
 			if os.Getenv("CUSTOM") != "" {
 				reply(obj{"thread": obj{"id": "native"}, "model": params["model"]})
 				continue
@@ -376,6 +380,10 @@ func TestChild(t *testing.T) {
 		case "turn/steer", "turn/interrupt":
 			emit("turn/completed", obj{"threadId": "native", "turn": obj{"id": "turn", "status": "interrupted"}}, nil)
 			if m["method"] == "turn/steer" {
+				if os.Getenv("CODEX_VERSION") == "0.179.0" && params["expectedTurnId"] == "turn" && params["threadId"] == "native" {
+					reply(obj{"turnId": "turn"})
+					continue
+				}
 				if params["expectedTurnId"] != "turn" {
 					return
 				}
@@ -545,7 +553,7 @@ func TestPendingSnapshot(t *testing.T) {
 	}
 }
 
-func TestCodex179ResumeOnly(t *testing.T) {
+func TestCodex179ResumeAndSteer(t *testing.T) {
 	c := fake(t, "codex")
 	c.Env = append(c.Env, "CODEX_VERSION=0.179.0")
 	c.SessionID = "native"
@@ -555,8 +563,23 @@ func TestCodex179ResumeOnly(t *testing.T) {
 	}
 	defer s.Close()
 	caps := s.Capabilities()
-	if caps.Resume != Supported || caps.History != Unknown || caps.Steering != Unknown || caps.Permissions != Unknown {
+	if caps.Resume != Supported || caps.History != Unknown || caps.Steering != Supported || caps.Permissions != Unknown {
 		t.Fatal(caps)
+	}
+	if err = s.Send("start"); err != nil {
+		t.Fatal(err)
+	}
+	nextEvent(t, s, "delta")
+	p := nextEvent(t, s, "permission")
+	if err = s.Respond(p.PermissionID, "deny"); err != nil {
+		t.Fatal(err)
+	}
+	nextEvent(t, s, "delta")
+	if err = s.Send("narrow the scope"); err != nil {
+		t.Fatal(err)
+	}
+	if e := nextEvent(t, s, "done"); e.RequestID != p.RequestID {
+		t.Fatal(e)
 	}
 	c.Proxy = &Proxy{BaseURL: "http://127.0.0.1:4567/lease/v1"}
 	if _, err := Open(t.Context(), c); !errors.Is(err, ErrUnsupported) {
@@ -788,5 +811,18 @@ func TestCodexErrorModel(t *testing.T) {
 		if model == "gpt-6.2-terra" && got != model || model != "gpt-6.2-terra" && got != "" {
 			t.Errorf("%q yielded %q", model, got)
 		}
+	}
+}
+
+func TestCodexResumeWrongDirectory(t *testing.T) {
+	c := fake(t, "codex")
+	c.SessionID = "native"
+	c.Env = append(c.Env, "WRONG_CWD=1")
+	s, err := Open(t.Context(), c)
+	if err == nil {
+		s.Close()
+	}
+	if !errors.Is(err, ErrRejected) {
+		t.Fatalf("resume in unexpected cwd: %v", err)
 	}
 }

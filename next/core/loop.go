@@ -5,10 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"os"
-	"path/filepath"
 	"slices"
 	"time"
 
+	"github.com/alekzonder/tariboy/next/core/internal/agent"
 	"github.com/alekzonder/tariboy/next/core/internal/execution"
 	"github.com/alekzonder/tariboy/next/core/internal/iteration"
 	"github.com/alekzonder/tariboy/next/core/shim"
@@ -74,7 +74,7 @@ func (s *Iterations) tick(ctx context.Context, a Agent, recovering bool) (bool, 
 	if it.Status == "running" {
 		return true, s.observe(ctx, it, recovering)
 	}
-	if recovering || !a.Running || s.reading[a.Name] {
+	if recovering || !a.Running || s.reading[a.Name] || a.ResetRequired || a.SessionConflict() != "" {
 		return false, nil
 	}
 	trigger := "mail"
@@ -145,7 +145,10 @@ func (s *Iterations) finish(ctx context.Context, it Iteration) error {
 				return false, err
 			}
 		}
-		return updateSession(ctx, tx, &it)
+		if err := agent.EndGrants(ctx, tx, it.Agent); err != nil {
+			return false, err
+		}
+		return s.updateSession(ctx, tx, &it)
 	}); err != nil {
 		return err
 	}
@@ -160,15 +163,12 @@ func (s *Iterations) finish(ctx context.Context, it Iteration) error {
 var errNoMail = errors.New("no mail pending")
 
 func (s *Iterations) launch(ctx context.Context, a Agent, trigger, instructions string) (Iteration, error) {
-	if a.ResetRequired {
-		return Iteration{}, errReset
+	if err := sessionError(a); err != nil {
+		return Iteration{}, err
 	}
 	it := Iteration{Agent: a.Name, ExecutionMode: a.ExecutionMode, SessionPolicy: a.SessionPolicy, Harness: a.Harness, SessionID: a.SessionID, Digest: a.Digest, Trigger: trigger, Status: "running"}
 	if a.ExecutionMode == "session" {
-		it.CWD = a.CWD
-		if it.CWD == "" {
-			it.CWD = filepath.Join(s.r.agentDir(a.Name), "work")
-		}
+		it.CWD = s.r.agentCWD(a)
 	}
 	it.ID = uuid.NewString()
 	err := s.change(ctx, "started", &it, func(tx *sql.Tx) (bool, error) {

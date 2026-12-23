@@ -194,6 +194,7 @@ wire_api = "responses"
             sid = turn(session, parallel=plain)
             resumed = turn(session)
             call("agent", "assign", session, "basic")
+            call("agent", "session", "reset", session)
             reassigned = turn(session, echo=False)
             assert sid and sid == resumed and reassigned and sid != reassigned, harness
             turn(batch, cancel=True)

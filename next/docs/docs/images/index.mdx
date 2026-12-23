@@ -33,10 +33,11 @@ and do not affect the OCI manifest digest. Use `name:tag`,
 Inspect, create and assign resolve locally. Build or pull first.
 
 Create and assign pin the current digest. Moving a tag leaves existing
-agents on that digest. Reassign between iterations to change the role.
+agents on that digest. Reassign at any time to change the role on the next run.
 On creation the agent gets all image capabilities by default.
 An explicit assignment restores the full set, including previously revoked
-grants. A new digest starts a new conversation on the next iteration.
+grants. A new digest pauses persistent resume until you restore the original
+digest or explicitly reset the session.
 Review capabilities and MCP servers before assigning an image.
 
 ## Static prompts

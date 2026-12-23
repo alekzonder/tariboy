@@ -138,6 +138,14 @@ Preview manual cleanup with `tariboy operation cleanup --dry-run`.
 Use `--older-than 48h` to replace the log age for one cleanup. The history
 age and size limits still apply.
 
+## Agent settings
+
+The agent configuration describes the next launch. An optional
+`saved_session` keeps the original harness, directory, digest and native ID
+while the session is unused or incompatible with the new settings.
+The `active_grants` table limits a running iteration to its remaining grants
+across edits and restarts. Its row is removed when the iteration finishes.
+
 ## Threads
 
 The threads table in core.db stores settings, native binding, current run

@@ -3,6 +3,8 @@ package harnesskit
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -75,10 +77,25 @@ func (s *Session) openCodex(ctx context.Context, c Config) error {
 	return s.confirmCodex(c, p, r)
 }
 
+func sameDirectory(requested, actual string) bool {
+	if filepath.Clean(requested) == filepath.Clean(actual) {
+		return true
+	}
+	want, err := os.Stat(requested)
+	if err != nil {
+		return false
+	}
+	got, err := os.Stat(actual)
+	return err == nil && os.SameFile(want, got)
+}
+
 func (s *Session) confirmCodex(c Config, p, r object) error {
 	thread := child(r, "thread")
 	id := str(thread, "id")
 	if id == "" || c.SessionID != "" && id != c.SessionID {
+		return ErrRejected
+	}
+	if cwd := str(r, "cwd"); c.SessionID != "" && cwd != "" && !sameDirectory(c.CWD, cwd) {
 		return ErrRejected
 	}
 	s.mu.Lock()
@@ -117,9 +134,9 @@ func (s *Session) confirmCodex(c Config, p, r object) error {
 	s.caps.Effort = c.Effort
 	if s.caps.Version == verifiedVersion["codex"] || s.caps.Version == "0.179.0" {
 		s.caps.Resume = Supported
+		s.caps.Steering = Supported
 	}
 	if s.caps.Version == verifiedVersion["codex"] {
-		s.caps.Steering = Supported
 		s.caps.Permissions = Supported
 	}
 	return nil

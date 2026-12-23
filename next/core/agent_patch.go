@@ -60,6 +60,14 @@ func (s *Agents) Patch(ctx context.Context, p AgentPatch) (Agent, error) {
 		}
 	}
 	c.SetDefaults()
+	if a.ExecutionMode == "session" && c.ExecutionMode != "session" {
+		if p.SessionPolicy == nil {
+			c.SessionPolicy = "fresh"
+		}
+		if p.PermissionMode == nil {
+			c.PermissionMode = ""
+		}
+	}
 	if err := validate(c); err != nil {
 		return Agent{}, err
 	}

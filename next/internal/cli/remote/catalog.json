@@ -28,7 +28,7 @@
     "definition": {
       "path": "agent.assign",
       "summary": "Pin an agent to an image",
-      "description": "Pin the image and reset grants to all its capabilities.",
+      "description": "Pin the image for the next run and restore its grants. A different digest pauses persistent resume until you restore the image or reset the session.",
       "model": "request",
       "examples": [
         "tariboy agent assign worker basic:latest"
@@ -287,7 +287,7 @@
     "definition": {
       "path": "agent.session.reset",
       "summary": "Forget the persistent session and disable automatic runs",
-      "description": "Requires an idle persistent agent. The next run sends full instructions. Enable scheduling again with agent start.",
+      "description": "Requires an idle agent with persistent policy or a saved session. The next run sends full instructions. Enable scheduling again with agent start.",
       "model": "request",
       "examples": [
         "tariboy agent session reset worker"
@@ -362,7 +362,7 @@
     "definition": {
       "path": "agent.update",
       "summary": "Update selected agent settings",
-      "description": "Changing the image resets grants to its capabilities. Use --prompt '' to clear the prompt or --capability [] to revoke all grants.",
+      "description": "Save settings for the next run. Restore incompatible persistent settings or explicitly reset the session. Use --prompt '' to clear instructions or --capability [] to revoke grants immediately.",
       "model": "request",
       "examples": [
         "tariboy agent update worker --effort low"

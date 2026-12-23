@@ -9,9 +9,11 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/alekzonder/tariboy/next/core/internal/agent"
+	"github.com/alekzonder/tariboy/next/libs/diagnostickit"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 )
 
@@ -35,8 +37,8 @@ func (s *Agents) Create(ctx context.Context, c AgentConfig) (Agent, error) {
 	return s.configure(ctx, c, true)
 }
 
-// Update accepts capability changes during an iteration. Other settings
-// can only change between iterations. It keeps the pinned image
+// Update saves settings for the next iteration. Revocations take effect
+// immediately. It keeps the pinned image
 // until the reference changes or Assign explicitly resolves it again.
 // An omitted mode keeps the current mode unless Interactive selects tmux.
 func (s *Agents) Update(ctx context.Context, c AgentConfig) (Agent, error) {
@@ -112,12 +114,10 @@ func (s *Agents) saveConfig(ctx context.Context, a Agent, c AgentConfig, create 
 			return Agent{}, errors.New("expected an absolute working directory")
 		}
 	}
-	if !sameSettings {
+	if create {
 		if err := s.idle(ctx, c.Name); err != nil {
 			return Agent{}, err
 		}
-	}
-	if create {
 		if err := s.finishPendingRemoval(ctx, c.Name, nil); err != nil {
 			return Agent{}, err
 		}
@@ -133,13 +133,10 @@ func (s *Agents) saveConfig(ctx context.Context, a Agent, c AgentConfig, create 
 		}
 		a.Config = c
 	}
-	if a.Digest == previous.Digest && requiresReset(previous, c) {
-		return Agent{}, errReset
-	}
 	if create {
 		return a, s.change(ctx, "created", a, agent.Insert)
 	}
-	return a, s.change(ctx, "updated", a, agent.Save)
+	return s.saveUpdate(ctx, previous, a)
 }
 
 func (s *Agents) idle(ctx context.Context, name string) error {
@@ -187,9 +184,6 @@ func (s *Agents) pin(a *Agent) error {
 	} else if err := checkGrants(info.Capabilities, a.Capabilities); err != nil {
 		return err
 	}
-	if a.Digest != info.Digest {
-		a.SessionID, a.ResetRequired = "", false
-	}
 	a.Digest = info.Digest
 	return nil
 }
@@ -201,14 +195,39 @@ func (s *Agents) Assign(ctx context.Context, name, ref string) (Agent, error) {
 	if err != nil {
 		return Agent{}, err
 	}
-	if err := s.idle(ctx, name); err != nil {
-		return Agent{}, err
-	}
+	previous := a
 	a.Image, a.Capabilities = ref, nil
 	if err := s.pin(&a); err != nil {
 		return Agent{}, err
 	}
-	return a, s.change(ctx, "updated", a, agent.Save)
+	return s.saveUpdate(ctx, previous, a)
+}
+
+func (s *Agents) saveUpdate(ctx context.Context, previous, a Agent) (Agent, error) {
+	it, err := s.r.Iterations.store.Latest(ctx, a.Name)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return Agent{}, err
+	}
+	active := it.Status == "running"
+	s.r.bindSession(&a, previous.SessionID, previous.Harness, previous.Digest, s.r.agentCWD(previous))
+	if active && it.SessionPolicy == "persistent" && previous.SessionID == "" {
+		// The shim can still return a full-length, JSON-escaped native ID.
+		pending := a
+		pending.ResetRequired = true
+		s.r.bindSession(&pending, strings.Repeat("\x01", 1024), it.Harness, it.Digest, it.CWD)
+		if err := agent.CheckSize(pending); err != nil {
+			return Agent{}, err
+		}
+	}
+	limit := active && !slices.Equal(previous.Capabilities, a.Capabilities)
+	return a, s.change(ctx, "updated", a, func(ctx context.Context, tx *sql.Tx, a Agent) error {
+		if limit {
+			if err := agent.LimitGrants(ctx, tx, a); err != nil {
+				return err
+			}
+		}
+		return agent.Save(ctx, tx, a)
+	})
 }
 
 func (s *Agents) change(ctx context.Context, kind string, a Agent, write func(context.Context, *sql.Tx, Agent) error) error {
@@ -244,8 +263,8 @@ func (s *Agents) Start(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	if a.ResetRequired {
-		return errReset
+	if err := sessionError(a); err != nil {
+		return err
 	}
 	if a.Running {
 		return nil
@@ -292,13 +311,37 @@ func (s *Agents) ResetSession(ctx context.Context, name string) error {
 	if err = s.idle(ctx, name); err != nil {
 		return err
 	}
-	if a.SessionPolicy != "persistent" {
+	if a.SessionPolicy != "persistent" && a.SavedSession == nil && !a.ResetRequired {
 		return errors.New("agent has no persistent session")
 	}
-	a.SessionID, a.ResetRequired, a.Running = "", false, false
+	a.SessionID, a.ResetRequired, a.Running, a.SavedSession = "", false, false, nil
 	return s.change(ctx, "updated", a, agent.Save)
 }
 
-func requiresReset(a Agent, c AgentConfig) bool {
-	return (a.ResetRequired || a.SessionID != "") && (c.Harness != a.Harness || c.SessionPolicy != "persistent" || c.CWD != a.CWD)
+func (r *Runtime) agentCWD(a Agent) string {
+	if a.CWD != "" {
+		return a.CWD
+	}
+	return filepath.Join(r.agentDir(a.Name), "work")
+}
+
+func (r *Runtime) bindSession(a *Agent, id, harness, digest, cwd string) {
+	if id != "" {
+		a.SavedSession = &agent.SavedSession{ID: id, Harness: harness, Digest: digest, CWD: cwd}
+		a.SessionID = ""
+	}
+	b := a.SavedSession
+	if b != nil && a.SessionPolicy == "persistent" && b.Harness == a.Harness && b.Digest == a.Digest && (a.Harness == "codex" || b.CWD == r.agentCWD(*a)) {
+		a.SessionID, a.SavedSession = b.ID, nil
+	}
+}
+
+func sessionError(a Agent) error {
+	if a.ResetRequired {
+		return errReset
+	}
+	if field := a.SessionConflict(); field != "" {
+		return diagnostickit.New("agent.session_conflict", "Restore the previous "+field+" or reset the agent session").WithHint("Review agent get and use agent update to restore settings. An explicit agent session reset disables automatic runs.")
+	}
+	return nil
 }

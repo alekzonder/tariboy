@@ -256,7 +256,13 @@ func (m *workspace) conversation() string {
 	status := m.activity(s)
 	switch current := s.settings.(type) {
 	case core.Agent:
-		if current.Running {
+		if reason := sessionHint(current); reason != "" && m.iteration.Status != "running" {
+			m.input.Placeholder = "Persistent session paused"
+			if saved := current.SavedSession; saved != nil {
+				m.input.Placeholder = "Saved · " + safeText(sessionMeta(saved.Harness, saved.Digest[:min(len(saved.Digest), 8)], saved.CWD))
+			}
+			s.meta = reason
+		} else if current.Running {
 			status += " · Auto on"
 		} else {
 			status += " · Manual"

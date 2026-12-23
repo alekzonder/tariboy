@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
 
 	"github.com/alekzonder/tariboy/next/core/internal/storage"
 )
@@ -40,12 +41,38 @@ func (c *Config) SetDefaults() {
 	}
 }
 
+// SavedSession keeps a binding while the next run uses incompatible settings.
+type SavedSession struct {
+	ID      string `json:"id"`
+	Harness string `json:"harness"`
+	Digest  string `json:"digest"`
+	CWD     string `json:"cwd"`
+}
+
 type Agent struct {
+	SavedSession *SavedSession `json:"saved_session,omitempty"`
 	Config
 	SessionID     string `json:"session_id,omitempty"`
 	ResetRequired bool   `json:"reset_required,omitempty"`
 	Digest        string `json:"digest"`
 	Running       bool   `json:"running"`
+}
+
+// SessionConflict identifies the setting preventing persistent resume.
+// A temporary switch to fresh, exec or tmux leaves the binding unused.
+func (a Agent) SessionConflict() string {
+	b := a.SavedSession
+	if b == nil || a.SessionPolicy != "persistent" {
+		return ""
+	}
+	switch {
+	case b.Harness != a.Harness:
+		return "harness"
+	case b.Digest != a.Digest:
+		return "image digest"
+	default:
+		return "working directory"
+	}
 }
 
 var valid = regexp.MustCompile("^[a-z][a-z0-9_-]{0,62}$")
@@ -56,7 +83,8 @@ type Store struct{ db *sql.DB }
 
 func Open(db *sql.DB) (*Store, error) {
 	_, err := db.Exec(`
- CREATE TABLE IF NOT EXISTS agents(name TEXT PRIMARY KEY, config BLOB);`)
+ CREATE TABLE IF NOT EXISTS agents(name TEXT PRIMARY KEY, config BLOB);
+ CREATE TABLE IF NOT EXISTS active_grants(name TEXT PRIMARY KEY, grants BLOB NOT NULL);`)
 	return &Store{db: db}, err
 }
 
@@ -106,6 +134,12 @@ func encode(a Agent) ([]byte, error) {
 		return nil, errors.New("agent configuration too large")
 	}
 	return data, err
+}
+
+// CheckSize also covers a pending first binding before a live edit commits.
+func CheckSize(a Agent) error {
+	_, err := encode(a)
+	return err
 }
 
 func Insert(ctx context.Context, tx *sql.Tx, a Agent) error {
@@ -213,4 +247,42 @@ func (s *Store) ListPage(ctx context.Context, after string) ([]Agent, error) {
 		}
 	}
 	return page, err
+}
+
+// LiveGrants checks the running iteration's remaining grants in the caller's
+// transaction. A new role must never give an old process more authority.
+func LiveGrants(ctx context.Context, r reader, name string) ([]string, error) {
+	var config, data []byte
+	err := r.QueryRowContext(ctx, `SELECT a.config, g.grants FROM agents a
+ LEFT JOIN active_grants g ON a.name=g.name WHERE a.name=? AND a.config IS NOT NULL`, name).Scan(&config, &data)
+	if err != nil {
+		return nil, err
+	}
+	if data == nil {
+		var a Agent
+		err = json.Unmarshal(config, &a)
+		return a.Capabilities, err
+	}
+	var caps []string
+	err = json.Unmarshal(data, &caps)
+	return caps, err
+}
+
+func LimitGrants(ctx context.Context, tx *sql.Tx, a Agent) error {
+	caps, err := LiveGrants(ctx, tx, a.Name)
+	if err != nil {
+		return err
+	}
+	caps = slices.DeleteFunc(caps, func(c string) bool { return !slices.Contains(a.Capabilities, c) })
+	data, err := json.Marshal(caps)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, "INSERT OR REPLACE INTO active_grants(name,grants) VALUES(?,?)", a.Name, data)
+	return err
+}
+
+func EndGrants(ctx context.Context, tx *sql.Tx, name string) error {
+	_, err := tx.ExecContext(ctx, "DELETE FROM active_grants WHERE name=?", name)
+	return err
 }

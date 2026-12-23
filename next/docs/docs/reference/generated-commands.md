@@ -30,7 +30,7 @@ See also: tariboy agent list
 
 ~~~text
 Pin an agent to an image
-Pin the image and reset grants to all its capabilities.
+Pin the image for the next run and restore its grants. A different digest pauses persistent resume until you restore the image or reset the session.
 Usage: tariboy agent assign <name> <ref> [options]
 
 Arguments:
@@ -156,7 +156,7 @@ See also: tariboy iteration list
 
 ~~~text
 Forget the persistent session and disable automatic runs
-Requires an idle persistent agent. The next run sends full instructions. Enable scheduling again with agent start.
+Requires an idle agent with persistent policy or a saved session. The next run sends full instructions. Enable scheduling again with agent start.
 Usage: tariboy agent session reset <name> [options]
 
 Arguments:
@@ -222,7 +222,7 @@ See also: tariboy agent start
 
 ~~~text
 Update selected agent settings
-Changing the image resets grants to its capabilities. Use --prompt '' to clear the prompt or --capability [] to revoke all grants.
+Save settings for the next run. Restore incompatible persistent settings or explicitly reset the session. Use --prompt '' to clear instructions or --capability [] to revoke grants immediately.
 Usage: tariboy agent update <name> [options]
 
 Arguments:
