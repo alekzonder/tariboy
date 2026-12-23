@@ -96,6 +96,7 @@ autonomous-check:
 	$(MAKE) test
 	bash scripts/core-consumer-test.sh
 	bash scripts/echo-test.sh
+	bash scripts/tasks-test.sh
 	python3 scripts/daemon-test.py
 	python3 scripts/threads-test.py
 	bash scripts/autonomous-e2e.sh

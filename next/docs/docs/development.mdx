@@ -2,7 +2,7 @@
 
 Run commands from this directory's project root, the one containing go.work.
 Use Go 1.26.3 or later, Make, Bash, Python 3, Git, curl, jq and tmux on Linux or macOS.
-The Go workspace includes the application, core, tbox, libraries and Echo.
+The Go workspace includes the application, core, tbox, libraries and the providers in `modules/`.
 Use the github.com/alekzonder/tariboy/next module prefix. Keep dependencies
 inside this tree or use external libraries. Keep helpers beside the daemon.
 
@@ -11,6 +11,7 @@ inside this tree or use external libraries. Keep helpers beside the daemon.
 | make build | Four executables in bin/ |
 | make build-tbox | Standalone image runner |
 | make build-module echo | A package in bin/modules/echo |
+| make build-module tasks | Tasks and ttasks in bin/modules/tasks |
 | make test | Go tests in every workspace module |
 | make check | Boundaries, formatting, complexity, vet, staticcheck, unit and integration tests |
 | make full-check | Checks plus isolated distribution, installer, live upgrade and rollback tests |
@@ -23,6 +24,12 @@ its dependencies without local replacements.
 Before merging a release, run `bash scripts/core-consumer-test.sh --published-deps`
 to build the candidate core with its declared public library versions.
 This catches stale requirements hidden by the local workspace.
+
+Keep each provider in `modules/NAME` with its own go.mod, module.json
+and main package. Add it to go.work. Make discovers providers from those
+manifests. Each declared client builds from `cmd/NAME` inside the provider.
+Run `bash scripts/tasks-test.sh` to exercise the [Tasks and Goal](modules/tasks.mdx)
+package with a private daemon and two stub agents.
 
 Use go generate ./internal/cli/remote after changing RPC metadata.
 See [architecture](architecture/index.mdx), [state](architecture/state-model.mdx)

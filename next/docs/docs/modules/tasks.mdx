@@ -1,0 +1,144 @@
+---
+title: Tasks and Goal
+description: Delegate work, discuss it and wake an agent through Mail.
+sidebar:
+  label: Tasks and Goal
+---
+
+Tasks is optional. Build the package from the same revision as the host.
+Preview the trusted executables and permissions before confirming installation.
+Link the operator command on each workstation that needs it.
+
+```sh
+make build-module tasks
+tariboy module preview ./bin/modules/tasks
+tariboy module install ./bin/modules/tasks
+tariboy module enable tasks
+tariboy module link ./bin/modules/tasks ttasks
+ttasks --help
+```
+
+The operator CLI runs as customer through the configured `tariboy tasks`
+connection. Put both `~/.local/bin` and the matching tariboy client in PATH.
+Inside an iteration, ttasks calls the private tools socket. Missing credentials
+or denied calls fail without falling back to customer. This protects against
+accidental mode changes. Processes sharing an OS account still trust one another.
+
+## Give an agent work
+
+Declare the capabilities it needs in the image. Keep the corresponding
+agent grants enabled. For example, a worker can use the following list.
+
+```yaml
+capabilities:
+  - name: mail
+  - name: tasks.goal
+  - name: tasks.show
+  - name: tasks.list
+  - name: tasks.comments
+  - name: tasks.comment
+  - name: tasks.update
+  - name: tasks.done
+```
+
+For delegation, grant individual tools such as `tasks.create`, `tasks.assign`,
+`tasks.move`, `tasks.access` and `tasks.queues`. Add static instructions to the
+image, for example
+
+> Run tmail current at the start of each iteration. For a Goal notice run
+> ttasks goal and ttasks show KEY. Check the assignment and status before
+> working. If the goal is empty, acknowledge the old notice and skip it.
+> For a mention, read the task and discussion. Leave results in a comment.
+> Set the status explicitly. Run tmail ack ID for each processed notice.
+
+With existing agents alice and bob, try the following as customer.
+
+```sh
+ttasks queue-create DEV
+ttasks create DEV 'Check timeouts' --description 'Test the retry limits' --assignee alice
+ttasks create DEV 'Reproduce the delay' --parent DEV-1 --priority P1 --importance 50
+ttasks assign DEV-2 bob
+ttasks update DEV-1 --status waiting_subtasks
+ttasks list --queue DEV
+tariboy agent start alice
+tariboy agent start bob
+```
+
+Updates, assignments, moves and completion check the task version.
+Use `--version N` to protect edits based on an earlier view. Without this
+flag ttasks fetches the latest version first. Supply a version explicitly
+when using the corresponding RPC or discovered tariboy command.
+Use `--limit` (up to 100) and `--offset` on lists. Filter tasks by
+`--queue`, `--assignee`, `--parent` and `--status`.
+
+## Discussion and access
+
+```sh
+ttasks comment DEV-2 '@alice check the result, please' --request-id review-1
+ttasks comments DEV-2
+ttasks access DEV-2 add alice
+ttasks access DEV-2 remove alice
+ttasks owners DEV add bob
+ttasks owners DEV remove bob
+ttasks move DEV-2 ''
+ttasks assign DEV-2 ''
+```
+
+Customer manages queues, owners and manual goals. Owners can edit all tasks
+in their queue. Customer and owners may create roots. The assignee can edit
+the assigned branch. Explicit access allows reading and commenting on the
+entire branch, including future children. Both grants include read access
+to ancestors. Only the strongest current grant applies. A hidden task looks
+absent even by key. Moving a branch changes its inherited access.
+Use an empty parent to move to the root, or an empty assignee to unassign.
+
+Anyone who can comment can invite an agent with `@alice` or `@agent:alice`.
+It grants access to the full history and sends one notice per recipient per
+comment. `@customer` addresses the local operator. Use `@agent:customer`
+for an agent with that login. Unknown names are reported. Self-mentions
+send nothing. Remove access at its source to revoke it. Previous letters
+remain in Mail. Deleting and recreating an agent gives it a new identity.
+
+## Selection and explicit status
+
+The list and automatic Goal order tasks across queues by priority (P0 first
+through P3, default P2), then decreasing signed importance (default 0),
+then creation time and ID. Goal considers only direct assignments in
+`open` or `in_progress`. It keeps the current goal on an equal rank.
+An enabled agent needs live `mail`, `tasks.goal` and `tasks.show` grants.
+Mail wakes the agent. Its first goal check fixes the choice for that
+iteration. Urgent work waits for the next iteration.
+
+```sh
+ttasks goal alice
+ttasks pin alice DEV-1
+ttasks reset alice
+ttasks update DEV-1 --status in_progress
+ttasks done DEV-1
+```
+
+Only eligible assignments can be pinned. Waiting, closure or reassignment
+releases a pin. An agent uses `ttasks goal` without a login. After an
+acknowledged Goal and a failed or canceled run, automatic sends pause until
+a successful run, explicit pin or reset. Unacknowledged notices use the
+[Mail retry limits](../reference/mail.md). Review exhausted deliveries
+with a manual iteration and `tmail inbox`.
+
+Use `waiting` to pause a task. Use `waiting_subtasks` while open descendants
+remain. The last close or move out of the branch notifies the assigned
+agent to review. The status stays unchanged. All descendants must be
+`done` or `cancelled` before closing a parent. Only customer can reopen
+a closed task, by setting it to `open` after reopening its ancestors.
+
+## Data and removal
+
+Tasks applies embedded goose migrations to its private tasks.db before
+accepting calls. An incompatible history stops startup. Back up the module
+data before upgrading. Inspect failures with `tariboy module logs tasks`.
+Disabling or uninstalling keeps the database unless you explicitly purge it.
+
+```sh
+tariboy module disable tasks
+tariboy module unlink ttasks
+tariboy module uninstall tasks
+```
