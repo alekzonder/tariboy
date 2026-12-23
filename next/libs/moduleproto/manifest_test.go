@@ -66,3 +66,26 @@ func TestManifest(t *testing.T) {
 		}
 	}
 }
+
+func TestProgramDeclarations(t *testing.T) {
+	available := Permissions{Methods: []string{"other.text.count"}, Subscriptions: []string{"core.agent.created"}}
+	decode := func(programs string) error {
+		s := strings.Replace(sample, `"permissions":`, `"caller_context":true,"programs":[`+programs+`],"permissions":`, 1)
+		_, err := Decode(strings.NewReader(s), available)
+		return err
+	}
+	const good = `{"name":"tcount","tools":["measure"]}`
+	if err := decode(good); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"../tool", "ttool", "tmail", "tariboy", "tariboyd", "module.json", "sample-bin", "agent"} {
+		if decode(strings.Replace(good, "tcount", name, 1)) == nil {
+			t.Errorf("accepted program %q", name)
+		}
+	}
+	for _, bad := range []string{good + "," + good, `{"name":"prog"}`, `{"name":"prog","tools":["count"]}`, `{"name":"prog","tools":["measure","measure"]}`} {
+		if decode(bad) == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+}

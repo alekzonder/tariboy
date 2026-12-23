@@ -16,16 +16,23 @@ import (
 
 const Protocol = 1
 
+type Program struct {
+	Name  string   `json:"name"`
+	Tools []string `json:"tools"`
+}
+
 type Manifest struct {
-	Name        string      `json:"name"`
-	Version     string      `json:"version"`
-	Protocol    int         `json:"protocol"`
-	Binary      string      `json:"binary"`
-	Services    []Service   `json:"services,omitempty"`
-	Events      []string    `json:"events,omitempty"`
-	Commands    []Binding   `json:"commands,omitempty"`
-	Tools       []Binding   `json:"tools,omitempty"`
-	Permissions Permissions `json:"permissions"`
+	CallerContext bool        `json:"caller_context,omitempty"`
+	Programs      []Program   `json:"programs,omitempty"`
+	Name          string      `json:"name"`
+	Version       string      `json:"version"`
+	Protocol      int         `json:"protocol"`
+	Binary        string      `json:"binary"`
+	Services      []Service   `json:"services,omitempty"`
+	Events        []string    `json:"events,omitempty"`
+	Commands      []Binding   `json:"commands,omitempty"`
+	Tools         []Binding   `json:"tools,omitempty"`
+	Permissions   Permissions `json:"permissions"`
 }
 
 type Service struct {
@@ -57,6 +64,10 @@ func ValidName(name string) bool {
 
 // Decode reads one bounded module.json and validates its requests against the host catalog.
 func Decode(r io.Reader, available Permissions) (Manifest, error) {
+	return decode(r, &available)
+}
+
+func decode(r io.Reader, available *Permissions) (Manifest, error) {
 	const limit = 1 << 20
 	data, err := io.ReadAll(io.LimitReader(r, limit+1))
 	if err != nil {
@@ -74,7 +85,10 @@ func Decode(r io.Reader, available Permissions) (Manifest, error) {
 	if err := checkKeys(json.NewDecoder(bytes.NewReader(data))); err != nil {
 		return Manifest{}, err
 	}
-	if err := m.Validate(available); err != nil {
+	if available == nil {
+		available = &m.Permissions
+	}
+	if err := m.Validate(*available); err != nil {
 		return Manifest{}, err
 	}
 	return m, nil
@@ -134,6 +148,9 @@ func (m Manifest) Validate(available Permissions) error {
 	if err := m.validateBindings(methods); err != nil {
 		return err
 	}
+	if err := m.validatePrograms(); err != nil {
+		return err
+	}
 	events := map[string]bool{}
 	for _, name := range m.Events {
 		if !identifier.MatchString(name) || events[name] {
@@ -185,4 +202,35 @@ func (m Manifest) validateBindings(methods map[string]bool) error {
 		}
 	}
 	return nil
+}
+
+func (m Manifest) validatePrograms() error {
+	tools := map[string]bool{}
+	for _, tool := range m.Tools {
+		tools[tool.Name] = true
+	}
+	names := map[string]bool{strings.ToLower(m.Binary): true}
+	for _, p := range m.Programs {
+		if !ValidProgramName(p.Name) || names[p.Name] || len(p.Tools) == 0 {
+			return fmt.Errorf("invalid or duplicate program %q", p.Name)
+		}
+		names[p.Name] = true
+		seen := map[string]bool{}
+		for _, name := range p.Tools {
+			if !tools[name] || seen[name] {
+				return fmt.Errorf("unknown or duplicate tool %q for program %q", name, p.Name)
+			}
+			seen[name] = true
+		}
+	}
+	return nil
+}
+
+func ValidProgramName(name string) bool {
+	switch name {
+	case "tariboy", "tariboyd", "tariboy-mail", "tariboy-shim", "tbox", "ttool", "tmail",
+		"version", "operation", "update", "rollback", "help", "completion", "config", "paths", "doctor", "agent", "iteration", "image", "mail", "module", "thread", "harness", "transcript", "tui", "auth", "context", "login", "logout", "user", "token", "cert", "ca", "server", "password", "session":
+		return false
+	}
+	return ValidName(name)
 }
