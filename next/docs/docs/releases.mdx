@@ -32,6 +32,21 @@ and start with fresh [state](architecture/state-model.mdx). Remove
 old TARIBOY_* overrides from the launch environment. Never synthesize
 a VERSION marker. No data migration is provided.
 
+## Changes in 0.918.0
+
+Reopen [the interactive workspace](binaries/operator-cli.mdx#interactive-workspace)
+after upgrading. Command Center lists Threads above Agents. Press Ctrl+G
+in the list to group by project and Tab to filter by activity. Left from
+an empty editor selects the current session. Right or Enter opens the
+highlighted session. Esc in the list returns to the previous conversation.
+
+The conversation now shows formatted Markdown, command previews and
+elapsed work time. Press F2 to review pending approvals. If delivery is
+uncertain, check history before dismissing the warning and sending again.
+Drafts and delivery warnings last only until you exit the workspace.
+
+Keep the existing format 2 base. This release requires no data migration.
+
 ## Changes in 0.917.0
 
 [Tasks and Goal](modules/tasks.mdx) is an optional module. Build it from
