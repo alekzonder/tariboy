@@ -18,6 +18,8 @@ const tuiHelp = `Sessions
   Ctrl+G  group by type / project     Tab  filter     Shift+↑ ↓  group
   F3   new thread      F4  new agent      F6  edit settings
   Working  active run     Approve  F2 needed     Done  finished in background
+  Needs you  approvals, failures, lost or paused sessions, uncertain delivery
+  +1  open conversation outside the active status filter
   F2 / F6  act on the focused row or open conversation
   /    search all commands from Ctrl+K or include More actions in F2
   Delete and reset require an explicit choice. Ctrl+] detaches a terminal.

@@ -76,8 +76,16 @@ editor focuses the list. With a page open, Tab returns to the page.
 
 Search by name, ID or directory. Enter opens a match and Down moves into
 the results. The counts for All, Needs you, Working and Ready follow the
-search. Needs you includes approval requests, failures, lost sessions
-and uncertain delivery.
+search. Brackets mark the active filter. When the open conversation changes
+status, it stays in the list. For example, `[Ready 2 +1]` means two ready
+sessions plus the open conversation, which now has another status.
+Switching filters or searching can still hide it.
+
+Needs you includes thread approval requests, failures, timeouts, lost or
+unknown status, paused sessions, required resets and uncertain delivery.
+Receiving mail or asking a question in a message does not trigger this
+filter. An agent processing mail normally moves from Ready to Working
+and back to Ready.
 
 In an empty editor, type `/` to choose `/new`, `/agent`, `/sessions`,
 `/actions`, `/settings`, `/workspace` or `/help`. Esc keeps the literal text
