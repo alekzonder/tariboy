@@ -1,0 +1,179 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/doug-martin/goqu/v9"
+	"github.com/google/uuid"
+)
+
+var (
+	login   = regexp.MustCompile("^[a-z][a-z0-9_-]{0,62}$")
+	code    = regexp.MustCompile("(?s)```.*?(?:```|$)|~~~.*?(?:~~~|$)|`[^`]*`")
+	mention = regexp.MustCompile(`(?:^|[^\pL\pN_@.\-])@(agent:)?([\pL\pN_@.\-]*)`)
+)
+
+func (s *Store) mentions(ctx context.Context, author Actor, text string) ([]Actor, error) {
+	var targets []Actor
+	seen := map[string]bool{}
+	for _, match := range mention.FindAllStringSubmatch(code.ReplaceAllString(text, " "), -1) {
+		name := strings.TrimRight(match[2], ".")
+		if !login.MatchString(name) {
+			continue
+		}
+		customer := name == "customer" && match[1] == ""
+		if customer {
+			name = ""
+		}
+		if seen[name] || customer && author.Operator || !author.Operator && name == author.Name {
+			continue
+		}
+		seen[name] = true
+		a, err := s.resolve(ctx, name)
+		if errors.Is(err, ErrUnknownAgent) {
+			a = Actor{Name: name}
+		} else if err != nil {
+			return nil, err
+		}
+		targets = append(targets, a)
+	}
+	return targets, nil
+}
+
+func (q *transaction) comments(in Input) ([]Comment, error) {
+	list := []Comment{}
+	ds := q.From("comments").Prepared(true).Where(goqu.Ex{"key": in.Key}).Order(goqu.C("created").Asc(), goqu.C("id").Asc())
+	err := page(ds, in).ScanStructsContext(q.ctx, &list)
+	return list, err
+}
+
+func (q *transaction) comment(task Task, in Input, mentions []Actor) (Comment, error) {
+	if strings.TrimSpace(in.Text) == "" {
+		return Comment{}, errors.New("empty comment")
+	}
+	c := Comment{Key: task.Key, Author: q.actor.author(), Text: in.Text, Created: timestamp()}
+	r, err := q.Insert("comments").Prepared(true).Rows(goqu.Record{"key": task.Key, "author": c.Author, "text": c.Text, "created": c.Created}).Executor().ExecContext(q.ctx)
+	if err != nil {
+		return c, err
+	}
+	if c.ID, err = r.LastInsertId(); err != nil {
+		return c, err
+	}
+	for _, recipient := range mentions {
+		if recipient.Name != "" && recipient.Instance == "" {
+			c.Unresolved = append(c.Unresolved, recipient.Name)
+			continue
+		}
+		if err = q.invite(task, c, recipient); err != nil {
+			return c, err
+		}
+	}
+	return c, q.event(task, "commented", c.ID)
+}
+
+func clipped(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	for !utf8.RuneStart(s[limit-3]) {
+		limit--
+	}
+	return s[:limit-3] + "..."
+}
+
+func (q *transaction) invite(task Task, c Comment, recipient Actor) error {
+	if recipient.Instance != "" {
+		if err := q.changeMember("access", "key", task.Key, "add", recipient); err != nil {
+			return err
+		}
+	}
+	subject := clipped(task.Key+" "+task.Title, 256)
+	body := fmt.Sprintf("%s comment #%d by %s:\n%s", task.Key, c.ID, c.Author, c.Text)
+	return q.enqueue(Delivery{
+		ID: fmt.Sprintf("mention:%d:%s:%s", c.ID, recipient.Instance, uuid.NewString()), Kind: "mention", Key: task.Key,
+		Name: recipient.Name, Instance: recipient.Instance, Subject: subject, Text: clipped(body, (32<<10)-len(subject)),
+	})
+}
+
+func (q *transaction) event(task Task, kind string, comment int64) error {
+	d := Delivery{ID: uuid.NewString(), Kind: "event", Key: task.Key, Subject: "tasks." + kind}
+	payload := map[string]any{"id": d.ID, "key": task.Key, "version": task.Version}
+	if comment != 0 {
+		payload["comment_id"] = comment
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	d.Text = string(data)
+	return q.enqueue(d)
+}
+
+func (q *transaction) enqueue(d Delivery) error {
+	_, err := q.Insert("deliveries").Prepared(true).Rows(d).OnConflict(goqu.DoNothing()).Executor().ExecContext(q.ctx)
+	return err
+}
+
+func (s *Store) Pending(ctx context.Context) ([]Delivery, error) {
+	pending := []Delivery{}
+	err := goqu.New("sqlite3", s.DB).From("deliveries").Prepared(true).Where(goqu.Ex{"sent": 0}).Order(goqu.C("id").Asc()).ScanStructsContext(ctx, &pending)
+	return pending, err
+}
+
+func (s *Store) Ack(ctx context.Context, id string) error {
+	_, err := s.DB.ExecContext(ctx, "UPDATE deliveries SET sent=1 WHERE id=?", id)
+	return err
+}
+
+func (s *Store) Valid(ctx context.Context, d Delivery) (bool, error) {
+	tx, err := s.begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	q := transaction{tx, ctx, Actor{Name: d.Name, Instance: d.Instance}}
+	var present bool
+	_, err = tx.From("deliveries").Prepared(true).Select(goqu.V(1)).Where(goqu.Ex{"id": d.ID, "sent": 0}).ScanValContext(ctx, &present)
+	if err != nil || !present || d.Instance == "" {
+		return present, err
+	}
+	if d.Kind == "subtasks" {
+		var valid bool
+		_, err = tx.From("waiting").Prepared(true).Select(goqu.V(1)).Join(goqu.T("tasks"), goqu.On(goqu.I("tasks.key").Eq(goqu.I("waiting.key")))).Where(goqu.Ex{"waiting.key": d.Key, "ready": 1, "instance": d.Instance, "status": "waiting_subtasks"}).ScanValContext(ctx, &valid)
+		return valid, err
+	}
+	return q.canComment(d.Key)
+}
+
+func (q *transaction) canComment(key string) (bool, error) {
+	var ok bool
+	_, err := q.visible().Select(goqu.V(1)).Where(goqu.Ex{"t.key": key}, goqu.C("power").Gte(2)).ScanValContext(q.ctx, &ok)
+	return ok, err
+}
+
+// Revocation cancels the queued letter even if a later comment invites the same agent again.
+func (q transaction) cancelRevoked() error {
+	var pending []Delivery
+	if err := q.From("deliveries").Prepared(true).Where(goqu.Ex{"sent": 0, "kind": "mention"}, goqu.C("instance").Neq("")).ScanStructsContext(q.ctx, &pending); err != nil {
+		return err
+	}
+	for _, d := range pending {
+		q.actor = Actor{Name: d.Name, Instance: d.Instance}
+		valid, err := q.canComment(d.Key)
+		if err != nil {
+			return err
+		}
+		if !valid {
+			if _, err = q.Delete("deliveries").Prepared(true).Where(goqu.Ex{"id": d.ID}).Executor().ExecContext(q.ctx); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
