@@ -32,6 +32,24 @@ and start with fresh [state](architecture/state-model.mdx). Remove
 old TARIBOY_* overrides from the launch environment. Never synthesize
 a VERSION marker. No data migration is provided.
 
+## Changes in 0.917.0
+
+[Tasks and Goal](modules/tasks.mdx) is an optional module. Build it from
+the release tag with `make build-module tasks`. Preview, install and enable
+the package, then use `tariboy module link ./bin/modules/tasks ttasks` for
+a local operator command. The four-program server archive is unchanged
+in scope. Existing agents need explicit tool and Mail grants in their images.
+
+Agents can receive assigned tasks in priority order, discuss work with
+invited participants and wait for subtasks. A mention grants comment
+access to the entire branch. Use `@customer` for the local operator.
+
+Keep the existing format 2 base. The host adds stable agent identities on
+startup. Task data lives in a separate SQLite database with its own migration
+history. Before rolling back, disable providers that require caller context or
+additional programs. Keep their data and use a matching client when upgrading
+again. The legacy task database is separate.
+
 ## Changes in 0.916.0
 
 Codex 0.179.0 accepts steering during a session iteration. The workspace
