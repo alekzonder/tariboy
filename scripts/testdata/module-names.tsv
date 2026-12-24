@@ -97,6 +97,7 @@ internal/core/loop/image_activation_test.go	text	--plugin-dir	1	external:claude-
 internal/core/loop/image_activation_test.go	text	codex-plugin	1	external:codex-manifest	-	4fbc64e3ccdbbc90
 internal/core/loop/instant_hooks_test.go	text	--plugin-dir	5	external:claude-code	-	054bd9d63bb79fb3,0e9366f3222fb9cd,c670b2533f1f6800,d349b08dbdc327ee,f1e60cc0c03c8640
 internal/core/loop/opencode_instant_test.go	text	plugin	1	external:opencode-api	-	b381509b6601ae8c
+next/libs/design-system/conversation.tsx	text	remarkPlugins	1	external:react-markdown	-	3a78f93f24c79e81
 next/libs/harnesskit/skills.go	text	--plugin-dir	1	external:claude-code	-	4d8d749ab9d0a445
 next/libs/harnesskit/skills.go	text	claude-plugin	1	external:claude-code	-	a53d3b6f77c647f1
 next/libs/harnesskit/skills.go	text	plugin	1	external:claude-code	-	a53d3b6f77c647f1
@@ -105,6 +106,18 @@ next/libs/harnesskit/skills_test.go	text	claude-plugin	2	external:claude-code	-	
 next/libs/harnesskit/skills_test.go	text	codex-plugin	1	external:codex-manifest	-	f121d9efa46aa447
 next/libs/harnesskit/skills_test.go	text	plugin	2	external:claude-code	-	58576f4c728c8cf9,58576f4c728c8cf9
 next/libs/harnesskit/skills_test.go	text	plugins	1	external:codex-cache	-	f121d9efa46aa447
+next/package-lock.json	text	babel-plugin-macros	1	external:npm-package	-	6e875ba3a6909d09
+next/package-lock.json	text	babel-plugin-react-compiler	2	external:npm-package	-	246512508371534b,5a8a0c1ad4890aff
+next/package-lock.json	text	eslint-plugin	4	external:npm-package	-	177dea210b296338,83be54efaaf8fffa,b4016749ba89807a,ce1e49dec5c01edb
+next/package-lock.json	text	eslint-plugin-8	1	external:npm-package	-	83be54efaaf8fffa
+next/package-lock.json	text	plugin-kit	3	external:npm-package	-	077900de337e68ed,e1b5dbf58d0a1989,ee5b40cec4730f69
+next/package-lock.json	text	plugin-kit-0	1	external:npm-package	-	e1b5dbf58d0a1989
+next/package-lock.json	text	pluginutils	3	external:npm-package	-	9efea1fdb3d076a9,b1a0c3555f964312,dc748d0f52ea90bb
+next/package-lock.json	text	pluginutils-1	1	external:npm-package	-	b1a0c3555f964312
+next/package-lock.json	text	vite-plugin-react-docgen-typescript	2	external:npm-package	-	53caf9c6cf03a8be,9446a03d69c739c3
+next/ui/e2e/serve.mjs	text	plugins	1	external:vite-api	-	31d5a40158c8bb1d
+next/ui/mockup/tsconfig.json	text	plugins	1	external:typescript-config	-	e6e9e6cd5f587022
+next/ui/tsconfig.json	text	plugins	1	external:typescript-config	-	e6e9e6cd5f587022
 scripts/desktop-updater-manifest.py	text	plugins	1	external:tauri-config	-	2614947441bd9699
 scripts/desktop_updater_manifest_test.go	text	plugins	1	external:tauri-config	-	1f4fca2b97ee8d79
 scripts/image-skills-harness-smoke.sh	text	--plugin-dir	1	external:claude-code	-	d28706821635c132
