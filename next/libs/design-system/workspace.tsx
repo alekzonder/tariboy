@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { ChevronLeft, ChevronRight, PanelLeft, PanelRight } from "lucide-react";
 import { Button, IconButton } from "./controls.tsx";
 
@@ -9,6 +9,7 @@ export function WorkspaceShell({
   action,
   sidebar,
   inspector,
+  navigationKey,
   children,
 }: {
   title: string;
@@ -17,17 +18,24 @@ export function WorkspaceShell({
   action?: ReactNode;
   sidebar: ReactNode;
   inspector?: ReactNode;
+  navigationKey?: string;
   children: ReactNode;
 }) {
   const [hidden, hide] = useState(false);
   const [collapsed, collapse] = useState(false);
   const [drawer, open] = useState<"sidebar" | "inspector" | null>(null);
   const [mobile, setMobile] = useState(false);
+  const sidebarButton = useRef<HTMLButtonElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
 
   function close() {
     open(null);
-    trigger.current?.focus();
+    if (trigger.current) {
+      const button = trigger.current.isConnected
+        ? trigger.current
+        : sidebarButton.current;
+      button?.focus();
+    }
     trigger.current = null;
   }
 
@@ -42,6 +50,7 @@ export function WorkspaceShell({
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
   }, []);
+  useEffect(close, [navigationKey]);
   useEffect(() => {
     if (!drawer) return;
     if (drawer === "inspector" && !inspector) close();
@@ -87,6 +96,7 @@ export function WorkspaceShell({
         }
         back={back}
         forward={forward}
+        sidebarButton={sidebarButton}
         expanded={mobile ? drawer === "sidebar" : !hidden}
         toggle={(button) => toggle("sidebar", button)}
       />
@@ -202,6 +212,7 @@ export function TopBar({
   forward,
   action,
   toggle,
+  sidebarButton,
   expanded,
 }: {
   title: string;
@@ -209,12 +220,14 @@ export function TopBar({
   forward?: () => void;
   action?: ReactNode;
   toggle: (button: HTMLButtonElement) => void;
+  sidebarButton?: Ref<HTMLButtonElement>;
   expanded?: boolean;
 }) {
   return (
     <header>
       <Wordmark />
       <IconButton
+        ref={sidebarButton}
         label="Toggle sidebar"
         icon={PanelLeft}
         aria-expanded={expanded}
