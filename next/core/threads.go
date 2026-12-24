@@ -39,6 +39,7 @@ type Threads struct {
 	store      *thread.Store
 	busy       sync.Map
 	refreshing sync.Map // thread ID to completion channel for the single poller
+	observed   sync.Map // run ID to last published request and pending permission IDs
 	life       sync.RWMutex
 	stopped    bool
 }

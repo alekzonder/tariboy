@@ -261,7 +261,11 @@ export function ConversationView({
         {stopping ? (
           <p role="status">Cancelling…</p>
         ) : (
-          waiting && <p role="status">Waiting for permission</p>
+          waiting && (
+            <p role="status" style={{ marginBottom: "var(--tb-space-10)" }}>
+              Waiting for permission
+            </p>
+          )
         )}
         {cancelError && (
           <ValidationMessage>

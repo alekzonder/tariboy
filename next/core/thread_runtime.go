@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -65,6 +66,20 @@ func (s *Threads) snapshot(ctx context.Context, t *Thread) error {
 	return nil
 }
 
+// A turn can finish and another reach the same status between polls.
+func (t Thread) requestIDs() []string {
+	if t.RequestID == "" && len(t.Permissions) == 0 {
+		return nil
+	}
+	ids := make([]string, 1, 1+len(t.Permissions))
+	ids[0] = t.RequestID
+	for _, p := range t.Permissions {
+		ids = append(ids, p.PermissionID)
+	}
+	slices.Sort(ids[1:])
+	return ids
+}
+
 func (s *Threads) poll(ctx context.Context) error {
 	list, err := s.store.List(ctx, "", true)
 	if err != nil {
@@ -79,11 +94,15 @@ func (s *Threads) poll(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		var ids []string
 		if active {
 			if err = s.snapshot(ctx, &t); err != nil {
 				return err
 			}
-			if t.Status == m.Status && t.Reason == m.Reason && t.SessionID == m.SessionID && t.NativeTitle == m.NativeTitle {
+			ids = t.requestIDs()
+			last, _ := s.observed.Load(m.RunID)
+			previous, _ := last.([]string)
+			if t.Status == m.Status && t.Reason == m.Reason && t.SessionID == m.SessionID && t.NativeTitle == m.NativeTitle && slices.Equal(previous, ids) {
 				continue
 			}
 		}
@@ -91,7 +110,11 @@ func (s *Threads) poll(ctx context.Context) error {
 			if !active || current.RunID != m.RunID || !current.UpdatedAt.Equal(m.UpdatedAt) {
 				return nil
 			}
-			return s.save(ctx, &t)
+			if err := s.save(ctx, &t); err != nil {
+				return err
+			}
+			s.observed.Store(m.RunID, ids)
+			return nil
 		})
 		if err != nil && !errors.Is(err, harnesskit.ErrBusy) {
 			return err
@@ -225,6 +248,7 @@ func (s *Threads) finish(ctx context.Context, t *Thread) error {
 	if err := s.save(ctx, t); err != nil {
 		return err
 	}
+	s.observed.Delete(run)
 	if f := s.r.opts.FinishedThread; f != nil {
 		f(t.ID, run)
 	}

@@ -12,9 +12,11 @@ import (
 
 	"github.com/alekzonder/tariboy/next/core/internal/thread"
 	"github.com/alekzonder/tariboy/next/core/shim"
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 )
 
-func TestPollIgnoresReplacedRun(t *testing.T) {
+func pollingThread(t *testing.T) (*Runtime, *Thread, func(string)) {
+	t.Helper()
 	ctx := t.Context()
 	r := loopRuntime(t)
 	s := r.Threads
@@ -43,8 +45,15 @@ func TestPollIgnoresReplacedRun(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	return r, &th, register
+}
+
+func TestPollIgnoresReplacedRun(t *testing.T) {
+	ctx := t.Context()
+	r, th, register := pollingThread(t)
+	s := r.Threads
 	register("old")
-	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: s.target(th).Socket, Net: "unix"})
+	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: s.target(*th).Socket, Net: "unix"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,4 +83,63 @@ func TestPollIgnoresReplacedRun(t *testing.T) {
 	if err != nil || current.RunID != "new" || current.Status != "ready" {
 		t.Fatal(current, err)
 	}
+}
+
+func TestPendingPermissionChanges(t *testing.T) {
+	r, th, register := pollingThread(t)
+	register("live")
+	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: r.Threads.target(*th).Socket, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	if err := l.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	updates, stop := r.Events.Subscribe()
+	defer stop()
+	poll := func(want bool, request string, permissions ...string) {
+		t.Helper()
+		reply := shim.SessionReply{Owner: th.ID, Run: th.RunID, State: "permission"}
+		reply.RequestID = request
+		for _, id := range permissions {
+			reply.Permissions = append(reply.Permissions, harnesskit.Event{PermissionID: id, Detail: "private details"})
+		}
+		done := make(chan error, 1)
+		go func() { done <- r.Threads.poll(t.Context()) }()
+		c, err := l.Accept()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		var q shim.SessionRequest
+		if err := json.NewDecoder(c).Decode(&q); err != nil || q.Method != "status" {
+			t.Fatal(q, err)
+		}
+		if err := json.NewEncoder(c).Encode(reply); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case event := <-updates:
+			expected := `{"id":"` + th.ID + `","status":"permission"}`
+			if !want || event.Name != "thread.changed" || string(event.Data) != expected {
+				t.Fatalf("unexpected thread change: %s %s", event.Name, event.Data)
+			}
+		default:
+			if want {
+				t.Fatal("missed thread change while status was permission")
+			}
+		}
+	}
+	poll(true, "first", "a", "b")
+	poll(false, "first", "b", "a")
+	poll(true, "first", "b")
+	poll(true, "first", "c")
+	// Cancellation and the next turn can both happen between polls.
+	poll(true, "second", "d")
+	poll(true, "third", "d")
+	poll(false, "third", "d")
 }
