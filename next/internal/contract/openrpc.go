@@ -13,7 +13,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
-const CoreVersion = "1.3.0"
+const CoreVersion = "1.4.0"
 const Version = "1.0.0"
 const Ref = "#/components/schemas/"
 
@@ -49,9 +49,10 @@ type RPCError struct {
 	Message string `json:"message"`
 }
 type Watch struct {
-	Subscribe string `json:"subscribe"`
-	Notify    string `json:"notify"`
-	Cancel    string `json:"cancel"`
+	Events    []string `json:"events,omitempty"`
+	Subscribe string   `json:"subscribe"`
+	Notify    string   `json:"notify"`
+	Cancel    string   `json:"cancel"`
 }
 type Descriptor struct {
 	Name     string `json:"name"`
@@ -122,6 +123,9 @@ func (d *Document) method(owner string, decl rpckit.Method, cmd *commandkit.Comm
 	if err = m.parameters(in, cmd); err != nil {
 		return m, err
 	}
+	if decl.Watch != nil {
+		m.Watch = &Watch{Subscribe: "daemon.watch", Notify: "daemon.changed", Cancel: "daemon.unwatch", Events: decl.Watch.Events}
+	}
 	switch decl.Name {
 	case "daemon.changed", "core.thread.events":
 		m.Transports = []string{"ws"}
@@ -148,7 +152,7 @@ func (m *Method) parameters(in map[string]any, cmd *commandkit.Command) error {
 	if cmd != nil {
 		m.Summary = cmd.Summary
 		if cmd.Watchable {
-			m.Watch = &Watch{"daemon.watch", "daemon.changed", "daemon.unwatch"}
+			m.Watch = &Watch{Subscribe: "daemon.watch", Notify: "daemon.changed", Cancel: "daemon.unwatch"}
 		}
 		required = nil
 		allowed := make(map[string]any)

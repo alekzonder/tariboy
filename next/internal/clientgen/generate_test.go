@@ -75,3 +75,18 @@ func TestWatchConflict(t *testing.T) {
 		t.Fatal("generated duplicate watch method")
 	}
 }
+
+func TestProviderWatchGeneration(t *testing.T) {
+	raw := strings.Replace(sample, `"x-tariboy-transports"`, `"x-tariboy-watch":{"events":["sample.updated"],"subscribe":"daemon.watch","notify":"daemon.changed","cancel":"daemon.unwatch"},"x-tariboy-transports"`, 1)
+	for lang, helper := range map[string]string{"go": "WatchGet", "ts": "watch: async"} {
+		files, err := Generate([]byte(raw), lang)
+		if err != nil || !bytes.Contains(files["sample"], []byte(helper)) {
+			t.Fatal(lang, err)
+		}
+		for _, bad := range []string{strings.Replace(raw, "sample.updated", "other.updated", 1), strings.Replace(raw, "daemon.changed", "sample.changed", 1), strings.Replace(raw, `"sample.updated"`, "", 1), strings.Replace(raw, `,"ws"`, "", 1)} {
+			if _, err := Generate([]byte(bad), lang); err == nil {
+				t.Fatal("accepted invalid watch", bad)
+			}
+		}
+	}
+}

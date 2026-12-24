@@ -6,10 +6,10 @@ import type { AddressInfo } from 'node:net'
 import type { TestContext } from 'node:test'
 import { WebSocketServer } from 'ws'
 
-const methods = ['core.read', 'core.write', 'core.hold', 'core.bad', 'core.large', 'core.fail', 'echo.messages.ping',
+const methods = ['core.read', 'tasks.items.list', 'core.write', 'core.hold', 'core.bad', 'core.large', 'core.fail', 'echo.messages.ping',
   'daemon.watch', 'daemon.unwatch', 'core.thread.watch'].map(name => ({
     name, 'x-tariboy-transports': /watch$/.test(name) ? ['ws'] : ['http', 'ws'],
-    'x-tariboy-watch': name === 'core.read' ? { subscribe: 'daemon.watch', notify: 'daemon.changed', cancel: 'daemon.unwatch' } : undefined,
+    'x-tariboy-watch': name === 'core.read' || name === 'tasks.items.list' ? { subscribe: 'daemon.watch', notify: 'daemon.changed', cancel: 'daemon.unwatch' } : undefined,
   }))
 
 export async function target(t: TestContext, name: string) {
@@ -47,7 +47,7 @@ export async function target(t: TestContext, name: string) {
     switch (path) {
       case '/prefix/openrpc.json':
         state.catalogs++
-        return reply({ methods, 'x-tariboy-apis': { core: '1.0.0', echo: state.version } })
+        return reply({ methods, 'x-tariboy-apis': { core: '1.0.0', tasks: '1.1.0', echo: state.version } })
       case '/prefix/redirect':
         return res.writeHead(307, { location: '/prefix/rpc' }).end()
       case '/prefix/auth': return reply({ ok: true })
@@ -95,7 +95,12 @@ export async function target(t: TestContext, name: string) {
         case 'core.write': return ws.terminate()
         case 'core.hold':
         case 'rpc.cancel': return
-        case 'daemon.watch': changed(name); break
+        case 'daemon.watch':
+          if (params.method === 'tasks.items.list') {
+            send({ method: 'daemon.changed', params: { id: params.id, result: [{ key: 'DEV-1', version: 1 }] } })
+            send({ method: 'daemon.changed', params: { id: params.id, result: null, error: { code: -32003, message: 'provider stopped' } } })
+          } else changed(name)
+          break
         case 'daemon.unwatch': changed('stale'); break
         case 'core.thread.watch':
           send({ method: 'core.thread.events', params: {

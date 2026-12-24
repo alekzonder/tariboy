@@ -12,12 +12,16 @@ import (
 	"github.com/alekzonder/tariboy/next/core"
 	"github.com/alekzonder/tariboy/next/internal/api"
 	"github.com/alekzonder/tariboy/next/internal/config"
+	"github.com/alekzonder/tariboy/next/libs/moduleproto"
 	"github.com/alekzonder/tariboy/next/libs/operationkit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
 type Server struct {
-	services *core.Services
+	services interface {
+		Contracts() map[string]moduleproto.Contract
+		WatchContext(context.Context, string) (context.Context, []string, <-chan struct{})
+	}
 	commands []api.OperatorCommand
 	threads  interface {
 		Watch(context.Context, string, string, uint64) (core.ThreadBatch, error)
@@ -44,7 +48,10 @@ func New(r *core.Runtime, reg *rpckit.Registry, watches map[string][]string, acc
 	s := &Server{reg: reg, operations: operations, watches: watches, access: access, slots: make(chan struct{}, 64)}
 	if !access.Recovery {
 		s.threads, s.events, s.terminal = r.Threads, r.Events, r.Iterations
-		s.services, s.commands = r.Services, commands
+		if r.Services != nil {
+			s.services = r.Services
+		}
+		s.commands = commands
 		if err := s.registerTransportMethods(); err != nil {
 			return nil, err
 		}

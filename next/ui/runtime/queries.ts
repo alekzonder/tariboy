@@ -56,30 +56,29 @@ export function createQueries() {
     },
   });
   const cache = client.getQueryCache();
-  // A snapshot can arrive before the subscription resolves to its disposer.
-  const watches = new Map<string, Promise<() => Promise<void>>>();
   cache.subscribe(({ type, query }) => {
-    const hash = query.queryHash;
+    if (type !== "observerAdded" || query.getObserversCount() !== 1) return;
     const watch = query.meta?.watch as Watch | undefined;
     if (!watch) return;
-    if (type === "observerAdded" && !watches.has(hash)) {
-      const ready: Promise<() => Promise<void>> = Promise.resolve().then(() =>
-        watches.get(hash) === ready
-          ? watch.start((value) => {
-              if (watches.get(hash) === ready) query.setData(value);
-            })
-          : async () => {},
-      );
-      watches.set(hash, ready);
-    }
-    if (
-      type === "removed" ||
-      (type === "observerRemoved" && !query.getObserversCount())
-    ) {
-      const ready = watches.get(hash);
-      watches.delete(hash);
-      void ready?.then((stop) => stop()).catch(() => {});
-    }
+    let active = true;
+    const ready = Promise.resolve().then(() =>
+      active
+        ? watch.start((value) => {
+            if (active) query.setData(value);
+          })
+        : async () => {},
+    );
+    const detach = cache.subscribe((event) => {
+      if (event.query !== query) return;
+      if (
+        event.type === "removed" ||
+        (event.type === "observerRemoved" && !query.getObserversCount())
+      ) {
+        active = false;
+        detach();
+        void ready.then((stop) => stop()).catch(() => {});
+      }
+    });
   });
   function clear(serverId: string) {
     client.removeQueries({ queryKey: [serverId] });

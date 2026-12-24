@@ -88,3 +88,13 @@ func TestModuleContractSchemaShapes(t *testing.T) {
 		}
 	}
 }
+
+func TestProviderWatchContract(t *testing.T) {
+	m := Manifest{Name: "sample", Events: []string{"updated"}, Services: []Service{{Name: "items", Methods: []string{"list"}}}}
+	for _, events := range []string{`[]`, `[""]`, `["sample.unknown"]`, `["other.updated"]`, `["sample.updated","sample.updated"]`, `["sample.updated"]`} {
+		raw := `{"version":"1.0.0","methods":[{"name":"sample.items.list","params":{"type":"object"},"result":{},"watch":{"events":` + events + `}}]}`
+		if _, err := DecodeContract(m, []byte(raw)); (err == nil) != (events == `["sample.updated"]`) {
+			t.Errorf("%s: %v", events, err)
+		}
+	}
+}

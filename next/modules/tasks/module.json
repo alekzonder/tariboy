@@ -445,6 +445,12 @@
             "required": true
           },
           {
+            "key": "queue",
+            "name": "queue",
+            "type": "string",
+            "help": "Destination queue for an operator transfer (keeps task keys)"
+          },
+          {
             "key": "version",
             "name": "expected-version",
             "type": "int64",

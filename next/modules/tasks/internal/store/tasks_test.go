@@ -286,3 +286,29 @@ func TestRPCSizeBoundaries(t *testing.T) {
 		t.Fatal("failed edit changed version")
 	}
 }
+
+func TestMoveQueue(t *testing.T) {
+	s := setup(t)
+	run(t, s, customer, "queue-create", Input{Queue: "OPS"})
+	task := create(t, s, "", "alice")
+	child := create(t, s, task.Key, "")
+	run(t, s, customer, "owners", Input{Queue: "DEV", Agent: "bob", Operation: "add"})
+	show(t, s, bob, child.Key)
+	move := Input{Key: task.Key, Queue: "OPS", Version: task.Version}
+	denied(t, s, alice, "move", move, ErrForbidden)
+	run(t, s, customer, "move", move)
+	denied(t, s, bob, "show", Input{Key: child.Key}, ErrNotFound)
+	if got := show(t, s, customer, task.Key); got.Queue != "OPS" || got.Version != 2 {
+		t.Fatal(got)
+	}
+	for queue, want := range map[string]int{"DEV": 0, "OPS": 2, "": 2} {
+		list := run(t, s, customer, "list", Input{Queue: queue}).([]Task)
+		if len(list) != want || want > 0 && (list[0].Queue != "OPS" || list[1].Key != child.Key || list[1].Queue != "OPS" || list[1].Version != 2) {
+			t.Fatalf("queue %q: %+v", queue, list)
+		}
+	}
+	deliveries, err := s.Pending(t.Context())
+	if err != nil || len(deliveries) != 4 {
+		t.Fatal(deliveries, err)
+	}
+}

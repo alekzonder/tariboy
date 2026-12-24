@@ -267,6 +267,14 @@ func (a *API) discover(ctx context.Context, r *core.Runtime) (Catalog, error) {
 	if err != nil {
 		return Catalog{}, a.publicError(ctx, "core.module.list", err)
 	}
+	watches := map[string]*rpckit.Watch{}
+	if r.Services != nil {
+		for _, contract := range r.Services.Contracts() {
+			for _, method := range contract.Methods {
+				watches[method.Name] = method.Watch
+			}
+		}
+	}
 	for _, info := range modules {
 		if !info.Running {
 			continue
@@ -275,7 +283,8 @@ func (a *API) discover(ctx context.Context, r *core.Runtime) (Catalog, error) {
 		for _, s := range m.Services {
 			for _, op := range s.Methods {
 				// The manifest declares names but does not constrain the JSON payloads.
-				c.Methods = append(c.Methods, rpckit.Method{Name: m.Name + "." + s.Name + "." + op, Params: json.RawMessage("{}"), Result: json.RawMessage("{}")})
+				name := m.Name + "." + s.Name + "." + op
+				c.Methods = append(c.Methods, rpckit.Method{Name: name, Watch: watches[name], Params: json.RawMessage("{}"), Result: json.RawMessage("{}")})
 			}
 		}
 		for _, b := range m.Commands {

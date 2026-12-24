@@ -154,3 +154,39 @@ func (q *transaction) reconcile(key string) error {
 		Subject: key + " subtasks completed", Text: "No unfinished subtasks remain. Check assignment and review " + key + " before updating its status.",
 	})
 }
+
+// Keep keys stable for comments, links and live watches. The root is
+// updated by edit in the same transaction as the rest of the subtree.
+func (q *transaction) transfer(task Task, in Input) error {
+	if !q.actor.Operator {
+		return ErrForbidden
+	}
+	exists, err := q.From("queues").Prepared(true).Where(goqu.Ex{"prefix": in.Queue}).Select(goqu.V(true)).ScanValContext(q.ctx, new(bool))
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return ErrQueueNotFound
+	}
+	task.Queue = in.Queue
+	if err := q.checkParent(task, in.Parent); err != nil {
+		return err
+	}
+	descendants := q.From("tasks").Select("key").Where(goqu.Ex{"parent": task.Key}).UnionAll(
+		q.From("tasks").Select("tasks.key").Join(goqu.T("branch"), goqu.On(goqu.I("tasks.parent").Eq(goqu.I("branch.key")))))
+	var rows []Task
+	if err := q.From("tasks").WithRecursive("branch(key)", descendants).Prepared(true).Select("key", "version").
+		Where(goqu.C("key").In(q.From("branch").Select("key"))).ScanStructsContext(q.ctx, &rows); err != nil {
+		return err
+	}
+	for _, row := range rows {
+		row.Version++
+		if _, err := q.Update("tasks").Prepared(true).Set(goqu.Record{"queue": in.Queue, "version": row.Version, "updated": timestamp()}).Where(goqu.Ex{"key": row.Key}).Executor().ExecContext(q.ctx); err != nil {
+			return err
+		}
+		if err := q.event(row, "updated", 0); err != nil {
+			return err
+		}
+	}
+	return nil
+}

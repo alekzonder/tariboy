@@ -18,10 +18,14 @@ import (
 	"github.com/doug-martin/goqu/v9/exp"
 )
 
+// PeerAPIVersion identifies the Core API on the private module channel.
+const PeerAPIVersion = "1.1.0"
+
 type Info struct {
-	Manifest moduleproto.Manifest `json:"manifest"`
-	Enabled  bool                 `json:"enabled"`
-	Running  bool                 `json:"running"`
+	Manifest   moduleproto.Manifest `json:"manifest"`
+	Enabled    bool                 `json:"enabled"`
+	Running    bool                 `json:"running"`
+	APIVersion string               `json:"api_version,omitempty"`
 }
 
 type Session struct {
@@ -154,7 +158,10 @@ func (h *Host) List(ctx context.Context) ([]Info, error) {
 		if err := json.Unmarshal(raw, &info.Manifest); err != nil {
 			return nil, err
 		}
-		info.Running = h.Ready(info.Manifest.Name) != nil
+		if p := h.Ready(info.Manifest.Name); p != nil {
+			info.Running = true
+			info.APIVersion = p.Contract.Version
+		}
 		list = append(list, info)
 	}
 	return list, rows.Err()
@@ -272,6 +279,11 @@ func (h *Host) start(ctx context.Context, name string, restart bool) error {
 	}
 	if info.Manifest.Binary == "" {
 		if _, err := h.verifyPackage(ctx, info.Manifest); err != nil {
+			return err
+		}
+	}
+	if info.Manifest.APIs != nil && len(info.Manifest.APIs.Required) > 0 {
+		if err := h.checkCycle(ctx, name); err != nil {
 			return err
 		}
 	}

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +29,7 @@ type watchRequest struct {
 type change struct {
 	ID     string          `json:"id"`
 	Result json.RawMessage `json:"result"`
+	Error  *rpckit.Error   `json:"error,omitempty"`
 }
 
 func unwatch(ctx context.Context, in struct {
@@ -48,36 +51,59 @@ func unwatch(ctx context.Context, in struct {
 
 func (s *Server) watch(ctx context.Context, in watchRequest) (bool, error) {
 	peer := rpckit.PeerFromContext(ctx)
-	if peer == nil || len(s.watches[in.Method]) == 0 || in.ID == "" || len(in.ID) > 128 {
+	if peer == nil || in.ID == "" || len(in.ID) > 128 {
 		return false, &rpckit.Error{Code: -32602, Message: "watch requires a WebSocket, id and watchable method"}
 	}
 	live, release, err := reserve(ctx, in.ID)
 	if err != nil {
 		return false, err
 	}
+	live = rpckit.WithAPIVersion(live, rpckit.APIVersion(ctx))
+	events := s.watches[in.Method]
+	var done <-chan struct{}
+	if len(events) == 0 && s.services != nil {
+		live, events, done = s.services.WatchContext(live, in.Method)
+	}
+	if len(events) == 0 {
+		release()
+		return false, &rpckit.Error{Code: -32602, Message: "method is not watchable"}
+	}
 	sub := s.subscribe(in.Method)
+	sub.names, sub.done = events, done
 	if in.Params == nil {
 		in.Params = json.RawMessage("{}")
 	}
 	var first json.RawMessage
-	initial, end := context.WithCancel(ctx)
-	unlink := context.AfterFunc(live, end)
+	initial, end := context.WithCancel(live)
+	unlink := context.AfterFunc(ctx, end)
 	err = s.reg.Call(initial, in.Method, in.Params, &first)
 	unlink()
 	end()
 	if err == nil {
-		err = peer.Notify(live, "daemon.changed", change{in.ID, first})
+		err = peer.Notify(live, "daemon.changed", change{ID: in.ID, Result: first})
 	}
 	if err != nil {
 		sub.stop()
 		release()
 		return false, err
 	}
-	go s.refresh(live, peer, in, sub, first)
+	go func() {
+		defer release()
+		err := s.refresh(live, peer, in, sub, first)
+		if err != nil && live.Err() == nil {
+			failure, ok := errors.AsType[*rpckit.Error](err)
+			if !ok {
+				failure = &rpckit.Error{Code: -32000, Message: "watch failed"}
+			}
+			_ = peer.Notify(live, "daemon.changed", change{ID: in.ID, Error: failure})
+		}
+	}()
 	return true, nil
 }
 
 type subscription struct {
+	names      []string
+	done       <-chan struct{}
 	events     <-chan core.Event
 	operations <-chan struct{}
 	stop       func()
@@ -92,45 +118,48 @@ func (s *Server) subscribe(method string) (sub subscription) {
 	return sub
 }
 
-func (s *Server) refresh(ctx context.Context, peer *rpckit.Peer, in watchRequest, sub subscription, previous json.RawMessage) {
+func (s *Server) refresh(ctx context.Context, peer *rpckit.Peer, in watchRequest, sub subscription, previous json.RawMessage) error {
 	defer func() { sub.stop() }()
 	for ctx.Err() == nil {
 		select {
 		case <-ctx.Done():
-			return
+			return nil
+		case <-sub.done:
+			return &rpckit.Error{Code: -32003, Message: "provider stopped"}
 		case <-sub.operations:
 		case e, ok := <-sub.events:
-			if ok && !matches(e, s.watches[in.Method]) {
+			if ok && !sub.matches(e) {
 				continue
 			}
 		}
 		// Coalesce a burst. A closed queue means events were lost.
 		select {
 		case <-ctx.Done():
-			return
+			return nil
 		case <-time.After(25 * time.Millisecond):
 		}
 		if drainClosed(sub.events) {
 			sub.stop()
-			sub = s.subscribe(in.Method)
+			sub.events, sub.stop = s.events.Subscribe()
 		}
 		var next json.RawMessage
 		err := s.reg.Call(ctx, in.Method, in.Params, &next)
 		if err == nil && !bytes.Equal(previous, next) {
-			err = peer.Notify(ctx, "daemon.changed", change{in.ID, next})
+			err = peer.Notify(ctx, "daemon.changed", change{ID: in.ID, Result: next})
 		}
 		if err != nil {
-			if ctx.Err() == nil {
-				peer.Close()
-			}
-			return
+			return err
 		}
 		previous = next
 	}
+	return nil
 }
 
-func matches(e core.Event, prefixes []string) bool {
-	for _, p := range prefixes {
+func (sub subscription) matches(e core.Event) bool {
+	if sub.done != nil {
+		return slices.Contains(sub.names, e.Name)
+	}
+	for _, p := range sub.names {
 		if strings.HasPrefix(e.Name, p) {
 			return true
 		}

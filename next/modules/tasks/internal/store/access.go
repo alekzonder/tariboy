@@ -147,6 +147,19 @@ func (s *Store) Remove(ctx context.Context, a Actor) error {
 	}
 	defer tx.Rollback()
 	q := transaction{tx, ctx, Actor{Operator: true}}
+	var removed []string
+	if err := tx.From("access").Prepared(true).Select("key").Where(goqu.Ex{"instance": a.Instance}).ScanValsContext(ctx, &removed); err != nil {
+		return err
+	}
+	for _, key := range removed {
+		task, err := q.get(key)
+		if err != nil {
+			return err
+		}
+		if err = q.event(task, "updated", 0); err != nil {
+			return err
+		}
+	}
 	for _, table := range []string{"owners", "access", "goal_state", "deliveries"} {
 		if _, err := tx.Delete(table).Prepared(true).Where(goqu.Ex{"instance": a.Instance}).Executor().ExecContext(ctx); err != nil {
 			return err

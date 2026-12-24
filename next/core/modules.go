@@ -68,12 +68,24 @@ func (r *Runtime) moduleConnected(p *module.Session) {
 		return
 	}
 	sub := service.Subscription{Bus: r.bus, Consumer: "module:" + p.Manifest.Name, Names: names, Client: p.Peer,
-		Current: func() bool { return r.Services.host.Ready(p.Manifest.Name) == p }}
+		Current: func() bool { return r.Services.host.Ready(p.Manifest.Name) == p },
+		Available: func(event string) bool {
+			owner, _, _ := strings.Cut(event, ".")
+			need := p.Manifest.Dependency(owner)
+			if need == "" {
+				return true
+			}
+			if owner == "core" {
+				return rpckit.CompatibleAPI(PeerAPIVersion, need)
+			}
+			provider := r.Services.host.Ready(owner)
+			return provider != nil && rpckit.CompatibleAPI(provider.Contract.Version, need)
+		}}
 	sub.Start(p.Context)
 }
 
 // PeerAPIVersion identifies the Core API on the private module channel.
-const PeerAPIVersion = "1.1.0"
+const PeerAPIVersion = module.PeerAPIVersion
 
 // PeerMethods returns only private Core declarations for offline SDK generation.
 func PeerMethods() ([]rpckit.Method, error) {
@@ -97,10 +109,12 @@ func (r *Runtime) moduleRegistry(p *module.Session) *rpckit.Registry {
 			return r.Services.host.Ready(p.Manifest.Name) == p && slices.Contains(p.Manifest.Permissions.Methods, method)
 		}
 		return service.Checked(ctx, p.Context, allowed, func(ctx context.Context) (any, error) {
-			if !strings.HasPrefix(method, "core.") {
-				return r.Services.call(ctx, moduleproto.Caller{Kind: "module", Name: p.Manifest.Name}, method, params)
+			owner, _, _ := strings.Cut(method, ".")
+			need := p.Manifest.Dependency(owner)
+			if owner != "core" {
+				return r.Services.call(ctx, moduleproto.Caller{Kind: "module", Name: p.Manifest.Name}, method, params, need)
 			}
-			if version := rpckit.APIVersion(ctx); version != "" && !rpckit.CompatibleAPI(PeerAPIVersion, version) {
+			if version := rpckit.APIVersion(ctx); version != "" && !rpckit.CompatibleAPI(PeerAPIVersion, version) || need != "" && !rpckit.CompatibleAPI(PeerAPIVersion, need) {
 				return nil, &rpckit.Error{Code: rpckit.IncompatibleAPI, Message: "incompatible private Core API"}
 			}
 			var out json.RawMessage

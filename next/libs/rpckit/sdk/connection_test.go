@@ -46,9 +46,9 @@ func await[T any](t *testing.T, ch <-chan T) T {
 
 func catalog(w http.ResponseWriter, version string) {
 	fmt.Fprintf(w, `{"x-tariboy-apis":{"core":%q,"sample":"3.1.0"},"methods":[
-  {"name":"core.list","x-tariboy-transports":["http","ws"]},
+  {"name":"core.list","x-tariboy-transports":["http","ws"],"x-tariboy-watch":{"subscribe":"daemon.watch"}},
   {"name":"core.write","x-tariboy-transports":["http","ws"]},
-  {"name":"sample.items.list","x-tariboy-transports":["http"]},
+  {"name":"sample.items.list","x-tariboy-transports":["http","ws"],"x-tariboy-watch":{"subscribe":"daemon.watch"}},
   {"name":"daemon.watch","x-tariboy-transports":["ws"]},
   {"name":"daemon.unwatch","x-tariboy-transports":["ws"]},
   {"name":"core.thread.watch","x-tariboy-transports":["ws"]},
@@ -337,7 +337,7 @@ func TestCancelAndWatchLimit(t *testing.T) {
 	}
 	await(t, stopped)
 	for i := range 17 {
-		_, err := Watch(ctx, c, "core.list", nil, func(string) {}, func(error) {})
+		_, err := Watch(ctx, c, "core.list", map[string]int{"page": i}, func(string) {}, func(error) {})
 		if i < 16 {
 			check(t, err)
 		} else if !errors.Is(err, rpckit.ErrBusy) {
@@ -413,5 +413,47 @@ func TestDocumentAndTicket(t *testing.T) {
 	check(t, c.HTTP(t.Context(), "/ws-ticket", map[string]string{"target": "rpc"}, nil))
 	if _, err := New("http://local", Options{Client: &http.Client{Transport: http.DefaultTransport}, Bearer: "test"}); err == nil {
 		t.Error("non-loopback plaintext accepted")
+	}
+}
+
+func TestSharedProviderWatch(t *testing.T) {
+	var calls atomic.Int32
+	var r rpckit.Registry
+	r.SetFallback(func(ctx context.Context, method string, params json.RawMessage) (any, error) {
+		calls.Add(1)
+		if method == "daemon.unwatch" {
+			return true, nil
+		}
+		var in struct{ ID string }
+		if err := json.Unmarshal(params, &in); err != nil {
+			return false, err
+		}
+		return true, rpckit.PeerFromContext(ctx).Notify(ctx, "daemon.changed", map[string]string{"id": in.ID, "result": "value"})
+	})
+	mux := http.NewServeMux()
+	mux.HandleFunc("/openrpc.json", func(w http.ResponseWriter, _ *http.Request) { catalog(w, "1.0.0") })
+	mux.Handle("/rpc", &r)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	c := client(t, srv.URL, Options{Anonymous: true})
+	ctx := rpckit.WithAPIVersion(t.Context(), "3.1.0")
+	got := make(chan string, 2)
+	subscribe := func() func() error {
+		stop, err := Watch(ctx, c, "sample.items.list", nil, func(v string) { got <- v }, func(err error) { t.Error(err) })
+		check(t, err)
+		if await(t, got) != "value" {
+			t.Fatal("missing snapshot")
+		}
+		return stop
+	}
+	a, b := subscribe(), subscribe()
+	check(t, a())
+	check(t, a())
+	if calls.Load() != 1 {
+		t.Fatal(calls.Load())
+	}
+	check(t, b())
+	if calls.Load() != 2 {
+		t.Fatal(calls.Load())
 	}
 }

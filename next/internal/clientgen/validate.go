@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
+
+	"github.com/alekzonder/tariboy/next/internal/contract"
 )
 
 // Reject ambiguous documents before decoding them into Go maps.
@@ -89,4 +92,26 @@ func checkNames(ops []operation) error {
 		}
 	}
 	return nil
+}
+
+func validWatch(owner string, m contract.Method) bool {
+	w := m.Watch
+	if w == nil {
+		return true
+	}
+	if w.Subscribe != "daemon.watch" || w.Notify != "daemon.changed" || w.Cancel != "daemon.unwatch" || m.Direction != "" || !slices.Contains(m.Transports, "ws") {
+		return false
+	}
+	if owner == "core" {
+		return len(w.Events) == 0
+	}
+	seen := map[string]bool{}
+	for _, event := range w.Events {
+		local, ok := strings.CutPrefix(event, owner+".")
+		if !ok || !ownerName.MatchString(local) || seen[event] {
+			return false
+		}
+		seen[event] = true
+	}
+	return len(seen) > 0
 }

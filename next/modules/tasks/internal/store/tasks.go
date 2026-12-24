@@ -341,11 +341,18 @@ func (q *transaction) edit(task Task, action string, in Input, agent Actor) (Tas
 	case "assign":
 		values["assignee"], values["instance"] = agent.Name, agent.Instance
 	case "move":
-		if err := q.checkParent(task, in.Parent); err != nil {
-			return Task{}, err
-		}
-		if task.Parent == in.Parent {
-			return task, nil
+		if in.Queue != "" && in.Queue != task.Queue {
+			if err := q.transfer(task, in); err != nil {
+				return Task{}, err
+			}
+			values["queue"] = in.Queue
+		} else {
+			if err := q.checkParent(task, in.Parent); err != nil {
+				return Task{}, err
+			}
+			if task.Parent == in.Parent {
+				return task, nil
+			}
 		}
 		values["parent"] = nil
 		if in.Parent != "" {

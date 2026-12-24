@@ -36,11 +36,12 @@ func Checked(ctx, lifetime context.Context, allowed func(context.Context) bool, 
 }
 
 type Subscription struct {
-	Bus      *events.Bus
-	Consumer string
-	Names    []string
-	Current  func() bool
-	Client   moduleproto.Client
+	Bus       *events.Bus
+	Consumer  string
+	Names     []string
+	Current   func() bool
+	Available func(string) bool
+	Client    moduleproto.Client
 }
 
 // Start registers the cursor before returning so the first event cannot be lost.
@@ -81,7 +82,7 @@ func (s Subscription) drain(ctx context.Context, batch []events.Event) error {
 		if !s.Current() {
 			return Denied()
 		}
-		if e.Reset || slices.Contains(s.Names, e.Name) {
+		if e.Reset || slices.Contains(s.Names, e.Name) && (s.Available == nil || s.Available(e.Name)) {
 			event := moduleproto.Event{ID: strconv.FormatInt(e.ID, 10), Name: e.Name, Data: e.Data, Reset: e.Reset}
 			if err := moduleproto.Deliver(ctx, s.Client, event); err != nil {
 				return err

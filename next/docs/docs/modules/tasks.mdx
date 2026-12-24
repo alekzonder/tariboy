@@ -97,6 +97,19 @@ to ancestors. Only the strongest current grant applies. A hidden task looks
 absent even by key. Moving a branch changes its inherited access.
 Use an empty parent to move to the root, or an empty assignee to unassign.
 
+With Tasks API 1.1 the customer can transfer a whole branch to another
+existing queue using `ttasks move DEV-2 '' --queue OPS`. To place it under a
+parent, supply a parent key from the destination queue. Every task keeps its
+key, discussion, assignments and explicit access. Versions increase and
+queue ownership and inherited access follow the new location. Omitting
+`--queue` keeps the branch in its current queue.
+
+Operator clients can subscribe to `tasks.items.show` and `tasks.items.list`.
+For example, use `tasks.items.list.watch({ queue: 'DEV' }, onData, onError)`
+in TypeScript or `Items.WatchList` in Go. Transfers update the card, both
+queue selections and unfiltered lists. Changes to access and mentions
+also trigger a reread.
+
 Anyone who can comment can invite an agent with `@alice` or `@agent:alice`.
 It grants access to the full history and sends one notice per recipient per
 comment. `@customer` addresses the local operator. Use `@agent:customer`

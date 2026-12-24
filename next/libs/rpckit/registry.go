@@ -23,7 +23,12 @@ type Registry struct {
 	fallback       func(context.Context, string, json.RawMessage) (any, error)
 }
 
+type Watch struct {
+	Events []string `json:"events"`
+}
+
 type Method struct {
+	Watch  *Watch          `json:"watch,omitempty"`
 	Name   string          `json:"name"`
 	Params json.RawMessage `json:"params"`
 	Result json.RawMessage `json:"result"`
@@ -83,7 +88,7 @@ func RegisterValidated[P, R any](r *Registry, name string, validate func(json.Ra
 	if _, ok := r.methods[name]; ok {
 		return fmt.Errorf("duplicate RPC method %q", name)
 	}
-	r.methods[name] = entry{Method{name, params, result}, invoke}
+	r.methods[name] = entry{Method{Name: name, Params: params, Result: result}, invoke}
 	return nil
 }
 
@@ -108,7 +113,7 @@ func (r *Registry) Methods() []Method {
 	defer r.mu.RUnlock()
 	out := make([]Method, 0, len(r.methods))
 	for _, e := range r.methods {
-		out = append(out, Method{e.Name, bytes.Clone(e.Params), bytes.Clone(e.Result)})
+		out = append(out, Method{Name: e.Name, Params: bytes.Clone(e.Params), Result: bytes.Clone(e.Result)})
 	}
 	slices.SortFunc(out, func(a, b Method) int { return strings.Compare(a.Name, b.Name) })
 	return out

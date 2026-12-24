@@ -8,7 +8,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/rpckit/sdk"
 )
 
-const Version = "1.3.0"
+const Version = "1.4.0"
 
 type SchemaCoreAgentAgent struct {
 	Capabilities    *[]string                    `json:"capabilities,omitempty"`
@@ -225,6 +225,10 @@ type SchemaCoreMailLetter struct {
 	Thread      int64   `json:"thread"`
 	To          string  `json:"to"`
 }
+type SchemaCoreModuleAPIDependencies struct {
+	Optional *map[string]string `json:"optional,omitempty"`
+	Required *map[string]string `json:"required,omitempty"`
+}
 type SchemaCoreModuleBinding struct {
 	Command   *SchemaCoreModuleCommand         `json:"command,omitempty"`
 	Method    string                           `json:"method"`
@@ -264,24 +268,26 @@ type SchemaCoreModuleField struct {
 	Type        string           `json:"type"`
 }
 type SchemaCoreModuleInfo struct {
-	Enabled  bool                     `json:"enabled"`
-	Manifest SchemaCoreModuleManifest `json:"manifest"`
-	Running  bool                     `json:"running"`
+	ApiVersion *string                  `json:"api_version,omitempty"`
+	Enabled    bool                     `json:"enabled"`
+	Manifest   SchemaCoreModuleManifest `json:"manifest"`
+	Running    bool                     `json:"running"`
 }
 type SchemaCoreModuleManifest struct {
-	Assets        *map[string]string          `json:"assets,omitempty"`
-	Binary        string                      `json:"binary"`
-	CallerContext *bool                       `json:"caller_context,omitempty"`
-	Commands      *[]SchemaCoreModuleBinding  `json:"commands,omitempty"`
-	Events        *[]string                   `json:"events,omitempty"`
-	Name          string                      `json:"name"`
-	Permissions   SchemaCoreModulePermissions `json:"permissions"`
-	PrivateAssets *[]string                   `json:"private_assets,omitempty"`
-	Programs      *[]SchemaCoreModuleProgram  `json:"programs,omitempty"`
-	Protocol      int                         `json:"protocol"`
-	Services      *[]SchemaCoreModuleService  `json:"services,omitempty"`
-	Tools         *[]SchemaCoreModuleBinding  `json:"tools,omitempty"`
-	Version       string                      `json:"version"`
+	Apis          *SchemaCoreModuleAPIDependencies `json:"apis,omitempty"`
+	Assets        *map[string]string               `json:"assets,omitempty"`
+	Binary        string                           `json:"binary"`
+	CallerContext *bool                            `json:"caller_context,omitempty"`
+	Commands      *[]SchemaCoreModuleBinding       `json:"commands,omitempty"`
+	Events        *[]string                        `json:"events,omitempty"`
+	Name          string                           `json:"name"`
+	Permissions   SchemaCoreModulePermissions      `json:"permissions"`
+	PrivateAssets *[]string                        `json:"private_assets,omitempty"`
+	Programs      *[]SchemaCoreModuleProgram       `json:"programs,omitempty"`
+	Protocol      int                              `json:"protocol"`
+	Services      *[]SchemaCoreModuleService       `json:"services,omitempty"`
+	Tools         *[]SchemaCoreModuleBinding       `json:"tools,omitempty"`
+	Version       string                           `json:"version"`
 }
 type SchemaCoreModuleOperationSchema struct {
 	Result map[string]string `json:"result"`
@@ -401,6 +407,11 @@ type SchemaCoreTranscriptUsage struct {
 	OutputTokens int64   `json:"output_tokens"`
 	Requests     int64   `json:"requests"`
 }
+type SchemaDaemonChangedError struct {
+	Code    int              `json:"code"`
+	Data    *json.RawMessage `json:"data,omitempty"`
+	Message string           `json:"message"`
+}
 type SchemaDaemonDiscoverCatalog struct {
 	Commands []SchemaDaemonDiscoverOperatorCommand `json:"commands"`
 	Methods  []SchemaDaemonDiscoverMethod          `json:"methods"`
@@ -438,9 +449,10 @@ type SchemaDaemonDiscoverField struct {
 	Type        string           `json:"type"`
 }
 type SchemaDaemonDiscoverMethod struct {
-	Name   string          `json:"name"`
-	Params json.RawMessage `json:"params"`
-	Result json.RawMessage `json:"result"`
+	Name   string                     `json:"name"`
+	Params json.RawMessage            `json:"params"`
+	Result json.RawMessage            `json:"result"`
+	Watch  *SchemaDaemonDiscoverWatch `json:"watch,omitempty"`
 }
 type SchemaDaemonDiscoverOperatorCommand struct {
 	Args       *[]string                    `json:"args,omitempty"`
@@ -453,6 +465,9 @@ type SchemaDaemonDiscoverOperatorCommand struct {
 type SchemaDaemonDiscoverOutput struct {
 	Columns   []SchemaDaemonDiscoverColumn `json:"columns"`
 	ListField *string                      `json:"list_field,omitempty"`
+}
+type SchemaDaemonDiscoverWatch struct {
+	Events []string `json:"events"`
 }
 type SchemaDaemonIdentityOperatorIdentity struct {
 	InstallationId string `json:"installation_id"`
@@ -818,8 +833,9 @@ type CoreTranscriptParams struct {
 }
 type CoreTranscriptResult SchemaCoreTranscriptPage
 type DaemonChangedParams struct {
-	Id     string          `json:"id"`
-	Result json.RawMessage `json:"result"`
+	Error  *SchemaDaemonChangedError `json:"error,omitempty"`
+	Id     string                    `json:"id"`
+	Result json.RawMessage           `json:"result"`
 }
 type DaemonDiscoverParams struct{}
 type DaemonDiscoverResult SchemaDaemonDiscoverCatalog

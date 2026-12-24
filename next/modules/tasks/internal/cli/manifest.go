@@ -88,7 +88,7 @@ func Manifest() moduleproto.Manifest {
 	bind("update", "Edit a task or explicitly set its status", key, field("title", "Task title"), description, status, priority, importance, version)
 	bind("done", "Complete a task", key, version)
 	bind("assign", "Assign an agent (empty login clears)", key, agent, version)
-	bind("move", "Move a subtree (empty parent moves to root)", key, arg("parent", "New parent key"), version)
+	bind("move", "Move a subtree (empty parent moves to root)", key, arg("parent", "New parent key"), field("queue", "Destination queue for an operator transfer (keeps task keys)"), version)
 	bind("access", "Change explicit comment access", key, op, agent, request)
 	bind("comment", "Append a comment and notify @mentions", key, arg("text", "Comment body"), request)
 	bind("comments", "Read the discussion", key, limit, offset)

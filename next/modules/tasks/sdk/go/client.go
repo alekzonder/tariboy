@@ -7,7 +7,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/rpckit/sdk"
 )
 
-const Version = "1.0.0"
+const Version = "1.1.0"
 
 type SchemaTasksItemsComment struct {
 	Author     string    `json:"author"`
@@ -102,9 +102,10 @@ type ItemsListParams struct {
 }
 type ItemsListResult []SchemaTasksItemsTask
 type ItemsMoveParams struct {
-	Key     string `json:"key"`
-	Parent  string `json:"parent"`
-	Version *int64 `json:"version,omitempty"`
+	Key     string  `json:"key"`
+	Parent  string  `json:"parent"`
+	Queue   *string `json:"queue,omitempty"`
+	Version *int64  `json:"version,omitempty"`
 }
 type ItemsMoveResult SchemaTasksItemsTask
 type ItemsOwnersParams struct {
@@ -193,6 +194,9 @@ func (v ItemsClient) List(ctx context.Context, p ItemsListParams) (ItemsListResu
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "tasks.items.list", p, &out)
 	return out, err
 }
+func (v ItemsClient) WatchList(ctx context.Context, p ItemsListParams, onData func(ItemsListResult), onError func(error)) (func() error, error) {
+	return sdk.Watch(rpckit.WithAPIVersion(ctx, Version), v.c, "tasks.items.list", p, onData, onError)
+}
 func (v ItemsClient) Move(ctx context.Context, p ItemsMoveParams) (ItemsMoveResult, error) {
 	var out ItemsMoveResult
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "tasks.items.move", p, &out)
@@ -227,6 +231,9 @@ func (v ItemsClient) Show(ctx context.Context, p ItemsShowParams) (ItemsShowResu
 	var out ItemsShowResult
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "tasks.items.show", p, &out)
 	return out, err
+}
+func (v ItemsClient) WatchShow(ctx context.Context, p ItemsShowParams, onData func(ItemsShowResult), onError func(error)) (func() error, error) {
+	return sdk.Watch(rpckit.WithAPIVersion(ctx, Version), v.c, "tasks.items.show", p, onData, onError)
 }
 func (v ItemsClient) Update(ctx context.Context, p ItemsUpdateParams) (ItemsUpdateResult, error) {
 	var out ItemsUpdateResult
