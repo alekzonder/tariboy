@@ -81,7 +81,7 @@ status, it stays in the list. For example, `[Ready 2 +1]` means two ready
 sessions plus the open conversation, which now has another status.
 Switching filters or searching can still hide it.
 
-Needs you includes thread approval requests, failures, timeouts, lost or
+Needs you includes approval requests from threads and the open agent, failures, timeouts, lost or
 unknown status, paused sessions, required resets and uncertain delivery.
 Receiving mail or asking a question in a message does not trigger this
 filter. An agent processing mail normally moves from Ready to Working
@@ -127,7 +127,7 @@ previous snapshot. For a completed session, use `tariboy iteration history ID`.
 
 The sidebar shows actual activity for each session. `Working` means an
 active turn or iteration. `Idle` means no work is in progress. `Approve`
-means a thread needs your decision under F2. When the workspace observes
+means a thread or the open agent needs your decision under F2. When the workspace observes
 a background run finish, `Done` stays visible until you open the session
 or a new run starts. Errors and timeouts have their own labels. `Unknown`
 means the state could not be verified. The agent header shows `Auto on`
@@ -175,14 +175,14 @@ Common credential fields and shell environment assignments are masked as
 `[redacted]`. Treat commands, arguments and history as private. Free text
 may contain sensitive values that masking cannot recognize. A command preview includes up to the first and last four lines within
 2 KiB. Suspected credential dumps are suppressed. Treat all output as
-private, including event and history RPCs. When a thread needs approval, press F2.
+private, including event and history RPCs. When a session needs approval, press F2.
 Multiple requests are numbered. Select one to inspect its request ID
 and directory. The status bar and review dialog show the permission
 summary or `Tool details unavailable`. For requests from older shims,
 the workspace can also display matching tool details. Scroll with PgUp
 and PgDn. Back leaves the request pending. Choosing an answer with Enter
 or a click sends it immediately. Only choices offered by the harness
-are available. If details are missing, check the thread before allowing.
+are available. If details are missing, check the session before allowing.
 Other actions returns to the session commands.
 
 For an idle agent, sending starts a single iteration. For a running session,
@@ -259,8 +259,23 @@ terminal. Keep output private, especially one-time tokens, history and logs.
 Use F7 on Permissions in the thread or agent form, or pass
 `--permission-mode` on create or update. Choose the harness and execution
 mode first. Run `tariboy harness inspect NAME --mode MODE` for available
-settings. Autonomous sessions cannot use `ask` and deny remaining approval
-requests. Threads offer those requests under F2.
+settings. To review requests in a Codex or Claude agent session, select
+`ask` explicitly. Open the agent in the TUI and use F2 when the live
+output shows **Approve**. Review the launch directory and the offered
+choices. Back keeps the request pending. The iteration timeout keeps running.
+
+```sh
+tariboy agent update alice --execution-mode session --permission-mode ask
+tariboy iteration start alice --prompt 'Check the tests'
+tariboy --json iteration output ITERATION_ID
+tariboy iteration respond ITERATION_ID PERMISSION_ID CHOICE
+```
+
+Use the `PermissionID` and one of the `Options` IDs in the current
+`permissions` array. Use `--watch` on output for updates. Events may
+include old requests. After a lost reply, check output again before
+deciding how to proceed. Use `iteration cancel ITERATION_ID` to stop the
+run. Other policies deny any remaining requests to the operator.
 
 | Policy | Effect |
 | --- | --- |

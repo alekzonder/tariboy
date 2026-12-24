@@ -90,6 +90,9 @@ func (m *workspace) activity(s sessionRow) string {
 	if s.target == m.sending && m.sending.id != "" {
 		return "Sending"
 	}
+	if s.kind == "agent" && len(m.pending(s).requests) > 0 {
+		return "Approve"
+	}
 	return s.status
 }
 

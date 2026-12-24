@@ -199,7 +199,7 @@ func sharedMethod(name string) bool {
 		"core.harness.inspect", "core.harness.list", "core.image.build",
 		"core.image.inspect", "core.image.list", "core.image.push", "core.image.pull", "core.iteration.cancel",
 		"core.iteration.get", "core.iteration.history", "core.iteration.list",
-		"core.iteration.logs", "core.iteration.output", "core.iteration.resize", "core.iteration.screen",
+		"core.iteration.logs", "core.iteration.output", "core.iteration.resize", "core.iteration.respond", "core.iteration.screen",
 		"core.iteration.send", "core.iteration.send-keys", "core.iteration.start",
 		"core.iteration.status", "core.mail.list", "core.mail.read",
 		"core.mail.reply", "core.mail.send", "core.module.disable",

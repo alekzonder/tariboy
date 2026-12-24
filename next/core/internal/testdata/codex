@@ -8,6 +8,11 @@ if os.path.exists("session-id"):
 for line in sys.stdin:
  m=json.loads(line)
  def reply(**data): print(json.dumps(dict(id=m["id"],result=data)),flush=True)
+ if m.get("id") in ("first","second") and "result" in m:
+  assert m["result"]["decision"]=={"first":"accept","second":"decline"}[m["id"]]
+  if m["id"]=="second":
+   print(json.dumps(dict(method="turn/completed",params=dict(threadId=session,turn=dict(id=turn,status="completed")))),flush=True)
+  continue
  if m["method"]=="initialize": reply(userAgent="codex/0.178.0")
  if m["method"] in ("thread/start","thread/resume"):
   model=m["params"].get("model","")
@@ -16,7 +21,10 @@ for line in sys.stdin:
   reply(thread=dict(id=session,modelProvider="tariboy"),model=model,approvalPolicy=params.get("approvalPolicy"),approvalsReviewer=params.get("approvalsReviewer"),sandbox=dict(type=sandbox.get(params.get("sandbox"))))
  if m["method"]=="turn/start":
   reply(turn=dict(id=turn))
-  if model=="gpt-6.2-terra":
+  if model=="review":
+   for i in ("first","second"):
+    print(json.dumps(dict(id=i,method="item/commandExecution/requestApproval",params=dict(threadId=session,turnId=turn,itemId=i,command="pwd"))),flush=True)
+  elif model=="gpt-6.2-terra":
    error=dict(codexErrorInfo="modelNotFound",message=f"The '{model}' model is not supported when using Codex with a ChatGPT account.",additionalDetails="private details")
    print(json.dumps(dict(method="turn/completed",params=dict(threadId=session,turn=dict(id=turn,status="failed",error=error)))),flush=True)
   elif not os.getenv("TARIBOY_ITERATION"):

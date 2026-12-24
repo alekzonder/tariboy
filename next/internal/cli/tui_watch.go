@@ -180,6 +180,7 @@ func (m *workspace) observeAgent(it core.Iteration) tea.Cmd {
 		m.stop()
 	}
 	m.epoch++
+	m.iterationPermissions = nil
 	if it.Status == "unavailable" {
 		m.iteration = it
 		m.historyInfo = "Iteration status unavailable"
@@ -243,7 +244,8 @@ func watchOutput(ctx context.Context, p *rpckit.Peer, it core.Iteration, send fu
 			if out.Status != "running" {
 				return nil
 			}
-			a := agentView{it: it, text: iterationHeader(it)}
+			a := agentView{it: it, text: iterationHeader(it), permissions: out.Permissions}
+			a.it.CWD = out.CWD
 			if out.Gap {
 				a.text += "Earlier output omitted\n"
 			}

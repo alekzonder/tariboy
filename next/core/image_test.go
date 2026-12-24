@@ -362,7 +362,7 @@ func TestAgentPermissionPolicy(t *testing.T) {
 	if err != nil || a.PermissionMode != "auto-review" {
 		t.Fatal(a, err)
 	}
-	for _, p := range []core.AgentPatch{{Harness: new("opencode")}, {PermissionMode: new("ask")}} {
+	for _, p := range []core.AgentPatch{{Harness: new("opencode")}, {PermissionMode: new("ask"), ExecutionMode: new("exec")}} {
 		p.Name = cfg.Name
 		if _, err = r.Agents.Patch(ctx, p); err == nil {
 			t.Fatal("accepted incompatible patch")

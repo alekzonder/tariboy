@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
@@ -134,6 +135,68 @@ func TestIterationSessionReports(t *testing.T) {
 			if tc.reason == "end_turn" && !bytes.Contains(log, []byte("permission denied")) {
 				t.Fatal("permission was not denied")
 			}
+		})
+	}
+}
+
+type approvalHarness struct {
+	harnesskit.Harness
+	mode   string
+	events chan harnesskit.Event
+	answer string
+}
+
+func (h *approvalHarness) Events() <-chan harnesskit.Event { return h.events }
+func (h *approvalHarness) Capabilities() harnesskit.Capabilities {
+	return harnesskit.Capabilities{PermissionMode: h.mode}
+}
+func (h *approvalHarness) Status() harnesskit.Status {
+	var st harnesskit.Status
+	if h.answer == "" {
+		st.RequestID = "turn"
+		st.Permissions = []harnesskit.Event{{PermissionID: "perm"}}
+	}
+	return st
+}
+func (h *approvalHarness) Respond(id, choice string) error {
+	h.answer = choice
+	return nil
+}
+
+func TestIterationAskWaits(t *testing.T) {
+	for _, mode := range []string{"ask", "auto-review"} {
+		t.Run(mode, func(t *testing.T) {
+			dir := t.TempDir()
+			synctest.Test(t, func(t *testing.T) {
+				h := &approvalHarness{mode: mode, events: make(chan harnesskit.Event)}
+				done := make(chan error, 1)
+				go func() { done <- waitIterationTurn(h, dir, &IterationResult{}, &sessionLog{}) }()
+				h.events <- harnesskit.Event{Kind: "permission", PermissionID: "perm"}
+				synctest.Wait()
+				answeredBeforeOperator := h.answer != ""
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				s := sessionServer{h: h, iteration: ctx, cancelIteration: cancel}
+				err := s.dispatch(SessionRequest{Method: "respond", Permission: "perm", Choice: "allow"}, &SessionReply{})
+				if (err == nil) != (mode == "ask") {
+					t.Fatal("wrong policy", err)
+				}
+				cancel()
+				if err := s.dispatch(SessionRequest{Method: "respond", Permission: "perm", Choice: "allow"}, &SessionReply{}); err == nil {
+					t.Fatal("accepted after cancellation")
+				}
+				close(h.events)
+				if err := <-done; err != nil {
+					t.Fatal(err)
+				}
+				if mode == "ask" {
+					if answeredBeforeOperator {
+						t.Fatal("premature response")
+					}
+				} else if h.answer != "deny" {
+					t.Fatal("auto-review failed to deny")
+				}
+			})
 		})
 	}
 }

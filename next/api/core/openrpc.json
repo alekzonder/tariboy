@@ -2,10 +2,10 @@
   "openrpc": "1.4.0",
   "info": {
     "title": "core",
-    "version": "1.5.0"
+    "version": "1.6.0"
   },
   "x-tariboy-apis": {
-    "core": "1.5.0"
+    "core": "1.6.0"
   },
   "methods": [
     {
@@ -1288,6 +1288,61 @@
           "required": true,
           "schema": {
             "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.iteration.respond",
+      "summary": "Answer a pending session permission request",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "choice",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "permission",
+          "required": true,
+          "schema": {
+            "type": "string"
           }
         }
       ],
@@ -4399,6 +4454,9 @@
       "core.iteration.IterationOutput": {
         "additionalProperties": false,
         "properties": {
+          "cwd": {
+            "type": "string"
+          },
           "events": {
             "items": {
               "$ref": "#/components/schemas/core.iteration.Event"
@@ -4410,6 +4468,12 @@
           },
           "id": {
             "type": "string"
+          },
+          "permissions": {
+            "items": {
+              "$ref": "#/components/schemas/core.iteration.Event"
+            },
+            "type": "array"
           },
           "status": {
             "type": "string"

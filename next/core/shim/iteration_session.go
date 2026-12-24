@@ -39,7 +39,7 @@ func iterationTurn(ctx context.Context, c SessionConfig, res *IterationResult) e
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var h harnesskit.Harness
-	srv := sessionServer{target: c.SessionTarget, listener: ln, cancelIteration: cancel}
+	srv := sessionServer{target: c.SessionTarget, listener: ln, iteration: ctx, cancelIteration: cancel}
 	// A final notification can immediately follow a steering acknowledgment.
 	defer func() {
 		ln.Close()
@@ -107,16 +107,19 @@ func iterationTurn(ctx context.Context, c SessionConfig, res *IterationResult) e
 }
 
 func waitIterationTurn(h harnesskit.Harness, dir string, res *IterationResult, log *sessionLog) error {
+	ask := h.Capabilities().PermissionMode == "ask"
 	for event := range h.Events() {
 		log.add(event)
 		if event.Kind == "started" {
 			continue
 		}
 		st := h.Status()
-		for _, p := range st.Permissions {
-			logShim(dir, "permission denied")
-			if err := h.Respond(p.PermissionID, "deny"); err != nil {
-				return err
+		if !ask {
+			for _, p := range st.Permissions {
+				logShim(dir, "permission denied")
+				if err := h.Respond(p.PermissionID, "deny"); err != nil {
+					return err
+				}
 			}
 		}
 		if st.RequestID == "" {

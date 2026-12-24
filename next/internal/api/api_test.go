@@ -58,7 +58,7 @@ func TestOffline(t *testing.T) {
 	}
 	for _, path := range []string{
 		"agent create", "agent update", "agent list", "agent assign", "agent get", "agent start", "agent stop", "agent remove",
-		"iteration screen", "iteration send-keys", "iteration start", "iteration status", "iteration resize", "iteration list", "iteration cancel", "iteration get", "iteration logs",
+		"iteration screen", "iteration send-keys", "iteration respond", "iteration start", "iteration status", "iteration resize", "iteration list", "iteration cancel", "iteration get", "iteration logs",
 		"image build", "image push", "image pull", "image list", "image inspect", "mail send", "mail reply", "mail read", "mail list",
 		"module preview", "module install", "module list", "module inspect", "module enable", "module disable", "module restart", "module logs", "module uninstall", "daemon usage",
 	} {
@@ -231,6 +231,9 @@ func checkLogs(t *testing.T, a *API, base string, it core.Iteration) {
 		if err := a.Registry.Call(ctx, "core.iteration.logs", iterationID{it.ID}, &got); err != nil || !strings.Contains(got, "[stdout] ") || !strings.HasSuffix(got, "tail\n") {
 			t.Fatal(len(got), err)
 		}
+	}
+	if err := a.Registry.Call(ctx, "core.iteration.respond", decision{it.ID, "perm", "allow"}, nil); err == nil || !strings.Contains(err.Error(), "iteration already finished") {
+		t.Fatal("late decision", err)
 	}
 	var output core.IterationOutput
 	if err := a.Registry.Call(ctx, "core.iteration.output", iterationID{it.ID}, &output); err != nil || output.ID != it.ID || output.Status == "running" || !strings.HasSuffix(output.Text, "tail\n") {

@@ -181,7 +181,8 @@ func details(path string) (desc, suffix, related string, flags []ck.Option) {
 var descriptions = map[string][2]string{
 	"operation.inspect":   {"Read the current stage, status, last event sequence and any result or diagnostic.", "operation.follow"},
 	"daemon.reindex":      {"Rebuild the proxy request index from transcripts without changing usage totals.", "transcript"},
-	"iteration.output":    {"Watch a bounded snapshot of session events, terminal output or the journal. Use history for a completed session.", "iteration.history"},
+	"iteration.output":    {"Watch a bounded snapshot of session events and pending permissions, terminal output or the journal. Use history for a completed session.", "iteration.history"},
+	"iteration.respond":   {"Use one of the choices under permissions in iteration output. Only the operator can respond.", "iteration.output"},
 	"harness.list":        {"Check installed programs and capabilities known before handshake.", "harness.inspect"},
 	"iteration.screen":    {"Read private terminal output including bounded scrollback.", "iteration.send-keys"},
 	"thread.get":          {"Check current work, last outcome and pending decisions.", "thread.respond"},
