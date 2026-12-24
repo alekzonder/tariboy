@@ -1,5 +1,6 @@
 import { expect, test, vi, afterEach } from "vitest";
 import {
+  act,
   cleanup,
   render,
   screen,
@@ -152,6 +153,7 @@ test("B keeps a draft through an outage and drops it on Reset", async () => {
   });
   fireEvent.click(screen.getByText("Disconnect B"));
   await screen.findByRole("heading", { name: "Server unavailable" });
+  expect(screen.getAllByText("Server unavailable")).toHaveLength(1);
   fireEvent.click(screen.getByText("Reconnect B"));
   expect(
     (await screen.findByLabelText<HTMLTextAreaElement>("Message")).value,
@@ -272,6 +274,43 @@ test("lost reply on B is confirmed once on reconnect and preserves the next draf
   expect(storage).not.toHaveBeenCalled();
 });
 
+test("the permission notice follows card order and drops removed targets", async () => {
+  let outside!: (target: HTMLElement) => void;
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(
+        update: (entries: Partial<IntersectionObserverEntry>[]) => void,
+      ) {
+        outside = (target) =>
+          act(() => update([{ target, isIntersecting: false }]));
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  preview("multiple-permissions");
+  await openB();
+  await screen.findByText("Review section 1.");
+  const first = await screen.findByRole("region", { name: /Permission 1/ });
+  const second = screen.getByRole("region", { name: /Permission 2/ });
+  outside(second);
+  outside(first);
+  expect(
+    screen.getByRole("button", { name: /Review read.*1 of 2.*CHANGELOG.md/ }),
+  ).toBeTruthy();
+  const delayed = outside;
+  fireEvent.click(screen.getByRole("button", { name: "Deny once" }));
+  await screen.findByLabelText("Attention center (3)");
+  delayed(first);
+  expect(screen.queryByRole("button", { name: /Review edit/ })).toBeNull();
+  outside(second);
+  const jump = screen.getByRole("button", { name: /Review edit.*1 of 1/ });
+  second.scrollIntoView = vi.fn();
+  fireEvent.click(jump);
+  expect(document.activeElement).toBe(second);
+});
+
 test("two approvals on B keep A independent and preserve focus", async () => {
   preview("multiple-permissions");
   await openB();
@@ -312,6 +351,10 @@ test("rename, partial settings, unload and confirmed removal on B", async () => 
   await screen.findByRole("heading", { name: "Check release" });
   follow("Thread settings");
   await screen.findByRole("option", { name: "Ask for approval" });
+  expect(
+    screen.getByRole<HTMLSelectElement>("combobox", { name: "Permissions" })
+      .value,
+  ).toBe("ask");
   change("Effort", "high");
   click("Save settings");
   await screen.findByLabelText("Message");

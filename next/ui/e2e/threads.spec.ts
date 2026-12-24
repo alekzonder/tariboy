@@ -96,7 +96,10 @@ for (const width of [1366, 320]) {
     const title = "Review release notes";
     await page.getByLabel("Title", { exact: true }).fill(title);
     await expect(page.getByLabel("Harness")).toHaveValue("opencode");
-    const permissions = page.getByLabel("Permissions");
+    const permissions = page.getByRole("combobox", {
+      name: "Permissions",
+      exact: true,
+    });
     await expect(permissions).toBeEnabled();
     await expect(permissions).toHaveValue("");
     await expect(button("Create thread")).toBeDisabled();
@@ -178,11 +181,9 @@ for (const width of [1366, 320]) {
       page.getByRole("heading", { name: "Final review" }),
     ).toBeVisible();
     await action("Thread settings");
-    await expect(page.getByLabel("Permissions", { exact: true })).toHaveValue(
-      "default",
-    );
     await expect(button("Save settings")).toBeEnabled();
     await capture(page, "settings");
+    await expect(permissions).toHaveValue("default");
     const cwd = b.cwd + "/.";
     await page.getByLabel("Directory").fill(cwd);
     await expect(button("Save settings")).toBeEnabled();
