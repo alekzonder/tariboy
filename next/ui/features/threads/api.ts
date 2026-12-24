@@ -30,3 +30,9 @@ export function serverName(servers: Server[], id: string) {
     ? match.name + " (" + match.url + ")"
     : match.name;
 }
+
+export const threadCancel = {
+  method: "core.thread.cancel",
+  version,
+  bind: (client: RpcClient) => createCoreClient(client).core.thread.cancel,
+};

@@ -22,6 +22,10 @@ Open **New thread**, choose a server and enter the absolute directory on that se
 
 **Create thread** registers and opens the session. It sends no prompt. Recently used directories belong to that server and profile for this tab. The Threads list updates as servers report changes. Filter by title, directory or server. If one server is unavailable, the others remain accessible.
 
+In an open thread, Enter sends and Shift+Enter adds a line. You can type the next message while the first is sending. A follow-up during generation goes directly to the harness. A busy session can refuse it. Use **Retry** after an explicit refusal or **Edit** with an empty composer. If delivery is unknown, check the thread before deciding whether to resend. No message is retried automatically.
+
+**Cancel turn** targets the displayed request. Leaving the thread closes live output and lets generation continue. A pending permission can be answered from the CLI or TUI. Native history depends on the harness. Reopen the thread to refresh incomplete output. Drafts stay in memory for the current browser tab and server profile.
+
 ## Workspaces and servers
 
 On first use, the browser creates Default. The UI Host can seed it with one server through `GET /ui/config` and an optional `default_server` containing `name`, `url` and `mode`. A development preview can omit that file.

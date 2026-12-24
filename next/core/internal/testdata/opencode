@@ -24,6 +24,7 @@ for line in sys.stdin:
    send(id=m["id"],result=dict(configOptions=[dict(id="model",currentValue="tariboy/fake")]))
  elif method=="session/prompt":
   turn=m["id"]
+  short_reply=m["params"]["prompt"][0]["text"]=="Review the new thread composer"
   if os.getenv("TARIBOY_ITERATION"):
    skills=os.environ["TARIBOY_SKILLS_DIR"]
    if os.path.isdir(skills):
@@ -53,5 +54,7 @@ for line in sys.stdin:
   send(id=turn,result=dict(stopReason="end_turn"))
  elif method=="session/cancel": send(id=turn,result=dict(stopReason="cancelled"))
  elif m["id"]==100 and m["result"]["outcome"]["outcome"]=="selected":
-  for i in range(500): delta("x"*4096)
+  if short_reply: delta("\n\nThe **composer** is ready.\n\n```ts\nconst ready = true;\n```")
+  else:
+   for i in range(500): delta("x"*4096)
   send(id=turn,result=dict(stopReason="end_turn"))

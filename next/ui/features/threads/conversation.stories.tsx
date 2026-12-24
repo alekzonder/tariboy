@@ -1,0 +1,132 @@
+import { useState } from "react";
+import { RpcError } from "@tariboy/client";
+import {
+  useConversation,
+  type ConversationSource,
+} from "@tariboy/conversation";
+import type {
+  CoreThreadGetResult,
+  SchemaCoreThreadEvent,
+} from "@tariboy/core-client";
+import { ConversationView } from "./conversation";
+
+export default { title: "Threads/Conversation" };
+
+const thread: CoreThreadGetResult = {
+  id: "review",
+  title: "Thread permissions",
+  harness: "codex",
+  model: "Standard",
+  effort: "Medium",
+  cwd: "/projects/studio/desktop/experiments/accessibility/regression-checks",
+  status: "ready",
+  session_id: "review-session",
+  run_id: "run",
+  created_at: "",
+  updated_at: "",
+  history: "supported",
+  resume: "supported",
+};
+function event(
+  Kind: string,
+  Text: string,
+  ItemID: string,
+): SchemaCoreThreadEvent {
+  return {
+    Kind,
+    Text,
+    ItemID,
+    Choices: null,
+    PermissionID: "",
+    RequestID: "request",
+    SessionID: "review-session",
+    Seq: BigInt(0),
+    Status: "",
+  };
+}
+const entries = [
+  event("user", "Which actions need a permission check?", "question"),
+  {
+    ...event("tool", "", "search"),
+    Detail: "Read thread commands",
+    Command: "cat core/thread_commands.go",
+    Status: "completed",
+  },
+  event(
+    "message",
+    "Use **Respond** for a pending request. Cancel only the active turn.\n\n```ts\nawait thread.cancel({ id, run_id, request_id })\n```",
+    "answer",
+  ),
+];
+
+function Preview({
+  status = "ready",
+  delivery,
+}: {
+  status?: string;
+  delivery?: { text: string; error?: Error };
+}) {
+  const [draft, setDraft] = useState("");
+  const [pending, setPending] = useState(delivery);
+  const [current, setThread] = useState({
+    ...thread,
+    status,
+    request_id: status === "permission" ? "request" : undefined,
+  });
+  const [source] = useState<ConversationSource>(() => ({
+    get: async () => thread,
+    history: async () => entries,
+    watchEvents: async () => async () => {},
+    send: async () => {
+      setPending(undefined);
+      return {};
+    },
+    cancel: async () => ({}),
+  }));
+  const model = useConversation(
+    { id: thread.id, serverId: "a", profileId: "preview", current },
+    source,
+  );
+  return (
+    <div style={{ height: "100dvh" }}>
+      <ConversationView
+        thread={current}
+        server="Studio A"
+        model={
+          pending
+            ? {
+                ...model,
+                delivery: pending,
+                dismiss: () => setPending(undefined),
+              }
+            : model
+        }
+        cancel={() => setThread({ ...thread, request_id: undefined })}
+        draft={draft}
+        setDraft={setDraft}
+      />
+    </div>
+  );
+}
+
+export const Completed = () => <Preview />;
+export const Permission = () => <Preview status="permission" />;
+export const Sending = () => (
+  <Preview delivery={{ text: "Check the session ID" }} />
+);
+export const Failed = () => (
+  <Preview
+    delivery={{
+      text: "Try a follow-up",
+      error: new RpcError(-32000, "Session busy"),
+    }}
+  />
+);
+export const Unknown = () => (
+  <Preview
+    delivery={{
+      text: "Check the session ID",
+      error: new Error("Lost connection"),
+    }}
+  />
+);
