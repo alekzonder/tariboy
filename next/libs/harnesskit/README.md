@@ -281,7 +281,9 @@ Codex supports `read-only`, `deny`, `auto-review` and `full-access`.
 Only `full-access` disables the sandbox. Codex sessions allow the optional
 sandbox setting `read-only` or `workspace-write` with `default`.
 Claude supports `deny`, `accept-edits` and `full-access`. Both support
-`ask` for threads and tmux. Other harnesses support only `default`.
+`ask` for threads, agent sessions and tmux. For an agent session, use
+the current `Status().Permissions` and keep the original iteration
+deadline while waiting for an operator. Other harnesses support only `default`.
 
 Without Proxy the harness uses its own authentication. For managed access
 set Proxy.BaseURL to a private HTTP lease on numeric loopback ending in

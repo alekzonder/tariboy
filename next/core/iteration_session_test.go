@@ -761,3 +761,68 @@ cat > "$HOME/config.tmp" && mv "$HOME/config.tmp" "$HOME/config"
 		})
 	}
 }
+
+func TestIterationAskRecovery(t *testing.T) {
+	ctx := t.Context()
+	o := iterationOptions(t, "exit 1")
+	bin, _ := filepath.Abs("internal/testdata")
+	o.Environment = append(o.Environment, "PATH="+bin+":/bin:/usr/bin")
+	r := runtimeForIteration(t, o)
+	if _, err := r.Images.Build(project(t, "role"), "demo", nil); err != nil {
+		t.Fatal(err)
+	}
+	cfg := core.AgentConfig{Name: "bob", Image: "demo", Harness: "codex", Model: "review", ExecutionMode: "session", PermissionMode: "ask", TimeoutSeconds: 3}
+	if _, err := r.Agents.Create(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []string{"completed", "canceled", "timeout"} {
+		it, err := r.Iterations.Start(ctx, cfg.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var pending []harnesskit.Event
+		awaitIteration(t, func() bool {
+			out, err := r.Iterations.SessionOutput(ctx, it.ID)
+			pending = out.Permissions
+			return err == nil && len(pending) == 2
+		})
+		first, second := pending[0].PermissionID, pending[1].PermissionID
+		if first == second || len(pending[0].Options) != 2 || pending[0].Detail != "$ pwd" {
+			t.Fatal(pending)
+		}
+		switch status {
+		case "completed":
+			if err := r.Close(); err != nil {
+				t.Fatal(err)
+			}
+			r = runtimeForIteration(t, o)
+			if err := r.Iterations.Respond(ctx, it.ID, first, "allow_session"); !errors.Is(err, harnesskit.ErrInvalid) {
+				t.Fatal("unoffered choice", err)
+			}
+			if err := r.Iterations.Respond(ctx, it.ID, first, "allow"); err != nil {
+				t.Fatal(err)
+			}
+			if err := r.Iterations.Respond(ctx, it.ID, first, "allow"); !errors.Is(err, harnesskit.ErrInvalid) {
+				t.Fatal("duplicate response", err)
+			}
+			out, err := r.Iterations.SessionOutput(ctx, it.ID)
+			if err != nil || len(out.Permissions) != 1 || out.Permissions[0].PermissionID != second {
+				t.Fatal(out, err)
+			}
+			if err := r.Iterations.Respond(ctx, it.ID, second, "deny"); err != nil {
+				t.Fatal(err)
+			}
+		case "canceled":
+			if err := r.Iterations.Cancel(ctx, it.ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := r.Iterations.Respond(ctx, it.ID, first, "allow"); err == nil {
+				t.Fatal("answered after cancel")
+			}
+		}
+		awaitIteration(t, func() bool { row, err := r.Iterations.Get(ctx, it.ID); return err == nil && row.Status == status })
+		if err := r.Iterations.Respond(ctx, it.ID, first, "allow"); err == nil {
+			t.Fatal("answered after", status)
+		}
+	}
+}

@@ -112,6 +112,9 @@ func iterations(a *API, r *core.Runtime) error {
 		bind(a, "core.iteration.send", "Steer a session turn or send text and Enter to tmux", "id text", "", func(ctx context.Context, p core.ThreadSend) (struct{}, error) {
 			return struct{}{}, r.Iterations.Send(ctx, p.ID, p.Text)
 		}),
+		bind(a, "core.iteration.respond", "Answer a pending session permission request", "id permission choice", "", func(ctx context.Context, p decision) (struct{}, error) {
+			return struct{}{}, r.Iterations.Respond(ctx, p.ID, p.Permission, p.Choice)
+		}),
 		bind(a, "core.iteration.history", "Read native history and its scope", "id", "", func(ctx context.Context, p iterationID) (core.IterationHistory, error) {
 			return r.Iterations.History(ctx, p.ID)
 		}),
@@ -256,9 +259,8 @@ func iterationOutput(ctx context.Context, s *core.Iterations, id string) (core.I
 	if it.Status == "running" {
 		switch it.ExecutionMode {
 		case "session":
-			if b, err := s.Watch(ctx, id, 0); err == nil && len(b.Events) > 0 {
-				out.Events, out.Gap = b.Events, b.Gap
-				return out, nil
+			if snapshot, err := s.SessionOutput(ctx, id); err == nil && (len(snapshot.Events) > 0 || len(snapshot.Permissions) > 0) {
+				return snapshot, nil
 			}
 		case "tmux":
 			if text, err := s.Screen(ctx, id); err == nil {

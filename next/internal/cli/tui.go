@@ -100,6 +100,7 @@ type workspace struct {
 	conversations          map[target]conversation
 	cursorRPC              core.ThreadCursor
 	iteration              core.Iteration
+	iterationPermissions   timeline
 	journal                string
 	epoch                  int
 	stop                   context.CancelFunc
@@ -461,7 +462,7 @@ func (m *workspace) click(x, y int) tea.Cmd {
 		return nil
 	}
 	if y == 3+m.feed.Height() {
-		if th, ok := m.current().settings.(core.Thread); ok && len(th.Permissions) > 0 {
+		if len(m.pending(m.current()).requests) > 0 {
 			m.focus(false)
 			return m.actions()
 		}

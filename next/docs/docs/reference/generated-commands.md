@@ -1084,7 +1084,7 @@ See also: tariboy iteration list
 
 ~~~text
 Read the current iteration output
-Watch a bounded snapshot of session events, terminal output or the journal. Use history for a completed session.
+Watch a bounded snapshot of session events and pending permissions, terminal output or the journal. Use history for a completed session.
 Usage: tariboy iteration output <id> [options]
 
 Arguments:
@@ -1125,6 +1125,30 @@ Examples:
   tariboy iteration resize ITERATION_ID 120 40
 
 See also: tariboy iteration attach
+~~~
+
+## iteration respond
+
+~~~text
+Answer a pending session permission request
+Use one of the choices under permissions in iteration output. Only the operator can respond.
+Usage: tariboy iteration respond <id> <permission> <choice> [options]
+
+Arguments:
+  <id> or --id                  Iteration ID from iteration list (string)
+  <permission> or --permission  Pending permission ID (string)
+  <choice> or --choice          Exact choice offered by the harness (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy iteration respond ITERATION_ID REQUEST CHOICE
+
+See also: tariboy iteration output
 ~~~
 
 ## iteration screen

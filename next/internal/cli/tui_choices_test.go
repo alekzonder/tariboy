@@ -34,7 +34,7 @@ func TestTUIPermissionChoices(t *testing.T) {
 			if m.top() == p || !strings.Contains(m.View().Content, "Full access") {
 				t.Fatal("missing permission menu")
 			}
-			if strings.Contains(m.View().Content, "Ask for approval") != strings.HasPrefix(cmd, "thread ") {
+			if !strings.Contains(m.View().Content, "Ask for approval") {
 				t.Fatal("wrong session permission choices")
 			}
 			m.key(tea.KeyPressMsg{Code: tea.KeyEscape})

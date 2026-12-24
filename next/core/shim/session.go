@@ -161,6 +161,7 @@ type sessionServer struct {
 	target          SessionTarget
 	listener        net.Listener
 	mu              sync.Mutex
+	iteration       context.Context
 	cancelIteration context.CancelFunc
 	replies         sync.RWMutex
 	stopping        bool
@@ -284,14 +285,8 @@ func (s *sessionServer) dispatch(q SessionRequest, r *SessionReply) error {
 		return nil
 	}
 	if s.cancelIteration != nil {
-		if q.Method == "steer" {
-			if h.Capabilities().Steering != harnesskit.Supported {
-				return harnesskit.ErrUnsupported
-			}
-			return h.Send(q.Text)
-		}
 		if q.Method != "history" {
-			return harnesskit.ErrUnsupported
+			return s.iterationInput(q)
 		}
 		if h.Capabilities().ExclusiveHistory {
 			return harnesskit.ErrBusy
@@ -336,6 +331,21 @@ func (s *sessionServer) dispatch(q SessionRequest, r *SessionReply) error {
 	return nil
 }
 
+func (s *sessionServer) iterationInput(q SessionRequest) error {
+	caps := s.h.Capabilities()
+	if s.iteration.Err() != nil {
+		return harnesskit.ErrClosed
+	}
+	switch {
+	case q.Method == "respond" && caps.PermissionMode == "ask":
+		return s.h.Respond(q.Permission, q.Choice)
+	case q.Method == "steer" && caps.Steering == harnesskit.Supported:
+		return s.h.Send(q.Text)
+	default:
+		return harnesskit.ErrUnsupported
+	}
+}
+
 func sendInput(h harnesskit.Harness, q SessionRequest, r *SessionReply) error {
 	if q.ClientRequestID == "" {
 		return h.Send(q.Text)
@@ -374,6 +384,9 @@ func (s *sessionServer) status(q SessionRequest, r *SessionReply) {
 	h := s.h
 	st := h.Status()
 	caps := h.Capabilities()
+	if s.iteration != nil && (caps.PermissionMode != "ask" || s.iteration.Err() != nil) {
+		st.Permissions = nil
+	}
 	r.PID, r.Snapshot = st.PID, st.Snapshot
 	if q.Method == "status" && s.cancelIteration == nil {
 		r.readTitle(h)

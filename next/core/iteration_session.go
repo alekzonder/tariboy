@@ -93,16 +93,44 @@ type IterationHistory struct {
 
 // Watch reads the running session's bounded event buffer without replaying history.
 func (s *Iterations) Watch(ctx context.Context, id string, after uint64) (ThreadBatch, error) {
+	_, r, err := s.sessionCall(ctx, id, shim.SessionRequest{Method: "watch", After: after})
+	return ThreadBatch{RunID: r.Run, Seq: r.Seq, Gap: r.Gap, Events: r.Events}, err
+}
+
+// SessionOutput includes pending decisions even when the original events have left the buffer.
+func (s *Iterations) SessionOutput(ctx context.Context, id string) (IterationOutput, error) {
+	it, r, err := s.sessionCall(ctx, id, shim.SessionRequest{Method: "watch"})
+	return IterationOutput{ID: id, Status: it.Status, CWD: it.CWD, Permissions: r.Permissions, Events: r.Events, Gap: r.Gap}, err
+}
+
+// Respond answers one live approval using the iteration's original shim.
+func (s *Iterations) Respond(ctx context.Context, id, permission, choice string) error {
+	_, _, err := s.sessionCall(ctx, id, shim.SessionRequest{Method: "respond", Permission: permission, Choice: choice})
+	return err
+}
+
+func (s *Iterations) sessionCall(ctx context.Context, id string, q shim.SessionRequest) (Iteration, shim.SessionReply, error) {
 	it, err := s.Get(ctx, id)
 	if err != nil {
-		return ThreadBatch{}, err
+		return it, shim.SessionReply{}, err
 	}
 	spec := s.spec(it)
-	if it.Status != "running" || !spec.Features().Session {
-		return ThreadBatch{}, harnesskit.ErrUnsupported
+	if q.Method == "respond" {
+		if it.Status != "running" {
+			return it, shim.SessionReply{}, errors.New("iteration already finished")
+		}
+		if it.Reason == "canceled" {
+			return it, shim.SessionReply{}, harnesskit.ErrBusy
+		}
 	}
-	r, err := spec.Target().Call(ctx, shim.SessionRequest{Method: "watch", After: after})
-	return ThreadBatch{RunID: id, Seq: r.Seq, Gap: r.Gap, Events: r.Events}, err
+	if it.Status != "running" || !spec.Features().Session {
+		return it, shim.SessionReply{}, harnesskit.ErrUnsupported
+	}
+	r, err := spec.Target().Call(ctx, q)
+	if it.Reason == "canceled" {
+		r.Permissions = nil
+	}
+	return it, r, err
 }
 
 // Reserve the agent under the lifecycle lock, then release it before harness I/O.
@@ -258,9 +286,11 @@ func sessionResult(it *Iteration, dir string, res shim.IterationResult, readErr 
 
 // IterationOutput is a bounded snapshot. A watch replaces the previous snapshot.
 type IterationOutput struct {
-	ID     string             `json:"id"`
-	Status string             `json:"status"`
-	Events []harnesskit.Event `json:"events,omitempty"`
-	Gap    bool               `json:"gap,omitempty"`
-	Text   string             `json:"text,omitempty"`
+	CWD         string             `json:"cwd,omitempty"`
+	Permissions []harnesskit.Event `json:"permissions,omitempty"`
+	ID          string             `json:"id"`
+	Status      string             `json:"status"`
+	Events      []harnesskit.Event `json:"events,omitempty"`
+	Gap         bool               `json:"gap,omitempty"`
+	Text        string             `json:"text,omitempty"`
 }

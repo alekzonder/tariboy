@@ -889,7 +889,7 @@ func (m *workspace) result(key string, data []byte) tea.Cmd {
 			m.notice = "Saved for next iteration · Persistent session preserved"
 		}
 		return nil
-	case "thread update", "thread respond", "thread cancel", "iteration cancel", "agent start", "agent stop", "iteration start":
+	case "thread update", "thread respond", "thread cancel", "iteration respond", "iteration cancel", "agent start", "agent stop", "iteration start":
 		m.pages = nil
 		m.notice = key + " accepted"
 		return nil

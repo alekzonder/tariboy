@@ -41,7 +41,7 @@ func TestPrivateCorePackage(t *testing.T) {
 			t.Errorf("missing private API: %s", want)
 		}
 	}
-	for _, forbidden := range []string{"core.thread.respond", "core.transcript", "daemon.", "sdk.", "WatchEvents"} {
+	for _, forbidden := range []string{"core.thread.respond", "core.iteration.respond", "core.transcript", "daemon.", "sdk.", "WatchEvents"} {
 		if strings.Contains(code, forbidden) {
 			t.Errorf("operator API exposed on private channel: %s", forbidden)
 		}

@@ -47,7 +47,7 @@ export async function target(t: TestContext, name: string) {
     switch (path) {
       case '/prefix/openrpc.json':
         state.catalogs++
-        return reply({ methods, 'x-tariboy-apis': { core: name === 'stream' ? '1.5.0' : '1.0.0', tasks: '1.1.0', echo: state.version } })
+        return reply({ methods, 'x-tariboy-apis': { core: name === 'stream' ? '1.6.0' : '1.0.0', tasks: '1.1.0', echo: state.version } })
       case '/prefix/redirect':
         return res.writeHead(307, { location: '/prefix/rpc' }).end()
       case '/prefix/auth': return reply({ ok: true })

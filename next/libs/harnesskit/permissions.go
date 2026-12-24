@@ -50,9 +50,6 @@ func ResolvePermission(subject, requested string, caps Capabilities) (Permission
 		return "", ErrInvalid
 	}
 	values := caps.Fields["permission_mode"].Values
-	if subject == Agent && DescribeMode(caps.Mode).Session && slices.Contains(values, "ask") {
-		values = slices.DeleteFunc(slices.Clone(values), func(v string) bool { return v == "ask" })
-	}
 	if requested == "" {
 		requested = "ask"
 		if subject == Agent {
@@ -71,7 +68,7 @@ func ResolvePermission(subject, requested string, caps Capabilities) (Permission
 func (c Config) permissionCatalog(caps *Capabilities, verified bool) {
 	values := []string{"default"}
 	if verified {
-		ask := c.subject() == Thread || caps.Mode == "tmux"
+		ask := DescribeMode(caps.Mode).Session || caps.Mode == "tmux"
 		switch caps.Harness {
 		case "codex":
 			values = append(values, "read-only", "auto-review", "deny", "full-access")

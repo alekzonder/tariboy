@@ -39,13 +39,30 @@ var actionLabels = map[string]string{
 	"transcript":          "Proxy transcript",
 }
 
+type permissionReview struct {
+	target
+	cwd      string
+	requests []harnesskit.Event
+}
+
+func (m *workspace) pending(s sessionRow) permissionReview {
+	if th, ok := s.settings.(core.Thread); ok {
+		return permissionReview{s.target, th.CWD, th.Permissions}
+	}
+	it := m.iteration
+	if s.kind == "agent" && s.target == m.selected && it.Status == "running" && it.Reason != "canceled" && it.ExecutionMode == "session" {
+		return permissionReview{target{"iteration", it.ID}, it.CWD, m.iterationPermissions}
+	}
+	return permissionReview{}
+}
+
 func (m *workspace) actions() tea.Cmd {
 	s := m.current()
 	if s.id == "" {
 		return m.sections()
 	}
-	if t, ok := s.settings.(core.Thread); ok && len(t.Permissions) == 1 && !m.uncertain[s.target] {
-		return m.review(t, t.Permissions[0])
+	if view := m.pending(s); len(view.requests) == 1 && !m.uncertain[s.target] {
+		return m.review(view, view.requests[0])
 	}
 	return m.actionMenu(s)
 }
@@ -54,21 +71,22 @@ func (m *workspace) actionMenu(s sessionRow) tea.Cmd {
 	var items, more []choice
 	var remove string
 	var refresh func()
+	view := m.pending(s)
+	for _, r := range view.requests {
+		items = append(items, choice{run: func() tea.Cmd { return m.review(view, r) }})
+	}
+	if len(view.requests) > 0 {
+		refresh = func() {
+			for i, r := range view.requests {
+				detail := m.requestDetail(r)
+				items[i].label = fmt.Sprintf("%d/%d · %s · %s", i+1, len(view.requests), cmp.Or(r.Category, r.Text), detail)
+				items[i].detail = detail
+			}
+		}
+		refresh()
+	}
 	switch a := s.settings.(type) {
 	case core.Thread:
-		for _, r := range a.Permissions {
-			items = append(items, choice{run: func() tea.Cmd { return m.review(a, r) }})
-		}
-		if len(a.Permissions) > 0 {
-			refresh = func() {
-				for i, r := range a.Permissions {
-					detail := m.requestDetail(r)
-					items[i].label = fmt.Sprintf("%d/%d · %s · %s", i+1, len(a.Permissions), cmp.Or(r.Category, r.Text), detail)
-					items[i].detail = detail
-				}
-			}
-			refresh()
-		}
 		if a.Status == "generating" || a.Status == "permission" {
 			items = append(items, m.action("thread cancel", s.id))
 		}
@@ -84,7 +102,9 @@ func (m *workspace) actionMenu(s sessionRow) tea.Cmd {
 			remove = "thread remove"
 		}
 	case core.Agent:
-		items, more, remove = m.agentActions(s, a)
+		var actions []choice
+		actions, more, remove = m.agentActions(s, a)
+		items = append(items, actions...)
 	default:
 		m.notice = "Waiting for session status"
 		return nil
@@ -205,12 +225,12 @@ func (m *workspace) requestDetail(r harnesskit.Event) string {
 	return cmp.Or(r.Command, r.Call, r.Detail, unavailable)
 }
 
-func (m *workspace) review(t core.Thread, r harnesskit.Event) tea.Cmd {
-	index := slices.IndexFunc(t.Permissions, func(e harnesskit.Event) bool { return e.PermissionID == r.PermissionID })
-	m.showText(fmt.Sprintf("Permission · %s · %d/%d", cmp.Or(r.Category, r.Text), index+1, len(t.Permissions)), "")
+func (m *workspace) review(t permissionReview, r harnesskit.Event) tea.Cmd {
+	index := slices.IndexFunc(t.requests, func(e harnesskit.Event) bool { return e.PermissionID == r.PermissionID })
+	m.showText(fmt.Sprintf("Permission · %s · %d/%d", cmp.Or(r.Category, r.Text), index+1, len(t.requests)), "")
 	p := m.top()
 	p.refreshDetails = func() {
-		body := "Thread directory · " + t.CWD + "\nRequest · " + shortID(r.PermissionID, 8) + "\n" + m.requestDetail(r)
+		body := "Directory · " + t.cwd + "\nRequest · " + shortID(r.PermissionID, 8) + "\n" + m.requestDetail(r)
 		p.text.SetContent(safeText(body))
 		p.text.SetHeight(m.reviewHeight(p))
 	}
@@ -220,9 +240,9 @@ func (m *workspace) review(t core.Thread, r harnesskit.Event) tea.Cmd {
 		answers[0], answers[i] = answers[i], answers[0]
 	}
 	for _, answer := range answers {
-		p.items = append(p.items, choice{answer.Label, "", func() tea.Cmd { return m.answer(t.ID, r.PermissionID, answer) }})
+		p.items = append(p.items, choice{answer.Label, "", func() tea.Cmd { return m.answer(t.target, r.PermissionID, answer) }})
 	}
-	if len(t.Permissions) == 1 && len(m.pages) == 1 {
+	if len(t.requests) == 1 && len(m.pages) == 1 {
 		p.items = append(p.items, choice{"Other actions", "", func() tea.Cmd { m.back(); return m.actionMenu(m.current()) }})
 	}
 	p.refreshDetails()
@@ -237,20 +257,20 @@ func (m *workspace) reviewHeight(p *page) int {
 	return height
 }
 
-func (m *workspace) answer(id, permission string, answer harnesskit.PermissionOption) tea.Cmd {
+func (m *workspace) answer(to target, permission string, answer harnesskit.PermissionOption) tea.Cmd {
 	if m.busy {
 		return nil
 	}
-	t, ok := m.current().settings.(core.Thread)
-	if !ok || t.ID != id || !slices.ContainsFunc(t.Permissions, func(r harnesskit.Event) bool {
+	t := m.pending(m.current())
+	if t.target != to || !slices.ContainsFunc(t.requests, func(r harnesskit.Event) bool {
 		return r.PermissionID == permission && slices.Contains(permissionOptions(r), answer)
 	}) {
 		m.back()
 		m.notice = "Request no longer pending"
 		return nil
 	}
-	const key = "thread respond"
-	args := formArgs(m.commands[key].Definition, nil, map[string]string{"id": id, "permission": permission, "choice": answer.ID})
+	key := to.kind + " respond"
+	args := formArgs(m.commands[key].Definition, nil, map[string]string{"id": to.id, "permission": permission, "choice": answer.ID})
 	run := m.runner(key, args, false)
 	m.busy = true
 	m.back()
@@ -272,14 +292,23 @@ func (m *workspace) answer(id, permission string, answer harnesskit.PermissionOp
 				return m.refresh()
 			}
 			m.notice = "Permission · " + answer.Label
-			for i, row := range m.sessions {
-				if row.target == (target{"thread", id}) {
-					current := row.settings.(core.Thread)
-					current.Permissions = slices.DeleteFunc(slices.Clone(current.Permissions), func(e harnesskit.Event) bool { return e.PermissionID == permission })
-					m.sessions[i].settings = current
+			retire := func(e harnesskit.Event) bool {
+				return e.PermissionID == permission || to.kind == "iteration" && answer.Decision == "cancel"
+			}
+			if to.kind == "iteration" {
+				if m.iteration.ID == to.id {
+					m.iterationPermissions = slices.DeleteFunc(slices.Clone(m.iterationPermissions), retire)
+				}
+			} else {
+				for i, row := range m.sessions {
+					if row.target == to {
+						current := row.settings.(core.Thread)
+						current.Permissions = slices.DeleteFunc(slices.Clone(current.Permissions), retire)
+						m.sessions[i].settings = current
+					}
 				}
 			}
-			if m.selected.id == id && m.selected.kind == "thread" {
+			if m.pending(m.current()).target == to {
 				for i, e := range m.events {
 					if e.Kind == "permission" && e.PermissionID == permission {
 						m.events[i] = harnesskit.Event{Kind: "notice", Text: m.notice + " · " + m.requestDetail(e)}
@@ -317,7 +346,7 @@ func (m *workspace) focusedAction(settings bool) tea.Cmd {
 	}
 	t := rows[m.cursor].target
 	if t == m.selected && !settings {
-		if th, ok := m.current().settings.(core.Thread); ok && len(th.Permissions) == 1 {
+		if len(m.pending(m.current()).requests) == 1 {
 			return m.actions()
 		}
 	}

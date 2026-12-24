@@ -68,9 +68,16 @@ ACP. Install the selected program and check `tariboy harness inspect NAME`.
 The runtime never switches transports automatically. A new agent uses
 `auto-review` when supported, then `deny`. When neither is available,
 choose a [permission mode](../binaries/operator-cli.mdx#session-permissions)
-explicitly. This applies to exec and tmux too. The autonomous session
-shim denies remaining approval requests and logs the denial. The
+explicitly. This applies to exec and tmux too. The
 [proxy](ai-proxy.mdx) requires a verified route for the selected harness.
+
+For a session with explicit `ask`, the shim keeps pending approvals in
+memory until the operator answers, the run stops or the iteration deadline
+expires. Waiting counts toward the original timeout. A zero timeout can
+leave a run waiting indefinitely. Restarting the daemon preserves requests
+while the same shim is alive. With any other policy, including `auto-review`,
+the shim denies residual requests. If the harness offers no one-time denial,
+the shim ends the run without granting access.
 
 Claude sessions run `claude -p` directly. Install Claude Code 2.1.346 for
 verified resume, history, approvals, settings and proxy support. Claude

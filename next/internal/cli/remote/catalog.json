@@ -938,7 +938,7 @@
     "definition": {
       "path": "iteration.output",
       "summary": "Read the current iteration output",
-      "description": "Watch a bounded snapshot of session events, terminal output or the journal. Use history for a completed session.",
+      "description": "Watch a bounded snapshot of session events and pending permissions, terminal output or the journal. Use history for a completed session.",
       "model": "request",
       "watchable": true,
       "examples": [
@@ -994,6 +994,47 @@
           "name": "rows",
           "type": "int",
           "help": "Terminal height in rows",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
+  },
+  "iteration respond": {
+    "method": "core.iteration.respond",
+    "definition": {
+      "path": "iteration.respond",
+      "summary": "Answer a pending session permission request",
+      "description": "Use one of the choices under permissions in iteration output. Only the operator can respond.",
+      "model": "request",
+      "examples": [
+        "tariboy iteration respond ITERATION_ID REQUEST CHOICE"
+      ],
+      "related": [
+        "iteration.output"
+      ],
+      "fields": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "string",
+          "help": "Iteration ID from iteration list",
+          "positional": true,
+          "required": true
+        },
+        {
+          "key": "permission",
+          "name": "permission",
+          "type": "string",
+          "help": "Pending permission ID",
+          "positional": true,
+          "required": true
+        },
+        {
+          "key": "choice",
+          "name": "choice",
+          "type": "string",
+          "help": "Exact choice offered by the harness",
           "positional": true,
           "required": true
         }

@@ -8,7 +8,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/rpckit/sdk"
 )
 
-const Version = "1.5.0"
+const Version = "1.6.0"
 
 type SchemaCoreAgentAgent struct {
 	Capabilities    *[]string                    `json:"capabilities,omitempty"`
@@ -188,11 +188,13 @@ type SchemaCoreIterationIterationHistory struct {
 	Scope  string                     `json:"scope"`
 }
 type SchemaCoreIterationIterationOutput struct {
-	Events *[]SchemaCoreIterationEvent `json:"events,omitempty"`
-	Gap    *bool                       `json:"gap,omitempty"`
-	Id     string                      `json:"id"`
-	Status string                      `json:"status"`
-	Text   *string                     `json:"text,omitempty"`
+	Cwd         *string                     `json:"cwd,omitempty"`
+	Events      *[]SchemaCoreIterationEvent `json:"events,omitempty"`
+	Gap         *bool                       `json:"gap,omitempty"`
+	Id          string                      `json:"id"`
+	Permissions *[]SchemaCoreIterationEvent `json:"permissions,omitempty"`
+	Status      string                      `json:"status"`
+	Text        *string                     `json:"text,omitempty"`
 }
 type SchemaCoreIterationKeyItem struct {
 	Key  *string `json:"key,omitempty"`
@@ -678,6 +680,12 @@ type CoreIterationResizeParams struct {
 	Rows int    `json:"rows"`
 }
 type CoreIterationResizeResult struct{}
+type CoreIterationRespondParams struct {
+	Choice     string `json:"choice"`
+	Id         string `json:"id"`
+	Permission string `json:"permission"`
+}
+type CoreIterationRespondResult struct{}
 type CoreIterationScreenParams struct {
 	Id string `json:"id"`
 }
@@ -1106,6 +1114,11 @@ func (v CoreIterationClient) WatchOutput(ctx context.Context, p CoreIterationOut
 func (v CoreIterationClient) Resize(ctx context.Context, p CoreIterationResizeParams) (CoreIterationResizeResult, error) {
 	var out CoreIterationResizeResult
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.iteration.resize", p, &out)
+	return out, err
+}
+func (v CoreIterationClient) Respond(ctx context.Context, p CoreIterationRespondParams) (CoreIterationRespondResult, error) {
+	var out CoreIterationRespondResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.iteration.respond", p, &out)
 	return out, err
 }
 func (v CoreIterationClient) Screen(ctx context.Context, p CoreIterationScreenParams) (CoreIterationScreenResult, error) {

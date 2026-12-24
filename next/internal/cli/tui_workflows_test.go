@@ -1,13 +1,17 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
+	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/alekzonder/tariboy/next/core"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
+	"github.com/alekzonder/tariboy/next/libs/rpckit"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -271,5 +275,59 @@ func TestTUITypedPermissionDetails(t *testing.T) {
 				t.Errorf("expected only the permission detail %q", tc.want)
 			}
 		}
+	}
+}
+
+func TestTUIIterationPermission(t *testing.T) {
+	m := navModel(t)
+	row := sessionRow{target: target{"agent", "alice"}, settings: core.Agent{}, latest: core.Iteration{ID: "iter_1", Status: "running", ExecutionMode: "session"}}
+	m.sessions = []sessionRow{row}
+	m.open(row.target)
+	req := harnesskit.Event{Kind: "permission", PermissionID: "perm", Category: "execute", Detail: "$ pwd", Options: []harnesskit.PermissionOption{{ID: "deny", Label: "Deny once"}}}
+	it := row.latest
+	it.CWD = "/launch"
+	update := func(pending []harnesskit.Event) {
+		m.receive(streamUpdate{epoch: m.epoch, data: agentView{it: it, events: timeline{req}, permissions: pending}})
+	}
+	update([]harnesskit.Event{req})
+	if m.activity(m.current()) != "Approve" || !strings.Contains(m.liveStatus(m.current(), 120), "F2 Review") {
+		t.Fatal("no approval prompt")
+	}
+	m.actions()
+	if !strings.Contains(m.View().Content, "/launch") || m.top().items[1].label != "Deny once" {
+		t.Fatal(m.View().Content)
+	}
+	pressKey(m, tea.KeyDown)
+	update(nil)
+	pressKey(m, tea.KeyEnter)
+	if m.busy || m.notice != "Request no longer pending" {
+		t.Fatal("answered stale request")
+	}
+	var reg rpckit.Registry
+	reg.SetFallback(func(ctx context.Context, method string, params json.RawMessage) (any, error) {
+		var p map[string]string
+		if err := json.Unmarshal(params, &p); err != nil || method != "core.iteration.respond" || p["id"] != "iter_1" || p["permission"] != "perm" || p["choice"] != "deny" {
+			t.Errorf("wrong decision: %s %s", method, params)
+		}
+		return struct{}{}, nil
+	})
+	srv := httptest.NewServer(&reg)
+	defer srv.Close()
+	dir, err := os.MkdirTemp("/tmp", "review-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("TARIBOY_BASE_DIR", t.TempDir())
+	t.Setenv("TARIBOY_RUNTIME_DIR", dir)
+	t.Setenv("TARIBOY_CONFIG", "")
+	t.Setenv("TARIBOY_RPC_URL", srv.URL+"/rpc")
+	m.opts = options{config: []string{"--access-mode=local", "--listen=" + srv.Listener.Addr().String()}}
+	update([]harnesskit.Event{req})
+	m.actions()
+	m.top().items[1].run()().(apply)()
+	if m.notice != "Permission · Deny once" || len(m.pending(m.current()).requests) != 0 {
+		t.Fatal(m.notice)
 	}
 }

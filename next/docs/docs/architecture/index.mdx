@@ -173,6 +173,20 @@ all pending requests for that turn. After a stale decision or lost reply,
 reread the current list. Never retry automatically or infer approval from
 disappearance.
 
+## Agent session permissions
+
+Core API 1.6 adds optional `cwd` and `permissions` to the watched
+`core.iteration.output` snapshot. The launch directory can differ from
+the agent's current settings. A running session with explicit `ask` uses
+the same permission events and options as Threads. Replace the pending
+list on every snapshot, treating an absent list as empty. A request can
+remain pending after the event leaves the output buffer.
+
+Only operators can call `core.iteration.respond`. Supply the iteration
+ID as `id`, a current `PermissionID` as `permission` and the selected option
+ID as `choice`. Check the latest output after an error or lost reply.
+Never replay a response automatically. See [agent execution](iteration-loop.mdx#execution-modes).
+
 ## Typed streams
 
 Core API 1.5 adds `daemon.stream` to the authenticated RPC WebSocket.

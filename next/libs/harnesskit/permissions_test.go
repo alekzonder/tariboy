@@ -47,7 +47,8 @@ func TestPermissionPolicy(t *testing.T) {
 			t.Fatal(err)
 		}
 		field := caps.Fields["permission_mode"]
-		if field.Default != tc.want || !slices.Contains(field.Values, "default") || tc.iteration && tc.mode == "session" && slices.Contains(field.Values, "ask") {
+		wantAsk := (tc.name == "codex" || tc.name == "claude") && tc.mode != "exec"
+		if field.Default != tc.want || !slices.Contains(field.Values, "default") || slices.Contains(field.Values, "ask") != wantAsk {
 			t.Errorf("%s %s iteration=%v: %+v", tc.name, tc.mode, tc.iteration, field)
 		}
 		c.PermissionMode = "default"
@@ -131,7 +132,7 @@ func TestPermissionSubject(t *testing.T) {
 	if _, err := ResolvePermission("unknown", "", caps); !errors.Is(err, ErrInvalid) {
 		t.Fatal(err)
 	}
-	if _, err := ResolvePermission(Agent, "ask", caps); !errors.Is(err, ErrUnsupported) {
+	if got, err := ResolvePermission(Agent, "ask", caps); err != nil || got != "ask" {
 		t.Fatal(err)
 	}
 	if got, err := ResolvePermission(Thread, "", caps); err != nil || got != "ask" {

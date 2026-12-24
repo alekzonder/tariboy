@@ -105,9 +105,10 @@ func (m *workspace) replaceRows(rows []sessionRow) {
 }
 
 type agentView struct {
-	it     core.Iteration
-	events timeline
-	text   string
+	it          core.Iteration
+	events      timeline
+	permissions []harnesskit.Event
+	text        string
 }
 
 func iterationHeader(it core.Iteration) string {
@@ -257,6 +258,7 @@ func (m *workspace) receive(x streamUpdate) tea.Cmd {
 		data.renderExec()
 		m.historyInfo = ""
 		m.iteration, m.journal, m.events = data.it, data.text, data.events
+		m.iterationPermissions = data.permissions
 	case threadSnapshot:
 		m.restoreHistory(data)
 	case core.ThreadBatch:
@@ -267,6 +269,7 @@ func (m *workspace) receive(x streamUpdate) tea.Cmd {
 	case error:
 		hint := "Stream stopped · F5 retry · "
 		if m.selected.kind == "agent" {
+			m.iterationPermissions = nil
 			hint = "Output disconnected · retrying · "
 		}
 		m.historyInfo = hint + execution(options{}, data).Error()
