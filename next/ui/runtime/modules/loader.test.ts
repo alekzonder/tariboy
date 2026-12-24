@@ -58,6 +58,9 @@ test("validates the catalog before import and verifies the returned ID before ac
   const stop = startModules({ ...runtime, model, report });
   await vi.waitFor(() => expect(load).toHaveBeenCalledOnce());
   expect(activate).not.toHaveBeenCalled();
+  expect(report).toHaveBeenLastCalledWith(
+    expect.objectContaining({ reload: true }),
+  );
   expect(document.head.querySelector("link")).toBeNull();
   stop();
 });
@@ -97,6 +100,11 @@ test("requires every API on the same target, cleans up and asks before changing 
   model.include(second, "c", true);
   model.select(second);
   states.setState({ b: { status: "offline", apis: {} } });
+  const connected = states.getState().c;
+  states.setState({ c: { status: "offline", apis: {} } });
+  expect(runtime.hasModule("sample")).toBe(true);
+  expect(dispose).not.toHaveBeenCalled();
+  states.setState({ c: connected });
   expect(activate).toHaveBeenCalledOnce();
   expect(document.head.querySelector('link[rel="stylesheet"]')).toBeTruthy();
   const updated = JSON.stringify([sample]).replaceAll(digest, "a".repeat(64));
@@ -137,5 +145,33 @@ test("revoked imports cannot activate after a workspace change", async () => {
   await pending.promise;
   expect(create).not.toHaveBeenCalled();
   expect(runtime.hasModule(sample.id)).toBe(false);
+  stop();
+});
+
+test("failed script loads can recover on a later successful refresh of the same digest", async () => {
+  const model = createWorkspaces({ servers: [] });
+  const runtime = createRegistry();
+  const report = vi.fn();
+  const entry = { ...sample, apis: { required: {}, optional: {} } };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json([entry])),
+  );
+  const activate = vi.fn();
+  load
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ create: () => ({ id: entry.id, activate }) });
+  const stop = startModules({ ...runtime, model, report });
+  await vi.waitFor(() =>
+    expect(report).toHaveBeenLastCalledWith(
+      expect.objectContaining({ messages: ["Could not activate sample."] }),
+    ),
+  );
+  model.addGroup("Other");
+  expect(load).toHaveBeenCalledOnce();
+  window.dispatchEvent(new Event("focus"));
+  await vi.waitFor(() => expect(runtime.hasModule(entry.id)).toBe(true));
+  expect(activate).toHaveBeenCalledOnce();
+  expect(report).toHaveBeenLastCalledWith({ messages: [], reload: false });
   stop();
 });

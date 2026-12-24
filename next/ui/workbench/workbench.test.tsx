@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createCoreClient } from "@tariboy/core-client";
+import { useServers } from "@tariboy/ui-sdk";
 import { threads } from "../features/threads";
 import { operations } from "../features/operations";
 import { useDraft } from "../features/threads/delivery";
@@ -777,3 +778,89 @@ test.each(["short log page", "stalled log"])(
     expect(screen.getAllByText(/First page/)).toHaveLength(1);
   },
 );
+
+test("isolates toolbar icons and scopes their SDK hooks to compatible servers", async () => {
+  const { runtime, model } = setup();
+  const states = model.connections.states;
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    act(() => {
+      const a = states.getState().A;
+      states.setState({ A: { ...a, apis: { ...a.apis, demo: "1.0.0" } } });
+      runtime.register(
+        {
+          id: "demo",
+          activate({ commands }) {
+            commands.register({
+              id: "restricted",
+              title: "Restricted",
+              icon: () => (
+                <span>
+                  Targets{" "}
+                  {useServers()
+                    .map((s) => s.id)
+                    .join()}
+                </span>
+              ),
+              execute: vi.fn(),
+            });
+            commands.register({
+              id: "broken",
+              title: "Broken",
+              icon: () => {
+                throw new Error("private");
+              },
+              execute: vi.fn(),
+            });
+          },
+        },
+        { required: { demo: "1.0.0" }, optional: {} },
+      );
+    });
+    expect(screen.getByText("Targets A")).toBeTruthy();
+    expect(screen.getByText("This component is unavailable.")).toBeTruthy();
+    await screen.findByLabelText("Filter threads");
+  } finally {
+    errors.mockRestore();
+  }
+});
+
+test("disconnected module screens show reconnection guidance and withhold actions until recovery", () => {
+  history.replaceState(null, "", "/w/default/m/demo/main");
+  const { runtime, model } = setup();
+  const states = model.connections.states;
+  const a = states.getState().A;
+  const connected = { ...a, apis: { ...a.apis, demo: "1.0.0" } };
+  act(() => {
+    states.setState({ A: connected });
+    runtime.register(
+      {
+        id: "demo",
+        activate({ screens, commands }) {
+          screens.register({
+            id: "main",
+            scope: "workspace",
+            path: "main",
+            component: () => <p>Demo data</p>,
+          });
+          commands.register({
+            id: "run",
+            title: "Run demo",
+            icon: () => null,
+            execute: vi.fn(),
+          });
+        },
+      },
+      { required: { demo: "1.0.0" }, optional: {} },
+    );
+  });
+  expect(screen.getByText("Demo data")).toBeTruthy();
+  expect(screen.getByLabelText("Run demo")).toBeTruthy();
+  act(() => states.setState({ A: { status: "offline", apis: {} } }));
+  expect(screen.getByText(/Reconnect a compatible server/)).toBeTruthy();
+  expect(screen.queryByText("Demo data")).toBeNull();
+  expect(screen.queryByLabelText("Run demo")).toBeNull();
+  act(() => states.setState({ A: connected }));
+  expect(screen.getByText("Demo data")).toBeTruthy();
+  expect(screen.getByLabelText("Run demo")).toBeTruthy();
+});
