@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"os"
 	"time"
 
 	"github.com/alekzonder/tariboy/next/libs/moduleproto"
@@ -13,12 +14,17 @@ import (
 
 func main() {
 	var registry rpckit.Registry
-	if err := rpckit.Register(&registry, "messages.ping", func(context.Context, struct{}) (string, error) {
-		return "pong", nil
-	}); err != nil {
+	contract, err := registerServices(&registry)
+	if err != nil {
 		log.Fatal(err)
 	}
-	if err := rpckit.Register(&registry, "messages.count", count); err != nil {
+	if len(os.Args) == 2 && os.Args[1] == "--api-contract" {
+		if err := json.NewEncoder(os.Stdout).Encode(contract); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if err := contract.Register(&registry); err != nil {
 		log.Fatal(err)
 	}
 	if err := moduleproto.RegisterOperations(&registry); err != nil {

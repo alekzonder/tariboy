@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"slices"
@@ -9,6 +10,7 @@ import (
 	"github.com/alekzonder/tariboy/next/core/internal/module"
 	"github.com/alekzonder/tariboy/next/core/internal/service"
 	"github.com/alekzonder/tariboy/next/libs/moduleproto"
+	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
 // Services resolves qualified methods and tools against live provider sessions.
@@ -19,6 +21,21 @@ type Services struct {
 	}
 	snapshot func(context.Context, agentName) (moduleproto.AgentSnapshot, error)
 	grants   func(context.Context, string) ([]string, error)
+}
+
+// Contracts snapshots all active providers, including untyped providers with a zero Contract.
+func (s *Services) Contracts() map[string]moduleproto.Contract {
+	out := make(map[string]moduleproto.Contract)
+	for _, session := range s.host.Active() {
+		c := session.Contract
+		c.Methods = slices.Clone(c.Methods)
+		for i, m := range c.Methods {
+			c.Methods[i].Params = bytes.Clone(m.Params)
+			c.Methods[i].Result = bytes.Clone(m.Result)
+		}
+		out[session.Manifest.Name] = c
+	}
+	return out
 }
 
 // Call invokes a provider as the operator. A successful result is json.RawMessage.
@@ -80,6 +97,13 @@ func (s *Services) invoke(ctx context.Context, p *module.Session, method string,
 		return (tool == "" || grant(ctx)) && s.host.Ready(p.Manifest.Name) == p
 	}
 	return service.Checked(ctx, p.Context, allowed, func(ctx context.Context) (any, error) {
+		if version := rpckit.APIVersion(ctx); tool == "" && version != "" {
+			if !rpckit.CompatibleAPI(p.Contract.Version, version) {
+				return nil, &rpckit.Error{Code: rpckit.IncompatibleAPI, Message: "incompatible module API"}
+			}
+			// The host consumed this requirement. Do not pass it on to provider callbacks.
+			ctx = rpckit.WithAPIVersion(ctx, "")
+		}
 		if params == nil {
 			params = json.RawMessage("{}")
 		}
