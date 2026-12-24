@@ -42,6 +42,16 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y tmux
         if: matrix.job != 'Frontend'
       - run: make -C next ${{ matrix.target }}
+      - name: Verify release versions and published Core dependencies
+        if: matrix.job == 'Backend' && startsWith(github.head_ref, 'release/next-')
+        working-directory: next
+        env:
+          GOWORK: 'off'
+        run: |
+          version=$(cat scripts/release-version.txt)
+          test "$(./bin/tariboy version)" = "$version"
+          test "$(./bin/tariboy --version)" = "$version"
+          bash scripts/core-consumer-test.sh --published-deps
       - name: Check concurrent transport and session handling
         if: matrix.job == 'Backend'
         working-directory: next
