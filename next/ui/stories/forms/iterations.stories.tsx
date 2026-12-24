@@ -1,0 +1,12 @@
+import { agentPanel } from "./agent-forms";
+export default { title: "Patterns/Agent dialogs" };
+export const Actions = agentPanel([]);
+export const MoreActions = agentPanel(["More actions"]);
+export const AgentDetails = agentPanel(["Agent details"]);
+export const ProcessStatus = agentPanel(["Process status"]);
+export const Iterations = agentPanel(["Iterations"]);
+export const IterationDetails = agentPanel(["Iteration details"]);
+export const IterationHistory = agentPanel(["Iteration history"]);
+export const ViewLogs = agentPanel(["View logs"]);
+export const ModelUsage = agentPanel(["More actions", "Model usage"]);
+export const ProxyTranscript = agentPanel(["More actions", "Proxy transcript"]);

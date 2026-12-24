@@ -1,0 +1,172 @@
+import { useRef, useState, type ReactNode, type Ref } from "react";
+import {
+  ArrowUp,
+  Check,
+  ChevronDown,
+  Folder,
+  FolderOpen,
+  X,
+} from "lucide-react";
+import {
+  Button,
+  IconButton,
+  ListItem,
+  TextInput,
+  ValidationMessage,
+} from "./controls";
+
+export function Composer({
+  label,
+  placeholder,
+  value,
+  change,
+  submit,
+  children,
+  disabled,
+  inputRef,
+}: {
+  label: string;
+  placeholder: string;
+  value: string;
+  change: (v: string) => void;
+  submit: () => void;
+  children: ReactNode;
+  disabled?: boolean;
+  inputRef?: Ref<HTMLTextAreaElement>;
+}) {
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!disabled) submit();
+      }}
+    >
+      <textarea
+        ref={inputRef}
+        aria-label={label}
+        placeholder={placeholder}
+        rows={2}
+        value={value}
+        disabled={disabled}
+        onChange={(e) => change(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            submit();
+          }
+        }}
+      />
+      <div className="controls">{children}</div>
+    </form>
+  );
+}
+
+export function ComposerArea({
+  children,
+  meta,
+}: {
+  children: ReactNode;
+  meta: ReactNode;
+}) {
+  return (
+    <div className="compose">
+      {children}
+      <div className="meta">{meta}</div>
+    </div>
+  );
+}
+export function SendButton({
+  label,
+  disabled,
+}: {
+  label: string;
+  disabled?: boolean;
+}) {
+  return (
+    <IconButton
+      variant="send"
+      type="submit"
+      icon={ArrowUp}
+      disabled={disabled}
+      label={label}
+    />
+  );
+}
+
+export function DirectoryPicker({
+  cwd,
+  folders,
+  change,
+  home,
+}: {
+  cwd: string;
+  folders: string[];
+  change: (path: string) => void;
+  home?: string;
+}) {
+  const [path, setPath] = useState(cwd);
+  const directory = useRef<HTMLDialogElement>(null);
+  const display = (p: string) =>
+    home && p.startsWith(home + "/") ? "~" + p.slice(home.length) : p;
+  return (
+    <>
+      <Button
+        className="folder"
+        title={cwd}
+        aria-label={"Working directory " + display(cwd)}
+        onClick={() => {
+          setPath(cwd);
+          directory.current?.showModal();
+        }}
+      >
+        <Folder />
+        <span>{display(cwd)}</span>
+        <ChevronDown />
+      </Button>
+      <dialog ref={directory} aria-label="Working directory">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!path.trim().startsWith("/")) return;
+            change(path.trim());
+            directory.current?.close();
+          }}
+        >
+          <div className="line">
+            <strong>Working directory</strong>
+            <IconButton
+              icon={X}
+              label="Close"
+              onClick={() => directory.current?.close()}
+            />
+          </div>
+          <TextInput
+            aria-label="Directory path"
+            autoFocus
+            value={path}
+            onChange={(e) => setPath(e.target.value)}
+            placeholder="/path/to/project"
+          />
+          {path.trim() && !path.trim().startsWith("/") && (
+            <ValidationMessage>Enter an absolute path.</ValidationMessage>
+          )}
+          <div className="caption">Recent folders</div>
+          {folders.map((f) => (
+            <ListItem key={f} onClick={() => setPath(f)}>
+              <FolderOpen />
+              <span>{display(f)}</span>
+              {path === f && <Check />}
+            </ListItem>
+          ))}
+          <Button
+            variant="action"
+            type="submit"
+            disabled={!path.trim().startsWith("/")}
+          >
+            Use folder
+          </Button>
+        </form>
+      </dialog>
+    </>
+  );
+}
