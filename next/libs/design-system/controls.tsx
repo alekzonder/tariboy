@@ -1,5 +1,10 @@
-import { useId, type ComponentProps, type ReactNode } from "react";
-import { ChevronDown, type LucideIcon } from "lucide-react";
+import {
+  useId,
+  type ComponentType,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
+import { ChevronDown } from "lucide-react";
 
 type ButtonProps = ComponentProps<"button"> & {
   variant?: "plain" | "outlined" | "action" | "icon" | "send" | "halt";
@@ -30,7 +35,10 @@ export function IconButton({
   icon: Element,
   label,
   ...props
-}: ButtonProps & { icon: LucideIcon; label: string }) {
+}: ButtonProps & {
+  icon: ComponentType<{ "aria-hidden": boolean }>;
+  label: string;
+}) {
   return (
     <Button variant="icon" title={label} aria-label={label} {...props}>
       <Element aria-hidden />

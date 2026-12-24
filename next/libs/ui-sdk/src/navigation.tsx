@@ -7,6 +7,7 @@ import {
 import type { WorkspaceContext } from "./module.ts";
 
 export type LocationOptions = {
+  workspaceId?: string;
   serverId?: string;
   params?: Record<string, string>;
   target?: "new";
@@ -47,6 +48,7 @@ type LinkProps = LocationOptions & { screen: string } & Omit<
 
 export function Link({
   screen,
+  workspaceId,
   serverId,
   params,
   target,
@@ -54,7 +56,7 @@ export function Link({
   ...props
 }: LinkProps) {
   const nav = useNavigation();
-  const options = { serverId, params, target };
+  const options = { workspaceId, serverId, params, target };
   return (
     <a
       {...props}

@@ -147,3 +147,10 @@ export function usePreference<T>(
 ) {
   return useHost().usePreference(useContext(Owner), key, initial, options);
 }
+export function serverName(servers: Server[], id: string) {
+  const match = servers.find((s) => s.id === id);
+  if (!match) return id;
+  return servers.some((s) => s.name === match.name && s.id !== id)
+    ? match.name + " (" + match.url + ")"
+    : match.name;
+}

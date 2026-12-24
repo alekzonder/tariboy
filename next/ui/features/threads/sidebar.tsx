@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Activity,
   EmptyState,
@@ -10,11 +10,12 @@ import {
   Link,
   useServers,
   useConnection,
+  usePreference,
   useWorkspaceContext,
   useWorkspaceWatch,
 } from "@tariboy/ui-sdk";
 import { CirclePlus, MessagesSquare } from "lucide-react";
-import { serverName, threadList } from "./api";
+import { matchesThread, serverName, threadList } from "./api";
 
 export function ThreadNavigation() {
   const { screen } = useWorkspaceContext();
@@ -51,10 +52,7 @@ export function ThreadList({ compact = false }: { compact?: boolean }) {
     })),
   );
   const matches = rows.filter(({ thread, server }) =>
-    [thread.title, thread.native_title, thread.cwd, server]
-      .join(" ")
-      .toLowerCase()
-      .includes(filter.toLowerCase()),
+    matchesThread(thread, server, filter),
   );
   if (!compact && !rows.length && !errors.length)
     return (
@@ -78,9 +76,9 @@ export function ThreadList({ compact = false }: { compact?: boolean }) {
   if (compact && !rows.length) return null;
   return (
     <div
-      className={compact ? undefined : "column"}
+      className={compact ? undefined : "column thread-page"}
       style={{
-        marginBlock: compact ? "var(--tb-space-10)" : "7vh",
+        marginBlock: compact ? "var(--tb-space-10)" : undefined,
         overflowWrap: "anywhere",
       }}
     >
@@ -102,10 +100,7 @@ export function ThreadList({ compact = false }: { compact?: boolean }) {
           ))}
           {isLoading && <p role="status">Loading threads…</p>}
           {rows.length > 0 && (
-            <div
-              className="field"
-              style={{ marginBlock: "var(--tb-space-16)" }}
-            >
+            <div className="field" style={{ marginBlock: "var(--tb-space-4)" }}>
               <SearchInput
                 aria-label="Filter threads"
                 value={filter}
@@ -138,11 +133,53 @@ export function ThreadList({ compact = false }: { compact?: boolean }) {
                 {server} · {thread.cwd}
               </small>
             </span>
-            <Activity state={thread.status} />
+            <ThreadActivity
+              id={thread.id}
+              serverId={id}
+              status={thread.status}
+              updated={thread.updated_at}
+              current={id === serverId && params.id === thread.id}
+              compact={compact}
+            />
           </Link>
         );
       })}
     </div>
+  );
+}
+
+function ThreadActivity({
+  id,
+  serverId,
+  status,
+  updated,
+  current,
+  compact,
+}: {
+  id: string;
+  serverId: string;
+  status: string;
+  updated: string;
+  current: boolean;
+  compact: boolean;
+}) {
+  const revision = updated + " " + status;
+  const [seen, mark] = usePreference<string | undefined>(
+    "seen/" + id,
+    undefined,
+    { scope: "server", serverId },
+  );
+  useEffect(() => {
+    if (!seen || (current && seen !== revision)) mark(revision);
+  }, [seen, current, revision]);
+  return (
+    <Activity
+      state={
+        compact && !current && seen && seen !== revision && status === "ready"
+          ? "Updated"
+          : status
+      }
+    />
   );
 }
 

@@ -12,6 +12,7 @@ import {
   ModuleProvider,
   WorkspaceProvider,
   type ResourceRef,
+  type SearchContext,
   type DataHost,
   type ConnectionState,
 } from "@tariboy/ui-sdk";
@@ -24,9 +25,12 @@ import {
   type Workspace,
 } from "./workspaces";
 import { useHistory, type Route } from "./navigation";
-import type { Registry } from "./registry";
+import type { Registry, RegisteredWidget } from "./registry";
 
-class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+export class Boundary extends Component<
+  { children: ReactNode },
+  { failed: boolean }
+> {
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
@@ -41,6 +45,11 @@ class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
 }
 
 const WorkbenchContext = createContext<{
+  runtime: Registry;
+  profileKey: string;
+  cached: SearchContext["cached"];
+  widgets: Registry["widgets"];
+  widget(entry: RegisteredWidget): ReactNode;
   route: Route;
   model: Workspaces;
   group: Workspace;
@@ -109,6 +118,7 @@ export function Provider({
     };
   const rpc = (id: string) =>
     group.serverIds.includes(id) ? model.connections.rpc(id) : unavailable;
+  const { cached, ...hooks } = model.queries.hooks(connection, rpc);
   const data: DataHost = {
     connection,
     rpc,
@@ -118,7 +128,7 @@ export function Provider({
             compatible(connection(s.id).apis[req.api], req.version),
           )
         : members,
-    ...model.queries.hooks(connection, rpc),
+    ...hooks,
     usePreference(owner, key, initial, options) {
       return model.preferences.useValue(
         group.id,
@@ -132,20 +142,28 @@ export function Provider({
       );
     },
   };
-  const slot = (name: string, parents: string[] = []): ReactNode => {
-    if (parents.includes(name)) return null;
-    const widgets = runtime.widgets(name).filter((widget) => {
+  workspace.apiAvailable = ({ serverId, api, version }) =>
+    data.servers({ api, version }).some((s) => !serverId || s.id === serverId);
+  const widgets = (name: string) =>
+    runtime.widgets(name).filter((widget) => {
       try {
         return !widget.when || widget.when(workspace);
       } catch {
         return false;
       }
     });
-    if (!widgets.length) return null;
+  const slot = (
+    name: string,
+    parents: string[] = [],
+    entry?: RegisteredWidget,
+  ): ReactNode => {
+    if (parents.includes(name)) return null;
+    const visible = entry ? [entry] : widgets(name);
+    if (!visible.length) return null;
     const nested = (child: string) => slot(child, [...parents, name]);
     return (
       <WorkspaceProvider value={{ workspace, navigation, slot: nested }}>
-        {widgets.map(({ key, owner, component: Widget }) => (
+        {visible.map(({ key, owner, component: Widget }) => (
           <Boundary key={key + profileKey}>
             <ModuleProvider value={owner}>
               <Widget />
@@ -174,6 +192,11 @@ export function Provider({
       <DataProvider value={data}>
         <WorkbenchContext.Provider
           value={{
+            runtime,
+            profileKey,
+            cached,
+            widgets,
+            widget: (entry) => slot(entry.slot, [], entry),
             model,
             group,
             switchWorkspace,

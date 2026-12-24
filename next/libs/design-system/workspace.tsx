@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+  type Ref,
+} from "react";
 import { ChevronLeft, ChevronRight, PanelLeft, PanelRight } from "lucide-react";
 import { Button, IconButton } from "./controls.tsx";
 
@@ -10,6 +17,7 @@ export function WorkspaceShell({
   sidebar,
   inspector,
   navigationKey,
+  panels,
   children,
 }: {
   title: string;
@@ -19,10 +27,19 @@ export function WorkspaceShell({
   sidebar: ReactNode;
   inspector?: ReactNode;
   navigationKey?: string;
+  panels?: {
+    sidebar: boolean;
+    inspector: boolean;
+    sidebarWidth: number;
+    inspectorWidth: number;
+    toggle(panel: "sidebar" | "inspector"): void;
+  };
   children: ReactNode;
 }) {
-  const [hidden, hide] = useState(false);
-  const [collapsed, collapse] = useState(false);
+  const [hiddenLocal, hide] = useState(false);
+  const hidden = panels ? !panels.sidebar : hiddenLocal;
+  const [collapsedLocal, collapse] = useState(false);
+  const collapsed = panels ? !panels.inspector : collapsedLocal;
   const [drawer, open] = useState<"sidebar" | "inspector" | null>(null);
   const [mobile, setMobile] = useState(false);
   const sidebarButton = useRef<HTMLButtonElement>(null);
@@ -55,7 +72,12 @@ export function WorkspaceShell({
     if (!drawer) return;
     if (drawer === "inspector" && !inspector) close();
     const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented) close();
+      if (
+        e.key === "Escape" &&
+        !e.defaultPrevented &&
+        !document.querySelector("dialog[open]")
+      )
+        close();
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
@@ -63,7 +85,8 @@ export function WorkspaceShell({
 
   function toggle(panel: "sidebar" | "inspector", button: HTMLButtonElement) {
     if (!mobile) {
-      if (panel === "sidebar") hide(!hidden);
+      if (panels) panels.toggle(panel);
+      else if (panel === "sidebar") hide(!hidden);
       else collapse(!collapsed);
     } else if (drawer === panel) close();
     else {
@@ -76,6 +99,14 @@ export function WorkspaceShell({
     inspector && (mobile ? drawer === "inspector" : !collapsed);
   return (
     <main
+      style={
+        panels
+          ? ({
+              "--tb-sidebar": "min(28vw," + panels.sidebarWidth + "px)",
+              "--tb-inspector": "min(28vw," + panels.inspectorWidth + "px)",
+            } as CSSProperties)
+          : undefined
+      }
       className={(!mobile && hidden ? "hide " : "") + (drawer ? "drawer" : "")}
     >
       <TopBar

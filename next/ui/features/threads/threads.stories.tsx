@@ -31,6 +31,10 @@ const servers = ["A", "B"].map((id) => ({
 }));
 const screens: Record<string, ComponentType> = {};
 threads.activate({
+  commands: { register: () => () => {} },
+  search: { register: () => () => {} },
+  attention: { register: () => () => {} },
+  notifications: { toast: () => {} },
   screens: {
     register(screen) {
       screens["core." + screen.id] = screen.component;

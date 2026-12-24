@@ -33,6 +33,7 @@ export type Route = {
   screen?: RegisteredScreen;
   context: WorkspaceContext;
   error?: string;
+  recovery?: { workspaceId: string; name: string; resource: ResourceRef }[];
 };
 
 function resolve(
@@ -136,7 +137,7 @@ export function useHistory(
   function screenPath(id: string, options: LocationOptions = {}) {
     const screen = runtime.screens().find((screen) => screen.id === id);
     if (!screen) throw new Error("Unknown screen " + id);
-    return address(screen, workspaceId, options);
+    return address(screen, options.workspaceId ?? workspaceId, options);
   }
   const navigation: Navigation = {
     href: (id, options) => screenPath(id, options) + model.search,
@@ -157,8 +158,39 @@ export function useHistory(
         selection,
       )
     : null;
+  if (
+    route?.error === "Unknown server" ||
+    route?.error === "Unknown workspace"
+  ) {
+    route.recovery = groups.flatMap(({ id, name, serverIds }) => {
+      const target = resolve(
+        runtime,
+        path.replace(/^\/w\/[^/]+\//, "/w/" + segment(id) + "/"),
+        id,
+        serverIds,
+      );
+      const resource = target.context.resource;
+      return resource ? [{ workspaceId: id, name, resource }] : [];
+    });
+  }
   useEffect(() => {
     if (!route?.screen) return;
+    const ref = route.context.resource;
+    if (ref) {
+      const previous = model.recent.get(workspaceId) ?? [];
+      model.recent.set(
+        workspaceId,
+        [
+          ref,
+          ...previous.filter(
+            (r) =>
+              r.id !== ref.id ||
+              r.serverId !== ref.serverId ||
+              r.type !== ref.type,
+          ),
+        ].slice(0, 8),
+      );
+    }
     model.paths.set(workspaceId, { path, serverId: route.context.serverId });
     model.select(workspaceId);
     if (location.pathname === "/")

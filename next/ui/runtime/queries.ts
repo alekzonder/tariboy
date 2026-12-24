@@ -13,6 +13,7 @@ import {
 import type {
   ConnectionState,
   DataHost,
+  SearchContext,
   Operation,
   ReadResult,
   WatchOperation,
@@ -89,7 +90,8 @@ export function createQueries() {
   function hooks(
     connection: (id: string) => ConnectionState,
     rpc: (id: string) => RpcClient,
-  ): Pick<DataHost, "useRead" | "useWatches" | "useMutation"> {
+  ): Pick<DataHost, "useRead" | "useWatches" | "useMutation"> &
+    Pick<SearchContext, "cached"> {
     function target<P, R>(op: Operation<P, R>, id: string) {
       const owner = op.method.split(".")[0];
       const api = owner === "daemon" ? "core" : owner;
@@ -111,6 +113,16 @@ export function createQueries() {
       };
     }
     return {
+      cached<P, R>(op: WatchOperation<P, R>, params: P, id: string) {
+        const { enabled, key } = target(op, id);
+        if (!enabled) return;
+        return client.getQueryData<ReadResult<R>>([
+          ...key,
+          canonical(params),
+          "watch",
+          enabled,
+        ])?.data;
+      },
       useRead(op, params, { serverId }) {
         const { enabled, key, error, rpc } = target(op, serverId);
         const result = useQuery(

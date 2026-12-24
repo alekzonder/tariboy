@@ -32,6 +32,14 @@ Choose a scenario in the panel or change the `scenario` parameter in the entry l
 | `permission-request`                  | Send a message to pause for permission. Try a busy follow-up or cancel the turn.                                                              |
 | `send-error`                          | Send to see an explicit refusal. Edit or dismiss the failed message.                                                                          |
 
+## Workbench
+
+Press Ctrl+K or Cmd+K, or use **Command palette**. Open a recent resource, run a command, or search loaded threads by title, directory or server. Arrow keys move between results, Enter selects and Escape closes the dialog and restores focus. A failed search source leaves the others available. Search uses the current workspace and makes no additional RPC calls.
+
+Use **Copy link** on a resource to share the current screen. Links use local workspace and server IDs. If the workspace is missing but the server is known, choose an available workspace. Unknown servers stay disconnected. The **Attention center** lists pending requests by server. The count follows live data and clears as requests are resolved. The sidebar marks completed updates until you open the thread.
+
+Use **Layout settings** to choose panel widths in pixels and move, collapse or hide available sections. Widths apply to this browser. Section order, visibility and desktop panel toggles are saved for the workspace. On narrow screens the Sidebar and Inspector open one at a time above the current screen. An Inspector with no applicable sections has no toggle. The [Workbench playground](http://127.0.0.1:32781/playground?scenario=workbench) adds a pending review, a delayed result and an unavailable Archive source. Open the thread on B to arrange the Inspector sections. Playground keeps layout changes in memory until reset.
+
 ## Threads
 
 Open **New thread**, choose a server and enter the absolute directory on that server. Only installed session harnesses appear. The server checks the folder and reports model, effort and permission choices. You can type a model or effort outside the suggestions. **Ask for approval** is selected when supported. Otherwise choose a mode explicitly. **Default** uses the harness’s own policy.
@@ -98,6 +106,15 @@ For isolated scenarios, pass `createWorkspaces({ servers, client, apis })` to th
 Use `defineModule({id, activate})`. Inside `activate`, call `ctx.screens.register` with a local ID, path, scope and component. For example, the `tasks` module can register a server screen with ID `item` and path `items/:id`. Open it with `useNavigation().open("tasks.item", {serverId, params: {id}})` or render `<Link screen="tasks.item" serverId={serverId} params={{id}}>View item</Link>`. Set `target` to `"new"` for a new tab. Workspace screens omit the server ID. Routes with fewer parameters take priority. Within one module and scope, changing only a parameter name does not make a route distinct. Read the current screen, parameters, resource and selection through `useWorkspaceContext()`.
 
 Use `ctx.slots.register(name, {id, component, order, when})` to add widgets. Hosts render `sidebar.navigation`, `sidebar.sections`, `workspace.toolbar` and `context.sections`. Modules can mount their own slots with `<Slot name="tasks.details" />`. Widgets render only when their slot is mounted and their optional `when` predicate passes. If a nested slot repeats an ancestor, that branch stops at the repeated slot. Lower order comes first, then the qualified ID. Each registration returns a cleanup function. Deactivating a module removes all its entries and calls the optional cleanup returned by `activate`.
+
+## Commands, search and attention
+
+Register contributions inside `activate(ctx)`. Each registration returns a disposer and uses the module namespace. Widgets may provide a readable `title` for Layout settings. A widget or command can test `context.apiAvailable?.({api, version, serverId})` in its `when` predicate. Omitting the server ID checks for any compatible target.
+
+- `ctx.commands.register({id, title, execute, when, icon})` calls `execute(context, navigation)`. The optional icon also puts the command on the toolbar. After an action succeeds, `ctx.notifications.toast({type: "success", message: "Link copied"})` displays a short confirmation.
+- `ctx.search.register({id, title, search})` receives `search(query, {signal, workspace, servers, cached})`. Return an array or promise of `{title, resource}` results. Read a current watch snapshot with `cached(operation, params, serverId)`. Respect the abort signal when searching asynchronously.
+- `ctx.attention.register({id, source: usePending})` mounts one React hook in the module context. Return the current array of `{id, title, resource}` items. Use stable IDs for individual requests and remove items when they disappear from the watched data. Keep prompts, arguments and credentials out of titles.
+- A resource is `{serverId, type, id}` where `type` is the qualified ID of a server screen with a single `:id` parameter, such as `core.thread`. Recent resources are kept in memory per workspace and cleared for a server when its profile ends.
 
 ## Using the design system
 
