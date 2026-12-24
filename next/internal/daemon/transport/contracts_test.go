@@ -58,3 +58,28 @@ func TestDiscoverCommandSchema(t *testing.T) {
 		}
 	}
 }
+
+func TestIdleThreadNullableBatch(t *testing.T) {
+	doc, err := CoreDocument()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(threadEvents{ID: "idle"})
+	if !strings.Contains(string(raw), `"events":null`) {
+		t.Fatal(string(raw))
+	}
+	for _, m := range doc.Methods {
+		if m.Name != "core.thread.events" {
+			continue
+		}
+		for _, p := range m.Params {
+			if p.Name == "events" {
+				b, _ := json.Marshal(p.Schema)
+				if strings.Contains(string(b), `"type":["array","null"]`) {
+					return
+				}
+			}
+		}
+	}
+	t.Fatal("event batch must describe a nil slice")
+}

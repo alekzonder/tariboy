@@ -64,7 +64,7 @@ func New(baseURL string, o Options) (*Connection, error) {
 	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || (u.Scheme != "http" && u.Scheme != "https") {
 		return nil, errors.New("expected an absolute HTTP(S) base URL without credentials, query or fragment")
 	}
-	if u.Scheme == "http" && !loopback(u.Hostname(), o.Client) {
+	if u.Scheme == "http" && !loopback(u.Hostname(), o) {
 		return nil, errors.New("remote endpoints require HTTPS")
 	}
 	switch {
@@ -97,8 +97,8 @@ func New(baseURL string, o Options) (*Connection, error) {
 }
 
 // rpckit.UnixClient conventionally uses http://local as the socket authority.
-func loopback(host string, client *http.Client) bool {
-	return host == "localhost" || net.ParseIP(host).IsLoopback() || host == "local" && client != nil && client.Transport != nil
+func loopback(host string, o Options) bool {
+	return host == "localhost" || net.ParseIP(host).IsLoopback() || host == "local" && o.Anonymous && o.Client != nil && o.Client.Transport != nil
 }
 
 func (c *Connection) replace(old *account, token string) *account {

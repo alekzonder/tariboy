@@ -1,0 +1,5498 @@
+{
+  "openrpc": "1.4.0",
+  "info": {
+    "title": "core",
+    "version": "1.0.0"
+  },
+  "x-tariboy-apis": {
+    "core": "1.0.0"
+  },
+  "methods": [
+    {
+      "name": "core.agent.activity",
+      "summary": "List agents with their latest iteration",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "after",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.agent.AgentActivityPage"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ],
+      "x-tariboy-watch": {
+        "subscribe": "daemon.watch",
+        "notify": "daemon.changed",
+        "cancel": "daemon.unwatch"
+      }
+    },
+    {
+      "name": "core.agent.assign",
+      "summary": "Pin an agent to an image",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "ref",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.agent.Agent"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.agent.create",
+      "summary": "Create an agent",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "harness",
+          "required": true,
+          "schema": {
+            "enum": [
+              "claude",
+              "codex",
+              "cursor",
+              "opencode",
+              "stub"
+            ],
+            "type": "string"
+          }
+        },
+        {
+          "name": "image",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "capabilities",
+          "required": false,
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "cwd",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "effort",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "execution_mode",
+          "required": false,
+          "schema": {
+            "enum": [
+              "exec",
+              "tmux",
+              "session"
+            ],
+            "type": "string"
+          }
+        },
+        {
+          "name": "interactive",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "interval_seconds",
+          "required": false,
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "model",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "permission_mode",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "prompt",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "session_policy",
+          "required": false,
+          "schema": {
+            "enum": [
+              "fresh",
+              "persistent"
+            ],
+            "type": "string"
+          }
+        },
+        {
+          "name": "timeout_seconds",
+          "required": false,
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.agent.Agent"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.agent.get",
+      "summary": "Show agent settings",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.agent.Agent"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ],
+      "x-tariboy-watch": {
+        "subscribe": "daemon.watch",
+        "notify": "daemon.changed",
+        "cancel": "daemon.unwatch"
+      }
+    },
+    {
+      "name": "core.agent.list",
+      "summary": "List agents",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "after",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "items": {
+            "$ref": "#/components/schemas/core.agent.Agent"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ],
+      "x-tariboy-watch": {
+        "subscribe": "daemon.watch",
+        "notify": "daemon.changed",
+        "cancel": "daemon.unwatch"
+      }
+    },
+    {
+      "name": "core.agent.remove",
+      "summary": "Remove an agent and its data",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.agent.session.reset",
+      "summary": "Forget the persistent session and disable automatic runs",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.agent.start",
+      "summary": "Enable automatic iterations",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.agent.stop",
+      "summary": "Stop automatic and active iterations",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.agent.update",
+      "summary": "Update selected agent settings",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "capabilities",
+          "required": false,
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "cwd",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "effort",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "execution_mode",
+          "required": false,
+          "schema": {
+            "enum": [
+              "exec",
+              "tmux",
+              "session"
+            ],
+            "type": "string"
+          }
+        },
+        {
+          "name": "harness",
+          "required": false,
+          "schema": {
+            "enum": [
+              "claude",
+              "codex",
+              "cursor",
+              "opencode",
+              "stub"
+            ],
+            "type": "string"
+          }
+        },
+        {
+          "name": "image",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "interactive",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "interval_seconds",
+          "required": false,
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "model",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "permission_mode",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "prompt",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "session_policy",
+          "required": false,
+          "schema": {
+            "enum": [
+              "fresh",
+              "persistent"
+            ],
+            "type": "string"
+          }
+        },
+        {
+          "name": "timeout_seconds",
+          "required": false,
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.agent.Agent"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.harness.inspect",
+      "summary": "Show harness installation, settings and capabilities",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "cwd",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "mode",
+          "required": false,
+          "schema": {
+            "enum": [
+              "session",
+              "exec",
+              "tmux"
+            ],
+            "type": "string"
+          }
+        },
+        {
+          "name": "model",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "refresh",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.harness.inspection"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.harness.list",
+      "summary": "List built-in session harnesses",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "items": {
+            "$ref": "#/components/schemas/core.harness.Capabilities"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.image.build",
+      "summary": "Build an image from a local directory",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "source",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "no_cache",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "tags",
+          "required": false,
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.image.Info"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.image.inspect",
+      "summary": "Show an image by reference",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "ref",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.image.Info"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.image.list",
+      "summary": "List images",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "items": {
+            "$ref": "#/components/schemas/core.image.Info"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.image.pull",
+      "summary": "Pull an image from an OCI registry",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "ref",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.image.Info"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.image.push",
+      "summary": "Push a local image to an OCI registry",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "ref",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "target",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.image.Info"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.iteration.cancel",
+      "summary": "Cancel a running iteration",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.iteration.get",
+      "summary": "Show an iteration",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.iteration.Iteration"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ],
+      "x-tariboy-watch": {
+        "subscribe": "daemon.watch",
+        "notify": "daemon.changed",
+        "cancel": "daemon.unwatch"
+      }
+    },
+    {
+      "name": "core.iteration.history",
+      "summary": "Read native history and its scope",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.iteration.IterationHistory"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.iteration.list",
+      "summary": "List iterations for an agent",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "after",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "items": {
+            "$ref": "#/components/schemas/core.iteration.Iteration"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ],
+      "x-tariboy-watch": {
+        "subscribe": "daemon.watch",
+        "notify": "daemon.changed",
+        "cancel": "daemon.unwatch"
+      }
+    },
+    {
+      "name": "core.iteration.logs",
+      "summary": "Read the combined iteration journal or a single log stream",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "stream",
+          "required": false,
+          "schema": {
+            "enum": [
+              "stdout",
+              "stderr",
+              "shim",
+              "core"
+            ],
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.iteration.output",
+      "summary": "Read the current iteration output",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.iteration.IterationOutput"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ],
+      "x-tariboy-watch": {
+        "subscribe": "daemon.watch",
+        "notify": "daemon.changed",
+        "cancel": "daemon.unwatch"
+      }
+    },
+    {
+      "name": "core.iteration.resize",
+      "summary": "Resize the live terminal",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "cols",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "rows",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.iteration.screen",
+      "summary": "Capture a running tmux pane",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.iteration.send",
+      "summary": "Steer a session turn or send text and Enter to tmux",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "text",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.iteration.send-keys",
+      "summary": "Write ordered text and keys to a running tmux pane",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "items",
+          "required": true,
+          "schema": {
+            "items": {
+              "$ref": "#/components/schemas/core.iteration.KeyItem"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.iteration.start",
+      "summary": "Run one iteration",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "prompt",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.iteration.Iteration"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.iteration.status",
+      "summary": "Show live process status",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.iteration.StatusResult"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.mail.list",
+      "summary": "List incoming, sent or threaded letters",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "after",
+          "required": false,
+          "schema": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        {
+          "name": "sent",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "thread",
+          "required": false,
+          "schema": {
+            "format": "int64",
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "items": {
+            "$ref": "#/components/schemas/core.mail.Letter"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ],
+      "x-tariboy-watch": {
+        "subscribe": "daemon.watch",
+        "notify": "daemon.changed",
+        "cancel": "daemon.unwatch"
+      }
+    },
+    {
+      "name": "core.mail.read",
+      "summary": "Read a letter and mark it read",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "format": "int64",
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.mail.Letter"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.mail.reply",
+      "summary": "Answer a pending request",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        {
+          "name": "text",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.mail.Letter"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.mail.send",
+      "summary": "Send a request or notice",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "text",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "to",
+          "required": true,
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "deadline",
+          "required": false,
+          "schema": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        {
+          "name": "key",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "notice",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "subject",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "items": {
+            "$ref": "#/components/schemas/core.mail.Letter"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.module.disable",
+      "summary": "Disable a module",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.module.enable",
+      "summary": "Enable a module",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.module.inspect",
+      "summary": "Show an installed module",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.module.Info"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ],
+      "x-tariboy-watch": {
+        "subscribe": "daemon.watch",
+        "notify": "daemon.changed",
+        "cancel": "daemon.unwatch"
+      }
+    },
+    {
+      "name": "core.module.install",
+      "summary": "Install a module with approved permissions",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "approved",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/core.module.Permissions"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.module.Info"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.module.list",
+      "summary": "List installed modules",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "items": {
+            "$ref": "#/components/schemas/core.module.Info"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ],
+      "x-tariboy-watch": {
+        "subscribe": "daemon.watch",
+        "notify": "daemon.changed",
+        "cancel": "daemon.unwatch"
+      }
+    },
+    {
+      "name": "core.module.logs",
+      "summary": "Read module logs",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.module.preview",
+      "summary": "Inspect requested permissions before installation",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.module.Manifest"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.module.restart",
+      "summary": "Restart a module",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.module.uninstall",
+      "summary": "Uninstall a module and keep its data unless purged",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "purge",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.thread.cancel",
+      "summary": "Cancel active generation",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "request_id",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "run_id",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.thread.create",
+      "summary": "Register a conversation",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "cwd",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "harness",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "effort",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "harness_options",
+          "required": false,
+          "schema": {
+            "type": "object"
+          }
+        },
+        {
+          "name": "model",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "permission_mode",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "title",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.thread.Thread"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.thread.events",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "events",
+          "required": true,
+          "schema": {
+            "items": {
+              "$ref": "#/components/schemas/core.thread.Event"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        {
+          "name": "gap",
+          "required": true,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "run_id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "seq",
+          "required": true,
+          "schema": {
+            "format": "uint64",
+            "type": "integer"
+          }
+        }
+      ],
+      "x-tariboy-transports": [
+        "ws"
+      ],
+      "x-tariboy-direction": "server-to-client"
+    },
+    {
+      "name": "core.thread.get",
+      "summary": "Read conversation status and pending permissions",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.thread.Thread"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.thread.history",
+      "summary": "Read native conversation history",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "run_id",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "items": {
+            "$ref": "#/components/schemas/core.thread.Event"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.thread.list",
+      "summary": "List conversations",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "cwd",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "items": {
+            "$ref": "#/components/schemas/core.thread.Thread"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ],
+      "x-tariboy-watch": {
+        "subscribe": "daemon.watch",
+        "notify": "daemon.changed",
+        "cancel": "daemon.unwatch"
+      }
+    },
+    {
+      "name": "core.thread.remove",
+      "summary": "Remove a conversation registration",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.thread.respond",
+      "summary": "Answer a pending permission request",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "choice",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "permission",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.thread.send",
+      "summary": "Send a message or steer active generation",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "text",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.thread.unload",
+      "summary": "Release a resumable session",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.thread.update",
+      "summary": "Change selected settings",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "cwd",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "effort",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "harness",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "harness_options",
+          "required": false,
+          "schema": {
+            "type": "object"
+          }
+        },
+        {
+          "name": "model",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "permission_mode",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "title",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.thread.Thread"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.thread.watch",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "after",
+          "required": false,
+          "schema": {
+            "format": "uint64",
+            "type": "integer"
+          }
+        },
+        {
+          "name": "run_id",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "type": "boolean"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "ws"
+      ]
+    },
+    {
+      "name": "core.transcript",
+      "summary": "Read AI proxy calls for an iteration or thread",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "after",
+          "required": false,
+          "schema": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        {
+          "name": "agent",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "iteration",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "raw",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "thread",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.transcript.Page"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "daemon.changed",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "result",
+          "required": true,
+          "schema": {}
+        }
+      ],
+      "x-tariboy-transports": [
+        "ws"
+      ],
+      "x-tariboy-direction": "server-to-client"
+    },
+    {
+      "name": "daemon.discover",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/daemon.discover.Catalog"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "daemon.operation.cancel",
+      "summary": "Request cancellation",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "format": "int64",
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "daemon.operation.cleanup",
+      "summary": "Apply retention to completed operations",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "dry_run",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "older_than",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/daemon.operation.CleanupResult"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "daemon.operation.inspect",
+      "summary": "Inspect an operation",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "format": "int64",
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/daemon.operation.Operation"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ],
+      "x-tariboy-watch": {
+        "subscribe": "daemon.watch",
+        "notify": "daemon.changed",
+        "cancel": "daemon.unwatch"
+      }
+    },
+    {
+      "name": "daemon.operation.list",
+      "summary": "List recent operations",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "before",
+          "required": false,
+          "schema": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        {
+          "name": "limit",
+          "required": false,
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "items": {
+            "$ref": "#/components/schemas/daemon.operation.Operation"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "daemon.operation.logs",
+      "summary": "Read operation events",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        {
+          "name": "after",
+          "required": false,
+          "schema": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        {
+          "name": "limit",
+          "required": false,
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "items": {
+            "$ref": "#/components/schemas/daemon.operation.Event"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "daemon.operation.preview",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/daemon.operation.approval"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "daemon.operation.start",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "method",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "params",
+          "required": true,
+          "schema": {}
+        },
+        {
+          "name": "digest",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/daemon.operation.operationID"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "daemon.reindex",
+      "summary": "Rebuild the AI proxy request index",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "daemon.status",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/daemon.status.Identity"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "daemon.unwatch",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "type": "boolean"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "ws"
+      ]
+    },
+    {
+      "name": "daemon.usage",
+      "summary": "Show model usage and cost",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "agent",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "iteration",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "thread",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/daemon.usage.Usage"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "daemon.watch",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "method",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "params",
+          "required": false,
+          "schema": {}
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "type": "boolean"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "ws"
+      ]
+    }
+  ],
+  "components": {
+    "schemas": {
+      "core.agent.Agent": {
+        "additionalProperties": false,
+        "properties": {
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "cwd": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "effort": {
+            "type": "string"
+          },
+          "execution_mode": {
+            "type": "string"
+          },
+          "harness": {
+            "type": "string"
+          },
+          "image": {
+            "type": "string"
+          },
+          "interactive": {
+            "type": "boolean"
+          },
+          "interval_seconds": {
+            "type": "integer"
+          },
+          "model": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "permission_mode": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "reset_required": {
+            "type": "boolean"
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "saved_session": {
+            "$ref": "#/components/schemas/core.agent.SavedSession"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "session_policy": {
+            "type": "string"
+          },
+          "timeout_seconds": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "image",
+          "harness",
+          "digest",
+          "running"
+        ],
+        "type": "object"
+      },
+      "core.agent.AgentActivity": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "$ref": "#/components/schemas/core.agent.Agent"
+          },
+          "latest": {
+            "$ref": "#/components/schemas/core.agent.Iteration"
+          }
+        },
+        "required": [
+          "agent"
+        ],
+        "type": "object"
+      },
+      "core.agent.AgentActivityPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/core.agent.AgentActivity"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "next": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "items"
+        ],
+        "type": "object"
+      },
+      "core.agent.Iteration": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "cwd": {
+            "type": "string"
+          },
+          "delivery": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "ended_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "error_code": {
+            "type": "string"
+          },
+          "error_message": {
+            "type": "string"
+          },
+          "execution_mode": {
+            "type": "string"
+          },
+          "exit_code": {
+            "type": "integer"
+          },
+          "harness": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "letters": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "session_policy": {
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "trigger": {
+            "type": "string"
+          },
+          "turn_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "agent",
+          "digest",
+          "trigger",
+          "started_at",
+          "status",
+          "exit_code"
+        ],
+        "type": "object"
+      },
+      "core.agent.SavedSession": {
+        "additionalProperties": false,
+        "properties": {
+          "cwd": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "harness": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "harness",
+          "digest",
+          "cwd"
+        ],
+        "type": "object"
+      },
+      "core.harness.Capabilities": {
+        "additionalProperties": false,
+        "properties": {
+          "AcceptsOnStart": {
+            "type": "boolean"
+          },
+          "Effort": {
+            "type": "string"
+          },
+          "ExclusiveHistory": {
+            "type": "boolean"
+          },
+          "Fields": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/core.harness.Field"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "Harness": {
+            "type": "string"
+          },
+          "HarnessOptions": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/core.harness.Field"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "History": {
+            "type": "string"
+          },
+          "Installed": {
+            "type": "boolean"
+          },
+          "Mode": {
+            "type": "string"
+          },
+          "Model": {
+            "type": "string"
+          },
+          "Modes": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "OfflineHistory": {
+            "type": "boolean"
+          },
+          "PermissionMode": {
+            "type": "string"
+          },
+          "Permissions": {
+            "type": "string"
+          },
+          "Provider": {
+            "type": "string"
+          },
+          "Proxy": {
+            "type": "string"
+          },
+          "RequiresProxyModel": {
+            "type": "boolean"
+          },
+          "Resume": {
+            "type": "string"
+          },
+          "Send": {
+            "type": "string"
+          },
+          "Steering": {
+            "type": "string"
+          },
+          "Terminal": {
+            "type": "string"
+          },
+          "Transport": {
+            "type": "string"
+          },
+          "VerifiedVersion": {
+            "type": "string"
+          },
+          "Version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "Mode",
+          "Provider",
+          "VerifiedVersion",
+          "Modes",
+          "OfflineHistory",
+          "ExclusiveHistory",
+          "AcceptsOnStart",
+          "RequiresProxyModel",
+          "Send",
+          "Terminal",
+          "Harness",
+          "Transport",
+          "Version",
+          "Model",
+          "Effort",
+          "PermissionMode",
+          "Installed",
+          "History",
+          "Resume",
+          "Steering",
+          "Permissions",
+          "Proxy",
+          "Fields",
+          "HarnessOptions"
+        ],
+        "type": "object"
+      },
+      "core.harness.Field": {
+        "additionalProperties": false,
+        "properties": {
+          "Default": {
+            "type": "string"
+          },
+          "ModelDependent": {
+            "type": "boolean"
+          },
+          "Mutable": {
+            "type": "boolean"
+          },
+          "Support": {
+            "type": "string"
+          },
+          "Type": {
+            "type": "string"
+          },
+          "Values": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "Support",
+          "Type",
+          "Values",
+          "Default",
+          "ModelDependent",
+          "Mutable"
+        ],
+        "type": "object"
+      },
+      "core.harness.inspection": {
+        "additionalProperties": false,
+        "properties": {
+          "AcceptsOnStart": {
+            "type": "boolean"
+          },
+          "Effort": {
+            "type": "string"
+          },
+          "ExclusiveHistory": {
+            "type": "boolean"
+          },
+          "Fields": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/core.harness.Field"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "Harness": {
+            "type": "string"
+          },
+          "HarnessOptions": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/core.harness.Field"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "History": {
+            "type": "string"
+          },
+          "Installed": {
+            "type": "boolean"
+          },
+          "Mode": {
+            "type": "string"
+          },
+          "Model": {
+            "type": "string"
+          },
+          "Modes": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "Notice": {
+            "type": "string"
+          },
+          "OfflineHistory": {
+            "type": "boolean"
+          },
+          "PermissionMode": {
+            "type": "string"
+          },
+          "Permissions": {
+            "type": "string"
+          },
+          "Provider": {
+            "type": "string"
+          },
+          "Proxy": {
+            "type": "string"
+          },
+          "RequiresProxyModel": {
+            "type": "boolean"
+          },
+          "Resume": {
+            "type": "string"
+          },
+          "Send": {
+            "type": "string"
+          },
+          "Stale": {
+            "type": "boolean"
+          },
+          "Steering": {
+            "type": "string"
+          },
+          "Terminal": {
+            "type": "string"
+          },
+          "Transport": {
+            "type": "string"
+          },
+          "VerifiedVersion": {
+            "type": "string"
+          },
+          "Version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "Mode",
+          "Provider",
+          "VerifiedVersion",
+          "Modes",
+          "OfflineHistory",
+          "ExclusiveHistory",
+          "AcceptsOnStart",
+          "RequiresProxyModel",
+          "Send",
+          "Terminal",
+          "Harness",
+          "Transport",
+          "Version",
+          "Model",
+          "Effort",
+          "PermissionMode",
+          "Installed",
+          "History",
+          "Resume",
+          "Steering",
+          "Permissions",
+          "Proxy",
+          "Fields",
+          "HarnessOptions"
+        ],
+        "type": "object"
+      },
+      "core.image.Info": {
+        "additionalProperties": false,
+        "properties": {
+          "built_at": {
+            "type": "string"
+          },
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "mcp": {
+            "items": {
+              "$ref": "#/components/schemas/core.image.MCPInfo"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "skills": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "digest",
+          "built_at"
+        ],
+        "type": "object"
+      },
+      "core.image.MCPInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "command"
+        ],
+        "type": "object"
+      },
+      "core.iteration.Event": {
+        "additionalProperties": false,
+        "properties": {
+          "Call": {
+            "type": "string"
+          },
+          "Choices": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "Command": {
+            "type": "string"
+          },
+          "Detail": {
+            "type": "string"
+          },
+          "DurationMS": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "ExitCode": {
+            "type": "integer"
+          },
+          "ItemID": {
+            "type": "string"
+          },
+          "Kind": {
+            "type": "string"
+          },
+          "OutputPreview": {
+            "type": "string"
+          },
+          "PermissionID": {
+            "type": "string"
+          },
+          "RequestID": {
+            "type": "string"
+          },
+          "Seq": {
+            "format": "uint64",
+            "type": "integer"
+          },
+          "SessionID": {
+            "type": "string"
+          },
+          "Status": {
+            "type": "string"
+          },
+          "Text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "Seq",
+          "Kind",
+          "SessionID",
+          "RequestID",
+          "Text",
+          "Status",
+          "PermissionID",
+          "ItemID",
+          "Choices"
+        ],
+        "type": "object"
+      },
+      "core.iteration.Iteration": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "cwd": {
+            "type": "string"
+          },
+          "delivery": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "ended_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "error_code": {
+            "type": "string"
+          },
+          "error_message": {
+            "type": "string"
+          },
+          "execution_mode": {
+            "type": "string"
+          },
+          "exit_code": {
+            "type": "integer"
+          },
+          "harness": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "letters": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "session_policy": {
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "trigger": {
+            "type": "string"
+          },
+          "turn_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "agent",
+          "digest",
+          "trigger",
+          "started_at",
+          "status",
+          "exit_code"
+        ],
+        "type": "object"
+      },
+      "core.iteration.IterationHistory": {
+        "additionalProperties": false,
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/core.iteration.Event"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "scope": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope",
+          "events"
+        ],
+        "type": "object"
+      },
+      "core.iteration.IterationOutput": {
+        "additionalProperties": false,
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/core.iteration.Event"
+            },
+            "type": "array"
+          },
+          "gap": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ],
+        "type": "object"
+      },
+      "core.iteration.KeyItem": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "core.iteration.StatusResult": {
+        "additionalProperties": false,
+        "properties": {
+          "iteration_id": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "integer"
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "started_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "running",
+          "pid",
+          "started_at"
+        ],
+        "type": "object"
+      },
+      "core.mail.Letter": {
+        "additionalProperties": false,
+        "properties": {
+          "created": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "deadline": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "in_reply_to": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "iteration_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "read": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "thread": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "thread",
+          "from",
+          "to",
+          "subject",
+          "text",
+          "kind",
+          "status",
+          "read",
+          "created"
+        ],
+        "type": "object"
+      },
+      "core.module.Binding": {
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "$ref": "#/components/schemas/core.module.Command"
+          },
+          "method": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "operation": {
+            "$ref": "#/components/schemas/core.module.OperationSchema"
+          }
+        },
+        "required": [
+          "name",
+          "method"
+        ],
+        "type": "object"
+      },
+      "core.module.Column": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "parent": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "truncate": {
+            "type": "boolean"
+          },
+          "verbose": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "field"
+        ],
+        "type": "object"
+      },
+      "core.module.Command": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "examples": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/core.module.Field"
+            },
+            "type": "array"
+          },
+          "model": {
+            "type": "string"
+          },
+          "output": {
+            "$ref": "#/components/schemas/core.module.Output"
+          },
+          "path": {
+            "type": "string"
+          },
+          "related": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "watchable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "summary",
+          "model"
+        ],
+        "type": "object"
+      },
+      "core.module.Field": {
+        "additionalProperties": false,
+        "properties": {
+          "default": true,
+          "enum": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "help": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "numeric_bool": {
+            "type": "boolean"
+          },
+          "positional": {
+            "type": "boolean"
+          },
+          "repeatable": {
+            "type": "boolean"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "short": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "type"
+        ],
+        "type": "object"
+      },
+      "core.module.Info": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "manifest": {
+            "$ref": "#/components/schemas/core.module.Manifest"
+          },
+          "running": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "manifest",
+          "enabled",
+          "running"
+        ],
+        "type": "object"
+      },
+      "core.module.Manifest": {
+        "additionalProperties": false,
+        "properties": {
+          "binary": {
+            "type": "string"
+          },
+          "caller_context": {
+            "type": "boolean"
+          },
+          "commands": {
+            "items": {
+              "$ref": "#/components/schemas/core.module.Binding"
+            },
+            "type": "array"
+          },
+          "events": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "permissions": {
+            "$ref": "#/components/schemas/core.module.Permissions"
+          },
+          "programs": {
+            "items": {
+              "$ref": "#/components/schemas/core.module.Program"
+            },
+            "type": "array"
+          },
+          "protocol": {
+            "type": "integer"
+          },
+          "services": {
+            "items": {
+              "$ref": "#/components/schemas/core.module.Service"
+            },
+            "type": "array"
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/core.module.Binding"
+            },
+            "type": "array"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "protocol",
+          "binary",
+          "permissions"
+        ],
+        "type": "object"
+      },
+      "core.module.OperationSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "result": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "stages": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "stages",
+          "result"
+        ],
+        "type": "object"
+      },
+      "core.module.Output": {
+        "additionalProperties": false,
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/core.module.Column"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "list_field": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "columns"
+        ],
+        "type": "object"
+      },
+      "core.module.Permissions": {
+        "additionalProperties": false,
+        "properties": {
+          "methods": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "subscriptions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "core.module.Program": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "tools"
+        ],
+        "type": "object"
+      },
+      "core.module.Service": {
+        "additionalProperties": false,
+        "properties": {
+          "methods": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "methods"
+        ],
+        "type": "object"
+      },
+      "core.thread.Event": {
+        "additionalProperties": false,
+        "properties": {
+          "Call": {
+            "type": "string"
+          },
+          "Choices": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "Command": {
+            "type": "string"
+          },
+          "Detail": {
+            "type": "string"
+          },
+          "DurationMS": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "ExitCode": {
+            "type": "integer"
+          },
+          "ItemID": {
+            "type": "string"
+          },
+          "Kind": {
+            "type": "string"
+          },
+          "OutputPreview": {
+            "type": "string"
+          },
+          "PermissionID": {
+            "type": "string"
+          },
+          "RequestID": {
+            "type": "string"
+          },
+          "Seq": {
+            "format": "uint64",
+            "type": "integer"
+          },
+          "SessionID": {
+            "type": "string"
+          },
+          "Status": {
+            "type": "string"
+          },
+          "Text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "Seq",
+          "Kind",
+          "SessionID",
+          "RequestID",
+          "Text",
+          "Status",
+          "PermissionID",
+          "ItemID",
+          "Choices"
+        ],
+        "type": "object"
+      },
+      "core.thread.Thread": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "cwd": {
+            "type": "string"
+          },
+          "effort": {
+            "type": "string"
+          },
+          "harness": {
+            "type": "string"
+          },
+          "harness_options": {
+            "type": "object"
+          },
+          "history": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "native_title": {
+            "type": "string"
+          },
+          "permission_mode": {
+            "type": "string"
+          },
+          "permissions": {
+            "items": {
+              "$ref": "#/components/schemas/core.thread.Event"
+            },
+            "type": "array"
+          },
+          "proxied": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "resume": {
+            "type": "string"
+          },
+          "run_id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "harness",
+          "cwd",
+          "id",
+          "status",
+          "resume",
+          "history",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "core.transcript.Call": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "type": "string"
+          },
+          "bodies": {
+            "type": "boolean"
+          },
+          "diagnostic": {
+            "type": "string"
+          },
+          "duration_ms": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "http_status": {
+            "type": "integer"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "instructions": {
+            "type": "string"
+          },
+          "instructions_changed": {
+            "type": "boolean"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/core.transcript.Message"
+            },
+            "type": "array"
+          },
+          "model": {
+            "type": "string"
+          },
+          "owner": {
+            "$ref": "#/components/schemas/core.transcript.Owner"
+          },
+          "partial": {
+            "type": "boolean"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "replaced": {
+            "type": "boolean"
+          },
+          "request": {
+            "contentEncoding": "base64",
+            "type": "string"
+          },
+          "response": {
+            "contentEncoding": "base64",
+            "type": "string"
+          },
+          "route": {
+            "type": "string"
+          },
+          "started": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "stream": {
+            "type": "boolean"
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/core.transcript.Message"
+            },
+            "type": "array"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/core.transcript.Usage"
+          }
+        },
+        "required": [
+          "id",
+          "owner",
+          "started",
+          "duration_ms",
+          "route",
+          "provider",
+          "status",
+          "usage",
+          "bodies"
+        ],
+        "type": "object"
+      },
+      "core.transcript.Message": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "type": "object"
+      },
+      "core.transcript.Owner": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "iteration": {
+            "type": "string"
+          },
+          "thread": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "core.transcript.Page": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "items": {
+              "$ref": "#/components/schemas/core.transcript.Call"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "more": {
+            "type": "boolean"
+          },
+          "next": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "warning": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "calls",
+          "next",
+          "more"
+        ],
+        "type": "object"
+      },
+      "core.transcript.Usage": {
+        "additionalProperties": false,
+        "properties": {
+          "cost_usd": {
+            "type": "number"
+          },
+          "input_tokens": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "requests": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "requests",
+          "input_tokens",
+          "output_tokens",
+          "cost_usd"
+        ],
+        "type": "object"
+      },
+      "daemon.discover.Catalog": {
+        "additionalProperties": false,
+        "properties": {
+          "commands": {
+            "items": {
+              "$ref": "#/components/schemas/daemon.discover.OperatorCommand"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "methods": {
+            "items": {
+              "$ref": "#/components/schemas/daemon.discover.Method"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "commands",
+          "methods"
+        ],
+        "type": "object"
+      },
+      "daemon.discover.Column": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "parent": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "truncate": {
+            "type": "boolean"
+          },
+          "verbose": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "field"
+        ],
+        "type": "object"
+      },
+      "daemon.discover.Command": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "examples": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/daemon.discover.Field"
+            },
+            "type": "array"
+          },
+          "model": {
+            "type": "string"
+          },
+          "output": {
+            "$ref": "#/components/schemas/daemon.discover.Output"
+          },
+          "path": {
+            "type": "string"
+          },
+          "related": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "watchable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "summary",
+          "model"
+        ],
+        "type": "object"
+      },
+      "daemon.discover.Field": {
+        "additionalProperties": false,
+        "properties": {
+          "default": true,
+          "enum": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "help": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "numeric_bool": {
+            "type": "boolean"
+          },
+          "positional": {
+            "type": "boolean"
+          },
+          "repeatable": {
+            "type": "boolean"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "short": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "type"
+        ],
+        "type": "object"
+      },
+      "daemon.discover.Method": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "params": true,
+          "result": true
+        },
+        "required": [
+          "name",
+          "params",
+          "result"
+        ],
+        "type": "object"
+      },
+      "daemon.discover.OperatorCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "args": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "definition": {
+            "$ref": "#/components/schemas/daemon.discover.Command"
+          },
+          "method": {
+            "type": "string"
+          },
+          "path": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "summary": {
+            "type": "string"
+          },
+          "watch": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "method",
+          "path",
+          "summary"
+        ],
+        "type": "object"
+      },
+      "daemon.discover.Output": {
+        "additionalProperties": false,
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/daemon.discover.Column"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "list_field": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "columns"
+        ],
+        "type": "object"
+      },
+      "daemon.operation.CleanupResult": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "history": {
+            "type": "integer"
+          },
+          "logs": {
+            "type": "integer"
+          },
+          "over_limit": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "over_limit",
+          "bytes",
+          "logs",
+          "history"
+        ],
+        "type": "object"
+      },
+      "daemon.operation.Event": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "component": {
+            "type": "string"
+          },
+          "current": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "duration": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "level": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "operation_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "seq": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "stage": {
+            "type": "string"
+          },
+          "time": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seq",
+          "time",
+          "operation_id",
+          "level",
+          "message"
+        ],
+        "type": "object"
+      },
+      "daemon.operation.Operation": {
+        "additionalProperties": false,
+        "properties": {
+          "created": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "diagnostic": true,
+          "executor": {
+            "type": "string"
+          },
+          "finished": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "initiator": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "log_issue": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "result": true,
+          "seq": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "stage": {
+            "type": "string"
+          },
+          "started": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "initiator",
+          "executor",
+          "status",
+          "seq",
+          "created"
+        ],
+        "type": "object"
+      },
+      "daemon.operation.Permissions": {
+        "additionalProperties": false,
+        "properties": {
+          "methods": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "subscriptions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "daemon.operation.Program": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "tools"
+        ],
+        "type": "object"
+      },
+      "daemon.operation.approval": {
+        "additionalProperties": false,
+        "properties": {
+          "digest": {
+            "type": "string"
+          },
+          "permissions": {
+            "$ref": "#/components/schemas/daemon.operation.Permissions"
+          },
+          "programs": {
+            "items": {
+              "$ref": "#/components/schemas/daemon.operation.Program"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "permissions",
+          "digest"
+        ],
+        "type": "object"
+      },
+      "daemon.operation.operationID": {
+        "additionalProperties": false,
+        "properties": {
+          "operation_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "operation_id"
+        ],
+        "type": "object"
+      },
+      "daemon.status.Identity": {
+        "additionalProperties": false,
+        "properties": {
+          "instance": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "integer"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "pid",
+          "instance",
+          "version"
+        ],
+        "type": "object"
+      },
+      "daemon.usage.Usage": {
+        "additionalProperties": false,
+        "properties": {
+          "cost_usd": {
+            "type": "number"
+          },
+          "input_tokens": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "requests": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "requests",
+          "input_tokens",
+          "output_tokens",
+          "cost_usd"
+        ],
+        "type": "object"
+      }
+    }
+  }
+}

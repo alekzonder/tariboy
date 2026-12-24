@@ -81,3 +81,27 @@ returns the new ID. Other control methods return an empty acknowledgment.
 For `core.thread.update`, omit `harness_options` to keep current settings or
 send an empty object to clear them before switching harnesses.
 Permission responses and proxy transcripts remain operator-only.
+
+## Typed services
+
+Providers can advertise a public contract during the protocol 1 handshake.
+The host fetches it over the authenticated channel before publishing the
+services. It checks the API version, manifest coverage, references and schema
+shapes. Discovery reads the current bindings without calling the processes.
+Stopping a provider removes its contract. Older providers keep their existing
+commands and appear in `x-tariboy-untyped-modules`.
+
+A generated provider client accepts the current module peer. For example,
+after approval of `echo.messages.ping`, a handler can use the Echo package
+from `github.com/alekzonder/tariboy/next/sdk/go/echo`.
+
+```go
+c := echo.NewClient(rpckit.PeerFromContext(ctx))
+reply, err := c.Messages.Ping(ctx, echo.MessagesPingParams{})
+```
+
+The host checks the caller's grant and the API version of the selected
+provider before dispatch. Installing an SDK grants no access. In particular,
+Tasks currently accepts operators and authorized agents. A future Workflows
+module would need a public operation that explicitly permits its identity.
+The Core operator client requires a separate operator connection.

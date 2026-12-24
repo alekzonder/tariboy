@@ -1,0 +1,168 @@
+package clientgen
+
+import (
+	"fmt"
+	"go/format"
+	"go/token"
+	"strings"
+)
+
+type tree struct {
+	children map[string]*tree
+	leaves   []operation
+}
+
+func (g *generator) tree() *tree {
+	root := &tree{}
+	for _, op := range g.ops {
+		if op.notify {
+			continue
+		}
+		t := root
+		for _, part := range op.parts[:len(op.parts)-1] {
+			if t.children == nil {
+				t.children = map[string]*tree{}
+			}
+			name := title(part)
+			if t.children[name] == nil {
+				t.children[name] = &tree{}
+			}
+			t = t.children[name]
+		}
+		t.leaves = append(t.leaves, op)
+	}
+	return root
+}
+
+func (op operation) leaf() string { return title(op.parts[len(op.parts)-1]) }
+
+func (g *generator) golang() ([]byte, error) {
+	var b strings.Builder
+	pkg := strings.ReplaceAll(g.owner, "-", "_")
+	if token.Lookup(pkg).IsKeyword() || pkg == "main" {
+		pkg += "client"
+	}
+	fmt.Fprintf(&b, "%spackage %s\nimport(\n", Banner, pkg)
+	types := g.types.String()
+	if strings.Contains(types, "json.RawMessage") {
+		b.WriteString("\"encoding/json\"\n")
+	}
+	b.WriteString("\"context\"\n\"github.com/alekzonder/tariboy/next/libs/rpckit/sdk\"\n")
+	caller := "*sdk.Connection"
+	if g.owner != "http" {
+		b.WriteString("\"github.com/alekzonder/tariboy/next/libs/rpckit\"\n")
+		if g.owner != "core" {
+			caller = "sdk.Caller"
+		}
+	}
+	fmt.Fprintf(&b, ")\nconst Version=%q\n%s\n", g.version, types)
+	var init strings.Builder
+	fmt.Fprintf(&init, "func NewClient(c %s)*Client{var v Client\n", caller)
+	g.tree().goNode(&b, &init, "", "v", caller)
+	b.WriteString(init.String() + "return &v}\n")
+	return format.Source([]byte(b.String()))
+}
+
+func (t *tree) goNode(b, init *strings.Builder, prefix, path, caller string) {
+	receiver := prefix + "Client"
+	fmt.Fprintf(b, "type %s struct{\n", receiver)
+	if len(t.leaves) > 0 {
+		fmt.Fprintf(b, "c %s\n", caller)
+		fmt.Fprintf(init, "%s.c=c\n", path)
+	}
+	for _, part := range keys(t.children) {
+		fmt.Fprintf(b, "%s %sClient\n", part, prefix+part)
+	}
+	b.WriteString("}\n")
+	for _, op := range t.leaves {
+		fmt.Fprintf(b, "func(v %s)%s(ctx context.Context,p %sParams)(%sResult,error){\nvar out %sResult\n", receiver, op.leaf(), op.base(), op.base(), op.base())
+		switch {
+		case op.document:
+			path := strings.Replace(literal(op.path), "{name}", `"+p.Name+"`, 1)
+			fmt.Fprintf(b, "err:=v.c.Document(ctx,%s,&out)\n", path)
+		case op.action != "":
+			fmt.Fprintf(b, "body:=struct{Action string `json:\"action\"`; %sParams}{%q,p}\nerr:=v.c.HTTP(ctx,%q,body,&out)\n", op.base(), op.action, op.path)
+		case op.path != "":
+			fmt.Fprintf(b, "err:=v.c.HTTP(ctx,%q,p,&out)\n", op.path)
+		default:
+			if op.ws {
+				b.WriteString("ctx=sdk.WithWebSocket(ctx)\n")
+			}
+			fmt.Fprintf(b, "err:=v.c.Call(rpckit.WithAPIVersion(ctx,Version),%q,p,&out)\n", op.name)
+		}
+		b.WriteString("return out,err}\n")
+		if op.watch || op.name == "core.thread.watch" {
+			method, result := "Watch"+op.leaf(), op.base()+"Result"
+			if op.name == "core.thread.watch" {
+				method, result = "WatchEvents", "CoreThreadEventsParams"
+			}
+			fmt.Fprintf(b, "func(v %s)%s(ctx context.Context,p %sParams,onData func(%s),onError func(error))(func()error,error){return sdk.Watch(rpckit.WithAPIVersion(ctx,Version),v.c,%q,p,onData,onError)}\n", receiver, method, op.base(), result, op.name)
+		}
+	}
+	for _, part := range keys(t.children) {
+		t.children[part].goNode(b, init, prefix+part, path+"."+part, caller)
+	}
+}
+
+func (g *generator) typescript() []byte {
+	var b strings.Builder
+	b.WriteString(Banner + "import { type Connection, type CallOptions, codec } from '@tariboy/client'\n\n")
+	fmt.Fprintf(&b, "export const version = %q\n%s\nconst components = %s\n\nexport function create%sClient(c: Connection) {\n  return {\n", g.version, g.types.String(), g.codecs(), title(g.owner))
+	var thread any
+	for _, op := range g.ops {
+		if op.name == "core.thread.events" {
+			thread = op.input
+		}
+	}
+	g.tree().tsNode(&b, "    ", thread)
+	b.WriteString("  }\n}\n")
+	return []byte(b.String())
+}
+
+func (t *tree) tsNode(b *strings.Builder, indent string, thread any) {
+	for _, key := range keys(t.children) {
+		fmt.Fprintf(b, "%s%s: {\n", indent, lower(key))
+		t.children[key].tsNode(b, indent+"  ", thread)
+		fmt.Fprintf(b, "%s},\n", indent)
+	}
+	for _, op := range t.leaves {
+		name, base := lower(op.leaf()), op.base()
+		fmt.Fprintf(b, "%s%s: ", indent, name)
+		if op.document {
+			path := strings.Replace(literal(op.path), "{name}", `"+encodeURIComponent(p.name)+"`, 1)
+			fmt.Fprintf(b, "%s => c.http<%sResult>(%s, undefined),\n", "(p: "+base+"Params)", base, path)
+			continue
+		}
+		if op.path != "" {
+			param := "p"
+			if op.action != "" {
+				param = fmt.Sprintf("{ ...p, action: %q }", op.action)
+			}
+			fmt.Fprintf(b, "(p: %sParams) => c.http<%sResult>(%q, %s),\n", base, base, op.path, param)
+			continue
+		}
+		options := "options"
+		if op.ws {
+			options = "{ ...options, transport: 'ws' }"
+		}
+		params := "p"
+		if shape := numeric(op.input); shape != nil {
+			params = "codec<" + base + "Params>(" + literal(shape) + ", components)(structuredClone(p))"
+		}
+		call := fmt.Sprintf("async (p: %sParams, options?: CallOptions) => c.call<%sResult>(%q, %s, version, %s%s)", base, base, op.name, params, options, decoder(base+"Result", op.output))
+		if op.watch {
+			fmt.Fprintf(b, "Object.assign(%s, {\n%s  watch: async (p: %sParams, onData: (data: %sResult) => void, onError: (e: Error) => void) => c.watch(%q, %s, onData, onError, version%s),\n%s}),\n", call, indent, base, base, op.name, params, decoder(base+"Result", op.output), indent)
+		} else {
+			fmt.Fprintf(b, "%s,\n", call)
+		}
+		if op.name == "core.thread.watch" {
+			fmt.Fprintf(b, "%swatchEvents: async (p: CoreThreadWatchParams, onData: (data: CoreThreadEventsParams) => void, onError: (e: Error) => void) => c.watchThread(%s, onData, onError, version%s),\n", indent, params, decoder("CoreThreadEventsParams", thread))
+		}
+	}
+}
+func decoder(name string, schema any) string {
+	if shape := numeric(schema); shape != nil {
+		return ", codec<" + name + ">(" + literal(shape) + ", components)"
+	}
+	return ""
+}

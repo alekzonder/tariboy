@@ -7,6 +7,7 @@ trap 'rm -rf "$tmp"' EXIT
 export GOWORK=off
 make build-core BINDIR="$tmp/bin"
 make build-module tasks BINDIR="$tmp/bin"
+go build -o "$tmp/bin/sdk-consumer" ./scripts/testdata/sdk-consumer
 images=$PWD/store/images
 cd "$tmp"
 printf 'proxy:\n  enabled: false\nmail:\n  max_message_size: 4KiB\n  max_result_size: 5KiB\n' > external.yaml
@@ -106,6 +107,8 @@ try:
         run("agent", "create", name, "--image", "basic-with-tasks", "--harness", "stub")
         run("agent", "start", name)
     task("queue-create", "DEV")
+    socket, = (root / "run").glob("*/rpc.sock")
+    sp.run(["sdk-consumer", socket, "enabled"], env=env, check=True, timeout=20)
     assert task("create", "DEV-2", "что ты умеешь?", "--assignee", "tasker", ok=False)["code"] == "tasks.invalid_input"
     assert task("create", "DEV", "test", "--assignee", "missing", ok=False)["code"] == "tasks.unknown_agent"
     assert task("done", "DEV-99", ok=False)["code"] == "tasks.not_found"
@@ -136,6 +139,7 @@ try:
     assert task("done", "DEV-1", "--expected-version", str(moved["version"]))["status"] == "done"
     run("module", "disable", "tasks")
     task("list", ok=False)
+    sp.run(["sdk-consumer", socket, "disabled"], env=env, check=True, timeout=20)
     run("module", "enable", "tasks")
     assert len(task("list")) == 3
     run("module", "unlink", "ttasks")

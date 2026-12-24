@@ -157,10 +157,13 @@ func accountOperations(paths, defs, secure schema) {
 
 func transportOperations(paths, defs schema, kind Listener, security []schema) {
 	text := schema{"type": "string"}
-	for _, path := range []string{"/openrpc.json", "/api/core/openrpc.json", "/api/modules/{name}/openrpc.json", "/openapi.json"} {
+	for path, id := range map[string]string{
+		"/openrpc.json": "openRpc", "/api/core/openrpc.json": "coreOpenRpc",
+		"/api/modules/{name}/openrpc.json": "moduleOpenRpc", "/openapi.json": "openApi",
+	} {
 		replies := responses(401, 403, 404, 405, 500, 503)
 		replies["200"] = schema{"description": "Current API contract", "content": content(schema{"type": "object"})}
-		op := schema{"responses": replies}
+		op := schema{"operationId": id, "responses": replies}
 		if strings.Contains(path, "{name}") {
 			op["parameters"] = []schema{{"name": "name", "in": "path", "required": true, "schema": text}}
 		}

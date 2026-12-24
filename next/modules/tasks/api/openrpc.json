@@ -1,0 +1,1188 @@
+{
+  "openrpc": "1.4.0",
+  "info": {
+    "title": "tasks",
+    "version": "1.0.0"
+  },
+  "x-tariboy-apis": {
+    "tasks": "1.0.0"
+  },
+  "methods": [
+    {
+      "name": "tasks.items.access",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "agent",
+          "required": true,
+          "schema": {
+            "description": "Agent login",
+            "type": "string"
+          }
+        },
+        {
+          "name": "key",
+          "required": true,
+          "schema": {
+            "description": "Task key, e.g. DEV-42",
+            "type": "string"
+          }
+        },
+        {
+          "name": "operation",
+          "required": true,
+          "schema": {
+            "description": "Add or remove a login",
+            "enum": [
+              "add",
+              "remove"
+            ],
+            "type": "string"
+          }
+        },
+        {
+          "name": "request_id",
+          "required": false,
+          "schema": {
+            "description": "Unique retry key for this operation",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/tasks.items.Task"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "tasks.items.assign",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "agent",
+          "required": true,
+          "schema": {
+            "description": "Agent login",
+            "type": "string"
+          }
+        },
+        {
+          "name": "key",
+          "required": true,
+          "schema": {
+            "description": "Task key, e.g. DEV-42",
+            "type": "string"
+          }
+        },
+        {
+          "name": "version",
+          "required": false,
+          "schema": {
+            "description": "Expected task version (ttasks fetches the latest if omitted)",
+            "format": "int64",
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/tasks.items.Task"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "tasks.items.comment",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "key",
+          "required": true,
+          "schema": {
+            "description": "Task key, e.g. DEV-42",
+            "type": "string"
+          }
+        },
+        {
+          "name": "text",
+          "required": true,
+          "schema": {
+            "description": "Comment body",
+            "type": "string"
+          }
+        },
+        {
+          "name": "request_id",
+          "required": false,
+          "schema": {
+            "description": "Unique retry key for this operation",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/tasks.items.Comment"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "tasks.items.comments",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "key",
+          "required": true,
+          "schema": {
+            "description": "Task key, e.g. DEV-42",
+            "type": "string"
+          }
+        },
+        {
+          "name": "limit",
+          "required": false,
+          "schema": {
+            "description": "Page size (default 50, maximum 100)",
+            "type": "integer"
+          }
+        },
+        {
+          "name": "offset",
+          "required": false,
+          "schema": {
+            "description": "Skip this many results",
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "items": {
+            "$ref": "#/components/schemas/tasks.items.Comment"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "tasks.items.create",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "queue",
+          "required": true,
+          "schema": {
+            "description": "Queue prefix, e.g. DEV (1–32 characters, A–Z first, then A–Z or 0–9)",
+            "type": "string"
+          }
+        },
+        {
+          "name": "title",
+          "required": true,
+          "schema": {
+            "description": "Task title",
+            "type": "string"
+          }
+        },
+        {
+          "name": "assignee",
+          "required": false,
+          "schema": {
+            "description": "Assigned agent login",
+            "type": "string"
+          }
+        },
+        {
+          "name": "description",
+          "required": false,
+          "schema": {
+            "description": "Task description",
+            "type": "string"
+          }
+        },
+        {
+          "name": "importance",
+          "required": false,
+          "schema": {
+            "description": "Higher first within priority, default 0",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        {
+          "name": "parent",
+          "required": false,
+          "schema": {
+            "description": "Parent task key in the same queue, e.g. DEV-2",
+            "type": "string"
+          }
+        },
+        {
+          "name": "priority",
+          "required": false,
+          "schema": {
+            "description": "P0 is highest, default P2",
+            "enum": [
+              "P0",
+              "P1",
+              "P2",
+              "P3"
+            ],
+            "type": "string"
+          }
+        },
+        {
+          "name": "request_id",
+          "required": false,
+          "schema": {
+            "description": "Unique retry key for this operation",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/tasks.items.Task"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "tasks.items.done",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "key",
+          "required": true,
+          "schema": {
+            "description": "Task key, e.g. DEV-42",
+            "type": "string"
+          }
+        },
+        {
+          "name": "version",
+          "required": false,
+          "schema": {
+            "description": "Expected task version (ttasks fetches the latest if omitted)",
+            "format": "int64",
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/tasks.items.Task"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "tasks.items.goal",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "agent",
+          "required": false,
+          "schema": {
+            "description": "Agent login",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/tasks.items.goalView"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "tasks.items.list",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "assignee",
+          "required": false,
+          "schema": {
+            "description": "Assigned agent login",
+            "type": "string"
+          }
+        },
+        {
+          "name": "limit",
+          "required": false,
+          "schema": {
+            "description": "Page size (default 50, maximum 100)",
+            "type": "integer"
+          }
+        },
+        {
+          "name": "offset",
+          "required": false,
+          "schema": {
+            "description": "Skip this many results",
+            "type": "integer"
+          }
+        },
+        {
+          "name": "parent",
+          "required": false,
+          "schema": {
+            "description": "Parent task key in the same queue, e.g. DEV-2",
+            "type": "string"
+          }
+        },
+        {
+          "name": "queue",
+          "required": false,
+          "schema": {
+            "description": "Queue prefix, e.g. DEV (1–32 characters, A–Z first, then A–Z or 0–9)",
+            "type": "string"
+          }
+        },
+        {
+          "name": "status",
+          "required": false,
+          "schema": {
+            "description": "open, in_progress, waiting, waiting_subtasks, done or cancelled",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "items": {
+            "$ref": "#/components/schemas/tasks.items.Task"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "tasks.items.move",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "key",
+          "required": true,
+          "schema": {
+            "description": "Task key, e.g. DEV-42",
+            "type": "string"
+          }
+        },
+        {
+          "name": "parent",
+          "required": true,
+          "schema": {
+            "description": "New parent key",
+            "type": "string"
+          }
+        },
+        {
+          "name": "version",
+          "required": false,
+          "schema": {
+            "description": "Expected task version (ttasks fetches the latest if omitted)",
+            "format": "int64",
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/tasks.items.Task"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "tasks.items.owners",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "agent",
+          "required": true,
+          "schema": {
+            "description": "Agent login",
+            "type": "string"
+          }
+        },
+        {
+          "name": "operation",
+          "required": true,
+          "schema": {
+            "description": "Add or remove a login",
+            "enum": [
+              "add",
+              "remove"
+            ],
+            "type": "string"
+          }
+        },
+        {
+          "name": "queue",
+          "required": true,
+          "schema": {
+            "description": "Queue prefix, e.g. DEV (1–32 characters, A–Z first, then A–Z or 0–9)",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/tasks.items.Queue"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "tasks.items.pin",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "agent",
+          "required": true,
+          "schema": {
+            "description": "Agent login",
+            "type": "string"
+          }
+        },
+        {
+          "name": "key",
+          "required": true,
+          "schema": {
+            "description": "Task key, e.g. DEV-42",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/tasks.items.goalView"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "tasks.items.queue-create",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "queue",
+          "required": true,
+          "schema": {
+            "description": "Queue prefix, e.g. DEV (1–32 characters, A–Z first, then A–Z or 0–9)",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/tasks.items.Queue"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "tasks.items.queues",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "limit",
+          "required": false,
+          "schema": {
+            "description": "Page size (default 50, maximum 100)",
+            "type": "integer"
+          }
+        },
+        {
+          "name": "offset",
+          "required": false,
+          "schema": {
+            "description": "Skip this many results",
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "items": {
+            "$ref": "#/components/schemas/tasks.items.Queue"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "tasks.items.reset",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "agent",
+          "required": true,
+          "schema": {
+            "description": "Agent login",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/tasks.items.goalView"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "tasks.items.show",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "key",
+          "required": true,
+          "schema": {
+            "description": "Task key, e.g. DEV-42",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/tasks.items.Task"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "tasks.items.update",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "key",
+          "required": true,
+          "schema": {
+            "description": "Task key, e.g. DEV-42",
+            "type": "string"
+          }
+        },
+        {
+          "name": "description",
+          "required": false,
+          "schema": {
+            "description": "Task description",
+            "type": "string"
+          }
+        },
+        {
+          "name": "importance",
+          "required": false,
+          "schema": {
+            "description": "Higher first within priority, default 0",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        {
+          "name": "priority",
+          "required": false,
+          "schema": {
+            "description": "P0 is highest, default P2",
+            "enum": [
+              "P0",
+              "P1",
+              "P2",
+              "P3"
+            ],
+            "type": "string"
+          }
+        },
+        {
+          "name": "status",
+          "required": false,
+          "schema": {
+            "description": "open, in_progress, waiting, waiting_subtasks, done or cancelled",
+            "type": "string"
+          }
+        },
+        {
+          "name": "title",
+          "required": false,
+          "schema": {
+            "description": "Task title",
+            "type": "string"
+          }
+        },
+        {
+          "name": "version",
+          "required": false,
+          "schema": {
+            "description": "Expected task version (ttasks fetches the latest if omitted)",
+            "format": "int64",
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/tasks.items.Task"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    }
+  ],
+  "components": {
+    "schemas": {
+      "tasks.items.Comment": {
+        "additionalProperties": false,
+        "properties": {
+          "author": {
+            "type": "string"
+          },
+          "created": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "key": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "unresolved": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "text",
+          "author",
+          "created"
+        ],
+        "type": "object"
+      },
+      "tasks.items.Queue": {
+        "additionalProperties": false,
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "owners": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "prefix": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "prefix",
+          "model",
+          "owners"
+        ],
+        "type": "object"
+      },
+      "tasks.items.Task": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "assignee": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "created": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "importance": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "key": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string"
+          },
+          "parent": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "string"
+          },
+          "queue": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated": {
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "queue",
+          "parent",
+          "title",
+          "description",
+          "assignee",
+          "author",
+          "access",
+          "status",
+          "category",
+          "level",
+          "priority",
+          "importance",
+          "version",
+          "created",
+          "updated"
+        ],
+        "type": "object"
+      },
+      "tasks.items.goalView": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "paused": {
+            "type": "string"
+          },
+          "pinned": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent",
+          "key"
+        ],
+        "type": "object"
+      }
+    }
+  }
+}

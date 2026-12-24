@@ -411,7 +411,7 @@ func TestDocumentAndTicket(t *testing.T) {
 		}
 	}
 	check(t, c.HTTP(t.Context(), "/ws-ticket", map[string]string{"target": "rpc"}, nil))
-	if _, err := New("http://local", Options{Client: &http.Client{}, Bearer: "test"}); err == nil {
+	if _, err := New("http://local", Options{Client: &http.Client{Transport: http.DefaultTransport}, Bearer: "test"}); err == nil {
 		t.Error("non-loopback plaintext accepted")
 	}
 }

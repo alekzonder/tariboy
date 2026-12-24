@@ -2,6 +2,7 @@
 
 Run commands from this directory's project root, the one containing go.work.
 Use Go 1.26.3 or later, Make, Bash, Python 3, Git, curl, jq and tmux on Linux or macOS.
+Client checks also use Node.js 24 and npm. The full check installs the Playwright Chromium headless shell.
 The Go workspace includes the application, core, tbox, libraries and the providers in `modules/`.
 Use the github.com/alekzonder/tariboy/next module prefix. Keep dependencies
 inside this tree or use external libraries. Keep helpers beside the daemon.
@@ -12,6 +13,8 @@ inside this tree or use external libraries. Keep helpers beside the daemon.
 | make build-tbox | Standalone image runner |
 | make build-module echo | A package in bin/modules/echo |
 | make build-module tasks | Tasks and ttasks in bin/modules/tasks |
+| make generate-clients | Export contracts and rebuild Go and TypeScript clients |
+| make clients-check | Compare snapshots, install locked npm tools, typecheck and run transport tests |
 | make test | Go tests in every workspace module |
 | make check | Boundaries, formatting, complexity, vet, staticcheck, unit and integration tests |
 | make full-check | Checks plus isolated distribution, installer, live upgrade and rollback tests |
@@ -34,6 +37,42 @@ package with a private daemon and two stub agents.
 Use go generate ./internal/cli/remote after changing RPC metadata.
 See [architecture](architecture/index.mdx), [state](architecture/state-model.mdx)
 and [operator commands](reference/commands.md).
+
+## Generating API clients
+
+Use `make generate-clients` after editing an operator declaration, a service
+or an HTTP operation. Commit the snapshots in `api/` and
+`modules/NAME/api/` and generated packages in `sdk/go/` and `sdk/typescript/`.
+The build uses local Go sources and requires no daemon. The generator is
+a development tool outside the four installed binaries.
+
+For a new provider, implement `modules/NAME/contract.go` using
+`moduleproto.NewContract` as in Echo. Register the same public declarations
+at startup and encode the contract on stdout for `--api-contract` before
+opening any state. Use stable service and method names. Reserve `http` for
+the HTTP client. Keep named object parameters, typed results and local
+schema references. The generator supports the Tariboy contract profile,
+including nullable collections, string enums, dictionaries and 64-bit numbers.
+Arbitrary OpenAPI or Swagger documents and external references are unsupported.
+
+```bash
+go run ./modules/echo --api-contract | go run ./cmd/clientgen -export echo > /tmp/echo-api.json
+go run ./cmd/clientgen -input /tmp/echo-api.json -lang ts -out ./out
+go run ./cmd/clientgen -input api/core/openrpc.json -lang go -out ./out
+```
+
+For a live export, pass the full contract URL as `-input`. Use HTTPS or
+a loopback IP. Redirects are disabled. To send credentials set
+`TARIBOY_CONTRACT_URL` to that exact URL and provide `TARIBOY_TOKEN` and,
+when needed, `TARIBOY_CA_CERT`, `TARIBOY_CLIENT_CERT` and `TARIBOY_CLIENT_KEY`
+through the environment. The latter three values are PEM file paths.
+
+Import the generated Go packages under
+`github.com/alekzonder/tariboy/next/sdk/go/` and the connection package
+`github.com/alekzonder/tariboy/next/libs/rpckit/sdk`. The executable example
+in `scripts/testdata/sdk-consumer` calls Core and Tasks with one connection.
+See [browser usage](modules/index.mdx#using-a-module-from-the-web-ui) and
+[provider calls](architecture/modules.mdx#typed-services).
 
 ## SQLite
 

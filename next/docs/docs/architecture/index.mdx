@@ -37,6 +37,27 @@ takes `{}`. Invalid parameters return -32602, application failures -32000
 and denied or missing providers -32003. Never replay a write automatically
 after losing its response.
 
+## API discovery
+
+Normal operator listeners expose authenticated, uncached contract documents.
+The Unix and local listeners retain their usual local access rules.
+
+| GET path | Contents |
+| --- | --- |
+| `/openrpc.json` | OpenRPC 1.4 for Core and active typed services |
+| `/api/core/openrpc.json` | Built-in operator methods and notifications |
+| `/api/modules/{name}/openrpc.json` | One active typed provider, otherwise 404 |
+| `/openapi.json` | OpenAPI 3.1 for this listener, including auth and upgrades |
+
+The discovery API excludes admin and recovery listeners. The generated
+clients use `x-tariboy-apis` to select versions by owner. An SDK requires
+the same API major and at least the requested minor. Increment the minor
+for compatible additions and the major for removals, new required inputs
+or incompatible types. This version is independent of the program release.
+Versioned requests carry `x-tariboy-api` in the RPC envelope. An incompatible
+provider returns -32005 before executing the method. Old callers that omit
+this field continue to work. See [generation](../development.mdx#generating-api-clients).
+
 ## Watch and terminal
 
 On WebSocket, subscribe to `daemon.changed` before calling `daemon.watch`

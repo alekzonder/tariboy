@@ -216,3 +216,22 @@ test('a concurrent new watch is not restored twice during reconnect', async t =>
   await stop()
   c.close()
 })
+
+test('remote targets require HTTPS before any credentials can be sent', () => {
+  for (const auth of [anonymous(), bearer('token'), session()]) {
+    for (const baseUrl of ['http://example.org/', 'http://127.0.0.1.example.org', 'http://[::2]/']) {
+      assert.throws(() => createConnection({ baseUrl, auth }), /HTTPS/)
+    }
+  }
+})
+
+test('generated clients validate signed and unsigned arguments before discovery', async t => {
+  const { createTasksClient } = await import('@tariboy/client/tasks')
+  const { createCoreClient } = await import('@tariboy/client/core')
+  const { baseUrl, state } = await target(t, 'bounds')
+  const c = createConnection({ baseUrl, auth: anonymous() })
+  t.after(() => c.close())
+  await assert.rejects(async () => createTasksClient(c).items.done({ key: 'DEV-1', version: 1n << 63n }), /out of range/)
+  await assert.rejects(async () => createCoreClient(c).core.thread.watch({ id: 't', after: -1n }), /out of range/)
+  assert.deepEqual(state.requests, [])
+})
