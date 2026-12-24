@@ -28,6 +28,13 @@ func (m Manifest) validateAssets() error {
 			return fmt.Errorf("invalid asset directory %q", dir)
 		}
 	}
+	seen := map[string]bool{}
+	for _, kind := range m.PrivateAssets {
+		if m.Assets[kind] == "" || seen[kind] {
+			return fmt.Errorf("unknown or duplicate private asset %q", kind)
+		}
+		seen[kind] = true
+	}
 	if m.Binary == "" {
 		if len(m.Assets) == 0 || m.CallerContext ||
 			len(m.Programs)+len(m.Services)+len(m.Events)+len(m.Commands)+len(m.Tools) != 0 ||

@@ -23,6 +23,7 @@ type Program struct {
 
 type Manifest struct {
 	Assets        map[string]string `json:"assets,omitempty"`
+	PrivateAssets []string          `json:"private_assets,omitempty"`
 	CallerContext bool              `json:"caller_context,omitempty"`
 	Programs      []Program         `json:"programs,omitempty"`
 	Name          string            `json:"name"`

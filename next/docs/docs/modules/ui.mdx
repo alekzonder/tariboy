@@ -36,7 +36,8 @@ tariboy module enable ui
 
 Review the `core.module.assets` request before approving installation.
 Open [Threads](http://127.0.0.1:8080/w/default/threads). The listener defaults
-to `127.0.0.1:8080`. Use the exact configured host and port. The optional
+to `127.0.0.1:8080`. Use the exact configured host and port. Browsers can
+omit the default HTTP port 80. The workbench blocks framing. The optional
 `default_server` seeds the initial workspace. Its name defaults to `Local`,
 its mode to `local` and its URL to an empty string, which omits the server.
 
@@ -71,7 +72,9 @@ Only GET and HEAD are supported. The root and workbench screens under
 `/w/` return the exported index. Missing chunks and API paths return 404.
 `/ui/config` returns an empty object or just `default_server` with
 `name`, `url` and `mode`. The host uses its own `assets/web` snapshot
-for the workbench. It discovers extensions only from other enabled
+for the workbench. Both `web` and `config` are private asset kinds. Only
+the UI Host can discover those descriptors for its package. It discovers
+extensions only from other enabled
 packages declaring `"assets": {"ui": "assets/ui"}`.
 
 For example, a package named `demo` at version `1.0` can include this

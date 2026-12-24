@@ -53,7 +53,7 @@ func packageFiles(src, dest string, m moduleproto.Manifest) ([]byte, map[string]
 }
 
 // Assets returns only verified local descriptors. A damaged package cannot hide its peers.
-func (h *Host) Assets(ctx context.Context, kind string, logger *slog.Logger) ([]moduleproto.Asset, error) {
+func (h *Host) Assets(ctx context.Context, caller, kind string, logger *slog.Logger) ([]moduleproto.Asset, error) {
 	h.mu.Lock()
 	installations := maps.Clone(h.installations)
 	h.mu.Unlock()
@@ -61,10 +61,14 @@ func (h *Host) Assets(ctx context.Context, kind string, logger *slog.Logger) ([]
 	if err != nil {
 		return nil, err
 	}
+	visible := func(info Info) bool {
+		m := info.Manifest
+		return info.Enabled && m.Assets[kind] != "" && (m.Name == caller || !slices.Contains(m.PrivateAssets, kind))
+	}
 	verified := map[string]moduleproto.Asset{}
 	for _, info := range list {
 		m := info.Manifest
-		if !info.Enabled || m.Assets[kind] == "" {
+		if !visible(info) {
 			continue
 		}
 		assets, err := h.verifyPackage(ctx, m)
@@ -84,7 +88,7 @@ func (h *Host) Assets(ctx context.Context, kind string, logger *slog.Logger) ([]
 	out := []moduleproto.Asset{}
 	for _, info := range current {
 		m := info.Manifest
-		if !info.Enabled || m.Assets[kind] == "" || installations[m.Name] != h.installations[m.Name] {
+		if !visible(info) || installations[m.Name] != h.installations[m.Name] {
 			continue
 		}
 		if asset, ok := verified[m.Name]; ok && asset.Version == m.Version {

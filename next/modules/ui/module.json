@@ -4,5 +4,6 @@
   "protocol": 1,
   "binary": "tariboy-module-ui",
   "assets": {"web": "assets/web", "config": "assets/config"},
+  "private_assets": ["web", "config"],
   "permissions": {"methods": ["core.module.assets"]}
 }

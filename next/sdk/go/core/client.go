@@ -267,6 +267,7 @@ type SchemaCoreModuleManifest struct {
 	Events        *[]string                   `json:"events,omitempty"`
 	Name          string                      `json:"name"`
 	Permissions   SchemaCoreModulePermissions `json:"permissions"`
+	PrivateAssets *[]string                   `json:"private_assets,omitempty"`
 	Programs      *[]SchemaCoreModuleProgram  `json:"programs,omitempty"`
 	Protocol      int                         `json:"protocol"`
 	Services      *[]SchemaCoreModuleService  `json:"services,omitempty"`

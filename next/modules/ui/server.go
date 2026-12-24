@@ -22,11 +22,12 @@ import (
 func newHandler(web fs.FS, cfg Config, client moduleproto.Client) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 		name := strings.TrimPrefix(r.URL.Path, "/")
 		switch {
-		case cfg.Listen != "" && r.Host != cfg.Listen:
+		case cfg.Listen != "" && r.Host != cfg.Listen && (r.TLS != nil || r.Host+":80" != cfg.Listen):
 			w.WriteHeader(http.StatusForbidden)
 		case r.Method != "GET" && r.Method != "HEAD":
 			w.Header().Set("Allow", "GET, HEAD")

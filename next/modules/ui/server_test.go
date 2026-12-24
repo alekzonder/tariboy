@@ -37,6 +37,9 @@ func TestUIRoutes(t *testing.T) {
 	h := newHandler(web, Config{}, nil)
 	for _, path := range []string{"/", "/w/default/threads/new", "/w/default/s/one/m/demo/info?tab=2"} {
 		w := request(h, "GET", path)
+		if w.Header().Get("Content-Security-Policy") != "frame-ancestors 'none'" {
+			t.Error("workbench permits framing", path)
+		}
 		if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") || !strings.Contains(w.Body.String(), "Workbench") {
 			t.Fatal(path, w)
 		}
@@ -58,6 +61,25 @@ func TestUIRoutes(t *testing.T) {
 	}
 	if w := request(h, "GET", "/ui/config"); w.Code != 200 || strings.TrimSpace(w.Body.String()) != "{}" || w.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal(w)
+	}
+}
+
+func TestUIHost(t *testing.T) {
+	for _, tt := range []struct {
+		listen, host string
+		status       int
+	}{
+		{"127.0.0.1:80", "127.0.0.1", 200},
+		{"127.0.0.1:80", "127.0.0.1:80", 200},
+		{"[::1]:80", "[::1]", 200},
+		{"127.0.0.1:80", "other.example", 403},
+		{"127.0.0.1:80", "127.0.0.1:18080", 403},
+		{"127.0.0.1:8080", "127.0.0.1", 403},
+	} {
+		w := request(newHandler(nil, Config{Listen: tt.listen}, nil), "GET", "http://"+tt.host+"/ui/config")
+		if w.Code != tt.status {
+			t.Errorf("%s on %s returned %d", tt.host, tt.listen, w.Code)
+		}
 	}
 }
 

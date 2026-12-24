@@ -4527,6 +4527,12 @@
           "permissions": {
             "$ref": "#/components/schemas/core.module.Permissions"
           },
+          "private_assets": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "programs": {
             "items": {
               "$ref": "#/components/schemas/core.module.Program"

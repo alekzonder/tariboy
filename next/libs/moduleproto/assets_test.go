@@ -27,6 +27,8 @@ func TestAssetsPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, bad := range []string{
+		strings.Replace(manifest, `"assets"`, `"private_assets":["missing"],"assets"`, 1),
+		strings.Replace(manifest, `"assets"`, `"private_assets":["ui","ui"],"assets"`, 1),
 		strings.Replace(manifest, "assets/ui", "assets/../data", 1),
 		strings.Replace(manifest, "assets/ui", "assets/web", 1),
 		strings.Replace(manifest, `"ui":"assets/ui"`, `"../data":"assets/../data"`, 1),
