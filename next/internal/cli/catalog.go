@@ -26,6 +26,7 @@ func Builtins(data []byte) remote.Catalog {
 	add(local.UpdateCommand, nil)
 	add(ck.Define[struct{}]("tui", ck.Stream(), ck.Summary("Open the interactive operator workspace"), ck.Description("Browse threads and agents. Press Ctrl+K for workspace sections, F2 for actions and Ctrl+C to exit. Requires a terminal without --json."), ck.Examples("tariboy tui", "tariboy --context team tui")))
 	accessCommands(add)
+	moduleConfigCommands(add)
 	type programArgs struct {
 		Path string `json:"path"`
 		Name string `json:"name"`
@@ -81,4 +82,21 @@ func Builtins(data []byte) remote.Catalog {
 		}
 	}
 	return commands
+}
+
+func moduleConfigCommands(add func(ck.Command, error)) {
+	type args struct {
+		Name  string `json:"name"`
+		Key   string `json:"key"`
+		Value string `json:"value"`
+	}
+	name := ck.Arg("name").Required().Help("Installed local module")
+	for _, cmd := range []struct{ action, summary string }{
+		{"get", "Show effective settings with secrets hidden"},
+		{"validate", "Check the local configuration against the installed schema"},
+		{"edit", "Repair settings or enter secrets with the local editor"},
+	} {
+		add(ck.Define[args]("module.config."+cmd.action, ck.Local(), ck.Summary(cmd.summary), ck.Description("Works offline with disabled modules. Restart the module to apply changes."), name, ck.Examples("tariboy module config "+cmd.action+" sample")))
+	}
+	add(ck.Define[args]("module.config.set", ck.Local(), ck.Summary("Set one non-secret module setting"), ck.Description("Use edit for secret values. Restart the module to apply changes."), name, ck.Arg("key").Required().Help("Dotted setting name"), ck.Arg("value").Required().Help("New non-secret value"), ck.Examples("tariboy module config set sample server.port 8080")))
 }

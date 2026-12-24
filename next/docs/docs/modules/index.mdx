@@ -51,6 +51,65 @@ ID with `tariboy operation follow ID`. The same service method returns its
 result directly through `tariboy rpc call echo.messages.count '{"steps":5}'`.
 Declare `echo.count` in the image to use it as an agent tool.
 
+## Configure a local module
+
+A configurable module declares `"assets": {"config": "assets/config"}`
+in its manifest and ships `assets/config/schema.json`. Keep this asset
+separate from browser assets. For example, a module named `sample` can
+declare the following settings.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "server": {
+      "type": "object",
+      "properties": {
+        "port": {"type": "integer", "minimum": 1, "maximum": 65535, "default": 8080}
+      }
+    },
+    "label": {"type": "string", "pattern": "^[a-z]+$", "default": "local"},
+    "enabled": {"type": "boolean", "default": true},
+    "password": {"type": "string", "secret": true, "default": ""}
+  }
+}
+```
+
+This format supports nested objects and string, integer and boolean fields.
+Use lowercase identifier keys, give each scalar a default and use Go
+regular expressions for string patterns. Never ship a credential as a
+default. The provider imports
+`github.com/alekzonder/tariboy/next/libs/moduleproto/moduleconfig` and
+calls `moduleconfig.Load(Settings{})` at startup. Match the schema with
+YAML field tags. Missing settings use schema defaults. Unknown keys,
+type mismatches and values outside the declared constraints fail validation.
+
+The following commands use the selected **local** base directory. They
+work with the daemon stopped or the provider disabled. The CLI verifies
+the installed package before reading the schema.
+
+```sh
+tariboy module config get sample
+tariboy module config set sample server.port 8081
+tariboy module config edit sample
+tariboy module config validate sample
+```
+
+Use `edit` to enter secret settings. The editor executable comes from
+`VISUAL`, then `EDITOR`, then `vi`. Choose a trusted editor and disable
+backup or swap files for sensitive edits. The editor and `get` (including
+`--json`) show `[redacted]` for secrets. Leave this marker in place or
+omit the key to keep a stored value. The CLI rejects `set` for secret
+fields. Keep credentials out of shell arguments and history.
+
+The file is `$TARIBOY_MODULE_DATA_DIR/config.yaml`. The CLI validates a
+private copy before atomic replacement. If the file is invalid, `edit`
+starts with a fresh template. Review all values before saving and re-enter
+secrets if the YAML could not be parsed. Leaving the template unchanged
+preserves the original file. After saving, run `tariboy module restart sample`
+for a running provider or enable it when ready. An ordinary uninstall
+retains these settings. Uninstalling with `--purge` deletes them.
+
 ## Package a client
 
 Each directory under `modules/` needs its own `go.mod` and `module.json`.
@@ -64,8 +123,9 @@ tool can declare the following array.
 ```
 
 Review all executables before approving a package. The package must contain
-exactly its manifest, server and declared clients. Symlinks and duplicate
-or reserved program names are rejected. The host checks approved bytes
+only its manifest, declared executables and
+[declared assets](../architecture/modules.mdx#declared-assets). Symlinks
+and duplicate or reserved program names are rejected. The host checks approved bytes
 again during installation and at launch.
 
 Installing on a daemon leaves the operator's PATH alone. To install a local
