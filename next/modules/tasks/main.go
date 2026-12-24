@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log"
 	"os"
@@ -30,6 +31,18 @@ func main() {
 }
 
 func serve() error {
+	s := &server{changed: make(chan struct{}, 1)}
+	var reg rpckit.Registry
+	contract, err := s.registerServices(&reg)
+	if err != nil {
+		return err
+	}
+	if len(os.Args) == 2 && os.Args[1] == "--api-contract" {
+		return json.NewEncoder(os.Stdout).Encode(contract)
+	}
+	if err := contract.Register(&reg); err != nil {
+		return err
+	}
 	dir := os.Getenv("TARIBOY_MODULE_DATA_DIR")
 	if !filepath.IsAbs(dir) {
 		return errors.New("missing private module data directory")
@@ -43,19 +56,7 @@ func serve() error {
 		a, err := snapshot(ctx, rpckit.PeerFromContext(ctx), name)
 		return a.Instance, err
 	}
-	s := &server{Store: db, changed: make(chan struct{}, 1)}
-	var reg rpckit.Registry
-	for _, b := range manifest.Commands {
-		if err := rpckit.Register(&reg, b.Method, func(ctx context.Context, call moduleproto.Invocation) (any, error) {
-			result, err := s.invoke(ctx, b.Name, call)
-			if err != nil {
-				return nil, publicError(b.Name, err)
-			}
-			return result, nil
-		}); err != nil {
-			return err
-		}
-	}
+	s.Store = db
 	if err := rpckit.Register(&reg, moduleproto.EventMethod, s.event); err != nil {
 		return err
 	}

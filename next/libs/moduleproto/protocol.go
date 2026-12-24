@@ -55,6 +55,7 @@ type AgentSnapshot struct {
 }
 
 type Handshake struct {
+	Contract   bool
 	Operations bool
 	Name       string
 	Version    string
@@ -72,7 +73,12 @@ func HandshakeFromRequest(r *http.Request) Handshake {
 	if err != nil {
 		return Handshake{}
 	}
-	return Handshake{Operations: h.Get("X-Module-Operations") == "1", Name: h.Get("X-Module-Name"), Version: h.Get("X-Module-Version"), Protocol: protocol, Token: token}
+	return Handshake{
+		Contract:   h.Get("X-Module-Contract") == "1",
+		Operations: h.Get("X-Module-Operations") == "1",
+		Name:       h.Get("X-Module-Name"), Version: h.Get("X-Module-Version"),
+		Protocol: protocol, Token: token,
+	}
 }
 
 // Validate authenticates an upgrade against a validated manifest and this launch's token.
@@ -107,6 +113,9 @@ func ServeWithClient(ctx context.Context, name, version string, registry *rpckit
 	headers.Set("X-Module-Version", version)
 	headers.Set("X-Module-Protocol", strconv.Itoa(Protocol))
 	for _, method := range registry.Methods() {
+		if method.Name == ContractMethod {
+			headers.Set("X-Module-Contract", "1")
+		}
 		if method.Name == OperationMethod {
 			headers.Set("X-Module-Operations", "1")
 			ctx = rpckit.WithLongCall(ctx, OperationMethod)

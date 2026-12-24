@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -112,7 +113,7 @@ func (h *Host) launch(parent context.Context, r *run, m moduleproto.Manifest, re
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	session := &Session{Manifest: m, Context: ctx}
-	peers := make(chan *rpckit.Peer)
+	peers := make(chan connection)
 	published := make(chan struct{})
 	server := h.server(session, token, peers, published)
 	defer server.Close()
@@ -131,14 +132,24 @@ func (h *Host) launch(parent context.Context, r *run, m moduleproto.Manifest, re
 	exited := make(chan struct{})
 	go func() { _ = cmd.Wait(); cancel(); close(exited) }()
 	defer func() { cancel(); <-exited }()
+	startup, stop := context.WithTimeout(ctx, 5*time.Second)
+	defer stop()
 	select {
 	case <-ctx.Done():
 		return errors.New("module stopped before handshake")
-	case <-time.After(5 * time.Second):
+	case <-startup.Done():
 		return errors.New("module handshake timed out")
-	case peer := <-peers:
+	case conn := <-peers:
+		peer := conn.peer
 		server.Close()
 		defer peer.Close()
+		if conn.contract {
+			session.Contract, err = conn.fetchContract(startup, m)
+			if err != nil {
+				return fmt.Errorf("module contract: %w", err)
+			}
+		}
+		stop()
 		// Establish the first delivery boundary before any caller can see Ready.
 		if len(m.Permissions.Subscriptions) > 0 {
 			if _, err := h.bus.Replay(ctx, "module:"+m.Name); err != nil {
@@ -162,10 +173,24 @@ func (h *Host) launch(parent context.Context, r *run, m moduleproto.Manifest, re
 	}
 }
 
-func (h *Host) server(s *Session, token string, peers chan<- *rpckit.Peer, published <-chan struct{}) *http.Server {
+type connection struct {
+	peer     *rpckit.Peer
+	contract bool
+}
+
+func (c connection) fetchContract(ctx context.Context, m moduleproto.Manifest) (moduleproto.Contract, error) {
+	var raw json.RawMessage
+	if err := c.peer.Call(ctx, moduleproto.ContractMethod, nil, &raw); err != nil {
+		return moduleproto.Contract{}, errors.New("cannot retrieve declaration")
+	}
+	return moduleproto.DecodeContract(m, raw)
+}
+
+func (h *Host) server(s *Session, token string, peers chan<- connection, published <-chan struct{}) *http.Server {
 	var accepted atomic.Bool
 	handler := http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
-		if q.URL.Path != "/" || moduleproto.HandshakeFromRequest(q).Validate(s.Manifest, token) != nil || !accepted.CompareAndSwap(false, true) {
+		handshake := moduleproto.HandshakeFromRequest(q)
+		if q.URL.Path != "/" || handshake.Validate(s.Manifest, token) != nil || !accepted.CompareAndSwap(false, true) {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
@@ -192,7 +217,7 @@ func (h *Host) server(s *Session, token string, peers chan<- *rpckit.Peer, publi
 		}
 		defer peer.Close()
 		select {
-		case peers <- peer:
+		case peers <- connection{peer, handshake.Contract}:
 			<-peer.Done()
 		case <-s.Context.Done():
 		}

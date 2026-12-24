@@ -97,9 +97,18 @@ func decode(r io.Reader, available *Permissions) (Manifest, error) {
 // encoding/json merges repeated fields and folds case. Walk the already
 // type-checked document to check each object's decoded keys independently.
 func checkKeys(dec *json.Decoder) error {
+	return checkObjectKeys(dec, -1)
+}
+
+// After the contract envelope, schema keys may include punctuation and capitals.
+func checkObjectKeys(dec *json.Decoder, strictLevels int) error {
 	token, err := dec.Token()
 	if err != nil || (token != json.Delim('{') && token != json.Delim('[')) {
 		return err
+	}
+	next := strictLevels
+	if next > 0 {
+		next--
 	}
 	seen := map[string]bool{}
 	for dec.More() {
@@ -109,12 +118,12 @@ func checkKeys(dec *json.Decoder) error {
 				return err
 			}
 			name := key.(string)
-			if !identifier.MatchString(name) || seen[name] {
-				return fmt.Errorf("invalid or duplicate manifest field %q", name)
+			if (strictLevels != 0 && !identifier.MatchString(name)) || seen[name] {
+				return fmt.Errorf("invalid or duplicate field %q", name)
 			}
 			seen[name] = true
 		}
-		if err := checkKeys(dec); err != nil {
+		if err := checkObjectKeys(dec, next); err != nil {
 			return err
 		}
 	}

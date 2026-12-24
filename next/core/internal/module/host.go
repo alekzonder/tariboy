@@ -28,6 +28,7 @@ type Session struct {
 	progressMu sync.Mutex
 	progress   map[int64]func(moduleproto.Progress) error
 	Manifest   moduleproto.Manifest
+	Contract   moduleproto.Contract
 	Peer       *rpckit.Peer
 	Context    context.Context
 }

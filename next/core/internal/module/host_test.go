@@ -26,6 +26,13 @@ func TestMain(m *testing.M) {
 			os.Exit(1)
 		}
 		var reg rpckit.Registry
+		if version, err := os.ReadFile("version"); err == nil {
+			if rpckit.Register(&reg, moduleproto.ContractMethod, func(context.Context, struct{}) (moduleproto.Contract, error) {
+				return moduleproto.Contract{Version: string(version), Methods: []rpckit.Method{}}, nil
+			}) != nil {
+				os.Exit(1)
+			}
+		}
 		if moduleproto.RegisterOperations(&reg) != nil || rpckit.Register(&reg, "text.run", sampleRun) != nil || moduleproto.Serve(context.Background(), "sample", "1", &reg) != nil {
 			os.Exit(2)
 		}
@@ -748,7 +755,7 @@ func TestBackgroundCallWaitsForPublication(t *testing.T) {
 		return &reg
 	}
 	s := &Session{Context: ctx, Manifest: moduleproto.Manifest{Name: "sample", Version: "1", Protocol: 1}}
-	peers := make(chan *rpckit.Peer)
+	peers := make(chan connection)
 	published := make(chan struct{})
 	srv := httptest.NewServer(h.server(s, "fresh", peers, published).Handler)
 	defer srv.Close()
@@ -760,7 +767,7 @@ func TestBackgroundCallWaitsForPublication(t *testing.T) {
 	client, err := rpckit.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil, headers, nil)
 	check(t, err)
 	defer client.Close()
-	s.Peer = <-peers
+	s.Peer = (<-peers).peer
 	defer s.Peer.Close()
 	done := make(chan error, 1)
 	go func() { done <- client.Call(ctx, "core.agent.list", nil, nil) }()
@@ -771,4 +778,26 @@ func TestBackgroundCallWaitsForPublication(t *testing.T) {
 	}
 	close(published)
 	check(t, <-done)
+}
+
+func TestModuleContracts(t *testing.T) {
+	h := newHost(t)
+	ctx := t.Context()
+	dir := fixture(t, "sample")
+	_, err := h.Install(ctx, dir, h.hooks.Catalog())
+	check(t, err)
+	check(t, h.Enable(ctx, "sample"))
+	if h.Ready("sample").Contract.Version != "" {
+		t.Fatal("legacy module has a version")
+	}
+	version := filepath.Join(h.root, "sample", "data", "version")
+	check(t, os.WriteFile(version, []byte("1.0.0"), 0600))
+	check(t, h.Restart(ctx, "sample"))
+	if h.Ready("sample").Contract.Version != "1.0.0" {
+		t.Fatal("missing contract")
+	}
+	check(t, os.WriteFile(version, []byte("bad"), 0600))
+	if err := h.Restart(ctx, "sample"); err == nil || !strings.Contains(err.Error(), "contract") || h.Ready("sample") != nil {
+		t.Fatal("invalid contract was published", err)
+	}
 }

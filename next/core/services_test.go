@@ -24,7 +24,12 @@ func (h *testModules) Ready(name string) *module.Session {
 	}
 	return nil
 }
-func (h *testModules) Active() []*module.Session { return []*module.Session{h.session} }
+func (h *testModules) Active() []*module.Session {
+	if h.session == nil {
+		return nil
+	}
+	return []*module.Session{h.session}
+}
 
 func toolProvider(t *testing.T, ctx context.Context, reg *rpckit.Registry) *rpckit.Peer {
 	t.Helper()
@@ -204,5 +209,69 @@ func TestThreadReadRevokedDuringDelivery(t *testing.T) {
 	err = <-done
 	if e, ok := errors.AsType[*rpckit.Error](err); !ok || e.Code != -32003 || got != (publicThread{}) {
 		t.Fatal(err, got)
+	}
+}
+
+func TestModuleContracts(t *testing.T) {
+	ctx := t.Context()
+	var reg rpckit.Registry
+	var writes atomic.Int32
+	if err := rpckit.Register(&reg, "text.write", func(_ context.Context, in moduleproto.Invocation) (string, error) {
+		writes.Add(1)
+		return in.Caller.Kind, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	m := moduleproto.Manifest{Name: "sample", CallerContext: true, Services: []moduleproto.Service{{Name: "text", Methods: []string{"write"}}}}
+	session := func(version string) *module.Session {
+		return &module.Session{Manifest: m, Context: ctx, Peer: toolProvider(t, ctx, &reg), Contract: moduleproto.Contract{Version: version}}
+	}
+	host := &testModules{session: session("1.0.0")}
+	runtime, err := Open(Options{BaseDir: t.TempDir(), RuntimeDir: t.TempDir(), ShimBin: "true", MailBin: "true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runtime.Close()
+	services := runtime.Services
+	services.host = host
+	version := services.Contracts()["sample"].Version
+	client := rpckit.WithAPIVersion(ctx, version)
+	for _, actual := range []string{"2.0.0", ""} {
+		host.session = session(actual)
+		contract, ok := services.Contracts()["sample"]
+		if !ok || contract.Version != actual {
+			t.Fatal(contract)
+		}
+		var operator rpckit.Registry
+		operator.SetFallback(services.Call)
+		httpServer := httptest.NewServer(&operator)
+		t.Cleanup(httpServer.Close)
+		httpClient := &rpckit.HTTPClient{URL: httpServer.URL}
+		wsClient := toolProvider(t, ctx, &operator)
+		denied := toolProvider(t, ctx, runtime.moduleRegistry(host.session))
+		if err := denied.Call(client, "sample.text.write", nil, nil); err == nil {
+			t.Fatal("ungranted private call succeeded")
+		} else if e, ok := errors.AsType[*rpckit.Error](err); !ok || e.Code != -32003 {
+			t.Fatal(err)
+		}
+		host.session.Manifest.Permissions.Methods = []string{"sample.text.write"}
+		private := toolProvider(t, ctx, runtime.moduleRegistry(host.session))
+		for _, c := range []moduleproto.Client{httpClient, wsClient, private} {
+			err := c.Call(client, "sample.text.write", nil, nil)
+			if e, ok := errors.AsType[*rpckit.Error](err); !ok || e.Code != rpckit.IncompatibleAPI || writes.Load() != 0 {
+				t.Fatal(err, writes.Load())
+			}
+		}
+	}
+	if _, err := services.Call(ctx, "sample.text.write", nil); err != nil {
+		t.Fatal(err)
+	}
+	host.session = session("1.1.0")
+	if result, err := services.Call(client, "sample.text.write", nil); err != nil || string(result.(json.RawMessage)) != `"operator"` || writes.Load() != 2 {
+		t.Fatal(result, err)
+	}
+	host.session = nil
+	if len(services.Contracts()) != 0 {
+		t.Fatal("disabled provider still visible")
 	}
 }

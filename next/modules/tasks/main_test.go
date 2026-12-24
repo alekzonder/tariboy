@@ -81,6 +81,9 @@ func TestTasksProvider(t *testing.T) {
 	}
 	connected := make(chan *rpckit.Peer, 1)
 	host := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !moduleproto.HandshakeFromRequest(r).Contract {
+			t.Error("contract support not advertised")
+		}
 		if err := moduleproto.HandshakeFromRequest(r).Validate(manifest, "test"); err != nil {
 			t.Error(err)
 			w.WriteHeader(http.StatusForbidden)
@@ -117,13 +120,30 @@ func TestTasksProvider(t *testing.T) {
 			t.Error(ctx.Err())
 		}
 	}()
+	var raw json.RawMessage
+	if err := peer.Call(ctx, moduleproto.ContractMethod, nil, &raw); err != nil {
+		t.Fatal(err)
+	}
+	offline, err := new(server).registerServices(new(rpckit.Registry))
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected, err := json.Marshal(offline)
+	if err != nil || string(expected) != string(raw) {
+		t.Fatal("private and offline contracts differ", err)
+	}
 	op := moduleproto.Caller{Kind: "operator", Name: "local"}
 	bob := moduleproto.Caller{Kind: "agent", Name: snap.Name, Instance: snap.Instance, Iteration: snap.LatestID}
 	call := func(caller moduleproto.Caller, action, params string, out any) error {
 		return peer.Call(ctx, "items."+action, moduleproto.Invocation{Caller: caller, Params: json.RawMessage(params)}, out)
 	}
-	if err := call(op, "queue-create", `{"queue":"DEV"}`, nil); err != nil {
-		t.Fatal(err)
+	var queue store.Queue
+	if err := call(op, "queue-create", `{"queue":"DEV"}`, &queue); err != nil || queue.Prefix != "DEV" {
+		t.Fatal(queue, err)
+	}
+	var queues []store.Queue
+	if err := call(op, "queues", `{"limit":1}`, &queues); err != nil || len(queues) != 1 || queues[0].Prefix != queue.Prefix {
+		t.Fatal(queues, err)
 	}
 	for _, tc := range []struct{ action, params, code, hint string }{
 		{"create", `{"queue":"DEV-2","title":"private","assignee":"missing"}`, "tasks.invalid_input", "--parent DEV-2"},
@@ -181,6 +201,7 @@ func TestTasksProvider(t *testing.T) {
 		{bob, "reset", `{"agent":"bob"}`, store.ErrForbidden},
 		{op, "goal", `{"agent":"alice"}`, store.ErrUnknownAgent},
 		{moduleproto.Caller{}, "list", "{}", store.ErrForbidden},
+		{moduleproto.Caller{Kind: "module", Name: "relay"}, "queues", "{}", store.ErrForbidden},
 	} {
 		err := call(tc.who, tc.action, tc.params, nil)
 		if e, ok := errors.AsType[*rpckit.Error](err); !ok || e.Code != -32010 || e.Message != tc.want.Error() {
