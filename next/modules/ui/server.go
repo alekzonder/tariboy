@@ -38,7 +38,7 @@ func newHandler(web fs.FS, cfg Config, client moduleproto.Client) http.Handler {
 			serveJSON(w, r, cfg)
 		case name == "ui/modules" || moduleRoute.MatchString(name):
 			serveModules(w, r, client)
-		case name == "" || name == "index.html" || strings.HasPrefix(name, "w/") && path.Ext(name) == "":
+		case name == "" || name == "index.html", strings.HasPrefix(name, "w/") && path.Ext(name) == "", moduleScreen.MatchString(name):
 			serveFile(w, r, web, "index.html")
 		case strings.HasPrefix(name, "_next/static/") && webAsset.MatchString(name):
 			serveFile(w, r, web, name)
@@ -49,6 +49,9 @@ func newHandler(web fs.FS, cfg Config, client moduleproto.Client) http.Handler {
 }
 
 var webAsset = regexp.MustCompile(`\.(js|css|woff2?|ttf|svg|ico|png|jpe?g|webp|avif)$`)
+
+// Module screen paths can include opaque resource IDs with file extensions.
+var moduleScreen = regexp.MustCompile(`^w/[\w-]+/(s/[\w-]+/)?m/[\w-]+/.+`)
 var moduleRoute = regexp.MustCompile(`^ui/modules/[a-z][a-z0-9_-]{0,62}/[0-9a-f]{64}/.+\.(js|css)$`)
 
 func serveJSON(w http.ResponseWriter, r *http.Request, data any) {

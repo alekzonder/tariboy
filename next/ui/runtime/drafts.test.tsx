@@ -52,16 +52,26 @@ function fixture() {
     }),
   );
   const call = vi.fn().mockResolvedValue(alice);
+  const watch = vi.fn<
+    (
+      method: string,
+      params: unknown,
+      next: (value: null) => void,
+      error: (error: Error) => void,
+    ) => Promise<() => Promise<void>>
+  >(async () => async () => {});
+  const reconnect = vi.fn();
+  const refresh = vi.fn(async () => ({ "x-tariboy-apis": { core: version } }));
   vi.mocked(createConnection).mockImplementation(
     () =>
       ({
         login: vi.fn(),
         logout: vi.fn(),
         close: vi.fn(),
-        reconnect: vi.fn(),
+        reconnect,
         call,
-        refresh: async () => ({ "x-tariboy-apis": { core: version } }),
-        watch: async () => async () => {},
+        refresh,
+        watch,
       }) as unknown as ReturnType<typeof createConnection>,
   );
   const saved = new Map<string, string>();
@@ -105,7 +115,7 @@ function fixture() {
     };
     return { ...view, model, login };
   }
-  return { mount, saved, call, getEdit: () => edit };
+  return { mount, saved, call, watch, refresh, reconnect, getEdit: () => edit };
 }
 
 const value = () => screen.getByLabelText<HTMLInputElement>("connected").value;
@@ -455,3 +465,65 @@ test("a verified early gap can reload history before the subscription ACK withou
     "core.thread.history",
   ]);
 });
+
+test.each([alice, bob])(
+  "a direct watch accepts early snapshots and terminal errors only for the verified owner $principal_id",
+  async (identity) => {
+    const { mount, watch, call, reconnect } = fixture();
+    const { model, login } = await mount();
+    await login(alice);
+    const receive = vi.fn();
+    const error = vi.fn();
+    const client = createCoreClient(model.connections.rpc("A"));
+    await client.core.thread.list.watch({}, receive, error);
+    const [, , next, end] = watch.mock.lastCall!;
+    const failure = new Error("watch ended");
+    reconnect.mockImplementation(async () => {
+      next(null);
+      end(failure);
+    });
+    const verified = Promise.withResolvers<typeof alice>();
+    call.mockReturnValueOnce(verified.promise);
+    let restoring!: Promise<void>;
+    await act(async () => {
+      restoring = model.reconnect("A");
+      next(null);
+    });
+    expect(receive).not.toHaveBeenCalled();
+    await act(async () => {
+      verified.resolve(identity);
+      await restoring;
+    });
+    expect(receive).toHaveBeenCalledTimes(identity === alice ? 1 : 0);
+    expect(error.mock.calls).toEqual(identity === alice ? [[failure]] : []);
+  },
+);
+
+test.each(["before", "after"])(
+  "a module monitor that fails %s ACK is replaced once after reconnect",
+  async (when) => {
+    const { mount, watch, refresh } = fixture();
+    const { model, login } = await mount();
+    const stop = vi.fn(async () => {});
+    const failure = new Error("module watch ended");
+    watch.mockImplementationOnce(async (_method, _params, _next, fail) => {
+      if (when === "before") fail(failure);
+      return stop;
+    });
+    await login(alice);
+    const [, , stale, fail] = watch.mock.lastCall!;
+    if (when === "after") act(() => fail(failure));
+    await screen.findByLabelText("offline");
+    await act(async () => model.reconnect("A"));
+    await act(async () => model.reconnect("A"));
+    expect(stop).toHaveBeenCalledOnce();
+    expect(watch).toHaveBeenCalledTimes(2);
+    const [, , changed] = watch.mock.lastCall!;
+    refresh.mockClear();
+    await act(async () => {
+      stale(null);
+      changed(null);
+    });
+    expect(refresh).toHaveBeenCalledOnce();
+  },
+);

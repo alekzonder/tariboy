@@ -273,6 +273,23 @@ test('generated provider watch handles an error before ACK without disconnecting
   assert.equal(state.sockets.length, 1)
 })
 
+test('an idle thread starts without a gap, sequence loss and later run changes still signal gaps', { timeout: 5000 }, async t => {
+  const { baseUrl } = await target(t, 'stream')
+  const c = createConnection({ baseUrl, auth: anonymous() })
+  t.after(() => c.close())
+  for (const api of ['1.0.0', '1.5.0']) {
+    const seen: (bigint | string)[] = []
+    const applied = Promise.withResolvers<void>()
+    const stop = await c.watchThread<{ seq: bigint }>({ id: 'new' }, batch => {
+      seen.push(batch.seq)
+      if (batch.seq === 5n) applied.resolve()
+    }, error => seen.push(error.name), api)
+    await applied.promise
+    await stop()
+    assert.deepEqual(seen, [0n, 1n, 'ThreadGapError', 3n, 'ThreadGapError', 4n, 'ThreadGapError', 5n])
+  }
+})
+
 test('typed streams resume applied bigint cursors without replaying writes, and end independently', async t => {
   const { createCoreClient } = await import('@tariboy/core-client')
   const { baseUrl, state } = await target(t, 'stream')

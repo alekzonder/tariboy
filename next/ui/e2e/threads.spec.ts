@@ -532,6 +532,9 @@ test("restores the reading position and reports a new run after leaving the thre
     .press("Enter");
   await expect(canvas.locator(".activity")).toHaveText("ready");
   await expect(feed.locator("pre code")).toContainText("const ready = true;");
+  await expect(canvas.getByText(/Some live output may be missing/)).toHaveCount(
+    0,
+  );
   const step = feed.locator("details").filter({ hasText: /git status/ });
   await step.locator("summary").press("Enter");
   await expect(step).toHaveJSProperty("open", true);

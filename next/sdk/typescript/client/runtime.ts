@@ -624,7 +624,7 @@ export class Connection {
         throw new ProtocolError('Invalid stream batch')
       }
       const items = (events ?? []).map(item => decode ? decode(item) : item as E)
-      const skipped = !stream.head && ((request.generation !== undefined && request.generation !== generation) ||
+      const skipped = !stream.head && ((!!request.generation && request.generation !== generation) ||
         seq !== (request.after ?? BigInt(0)) + BigInt(items.length))
       await onBatch({ subscription_id: id, generation, seq, events: items, gap: gap || skipped })
       request.generation = generation
@@ -702,7 +702,7 @@ export class Connection {
         if (typeof run_id !== 'string' || typeof gap !== 'boolean' || !(events === null || Array.isArray(events))) {
           throw new ProtocolError('Invalid thread batch')
         }
-        if (gap || (cursor.run_id !== undefined && cursor.run_id !== run_id) ||
+        if (gap || (cursor.run_id && cursor.run_id !== run_id) ||
             seq !== (cursor.after ?? BigInt(0)) + BigInt(events?.length ?? 0)) {
           onError(new ThreadGapError('Refresh thread state and available history'))
         }
