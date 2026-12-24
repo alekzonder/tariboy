@@ -583,3 +583,70 @@ test("history without stable item IDs remains visible across generations", async
   expect(view.text()).toEqual(["ambiguous", "ambiguous", "current"]);
   view.unmount();
 });
+
+test("Codex replay uses native IDs across renumbered deltas, prompts and tool results", async () => {
+  const { open, source, emit, setThread } = fixture();
+  const view = await open();
+  const prompt = item("Check status", 1n, "prompt", "user");
+  const tool = {
+    ...item("commandExecution", 4n, "call", "tool"),
+    Command: "git status",
+    Status: "inProgress",
+  };
+  const result = { ...tool, Kind: "result", Seq: 5n, Status: "completed" };
+  emit([
+    { ...prompt, client_request_id: "client-only" },
+    item("Review ", 2n),
+    item("complete", 3n),
+    tool,
+    result,
+  ]);
+  setThread({ ...thread, run_id: "r2" });
+  source.history.mockResolvedValue([
+    prompt,
+    item("Review complete", 2n, "out", "message"),
+    { ...result, Kind: "tool", Seq: 3n },
+  ]);
+  emit([item("current", 1n, "current", "message")], false, "r2");
+  await waitFor(() => expect(view.result.current.notice).toMatch(/missing/));
+  expect(view.text()).toEqual([
+    "Check status",
+    "Review complete",
+    "commandExecution",
+    "current",
+  ]);
+  view.unmount();
+});
+
+test("replayed rows with different commands survive even when native IDs repeat", async () => {
+  const { open, source, emit, setThread } = fixture();
+  const view = await open();
+  const tool = {
+    ...item("commandExecution", 1n, "call", "tool"),
+    Command: "git status",
+    Status: "completed",
+  };
+  emit([tool]);
+  setThread({ ...thread, run_id: "r2" });
+  source.history.mockResolvedValue([{ ...tool, Command: "git diff" }]);
+  emit([item("current", 1n, "current", "message")], false, "r2");
+  await waitFor(() => expect(view.result.current.notice).toMatch(/missing/));
+  const commands = Array.from(view.result.current.items.values(), (row) =>
+    "Command" in row ? row.Command : undefined,
+  );
+  expect(commands).toEqual(["git status", "git diff", undefined]);
+  view.unmount();
+});
+
+test("retired history cannot complete a current live delta with reused IDs", async () => {
+  const { open, source, emit, setThread } = fixture();
+  const view = await open();
+  const old = item("Review complete", 1n, "out", "message");
+  emit([old]);
+  setThread({ ...thread, run_id: "r2" });
+  source.history.mockResolvedValue([old]);
+  emit([item("Review", 1n)], false, "r2");
+  await waitFor(() => expect(view.result.current.notice).toMatch(/missing/));
+  expect(view.text()).toEqual(["Review complete", "Review"]);
+  view.unmount();
+});

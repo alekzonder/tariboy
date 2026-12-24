@@ -159,10 +159,21 @@ function overlap(history: string, live: string) {
 }
 
 function nativeKey(item: ConversationItem) {
-  if ("ItemID" in item && item.SessionID && item.RequestID && item.ItemID)
-    return JSON.stringify(item, (_, value) =>
-      typeof value === "bigint" ? String(value) : value,
-    );
+  if (!("ItemID" in item) || !item.SessionID || !item.RequestID || !item.ItemID)
+    return;
+  // Codex numbers history independently and folds deltas and results into final rows.
+  // Keep the content so a reused native ID cannot hide a different command or reply.
+  return JSON.stringify([
+    identity("", item),
+    item.Text,
+    item.Status,
+    item.Detail,
+    item.Command,
+    item.Call,
+    item.OutputPreview,
+    item.ExitCode,
+    item.DurationMS?.toString(),
+  ]);
 }
 
 export function mergeHistory(
@@ -181,7 +192,7 @@ export function mergeHistory(
     const seen = new Set(Array.from(retired.values(), nativeKey));
     for (const [id, item] of next) {
       const key = nativeKey(item);
-      if (key && seen.has(key) && !live.has(id)) next.delete(id);
+      if (key && seen.has(key)) next.delete(id);
     }
   }
   let lagging = false;
