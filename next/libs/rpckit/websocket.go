@@ -115,7 +115,7 @@ func (p *Peer) write() {
 }
 
 func (p *Peer) Notify(ctx context.Context, method string, params any) error {
-	q, err := newRequest(method, params, nil)
+	q, err := newRequest(ctx, method, params, nil)
 	if err != nil {
 		return err
 	}
@@ -127,7 +127,7 @@ func (p *Peer) Notify(ctx context.Context, method string, params any) error {
 
 func (p *Peer) Call(ctx context.Context, method string, params, result any) error {
 	key := id(p.next.Add(1))
-	q, err := newRequest(method, params, key)
+	q, err := newRequest(ctx, method, params, key)
 	if err != nil {
 		return err
 	}

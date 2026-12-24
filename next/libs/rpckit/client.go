@@ -36,7 +36,7 @@ func (c *HTTPClient) Notify(ctx context.Context, method string, params any) erro
 }
 
 func (c *HTTPClient) post(ctx context.Context, method string, params, result any, key json.RawMessage) error {
-	q, err := newRequest(method, params, key)
+	q, err := newRequest(ctx, method, params, key)
 	if err != nil {
 		return err
 	}

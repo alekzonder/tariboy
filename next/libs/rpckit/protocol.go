@@ -40,10 +40,11 @@ func invalidParams() *Error { return &Error{Code: -32602, Message: "invalid para
 func invalidRequest() *Error { return &Error{Code: -32600, Message: "invalid request"} }
 
 type request struct {
-	Version string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id,omitempty"`
-	Method  string          `json:"method"`
-	Params  json.RawMessage `json:"params,omitempty"`
+	APIVersion string          `json:"x-tariboy-api,omitempty"`
+	Version    string          `json:"jsonrpc"`
+	ID         json.RawMessage `json:"id,omitempty"`
+	Method     string          `json:"method"`
+	Params     json.RawMessage `json:"params,omitempty"`
 }
 type response struct {
 	Version string          `json:"jsonrpc"`
@@ -56,8 +57,12 @@ func id(n uint64) json.RawMessage { return json.RawMessage(strconv.FormatUint(n,
 
 func structured(p []byte) bool { return len(p) > 0 && (p[0] == '{' || p[0] == '[') }
 
-func newRequest(method string, params any, key json.RawMessage) (request, error) {
+func newRequest(ctx context.Context, method string, params any, key json.RawMessage) (request, error) {
 	q := request{Version: "2.0", Method: method, ID: key, Params: json.RawMessage("{}")}
+	q.APIVersion = APIVersion(ctx)
+	if q.APIVersion != "" && !ValidAPIVersion(q.APIVersion) {
+		return q, invalidRequest()
+	}
 	if params != nil {
 		b, err := json.Marshal(params)
 		if err != nil {
@@ -85,6 +90,9 @@ func encode(v any) ([]byte, error) {
 func (r *Registry) dispatch(ctx context.Context, q request) response {
 	ctx, cancel := callContext(ctx, q.Method)
 	defer cancel()
+	if q.APIVersion != "" {
+		ctx = WithAPIVersion(ctx, q.APIVersion)
+	}
 	v, err := r.invoke(ctx, q)
 	res := response{Version: "2.0", ID: q.ID}
 	if err == nil {
@@ -124,6 +132,9 @@ func parseRequest(f fields) (request, *Error) {
 		if c != '"' && c != '-' && (c < '0' || c > '9') && string(q.ID) != "null" {
 			return request{ID: json.RawMessage("null")}, invalidRequest()
 		}
+	}
+	if raw, ok := f["x-tariboy-api"]; ok && (json.Unmarshal(raw, &q.APIVersion) != nil || !ValidAPIVersion(q.APIVersion)) {
+		return q, invalidRequest()
 	}
 	q.Params = f["params"]
 	if q.Params == nil {
