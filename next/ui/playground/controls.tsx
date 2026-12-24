@@ -11,32 +11,55 @@ import { createScenario, scenarios } from "./scenarios";
 const registry = createRegistry();
 registry.register(threads);
 
+function selected() {
+  const name = new URLSearchParams(location.search).get("scenario");
+  return name && Object.hasOwn(scenarios, name) ? name : "multiple-servers";
+}
 function start(name: string, revision = 0) {
-  const scenario = createScenario(
-    Object.hasOwn(scenarios, name) ? name : "multiple-servers",
-  );
-  const model = createWorkspaces(scenario);
+  const scenario = createScenario(name);
+  const model = createWorkspaces({ ...scenario, search: "?scenario=" + name });
   function disconnect() {
-    void model.disconnect("B");
-    model.connections.states.setState({ B: { status: "offline", apis: {} } });
+    const states = model.connections.states;
+    states.setState({
+      B: {
+        status: "offline",
+        apis: {},
+        profileId: states.getState().B?.profileId,
+      },
+    });
   }
   return { scenario, model, revision, disconnect };
 }
 
-export function Playground({ initial }: { initial: string }) {
-  const [run, setRun] = useState(() => start(initial));
+export function Playground() {
+  const [run, setRun] = useState(() => start(selected()));
   const [hidden, hide] = useState(false);
   const { model, scenario, revision, disconnect } = run;
   const { servers } = useStore(model.store);
   const states = useStore(model.connections.states);
   const online = states.B?.status === "connected";
   useLayoutEffect(() => {
-    history.replaceState(
-      null,
-      "",
-      "/w/default/threads?scenario=" + scenario.id,
-    );
-  }, [scenario]);
+    if (!location.pathname.startsWith("/w/"))
+      history.replaceState(null, "", "/w/default/threads" + model.search);
+    function restore() {
+      const name = selected();
+      if (name !== scenario.id) setRun(start(name, revision + 1));
+    }
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, [model, scenario, revision]);
+  function choose(name: string) {
+    const next = start(name, revision + 1);
+    const path = "/w/default/threads" + next.model.search;
+    if (name === scenario.id) history.replaceState(history.state, "", path);
+    else
+      history.pushState(
+        { tariboyIndex: (history.state?.tariboyIndex ?? 0) + 1 },
+        "",
+        path,
+      );
+    setRun(next);
+  }
   useEffect(() => {
     if (scenario.id === "connection-loss") disconnect();
     return scenario.reset;
@@ -58,9 +81,7 @@ export function Playground({ initial }: { initial: string }) {
               Scenario
               <select
                 value={scenario.id}
-                onChange={(event) =>
-                  setRun(start(event.target.value, revision + 1))
-                }
+                onChange={(event) => choose(event.target.value)}
               >
                 {Object.entries(scenarios).map(([id, name]) => (
                   <option key={id} value={id}>
@@ -79,10 +100,7 @@ export function Playground({ initial }: { initial: string }) {
                 {online ? "Disconnect B" : "Reconnect B"}
               </Button>
             )}
-            <Button
-              variant="outlined"
-              onClick={() => setRun(start(scenario.id, revision + 1))}
-            >
+            <Button variant="outlined" onClick={() => choose(scenario.id)}>
               Reset
             </Button>
           </>

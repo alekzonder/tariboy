@@ -83,7 +83,11 @@ function restore(raw: string): Registry {
 
 export type Workspaces = ReturnType<typeof createWorkspaces>;
 export function createWorkspaces(
-  options?: { servers: Server[]; workspaceId?: string } & Partial<Fixture>,
+  options?: {
+    servers: Server[];
+    workspaceId?: string;
+    search?: string;
+  } & Partial<Fixture>,
 ) {
   const store = createStore<Registry & { ready: boolean; warning?: string }>(
     () => ({
@@ -195,6 +199,7 @@ export function createWorkspaces(
     queries,
     preferences,
     paths,
+    search: options?.search ?? "",
     load,
     include,
     select(id: string) {

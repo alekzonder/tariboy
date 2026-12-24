@@ -19,9 +19,9 @@ For direct links, serve `ui/out/index.html` at `/` and under `/w/`. Preserve the
 
 ## Playground
 
-Run `make ui-playground` and open [Two servers](http://127.0.0.1:32781/playground?scenario=multiple-servers). The real Workbench and Threads screens use in-memory RPC clients. No daemon, model or stored server credentials are needed. Both servers start with the same thread ID. Use **Disconnect B** to leave Studio A available, then **Reconnect B** or **Reset**. Reset returns to the initial list, discards workspace changes and drafts, and cancels pending fixture replies. **Hide controls** gives more room to the Workbench.
+Run `make ui-playground` and open [Two servers](http://127.0.0.1:32781/playground?scenario=multiple-servers). The real Workbench and Threads screens use in-memory RPC clients. No daemon, model or stored server credentials are needed. Both servers start with the same thread ID. Use **Disconnect B** to leave Studio A available, then **Reconnect B** to continue with the same profile and draft. Reset returns to the initial list, discards workspace changes and drafts, and cancels pending fixture replies. **Hide controls** gives more room to the Workbench.
 
-Choose a scenario in the panel or change the `scenario` parameter in the entry link.
+Choose a scenario in the panel or change the `scenario` parameter in the entry link. Thread links keep the selected scenario. Back and Forward restore the scenario in the address. Switching scenarios or reloading starts with fresh fixtures, so only seeded threads survive a reload.
 
 | Scenario                              | Try it                                                                                                                                        |
 | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
