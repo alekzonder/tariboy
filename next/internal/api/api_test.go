@@ -105,7 +105,7 @@ func TestDiscovery(t *testing.T) {
 		if has("daemon.shutdown") || has("private.test") || !has("daemon.watch") || has("sample.messages.ping") != live {
 			t.Fatal("unexpected method visibility", live)
 		}
-		if slices.ContainsFunc(c.Commands, func(d Command) bool {
+		if slices.ContainsFunc(c.Commands, func(d OperatorCommand) bool {
 			return strings.Join(d.Path, " ") == "sample send" && d.Method == "sample.messages.ping"
 		}) != live {
 			t.Fatal("unexpected command visibility", live)
