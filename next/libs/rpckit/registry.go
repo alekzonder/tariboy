@@ -33,8 +33,14 @@ type entry struct {
 	invoke func(context.Context, json.RawMessage) (any, error)
 }
 
-func schema[T any]() (json.RawMessage, error) {
-	ref := jsonschema.Reflector{Anonymous: true}
+// Schema reflects a public wire type with the same options used by Register.
+func Schema[T any]() (json.RawMessage, error) {
+	ref := jsonschema.Reflector{Anonymous: true, Mapper: func(t reflect.Type) *jsonschema.Schema {
+		if (t.Kind() == reflect.Int64 || t.Kind() == reflect.Uint64) && !reflect.PointerTo(t).Implements(reflect.TypeFor[json.Marshaler]()) {
+			return &jsonschema.Schema{Type: "integer", Format: t.Kind().String()}
+		}
+		return nil
+	}}
 	return json.Marshal(ref.ReflectFromType(reflect.TypeFor[T]()))
 }
 
@@ -47,11 +53,11 @@ func RegisterValidated[P, R any](r *Registry, name string, validate func(json.Ra
 	if strings.TrimSpace(name) == "" || strings.HasPrefix(name, "rpc.") || fn == nil {
 		return errors.New("invalid RPC registration")
 	}
-	params, err := schema[P]()
+	params, err := Schema[P]()
 	if err != nil {
 		return err
 	}
-	result, err := schema[R]()
+	result, err := Schema[R]()
 	if err != nil {
 		return err
 	}
@@ -141,7 +147,7 @@ func (r *Registry) invoke(ctx context.Context, q request) (result any, err error
 }
 
 func (r *Registry) Call(ctx context.Context, method string, params, result any) error {
-	q, err := newRequest(method, params, nil)
+	q, err := newRequest(ctx, method, params, nil)
 	if err != nil {
 		return err
 	}
