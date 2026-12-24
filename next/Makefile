@@ -7,7 +7,7 @@ PAYLOADDIR := $(if $(filter /%,$(firstword $(PREFIX))),,$(CURDIR)/)$(PREFIX)/lib
 override PROVIDERS = $(shell python3 scripts/build-module.py)
 GO_SOURCES = find . -name node_modules -prune -o -type f -name '*.go'
 MODULES = . core $(dir $(wildcard libs/*/go.mod)) $(addprefix modules/,$(PROVIDERS)) tbox
-override NORMAL_GOALS := build build-core build-tbox install uninstall check autonomous-check full-check smoke test generate-clients npm-deps clients-check ui-check ui-mockup ui-storybook ui-test ui-visual-check ui-build ui-dev
+override NORMAL_GOALS := build build-core build-tbox install uninstall check autonomous-check full-check smoke test generate-clients npm-deps clients-check ui-check ui-mockup ui-storybook ui-test ui-visual-check ui-build ui-dev ui-e2e
 .PHONY: $(NORMAL_GOALS)
 # Only turn a discovered, validated name into a target. Never evaluate raw goals.
 ifneq ($(filter build-module,$(MAKECMDGOALS)),)
@@ -102,6 +102,10 @@ ui-check: ui-test
 	npm run format:check
 	npm run lint
 
+UI_E2E = TARIBOY_BROWSER_BIN="$(abspath $(BINDIR))" npx --no-install playwright test -c ui/playwright.config.ts
+ui-e2e: build-core ui-build
+	$(UI_E2E)
+
 ui-build: npm-deps
 	npm run build -w ./ui
 
@@ -124,6 +128,7 @@ full-check: check smoke
 	node_modules/.bin/playwright install chromium --only-shell
 	$(MAKE) ui-visual-check
 	bash scripts/ui-host-test.sh "$(abspath $(BINDIR))"
+	$(UI_E2E)
 	bash scripts/browser-client-test.sh "$(abspath $(BINDIR))"
 	bash scripts/release-test.sh "$(abspath $(BINDIR))"
 	python3 scripts/update-test.py

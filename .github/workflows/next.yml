@@ -22,3 +22,10 @@ jobs:
             next/tools.sum
       - run: sudo apt-get update && sudo apt-get install -y tmux
       - run: make -C next full-check
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: thread-screenshots
+          path: next/ui/thread-screenshots/*.png
+          if-no-files-found: ignore
+          compression-level: 0

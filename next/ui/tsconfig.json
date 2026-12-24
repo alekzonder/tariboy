@@ -30,6 +30,8 @@
     "runtime",
     "workbench",
     "features",
+    "e2e",
+    "playwright.config.ts",
     "next-env.d.ts",
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts"

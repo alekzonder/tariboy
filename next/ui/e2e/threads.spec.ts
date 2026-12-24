@@ -1,0 +1,148 @@
+import { expect, test as base, type Page } from "@playwright/test";
+import { daemon } from "./daemons";
+
+type Daemon = Awaited<ReturnType<typeof daemon>>;
+const test = base.extend<{ servers: { a: Daemon; b: Daemon; origin: string } }>(
+  {
+    servers: async ({ page }, use) => {
+      const origin = process.env.THREADS_ORIGIN!;
+      expect(origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+      const a = await daemon(origin);
+      try {
+        const b = await daemon(origin);
+        try {
+          await page.route(origin + "/ui/config", (route) =>
+            route.fulfill({
+              json: {
+                default_server: { name: "Studio A", url: a.url, mode: "local" },
+              },
+            }),
+          );
+          await use({ a, b, origin });
+        } finally {
+          await b.stop();
+        }
+      } finally {
+        await a.stop();
+      }
+    },
+  },
+);
+
+async function capture(page: Page, name: string) {
+  const { width } = page.viewportSize()!;
+  await page.evaluate(() => document.fonts.ready);
+  await expect(page.locator("html, .canvas")).toHaveCount(2);
+  expect(
+    await page
+      .locator("html, .canvas, .fields")
+      .evaluateAll((nodes) =>
+        nodes.every((node) => node.scrollWidth <= node.clientWidth),
+      ),
+  ).toBe(true);
+  await page.screenshot({
+    path: "ui/thread-screenshots/" + name + "-" + width + ".png",
+    animations: "disabled",
+  });
+}
+
+for (const width of [1366, 320]) {
+  test("createsOnB at " + width + "px", async ({ page, servers }) => {
+    const { a, b, origin } = servers;
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(origin + "/w/default/threads");
+    await expect(
+      page.getByRole("link", { name: "Create your first thread" }),
+    ).toBeVisible();
+    await capture(page, "empty");
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    const toggle = button("Toggle sidebar");
+    if (width === 320) await toggle.press("Enter");
+    await button("Workspace settings").press("Enter");
+    await button("Add server").press("Enter");
+    await page.getByLabel("Server name").fill("Studio B");
+    await page.getByLabel("Server URL").fill(b.url);
+    await button("Add server").press("Enter");
+    await expect(page.getByText("Connected", { exact: true })).toHaveCount(2);
+    await button("Close").press("Enter");
+    if (
+      width === 320 &&
+      (await toggle.getAttribute("aria-expanded")) === "false"
+    )
+      await toggle.press("Enter");
+    await page
+      .getByRole("link", { name: "New thread", exact: true })
+      .press("Enter");
+    const server = page.getByRole("combobox", {
+      name: "Server",
+      exact: true,
+    });
+    await server.press("End");
+    const selected = await server.inputValue();
+    await expect(server.locator("option:checked")).toHaveText("Studio B");
+    await server.press("Tab");
+    const directory = page.getByLabel("Directory");
+    await expect(directory).toBeFocused();
+    await directory.fill("relative");
+    await expect(page.getByRole("alert")).toContainText("absolute");
+    await expect(button("Create thread")).toBeDisabled();
+    await directory.fill(b.cwd);
+    const title = "Review release notes";
+    await page.getByLabel("Title", { exact: true }).fill(title);
+    await expect(page.getByLabel("Harness")).toHaveValue("opencode");
+    const permissions = page.getByLabel("Permissions");
+    await expect(permissions).toBeEnabled();
+    await expect(permissions).toHaveValue("");
+    await expect(button("Create thread")).toBeDisabled();
+    await permissions.press("End");
+    await expect(permissions).toHaveValue("default");
+    await permissions.press("Tab");
+    await expect(button("Create thread")).toBeFocused();
+    await capture(page, "create");
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    const rows = await b.thread.list({});
+    expect(rows).toHaveLength(1);
+    const thread = rows![0];
+    expect(thread).toMatchObject({
+      title,
+      cwd: b.cwd,
+      harness: "opencode",
+      permission_mode: "default",
+      status: "new",
+    });
+    expect(thread.run_id).toBeFalsy();
+    expect(thread.request_id).toBeFalsy();
+    expect((await a.thread.list({})) ?? []).toHaveLength(0);
+    const path = "/w/default/s/" + selected + "/threads/" + thread.id;
+    await expect(page).toHaveURL(origin + path);
+    await capture(page, "opened");
+    if (width === 320) await toggle.press("Enter");
+    await page
+      .getByRole("link", { name: "Threads", exact: true })
+      .press("Enter");
+    const item = page
+      .locator(".canvas")
+      .getByRole("link", { name: /Review release notes/ });
+    await expect(item).toHaveAttribute("href", path);
+    await expect(item).toContainText("Studio B");
+    await expect(item).toContainText(b.cwd);
+    await capture(page, "list");
+    await page
+      .locator(".canvas")
+      .getByRole("link", { name: "Create thread" })
+      .press("Enter");
+    await expect(server.locator("option:checked")).toHaveText("Studio A");
+    const recent = page.locator("datalist option");
+    await expect(recent).toHaveCount(0);
+    await server.press("End");
+    await expect(recent).toHaveAttribute("value", b.cwd);
+    await page.goBack();
+    await item.press("Enter");
+    await expect(page).toHaveURL(origin + path);
+    await page.reload();
+    await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    expect((await b.thread.get({ id: thread.id })).status).toBe("new");
+  });
+}
