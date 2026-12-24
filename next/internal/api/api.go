@@ -28,7 +28,7 @@ type Identity struct {
 	Version  string `json:"version"`
 }
 
-type Command struct {
+type OperatorCommand struct {
 	Definition *commandkit.Command `json:"definition,omitempty"`
 	Method     string              `json:"method"`
 	Path       []string            `json:"path"`
@@ -38,14 +38,14 @@ type Command struct {
 }
 
 type Catalog struct {
-	Commands []Command       `json:"commands"`
-	Methods  []rpckit.Method `json:"methods"`
+	Commands []OperatorCommand `json:"commands"`
+	Methods  []rpckit.Method   `json:"methods"`
 }
 
 type API struct {
 	logger   *slog.Logger
 	Registry *rpckit.Registry
-	Commands []Command
+	Commands []OperatorCommand
 }
 
 // New also accepts a nil runtime for offline schema and command generation.
@@ -78,7 +78,7 @@ func NewWithLogger(r *core.Runtime, identity Identity, proxy *aiproxy.Proxy, log
 }
 
 func bind[P, R any](a *API, method, summary, args, watch string, fn func(context.Context, P) (R, error)) error {
-	cmd := Command{Method: method, Path: strings.Split(strings.TrimPrefix(strings.Replace(method, "daemon.operation.", "operation.", 1), "core."), "."), Summary: summary, Args: strings.Fields(args), Watch: strings.Fields(watch)}
+	cmd := OperatorCommand{Method: method, Path: strings.Split(strings.TrimPrefix(strings.Replace(method, "daemon.operation.", "operation.", 1), "core."), "."), Summary: summary, Args: strings.Fields(args), Watch: strings.Fields(watch)}
 	c, err := define[P](strings.Join(cmd.Path, "."), summary, args, watch)
 	if err != nil {
 		return err
@@ -256,7 +256,7 @@ func (a *API) discover(ctx context.Context, r *core.Runtime) (Catalog, error) {
 		}
 		for _, b := range m.Commands {
 			name := m.Name + "." + b.Method
-			c.Commands = append(c.Commands, Command{Method: name, Path: []string{m.Name, b.Name}, Definition: b.Command, Summary: "Call " + name})
+			c.Commands = append(c.Commands, OperatorCommand{Method: name, Path: []string{m.Name, b.Name}, Definition: b.Command, Summary: "Call " + name})
 		}
 	}
 	return c, nil

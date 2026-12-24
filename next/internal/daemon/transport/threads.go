@@ -42,10 +42,7 @@ func (s *Server) threadWatch(ctx context.Context, in core.ThreadCursor) (bool, e
 				failures = 0
 			}
 			if err == nil && (first || batch.Gap || batch.RunID != in.RunID || batch.Seq != in.After) {
-				msg := struct {
-					ID string `json:"id"`
-					core.ThreadBatch
-				}{in.ID, batch}
+				msg := threadEvents{in.ID, batch}
 				if peer.Notify(live, "core.thread.events", msg) != nil {
 					if live.Err() == nil {
 						peer.Close()
