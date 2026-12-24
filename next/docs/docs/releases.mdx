@@ -32,6 +32,28 @@ and start with fresh [state](architecture/state-model.mdx). Remove
 old TARIBOY_* overrides from the launch environment. Never synthesize
 a VERSION marker. No data migration is provided.
 
+## Changes in 0.920.0
+
+Use the optional [UI Host](modules/ui.mdx#get-the-package) to work with
+Threads across servers. Install or update the matching Linux package
+separately. Core updates and rollbacks leave modules in place. Keep the
+host on loopback and allow its [exact origin](security-controls.mdx#browser-access)
+on each daemon. Local mode gives every local process control. Install only
+extensions you trust with access to every connected server.
+
+Keep the format 2 base and include the new `installation.id` in backups.
+Upgrade the daemon and shim together. Running shims keep their old code.
+Replace legacy permission names with [supported policies](binaries/operator-cli.mdx#session-permissions)
+before launching. New Codex and Claude agent sessions with explicit `ask`
+wait for an operator. The iteration timeout keeps running. With no timeout,
+requests can wait indefinitely. Open the agent in the TUI and press F2,
+or use `tariboy iteration respond`. Recheck pending requests after a lost reply.
+
+Rebuild integrations with the [Go and TypeScript SDKs](development.mdx#generating-api-clients).
+Provider clients now live under `modules/NAME/sdk/`. The new Core client
+requires operator API 1.6 or later within major 1. Upgrade the optional
+[Tasks module](modules/tasks.mdx) for API 1.1 watches and queue transfers.
+
 ## Changes in 0.919.0
 
 Operator listeners now publish [OpenRPC and OpenAPI](architecture/index.mdx#api-discovery).
