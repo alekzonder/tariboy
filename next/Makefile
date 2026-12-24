@@ -5,8 +5,9 @@ INSTALLDIR := $(PREFIX)/bin
 BINARIES := tariboyd tariboy tariboy-shim tariboy-mail
 PAYLOADDIR := $(if $(filter /%,$(firstword $(PREFIX))),,$(CURDIR)/)$(PREFIX)/libexec/tariboy
 override PROVIDERS = $(shell python3 scripts/build-module.py)
+GO_SOURCES = find . -name node_modules -prune -o -type f -name '*.go'
 MODULES = . core $(dir $(wildcard libs/*/go.mod)) $(addprefix modules/,$(PROVIDERS)) tbox
-override NORMAL_GOALS := build build-core build-tbox install uninstall check autonomous-check full-check smoke test generate-clients clients-check ui-check ui-mockup ui-storybook ui-test ui-visual-check
+override NORMAL_GOALS := build build-core build-tbox install uninstall check autonomous-check full-check smoke test generate-clients npm-deps clients-check ui-check ui-mockup ui-storybook ui-test ui-visual-check
 .PHONY: $(NORMAL_GOALS)
 # Only turn a discovered, validated name into a target. Never evaluate raw goals.
 ifneq ($(filter build-module,$(MAKECMDGOALS)),)
@@ -81,15 +82,15 @@ smoke: build
 generate-clients:
 	GO="$(GO)" bash scripts/generate-clients.sh
 
-node_modules/.package-lock.json: package-lock.json package.json ui/package.json sdk/typescript/package.json $(wildcard libs/*/package.json modules/*/ui/package.json modules/*/sdk/typescript/package.json sdk/typescript/*/package.json)
-	npm ci --no-fund --no-audit
+npm-deps: package-lock.json package.json ui/package.json sdk/typescript/package.json $(wildcard libs/*/package.json modules/*/ui/package.json modules/*/sdk/typescript/package.json sdk/typescript/*/package.json)
+	python3 scripts/npm-ci.py $^
 
-clients-check: node_modules/.package-lock.json
+clients-check: npm-deps
 	GO="$(GO)" bash scripts/generate-clients.sh --check
 	npm run typecheck -w ./sdk/typescript
 	npm test -w ./sdk/typescript
 
-ui-test: node_modules/.package-lock.json
+ui-test: npm-deps
 	node --test scripts/ui-boundaries.test.mjs
 	npm test
 
@@ -100,13 +101,13 @@ ui-check: ui-test
 	npm run format:check
 	npm run lint
 
-ui-mockup: node_modules/.package-lock.json
+ui-mockup: npm-deps
 	npm run mockup -w ./ui
 
-ui-storybook: node_modules/.package-lock.json
+ui-storybook: npm-deps
 	npm run storybook -w ./ui
 
-ui-visual-check: node_modules/.package-lock.json
+ui-visual-check: npm-deps
 	npm run build:storybook -w ./ui
 	node ui/.storybook/static-check.mjs
 
@@ -119,10 +120,10 @@ check: autonomous-check ui-check
 autonomous-check: clients-check
 	python3 scripts/test-core-boundaries.py
 	python3 scripts/core-boundaries.py
-	@set -e; drift=$$("$$($(GO) env GOROOT)/bin/gofmt" -l .); \
+	@set -e; drift=$$($(GO_SOURCES) -exec "$$($(GO) env GOROOT)/bin/gofmt" -l {} +); \
 		if [ -n "$$drift" ]; then echo "gofmt needed: $$drift"; exit 1; fi
-	GOWORK=off $(GO) tool -modfile=tools.mod gocyclo -over 25 -ignore '_test\.go$$' .
-	GOWORK=off $(GO) tool -modfile=tools.mod gocognit -over 65 -ignore '_test\.go$$' .
+	GOWORK=off $(GO_SOURCES) ! -name '*_test.go' -exec $(GO) tool -modfile=tools.mod gocyclo -over 25 {} +
+	GOWORK=off $(GO_SOURCES) ! -name '*_test.go' -exec $(GO) tool -modfile=tools.mod gocognit -over 65 {} +
 	@set -e; for dir in $(MODULES); do \
 		(cd "$$dir"; $(GO) vet -tags=tmux ./...; \
 		GOWORK=off $(GO) tool -modfile="$(abspath tools.mod)" staticcheck -tags=tmux ./...); \

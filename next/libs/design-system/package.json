@@ -2,11 +2,10 @@
   "name": "@tariboy/design-system",
   "version": "0.1.0",
   "type": "module",
-  "files": ["dist", "index.ts", "*.tsx", "*.css", "icon.svg"],
+  "files": ["dist", "*.css", "icon.svg"],
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "development": "./index.ts",
       "default": "./dist/index.js"
     },
     "./styles.css": "./styles.css",

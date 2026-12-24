@@ -104,3 +104,5 @@ replace github.com/alekzonder/tariboy/next/libs/operationkit => ./libs/operation
 replace github.com/alekzonder/tariboy/next/libs/harnesskit => ./libs/harnesskit
 
 replace github.com/alekzonder/tariboy/next/libs/authkit => ./libs/authkit
+
+ignore node_modules
