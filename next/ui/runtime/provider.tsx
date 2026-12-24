@@ -96,6 +96,11 @@ export function Provider({
     useHistory(runtime, model, serverIds, selection);
   if (!route) return <p role="status">Loading workspace…</p>;
   const workspace = route.context;
+  // Workspace widgets can hold local state from any member's current profile.
+  const profileKey = JSON.stringify([
+    group.id,
+    ...group.serverIds.map((id) => [id, states[id]?.profileId]),
+  ]);
   const members = state.servers.filter((s) => group.serverIds.includes(s.id));
   const connection = (id: string): ConnectionState =>
     (group.serverIds.includes(id) && states[id]) || {
@@ -141,7 +146,7 @@ export function Provider({
     return (
       <WorkspaceProvider value={{ workspace, navigation, slot: nested }}>
         {widgets.map(({ key, owner, component: Widget }) => (
-          <Boundary key={key}>
+          <Boundary key={key + profileKey}>
             <ModuleProvider value={owner}>
               <Widget />
             </ModuleProvider>
@@ -152,7 +157,13 @@ export function Provider({
   };
   const screen = route.screen;
   const main = screen && (
-    <Boundary key={screen.key + route.path}>
+    <Boundary
+      key={JSON.stringify([
+        screen.key,
+        route.path,
+        workspace.serverId ? states[workspace.serverId]?.profileId : profileKey,
+      ])}
+    >
       <ModuleProvider value={screen.owner}>
         <screen.component />
       </ModuleProvider>

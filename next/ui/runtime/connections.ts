@@ -107,9 +107,21 @@ export function createConnections(
   async function start(server: Server, credentials?: Credentials) {
     const { id } = server;
     if (profiles.has(id)) return;
-    if (server.mode === "secure" && !credentials && !fixture) {
-      set(id, { status: "signed-out", apis: {} });
-      return;
+    if (server.mode === "secure" && !fixture) {
+      if (location.protocol !== "https:") {
+        set(id, {
+          status: "signed-out",
+          apis: {},
+          error: new Error(
+            "Open the UI Host over HTTPS, then add this server and sign in with your client certificate.",
+          ),
+        });
+        return;
+      }
+      if (!credentials) {
+        set(id, { status: "signed-out", apis: {} });
+        return;
+      }
     }
     const transport = fixture
       ? undefined

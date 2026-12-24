@@ -7,6 +7,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import { useState } from "react";
 import {
   anonymous,
   createConnection,
@@ -159,6 +160,7 @@ test("partialWorkspace", async () => {
 });
 
 test("isolatesProfiles", async () => {
+  vi.stubGlobal("location", new URL("https://ui.example/w/default/threads"));
   const late = Promise.withResolvers<string>();
   const call = vi
     .fn()
@@ -292,7 +294,7 @@ test("rejects unsafe targets before saving or connecting", () => {
   expect(() => validateServer({ ...servers[0], mode: "secure" })).toThrow();
 });
 
-test("Default is seeded once, membership and names survive switching and reload", async () => {
+function mockDialogs() {
   Object.assign(HTMLDialogElement.prototype, {
     showModal(this: HTMLDialogElement) {
       this.open = true;
@@ -301,6 +303,10 @@ test("Default is seeded once, membership and names survive switching and reload"
       this.open = false;
     },
   });
+}
+
+test("Default is seeded once, membership and names survive switching and reload", async () => {
+  mockDialogs();
   vi.stubGlobal(
     "fetch",
     vi.fn(async () => Response.json({ default_server: servers[0] })),
@@ -546,4 +552,140 @@ test("optimistic overlays roll back without exposing the previous target", async
   rerender(view("B"));
   await screen.findByText("B//");
   expect(seen).not.toContain("B//rejected");
+});
+
+test.each(["sign out", "change endpoint"])(
+  "%s clears local screen and widget state and server routes",
+  async (reason) => {
+    const path = "/w/default/s/A/m/editor/edit/42";
+    vi.stubGlobal("location", new URL("https://ui.example" + path));
+    vi.mocked(createConnection).mockImplementation(
+      () =>
+        ({
+          login: vi.fn(),
+          close: vi.fn(),
+          logout: vi.fn(),
+          refresh: async () => ({ "x-tariboy-apis": { core: version } }),
+          watch: vi.fn(async () => async () => {}),
+        }) as unknown as ReturnType<typeof createConnection>,
+    );
+    const server = {
+      ...servers[0],
+      mode: "secure" as const,
+      url: "https://a.example",
+    };
+    const model = createWorkspaces({ servers: [server] });
+    const runtime = registry();
+    function Draft() {
+      const [draft, setDraft] = useState("");
+      return (
+        <input
+          aria-label="Draft"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+        />
+      );
+    }
+    runtime.register({
+      id: "editor",
+      activate({ screens, slots }) {
+        screens.register({
+          id: "edit",
+          scope: "server",
+          path: "edit/:id",
+          component: Draft,
+        });
+        slots.register("sidebar.sections", { id: "edit", component: Draft });
+      },
+    });
+    render(
+      <Provider runtime={runtime} workspaces={model}>
+        <Workbench />
+      </Provider>,
+    );
+    await act(async () =>
+      model.login("A", { user: "alice", password: "secret" }),
+    );
+    expect(model.paths.has("default")).toBe(true);
+    const drafts = screen.getAllByLabelText("Draft");
+    expect(drafts).toHaveLength(2);
+    for (const field of drafts)
+      fireEvent.change(field, { target: { value: "Private" } });
+    expect(screen.getAllByDisplayValue("Private")).toHaveLength(2);
+    await act(async () => {
+      if (reason === "sign out") await model.disconnect("A");
+      else
+        model.saveServer(
+          "default",
+          { ...server, url: "https://new.example" },
+          "A",
+        );
+    });
+    await act(async () =>
+      model.login("A", { user: "bob", password: "secret" }),
+    );
+    expect(location.pathname).toBe(path);
+    expect(screen.getAllByLabelText("Draft")).toHaveLength(2);
+    expect(screen.queryAllByDisplayValue("Private")).toEqual([]);
+    expect(model.paths.has("default")).toBe(false);
+  },
+);
+
+test("a stale tab cannot overwrite edits or restore a forgotten server", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () =>
+      Response.json({
+        default_server: {
+          ...servers[0],
+          mode: "secure",
+          url: "https://a.example",
+        },
+      }),
+    ),
+  );
+  const first = createWorkspaces(),
+    second = createWorkspaces();
+  const { signal } = new AbortController();
+  await first.load(signal);
+  const project = first.addGroup("Project");
+  await second.load(signal);
+  first.forget(first.store.getState().servers[0].id);
+  first.rename("default", "Updated");
+  second.select(project);
+  const restored = createWorkspaces();
+  await restored.load(signal);
+  expect(restored.store.getState().active).toBe(project);
+  expect(restored.store.getState().servers).toEqual([]);
+  expect(restored.store.getState().groups[0].name).toBe("Updated");
+  second.rename("default", "Stale");
+  expect(second.store.getState().warning).toContain("another tab");
+  const latest = createWorkspaces();
+  await latest.load(signal);
+  expect(latest.store.getState().groups[0].name).toBe("Updated");
+  expect(latest.store.getState().servers).toEqual([]);
+});
+
+test("HTTP UI refuses secure credentials in settings and the connection owner", async () => {
+  mockDialogs();
+  vi.stubGlobal("location", new URL("http://localhost/w/default/threads"));
+  const model = createWorkspaces({
+    servers: [{ ...servers[0], mode: "secure", url: "https://a.example" }],
+  });
+  render(
+    <Provider runtime={registry()} workspaces={model}>
+      <Workbench />
+    </Provider>,
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Workspace settings" }),
+  );
+  const button = screen.queryByLabelText("Sign in to Local");
+  if (button) fireEvent.click(button);
+  expect(screen.queryByLabelText("Password")).toBeNull();
+  expect(screen.getByText(/open.*HTTPS/i)).toBeTruthy();
+  await act(async () =>
+    model.login("A", { user: "alice", password: "secret" }),
+  );
+  expect(createConnection).not.toHaveBeenCalled();
 });

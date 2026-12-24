@@ -28,6 +28,8 @@ Open **Workspace settings** beside the workspace selector. Use **Add server** to
 
 Workspace membership, the active workspace and server addresses are stored per UI Host in this browser. Screens are remembered while the tab is open. Credentials, RPC data and server preferences such as drafts and recent directories stay in memory. Signing out or changing a server's endpoint clears that profile. Switching workspaces never changes the source of UI code.
 
+Switching workspaces saves only the selection. If another tab changed the saved list, the settings panel warns you that edits in this tab are temporary. Reload to see the current list before editing again.
+
 ## Structure
 
 - `libs/design-system/` owns React UI, interaction behavior and CSS. Components receive values and callbacks. Keep mock data, timers, Next.js imports and application state outside this directory.
