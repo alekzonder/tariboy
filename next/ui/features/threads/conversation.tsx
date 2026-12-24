@@ -309,6 +309,7 @@ export function ConversationView({
                   Edit
                 </Button>
                 <Button
+                  variant="outlined"
                   onClick={() => {
                     model.dismiss();
                     input.current?.focus();
