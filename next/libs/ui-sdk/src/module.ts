@@ -1,4 +1,6 @@
 import type { ComponentType } from "react";
+import type { Navigation } from "./navigation.tsx";
+import type { ApiRequirement, Server, WatchOperation } from "./data.ts";
 
 export type Dispose = () => void;
 
@@ -10,6 +12,7 @@ export type WorkspaceContext = {
   params: Record<string, string>;
   resource?: ResourceRef;
   selection?: ResourceRef;
+  apiAvailable?(requirement: ApiRequirement & { serverId?: string }): boolean;
 };
 
 export type Screen = {
@@ -21,13 +24,57 @@ export type Screen = {
 };
 
 export type Widget = {
+  title?: string;
   id: string;
   component: ComponentType;
   order?: number;
   when?: (context: WorkspaceContext) => boolean;
 };
 
+export type Command = {
+  id: string;
+  title: string;
+  execute(
+    context: WorkspaceContext,
+    navigation: Navigation,
+  ): void | Promise<void>;
+  when?: Widget["when"];
+  icon?: ComponentType<{ "aria-hidden": boolean }>;
+};
+export type ResourceItem = { title: string; resource: ResourceRef };
+export type SearchContext = {
+  signal: AbortSignal;
+  workspace: WorkspaceContext;
+  servers: Server[];
+  cached<P, R>(
+    op: WatchOperation<P, R>,
+    params: P,
+    serverId: string,
+  ): R | undefined;
+};
+export type SearchSource = {
+  id: string;
+  title: string;
+  search(
+    query: string,
+    context: SearchContext,
+  ): readonly ResourceItem[] | Promise<readonly ResourceItem[]>;
+};
+export type AttentionItem = ResourceItem & { id: string };
+export type AttentionSource = {
+  id: string;
+  source: () => readonly AttentionItem[];
+};
+export type Notification = {
+  type: "success" | "info" | "error";
+  message: string;
+};
+
 export type ModuleContext = {
+  commands: { register(command: Command): Dispose };
+  search: { register(source: SearchSource): Dispose };
+  attention: { register(source: AttentionSource): Dispose };
+  notifications: { toast(value: Notification): void };
   screens: { register(screen: Screen): Dispose };
   slots: { register(slot: string, widget: Widget): Dispose };
 };

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 import { useStore } from "zustand";
 import { Button } from "@tariboy/design-system";
+import { useServers } from "@tariboy/ui-sdk";
 import { threads } from "../features/threads";
 import { Provider } from "../runtime/provider";
 import { createRegistry } from "../runtime/registry";
@@ -8,14 +9,65 @@ import { createWorkspaces } from "../runtime/workspaces";
 import { Workbench } from "../workbench/shell";
 import { createScenario, scenarios } from "./scenarios";
 
-const registry = createRegistry();
-registry.register(threads);
-
 function selected() {
   const name = new URLSearchParams(location.search).get("scenario");
   return name && Object.hasOwn(scenarios, name) ? name : "multiple-servers";
 }
 function start(name: string, revision = 0) {
+  const registry = createRegistry();
+  registry.register(threads);
+  if (name === "workbench")
+    registry.register({
+      id: "review",
+      activate({ search, attention, commands, notifications, slots }) {
+        const resource = { serverId: "B", type: "core.thread", id: "1" };
+        search.register({
+          id: "archive",
+          title: "Archive",
+          search() {
+            throw Error("Unavailable");
+          },
+        });
+        search.register({
+          id: "pending",
+          title: "Pending",
+          async search(query, { servers, signal }) {
+            if (
+              !servers.some((s) => s.id === "B") ||
+              !query.toLowerCase().includes("review")
+            )
+              return [];
+            await new Promise((resolve) => setTimeout(resolve, 300));
+            signal.throwIfAborted();
+            return [{ title: "Review changes", resource }];
+          },
+        });
+        attention.register({
+          id: "actions",
+          source: function useChanges() {
+            return useServers().some((s) => s.id === "B")
+              ? [{ title: "Review changes", id: "review", resource }]
+              : [];
+          },
+        });
+        commands.register({
+          id: "check",
+          title: "Check changes",
+          when: (ctx) => ctx.serverId === "B",
+          execute: () =>
+            notifications.toast({
+              type: "success",
+              message: "Changes checked",
+            }),
+        });
+        slots.register("context.sections", {
+          id: "review",
+          title: "Review",
+          when: (ctx) => ctx.resource?.serverId === "B",
+          component: () => <p>Review requested</p>,
+        });
+      },
+    });
   const scenario = createScenario(name);
   const model = createWorkspaces({ ...scenario, search: "?scenario=" + name });
   function disconnect() {
@@ -28,13 +80,13 @@ function start(name: string, revision = 0) {
       },
     });
   }
-  return { scenario, model, revision, disconnect };
+  return { registry, scenario, model, revision, disconnect };
 }
 
 export function Playground() {
   const [run, setRun] = useState(() => start(selected()));
   const [hidden, hide] = useState(false);
-  const { model, scenario, revision, disconnect } = run;
+  const { registry, model, scenario, revision, disconnect } = run;
   const { servers } = useStore(model.store);
   const states = useStore(model.connections.states);
   const online = states.B?.status === "connected";

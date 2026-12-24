@@ -1,0 +1,90 @@
+import { useEffect, useState } from "react";
+import {
+  useNavigation,
+  serverName,
+  useServers,
+  type SearchSource,
+  type ResourceItem,
+  type ResourceRef,
+} from "@tariboy/ui-sdk";
+import { useWorkbench } from "./provider";
+
+export function useCommands() {
+  const {
+    runtime,
+    route: { context },
+  } = useWorkbench();
+  const navigation = useNavigation();
+  return runtime
+    .commands()
+    .filter((command) => {
+      try {
+        return !command.when || command.when(context);
+      } catch {
+        return false;
+      }
+    })
+    .map((command) => ({
+      ...command,
+      run: () => command.execute(context, navigation),
+    }));
+}
+
+export function useSearch(source: SearchSource, query: string) {
+  const {
+    route: { context: workspace },
+    cached,
+  } = useWorkbench();
+  const servers = useServers();
+  const [items, set] = useState<readonly ResourceItem[] | null>();
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function load() {
+      try {
+        const result = await source.search(query, {
+          signal,
+          workspace,
+          servers,
+          cached,
+        });
+        if (!signal.aborted) set(result);
+      } catch {
+        if (!signal.aborted) set(null);
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [source, query]);
+  return items;
+}
+
+export function useResource(ref: ResourceRef) {
+  const { runtime, group, model } = useWorkbench();
+  const nav = useNavigation();
+  const { groups, servers } = model.store.getState();
+  const server = servers.find((s) => s.id === ref.serverId);
+  const screen = runtime
+    .screens()
+    .find((s) => s.id === ref.type && s.scope === "server");
+  const label = serverName(servers, ref.serverId);
+  const choices = groups.filter((g) => g.serverIds.includes(ref.serverId));
+  const error = !server
+    ? "Unknown server"
+    : !screen
+      ? "Module unavailable"
+      : !choices.length
+        ? "Add this server to a workspace in Workspace settings."
+        : undefined;
+  return {
+    label,
+    error,
+    choices: group.serverIds.includes(ref.serverId) ? [] : choices,
+    open: (workspaceId = group.id) =>
+      nav.open(ref.type, {
+        workspaceId,
+        serverId: ref.serverId,
+        params: { id: ref.id },
+      }),
+  };
+}

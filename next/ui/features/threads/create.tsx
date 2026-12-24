@@ -47,14 +47,13 @@ export function CreateThread() {
     );
   return (
     <div
-      className="column"
+      className="column thread-page"
       style={{
         maxWidth: 560,
-        marginBlock: "clamp(16px, 7vh, 60px)",
         overflowWrap: "anywhere",
       }}
     >
-      <h1 style={{ paddingInline: "var(--tb-space-20)" }}>New thread</h1>
+      <h1 style={{ paddingInline: "var(--tb-space-4)" }}>New thread</h1>
       <Registration
         key={serverId}
         serverId={serverId}

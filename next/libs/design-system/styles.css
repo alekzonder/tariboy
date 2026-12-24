@@ -154,12 +154,33 @@ body.tariboy {
     grid-column: 2;
     grid-row: 2;
   }
+  .palette:has(section, p[role="status"]:not(.no-results)) .no-results {
+    display: none;
+  }
+
+  dialog .item {
+    overflow-wrap: anywhere;
+  }
+  .toolbar-contributions {
+    display: flex;
+    min-width: 0;
+    max-width: 32vw;
+    gap: var(--tb-space-2);
+    overflow-x: auto;
+    padding: var(--tb-space-3);
+  }
+  .toolbar-contributions:empty {
+    display: none;
+  }
+  .line + .inspect {
+    margin-left: 0;
+  }
   .inspect {
     margin-left: auto;
   }
   .inspector {
     grid-column: 3;
-    width: var(--tb-sidebar);
+    width: var(--tb-inspector, var(--tb-sidebar));
     border-radius: 0 var(--tb-radius-frame) var(--tb-radius-frame) 0;
     border-left: none;
     overflow-wrap: anywhere;
@@ -364,6 +385,23 @@ body.tariboy {
     gap: var(--tb-space-26);
     padding: var(--tb-space-36) 0;
   }
+  .column.thread-page {
+    padding-block: var(--tb-space-20);
+    gap: var(--tb-space-8);
+    overflow-wrap: anywhere;
+  }
+  .thread-page .fields {
+    padding: var(--tb-space-4);
+  }
+  @media (max-width: 760px) {
+    .column.thread-page {
+      padding-block: var(--tb-space-12);
+      gap: var(--tb-space-4);
+    }
+    .thread-page h1 {
+      font-size: var(--tb-text-compact);
+    }
+  }
   .bubble,
   .reply {
     line-height: var(--tb-leading-message);
@@ -455,7 +493,7 @@ body.tariboy {
   }
   @media (max-width: 980px) {
     main {
-      grid-template-columns: 210px minmax(0, 1fr) auto;
+      grid-template-columns: min(28vw, var(--tb-sidebar)) minmax(0, 1fr) auto;
     }
     .column,
     .compose {
@@ -727,6 +765,8 @@ body.tariboy {
     margin-left: auto;
     font-size: var(--tb-text-caption);
   }
+  .activity[data-state="Updated"],
+  .activity[data-state="running"],
   .activity[data-state="Working"] {
     color: var(--tb-color-success);
   }
@@ -739,6 +779,8 @@ body.tariboy {
     border-radius: 50%;
     margin: 0 var(--tb-space-6) var(--tb-space-2) 0;
   }
+  .activity[data-state="failed"],
+  .activity[data-state="error"],
   .activity[data-state="Failed"],
   .activity[data-state="Reset"],
   .activity[data-state="Paused"],

@@ -1,6 +1,10 @@
 import type { RpcClient } from "@tariboy/client";
-import { createCoreClient, version } from "@tariboy/core-client";
-import type { Server } from "@tariboy/ui-sdk";
+import {
+  createCoreClient,
+  version,
+  type CoreThreadGetResult,
+} from "@tariboy/core-client";
+export { serverName } from "@tariboy/ui-sdk";
 
 export const threadList = {
   method: "core.thread.list",
@@ -23,16 +27,19 @@ export const harnessInspect = {
   bind: (client: RpcClient) => createCoreClient(client).core.harness.inspect,
 };
 
-export function serverName(servers: Server[], id: string) {
-  const match = servers.find((s) => s.id === id);
-  if (!match) return id;
-  return servers.some((s) => s.name === match.name && s.id !== id)
-    ? match.name + " (" + match.url + ")"
-    : match.name;
-}
-
 export const threadCancel = {
   method: "core.thread.cancel",
   version,
   bind: (client: RpcClient) => createCoreClient(client).core.thread.cancel,
 };
+
+export function matchesThread(
+  thread: CoreThreadGetResult,
+  server: string,
+  filter: string,
+) {
+  return [thread.title, thread.native_title, thread.cwd, server]
+    .join(" ")
+    .toLowerCase()
+    .includes(filter.toLowerCase());
+}

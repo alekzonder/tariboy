@@ -1,6 +1,16 @@
-import type { Dispose, Screen, UiModule, Widget } from "@tariboy/ui-sdk";
+import type {
+  AttentionSource,
+  Command,
+  SearchSource,
+  Notification,
+  Dispose,
+  Screen,
+  UiModule,
+  Widget,
+} from "@tariboy/ui-sdk";
 
 type Entry = { owner: string; key: number };
+export type RegisteredWidget = Widget & Entry & { slot: string };
 export type RegisteredScreen = Screen &
   Entry & {
     pattern: string;
@@ -10,8 +20,12 @@ export type Registry = ReturnType<typeof createRegistry>;
 
 export function createRegistry() {
   const modules = new Set<string>();
+  const commands = new Map<string, Command & Entry>();
+  const search = new Map<string, SearchSource & Entry>();
+  const attention = new Map<string, AttentionSource & Entry>();
+  let toast: (Notification & Entry) | undefined;
   const screens = new Map<string, RegisteredScreen>();
-  const widgets = new Map<string, Widget & Entry & { slot: string }>();
+  const widgets = new Map<string, RegisteredWidget>();
   const listeners = new Set<Dispose>();
   let version = 0;
   let key = 0;
@@ -51,6 +65,7 @@ export function createRegistry() {
       phase = "disposed";
       owned.forEach((remove) => remove());
       modules.delete(owner);
+      if (toast?.owner === owner) toast = undefined;
       notify();
       cleanup?.();
     }
@@ -74,6 +89,16 @@ export function createRegistry() {
 
     try {
       cleanup = activate({
+        commands: { register: (entry) => add(commands, entry) },
+        search: { register: (entry) => add(search, entry) },
+        attention: { register: (entry) => add(attention, entry) },
+        notifications: {
+          toast(value) {
+            if (phase === "disposed") return;
+            toast = { ...value, owner, key: key++ };
+            if (phase === "active") notify();
+          },
+        },
         screens: { register: registerScreen },
         slots: {
           register: (slot, widget) => add(widgets, { ...widget, slot }),
@@ -90,6 +115,14 @@ export function createRegistry() {
 
   return {
     register,
+    commands: () => [...commands.values()],
+    search: () => [...search.values()],
+    attention: () => [...attention.values()],
+    toast: () => toast,
+    dismiss() {
+      toast = undefined;
+      notify();
+    },
     hasModule: (id: string) => modules.has(id),
     screens: () => [...screens.values()],
     widgets: (slot: string) =>

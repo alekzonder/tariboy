@@ -1,35 +1,197 @@
-import { WorkspaceShell, EmptyState, Session } from "@tariboy/design-system";
+import { useEffect, useRef, useState } from "react";
+import { Bell, Search, Settings2 } from "lucide-react";
+import {
+  WorkspaceShell,
+  EmptyState,
+  Session,
+  IconButton,
+  Button,
+  Toast,
+  ValidationMessage,
+} from "@tariboy/design-system";
 import { Link } from "@tariboy/ui-sdk";
 import { useWorkbench } from "../runtime/provider";
+import { useCommands } from "../runtime/commands";
 import { Servers } from "./servers";
+import { Palette } from "./palette";
+import { useAttention, Attention } from "./attention";
+import { useLayout } from "./inspector";
+import { Settings } from "./settings";
 
+type Dialog = "palette" | "settings" | "attention";
 export function Workbench() {
-  const { route, back, forward, slot, main } = useWorkbench();
+  const {
+    runtime,
+    route,
+    back,
+    forward,
+    slot,
+    main,
+    profileKey,
+    model,
+    group,
+  } = useWorkbench();
+  const layout = useLayout();
+  const [navigation, sidebar, inspector] = layout.groups;
+  const commands = useCommands();
+  const { items, sources } = useAttention();
+  const [dialog, show] = useState<Dialog>();
+  const [error, setError] = useState("");
+  const trigger = useRef<HTMLElement | null>(null);
+  const toast = runtime.toast();
+  function open(next: Dialog) {
+    trigger.current = document.activeElement as HTMLElement;
+    show(next);
+  }
+  function close() {
+    show(undefined);
+  }
+  useEffect(() => {
+    if (!dialog && trigger.current) {
+      trigger.current.focus();
+      trigger.current = null;
+    }
+  }, [dialog]);
+  useEffect(() => {
+    close();
+    setError("");
+  }, [profileKey, route.path]);
+  useEffect(() => {
+    if (!toast) return;
+    const timeout = setTimeout(() => runtime.dismiss(), 3500);
+    return () => clearTimeout(timeout);
+  }, [runtime, toast]);
+  useEffect(() => {
+    function key(event: KeyboardEvent) {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        !(event.ctrlKey || event.metaKey) ||
+        event.altKey ||
+        event.shiftKey ||
+        event.key.toLowerCase() !== "k"
+      )
+        return;
+      event.preventDefault();
+      if (!document.querySelector("dialog[open]")) open("palette");
+    }
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
+  const states = model.connections.states.getState();
+  const availability = JSON.stringify(
+    group.serverIds.map((id) => [states[id]?.status, states[id]?.apis]),
+  );
+  const attention = "Attention center (" + items.length + ")";
   return (
-    <WorkspaceShell
-      navigationKey={route.path}
-      title={route.screen?.title ?? route.error ?? route.context.screen}
-      back={back}
-      forward={forward}
-      action={slot("workspace.toolbar")}
-      sidebar={
-        <>
-          <Servers />
-          {slot("sidebar.navigation")}
-          {slot("sidebar.sections")}
-        </>
-      }
-      inspector={slot("context.sections")}
-    >
-      {route.error ? (
-        <Session empty>
-          <EmptyState title={route.error}>
-            <Link screen="core.threads">Return to Threads</Link>
-          </EmptyState>
-        </Session>
-      ) : (
-        main
+    <>
+      {sources}
+      <WorkspaceShell
+        panels={layout.panels}
+        navigationKey={route.path}
+        title={route.screen?.title ?? route.error ?? route.context.screen}
+        back={back}
+        forward={forward}
+        action={
+          <div
+            className="line"
+            style={{ marginLeft: "auto", gap: "var(--tb-space-2)" }}
+          >
+            <div className="toolbar-contributions">
+              {slot("workspace.toolbar")}
+              {commands.map(
+                (c) =>
+                  c.icon && (
+                    <IconButton
+                      key={c.key}
+                      label={c.title}
+                      icon={c.icon}
+                      onClick={async () => {
+                        setError("");
+                        try {
+                          await c.run();
+                        } catch {
+                          setError(
+                            c.title + " failed. Check access and try again.",
+                          );
+                        }
+                      }}
+                    />
+                  ),
+              )}
+            </div>
+            <IconButton
+              label="Command palette"
+              icon={Search}
+              aria-keyshortcuts="Control+k Meta+k"
+              aria-haspopup="dialog"
+              onClick={() => open("palette")}
+            />
+            <Button
+              aria-label={attention}
+              aria-haspopup="dialog"
+              title={attention}
+              onClick={() => open("attention")}
+              style={{
+                minWidth: 30,
+                minHeight: 30,
+                justifyContent: "center",
+              }}
+            >
+              <Bell aria-hidden />
+              {items.length || null}
+            </Button>
+            <IconButton
+              label="Layout settings"
+              icon={Settings2}
+              aria-haspopup="dialog"
+              onClick={() => open("settings")}
+            />
+          </div>
+        }
+        sidebar={
+          <>
+            <Servers />
+            {navigation.content}
+            {!!items.length && (
+              <Button className="item" onClick={() => open("attention")}>
+                <Bell aria-hidden /> Needs attention · {items.length}
+              </Button>
+            )}
+            {sidebar.content}
+          </>
+        }
+        inspector={inspector.content}
+      >
+        {error && <ValidationMessage>{error}</ValidationMessage>}
+        {route.error ? (
+          <Session empty>
+            <EmptyState title={route.error}>
+              {route.recovery?.map(({ workspaceId, name, resource }) => (
+                <Link
+                  className="item"
+                  key={workspaceId}
+                  workspaceId={workspaceId}
+                  screen={resource.type}
+                  serverId={resource.serverId}
+                  params={{ id: resource.id }}
+                >
+                  Open in {name}
+                </Link>
+              ))}
+              <Link screen="core.threads">Return to Threads</Link>
+            </EmptyState>
+          </Session>
+        ) : (
+          main
+        )}
+      </WorkspaceShell>
+      {dialog === "palette" && (
+        <Palette key={profileKey + availability} close={close} />
       )}
-    </WorkspaceShell>
+      {dialog === "settings" && <Settings layout={layout} close={close} />}
+      {dialog === "attention" && <Attention items={items} close={close} />}
+      {toast && <Toast key={toast.key}>{toast.message}</Toast>}
+    </>
   );
 }

@@ -1,5 +1,5 @@
 import { createStore } from "zustand/vanilla";
-import type { Server } from "@tariboy/ui-sdk";
+import type { ResourceRef, Server } from "@tariboy/ui-sdk";
 import { createConnections, type Fixture } from "./connections";
 import { createQueries } from "./queries";
 import { createPreferences } from "./preferences";
@@ -97,11 +97,17 @@ export function createWorkspaces(
   );
   const queries = createQueries();
   const preferences = createPreferences(!options);
+  const recent = new Map<string, ResourceRef[]>();
   const paths = new Map<string, { path: string; serverId?: string }>();
   const connections = createConnections(
     (id) => {
       queries.clear(id);
       preferences.clear(id);
+      for (const [group, refs] of recent)
+        recent.set(
+          group,
+          refs.filter((ref) => ref.serverId !== id),
+        );
       for (const [group, route] of paths)
         if (route.serverId === id) paths.delete(group);
     },
@@ -199,6 +205,7 @@ export function createWorkspaces(
     queries,
     preferences,
     paths,
+    recent,
     search: options?.search ?? "",
     load,
     include,
@@ -219,6 +226,7 @@ export function createWorkspaces(
       const groups = state().groups.filter((g) => g.id !== id);
       if (!groups.length) throw new Error("Keep at least one workspace.");
       paths.delete(id);
+      recent.delete(id);
       save({ groups, active: groups[0].id });
       return groups[0].id;
     },
