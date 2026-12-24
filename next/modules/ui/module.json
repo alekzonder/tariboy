@@ -1,0 +1,8 @@
+{
+  "name": "ui",
+  "version": "1.0",
+  "protocol": 1,
+  "binary": "tariboy-module-ui",
+  "assets": {"web": "assets/web", "config": "assets/config"},
+  "permissions": {"methods": ["core.module.assets"]}
+}

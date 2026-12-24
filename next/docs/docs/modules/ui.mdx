@@ -1,0 +1,97 @@
+---
+title: UI Host
+description: Serve the web workbench and installed UI extensions from one loopback origin.
+---
+
+The optional `ui` module serves the static workbench on its own port.
+The daemon continues to serve the API. Build from the directory containing
+go.work using the [development tools](../development.mdx) and Node.js 24.
+The package includes the Go server, settings schema and static export.
+Running the installed module requires no Node.js.
+
+## Start a local host
+
+Use a private base and choose two unused loopback ports. To allow this UI
+to control a local daemon, put the following in the daemon's external
+configuration before starting it.
+
+```yaml
+mode: local
+listen: 127.0.0.1:8081
+allowed_origins: http://127.0.0.1:8080
+```
+
+Local mode gives every local process control without a password.
+Trust the UI Host and **all** its installed extensions with every server
+you connect. A module's JavaScript runs with the application's privileges.
+Do not expose these HTTP ports to other users.
+
+```sh
+make build-module ui
+tariboy module preview ./bin/modules/ui
+tariboy module install ./bin/modules/ui
+tariboy module config set ui default_server.url http://127.0.0.1:8081
+tariboy module enable ui
+```
+
+Review the `core.module.assets` request before approving installation.
+Open [Threads](http://127.0.0.1:8080/w/default/threads). The listener defaults
+to `127.0.0.1:8080`. Use the exact configured host and port. The optional
+`default_server` seeds the initial workspace. Its name defaults to `Local`,
+its mode to `local` and its URL to an empty string, which omits the server.
+
+Change settings with [module config](index.mdx#configure-a-local-module).
+Run `tariboy module restart ui` to apply them and
+`tariboy module disable ui` to close the listener. If you change `listen`,
+update each daemon's exact allowed origin, including scheme and port.
+
+## Secure servers
+
+For a secure default, use `tariboy module config edit ui` and set these
+fields. Specify an origin without credentials, paths, query or fragment.
+
+```yaml
+listen: 127.0.0.1:8080
+default_server:
+  name: Team
+  url: https://agents.example.org
+  mode: secure
+```
+
+Secure mode requires HTTPS, the operator's client certificate and their
+own login. Publish the loopback UI through a trusted HTTPS reverse proxy
+that sets the upstream Host to the configured listener address. Allow
+only the exact HTTPS UI origin on the secure daemon. See
+[browser access](../security-controls.mdx#browser-access) for mTLS
+preflights and proxy requirements. Never store tokens or tickets in settings.
+
+## Static routes and extensions
+
+Only GET and HEAD are supported. The root and workbench screens under
+`/w/` return the exported index. Missing chunks and API paths return 404.
+`/ui/config` returns an empty object or just `default_server` with
+`name`, `url` and `mode`. The host uses its own `assets/web` snapshot
+for the workbench. It discovers extensions only from other enabled
+packages declaring `"assets": {"ui": "assets/ui"}`.
+
+For example, a package named `demo` at version `1.0` can include this
+`assets/ui/manifest.json` alongside its entry script and optional styles.
+
+```json
+{
+  "id": "demo",
+  "version": "1.0",
+  "sdk": "0.1.0",
+  "entry": "index.js",
+  "styles": ["styles.css"],
+  "apis": {"required": {"core": "1.0.0"}, "optional": {}}
+}
+```
+
+Use the package ID and version, three-part SDK and API versions, and
+relative paths under the declared directory. The uncached `/ui/modules`
+array adds the asset digest and prefixes each file with
+`/ui/modules/<id>/<digest>/`. Only the declared JS entry and CSS files
+are served. Each request checks current availability and integrity.
+Disabling a package withdraws its files. Reload the page to clear code
+that has already run.
