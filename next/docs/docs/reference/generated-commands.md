@@ -1374,6 +1374,88 @@ Examples:
 See also: tariboy mail list
 ~~~
 
+## module config edit
+
+~~~text
+Repair settings or enter secrets with the local editor
+Works offline with disabled modules. Restart the module to apply changes.
+Usage: tariboy module config edit <name> [options]
+
+Arguments:
+  <name> or --name  Installed local module (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy module config edit sample
+~~~
+
+## module config get
+
+~~~text
+Show effective settings with secrets hidden
+Works offline with disabled modules. Restart the module to apply changes.
+Usage: tariboy module config get <name> [options]
+
+Arguments:
+  <name> or --name  Installed local module (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy module config get sample
+~~~
+
+## module config set
+
+~~~text
+Set one non-secret module setting
+Use edit for secret values. Restart the module to apply changes.
+Usage: tariboy module config set <name> <key> <value> [options]
+
+Arguments:
+  <name> or --name    Installed local module (string)
+  <key> or --key      Dotted setting name (string)
+  <value> or --value  New non-secret value (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy module config set sample server.port 8080
+~~~
+
+## module config validate
+
+~~~text
+Check the local configuration against the installed schema
+Works offline with disabled modules. Restart the module to apply changes.
+Usage: tariboy module config validate <name> [options]
+
+Arguments:
+  <name> or --name  Installed local module (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy module config validate sample
+~~~
+
 ## module disable
 
 ~~~text

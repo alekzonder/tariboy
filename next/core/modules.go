@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"slices"
 	"strconv"
 	"strings"
@@ -199,4 +200,14 @@ func (r *Runtime) agentSnapshot(ctx context.Context, in agentName) (moduleproto.
 		out.LatestID, out.LatestStatus, out.Active = it.ID, it.Status, it.Status == "running"
 	}
 	return out, nil
+}
+
+// ReadInstalledAsset returns a verified local asset tree, even when the daemon
+// or provider is stopped. This is for offline operators only.
+func ReadInstalledAsset(ctx context.Context, base, name, kind string) (fs.FS, error) {
+	asset, err := module.InstalledAsset(ctx, base, name, kind)
+	if err != nil {
+		return nil, err
+	}
+	return moduleproto.ReadAssets(asset)
 }

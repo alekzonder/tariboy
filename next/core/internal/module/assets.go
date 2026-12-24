@@ -3,13 +3,17 @@ package module
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 
+	"github.com/alekzonder/tariboy/next/core/internal/storage"
 	"github.com/alekzonder/tariboy/next/libs/moduleproto"
 )
 
@@ -87,4 +91,37 @@ func (h *Host) Assets(ctx context.Context, kind string, logger *slog.Logger) ([]
 		}
 	}
 	return out, ctx.Err()
+}
+
+// InstalledAsset verifies a local installation without starting Core, migrating
+// the database or requiring an enabled provider.
+func InstalledAsset(ctx context.Context, base, name, kind string) (moduleproto.Asset, error) {
+	var zero moduleproto.Asset
+	if !filepath.IsAbs(base) || !moduleproto.ValidName(name) {
+		return zero, errors.New("invalid module location")
+	}
+	if err := checkDir(base); err != nil {
+		return zero, err
+	}
+	path := filepath.Join(base, "core.db")
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return zero, errors.New("missing or invalid core database")
+	}
+	uri := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro"}
+	db, err := sql.Open("sqlite", uri.String())
+	if err != nil {
+		return zero, err
+	}
+	defer db.Close()
+	h := Host{store: &storage.Store{DB: db}, root: filepath.Join(base, "modules")}
+	item, err := h.Inspect(ctx, name)
+	if err != nil {
+		return zero, err
+	}
+	if item.Manifest.Assets[kind] == "" {
+		return zero, errors.New("undeclared asset")
+	}
+	assets, err := h.verifyPackage(ctx, item.Manifest)
+	return assets[kind], err
 }

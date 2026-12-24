@@ -281,6 +281,8 @@ func (o options) execute(ctx context.Context, commands remote.Catalog, b remote.
 		return err
 	}
 	switch b.Definition.Path {
+	case "module.config.get", "module.config.set", "module.config.validate", "module.config.edit":
+		return local.ModuleConfig(ctx, c.BaseDir, path, p, o.machine, in, out, diagnostics)
 	case "daemon.logs":
 		err := local.Logs(ctx, c, p, o.machine, out)
 		if errors.Is(err, local.ErrLogFilter) {
