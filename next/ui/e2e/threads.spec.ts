@@ -223,3 +223,34 @@ for (const width of [1366, 320]) {
     ).toBeVisible();
   });
 }
+
+test.afterEach(async ({ page, servers }, info) => {
+  if (
+    info.status === info.expectedStatus ||
+    !info.title.startsWith("sendAndCancel") ||
+    page.isClosed() ||
+    !page.url().startsWith(servers.origin + "/w/")
+  )
+    return;
+  const width = page.viewportSize()!.width;
+  await page.screenshot({
+    path: "ui/thread-screenshots/failed-conversation-" + width + ".png",
+    animations: "disabled",
+    mask: [
+      page.locator(
+        "input, textarea, .sidebar, .meta span, .bubble, .markdown, .step",
+      ),
+    ],
+  });
+  for (const {
+    status,
+    request_id,
+    permissions,
+  } of (await servers.a.thread.list({})) ?? []) {
+    console.info("Synthetic thread", {
+      status,
+      active: !!request_id,
+      permissions: permissions?.length ?? 0,
+    });
+  }
+});

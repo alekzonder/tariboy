@@ -90,7 +90,7 @@ export async function daemon(origin: string) {
                 (await daemon.status({})).pid === child.pid
               )
                 for (const { id } of (await core.thread.list({})) ?? [])
-                  await core.thread.remove({ id });
+                  await removeTestThread(core.thread, id);
             } finally {
               await close();
             }
@@ -103,5 +103,34 @@ export async function daemon(origin: string) {
   } catch (error) {
     await close();
     throw error;
+  }
+}
+
+export async function removeTestThread(
+  thread: Pick<
+    ReturnType<typeof createCoreClient>["core"]["thread"],
+    "get" | "cancel" | "remove"
+  >,
+  id: string,
+) {
+  let cancelled: string | undefined;
+  const deadline = Date.now() + 5000;
+  for (;;) {
+    const { run_id, request_id, status } = await thread.get({ id });
+    if (!request_id && status !== "starting" && status !== "uncertain") {
+      await thread.remove({ id });
+      return;
+    }
+    if (
+      run_id &&
+      request_id &&
+      status !== "cancelling" &&
+      cancelled !== request_id
+    ) {
+      await thread.cancel({ id, run_id, request_id });
+      cancelled = request_id;
+    }
+    assert(Date.now() < deadline, "Test thread did not become idle");
+    await delay(20);
   }
 }

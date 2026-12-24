@@ -95,6 +95,11 @@ The CLI retries the subscription up to 20 times without cursor progress,
 waiting 500 ms between attempts. A disconnect during recovery resumes from
 the last batch rendered successfully.
 
+The Core poller signals `thread.changed` when the active request or the set of
+pending permission IDs changes, including when the status stays `permission`.
+It compares IDs in memory for the current run. The durable event contains
+only the thread ID and status. Read the updated list or thread for details.
+
 On a gap or disconnect refresh `core.thread.get` and available native
 `core.thread.history` with the active run_id. The latter guard prevents
 a watcher from waking an unloaded session. History can overlap recent
