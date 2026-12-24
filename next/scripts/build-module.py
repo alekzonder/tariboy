@@ -37,12 +37,17 @@ if len(sys.argv) == 1:
 name, bindir = sys.argv[1:]
 manifest = modules[name]
 data = json.loads(manifest.read_text())
-binary = data["binary"]
-if (data["name"] != name or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", binary)
-        or binary.lower() == "module.json"):
-    sys.exit("invalid module name or binary")
+binary = data.get("binary", "")
+if data["name"] != name:
+    sys.exit("invalid module name")
+if binary:
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", binary) or binary.lower() == "module.json":
+        sys.exit("invalid module binary")
+elif not data.get("assets") or any(data.get(k) for k in (
+        "programs", "services", "events", "commands", "tools", "permissions", "caller_context", "apis")):
+    sys.exit("expected assets only without a module binary")
 
-commands = {binary: "."}
+commands = {binary: "."} if binary else {}
 for program in data.get("programs", []):
     client = program["name"]
     src = manifest.parent / "cmd" / client
@@ -57,6 +62,12 @@ if dest.is_symlink() or dest.parent.is_symlink() or dest.parent.parent.is_symlin
     sys.exit("refusing symlinked module output")
 dest.mkdir(parents=True, exist_ok=True)
 assets = data.get("assets", {})
+ui = manifest.parent / "ui"
+if ui.is_symlink():
+    sys.exit("refusing symlinked UI source")
+build_ui = (ui / "package.json").is_file()
+if build_ui and "ui" not in assets:
+    sys.exit("declare assets/ui in module.json")
 sources_by_kind = {}
 for kind, directory in assets.items():
     if not re.fullmatch(r"[a-z][a-z0-9_-]{0,62}", kind) or directory != "assets/" + kind:
@@ -64,6 +75,8 @@ for kind, directory in assets.items():
     src = manifest.parent / directory
     if name == "ui" and kind == "web":
         src = Path("ui/out")
+    if kind == "ui" and build_ui:
+        src = ui / "dist"
     if src.parent.is_symlink() or src.is_symlink():
         sys.exit("refusing symlinked asset source")
     sources_by_kind[kind] = src
@@ -82,6 +95,20 @@ if name == "ui":
     subprocess.run(["make", "ui-build"], check=True)
     if not Path("ui/out/index.html").is_file():
         sys.exit("missing UI export")
+if build_ui:
+    src = ui / "dist"
+    declaration = ui / "manifest.json"
+    if declaration.is_symlink() or (ui / "package.json").is_symlink():
+        sys.exit("refusing symlinked UI metadata")
+    metadata = json.loads(declaration.read_text())
+    if metadata["id"] != name or metadata["version"] != data["version"]:
+        sys.exit("UI identity differs from module.json")
+    if src.exists():
+        check_tree(src)
+    subprocess.run(["make", "npm-deps"], check=True)
+    subprocess.run(["npm", "run", "build", "-w", "./" + str(ui)], check=True)
+    check_tree(src)
+    shutil.copyfile(declaration, src / "manifest.json")
 for src in sources_by_kind.values():
     check_tree(src)
 for output, source in commands.items():

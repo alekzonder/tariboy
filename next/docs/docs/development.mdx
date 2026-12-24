@@ -11,7 +11,7 @@ inside this tree or use external libraries. Keep helpers beside the daemon.
 | --- | --- |
 | make build | Four executables in bin/ |
 | make build-tbox | Standalone image runner |
-| make build-module echo | A package in bin/modules/echo |
+| make build-module echo | Echo provider and independent browser UI in bin/modules/echo |
 | make build-module tasks | Tasks and ttasks in bin/modules/tasks |
 | make generate-clients | Export contracts and rebuild Go and TypeScript clients |
 | make clients-check | Compare snapshots, install locked npm tools, typecheck and run transport tests |
@@ -29,11 +29,21 @@ Before merging a release, run `bash scripts/core-consumer-test.sh --published-de
 to build the candidate core with its declared public library versions.
 This catches stale requirements hidden by the local workspace.
 
-Keep each provider in `modules/NAME` with its own go.mod, module.json
+Keep each Go provider in `modules/NAME` with its own go.mod, module.json
 and main package. Add it to go.work. Make discovers providers from those
 manifests. Each declared client builds from `cmd/NAME` inside the provider.
 Run `bash scripts/tasks-test.sh` to exercise the [Tasks and Goal](modules/tasks.mdx)
 package with a private daemon and two stub agents.
+
+For an extension declare `"assets":{"ui":"assets/ui"}` in the package
+manifest. Place the [UI declaration](modules/ui.mdx#static-routes-and-extensions)
+in `modules/NAME/ui/manifest.json` with the same ID and version. Supply
+a workspace package with a build script producing `ui/dist`. See
+`modules/echo/ui` for the Vite config and generated client. Update the
+workspace lock. Run `make build-module NAME` to build this UI with Node.js
+24 and package it without rebuilding the host. A UI-only package can omit
+the binary, Go module and backend declarations. Prebuilt files including
+`manifest.json` can instead go directly in `modules/NAME/assets/ui`.
 
 Use go generate ./internal/cli/remote after changing RPC metadata.
 See [architecture](architecture/index.mdx), [state](architecture/state-model.mdx)

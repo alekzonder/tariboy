@@ -3,6 +3,7 @@
   "version": "1.0",
   "protocol": 1,
   "binary": "echo",
+  "assets": {"ui": "assets/ui"},
   "services": [{"name": "messages", "methods": ["ping","count"]}],
   "commands": [{"name": "ping", "method": "messages.ping"},
     {

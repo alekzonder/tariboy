@@ -1,3 +1,4 @@
 node_modules/
 *.tsbuildinfo
 /libs/*/dist/
+/modules/*/ui/dist/

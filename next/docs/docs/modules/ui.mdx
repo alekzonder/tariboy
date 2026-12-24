@@ -98,3 +98,26 @@ array adds the asset digest and prefixes each file with
 are served. Each request checks current availability and integrity.
 Disabling a package withdraws its files. Reload the page to clear code
 that has already run.
+
+## Try Echo across servers
+
+Build with `make build-module echo` and follow the
+[installation steps](index.mdx) on the UI Host and the servers where
+you want to run the Echo API. Allow the host's exact Origin on each data
+server. In Workspace settings, add those servers. The UI Host can stay
+outside the workspace. Open **Echo** in the sidebar and choose **Ping**
+for one server. Its reply appears beside that button.
+
+The browser checks the host catalog at startup, on return to the tab and
+every 30 seconds while visible. A failed refresh keeps active extensions.
+A successful empty catalog removes them. Disable Echo on a data server to
+withdraw its Ping action. Disable it on the host to remove the screen,
+section, subscriptions and styles. Re-enabling the same version of the
+assets restores them. When the digest changes after activation, use
+**Reload** to switch code.
+
+A UI's `apis.required` must be satisfied together on a single workspace
+server. Other targets stay out of that UI's server list. Missing optional
+APIs hide only their integrations. Echo requires Core and checks its own
+optional API separately for each server. API and SDK requirements use the
+same major and a minimum minor version.

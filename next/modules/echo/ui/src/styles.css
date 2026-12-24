@@ -1,0 +1,13 @@
+.echo-targets {
+  padding: var(--tb-space-16);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.echo-targets > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tb-space-8);
+  margin-block: var(--tb-space-12);
+}

@@ -16,7 +16,7 @@ function Results({
   query,
   close,
 }: {
-  source: SearchSource;
+  source: SearchSource & { owner: string };
   query: string;
   close: () => void;
 }) {

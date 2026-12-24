@@ -12,6 +12,7 @@ import {
 import { Link } from "@tariboy/ui-sdk";
 import { useWorkbench } from "../runtime/provider";
 import { useCommands } from "../runtime/commands";
+import type { ModuleStatus } from "../runtime/modules/loader";
 import { Servers } from "./servers";
 import { Palette } from "./palette";
 import { useAttention, Attention } from "./attention";
@@ -19,7 +20,7 @@ import { useLayout } from "./inspector";
 import { Settings } from "./settings";
 
 type Dialog = "palette" | "settings" | "attention";
-export function Workbench() {
+export function Workbench({ modules }: { modules?: ModuleStatus } = {}) {
   const {
     runtime,
     route,
@@ -152,6 +153,16 @@ export function Workbench() {
         sidebar={
           <>
             <Servers />
+            {!!modules?.messages.length && (
+              <div role="status">
+                {modules.messages.map((message) => (
+                  <p key={message}>{message}</p>
+                ))}
+                {modules.reload && (
+                  <Button onClick={() => location.reload()}>Reload</Button>
+                )}
+              </div>
+            )}
             {navigation.content}
             {!!items.length && (
               <Button className="item" onClick={() => open("attention")}>

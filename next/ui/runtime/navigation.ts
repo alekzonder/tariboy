@@ -175,6 +175,7 @@ export function useHistory(
     });
   }
   useEffect(() => {
+    if (route?.error === "Module unavailable") model.select(workspaceId);
     if (!route?.screen) return;
     const ref = route.context.resource;
     if (ref && route.screen.parameters === 1) {

@@ -16,6 +16,7 @@ import {
 } from "@tariboy/client";
 import { createCoreClient, version } from "@tariboy/core-client";
 import {
+  Slot,
   useApiAvailable,
   useConnection,
   useMutation,
@@ -712,4 +713,56 @@ test("HTTP UI refuses secure credentials in settings and the connection owner", 
     model.login("A", { user: "alice", password: "secret" }),
   );
   expect(createConnection).not.toHaveBeenCalled();
+});
+
+test("module APIs narrow server and watch access and disposal stops the final subscription", async () => {
+  const stop = vi.fn(async () => {});
+  const watch = vi.fn(async () => stop);
+  const model = createWorkspaces({
+    servers,
+    apis: (id) => ({
+      core: version,
+      required: id === "A" ? "1.0.0" : "2.0.0",
+      extra: "1.0.0",
+    }),
+    client: () => ({
+      call: vi.fn(),
+      watch,
+      stream: vi.fn(),
+      watchThread: vi.fn(),
+    }),
+  });
+  const runtime = registry();
+  function Row() {
+    const servers = useServers();
+    const optional = useApiAvailable({
+      serverId: "A",
+      api: "extra",
+      version: "1.0.0",
+    });
+    useWorkspaceWatch(op, params);
+    return (
+      <p>
+        Targets {servers.map((s) => s.id).join()} optional {String(optional)}
+      </p>
+    );
+  }
+  const remove = runtime.register(
+    {
+      id: "sample",
+      activate({ slots }) {
+        slots.register("sample.targets", { id: "section", component: Row });
+      },
+    },
+    { required: { required: "1.0.0" }, optional: { extra: "1.1.0" } },
+  );
+  render(
+    <Provider runtime={runtime} workspaces={model}>
+      <Slot name="sample.targets" />
+    </Provider>,
+  );
+  await screen.findByText("Targets A optional false");
+  await waitFor(() => expect(watch).toHaveBeenCalledOnce());
+  act(() => remove());
+  await waitFor(() => expect(stop).toHaveBeenCalledOnce());
 });

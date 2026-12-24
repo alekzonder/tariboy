@@ -134,6 +134,10 @@ export default defineModuleBuild();
 
 Default-export a `defineModule(...)` result from `src/index.tsx`. Run `npx --no-install vite build` to produce `dist/index.js` and, if you imported CSS, `dist/styles.css`. The ESM entry exports `create(shared)`. It uses React, the JSX runtime, React DOM, the UI SDK, the design system and the client transport supplied by the workbench. Use those public package imports directly. Generated API clients and module-specific dependencies are bundled with your module.
 
+See [UI Host](../docs/docs/modules/ui.mdx) for the catalog and [build instructions](../docs/docs/development.mdx) for packaging. The host checks SDK compatibility before importing each entry from its own origin. Workspace changes reuse eligible registrations. The module’s server list is limited to targets satisfying all required APIs. Use `useApiAvailable` to conditionally render optional actions and return a cleanup function from `activate` for any resources created outside React.
+
+Run `make ui-e2e` to check the production export with a separately packed counter and the Echo UI against three isolated daemons. To rerun just the latter after the builds, use `npx --no-install playwright test -c ui/host.playwright.config.ts ui/e2e/ui-modules.spec.ts`.
+
 ## Commands, search and attention
 
 Register contributions inside `activate(ctx)`. Each registration returns a disposer and uses the module namespace. Widgets may provide a readable `title` for Layout settings. A widget or command can test `context.apiAvailable?.({api, version, serverId})` in its `when` predicate. Omitting the server ID checks for any compatible target.

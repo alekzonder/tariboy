@@ -1,6 +1,5 @@
 import { useLayoutEffect, useState } from "react";
 import {
-  ModuleProvider,
   type AttentionItem,
   type AttentionSource,
   type ResourceItem,
@@ -28,7 +27,7 @@ function Source({
 }
 
 export function useAttention() {
-  const { runtime, profileKey } = useWorkbench();
+  const { runtime, profileKey, renderModule } = useWorkbench();
   const [values, set] = useState<Record<string, readonly AttentionItem[]>>({});
   const items: RequestRow[] = [];
   const sources = runtime
@@ -38,7 +37,8 @@ export function useAttention() {
       for (const item of values[id] ?? []) items.push({ ...item, sourceId });
       return (
         <Boundary key={id}>
-          <ModuleProvider value={owner}>
+          {renderModule(
+            owner,
             <Source
               source={source}
               publish={(rows) =>
@@ -49,8 +49,8 @@ export function useAttention() {
                   return next;
                 })
               }
-            />
-          </ModuleProvider>
+            />,
+          )}
         </Boundary>
       );
     });

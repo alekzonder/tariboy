@@ -15,7 +15,8 @@ The name `tui` is reserved for the operator workspace.
 A fresh daemon runs with no modules. Install **only trusted executables**
 because providers run as your OS user. Start a private daemon using the
 [quickstart](../quickstart.mdx), then run from the directory containing go.work with Python 3
-and Make available.
+and Make available. Building Echo also requires Node.js 24 and npm.
+Its [browser UI](ui.mdx#try-echo-across-servers) runs on the trusted UI Host.
 
 ```bash
 make build-module echo
@@ -118,7 +119,7 @@ retains these settings. Uninstalling with `--purge` deletes them.
 
 ## Package a client
 
-Each directory under `modules/` needs its own `go.mod` and `module.json`.
+Each Go provider under `modules/` needs its own `go.mod` and `module.json`.
 For a client, put the Go main package in `cmd/NAME/` inside the provider
 and add a `programs` array to the manifest. Each entry names a program and
 one or more local tool bindings. For example, a provider with a `measure`

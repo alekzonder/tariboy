@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import {
   globSync,
@@ -15,7 +15,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { anonymous, createConnection, RpcError } from "@tariboy/client";
 import { createCoreClient } from "@tariboy/core-client";
 
-async function freeAddress() {
+export async function freeAddress() {
   const server = createServer().listen(0, "127.0.0.1");
   await once(server, "listening");
   const address = server.address();
@@ -48,6 +48,14 @@ export async function daemon(origin: string) {
     mkdirSync(cwd);
     symlinkSync(resolve("core/internal/testdata/opencode"), home + "/opencode");
     const bin = process.env.TARIBOY_BROWSER_BIN ?? resolve("bin");
+    const env: NodeJS.ProcessEnv = {
+      NODE_ENV: "test",
+      HOME: home,
+      PATH: home + ":/usr/bin:/bin",
+      TARIBOY_BASE_DIR: home + "/data",
+      TARIBOY_RUNTIME_DIR: runtime,
+      TARIBOY_SHELL_ENV: "1",
+    };
     child = spawn(
       bin + "/tariboyd",
       [
@@ -61,14 +69,7 @@ export async function daemon(origin: string) {
       {
         cwd: home,
         stdio: "inherit",
-        env: {
-          NODE_ENV: "test",
-          HOME: home,
-          PATH: home + ":/usr/bin:/bin",
-          TARIBOY_BASE_DIR: home + "/data",
-          TARIBOY_RUNTIME_DIR: runtime,
-          TARIBOY_SHELL_ENV: "1",
-        },
+        env,
       },
     );
     await once(child, "spawn");
@@ -82,6 +83,13 @@ export async function daemon(origin: string) {
           url,
           cwd,
           thread: core.thread,
+          module(...args: string[]) {
+            execFileSync(bin + "/tariboy", ["--json", "module", ...args], {
+              cwd: home,
+              env,
+              timeout: 30_000,
+            });
+          },
           async stop() {
             try {
               if (
