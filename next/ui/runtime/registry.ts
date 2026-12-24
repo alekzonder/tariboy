@@ -1,7 +1,11 @@
 import type { Dispose, Screen, UiModule, Widget } from "@tariboy/ui-sdk";
 
 type Entry = { owner: string; key: number };
-export type RegisteredScreen = Screen & Entry;
+export type RegisteredScreen = Screen &
+  Entry & {
+    pattern: string;
+    parameters: number;
+  };
 export type Registry = ReturnType<typeof createRegistry>;
 
 export function createRegistry() {
@@ -51,9 +55,26 @@ export function createRegistry() {
       cleanup?.();
     }
 
+    function registerScreen(screen: Screen) {
+      const parts = screen.path.split("/");
+      const pattern = parts
+        .map((part) => (part.startsWith(":") ? ":" : part))
+        .join("/");
+      for (const other of screens.values()) {
+        if (
+          other.owner === owner &&
+          other.scope === screen.scope &&
+          other.pattern === pattern
+        )
+          throw new Error("Duplicate screen route " + screen.path);
+      }
+      const parameters = parts.filter((part) => part.startsWith(":")).length;
+      return add(screens, { ...screen, pattern, parameters });
+    }
+
     try {
       cleanup = activate({
-        screens: { register: (screen) => add(screens, screen) },
+        screens: { register: registerScreen },
         slots: {
           register: (slot, widget) => add(widgets, { ...widget, slot }),
         },

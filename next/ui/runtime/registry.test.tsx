@@ -1,4 +1,5 @@
 import { createRegistry } from "./registry";
+import userEvent from "@testing-library/user-event";
 import {
   act,
   cleanup,
@@ -21,6 +22,7 @@ import { Provider } from "./provider";
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   history.replaceState(null, "", "/");
 });
 
@@ -87,7 +89,7 @@ function start() {
   const runtime = createRegistry();
   runtime.register(threads);
   render(
-    <Provider runtime={runtime} serverIds={["agent-g"]}>
+    <Provider runtime={runtime} serverIds={["agent-g", "agent-h"]}>
       <Workbench />
     </Provider>,
   );
@@ -239,3 +241,165 @@ test("historyRoundTrip", async () => {
   expect(fetch).not.toHaveBeenCalled();
   expect(socket).not.toHaveBeenCalled();
 });
+
+test("mutually dependent slots stop at the repeated slot on each branch", () => {
+  const runtime = start();
+  let renders = 0;
+  act(() => {
+    runtime.register(row("healthy"));
+    runtime.register({
+      id: "a",
+      activate({ slots }) {
+        slots.register("sidebar.sections", {
+          id: "row",
+          component: () => {
+            // Bound recursion even when cycle detection regresses.
+            if (++renders > 2) return "Recursive slot";
+            return <Slot name="b.details" />;
+          },
+        });
+      },
+    });
+    runtime.register({
+      id: "b",
+      activate({ slots }) {
+        slots.register("b.details", {
+          id: "info",
+          component: () => (
+            <>
+              <span>Details</span>
+              <Slot name="sidebar.sections" />
+            </>
+          ),
+        });
+      },
+    });
+  });
+  expect(screen.queryByText("Recursive slot")).toBeNull();
+  expect(screen.getAllByText("Details")).toHaveLength(1);
+  expect(screen.getAllByText("healthy")).toHaveLength(1);
+});
+
+test.each([true, false])(
+  "literal routes win with dynamic route first = %s",
+  (dynamicFirst) => {
+    const runtime = start();
+    act(() => {
+      runtime.register({
+        id: "tasks",
+        activate({ screens, slots }) {
+          const paths = ["items/:id", "items/new"];
+          for (const path of dynamicFirst ? paths : paths.reverse()) {
+            screens.register({
+              id: path.endsWith("new") ? "new" : "item",
+              path,
+              scope: "workspace",
+              component: () => path,
+            });
+          }
+          slots.register("sidebar.sections", {
+            id: "create",
+            component: () => <Link screen="tasks.new">Create item</Link>,
+          });
+        },
+      });
+    });
+    fireEvent.click(screen.getByText("Create item"));
+    expect(screen.queryByText("items/new")).toBeTruthy();
+  },
+);
+
+test("equivalent patterns conflict only within one module and scope", () => {
+  const runtime = createRegistry();
+  for (const id of ["a", "b"]) {
+    runtime.register({
+      id,
+      activate({ screens }) {
+        const item = { id: "item", path: "items/:id", component: () => null };
+        screens.register({ ...item, scope: "server" });
+        screens.register({ ...item, id: "board", scope: "workspace" });
+        expect(() =>
+          screens.register({
+            ...item,
+            id: "alias",
+            path: "items/:key",
+            scope: "server",
+          }),
+        ).toThrow();
+      },
+    });
+  }
+});
+
+test("a failed screen retries for the same resource ID on another server", () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  history.replaceState(null, "", "/w/default/s/agent-g/m/tasks/items/42");
+  const runtime = start();
+  act(() => {
+    runtime.register({
+      id: "tasks",
+      activate({ screens, slots }) {
+        screens.register({
+          id: "item",
+          scope: "server",
+          path: "items/:id",
+          component: () => {
+            const { serverId, params } = useWorkspaceContext();
+            if (serverId === "agent-g") throw new Error("offline");
+            return serverId + "/" + params.id;
+          },
+        });
+        slots.register("sidebar.sections", {
+          id: "other",
+          component: () => (
+            <Link screen="tasks.item" serverId="agent-h" params={{ id: "42" }}>
+              Other server
+            </Link>
+          ),
+        });
+      },
+    });
+  });
+  expect(screen.getByRole("alert")).toBeTruthy();
+  fireEvent.click(screen.getByText("Other server"));
+  expect(screen.queryByText("agent-h/42")).toBeTruthy();
+});
+
+test.each([true, false])(
+  "320px Inspector keyboard navigation restores focus, Inspector remains = %s",
+  async (remains) => {
+    vi.stubGlobal("innerWidth", 320);
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(max-width:760px)" && window.innerWidth <= 760,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    const user = userEvent.setup();
+    const runtime = start();
+    act(() => {
+      runtime.register({
+        id: "tasks",
+        activate({ slots }) {
+          slots.register("context.sections", {
+            id: "next",
+            when: (ctx) => remains || ctx.screen === "core.threads",
+            component: () => <Link screen="core.newThread">Start thread</Link>,
+          });
+        },
+      });
+    });
+    const trigger = screen.getByLabelText("Toggle inspector");
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    await user.tab();
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByText("Start thread"));
+    await user.keyboard("{Enter}");
+    const heading = screen.getByRole("heading", { name: "New thread" });
+    expect(heading.closest("[inert]")).toBeNull();
+    expect(screen.queryByLabelText("Inspector")).toBeNull();
+    expect(document.activeElement).toBe(
+      remains ? trigger : screen.getByLabelText("Toggle sidebar"),
+    );
+  },
+);

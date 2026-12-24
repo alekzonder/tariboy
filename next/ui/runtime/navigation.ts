@@ -28,6 +28,7 @@ function address(
 }
 
 export type Route = {
+  path: string;
   screen?: RegisteredScreen;
   context: WorkspaceContext;
   error?: string;
@@ -41,7 +42,7 @@ function resolve(
   selection?: ResourceRef,
 ): Route {
   const context: WorkspaceContext = { workspaceId, screen: "", params: {} };
-  const missing = { context, error: "Screen not found" };
+  const missing = { path, context, error: "Screen not found" };
   let parts: string[];
   try {
     parts = path.slice(1).split("/").map(decodeURIComponent);
@@ -50,12 +51,12 @@ function resolve(
   }
   if (parts.includes("") || parts.shift() !== "w") return missing;
   if (parts.shift() !== workspaceId)
-    return { context, error: "Unknown workspace" };
+    return { path, context, error: "Unknown workspace" };
   if (parts[0] === "s") {
     parts.shift();
     const id = parts.shift();
     if (!id || !serverIds.includes(id))
-      return { context, error: "Unknown server" };
+      return { path, context, error: "Unknown server" };
     context.serverId = id;
   }
   let owner = "core";
@@ -64,9 +65,10 @@ function resolve(
     owner = parts.shift() ?? "";
     if (!owner || owner === "core") return missing;
     if (!runtime.hasModule(owner))
-      return { context, error: "Module unavailable" };
+      return { path, context, error: "Module unavailable" };
   }
-  for (const screen of runtime.screens()) {
+  const screens = runtime.screens().sort((a, b) => a.parameters - b.parameters);
+  for (const screen of screens) {
     if (
       screen.owner !== owner ||
       (screen.scope === "server") !== !!context.serverId
@@ -92,7 +94,7 @@ function resolve(
         id: context.params.id,
       };
     }
-    return { screen, context };
+    return { path, screen, context };
   }
   return missing;
 }

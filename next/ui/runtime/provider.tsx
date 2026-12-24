@@ -59,7 +59,8 @@ export function Provider({
   );
   if (!route) return <p role="status">Loading workspace…</p>;
   const workspace = route.context;
-  const slot = (name: string) => {
+  const slot = (name: string, parents: string[] = []): ReactNode => {
+    if (parents.includes(name)) return null;
     const widgets = runtime.widgets(name).filter((widget) => {
       try {
         return !widget.when || widget.when(workspace);
@@ -67,17 +68,21 @@ export function Provider({
         return false;
       }
     });
-    return widgets.length
-      ? widgets.map(({ key, component: Widget }) => (
+    if (!widgets.length) return null;
+    const nested = (child: string) => slot(child, [...parents, name]);
+    return (
+      <WorkspaceProvider value={{ workspace, navigation, slot: nested }}>
+        {widgets.map(({ key, component: Widget }) => (
           <Boundary key={key}>
             <Widget />
           </Boundary>
-        ))
-      : null;
+        ))}
+      </WorkspaceProvider>
+    );
   };
   const screen = route.screen;
   const main = screen && (
-    <Boundary key={screen.key}>
+    <Boundary key={screen.key + route.path}>
       <screen.component />
     </Boundary>
   );

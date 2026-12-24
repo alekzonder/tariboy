@@ -6,6 +6,7 @@ export function Workbench() {
   const { route, back, forward, slot, main } = useWorkbench();
   return (
     <WorkspaceShell
+      navigationKey={route.path}
       title={route.screen?.title ?? route.error ?? route.context.screen}
       back={back}
       forward={forward}
