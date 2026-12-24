@@ -158,7 +158,7 @@ export function useHistory(
     : null;
   useEffect(() => {
     if (!route?.screen) return;
-    model.paths.set(workspaceId, path);
+    model.paths.set(workspaceId, { path, serverId: route.context.serverId });
     model.select(workspaceId);
     if (location.pathname === "/")
       history.replaceState(history.state, "", path);
@@ -168,7 +168,7 @@ export function useHistory(
     route,
     navigation,
     switchWorkspace: (id: string) =>
-      open(model.paths.get(id) ?? "/w/" + segment(id) + "/threads"),
+      open(model.paths.get(id)?.path ?? "/w/" + segment(id) + "/threads"),
     back: position.index > 0 ? () => history.back() : undefined,
     forward:
       position.index < position.last ? () => history.forward() : undefined,

@@ -320,6 +320,7 @@ function Settings() {
                 (secure && signedOut ? (
                   <IconButton
                     label={"Sign in to " + name}
+                    disabled={location.protocol !== "https:"}
                     icon={LogIn}
                     onClick={() => show({ action: "login", server })}
                   />

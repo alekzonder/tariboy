@@ -8,6 +8,7 @@ type Entry = Omit<Server, "id">;
 export type Workspace = { id: string; name: string; serverIds: string[] };
 type Registry = { servers: Server[]; groups: Workspace[]; active: string };
 const key = "tariboy.workspaces";
+const activeKey = "tariboy.activeWorkspace";
 const uid = () => crypto.randomUUID();
 
 function label(name: string) {
@@ -64,8 +65,7 @@ function restore(raw: string): Registry {
     return id;
   }
   const list = servers.map((s) => ({ id: check(s.id), ...validateServer(s) }));
-  if (!groups.some((g) => g.id === active))
-    throw new Error("Missing workspace");
+  if (!groups.length) throw new Error("Missing workspace");
   const saved = groups.map((g) => ({
     id: check(g.id),
     name: label(g.name),
@@ -73,7 +73,12 @@ function restore(raw: string): Registry {
       new Set(g.serverIds.filter((id) => list.some((s) => s.id === id))),
     ),
   }));
-  return { servers: list, groups: saved, active };
+  const selected = localStorage.getItem(activeKey) ?? active;
+  return {
+    servers: list,
+    groups: saved,
+    active: saved.find((g) => g.id === selected)?.id ?? saved[0].id,
+  };
 }
 
 export type Workspaces = ReturnType<typeof createWorkspaces>;
@@ -88,24 +93,40 @@ export function createWorkspaces(
   );
   const queries = createQueries();
   const preferences = createPreferences(!options);
+  const paths = new Map<string, { path: string; serverId?: string }>();
   const connections = createConnections(
     (id) => {
       queries.clear(id);
       preferences.clear(id);
+      for (const [group, route] of paths)
+        if (route.serverId === id) paths.delete(group);
     },
     options?.client
       ? { client: options.client, apis: options.apis }
       : undefined,
   );
   const state = store.getState;
-  const paths = new Map<string, string>();
+  let saved: string | null = null;
   let persist = !options;
   function save(change: Partial<Registry>) {
     store.setState(change);
     if (!persist) return;
     const { groups, servers, active } = state();
     try {
-      localStorage.setItem(key, JSON.stringify({ groups, servers, active }));
+      if (change.groups || change.servers) {
+        if (localStorage.getItem(key) !== saved) {
+          persist = false;
+          store.setState({
+            warning:
+              "Workspaces changed in another tab. Changes here are temporary. Reload to see the saved workspaces.",
+          });
+          return;
+        }
+        const next = JSON.stringify({ groups, servers });
+        localStorage.setItem(key, next);
+        saved = next;
+      }
+      if (change.active) localStorage.setItem(activeKey, active);
     } catch {
       store.setState({
         warning: "Workspace changes are only available in this tab.",
@@ -121,8 +142,8 @@ export function createWorkspaces(
     if (!state().ready) {
       let data: Registry | undefined;
       try {
-        const raw = localStorage.getItem(key);
-        if (raw) data = restore(raw);
+        saved = localStorage.getItem(key);
+        if (saved !== null) data = restore(saved);
       } catch {
         persist = false;
         store.setState({
