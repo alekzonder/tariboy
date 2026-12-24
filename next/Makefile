@@ -7,7 +7,7 @@ PAYLOADDIR := $(if $(filter /%,$(firstword $(PREFIX))),,$(CURDIR)/)$(PREFIX)/lib
 override PROVIDERS = $(shell python3 scripts/build-module.py)
 GO_SOURCES = find . -name node_modules -prune -o -type f -name '*.go'
 MODULES = . core $(dir $(wildcard libs/*/go.mod)) $(addprefix modules/,$(PROVIDERS)) tbox
-override NORMAL_GOALS := build build-core build-tbox install uninstall check autonomous-check full-check smoke test generate-clients npm-deps clients-check ui-check ui-mockup ui-storybook ui-test ui-visual-check
+override NORMAL_GOALS := build build-core build-tbox install uninstall check autonomous-check full-check smoke test generate-clients npm-deps clients-check ui-check ui-mockup ui-storybook ui-test ui-visual-check ui-build ui-dev
 .PHONY: $(NORMAL_GOALS)
 # Only turn a discovered, validated name into a target. Never evaluate raw goals.
 ifneq ($(filter build-module,$(MAKECMDGOALS)),)
@@ -96,10 +96,17 @@ ui-test: npm-deps
 
 ui-check: ui-test
 	node scripts/ui-boundaries.mjs
-	npm run prepare -w @tariboy/design-system
+	npm run prepare -w @tariboy/design-system -w @tariboy/ui-sdk
 	npm run typecheck -w ./ui
 	npm run format:check
 	npm run lint
+
+ui-build: npm-deps
+	npm run build -w ./ui
+
+UI_PORT ?= 32782
+ui-dev: npm-deps
+	npm run dev -w ./ui -- --port $(UI_PORT)
 
 ui-mockup: npm-deps
 	npm run mockup -w ./ui

@@ -1,5 +1,6 @@
 import {
   WorkspaceShell,
+  Caption,
   ListItem,
   Disclosure,
   Session,
@@ -33,6 +34,24 @@ export function Sidebar() {
     >
       <Session empty>
         <EmptyState title={title} />
+      </Session>
+    </WorkspaceShell>
+  );
+}
+
+export function WithInspector() {
+  return (
+    <WorkspaceShell
+      title="Threads"
+      sidebar={<Caption>Threads</Caption>}
+      inspector={
+        <Disclosure title="Details" open>
+          Default workspace
+        </Disclosure>
+      }
+    >
+      <Session empty>
+        <EmptyState title="No threads yet" />
       </Session>
     </WorkspaceShell>
   );
