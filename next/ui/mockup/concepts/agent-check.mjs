@@ -10,7 +10,7 @@ try {
     if (msg.type() === "error") errors.push(msg.text());
   });
   p.setDefaultTimeout(6500);
-  await p.goto("http://127.0.0.1:32781/?agent=reviewer", {
+  await p.goto("http://127.0.0.1:32783/?agent=reviewer", {
     waitUntil: "networkidle",
     timeout: 30000,
   });

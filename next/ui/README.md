@@ -5,16 +5,32 @@ Run commands from `next/` with Node.js 24 and npm. One `npm ci` installs the UI,
 | Command                           | Result                                                                                                                     |
 | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `make ui-dev`                     | [Threads](http://127.0.0.1:32782/w/default/threads) with hot reload. Set `UI_PORT` to change the loopback port             |
+| `make ui-playground`              | [Workbench with fixtures](http://127.0.0.1:32781/playground?scenario=multiple-servers)                                     |
 | `make ui-build`                   | Static application in `ui/out/`                                                                                            |
 | `make ui-storybook`               | [Design system](http://127.0.0.1:6006/?path=/story/overview--library) with individual controls, forms and workspace states |
-| `make ui-mockup`                  | [Interactive Next.js mockup](http://127.0.0.1:32781/)                                                                      |
+| `make ui-mockup`                  | [Interactive Next.js mockup](http://127.0.0.1:32783/)                                                                      |
 | `npm run build:storybook -w ./ui` | Static catalog under `ui/storybook-static/`                                                                                |
 | `npm run build:mockup -w ./ui`    | Next.js build under `ui/mockup/.next/`                                                                                     |
-| `npm run start:mockup -w ./ui`    | Serve the built mockup on port 32781 after stopping its development server                                                 |
+| `npm run start:mockup -w ./ui`    | Serve the built mockup on port 32783 after stopping its development server                                                 |
 
 The application opens Threads. No daemon is required for an empty workspace. The mockup and Storybook use in-memory examples. Reload to reset them.
 
 For direct links, serve `ui/out/index.html` at `/` and under `/w/`. Preserve the path in the browser so the client can restore the screen. Keep missing assets and service routes separate from this fallback.
+
+## Playground
+
+Run `make ui-playground` and open [Two servers](http://127.0.0.1:32781/playground?scenario=multiple-servers). The real Workbench and Threads screens use in-memory RPC clients. No daemon, model or stored server credentials are needed. Both servers start with the same thread ID. Use **Disconnect B** to leave Studio A available, then **Reconnect B** or **Reset**. Reset returns to the initial list, discards workspace changes and drafts, and cancels pending fixture replies. **Hide controls** gives more room to the Workbench.
+
+Choose a scenario in the panel or change the `scenario` parameter in the entry link.
+
+| Scenario                              | Try it                                                                                                                                        |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `empty-workspace`                     | Add a server in Workspace settings. Even added addresses use fixtures.                                                                        |
+| `empty-list`                          | Create a thread on B with directory `/work`. Send a message for streamed text, a tool call and a Markdown reply, or cancel during generation. |
+| `hundred-threads`                     | Filter for `Checklist 50` to see one result per server.                                                                                       |
+| `connection-loss`, `incompatible-api` | Inspect the error for B while opening threads on A.                                                                                           |
+| `permission-request`                  | Send a message to pause for permission. Try a busy follow-up or cancel the turn.                                                              |
+| `send-error`                          | Send to see an explicit refusal. Edit or dismiss the failed message.                                                                          |
 
 ## Threads
 
@@ -45,6 +61,7 @@ Switching workspaces saves only the selection. If another tab changed the saved 
 - `libs/design-system/` owns React UI, interaction behavior and CSS. Components receive values and callbacks. Keep mock data, timers, Next.js imports and application state outside this directory.
 - `ui/app/` starts the Next.js application. `ui/runtime/` owns module activation and browser history. `ui/workbench/` renders the active screen and contributions to the sidebar, toolbar and Inspector.
 - `ui/features/threads/` registers the built-in screens through `@tariboy/ui-sdk`. Use `npm pack -w @tariboy/ui-sdk` to build a standalone package with React 19 and `@tariboy/client` as peer dependencies.
+- `ui/playground/` runs a separate Vite entry with the application provider and generated clients over a local transport.
 - `ui/mockup/` is a separate Next.js project with fixtures, simulated actions, its own App Router entry and browser checks.
 - `ui/stories/` and `ui/.storybook/` contain component examples, form scenarios, the catalog and its checks. The overview reads Storybook's own index to link to the examples.
 - `ui/mockup/concepts/` holds screenshots and the two mockup test scripts.
@@ -110,7 +127,7 @@ Give every exported component a dedicated Storybook title ending in the componen
 ## Checks
 
 - `make ui-check` runs the import boundary tests and scan, Vitest, TypeScript, Prettier and ESLint. Use `make ui-test` to rerun only the tests. Features and module UIs consume public packages. Keep private runtime, workbench and other features' internals out of their imports.
-- `make ui-e2e` builds Core and the static UI and runs Chromium against two temporary local daemons with fake OpenCode. Install Chromium as described below first. The desktop and 320 px screenshots in `ui/thread-screenshots/` contain only test data.
+- `make ui-e2e` builds Core and the static UI, checks the export for fixture code and runs Chromium in Playground and against two temporary local daemons with fake OpenCode. Stop any running Playground before this check. To run just the fixture suite, use `npx --no-install playwright test -c ui/playground/playwright.config.ts`. Install Chromium as described below first. The desktop and 320 px screenshots in `ui/thread-screenshots/` contain only test data.
 - `make clients-check` verifies generated clients and runs the TypeScript transport tests independently.
 - Install Chromium with `npx playwright install chromium --only-shell` before browser checks. Run `make ui-visual-check` to build Storybook, serve it on a temporary loopback port and audit every story. It checks component coverage, horizontal overflow at 320 px, axe rules and keyboard interactions. To check a running preview, set `STORYBOOK_URL` and run `npm run check:storybook -w ./ui`.
 - With the mockup running, `npm run check:mockup -w ./ui` exercises threads, agents, configuration and images and refreshes the screenshots under `ui/mockup/concepts/`. Inspect the screenshots and changed files before committing.

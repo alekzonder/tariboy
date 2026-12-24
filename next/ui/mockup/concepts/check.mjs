@@ -9,7 +9,7 @@ try {
   p.on("console", (msg) => {
     if (msg.type() === "error") errors.push(msg.text());
   });
-  await p.goto("http://127.0.0.1:32781/", {
+  await p.goto("http://127.0.0.1:32783/", {
     waitUntil: "networkidle",
     timeout: 60000,
   });

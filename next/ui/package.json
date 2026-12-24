@@ -4,10 +4,11 @@
   "scripts": {
     "dev": "next dev --hostname 127.0.0.1 --webpack",
     "build": "next build --webpack",
-    "mockup": "next dev mockup --hostname 127.0.0.1 --port 32781 --webpack",
+    "playground": "vite playground --host 127.0.0.1 --port 32781 --strictPort",
+    "mockup": "next dev mockup --hostname 127.0.0.1 --port 32783 --webpack",
     "prebuild:mockup": "npm run prepare -w @tariboy/design-system",
     "build:mockup": "next build mockup --webpack",
-    "start:mockup": "next start mockup --hostname 127.0.0.1 --port 32781",
+    "start:mockup": "next start mockup --hostname 127.0.0.1 --port 32783",
     "check:mockup": "cd mockup && node concepts/check.mjs && node concepts/agent-check.mjs",
     "storybook": "storybook dev --host 127.0.0.1 --port 6006 --exact-port",
     "prebuild:storybook": "npm run prepare -w @tariboy/design-system",

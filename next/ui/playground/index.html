@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tariboy Playground</title>
+    <style>
+      #playground {
+        display: grid;
+        height: 100dvh;
+        grid-template-rows: auto minmax(0, 1fr);
+        grid-template-columns: minmax(0, 1fr);
+      }
+      #playground main {
+        height: 100%;
+        contain: layout;
+      }
+      #playground > section {
+        flex-wrap: wrap;
+        padding: var(--tb-space-7);
+        background: var(--tb-color-canvas);
+      }
+      #playground > section select:focus-visible {
+        outline: 2px solid var(--tb-color-focus);
+        outline-offset: 1px;
+      }
+      #playground > section select {
+        padding: var(--tb-space-5);
+        border: 1px solid var(--tb-color-border);
+        border-radius: var(--tb-radius-field);
+      }
+    </style>
+  </head>
+  <body class="tariboy">
+    <div id="playground"></div>
+    <script type="module" src="/main.tsx"></script>
+  </body>
+</html>
