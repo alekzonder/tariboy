@@ -102,7 +102,19 @@ func (t *tree) goNode(b, init *strings.Builder, prefix, path, caller string) {
 		if op.event != nil && caller != "*rpckit.Peer" {
 			fmt.Fprintf(b, "func(v %s)Stream%s(ctx context.Context,p %sParams,pos rpckit.Cursor,onBatch func(rpckit.Batch[%sEvent]),onEnd func(sdk.StreamEnd))(func()error,error){return sdk.Stream(rpckit.WithAPIVersion(ctx,Version),v.c,%q,p,pos,onBatch,onEnd)}\n", receiver, op.leaf(), op.base(), op.base(), op.name)
 		}
-		if (op.watch || op.name == "core.thread.watch") && caller != "*rpckit.Peer" {
+		if op.name == "core.thread.watch" && op.event != nil && caller != "*rpckit.Peer" {
+			b.WriteString(`func(v CoreThreadClient)WatchEvents(ctx context.Context,p CoreThreadWatchParams,onData func(CoreThreadEventsParams),onError func(error))(func()error,error){
+ if onData==nil||onError==nil{return nil,sdk.ErrStreamCallbacks}
+ var pos rpckit.Cursor
+ if p.RunId!=nil {pos.Generation=*p.RunId}
+ if p.After!=nil {pos.After=*p.After}
+ return sdk.Stream(rpckit.WithAPIVersion(ctx,Version),v.c,"core.thread.watch",CoreThreadWatchParams{Id:p.Id},pos,func(b rpckit.Batch[SchemaCoreThreadEvent]){
+ if b.Gap{onError(sdk.ErrGap)}
+ onData(CoreThreadEventsParams{Id:p.Id,RunId:b.Generation,Seq:b.Seq,Gap:b.Gap,Events:b.Events})
+ },func(end sdk.StreamEnd){if end.Error!=nil{onError(end.Error)}})
+}
+`)
+		} else if (op.watch || op.name == "core.thread.watch") && caller != "*rpckit.Peer" {
 			method, result := "Watch"+op.leaf(), op.base()+"Result"
 			if op.name == "core.thread.watch" {
 				method, result = "WatchEvents", "CoreThreadEventsParams"

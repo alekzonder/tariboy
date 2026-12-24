@@ -1285,7 +1285,26 @@ func (v CoreThreadClient) StreamWatch(ctx context.Context, p CoreThreadWatchPara
 	return sdk.Stream(rpckit.WithAPIVersion(ctx, Version), v.c, "core.thread.watch", p, pos, onBatch, onEnd)
 }
 func (v CoreThreadClient) WatchEvents(ctx context.Context, p CoreThreadWatchParams, onData func(CoreThreadEventsParams), onError func(error)) (func() error, error) {
-	return sdk.Watch(rpckit.WithAPIVersion(ctx, Version), v.c, "core.thread.watch", p, onData, onError)
+	if onData == nil || onError == nil {
+		return nil, sdk.ErrStreamCallbacks
+	}
+	var pos rpckit.Cursor
+	if p.RunId != nil {
+		pos.Generation = *p.RunId
+	}
+	if p.After != nil {
+		pos.After = *p.After
+	}
+	return sdk.Stream(rpckit.WithAPIVersion(ctx, Version), v.c, "core.thread.watch", CoreThreadWatchParams{Id: p.Id}, pos, func(b rpckit.Batch[SchemaCoreThreadEvent]) {
+		if b.Gap {
+			onError(sdk.ErrGap)
+		}
+		onData(CoreThreadEventsParams{Id: p.Id, RunId: b.Generation, Seq: b.Seq, Gap: b.Gap, Events: b.Events})
+	}, func(end sdk.StreamEnd) {
+		if end.Error != nil {
+			onError(end.Error)
+		}
+	})
 }
 
 type DaemonClient struct {

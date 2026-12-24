@@ -339,3 +339,51 @@ test.each(["forget", "edit"])(
     ]);
   },
 );
+
+test.each([alice, bob])(
+  "reconnect holds the restored stream until identity $principal_id is known",
+  async (identity) => {
+    const { mount, call } = fixture();
+    let batch!: () => Promise<void>;
+    let pending!: Promise<void>;
+    let processed = false;
+    const receive = vi.fn();
+    const { model, login } = await mount();
+    await login(alice);
+    const transport = vi.mocked(createConnection).mock.results[0]
+      .value as ReturnType<typeof createConnection>;
+    transport.stream = vi.fn(async (_method, _params, _cursor, next) => {
+      batch = async () => {
+        await next({
+          generation: "g",
+          seq: BigInt(1),
+          events: [],
+          gap: false,
+          subscription_id: "s",
+        });
+        processed = true;
+      };
+      return async () => {};
+    });
+    transport.reconnect = async () => {
+      pending = batch();
+    };
+    await model.connections
+      .rpc("A")
+      .stream("core.thread.watch", { id: "t" }, {}, receive, vi.fn());
+    const verified = Promise.withResolvers<typeof alice>();
+    call.mockReturnValueOnce(verified.promise);
+    let restoring!: Promise<void>;
+    await act(async () => {
+      restoring = model.reconnect("A");
+    });
+    expect(receive).not.toHaveBeenCalled();
+    expect(processed).toBe(false);
+    await act(async () => {
+      verified.resolve(identity);
+      await restoring;
+      await pending;
+    });
+    expect(receive).toHaveBeenCalledTimes(identity === alice ? 1 : 0);
+  },
+);

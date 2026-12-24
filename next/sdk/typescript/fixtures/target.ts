@@ -101,7 +101,10 @@ export async function target(t: TestContext, name: string) {
             send({ method: 'daemon.changed', params: { id: params.id, result: null, error: { code: -32003, message: 'provider stopped' } } })
           } else changed(name)
           break
-        case 'daemon.unwatch': changed('stale'); break
+        case 'daemon.unwatch':
+          if (id === undefined) return
+          changed('stale')
+          break
         case 'daemon.stream': {
           const frame = { jsonrpc: '2.0', method: 'daemon.streamed', params: {
             subscription_id: params.id, generation: 'r', seq: 'large', gap: true, events: [],
@@ -109,6 +112,7 @@ export async function target(t: TestContext, name: string) {
             error: params.params.id === 'error' ? { code: -32003, message: 'stopped' } : undefined,
           } }
           ws.send(JSON.stringify(frame).replace('"large"', '9007199254740993'))
+          if (params.params.id === 'timeout') return
           break
         }
         case 'core.thread.watch':

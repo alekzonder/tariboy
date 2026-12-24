@@ -184,8 +184,8 @@ func (s *account) activate(ctx context.Context, w *watch) error {
 			return err
 		}
 		var err error
-		params, err = s.streamParams(w)
-		if err != nil {
+		params, err = s.streamParams(ctx, w)
+		if err != nil || params == nil {
 			return err
 		}
 	} else if w.method == threadWatch {

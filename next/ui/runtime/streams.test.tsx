@@ -74,3 +74,61 @@ test.each([true, false])(
     await waitFor(() => expect(stop).toHaveBeenCalledOnce());
   },
 );
+
+test("the same source resumes from the applied cursor after an offline interval", async () => {
+  const pos = { generation: "g", after: BigInt("9007199254740993") };
+  const stop = vi.fn(async () => {});
+  const stream = vi.fn(async (_method, _params, _cursor, next) => {
+    next({
+      subscription_id: "s",
+      generation: pos.generation,
+      seq: pos.after,
+      events: [],
+      gap: true,
+    });
+    return stop;
+  });
+  const model = createWorkspaces({
+    servers: [
+      { id: "A", name: "test", mode: "local", url: "http://127.0.0.1:31001" },
+    ],
+    client: () => ({
+      call: vi.fn(),
+      watch: vi.fn(),
+      watchThread: vi.fn(),
+      stream,
+    }),
+  });
+  const runtime = createRegistry();
+  runtime.register(threads);
+  const source = {
+    method: "core.thread.watch",
+    version,
+    bind: (c: RpcClient) => createCoreClient(c).core.thread.watch,
+  };
+  function Row() {
+    const state = useStream(source, { id: "t" }, { serverId: "A" });
+    return <span>{state.status}</span>;
+  }
+  render(
+    <Provider runtime={runtime} workspaces={model}>
+      <Row />
+    </Provider>,
+  );
+  await screen.findByText("active");
+  const state = model.connections.states;
+  act(() =>
+    state.setState({
+      A: { ...state.getState().A, status: "offline", apis: {} },
+    }),
+  );
+  await screen.findByText("error");
+  await waitFor(() => expect(stop).toHaveBeenCalledOnce());
+  await act(async () => model.reconnect("A"));
+  await waitFor(() => expect(stream).toHaveBeenCalledTimes(2));
+  expect(stream.mock.calls[1][2]).toEqual(pos);
+  await act(async () => model.disconnect("A"));
+  await act(async () => model.reconnect("A"));
+  await waitFor(() => expect(stream).toHaveBeenCalledTimes(3));
+  expect(stream.mock.calls[2][2]).toEqual({});
+});

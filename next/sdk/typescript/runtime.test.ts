@@ -300,3 +300,22 @@ test('typed streams resume applied bigint cursors without replaying writes, and 
   assert.deepEqual(endings, ['complete', 'error', 'unsubscribe'])
   assert.equal(state.sockets.length, 2)
 })
+
+test('subscription timeout frees the slot on the original socket after rpc.cancel', async t => {
+  const { baseUrl, state } = await target(t, 'stream')
+  const c = createConnection({ baseUrl, auth: anonymous() })
+  t.after(() => c.close())
+  const deadline = new AbortController()
+  const timer = t.mock.method(AbortSignal, 'timeout', () => deadline.signal)
+  const accepted = Promise.withResolvers<void>()
+  const pending = c.stream('core.thread.watch', { id: 'timeout' }, {}, () => accepted.resolve(), () => {})
+  await accepted.promise
+  deadline.abort()
+  await assert.rejects(pending)
+  timer.mock.restore()
+  await c.call('core.read', {}, version, ws)
+  const frames = state.frames.map(raw => JSON.parse(raw))
+  assert.deepEqual(frames.map(f => f.method), ['daemon.stream', 'rpc.cancel', 'daemon.unwatch', 'core.read'])
+  assert.equal(frames[2].params.id, frames[0].params.id)
+  assert.equal(state.sockets.length, 1)
+})
