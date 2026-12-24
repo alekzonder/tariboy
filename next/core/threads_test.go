@@ -33,7 +33,7 @@ func TestThreadLifecycle(t *testing.T) {
 	}
 	r := runtimeForIteration(t, o)
 	cwd := t.TempDir()
-	config := core.ThreadConfig{CWD: cwd, Harness: "opencode", Model: "fake"}
+	config := core.ThreadConfig{CWD: cwd, Harness: "opencode", PermissionMode: "default", Model: "fake"}
 	a, err := r.Threads.Create(ctx, config)
 	if err != nil || a.Status != "new" || len(runs) != 0 {
 		t.Fatal(a, err)
@@ -211,7 +211,7 @@ func TestThreadIdleAndPrivacy(t *testing.T) {
 	r := runtimeForIteration(t, o)
 	events, unsubscribe := r.Events.Subscribe()
 	defer unsubscribe()
-	config := core.ThreadConfig{CWD: t.TempDir(), Harness: "opencode"}
+	config := core.ThreadConfig{CWD: t.TempDir(), Harness: "opencode", PermissionMode: "default"}
 	a, err := r.Threads.Create(ctx, config)
 	if err != nil {
 		t.Fatal(err)

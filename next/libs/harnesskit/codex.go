@@ -17,6 +17,9 @@ func (s *Session) initCodex(ctx context.Context, c Config) error {
 	}
 	version, _, _ := strings.Cut(str(r, "userAgent"), " ")
 	_, s.caps.Version, _ = strings.Cut(version, "/")
+	if err := c.checkPermissions(&s.caps); err != nil {
+		return err
+	}
 	if c.Proxy != nil && verifiedVersion[c.Harness] != s.caps.Version {
 		return ErrUnsupported
 	}
@@ -54,16 +57,22 @@ func (s *Session) openCodex(ctx context.Context, c Config) error {
 		p["sandbox"] = sandbox
 	}
 	switch c.PermissionMode {
-	case "yolo":
+	case "full-access":
 		p["sandbox"] = "danger-full-access"
 		p["approvalPolicy"] = "never"
-	case "approve-for-me":
+	case "ask", "auto-review":
 		p["sandbox"] = "workspace-write"
 		p["approvalPolicy"] = "on-request"
-		p["approvalsReviewer"] = "auto_review"
-	case "":
-	default:
-		p["approvalPolicy"] = c.PermissionMode
+		p["approvalsReviewer"] = "user"
+		if c.PermissionMode == "auto-review" {
+			p["approvalsReviewer"] = "auto_review"
+		}
+	case "deny", "read-only":
+		p["approvalPolicy"] = "never"
+		p["sandbox"] = "workspace-write"
+		if c.PermissionMode == "read-only" {
+			p["sandbox"] = "read-only"
+		}
 	}
 	method := "thread/start"
 	if c.SessionID != "" {
@@ -117,9 +126,9 @@ func (s *Session) confirmCodex(c Config, p, r object) error {
 	}
 	s.caps.PermissionMode = c.PermissionMode
 	if c.PermissionMode == "" {
-		s.caps.PermissionMode = str(r, "approvalPolicy")
+		s.caps.PermissionMode = "default"
 	}
-	if c.PermissionMode == "approve-for-me" && str(r, "approvalsReviewer") != "auto_review" {
+	if reviewer, ok := p["approvalsReviewer"]; ok && str(r, "approvalsReviewer") != reviewer {
 		return ErrUnsupported
 	}
 	if policy, ok := p["approvalPolicy"]; ok && policy != r["approvalPolicy"] {

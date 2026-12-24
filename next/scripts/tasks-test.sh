@@ -104,7 +104,7 @@ try:
         if image == "basic":
             assert built["capabilities"] == ["mail"]
     for name in ("alice", "bob"):
-        run("agent", "create", name, "--image", "basic-with-tasks", "--harness", "stub")
+        run("agent", "create", name, "--image", "basic-with-tasks", "--harness", "stub", "--permission-mode", "default")
         run("agent", "start", name)
     task("queue-create", "DEV")
     socket, = (root / "run").glob("*/rpc.sock")

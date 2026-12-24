@@ -71,7 +71,7 @@ func TestModuleReconnect(t *testing.T) {
 	if _, err := r.Events.Replay(ctx, "observer"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "demo", Harness: "stub"}); err != nil {
+	if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "demo", Harness: "stub", PermissionMode: "default"}); err != nil {
 		t.Fatal(err)
 	}
 	batch, err := r.Events.Replay(ctx, "observer")

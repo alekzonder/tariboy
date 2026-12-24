@@ -99,7 +99,7 @@ func (c Config) preflight(ctx context.Context, caps *Capabilities) (string, erro
 			return "", err
 		}
 	}
-	if c.Proxy == nil {
+	if c.Proxy == nil && (DescribeMode(c.Mode).Session || c.PermissionMode == "" || c.PermissionMode == "default") {
 		return bin, nil
 	}
 	if caps.Provider == "" || caps.VerifiedVersion == "" {
@@ -123,14 +123,24 @@ func (c Config) preflight(ctx context.Context, caps *Capabilities) (string, erro
 	case "opencode":
 		version = strings.TrimPrefix(version, "opencode v")
 	}
+	caps.Version = version
+	err = c.checkPermissions(caps)
 	if version != caps.VerifiedVersion {
-		caps.Proxy = Unsupported
+		caps.Version = ""
 		if match := semanticVersion.FindStringSubmatch(version); match != nil {
 			caps.Version = strings.Join(match[1:], ".")
 		}
-		return "", ErrUnsupported
+		if c.Proxy != nil {
+			caps.Proxy = Unsupported
+			return "", ErrUnsupported
+		}
 	}
-	caps.Proxy, caps.Version = Supported, version
+	if err != nil {
+		return "", err
+	}
+	if c.Proxy != nil {
+		caps.Proxy = Supported
+	}
 	return bin, nil
 }
 
@@ -147,7 +157,8 @@ func (c Config) launch(bin string) (argv, env []string, err error) {
 		if !tui {
 			argv = append(argv, "-p", "--output-format", "stream-json", "--verbose")
 		}
-		argv = append(argv, "--dangerously-skip-permissions", "--session-id", c.SessionID)
+		argv = append(argv, "--session-id", c.SessionID)
+		argv = c.claudePermissionArgs(argv)
 		argv = c.claudeMCP(argv)
 		if c.Proxy != nil {
 			argv = append(argv, "--setting-sources", "")
@@ -162,7 +173,6 @@ func (c Config) launch(bin string) (argv, env []string, err error) {
 		if !tui {
 			argv = append(argv, "-p", "--output-format", "stream-json", "--trust")
 		}
-		argv = append(argv, "--force")
 	case "opencode":
 		if !tui {
 			argv = append(argv, "run")
@@ -211,11 +221,21 @@ func (c Config) withPrompt(argv []string) ([]string, error) {
 }
 
 func (c Config) codexFlags() []string {
-	approval := "--yolo"
-	if c.PermissionMode == "approve-for-me" {
-		approval = "--approve-for-me"
+	args := []string{"-c", "allow_login_shell=false", "--cd", c.CWD}
+	switch c.PermissionMode {
+	case "full-access":
+		args = append(args, "--yolo")
+	case "auto-review":
+		args = append(args, "--approve-for-me")
+	case "ask":
+		args = append(args, "--sandbox", "workspace-write", "--ask-for-approval", "on-request", "-c", `approvals_reviewer="user"`)
+	case "read-only", "deny":
+		sandbox := "workspace-write"
+		if c.PermissionMode == "read-only" {
+			sandbox = "read-only"
+		}
+		args = append(args, "--sandbox", sandbox, "-c", `approval_policy="never"`)
 	}
-	args := []string{"-c", "allow_login_shell=false", approval, "--cd", c.CWD}
 	if !DescribeMode(c.Mode).Terminal {
 		args = append([]string{"exec", "--json", "--skip-git-repo-check"}, args...)
 	}

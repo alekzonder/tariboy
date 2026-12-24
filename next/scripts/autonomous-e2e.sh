@@ -108,7 +108,7 @@ def line(proc):
     return value
 
 
-settings = ["--image", "sample", "--harness", "stub", "--timeout-seconds", "60",
+settings = ["--image", "sample", "--harness", "stub", "--permission-mode", "default", "--timeout-seconds", "60",
             "--capability", '["mail"]']
 
 

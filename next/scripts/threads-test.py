@@ -86,7 +86,7 @@ def exercise(tmp):
                            (("iteration", "send-keys"), "--items"),
                            (("iteration", "screen"), "tmux")]:
             assert flag in subprocess.check_output([cli, *args, "--help"], cwd=tmp, env=env, text=True)
-        tid = call("thread", "create", "--harness", "opencode", "--cwd", ".")["id"]
+        tid = call("thread", "create", "--harness", "opencode", "--permission-mode", "default", "--cwd", ".")["id"]
         check_id(tid, "thread")
         assert call("thread", "list", "--cwd", ".")[0]["id"] == tid
         assert call("thread", "update", tid, "--title", "test")["cwd"] == str(tmp)
@@ -155,7 +155,7 @@ def exercise(tmp):
         (image / "role.md").write_text("private role")
         (image / "Tariboyfile.yaml").write_text("schema_version: 4\nprompts:\n  - file: ./role.md\n")
         call("image", "build", str(image), "--name", "demo")
-        call("agent", "create", "alice", "--image", "demo", "--harness", "opencode",
+        call("agent", "create", "alice", "--image", "demo", "--harness", "opencode", "--permission-mode", "default",
              "--cwd", str(tmp), "--execution-mode", "session", "--session-policy", "persistent",
              "--timeout-seconds", "20")
         (tmp / "mode").write_text("steer")
@@ -181,7 +181,7 @@ def exercise(tmp):
         assert "session_id" not in call("agent", "get", "alice")
         assert call("thread", "list") == []
         assert b"finished" in reject("iteration", "screen", iid)
-        call("agent", "create", "terminal", "--image", "demo", "--harness", "stub",
+        call("agent", "create", "terminal", "--image", "demo", "--harness", "stub", "--permission-mode", "default",
              "--cwd", str(tmp), "--execution-mode", "tmux", "--timeout-seconds", "20")
         iid = call("iteration", "start", "terminal")["id"]
         try:

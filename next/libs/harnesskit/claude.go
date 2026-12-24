@@ -2,6 +2,7 @@ package harnesskit
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -21,6 +22,15 @@ type claudeState struct {
 	streamed bool
 	hasText  bool
 }
+
+func (c Config) claudePermissionArgs(args []string) []string {
+	if mode := claudePermissions[c.PermissionMode]; mode != "" {
+		return append(args, "--permission-mode", mode)
+	}
+	return args
+}
+
+var claudePermissions = map[string]string{"ask": "manual", "deny": "dontAsk", "accept-edits": "acceptEdits", "full-access": "bypassPermissions"}
 
 func (s *Session) claudeArgs(c Config, args []string) []string {
 	s.claude = &claudeState{dir: claudeDir(c), init: make(chan object, 1)}
@@ -43,9 +53,7 @@ func (s *Session) claudeArgs(c Config, args []string) []string {
 	if c.Effort != "" {
 		args = append(args, "--effort", c.Effort)
 	}
-	if c.PermissionMode != "" {
-		args = append(args, "--permission-mode", c.PermissionMode)
-	}
+	args = c.claudePermissionArgs(args)
 	if c.Proxy != nil {
 		args = append(args, "--setting-sources", "")
 	}
@@ -85,14 +93,21 @@ func (s *Session) openClaude(ctx context.Context, c Config) error {
 		r := child(m, "response")
 		caps := &s.caps
 		caps.Version = str(r, "claude_code_version")
+		if err := c.checkPermissions(caps); err != nil {
+			return err
+		}
+		caps.PermissionMode = cmp.Or(c.PermissionMode, "default")
 		if caps.Version != verifiedVersion["claude"] {
-			if c.Proxy != nil || c.SessionID != "" || c.PermissionMode != "" || c.Effort != "" || c.Model != "" {
+			if c.Proxy != nil || c.SessionID != "" || c.Effort != "" || c.Model != "" {
 				return ErrUnsupported
 			}
 			return nil
 		}
-		caps.PermissionMode = str(r, "current_permission_mode")
-		if c.PermissionMode != "" && caps.PermissionMode != c.PermissionMode {
+		expected := claudePermissions[c.PermissionMode]
+		if expected == "manual" {
+			expected = "default"
+		}
+		if expected != "" && str(r, "current_permission_mode") != expected {
 			return ErrRejected
 		}
 		caps.Model, caps.Effort = c.Model, c.Effort

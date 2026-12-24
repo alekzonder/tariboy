@@ -35,9 +35,9 @@ type inspection struct {
 }
 
 type suggestions struct {
-	at            time.Time
-	version       string
-	model, effort harnesskit.Field
+	at                        time.Time
+	version                   string
+	model, effort, permission harnesskit.Field
 }
 
 type discoveryCache struct {
@@ -94,6 +94,7 @@ func (d *discoveryCache) inspect(ctx context.Context, p inspectRequest) (inspect
 		checked, err := harnesskit.Preflight(ctx, c)
 		if err != nil {
 			result.Version = checked.Version
+			result.Fields["permission_mode"] = checked.Fields["permission_mode"]
 			result.Notice = "Managed discovery requires a verified CLI version and mode"
 			return result, nil
 		}
@@ -137,13 +138,14 @@ func (d *discoveryCache) query(ctx context.Context, c harnesskit.Config, result 
 		return result, nil
 	}
 	if known && result.Version != "" && cacheable(model) && cacheable(effort) {
-		d.store(key, suggestions{time.Now(), result.Version, model, effort})
+		d.store(key, suggestions{time.Now(), result.Version, model, effort, result.Fields["permission_mode"]})
 	}
 	return result, nil
 }
 
 func (r *inspection) apply(s suggestions) {
 	r.Version = s.version
+	r.Fields["permission_mode"] = s.permission
 	r.Fields["model"], r.Fields["effort"] = s.model, s.effort
 }
 

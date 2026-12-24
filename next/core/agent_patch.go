@@ -68,11 +68,8 @@ func (s *Agents) Patch(ctx context.Context, p AgentPatch) (Agent, error) {
 		if p.SessionPolicy == nil {
 			c.SessionPolicy = "fresh"
 		}
-		if p.PermissionMode == nil {
-			c.PermissionMode = ""
-		}
 	}
-	if err := validate(c); err != nil {
+	if err := validate(&c); err != nil {
 		return Agent{}, err
 	}
 	return s.saveConfig(ctx, a, c, false)

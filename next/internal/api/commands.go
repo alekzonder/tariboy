@@ -107,7 +107,7 @@ func details(path string) (desc, suffix, related string, flags []ck.Option) {
 			h, c = h.Required(), c.Required()
 			suffix = " --harness codex --cwd ."
 		}
-		return "Register settings without sending a message. Unload before changing active harness settings.", suffix, "thread.get", []ck.Option{h, c, ck.Flag("title").Help("Conversation title"), ck.Flag("model").Help("Model identifier"), ck.Flag("effort").Help("Reasoning effort"), ck.Flag("permission_mode").Help("Native permission mode"), ck.Flag("harness_options").Help("Harness-specific settings as a JSON object")}
+		return "Register settings without sending a message. Unload before changing active harness settings.", suffix, "thread.get", []ck.Option{h, c, ck.Flag("title").Help("Conversation title"), ck.Flag("model").Help("Model identifier"), ck.Flag("effort").Help("Reasoning effort"), ck.Flag("permission_mode").Help("Permission policy (new threads use ask when supported, default uses native settings)"), ck.Flag("harness_options").Help("Harness-specific settings as a JSON object")}
 	case "thread.cancel":
 		return "Interrupt the current request and close pending approvals. Supply both IDs to guard against a changed turn.", "", "thread.get", []ck.Option{ck.Flag("run_id").Help("Expected run ID"), ck.Flag("request_id").Help("Expected active request ID")}
 	case "thread.history":
@@ -134,7 +134,7 @@ func details(path string) (desc, suffix, related string, flags []ck.Option) {
 			mode = "Default to session when supported, otherwise exec"
 			interactive = "Select tmux (1) or leave the mode unchanged (0)"
 			image, harness = image.Required(), harness.Required()
-			desc, suffix = "All image capabilities are granted by default. Reusing a removed name permanently clears any remaining agent data.", " --image basic --harness stub"
+			desc, suffix = "All image capabilities are granted by default. Reusing a removed name permanently clears any remaining agent data.", " --image basic --harness stub --permission-mode default"
 		}
 		return desc, suffix, "agent.assign", []ck.Option{
 			image, harness,
@@ -144,7 +144,7 @@ func details(path string) (desc, suffix, related string, flags []ck.Option) {
 			ck.Flag("prompt").Help("Additional agent instructions"),
 			ck.Flag("execution_mode").Enum("exec", "tmux", "session").Help(mode),
 			ck.Flag("session_policy").Enum("fresh", "persistent").Help("New context per run (default) or resume the previous session"),
-			ck.Flag("permission_mode").Help("Native session permission mode"),
+			ck.Flag("permission_mode").Help("Permission policy (new agents use auto-review or deny when supported, default uses native settings)"),
 			ck.Flag("interactive").NumericBool().Help(interactive),
 			ck.Flag("interval_seconds").Help("Delay between iterations in seconds"),
 			ck.Flag("timeout_seconds").Help("Iteration time limit in seconds"),

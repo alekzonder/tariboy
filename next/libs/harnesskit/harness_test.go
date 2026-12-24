@@ -2,6 +2,7 @@ package harnesskit
 
 import (
 	"context"
+	"errors"
 	"runtime"
 	"slices"
 	"testing"
@@ -98,7 +99,7 @@ func TestDiscover(t *testing.T) {
 		t.Fatal(caps, err)
 	}
 	c.PermissionMode = "invented"
-	if _, err = New(c); err != ErrUnsupported {
+	if _, err = New(c); !errors.Is(err, ErrUnsupported) {
 		t.Fatal(err)
 	}
 	c = fake(t, "claude")

@@ -65,10 +65,12 @@ A missing `session_policy` means fresh.
 
 Session uses Codex App Server, Claude Code stream-json or OpenCode
 ACP. Install the selected program and check `tariboy harness inspect NAME`.
-The runtime never switches transports automatically. Set `--permission-mode`
-to a native mode if needed. The shim denies pending approval requests and
-records the denial in the shim log. The [proxy](ai-proxy.mdx) requires a
-verified route for the selected harness.
+The runtime never switches transports automatically. A new agent uses
+`auto-review` when supported, then `deny`. When neither is available,
+choose a [permission mode](../binaries/operator-cli.mdx#session-permissions)
+explicitly. This applies to exec and tmux too. The autonomous session
+shim denies remaining approval requests and logs the denial. The
+[proxy](ai-proxy.mdx) requires a verified route for the selected harness.
 
 Claude sessions run `claude -p` directly. Install Claude Code 2.1.346 for
 verified resume, history, approvals, settings and proxy support. Claude
@@ -151,7 +153,7 @@ Cursor and stub reject an image with MCP before sending a prompt.
 Once connected, the harness handles tool errors and approvals.
 
 Codex 0.178.0 and 0.179.0 support persistent resume and steering. Use 0.178.0 for
-verified history, permission handling and the [proxy](ai-proxy.mdx).
+verified history, approval events and the [proxy](ai-proxy.mdx).
 
 ## Recovery and history
 

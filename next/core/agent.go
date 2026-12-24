@@ -45,15 +45,25 @@ func (s *Agents) Update(ctx context.Context, c AgentConfig) (Agent, error) {
 	return s.configure(ctx, c, false)
 }
 
-func validate(c AgentConfig) error {
+func agentPermission(c AgentConfig) (harnesskit.PermissionMode, error) {
+	caps, err := (harnesskit.Config{Harness: c.Harness, Mode: c.ExecutionMode, Iteration: true}).Catalog()
+	if err != nil {
+		return "", err
+	}
+	return harnesskit.ResolvePermission(harnesskit.Agent, c.PermissionMode, caps)
+}
+
+func validate(c *AgentConfig) error {
 	if !agent.Valid(c.Name) || c.Image == "" || c.Harness == "" {
 		return errors.New("invalid agent name, image or harness")
 	}
-	if _, err := harnesskit.Catalog(c.Harness, c.ExecutionMode); err != nil {
+	mode, err := agentPermission(*c)
+	if err != nil {
 		return err
 	}
+	c.PermissionMode = string(mode)
 	features := harnesskit.DescribeMode(c.ExecutionMode)
-	if !features.Session && (c.SessionPolicy != "fresh" || c.PermissionMode != "") {
+	if !features.Session && c.SessionPolicy != "fresh" {
 		return errors.New("session options require session mode")
 	}
 	if c.SessionPolicy != "fresh" && c.SessionPolicy != "persistent" {
@@ -87,7 +97,7 @@ func (s *Agents) configure(ctx context.Context, c AgentConfig, create bool) (Age
 		c.ExecutionMode = a.ExecutionMode
 	}
 	c.SetDefaults()
-	if err := validate(c); err != nil {
+	if err := validate(&c); err != nil {
 		return Agent{}, err
 	}
 	if !create && a.Image != c.Image {

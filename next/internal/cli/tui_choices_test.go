@@ -27,7 +27,7 @@ func TestTUIPermissionChoices(t *testing.T) {
 			m.form(cmd, map[string]string{"harness": "codex", "execution_mode": "session"})
 			selectSetting(t, m, "permission_mode")
 			p := m.top()
-			if !strings.Contains(m.View().Content, "yolo") {
+			if !strings.Contains(m.View().Content, "auto-review") {
 				t.Error("no inline suggestions")
 			}
 			m.key(tea.KeyPressMsg{Code: tea.KeyF7})
@@ -39,14 +39,14 @@ func TestTUIPermissionChoices(t *testing.T) {
 				t.Fatal("opening choices changed permissions")
 			}
 			m.key(tea.KeyPressMsg{Code: 'n', Mod: tea.ModCtrl})
-			if p.form.input.Value() != "yolo" {
+			if p.form.input.Value() != "default" {
 				t.Fatal("cannot cycle permission")
 			}
 			selectSetting(t, m, "harness")
 			p.form.input.SetValue("claude")
 			selectSetting(t, m, "permission_mode")
 			m.key(tea.KeyPressMsg{Code: 'n', Mod: tea.ModCtrl})
-			if p.form.input.Value() != "default" {
+			if p.form.input.Value() != "accept-edits" {
 				t.Fatal("stale harness choices")
 			}
 		})
@@ -57,14 +57,14 @@ func TestTUIAgentModeHints(t *testing.T) {
 	m := newWorkspace(t.Context(), options{}, config.Config{}, Builtins(nil))
 	m.form("agent create", map[string]string{"harness": "codex"})
 	selectSetting(t, m, "permission_mode")
-	if !strings.Contains(m.View().Content, "yolo") {
+	if !strings.Contains(m.View().Content, "auto-review") {
 		t.Fatal("missing default session permissions")
 	}
 	selectSetting(t, m, "execution_mode")
 	m.top().form.input.SetValue("exec")
 	selectSetting(t, m, "permission_mode")
-	if !strings.Contains(m.View().Content, "Select Session") {
-		t.Fatal("missing session prerequisite")
+	if !strings.Contains(m.View().Content, "auto-review") {
+		t.Fatal("missing exec permissions")
 	}
 	selectSetting(t, m, "execution_mode")
 	m.top().form.input.SetValue("")
@@ -72,7 +72,7 @@ func TestTUIAgentModeHints(t *testing.T) {
 	m.key(tea.KeyPressMsg{Code: tea.KeyF7})
 	m.key(tea.KeyPressMsg{Code: tea.KeyDown})
 	m.key(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if m.top().form.input.Value() != "yolo" {
+	if m.top().form.input.Value() != "read-only" {
 		t.Fatal("choice not inserted")
 	}
 	selectSetting(t, m, "effort")
@@ -110,14 +110,14 @@ func TestTUIInspectChoices(t *testing.T) {
 
 func TestTUICodexWarning(t *testing.T) {
 	m := newWorkspace(t.Context(), options{}, config.Config{}, Builtins(nil))
-	m.form("agent update", map[string]string{"harness": "codex", "execution_mode": "session", "permission_mode": "yolo"})
+	m.form("agent update", map[string]string{"harness": "codex", "execution_mode": "session", "permission_mode": "full-access"})
 	selectSetting(t, m, "permission_mode")
 	if !strings.Contains(m.View().Content, "Full access") {
 		t.Fatal("missing full access warning")
 	}
 	m.key(tea.KeyPressMsg{Code: tea.KeyF7})
 	m.key(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if m.top().form.input.Value() != "yolo" {
+	if m.top().form.input.Value() != "full-access" {
 		t.Fatal("picker did not start on the current mode")
 	}
 }
@@ -126,7 +126,7 @@ func TestTUIOpenCodeMode(t *testing.T) {
 	m := newWorkspace(t.Context(), options{}, config.Config{}, Builtins(nil))
 	m.form("thread create", map[string]string{"harness": "opencode"})
 	selectSetting(t, m, "permission_mode")
-	if !strings.Contains(m.View().Content, "ACP mode") || len(m.top().form.options.values) != 0 {
+	if strings.Join(m.top().form.options.values, ",") != "default" {
 		t.Fatal("guessed ACP permission IDs")
 	}
 }
@@ -362,8 +362,8 @@ func TestTUIPermissionDetails(t *testing.T) {
 
 func TestTUIAccessSummary(t *testing.T) {
 	m := navModel(t)
-	m.form("thread update", map[string]string{"id": "abc", "harness": "claude", "permission_mode": "acceptEdits"})
-	if view := m.View().Content; !strings.Contains(view, "Allow file edits") || strings.Contains(view, "acceptEdits") {
+	m.form("thread update", map[string]string{"id": "abc", "harness": "claude", "permission_mode": "accept-edits"})
+	if view := m.View().Content; !strings.Contains(view, "Allow edits") || strings.Contains(view, "accept-edits") {
 		t.Fatal(view)
 	}
 	m.form("agent create", map[string]string{"harness": "codex"})
@@ -371,7 +371,7 @@ func TestTUIAccessSummary(t *testing.T) {
 	pressKey(m, tea.KeyEnter)
 	pressKey(m, tea.KeyHome)
 	pressKey(m, tea.KeyEnter)
-	if view := m.View().Content; !strings.Contains(view, "Full access") {
+	if view := m.View().Content; !strings.Contains(view, "Automatic review") {
 		t.Fatal(view)
 	}
 }

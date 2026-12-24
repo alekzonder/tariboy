@@ -176,7 +176,7 @@ wire_api = "responses"
         for harness in ("codex", "opencode"):
             print(f"Testing {harness}", flush=True)
             plain, batch, session = (harness + suffix for suffix in ("-basic", "-exec", "-session"))
-            options = ("--harness", harness, "--cwd", work, "--timeout-seconds", "60")
+            options = ("--harness", harness, "--permission-mode", "default", "--cwd", work, "--timeout-seconds", "60")
             call("agent", "create", plain, "--image", "basic", *options)
             call("agent", "create", batch, "--image", "example-mcp", "--execution-mode", "exec", *options)
             row = call("agent", "create", session, "--image", "example-mcp",

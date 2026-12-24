@@ -3,7 +3,6 @@ package harnesskit
 import (
 	"context"
 	"encoding/json"
-	"slices"
 	"strings"
 )
 
@@ -101,20 +100,15 @@ func (s *Session) configureACP(ctx context.Context, c Config, r object) error {
 	if c.Harness == "opencode" && c.Proxy != nil {
 		model = "tariboy/" + model
 	}
-	modes := child(r, "modes")
+	// ACP agent modes (e.g. plan/build) are not permission policies.
+	s.caps.PermissionMode = "default"
 	for _, field := range []struct {
 		name, value string
 		actual      *string
 	}{
-		{"model", model, &s.caps.Model}, {"effort", c.Effort, &s.caps.Effort}, {"mode", c.PermissionMode, &s.caps.PermissionMode},
+		{"model", model, &s.caps.Model}, {"effort", c.Effort, &s.caps.Effort},
 	} {
 		o := option(r, field.name)
-		if o == nil && field.name == "mode" && modes != nil {
-			o = object{"currentValue": modes["currentModeId"]}
-			for _, m := range list(modes, "availableModes") {
-				o["options"] = appendOption(o["options"], str(m, "id"))
-			}
-		}
 		spec := Field{Support: support(o != nil), Type: "string", Default: str(o, "currentValue"), ModelDependent: field.name == "effort"}
 		for _, v := range list(o, "options") {
 			if val := str(v, "value"); val != "" {
@@ -124,39 +118,25 @@ func (s *Session) configureACP(ctx context.Context, c Config, r object) error {
 				spec.Values = append(spec.Values, str(item, "value"))
 			}
 		}
-		key := field.name
-		if key == "mode" {
-			key = "permission_mode"
-		}
-		s.caps.Fields[key] = spec
+		s.caps.Fields[field.name] = spec
 		*field.actual = spec.Default
 		if field.value == "" || field.value == spec.Default {
 			continue
 		}
-		if field.name == "mode" && !slices.Contains(spec.Values, field.value) || field.name != "mode" && str(o, "id") == "" {
+		if str(o, "id") == "" {
 			return ErrUnsupported
 		}
-		if str(o, "id") == "" {
-			if _, err := s.call(ctx, "session/set_mode", object{"sessionId": s.id, "modeId": field.value}); err != nil {
-				return err
-			}
-		} else {
-			updated, err := s.call(ctx, "session/set_config_option", object{"sessionId": s.id, "configId": o["id"], "value": field.value})
-			if err != nil {
-				return err
-			}
-			if str(option(updated, field.name), "currentValue") != field.value {
-				return ErrRejected
-			}
-			r = updated
+		updated, err := s.call(ctx, "session/set_config_option", object{"sessionId": s.id, "configId": o["id"], "value": field.value})
+		if err != nil {
+			return err
 		}
+		if str(option(updated, field.name), "currentValue") != field.value {
+			return ErrRejected
+		}
+		r = updated
 		*field.actual = field.value
 	}
 	return nil
-}
-func appendOption(a any, v string) []any {
-	items, _ := a.([]any)
-	return append(items, object{"value": v})
 }
 
 func (s *Session) acpDone(f frame) {

@@ -497,23 +497,11 @@ func (f *commandForm) allGrants(value string) bool {
 }
 
 func (f *commandForm) permissionPreview(value string) string {
-	if value == "" && f.mode() != "session" {
-		switch f.values["harness"] {
-		case "codex":
-			return "Full access, no approvals"
-		case "claude":
-			return "Bypass permissions"
-		case "cursor":
-			return "Force enabled"
-		}
+	if value == "" {
+		caps, _ := f.harnessCatalog(f.values["harness"], f.mode())
+		value = caps.Fields["permission_mode"].Default
 	}
-	if f.values["harness"] == "codex" || f.values["harness"] == "claude" {
-		if value == "yolo" {
-			return "Full access, no approvals"
-		}
-		return cmp.Or(permissions[value].label, value)
-	}
-	return cmp.Or(value, "Native default")
+	return cmp.Or(permissions[value].label, value, "Choose a permission mode")
 }
 
 func (f *commandForm) groupSummary(p *page, group string) string {
@@ -597,7 +585,7 @@ func (f *commandForm) fieldWarning(field ck.Field, value string) string {
 			return "Changing this requires a new thread"
 		}
 	case "permission_mode":
-		if value != "" && (f.values["harness"] == "codex" || f.values["harness"] == "claude") && permissions[value].detail != "" {
+		if permissions[value].detail != "" {
 			return permissions[value].detail
 		}
 	case "session_policy":

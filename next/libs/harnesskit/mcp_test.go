@@ -96,9 +96,9 @@ func TestMCPSession(t *testing.T) {
 	for _, method := range []string{"thread/start", "thread/resume", "session/new", "session/load", "session/resume"} {
 		t.Run(method, func(t *testing.T) {
 			acp := strings.HasPrefix(method, "session/")
-			name, permission := "codex", "approve-for-me"
+			name, permission := "codex", "auto-review"
 			if acp {
-				name, permission = "opencode", "plan"
+				name, permission = "opencode", "default"
 			}
 			c := fake(t, name)
 			c.MCP, c.Model, c.PermissionMode = imageMCP(), "test", permission
