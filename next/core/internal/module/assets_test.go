@@ -97,3 +97,26 @@ func TestAssetsWithPrograms(t *testing.T) {
 	check(t, h.Enable(ctx, m.Name))
 	check(t, h.CopyProgram(ctx, h.Ready(m.Name), 0, t.TempDir()))
 }
+
+func TestAssetsQueuedManifestChange(t *testing.T) {
+	h := newHost(t)
+	ctx := t.Context()
+	src := t.TempDir()
+	manifest := filepath.Join(src, "module.json")
+	check(t, os.MkdirAll(filepath.Join(src, "assets/ui"), 0700))
+	check(t, os.WriteFile(manifest, []byte(`{"name":"first","version":"1","protocol":1,"assets":{"ui":"assets/ui"}}`), 0600))
+	m, digest, err := h.PreviewDigest(ctx, src)
+	check(t, err)
+	install, err := h.PrepareInstall(ctx, src, m.Permissions, digest)
+	check(t, err)
+	kept := filepath.Join(h.root, "other", "package", "assets/ui", "kept")
+	check(t, os.MkdirAll(filepath.Dir(kept), 0700))
+	check(t, os.WriteFile(kept, []byte("original"), 0600))
+	check(t, os.WriteFile(manifest, []byte(`{"name":"other","version":"1","protocol":1,"assets":{"ui":"assets/ui"}}`), 0600))
+	if _, err := install(ctx); err == nil {
+		t.Fatal("installed a different module")
+	}
+	if got, err := os.ReadFile(kept); err != nil || string(got) != "original" {
+		t.Fatal("cleaned up another module", err)
+	}
+}

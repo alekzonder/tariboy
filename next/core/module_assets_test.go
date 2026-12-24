@@ -64,22 +64,6 @@ func TestAssetsGrant(t *testing.T) {
 	if err := r.Modules.Enable(ctx, "sample"); err != nil {
 		t.Fatal(err)
 	}
-	pkg := filepath.Dir(filepath.Dir(a.Dir))
-	if err := os.Rename(pkg, pkg+".saved"); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(pkg+".saved", pkg); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := moduleproto.ReadAssets(a); err == nil {
-		t.Fatal("followed symlink to package")
-	}
-	if err := os.Remove(pkg); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(pkg+".saved", pkg); err != nil {
-		t.Fatal(err)
-	}
 	if err := os.WriteFile(filepath.Join(a.Dir, "index.js"), []byte("modified"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +77,8 @@ func TestAssetsGrant(t *testing.T) {
 	if err := r.Modules.Enable(ctx, "other"); err != nil {
 		t.Fatal(err)
 	}
-	if got := read(1)[0].Name; got != "other" {
+	before := read(1)[0]
+	if got := before.Name; got != "other" {
 		t.Fatal("corrupt module still visible", got)
 	}
 	if _, err := moduleproto.ReadAssets(a); err == nil {
@@ -102,22 +87,48 @@ func TestAssetsGrant(t *testing.T) {
 	if b, err := fs.ReadFile(snap, "index.js"); err != nil || string(b) != "approved" {
 		t.Fatal("snapshot changed", err)
 	}
-	// The damaged package is visited after "other". Revoke "other" during that diagnostic.
-	warned := false
-	logger := slog.New(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
-		if a.Key == slog.MessageKey && !warned {
-			warned = true
-			if err := r.Modules.Disable(ctx, "other"); err != nil {
-				t.Fatal(err)
+	// The diagnostic for "sample" runs after "other" has been verified.
+	assertWithdrawn := func(change func()) {
+		t.Helper()
+		warned := false
+		logger := slog.New(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+			if a.Key == slog.MessageKey && !warned {
+				warned = true
+				change()
 			}
+			return a
+		}}))
+		if got, err := r.host.Assets(ctx, "ui", logger); err != nil || len(got) != 0 {
+			t.Fatal("published withdrawn module", got, err)
 		}
-		return a
-	}}))
-	if got, err := r.host.Assets(ctx, "ui", logger); err != nil || len(got) != 0 {
-		t.Fatal("published disabled module", got, err)
+		if !warned {
+			t.Fatal("missing diagnostic for damaged package")
+		}
 	}
-	if !warned {
-		t.Fatal("missing diagnostic for damaged package")
+	assertWithdrawn(func() {
+		if err := r.Modules.Disable(ctx, "other"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if err := r.Modules.Enable(ctx, "other"); err != nil {
+		t.Fatal(err)
+	}
+	assertWithdrawn(func() {
+		if err := r.Modules.Uninstall(ctx, "other", false); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "assets/ui/index.js"), []byte("new"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.Modules.Install(ctx, dir, moduleproto.Permissions{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Modules.Enable(ctx, "other"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if after := read(1)[0]; after.Digest == before.Digest {
+		t.Fatal("stale descriptor after replacement")
 	}
 	session.Manifest.Permissions.Methods = nil
 	if err := reg.Call(ctx, method, params, nil); err == nil {

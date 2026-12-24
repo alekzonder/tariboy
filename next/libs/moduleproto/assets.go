@@ -91,24 +91,23 @@ func assetRecords(src, dst *os.Root, kind string, snapshot fstest.MapFS) ([]byte
 		return nil, errors.New("invalid asset kind")
 	}
 	base := "assets/" + kind
-	for _, path := range []string{"assets", base} {
-		info, err := src.Lstat(path)
+	for _, name := range []string{"assets", kind} {
+		child, err := openDir(src, name)
 		if err != nil {
 			return nil, err
 		}
-		if !info.IsDir() {
-			return nil, fmt.Errorf("expected directory at %q", path)
-		}
+		defer child.Close()
+		src = child
 	}
 	var records []byte
-	err := fs.WalkDir(src.FS(), base, func(path string, d fs.DirEntry, err error) error {
+	err := fs.WalkDir(src.FS(), ".", func(key string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if !validAsset(path, d) {
-			return fmt.Errorf("invalid asset %q", path)
+		if !validAsset(key, d) {
+			return fmt.Errorf("invalid asset %q", key)
 		}
-		key := strings.TrimPrefix(path, base+"/")
+		path := filepath.Join(base, key)
 		if d.IsDir() {
 			if snapshot != nil && path != base {
 				snapshot[key] = &fstest.MapFile{Mode: fs.ModeDir | 0700}
@@ -136,7 +135,7 @@ func appendRecord(records []byte, path string, hash []byte) []byte {
 }
 
 func copyAsset(src, dst *os.Root, path, key string, snapshot fstest.MapFS) ([]byte, error) {
-	in, err := rootFile(src, path, false)
+	in, err := rootFile(src, key, false)
 	if err != nil {
 		return nil, err
 	}
@@ -166,17 +165,27 @@ func copyAsset(src, dst *os.Root, path, key string, snapshot fstest.MapFS) ([]by
 
 // ReadAssets returns only the bytes that matched the advertised digest.
 func ReadAssets(a Asset) (fs.FS, error) {
-	dir := filepath.Dir(a.Dir)
-	if !filepath.IsAbs(a.Dir) || filepath.Clean(a.Dir) != a.Dir || filepath.Base(dir) != "assets" {
+	kind := filepath.Base(a.Dir)
+	pkg := filepath.Dir(filepath.Dir(a.Dir))
+	modules := filepath.Dir(filepath.Dir(pkg))
+	if !ValidName(a.Name) || !filepath.IsAbs(a.Dir) || a.Dir != filepath.Join(modules, a.Name, "package", "assets", kind) {
 		return nil, errors.New("invalid asset directory")
 	}
-	root, err := OpenPackageRoot(filepath.Dir(dir))
+	root, err := OpenPackageRoot(modules)
 	if err != nil {
 		return nil, err
 	}
 	defer root.Close()
+	for _, name := range []string{a.Name, "package"} {
+		child, err := openDir(root, name)
+		if err != nil {
+			return nil, err
+		}
+		defer child.Close()
+		root = child
+	}
 	snapshot := fstest.MapFS{}
-	records, err := assetRecords(root, nil, filepath.Base(a.Dir), snapshot)
+	records, err := assetRecords(root, nil, kind, snapshot)
 	if err != nil {
 		return nil, err
 	}
