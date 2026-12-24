@@ -141,7 +141,7 @@ export function createConversation(
           const result = mergeHistory(
             history,
             events ?? [],
-            thread.run_id ?? "",
+            thread.run_id || cursor?.run_id || "",
             live,
             recovery,
             boundaries,

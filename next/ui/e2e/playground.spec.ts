@@ -311,3 +311,33 @@ test("incompatible B and absent module leave A available", async ({ page }) => {
   await canvas.getByRole("link", { name: /Studio A/ }).press("Enter");
   await expect(page.getByLabel("Message", { exact: true })).toBeVisible();
 });
+
+test("resume starts a new run and keeps the previous conversation", async ({
+  page,
+}) => {
+  await page.goto("/playground?scenario=multiple-servers");
+  const canvas = page.locator(".canvas");
+  const feed = canvas.getByRole("region", { name: "Conversation" });
+  const input = canvas.getByLabel("Message", { exact: true });
+  const warning = canvas.getByText(/Some live output may be missing/);
+  await canvas.getByRole("link", { name: /Studio B/ }).press("Enter");
+  async function send(text: string) {
+    await input.fill(text);
+    await expect(
+      canvas.getByRole("button", { name: "Send", exact: true }),
+    ).toBeEnabled();
+    await input.press("Enter");
+    await expect(feed.getByText(text, { exact: true })).toHaveCount(1);
+    await expect(canvas.locator(".activity")).toHaveText("ready");
+  }
+  await send("Before resume");
+  await expect(warning).toHaveCount(0);
+  await page.getByRole("link", { name: "Unload thread" }).press("Enter");
+  await canvas.getByRole("button", { name: "Unload thread" }).press("Enter");
+  await expect(canvas.locator(".activity")).toHaveText("unloaded");
+  await expect(warning).toHaveCount(0);
+  await send("After resume");
+  await expect(warning).toBeVisible();
+  await expect(feed.getByText("Before resume", { exact: true })).toHaveCount(1);
+  await expect(feed.locator("pre code")).toHaveCount(2);
+});

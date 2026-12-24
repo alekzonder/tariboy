@@ -55,6 +55,23 @@ for (const width of [320, 1366]) {
       let sendsB = 0,
         sendsC = 0;
       const prompt = "Review the new thread composer";
+      // Withhold B's stream before the write so a live user event cannot
+      // settle delivery. Disconnect after observing the lost HTTP receipt.
+      let interrupt = false;
+      let disconnect!: () => Promise<void>;
+      await page.routeWebSocket(
+        b.url.replace("http:", "ws:") + "/rpc",
+        (socket) => {
+          const upstream = socket.connectToServer();
+          upstream.onMessage((frame) => {
+            if (!interrupt) socket.send(frame);
+          });
+          disconnect = async () => {
+            await socket.close();
+            await upstream.close();
+          };
+        },
+      );
       await page.route("**/rpc", async (route) => {
         const request = route.request();
         if (
@@ -126,9 +143,18 @@ for (const width of [320, 1366]) {
           request.method() === "POST" &&
           request.postDataJSON().method === "core.thread.send",
       });
+      interrupt = true;
       await input.press("Enter");
       await dropped;
+      await expect(canvas.getByText(/Delivery status unknown/)).toBeVisible();
+      await expect(feed.getByText(prompt)).toHaveCount(0);
+      await capture("unknown");
       await input.fill("Draft for the composer");
+      await disconnect();
+      const offline = canvas.getByRole("heading", {
+        name: "Server unavailable",
+      });
+      await expect(offline).toBeVisible();
       await changeWorkspace("End");
       await openC.press("Enter");
       await expect(page).toHaveURL(
@@ -151,6 +177,23 @@ for (const width of [320, 1366]) {
       await expect(button("Attention center (0)")).toBeVisible();
       await capture("release");
       await changeWorkspace("Home");
+      await expect(offline).toBeVisible();
+      if (width === 320) await button("Toggle sidebar").press("Enter");
+      await button("Workspace settings").press("Enter");
+      const server = page.getByRole("region", {
+        name: "Studio " + b.url,
+        exact: true,
+      });
+      await expect(server.getByRole("status")).toHaveText("Offline");
+      interrupt = false;
+      await server
+        .getByRole("button", { name: "Reconnect Studio" })
+        .press("Enter");
+      await expect(server.getByRole("status")).toHaveText("Connected");
+      await button("Close").press("Enter");
+      await expect(button("Close")).toBeHidden();
+      if (width === 320) await page.keyboard.press("Escape");
+      await expect(canvas).toHaveJSProperty("inert", false);
       await expect(input).toHaveValue("Draft for the composer");
       await expect(deny).toHaveCount(1);
       await expect(button("Attention center (1)")).toBeVisible();
@@ -167,12 +210,9 @@ for (const width of [320, 1366]) {
       expect([sendsB, sendsC]).toEqual([1, 0]);
       expect((await c.thread.get({ id })).run_id).toBeFalsy();
 
-      // B is down. C must still deliver fresh results in the same workspace.
-      cleanup.splice(cleanup.indexOf(b), 1);
-      await b.stop();
-      await expect(
-        canvas.getByRole("heading", { name: "Server unavailable" }),
-      ).toBeVisible();
+      // Disconnect the replacement socket. C must still deliver fresh results.
+      await disconnect();
+      await expect(offline).toBeVisible();
       if (width === 320) await button("Toggle sidebar").press("Enter");
       await page
         .getByRole("link", { name: "Threads", exact: true })
@@ -191,7 +231,7 @@ for (const width of [320, 1366]) {
     } finally {
       const results = await Promise.allSettled(cleanup.map((d) => d.stop()));
       for (const result of results)
-        if (result.status === "rejected") throw result.reason;
+        expect.soft(result).toMatchObject({ status: "fulfilled" });
     }
   });
 }

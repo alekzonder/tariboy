@@ -16,7 +16,7 @@ const test = base.extend<{ servers: { a: Daemon; b: Daemon; origin: string } }>(
       try {
         const b = await daemon(origin);
         try {
-          await page.route(origin + "/ui/config", (route) =>
+          await page.context().route(origin + "/ui/config", (route) =>
             route.fulfill({
               json: {
                 default_server: { name: "Studio A", url: a.url, mode: "local" },
@@ -541,10 +541,27 @@ test("restores the reading position and reports a new run after leaving the thre
   expect(
     await feed.evaluate((el) => el.scrollHeight - el.clientHeight),
   ).toBeGreaterThan(100);
+  const prompt = feed.getByText("Review composer accessibility", {
+    exact: true,
+  });
+  const offset = () =>
+    prompt.evaluate(
+      (node) =>
+        node.getBoundingClientRect().top -
+        node.closest(".messages")!.getBoundingClientRect().top,
+    );
+  await expect(prompt).toBeInViewport();
+  const reading = await offset();
+  const url = page.url();
   await page.goBack();
   await open.press("Enter");
+  // Native history can insert a row above the previously visible prompt.
+  await expect(feed.getByText("history", { exact: true })).toBeVisible();
   await expect(step).toHaveJSProperty("open", true);
-  await expect.poll(() => feed.evaluate((el) => el.scrollTop)).toBe(0);
+  await expect(prompt).toBeInViewport();
+  await expect
+    .poll(async () => Math.abs((await offset()) - reading))
+    .toBeLessThanOrEqual(1);
   const old = await a.thread.get({ id });
   await page.goBack();
   await expect(open).toBeVisible();
@@ -552,6 +569,19 @@ test("restores the reading position and reports a new run after leaving the thre
   await expect
     .poll(async () => (await a.thread.get({ id })).status)
     .toBe("unloaded");
+  // A fresh tab has no conversation cache. Only ACP session/load emits this text.
+  const reader = await page.context().newPage();
+  try {
+    await reader.goto(url);
+    await expect(
+      reader
+        .getByRole("region", { name: "Conversation" })
+        .getByText("history", { exact: true }),
+    ).toBeVisible();
+    expect((await a.thread.get({ id })).status).toBe("unloaded");
+  } finally {
+    await reader.close();
+  }
   await a.thread.send({
     id,
     text: "Resume the release review",

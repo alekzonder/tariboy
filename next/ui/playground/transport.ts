@@ -140,7 +140,7 @@ export function createTransport(
       log = events.get(id)!;
     const request_id = "turn-" + ++turn,
       session_id = "session-" + id,
-      run_id = "run-" + id;
+      run_id = row.run_id ?? "run-" + request_id;
     const active = {
       ...row,
       session_id,
@@ -148,6 +148,7 @@ export function createTransport(
       request_id,
       status: "running",
     };
+    let seq = row.run_id ? (log.at(-1)?.Seq ?? BigInt(0)) : BigInt(0);
     let gap = false;
     const lost = scenario === "lost-reply";
     function emit(
@@ -156,7 +157,7 @@ export function createTransport(
       ItemID: string,
       extra?: Partial<Event>,
     ) {
-      const Seq = BigInt(log.length + 1);
+      const Seq = ++seq;
       const event = {
         Kind,
         Text,
@@ -393,21 +394,27 @@ export function createTransport(
         end({ reason: "unsubscribe" });
       };
     },
-    async watchThread({ id, after }, next, _fail, _version, decode) {
+    async watchThread({ id, run_id, after }, next, _fail, _version, decode) {
       check();
       const receive = (batch: CoreThreadEventsParams) => {
         if (batch.id === id) next(reply(batch, decode));
       };
       streams.add(receive);
       const log = events.get(id);
-      if (scenario === "lost-reply" && log?.length)
+      const generation = rows.get(id)?.run_id;
+      if (scenario === "lost-reply" && generation && log?.length) {
+        const changed = !!run_id && run_id !== generation;
+        const start = log.findLastIndex((e) => e.Seq === BigInt(1));
         receive({
           id,
-          run_id: "run-" + id,
+          run_id: generation,
           seq: log.at(-1)!.Seq,
-          gap: false,
-          events: log.filter((e) => e.Seq > (after ?? BigInt(0))),
+          gap: changed,
+          events: log
+            .slice(start)
+            .filter((e) => changed || e.Seq > (after ?? BigInt(0))),
         });
+      }
       return async () => {
         streams.delete(receive);
       };
