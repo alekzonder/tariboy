@@ -1,0 +1,197 @@
+import { resolve } from "node:path";
+import { expect, test } from "@playwright/test";
+import { daemon, freeAddress } from "./daemons";
+
+for (const width of [320, 1366]) {
+  test("isolatesHostsAndRecovers at " + width + "px", async ({ page }) => {
+    test.setTimeout(90_000);
+    const host = new URL("http://" + (await freeAddress()));
+    const bin = process.env.TARIBOY_BROWSER_BIN ?? resolve("bin");
+    const a = await daemon(host.origin);
+    const cleanup = [a];
+    try {
+      a.module(
+        "install",
+        resolve(bin, "modules/ui"),
+        "--approved",
+        '{"methods":["core.module.assets"]}',
+      );
+      a.module("config", "set", "ui", "listen", host.host);
+      a.module("enable", "ui");
+
+      const b = await daemon(host.origin);
+      cleanup.push(b);
+      const { id } = await b.thread.create({
+        title: "Composer review",
+        cwd: b.cwd,
+        harness: "opencode",
+        permission_mode: "default",
+      });
+      const c = await daemon(host.origin, b.base);
+      cleanup.push(c);
+      expect((await c.identity({})).installation_id).not.toBe(
+        (await b.identity({})).installation_id,
+      );
+      await c.thread.update({ id, cwd: c.cwd, title: "Release checklist" });
+      await page.setViewportSize({ width, height: 800 });
+      await page.addInitScript(
+        ([b, c]) => {
+          localStorage.setItem(
+            "tariboy.workspaces",
+            JSON.stringify({
+              servers: [
+                { id: "b", name: "Studio", mode: "local", url: b },
+                { id: "c", name: "Studio", mode: "local", url: c },
+              ],
+              groups: [
+                { id: "default", name: "Default", serverIds: ["b", "c"] },
+                { id: "release", name: "Release", serverIds: ["c"] },
+              ],
+            }),
+          );
+        },
+        [b.url, c.url],
+      );
+      let sendsB = 0,
+        sendsC = 0;
+      const prompt = "Review the new thread composer";
+      await page.route("**/rpc", async (route) => {
+        const request = route.request();
+        if (
+          request.method() !== "POST" ||
+          request.postDataJSON().method !== "core.thread.send"
+        )
+          return route.continue();
+        if (request.url() === c.url + "/rpc") sendsC++;
+        if (request.url() !== b.url + "/rpc" || ++sendsB !== 1)
+          return route.abort();
+        const response = await route.fetch({ maxRetries: 0, maxRedirects: 0 });
+        const { client_request_id } = request.postDataJSON().params;
+        expect(client_request_id).toBeTruthy();
+        expect((await response.json()).result).toEqual({ client_request_id });
+        await route.abort("failed");
+      });
+      const canvas = page.locator(".canvas");
+      const feed = canvas.getByRole("region", { name: "Conversation" });
+      const input = canvas.getByRole("textbox", { name: "Message" });
+      const button = (name: string) =>
+        page.getByRole("button", { name, exact: true });
+      const deny = button("Deny once");
+      async function changeWorkspace(key: "Home" | "End") {
+        if (width === 320) await button("Toggle sidebar").press("Enter");
+        const select = page.getByRole("combobox", {
+          name: "Workspace",
+          exact: true,
+        });
+        await select.press(key);
+        await expect(page).toHaveURL(
+          key === "Home"
+            ? host.origin + "/w/default/s/b/threads/" + id
+            : host.origin + "/w/release/threads",
+        );
+        await expect(canvas).toHaveJSProperty("inert", false);
+      }
+      async function capture(stage: string) {
+        await page.evaluate(() => document.fonts.ready);
+        expect(
+          await page
+            .locator("html,.canvas,.messages")
+            .evaluateAll((nodes) =>
+              nodes.every((node) => node.scrollWidth <= node.clientWidth),
+            ),
+        ).toBe(true);
+        await page.screenshot({
+          path:
+            "ui/thread-screenshots/workspace-" + stage + "-" + width + ".png",
+          animations: "disabled",
+        });
+      }
+      await page.goto(host.origin + "/w/default/threads");
+      const openC = canvas.getByRole("link", { name: /Release checklist/ });
+      await expect(openC).toHaveAttribute(
+        "href",
+        "/w/default/s/c/threads/" + id,
+      );
+      await canvas
+        .getByRole("link", { name: /Composer review/ })
+        .press("Enter");
+      await expect(page).toHaveURL(
+        host.origin + "/w/default/s/b/threads/" + id,
+      );
+      await input.fill(prompt);
+      await expect(button("Send")).toBeEnabled();
+      const dropped = page.waitForEvent("requestfailed", {
+        predicate: (request) =>
+          request.url() === b.url + "/rpc" &&
+          request.method() === "POST" &&
+          request.postDataJSON().method === "core.thread.send",
+      });
+      await input.press("Enter");
+      await dropped;
+      await input.fill("Draft for the composer");
+      await changeWorkspace("End");
+      await openC.press("Enter");
+      await expect(page).toHaveURL(
+        host.origin + "/w/release/s/c/threads/" + id,
+      );
+      await expect(feed.getByRole("heading")).toHaveText("Release checklist");
+      await expect(input).toHaveValue("");
+      await input.fill("Draft for the release");
+      await expect
+        .poll(async () => (await b.thread.get({ id })).permissions?.length)
+        .toBe(2);
+      const [first, second] = (await b.thread.get({ id })).permissions!;
+      await b.thread.respond({
+        id,
+        permission: first.PermissionID,
+        choice: first.Options![0].id,
+      });
+      await expect(feed.getByText(prompt)).toHaveCount(0);
+      await expect(deny).toHaveCount(0);
+      await expect(button("Attention center (0)")).toBeVisible();
+      await capture("release");
+      await changeWorkspace("Home");
+      await expect(input).toHaveValue("Draft for the composer");
+      await expect(deny).toHaveCount(1);
+      await expect(button("Attention center (1)")).toBeVisible();
+      await expect(feed.getByText("begin", { exact: true })).toBeVisible();
+      await expect(feed.getByText(prompt)).toHaveCount(1);
+      await expect(canvas.getByText(/Delivery status unknown/)).toHaveCount(0);
+      expect((await b.thread.get({ id })).permissions).toEqual([second]);
+      await deny.press("Enter");
+      await expect(input).toBeFocused();
+      await expect(canvas.locator(".activity")).toHaveText("ready");
+      await expect(feed.locator("pre code")).toHaveText(/const ready = true;/);
+      await expect(feed.getByText(prompt)).toHaveCount(1);
+      await capture("recovered");
+      expect([sendsB, sendsC]).toEqual([1, 0]);
+      expect((await c.thread.get({ id })).run_id).toBeFalsy();
+
+      // B is down. C must still deliver fresh results in the same workspace.
+      cleanup.splice(cleanup.indexOf(b), 1);
+      await b.stop();
+      await expect(
+        canvas.getByRole("heading", { name: "Server unavailable" }),
+      ).toBeVisible();
+      if (width === 320) await button("Toggle sidebar").press("Enter");
+      await page
+        .getByRole("link", { name: "Threads", exact: true })
+        .press("Enter");
+      await expect(canvas).toHaveJSProperty("inert", false);
+      await expect(openC).toBeVisible();
+      await capture("partial");
+      await openC.press("Enter");
+      await expect(input).toHaveValue("Draft for the release");
+      await c.thread.update({ id, title: "Release checklist complete" });
+      await expect(feed.getByRole("heading")).toHaveText(
+        "Release checklist complete",
+      );
+      await expect(feed.getByText(prompt)).toHaveCount(0);
+      expect([sendsB, sendsC]).toEqual([1, 0]);
+    } finally {
+      const results = await Promise.allSettled(cleanup.map((d) => d.stop()));
+      for (const result of results)
+        if (result.status === "rejected") throw result.reason;
+    }
+  });
+}

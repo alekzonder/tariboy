@@ -86,6 +86,11 @@ test("one UI Host supplies independent modules across workspaces", async ({
       await expect(page.getByText(name + " replied pong")).toBeVisible();
     }
     expect(pings).toEqual([b.url, c.url]);
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({
+      path: "ui/thread-screenshots/echo-1280.png",
+      animations: "disabled",
+    });
     await page.setViewportSize({ width: 320, height: 800 });
     await expect(ping("B")).toBeVisible();
     expect(
@@ -93,6 +98,10 @@ test("one UI Host supplies independent modules across workspaces", async ({
         .locator(".canvas")
         .evaluate((node) => node.scrollWidth <= node.clientWidth),
     ).toBe(true);
+    await page.screenshot({
+      path: "ui/thread-screenshots/echo-320.png",
+      animations: "disabled",
+    });
     await page.setViewportSize({ width: 1366, height: 800 });
     c.module("disable", "echo");
     await expect(page.getByText("Echo unavailable on C")).toBeVisible();
@@ -150,6 +159,10 @@ test("one UI Host supplies independent modules across workspaces", async ({
         json: [
           ...entries,
           broken,
+          {
+            ...fixture("newer"),
+            apis: { required: { core: "99.0.0" }, optional: {} },
+          },
           { ...fixture("foreign"), entry: b.url + slow.entry },
           { ...fixture("outside"), styles: [c.url + "/theme.css"] },
           include ? slow : { ...fixture("future"), sdk: "9.0.0" },
@@ -179,6 +192,9 @@ test("one UI Host supplies independent modules across workspaces", async ({
     await expect(
       page.getByText("This component is unavailable."),
     ).toBeVisible();
+    await expect(
+      page.getByText("newer requires compatible APIs on C."),
+    ).toBeVisible();
     await workspace.selectOption("default");
     await page.getByRole("link", { name: "Threads", exact: true }).click();
     await expect(
@@ -196,7 +212,7 @@ test("one UI Host supplies independent modules across workspaces", async ({
     );
     expect(await page.locator("body").getAttribute("data-stale")).toBeNull();
     expect(
-      scripts.filter((url) => /\/(future|outside|foreign)\//.test(url)),
+      scripts.filter((url) => /\/(future|outside|foreign|newer)\//.test(url)),
     ).toEqual([]);
     const scriptOrigins = [
       ...new Set(scripts.map((url) => new URL(url).origin)),

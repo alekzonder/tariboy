@@ -7,7 +7,7 @@ PAYLOADDIR := $(if $(filter /%,$(firstword $(PREFIX))),,$(CURDIR)/)$(PREFIX)/lib
 override PROVIDERS = $(shell python3 scripts/build-module.py)
 GO_SOURCES = find . -name node_modules -prune -o -type f -name '*.go'
 MODULES = . core $(dir $(wildcard libs/*/go.mod)) $(foreach name,$(PROVIDERS),$(if $(wildcard modules/$(name)/go.mod),modules/$(name))) tbox
-override NORMAL_GOALS := build build-core build-tbox install uninstall check autonomous-check full-check smoke test generate-clients npm-deps clients-check ui-check ui-mockup ui-storybook ui-test ui-visual-check ui-build ui-dev ui-playground ui-e2e
+override NORMAL_GOALS := build build-core build-tbox install uninstall check autonomous-check backend-tests backend-check sdk-check frontend-check visual-check chromium full-check smoke test generate-clients npm-deps clients-check ui-check ui-mockup ui-storybook ui-test ui-visual-check ui-build ui-dev ui-playground ui-e2e
 .PHONY: $(NORMAL_GOALS)
 # Only turn a discovered, validated name into a target. Never evaluate raw goals.
 ifneq ($(filter build-module,$(MAKECMDGOALS)),)
@@ -102,16 +102,13 @@ ui-check: ui-test
 	npm run format:check
 	npm run lint
 
-define UI_E2E
-npx --no-install playwright test -c ui/playground/playwright.config.ts
-TARIBOY_BROWSER_BIN="$(abspath $(BINDIR))" npx --no-install playwright test -c ui/playwright.config.ts
-$(MAKE) build-module echo
-diff -r ui/out "$(abspath $(BINDIR))/modules/ui/assets/web"
-TARIBOY_BROWSER_BIN="$(abspath $(BINDIR))" npx --no-install playwright test -c ui/host.playwright.config.ts
-endef
 ui-e2e: build-core
-	$(MAKE) build-module ui
-	$(UI_E2E)
+	bash scripts/ui-host-test.sh "$(abspath $(BINDIR))"
+	npx --no-install playwright test -c ui/playground/playwright.config.ts
+	TARIBOY_BROWSER_BIN="$(abspath $(BINDIR))" npx --no-install playwright test -c ui/playwright.config.ts
+	$(MAKE) build-module echo
+	diff -r ui/out "$(abspath $(BINDIR))/modules/ui/assets/web"
+	TARIBOY_BROWSER_BIN="$(abspath $(BINDIR))" npx --no-install playwright test -c ui/host.playwright.config.ts
 
 ui-build: npm-deps
 	npm run build -w ./ui
@@ -135,16 +132,26 @@ ui-visual-check: npm-deps
 	npm run build:storybook -w ./ui
 	node ui/.storybook/static-check.mjs
 
-full-check: check smoke
+chromium: npm-deps
 	node_modules/.bin/playwright install chromium --only-shell
-	$(MAKE) ui-visual-check
-	bash scripts/ui-host-test.sh "$(abspath $(BINDIR))"
-	$(UI_E2E)
+
+sdk-check: clients-check chromium build-core
 	bash scripts/browser-client-test.sh "$(abspath $(BINDIR))"
+
+frontend-check: ui-check ui-build
+
+visual-check: chromium ui-visual-check ui-e2e
+
+backend-check: backend-tests smoke
 	bash scripts/release-test.sh "$(abspath $(BINDIR))"
 	python3 scripts/update-test.py
+
+# ui-e2e packages the production export, including the ui-build checks.
+full-check: backend-check sdk-check ui-check visual-check
+
 check: autonomous-check ui-check
-autonomous-check: clients-check
+autonomous-check: clients-check backend-tests
+backend-tests: npm-deps
 	python3 scripts/test-core-boundaries.py
 	python3 scripts/test-build-module.py
 	python3 scripts/core-boundaries.py

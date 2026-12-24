@@ -17,7 +17,8 @@ inside this tree or use external libraries. Keep helpers beside the daemon.
 | make clients-check | Compare snapshots, install locked npm tools, typecheck and run transport tests |
 | make test | Go tests in every workspace module |
 | make check | Boundaries, formatting, complexity, vet, staticcheck, unit and integration tests |
-| make ui-e2e | Build Core and the UI, then check Playground, Threads on two isolated daemons and an independent UI module in Chromium |
+| make ui-e2e | Build Core, UI Host and Echo and run the isolated Chromium suites |
+| make ui-visual-check | Build Storybook and check layout, keyboard access and axe rules |
 | make full-check | Checks plus isolated distribution, installer, live upgrade and rollback tests |
 
 Tests need a fresh HOME, TARIBOY_BASE_DIR and TARIBOY_RUNTIME_DIR and private
@@ -48,6 +49,37 @@ the binary, Go module and backend declarations. Prebuilt files including
 Use go generate ./internal/cli/remote after changing RPC metadata.
 See [architecture](architecture/index.mdx), [state](architecture/state-model.mdx)
 and [operator commands](reference/commands.md).
+
+## Next runtime checks
+
+GitHub Actions runs four jobs in parallel and requires all four to pass for
+`next-check`. Run the matching target from this workspace to reproduce a job.
+Each job uses Node.js 24 and the shared `package-lock.json`. Make reuses the
+locked install across nested builds. Backend also builds the Echo UI.
+
+| Job | Target | Coverage |
+| --- | --- | --- |
+| Backend | make backend-check | Go boundaries, static checks, tests, isolated integration and smoke tests, installation, upgrade and rollback |
+| SDK | make sdk-check | Generated files, TypeScript clients, transport tests and Chromium with private local, token and mTLS listeners |
+| Frontend | make frontend-check | Imports, unit and component tests, types, format, lint and production export |
+| Visual | make visual-check | Storybook, axe, Playground, Threads, UI Host and independent UI packages in Chromium |
+
+Backend also runs Go race checks on RPC, transport, harnesses and session
+flows in Actions. The SDK browser check exercises 16 watches, 32 simultaneous
+RPC calls and a 1 MiB frame limit. It verifies that every watch still updates
+after refusal, that a different Origin port fails preflight and that a revoked
+session loses access without interrupting an independent connection.
+
+`make full-check` runs the four targets' standard checks locally, sharing the
+production export with the packaged UI Host and installing Chromium once.
+For `make ui-e2e` or `make ui-visual-check` alone, first run `make chromium`.
+Stop the Playground preview on port 32781 before running browser tests.
+The host suite uses a snapshot of a fresh registration to exercise identical
+thread IDs with different installation identities. A controlled OpenCode
+fixture runs only with private paths. Review the synthetic PNGs from
+`ui/thread-screenshots/` in the Visual job's `thread-screenshots` artifact
+at narrow and desktop widths. Keep traces, credentials, application state
+and logs out of the artifact.
 
 ## Generating API clients
 

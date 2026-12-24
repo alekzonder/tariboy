@@ -273,3 +273,41 @@ for (const width of [320, 1366]) {
     },
   );
 }
+
+test("lost reply reconciles after reconnect without losing the next draft", async ({
+  page,
+}) => {
+  await page.goto("/playground?scenario=lost-reply");
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const canvas = page.locator(".canvas");
+  await canvas.getByRole("link", { name: /Studio B/ }).press("Enter");
+  const input = page.getByLabel("Message", { exact: true });
+  await input.fill("Accepted on B");
+  await expect(button("Send")).toBeEnabled();
+  await input.press("Enter");
+  await expect(canvas.getByText(/Delivery status unknown/)).toBeVisible();
+  await input.fill("Next draft");
+  await button("Disconnect B").press("Enter");
+  await expect(
+    canvas.getByRole("heading", { name: "Server unavailable" }),
+  ).toBeVisible();
+  await button("Reconnect B").press("Enter");
+  await expect(input).toHaveValue("Next draft");
+  await expect(canvas.getByText(/Delivery status unknown/)).toHaveCount(0);
+  await expect(canvas.getByText("Accepted on B")).toHaveCount(1);
+});
+
+test("incompatible B and absent module leave A available", async ({ page }) => {
+  await page.goto("/w/default/m/absent/list?scenario=incompatible-api");
+  const canvas = page.locator(".canvas");
+  await expect(
+    canvas.getByRole("heading", { name: "Module unavailable" }),
+  ).toBeVisible();
+  await canvas.getByRole("link", { name: "Return to Threads" }).press("Enter");
+  await expect(canvas.getByRole("alert")).toContainText(
+    /Studio B.*incompatible/i,
+  );
+  await canvas.getByRole("link", { name: /Studio A/ }).press("Enter");
+  await expect(page.getByLabel("Message", { exact: true })).toBeVisible();
+});

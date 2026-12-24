@@ -504,3 +504,72 @@ test.afterEach(async ({ page, servers }, info) => {
     });
   }
 });
+
+test("restores the reading position and reports a new run after leaving the thread", async ({
+  page,
+  servers,
+}) => {
+  const { a, origin } = servers;
+  const { id } = await a.thread.create({
+    title: "Test session recovery",
+    cwd: a.cwd,
+    harness: "opencode",
+    permission_mode: "default",
+  });
+  const canvas = page.locator(".canvas");
+  const open = canvas.getByRole("link", { name: /Test session recovery/ });
+  const feed = canvas.getByRole("region", { name: "Conversation" });
+  await page.goto(origin + "/w/default/threads");
+  await open.press("Enter");
+  const input = canvas.getByRole("textbox", { name: "Message" });
+  await input.fill("Review composer accessibility");
+  await expect(
+    canvas.getByRole("button", { name: "Send", exact: true }),
+  ).toBeEnabled();
+  await input.press("Enter");
+  await canvas
+    .getByRole("button", { name: "Deny once", exact: true })
+    .press("Enter");
+  await expect(canvas.locator(".activity")).toHaveText("ready");
+  await expect(feed.locator("pre code")).toContainText("const ready = true;");
+  const step = feed.locator("details").filter({ hasText: /git status/ });
+  await step.locator("summary").press("Enter");
+  await expect(step).toHaveJSProperty("open", true);
+  await page.evaluate(() => document.fonts.ready);
+  await feed.press("Home");
+  await expect.poll(() => feed.evaluate((el) => el.scrollTop)).toBe(0);
+  expect(
+    await feed.evaluate((el) => el.scrollHeight - el.clientHeight),
+  ).toBeGreaterThan(100);
+  await page.goBack();
+  await open.press("Enter");
+  await expect(step).toHaveJSProperty("open", true);
+  await expect.poll(() => feed.evaluate((el) => el.scrollTop)).toBe(0);
+  const old = await a.thread.get({ id });
+  await page.goBack();
+  await expect(open).toBeVisible();
+  await a.thread.unload({ id });
+  await expect
+    .poll(async () => (await a.thread.get({ id })).status)
+    .toBe("unloaded");
+  await a.thread.send({
+    id,
+    text: "Resume the release review",
+    client_request_id: "external",
+  });
+  await expect
+    .poll(async () => (await a.thread.get({ id })).status)
+    .toBe("permission");
+  const next = await a.thread.get({ id });
+  expect(next.run_id).toBeTruthy();
+  expect(next.run_id).not.toBe(old.run_id);
+  await open.press("Enter");
+  await expect(
+    canvas.getByText(/Some live output may be missing/),
+  ).toBeVisible();
+  await expect(feed.getByText("Resume the release review")).toHaveCount(1);
+  await expect(feed.getByText("Review composer accessibility")).toHaveCount(1);
+  await capture(page, "new-run");
+  await canvas.getByRole("button", { name: "Cancel turn" }).press("Enter");
+  await expect(canvas.locator(".activity")).toHaveText("ready");
+});

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import {
+  copyFileSync,
   globSync,
   mkdirSync,
   mkdtempSync,
@@ -11,6 +12,7 @@ import {
 } from "node:fs";
 import { createServer } from "node:net";
 import { resolve } from "node:path";
+import { backup, DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import { anonymous, createConnection, RpcError } from "@tariboy/client";
 import { createCoreClient } from "@tariboy/core-client";
@@ -24,12 +26,13 @@ export async function freeAddress() {
   return "127.0.0.1:" + address.port;
 }
 
-export async function daemon(origin: string) {
+export async function daemon(origin: string, seed?: string) {
   const address = await freeAddress();
   const url = "http://" + address;
   const connection = createConnection({ baseUrl: url, auth: anonymous() });
   const { core, daemon } = createCoreClient(connection);
   const home = mkdtempSync("/tmp/tb-web-");
+  const base = home + "/data";
   const cwd = home + "/studio";
   const runtime = home + "/run";
   let child: ReturnType<typeof spawn> | undefined;
@@ -45,6 +48,17 @@ export async function daemon(origin: string) {
     rmSync(home, { recursive: true });
   }
   try {
+    if (seed) {
+      // Snapshot only the fresh registration. Never clone the installation identity or a live run.
+      mkdirSync(base, { mode: 0o700 });
+      const db = new DatabaseSync(seed + "/core.db", { readOnly: true });
+      try {
+        await backup(db, base + "/core.db");
+        copyFileSync(seed + "/VERSION", base + "/VERSION");
+      } finally {
+        db.close();
+      }
+    }
     mkdirSync(cwd);
     symlinkSync(resolve("core/internal/testdata/opencode"), home + "/opencode");
     const bin = process.env.TARIBOY_BROWSER_BIN ?? resolve("bin");
@@ -52,7 +66,7 @@ export async function daemon(origin: string) {
       NODE_ENV: "test",
       HOME: home,
       PATH: home + ":/usr/bin:/bin",
-      TARIBOY_BASE_DIR: home + "/data",
+      TARIBOY_BASE_DIR: base,
       TARIBOY_RUNTIME_DIR: runtime,
       TARIBOY_SHELL_ENV: "1",
     };
@@ -82,6 +96,8 @@ export async function daemon(origin: string) {
         return {
           url,
           cwd,
+          base,
+          identity: daemon.identity,
           thread: core.thread,
           module(...args: string[]) {
             execFileSync(bin + "/tariboy", ["--json", "module", ...args], {

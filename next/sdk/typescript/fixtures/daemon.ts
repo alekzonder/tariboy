@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { globSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { resolve } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import type { TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -58,6 +59,8 @@ async function start(t: Cleanup, options: { secure: true, origin?: string } | { 
       writeFileSync(env.TARIBOY_TOKEN_FILE, options.token, { mode: 0o600 })
     } else {
       env.TARIBOY_ACCESS_MODE = 'local'
+      env.PATH = home + ':/usr/bin:/bin'
+      symlinkSync(resolve('core/internal/testdata/opencode'), home + '/opencode')
     }
   }
   await new Promise<void>(resolve => reservation.close(() => resolve()))
