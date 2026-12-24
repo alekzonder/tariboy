@@ -85,7 +85,7 @@ for (const width of [1366, 320]) {
     const directory = page.getByLabel("Directory");
     await expect(directory).toBeFocused();
     await directory.fill("relative");
-    await expect(page.getByRole("alert")).toContainText("absolute");
+    await expect(page.locator("#directory-error")).toContainText("absolute");
     await expect(button("Create thread")).toBeDisabled();
     await directory.fill(b.cwd);
     const title = "Review release notes";
