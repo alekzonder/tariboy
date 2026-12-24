@@ -124,3 +124,24 @@ func TestRootSymlink(t *testing.T) {
 		t.Fatal("accepted symlink")
 	}
 }
+
+func TestOrigins(t *testing.T) {
+	isolated(t)
+	for _, tc := range []struct {
+		mode, allowed string
+	}{
+		{"--access-mode local --listen 127.0.0.1:8000", "http://localhost:3000,https://[::1]:4000"},
+		{"--listen 127.0.0.1:8000 --token-file private", "http://127.0.0.1:8080"},
+		{"--access-mode secure --listen 0.0.0.0:8000 --admin-listen 127.0.0.1:8001", "https://ui.example.org"},
+	} {
+		args := strings.Fields(tc.mode + " --allowed-origins")
+		if _, err := Load(append(args, tc.allowed)); err != nil {
+			t.Error(err)
+		}
+		for _, bad := range []string{"null", "*", "https://*.localhost", "https://user@localhost", "https://localhost/", "https://[localhost]", "https://localhost:1:2", "https://localhost:65536", "https://localhost?", "https://localhost#", "https://localhost,", "http://example.org"} {
+			if _, err := Load(append(args, bad)); err == nil {
+				t.Errorf("accepted origin %q in %s", bad, tc.mode)
+			}
+		}
+	}
+}

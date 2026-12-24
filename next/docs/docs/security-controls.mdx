@@ -40,7 +40,7 @@ The default endpoint is a private Unix socket. It rejects browser Origin
 headers. To add TCP, configure `listen` on loopback and `token_file` with
 a private regular file (0600). Use printable ASCII without spaces in the
 token. The server requires loopback client and Host, a matching HTTP
-Origin if present and bearer authentication. Replacing the token revokes
+Origin by default and bearer authentication. Replacing the token revokes
 old access on subsequent calls or deliveries. Do not expose the listener
 publicly. Terminal access has the same checks as operator RPC.
 
@@ -63,6 +63,36 @@ Explicit `mode: local` adds anonymous HTTP and WebSocket on an explicit
 process and any tunnel to that port can control agents. Never forward it
 to untrusted clients. With no mode configured the original Unix and
 optional loopback token settings above still apply.
+
+## Browser access
+
+By default, the TCP listener accepts a browser Origin only at the same
+scheme, host and port. Unix and admin reject browser origins. To allow
+another trusted application, set `allowed_origins` in YAML, pass
+`--allowed-origins` or set `TARIBOY_ALLOWED_ORIGINS`. Use exact origins
+separated by commas, without paths, trailing slashes or spaces. For example,
+a local development server might use `allowed_origins: "http://localhost:5173"`.
+Only loopback origins are allowed for local or legacy connections.
+Secure mode requires HTTPS origins such as `https://ui.example.org`.
+Wildcards, multiple Origin headers and `null` are rejected.
+
+Only grant access to applications you trust to control this daemon.
+An allowed local application can act without a token. Legacy still needs
+the private token and secure mode still requires a client certificate and
+an owner-matched credential. For cross-origin HTTPS use
+`credentials: "include"`. The TLS client certificate is required even on
+OPTIONS preflights. Some browsers omit it during preflight. If that
+prevents a connection, use a trusted same-origin proxy that validates
+Origin and preserves the operator's identity and certificate. Keep the
+admin port private.
+
+For browser WebSocket connections in legacy or secure mode the SDK
+exchanges the original bearer for a single-use ticket via POST `/ws-ticket`.
+The ticket expires after 30 seconds and is bound to the listener, Host,
+Origin, target, terminal iteration ID and, in secure mode, client
+certificate. Revoking the original credential also closes the connection.
+Never log Authorization, Sec-WebSocket-Protocol, or the ticket response.
+Keep tokens and tickets out of URLs. Obtain a fresh ticket after a disconnect.
 
 ## Secure setup
 

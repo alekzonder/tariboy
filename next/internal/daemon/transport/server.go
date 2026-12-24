@@ -17,7 +17,9 @@ import (
 )
 
 type Server struct {
-	threads interface {
+	services *core.Services
+	commands []api.OperatorCommand
+	threads  interface {
 		Watch(context.Context, string, string, uint64) (core.ThreadBatch, error)
 	}
 	reg        *rpckit.Registry
@@ -27,12 +29,13 @@ type Server struct {
 	watches    map[string][]string
 	access     Access
 	attempts   attempts
+	tickets    tickets
 	ctx        context.Context
 	cancel     context.CancelFunc
 	slots      chan struct{}
 }
 
-func New(r *core.Runtime, reg *rpckit.Registry, watches map[string][]string, access Access, operations *operationkit.Manager) (*Server, error) {
+func New(r *core.Runtime, reg *rpckit.Registry, watches map[string][]string, access Access, operations *operationkit.Manager, commands ...api.OperatorCommand) (*Server, error) {
 	if access.Kind == Legacy {
 		if _, err := config.ReadToken(access.TokenFile); err != nil {
 			return nil, err
@@ -41,13 +44,8 @@ func New(r *core.Runtime, reg *rpckit.Registry, watches map[string][]string, acc
 	s := &Server{reg: reg, operations: operations, watches: watches, access: access, slots: make(chan struct{}, 64)}
 	if !access.Recovery {
 		s.threads, s.events, s.terminal = r.Threads, r.Events, r.Iterations
-		if err := api.RegisterOperator(reg, "core.thread.watch", nil, s.threadWatch); err != nil {
-			return nil, err
-		}
-		if err := api.RegisterOperator(reg, "daemon.watch", nil, s.watch); err != nil {
-			return nil, err
-		}
-		if err := api.RegisterOperator(reg, "daemon.unwatch", nil, unwatch); err != nil {
+		s.services, s.commands = r.Services, commands
+		if err := s.registerWatches(); err != nil {
 			return nil, err
 		}
 	}
@@ -74,16 +72,15 @@ func local(q *http.Request) bool {
 	if err != nil {
 		host = strings.TrimSuffix(strings.TrimPrefix(q.Host, "["), "]")
 	}
-	if !strings.EqualFold(host, "localhost") && !net.ParseIP(host).IsLoopback() {
-		return false
-	}
-	origins := q.Header.Values("Origin")
-	return len(origins) == 0 || len(origins) == 1 && strings.EqualFold(origins[0], "http://"+q.Host)
+	return strings.EqualFold(host, "localhost") || net.ParseIP(host).IsLoopback()
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 	if !s.access.allowed(q) {
 		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	if s.access.cors(w, q) {
 		return
 	}
 	select {
@@ -96,6 +93,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 	if s.ctx.Err() != nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
+	}
+	if len(q.Header.Values("Sec-WebSocket-Protocol")) != 0 {
+		request, ok := s.redeem(q)
+		if !ok {
+			s.reject(w, q, http.StatusUnauthorized)
+			return
+		}
+		q = request
 	}
 	if s.access.Kind == Admin && q.URL.Path == "/proof" {
 		s.access.Proof.ServeHTTP(w, q)
@@ -122,18 +127,35 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
+	if q.URL.Path == "/ws-ticket" && (s.access.Kind == Legacy || s.access.Kind == Public) {
+		s.issueTicket(w, q)
+		return
+	}
+	s.serveAuthorized(w, q, subject(p))
+}
+
+func (s *Server) serveAuthorized(w http.ResponseWriter, q *http.Request, id string) {
 	verify := func(touch bool) bool { _, valid := s.access.authenticate(q, touch); return valid }
 	check := func() bool { return verify(false) }
-	ctx := context.WithValue(q.Context(), credentialsKey{}, credentials{subject(p), verify})
+	ctx := context.WithValue(q.Context(), credentialsKey{}, credentials{id, verify})
 	ctx, cancel := context.WithCancel(rpckit.WithAuthorization(ctx, check))
 	defer cancel()
 	stop := context.AfterFunc(s.ctx, cancel)
 	defer stop()
-	if s.access.Kind == Public && q.Method == http.MethodGet {
+	if s.access.Kind != Admin && contractPath(q.URL.Path) {
+		if q.Method != http.MethodGet {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		s.serveContract(w, q.WithContext(ctx))
+		return
+	}
+	if (s.access.Kind == Public || s.access.Kind == Legacy) && q.Method == http.MethodGet {
 		go expire(ctx, cancel, check)
 	}
 	switch q.URL.Path {
 	case "/rpc":
+		ctx = rpckit.WithAcceptOptions(ctx, s.access.wsOptions())
 		session := &session{ctx: ctx, active: make(map[string]context.CancelFunc)}
 		s.reg.ServeHTTP(w, q.WithContext(context.WithValue(ctx, sessionKey{}, session)))
 	case "/terminal":

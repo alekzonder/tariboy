@@ -33,7 +33,7 @@ func (s *Server) stream(w http.ResponseWriter, q *http.Request, check func(bool)
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	ws, err := websocket.Accept(w, q, nil)
+	ws, err := websocket.Accept(w, q, s.access.wsOptions())
 	if err != nil {
 		return
 	}

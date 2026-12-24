@@ -23,6 +23,7 @@ import (
 )
 
 type Config struct {
+	AllowedOrigins    string          `yaml:"allowed_origins" json:"allowed_origins,omitempty"`
 	Context           string          `yaml:"-" json:"-"`
 	Mode              string          `yaml:"mode" json:"mode,omitempty"`
 	AdminListen       string          `yaml:"admin_listen" json:"admin_listen,omitempty"`
