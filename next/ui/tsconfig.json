@@ -33,6 +33,7 @@
     "playground",
     "e2e",
     "playwright.config.ts",
+    "host.playwright.config.ts",
     "next-env.d.ts",
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts"
