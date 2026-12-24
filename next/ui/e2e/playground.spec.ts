@@ -146,6 +146,7 @@ for (const width of [320, 1366]) {
       await page.goBack();
       await expect(page.getByLabel("Filter threads")).toBeVisible();
       await page.goForward();
+      await expect(step).toHaveJSProperty("open", true);
       await expect(step.getByText("git status")).toBeInViewport();
       await expect.poll(top).toBeCloseTo(reading, 0);
       await expect(jump).toHaveCount(0);
@@ -175,6 +176,7 @@ for (const width of [320, 1366]) {
       await page.goBack();
       await expect(page.getByLabel("Filter threads")).toBeVisible();
       await page.goForward();
+      await expect(step).toHaveJSProperty("open", true);
       await expect(step.getByText("git status")).toBeInViewport();
       await jump.press("Enter");
       await expect.poll(remaining).toBeLessThanOrEqual(2);

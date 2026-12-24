@@ -226,3 +226,27 @@ test("readingPosition keeps disclosures and reading state through reconnect and 
   ).toMatch(/Show more[\s\S]*Recovered from native history\./);
   expect(screen.getByRole("button", { name: "New activity" })).toBeTruthy();
 });
+
+test("readingPosition captures the DOM when navigation beats scroll and toggle events", async () => {
+  preview("reading-position");
+  await openB();
+  const feed = screen.getByRole("region", { name: "Conversation" });
+  const step = (await screen.findByText("Review history · completed")).closest(
+    "details",
+  )!;
+  Object.defineProperties(feed, {
+    scrollHeight: { value: 1600 },
+    clientHeight: { value: 500 },
+  });
+  // Leave within the same task, before either browser notification is delivered.
+  feed.scrollTop = 320;
+  step.open = true;
+  fireEvent.click(screen.getByText("Disconnect B"));
+  await screen.findByRole("heading", { name: "Server unavailable" });
+  fireEvent.click(screen.getByText("Reconnect B"));
+  const restored = await screen.findByText("Review history · completed");
+  expect
+    .soft(screen.getByRole("region", { name: "Conversation" }).scrollTop)
+    .toBe(320);
+  expect(restored.closest("details")?.open).toBe(true);
+});
