@@ -20,14 +20,14 @@ import {
 import {
   useConnection,
   useMutation,
-  usePreference,
   useServers,
   useWatch,
   useWorkspaceContext,
 } from "@tariboy/ui-sdk";
 import { Folder, Square } from "lucide-react";
 import { serverName, threadCancel, threadList, useSeen } from "./api";
-import { rejected, useThreadConversation } from "./source";
+import { rejected, useDraft } from "./delivery";
+import { useThreadConversation } from "./source";
 
 export function Thread() {
   const { serverId, params } = useWorkspaceContext();
@@ -75,10 +75,7 @@ function ConnectedThread({
 }) {
   useSeen(serverId, thread, true);
   const model = useThreadConversation(serverId, profileId, thread);
-  const [draft, setDraft] = usePreference("draft/" + thread.id, "", {
-    scope: "server",
-    serverId,
-  });
+  const [draft, setDraft] = useDraft(serverId, thread.id);
   const cancel = useMutation(threadCancel, { serverId, strategy: "pending" });
   return (
     <ConversationView

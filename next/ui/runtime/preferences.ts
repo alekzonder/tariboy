@@ -1,10 +1,15 @@
 import { createStore, useStore } from "zustand";
 import type { PreferenceOptions } from "@tariboy/ui-sdk";
-import type { SetStateAction } from "react";
+import { useEffect, type SetStateAction } from "react";
+import { readDraft, writeDraft, clearDrafts } from "./drafts";
 
-export function createPreferences(persist: boolean) {
+export function createPreferences(
+  persist: boolean,
+  currentProfile: (id: string) => { id: string; scope?: string[] } | undefined,
+  warn: () => void,
+) {
   const values = createStore<Record<string, unknown>>(() => ({}));
-  function clear(id: string) {
+  async function clear(id: string, prefix?: string[]) {
     values.setState(
       Object.fromEntries(
         Object.entries(values.getState()).filter(
@@ -13,6 +18,7 @@ export function createPreferences(persist: boolean) {
       ),
       true,
     );
+    if (persist && prefix) await clearDrafts(prefix).catch(warn);
   }
   function useValue<T>(
     workspace: string,
@@ -33,6 +39,31 @@ export function createPreferences(persist: boolean) {
     ]);
     const storageKey = "tariboy.preference." + name;
     const save = persist && scope !== "server";
+    const prefix =
+      scope === "server" &&
+      options.draft &&
+      typeof initial === "string" &&
+      profile
+        ? currentProfile(options.serverId)?.scope
+        : undefined;
+    useEffect(() => {
+      if (!id || !prefix || Object.hasOwn(values.getState(), name)) return;
+      let active = true;
+      void readDraft([...prefix, owner, key])
+        .then((text) => {
+          if (
+            active &&
+            text !== undefined &&
+            currentProfile(id)?.id === profile &&
+            !Object.hasOwn(values.getState(), name)
+          )
+            values.setState({ [name]: text });
+        })
+        .catch(warn);
+      return () => {
+        active = false;
+      };
+    }, [name, prefix, owner, key, id, profile]);
     function read() {
       if (Object.hasOwn(values.getState(), name))
         return values.getState()[name] as T;
@@ -51,12 +82,18 @@ export function createPreferences(persist: boolean) {
     return [
       value,
       (action: SetStateAction<T>) => {
-        if (scope === "server" && !profile) return;
+        if (
+          scope === "server" &&
+          (!profile || currentProfile(options.serverId)?.id !== profile)
+        )
+          return;
         const next =
           typeof action === "function"
             ? (action as (previous: T) => T)(read())
             : action;
         values.setState({ [name]: next });
+        if (prefix && typeof next === "string")
+          void writeDraft([...prefix, owner, key], next).catch(warn);
         if (save) {
           try {
             localStorage.setItem(storageKey, JSON.stringify(next));

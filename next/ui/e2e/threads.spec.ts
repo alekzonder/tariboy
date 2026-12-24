@@ -146,9 +146,49 @@ for (const width of [1366, 320]) {
     await page.goBack();
     await item.press("Enter");
     await expect(page).toHaveURL(origin + path);
+    const input = page.getByRole("textbox", { name: "Message" });
+    await input.fill("Only B");
+    await a.thread.create({
+      title: "Review on A",
+      cwd: a.cwd,
+      harness: "opencode",
+      permission_mode: "default",
+    });
+    await page.goBack();
+    await page
+      .locator(".canvas")
+      .getByRole("link", { name: /Review on A/ })
+      .press("Enter");
+    await expect(input).toHaveValue("");
+    await input.fill("Only A");
+    await page.goBack();
+    await item.press("Enter");
+    await expect(input).toHaveValue("Only B");
     await page.reload();
     await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    await expect(input).toHaveValue("Only B");
     expect((await b.thread.get({ id: thread.id })).status).toBe("new");
+    if (width === 320) await toggle.press("Enter");
+    await button("Workspace settings").press("Enter");
+    await button("Forget Studio B").press("Enter");
+    await button("Confirm deletion").press("Enter");
+    await expect
+      .poll(() =>
+        page.evaluate(async () => {
+          const db = await new Promise<IDBDatabase>((resolve, reject) => {
+            const request = indexedDB.open("tariboy.drafts");
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+          });
+          const read = db.transaction("drafts").objectStore("drafts").getAll();
+          db.close();
+          return new Promise<unknown[]>((resolve, reject) => {
+            read.onsuccess = () => resolve(read.result);
+            read.onerror = () => reject(read.error);
+          });
+        }),
+      )
+      .toEqual(["Only A"]);
   });
 }
 
@@ -174,6 +214,17 @@ for (const width of [1366, 320]) {
     const cancel = canvas.getByRole("button", { name: "Cancel turn" });
     const waiting = canvas.getByText("Waiting for permission");
     const status = canvas.locator(".activity");
+    const requests: string[] = [];
+    await page.route(a.url + "/rpc", async (route) => {
+      const req = route.request();
+      const body = req.method() === "POST" ? req.postDataJSON() : undefined;
+      if (body?.method !== "core.thread.send") return route.continue();
+      requests.push(body.params.client_request_id);
+      if (requests.length > 1) return route.continue();
+      // Deliver the write to the real daemon and drop only its first HTTP reply.
+      await route.fetch({ maxRetries: 0, maxRedirects: 0 });
+      await route.abort("failed");
+    });
     await input.fill("Check the permissions");
     await input.press("Shift+Enter");
     await input.pressSequentially("Ask before changing files.");
@@ -183,6 +234,13 @@ for (const width of [1366, 320]) {
     await expect(canvas.getByText("begin", { exact: true })).toBeVisible();
     await expect(waiting).toBeVisible();
     await expect(cancel).toBeEnabled();
+    await expect(
+      canvas
+        .getByRole("region", { name: "Conversation" })
+        .getByText(/Check the permissions/),
+    ).toHaveCount(1);
+    await expect(canvas.getByText(/Delivery status unknown/)).toHaveCount(0);
+    expect(requests).toEqual([expect.any(String)]);
     await capture(page, "permission");
     if (width === 320)
       await page.getByRole("button", { name: "Toggle sidebar" }).press("Enter");
@@ -195,6 +253,7 @@ for (const width of [1366, 320]) {
     await expect(canvas.getByText("begin", { exact: true })).toBeVisible();
     await cancel.press("Enter");
     await expect(status).toHaveText("ready");
+    expect(requests).toHaveLength(1);
     await expect(input).toBeFocused();
     await input.fill("Review the new thread composer");
     await expect(send).toBeEnabled();
@@ -205,6 +264,7 @@ for (const width of [1366, 320]) {
     await input.press("Enter");
     await input.fill("Save this draft");
     await expect(canvas.getByText(/Failed to send/)).toBeVisible();
+    expect(new Set(requests).size).toBe(3);
     await expect(input).toHaveValue("Save this draft");
     await expect(canvas.getByRole("button", { name: "Retry" })).toBeEnabled();
     await canvas.getByRole("button", { name: "Dismiss" }).press("Enter");

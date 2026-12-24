@@ -31,6 +31,7 @@ Choose a scenario in the panel or change the `scenario` parameter in the entry l
 | `connection-loss`, `incompatible-api` | Inspect the error for B while opening threads on A.                                                                                           |
 | `permission-request`                  | Send a message to pause for permission. Try a busy follow-up or cancel the turn.                                                              |
 | `send-error`                          | Send to see an explicit refusal. Edit or dismiss the failed message.                                                                          |
+| `lost-reply`                          | Send on B, type the next draft, then disconnect and reconnect B. The replayed prompt confirms delivery.                                       |
 | `reading-position`                    | On B, scroll up and expand Review history. Send to simulate a gap, then use New activity to resume following the reply.                       |
 
 ## Workbench
@@ -47,9 +48,13 @@ Open **New thread**, choose a server and enter the absolute directory on that se
 
 **Create thread** registers and opens the session. It sends no prompt. Recently used directories belong to that server and profile for this tab. The Threads list updates as servers report changes. Filter by title, directory or server. If one server is unavailable, the others remain accessible.
 
-In an open thread, Enter sends and Shift+Enter adds a line. You can type the next message while the first is sending. A follow-up during generation goes directly to the harness. A busy session can refuse it. Use **Retry** after an explicit refusal or **Edit** with an empty composer. If delivery is unknown, check the thread before deciding whether to resend. No message is retried automatically.
+In an open thread, Enter sends and Shift+Enter adds a line. You can type the next message while the first is sending. A follow-up during generation goes directly to the harness. A busy session can refuse it. Use **Retry** after an explicit refusal or **Edit** with an empty composer. If delivery is unknown, reconnect or reopen the thread. A matching live or replayed prompt confirms delivery. Each send, including **Retry**, gets a new request ID. The daemon does not deduplicate sends. If the event is no longer available, check the thread before deciding whether to resend. No message is retried automatically.
 
-**Cancel turn** targets the displayed request. Leaving the thread closes live output and lets generation continue. A pending permission can be answered from the CLI or TUI. While you read earlier messages, **New activity** returns to the latest output. This tab remembers your reading position and expanded tools until it evicts older conversations (about 4 MiB per connection). Returning resumes the saved live cursor. The UI also refreshes available native history after a gap. It warns when output might be missing or the harness supplies no stable message IDs. Opening an unloaded session reads supported history without starting a run. Drafts stay in memory for the current browser tab and server profile.
+**Cancel turn** targets the displayed request. Leaving the thread closes live output and lets generation continue. A pending permission can be answered from the CLI or TUI. While you read earlier messages, **New activity** returns to the latest output. This tab remembers your reading position and expanded tools until it evicts older conversations (about 4 MiB per connection). Returning resumes the saved live cursor. The UI also refreshes available native history after a gap. It warns when output might be missing or the harness supplies no stable message IDs. Opening an unloaded session reads supported history without starting a run.
+
+The UI keeps unsent drafts separate by UI origin, registered server and address, installation, account and thread. Trusted code on the same origin can access this data. The browser stores them in IndexedDB after `daemon.identity` confirms the installation and account on login or reconnect. They survive a reload, a daemon restart with the same base and eviction of conversation history. A new edit takes precedence over a delayed restore. Sending clears the saved draft immediately. Delivery status and sent text stay in this tab while awaiting confirmation.
+
+Without a confirmed identity or available storage, drafts stay in memory. Workspace settings warns if the browser cannot save or remove drafts. On a shared device, clear site data if cleanup fails.
 
 ## Workspaces and servers
 
@@ -61,7 +66,7 @@ Open **Workspace settings** beside the workspace selector. Use **Add server** to
 - **Secure** requires an HTTPS UI origin, an HTTPS server, your browser's client certificate and your own username and password. If cross-origin preflight fails, check [browser access](../docs/docs/security-controls.mdx#browser-access). Sign out before leaving a shared device.
 - **Reconnect** restores reads. Check server state before repeating an interrupted command. A missing reply can mean the command succeeded.
 
-Workspace membership, the active workspace and server addresses are stored per UI Host in this browser. Screens are remembered while the tab is open. Credentials, RPC data and server preferences such as drafts and recent directories stay in memory. Signing out or changing a server's endpoint clears that profile. Switching workspaces never changes the source of UI code.
+Workspace membership, the active workspace and server addresses are stored per UI Host in this browser. Screens are remembered while the tab is open. Credentials, RPC data and recent directories stay in memory. Signing out clears drafts for the current verified profile. Forgetting a server or changing its endpoint discards drafts for that registration across accounts. Switching workspaces never changes the source of UI code.
 
 Switching workspaces saves only the selection. If another tab changed the saved list, the settings panel warns you that edits in this tab are temporary. Reload to see the current list before editing again.
 
@@ -98,7 +103,7 @@ export function useThreads() {
 - `useWorkspaceWatch` returns `data` rows with `serverId` and `value`, `errors` with `serverId` and `error`, `isLoading` and `isPartial`. Keep the server ID when opening a resource. For a single target use `useWatch(operation, params, { serverId })` or `useQuery(operation, params, { serverId })`. Both expose `data`, `error` and `isLoading`. Equal watches share a subscription and need no extra read. Each connection uses one of its 16 watch slots to monitor installed modules.
 - `useServers()` lists workspace members. Pass `{ api, version }` for connected, compatible targets. Check one with `useApiAvailable({ serverId, api, version })`. Read `useConnection(serverId).status` for connectivity and `useRpcClient(serverId)` for the scoped RPC interface.
 - `useMutation(operation, { serverId, strategy })` exposes an async `mutate(params)`, `isPending`, `data` and `error`. The default `confirmed` strategy waits for the response. `pending` exposes pending input for a progress indicator. `optimistic` exposes a temporary input overlay that disappears on settlement. Apply it over server data without changing the shared snapshot. Handle rejected promises at the action.
-- `usePreference(key, initial, { scope })` returns a value and setter scoped to the current module. Use `device` and `workspace` for nonsensitive JSON preferences. Use `{ scope: "server", serverId }` for profile-specific values.
+- `usePreference(key, initial, { scope })` returns a value and setter scoped to the current module. Use `device` and `workspace` for nonsensitive JSON preferences. Use `{ scope: "server", serverId }` for profile-specific values. Add `draft: true` to persist a string draft in IndexedDB. An empty string removes the saved entry.
 
 For isolated scenarios, pass `createWorkspaces({ servers, client, apis })` to the provider's `workspaces` prop. Supply a function returning an RPC client for each server ID. The optional `apis(id)` returns a map of API versions. This mode skips UI Host configuration and persistent storage.
 

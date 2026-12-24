@@ -250,3 +250,24 @@ test("readingPosition captures the DOM when navigation beats scroll and toggle e
     .toBe(320);
   expect(restored.closest("details")?.open).toBe(true);
 });
+
+test("lost reply on B is confirmed once on reconnect and preserves the next draft", async () => {
+  const storage = vi.fn();
+  vi.stubGlobal("indexedDB", { open: storage });
+  preview("lost-reply");
+  await openB();
+  const input = screen.getByLabelText("Message");
+  fireEvent.change(input, { target: { value: "Accepted on B" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  fireEvent.change(input, { target: { value: "Draft for B" } });
+  await screen.findByText(/Delivery status unknown/);
+  fireEvent.click(screen.getByText("Disconnect B"));
+  await screen.findByRole("heading", { name: "Server unavailable" });
+  fireEvent.click(screen.getByText("Reconnect B"));
+  await screen.findByDisplayValue("Draft for B");
+  const timeline = screen.getByRole("region", { name: "Conversation" });
+  await within(timeline).findByText("Accepted on B");
+  expect(screen.queryByText(/Delivery status unknown/)).toBeNull();
+  expect(screen.getAllByText("Accepted on B")).toHaveLength(1);
+  expect(storage).not.toHaveBeenCalled();
+});

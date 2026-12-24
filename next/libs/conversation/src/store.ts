@@ -6,6 +6,7 @@ import type {
 import {
   append,
   mergeHistory,
+  promptKey,
   reconcile,
   type Timeline,
   type Gap,
@@ -16,7 +17,7 @@ export type ConversationSource = Pick<
   ReturnType<typeof createCoreClient>["core"]["thread"],
   "watchEvents" | "get" | "history" | "send" | "cancel"
 >;
-export type Delivery = { text: string; error?: Error };
+export type Delivery = { requestId: string; text: string; error?: Error };
 type State = {
   ids: string[];
   items: Timeline;
@@ -50,7 +51,6 @@ export function createConversation(
   let frame: number | undefined;
   let cursor: { run_id: string; after: bigint } | undefined;
   let epoch = 0;
-  let count = 0;
   let bytes: number | undefined;
   let closing: Promise<void> | undefined;
   let subscription: Promise<() => Promise<void>>;
@@ -79,7 +79,15 @@ export function createConversation(
         items.get(last)?.Text !== state.items.get(last)?.Text)
     )
       reading.more = true;
-    publish({ items, ids });
+    const { delivery } = state;
+    publish({
+      items,
+      ids,
+      delivery:
+        delivery && items.has(promptKey(delivery.requestId))
+          ? undefined
+          : delivery,
+    });
   }
   function retireRun() {
     if (frame !== undefined) flush();
@@ -243,23 +251,32 @@ export function createConversation(
       (state.delivery && !state.delivery.error)
     )
       return;
+    const requestId = crypto.randomUUID();
+    const sent = { requestId, text };
+    const timeline = live;
     const position = live.size;
-    publish({ delivery: { text } });
+    publish({ delivery: sent });
     try {
-      await source.send({ id, text });
-      // The current adapters do not always echo user input on the stream.
-      const rows = Array.from(live);
-      rows.splice(position, 0, [
-        "prompt/" + count++,
-        { Kind: "user", Text: text },
-      ]);
-      live = new Map(rows);
+      const ack = await source.send({ id, text, client_request_id: requestId });
+      if (state.delivery?.requestId !== requestId) return;
+      if (ack.client_request_id !== requestId)
+        throw new Error("Delivery status unknown");
+      const key = promptKey(requestId);
+      const prompt = { Kind: "user", Text: text };
+      if (timeline === live) {
+        const rows = Array.from(live);
+        rows.splice(position, 0, [key, prompt]);
+        live = new Map(rows);
+      } else {
+        // The reply belongs to a run that has already left the live timeline.
+        prior = new Map(prior).set(key, prompt);
+      }
       flush();
-      publish({ delivery: undefined });
     } catch (error) {
+      if (state.delivery?.requestId !== requestId) return;
       publish({
         delivery: {
-          text,
+          ...sent,
           error:
             error instanceof Error
               ? error
