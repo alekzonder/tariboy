@@ -547,3 +547,39 @@ test("reused client IDs reconcile one ACK and preserve distinct sequences and ru
   expect(view.text()).toEqual(["one", "two", "three"]);
   view.unmount();
 });
+
+test("unloaded and resumed history preserve old rows once and never consume new live events", async () => {
+  const { open, source, emit, setThread } = fixture();
+  const old = item("same text", 1n, "stable", "message");
+  const prompt = {
+    ...item("question", 2n, "prompt", "user"),
+    client_request_id: "one",
+  };
+  const first = await open();
+  emit([old, prompt]);
+  first.unmount();
+  setThread({ ...thread, status: "unloaded", run_id: undefined });
+  source.history.mockResolvedValue([old, prompt]);
+  const view = await open();
+  expect(view.text()).toEqual(["same text", "question"]);
+  setThread({ ...thread, run_id: "r2" });
+  emit([old], false, "r2");
+  await waitFor(() => expect(view.result.current.notice).toMatch(/missing/));
+  expect(view.text()).toEqual(["same text", "question", "same text"]);
+  view.unmount();
+});
+
+test("history without stable item IDs remains visible across generations", async () => {
+  const { open, source, emit, setThread } = fixture();
+  const old = item("ambiguous", 1n, "", "message");
+  const view = await open();
+  emit([old]);
+  setThread({ ...thread, run_id: "r2" });
+  source.history.mockResolvedValue([old]);
+  emit([item("current", 1n, "current", "message")], false, "r2");
+  await waitFor(() =>
+    expect(view.result.current.notice).toMatch(/lacks stable IDs/),
+  );
+  expect(view.text()).toEqual(["ambiguous", "ambiguous", "current"]);
+  view.unmount();
+});

@@ -158,6 +158,13 @@ function overlap(history: string, live: string) {
   return matched;
 }
 
+function nativeKey(item: ConversationItem) {
+  if ("ItemID" in item && item.SessionID && item.RequestID && item.ItemID)
+    return JSON.stringify(item, (_, value) =>
+      typeof value === "bigint" ? String(value) : value,
+    );
+}
+
 export function mergeHistory(
   previous: Timeline,
   events: Event[],
@@ -169,6 +176,14 @@ export function mergeHistory(
 ) {
   const next: Timeline = new Map();
   append(next, events, run, retired, true);
+  if (retired.size) {
+    // A resumed native snapshot may include previous runs. Never filter live events.
+    const seen = new Set(Array.from(retired.values(), nativeKey));
+    for (const [id, item] of next) {
+      const key = nativeKey(item);
+      if (key && seen.has(key) && !live.has(id)) next.delete(id);
+    }
+  }
   let lagging = false;
   for (const [id, old] of previous) {
     // An offline snapshot has no run until the session resumes.
