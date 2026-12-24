@@ -204,6 +204,8 @@ export class Connection {
   #watches = new Map<string, Watch>()
   #pending = new Map<number, PromiseWithResolvers<unknown>>()
   #active = 0
+  #capacity?: PromiseWithResolvers<void>
+  #stopping = new Set<string>()
   #next = 0
   #disconnected = false
 
@@ -367,6 +369,8 @@ export class Connection {
       throw error
     } finally {
       this.#active--
+      this.#capacity?.resolve()
+      this.#capacity = undefined
     }
   }
 
@@ -511,13 +515,27 @@ export class Connection {
 
   async #subscribe(watch: Watch) {
     const id = watch.id
-    if (!id || this.#watches.has(id) || this.#watches.size >= 16) throw new RangeError('Invalid, duplicate or excess watch')
+    if (!id || this.#watches.has(id) || this.#stopping.has(id) || this.#watches.size + this.#stopping.size >= 16) {
+      throw new RangeError('Invalid, duplicate or excess watch')
+    }
     this.#watches.set(id, watch)
     await this.#activate(watch)
     return async () => {
       if (this.#watches.get(id) !== watch) return
       this.#watches.delete(id)
-      if (this.#socket) await this.call('daemon.unwatch', { id }, '1.0.0', { transport: 'ws' })
+      const socket = this.#socket
+      if (!socket) return
+      this.#stopping.add(id)
+      try {
+        // Only teardown waits for capacity. A replacement socket has no such subscription.
+        while (this.#active >= 32 && this.#socket === socket) {
+          this.#capacity ??= Promise.withResolvers<void>()
+          await this.#capacity.promise
+        }
+        if (this.#socket === socket) await this.call('daemon.unwatch', { id }, '1.0.0', { transport: 'ws' })
+      } finally {
+        this.#stopping.delete(id)
+      }
     }
   }
 

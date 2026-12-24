@@ -235,8 +235,14 @@ func TestModuleContracts(t *testing.T) {
 	services := runtime.Services
 	services.host = host
 	host.session.Contract.Methods = []rpckit.Method{{Name: "sample.text.read", Watch: &rpckit.Watch{Events: []string{"sample.updated"}}}}
+	host.session.Manifest.Permissions.Methods = []string{"core.event.publish"}
+	host.session.Manifest.APIs = &moduleproto.APIDependencies{Optional: map[string]string{"core": "2.0.0"}}
+	if _, events, _ := services.WatchContext(ctx, "sample.text.read"); events != nil || services.Contracts()["sample"].Methods[0].Watch != nil {
+		t.Error("exposed watch with incompatible private Core dependency")
+	}
+	host.session.Manifest.APIs.Optional["core"] = PeerAPIVersion
 	pinned, events, _ := services.WatchContext(ctx, "sample.text.read")
-	if len(events) != 1 {
+	if len(events) != 1 || services.Contracts()["sample"].Methods[0].Watch == nil {
 		t.Fatal("missing watch")
 	}
 	version := services.Contracts()["sample"].Version
