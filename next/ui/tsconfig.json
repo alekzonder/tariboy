@@ -9,6 +9,7 @@
     "module": "esnext",
     "esModuleInterop": true,
     "moduleResolution": "bundler",
+    "paths": { "@tariboy/design-system": ["../libs/design-system/index.ts"] },
     "resolveJsonModule": true,
     "isolatedModules": true,
     "jsx": "react-jsx"

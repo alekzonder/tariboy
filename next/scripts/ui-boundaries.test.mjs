@@ -37,6 +37,12 @@ test("workspace imports respect UI ownership", (t) => {
   );
   assert.equal(violations([featureFile, moduleFile]).length, 2);
 
+  const namespace = write(
+    "ui/features/threads/host.ts",
+    'export * as Host from "@/runtime"',
+  );
+  assert.equal(violations([namespace]).length, 1);
+
   const forbidden = [
     write("ui/features/threads/bad.ts", 'import "../other"'),
     write("libs/ui-sdk/src/index.ts", 'export * from "../../../ui/runtime"'),

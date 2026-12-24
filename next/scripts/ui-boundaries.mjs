@@ -34,6 +34,36 @@ function forbidden(file, specifier, target) {
   );
 }
 
+function imports(path) {
+  const source = ts.createSourceFile(
+    path,
+    readFileSync(path, "utf8"),
+    ts.ScriptTarget.Latest,
+  );
+  const names = [];
+  function visit(node) {
+    let literal;
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+      literal = node.moduleSpecifier;
+    } else if (ts.isImportTypeNode(node)) {
+      literal = node.argument.literal;
+    } else if (ts.isExternalModuleReference(node)) {
+      literal = node.expression;
+    } else if (
+      ts.isCallExpression(node) &&
+      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        (ts.isIdentifier(node.expression) &&
+          node.expression.text === "require"))
+    ) {
+      literal = node.arguments[0];
+    }
+    if (literal && ts.isStringLiteralLike(literal)) names.push(literal.text);
+    ts.forEachChild(node, visit);
+  }
+  visit(source);
+  return names;
+}
+
 export function violations(files) {
   const root = process.cwd();
   const options = new Map();
@@ -48,9 +78,7 @@ export function violations(files) {
       const parsed = ts.getParsedCommandLineOfConfigFile(config, {}, ts.sys);
       options.set(config, parsed.options);
     }
-    const source = readFileSync(path, "utf8");
-    for (const { fileName: specifier } of ts.preProcessFile(source, true, true)
-      .importedFiles) {
+    for (const specifier of imports(path)) {
       const { resolvedModule } = ts.resolveModuleName(
         specifier,
         path,
