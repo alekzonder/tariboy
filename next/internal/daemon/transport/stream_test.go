@@ -13,7 +13,6 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/moduleproto"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit/sdk"
-	client "github.com/alekzonder/tariboy/next/sdk/go/core"
 )
 
 type streamProvider struct {
@@ -162,7 +161,7 @@ func TestStreamAccountClose(t *testing.T) {
 	}
 }
 
-func TestThreadAdapterDisconnect(t *testing.T) {
+func TestThreadStreamDisconnect(t *testing.T) {
 	r := new(rpckit.Registry)
 	check(t, rpckit.Register(r, "core.thread.send", func(ctx context.Context, _ struct{}) (bool, error) {
 		return false, rpckit.PeerFromContext(ctx).Close()
@@ -172,14 +171,15 @@ func TestThreadAdapterDisconnect(t *testing.T) {
 	c, err := sdk.New("http"+strings.TrimPrefix(url, "ws"), sdk.Options{Bearer: "valid"})
 	check(t, err)
 	defer c.Close()
-	run := "new"
-	events := make(chan client.CoreThreadEventsParams, 3)
+	events := make(chan rpckit.Batch[harnesskit.Event], 3)
 	failures := make(chan error, 3)
-	stop, err := client.NewClient(c).Core.Thread.WatchEvents(t.Context(), client.CoreThreadWatchParams{Id: "ok", RunId: &run},
-		func(b client.CoreThreadEventsParams) { events <- b }, func(err error) { failures <- err })
-	check(t, err)
-	await(t, events)
+	ends := make(chan sdk.StreamEnd, 1)
 	ctx := rpckit.WithAPIVersion(t.Context(), "1.5.0")
+	watch := sdk.WithStreamDisconnect(ctx, func(err error) { failures <- err })
+	stop, err := sdk.Stream(watch, c, "core.thread.watch", map[string]string{"id": "ok"}, rpckit.Cursor{Generation: "new"},
+		func(b rpckit.Batch[harnesskit.Event]) { events <- b }, func(e sdk.StreamEnd) { ends <- e })
+	check(t, err)
+	first := await(t, events)
 	if c.Call(sdk.WithWebSocket(ctx), "core.thread.send", struct{}{}, nil) == nil {
 		t.Fatal("expected disconnect")
 	}
@@ -187,8 +187,11 @@ func TestThreadAdapterDisconnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(t, c.Reconnect(ctx))
-	if batch := await(t, events); batch.Id != "ok" || batch.RunId != run {
+	if batch := await(t, events); batch.SubscriptionID != first.SubscriptionID || batch.Generation != "new" {
 		t.Fatal(batch)
 	}
 	check(t, stop())
+	if end := await(t, ends); end.Reason != "unsubscribe" {
+		t.Fatal(end)
+	}
 }
