@@ -180,3 +180,20 @@ test("a fresh read may not retire requests confirmed by a newer watch", async ()
   await waitFor(() => expect(screen.queryByText("Responding…")).toBeNull());
   expect(screen.getAllByRole("button")).toHaveLength(2);
 });
+
+test("a fresh read reconciles a watch received before the write failed", async () => {
+  const write = Promise.withResolvers<never>();
+  const second = { ...event, PermissionID: "req2" };
+  const props = {
+    ...request,
+    respond: vi.fn().mockReturnValue(write.promise),
+    refresh: vi.fn().mockResolvedValue({ permissions: [] }),
+  };
+  const view = render(<Permissions {...props} permissions={[event, second]} />);
+  fireEvent.click(screen.getAllByRole("button")[0]);
+  view.rerender(<Permissions {...props} permissions={[second]} />);
+  expect(allow().hasAttribute("disabled")).toBe(true);
+  write.reject(new Error("Stale"));
+  await waitFor(() => expect(screen.queryByRole("button")).toBeNull());
+  expect(props.refresh).toHaveBeenCalledOnce();
+});

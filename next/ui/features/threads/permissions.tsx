@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { RpcError } from "@tariboy/client";
 import type {
   CoreThreadGetParams,
@@ -58,6 +58,10 @@ export function Permissions({
   disabled?: boolean;
 }) {
   const busy = useRef(false);
+  const latest = useRef(permissions);
+  useLayoutEffect(() => {
+    latest.current = permissions;
+  }, [permissions]);
   const [pending, setPending] = useState("");
   const [retired, retire] = useState<string[]>([]);
   const [checked, setChecked] = useState<{
@@ -78,12 +82,13 @@ export function Permissions({
       retire((ids) => [...ids, permission]);
     } catch (error) {
       try {
+        const snapshot = latest.current;
         const current = await refresh({ id });
         // A later watch snapshot supersedes this read, even if it arrived first.
         const pending = new Set(
           current.permissions?.map((p) => p.PermissionID),
         );
-        setChecked({ snapshot: permissions, pending });
+        setChecked({ snapshot, pending });
         if (!pending.has(permission)) return;
       } catch {
         // Keep the original write error. Only a fresh list can confirm the outcome.
