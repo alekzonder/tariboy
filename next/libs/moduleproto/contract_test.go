@@ -45,3 +45,46 @@ func TestModuleContracts(t *testing.T) {
 		t.Fatal("oversized contract")
 	}
 }
+
+func TestModuleContractSchemaShapes(t *testing.T) {
+	m := Manifest{Name: "sample", Services: []Service{{Name: "items", Methods: []string{"list"}}}}
+	verify := func(params, result string) error {
+		_, err := NewContract(m, "1.0.0", []rpckit.Method{{Name: "items.list", Params: json.RawMessage(params), Result: json.RawMessage(result)}})
+		return err
+	}
+	const object = `{"type":"object"}`
+	const recursive = `{"$defs":{"Node":{"type":"object","properties":{"next":{"$ref":"#/$defs/Node"},"tags":{"type":"array","items":{"type":"string"}},"by_id":{"type":"object","additionalProperties":{"$ref":"#/$defs/Node"}}},"required":["tags"]}},"$ref":"#/$defs/Node"}`
+	if err := verify(recursive, recursive); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{
+		`{"type":"nonsense"}`,
+		`{"type":"object","properties":[]}`,
+		`{"type":"object","properties":{"key":null}}`,
+		`{"type":"object","properties":{"key":{"typo":"string"}}}`,
+		`{"type":"object","properties":{"key":{"type":"string"}},"required":["key","key"]}`,
+		`{"type":"object","required":"key"}`,
+		`{"type":"object","required":["missing"]}`,
+		`{"type":"object","required":[{}]}`,
+		`{"type":"object","additionalProperties":{"type":"array"}}`,
+		`{"type":"array"}`,
+		`{"type":"array","items":{"type":"nonsense"}}`,
+		`{"type":"array","items":{"type":"object","propeties":{}}}`,
+		`{"type":"string","enum":"invalid"}`,
+		`{"type":"string","enum":["a","a"]}`,
+		`{"type":"string","default":{"$ref":"file:///private"}}`,
+		`{"type":"object","properties":{"$id":{"type":"number"}}}`,
+		`{"type":"object","properties":{"prefixItems":{"type":"number"}}}`,
+		`{"type":"array","items":{"type":"number"},"uniqueItems":"yes"}`,
+		`{"type":"string","items":{"type":"integer"}}`,
+		`{"type":"object","$defs":{"Invalid":{"type":"nonsense"}}}`,
+		`{"$defs":{"Alias":{"$ref":"#/$defs/Alias"}},"$ref":"#/$defs/Alias"}`,
+	} {
+		if err := verify(object, bad); err == nil {
+			t.Errorf("accepted result %s", bad)
+		}
+		if err := verify(bad, object); err == nil {
+			t.Errorf("accepted params %s", bad)
+		}
+	}
+}

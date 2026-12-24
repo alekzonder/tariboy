@@ -83,7 +83,7 @@ func DecodeContract(m Manifest, raw []byte) (Contract, error) {
 	return c, nil
 }
 
-var componentName = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
+var componentName = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]*$`)
 
 func checkSchema(raw []byte, params bool, prefix string, components map[string][]byte) error {
 	var root map[string]any
@@ -102,10 +102,10 @@ func checkSchema(raw []byte, params bool, prefix string, components map[string][
 	delete(root, "$defs")
 	delete(root, "$schema")
 	for name, value := range defs {
-		if _, ok := value.(map[string]any); !ok || !componentName.MatchString(name) {
+		if def, ok := value.(map[string]any); !ok || def["$ref"] != nil || !componentName.MatchString(name) {
 			return fmt.Errorf("invalid schema component %q", name)
 		}
-		if err := checkReferences(value, defs); err != nil {
+		if err := checkNode(value, defs); err != nil {
 			return err
 		}
 		encoded, err := json.Marshal(value)
@@ -117,7 +117,7 @@ func checkSchema(raw []byte, params bool, prefix string, components map[string][
 		}
 		components[prefix+name] = encoded
 	}
-	if err := checkReferences(root, defs); err != nil {
+	if err := checkNode(root, defs); err != nil {
 		return err
 	}
 	if ref, ok := root["$ref"].(string); ok {
@@ -129,28 +129,129 @@ func checkSchema(raw []byte, params bool, prefix string, components map[string][
 	return nil
 }
 
-func checkReferences(v any, defs map[string]any) error {
-	switch value := v.(type) {
-	case map[string]any:
-		for key, child := range value {
-			if key == "$ref" {
-				ref, _ := child.(string)
-				name, ok := strings.CutPrefix(ref, "#/$defs/")
-				if !ok || defs[name] == nil || len(value) != 1 {
-					return errors.New("invalid schema reference")
-				}
-			} else if strings.HasPrefix(key, "$") || strings.HasPrefix(key, "x-tariboy-") || key == "prefixItems" || strings.HasPrefix(key, "unevaluated") {
-				return fmt.Errorf("unsupported schema keyword %q", key)
-			} else if err := checkReferences(child, defs); err != nil {
-				return err
-			}
+// Definitions are checked once, so recursive references do not trigger traversal.
+func checkNode(value any, defs map[string]any) error {
+	if value == true { // Dynamic fields such as json.RawMessage.
+		return nil
+	}
+	node, ok := value.(map[string]any)
+	if !ok {
+		return errors.New("expected schema object")
+	}
+	if len(node) == 0 {
+		return nil
+	}
+	if v, present := node["$ref"]; present {
+		ref, _ := v.(string)
+		name, local := strings.CutPrefix(ref, "#/$defs/")
+		if !local || defs[name] == nil || len(node) != 1 {
+			return errors.New("invalid schema reference")
 		}
-	case []any:
-		for _, child := range value {
-			if err := checkReferences(child, defs); err != nil {
-				return err
-			}
+		return nil
+	}
+	kind, _ := node["type"].(string)
+	for key, v := range node {
+		if !validKeyword(kind, key, v) {
+			return fmt.Errorf("unsupported or invalid schema keyword %q", key)
 		}
 	}
+	switch kind {
+	case "string", "integer", "number", "boolean":
+		return nil
+	case "array":
+		return checkNode(node["items"], defs)
+	case "object":
+		return checkObject(node, defs)
+	default:
+		return fmt.Errorf("unsupported schema type %q", kind)
+	}
+}
+
+func checkObject(node, defs map[string]any) error {
+	props, ok := node["properties"].(map[string]any)
+	if _, present := node["properties"]; present && !ok {
+		return errors.New("invalid schema properties")
+	}
+	for name, prop := range props {
+		if !componentName.MatchString(name) || keyReserved(name) {
+			return fmt.Errorf("invalid schema field %q", name)
+		}
+		if err := checkNode(prop, defs); err != nil {
+			return fmt.Errorf("property %q: %w", name, err)
+		}
+	}
+	if v, present := node["required"]; present {
+		required, ok := v.([]any)
+		if !ok {
+			return errors.New("expected required array")
+		}
+		seen := map[string]bool{}
+		for _, item := range required {
+			key, ok := item.(string)
+			if !ok || props[key] == nil || seen[key] {
+				return errors.New("invalid or duplicate required property")
+			}
+			seen[key] = true
+		}
+	}
+	if extra, present := node["additionalProperties"]; present && extra != false {
+		return checkNode(extra, defs)
+	}
 	return nil
+}
+
+func keyReserved(name string) bool {
+	return name == "prefixItems" || strings.HasPrefix(name, "unevaluated") || strings.HasPrefix(name, "x-tariboy-")
+}
+
+func validKeyword(kind, key string, v any) bool {
+	switch key {
+	case "type":
+		return true
+	case "title", "description", "format", "contentEncoding", "contentMediaType", "pattern":
+		_, ok := v.(string)
+		return ok
+	case "properties", "required", "additionalProperties":
+		return kind == "object"
+	case "items":
+		return kind == "array"
+	case "maximum", "minimum", "exclusiveMaximum", "exclusiveMinimum", "multipleOf":
+		_, ok := v.(json.Number)
+		return ok
+	case "minItems", "maxItems", "minLength", "maxLength", "minProperties", "maxProperties":
+		n, ok := v.(json.Number)
+		i, err := n.Int64()
+		return ok && err == nil && i >= 0
+	case "uniqueItems":
+		_, ok := v.(bool)
+		return kind == "array" && ok
+	case "enum", "examples":
+		values, ok := v.([]any)
+		if !ok || len(values) == 0 {
+			return false
+		}
+		seen := map[any]bool{}
+		for _, value := range values {
+			if !literal(kind, value) || seen[value] {
+				return false
+			}
+			seen[value] = true
+		}
+		return true
+	case "const", "default":
+		return literal(kind, v)
+	}
+	return false
+}
+
+func literal(kind string, v any) bool {
+	switch v.(type) {
+	case string:
+		return kind == "string"
+	case bool:
+		return kind == "boolean"
+	case json.Number:
+		return kind == "integer" || kind == "number"
+	}
+	return false
 }
