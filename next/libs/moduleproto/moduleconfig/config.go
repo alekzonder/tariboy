@@ -36,7 +36,7 @@ func Load[T any](defaults T) (T, error) {
 		return defaults, err
 	}
 	defer assets.Close()
-	schema, err := readFile(assets, "schema.json")
+	schema, err := readFile(assets, "schema.json", false)
 	if err != nil {
 		return defaults, err
 	}
@@ -96,6 +96,11 @@ func openData(parent *os.Root, raw []byte) (*File, error) {
 	if err != nil {
 		return nil, err
 	}
+	info, err := data.Stat(".")
+	if err != nil || !private(info) {
+		data.Close()
+		return nil, errors.New("expected a private module data directory owned by the operator")
+	}
 	return &File{data, schema}, nil
 }
 
@@ -123,7 +128,12 @@ func subdir(parent *os.Root, names ...string) (*os.Root, error) {
 	return subdir(child, names[1:]...)
 }
 
-func readFile(dir *os.Root, name string) ([]byte, error) {
+func private(info os.FileInfo) bool {
+	stat := info.Sys().(*syscall.Stat_t)
+	return info.Mode().Perm()&0077 == 0 && stat.Uid == uint32(os.Geteuid()) && (info.IsDir() || stat.Nlink == 1)
+}
+
+func readFile(dir *os.Root, name string, requirePrivate bool) ([]byte, error) {
 	info, err := dir.Lstat(name)
 	if err != nil {
 		return nil, err
@@ -140,11 +150,14 @@ func readFile(dir *os.Root, name string) ([]byte, error) {
 	if err != nil || !os.SameFile(info, after) {
 		return nil, fmt.Errorf("%s: file changed", name)
 	}
+	if requirePrivate && !private(after) {
+		return nil, errors.New("expected a private module configuration file with one link owned by the operator")
+	}
 	return io.ReadAll(file)
 }
 
 func (f *File) read() ([]byte, error) {
-	raw, err := readFile(f.data, filename)
+	raw, err := readFile(f.data, filename, true)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -211,8 +224,26 @@ func (f field) secrets(obj, original map[string]any) {
 	}
 }
 
+// Lock the pinned directory because each save replaces the file inode.
+func (f *File) lock() (*os.File, error) {
+	dir, err := f.data.Open(".")
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(dir.Fd()), syscall.LOCK_EX); err != nil {
+		dir.Close()
+		return nil, err
+	}
+	return dir, nil
+}
+
 // Set changes one non-secret scalar by its dotted path.
 func (f *File) Set(key, raw string) error {
+	lock, err := f.lock()
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
 	obj, err := f.values()
 	if err != nil {
 		return err
@@ -220,12 +251,15 @@ func (f *File) Set(key, raw string) error {
 	scope, schema := obj, f.schema
 	parts := strings.Split(key, ".")
 	for i, k := range parts {
+		if !propertyName.MatchString(k) {
+			return &ValidationError{"config", "invalid key"}
+		}
 		child, ok := schema.Properties[k]
 		if !ok {
-			return fmt.Errorf("config.%s: unknown key", key)
+			return &ValidationError{"config." + strings.Join(parts[:i+1], "."), "unknown key"}
 		}
 		if child.Secret {
-			return fmt.Errorf("config.%s: use edit for secrets", key)
+			return &ValidationError{"config." + strings.Join(parts[:i+1], "."), "use edit for secrets"}
 		}
 		if i == len(parts)-1 {
 			value, err := child.parseValue(key, raw)
@@ -271,24 +305,29 @@ func (f *File) Edit(editor func(string) error) error {
 	if err := editor(filepath.Join(f.data.Name(), tmp)); err != nil {
 		return err
 	}
-	edited, err := readFile(f.data, tmp)
+	edited, err := readFile(f.data, tmp, true)
 	if err != nil {
 		return err
 	}
 	if bytes.Equal(raw, edited) {
-		return errors.New("config.yaml: no changes")
+		return &ValidationError{filename, "no changes"}
 	}
 	obj, err := parseYAML(edited)
 	if err != nil {
 		return err
 	}
 	f.schema.secrets(obj, original)
+	lock, err := f.lock()
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
 	current, err := f.read()
 	if err != nil {
 		return err
 	}
 	if !bytes.Equal(before, current) {
-		return errors.New("config.yaml changed during edit")
+		return &ValidationError{filename, "file changed during edit"}
 	}
 	return f.save(obj)
 }

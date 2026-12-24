@@ -102,8 +102,12 @@ backup or swap files for sensitive edits. The editor and `get` (including
 omit the key to keep a stored value. The CLI rejects `set` for secret
 fields. Keep credentials out of shell arguments and history.
 
-The file is `$TARIBOY_MODULE_DATA_DIR/config.yaml`. The CLI validates a
-private copy before atomic replacement. If the file is invalid, `edit`
+The file is `$TARIBOY_MODULE_DATA_DIR/config.yaml`. The operator must own
+the data directory, settings file and editor draft. Keep the directory
+private (0700) and the files private (0600), without hard links.
+The CLI checks the storage format, serializes writes and validates a
+private copy before atomic replacement. If another writer saves during
+an edit, reopen the file to review the changes. If the file is invalid, `edit`
 starts with a fresh template. Review all values before saving and re-enter
 secrets if the YAML could not be parsed. Leaving the template unchanged
 preserves the original file. After saving, run `tariboy module restart sample`

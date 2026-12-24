@@ -14,6 +14,7 @@ import (
 	"slices"
 
 	"github.com/alekzonder/tariboy/next/core/internal/storage"
+	"github.com/alekzonder/tariboy/next/libs/imagekit/paths"
 	"github.com/alekzonder/tariboy/next/libs/moduleproto"
 )
 
@@ -107,6 +108,9 @@ func InstalledAsset(ctx context.Context, base, name, kind string) (moduleproto.A
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() {
 		return zero, errors.New("missing or invalid core database")
+	}
+	if err := paths.EnsureFormat(base); err != nil {
+		return zero, err
 	}
 	uri := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro"}
 	db, err := sql.Open("sqlite", uri.String())
