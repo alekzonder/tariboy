@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { CoreThreadGetResult } from "@tariboy/core-client";
 import type { useConversation, ConversationItem } from "@tariboy/conversation";
 import {
@@ -156,7 +156,6 @@ function Feed({ model, title }: { model: Model; title: string }) {
     if (el.scrollHeight - el.scrollTop - el.clientHeight <= 2) {
       reading.following = true;
       reading.more = false;
-      setMore(false);
       return;
     }
     reading.following = false;
@@ -170,6 +169,20 @@ function Feed({ model, title }: { model: Model; title: string }) {
     if (reading.anchor)
       reading.offset = children[index + 1].getBoundingClientRect().top - top;
   }
+  // A route change can unmount the feed before queued scroll and toggle events.
+  const saveOnLeave = useEffectEvent(() => {
+    const el = feed.current;
+    const rows = column.current?.children;
+    if (!el || !rows) return;
+    if (el.clientHeight) remember(el);
+    reading.expanded.clear();
+    ids.forEach((id, index) => {
+      const row = rows[index + 1];
+      if (row instanceof HTMLDetailsElement && row.open)
+        reading.expanded.add(id);
+    });
+  });
+  useLayoutEffect(() => () => saveOnLeave(), []);
   useLayoutEffect(() => {
     const el = feed.current!;
     if (reading.following) {
@@ -206,7 +219,10 @@ function Feed({ model, title }: { model: Model; title: string }) {
         role="region"
         aria-label="Conversation"
         tabIndex={0}
-        onScroll={(e) => remember(e.currentTarget)}
+        onScroll={(e) => {
+          remember(e.currentTarget);
+          if (reading.following) setMore(false);
+        }}
       >
         <div
           ref={column}
