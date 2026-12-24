@@ -176,10 +176,11 @@ Common credential fields and shell environment assignments are masked as
 may contain sensitive values that masking cannot recognize. A command preview includes up to the first and last four lines within
 2 KiB. Suspected credential dumps are suppressed. Treat all output as
 private, including event and history RPCs. When a thread needs approval, press F2.
-Multiple requests are numbered and show their matching commands when
-available. Select one to inspect its request ID and directory. Review the thread
-directory and matching tool details when provided. Scroll with PgUp and
-PgDn. Back leaves the request pending. Choosing an answer with Enter
+Multiple requests are numbered. Select one to inspect its request ID
+and directory. The status bar and review dialog show the permission
+summary or `Tool details unavailable`. For requests from older shims,
+the workspace can also display matching tool details. Scroll with PgUp
+and PgDn. Back leaves the request pending. Choosing an answer with Enter
 or a click sends it immediately. Only choices offered by the harness
 are available. If details are missing, check the thread before allowing.
 Other actions returns to the session commands.

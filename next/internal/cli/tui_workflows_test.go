@@ -163,7 +163,7 @@ func TestTUIConcurrentPermissions(t *testing.T) {
 	th.ID, th.CWD, th.Status = "abc", "/test", "permission"
 	th.Permissions = []harnesskit.Event{
 		{Kind: "permission", Text: "execute", PermissionID: "p1", ItemID: "a", RequestID: "r", Choices: []string{"allow", "deny"}},
-		{Kind: "permission", Category: "execute", PermissionID: "p2", ItemID: "b", RequestID: "r", Options: []harnesskit.PermissionOption{{ID: "allow_session", Label: "Allow for this session"}, {ID: "deny", Label: "Deny once"}}},
+		{Kind: "permission", Category: "execute", Detail: "$ date", PermissionID: "p2", ItemID: "b", RequestID: "r", Options: []harnesskit.PermissionOption{{ID: "allow_session", Label: "Allow for this session"}, {ID: "deny", Label: "Deny once"}}},
 	}
 	m.sessions = []sessionRow{threadRow(th)}
 	m.open(m.sessions[0].target)
@@ -248,5 +248,28 @@ func TestTUIReviewTarget(t *testing.T) {
 	m.form("thread remove", map[string]string{"id": "ABCDEFGHIJKLMNOPQRSTXYZ123"})
 	if !strings.Contains(m.View().Content, "XYZ123") {
 		t.Fatal(m.View().Content)
+	}
+}
+
+func TestTUITypedPermissionDetails(t *testing.T) {
+	for _, tc := range []struct{ detail, want string }{{"$ echo …", "$ echo …"}, {"", "Tool details unavailable"}} {
+		m := navModel(t)
+		var th core.Thread
+		th.ID, th.Status = "abc", "permission"
+		th.Permissions = []harnesskit.Event{{
+			Kind: "permission", PermissionID: "p", ItemID: "a", RequestID: "r", Category: "execute", Detail: tc.detail,
+			Options: []harnesskit.PermissionOption{{ID: "deny", Label: "Deny once"}},
+		}}
+		m.sessions = []sessionRow{threadRow(th)}
+		m.open(m.sessions[0].target)
+		const secret = "sk-veryprivatekey123"
+		m.events = timeline{{Kind: "tool", ItemID: "a", RequestID: "r", Command: "echo " + secret}}
+		status := m.liveStatus(m.current(), 120)
+		m.actions()
+		for _, text := range []string{status, m.top().text.GetContent()} {
+			if strings.Contains(text, secret) || !strings.Contains(text, tc.want) {
+				t.Errorf("expected only the permission detail %q", tc.want)
+			}
+		}
 	}
 }

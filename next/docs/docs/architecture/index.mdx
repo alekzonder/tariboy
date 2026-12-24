@@ -152,6 +152,8 @@ before the upgrade may return only `Text` and `Choices`.
 
 Only operators can call `core.thread.respond`. For example, when the request
 offers `deny`, send `{"id":"ID","permission":"PERMISSION_ID","choice":"deny"}`.
-An invalid choice leaves the request pending. Answering one request leaves
-the others available. After a stale decision or lost reply, reread the
-current list. Never retry automatically or infer approval from disappearance.
+An invalid choice leaves the request pending. Allowing or denying one request
+leaves the others available. Choosing **Cancel turn** immediately retires
+all pending requests for that turn. After a stale decision or lost reply,
+reread the current list. Never retry automatically or infer approval from
+disappearance.
