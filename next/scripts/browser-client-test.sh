@@ -4,7 +4,7 @@ set -euo pipefail
 tmp=$(mktemp -d /tmp/tb-browser.XXXXXXXX)
 trap 'rm -r "$tmp"' EXIT
 if [[ -z ${1:-} ]]; then
-    go build -o "$tmp/" ./cmd/tariboyd ./cmd/tariboy-shim ./cmd/tariboy-mail
+    go build -o "$tmp/" ./cmd/tariboyd ./cmd/tariboy ./cmd/tariboy-shim ./cmd/tariboy-mail
 fi
 cache="${XDG_CACHE_HOME:-$HOME/.cache}"
 if [[ $OSTYPE == darwin* ]]; then cache="$HOME/Library/Caches"; fi
