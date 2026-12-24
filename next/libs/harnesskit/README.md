@@ -264,7 +264,9 @@ An empty creation request selects `ask` for threads and `auto-review` or
 preserves the harness settings. Use `config.PermissionCatalog(ctx)` for the
 selected mode and set Iteration for an autonomous session. The method probes
 `--version` on the launch PATH and narrows `Fields["permission_mode"]`
-to verified choices. If no version is available, choose `default` explicitly.
+to verified choices. Version probes apply the managed credential filter to
+the inherited environment even before a proxy is configured. If no version
+is available, choose `default` explicitly.
 Launch checks the actual executable or session handshake again.
 
 Codex supports `read-only`, `deny`, `auto-review` and `full-access`.

@@ -153,3 +153,34 @@ func TestClaudePermissionSession(t *testing.T) {
 		s.Close()
 	}
 }
+
+func TestPermissionProbesStripCredentials(t *testing.T) {
+	for _, source := range []string{"configured", "inherited"} {
+		t.Run(source, func(t *testing.T) {
+			c := processFixture(t, "codex", "exec", `
+test "$1" = --version || exit 1
+test -z "$OPENAI_API_KEY$ANTHROPIC_AUTH_TOKEN$CLAUDE_CODE_OAUTH_TOKEN" || exit 2
+test -z "$CLAUDE_CODE_USE_BEDROCK$OPENCODE_CONFIG_CONTENT$TARIBOY_PROXY_URL" || exit 3
+echo codex-cli 0.178.0`)
+			for _, key := range []string{"OPENAI_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "OPENCODE_CONFIG_CONTENT", "TARIBOY_PROXY_URL"} {
+				if source == "inherited" {
+					t.Setenv(key, "private")
+				} else {
+					c.Env = append(c.Env, key+"=private")
+				}
+			}
+			if source == "inherited" {
+				t.Setenv("PATH", c.CWD)
+				c.Env = nil
+			}
+			caps, err := c.PermissionCatalog(t.Context())
+			if err != nil || caps.Fields["permission_mode"].Default != "auto-review" {
+				t.Errorf("permission catalog could not verify the clean probe: %v, %v", caps.Version, err)
+			}
+			c.PermissionMode = "auto-review"
+			if _, err := Preflight(t.Context(), c); err != nil {
+				t.Errorf("permission preflight failed: %v", err)
+			}
+		})
+	}
+}

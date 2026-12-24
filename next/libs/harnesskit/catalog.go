@@ -267,6 +267,16 @@ func (c Config) validateProxy(caps Capabilities) error {
 	return nil
 }
 
+func withoutCredentials(env []string) []string {
+	clean := make([]string, 0, len(env))
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, "ANTHROPIC_") && !strings.HasPrefix(kv, "OPENAI_") && !strings.HasPrefix(kv, "CLAUDE_CODE_USE_") && !strings.HasPrefix(kv, "OPENCODE_CONFIG") && !strings.HasPrefix(kv, "TARIBOY_PROXY_URL=") && !strings.HasPrefix(kv, "CLAUDE_CODE_OAUTH_TOKEN=") {
+			clean = append(clean, kv)
+		}
+	}
+	return clean
+}
+
 func (c Config) environment() []string {
 	env := c.Env
 	if env == nil {
@@ -275,12 +285,7 @@ func (c Config) environment() []string {
 	if c.Proxy == nil {
 		return env
 	}
-	clean := make([]string, 0, len(env))
-	for _, kv := range env {
-		if !strings.HasPrefix(kv, "ANTHROPIC_") && !strings.HasPrefix(kv, "OPENAI_") && !strings.HasPrefix(kv, "CLAUDE_CODE_USE_") && !strings.HasPrefix(kv, "OPENCODE_CONFIG") && !strings.HasPrefix(kv, "TARIBOY_PROXY_URL=") && !strings.HasPrefix(kv, "CLAUDE_CODE_OAUTH_TOKEN=") {
-			clean = append(clean, kv)
-		}
-	}
+	clean := withoutCredentials(env)
 	switch c.Harness {
 	case "codex":
 		return append(clean, "OPENAI_API_KEY=sk-local")
