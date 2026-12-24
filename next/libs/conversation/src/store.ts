@@ -9,6 +9,7 @@ import {
   reconcile,
   type Timeline,
   type Gap,
+  type Boundary,
 } from "./reconcile.ts";
 
 export type ConversationSource = Pick<
@@ -44,7 +45,7 @@ export function createConversation(
   let prior: Timeline = new Map();
   let live: Timeline = new Map();
   let history: Timeline = new Map();
-  const boundaries = new Map<string, string>();
+  const boundaries = new Map<string, Boundary>();
   let state: State = { ids: [], items: new Map(), isLoading: true, delivery };
   let frame: number | undefined;
   let cursor: { run_id: string; after: bigint } | undefined;

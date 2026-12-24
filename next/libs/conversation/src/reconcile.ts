@@ -3,6 +3,7 @@ import type { SchemaCoreThreadEvent as Event } from "@tariboy/core-client";
 export type ConversationItem = Event | Pick<Event, "Text" | "Kind">;
 export type Timeline = Map<string, ConversationItem>;
 export type Gap = { before: Timeline; at: Timeline };
+export type Boundary = { id: string; after: boolean };
 
 function kind(e: Event) {
   return e.Kind === "delta" ? "message" : e.Kind === "result" ? "tool" : e.Kind;
@@ -69,6 +70,15 @@ function aliases(history: Timeline, live: Timeline, run: string) {
   return keys;
 }
 
+const terminalToolStates = new Set([
+  "completed",
+  "failed",
+  "cancelled",
+  "canceled",
+  "interrupted",
+  "declined",
+]);
+
 function fuller(snapshot: ConversationItem, current: ConversationItem) {
   if (current.Kind === "tool")
     return { ...snapshot, ...current, Text: current.Text || snapshot.Text };
@@ -83,7 +93,7 @@ export function reconcile(
   history: Timeline,
   live: Timeline,
   run: string,
-  boundaries?: Map<string, string>,
+  boundaries?: Map<string, Boundary>,
 ) {
   if (!history.size) return new Map(live);
   const keys = aliases(history, live, run);
@@ -99,13 +109,32 @@ export function reconcile(
   for (const [id, snapshot] of history) {
     const key = keys.get(id) ?? id;
     const current = live.get(key);
-    const anchor = current ? key : boundaries?.get(id);
-    if (anchor && !items.has(anchor)) insertBefore(anchor);
+    const boundary = current ? undefined : boundaries?.get(id);
+    const anchor = current ? key : boundary?.id;
+    if (anchor && !items.has(anchor)) {
+      insertBefore(anchor);
+      if (boundary?.after && pending[offset]) items.set(...pending[offset++]);
+    }
     if (pending[offset]?.[0] === key) offset++;
     items.set(key, current ? fuller(snapshot, current) : snapshot);
   }
   insertBefore();
   return items;
+}
+
+// KMP finds the longest suffix of history matching a prefix of live output in linear time.
+function overlap(history: string, live: string) {
+  const length = Math.min(history.length, live.length);
+  const prefix = new Uint32Array(length);
+  function advance(matched: number, char: string) {
+    while (matched && live[matched] !== char) matched = prefix[matched - 1];
+    return live[matched] === char ? matched + 1 : 0;
+  }
+  for (let i = 1; i < length; i++) prefix[i] = advance(prefix[i - 1], live[i]);
+  let matched = 0;
+  for (let i = history.length - length; i < history.length; i++)
+    matched = advance(matched, history[i]);
+  return matched;
 }
 
 export function mergeHistory(
@@ -114,7 +143,7 @@ export function mergeHistory(
   run: string,
   live: Timeline,
   gap: Gap | undefined,
-  boundaries: Map<string, string>,
+  boundaries: Map<string, Boundary>,
 ) {
   const next: Timeline = new Map();
   append(next, events, run, true);
@@ -146,20 +175,25 @@ export function mergeHistory(
   const seen = new Set<string>();
   let anchor =
     gap && Array.from(gap.at.keys()).find((id) => !gap.before.has(id));
+  const fallback =
+    !anchor && gap ? Array.from(gap.before.keys()).at(-1) : undefined;
   for (const [id, native] of history) {
     const key = keys.get(id) ?? id;
     seen.add(key);
     // Unmatched pre-gap input belongs before newly recovered rows, even if its ACK comes later.
     if (anchor === key) anchor = undefined;
-    else if (anchor && !live.has(key) && !previous.has(id))
-      boundaries.set(id, anchor);
+    else if (!live.has(key) && !previous.has(id)) {
+      if (anchor) boundaries.set(id, { id: anchor, after: false });
+      else if (fallback) boundaries.set(id, { id: fallback, after: true });
+    }
     const current = live.get(key);
     if (!current) continue;
     if (native.Text.length < current.Text.length) lagging = true;
     if (!gap) continue;
     const before = gap.before.get(key);
     if (current.Kind === "tool" && current === before) {
-      live.set(key, fuller(current, native));
+      if ("Status" in current && !terminalToolStates.has(current.Status))
+        live.set(key, fuller(current, native));
       continue;
     }
     const at = gap.at.get(key);
@@ -168,27 +202,16 @@ export function mergeHistory(
     // Match the native snapshot at the gap boundary, then replay any later deltas.
     const prefix = before?.Text ?? "";
     const suffix = at.Text.slice(prefix.length);
-    const later = current.Text.slice(at.Text.length);
     if (
       !suffix ||
       !native.Text.startsWith(prefix) ||
       current.Text.startsWith(native.Text)
     )
       continue;
-    const index = native.Text.indexOf(
-      suffix,
-      Math.max(
-        prefix.length + 1,
-        native.Text.length - suffix.length - later.length,
-      ),
-    );
-    if (index < 0) continue;
-    const overlap = native.Text.slice(index + suffix.length);
-    if (later.startsWith(overlap))
-      live.set(key, {
-        ...current,
-        Text: native.Text + later.slice(overlap.length),
-      });
+    const received = current.Text.slice(prefix.length);
+    const shared = overlap(native.Text.slice(prefix.length + 1), received);
+    if (shared >= suffix.length)
+      live.set(key, { ...current, Text: native.Text + received.slice(shared) });
   }
   for (const [id, item] of live) {
     if ("Seq" in item && !seen.has(id)) lagging = true;
