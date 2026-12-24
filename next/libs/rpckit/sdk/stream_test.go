@@ -13,7 +13,7 @@ import (
 )
 
 func TestStreamDeliveryDuringReconnect(t *testing.T) {
-	for _, action := range []string{"resume", "stop", "complete", "close"} {
+	for _, action := range []string{"resume", "history", "stop", "complete", "close"} {
 		t.Run(action, func(t *testing.T) {
 			r := new(rpckit.Registry)
 			reads := make(chan uint64, 3)
@@ -26,11 +26,12 @@ func TestStreamDeliveryDuringReconnect(t *testing.T) {
 				return true, rpckit.PeerFromContext(ctx).Notify(ctx, "daemon.streamed", rpckit.Batch[string]{SubscriptionID: id, Page: rpckit.Page[string]{Generation: "g", Seq: after + 1, Events: []string{"item"}, Complete: action == "complete"}})
 			}))
 			check(t, rpckit.Register(r, "daemon.unwatch", func(context.Context, map[string]string) (bool, error) { return true, nil }))
+			check(t, rpckit.Register(r, "core.history", func(context.Context, struct{}) (bool, error) { return true, nil }))
 			discovered := make(chan bool, 3)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 				if q.URL.Path == "/openrpc.json" {
 					discovered <- true
-					fmt.Fprint(w, `{"x-tariboy-apis":{"core":"1.5.0"},"methods":[{"name":"core.log","x-tariboy-transports":["ws"],"x-tariboy-stream":{"mode":"buffered"}},{"name":"daemon.stream","x-tariboy-transports":["ws"]}]}`)
+					fmt.Fprint(w, `{"x-tariboy-apis":{"core":"1.5.0"},"methods":[{"name":"core.history","x-tariboy-transports":["ws"]},{"name":"core.log","x-tariboy-transports":["ws"],"x-tariboy-stream":{"mode":"buffered"}},{"name":"daemon.stream","x-tariboy-transports":["ws"]}]}`)
 					return
 				}
 				r.ServeHTTP(w, q)
@@ -48,7 +49,11 @@ func TestStreamDeliveryDuringReconnect(t *testing.T) {
 				started <- b.Seq
 				if b.Seq == 1 {
 					<-release
-					if action == "stop" {
+					if action == "history" {
+						refresh, cancel := context.WithTimeout(WithWebSocket(ctx), time.Second)
+						defer cancel()
+						stopped <- c.Call(refresh, "core.history", struct{}{}, nil)
+					} else if action == "stop" {
 						stopped <- stop()
 					}
 				}
@@ -72,13 +77,13 @@ func TestStreamDeliveryDuringReconnect(t *testing.T) {
 			case <-time.After(60 * time.Millisecond):
 			}
 			close(release)
-			if action == "stop" {
+			if action == "stop" || action == "history" {
 				check(t, await(t, stopped))
 			}
 			if action != "close" {
 				check(t, await(t, restored))
 			}
-			if action == "resume" {
+			if action == "resume" || action == "history" {
 				if t.Failed() {
 					return
 				}

@@ -49,6 +49,13 @@ const servers = ["A", "B"].map((id, i) => ({
   url: "http://127.0.0.1:" + (31001 + i),
   mode: "local" as const,
 }));
+function withIdentity(call: (...args: unknown[]) => unknown) {
+  return (method: string, ...args: unknown[]) =>
+    method === "daemon.identity"
+      ? Promise.resolve({ installation_id: "one", principal_id: "user" })
+      : call(method, ...args);
+}
+
 const cursor = BigInt("9007199254740993");
 type Params = { id: string; after: bigint };
 const op = {
@@ -179,7 +186,7 @@ test("isolatesProfiles", async () => {
     login,
     logout,
     close,
-    call,
+    call: withIdentity(call),
     refresh: async () => ({ "x-tariboy-apis": { core: version } }),
     watch: vi.fn(async () => async () => {}),
     stream: vi.fn(),
@@ -245,7 +252,7 @@ test("discovery changes with modules and interrupted commands are never replayed
     })
     .mockResolvedValue({ "x-tariboy-apis": { core: version, echo: "2.0.0" } });
   const fake = {
-    call,
+    call: withIdentity(call),
     refresh,
     close: vi.fn(),
     watch: vi.fn(async (method, _params, next) => {
@@ -466,7 +473,7 @@ test("reconnect restores reads only and a later frame cannot leak across sign ou
     return async () => {};
   });
   const fake = {
-    call,
+    call: withIdentity(call),
     watch,
     close: vi.fn(),
     logout: vi.fn(),
@@ -508,7 +515,7 @@ test("reconnect restores reads only and a later frame cannot leak across sign ou
   await screen.findByText("offline//");
   await act(async () => model.reconnect("A"));
   await screen.findByText("connected/online/");
-  expect(fake.reconnect).toHaveBeenCalledOnce();
+  expect(fake.reconnect).toHaveBeenCalledExactlyOnceWith({ restore: true });
   expect(call).toHaveBeenCalledOnce();
   const receive = vi.fn();
   await rpc.watch("core.data", params, receive, vi.fn());

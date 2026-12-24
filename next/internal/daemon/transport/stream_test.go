@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"net"
 	"strings"
 	"testing"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/moduleproto"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit/sdk"
+	client "github.com/alekzonder/tariboy/next/sdk/go/core"
 )
 
 type streamProvider struct {
@@ -158,4 +160,35 @@ func TestStreamAccountClose(t *testing.T) {
 	if len(ends) != 0 {
 		t.Fatal("stream ended twice")
 	}
+}
+
+func TestThreadAdapterDisconnect(t *testing.T) {
+	r := new(rpckit.Registry)
+	check(t, rpckit.Register(r, "core.thread.send", func(ctx context.Context, _ struct{}) (bool, error) {
+		return false, rpckit.PeerFromContext(ctx).Close()
+	}))
+	s, url, _ := serve(t, r, nil)
+	s.threads = streamThread{}
+	c, err := sdk.New("http"+strings.TrimPrefix(url, "ws"), sdk.Options{Bearer: "valid"})
+	check(t, err)
+	defer c.Close()
+	run := "new"
+	events := make(chan client.CoreThreadEventsParams, 3)
+	failures := make(chan error, 3)
+	stop, err := client.NewClient(c).Core.Thread.WatchEvents(t.Context(), client.CoreThreadWatchParams{Id: "ok", RunId: &run},
+		func(b client.CoreThreadEventsParams) { events <- b }, func(err error) { failures <- err })
+	check(t, err)
+	await(t, events)
+	ctx := rpckit.WithAPIVersion(t.Context(), "1.5.0")
+	if c.Call(sdk.WithWebSocket(ctx), "core.thread.send", struct{}{}, nil) == nil {
+		t.Fatal("expected disconnect")
+	}
+	if err := await(t, failures); err != net.ErrClosed {
+		t.Fatal(err)
+	}
+	check(t, c.Reconnect(ctx))
+	if batch := await(t, events); batch.Id != "ok" || batch.RunId != run {
+		t.Fatal(batch)
+	}
+	check(t, stop())
 }

@@ -365,9 +365,15 @@ test.each([alice, bob])(
       };
       return async () => {};
     });
-    transport.reconnect = async () => {
-      pending = batch();
-    };
+    const subscriptions = vi.fn();
+    transport.reconnect = vi.fn(async ({ restore = true } = {}) => {
+      if (restore) {
+        // The SDK waits for already queued batches before sending the cursor.
+        await pending;
+        subscriptions("t");
+        await batch();
+      }
+    });
     await model.connections
       .rpc("A")
       .stream("core.thread.watch", { id: "t" }, {}, receive, vi.fn());
@@ -376,7 +382,9 @@ test.each([alice, bob])(
     let restoring!: Promise<void>;
     await act(async () => {
       restoring = model.reconnect("A");
+      pending = batch();
     });
+    expect(transport.reconnect).not.toHaveBeenCalled();
     expect(receive).not.toHaveBeenCalled();
     expect(processed).toBe(false);
     await act(async () => {
@@ -384,6 +392,10 @@ test.each([alice, bob])(
       await restoring;
       await pending;
     });
-    expect(receive).toHaveBeenCalledTimes(identity === alice ? 1 : 0);
+    expect(transport.reconnect).toHaveBeenCalledWith({
+      restore: identity === alice,
+    });
+    expect(subscriptions).toHaveBeenCalledTimes(identity === alice ? 1 : 0);
+    expect(receive).toHaveBeenCalledTimes(identity === alice ? 2 : 0);
   },
 );

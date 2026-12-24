@@ -238,9 +238,9 @@ export class Connection {
     return AbortSignal.any(signals)
   }
 
-  #reset(close = false, denied?: HttpError) {
+  #reset(close = false, denied?: HttpError, keepCredentials = false) {
     const watches = [...this.#watches.values()]
-    this.#token = ''
+    if (!keepCredentials) this.#token = ''
     this.#lifetime.abort(denied)
     this.#watches.clear()
     this.#disconnect(new ConnectionError('Connection closed'))
@@ -515,14 +515,17 @@ export class Connection {
     }
   }
 
-  async reconnect() {
+  // A changed identity retires the previous subscriptions, pending requests
+  // and terminals while retaining the credential used to verify this session.
+  async reconnect({ restore = true } = {}) {
     this.#lifetime.signal.throwIfAborted()
-    if (!this.#disconnected && this.#opening) this.#disconnect(new ConnectionError('Reconnecting'))
-    const restore = [...this.#watches.values()]
+    if (!restore) this.#reset(false, undefined, true)
+    else if (!this.#disconnected && this.#opening) this.#disconnect(new ConnectionError('Reconnecting'))
+    const watches = [...this.#watches.values()]
     this.#disconnected = false
     await this.refresh()
     await this.#rpcSocket()
-    await Promise.all(restore.map(watch => {
+    await Promise.all(watches.map(watch => {
       if (this.#watches.get(watch.id) === watch) return this.#activate(watch).catch(error => {
         if (watch.stream) watch.stream.finish({ reason: 'error', error })
         else watch.onError(error)
