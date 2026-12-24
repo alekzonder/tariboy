@@ -3,7 +3,9 @@ package harnesskit
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -168,5 +170,84 @@ func TestCodexCancelRetiresPendingPermissions(t *testing.T) {
 	}
 	if !s.cancelling || len(s.Snapshot().Permissions) != 0 {
 		t.Fatal("turn cancellation left pending requests")
+	}
+}
+
+func TestApprovalAdmissionBudget(t *testing.T) {
+	s, wire := approvalSession()
+	s.codex, s.iteration = true, true
+	request := func(id int, item string) {
+		t.Helper()
+		f := frame{ID: json.RawMessage(strconv.Itoa(id)), Method: "item/commandExecution/requestApproval", Params: object{
+			"threadId": "native", "turnId": "turn", "itemId": item,
+		}}
+		if !s.dispatch(f) {
+			t.Fatal("connection closed")
+		}
+	}
+	request(1, strings.Repeat("x", 1<<20))
+	request(2, strings.Repeat("<", 2048))
+	if len(s.Snapshot().Permissions) != 0 || strings.Count(wire.String(), `"error"`) != 2 {
+		t.Error("oversized request admitted")
+	}
+	for i := range 65 {
+		request(3+i, "bounded")
+	}
+	if len(s.Snapshot().Permissions) != 64 || strings.Count(wire.String(), `"error"`) != 3 || strings.Contains(wire.String(), "accept") {
+		t.Fatal("excess requests must fail closed")
+	}
+}
+
+func TestClaudeApprovalEncodingLimit(t *testing.T) {
+	s, wire := approvalSession()
+	s.claude = &claudeState{}
+	s.caps.Permissions = Supported
+	// The inbound frame fits, but every '<' in updatedInput expands to six bytes.
+	line := []byte(`{"type":"control_request","request_id":"ask","request":{"subtype":"can_use_tool","tool_name":"Write","input":{"content":"` + strings.Repeat("<", maxFrame/6) + `"}}}`)
+	if !s.claudeFrame(line) {
+		t.Fatal("valid request rejected")
+	}
+	e := nextEvent(t, s, "permission")
+	if err := s.Respond(e.PermissionID, "allow"); err != ErrInvalid || wire.Len() != 0 {
+		t.Fatal("unexpected write", err)
+	}
+	if pending := s.Snapshot().Permissions; len(pending) != 1 || pending[0].PermissionID != e.PermissionID {
+		t.Fatal("pre-write rejection lost pending request")
+	}
+	if err := s.Respond(e.PermissionID, "deny"); err != nil || !strings.Contains(wire.String(), `"behavior":"deny"`) || len(s.Snapshot().Permissions) != 0 {
+		t.Fatal("unable to deny", err)
+	}
+}
+
+type shortApprovalWire struct{ approvalWire }
+
+func (w *shortApprovalWire) Write(p []byte) (int, error) {
+	w.Buffer.Write(p[:1])
+	return 1, io.ErrShortWrite
+}
+
+func TestClaudeApprovalPartialWrite(t *testing.T) {
+	s, _ := approvalSession()
+	wire := &shortApprovalWire{}
+	s.once.Do(func() {}) // No child process to stop on this in-memory wire.
+	s.stdin, s.claude, s.caps.Permissions = wire, &claudeState{}, Supported
+	if !s.claudeAsk(object{"request_id": "ask", "request": object{"subtype": "can_use_tool"}}) {
+		t.Fatal("valid request rejected")
+	}
+	id := nextEvent(t, s, "permission").PermissionID
+	if err := s.Respond(id, "allow"); err != ErrClosed || len(s.Snapshot().Permissions) != 0 {
+		t.Fatal("uncertain request left pending", err)
+	}
+	if err := s.Respond(id, "deny"); err != ErrInvalid || wire.Len() != 1 {
+		t.Fatal("second write after uncertain delivery", err)
+	}
+}
+
+func TestClaudeOversizedApprovalMetadata(t *testing.T) {
+	s, wire := approvalSession()
+	s.claude, s.caps.Permissions = &claudeState{}, Supported
+	if !s.claudeAsk(object{"request_id": "ask", "request": object{"subtype": "can_use_tool", "tool_use_id": strings.Repeat("x", 8192)}}) ||
+		len(s.Snapshot().Permissions) != 0 || !strings.Contains(wire.String(), `"behavior":"deny"`) {
+		t.Fatal("oversized request not denied")
 	}
 }

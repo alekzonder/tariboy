@@ -315,7 +315,12 @@ func (s *Session) permission(f frame) bool {
 	return s.acpPermission(f)
 }
 
-func (s *Session) ask(a approval, e Event) {
+func (s *Session) ask(a approval, e Event) bool {
+	// Keep the full set of actionable permissions within 512 KiB plus array separators.
+	const maxMetadata = 8 << 10
+	if len(s.permissions) >= 64 || len(a.id) > maxMetadata || len(e.ItemID)+len(s.id)+len(s.turn) > maxMetadata {
+		return false
+	}
 	id := "perm_" + uuid.NewString()
 	e.Kind, e.PermissionID, e.Text = "permission", id, e.Category
 	for _, option := range permissionOptions {
@@ -331,11 +336,16 @@ func (s *Session) ask(a approval, e Event) {
 	e.Seq = s.seq + 1
 	e.SessionID = s.id
 	e.RequestID = s.turn
+	raw, err := json.Marshal(e)
+	if err != nil || len(raw) > maxMetadata {
+		return false
+	}
 	a.event = e
 	s.permissions[id] = a
 	e.Choices = slices.Clone(e.Choices)
 	e.Options = slices.Clone(e.Options)
 	s.emit(e)
+	return true
 }
 
 func (s *Session) Respond(id, choice string) error {
@@ -352,12 +362,21 @@ func (s *Session) Respond(id, choice string) error {
 	if !ok {
 		return ErrInvalid
 	}
+	err := s.writeDecision(p, v)
+	// ErrInvalid precedes any write. An uncertain delivery must still retire the request.
+	if err == ErrInvalid {
+		return err
+	}
 	if s.codex && v == "cancel" {
 		s.cancelling = true
 		clear(s.permissions)
 	} else {
 		delete(s.permissions, id)
 	}
+	return err
+}
+
+func (s *Session) writeDecision(p approval, v string) error {
 	if s.claude != nil {
 		return s.claudeRespond(p, v)
 	}

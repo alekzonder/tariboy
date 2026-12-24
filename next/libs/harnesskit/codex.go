@@ -377,6 +377,5 @@ func (s *Session) codexPermission(f frame) bool {
 			return false
 		}
 	}
-	s.ask(approval{id: f.ID, options: choices}, e)
-	return true
+	return s.ask(approval{id: f.ID, options: choices}, e)
 }

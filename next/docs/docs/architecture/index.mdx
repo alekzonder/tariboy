@@ -180,7 +180,12 @@ Core API 1.6 adds optional `cwd` and `permissions` to the watched
 the agent's current settings. A running session with explicit `ask` uses
 the same permission events and options as Threads. Replace the pending
 list on every snapshot, treating an absent list as empty. A request can
-remain pending after the event leaves the output buffer.
+remain pending after the event leaves the output buffer. To fit the
+RPC frame, the snapshot retains pending decisions and drops older
+events first, setting `gap`. Session adapters reject requests beyond
+64 pending approvals or 8 KiB per encoded permission event or native
+request ID. If Claude cannot encode an approval within its frame
+limit, the operator can still deny the pending request.
 
 Only operators can call `core.iteration.respond`. Supply the iteration
 ID as `id`, a current `PermissionID` as `permission` and the selected option
