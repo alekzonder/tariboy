@@ -22,17 +22,18 @@ type Program struct {
 }
 
 type Manifest struct {
-	CallerContext bool        `json:"caller_context,omitempty"`
-	Programs      []Program   `json:"programs,omitempty"`
-	Name          string      `json:"name"`
-	Version       string      `json:"version"`
-	Protocol      int         `json:"protocol"`
-	Binary        string      `json:"binary"`
-	Services      []Service   `json:"services,omitempty"`
-	Events        []string    `json:"events,omitempty"`
-	Commands      []Binding   `json:"commands,omitempty"`
-	Tools         []Binding   `json:"tools,omitempty"`
-	Permissions   Permissions `json:"permissions"`
+	Assets        map[string]string `json:"assets,omitempty"`
+	CallerContext bool              `json:"caller_context,omitempty"`
+	Programs      []Program         `json:"programs,omitempty"`
+	Name          string            `json:"name"`
+	Version       string            `json:"version"`
+	Protocol      int               `json:"protocol"`
+	Binary        string            `json:"binary"`
+	Services      []Service         `json:"services,omitempty"`
+	Events        []string          `json:"events,omitempty"`
+	Commands      []Binding         `json:"commands,omitempty"`
+	Tools         []Binding         `json:"tools,omitempty"`
+	Permissions   Permissions       `json:"permissions"`
 }
 
 type Service struct {
@@ -136,6 +137,9 @@ func checkObjectKeys(dec *json.Decoder, strictLevels int) error {
 func (m Manifest) Validate(available Permissions) error {
 	if !ValidName(m.Name) || !filename.MatchString(m.Version) || m.Protocol != Protocol {
 		return errors.New("invalid module name, version or protocol")
+	}
+	if err := m.validateAssets(); err != nil || m.Binary == "" {
+		return err
 	}
 	if !filename.MatchString(m.Binary) || strings.EqualFold(m.Binary, "module.json") {
 		return errors.New("invalid module binary")

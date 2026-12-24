@@ -45,6 +45,45 @@ See `libs/moduleproto/README.md` for manifest and handshake examples,
 for an installation exercise. Install only trusted code. API permissions
 do not sandbox the process.
 
+## Declared assets
+
+A package can also include static files. Declare each directory in
+`module.json` with its exact path relative to the package root.
+
+```json
+{
+  "name": "sample",
+  "protocol": 1,
+  "version": "1",
+  "assets": {"ui": "assets/ui"}
+}
+```
+
+Each kind is a manifest identifier and maps only to `assets/<kind>`.
+The host accepts directories and regular files below each declared root.
+Symlinks, special files and undeclared siblings are rejected. The approval
+digest covers the manifest, executable hashes and ordered asset paths
+with hashes of the copied bytes. Changing the path or contents of a file
+requires another preview. Keep private data outside the package.
+
+A package with assets can omit the binary if it declares no programs,
+services, events, commands, tools, caller context or permissions. Enable
+and restart verify this package without launching a process. It appears
+as enabled with running set to false. Disable withdraws its assets.
+
+A running provider with the exact `core.module.assets` method grant can
+request `{"kind":"ui"}` on its private channel. The result is a list of
+`moduleproto.Asset` descriptors for enabled packages with that kind. The
+host skips damaged packages and logs a warning. Each descriptor contains
+the module name, version, private local directory and SHA-256 digest for
+that kind. The operator API exposes only the relative declarations.
+
+Call `moduleproto.ReadAssets` with a current descriptor to obtain a verified
+in-memory `fs.FS` snapshot. The file contents stay off the RPC channel.
+Refresh the catalog before serving assets and retire snapshots when their
+descriptors disappear or change. Never publish local paths. Only install
+trusted packages. JavaScript from a module shares the application's access.
+
 ## Background commands
 
 An operation binding declares a typed command, stage identifiers with

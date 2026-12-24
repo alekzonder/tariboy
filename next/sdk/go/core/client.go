@@ -260,6 +260,7 @@ type SchemaCoreModuleInfo struct {
 	Running  bool                     `json:"running"`
 }
 type SchemaCoreModuleManifest struct {
+	Assets        *map[string]string          `json:"assets,omitempty"`
 	Binary        string                      `json:"binary"`
 	CallerContext *bool                       `json:"caller_context,omitempty"`
 	Commands      *[]SchemaCoreModuleBinding  `json:"commands,omitempty"`

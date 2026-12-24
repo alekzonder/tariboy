@@ -270,6 +270,11 @@ func (h *Host) start(ctx context.Context, name string, restart bool) error {
 	if err := restoreRemoval(root, info.Manifest); err != nil {
 		return err
 	}
+	if info.Manifest.Binary == "" {
+		if _, err := h.verifyPackage(ctx, info.Manifest); err != nil {
+			return err
+		}
+	}
 	if !info.Enabled {
 		if restart {
 			return errors.New("module disabled")
@@ -278,6 +283,9 @@ func (h *Host) start(ctx context.Context, name string, restart bool) error {
 			return err
 		}
 	} else if info.Running && !restart {
+		return nil
+	}
+	if info.Manifest.Binary == "" {
 		return nil
 	}
 	h.stop(name)
@@ -436,7 +444,12 @@ func restoreRemoval(root *os.Root, m moduleproto.Manifest) error {
 	} else if err != nil {
 		return err
 	}
-	if _, err := packageContents(root.FS(), staged, m); err != nil {
+	pkg, err := root.OpenRoot(staged)
+	if err != nil {
+		return err
+	}
+	defer pkg.Close()
+	if _, err := packageContents(pkg, m); err != nil {
 		return err
 	}
 	return root.Rename(staged, filepath.Join(m.Name, "package"))

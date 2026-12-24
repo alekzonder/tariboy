@@ -102,7 +102,7 @@ func (h *Host) PreviewDigest(ctx context.Context, path string) (moduleproto.Mani
 	if err != nil {
 		return m, "", err
 	}
-	digest, err := executables(path, "", m)
+	digest, _, err := packageFiles(path, "", m)
 	if err != nil {
 		return m, "", err
 	}
@@ -175,7 +175,7 @@ func (h *Host) install(ctx context.Context, path string, approved moduleproto.Pe
 	raw, err := json.Marshal(m)
 	if err == nil {
 		var digest []byte
-		digest, err = executables(path, dest, m)
+		digest, _, err = packageFiles(path, dest, m)
 		if err == nil && expected != "" && packageDigest(raw, digest) != expected {
 			err = changedPackage()
 		}
@@ -193,31 +193,46 @@ func (h *Host) install(ctx context.Context, path string, approved moduleproto.Pe
 	return Info{Manifest: m}, nil
 }
 
-// A crash can leave any prefix of the executable copies. Inspect everything
+// A crash can leave any prefix of the package copies. Inspect everything
 // before removing even one file, and never touch the adjacent data directory.
 func preparePackage(dir string, m moduleproto.Manifest) error {
 	if err := directory(dir); err != nil {
 		return err
 	}
-	entries, err := packageContents(os.DirFS(dir), ".", m)
+	root, err := moduleproto.OpenPackageRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	entries, err := packageContents(root, m)
 	if err != nil {
 		return err
 	}
 	for _, entry := range entries {
-		if err := os.Remove(filepath.Join(dir, entry.Name())); err != nil {
+		remove := root.Remove
+		if entry.IsDir() {
+			remove = root.RemoveAll
+		}
+		if err := remove(entry.Name()); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func packageContents(root fs.FS, dir string, m moduleproto.Manifest) ([]fs.DirEntry, error) {
-	entries, err := fs.ReadDir(root, dir)
+func packageContents(root *os.Root, m moduleproto.Manifest) ([]fs.DirEntry, error) {
+	entries, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
 		return nil, err
 	}
 	names := m.Executables()
 	for _, e := range entries {
+		if e.Name() == "assets" && e.IsDir() && len(m.Assets) > 0 {
+			if err := m.CheckAssets(root, true); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		if !e.Type().IsRegular() || !slices.Contains(names, e.Name()) {
 			return nil, errors.New("unexpected installed package contents")
 		}
@@ -274,30 +289,43 @@ func (h *Host) digest(ctx context.Context, name string) ([]byte, error) {
 }
 
 func (h *Host) verify(ctx context.Context, m moduleproto.Manifest) (string, error) {
+	_, err := h.verifyPackage(ctx, m)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(h.root, m.Name, "package", m.Binary), nil
+}
+
+func (h *Host) verifyPackage(ctx context.Context, m moduleproto.Manifest) (map[string]moduleproto.Asset, error) {
 	digest, err := h.digest(ctx, m.Name)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if err := m.Validate(m.Permissions); err != nil {
-		return "", errors.New("invalid installed module")
+		return nil, errors.New("invalid installed module")
 	}
 	dir := filepath.Join(h.root, m.Name, "package")
-	for _, path := range []string{h.root, filepath.Dir(dir), dir} {
+	for _, path := range []string{h.root, filepath.Dir(dir)} {
 		if err := checkDir(path); err != nil {
-			return "", err
+			return nil, err
 		}
 	}
-	if _, err := packageContents(os.DirFS(dir), ".", m); err != nil {
-		return "", err
-	}
-	hash, err := executables(dir, "", m)
+	root, err := moduleproto.OpenPackageRoot(dir)
 	if err != nil {
-		return "", err
+		return nil, err
+	}
+	defer root.Close()
+	if _, err := packageContents(root, m); err != nil {
+		return nil, err
+	}
+	hash, assets, err := packageFiles(dir, "", m)
+	if err != nil {
+		return nil, err
 	}
 	if !bytes.Equal(hash, digest) {
-		return "", errors.New("installed executable has changed")
+		return nil, errors.New("installed package has changed")
 	}
-	return filepath.Join(dir, m.Binary), nil
+	return assets, nil
 }
 
 // CopyProgram checks the bytes actually delivered to an iteration, even if the

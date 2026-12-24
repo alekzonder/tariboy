@@ -1,0 +1,82 @@
+package module
+
+import (
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"log/slog"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"github.com/alekzonder/tariboy/next/libs/moduleproto"
+)
+
+// Keep the executable hashes at their original offsets for CopyProgram.
+func packageFiles(src, dest string, m moduleproto.Manifest) ([]byte, map[string]moduleproto.Asset, error) {
+	digest, err := executables(src, dest, m)
+	if err != nil || len(m.Assets) == 0 {
+		return digest, nil, err
+	}
+	root, err := moduleproto.OpenPackageRoot(src)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer root.Close()
+	var dst *os.Root
+	if dest != "" {
+		dst, err = moduleproto.OpenPackageRoot(dest)
+		if err != nil {
+			return nil, nil, err
+		}
+		defer dst.Close()
+		if err := dst.Mkdir("assets", 0700); err != nil {
+			return nil, nil, err
+		}
+	}
+	assets := make(map[string]moduleproto.Asset, len(m.Assets))
+	for _, kind := range slices.Sorted(maps.Keys(m.Assets)) {
+		records, err := moduleproto.CopyAssets(root, dst, kind)
+		if err != nil {
+			return nil, nil, err
+		}
+		digest = append(digest, records...)
+		assets[kind] = moduleproto.Asset{Name: m.Name, Version: m.Version, Dir: filepath.Join(src, m.Assets[kind]), Digest: fmt.Sprintf("%x", sha256.Sum256(records))}
+	}
+	return digest, assets, nil
+}
+
+// Assets returns only verified local descriptors. A damaged package cannot hide its peers.
+func (h *Host) Assets(ctx context.Context, kind string, logger *slog.Logger) ([]moduleproto.Asset, error) {
+	list, err := h.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	verified := map[string]moduleproto.Asset{}
+	for _, info := range list {
+		m := info.Manifest
+		if !info.Enabled || m.Assets[kind] == "" {
+			continue
+		}
+		assets, err := h.verifyPackage(ctx, m)
+		if err != nil {
+			logger.Warn("module assets unavailable", "module", m.Name, "err", err)
+			continue
+		}
+		verified[m.Name] = assets[kind]
+	}
+	// A module may have been disabled while another package was being hashed.
+	current, err := h.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []moduleproto.Asset{}
+	for _, info := range current {
+		m := info.Manifest
+		if asset, ok := verified[m.Name]; ok && info.Enabled && m.Version == asset.Version && m.Assets[kind] != "" {
+			out = append(out, asset)
+		}
+	}
+	return out, ctx.Err()
+}
