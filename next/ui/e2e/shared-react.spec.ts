@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -59,6 +59,27 @@ async function buildCounter(root: string) {
   );
   mkdirSync(join(root, "src"));
   writeFileSync(join(root, "src/index.tsx"), component);
+
+  // Vite externalizes these imports, so first resolve their types from the archives.
+  for (const pkg of ["@types/react", "@types/react-dom", "csstype"]) {
+    cpSync(join("node_modules", pkg), join(root, "node_modules", pkg), {
+      recursive: true,
+    });
+  }
+  execFileSync(
+    resolve("node_modules/.bin/tsc"),
+    [
+      "--noEmit",
+      "--strict",
+      "--module",
+      "NodeNext",
+      "--allowImportingTsExtensions",
+      "--jsx",
+      "react-jsx",
+      "src/index.tsx",
+    ],
+    { cwd: root, stdio: "inherit" },
+  );
 
   const result = await build({ root });
   const chunks = (Array.isArray(result) ? result : [result])
