@@ -223,7 +223,7 @@ Press Enter on a field to edit it or open its choices. Typing starts an
 edit. Enter accepts an edit and Esc reverts it. While editing, / inserts
 a literal slash, Ctrl+J adds a line and arrows move within multiline text.
 Press F7 to list choices, Enter to select or Esc to return. Ctrl+N cycles
-fixed choices or opens the lookup. Model and effort lookups run
+fixed choices or opens the lookup. Model, effort and permission lookups run
 `harness inspect` on the selected server without sending a prompt.
 Choose the harness and execution mode first, then the model for its
 effort levels. Custom values can still be typed. The image picker inserts
@@ -274,8 +274,9 @@ requests. Threads offer those requests under F2.
 A new thread uses `ask`. A new agent uses `auto-review` if available,
 then `deny`. When those choices are unavailable, select a policy explicitly.
 For example, use `tariboy thread create --harness opencode --cwd . --permission-mode default`.
-OpenCode, Cursor and stub currently support only `default`.
-Updates keep omitted settings. If a new harness or execution mode cannot
+OpenCode, Cursor and stub currently support only `default`. The server also
+requires explicit `default` for missing or unverified harness versions.
+Updates keep omitted settings, including an older blank permission value. If a new harness or execution mode cannot
 use the saved policy, change both in the same update. Replace any legacy
 native permission name with a supported policy before launching.
 

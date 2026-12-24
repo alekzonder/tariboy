@@ -37,11 +37,7 @@ func (r *Runtime) prepare(ctx context.Context, a Agent, id string) (execution.Sp
 		})
 	}
 	s.Harness, s.Model, s.Effort, s.Mode = a.Harness, a.Model, a.Effort, a.ExecutionMode
-	permission, err := agentPermission(a.Config)
-	if err != nil {
-		return s, err
-	}
-	s.SessionID, s.SessionPolicy, s.PermissionMode = a.SessionID, a.SessionPolicy, string(permission)
+	s.SessionID, s.SessionPolicy, s.PermissionMode = a.SessionID, a.SessionPolicy, a.PermissionMode
 	if a.TimeoutSeconds > 0 {
 		s.Deadline = time.Now().Add(time.Duration(a.TimeoutSeconds) * time.Second)
 	}

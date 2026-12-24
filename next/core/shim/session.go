@@ -49,11 +49,13 @@ func (r *SessionReply) readTitle(h harnesskit.Harness) {
 	}
 }
 
+var sessionErrors = []error{harnesskit.ErrSessionLost, harnesskit.ErrInvalid, harnesskit.ErrBusy, harnesskit.ErrUnsupported, harnesskit.ErrRejected}
+
 func (r SessionReply) Err() error {
 	if r.Error == "" {
 		return nil
 	}
-	for _, e := range []error{harnesskit.ErrSessionLost, harnesskit.ErrInvalid, harnesskit.ErrBusy, harnesskit.ErrUnsupported, harnesskit.ErrRejected} {
+	for _, e := range sessionErrors {
 		if r.Error == e.Error() {
 			return e
 		}
@@ -62,8 +64,13 @@ func (r SessionReply) Err() error {
 }
 func (r *SessionReply) fail(err error) {
 	if err != nil {
-		r.Error = err.Error()
-		r.Error = r.Err().Error()
+		r.Error = harnesskit.ErrClosed.Error()
+		for _, e := range sessionErrors {
+			if errors.Is(err, e) {
+				r.Error = e.Error()
+				break
+			}
+		}
 	}
 }
 

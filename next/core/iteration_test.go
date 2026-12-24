@@ -373,7 +373,7 @@ func TestProxyGateStoredAgent(t *testing.T) {
 			if _, err := r.Images.Build(project(t, "hello"), "demo", nil); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "demo", Harness: "codex", ExecutionMode: mode}); err != nil {
+			if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "demo", Harness: "codex", PermissionMode: "default", ExecutionMode: mode}); err != nil {
 				t.Fatal(err)
 			}
 			if err := r.Close(); err != nil {

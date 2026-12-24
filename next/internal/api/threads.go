@@ -34,7 +34,7 @@ func threads(a *API, r *core.Runtime, managed bool) error {
 		bind(a, "core.harness.list", "List built-in session harnesses", "", "", func(ctx context.Context, _ struct{}) ([]harnesskit.Capabilities, error) {
 			var result []harnesskit.Capabilities
 			for _, name := range []string{"claude", "codex", "opencode"} {
-				c, err := (harnesskit.Config{Harness: name, Env: discovery.environment()}).Catalog()
+				c, err := (harnesskit.Config{Harness: name, Env: discovery.environment()}).PermissionCatalog(ctx)
 				if err != nil {
 					return nil, err
 				}

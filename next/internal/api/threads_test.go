@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/alekzonder/tariboy/next/core"
@@ -27,7 +28,7 @@ func TestThreadCommands(t *testing.T) {
 	}
 	cwd := t.TempDir()
 	var thread core.Thread
-	call("thread.create", map[string]string{"harness": "codex", "cwd": cwd, "title": "demo"}, &thread)
+	call("thread.create", map[string]string{"harness": "codex", "permission_mode": "default", "cwd": cwd, "title": "demo"}, &thread)
 	var updated core.Thread
 	call("thread.update", map[string]string{"id": thread.ID, "model": "test"}, &updated)
 	if updated.CWD != cwd || updated.Title != "demo" || updated.Model != "test" {
@@ -98,6 +99,38 @@ func TestSessionReadsAreWatchableCommands(t *testing.T) {
 		}
 		if !found {
 			t.Error(name)
+		}
+	}
+}
+
+func TestPermissionDiagnostics(t *testing.T) {
+	bin, _ := filepath.Abs("../../core/internal/testdata")
+	r, err := core.Open(core.Options{BaseDir: t.TempDir(), RuntimeDir: t.TempDir(), ShimBin: "true", MailBin: "true", Environment: []string{"PATH=" + bin + ":/bin:/usr/bin"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	a, err := New(r, Identity{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		request map[string]any
+		want    []string
+	}{
+		{map[string]any{"harness": "opencode"}, []string{"ask", "opencode", "session", "default"}},
+		{map[string]any{"harness": "codex", "permission_mode": "ask", "harness_options": map[string]string{"sandbox": "read-only"}}, []string{"ask", "codex", "session", "sandbox", "default"}},
+		{map[string]any{"harness": "codex", "permission_mode": "secret-token\nprivate"}, []string{"permission_mode", "codex", "session", "default"}},
+	} {
+		tc.request["cwd"] = t.TempDir()
+		err := a.Registry.Call(t.Context(), "core.thread.create", tc.request, nil)
+		if err == nil || strings.Contains(err.Error(), "secret") {
+			t.Fatalf("expected sanitized diagnostic, got %v", err)
+		}
+		for _, s := range tc.want {
+			if !strings.Contains(err.Error(), s) {
+				t.Errorf("missing %q in %v", s, err)
+			}
 		}
 	}
 }

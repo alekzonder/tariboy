@@ -64,17 +64,24 @@ func (s *Threads) save(ctx context.Context, t *Thread) error {
 func native(c ThreadConfig, id string) harnesskit.Config {
 	return harnesskit.Config{CWD: c.CWD, Harness: c.Harness, Model: c.Model, Effort: c.Effort, PermissionMode: c.PermissionMode, HarnessOptions: c.HarnessOptions, SessionID: id}
 }
-func validateThread(ctx context.Context, in *ThreadConfig) error {
-	caps, err := harnesskit.Catalog(in.Harness, "session")
-	if err != nil {
-		return err
+func (s *Threads) validate(ctx context.Context, in *ThreadConfig, checkPermission bool) error {
+	cfg := native(*in, "")
+	cfg.Env = s.r.opts.Environment
+	if checkPermission {
+		caps, err := cfg.PermissionCatalog(ctx)
+		if err != nil {
+			return err
+		}
+		mode, err := harnesskit.ResolvePermission(harnesskit.Thread, in.PermissionMode, caps)
+		if err != nil {
+			return err
+		}
+		in.PermissionMode = string(mode)
+		cfg.PermissionMode = in.PermissionMode
+	} else {
+		cfg.PermissionMode = ""
 	}
-	mode, err := harnesskit.ResolvePermission(harnesskit.Thread, in.PermissionMode, caps)
-	if err != nil {
-		return err
-	}
-	in.PermissionMode = string(mode)
-	if err := native(*in, "").Validate(ctx); err != nil {
+	if err := cfg.Validate(ctx); err != nil {
 		return err
 	}
 	in.CWD = filepath.Clean(in.CWD)
@@ -85,7 +92,7 @@ func validateThread(ctx context.Context, in *ThreadConfig) error {
 	return nil
 }
 func (s *Threads) Create(ctx context.Context, in ThreadConfig) (Thread, error) {
-	if err := validateThread(ctx, &in); err != nil {
+	if err := s.validate(ctx, &in, true); err != nil {
 		return Thread{}, err
 	}
 	t := Thread{Metadata: thread.Metadata{Config: in, ID: "thread_" + uuid.NewString(), CreatedAt: time.Now().UTC(), Status: "new", Resume: harnesskit.Unknown, History: harnesskit.Unknown}}
@@ -186,7 +193,7 @@ func (s *Threads) update(ctx context.Context, id string, merge func(ThreadConfig
 	var updated Thread
 	err := s.change(ctx, id, func(ctx context.Context, t *Thread) error {
 		in := merge(t.Config)
-		if err := validateThread(ctx, &in); err != nil {
+		if err := s.validate(ctx, &in, in.Harness != t.Harness || in.PermissionMode != t.PermissionMode || !reflect.DeepEqual(in.HarnessOptions, t.HarnessOptions)); err != nil {
 			return err
 		}
 		if t.SessionID != "" && (in.CWD != t.CWD || in.Harness != t.Harness) {

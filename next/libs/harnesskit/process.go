@@ -107,7 +107,7 @@ func (p *process) Start(ctx context.Context) error {
 	defer cancel()
 	p.cancel = cancel
 	p.status.State, p.status.StartedAt = "starting", time.Now()
-	c, caps := p.config, p.caps
+	c, caps := p.config, cloneCaps(p.caps)
 	p.config = Config{}
 	p.mu.Unlock()
 

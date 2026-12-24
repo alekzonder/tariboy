@@ -172,7 +172,7 @@ func TestThreadReadRevokedDuringDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer r.Close()
-	row, err := r.Threads.Create(ctx, ThreadConfig{Title: "private", Harness: "codex", CWD: t.TempDir()})
+	row, err := r.Threads.Create(ctx, ThreadConfig{Title: "private", Harness: "codex", PermissionMode: "default", CWD: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}

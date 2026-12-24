@@ -261,10 +261,11 @@ Call `ResolvePermission(Thread, requested, caps)` or
 `ResolvePermission(Agent, requested, caps)` before saving a configuration.
 An empty creation request selects `ask` for threads and `auto-review` or
 `deny` for agents. If unavailable, require a choice. Explicit `default`
-preserves the harness settings. Check `Fields["permission_mode"]` on the
-catalog for the selected mode and set Iteration for an autonomous session.
-Discovery narrows the choices by version. A launch rejects a policy that
-the actual version cannot implement.
+preserves the harness settings. Use `config.PermissionCatalog(ctx)` for the
+selected mode and set Iteration for an autonomous session. The method probes
+`--version` on the launch PATH and narrows `Fields["permission_mode"]`
+to verified choices. If no version is available, choose `default` explicitly.
+Launch checks the actual executable or session handshake again.
 
 Codex supports `read-only`, `deny`, `auto-review` and `full-access`.
 Only `full-access` disables the sandbox. Codex sessions allow the optional
