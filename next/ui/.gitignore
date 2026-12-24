@@ -1,0 +1,6 @@
+.next/
+out/
+.tmp/
+node_modules/
+next-env.d.ts
+*.tsbuildinfo
