@@ -2,9 +2,13 @@
   "name": "tariboy-web",
   "private": true,
   "scripts": {
-    "dev": "next dev --hostname 127.0.0.1",
-    "build": "next build --webpack",
-    "start": "next start --hostname 127.0.0.1",
+    "mockup": "next dev mockup --hostname 127.0.0.1 --port 32781 --webpack",
+    "build:mockup": "next build mockup --webpack",
+    "start:mockup": "next start mockup --hostname 127.0.0.1 --port 32781",
+    "check:mockup": "cd mockup && node concepts/check.mjs && node concepts/agent-check.mjs",
+    "storybook": "storybook dev --host 127.0.0.1 --port 6006 --exact-port",
+    "build:storybook": "storybook build",
+    "check:storybook": "node .storybook/check.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -19,12 +23,16 @@
     "remark-gfm": "4.0.1"
   },
   "devDependencies": {
+    "@storybook/addon-a11y": "11.1.0",
+    "@storybook/react-vite": "11.1.0",
     "@types/node": "24.19.5",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "axe-core": "4.14.1",
     "playwright": "1.60.0",
     "prettier": "3.10.3",
-    "typescript": "5.9.3"
+    "storybook": "11.1.0",
+    "typescript": "5.9.3",
+    "vite": "8.4.5"
   }
 }
