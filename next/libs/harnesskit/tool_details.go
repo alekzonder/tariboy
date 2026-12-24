@@ -66,7 +66,7 @@ func maskArgument(key string, value any) any {
 func toolPaths(entries []object) string {
 	var paths []string
 	for _, entry := range entries {
-		if path := str(entry, "path"); fileName.MatchString(path) {
+		if path := str(entry, "path"); fileName.MatchString(path) && !sensitiveOutput.MatchString(path) {
 			if len(paths) == 3 {
 				paths = append(paths, "…")
 				break
@@ -83,7 +83,7 @@ func (e *Event) setToolInput(input object) {
 		return
 	}
 	for _, k := range []string{"file_path", "filePath", "path", "notebook_path"} {
-		if path := str(input, k); fileName.MatchString(path) {
+		if path := str(input, k); fileName.MatchString(path) && !sensitiveOutput.MatchString(path) {
 			e.Detail = path
 			return
 		}
@@ -202,4 +202,18 @@ func commandOutput(output string) string {
 		output = strings.ToValidUTF8(output[:1020], "") + "\n…\n" + strings.ToValidUTF8(output[len(output)-1020:], "")
 	}
 	return output
+}
+
+// Permissions appear in thread lists. Keep only the allowlisted summary or path.
+func permissionDetail(input object) string {
+	if command := str(input, "command"); command != "" {
+		detail := commandSummary(command)
+		if sensitiveOutput.MatchString(detail) {
+			return ""
+		}
+		return detail
+	}
+	var e Event
+	e.setToolInput(input)
+	return e.Detail
 }

@@ -130,5 +130,28 @@ only the thread ID and status. Read the updated list or thread for details.
 On a gap or disconnect refresh `core.thread.get` and available native
 `core.thread.history` with the active run_id. The latter guard prevents
 a watcher from waking an unloaded session. History can overlap recent
-events. Never replay a send automatically. Use `core.thread.respond` with
-id, permission and choice from the current permission list.
+events. Never replay a send automatically.
+
+## Thread permissions
+
+Core API 1.3 adds `Category` and `Options` to permission events. Treat the
+`permissions` array on `core.thread.get` or the watched list as authoritative.
+A replayed event can already be resolved. Each current request has a
+`PermissionID`, an action category and, when available, a short `Detail`.
+The adapter limits details to a command summary or paths. It omits free-form
+reasons, native option names and raw arguments. Treat the summary as private.
+
+Each option carries `id`, an English `label`, `decision` and `scope`.
+Use the returned label and send the option ID unchanged. Claude offers
+one-time allow and deny. Codex respects advertised decisions, including
+session approval and turn cancellation when offered. Without an explicit
+list it supports one-time allow and deny. ACP distinguishes one-time
+and always decisions. The harness controls the lifetime of always rules.
+The legacy `Choices` field includes only one-time decisions. A shim started
+before the upgrade may return only `Text` and `Choices`.
+
+Only operators can call `core.thread.respond`. For example, when the request
+offers `deny`, send `{"id":"ID","permission":"PERMISSION_ID","choice":"deny"}`.
+An invalid choice leaves the request pending. Answering one request leaves
+the others available. After a stale decision or lost reply, reread the
+current list. Never retry automatically or infer approval from disappearance.

@@ -11,14 +11,32 @@ import (
 	"github.com/google/uuid"
 )
 
+type PermissionOption struct {
+	ID       string `json:"id"`
+	Label    string `json:"label"`
+	Decision string `json:"decision"`
+	Scope    string `json:"scope"`
+}
+
+var permissionOptions = []PermissionOption{
+	{"allow", "Allow once", "allow", "once"},
+	{"allow_session", "Allow for this session", "allow", "session"},
+	{"allow_always", "Always allow", "allow", "always"},
+	{"cancel", "Cancel turn", "cancel", "turn"},
+	{"deny", "Deny once", "deny", "once"},
+	{"deny_always", "Always deny", "deny", "always"},
+}
+
 type Event struct {
-	ClientRequestID                                                string `json:"client_request_id,omitempty"`
-	OutputPreview                                                  string `json:",omitempty"`
-	DurationMS                                                     *int64 `json:",omitempty"`
-	Call                                                           string `json:",omitempty"`
-	Command                                                        string `json:",omitempty"`
-	Detail                                                         string `json:",omitempty"`
-	ExitCode                                                       *int   `json:",omitempty"`
+	Category                                                       string             `json:",omitempty"`
+	Options                                                        []PermissionOption `json:",omitempty"`
+	ClientRequestID                                                string             `json:"client_request_id,omitempty"`
+	OutputPreview                                                  string             `json:",omitempty"`
+	DurationMS                                                     *int64             `json:",omitempty"`
+	Call                                                           string             `json:",omitempty"`
+	Command                                                        string             `json:",omitempty"`
+	Detail                                                         string             `json:",omitempty"`
+	ExitCode                                                       *int               `json:",omitempty"`
 	Seq                                                            uint64
 	Kind, SessionID, RequestID, Text, Status, PermissionID, ItemID string
 	Choices                                                        []string
@@ -100,6 +118,7 @@ func (s *Session) snapshotLocked() Snapshot {
 	for _, p := range s.permissions {
 		e := p.event
 		e.Choices = slices.Clone(e.Choices)
+		e.Options = slices.Clone(e.Options)
 		state.Permissions = append(state.Permissions, e)
 	}
 	slices.SortFunc(state.Permissions, func(a, b Event) int { return cmp.Compare(a.Seq, b.Seq) })
@@ -290,46 +309,32 @@ func (s *Session) Cancel() error {
 }
 
 func (s *Session) permission(f frame) bool {
-	p := f.Params
-	choices := map[string]string{"deny": ""}
-	switch f.Method {
-	case "session/request_permission":
-		if s.codex || str(p, "sessionId") != s.id {
-			return false
-		}
-		for _, o := range list(p, "options") {
-			switch str(o, "kind") {
-			case "reject_once":
-				choices["deny"] = str(o, "optionId")
-			case "allow_once":
-				choices["allow"] = str(o, "optionId")
-			}
-		}
-	case "item/commandExecution/requestApproval", "item/fileChange/requestApproval":
-		if !s.codex || str(p, "threadId") != s.id || str(p, "turnId") != s.turn {
-			return false
-		}
-		choices = map[string]string{"deny": "decline", "allow": "accept"}
-	default:
-		return false
+	if s.codex {
+		return s.codexPermission(f)
 	}
-	s.ask(approval{id: f.ID, options: choices}, Event{Kind: "permission", ItemID: str(p, "itemId"), Text: permissionAction(f)})
-	return true
+	return s.acpPermission(f)
 }
 
 func (s *Session) ask(a approval, e Event) {
 	id := "perm_" + uuid.NewString()
-	e.PermissionID = id
-	for k := range a.options {
-		e.Choices = append(e.Choices, k)
+	e.Kind, e.PermissionID, e.Text = "permission", id, e.Category
+	for _, option := range permissionOptions {
+		if _, ok := a.options[option.ID]; !ok {
+			continue
+		}
+		e.Options = append(e.Options, option)
+		// Older clients cannot distinguish persistent grants from one-time choices.
+		if option.Scope == "once" {
+			e.Choices = append(e.Choices, option.ID)
+		}
 	}
-	slices.Sort(e.Choices)
 	e.Seq = s.seq + 1
 	e.SessionID = s.id
 	e.RequestID = s.turn
 	a.event = e
 	s.permissions[id] = a
 	e.Choices = slices.Clone(e.Choices)
+	e.Options = slices.Clone(e.Options)
 	s.emit(e)
 }
 
@@ -339,7 +344,10 @@ func (s *Session) Respond(id, choice string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	p := s.permissions[id]
+	p, ok := s.permissions[id]
+	if !ok || p.event.RequestID != s.turn || s.cancelling {
+		return ErrInvalid
+	}
 	v, ok := p.options[choice]
 	if !ok {
 		return ErrInvalid
@@ -350,11 +358,7 @@ func (s *Session) Respond(id, choice string) error {
 	}
 	result := object{"decision": v}
 	if !s.codex {
-		outcome := object{"outcome": "selected", "optionId": v}
-		if v == "" {
-			outcome = object{"outcome": "cancelled"}
-		}
-		result = object{"outcome": outcome}
+		result = object{"outcome": object{"outcome": "selected", "optionId": v}}
 	}
 	return s.write(object{"id": p.id, "result": result})
 }
@@ -395,22 +399,6 @@ func (s *Session) History(ctx context.Context) ([]Event, error) {
 		return nil, err
 	}
 	return replay, nil
-}
-
-// Restrict descriptions to action categories. Raw commands and tool titles can contain secrets.
-func permissionAction(f frame) string {
-	switch f.Method {
-	case "item/commandExecution/requestApproval":
-		return "execute"
-	case "item/fileChange/requestApproval":
-		return "edit"
-	}
-	switch kind := str(child(f.Params, "toolCall"), "kind"); kind {
-	case "read", "edit", "delete", "move", "search", "execute", "fetch", "switch_mode":
-		return kind
-	default:
-		return "tool"
-	}
 }
 
 func connect(ctx context.Context, c Config) (*Session, error) {

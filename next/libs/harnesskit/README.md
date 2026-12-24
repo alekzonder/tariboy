@@ -170,6 +170,9 @@ if err := s.Send(prompt); err != nil {
 for event := range s.Events() {
     switch event.Kind {
     case "permission":
+        if !slices.Contains(event.Choices, "deny") {
+            return s.Cancel()
+        }
         if err := s.Respond(event.PermissionID, "deny"); err != nil {
             return err
         }
@@ -189,7 +192,11 @@ During generation Send binds to the active Codex turn or uses the advertised
 ACP steering extension with idle behavior `promptRequired`. A busy or
 rejected request never becomes a new turn. Use Steer(requestID, text) for
 an iteration clarification. It rejects stale IDs and idle sessions. Cancel requests interruption.
-Respond accepts a pending one-use ID and a choice from its event.
+Respond accepts a pending one-use PermissionID and an ID from its Options.
+Each option gives the English Label, Decision and Scope. Choices retains only
+one-time IDs for older callers. Check for an offered denial before sending one. An
+invalid option leaves the request pending. After an uncertain response,
+read Snapshot again without automatically sending a second decision.
 
 Use `SessionTitle()` for the latest matching session name. A nil pointer
 means no title metadata has arrived. An empty string means the name was
@@ -206,7 +213,8 @@ One consumer should drain Events. Sequence numbers start at one per process.
 The 128-event buffer discards the oldest entry on overflow. After a gap,
 use Snapshot() to recover the active request ID and pending permissions,
 including action categories and choices, then check history when available.
-Permission events omit commands and tool titles. Tool events can include
+Permission events provide Category and an optional compact Detail. They omit
+raw commands, tool titles, input objects and native option labels. Tool events can include
 a compact `Detail`, shell source in `Command` or formatted MCP calls with
 JSON arguments in `Call` when the harness reports them. OpenCode can report
 multiple calls on completion, one per line in `Call`. Common credential

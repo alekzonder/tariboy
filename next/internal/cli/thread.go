@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -211,12 +212,31 @@ func (v threadView) status(ctx context.Context, peer *rpckit.Peer, recoverGap bo
 	return v.events(history)
 }
 
+// Running shims from earlier versions only report choice IDs.
+func permissionOptions(e harnesskit.Event) []harnesskit.PermissionOption {
+	if len(e.Options) != 0 {
+		return e.Options
+	}
+	for _, id := range e.Choices {
+		e.Options = append(e.Options, harnesskit.PermissionOption{ID: id, Label: id})
+	}
+	return e.Options
+}
+
 func (v threadView) events(events []harnesskit.Event) error {
 	for _, e := range events {
 		text := e.Text
 		switch {
 		case e.PermissionID != "":
-			text = fmt.Sprintf("\nPermission %s %s\nChoices %q\n", e.PermissionID, e.Text, e.Choices)
+			text = fmt.Sprintf("\nPermission %s %s\n", e.PermissionID, cmp.Or(e.Category, e.Text))
+			if len(e.Options) == 0 {
+				text += fmt.Sprintf("Choices %q\n", e.Choices)
+			} else {
+				text += cmp.Or(e.Detail, "Tool details unavailable") + "\nChoices\n"
+				for _, o := range e.Options {
+					text += o.ID + " · " + o.Label + "\n"
+				}
+			}
 		case e.Kind != "delta":
 			text = fmt.Sprintf("\n[%s] %s %s\n", e.Kind, e.Status, e.Text)
 		}

@@ -63,7 +63,7 @@ func (m *workspace) actionMenu(s sessionRow) tea.Cmd {
 			refresh = func() {
 				for i, r := range a.Permissions {
 					detail := m.requestDetail(r)
-					items[i].label = fmt.Sprintf("%d/%d · %s · %s", i+1, len(a.Permissions), r.Text, detail)
+					items[i].label = fmt.Sprintf("%d/%d · %s · %s", i+1, len(a.Permissions), cmp.Or(r.Category, r.Text), detail)
 					items[i].detail = detail
 				}
 			}
@@ -203,7 +203,7 @@ func (m *workspace) requestDetail(r harnesskit.Event) string {
 
 func (m *workspace) review(t core.Thread, r harnesskit.Event) tea.Cmd {
 	index := slices.IndexFunc(t.Permissions, func(e harnesskit.Event) bool { return e.PermissionID == r.PermissionID })
-	m.showText(fmt.Sprintf("Permission · %s · %d/%d", r.Text, index+1, len(t.Permissions)), "")
+	m.showText(fmt.Sprintf("Permission · %s · %d/%d", cmp.Or(r.Category, r.Text), index+1, len(t.Permissions)), "")
 	p := m.top()
 	p.refreshDetails = func() {
 		body := "Thread directory · " + t.CWD + "\nRequest · " + shortID(r.PermissionID, 8) + "\n" + m.requestDetail(r)
@@ -211,12 +211,12 @@ func (m *workspace) review(t core.Thread, r harnesskit.Event) tea.Cmd {
 		p.text.SetHeight(m.reviewHeight(p))
 	}
 	p.items = []choice{{"Back", "Keep pending", m.back}}
-	answers := slices.Clone(r.Choices)
-	if i := slices.Index(answers, "deny"); i > 0 {
+	answers := slices.Clone(permissionOptions(r))
+	if i := slices.IndexFunc(answers, func(o harnesskit.PermissionOption) bool { return o.ID == "deny" }); i > 0 {
 		answers[0], answers[i] = answers[i], answers[0]
 	}
 	for _, answer := range answers {
-		p.items = append(p.items, choice{answer, "", func() tea.Cmd { return m.answer(t.ID, r.PermissionID, answer) }})
+		p.items = append(p.items, choice{answer.Label, "", func() tea.Cmd { return m.answer(t.ID, r.PermissionID, answer) }})
 	}
 	if len(t.Permissions) == 1 && len(m.pages) == 1 {
 		p.items = append(p.items, choice{"Other actions", "", func() tea.Cmd { m.back(); return m.actionMenu(m.current()) }})
@@ -233,20 +233,20 @@ func (m *workspace) reviewHeight(p *page) int {
 	return height
 }
 
-func (m *workspace) answer(id, permission, answer string) tea.Cmd {
+func (m *workspace) answer(id, permission string, answer harnesskit.PermissionOption) tea.Cmd {
 	if m.busy {
 		return nil
 	}
 	t, ok := m.current().settings.(core.Thread)
 	if !ok || t.ID != id || !slices.ContainsFunc(t.Permissions, func(r harnesskit.Event) bool {
-		return r.PermissionID == permission && slices.Contains(r.Choices, answer)
+		return r.PermissionID == permission && slices.Contains(permissionOptions(r), answer)
 	}) {
 		m.back()
 		m.notice = "Request no longer pending"
 		return nil
 	}
 	const key = "thread respond"
-	args := formArgs(m.commands[key].Definition, nil, map[string]string{"id": id, "permission": permission, "choice": answer})
+	args := formArgs(m.commands[key].Definition, nil, map[string]string{"id": id, "permission": permission, "choice": answer.ID})
 	run := m.runner(key, args, false)
 	m.busy = true
 	m.back()
@@ -267,7 +267,7 @@ func (m *workspace) answer(id, permission, answer string) tea.Cmd {
 				m.notice = "Decision failed · F2 to review · " + err.Error()
 				return m.refresh()
 			}
-			m.notice = "Permission · " + answer
+			m.notice = "Permission · " + answer.Label
 			for i, row := range m.sessions {
 				if row.target == (target{"thread", id}) {
 					current := row.settings.(core.Thread)

@@ -103,7 +103,10 @@ func TestPendingPermissionChanges(t *testing.T) {
 		reply := shim.SessionReply{Owner: th.ID, Run: th.RunID, State: "permission"}
 		reply.RequestID = request
 		for _, id := range permissions {
-			reply.Permissions = append(reply.Permissions, harnesskit.Event{PermissionID: id, Detail: "private details"})
+			reply.Permissions = append(reply.Permissions, harnesskit.Event{
+				PermissionID: id, Category: "read", Detail: "private details",
+				Options: []harnesskit.PermissionOption{{ID: "deny", Label: "Deny once", Decision: "deny", Scope: "once"}},
+			})
 		}
 		done := make(chan error, 1)
 		go func() { done <- r.Threads.poll(t.Context()) }()

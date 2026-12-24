@@ -50,22 +50,30 @@ type SchemaCoreModuleAsset struct {
 	Version string `json:"version"`
 }
 type SchemaCoreThreadEvent struct {
-	Call            *string  `json:"Call,omitempty"`
-	Choices         []string `json:"Choices"`
-	Command         *string  `json:"Command,omitempty"`
-	Detail          *string  `json:"Detail,omitempty"`
-	DurationMS      *int64   `json:"DurationMS,omitempty"`
-	ExitCode        *int     `json:"ExitCode,omitempty"`
-	ItemID          string   `json:"ItemID"`
-	Kind            string   `json:"Kind"`
-	OutputPreview   *string  `json:"OutputPreview,omitempty"`
-	PermissionID    string   `json:"PermissionID"`
-	RequestID       string   `json:"RequestID"`
-	Seq             uint64   `json:"Seq"`
-	SessionID       string   `json:"SessionID"`
-	Status          string   `json:"Status"`
-	Text            string   `json:"Text"`
-	ClientRequestId *string  `json:"client_request_id,omitempty"`
+	Call            *string                             `json:"Call,omitempty"`
+	Category        *string                             `json:"Category,omitempty"`
+	Choices         []string                            `json:"Choices"`
+	Command         *string                             `json:"Command,omitempty"`
+	Detail          *string                             `json:"Detail,omitempty"`
+	DurationMS      *int64                              `json:"DurationMS,omitempty"`
+	ExitCode        *int                                `json:"ExitCode,omitempty"`
+	ItemID          string                              `json:"ItemID"`
+	Kind            string                              `json:"Kind"`
+	Options         *[]SchemaCoreThreadPermissionOption `json:"Options,omitempty"`
+	OutputPreview   *string                             `json:"OutputPreview,omitempty"`
+	PermissionID    string                              `json:"PermissionID"`
+	RequestID       string                              `json:"RequestID"`
+	Seq             uint64                              `json:"Seq"`
+	SessionID       string                              `json:"SessionID"`
+	Status          string                              `json:"Status"`
+	Text            string                              `json:"Text"`
+	ClientRequestId *string                             `json:"client_request_id,omitempty"`
+}
+type SchemaCoreThreadPermissionOption struct {
+	Decision string `json:"decision"`
+	Id       string `json:"id"`
+	Label    string `json:"label"`
+	Scope    string `json:"scope"`
 }
 type SchemaCoreThreadThreadBatch struct {
 	Events []SchemaCoreThreadEvent `json:"events"`

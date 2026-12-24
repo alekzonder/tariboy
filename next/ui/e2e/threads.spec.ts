@@ -1,4 +1,9 @@
 import { expect, test as base, type Page } from "@playwright/test";
+import { anonymous, createConnection, RpcError } from "@tariboy/client";
+import {
+  createCoreClient,
+  type CoreThreadGetResult,
+} from "@tariboy/core-client";
 import { daemon } from "./daemons";
 
 type Daemon = Awaited<ReturnType<typeof daemon>>;
@@ -203,12 +208,7 @@ for (const width of [1366, 320]) {
     await expect(input).toHaveValue("Save this draft");
     await expect(canvas.getByRole("button", { name: "Retry" })).toBeEnabled();
     await canvas.getByRole("button", { name: "Dismiss" }).press("Enter");
-    const permission = (await a.thread.get({ id })).permissions![0];
-    await a.thread.respond({
-      id,
-      permission: permission.PermissionID,
-      choice: permission.Choices![0],
-    });
+    await decideFromAnotherClient(a, id);
     await expect(waiting).toBeHidden();
     await expect(status).toHaveText("ready");
     await expect(canvas.locator("pre code")).toContainText(
@@ -222,6 +222,53 @@ for (const width of [1366, 320]) {
       canvas.getByText("The harness rejected this message."),
     ).toBeVisible();
   });
+}
+
+async function decideFromAnotherClient(server: Daemon, id: string) {
+  const connection = createConnection({
+    baseUrl: server.url,
+    auth: anonymous(),
+  });
+  const reader = createCoreClient(connection).core.thread;
+  let latest: CoreThreadGetResult | undefined;
+  let failure: Error | undefined;
+  try {
+    const stop = await reader.list.watch(
+      {},
+      (rows) => {
+        latest = rows?.find((row) => row.id === id);
+      },
+      (error) => {
+        failure = error;
+      },
+    );
+    await expect.poll(() => latest?.permissions?.length).toBe(2);
+    const [first, second] = latest!.permissions!;
+    expect(first.Options).toEqual([
+      { id: "deny", decision: "deny", label: "Deny once", scope: "once" },
+    ]);
+    const answer = {
+      id,
+      permission: first.PermissionID,
+      choice: first.Options![0].id,
+    };
+    await server.thread.respond(answer);
+    await expect.poll(() => latest?.permissions).toEqual([second]);
+    expect(latest?.status).toBe("permission");
+    await expect(server.thread.respond(answer)).rejects.toBeInstanceOf(
+      RpcError,
+    );
+    expect((await reader.get({ id })).permissions).toEqual([second]);
+    await reader.respond({
+      id,
+      permission: second.PermissionID,
+      choice: second.Options![0].id,
+    });
+    await stop();
+    expect(failure).toBeUndefined();
+  } finally {
+    connection.close();
+  }
 }
 
 test.afterEach(async ({ page, servers }, info) => {

@@ -163,7 +163,7 @@ func TestTUIConcurrentPermissions(t *testing.T) {
 	th.ID, th.CWD, th.Status = "abc", "/test", "permission"
 	th.Permissions = []harnesskit.Event{
 		{Kind: "permission", Text: "execute", PermissionID: "p1", ItemID: "a", RequestID: "r", Choices: []string{"allow", "deny"}},
-		{Kind: "permission", Text: "execute", PermissionID: "p2", ItemID: "b", RequestID: "r", Choices: []string{"allow", "deny"}},
+		{Kind: "permission", Category: "execute", PermissionID: "p2", ItemID: "b", RequestID: "r", Options: []harnesskit.PermissionOption{{ID: "allow_session", Label: "Allow for this session"}, {ID: "deny", Label: "Deny once"}}},
 	}
 	m.sessions = []sessionRow{threadRow(th)}
 	m.open(m.sessions[0].target)
@@ -176,7 +176,7 @@ func TestTUIConcurrentPermissions(t *testing.T) {
 		t.Fatal(view)
 	}
 	pressKey(m, tea.KeyDown)
-	if !strings.Contains(ansi.Strip(m.View().Content), "❯ deny") {
+	if !strings.Contains(ansi.Strip(m.View().Content), "❯ Deny once") {
 		t.Fatal("deny first")
 	}
 }

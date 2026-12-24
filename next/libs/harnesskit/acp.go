@@ -242,3 +242,45 @@ func (s *Session) acpUpdate(u object) {
 	}
 	s.emit(e)
 }
+
+var acpChoices = map[string]string{
+	"allow_once": "allow", "reject_once": "deny",
+	"allow_always": "allow_always", "reject_always": "deny_always",
+}
+
+func (s *Session) acpPermission(f frame) bool {
+	if f.Method != "session/request_permission" || str(f.Params, "sessionId") != s.id {
+		return false
+	}
+	choices := map[string]string{}
+	seen := map[string]bool{}
+	for _, o := range list(f.Params, "options") {
+		id := str(o, "optionId")
+		if id == "" || seen[id] {
+			return false
+		}
+		seen[id] = true
+		choice := acpChoices[str(o, "kind")]
+		if choice != "" {
+			if choices[choice] != "" {
+				return false
+			}
+			choices[choice] = id
+		}
+	}
+	// Cancellation is a protocol outcome, never an operator's rejection option.
+	if len(choices) == 0 || s.iteration && choices["deny"] == "" {
+		return s.write(object{"id": f.ID, "result": object{"outcome": object{"outcome": "cancelled"}}}) == nil
+	}
+	tool := child(f.Params, "toolCall")
+	e := Event{ItemID: str(tool, "toolCallId"), Category: "tool", Detail: permissionDetail(child(tool, "rawInput"))}
+	switch kind := str(tool, "kind"); kind {
+	case "read", "edit", "delete", "move", "search", "execute", "fetch", "switch_mode":
+		e.Category = kind
+	}
+	if e.Detail == "" {
+		e.Detail = toolPaths(list(tool, "locations"))
+	}
+	s.ask(approval{id: f.ID, options: choices}, e)
+	return true
+}
