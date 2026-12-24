@@ -6,6 +6,7 @@ import type {
   WorkspaceContext,
 } from "@tariboy/ui-sdk";
 import type { Registry, RegisteredScreen } from "./registry";
+import type { Workspaces } from "./workspaces";
 
 function segment(value?: string) {
   if (!value || value === "." || value === "..")
@@ -101,12 +102,18 @@ function resolve(
 
 export function useHistory(
   runtime: Registry,
-  workspaceId: string,
-  serverIds: readonly string[],
+  model: Workspaces,
+  serverIds?: readonly string[],
   selection?: ResourceRef,
 ) {
   const [position, setPosition] = useState({ path: "", index: 0, last: 0 });
+  const { groups, active, ready } = model.store.getState();
+  const group =
+    groups.find((g) => position.path.startsWith("/w/" + g.id + "/")) ??
+    groups.find((g) => g.id === active)!;
+  const workspaceId = group.id;
   useEffect(() => {
+    if (!ready) return;
     function restore() {
       const path = location.pathname;
       const index = history.state?.tariboyIndex ?? 0;
@@ -119,7 +126,13 @@ export function useHistory(
     restore();
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
-  }, []);
+  }, [ready]);
+  function open(path: string) {
+    if (path === location.pathname) return;
+    const index = (history.state?.tariboyIndex ?? 0) + 1;
+    history.pushState({ tariboyIndex: index }, "", path);
+    setPosition({ path, index, last: index });
+  }
   const navigation: Navigation = {
     href(id, options = {}) {
       const screen = runtime.screens().find((screen) => screen.id === id);
@@ -128,22 +141,34 @@ export function useHistory(
     },
     open(id, options) {
       const path = navigation.href(id, options);
-      if (options?.target === "new") {
-        window.open(path, "_blank", "noopener");
-      } else if (path !== location.pathname) {
-        const index = (history.state?.tariboyIndex ?? 0) + 1;
-        history.pushState({ tariboyIndex: index }, "", path);
-        setPosition({ path, index, last: index });
-      }
+      if (options?.target === "new") window.open(path, "_blank", "noopener");
+      else open(path);
     },
   };
   const path =
     position.path === "/" ? navigation.href("core.threads") : position.path;
+  const route = path
+    ? resolve(
+        runtime,
+        path,
+        workspaceId,
+        serverIds ?? group.serverIds,
+        selection,
+      )
+    : null;
+  useEffect(() => {
+    if (!route?.screen) return;
+    model.paths.set(workspaceId, path);
+    model.select(workspaceId);
+    if (location.pathname === "/")
+      history.replaceState(history.state, "", path);
+  }, [model, path, workspaceId, route?.screen]);
   return {
-    route: path
-      ? resolve(runtime, path, workspaceId, serverIds, selection)
-      : null,
+    group,
+    route,
     navigation,
+    switchWorkspace: (id: string) =>
+      open(model.paths.get(id) ?? "/w/" + segment(id) + "/threads"),
     back: position.index > 0 ? () => history.back() : undefined,
     forward:
       position.index < position.last ? () => history.forward() : undefined,

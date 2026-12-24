@@ -107,6 +107,7 @@ ui-build: npm-deps
 
 UI_PORT ?= 32782
 ui-dev: npm-deps
+	npm run prepare -w @tariboy/ui-sdk
 	npm run dev -w ./ui -- --port $(UI_PORT)
 
 ui-mockup: npm-deps

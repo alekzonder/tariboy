@@ -1,6 +1,7 @@
 import { WorkspaceShell, EmptyState, Session } from "@tariboy/design-system";
 import { Link } from "@tariboy/ui-sdk";
 import { useWorkbench } from "../runtime/provider";
+import { Servers } from "./servers";
 
 export function Workbench() {
   const { route, back, forward, slot, main } = useWorkbench();
@@ -13,6 +14,7 @@ export function Workbench() {
       action={slot("workspace.toolbar")}
       sidebar={
         <>
+          <Servers />
           {slot("sidebar.navigation")}
           {slot("sidebar.sections")}
         </>

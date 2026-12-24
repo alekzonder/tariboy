@@ -1,0 +1,149 @@
+import {
+  createContext,
+  useContext,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
+import type { RpcClient, CallOptions } from "@tariboy/client";
+
+export type Server = {
+  id: string;
+  name: string;
+  url: string;
+  mode: "local" | "secure";
+};
+export type ConnectionState = {
+  status: "connecting" | "connected" | "offline" | "signed-out";
+  profileId?: string;
+  apis: Readonly<Record<string, string>>;
+  error?: Error;
+};
+export type ApiRequirement = { api: string; version: string };
+type Target = { serverId: string };
+type Method<P, R> = (params: P, options?: CallOptions) => Promise<R>;
+export type Operation<P, R> = {
+  method: string;
+  version: string;
+  bind: (client: RpcClient) => Method<P, R>;
+};
+export type WatchOperation<P, R> = Omit<Operation<P, R>, "bind"> & {
+  bind: (client: RpcClient) => Method<P, R> & {
+    watch(
+      params: P,
+      next: (value: R) => void,
+      error: (error: Error) => void,
+    ): Promise<() => Promise<void>>;
+  };
+};
+export type ReadResult<R> = {
+  data: R | undefined;
+  isLoading: boolean;
+  error: Error | null;
+};
+export type MutationOptions = Target & {
+  strategy?: "pending" | "confirmed" | "optimistic";
+};
+export type PreferenceOptions =
+  { scope: "device" | "workspace" } | ({ scope: "server" } & Target);
+
+export interface DataHost {
+  servers(requirement?: ApiRequirement): Server[];
+  connection(id: string): ConnectionState;
+  rpc(id: string): RpcClient;
+  useRead<P, R>(op: Operation<P, R>, params: P, target: Target): ReadResult<R>;
+  useWatches<P, R>(
+    op: WatchOperation<P, R>,
+    params: P,
+    ids: string[],
+  ): ReadResult<R>[];
+  useMutation<P, R>(
+    op: Operation<P, R>,
+    options: MutationOptions,
+  ): {
+    mutate: (params: P) => Promise<R>;
+    isPending: boolean;
+    error: Error | null;
+    data: R | undefined;
+    pending: P | undefined;
+    optimistic: P | undefined;
+  };
+  usePreference<T>(
+    owner: string,
+    key: string,
+    initial: T,
+    options: PreferenceOptions,
+  ): [T, Dispatch<SetStateAction<T>>];
+}
+const Context = createContext<DataHost | null>(null);
+const Owner = createContext("core");
+export const DataProvider = Context.Provider;
+export const ModuleProvider = Owner.Provider;
+function useHost() {
+  const host = useContext(Context);
+  if (!host) throw new Error("Missing data provider");
+  return host;
+}
+
+export function useServers(requirement?: ApiRequirement) {
+  return useHost().servers(requirement);
+}
+export function useApiAvailable({
+  serverId,
+  api,
+  version,
+}: Target & ApiRequirement) {
+  return useServers({ api, version }).some((s) => s.id === serverId);
+}
+export function useConnection(serverId: string) {
+  return useHost().connection(serverId);
+}
+export function useRpcClient(serverId: string) {
+  return useHost().rpc(serverId);
+}
+export function useQuery<P, R>(
+  op: Operation<P, R>,
+  params: NoInfer<P>,
+  target: Target,
+) {
+  return useHost().useRead(op, params, target);
+}
+export function useWatch<P, R>(
+  op: WatchOperation<P, R>,
+  params: NoInfer<P>,
+  { serverId }: Target,
+) {
+  return useHost().useWatches(op, params, [serverId])[0]!;
+}
+export function useWorkspaceWatch<P, R>(
+  op: WatchOperation<P, R>,
+  params: NoInfer<P>,
+) {
+  const ids = useServers().map((s) => s.id);
+  const rows = useHost().useWatches(op, params, ids);
+  const data = rows.flatMap(({ data }, i) =>
+    data === undefined ? [] : [{ serverId: ids[i]!, value: data }],
+  );
+  const errors = rows.flatMap(({ error }, i) =>
+    error ? [{ serverId: ids[i]!, error }] : [],
+  );
+  const isLoading = rows.some((r) => r.isLoading);
+  return {
+    data,
+    errors,
+    isLoading,
+    isPartial: data.length > 0 && (errors.length > 0 || isLoading),
+  };
+}
+export function useMutation<P, R>(
+  op: Operation<P, R>,
+  options: MutationOptions,
+) {
+  return useHost().useMutation(op, options);
+}
+export function usePreference<T>(
+  key: string,
+  initial: T,
+  options: PreferenceOptions,
+) {
+  return useHost().usePreference(useContext(Owner), key, initial, options);
+}

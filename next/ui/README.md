@@ -12,18 +12,57 @@ Run commands from `next/` with Node.js 24 and npm. One `npm ci` installs the UI,
 | `npm run build:mockup -w ./ui`    | Next.js build under `ui/mockup/.next/`                                                                                     |
 | `npm run start:mockup -w ./ui`    | Serve the built mockup on port 32781 after stopping its development server                                                 |
 
-The application opens Threads in an empty workspace. No daemon is required. The mockup and Storybook use in-memory examples. Reload to reset them.
+The application opens Threads. No daemon is required for an empty workspace. The mockup and Storybook use in-memory examples. Reload to reset them.
 
 For direct links, serve `ui/out/index.html` at `/` and under `/w/`. Preserve the path in the browser so the client can restore the screen. Keep missing assets and service routes separate from this fallback.
+
+## Workspaces and servers
+
+On first use, the browser creates Default. The UI Host can seed it with one server through `GET /ui/config` and an optional `default_server` containing `name`, `url` and `mode`. A development preview can omit that file.
+
+Open **Workspace settings** beside the workspace selector. Use **Add server** to connect and include a server in the current workspace. Check an existing server to include it in more than one workspace. Renaming a server preserves its links. Unchecking a server only changes membership. Deleting a workspace keeps all servers. Forgetting a server removes it from all workspaces in this browser. Neither action deletes data on the daemon.
+
+- **Local** uses anonymous HTTP on loopback. On an isolated daemon, allow the exact origin of your preview, for example `http://127.0.0.1:32782`.
+- **Secure** requires an HTTPS UI origin, an HTTPS server, your browser's client certificate and your own username and password. If cross-origin preflight fails, check [browser access](../docs/docs/security-controls.mdx#browser-access). Sign out before leaving a shared device.
+- **Reconnect** restores reads. Check server state before repeating an interrupted command. A missing reply can mean the command succeeded.
+
+Workspace membership, the active workspace and server addresses are stored per UI Host in this browser. Screens are remembered while the tab is open. Credentials, RPC data and server preferences such as drafts and recent directories stay in memory. Signing out or changing a server's endpoint clears that profile. Switching workspaces never changes the source of UI code.
 
 ## Structure
 
 - `libs/design-system/` owns React UI, interaction behavior and CSS. Components receive values and callbacks. Keep mock data, timers, Next.js imports and application state outside this directory.
 - `ui/app/` starts the Next.js application. `ui/runtime/` owns module activation and browser history. `ui/workbench/` renders the active screen and contributions to the sidebar, toolbar and Inspector.
-- `ui/features/threads/` registers the built-in screens through `@tariboy/ui-sdk`. Use `npm pack -w @tariboy/ui-sdk` to build a standalone package with React 19 as a peer dependency.
+- `ui/features/threads/` registers the built-in screens through `@tariboy/ui-sdk`. Use `npm pack -w @tariboy/ui-sdk` to build a standalone package with React 19 and `@tariboy/client` as peer dependencies.
 - `ui/mockup/` is a separate Next.js project with fixtures, simulated actions, its own App Router entry and browser checks.
 - `ui/stories/` and `ui/.storybook/` contain component examples, form scenarios, the catalog and its checks. The overview reads Storybook's own index to link to the examples.
 - `ui/mockup/concepts/` holds screenshots and the two mockup test scripts.
+
+## Data hooks
+
+Bind a generated client operation to the connection supplied by the UI SDK.
+
+```ts
+import type { RpcClient } from "@tariboy/client";
+import { createCoreClient, version } from "@tariboy/core-client";
+import { useWorkspaceWatch } from "@tariboy/ui-sdk";
+
+const threadList = {
+  method: "core.thread.list",
+  version,
+  bind: (client: RpcClient) => createCoreClient(client).core.thread.list,
+};
+
+export function useThreads() {
+  return useWorkspaceWatch(threadList, {});
+}
+```
+
+- `useWorkspaceWatch` returns `data` rows with `serverId` and `value`, `errors` with `serverId` and `error`, `isLoading` and `isPartial`. Keep the server ID when opening a resource. For a single target use `useWatch(operation, params, { serverId })` or `useQuery(operation, params, { serverId })`. Both expose `data`, `error` and `isLoading`. Equal watches share a subscription and need no extra read. Each connection uses one of its 16 watch slots to monitor installed modules.
+- `useServers()` lists workspace members. Pass `{ api, version }` for connected, compatible targets. Check one with `useApiAvailable({ serverId, api, version })`. Read `useConnection(serverId).status` for connectivity and `useRpcClient(serverId)` for the scoped RPC interface.
+- `useMutation(operation, { serverId, strategy })` exposes an async `mutate(params)`, `isPending`, `data` and `error`. The default `confirmed` strategy waits for the response. `pending` exposes pending input for a progress indicator. `optimistic` exposes a temporary input overlay that disappears on settlement. Apply it over server data without changing the shared snapshot. Handle rejected promises at the action.
+- `usePreference(key, initial, { scope })` returns a value and setter scoped to the current module. Use `device` and `workspace` for nonsensitive JSON preferences. Use `{ scope: "server", serverId }` for profile-specific values.
+
+For isolated scenarios, pass `createWorkspaces({ servers, client, apis })` to the provider's `workspaces` prop. Supply a function returning an RPC client for each server ID. The optional `apis(id)` returns a map of API versions. This mode skips UI Host configuration and persistent storage.
 
 ## Screen and widget registration
 

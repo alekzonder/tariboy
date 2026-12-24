@@ -13,6 +13,7 @@
     "prepare": "tsc -p tsconfig.json"
   },
   "peerDependencies": {
+    "@tariboy/client": "^0.1.0",
     "react": "^19.0.0"
   }
 }
