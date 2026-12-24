@@ -25,11 +25,12 @@ import (
 )
 
 type instance struct {
-	runtime    *core.Runtime
-	operations *operationkit.Manager
-	proxy      *aiproxy.Proxy
-	logger     *slog.Logger
-	identity   api.Identity
+	runtime      *core.Runtime
+	operations   *operationkit.Manager
+	proxy        *aiproxy.Proxy
+	logger       *slog.Logger
+	identity     api.Identity
+	installation string
 }
 
 func (d instance) endpoint(access transport.Access, stop context.CancelFunc) (*transport.Server, error) {
@@ -68,6 +69,7 @@ func (d instance) endpoint(access transport.Access, stop context.CancelFunc) (*t
 		}
 	}
 	access.Logger = d.logger
+	access.InstallationID = d.installation
 	return transport.New(d.runtime, app.Registry, watches, access, d.operations, app.Commands...)
 }
 
@@ -114,6 +116,11 @@ func (d instance) serve(parent context.Context, c config.Config) (result error) 
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	if !c.AuthRecovery {
+		var err error
+		d.installation, err = installationID(c.BaseDir)
+		if err != nil {
+			return err
+		}
 		d.operations = operationkit.NewManager(d.runtime.Operations)
 		defer func() { result = errors.Join(result, d.shutdownOperations(5*time.Second)) }()
 	}

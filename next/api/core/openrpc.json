@@ -2,10 +2,10 @@
   "openrpc": "1.4.0",
   "info": {
     "title": "core",
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   "x-tariboy-apis": {
-    "core": "1.0.0"
+    "core": "1.1.0"
   },
   "methods": [
     {
@@ -2935,6 +2935,36 @@
       ]
     },
     {
+      "name": "daemon.identity",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/daemon.identity.OperatorIdentity"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
       "name": "daemon.operation.cancel",
       "summary": "Request cancellation",
       "paramStructure": "by-name",
@@ -5238,6 +5268,22 @@
         },
         "required": [
           "columns"
+        ],
+        "type": "object"
+      },
+      "daemon.identity.OperatorIdentity": {
+        "additionalProperties": false,
+        "properties": {
+          "installation_id": {
+            "type": "string"
+          },
+          "principal_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "installation_id",
+          "principal_id"
         ],
         "type": "object"
       },

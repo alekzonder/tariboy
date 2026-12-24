@@ -37,6 +37,19 @@ takes `{}`. Invalid parameters return -32602, application failures -32000
 and denied or missing providers -32003. Never replay a write automatically
 after losing its response.
 
+## Operator identity
+
+Call `daemon.identity` with `{}` over HTTP or WebSocket before restoring
+private client data. Scope that data to the configured server address,
+`installation_id` and `principal_id`. Recheck after reconnect or login.
+If the call fails or any part changes, keep the previous data hidden.
+
+The installation survives a restart even though `daemon.status.instance`
+changes. Secure sessions and API tokens for the same account share the
+account ID. Unix and local callers share `local`, and the loopback token
+listener uses `legacy`. These IDs grant no access. Admin and recovery
+listeners do not provide this method.
+
 ## API discovery
 
 Normal operator listeners expose authenticated, uncached contract documents.

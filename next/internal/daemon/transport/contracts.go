@@ -10,7 +10,12 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
-func (s *Server) registerWatches() error {
+func (s *Server) registerTransportMethods() error {
+	if s.access.Kind != Admin {
+		if err := api.RegisterIdentity(s.reg); err != nil {
+			return err
+		}
+	}
 	return errors.Join(
 		api.RegisterOperator(s.reg, "core.thread.watch", nil, s.threadWatch),
 		api.RegisterOperator(s.reg, "daemon.watch", nil, s.watch),
@@ -23,7 +28,7 @@ type threadEvents struct {
 }
 
 func (s *Server) coreSource() (contract.Source, error) {
-	src := contract.Source{Version: contract.Version, Commands: map[string]*commandkit.Command{}}
+	src := contract.Source{Version: contract.CoreVersion, Commands: map[string]*commandkit.Command{}}
 	for _, cmd := range s.commands {
 		src.Commands[cmd.Method] = cmd.Definition
 	}
@@ -51,7 +56,7 @@ func CoreDocument() (contract.Document, error) {
 		return contract.Document{}, err
 	}
 	s := Server{reg: a.Registry, commands: a.Commands}
-	if err = s.registerWatches(); err != nil {
+	if err = s.registerTransportMethods(); err != nil {
 		return contract.Document{}, err
 	}
 	src, err := s.coreSource()

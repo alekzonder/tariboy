@@ -45,7 +45,7 @@ async function daemon(t: TestContext, origin: string, token?: string) {
     const [file] = globSync(runtime + '/*/daemon.json')
     if (file) {
       assert.equal(JSON.parse(readFileSync(file, 'utf8')).pid, child.pid)
-      return { baseUrl: 'http://' + address, pid: child.pid }
+      return { baseUrl: 'http://' + address, pid: child.pid, home }
     }
     await delay(20)
   }
@@ -76,10 +76,11 @@ test('generated Core client watches two real cross-origin daemons in Chromium', 
   page.on('request', req => {
     if (req.method() === 'POST' && req.url().endsWith('/ws-ticket')) tickets.push(req.url())
   })
+  await page.exposeFunction('revokeLegacy', () => writeFileSync(legacy.home + '/token', randomUUID()))
   await page.goto(origin)
   const result = await page.evaluate(async ({ local, legacy, token }) => {
     const runtime = '/runtime.js', core = '/core.js'
-    const { anonymous, bearer, createConnection }: typeof import('@tariboy/client') = await import(runtime)
+    const { anonymous, bearer, createConnection, HttpError }: typeof import('@tariboy/client') = await import(runtime)
     const { createCoreClient }: typeof import('@tariboy/core-client') = await import(core)
     const a = createConnection({ baseUrl: local, auth: anonymous() })
     const b = createConnection({ baseUrl: legacy, auth: bearer(token) })
@@ -92,12 +93,23 @@ test('generated Core client watches two real cross-origin daemons in Chromium', 
       await cancel()
       return { snapshot, pid }
     }))
+    const identities = await Promise.all(clients.map(client => client.daemon.identity({})))
+    const overWS = await Promise.all(clients.map(client => client.daemon.identity({}, { transport: 'ws' })))
+    await (window as Window & typeof globalThis & { revokeLegacy(): Promise<void> }).revokeLegacy()
+    const denied = await clients[1].daemon.identity({}).catch(error => error instanceof HttpError && error.status)
     b.close()
     const stillOpen = Number((await clients[0].daemon.status({}, { transport: 'ws' })).pid)
     a.close()
-    return { snapshots, stillOpen }
+    return { snapshots, stillOpen, identities, overWS, denied }
   }, { local: local.baseUrl, legacy: legacy.baseUrl, token })
   assert.deepEqual(result.snapshots, [{ snapshot: [], pid: local.pid }, { snapshot: [], pid: legacy.pid }])
+  assert.deepEqual(result.identities, result.overWS)
+  const [first, second] = result.identities
+  assert.ok(first.installation_id && second.installation_id)
+  assert.notEqual(first.installation_id, second.installation_id)
+  assert.equal(first.principal_id, 'local')
+  assert.equal(second.principal_id, 'legacy')
+  assert.equal(result.denied, 401)
   assert.equal(result.stillOpen, local.pid)
   assert.deepEqual(tickets, [legacy.baseUrl + '/ws-ticket'])
 })

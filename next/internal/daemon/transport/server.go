@@ -45,7 +45,7 @@ func New(r *core.Runtime, reg *rpckit.Registry, watches map[string][]string, acc
 	if !access.Recovery {
 		s.threads, s.events, s.terminal = r.Threads, r.Events, r.Iterations
 		s.services, s.commands = r.Services, commands
-		if err := s.registerWatches(); err != nil {
+		if err := s.registerTransportMethods(); err != nil {
 			return nil, err
 		}
 	}
@@ -200,7 +200,7 @@ func sharedMethod(name string) bool {
 		"core.thread.create", "core.thread.get", "core.thread.history",
 		"core.thread.list", "core.thread.remove", "core.thread.respond",
 		"core.thread.send", "core.thread.unload", "core.thread.update",
-		"core.thread.watch", "core.transcript", "daemon.discover",
+		"core.thread.watch", "core.transcript", "daemon.discover", "daemon.identity",
 		"daemon.operation.cancel", "daemon.operation.cleanup", "daemon.operation.inspect",
 		"daemon.operation.list", "daemon.operation.logs", "daemon.operation.preview",
 		"daemon.operation.start", "daemon.reindex", "daemon.status",
