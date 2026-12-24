@@ -222,6 +222,9 @@ for (const width of [320, 1366]) {
       await expect(canvas.locator(".activity")).toHaveText("ready");
       await expect(feed.locator("pre code")).toHaveText(/const ready = true;/);
       await expect(feed.getByText(prompt)).toHaveCount(1);
+      await expect(
+        canvas.getByText(/Some live output may be missing/),
+      ).toHaveCount(0);
       await capture("recovered");
       expect([sendsB, sendsC]).toEqual([1, 0]);
       expect((await c.thread.get({ id })).run_id).toBeFalsy();

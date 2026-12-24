@@ -91,6 +91,20 @@ export async function target(t: TestContext, name: string) {
       const { id, method, params } = JSON.parse(text)
       const send = (msg: object) => ws.send(JSON.stringify({ jsonrpc: '2.0', ...msg }))
       const changed = (result: string) => send({ method: 'daemon.changed', params: { id: params.id, result } })
+      if ((method === 'daemon.stream' && params.params.id === 'new') ||
+          (method === 'core.thread.watch' && params.id === 'new')) {
+        for (const [generation, seq, gap] of [['', 0, false], ['first', 1, false],
+          ['first', 3, false], ['first', 4, true], ['next', 5, false]]) {
+          const batch = { seq, gap, events: seq ? [{ Seq: seq }] : [] }
+          if (method === 'daemon.stream') {
+            send({ method: 'daemon.streamed', params: { ...batch, subscription_id: params.id, generation } })
+          } else {
+            send({ method: 'core.thread.events', params: { ...batch, id: params.id, run_id: generation } })
+          }
+        }
+        send({ id, result: true })
+        return
+      }
       switch (method) {
         case 'core.write': return ws.terminate()
         case 'core.hold':

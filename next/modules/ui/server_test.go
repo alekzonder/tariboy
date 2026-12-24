@@ -35,7 +35,9 @@ func TestUIRoutes(t *testing.T) {
 		"tariboy-module-ui":          {Data: []byte("secret")},
 	}
 	h := newHandler(web, Config{}, nil)
-	for _, path := range []string{"/", "/w/default/threads/new", "/w/default/s/one/m/demo/info?tab=2"} {
+	for _, path := range []string{"/", "/w/default/threads/new", "/w/default/s/one/m/demo/info?tab=2",
+		"/w/default/m/demo/report.v1", "/w/default/s/one/m/demo/items/DEV%2042.1",
+		"/w/default/m/demo/items/file.js"} {
 		w := request(h, "GET", path)
 		if w.Header().Get("Content-Security-Policy") != "frame-ancestors 'none'" {
 			t.Error("workbench permits framing", path)
@@ -45,6 +47,8 @@ func TestUIRoutes(t *testing.T) {
 		}
 	}
 	for _, path := range []string{"/_next/missing.js", "/_next/static/config.yaml", "/w/default/missing.js",
+		"/w/default/s/one/missing.js", "/w/default/m/demo.js", "/w/default/m/demo/../file.js",
+		"/w/default/m/demo/items%2ffile.js", "/w/default/m/demo/%2e%2e/file.js",
 		"/w/default/%2e%2e/config.yaml", "/w/default/..%2fother", "/w//new", "/w/x/%252e%252e",
 		"/config.yaml", "/tariboy-module-ui", "/module.json", "/assets/web/index.html",
 		"/rpc", "/api", "/login", "/terminal", "/ui/config/", "/ui/missing", "/ui/modules/foo/old/app.js"} {

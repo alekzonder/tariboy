@@ -16,6 +16,7 @@ export type Fixture = {
   client: (id: string) => RpcClient;
   apis?: (id: string) => Record<string, string>;
 };
+type Monitor = { stop?: () => Promise<void> };
 type Profile = {
   id: string;
   rpc: RpcClient;
@@ -24,7 +25,7 @@ type Profile = {
   scope?: string[];
   cleanupScope?: string[];
   discovery: number;
-  watching: boolean;
+  monitor?: Monitor;
   verification?: Promise<boolean>;
   recovering?: string;
 };
@@ -115,7 +116,7 @@ export function createConnections(
         void clear(id);
         profile.id = crypto.randomUUID();
         profile.rpc = bind(id, profile, profile.transport!);
-        profile.watching = false;
+        delete profile.monitor;
       }
       profile.identity = identity;
       if (persistent) {
@@ -177,7 +178,11 @@ export function createConnections(
     }
     function current<T>(receive: (value: T) => void) {
       return (value: T) => {
-        if (active() && states.getState()[id]?.status === "connected")
+        if (
+          active() &&
+          (profile.recovering === token ||
+            states.getState()[id]?.status === "connected")
+        )
           return receive(value);
       };
     }
@@ -271,7 +276,6 @@ export function createConnections(
       id: crypto.randomUUID(),
       transport,
       discovery: 0,
-      watching: false,
       rpc: unavailable,
     };
     profile.rpc = bind(id, profile, client);
@@ -303,25 +307,37 @@ export function createConnections(
     await discover(id, profile, verified ? undefined : server);
     if (
       profiles.get(id) !== profile ||
-      profile.watching ||
+      profile.monitor ||
       states.getState()[id]?.status !== "connected"
     )
       return;
+    const current: Monitor = {};
+    profile.monitor = current;
+    function failed(error: unknown) {
+      if (profile.monitor !== current) return;
+      delete profile.monitor;
+      // The SDK retains watches on socket loss but removes them on terminal errors.
+      void current.stop?.().catch(() => {});
+      fail(id, profile, error);
+    }
     try {
-      await createCoreClient(profile.transport!).core.module.list.watch(
+      current.stop = await createCoreClient(
+        profile.transport!,
+      ).core.module.list.watch(
         {},
         () => {
           if (
             profiles.get(id) === profile &&
+            profile.monitor === current &&
             states.getState()[id]?.status === "connected"
           )
             void discover(id, profile);
         },
-        (error) => fail(id, profile, error),
+        failed,
       );
-      profile.watching = true;
+      if (profile.monitor !== current) await current.stop();
     } catch (error) {
-      fail(id, profile, error);
+      failed(error);
     }
   }
   function connectFixture(id: string, profile: Profile) {

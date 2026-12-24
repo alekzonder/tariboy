@@ -172,7 +172,7 @@ test("historyRoundTrip", async () => {
   ).toBeTruthy();
   function Board() {
     const nav = useNavigation();
-    const params = { id: "DEV 42" };
+    const params = { id: "DEV 42.1" };
     return (
       <>
         <Link screen="tasks.item" serverId="agent-g" params={params}>
@@ -212,7 +212,7 @@ test("historyRoundTrip", async () => {
     });
   });
   const link = screen.getByRole("link", { name: "Details" });
-  const destination = "/w/default/s/agent-g/m/tasks/items/DEV%2042";
+  const destination = "/w/default/s/agent-g/m/tasks/items/DEV%2042.1";
   expect(link.getAttribute("href")).toBe(destination);
   fireEvent.click(screen.getByText("New tab"));
   expect(open).toHaveBeenCalledWith(destination, "_blank", "noopener");
@@ -221,7 +221,7 @@ test("historyRoundTrip", async () => {
   const resource = JSON.stringify({
     serverId: "agent-g",
     type: "tasks.item",
-    id: "DEV 42",
+    id: "DEV 42.1",
   });
   expect(screen.getByText(resource)).toBeTruthy();
   history.back();
