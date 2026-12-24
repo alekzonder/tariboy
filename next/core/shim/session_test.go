@@ -212,3 +212,42 @@ func TestWrappedPermissionFailure(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionLostSendAck(t *testing.T) {
+	c := fixtureSession(t, "opencode")
+	h, err := startSession(t.Context(), c.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	s := sessionServer{target: c.SessionTarget, h: h}
+	client, server := net.Pipe()
+	defer client.Close()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.handle(server)
+	}()
+	q := SessionRequest{Owner: c.Owner, Run: c.Run, Method: "send-request", ClientRequestID: "a", Text: "same"}
+	if err := json.NewEncoder(client).Encode(q); err != nil {
+		t.Fatal(err)
+	}
+	// The pipe cannot deliver the reply until we read it. Drop it instead.
+	for _, kind := range []string{"started", "user", "delta", "permission"} {
+		select {
+		case e := <-h.Events():
+			if e.Kind != kind || (kind == "user") != (e.ClientRequestID == "a") {
+				t.Fatal(e)
+			}
+			s.log.add(e)
+		case <-time.After(5 * time.Second):
+			t.Fatal("waiting for", kind)
+		}
+	}
+	client.Close()
+	<-done
+	var watch SessionReply
+	if err := s.dispatch(SessionRequest{Method: "watch"}, &watch); err != nil || len(watch.Events) != 4 || watch.Events[1].ClientRequestID != "a" {
+		t.Fatal(watch, err)
+	}
+}

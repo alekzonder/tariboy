@@ -73,7 +73,7 @@ func (r *Runtime) moduleConnected(p *module.Session) {
 }
 
 // PeerAPIVersion identifies the Core API on the private module channel.
-const PeerAPIVersion = "1.0.0"
+const PeerAPIVersion = "1.1.0"
 
 // PeerMethods returns only private Core declarations for offline SDK generation.
 func PeerMethods() ([]rpckit.Method, error) {

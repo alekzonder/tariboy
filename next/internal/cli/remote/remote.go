@@ -27,10 +27,11 @@ func (b Binding) Run(ctx context.Context, c config.Config, p map[string]any, opt
 	method := b.Method
 	switch b.Definition.Path {
 	case "thread.send":
-		if err := SendThread(ctx, cl, p); err != nil {
+		result, err := SendThread(ctx, cl, p)
+		if err != nil {
 			return err
 		}
-		return enc.Encode(struct{}{})
+		return enc.Encode(result)
 	case "rpc.methods", "rpc.describe":
 		return describe(ctx, cl, p, enc)
 	case "rpc.call", "rpc.watch":
@@ -93,16 +94,17 @@ func describe(ctx context.Context, c *rpckit.HTTPClient, p map[string]any, enc *
 	return errors.New("unknown method, see tariboy rpc methods")
 }
 
-func SendThread(ctx context.Context, c *rpckit.HTTPClient, p any) error {
-	err := c.Call(ctx, "core.thread.send", p, nil)
+func SendThread(ctx context.Context, c *rpckit.HTTPClient, p any) (json.RawMessage, error) {
+	var result json.RawMessage
+	err := c.Call(ctx, "core.thread.send", p, &result)
 	if op, ok := errors.AsType[*net.OpError](err); ok && op.Op == "dial" {
-		return err
+		return nil, err
 	}
 	if errors.Is(err, rpckit.ErrTooLarge) {
-		return diagnostickit.New("thread.too_large", "Message exceeds RPC frame limit")
+		return nil, diagnostickit.New("thread.too_large", "Message exceeds RPC frame limit")
 	}
 	if _, ok := errors.AsType[*rpckit.Error](err); !ok && err != nil {
-		return diagnostickit.New("thread.uncertain", "Delivery uncertain").WithHint("Check thread get and thread history before resending.")
+		return nil, diagnostickit.New("thread.uncertain", "Delivery uncertain").WithHint("Check thread get and thread history before resending.")
 	}
-	return err
+	return result, err
 }

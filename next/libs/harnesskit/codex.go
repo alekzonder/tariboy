@@ -236,6 +236,15 @@ func (s *Session) codexUpdate(f frame) {
 	}
 }
 
+func codexPromptItem(turn object) string {
+	for _, item := range list(turn, "items") {
+		if str(item, "type") == "userMessage" {
+			return str(item, "id")
+		}
+	}
+	return ""
+}
+
 func codexItem(item object) Event {
 	e := Event{ItemID: str(item, "id")}
 	switch str(item, "type") {

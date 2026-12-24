@@ -41,6 +41,19 @@ Recovery checks both the lock and group even when the socket is unavailable.
 An uncertain launch blocks replacement. Keep the same private runtime
 directory and helper binaries across restarts.
 
+For a send with `client_request_id`, HarnessKit binds the ID to the input
+before the native write. It publishes the prompt on a successful Claude or
+ACP write, a successful Codex start or steer, or an accepted ACP injection.
+The native session, turn and any item ID supplied at acceptance stay separate.
+The client ID stays out of native protocol frames and persistent metadata.
+Older running shims reject correlated sends before writing to the harness.
+
+ACP can echo text chunks without identifying the input. During live output
+the adapter suppresses those chunks for correlated sends and preserves native
+history reads. Mixing identified and legacy inputs while delayed echoes are
+still arriving can make an untagged echo ambiguous. Use an ID for every send
+when reconciling prompts.
+
 A 512 KiB event buffer lives in the shim. A sequence gap or changed run
 requires a new status snapshot and a native history read. The shim retains
 pending permission IDs separately. Respond once to a current request.

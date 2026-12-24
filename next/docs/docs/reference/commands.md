@@ -223,6 +223,11 @@ preserve omitted settings and replace a supplied `--harness-options` JSON
 object. Unload before changing active harness settings. A bound session
 keeps its original harness and directory.
 
+Pass `--client-request-id` with a fresh ID of up to 128 bytes to match
+the JSON acknowledgment to a live user event. The ID only correlates the
+two messages. Each explicit send delivers a separate input. See
+[thread events](../architecture/index.mdx#thread-events).
+
 The first send starts the harness. A successful send acknowledges delivery
 to the adapter. During generation the adapter can steer the current turn
 or report busy. Check status and history before deciding whether to resend

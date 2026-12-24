@@ -108,6 +108,8 @@ func details(path string) (desc, suffix, related string, flags []ck.Option) {
 			suffix = " --harness codex --cwd ."
 		}
 		return "Register settings without sending a message. Unload before changing active harness settings.", suffix, "thread.get", []ck.Option{h, c, ck.Flag("title").Help("Conversation title"), ck.Flag("model").Help("Model identifier"), ck.Flag("effort").Help("Reasoning effort"), ck.Flag("permission_mode").Help("Permission policy (new threads use ask when supported, default uses native settings)"), ck.Flag("harness_options").Help("Harness-specific settings as a JSON object")}
+	case "thread.send":
+		return "Returns on delivery. Check status and history before retrying an uncertain delivery.", "", "thread.get", []ck.Option{ck.Flag("client_request_id").Help("Match the reply to its live user event (up to 128 bytes). Reusing an ID sends again.")}
 	case "thread.cancel":
 		return "Interrupt the current request and close pending approvals. Supply both IDs to guard against a changed turn.", "", "thread.get", []ck.Option{ck.Flag("run_id").Help("Expected run ID"), ck.Flag("request_id").Help("Expected active request ID")}
 	case "thread.history":
@@ -118,8 +120,6 @@ func details(path string) (desc, suffix, related string, flags []ck.Option) {
 		return "Read newest operations first. Request older records with --before.", " --limit 10", "operation.inspect", []ck.Option{ck.Flag("before").Help("Return IDs below this ID"), ck.Flag("limit").Help("Maximum records per page, up to 256")}
 	case "operation.logs":
 		return "Read retained events in sequence order. Use --debug for diagnostic events.", " --debug", "operation.follow", []ck.Option{ck.Flag("after").Help("Read events after this sequence number"), ck.Flag("limit").Help("Maximum records per page, up to 256")}
-	case "operation.inspect":
-		return "Read the current stage, status, last event sequence and any result or diagnostic.", "", "operation.follow", nil
 	case "operation.cancel":
 		return "Request a cooperative stop. A result already published remains successful.", "", "operation.inspect", nil
 	case "operation.cleanup":
@@ -179,12 +179,12 @@ func details(path string) (desc, suffix, related string, flags []ck.Option) {
 }
 
 var descriptions = map[string][2]string{
+	"operation.inspect":   {"Read the current stage, status, last event sequence and any result or diagnostic.", "operation.follow"},
 	"daemon.reindex":      {"Rebuild the proxy request index from transcripts without changing usage totals.", "transcript"},
 	"iteration.output":    {"Watch a bounded snapshot of session events, terminal output or the journal. Use history for a completed session.", "iteration.history"},
 	"harness.list":        {"Check installed programs and capabilities known before handshake.", "harness.inspect"},
 	"iteration.screen":    {"Read private terminal output including bounded scrollback.", "iteration.send-keys"},
 	"thread.get":          {"Check current work, last outcome and pending decisions.", "thread.respond"},
-	"thread.send":         {"Returns on delivery. Check status and history before retrying an uncertain delivery.", "thread.get"},
 	"thread.respond":      {"Use one of the choices shown by thread get. Only the operator can respond.", "thread.get"},
 	"thread.unload":       {"Release an idle process while retaining its native binding.", "thread.get"},
 	"thread.remove":       {"Retire an idle conversation without deleting project or harness files.", "thread.list"},

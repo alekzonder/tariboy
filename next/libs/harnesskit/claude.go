@@ -60,6 +60,12 @@ func (s *Session) claudeArgs(c Config, args []string) []string {
 	return c.claudeMCP(args)
 }
 
+func (s *Session) sendClaude(text string) error {
+	s.claude.streamed = false
+	s.claude.hasText = false
+	return s.write(object{"type": "user", "session_id": s.id, "message": object{"role": "user", "content": text}})
+}
+
 func (s *Session) claudeControl(kind, id string) error {
 	req := object{"subtype": kind}
 	if kind == "initialize" {

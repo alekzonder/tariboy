@@ -35,7 +35,7 @@ func TestThreadLostReceipt(t *testing.T) {
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls++; w.WriteHeader(503) }))
 	defer server.Close()
-	err := remote.SendThread(t.Context(), &rpckit.HTTPClient{URL: server.URL}, map[string]string{"id": "id", "text": "private"})
+	_, err := remote.SendThread(t.Context(), &rpckit.HTTPClient{URL: server.URL}, map[string]string{"id": "id", "text": "private"})
 	if err == nil || !strings.Contains(err.Error(), "uncertain") || calls != 1 {
 		t.Fatal(err, calls)
 	}

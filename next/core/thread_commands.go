@@ -15,8 +15,12 @@ type ThreadFilter struct {
 	CWD string `json:"cwd,omitempty"`
 }
 type ThreadSend struct {
-	ID   string `json:"id"`
-	Text string `json:"text"`
+	ID              string `json:"id"`
+	Text            string `json:"text"`
+	ClientRequestID string `json:"client_request_id,omitempty"`
+}
+type ThreadSendAck struct {
+	ClientRequestID string `json:"client_request_id,omitempty"`
 }
 type ThreadCursor struct {
 	ID    string `json:"id"`
@@ -92,9 +96,7 @@ func (r *Runtime) moduleThreads(reg *rpckit.Registry) error {
 		rpckit.Register(reg, "core.thread.watch", func(ctx context.Context, p ThreadCursor) (ThreadBatch, error) {
 			return s.Watch(ctx, p.ID, p.RunID, p.After)
 		}),
-		rpckit.Register(reg, "core.thread.send", func(ctx context.Context, p ThreadSend) (struct{}, error) {
-			return struct{}{}, s.Send(ctx, p.ID, p.Text)
-		}),
+		rpckit.Register(reg, "core.thread.send", s.SendRequest),
 		rpckit.Register(reg, "core.thread.cancel", func(ctx context.Context, p ThreadID) (struct{}, error) { return struct{}{}, s.Cancel(ctx, p.ID) }),
 		rpckit.Register(reg, "core.thread.unload", func(ctx context.Context, p ThreadID) (struct{}, error) { return struct{}{}, s.Unload(ctx, p.ID) }),
 		rpckit.Register(reg, "core.thread.remove", func(ctx context.Context, p ThreadID) (struct{}, error) { return struct{}{}, s.Remove(ctx, p.ID) }),

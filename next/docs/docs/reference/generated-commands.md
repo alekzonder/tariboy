@@ -2211,10 +2211,11 @@ Arguments:
   <text> or --text  Message to the harness (string)
 
 Options:
-  -h, --help     Show help
-  -v, --verbose  Show detailed progress
-      --debug    Show diagnostic messages
-      --json     Output JSON
+      --client-request-id <client-request-id>  Match the reply to its live user event (up to 128 bytes). Reusing an ID sends again. (string)
+  -h, --help                                   Show help
+  -v, --verbose                                Show detailed progress
+      --debug                                  Show diagnostic messages
+      --json                                   Output JSON
 
 Examples:
   tariboy thread send ID 'Check the build'

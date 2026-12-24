@@ -7,7 +7,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
-const Version = "1.0.0"
+const Version = "1.1.0"
 
 type SchemaCoreAgentAgentSnapshot struct {
 	Active       bool     `json:"active"`
@@ -50,21 +50,22 @@ type SchemaCoreModuleAsset struct {
 	Version string `json:"version"`
 }
 type SchemaCoreThreadEvent struct {
-	Call          *string  `json:"Call,omitempty"`
-	Choices       []string `json:"Choices"`
-	Command       *string  `json:"Command,omitempty"`
-	Detail        *string  `json:"Detail,omitempty"`
-	DurationMS    *int64   `json:"DurationMS,omitempty"`
-	ExitCode      *int     `json:"ExitCode,omitempty"`
-	ItemID        string   `json:"ItemID"`
-	Kind          string   `json:"Kind"`
-	OutputPreview *string  `json:"OutputPreview,omitempty"`
-	PermissionID  string   `json:"PermissionID"`
-	RequestID     string   `json:"RequestID"`
-	Seq           uint64   `json:"Seq"`
-	SessionID     string   `json:"SessionID"`
-	Status        string   `json:"Status"`
-	Text          string   `json:"Text"`
+	Call            *string  `json:"Call,omitempty"`
+	Choices         []string `json:"Choices"`
+	Command         *string  `json:"Command,omitempty"`
+	Detail          *string  `json:"Detail,omitempty"`
+	DurationMS      *int64   `json:"DurationMS,omitempty"`
+	ExitCode        *int     `json:"ExitCode,omitempty"`
+	ItemID          string   `json:"ItemID"`
+	Kind            string   `json:"Kind"`
+	OutputPreview   *string  `json:"OutputPreview,omitempty"`
+	PermissionID    string   `json:"PermissionID"`
+	RequestID       string   `json:"RequestID"`
+	Seq             uint64   `json:"Seq"`
+	SessionID       string   `json:"SessionID"`
+	Status          string   `json:"Status"`
+	Text            string   `json:"Text"`
+	ClientRequestId *string  `json:"client_request_id,omitempty"`
 }
 type SchemaCoreThreadThreadBatch struct {
 	Events []SchemaCoreThreadEvent `json:"events"`
@@ -74,6 +75,9 @@ type SchemaCoreThreadThreadBatch struct {
 }
 type SchemaCoreThreadThreadID struct {
 	Id string `json:"id"`
+}
+type SchemaCoreThreadThreadSendAck struct {
+	ClientRequestId *string `json:"client_request_id,omitempty"`
 }
 type SchemaCoreThreadPublicThread struct {
 	Cwd     string `json:"cwd"`
@@ -163,10 +167,11 @@ type CoreThreadRemoveParams struct {
 }
 type CoreThreadRemoveResult struct{}
 type CoreThreadSendParams struct {
-	Id   string `json:"id"`
-	Text string `json:"text"`
+	ClientRequestId *string `json:"client_request_id,omitempty"`
+	Id              string  `json:"id"`
+	Text            string  `json:"text"`
 }
-type CoreThreadSendResult struct{}
+type CoreThreadSendResult SchemaCoreThreadThreadSendAck
 type CoreThreadUnloadParams struct {
 	Id string `json:"id"`
 }

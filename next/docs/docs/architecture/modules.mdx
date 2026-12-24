@@ -123,7 +123,9 @@ id, run_id and after set to the last sequence. The host checks the launch
 and grant again before releasing the result.
 
 Control methods are create, update, send, cancel, unload and remove. Create
-returns the new ID. Other control methods return an empty acknowledgment.
+returns the new ID. Private Core API 1.1 also echoes an optional
+`client_request_id` on send. Reading its [user event](index.mdx#thread-events)
+requires a separate watch grant. Other control methods return an empty acknowledgment.
 For `core.thread.update`, omit `harness_options` to keep current settings or
 send an empty object to clear them before switching harnesses.
 Permission responses and proxy transcripts remain operator-only.

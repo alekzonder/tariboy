@@ -13,7 +13,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
-const CoreVersion = "1.1.0"
+const CoreVersion = "1.2.0"
 const Version = "1.0.0"
 const Ref = "#/components/schemas/"
 
