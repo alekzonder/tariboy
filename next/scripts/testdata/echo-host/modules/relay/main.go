@@ -4,6 +4,8 @@ import (
 	"context"
 	"log"
 
+	"example.com/host/echo"
+
 	"github.com/alekzonder/tariboy/next/libs/moduleproto"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
@@ -11,9 +13,9 @@ import (
 func main() {
 	var registry rpckit.Registry
 	if err := rpckit.Register(&registry, "test.forward", func(ctx context.Context, in struct{}) (string, error) {
-		var reply string
-		err := rpckit.PeerFromContext(ctx).Call(ctx, "echo.messages.ping", in, &reply)
-		return reply, err
+		client := echo.NewClient(rpckit.PeerFromContext(ctx))
+		reply, err := client.Messages.Ping(ctx, echo.MessagesPingParams{})
+		return string(reply), err
 	}); err != nil {
 		log.Fatal(err)
 	}

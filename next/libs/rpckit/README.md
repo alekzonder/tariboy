@@ -83,3 +83,14 @@ The caller owns its deadline. After cancellation the caller waits for
 a result, an error or disconnect. A handler that returns context.Canceled
 acknowledges cancellation with code -32800. A disconnect alone leaves
 the outcome unknown. Close unresponsive peers during shutdown.
+
+## Generated clients
+
+The `sdk` subpackage owns the operator connection. Choose one credential
+mode per target and reuse the connection for all generated clients. Set
+`Options.Client` for a custom CA, mTLS certificate or Unix transport.
+Use `sdk.WithWebSocket(ctx)` for a single call over WebSocket. The watch
+context lasts for the subscription. Keep callbacks brief and invoke the
+returned cancel function when finished. Call `Reconnect` to restore active
+subscriptions, `Refresh` to reload discovery and `Close` on teardown.
+A lost reply leaves the result of a write unknown.

@@ -82,6 +82,19 @@ func Build(owner string, sources map[string]Source) (Document, error) {
 		}
 	}
 	d.Components.Schemas = d.UsedSchemas()
+	for _, schema := range d.Components.Schemas {
+		nullableCollections(schema, false)
+	}
+	for _, m := range d.Methods {
+		if m.Result != nil {
+			nullableCollections(m.Result.Schema, true)
+		}
+		if m.Direction == "server-to-client" {
+			for _, p := range m.Params {
+				nullableCollections(p.Schema, p.Required)
+			}
+		}
+	}
 	slices.SortFunc(d.Methods, func(a, b Method) int { return strings.Compare(a.Name, b.Name) })
 	return d, nil
 }
@@ -268,4 +281,22 @@ func (d Document) UsedSchemas() map[string]any {
 		}
 	}
 	return used
+}
+
+// Go encodes nil slices and maps as null unless omitempty drops the field.
+func nullableCollections(schema any, required bool) {
+	obj, ok := schema.(map[string]any)
+	if !ok {
+		return
+	}
+	if required && (obj["type"] == "array" || obj["type"] == "object" && obj["properties"] == nil && obj["additionalProperties"] != false) {
+		obj["type"] = []string{obj["type"].(string), "null"}
+	}
+	fields, _ := obj["properties"].(map[string]any)
+	names, _ := obj["required"].([]any)
+	for name, field := range fields {
+		nullableCollections(field, slices.Contains(names, any(name)))
+	}
+	nullableCollections(obj["items"], true)
+	nullableCollections(obj["additionalProperties"], true)
 }

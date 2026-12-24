@@ -1,0 +1,111 @@
+{
+  "openrpc": "1.4.0",
+  "info": {
+    "title": "echo",
+    "version": "1.0.0"
+  },
+  "x-tariboy-apis": {
+    "echo": "1.0.0"
+  },
+  "methods": [
+    {
+      "name": "echo.messages.count",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "steps",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "delay_ms",
+          "required": false,
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/echo.messages.countResult"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "echo.messages.ping",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    }
+  ],
+  "components": {
+    "schemas": {
+      "echo.messages.countResult": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "type": "object"
+      }
+    }
+  }
+}

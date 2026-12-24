@@ -1,0 +1,77 @@
+package clientgen
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+)
+
+const sample = `{"openrpc":"1.4.0","x-tariboy-apis":{"sample":"1.0.0"},"methods":[{"name":"sample.messages.get","paramStructure":"by-name","params":[{"name":"id","schema":{"type":"integer","format":"uint64"}}],"result":{"schema":{"$ref":"#/components/schemas/Node"}},"x-tariboy-transports":["http","ws"]}],"components":{"schemas":{"Node":{"type":"object","properties":{"next":{"$ref":"#/components/schemas/Node"}}}}}}`
+
+func TestGenerate(t *testing.T) {
+	for _, lang := range []string{"go", "ts"} {
+		out, err := Generate([]byte(sample), lang)
+		if err != nil {
+			t.Fatal(err)
+		}
+		expected := "*uint64"
+		if lang == "ts" {
+			expected = "bigint"
+		}
+		if !bytes.Contains(out["sample"], []byte(expected)) {
+			t.Fatal(string(out["sample"]))
+		}
+		for _, bad := range []string{strings.Replace(sample, "#/components/schemas/Node", "https://bad", 1), strings.Replace(sample, "Node", "Missing", 1), strings.ReplaceAll(sample, "sample", "../foo"), strings.Replace(sample, "messages", "\n", 1), strings.Replace(sample, "integer", "nonsense", 1), strings.Replace(sample, "next\":", "a_b\":{},\"a-b\":", 1)} {
+			if _, err := Generate([]byte(bad), lang); err == nil {
+				t.Fatalf("accepted %s", bad)
+			}
+		}
+	}
+}
+
+func TestUnsupportedContracts(t *testing.T) {
+	for _, raw := range []string{
+		`{"openapi":"3.1.1","info":{"version":"1.0.0"}}`,
+		strings.Replace(sample, `"http","ws"`, `"unknown"`, 1),
+		strings.Replace(sample, `"type":"object","properties":{"next":{"$ref":"#/components/schemas/Node"}}`, `"$ref":"#/components/schemas/Node"`, 1),
+		strings.Replace(sample, `"type":"integer"`, `"oneOf":[],"type":"integer"`, 1),
+	} {
+		if _, err := Generate([]byte(raw), "ts"); err == nil {
+			t.Errorf("accepted %s", raw)
+		}
+	}
+}
+
+func TestLocalDiscoveryClient(t *testing.T) {
+	raw := []byte(`{"openapi":"3.1.1","info":{"version":"1.0.0"},"paths":{"/openrpc.json":{"get":{"operationId":"openRpc","responses":{"200":{"content":{"application/json":{"schema":{"type":"object"}}}}}}}}}`)
+	for _, lang := range []string{"go", "ts"} {
+		files, err := Generate(raw, lang)
+		if err != nil || !bytes.Contains(files["http"], []byte("/openrpc.json")) {
+			t.Fatal(lang, err)
+		}
+	}
+}
+
+func TestProfileLimitsAndNullableOutput(t *testing.T) {
+	for _, bad := range []string{
+		strings.Replace(sample, `"properties":`, `"required":["bad"],"properties":`, 1),
+		strings.Replace(sample, `"properties":`, `"properties":false,"other":`, 1),
+		strings.Replace(sample, `"methods":`, `"methods":[], "methods":`, 1),
+		strings.Replace(sample, `"openrpc":`, `"extra":`+strings.Repeat("[", 130)+strings.Repeat("]", 130)+`,"openrpc":`, 1),
+	} {
+		if _, err := Generate([]byte(bad), "go"); err == nil {
+			t.Error("accepted invalid profile")
+		}
+	}
+	out, err := Generate([]byte(strings.Replace(sample, `"type":"integer"`, `"type":["integer","null"]`, 1)), "ts")
+	if err != nil || !bytes.Contains(out["sample"], []byte("bigint | null")) {
+		t.Fatal(err)
+	}
+}
+
+func TestWatchConflict(t *testing.T) {
+	raw := `{"openrpc":"1.4.0","x-tariboy-apis":{"core":"1.0.0"},"methods":[{"name":"core.agent.list","paramStructure":"by-name","params":[],"result":{"schema":true},"x-tariboy-transports":["http","ws"],"x-tariboy-watch":{"subscribe":"daemon.watch","notify":"daemon.changed","cancel":"daemon.unwatch"}},{"name":"core.agent.watch-list","paramStructure":"by-name","params":[],"result":{"schema":true},"x-tariboy-transports":["ws"]}]}`
+	if _, err := Generate([]byte(raw), "go"); err == nil {
+		t.Fatal("generated duplicate watch method")
+	}
+}

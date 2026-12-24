@@ -201,6 +201,8 @@ export class Connection {
     if (!/^https?:$/.test(base.protocol) || base.username || base.password || base.search || base.hash) {
       throw new TypeError('Expected HTTP(S) base URL without credentials, query or fragment')
     }
+    const loopback = base.hostname === 'localhost' || base.hostname === '[::1]' || /^127(\.\d+){3}$/.test(base.hostname)
+    if (base.protocol === 'http:' && !loopback) throw new TypeError('Remote endpoints require HTTPS')
     if (!base.pathname.endsWith('/')) base.pathname += '/'
     this.#base = base
     this.#mode = auth.kind

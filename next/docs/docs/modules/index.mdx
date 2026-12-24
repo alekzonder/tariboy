@@ -113,3 +113,43 @@ object wraps the array. For a nested value such as `manifest.name`, set
 displays a boolean as running or stopped. Include at least one default
 column. Reserve `truncate` for descriptive text, keeping identifiers and
 pagination keys complete. The CLI ignores the layout with `--json`.
+
+## Using a module from the web UI
+
+Install the local `sdk/typescript` package as `@tariboy/client` in your
+application. Use a TypeScript-aware bundler and a modern browser with
+`JSON.rawJSON`, source-aware JSON parsing, `Promise.withResolvers` and
+`AbortSignal.any`. The client has no runtime npm dependencies.
+
+```ts
+import { anonymous, createConnection } from '@tariboy/client'
+import { createCoreClient } from '@tariboy/client/core'
+import { createTasksClient } from '@tariboy/client/tasks'
+
+const connection = createConnection({ baseUrl: '/targets/dev/', auth: anonymous() })
+const core = createCoreClient(connection)
+const tasks = createTasksClient(connection)
+const queues = await tasks.items.queues({}, { transport: 'ws' })
+const stop = await core.core.agent.list.watch({}, console.log, console.error)
+// On teardown
+await stop()
+connection.close()
+```
+
+For direct local development, replace the prefix with the loopback daemon
+URL, such as `http://127.0.0.1:9990/`, and configure the exact
+[browser origin](../security-controls.mdx#browser-access). A development
+or production proxy must strip the prefix consistently for HTTP and
+WebSocket upgrades, preserve the approved Origin, and forward the
+subprotocols. Keep each daemon and operator on a separate connection.
+The daemon serves contracts and API traffic. The application owns the
+UI bundle, proxy and loading of trusted JavaScript extensions.
+
+Use `bearer(token)` for legacy or API tokens. For a secure session choose
+`session()` and await `connection.login({ user, password })`. Secure mode
+also requires the user's client certificate. Use HTTPS for remote targets.
+The generated `@tariboy/client/http` package exposes account and discovery
+operations. Calls default to HTTP. Use `connection.refresh()` after enabling
+a module and `connection.reconnect()` after a disconnect. Reconnect restores
+active reads. Check server state before repeating an interrupted write.
+Handle nullable collection results and pass 64-bit integers as `bigint`.

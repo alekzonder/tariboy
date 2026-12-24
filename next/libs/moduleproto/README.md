@@ -176,3 +176,14 @@ Serve advertises operation support during the authenticated handshake when
 the registry contains OperationMethod. A package declaring an operation
 must register the handler before connecting. Request-only packages need
 no additional header.
+
+## Public service contracts
+
+Build the service registry first. Pass the manifest, independent API version
+and only the public service methods to `NewContract`. For caller-aware
+handlers describe the inputs before the host wraps them in `Invocation`.
+Register the returned contract on the private registry before serving.
+This opts into a single private `openrpc` call during the handshake. Export
+that same value as JSON for offline generation. The host checks it against
+the approved manifest before activating the provider. Keep the payload
+including its RPC envelope within the 1 MiB frame limit.

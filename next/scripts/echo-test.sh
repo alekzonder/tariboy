@@ -28,6 +28,7 @@ go build -o "$tmp/bin/" ./cmd/tariboy-shim ./cmd/tariboy-mail
 
 cd "$tmp"
 cp -R "$root/scripts/testdata/echo-host/." .
+cp -R "$root/sdk/go/echo" echo
 go mod init example.com/host
 repo=github.com/alekzonder/tariboy/next
 for mod in core libs/harnesskit libs/operationkit libs/commandkit libs/diagnostickit libs/imagekit libs/mailkit libs/rpckit libs/moduleproto; do

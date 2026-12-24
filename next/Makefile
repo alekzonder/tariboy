@@ -6,7 +6,7 @@ BINARIES := tariboyd tariboy tariboy-shim tariboy-mail
 PAYLOADDIR := $(if $(filter /%,$(firstword $(PREFIX))),,$(CURDIR)/)$(PREFIX)/libexec/tariboy
 override PROVIDERS = $(shell python3 scripts/build-module.py)
 MODULES = . core $(wildcard libs/*/) $(addprefix modules/,$(PROVIDERS)) tbox
-override NORMAL_GOALS := build build-core build-tbox install uninstall check autonomous-check full-check smoke test
+override NORMAL_GOALS := build build-core build-tbox install uninstall check autonomous-check full-check smoke test generate-clients clients-check
 .PHONY: $(NORMAL_GOALS)
 # Only turn a discovered, validated name into a target. Never evaluate raw goals.
 ifneq ($(filter build-module,$(MAKECMDGOALS)),)
@@ -78,11 +78,20 @@ smoke: build
 	bash scripts/tariboy-smoke.sh "$(abspath $(BINDIR))"
 	bash scripts/secure-api-test.sh "$(abspath $(BINDIR))"
 
+generate-clients:
+	GO="$(GO)" bash scripts/generate-clients.sh
+
+clients-check:
+	GO="$(GO)" bash scripts/generate-clients.sh --check
+	cd sdk/typescript && npm ci --no-fund --no-audit && npm run typecheck && npm test
+
 full-check: check smoke
+	sdk/typescript/node_modules/.bin/playwright install chromium --only-shell
+	bash scripts/browser-client-test.sh "$(abspath $(BINDIR))"
 	bash scripts/release-test.sh "$(abspath $(BINDIR))"
 	python3 scripts/update-test.py
 check: autonomous-check
-autonomous-check:
+autonomous-check: clients-check
 	python3 scripts/test-core-boundaries.py
 	python3 scripts/core-boundaries.py
 	@set -e; drift=$$("$$($(GO) env GOROOT)/bin/gofmt" -l .); \
