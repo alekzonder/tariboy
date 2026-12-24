@@ -31,12 +31,13 @@ const (
 )
 
 type Access struct {
-	Kind      Listener
-	Store     *authkit.Store
-	TokenFile string
-	Proof     http.Handler
-	Recovery  bool
-	Logger    *slog.Logger
+	AllowedOrigins []string
+	Kind           Listener
+	Store          *authkit.Store
+	TokenFile      string
+	Proof          http.Handler
+	Recovery       bool
+	Logger         *slog.Logger
 }
 
 func (a Access) allowed(q *http.Request) bool {
@@ -46,12 +47,12 @@ func (a Access) allowed(q *http.Request) bool {
 		addr, _ := q.Context().Value(http.LocalAddrContextKey).(*net.UnixAddr)
 		return addr != nil && len(origins) == 0
 	case Public:
-		return liveChain(q) && (len(origins) == 0 || len(origins) == 1 && origins[0] == "https://"+q.Host)
+		return liveChain(q) && a.origin(q)
 	case Admin:
 		addr, _ := q.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr)
 		return addr != nil && q.Host == addr.String() && len(origins) == 0 && local(q)
 	case Legacy, Local:
-		return local(q)
+		return local(q) && a.origin(q)
 	}
 	return false
 }

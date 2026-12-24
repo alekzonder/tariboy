@@ -36,9 +36,17 @@ type Peer struct {
 	subscriptions map[string]chan json.RawMessage
 }
 
+type acceptKey struct{}
+
+// WithAcceptOptions lets host middleware specify allowed WebSocket origins and subprotocols.
+func WithAcceptOptions(ctx context.Context, opts *websocket.AcceptOptions) context.Context {
+	return context.WithValue(ctx, acceptKey{}, opts)
+}
+
 // Accept uses the request context for the connection. Wait on Done before returning.
 func Accept(w http.ResponseWriter, q *http.Request, r *Registry) (*Peer, error) {
-	conn, err := websocket.Accept(w, q, nil)
+	opts, _ := q.Context().Value(acceptKey{}).(*websocket.AcceptOptions)
+	conn, err := websocket.Accept(w, q, opts)
 	if err != nil {
 		return nil, err
 	}

@@ -5,8 +5,11 @@ import (
 	"flag"
 	"fmt"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"syscall"
 
 	"github.com/alekzonder/tariboy/next/libs/authkit"
@@ -14,6 +17,7 @@ import (
 )
 
 func authFlags(f *flag.FlagSet, c *Config) {
+	f.StringVar(&c.AllowedOrigins, "allowed-origins", c.AllowedOrigins, "comma-separated exact browser origins for operator TCP")
 	f.StringVar(&c.Mode, "access-mode", c.Mode, "operator access (local or secure)")
 	f.StringVar(&c.AdminListen, "admin-listen", c.AdminListen, "root HTTP address (127.0.0.1:PORT)")
 	f.BoolVar(&c.AuthRecovery, "auth-recovery", false, "serve only local root certificate recovery")
@@ -29,7 +33,32 @@ func authFlags(f *flag.FlagSet, c *Config) {
 	f.DurationVar(&a.ClientLife, "client-life", a.ClientLife, "client certificate lifetime")
 }
 
+// ValidOrigin accepts serialized browser origins only, never URL prefixes or globs.
+func ValidOrigin(origin string, secure bool) bool {
+	u, err := url.Parse(origin)
+	if err != nil || u.Hostname() == "" || origin != u.Scheme+"://"+u.Host || strings.ContainsAny(u.Host, "*%,") || strings.HasSuffix(u.Host, ":") {
+		return false
+	}
+	if port := u.Port(); port != "" {
+		if _, err := strconv.ParseUint(port, 10, 16); err != nil {
+			return false
+		}
+	}
+	if secure {
+		return u.Scheme == "https"
+	}
+	ip, _ := netip.ParseAddr(u.Hostname())
+	return (u.Scheme == "http" || u.Scheme == "https") && (strings.EqualFold(u.Hostname(), "localhost") || ip.IsLoopback())
+}
+
 func (c Config) access() error {
+	if c.AllowedOrigins != "" {
+		for origin := range strings.SplitSeq(c.AllowedOrigins, ",") {
+			if !ValidOrigin(origin, c.Mode == "secure") {
+				return errors.New("expected exact HTTPS browser origins in secure mode or loopback origins in local and legacy modes")
+			}
+		}
+	}
 	if c.Mode == "secure" {
 		return c.secure()
 	}

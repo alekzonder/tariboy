@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/alekzonder/tariboy/next/core"
@@ -67,7 +68,7 @@ func (d instance) endpoint(access transport.Access, stop context.CancelFunc) (*t
 		}
 	}
 	access.Logger = d.logger
-	return transport.New(d.runtime, app.Registry, watches, access, d.operations)
+	return transport.New(d.runtime, app.Registry, watches, access, d.operations, app.Commands...)
 }
 
 // The runtime owns the base lock before touching a stale socket or identity.
@@ -203,6 +204,9 @@ func (d instance) shutdownOperations(grace time.Duration) error {
 
 func (d instance) bind(endpoints map[net.Listener]*transport.Server, c config.Config, store *authkit.Store, cancel context.CancelFunc) error {
 	add := func(addr string, a transport.Access) error {
+		if c.AllowedOrigins != "" {
+			a.AllowedOrigins = strings.Split(c.AllowedOrigins, ",")
+		}
 		h, err := d.endpoint(a, cancel)
 		if err != nil {
 			return err

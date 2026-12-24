@@ -32,7 +32,7 @@ func TestSecure(t *testing.T) {
 	root := authkit.Principal{Root: true}
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
-	s, err := New(&core.Runtime{}, new(rpckit.Registry), nil, Access{Kind: Public, Store: store, Logger: logger}, nil)
+	s, err := New(&core.Runtime{}, new(rpckit.Registry), nil, Access{Kind: Public, Store: store, Logger: logger, AllowedOrigins: []string{"https://browser.example"}}, nil)
 	check(t, err)
 	defer s.Close()
 	a, b := net.Pipe()
@@ -43,10 +43,12 @@ func TestSecure(t *testing.T) {
 	check(t, err)
 	h.StartTLS()
 	defer h.Close()
-	issue := func(user string) (*http.Client, string, string) {
-		_, err := store.Do(root, authkit.Request{Action: "user.create", User: user, Password: "pass"})
-		check(t, err)
-		data, err := store.Do(root, authkit.Request{Action: "cert.issue", User: user, Name: "dev"})
+	issue := func(user, device string) (*http.Client, string, string) {
+		if device == "dev" {
+			_, err := store.Do(root, authkit.Request{Action: "user.create", User: user, Password: "pass"})
+			check(t, err)
+		}
+		data, err := store.Do(root, authkit.Request{Action: "cert.issue", User: user, Name: device})
 		check(t, err)
 		raw, err := json.Marshal(data)
 		check(t, err)
@@ -65,8 +67,37 @@ func TestSecure(t *testing.T) {
 		check(t, json.NewDecoder(res.Body).Decode(&login))
 		return c, login.Token, m["id"]
 	}
-	client, token, id := issue("alice")
-	_, bob, _ := issue("bob")
+	client, token, id := issue("alice", "dev")
+	bobClient, bob, _ := issue("bob", "dev")
+	t.Run("bound browser credential", func(t *testing.T) {
+		second, sessionToken, _ := issue("bob", "other")
+		const origin = "https://browser.example"
+		const body = `{"target":"rpc"}`
+		url := "wss" + strings.TrimPrefix(h.URL, "https") + "/rpc"
+		ticket := getTicket(t, second, h.URL, origin, sessionToken, body, 200)
+		if browserDial(t, bobClient, url, origin, ticket, "") != nil {
+			t.Fatal("ticket accepted with a different certificate")
+		}
+		if strings.Contains(logs.String(), ticket) || strings.Contains(logs.String(), sessionToken) {
+			t.Error("credential leaked in logs")
+		}
+		c := browserDial(t, second, url, origin, getTicket(t, second, h.URL, origin, sessionToken, body, 200), "")
+		if c == nil {
+			t.Fatal("valid ticket rejected")
+		}
+		closed := c.CloseRead(t.Context())
+		ticket = getTicket(t, second, h.URL, origin, sessionToken, body, 200)
+		q, err := http.NewRequest("POST", h.URL+"/auth", strings.NewReader(`{"action":"logout"}`))
+		check(t, err)
+		q.Header.Set("Authorization", "Bearer "+sessionToken)
+		res, err := second.Do(q)
+		check(t, err)
+		res.Body.Close()
+		if res.StatusCode != 200 || browserDial(t, second, url, origin, ticket, "") != nil {
+			t.Fatal("session revocation failed")
+		}
+		await(t, closed.Done())
+	})
 	t.Run("token revokes itself", func(t *testing.T) {
 		data, err := store.Do(root, authkit.Request{Action: "token.create", User: "alice", Name: "temporary"})
 		check(t, err)

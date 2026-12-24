@@ -4,7 +4,7 @@ Use JSON-RPC 2.0 over HTTP POST or WebSocket at `/rpc`.
 `rpckit.UnixClient(socket)` works with `http://local/rpc` and
 `ws://local/rpc`. With no explicit access mode, Unix requests require a Unix listener and no Origin.
 Local TCP requires a loopback client and Host and an exact same-host HTTP
-Origin when present. Explicit local mode allows anonymous operator access.
+Origin when present by default. Explicit local mode allows anonymous operator access.
 Legacy TCP additionally requires an `Authorization: Bearer <token>` header. The private
 regular token file contains printable ASCII without spaces, up to 4096
 bytes including surrounding whitespace. Replacing it revokes old access
@@ -16,9 +16,30 @@ Secure mode replaces the Unix socket with a loopback admin listener.
 It rejects Origin and requires the root Bearer token after the local client
 checks the daemon proof. Public HTTPS and WSS require a registered client
 certificate and a Bearer credential for its owner. Only POST `/login` omits
-the Bearer credential. An Origin must match the HTTPS origin exactly.
-Send account commands via POST `/auth`. Public streams recheck credentials
+the Bearer credential for account access. By default an Origin must match the HTTPS origin exactly.
+Send account commands via POST `/auth`. Public and legacy streams recheck credentials
 on calls, writes and once per second while idle.
+
+## Browser access
+
+For direct cross-origin connections configure [allowed_origins](../../../docs/docs/security-controls.mdx#browser-access).
+GET `/openapi.json` describes this listener. Fetch the aggregate OpenRPC
+contract at `/openrpc.json`, the built-in contract at `/api/core/openrpc.json`
+or a provider at `/api/modules/{name}/openrpc.json`. Use the same credentials
+as for RPC. The admin and recovery listeners do not publish these routes.
+
+For a legacy or secure browser, POST `/ws-ticket` with the usual Bearer
+credential and an allowed browser Origin. Use `{"target":"rpc"}` or
+`{"target":"terminal","id":"ITERATION_ID"}`. The response contains
+`ticket` and `expires_in` (30 seconds). The server limits issuance to
+30 per client IP per minute and 1024 outstanding tickets per listener.
+An exhausted limit returns HTTP 429.
+
+Pass the protocols `["tariboy.v1", "ticket." + ticket]` to the WebSocket
+constructor. The server selects only `tariboy.v1`. Reconnect with a fresh
+ticket. Leave Authorization off this upgrade. Native clients can continue
+to use a Bearer header without a ticket. Local anonymous connections need
+neither credential.
 
 ## Watching a read
 
