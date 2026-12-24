@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { request } from 'node:https'
 import { stripTypeScriptTypes } from 'node:module'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
@@ -35,7 +36,7 @@ test('generated Core client watches two real cross-origin daemons in Chromium', 
   })
   await page.exposeFunction('revokeLegacy', () => writeFileSync(legacy.home + '/token', randomUUID()))
   await page.goto(origin)
-  const result = await page.evaluate(async ({ local, legacy, token }) => {
+  const result = await page.evaluate(async ({ local, legacy, token, cwd }) => {
     const runtime = '/runtime.js', core = '/core.js'
     const { anonymous, bearer, createConnection, HttpError }: typeof import('@tariboy/client') = await import(runtime)
     const { createCoreClient }: typeof import('@tariboy/core-client') = await import(core)
@@ -52,13 +53,38 @@ test('generated Core client watches two real cross-origin daemons in Chromium', 
     }))
     const identities = await Promise.all(clients.map(client => client.daemon.identity({})))
     const overWS = await Promise.all(clients.map(client => client.daemon.identity({}, { transport: 'ws' })))
+    // Different wire parameters, same cleaned directory. Every surviving
+    // subscription must observe the registration after all three refusals.
+    const { thread } = clients[0].core
+    const changes = Array.from({ length: 16 }, () => Promise.withResolvers<string>())
+    const errors: string[] = []
+    const report = (error: Error) => errors.push(error.name + ': ' + error.message)
+    const stops = await Promise.all(changes.map((change, i) =>
+      thread.list.watch({ cwd: cwd + '/.'.repeat(i) }, rows => {
+        if (rows?.[0]) change.resolve(rows[0].id)
+      }, report)))
+    await thread.list.watch({}, () => {}, report).catch(report)
+    const identity = () => clients[0].daemon.identity({}, { transport: 'ws' })
+    const pending = Array.from({ length: 32 }, identity)
+    await identity().catch(report)
+    const accepted = await Promise.all(pending)
+    await thread.list({ cwd: '/'.repeat(1024 * 1024) }, { transport: 'ws' }).catch(report)
+    const { id } = await thread.create({ cwd, harness: 'opencode', permission_mode: 'default' })
+    const changed = await Promise.all(changes.map(change => change.promise))
+    await Promise.all(stops.map(stop => stop()))
+    await thread.remove({ id })
+    const limits = { errors, accepted: accepted.length, preserved: changed.filter(value => value === id).length }
     await (window as Window & typeof globalThis & { revokeLegacy(): Promise<void> }).revokeLegacy()
     const denied = await clients[1].daemon.identity({}).catch(error => error instanceof HttpError && error.status)
     b.close()
     const stillOpen = Number((await clients[0].daemon.status({}, { transport: 'ws' })).pid)
     a.close()
-    return { snapshots, stillOpen, identities, overWS, denied }
-  }, { local: local.baseUrl, legacy: legacy.baseUrl, token })
+    return { snapshots, stillOpen, identities, overWS, denied, limits }
+  }, { local: local.baseUrl, legacy: legacy.baseUrl, token, cwd: local.home })
+  assert.deepEqual(result.limits, {
+    errors: ['RangeError: Invalid, duplicate or excess watch', 'RangeError: Too many pending calls', 'ProtocolError: RPC frame exceeds 1 MiB'],
+    accepted: 32, preserved: 16,
+  })
   assert.deepEqual(result.snapshots, [{ snapshot: [], pid: local.pid }, { snapshot: [], pid: legacy.pid }])
   assert.deepEqual(result.identities, result.overWS)
   const [first, second] = result.identities
@@ -72,7 +98,21 @@ test('generated Core client watches two real cross-origin daemons in Chromium', 
 })
 
 test('the existing Core client rejects identity after external session revocation', { timeout: 30000 }, async t => {
-  const secure = await secureDaemon(t)
+  const allowed = 'https://ui.example.test'
+  const secure = await secureDaemon(t, allowed)
+  const preflight = (origin: string) => new Promise<[number | undefined, string | undefined]>((done, reject) => {
+    request(secure.baseUrl + '/login', {
+      method: 'OPTIONS',
+      headers: { Origin: origin, 'Access-Control-Request-Method': 'POST' },
+      cert: readFileSync(secure.clientCertificate.certPath),
+      key: readFileSync(secure.clientCertificate.keyPath),
+    }, response => {
+      response.resume()
+      done([response.statusCode, response.headers['access-control-allow-origin']])
+    }).on('error', reject).end()
+  })
+  assert.deepEqual(await preflight(allowed), [204, allowed])
+  assert.deepEqual(await preflight(allowed + ':8443'), [403, undefined])
   const local = await daemon(t, secure.baseUrl)
   const browser = await chromium.launch()
   t.after(() => browser.close())

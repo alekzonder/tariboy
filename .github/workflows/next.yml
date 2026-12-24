@@ -9,23 +9,56 @@ permissions:
   contents: read
 
 jobs:
-  next-check:
+  checks:
+    name: ${{ matrix.job }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - job: Backend
+            target: backend-check
+          - job: SDK
+            target: sdk-check
+          - job: Frontend
+            target: frontend-check
+          - job: Visual
+            target: visual-check
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: next/package-lock.json
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        if: matrix.job != 'Frontend'
         with:
           go-version-file: next/go.mod
           cache-dependency-path: |
             next/**/go.sum
             next/tools.sum
       - run: sudo apt-get update && sudo apt-get install -y tmux
-      - run: make -C next full-check
+        if: matrix.job != 'Frontend'
+      - run: make -C next ${{ matrix.target }}
+      - name: Check concurrent transport and session handling
+        if: matrix.job == 'Backend'
+        working-directory: next
+        run: |
+          go test -race ./libs/rpckit/... ./internal/daemon/transport ./libs/harnesskit/...
+          go test -race -run 'Thread|Session' ./core ./core/shim
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
+        if: always() && matrix.job == 'Visual'
         with:
           name: thread-screenshots
           path: next/ui/thread-screenshots/*.png
-          if-no-files-found: ignore
+          if-no-files-found: error
           compression-level: 0
+
+  next-check:
+    needs: checks
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.checks.result }}" = success
