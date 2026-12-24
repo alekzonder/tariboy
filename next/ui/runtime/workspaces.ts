@@ -143,6 +143,7 @@ export function createWorkspaces(
         saved = next;
       }
       if (change.active) localStorage.setItem(activeKey, active);
+      return true;
     } catch {
       store.setState({
         warning: "Workspace changes are only available in this tab.",
@@ -240,9 +241,15 @@ export function createWorkspaces(
       const next = { id: id ?? uid(), ...validateServer(entry) };
       if (id) {
         const old = server(id);
+        const committed = save({
+          servers: state().servers.map((s) => (s.id === id ? next : s)),
+        });
         if (old.url !== next.url || old.mode !== next.mode)
-          void connections.disconnect(id, "forget");
-        save({ servers: state().servers.map((s) => (s.id === id ? next : s)) });
+          void connections.disconnect(
+            id,
+            "forget",
+            committed ? old.url : undefined,
+          );
       } else {
         save({ servers: [...state().servers, next] });
         include(group, next.id, true);
@@ -250,14 +257,19 @@ export function createWorkspaces(
       void connections.start(next);
     },
     forget(id: string) {
-      void connections.disconnect(id, "forget");
-      save({
+      const old = server(id);
+      const committed = save({
         servers: state().servers.filter((s) => s.id !== id),
         groups: state().groups.map((g) => ({
           ...g,
           serverIds: g.serverIds.filter((s) => s !== id),
         })),
       });
+      void connections.disconnect(
+        id,
+        "forget",
+        committed ? old.url : undefined,
+      );
     },
     disconnect: connections.disconnect,
     reconnect: (id: string) => connections.reconnect(server(id)),

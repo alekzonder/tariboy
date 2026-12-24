@@ -21,25 +21,34 @@ export function append(
   items: Timeline,
   events: Event[],
   run: string,
+  retired: Timeline,
   native = false,
 ) {
   let last = Array.from(items.keys()).at(-1) ?? "";
   for (const [index, e] of events.entries()) {
     if (!["user", "message", "tool", "error", "plan"].includes(kind(e)))
       continue;
-    let key =
-      e.Kind === "user" && e.client_request_id
-        ? promptKey(e.client_request_id)
-        : e.ItemID
-          ? identity(run, e)
-          : JSON.stringify([
-              run,
-              native ? "history" : "live",
-              e.SessionID,
-              e.RequestID,
-              kind(e),
-              native ? index : String(e.Seq),
-            ]);
+    let key: string;
+    if (e.Kind === "user" && e.client_request_id) {
+      key = promptKey(e.client_request_id);
+      // Only the first acceptance replaces an ACK. A client may reuse its request ID.
+      const current = items.get(key);
+      const old = retired.get(key);
+      if (
+        (current && "Seq" in current && current.Seq !== e.Seq) ||
+        (old && "Seq" in old)
+      )
+        key = JSON.stringify([run, "prompt", String(e.Seq)]);
+    } else if (e.ItemID) key = identity(run, e);
+    else
+      key = JSON.stringify([
+        run,
+        native ? "history" : "live",
+        e.SessionID,
+        e.RequestID,
+        kind(e),
+        native ? index : String(e.Seq),
+      ]);
     const previous = last && items.get(last);
     if (
       e.Kind === "delta" &&
@@ -156,9 +165,10 @@ export function mergeHistory(
   live: Timeline,
   gap: Gap | undefined,
   boundaries: Map<string, Boundary>,
+  retired: Timeline,
 ) {
   const next: Timeline = new Map();
-  append(next, events, run, true);
+  append(next, events, run, retired, true);
   let lagging = false;
   for (const [id, old] of previous) {
     // An offline snapshot has no run until the session resumes.
