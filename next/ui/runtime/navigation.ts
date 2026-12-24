@@ -130,23 +130,24 @@ export function useHistory(
   function open(path: string) {
     if (path === location.pathname) return;
     const index = (history.state?.tariboyIndex ?? 0) + 1;
-    history.pushState({ tariboyIndex: index }, "", path);
+    history.pushState({ tariboyIndex: index }, "", path + model.search);
     setPosition({ path, index, last: index });
   }
+  function screenPath(id: string, options: LocationOptions = {}) {
+    const screen = runtime.screens().find((screen) => screen.id === id);
+    if (!screen) throw new Error("Unknown screen " + id);
+    return address(screen, workspaceId, options);
+  }
   const navigation: Navigation = {
-    href(id, options = {}) {
-      const screen = runtime.screens().find((screen) => screen.id === id);
-      if (!screen) throw new Error("Unknown screen " + id);
-      return address(screen, workspaceId, options);
-    },
+    href: (id, options) => screenPath(id, options) + model.search,
     open(id, options) {
-      const path = navigation.href(id, options);
-      if (options?.target === "new") window.open(path, "_blank", "noopener");
-      else open(path);
+      if (options?.target === "new")
+        window.open(navigation.href(id, options), "_blank", "noopener");
+      else open(screenPath(id, options));
     },
   };
   const path =
-    position.path === "/" ? navigation.href("core.threads") : position.path;
+    position.path === "/" ? screenPath("core.threads") : position.path;
   const route = path
     ? resolve(
         runtime,
@@ -161,7 +162,7 @@ export function useHistory(
     model.paths.set(workspaceId, { path, serverId: route.context.serverId });
     model.select(workspaceId);
     if (location.pathname === "/")
-      history.replaceState(history.state, "", path);
+      history.replaceState(history.state, "", path + model.search);
   }, [model, path, workspaceId, route?.screen]);
   return {
     group,

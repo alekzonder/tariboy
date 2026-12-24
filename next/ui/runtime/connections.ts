@@ -184,14 +184,7 @@ export function createConnections(
       },
     };
     profiles.set(id, profile);
-    if (!transport) {
-      set(id, {
-        status: "connected",
-        profileId: profile.id,
-        apis: fixture?.apis?.(id) ?? { core: version },
-      });
-      return;
-    }
+    if (!transport) return connectFixture(id, profile);
     set(id, { status: "connecting", apis: {} });
     if (credentials) {
       try {
@@ -232,10 +225,18 @@ export function createConnections(
       fail(id, profile, error);
     }
   }
+  function connectFixture(id: string, profile: Profile) {
+    set(id, {
+      status: "connected",
+      profileId: profile.id,
+      apis: fixture?.apis?.(id) ?? { core: version },
+    });
+  }
   async function reconnect(server: Server) {
     const { id } = server;
     const profile = profiles.get(id);
-    if (!profile?.transport) return start(server);
+    if (!profile) return start(server);
+    if (!profile.transport) return connectFixture(id, profile);
     set(id, { status: "connecting", apis: {}, profileId: profile.id });
     try {
       await profile.transport.reconnect();

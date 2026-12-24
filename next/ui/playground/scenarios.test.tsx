@@ -10,6 +10,11 @@ import { createCoreClient } from "@tariboy/core-client";
 import { createScenario } from "./scenarios";
 import { Playground } from "./controls";
 
+function preview(id: string) {
+  history.replaceState(null, "", "/playground?scenario=" + id);
+  return render(<Playground />);
+}
+
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
@@ -20,7 +25,7 @@ test("resetWithoutNetwork", async () => {
   const network = vi.fn();
   vi.stubGlobal("fetch", network);
   vi.stubGlobal("WebSocket", network);
-  render(<Playground initial="multiple-servers" />);
+  preview("multiple-servers");
   const rows = () =>
     within(document.querySelector(".canvas")!).getAllByRole("link", {
       name: /Review release notes/,
@@ -40,7 +45,7 @@ test.each([
   ["connection-loss", /Studio B.*unavailable/i],
   ["incompatible-api", /Studio B.*incompatible/i],
 ] as const)("partial results for %s", async (initial, message) => {
-  render(<Playground initial={initial} />);
+  preview(initial);
   await screen.findByLabelText("Filter threads");
   expect(screen.getByRole("alert").textContent).toMatch(message);
 });
@@ -87,7 +92,7 @@ test("events, cancellation, isolated IDs and reset with a reply in progress", as
 });
 
 test("filter the same 50 IDs across two servers, then switch to an empty workspace", async () => {
-  render(<Playground initial="hundred-threads" />);
+  preview("hundred-threads");
   const input = await screen.findByLabelText("Filter threads");
   const rows = () => document.querySelectorAll('.canvas a[href*="/s/"]');
   expect(rows()).toHaveLength(100);
@@ -127,4 +132,65 @@ test("permissions and refusals on send", async () => {
   await expect(refused.send({ id, text: "Test" })).rejects.toThrow(
     "harness rejected request",
   );
+});
+
+async function openB() {
+  await screen.findByLabelText("Filter threads");
+  const link = within(document.querySelector(".canvas")!).getByRole("link", {
+    name: /Studio B/,
+  });
+  fireEvent.click(link);
+  await screen.findByLabelText("Message");
+  return link;
+}
+
+test("B keeps a draft through an outage and drops it on Reset", async () => {
+  preview("multiple-servers");
+  await openB();
+  fireEvent.change(screen.getByLabelText("Message"), {
+    target: { value: "Unsent draft" },
+  });
+  fireEvent.click(screen.getByText("Disconnect B"));
+  await screen.findByRole("heading", { name: "Server unavailable" });
+  fireEvent.click(screen.getByText("Reconnect B"));
+  expect(
+    (await screen.findByLabelText<HTMLTextAreaElement>("Message")).value,
+  ).toBe("Unsent draft");
+  fireEvent.click(screen.getByText("Reset"));
+  await openB();
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Message").value).toBe("");
+});
+
+test("scenario follows the thread link, Back, Forward and refresh", async () => {
+  const app = preview("permission-request");
+  const link = await openB();
+  const url = "/w/default/s/B/threads/1?scenario=permission-request";
+  expect(link.getAttribute("href")).toBe(url);
+  expect(location.pathname + location.search).toBe(url);
+  fireEvent.change(screen.getByLabelText("Scenario"), {
+    target: { value: "send-error" },
+  });
+  await screen.findByLabelText("Filter threads");
+  history.back();
+  await screen.findByLabelText("Message");
+  expect(screen.getByLabelText<HTMLSelectElement>("Scenario").value).toBe(
+    "permission-request",
+  );
+  fireEvent.change(screen.getByLabelText("Message"), {
+    target: { value: "Check permissions" },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Send" }));
+  await screen.findByText("Waiting for permission");
+  history.forward();
+  await screen.findByLabelText("Filter threads");
+  expect(screen.getByLabelText<HTMLSelectElement>("Scenario").value).toBe(
+    "send-error",
+  );
+  await openB();
+  app.unmount();
+  render(<Playground />);
+  const input = await screen.findByLabelText("Message");
+  fireEvent.change(input, { target: { value: "Test rejection" } });
+  fireEvent.click(await screen.findByRole("button", { name: "Send" }));
+  await screen.findByText(/Failed to send/);
 });
