@@ -221,5 +221,8 @@ test("readingPosition keeps disclosures and reading state through reconnect and 
   fireEvent.change(input, { target: { value: "Show more" } });
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
   await screen.findByText("Recovered from native history.");
+  expect(
+    screen.getByRole("region", { name: "Conversation" }).textContent,
+  ).toMatch(/Show more[\s\S]*Recovered from native history\./);
   expect(screen.getByRole("button", { name: "New activity" })).toBeTruthy();
 });

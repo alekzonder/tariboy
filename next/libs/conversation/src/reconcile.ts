@@ -2,6 +2,7 @@ import type { SchemaCoreThreadEvent as Event } from "@tariboy/core-client";
 
 export type ConversationItem = Event | Pick<Event, "Text" | "Kind">;
 export type Timeline = Map<string, ConversationItem>;
+export type Gap = { before: Timeline; at: Timeline };
 
 function kind(e: Event) {
   return e.Kind === "delta" ? "message" : e.Kind === "result" ? "tool" : e.Kind;
@@ -78,27 +79,32 @@ function fuller(snapshot: ConversationItem, current: ConversationItem) {
 }
 
 // Keep unmatched live rows (including confirmed prompts) before their next shared item.
-export function reconcile(history: Timeline, live: Timeline, run: string) {
+export function reconcile(
+  history: Timeline,
+  live: Timeline,
+  run: string,
+  boundaries?: Map<string, string>,
+) {
   if (!history.size) return new Map(live);
   const keys = aliases(history, live, run);
   const items: Timeline = new Map();
-  const pending = live.entries();
+  const pending = Array.from(live);
+  let offset = 0;
+  function insertBefore(anchor?: string) {
+    while (offset < pending.length && pending[offset][0] !== anchor) {
+      const [id, item] = pending[offset++];
+      items.set(id, item);
+    }
+  }
   for (const [id, snapshot] of history) {
     const key = keys.get(id) ?? id;
     const current = live.get(key);
-    if (!current) {
-      items.set(key, snapshot);
-      continue;
-    }
-    if (!items.has(key)) {
-      for (const [before, item] of pending) {
-        if (before === key) break;
-        items.set(before, item);
-      }
-    }
-    items.set(key, fuller(snapshot, current));
+    const anchor = current ? key : boundaries?.get(id);
+    if (anchor && !items.has(anchor)) insertBefore(anchor);
+    if (pending[offset]?.[0] === key) offset++;
+    items.set(key, current ? fuller(snapshot, current) : snapshot);
   }
-  for (const [id, item] of pending) items.set(id, item);
+  insertBefore();
   return items;
 }
 
@@ -107,12 +113,24 @@ export function mergeHistory(
   events: Event[],
   run: string,
   live: Timeline,
-  beforeGap?: Timeline,
+  gap: Gap | undefined,
+  boundaries: Map<string, string>,
 ) {
   const next: Timeline = new Map();
   append(next, events, run, true);
   let lagging = false;
   for (const [id, old] of previous) {
+    // An offline snapshot has no run until the session resumes.
+    if (
+      run &&
+      "ItemID" in old &&
+      old.ItemID &&
+      id === identity("", old) &&
+      next.has(identity(run, old))
+    ) {
+      previous.delete(id);
+      continue;
+    }
     const fresh = next.get(id);
     if (!fresh) lagging = true;
     else if (
@@ -126,21 +144,51 @@ export function mergeHistory(
   const history = lagging ? reconcile(next, previous, run) : next;
   const keys = aliases(history, live, run);
   const seen = new Set<string>();
+  let anchor =
+    gap && Array.from(gap.at.keys()).find((id) => !gap.before.has(id));
   for (const [id, native] of history) {
     const key = keys.get(id) ?? id;
     seen.add(key);
+    // Unmatched pre-gap input belongs before newly recovered rows, even if its ACK comes later.
+    if (anchor === key) anchor = undefined;
+    else if (anchor && !live.has(key) && !previous.has(id))
+      boundaries.set(id, anchor);
     const current = live.get(key);
     if (!current) continue;
     if (native.Text.length < current.Text.length) lagging = true;
-    if (!beforeGap || current.Kind !== "delta") continue;
-    // Fill a missing middle only when both sides agree for this exact item.
-    const prefix = beforeGap.get(key)?.Text ?? "";
+    if (!gap) continue;
+    const before = gap.before.get(key);
+    if (current.Kind === "tool" && current === before) {
+      live.set(key, fuller(current, native));
+      continue;
+    }
+    const at = gap.at.get(key);
+    if (current.Kind !== "delta" || !at || !current.Text.startsWith(at.Text))
+      continue;
+    // Match the native snapshot at the gap boundary, then replay any later deltas.
+    const prefix = before?.Text ?? "";
+    const suffix = at.Text.slice(prefix.length);
+    const later = current.Text.slice(at.Text.length);
     if (
-      native.Text.length > current.Text.length &&
-      native.Text.startsWith(prefix) &&
-      native.Text.endsWith(current.Text.slice(prefix.length))
+      !suffix ||
+      !native.Text.startsWith(prefix) ||
+      current.Text.startsWith(native.Text)
     )
-      live.set(key, { ...current, Text: native.Text });
+      continue;
+    const index = native.Text.indexOf(
+      suffix,
+      Math.max(
+        prefix.length + 1,
+        native.Text.length - suffix.length - later.length,
+      ),
+    );
+    if (index < 0) continue;
+    const overlap = native.Text.slice(index + suffix.length);
+    if (later.startsWith(overlap))
+      live.set(key, {
+        ...current,
+        Text: native.Text + later.slice(overlap.length),
+      });
   }
   for (const [id, item] of live) {
     if ("Seq" in item && !seen.has(id)) lagging = true;

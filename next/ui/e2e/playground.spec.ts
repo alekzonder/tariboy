@@ -155,6 +155,9 @@ for (const width of [320, 1366]) {
       await expect(
         feed.getByText("Recovered from native history."),
       ).toHaveCount(1);
+      await expect(feed).toContainText(
+        /Check again[\s\S]*Recovered from native history\./,
+      );
       await expect(
         page.getByText(/Some live output may be missing/),
       ).toBeVisible();

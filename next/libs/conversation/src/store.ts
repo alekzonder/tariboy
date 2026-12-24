@@ -3,13 +3,19 @@ import type {
   CoreThreadEventsParams,
   CoreThreadGetResult,
 } from "@tariboy/core-client";
-import { append, mergeHistory, reconcile, type Timeline } from "./reconcile.ts";
+import {
+  append,
+  mergeHistory,
+  reconcile,
+  type Timeline,
+  type Gap,
+} from "./reconcile.ts";
 
 export type ConversationSource = Pick<
   ReturnType<typeof createCoreClient>["core"]["thread"],
   "watchEvents" | "get" | "history" | "send" | "cancel"
 >;
-type Delivery = { text: string; error?: Error };
+export type Delivery = { text: string; error?: Error };
 type State = {
   ids: string[];
   items: Timeline;
@@ -24,6 +30,7 @@ export function createConversation(
   id: string,
   source: ConversationSource,
   inactive: () => void,
+  delivery?: Delivery,
 ) {
   const listeners = new Set<() => void>();
   const reading = {
@@ -37,7 +44,8 @@ export function createConversation(
   let prior: Timeline = new Map();
   let live: Timeline = new Map();
   let history: Timeline = new Map();
-  let state: State = { ids: [], items: new Map(), isLoading: true };
+  const boundaries = new Map<string, string>();
+  let state: State = { ids: [], items: new Map(), isLoading: true, delivery };
   let frame: number | undefined;
   let cursor: { run_id: string; after: bigint } | undefined;
   let epoch = 0;
@@ -58,6 +66,7 @@ export function createConversation(
       history,
       live,
       cursor?.run_id ?? state.thread?.run_id ?? "",
+      boundaries,
     );
     const items = prior.size ? new Map([...prior, ...current]) : current;
     const ids = Array.from(items.keys());
@@ -74,6 +83,7 @@ export function createConversation(
   function retireRun() {
     if (frame !== undefined) flush();
     prior = state.items;
+    boundaries.clear();
     live = new Map();
     history = new Map();
     cursor = undefined;
@@ -85,7 +95,7 @@ export function createConversation(
     let observed: string | undefined;
     let gap = false;
     let missed = false;
-    let beforeGap: Timeline | undefined;
+    let recovery: Gap | undefined;
     publish({ isLoading: true, streamError: undefined });
     async function refresh() {
       const request = ++read;
@@ -95,7 +105,7 @@ export function createConversation(
         const thread = await source.get({ id });
         if (stale()) return;
         if (observed && observed !== thread.run_id) {
-          beforeGap = undefined;
+          recovery = undefined;
           publish({
             isLoading: false,
             notice: "Native history may be incomplete.",
@@ -107,7 +117,6 @@ export function createConversation(
           retireRun();
         publish({ thread });
         if (
-          !thread.run_id ||
           !thread.session_id ||
           !(
             thread.history === "supported" ||
@@ -116,14 +125,17 @@ export function createConversation(
         ) {
           if (thread.status !== "new") notice = "Native history unavailable.";
         } else {
-          const events = await source.history({ id, run_id: thread.run_id });
+          const events = await source.history(
+            thread.run_id ? { id, run_id: thread.run_id } : { id },
+          );
           if (stale()) return;
           const result = mergeHistory(
             history,
             events ?? [],
-            thread.run_id,
+            thread.run_id ?? "",
             live,
-            beforeGap,
+            recovery,
+            boundaries,
           );
           history = result.history;
           notice = result.notice;
@@ -133,7 +145,7 @@ export function createConversation(
         notice = "Native history unavailable.";
       }
       if (stale()) return;
-      beforeGap = undefined;
+      recovery = undefined;
       publish({
         isLoading: false,
         notice:
@@ -149,6 +161,7 @@ export function createConversation(
       const after = same ? cursor!.after : BigInt(0);
       const run = cursor?.run_id ?? state.thread?.run_id;
       const changed = !!run && run !== batch.run_id;
+      const resumed = !run && !!batch.run_id && !!state.thread?.session_id;
       const recover =
         gap ||
         batch.gap ||
@@ -157,17 +170,18 @@ export function createConversation(
       gap = false;
       if (same && batch.seq <= after && !batch.gap) return;
       if (changed) retireRun();
-      if (recover) beforeGap = new Map(live);
+      const before = recover ? new Map(live) : undefined;
       cursor = {
         run_id: batch.run_id,
         after: batch.seq > after ? batch.seq : after,
       };
       const events = (batch.events ?? []).filter((e) => e.Seq > after);
       append(live, events, batch.run_id);
+      if (before) recovery = { before, at: new Map(live) };
       if (events.some((e) => e.Kind !== "delta")) flush();
       else if (events.length) frame ??= requestAnimationFrame(flush);
-      if (recover) {
-        missed = true;
+      if (recover || resumed) {
+        missed ||= recover;
         if (ready) void refresh();
       }
     }
@@ -261,7 +275,10 @@ export function createConversation(
     send,
     reading,
     dismiss: () => publish({ delivery: undefined }),
-    active: () => listeners.size > 0 || !!closing || !!state.delivery,
+    active: () =>
+      listeners.size > 0 ||
+      !!closing ||
+      (!!state.delivery && !state.delivery.error),
     bytes: () => {
       if (bytes !== undefined) return bytes;
       let size = 0;

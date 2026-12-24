@@ -135,7 +135,12 @@ test("refreshes on a gap, buffers new output and keeps separate turns with ident
 
 test("historyUnavailable", async () => {
   const { open, setThread, source } = fixture();
-  setThread({ ...thread, run_id: undefined, status: "unloaded" });
+  setThread({
+    ...thread,
+    run_id: undefined,
+    status: "unloaded",
+    history: "unsupported",
+  });
   const view = await open();
   expect(view.result.current.notice).toMatch(/history unavailable/i);
   expect(source.history).not.toHaveBeenCalled();
@@ -269,3 +274,159 @@ test("an early batch outranks a stale get, and a late history cannot follow a re
   expect(last.text()).toEqual(["live r2"]);
   last.unmount();
 });
+
+test("reads supported offline history without launching a turn", async () => {
+  const { open, setThread, source } = fixture();
+  setThread({ ...thread, run_id: undefined, status: "unloaded" });
+  source.history.mockResolvedValueOnce([item("offline", 1n)]);
+  const view = await open();
+  expect(source.history).toHaveBeenCalledExactlyOnceWith({ id: ref.id });
+  expect(view.text()).toEqual(["offline"]);
+  expect(view.result.current.notice).toBeUndefined();
+  expect(source.send).not.toHaveBeenCalled();
+  view.unmount();
+});
+
+test("a new run invalidates a delayed offline read", async () => {
+  const { setThread, source, emit } = fixture();
+  setThread({ ...thread, run_id: undefined, status: "unloaded" });
+  const offline = Promise.withResolvers<Event[]>();
+  source.history.mockImplementationOnce(() => offline.promise);
+  const view = renderHook(() => useConversation(ref, source));
+  await waitFor(() => expect(source.history).toHaveBeenCalledOnce());
+  setThread(thread);
+  emit([item("new", 1n, "reply", "message")]);
+  await waitFor(() =>
+    expect(source.history).toHaveBeenLastCalledWith({
+      id: ref.id,
+      run_id: "r1",
+    }),
+  );
+  await act(async () => offline.resolve([item("stale", 1n)]));
+  const { ids, items } = view.result.current;
+  expect(ids.map((id) => items.get(id)?.Text)).toEqual(["new"]);
+  view.unmount();
+});
+
+test("the pre-gap live rows stay ahead of the recovered reply on reopen", async () => {
+  const { open, source, emit } = fixture();
+  const old = item("older", 1n, "before", "message");
+  source.history.mockResolvedValueOnce([old]);
+  const view = await open();
+  emit([item("earlier", 1n, "live", "message")]);
+  await act(async () => view.result.current.send("prompt"));
+  const reply = item("after", 3n, "after", "message");
+  source.history.mockResolvedValue([
+    old,
+    item("recovered", 2n, "gap", "message"),
+    reply,
+  ]);
+  emit([reply], true);
+  const expected = ["older", "earlier", "prompt", "recovered", "after"];
+  await waitFor(() => expect(view.text()).toEqual(expected));
+  view.unmount();
+  const reopened = await open();
+  expect(reopened.text()).toEqual(expected);
+  reopened.unmount();
+});
+
+test("restores the gap before replaying deltas received during the history read", async () => {
+  const { open, emit, source } = fixture();
+  const view = await open();
+  emit([item("start ", 1n)]);
+  const delayed = Promise.withResolvers<Event[]>();
+  source.history.mockImplementationOnce(() => delayed.promise);
+  emit([item("end", 3n)], true);
+  await waitFor(() => expect(source.history).toHaveBeenCalledTimes(2));
+  emit([item("!", 4n)]);
+  await act(async () =>
+    delayed.resolve([item("start middle end", 1n, "out", "message")]),
+  );
+  expect(view.text()).toEqual(["start middle end!"]);
+  view.unmount();
+});
+
+test("recovers a missed tool completion and respects a later live update", async () => {
+  const { open, emit, source } = fixture();
+  const view = await open();
+  const tool = {
+    ...item("execute", 1n, "a", "tool"),
+    Command: "ls",
+    Status: "running",
+  };
+  emit([tool, { ...tool, ItemID: "b", Seq: 2n }]);
+  const delayed = Promise.withResolvers<Event[]>();
+  source.history.mockImplementationOnce(() => delayed.promise);
+  emit([item("done", 5n, "answer", "message")], true);
+  await waitFor(() => expect(source.history).toHaveBeenCalledTimes(2));
+  emit([{ ...item("late", 6n, "b", "result"), Status: "failed" }]);
+  await act(async () =>
+    delayed.resolve(
+      ["a", "b"].map((id) => ({
+        ...item("complete", 1n, id, "result"),
+        Status: "completed",
+      })),
+    ),
+  );
+  expect([...view.result.current.items.values()]).toMatchObject([
+    { Text: "complete", Status: "completed", Command: "ls" },
+    { Text: "late", Status: "failed", Command: "ls" },
+    { Text: "done" },
+  ]);
+  view.unmount();
+});
+
+test("failed sends survive eviction without pinning inactive history", async () => {
+  const { open, source } = fixture();
+  for (const id of [ref.id, "middle", "latest"]) {
+    source.history.mockResolvedValueOnce([item("x".repeat(800_000), 1n)]);
+    source.send.mockRejectedValueOnce(new Error("Session busy"));
+    const view = await open({ ...ref, id });
+    await act(async () => view.result.current.send("retry " + id));
+    view.unmount();
+  }
+  await act(async () => {});
+  const again = renderHook(() => useConversation(ref, source));
+  expect(again.result.current.ids).toHaveLength(0);
+  expect(again.result.current.delivery).toMatchObject({
+    text: "retry 42",
+    error: expect.any(Error),
+  });
+  expect(source.send).toHaveBeenCalledTimes(3);
+  again.unmount();
+});
+
+test("resuming the same offline session keeps one copy of its native rows", async () => {
+  const { open, setThread, source, emit } = fixture();
+  setThread({ ...thread, run_id: undefined, status: "unloaded" });
+  const previous = item("older", 1n, "o", "message");
+  source.history.mockResolvedValue([previous]);
+  const view = await open();
+  setThread(thread);
+  emit([item("latest", 1n, "l", "message")]);
+  await waitFor(() => expect(source.history).toHaveBeenCalledTimes(2));
+  expect(view.text()).toEqual(["older", "latest"]);
+  view.unmount();
+});
+
+test.each([
+  ["start middle end!", "!?", "start middle end!?"],
+  ["start endend", "end", "start endend"],
+])(
+  "replays only the suffix absent from a delayed snapshot %s",
+  async (snapshot, later, expected) => {
+    const { open, emit, source } = fixture();
+    const view = await open();
+    emit([item("start ", 1n)]);
+    const delayed = Promise.withResolvers<Event[]>();
+    source.history.mockImplementationOnce(() => delayed.promise);
+    emit([item("end", 3n)], true);
+    await waitFor(() => expect(source.history).toHaveBeenCalledTimes(2));
+    emit([item(later, 4n)]);
+    await act(async () =>
+      delayed.resolve([item(snapshot, 1n, "out", "message")]),
+    );
+    expect(view.text()).toEqual([expected]);
+    view.unmount();
+  },
+);
