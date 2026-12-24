@@ -160,6 +160,25 @@ func (s *Session) acpDone(f frame) {
 		s.finish("error", status)
 	}
 }
+
+func (s *Session) suppressACPChunk(id string) bool {
+	if s.loading || s.turn == "" {
+		return false
+	}
+	if id == "" {
+		return s.suppressACPEcho
+	}
+	// A steer can change the default while an earlier message is still streaming.
+	if suppress, known := s.acpEchoSuppressed[id]; known {
+		return suppress
+	}
+	if s.acpEchoSuppressed == nil {
+		s.acpEchoSuppressed = make(map[string]bool)
+	}
+	s.acpEchoSuppressed[id] = s.suppressACPEcho
+	return s.suppressACPEcho
+}
+
 func (s *Session) acpUpdate(u object) {
 	e := Event{ItemID: str(u, "messageId")}
 	switch str(u, "sessionUpdate") {
@@ -174,18 +193,16 @@ func (s *Session) acpUpdate(u object) {
 	case "agent_message_chunk", "user_message_chunk":
 		if u["sessionUpdate"] == "agent_message_chunk" {
 			s.progressed = true
+			e.Kind = "delta"
+		} else {
+			if s.suppressACPChunk(e.ItemID) {
+				return
+			}
+			e.Kind = "user"
 		}
 		c := child(u, "content")
 		if str(c, "type") != "text" {
 			return
-		}
-		e.Kind = "delta"
-		if u["sessionUpdate"] == "user_message_chunk" {
-			// Live echoes can be chunked and have no input reference. Keep native history intact.
-			if !s.loading && s.suppressACPEcho {
-				return
-			}
-			e.Kind = "user"
 		}
 		e.Text = str(c, "text")
 	case "tool_call", "tool_call_update":
