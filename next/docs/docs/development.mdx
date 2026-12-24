@@ -62,7 +62,7 @@ locked install across nested builds. Backend also builds the Echo UI.
 | Backend | make backend-check | Go boundaries, static checks, tests, isolated integration and smoke tests, installation, upgrade and rollback |
 | SDK | make sdk-check | Generated files, TypeScript clients, transport tests and Chromium with private local, token and mTLS listeners |
 | Frontend | make frontend-check | Imports, unit and component tests, types, format, lint and production export |
-| Visual | make visual-check | Storybook, axe, Playground, Threads, UI Host and independent UI packages in Chromium |
+| Visual | make visual-check | Storybook, axe, Playground, Threads, UI Host, independent UI packages in Chromium and release verification |
 
 Backend also runs Go race checks on RPC, transport, harnesses and session
 flows in Actions. The SDK browser check exercises 16 watches, 32 simultaneous
@@ -72,6 +72,12 @@ session loses access without interrupting an independent connection.
 
 `make full-check` runs the four targets' standard checks locally, sharing the
 production export with the packaged UI Host and installing Chromium once.
+On Linux the Visual job also runs `bash scripts/release-test.sh bin`
+after packaging. It installs the native UI archive with only the Go
+binaries on PATH, cross-compiles fixtures for the other architecture and
+exercises a draft upload with a local GitHub CLI stub. The tag workflow
+builds and tests each platform natively.
+
 For `make ui-e2e` or `make ui-visual-check` alone, first run `make chromium`.
 Stop the Playground preview on port 32781 before running browser tests.
 The host suite uses a snapshot of a fresh registration to exercise identical

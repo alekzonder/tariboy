@@ -141,9 +141,10 @@ sdk-check: clients-check chromium build-core
 frontend-check: ui-check ui-build
 
 visual-check: chromium ui-visual-check ui-e2e
+	bash scripts/release-test.sh "$(abspath $(BINDIR))"
 
 backend-check: backend-tests smoke
-	bash scripts/release-test.sh "$(abspath $(BINDIR))"
+	bash scripts/release-test.sh "$(abspath $(BINDIR))" --core-only
 	python3 scripts/update-test.py
 
 # ui-e2e packages the production export, including the ui-build checks.
