@@ -9,11 +9,30 @@
     "module": "esnext",
     "esModuleInterop": true,
     "moduleResolution": "bundler",
-    "paths": { "@tariboy/design-system": ["../libs/design-system/index.ts"] },
+    "paths": {
+      "@tariboy/design-system": ["../libs/design-system/index.ts"],
+      "@tariboy/ui-sdk": ["../libs/ui-sdk/src/index.ts"]
+    },
     "resolveJsonModule": true,
     "isolatedModules": true,
-    "jsx": "react-jsx"
+    "jsx": "react-jsx",
+    "plugins": [
+      {
+        "name": "next"
+      }
+    ]
   },
-  "include": ["mockup", "stories", ".storybook"],
+  "include": [
+    "mockup",
+    "stories",
+    ".storybook",
+    "app",
+    "runtime",
+    "workbench",
+    "features",
+    "next-env.d.ts",
+    ".next/types/**/*.ts",
+    ".next/dev/types/**/*.ts"
+  ],
   "exclude": ["node_modules", "**/.next"]
 }

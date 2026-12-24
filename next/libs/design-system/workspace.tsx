@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { ChevronLeft, ChevronRight, PanelLeft } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ChevronLeft, ChevronRight, PanelLeft, PanelRight } from "lucide-react";
 import { Button, IconButton } from "./controls.tsx";
 
 export function WorkspaceShell({
@@ -8,6 +8,7 @@ export function WorkspaceShell({
   forward,
   action,
   sidebar,
+  inspector,
   children,
 }: {
   title: string;
@@ -15,34 +16,98 @@ export function WorkspaceShell({
   forward?: () => void;
   action?: ReactNode;
   sidebar: ReactNode;
+  inspector?: ReactNode;
   children: ReactNode;
 }) {
   const [hidden, hide] = useState(false);
-  const [drawer, open] = useState(false);
-  const close = () => open(false);
+  const [collapsed, collapse] = useState(false);
+  const [drawer, open] = useState<"sidebar" | "inspector" | null>(null);
+  const [mobile, setMobile] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+
+  function close() {
+    open(null);
+    trigger.current?.focus();
+    trigger.current = null;
+  }
+
   useEffect(() => {
+    const media = window.matchMedia?.("(max-width:760px)");
+    if (!media) return;
+    const update = () => {
+      setMobile(media.matches);
+      close();
+    };
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  useEffect(() => {
+    if (!drawer) return;
+    if (drawer === "inspector" && !inspector) close();
     const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close();
+      if (e.key === "Escape" && !e.defaultPrevented) close();
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, []);
+  }, [drawer, inspector]);
+
+  function toggle(panel: "sidebar" | "inspector", button: HTMLButtonElement) {
+    if (!mobile) {
+      if (panel === "sidebar") hide(!hidden);
+      else collapse(!collapsed);
+    } else if (drawer === panel) close();
+    else {
+      trigger.current = button;
+      open(panel);
+    }
+  }
+
+  const showInspector =
+    inspector && (mobile ? drawer === "inspector" : !collapsed);
   return (
-    <main className={(hidden ? "hide " : "") + (drawer ? "drawer" : "")}>
+    <main
+      className={(!mobile && hidden ? "hide " : "") + (drawer ? "drawer" : "")}
+    >
       <TopBar
         title={title}
-        action={action}
+        action={
+          <>
+            {action}
+            {inspector && (
+              <IconButton
+                className="inspect"
+                label="Toggle inspector"
+                icon={PanelRight}
+                aria-expanded={!!showInspector}
+                onClick={(e) => toggle("inspector", e.currentTarget)}
+              />
+            )}
+          </>
+        }
         back={back}
         forward={forward}
-        toggle={() =>
-          matchMedia("(max-width:760px)").matches
-            ? open(!drawer)
-            : hide(!hidden)
-        }
+        expanded={mobile ? drawer === "sidebar" : !hidden}
+        toggle={(button) => toggle("sidebar", button)}
       />
-      <Button className="shade" aria-label="Close sidebar" onClick={close} />
-      <Sidebar close={close}>{sidebar}</Sidebar>
-      <section className="canvas">{children}</section>
+      {drawer && (
+        <Button
+          className="shade"
+          aria-label={"Close " + drawer}
+          onClick={close}
+        />
+      )}
+      {(!mobile || drawer === "sidebar") && (
+        <Sidebar close={close}>{sidebar}</Sidebar>
+      )}
+      <section className="canvas" inert={!!drawer}>
+        {children}
+      </section>
+      {showInspector && (
+        <aside className="inspector" aria-label="Inspector">
+          {inspector}
+        </aside>
+      )}
     </main>
   );
 }
@@ -137,17 +202,24 @@ export function TopBar({
   forward,
   action,
   toggle,
+  expanded,
 }: {
   title: string;
   back?: () => void;
   forward?: () => void;
   action?: ReactNode;
-  toggle: () => void;
+  toggle: (button: HTMLButtonElement) => void;
+  expanded?: boolean;
 }) {
   return (
     <header>
       <Wordmark />
-      <IconButton label="Toggle sidebar" icon={PanelLeft} onClick={toggle} />
+      <IconButton
+        label="Toggle sidebar"
+        icon={PanelLeft}
+        aria-expanded={expanded}
+        onClick={(e) => toggle(e.currentTarget)}
+      />
       <div className="history">
         <IconButton
           icon={ChevronLeft}
@@ -176,8 +248,10 @@ export function Sidebar({
 }) {
   return (
     <aside
+      className="sidebar"
+      aria-label="Sidebar"
       onClick={(e) => {
-        if ((e.target as Element).closest("button.item")) close?.();
+        if ((e.target as Element).closest("button.item,a[href]")) close?.();
       }}
     >
       {children}
