@@ -1,0 +1,549 @@
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
+import {
+  anonymous,
+  createConnection,
+  session,
+  type RpcClient,
+} from "@tariboy/client";
+import { createCoreClient, version } from "@tariboy/core-client";
+import {
+  useApiAvailable,
+  useConnection,
+  useMutation,
+  usePreference,
+  useQuery,
+  useRpcClient,
+  useServers,
+  useWatch,
+  useWorkspaceWatch,
+} from "@tariboy/ui-sdk";
+import { Provider } from "./provider";
+import { createRegistry } from "./registry";
+import { createWorkspaces, validateServer } from "./workspaces";
+import { threads } from "../features/threads";
+import { Workbench } from "../workbench/shell";
+
+vi.mock("@tariboy/client", { spy: true });
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
+  vi.unstubAllGlobals();
+  localStorage.clear();
+  history.replaceState(null, "", "/");
+});
+
+const servers = ["A", "B"].map((id, i) => ({
+  id,
+  name: "Local",
+  url: "http://127.0.0.1:" + (31001 + i),
+  mode: "local" as const,
+}));
+const cursor = BigInt("9007199254740993");
+type Params = { id: string; after: bigint };
+const op = {
+  method: "core.data",
+  version,
+  bind: (c: RpcClient) =>
+    Object.assign((p: Params) => c.call<string>("core.data", p, version), {
+      watch: (
+        p: Params,
+        next: (s: string) => void,
+        error: (e: Error) => void,
+      ) => c.watch("core.data", p, next, error, version),
+    }),
+};
+const params = { id: "42", after: cursor };
+function registry() {
+  const runtime = createRegistry();
+  runtime.register(threads);
+  return runtime;
+}
+
+test.each([false, true])(
+  "sharesEarlyWatch, leave before ACK = %s",
+  async (early) => {
+    const ack = Promise.withResolvers<() => Promise<void>>();
+    const stop = vi.fn(async () => {});
+    const read = vi.fn();
+    const watch = vi.fn((_method, p, next) => {
+      next(p.after.toString());
+      return ack.promise;
+    });
+    const model = createWorkspaces({
+      servers: servers.slice(0, 1),
+      client: () => ({ call: read, watch, watchThread: vi.fn() }),
+    });
+    const runtime = registry();
+    function Row({ reverse = false }) {
+      const { data } = useWatch(
+        op,
+        reverse ? { after: cursor, id: "42" } : params,
+        { serverId: "A" },
+      );
+      return <span>{data}</span>;
+    }
+    const view = (n: number) => (
+      <Provider runtime={runtime} workspaces={model}>
+        {n >= 1 && <Row />}
+        {n >= 2 && <Row reverse />}
+      </Provider>
+    );
+    const { rerender } = render(view(2));
+    await waitFor(() =>
+      expect(screen.getAllByText(String(cursor))).toHaveLength(2),
+    );
+    expect([watch.mock.calls.length, read.mock.calls.length]).toEqual([1, 0]);
+    if (!early) await act(async () => ack.resolve(stop));
+    rerender(view(1));
+    expect(stop).not.toHaveBeenCalled();
+    act(() => watch.mock.calls[0][2]("new snapshot"));
+    await screen.findByText("new snapshot");
+    rerender(view(0));
+    if (early) await act(async () => ack.resolve(stop));
+    await waitFor(() => expect(stop).toHaveBeenCalledOnce());
+  },
+);
+
+test("partialWorkspace", async () => {
+  const list = {
+    method: "core.thread.list",
+    version,
+    bind: (c: RpcClient) => createCoreClient(c).core.thread.list,
+  };
+  const model = createWorkspaces({
+    servers,
+    client: () => ({
+      call: vi.fn(),
+      watchThread: vi.fn(),
+      watch: vi.fn(async (_method, _params, next) => {
+        next([{ id: "42" }]);
+        return async () => {};
+      }),
+    }),
+  });
+  function Rows() {
+    const { data, errors, isPartial } = useWorkspaceWatch(list, {});
+    return (
+      <>
+        {data.map(({ serverId, value }) => (
+          <span key={serverId}>
+            {serverId}/{value?.[0].id}
+          </span>
+        ))}
+        {isPartial &&
+          errors.map((e) => <span key={e.serverId}>{e.serverId} failed</span>)}
+      </>
+    );
+  }
+  render(
+    <Provider runtime={registry()} workspaces={model}>
+      <Rows />
+    </Provider>,
+  );
+  await screen.findByText("A/42");
+  await screen.findByText("B/42");
+  await act(async () => model.disconnect("B"));
+  await screen.findByText("B failed");
+  expect(screen.queryByText("B/42")).toBeNull();
+  expect(screen.getByText("A/42")).toBeTruthy();
+});
+
+test("isolatesProfiles", async () => {
+  const late = Promise.withResolvers<string>();
+  const call = vi
+    .fn()
+    .mockReturnValueOnce(late.promise)
+    .mockResolvedValue("Bob");
+  const close = vi.fn(),
+    login = vi.fn(),
+    logout = vi.fn();
+  const fake = {
+    login,
+    logout,
+    close,
+    call,
+    refresh: async () => ({ "x-tariboy-apis": { core: version } }),
+    watch: vi.fn(async () => async () => {}),
+    watchThread: vi.fn(),
+  };
+  vi.mocked(createConnection).mockImplementation(
+    () => fake as unknown as ReturnType<typeof createConnection>,
+  );
+  const model = createWorkspaces({
+    servers: [{ ...servers[0], mode: "secure", url: "https://a.example/" }],
+  });
+  function Reader() {
+    const { status } = useConnection("A");
+    const rpc = useRpcClient("A");
+    const [draft, setDraft] = usePreference("draft", "", {
+      scope: "server",
+      serverId: "A",
+    });
+    const { data } = useQuery(op, params, { serverId: "A" });
+    return (
+      <button onClick={() => setDraft("private")}>
+        {[
+          status,
+          data,
+          draft,
+          "close" in rpc || "login" in rpc ? "unsafe" : "safe",
+        ].join("/")}
+      </button>
+    );
+  }
+  render(
+    <Provider runtime={registry()} workspaces={model}>
+      <Reader />
+    </Provider>,
+  );
+  await act(async () =>
+    model.login("A", { user: "alice", password: "secret" }),
+  );
+  expect(createConnection).toHaveBeenCalledWith({
+    baseUrl: "https://a.example/",
+    auth: session(),
+  });
+  expect(login).toHaveBeenCalledWith({ user: "alice", password: "secret" });
+  fireEvent.click(await screen.findByText("connected///safe"));
+  await screen.findByText("connected//private/safe");
+  expect(JSON.stringify(localStorage)).not.toMatch(/private|secret|alice/);
+  await act(async () => model.disconnect("A"));
+  expect(logout).toHaveBeenCalledOnce();
+  expect(close).toHaveBeenCalledOnce();
+  await act(async () => model.login("A", { user: "bob", password: "other" }));
+  await screen.findByText("connected/Bob//safe");
+  await act(async () => late.resolve("Alice"));
+  expect(screen.getByText("connected/Bob//safe")).toBeTruthy();
+});
+
+test("discovery changes with modules and interrupted commands are never replayed", async () => {
+  let change!: () => void;
+  const call = vi.fn().mockRejectedValue(new Error("lost"));
+  const refresh = vi
+    .fn()
+    .mockResolvedValueOnce({
+      "x-tariboy-apis": { core: version, echo: "1.2.0" },
+    })
+    .mockResolvedValue({ "x-tariboy-apis": { core: version, echo: "2.0.0" } });
+  const fake = {
+    call,
+    refresh,
+    close: vi.fn(),
+    watch: vi.fn(async (method, _params, next) => {
+      expect(method).toBe("core.module.list");
+      change = () => next([]);
+      return async () => {};
+    }),
+  };
+  vi.mocked(createConnection).mockImplementation(
+    () => fake as unknown as ReturnType<typeof createConnection>,
+  );
+  const model = createWorkspaces({ servers: servers.slice(0, 1) });
+  function Commands() {
+    const requires = { api: "echo", version: "1.1.0" };
+    const targets = useServers(requires);
+    const available = useApiAvailable({ ...requires, serverId: "A" });
+    const { mutate, error } = useMutation(op, {
+      serverId: "A",
+      strategy: "pending",
+    });
+    return (
+      <button onClick={() => mutate(params).catch(() => {})}>
+        {[targets.length, available, error?.message].join("/")}
+      </button>
+    );
+  }
+  render(
+    <Provider runtime={registry()} workspaces={model}>
+      <Commands />
+    </Provider>,
+  );
+  fireEvent.click(await screen.findByText("1/true/"));
+  expect(createConnection).toHaveBeenCalledWith({
+    baseUrl: servers[0].url,
+    auth: anonymous(),
+  });
+  await screen.findByText("1/true/lost");
+  await act(async () => change());
+  await screen.findByText("0/false/lost");
+  expect(call).toHaveBeenCalledOnce();
+});
+
+test("rejects unsafe targets before saving or connecting", () => {
+  for (const url of [
+    "https://remote.test",
+    "http://127.0.0.1.example",
+    "http://user:pass@localhost",
+    "http://localhost/?token=s",
+    "http://localhost/#ticket",
+  ]) {
+    expect(() => validateServer({ ...servers[0], url })).toThrow();
+  }
+  expect(() => validateServer({ ...servers[0], mode: "secure" })).toThrow();
+});
+
+test("Default is seeded once, membership and names survive switching and reload", async () => {
+  Object.assign(HTMLDialogElement.prototype, {
+    showModal(this: HTMLDialogElement) {
+      this.open = true;
+    },
+    close(this: HTMLDialogElement) {
+      this.open = false;
+    },
+  });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json({ default_server: servers[0] })),
+  );
+  vi.mocked(createConnection).mockImplementation(
+    () =>
+      ({
+        close: vi.fn(),
+        refresh: vi.fn().mockRejectedValue(new Error()),
+      }) as unknown as ReturnType<typeof createConnection>,
+  );
+  const mount = () =>
+    render(
+      <Provider runtime={registry()}>
+        <Workbench />
+      </Provider>,
+    );
+  const first = mount();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Workspace settings" }),
+  );
+  await screen.findByText(servers[0].url);
+  fireEvent.click(screen.getByText("New workspace"));
+  fireEvent.change(screen.getByLabelText("Workspace name"), {
+    target: { value: "Project" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Create workspace" }));
+  const id = location.pathname;
+  expect(id).not.toBe("/w/default/threads");
+  fireEvent.click(screen.getByLabelText("Include Local"));
+  fireEvent.click(screen.getByLabelText("Edit Local"));
+  fireEvent.change(screen.getByLabelText("Server name"), {
+    target: { value: "Renamed" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save server" }));
+  first.unmount();
+  mount();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Workspace settings" }),
+  );
+  expect(
+    screen.getByLabelText<HTMLInputElement>("Include Renamed").checked,
+  ).toBe(true);
+  fireEvent.click(screen.getByLabelText("Delete workspace"));
+  fireEvent.click(screen.getByText("Confirm deletion"));
+  expect(
+    screen.getByLabelText<HTMLInputElement>("Include Renamed").checked,
+  ).toBe(true);
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
+test("version checks reuse transport discovery", async () => {
+  const sdk =
+    await vi.importActual<typeof import("@tariboy/client")>("@tariboy/client");
+  const catalog = { "x-tariboy-apis": { core: "1.2.0" }, methods: [] };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json(catalog)),
+  );
+  const c = sdk.createConnection({
+    baseUrl: servers[0].url,
+    auth: sdk.anonymous(),
+  });
+  expect(await c.refresh()).toEqual(catalog);
+  await expect(c.call("core.missing", {}, version)).rejects.toBeInstanceOf(
+    sdk.CompatibilityError,
+  );
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(sdk.compatible("1.2.0", "1.2.1")).toBe(true);
+  expect(sdk.compatible("1.1.9", "1.2.0")).toBe(false);
+  c.close();
+});
+
+test("preferences follow the module, workspace and server scope", async () => {
+  const model = createWorkspaces({
+    servers,
+    client: () => ({ call: vi.fn(), watch: vi.fn(), watchThread: vi.fn() }),
+  });
+  const runtime = registry();
+  for (const id of ["one", "two"]) {
+    runtime.register({
+      id,
+      activate({ slots }) {
+        slots.register("sidebar.sections", {
+          id: "settings",
+          component: function Values() {
+            const [device, setDevice] = usePreference("same", 0, {
+              scope: "device",
+            });
+            const [group, setGroup] = usePreference("same", 0, {
+              scope: "workspace",
+            });
+            const [a, setA] = usePreference("same", 0, {
+              scope: "server",
+              serverId: "A",
+            });
+            const [b] = usePreference("same", 0, {
+              scope: "server",
+              serverId: "B",
+            });
+            return (
+              <button
+                onClick={() => {
+                  setDevice(1);
+                  setGroup(2);
+                  setA(3);
+                }}
+              >
+                {[id, device, group, a, b].join("-")}
+              </button>
+            );
+          },
+        });
+      },
+    });
+  }
+  const id = model.addGroup("Project");
+  model.include(id, "A", true);
+  const fetch = vi.spyOn(window, "fetch");
+  render(
+    <Provider runtime={runtime} workspaces={model}>
+      <Workbench />
+    </Provider>,
+  );
+  fireEvent.click(await screen.findByText("one-0-0-0-0"));
+  await screen.findByText("one-1-2-3-0");
+  expect(screen.getByText("two-0-0-0-0")).toBeTruthy();
+  fireEvent.click(screen.getByRole("link", { name: "New thread" }));
+  fireEvent.change(screen.getByLabelText("Workspace"), {
+    target: { value: id },
+  });
+  await screen.findByText("one-1-0-3-0");
+  fireEvent.change(screen.getByLabelText("Workspace"), {
+    target: { value: "default" },
+  });
+  await screen.findByText("one-1-2-3-0");
+  expect(location.pathname).toBe("/w/default/threads/new");
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test("reconnect restores reads only and a later frame cannot leak across sign out", async () => {
+  const call = vi.fn().mockRejectedValue(new Error("lost"));
+  const watch = vi.fn(async (_method, _params, next) => {
+    next("online");
+    return async () => {};
+  });
+  const fake = {
+    call,
+    watch,
+    close: vi.fn(),
+    logout: vi.fn(),
+    reconnect: vi.fn(),
+    refresh: async () => ({ "x-tariboy-apis": { core: version } }),
+  };
+  vi.mocked(createConnection).mockImplementation(
+    () => fake as unknown as ReturnType<typeof createConnection>,
+  );
+  const model = createWorkspaces({ servers: servers.slice(0, 1) });
+  function Row() {
+    const { data } = useWatch(op, params, { serverId: "A" });
+    const { status } = useConnection("A");
+    const { mutate, optimistic } = useMutation(op, {
+      serverId: "A",
+      strategy: "optimistic",
+    });
+    return (
+      <button onClick={() => mutate(params).catch(() => {})}>
+        {[status, data, optimistic?.id].join("/")}
+      </button>
+    );
+  }
+  render(
+    <Provider runtime={registry()} workspaces={model}>
+      <Row />
+    </Provider>,
+  );
+  fireEvent.click(await screen.findByText("connected/online/"));
+  await waitFor(() => expect(call).toHaveBeenCalledOnce());
+  const rpc = model.connections.rpc("A");
+  const moduleError = watch.mock.calls[0] as unknown as [
+    string,
+    object,
+    unknown,
+    (error: Error) => void,
+  ];
+  act(() => moduleError[3](new Error("socket closed")));
+  await screen.findByText("offline//");
+  await act(async () => model.reconnect("A"));
+  await screen.findByText("connected/online/");
+  expect(fake.reconnect).toHaveBeenCalledOnce();
+  expect(call).toHaveBeenCalledOnce();
+  const receive = vi.fn();
+  await rpc.watch("core.data", params, receive, vi.fn());
+  receive.mockClear();
+  await act(async () => model.disconnect("A"));
+  watch.mock.calls.at(-1)![2]("old profile");
+  expect(receive).not.toHaveBeenCalled();
+  await expect(rpc.call("core.write", {}, version)).rejects.toThrow(
+    "unavailable",
+  );
+});
+
+test("corrupt local settings do not get replaced silently", async () => {
+  localStorage.setItem("tariboy.workspaces", "broken");
+  const model = createWorkspaces();
+  const fetch = vi.spyOn(window, "fetch");
+  await model.load(new AbortController().signal);
+  expect(model.store.getState().warning).toBeTruthy();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(localStorage.getItem("tariboy.workspaces")).toBe("broken");
+});
+
+test("optimistic overlays roll back without exposing the previous target", async () => {
+  const failed = Promise.withResolvers<string>();
+  const call = vi.fn().mockReturnValueOnce(failed.promise);
+  const model = createWorkspaces({
+    servers,
+    client: () => ({ call, watch: vi.fn(), watchThread: vi.fn() }),
+  });
+  const runtime = registry();
+  const seen: string[] = [];
+  function Rename({ id }: { id: string }) {
+    const { mutate, optimistic, error } = useMutation(op, {
+      serverId: id,
+      strategy: "optimistic",
+    });
+    const text = [id, optimistic?.id, error?.message].join("/");
+    seen.push(text);
+    return (
+      <button onClick={() => mutate(params).catch(() => {})}>{text}</button>
+    );
+  }
+  const view = (id: string) => (
+    <Provider runtime={runtime} workspaces={model}>
+      <Rename id={id} />
+    </Provider>
+  );
+  const { rerender } = render(view("A"));
+  fireEvent.click(await screen.findByText("A//"));
+  await screen.findByText("A/42/");
+  await act(async () => failed.reject(new Error("rejected")));
+  await screen.findByText("A//rejected");
+  rerender(view("B"));
+  await screen.findByText("B//");
+  expect(seen).not.toContain("B//rejected");
+});

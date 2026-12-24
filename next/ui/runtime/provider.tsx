@@ -1,11 +1,28 @@
 import {
   Component,
   createContext,
+  useState,
+  useEffect,
   useContext,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { WorkspaceProvider, type ResourceRef } from "@tariboy/ui-sdk";
+import {
+  DataProvider,
+  ModuleProvider,
+  WorkspaceProvider,
+  type ResourceRef,
+  type DataHost,
+  type ConnectionState,
+} from "@tariboy/ui-sdk";
+import { useStore } from "zustand";
+import { compatible } from "@tariboy/client";
+import { unavailable } from "./connections";
+import {
+  createWorkspaces,
+  type Workspaces,
+  type Workspace,
+} from "./workspaces";
 import { useHistory, type Route } from "./navigation";
 import type { Registry } from "./registry";
 
@@ -25,6 +42,9 @@ class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
 
 const WorkbenchContext = createContext<{
   route: Route;
+  model: Workspaces;
+  group: Workspace;
+  switchWorkspace: (id: string) => void;
   back?: () => void;
   forward?: () => void;
   slot(name: string): ReactNode;
@@ -40,25 +60,73 @@ export function useWorkbench() {
 export function Provider({
   runtime,
   workspaceId = "default",
-  serverIds = [],
+  serverIds,
+  workspaces,
   selection,
   children,
 }: {
   runtime: Registry;
   workspaceId?: string;
   serverIds?: readonly string[];
+  workspaces?: Workspaces;
   selection?: ResourceRef;
   children: ReactNode;
 }) {
   useSyncExternalStore(runtime.subscribe, runtime.snapshot, runtime.snapshot);
-  const { route, navigation, back, forward } = useHistory(
-    runtime,
-    workspaceId,
-    serverIds,
-    selection,
+  const [model] = useState(
+    () =>
+      workspaces ??
+      createWorkspaces(
+        serverIds || workspaceId !== "default"
+          ? { servers: [], workspaceId }
+          : undefined,
+      ),
   );
+  useEffect(() => {
+    const abort = new AbortController();
+    void model.load(abort.signal);
+    return () => {
+      abort.abort();
+      model.connections.close();
+    };
+  }, [model]);
+  const state = useStore(model.store);
+  const states = useStore(model.connections.states);
+  const { group, route, navigation, back, forward, switchWorkspace } =
+    useHistory(runtime, model, serverIds, selection);
   if (!route) return <p role="status">Loading workspace…</p>;
   const workspace = route.context;
+  const members = state.servers.filter((s) => group.serverIds.includes(s.id));
+  const connection = (id: string): ConnectionState =>
+    (group.serverIds.includes(id) && states[id]) || {
+      status: "offline",
+      apis: {},
+    };
+  const rpc = (id: string) =>
+    group.serverIds.includes(id) ? model.connections.rpc(id) : unavailable;
+  const data: DataHost = {
+    connection,
+    rpc,
+    servers: (req) =>
+      req
+        ? members.filter((s) =>
+            compatible(connection(s.id).apis[req.api], req.version),
+          )
+        : members,
+    ...model.queries.hooks(connection, rpc),
+    usePreference(owner, key, initial, options) {
+      return model.preferences.useValue(
+        group.id,
+        options.scope === "server"
+          ? connection(options.serverId).profileId
+          : undefined,
+        owner,
+        key,
+        initial,
+        options,
+      );
+    },
+  };
   const slot = (name: string, parents: string[] = []): ReactNode => {
     if (parents.includes(name)) return null;
     const widgets = runtime.widgets(name).filter((widget) => {
@@ -72,9 +140,11 @@ export function Provider({
     const nested = (child: string) => slot(child, [...parents, name]);
     return (
       <WorkspaceProvider value={{ workspace, navigation, slot: nested }}>
-        {widgets.map(({ key, component: Widget }) => (
+        {widgets.map(({ key, owner, component: Widget }) => (
           <Boundary key={key}>
-            <Widget />
+            <ModuleProvider value={owner}>
+              <Widget />
+            </ModuleProvider>
           </Boundary>
         ))}
       </WorkspaceProvider>
@@ -83,14 +153,29 @@ export function Provider({
   const screen = route.screen;
   const main = screen && (
     <Boundary key={screen.key + route.path}>
-      <screen.component />
+      <ModuleProvider value={screen.owner}>
+        <screen.component />
+      </ModuleProvider>
     </Boundary>
   );
   return (
     <WorkspaceProvider value={{ workspace, navigation, slot }}>
-      <WorkbenchContext.Provider value={{ route, back, forward, slot, main }}>
-        {children}
-      </WorkbenchContext.Provider>
+      <DataProvider value={data}>
+        <WorkbenchContext.Provider
+          value={{
+            model,
+            group,
+            switchWorkspace,
+            route,
+            back,
+            forward,
+            slot,
+            main,
+          }}
+        >
+          {children}
+        </WorkbenchContext.Provider>
+      </DataProvider>
     </WorkspaceProvider>
   );
 }

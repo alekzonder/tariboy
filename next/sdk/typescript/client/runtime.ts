@@ -137,11 +137,11 @@ function result(raw: unknown, id: number) {
   return raw.result
 }
 
-function compatible(actual: unknown, version: string) {
+export function compatible(actual: unknown, version: string) {
   const pattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
   const have = typeof actual === 'string' && pattern.exec(actual)
   const need = pattern.exec(version)
-  return have && need && have[1] === need[1] && BigInt(have[2]!) >= BigInt(need[2]!)
+  return !!have && !!need && have[1] === need[1] && BigInt(have[2]!) >= BigInt(need[2]!)
 }
 
 function dimensions(cols: number, rows: number) {
@@ -303,7 +303,7 @@ export class Connection {
 
   async refresh() {
     this.#catalog = undefined
-    await this.#discover()
+    return this.#discover()
   }
 
   #discover() {

@@ -1,3 +1,4 @@
 "use client";
 export * from "./module.ts";
+export * from "./data.ts";
 export * from "./navigation.tsx";
