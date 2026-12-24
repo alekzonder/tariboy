@@ -1,0 +1,8 @@
+{
+  "id": "echo",
+  "version": "1.0",
+  "sdk": "0.1.0",
+  "entry": "index.js",
+  "styles": ["styles.css"],
+  "apis": { "required": { "core": "1.0.0" }, "optional": { "echo": "1.0.0" } }
+}

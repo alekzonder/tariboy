@@ -92,76 +92,38 @@ async function buildCounter(root: string) {
   ]);
 }
 
-// Build a temporary static entry until catalog loading becomes part of the app.
-function exportWorkbench(host: string) {
-  mkdirSync(join(host, "app"));
-  writeFileSync(
-    join(host, "next.config.mjs"),
-    'export { default } from "../../next.config.mjs";',
-  );
-  writeFileSync(
-    join(host, "tsconfig.json"),
-    JSON.stringify({
-      extends: "../../tsconfig.json",
-      include: ["app", "next-env.d.ts", ".next/types/**/*.ts"],
-    }),
-  );
-  writeFileSync(
-    join(host, "app/layout.tsx"),
-    'export { default } from "../../../app/layout";',
-  );
-  writeFileSync(
-    join(host, "app/page.tsx"),
-    `
-    "use client";
-    import { useEffect, useState } from "react";
-    import { threads } from "../../../features/threads";
-    import { Provider } from "../../../runtime/provider";
-    import { createRegistry } from "../../../runtime/registry";
-    import { shared, type ModuleFactory } from "../../../runtime/modules/shared";
-    import { Workbench } from "../../../workbench/shell";
-
-    export default function Page() {
-      const [runtime] = useState(() => {
-        const registry = createRegistry();
-        registry.register(threads);
-        return registry;
-      });
-      useEffect(() => {
-        const entry = "/ui/modules/counter/index.js";
-        import(/* webpackIgnore: true */ entry).then((factory: ModuleFactory) =>
-          runtime.register(factory.create(shared))
-        );
-      }, [runtime]);
-      return <Provider runtime={runtime}><Workbench /></Provider>;
-    }
-  `,
-  );
-  execFileSync("node_modules/.bin/next", ["build", host, "--webpack"], {
-    stdio: "inherit",
-    env: { ...process.env, NODE_ENV: "production" },
-  });
-}
-
 test("shares the exported workbench's React and SDK context", async ({
   page,
 }) => {
   test.setTimeout(120_000);
-  mkdirSync("ui/.tmp", { recursive: true });
-  const host = mkdtempSync(resolve("ui/.tmp/host-"));
   const root = mkdtempSync(join(tmpdir(), "ui-counter-"));
   try {
-    exportWorkbench(host);
     await buildCounter(root);
     const server = await preview({
       configFile: false,
       appType: "mpa",
-      build: { outDir: join(host, "out") },
+      build: { outDir: resolve("ui/out") },
       preview: { host: "127.0.0.1", port: 0 },
     });
     try {
       const origin = new URL(server.resolvedUrls!.local[0]).origin;
-      await page.route(origin + "/ui/modules/counter/index.js", (route) =>
+      const digest = "a".repeat(64);
+      const entry = "/ui/modules/counter/" + digest + "/index.js";
+      await page.route(origin + "/ui/modules", (route) =>
+        route.fulfill({
+          json: [
+            {
+              id: "counter",
+              version: "1",
+              sdk: "0.1.0",
+              digest,
+              entry,
+              apis: { required: {}, optional: {} },
+            },
+          ],
+        }),
+      );
+      await page.route(origin + entry, (route) =>
         route.fulfill({
           path: join(root, "dist/index.js"),
           contentType: "text/javascript",
@@ -178,7 +140,6 @@ test("shares the exported workbench's React and SDK context", async ({
       await server.close();
     }
   } finally {
-    rmSync(host, { recursive: true, force: true });
     rmSync(root, { recursive: true, force: true });
   }
 });

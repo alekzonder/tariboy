@@ -8,3 +8,7 @@ import * as client from "@tariboy/client";
 export const shared = { React, jsxRuntime, ReactDOM, sdk, design, client };
 export type Shared = typeof shared;
 export type ModuleFactory = { create(shared: Shared): sdk.UiModule };
+
+export function importModule(entry: string): Promise<ModuleFactory> {
+  return import(/* webpackIgnore: true */ entry);
+}

@@ -6,7 +6,7 @@ BINARIES := tariboyd tariboy tariboy-shim tariboy-mail
 PAYLOADDIR := $(if $(filter /%,$(firstword $(PREFIX))),,$(CURDIR)/)$(PREFIX)/libexec/tariboy
 override PROVIDERS = $(shell python3 scripts/build-module.py)
 GO_SOURCES = find . -name node_modules -prune -o -type f -name '*.go'
-MODULES = . core $(dir $(wildcard libs/*/go.mod)) $(addprefix modules/,$(PROVIDERS)) tbox
+MODULES = . core $(dir $(wildcard libs/*/go.mod)) $(foreach name,$(PROVIDERS),$(if $(wildcard modules/$(name)/go.mod),modules/$(name))) tbox
 override NORMAL_GOALS := build build-core build-tbox install uninstall check autonomous-check full-check smoke test generate-clients npm-deps clients-check ui-check ui-mockup ui-storybook ui-test ui-visual-check ui-build ui-dev ui-playground ui-e2e
 .PHONY: $(NORMAL_GOALS)
 # Only turn a discovered, validated name into a target. Never evaluate raw goals.
@@ -105,9 +105,12 @@ ui-check: ui-test
 define UI_E2E
 npx --no-install playwright test -c ui/playground/playwright.config.ts
 TARIBOY_BROWSER_BIN="$(abspath $(BINDIR))" npx --no-install playwright test -c ui/playwright.config.ts
-npx --no-install playwright test -c ui/host.playwright.config.ts
+$(MAKE) build-module echo
+diff -r ui/out "$(abspath $(BINDIR))/modules/ui/assets/web"
+TARIBOY_BROWSER_BIN="$(abspath $(BINDIR))" npx --no-install playwright test -c ui/host.playwright.config.ts
 endef
-ui-e2e: build-core ui-build
+ui-e2e: build-core
+	$(MAKE) build-module ui
 	$(UI_E2E)
 
 ui-build: npm-deps

@@ -44,6 +44,7 @@ test("workspace imports respect UI ownership", (t) => {
   assert.equal(violations([namespace]).length, 1);
 
   const forbidden = [
+    write("modules/echo/ui/other.ts", 'import "@tariboy/ui-build"'),
     write("ui/features/threads/bad.ts", 'import "../other"'),
     write("libs/ui-sdk/src/index.ts", 'export * from "../../../ui/runtime"'),
     write(
@@ -53,9 +54,10 @@ test("workspace imports respect UI ownership", (t) => {
     write("ui/app/page.tsx", 'import "../mockup"; import "../../../ui/legacy"'),
     write("modules/echo/ui/bad.ts", 'import "@tariboy/ui-sdk/src/private"'),
   ];
-  assert.equal(violations(forbidden).length, 9);
+  assert.equal(violations(forbidden).length, 10);
 
   const valid = [
+    write("modules/echo/ui/vite.config.ts", 'import "@tariboy/ui-build"'),
     write(
       "ui/features/threads/local.ts",
       'import "./view"; import "@tariboy/ui-sdk"',

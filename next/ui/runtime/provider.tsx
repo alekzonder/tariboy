@@ -18,6 +18,7 @@ import {
 } from "@tariboy/ui-sdk";
 import { useStore } from "zustand";
 import { compatible } from "@tariboy/client";
+import { accepts, restrict } from "./modules/catalog";
 import { unavailable } from "./connections";
 import {
   createWorkspaces,
@@ -47,7 +48,12 @@ export class Boundary extends Component<
 const WorkbenchContext = createContext<{
   runtime: Registry;
   profileKey: string;
-  cached: SearchContext["cached"];
+  scope(owner: string): {
+    data: DataHost;
+    workspace: SearchContext["workspace"];
+    cached: SearchContext["cached"];
+  };
+  renderModule(owner: string, child: ReactNode): ReactNode;
   widgets: Registry["widgets"];
   widget(entry: RegisteredWidget): ReactNode;
   route: Route;
@@ -110,70 +116,93 @@ export function Provider({
     group.id,
     ...group.serverIds.map((id) => [id, states[id]?.profileId]),
   ]);
-  const members = state.servers.filter((s) => group.serverIds.includes(s.id));
-  const connection = (id: string): ConnectionState =>
-    (group.serverIds.includes(id) && states[id]) || {
-      status: "offline",
-      apis: {},
+  function bind(owner: string) {
+    const requirements = runtime.requirements(owner);
+    const allowed = (id: string) =>
+      group.serverIds.includes(id) &&
+      (!requirements || accepts(requirements, states[id]));
+    const members = state.servers.filter((s) => allowed(s.id));
+    const connection = (id: string): ConnectionState =>
+      (allowed(id) &&
+        states[id] &&
+        (requirements ? restrict(requirements, states[id]) : states[id])) || {
+        status: "offline",
+        apis: {},
+      };
+    const rpc = (id: string) =>
+      allowed(id) ? model.connections.rpc(id) : unavailable;
+    const { cached, ...hooks } = model.queries.hooks(connection, rpc);
+    const data: DataHost = {
+      connection,
+      rpc,
+      servers: (req) =>
+        req
+          ? members.filter((s) =>
+              compatible(connection(s.id).apis[req.api], req.version),
+            )
+          : members,
+      ...hooks,
+      usePreference(owner, key, initial, options) {
+        return model.preferences.useValue(
+          group.id,
+          options.scope === "server" &&
+            connection(options.serverId).status === "connected"
+            ? connection(options.serverId).profileId
+            : undefined,
+          owner,
+          key,
+          initial,
+          options,
+        );
+      },
     };
-  const rpc = (id: string) =>
-    group.serverIds.includes(id) ? model.connections.rpc(id) : unavailable;
-  const { cached, ...hooks } = model.queries.hooks(connection, rpc);
-  const data: DataHost = {
-    connection,
-    rpc,
-    servers: (req) =>
-      req
-        ? members.filter((s) =>
-            compatible(connection(s.id).apis[req.api], req.version),
-          )
-        : members,
-    ...hooks,
-    usePreference(owner, key, initial, options) {
-      return model.preferences.useValue(
-        group.id,
-        options.scope === "server" &&
-          connection(options.serverId).status === "connected"
-          ? connection(options.serverId).profileId
-          : undefined,
-        owner,
-        key,
-        initial,
-        options,
-      );
-    },
+    const context = { ...workspace };
+    context.apiAvailable = ({ serverId, api, version }) =>
+      data
+        .servers({ api, version })
+        .some((s) => !serverId || s.id === serverId);
+    return { data, cached, workspace: context };
+  }
+  const host = bind("core");
+  const scope = (owner: string) =>
+    runtime.requirements(owner) ? bind(owner) : host;
+  const renderModule = (owner: string, child: ReactNode, nested = slot) => {
+    const { workspace, data } = scope(owner);
+    return (
+      <WorkspaceProvider value={{ workspace, navigation, slot: nested }}>
+        <DataProvider value={data}>
+          <ModuleProvider value={owner}>{child}</ModuleProvider>
+        </DataProvider>
+      </WorkspaceProvider>
+    );
   };
-  workspace.apiAvailable = ({ serverId, api, version }) =>
-    data.servers({ api, version }).some((s) => !serverId || s.id === serverId);
   const widgets = (name: string) =>
     runtime.widgets(name).filter((widget) => {
       try {
-        return !widget.when || widget.when(workspace);
+        return !widget.when || widget.when(scope(widget.owner).workspace);
       } catch {
         return false;
       }
     });
-  const slot = (
+  function slot(
     name: string,
     parents: string[] = [],
     entry?: RegisteredWidget,
-  ): ReactNode => {
+  ): ReactNode {
     if (parents.includes(name)) return null;
     const visible = entry ? [entry] : widgets(name);
     if (!visible.length) return null;
     const nested = (child: string) => slot(child, [...parents, name]);
     return (
-      <WorkspaceProvider value={{ workspace, navigation, slot: nested }}>
+      <>
         {visible.map(({ key, owner, component: Widget }) => (
           <Boundary key={key + profileKey}>
-            <ModuleProvider value={owner}>
-              <Widget />
-            </ModuleProvider>
+            {renderModule(owner, <Widget />, nested)}
           </Boundary>
         ))}
-      </WorkspaceProvider>
+      </>
     );
-  };
+  }
   const screen = route.screen;
   const main = screen && (
     <Boundary
@@ -183,19 +212,26 @@ export function Provider({
         workspace.serverId ? states[workspace.serverId]?.profileId : profileKey,
       ])}
     >
-      <ModuleProvider value={screen.owner}>
-        <screen.component />
-      </ModuleProvider>
+      {workspace.serverId &&
+      runtime.requirements(screen.owner) &&
+      !scope(screen.owner)
+        .data.servers()
+        .some((s) => s.id === workspace.serverId) ? (
+        <p role="status">Required APIs unavailable on this server.</p>
+      ) : (
+        renderModule(screen.owner, <screen.component />)
+      )}
     </Boundary>
   );
   return (
-    <WorkspaceProvider value={{ workspace, navigation, slot }}>
-      <DataProvider value={data}>
+    <WorkspaceProvider value={{ workspace: host.workspace, navigation, slot }}>
+      <DataProvider value={host.data}>
         <WorkbenchContext.Provider
           value={{
             runtime,
             profileKey,
-            cached,
+            scope,
+            renderModule,
             widgets,
             widget: (entry) => slot(entry.slot, [], entry),
             model,

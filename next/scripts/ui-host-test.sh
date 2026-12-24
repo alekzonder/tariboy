@@ -6,7 +6,7 @@ trap 'rm -rf "$tmp"' EXIT
 if [[ -z ${1:-} ]]; then
     make build-core BINDIR="$tmp/bin"
 fi
-make build-module ui BINDIR="$tmp/bin"
+make build-module ui BINDIR="${1:-$tmp/bin}"
 
 python3 -I - "$tmp" "${1:-$tmp/bin}" <<'PY'
 from http.client import HTTPConnection
@@ -17,7 +17,7 @@ import subprocess
 import sys
 
 home, binaries = map(Path, sys.argv[1:])
-pkg = home / "bin/modules/ui"
+pkg = binaries / "modules/ui"
 env = dict(HOME=home, PATH=f"{binaries.absolute()}:/usr/bin:/bin", TARIBOY_SHELL_ENV="1",
            TARIBOY_BASE_DIR=home / "data", TARIBOY_RUNTIME_DIR=home / "run",
            TARIBOY_CONFIG=home / "daemon.yaml")

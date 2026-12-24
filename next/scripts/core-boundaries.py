@@ -1,4 +1,5 @@
 """Check the autonomous build from the repository root."""
+import json
 import os
 from pathlib import Path
 import re
@@ -105,6 +106,10 @@ if __name__ == "__main__":
         if not Path(root).is_dir():
             continue
         if root not in ("cmd", "internal") and not Path(root, "go.mod").is_file():
+            if root in PROVIDER_DIRS and not any(Path(root).rglob("*.go")):
+                manifest = json.loads(Path(root, "module.json").read_text())
+                if not manifest.get("binary") and manifest.get("assets"):
+                    continue
             sys.exit(f"{root}: missing go.mod")
         check_imports(root, (root, *deps))
         check_imports(root, (root, *deps), "tmux")

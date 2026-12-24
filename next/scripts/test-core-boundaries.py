@@ -118,6 +118,12 @@ replace {PROJECT} => ../..
         self.write("modules/sample/main.go", 'package main\nimport _ "' + PROJECT + '/sdk"\nfunc main() {}\n')
         self.check_guard("modules/sample: forbidden dependency " + PROJECT + "/sdk")
 
+    def test_ui_only(self):
+        self.write("modules/sample/module.json", '{"name":"sample","assets":{"ui":"assets/ui"}}')
+        self.check_guard()
+        self.write("modules/sample/main.go", "package main\n")
+        self.check_guard("modules/sample: missing go.mod")
+
     def test_reserved_provider(self):
         self.write("modules/rpc/go.mod", f"module {PROJECT}/modules/rpc\ngo 1.26.3\n")
         self.write("modules/rpc/module.json", '{"name":"rpc"}')

@@ -23,6 +23,8 @@ function forbidden(file, specifier, target) {
   if (file.startsWith("libs/ui-sdk/")) return target.startsWith("ui/");
   const owner = file.match(extension)?.[1];
   if (!owner) return false;
+  if (specifier === "@tariboy/ui-build")
+    return !/^modules\/[^/]+\/ui\/vite\.config\.ts$/.test(file);
   if (specifier.startsWith("@tariboy/")) {
     return (
       (target.startsWith("ui/") && !target.startsWith(owner + "/")) ||

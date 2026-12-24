@@ -2,7 +2,6 @@ import { useEffect, useState, useLayoutEffect, useRef } from "react";
 import {
   useNavigation,
   serverName,
-  useServers,
   type SearchSource,
   type ResourceItem,
   type ResourceRef,
@@ -13,7 +12,8 @@ export function useCommands() {
   const {
     runtime,
     profileKey,
-    route: { context, path },
+    route: { path },
+    scope,
   } = useWorkbench();
   const navigation = useNavigation();
   const generation = useRef(0);
@@ -27,7 +27,7 @@ export function useCommands() {
     .commands()
     .filter((command) => {
       try {
-        return !command.when || command.when(context);
+        return !command.when || command.when(scope(command.owner).workspace);
       } catch {
         return false;
       }
@@ -38,7 +38,7 @@ export function useCommands() {
         const started = generation.current;
         return runtime.invoke(
           command,
-          context,
+          scope(command.owner).workspace,
           navigation,
           () => generation.current === started,
         );
@@ -46,12 +46,13 @@ export function useCommands() {
     }));
 }
 
-export function useSearch(source: SearchSource, query: string) {
-  const {
-    route: { context: workspace },
-    cached,
-  } = useWorkbench();
-  const servers = useServers();
+export function useSearch(
+  source: SearchSource & { owner: string },
+  query: string,
+) {
+  const { scope } = useWorkbench();
+  const { workspace, data, cached } = scope(source.owner);
+  const servers = data.servers();
   const [items, set] = useState<readonly ResourceItem[] | null>();
   useEffect(() => {
     const controller = new AbortController();

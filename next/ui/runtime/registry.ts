@@ -11,6 +11,8 @@ import type {
   Widget,
 } from "@tariboy/ui-sdk";
 
+import type { Requirements } from "./modules/catalog";
+
 type Entry = { owner: string; key: number };
 export type RegisteredWidget = Widget & Entry & { slot: string };
 export type RegisteredScreen = Screen &
@@ -21,7 +23,7 @@ export type RegisteredScreen = Screen &
 export type Registry = ReturnType<typeof createRegistry>;
 
 export function createRegistry() {
-  const modules = new Set<string>();
+  const modules = new Map<string, Requirements | undefined>();
   const commands = new Map<string, Command & Entry>();
   const pending = new Set<{ owner: string; current: () => boolean }>();
   let invocation = 0;
@@ -78,10 +80,13 @@ export function createRegistry() {
     }
   }
 
-  function register({ id: owner, activate }: UiModule): Dispose {
+  function register(
+    { id: owner, activate }: UiModule,
+    apis?: Requirements,
+  ): Dispose {
     if (!/^[\w-]+$/.test(owner) || modules.has(owner))
       throw new Error("Invalid or duplicate module " + owner);
-    modules.add(owner);
+    modules.set(owner, apis);
     const owned = new Set<Dispose>();
     let phase: "activating" | "active" | "disposed" = "activating";
     let cleanup: Dispose | void;
@@ -173,6 +178,7 @@ export function createRegistry() {
       toast = undefined;
       notify();
     },
+    requirements: (id: string) => modules.get(id),
     hasModule: (id: string) => modules.has(id),
     screens: () => [...screens.values()],
     widgets: (slot: string) =>
