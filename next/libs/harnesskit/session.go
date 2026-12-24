@@ -12,6 +12,7 @@ import (
 )
 
 type Event struct {
+	ClientRequestID                                                string `json:"client_request_id,omitempty"`
 	OutputPreview                                                  string `json:",omitempty"`
 	DurationMS                                                     *int64 `json:",omitempty"`
 	Call                                                           string `json:",omitempty"`
@@ -40,6 +41,7 @@ type Session struct {
 	events                               chan Event
 	seq                                  uint64
 	progressed                           bool
+	suppressACPEcho                      bool
 	caps                                 Capabilities
 	codex, loading, starting, cancelling bool
 	cwd, id, turn, turnID, outcome       string
@@ -144,14 +146,19 @@ func (s *Session) finish(kind, status string) {
 	clear(s.permissions)
 }
 
-func (s *Session) Send(text string) error { return s.send("", text) }
+func (s *Session) Send(text string) error { return s.SendRequest(text, "") }
+
+// SendRequest attaches optional correlation metadata to this input only.
+func (s *Session) SendRequest(text, clientRequestID string) error {
+	return s.send("", text, clientRequestID)
+}
 
 // Steer never starts a turn, even if the expected request has already ended.
 func (s *Session) Steer(requestID, text string) error {
 	if requestID == "" {
 		return ErrInvalid
 	}
-	return s.send(requestID, text)
+	return s.send(requestID, text, "")
 }
 
 func (s *Session) canSend(expected string) bool {
@@ -167,7 +174,7 @@ func (s *Session) canSend(expected string) bool {
 	return !s.iteration || !s.submitted
 }
 
-func (s *Session) send(expected, text string) error {
+func (s *Session) send(expected, text, clientRequestID string) error {
 	if !s.ready() {
 		return ErrClosed
 	}
@@ -187,20 +194,24 @@ func (s *Session) send(expected, text string) error {
 		s.outcome = ""
 		s.errorCode, s.errorMessage = "", ""
 	}
+	prompt := Event{Kind: "user", ClientRequestID: clientRequestID, Text: text, SessionID: s.id, RequestID: turn}
 	input := []object{{"type": "text", "text": text}}
 	if !s.codex && turn == "" {
 		s.progressed = false
 		s.turn = "req_" + uuid.NewString()
+		prompt.RequestID = s.turn
 		var err error
 		if s.claude != nil {
-			s.claude.streamed = false
-			s.claude.hasText = false
-			err = s.write(object{"type": "user", "session_id": s.id, "message": object{"role": "user", "content": text}})
+			err = s.sendClaude(text)
 		} else {
+			s.suppressACPEcho = clientRequestID != ""
 			err = s.request("session/prompt", object{"sessionId": s.id, "prompt": input}, s.acpDone)
 		}
 		if err != nil {
 			s.turn = ""
+		} else if clientRequestID != "" {
+			// A local write is not evidence the model has made progress.
+			s.publish(prompt)
 		}
 		s.mu.Unlock()
 		return err
@@ -210,7 +221,7 @@ func (s *Session) send(expected, text string) error {
 	defer func() { s.mu.Lock(); s.starting = false; s.mu.Unlock() }()
 	ctx := context.Background()
 	if !s.codex {
-		r, err := s.call(ctx, "_session/steering", object{"sessionId": s.id, "prompt": input, "_meta": object{"steering": object{"idleBehavior": "promptRequired"}}})
+		r, err := s.callInput(ctx, prompt, "_session/steering", object{"sessionId": s.id, "prompt": input, "_meta": object{"steering": object{"idleBehavior": "promptRequired"}}})
 		if err == nil && str(r, "outcome") != "injected" {
 			return ErrRejected
 		}
@@ -219,13 +230,13 @@ func (s *Session) send(expected, text string) error {
 	p := object{"threadId": s.id, "input": input}
 	if turn != "" {
 		p["expectedTurnId"] = turn
-		_, err := s.call(ctx, "turn/steer", p)
+		_, err := s.callInput(ctx, prompt, "turn/steer", p)
 		return err
 	}
 	if s.caps.Effort != "" {
 		p["effort"] = s.caps.Effort
 	}
-	r, err := s.call(ctx, "turn/start", p)
+	r, err := s.callInput(ctx, prompt, "turn/start", p)
 	if err == nil && str(child(r, "turn"), "id") == "" {
 		s.stop()
 		return ErrClosed

@@ -343,3 +343,76 @@ func TestThreadCodexHistory(t *testing.T) {
 		t.Fatal(got, leases, err)
 	}
 }
+
+func TestThreadSendIDLimit(t *testing.T) {
+	r := runtimeForIteration(t, iterationOptions(t, "exit 1"))
+	_, err := r.Threads.SendRequest(t.Context(), core.ThreadSend{ID: "missing", Text: "never", ClientRequestID: strings.Repeat("x", 129)})
+	if !errors.Is(err, harnesskit.ErrInvalid) {
+		t.Fatal(err)
+	}
+}
+
+func TestThreadSendCorrelation(t *testing.T) {
+	ctx := t.Context()
+	o := iterationOptions(t, "exit 1")
+	bin, _ := filepath.Abs("internal/testdata")
+	o.Environment = append(o.Environment, "PATH="+bin+":/bin:/usr/bin")
+	r := runtimeForIteration(t, o)
+	th, err := r.Threads.Create(ctx, core.ThreadConfig{CWD: t.TempDir(), Harness: "opencode", PermissionMode: "default"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Threads.Remove(ctx, th.ID)
+	send := func(id string) core.ThreadSendAck {
+		t.Helper()
+		ack, err := r.Threads.SendRequest(ctx, core.ThreadSend{ID: th.ID, Text: "same", ClientRequestID: id})
+		if err != nil {
+			t.Error(err)
+		}
+		return ack
+	}
+	var cursor uint64
+	read := func() harnesskit.Event {
+		t.Helper()
+		var batch core.ThreadBatch
+		awaitIteration(t, func() bool {
+			batch, err = r.Threads.Watch(ctx, th.ID, "", cursor)
+			return err == nil && len(batch.Events) > 0 && batch.Events[len(batch.Events)-1].Kind == "permission"
+		})
+		cursor = batch.Seq
+		if batch.Gap || len(batch.Events) != 4 {
+			t.Fatal(batch)
+		}
+		user := batch.Events[1]
+		if user.Kind != "user" || user.Text != "same" || user.SessionID != "native" || user.RequestID != batch.Events[3].RequestID {
+			t.Fatal(batch)
+		}
+		return user
+	}
+	cancel := func() {
+		t.Helper()
+		if err := r.Threads.Cancel(ctx, th.ID); err != nil {
+			t.Fatal(err)
+		}
+		awaitIteration(t, func() bool {
+			current, err := r.Threads.Get(ctx, th.ID)
+			return err == nil && current.Status == "ready"
+		})
+	}
+
+	// Hold the first reply at the client boundary until the stream is read.
+	replies := make(chan core.ThreadSendAck, 1)
+	go func() { replies <- send("a") }()
+	first := read()
+	ack := <-replies
+	if _, err := r.Threads.SendRequest(ctx, core.ThreadSend{ID: th.ID, Text: "same", ClientRequestID: "busy"}); !errors.Is(err, harnesskit.ErrBusy) {
+		t.Fatal(err)
+	}
+	cancel()
+	secondAck := send("b")
+	second := read()
+	cancel()
+	if ack.ClientRequestID != "a" || first.ClientRequestID != "a" || secondAck.ClientRequestID != "b" || second.ClientRequestID != "b" || first.RequestID == second.RequestID {
+		t.Fatal("wrong send correlation", ack, first, secondAck, second)
+	}
+}

@@ -122,6 +122,11 @@ func TestCommands(t *testing.T) {
 				{"path":["demo","ping"],"method":"demo.api.ping"},{"path":["demo","dup"],"method":"demo.api.ping"},{"path":["demo","dup"],"method":"demo.api.ping"},{"path":["agent","bad"],"method":"demo.api.ping"}]}`), nil
 		case "demo.api.ping":
 			return "pong", nil
+		case "core.thread.send":
+			var ack struct {
+				ID string `json:"client_request_id,omitempty"`
+			}
+			return &ack, json.Unmarshal(p, &ack)
 		case "core.agent.create", "core.mail.send":
 			return p, nil
 		case "daemon.operation.preview":
@@ -162,6 +167,8 @@ func TestCommands(t *testing.T) {
 	for _, tc := range []struct{ args, want string }{
 		{"agent create alice --image basic --harness stub --timeout-seconds 45 --interactive", `{"harness":"stub","image":"basic","interactive":true,"name":"alice","timeout_seconds":45}`},
 		{"mail send alice hi --notice", `{"notice":true,"text":"hi","to":["alice"]}`},
+		{"thread send id same --client-request-id a", `{"client_request_id":"a"}`},
+		{"thread send id same", "{}"},
 		{"module uninstall demo", `{"name":"demo"}`},
 		{"module uninstall demo --purge", `{"name":"demo","purge":true}`},
 		{"demo ping", `"pong"`}, {"rpc call demo.api.ping {}", `"pong"`},

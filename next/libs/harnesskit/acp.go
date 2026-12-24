@@ -181,6 +181,10 @@ func (s *Session) acpUpdate(u object) {
 		}
 		e.Kind = "delta"
 		if u["sessionUpdate"] == "user_message_chunk" {
+			// Live echoes can be chunked and have no input reference. Keep native history intact.
+			if !s.loading && s.suppressACPEcho {
+				return
+			}
 			e.Kind = "user"
 		}
 		e.Text = str(c, "text")

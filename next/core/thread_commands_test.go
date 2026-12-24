@@ -81,7 +81,11 @@ func TestThreadCommands(t *testing.T) {
 	}
 	call("update", ThreadPatch{ID: id.ID, Harness: new("opencode"), Model: new(""), Effort: new(""), PermissionMode: new("default"), HarnessOptions: map[string]any{}}, nil)
 	defer r.Threads.Remove(t.Context(), id.ID)
-	call("send", ThreadSend{ID: id.ID, Text: "prompt"}, nil)
+	var ack map[string]string
+	call("send", ThreadSend{ID: id.ID, Text: "prompt"}, &ack)
+	if ack == nil || len(ack) != 0 {
+		t.Fatal("legacy send must return {}", ack)
+	}
 	wait := func(status string) {
 		t.Helper()
 		for ctx.Err() == nil {

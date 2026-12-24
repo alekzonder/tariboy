@@ -221,16 +221,36 @@ func (s *Threads) update(ctx context.Context, id string, merge func(ThreadConfig
 }
 
 func (s *Threads) Send(ctx context.Context, id, text string) error {
-	if text == "" {
-		return harnesskit.ErrInvalid
+	_, err := s.SendRequest(ctx, ThreadSend{ID: id, Text: text})
+	return err
+}
+
+// SendRequest correlates one input with its live event. Reusing an ID sends again.
+func (s *Threads) SendRequest(ctx context.Context, p ThreadSend) (ThreadSendAck, error) {
+	var ack ThreadSendAck
+	if p.Text == "" || len(p.ClientRequestID) > 128 {
+		return ack, harnesskit.ErrInvalid
 	}
-	return s.change(ctx, id, func(ctx context.Context, t *Thread) error {
+	err := s.change(ctx, p.ID, func(ctx context.Context, t *Thread) error {
 		if err := s.ensure(ctx, t); err != nil {
 			return err
 		}
-		_, err := s.target(*t).Call(ctx, shim.SessionRequest{Method: "send", Text: text})
-		return err
+		q := shim.SessionRequest{Method: "send", Text: p.Text, ClientRequestID: p.ClientRequestID}
+		if p.ClientRequestID != "" {
+			// A surviving older shim must reject the command before writing uncorrelated input.
+			q.Method = "send-request"
+		}
+		reply, err := s.target(*t).Call(ctx, q)
+		if err != nil {
+			return err
+		}
+		if reply.ClientRequestID != p.ClientRequestID {
+			return harnesskit.ErrClosed
+		}
+		ack.ClientRequestID = reply.ClientRequestID
+		return nil
 	})
+	return ack, err
 }
 
 func (s *Threads) History(ctx context.Context, id string) ([]harnesskit.Event, error) {

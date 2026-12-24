@@ -41,6 +41,75 @@ func nextEvent(t *testing.T, s *Session, kind string) Event {
 	return Event{}
 }
 
+func TestInputCorrelation(t *testing.T) {
+	for _, name := range []string{"codex", "opencode", "claude"} {
+		t.Run(name, func(t *testing.T) {
+			c := fake(t, name)
+			c.Env = append(c.Env, "CORRELATE=1", "CODEX_VERSION=0.179.0")
+			s, err := Open(t.Context(), c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			if err := s.SendRequest("reject", "a"); err != nil {
+				t.Fatal(err)
+			}
+			first := nextEvent(t, s, "user")
+			if first.ClientRequestID != "a" || first.Text != "reject" || first.RequestID == "a" {
+				t.Fatal(first)
+			}
+			if name == "claude" {
+				// Local delivery must not turn a late refusal into model progress.
+				if e := nextEvent(t, s, "error"); e.Status != "rejected" || e.ClientRequestID != "" {
+					t.Fatal(e)
+				}
+				return
+			}
+			nextEvent(t, s, "delta")
+			p := nextEvent(t, s, "permission")
+			if err := s.SendRequest("reject", "busy"); err != ErrBusy {
+				t.Fatal(err)
+			}
+			if err := s.Respond(p.PermissionID, "deny"); err != nil {
+				t.Fatal(err)
+			}
+			nextEvent(t, s, "delta")
+			if err := s.SendRequest("reject", "b"); err != nil {
+				t.Fatal(err)
+			}
+			if name == "codex" {
+				// This fixture completes the turn before acknowledging steering.
+				nextEvent(t, s, "done")
+				if first.RequestID != "turn" || first.ItemID != "native-item" {
+					t.Fatal(first)
+				}
+			}
+			second := nextEvent(t, s, "user")
+			if second.RequestID != first.RequestID || second.ClientRequestID != "b" || second.Text != first.Text || second.Seq <= first.Seq {
+				t.Fatal(first, second)
+			}
+			if name == "opencode" {
+				if err := s.Send("legacy"); err != nil {
+					t.Fatal(err)
+				}
+				if e := nextEvent(t, s, "user"); e.ItemID != "native-echo" || e.ClientRequestID != "" {
+					t.Fatal(e)
+				}
+				if err := s.SendRequest("declined", "c"); err != ErrRejected {
+					t.Fatal(err)
+				}
+				if e := nextEvent(t, s, "user"); e.ItemID != "late-echo" || e.ClientRequestID != "" {
+					t.Fatal(e)
+				}
+				if err := s.Cancel(); err != nil {
+					t.Fatal(err)
+				}
+				nextEvent(t, s, "done")
+			}
+		})
+	}
+}
+
 func TestSessionContract(t *testing.T) {
 	for _, name := range []string{"codex", "opencode"} {
 		t.Run(name, func(t *testing.T) {
@@ -227,7 +296,7 @@ func TestChild(t *testing.T) {
 			if os.Getenv("TITLES") != "" {
 				caps["sessionCapabilities"] = obj{"list": obj{}}
 			}
-			reply(obj{"protocolVersion": 1, "agentInfo": obj{"version": version}, "_meta": obj{"steering": obj{"supported": settings}}, "agentCapabilities": caps, "userAgent": agent})
+			reply(obj{"protocolVersion": 1, "agentInfo": obj{"version": version}, "_meta": obj{"steering": obj{"supported": settings || os.Getenv("CORRELATE") != ""}}, "agentCapabilities": caps, "userAgent": agent})
 		case "thread/read":
 			if params["threadId"] != "native" || params["includeTurns"] != false {
 				return
@@ -297,6 +366,20 @@ func TestChild(t *testing.T) {
 			if str(child(child(params, "_meta"), "steering"), "idleBehavior") != "promptRequired" {
 				return
 			}
+			if os.Getenv("CORRELATE") != "" {
+				text := str(list(params, "prompt")[0], "text")
+				echo := func(item string) {
+					emit("session/update", obj{"sessionId": "native", "update": obj{"sessionUpdate": "user_message_chunk", "messageId": item, "content": obj{"type": "text", "text": "echo"}}}, nil)
+				}
+				if text == "declined" {
+					reply(obj{"outcome": "promptRequired"})
+					echo("late-echo")
+				} else {
+					echo("native-echo")
+					reply(obj{"outcome": "injected"})
+				}
+				continue
+			}
 			w.Encode(obj{"id": prompt, "result": obj{"stopReason": "end_turn"}})
 			reply(obj{"outcome": "promptRequired"})
 		case "thread/items/list":
@@ -358,11 +441,25 @@ func TestChild(t *testing.T) {
 				return
 			}
 			if name == "codex" {
-				reply(obj{"turn": obj{"id": "turn", "status": "inProgress"}})
+				turn := obj{"id": "turn", "status": "inProgress"}
+				if os.Getenv("CORRELATE") != "" {
+					item := obj{"type": "userMessage", "id": "native-item"}
+					turn["items"] = []obj{item}
+					emit("item/started", obj{"threadId": "native", "turnId": "turn", "item": item}, nil)
+					reply(obj{"turn": turn})
+					emit("item/completed", obj{"threadId": "native", "turnId": "turn", "item": item}, nil)
+				} else {
+					reply(obj{"turn": turn})
+				}
 				emit("item/reasoning/textDelta", obj{"threadId": "native", "turnId": "turn", "delta": "secret"}, nil)
 				update("public")
 				emit("item/commandExecution/requestApproval", obj{"threadId": "native", "turnId": "turn", "itemId": "command"}, "ask")
 			} else {
+				if os.Getenv("CORRELATE") != "" {
+					for _, text := range []string{"re", "ject"} {
+						emit("session/update", obj{"sessionId": "native", "update": obj{"sessionUpdate": "user_message_chunk", "messageId": "echo", "content": obj{"type": "text", "text": text}}}, nil)
+					}
+				}
 				emit("session/update", obj{"sessionId": "native", "update": obj{"sessionUpdate": "agent_thought_chunk", "content": obj{"type": "text", "text": "secret"}}}, nil)
 				update("public")
 				emit("session/request_permission", obj{"sessionId": "native", "toolCall": obj{"kind": "execute", "title": "secret"}, "options": []any{obj{"kind": "reject_once", "optionId": "no"}}}, "ask")

@@ -217,6 +217,9 @@ func claudeChild() {
 			}
 			result("")
 		case "user":
+			if os.Getenv("CORRELATE") != "" {
+				w.Encode(m)
+			}
 			switch child(m, "message")["content"] {
 			case "stream":
 				for _, part := range []string{"世", "界🌎"} {

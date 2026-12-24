@@ -29,10 +29,12 @@ type SessionConfig struct {
 	Deadline      time.Time
 }
 type SessionRequest struct {
+	ClientRequestID                              string `json:",omitempty"`
 	Owner, Run, Method, Text, Permission, Choice string
 	After                                        uint64
 }
 type SessionReply struct {
+	ClientRequestID                     string  `json:",omitempty"`
 	NativeTitle                         *string `json:",omitempty"`
 	Owner, Run, SessionID, State, Error string
 	PID                                 int
@@ -302,9 +304,9 @@ func (s *sessionServer) dispatch(q SessionRequest, r *SessionReply) error {
 	if s.stopping {
 		return harnesskit.ErrBusy
 	}
-	if q.Method == "send" {
+	if q.Method == "send" || q.Method == "send-request" {
 		defer s.log.touch()
-		return h.Send(q.Text)
+		return sendInput(h, q, r)
 	}
 	st := h.Status()
 	switch q.Method {
@@ -331,6 +333,23 @@ func (s *sessionServer) dispatch(q SessionRequest, r *SessionReply) error {
 	default:
 		return harnesskit.ErrInvalid
 	}
+	return nil
+}
+
+func sendInput(h harnesskit.Harness, q SessionRequest, r *SessionReply) error {
+	if q.ClientRequestID == "" {
+		return h.Send(q.Text)
+	}
+	session, ok := h.(interface {
+		SendRequest(text, clientRequestID string) error
+	})
+	if !ok {
+		return harnesskit.ErrUnsupported
+	}
+	if err := session.SendRequest(q.Text, q.ClientRequestID); err != nil {
+		return err
+	}
+	r.ClientRequestID = q.ClientRequestID
 	return nil
 }
 

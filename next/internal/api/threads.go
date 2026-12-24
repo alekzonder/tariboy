@@ -49,8 +49,8 @@ func threads(a *API, r *core.Runtime, managed bool) error {
 			return r.Threads.List(ctx, p.CWD)
 		}),
 		bind(a, "core.thread.get", "Read conversation status and pending permissions", "id", "", func(ctx context.Context, p core.ThreadID) (core.Thread, error) { return r.Threads.Get(ctx, p.ID) }),
-		bind(a, "core.thread.send", "Send a message or steer active generation", "id text", "", func(ctx context.Context, p core.ThreadSend) (struct{}, error) {
-			return struct{}{}, r.Threads.Send(ctx, p.ID, p.Text)
+		bind(a, "core.thread.send", "Send a message or steer active generation", "id text", "", func(ctx context.Context, p core.ThreadSend) (core.ThreadSendAck, error) {
+			return r.Threads.SendRequest(ctx, p)
 		}),
 		bind(a, "core.thread.history", "Read native conversation history", "id", "", func(ctx context.Context, p historyRequest) ([]harnesskit.Event, error) {
 			return r.Threads.HistoryForRun(ctx, p.ID, p.RunID)

@@ -144,11 +144,16 @@ func (s *Session) request(method string, p object, cb func(frame)) error {
 }
 
 func (s *Session) call(ctx context.Context, method string, p object) (object, error) {
+	return s.callInput(ctx, Event{}, method, p)
+}
+
+func (s *Session) callInput(ctx context.Context, prompt Event, method string, p object) (object, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	reply := make(chan frame, 1)
 	s.mu.Lock()
+	previousEcho := s.suppressACPEcho
 	err := s.request(method, p, func(f frame) {
 		// Bind before the next notification can arrive on the reader goroutine.
 		if s.id == "" && f.Result != nil {
@@ -159,13 +164,16 @@ func (s *Session) call(ctx context.Context, method string, p object) (object, er
 				s.id = str(f.Result, "sessionId")
 			}
 		}
-		if method == "turn/start" && f.Result != nil {
-			s.turn = str(child(f.Result, "turn"), "id")
-			s.turnID = s.turn
-			s.accepted = s.turn != ""
+		if method == "_session/steering" && str(f.Result, "outcome") != "injected" {
+			s.suppressACPEcho = previousEcho
+		} else if f.Result != nil {
+			s.acceptInput(prompt, method, f.Result)
 		}
 		reply <- f
 	})
+	if err == nil && method == "_session/steering" {
+		s.suppressACPEcho = prompt.ClientRequestID != ""
+	}
 	s.mu.Unlock()
 	if err != nil {
 		return nil, err
@@ -193,6 +201,21 @@ func (s *Session) call(ctx context.Context, method string, p object) (object, er
 			return nil, ErrRejected
 		}
 		return f.Result, nil
+	}
+}
+
+// Dispatch holds mu. Publish before the next frame, keeping the captured turn
+// even if completion raced a steering acknowledgment.
+func (s *Session) acceptInput(prompt Event, method string, result object) {
+	if method == "turn/start" {
+		turn := child(result, "turn")
+		s.turn = str(turn, "id")
+		s.turnID = s.turn
+		s.accepted = s.turn != ""
+		prompt.RequestID, prompt.ItemID = s.turn, codexPromptItem(turn)
+	}
+	if prompt.ClientRequestID != "" && prompt.RequestID != "" {
+		s.publish(prompt)
 	}
 }
 

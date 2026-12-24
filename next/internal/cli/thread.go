@@ -247,5 +247,6 @@ func (v threadView) input(ctx context.Context, line string) error {
 		}
 		return v.client.Call(ctx, "core.thread.respond", map[string]string{"id": v.id.ID, "permission": args[1], "choice": args[2]}, nil)
 	}
-	return remote.SendThread(ctx, v.client, core.ThreadSend{ID: v.id.ID, Text: line})
+	_, err := remote.SendThread(ctx, v.client, core.ThreadSend{ID: v.id.ID, Text: line})
+	return err
 }

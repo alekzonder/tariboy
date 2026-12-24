@@ -95,6 +95,20 @@ and `libs/rpckit/README.md` for framing, cancellation and queue limits.
 
 ## Thread events
 
+With Core API 1.2, send `{"id":"ID","text":"Hello","client_request_id":"a"}`
+to `core.thread.send`. Each accepted input, including a follow-up in the same
+turn, returns `{"client_request_id":"a"}` and publishes one live `user` event
+with that field. Either can arrive first. Match them by server, thread and a
+fresh, nonsecret ID of up to 128 bytes. The ID grants no access. Reusing an ID
+sends the input again. Acceptance confirms delivery to the adapter. A later
+failure can still appear in the stream.
+
+Omitting the ID or sending an empty string returns `{}` and keeps the previous
+adapter-dependent echo behavior. The [shim](shim.mdx#thread-sessions) only
+keeps correlation in its bounded event buffer. Native history may omit it.
+After losing a reply, check available events and history before deciding
+whether to send again.
+
 Subscribe to `core.thread.events` before calling `core.thread.watch` on
 the authenticated RPC WebSocket. Supply `{"id":"ID"}` or include the last
 `run_id` and `after` sequence to reconnect. The thread ID occupies a slot

@@ -2052,6 +2052,12 @@
           "help": "Message to the harness",
           "positional": true,
           "required": true
+        },
+        {
+          "key": "client_request_id",
+          "name": "client-request-id",
+          "type": "string",
+          "help": "Match the reply to its live user event (up to 128 bytes). Reusing an ID sends again."
         }
       ]
     }
