@@ -146,9 +146,25 @@ for (const width of [320, 1366]) {
       interrupt = true;
       await input.press("Enter");
       await dropped;
-      await expect(canvas.getByText(/Delivery status unknown/)).toBeVisible();
+      const warning = canvas.getByText(/Delivery status unknown/);
+      await expect(warning).toBeVisible();
       await expect(feed.getByText(prompt)).toHaveCount(0);
       await capture("unknown");
+      await expect(button("Edit")).toBeInViewport();
+      await expect(button("Dismiss")).toBeInViewport();
+      const body = (await canvas
+        .getByText(prompt, { exact: true })
+        .boundingBox())!;
+      const message = (await warning.boundingBox())!;
+      const details = (await canvas
+        .getByText("Error details", { exact: true })
+        .boundingBox())!;
+      const edit = (await button("Edit").boundingBox())!;
+      const dismiss = (await button("Dismiss").boundingBox())!;
+      expect(message.y - (body.y + body.height)).toBeGreaterThanOrEqual(6);
+      expect(edit.y - (details.y + details.height)).toBeGreaterThanOrEqual(6);
+      expect(dismiss.y).toBeCloseTo(edit.y, 0);
+      expect(dismiss.x - (edit.x + edit.width)).toBeGreaterThanOrEqual(6);
       await input.fill("Draft for the composer");
       await disconnect();
       const offline = canvas.getByRole("heading", {

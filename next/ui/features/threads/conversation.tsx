@@ -466,6 +466,9 @@ export function ConversationView({
                 maxHeight: "12vh",
                 overflow: "auto",
                 whiteSpace: "pre-wrap",
+                marginBlockEnd: delivery.error
+                  ? "var(--tb-space-8)"
+                  : undefined,
               }}
             >
               {delivery.text}
@@ -481,32 +484,41 @@ export function ConversationView({
                       : "Delivery status unknown. Check the conversation before sending again."
                   }
                 />
-                {rejected(delivery.error) && (
+                <div
+                  className="line"
+                  style={{
+                    flexWrap: "wrap",
+                    justifyContent: "flex-start",
+                    marginBlockStart: "var(--tb-space-8)",
+                  }}
+                >
+                  {rejected(delivery.error) && (
+                    <Button
+                      variant="outlined"
+                      disabled={
+                        !!model.streamError || model.isLoading || stopping
+                      }
+                      onClick={() => {
+                        void model.send(delivery.text);
+                        input.current?.focus();
+                      }}
+                    >
+                      Retry
+                    </Button>
+                  )}
+                  <Button variant="outlined" onClick={edit} disabled={!!draft}>
+                    Edit
+                  </Button>
                   <Button
                     variant="outlined"
-                    disabled={
-                      !!model.streamError || model.isLoading || stopping
-                    }
                     onClick={() => {
-                      void model.send(delivery.text);
+                      model.dismiss();
                       input.current?.focus();
                     }}
                   >
-                    Retry
+                    Dismiss
                   </Button>
-                )}
-                <Button variant="outlined" onClick={edit} disabled={!!draft}>
-                  Edit
-                </Button>
-                <Button
-                  variant="outlined"
-                  onClick={() => {
-                    model.dismiss();
-                    input.current?.focus();
-                  }}
-                >
-                  Dismiss
-                </Button>
+                </div>
               </>
             ) : (
               <p role="status">Sending…</p>
