@@ -110,6 +110,9 @@ type agentName struct {
 type iterationReceipt struct {
 	ID string `json:"id"`
 }
+type moduleAssetParams struct {
+	Kind string `json:"kind"`
+}
 type moduleEvent struct {
 	Name string          `json:"name"`
 	Data json.RawMessage `json:"data"`
@@ -119,6 +122,9 @@ func (r *Runtime) moduleMethods(m moduleproto.Manifest) (*rpckit.Registry, error
 	var reg rpckit.Registry
 	err := errors.Join(
 		r.moduleThreads(&reg),
+		rpckit.Register(&reg, "core.module.assets", func(ctx context.Context, in moduleAssetParams) ([]moduleproto.Asset, error) {
+			return r.host.Assets(ctx, in.Kind, r.opts.Logger)
+		}),
 		r.Mail.register(&reg, "module:"+m.Name),
 		rpckit.Register(&reg, "core.agent.list", func(ctx context.Context, in AgentListParams) ([]publicAgent, error) {
 			agents, err := r.Agents.ListPage(ctx, in.After)

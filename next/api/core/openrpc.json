@@ -4497,6 +4497,12 @@
       "core.module.Manifest": {
         "additionalProperties": false,
         "properties": {
+          "assets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
           "binary": {
             "type": "string"
           },

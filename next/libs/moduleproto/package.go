@@ -10,13 +10,20 @@ import (
 	"syscall"
 )
 
-func regular(path string, executable bool) (*os.File, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+func rootFile(root *os.Root, path string, executable bool) (*os.File, error) {
+	before, err := root.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !before.Mode().IsRegular() {
+		return nil, fmt.Errorf("invalid module file %s", path)
+	}
+	f, err := root.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}
 	fi, err := f.Stat()
-	if err == nil && (!fi.Mode().IsRegular() || executable && fi.Mode()&0111 == 0) {
+	if err == nil && (!os.SameFile(before, fi) || executable && fi.Mode()&0111 == 0) {
 		err = fmt.Errorf("invalid module file %s", path)
 	}
 	if err != nil {
@@ -28,6 +35,9 @@ func regular(path string, executable bool) (*os.File, error) {
 
 // Executables returns the server followed by clients in manifest order.
 func (m Manifest) Executables() []string {
+	if m.Binary == "" {
+		return nil
+	}
 	names := []string{m.Binary}
 	for _, p := range m.Programs {
 		names = append(names, p.Name)
@@ -35,19 +45,38 @@ func (m Manifest) Executables() []string {
 	return names
 }
 
+// OpenPackageRoot pins a package directory, rejecting links and replacements.
+func OpenPackageRoot(path string) (*os.Root, error) {
+	path = filepath.Clean(path)
+	before, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !before.IsDir() {
+		return nil, errors.New("expected module package directory")
+	}
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		return nil, err
+	}
+	info, err := root.Stat(".")
+	if err != nil || !os.SameFile(before, info) {
+		root.Close()
+		return nil, errors.New("module package directory changed")
+	}
+	return root, nil
+}
+
 // ReadPackage validates the declared files. Offline clients pass nil because
 // only the host has a live permission catalog.
 func ReadPackage(path string, catalog *Permissions) (Manifest, error) {
 	var zero Manifest
-	path = filepath.Clean(path)
-	info, err := os.Lstat(path)
+	root, err := OpenPackageRoot(path)
 	if err != nil {
 		return zero, err
 	}
-	if !info.IsDir() {
-		return zero, errors.New("expected module package directory")
-	}
-	f, err := regular(filepath.Join(path, "module.json"), false)
+	defer root.Close()
+	f, err := rootFile(root, "module.json", false)
 	if err != nil {
 		return zero, err
 	}
@@ -56,18 +85,21 @@ func ReadPackage(path string, catalog *Permissions) (Manifest, error) {
 	if err != nil {
 		return zero, err
 	}
-	dir, err := os.Open(path)
+	dir, err := root.Open(".")
 	if err != nil {
 		return zero, err
 	}
 	defer dir.Close()
-	files, err := dir.Readdirnames(len(m.Programs) + 3)
-	if err != nil || len(files) != len(m.Programs)+2 {
-		return zero, errors.New("expected only module.json and declared executables")
-	}
 	declared := map[string]bool{"module.json": true}
 	for _, name := range m.Executables() {
 		declared[name] = true
+	}
+	if len(m.Assets) > 0 {
+		declared["assets"] = true
+	}
+	files, err := dir.Readdirnames(len(declared) + 1)
+	if err != nil || len(files) != len(declared) {
+		return zero, errors.New("expected only module.json and declared package entries")
 	}
 	for _, name := range files {
 		if !declared[name] {
@@ -76,7 +108,13 @@ func ReadPackage(path string, catalog *Permissions) (Manifest, error) {
 		if name == "module.json" {
 			continue
 		}
-		bin, err := regular(filepath.Join(path, name), true)
+		if name == "assets" && len(m.Assets) > 0 {
+			if err := m.CheckAssets(root, false); err != nil {
+				return zero, err
+			}
+			continue
+		}
+		bin, err := rootFile(root, name, true)
 		if err != nil {
 			return zero, err
 		}
@@ -90,7 +128,12 @@ func ReadPackage(path string, catalog *Permissions) (Manifest, error) {
 // CopyExecutable opens a regular executable without following symlinks and
 // returns the SHA-256 of exactly the bytes written.
 func CopyExecutable(src string, dst io.Writer) ([]byte, error) {
-	f, err := regular(src, true)
+	root, err := os.OpenRoot(filepath.Dir(src))
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	f, err := rootFile(root, filepath.Base(src), true)
 	if err != nil {
 		return nil, err
 	}
