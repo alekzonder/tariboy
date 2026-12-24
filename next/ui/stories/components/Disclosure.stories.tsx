@@ -1,4 +1,4 @@
-import { Disclosure, Field, TextInput } from "../../design-system";
+import { Disclosure, Field, TextInput } from "@tariboy/design-system";
 import { fieldExample } from "../examples";
 export default {
   title: "Components/Disclosure",

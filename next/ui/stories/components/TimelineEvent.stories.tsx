@@ -1,4 +1,4 @@
-import { TimelineEvent } from "../../design-system";
+import { TimelineEvent } from "@tariboy/design-system";
 import {
   Mail,
   Square,

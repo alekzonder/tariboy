@@ -1,4 +1,4 @@
-import { Activity } from "../../design-system";
+import { Activity } from "@tariboy/design-system";
 import { example } from "../examples";
 export default {
   title: "Components/Activity",

@@ -1,4 +1,4 @@
-import { Button } from "./controls";
+import { Button } from "./controls.tsx";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowDown,

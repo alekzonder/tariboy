@@ -9,7 +9,7 @@ import {
   Picker,
   SendButton,
   Session,
-} from "../design-system";
+} from "@tariboy/design-system";
 import { Catalog } from "./catalog";
 
 export default { title: "Patterns/Composer", component: Composer };

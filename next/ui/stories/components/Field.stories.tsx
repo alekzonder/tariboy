@@ -1,4 +1,4 @@
-import { Field, TextInput, Select } from "../../design-system";
+import { Field, TextInput, Select } from "@tariboy/design-system";
 import { fieldExample } from "../examples";
 export default {
   title: "Components/Field",

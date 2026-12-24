@@ -1,4 +1,4 @@
-import { HarnessMark } from "../../design-system";
+import { HarnessMark } from "@tariboy/design-system";
 import { example } from "../examples";
 export default {
   title: "Components/HarnessMark",

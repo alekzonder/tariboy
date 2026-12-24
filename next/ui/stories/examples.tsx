@@ -1,5 +1,5 @@
 import type { Decorator } from "@storybook/react-vite";
-import { Field } from "../design-system";
+import { Field } from "@tariboy/design-system";
 import { Catalog } from "./catalog";
 
 export const example: Decorator = (Story, context) => (

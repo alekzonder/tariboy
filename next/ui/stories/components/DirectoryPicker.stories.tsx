@@ -1,4 +1,4 @@
-import { DirectoryPicker } from "../../design-system";
+import { DirectoryPicker } from "@tariboy/design-system";
 import { useState } from "react";
 import { example } from "../examples";
 export default {

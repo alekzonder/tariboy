@@ -99,6 +99,12 @@ body.tariboy {
     padding-inline: var(--tb-space-6) var(--tb-space-3);
     gap: var(--tb-space-4);
   }
+  .wordmark::before {
+    content: "";
+    width: 21px;
+    height: 21px;
+    background: url("./icon.svg") center / contain no-repeat;
+  }
   .wordmark {
     font-weight: var(--tb-weight-brand);
     letter-spacing: -0.4px;

@@ -1,4 +1,4 @@
-import { Journal } from "../../design-system";
+import { Journal } from "@tariboy/design-system";
 import { example } from "../examples";
 export default {
   title: "Components/Journal",

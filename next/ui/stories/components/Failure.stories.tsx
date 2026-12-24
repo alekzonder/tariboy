@@ -1,4 +1,4 @@
-import { Failure, Toast, Button } from "../../design-system";
+import { Failure, Toast, Button } from "@tariboy/design-system";
 import { TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { example } from "../examples";

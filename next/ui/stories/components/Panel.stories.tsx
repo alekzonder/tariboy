@@ -1,4 +1,4 @@
-import { Panel, Button, Info } from "../../design-system";
+import { Panel, Button, Info } from "@tariboy/design-system";
 import { useState } from "react";
 import { Catalog } from "../catalog";
 export default { title: "Components/Panel", component: Panel };

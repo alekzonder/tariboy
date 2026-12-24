@@ -1,0 +1,28 @@
+{
+  "name": "@tariboy/design-system",
+  "version": "0.1.0",
+  "type": "module",
+  "files": ["dist", "index.ts", "*.tsx", "*.css", "icon.svg"],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "development": "./index.ts",
+      "default": "./dist/index.js"
+    },
+    "./styles.css": "./styles.css",
+    "./tokens.css": "./tokens.css",
+    "./icon.svg": "./icon.svg"
+  },
+  "scripts": {
+    "prepare": "tsc -p tsconfig.json"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "dependencies": {
+    "lucide-react": "1.94.0",
+    "react-markdown": "10.1.0",
+    "remark-gfm": "4.0.1"
+  }
+}

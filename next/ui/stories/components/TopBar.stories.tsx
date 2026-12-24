@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { TopBar, IconButton } from "../../design-system";
+import { TopBar, IconButton } from "@tariboy/design-system";
 import { Pin, PinOff } from "lucide-react";
 import { Catalog } from "../catalog";
 export default { title: "Components/TopBar", component: TopBar };

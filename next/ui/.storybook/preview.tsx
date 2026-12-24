@@ -1,7 +1,7 @@
 import type { Preview } from "@storybook/react-vite";
 import "@fontsource-variable/golos-text";
 import "@fontsource-variable/jetbrains-mono";
-import "../design-system/styles.css";
+import "@tariboy/design-system/styles.css";
 import "../stories/catalog.css";
 
 export default {

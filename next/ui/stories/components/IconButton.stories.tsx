@@ -1,4 +1,4 @@
-import { IconButton } from "../../design-system";
+import { IconButton } from "@tariboy/design-system";
 import { Search, Square, X } from "lucide-react";
 import { example } from "../examples";
 export default {

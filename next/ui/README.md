@@ -1,30 +1,30 @@
 # Tariboy web UI
 
-Run the following commands from `next/ui` with Node.js 24 and npm. Install dependencies with `npm ci`. Start each preview in its own terminal.
+Run commands from `next/` with Node.js 24 and npm. One `npm ci` installs the UI, design system, TypeScript clients and shared tools from `package-lock.json`. Make runs it automatically when dependencies are missing or a manifest changes. Start each preview in its own terminal.
 
-| Command                   | Result                                                                                                                     |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `npm run storybook`       | [Design system](http://127.0.0.1:6006/?path=/story/overview--library) with individual controls, forms and workspace states |
-| `npm run mockup`          | [Interactive Next.js mockup](http://127.0.0.1:32781/)                                                                      |
-| `npm run build:storybook` | Static catalog under `storybook-static/`                                                                                   |
-| `npm run build:mockup`    | Next.js build under `mockup/.next/`                                                                                        |
-| `npm run start:mockup`    | Serve the built mockup on port 32781 after stopping its development server                                                 |
+| Command                           | Result                                                                                                                     |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `make ui-storybook`               | [Design system](http://127.0.0.1:6006/?path=/story/overview--library) with individual controls, forms and workspace states |
+| `make ui-mockup`                  | [Interactive Next.js mockup](http://127.0.0.1:32781/)                                                                      |
+| `npm run build:storybook -w ./ui` | Static catalog under `ui/storybook-static/`                                                                                |
+| `npm run build:mockup -w ./ui`    | Next.js build under `ui/mockup/.next/`                                                                                     |
+| `npm run start:mockup -w ./ui`    | Serve the built mockup on port 32781 after stopping its development server                                                 |
 
 All screens use in-memory examples. Reload to reset the workspace. Neither preview requires a running daemon.
 
 ## Structure
 
-- `design-system/` owns React UI, interaction behavior and CSS. Components receive values and callbacks. Keep mock data, timers, Next.js imports and application state outside this directory.
-- `mockup/` is a separate Next.js project with fixtures, simulated actions, its own App Router entry and browser checks. The top-level `app/` is reserved for the future application.
-- `stories/` and `.storybook/` contain component examples, form scenarios, the catalog and its checks. The overview reads Storybook's own index to link to the examples.
-- `mockup/concepts/` holds screenshots and the two mockup test scripts.
+- `libs/design-system/` owns React UI, interaction behavior and CSS. Components receive values and callbacks. Keep mock data, timers, Next.js imports and application state outside this directory.
+- `ui/mockup/` is a separate Next.js project with fixtures, simulated actions, its own App Router entry and browser checks. `ui/app/` is reserved for the future application.
+- `ui/stories/` and `ui/.storybook/` contain component examples, form scenarios, the catalog and its checks. The overview reads Storybook's own index to link to the examples.
+- `ui/mockup/concepts/` holds screenshots and the two mockup test scripts.
 
 ## Using the design system
 
-Load the Golos Text and JetBrains Mono variable fonts and `design-system/styles.css` once, following `mockup/app/layout.tsx`. Apply the `tariboy` class to the root element. Provide the Tariboy mark at `/icon.svg` when using the workspace shell. Import components from `design-system/index.ts`.
+Load the Golos Text and JetBrains Mono variable fonts and `@tariboy/design-system/styles.css` once, following `ui/mockup/app/layout.tsx`. Apply the `tariboy` class to the root element. The package supplies the Tariboy mark and expects React 19 and React DOM 19 from the application. Use `npm pack -w @tariboy/design-system` to build a standalone tarball.
 
 ```tsx
-import { Button, Field, TextInput } from "./design-system";
+import { Button, Field, TextInput } from "@tariboy/design-system";
 
 export function NameForm() {
   return (
@@ -40,13 +40,13 @@ export function NameForm() {
 }
 ```
 
-Use the custom properties in `design-system/tokens.css` for colors, spacing, typography, shapes, elevation, layout and motion. Override a property on a descendant of the root to change a specific region. The Foundations stories display computed token values. Use SettingsForm for grouped fields, Panel for a dialog and Sheet for side settings.
+Use the custom properties in `@tariboy/design-system/tokens.css` for colors, spacing, typography, shapes, elevation, layout and motion. Override a property on a descendant of the root to change a specific region. The Foundations stories display computed token values. Use SettingsForm for grouped fields, Panel for a dialog and Sheet for side settings.
 
 Give every exported component a dedicated Storybook title ending in the component name, such as `Components/TextInput`. Capture relevant states in separate named stories. Reuse mockup flows for full forms and actions.
 
 ## Checks
 
-Install Chromium with `npx playwright install chromium` if needed. Run `npm run typecheck` and both builds. With the respective previews running, use the following browser checks.
-
-- `npm run check:storybook` compares component exports with the catalog, opens each story, checks for horizontal overflow at 320 px, runs automated axe checks and exercises controls and keyboard interactions. Set `STORYBOOK_URL` to test a locally served static build.
-- `npm run check:mockup` exercises threads, agents, configuration and images and refreshes the screenshots under `mockup/concepts/`. Inspect the screenshots and changed files before committing.
+- `make ui-check` runs the import boundary tests and scan, Vitest, TypeScript, Prettier and ESLint. Use `make ui-test` to rerun only the tests. Features and module UIs consume public packages. Keep private runtime, workbench and other features' internals out of their imports.
+- `make clients-check` verifies generated clients and runs the TypeScript transport tests independently.
+- Install Chromium with `npx playwright install chromium --only-shell` before browser checks. Run `make ui-visual-check` to build Storybook, serve it on a temporary loopback port and audit every story. It checks component coverage, horizontal overflow at 320 px, axe rules and keyboard interactions. To check a running preview, set `STORYBOOK_URL` and run `npm run check:storybook -w ./ui`.
+- With the mockup running, `npm run check:mockup -w ./ui` exercises threads, agents, configuration and images and refreshes the screenshots under `ui/mockup/concepts/`. Inspect the screenshots and changed files before committing.

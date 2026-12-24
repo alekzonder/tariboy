@@ -6,7 +6,7 @@ import {
   Settings2,
   Check,
 } from "lucide-react";
-import { Button, ListItem } from "./controls";
+import { Button, ListItem } from "./controls.tsx";
 
 export function IterationBar({
   number,

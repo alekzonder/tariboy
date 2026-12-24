@@ -1,0 +1,35 @@
+{
+  "name": "tariboy-workspace",
+  "private": true,
+  "workspaces": [
+    "ui",
+    "libs/design-system",
+    "libs/ui-sdk",
+    "libs/ui-build",
+    "libs/conversation",
+    "sdk/typescript",
+    "sdk/typescript/*",
+    "modules/*/sdk/typescript",
+    "modules/*/ui"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "lint": "eslint ui libs modules --no-error-on-unmatched-pattern",
+    "format:check": "prettier --check 'ui/**/*.{ts,tsx,mjs,css}' 'libs/*/**/*.{ts,tsx,mjs,css}' 'modules/*/ui/**/*.{ts,tsx,mjs,css}' 'scripts/ui-*.mjs' --no-error-on-unmatched-pattern"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.63.0",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
+    "@testing-library/user-event": "14.6.15",
+    "@types/node": "24.19.5",
+    "eslint": "10.17.0",
+    "jsdom": "31.3.0",
+    "playwright": "1.63.0",
+    "prettier": "3.10.3",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.77.0",
+    "vitest": "5.1.2"
+  }
+}

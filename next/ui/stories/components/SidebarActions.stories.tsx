@@ -3,7 +3,7 @@ import {
   ListItem,
   IconButton,
   SearchInput,
-} from "../../design-system";
+} from "@tariboy/design-system";
 import { Search, CirclePlus } from "lucide-react";
 import { useState } from "react";
 import { example } from "../examples";

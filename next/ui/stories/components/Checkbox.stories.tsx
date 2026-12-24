@@ -1,4 +1,4 @@
-import { Checkbox } from "../../design-system";
+import { Checkbox } from "@tariboy/design-system";
 import { fieldExample } from "../examples";
 export default {
   title: "Components/Checkbox",

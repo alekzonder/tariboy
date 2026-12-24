@@ -1,4 +1,4 @@
-import { Button, FormFooter } from "../../design-system";
+import { Button, FormFooter } from "@tariboy/design-system";
 import { example } from "../examples";
 export default {
   title: "Components/FormFooter",

@@ -1,4 +1,4 @@
-import { ConfirmAction } from "../../design-system";
+import { ConfirmAction } from "@tariboy/design-system";
 import { agentPanel } from "./agent-forms";
 export default { title: "Forms/ConfirmAction", component: ConfirmAction };
 export const StopAgent = agentPanel(["Stop agent"]);

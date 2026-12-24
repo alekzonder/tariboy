@@ -5,7 +5,7 @@ import {
   Session,
   TimelineEvent,
   files,
-} from "../design-system";
+} from "@tariboy/design-system";
 import { Catalog } from "./catalog";
 export default { title: "Patterns/Conversation", component: Conversation };
 export const Messages = () => (

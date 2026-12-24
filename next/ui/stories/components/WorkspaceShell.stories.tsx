@@ -4,7 +4,7 @@ import {
   Disclosure,
   Session,
   EmptyState,
-} from "../../design-system";
+} from "@tariboy/design-system";
 import { Bot, CirclePlus } from "lucide-react";
 import { useState } from "react";
 export default { title: "Patterns/WorkspaceShell", component: WorkspaceShell };

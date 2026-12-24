@@ -6,7 +6,7 @@ import {
   Journal,
   Panel,
   Toast,
-} from "../design-system";
+} from "@tariboy/design-system";
 import { Catalog } from "./catalog";
 export default { title: "Patterns/Feedback" };
 export function States() {

@@ -1,4 +1,4 @@
-import { SearchInput } from "../../design-system";
+import { SearchInput } from "@tariboy/design-system";
 import { example } from "../examples";
 export default {
   title: "Components/SearchInput",

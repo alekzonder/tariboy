@@ -1,4 +1,4 @@
-import { TextArea } from "../../design-system";
+import { TextArea } from "@tariboy/design-system";
 import { fieldExample } from "../examples";
 export default {
   title: "Components/TextArea",

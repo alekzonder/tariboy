@@ -27,7 +27,7 @@ import {
   WorkspaceShell,
   files,
   type Entry,
-} from "../design-system";
+} from "@tariboy/design-system";
 import { Settings } from "./agent-settings";
 import { useEffect, useRef, useState } from "react";
 import {

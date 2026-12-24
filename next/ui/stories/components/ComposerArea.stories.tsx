@@ -1,4 +1,4 @@
-import { ComposerArea, Button, Failure } from "../../design-system";
+import { ComposerArea, Button, Failure } from "@tariboy/design-system";
 import { example } from "../examples";
 export default {
   title: "Components/ComposerArea",

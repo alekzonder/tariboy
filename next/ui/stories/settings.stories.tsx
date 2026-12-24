@@ -2,7 +2,7 @@ import type { StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { Settings } from "../mockup/agent-settings";
 import { initialActivity } from "../mockup/agent-data";
-import { Button } from "../design-system";
+import { Button } from "@tariboy/design-system";
 import { Catalog } from "./catalog";
 export default { title: "Forms/Agent settings", component: Settings };
 function Example({ create, run }: { create?: boolean; run?: boolean }) {

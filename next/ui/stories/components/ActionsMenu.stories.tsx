@@ -1,4 +1,4 @@
-import { ActionsMenu } from "../../design-system";
+import { ActionsMenu } from "@tariboy/design-system";
 import { agentPanel } from "../forms/agent-forms";
 export default { title: "Components/ActionsMenu", component: ActionsMenu };
 export const Running = agentPanel([]);

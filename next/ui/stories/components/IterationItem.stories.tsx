@@ -1,4 +1,4 @@
-import { IterationItem } from "../../design-system";
+import { IterationItem } from "@tariboy/design-system";
 import { useState } from "react";
 import { Catalog } from "../catalog";
 export default { title: "Components/IterationItem", component: IterationItem };

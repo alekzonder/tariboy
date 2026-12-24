@@ -1,4 +1,4 @@
-import { Combobox } from "../../design-system";
+import { Combobox } from "@tariboy/design-system";
 import { fieldExample } from "../examples";
 export default {
   title: "Components/Combobox",

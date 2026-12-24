@@ -1,4 +1,4 @@
-import { Picker, HarnessMark } from "../../design-system";
+import { Picker, HarnessMark } from "@tariboy/design-system";
 import { Settings2 } from "lucide-react";
 import { useState } from "react";
 import { example } from "../examples";

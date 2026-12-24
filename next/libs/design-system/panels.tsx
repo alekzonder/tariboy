@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
-import { Button, TextArea, IconButton } from "./controls";
+import { Button, TextArea, IconButton } from "./controls.tsx";
 export function Info({ rows }: { rows: Record<string, string> }) {
   return (
     <dl>
