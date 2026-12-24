@@ -97,7 +97,7 @@ ui-test: npm-deps
 
 ui-check: ui-test
 	node scripts/ui-boundaries.mjs
-	npm run prepare -w @tariboy/design-system -w @tariboy/ui-sdk
+	npm run prepare -w @tariboy/design-system -w @tariboy/ui-sdk -w @tariboy/ui-build
 	npm run typecheck -w ./ui
 	npm run format:check
 	npm run lint
@@ -105,6 +105,7 @@ ui-check: ui-test
 define UI_E2E
 npx --no-install playwright test -c ui/playground/playwright.config.ts
 TARIBOY_BROWSER_BIN="$(abspath $(BINDIR))" npx --no-install playwright test -c ui/playwright.config.ts
+npx --no-install playwright test -c ui/host.playwright.config.ts
 endef
 ui-e2e: build-core ui-build
 	$(UI_E2E)
