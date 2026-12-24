@@ -10,6 +10,7 @@ import {
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createCoreClient } from "@tariboy/core-client";
 import { threads } from "../features/threads";
+import { operations } from "../features/operations";
 import { useDraft } from "../features/threads/delivery";
 import { createRegistry } from "../runtime/registry";
 import { Provider } from "../runtime/provider";
@@ -658,3 +659,121 @@ test("deletion clears the target draft only after the receipt, even when the lis
   await screen.findByLabelText("Filter threads");
   expect(screen.getByLabelText("Current draft").textContent).toBe("");
 });
+
+async function openThreadB() {
+  const { scenario } = setup();
+  await screen.findByLabelText("Filter threads");
+  const canvas = within(document.querySelector(".canvas")!);
+  fireEvent.click(canvas.getByRole("link", { name: /Studio B/ }));
+  await screen.findByLabelText("Message");
+  return scenario.client("B");
+}
+
+test("a delayed response receipt blocks a second permission after the list briefly empties", async () => {
+  const client = await openThreadB();
+  const thread = createCoreClient(client).core.thread;
+  await thread.send({ id: "1", text: "First" });
+  await screen.findByRole("button", { name: "Deny once" });
+  const ack = Promise.withResolvers<void>();
+  const original = client.call.bind(client);
+  const call = vi
+    .spyOn(client, "call")
+    .mockImplementationOnce(async (method, params, version) => {
+      const result = await original(method, params, version);
+      await ack.promise;
+      return result;
+    });
+  click("Deny once");
+  await waitFor(() =>
+    expect(screen.queryByText("Waiting for permission")).toBeNull(),
+  );
+  await thread.send({ id: "1", text: "Next" });
+  const second = await screen.findByRole("button", { name: "Deny once" });
+  expect(second.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(second);
+  expect(
+    call.mock.calls.filter(([method]) => method === "core.thread.respond"),
+  ).toHaveLength(1);
+  await act(async () => ack.resolve());
+  await waitFor(() => expect(second.hasAttribute("disabled")).toBe(false));
+});
+
+test.each(["rename", "directory"])(
+  "dirty settings survive %s while untouched fields follow the watch",
+  async (change) => {
+    const client = await openThreadB();
+    fireEvent.click(screen.getByRole("link", { name: "Thread settings" }));
+    const edit = (label: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    await screen.findByRole("option", { name: "Ask for approval" });
+    edit("Model", "custom");
+    edit("Effort", "high");
+    if (change === "rename") {
+      await createCoreClient(client).core.thread.update({
+        id: "1",
+        title: "External rename",
+        permission_mode: "read-only",
+      });
+      await within(document.querySelector(".canvas")!).findByText(
+        "External rename",
+      );
+    } else {
+      const cwd = screen.getByLabelText<HTMLInputElement>("Directory").value;
+      edit("Directory", "");
+      edit("Directory", cwd);
+    }
+    await screen.findByRole("option", { name: "Ask for approval" });
+    expect(screen.getByLabelText<HTMLInputElement>("Model").value).toBe(
+      "custom",
+    );
+    expect(screen.getByLabelText<HTMLInputElement>("Effort").value).toBe(
+      "high",
+    );
+    if (change === "rename")
+      expect(
+        screen.getByLabelText<HTMLSelectElement>("Permissions").value,
+      ).toBe("read-only");
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("button", { name: "Save settings" })
+          .hasAttribute("disabled"),
+      ).toBe(false),
+    );
+    const call = vi.spyOn(client, "call");
+    click("Save settings");
+    await screen.findByLabelText("Message");
+    expect(
+      call.mock.calls.find(([method]) => method === "core.thread.update")?.[1],
+    ).toEqual({ id: "1", model: "custom", effort: "high" });
+  },
+);
+
+test.each(["short log page", "stalled log"])(
+  "an operation handles a %s using the exact cursor",
+  async (kind) => {
+    const { runtime, scenario } = setup();
+    act(() => {
+      runtime.register(operations);
+    });
+    fireEvent.click(await screen.findByRole("link", { name: "Operations" }));
+    const entry = await screen.findByRole("button", { name: /Build release/ });
+    const client = scenario.client("A");
+    const log = await createCoreClient(client).daemon.operation.logs({
+      id: BigInt("9007199254740993"),
+    });
+    const first = {
+      ...log![0],
+      seq: log![0].seq - BigInt(1),
+      message: "First page",
+    };
+    const call = vi.spyOn(client, "call").mockResolvedValueOnce([first]);
+    if (kind === "stalled log") call.mockResolvedValueOnce([first]);
+    fireEvent.click(entry);
+    await screen.findByText(/First page/);
+    if (kind === "short log page") await screen.findByText(/Files checked/);
+    expect(call).toHaveBeenCalledTimes(2);
+    expect(call.mock.calls[1][1]).toMatchObject({ after: first.seq });
+    expect(screen.getAllByText(/First page/)).toHaveLength(1);
+  },
+);

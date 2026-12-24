@@ -40,6 +40,7 @@ export function ActionError({
 }
 
 export type DecisionActions = {
+  isPending?: boolean;
   respond: (params: CoreThreadRespondParams) => Promise<unknown>;
   refresh: (params: CoreThreadGetParams) => Promise<CoreThreadGetResult>;
 };
@@ -59,6 +60,10 @@ export function Permissions({
   const busy = useRef(false);
   const [pending, setPending] = useState("");
   const [retired, retire] = useState<string[]>([]);
+  const [checked, setChecked] = useState<{
+    snapshot: SchemaCoreThreadEvent[];
+    pending: Set<string>;
+  }>();
   const [failure, setFailure] = useState<{
     permission: string;
     error: unknown;
@@ -74,10 +79,12 @@ export function Permissions({
     } catch (error) {
       try {
         const current = await refresh({ id });
-        if (!current.permissions?.some((p) => p.PermissionID === permission)) {
-          retire((ids) => [...ids, permission]);
-          return;
-        }
+        // A later watch snapshot supersedes this read, even if it arrived first.
+        const pending = new Set(
+          current.permissions?.map((p) => p.PermissionID),
+        );
+        setChecked({ snapshot: permissions, pending });
+        if (!pending.has(permission)) return;
       } catch {
         // Keep the original write error. Only a fresh list can confirm the outcome.
       }
@@ -89,7 +96,9 @@ export function Permissions({
   }
   return permissions.map(
     ({ PermissionID, Options, Category, Detail }, index) =>
-      retired.includes(PermissionID) ? null : (
+      retired.includes(PermissionID) ||
+      (checked?.snapshot === permissions &&
+        !checked.pending.has(PermissionID)) ? null : (
         <section
           tabIndex={-1}
           data-index={index}

@@ -323,7 +323,11 @@ export function createTransport(
         return {};
       }
       case "core.thread.update":
-        return update({ ...row, ...(params as CoreThreadUpdateParams) });
+        return update({
+          ...row,
+          ...(params as CoreThreadUpdateParams),
+          updated_at: new Date().toISOString(),
+        });
       case "core.thread.unload":
         update({ ...row, run_id: undefined, status: "unloaded" });
         return {};

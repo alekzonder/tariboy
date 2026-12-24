@@ -181,16 +181,20 @@ export function Fields({
   const names = (data ?? [])
     .filter((h) => h.Installed && h.Modes?.includes("session"))
     .map((h) => h.Harness);
-  const [selected, select] = useState(thread?.harness ?? "");
-  const [permission, choose] = useState(
-    thread ? (thread.permission_mode ?? "") : "ask",
-  );
+  const [chosenHarness, select] = useState<string>();
+  const [chosenPolicy, choose] = useState<string>();
+  const [directory, setCwd] = useState<string>();
+  const [model, setModel] = useState<string>();
+  const [effort, setEffort] = useState<string>();
+  const selected = chosenHarness ?? thread?.harness ?? "";
+  const permission =
+    chosenPolicy ?? (thread ? (thread.permission_mode ?? "") : "ask");
   const name = names.includes(selected)
     ? selected
     : thread
       ? undefined
       : names[0];
-  const [cwd, setCwd] = useState(thread?.cwd ?? "");
+  const cwd = directory ?? thread?.cwd ?? "";
   const servers = useServers();
   const invalid = cwd !== "" && !cwd.startsWith("/");
   return (
@@ -247,6 +251,10 @@ export function Fields({
         <Settings
           key={name}
           thread={thread}
+          model={model ?? thread?.model ?? ""}
+          setModel={setModel}
+          effort={effort ?? thread?.effort ?? ""}
+          setEffort={setEffort}
           requested={permission}
           choose={choose}
           serverId={serverId}
@@ -286,6 +294,10 @@ function Submit({
 }
 
 type SettingsProps = {
+  model: string;
+  setModel: (value: string) => void;
+  effort: string;
+  setEffort: (value: string) => void;
   requested: string;
   choose: (mode: string) => void;
   thread?: CoreThreadGetResult;
@@ -295,9 +307,8 @@ type SettingsProps = {
   pending: boolean;
 };
 function Settings(props: SettingsProps) {
-  const [model, setModel] = useState(props.thread?.model ?? "");
   const [query, inspect] = useState<{ cwd: string; model: string }>();
-  const { cwd } = props;
+  const { cwd, model } = props;
   // Inspection can launch a native process. Wait until the user pauses typing.
   useEffect(() => {
     const timer = setTimeout(() => inspect({ cwd, model: model.trim() }), 220);
@@ -310,9 +321,7 @@ function Settings(props: SettingsProps) {
         <Submit edit={!!props.thread} />
       </>
     );
-  return (
-    <Inspection {...props} query={query} model={model} setModel={setModel} />
-  );
+  return <Inspection {...props} query={query} />;
 }
 
 function Inspection({
@@ -325,11 +334,11 @@ function Inspection({
   cwd,
   model,
   setModel,
+  effort,
+  setEffort,
   pending,
 }: SettingsProps & {
   query: { cwd: string; model: string };
-  model: string;
-  setModel: (v: string) => void;
 }) {
   const current = cwd === query.cwd && model.trim() === query.model;
   const { data, error, isLoading } = useQuery(
@@ -369,7 +378,8 @@ function Inspection({
       <Field label="Effort">
         <Combobox
           name="effort"
-          defaultValue={thread?.effort}
+          value={effort}
+          onChange={(event) => setEffort(event.target.value)}
           placeholder="Harness default"
           suggestions={fields?.effort?.Values ?? []}
           disabled={fields?.effort?.Support === "unsupported"}

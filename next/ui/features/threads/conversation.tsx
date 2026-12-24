@@ -99,6 +99,7 @@ function ConnectedThread({
       server={serverName(useServers(), serverId)}
       decisions={{
         respond: respond.mutate,
+        isPending: respond.isPending,
         refresh: (params) => createCoreClient(rpc).core.thread.get(params),
       }}
       model={model}
@@ -378,7 +379,7 @@ export function ConversationView({
               id={thread.id}
               permissions={permissions}
               server={server}
-              disabled={stopping || !!model.streamError}
+              disabled={decisions.isPending || stopping || !!model.streamError}
               respond={(params) => {
                 input.current?.focus({ preventScroll: true });
                 return decisions.respond(params);
