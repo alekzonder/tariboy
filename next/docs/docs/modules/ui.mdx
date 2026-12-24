@@ -15,19 +15,19 @@ The two lines in `UI-SHA256SUMS` cover both architectures. Check the one
 you downloaded and stop on any error.
 
 ```bash
-v=$(tariboy version)
-url="https://github.com/alekzonder/tariboy/releases/download/next-v$v"
-archive="tariboy-ui_${v}_linux-$(uname -m).tar.gz"
-stage=$(mktemp -d)
-(
-  set -eu
+package=$(
+  set -euo pipefail
+  v=$(tariboy version)
+  url="https://github.com/alekzonder/tariboy/releases/download/next-v$v"
+  archive="tariboy-ui_${v}_linux-$(uname -m).tar.gz"
+  stage=$(mktemp -d)
   cd "${stage:?}"
   curl -q -fsSL --proto '=https' "$url/UI-SHA256SUMS" -o UI-SHA256SUMS
   curl -q -fsSL --proto '=https' "$url/$archive" -o "$archive"
-  awk -v file="$archive" '$2 == file' UI-SHA256SUMS | sha256sum --strict -c -
-  tar -xzf "$archive"
+  awk -v file="$archive" '$2 == file' UI-SHA256SUMS | sha256sum --strict -c - >&2
+  tar -xzf "$archive" >&2
+  printf '%s/ui\n' "$PWD"
 )
-package="$stage/ui"
 ```
 
 `ui-release.json` beside `ui/` records the release, commit, platform and
@@ -60,8 +60,8 @@ you connect. A module's JavaScript runs with the application's privileges.
 Do not expose these HTTP ports to other users.
 
 ```sh
-tariboy module preview "$package"
-tariboy module install "$package"
+tariboy module preview "${package:?}"
+tariboy module install "${package:?}"
 tariboy module config set ui default_server.url http://127.0.0.1:8081
 tariboy module enable ui
 ```
