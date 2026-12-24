@@ -275,3 +275,26 @@ func TestModuleContracts(t *testing.T) {
 		t.Fatal("disabled provider still visible")
 	}
 }
+
+func TestPrivateCoreVersionAfterGrant(t *testing.T) {
+	r, err := Open(Options{BaseDir: t.TempDir(), RuntimeDir: t.TempDir(), ShimBin: "true", MailBin: "true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	session := &module.Session{Context: t.Context(), Manifest: moduleproto.Manifest{Name: "sample"}}
+	r.Services.host = &testModules{session: session}
+	reg := r.moduleRegistry(session)
+	ctx := rpckit.WithAPIVersion(t.Context(), "2.0.0")
+	const method = "core.agent.list"
+	if e, ok := errors.AsType[*rpckit.Error](reg.Call(ctx, method, nil, nil)); !ok || e.Code != -32003 {
+		t.Fatalf("ungranted method: %v", e)
+	}
+	session.Manifest.Permissions.Methods = []string{method}
+	if e, ok := errors.AsType[*rpckit.Error](reg.Call(ctx, method, nil, nil)); !ok || e.Code != rpckit.IncompatibleAPI {
+		t.Fatalf("incompatible version: %v", e)
+	}
+	if err := reg.Call(rpckit.WithAPIVersion(t.Context(), "1.0.0"), method, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+}

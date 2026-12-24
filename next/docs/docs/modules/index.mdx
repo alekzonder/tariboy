@@ -180,15 +180,20 @@ pagination keys complete. The CLI ignores the layout with `--json`.
 
 ## Using a module from the web UI
 
-Install the local `sdk/typescript` package as `@tariboy/client` in your
-application. Use a TypeScript-aware bundler and a modern browser with
+Install the shared transport from `sdk/typescript/client`, Core from
+`sdk/typescript/core` and the provider client from
+`modules/NAME/sdk/typescript`. Use a TypeScript-aware bundler and a modern browser with
 `JSON.rawJSON`, source-aware JSON parsing, `Promise.withResolvers` and
-`AbortSignal.any`. The client has no runtime npm dependencies.
+`AbortSignal.any`. The transport has no runtime npm dependencies.
+Each generated package exports its API `version` and a factory. The host
+owns the connection and passes an `RpcClient` to UI modules for calls and
+subscriptions. This type limits the interface of trusted code, without
+sandboxing JavaScript.
 
 ```ts
 import { anonymous, createConnection } from '@tariboy/client'
-import { createCoreClient } from '@tariboy/client/core'
-import { createTasksClient } from '@tariboy/client/tasks'
+import { createCoreClient } from '@tariboy/core-client'
+import { createTasksClient } from '@tariboy/tasks-client'
 
 const connection = createConnection({ baseUrl: '/targets/dev/', auth: anonymous() })
 const core = createCoreClient(connection)
@@ -212,7 +217,7 @@ UI bundle, proxy and loading of trusted JavaScript extensions.
 Use `bearer(token)` for legacy or API tokens. For a secure session choose
 `session()` and await `connection.login({ user, password })`. Secure mode
 also requires the user's client certificate. Use HTTPS for remote targets.
-The generated `@tariboy/client/http` package exposes account and discovery
+The generated `@tariboy/http-client` package exposes account and discovery
 operations. Calls default to HTTP. Use `connection.refresh()` after enabling
 a module and `connection.reconnect()` after a disconnect. Reconnect restores
 active reads. Check server state before repeating an interrupted write.

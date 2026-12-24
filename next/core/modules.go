@@ -72,6 +72,19 @@ func (r *Runtime) moduleConnected(p *module.Session) {
 	sub.Start(p.Context)
 }
 
+// PeerAPIVersion identifies the Core API on the private module channel.
+const PeerAPIVersion = "1.0.0"
+
+// PeerMethods returns only private Core declarations for offline SDK generation.
+func PeerMethods() ([]rpckit.Method, error) {
+	r := Runtime{Mail: &Mail{}}
+	reg, err := r.moduleMethods(moduleproto.Manifest{})
+	if err != nil {
+		return nil, err
+	}
+	return reg.Methods(), nil
+}
+
 func (r *Runtime) moduleRegistry(p *module.Session) *rpckit.Registry {
 	var reg rpckit.Registry
 	local, err := r.moduleMethods(p.Manifest)
@@ -86,6 +99,9 @@ func (r *Runtime) moduleRegistry(p *module.Session) *rpckit.Registry {
 		return service.Checked(ctx, p.Context, allowed, func(ctx context.Context) (any, error) {
 			if !strings.HasPrefix(method, "core.") {
 				return r.Services.call(ctx, moduleproto.Caller{Kind: "module", Name: p.Manifest.Name}, method, params)
+			}
+			if version := rpckit.APIVersion(ctx); version != "" && !rpckit.CompatibleAPI(PeerAPIVersion, version) {
+				return nil, &rpckit.Error{Code: rpckit.IncompatibleAPI, Message: "incompatible private Core API"}
 			}
 			var out json.RawMessage
 			if err := local.Call(ctx, method, params, &out); err != nil {

@@ -6,5 +6,5 @@
   "services": [{"name": "test", "methods": ["forward"]}],
   "tools": [{"name": "forward", "method": "test.forward"}],
   "programs": [{"name": "trelay", "tools": ["forward"]}],
-  "permissions": {"methods": ["echo.messages.ping"]}
+  "permissions": {"methods": ["echo.messages.ping", "core.agent.list"]}
 }

@@ -82,7 +82,7 @@ export function codec<R>(schema: Schema, components: Record<string, Schema>): De
 function encode(value: unknown) {
   return JSON.stringify(value, (_, item: unknown) => {
     if (typeof item !== 'bigint') return item
-    integer64(item, item < 0n)
+    integer64(item, item < 0)
     return (JSON as JSON & { rawJSON(value: string): unknown }).rawJSON(item.toString())
   })
 }
@@ -180,6 +180,8 @@ type Watch = {
 export function createConnection(options: Options) {
   return new Connection(options)
 }
+
+export type RpcClient = Pick<Connection, 'call' | 'watch' | 'watchThread'>
 
 export class Connection {
   #base: URL
@@ -523,7 +525,7 @@ export class Connection {
           throw new ProtocolError('Invalid thread batch')
         }
         if (gap || (cursor.run_id !== undefined && cursor.run_id !== run_id) ||
-            seq !== (cursor.after ?? 0n) + BigInt(events?.length ?? 0)) {
+            seq !== (cursor.after ?? BigInt(0)) + BigInt(events?.length ?? 0)) {
           onError(new ThreadGapError('Refresh thread state and available history'))
         }
         message.seq = seq

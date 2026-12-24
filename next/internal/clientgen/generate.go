@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/alekzonder/tariboy/next/core"
 	"github.com/alekzonder/tariboy/next/internal/contract"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
@@ -25,6 +26,7 @@ type operation struct {
 }
 type client struct {
 	owner, version string
+	peer           bool
 	ops            []operation
 	schemas        object
 }
@@ -110,6 +112,24 @@ func Generate(raw []byte, lang string) (map[string][]byte, error) {
 		files[c.owner] = data
 	}
 	return files, nil
+}
+
+// GeneratePeer uses local declarations only. Private Core never enters public discovery.
+func GeneratePeer() ([]byte, error) {
+	methods, err := core.PeerMethods()
+	if err != nil {
+		return nil, err
+	}
+	doc, err := contract.Build("core", map[string]contract.Source{"core": {Version: core.PeerAPIVersion, Methods: methods}})
+	if err != nil {
+		return nil, err
+	}
+	c, err := rpcClient(doc, "core")
+	if err != nil {
+		return nil, err
+	}
+	c.peer = true
+	return c.generate("go")
 }
 
 func rpcClient(d contract.Document, owner string) (client, error) {

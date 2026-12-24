@@ -10,8 +10,8 @@ import (
 	"os"
 
 	"github.com/alekzonder/tariboy/next/libs/rpckit/sdk"
+	"github.com/alekzonder/tariboy/next/modules/tasks/sdk/go"
 	"github.com/alekzonder/tariboy/next/sdk/go/core"
-	"github.com/alekzonder/tariboy/next/sdk/go/tasks"
 )
 
 func main() {
