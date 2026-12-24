@@ -36,6 +36,9 @@ func (s *Services) Contracts() map[string]moduleproto.Contract {
 		c := session.Contract
 		c.Methods = slices.Clone(c.Methods)
 		for i, m := range c.Methods {
+			if m.Stream != nil {
+				c.Methods[i].Stream = &rpckit.Stream{Mode: m.Stream.Mode, EventSchema: bytes.Clone(m.Stream.EventSchema)}
+			}
 			if !publish {
 				c.Methods[i].Watch = nil
 			} else if m.Watch != nil {
@@ -164,4 +167,37 @@ func (s *Services) Tools(ctx context.Context, agent string) ([]string, error) {
 	}
 	slices.Sort(names)
 	return names, nil
+}
+
+// StreamSource pins private reads to one live provider and never repeats
+// the public RPC, which may have side effects.
+func (s *Services) StreamSource(method string, params json.RawMessage) (string, rpckit.Source[json.RawMessage]) {
+	owner, local, _ := strings.Cut(method, ".")
+	p := s.host.Ready(owner)
+	if p == nil {
+		return "", nil
+	}
+	for _, decl := range p.Contract.Methods {
+		if decl.Name != method || decl.Stream == nil {
+			continue
+		}
+		return decl.Stream.Mode, func(ctx context.Context, c rpckit.Cursor) (rpckit.Page[json.RawMessage], error) {
+			var page rpckit.Page[json.RawMessage]
+			active := func(context.Context) bool { return s.host.Ready(owner) == p }
+			_, err := service.Checked(ctx, p.Context, active, func(ctx context.Context) (any, error) {
+				if version := rpckit.APIVersion(ctx); version != "" && !rpckit.CompatibleAPI(p.Contract.Version, version) {
+					return nil, &rpckit.Error{Code: rpckit.IncompatibleAPI, Message: "incompatible module API"}
+				}
+				// Reserve half of the private peer's pending calls for ordinary RPC.
+				defer p.StreamReads.Add(-1)
+				if p.StreamReads.Add(1) > 16 {
+					return nil, rpckit.ErrBusy
+				}
+				in := moduleproto.StreamRead[json.RawMessage]{Caller: moduleproto.Caller{Kind: "operator", Name: "local"}, Params: params, Cursor: c}
+				return nil, p.Peer.Call(rpckit.WithAPIVersion(ctx, ""), "stream."+local, in, &page)
+			})
+			return page, err
+		}
+	}
+	return "", nil
 }

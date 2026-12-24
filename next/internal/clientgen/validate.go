@@ -76,14 +76,17 @@ func checkNames(ops []operation) error {
 				return fmt.Errorf("conflicting method %s", op.name)
 			}
 			methods[prefix] = true
-			helper := ""
+			var helpers []string
+			if op.event != nil {
+				helpers = append(helpers, parent+"Stream"+op.leaf())
+			}
 			if op.watch {
-				helper = parent + "Watch" + op.leaf()
+				helpers = append(helpers, parent+"Watch"+op.leaf())
 			}
 			if op.name == "core.thread.watch" {
-				helper = parent + "WatchEvents"
+				helpers = append(helpers, parent+"WatchEvents")
 			}
-			if helper != "" {
+			for _, helper := range helpers {
 				if methods[helper] || groups[helper] != "" {
 					return fmt.Errorf("conflicting helper %s", helper)
 				}

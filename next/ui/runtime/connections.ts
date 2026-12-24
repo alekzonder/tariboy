@@ -32,6 +32,9 @@ export const unavailable: RpcClient = {
   async watch() {
     throw new ConnectionError("Server unavailable");
   },
+  async stream() {
+    throw new ConnectionError("Server unavailable");
+  },
   async watchThread() {
     throw new ConnectionError("Server unavailable");
   },
@@ -150,7 +153,7 @@ export function createConnections(
     function current<T>(receive: (value: T) => void) {
       return (value: T) => {
         if (active() && states.getState()[id]?.status === "connected")
-          receive(value);
+          return receive(value);
       };
     }
     return {
@@ -169,6 +172,23 @@ export function createConnections(
         ensureCurrent();
         return client
           .watch(method, params, current(next), current(error), ...rest)
+          .catch((error) => {
+            onError(error);
+            throw error;
+          });
+      },
+      async stream(method, params, cursor, next, end, version, decode) {
+        ensureCurrent();
+        return client
+          .stream(
+            method,
+            params,
+            cursor,
+            current(next),
+            current(end),
+            version,
+            decode,
+          )
           .catch((error) => {
             onError(error);
             throw error;

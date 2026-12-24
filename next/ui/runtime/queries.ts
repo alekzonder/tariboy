@@ -10,7 +10,10 @@ import {
   CompatibilityError,
   type RpcClient,
 } from "@tariboy/client";
+import { streamWatch } from "./streams";
 import type {
+  StreamState,
+  StreamSource,
   ConnectionState,
   DataHost,
   SearchContext,
@@ -89,9 +92,12 @@ export function createQueries() {
   function hooks(
     connection: (id: string) => ConnectionState,
     rpc: (id: string) => RpcClient,
-  ): Pick<DataHost, "useRead" | "useWatches" | "useMutation"> &
+  ): Pick<DataHost, "useRead" | "useStream" | "useWatches" | "useMutation"> &
     Pick<SearchContext, "cached"> {
-    function target<P, R>(op: Operation<P, R>, id: string) {
+    function target(
+      op: Pick<Operation<unknown, unknown>, "method" | "version">,
+      id: string,
+    ) {
       const owner = op.method.split(".")[0];
       const api = owner === "daemon" ? "core" : owner;
       const state = connection(id);
@@ -121,6 +127,24 @@ export function createQueries() {
           "watch",
           enabled,
         ])?.data;
+      },
+      useStream<P, E>(
+        source: StreamSource<P, E>,
+        params: P,
+        { serverId }: { serverId: string },
+      ): StreamState<E> {
+        const { enabled, key, rpc, error } = target(source, serverId);
+        const watch = enabled ? streamWatch(source, params, rpc) : undefined;
+        const { data } = useQuery<StreamState<E>>(
+          {
+            queryKey: [...key, canonical(params), "stream", enabled],
+            enabled: false,
+            meta: { watch },
+          },
+          client,
+        );
+        if (error) return { status: "error", error };
+        return enabled && data ? data : { status: "connecting" };
       },
       useRead(op, params, { serverId }) {
         const { enabled, key, error, rpc } = target(op, serverId);

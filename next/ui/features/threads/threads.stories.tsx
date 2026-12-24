@@ -139,6 +139,7 @@ export function Scenario({
         },
       } as unknown as RpcClient;
     },
+    useStream: () => ({ status: "connecting" }),
     useRead(op, params, { serverId }) {
       return useQuery(
         {

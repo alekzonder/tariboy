@@ -2,10 +2,10 @@
   "openrpc": "1.4.0",
   "info": {
     "title": "core",
-    "version": "1.4.0"
+    "version": "1.5.0"
   },
   "x-tariboy-apis": {
-    "core": "1.4.0"
+    "core": "1.5.0"
   },
   "methods": [
     {
@@ -2817,7 +2817,13 @@
       ],
       "x-tariboy-transports": [
         "ws"
-      ]
+      ],
+      "x-tariboy-stream": {
+        "mode": "buffered",
+        "eventSchema": {
+          "$ref": "#/components/schemas/core.thread.Event"
+        }
+      }
     },
     {
       "name": "core.transcript",
@@ -3373,6 +3379,134 @@
         "http",
         "ws"
       ]
+    },
+    {
+      "name": "daemon.stream",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "method",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "params",
+          "required": true,
+          "schema": {}
+        },
+        {
+          "name": "after",
+          "required": false,
+          "schema": {
+            "format": "uint64",
+            "type": "integer"
+          }
+        },
+        {
+          "name": "generation",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "type": "boolean"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "ws"
+      ]
+    },
+    {
+      "name": "daemon.streamed",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "events",
+          "required": true,
+          "schema": {
+            "items": true,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        {
+          "name": "gap",
+          "required": true,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "generation",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "seq",
+          "required": true,
+          "schema": {
+            "format": "uint64",
+            "type": "integer"
+          }
+        },
+        {
+          "name": "subscription_id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "complete",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "error",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/daemon.streamed.Error"
+          }
+        }
+      ],
+      "x-tariboy-transports": [
+        "ws"
+      ],
+      "x-tariboy-direction": "server-to-client"
     },
     {
       "name": "daemon.unwatch",
@@ -5335,6 +5469,9 @@
           },
           "params": true,
           "result": true,
+          "stream": {
+            "$ref": "#/components/schemas/daemon.discover.Stream"
+          },
           "watch": {
             "$ref": "#/components/schemas/daemon.discover.Watch"
           }
@@ -5405,6 +5542,20 @@
         },
         "required": [
           "columns"
+        ],
+        "type": "object"
+      },
+      "daemon.discover.Stream": {
+        "additionalProperties": false,
+        "properties": {
+          "eventSchema": true,
+          "mode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "eventSchema"
         ],
         "type": "object"
       },
@@ -5676,6 +5827,23 @@
           "pid",
           "instance",
           "version"
+        ],
+        "type": "object"
+      },
+      "daemon.streamed.Error": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "integer"
+          },
+          "data": true,
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
         ],
         "type": "object"
       },

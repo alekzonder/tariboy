@@ -4,6 +4,7 @@ import {
   type Dispatch,
   type SetStateAction,
 } from "react";
+import type { StreamSource, StreamState } from "./stream.ts";
 import type { RpcClient, CallOptions } from "@tariboy/client";
 
 export type Server = {
@@ -51,6 +52,11 @@ export interface DataHost {
   servers(requirement?: ApiRequirement): Server[];
   connection(id: string): ConnectionState;
   rpc(id: string): RpcClient;
+  useStream<P, E>(
+    source: StreamSource<P, E>,
+    params: P,
+    target: Target,
+  ): StreamState<E>;
   useRead<P, R>(op: Operation<P, R>, params: P, target: Target): ReadResult<R>;
   useWatches<P, R>(
     op: WatchOperation<P, R>,
@@ -176,4 +182,12 @@ export function diagnosticFields(data: unknown) {
   )
     fields["Request ID"] = data.request_id;
   return fields;
+}
+
+export function useStream<P, E>(
+  source: StreamSource<P, E>,
+  params: NoInfer<P>,
+  target: Target,
+): StreamState<E> {
+  return useHost().useStream(source, params, target);
 }

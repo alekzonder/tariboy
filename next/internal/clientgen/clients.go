@@ -99,6 +99,9 @@ func (t *tree) goNode(b, init *strings.Builder, prefix, path, caller string) {
 			fmt.Fprintf(b, "err:=v.c.Call(rpckit.WithAPIVersion(ctx,Version),%q,p,&out)\n", op.name)
 		}
 		b.WriteString("return out,err}\n")
+		if op.event != nil && caller != "*rpckit.Peer" {
+			fmt.Fprintf(b, "func(v %s)Stream%s(ctx context.Context,p %sParams,pos rpckit.Cursor,onBatch func(rpckit.Batch[%sEvent]),onEnd func(sdk.StreamEnd))(func()error,error){return sdk.Stream(rpckit.WithAPIVersion(ctx,Version),v.c,%q,p,pos,onBatch,onEnd)}\n", receiver, op.leaf(), op.base(), op.base(), op.name)
+		}
 		if (op.watch || op.name == "core.thread.watch") && caller != "*rpckit.Peer" {
 			method, result := "Watch"+op.leaf(), op.base()+"Result"
 			if op.name == "core.thread.watch" {
@@ -162,11 +165,19 @@ func (t *tree) tsNode(b *strings.Builder, indent string, thread any) {
 			params = "codec<" + base + "Params>(" + literal(shape) + ", components)(structuredClone(p))"
 		}
 		call := fmt.Sprintf("async (p: %sParams, options?: CallOptions) => c.call<%sResult>(%q, %s, version, %s%s)", base, base, op.name, params, options, decoder(base+"Result", op.output))
-		if op.watch {
-			fmt.Fprintf(b, "Object.assign(%s, {\n%s  watch: async (p: %sParams, onData: (data: %sResult) => void, onError: (e: Error) => void) => c.watch(%q, %s, onData, onError, version%s),\n%s}),\n", call, indent, base, base, op.name, params, decoder(base+"Result", op.output), indent)
+		if op.watch || op.event != nil {
+			fmt.Fprintf(b, "Object.assign(%s, {\n", call)
+			if op.watch {
+				fmt.Fprintf(b, "%s  watch: async (p: %sParams, onData: (data: %sResult) => void, onError: (e: Error) => void) => c.watch(%q, %s, onData, onError, version%s),\n", indent, base, base, op.name, params, decoder(base+"Result", op.output))
+			}
+			if op.event != nil {
+				fmt.Fprintf(b, "%s  stream: async (p: %sParams, cursor: import('@tariboy/client').StreamCursor, onBatch: (batch: import('@tariboy/client').StreamBatch<%sEvent>) => void, onEnd: (end: import('@tariboy/client').StreamEnd) => void) => c.stream<%sEvent>(%q, %s, cursor, onBatch, onEnd, version%s),\n", indent, base, base, base, op.name, params, decoder(base+"Event", op.event))
+			}
+			fmt.Fprintf(b, "%s}),\n", indent)
 		} else {
 			fmt.Fprintf(b, "%s,\n", call)
 		}
+
 		if op.name == "core.thread.watch" {
 			fmt.Fprintf(b, "%swatchEvents: async (p: CoreThreadWatchParams, onData: (data: CoreThreadEventsParams) => void, onError: (e: Error) => void) => c.watchThread(%s, onData, onError, version%s),\n", indent, params, decoder("CoreThreadEventsParams", thread))
 		}

@@ -172,3 +172,44 @@ leaves the others available. Choosing **Cancel turn** immediately retires
 all pending requests for that turn. After a stale decision or lost reply,
 reread the current list. Never retry automatically or infer approval from
 disappearance.
+
+## Typed streams
+
+Core API 1.5 adds `daemon.stream` to the authenticated RPC WebSocket.
+Each stream uses one of the connection's 16 shared subscription slots.
+For example, send the following named parameters with the API version of
+the source in the RPC envelope.
+
+```json
+{"id":"s1","method":"core.thread.watch","params":{"id":"THREAD"},"generation":"RUN","after":42}
+```
+
+Listen for `daemon.streamed` before subscribing. The first notification
+can precede the acknowledgment. Each batch contains `subscription_id`,
+`generation`, `seq`, `events` and `gap`. A final batch can have
+`complete: true`. An error ends only the indicated stream. Cancel with
+`daemon.unwatch` and the subscription ID. The original `core.thread.watch`
+wire format remains available.
+
+The source advertises its mode and event schema in `x-tariboy-stream`.
+On explicit reconnect a live source starts at its current head. Buffered
+sources resume from retained events and persistent sources read the
+owner's journal. The daemon keeps only the current position. Commit the
+cursor after applying each batch. When the generation changes or a gap
+occurs, refresh available state and history. Never repeat a write to
+recover a stream.
+
+For Threads the generation is the run ID. In TypeScript use
+`client.core.thread.watch.stream({ id }, { generation, after }, onBatch, onEnd)`.
+The position is a bigint. The returned promise resolves to an unsubscribe
+function. The final callback reports `complete`, `error` or `unsubscribe`.
+The existing `watchEvents` helper accepts `id`, optional `run_id` and
+optional `after`. The Go client exposes `Core.Thread.StreamWatch`
+with `rpckit.Cursor` and typed batches.
+
+In React, pass a source with method, version and a bind function to
+`useStream(source, params, { serverId })`. Bind the generated method
+that has a stream helper. Observers with identical server, profile, API
+version, method and parameters share a subscription and receive its status,
+latest batch, applied cursor and any error. The last observer releases
+the subscription even when it leaves before acknowledgment.

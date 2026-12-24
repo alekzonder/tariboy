@@ -188,3 +188,35 @@ from the module registry. Its `Core.Thread.Watch` reads one batch. Operator
 methods such as `core.thread.respond` are unavailable. The host checks the
 current method grant before checking the private Core API version. Calls
 without a version remain supported.
+
+## Provider streams
+
+A service method can expose an event stream independently of its ordinary
+call. Register the public method, then call
+`rpckit.DeclareStream[Event](registry, "log.read", "buffered")` before
+building the public contract from `registry.Methods()`. After taking that
+snapshot, register the private reader with
+`moduleproto.RegisterStream(registry, "log.read", read)`. The host calls
+only the separate reader when restoring a stream. The operator identity
+and API version are checked against the original provider launch.
+
+```go
+func read(ctx context.Context, req moduleproto.StreamRead[Params]) (rpckit.Page[Event], error) {
+    return logs[req.Params.ID].Read(ctx, req.Cursor)
+}
+```
+
+Validate parameters and check access before reading. The example assumes
+a previously authorized log ID. Create each bounded log with
+`rpckit.NewBuffer[Event](generation, capacity)` and publish immutable events
+with `Publish`. Use a new nonempty generation when replacing a log.
+An up-to-date reader waits for publication, cancellation or 15 seconds.
+Limit event sizes so a page and its RPC envelope fit in 1 MiB. The host
+reserves at most 16 concurrent stream reads per private provider connection.
+
+A custom reader can also use a persistent journal. Return events after
+the cursor in sequence order and mark expired positions or changed
+generations with `Gap`. Set `Complete` on the last page. For live streams
+return the current head immediately on an empty cursor. Subsequent reads
+can wait for changes within the RPC deadline. See the
+[operator stream protocol](index.mdx#typed-streams).

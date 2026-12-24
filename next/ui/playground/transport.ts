@@ -370,6 +370,29 @@ export function createTransport(
         snapshots.delete(publish);
       };
     },
+    async stream(method, params, cursor, next, end, _version, decode) {
+      if (method !== "core.thread.watch")
+        throw new RpcError(-32601, "Unsupported stream");
+      const { id } = params as { id: string };
+      const subscription_id = crypto.randomUUID();
+      const stop = await client.watchThread<CoreThreadEventsParams>(
+        { id, run_id: cursor.generation, after: cursor.after },
+        (batch) => {
+          next({
+            subscription_id,
+            generation: batch.run_id,
+            seq: batch.seq,
+            gap: batch.gap,
+            events: (batch.events ?? []).map((event) => reply(event, decode)),
+          });
+        },
+        (error) => end({ reason: "error", error }),
+      );
+      return async () => {
+        await stop();
+        end({ reason: "unsubscribe" });
+      };
+    },
     async watchThread({ id, after }, next, _fail, _version, decode) {
       check();
       const receive = (batch: CoreThreadEventsParams) => {

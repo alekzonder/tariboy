@@ -156,9 +156,10 @@ func (s *account) unlock() { <-s.gate }
 type catalogDocument struct {
 	APIs    map[string]string `json:"x-tariboy-apis"`
 	Methods []struct {
-		Name       string   `json:"name"`
-		Transports []string `json:"x-tariboy-transports"`
-		Direction  string   `json:"x-tariboy-direction"`
+		Name       string         `json:"name"`
+		Transports []string       `json:"x-tariboy-transports"`
+		Direction  string         `json:"x-tariboy-direction"`
+		Stream     *rpckit.Stream `json:"x-tariboy-stream"`
 		Watch      *struct {
 			Subscribe string `json:"subscribe"`
 		} `json:"x-tariboy-watch"`

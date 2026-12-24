@@ -3,6 +3,7 @@ package transport
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -20,6 +21,7 @@ import (
 type Server struct {
 	services interface {
 		Contracts() map[string]moduleproto.Contract
+		StreamSource(string, json.RawMessage) (string, rpckit.Source[json.RawMessage])
 		WatchContext(context.Context, string) (context.Context, []string, <-chan struct{})
 	}
 	commands []api.OperatorCommand
@@ -211,7 +213,7 @@ func sharedMethod(name string) bool {
 		"daemon.operation.cancel", "daemon.operation.cleanup", "daemon.operation.inspect",
 		"daemon.operation.list", "daemon.operation.logs", "daemon.operation.preview",
 		"daemon.operation.start", "daemon.reindex", "daemon.status",
-		"daemon.unwatch", "daemon.usage", "daemon.watch":
+		"daemon.stream", "daemon.unwatch", "daemon.usage", "daemon.watch":
 		return true
 	}
 	return false

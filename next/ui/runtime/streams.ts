@@ -1,0 +1,32 @@
+import type { RpcClient } from "@tariboy/client";
+import type { StreamSource, StreamState } from "@tariboy/ui-sdk";
+
+export function streamWatch<P, E>(
+  source: StreamSource<P, E>,
+  params: P,
+  rpc: RpcClient,
+) {
+  return {
+    async start(write: (value: StreamState<E>) => void) {
+      let state: StreamState<E> = { status: "connecting" };
+      try {
+        return await source.bind(rpc).stream(
+          params,
+          {},
+          (data) => {
+            state = {
+              status: "active",
+              data,
+              cursor: { generation: data.generation, after: data.seq },
+            };
+            write(state);
+          },
+          (end) => write({ ...state, status: end.reason, error: end.error }),
+        );
+      } catch (error) {
+        write({ ...state, status: "error", error: error as Error });
+        return async () => {};
+      }
+    },
+  };
+}

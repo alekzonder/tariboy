@@ -103,3 +103,16 @@ func TestProviderWatchContract(t *testing.T) {
 		}
 	}
 }
+
+func TestProviderStreamContract(t *testing.T) {
+	m := Manifest{Name: "sample", Services: []Service{{Name: "log", Methods: []string{"read"}}}}
+	raw := `{"version":"1.0.0","methods":[{"name":"sample.log.read","params":{"type":"object"},"result":{},"stream":{"mode":"live","eventSchema":{"type":"string"}}}]}`
+	if _, err := DecodeContract(m, []byte(raw)); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{strings.Replace(raw, "live", "other", 1), strings.Replace(raw, `"type":"string"`, `"$ref":"file:///x"`, 1)} {
+		if _, err := DecodeContract(m, []byte(bad)); err == nil {
+			t.Fatalf("accepted %s", bad)
+		}
+	}
+}

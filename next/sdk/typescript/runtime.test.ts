@@ -272,3 +272,31 @@ test('generated provider watch handles an error before ACK without disconnecting
   assert.equal(state.catalogs, 1)
   assert.equal(state.sockets.length, 1)
 })
+
+test('typed streams resume applied bigint cursors without replaying writes, and end independently', async t => {
+  const { createCoreClient } = await import('@tariboy/core-client')
+  const { baseUrl, state } = await target(t, 'stream')
+  const c = createConnection({ baseUrl, auth: anonymous() })
+  t.after(() => c.close())
+  const endings: string[] = []
+  const batches: bigint[] = []
+  const subscribe = (id: string) => createCoreClient(c).core.thread.watch.stream({ id }, {},
+    batch => { batches.push(batch.seq) }, end => endings.push(end.reason))
+  const stop = await subscribe('t')
+  assert.deepEqual(batches, [9007199254740993n])
+  await assert.rejects(c.call('core.write', {}, version, ws), { name: 'ConnectionError' })
+  await c.reconnect()
+  const resume = state.frames.findLast(s => JSON.parse(s).method === 'daemon.stream')!
+  const resumed = JSON.parse(resume).params
+  resumed.after = BigInt(/"after":(\d+)/.exec(resume)![1]!)
+  assert.equal(resumed.generation, 'r')
+  assert.equal(resumed.after, 9007199254740993n)
+  const writes = state.frames.filter(s => JSON.parse(s).method === 'core.write').length
+  assert.equal(writes, 1)
+  await (await subscribe('complete'))()
+  await (await subscribe('error'))()
+  await stop()
+  await stop()
+  assert.deepEqual(endings, ['complete', 'error', 'unsubscribe'])
+  assert.equal(state.sockets.length, 2)
+})

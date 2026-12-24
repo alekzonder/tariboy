@@ -317,3 +317,51 @@ func TestPrivateCoreVersionAfterGrant(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestProviderStreamSource(t *testing.T) {
+	type params struct {
+		ID string `json:"id"`
+	}
+	r := new(rpckit.Registry)
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(rpckit.Register(r, "log.read", func(context.Context, params) (bool, error) { t.Error("public call replayed"); return false, nil }))
+	check(rpckit.DeclareStream[string](r, "log.read", "persistent"))
+	m := moduleproto.Manifest{Name: "sample", Services: []moduleproto.Service{{Name: "log", Methods: []string{"read"}}}}
+	contract, err := moduleproto.NewContract(m, "2.0.0", r.Methods())
+	check(err)
+	check(moduleproto.RegisterStream(r, "log.read", func(ctx context.Context, in moduleproto.StreamRead[params]) (rpckit.Page[string], error) {
+		if in.Params.ID != "a" || in.Caller.Kind != "operator" || in.After != 9007199254740993 || in.Generation != "g" || rpckit.APIVersion(ctx) != "" {
+			t.Error(in)
+		}
+		return rpckit.Page[string]{Generation: "g", Seq: in.After + 1, Events: []string{"done"}, Complete: true}, nil
+	}))
+	p := &module.Session{Context: t.Context(), Manifest: m, Contract: contract, Peer: toolProvider(t, t.Context(), r)}
+	h := &testModules{session: p}
+	s := Services{host: h}
+	mode, source := s.StreamSource("sample.log.read", json.RawMessage(`{"id":"a"}`))
+	if mode != "persistent" || source == nil {
+		t.Fatal(mode)
+	}
+	if _, write := s.StreamSource("sample.log.write", nil); write != nil {
+		t.Fatal("undeclared stream")
+	}
+	c := rpckit.Cursor{Generation: "g", After: 9007199254740993}
+	if _, err := source(rpckit.WithAPIVersion(t.Context(), "3.0.0"), c); err == nil {
+		t.Fatal("accepted incompatible version")
+	}
+	ctx := rpckit.WithAPIVersion(t.Context(), "2.0.0")
+	page, err := source(ctx, c)
+	check(err)
+	if page.Seq != c.After+1 || !page.Complete || string(page.Events[0]) != `"done"` {
+		t.Fatal(page)
+	}
+	h.session = &module.Session{Context: t.Context(), Manifest: m, Contract: contract}
+	if _, err = source(ctx, c); err == nil {
+		t.Fatal("read from replacement launch")
+	}
+}

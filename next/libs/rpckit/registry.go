@@ -28,6 +28,7 @@ type Watch struct {
 }
 
 type Method struct {
+	Stream *Stream         `json:"stream,omitempty"`
 	Watch  *Watch          `json:"watch,omitempty"`
 	Name   string          `json:"name"`
 	Params json.RawMessage `json:"params"`
@@ -113,7 +114,11 @@ func (r *Registry) Methods() []Method {
 	defer r.mu.RUnlock()
 	out := make([]Method, 0, len(r.methods))
 	for _, e := range r.methods {
-		out = append(out, Method{Name: e.Name, Params: bytes.Clone(e.Params), Result: bytes.Clone(e.Result)})
+		m := Method{Name: e.Name, Params: bytes.Clone(e.Params), Result: bytes.Clone(e.Result)}
+		if e.Stream != nil {
+			m.Stream = &Stream{Mode: e.Stream.Mode, EventSchema: bytes.Clone(e.Stream.EventSchema)}
+		}
+		out = append(out, m)
 	}
 	slices.SortFunc(out, func(a, b Method) int { return strings.Compare(a.Name, b.Name) })
 	return out
