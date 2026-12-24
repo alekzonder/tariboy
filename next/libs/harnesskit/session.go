@@ -352,7 +352,12 @@ func (s *Session) Respond(id, choice string) error {
 	if !ok {
 		return ErrInvalid
 	}
-	delete(s.permissions, id)
+	if s.codex && v == "cancel" {
+		s.cancelling = true
+		clear(s.permissions)
+	} else {
+		delete(s.permissions, id)
+	}
 	if s.claude != nil {
 		return s.claudeRespond(p, v)
 	}

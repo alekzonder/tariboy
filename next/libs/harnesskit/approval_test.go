@@ -149,3 +149,24 @@ func TestPermissionBoundaries(t *testing.T) {
 		t.Fatal("invented a response to an unknown decision")
 	}
 }
+
+func TestCodexCancelRetiresPendingPermissions(t *testing.T) {
+	s, wire := approvalSession()
+	s.codex = true
+	for _, id := range []string{"1", "2"} {
+		s.dispatch(frame{ID: json.RawMessage(id), Method: "item/commandExecution/requestApproval", Params: object{
+			"threadId": "native", "turnId": "turn", "availableDecisions": []any{"cancel", "acceptForSession"},
+		}})
+	}
+	first, second := nextEvent(t, s, "permission"), nextEvent(t, s, "permission")
+	if err := s.Respond(first.PermissionID, "cancel"); err != nil || !strings.Contains(wire.String(), `"decision":"cancel"`) {
+		t.Fatal(err, wire)
+	}
+	size := wire.Len()
+	if err := s.Respond(second.PermissionID, "allow_session"); err != ErrInvalid || wire.Len() != size {
+		t.Fatal("sent approval during cancellation", err, wire)
+	}
+	if !s.cancelling || len(s.Snapshot().Permissions) != 0 {
+		t.Fatal("turn cancellation left pending requests")
+	}
+}

@@ -189,6 +189,10 @@ func (m *workspace) iterationActions(it core.Iteration) []choice {
 }
 
 func (m *workspace) requestDetail(r harnesskit.Event) string {
+	const unavailable = "Tool details unavailable"
+	if r.Category != "" || len(r.Options) > 0 {
+		return cmp.Or(r.Detail, unavailable)
+	}
 	if r.ItemID != "" {
 		for _, events := range []timeline{m.events, m.history} {
 			for _, e := range slices.Backward(events) {
@@ -198,7 +202,7 @@ func (m *workspace) requestDetail(r harnesskit.Event) string {
 			}
 		}
 	}
-	return cmp.Or(r.Command, r.Call, r.Detail, "Tool details unavailable")
+	return cmp.Or(r.Command, r.Call, r.Detail, unavailable)
 }
 
 func (m *workspace) review(t core.Thread, r harnesskit.Event) tea.Cmd {
