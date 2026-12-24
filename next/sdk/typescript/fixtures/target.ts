@@ -7,8 +7,8 @@ import type { TestContext } from 'node:test'
 import { WebSocketServer } from 'ws'
 
 const methods = ['core.read', 'tasks.items.list', 'core.write', 'core.hold', 'core.bad', 'core.large', 'core.fail', 'echo.messages.ping',
-  'daemon.watch', 'daemon.unwatch', 'core.thread.watch'].map(name => ({
-    name, 'x-tariboy-transports': /watch$/.test(name) ? ['ws'] : ['http', 'ws'],
+  'daemon.watch', 'daemon.unwatch', 'daemon.stream', 'core.thread.watch'].map(name => ({
+    name, 'x-tariboy-stream': name === 'core.thread.watch' ? { mode: 'buffered' } : undefined, 'x-tariboy-transports': /watch$/.test(name) ? ['ws'] : ['http', 'ws'],
     'x-tariboy-watch': name === 'core.read' || name === 'tasks.items.list' ? { subscribe: 'daemon.watch', notify: 'daemon.changed', cancel: 'daemon.unwatch' } : undefined,
   }))
 
@@ -47,7 +47,7 @@ export async function target(t: TestContext, name: string) {
     switch (path) {
       case '/prefix/openrpc.json':
         state.catalogs++
-        return reply({ methods, 'x-tariboy-apis': { core: '1.0.0', tasks: '1.1.0', echo: state.version } })
+        return reply({ methods, 'x-tariboy-apis': { core: name === 'stream' ? '1.5.0' : '1.0.0', tasks: '1.1.0', echo: state.version } })
       case '/prefix/redirect':
         return res.writeHead(307, { location: '/prefix/rpc' }).end()
       case '/prefix/auth': return reply({ ok: true })
@@ -102,6 +102,15 @@ export async function target(t: TestContext, name: string) {
           } else changed(name)
           break
         case 'daemon.unwatch': changed('stale'); break
+        case 'daemon.stream': {
+          const frame = { jsonrpc: '2.0', method: 'daemon.streamed', params: {
+            subscription_id: params.id, generation: 'r', seq: 'large', gap: true, events: [],
+            complete: params.params.id === 'complete',
+            error: params.params.id === 'error' ? { code: -32003, message: 'stopped' } : undefined,
+          } }
+          ws.send(JSON.stringify(frame).replace('"large"', '9007199254740993'))
+          break
+        }
         case 'core.thread.watch':
           send({ method: 'core.thread.events', params: {
             id: params.id, run_id: 'r', seq: params.after ? 4 : 1, gap: !!params.after, events: [{}],

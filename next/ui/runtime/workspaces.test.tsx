@@ -82,7 +82,12 @@ test.each([false, true])(
     });
     const model = createWorkspaces({
       servers: servers.slice(0, 1),
-      client: () => ({ call: read, watch, watchThread: vi.fn() }),
+      client: () => ({
+        call: read,
+        watch,
+        stream: vi.fn(),
+        watchThread: vi.fn(),
+      }),
     });
     const runtime = registry();
     function Row({ reverse = false }) {
@@ -125,6 +130,7 @@ test("partialWorkspace", async () => {
     servers,
     client: () => ({
       call: vi.fn(),
+      stream: vi.fn(),
       watchThread: vi.fn(),
       watch: vi.fn(async (_method, _params, next) => {
         next([{ id: "42" }]);
@@ -176,6 +182,7 @@ test("isolatesProfiles", async () => {
     call,
     refresh: async () => ({ "x-tariboy-apis": { core: version } }),
     watch: vi.fn(async () => async () => {}),
+    stream: vi.fn(),
     watchThread: vi.fn(),
   };
   vi.mocked(createConnection).mockImplementation(
@@ -383,7 +390,12 @@ test("version checks reuse transport discovery", async () => {
 test("preferences follow the module, workspace and server scope", async () => {
   const model = createWorkspaces({
     servers,
-    client: () => ({ call: vi.fn(), watch: vi.fn(), watchThread: vi.fn() }),
+    client: () => ({
+      call: vi.fn(),
+      watch: vi.fn(),
+      stream: vi.fn(),
+      watchThread: vi.fn(),
+    }),
   });
   const runtime = registry();
   for (const id of ["one", "two"]) {
@@ -524,7 +536,12 @@ test("optimistic overlays roll back without exposing the previous target", async
   const call = vi.fn().mockReturnValueOnce(failed.promise);
   const model = createWorkspaces({
     servers,
-    client: () => ({ call, watch: vi.fn(), watchThread: vi.fn() }),
+    client: () => ({
+      call,
+      watch: vi.fn(),
+      stream: vi.fn(),
+      watchThread: vi.fn(),
+    }),
   });
   const runtime = registry();
   const seen: string[] = [];

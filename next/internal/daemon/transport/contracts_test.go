@@ -35,7 +35,7 @@ func TestContracts(t *testing.T) {
 				Params []any
 			}
 		}
-		if strings.TrimSpace(w.Body.String()) != string(expected) || w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &doc) != nil || len(doc.Methods) != len(app.Registry.Methods())+2 {
+		if strings.TrimSpace(w.Body.String()) != string(expected) || w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &doc) != nil || len(doc.Methods) != len(app.Registry.Methods())+3 {
 			t.Fatalf("%s: %d %d methods", path, w.Code, len(doc.Methods))
 		}
 	}

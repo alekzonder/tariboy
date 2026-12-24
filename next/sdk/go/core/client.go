@@ -8,7 +8,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/rpckit/sdk"
 )
 
-const Version = "1.4.0"
+const Version = "1.5.0"
 
 type SchemaCoreAgentAgent struct {
 	Capabilities    *[]string                    `json:"capabilities,omitempty"`
@@ -449,10 +449,11 @@ type SchemaDaemonDiscoverField struct {
 	Type        string           `json:"type"`
 }
 type SchemaDaemonDiscoverMethod struct {
-	Name   string                     `json:"name"`
-	Params json.RawMessage            `json:"params"`
-	Result json.RawMessage            `json:"result"`
-	Watch  *SchemaDaemonDiscoverWatch `json:"watch,omitempty"`
+	Name   string                      `json:"name"`
+	Params json.RawMessage             `json:"params"`
+	Result json.RawMessage             `json:"result"`
+	Stream *SchemaDaemonDiscoverStream `json:"stream,omitempty"`
+	Watch  *SchemaDaemonDiscoverWatch  `json:"watch,omitempty"`
 }
 type SchemaDaemonDiscoverOperatorCommand struct {
 	Args       *[]string                    `json:"args,omitempty"`
@@ -465,6 +466,10 @@ type SchemaDaemonDiscoverOperatorCommand struct {
 type SchemaDaemonDiscoverOutput struct {
 	Columns   []SchemaDaemonDiscoverColumn `json:"columns"`
 	ListField *string                      `json:"list_field,omitempty"`
+}
+type SchemaDaemonDiscoverStream struct {
+	EventSchema json.RawMessage `json:"eventSchema"`
+	Mode        string          `json:"mode"`
 }
 type SchemaDaemonDiscoverWatch struct {
 	Events []string `json:"events"`
@@ -530,6 +535,11 @@ type SchemaDaemonStatusIdentity struct {
 	Instance string `json:"instance"`
 	Pid      int    `json:"pid"`
 	Version  string `json:"version"`
+}
+type SchemaDaemonStreamedError struct {
+	Code    int              `json:"code"`
+	Data    *json.RawMessage `json:"data,omitempty"`
+	Message string           `json:"message"`
 }
 type SchemaDaemonUsageUsage struct {
 	CostUsd      float64 `json:"cost_usd"`
@@ -818,6 +828,7 @@ type CoreThreadUpdateParams struct {
 	Title          *string                     `json:"title,omitempty"`
 }
 type CoreThreadUpdateResult SchemaCoreThreadThread
+type CoreThreadWatchEvent SchemaCoreThreadEvent
 type CoreThreadWatchParams struct {
 	After *uint64 `json:"after,omitempty"`
 	Id    string  `json:"id"`
@@ -879,6 +890,23 @@ type DaemonReindexParams struct{}
 type DaemonReindexResult struct{}
 type DaemonStatusParams struct{}
 type DaemonStatusResult SchemaDaemonStatusIdentity
+type DaemonStreamParams struct {
+	After      *uint64         `json:"after,omitempty"`
+	Generation *string         `json:"generation,omitempty"`
+	Id         string          `json:"id"`
+	Method     string          `json:"method"`
+	Params     json.RawMessage `json:"params"`
+}
+type DaemonStreamResult bool
+type DaemonStreamedParams struct {
+	Complete       *bool                      `json:"complete,omitempty"`
+	Error          *SchemaDaemonStreamedError `json:"error,omitempty"`
+	Events         []json.RawMessage          `json:"events"`
+	Gap            bool                       `json:"gap"`
+	Generation     string                     `json:"generation"`
+	Seq            uint64                     `json:"seq"`
+	SubscriptionId string                     `json:"subscription_id"`
+}
 type DaemonUnwatchParams struct {
 	Id string `json:"id"`
 }
@@ -1253,6 +1281,9 @@ func (v CoreThreadClient) Watch(ctx context.Context, p CoreThreadWatchParams) (C
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.thread.watch", p, &out)
 	return out, err
 }
+func (v CoreThreadClient) StreamWatch(ctx context.Context, p CoreThreadWatchParams, pos rpckit.Cursor, onBatch func(rpckit.Batch[CoreThreadWatchEvent]), onEnd func(sdk.StreamEnd)) (func() error, error) {
+	return sdk.Stream(rpckit.WithAPIVersion(ctx, Version), v.c, "core.thread.watch", p, pos, onBatch, onEnd)
+}
 func (v CoreThreadClient) WatchEvents(ctx context.Context, p CoreThreadWatchParams, onData func(CoreThreadEventsParams), onError func(error)) (func() error, error) {
 	return sdk.Watch(rpckit.WithAPIVersion(ctx, Version), v.c, "core.thread.watch", p, onData, onError)
 }
@@ -1280,6 +1311,12 @@ func (v DaemonClient) Reindex(ctx context.Context, p DaemonReindexParams) (Daemo
 func (v DaemonClient) Status(ctx context.Context, p DaemonStatusParams) (DaemonStatusResult, error) {
 	var out DaemonStatusResult
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "daemon.status", p, &out)
+	return out, err
+}
+func (v DaemonClient) Stream(ctx context.Context, p DaemonStreamParams) (DaemonStreamResult, error) {
+	var out DaemonStreamResult
+	ctx = sdk.WithWebSocket(ctx)
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "daemon.stream", p, &out)
 	return out, err
 }
 func (v DaemonClient) Unwatch(ctx context.Context, p DaemonUnwatchParams) (DaemonUnwatchResult, error) {

@@ -25,6 +25,7 @@ type cursor struct {
 }
 
 type watch struct {
+	stream *streamState
 	cursor
 	method, version string
 	params          json.RawMessage
@@ -135,9 +136,9 @@ func (s *account) start(ctx context.Context, w *watch, l *listener) (*watch, err
 		return nil, err
 	}
 	s.mu.Lock()
-	if w.method != threadWatch {
+	if w.method != threadWatch && w.stream == nil {
 		for _, existing := range s.watches {
-			if existing.method == w.method && existing.version == w.version && bytes.Equal(existing.params, w.params) {
+			if existing.stream == nil && existing.method == w.method && existing.version == w.version && bytes.Equal(existing.params, w.params) {
 				existing.listeners[l] = true
 				latest := existing.latest
 				l.mu.Lock()
@@ -172,12 +173,22 @@ func (s *account) start(ctx context.Context, w *watch, l *listener) (*watch, err
 
 func (s *account) activate(ctx context.Context, w *watch) error {
 	ctx = rpckit.WithAPIVersion(ctx, w.version)
-	if err := s.check(ctx, w.method, "ws", w.method != threadWatch); err != nil {
+	if err := s.check(ctx, w.method, "ws", w.method != threadWatch && w.stream == nil); err != nil {
 		return err
 	}
 	var params any
 	method := "daemon.watch"
-	if w.method == threadWatch {
+	if w.stream != nil {
+		method = "daemon.stream"
+		if err := s.check(rpckit.WithAPIVersion(ctx, "1.5.0"), method, "ws", false); err != nil {
+			return err
+		}
+		var err error
+		params, err = s.streamParams(w)
+		if err != nil {
+			return err
+		}
+	} else if w.method == threadWatch {
 		method = threadWatch
 		s.mu.Lock()
 		params = w.cursor
@@ -311,6 +322,11 @@ func (s *account) socket(ctx context.Context) (*rpckit.Peer, error) {
 		cancel()
 		return nil, err
 	}
+	streams, _, err := p.Subscribe("daemon.streamed")
+	if err != nil {
+		cancel()
+		return nil, err
+	}
 	s.peer.Store(p)
 	go func() {
 		defer cancel()
@@ -321,6 +337,8 @@ func (s *account) socket(ctx context.Context) (*rpckit.Peer, error) {
 				return
 			case raw := <-changes:
 				s.receive(p, raw, false)
+			case raw := <-streams:
+				s.receiveStream(p, raw)
 			case raw := <-threads:
 				s.receive(p, raw, true)
 			}
@@ -349,7 +367,9 @@ func (s *account) disconnected(p *rpckit.Peer) {
 			w.latest = nil
 		}
 		s.mu.Unlock()
-		s.fail(w, net.ErrClosed)
+		if w.stream == nil {
+			s.fail(w, net.ErrClosed)
+		}
 	}
 }
 
@@ -371,7 +391,7 @@ func (s *account) receive(p *rpckit.Peer, raw json.RawMessage, thread bool) {
 	}
 	s.mu.Lock()
 	w := s.watches[msg.ID]
-	if w == nil || thread != (w.method == threadWatch) || s.peer.Load() != p || s.ctx.Err() != nil {
+	if w == nil || w.stream != nil || thread != (w.method == threadWatch) || s.peer.Load() != p || s.ctx.Err() != nil {
 		s.mu.Unlock()
 		return
 	}

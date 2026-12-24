@@ -7,6 +7,7 @@ import (
 	"github.com/alekzonder/tariboy/next/internal/api"
 	"github.com/alekzonder/tariboy/next/internal/contract"
 	"github.com/alekzonder/tariboy/next/libs/commandkit"
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
@@ -18,6 +19,8 @@ func (s *Server) registerTransportMethods() error {
 	}
 	return errors.Join(
 		api.RegisterOperator(s.reg, "core.thread.watch", nil, s.threadWatch),
+		rpckit.DeclareStream[harnesskit.Event](s.reg, "core.thread.watch", "buffered"),
+		api.RegisterOperator(s.reg, "daemon.stream", nil, s.subscribeStream),
 		api.RegisterOperator(s.reg, "daemon.watch", nil, s.watch),
 		api.RegisterOperator(s.reg, "daemon.unwatch", nil, unwatch))
 }
@@ -45,7 +48,11 @@ func (s *Server) coreSource() (contract.Source, error) {
 	if err != nil {
 		return src, err
 	}
-	src.Methods = append(src.Methods, rpckit.Method{Name: "daemon.changed", Params: changed}, rpckit.Method{Name: "core.thread.events", Params: events})
+	streamed, err := rpckit.Schema[streamMessage]()
+	if err != nil {
+		return src, err
+	}
+	src.Methods = append(src.Methods, rpckit.Method{Name: "daemon.streamed", Params: streamed}, rpckit.Method{Name: "daemon.changed", Params: changed}, rpckit.Method{Name: "core.thread.events", Params: events})
 	return src, nil
 }
 

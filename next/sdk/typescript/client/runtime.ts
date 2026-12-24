@@ -165,6 +165,15 @@ async function wait<T>(shared: Promise<T>, signal: AbortSignal) {
   }
 }
 
+export type StreamCursor = { generation?: string, after?: bigint }
+export type StreamBatch<E> = { subscription_id: string, generation: string, seq: bigint, events: E[], gap: boolean }
+export type StreamEnd = { reason: 'complete' | 'error' | 'unsubscribe', error?: Error }
+type Stream = {
+  head: boolean
+  pending: Promise<void>
+  finish: (end: StreamEnd) => void
+}
+
 type Cursor = { id: string, run_id?: string, after?: bigint }
 type TerminalOptions = { id: string, cols: number, rows: number }
 type Options = { baseUrl: string, auth: Auth }
@@ -177,6 +186,7 @@ type Snapshot = {
   ready?: Promise<() => Promise<void>>
 }
 type Watch = {
+  stream?: Stream
   snapshot?: Snapshot
   id: string
   version: string
@@ -190,7 +200,7 @@ export function createConnection(options: Options) {
   return new Connection(options)
 }
 
-export type RpcClient = Pick<Connection, 'call' | 'watch' | 'watchThread'>
+export type RpcClient = Pick<Connection, 'call' | 'watch' | 'watchThread' | 'stream'>
 
 export class Connection {
   #base: URL
@@ -238,7 +248,10 @@ export class Connection {
     for (const socket of this.#terminals) socket.close()
     this.#terminals.clear()
     if (!close) this.#lifetime = new AbortController()
-    if (denied) for (const watch of watches) watch.onError(denied)
+    for (const watch of watches) {
+      if (watch.stream) watch.stream.finish(denied ? { reason: 'error', error: denied } : { reason: 'unsubscribe' })
+      else if (denied) watch.onError(denied)
+    }
   }
 
   close() {
@@ -354,7 +367,8 @@ export class Connection {
       const catalog = await wait(this.#discover(), signal)
       signal.throwIfAborted()
       const transport = options.transport ?? 'http'
-      this.#check(catalog, method, method === 'daemon.watch' ? '1.0.0' : version, transport)
+      const required = method === 'daemon.watch' ? '1.0.0' : method === 'daemon.stream' ? '1.5.0' : version
+      this.#check(catalog, method, required, transport)
       if (method === 'daemon.watch' && typeof params.method === 'string') {
         this.#check(catalog, params.method, version, transport, true)
       }
@@ -459,9 +473,15 @@ export class Connection {
       return
     }
     const p = message.params
+    if (message.method === 'daemon.streamed') {
+      if (!object(p) || typeof p.subscription_id !== 'string') throw new ProtocolError('Missing stream ID')
+      const watch = this.#watches.get(p.subscription_id)
+      if (watch?.stream) watch.receive(p)
+      return
+    }
     if (!object(p) || typeof p.id !== 'string') throw new ProtocolError('Invalid notification')
     const watch = this.#watches.get(p.id)
-    if (!watch || message.method !== (watch.thread ? 'core.thread.events' : 'daemon.changed')) return
+    if (!watch || watch.stream || message.method !== (watch.thread ? 'core.thread.events' : 'daemon.changed')) return
     if (watch.snapshot && ('error' in p || !('result' in p))) {
       this.#watches.delete(p.id)
       const error = p.error
@@ -498,13 +518,32 @@ export class Connection {
     await this.refresh()
     await this.#rpcSocket()
     await Promise.all(restore.map(watch => {
-      if (this.#watches.get(watch.id) === watch) return this.#activate(watch).catch(watch.onError)
+      if (this.#watches.get(watch.id) === watch) return this.#activate(watch).catch(error => {
+        if (watch.stream) watch.stream.finish({ reason: 'error', error })
+        else watch.onError(error)
+      })
     }))
   }
 
   async #activate(watch: Watch) {
     try {
-      const method = watch.thread ? 'core.thread.watch' : 'daemon.watch'
+      if (watch.stream) {
+        const name = watch.params.method as string
+        await watch.stream.pending
+        const catalog = await this.#discover()
+        this.#check(catalog, name, watch.version, 'ws')
+        const mode = (catalog.methods as ObjectValue[]).find(m => m.name === name)?.['x-tariboy-stream']
+        if (!object(mode) || !['live', 'buffered', 'persistent'].includes(String(mode.mode))) {
+          throw new CompatibilityError('Stream unavailable')
+        }
+        watch.stream.head = mode.mode === 'live'
+        if (watch.stream.head) {
+          delete watch.params.after
+          delete watch.params.generation
+        }
+        if (this.#watches.get(watch.id) !== watch) return
+      }
+      const method = watch.stream ? 'daemon.stream' : watch.thread ? 'core.thread.watch' : 'daemon.watch'
       const ok = await this.call(method, watch.params, watch.version, { transport: 'ws' })
       if (ok !== true) throw new ProtocolError('Watch refused')
     } catch (error) {
@@ -520,23 +559,82 @@ export class Connection {
     }
     this.#watches.set(id, watch)
     await this.#activate(watch)
-    return async () => {
-      if (this.#watches.get(id) !== watch) return
-      this.#watches.delete(id)
-      const socket = this.#socket
-      if (!socket) return
-      this.#stopping.add(id)
-      try {
-        // Only teardown waits for capacity. A replacement socket has no such subscription.
-        while (this.#active >= 32 && this.#socket === socket) {
-          this.#capacity ??= Promise.withResolvers<void>()
-          await this.#capacity.promise
-        }
-        if (this.#socket === socket) await this.call('daemon.unwatch', { id }, '1.0.0', { transport: 'ws' })
-      } finally {
-        this.#stopping.delete(id)
+    return () => this.#unsubscribe(watch)
+  }
+
+  async #unsubscribe(watch: Watch) {
+    const { id } = watch
+    if (this.#watches.get(id) !== watch) return
+    this.#watches.delete(id)
+    watch.stream?.finish({ reason: 'unsubscribe' })
+    const socket = this.#socket
+    if (!socket) return
+    this.#stopping.add(id)
+    try {
+      // Only teardown waits for capacity. A replacement socket has no such subscription.
+      while (this.#active >= 32 && this.#socket === socket) {
+        this.#capacity ??= Promise.withResolvers<void>()
+        await this.#capacity.promise
+      }
+      if (this.#socket === socket) await this.call('daemon.unwatch', { id }, '1.0.0', { transport: 'ws' })
+    } finally {
+      this.#stopping.delete(id)
+    }
+  }
+
+  async stream<E>(method: string, params: unknown, cursor: StreamCursor, onBatch: (batch: StreamBatch<E>) => void,
+                  onEnd: (end: StreamEnd) => void, version = '1.0.0', decode?: Decode<E>, disconnected?: OnError) {
+    if (!object(params)) throw new TypeError('Named parameters required')
+    const id = 'stream-' + ++this.#next
+    const request = { id, method, params: structuredClone(params), generation: cursor.generation,
+      after: cursor.after === undefined ? undefined : integer64(cursor.after, false) }
+    let ended = false, queued = 0
+    const stream: Stream = {
+      head: false, pending: Promise.resolve(),
+      finish(end) {
+        if (ended) return
+        ended = true
+        onEnd(end)
+      },
+    }
+    const fail = (error: Error) => {
+      if (ended) return
+      stream.finish({ reason: 'error', error })
+      void this.#unsubscribe(watch).catch(() => {})
+    }
+    const apply = async (value: ObjectValue) => {
+      if (ended) return
+      const { generation, gap, events, error, complete } = value
+      if (object(error) && typeof error.code === 'number' && typeof error.message === 'string') {
+        this.#watches.delete(id)
+        stream.finish({ reason: 'error', error: new RpcError(error.code, error.message, error.data) })
+        return
+      }
+      const seq = integer64(value.seq, false)
+      if (error !== undefined || typeof generation !== 'string' || typeof gap !== 'boolean' ||
+          !(events === null || Array.isArray(events)) || (complete !== undefined && typeof complete !== 'boolean')) {
+        throw new ProtocolError('Invalid stream batch')
+      }
+      const items = (events ?? []).map(item => decode ? decode(item) : item as E)
+      const skipped = !stream.head && ((request.generation !== undefined && request.generation !== generation) ||
+        seq !== (request.after ?? BigInt(0)) + BigInt(items.length))
+      await onBatch({ subscription_id: id, generation, seq, events: items, gap: gap || skipped })
+      request.generation = generation
+      request.after = seq
+      stream.head = false
+      if (complete) {
+        this.#watches.delete(id)
+        stream.finish({ reason: 'complete' })
       }
     }
+    const watch: Watch = {
+      id, stream, version, thread: false, params: request, onError: disconnected ?? (() => {}),
+      receive(message) {
+        if (++queued > 8) return fail(new ProtocolError('Stream consumer too slow'))
+        stream.pending = stream.pending.then(() => apply(message)).catch(fail).finally(() => { queued-- })
+      },
+    }
+    return this.#subscribe(watch)
   }
 
   async watch<R>(method: string, params: unknown, onData: (data: R) => void, onError: OnError,
@@ -579,6 +677,14 @@ export class Connection {
 
   watchThread<R>(params: Cursor, onData: (data: R) => void, onError: OnError,
                  version = '1.0.0', decode?: Decode<R>) {
+    if (compatible(version, '1.5.0')) {
+      const { id, run_id: generation, after } = params
+      return this.stream('core.thread.watch', { id }, { generation, after }, batch => {
+        if (batch.gap) onError(new ThreadGapError('Refresh thread state and available history'))
+        const message = { id, run_id: batch.generation, seq: batch.seq, events: batch.events, gap: batch.gap }
+        return onData(decode ? decode(message) : message as R)
+      }, end => { if (end.error) onError(end.error) }, version, undefined, onError)
+    }
     const cursor = { ...params }
     return this.#subscribe({
       id: cursor.id, version, thread: true, params: cursor, onError,

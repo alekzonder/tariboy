@@ -7,20 +7,26 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/next/core"
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
+// Older clients use the thread ID as the subscription ID.
 func (s *Server) threadWatch(ctx context.Context, in core.ThreadCursor) (bool, error) {
+	return s.watchThread(ctx, in.ID, in, true)
+}
+
+func (s *Server) watchThread(ctx context.Context, subscription string, in core.ThreadCursor, legacy bool) (bool, error) {
 	peer := rpckit.PeerFromContext(ctx)
 	if peer == nil || in.ID == "" || len(in.ID) > 128 {
 		return false, &rpckit.Error{Code: -32602, Message: "thread watch requires WebSocket and thread id"}
 	}
-	live, release, err := reserve(ctx, in.ID)
+	live, release, err := reserve(ctx, subscription)
 	if err != nil {
 		return false, err
 	}
 	batch, err := s.threads.Watch(ctx, in.ID, in.RunID, in.After)
-	if errors.Is(err, sql.ErrNoRows) {
+	if legacy && errors.Is(err, sql.ErrNoRows) {
 		release()
 		return false, &rpckit.Error{Code: -32000, Message: "thread not found"}
 	}
@@ -35,22 +41,23 @@ func (s *Server) threadWatch(ctx context.Context, in core.ThreadCursor) (bool, e
 			if err != nil {
 				failures++
 				if failures >= 10 || errors.Is(err, sql.ErrNoRows) {
-					peer.Close()
-					return
+					break
 				}
 			} else {
 				failures = 0
-			}
-			if err == nil && (first || batch.Gap || batch.RunID != in.RunID || batch.Seq != in.After) {
-				msg := threadEvents{in.ID, batch}
-				if peer.Notify(live, "core.thread.events", msg) != nil {
-					if live.Err() == nil {
-						peer.Close()
+				if first || batch.Gap || batch.RunID != in.RunID || batch.Seq != in.After {
+					if legacy {
+						err = peer.Notify(live, "core.thread.events", threadEvents{in.ID, batch})
+					} else {
+						page := rpckit.Page[harnesskit.Event]{Generation: batch.RunID, Seq: batch.Seq, Gap: batch.Gap, Events: batch.Events}
+						err = peer.Notify(live, "daemon.streamed", rpckit.Batch[harnesskit.Event]{SubscriptionID: subscription, Page: page})
 					}
-					return
+					if err != nil {
+						break
+					}
+					first = false
+					in.RunID, in.After = batch.RunID, batch.Seq
 				}
-				first = false
-				in.RunID, in.After = batch.RunID, batch.Seq
 			}
 			select {
 			case <-live.Done():
@@ -58,6 +65,13 @@ func (s *Server) threadWatch(ctx context.Context, in core.ThreadCursor) (bool, e
 			case <-ticker.C:
 			}
 			batch, err = s.threads.Watch(live, in.ID, in.RunID, in.After)
+		}
+		if live.Err() == nil {
+			if legacy {
+				peer.Close()
+			} else {
+				streamError(live, peer, subscription, err)
+			}
 		}
 	}()
 	return true, nil

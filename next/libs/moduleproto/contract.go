@@ -76,7 +76,14 @@ func DecodeContract(m Manifest, raw []byte) (Contract, error) {
 			}
 		}
 		prefix := method.Name[:strings.LastIndexByte(method.Name, '.')] + "."
-		for i, schema := range []json.RawMessage{method.Params, method.Result} {
+		schemas := []json.RawMessage{method.Params, method.Result}
+		if method.Stream != nil {
+			if !rpckit.ValidStreamMode(method.Stream.Mode) {
+				return Contract{}, fmt.Errorf("%s: invalid stream mode", method.Name)
+			}
+			schemas = append(schemas, method.Stream.EventSchema)
+		}
+		for i, schema := range schemas {
 			if err := checkSchema(schema, i == 0, prefix, components); err != nil {
 				return Contract{}, fmt.Errorf("%s: %w", method.Name, err)
 			}

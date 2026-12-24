@@ -13,7 +13,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
-const CoreVersion = "1.4.0"
+const CoreVersion = "1.5.0"
 const Version = "1.0.0"
 const Ref = "#/components/schemas/"
 
@@ -41,12 +41,17 @@ type Method struct {
 	Result         *Descriptor  `json:"result,omitempty"`
 	Errors         []RPCError   `json:"errors,omitempty"`
 	Transports     []string     `json:"x-tariboy-transports"`
+	Stream         *Stream      `json:"x-tariboy-stream,omitempty"`
 	Watch          *Watch       `json:"x-tariboy-watch,omitempty"`
 	Direction      string       `json:"x-tariboy-direction,omitempty"`
 }
 type RPCError struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
+}
+type Stream struct {
+	Mode        string `json:"mode"`
+	EventSchema any    `json:"eventSchema"`
 }
 type Watch struct {
 	Events    []string `json:"events,omitempty"`
@@ -123,15 +128,22 @@ func (d *Document) method(owner string, decl rpckit.Method, cmd *commandkit.Comm
 	if err = m.parameters(in, cmd); err != nil {
 		return m, err
 	}
+	if decl.Stream != nil {
+		event, err := d.schema(prefix, decl.Stream.EventSchema)
+		if err != nil || !rpckit.ValidStreamMode(decl.Stream.Mode) {
+			return m, fmt.Errorf("invalid stream declaration")
+		}
+		m.Stream = &Stream{Mode: decl.Stream.Mode, EventSchema: event}
+	}
 	if decl.Watch != nil {
 		m.Watch = &Watch{Subscribe: "daemon.watch", Notify: "daemon.changed", Cancel: "daemon.unwatch", Events: decl.Watch.Events}
 	}
 	switch decl.Name {
-	case "daemon.changed", "core.thread.events":
+	case "daemon.streamed", "daemon.changed", "core.thread.events":
 		m.Transports = []string{"ws"}
 		m.Direction = "server-to-client"
 		return m, nil
-	case "daemon.watch", "daemon.unwatch", "core.thread.watch":
+	case "daemon.stream", "daemon.watch", "daemon.unwatch", "core.thread.watch":
 		m.Transports = []string{"ws"}
 	}
 	result, err := d.schema(prefix, decl.Result)
@@ -283,6 +295,9 @@ func (d Document) UsedSchemas() map[string]any {
 		}
 		if m.Result != nil {
 			visit(m.Result.Schema)
+		}
+		if m.Stream != nil {
+			visit(m.Stream.EventSchema)
 		}
 	}
 	return used

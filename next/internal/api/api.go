@@ -254,7 +254,7 @@ func unavailable(method string) diagnostickit.Diagnostic {
 }
 
 func (a *API) discover(ctx context.Context, r *core.Runtime) (Catalog, error) {
-	public := map[string]bool{"daemon.operation.start": true, "daemon.operation.preview": true, "daemon.status": true, "daemon.identity": true, "daemon.discover": true, "core.thread.watch": true, "daemon.watch": true, "daemon.unwatch": true}
+	public := map[string]bool{"daemon.operation.start": true, "daemon.operation.preview": true, "daemon.status": true, "daemon.identity": true, "daemon.discover": true, "core.thread.watch": true, "daemon.stream": true, "daemon.watch": true, "daemon.unwatch": true}
 	for _, cmd := range a.Commands {
 		public[cmd.Method] = true
 	}
@@ -267,11 +267,11 @@ func (a *API) discover(ctx context.Context, r *core.Runtime) (Catalog, error) {
 	if err != nil {
 		return Catalog{}, a.publicError(ctx, "core.module.list", err)
 	}
-	watches := map[string]*rpckit.Watch{}
+	metadata := map[string]rpckit.Method{}
 	if r.Services != nil {
 		for _, contract := range r.Services.Contracts() {
 			for _, method := range contract.Methods {
-				watches[method.Name] = method.Watch
+				metadata[method.Name] = method
 			}
 		}
 	}
@@ -284,7 +284,7 @@ func (a *API) discover(ctx context.Context, r *core.Runtime) (Catalog, error) {
 			for _, op := range s.Methods {
 				// The manifest declares names but does not constrain the JSON payloads.
 				name := m.Name + "." + s.Name + "." + op
-				c.Methods = append(c.Methods, rpckit.Method{Name: name, Watch: watches[name], Params: json.RawMessage("{}"), Result: json.RawMessage("{}")})
+				c.Methods = append(c.Methods, rpckit.Method{Name: name, Watch: metadata[name].Watch, Stream: metadata[name].Stream, Params: json.RawMessage("{}"), Result: json.RawMessage("{}")})
 			}
 		}
 		for _, b := range m.Commands {

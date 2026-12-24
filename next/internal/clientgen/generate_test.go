@@ -90,3 +90,18 @@ func TestProviderWatchGeneration(t *testing.T) {
 		}
 	}
 }
+
+func TestProviderStream(t *testing.T) {
+	raw := strings.Replace(sample, `"x-tariboy-transports"`, `"x-tariboy-stream":{"mode":"persistent","eventSchema":{"$ref":"#/components/schemas/Node"}},"x-tariboy-transports"`, 1)
+	for lang, want := range map[string]string{"ts": "c.stream<MessagesGetEvent>", "go": "StreamGet("} {
+		files, err := Generate([]byte(raw), lang)
+		if err != nil || !strings.Contains(string(files["sample"]), want) {
+			t.Fatalf("%s: %v %s", lang, err, files["sample"])
+		}
+		for _, bad := range []string{strings.Replace(raw, "persistent", "unknown", 1), strings.Replace(raw, "schemas/Node", "schemas/Oops", 2), strings.Replace(raw, `"http","ws"`, `"http"`, 1)} {
+			if _, err := Generate([]byte(bad), lang); err == nil {
+				t.Fatalf("accepted %s", bad)
+			}
+		}
+	}
+}

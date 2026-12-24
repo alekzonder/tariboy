@@ -20,7 +20,7 @@ type object = map[string]any
 type operation struct {
 	name                        string
 	parts                       []string
-	input, output               any
+	input, output, event        any
 	watch, notify, ws, document bool
 	path, action                string
 }
@@ -146,6 +146,12 @@ func rpcClient(d contract.Document, owner string) (client, error) {
 			return c, fmt.Errorf("unsupported watch or notification")
 		}
 		op := operation{name: m.Name, parts: parts, watch: m.Watch != nil, notify: m.Direction == "server-to-client", ws: !slices.Contains(m.Transports, "http")}
+		if m.Stream != nil {
+			if m.Direction != "" || !slices.Contains(m.Transports, "ws") || !rpckit.ValidStreamMode(m.Stream.Mode) || m.Stream.EventSchema == nil {
+				return c, fmt.Errorf("invalid stream %s", m.Name)
+			}
+			op.event = m.Stream.EventSchema
+		}
 		fields := object{}
 		var required []any
 		for _, p := range m.Params {
@@ -253,6 +259,11 @@ func (c client) generate(lang string) ([]byte, error) {
 		return nil, err
 	}
 	for _, op := range c.ops {
+		if op.event != nil {
+			if err := g.declare(op.base()+"Event", op.event); err != nil {
+				return nil, err
+			}
+		}
 		if err := g.declare(op.base()+"Params", op.input); err != nil {
 			return nil, err
 		}
