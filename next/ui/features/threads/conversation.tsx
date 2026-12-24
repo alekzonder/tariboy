@@ -61,7 +61,7 @@ export function Thread() {
                 : "Thread not found"
           }
         >
-          {error?.message}
+          {error?.message !== "Server unavailable" && error?.message}
         </EmptyState>
       </Session>
     );
@@ -169,25 +169,51 @@ function Feed({
 }) {
   const cards = useRef<HTMLDivElement>(null);
   const feed = useRef<HTMLDivElement>(null);
-  const [hidden, setHidden] = useState<HTMLElement>();
-  const index = Number(hidden?.dataset.index);
+  const [hidden, setHidden] = useState<{
+    card: HTMLElement;
+    index: number;
+    snapshot: Model["permissions"];
+  }>();
+  const index = hidden?.snapshot === model.permissions ? hidden.index : -1;
   const request = model.permissions[index];
   useLayoutEffect(() => {
-    if (!cards.current || !window.IntersectionObserver) return;
-    const outside = new Set<HTMLElement>();
+    const container = cards.current;
+    if (!container || !window.IntersectionObserver) return;
+    const outside = new WeakSet<Element>();
+    let active = true;
+    const update = () => {
+      if (!active) return;
+      // Cards can leave the viewport in reverse order when scrolling up.
+      const card = Array.from(container.children).find((el) => outside.has(el));
+      setHidden(
+        card instanceof HTMLElement
+          ? {
+              card,
+              index: Number(card.dataset.index),
+              snapshot: model.permissions,
+            }
+          : undefined,
+      );
+    };
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
-          const card = entry.target as HTMLElement;
-          if (entry.isIntersecting) outside.delete(card);
-          else outside.add(card);
+          if (entry.isIntersecting) outside.delete(entry.target);
+          else outside.add(entry.target);
         }
-        setHidden(Array.from(outside).find((card) => card.isConnected));
+        update();
       },
       { root: feed.current },
     );
-    for (const card of cards.current.children) observer.observe(card);
-    return () => observer.disconnect();
+    for (const card of container.children) observer.observe(card);
+    // A successful response may remove a hidden card before the next watch.
+    const changes = new MutationObserver(update);
+    changes.observe(container, { childList: true });
+    return () => {
+      active = false;
+      changes.disconnect();
+      observer.disconnect();
+    };
   }, [model.permissions]);
   const column = useRef<HTMLDivElement>(null);
   const { ids, items, isLoading, notice, reading } = model;
@@ -305,8 +331,8 @@ function Feed({
           className="review-request"
           variant="outlined"
           onClick={() => {
-            hidden.scrollIntoView({ block: "start" });
-            hidden.focus({ preventScroll: true });
+            hidden.card.scrollIntoView({ block: "start" });
+            hidden.card.focus({ preventScroll: true });
           }}
         >
           Review {request.Category || "permission"} · {index + 1} of{" "}

@@ -224,15 +224,22 @@ for (const width of [320, 1366]) {
       await expect(feed.getByText("Review section 32.")).toHaveCount(1);
       await page.evaluate(() => document.fonts.ready);
       await feed.press("Home");
+      const first = page.getByRole("region", { name: /Permission 1/ });
+      await expect.poll(() => feed.evaluate((node) => node.scrollTop)).toBe(0);
+      await expect(
+        feed.getByText("Review section 1.", { exact: true }),
+      ).toBeInViewport();
+      await expect(first).not.toBeInViewport();
       const notice = page.getByRole("button", {
         name: /Review read.*1 of 2.*CHANGELOG.md/,
       });
-      await expect(notice).toBeVisible();
+      await expect(notice).toBeInViewport();
       await capture("compact");
       await notice.press("Enter");
-      await expect(
-        page.getByRole("region", { name: /Permission 1/ }),
-      ).toBeFocused();
+      await expect(first).toBeFocused();
+      await expect(first).toBeInViewport();
+      await expect(first.getByText("CHANGELOG.md")).toBeInViewport();
+      await expect(notice).toHaveCount(0);
       await capture("permissions");
       await button("Deny once").press("Enter");
       await expect(button("Attention center (3)")).toBeVisible();
