@@ -146,3 +146,80 @@ for (const width of [1366, 320]) {
     expect((await b.thread.get({ id: thread.id })).status).toBe("new");
   });
 }
+
+for (const width of [1366, 320]) {
+  test("sendAndCancel at " + width + "px", async ({ page, servers }) => {
+    const { a, origin } = servers;
+    const title = "Review thread permissions";
+    const { id } = await a.thread.create({
+      title,
+      cwd: a.cwd,
+      harness: "opencode",
+      permission_mode: "default",
+    });
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(origin + "/w/default/threads");
+    const canvas = page.locator(".canvas");
+    const open = canvas.getByRole("link", {
+      name: /Review thread permissions/,
+    });
+    await open.press("Enter");
+    const input = canvas.getByRole("textbox", { name: "Message" });
+    const send = canvas.getByRole("button", { name: "Send", exact: true });
+    const cancel = canvas.getByRole("button", { name: "Cancel turn" });
+    const waiting = canvas.getByText("Waiting for permission");
+    const status = canvas.locator(".activity");
+    await input.fill("Check the permissions");
+    await input.press("Shift+Enter");
+    await input.pressSequentially("Ask before changing files.");
+    await expect(send).toBeEnabled();
+    await input.press("Enter");
+    await expect(input).toHaveValue("");
+    await expect(canvas.getByText("begin", { exact: true })).toBeVisible();
+    await expect(waiting).toBeVisible();
+    await expect(cancel).toBeEnabled();
+    await capture(page, "permission");
+    if (width === 320)
+      await page.getByRole("button", { name: "Toggle sidebar" }).press("Enter");
+    await page
+      .getByRole("link", { name: "Threads", exact: true })
+      .press("Enter");
+    await expect(open).toContainText("permission");
+    await open.press("Enter");
+    await expect(waiting).toBeVisible();
+    await expect(canvas.getByText("begin", { exact: true })).toBeVisible();
+    await cancel.press("Enter");
+    await expect(status).toHaveText("ready");
+    await expect(input).toBeFocused();
+    await input.fill("Review the new thread composer");
+    await expect(send).toBeEnabled();
+    await send.press("Enter");
+    await expect(waiting).toBeVisible();
+    await input.fill("Try a follow-up");
+    await expect(send).toBeEnabled();
+    await input.press("Enter");
+    await input.fill("Save this draft");
+    await expect(canvas.getByText(/Failed to send/)).toBeVisible();
+    await expect(input).toHaveValue("Save this draft");
+    await expect(canvas.getByRole("button", { name: "Retry" })).toBeEnabled();
+    await canvas.getByRole("button", { name: "Dismiss" }).press("Enter");
+    const permission = (await a.thread.get({ id })).permissions![0];
+    await a.thread.respond({
+      id,
+      permission: permission.PermissionID,
+      choice: permission.Choices![0],
+    });
+    await expect(waiting).toBeHidden();
+    await expect(status).toHaveText("ready");
+    await expect(canvas.locator("pre code")).toContainText(
+      "const ready = true;",
+    );
+    await expect(input).toHaveValue("Save this draft");
+    await capture(page, "conversation");
+    await input.fill("reject");
+    await input.press("Enter");
+    await expect(
+      canvas.getByText("The harness rejected this message."),
+    ).toBeVisible();
+  });
+}

@@ -1,0 +1,13 @@
+{
+  "name": "@tariboy/conversation",
+  "version": "0.1.0",
+  "type": "module",
+  "files": ["src/index.ts", "src/store.ts"],
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "peerDependencies": {
+    "@tariboy/core-client": "^0.1.0",
+    "react": "^19.0.0"
+  }
+}

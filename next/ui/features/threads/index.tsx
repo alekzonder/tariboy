@@ -1,6 +1,7 @@
 import { defineModule } from "@tariboy/ui-sdk";
 import { CreateThread } from "./create";
-import { Thread, ThreadList, ThreadNavigation } from "./sidebar";
+import { Thread } from "./conversation";
+import { ThreadList, ThreadNavigation } from "./sidebar";
 
 export const threads = defineModule({
   id: "core",

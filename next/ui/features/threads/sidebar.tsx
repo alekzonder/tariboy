@@ -10,7 +10,6 @@ import {
   Link,
   useServers,
   useConnection,
-  useWatch,
   useWorkspaceContext,
   useWorkspaceWatch,
 } from "@tariboy/ui-sdk";
@@ -156,41 +155,5 @@ function ServerError({ id, message }: { id: string; message: string }) {
         ? "Sign in through Workspace settings."
         : message}
     </ValidationMessage>
-  );
-}
-
-export function Thread() {
-  const { serverId, params } = useWorkspaceContext();
-  const servers = useServers();
-  const { data, error, isLoading } = useWatch(
-    threadList,
-    {},
-    { serverId: serverId! },
-  );
-  const thread = data?.find((row) => row.id === params.id);
-  return (
-    <Session empty>
-      <div style={{ margin: "auto", overflowWrap: "anywhere" }}>
-        {thread ? (
-          <EmptyState
-            title={thread.title || thread.native_title || "Untitled thread"}
-          >
-            {serverName(servers, serverId!)} · {thread.cwd} · {thread.status}
-          </EmptyState>
-        ) : (
-          <EmptyState
-            title={
-              error
-                ? "Server unavailable"
-                : isLoading
-                  ? "Loading thread…"
-                  : "Thread not found"
-            }
-          >
-            {error?.message}
-          </EmptyState>
-        )}
-      </div>
-    </Session>
   );
 }
