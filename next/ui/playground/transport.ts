@@ -4,6 +4,7 @@ import type {
   CoreThreadCancelParams,
   CoreThreadCreateParams,
   CoreThreadEventsParams,
+  CoreThreadSendParams,
   CoreThreadGetResult as Thread,
   SchemaCoreThreadEvent as Event,
 } from "@tariboy/core-client";
@@ -120,7 +121,10 @@ export function createTransport(
     });
     return {};
   }
-  function send(row: Thread) {
+  function send(
+    row: Thread,
+    { text, client_request_id }: CoreThreadSendParams,
+  ) {
     if (row.request_id) throw new RpcError(-32000, "Session busy");
     if (scenario === "send-error")
       throw new RpcError(-32000, "harness rejected request");
@@ -137,6 +141,7 @@ export function createTransport(
       status: "running",
     };
     let gap = false;
+    const lost = scenario === "lost-reply";
     function emit(
       Kind: string,
       Text: string,
@@ -157,6 +162,7 @@ export function createTransport(
         ...extra,
       };
       log.push(event);
+      if (lost && Kind === "user") return event;
       if (scenario === "reading-position" && ItemID === "missing") {
         gap = true;
         return event;
@@ -174,6 +180,11 @@ export function createTransport(
       return event;
     }
     update(active);
+    if (client_request_id) emit("user", text, "prompt", { client_request_id });
+    if (lost) {
+      finish(active);
+      throw new ConnectionError("Lost reply");
+    }
     if (scenario === "reading-position")
       emit("message", "Recovered from native history.", "missing");
     emit("delta", "Checking ", "summary");
@@ -213,7 +224,7 @@ export function createTransport(
         }, 1200),
       );
     }
-    return {};
+    return { client_request_id };
   }
   function dispatch(method: string, params: unknown) {
     if (method === "core.harness.list") return [harness];
@@ -230,7 +241,7 @@ export function createTransport(
       case "core.thread.history":
         return events.get(id);
       case "core.thread.send":
-        return send(row);
+        return send(row, params as CoreThreadSendParams);
       case "core.thread.cancel":
         if (
           !request_id ||
@@ -263,12 +274,21 @@ export function createTransport(
         snapshots.delete(publish);
       };
     },
-    async watchThread({ id }, next, _fail, _version, decode) {
+    async watchThread({ id, after }, next, _fail, _version, decode) {
       check();
       const receive = (batch: CoreThreadEventsParams) => {
         if (batch.id === id) next(reply(batch, decode));
       };
       streams.add(receive);
+      const log = events.get(id);
+      if (scenario === "lost-reply" && log?.length)
+        receive({
+          id,
+          run_id: "run-" + id,
+          seq: log.at(-1)!.Seq,
+          gap: false,
+          events: log.filter((e) => e.Seq > (after ?? BigInt(0))),
+        });
       return async () => {
         streams.delete(receive);
       };

@@ -20,6 +20,7 @@ type Profile = {
   id: string;
   rpc: RpcClient;
   transport?: Connection;
+  scope?: string[];
   discovery: number;
   watching: boolean;
 };
@@ -35,7 +36,8 @@ export const unavailable: RpcClient = {
   },
 };
 export function createConnections(
-  clear: (serverId: string) => void,
+  clear: (serverId: string, prefix?: string[]) => Promise<void>,
+  persistent: boolean,
   fixture?: Fixture,
 ) {
   const profiles = new Map<string, Profile>();
@@ -43,15 +45,25 @@ export function createConnections(
   function set(id: string, state: ConnectionState) {
     states.setState({ [id]: state });
   }
-  async function disconnect(id: string, logout = true) {
+  async function disconnect(
+    id: string,
+    reason: "logout" | "forget" | "revoked" | "close" = "logout",
+  ) {
     const current = profiles.get(id);
     profiles.delete(id);
-    clear(id);
+    const cleared = clear(
+      id,
+      reason === "forget"
+        ? [location.origin, id]
+        : reason === "close"
+          ? undefined
+          : current?.scope,
+    );
     set(id, { status: "signed-out", apis: {} });
     const c = current?.transport;
-    if (!c) return;
+    if (!c) return cleared;
     try {
-      if (logout) await c.logout();
+      if (reason === "logout" || reason === "forget") await c.logout();
     } catch {
       if (!profiles.has(id))
         set(id, {
@@ -63,13 +75,14 @@ export function createConnections(
         });
     } finally {
       c.close();
+      await cleared;
     }
   }
   function fail(id: string, profile: Profile, error: unknown) {
     if (profiles.get(id) !== profile) return;
     profile.discovery++;
     if (error instanceof HttpError && [401, 403].includes(error.status)) {
-      void disconnect(id, false);
+      void disconnect(id, "revoked");
       return;
     }
     set(id, {
@@ -81,7 +94,7 @@ export function createConnections(
       ),
     });
   }
-  async function discover(id: string, profile: Profile) {
+  async function discover(id: string, profile: Profile, server?: Server) {
     const c = profile.transport!;
     const request = ++profile.discovery;
     try {
@@ -95,6 +108,19 @@ export function createConnections(
         !Object.values(apis).every((v) => typeof v === "string")
       )
         throw new Error("Invalid API catalog");
+      if (server && persistent) {
+        const scope = await identify(c, server);
+        if (profiles.get(id) !== profile || request !== profile.discovery)
+          return;
+        if (!scope || JSON.stringify(profile.scope) !== JSON.stringify(scope)) {
+          if (profile.scope || states.getState()[id]?.profileId) {
+            void clear(id);
+            profile.id = crypto.randomUUID();
+            profile.rpc = bind(id, profile, c);
+          }
+          profile.scope = scope;
+        }
+      }
       set(id, {
         status: "connected",
         profileId: profile.id,
@@ -103,6 +129,59 @@ export function createConnections(
     } catch (error) {
       if (request === profile.discovery) fail(id, profile, error);
     }
+  }
+  function bind(id: string, profile: Profile, client: RpcClient): RpcClient {
+    const token = profile.id;
+    const active = () => profiles.get(id) === profile && profile.id === token;
+    function ensureCurrent() {
+      if (!active() || states.getState()[id]?.status !== "connected")
+        throw new ConnectionError("Server unavailable");
+    }
+    function onError(error: unknown) {
+      if (
+        active() &&
+        error instanceof HttpError &&
+        [401, 403].includes(error.status)
+      )
+        fail(id, profile, error);
+    }
+    function current<T>(receive: (value: T) => void) {
+      return (value: T) => {
+        if (active() && states.getState()[id]?.status === "connected")
+          receive(value);
+      };
+    }
+    return {
+      async call(...args) {
+        ensureCurrent();
+        try {
+          const value = await client.call(...args);
+          ensureCurrent();
+          return value;
+        } catch (error) {
+          onError(error);
+          throw error;
+        }
+      },
+      async watch(method, params, next, error, ...rest) {
+        ensureCurrent();
+        return client
+          .watch(method, params, current(next), current(error), ...rest)
+          .catch((error) => {
+            onError(error);
+            throw error;
+          });
+      },
+      async watchThread(params, next, error, ...rest) {
+        ensureCurrent();
+        return client
+          .watchThread(params, current(next), current(error), ...rest)
+          .catch((error) => {
+            onError(error);
+            throw error;
+          });
+      },
+    };
   }
   async function start(server: Server, credentials?: Credentials) {
     const { id } = server;
@@ -130,59 +209,14 @@ export function createConnections(
           auth: server.mode === "local" ? anonymous() : session(),
         });
     const client = fixture?.client(id) ?? transport!;
-    function ensureCurrent() {
-      if (
-        profiles.get(id) !== profile ||
-        states.getState()[id]?.status !== "connected"
-      )
-        throw new ConnectionError("Server unavailable");
-    }
-    function onError(error: unknown) {
-      if (error instanceof HttpError && [401, 403].includes(error.status))
-        fail(id, profile, error);
-    }
-    function current<T>(receive: (value: T) => void) {
-      return (value: T) => {
-        if (profiles.get(id) === profile) receive(value);
-      };
-    }
     const profile: Profile = {
       id: crypto.randomUUID(),
       transport,
       discovery: 0,
       watching: false,
-      rpc: {
-        async call(...args) {
-          ensureCurrent();
-          try {
-            const value = await client.call(...args);
-            ensureCurrent();
-            return value;
-          } catch (error) {
-            onError(error);
-            throw error;
-          }
-        },
-        async watch(method, params, next, error, ...rest) {
-          ensureCurrent();
-          return client
-            .watch(method, params, current(next), current(error), ...rest)
-            .catch((error) => {
-              onError(error);
-              throw error;
-            });
-        },
-        async watchThread(params, next, error, ...rest) {
-          ensureCurrent();
-          return client
-            .watchThread(params, current(next), current(error), ...rest)
-            .catch((error) => {
-              onError(error);
-              throw error;
-            });
-        },
-      },
+      rpc: unavailable,
     };
+    profile.rpc = bind(id, profile, client);
     profiles.set(id, profile);
     if (!transport) return connectFixture(id, profile);
     set(id, { status: "connecting", apis: {} });
@@ -204,10 +238,11 @@ export function createConnections(
         return;
       }
     }
-    if (profiles.get(id) === profile) await monitor(id, profile);
+    if (profiles.get(id) === profile) await monitor(server, profile);
   }
-  async function monitor(id: string, profile: Profile) {
-    await discover(id, profile);
+  async function monitor(server: Server, profile: Profile) {
+    const { id } = server;
+    await discover(id, profile, server);
     if (
       profiles.get(id) !== profile ||
       profile.watching ||
@@ -217,7 +252,13 @@ export function createConnections(
     try {
       await createCoreClient(profile.transport!).core.module.list.watch(
         {},
-        () => void discover(id, profile),
+        () => {
+          if (
+            profiles.get(id) === profile &&
+            states.getState()[id]?.status === "connected"
+          )
+            void discover(id, profile);
+        },
         (error) => fail(id, profile, error),
       );
       profile.watching = true;
@@ -237,10 +278,12 @@ export function createConnections(
     const profile = profiles.get(id);
     if (!profile) return start(server);
     if (!profile.transport) return connectFixture(id, profile);
+    if (states.getState()[id]?.status === "connecting") return;
+    profile.discovery++;
     set(id, { status: "connecting", apis: {}, profileId: profile.id });
     try {
       await profile.transport.reconnect();
-      if (profiles.get(id) === profile) await monitor(id, profile);
+      if (profiles.get(id) === profile) await monitor(server, profile);
     } catch (error) {
       fail(id, profile, error);
     }
@@ -250,9 +293,38 @@ export function createConnections(
     start,
     disconnect,
     reconnect,
+    profile: (id: string) =>
+      states.getState()[id]?.status === "connected"
+        ? profiles.get(id)
+        : undefined,
     rpc: (id: string) => profiles.get(id)?.rpc ?? unavailable,
     close() {
-      for (const id of profiles.keys()) void disconnect(id, false);
+      for (const id of profiles.keys()) void disconnect(id, "close");
     },
   };
+}
+
+async function identify(client: RpcClient, server: Server) {
+  try {
+    const { installation_id, principal_id } = await createCoreClient(
+      client,
+    ).daemon.identity({});
+    if (
+      typeof installation_id === "string" &&
+      installation_id.trim() &&
+      typeof principal_id === "string" &&
+      principal_id.trim()
+    )
+      return [
+        location.origin,
+        server.id,
+        server.url,
+        installation_id,
+        principal_id,
+      ];
+  } catch (error) {
+    if (error instanceof HttpError && [401, 403].includes(error.status))
+      throw error;
+    // Without a verified owner, a fresh in-memory profile can still use the server.
+  }
 }

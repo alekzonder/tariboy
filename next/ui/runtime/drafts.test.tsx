@@ -1,0 +1,281 @@
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
+import { createConnection, HttpError } from "@tariboy/client";
+import { useConversation } from "@tariboy/conversation";
+import { useDraft } from "../features/threads/delivery";
+import { createScenario } from "../playground/scenarios";
+import {
+  createCoreClient,
+  version,
+  type DaemonIdentityResult,
+} from "@tariboy/core-client";
+import { useConnection } from "@tariboy/ui-sdk";
+import { Provider } from "./provider";
+import { createRegistry } from "./registry";
+import { createWorkspaces } from "./workspaces";
+import * as db from "./drafts";
+
+vi.mock("@tariboy/client", { spy: true });
+vi.mock("./drafts", { spy: true });
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
+  localStorage.clear();
+  vi.unstubAllGlobals();
+});
+
+const alice = { installation_id: "one", principal_id: "alice" };
+const bob = { ...alice, principal_id: "bob" };
+const server = {
+  id: "A",
+  mode: "secure",
+  name: "Studio",
+  url: "https://studio.example/",
+};
+function fixture() {
+  vi.stubGlobal("location", new URL("https://ui.example/w/default/threads"));
+  localStorage.setItem(
+    "tariboy.workspaces",
+    JSON.stringify({
+      servers: [server],
+      groups: [{ id: "default", name: "Default", serverIds: ["A"] }],
+    }),
+  );
+  const call = vi.fn().mockResolvedValue(alice);
+  vi.mocked(createConnection).mockImplementation(
+    () =>
+      ({
+        login: vi.fn(),
+        logout: vi.fn(),
+        close: vi.fn(),
+        reconnect: vi.fn(),
+        call,
+        refresh: async () => ({ "x-tariboy-apis": { core: version } }),
+        watch: async () => async () => {},
+      }) as unknown as ReturnType<typeof createConnection>,
+  );
+  const saved = new Map<string, string>();
+  vi.mocked(db.readDraft).mockImplementation(async (key) =>
+    saved.get(JSON.stringify(key)),
+  );
+  vi.mocked(db.writeDraft).mockImplementation(async (key, value) => {
+    if (value) saved.set(JSON.stringify(key), value);
+    else saved.delete(JSON.stringify(key));
+  });
+  vi.mocked(db.clearDrafts).mockImplementation(async (prefix) => {
+    for (const key of saved.keys())
+      if (prefix.every((id, i) => JSON.parse(key)[i] === id)) saved.delete(key);
+  });
+  let edit!: (value: string) => void;
+  function Row() {
+    const { status } = useConnection("A");
+    const [draft, setDraft] = useDraft("A", "42");
+    edit = setDraft;
+    return (
+      <input
+        aria-label={status}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+      />
+    );
+  }
+  async function mount() {
+    const model = createWorkspaces();
+    const view = render(
+      <Provider runtime={createRegistry()} workspaces={model}>
+        <Row />
+      </Provider>,
+    );
+    await screen.findByLabelText("signed-out");
+    const login = async (identity: DaemonIdentityResult) => {
+      call.mockResolvedValue(identity);
+      await act(async () =>
+        model.login("A", { user: "login", password: "secret" }),
+      );
+    };
+    return { ...view, model, login };
+  }
+  return { mount, saved, call, getEdit: () => edit };
+}
+
+const value = () => screen.getByLabelText<HTMLInputElement>("connected").value;
+function type(value: string) {
+  fireEvent.change(screen.getByLabelText("connected"), { target: { value } });
+}
+
+test("draftIsolation across reload, principal and installation changes at the same address", async () => {
+  const { mount, saved, call, getEdit } = fixture();
+  const first = await mount();
+  await first.login(alice);
+  type("private");
+  const stale = getEdit();
+  expect(call).toHaveBeenCalledWith(
+    "daemon.identity",
+    {},
+    version,
+    undefined,
+    expect.any(Function),
+  );
+  expect([...saved.keys()].map((k) => JSON.parse(k))).toEqual([
+    [location.origin, "A", server.url, "one", "alice", "core", "draft/42"],
+  ]);
+  expect(JSON.stringify(localStorage)).not.toContain("private");
+  first.unmount();
+  const { model, login } = await mount();
+  await login(alice);
+  expect(value()).toBe("private");
+  await act(async () => model.reconnect("A"));
+  expect(value()).toBe("private");
+  call.mockResolvedValue(bob);
+  await act(async () => model.reconnect("A"));
+  expect(value()).toBe("");
+  type("bob's draft");
+  call.mockResolvedValue({ ...bob, installation_id: "two" });
+  await act(async () => model.reconnect("A"));
+  expect(value()).toBe("");
+  type("new installation");
+  act(() => stale("stale edit"));
+  await act(async () => model.disconnect("A"));
+  expect([...saved.values()]).toEqual(["private", "bob's draft"]);
+  act(() => model.forget("A"));
+  expect(saved.size).toBe(0);
+});
+
+test("late reads cannot overwrite edits, including clearing a draft", async () => {
+  const { mount } = fixture();
+  const old = Promise.withResolvers<string>();
+  vi.mocked(db.readDraft).mockImplementationOnce(() => old.promise);
+  const { login } = await mount();
+  await login(alice);
+  type("typed first");
+  type("");
+  await act(async () => old.resolve("old"));
+  expect(value()).toBe("");
+});
+
+test("failed or malformed identity keeps drafts in memory and hidden after reconnect", async () => {
+  const { mount, call } = fixture();
+  const { model, login } = await mount();
+  call.mockRejectedValueOnce(new Error("unavailable"));
+  await login(alice);
+  type("memory only");
+  expect(value()).toBe("memory only");
+  expect(db.writeDraft).not.toHaveBeenCalled();
+  call.mockResolvedValueOnce({ ...alice, principal_id: " " });
+  await act(async () => model.reconnect("A"));
+  expect(value()).toBe("");
+  expect(db.readDraft).not.toHaveBeenCalled();
+  call.mockRejectedValueOnce(new HttpError(401));
+  await act(async () => model.reconnect("A"));
+  await screen.findByLabelText("signed-out");
+});
+
+test("sign out during identity confirmation cannot reactivate a stale account", async () => {
+  const { mount, call, saved } = fixture();
+  const pending = Promise.withResolvers<DaemonIdentityResult>();
+  const { model, login } = await mount();
+  call.mockReturnValueOnce(pending.promise);
+  let old!: Promise<void>;
+  act(() => {
+    old = model.login("A", { user: "a", password: "secret" });
+  });
+  await waitFor(() => expect(call).toHaveBeenCalledOnce());
+  await act(async () => model.disconnect("A"));
+  await login(bob);
+  type("current");
+  await act(async () => {
+    pending.resolve(alice);
+    await old;
+  });
+  expect(value()).toBe("current");
+  expect([...saved.keys()].map((k) => JSON.parse(k)[4])).toEqual(["bob"]);
+});
+
+test("unavailable storage leaves the composer usable", async () => {
+  const { mount } = fixture();
+  vi.mocked(db.readDraft).mockRejectedValue(new Error("disabled"));
+  vi.mocked(db.writeDraft).mockRejectedValue(new Error("quota"));
+  const { login } = await mount();
+  await login(alice);
+  type("fallback");
+  expect(value()).toBe("fallback");
+});
+
+test("a reconnect hides private text while identity is unresolved and invalidates old RPC references on change", async () => {
+  const { mount, call, getEdit } = fixture();
+  const { model, login } = await mount();
+  await login(alice);
+  type("private");
+  const stale = getEdit();
+  const rpc = model.connections.rpc("A");
+  const identity = Promise.withResolvers<DaemonIdentityResult>();
+  call.mockReturnValueOnce(identity.promise);
+  let pending!: Promise<void>;
+  act(() => {
+    pending = model.reconnect("A");
+  });
+  await screen.findByLabelText("connecting");
+  expect(screen.queryByDisplayValue("private")).toBeNull();
+  await act(async () => {
+    identity.resolve(bob);
+    await pending;
+  });
+  act(() => stale("discard"));
+  expect(value()).toBe("");
+  await expect(rpc.call("core.thread.send", {}, version)).rejects.toThrow(
+    "unavailable",
+  );
+});
+
+test("draftIsolation survives eviction of the inactive timeline and matching thread IDs on two servers", async () => {
+  vi.stubGlobal("location", new URL("https://ui.example/w/default/threads"));
+  const scenario = createScenario("reading-position");
+  const model = createWorkspaces(scenario);
+  const registry = createRegistry();
+  const thread = createCoreClient(scenario.client("A")).core.thread;
+  const [row] = (await thread.history({ id: "1" }))!;
+  const source = {
+    ...thread,
+    history: async () => [{ ...row, Text: "x".repeat(2200000) }],
+  };
+  const view = renderHook(
+    (serverId: string) => {
+      const { profileId } = useConnection(serverId);
+      const [text, edit] = useDraft(serverId, "1");
+      const { ids, isLoading } = useConversation(
+        { serverId, profileId: profileId ?? "", id: "1" },
+        source,
+      );
+      return { text, edit, ids, isLoading };
+    },
+    {
+      initialProps: "A",
+      wrapper: ({ children }) => (
+        <Provider runtime={registry} workspaces={model}>
+          {children}
+        </Provider>
+      ),
+    },
+  );
+  await waitFor(() => expect(view.result.current.ids).toHaveLength(1));
+  act(() => view.result.current.edit("on A"));
+  view.rerender("B");
+  await waitFor(() => expect(view.result.current.isLoading).toBe(false));
+  expect(view.result.current.text).toBe("");
+  act(() => view.result.current.edit("on B"));
+  view.rerender("A");
+  expect(view.result.current.ids).toHaveLength(0);
+  expect(view.result.current.text).toBe("on A");
+  view.unmount();
+  scenario.reset();
+});

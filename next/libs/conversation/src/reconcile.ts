@@ -13,6 +13,10 @@ function identity(run: string, e: Event, request = e.RequestID) {
   return JSON.stringify([run, e.SessionID, request, kind(e), e.ItemID]);
 }
 
+export function promptKey(requestId: string) {
+  return "prompt/" + requestId;
+}
+
 export function append(
   items: Timeline,
   events: Event[],
@@ -23,16 +27,19 @@ export function append(
   for (const [index, e] of events.entries()) {
     if (!["user", "message", "tool", "error", "plan"].includes(kind(e)))
       continue;
-    let key = e.ItemID
-      ? identity(run, e)
-      : JSON.stringify([
-          run,
-          native ? "history" : "live",
-          e.SessionID,
-          e.RequestID,
-          kind(e),
-          native ? index : String(e.Seq),
-        ]);
+    let key =
+      e.Kind === "user" && e.client_request_id
+        ? promptKey(e.client_request_id)
+        : e.ItemID
+          ? identity(run, e)
+          : JSON.stringify([
+              run,
+              native ? "history" : "live",
+              e.SessionID,
+              e.RequestID,
+              kind(e),
+              native ? index : String(e.Seq),
+            ]);
     const previous = last && items.get(last);
     if (
       e.Kind === "delta" &&
@@ -62,9 +69,14 @@ export function append(
 function aliases(history: Timeline, live: Timeline, run: string) {
   const keys = new Map<string, string | null>();
   for (const [id, e] of live) {
-    if (!("ItemID" in e) || !e.ItemID || identity(run, e) !== id) continue;
+    if (!("ItemID" in e) || !e.ItemID) continue;
+    const exact = identity(run, e);
+    if (exact !== id) {
+      if (e.Kind !== "user" || !e.client_request_id) continue;
+      if (history.has(exact)) keys.set(exact, id);
+    }
     const candidate = identity(run, e, "");
-    if (history.has(candidate))
+    if (candidate !== exact && history.has(candidate))
       keys.set(candidate, keys.has(candidate) ? null : id);
   }
   return keys;

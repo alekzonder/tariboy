@@ -12,6 +12,7 @@ export const scenarios = {
   "incompatible-api": "Incompatible API",
   "permission-request": "Permission on send",
   "send-error": "Reject send",
+  "lost-reply": "Lost reply until reconnect",
 };
 
 export function createScenario(id: string) {

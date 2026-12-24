@@ -44,7 +44,8 @@ export type MutationOptions = Target & {
   strategy?: "pending" | "confirmed" | "optimistic";
 };
 export type PreferenceOptions =
-  { scope: "device" | "workspace" } | ({ scope: "server" } & Target);
+  | { scope: "device" | "workspace" }
+  | ({ scope: "server"; draft?: true } & Target);
 
 export interface DataHost {
   servers(requirement?: ApiRequirement): Server[];

@@ -199,6 +199,7 @@ test("send stays outside history while pending and never retries a lost reply", 
   expect(source.send).toHaveBeenCalledExactlyOnceWith({
     id: ref.id,
     text: "follow-up",
+    client_request_id: expect.any(String),
   });
   observer.unmount();
 });

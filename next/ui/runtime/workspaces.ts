@@ -96,13 +96,11 @@ export function createWorkspaces(
     }),
   );
   const queries = createQueries();
-  const preferences = createPreferences(!options);
   const recent = new Map<string, ResourceRef[]>();
   const paths = new Map<string, { path: string; serverId?: string }>();
   const connections = createConnections(
-    (id) => {
+    (id, prefix): Promise<void> => {
       queries.clear(id);
-      preferences.clear(id);
       for (const [group, refs] of recent)
         recent.set(
           group,
@@ -110,10 +108,18 @@ export function createWorkspaces(
         );
       for (const [group, route] of paths)
         if (route.serverId === id) paths.delete(group);
+      return preferences.clear(id, prefix);
     },
+    !options,
     options?.client
       ? { client: options.client, apis: options.apis }
       : undefined,
+  );
+  const preferences = createPreferences(!options, connections.profile, () =>
+    store.setState({
+      warning:
+        "Draft storage unavailable. Changes may not be saved or cleared on this device.",
+    }),
   );
   const state = store.getState;
   let saved: string | null = null;
@@ -235,7 +241,7 @@ export function createWorkspaces(
       if (id) {
         const old = server(id);
         if (old.url !== next.url || old.mode !== next.mode)
-          void connections.disconnect(id);
+          void connections.disconnect(id, "forget");
         save({ servers: state().servers.map((s) => (s.id === id ? next : s)) });
       } else {
         save({ servers: [...state().servers, next] });
@@ -244,7 +250,7 @@ export function createWorkspaces(
       void connections.start(next);
     },
     forget(id: string) {
-      void connections.disconnect(id);
+      void connections.disconnect(id, "forget");
       save({
         servers: state().servers.filter((s) => s.id !== id),
         groups: state().groups.map((g) => ({

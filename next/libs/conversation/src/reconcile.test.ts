@@ -46,7 +46,9 @@ function fixture() {
     ),
     get: vi.fn(async () => data),
     history: vi.fn<ConversationSource["history"]>(async () => []),
-    send: vi.fn(async () => ({})),
+    send: vi.fn<ConversationSource["send"]>(async ({ client_request_id }) => ({
+      client_request_id,
+    })),
     cancel: vi.fn(async () => ({})),
   };
   function emit(events: Event[], gap = false, run_id = "r1") {
@@ -489,5 +491,40 @@ test("matches the final repeated suffix in a long recovered message", async () =
     delayed.resolve([item(snapshot, 1n, "out", "message")]),
   );
   expect(view.text()[0] === snapshot + repeated).toBe(true);
+  view.unmount();
+});
+
+test("the correlated prompt keeps a native identity for history without a client ID", async () => {
+  const { open, source, emit } = fixture();
+  const view = await open();
+  await act(async () => view.result.current.send("same"));
+  const prompt = item("same", 1n, "prompt", "user");
+  const { client_request_id } = source.send.mock.lastCall![0];
+  emit([{ ...prompt, client_request_id }]);
+  view.unmount();
+  source.history.mockResolvedValue([
+    { ...prompt, RequestID: "" },
+    item("same", 2n, "another", "user"),
+  ]);
+  const next = await open();
+  expect(next.text()).toEqual(["same", "same"]);
+  next.unmount();
+});
+
+test("a reply after a run change cannot insert the old prompt in front of a new run's messages", async () => {
+  const { open, source, emit, setThread } = fixture();
+  const view = await open();
+  emit([item("before", 1n, "old", "message")]);
+  const reply =
+    Promise.withResolvers<Awaited<ReturnType<ConversationSource["send"]>>>();
+  source.send.mockImplementationOnce(() => reply.promise);
+  act(() => {
+    void view.result.current.send("prompt");
+  });
+  const { client_request_id } = source.send.mock.lastCall![0];
+  setThread({ ...thread, run_id: "r2" });
+  emit([item("new", 1n, "response", "message")], false, "r2");
+  await act(async () => reply.resolve({ client_request_id }));
+  expect(view.text()).toEqual(["before", "prompt", "new"]);
   view.unmount();
 });

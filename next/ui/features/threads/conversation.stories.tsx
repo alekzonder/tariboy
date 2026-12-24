@@ -87,9 +87,9 @@ export function Preview({
       if (interrupted) fail(new ConnectionError("Lost connection"));
       return async () => {};
     },
-    send: async () => {
+    send: async ({ client_request_id }) => {
       setPending(undefined);
-      return {};
+      return { client_request_id };
     },
     cancel: async () => ({}),
   }));
@@ -106,7 +106,7 @@ export function Preview({
           pending
             ? {
                 ...model,
-                delivery: pending,
+                delivery: { ...pending, requestId: "preview" },
                 dismiss: () => setPending(undefined),
               }
             : model

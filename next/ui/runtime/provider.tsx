@@ -132,7 +132,8 @@ export function Provider({
     usePreference(owner, key, initial, options) {
       return model.preferences.useValue(
         group.id,
-        options.scope === "server"
+        options.scope === "server" &&
+          connection(options.serverId).status === "connected"
           ? connection(options.serverId).profileId
           : undefined,
         owner,
