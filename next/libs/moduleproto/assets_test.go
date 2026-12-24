@@ -1,6 +1,8 @@
 package moduleproto
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -55,6 +57,49 @@ func TestAssetsPaths(t *testing.T) {
 			t.Errorf("accepted %s", name)
 		}
 		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestAssetsReadRejectsRedirect(t *testing.T) {
+	modules := filepath.Join(t.TempDir(), "modules")
+	module := filepath.Join(modules, "sample")
+	pkg := filepath.Join(module, "package")
+	dir := filepath.Join(pkg, "assets", "ui")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "index.js"), []byte("approved"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	root, err := OpenPackageRoot(pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	records, err := CopyAssets(root, nil, "ui")
+	root.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := Asset{Name: "sample", Version: "1", Dir: dir, Digest: fmt.Sprintf("%x", sha256.Sum256(records))}
+	if _, err := ReadAssets(a); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{dir, filepath.Dir(dir), pkg, module, modules} {
+		if err := os.Rename(path, path+".saved"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Base(path)+".saved", path); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ReadAssets(a); err == nil {
+			t.Errorf("followed symlink to %s", path)
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(path+".saved", path); err != nil {
 			t.Fatal(err)
 		}
 	}

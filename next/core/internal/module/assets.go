@@ -49,6 +49,9 @@ func packageFiles(src, dest string, m moduleproto.Manifest) ([]byte, map[string]
 
 // Assets returns only verified local descriptors. A damaged package cannot hide its peers.
 func (h *Host) Assets(ctx context.Context, kind string, logger *slog.Logger) ([]moduleproto.Asset, error) {
+	h.mu.Lock()
+	installations := maps.Clone(h.installations)
+	h.mu.Unlock()
 	list, err := h.List(ctx)
 	if err != nil {
 		return nil, err
@@ -66,15 +69,20 @@ func (h *Host) Assets(ctx context.Context, kind string, logger *slog.Logger) ([]
 		}
 		verified[m.Name] = assets[kind]
 	}
-	// A module may have been disabled while another package was being hashed.
+	// A module may have been disabled or replaced under the same name and version.
 	current, err := h.List(ctx)
 	if err != nil {
 		return nil, err
 	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	out := []moduleproto.Asset{}
 	for _, info := range current {
 		m := info.Manifest
-		if asset, ok := verified[m.Name]; ok && info.Enabled && m.Version == asset.Version && m.Assets[kind] != "" {
+		if !info.Enabled || m.Assets[kind] == "" || installations[m.Name] != h.installations[m.Name] {
+			continue
+		}
+		if asset, ok := verified[m.Name]; ok && asset.Version == m.Version {
 			out = append(out, asset)
 		}
 	}

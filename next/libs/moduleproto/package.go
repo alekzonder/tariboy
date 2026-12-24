@@ -47,15 +47,22 @@ func (m Manifest) Executables() []string {
 
 // OpenPackageRoot pins a package directory, rejecting links and replacements.
 func OpenPackageRoot(path string) (*os.Root, error) {
-	path = filepath.Clean(path)
-	before, err := os.Lstat(path)
+	return openDir(nil, filepath.Clean(path))
+}
+
+func openDir(parent *os.Root, path string) (*os.Root, error) {
+	stat, open := os.Lstat, os.OpenRoot
+	if parent != nil {
+		stat, open = parent.Lstat, parent.OpenRoot
+	}
+	before, err := stat(path)
 	if err != nil {
 		return nil, err
 	}
 	if !before.IsDir() {
 		return nil, errors.New("expected module package directory")
 	}
-	root, err := os.OpenRoot(path)
+	root, err := open(path)
 	if err != nil {
 		return nil, err
 	}

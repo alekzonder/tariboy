@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 
 	"github.com/alekzonder/tariboy/next/core/internal/storage"
@@ -124,7 +125,17 @@ func (h *Host) PrepareInstall(ctx context.Context, path string, approved modulep
 	if !samePermissions(m.Permissions, approved) {
 		return nil, errors.New("module permissions require exact approval")
 	}
-	return func(ctx context.Context) (Info, error) { return h.install(ctx, path, m.Permissions, digest) }, nil
+	return func(ctx context.Context) (Info, error) {
+		current, err := h.Preview(ctx, path)
+		if err != nil {
+			return Info{}, err
+		}
+		// Cleanup must use only the manifest approved at submission.
+		if !reflect.DeepEqual(current, m) {
+			return Info{}, changedPackage()
+		}
+		return h.install(ctx, path, current, digest)
+	}, nil
 }
 
 func samePermissions(a, b moduleproto.Permissions) bool {
@@ -132,10 +143,6 @@ func samePermissions(a, b moduleproto.Permissions) bool {
 }
 
 func (h *Host) Install(ctx context.Context, path string, approved moduleproto.Permissions) (Info, error) {
-	return h.install(ctx, path, approved, "")
-}
-
-func (h *Host) install(ctx context.Context, path string, approved moduleproto.Permissions, expected string) (Info, error) {
 	m, err := h.Preview(ctx, path)
 	if err != nil {
 		return Info{}, err
@@ -143,7 +150,11 @@ func (h *Host) install(ctx context.Context, path string, approved moduleproto.Pe
 	if !samePermissions(m.Permissions, approved) {
 		return Info{}, errors.New("module permissions require exact approval")
 	}
-	if err = h.reserve(m.Name, m.Programs...); err != nil {
+	return h.install(ctx, path, m, "")
+}
+
+func (h *Host) install(ctx context.Context, path string, m moduleproto.Manifest, expected string) (Info, error) {
+	if err := h.reserve(m.Name, m.Programs...); err != nil {
 		return Info{}, err
 	}
 	defer h.release(m.Name, m.Programs...)
