@@ -1,0 +1,218 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { anonymous, bearer, session, createConnection, codec } from './runtime.ts'
+import { target } from './fixtures/target.ts'
+
+const version = '1.0.0'
+const ws = { transport: 'ws' } as const
+const fail = (error: Error) => assert.fail(error.message)
+
+test('proxy prefix and credentials stay scoped even when watch IDs coincide', async t => {
+  const a = await target(t, 'a'), b = await target(t, 'b')
+  b.state.token = 'private'
+  const first = createConnection({ baseUrl: a.baseUrl, auth: anonymous() })
+  const second = createConnection({ baseUrl: b.baseUrl + '/', auth: bearer('private') })
+  const seen: string[] = []
+  const stop = await first.watch<string>('core.read', {}, value => seen.push(value), fail)
+  assert.deepEqual(seen, ['a'])
+  const end = await second.watch<string>('core.read', {}, value => seen.push(value), fail)
+  assert.deepEqual(seen, ['a', 'b'])
+  await stop()
+  await stop()
+  first.close()
+  assert.equal(await second.call('core.read', {}, version, ws), true)
+  await end()
+  second.close()
+  assert.deepEqual(seen, ['a', 'b'])
+  assert.deepEqual(a.state.tickets, [])
+  assert.deepEqual(b.state.tickets, ['{"target":"rpc"}'])
+  assert.deepEqual(b.state.sockets, ['/prefix/rpc'])
+  assert.equal(a.state.frames.length, 2)
+  assert.equal(JSON.parse(a.state.frames[0]!).params.id, JSON.parse(b.state.frames[0]!).params.id)
+})
+
+test('login and ticket failures never downgrade, redirects and foreign URLs are rejected', async t => {
+  const { baseUrl, state } = await target(t, 'test')
+  const c = createConnection({ baseUrl, auth: session() })
+  await assert.rejects(c.login({ user: 'test', password: 'no' }), { status: 401 })
+  await assert.rejects(c.call('core.read', {}, version))
+  assert.deepEqual(state.requests, ['/prefix/login'])
+  await c.login({ user: 'test', password: 'ok' })
+  state.rejectTicket = true
+  await assert.rejects(c.call('core.read', {}, version, ws), { status: 429 })
+  assert.deepEqual(state.sockets, [])
+  await assert.rejects(c.http('/redirect', {}))
+  await assert.rejects(c.http(baseUrl + '/rpc', {}))
+  await assert.rejects(c.http('/../prefix/rpc', {}))
+  assert.equal(state.frames.length, 0)
+  state.rejectTicket = false
+  await c.call('core.read', {}, version, ws)
+  await c.logout()
+  assert.equal(state.requests.at(-1), '/prefix/auth')
+  await assert.rejects(c.call('core.read', {}, version))
+  c.close()
+})
+
+test('checks current owner version before dispatch and forgets stale catalog after RPC errors', async t => {
+  const { baseUrl, state } = await target(t, 'test')
+  const c = createConnection({ baseUrl, auth: anonymous() })
+  await assert.rejects(c.call('echo.messages.ping', {}, '1.2.0'))
+  await assert.rejects(c.call('echo.messages.ping', {}, '2.0.0'))
+  await assert.rejects(c.call('core.missing', {}, version))
+  await assert.rejects(c.call('daemon.watch', {}, version))
+  assert.equal(state.frames.length, 0)
+  await c.call('echo.messages.ping', {}, '1.1.3')
+  assert.equal(JSON.parse(state.frames[0]!)['x-tariboy-api'], '1.1.3')
+  await assert.rejects(c.call('core.fail', {}, version), { code: -32005, data: { x: 1 } })
+  state.version = '2.0.0'
+  await assert.rejects(c.call('echo.messages.ping', {}, version))
+  await assert.rejects(c.call('core.bad', {}, version), { name: 'ProtocolError' })
+  await assert.rejects(c.call('core.read', { value: 'あ'.repeat(360000) }, version))
+  assert.equal(state.frames.length, 3)
+  c.close()
+})
+
+test('round trips signed and unsigned 64-bit JSON numbers with no string tags or rounding', async t => {
+  const { baseUrl, state } = await target(t, 'test')
+  const c = createConnection({ baseUrl, auth: anonymous() })
+  const signed = { format: 'int64' }, unsigned = { format: 'uint64' }
+  const decode = codec({ properties: { small: signed, n: unsigned } }, {})
+  const value = await c.call('core.read', { i: -9223372036854775808n, u: 18446744073709551615n }, version, {}, decode)
+  assert.deepEqual(value, { n: 18446744073709551615n, name: 'test', small: 2n })
+  assert.match(state.frames[0]!, /"i":-9223372036854775808,"u":18446744073709551615/)
+  const ref = { $ref: '#/components/schemas/Node' }
+  const recursive = codec(ref, { Node: { properties: {
+    child: ref, ids: { items: signed }, counts: { additionalProperties: unsigned },
+  } } })
+  assert.deepEqual(recursive({ child: { ids: [0, 1], counts: { a: 2 }, other: null } }),
+    { child: { ids: [0n, 1n], counts: { a: 2n }, other: null } })
+  assert.throws(() => decode({ n: -1 }))
+  assert.throws(() => decode({ small: 9223372036854775808n }))
+  c.close()
+})
+
+test('reconnect restores snapshots and thread cursors, reports gaps, never replays lost writes', async t => {
+  const { baseUrl, state } = await target(t, 'test')
+  const c = createConnection({ baseUrl, auth: anonymous() })
+  const snapshots: unknown[] = [], events: unknown[] = [], errors: string[] = []
+  const report = (error: Error) => errors.push(error.name)
+  const stop = await c.watch('core.read', {}, data => snapshots.push(data), report)
+  const end = await c.watchThread<{ seq: bigint }>({ id: 'thread' }, data => events.push(data.seq), report)
+  await assert.rejects(c.call('core.write', {}, version, ws), { name: 'ConnectionError' })
+  await c.reconnect()
+  assert.deepEqual(snapshots, ['test', 'test'])
+  assert.deepEqual(events, [1n, 4n])
+  assert.deepEqual(errors, ['ConnectionError', 'ConnectionError', 'ThreadGapError'])
+  assert.equal(state.catalogs, 2)
+  const requests = state.frames.map(s => JSON.parse(s))
+  assert.equal(requests.filter(r => r.method === 'core.write').length, 1)
+  assert.deepEqual(requests.at(-1).params, { id: 'thread', run_id: 'r', after: 1 })
+  await stop()
+  await end()
+  c.close()
+})
+
+test('bounded calls and watches, rpc.cancel sent for an aborted in-flight request', async t => {
+  const { baseUrl, state } = await target(t, 'test')
+  const c = createConnection({ baseUrl, auth: anonymous() })
+  const stops = await Promise.all(Array.from({ length: 16 }, () => c.watch('core.read', {}, () => {}, fail)))
+  await assert.rejects(c.watchThread({ id: 't' }, () => {}, fail))
+  await Promise.all(stops.map(stop => stop()))
+  const ctrl = new AbortController()
+  const pending = Array.from({ length: 32 }, () => c.call('core.hold', {}, version, { ...ws, signal: ctrl.signal }))
+  const results = Promise.allSettled(pending)
+  await assert.rejects(c.call('core.read', {}, version, ws))
+  for (let i = 0; i < 100 && state.frames.length < 64; i++) await sleep(5)
+  ctrl.abort()
+  for (const result of await results) assert.equal(result.status, 'rejected')
+  await c.call('core.read', {}, version, ws)
+  const cancels = state.frames.map(s => JSON.parse(s)).filter(r => r.method === 'rpc.cancel')
+  assert.equal(cancels.length, 32)
+  assert.equal(cancels[0].params.id, JSON.parse(state.frames[32]!).id)
+  assert.equal(state.sockets.length, 1)
+  c.close()
+})
+
+test('terminal uses a separate ticket, binary data and validated dimensions', async t => {
+  const { baseUrl, state } = await target(t, 'test')
+  state.token = 'private'
+  const c = createConnection({ baseUrl, auth: bearer('private') })
+  const arg = { id: 'i & j', cols: 80, rows: 24 }
+  await assert.rejects(c.terminal({ ...arg, rows: 0 }, () => {}, fail))
+  const received = Promise.withResolvers<Uint8Array>()
+  const terminal = await c.terminal(arg, received.resolve, received.reject)
+  assert.throws(() => terminal.resize(65536, 24))
+  assert.throws(() => terminal.write(new Uint8Array(65537)))
+  terminal.resize(65535, 1)
+  terminal.write(new Uint8Array([0, 255]))
+  assert.deepEqual(await received.promise, new Uint8Array([0, 255]))
+  assert.deepEqual(state.terminal, ['{"cols":65535,"rows":1}', Buffer.from([0, 255])])
+  assert.deepEqual(state.sockets, ['/prefix/terminal?id=i+%26+j&cols=80&rows=24'])
+  assert.deepEqual(state.tickets.map(s => JSON.parse(s)), [{ target: 'terminal', id: arg.id }])
+  terminal.close()
+  c.close()
+})
+
+test('revocation is reported and retired subscriptions never follow the next account', async t => {
+  const { baseUrl, state } = await target(t, 'test')
+  const c = createConnection({ baseUrl, auth: session() })
+  const errors: Error[] = []
+  await c.login({ user: 'one', password: 'ok' })
+  await c.watch('core.read', {}, () => {}, e => errors.push(e))
+  state.token = 'revoked'
+  await assert.rejects(c.call('core.read', {}, version), { status: 403 })
+  assert.equal(errors[0]?.name, 'HttpError')
+  await assert.rejects(c.reconnect())
+  await c.login({ user: 'two', password: 'ok' })
+  await c.reconnect()
+  assert.equal(state.frames.length, 1)
+  c.close()
+  const wrong = createConnection({ baseUrl, auth: bearer('wrong') })
+  await assert.rejects(wrong.call('core.read', {}, version), { status: 403 })
+  wrong.close()
+})
+
+test('interrupted response is a connection error, oversized RPC replies stop the reader', async t => {
+  const { baseUrl, state } = await target(t, 'test')
+  const c = createConnection({ baseUrl, auth: anonymous() })
+  await assert.rejects(c.call('core.write', {}, version), { name: 'ConnectionError' })
+  await assert.rejects(c.call('core.large', {}, version, { signal: AbortSignal.timeout(2000) }), { name: 'ProtocolError' })
+  assert.equal(state.frames.length, 2)
+  c.close()
+})
+
+test('a reconnect uses the parameters supplied at subscribe time', async t => {
+  const { baseUrl, state } = await target(t, 'test')
+  const c = createConnection({ baseUrl, auth: anonymous() })
+  const params = { filter: { since: 9n } }
+  const stop = await c.watch('core.read', params, () => {}, () => {})
+  params.filter.since = 17n
+  await c.reconnect()
+  assert.equal(JSON.parse(state.frames[1]!).params.params.filter.since, 9)
+  await stop()
+  c.close()
+})
+
+test('the catalog must allow watching the original method before subscription', async t => {
+  const { baseUrl, state } = await target(t, 'test')
+  const c = createConnection({ baseUrl, auth: anonymous() })
+  await assert.rejects(c.watch('echo.messages.ping', {}, () => {}, fail), { name: 'CompatibilityError' })
+  assert.equal(state.frames.length, 0)
+  c.close()
+})
+
+test('a concurrent new watch is not restored twice during reconnect', async t => {
+  const { baseUrl } = await target(t, 'test')
+  const c = createConnection({ baseUrl, auth: anonymous() })
+  const snapshots: string[] = []
+  const stop = await c.watch('core.read', {}, () => {}, () => {})
+  const [, end] = await Promise.all([
+    c.reconnect(),
+    c.watch<string>('core.read', {}, data => snapshots.push(data), fail),
+  ])
+  assert.deepEqual(snapshots, ['test'])
+  await end()
+  await stop()
+  c.close()
+})
