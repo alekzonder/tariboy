@@ -319,3 +319,21 @@ test('subscription timeout frees the slot on the original socket after rpc.cance
   assert.equal(frames[2].params.id, frames[0].params.id)
   assert.equal(state.sockets.length, 1)
 })
+
+test('profile replacement retires direct watches and streams before reconnect', async t => {
+  const { baseUrl, state } = await target(t, 'stream')
+  state.token = 'credential'
+  const c = createConnection({ baseUrl, auth: bearer(state.token) })
+  t.after(() => c.close())
+  const ends: string[] = []
+  const stop = await c.stream('core.thread.watch', { id: 'private' }, { generation: 'r', after: 7n },
+    () => {}, end => ends.push(end.reason))
+  const unwatch = await c.watch('core.read', { filter: 'private' }, () => {}, () => {})
+  await c.reconnect({ restore: false })
+  await c.reconnect()
+  await stop()
+  await unwatch()
+  await c.call('core.read', {}, version, ws)
+  assert.deepEqual(ends, ['unsubscribe'])
+  assert.deepEqual(state.frames.map(raw => JSON.parse(raw).method), ['daemon.stream', 'daemon.watch', 'core.read'])
+})

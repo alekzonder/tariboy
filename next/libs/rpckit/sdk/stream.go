@@ -17,13 +17,22 @@ type StreamEnd struct {
 	Error  error
 }
 
+type streamDisconnectKey struct{}
+
+// WithStreamDisconnect adds a nonterminal notification for a lost socket.
+// The stream keeps its applied cursor and can resume on Reconnect.
+func WithStreamDisconnect(ctx context.Context, report func(error)) context.Context {
+	return context.WithValue(ctx, streamDisconnectKey{}, report)
+}
+
 type streamState struct {
-	processing chan struct{}
-	cursor     rpckit.Cursor
-	end        func(StreamEnd)
-	deliver    func(json.RawMessage, rpckit.Cursor, bool) (rpckit.Cursor, bool, error)
-	live       bool
-	first      bool
+	disconnected func(error)
+	processing   chan struct{}
+	cursor       rpckit.Cursor
+	end          func(StreamEnd)
+	deliver      func(json.RawMessage, rpckit.Cursor, bool) (rpckit.Cursor, bool, error)
+	live         bool
+	first        bool
 }
 
 // Stream uses the connection's shared subscription table. A transport break
@@ -50,6 +59,7 @@ func Stream[E any](ctx context.Context, caller Caller, method string, params any
 	var ended atomic.Bool
 	done := make(chan struct{})
 	stream := &streamState{cursor: position}
+	stream.disconnected, _ = ctx.Value(streamDisconnectKey{}).(func(error))
 	stream.end = func(e StreamEnd) {
 		if ended.CompareAndSwap(false, true) {
 			close(done)
@@ -83,15 +93,6 @@ func Stream[E any](ctx context.Context, caller Caller, method string, params any
 		if ended.Load() {
 			return nil
 		}
-		// A handler may stop itself while Reconnect owns the connection gate.
-		s.mu.Lock()
-		if stream.processing != nil {
-			delete(w.listeners, l)
-			s.mu.Unlock()
-			go func() { stream.end(StreamEnd{Reason: "unsubscribe", Error: s.stop(w, l)}) }()
-			return nil
-		}
-		s.mu.Unlock()
 		err := s.stop(w, l)
 		stream.end(StreamEnd{Reason: "unsubscribe", Error: err})
 		return err
@@ -108,17 +109,7 @@ func Stream[E any](ctx context.Context, caller Caller, method string, params any
 	return stop, nil
 }
 
-func (s *account) streamParams(ctx context.Context, w *watch) (any, error) {
-	s.mu.Lock()
-	pending := w.stream.processing
-	s.mu.Unlock()
-	if pending != nil {
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-pending:
-		}
-	}
+func (s *account) streamParams(w *watch) (any, error) {
 	doc := s.catalog.Load()
 	if doc != nil {
 		for _, entry := range doc.Methods {

@@ -1288,6 +1288,7 @@ func (v CoreThreadClient) WatchEvents(ctx context.Context, p CoreThreadWatchPara
 	if onData == nil || onError == nil {
 		return nil, sdk.ErrStreamCallbacks
 	}
+	ctx = sdk.WithStreamDisconnect(ctx, onError)
 	var pos rpckit.Cursor
 	if p.RunId != nil {
 		pos.Generation = *p.RunId

@@ -105,6 +105,7 @@ func (t *tree) goNode(b, init *strings.Builder, prefix, path, caller string) {
 		if op.name == "core.thread.watch" && op.event != nil && caller != "*rpckit.Peer" {
 			b.WriteString(`func(v CoreThreadClient)WatchEvents(ctx context.Context,p CoreThreadWatchParams,onData func(CoreThreadEventsParams),onError func(error))(func()error,error){
  if onData==nil||onError==nil{return nil,sdk.ErrStreamCallbacks}
+ ctx=sdk.WithStreamDisconnect(ctx,onError)
  var pos rpckit.Cursor
  if p.RunId!=nil {pos.Generation=*p.RunId}
  if p.After!=nil {pos.After=*p.After}

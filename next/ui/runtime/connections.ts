@@ -20,11 +20,12 @@ type Profile = {
   id: string;
   rpc: RpcClient;
   transport?: Connection;
+  identity?: string;
   scope?: string[];
   cleanupScope?: string[];
   discovery: number;
   watching: boolean;
-  verification?: Promise<void>;
+  verification?: Promise<boolean>;
 };
 export const unavailable: RpcClient = {
   async call() {
@@ -99,6 +100,30 @@ export function createConnections(
       ),
     });
   }
+  function acceptIdentity(
+    id: string,
+    profile: Profile,
+    request: number,
+    scope?: string[],
+  ) {
+    if (profiles.get(id) !== profile || request !== profile.discovery)
+      return false;
+    const identity = JSON.stringify(scope);
+    if (!scope || profile.identity !== identity) {
+      if (profile.identity || states.getState()[id]?.profileId) {
+        void clear(id);
+        profile.id = crypto.randomUUID();
+        profile.rpc = bind(id, profile, profile.transport!);
+        profile.watching = false;
+      }
+      profile.identity = identity;
+      if (persistent) {
+        profile.scope = scope;
+        if (scope) profile.cleanupScope = scope;
+      }
+    }
+    return true;
+  }
   async function discover(id: string, profile: Profile, server?: Server) {
     const c = profile.transport!;
     const request = ++profile.discovery;
@@ -113,19 +138,9 @@ export function createConnections(
         !Object.values(apis).every((v) => typeof v === "string")
       )
         throw new Error("Invalid API catalog");
-      if (server && persistent) {
+      if (server) {
         const scope = await identify(c, server);
-        if (profiles.get(id) !== profile || request !== profile.discovery)
-          return;
-        if (!scope || JSON.stringify(profile.scope) !== JSON.stringify(scope)) {
-          if (profile.scope || states.getState()[id]?.profileId) {
-            void clear(id);
-            profile.id = crypto.randomUUID();
-            profile.rpc = bind(id, profile, c);
-          }
-          profile.scope = scope;
-          if (scope) profile.cleanupScope = scope;
-        }
+        if (!acceptIdentity(id, profile, request, scope)) return;
       }
       set(id, {
         status: "connected",
@@ -157,12 +172,15 @@ export function createConnections(
           return receive(value);
       };
     }
-    // A resumed stream can deliver its first batch before reconnect returns.
+    // Both queued old batches and early restored batches await the identity
+    // decision. The SDK needs queued callbacks to finish before it can restore.
     function verified<T>(receive: (value: T) => void) {
       const deliver = current(receive);
       return (value: T) =>
         profile.verification
-          ? profile.verification.then(() => deliver(value))
+          ? profile.verification.then((ok) => {
+              if (ok && active()) return receive(value);
+            })
           : deliver(value);
     }
     return {
@@ -271,9 +289,9 @@ export function createConnections(
     }
     if (profiles.get(id) === profile) await monitor(server, profile);
   }
-  async function monitor(server: Server, profile: Profile) {
+  async function monitor(server: Server, profile: Profile, verified = false) {
     const { id } = server;
-    await discover(id, profile, server);
+    await discover(id, profile, verified ? undefined : server);
     if (
       profiles.get(id) !== profile ||
       profile.watching ||
@@ -309,20 +327,26 @@ export function createConnections(
     const profile = profiles.get(id);
     if (!profile) return start(server);
     if (!profile.transport) return connectFixture(id, profile);
-    if (states.getState()[id]?.status === "connecting") return;
-    const verified = Promise.withResolvers<void>();
+    if (profile.verification || states.getState()[id]?.status === "connecting")
+      return;
+    const verified = Promise.withResolvers<boolean>();
     profile.verification = verified.promise;
-    profile.discovery++;
+    const previous = profile.id;
+    const request = ++profile.discovery;
     set(id, { status: "connecting", apis: {}, profileId: profile.id });
     try {
-      await profile.transport.reconnect();
-      if (profiles.get(id) === profile) await monitor(server, profile);
+      // Verify over HTTP before the SDK can resend subscription filters or cursors.
+      const scope = await identify(profile.transport, server);
+      if (!acceptIdentity(id, profile, request, scope)) return;
+      verified.resolve(true);
+      await profile.transport.reconnect({ restore: previous === profile.id });
+      if (profiles.get(id) === profile) await monitor(server, profile, true);
     } catch (error) {
       fail(id, profile, error);
     } finally {
       if (profile.verification === verified.promise)
         delete profile.verification;
-      verified.resolve();
+      verified.resolve(false);
     }
   }
   return {

@@ -184,7 +184,7 @@ func (s *account) activate(ctx context.Context, w *watch) error {
 			return err
 		}
 		var err error
-		params, err = s.streamParams(ctx, w)
+		params, err = s.streamParams(w)
 		if err != nil || params == nil {
 			return err
 		}
@@ -267,8 +267,22 @@ func (c *Connection) Reconnect(ctx context.Context) error {
 	}
 	ctx, cancel := s.deadline(ctx)
 	defer cancel()
-	if err := s.lock(ctx); err != nil {
+	peer, watches, err := s.reopen(ctx)
+	if err != nil {
 		return err
+	}
+	var failed error
+	for _, w := range watches {
+		if err := s.restore(ctx, peer, w); err != nil {
+			failed = errors.Join(failed, err)
+		}
+	}
+	return failed
+}
+
+func (s *account) reopen(ctx context.Context) (*rpckit.Peer, []*watch, error) {
+	if err := s.lock(ctx); err != nil {
+		return nil, nil, err
 	}
 	defer s.unlock()
 	if p := s.peer.Swap(nil); p != nil {
@@ -281,22 +295,44 @@ func (c *Connection) Reconnect(ctx context.Context) error {
 	s.mu.Unlock()
 	s.catalog.Store(nil)
 	if err := s.discover(ctx); err != nil {
-		return err
+		return nil, nil, err
 	}
-	if _, err := s.socket(ctx); err != nil {
-		return err
-	}
-	var failed error
-	for _, w := range s.subscriptions() {
-		if err := s.activate(ctx, w); err != nil {
-			s.mu.Lock()
-			delete(s.watches, w.ID)
-			s.mu.Unlock()
-			failed = errors.Join(failed, err)
-			go s.fail(w, err)
+	peer, err := s.socket(ctx)
+	return peer, s.subscriptions(), err
+}
+
+func (s *account) restore(ctx context.Context, peer *rpckit.Peer, w *watch) error {
+	// A gap handler may need the gate for a history RPC before it can commit.
+	if w.stream != nil {
+		s.mu.Lock()
+		pending := w.stream.processing
+		s.mu.Unlock()
+		if pending != nil {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-pending:
+			}
 		}
 	}
-	return failed
+	if err := s.lock(ctx); err != nil {
+		return err
+	}
+	defer s.unlock()
+	s.mu.Lock()
+	active := s.peer.Load() == peer && s.watches[w.ID] == w && len(w.listeners) > 0
+	s.mu.Unlock()
+	if !active {
+		return nil
+	}
+	if err := s.activate(ctx, w); err != nil {
+		s.mu.Lock()
+		delete(s.watches, w.ID)
+		s.mu.Unlock()
+		go s.fail(w, err)
+		return err
+	}
+	return nil
 }
 
 func (s *account) socket(ctx context.Context) (*rpckit.Peer, error) {
@@ -363,12 +399,18 @@ func (s *account) disconnected(p *rpckit.Peer) {
 			return
 		}
 		s.mu.Lock()
-		if s.peer.Load() == p {
+		active := s.peer.Load() == p && s.watches[w.ID] == w && len(w.listeners) > 0
+		if active {
 			w.latest = nil
 		}
 		s.mu.Unlock()
+		if !active {
+			continue
+		}
 		if w.stream == nil {
 			s.fail(w, net.ErrClosed)
+		} else if w.stream.disconnected != nil {
+			w.stream.disconnected(net.ErrClosed)
 		}
 	}
 }
