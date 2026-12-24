@@ -1,4 +1,4 @@
-import { Message } from "../../design-system";
+import { Message } from "@tariboy/design-system";
 import { example } from "../examples";
 export default {
   title: "Components/Message",

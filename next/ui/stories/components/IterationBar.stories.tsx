@@ -1,4 +1,4 @@
-import { IterationBar, ListItem, Toast } from "../../design-system";
+import { IterationBar, ListItem, Toast } from "@tariboy/design-system";
 import { useState } from "react";
 import { useRef } from "react";
 import { example } from "../examples";

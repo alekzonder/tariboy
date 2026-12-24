@@ -5,8 +5,8 @@ INSTALLDIR := $(PREFIX)/bin
 BINARIES := tariboyd tariboy tariboy-shim tariboy-mail
 PAYLOADDIR := $(if $(filter /%,$(firstword $(PREFIX))),,$(CURDIR)/)$(PREFIX)/libexec/tariboy
 override PROVIDERS = $(shell python3 scripts/build-module.py)
-MODULES = . core $(wildcard libs/*/) $(addprefix modules/,$(PROVIDERS)) tbox
-override NORMAL_GOALS := build build-core build-tbox install uninstall check autonomous-check full-check smoke test generate-clients clients-check
+MODULES = . core $(dir $(wildcard libs/*/go.mod)) $(addprefix modules/,$(PROVIDERS)) tbox
+override NORMAL_GOALS := build build-core build-tbox install uninstall check autonomous-check full-check smoke test generate-clients clients-check ui-check ui-mockup ui-storybook ui-test ui-visual-check
 .PHONY: $(NORMAL_GOALS)
 # Only turn a discovered, validated name into a target. Never evaluate raw goals.
 ifneq ($(filter build-module,$(MAKECMDGOALS)),)
@@ -81,16 +81,41 @@ smoke: build
 generate-clients:
 	GO="$(GO)" bash scripts/generate-clients.sh
 
-clients-check:
+node_modules/.package-lock.json: package-lock.json package.json ui/package.json sdk/typescript/package.json $(wildcard libs/*/package.json modules/*/ui/package.json modules/*/sdk/typescript/package.json sdk/typescript/*/package.json)
+	npm ci --no-fund --no-audit
+
+clients-check: node_modules/.package-lock.json
 	GO="$(GO)" bash scripts/generate-clients.sh --check
-	cd sdk/typescript && npm ci --no-fund --no-audit && npm run typecheck && npm test
+	npm run typecheck -w ./sdk/typescript
+	npm test -w ./sdk/typescript
+
+ui-test: node_modules/.package-lock.json
+	node --test scripts/ui-boundaries.test.mjs
+	npm test
+
+ui-check: ui-test
+	node scripts/ui-boundaries.mjs
+	npm run prepare -w @tariboy/design-system
+	npm run typecheck -w ./ui
+	npm run format:check
+	npm run lint
+
+ui-mockup: node_modules/.package-lock.json
+	npm run mockup -w ./ui
+
+ui-storybook: node_modules/.package-lock.json
+	npm run storybook -w ./ui
+
+ui-visual-check: node_modules/.package-lock.json
+	npm run build:storybook -w ./ui
+	node ui/.storybook/static-check.mjs
 
 full-check: check smoke
-	sdk/typescript/node_modules/.bin/playwright install chromium --only-shell
+	node_modules/.bin/playwright install chromium --only-shell
 	bash scripts/browser-client-test.sh "$(abspath $(BINDIR))"
 	bash scripts/release-test.sh "$(abspath $(BINDIR))"
 	python3 scripts/update-test.py
-check: autonomous-check
+check: autonomous-check ui-check
 autonomous-check: clients-check
 	python3 scripts/test-core-boundaries.py
 	python3 scripts/core-boundaries.py

@@ -5,7 +5,7 @@ import {
   Disclosure,
   HarnessMark,
   Activity,
-} from "../../design-system";
+} from "@tariboy/design-system";
 import { Bot, Box } from "lucide-react";
 import { useState } from "react";
 import { Catalog } from "../catalog";

@@ -1,4 +1,4 @@
-import { Select } from "../../design-system";
+import { Select } from "@tariboy/design-system";
 import { fieldExample } from "../examples";
 export default {
   title: "Components/Select",

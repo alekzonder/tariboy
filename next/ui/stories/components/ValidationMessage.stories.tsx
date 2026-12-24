@@ -1,4 +1,4 @@
-import { ValidationMessage, Field, TextInput } from "../../design-system";
+import { ValidationMessage, Field, TextInput } from "@tariboy/design-system";
 import { fieldExample } from "../examples";
 export default {
   title: "Components/ValidationMessage",

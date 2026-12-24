@@ -30,7 +30,7 @@ import {
   Session,
   TimelineEvent,
   Toast,
-} from "../design-system";
+} from "@tariboy/design-system";
 import { Settings } from "./agent-settings";
 import { type Agent, type Run, conflict, images } from "./agent-data";
 

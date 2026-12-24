@@ -13,7 +13,7 @@ import {
   ListItem,
   TextInput,
   ValidationMessage,
-} from "./controls";
+} from "./controls.tsx";
 
 export function Composer({
   label,

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, PanelLeft } from "lucide-react";
-import { Button, IconButton } from "./controls";
+import { Button, IconButton } from "./controls.tsx";
 
 export function WorkspaceShell({
   title,
@@ -129,12 +129,7 @@ export function HarnessMark({ name }: { name: string }) {
 }
 
 export function Wordmark() {
-  return (
-    <div className="wordmark">
-      <img src="/icon.svg" width="21" height="21" alt="" />
-      Tariboy
-    </div>
-  );
+  return <div className="wordmark">Tariboy</div>;
 }
 export function TopBar({
   title,

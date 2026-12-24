@@ -3,36 +3,33 @@
   "private": true,
   "scripts": {
     "mockup": "next dev mockup --hostname 127.0.0.1 --port 32781 --webpack",
+    "prebuild:mockup": "npm run prepare -w @tariboy/design-system",
     "build:mockup": "next build mockup --webpack",
     "start:mockup": "next start mockup --hostname 127.0.0.1 --port 32781",
     "check:mockup": "cd mockup && node concepts/check.mjs && node concepts/agent-check.mjs",
     "storybook": "storybook dev --host 127.0.0.1 --port 6006 --exact-port",
+    "prebuild:storybook": "npm run prepare -w @tariboy/design-system",
     "build:storybook": "storybook build",
     "check:storybook": "node .storybook/check.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@tariboy/design-system": "0.1.0",
     "@fontsource-variable/golos-text": "5.3.1",
     "@fontsource-variable/jetbrains-mono": "5.3.1",
     "@fontsource-variable/manrope": "5.3.2",
     "lucide-react": "1.94.0",
     "next": "16.5.3",
     "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "react-markdown": "10.1.0",
-    "remark-gfm": "4.0.1"
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@storybook/addon-a11y": "11.1.0",
     "@storybook/react-vite": "11.1.0",
-    "@types/node": "24.19.5",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "axe-core": "4.14.1",
-    "playwright": "1.60.0",
-    "prettier": "3.10.3",
     "storybook": "11.1.0",
-    "typescript": "5.9.3",
     "vite": "8.4.5"
   }
 }

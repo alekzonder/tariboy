@@ -1,4 +1,4 @@
-import { Wordmark } from "../../design-system";
+import { Wordmark } from "@tariboy/design-system";
 import { example } from "../examples";
 export default {
   title: "Components/Wordmark",

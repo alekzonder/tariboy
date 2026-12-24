@@ -8,7 +8,7 @@ import {
   Select,
   SettingsForm,
   TextArea,
-} from "../design-system";
+} from "@tariboy/design-system";
 import { Catalog } from "./catalog";
 export default { title: "Forms/SettingsForm", component: SettingsForm };
 export function Fields() {

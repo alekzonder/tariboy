@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { JumpToLatest } from "../../design-system";
+import { JumpToLatest } from "@tariboy/design-system";
 import { example } from "../examples";
 export default {
   title: "Components/JumpToLatest",

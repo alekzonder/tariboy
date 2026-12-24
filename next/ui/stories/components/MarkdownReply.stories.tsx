@@ -1,4 +1,4 @@
-import { MarkdownReply } from "../../design-system";
+import { MarkdownReply } from "@tariboy/design-system";
 import { example } from "../examples";
 export default {
   title: "Components/MarkdownReply",

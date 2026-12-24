@@ -1,4 +1,4 @@
-import { files, type Entry } from "../design-system";
+import { files, type Entry } from "@tariboy/design-system";
 export const images = ["basic", "developer", "docs"];
 export const harnesses = [
   { name: "Codex", models: ["GPT-5.4", "GPT-5.3 Codex"] },

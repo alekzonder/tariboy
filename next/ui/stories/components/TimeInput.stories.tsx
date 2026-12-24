@@ -1,4 +1,4 @@
-import { TimeInput } from "../../design-system";
+import { TimeInput } from "@tariboy/design-system";
 import { fieldExample } from "../examples";
 export default {
   title: "Components/TimeInput",

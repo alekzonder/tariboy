@@ -1,4 +1,4 @@
-import { Toast } from "../../design-system";
+import { Toast } from "@tariboy/design-system";
 import { example } from "../examples";
 export default {
   title: "Components/Toast",

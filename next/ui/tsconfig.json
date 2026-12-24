@@ -1,11 +1,10 @@
 {
+  "extends": "../tsconfig.base.json",
   "compilerOptions": {
     "target": "ES2017",
+    "types": ["node", "next/image-types/global"],
     "lib": ["dom", "dom.iterable", "esnext"],
     "allowJs": true,
-    "skipLibCheck": true,
-    "strict": true,
-    "noEmit": true,
     "incremental": true,
     "module": "esnext",
     "esModuleInterop": true,
@@ -14,6 +13,6 @@
     "isolatedModules": true,
     "jsx": "react-jsx"
   },
-  "include": ["design-system", "mockup", "stories", ".storybook"],
+  "include": ["mockup", "stories", ".storybook"],
   "exclude": ["node_modules", "**/.next"]
 }

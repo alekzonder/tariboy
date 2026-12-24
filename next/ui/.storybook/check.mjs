@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { readFileSync, readdirSync } from "node:fs";
+import * as designSystem from "@tariboy/design-system";
 import { createRequire } from "node:module";
 import { chromium } from "playwright";
 
@@ -7,21 +7,11 @@ const url = process.env.STORYBOOK_URL || "http://127.0.0.1:6006";
 const index = await (await fetch(url + "/index.json")).json();
 const stories = Object.values(index.entries).filter((s) => s.type === "story");
 const titles = new Set(stories.map((s) => s.title.split("/").at(-1)));
-const components = readdirSync("design-system")
-  .filter((f) => f.endsWith(".tsx"))
-  .flatMap((file) =>
-    Array.from(
-      readFileSync("design-system/" + file, "utf8").matchAll(
-        /export function ([A-Z]\w*)/g,
-      ),
-      (match) => match[1],
-    ),
-  );
-assert.deepEqual(
-  components.filter((name) => !titles.has(name)),
-  [],
-  "Missing individual Storybook entries",
+const components = Object.keys(designSystem).filter((name) =>
+  /^[A-Z]/.test(name),
 );
+const missingComponents = components.filter((name) => !titles.has(name));
+assert.deepEqual(missingComponents, []);
 console.log(components.length, "components with individual entries");
 const browser = await chromium.launch();
 try {

@@ -1,4 +1,4 @@
-import { Session, EmptyState } from "../../design-system";
+import { Session, EmptyState } from "@tariboy/design-system";
 import { example } from "../examples";
 export default {
   title: "Patterns/Session",

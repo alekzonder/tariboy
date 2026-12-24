@@ -1,4 +1,4 @@
-import { Profile } from "../../design-system";
+import { Profile } from "@tariboy/design-system";
 import { example } from "../examples";
 export default {
   title: "Components/Profile",

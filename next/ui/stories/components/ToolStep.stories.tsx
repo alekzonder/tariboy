@@ -1,4 +1,4 @@
-import { ToolStep } from "../../design-system";
+import { ToolStep } from "@tariboy/design-system";
 import { example } from "../examples";
 export default {
   title: "Components/ToolStep",

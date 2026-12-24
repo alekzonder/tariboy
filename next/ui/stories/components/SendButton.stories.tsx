@@ -1,4 +1,4 @@
-import { SendButton } from "../../design-system";
+import { SendButton } from "@tariboy/design-system";
 import { example } from "../examples";
 export default {
   title: "Components/SendButton",

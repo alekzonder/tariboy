@@ -1,4 +1,4 @@
-import { Info } from "../../design-system";
+import { Info } from "@tariboy/design-system";
 import { example } from "../examples";
 export default {
   title: "Components/Info",

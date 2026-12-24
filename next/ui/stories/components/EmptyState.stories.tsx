@@ -1,4 +1,4 @@
-import { EmptyState } from "../../design-system";
+import { EmptyState } from "@tariboy/design-system";
 import { example } from "../examples";
 export default {
   title: "Components/EmptyState",

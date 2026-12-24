@@ -13,7 +13,7 @@ import {
   Sheet,
   SettingsForm,
   TextArea,
-} from "../design-system";
+} from "@tariboy/design-system";
 import { type Config, defaultConfig, harnesses, images } from "./agent-data";
 
 export function Settings({

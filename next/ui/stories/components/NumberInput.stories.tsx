@@ -1,4 +1,4 @@
-import { NumberInput } from "../../design-system";
+import { NumberInput } from "@tariboy/design-system";
 import { fieldExample } from "../examples";
 export default {
   title: "Components/NumberInput",

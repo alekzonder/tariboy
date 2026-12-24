@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { Play, Search, Square, X } from "lucide-react";
-import { Button, IconButton, SendButton } from "../design-system";
+import { Button, IconButton, SendButton } from "@tariboy/design-system";
 import { Catalog } from "./catalog";
 
 const meta = {

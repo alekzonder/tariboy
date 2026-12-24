@@ -1,4 +1,4 @@
-import { Prompt } from "../../design-system";
+import { Prompt } from "@tariboy/design-system";
 import { example } from "../examples";
 export default {
   title: "Components/Prompt",
