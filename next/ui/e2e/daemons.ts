@@ -12,7 +12,7 @@ import {
 import { createServer } from "node:net";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { anonymous, createConnection } from "@tariboy/client";
+import { anonymous, createConnection, RpcError } from "@tariboy/client";
 import { createCoreClient } from "@tariboy/core-client";
 
 async function freeAddress() {
@@ -116,21 +116,37 @@ export async function removeTestThread(
   let cancelled: string | undefined;
   const deadline = Date.now() + 5000;
   for (;;) {
-    const { run_id, request_id, status } = await thread.get({ id });
-    if (!request_id && status !== "starting" && status !== "uncertain") {
-      await thread.remove({ id });
-      return;
-    }
-    if (
-      run_id &&
-      request_id &&
-      status !== "cancelling" &&
-      cancelled !== request_id
-    ) {
-      await thread.cancel({ id, run_id, request_id });
-      cancelled = request_id;
-    }
     assert(Date.now() < deadline, "Test thread did not become idle");
+    try {
+      const { run_id, request_id, status } = await thread.get({ id });
+      if (!request_id && status !== "starting" && status !== "uncertain") {
+        await thread.remove({ id });
+        return;
+      }
+      if (
+        run_id &&
+        request_id &&
+        status !== "cancelling" &&
+        cancelled !== request_id
+      ) {
+        await thread.cancel({ id, run_id, request_id });
+        cancelled = request_id;
+      }
+    } catch (error) {
+      if (!(error instanceof RpcError) || error.code !== -32000) throw error;
+      const data = error.data;
+      const diagnostic =
+        data && typeof data === "object" && "error" in data
+          ? data.error
+          : undefined;
+      if (
+        !diagnostic ||
+        typeof diagnostic !== "object" ||
+        !("code" in diagnostic) ||
+        diagnostic.code !== "thread.busy"
+      )
+        throw error;
+    }
     await delay(20);
   }
 }
