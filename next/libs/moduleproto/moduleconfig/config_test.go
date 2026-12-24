@@ -5,7 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 const schema = `{"type":"object","properties":{
@@ -134,5 +136,105 @@ func TestConfigRejectsAmbiguousSchema(t *testing.T) {
 		if _, err := parseSchema([]byte(bad)); err == nil {
 			t.Error("accepted invalid schema", bad)
 		}
+	}
+}
+
+func TestConfigPrivateFiles(t *testing.T) {
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := t.TempDir()
+	data := filepath.Join(base, "modules/sample/data")
+	path := filepath.Join(data, filename)
+	check(os.MkdirAll(data, 0700))
+	check(os.Chmod(data, 0755))
+	if f, err := Open(base, "sample", []byte(schema)); err == nil {
+		f.Close()
+		t.Error("accepted public data dir")
+	}
+	check(os.Chmod(data, 0700))
+	f, err := Open(base, "sample", []byte(schema))
+	check(err)
+	defer f.Close()
+	before := []byte("password: original\n")
+	check(os.WriteFile(path, before, 0600))
+	for _, kind := range []string{"public", "linked"} {
+		unsafe := func(file string) {
+			if kind == "public" {
+				check(os.Chmod(file, 0644))
+			} else {
+				check(os.Link(file, path+".link"))
+			}
+		}
+		unsafe(path)
+		if _, err := f.Get(); err == nil {
+			t.Error("accepted", kind, "config")
+		}
+		if kind == "public" {
+			check(os.Chmod(path, 0600))
+		} else {
+			check(os.Remove(path + ".link"))
+		}
+		err := f.Edit(func(tmp string) error {
+			check(os.Remove(tmp))
+			check(os.WriteFile(tmp, []byte("password: replacement\n"), 0600))
+			unsafe(tmp)
+			return nil
+		})
+		current, readErr := os.ReadFile(path)
+		check(readErr)
+		if err == nil || !bytes.Equal(current, before) {
+			t.Error("accepted", kind, "draft or replaced config")
+		}
+		if kind == "linked" {
+			check(os.Remove(path + ".link"))
+		}
+	}
+}
+
+func TestConfigSerializesWrites(t *testing.T) {
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := t.TempDir()
+	data := filepath.Join(base, "modules/sample/data")
+	check(os.MkdirAll(data, 0700))
+	f, err := Open(base, "sample", []byte(schema))
+	check(err)
+	defer f.Close()
+	path := filepath.Join(data, filename)
+	check(os.WriteFile(path, []byte("password: old\n"), 0600))
+	// Simulate another writer holding the lock during replacement.
+	dir, err := os.Open(data)
+	check(err)
+	defer dir.Close()
+	check(syscall.Flock(int(dir.Fd()), syscall.LOCK_EX))
+	done := make(chan error, 1)
+	go func() { done <- f.Set("enabled", "false") }()
+	select {
+	case <-done:
+		t.Fatal("set ignored the active writer")
+	case <-time.After(100 * time.Millisecond):
+	}
+	check(os.WriteFile(path, []byte("password: new\n"), 0600))
+	check(syscall.Flock(int(dir.Fd()), syscall.LOCK_UN))
+	check(<-done)
+	values, err := f.values()
+	check(err)
+	if values["password"] != "new" || values["enabled"] != false {
+		t.Fatal("overwrote a concurrent secret")
+	}
+	err = f.Edit(func(tmp string) error {
+		check(f.Set("enabled", "true"))
+		return os.WriteFile(tmp, []byte("password: stale\n"), 0600)
+	})
+	if err == nil {
+		t.Fatal("stale edit succeeded")
 	}
 }

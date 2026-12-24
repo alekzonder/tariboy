@@ -2,6 +2,7 @@ package local
 
 import (
 	"context"
+	"errors"
 	"io"
 	"io/fs"
 	"os"
@@ -25,7 +26,7 @@ func ModuleConfig(ctx context.Context, base, command string, p map[string]any, m
 	}
 	file, err := moduleconfig.Open(base, name, schema)
 	if err != nil {
-		return dk.New("module_config_invalid", "Invalid module schema or data directory").WithCause(err)
+		return moduleConfigError(name, err)
 	}
 	defer file.Close()
 	var result any = map[string]string{"restart": "tariboy module restart " + name}
@@ -52,7 +53,14 @@ func ModuleConfig(ctx context.Context, base, command string, p map[string]any, m
 		})
 	}
 	if err != nil {
-		return dk.New("module_config_invalid", err.Error()).WithHint("Check the module settings with tariboy module config edit " + name).WithCause(err)
+		return moduleConfigError(name, err)
 	}
 	return output.New(out, machine, false, nil).Encode(result)
+}
+
+func moduleConfigError(name string, err error) error {
+	if invalid, ok := errors.AsType[*moduleconfig.ValidationError](err); ok {
+		return dk.New("module_config_invalid", invalid.Message).WithField(invalid.Field).WithHint("Check the module settings with tariboy module config edit " + name).WithCause(err)
+	}
+	return dk.New("module_config_unavailable", "Unable to access module settings").WithHint("Check file ownership, permissions and editor settings.").WithCause(err)
 }

@@ -3,14 +3,19 @@ package moduleconfig
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io"
 	"regexp"
 	"strconv"
 
 	"go.yaml.in/yaml/v4"
 )
+
+// ValidationError contains only a field path and a value-free explanation.
+type ValidationError struct {
+	Field, Message string
+}
+
+func (e *ValidationError) Error() string { return e.Field + ": " + e.Message }
 
 type field struct {
 	Type             string
@@ -30,7 +35,7 @@ func parseSchema(raw []byte) (field, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
 	dec.KnownFields(true)
 	if !json.Valid(raw) || dec.Decode(&f) != nil || f.Type != "object" {
-		return field{}, errors.New("invalid config/schema.json")
+		return field{}, &ValidationError{"assets/config/schema.json", "invalid module schema"}
 	}
 	_, err := f.check("config", map[string]any{})
 	return f, err
@@ -41,54 +46,54 @@ func (f field) check(path string, value any) (any, error) {
 	case "object":
 		obj, ok := value.(map[string]any)
 		if !ok {
-			return nil, fmt.Errorf("%s: expected object", path)
+			return nil, &ValidationError{path, "expected object"}
 		}
 		return f.object(path, obj)
 	case "integer":
 		n, ok := value.(int)
 		if !ok {
-			return nil, fmt.Errorf("%s: expected integer", path)
+			return nil, &ValidationError{path, "expected integer"}
 		}
 		if f.Minimum != nil && n < *f.Minimum || f.Maximum != nil && n > *f.Maximum {
-			return nil, fmt.Errorf("%s: outside permitted range", path)
+			return nil, &ValidationError{path, "outside permitted range"}
 		}
 	case "string":
 		s, ok := value.(string)
 		if !ok {
-			return nil, fmt.Errorf("%s: expected string", path)
+			return nil, &ValidationError{path, "expected string"}
 		}
 		if matched, err := regexp.MatchString(f.Pattern, s); err != nil || !matched {
-			return nil, fmt.Errorf("%s: does not match pattern", path)
+			return nil, &ValidationError{path, "does not match pattern"}
 		}
 	case "boolean":
 		if _, ok := value.(bool); !ok {
-			return nil, fmt.Errorf("%s: expected boolean", path)
+			return nil, &ValidationError{path, "expected boolean"}
 		}
 	default:
-		return nil, fmt.Errorf("%s: unsupported type", path)
+		return nil, &ValidationError{path, "unsupported type"}
 	}
 	if f.Properties != nil || (f.Pattern != "" && f.Type != "string") || (f.Type != "integer" && (f.Minimum != nil || f.Maximum != nil)) {
-		return nil, fmt.Errorf("%s: invalid field schema", path)
+		return nil, &ValidationError{path, "invalid field schema"}
 	}
 	return value, nil
 }
 
 func (f field) object(path string, obj map[string]any) (map[string]any, error) {
 	if len(f.Properties) == 0 || f.Secret || f.Default != nil || f.Pattern != "" || f.Minimum != nil || f.Maximum != nil {
-		return nil, fmt.Errorf("%s: invalid object schema", path)
+		return nil, &ValidationError{path, "invalid object schema"}
 	}
 	for key := range obj {
 		if !propertyName.MatchString(key) {
-			return nil, fmt.Errorf("%s: invalid key", path)
+			return nil, &ValidationError{path, "invalid key"}
 		}
 		if _, ok := f.Properties[key]; !ok {
-			return nil, fmt.Errorf("%s.%s: unknown key", path, key)
+			return nil, &ValidationError{path + "." + key, "unknown key"}
 		}
 	}
 	out := make(map[string]any)
 	for key, child := range f.Properties {
 		if !propertyName.MatchString(key) {
-			return nil, fmt.Errorf("%s: invalid property name", path)
+			return nil, &ValidationError{path, "invalid property name"}
 		}
 		name := path + "." + key
 		value, ok := obj[key]
@@ -121,7 +126,7 @@ func (f field) parseValue(key, raw string) (any, error) {
 			return raw == "true", nil
 		}
 	}
-	return nil, fmt.Errorf("config.%s: expected %s", key, f.Type)
+	return nil, &ValidationError{"config." + key, "expected " + f.Type}
 }
 
 func parseYAML(raw []byte) (map[string]any, error) {
@@ -133,7 +138,7 @@ func parseYAML(raw []byte) (map[string]any, error) {
 		return out, nil
 	}
 	if err != nil || dec.Decode(new(yaml.Node)) != io.EOF || !plainYAML(&doc) || doc.Decode(&out) != nil || out == nil {
-		return nil, errors.New("config.yaml: expected one YAML mapping without aliases or duplicate keys")
+		return nil, &ValidationError{filename, "expected one YAML mapping without aliases or duplicate keys"}
 	}
 	return out, nil
 }

@@ -94,6 +94,52 @@ echo 'port: 9001' > "$1"`, true)
 	if !bytes.Contains(contents, []byte("private")) || !bytes.Contains(contents, []byte("9002")) {
 		t.Fatal("secret lost")
 	}
+
+	t.Run("storage format", func(t *testing.T) {
+		marker := filepath.Join(base, "VERSION")
+		version, err := os.ReadFile(marker)
+		check(err)
+		check(os.Remove(marker))
+		for _, bad := range []string{"", "1\n"} {
+			if bad != "" {
+				check(os.WriteFile(marker, []byte(bad), 0600))
+			}
+			err := cli.Run(ctx, strings.Fields("module config set sample port 1"), nil, &bytes.Buffer{}, &bytes.Buffer{})
+			current, readErr := os.ReadFile(path)
+			check(readErr)
+			if err == nil || !bytes.Equal(contents, current) {
+				t.Error("accepted incompatible base or changed configuration")
+			}
+			if _, err := os.Lstat(marker); bad == "" && !os.IsNotExist(err) {
+				t.Error("initialized missing marker")
+			}
+		}
+		check(os.WriteFile(marker, version, 0600))
+	})
+	t.Run("public diagnostics", func(t *testing.T) {
+		t.Setenv("EDITOR", filepath.Join(src, "private-editor"))
+		check(os.WriteFile(path, []byte("password: 42\n"), 0600))
+		for _, prefix := range []string{"", "--json "} {
+			for _, op := range []string{"validate", "edit"} {
+				var out bytes.Buffer
+				err := cli.Run(ctx, strings.Fields(prefix+"module config "+op+" sample"), nil, &out, &out)
+				if err == nil || strings.Contains(err.Error()+out.String(), src) {
+					t.Errorf("%s%s exposed editor path or succeeded: %v", prefix, op, err)
+					continue
+				}
+				if op == "validate" {
+					want := "Field: config.password"
+					if prefix != "" {
+						want = `"field":"config.password"`
+					}
+					if !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "expected string") {
+						t.Errorf("validation: %v", err)
+					}
+				}
+			}
+		}
+		check(os.WriteFile(path, contents, 0600))
+	})
 	check(os.Rename(data, data+".old"))
 	check(os.Symlink("data.old", data))
 	command("get sample", false)
