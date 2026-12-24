@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { RpcError } from "@tariboy/client";
+import { ConnectionError, RpcError } from "@tariboy/client";
 import {
   useConversation,
   type ConversationSource,
@@ -10,7 +10,7 @@ import type {
 } from "@tariboy/core-client";
 import { ConversationView } from "./conversation";
 
-export default { title: "Threads/Conversation" };
+export default { title: "Threads/Conversation", excludeStories: ["Preview"] };
 
 const thread: CoreThreadGetResult = {
   id: "review",
@@ -59,11 +59,13 @@ const entries = [
   ),
 ];
 
-function Preview({
+export function Preview({
+  interrupted,
   status = "ready",
   delivery,
 }: {
   status?: string;
+  interrupted?: boolean;
   delivery?: { text: string; error?: Error };
 }) {
   const [draft, setDraft] = useState("");
@@ -75,8 +77,16 @@ function Preview({
   });
   const [source] = useState<ConversationSource>(() => ({
     get: async () => thread,
-    history: async () => entries,
-    watchEvents: async () => async () => {},
+    history: async () =>
+      interrupted
+        ? Array.from({ length: 40 }, (_, i) =>
+            event("message", "Reviewing file " + (i + 1), String(i)),
+          )
+        : entries,
+    watchEvents: async (_, _next, fail) => {
+      if (interrupted) fail(new ConnectionError("Lost connection"));
+      return async () => {};
+    },
     send: async () => {
       setPending(undefined);
       return {};
@@ -110,6 +120,7 @@ function Preview({
 }
 
 export const Completed = () => <Preview />;
+export const Interrupted = () => <Preview interrupted />;
 export const Permission = () => <Preview status="permission" />;
 export const Sending = () => (
   <Preview delivery={{ text: "Check the session ID" }} />
@@ -126,7 +137,7 @@ export const Unknown = () => (
   <Preview
     delivery={{
       text: "Check the session ID",
-      error: new Error("Lost connection"),
+      error: new ConnectionError("Lost connection"),
     }}
   />
 );

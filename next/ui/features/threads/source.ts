@@ -1,4 +1,4 @@
-import { RpcError, type RpcClient } from "@tariboy/client";
+import { CompatibilityError, RpcError, type RpcClient } from "@tariboy/client";
 import { createCoreClient } from "@tariboy/core-client";
 import type { ConversationSource } from "@tariboy/conversation";
 import { useRpcClient } from "@tariboy/ui-sdk";
@@ -15,6 +15,9 @@ export function useThreadSource(serverId: string) {
 }
 
 export function rejected(error: unknown) {
+  if (error instanceof CompatibilityError) return true;
+  if (error instanceof RangeError)
+    return error.message === "Too many pending calls";
   if (!(error instanceof RpcError)) return false;
   const data = error.data;
   const diagnostic =
@@ -28,8 +31,7 @@ export function rejected(error: unknown) {
   return (
     code === "thread.busy" ||
     code === "thread.lost" ||
-    error.code === -32602 ||
-    error.code === -32003 ||
+    [-32601, -32602, -32003, -32005].includes(error.code) ||
     [
       "Session busy",
       "harness rejected request",

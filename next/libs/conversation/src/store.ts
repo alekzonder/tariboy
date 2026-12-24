@@ -53,8 +53,8 @@ function append(items: Timeline, events: Event[], run: string, native = false) {
     const prior = items.get(key);
     items.set(
       key,
-      e.Kind === "result"
-        ? { ...prior, ...e, Kind: "tool" }
+      kind === "tool"
+        ? { ...prior, ...e, Kind: "tool", Text: e.Text || prior?.Text || "" }
         : e.Kind === "delta" && prior
           ? { ...e, Text: prior.Text + e.Text }
           : e,

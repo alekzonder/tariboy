@@ -134,7 +134,7 @@ function Feed({ model, title }: { model: Model; title: string }) {
   const feed = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const [more, setMore] = useState(false);
-  const { ids, items, isLoading, notice, streamError } = model;
+  const { ids, items, isLoading, notice } = model;
   function bottom() {
     const el = feed.current;
     if (el) el.scrollTop = el.scrollHeight;
@@ -171,7 +171,6 @@ function Feed({ model, title }: { model: Model; title: string }) {
           </h1>
           {isLoading && <p role="status">Loading conversation…</p>}
           {notice && <p role="status">{notice}</p>}
-          {streamError && <ValidationMessage>{streamError}</ValidationMessage>}
           {ids.map((id) => (
             <Item key={id} item={items.get(id)!} />
           ))}
@@ -256,6 +255,9 @@ export function ConversationView({
           </>
         }
       >
+        {model.streamError && (
+          <ValidationMessage>{model.streamError}</ValidationMessage>
+        )}
         {stopping ? (
           <p role="status">Cancelling…</p>
         ) : (
