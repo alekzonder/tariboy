@@ -7,7 +7,7 @@ trap 'rm -rf "$tmp"' EXIT
 export GOWORK=off
 make build-core BINDIR="$tmp/bin"
 make build-module tasks BINDIR="$tmp/bin"
-go build -o "$tmp/bin/sdk-consumer" ./scripts/testdata/sdk-consumer
+go build -C scripts/testdata/sdk-consumer -o "$tmp/bin/sdk-consumer" .
 images=$PWD/store/images
 cd "$tmp"
 printf 'proxy:\n  enabled: false\nmail:\n  max_message_size: 4KiB\n  max_result_size: 5KiB\n' > external.yaml

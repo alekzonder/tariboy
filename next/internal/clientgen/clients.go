@@ -39,6 +39,9 @@ func (op operation) leaf() string { return title(op.parts[len(op.parts)-1]) }
 func (g *generator) golang() ([]byte, error) {
 	var b strings.Builder
 	pkg := strings.ReplaceAll(g.owner, "-", "_")
+	if g.peer {
+		pkg = "peer"
+	}
 	if token.Lookup(pkg).IsKeyword() || pkg == "main" {
 		pkg += "client"
 	}
@@ -47,11 +50,16 @@ func (g *generator) golang() ([]byte, error) {
 	if strings.Contains(types, "json.RawMessage") {
 		b.WriteString("\"encoding/json\"\n")
 	}
-	b.WriteString("\"context\"\n\"github.com/alekzonder/tariboy/next/libs/rpckit/sdk\"\n")
+	b.WriteString("\"context\"\n")
+	if !g.peer {
+		b.WriteString("\"github.com/alekzonder/tariboy/next/libs/rpckit/sdk\"\n")
+	}
 	caller := "*sdk.Connection"
 	if g.owner != "http" {
 		b.WriteString("\"github.com/alekzonder/tariboy/next/libs/rpckit\"\n")
-		if g.owner != "core" {
+		if g.peer {
+			caller = "*rpckit.Peer"
+		} else if g.owner != "core" {
 			caller = "sdk.Caller"
 		}
 	}
@@ -85,13 +93,13 @@ func (t *tree) goNode(b, init *strings.Builder, prefix, path, caller string) {
 		case op.path != "":
 			fmt.Fprintf(b, "err:=v.c.HTTP(ctx,%q,p,&out)\n", op.path)
 		default:
-			if op.ws {
+			if op.ws && caller != "*rpckit.Peer" {
 				b.WriteString("ctx=sdk.WithWebSocket(ctx)\n")
 			}
 			fmt.Fprintf(b, "err:=v.c.Call(rpckit.WithAPIVersion(ctx,Version),%q,p,&out)\n", op.name)
 		}
 		b.WriteString("return out,err}\n")
-		if op.watch || op.name == "core.thread.watch" {
+		if (op.watch || op.name == "core.thread.watch") && caller != "*rpckit.Peer" {
 			method, result := "Watch"+op.leaf(), op.base()+"Result"
 			if op.name == "core.thread.watch" {
 				method, result = "WatchEvents", "CoreThreadEventsParams"
@@ -106,8 +114,12 @@ func (t *tree) goNode(b, init *strings.Builder, prefix, path, caller string) {
 
 func (g *generator) typescript() []byte {
 	var b strings.Builder
-	b.WriteString(Banner + "import { type Connection, type CallOptions, codec } from '@tariboy/client'\n\n")
-	fmt.Fprintf(&b, "export const version = %q\n%s\nconst components = %s\n\nexport function create%sClient(c: Connection) {\n  return {\n", g.version, g.types.String(), g.codecs(), title(g.owner))
+	caller := "RpcClient"
+	if g.owner == "http" {
+		caller = "Connection"
+	}
+	b.WriteString(Banner + "import { type " + caller + ", type CallOptions, codec } from '@tariboy/client'\n\n")
+	fmt.Fprintf(&b, "export const version = %q\n%s\nconst components = %s\n\nexport function create%sClient(c: %s) {\n  return {\n", g.version, g.types.String(), g.codecs(), title(g.owner), caller)
 	var thread any
 	for _, op := range g.ops {
 		if op.name == "core.thread.events" {

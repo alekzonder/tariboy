@@ -10,4 +10,4 @@ cache="${XDG_CACHE_HOME:-$HOME/.cache}"
 if [[ $OSTYPE == darwin* ]]; then cache="$HOME/Library/Caches"; fi
 env -i PATH="$PATH" HOME="$tmp" TARIBOY_BASE_DIR="$tmp/data" TARIBOY_RUNTIME_DIR="$tmp/run" \
     TARIBOY_BROWSER_BIN="${1:-$tmp}" PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$cache/ms-playwright}" \
-    node --experimental-strip-types --test sdk/typescript/{browser,daemon}.test.ts
+    node --experimental-strip-types --test --test-concurrency=1 sdk/typescript/{browser,daemon}.test.ts

@@ -27,11 +27,26 @@ import (
 
 func main() {
 	log.SetFlags(0)
+	peer := flag.Bool("peer", false, "generate the private Core Go client from local declarations")
 	export := flag.String("export", "", "emit core, http or a provider contract (provider declarations on stdin)")
 	input := flag.String("input", "", "OpenRPC or OpenAPI file or URL")
 	lang := flag.String("lang", "", "go or ts")
 	out := flag.String("out", "", "output directory")
 	flag.Parse()
+	if *peer {
+		if *out == "" || *input != "" || *export != "" || *lang != "" || flag.NArg() != 0 {
+			flag.Usage()
+			os.Exit(2)
+		}
+		data, err := clientgen.GeneratePeer()
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := writeFiles(*out, "go", map[string][]byte{"peer": data}); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if *export != "" && *input == "" && *lang == "" && *out == "" && flag.NArg() == 0 {
 		raw, err := document(*export)
 		if err != nil {

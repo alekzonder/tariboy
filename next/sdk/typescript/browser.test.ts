@@ -13,7 +13,7 @@ test('Chromium uses relative and cross-origin targets without leaking sessions o
   await page.goto(local.origin)
   const observed = await page.evaluate(async baseUrl => {
     const moduleUrl = '/runtime.js'
-    const { anonymous, createConnection, session }: typeof import('./runtime.ts') = await import(moduleUrl)
+    const { anonymous, createConnection, session }: typeof import('@tariboy/client') = await import(moduleUrl)
     const a = createConnection({ baseUrl: '/prefix/', auth: anonymous() })
     const b = createConnection({ baseUrl, auth: session() })
     const errors: string[] = [], snapshots: string[] = [], events: bigint[] = []

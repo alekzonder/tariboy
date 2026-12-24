@@ -53,8 +53,8 @@ async function daemon(t: TestContext, origin: string, token?: string) {
 }
 
 test('generated Core client watches two real cross-origin daemons in Chromium', { timeout: 30000 }, async t => {
-  const js = (file: string) => stripTypeScriptTypes(readFileSync(new URL(file, import.meta.url), 'utf8'))
-  const files = new Map([['/runtime.js', js('runtime.ts')], ['/core.js', js('core/client.ts')]])
+  const js = (file: string) => stripTypeScriptTypes(readFileSync(new URL(import.meta.resolve(file)), 'utf8'))
+  const files = new Map([['/runtime.js', js('@tariboy/client')], ['/core.js', js('@tariboy/core-client')]])
   const app = createServer((req, res) => {
     if (req.url === '/') {
       return res.writeHead(200, { 'Content-Type': 'text/html' })
@@ -79,8 +79,8 @@ test('generated Core client watches two real cross-origin daemons in Chromium', 
   await page.goto(origin)
   const result = await page.evaluate(async ({ local, legacy, token }) => {
     const runtime = '/runtime.js', core = '/core.js'
-    const { anonymous, bearer, createConnection }: typeof import('./runtime.ts') = await import(runtime)
-    const { createCoreClient }: typeof import('./core/client.ts') = await import(core)
+    const { anonymous, bearer, createConnection }: typeof import('@tariboy/client') = await import(runtime)
+    const { createCoreClient }: typeof import('@tariboy/core-client') = await import(core)
     const a = createConnection({ baseUrl: local, auth: anonymous() })
     const b = createConnection({ baseUrl: legacy, auth: bearer(token) })
     const clients = [a, b].map(c => createCoreClient(c))

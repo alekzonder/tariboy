@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { anonymous, bearer, session, createConnection, codec } from './runtime.ts'
+import { anonymous, bearer, session, createConnection, codec } from '@tariboy/client'
 import { target } from './fixtures/target.ts'
 
 const version = '1.0.0'
@@ -226,8 +226,8 @@ test('remote targets require HTTPS before any credentials can be sent', () => {
 })
 
 test('generated clients validate signed and unsigned arguments before discovery', async t => {
-  const { createTasksClient } = await import('@tariboy/client/tasks')
-  const { createCoreClient } = await import('@tariboy/client/core')
+  const { createTasksClient } = await import('@tariboy/tasks-client')
+  const { createCoreClient } = await import('@tariboy/core-client')
   const { baseUrl, state } = await target(t, 'bounds')
   const c = createConnection({ baseUrl, auth: anonymous() })
   t.after(() => c.close())

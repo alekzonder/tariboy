@@ -1,16 +1,17 @@
 {
-  "name": "@tariboy/client",
+  "name": "@tariboy/client-tests",
   "type": "module",
   "private": true,
-  "exports": {
-    ".": "./runtime.ts",
-    "./*": "./*/client.ts"
-  },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --experimental-strip-types --test runtime.test.ts"
   },
   "devDependencies": {
+    "@tariboy/client": "0.1.0",
+    "@tariboy/core-client": "0.1.0",
+    "@tariboy/http-client": "0.1.0",
+    "@tariboy/echo-client": "0.1.0",
+    "@tariboy/tasks-client": "0.1.0",
     "@types/ws": "8.18.2",
     "ws": "8.23.4"
   }

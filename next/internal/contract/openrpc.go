@@ -290,7 +290,7 @@ func nullableCollections(schema any, required bool) {
 		return
 	}
 	if required && (obj["type"] == "array" || obj["type"] == "object" && obj["properties"] == nil && obj["additionalProperties"] != false) {
-		obj["type"] = []string{obj["type"].(string), "null"}
+		obj["type"] = []any{obj["type"], "null"}
 	}
 	fields, _ := obj["properties"].(map[string]any)
 	names, _ := obj["required"].([]any)

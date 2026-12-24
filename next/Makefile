@@ -87,8 +87,8 @@ npm-deps: package-lock.json package.json ui/package.json sdk/typescript/package.
 
 clients-check: npm-deps
 	GO="$(GO)" bash scripts/generate-clients.sh --check
-	npm run typecheck -w ./sdk/typescript
-	npm test -w ./sdk/typescript
+	npm run typecheck -w @tariboy/client-tests
+	npm test -w @tariboy/client-tests
 
 ui-test: npm-deps
 	node --test scripts/ui-boundaries.test.mjs

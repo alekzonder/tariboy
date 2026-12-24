@@ -4,16 +4,20 @@ import (
 	"context"
 	"log"
 
-	"example.com/host/echo"
-
 	"github.com/alekzonder/tariboy/next/libs/moduleproto"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
+	"github.com/alekzonder/tariboy/next/modules/echo/sdk/go"
+	"github.com/alekzonder/tariboy/next/sdk/go/peer"
 )
 
 func main() {
 	var registry rpckit.Registry
 	if err := rpckit.Register(&registry, "test.forward", func(ctx context.Context, in struct{}) (string, error) {
-		client := echo.NewClient(rpckit.PeerFromContext(ctx))
+		channel := rpckit.PeerFromContext(ctx)
+		if _, err := peer.NewClient(channel).Core.Agent.List(ctx, peer.CoreAgentListParams{}); err != nil {
+			return "", err
+		}
+		client := echo.NewClient(channel)
 		reply, err := client.Messages.Ping(ctx, echo.MessagesPingParams{})
 		return string(reply), err
 	}); err != nil {

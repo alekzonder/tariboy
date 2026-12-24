@@ -1,0 +1,11 @@
+{
+  "name": "@tariboy/echo-client",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./client.ts"
+  },
+  "peerDependencies": {
+    "@tariboy/client": "^0.1.0"
+  }
+}

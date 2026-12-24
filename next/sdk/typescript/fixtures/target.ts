@@ -22,7 +22,7 @@ export async function target(t: TestContext, name: string) {
     const path = req.url!
     if (path === '/') return res.writeHead(200, { 'Content-Type': 'text/html' }).end('<!doctype html>')
     if (path === '/runtime.js') {
-      const file = readFileSync(new URL('../runtime.ts', import.meta.url), 'utf8')
+      const file = readFileSync(new URL(import.meta.resolve('@tariboy/client')), 'utf8')
       return res.writeHead(200, { 'Content-Type': 'text/javascript' }).end(stripTypeScriptTypes(file))
     }
     if (state.cors && req.headers.origin === state.cors) {

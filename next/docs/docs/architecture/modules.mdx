@@ -132,7 +132,7 @@ commands and appear in `x-tariboy-untyped-modules`.
 
 A generated provider client accepts the current module peer. For example,
 after approval of `echo.messages.ping`, a handler can use the Echo package
-from `github.com/alekzonder/tariboy/next/sdk/go/echo`.
+from `github.com/alekzonder/tariboy/next/modules/echo/sdk/go`.
 
 ```go
 c := echo.NewClient(rpckit.PeerFromContext(ctx))
@@ -144,3 +144,10 @@ provider before dispatch. Installing an SDK grants no access. In particular,
 Tasks currently accepts operators and authorized agents. A future Workflows
 module would need a public operation that explicitly permits its identity.
 The Core operator client requires a separate operator connection.
+
+For private Core methods use `github.com/alekzonder/tariboy/next/sdk/go/peer`
+with `peer.NewClient(rpckit.PeerFromContext(ctx))`. The client is generated
+from the module registry. Its `Core.Thread.Watch` reads one batch. Operator
+methods such as `core.thread.respond` are unavailable. The host checks the
+current method grant before checking the private Core API version. Calls
+without a version remain supported.
