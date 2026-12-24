@@ -24,6 +24,7 @@ type Profile = {
   cleanupScope?: string[];
   discovery: number;
   watching: boolean;
+  verification?: Promise<void>;
 };
 export const unavailable: RpcClient = {
   async call() {
@@ -156,6 +157,14 @@ export function createConnections(
           return receive(value);
       };
     }
+    // A resumed stream can deliver its first batch before reconnect returns.
+    function verified<T>(receive: (value: T) => void) {
+      const deliver = current(receive);
+      return (value: T) =>
+        profile.verification
+          ? profile.verification.then(() => deliver(value))
+          : deliver(value);
+    }
     return {
       async call(...args) {
         ensureCurrent();
@@ -184,8 +193,8 @@ export function createConnections(
             method,
             params,
             cursor,
-            current(next),
-            current(end),
+            verified(next),
+            verified(end),
             version,
             decode,
           )
@@ -197,7 +206,7 @@ export function createConnections(
       async watchThread(params, next, error, ...rest) {
         ensureCurrent();
         return client
-          .watchThread(params, current(next), current(error), ...rest)
+          .watchThread(params, verified(next), verified(error), ...rest)
           .catch((error) => {
             onError(error);
             throw error;
@@ -301,6 +310,8 @@ export function createConnections(
     if (!profile) return start(server);
     if (!profile.transport) return connectFixture(id, profile);
     if (states.getState()[id]?.status === "connecting") return;
+    const verified = Promise.withResolvers<void>();
+    profile.verification = verified.promise;
     profile.discovery++;
     set(id, { status: "connecting", apis: {}, profileId: profile.id });
     try {
@@ -308,6 +319,10 @@ export function createConnections(
       if (profiles.get(id) === profile) await monitor(server, profile);
     } catch (error) {
       fail(id, profile, error);
+    } finally {
+      if (profile.verification === verified.promise)
+        delete profile.verification;
+      verified.resolve();
     }
   }
   return {

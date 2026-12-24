@@ -2,8 +2,12 @@ package clientgen
 
 import (
 	"bytes"
+	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/alekzonder/tariboy/next/internal/contract"
+	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
 const sample = `{"openrpc":"1.4.0","x-tariboy-apis":{"sample":"1.0.0"},"methods":[{"name":"sample.messages.get","paramStructure":"by-name","params":[{"name":"id","schema":{"type":"integer","format":"uint64"}}],"result":{"schema":{"$ref":"#/components/schemas/Node"}},"x-tariboy-transports":["http","ws"]}],"components":{"schemas":{"Node":{"type":"object","properties":{"next":{"$ref":"#/components/schemas/Node"}}}}}}`
@@ -103,5 +107,21 @@ func TestProviderStream(t *testing.T) {
 				t.Fatalf("accepted %s", bad)
 			}
 		}
+	}
+}
+
+func TestStreamNilCollection(t *testing.T) {
+	m := rpckit.Method{Name: "sample.log.read", Params: json.RawMessage(`{"type":"object"}`), Result: json.RawMessage(`{"type":"boolean"}`), Stream: &rpckit.Stream{Mode: "buffered", EventSchema: json.RawMessage(`{"type":"array","items":{"type":"string"}}`)}}
+	doc, err := contract.Build("sample", map[string]contract.Source{"sample": {Version: "1.0.0", Methods: []rpckit.Method{m}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := Generate(raw, "ts")
+	if err != nil || !strings.Contains(string(files["sample"]), "export type LogReadEvent = Array<string> | null") {
+		t.Fatal(string(files["sample"]), err)
 	}
 }

@@ -59,10 +59,17 @@ export function createQueries() {
     },
   });
   const cache = client.getQueryCache();
+  const running = new WeakSet();
   cache.subscribe(({ type, query }) => {
-    if (type !== "observerAdded" || query.getObserversCount() !== 1) return;
+    if (
+      (type !== "observerAdded" && type !== "observerOptionsUpdated") ||
+      !query.getObserversCount() ||
+      running.has(query)
+    )
+      return;
     const watch = query.meta?.watch as Watch | undefined;
     if (!watch) return;
+    running.add(query);
     let active = true;
     const ready = Promise.resolve().then(() =>
       active
@@ -75,9 +82,11 @@ export function createQueries() {
       if (event.query !== query) return;
       if (
         event.type === "removed" ||
+        (event.type === "observerOptionsUpdated" && !query.meta?.watch) ||
         (event.type === "observerRemoved" && !query.getObserversCount())
       ) {
         active = false;
+        running.delete(query);
         detach();
         void ready.then((stop) => stop()).catch(() => {});
       }
@@ -134,17 +143,28 @@ export function createQueries() {
         { serverId }: { serverId: string },
       ): StreamState<E> {
         const { enabled, key, rpc, error } = target(source, serverId);
-        const watch = enabled ? streamWatch(source, params, rpc) : undefined;
+        // Keep the applied cursor in the observed query while the transport is offline.
+        const queryKey = [...key, canonical(params), "stream"];
+        const watch = enabled
+          ? streamWatch(
+              source,
+              params,
+              rpc,
+              client.getQueryData<StreamState<E>>(queryKey)?.cursor,
+            )
+          : undefined;
         const { data } = useQuery<StreamState<E>>(
           {
-            queryKey: [...key, canonical(params), "stream", enabled],
+            queryKey,
             enabled: false,
             meta: { watch },
           },
           client,
         );
-        if (error) return { status: "error", error };
-        return enabled && data ? data : { status: "connecting" };
+        if (error) return { status: "error", error, cursor: data?.cursor };
+        return enabled && data
+          ? data
+          : { status: "connecting", cursor: data?.cursor };
       },
       useRead(op, params, { serverId }) {
         const { enabled, key, error, rpc } = target(op, serverId);

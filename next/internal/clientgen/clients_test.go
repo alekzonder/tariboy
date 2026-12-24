@@ -47,3 +47,18 @@ func TestPrivateCorePackage(t *testing.T) {
 		}
 	}
 }
+
+func TestThreadStreamAdapter(t *testing.T) {
+	raw, err := os.ReadFile("../../api/core/openrpc.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := Generate(raw, "go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := string(files["core"])
+	if !strings.Contains(code, " WatchEvents(") || strings.Contains(code, `sdk.Watch(rpckit.WithAPIVersion(ctx, Version), v.c, "core.thread.watch"`) {
+		t.Fatal("generated WatchEvents still uses legacy socket-fatal watch")
+	}
+}

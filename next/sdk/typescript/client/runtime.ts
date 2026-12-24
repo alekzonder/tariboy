@@ -373,7 +373,8 @@ export class Connection {
         this.#check(catalog, params.method, version, transport, true)
       }
       const raw = transport === 'ws'
-        ? await this.#send(id, body, signal)
+        ? await this.#send(id, body, signal,
+            ['daemon.stream', 'daemon.watch', 'core.thread.watch'].includes(method) ? params.id : undefined)
         : await this.#fetch('rpc', body, signal)
       signal.throwIfAborted()
       const value = result(raw, id)
@@ -493,7 +494,7 @@ export class Connection {
     watch.receive(p)
   }
 
-  async #send(id: number, body: string, signal: AbortSignal) {
+  async #send(id: number, body: string, signal: AbortSignal, subscription: unknown) {
     const socket = await wait(this.#rpcSocket(), signal)
     signal.throwIfAborted()
     if (this.#socket !== socket || socket.readyState !== WebSocket.OPEN) throw new ConnectionError('Socket closed')
@@ -506,6 +507,10 @@ export class Connection {
       this.#pending.delete(id)
       if (signal.aborted && socket.readyState === WebSocket.OPEN) {
         socket.send(encode({ jsonrpc: '2.0', method: 'rpc.cancel', params: { id } }))
+        // A subscription accepted before the ACK belongs to this socket, even after rpc.cancel.
+        if (typeof subscription === 'string') {
+          socket.send(encode({ jsonrpc: '2.0', method: 'daemon.unwatch', params: { id: subscription } }))
+        }
       }
     }
   }

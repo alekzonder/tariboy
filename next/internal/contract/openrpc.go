@@ -93,6 +93,9 @@ func Build(owner string, sources map[string]Source) (Document, error) {
 		nullableCollections(schema, false)
 	}
 	for _, m := range d.Methods {
+		if m.Stream != nil {
+			nullableCollections(m.Stream.EventSchema, true)
+		}
 		if m.Result != nil {
 			nullableCollections(m.Result.Schema, true)
 		}

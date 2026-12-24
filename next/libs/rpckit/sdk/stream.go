@@ -10,17 +10,20 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
+var ErrStreamCallbacks = errors.New("stream callbacks required")
+
 type StreamEnd struct {
 	Reason string
 	Error  error
 }
 
 type streamState struct {
-	cursor  rpckit.Cursor
-	end     func(StreamEnd)
-	deliver func(json.RawMessage, rpckit.Cursor, bool) (rpckit.Cursor, bool, error)
-	live    bool
-	first   bool
+	processing chan struct{}
+	cursor     rpckit.Cursor
+	end        func(StreamEnd)
+	deliver    func(json.RawMessage, rpckit.Cursor, bool) (rpckit.Cursor, bool, error)
+	live       bool
+	first      bool
 }
 
 // Stream uses the connection's shared subscription table. A transport break
@@ -35,7 +38,7 @@ func Stream[E any](ctx context.Context, caller Caller, method string, params any
 		return nil, err
 	}
 	if onBatch == nil || onEnd == nil {
-		return nil, errors.New("stream callbacks required")
+		return nil, ErrStreamCallbacks
 	}
 	raw, err := json.Marshal(params)
 	if err != nil {
@@ -46,12 +49,20 @@ func Stream[E any](ctx context.Context, caller Caller, method string, params any
 	}
 	var ended atomic.Bool
 	done := make(chan struct{})
-	stream := &streamState{cursor: position, end: func(e StreamEnd) {
+	stream := &streamState{cursor: position}
+	stream.end = func(e StreamEnd) {
 		if ended.CompareAndSwap(false, true) {
 			close(done)
-			onEnd(e)
+			s.mu.Lock()
+			processing := stream.processing
+			s.mu.Unlock()
+			if processing != nil {
+				go func() { <-processing; onEnd(e) }()
+			} else {
+				onEnd(e)
+			}
 		}
-	}}
+	}
 	stream.deliver = func(data json.RawMessage, previous rpckit.Cursor, head bool) (rpckit.Cursor, bool, error) {
 		var b rpckit.Batch[E]
 		if err := json.Unmarshal(data, &b); err != nil {
@@ -72,6 +83,15 @@ func Stream[E any](ctx context.Context, caller Caller, method string, params any
 		if ended.Load() {
 			return nil
 		}
+		// A handler may stop itself while Reconnect owns the connection gate.
+		s.mu.Lock()
+		if stream.processing != nil {
+			delete(w.listeners, l)
+			s.mu.Unlock()
+			go func() { stream.end(StreamEnd{Reason: "unsubscribe", Error: s.stop(w, l)}) }()
+			return nil
+		}
+		s.mu.Unlock()
 		err := s.stop(w, l)
 		stream.end(StreamEnd{Reason: "unsubscribe", Error: err})
 		return err
@@ -88,7 +108,17 @@ func Stream[E any](ctx context.Context, caller Caller, method string, params any
 	return stop, nil
 }
 
-func (s *account) streamParams(w *watch) (any, error) {
+func (s *account) streamParams(ctx context.Context, w *watch) (any, error) {
+	s.mu.Lock()
+	pending := w.stream.processing
+	s.mu.Unlock()
+	if pending != nil {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-pending:
+		}
+	}
 	doc := s.catalog.Load()
 	if doc != nil {
 		for _, entry := range doc.Methods {
@@ -97,6 +127,9 @@ func (s *account) streamParams(w *watch) (any, error) {
 			}
 			s.mu.Lock()
 			defer s.mu.Unlock()
+			if s.watches[w.ID] != w || len(w.listeners) == 0 {
+				return nil, nil
+			}
 			w.stream.live = entry.Stream.Mode == "live"
 			w.stream.first = true
 			if w.stream.live {
@@ -127,6 +160,7 @@ func (s *account) receiveStream(p *rpckit.Peer, raw json.RawMessage) {
 		return
 	}
 	st := w.stream
+	st.processing = make(chan struct{})
 	previous, head := st.cursor, st.live && st.first
 	s.mu.Unlock()
 	var fields struct {
@@ -150,7 +184,10 @@ func (s *account) receiveStream(p *rpckit.Peer, raw json.RawMessage) {
 		}
 	}
 	s.mu.Lock()
-	if s.watches[msg.ID] != w || s.peer.Load() != p || s.ctx.Err() != nil {
+	// Even if the peer changed, the application has processed this batch.
+	close(st.processing)
+	st.processing = nil
+	if s.watches[msg.ID] != w || len(w.listeners) == 0 || s.ctx.Err() != nil {
 		s.mu.Unlock()
 		return
 	}
