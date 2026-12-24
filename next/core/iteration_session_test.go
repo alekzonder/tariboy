@@ -720,6 +720,8 @@ func TestIterationForwardsExecutionMode(t *testing.T) {
 				}
 			}
 			o := iterationOptions(t, "exit 1")
+			bin, _ := filepath.Abs("internal/testdata")
+			o.Environment = append(o.Environment, "PATH="+bin+":/bin:/usr/bin")
 			o.ShimBin = filepath.Join(o.RuntimeDir, "capture")
 			if err := os.WriteFile(o.ShimBin, []byte(`#!/bin/sh
 cat > "$HOME/config.tmp" && mv "$HOME/config.tmp" "$HOME/config"

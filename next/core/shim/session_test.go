@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -199,5 +200,15 @@ func TestIdleSessionRecordsUnload(t *testing.T) {
 	var reply SessionReply
 	if err := json.Unmarshal(data, &reply); err != nil || reply.State != "unloaded" || reply.SessionID != "id1" || reply.Err() != nil {
 		t.Fatalf("idle result = %s, %v", data, err)
+	}
+}
+
+func TestWrappedPermissionFailure(t *testing.T) {
+	for _, cause := range []error{harnesskit.ErrUnsupported, harnesskit.ErrInvalid} {
+		var result SessionReply
+		result.fail(fmt.Errorf("private: %w", cause))
+		if !errors.Is(result.Err(), cause) || strings.Contains(result.Error, "private") {
+			t.Fatal(result.Error)
+		}
 	}
 }

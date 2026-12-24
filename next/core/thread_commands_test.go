@@ -7,9 +7,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/next/core/internal/agent"
 	"github.com/alekzonder/tariboy/next/core/internal/module"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/moduleproto"
@@ -115,7 +117,8 @@ func TestThreadCommands(t *testing.T) {
 }
 
 func TestThreadPermissionPolicy(t *testing.T) {
-	r := openLoop(t, Options{BaseDir: t.TempDir(), RuntimeDir: t.TempDir(), ShimBin: "true", MailBin: "true"})
+	bin, _ := filepath.Abs("internal/testdata")
+	r := openLoop(t, Options{BaseDir: t.TempDir(), RuntimeDir: t.TempDir(), ShimBin: "true", MailBin: "true", Environment: []string{"PATH=" + bin + ":/bin:/usr/bin"}})
 	c := ThreadConfig{Harness: "opencode", CWD: t.TempDir()}
 	if _, err := r.Threads.Create(t.Context(), c); err == nil {
 		t.Fatal("unavailable default accepted")
@@ -131,5 +134,75 @@ func TestThreadPermissionPolicy(t *testing.T) {
 	th, err = r.Threads.Patch(t.Context(), ThreadPatch{ID: th.ID, Title: new("test")})
 	if err != nil || th.Harness != "codex" || th.PermissionMode != "ask" {
 		t.Fatal(th, err)
+	}
+}
+
+func TestPermissionUpgrade(t *testing.T) {
+	ctx := t.Context()
+	r := loopRuntime(t)
+	mailAgent(t, r, []string{"mail"})
+	a, err := r.Agents.Get(ctx, "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Harness, a.PermissionMode, a.ExecutionMode = "opencode", "", "session"
+	if err = r.store.Update(ctx, func(tx *sql.Tx) error { return agent.Save(ctx, tx, a) }); err != nil {
+		t.Fatal(err)
+	}
+	a, err = r.Agents.Patch(ctx, AgentPatch{Name: a.Name, Capabilities: &[]string{}})
+	if err != nil || len(a.Capabilities) != 0 || a.PermissionMode != "" {
+		t.Errorf("revoking grants changed policy: %+v %v", a, err)
+	}
+	th, err := r.Threads.Create(ctx, ThreadConfig{CWD: t.TempDir(), Harness: "codex", PermissionMode: "default"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	th.PermissionMode, th.SessionID, th.RunID, th.Status = "", "native", "legacy", "ready"
+	if err := os.MkdirAll(r.Threads.dir(th), 0700); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := os.Create(filepath.Join(r.Threads.dir(th), "shim.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_SH); err != nil {
+		t.Fatal(err)
+	}
+	if err = r.Threads.save(ctx, &th); err != nil {
+		t.Fatal(err)
+	}
+	th, err = r.Threads.Patch(ctx, ThreadPatch{ID: th.ID, Title: new("renamed")})
+	if err != nil || th.PermissionMode != "" || th.Title != "renamed" || th.RunID != "legacy" {
+		t.Errorf("renaming changed policy: %+v %v", th, err)
+	}
+}
+
+func TestPermissionLaunchVersion(t *testing.T) {
+	ctx := t.Context()
+	r := loopRuntime(t)
+	dir := r.opts.RuntimeDir
+	if err := os.WriteFile(filepath.Join(dir, "codex"), []byte("#!/bin/sh\ntest \"$1\" = --version || exit 1\necho 'codex-cli 99.0.0'\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	cfg := mailAgent(t, r, nil)
+	cfg.Harness, cfg.Name, cfg.PermissionMode = "codex", "alice", ""
+	if _, err := r.Agents.Create(ctx, cfg); !errors.Is(err, harnesskit.ErrUnsupported) {
+		t.Error("unverified agent default", err)
+	}
+	if _, err := r.Agents.Patch(ctx, AgentPatch{Name: "bob", Harness: new("codex"), PermissionMode: new("deny")}); !errors.Is(err, harnesskit.ErrUnsupported) {
+		t.Error("unverified agent patch", err)
+	}
+	c := ThreadConfig{Harness: "codex", CWD: dir}
+	if _, err := r.Threads.Create(ctx, c); !errors.Is(err, harnesskit.ErrUnsupported) {
+		t.Error("unverified thread default", err)
+	}
+	c.PermissionMode = "default"
+	th, err := r.Threads.Create(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Threads.Patch(ctx, ThreadPatch{ID: th.ID, PermissionMode: new("ask")}); !errors.Is(err, harnesskit.ErrUnsupported) {
+		t.Error("unverified thread patch", err)
 	}
 }

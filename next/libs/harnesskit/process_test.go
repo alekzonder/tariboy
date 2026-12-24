@@ -418,3 +418,26 @@ func TestConfiguredCatalog(t *testing.T) {
 		t.Fatal(caps, err)
 	}
 }
+
+func TestConcurrentStartupCapabilities(t *testing.T) {
+	c := processFixture(t, "codex", "exec", `if [ "$1" = --version ]; then echo "codex-cli 0.178.0"; fi`)
+	c.PermissionMode = "deny"
+	h, err := New(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	started := make(chan error, 1)
+	go func() { started <- h.Start(t.Context()) }()
+	for {
+		select {
+		case err := <-started:
+			if err != nil {
+				t.Fatal(err)
+			}
+			return
+		default:
+			_ = h.Capabilities()
+		}
+	}
+}

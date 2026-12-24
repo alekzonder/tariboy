@@ -45,23 +45,22 @@ func (s *Agents) Update(ctx context.Context, c AgentConfig) (Agent, error) {
 	return s.configure(ctx, c, false)
 }
 
-func agentPermission(c AgentConfig) (harnesskit.PermissionMode, error) {
-	caps, err := (harnesskit.Config{Harness: c.Harness, Mode: c.ExecutionMode, Iteration: true}).Catalog()
-	if err != nil {
-		return "", err
-	}
-	return harnesskit.ResolvePermission(harnesskit.Agent, c.PermissionMode, caps)
-}
-
-func validate(c *AgentConfig) error {
+func (s *Agents) validate(ctx context.Context, c *AgentConfig, checkPermission bool) error {
 	if !agent.Valid(c.Name) || c.Image == "" || c.Harness == "" {
 		return errors.New("invalid agent name, image or harness")
 	}
-	mode, err := agentPermission(*c)
-	if err != nil {
-		return err
+	if checkPermission {
+		cfg := harnesskit.Config{Harness: c.Harness, Mode: c.ExecutionMode, Iteration: true, CWD: c.CWD, Env: s.r.opts.Environment}
+		caps, err := cfg.PermissionCatalog(ctx)
+		if err != nil {
+			return err
+		}
+		mode, err := harnesskit.ResolvePermission(harnesskit.Agent, c.PermissionMode, caps)
+		if err != nil {
+			return err
+		}
+		c.PermissionMode = string(mode)
 	}
-	c.PermissionMode = string(mode)
 	features := harnesskit.DescribeMode(c.ExecutionMode)
 	if !features.Session && c.SessionPolicy != "fresh" {
 		return errors.New("session options require session mode")
@@ -97,7 +96,7 @@ func (s *Agents) configure(ctx context.Context, c AgentConfig, create bool) (Age
 		c.ExecutionMode = a.ExecutionMode
 	}
 	c.SetDefaults()
-	if err := validate(&c); err != nil {
+	if err := s.validate(ctx, &c, create || c.PermissionMode != a.PermissionMode || c.Harness != a.Harness || c.ExecutionMode != a.ExecutionMode); err != nil {
 		return Agent{}, err
 	}
 	if !create && a.Image != c.Image {

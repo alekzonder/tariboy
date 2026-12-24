@@ -158,6 +158,9 @@ func iterationDiagnostic(method string, err error) *diagnostickit.Diagnostic {
 }
 
 func fallback(method string, err error) diagnostickit.Diagnostic {
+	if policy, ok := errors.AsType[*harnesskit.PermissionError](err); ok {
+		return *diagnostickit.New("harness.permission_mode", policy.Error())
+	}
 	if strings.HasPrefix(method, "core.iteration.") {
 		if d := iterationDiagnostic(method, err); d != nil {
 			return *d

@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"net/url"
@@ -97,7 +96,7 @@ func Inspect(ctx context.Context, name string) (Capabilities, error) {
 	if err := ctx.Err(); err != nil {
 		return Capabilities{}, err
 	}
-	return Catalog(name, "")
+	return (Config{Harness: name}).PermissionCatalog(ctx)
 }
 
 // ModeFeatures describes the execution lifecycle before a harness starts.
@@ -229,7 +228,7 @@ func (c Config) validate(caps Capabilities) error {
 			return ErrUnsupported
 		}
 		if c.PermissionMode != "" && c.PermissionMode != "default" {
-			return fmt.Errorf("%w: %s conflicts with permission_mode %q for %s %s, remove the option or select default", ErrInvalid, key, c.PermissionMode, c.Harness, caps.Mode)
+			return permissionError(ErrInvalid, c.PermissionMode, caps, nil)
 		}
 	}
 	for k, v := range map[string]string{"model": c.Model, "effort": c.Effort} {

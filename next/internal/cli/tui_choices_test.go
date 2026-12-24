@@ -27,27 +27,27 @@ func TestTUIPermissionChoices(t *testing.T) {
 			m.form(cmd, map[string]string{"harness": "codex", "execution_mode": "session"})
 			selectSetting(t, m, "permission_mode")
 			p := m.top()
-			if !strings.Contains(m.View().Content, "auto-review") {
-				t.Error("no inline suggestions")
+			if p.form.options.command != "harness inspect" || len(p.form.options.values) != 0 {
+				t.Fatal("expected live permission lookup")
 			}
-			m.key(tea.KeyPressMsg{Code: tea.KeyF7})
+			m.settingMenu(p, []byte(`{"Fields":{"permission_mode":{"Values":["default","ask","auto-review","full-access"]}}}`))
 			if m.top() == p || !strings.Contains(m.View().Content, "Full access") {
 				t.Fatal("missing permission menu")
+			}
+			if strings.Contains(m.View().Content, "Ask for approval") != strings.HasPrefix(cmd, "thread ") {
+				t.Fatal("wrong session permission choices")
 			}
 			m.key(tea.KeyPressMsg{Code: tea.KeyEscape})
 			if p.form.input.Value() != "" {
 				t.Fatal("opening choices changed permissions")
 			}
-			m.key(tea.KeyPressMsg{Code: 'n', Mod: tea.ModCtrl})
-			if p.form.input.Value() != "default" {
-				t.Fatal("cannot cycle permission")
+			m.settingMenu(p, []byte(`{"Fields":{"permission_mode":{"Values":["default"]}}}`))
+			if len(m.top().items) != 1 {
+				t.Fatal("unverified choices offered")
 			}
-			selectSetting(t, m, "harness")
-			p.form.input.SetValue("claude")
-			selectSetting(t, m, "permission_mode")
-			m.key(tea.KeyPressMsg{Code: 'n', Mod: tea.ModCtrl})
-			if p.form.input.Value() != "accept-edits" {
-				t.Fatal("stale harness choices")
+			m.key(tea.KeyPressMsg{Code: tea.KeyEnter})
+			if p.form.input.Value() != "default" {
+				t.Fatal("explicit default not selected")
 			}
 		})
 	}
@@ -57,19 +57,19 @@ func TestTUIAgentModeHints(t *testing.T) {
 	m := newWorkspace(t.Context(), options{}, config.Config{}, Builtins(nil))
 	m.form("agent create", map[string]string{"harness": "codex"})
 	selectSetting(t, m, "permission_mode")
-	if !strings.Contains(m.View().Content, "auto-review") {
+	if m.top().form.options.params["mode"] != "session" {
 		t.Fatal("missing default session permissions")
 	}
 	selectSetting(t, m, "execution_mode")
 	m.top().form.input.SetValue("exec")
 	selectSetting(t, m, "permission_mode")
-	if !strings.Contains(m.View().Content, "auto-review") {
+	if m.top().form.options.params["mode"] != "exec" {
 		t.Fatal("missing exec permissions")
 	}
 	selectSetting(t, m, "execution_mode")
 	m.top().form.input.SetValue("")
 	selectSetting(t, m, "permission_mode")
-	m.key(tea.KeyPressMsg{Code: tea.KeyF7})
+	m.settingMenu(m.top(), []byte(`{"Fields":{"permission_mode":{"Values":["default","read-only"]}}}`))
 	m.key(tea.KeyPressMsg{Code: tea.KeyDown})
 	m.key(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if m.top().form.input.Value() != "read-only" {
@@ -115,7 +115,7 @@ func TestTUICodexWarning(t *testing.T) {
 	if !strings.Contains(m.View().Content, "Full access") {
 		t.Fatal("missing full access warning")
 	}
-	m.key(tea.KeyPressMsg{Code: tea.KeyF7})
+	m.settingMenu(m.top(), []byte(`{"Fields":{"permission_mode":{"Values":["default","full-access"]}}}`))
 	m.key(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if m.top().form.input.Value() != "full-access" {
 		t.Fatal("picker did not start on the current mode")
@@ -126,7 +126,8 @@ func TestTUIOpenCodeMode(t *testing.T) {
 	m := newWorkspace(t.Context(), options{}, config.Config{}, Builtins(nil))
 	m.form("thread create", map[string]string{"harness": "opencode"})
 	selectSetting(t, m, "permission_mode")
-	if strings.Join(m.top().form.options.values, ",") != "default" {
+	m.settingMenu(m.top(), []byte(`{"Fields":{"permission_mode":{"Values":["default","build"]}}}`))
+	if len(m.top().items) != 1 || !strings.Contains(m.top().items[0].label, "Default") {
 		t.Fatal("guessed ACP permission IDs")
 	}
 }
@@ -351,7 +352,7 @@ func TestTUIPermissionDetails(t *testing.T) {
 		m := navModel(t)
 		m.form("thread create", map[string]string{"harness": name})
 		selectSetting(t, m, "permission_mode")
-		pressKey(m, tea.KeyEnter)
+		m.settingMenu(m.top(), []byte(`{"Fields":{"permission_mode":{"Values":["default","read-only","ask","deny","auto-review","accept-edits","full-access"]}}}`))
 		for _, item := range m.top().items {
 			if item.detail == "" {
 				t.Errorf("missing explanation for %s / %s", name, item.label)
@@ -371,7 +372,7 @@ func TestTUIAccessSummary(t *testing.T) {
 	pressKey(m, tea.KeyEnter)
 	pressKey(m, tea.KeyHome)
 	pressKey(m, tea.KeyEnter)
-	if view := m.View().Content; !strings.Contains(view, "Automatic review") {
+	if view := m.View().Content; !strings.Contains(view, "Choose a permission mode") {
 		t.Fatal(view)
 	}
 }

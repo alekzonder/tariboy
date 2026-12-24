@@ -467,7 +467,7 @@ func (f *commandForm) preview(key, value string) string {
 			return value + " s"
 		}
 	case "permission_mode":
-		return f.permissionPreview(value)
+		return permissionPreview(value)
 	case "model", "effort":
 		if value == "" {
 			return "Native default"
@@ -496,11 +496,7 @@ func (f *commandForm) allGrants(value string) bool {
 	return value == "" && (f.key == "agent create" || f.values["image"] != f.initial["image"])
 }
 
-func (f *commandForm) permissionPreview(value string) string {
-	if value == "" {
-		caps, _ := f.harnessCatalog(f.values["harness"], f.mode())
-		value = caps.Fields["permission_mode"].Default
-	}
+func permissionPreview(value string) string {
 	return cmp.Or(permissions[value].label, value, "Choose a permission mode")
 }
 
@@ -511,7 +507,7 @@ func (f *commandForm) groupSummary(p *page, group string) string {
 	case "Run":
 		return f.preview("execution_mode", f.value(p, "execution_mode"))
 	case "Access":
-		access := f.permissionPreview(f.value(p, "permission_mode"))
+		access := permissionPreview(f.value(p, "permission_mode"))
 		if strings.HasPrefix(f.key, "agent ") {
 			access += " · " + f.preview("capabilities", f.value(p, "capabilities"))
 		}

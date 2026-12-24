@@ -105,23 +105,9 @@ func (c Config) preflight(ctx context.Context, caps *Capabilities) (string, erro
 	if caps.Provider == "" || caps.VerifiedVersion == "" {
 		return "", ErrUnsupported
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	cmd := probeCommand(ctx, bin, "--version")
-	cmd.Dir, cmd.Env = c.CWD, c.environment()
-	out := &boundedOutput{remaining: 4096}
-	cmd.Stdout = out
-	if err = cmd.Run(); err != nil || out.remaining == 0 {
-		return "", ErrRejected
-	}
-	version := strings.TrimSpace(out.buf.String())
-	switch c.Harness {
-	case "claude":
-		version = strings.TrimSuffix(version, " (Claude Code)")
-	case "codex":
-		version = strings.TrimPrefix(version, "codex-cli ")
-	case "opencode":
-		version = strings.TrimPrefix(version, "opencode v")
+	version, err := c.probeVersion(ctx, bin)
+	if err != nil {
+		return "", err
 	}
 	caps.Version = version
 	err = c.checkPermissions(caps)
@@ -142,6 +128,28 @@ func (c Config) preflight(ctx context.Context, caps *Capabilities) (string, erro
 		caps.Proxy = Supported
 	}
 	return bin, nil
+}
+
+func (c Config) probeVersion(ctx context.Context, bin string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	cmd := probeCommand(ctx, bin, "--version")
+	cmd.Dir, cmd.Env = c.CWD, c.environment()
+	out := &boundedOutput{remaining: 4096}
+	cmd.Stdout = out
+	if err := cmd.Run(); err != nil || out.remaining == 0 {
+		return "", ErrRejected
+	}
+	version := strings.TrimSpace(out.buf.String())
+	switch c.Harness {
+	case "claude":
+		version = strings.TrimSuffix(version, " (Claude Code)")
+	case "codex":
+		version = strings.TrimPrefix(version, "codex-cli ")
+	case "opencode":
+		version = strings.TrimPrefix(version, "opencode v")
+	}
+	return version, nil
 }
 
 func (c Config) launch(bin string) (argv, env []string, err error) {

@@ -57,7 +57,7 @@ func (d *discoveryCache) environment() []string {
 
 func (d *discoveryCache) inspect(ctx context.Context, p inspectRequest) (inspection, error) {
 	c := harnesskit.Config{Harness: p.Name, Mode: p.Mode, Model: p.Model, CWD: p.CWD, Env: d.environment()}
-	caps, err := c.Catalog()
+	caps, err := c.PermissionCatalog(ctx)
 	if err != nil {
 		return inspection{}, err
 	}

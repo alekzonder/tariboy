@@ -18,7 +18,7 @@ func TestPollIgnoresReplacedRun(t *testing.T) {
 	ctx := t.Context()
 	r := loopRuntime(t)
 	s := r.Threads
-	th, err := s.Create(ctx, ThreadConfig{Harness: "codex", CWD: t.TempDir()})
+	th, err := s.Create(ctx, ThreadConfig{Harness: "codex", PermissionMode: "default", CWD: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}

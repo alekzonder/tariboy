@@ -145,7 +145,7 @@ func (f *commandForm) harnessOptions(field ck.Field, mode, name string) fieldOpt
 		return fieldOptions{help: "Unsupported by " + name + " in " + mode}
 	}
 	if field.Key == "permission_mode" {
-		return fieldOptions{values: spec.Values}
+		field.Help = "Check available permissions on the server"
 	}
 	return fieldOptions{help: field.Help, command: "harness inspect", params: map[string]string{
 		"name": name, "mode": mode, "cwd": f.values["cwd"], "model": f.values["model"],
@@ -203,6 +203,10 @@ func (m *workspace) settingMenu(p *page, data []byte) tea.Cmd {
 			return m.showText(title, err.Error())
 		}
 		values = info.Fields[field.Key].Values
+		if field.Key == "permission_mode" {
+			caps, _ := f.harnessCatalog(f.values["harness"], f.mode())
+			values = slices.DeleteFunc(values, func(v string) bool { return !slices.Contains(caps.Fields[field.Key].Values, v) })
+		}
 		if info.Stale {
 			title += " · cached"
 		}

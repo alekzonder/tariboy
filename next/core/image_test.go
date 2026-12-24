@@ -167,7 +167,7 @@ func TestAgentPatch(t *testing.T) {
 	if _, err := r.Images.Build(project(t, "prompt"), "test", nil); err != nil {
 		t.Fatal(err)
 	}
-	cfg := core.AgentConfig{Name: "bob", Image: "test", Harness: "codex", ExecutionMode: "session", Capabilities: []string{"mail"}}
+	cfg := core.AgentConfig{Name: "bob", Image: "test", Harness: "codex", PermissionMode: "default", ExecutionMode: "session", Capabilities: []string{"mail"}}
 	if _, err := r.Agents.Create(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -346,7 +346,10 @@ func TestImageChangeGrants(t *testing.T) {
 
 func TestAgentPermissionPolicy(t *testing.T) {
 	ctx := t.Context()
-	r := runtimeForIteration(t, iterationOptions(t, "exit 1"))
+	o := iterationOptions(t, "exit 1")
+	bin, _ := filepath.Abs("internal/testdata")
+	o.Environment = append(o.Environment, "PATH="+bin+":/bin:/usr/bin")
+	r := runtimeForIteration(t, o)
 	if _, err := r.Images.Build(project(t, "role"), "demo", nil); err != nil {
 		t.Fatal(err)
 	}
