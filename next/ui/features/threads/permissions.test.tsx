@@ -89,18 +89,16 @@ test("offline and legacy requests never offer invented choices", () => {
 
 test("stale decision rereads and retires only that request", async () => {
   const second = { ...event, PermissionID: "req2", Detail: "README.md" };
-  const respond = vi
-    .fn()
-    .mockRejectedValue(
-      new RpcError(-32000, "Stale decision", {
-        error: {
-          code: "thread.busy",
-          hint: "Check the list",
-          details: { secret: "private" },
-        },
-        request_id: "req_123",
-      }),
-    );
+  const respond = vi.fn().mockRejectedValue(
+    new RpcError(-32000, "Stale decision", {
+      error: {
+        code: "thread.busy",
+        hint: "Check the list",
+        details: { secret: "private" },
+      },
+      request_id: "req_123",
+    }),
+  );
   const refresh = vi.fn().mockResolvedValue({ permissions: [second] });
   render(
     <Permissions
@@ -120,18 +118,16 @@ test("stale decision rereads and retires only that request", async () => {
 });
 
 test("unconfirmed response shows only public diagnostic fields and the server", async () => {
-  const respond = vi
-    .fn()
-    .mockRejectedValue(
-      new RpcError(-32000, "Stale decision", {
-        error: {
-          code: "thread.busy",
-          hint: "Check the list",
-          details: { secret: "private" },
-        },
-        request_id: "req_123",
-      }),
-    );
+  const respond = vi.fn().mockRejectedValue(
+    new RpcError(-32000, "Stale decision", {
+      error: {
+        code: "thread.busy",
+        hint: "Check the list",
+        details: { secret: "private" },
+      },
+      request_id: "req_123",
+    }),
+  );
   render(
     <Permissions
       {...request}
@@ -144,4 +140,43 @@ test("unconfirmed response shows only public diagnostic fields and the server", 
   for (const value of ["thread.busy", "Check the list", "Studio A", "req_123"])
     expect(screen.getByText(value)).toBeTruthy();
   expect(screen.queryByText(/private|approved|denied/i)).toBeNull();
+});
+
+test("a fresh read retires all decisions resolved in another client", async () => {
+  const respond = vi.fn().mockRejectedValue(new Error("Already resolved"));
+  const refresh = vi.fn().mockResolvedValue({});
+  render(
+    <Permissions
+      {...request}
+      permissions={[event, { ...event, PermissionID: "req2" }]}
+      respond={respond}
+      refresh={refresh}
+    />,
+  );
+  fireEvent.click(screen.getAllByRole("button")[0]);
+  await waitFor(() => expect(screen.queryAllByRole("button")).toHaveLength(0));
+  expect(refresh).toHaveBeenCalledOnce();
+  expect(screen.queryByText(/allowed|approved|denied/i)).toBeNull();
+});
+
+test("a fresh read may not retire requests confirmed by a newer watch", async () => {
+  const result = Promise.withResolvers<object>();
+  const refresh = vi.fn().mockReturnValue(result.promise);
+  const props = {
+    ...request,
+    respond: vi.fn().mockRejectedValue(new Error("Stale")),
+    refresh,
+  };
+  const view = render(<Permissions {...props} />);
+  fireEvent.click(allow());
+  await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+  view.rerender(
+    <Permissions
+      {...props}
+      permissions={[event, { ...event, PermissionID: "req2" }]}
+    />,
+  );
+  result.resolve({});
+  await waitFor(() => expect(screen.queryByText("Responding…")).toBeNull());
+  expect(screen.getAllByRole("button")).toHaveLength(2);
 });

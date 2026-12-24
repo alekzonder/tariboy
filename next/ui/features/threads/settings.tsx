@@ -24,7 +24,11 @@ import { Fields } from "./create";
 import { useDraft } from "./delivery";
 import { ActionError } from "./permissions";
 
-export function changedSettings(thread: CoreThreadGetResult, values: FormData) {
+export function changedSettings(
+  thread: CoreThreadGetResult,
+  values: FormData,
+  touched: ReadonlySet<string>,
+) {
   const patch: CoreThreadUpdateParams = { id: thread.id };
   for (const name of [
     "cwd",
@@ -33,6 +37,7 @@ export function changedSettings(thread: CoreThreadGetResult, values: FormData) {
     "effort",
     "permission_mode",
   ] as const) {
+    if (!touched.has(name)) continue;
     const value = values.get(name);
     if (typeof value !== "string") continue;
     const next = name === "cwd" ? value : value.trim();
@@ -61,6 +66,7 @@ export function ThreadAction() {
   const [, setDraft] = useDraft(target.serverId, id);
   const root = useRef<HTMLDivElement>(null);
   const busy = useRef(false);
+  const touched = useRef(new Set<string>());
   const pending = update.isPending || remove.isPending || unload.isPending;
   const failure = error || update.error || remove.error || unload.error;
   const title = Object.hasOwn(actions, action)
@@ -94,7 +100,7 @@ export function ThreadAction() {
       else if (action === "rename")
         await update.mutate({ id, title: String(values.get("title")).trim() });
       else {
-        const patch = changedSettings(thread, values);
+        const patch = changedSettings(thread, values, touched.current);
         if (Object.keys(patch).length > 1) await update.mutate(patch);
       }
       if (root.current) open("core.thread", { ...target, params: { id } });
@@ -131,7 +137,17 @@ export function ThreadAction() {
               Unload before changing settings
             </Link>
           ) : (
-            <form onSubmit={submit}>
+            <form
+              onSubmit={submit}
+              onChange={(event) => {
+                const field = event.target;
+                if (
+                  field instanceof HTMLInputElement ||
+                  field instanceof HTMLSelectElement
+                )
+                  touched.current.add(field.name);
+              }}
+            >
               <fieldset
                 className="fields"
                 style={{ border: 0, margin: 0, minWidth: 0 }}
@@ -139,7 +155,6 @@ export function ThreadAction() {
               >
                 {action === "settings" ? (
                   <Fields
-                    key={thread.updated_at}
                     thread={thread}
                     serverId={target.serverId}
                     recent={[]}

@@ -276,7 +276,7 @@ test("choosing another harness keeps the requested mode until the user replaces 
 test("partial edits preserve the existing mode, harness options and title", async () => {
   const { changedSettings } = await import("./settings");
   const values = new FormData();
-  values.set("model", "standard");
+  values.set("model", "untouched");
   values.set("effort", "");
   values.set("permission_mode", "read-only");
   const thread = {
@@ -294,7 +294,10 @@ test("partial edits preserve the existing mode, harness options and title", asyn
     created_at: "",
     updated_at: "",
   };
-  expect(changedSettings(thread, values)).toEqual({ id: "42", effort: "" });
+  expect(changedSettings(thread, values, new Set(["effort"]))).toEqual({
+    id: "42",
+    effort: "",
+  });
 });
 
 test("server options display human names but submit IDs, with unavailable choices disabled", async () => {

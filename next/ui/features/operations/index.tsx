@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { RpcError, type RpcClient } from "@tariboy/client";
+import { RpcError, type CallOptions, type RpcClient } from "@tariboy/client";
 import {
   createCoreClient,
   version,
@@ -38,7 +38,31 @@ const inspect = {
 const logs = {
   method: "daemon.operation.logs",
   version,
-  bind: (rpc: RpcClient) => createCoreClient(rpc).daemon.operation.logs,
+  bind:
+    (rpc: RpcClient) =>
+    async (
+      { id, seq }: Pick<DaemonOperationInspectResult, "id" | "seq">,
+      options?: CallOptions,
+    ) => {
+      const read = createCoreClient(rpc).daemon.operation.logs;
+      const entries: NonNullable<DaemonOperationLogsResult> = [];
+      let after = seq > BigInt(40) ? seq - BigInt(40) : BigInt(0);
+      // A byte-limited page can end before the requested number of entries.
+      while (after < seq) {
+        const start = after;
+        const page = await read(
+          { id, after, limit: Number(seq - after) },
+          options,
+        );
+        for (const entry of page ?? []) {
+          if (entry.seq <= after || entry.seq > seq) continue;
+          entries.push(entry);
+          after = entry.seq;
+        }
+        if (after === start) break;
+      }
+      return entries;
+    },
 };
 
 export const operations = defineModule({
@@ -175,13 +199,7 @@ function Timeline({
   operation: DaemonOperationInspectResult;
 }) {
   const { id, seq } = operation;
-  const limit = 40;
-  const after = seq > BigInt(limit) ? seq - BigInt(limit) : BigInt(0);
-  const { data, error } = useQuery(
-    logs,
-    { id, after, limit: after ? limit : Number(seq) },
-    { serverId },
-  );
+  const { data, error } = useQuery(logs, { id, seq }, { serverId });
   return (
     <>
       <OperationView operation={operation} events={data} />
