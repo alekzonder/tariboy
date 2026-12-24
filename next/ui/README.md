@@ -16,6 +16,12 @@ The application opens Threads. No daemon is required for an empty workspace. The
 
 For direct links, serve `ui/out/index.html` at `/` and under `/w/`. Preserve the path in the browser so the client can restore the screen. Keep missing assets and service routes separate from this fallback.
 
+## Threads
+
+Open **New thread**, choose a server and enter the absolute directory on that server. Only installed session harnesses appear. The server checks the folder and reports model, effort and permission choices. You can type a model or effort outside the suggestions. **Ask for approval** is selected when supported. Otherwise choose a mode explicitly. **Default** uses the harness’s own policy.
+
+**Create thread** registers and opens the session. It sends no prompt. Recently used directories belong to that server and profile for this tab. The Threads list updates as servers report changes. Filter by title, directory or server. If one server is unavailable, the others remain accessible.
+
 ## Workspaces and servers
 
 On first use, the browser creates Default. The UI Host can seed it with one server through `GET /ui/config` and an optional `default_server` containing `name`, `url` and `mode`. A development preview can omit that file.
@@ -100,6 +106,7 @@ Give every exported component a dedicated Storybook title ending in the componen
 ## Checks
 
 - `make ui-check` runs the import boundary tests and scan, Vitest, TypeScript, Prettier and ESLint. Use `make ui-test` to rerun only the tests. Features and module UIs consume public packages. Keep private runtime, workbench and other features' internals out of their imports.
+- `make ui-e2e` builds Core and the static UI and runs Chromium against two temporary local daemons with fake OpenCode. Install Chromium as described below first. The desktop and 320 px screenshots in `ui/thread-screenshots/` contain only test data.
 - `make clients-check` verifies generated clients and runs the TypeScript transport tests independently.
 - Install Chromium with `npx playwright install chromium --only-shell` before browser checks. Run `make ui-visual-check` to build Storybook, serve it on a temporary loopback port and audit every story. It checks component coverage, horizontal overflow at 320 px, axe rules and keyboard interactions. To check a running preview, set `STORYBOOK_URL` and run `npm run check:storybook -w ./ui`.
 - With the mockup running, `npm run check:mockup -w ./ui` exercises threads, agents, configuration and images and refreshes the screenshots under `ui/mockup/concepts/`. Inspect the screenshots and changed files before committing.
