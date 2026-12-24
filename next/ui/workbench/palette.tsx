@@ -39,7 +39,7 @@ function Results({
 }
 
 export function Palette({ close }: { close: () => void }) {
-  const { runtime, group, model } = useWorkbench();
+  const { runtime, group, model, scope } = useWorkbench();
   const [value, setValue] = useState("");
   const [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
@@ -142,6 +142,7 @@ export function Palette({ close }: { close: () => void }) {
         {query &&
           runtime
             .search()
+            .filter((source) => scope(source.owner).available)
             .map((source) => (
               <Results
                 key={JSON.stringify([source.key, query])}

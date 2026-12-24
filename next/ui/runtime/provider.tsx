@@ -49,6 +49,7 @@ const WorkbenchContext = createContext<{
   runtime: Registry;
   profileKey: string;
   scope(owner: string): {
+    available: boolean;
     data: DataHost;
     workspace: SearchContext["workspace"];
     cached: SearchContext["cached"];
@@ -161,13 +162,18 @@ export function Provider({
       data
         .servers({ api, version })
         .some((s) => !serverId || s.id === serverId);
-    return { data, cached, workspace: context };
+    const available =
+      !requirements ||
+      !Object.keys(requirements.required).length ||
+      members.length > 0;
+    return { available, data, cached, workspace: context };
   }
   const host = bind("core");
   const scope = (owner: string) =>
     runtime.requirements(owner) ? bind(owner) : host;
   const renderModule = (owner: string, child: ReactNode, nested = slot) => {
-    const { workspace, data } = scope(owner);
+    const { workspace, data, available } = scope(owner);
+    if (!available) return null;
     return (
       <WorkspaceProvider value={{ workspace, navigation, slot: nested }}>
         <DataProvider value={data}>
@@ -179,7 +185,8 @@ export function Provider({
   const widgets = (name: string) =>
     runtime.widgets(name).filter((widget) => {
       try {
-        return !widget.when || widget.when(scope(widget.owner).workspace);
+        const { available, workspace } = scope(widget.owner);
+        return available && (!widget.when || widget.when(workspace));
       } catch {
         return false;
       }
@@ -204,7 +211,8 @@ export function Provider({
     );
   }
   const screen = route.screen;
-  const main = screen && (
+  const target = screen && scope(screen.owner);
+  const main = screen && target && (
     <Boundary
       key={JSON.stringify([
         screen.key,
@@ -212,12 +220,14 @@ export function Provider({
         workspace.serverId ? states[workspace.serverId]?.profileId : profileKey,
       ])}
     >
-      {workspace.serverId &&
-      runtime.requirements(screen.owner) &&
-      !scope(screen.owner)
-        .data.servers()
-        .some((s) => s.id === workspace.serverId) ? (
-        <p role="status">Required APIs unavailable on this server.</p>
+      {!target.available ||
+      (workspace.serverId &&
+        runtime.requirements(screen.owner) &&
+        !target.data.servers().some((s) => s.id === workspace.serverId)) ? (
+        <p role="status">
+          Required APIs unavailable. Reconnect a compatible server in Workspace
+          settings.
+        </p>
       ) : (
         renderModule(screen.owner, <screen.component />)
       )}

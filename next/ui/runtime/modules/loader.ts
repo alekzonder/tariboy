@@ -9,7 +9,11 @@ type Runtime = Registry & {
   model: Workspaces;
   report(status: ModuleStatus): void;
 };
-type Activation = { manifest: Manifest; dispose?: Dispose; failed?: boolean };
+type Activation = {
+  manifest: Manifest;
+  dispose?: Dispose;
+  failed?: "import" | "activation";
+};
 
 export function startModules(runtime: Runtime): Dispose {
   const { model, report } = runtime;
@@ -34,9 +38,11 @@ export function startModules(runtime: Runtime): Dispose {
     const { manifest } = current;
     const { id, digest, entry, styles = [] } = manifest;
     const links: HTMLLinkElement[] = [];
+    let phase: "import" | "activation" = "import";
     try {
       const factory = await importModule(location.origin + entry);
       if (active.get(id) !== current) return;
+      phase = "activation";
       const module = factory.create(shared);
       if (module.id !== id) throw new Error("Module ID mismatch");
       for (const path of styles) {
@@ -55,7 +61,7 @@ export function startModules(runtime: Runtime): Dispose {
     } catch {
       if (active.get(id) !== current) return;
       links.forEach((link) => link.remove());
-      current.failed = true;
+      current.failed = phase;
       reconcile();
     }
   }
@@ -87,12 +93,16 @@ export function startModules(runtime: Runtime): Dispose {
             id + " requires compatible APIs on " + server.name + ".",
           );
       }
+      const current = active.get(id);
       if (!eligible.length && Object.keys(manifest.apis.required).length) {
-        remove(id);
+        // Keep registered routes while disconnected, but revoke unfinished imports.
+        if (current && !current.dispose && !current.failed) remove(id);
         continue;
       }
-      const current = active.get(id);
-      if (current?.failed) messages.push("Could not activate " + id + ".");
+      if (current?.failed) {
+        messages.push("Could not activate " + id + ".");
+        reload = true;
+      }
       if (current) continue;
       if (runtime.hasModule(id)) {
         messages.push("Duplicate UI module " + id + ".");
@@ -140,6 +150,9 @@ export function startModules(runtime: Runtime): Dispose {
       }
       catalog = next;
       offline = false;
+      // Only a failed fetch is safe to retry. Activation may have run user code.
+      for (const [id, current] of active)
+        if (current.failed === "import") remove(id);
     } catch {
       if (signal.aborted) return;
       offline = true;

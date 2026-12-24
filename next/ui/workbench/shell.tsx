@@ -10,7 +10,7 @@ import {
   ValidationMessage,
 } from "@tariboy/design-system";
 import { Link } from "@tariboy/ui-sdk";
-import { useWorkbench } from "../runtime/provider";
+import { Boundary, useWorkbench } from "../runtime/provider";
 import { useCommands } from "../runtime/commands";
 import type { ModuleStatus } from "../runtime/modules/loader";
 import { Servers } from "./servers";
@@ -29,6 +29,7 @@ export function Workbench({ modules }: { modules?: ModuleStatus } = {}) {
     slot,
     main,
     profileKey,
+    renderModule,
     model,
     group,
   } = useWorkbench();
@@ -103,21 +104,26 @@ export function Workbench({ modules }: { modules?: ModuleStatus } = {}) {
               {commands.map(
                 (c) =>
                   c.icon && (
-                    <IconButton
-                      key={c.key}
-                      label={c.title}
-                      icon={c.icon}
-                      onClick={async () => {
-                        setError("");
-                        try {
-                          await c.run();
-                        } catch {
-                          setError(
-                            c.title + " failed. Check access and try again.",
-                          );
-                        }
-                      }}
-                    />
+                    <Boundary key={c.key + profileKey}>
+                      {renderModule(
+                        c.owner,
+                        <IconButton
+                          label={c.title}
+                          icon={c.icon}
+                          onClick={async () => {
+                            setError("");
+                            try {
+                              await c.run();
+                            } catch {
+                              setError(
+                                c.title +
+                                  " failed. Check access and try again.",
+                              );
+                            }
+                          }}
+                        />,
+                      )}
+                    </Boundary>
                   ),
               )}
             </div>

@@ -110,7 +110,11 @@ for one server. Its reply appears beside that button.
 
 The browser checks the host catalog at startup, on return to the tab and
 every 30 seconds while visible. A failed refresh keeps active extensions.
-A successful empty catalog removes them. Disable Echo on a data server to
+A successful empty catalog removes them. After a script download fails,
+the next successful catalog refresh retries the import. If activation
+itself fails, use **Reload**. Losing the last compatible connection keeps
+the route registered and hides dependent actions. Reconnect in
+**Workspace settings** to resume the screen. Disable Echo on a data server to
 withdraw its Ping action. Disable it on the host to remove the screen,
 section, subscriptions and styles. Re-enabling the same version of the
 assets restores them. When the digest changes after activation, use

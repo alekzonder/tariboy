@@ -27,7 +27,8 @@ export function useCommands() {
     .commands()
     .filter((command) => {
       try {
-        return !command.when || command.when(scope(command.owner).workspace);
+        const { available, workspace } = scope(command.owner);
+        return available && (!command.when || command.when(workspace));
       } catch {
         return false;
       }
