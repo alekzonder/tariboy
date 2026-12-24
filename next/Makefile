@@ -121,12 +121,15 @@ ui-visual-check: npm-deps
 
 full-check: check smoke
 	node_modules/.bin/playwright install chromium --only-shell
+	$(MAKE) ui-visual-check
+	bash scripts/ui-host-test.sh "$(abspath $(BINDIR))"
 	bash scripts/browser-client-test.sh "$(abspath $(BINDIR))"
 	bash scripts/release-test.sh "$(abspath $(BINDIR))"
 	python3 scripts/update-test.py
 check: autonomous-check ui-check
 autonomous-check: clients-check
 	python3 scripts/test-core-boundaries.py
+	python3 scripts/test-build-module.py
 	python3 scripts/core-boundaries.py
 	@set -e; drift=$$($(GO_SOURCES) -exec "$$($(GO) env GOROOT)/bin/gofmt" -l {} +); \
 		if [ -n "$$drift" ]; then echo "gofmt needed: $$drift"; exit 1; fi

@@ -19,6 +19,16 @@ def sources():
             yield name, path
 
 
+def check_tree(root):
+    if root.is_symlink() or not root.is_dir():
+        sys.exit(f"invalid asset directory: {root}")
+    for path in root.iterdir():
+        if path.is_symlink() or "\\" in path.name or not (path.is_dir() or path.is_file()):
+            sys.exit(f"invalid asset: {path}")
+        if path.is_dir():
+            check_tree(path)
+
+
 modules = dict(sources())
 if len(sys.argv) == 1:
     print(*modules)
@@ -43,13 +53,44 @@ for program in data.get("programs", []):
     commands[client] = f"./cmd/{client}"
 
 dest = Path(bindir).absolute() / "modules" / name
-if dest.is_symlink() or dest.parent.is_symlink():
+if dest.is_symlink() or dest.parent.is_symlink() or dest.parent.parent.is_symlink():
     sys.exit("refusing symlinked module output")
 dest.mkdir(parents=True, exist_ok=True)
+assets = data.get("assets", {})
+sources_by_kind = {}
+for kind, directory in assets.items():
+    if not re.fullmatch(r"[a-z][a-z0-9_-]{0,62}", kind) or directory != "assets/" + kind:
+        sys.exit("invalid asset declaration")
+    src = manifest.parent / directory
+    if name == "ui" and kind == "web":
+        src = Path("ui/out")
+    if src.parent.is_symlink() or src.is_symlink():
+        sys.exit("refusing symlinked asset source")
+    sources_by_kind[kind] = src
+
 for path in dest.iterdir():
+    if path.name == "assets" and assets:
+        check_tree(path)
+        if any(not p.is_dir() or p.name not in assets for p in path.iterdir()):
+            sys.exit("unexpected module asset directory")
+        continue
     if path.name not in {*commands, manifest.name} or path.is_symlink() or not path.is_file():
         sys.exit(f"unexpected file in module output: {path}")
+if name == "ui":
+    if Path("ui/out").exists():
+        check_tree(Path("ui/out"))
+    subprocess.run(["make", "ui-build"], check=True)
+    if not Path("ui/out/index.html").is_file():
+        sys.exit("missing UI export")
+for src in sources_by_kind.values():
+    check_tree(src)
 for output, source in commands.items():
     subprocess.run([os.environ.get("GO", "go"), "build", "-trimpath", "-o", dest / output, source],
                    cwd=manifest.parent, check=True, env=dict(os.environ, GOWORK="off"))
 shutil.copyfile(manifest, dest / manifest.name)
+for kind, src in sources_by_kind.items():
+    target = dest / assets[kind]
+    if target.exists():
+        shutil.rmtree(target)
+    shutil.copytree(src, target, symlinks=True)
+    check_tree(target)
