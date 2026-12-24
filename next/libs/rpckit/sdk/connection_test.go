@@ -350,8 +350,14 @@ func TestThreadGapAndInvalidBatch(t *testing.T) {
 	ctx := rpckit.WithAPIVersion(t.Context(), "1.0.0")
 	var reg rpckit.Registry
 	peers := make(chan *rpckit.Peer, 1)
-	reg.SetFallback(func(ctx context.Context, m string, _ json.RawMessage) (any, error) {
+	requests := make(chan cursor, 2)
+	reg.SetFallback(func(ctx context.Context, m string, raw json.RawMessage) (any, error) {
 		if m == "core.thread.watch" {
+			var in cursor
+			if err := json.Unmarshal(raw, &in); err != nil {
+				return nil, err
+			}
+			requests <- in
 			peers <- rpckit.PeerFromContext(ctx)
 		}
 		return true, nil
@@ -362,9 +368,10 @@ func TestThreadGapAndInvalidBatch(t *testing.T) {
 	server := httptest.NewServer(mux)
 	defer server.Close()
 	c := client(t, server.URL, Options{Anonymous: true})
-	delivered := make(chan json.RawMessage, 3)
+	type batch struct{ Events []struct{ Seq uint64 } }
+	delivered := make(chan batch, 3)
 	failures := make(chan error, 3)
-	_, err := Watch(ctx, c, threadWatch, map[string]any{"id": "a", "run_id": "old", "after": 5}, func(v json.RawMessage) { delivered <- v }, func(e error) { failures <- e })
+	_, err := Watch(ctx, c, threadWatch, map[string]any{"id": "a", "run_id": "old", "after": 5}, func(v batch) { delivered <- v }, func(e error) { failures <- e })
 	check(t, err)
 	p := await(t, peers)
 	check(t, p.Notify(ctx, "core.thread.events", json.RawMessage(`{"id":"a","seq":1,"gap":false,"run_id":"new","events":[{}]}`)))
@@ -372,6 +379,16 @@ func TestThreadGapAndInvalidBatch(t *testing.T) {
 		t.Fatal("missing gap error")
 	}
 	await(t, delivered)
+	await(t, requests)
+	check(t, p.Notify(ctx, "core.thread.events", json.RawMessage(`{"id":"a","seq":2,"gap":false,"run_id":"new","events":[{"Seq":"bad"}]}`)))
+	if _, ok := errors.AsType[*json.UnmarshalTypeError](await(t, failures)); !ok {
+		t.Fatal("expected typed decode error")
+	}
+	check(t, c.Reconnect(ctx))
+	if got := await(t, requests); got.After != 1 || got.RunID != "new" {
+		t.Errorf("skipping undelivered batch on reconnect: %+v", got)
+	}
+	p = await(t, peers)
 	check(t, p.Notify(ctx, "core.thread.events", json.RawMessage(`{"id":"a"}`)))
 	if err := await(t, failures); errors.Is(err, ErrGap) {
 		t.Fatal("accepted malformed thread event")
@@ -455,5 +472,86 @@ func TestSharedProviderWatch(t *testing.T) {
 	check(t, b())
 	if calls.Load() != 2 {
 		t.Fatal(calls.Load())
+	}
+}
+
+func TestWatchStopAtCapacity(t *testing.T) {
+	var reg rpckit.Registry
+	entered, release := make(chan struct{}, 32), make(chan struct{})
+	var stops atomic.Int32
+	reg.SetFallback(func(ctx context.Context, method string, _ json.RawMessage) (any, error) {
+		switch method {
+		case "core.write":
+			entered <- struct{}{}
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		case "daemon.unwatch":
+			stops.Add(1)
+		}
+		return true, nil
+	})
+	mux := http.NewServeMux()
+	mux.HandleFunc("/openrpc.json", func(w http.ResponseWriter, _ *http.Request) { catalog(w, "1.0.0") })
+	mux.Handle("/rpc", &reg)
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	c := client(t, server.URL, Options{Anonymous: true})
+	ctx := WithWebSocket(rpckit.WithAPIVersion(t.Context(), "1.0.0"))
+	stop, err := Watch(ctx, c, "core.list", nil, func(string) {}, func(error) {})
+	check(t, err)
+	done := make(chan error, 32)
+	for range 32 {
+		go func() { done <- c.Call(ctx, "core.write", nil, nil) }()
+	}
+	for range 32 {
+		await(t, entered)
+	}
+	stopped := make(chan error, 1)
+	go func() { stopped <- stop() }()
+	select {
+	case err := <-stopped:
+		close(release)
+		t.Fatal("stop returned at capacity", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	for range 32 {
+		check(t, await(t, done))
+	}
+	check(t, await(t, stopped))
+	check(t, stop())
+	if stops.Load() != 1 || len(entered) != 0 {
+		t.Fatal("unwatches or extra writes", stops.Load(), len(entered))
+	}
+}
+
+func TestReplaySerializesError(t *testing.T) {
+	c := client(t, "http://127.0.0.1", Options{Anonymous: true})
+	s, err := c.current()
+	check(t, err)
+	w := &watch{method: "core.list", params: json.RawMessage("{}"), latest: json.RawMessage(`"value"`), listeners: map[*listener]bool{}}
+	s.watches["existing"] = w
+	entered, release := make(chan struct{}), make(chan struct{})
+	failed := make(chan error, 1)
+	done := make(chan error, 1)
+	go func() {
+		_, err := Watch(t.Context(), c, w.method, nil, func(string) { close(entered); <-release }, func(err error) { failed <- err })
+		done <- err
+	}()
+	await(t, entered)
+	go s.fail(w, context.Canceled)
+	select {
+	case <-failed:
+		close(release)
+		t.Fatal("error callback overlapped replay")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	check(t, await(t, done))
+	if !errors.Is(await(t, failed), context.Canceled) {
+		t.Fatal("missing failure")
 	}
 }

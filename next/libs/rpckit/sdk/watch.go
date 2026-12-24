@@ -34,14 +34,20 @@ type watch struct {
 
 type listener struct {
 	mu      sync.Mutex
-	receive func(json.RawMessage) error
+	receive func(json.RawMessage, func() bool) error
 	fail    func(error)
 }
 
-func (l *listener) deliver(raw json.RawMessage) {
+func (l *listener) report(err error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if err := l.receive(raw); err != nil {
+	l.fail(err)
+}
+
+func (l *listener) deliver(raw json.RawMessage, commit func() bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if err := l.receive(raw, commit); err != nil {
 		l.fail(err)
 	}
 }
@@ -51,7 +57,7 @@ func (s *account) fail(w *watch, err error) {
 	listeners := slices.Collect(maps.Keys(w.listeners))
 	s.mu.Unlock()
 	for _, l := range listeners {
-		l.fail(err)
+		l.report(err)
 	}
 }
 
@@ -94,12 +100,14 @@ func Watch[T any](ctx context.Context, caller Caller, method string, params any,
 	} else {
 		w.ID = rand.Text()
 	}
-	l := &listener{fail: onError, receive: func(data json.RawMessage) error {
+	l := &listener{fail: onError, receive: func(data json.RawMessage, commit func() bool) error {
 		var value T
 		if err := json.Unmarshal(data, &value); err != nil {
 			return err
 		}
-		onData(value)
+		if commit == nil || commit() {
+			onData(value)
+		}
 		return nil
 	}}
 	w, err = s.start(ctx, w, l)
@@ -114,7 +122,7 @@ func Watch[T any](ctx context.Context, caller Caller, method string, params any,
 	})
 	cancel := context.AfterFunc(ctx, func() {
 		if err := stop(); err != nil {
-			onError(err)
+			l.report(err)
 		}
 	})
 	return func() error { cancel(); return stop() }, nil
@@ -137,7 +145,7 @@ func (s *account) start(ctx context.Context, w *watch, l *listener) (*watch, err
 				s.unlock()
 				defer l.mu.Unlock()
 				if latest != nil {
-					if err := l.receive(latest); err != nil {
+					if err := l.receive(latest, nil); err != nil {
 						l.fail(err)
 					}
 				}
@@ -199,6 +207,21 @@ func (s *account) activate(ctx context.Context, w *watch) error {
 }
 
 func (s *account) stop(w *watch, l *listener) error {
+	s.mu.Lock()
+	delete(w.listeners, l)
+	last := s.watches[w.ID] == w && len(w.listeners) == 0
+	s.mu.Unlock()
+	if !last {
+		return nil
+	}
+
+	// Wait outside the gate so calls that already hold a slot can finish.
+	select {
+	case s.c.pending <- struct{}{}:
+		defer func() { <-s.c.pending }()
+	case <-s.ctx.Done():
+		return nil
+	}
 	ctx, cancel := s.deadline(context.Background())
 	defer cancel()
 	if err := s.lock(ctx); err != nil {
@@ -206,7 +229,6 @@ func (s *account) stop(w *watch, l *listener) error {
 	}
 	defer s.unlock()
 	s.mu.Lock()
-	delete(w.listeners, l)
 	if s.watches[w.ID] != w || len(w.listeners) > 0 {
 		s.mu.Unlock()
 		return nil
@@ -331,66 +353,74 @@ func (s *account) disconnected(p *rpckit.Peer) {
 	}
 }
 
+type watchMessage struct {
+	ID     string          `json:"id"`
+	Result json.RawMessage `json:"result"`
+	Error  *rpckit.Error   `json:"error"`
+	RunID  *string         `json:"run_id"`
+	Seq    *uint64         `json:"seq"`
+	Gap    *bool           `json:"gap"`
+	Events json.RawMessage `json:"events"`
+}
+
 func (s *account) receive(p *rpckit.Peer, raw json.RawMessage, thread bool) {
-	var msg struct {
-		ID     string          `json:"id"`
-		Result json.RawMessage `json:"result"`
-		Error  *rpckit.Error   `json:"error"`
-		RunID  *string         `json:"run_id"`
-		Seq    *uint64         `json:"seq"`
-		Gap    *bool           `json:"gap"`
-		Events json.RawMessage `json:"events"`
-	}
+	var msg watchMessage
 	if json.Unmarshal(raw, &msg) != nil || msg.ID == "" {
 		p.Close()
 		return
 	}
 	s.mu.Lock()
 	w := s.watches[msg.ID]
-	s.mu.Unlock()
 	if w == nil || thread != (w.method == threadWatch) || s.peer.Load() != p || s.ctx.Err() != nil {
+		s.mu.Unlock()
 		return
 	}
-	data := msg.Result
-
-	var events []json.RawMessage
-	if thread {
-		if msg.RunID == nil || msg.Seq == nil || msg.Gap == nil || json.Unmarshal(msg.Events, &events) != nil {
-			s.fail(w, errors.New("invalid thread batch"))
-			p.Close()
+	if !thread {
+		if msg.Error != nil || msg.Result == nil {
+			delete(s.watches, msg.ID)
+			s.mu.Unlock()
+			if msg.Error != nil {
+				s.fail(w, msg.Error)
+			} else {
+				s.fail(w, errors.New("missing watch result"))
+			}
 			return
 		}
-		data = raw
-	}
-	s.mu.Lock()
-	if s.peer.Load() != p || s.watches[msg.ID] != w || s.ctx.Err() != nil {
-		s.mu.Unlock()
-		return
-	}
-	gap := false
-	if thread {
-		seq := *msg.Seq
-		gap = *msg.Gap || (w.RunID != "" && w.RunID != *msg.RunID) || seq < w.After || seq-w.After != uint64(len(events))
-		// A callback may immediately reconnect, so publish the decoded cursor first.
-		w.RunID, w.After = *msg.RunID, seq
-	} else if msg.Error != nil || data == nil {
-		delete(s.watches, msg.ID)
-		s.mu.Unlock()
-		if msg.Error != nil {
-			s.fail(w, msg.Error)
-		} else {
-			s.fail(w, errors.New("missing watch result"))
-		}
-		return
-	} else {
-		w.latest = data
+		w.latest = msg.Result
 	}
 	listeners := slices.Collect(maps.Keys(w.listeners))
 	s.mu.Unlock()
 	for _, l := range listeners {
+		if thread {
+			s.deliverThread(p, w, l, msg, raw)
+		} else {
+			l.deliver(msg.Result, nil)
+		}
+	}
+}
+
+// A thread watch has one listener. Commit only after typed decoding, before
+// callbacks that may immediately reconnect.
+func (s *account) deliverThread(p *rpckit.Peer, w *watch, l *listener, msg watchMessage, raw json.RawMessage) {
+	var events []json.RawMessage
+	if msg.RunID == nil || msg.Seq == nil || msg.Gap == nil || json.Unmarshal(msg.Events, &events) != nil {
+		l.report(errors.New("invalid thread batch"))
+		p.Close()
+		return
+	}
+	l.deliver(raw, func() bool {
+		s.mu.Lock()
+		if s.peer.Load() != p || s.watches[msg.ID] != w || s.ctx.Err() != nil || !w.listeners[l] {
+			s.mu.Unlock()
+			return false
+		}
+		seq := *msg.Seq
+		gap := *msg.Gap || (w.RunID != "" && w.RunID != *msg.RunID) || seq < w.After || seq-w.After != uint64(len(events))
+		w.RunID, w.After = *msg.RunID, seq
+		s.mu.Unlock()
 		if gap {
 			l.fail(ErrGap)
 		}
-		l.deliver(data)
-	}
+		return true
+	})
 }

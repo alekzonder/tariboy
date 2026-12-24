@@ -23,14 +23,22 @@ type Services struct {
 	grants   func(context.Context, string) ([]string, error)
 }
 
+func canPublish(m moduleproto.Manifest) bool {
+	need := m.Dependency("core")
+	return slices.Contains(m.Permissions.Methods, "core.event.publish") && (need == "" || rpckit.CompatibleAPI(PeerAPIVersion, need))
+}
+
 // Contracts snapshots all active providers, including untyped providers with a zero Contract.
 func (s *Services) Contracts() map[string]moduleproto.Contract {
 	out := make(map[string]moduleproto.Contract)
 	for _, session := range s.host.Active() {
+		publish := canPublish(session.Manifest)
 		c := session.Contract
 		c.Methods = slices.Clone(c.Methods)
 		for i, m := range c.Methods {
-			if m.Watch != nil {
+			if !publish {
+				c.Methods[i].Watch = nil
+			} else if m.Watch != nil {
 				c.Methods[i].Watch = &rpckit.Watch{Events: slices.Clone(m.Watch.Events)}
 			}
 			c.Methods[i].Params = bytes.Clone(m.Params)
@@ -46,7 +54,7 @@ type watchOwner struct{}
 // WatchContext pins all reads to the launch that advertised the watch.
 func (s *Services) WatchContext(ctx context.Context, method string) (context.Context, []string, <-chan struct{}) {
 	owner, _, _ := strings.Cut(method, ".")
-	if p := s.host.Ready(owner); p != nil {
+	if p := s.host.Ready(owner); p != nil && canPublish(p.Manifest) {
 		for _, decl := range p.Contract.Methods {
 			if decl.Name == method && decl.Watch != nil {
 				return context.WithValue(ctx, watchOwner{}, p), slices.Clone(decl.Watch.Events), p.Context.Done()

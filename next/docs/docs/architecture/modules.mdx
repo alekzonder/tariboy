@@ -160,8 +160,10 @@ For a read that supports watch, set `rpckit.Method.Watch` on its public
 declaration before calling `moduleproto.NewContract`. For example,
 `"watch":{"events":["sample.updated"]}` requires the local event
 `updated` in the sample manifest. Use unique, fully qualified events owned
-by the provider. Publish them after each relevant change using the
-`core.event.publish` grant. The daemon rereads matching queries and skips
+by the provider. The host rejects a watch contract without the
+`core.event.publish` grant. If an incompatible optional private Core API
+dependency blocks publication, discovery and subscriptions omit the watch.
+Publish events after each relevant change. The daemon rereads matching queries and skips
 unchanged results. Discovery advertises these reads with
 `x-tariboy-watch`. Generated Watch helpers require an operator connection.
 

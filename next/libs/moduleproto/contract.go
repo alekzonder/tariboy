@@ -89,6 +89,9 @@ func DecodeContract(m Manifest, raw []byte) (Contract, error) {
 }
 
 func (m Manifest) validateWatch(events []string) error {
+	if !slices.Contains(m.Permissions.Methods, "core.event.publish") {
+		return errors.New("watch requires core.event.publish permission")
+	}
 	if len(events) == 0 {
 		return errors.New("watch requires events")
 	}
