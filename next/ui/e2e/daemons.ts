@@ -62,6 +62,7 @@ export async function daemon(origin: string) {
         cwd: home,
         stdio: "inherit",
         env: {
+          NODE_ENV: "test",
           HOME: home,
           PATH: home + ":/usr/bin:/bin",
           TARIBOY_BASE_DIR: home + "/data",
