@@ -9,7 +9,7 @@ import (
 )
 
 func TestModuleContracts(t *testing.T) {
-	m := Manifest{Name: "echo", Services: []Service{{Name: "messages", Methods: []string{"ping"}}}}
+	m := Manifest{Name: "sample", Services: []Service{{Name: "messages", Methods: []string{"ping"}}}}
 	method := rpckit.Method{Name: "messages.ping", Params: json.RawMessage(`{"type":"object"}`), Result: json.RawMessage(`{"$defs":{"Reply":{"type":"string"}},"$ref":"#/$defs/Reply"}`)}
 	contract, err := NewContract(m, "1.0.0", []rpckit.Method{method})
 	if err != nil {
@@ -24,8 +24,8 @@ func TestModuleContracts(t *testing.T) {
 	}
 	for _, bad := range []string{
 		strings.Replace(string(b), "1.0.0", "1.0", -1),
-		strings.Replace(string(b), "echo.", "other.", -1),
-		strings.Replace(string(b), "echo.messages.ping", "echo.openrpc", -1),
+		strings.Replace(string(b), "sample.", "other.", -1),
+		strings.Replace(string(b), "sample.messages.ping", "sample.openrpc", -1),
 		strings.Replace(string(b), "#/$defs/Reply", "file:///tmp/private", -1),
 		strings.Replace(string(b), "#/$defs/Reply", "#/$defs/Missing", -1),
 		strings.Replace(string(b), `"version"`, `"servers":[],"version"`, -1),
