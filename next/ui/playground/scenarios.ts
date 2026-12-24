@@ -3,6 +3,7 @@ import { createTransport } from "./transport";
 
 export const scenarios = {
   "multiple-servers": "Two servers",
+  "reading-position": "History and live gap",
   workbench: "Workbench extensions",
   "empty-workspace": "Empty workspace",
   "empty-list": "Empty thread list",

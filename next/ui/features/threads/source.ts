@@ -1,17 +1,30 @@
 import { CompatibilityError, RpcError, type RpcClient } from "@tariboy/client";
-import { createCoreClient } from "@tariboy/core-client";
-import type { ConversationSource } from "@tariboy/conversation";
+import {
+  createCoreClient,
+  type CoreThreadGetResult,
+} from "@tariboy/core-client";
+import {
+  useConversation,
+  type ConversationSource,
+} from "@tariboy/conversation";
 import { useRpcClient } from "@tariboy/ui-sdk";
 
 const sources = new WeakMap<RpcClient, ConversationSource>();
-export function useThreadSource(serverId: string) {
+export function useThreadConversation(
+  serverId: string,
+  profileId: string,
+  current: CoreThreadGetResult,
+) {
   const rpc = useRpcClient(serverId);
   let source = sources.get(rpc);
   if (!source) {
     source = createCoreClient(rpc).core.thread;
     sources.set(rpc, source);
   }
-  return source;
+  return useConversation(
+    { serverId, profileId, id: current.id, current },
+    source,
+  );
 }
 
 export function rejected(error: unknown) {

@@ -114,3 +114,72 @@ test("Back, Forward and reload use the scenario in the thread address", async ({
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByText(/Failed to send/)).toBeVisible();
 });
+
+for (const width of [320, 1366]) {
+  test(
+    "readingPosition restores history, expanded tools and new activity at " +
+      width,
+    async ({ page }) => {
+      await page.setViewportSize({ width, height: 768 });
+      await page.goto("/playground?scenario=reading-position");
+      await page.getByRole("button", { name: "Hide controls" }).click();
+      await page
+        .locator(".canvas")
+        .getByRole("link", { name: /Studio B/ })
+        .click();
+      const feed = page.getByRole("region", { name: "Conversation" });
+      const step = feed
+        .locator("details")
+        .filter({ hasText: "Review history" });
+      const jump = page.getByRole("button", { name: "New activity" });
+      const top = () => feed.evaluate((el) => el.scrollTop);
+      const remaining = () =>
+        feed.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+      await expect(feed.getByText("Review section 32.")).toBeInViewport();
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await step.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      await step.locator("summary").press("Enter");
+      await expect(step.getByText("git status")).toBeVisible();
+      const reading = await top();
+      expect(reading).toBeGreaterThan(0);
+      expect(await remaining()).toBeGreaterThan(100);
+      await page.goBack();
+      await expect(page.getByLabel("Filter threads")).toBeVisible();
+      await page.goForward();
+      await expect(step.getByText("git status")).toBeInViewport();
+      await expect.poll(top).toBeCloseTo(reading, 0);
+      await expect(jump).toHaveCount(0);
+      const input = page.getByLabel("Message", { exact: true });
+      await input.fill("Check again");
+      await input.press("Enter");
+      await expect(
+        feed.getByText("Recovered from native history."),
+      ).toHaveCount(1);
+      await expect(
+        page.getByText(/Some live output may be missing/),
+      ).toBeVisible();
+      await expect(feed.locator("pre code")).toContainText(
+        "const ready = true;",
+      );
+      await expect(jump).toBeVisible();
+      await expect.poll(top).toBeCloseTo(reading, 0);
+      expect(await feed.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(
+        0,
+      );
+      await page.screenshot({
+        path: "ui/thread-screenshots/history-" + width + ".png",
+      });
+      await page.goBack();
+      await expect(page.getByLabel("Filter threads")).toBeVisible();
+      await page.goForward();
+      await expect(step.getByText("git status")).toBeInViewport();
+      await jump.press("Enter");
+      await expect.poll(remaining).toBeLessThanOrEqual(2);
+      await input.fill("Follow new output");
+      await input.press("Enter");
+      await expect(feed.locator("pre code")).toHaveCount(2);
+      await expect.poll(remaining).toBeLessThanOrEqual(2);
+      await expect(jump).toHaveCount(0);
+    },
+  );
+}
