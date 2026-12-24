@@ -277,7 +277,7 @@ func (s *Session) claudeAsk(m object) bool {
 	case "Read":
 		action = "read"
 	}
-	s.ask(p, Event{Kind: "permission", ItemID: str(r, "tool_use_id"), Text: action})
+	s.ask(p, Event{ItemID: str(r, "tool_use_id"), Category: action, Detail: permissionDetail(p.input)})
 	return true
 }
 

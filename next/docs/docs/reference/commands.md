@@ -237,8 +237,11 @@ status reason. A lost session requires an explicit new conversation.
 Watch observes events and accepts no input. With `--json` it writes JSON
 Lines with status, ordered batches and gap recovery records. Attach reads
 one message per line, including while a reply streams. Use
-`/respond REQUEST CHOICE` with the exact pending ID and an offered choice,
-or use the standalone respond command. Only the operator can decide.
+`/respond REQUEST CHOICE` with the pending `PermissionID` and an `Options[].id`
+from that request in `tariboy --json thread get ID`. The standalone respond
+command takes the same values. Only the operator can decide. Attach shows
+the choice ID with its English label. Check the [scope](../architecture/index.mdx#thread-permissions)
+before choosing. If another client already responded, read the thread again.
 Use `/cancel` to interrupt work and `/exit` or EOF to leave it running.
 
 History depends on native support. It may resume a session unless restricted

@@ -8,7 +8,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/rpckit/sdk"
 )
 
-const Version = "1.2.0"
+const Version = "1.3.0"
 
 type SchemaCoreAgentAgent struct {
 	Capabilities    *[]string                    `json:"capabilities,omitempty"`
@@ -143,22 +143,24 @@ type SchemaCoreImageMCPInfo struct {
 	Name    string `json:"name"`
 }
 type SchemaCoreIterationEvent struct {
-	Call            *string  `json:"Call,omitempty"`
-	Choices         []string `json:"Choices"`
-	Command         *string  `json:"Command,omitempty"`
-	Detail          *string  `json:"Detail,omitempty"`
-	DurationMS      *int64   `json:"DurationMS,omitempty"`
-	ExitCode        *int     `json:"ExitCode,omitempty"`
-	ItemID          string   `json:"ItemID"`
-	Kind            string   `json:"Kind"`
-	OutputPreview   *string  `json:"OutputPreview,omitempty"`
-	PermissionID    string   `json:"PermissionID"`
-	RequestID       string   `json:"RequestID"`
-	Seq             uint64   `json:"Seq"`
-	SessionID       string   `json:"SessionID"`
-	Status          string   `json:"Status"`
-	Text            string   `json:"Text"`
-	ClientRequestId *string  `json:"client_request_id,omitempty"`
+	Call            *string                                `json:"Call,omitempty"`
+	Category        *string                                `json:"Category,omitempty"`
+	Choices         []string                               `json:"Choices"`
+	Command         *string                                `json:"Command,omitempty"`
+	Detail          *string                                `json:"Detail,omitempty"`
+	DurationMS      *int64                                 `json:"DurationMS,omitempty"`
+	ExitCode        *int                                   `json:"ExitCode,omitempty"`
+	ItemID          string                                 `json:"ItemID"`
+	Kind            string                                 `json:"Kind"`
+	Options         *[]SchemaCoreIterationPermissionOption `json:"Options,omitempty"`
+	OutputPreview   *string                                `json:"OutputPreview,omitempty"`
+	PermissionID    string                                 `json:"PermissionID"`
+	RequestID       string                                 `json:"RequestID"`
+	Seq             uint64                                 `json:"Seq"`
+	SessionID       string                                 `json:"SessionID"`
+	Status          string                                 `json:"Status"`
+	Text            string                                 `json:"Text"`
+	ClientRequestId *string                                `json:"client_request_id,omitempty"`
 }
 type SchemaCoreIterationIteration struct {
 	Agent         string   `json:"agent"`
@@ -195,6 +197,12 @@ type SchemaCoreIterationIterationOutput struct {
 type SchemaCoreIterationKeyItem struct {
 	Key  *string `json:"key,omitempty"`
 	Text *string `json:"text,omitempty"`
+}
+type SchemaCoreIterationPermissionOption struct {
+	Decision string `json:"decision"`
+	Id       string `json:"id"`
+	Label    string `json:"label"`
+	Scope    string `json:"scope"`
 }
 type SchemaCoreIterationStatusResult struct {
 	IterationId *string `json:"iteration_id,omitempty"`
@@ -296,22 +304,30 @@ type SchemaCoreModuleService struct {
 	Name    string   `json:"name"`
 }
 type SchemaCoreThreadEvent struct {
-	Call            *string  `json:"Call,omitempty"`
-	Choices         []string `json:"Choices"`
-	Command         *string  `json:"Command,omitempty"`
-	Detail          *string  `json:"Detail,omitempty"`
-	DurationMS      *int64   `json:"DurationMS,omitempty"`
-	ExitCode        *int     `json:"ExitCode,omitempty"`
-	ItemID          string   `json:"ItemID"`
-	Kind            string   `json:"Kind"`
-	OutputPreview   *string  `json:"OutputPreview,omitempty"`
-	PermissionID    string   `json:"PermissionID"`
-	RequestID       string   `json:"RequestID"`
-	Seq             uint64   `json:"Seq"`
-	SessionID       string   `json:"SessionID"`
-	Status          string   `json:"Status"`
-	Text            string   `json:"Text"`
-	ClientRequestId *string  `json:"client_request_id,omitempty"`
+	Call            *string                             `json:"Call,omitempty"`
+	Category        *string                             `json:"Category,omitempty"`
+	Choices         []string                            `json:"Choices"`
+	Command         *string                             `json:"Command,omitempty"`
+	Detail          *string                             `json:"Detail,omitempty"`
+	DurationMS      *int64                              `json:"DurationMS,omitempty"`
+	ExitCode        *int                                `json:"ExitCode,omitempty"`
+	ItemID          string                              `json:"ItemID"`
+	Kind            string                              `json:"Kind"`
+	Options         *[]SchemaCoreThreadPermissionOption `json:"Options,omitempty"`
+	OutputPreview   *string                             `json:"OutputPreview,omitempty"`
+	PermissionID    string                              `json:"PermissionID"`
+	RequestID       string                              `json:"RequestID"`
+	Seq             uint64                              `json:"Seq"`
+	SessionID       string                              `json:"SessionID"`
+	Status          string                              `json:"Status"`
+	Text            string                              `json:"Text"`
+	ClientRequestId *string                             `json:"client_request_id,omitempty"`
+}
+type SchemaCoreThreadPermissionOption struct {
+	Decision string `json:"decision"`
+	Id       string `json:"id"`
+	Label    string `json:"label"`
+	Scope    string `json:"scope"`
 }
 type SchemaCoreThreadThread struct {
 	CreatedAt      string                      `json:"created_at"`

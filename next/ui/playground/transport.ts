@@ -141,6 +141,17 @@ export function createTransport(
       const permission = emit("permission", "Read release notes", "approval", {
         PermissionID: request_id,
         Choices: ["allow", "deny"],
+        Category: "read",
+        Detail: "CHANGELOG.md",
+        Options: [
+          {
+            id: "allow",
+            label: "Allow once",
+            decision: "allow",
+            scope: "once",
+          },
+          { id: "deny", label: "Deny once", decision: "deny", scope: "once" },
+        ],
       });
       update({ ...active, status: "permission", permissions: [permission] });
     } else {

@@ -101,7 +101,11 @@ func (m *workspace) progress(label string, since time.Time, interrupt bool) stri
 func (m *workspace) liveStatus(s sessionRow, width int) string {
 	if th, ok := s.settings.(core.Thread); ok && len(th.Permissions) > 0 {
 		r := th.Permissions[0]
-		return amber.Render(short("! F2 Review · "+m.requestDetail(r)+" · "+th.CWD+" · "+strings.Join(r.Choices, " / "), width))
+		var labels []string
+		for _, o := range permissionOptions(r) {
+			labels = append(labels, o.Label)
+		}
+		return amber.Render(short("! F2 Review · "+m.requestDetail(r)+" · "+th.CWD+" · "+strings.Join(labels, " / "), width))
 	}
 	if m.uncertain[s.target] {
 		return amber.Render(short("Delivery unknown · F2 review history before retrying", width))

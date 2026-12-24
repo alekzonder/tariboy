@@ -342,3 +342,41 @@ func (s *Session) codexHistory(ctx context.Context) ([]Event, error) {
 		p["cursor"] = cursor
 	}
 }
+
+func (s *Session) codexPermission(f frame) bool {
+	p := f.Params
+	if str(p, "threadId") != s.id || str(p, "turnId") != s.turn {
+		return false
+	}
+	e := Event{ItemID: str(p, "itemId")}
+	switch f.Method {
+	case "item/commandExecution/requestApproval":
+		e.Category, e.Detail = "execute", permissionDetail(p)
+	case "item/fileChange/requestApproval":
+		e.Category, e.Detail = "edit", permissionDetail(object{"path": p["grantRoot"]})
+	default:
+		return false
+	}
+	choices := map[string]string{"allow": "accept", "deny": "decline"}
+	if raw := p["availableDecisions"]; raw != nil {
+		clear(choices)
+		decisions, _ := raw.([]any)
+		for _, decision := range decisions {
+			switch decision {
+			case "accept":
+				choices["allow"] = "accept"
+			case "acceptForSession":
+				choices["allow_session"] = "acceptForSession"
+			case "decline":
+				choices["deny"] = "decline"
+			case "cancel":
+				choices["cancel"] = "cancel"
+			}
+		}
+		if len(choices) == 0 {
+			return false
+		}
+	}
+	s.ask(approval{id: f.ID, options: choices}, e)
+	return true
+}

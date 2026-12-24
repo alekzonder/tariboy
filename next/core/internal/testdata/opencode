@@ -47,13 +47,19 @@ for line in sys.stdin:
    continue
   send(method="session/update",params=dict(sessionId=session,update=dict(sessionUpdate="session_info_update",title="ACP title")))
   delta("begin")
-  send(id=100,method="session/request_permission",params=dict(sessionId=session,options=[dict(kind="reject_once",optionId="no")]))
+  pending={100:"no"}
+  if short_reply: pending[101]="second-no"
+  for request, option in pending.items():
+   send(id=request,method="session/request_permission",params=dict(sessionId=session,options=[dict(kind="reject_once",optionId=option)]))
  elif method=="_session/steering":
   assert m["params"]["_meta"]["steering"]["idleBehavior"]=="promptRequired"
   send(id=m["id"],result=dict(outcome="injected"))
   send(id=turn,result=dict(stopReason="end_turn"))
  elif method=="session/cancel": send(id=turn,result=dict(stopReason="cancelled"))
- elif m["id"]==100 and m["result"]["outcome"]["outcome"]=="selected":
+ elif m["id"] in pending and m["result"]["outcome"]["outcome"]=="selected":
+  option=pending.pop(m["id"])
+  assert m["result"]["outcome"]["optionId"]==option
+  if pending: continue
   if short_reply: delta("\n\nThe **composer** is ready.\n\n```ts\nconst ready = true;\n```")
   else:
    for i in range(500): delta("x"*4096)

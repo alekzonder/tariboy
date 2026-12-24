@@ -148,9 +148,10 @@ func TestThreadInputAndDisplay(t *testing.T) {
 	err := v.events([]harnesskit.Event{
 		{Kind: "delta", Text: "start\x1b[2J"},
 		{Kind: "tool", Status: "done", Text: "file"},
+		{PermissionID: "perm_1", Category: "read", Detail: "guide.md", Options: []harnesskit.PermissionOption{{ID: "allow_session", Label: "Allow for this session"}}},
 		{PermissionID: "perm_2", Text: "read?", Choices: []string{"allow", "deny"}},
 	})
-	for _, want := range []string{"start?[2J", "[tool] done file", "Permission perm_2 read?", `Choices ["allow" "deny"]`} {
+	for _, want := range []string{"start?[2J", "[tool] done file", "Permission perm_1 read", "guide.md", "allow_session · Allow for this session", "Permission perm_2 read?", `Choices ["allow" "deny"]`} {
 		if err != nil || !strings.Contains(out.String(), want) {
 			t.Fatalf("missing %q in %q: %v", want, out.String(), err)
 		}
