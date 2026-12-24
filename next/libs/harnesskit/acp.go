@@ -281,6 +281,5 @@ func (s *Session) acpPermission(f frame) bool {
 	if e.Detail == "" {
 		e.Detail = toolPaths(list(tool, "locations"))
 	}
-	s.ask(approval{id: f.ID, options: choices}, e)
-	return true
+	return s.ask(approval{id: f.ID, options: choices}, e)
 }

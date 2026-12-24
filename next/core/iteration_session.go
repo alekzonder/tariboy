@@ -14,8 +14,10 @@ import (
 	"github.com/alekzonder/tariboy/next/core/internal/agent"
 	"github.com/alekzonder/tariboy/next/core/internal/execution"
 	"github.com/alekzonder/tariboy/next/core/internal/iteration"
+	"github.com/alekzonder/tariboy/next/core/internal/storage"
 	"github.com/alekzonder/tariboy/next/core/shim"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
+	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
 func (s *Iterations) Send(ctx context.Context, id, text string) error {
@@ -100,7 +102,33 @@ func (s *Iterations) Watch(ctx context.Context, id string, after uint64) (Thread
 // SessionOutput includes pending decisions even when the original events have left the buffer.
 func (s *Iterations) SessionOutput(ctx context.Context, id string) (IterationOutput, error) {
 	it, r, err := s.sessionCall(ctx, id, shim.SessionRequest{Method: "watch"})
-	return IterationOutput{ID: id, Status: it.Status, CWD: it.CWD, Permissions: r.Permissions, Events: r.Events, Gap: r.Gap}, err
+	out := IterationOutput{ID: id, Status: it.Status, CWD: it.CWD, Permissions: r.Permissions, Events: r.Events, Gap: r.Gap}
+	if err != nil || len(out.Permissions) == 0 {
+		return out, err
+	}
+	return out.bounded()
+}
+
+// Pending decisions take priority over the oldest events in the watch frame.
+func (out IterationOutput) bounded() (IterationOutput, error) {
+	raw, err := json.Marshal(out)
+	if err != nil || len(raw) <= storage.PageBytes {
+		return out, err
+	}
+	used := len(raw)
+	if !out.Gap {
+		used += len(`,"gap":true`)
+		out.Gap = true
+	}
+	for used > storage.PageBytes {
+		if len(out.Events) == 0 {
+			return IterationOutput{}, rpckit.ErrTooLarge
+		}
+		event, _ := json.Marshal(out.Events[0])
+		used -= len(event) + 1
+		out.Events = out.Events[1:]
+	}
+	return out, nil
 }
 
 // Respond answers one live approval using the iteration's original shim.

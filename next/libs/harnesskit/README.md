@@ -195,8 +195,13 @@ an iteration clarification. It rejects stale IDs and idle sessions. Cancel reque
 Respond accepts a pending one-use PermissionID and an ID from its Options.
 Each option gives the English Label, Decision and Scope. Choices retains only
 one-time IDs for older callers. Check for an offered denial before sending one. An
-invalid option leaves the request pending. After an uncertain response,
-read Snapshot again without automatically sending a second decision.
+invalid option leaves the request pending. Sessions accept up to 64 pending
+requests, with an 8 KiB limit on each encoded permission event and native
+request ID. The adapter rejects excess requests without granting access.
+If Claude's updated input exceeds the native frame limit, Respond returns
+ErrInvalid before writing. The operator can still deny the request.
+After an uncertain response, read Snapshot again without automatically
+sending a second decision.
 
 Use `SessionTitle()` for the latest matching session name. A nil pointer
 means no title metadata has arrived. An empty string means the name was
