@@ -399,3 +399,59 @@ test.each([alice, bob])(
     expect(receive).toHaveBeenCalledTimes(identity === alice ? 2 : 0);
   },
 );
+
+test("a verified early gap can reload history before the subscription ACK without accepting writes", async () => {
+  const { mount, call } = fixture();
+  const { model, login } = await mount();
+  await login(alice);
+  const transport = vi.mocked(createConnection).mock.results[0]
+    .value as ReturnType<typeof createConnection>;
+  const thread = createCoreClient(model.connections.rpc("A")).core.thread;
+  const recovered = vi.fn();
+  const rejected = vi.fn();
+  transport.stream = async (_method, _params, _cursor, next) => {
+    transport.reconnect = async () => {
+      await next({
+        subscription_id: "s",
+        generation: "g",
+        seq: BigInt(8),
+        events: [],
+        gap: true,
+      });
+    };
+    return async () => {};
+  };
+  await thread.watch.stream(
+    { id: "t" },
+    {},
+    async ({ gap }) => {
+      if (!gap) return;
+      await thread.send({ id: "t", text: "blocked" }).catch(rejected);
+      const { run_id } = await thread.get({ id: "t" });
+      recovered(await thread.history({ id: "t", run_id }));
+    },
+    vi.fn(),
+  );
+  call.mockClear();
+  const verified = Promise.withResolvers<typeof alice>();
+  call
+    .mockReturnValueOnce(verified.promise)
+    .mockResolvedValueOnce({ run_id: "g" })
+    .mockResolvedValueOnce([]);
+  let restoring!: Promise<void>;
+  await act(async () => {
+    restoring = model.reconnect("A");
+  });
+  await expect(thread.history({ id: "t" })).rejects.toThrow("unavailable");
+  await act(async () => {
+    verified.resolve(alice);
+    await restoring;
+  });
+  expect(recovered).toHaveBeenCalledExactlyOnceWith([]);
+  expect(rejected).toHaveBeenCalledOnce();
+  expect(call.mock.calls.map(([method]) => method)).toEqual([
+    "daemon.identity",
+    "core.thread.get",
+    "core.thread.history",
+  ]);
+});

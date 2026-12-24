@@ -61,4 +61,7 @@ func TestThreadStreamAdapter(t *testing.T) {
 	if !strings.Contains(code, " WatchEvents(") || strings.Contains(code, `sdk.Watch(rpckit.WithAPIVersion(ctx, Version), v.c, "core.thread.watch"`) {
 		t.Fatal("generated WatchEvents still uses legacy socket-fatal watch")
 	}
+	if !strings.Contains(code, "sdk.WithStreamDisconnect(ctx, onError)") {
+		t.Fatal("generated WatchEvents omits the nonterminal disconnect callback")
+	}
 }

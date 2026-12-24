@@ -26,6 +26,7 @@ type Profile = {
   discovery: number;
   watching: boolean;
   verification?: Promise<boolean>;
+  recovering?: string;
 };
 export const unavailable: RpcClient = {
   async call() {
@@ -154,8 +155,16 @@ export function createConnections(
   function bind(id: string, profile: Profile, client: RpcClient): RpcClient {
     const token = profile.id;
     const active = () => profiles.get(id) === profile && profile.id === token;
-    function ensureCurrent() {
-      if (!active() || states.getState()[id]?.status !== "connected")
+    function ensureCurrent(method?: string) {
+      // A thread gap may require both reads before the stream ACK. Keep writes
+      // and new subscriptions disabled until the connection is ready.
+      const recoveryRead =
+        profile.recovering === token &&
+        (method === "core.thread.get" || method === "core.thread.history");
+      if (
+        !active() ||
+        (!recoveryRead && states.getState()[id]?.status !== "connected")
+      )
         throw new ConnectionError("Server unavailable");
     }
     function onError(error: unknown) {
@@ -185,10 +194,10 @@ export function createConnections(
     }
     return {
       async call(...args) {
-        ensureCurrent();
+        ensureCurrent(args[0]);
         try {
           const value = await client.call(...args);
-          ensureCurrent();
+          ensureCurrent(args[0]);
           return value;
         } catch (error) {
           onError(error);
@@ -338,14 +347,18 @@ export function createConnections(
       // Verify over HTTP before the SDK can resend subscription filters or cursors.
       const scope = await identify(profile.transport, server);
       if (!acceptIdentity(id, profile, request, scope)) return;
+      const restore = previous === profile.id;
+      if (restore) profile.recovering = previous;
       verified.resolve(true);
-      await profile.transport.reconnect({ restore: previous === profile.id });
+      await profile.transport.reconnect({ restore });
       if (profiles.get(id) === profile) await monitor(server, profile, true);
     } catch (error) {
       fail(id, profile, error);
     } finally {
-      if (profile.verification === verified.promise)
+      if (profile.verification === verified.promise) {
+        delete profile.recovering;
         delete profile.verification;
+      }
       verified.resolve(false);
     }
   }
