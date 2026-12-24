@@ -2,7 +2,7 @@ module github.com/alekzonder/tariboy/next/libs/moduleproto
 
 go 1.26.3
 
-require github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0-20261217110441-0d89944f265d
+require github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0-20261224050529-4c9f2633b15f
 
 require (
 	github.com/alekzonder/tariboy/next/libs/commandkit v0.0.0-20261220053504-c4bc4739838a

@@ -32,6 +32,21 @@ and start with fresh [state](architecture/state-model.mdx). Remove
 old TARIBOY_* overrides from the launch environment. Never synthesize
 a VERSION marker. No data migration is provided.
 
+## Changes in 0.919.0
+
+Operator listeners now publish [OpenRPC and OpenAPI](architecture/index.mdx#api-discovery).
+Use [generated Go or TypeScript clients](development.mdx#generating-api-clients)
+for Core, Tasks, Echo and the HTTP API. The developer tools live in the source
+tree. The Linux server archive still contains the four server programs.
+
+Existing modules continue to run. Rebuild and install a provider that
+advertises its contract to enable typed access. Upgrading the daemon alone
+leaves installed module binaries unchanged.
+
+For direct [browser access](security-controls.mdx#browser-access), allow only
+trusted application origins. The default origin policy stays in place. Legacy
+and secure browser WebSockets use single-use tickets.
+
 ## Changes in 0.918.0
 
 Reopen [the interactive workspace](binaries/operator-cli.mdx#interactive-workspace)
