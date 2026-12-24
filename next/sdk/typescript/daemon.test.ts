@@ -1,64 +1,21 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { once } from 'node:events'
-import { globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { stripTypeScriptTypes } from 'node:module'
-import type { AddressInfo } from 'node:net'
-import { test, type TestContext } from 'node:test'
-import { setTimeout as delay } from 'node:timers/promises'
+import { test } from 'node:test'
 import { chromium } from 'playwright'
+import { daemon, listen, secureDaemon } from './fixtures/daemon.ts'
 
-async function listen(server: ReturnType<typeof createServer>) {
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  const { port } = server.address() as AddressInfo
-  return '127.0.0.1:' + port
-}
-
-async function daemon(t: TestContext, origin: string, token?: string) {
-  const bin = process.env.TARIBOY_BROWSER_BIN
-  assert.ok(bin, 'Use bash scripts/browser-client-test.sh')
-  const home = mkdtempSync('/tmp/tb-sdk-')
-  const runtime = home + '/run'
-  const reservation = createServer()
-  const address = await listen(reservation)
-  await new Promise<void>(resolve => reservation.close(() => resolve()))
-  const args = ['--listen', address, '--allowed-origins', origin]
-  if (token) {
-    writeFileSync(home + '/token', token, { mode: 0o600 })
-    args.push('--token-file', home + '/token')
-  } else {
-    args.push('--access-mode', 'local')
-  }
-  const child = spawn(bin + '/tariboyd', args, {
-    stdio: 'inherit',
-    env: { PATH: process.env.PATH, HOME: home, TARIBOY_BASE_DIR: home + '/data', TARIBOY_RUNTIME_DIR: runtime, TARIBOY_SHELL_ENV: '1' },
-  })
-  t.after(async () => {
-    if (child.exitCode === null && child.signalCode === null && child.kill()) await once(child, 'exit')
-    rmSync(home, { recursive: true })
-  })
-  for (let i = 0; i < 250; i++) {
-    assert.equal(child.exitCode, null, 'test daemon exited during startup')
-    const [file] = globSync(runtime + '/*/daemon.json')
-    if (file) {
-      assert.equal(JSON.parse(readFileSync(file, 'utf8')).pid, child.pid)
-      return { baseUrl: 'http://' + address, pid: child.pid, home }
-    }
-    await delay(20)
-  }
-  throw new Error('test daemon did not publish its identity')
-}
+const js = (file: string) => stripTypeScriptTypes(readFileSync(new URL(import.meta.resolve(file)), 'utf8'))
+const files = new Map([['/runtime.js', js('@tariboy/client')], ['/core.js', js('@tariboy/core-client')]])
+const html = '<!doctype html><script type="importmap">{"imports":{"@tariboy/client":"/runtime.js"}}</script>'
 
 test('generated Core client watches two real cross-origin daemons in Chromium', { timeout: 30000 }, async t => {
-  const js = (file: string) => stripTypeScriptTypes(readFileSync(new URL(import.meta.resolve(file)), 'utf8'))
-  const files = new Map([['/runtime.js', js('@tariboy/client')], ['/core.js', js('@tariboy/core-client')]])
   const app = createServer((req, res) => {
     if (req.url === '/') {
       return res.writeHead(200, { 'Content-Type': 'text/html' })
-        .end('<!doctype html><script type="importmap">{"imports":{"@tariboy/client":"/runtime.js"}}</script>')
+        .end(html)
     }
     const source = files.get(req.url!)
     if (!source) return res.writeHead(404).end()
@@ -112,4 +69,41 @@ test('generated Core client watches two real cross-origin daemons in Chromium', 
   assert.equal(result.denied, 401)
   assert.equal(result.stillOpen, local.pid)
   assert.deepEqual(tickets, [legacy.baseUrl + '/ws-ticket'])
+})
+
+test('the existing Core client rejects identity after external session revocation', { timeout: 30000 }, async t => {
+  const secure = await secureDaemon(t)
+  const local = await daemon(t, secure.baseUrl)
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ clientCertificates: [secure.clientCertificate] })
+  // Serve only the test application at the secure origin. All API requests reach the real listeners.
+  await page.route(secure.baseUrl + '/', route => route.fulfill({ contentType: 'text/html', body: html }))
+  for (const [path, body] of files) {
+    await page.route(secure.baseUrl + path, route => route.fulfill({ contentType: 'text/javascript', body }))
+  }
+  await page.exposeFunction('revokeSession', secure.revokeSession)
+  await page.goto(secure.baseUrl)
+  const result = await page.evaluate(async ({ credentials, local }) => {
+    const runtime = '/runtime.js', core = '/core.js'
+    const { anonymous, session, createConnection, HttpError }: typeof import('@tariboy/client') = await import(runtime)
+    const { createCoreClient }: typeof import('@tariboy/core-client') = await import(core)
+    const a = createConnection({ baseUrl: location.origin, auth: session() })
+    const b = createConnection({ baseUrl: local, auth: anonymous() })
+    const client = createCoreClient(a)
+    const other = createCoreClient(b)
+    await a.login(credentials)
+    const owner = await client.daemon.identity({})
+    const before = await other.daemon.identity({})
+    await (window as Window & typeof globalThis & { revokeSession(): Promise<void> }).revokeSession()
+    const denied = await client.daemon.identity({}).catch(error => error instanceof HttpError && error.status)
+    const after = await other.daemon.identity({})
+    a.close()
+    b.close()
+    return { owner, before, denied, after }
+  }, { credentials: secure.credentials, local: local.baseUrl })
+  assert.match(result.owner.principal_id, /^user_/)
+  assert.notEqual(result.owner.installation_id, result.before.installation_id)
+  assert.equal(result.denied, 401)
+  assert.deepEqual(result.after, result.before)
 })
