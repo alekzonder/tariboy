@@ -173,12 +173,33 @@ for (const width of [1366, 320]) {
     async function action(name: string) {
       if (width === 320) await button("Toggle inspector").press("Enter");
       await page.getByRole("link", { name, exact: true }).press("Enter");
+      await expect(page.locator(".canvas")).toHaveJSProperty("inert", false);
     }
     await action("Rename thread");
-    await page.getByLabel("Title", { exact: true }).fill("Final review");
-    await button("Rename thread").press("Enter");
+    await expect(page).toHaveURL(origin + path + "/rename");
+    const rename = page.getByRole("textbox", { name: "Title", exact: true });
+    await expect(rename).toHaveValue(title);
+    await rename.fill("Final review");
+    await expect(rename).toBeFocused();
+    await expect(rename).toHaveValue("Final review");
+    const [write] = await Promise.all([
+      page.waitForRequest(
+        (request) =>
+          request.url() === b.url + "/rpc" &&
+          request.method() === "POST" &&
+          request.postDataJSON().method === "core.thread.update",
+        { timeout: 5000 },
+      ),
+      button("Rename thread").press("Enter"),
+    ]);
+    const renamed = { id: thread.id, title: "Final review" };
+    expect(write.postDataJSON().params).toEqual(renamed);
+    const response = await write.response();
+    expect(response?.ok()).toBe(true);
+    expect((await response!.json()).result).toMatchObject(renamed);
+    await expect(page).toHaveURL(origin + path);
     await expect(
-      page.getByRole("heading", { name: "Final review" }),
+      page.getByRole("heading", { name: renamed.title, exact: true }),
     ).toBeVisible();
     await action("Thread settings");
     await expect(button("Save settings")).toBeEnabled();
@@ -428,21 +449,49 @@ async function decideFromAnotherClient(server: Daemon, id: string, page: Page) {
 test.afterEach(async ({ page, servers }, info) => {
   if (
     info.status === info.expectedStatus ||
-    !info.title.startsWith("sendAndCancel") ||
     page.isClosed() ||
     !page.url().startsWith(servers.origin + "/w/")
   )
     return;
   const width = page.viewportSize()!.width;
+  const creation = info.title.startsWith("createsOnB");
+  const stage = creation ? "actions" : "conversation";
   await page.screenshot({
-    path: "ui/thread-screenshots/failed-conversation-" + width + ".png",
+    path: "ui/thread-screenshots/failed-" + stage + "-" + width + ".png",
     animations: "disabled",
     mask: [
       page.locator(
-        "input, textarea, .sidebar, .inspector, .meta span, .bubble, .markdown, .step, .permission, .review-request, .compose details",
+        "input, textarea, dialog, .sidebar, .inspector, .meta span, .bubble, .markdown, .step, .permission, .review-request, .compose details, .thread-page p, [role=alert], .thread-page details",
       ),
     ],
   });
+  if (creation) {
+    console.info(
+      "Thread action state",
+      await page.evaluate(() => ({
+        focus: document.activeElement?.tagName,
+        drawer: !!document.querySelector("main.drawer"),
+        inert: !!document.querySelector(".canvas[inert]"),
+        action: location.pathname.endsWith("/rename"),
+        renamed:
+          document.querySelector(".canvas h1")?.textContent === "Final review",
+        original:
+          document.querySelector(".canvas h1")?.textContent ===
+          "Review release notes",
+        submittedTitle:
+          document.querySelector<HTMLInputElement>("input[name=title]")
+            ?.value === "Final review",
+        alert: !!document.querySelector(".canvas [role=alert]"),
+      })),
+    );
+    console.info(
+      "Rename persisted on B",
+      (await servers.b.thread.list({}))?.some(
+        (row) => row.title === "Final review",
+      ),
+    );
+    return;
+  }
   for (const {
     status,
     request_id,
