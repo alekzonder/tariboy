@@ -1,0 +1,569 @@
+export interface CallOptions {
+  transport?: 'http' | 'ws'
+  signal?: AbortSignal
+}
+
+type Auth = { kind: 'anonymous' | 'session' } | { kind: 'bearer', token: string }
+export const anonymous = (): Auth => ({ kind: 'anonymous' })
+export const session = (): Auth => ({ kind: 'session' })
+export const bearer = (token: string): Auth => ({ kind: 'bearer', token })
+
+export class ProtocolError extends Error { name = 'ProtocolError' }
+export class ConnectionError extends Error { name = 'ConnectionError' }
+export class CompatibilityError extends Error { name = 'CompatibilityError' }
+export class ThreadGapError extends Error { name = 'ThreadGapError' }
+export class HttpError extends Error {
+  name = 'HttpError'
+  status: number
+  constructor(status: number) {
+    super('HTTP ' + status)
+    this.status = status
+  }
+}
+export class RpcError extends Error {
+  name = 'RpcError'
+  code: number
+  data: unknown
+  constructor(code: number, message: string, data?: unknown) {
+    super(message)
+    this.code = code
+    this.data = data
+  }
+}
+
+type ObjectValue = Record<string, unknown>
+type Decode<R> = (raw: unknown) => R
+type Schema = boolean | {
+  $ref?: string
+  format?: string
+  properties?: Record<string, Schema>
+  items?: Schema
+  additionalProperties?: Schema
+  [key: string]: unknown
+}
+
+function object(value: unknown): value is ObjectValue {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function integer64(value: unknown, signed: boolean) {
+  if (typeof value !== 'bigint' && !(typeof value === 'number' && Number.isSafeInteger(value))) {
+    throw new ProtocolError('Expected an exact integer')
+  }
+  const n = BigInt(value)
+  if (n !== (signed ? BigInt.asIntN(64, n) : BigInt.asUintN(64, n))) {
+    throw new ProtocolError('Integer out of range')
+  }
+  return n
+}
+
+// The generated client supplies only the portions of the schema that need numeric conversion.
+export function codec<R>(schema: Schema, components: Record<string, Schema>): Decode<R> {
+  function convert(value: unknown, shape?: Schema): unknown {
+    if (value == null || !shape || shape === true) return value
+    if (shape.$ref) {
+      const key = shape.$ref.slice('#/components/schemas/'.length)
+      if (!Object.hasOwn(components, key)) throw new ProtocolError('Unknown schema reference')
+      return convert(value, components[key])
+    }
+    if (shape.format === 'int64' || shape.format === 'uint64') return integer64(value, shape.format === 'int64')
+    if (shape.items && Array.isArray(value)) return value.map(item => convert(item, shape.items))
+    if (object(value)) {
+      for (const key of Object.keys(value)) {
+        const fields = shape.properties
+        value[key] = convert(value[key], fields && Object.hasOwn(fields, key) ? fields[key] : shape.additionalProperties)
+      }
+    }
+    return value
+  }
+  return raw => convert(raw, schema) as R
+}
+
+function encode(value: unknown) {
+  return JSON.stringify(value, (_, item: unknown) => {
+    if (typeof item !== 'bigint') return item
+    integer64(item, item < 0n)
+    return (JSON as JSON & { rawJSON(value: string): unknown }).rawJSON(item.toString())
+  })
+}
+
+function parse(text: string): unknown {
+  try {
+    return JSON.parse(text, (_, value: unknown, context?: { source?: string }) => {
+      if (typeof value === 'number' && Number.isInteger(value) && !Number.isSafeInteger(value)) {
+        if (!context?.source) throw new ProtocolError('Lossless JSON required')
+        if (/^-?\d+$/.test(context.source)) return BigInt(context.source)
+      }
+      return value
+    })
+  } catch {
+    throw new ProtocolError('Invalid or lossy JSON')
+  }
+}
+
+const frameLimit = 1024 * 1024
+function checkFrame(text: string) {
+  if (new TextEncoder().encode(text).length > frameLimit) throw new ProtocolError('RPC frame exceeds 1 MiB')
+}
+
+async function readFrame(response: Response) {
+  const reader = response.body?.getReader()
+  if (!reader) throw new ProtocolError('Empty RPC reply')
+  const decoder = new TextDecoder()
+  let text = '', size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) return text + decoder.decode()
+    size += value.byteLength
+    if (size > frameLimit) {
+      await reader.cancel()
+      throw new ProtocolError('RPC frame exceeds 1 MiB')
+    }
+    text += decoder.decode(value, { stream: true })
+  }
+}
+
+function result(raw: unknown, id: number) {
+  if (!object(raw) || raw.jsonrpc !== '2.0' || raw.id !== id || ('result' in raw) === ('error' in raw)) {
+    throw new ProtocolError('Invalid RPC reply')
+  }
+  if ('error' in raw) {
+    const err = raw.error
+    if (!object(err) || typeof err.code !== 'number' || !Number.isInteger(err.code) || typeof err.message !== 'string') {
+      throw new ProtocolError('Invalid RPC error')
+    }
+    throw new RpcError(err.code, err.message, err.data)
+  }
+  return raw.result
+}
+
+function compatible(actual: unknown, version: string) {
+  const pattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
+  const have = typeof actual === 'string' && pattern.exec(actual)
+  const need = pattern.exec(version)
+  return have && need && have[1] === need[1] && BigInt(have[2]!) >= BigInt(need[2]!)
+}
+
+function dimensions(cols: number, rows: number) {
+  if (![cols, rows].every(n => Number.isInteger(n) && n > 0 && n <= 65535)) {
+    throw new RangeError('Terminal dimensions must be 1…65535')
+  }
+  return { cols, rows }
+}
+
+// A caller may cancel without cancelling a shared discovery or socket handshake.
+async function wait<T>(shared: Promise<T>, signal: AbortSignal) {
+  const cancelled = Promise.withResolvers<never>()
+  const abort = () => cancelled.reject(signal.reason)
+  signal.addEventListener('abort', abort)
+  try {
+    if (signal.aborted) abort()
+    return await Promise.race([shared, cancelled.promise])
+  } finally {
+    signal.removeEventListener('abort', abort)
+  }
+}
+
+type Cursor = { id: string, run_id?: string, after?: bigint }
+type TerminalOptions = { id: string, cols: number, rows: number }
+type Options = { baseUrl: string, auth: Auth }
+type OnError = (error: Error) => void
+type Watch = {
+  id: string
+  version: string
+  thread: boolean
+  params: ObjectValue
+  receive: (message: ObjectValue) => void
+  onError: OnError
+}
+
+export function createConnection(options: Options) {
+  return new Connection(options)
+}
+
+export class Connection {
+  #base: URL
+  #mode: Auth['kind']
+  #token = ''
+  #lifetime = new AbortController()
+  #catalog?: Promise<ObjectValue>
+  #socket?: WebSocket
+  #opening?: Promise<WebSocket>
+  #terminals = new Set<WebSocket>()
+  #watches = new Map<string, Watch>()
+  #pending = new Map<number, PromiseWithResolvers<unknown>>()
+  #active = 0
+  #next = 0
+  #disconnected = false
+
+  constructor({ baseUrl, auth }: Options) {
+    const base = new URL(baseUrl, globalThis.location?.href)
+    if (!/^https?:$/.test(base.protocol) || base.username || base.password || base.search || base.hash) {
+      throw new TypeError('Expected HTTP(S) base URL without credentials, query or fragment')
+    }
+    if (!base.pathname.endsWith('/')) base.pathname += '/'
+    this.#base = base
+    this.#mode = auth.kind
+    if (auth.kind === 'bearer') this.#token = auth.token
+  }
+
+  #signal(signal?: AbortSignal) {
+    const signals = [this.#lifetime.signal, AbortSignal.timeout(30_000)]
+    if (signal) signals.push(signal)
+    return AbortSignal.any(signals)
+  }
+
+  #reset(close = false, denied?: HttpError) {
+    const watches = [...this.#watches.values()]
+    this.#token = ''
+    this.#lifetime.abort(denied)
+    this.#watches.clear()
+    this.#disconnect(new ConnectionError('Connection closed'))
+    this.#disconnected = false
+    for (const socket of this.#terminals) socket.close()
+    this.#terminals.clear()
+    if (!close) this.#lifetime = new AbortController()
+    if (denied) for (const watch of watches) watch.onError(denied)
+  }
+
+  close() {
+    this.#reset(true)
+  }
+
+  async login(credentials: { user: string, password: string }) {
+    await this.http('login', credentials)
+  }
+
+  async logout() {
+    if (this.#mode === 'session' && this.#token) await this.http('auth', { action: 'logout' })
+    else this.close()
+  }
+
+  async #fetch(path: string, body: string | undefined, signal: AbortSignal, token = this.#token) {
+    signal.throwIfAborted()
+    const headers: Record<string, string> = {}
+    if (body !== undefined) headers['Content-Type'] = 'application/json'
+    if (path !== 'login' && this.#mode !== 'anonymous') {
+      if (!token || !/^[!-~]+$/.test(token)) throw new ConnectionError('A valid credential is required')
+      headers.Authorization = 'Bearer ' + token
+    }
+    if (path === 'rpc' && body !== undefined) checkFrame(body)
+    let response: Response
+    try {
+      response = await fetch(new URL(path, this.#base), {
+        method: body === undefined ? 'GET' : 'POST',
+        headers, body, signal, credentials: 'include', redirect: 'error', cache: 'no-store',
+      })
+    } catch {
+      signal.throwIfAborted()
+      throw new ConnectionError('HTTP request failed. Check CORS and client certificates or configure a trusted proxy.')
+    }
+    signal.throwIfAborted()
+    if (!response.ok) {
+      const error = new HttpError(response.status)
+      if (response.status === 401 || response.status === 403) this.#reset(false, error)
+      throw error
+    }
+    const text = await (path === 'rpc' ? readFrame(response) : response.text()).catch(error => {
+      signal.throwIfAborted()
+      if (error instanceof ProtocolError) throw error
+      throw new ConnectionError('Incomplete HTTP reply. Write outcome unknown.')
+    })
+    signal.throwIfAborted()
+    return parse(text)
+  }
+
+  async http<R>(path: string, body: unknown, decode?: Decode<R>): Promise<R> {
+    path = path.replace(/^\//, '')
+    if (!path.split('/').every(part => /^[\w.-]+$/.test(part) && part !== '.' && part !== '..')) {
+      throw new TypeError('Expected relative API path')
+    }
+    this.#lifetime.signal.throwIfAborted()
+    const token = this.#token
+    const action = path === 'auth' && object(body) && body.action
+    if (path === 'login') {
+      if (this.#mode !== 'session') throw new ConnectionError('Login requires session authentication')
+      this.#reset()
+    }
+    if (action === 'logout') this.#reset()
+    const signal = this.#signal()
+    const value = await this.#fetch(path, encode(body), signal, token)
+    signal.throwIfAborted()
+    if (path === 'login') {
+      if (!object(value) || typeof value.token !== 'string' || !/^[!-~]+$/.test(value.token)) throw new ProtocolError('Invalid session')
+      this.#token = value.token
+    }
+    if (action === 'password.change' && this.#mode === 'session') this.#reset()
+    return decode ? decode(value) : value as R
+  }
+
+  async refresh() {
+    this.#catalog = undefined
+    await this.#discover()
+  }
+
+  #discover() {
+    if (!this.#catalog) {
+      const request = this.http<ObjectValue>('openrpc.json', undefined)
+      this.#catalog = request
+      request.catch(() => { if (this.#catalog === request) this.#catalog = undefined })
+    }
+    return this.#catalog
+  }
+
+  #check(catalog: ObjectValue, method: string, version: string, transport: string, watch = false) {
+    const owner = method.split('.')[0]!
+    const apis = catalog?.['x-tariboy-apis']
+    const methods = catalog?.methods
+    if (!object(apis) || !Array.isArray(methods)) throw new ProtocolError('Invalid OpenRPC catalog')
+    const entry = methods.find(m => m?.name === method)
+    const transports = entry?.['x-tariboy-transports']
+    if (!compatible(apis[owner === 'daemon' ? 'core' : owner], version) ||
+        !Array.isArray(transports) || !transports.includes(transport) || entry['x-tariboy-direction'] ||
+        (watch && entry['x-tariboy-watch']?.subscribe !== 'daemon.watch')) {
+      this.#catalog = undefined
+      throw new CompatibilityError('Unavailable method, transport or API version for ' + method)
+    }
+  }
+
+  async call<R>(method: string, params: unknown, version: string, options: CallOptions = {}, decode?: Decode<R>): Promise<R> {
+    const signal = this.#signal(options.signal)
+    signal.throwIfAborted()
+    if (!object(params)) throw new TypeError('Named parameters required')
+    if (this.#active >= 32) throw new RangeError('Too many pending calls')
+    this.#active++
+    try {
+      const id = ++this.#next
+      const body = encode({ jsonrpc: '2.0', id, method, params, 'x-tariboy-api': version })
+      if (options.transport === 'ws') checkFrame(body)
+      const catalog = await wait(this.#discover(), signal)
+      signal.throwIfAborted()
+      const transport = options.transport ?? 'http'
+      this.#check(catalog, method, version, transport)
+      if (method === 'daemon.watch' && typeof params.method === 'string') {
+        this.#check(catalog, params.method, version, transport, true)
+      }
+      const raw = transport === 'ws'
+        ? await this.#send(id, body, signal)
+        : await this.#fetch('rpc', body, signal)
+      signal.throwIfAborted()
+      const value = result(raw, id)
+      return decode ? decode(value) : value as R
+    } catch (error) {
+      if (error instanceof RpcError && [-32005, -32003, -32601].includes(error.code)) this.#catalog = undefined
+      throw error
+    } finally {
+      this.#active--
+    }
+  }
+
+  async #open(terminal?: TerminalOptions) {
+    const signal = this.#signal()
+    const target = terminal ? 'terminal' : 'rpc'
+    const url = new URL(target, this.#base)
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+    if (terminal) {
+      const { id, cols, rows } = terminal
+      url.search = new URLSearchParams({ id, cols: String(cols), rows: String(rows) }).toString()
+    }
+    const protocols: string[] = []
+    if (this.#mode !== 'anonymous') {
+      const ticket = await this.#fetch('ws-ticket', encode({ target, id: terminal?.id }), signal)
+      if (!object(ticket) || typeof ticket.ticket !== 'string' || !/^[\w-]+$/.test(ticket.ticket)) {
+        throw new ProtocolError('Invalid WebSocket ticket')
+      }
+      protocols.push('tariboy.v1', 'ticket.' + ticket.ticket)
+    }
+    signal.throwIfAborted()
+    const socket = new WebSocket(url, protocols)
+    const ready = Promise.withResolvers<void>()
+    socket.onopen = () => ready.resolve()
+    socket.onerror = socket.onclose = () => ready.reject(new ConnectionError('WebSocket handshake failed'))
+    try {
+      await wait(ready.promise, signal)
+      signal.throwIfAborted()
+      if (protocols.length && socket.protocol !== protocols[0]) throw new ProtocolError('Unexpected WebSocket protocol')
+      return socket
+    } catch (error) {
+      socket.close()
+      throw error
+    }
+  }
+
+  #disconnect(error: Error) {
+    const socket = this.#socket
+    this.#socket = undefined
+    this.#opening = undefined
+    this.#catalog = undefined
+    this.#disconnected = true
+    socket?.close()
+    for (const pending of this.#pending.values()) pending.reject(error)
+    this.#pending.clear()
+    for (const watch of this.#watches.values()) watch.onError(error)
+  }
+
+  #rpcSocket() {
+    if (this.#disconnected) throw new ConnectionError('Reconnect before making WebSocket calls')
+    if (!this.#opening) {
+      const opening = this.#open().then(socket => {
+        if (this.#opening !== opening) {
+          socket.close()
+          throw new ConnectionError('Connection replaced')
+        }
+        this.#socket = socket
+        socket.onclose = () => {
+          if (this.#socket === socket) this.#disconnect(new ConnectionError('WebSocket disconnected. Write outcome unknown.'))
+        }
+        socket.onmessage = event => {
+          if (this.#socket !== socket) return
+          try {
+            if (typeof event.data !== 'string') throw new ProtocolError('Expected JSON text')
+            checkFrame(event.data)
+            this.#message(parse(event.data))
+          } catch (error) {
+            this.#disconnect(error instanceof Error ? error : new ProtocolError('Invalid notification'))
+          }
+        }
+        return socket
+      })
+      this.#opening = opening
+      opening.catch(() => { if (this.#opening === opening) this.#opening = undefined })
+    }
+    return this.#opening
+  }
+
+  #message(message: unknown) {
+    if (!object(message) || message.jsonrpc !== '2.0') throw new ProtocolError('Invalid RPC message')
+    if (typeof message.id === 'number') {
+      this.#pending.get(message.id)?.resolve(message)
+      return
+    }
+    const p = message.params
+    if (!object(p) || typeof p.id !== 'string') throw new ProtocolError('Invalid notification')
+    const watch = this.#watches.get(p.id)
+    if (!watch || message.method !== (watch.thread ? 'core.thread.events' : 'daemon.changed')) return
+    watch.receive(p)
+  }
+
+  async #send(id: number, body: string, signal: AbortSignal) {
+    const socket = await wait(this.#rpcSocket(), signal)
+    signal.throwIfAborted()
+    if (this.#socket !== socket || socket.readyState !== WebSocket.OPEN) throw new ConnectionError('Socket closed')
+    const reply = Promise.withResolvers<unknown>()
+    this.#pending.set(id, reply)
+    try {
+      socket.send(body)
+      return await wait(reply.promise, signal)
+    } finally {
+      this.#pending.delete(id)
+      if (signal.aborted && socket.readyState === WebSocket.OPEN) {
+        socket.send(encode({ jsonrpc: '2.0', method: 'rpc.cancel', params: { id } }))
+      }
+    }
+  }
+
+  async reconnect() {
+    this.#lifetime.signal.throwIfAborted()
+    if (!this.#disconnected && this.#opening) this.#disconnect(new ConnectionError('Reconnecting'))
+    const restore = [...this.#watches.values()]
+    this.#disconnected = false
+    await this.refresh()
+    await this.#rpcSocket()
+    await Promise.all(restore.map(watch => {
+      if (this.#watches.get(watch.id) === watch) return this.#activate(watch)
+    }))
+  }
+
+  async #activate(watch: Watch) {
+    try {
+      const method = watch.thread ? 'core.thread.watch' : 'daemon.watch'
+      const ok = await this.call(method, watch.params, watch.version, { transport: 'ws' })
+      if (ok !== true) throw new ProtocolError('Watch refused')
+    } catch (error) {
+      if (this.#watches.get(watch.id) === watch) this.#watches.delete(watch.id)
+      throw error
+    }
+  }
+
+  async #subscribe(watch: Watch) {
+    const id = watch.id
+    if (!id || this.#watches.has(id) || this.#watches.size >= 16) throw new RangeError('Invalid, duplicate or excess watch')
+    this.#watches.set(id, watch)
+    await this.#activate(watch)
+    return async () => {
+      if (this.#watches.get(id) !== watch) return
+      this.#watches.delete(id)
+      if (this.#socket) await this.call('daemon.unwatch', { id }, watch.version, { transport: 'ws' })
+    }
+  }
+
+  watch<R>(method: string, params: unknown, onData: (data: R) => void, onError: OnError,
+           version = '1.0.0', decode?: Decode<R>) {
+    const id = 'watch-' + ++this.#next
+    return this.#subscribe({
+      id, version, thread: false, params: { id, method, params: structuredClone(params) }, onError,
+      receive(message) {
+        if (!('result' in message)) throw new ProtocolError('Snapshot missing result')
+        onData(decode ? decode(message.result) : message.result as R)
+      },
+    })
+  }
+
+  watchThread<R>(params: Cursor, onData: (data: R) => void, onError: OnError,
+                 version = '1.0.0', decode?: Decode<R>) {
+    const cursor = { ...params }
+    return this.#subscribe({
+      id: cursor.id, version, thread: true, params: cursor, onError,
+      receive(message) {
+        const { run_id, gap, events } = message
+        const seq = integer64(message.seq, false)
+        if (typeof run_id !== 'string' || typeof gap !== 'boolean' || !(events === null || Array.isArray(events))) {
+          throw new ProtocolError('Invalid thread batch')
+        }
+        if (gap || (cursor.run_id !== undefined && cursor.run_id !== run_id) ||
+            seq !== (cursor.after ?? 0n) + BigInt(events?.length ?? 0)) {
+          onError(new ThreadGapError('Refresh thread state and available history'))
+        }
+        message.seq = seq
+        onData(decode ? decode(message) : message as R)
+        cursor.run_id = run_id
+        cursor.after = seq
+      },
+    })
+  }
+
+  async terminal(options: TerminalOptions, onData: (data: Uint8Array) => void, onError: OnError) {
+    dimensions(options.cols, options.rows)
+    if (!options.id) throw new TypeError('Iteration ID required')
+    const socket = await this.#open(options)
+    this.#terminals.add(socket)
+    socket.binaryType = 'arraybuffer'
+    const close = () => {
+      this.#terminals.delete(socket)
+      socket.close()
+    }
+    socket.onclose = () => {
+      if (this.#terminals.delete(socket)) onError(new ConnectionError('Terminal disconnected'))
+    }
+    socket.onmessage = event => {
+      if (!this.#terminals.has(socket)) return
+      if (event.data instanceof ArrayBuffer) onData(new Uint8Array(event.data))
+      else {
+        close()
+        onError(new ProtocolError('Expected binary terminal frame'))
+      }
+    }
+    const send = (frame: string | Uint8Array) => {
+      if (socket.readyState !== WebSocket.OPEN) throw new ConnectionError('Terminal disconnected')
+      socket.send(frame)
+    }
+    return {
+      write(data: Uint8Array) {
+        if (data.byteLength > 65536) throw new RangeError('Terminal input exceeds 64 KiB')
+        send(data)
+      },
+      resize(cols: number, rows: number) { send(encode(dimensions(cols, rows))) },
+      close,
+    }
+  }
+}
