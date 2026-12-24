@@ -42,6 +42,8 @@ threads.activate({
 
 type CreateCall = (params: CoreThreadCreateParams) => Promise<{ id: string }>;
 export function Scenario({
+  members,
+  harnesses,
   list,
   empty,
   offline,
@@ -51,6 +53,8 @@ export function Scenario({
   send,
   open,
 }: {
+  members?: string[];
+  harnesses?: string[];
   list?: boolean;
   empty?: boolean;
   offline?: boolean;
@@ -73,7 +77,11 @@ export function Scenario({
   });
   const Screen = screens[workspace.screen];
   const host: DataHost = {
-    servers: (req) => (req && offline ? servers.slice(0, 1) : servers),
+    servers: (req) =>
+      servers.filter(
+        ({ id }) =>
+          (!members || members.includes(id)) && !(req && offline && id === "B"),
+      ),
     connection: () => ({ status: "connected", apis: {} }),
     rpc(id) {
       const Harness = id === "A" ? "codex" : "opencode";
@@ -88,7 +96,11 @@ export function Scenario({
           method: string,
           params: CoreThreadCreateParams & CoreHarnessInspectParams,
         ) {
-          if (method === "core.harness.list") return [caps];
+          if (method === "core.harness.list")
+            return (harnesses ?? [Harness]).map((Harness) => ({
+              ...caps,
+              Harness,
+            }));
           if (method === "core.harness.inspect") {
             const choices =
               (await inspect?.(id, params)) ??
@@ -115,7 +127,7 @@ export function Scenario({
     useRead(op, params, { serverId }) {
       return useQuery(
         {
-          queryKey: [serverId, op.method, params],
+          queryKey: [serverId, op.method, params, harnesses],
           queryFn: () => op.bind(host.rpc(serverId))(params),
         },
         client,

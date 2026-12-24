@@ -33,6 +33,7 @@ test("createsOnSelectedServer", async () => {
     />,
   );
   change("Server", "B");
+  expect(document.activeElement).toBe(screen.getByLabelText("Server"));
   change("Directory", "relative");
   fireEvent.click(create());
   expect(screen.getByRole("alert").textContent).toMatch(/absolute/i);
@@ -167,4 +168,87 @@ test("unavailable server is disabled for creation", () => {
       .getByRole("option", { name: /Studio B.*Unavailable/ })
       .hasAttribute("disabled"),
   ).toBe(true);
+});
+
+test("adding the first server activates the open form", async () => {
+  const view = render(<Scenario members={[]} />);
+  expect(screen.queryByLabelText("Server")).toBeNull();
+  view.rerender(<Scenario members={["B"]} />);
+  expect(await screen.findByDisplayValue("opencode")).toBeTruthy();
+  expect(screen.getByDisplayValue("Studio B")).toBeTruthy();
+});
+
+test("removing the pending target resets the form and ignores its reply", async () => {
+  const open = vi.fn();
+  const reply = Promise.withResolvers<{ id: string }>();
+  const createB = vi.fn(() => reply.promise);
+  const view = render(<Scenario open={open} createB={createB} />);
+  change("Server", "B");
+  change("Directory", "/studio-b");
+  await screen.findByRole("option", { name: "Default" });
+  change("Permissions", "default");
+  fireEvent.click(create());
+  await waitFor(() => expect(createB).toHaveBeenCalledOnce());
+  view.rerender(<Scenario members={["A"]} open={open} createB={createB} />);
+  await act(async () => reply.resolve({ id: "42" }));
+  expect(open).not.toHaveBeenCalled();
+  expect(await screen.findByDisplayValue("codex")).toBeTruthy();
+  expect(screen.getByDisplayValue("Studio A")).toBeTruthy();
+  expect(screen.queryByDisplayValue("/studio-b")).toBeNull();
+});
+
+test("an offline target cannot submit an inspected form", async () => {
+  const createB = vi.fn();
+  const view = render(<Scenario createB={createB} />);
+  change("Server", "B");
+  change("Directory", "/work");
+  await screen.findByRole("option", { name: "Default" });
+  change("Permissions", "default");
+  expect(create().hasAttribute("disabled")).toBe(false);
+  view.rerender(<Scenario createB={createB} offline />);
+  await act(async () => {
+    fireEvent.submit(create().closest("form")!);
+  });
+  expect(createB).not.toHaveBeenCalled();
+  expect(create().hasAttribute("disabled")).toBe(true);
+});
+
+test("a failed refresh cannot reuse cached inspection permissions", async () => {
+  const createA = vi.fn();
+  const inspect = vi
+    .fn()
+    .mockResolvedValueOnce(["ask"])
+    .mockResolvedValueOnce(["default"])
+    .mockRejectedValue(new Error("Inspection unavailable"));
+  render(<Scenario createA={createA} inspect={inspect} />);
+  change("Directory", "/work");
+  await screen.findByRole("option", { name: "Ask for approval" });
+  change("Model", "other");
+  await screen.findByRole("option", { name: "Default" });
+  change("Model", "");
+  await screen.findByText("Inspection unavailable");
+  await act(async () => {
+    fireEvent.submit(create().closest("form")!);
+  });
+  expect(createA).not.toHaveBeenCalled();
+  expect(create().hasAttribute("disabled")).toBe(true);
+});
+
+test("removing a harness inspects the visible replacement", async () => {
+  const inspect = vi.fn();
+  const view = render(
+    <Scenario inspect={inspect} harnesses={["codex", "opencode"]} />,
+  );
+  await screen.findByRole("option", { name: "opencode" });
+  change("Harness", "opencode");
+  change("Directory", "/work");
+  await screen.findByRole("option", { name: "Ask for approval" });
+  view.rerender(<Scenario inspect={inspect} harnesses={["codex"]} />);
+  await screen.findByDisplayValue("codex");
+  await waitFor(() =>
+    expect(inspect).toHaveBeenLastCalledWith(
+      "A",
+      expect.objectContaining({ name: "codex" }),
+    ),
+  );
 });

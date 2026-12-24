@@ -12,6 +12,7 @@ import {
   ValidationMessage,
 } from "@tariboy/design-system";
 import {
+  useApiAvailable,
   useMutation,
   useNavigation,
   usePreference,
@@ -32,8 +33,11 @@ const labels: Record<string, string> = {
 
 export function CreateThread() {
   const servers = useServers();
-  const [selected, select] = useState(servers[0]?.id);
-  if (!selected)
+  const [selected, select] = useState<string>();
+  const serverId =
+    servers.find((server) => server.id === selected)?.id ?? servers[0]?.id;
+  if (selected && selected !== serverId) select(undefined);
+  if (!serverId)
     return (
       <Session empty>
         <EmptyState title="New thread">
@@ -51,17 +55,24 @@ export function CreateThread() {
       }}
     >
       <h1 style={{ paddingInline: "var(--tb-space-20)" }}>New thread</h1>
-      <Registration serverId={selected} select={select} />
+      <Registration
+        key={serverId}
+        serverId={serverId}
+        select={select}
+        focusServer={!!selected}
+      />
     </div>
   );
 }
 
 function Registration({
+  focusServer,
   serverId,
   select,
 }: {
   serverId: string;
   select: (id: string) => void;
+  focusServer: boolean;
 }) {
   const servers = useServers();
   const available = useServers({ api: "core", version: threadCreate.version });
@@ -79,7 +90,13 @@ function Registration({
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
-    if (busy.current || isPending || !form.reportValidity()) return;
+    if (
+      !available.some((server) => server.id === serverId) ||
+      busy.current ||
+      isPending ||
+      !form.reportValidity()
+    )
+      return;
     const data = new FormData(form);
     const read = (key: string) => String(data.get(key) ?? "");
     const cwd = read("cwd"),
@@ -115,6 +132,7 @@ function Registration({
       >
         <Field label="Server">
           <select
+            autoFocus={focusServer}
             value={serverId}
             onChange={(event) => select(event.target.value)}
           >
@@ -130,7 +148,6 @@ function Registration({
           </select>
         </Field>
         <Fields
-          key={serverId}
           serverId={serverId}
           recent={recent}
           error={error}
@@ -161,7 +178,7 @@ function Fields({
     .filter((h) => h.Installed && h.Modes?.includes("session"))
     .map((h) => h.Harness);
   const [selected, select] = useState("");
-  const name = selected || names[0];
+  const name = names.includes(selected) ? selected : names[0];
   const [cwd, setCwd] = useState("");
   const invalid = cwd !== "" && !cwd.startsWith("/");
   return (
@@ -287,7 +304,18 @@ function Inspection({
   const modes = fields?.permission_mode?.Values ?? [];
   const requested = permission ?? "ask";
   const choice = modes.includes(requested) ? requested : "";
-  const ready = current && data?.Installed && data.Mode === "session";
+  const available = useApiAvailable({
+    serverId,
+    api: "core",
+    version: threadCreate.version,
+  });
+  const ready =
+    available &&
+    current &&
+    !error &&
+    !isLoading &&
+    data?.Installed &&
+    data.Mode === "session";
   return (
     <>
       <Field label="Model">
