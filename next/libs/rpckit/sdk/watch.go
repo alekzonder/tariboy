@@ -1,6 +1,7 @@
 package sdk
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -27,13 +28,40 @@ type watch struct {
 	cursor
 	method, version string
 	params          json.RawMessage
-	decode          func(json.RawMessage) (func(), error)
-	fail            func(error)
+	latest          json.RawMessage
+	listeners       map[*listener]bool
+}
+
+type listener struct {
+	mu      sync.Mutex
+	receive func(json.RawMessage) error
+	fail    func(error)
+}
+
+func (l *listener) deliver(raw json.RawMessage) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if err := l.receive(raw); err != nil {
+		l.fail(err)
+	}
+}
+
+func (s *account) fail(w *watch, err error) {
+	s.mu.Lock()
+	listeners := slices.Collect(maps.Keys(w.listeners))
+	s.mu.Unlock()
+	for _, l := range listeners {
+		l.fail(err)
+	}
 }
 
 // Watch installs routing before the subscribe call because the first snapshot
 // can precede its acknowledgment. The context owns the entire subscription.
-func Watch[T any](ctx context.Context, c *Connection, method string, params any, onData func(T), onError func(error)) (func() error, error) {
+func Watch[T any](ctx context.Context, caller Caller, method string, params any, onData func(T), onError func(error)) (func() error, error) {
+	c, ok := caller.(*Connection)
+	if !ok || c == nil {
+		return nil, ErrIncompatible
+	}
 	s, err := c.current()
 	if err != nil {
 		return nil, err
@@ -48,7 +76,17 @@ func Watch[T any](ctx context.Context, c *Connection, method string, params any,
 	if params == nil {
 		raw = json.RawMessage("{}")
 	}
-	w := &watch{method: method, version: rpckit.APIVersion(ctx), params: raw, fail: onError}
+	var named map[string]any
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if dec.Decode(&named) != nil || named == nil {
+		return nil, errors.New("named parameters required")
+	}
+	raw, err = json.Marshal(named)
+	if err != nil {
+		return nil, err
+	}
+	w := &watch{method: method, version: rpckit.APIVersion(ctx), params: raw}
 	if method == threadWatch {
 		if json.Unmarshal(raw, &w.cursor) != nil || w.ID == "" || len(w.ID) > 128 {
 			return nil, errors.New("invalid thread cursor")
@@ -56,19 +94,21 @@ func Watch[T any](ctx context.Context, c *Connection, method string, params any,
 	} else {
 		w.ID = rand.Text()
 	}
-	w.decode = func(data json.RawMessage) (func(), error) {
+	l := &listener{fail: onError, receive: func(data json.RawMessage) error {
 		var value T
 		if err := json.Unmarshal(data, &value); err != nil {
-			return nil, err
+			return err
 		}
-		return func() { onData(value) }, nil
-	}
-	if err := s.start(ctx, w); err != nil {
+		onData(value)
+		return nil
+	}}
+	w, err = s.start(ctx, w, l)
+	if err != nil {
 		return nil, err
 	}
 	stop := sync.OnceValue(func() error {
-		if current := c.active.Load(); current != nil {
-			return current.stop(w)
+		if c.active.Load() == s {
+			return s.stop(w, l)
 		}
 		return nil
 	})
@@ -80,32 +120,51 @@ func Watch[T any](ctx context.Context, c *Connection, method string, params any,
 	return func() error { cancel(); return stop() }, nil
 }
 
-func (s *account) start(ctx context.Context, w *watch) error {
+func (s *account) start(ctx context.Context, w *watch, l *listener) (*watch, error) {
 	ctx, cancel := s.deadline(ctx)
 	defer cancel()
 	if err := s.lock(ctx); err != nil {
-		return err
+		return nil, err
+	}
+	s.mu.Lock()
+	if w.method != threadWatch {
+		for _, existing := range s.watches {
+			if existing.method == w.method && existing.version == w.version && bytes.Equal(existing.params, w.params) {
+				existing.listeners[l] = true
+				latest := existing.latest
+				l.mu.Lock()
+				s.mu.Unlock()
+				s.unlock()
+				defer l.mu.Unlock()
+				if latest != nil {
+					if err := l.receive(latest); err != nil {
+						l.fail(err)
+					}
+				}
+				return existing, nil
+			}
+		}
 	}
 	defer s.unlock()
-	s.mu.Lock()
 	if len(s.watches) >= 16 || s.watches[w.ID] != nil {
 		s.mu.Unlock()
-		return rpckit.ErrBusy
+		return nil, rpckit.ErrBusy
 	}
+	w.listeners = map[*listener]bool{l: true}
 	s.watches[w.ID] = w
 	s.mu.Unlock()
 	if err := s.activate(ctx, w); err != nil {
 		s.mu.Lock()
 		delete(s.watches, w.ID)
 		s.mu.Unlock()
-		return err
+		return nil, err
 	}
-	return nil
+	return w, nil
 }
 
 func (s *account) activate(ctx context.Context, w *watch) error {
 	ctx = rpckit.WithAPIVersion(ctx, w.version)
-	if err := s.check(ctx, w.method, "ws"); err != nil {
+	if err := s.check(ctx, w.method, "ws", w.method != threadWatch); err != nil {
 		return err
 	}
 	var params any
@@ -116,7 +175,7 @@ func (s *account) activate(ctx context.Context, w *watch) error {
 		params = w.cursor
 		s.mu.Unlock()
 	} else {
-		if err := s.check(ctx, method, "ws"); err != nil {
+		if err := s.check(rpckit.WithAPIVersion(ctx, "1.0.0"), method, "ws", false); err != nil {
 			return err
 		}
 		params = map[string]any{"id": w.ID, "method": w.method, "params": w.params}
@@ -139,7 +198,7 @@ func (s *account) activate(ctx context.Context, w *watch) error {
 	return nil
 }
 
-func (s *account) stop(w *watch) error {
+func (s *account) stop(w *watch, l *listener) error {
 	ctx, cancel := s.deadline(context.Background())
 	defer cancel()
 	if err := s.lock(ctx); err != nil {
@@ -147,7 +206,8 @@ func (s *account) stop(w *watch) error {
 	}
 	defer s.unlock()
 	s.mu.Lock()
-	if s.watches[w.ID] != w {
+	delete(w.listeners, l)
+	if s.watches[w.ID] != w || len(w.listeners) > 0 {
 		s.mu.Unlock()
 		return nil
 	}
@@ -162,7 +222,7 @@ func (s *account) stop(w *watch) error {
 		return nil
 	default:
 	}
-	return p.Call(rpckit.WithAPIVersion(ctx, w.version), "daemon.unwatch", map[string]string{"id": w.ID}, nil)
+	return p.Call(ctx, "daemon.unwatch", map[string]string{"id": w.ID}, nil)
 }
 
 // Reconnect replaces the RPC socket and reloads discovery before restoring
@@ -181,6 +241,11 @@ func (c *Connection) Reconnect(ctx context.Context) error {
 	if p := s.peer.Swap(nil); p != nil {
 		p.Close()
 	}
+	s.mu.Lock()
+	for _, w := range s.watches {
+		w.latest = nil
+	}
+	s.mu.Unlock()
 	s.catalog.Store(nil)
 	if err := s.discover(ctx); err != nil {
 		return err
@@ -195,7 +260,7 @@ func (c *Connection) Reconnect(ctx context.Context) error {
 			delete(s.watches, w.ID)
 			s.mu.Unlock()
 			failed = errors.Join(failed, err)
-			go w.fail(err)
+			go s.fail(w, err)
 		}
 	}
 	return failed
@@ -257,7 +322,12 @@ func (s *account) disconnected(p *rpckit.Peer) {
 		if s.peer.Load() != p || s.ctx.Err() != nil {
 			return
 		}
-		w.fail(net.ErrClosed)
+		s.mu.Lock()
+		if s.peer.Load() == p {
+			w.latest = nil
+		}
+		s.mu.Unlock()
+		s.fail(w, net.ErrClosed)
 	}
 }
 
@@ -265,6 +335,7 @@ func (s *account) receive(p *rpckit.Peer, raw json.RawMessage, thread bool) {
 	var msg struct {
 		ID     string          `json:"id"`
 		Result json.RawMessage `json:"result"`
+		Error  *rpckit.Error   `json:"error"`
 		RunID  *string         `json:"run_id"`
 		Seq    *uint64         `json:"seq"`
 		Gap    *bool           `json:"gap"`
@@ -285,17 +356,11 @@ func (s *account) receive(p *rpckit.Peer, raw json.RawMessage, thread bool) {
 	var events []json.RawMessage
 	if thread {
 		if msg.RunID == nil || msg.Seq == nil || msg.Gap == nil || json.Unmarshal(msg.Events, &events) != nil {
-			w.fail(errors.New("invalid thread batch"))
+			s.fail(w, errors.New("invalid thread batch"))
 			p.Close()
 			return
 		}
 		data = raw
-	}
-	deliver, err := w.decode(data)
-	if err != nil {
-		w.fail(err)
-		p.Close()
-		return
 	}
 	s.mu.Lock()
 	if s.peer.Load() != p || s.watches[msg.ID] != w || s.ctx.Err() != nil {
@@ -308,10 +373,24 @@ func (s *account) receive(p *rpckit.Peer, raw json.RawMessage, thread bool) {
 		gap = *msg.Gap || (w.RunID != "" && w.RunID != *msg.RunID) || seq < w.After || seq-w.After != uint64(len(events))
 		// A callback may immediately reconnect, so publish the decoded cursor first.
 		w.RunID, w.After = *msg.RunID, seq
+	} else if msg.Error != nil || data == nil {
+		delete(s.watches, msg.ID)
+		s.mu.Unlock()
+		if msg.Error != nil {
+			s.fail(w, msg.Error)
+		} else {
+			s.fail(w, errors.New("missing watch result"))
+		}
+		return
+	} else {
+		w.latest = data
 	}
+	listeners := slices.Collect(maps.Keys(w.listeners))
 	s.mu.Unlock()
-	if gap {
-		w.fail(ErrGap)
+	for _, l := range listeners {
+		if gap {
+			l.fail(ErrGap)
+		}
+		l.deliver(data)
 	}
-	deliver()
 }

@@ -29,8 +29,11 @@ func (s *server) registerServices(reg *rpckit.Registry) (moduleproto.Contract, e
 	// The private channel wraps each public command in an authenticated Invocation.
 	for i, m := range methods {
 		methods[i].Params = params[m.Name]
+		if m.Name == "items.list" || m.Name == "items.show" {
+			methods[i].Watch = &rpckit.Watch{Events: []string{"tasks.created", "tasks.updated", "tasks.commented"}}
+		}
 	}
-	return moduleproto.NewContract(manifest, "1.0.0", methods)
+	return moduleproto.NewContract(manifest, "1.1.0", methods)
 }
 
 func (s *server) registerAction(reg *rpckit.Registry, b moduleproto.Binding) error {

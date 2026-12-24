@@ -30,6 +30,9 @@ func (s *Services) Contracts() map[string]moduleproto.Contract {
 		c := session.Contract
 		c.Methods = slices.Clone(c.Methods)
 		for i, m := range c.Methods {
+			if m.Watch != nil {
+				c.Methods[i].Watch = &rpckit.Watch{Events: slices.Clone(m.Watch.Events)}
+			}
 			c.Methods[i].Params = bytes.Clone(m.Params)
 			c.Methods[i].Result = bytes.Clone(m.Result)
 		}
@@ -38,20 +41,38 @@ func (s *Services) Contracts() map[string]moduleproto.Contract {
 	return out
 }
 
-// Call invokes a provider as the operator. A successful result is json.RawMessage.
-func (s *Services) Call(ctx context.Context, name string, params json.RawMessage) (any, error) {
-	return s.call(ctx, moduleproto.Caller{Kind: "operator", Name: "local"}, name, params)
+type watchOwner struct{}
+
+// WatchContext pins all reads to the launch that advertised the watch.
+func (s *Services) WatchContext(ctx context.Context, method string) (context.Context, []string, <-chan struct{}) {
+	owner, _, _ := strings.Cut(method, ".")
+	if p := s.host.Ready(owner); p != nil {
+		for _, decl := range p.Contract.Methods {
+			if decl.Name == method && decl.Watch != nil {
+				return context.WithValue(ctx, watchOwner{}, p), slices.Clone(decl.Watch.Events), p.Context.Done()
+			}
+		}
+	}
+	return ctx, nil, nil
 }
 
-func (s *Services) call(ctx context.Context, caller moduleproto.Caller, name string, params json.RawMessage) (any, error) {
+// Call invokes a provider as the operator. A successful result is json.RawMessage.
+func (s *Services) Call(ctx context.Context, name string, params json.RawMessage) (any, error) {
+	return s.call(ctx, moduleproto.Caller{Kind: "operator", Name: "local"}, name, params, "")
+}
+
+func (s *Services) call(ctx context.Context, caller moduleproto.Caller, name string, params json.RawMessage, required string) (any, error) {
 	owner, local, _ := strings.Cut(name, ".")
 	session := s.host.Ready(owner)
-	if session == nil {
+	if pinned, ok := ctx.Value(watchOwner{}).(*module.Session); session == nil || ok && pinned != session {
 		return nil, service.Denied()
 	}
 	group, method, _ := strings.Cut(local, ".")
 	for _, decl := range session.Manifest.Services {
 		if decl.Name == group && slices.Contains(decl.Methods, method) {
+			if required != "" && !rpckit.CompatibleAPI(session.Contract.Version, required) {
+				return nil, &rpckit.Error{Code: rpckit.IncompatibleAPI, Message: "incompatible module API"}
+			}
 			return s.invoke(ctx, session, local, params, caller, "")
 		}
 	}

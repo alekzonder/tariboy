@@ -64,19 +64,37 @@ func (o *output) rotate(token string) {
 
 func (h *Host) supervise(ctx context.Context, r *run, m moduleproto.Manifest, started chan error) {
 	defer r.cancel()
-	for attempt := 0; attempt < 3; attempt++ {
-		err := h.launch(ctx, r, m, func() {
+	for attempt := 0; attempt < 3; {
+		launch, release, err := h.dependencies(ctx, m)
+		if err != nil {
+			if started != nil {
+				started <- err
+				started = nil
+				fmt.Fprintln(&r.log, err)
+			}
+			if !h.awaitDependencies(ctx, m) {
+				return
+			}
+			continue
+		}
+		err = h.launch(launch, r, m, func() {
 			if started != nil {
 				started <- nil
 				started = nil
 			}
 		})
+		lost := launch.Err() != nil
+		release()
 		if started != nil {
 			started <- err
 			started = nil
 		}
 		if ctx.Err() != nil {
 			return
+		}
+		if lost {
+			attempt = 0
+			continue
 		}
 		fmt.Fprintln(&r.log, err)
 		if attempt < 2 {
@@ -86,6 +104,7 @@ func (h *Host) supervise(ctx context.Context, r *run, m moduleproto.Manifest, st
 			case <-time.After(100 * time.Millisecond << attempt):
 			}
 		}
+		attempt++
 	}
 }
 

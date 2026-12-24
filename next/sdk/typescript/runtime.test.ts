@@ -116,7 +116,7 @@ test('reconnect restores snapshots and thread cursors, reports gaps, never repla
 test('bounded calls and watches, rpc.cancel sent for an aborted in-flight request', async t => {
   const { baseUrl, state } = await target(t, 'test')
   const c = createConnection({ baseUrl, auth: anonymous() })
-  const stops = await Promise.all(Array.from({ length: 16 }, () => c.watch('core.read', {}, () => {}, fail)))
+  const stops = await Promise.all(Array.from({ length: 16 }, (_, page) => c.watch('core.read', { page }, () => {}, fail)))
   await assert.rejects(c.watchThread({ id: 't' }, () => {}, fail))
   await Promise.all(stops.map(stop => stop()))
   const ctrl = new AbortController()
@@ -234,4 +234,38 @@ test('generated clients validate signed and unsigned arguments before discovery'
   await assert.rejects(async () => createTasksClient(c).items.done({ key: 'DEV-1', version: 1n << 63n }), /out of range/)
   await assert.rejects(async () => createCoreClient(c).core.thread.watch({ id: 't', after: -1n }), /out of range/)
   assert.deepEqual(state.requests, [])
+})
+
+test('shared early watch replays its latest snapshot and releases after the final observer', async t => {
+  const { baseUrl, state } = await target(t, 'shared')
+  const c = createConnection({ baseUrl, auth: anonymous() })
+  t.after(() => c.close())
+  const rows: unknown[] = []
+  const listen = (params: object) => c.watch('core.read', params, data => rows.push(data), fail)
+  const [a, b] = await Promise.all([listen({ key: 9007199254740993n, page: 1 }), listen({ page: 1, key: 9007199254740993n })])
+  const late = await listen({ page: 1, key: 9007199254740993n })
+  assert.deepEqual(rows, ['shared', 'shared', 'shared'])
+  await a()
+  await a()
+  await b()
+  assert.equal(state.frames.length, 1)
+  await late()
+  assert.equal(state.frames.length, 2)
+})
+
+test('generated provider watch handles an error before ACK without disconnecting core', async t => {
+  const { createTasksClient } = await import('@tariboy/tasks-client')
+  const { baseUrl, state } = await target(t, 'online')
+  const c = createConnection({ baseUrl, auth: anonymous() })
+  t.after(() => c.close())
+  const rows: unknown[] = []
+  const stop = await c.watch('core.read', {}, value => rows.push(value), fail)
+  const end = await createTasksClient(c).items.list.watch({ queue: 'DEV' },
+    list => rows.push(list?.[0]?.version), error => rows.push(error.message))
+  await end()
+  await stop()
+  assert.deepEqual(rows, ['online', 1n, 'provider stopped'])
+  assert.deepEqual(state.frames.map(raw => JSON.parse(raw).method), ['daemon.watch', 'daemon.watch', 'daemon.unwatch'])
+  assert.equal(state.catalogs, 1)
+  assert.equal(state.sockets.length, 1)
 })

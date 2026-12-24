@@ -79,8 +79,9 @@ export function codec<R>(schema: Schema, components: Record<string, Schema>): De
   return raw => convert(raw, schema) as R
 }
 
-function encode(value: unknown) {
+function encode(value: unknown, canonical = false) {
   return JSON.stringify(value, (_, item: unknown) => {
+    if (canonical && object(item)) return Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]]))
     if (typeof item !== 'bigint') return item
     integer64(item, item < 0)
     return (JSON as JSON & { rawJSON(value: string): unknown }).rawJSON(item.toString())
@@ -168,7 +169,15 @@ type Cursor = { id: string, run_id?: string, after?: bigint }
 type TerminalOptions = { id: string, cols: number, rows: number }
 type Options = { baseUrl: string, auth: Auth }
 type OnError = (error: Error) => void
+type Observer = { next: (data: unknown) => void, onError: OnError }
+type Snapshot = {
+  key: string
+  observers: Set<Observer>
+  latest?: ObjectValue
+  ready?: Promise<() => Promise<void>>
+}
 type Watch = {
+  snapshot?: Snapshot
   id: string
   version: string
   thread: boolean
@@ -343,7 +352,7 @@ export class Connection {
       const catalog = await wait(this.#discover(), signal)
       signal.throwIfAborted()
       const transport = options.transport ?? 'http'
-      this.#check(catalog, method, version, transport)
+      this.#check(catalog, method, method === 'daemon.watch' ? '1.0.0' : version, transport)
       if (method === 'daemon.watch' && typeof params.method === 'string') {
         this.#check(catalog, params.method, version, transport, true)
       }
@@ -403,7 +412,10 @@ export class Connection {
     socket?.close()
     for (const pending of this.#pending.values()) pending.reject(error)
     this.#pending.clear()
-    for (const watch of this.#watches.values()) watch.onError(error)
+    for (const watch of this.#watches.values()) {
+      if (watch.snapshot) delete watch.snapshot.latest
+      watch.onError(error)
+    }
   }
 
   #rpcSocket() {
@@ -446,6 +458,14 @@ export class Connection {
     if (!object(p) || typeof p.id !== 'string') throw new ProtocolError('Invalid notification')
     const watch = this.#watches.get(p.id)
     if (!watch || message.method !== (watch.thread ? 'core.thread.events' : 'daemon.changed')) return
+    if (watch.snapshot && ('error' in p || !('result' in p))) {
+      this.#watches.delete(p.id)
+      const error = p.error
+      watch.onError(object(error) && typeof error.code === 'number' && typeof error.message === 'string'
+        ? new RpcError(error.code, error.message, error.data)
+        : new ProtocolError('Invalid watch notification'))
+      return
+    }
     watch.receive(p)
   }
 
@@ -474,7 +494,7 @@ export class Connection {
     await this.refresh()
     await this.#rpcSocket()
     await Promise.all(restore.map(watch => {
-      if (this.#watches.get(watch.id) === watch) return this.#activate(watch)
+      if (this.#watches.get(watch.id) === watch) return this.#activate(watch).catch(watch.onError)
     }))
   }
 
@@ -497,20 +517,46 @@ export class Connection {
     return async () => {
       if (this.#watches.get(id) !== watch) return
       this.#watches.delete(id)
-      if (this.#socket) await this.call('daemon.unwatch', { id }, watch.version, { transport: 'ws' })
+      if (this.#socket) await this.call('daemon.unwatch', { id }, '1.0.0', { transport: 'ws' })
     }
   }
 
-  watch<R>(method: string, params: unknown, onData: (data: R) => void, onError: OnError,
-           version = '1.0.0', decode?: Decode<R>) {
-    const id = 'watch-' + ++this.#next
-    return this.#subscribe({
-      id, version, thread: false, params: { id, method, params: structuredClone(params) }, onError,
-      receive(message) {
-        if (!('result' in message)) throw new ProtocolError('Snapshot missing result')
-        onData(decode ? decode(message.result) : message.result as R)
+  async watch<R>(method: string, params: unknown, onData: (data: R) => void, onError: OnError,
+                 version = '1.0.0', decode?: Decode<R>) {
+    if (!object(params)) throw new TypeError('Named parameters required')
+    const key = encode([method, version, params], true)
+    const snapshot: Snapshot = [...this.#watches.values()].find(w => w.snapshot?.key === key)?.snapshot
+      ?? { key, observers: new Set() }
+    const observer: Observer = {
+      onError,
+      next(value) {
+        try {
+          const raw = structuredClone(value)
+          onData(decode ? decode(raw) : raw as R)
+        } catch (error) {
+          onError(error instanceof Error ? error : new ProtocolError('Invalid snapshot'))
+        }
       },
-    })
+    }
+    snapshot.observers.add(observer)
+    if (snapshot.latest) observer.next(snapshot.latest.result)
+    if (!snapshot.ready) {
+      const id = 'watch-' + ++this.#next
+      snapshot.ready = this.#subscribe({
+        id, version, snapshot, thread: false, params: { id, method, params: structuredClone(params) },
+        onError(error) {
+          for (const o of snapshot.observers) o.onError(error)
+        },
+        receive(message) {
+          snapshot.latest = message
+          for (const o of [...snapshot.observers]) o.next(message.result)
+        },
+      })
+    }
+    const stop = await snapshot.ready
+    return async () => {
+      if (snapshot.observers.delete(observer) && !snapshot.observers.size) await stop()
+    }
   }
 
   watchThread<R>(params: Cursor, onData: (data: R) => void, onError: OnError,

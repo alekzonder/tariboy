@@ -234,6 +234,11 @@ func TestModuleContracts(t *testing.T) {
 	defer runtime.Close()
 	services := runtime.Services
 	services.host = host
+	host.session.Contract.Methods = []rpckit.Method{{Name: "sample.text.read", Watch: &rpckit.Watch{Events: []string{"sample.updated"}}}}
+	pinned, events, _ := services.WatchContext(ctx, "sample.text.read")
+	if len(events) != 1 {
+		t.Fatal("missing watch")
+	}
 	version := services.Contracts()["sample"].Version
 	client := rpckit.WithAPIVersion(ctx, version)
 	for _, actual := range []string{"2.0.0", ""} {
@@ -267,6 +272,9 @@ func TestModuleContracts(t *testing.T) {
 		t.Fatal(err)
 	}
 	host.session = session("1.1.0")
+	if _, err := services.Call(pinned, "sample.text.write", nil); err == nil {
+		t.Fatal("retargeted watch")
+	}
 	if result, err := services.Call(client, "sample.text.write", nil); err != nil || string(result.(json.RawMessage)) != `"operator"` || writes.Load() != 2 {
 		t.Fatal(result, err)
 	}
@@ -294,6 +302,11 @@ func TestPrivateCoreVersionAfterGrant(t *testing.T) {
 	if e, ok := errors.AsType[*rpckit.Error](reg.Call(ctx, method, nil, nil)); !ok || e.Code != rpckit.IncompatibleAPI {
 		t.Fatalf("incompatible version: %v", e)
 	}
+	session.Manifest.APIs = &moduleproto.APIDependencies{Optional: map[string]string{"core": "2.0.0"}}
+	if err := reg.Call(t.Context(), method, nil, nil); err == nil {
+		t.Fatal("missing optional version guard")
+	}
+	session.Manifest.APIs.Optional["core"] = "1.0.0"
 	if err := reg.Call(rpckit.WithAPIVersion(t.Context(), "1.0.0"), method, nil, nil); err != nil {
 		t.Fatal(err)
 	}

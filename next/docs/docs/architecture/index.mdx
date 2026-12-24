@@ -81,6 +81,21 @@ unchanged results and rechecks authorization before sending. Use
 `daemon.unwatch` with `{"id":"a"}` to cancel. A slow connection can be
 closed. Reconnect and subscribe again for a current snapshot.
 
+Core API 1.4 also watches reads advertised by active typed providers.
+For `daemon.watch`, the envelope's `x-tariboy-api` is the minimum version of
+the **watched method**. The first read and all refreshes use the same provider
+launch and parameters. A stopped provider or failed refresh ends that watch
+with a final `daemon.changed` containing its ID, a null result and an
+`error` object. Process the error before the result. Other watches stay
+connected. A failed initial read returns an RPC error directly.
+
+Go and TypeScript operator clients share a single subscription for identical
+methods, API versions and parameters on one connection. New observers get
+the latest snapshot and the final unsubscribe releases the slot. Explicit
+reconnect reloads discovery and restores active reads over WebSocket.
+The workspace watches `core.module.list` to refresh discovery, including
+changes to a running module's `api_version`.
+
 The workspace watches `core.thread.list` and `core.agent.activity` on
 one connection. The activity result pairs each agent with a summary of
 its latest iteration, if any. Pass `next` as `after` until the cursor

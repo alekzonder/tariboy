@@ -33,7 +33,7 @@ func TestMain(m *testing.M) {
 				os.Exit(1)
 			}
 		}
-		if moduleproto.RegisterOperations(&reg) != nil || rpckit.Register(&reg, "text.run", sampleRun) != nil || moduleproto.Serve(context.Background(), "sample", "1", &reg) != nil {
+		if moduleproto.RegisterOperations(&reg) != nil || rpckit.Register(&reg, "text.run", sampleRun) != nil || moduleproto.Serve(context.Background(), filepath.Base(filepath.Dir(os.Getenv("HOME"))), "1", &reg) != nil {
 			os.Exit(2)
 		}
 		os.Exit(0)
@@ -799,5 +799,53 @@ func TestModuleContracts(t *testing.T) {
 	check(t, os.WriteFile(version, []byte("bad"), 0600))
 	if err := h.Restart(ctx, "sample"); err == nil || !strings.Contains(err.Error(), "contract") || h.Ready("sample") != nil {
 		t.Fatal("invalid contract was published", err)
+	}
+}
+
+func TestAPIDependencies(t *testing.T) {
+	h := newHost(t)
+	ctx := t.Context()
+	add := func(name, apis string) {
+		dir := fixture(t, name)
+		check(t, os.WriteFile(filepath.Join(dir, "module.json"), fmt.Appendf(nil, `{"name":%q,"version":"1","protocol":1,"binary":"program","apis":%s}`, name, apis), 0600))
+		_, err := h.Install(ctx, dir, moduleproto.Permissions{})
+		check(t, err)
+	}
+	wait := func(name string, active bool) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			if (h.Ready(name) != nil) == active {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("%s active != %t", name, active)
+	}
+	add("consumer", `{"required":{"sample":"2.2.9"}}`)
+	add("optional", `{"optional":{"sample":"2.2.9"}}`)
+	add("sample", `{}`)
+	check(t, os.MkdirAll(filepath.Join(h.root, "sample", "data"), 0700))
+	check(t, h.Enable(ctx, "optional"))
+	first := h.Ready("optional")
+	if err := h.Enable(ctx, "consumer"); err == nil || !strings.Contains(err.Error(), "sample") {
+		t.Fatal(err)
+	}
+	for _, version := range []string{"1.9.0", "2.1.0", "2.2.0"} {
+		check(t, os.WriteFile(filepath.Join(h.root, "sample", "data", "version"), []byte(version), 0600))
+		check(t, h.Enable(ctx, "sample"))
+		wait("consumer", version == "2.2.0")
+		check(t, h.Disable(ctx, "sample"))
+		wait("consumer", false)
+	}
+	check(t, h.Enable(ctx, "sample"))
+	wait("consumer", true)
+	if first == nil || first != h.Ready("optional") {
+		t.Fatal("optional dependency restarted consumer")
+	}
+	add("a", `{"required":{"b":"1.0.0"}}`)
+	add("b", `{"required":{"a":"1.0.0"}}`)
+	if err := h.Enable(ctx, "a"); err == nil || !strings.Contains(err.Error(), "cycle") {
+		t.Fatal(err)
 	}
 }

@@ -35,7 +35,7 @@ func (s *account) checkError(err error) error {
 	if e, ok := errors.AsType[*HTTPError](err); ok && (e.Status == 401 || e.Status == 403) {
 		if s.c.replace(s, "") != nil {
 			for _, w := range s.subscriptions() {
-				go w.fail(err)
+				go s.fail(w, err)
 			}
 		}
 	}

@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/alekzonder/tariboy/next/libs/commandkit"
+	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
 const Protocol = 1
@@ -21,7 +22,13 @@ type Program struct {
 	Tools []string `json:"tools"`
 }
 
+type APIDependencies struct {
+	Required map[string]string `json:"required,omitempty"`
+	Optional map[string]string `json:"optional,omitempty"`
+}
+
 type Manifest struct {
+	APIs          *APIDependencies  `json:"apis,omitempty"`
 	Assets        map[string]string `json:"assets,omitempty"`
 	PrivateAssets []string          `json:"private_assets,omitempty"`
 	CallerContext bool              `json:"caller_context,omitempty"`
@@ -139,6 +146,11 @@ func (m Manifest) Validate(available Permissions) error {
 	if !ValidName(m.Name) || !filename.MatchString(m.Version) || m.Protocol != Protocol {
 		return errors.New("invalid module name, version or protocol")
 	}
+	if m.APIs != nil {
+		if err := m.validateAPIs(); err != nil {
+			return err
+		}
+	}
 	if err := m.validateAssets(); err != nil || m.Binary == "" {
 		return err
 	}
@@ -176,6 +188,33 @@ func (m Manifest) Validate(available Permissions) error {
 		return err
 	}
 	return checkRequests(m.Permissions.Subscriptions, available.Subscriptions, true)
+}
+
+// Dependency returns the minimum API version without granting any methods.
+func (m Manifest) Dependency(name string) string {
+	if m.APIs == nil {
+		return ""
+	}
+	if v := m.APIs.Required[name]; v != "" {
+		return v
+	}
+	return m.APIs.Optional[name]
+}
+
+func (m Manifest) validateAPIs() error {
+	if m.Binary == "" {
+		return errors.New("backend API dependencies require a binary")
+	}
+	seen := map[string]bool{}
+	for _, deps := range []map[string]string{m.APIs.Required, m.APIs.Optional} {
+		for name, version := range deps {
+			if name != "core" && !ValidName(name) || !rpckit.ValidAPIVersion(version) || seen[name] {
+				return fmt.Errorf("invalid or duplicate API dependency %q", name)
+			}
+			seen[name] = true
+		}
+	}
+	return nil
 }
 
 func checkRequests(requested, available []string, subscription bool) error {

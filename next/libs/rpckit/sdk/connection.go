@@ -159,6 +159,9 @@ type catalogDocument struct {
 		Name       string   `json:"name"`
 		Transports []string `json:"x-tariboy-transports"`
 		Direction  string   `json:"x-tariboy-direction"`
+		Watch      *struct {
+			Subscribe string `json:"subscribe"`
+		} `json:"x-tariboy-watch"`
 	} `json:"methods"`
 }
 
@@ -190,7 +193,7 @@ func (c *Connection) Refresh(ctx context.Context) error {
 	return s.discover(ctx)
 }
 
-func (s *account) check(ctx context.Context, method, transport string) error {
+func (s *account) check(ctx context.Context, method, transport string, watch bool) error {
 	doc := s.catalog.Load()
 	if doc == nil {
 		if err := s.discover(ctx); err != nil {
@@ -204,7 +207,7 @@ func (s *account) check(ctx context.Context, method, transport string) error {
 	}
 	if doc != nil && rpckit.CompatibleAPI(doc.APIs[owner], rpckit.APIVersion(ctx)) {
 		for _, m := range doc.Methods {
-			if m.Name == method && m.Direction == "" && slices.Contains(m.Transports, transport) {
+			if m.Name == method && m.Direction == "" && slices.Contains(m.Transports, transport) && (!watch || m.Watch != nil && m.Watch.Subscribe == "daemon.watch") {
 				return nil
 			}
 		}
@@ -229,7 +232,7 @@ func (s *account) caller(ctx context.Context, method string) (Caller, error) {
 	if ctx.Value(webSocketKey{}) == true {
 		transport = "ws"
 	}
-	if err := s.check(ctx, method, transport); err != nil {
+	if err := s.check(ctx, method, transport, false); err != nil {
 		return nil, err
 	}
 	if transport == "http" {

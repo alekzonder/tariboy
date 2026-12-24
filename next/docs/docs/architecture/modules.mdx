@@ -130,6 +130,23 @@ For `core.thread.update`, omit `harness_options` to keep current settings or
 send an empty object to clear them before switching harnesses.
 Permission responses and proxy transcripts remain operator-only.
 
+## Backend API dependencies
+
+Declare minimum versions separately from permissions in `module.json`
+for a provider with a binary. For example, a consumer can declare
+`"apis":{"required":{"core":"1.0.0"},"optional":{"tasks":"1.1.0"}}`.
+Here `core` is the private Core API. An API can appear in only one map.
+The major must match and the minor must be at least the requested minor.
+The patch does not affect compatibility. Request and approve the methods
+and events separately.
+
+A missing or incompatible required API leaves the consumer enabled and
+waiting. Enable reports which dependency blocked startup. The supervisor
+starts it when all dependencies become available and retires the launch
+when a required provider stops. Enable rejects required dependency cycles.
+An unavailable optional API blocks just its calls and skips its event
+deliveries until a compatible provider is active again.
+
 ## Typed services
 
 Providers can advertise a public contract during the protocol 1 handshake.
@@ -138,6 +155,15 @@ services. It checks the API version, manifest coverage, references and schema
 shapes. Discovery reads the current bindings without calling the processes.
 Stopping a provider removes its contract. Older providers keep their existing
 commands and appear in `x-tariboy-untyped-modules`.
+
+For a read that supports watch, set `rpckit.Method.Watch` on its public
+declaration before calling `moduleproto.NewContract`. For example,
+`"watch":{"events":["sample.updated"]}` requires the local event
+`updated` in the sample manifest. Use unique, fully qualified events owned
+by the provider. Publish them after each relevant change using the
+`core.event.publish` grant. The daemon rereads matching queries and skips
+unchanged results. Discovery advertises these reads with
+`x-tariboy-watch`. Generated Watch helpers require an operator connection.
 
 A generated provider client accepts the current module peer. For example,
 after approval of `echo.messages.ping`, a handler can use the Echo package

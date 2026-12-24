@@ -142,8 +142,8 @@ func rpcClient(d contract.Document, owner string) (client, error) {
 		if slices.ContainsFunc(m.Transports, func(t string) bool { return t != "ws" && t != "http" }) || len(parts) < 2 || len(parts) > 5 || m.ParamStructure != "by-name" || len(m.Transports) == 0 {
 			return c, fmt.Errorf("unsupported method %q", m.Name)
 		}
-		if owner != "core" && (m.Watch != nil || m.Direction != "") {
-			return c, fmt.Errorf("unsupported provider watch or notification")
+		if owner != "core" && m.Direction != "" || !validWatch(owner, m) {
+			return c, fmt.Errorf("unsupported watch or notification")
 		}
 		op := operation{name: m.Name, parts: parts, watch: m.Watch != nil, notify: m.Direction == "server-to-client", ws: !slices.Contains(m.Transports, "http")}
 		fields := object{}

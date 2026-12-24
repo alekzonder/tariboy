@@ -2,10 +2,10 @@
   "openrpc": "1.4.0",
   "info": {
     "title": "tasks",
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   "x-tariboy-apis": {
-    "tasks": "1.0.0"
+    "tasks": "1.1.0"
   },
   "methods": [
     {
@@ -551,7 +551,17 @@
       "x-tariboy-transports": [
         "http",
         "ws"
-      ]
+      ],
+      "x-tariboy-watch": {
+        "events": [
+          "tasks.created",
+          "tasks.updated",
+          "tasks.commented"
+        ],
+        "subscribe": "daemon.watch",
+        "notify": "daemon.changed",
+        "cancel": "daemon.unwatch"
+      }
     },
     {
       "name": "tasks.items.move",
@@ -570,6 +580,14 @@
           "required": true,
           "schema": {
             "description": "New parent key",
+            "type": "string"
+          }
+        },
+        {
+          "name": "queue",
+          "required": false,
+          "schema": {
+            "description": "Destination queue for an operator transfer (keeps task keys)",
             "type": "string"
           }
         },
@@ -911,7 +929,17 @@
       "x-tariboy-transports": [
         "http",
         "ws"
-      ]
+      ],
+      "x-tariboy-watch": {
+        "events": [
+          "tasks.created",
+          "tasks.updated",
+          "tasks.commented"
+        ],
+        "subscribe": "daemon.watch",
+        "notify": "daemon.changed",
+        "cancel": "daemon.unwatch"
+      }
     },
     {
       "name": "tasks.items.update",

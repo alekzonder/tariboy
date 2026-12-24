@@ -175,6 +175,26 @@ func TestTasksProvider(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
+	if err := call(op, "queue-create", `{"queue":"OPS"}`, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := call(op, "move", `{"key":"DEV-1","queue":"OPS","parent":"","version":1}`, nil); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case event := <-events:
+		if event.Name != "updated" || event.Data["key"] != "DEV-1" || event.Data["version"] != float64(2) {
+			t.Fatal(event)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	for params, want := range map[string]int{`{"queue":"DEV"}`: 0, `{"queue":"OPS"}`: 1, `{}`: 1} {
+		var rows []store.Task
+		if err := call(op, "list", params, &rows); err != nil || len(rows) != want || want > 0 && rows[0].Queue != "OPS" {
+			t.Fatal(params, rows, err)
+		}
+	}
 	if err := peer.Call(ctx, moduleproto.EventMethod, moduleproto.Event{}, nil); err == nil {
 		t.Fatal("acknowledged event without an ID")
 	}
@@ -182,7 +202,7 @@ func TestTasksProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 	var shown store.Task
-	if err := call(bob, "show", `{"key":"DEV-1"}`, &shown); err != nil || shown.Title != "private" {
+	if err := call(bob, "show", `{"key":"DEV-1"}`, &shown); err != nil || shown.Title != "private" || shown.Queue != "OPS" {
 		t.Fatal(shown, err)
 	}
 	var view goalView

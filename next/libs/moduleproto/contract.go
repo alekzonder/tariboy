@@ -70,6 +70,11 @@ func DecodeContract(m Manifest, raw []byte) (Contract, error) {
 			return Contract{}, fmt.Errorf("unexpected or duplicate method %q", method.Name)
 		}
 		delete(expected, method.Name)
+		if method.Watch != nil {
+			if err := m.validateWatch(method.Watch.Events); err != nil {
+				return Contract{}, fmt.Errorf("%s: %w", method.Name, err)
+			}
+		}
 		prefix := method.Name[:strings.LastIndexByte(method.Name, '.')] + "."
 		for i, schema := range []json.RawMessage{method.Params, method.Result} {
 			if err := checkSchema(schema, i == 0, prefix, components); err != nil {
@@ -81,6 +86,21 @@ func DecodeContract(m Manifest, raw []byte) (Contract, error) {
 		return Contract{}, errors.New("missing declared service methods")
 	}
 	return c, nil
+}
+
+func (m Manifest) validateWatch(events []string) error {
+	if len(events) == 0 {
+		return errors.New("watch requires events")
+	}
+	seen := map[string]bool{}
+	for _, event := range events {
+		local, ok := strings.CutPrefix(event, m.Name+".")
+		if !ok || !identifier.MatchString(local) || !slices.Contains(m.Events, local) || seen[event] {
+			return fmt.Errorf("invalid or duplicate watch event %q", event)
+		}
+		seen[event] = true
+	}
+	return nil
 }
 
 var componentName = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]*$`)
