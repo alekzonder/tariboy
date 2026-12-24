@@ -6,7 +6,14 @@ import {
   screen,
 } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
-import { Completed, Failed, Unknown } from "./conversation.stories";
+import { CompatibilityError, RpcError } from "@tariboy/client";
+import {
+  Completed,
+  Failed,
+  Interrupted,
+  Preview,
+  Unknown,
+} from "./conversation.stories";
 
 afterEach(cleanup);
 
@@ -51,4 +58,33 @@ test("unknown delivery gives no immediate retry", async () => {
     "Delivery status unknown",
   );
   expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+});
+
+test.each([
+  new CompatibilityError("Unavailable API"),
+  new RangeError("Too many pending calls"),
+  new RpcError(-32005, "Incompatible API"),
+  new RpcError(-32601, "method not found"),
+])("known refusal offers Edit and Retry for $message", async (error) => {
+  render(<Preview delivery={{ text: "check", error }} />);
+  await screen.findByText("Respond");
+  expect(screen.getByRole("alert").textContent).toContain("Failed to send");
+  for (const name of ["Edit", "Retry"]) {
+    expect(screen.getByRole("button", { name }).hasAttribute("disabled")).toBe(
+      false,
+    );
+  }
+});
+
+test("a long conversation keeps stream recovery instructions beside the composer", async () => {
+  render(<Interrupted />);
+  await screen.findByText("Reviewing file 40");
+  const input = screen.getByLabelText("Message");
+  fireEvent.change(input, { target: { value: "another message" } });
+  expect(
+    screen.getByRole("button", { name: "Send" }).hasAttribute("disabled"),
+  ).toBe(true);
+  const alert = screen.getByRole("alert");
+  expect(alert.textContent).toContain("Reopen this thread");
+  expect(input.closest(".compose")?.contains(alert)).toBe(true);
 });

@@ -144,20 +144,37 @@ test("tool updates and deltas keep unrelated messages unchanged", async () => {
   await act(async () => ack.resolve(unsubscribe));
   await act(async () => history.resolve([]));
   emit(event("message", "unchanged", 1), {
-    ...event("tool", "list", 2),
+    ...event("tool", "execute", 2),
+    Command: "ls -la",
+    Detail: "List files",
     ItemID: "tool",
     Status: "started",
   });
   const before = observer.result.current;
+  const original = { Command: "ls -la", Detail: "List files", Text: "execute" };
+  emit({ ...event("tool", "", 3), ItemID: "tool", Status: "in_progress" });
+  expect(observer.result.current.items.get(before.ids[1])).toMatchObject({
+    ...original,
+    Status: "in_progress",
+  });
   emit(
-    { ...event("result", "list", 3), ItemID: "tool", Status: "done" },
-    { ...event("delta", "first", 4), ItemID: "out" },
-    { ...event("delta", " second", 5), ItemID: "out" },
+    {
+      ...event("result", "", 4),
+      ItemID: "tool",
+      Status: "completed",
+      ExitCode: 0,
+    },
+    { ...event("delta", "first", 5), ItemID: "out" },
+    { ...event("delta", " second", 6), ItemID: "out" },
   );
   const { items, ids } = observer.result.current;
   expect(ids).toHaveLength(3);
   expect(items.get(ids[0])).toBe(before.items.get(ids[0]));
-  expect(items.get(ids[1])).toMatchObject({ Status: "done" });
+  expect(items.get(ids[1])).toMatchObject({
+    ...original,
+    Status: "completed",
+    ExitCode: 0,
+  });
   expect(items.get(ids[2])).toMatchObject({ Text: "first second" });
   observer.unmount();
 });
