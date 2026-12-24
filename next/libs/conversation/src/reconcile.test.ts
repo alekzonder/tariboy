@@ -410,17 +410,19 @@ test("resuming the same offline session keeps one copy of its native rows", asyn
 });
 
 test.each([
-  ["start middle end!", "!?", "start middle end!?"],
-  ["start endend", "end", "start endend"],
+  ["end", "start middle end!", "!?", "start middle end!?"],
+  ["end", "start endend", "end", "start endend"],
+  ["a", "start data", "!", "start data!"],
+  ["a", "start data", "!!", "start data!!"],
 ])(
-  "replays only the suffix absent from a delayed snapshot %s",
-  async (snapshot, later, expected) => {
+  "replays %s with snapshot %s and later text %s",
+  async (suffix, snapshot, later, expected) => {
     const { open, emit, source } = fixture();
     const view = await open();
     emit([item("start ", 1n)]);
     const delayed = Promise.withResolvers<Event[]>();
     source.history.mockImplementationOnce(() => delayed.promise);
-    emit([item("end", 3n)], true);
+    emit([item(suffix, 3n)], true);
     await waitFor(() => expect(source.history).toHaveBeenCalledTimes(2));
     emit([item(later, 4n)]);
     await act(async () =>
@@ -430,3 +432,62 @@ test.each([
     view.unmount();
   },
 );
+
+test("a permission-only gap inserts missing output after its prompt and before later live rows", async () => {
+  const { open, emit, source } = fixture();
+  const view = await open();
+  await act(async () => view.result.current.send("prompt"));
+  const delayed = Promise.withResolvers<Event[]>();
+  source.history.mockImplementationOnce(() => delayed.promise);
+  emit([item("approve", 2n, "p", "permission")], true);
+  await waitFor(() => expect(source.history).toHaveBeenCalledTimes(2));
+  emit([item("later", 3n, "after", "message")]);
+  await act(async () =>
+    delayed.resolve([item("recovered", 1n, "reply", "message")]),
+  );
+  expect(view.text()).toEqual(["prompt", "recovered", "later"]);
+  view.unmount();
+});
+
+test("a lagging tool snapshot cannot undo terminal live results", async () => {
+  const { open, emit, source } = fixture();
+  const view = await open();
+  const tools = ["completed", "failed", "cancelled"].map((Status, i) => ({
+    ...item("done", BigInt(i + 1), Status, "result"),
+    Status,
+    ExitCode: i,
+  }));
+  emit(tools);
+  source.history.mockResolvedValueOnce(
+    tools.map((e) => ({
+      ...e,
+      Text: "starting",
+      Kind: "tool",
+      Status: "running",
+    })),
+  );
+  emit([item("reply", 5n, "answer", "message")], true);
+  await waitFor(() => expect(source.history).toHaveBeenCalledTimes(2));
+  expect([...view.result.current.items.values()].slice(0, 3)).toMatchObject(
+    tools.map(({ Status, ExitCode }) => ({ Status, ExitCode, Text: "done" })),
+  );
+  view.unmount();
+});
+
+test("matches the final repeated suffix in a long recovered message", async () => {
+  const { open, emit, source } = fixture();
+  const view = await open();
+  emit([item("start ", 1n)]);
+  const delayed = Promise.withResolvers<Event[]>();
+  source.history.mockImplementationOnce(() => delayed.promise);
+  emit([item("a", 3n)], true);
+  await waitFor(() => expect(source.history).toHaveBeenCalledTimes(2));
+  const repeated = "a".repeat(150_000);
+  emit([item(repeated, 4n)]);
+  const snapshot = "start " + repeated + "ba";
+  await act(async () =>
+    delayed.resolve([item(snapshot, 1n, "out", "message")]),
+  );
+  expect(view.text()[0] === snapshot + repeated).toBe(true);
+  view.unmount();
+});
