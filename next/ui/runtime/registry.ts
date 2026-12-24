@@ -1,5 +1,7 @@
 import type {
   AttentionSource,
+  WorkspaceContext,
+  Navigation,
   Command,
   SearchSource,
   Notification,
@@ -21,6 +23,8 @@ export type Registry = ReturnType<typeof createRegistry>;
 export function createRegistry() {
   const modules = new Set<string>();
   const commands = new Map<string, Command & Entry>();
+  const pending = new Set<{ owner: string; current: () => boolean }>();
+  let invocation = 0;
   const search = new Map<string, SearchSource & Entry>();
   const attention = new Map<string, AttentionSource & Entry>();
   let toast: (Notification & Entry) | undefined;
@@ -32,6 +36,46 @@ export function createRegistry() {
   function notify() {
     version++;
     listeners.forEach((listener) => listener());
+  }
+
+  function publish(owner: string, value: Notification) {
+    toast = { ...value, owner, key: key++ };
+    notify();
+  }
+  async function invoke(
+    command: Command & Entry,
+    context: WorkspaceContext,
+    navigation: Navigation,
+    active: () => boolean,
+  ) {
+    const token = ++invocation;
+    const { owner } = command;
+    const current = () =>
+      token === invocation && commands.get(command.id) === command && active();
+    const call = { owner, current };
+    pending.add(call);
+    try {
+      await command.execute(
+        context,
+        {
+          ...navigation,
+          open(...args) {
+            if (pending.has(call) && current()) navigation.open(...args);
+          },
+        },
+        {
+          toast(value) {
+            if (pending.has(call) && current()) publish(owner, value);
+          },
+        },
+      );
+      return current();
+    } catch (error) {
+      if (current()) throw error;
+      return false;
+    } finally {
+      pending.delete(call);
+    }
   }
 
   function register({ id: owner, activate }: UiModule): Dispose {
@@ -65,6 +109,8 @@ export function createRegistry() {
       phase = "disposed";
       owned.forEach((remove) => remove());
       modules.delete(owner);
+      for (const call of pending)
+        if (call.owner === owner) pending.delete(call);
       if (toast?.owner === owner) toast = undefined;
       notify();
       cleanup?.();
@@ -95,8 +141,11 @@ export function createRegistry() {
         notifications: {
           toast(value) {
             if (phase === "disposed") return;
-            toast = { ...value, owner, key: key++ };
-            if (phase === "active") notify();
+            // An activation-level toast has no invocation ID. Avoid attributing a stale reply to the current context.
+            for (const call of pending)
+              if (call.owner === owner && !call.current()) return;
+            if (phase === "active") publish(owner, value);
+            else toast = { ...value, owner, key: key++ };
           },
         },
         screens: { register: registerScreen },
@@ -115,6 +164,7 @@ export function createRegistry() {
 
   return {
     register,
+    invoke,
     commands: () => [...commands.values()],
     search: () => [...search.values()],
     attention: () => [...attention.values()],

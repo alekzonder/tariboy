@@ -167,18 +167,23 @@ export function Workbench() {
         {route.error ? (
           <Session empty>
             <EmptyState title={route.error}>
-              {route.recovery?.map(({ workspaceId, name, resource }) => (
-                <Link
-                  className="item"
-                  key={workspaceId}
-                  workspaceId={workspaceId}
-                  screen={resource.type}
-                  serverId={resource.serverId}
-                  params={{ id: resource.id }}
-                >
-                  Open in {name}
-                </Link>
-              ))}
+              {route.recovery?.map(
+                ({
+                  name,
+                  context: { workspaceId, screen, serverId, params },
+                }) => (
+                  <Link
+                    className="item"
+                    key={workspaceId}
+                    workspaceId={workspaceId}
+                    screen={screen}
+                    serverId={serverId}
+                    params={params}
+                  >
+                    Open in {name}
+                  </Link>
+                ),
+              )}
               <Link screen="core.threads">Return to Threads</Link>
             </EmptyState>
           </Session>

@@ -128,8 +128,7 @@ export function Palette({ close }: { close: () => void }) {
                 key={c.key}
                 onClick={async () => {
                   try {
-                    await c.run();
-                    close();
+                    if (await c.run()) close();
                   } catch {
                     setError(c.title + " failed. Check access and try again.");
                   }

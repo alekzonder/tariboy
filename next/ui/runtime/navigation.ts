@@ -33,7 +33,7 @@ export type Route = {
   screen?: RegisteredScreen;
   context: WorkspaceContext;
   error?: string;
-  recovery?: { workspaceId: string; name: string; resource: ResourceRef }[];
+  recovery?: { name: string; context: WorkspaceContext }[];
 };
 
 function resolve(
@@ -169,14 +169,15 @@ export function useHistory(
         id,
         serverIds,
       );
-      const resource = target.context.resource;
-      return resource ? [{ workspaceId: id, name, resource }] : [];
+      return target.screen && target.context.serverId
+        ? [{ name, context: target.context }]
+        : [];
     });
   }
   useEffect(() => {
     if (!route?.screen) return;
     const ref = route.context.resource;
-    if (ref) {
+    if (ref && route.screen.parameters === 1) {
       const previous = model.recent.get(workspaceId) ?? [];
       model.recent.set(
         workspaceId,

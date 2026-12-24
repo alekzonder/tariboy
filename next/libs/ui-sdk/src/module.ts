@@ -37,6 +37,7 @@ export type Command = {
   execute(
     context: WorkspaceContext,
     navigation: Navigation,
+    notifications: ModuleContext["notifications"],
   ): void | Promise<void>;
   when?: Widget["when"];
   icon?: ComponentType<{ "aria-hidden": boolean }>;

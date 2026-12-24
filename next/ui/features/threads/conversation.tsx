@@ -26,7 +26,7 @@ import {
   useWorkspaceContext,
 } from "@tariboy/ui-sdk";
 import { Folder, Square } from "lucide-react";
-import { serverName, threadCancel, threadList } from "./api";
+import { serverName, threadCancel, threadList, useSeen } from "./api";
 import { rejected, useThreadSource } from "./source";
 
 export function Thread() {
@@ -73,6 +73,7 @@ function ConnectedThread({
   profileId: string;
   thread: CoreThreadGetResult;
 }) {
+  useSeen(serverId, thread, true);
   const source = useThreadSource(serverId);
   const model = useConversation(
     { serverId, profileId, id: thread.id, current: thread },

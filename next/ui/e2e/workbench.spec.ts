@@ -69,11 +69,42 @@ for (const width of [320, 1366]) {
     if (width === 320) await button("Toggle inspector").click();
     await expect(page.getByLabel("Inspector", { exact: true })).toBeVisible();
     await capture("inspector");
+    const directory = page
+      .locator(".inspector")
+      .getByText("Directory", { exact: true });
+    expect(
+      await directory.evaluate((label) => {
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        return range.getClientRects().length;
+      }),
+    ).toBe(1);
+    expect(
+      await page
+        .locator(".inspector dd")
+        .evaluateAll(
+          (values) =>
+            new Set(values.map((value) => value.getBoundingClientRect().left))
+              .size,
+        ),
+    ).toBe(1);
     if (width === 320) await page.keyboard.press("Escape");
     await button("Layout settings").click();
     const size = page.getByLabel("Sidebar width");
     await size.press("End");
     await capture("settings");
+    if (width === 320) {
+      const last = page.getByLabel("Review visibility");
+      for (
+        let i = 0;
+        i < 10 && !(await last.evaluate((el) => el === document.activeElement));
+        i++
+      )
+        await page.keyboard.press("Tab");
+      await expect(last).toBeFocused();
+      await expect(last).toBeInViewport({ ratio: 1 });
+      await capture("settings-end");
+    }
     await page.keyboard.press("Escape");
     await button("Layout settings").click();
     await expect(size).toHaveValue("400");

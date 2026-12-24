@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import type { CoreThreadGetResult } from "@tariboy/core-client";
 import {
   Activity,
   EmptyState,
@@ -10,12 +11,11 @@ import {
   Link,
   useServers,
   useConnection,
-  usePreference,
   useWorkspaceContext,
   useWorkspaceWatch,
 } from "@tariboy/ui-sdk";
 import { CirclePlus, MessagesSquare } from "lucide-react";
-import { matchesThread, serverName, threadList } from "./api";
+import { matchesThread, serverName, threadList, useSeen } from "./api";
 
 export function ThreadNavigation() {
   const { screen } = useWorkspaceContext();
@@ -41,7 +41,7 @@ export function ThreadNavigation() {
 
 export function ThreadList({ compact = false }: { compact?: boolean }) {
   const servers = useServers();
-  const { serverId, params } = useWorkspaceContext();
+  const { resource } = useWorkspaceContext();
   const { data, errors, isLoading } = useWorkspaceWatch(threadList, {});
   const [filter, setFilter] = useState("");
   const rows = data.flatMap(({ serverId, value }) =>
@@ -114,6 +114,10 @@ export function ThreadList({ compact = false }: { compact?: boolean }) {
       )}
       {matches.map(({ serverId: id, server, thread }) => {
         const title = thread.title || thread.native_title || "Untitled thread";
+        const current =
+          resource?.type === "core.thread" &&
+          resource.serverId === id &&
+          resource.id === thread.id;
         return (
           <Link
             key={id + "/" + thread.id}
@@ -121,9 +125,7 @@ export function ThreadList({ compact = false }: { compact?: boolean }) {
             serverId={id}
             params={{ id: thread.id }}
             className="item"
-            aria-current={
-              id === serverId && params.id === thread.id ? "page" : undefined
-            }
+            aria-current={current ? "page" : undefined}
             title={[title, server, thread.cwd].join(" · ")}
           >
             <span style={{ flex: 1 }}>
@@ -134,12 +136,9 @@ export function ThreadList({ compact = false }: { compact?: boolean }) {
               </small>
             </span>
             <ThreadActivity
-              id={thread.id}
+              thread={thread}
               serverId={id}
-              status={thread.status}
-              updated={thread.updated_at}
-              current={id === serverId && params.id === thread.id}
-              compact={compact}
+              compact={compact && !current}
             />
           </Link>
         );
@@ -149,35 +148,21 @@ export function ThreadList({ compact = false }: { compact?: boolean }) {
 }
 
 function ThreadActivity({
-  id,
+  thread,
   serverId,
-  status,
-  updated,
-  current,
   compact,
 }: {
-  id: string;
+  thread: CoreThreadGetResult;
   serverId: string;
-  status: string;
-  updated: string;
-  current: boolean;
   compact: boolean;
 }) {
-  const revision = updated + " " + status;
-  const [seen, mark] = usePreference<string | undefined>(
-    "seen/" + id,
-    undefined,
-    { scope: "server", serverId },
-  );
-  useEffect(() => {
-    if (!seen || (current && seen !== revision)) mark(revision);
-  }, [seen, current, revision]);
+  const seen = useSeen(serverId, thread);
   return (
     <Activity
       state={
-        compact && !current && seen && seen !== revision && status === "ready"
+        compact && !seen && thread.status === "ready"
           ? "Updated"
-          : status
+          : thread.status
       }
     />
   );

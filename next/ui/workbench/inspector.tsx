@@ -54,16 +54,16 @@ export function useLayout() {
         save({ ...layout, modes: { ...layout.modes, [id]: mode } });
       },
       move(step: number) {
-        const sequence = entries.map((w) => w.id);
-        sequence.splice(index, 1);
-        sequence.splice(index + step, 0, id);
-        save({
-          ...layout,
-          order: [
-            ...sequence,
-            ...order.filter((other) => !sequence.includes(other)),
-          ],
-        });
+        const sequence = Array.from(
+          new Set([...order, ...entries.map((w) => w.id)]),
+        );
+        const first = sequence.indexOf(id);
+        const second = sequence.indexOf(entries[index + step].id);
+        [sequence[first], sequence[second]] = [
+          sequence[second],
+          sequence[first],
+        ];
+        save({ ...layout, order: sequence });
       },
     }));
     const shown = rows.filter((row) => row.mode !== "Hidden");
