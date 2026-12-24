@@ -135,6 +135,10 @@ func (c Config) probeVersion(ctx context.Context, bin string) (string, error) {
 	defer cancel()
 	cmd := probeCommand(ctx, bin, "--version")
 	cmd.Dir, cmd.Env = c.CWD, c.environment()
+	if c.Proxy == nil {
+		// Permission checks can run before managed discovery installs a proxy.
+		cmd.Env = withoutCredentials(cmd.Env)
+	}
 	out := &boundedOutput{remaining: 4096}
 	cmd.Stdout = out
 	if err := cmd.Run(); err != nil || out.remaining == 0 {
