@@ -23,7 +23,10 @@ func TestAssetsGrant(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "assets/ui"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	const manifest = `{"name":"sample","version":"1","protocol":1,"assets":{"ui":"assets/ui"}}`
+	if err := os.MkdirAll(filepath.Join(dir, "assets/private"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	const manifest = `{"name":"sample","version":"1","protocol":1,"assets":{"ui":"assets/ui","private":"assets/private"},"private_assets":["private"]}`
 	for name, body := range map[string]string{"module.json": manifest, "assets/ui/index.js": "approved"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0600); err != nil {
 			t.Fatal(err)
@@ -49,6 +52,19 @@ func TestAssetsGrant(t *testing.T) {
 	if err := r.Modules.Enable(ctx, "sample"); err != nil {
 		t.Fatal(err)
 	}
+	params = map[string]string{}
+	read(0)
+	params["kind"] = "private"
+	read(0)
+	owner := &module.Session{Context: ctx, Manifest: moduleproto.Manifest{Name: "sample", Permissions: session.Manifest.Permissions}}
+	r.Services.host = &testModules{session: owner}
+	reg = r.moduleRegistry(owner)
+	if a := read(1)[0]; a.Name != "sample" || filepath.Base(a.Dir) != "private" {
+		t.Fatal(a)
+	}
+	r.Services.host = &testModules{session: session}
+	reg = r.moduleRegistry(session)
+	params["kind"] = "ui"
 	a := read(1)[0]
 	if a.Name != "sample" || a.Version != "1" {
 		t.Fatal(a)
@@ -98,7 +114,7 @@ func TestAssetsGrant(t *testing.T) {
 			}
 			return a
 		}}))
-		if got, err := r.host.Assets(ctx, "ui", logger); err != nil || len(got) != 0 {
+		if got, err := r.host.Assets(ctx, session.Manifest.Name, "ui", logger); err != nil || len(got) != 0 {
 			t.Fatal("published withdrawn module", got, err)
 		}
 		if !warned {

@@ -59,6 +59,13 @@ A package can also include static files. Declare each directory in
 }
 ```
 
+To limit discovery of a kind to the package itself, include it once in
+`private_assets`, for example `"private_assets": ["config"]` for a declared
+`config` kind. Core checks the authenticated module identity before verifying
+the package and again before returning descriptors. An omitted or empty
+kind returns no descriptors. This controls discovery only. Providers run
+with the operator's filesystem privileges.
+
 Each kind is a manifest identifier and maps only to `assets/<kind>`.
 The host accepts directories and regular files below each declared root.
 Symlinks, special files and undeclared siblings are rejected. The approval

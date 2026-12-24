@@ -1,5 +1,6 @@
 """Check incremental packaging without Node or a compiler."""
 from pathlib import Path
+import json
 import os
 import shutil
 import subprocess
@@ -23,6 +24,8 @@ with tempfile.TemporaryDirectory() as tmp:
 
     build()
     assets = root / "bin/modules/ui/assets"
+    manifest = json.loads((assets.parent / "module.json").read_text())
+    assert set(manifest["private_assets"]) == {"web", "config"}
     assert (assets / "web/index.html").read_text() == "export\n"
     assert (assets / "config/schema.json").is_file()
     stale = assets / "web/old.js"
