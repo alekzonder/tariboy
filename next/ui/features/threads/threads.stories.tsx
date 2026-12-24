@@ -18,6 +18,10 @@ import type { RpcClient } from "@tariboy/client";
 import { threads } from "./index";
 
 export default { title: "Threads/Session", excludeStories: ["Scenario"] };
+export const Settings = () => <Scenario action="settings" />;
+export const Rename = () => <Scenario action="rename" />;
+export const Delete = () => <Scenario action="delete" />;
+export const Unload = () => <Scenario action="unload" />;
 export const Empty = () => <Scenario list empty />;
 export const TwoServers = () => <Scenario list />;
 export const Partial = () => <Scenario list offline />;
@@ -46,6 +50,7 @@ threads.activate({
 
 type CreateCall = (params: CoreThreadCreateParams) => Promise<{ id: string }>;
 export function Scenario({
+  action,
   members,
   harnesses,
   list,
@@ -57,6 +62,7 @@ export function Scenario({
   send,
   open,
 }: {
+  action?: string;
   members?: string[];
   harnesses?: string[];
   list?: boolean;
@@ -76,8 +82,13 @@ export function Scenario({
   );
   const [workspace, go] = useState<WorkspaceContext>({
     workspaceId: "default",
-    screen: list ? "core.threads" : "core.newThread",
-    params: {},
+    screen: action
+      ? "core.threadAction"
+      : list
+        ? "core.threads"
+        : "core.newThread",
+    serverId: action ? "A" : undefined,
+    params: action ? { id: "42", action } : {},
   });
   const Screen = screens[workspace.screen];
   const host: DataHost = {
@@ -158,7 +169,9 @@ export function Scenario({
                 id: "42",
                 title: "Audit the launch checklist for the December release",
                 cwd: "/projects/studio/desktop/experiments/accessibility/regression-checks",
-                status: "new",
+                status: action === "unload" ? "ready" : "new",
+                run_id: action === "unload" ? "run" : undefined,
+                permission_mode: "ask",
                 harness: "codex",
                 history: "",
                 resume: "",

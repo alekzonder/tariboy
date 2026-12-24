@@ -252,3 +252,66 @@ test("removing a harness inspects the visible replacement", async () => {
     ),
   );
 });
+
+test("choosing another harness keeps the requested mode until the user replaces it", async () => {
+  render(
+    <Scenario
+      harnesses={["codex", "opencode"]}
+      inspect={(_, params) =>
+        params.name === "codex" ? ["ask", "read-only"] : ["default", "ask"]
+      }
+    />,
+  );
+  change("Directory", "/work");
+  await screen.findByRole("option", { name: "Read only" });
+  change("Permissions", "read-only");
+  change("Harness", "opencode");
+  await screen.findByRole("option", { name: "Default" });
+  expect(create().hasAttribute("disabled")).toBe(true);
+  expect(screen.getByRole("alert").textContent).toMatch(
+    /opencode.*session.*read-only.*default.*ask/,
+  );
+});
+
+test("partial edits preserve the existing mode, harness options and title", async () => {
+  const { changedSettings } = await import("./settings");
+  const values = new FormData();
+  values.set("model", "standard");
+  values.set("effort", "");
+  values.set("permission_mode", "read-only");
+  const thread = {
+    id: "42",
+    title: "Audit",
+    cwd: "/work",
+    harness: "codex",
+    effort: "high",
+    model: "standard",
+    permission_mode: "read-only",
+    harness_options: { cache: true },
+    history: "",
+    resume: "",
+    status: "new",
+    created_at: "",
+    updated_at: "",
+  };
+  expect(changedSettings(thread, values)).toEqual({ id: "42", effort: "" });
+});
+
+test("server options display human names but submit IDs, with unavailable choices disabled", async () => {
+  const { Select } = await import("@tariboy/design-system");
+  render(
+    <Select
+      aria-label="Server"
+      options={[
+        { value: "A", label: "Studio A" },
+        { value: "B", label: "Studio B", disabled: true },
+      ]}
+    />,
+  );
+  expect(screen.getByDisplayValue<HTMLSelectElement>("Studio A").value).toBe(
+    "A",
+  );
+  expect(
+    screen.getByRole("option", { name: "Studio B" }).hasAttribute("disabled"),
+  ).toBe(true);
+});

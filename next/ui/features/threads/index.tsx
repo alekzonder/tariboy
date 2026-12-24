@@ -1,6 +1,7 @@
 import { Info } from "@tariboy/design-system";
 import {
   defineModule,
+  Link,
   useWorkspaceWatch,
   useWatch,
   useWorkspaceContext,
@@ -8,6 +9,8 @@ import {
 } from "@tariboy/ui-sdk";
 import { Link2 } from "lucide-react";
 import { matchesThread, serverName, threadList } from "./api";
+import { actions, onThread, registerThreadActions } from "./commands";
+import { ThreadAction } from "./settings";
 import { CreateThread } from "./create";
 import { Thread } from "./conversation";
 import { ThreadList, ThreadNavigation } from "./sidebar";
@@ -36,8 +39,24 @@ function ThreadDetails() {
           Directory: thread.cwd,
           Harness: thread.harness,
           Status: thread.status,
+          Model: thread.model || "Default",
+          Effort: thread.effort || "Default",
+          Policy: thread.permission_mode || "Unspecified",
+          ...(thread.request_id ? { "Turn ID": thread.request_id } : {}),
+          ...(thread.reason ? { Reason: thread.reason } : {}),
         }}
       />
+      {Object.entries(actions).map(([action, title]) => (
+        <Link
+          className="item"
+          key={action}
+          screen="core.threadAction"
+          serverId={serverId}
+          params={{ id: thread.id, action }}
+        >
+          {title}
+        </Link>
+      ))}
     </section>
   );
 }
@@ -75,6 +94,7 @@ export const threads = defineModule({
         notifications.toast({ type: "success", message: "Link copied" });
       },
     });
+    registerThreadActions(commands);
     search.register({
       id: "threads",
       title: "Threads",
@@ -134,16 +154,17 @@ export const threads = defineModule({
       scope: "server",
       component: Thread,
     });
+    screens.register({
+      id: "threadAction",
+      title: "Thread",
+      path: "threads/:id/:action",
+      scope: "server",
+      component: ThreadAction,
+    });
     slots.register("context.sections", {
       id: "details",
       title: "Thread details",
-      when: (ctx) =>
-        ctx.screen === "core.thread" &&
-        !!ctx.apiAvailable?.({
-          api: "core",
-          version: threadList.version,
-          serverId: ctx.serverId,
-        }),
+      when: onThread,
       component: ThreadDetails,
     });
     slots.register("sidebar.sections", {

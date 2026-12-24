@@ -11,6 +11,7 @@ export const scenarios = {
   "connection-loss": "Connection loss",
   "incompatible-api": "Incompatible API",
   "permission-request": "Permission on send",
+  "multiple-permissions": "Concurrent permission requests",
   "send-error": "Reject send",
   "lost-reply": "Lost reply until reconnect",
 };

@@ -188,3 +188,81 @@ for (const width of [320, 1366]) {
     },
   );
 }
+
+for (const width of [320, 1366]) {
+  test(
+    "separate pending decisions and operation IDs at " + width + "px",
+    async ({ page }) => {
+      await page.setViewportSize({ width, height: width === 320 ? 568 : 768 });
+      await page.goto("/playground?scenario=multiple-permissions");
+      const button = (name: string) =>
+        page.getByRole("button", { name, exact: true });
+      const capture = async (name: string) => {
+        await page.evaluate(() => document.fonts.ready);
+        expect(
+          await page
+            .locator("html,.canvas,.messages,.permission")
+            .evaluateAll((nodes) =>
+              nodes.every((el) => el.scrollWidth <= el.clientWidth),
+            ),
+        ).toBe(true);
+        await page.screenshot({
+          path:
+            "ui/thread-screenshots/playground-" + name + "-" + width + ".png",
+          animations: "disabled",
+        });
+      };
+      await button("Hide controls").press("Enter");
+      await button("Attention center (4)").press("Enter");
+      await button("Review release notes · read · Studio B").press("Enter");
+      await expect(page).toHaveURL(/\/s\/B\/threads\/1\?/);
+      await expect(
+        page.locator(".permission").getByText("CHANGELOG.md", { exact: true }),
+      ).toBeVisible();
+      await expect(button("Deny once")).toBeEnabled();
+      const feed = page.getByRole("region", { name: "Conversation" });
+      await expect(feed.getByText("Review section 32.")).toHaveCount(1);
+      await page.evaluate(() => document.fonts.ready);
+      await feed.press("Home");
+      const notice = page.getByRole("button", {
+        name: /Review read.*1 of 2.*CHANGELOG.md/,
+      });
+      await expect(notice).toBeVisible();
+      await capture("compact");
+      await notice.press("Enter");
+      await expect(
+        page.getByRole("region", { name: /Permission 1/ }),
+      ).toBeFocused();
+      await capture("permissions");
+      await button("Deny once").press("Enter");
+      await expect(button("Attention center (3)")).toBeVisible();
+      await expect(page.getByLabel("Message", { exact: true })).toBeFocused();
+      await button("Show controls").press("Enter");
+      await button("Disconnect B").press("Enter");
+      await expect(
+        page.getByRole("heading", { name: "Server unavailable" }),
+      ).toBeVisible();
+      await expect(button("Allow for this session")).toHaveCount(0);
+      await expect(button("Attention center (2)")).toBeVisible();
+      await capture("offline");
+      await button("Reconnect B").press("Enter");
+      await button("Hide controls").press("Enter");
+      await button("Allow for this session").press("Enter");
+      await expect(button("Attention center (2)")).toBeVisible();
+      await button("Attention center (2)").press("Enter");
+      await button("Review release notes · read · Studio A").press("Enter");
+      await expect(button("Deny once")).toBeEnabled();
+      await expect(button("Allow for this session")).toBeEnabled();
+      if (width === 320) await button("Toggle sidebar").press("Enter");
+      await page.getByRole("link", { name: "Operations" }).press("Enter");
+      await page
+        .getByRole("button", { name: /Build release.*9007199254740993/ })
+        .press("Enter");
+      await expect(page.getByText("operation.failed")).toBeVisible();
+      await expect(
+        page.getByText(/9007199254740993 \/ 9007199254740995/),
+      ).toBeVisible();
+      await capture("operations");
+    },
+  );
+}

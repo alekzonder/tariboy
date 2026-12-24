@@ -97,7 +97,7 @@ for (const width of [320, 1366]) {
       const last = page.getByLabel("Review visibility");
       for (
         let i = 0;
-        i < 10 && !(await last.evaluate((el) => el === document.activeElement));
+        i < 14 && !(await last.evaluate((el) => el === document.activeElement));
         i++
       )
         await page.keyboard.press("Tab");

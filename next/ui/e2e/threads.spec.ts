@@ -167,28 +167,98 @@ for (const width of [1366, 320]) {
     await page.reload();
     await expect(page.getByRole("heading", { name: title })).toBeVisible();
     await expect(input).toHaveValue("Only B");
-    expect((await b.thread.get({ id: thread.id })).status).toBe("new");
+    async function action(name: string) {
+      if (width === 320) await button("Toggle inspector").press("Enter");
+      await page.getByRole("link", { name, exact: true }).press("Enter");
+    }
+    await action("Rename thread");
+    await page.getByLabel("Title", { exact: true }).fill("Final review");
+    await button("Rename thread").press("Enter");
+    await expect(
+      page.getByRole("heading", { name: "Final review" }),
+    ).toBeVisible();
+    await action("Thread settings");
+    await expect(page.getByLabel("Permissions", { exact: true })).toHaveValue(
+      "default",
+    );
+    await expect(button("Save settings")).toBeEnabled();
+    await capture(page, "settings");
+    const cwd = b.cwd + "/.";
+    await page.getByLabel("Directory").fill(cwd);
+    await expect(button("Save settings")).toBeEnabled();
+    const update = page.waitForRequest(
+      (request) =>
+        request.url() === b.url + "/rpc" &&
+        request.method() === "POST" &&
+        request.postDataJSON().method === "core.thread.update",
+    );
+    await button("Save settings").press("Enter");
+    expect((await update).postDataJSON().params).toEqual({
+      id: thread.id,
+      cwd,
+    });
+    await expect(input).toHaveValue("Only B");
+    expect(await b.thread.get({ id: thread.id })).toMatchObject({
+      status: "new",
+      title: "Final review",
+      permission_mode: "default",
+      cwd: b.cwd,
+    });
+    const kept = await b.thread.create({
+      title: "Another B",
+      cwd: b.cwd,
+      harness: "opencode",
+      permission_mode: "default",
+    });
+    await action("Delete thread");
+    await expect(page.getByText(/Project files/)).toBeVisible();
+    expect((await b.thread.list({}))?.length).toBe(2);
+    await capture(page, "delete");
+    await page.route(b.url + "/rpc", async (route) => {
+      const request = route.request();
+      if (
+        request.method() !== "POST" ||
+        request.postDataJSON().method !== "core.thread.remove"
+      )
+        return route.continue();
+      const response = await route.fetch({ maxRetries: 0, maxRedirects: 0 });
+      // Force the list watch to remove the form before delivering the HTTP receipt.
+      await expect(page.locator(".canvas").getByRole("status")).toHaveText(
+        "Working…",
+      );
+      await route.fulfill({ response });
+    });
+    await button("Confirm deletion").press("Enter");
+    await expect(page.getByLabel("Filter threads")).toBeVisible();
+    expect((await b.thread.list({}))?.map((row) => row.id)).toEqual([kept.id]);
+    const savedDrafts = () =>
+      page.evaluate(async () => {
+        const db = await new Promise<IDBDatabase>((resolve, reject) => {
+          const request = indexedDB.open("tariboy.drafts");
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+        const read = db.transaction("drafts").objectStore("drafts").getAll();
+        db.close();
+        return new Promise<unknown[]>((resolve, reject) => {
+          read.onsuccess = () => resolve(read.result);
+          read.onerror = () => reject(read.error);
+        });
+      });
+    await expect.poll(savedDrafts).toEqual(["Only A"]);
+    await page
+      .locator(".canvas")
+      .getByRole("link", { name: /Another B/ })
+      .press("Enter");
+    await input.fill("Temporary B");
+    await expect
+      .poll(async () => (await savedDrafts()).sort())
+      .toEqual(["Only A", "Temporary B"]);
     if (width === 320) await toggle.press("Enter");
     await button("Workspace settings").press("Enter");
     await button("Forget Studio B").press("Enter");
     await button("Confirm deletion").press("Enter");
-    await expect
-      .poll(() =>
-        page.evaluate(async () => {
-          const db = await new Promise<IDBDatabase>((resolve, reject) => {
-            const request = indexedDB.open("tariboy.drafts");
-            request.onsuccess = () => resolve(request.result);
-            request.onerror = () => reject(request.error);
-          });
-          const read = db.transaction("drafts").objectStore("drafts").getAll();
-          db.close();
-          return new Promise<unknown[]>((resolve, reject) => {
-            read.onsuccess = () => resolve(read.result);
-            read.onerror = () => reject(read.error);
-          });
-        }),
-      )
-      .toEqual(["Only A"]);
+    await expect.poll(savedDrafts).toEqual(["Only A"]);
   });
 }
 
@@ -268,7 +338,7 @@ for (const width of [1366, 320]) {
     await expect(input).toHaveValue("Save this draft");
     await expect(canvas.getByRole("button", { name: "Retry" })).toBeEnabled();
     await canvas.getByRole("button", { name: "Dismiss" }).press("Enter");
-    await decideFromAnotherClient(a, id);
+    await decideFromAnotherClient(a, id, page);
     await expect(waiting).toBeHidden();
     await expect(status).toHaveText("ready");
     await expect(canvas.locator("pre code")).toContainText(
@@ -284,7 +354,7 @@ for (const width of [1366, 320]) {
   });
 }
 
-async function decideFromAnotherClient(server: Daemon, id: string) {
+async function decideFromAnotherClient(server: Daemon, id: string, page: Page) {
   const connection = createConnection({
     baseUrl: server.url,
     auth: anonymous(),
@@ -312,18 +382,41 @@ async function decideFromAnotherClient(server: Daemon, id: string) {
       permission: first.PermissionID,
       choice: first.Options![0].id,
     };
+    const deny = page.getByRole("button", { name: "Deny once", exact: true });
+    await expect(deny).toHaveCount(2);
+    await expect(
+      page.locator(".permission").getByText("Tool details unavailable"),
+    ).toHaveCount(2);
+    const input = page.getByRole("textbox", { name: "Message" });
+    await input.focus();
+    await capture(page, "permissions");
     await server.thread.respond(answer);
+    await expect(deny).toHaveCount(1);
+    await expect(input).toBeFocused();
+    await expect(
+      page.getByRole("button", { name: "Attention center (1)" }),
+    ).toBeVisible();
     await expect.poll(() => latest?.permissions).toEqual([second]);
     expect(latest?.status).toBe("permission");
     await expect(server.thread.respond(answer)).rejects.toBeInstanceOf(
       RpcError,
     );
     expect((await reader.get({ id })).permissions).toEqual([second]);
-    await reader.respond({
+    const write = page.waitForRequest(
+      (request) =>
+        request.url() === server.url + "/rpc" &&
+        request.method() === "POST" &&
+        request.postDataJSON().method === "core.thread.respond",
+    );
+    await deny.press("Enter");
+    expect((await write).postDataJSON().params).toEqual({
       id,
       permission: second.PermissionID,
       choice: second.Options![0].id,
     });
+    await expect(deny).toHaveCount(0);
+    await expect(input).toBeFocused();
+    await expect.poll(() => latest?.status).toBe("ready");
     await stop();
     expect(failure).toBeUndefined();
   } finally {
@@ -345,7 +438,7 @@ test.afterEach(async ({ page, servers }, info) => {
     animations: "disabled",
     mask: [
       page.locator(
-        "input, textarea, .sidebar, .meta span, .bubble, .markdown, .step",
+        "input, textarea, .sidebar, .inspector, .meta span, .bubble, .markdown, .step, .permission, .review-request, .compose details",
       ),
     ],
   });

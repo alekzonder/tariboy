@@ -3,6 +3,7 @@ import { useStore } from "zustand";
 import { Button } from "@tariboy/design-system";
 import { useServers } from "@tariboy/ui-sdk";
 import { threads } from "../features/threads";
+import { operations } from "../features/operations";
 import { Provider } from "../runtime/provider";
 import { createRegistry } from "../runtime/registry";
 import { createWorkspaces } from "../runtime/workspaces";
@@ -16,6 +17,7 @@ function selected() {
 function start(name: string, revision = 0) {
   const registry = createRegistry();
   registry.register(threads);
+  registry.register(operations);
   if (name === "workbench")
     registry.register({
       id: "review",

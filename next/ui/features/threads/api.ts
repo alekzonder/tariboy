@@ -62,3 +62,24 @@ export function matchesThread(
     .toLowerCase()
     .includes(filter.toLowerCase());
 }
+
+export const threadRespond = {
+  method: "core.thread.respond",
+  version,
+  bind: (client: RpcClient) => createCoreClient(client).core.thread.respond,
+};
+export const threadUpdate = {
+  method: "core.thread.update",
+  version,
+  bind: (client: RpcClient) => createCoreClient(client).core.thread.update,
+};
+export const threadUnload = {
+  method: "core.thread.unload",
+  version,
+  bind: (client: RpcClient) => createCoreClient(client).core.thread.unload,
+};
+export const threadRemove = {
+  method: "core.thread.remove",
+  version,
+  bind: (client: RpcClient) => createCoreClient(client).core.thread.remove,
+};

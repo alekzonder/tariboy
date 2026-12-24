@@ -5,6 +5,12 @@ import type {
   CoreThreadCreateParams,
   CoreThreadEventsParams,
   CoreThreadSendParams,
+  CoreThreadRespondParams,
+  CoreThreadUpdateParams,
+  DaemonOperationInspectParams,
+  DaemonOperationListParams,
+  DaemonOperationInspectResult,
+  DaemonOperationLogsResult,
   CoreThreadGetResult as Thread,
   SchemaCoreThreadEvent as Event,
 } from "@tariboy/core-client";
@@ -61,6 +67,7 @@ export function createTransport(
   const streams = new Set<(batch: CoreThreadEventsParams) => void>();
   const events = new Map<string, Event[]>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  let nextId = 0;
   let turn = 0,
     closed = false;
   function update(row: Thread) {
@@ -69,9 +76,10 @@ export function createTransport(
     return row;
   }
   function create(params: CoreThreadCreateParams) {
-    const id = String(rows.size + 1);
+    const id = String(++nextId);
     events.set(id, []);
     return update({
+      permission_mode: "ask",
       ...params,
       id,
       status: "new",
@@ -82,7 +90,7 @@ export function createTransport(
     });
   }
   seed.forEach(create);
-  if (scenario === "reading-position") {
+  if (scenario === "reading-position" || scenario === "multiple-permissions") {
     const row = rows.get("1")!;
     const history: Event[] = Array.from({ length: 32 }, (_, i) => ({
       Kind: i === 12 ? "tool" : "message",
@@ -190,7 +198,10 @@ export function createTransport(
     emit("delta", "Checking ", "summary");
     const tool = { Detail: "Read release notes", Command: "cat CHANGELOG.md" };
     emit("tool", "", "notes", { ...tool, Status: "running" });
-    if (scenario === "permission-request") {
+    if (
+      scenario === "permission-request" ||
+      scenario === "multiple-permissions"
+    ) {
       const permission = emit("permission", "Read release notes", "approval", {
         PermissionID: request_id,
         Choices: ["allow", "deny"],
@@ -206,7 +217,25 @@ export function createTransport(
           { id: "deny", label: "Deny once", decision: "deny", scope: "once" },
         ],
       });
-      update({ ...active, status: "permission", permissions: [permission] });
+      const permissions = [permission];
+      if (scenario === "multiple-permissions") {
+        permissions.push(
+          emit("permission", "", "edit", {
+            PermissionID: request_id + "-edit",
+            Category: "edit",
+            Detail: row.cwd + "/" + "documentation".repeat(12) + "/README.md",
+            Options: [
+              {
+                id: "allow-session",
+                decision: "allow",
+                label: "Allow for this session",
+                scope: "session",
+              },
+            ],
+          }),
+        );
+      }
+      update({ ...active, status: "permission", permissions });
     } else {
       timers.set(
         id,
@@ -226,7 +255,46 @@ export function createTransport(
     }
     return { client_request_id };
   }
+  if (scenario === "multiple-permissions")
+    send(rows.get("1")!, { id: "1", text: "Check the release" });
+  const operation: DaemonOperationInspectResult = {
+    id: BigInt("9007199254740993"),
+    seq: BigInt("9007199254740994"),
+    title: "Build release",
+    status: "failed",
+    kind: "build",
+    created: "",
+    initiator: "operator",
+    executor: "core",
+    request_id: "req_build",
+    diagnostic: {
+      error: {
+        code: "operation.failed",
+        hint: "Check the project directory.",
+        details: { raw: "private output" },
+      },
+    },
+  };
+  const logs: DaemonOperationLogsResult = [
+    {
+      operation_id: operation.id,
+      seq: operation.seq,
+      level: "info",
+      time: "",
+      message: "Files checked",
+      current: operation.id,
+      total: operation.seq + BigInt(1),
+    },
+  ];
   function dispatch(method: string, params: unknown) {
+    if (method === "daemon.operation.list")
+      return (params as DaemonOperationListParams).before ? [] : [operation];
+    if (
+      (method === "daemon.operation.inspect" ||
+        method === "daemon.operation.logs") &&
+      (params as DaemonOperationInspectParams).id === operation.id
+    )
+      return method === "daemon.operation.inspect" ? operation : logs;
     if (method === "core.harness.list") return [harness];
     if (method === "core.harness.inspect") return harness;
     if (method === "core.thread.create")
@@ -242,6 +310,27 @@ export function createTransport(
         return events.get(id);
       case "core.thread.send":
         return send(row, params as CoreThreadSendParams);
+      case "core.thread.respond": {
+        const { permission, choice } = params as CoreThreadRespondParams;
+        const request = row.permissions?.find(
+          (p) => p.PermissionID === permission,
+        );
+        if (!request?.Options?.some((o) => o.id === choice))
+          throw new RpcError(-32602, "Request changed");
+        const permissions = row.permissions!.filter((p) => p !== request);
+        if (!permissions.length) return finish(row);
+        update({ ...row, permissions });
+        return {};
+      }
+      case "core.thread.update":
+        return update({ ...row, ...(params as CoreThreadUpdateParams) });
+      case "core.thread.unload":
+        update({ ...row, run_id: undefined, status: "unloaded" });
+        return {};
+      case "core.thread.remove":
+        rows.delete(id);
+        snapshots.forEach((publish) => publish());
+        return {};
       case "core.thread.cancel":
         if (
           !request_id ||
@@ -265,9 +354,12 @@ export function createTransport(
     },
     async watch(method, params, next, _fail, _version, decode) {
       check();
-      if (method !== "core.thread.list")
+      if (
+        method !== "core.thread.list" &&
+        method !== "daemon.operation.inspect"
+      )
         throw new RpcError(-32601, "Unsupported watch");
-      const publish = () => next(reply(Array.from(rows.values()), decode));
+      const publish = () => next(reply(dispatch(method, params), decode));
       snapshots.add(publish);
       publish();
       return async () => {

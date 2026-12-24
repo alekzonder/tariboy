@@ -1,5 +1,8 @@
 import { memo, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
-import type { CoreThreadGetResult } from "@tariboy/core-client";
+import {
+  createCoreClient,
+  type CoreThreadGetResult,
+} from "@tariboy/core-client";
 import type { useConversation, ConversationItem } from "@tariboy/conversation";
 import {
   Activity,
@@ -20,12 +23,20 @@ import {
 import {
   useConnection,
   useMutation,
+  useRpcClient,
   useServers,
   useWatch,
   useWorkspaceContext,
 } from "@tariboy/ui-sdk";
 import { Folder, Square } from "lucide-react";
-import { serverName, threadCancel, threadList, useSeen } from "./api";
+import {
+  serverName,
+  threadCancel,
+  threadRespond,
+  threadList,
+  useSeen,
+} from "./api";
+import { ActionError, Permissions, type DecisionActions } from "./permissions";
 import { rejected, useDraft } from "./delivery";
 import { useThreadConversation } from "./source";
 
@@ -76,11 +87,20 @@ function ConnectedThread({
   useSeen(serverId, thread, true);
   const model = useThreadConversation(serverId, profileId, thread);
   const [draft, setDraft] = useDraft(serverId, thread.id);
+  const respond = useMutation(threadRespond, {
+    serverId,
+    strategy: "confirmed",
+  });
+  const rpc = useRpcClient(serverId);
   const cancel = useMutation(threadCancel, { serverId, strategy: "pending" });
   return (
     <ConversationView
       thread={thread}
       server={serverName(useServers(), serverId)}
+      decisions={{
+        respond: respond.mutate,
+        refresh: (params) => createCoreClient(rpc).core.thread.get(params),
+      }}
       model={model}
       draft={draft}
       setDraft={setDraft}
@@ -137,8 +157,37 @@ const Item = memo(function Item({
 });
 
 type Model = ReturnType<typeof useConversation>;
-function Feed({ model, title }: { model: Model; title: string }) {
+function Feed({
+  model,
+  title,
+  requests,
+}: {
+  model: Model;
+  title: string;
+  requests: React.ReactNode;
+}) {
+  const cards = useRef<HTMLDivElement>(null);
   const feed = useRef<HTMLDivElement>(null);
+  const [hidden, setHidden] = useState<HTMLElement>();
+  const index = Number(hidden?.dataset.index);
+  const request = model.permissions[index];
+  useLayoutEffect(() => {
+    if (!cards.current || !window.IntersectionObserver) return;
+    const outside = new Set<HTMLElement>();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const card = entry.target as HTMLElement;
+          if (entry.isIntersecting) outside.delete(card);
+          else outside.add(card);
+        }
+        setHidden(Array.from(outside).find((card) => card.isConnected));
+      },
+      { root: feed.current },
+    );
+    for (const card of cards.current.children) observer.observe(card);
+    return () => observer.disconnect();
+  }, [model.permissions]);
   const column = useRef<HTMLDivElement>(null);
   const { ids, items, isLoading, notice, reading } = model;
   const [more, setMore] = useState(reading.more);
@@ -196,7 +245,7 @@ function Feed({ model, title }: { model: Model; title: string }) {
         reading.offset
       : reading.top;
     setMore(reading.more);
-  }, [items, isLoading, notice, reading]);
+  }, [items, isLoading, notice, reading, model.permissions.length]);
   return (
     <div className="feed-shell">
       {(notice || (isLoading && !ids.length)) && (
@@ -242,9 +291,28 @@ function Feed({ model, title }: { model: Model; title: string }) {
               item={items.get(id)!}
             />
           ))}
+          {requests && (
+            <div ref={cards} tabIndex={-1}>
+              {requests}
+            </div>
+          )}
         </div>
       </div>
-      {more && <JumpToLatest onClick={bottom} />}
+      {more && !request && <JumpToLatest onClick={bottom} />}
+      {hidden && request && (
+        <Button
+          className="review-request"
+          variant="outlined"
+          onClick={() => {
+            hidden.scrollIntoView({ block: "start" });
+            hidden.focus({ preventScroll: true });
+          }}
+        >
+          Review {request.Category || "permission"} · {index + 1} of{" "}
+          {model.permissions.length}
+          <span>{request.Detail?.trim() || "Tool details unavailable"}</span>
+        </Button>
+      )}
     </div>
   );
 }
@@ -264,6 +332,7 @@ export function ConversationView({
   cancel,
   cancelling,
   cancelError,
+  decisions,
 }: {
   thread: CoreThreadGetResult;
   server: string;
@@ -273,6 +342,7 @@ export function ConversationView({
   cancel: () => void;
   cancelling?: boolean;
   cancelError?: Error | null;
+  decisions?: DecisionActions;
 }) {
   const input = useRef<HTMLTextAreaElement>(null);
   const { delivery, activeTurn, permissions } = model;
@@ -301,6 +371,21 @@ export function ConversationView({
     <Session>
       <Feed
         model={model}
+        requests={
+          permissions.length && decisions ? (
+            <Permissions
+              {...decisions}
+              id={thread.id}
+              permissions={permissions}
+              server={server}
+              disabled={stopping || !!model.streamError}
+              respond={(params) => {
+                input.current?.focus({ preventScroll: true });
+                return decisions.respond(params);
+              }}
+            />
+          ) : null
+        }
         title={thread.title || thread.native_title || "Untitled thread"}
       />
       <ComposerArea
@@ -336,9 +421,11 @@ export function ConversationView({
           )
         )}
         {cancelError && (
-          <ValidationMessage>
-            Could not confirm cancellation. Check the current turn.
-          </ValidationMessage>
+          <ActionError
+            error={cancelError}
+            server={server}
+            message="Could not confirm cancellation. Check the current turn."
+          />
         )}
         {delivery && (
           <div
@@ -358,11 +445,15 @@ export function ConversationView({
             </div>
             {delivery.error ? (
               <>
-                <ValidationMessage>
-                  {rejected(delivery.error)
-                    ? "Failed to send · " + delivery.error.message
-                    : "Delivery status unknown. Check the conversation before sending again."}
-                </ValidationMessage>
+                <ActionError
+                  error={delivery.error}
+                  server={server}
+                  message={
+                    rejected(delivery.error)
+                      ? "Failed to send · " + delivery.error.message
+                      : "Delivery status unknown. Check the conversation before sending again."
+                  }
+                />
                 {rejected(delivery.error) && (
                   <Button
                     variant="outlined"
@@ -421,7 +512,7 @@ export function ConversationView({
             <IconButton
               icon={Square}
               label={stopping ? "Cancelling…" : "Cancel turn"}
-              disabled={stopping}
+              disabled={stopping || !!model.streamError}
               onClick={() => {
                 cancel();
                 input.current?.focus();

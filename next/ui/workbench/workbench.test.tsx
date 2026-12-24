@@ -10,6 +10,7 @@ import {
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createCoreClient } from "@tariboy/core-client";
 import { threads } from "../features/threads";
+import { useDraft } from "../features/threads/delivery";
 import { createRegistry } from "../runtime/registry";
 import { Provider } from "../runtime/provider";
 import { createWorkspaces } from "../runtime/workspaces";
@@ -587,4 +588,73 @@ test("only the latest invocation can navigate or publish asynchronous feedback",
   await act(async () => first.resolve());
   expect(screen.queryByText("Copied 1")).toBeNull();
   expect(location.pathname).toBe("/w/default/threads");
+});
+
+test("the rename command rolls back after a failed write and preserves the edit", async () => {
+  const { scenario } = setup();
+  await screen.findByLabelText("Filter threads");
+  const canvas = within(document.querySelector(".canvas")!);
+  fireEvent.click(canvas.getByRole("link", { name: /Studio B/ }));
+  await screen.findByLabelText("Message");
+  click("Command palette");
+  click("Rename thread");
+  const title = await screen.findByLabelText("Title");
+  fireEvent.change(title, { target: { value: "New title" } });
+  const reply = Promise.withResolvers<never>();
+  const call = vi
+    .spyOn(scenario.client("B"), "call")
+    .mockReturnValueOnce(reply.promise);
+  click("Rename thread");
+  await canvas.findByText("New title");
+  expect(call.mock.calls[0].slice(0, 2)).toEqual([
+    "core.thread.update",
+    { title: "New title", id: "1" },
+  ]);
+  await act(async () => reply.reject(new Error("Cannot rename thread")));
+  await canvas.findByText("Cannot rename thread");
+  expect(canvas.getByText("Review release notes")).toBeTruthy();
+  expect(canvas.getByDisplayValue("New title")).toBeTruthy();
+  expect(call).toHaveBeenCalledOnce();
+});
+
+test("deletion clears the target draft only after the receipt, even when the list updates first", async () => {
+  const runtime = createRegistry();
+  runtime.register(threads);
+  const scenario = createScenario("multiple-servers");
+  const model = createWorkspaces(scenario);
+  function Draft() {
+    const [text] = useDraft("B", "1");
+    return <output aria-label="Current draft">{text}</output>;
+  }
+  render(
+    <Provider runtime={runtime} workspaces={model}>
+      <Workbench />
+      <Draft />
+    </Provider>,
+  );
+  await screen.findByLabelText("Filter threads");
+  const canvas = within(document.querySelector(".canvas")!);
+  fireEvent.click(canvas.getByRole("link", { name: /Studio B/ }));
+  fireEvent.change(await screen.findByLabelText("Message"), {
+    target: { value: "Private draft" },
+  });
+  fireEvent.click(screen.getByRole("link", { name: "Delete thread" }));
+  const client = scenario.client("B");
+  const reply = Promise.withResolvers<void>();
+  const original = client.call.bind(client);
+  vi.spyOn(client, "call").mockImplementationOnce(
+    async (method, params, version) => {
+      const result = await original(method, params, version);
+      await reply.promise;
+      return result;
+    },
+  );
+  click("Confirm deletion");
+  await canvas.findByText("Working…", { selector: 'p[role="status"]' });
+  expect(screen.getByLabelText("Current draft").textContent).toBe(
+    "Private draft",
+  );
+  await act(async () => reply.resolve());
+  await screen.findByLabelText("Filter threads");
+  expect(screen.getByLabelText("Current draft").textContent).toBe("");
 });

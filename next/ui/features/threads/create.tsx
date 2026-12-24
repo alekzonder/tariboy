@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import type { CoreThreadCreateParams } from "@tariboy/core-client";
+import type {
+  CoreThreadCreateParams,
+  CoreThreadGetResult,
+} from "@tariboy/core-client";
 import {
   Button,
   Combobox,
@@ -19,6 +22,7 @@ import {
   useQuery,
   useServers,
 } from "@tariboy/ui-sdk";
+import { ActionError } from "./permissions";
 import { harnessInspect, harnessList, serverName, threadCreate } from "./api";
 
 const labels: Record<string, string> = {
@@ -84,7 +88,7 @@ function Registration({
     serverId,
     strategy: "pending",
   });
-  const [error, setError] = useState("");
+  const [error, setError] = useState<Error>();
   const busy = useRef(false);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -108,7 +112,7 @@ function Registration({
       if (value) params[field] = value;
     }
     busy.current = true;
-    setError("");
+    setError(undefined);
     try {
       const { id } = await mutate(params);
       if (!form.isConnected) return;
@@ -117,34 +121,33 @@ function Registration({
       );
       open("core.thread", { serverId, params: { id } });
     } catch (e) {
-      setError((e as Error).message);
+      setError(e as Error);
     } finally {
       busy.current = false;
     }
   }
   return (
-    <form onSubmit={submit} onChange={() => setError("")}>
+    <form onSubmit={submit} onChange={() => setError(undefined)}>
       <fieldset
         className="fields"
         style={{ border: 0, margin: 0, minWidth: 0 }}
         disabled={isPending}
       >
         <Field label="Server">
-          <select
+          <Select
             autoFocus={focusServer}
             value={serverId}
             onChange={(event) => select(event.target.value)}
-          >
-            {servers.map(({ id }) => {
-              const enabled = available.some((s) => s.id === id);
-              return (
-                <option key={id} value={id} disabled={!enabled}>
-                  {serverName(servers, id)}
-                  {enabled ? "" : " · Unavailable"}
-                </option>
-              );
+            options={servers.map(({ id }) => {
+              const disabled = !available.some((s) => s.id === id);
+              return {
+                value: id,
+                disabled,
+                label:
+                  serverName(servers, id) + (disabled ? " · Unavailable" : ""),
+              };
             })}
-          </select>
+          />
         </Field>
         <Fields
           serverId={serverId}
@@ -157,7 +160,8 @@ function Registration({
   );
 }
 
-function Fields({
+export function Fields({
+  thread,
   serverId,
   recent,
   error,
@@ -165,7 +169,8 @@ function Fields({
 }: {
   serverId: string;
   recent: string[];
-  error: string;
+  error?: Error;
+  thread?: CoreThreadGetResult;
   pending: boolean;
 }) {
   const {
@@ -176,15 +181,24 @@ function Fields({
   const names = (data ?? [])
     .filter((h) => h.Installed && h.Modes?.includes("session"))
     .map((h) => h.Harness);
-  const [selected, select] = useState("");
-  const name = names.includes(selected) ? selected : names[0];
-  const [cwd, setCwd] = useState("");
+  const [selected, select] = useState(thread?.harness ?? "");
+  const [permission, choose] = useState(
+    thread ? (thread.permission_mode ?? "") : "ask",
+  );
+  const name = names.includes(selected)
+    ? selected
+    : thread
+      ? undefined
+      : names[0];
+  const [cwd, setCwd] = useState(thread?.cwd ?? "");
+  const servers = useServers();
   const invalid = cwd !== "" && !cwd.startsWith("/");
   return (
     <>
       <Field label="Directory">
         <Combobox
           name="cwd"
+          disabled={!!thread?.session_id}
           value={cwd}
           onChange={(event) => setCwd(event.target.value)}
           placeholder="/path/to/project"
@@ -199,12 +213,19 @@ function Fields({
           Enter an absolute path on this server.
         </ValidationMessage>
       )}
-      {error && <ValidationMessage>{error}</ValidationMessage>}
-      <Field label="Title">
-        <TextInput name="title" placeholder="Optional" />
-      </Field>
+      {error && (
+        <ActionError server={serverName(servers, serverId)} error={error} />
+      )}
+      {!thread && (
+        <Field label="Title">
+          <TextInput name="title" placeholder="Optional" />
+        </Field>
+      )}
       {unavailable ? (
-        <ValidationMessage>{unavailable.message}</ValidationMessage>
+        <ActionError
+          server={serverName(servers, serverId)}
+          error={unavailable}
+        />
       ) : isLoading ? (
         <p role="status">Loading harnesses…</p>
       ) : !names.length ? (
@@ -215,8 +236,9 @@ function Fields({
         <Field label="Harness">
           <Select
             name="harness"
-            options={names}
-            value={name}
+            disabled={!!thread?.session_id}
+            options={name ? names : ["", ...names]}
+            value={name ?? ""}
             onChange={(event) => select(event.target.value)}
           />
         </Field>
@@ -224,42 +246,56 @@ function Fields({
       {cwd.startsWith("/") && name && !unavailable ? (
         <Settings
           key={name}
+          thread={thread}
+          requested={permission}
+          choose={choose}
           serverId={serverId}
           name={name}
           cwd={cwd}
           pending={pending}
         />
       ) : (
-        <Submit />
+        <Submit edit={!!thread} />
       )}
     </>
   );
 }
 
 function Submit({
+  edit,
   ready = false,
   pending = false,
 }: {
+  edit?: boolean;
   ready?: boolean;
   pending?: boolean;
 }) {
   return (
     <FormFooter>
       <Button type="submit" variant="action" disabled={!ready || pending}>
-        {pending ? "Creating…" : "Create thread"}
+        {edit
+          ? pending
+            ? "Saving…"
+            : "Save settings"
+          : pending
+            ? "Creating…"
+            : "Create thread"}
       </Button>
     </FormFooter>
   );
 }
 
 type SettingsProps = {
+  requested: string;
+  choose: (mode: string) => void;
+  thread?: CoreThreadGetResult;
   serverId: string;
   name: string;
   cwd: string;
   pending: boolean;
 };
 function Settings(props: SettingsProps) {
-  const [model, setModel] = useState("");
+  const [model, setModel] = useState(props.thread?.model ?? "");
   const [query, inspect] = useState<{ cwd: string; model: string }>();
   const { cwd } = props;
   // Inspection can launch a native process. Wait until the user pauses typing.
@@ -271,7 +307,7 @@ function Settings(props: SettingsProps) {
     return (
       <>
         <p role="status">Checking settings…</p>
-        <Submit />
+        <Submit edit={!!props.thread} />
       </>
     );
   return (
@@ -280,6 +316,9 @@ function Settings(props: SettingsProps) {
 }
 
 function Inspection({
+  thread,
+  requested,
+  choose,
   serverId,
   name,
   query,
@@ -292,7 +331,6 @@ function Inspection({
   model: string;
   setModel: (v: string) => void;
 }) {
-  const [permission, choose] = useState<string>();
   const current = cwd === query.cwd && model.trim() === query.model;
   const { data, error, isLoading } = useQuery(
     harnessInspect,
@@ -300,9 +338,10 @@ function Inspection({
     { serverId },
   );
   const fields = data?.Fields;
+  const server = serverName(useServers(), serverId);
   const modes = fields?.permission_mode?.Values ?? [];
-  const requested = permission ?? "ask";
   const choice = modes.includes(requested) ? requested : "";
+  const unchanged = !!thread && !requested && thread.harness === name;
   const available = useApiAvailable({
     serverId,
     api: "core",
@@ -330,33 +369,36 @@ function Inspection({
       <Field label="Effort">
         <Combobox
           name="effort"
+          defaultValue={thread?.effort}
           placeholder="Harness default"
           suggestions={fields?.effort?.Values ?? []}
           disabled={fields?.effort?.Support === "unsupported"}
         />
       </Field>
       <Field label="Permissions">
-        <select
+        <Select
           name="permission_mode"
           value={choice}
           onChange={(event) => choose(event.target.value)}
           disabled={!ready}
-          required
-        >
-          <option value="" disabled>
-            Choose permissions
-          </option>
-          {modes.map((mode) => (
-            <option key={mode} value={mode}>
-              {labels[mode] ?? mode}
-            </option>
-          ))}
-        </select>
+          required={!unchanged}
+          options={[
+            {
+              value: "",
+              label: unchanged ? "Keep current policy" : "Choose permissions",
+              disabled: !unchanged,
+            },
+            ...modes.map((mode) => ({
+              value: mode,
+              label: labels[mode] ?? mode,
+            })),
+          ]}
+        />
       </Field>
       {!current || isLoading ? (
         <p role="status">Checking settings…</p>
       ) : error ? (
-        <ValidationMessage>{error.message}</ValidationMessage>
+        <ActionError server={server} error={error} />
       ) : !ready || !modes.length ? (
         <ValidationMessage>
           {data?.Notice || "No session settings are available."}
@@ -364,7 +406,17 @@ function Inspection({
       ) : (
         data?.Notice && <small>{data.Notice}</small>
       )}
-      <Submit pending={pending} ready={ready && !!choice} />
+      {ready && requested && !choice && (
+        <ValidationMessage>
+          {name} in session mode does not support {requested}. Supported modes
+          are {modes.join(", ") || "none"}.
+        </ValidationMessage>
+      )}
+      <Submit
+        edit={!!thread}
+        pending={pending}
+        ready={ready && (unchanged || !!choice)}
+      />
     </>
   );
 }

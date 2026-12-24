@@ -157,12 +157,15 @@ function ThreadActivity({
   compact: boolean;
 }) {
   const seen = useSeen(serverId, thread);
+  const pending = thread.permissions?.length ?? 0;
   return (
     <Activity
       state={
-        compact && !seen && thread.status === "ready"
-          ? "Updated"
-          : thread.status
+        pending
+          ? "permission · " + pending
+          : compact && !seen && thread.status === "ready"
+            ? "Updated"
+            : thread.status
       }
     />
   );

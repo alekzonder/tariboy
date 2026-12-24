@@ -796,6 +796,31 @@ body.tariboy {
   .danger {
     color: var(--tb-color-danger);
   }
+  .review-request {
+    align-self: center;
+    max-width: calc(100% - 28px);
+    margin-block: var(--tb-space-6);
+    white-space: nowrap;
+  }
+  .review-request span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--tb-color-secondary);
+  }
+  .permission {
+    display: grid;
+    gap: var(--tb-space-10);
+    padding: var(--tb-space-14);
+    border: 1px solid var(--tb-color-border);
+    border-radius: var(--tb-radius-frame);
+    background: var(--tb-color-sidebar);
+  }
+  .permission + .permission {
+    margin-top: var(--tb-space-10);
+  }
+  .permission p {
+    white-space: pre-wrap;
+  }
   .feed-shell {
     position: relative;
     display: flex;
