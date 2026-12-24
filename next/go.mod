@@ -15,11 +15,11 @@ require (
 	charm.land/bubbletea/v2 v2.4.1
 	charm.land/lipgloss/v2 v2.1.1
 	github.com/alecthomas/chroma/v2 v2.27.0
-	github.com/alekzonder/tariboy/next/core v0.0.0-20261223083140-955438a066ec
+	github.com/alekzonder/tariboy/next/core v0.0.0-20261224050529-4c9f2633b15f
 	github.com/alekzonder/tariboy/next/libs/imagekit v0.0.0-20261222160109-e9e26ed9442f
 	github.com/alekzonder/tariboy/next/libs/mailkit v0.0.0-20261223083140-955438a066ec
-	github.com/alekzonder/tariboy/next/libs/moduleproto v0.0.0-20261223083140-955438a066ec
-	github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0-20261217110441-0d89944f265d
+	github.com/alekzonder/tariboy/next/libs/moduleproto v0.0.0-20261224050529-4c9f2633b15f
+	github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0-20261224050529-4c9f2633b15f
 	github.com/charmbracelet/x/ansi v0.12.0
 	github.com/yuin/goldmark v1.8.6
 )
