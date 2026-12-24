@@ -4,10 +4,43 @@ description: Serve the web workbench and installed UI extensions from one loopba
 ---
 
 The optional `ui` module serves the static workbench on its own port.
-The daemon continues to serve the API. Build from the directory containing
-go.work using the [development tools](../development.mdx) and Node.js 24.
-The package includes the Go server, settings schema and static export.
-Running the installed module requires no Node.js.
+The daemon continues to serve the API. The package includes the Go server,
+settings schema and static export. Running it requires no Node.js or npm.
+
+## Get the package
+
+On Linux x86_64 or aarch64, use a trusted [server release](../releases.mdx)
+that includes the UI. Download the matching archive in a fresh directory.
+The two lines in `UI-SHA256SUMS` cover both architectures. Check the one
+you downloaded and stop on any error.
+
+```bash
+v=$(tariboy version)
+url="https://github.com/alekzonder/tariboy/releases/download/next-v$v"
+archive="tariboy-ui_${v}_linux-$(uname -m).tar.gz"
+stage=$(mktemp -d)
+(
+  set -eu
+  cd "${stage:?}"
+  curl -q -fsSL --proto '=https' "$url/UI-SHA256SUMS" -o UI-SHA256SUMS
+  curl -q -fsSL --proto '=https' "$url/$archive" -o "$archive"
+  awk -v file="$archive" '$2 == file' UI-SHA256SUMS | sha256sum --strict -c -
+  tar -xzf "$archive"
+)
+package="$stage/ui"
+```
+
+`ui-release.json` beside `ui/` records the release, commit, platform and
+file digests. The core installer, update and rollback commands leave
+modules alone. Choose a matching UI separately when changing releases.
+
+For a source build, use the [development tools](../development.mdx)
+and Node.js 24 from the directory containing go.work.
+
+```sh
+make build-module ui
+package=./bin/modules/ui
+```
 
 ## Start a local host
 
@@ -27,9 +60,8 @@ you connect. A module's JavaScript runs with the application's privileges.
 Do not expose these HTTP ports to other users.
 
 ```sh
-make build-module ui
-tariboy module preview ./bin/modules/ui
-tariboy module install ./bin/modules/ui
+tariboy module preview "$package"
+tariboy module install "$package"
 tariboy module config set ui default_server.url http://127.0.0.1:8081
 tariboy module enable ui
 ```

@@ -311,7 +311,11 @@ and logs and resolve the reported instance, path or configuration conflict.
 From next/ run `bash scripts/set-version.sh X.Y.Z`, check the diff and
 run `make full-check`. Merge after checks. Tag the verified main commit
 `next-vX.Y.Z` and push the tag. GitHub Actions builds native Linux
-archives, tests installation on both architectures and publishes a
-prerelease with release.json, install.sh and SHA256SUMS. Check all five
-assets and confirm the stable Latest has not changed. Retry a failed
-publication from the same artifacts. Published versions are immutable.
+archives and tests installation on both architectures. The x86_64 job
+also checks the [published library dependencies](development.mdx).
+Confirm eight assets in the prerelease and check that stable Latest
+has not changed. The two core archives, `release.json` and `install.sh`
+remain covered by the four lines in `SHA256SUMS`. The two optional
+[UI Host archives](modules/ui.mdx#get-the-package) have their own
+`UI-SHA256SUMS`. Retry a failed publication from the same artifacts.
+Published versions are immutable.

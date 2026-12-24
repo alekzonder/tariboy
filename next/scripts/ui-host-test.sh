@@ -6,9 +6,12 @@ trap 'rm -rf "$tmp"' EXIT
 if [[ -z ${1:-} ]]; then
     make build-core BINDIR="$tmp/bin"
 fi
-make build-module ui BINDIR="${1:-$tmp/bin}"
+bin=${1:-$tmp/bin}
+if [[ $# -lt 2 ]]; then
+    make build-module ui BINDIR="$bin"
+fi
 
-python3 -I - "$tmp" "${1:-$tmp/bin}" <<'PY'
+python3 -I - "$tmp" "$bin" "${2:-$bin/modules/ui}" <<'PY'
 from http.client import HTTPConnection
 import json
 from pathlib import Path
@@ -16,9 +19,8 @@ import socket
 import subprocess
 import sys
 
-home, binaries = map(Path, sys.argv[1:])
-pkg = binaries / "modules/ui"
-env = dict(HOME=home, PATH=f"{binaries.absolute()}:/usr/bin:/bin", TARIBOY_SHELL_ENV="1",
+home, binaries, pkg = (Path(arg).absolute() for arg in sys.argv[1:])
+env = dict(HOME=home, PATH=str(binaries), TARIBOY_SHELL_ENV="1",
            TARIBOY_BASE_DIR=home / "data", TARIBOY_RUNTIME_DIR=home / "run",
            TARIBOY_CONFIG=home / "daemon.yaml")
 

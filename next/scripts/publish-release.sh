@@ -4,10 +4,9 @@ set -euo pipefail
 tag=$GITHUB_REF_NAME
 repo="repos/$GITHUB_REPOSITORY"
 test "$tag" = "next-v$(cat scripts/release-version.txt)"
+python3 scripts/ui-release.py verify "${tag#next-v}" "$GITHUB_SHA" assets
 test "$(gh api "$repo/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
 cd assets
-sha256sum --strict -c SHA256SUMS
-jq -e --arg tag "$tag" --arg sha "$GITHUB_SHA" '.tag == $tag and .commit == $sha' release.json
 releases=$(gh api --paginate "$repo/releases?per_page=100" |
     jq -sc --arg tag "$tag" '[.[][] | select(.tag_name == $tag)]')
 case $(jq length <<<"$releases") in
@@ -31,7 +30,7 @@ for file in *; do
         --argjson size "$(stat -c %s "$file")" '{name:$name, size:$size, digest:$digest}')
     expected=$(jq -c --argjson item "$item" '. + [$item] | sort_by(.name)' <<<"$expected")
 done
-test "$(jq length <<<"$expected")" = 5
+test "$(jq length <<<"$expected")" = 8
 existing=$(draft)
 jq -e --argjson expected "$expected" '
     (unique_by(.name) | length) == length and
