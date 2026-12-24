@@ -528,3 +528,22 @@ test("a reply after a run change cannot insert the old prompt in front of a new 
   expect(view.text()).toEqual(["before", "prompt", "new"]);
   view.unmount();
 });
+
+test("reused client IDs reconcile one ACK and preserve distinct sequences and runs", async () => {
+  const { open, source, emit, setThread } = fixture();
+  const view = await open();
+  await act(async () => view.result.current.send("one"));
+  const { client_request_id } = source.send.mock.lastCall![0];
+  const first = { ...item("one", 1n, "", "user"), client_request_id };
+  const second = { ...first, Text: "two", Seq: 2n };
+  emit([first, second]);
+  emit([second]);
+  expect(view.text()).toEqual(["one", "two"]);
+  setThread({ ...thread, run_id: "r2" });
+  const third = { ...first, Text: "three" };
+  emit([third], false, "r2");
+  emit([third], false, "r2");
+  await act(async () => {});
+  expect(view.text()).toEqual(["one", "two", "three"]);
+  view.unmount();
+});

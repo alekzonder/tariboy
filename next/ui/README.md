@@ -66,7 +66,7 @@ Open **Workspace settings** beside the workspace selector. Use **Add server** to
 - **Secure** requires an HTTPS UI origin, an HTTPS server, your browser's client certificate and your own username and password. If cross-origin preflight fails, check [browser access](../docs/docs/security-controls.mdx#browser-access). Sign out before leaving a shared device.
 - **Reconnect** restores reads. Check server state before repeating an interrupted command. A missing reply can mean the command succeeded.
 
-Workspace membership, the active workspace and server addresses are stored per UI Host in this browser. Screens are remembered while the tab is open. Credentials, RPC data and recent directories stay in memory. Signing out clears drafts for the current verified profile. Forgetting a server or changing its endpoint discards drafts for that registration across accounts. Switching workspaces never changes the source of UI code.
+Workspace membership, the active workspace and server addresses are stored per UI Host in this browser. Screens are remembered while the tab is open. Credentials, RPC data and recent directories stay in memory. Signing out or losing access clears drafts for the last verified profile, even if a reconnect could not confirm the identity. Saving a server removal or address change discards drafts for that registration’s old address across accounts. Temporary edits in a stale tab leave saved drafts intact. Switching workspaces never changes the source of UI code.
 
 Switching workspaces saves only the selection. If another tab changed the saved list, the settings panel warns you that edits in this tab are temporary. Reload to see the current list before editing again.
 

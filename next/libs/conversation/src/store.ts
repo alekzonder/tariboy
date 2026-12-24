@@ -145,6 +145,7 @@ export function createConversation(
             live,
             recovery,
             boundaries,
+            prior,
           );
           history = result.history;
           notice = result.notice;
@@ -185,7 +186,7 @@ export function createConversation(
         after: batch.seq > after ? batch.seq : after,
       };
       const events = (batch.events ?? []).filter((e) => e.Seq > after);
-      append(live, events, batch.run_id);
+      append(live, events, batch.run_id, prior);
       if (before) recovery = { before, at: new Map(live) };
       if (events.some((e) => e.Kind !== "delta")) flush();
       else if (events.length) frame ??= requestAnimationFrame(flush);

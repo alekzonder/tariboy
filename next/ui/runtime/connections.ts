@@ -21,6 +21,7 @@ type Profile = {
   rpc: RpcClient;
   transport?: Connection;
   scope?: string[];
+  cleanupScope?: string[];
   discovery: number;
   watching: boolean;
 };
@@ -48,17 +49,17 @@ export function createConnections(
   async function disconnect(
     id: string,
     reason: "logout" | "forget" | "revoked" | "close" = "logout",
+    forgottenAddress?: string,
   ) {
     const current = profiles.get(id);
     profiles.delete(id);
-    const cleared = clear(
-      id,
-      reason === "forget"
-        ? [location.origin, id]
-        : reason === "close"
-          ? undefined
-          : current?.scope,
-    );
+    let prefix = current?.cleanupScope;
+    if (reason === "close") prefix = undefined;
+    if (reason === "forget")
+      prefix = forgottenAddress
+        ? [location.origin, id, forgottenAddress]
+        : undefined;
+    const cleared = clear(id, prefix);
     set(id, { status: "signed-out", apis: {} });
     const c = current?.transport;
     if (!c) return cleared;
@@ -119,6 +120,7 @@ export function createConnections(
             profile.rpc = bind(id, profile, c);
           }
           profile.scope = scope;
+          if (scope) profile.cleanupScope = scope;
         }
       }
       set(id, {

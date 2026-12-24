@@ -279,3 +279,63 @@ test("draftIsolation survives eviction of the inactive timeline and matching thr
   view.unmount();
   scenario.reset();
 });
+
+test.each(["logout", "revocation"])(
+  "%s clears the last verified draft after identity becomes unavailable",
+  async (reason) => {
+    const { mount, saved, call } = fixture();
+    const { model, login } = await mount();
+    await login(alice);
+    type("private");
+    if (reason === "logout") call.mockRejectedValueOnce(new Error("offline"));
+    else call.mockResolvedValueOnce({ ...alice, installation_id: "" });
+    await act(async () => model.reconnect("A"));
+    expect(value()).toBe("");
+    type("memory only");
+    expect([...saved.values()]).toEqual(["private"]);
+    if (reason === "logout") await act(async () => model.disconnect("A"));
+    else {
+      call.mockRejectedValueOnce(new HttpError(403));
+      await act(async () => model.reconnect("A"));
+    }
+    await screen.findByLabelText("signed-out");
+    await login(alice);
+    expect(value()).toBe("");
+    expect(saved.size).toBe(0);
+  },
+);
+
+test.each(["forget", "edit"])(
+  "a stale %s cannot delete another tab's drafts after an address change",
+  async (action) => {
+    const { mount, saved } = fixture();
+    const { model, login } = await mount();
+    const stale = createWorkspaces();
+    await stale.load(new AbortController().signal);
+    await login(alice);
+    type("old endpoint");
+    const next = {
+      ...server,
+      mode: "secure" as const,
+      url: "https://next.example/",
+    };
+    act(() => model.saveServer("default", next, "A"));
+    expect(saved.size).toBe(0);
+    await login(alice);
+    type("new endpoint");
+    if (action === "forget") stale.forget("A");
+    else
+      stale.saveServer(
+        "default",
+        { ...next, url: "https://temporary.example/" },
+        "A",
+      );
+    expect(stale.store.getState().warning).toContain("another tab");
+    expect([...saved.values()]).toEqual(["new endpoint"]);
+    expect(db.clearDrafts).toHaveBeenCalledExactlyOnceWith([
+      location.origin,
+      "A",
+      server.url,
+    ]);
+  },
+);
