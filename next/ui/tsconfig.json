@@ -30,6 +30,7 @@
     "runtime",
     "workbench",
     "features",
+    "playground",
     "e2e",
     "playwright.config.ts",
     "next-env.d.ts",

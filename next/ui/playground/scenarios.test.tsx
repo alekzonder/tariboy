@@ -1,0 +1,130 @@
+import { expect, test, vi, afterEach } from "vitest";
+import {
+  cleanup,
+  render,
+  screen,
+  fireEvent,
+  within,
+} from "@testing-library/react";
+import { createCoreClient } from "@tariboy/core-client";
+import { createScenario } from "./scenarios";
+import { Playground } from "./controls";
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+test("resetWithoutNetwork", async () => {
+  const network = vi.fn();
+  vi.stubGlobal("fetch", network);
+  vi.stubGlobal("WebSocket", network);
+  render(<Playground initial="multiple-servers" />);
+  const rows = () =>
+    within(document.querySelector(".canvas")!).getAllByRole("link", {
+      name: /Review release notes/,
+    });
+  await screen.findByLabelText("Filter threads");
+  expect(rows()).toHaveLength(2);
+  fireEvent.click(screen.getByText("Disconnect B"));
+  expect(rows()).toHaveLength(1);
+  expect(rows()[0].textContent).toContain("Studio A");
+  fireEvent.click(screen.getByText("Reset"));
+  await screen.findByLabelText("Filter threads");
+  expect(rows()).toHaveLength(2);
+  expect(network).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["connection-loss", /Studio B.*unavailable/i],
+  ["incompatible-api", /Studio B.*incompatible/i],
+] as const)("partial results for %s", async (initial, message) => {
+  render(<Playground initial={initial} />);
+  await screen.findByLabelText("Filter threads");
+  expect(screen.getByRole("alert").textContent).toMatch(message);
+});
+
+test("events, cancellation, isolated IDs and reset with a reply in progress", async () => {
+  vi.useFakeTimers();
+  const scenario = createScenario("multiple-servers");
+  const a = createCoreClient(scenario.client("A")).core.thread;
+  const b = createCoreClient(scenario.client("B")).core.thread;
+  const list = vi.fn(),
+    stream = vi.fn();
+  await b.list.watch({}, list, (e) => expect.fail(e.message));
+  const { id } = await b.create({
+    title: "Inspect",
+    harness: "codex",
+    cwd: "/work",
+  });
+  expect(list.mock.lastCall?.[0]).toHaveLength(2);
+  expect(await a.list({})).toHaveLength(1);
+  await b.watchEvents({ id }, stream, (e) => expect.fail(e.message));
+  await b.send({ id, text: "Inspect changes" });
+  await expect(b.send({ id, text: "Follow-up" })).rejects.toThrow(
+    "Session busy",
+  );
+  const { run_id, request_id } = await b.get({ id });
+  await b.cancel({ id, run_id, request_id });
+  expect((await b.get({ id })).status).toBe("ready");
+  await b.send({ id, text: "Check again" });
+  vi.runAllTimers();
+  expect(
+    stream.mock.calls.flatMap(([batch]) => batch.events).map((e) => e.Kind),
+  ).toEqual(expect.arrayContaining(["delta", "tool", "result"]));
+  expect((await b.get({ id })).status).toBe("ready");
+  await b.send({ id, text: "Last turn" });
+  scenario.reset();
+  expect(vi.getTimerCount()).toBe(0);
+  stream.mockClear();
+  list.mockClear();
+  const fresh = createCoreClient(scenario.client("B")).core.thread;
+  expect(await fresh.list({})).toHaveLength(1);
+  await fresh.create({ cwd: "/tmp", harness: "codex" });
+  expect(list).not.toHaveBeenCalled();
+  expect(stream).not.toHaveBeenCalled();
+});
+
+test("filter the same 50 IDs across two servers, then switch to an empty workspace", async () => {
+  render(<Playground initial="hundred-threads" />);
+  const input = await screen.findByLabelText("Filter threads");
+  const rows = () => document.querySelectorAll('.canvas a[href*="/s/"]');
+  expect(rows()).toHaveLength(100);
+  fireEvent.change(input, { target: { value: "Checklist 50" } });
+  expect(rows()).toHaveLength(2);
+  fireEvent.change(screen.getByLabelText("Scenario"), {
+    target: { value: "empty-workspace" },
+  });
+  await screen.findByText(
+    "Add a server in Workspace settings to start a conversation.",
+  );
+  expect(rows()).toHaveLength(0);
+});
+
+test("permissions and refusals on send", async () => {
+  const scenario = createScenario("permission-request");
+  const thread = createCoreClient(scenario.client("A")).core.thread;
+  const id = "1";
+  const stop = await thread.watchEvents(
+    { id },
+    () => {},
+    (e) => expect.fail(e.message),
+  );
+  await thread.send({ id, text: "Test" });
+  const pending = await thread.get({ id });
+  expect(pending.status).toBe("permission");
+  expect(pending.permissions).toHaveLength(1);
+  await stop();
+  await thread.cancel({
+    id,
+    run_id: pending.run_id,
+    request_id: pending.request_id,
+  });
+  expect((await thread.get({ id })).permissions).toBeUndefined();
+  const refused = createCoreClient(createScenario("send-error").client("B"))
+    .core.thread;
+  await expect(refused.send({ id, text: "Test" })).rejects.toThrow(
+    "harness rejected request",
+  );
+});
