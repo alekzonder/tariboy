@@ -64,7 +64,7 @@
       "description": "All image capabilities are granted by default. Reusing a removed name permanently clears any remaining agent data.",
       "model": "request",
       "examples": [
-        "tariboy agent create worker --image basic --harness stub"
+        "tariboy agent create worker --image basic --harness stub --permission-mode default"
       ],
       "related": [
         "agent.assign"
@@ -148,7 +148,7 @@
           "key": "permission_mode",
           "name": "permission-mode",
           "type": "string",
-          "help": "Native session permission mode"
+          "help": "Permission policy (new agents use auto-review or deny when supported, default uses native settings)"
         },
         {
           "key": "interactive",
@@ -447,7 +447,7 @@
           "key": "permission_mode",
           "name": "permission-mode",
           "type": "string",
-          "help": "Native session permission mode"
+          "help": "Permission policy (new agents use auto-review or deny when supported, default uses native settings)"
         },
         {
           "key": "interactive",
@@ -1841,7 +1841,7 @@
           "key": "permission_mode",
           "name": "permission-mode",
           "type": "string",
-          "help": "Native permission mode"
+          "help": "Permission policy (new threads use ask when supported, default uses native settings)"
         },
         {
           "key": "harness_options",
@@ -2137,7 +2137,7 @@
           "key": "permission_mode",
           "name": "permission-mode",
           "type": "string",
-          "help": "Native permission mode"
+          "help": "Permission policy (new threads use ask when supported, default uses native settings)"
         },
         {
           "key": "harness_options",

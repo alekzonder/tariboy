@@ -407,7 +407,7 @@ func TestCatalog(t *testing.T) {
 		t.Fatal(caps, err)
 	}
 	for _, opts := range []object{{"command": "private"}, {"sandbox": true}, {"sandbox": "read-only"}} {
-		c.PermissionMode = "yolo"
+		c.PermissionMode = "full-access"
 		c.HarnessOptions = opts
 		if _, err := Open(t.Context(), c); err == nil {
 			t.Fatal("invalid options accepted")
@@ -417,7 +417,7 @@ func TestCatalog(t *testing.T) {
 	s, err := Open(t.Context(), c)
 	if err == nil {
 		s.Close()
-		t.Fatal("yolo accepted without server confirmation")
+		t.Fatal("full-access accepted without server confirmation")
 	}
 	c.PermissionMode = ""
 	c.Env = append(c.Env, "PATH="+t.TempDir())
@@ -435,9 +435,9 @@ func TestProxyAndSettings(t *testing.T) {
 			c.Proxy = &Proxy{BaseURL: "http://127.0.0.1:4567/lease/v1"}
 			c.Model = "test"
 			c.Effort = "low"
-			c.PermissionMode = "plan"
+			c.PermissionMode = "default"
 			if name == "codex" {
-				c.PermissionMode = "approve-for-me"
+				c.PermissionMode = "auto-review"
 			}
 			s, err := Open(t.Context(), c)
 			if err != nil {
@@ -828,16 +828,18 @@ func TestCodexResumeWrongDirectory(t *testing.T) {
 }
 
 func TestACPLegacyModeOptions(t *testing.T) {
-	s := Session{caps: Capabilities{Fields: map[string]Field{}}}
+	c := Config{Harness: "opencode", PermissionMode: "default"}
+	caps, _ := c.Catalog()
+	s := Session{caps: caps}
 	result := object{"modes": object{"currentModeId": "plan", "availableModes": []any{object{"id": "plan"}, object{"id": "build"}}}}
-	if err := s.configureACP(t.Context(), Config{}, result); err != nil {
+	if err := s.configureACP(t.Context(), c, result); err != nil {
 		t.Fatal(err)
 	}
 	mode := s.caps.Fields["permission_mode"]
-	if s.caps.PermissionMode != "plan" || mode.Support != Supported || strings.Join(mode.Values, ",") != "plan,build" {
+	if s.caps.PermissionMode != "default" || mode.Support != Supported || strings.Join(mode.Values, ",") != "default" {
 		t.Fatal(s.caps)
 	}
-	if err := s.configureACP(t.Context(), Config{PermissionMode: "unknown"}, result); err != ErrUnsupported {
+	if err := s.configureACP(t.Context(), c, object{}); err != nil {
 		t.Fatal(err)
 	}
 }

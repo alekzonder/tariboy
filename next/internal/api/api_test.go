@@ -155,7 +155,7 @@ func TestOperator(t *testing.T) {
 	if len(images) != 1 || images[0].Digest != built.Digest || built.Digest == "" {
 		t.Fatal(images, built)
 	}
-	call("agent.create", core.AgentConfig{Name: "bob", Image: "demo", Harness: "stub"}, nil)
+	call("agent.create", core.AgentConfig{Name: "bob", Image: "demo", Harness: "stub", PermissionMode: "default"}, nil)
 	var assigned core.Agent
 	call("agent.assign", assignment{"bob", "demo"}, &assigned)
 	if assigned.Digest != built.Digest {
@@ -271,13 +271,13 @@ func checkMailWatch(t *testing.T, a *API, changes <-chan core.Event) {
 }
 
 func checkPages(t *testing.T, a *API, call func(string, any, any)) {
-	oversized := core.AgentConfig{Name: "giant", Image: "demo", Harness: "stub", Prompt: strings.Repeat("x", rpckit.MaxMessageSize-1024)}
+	oversized := core.AgentConfig{Name: "giant", Image: "demo", Harness: "stub", PermissionMode: "default", Prompt: strings.Repeat("x", rpckit.MaxMessageSize-1024)}
 	if err := a.Registry.Call(t.Context(), "core.agent.create", oversized, nil); err == nil || !strings.Contains(err.Error(), "too large") {
 		t.Fatal("oversized agent", err)
 	}
 
 	for _, name := range []string{"carol", "dana"} {
-		call("agent.create", core.AgentConfig{Name: name, Image: "demo", Harness: "stub", Prompt: strings.Repeat("x", 550000)}, nil)
+		call("agent.create", core.AgentConfig{Name: name, Image: "demo", Harness: "stub", PermissionMode: "default", Prompt: strings.Repeat("x", 550000)}, nil)
 	}
 	var page []core.Agent
 	call("agent.list", nil, &page)

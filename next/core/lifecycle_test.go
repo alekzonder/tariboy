@@ -35,7 +35,7 @@ func TestShutdownInterruptsPrepare(t *testing.T) {
 			if _, err := r.Images.Build(project(t, "hello"), "demo", nil); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "demo", Harness: "stub", IntervalSeconds: 60}); err != nil {
+			if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "demo", Harness: "stub", PermissionMode: "default", IntervalSeconds: 60}); err != nil {
 				t.Fatal(err)
 			}
 			result := make(chan error, 1)

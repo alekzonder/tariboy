@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/url"
@@ -153,11 +154,10 @@ func (c Config) Catalog() (Capabilities, error) {
 		Send: support(features.Send), Terminal: support(features.Terminal),
 		History: Unknown, Resume: Unknown, Steering: Unknown, Permissions: Unknown, Proxy: Unknown,
 		Fields: map[string]Field{
-			"harness":         {Support: Supported, Type: "string", Values: []string{name}},
-			"cwd":             {Support: Supported, Type: "absolute-path"},
-			"model":           {Support: Supported, Type: "string", Default: "native"},
-			"effort":          {Support: Supported, Type: "string", Default: "native", ModelDependent: true},
-			"permission_mode": {Support: Supported, Type: "string", Default: "native"},
+			"harness": {Support: Supported, Type: "string", Values: []string{name}},
+			"cwd":     {Support: Supported, Type: "absolute-path"},
+			"model":   {Support: Supported, Type: "string", Default: "native"},
+			"effort":  {Support: Supported, Type: "string", Default: "native", ModelDependent: true},
 		}, HarnessOptions: map[string]Field{}}
 	switch name {
 	case "claude":
@@ -165,6 +165,7 @@ func (c Config) Catalog() (Capabilities, error) {
 	case "codex", "opencode":
 		caps.Provider = "openai"
 	}
+	c.permissionCatalog(&caps, true)
 	if !features.Session {
 		return processCatalog(caps), nil
 	}
@@ -174,7 +175,7 @@ func (c Config) Catalog() (Capabilities, error) {
 	caps.RequiresProxyModel = name == "opencode"
 	caps.AcceptsOnStart = name == "codex"
 	if name == "opencode" {
-		for _, key := range []string{"model", "effort", "permission_mode"} {
+		for _, key := range []string{"model", "effort"} {
 			f := caps.Fields[key]
 			f.Support = Unknown
 			caps.Fields[key] = f
@@ -183,12 +184,10 @@ func (c Config) Catalog() (Capabilities, error) {
 	if name == "claude" {
 		caps.Transport = "stream-json"
 		caps.Steering = Unsupported
-		caps.Fields["permission_mode"] = Field{Support: Supported, Type: "string", Default: "native", Values: []string{"default", "plan", "acceptEdits", "dontAsk"}}
 	}
 	if name == "codex" {
 		caps.Transport = "app-server"
-		caps.Fields["permission_mode"] = Field{Support: Supported, Type: "string", Default: "native", Values: []string{"yolo", "approve-for-me", "on-request", "never", "untrusted", "on-failure"}}
-		caps.HarnessOptions["sandbox"] = Field{Support: Supported, Type: "string", Default: "native", Values: []string{"read-only", "workspace-write", "danger-full-access"}}
+		caps.HarnessOptions["sandbox"] = Field{Support: Supported, Type: "string", Default: "native", Values: []string{"read-only", "workspace-write"}}
 	}
 	return caps, nil
 }
@@ -208,10 +207,6 @@ func processCatalog(c Capabilities) Capabilities {
 	if c.Harness != "codex" && c.Harness != "claude" {
 		c.Fields["effort"] = Field{Type: "string", Support: Unsupported}
 	}
-	c.Fields["permission_mode"] = Field{Type: "string", Support: Unsupported}
-	if c.Harness == "codex" {
-		c.Fields["permission_mode"] = Field{Type: "string", Support: Supported, Default: "yolo", Values: []string{"yolo", "approve-for-me"}}
-	}
 	return c
 }
 
@@ -222,17 +217,22 @@ func (c Config) validate(caps Capabilities) error {
 	if !filepath.IsAbs(c.CWD) || strings.ContainsRune(c.CWD, 0) {
 		return ErrInvalid
 	}
+	if c.PermissionMode != "" {
+		if _, err := ResolvePermission(c.subject(), c.PermissionMode, caps); err != nil {
+			return err
+		}
+	}
 	for key, value := range c.HarnessOptions {
 		opt, ok := caps.HarnessOptions[key]
 		v, isString := value.(string)
 		if !ok || !isString || !slices.Contains(opt.Values, v) {
 			return ErrUnsupported
 		}
-		if c.PermissionMode == "yolo" || c.PermissionMode == "approve-for-me" {
-			return ErrInvalid
+		if c.PermissionMode != "" && c.PermissionMode != "default" {
+			return fmt.Errorf("%w: %s conflicts with permission_mode %q for %s %s, remove the option or select default", ErrInvalid, key, c.PermissionMode, c.Harness, caps.Mode)
 		}
 	}
-	for k, v := range map[string]string{"model": c.Model, "effort": c.Effort, "permission_mode": c.PermissionMode} {
+	for k, v := range map[string]string{"model": c.Model, "effort": c.Effort} {
 		if v == "" {
 			continue
 		}
@@ -240,7 +240,7 @@ func (c Config) validate(caps Capabilities) error {
 			return ErrInvalid
 		}
 		f := caps.Fields[k]
-		if f.Support == Unsupported || k == "permission_mode" && len(f.Values) > 0 && !slices.Contains(f.Values, v) {
+		if f.Support == Unsupported {
 			return ErrUnsupported
 		}
 	}

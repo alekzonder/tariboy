@@ -70,7 +70,7 @@ Options:
       --prompt <prompt>                      Additional agent instructions (string)
       --execution-mode <execution-mode>      Default to session when supported, otherwise exec (string; one of exec, tmux, session)
       --session-policy <session-policy>      New context per run (default) or resume the previous session (string; one of fresh, persistent)
-      --permission-mode <permission-mode>    Native session permission mode (string)
+      --permission-mode <permission-mode>    Permission policy (new agents use auto-review or deny when supported, default uses native settings) (string)
       --interactive                          Select tmux (1) or leave the mode unchanged (0) (bool)
       --interval-seconds <interval-seconds>  Delay between iterations in seconds (int)
       --timeout-seconds <timeout-seconds>    Iteration time limit in seconds (int)
@@ -81,7 +81,7 @@ Options:
       --json                                 Output JSON
 
 Examples:
-  tariboy agent create worker --image basic --harness stub
+  tariboy agent create worker --image basic --harness stub --permission-mode default
 
 See also: tariboy agent assign
 ~~~
@@ -237,7 +237,7 @@ Options:
       --prompt <prompt>                      Additional agent instructions (string)
       --execution-mode <execution-mode>      Run directly, in tmux or via a native session (string; one of exec, tmux, session)
       --session-policy <session-policy>      New context per run (default) or resume the previous session (string; one of fresh, persistent)
-      --permission-mode <permission-mode>    Native session permission mode (string)
+      --permission-mode <permission-mode>    Permission policy (new agents use auto-review or deny when supported, default uses native settings) (string)
       --interactive                          Select tmux (1) or exec (0) (bool)
       --interval-seconds <interval-seconds>  Delay between iterations in seconds (int)
       --timeout-seconds <timeout-seconds>    Iteration time limit in seconds (int)
@@ -1992,7 +1992,7 @@ Options:
       --title <title>                      Conversation title (string)
       --model <model>                      Model identifier (string)
       --effort <effort>                    Reasoning effort (string)
-      --permission-mode <permission-mode>  Native permission mode (string)
+      --permission-mode <permission-mode>  Permission policy (new threads use ask when supported, default uses native settings) (string)
       --harness-options <harness-options>  Harness-specific settings as a JSON object (object)
   -h, --help                               Show help
   -v, --verbose                            Show detailed progress
@@ -2178,7 +2178,7 @@ Options:
       --title <title>                      Conversation title (string)
       --model <model>                      Model identifier (string)
       --effort <effort>                    Reasoning effort (string)
-      --permission-mode <permission-mode>  Native permission mode (string)
+      --permission-mode <permission-mode>  Permission policy (new threads use ask when supported, default uses native settings) (string)
       --harness-options <harness-options>  Harness-specific settings as a JSON object (object)
   -h, --help                               Show help
   -v, --verbose                            Show detailed progress

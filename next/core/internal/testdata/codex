@@ -11,7 +11,9 @@ for line in sys.stdin:
  if m["method"]=="initialize": reply(userAgent="codex/0.178.0")
  if m["method"] in ("thread/start","thread/resume"):
   model=m["params"].get("model","")
-  reply(thread=dict(id=session,modelProvider="tariboy"),model=model)
+  params=m["params"]
+  sandbox={"workspace-write":"workspaceWrite","read-only":"readOnly","danger-full-access":"dangerFullAccess"}
+  reply(thread=dict(id=session,modelProvider="tariboy"),model=model,approvalPolicy=params.get("approvalPolicy"),approvalsReviewer=params.get("approvalsReviewer"),sandbox=dict(type=sandbox.get(params.get("sandbox"))))
  if m["method"]=="turn/start":
   reply(turn=dict(id=turn))
   if model=="gpt-6.2-terra":

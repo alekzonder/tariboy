@@ -255,16 +255,29 @@ terminal. Keep output private, especially one-time tokens, history and logs.
 
 ### Session permissions
 
-For an idle agent, open F6, set Execution mode to `session`, then use
-F7 on Permissions and save with Ctrl+S. A blank mode uses the
-harness default. Agents automatically deny interactive permission
+Use F7 on Permissions in the thread or agent form, or pass
+`--permission-mode` on create or update. Choose the harness and execution
+mode first. Run `tariboy harness inspect NAME --mode MODE` for available
+settings. Autonomous sessions cannot use `ask` and deny remaining approval
 requests. Threads offer those requests under F2.
 
-For Codex, `yolo` sets `danger-full-access` and disables approval prompts.
-Use it only for trusted workloads. The `never` policy alone keeps the
-existing sandbox. `approve-for-me` requests workspace write access with
-automatic review. Claude has separate choices. OpenCode reports its
-ACP mode IDs when a session opens, so enter an ID manually if known.
+| Policy | Effect |
+| --- | --- |
+| `default` | Keep native settings, including any permissions already configured |
+| `read-only` | Prevent writes |
+| `ask` | Ask the operator before restricted actions |
+| `accept-edits` | Allow file edits automatically |
+| `auto-review` | Use the harness's automatic reviewer |
+| `deny` | Deny requests for additional permissions |
+| `full-access` | Bypass normal approval checks, only for trusted workloads |
+
+A new thread uses `ask`. A new agent uses `auto-review` if available,
+then `deny`. When those choices are unavailable, select a policy explicitly.
+For example, use `tariboy thread create --harness opencode --cwd . --permission-mode default`.
+OpenCode, Cursor and stub currently support only `default`.
+Updates keep omitted settings. If a new harness or execution mode cannot
+use the saved policy, change both in the same update. Replace any legacy
+native permission name with a supported policy before launching.
 
 ## Reading results
 

@@ -27,6 +27,7 @@ func Discover(ctx context.Context, c Config) (Capabilities, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	requested := c
 	c.Mode, c.discovery = "session", true
 	c.Started, c.StartupLease = nil, nil
 	c.PermissionMode, c.Effort = "", ""
@@ -49,6 +50,9 @@ func Discover(ctx context.Context, c Config) (Capabilities, error) {
 		}
 	}
 	caps.Version = s.caps.Version
+	if e := requested.checkPermissions(&caps); err == nil {
+		err = e
+	}
 	return caps, err
 }
 

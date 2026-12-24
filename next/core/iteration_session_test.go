@@ -32,7 +32,7 @@ func TestPersistentIteration(t *testing.T) {
 	if _, err := r.Images.Build(project(t, "static instructions"), "demo", nil); err != nil {
 		t.Fatal(err)
 	}
-	cfg := core.AgentConfig{Name: "bob", Image: "demo", Harness: "opencode", ExecutionMode: "session", SessionPolicy: "persistent", CWD: cwd, TimeoutSeconds: 5}
+	cfg := core.AgentConfig{Name: "bob", Image: "demo", Harness: "opencode", PermissionMode: "default", ExecutionMode: "session", SessionPolicy: "persistent", CWD: cwd, TimeoutSeconds: 5}
 	if _, err := r.Agents.Create(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestFreshIteration(t *testing.T) {
 	if _, err := r.Images.Build(project(t, "role"), "demo", nil); err != nil {
 		t.Fatal(err)
 	}
-	cfg := core.AgentConfig{Name: "bob", Image: "demo", Harness: "opencode", ExecutionMode: "session", Prompt: "user instructions", CWD: cwd, TimeoutSeconds: 2}
+	cfg := core.AgentConfig{Name: "bob", Image: "demo", Harness: "opencode", PermissionMode: "default", ExecutionMode: "session", Prompt: "user instructions", CWD: cwd, TimeoutSeconds: 2}
 	if _, err := r.Agents.Create(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +279,7 @@ for line in sys.stdin:
 	if _, err := r.Images.Build(project(t, "role"), "demo", nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "demo", Harness: "opencode", ExecutionMode: "session", SessionPolicy: "persistent", TimeoutSeconds: 6, CWD: cwd}); err != nil {
+	if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "demo", Harness: "opencode", PermissionMode: "default", ExecutionMode: "session", SessionPolicy: "persistent", TimeoutSeconds: 6, CWD: cwd}); err != nil {
 		t.Fatal(err)
 	}
 	it, err := r.Iterations.Start(ctx, "bob")
@@ -319,7 +319,7 @@ func iterationSteerAfterRestart(t *testing.T) {
 	if _, err := r.Images.Build(project(t, "role"), "demo", nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "demo", Harness: "opencode", ExecutionMode: "session", CWD: cwd, TimeoutSeconds: 10}); err != nil {
+	if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "demo", Harness: "opencode", PermissionMode: "default", ExecutionMode: "session", CWD: cwd, TimeoutSeconds: 10}); err != nil {
 		t.Fatal(err)
 	}
 	it, err := r.Iterations.Start(ctx, "bob")
@@ -475,13 +475,13 @@ mcp:
 	if err := os.WriteFile(trace, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "unsupported", Image: "demo", Harness: "stub"}); err != nil {
+	if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "unsupported", Image: "demo", Harness: "stub", PermissionMode: "default"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.Iterations.Start(ctx, "unsupported"); !errors.Is(err, harnesskit.ErrUnsupported) {
 		t.Fatal("expected MCP refusal before launching stub", err)
 	}
-	cfg := core.AgentConfig{Name: "bob", Image: "demo", Harness: "opencode", SessionPolicy: "persistent", CWD: cwd, TimeoutSeconds: 5, Capabilities: []string{"mail"}}
+	cfg := core.AgentConfig{Name: "bob", Image: "demo", Harness: "opencode", PermissionMode: "default", SessionPolicy: "persistent", CWD: cwd, TimeoutSeconds: 5, Capabilities: []string{"mail"}}
 	if _, err := r.Agents.Create(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -557,7 +557,7 @@ func TestSessionBindingsByAgent(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			cfg := core.AgentConfig{Name: name, Harness: harness, CWD: dir, Image: "demo", SessionPolicy: "persistent", TimeoutSeconds: 10}
+			cfg := core.AgentConfig{Name: name, Harness: harness, PermissionMode: "default", CWD: dir, Image: "demo", SessionPolicy: "persistent", TimeoutSeconds: 10}
 			if harness == "codex" {
 				cfg.Model = "gpt-6.2-terra"
 			}
@@ -669,14 +669,14 @@ func TestLivePersistentSettings(t *testing.T) {
 		t.Fatal(fresh)
 	}
 	finish(fresh, "")
-	if a := patch(core.AgentPatch{SessionPolicy: new("persistent"), PermissionMode: new("never")}); a.SessionID != "id1" {
+	if a := patch(core.AgentPatch{SessionPolicy: new("persistent"), PermissionMode: new("deny")}); a.SessionID != "id1" {
 		t.Fatal(a)
 	}
 	a := patch(core.AgentPatch{ExecutionMode: new("exec")})
-	if a.SessionPolicy != "fresh" || a.PermissionMode != "" || a.SessionID != "" {
+	if a.SessionPolicy != "fresh" || a.PermissionMode != "deny" || a.SessionID != "" {
 		t.Fatal(a)
 	}
-	patch(core.AgentPatch{ExecutionMode: new("session"), SessionPolicy: new("persistent"), Harness: new("opencode")})
+	patch(core.AgentPatch{ExecutionMode: new("session"), SessionPolicy: new("persistent"), Harness: new("opencode"), PermissionMode: new("default")})
 	if _, err := r.Iterations.Start(ctx, "bob"); err == nil || !strings.Contains(err.Error(), "harness") {
 		t.Fatal(err)
 	}
@@ -698,7 +698,7 @@ func TestSteerDuringStartup(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(cwd, "mode"), []byte("steer"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "demo", Harness: "opencode", CWD: cwd, TimeoutSeconds: 6}); err != nil {
+	if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "demo", Harness: "opencode", PermissionMode: "default", CWD: cwd, TimeoutSeconds: 6}); err != nil {
 		t.Fatal(err)
 	}
 	it, err := r.Iterations.Start(ctx, "bob")
@@ -730,9 +730,9 @@ cat > "$HOME/config.tmp" && mv "$HOME/config.tmp" "$HOME/config"
 			if _, err := r.Images.Build(project(t, "instructions"), "demo", nil); err != nil {
 				t.Fatal(err)
 			}
-			cfg := core.AgentConfig{Name: "bob", Image: "demo", Harness: "stub", ExecutionMode: mode}
+			cfg := core.AgentConfig{Name: "bob", Image: "demo", Harness: "stub", PermissionMode: "default", ExecutionMode: mode}
 			if mode == "session" {
-				cfg.Harness, cfg.PermissionMode = "codex", "on-request"
+				cfg.Harness, cfg.PermissionMode = "codex", "auto-review"
 			}
 			if _, err := r.Agents.Create(t.Context(), cfg); err != nil {
 				t.Fatal(err)

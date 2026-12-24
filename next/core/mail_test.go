@@ -112,7 +112,7 @@ func mailAgent(t *testing.T, r *Runtime, grants []string) AgentConfig {
 	if _, err := r.Images.Build(dir, "test", nil); err != nil {
 		t.Fatal(err)
 	}
-	cfg := AgentConfig{Name: "bob", Image: "test", Harness: "stub", Capabilities: grants}
+	cfg := AgentConfig{Name: "bob", Image: "test", Harness: "stub", PermissionMode: "default", Capabilities: grants}
 	if _, err := r.Agents.Create(t.Context(), cfg); err != nil {
 		t.Fatal(err)
 	}

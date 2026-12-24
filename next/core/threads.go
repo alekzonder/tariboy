@@ -65,6 +65,15 @@ func native(c ThreadConfig, id string) harnesskit.Config {
 	return harnesskit.Config{CWD: c.CWD, Harness: c.Harness, Model: c.Model, Effort: c.Effort, PermissionMode: c.PermissionMode, HarnessOptions: c.HarnessOptions, SessionID: id}
 }
 func validateThread(ctx context.Context, in *ThreadConfig) error {
+	caps, err := harnesskit.Catalog(in.Harness, "session")
+	if err != nil {
+		return err
+	}
+	mode, err := harnesskit.ResolvePermission(harnesskit.Thread, in.PermissionMode, caps)
+	if err != nil {
+		return err
+	}
+	in.PermissionMode = string(mode)
 	if err := native(*in, "").Validate(ctx); err != nil {
 		return err
 	}

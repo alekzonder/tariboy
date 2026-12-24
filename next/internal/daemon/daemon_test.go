@@ -130,7 +130,7 @@ func TestObstructedIdentity(t *testing.T) {
 	if _, err := r.Images.Build(dir, "test", nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "test", Harness: "stub", IntervalSeconds: 1}); err != nil {
+	if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "test", Harness: "stub", PermissionMode: "default", IntervalSeconds: 1}); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.Agents.Start(ctx, "bob"); err != nil {

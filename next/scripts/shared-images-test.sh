@@ -98,7 +98,7 @@ for order in ("tbox", "daemon", "concurrent"):
                 shown = run("tbox", "image", "show", "sample:" + tag)
                 assert local["digest"] in shown and "hello: Say hello" in shown, shown
             run("tbox", "run", "sample:remote", "claude")
-            call("agent", "create", "demo", "--image", "sample:local", "--harness", "stub")
+            call("agent", "create", "demo", "--image", "sample:local", "--harness", "stub", "--permission-mode", "default")
             iteration = call("iteration", "start", "demo")["id"]
             wait(lambda: call("iteration", "get", iteration)["status"] != "running")
             assert call("iteration", "get", iteration)["status"] == "completed"

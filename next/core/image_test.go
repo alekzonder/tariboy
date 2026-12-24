@@ -41,7 +41,7 @@ func TestAgentAndMail(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "demo", Harness: "stub"})
+	a, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "demo", Harness: "stub", PermissionMode: "default"})
 	if err != nil || a.Digest != im.Digest {
 		t.Fatal(a, err)
 	}
@@ -98,7 +98,7 @@ func TestImageRequirementsAndAgentEvents(t *testing.T) {
 	if _, err := r.Agents.Create(ctx, cfg); err == nil {
 		t.Fatal("unrecognized harness")
 	}
-	cfg.Harness = "stub"
+	cfg.Harness, cfg.PermissionMode = "stub", "default"
 	cfg.Capabilities = []string{"undeclared"}
 	if _, err := r.Agents.Create(ctx, cfg); err == nil {
 		t.Fatal("unexpected grants")
@@ -134,7 +134,7 @@ func TestUpdateUsesPinnedCapabilitiesAfterTagRemoval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := core.AgentConfig{Name: "bob", Image: "test", Harness: "stub", Capabilities: []string{"mail"}}
+	cfg := core.AgentConfig{Name: "bob", Image: "test", Harness: "stub", PermissionMode: "default", Capabilities: []string{"mail"}}
 	if _, err := r.Agents.Create(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +209,7 @@ func TestSharedPinnedAgents(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"alice", "bob"} {
-		if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: name, Harness: "stub", Image: "demo"}); err != nil {
+		if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: name, Harness: "stub", PermissionMode: "default", Image: "demo"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -288,7 +288,7 @@ func TestAgentExecutionDefaults(t *testing.T) {
 		{"tmux", "codex", "tmux", false, "tmux"},
 	}
 	for _, tc := range tests {
-		cfg := core.AgentConfig{Name: tc.name, Harness: tc.harness, Image: "demo", ExecutionMode: tc.mode, Interactive: tc.interactive}
+		cfg := core.AgentConfig{Name: tc.name, Harness: tc.harness, PermissionMode: "default", Image: "demo", ExecutionMode: tc.mode, Interactive: tc.interactive}
 		a, err := r.Agents.Create(ctx, cfg)
 		if err != nil || a.ExecutionMode != tc.want || a.SessionPolicy != "fresh" {
 			t.Errorf("create %s: %+v %v", tc.name, a, err)
@@ -298,7 +298,7 @@ func TestAgentExecutionDefaults(t *testing.T) {
 			t.Errorf("update %s: %+v %v", tc.name, a, err)
 		}
 	}
-	if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "unsupported", Image: "demo", Harness: "stub", ExecutionMode: "session"}); err == nil {
+	if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "unsupported", Image: "demo", Harness: "stub", PermissionMode: "default", ExecutionMode: "session"}); err == nil {
 		t.Fatal("accepted unsupported session")
 	}
 	if err := r.Close(); err != nil {
@@ -329,7 +329,7 @@ func TestImageChangeGrants(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	a, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "a", Harness: "stub"})
+	a, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "a", Harness: "stub", PermissionMode: "default"})
 	if err != nil || len(a.Capabilities) != 1 {
 		t.Fatal(a, err)
 	}
@@ -340,6 +340,33 @@ func TestImageChangeGrants(t *testing.T) {
 	b.Image = "a"
 	a, err = r.Agents.Update(ctx, b.Config)
 	if err != nil || len(a.Capabilities) != 1 {
+		t.Fatal(a, err)
+	}
+}
+
+func TestAgentPermissionPolicy(t *testing.T) {
+	ctx := t.Context()
+	r := runtimeForIteration(t, iterationOptions(t, "exit 1"))
+	if _, err := r.Images.Build(project(t, "role"), "demo", nil); err != nil {
+		t.Fatal(err)
+	}
+	cfg := core.AgentConfig{Name: "bob", Image: "demo", Harness: "opencode"}
+	if _, err := r.Agents.Create(ctx, cfg); err == nil {
+		t.Fatal("unavailable default accepted")
+	}
+	cfg.Harness = "codex"
+	a, err := r.Agents.Create(ctx, cfg)
+	if err != nil || a.PermissionMode != "auto-review" {
+		t.Fatal(a, err)
+	}
+	for _, p := range []core.AgentPatch{{Harness: new("opencode")}, {PermissionMode: new("ask")}} {
+		p.Name = cfg.Name
+		if _, err = r.Agents.Patch(ctx, p); err == nil {
+			t.Fatal("accepted incompatible patch")
+		}
+	}
+	a, err = r.Agents.Patch(ctx, core.AgentPatch{Name: cfg.Name, Model: new("demo")})
+	if err != nil || a.Harness != "codex" || a.PermissionMode != "auto-review" {
 		t.Fatal(a, err)
 	}
 }

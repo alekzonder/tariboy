@@ -70,7 +70,7 @@ func main() {
 	first := build(r, "exchange")
 	for _, name := range []string{"alice", "bob"} {
 		must(r.Agents.Create(ctx, core.AgentConfig{
-			Name: name, Harness: "stub", Image: "exchange",
+			Name: name, Harness: "stub", PermissionMode: "default", Image: "exchange",
 			TimeoutSeconds: 8,
 		}))
 	}

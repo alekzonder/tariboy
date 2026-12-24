@@ -14,17 +14,13 @@ import (
 )
 
 var permissions = map[string]struct{ label, detail string }{
-	"":               {"Native default", "Use harness sandbox and approval settings"},
-	"yolo":           {"Full access", "Full access · no sandbox or approvals"},
-	"never":          {"Never ask", "Keep sandbox · never request approval"},
-	"approve-for-me": {"Automatic review", "Workspace write · automatic review"},
-	"on-request":     {"Ask on request", "Keep sandbox · ask when Codex requests"},
-	"untrusted":      {"Review untrusted commands", "Keep sandbox · ask on untrusted commands"},
-	"on-failure":     {"Ask after failure", "Ask to retry outside the sandbox on failure"},
-	"default":        {"Standard approvals", "Keep sandbox · ask for restricted tools"},
-	"plan":           {"Plan only", "Keep sandbox · plan only, no edits"},
-	"acceptEdits":    {"Allow file edits", "Keep sandbox · auto-approve file edits"},
-	"dontAsk":        {"Deny when prompted", "Keep sandbox · deny tools needing approval"},
+	"default":      {"Default", "Use native sandbox and approval settings"},
+	"read-only":    {"Read only", "Prevent changes to files"},
+	"ask":          {"Ask for approval", "Ask before restricted actions"},
+	"accept-edits": {"Allow edits", "Automatically allow file edits"},
+	"auto-review":  {"Automatic review", "Have the harness review approval requests"},
+	"deny":         {"Deny restricted actions", "Deny requests for additional permissions"},
+	"full-access":  {"Full access", "Full access without normal approval checks"},
 }
 
 var settingLabels = map[string]string{
@@ -135,11 +131,12 @@ func (f *commandForm) fieldOptions(field ck.Field) fieldOptions {
 	return o
 }
 
+func (f *commandForm) harnessCatalog(name, mode string) (harnesskit.Capabilities, error) {
+	return (harnesskit.Config{Harness: name, Mode: mode, Iteration: strings.HasPrefix(f.key, "agent ")}).Catalog()
+}
+
 func (f *commandForm) harnessOptions(field ck.Field, mode, name string) fieldOptions {
-	if field.Key == "permission_mode" && mode != "session" {
-		return fieldOptions{help: "Select Session under Run to set permissions"}
-	}
-	caps, err := harnesskit.Catalog(name, mode)
+	caps, err := f.harnessCatalog(name, mode)
 	if err != nil {
 		return fieldOptions{help: "Choose a compatible harness and execution mode"}
 	}
@@ -148,10 +145,7 @@ func (f *commandForm) harnessOptions(field ck.Field, mode, name string) fieldOpt
 		return fieldOptions{help: "Unsupported by " + name + " in " + mode}
 	}
 	if field.Key == "permission_mode" {
-		if len(spec.Values) == 0 {
-			return fieldOptions{help: "Enter an ACP mode ID · blank uses the native default"}
-		}
-		return fieldOptions{values: spec.Values, help: "Blank uses the native default"}
+		return fieldOptions{values: spec.Values}
 	}
 	return fieldOptions{help: field.Help, command: "harness inspect", params: map[string]string{
 		"name": name, "mode": mode, "cwd": f.values["cwd"], "model": f.values["model"],
@@ -243,10 +237,9 @@ func (m *workspace) settingMenu(p *page, data []byte) tea.Cmd {
 	}
 	if field.Key == "permission_mode" {
 		title += " · " + f.values["harness"]
-		if strings.HasPrefix(f.key, "agent ") {
+		if strings.HasPrefix(f.key, "agent ") && f.mode() == "session" {
 			title += " · Agent denies approval requests"
 		}
-		values = append([]string{""}, values...)
 	}
 	return m.openSettingChoices(p, title, values, grants, details)
 }
@@ -260,9 +253,7 @@ func (m *workspace) openSettingChoices(p *page, title string, values, grants []s
 		label, detail := cmp.Or(v, "Native default"), details[v]
 		if field.Key == "permission_mode" {
 			label, detail = permissions[v].label, permissions[v].detail
-			if v != "" {
-				label += " · " + v
-			}
+			label += " · " + v
 		}
 		if field.Key == "execution_mode" || field.Key == "session_policy" {
 			label, detail = cmp.Or(modeLabels[v], v), v

@@ -48,9 +48,8 @@ tmux. Claude exec and tmux use a fresh UUID for each blank SessionID.
 Status reports the UUID passed to the CLI. Codex and OpenCode TUIs and Cursor need an argument shorter than
 131072 bytes. Stub reads the path itself from its single argument and
 requires an absolute TARIBOY_STUB_HARNESS in Env. Cursor uses `agent`.
-Use trusted environments only. Process launches preserve unattended
-agent permissions, including Claude bypass, Cursor force and Codex yolo
-unless you select approve-for-me. The CLI may still require onboarding.
+Use trusted environments only. Process launches add no implicit permission
+bypass. The CLI may still require onboarding.
 
 Use Stdout and Stderr for private exec output. In tmux set Tmux.LogPath
 for the combined pane log in a private directory. Neither stream appears
@@ -132,8 +131,8 @@ and environment. It ignores SessionID and never sends a prompt. Codex
 uses every page of model/list. Claude initializes with persistence disabled.
 OpenCode initializes ACP without creating a session and runs
 `opencode models --standalone`. A provider-qualified model filters that
-list. ACP effort and permission options depend on an active session.
-Inspect the running object's capabilities for these choices.
+list. ACP effort depends on an active session. ACP agent modes do not
+select permission policies.
 
 Field.Support distinguishes unknown, supported and unsupported settings.
 Values and Default describe choices. Model, Effort and PermissionMode
@@ -147,8 +146,8 @@ Use config.Catalog() to check installation in the launch environment and
 config.Executable() to resolve the same program as Start. The last PATH
 entry in Env wins when PATH is set repeatedly.
 Capabilities that need a handshake start as `unknown`. Codex 0.179.0 has
-also been verified for native resume and steering. Use 0.178.0 for the proxy,
-history and permissions. An unverified Codex
+also been verified for native resume, steering and permission settings.
+Use 0.178.0 for the proxy, history and approval events. An unverified Codex
 version retains unknown status for restore, history, steering and permissions.
 Codex history can still be queried when support is unknown. A read never
 authorizes proxy routing, restore, steering or permissions. Use
@@ -240,8 +239,7 @@ before the first prompt and uses `--resume` for an existing UUID. Initialization
 checks the CLI version and permission mode. Unverified releases can only open
 fresh sessions with native defaults and no proxy. Model aliases and available
 effort levels from initialization are hints. The provider can reject a request.
-Choose default, plan, acceptEdits or dontAsk for permission_mode. The adapter
-forwards tool approvals over stdio. Cancel sends an interrupt and clears
+The adapter forwards tool approvals over stdio. Cancel sends an interrupt and clears
 pending approvals. Claude has no verified turn-bound steering, so Send
 returns ErrBusy during generation.
 
@@ -257,12 +255,22 @@ missing-target response for the requested UUID confirms it.
 Omit model, effort and permission_mode to use native defaults. Model and effort
 choices are hints. Custom strings pass through unchanged and a harness
 can reject them. ACP applies model before effort and checks the resulting
-selection. Permission modes and sandbox choices are closed lists. The
-optional Codex harness_options
-sandbox takes read-only, workspace-write or danger-full-access.
-It conflicts with yolo (danger-full-access, never ask) and approve-for-me
-(workspace-write, on-request, auto_review). Unknown options fail validation.
-Settings apply at Open.
+selection. Settings apply at Open.
+
+Call `ResolvePermission(Thread, requested, caps)` or
+`ResolvePermission(Agent, requested, caps)` before saving a configuration.
+An empty creation request selects `ask` for threads and `auto-review` or
+`deny` for agents. If unavailable, require a choice. Explicit `default`
+preserves the harness settings. Check `Fields["permission_mode"]` on the
+catalog for the selected mode and set Iteration for an autonomous session.
+Discovery narrows the choices by version. A launch rejects a policy that
+the actual version cannot implement.
+
+Codex supports `read-only`, `deny`, `auto-review` and `full-access`.
+Only `full-access` disables the sandbox. Codex sessions allow the optional
+sandbox setting `read-only` or `workspace-write` with `default`.
+Claude supports `deny`, `accept-edits` and `full-access`. Both support
+`ask` for threads and tmux. Other harnesses support only `default`.
 
 Without Proxy the harness uses its own authentication. For managed access
 set Proxy.BaseURL to a private HTTP lease on numeric loopback ending in
@@ -281,7 +289,7 @@ Tests use local process doubles. Linux probes on 2026-12-17 and 2026-12-18 used 
 homes, dummy keys and a controlled loopback upstream. Each listed version
 returned streamed text, restored the same native ID after close and read
 one then two answers from history. Codex used gpt-5.5 with low effort and
-approve-for-me. Claude used opus with low effort and plan mode on a PATH
+automatic review. Claude used opus with low effort and plan mode on a PATH
 containing only the native executable. Additional probes exercised tool
 approval, denial, interruption and provider rejection. OpenCode
 used gpt-5.4 and gpt-5.5 and routed both the prompt and title requests. OpenCode

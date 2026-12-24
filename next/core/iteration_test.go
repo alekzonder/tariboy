@@ -78,7 +78,7 @@ func launchIteration(t *testing.T, r *core.Runtime, interactive bool, timeout in
 		t.Fatal(err)
 	}
 	ctx := t.Context()
-	if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "demo", Harness: "stub", Interactive: interactive, TimeoutSeconds: timeout}); err != nil {
+	if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "demo", Harness: "stub", PermissionMode: "default", Interactive: interactive, TimeoutSeconds: timeout}); err != nil {
 		t.Fatal(err)
 	}
 	it, err := r.Iterations.Start(ctx, "bob")
@@ -275,7 +275,7 @@ func TestIterationLaunchFailure(t *testing.T) {
 	if _, err := r.Images.Build(project(t, "hello"), "demo", nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "demo", Harness: "stub"}); err != nil {
+	if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "demo", Harness: "stub", PermissionMode: "default"}); err != nil {
 		t.Fatal(err)
 	}
 	mail, err := r.Mail.Send(ctx, core.Operator, mailkit.SendParams{To: []string{"agent:bob"}, Text: "input"})
@@ -338,7 +338,7 @@ func TestRevokeWithoutWorkingDirectory(t *testing.T) {
 	if err := os.Mkdir(cwd, 0700); err != nil {
 		t.Fatal(err)
 	}
-	cfg := core.AgentConfig{Name: "bob", Image: "test", Harness: "stub", CWD: cwd, Capabilities: []string{"mail"}}
+	cfg := core.AgentConfig{Name: "bob", Image: "test", Harness: "stub", PermissionMode: "default", CWD: cwd, Capabilities: []string{"mail"}}
 	if _, err := r.Agents.Create(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -428,7 +428,7 @@ func TestRemoveAgent(t *testing.T) {
 	if _, err := r.Iterations.Get(ctx, it.ID); err == nil {
 		t.Error("old iteration readable")
 	}
-	cfg := core.AgentConfig{Name: "bob", Image: "demo", Harness: "stub", CWD: t.TempDir()}
+	cfg := core.AgentConfig{Name: "bob", Image: "demo", Harness: "stub", PermissionMode: "default", CWD: t.TempDir()}
 	if _, err := r.Agents.Create(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -461,7 +461,7 @@ func TestRemoveAgentRetry(t *testing.T) {
 	if _, err := r.Images.Build(project(t, "hello"), "demo", nil); err != nil {
 		t.Fatal(err)
 	}
-	cfg := core.AgentConfig{Name: "bob", Image: "demo", Harness: "stub"}
+	cfg := core.AgentConfig{Name: "bob", Image: "demo", Harness: "stub", PermissionMode: "default"}
 	if _, err := r.Agents.Create(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}

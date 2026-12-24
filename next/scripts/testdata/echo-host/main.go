@@ -80,7 +80,7 @@ func checkAgent(ctx context.Context, r *core.Runtime) {
 	check(os.WriteFile("image/role.md", []byte("ping"), 0600))
 	must(r.Images.Build("image", "sample", nil))
 	create := func(name string) {
-		must(r.Agents.Create(ctx, core.AgentConfig{Name: name, Harness: "stub", Image: "sample", Capabilities: []string{"echo.ping", "echo.count", "relay.forward"}}))
+		must(r.Agents.Create(ctx, core.AgentConfig{Name: name, Harness: "stub", PermissionMode: "default", Image: "sample", Capabilities: []string{"echo.ping", "echo.count", "relay.forward"}}))
 	}
 	// A deleted recipient must not block later greetings during replay.
 	check(r.Modules.Disable(ctx, "echo"))

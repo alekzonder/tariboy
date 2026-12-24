@@ -23,7 +23,7 @@ func TestClaudeHistoryMCPArguments(t *testing.T) {
 
 func TestClaudeStreamJSON(t *testing.T) {
 	c := fake(t, "claude")
-	c.Model, c.Effort, c.PermissionMode = "alias", "low", "plan"
+	c.Model, c.Effort, c.PermissionMode = "alias", "low", "accept-edits"
 	c.Env = append(c.Env, "ANTHROPIC_AUTH_TOKEN=private", "TEST_SETTINGS=1")
 	c.Proxy = &Proxy{BaseURL: "http://127.0.0.1:4567/lease/v1"}
 	s, err := Open(t.Context(), c)
@@ -31,7 +31,7 @@ func TestClaudeStreamJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if caps := s.Capabilities(); caps.Version != "2.1.346" || caps.Proxy != Supported || caps.Steering != Unsupported || caps.PermissionMode != "plan" || caps.Effort != "low" {
+	if caps := s.Capabilities(); caps.Version != "2.1.346" || caps.Proxy != Supported || caps.Steering != Unsupported || caps.PermissionMode != "accept-edits" || caps.Effort != "low" {
 		t.Fatal(caps)
 	}
 	send := func(text string) {
@@ -176,7 +176,10 @@ func claudeChild() {
 		return
 	}
 	mode := value("--permission-mode")
-	if os.Getenv("TEST_SETTINGS") != "" && (value("--model") != "alias" || value("--effort") != "low" || mode != "plan" || os.Getenv("ANTHROPIC_BASE_URL") != "http://127.0.0.1:4567/lease" || os.Getenv("ANTHROPIC_AUTH_TOKEN") != "") {
+	if mode == "manual" || mode == "" {
+		mode = "default"
+	}
+	if os.Getenv("TEST_SETTINGS") != "" && (value("--model") != "alias" || value("--effort") != "low" || mode != "acceptEdits" || os.Getenv("ANTHROPIC_BASE_URL") != "http://127.0.0.1:4567/lease" || os.Getenv("ANTHROPIC_AUTH_TOKEN") != "") {
 		return
 	}
 	d, w := json.NewDecoder(os.Stdin), json.NewEncoder(os.Stdout)
