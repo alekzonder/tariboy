@@ -86,6 +86,7 @@ npm-deps: package-lock.json package.json ui/package.json sdk/typescript/package.
 	python3 scripts/npm-ci.py $^
 
 clients-check: npm-deps
+	bash scripts/generate-clients-test.sh
 	GO="$(GO)" bash scripts/generate-clients.sh --check
 	npm run typecheck -w @tariboy/client-tests
 	npm test -w @tariboy/client-tests
