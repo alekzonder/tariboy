@@ -271,3 +271,81 @@ test("lost reply on B is confirmed once on reconnect and preserves the next draf
   expect(screen.getAllByText("Accepted on B")).toHaveLength(1);
   expect(storage).not.toHaveBeenCalled();
 });
+
+test("two approvals on B keep A independent and preserve focus", async () => {
+  preview("multiple-permissions");
+  await openB();
+  await screen.findByLabelText("Attention center (4)");
+  fireEvent.click(screen.getByRole("button", { name: "Deny once" }));
+  await screen.findByLabelText("Attention center (3)");
+  expect(screen.queryByText("CHANGELOG.md")).toBeNull();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Allow for this session" }),
+  );
+  await screen.findByLabelText("Attention center (2)");
+  expect(screen.queryByText("Waiting for permission")).toBeNull();
+  history.back();
+  await screen.findByLabelText("Filter threads");
+  fireEvent.click(
+    within(document.querySelector(".canvas")!).getByRole("link", {
+      name: /Studio A/,
+    }),
+  );
+  await screen.findByText("CHANGELOG.md");
+  expect(
+    screen.getByRole("button", { name: "Allow for this session" }),
+  ).toBeTruthy();
+});
+
+test("rename, partial settings, unload and confirmed removal on B", async () => {
+  preview("multiple-servers");
+  await openB();
+  const follow = (name: string) =>
+    fireEvent.click(screen.getByRole("link", { name }));
+  const click = (name: string) =>
+    fireEvent.click(screen.getByRole("button", { name }));
+  const change = (name: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(name), { target: { value } });
+  follow("Rename thread");
+  change("Title", "Check release");
+  click("Rename thread");
+  await screen.findByRole("heading", { name: "Check release" });
+  follow("Thread settings");
+  await screen.findByRole("option", { name: "Ask for approval" });
+  change("Effort", "high");
+  click("Save settings");
+  await screen.findByLabelText("Message");
+  expect(screen.getAllByText("high").length).toBeGreaterThan(0);
+  change("Message", "Review");
+  click("Send");
+  await screen.findByText(/Ready to publish/, {}, { timeout: 3000 });
+  follow("Unload thread");
+  click("Unload thread");
+  await screen.findByLabelText("Message");
+  change("Message", "Draft");
+  follow("Delete thread");
+  expect(screen.getByText(/project files/i)).toBeTruthy();
+  click("Confirm deletion");
+  await screen.findByLabelText("Filter threads");
+  const links = within(document.querySelector(".canvas")!).getAllByRole(
+    "link",
+    { name: /Studio/ },
+  );
+  expect(links).toHaveLength(1);
+  expect(links[0].textContent).toContain("Studio A");
+});
+
+test("selected operation displays exact IDs, progress, public diagnostics and logs", async () => {
+  preview("multiple-permissions");
+  fireEvent.click(await screen.findByRole("link", { name: "Operations" }));
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: /Build release.*9007199254740993/,
+    }),
+  );
+  await screen.findByText(/9007199254740993 \/ 9007199254740995/);
+  expect(screen.getByText("req_build")).toBeTruthy();
+  expect(screen.getByText("Check the project directory.")).toBeTruthy();
+  expect(screen.getByText("operation.failed")).toBeTruthy();
+  expect(screen.queryByText(/private output/)).toBeNull();
+});

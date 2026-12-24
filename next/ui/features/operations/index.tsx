@@ -1,0 +1,244 @@
+import { useState } from "react";
+import { RpcError, type RpcClient } from "@tariboy/client";
+import {
+  createCoreClient,
+  version,
+  type DaemonOperationInspectResult,
+  type DaemonOperationLogsResult,
+} from "@tariboy/core-client";
+import {
+  Button,
+  Field,
+  Info,
+  ListItem,
+  Select,
+  ValidationMessage,
+} from "@tariboy/design-system";
+import {
+  defineModule,
+  diagnosticFields,
+  Link,
+  serverName,
+  useQuery,
+  useServers,
+  useWatch,
+} from "@tariboy/ui-sdk";
+import { ListChecks } from "lucide-react";
+
+const list = {
+  method: "daemon.operation.list",
+  version,
+  bind: (rpc: RpcClient) => createCoreClient(rpc).daemon.operation.list,
+};
+const inspect = {
+  method: "daemon.operation.inspect",
+  version,
+  bind: (rpc: RpcClient) => createCoreClient(rpc).daemon.operation.inspect,
+};
+const logs = {
+  method: "daemon.operation.logs",
+  version,
+  bind: (rpc: RpcClient) => createCoreClient(rpc).daemon.operation.logs,
+};
+
+export const operations = defineModule({
+  id: "operations",
+  activate({ screens, commands, slots }) {
+    screens.register({
+      id: "list",
+      title: "Operations",
+      scope: "workspace",
+      path: "operations",
+      component: Operations,
+    });
+    commands.register({
+      id: "list",
+      title: "Operations",
+      when: (ctx) =>
+        ctx.screen !== "operations.list" &&
+        !!ctx.apiAvailable?.({ api: "core", version }),
+      execute: (_, nav) => nav.open("operations.list"),
+    });
+    slots.register("sidebar.navigation", {
+      id: "list",
+      title: "Operations",
+      component: () => (
+        <Link className="item" screen="operations.list">
+          <ListChecks aria-hidden />
+          Operations
+        </Link>
+      ),
+    });
+  },
+});
+
+function Failure({ error }: { error: Error }) {
+  return (
+    <>
+      <ValidationMessage>{error.message}</ValidationMessage>
+      {error instanceof RpcError && (
+        <Info
+          rows={{ Code: String(error.code), ...diagnosticFields(error.data) }}
+        />
+      )}
+    </>
+  );
+}
+
+function Operations() {
+  const servers = useServers();
+  const [selected, select] = useState("");
+  const serverId =
+    servers.find((server) => server.id === selected)?.id ?? servers[0]?.id;
+  return (
+    <div className="column thread-page">
+      <h1>Operations</h1>
+      {!serverId ? (
+        <p>Add a server in Workspace settings.</p>
+      ) : (
+        <>
+          <Field label="Server">
+            <Select
+              value={serverId}
+              onChange={(event) => select(event.target.value)}
+              options={servers.map(({ id }) => ({
+                value: id,
+                label: serverName(servers, id),
+              }))}
+            />
+          </Field>
+          <History key={serverId} serverId={serverId} />
+        </>
+      )}
+    </div>
+  );
+}
+
+function History({ serverId }: { serverId: string }) {
+  const [before, page] = useState<bigint>();
+  const [selected, select] = useState<bigint>();
+  const { data, error, isLoading } = useQuery(
+    list,
+    { before, limit: 20 },
+    { serverId },
+  );
+  if (selected !== undefined)
+    return (
+      <>
+        <Button variant="outlined" onClick={() => select(undefined)}>
+          Back to operations
+        </Button>
+        <Details serverId={serverId} id={selected} />
+      </>
+    );
+  return (
+    <>
+      {error ? (
+        <Failure error={error} />
+      ) : isLoading ? (
+        <p role="status">Loading operations…</p>
+      ) : !data?.length ? (
+        <p>No operations found.</p>
+      ) : (
+        data.map((op) => (
+          <ListItem key={String(op.id)} onClick={() => select(op.id)}>
+            {op.title || op.kind} · #{String(op.id)} · {op.status}
+          </ListItem>
+        ))
+      )}
+      {data?.length ? (
+        <Button variant="outlined" onClick={() => page(data.at(-1)!.id)}>
+          Older operations
+        </Button>
+      ) : null}
+      {before !== undefined && (
+        <Button variant="outlined" onClick={() => page(undefined)}>
+          Latest operations
+        </Button>
+      )}
+    </>
+  );
+}
+
+function Details({ serverId, id }: { serverId: string; id: bigint }) {
+  const { data, error } = useWatch(inspect, { id }, { serverId });
+  if (error) return <Failure error={error} />;
+  if (!data) return <p role="status">Loading operation…</p>;
+  return <Timeline serverId={serverId} operation={data} />;
+}
+
+function Timeline({
+  serverId,
+  operation,
+}: {
+  serverId: string;
+  operation: DaemonOperationInspectResult;
+}) {
+  const { id, seq } = operation;
+  const limit = 40;
+  const after = seq > BigInt(limit) ? seq - BigInt(limit) : BigInt(0);
+  const { data, error } = useQuery(
+    logs,
+    { id, after, limit: after ? limit : Number(seq) },
+    { serverId },
+  );
+  return (
+    <>
+      <OperationView operation={operation} events={data} />
+      {error && <Failure error={error} />}
+    </>
+  );
+}
+
+export function OperationView({
+  operation,
+  events,
+}: {
+  operation: DaemonOperationInspectResult;
+  events?: DaemonOperationLogsResult;
+}) {
+  return (
+    <>
+      <h2>
+        {operation.title || operation.kind} · #{String(operation.id)}
+      </h2>
+      <Info
+        rows={{
+          Status: operation.status,
+          ...(operation.stage ? { Stage: operation.stage } : {}),
+          ...diagnosticFields(operation.diagnostic),
+          ...(operation.request_id
+            ? { "Request ID": operation.request_id }
+            : {}),
+        }}
+      />
+      <strong>Latest log entries</strong>
+      {operation.log_issue && (
+        <ValidationMessage>{operation.log_issue}</ValidationMessage>
+      )}
+      {events !== undefined && !events?.length && <p>No entries available.</p>}
+      {events?.map((event) => (
+        <p key={String(event.seq)}>
+          {[
+            event.time,
+            event.stage,
+            event.code,
+            event.message,
+            event.request_id &&
+              event.request_id !== operation.request_id &&
+              "Request ID " + event.request_id,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+          {(event.current !== undefined || event.total !== undefined) && (
+            <strong>
+              {" "}
+              · {event.current !== undefined ? String(event.current) : "–"}
+              {event.total !== undefined && " / " + String(event.total)}
+            </strong>
+          )}
+        </p>
+      ))}
+    </>
+  );
+}

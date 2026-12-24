@@ -123,12 +123,24 @@ export function Combobox({
 export function Select({
   options,
   ...props
-}: ComponentProps<"select"> & { options: string[] }) {
+}: ComponentProps<"select"> & {
+  options: Array<string | { value: string; label: string; disabled?: boolean }>;
+}) {
   return (
     <select {...props}>
-      {options.map((v) => (
-        <option key={v}>{v}</option>
-      ))}
+      {options.map((option) => {
+        if (typeof option === "string")
+          return <option key={option}>{option}</option>;
+        return (
+          <option
+            key={option.value}
+            value={option.value}
+            disabled={option.disabled}
+          >
+            {option.label}
+          </option>
+        );
+      })}
     </select>
   );
 }

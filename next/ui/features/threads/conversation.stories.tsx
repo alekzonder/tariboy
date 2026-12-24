@@ -44,6 +44,31 @@ function event(
     Status: "",
   };
 }
+const permissions: SchemaCoreThreadEvent[] = [
+  {
+    ...event("permission", "", "read"),
+    PermissionID: "1",
+    Category: "read",
+    Detail: thread.cwd + "/README.md",
+    Options: [
+      { id: "allow", label: "Allow once", decision: "allow", scope: "once" },
+      { id: "deny", label: "Deny once", decision: "deny", scope: "once" },
+    ],
+  },
+  {
+    ...event("permission", "", "edit"),
+    PermissionID: "2",
+    Category: "edit",
+    Options: [
+      {
+        id: "allow_session",
+        label: "Allow for this session",
+        decision: "allow",
+        scope: "session",
+      },
+    ],
+  },
+];
 const entries = [
   event("user", "Which actions need a permission check?", "question"),
   {
@@ -70,7 +95,8 @@ export function Preview({
 }) {
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState(delivery);
-  const [current, setThread] = useState({
+  const [current, setThread] = useState<CoreThreadGetResult>({
+    permissions: status === "permission" ? permissions : undefined,
     ...thread,
     status,
     request_id: status === "permission" ? "request" : undefined,
@@ -112,6 +138,19 @@ export function Preview({
             : model
         }
         cancel={() => setThread({ ...thread, request_id: undefined })}
+        decisions={{
+          refresh: async () => current,
+          respond: async ({ permission }) => {
+            const remaining = current.permissions?.filter(
+              (event) => event.PermissionID !== permission,
+            );
+            setThread(
+              remaining?.length
+                ? { ...current, permissions: remaining }
+                : thread,
+            );
+          },
+        }}
         draft={draft}
         setDraft={setDraft}
       />
@@ -122,6 +161,9 @@ export function Preview({
 export const Completed = () => <Preview />;
 export const Interrupted = () => <Preview interrupted />;
 export const Permission = () => <Preview status="permission" />;
+export const PermissionOffline = () => (
+  <Preview status="permission" interrupted />
+);
 export const Sending = () => (
   <Preview delivery={{ text: "Check the session ID" }} />
 );

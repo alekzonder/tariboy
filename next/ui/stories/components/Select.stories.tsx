@@ -28,3 +28,12 @@ export const PermissionMode = {
   args: { options: ["Default", "Read only", "Full access"] },
 };
 export const Disabled = { args: { disabled: true } };
+export const Server = {
+  parameters: { field: "Server" },
+  args: {
+    options: [
+      { label: "Studio A", value: "A" },
+      { label: "Studio B · Unavailable", value: "B", disabled: true },
+    ],
+  },
+};

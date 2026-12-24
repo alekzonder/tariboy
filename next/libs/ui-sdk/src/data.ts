@@ -155,3 +155,25 @@ export function serverName(servers: Server[], id: string) {
     ? match.name + " (" + match.url + ")"
     : match.name;
 }
+
+// RPC failures and operation diagnostics carry arbitrary JSON. Expose only public fields.
+export function diagnosticFields(data: unknown) {
+  const fields: Record<string, string> = {};
+  if (!data || typeof data !== "object") return fields;
+  const detail = "error" in data ? data.error : data;
+  if (detail && typeof detail === "object") {
+    if ("message" in detail && typeof detail.message === "string")
+      fields.Message = detail.message;
+    if ("code" in detail && typeof detail.code === "string")
+      fields.Code = detail.code;
+    if ("hint" in detail && typeof detail.hint === "string")
+      fields.Hint = detail.hint;
+  }
+  if (
+    "request_id" in data &&
+    typeof data.request_id === "string" &&
+    data.request_id
+  )
+    fields["Request ID"] = data.request_id;
+  return fields;
+}
