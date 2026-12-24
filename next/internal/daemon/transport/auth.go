@@ -31,6 +31,7 @@ const (
 )
 
 type Access struct {
+	InstallationID string
 	AllowedOrigins []string
 	Kind           Listener
 	Store          *authkit.Store
@@ -90,6 +91,9 @@ func (s *Server) requestContext(ctx context.Context) context.Context {
 	c, _ := ctx.Value(credentialsKey{}).(credentials)
 	if s.access.Kind == Public && ctx.Value(sessionKey{}) != nil && c.verify != nil {
 		ctx = api.WithActivity(ctx, c.verify)
+	}
+	if s.access.Kind != Admin && !s.access.Recovery && c.verify != nil {
+		ctx = api.WithIdentity(ctx, s.access.InstallationID, c.id)
 	}
 	ctx = logkit.WithIDs(ctx, newRequestID(), 0)
 	if s.access.Logger != nil {

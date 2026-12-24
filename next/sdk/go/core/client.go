@@ -8,7 +8,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/rpckit/sdk"
 )
 
-const Version = "1.0.0"
+const Version = "1.1.0"
 
 type SchemaCoreAgentAgent struct {
 	Capabilities    *[]string                    `json:"capabilities,omitempty"`
@@ -433,6 +433,10 @@ type SchemaDaemonDiscoverOutput struct {
 	Columns   []SchemaDaemonDiscoverColumn `json:"columns"`
 	ListField *string                      `json:"list_field,omitempty"`
 }
+type SchemaDaemonIdentityOperatorIdentity struct {
+	InstallationId string `json:"installation_id"`
+	PrincipalId    string `json:"principal_id"`
+}
 type SchemaDaemonOperationCleanupResult struct {
 	Bytes     int64 `json:"bytes"`
 	History   int   `json:"history"`
@@ -797,6 +801,8 @@ type DaemonChangedParams struct {
 }
 type DaemonDiscoverParams struct{}
 type DaemonDiscoverResult SchemaDaemonDiscoverCatalog
+type DaemonIdentityParams struct{}
+type DaemonIdentityResult SchemaDaemonIdentityOperatorIdentity
 type DaemonOperationCancelParams struct {
 	Id int64 `json:"id"`
 }
@@ -1221,6 +1227,11 @@ type DaemonClient struct {
 func (v DaemonClient) Discover(ctx context.Context, p DaemonDiscoverParams) (DaemonDiscoverResult, error) {
 	var out DaemonDiscoverResult
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "daemon.discover", p, &out)
+	return out, err
+}
+func (v DaemonClient) Identity(ctx context.Context, p DaemonIdentityParams) (DaemonIdentityResult, error) {
+	var out DaemonIdentityResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "daemon.identity", p, &out)
 	return out, err
 }
 func (v DaemonClient) Reindex(ctx context.Context, p DaemonReindexParams) (DaemonReindexResult, error) {

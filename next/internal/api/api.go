@@ -28,6 +28,27 @@ type Identity struct {
 	Version  string `json:"version"`
 }
 
+type OperatorIdentity struct {
+	InstallationID string `json:"installation_id"`
+	PrincipalID    string `json:"principal_id"`
+}
+
+type identityKey struct{}
+
+func WithIdentity(ctx context.Context, installation, principal string) context.Context {
+	return context.WithValue(ctx, identityKey{}, OperatorIdentity{installation, principal})
+}
+
+func RegisterIdentity(reg *rpckit.Registry) error {
+	return RegisterOperator(reg, "daemon.identity", nil, func(ctx context.Context, _ struct{}) (OperatorIdentity, error) {
+		id, _ := ctx.Value(identityKey{}).(OperatorIdentity)
+		if id.InstallationID == "" || id.PrincipalID == "" {
+			return OperatorIdentity{}, &rpckit.Error{Code: -32003, Message: "access denied"}
+		}
+		return id, nil
+	})
+}
+
 type OperatorCommand struct {
 	Definition *commandkit.Command `json:"definition,omitempty"`
 	Method     string              `json:"method"`
@@ -233,7 +254,7 @@ func unavailable(method string) diagnostickit.Diagnostic {
 }
 
 func (a *API) discover(ctx context.Context, r *core.Runtime) (Catalog, error) {
-	public := map[string]bool{"daemon.operation.start": true, "daemon.operation.preview": true, "daemon.status": true, "daemon.discover": true, "core.thread.watch": true, "daemon.watch": true, "daemon.unwatch": true}
+	public := map[string]bool{"daemon.operation.start": true, "daemon.operation.preview": true, "daemon.status": true, "daemon.identity": true, "daemon.discover": true, "core.thread.watch": true, "daemon.watch": true, "daemon.unwatch": true}
 	for _, cmd := range a.Commands {
 		public[cmd.Method] = true
 	}
