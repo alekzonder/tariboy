@@ -42,6 +42,7 @@ type Session struct {
 	seq                                  uint64
 	progressed                           bool
 	suppressACPEcho                      bool
+	acpEchoSuppressed                    map[string]bool
 	caps                                 Capabilities
 	codex, loading, starting, cancelling bool
 	cwd, id, turn, turnID, outcome       string
@@ -142,6 +143,7 @@ func (s *Session) finish(kind, status string) {
 	s.outcome = status
 	s.emit(Event{Kind: kind, Status: status})
 	s.turn = ""
+	s.acpEchoSuppressed = nil
 	s.cancelling = false
 	clear(s.permissions)
 }

@@ -48,11 +48,11 @@ The native session, turn and any item ID supplied at acceptance stay separate.
 The client ID stays out of native protocol frames and persistent metadata.
 Older running shims reject correlated sends before writing to the harness.
 
-ACP can echo text chunks without identifying the input. During live output
-the adapter suppresses those chunks for correlated sends and preserves native
-history reads. Mixing identified and legacy inputs while delayed echoes are
-still arriving can make an untagged echo ambiguous. Use an ID for every send
-when reconciling prompts.
+ACP can echo a message in chunks. Within a turn, the adapter remembers whether
+to suppress each native `messageId` from its first live chunk. Steering keeps
+that decision for later chunks. Native history reads remain unchanged.
+An untagged chunk or a delayed first chunk can be ambiguous when mixing
+identified and legacy inputs. Use an ID for every send when reconciling prompts.
 
 A 512 KiB event buffer lives in the shim. A sequence gap or changed run
 requires a new status snapshot and a native history read. The shim retains

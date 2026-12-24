@@ -92,7 +92,7 @@ func TestInputCorrelation(t *testing.T) {
 				if err := s.Send("legacy"); err != nil {
 					t.Fatal(err)
 				}
-				if e := nextEvent(t, s, "user"); e.ItemID != "native-echo" || e.ClientRequestID != "" {
+				if e := nextEvent(t, s, "user"); e.ItemID != "steer-legacy" || e.ClientRequestID != "" {
 					t.Fatal(e)
 				}
 				if err := s.SendRequest("declined", "c"); err != ErrRejected {
@@ -106,6 +106,48 @@ func TestInputCorrelation(t *testing.T) {
 				}
 				nextEvent(t, s, "done")
 			}
+		})
+	}
+}
+
+func TestACPEchoInterleaving(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		firstCorrelated bool
+		want            []string
+	}{
+		{"correlated then legacy", true, []string{"second", "second", ""}},
+		{"legacy then correlated", false, []string{"first", "", "first"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &Session{id: "native", turn: "turn", events: make(chan Event, 8)}
+			chunk := func(id string) {
+				s.acpUpdate(object{"sessionUpdate": "user_message_chunk", "messageId": id, "content": object{"type": "text", "text": "same"}})
+			}
+			s.suppressACPEcho = tc.firstCorrelated
+			chunk("first")
+			chunk("")
+			s.suppressACPEcho = !tc.firstCorrelated
+			chunk("second")
+			chunk("first")
+			chunk("second")
+			chunk("")
+			s.finish("done", "end_turn")
+
+			for _, id := range tc.want {
+				if e := nextEvent(t, s, "user"); e.ItemID != id {
+					t.Fatalf("want chunk from %q, got %+v", id, e)
+				}
+			}
+			nextEvent(t, s, "done")
+			// A later turn can reuse an ID with a different suppression decision.
+			s.turn = "next"
+			chunk("first")
+			s.finish("done", "end_turn")
+			if tc.firstCorrelated {
+				nextEvent(t, s, "user")
+			}
+			nextEvent(t, s, "done")
 		})
 	}
 }
@@ -375,7 +417,7 @@ func TestChild(t *testing.T) {
 					reply(obj{"outcome": "promptRequired"})
 					echo("late-echo")
 				} else {
-					echo("native-echo")
+					echo("steer-" + text)
 					reply(obj{"outcome": "injected"})
 				}
 				continue
