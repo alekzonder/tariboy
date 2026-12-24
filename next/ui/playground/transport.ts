@@ -81,6 +81,34 @@ export function createTransport(
     });
   }
   seed.forEach(create);
+  if (scenario === "reading-position") {
+    const row = rows.get("1")!;
+    const history: Event[] = Array.from({ length: 32 }, (_, i) => ({
+      Kind: i === 12 ? "tool" : "message",
+      Text:
+        i === 12
+          ? "Review complete."
+          : "Review section " +
+            (i + 1) +
+            (i === 13 ? "\n\n" + "unbroken".repeat(90) : "."),
+      ItemID: "section-" + i,
+      Seq: BigInt(i + 1),
+      SessionID: "session-1",
+      RequestID: "initial",
+      Status: "completed",
+      Detail: "Review history",
+      Command: "git status",
+      Choices: null,
+      PermissionID: "",
+    }));
+    events.set(row.id, history);
+    update({
+      ...row,
+      session_id: "session-1",
+      run_id: "run-1",
+      status: "ready",
+    });
+  }
   function finish(row: Thread) {
     clearTimeout(timers.get(row.id));
     timers.delete(row.id);
@@ -108,6 +136,7 @@ export function createTransport(
       request_id,
       status: "running",
     };
+    let gap = false;
     function emit(
       Kind: string,
       Text: string,
@@ -128,12 +157,25 @@ export function createTransport(
         ...extra,
       };
       log.push(event);
+      if (scenario === "reading-position" && ItemID === "missing") {
+        gap = true;
+        return event;
+      }
       streams.forEach((receive) =>
-        receive({ id, run_id, seq: Seq, gap: false, events: [event] }),
+        receive({
+          id,
+          run_id,
+          seq: Seq,
+          gap,
+          events: [event],
+        }),
       );
+      gap = false;
       return event;
     }
     update(active);
+    if (scenario === "reading-position")
+      emit("message", "Recovered from native history.", "missing");
     emit("delta", "Checking ", "summary");
     const tool = { Detail: "Read release notes", Command: "cat CHANGELOG.md" };
     emit("tool", "", "notes", { ...tool, Status: "running" });

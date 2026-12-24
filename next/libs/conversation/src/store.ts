@@ -2,15 +2,13 @@ import type {
   createCoreClient,
   CoreThreadEventsParams,
   CoreThreadGetResult,
-  SchemaCoreThreadEvent as Event,
 } from "@tariboy/core-client";
+import { append, mergeHistory, reconcile, type Timeline } from "./reconcile.ts";
 
 export type ConversationSource = Pick<
   ReturnType<typeof createCoreClient>["core"]["thread"],
   "watchEvents" | "get" | "history" | "send" | "cancel"
 >;
-export type ConversationItem = Event | Pick<Event, "Text" | "Kind">;
-type Timeline = Map<string, ConversationItem>;
 type Delivery = { text: string; error?: Error };
 type State = {
   ids: string[];
@@ -22,49 +20,21 @@ type State = {
   delivery?: Delivery;
 };
 
-function append(items: Timeline, events: Event[], run: string, native = false) {
-  let last = Array.from(items.keys()).at(-1);
-  for (const [index, e] of events.entries()) {
-    if (
-      !["user", "message", "delta", "tool", "result", "error", "plan"].includes(
-        e.Kind,
-      )
-    )
-      continue;
-    const kind =
-      e.Kind === "delta" ? "message" : e.Kind === "result" ? "tool" : e.Kind;
-    let key = e.ItemID
-      ? JSON.stringify([run, e.SessionID, e.RequestID, kind, e.ItemID])
-      : native
-        ? "history/" + index
-        : run + "/" + e.Seq;
-    const previous = last && items.get(last);
-    if (
-      e.Kind === "delta" &&
-      !e.ItemID &&
-      previous &&
-      "RequestID" in previous &&
-      previous.Kind === "delta" &&
-      !previous.ItemID &&
-      previous.RequestID === e.RequestID &&
-      previous.SessionID === e.SessionID
-    )
-      key = last!;
-    const prior = items.get(key);
-    items.set(
-      key,
-      kind === "tool"
-        ? { ...prior, ...e, Kind: "tool", Text: e.Text || prior?.Text || "" }
-        : e.Kind === "delta" && prior
-          ? { ...e, Text: prior.Text + e.Text }
-          : e,
-    );
-    last = key;
-  }
-}
-
-export function createConversation(id: string, source: ConversationSource) {
+export function createConversation(
+  id: string,
+  source: ConversationSource,
+  inactive: () => void,
+) {
   const listeners = new Set<() => void>();
+  const reading = {
+    top: 0,
+    anchor: "",
+    offset: 0,
+    following: true,
+    more: false,
+    expanded: new Set<string>(),
+  };
+  let prior: Timeline = new Map();
   let live: Timeline = new Map();
   let history: Timeline = new Map();
   let state: State = { ids: [], items: new Map(), isLoading: true };
@@ -72,62 +42,146 @@ export function createConversation(id: string, source: ConversationSource) {
   let cursor: { run_id: string; after: bigint } | undefined;
   let epoch = 0;
   let count = 0;
+  let bytes: number | undefined;
   let closing: Promise<void> | undefined;
   let subscription: Promise<() => Promise<void>>;
 
   function publish(change: Partial<State>) {
     state = { ...state, ...change };
+    bytes = undefined;
     listeners.forEach((fn) => fn());
   }
   function flush() {
     if (frame !== undefined) cancelAnimationFrame(frame);
     frame = undefined;
-    const items = new Map([...history, ...live]);
-    publish({ items, ids: Array.from(items.keys()) });
+    const current = reconcile(
+      history,
+      live,
+      cursor?.run_id ?? state.thread?.run_id ?? "",
+    );
+    const items = prior.size ? new Map([...prior, ...current]) : current;
+    const ids = Array.from(items.keys());
+    const last = ids.at(-1);
+    if (
+      !reading.following &&
+      last &&
+      (last !== state.ids.at(-1) ||
+        items.get(last)?.Text !== state.items.get(last)?.Text)
+    )
+      reading.more = true;
+    publish({ items, ids });
   }
-  async function read(token: number) {
-    const thread = await source.get({ id });
-    if (token !== epoch) return;
-    publish({ thread });
-    const available =
-      thread.session_id &&
-      (thread.history === "supported" ||
-        (thread.harness === "codex" && thread.history === "unknown"));
-    if (!available) {
-      publish({
-        isLoading: false,
-        notice:
-          thread.status === "new" ? undefined : "Native history unavailable.",
-      });
-      return;
-    }
-    const events = await source.history({ id, run_id: thread.run_id });
-    if (token !== epoch) return;
+  function retireRun() {
+    if (frame !== undefined) flush();
+    prior = state.items;
+    live = new Map();
     history = new Map();
-    append(history, events ?? [], thread.run_id ?? "", true);
-    flush();
-    publish({ isLoading: false });
+    cursor = undefined;
   }
   function start() {
     const token = ++epoch;
-    publish({ isLoading: true, notice: undefined, streamError: undefined });
+    let read = 0;
+    let ready = false;
+    let observed: string | undefined;
+    let gap = false;
+    let missed = false;
+    let beforeGap: Timeline | undefined;
+    publish({ isLoading: true, streamError: undefined });
+    async function refresh() {
+      const request = ++read;
+      const stale = () => token !== epoch || request !== read;
+      let notice: string | undefined;
+      try {
+        const thread = await source.get({ id });
+        if (stale()) return;
+        if (observed && observed !== thread.run_id) {
+          beforeGap = undefined;
+          publish({
+            isLoading: false,
+            notice: "Native history may be incomplete.",
+          });
+          return;
+        }
+        const cachedRun = cursor?.run_id ?? state.thread?.run_id;
+        if (thread.run_id && cachedRun && thread.run_id !== cachedRun)
+          retireRun();
+        publish({ thread });
+        if (
+          !thread.run_id ||
+          !thread.session_id ||
+          !(
+            thread.history === "supported" ||
+            (thread.harness === "codex" && thread.history === "unknown")
+          )
+        ) {
+          if (thread.status !== "new") notice = "Native history unavailable.";
+        } else {
+          const events = await source.history({ id, run_id: thread.run_id });
+          if (stale()) return;
+          const result = mergeHistory(
+            history,
+            events ?? [],
+            thread.run_id,
+            live,
+            beforeGap,
+          );
+          history = result.history;
+          notice = result.notice;
+          flush();
+        }
+      } catch {
+        notice = "Native history unavailable.";
+      }
+      if (stale()) return;
+      beforeGap = undefined;
+      publish({
+        isLoading: false,
+        notice:
+          [missed && "Some live output may be missing.", notice]
+            .filter(Boolean)
+            .join(" ") || undefined,
+      });
+    }
     function receive(batch: CoreThreadEventsParams) {
       if (token !== epoch || batch.id !== id) return;
-      if (batch.gap) publish({ notice: "Some live output may be missing." });
-      cursor = { run_id: batch.run_id, after: batch.seq };
-      const events = batch.events ?? [];
+      observed = batch.run_id;
+      const same = cursor?.run_id === batch.run_id;
+      const after = same ? cursor!.after : BigInt(0);
+      const run = cursor?.run_id ?? state.thread?.run_id;
+      const changed = !!run && run !== batch.run_id;
+      const recover =
+        gap ||
+        batch.gap ||
+        changed ||
+        (same && batch.seq > after + BigInt(batch.events?.length ?? 0));
+      gap = false;
+      if (same && batch.seq <= after && !batch.gap) return;
+      if (changed) retireRun();
+      if (recover) beforeGap = new Map(live);
+      cursor = {
+        run_id: batch.run_id,
+        after: batch.seq > after ? batch.seq : after,
+      };
+      const events = (batch.events ?? []).filter((e) => e.Seq > after);
       append(live, events, batch.run_id);
       if (events.some((e) => e.Kind !== "delta")) flush();
       else if (events.length) frame ??= requestAnimationFrame(flush);
+      if (recover) {
+        missed = true;
+        if (ready) void refresh();
+      }
     }
     function fail(error: Error) {
-      // The SDK also signals a gap when an empty session gets its first run.
-      if (error.name === "ThreadGapError" && cursor?.run_id === "") return;
-      if (token === epoch)
-        publish({
-          streamError:
-            "Live output may be incomplete. Reopen this thread to refresh.",
-        });
+      if (token !== epoch) return;
+      // The SDK reports gaps just before delivering the corresponding batch.
+      if (error.name === "ThreadGapError") {
+        gap = cursor?.run_id !== "";
+        return;
+      }
+      publish({
+        streamError:
+          "Live output may be incomplete. Reopen this thread to refresh.",
+      });
     }
     subscription = (closing ?? Promise.resolve()).then(() => {
       if (token !== epoch) return async () => {};
@@ -135,14 +189,9 @@ export function createConversation(id: string, source: ConversationSource) {
     });
     void subscription.then(
       () => {
-        if (token === epoch)
-          void read(token).catch(() => {
-            if (token === epoch)
-              publish({
-                isLoading: false,
-                notice: "Native history unavailable.",
-              });
-          });
+        if (token !== epoch) return;
+        ready = true;
+        void refresh();
       },
       () => {
         if (token === epoch)
@@ -163,6 +212,11 @@ export function createConversation(id: string, source: ConversationSource) {
       epoch++;
       if (frame !== undefined) flush();
       closing = subscription.then((stop) => stop()).catch(() => {});
+      const pending = closing;
+      void pending.then(() => {
+        if (closing === pending) closing = undefined;
+        inactive();
+      });
     };
   }
   async function send(text: string) {
@@ -197,13 +251,31 @@ export function createConversation(id: string, source: ConversationSource) {
               : new Error("Delivery status unknown"),
         },
       });
+    } finally {
+      if (!listeners.size) inactive();
     }
   }
   return {
     subscribe,
     snapshot: () => state,
     send,
+    reading,
     dismiss: () => publish({ delivery: undefined }),
-    active: () => listeners.size > 0 || !!state.delivery,
+    active: () => listeners.size > 0 || !!closing || !!state.delivery,
+    bytes: () => {
+      if (bytes !== undefined) return bytes;
+      let size = 0;
+      // Approximate retained UTF-16 payloads, including IDs and native/live overlap.
+      for (const entries of [prior, history, live]) {
+        for (const [key, item] of entries)
+          size +=
+            key.length +
+            JSON.stringify(item, (_, v) =>
+              typeof v === "bigint" ? String(v) : v,
+            ).length;
+      }
+      bytes = 2 * size + 1024;
+      return bytes;
+    },
   };
 }

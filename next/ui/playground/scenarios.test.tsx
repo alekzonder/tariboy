@@ -194,3 +194,32 @@ test("scenario follows the thread link, Back, Forward and refresh", async () => 
   fireEvent.click(await screen.findByRole("button", { name: "Send" }));
   await screen.findByText(/Failed to send/);
 });
+
+test("readingPosition keeps disclosures and reading state through reconnect and recovers a gap", async () => {
+  preview("reading-position");
+  await openB();
+  const feed = screen.getByRole("region", { name: "Conversation" });
+  const step = (await screen.findByText("Review history · completed")).closest(
+    "details",
+  )!;
+  step.open = true;
+  fireEvent(step, new Event("toggle"));
+  Object.defineProperties(feed, {
+    scrollHeight: { value: 1600 },
+    clientHeight: { value: 500 },
+  });
+  fireEvent.scroll(feed, { target: { scrollTop: 200 } });
+  fireEvent.click(screen.getByText("Disconnect B"));
+  await screen.findByRole("heading", { name: "Server unavailable" });
+  fireEvent.click(screen.getByText("Reconnect B"));
+  const restored = await screen.findByText("Review history · completed");
+  expect(restored.closest("details")?.open).toBe(true);
+  expect(screen.getByRole("region", { name: "Conversation" }).scrollTop).toBe(
+    200,
+  );
+  const input = screen.getByLabelText("Message");
+  fireEvent.change(input, { target: { value: "Show more" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await screen.findByText("Recovered from native history.");
+  expect(screen.getByRole("button", { name: "New activity" })).toBeTruthy();
+});

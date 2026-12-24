@@ -2,7 +2,12 @@
   "name": "@tariboy/conversation",
   "version": "0.1.0",
   "type": "module",
-  "files": ["src/index.ts", "src/store.ts"],
+  "files": [
+    "src/index.ts",
+    "src/store.ts",
+    "src/cache.ts",
+    "src/reconcile.ts"
+  ],
   "exports": {
     ".": "./src/index.ts"
   },

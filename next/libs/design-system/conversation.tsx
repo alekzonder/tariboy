@@ -50,16 +50,22 @@ export function ToolStep({
   title,
   text,
   open,
+  onToggle,
 }: {
   kind: "files" | "edit" | "command";
   title: string;
   text: string;
   open?: boolean;
+  onToggle?: (expanded: boolean) => void;
 }) {
   const Icon =
     kind === "edit" ? FilePenLine : kind === "files" ? Search : Terminal;
   return (
-    <details className="step" open={open}>
+    <details
+      className="step"
+      open={open}
+      onToggle={(e) => onToggle?.(e.currentTarget.open)}
+    >
       <summary>
         <Icon />
         <span>{title}</span>

@@ -1,6 +1,6 @@
 import { memo, useLayoutEffect, useRef, useState } from "react";
 import type { CoreThreadGetResult } from "@tariboy/core-client";
-import { useConversation, type ConversationItem } from "@tariboy/conversation";
+import type { useConversation, ConversationItem } from "@tariboy/conversation";
 import {
   Activity,
   Button,
@@ -27,7 +27,7 @@ import {
 } from "@tariboy/ui-sdk";
 import { Folder, Square } from "lucide-react";
 import { serverName, threadCancel, threadList, useSeen } from "./api";
-import { rejected, useThreadSource } from "./source";
+import { rejected, useThreadConversation } from "./source";
 
 export function Thread() {
   const { serverId, params } = useWorkspaceContext();
@@ -74,11 +74,7 @@ function ConnectedThread({
   thread: CoreThreadGetResult;
 }) {
   useSeen(serverId, thread, true);
-  const source = useThreadSource(serverId);
-  const model = useConversation(
-    { serverId, profileId, id: thread.id, current: thread },
-    source,
-  );
+  const model = useThreadConversation(serverId, profileId, thread);
   const [draft, setDraft] = usePreference("draft/" + thread.id, "", {
     scope: "server",
     serverId,
@@ -101,7 +97,15 @@ function ConnectedThread({
   );
 }
 
-const Item = memo(function Item({ item }: { item: ConversationItem }) {
+const Item = memo(function Item({
+  item,
+  id,
+  expanded,
+}: {
+  item: ConversationItem;
+  id: string;
+  expanded: Set<string>;
+}) {
   if (item.Kind === "user") return <Prompt>{item.Text}</Prompt>;
   if ("Status" in item) {
     if (item.Kind === "error")
@@ -117,6 +121,11 @@ const Item = memo(function Item({ item }: { item: ConversationItem }) {
     if (item.Kind === "tool")
       return (
         <ToolStep
+          open={expanded.has(id)}
+          onToggle={(open) => {
+            if (open) expanded.add(id);
+            else expanded.delete(id);
+          }}
           kind="command"
           title={[item.Detail || "Tool call", item.Status]
             .filter(Boolean)
@@ -133,35 +142,77 @@ const Item = memo(function Item({ item }: { item: ConversationItem }) {
 type Model = ReturnType<typeof useConversation>;
 function Feed({ model, title }: { model: Model; title: string }) {
   const feed = useRef<HTMLDivElement>(null);
-  const following = useRef(true);
-  const [more, setMore] = useState(false);
-  const { ids, items, isLoading, notice } = model;
+  const column = useRef<HTMLDivElement>(null);
+  const { ids, items, isLoading, notice, reading } = model;
+  const [more, setMore] = useState(reading.more);
   function bottom() {
     const el = feed.current;
     if (el) el.scrollTop = el.scrollHeight;
-    following.current = true;
+    reading.following = true;
+    reading.more = false;
     setMore(false);
   }
+  function remember(el: HTMLDivElement) {
+    if (el.scrollHeight - el.scrollTop - el.clientHeight <= 2) {
+      reading.following = true;
+      reading.more = false;
+      setMore(false);
+      return;
+    }
+    reading.following = false;
+    reading.top = el.scrollTop;
+    const top = el.getBoundingClientRect().top;
+    const children = column.current!.children;
+    const index = ids.findIndex(
+      (_, i) => children[i + 1].getBoundingClientRect().bottom > top,
+    );
+    reading.anchor = ids[index] ?? "";
+    if (reading.anchor)
+      reading.offset = children[index + 1].getBoundingClientRect().top - top;
+  }
   useLayoutEffect(() => {
-    if (following.current) bottom();
-    else setMore(true);
-  }, [items]);
+    const el = feed.current!;
+    if (reading.following) {
+      bottom();
+      return;
+    }
+    // Hold the first visible item in place even when history inserts earlier rows.
+    const index = ids.indexOf(reading.anchor);
+    const anchor = index >= 0 ? column.current!.children[index + 1] : undefined;
+    el.scrollTop = anchor
+      ? el.scrollTop +
+        anchor.getBoundingClientRect().top -
+        el.getBoundingClientRect().top -
+        reading.offset
+      : reading.top;
+    setMore(reading.more);
+  }, [items, isLoading, notice, reading]);
   return (
     <div className="feed-shell">
+      {(notice || (isLoading && !ids.length)) && (
+        <p
+          role="status"
+          style={{
+            padding: "var(--tb-space-8) var(--tb-space-12)",
+            fontSize: "var(--tb-text-caption)",
+          }}
+        >
+          {notice || "Loading conversation…"}
+        </p>
+      )}
       <div
         ref={feed}
         className="messages"
         role="region"
         aria-label="Conversation"
         tabIndex={0}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          following.current =
-            el.scrollHeight - el.scrollTop - el.clientHeight < 30;
-          if (following.current) setMore(false);
-        }}
+        onScroll={(e) => remember(e.currentTarget)}
       >
-        <div className="column" style={{ overflowWrap: "anywhere" }}>
+        <div
+          ref={column}
+          className="column"
+          style={{ overflowWrap: "anywhere" }}
+        >
           <h1
             style={{
               fontSize: "var(--tb-text-panel)",
@@ -170,10 +221,13 @@ function Feed({ model, title }: { model: Model; title: string }) {
           >
             {title}
           </h1>
-          {isLoading && <p role="status">Loading conversation…</p>}
-          {notice && <p role="status">{notice}</p>}
           {ids.map((id) => (
-            <Item key={id} item={items.get(id)!} />
+            <Item
+              key={id}
+              id={id}
+              expanded={reading.expanded}
+              item={items.get(id)!}
+            />
           ))}
         </div>
       </div>
