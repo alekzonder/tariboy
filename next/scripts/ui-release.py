@@ -130,13 +130,17 @@ def inspect_archive(path, arch, ui=None):
         require(files.keys() == PROGRAMS, path)
 
 
+def core_names(version):
+    return {f"linux-{arch}": f"tariboy_{version}_linux-{arch}.tar.gz" for arch in MACHINES}
+
+
 def ui_names(version):
     return [f"tariboy-ui_{version}_linux-{arch}.tar.gz" for arch in MACHINES]
 
 
 def verify(directory: Path, version: str, commit: str) -> None:
     check_identity(version, commit)
-    core = {f"linux-{arch}": f"tariboy_{version}_linux-{arch}.tar.gz" for arch in MACHINES}
+    core = core_names(version)
     ui = ui_names(version)
     names = ["install.sh", "release.json", *core.values()]
     check_directory(directory, [*names, "SHA256SUMS", *ui, "UI-SHA256SUMS"])
@@ -155,6 +159,7 @@ def verify(directory: Path, version: str, commit: str) -> None:
 
 def assemble(directory, ui, version, commit):
     check_identity(version, commit)
+    check_directory(directory, ["install.sh", "release.json", "SHA256SUMS", *core_names(version).values()])
     names = ui_names(version)
     check_directory(ui, names)
     for name in names:

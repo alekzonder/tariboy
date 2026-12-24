@@ -27,6 +27,40 @@ def sums(directory, filename, names):
         for name in names))
 
 
+def check_download(assets):
+    snippet = Path("docs/docs/modules/ui.mdx").read_text().split("```bash\n", 1)[1].split("\n```", 1)[0]
+    script = """
+source_dir=$1
+version=$2
+failure=$3
+package=stale
+tariboy() { echo "$version"; }
+curl() {
+    if [[ $failure == download ]]; then return 22; fi
+    cp "$source_dir/${!#}" "${!#}"
+    if [[ $failure == checksum && ${!#} == *.tar.gz ]]; then
+        echo bad >>"${!#}"
+    fi
+}
+tar() {
+    if [[ $failure == extract ]]; then echo partial; return 2; fi
+    command tar "$@"
+}
+""" + snippet + """
+status=$?
+if [[ -n $failure ]]; then
+    [[ $status == "$4" && -z ${package:-} ]]
+else
+    [[ $status == 0 && -f $package/assets/web/index.html ]]
+fi
+"""
+    env = dict(PATH="/usr/bin:/bin", HOME=assets.parent, TMPDIR=assets.parent,
+               TARIBOY_BASE_DIR=assets.parent / "base", TARIBOY_RUNTIME_DIR=assets.parent / "run")
+    for failure, status in [("", "0"), ("checksum", "1"), ("download", "22"), ("extract", "2")]:
+        subprocess.run(["bash", "-s", "--", assets, version, failure, status],
+                       input=script, text=True, env=env, check=True)
+
+
 def check_bundle(root):
     assets, ui, package = root / "assets", root / "ui", root / "package"
     assets.mkdir()
@@ -55,7 +89,13 @@ def check_bundle(root):
     missing.rename(root / "held")
     rejected(release["assemble"], assets, ui, version, commit)
     (root / "held").rename(missing)
+    link = root / "linked-assets"
+    link.symlink_to(assets)
+    before = {p: p.read_bytes() for p in assets.iterdir()}
+    rejected(release["assemble"], link, ui, version, commit)
+    assert {p: p.read_bytes() for p in assets.iterdir()} == before
     release["assemble"](assets, ui, version, commit)
+    check_download(assets)
     core_sums = (assets / "SHA256SUMS").read_text().splitlines()
     ui_sums = (assets / "UI-SHA256SUMS").read_text().splitlines()
     files = list(assets.iterdir())
