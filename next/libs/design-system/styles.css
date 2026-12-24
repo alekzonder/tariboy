@@ -185,6 +185,15 @@ body.tariboy {
     border-left: none;
     overflow-wrap: anywhere;
   }
+  .inspector dl > div {
+    align-items: flex-start;
+  }
+  .inspector dt {
+    flex: 0 0 5em;
+  }
+  .inspector dd {
+    text-align: start;
+  }
   .hide .sidebar,
   .shade {
     display: none;
@@ -948,6 +957,10 @@ body.tariboy {
     padding: var(--tb-space-16) 21px;
     overflow: auto;
     flex: 1;
+  }
+  .sheet .fields {
+    min-height: 0;
+    scroll-padding-block: var(--tb-space-8);
   }
   .fields details {
     margin: var(--tb-space-8) 0;

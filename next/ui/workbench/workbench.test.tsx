@@ -345,3 +345,246 @@ test("server API availability gates the same toolbar and palette commands", asyn
   expect(screen.queryByText("Changes")).toBeNull();
   expect(screen.queryByRole("button", { name: "Check changes" })).toBeNull();
 });
+
+test.each(["escape", "workspace", "dispose", "profile", "superseded"])(
+  "delayed command cannot affect a later dialog or context after %s",
+  async (change) => {
+    const { runtime, model } = setup();
+    await screen.findByLabelText("Filter threads");
+    let remove!: () => void;
+    const pending = Promise.withResolvers<void>();
+    const toolbar = change === "profile";
+    act(() => {
+      runtime.register({
+        id: "review",
+        activate({ commands, notifications }) {
+          remove = commands.register({
+            id: "late",
+            title: "Publish",
+            icon: () => null,
+            async execute() {
+              await pending.promise;
+              notifications.toast({ type: "success", message: "Late result" });
+              if (toolbar) throw new Error("private");
+            },
+          });
+          commands.register({
+            id: "second",
+            title: "Check again",
+            async execute() {
+              throw new Error("rejected");
+            },
+          });
+        },
+      });
+    });
+    if (toolbar) click("Publish");
+    else {
+      click("Command palette");
+      fireEvent.click(within(screen.getByRole("dialog")).getByText("Publish"));
+    }
+    if (change === "escape") {
+      fireEvent.keyDown(
+        screen.getByLabelText("Search commands and resources"),
+        { key: "Escape" },
+      );
+      click("Command palette");
+    } else if (change === "workspace") {
+      let id = "";
+      act(() => {
+        id = model.addGroup("Other");
+      });
+      fireEvent.change(screen.getByLabelText("Workspace"), {
+        target: { value: id },
+      });
+      click("Command palette");
+    } else if (change === "dispose") {
+      act(() => remove());
+    } else if (change === "superseded") {
+      click("Check again");
+      await screen.findByText(/Check again failed/);
+    } else await act(async () => model.disconnect("B"));
+    await act(async () => pending.resolve());
+    if (!toolbar)
+      expect(
+        screen.queryByRole("dialog", { name: "Command palette" }),
+      ).toBeTruthy();
+    expect(screen.queryByText("Late result")).toBeNull();
+    expect(screen.queryByText(/Publish failed/)).toBeNull();
+  },
+);
+
+test("workspace recovery preserves multi-parameter routes and skips ambiguous recents", () => {
+  history.replaceState(
+    null,
+    "",
+    "/w/gone/s/B/m/review/projects/Project%20A/items/1",
+  );
+  const { runtime, model } = setup();
+  act(() => {
+    runtime.register({
+      id: "review",
+      activate({ screens }) {
+        screens.register({
+          id: "issue",
+          scope: "server",
+          path: "projects/:project/items/:id",
+          component: () => "Issue",
+        });
+      },
+    });
+  });
+  const link = screen.getByRole("link", { name: "Open in Default" });
+  expect(link.getAttribute("href")).toBe(
+    "/w/default/s/B/m/review/projects/Project%20A/items/1",
+  );
+  fireEvent.click(link);
+  expect(screen.getByText("Issue")).toBeTruthy();
+  expect(model.recent.get("default") ?? []).toEqual([]);
+});
+
+test("resolving an earlier request keeps keyboard focus, even for matching IDs in another source", () => {
+  const { runtime } = setup();
+  let remove!: () => void;
+  act(() => {
+    runtime.register({
+      id: "review",
+      activate({ attention }) {
+        remove = attention.register({ id: "first", source: () => [item] });
+        attention.register({
+          id: "second",
+          source: () => [{ ...item, title: "Keep this request" }],
+        });
+      },
+    });
+  });
+  click("Attention center (2)");
+  const keep = screen.getByRole("button", { name: /Keep this request/ });
+  keep.focus();
+  act(() => remove());
+  expect(document.activeElement).toBe(keep);
+});
+
+test("reordering Inspector sections preserves a temporarily unavailable API's position", async () => {
+  const { runtime, model } = setup();
+  await screen.findByLabelText("Filter threads");
+  act(() => {
+    runtime.register({
+      id: "review",
+      activate({ slots }) {
+        for (const id of ["A", "B", "C"])
+          slots.register("context.sections", {
+            id,
+            title: id,
+            component: () => id,
+            when: (ctx) =>
+              id !== "A" ||
+              !!ctx.apiAvailable?.({
+                api: "core",
+                version: "1.0.0",
+                serverId: "B",
+              }),
+          });
+      },
+    });
+  });
+  const order = () =>
+    screen.getByLabelText("Inspector", { exact: true }).textContent;
+  click("Layout settings");
+  click("Move B up");
+  click("Close");
+  expect(order()).toBe("BAC");
+  const states = model.connections.states;
+  const previous = states.getState().B;
+  act(() => states.setState({ B: { ...previous, apis: {} } }));
+  expect(order()).toBe("BC");
+  click("Layout settings");
+  click("Move C up");
+  click("Close");
+  expect(order()).toBe("CB");
+  act(() => states.setState({ B: previous }));
+  expect(order()).toBe("CAB");
+});
+
+test.each([true, false])(
+  "reads belong to the open thread, mobile = %s",
+  async (mobile) => {
+    if (mobile)
+      vi.stubGlobal("matchMedia", () => ({
+        matches: true,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }));
+    const { runtime, scenario } = setup();
+    await screen.findByLabelText("Filter threads");
+    const thread = createCoreClient(scenario.client("B")).core.thread;
+    await thread.send({ id: "1", text: "wait" });
+    await screen.findByLabelText("Attention center (1)");
+    const { run_id, request_id } = await thread.get({ id: "1" });
+    await thread.cancel({ id: "1", run_id, request_id });
+    await screen.findByLabelText("Attention center (0)");
+    if (mobile) click("Toggle sidebar");
+    const updated = await screen.findByRole("link", {
+      name: /Studio B.*Updated/,
+    });
+    if (!mobile) {
+      act(() => {
+        runtime.register({
+          id: "tasks",
+          activate({ screens }) {
+            screens.register({
+              id: "task",
+              scope: "server",
+              path: "tasks/:id",
+              component: () => "Task",
+            });
+          },
+        });
+      });
+      history.pushState(null, "", "/w/default/s/B/m/tasks/tasks/1");
+      act(() => window.dispatchEvent(new PopStateEvent("popstate")));
+      expect(screen.getByText("Task")).toBeTruthy();
+      expect(updated.getAttribute("aria-current")).toBeNull();
+      expect(updated.textContent).toContain("Updated");
+    }
+    fireEvent.click(updated);
+    await screen.findByLabelText("Message");
+    if (mobile) history.back();
+    else fireEvent.click(screen.getByRole("link", { name: "Threads" }));
+    await screen.findByLabelText("Filter threads");
+    if (mobile) click("Toggle sidebar");
+    expect(screen.queryByRole("link", { name: /Updated/ })).toBeNull();
+  },
+);
+
+test("only the latest invocation can navigate or publish asynchronous feedback", async () => {
+  const { runtime } = setup();
+  const first = Promise.withResolvers<void>();
+  const second = Promise.withResolvers<void>();
+  act(() => {
+    runtime.register({
+      id: "review",
+      activate({ commands }) {
+        let attempt = 0;
+        commands.register({
+          id: "copy",
+          title: "Copy review",
+          icon: () => null,
+          async execute(_, navigation, notifications) {
+            const n = ++attempt;
+            await (n === 1 ? first : second).promise;
+            notifications.toast({ type: "success", message: "Copied " + n });
+            if (n === 1) navigation.open("core.newThread");
+          },
+        });
+      },
+    });
+  });
+  click("Copy review");
+  click("Copy review");
+  await act(async () => second.resolve());
+  expect(screen.getByText("Copied 2")).toBeTruthy();
+  await act(async () => first.resolve());
+  expect(screen.queryByText("Copied 1")).toBeNull();
+  expect(location.pathname).toBe("/w/default/threads");
+});

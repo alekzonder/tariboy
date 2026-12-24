@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useLayoutEffect, useRef } from "react";
 import {
   useNavigation,
   serverName,
@@ -12,9 +12,17 @@ import { useWorkbench } from "./provider";
 export function useCommands() {
   const {
     runtime,
-    route: { context },
+    profileKey,
+    route: { context, path },
   } = useWorkbench();
   const navigation = useNavigation();
+  const generation = useRef(0);
+  useLayoutEffect(
+    () => () => {
+      generation.current++;
+    },
+    [runtime, profileKey, path],
+  );
   return runtime
     .commands()
     .filter((command) => {
@@ -26,7 +34,15 @@ export function useCommands() {
     })
     .map((command) => ({
       ...command,
-      run: () => command.execute(context, navigation),
+      run: () => {
+        const started = generation.current;
+        return runtime.invoke(
+          command,
+          context,
+          navigation,
+          () => generation.current === started,
+        );
+      },
     }));
 }
 

@@ -43,6 +43,7 @@ function Example({
   const [open, setOpen] = useState(true);
   const close = () => setOpen(false);
   const items = ["A", "B"].map((serverId) => ({
+    sourceId: "review.requests",
     id: "review",
     title: "Review release notes",
     resource: { serverId, type: "core.thread", id: "1" },

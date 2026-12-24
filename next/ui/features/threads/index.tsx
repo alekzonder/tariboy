@@ -44,7 +44,7 @@ function ThreadDetails() {
 
 export const threads = defineModule({
   id: "core",
-  activate({ screens, slots, commands, search, attention, notifications }) {
+  activate({ screens, slots, commands, search, attention }) {
     commands.register({
       id: "create",
       title: "New thread",
@@ -64,7 +64,7 @@ export const threads = defineModule({
       title: "Copy link",
       icon: Link2,
       when: (ctx) => !!ctx.resource,
-      async execute(ctx, nav) {
+      async execute(ctx, nav, notifications) {
         const path = nav.href(ctx.screen, {
           serverId: ctx.serverId,
           params: ctx.params,

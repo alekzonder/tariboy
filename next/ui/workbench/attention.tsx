@@ -9,6 +9,8 @@ import { ListItem, Panel, ValidationMessage } from "@tariboy/design-system";
 import { useResource } from "../runtime/commands";
 import { Boundary, useWorkbench } from "../runtime/provider";
 
+type RequestRow = AttentionItem & { sourceId: string };
+
 function Source({
   source: useItems,
   publish,
@@ -28,28 +30,30 @@ function Source({
 export function useAttention() {
   const { runtime, profileKey } = useWorkbench();
   const [values, set] = useState<Record<string, readonly AttentionItem[]>>({});
-  const items: AttentionItem[] = [];
-  const sources = runtime.attention().map(({ key, owner, source }) => {
-    const id = key + profileKey;
-    items.push(...(values[id] ?? []));
-    return (
-      <Boundary key={id}>
-        <ModuleProvider value={owner}>
-          <Source
-            source={source}
-            publish={(rows) =>
-              set((prev) => {
-                const next = { ...prev };
-                if (rows.length) next[id] = rows;
-                else delete next[id];
-                return next;
-              })
-            }
-          />
-        </ModuleProvider>
-      </Boundary>
-    );
-  });
+  const items: RequestRow[] = [];
+  const sources = runtime
+    .attention()
+    .map(({ key, id: sourceId, owner, source }) => {
+      const id = key + profileKey;
+      for (const item of values[id] ?? []) items.push({ ...item, sourceId });
+      return (
+        <Boundary key={id}>
+          <ModuleProvider value={owner}>
+            <Source
+              source={source}
+              publish={(rows) =>
+                set((prev) => {
+                  const next = { ...prev };
+                  if (rows.length) next[id] = rows;
+                  else delete next[id];
+                  return next;
+                })
+              }
+            />
+          </ModuleProvider>
+        </Boundary>
+      );
+    });
   return { sources, items };
 }
 
@@ -103,15 +107,21 @@ export function Attention({
   items,
   close,
 }: {
-  items: AttentionItem[];
+  items: RequestRow[];
   close: () => void;
 }) {
   return (
     <Panel title="Attention center" close={close}>
       {items.length ? (
-        items.map((item, i) => (
+        items.map((item) => (
           <ResourceButton
-            key={JSON.stringify([item.resource, item.id, i])}
+            key={JSON.stringify([
+              item.sourceId,
+              item.resource.serverId,
+              item.resource.type,
+              item.resource.id,
+              item.id,
+            ])}
             item={item}
             close={close}
           />
