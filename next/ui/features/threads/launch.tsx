@@ -241,7 +241,11 @@ export function Launch({
                           </span>
                           {project && <small>{server}</small>}
                         </Button>
-                        <Choice className="picker" {...permissions}>
+                        <Choice
+                          key={"permissions:" + params.harness}
+                          className="picker"
+                          {...permissions}
+                        >
                           <ShieldCheck />
                         </Choice>
                       </>
@@ -261,8 +265,16 @@ export function Launch({
                       <Choice className="picker" {...harness}>
                         <HarnessMark name={harnessName(params.harness)} />
                       </Choice>
-                      <Choice className="picker" {...model} />
-                      <Choice className="picker" {...effort} />
+                      <Choice
+                        key={"model:" + params.harness}
+                        className="picker"
+                        {...model}
+                      />
+                      <Choice
+                        key={"effort:" + params.harness}
+                        className="picker"
+                        {...effort}
+                      />
                       {draft.trim() ? (
                         <SendButton
                           label="Start thread and send"
