@@ -7,6 +7,7 @@ import {
 import {
   compatible,
   ConnectionError,
+  HttpError,
   CompatibilityError,
   type RpcClient,
 } from "@tariboy/client";
@@ -22,6 +23,14 @@ import type {
   WatchOperation,
   MutationOptions,
 } from "@tariboy/ui-sdk";
+
+function transient(error: unknown) {
+  return (
+    error instanceof ConnectionError ||
+    (error instanceof HttpError &&
+      (error.status >= 500 || [408, 429].includes(error.status)))
+  );
+}
 
 type Watch = {
   start: (write: (value: unknown) => void) => Promise<() => Promise<void>>;
@@ -183,17 +192,17 @@ export function createQueries() {
           client,
         );
         const data =
-          error instanceof CompatibilityError ? undefined : result.data;
-        if (enabled)
-          return {
-            ...result,
-            stale: data !== undefined && (result.isFetching || result.isError),
-          };
+          error instanceof CompatibilityError ||
+          (result.isError && !transient(result.error))
+            ? undefined
+            : result.data;
         return {
           data,
-          error,
-          stale: data !== undefined,
-          isLoading: !error && data === undefined,
+          error: enabled ? result.error : error,
+          stale:
+            data !== undefined &&
+            (!enabled || result.isFetching || result.isError),
+          isLoading: enabled ? result.isLoading : !error && data === undefined,
         };
       },
       useWatches<P, R>(op: WatchOperation<P, R>, params: P, ids: string[]) {
@@ -205,10 +214,9 @@ export function createQueries() {
             ? {
                 start: async (write) => {
                   const fail = (error: Error) => {
-                    const data =
-                      error instanceof ConnectionError
-                        ? client.getQueryData<ReadResult<R>>(queryKey)?.data
-                        : undefined;
+                    const data = transient(error)
+                      ? client.getQueryData<ReadResult<R>>(queryKey)?.data
+                      : undefined;
                     write({
                       data,
                       stale: data !== undefined,
