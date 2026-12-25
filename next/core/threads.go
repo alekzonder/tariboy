@@ -265,11 +265,18 @@ func (s *Threads) Send(ctx context.Context, id, text string) error {
 
 // SendRequest correlates one input with its live event. Reusing an ID sends again.
 func (s *Threads) SendRequest(ctx context.Context, p ThreadSend) (ThreadSendAck, error) {
+	return s.sendRequest(ctx, p, "", "")
+}
+
+func (s *Threads) sendRequest(ctx context.Context, p ThreadSend, principal, batchID string) (ThreadSendAck, error) {
 	var ack ThreadSendAck
 	if p.Text == "" || len(p.ClientRequestID) > 128 {
 		return ack, harnesskit.ErrInvalid
 	}
 	err := s.change(ctx, p.ID, func(ctx context.Context, t *Thread) error {
+		if batchID != "" && (t.Agent != "" || t.process()) {
+			return ErrAttachmentConflict
+		}
 		if t.Agent != "" {
 			if err := s.sendAgent(ctx, t, p); err != nil {
 				return err
@@ -284,17 +291,22 @@ func (s *Threads) SendRequest(ctx context.Context, p ThreadSend) (ThreadSendAck,
 		if steer && (t.RunID == "" || p.RunID != t.RunID || p.RequestID == "") {
 			return harnesskit.ErrBusy
 		}
-		if err := s.ensure(ctx, t); err != nil {
-			return err
-		}
 		q := shim.SessionRequest{Method: "send", Text: p.Text, ClientRequestID: p.ClientRequestID, RequestID: p.RequestID}
 		if steer {
 			q.Method = "steer"
+		} else if batchID != "" {
+			q.Method = "send-idle"
 		} else if p.ClientRequestID != "" {
 			// A surviving older shim must reject the command before writing uncorrelated input.
 			q.Method = "send-request"
 		}
-		reply, err := s.target(*t).Call(ctx, q)
+		var reply shim.SessionReply
+		var err error
+		if batchID != "" {
+			reply, err = s.deliverAttachments(ctx, t, q, principal, batchID)
+		} else if err = s.ensure(ctx, t); err == nil {
+			reply, err = s.target(*t).Call(ctx, q)
+		}
 		if err != nil {
 			return err
 		}
@@ -448,7 +460,11 @@ func (s *Threads) control(ctx context.Context, id string, q shim.SessionRequest)
 		switch q.Method {
 		case "remove":
 			t.Status = "removed"
-			return s.save(ctx, t)
+			if err := s.save(ctx, t); err != nil {
+				return err
+			}
+			s.removeAttachments(ctx)
+			return nil
 		case "unload":
 			return nil
 		default:

@@ -4,12 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/alekzonder/tariboy/next/core/internal/storage/migrations/sqlite"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/paths"
+	"github.com/pressly/goose/v3"
 )
 
 func TestOwnership(t *testing.T) {
@@ -177,5 +180,46 @@ func TestRefuseFutureCoreSchema(t *testing.T) {
 	if s, err := Open(base); err == nil {
 		s.Close()
 		t.Fatal("accepted future core database")
+	}
+}
+
+func TestAttachmentUpgrade(t *testing.T) {
+	base := t.TempDir()
+	if err := paths.EnsureFormat(base); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(base, "core.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := fs.Sub(migrations, "migrations/sqlite")
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider, err := goose.NewProvider(goose.DialectSQLite3, db, files, goose.WithDisableGlobalRegistry(true), goose.WithGoMigrations(sqlite.AgentInstance()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(t.Context(), 3); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO threads VALUES('existing','/work','','{}')"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		s, err := Open(base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var n int
+		if err := s.DB.QueryRow("SELECT count(*) FROM threads LEFT JOIN attachments ON attachments.thread_id = threads.id WHERE threads.id = 'existing'").Scan(&n); err != nil || n != 1 {
+			t.Fatal(n, err)
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
