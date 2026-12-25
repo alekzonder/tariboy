@@ -107,7 +107,7 @@ func (p *Peer) write() {
 	for {
 		select {
 		case b := <-p.send:
-			if !authorized(p.ctx) {
+			if !Authorized(p.ctx) {
 				return
 			}
 			ctx, cancel := context.WithTimeout(p.ctx, 5*time.Second)

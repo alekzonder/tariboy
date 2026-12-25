@@ -134,7 +134,7 @@ func (r *Registry) invoke(ctx context.Context, q request) (result any, err error
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if !authorized(ctx) {
+	if !Authorized(ctx) {
 		return nil, &Error{Code: -32001, Message: "access denied"}
 	}
 	if r != nil && !strings.HasPrefix(q.Method, "rpc.") {
@@ -180,7 +180,8 @@ func WithAuthorization(ctx context.Context, check func() bool) context.Context {
 	return context.WithValue(ctx, authorizationKey{}, check)
 }
 
-func authorized(ctx context.Context) bool {
+// Authorized rechecks the credential before an operation commits private data.
+func Authorized(ctx context.Context) bool {
 	check, ok := ctx.Value(authorizationKey{}).(func() bool)
 	return !ok || (check != nil && check())
 }
