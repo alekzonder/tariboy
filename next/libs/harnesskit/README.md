@@ -145,11 +145,10 @@ no cache. The CLI catalog cannot establish access through a provider.
 Use config.Catalog() to check installation in the launch environment and
 config.Executable() to resolve the same program as Start. The last PATH
 entry in Env wins when PATH is set repeatedly.
-Capabilities that need a handshake start as `unknown`. Codex 0.179.0 has
-also been verified for native resume, steering and permission settings.
-Codex 0.180.0 supports native fork and resume with the `default` permission mode.
-Use 0.178.0 for the proxy, history and approval events. An unverified Codex
-version retains unknown status for restore, history, steering and permissions.
+Capabilities that need a handshake start as `unknown`. Codex 0.179.0 supports
+native resume and steering. Codex 0.180.0 supports native fork and resume.
+Use 0.178.0 for the proxy and verified history. An unverified Codex
+version retains unknown status for restore, history and steering.
 Codex history can still be queried when support is unknown. A read never
 authorizes proxy routing, restore, steering or permissions. Use
 `session.Capabilities()` after opening. A nil Env inherits the parent
@@ -261,8 +260,9 @@ The native stop reason `refusal` is a completed response.
 
 Install the native `claude` executable. Open assigns a UUID with `--session-id`
 before the first prompt and uses `--resume` for an existing UUID. Initialization
-checks the CLI version and permission mode. Unverified releases can only open
-fresh sessions with native defaults and no proxy. Model aliases and available
+checks the requested permission mode against `current_permission_mode`.
+Unverified releases can open fresh sessions with native model and effort
+defaults and no proxy. Model aliases and available
 effort levels from initialization are hints. The provider can reject a request.
 The adapter forwards tool approvals over stdio. Cancel sends an interrupt and clears
 pending approvals. Claude has no verified turn-bound steering, so Send
@@ -287,12 +287,15 @@ Call `ResolvePermission(Thread, requested, caps)` or
 An empty creation request selects `ask` for threads and `auto-review` or
 `deny` for agents. If unavailable, require a choice. Explicit `default`
 preserves the harness settings. Use `config.PermissionCatalog(ctx)` for the
-selected mode and set Iteration for an autonomous session. The method probes
-`--version` on the launch PATH and narrows `Fields["permission_mode"]`
-to verified choices. Version probes apply the managed credential filter to
-the inherited environment even before a proxy is configured. If no version
-is available, choose `default` explicitly.
-Launch checks the actual executable or session handshake again.
+selected mode and set Iteration for an autonomous session. For an installed
+CLI, `Fields["permission_mode"]` depends on the adapter and execution mode.
+The credential-filtered version probe supplies metadata and fork support.
+If the executable is missing, choose `default` explicitly.
+
+For an explicit policy other than `default`, Codex and Claude sessions
+check the native response before sending a prompt. A missing or mismatched
+setting fails startup. Exec and tmux pass native flags directly to the CLI.
+They have no session handshake to confirm the effective policy.
 
 Codex supports `read-only`, `deny`, `auto-review` and `full-access`.
 Only `full-access` disables the sandbox. Codex sessions allow the optional

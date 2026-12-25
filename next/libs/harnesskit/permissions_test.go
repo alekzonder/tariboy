@@ -91,21 +91,70 @@ func TestPermissionLaunch(t *testing.T) {
 	}
 }
 
-func TestPermissionVersion(t *testing.T) {
-	c := fake(t, "codex")
-	c.Env = append(c.Env, "UNKNOWN_VERSION=1")
-	caps, _ := Discover(t.Context(), c)
-	if !slices.Equal(caps.Fields["permission_mode"].Values, []string{"default"}) {
-		t.Fatal(caps)
+func TestPermissionWithoutVersionProbe(t *testing.T) {
+	for _, name := range []string{"codex", "claude"} {
+		for _, mode := range []string{"session", "exec", "tmux"} {
+			c := processFixture(t, name, mode, "exit 1")
+			c.PermissionMode = "deny"
+			caps, err := c.PermissionCatalog(t.Context())
+			if err != nil || !slices.Contains(caps.Fields["permission_mode"].Values, "deny") {
+				t.Errorf("%s %s: %v, %v", name, mode, caps.Fields["permission_mode"], err)
+			}
+			if _, err := Preflight(t.Context(), c); err != nil {
+				t.Errorf("%s %s: %v", name, mode, err)
+			}
+		}
 	}
-	c.PermissionMode = "ask"
-	if _, err := Open(t.Context(), c); !errors.Is(err, ErrUnsupported) {
-		t.Fatal(err)
+}
+
+func TestPermissionPrerelease(t *testing.T) {
+	c := processFixture(t, "claude", "exec", "echo 2.1.346-beta")
+	caps, err := c.PermissionCatalog(t.Context())
+	if err != nil || caps.Version == caps.VerifiedVersion || !slices.Contains(caps.Fields["permission_mode"].Values, "accept-edits") {
+		t.Fatalf("prerelease misidentified or missing policy: %v, %v", caps, err)
 	}
-	c = processFixture(t, "claude", "exec", `if [ "$1" = --version ]; then echo 2.1.346-beta; fi`)
-	c.PermissionMode = "accept-edits"
-	if caps, err := Preflight(t.Context(), c); !errors.Is(err, ErrUnsupported) || !slices.Equal(caps.Fields["permission_mode"].Values, []string{"default"}) {
-		t.Fatal(caps, err)
+}
+
+func TestPermissionUnknownVersion(t *testing.T) {
+	for _, name := range []string{"codex", "claude"} {
+		t.Run(name, func(t *testing.T) {
+			c := fake(t, name)
+			c.Env = append(c.Env, "UNKNOWN_VERSION=1")
+			c.PermissionMode = "ask"
+			caps, err := Discover(t.Context(), c)
+			if err != nil || caps.Fields["permission_mode"].Default != "ask" {
+				t.Errorf("discovery: %v, %v", caps.Fields["permission_mode"], err)
+			}
+			s, err := Open(t.Context(), c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			if got := s.Capabilities(); got.PermissionMode != "ask" || got.Permissions != Supported {
+				t.Fatal(got)
+			}
+			if err := s.Send("ask"); err != nil {
+				t.Fatal(err)
+			}
+			if name == "codex" {
+				nextEvent(t, s, "delta")
+			}
+			if err := s.Respond(nextEvent(t, s, "permission").PermissionID, "deny"); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestUnconfirmedPermissionUnknownVersion(t *testing.T) {
+	for _, name := range []string{"codex", "claude"} {
+		c := fake(t, name)
+		c.Env = append(c.Env, "UNKNOWN_VERSION=1", "IGNORE_PERMISSION=1")
+		c.PermissionMode = "deny"
+		if s, err := Open(t.Context(), c); err == nil {
+			s.Close()
+			t.Errorf("%s accepted unconfirmed permission mode", name)
+		}
 	}
 }
 
@@ -175,7 +224,7 @@ echo codex-cli 0.178.0`)
 				c.Env = nil
 			}
 			caps, err := c.PermissionCatalog(t.Context())
-			if err != nil || caps.Fields["permission_mode"].Default != "auto-review" {
+			if err != nil || caps.Version != "0.178.0" || caps.Fields["permission_mode"].Default != "auto-review" {
 				t.Errorf("permission catalog could not verify the clean probe: %v, %v", caps.Version, err)
 			}
 			c.PermissionMode = "auto-review"

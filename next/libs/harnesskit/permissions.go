@@ -65,9 +65,9 @@ func ResolvePermission(subject, requested string, caps Capabilities) (Permission
 	return PermissionMode(requested), nil
 }
 
-func (c Config) permissionCatalog(caps *Capabilities, verified bool) {
+func (c Config) permissionCatalog(caps *Capabilities, available bool) {
 	values := []string{"default"}
-	if verified {
+	if available {
 		ask := DescribeMode(caps.Mode).Session || caps.Mode == "tmux"
 		switch caps.Harness {
 		case "codex":
@@ -86,36 +86,22 @@ func (c Config) permissionCatalog(caps *Capabilities, verified bool) {
 	caps.Fields["permission_mode"] = field
 }
 
-// PermissionCatalog verifies the executable on the launch PATH without starting
-// a conversation. Missing or unverifiable programs allow only native defaults.
+// PermissionCatalog returns adapter policies for installed programs.
+// Version discovery supplies metadata and native fork support only.
 func (c Config) PermissionCatalog(ctx context.Context) (Capabilities, error) {
 	caps, err := c.Catalog()
 	if err != nil || len(caps.Fields["permission_mode"].Values) == 1 {
 		return caps, err
 	}
 	bin, err := c.Executable()
-	verified := false
-	if err == nil {
-		version, _ := c.probeVersion(ctx, bin)
-		verified = c.verifiedPermissions(version)
-		caps.setVersion(version)
-		if !verified && caps.Fork != Supported {
-			caps.Version = ""
-		}
+	if err != nil {
+		c.permissionCatalog(&caps, false)
+		return caps, ctx.Err()
 	}
-	c.permissionCatalog(&caps, verified)
+	version, _ := c.probeVersion(ctx, bin)
+	caps.setVersion(version)
+	if _, numeric, _ := parseVersion(version); numeric != version {
+		caps.Version = ""
+	}
 	return caps, ctx.Err()
-}
-
-func (c Config) verifiedPermissions(version string) bool {
-	return version != "" && (version == verifiedVersion[c.Harness] || c.Harness == "codex" && version == "0.179.0")
-}
-
-func (c Config) checkPermissions(caps *Capabilities) error {
-	c.permissionCatalog(caps, c.verifiedPermissions(caps.Version))
-	if c.PermissionMode == "" {
-		return nil
-	}
-	_, err := ResolvePermission(c.subject(), c.PermissionMode, *caps)
-	return err
 }

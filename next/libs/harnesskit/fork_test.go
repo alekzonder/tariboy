@@ -73,10 +73,8 @@ func TestCodexForkProbe(t *testing.T) {
 		if err != nil || caps.Fork != want {
 			t.Errorf("catalog %s: %v, %v", version, caps.Fork, err)
 		}
-		if version == "0.180.0" {
-			if _, err := ResolvePermission(Thread, "ask", caps); !errors.Is(err, ErrUnsupported) {
-				t.Error("0.180.0 permits unverified ask")
-			}
+		if _, err := ResolvePermission(Thread, "ask", caps); err != nil {
+			t.Errorf("ask on %s: %v", version, err)
 		}
 		caps, err = Preflight(t.Context(), c)
 		if want == Unsupported {
@@ -99,15 +97,16 @@ func TestForkProxyVersionRedacted(t *testing.T) {
 	}
 }
 
-func TestCodex180ForkKeepsNativeDefaults(t *testing.T) {
+func TestCodex180ForkPermissions(t *testing.T) {
 	c := fake(t, "codex")
 	c.Env = append(c.Env, "CODEX_VERSION=0.180.0")
 	c.ForkSessionID = "original"
 	c.PermissionMode = "ask"
-	if _, err := Open(t.Context(), c); !errors.Is(err, ErrUnsupported) {
-		t.Errorf("ask: %v", err)
+	s, err := Open(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
 	}
-	c.PermissionMode = "default"
+	s.Close()
 	c.Proxy = &Proxy{BaseURL: "http://127.0.0.1:4567/lease/v1"}
 	if _, err := Open(t.Context(), c); !errors.Is(err, ErrUnsupported) {
 		t.Errorf("proxy: %v", err)

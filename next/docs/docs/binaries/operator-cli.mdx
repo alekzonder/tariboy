@@ -296,7 +296,15 @@ A new thread uses `ask`. A new agent uses `auto-review` if available,
 then `deny`. When those choices are unavailable, select a policy explicitly.
 For example, use `tariboy thread create --harness opencode --cwd . --permission-mode default`.
 OpenCode, Cursor and stub currently support only `default`. The server also
-requires explicit `default` for missing or unverified harness versions.
+requires explicit `default` when the executable is missing.
+
+Installed Codex and Claude Code offer the same permission choices across
+CLI versions for a given execution mode. In a session, an explicit policy
+other than `default` must match the settings returned at startup before
+Tariboy sends a prompt. Exec and tmux pass native CLI flags directly and
+cannot confirm the resulting policy. The [proxy](../architecture/ai-proxy.mdx)
+has separate version requirements.
+
 Updates keep omitted settings, including an older blank permission value. If a new harness or execution mode cannot
 use the saved policy, change both in the same update. Replace any legacy
 native permission name with a supported policy before launching.

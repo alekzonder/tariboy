@@ -97,29 +97,30 @@ func (s *Session) openClaude(ctx context.Context, c Config) error {
 			return ErrRejected
 		}
 		r := child(m, "response")
+		s.mu.Lock()
+		defer s.mu.Unlock()
 		caps := &s.caps
 		caps.Version = str(r, "claude_code_version")
-		if err := c.checkPermissions(caps); err != nil {
-			return err
-		}
 		caps.PermissionMode = cmp.Or(c.PermissionMode, "default")
+		expected := claudePermissions[c.PermissionMode]
+		if expected == "manual" {
+			expected = "default"
+		}
+		actual := str(r, "current_permission_mode")
+		if expected != "" && actual != expected {
+			return ErrRejected
+		}
+		if actual != "" {
+			caps.Permissions = Supported
+		}
 		if caps.Version != verifiedVersion["claude"] {
 			if c.Proxy != nil || c.SessionID != "" || c.Effort != "" || c.Model != "" {
 				return ErrUnsupported
 			}
 			return nil
 		}
-		expected := claudePermissions[c.PermissionMode]
-		if expected == "manual" {
-			expected = "default"
-		}
-		if expected != "" && str(r, "current_permission_mode") != expected {
-			return ErrRejected
-		}
 		caps.Model, caps.Effort = c.Model, c.Effort
-		s.mu.Lock()
-		caps.Resume, caps.History, caps.Permissions = Supported, support(s.claude.dir != ""), Supported
-		s.mu.Unlock()
+		caps.Resume, caps.History = Supported, support(s.claude.dir != "")
 		if c.Proxy != nil {
 			caps.Proxy = Supported
 		}

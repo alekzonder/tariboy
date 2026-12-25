@@ -179,9 +179,9 @@ Cursor and stub reject an image with MCP before sending a prompt.
 Once connected, the harness handles tool errors and approvals.
 
 Codex 0.178.0, 0.179.0 and 0.180.0 support native fork and resume.
-For 0.180.0 select `--permission-mode default` without proxy or steering.
 Steering is available on 0.178.0 and 0.179.0. Use 0.178.0 for
-verified history, approval events and the [proxy](ai-proxy.mdx).
+verified history and the [proxy](ai-proxy.mdx). Codex and Claude check
+explicit permission policies in the session handshake on every version.
 
 ## Recovery and history
 

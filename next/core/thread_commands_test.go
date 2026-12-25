@@ -192,23 +192,19 @@ func TestPermissionLaunchVersion(t *testing.T) {
 	}
 	cfg := mailAgent(t, r, nil)
 	cfg.Harness, cfg.Name, cfg.PermissionMode = "codex", "alice", ""
-	if _, err := r.Agents.Create(ctx, cfg); !errors.Is(err, harnesskit.ErrUnsupported) {
-		t.Error("unverified agent default", err)
+	if a, err := r.Agents.Create(ctx, cfg); err != nil || a.PermissionMode != "auto-review" {
+		t.Error("agent default", a.PermissionMode, err)
 	}
-	if _, err := r.Agents.Patch(ctx, AgentPatch{Name: "bob", Harness: new("codex"), PermissionMode: new("deny")}); !errors.Is(err, harnesskit.ErrUnsupported) {
-		t.Error("unverified agent patch", err)
+	if a, err := r.Agents.Patch(ctx, AgentPatch{Name: "bob", Harness: new("codex"), PermissionMode: new("deny")}); err != nil || a.PermissionMode != "deny" {
+		t.Error("agent patch", a.PermissionMode, err)
 	}
-	c := ThreadConfig{Harness: "codex", CWD: dir}
-	if _, err := r.Threads.Create(ctx, c); !errors.Is(err, harnesskit.ErrUnsupported) {
-		t.Error("unverified thread default", err)
+	th, err := r.Threads.Create(ctx, ThreadConfig{Harness: "codex", CWD: dir})
+	if err != nil || th.PermissionMode != "ask" {
+		t.Fatal("thread default", th.PermissionMode, err)
 	}
-	c.PermissionMode = "default"
-	th, err := r.Threads.Create(ctx, c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.Threads.Patch(ctx, ThreadPatch{ID: th.ID, PermissionMode: new("ask")}); !errors.Is(err, harnesskit.ErrUnsupported) {
-		t.Error("unverified thread patch", err)
+	th, err = r.Threads.Patch(ctx, ThreadPatch{ID: th.ID, PermissionMode: new("read-only")})
+	if err != nil || th.PermissionMode != "read-only" {
+		t.Error("thread patch", th.PermissionMode, err)
 	}
 }
 

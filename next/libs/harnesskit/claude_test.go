@@ -176,7 +176,7 @@ func claudeChild() {
 		return
 	}
 	mode := value("--permission-mode")
-	if mode == "manual" || mode == "" {
+	if mode == "manual" || mode == "" || os.Getenv("IGNORE_PERMISSION") != "" {
 		mode = "default"
 	}
 	if os.Getenv("TEST_SETTINGS") != "" && (value("--model") != "alias" || value("--effort") != "low" || mode != "acceptEdits" || os.Getenv("ANTHROPIC_BASE_URL") != "http://127.0.0.1:4567/lease" || os.Getenv("ANTHROPIC_AUTH_TOKEN") != "") {

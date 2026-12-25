@@ -99,7 +99,7 @@ func (c Config) preflight(ctx context.Context, caps *Capabilities) (string, erro
 			return "", err
 		}
 	}
-	if c.Proxy == nil && c.ForkSessionID == "" && (DescribeMode(c.Mode).Session || c.PermissionMode == "" || c.PermissionMode == "default") {
+	if c.Proxy == nil && c.ForkSessionID == "" {
 		return bin, nil
 	}
 	if caps.Provider == "" || caps.VerifiedVersion == "" {
@@ -110,7 +110,6 @@ func (c Config) preflight(ctx context.Context, caps *Capabilities) (string, erro
 		return "", err
 	}
 	caps.setVersion(version)
-	err = c.checkPermissions(caps)
 	if version != caps.VerifiedVersion {
 		caps.Version = ""
 		if match := semanticVersion.FindStringSubmatch(version); match != nil {
@@ -120,9 +119,6 @@ func (c Config) preflight(ctx context.Context, caps *Capabilities) (string, erro
 			caps.Proxy = Unsupported
 			return "", ErrUnsupported
 		}
-	}
-	if err != nil {
-		return "", err
 	}
 	if c.ForkSessionID != "" && caps.Fork != Supported {
 		return "", ErrUnsupported

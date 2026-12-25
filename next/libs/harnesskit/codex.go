@@ -18,9 +18,6 @@ func (s *Session) initCodex(ctx context.Context, c Config) error {
 	version, _, _ := strings.Cut(str(r, "userAgent"), " ")
 	_, version, _ = strings.Cut(version, "/")
 	s.caps.setVersion(version)
-	if err := c.checkPermissions(&s.caps); err != nil {
-		return err
-	}
 	if c.Proxy != nil && verifiedVersion[c.Harness] != s.caps.Version {
 		return ErrUnsupported
 	}
@@ -155,7 +152,7 @@ func (s *Session) confirmCodex(c Config, p, r object) error {
 	case "0.180.0":
 		s.caps.Resume = Supported
 	}
-	if s.caps.Version == verifiedVersion["codex"] {
+	if str(r, "approvalPolicy") != "" {
 		s.caps.Permissions = Supported
 	}
 	return nil
