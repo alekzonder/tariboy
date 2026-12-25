@@ -8,13 +8,7 @@ import {
   useServers,
 } from "@tariboy/ui-sdk";
 import { Link2 } from "lucide-react";
-import {
-  matchesThread,
-  serverName,
-  threadGet,
-  threadList,
-  threadPending,
-} from "./api";
+import { serverName, threadGet, threadList, threadPending } from "./api";
 import { actions, onThread, registerThreadActions } from "./commands";
 import { ThreadAction } from "./settings";
 import { CreateThread } from "./create";
@@ -68,7 +62,7 @@ function ThreadDetails() {
 
 export const threads = defineModule({
   id: "core",
-  activate({ screens, slots, commands, search, attention }) {
+  activate({ screens, slots, commands, attention }) {
     commands.register({
       id: "create",
       title: "New thread",
@@ -100,26 +94,6 @@ export const threads = defineModule({
       },
     });
     registerThreadActions(commands);
-    search.register({
-      id: "threads",
-      title: "Threads",
-      search(query, { servers, cached }) {
-        return servers.flatMap(({ id: serverId }) =>
-          (cached(threadList, {}, serverId) ?? []).flatMap((thread) => {
-            const title =
-              thread.title || thread.native_title || "Untitled thread";
-            if (!matchesThread(thread, serverName(servers, serverId), query))
-              return [];
-            return [
-              {
-                title,
-                resource: { type: "core.thread", serverId, id: thread.id },
-              },
-            ];
-          }),
-        );
-      },
-    });
     attention.register({
       id: "permissions",
       source: function usePermissions() {

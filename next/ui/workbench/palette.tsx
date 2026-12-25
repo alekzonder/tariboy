@@ -41,13 +41,7 @@ function Results({
   );
 }
 
-export function Palette({
-  close,
-  paged,
-}: {
-  close: () => void;
-  paged?: boolean;
-}) {
+export function Palette({ close }: { close: () => void }) {
   const { runtime, group, model, scope } = useWorkbench();
   const [value, setValue] = useState("");
   const [error, setError] = useState("");
@@ -56,10 +50,9 @@ export function Palette({
   const query = value.trim();
   const [submitted, submit] = useState("");
   useEffect(() => {
-    if (!paged) return;
     const timer = setTimeout(() => submit(query), 180);
     return () => clearTimeout(timer);
-  }, [query, paged]);
+  }, [query]);
   const recent = query
     ? []
     : (model.recent.get(group.id) ?? []).filter(
@@ -155,7 +148,6 @@ export function Palette({
           </section>
         )}
         {query &&
-          paged &&
           (submitted === query ? (
             <ThreadResults query={query} close={close} />
           ) : (
@@ -164,11 +156,7 @@ export function Palette({
         {query &&
           runtime
             .search()
-            .filter(
-              (source) =>
-                (!paged || source.owner !== "core") &&
-                scope(source.owner).available,
-            )
+            .filter((source) => scope(source.owner).available)
             .map((source) => (
               <Results
                 key={JSON.stringify([source.key, query])}
