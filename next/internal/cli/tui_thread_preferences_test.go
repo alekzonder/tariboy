@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,11 +10,15 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"charm.land/bubbletea/v2"
 	"github.com/alekzonder/tariboy/next/internal/api"
 	"github.com/alekzonder/tariboy/next/internal/config"
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
@@ -32,12 +37,19 @@ func threadPreferencesEnv(t *testing.T) config.Config {
 
 func threadPreferencesServer(t *testing.T, cfg config.Config, identity func() (api.OperatorIdentity, error)) config.Config {
 	t.Helper()
-	var reg rpckit.Registry
-	reg.SetFallback(func(_ context.Context, method string, params json.RawMessage) (any, error) {
+	return threadRPC(t, cfg, func(method string, params json.RawMessage) (any, error) {
 		if method != "daemon.identity" || string(params) != "{}" {
 			t.Errorf("unexpected RPC %s %s", method, params)
 		}
 		return identity()
+	})
+}
+
+func threadRPC(t *testing.T, cfg config.Config, call func(string, json.RawMessage) (any, error)) config.Config {
+	t.Helper()
+	var reg rpckit.Registry
+	reg.SetFallback(func(_ context.Context, method string, params json.RawMessage) (any, error) {
+		return call(method, params)
 	})
 	proof, err := config.NewProof(cfg)
 	if err != nil {
@@ -417,5 +429,442 @@ func TestThreadPreferencesFields(t *testing.T) {
 	var got map[string]json.RawMessage
 	if err := json.Unmarshal(data, &got); err != nil || len(got) != 2 || string(got["lastHarness"]) != `"codex"` || got["harnesses"] == nil {
 		t.Fatalf("unexpected saved fields: %s (%v)", data, err)
+	}
+}
+
+type threadFixture struct {
+	cfg     config.Config
+	account atomic.Value
+	missing atomic.Bool
+}
+
+func newThreadFixture(t *testing.T) *threadFixture {
+	s := &threadFixture{}
+	dir, err := os.MkdirTemp("/tmp", "tb-form-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Remove(dir) })
+	s.account.Store("alice")
+	s.cfg = threadRPC(t, threadPreferencesEnv(t), func(method string, params json.RawMessage) (any, error) {
+		switch method {
+		case "daemon.identity":
+			return api.OperatorIdentity{InstallationID: "one", PrincipalID: s.account.Load().(string)}, nil
+		case "core.harness.list":
+			return []harnesskit.Capabilities{{Harness: "codex", Installed: !s.missing.Load()}, {Harness: "claude", Installed: true}}, nil
+		case "core.harness.inspect":
+			var in struct{ Name, Mode, CWD, Model string }
+			if err := json.Unmarshal(params, &in); err != nil {
+				return nil, err
+			}
+			values := []string{"default", "ask", "full-access"}
+			if in.Mode != "session" {
+				values = []string{"default"}
+			}
+			if in.CWD == "/limited" || in.Model == "restricted" {
+				values = []string{"ask"}
+			}
+			return harnesskit.Capabilities{Harness: in.Name, Mode: in.Mode, Installed: in.Name != "codex" || !s.missing.Load(), Fields: map[string]harnesskit.Field{
+				"permission_mode": {Values: values}, "model": {Values: []string{"listed"}},
+			}}, nil
+		}
+		t.Errorf("unexpected RPC %s", method)
+		return nil, errors.New("unexpected RPC")
+	})
+	t.Setenv("TARIBOY_LISTEN", s.cfg.Listen)
+	t.Setenv("TARIBOY_RUNTIME_DIR", dir)
+	t.Setenv("TARIBOY_ACCESS_MODE", "local")
+	return s
+}
+
+func (s *threadFixture) workspace(t *testing.T) *workspace {
+	m := navModel(t)
+	m.config = s.cfg
+	return m
+}
+
+func (s *threadFixture) seed(t *testing.T) threadPreferences {
+	prefs := readThreadPreferences(t, s.cfg)
+	acceptThreadPreference(t, &prefs, "codex", "model", "custom-v2")
+	acceptThreadPreference(t, &prefs, "codex", "effort", "high")
+	acceptThreadPreference(t, &prefs, "codex", "permission_mode", "full-access")
+	return prefs
+}
+
+// Deliver asynchronous form results without running the activity clock.
+func deliverThread(m *workspace, cmd tea.Cmd) {
+	if cmd == nil {
+		return
+	}
+	switch msg := cmd().(type) {
+	case tea.BatchMsg:
+		for _, c := range msg {
+			deliverThread(m, c)
+		}
+	case apply:
+		_, next := m.Update(msg)
+		deliverThread(m, next)
+	}
+}
+
+func threadKeys(m *workspace, keys ...rune) {
+	for _, k := range keys {
+		_, cmd := m.Update(tea.KeyPressMsg{Code: k})
+		deliverThread(m, cmd)
+	}
+}
+
+func threadPick(t *testing.T, m *workspace, key, value string) {
+	t.Helper()
+	if m.top().form.def.Fields[m.top().cursor].Key != key {
+		selectSetting(t, m, key)
+	}
+	threadKeys(m, tea.KeyF7)
+	menu := m.top()
+	for i, item := range menu.items {
+		if item.label == value || item.detail == value || strings.HasSuffix(item.label, " · "+value) {
+			menu.cursor = i
+			threadKeys(m, tea.KeyEnter)
+			return
+		}
+	}
+	t.Fatalf("no %s choice %q in %s", key, value, m.View().Content)
+}
+
+func threadEnter(t *testing.T, m *workspace, key, value string) {
+	t.Helper()
+	if m.top().form.def.Fields[m.top().cursor].Key != key {
+		selectSetting(t, m, key)
+	}
+	f := m.top().form
+	f.input.SetValue(value)
+	f.editing = true
+	threadKeys(m, tea.KeyEnter)
+}
+
+func TestTUINewThreadRestore(t *testing.T) {
+	s := newThreadFixture(t)
+	m := s.workspace(t)
+	threadKeys(m, tea.KeyF3)
+	threadPick(t, m, "harness", "codex")
+	threadPick(t, m, "permission_mode", "full-access")
+	threadEnter(t, m, "model", "custom-v2")
+	threadEnter(t, m, "effort", "high")
+	threadKeys(m, tea.KeyEscape, tea.KeyDown, tea.KeyEnter)
+	if m.top() != nil {
+		t.Fatal("discard did not close the form")
+	}
+	for _, entry := range []string{"/new", "menu"} {
+		t.Run(entry, func(t *testing.T) {
+			m := s.workspace(t)
+			if entry == "/new" {
+				m.side = false
+				typeKeys(m, "/new")
+			} else {
+				typeKeys(m, "n")
+			}
+			threadKeys(m, tea.KeyEnter)
+			p := m.top()
+			f := p.form
+			if f.changed(p) || f.groupSummary(p, "Access") != "Full access" {
+				t.Fatal(m.View().Content)
+			}
+			threadEnter(t, m, "cwd", "/another")
+			if !f.validSettings(p) {
+				t.Fatal(f.problem)
+			}
+			args := formArgs(m.commands["thread create"].Definition, f.initial, f.values)
+			for _, want := range []string{"--harness=codex", "--model=custom-v2", "--effort=high", "--permission-mode=full-access", "--cwd=/another"} {
+				if !slices.Contains(args, want) {
+					t.Fatal(args)
+				}
+			}
+		})
+	}
+}
+
+func TestTUINewThreadClear(t *testing.T) {
+	s := newThreadFixture(t)
+	s.seed(t)
+	m := s.workspace(t)
+	threadKeys(m, tea.KeyF3)
+	selectSetting(t, m, "model")
+	typeKeys(m, "-cancel")
+	threadKeys(m, tea.KeyEscape)
+	threadEnter(t, m, "effort", "")
+	m = s.workspace(t)
+	threadKeys(m, tea.KeyF3)
+	f := m.top().form
+	if f.values["model"] != "custom-v2" || f.values["effort"] != "" {
+		t.Fatal(f.values)
+	}
+	selectSetting(t, m, "model")
+	typeKeys(m, "-typing")
+	threadPick(t, m, "model", "listed")
+	if readThreadPreferences(t, s.cfg).Harnesses["codex"].Model != "listed" {
+		t.Fatal("F7 choice lost")
+	}
+}
+
+func TestTUINewThreadSwitch(t *testing.T) {
+	s := newThreadFixture(t)
+	s.seed(t)
+	m := s.workspace(t)
+	threadKeys(m, tea.KeyF3)
+	f := m.top().form
+	threadPick(t, m, "harness", "claude")
+	if f.values["model"] != "" || f.values["permission_mode"] != "" || f.values["effort"] != "" {
+		t.Fatal(f.values)
+	}
+	threadEnter(t, m, "model", "other")
+	threadEnter(t, m, "effort", "low")
+	threadPick(t, m, "permission_mode", "default")
+	threadPick(t, m, "harness", "codex")
+	if f.values["model"] != "custom-v2" || f.values["permission_mode"] != "full-access" {
+		t.Fatal(f.values)
+	}
+	threadEnter(t, m, "effort", "higher")
+	m.finish(m.top(), nil, errors.New("rejected"))
+	m = s.workspace(t)
+	threadKeys(m, tea.KeyF3)
+	f = m.top().form
+	if f.values["effort"] != "higher" {
+		t.Fatal(f.values)
+	}
+	threadPick(t, m, "harness", "claude")
+	if f.values["model"] != "other" || f.values["effort"] != "low" || f.values["permission_mode"] != "default" {
+		t.Fatal(f.values)
+	}
+}
+
+func TestTUINewThreadUnsupported(t *testing.T) {
+	for _, tc := range []struct{ key, value string }{{"execution_mode", "exec"}, {"cwd", "/limited"}, {"model", "restricted"}} {
+		t.Run(tc.key, func(t *testing.T) {
+			s := newThreadFixture(t)
+			s.seed(t)
+			m := s.workspace(t)
+			threadKeys(m, tea.KeyF3)
+			p := m.top()
+			f := p.form
+			if tc.key == "execution_mode" {
+				threadPick(t, m, tc.key, tc.value)
+			} else {
+				threadEnter(t, m, tc.key, tc.value)
+			}
+			if f.values["permission_mode"] != "" || f.validSettings(p) {
+				t.Fatal("policy silently replaced", f.values)
+			}
+			policy := "ask"
+			if tc.key == "execution_mode" {
+				policy = "default"
+			}
+			threadPick(t, m, "permission_mode", policy)
+			if !f.validSettings(p) || f.values["permission_mode"] != policy {
+				t.Fatal(f.problem, f.values)
+			}
+		})
+	}
+}
+
+func TestTUINewThreadMissingHarness(t *testing.T) {
+	s := newThreadFixture(t)
+	s.seed(t)
+	s.missing.Store(true)
+	m := s.workspace(t)
+	threadKeys(m, tea.KeyF3)
+	f := m.top().form
+	if f.values["harness"] == "codex" || f.values["model"] != "" || f.values["permission_mode"] != "" {
+		t.Fatal(f.values)
+	}
+}
+
+func TestTUINewThreadIsolation(t *testing.T) {
+	s := newThreadFixture(t)
+	prefs := s.seed(t)
+	before, err := os.ReadFile(prefs.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"thread update", "thread fork", "agent create"} {
+		m := s.workspace(t)
+		deliverThread(m, m.form(key, map[string]string{"harness": "codex"}))
+		if m.top().form.values["model"] != "" {
+			t.Fatal(key)
+		}
+		if key != "thread fork" {
+			threadEnter(t, m, "model", "edit")
+		}
+	}
+	after, err := os.ReadFile(prefs.path)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatal("unrelated write", err)
+	}
+}
+
+func TestTUINewThreadLateReply(t *testing.T) {
+	s := newThreadFixture(t)
+	s.seed(t)
+	m := s.workspace(t)
+	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyF3})
+	var pending tea.Msg
+	if cmd != nil {
+		if batch, ok := cmd().(tea.BatchMsg); ok {
+			for _, c := range batch {
+				if reply, ok := c().(apply); ok {
+					pending = reply
+				}
+			}
+		}
+	}
+	if pending == nil {
+		t.Fatal("no asynchronous restore")
+	}
+	threadKeys(m, tea.KeyEscape)
+	s.account.Store("bob")
+	threadKeys(m, tea.KeyF3)
+	next := m.top()
+	_, cmd = m.Update(pending)
+	deliverThread(m, cmd)
+	if m.top() != next || next.form.values["permission_mode"] == "full-access" {
+		t.Fatal("stale policy")
+	}
+}
+
+func TestTUINewThreadPending(t *testing.T) {
+	s := newThreadFixture(t)
+	s.seed(t)
+	m := s.workspace(t)
+	threadKeys(m, tea.KeyF3)
+	p := m.top()
+	f := p.form
+	selectSetting(t, m, "cwd")
+	f.editing = true
+	f.input.SetValue("/limited")
+	_, stale := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if stale == nil || m.submit(p) != nil || m.busy {
+		t.Fatal("unchecked policy submitted")
+	}
+	threadEnter(t, m, "cwd", "/allowed")
+	deliverThread(m, stale)
+	if !f.validSettings(p) || f.values["permission_mode"] != "full-access" {
+		t.Fatal(f.values)
+	}
+	m.Update(listUpdate{data: errors.New("connection lost")})
+	if f.values["permission_mode"] != "" || f.validSettings(p) {
+		t.Fatal("disconnected form retained access")
+	}
+	s.account.Store("bob")
+	_, cmd := m.Update(listUpdate{data: []sessionRow{}})
+	deliverThread(m, cmd)
+	if f.values["permission_mode"] != "" || f.values["model"] != "" {
+		t.Fatal(f.values)
+	}
+}
+
+func TestTUINewThreadEarlyEdit(t *testing.T) {
+	s := newThreadFixture(t)
+	prefs := s.seed(t)
+	acceptThreadPreference(t, &prefs, "claude", "model", "other")
+	m := s.workspace(t)
+	cmd := m.form("thread create", map[string]string{"harness": "codex"})
+	threadEnter(t, m, "model", "early")
+	selectSetting(t, m, "effort")
+	typeKeys(m, "typing")
+	deliverThread(m, cmd)
+	f := m.top().form
+	if f.values["model"] != "early" || !f.editing || f.input.Value() != "typing" {
+		t.Fatal(f.values, f.input.Value())
+	}
+	got := readThreadPreferences(t, s.cfg)
+	if got.LastHarness != "codex" || got.Harnesses["codex"] != (harnessDefaults{"early", "high", "full-access"}) || got.Harnesses["claude"].Model != "other" {
+		t.Fatal(got)
+	}
+}
+
+func TestTUINewThreadMemory(t *testing.T) {
+	for _, account := range []string{"", "alice"} {
+		t.Run(account, func(t *testing.T) {
+			s := newThreadFixture(t)
+			s.account.Store(account)
+			m := s.workspace(t)
+			if account != "" {
+				prefs := s.seed(t)
+				threadKeys(m, tea.KeyF3)
+				restore := blockThreadPreferencesWrite(t, prefs.path)
+				defer restore()
+			} else {
+				threadKeys(m, tea.KeyF3)
+				threadPick(t, m, "harness", "codex")
+			}
+			threadEnter(t, m, "model", "private-model")
+			if account != "" && (!strings.Contains(m.notice, "save") || strings.Contains(m.notice, "private-model")) {
+				t.Fatal(m.notice)
+			}
+			threadKeys(m, tea.KeyEscape, tea.KeyDown, tea.KeyEnter, tea.KeyF3)
+			if m.top().form.values["model"] != "private-model" {
+				t.Fatal("lost in-memory choices")
+			}
+		})
+	}
+}
+
+func TestTUINewThreadDisconnect(t *testing.T) {
+	s := newThreadFixture(t)
+	s.seed(t)
+	m := s.workspace(t)
+	threadKeys(m, tea.KeyF3)
+	selectSetting(t, m, "model")
+	typeKeys(m, "-private")
+	m.Update(listUpdate{data: errors.New("connection lost")})
+	s.account.Store("bob")
+	_, cmd := m.Update(listUpdate{data: []sessionRow{}})
+	deliverThread(m, cmd)
+	f := m.top().form
+	if f.values["permission_mode"] != "" || f.editing || f.input.Value() != "" {
+		t.Fatal("old edit crossed connection")
+	}
+}
+
+func TestTUINewThreadLatestPicker(t *testing.T) {
+	s := newThreadFixture(t)
+	s.seed(t)
+	m := s.workspace(t)
+	threadKeys(m, tea.KeyF3)
+	p := m.top()
+	selectSetting(t, m, "cwd")
+	p.form.input.SetValue("/limited")
+	p.form.editing = true
+	_, stale := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	selectSetting(t, m, "permission_mode")
+	m.settingMenu(p, []byte(`{"Harness":"codex","Mode":"session","Installed":true,"Fields":{"permission_mode":{"Values":["default"]}}}`))
+	threadKeys(m, tea.KeyEnter)
+	deliverThread(m, stale)
+	if p.form.values["permission_mode"] != "default" || !p.form.validSettings(p) {
+		t.Fatal("older permission check won", p.form.values)
+	}
+}
+
+func TestTUINewThreadDisconnectPrefill(t *testing.T) {
+	s := newThreadFixture(t)
+	m := s.workspace(t)
+	deliverThread(m, m.form("thread create", map[string]string{"harness": "codex", "permission_mode": "full-access"}))
+	m.Update(listUpdate{data: errors.New("connection lost")})
+	s.account.Store("bob")
+	_, cmd := m.Update(listUpdate{data: []sessionRow{}})
+	deliverThread(m, cmd)
+	if m.top().form.values["permission_mode"] != "" {
+		t.Fatal("old prefill crossed connection")
+	}
+}
+
+func TestTUINewThreadEarlyModel(t *testing.T) {
+	s := newThreadFixture(t)
+	s.seed(t)
+	m := s.workspace(t)
+	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyF3})
+	threadEnter(t, m, "model", "early")
+	deliverThread(m, cmd)
+	if got := readThreadPreferences(t, s.cfg).Harnesses["codex"].Model; got != "early" {
+		t.Fatal(got)
 	}
 }

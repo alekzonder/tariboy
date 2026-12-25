@@ -35,6 +35,7 @@ func (m *workspace) receiveLists(x listUpdate) tea.Cmd {
 	m.clock.lists = time.Time{}
 	switch v := x.data.(type) {
 	case error:
+		m.disconnectThreadChoices()
 		defer m.pointAt(m.focusedRow())
 		for i := range m.sessions {
 			m.sessions[i].status = "Unknown"
@@ -45,6 +46,7 @@ func (m *workspace) receiveLists(x listUpdate) tea.Cmd {
 		}
 		m.notice = "Sessions disconnected · retrying · " + execution(options{}, v).Error()
 	case []sessionRow:
+		m.disconnected = false
 		if strings.HasPrefix(m.notice, "Sessions disconnected") {
 			m.notice = ""
 		}

@@ -9,16 +9,21 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
+	"time"
 
+	"charm.land/bubbletea/v2"
 	"github.com/alekzonder/tariboy/next/internal/api"
 	"github.com/alekzonder/tariboy/next/internal/cli/remote"
 	"github.com/alekzonder/tariboy/next/internal/config"
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 )
 
 type threadPreferences struct {
 	path        string
+	failed      bool
 	pending     map[threadPreferenceField]string
 	LastHarness string                     `json:"lastHarness,omitempty"`
 	Harnesses   map[string]harnessDefaults `json:"harnesses"`
@@ -202,4 +207,279 @@ func (prefs *threadPreferences) write() error {
 		return err
 	}
 	return os.Rename(f.Name(), prefs.path)
+}
+
+// A form owns its pending edits and checks. Only the verified preferences
+// survive the page, or the connection's memory when persistence fails.
+type threadChoices struct {
+	defaults                    map[string]string
+	previousProfile             string
+	prefs                       *threadPreferences
+	early                       []threadEdit
+	check                       *threadCheck
+	switched, required, loading bool
+	warning                     string
+}
+
+type threadEdit struct{ harness, key, value string }
+type threadQuery struct{ name, mode, cwd, model string }
+type threadCheck struct {
+	query              threadQuery
+	pending, installed bool
+	policies           []string
+}
+
+func (m *workspace) restoreThreadChoices(p *page, defaults map[string]string) tea.Cmd {
+	c := p.form.thread
+	if c == nil {
+		c = &threadChoices{defaults: defaults}
+		p.form.thread = c
+	}
+	if m.disconnected {
+		return nil
+	}
+	c.loading = true
+	ctx, cfg, epoch := m.ctx, m.config, m.threadEpoch
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		prefs, err := loadThreadPreferences(ctx, cfg)
+		return apply(func() tea.Cmd {
+			if epoch != m.threadEpoch || p.form.thread != c {
+				return nil
+			}
+			c.prefs = &prefs
+			if c.previousProfile != "" {
+				if c.previousProfile != prefs.path {
+					c.defaults = nil
+				} else {
+					c.restorePrefill(p.form)
+				}
+			}
+			if err != nil {
+				c.warning = err.Error()
+			}
+			if last := m.threadMemory; last != nil && last.path == prefs.path && (prefs.path == "" || err != nil || last.failed) {
+				c.prefs = last
+			}
+			for _, edit := range c.early {
+				c.accept(edit)
+			}
+			c.early = nil
+			c.loading = false
+			if slices.Contains(m.pages, p) || len(m.pages) == 0 {
+				m.threadMemory = c.prefs
+			}
+			return nil
+		})
+	}
+}
+
+var threadChoiceKeys = []string{"harness", "model", "effort", "permission_mode"}
+
+func (c *threadChoices) restorePrefill(f *commandForm) {
+	for _, key := range threadChoiceKeys {
+		v, set := c.defaults[key]
+		if _, edited := f.values[key]; set && !edited {
+			f.values[key], f.opened[key] = v, v
+		}
+	}
+}
+
+func (m *workspace) disconnectThreadChoices() {
+	if m.disconnected {
+		return
+	}
+	m.disconnected = true
+	m.threadEpoch++
+	m.threadMemory = nil
+	for _, p := range m.pages {
+		f := p.form
+		if f == nil || f.thread == nil {
+			continue
+		}
+		next := &threadChoices{}
+		if f.thread.prefs != nil && f.thread.prefs.path != "" {
+			next.previousProfile = f.thread.prefs.path
+			next.defaults = f.thread.defaults
+		}
+		for _, key := range threadChoiceKeys {
+			delete(f.values, key)
+			delete(f.opened, key)
+		}
+		f.thread = next
+		f.installed = nil
+		if !f.editing || fieldGroup(f.def.Fields[p.cursor].Key) == "Model" {
+			f.load(p)
+		}
+	}
+}
+
+func (c *threadChoices) accept(edit threadEdit) {
+	if c.prefs == nil {
+		c.early = append(c.early, edit)
+		return
+	}
+	if err := c.prefs.accept(edit.harness, edit.key, edit.value); err != nil {
+		c.prefs.failed = true
+		c.warning = err.Error()
+	}
+}
+
+func (f *commandForm) rememberThreadChoice(key, value string) {
+	c := f.thread
+	if c == nil {
+		return
+	}
+	name := f.values["harness"]
+	if name == "" {
+		return
+	}
+	switch key {
+	case "permission_mode":
+		c.required = false
+	case "model", "effort", "harness":
+	default:
+		return
+	}
+	c.accept(threadEdit{name, key, value})
+}
+
+func (f *commandForm) threadQuery() threadQuery {
+	q := threadQuery{f.values["harness"], f.mode(), f.values["cwd"], f.values["model"]}
+	prefs := f.thread.prefs
+	if _, set := f.values["harness"]; !set {
+		q.name = prefs.LastHarness
+	}
+	if _, set := f.values["model"]; !set {
+		q.model = prefs.Harnesses[q.name].Model
+	}
+	return q
+}
+
+func (m *workspace) checkThreadChoices(p *page) tea.Cmd {
+	if p == nil || p.form == nil || p.form.thread == nil || m.disconnected {
+		return nil
+	}
+	f := p.form
+	c := f.thread
+	if c.loading {
+		return nil
+	}
+	if c.prefs == nil {
+		return m.restoreThreadChoices(p, c.defaults)
+	}
+	if c.warning != "" {
+		m.notice, c.warning = c.warning, ""
+	}
+	q := f.threadQuery()
+	if q.name == "" || c.check != nil && c.check.query == q {
+		return nil
+	}
+	if _, err := f.harnessCatalog(q.name, q.mode); err != nil {
+		c.check = nil
+		return nil
+	}
+	check := &threadCheck{query: q, pending: true}
+	c.check = check
+	ctx, cfg := m.ctx, m.config
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		caps := q.inspect(ctx, cfg)
+		return apply(func() tea.Cmd {
+			if !slices.Contains(m.pages, p) || f.thread != c || c.check != check || f.threadQuery() != q {
+				return nil
+			}
+			check.pending = false
+			check.installed = caps.Installed
+			check.policies = caps.Fields["permission_mode"].Values
+			f.applyThreadChoices(p)
+			return nil
+		})
+	}
+}
+
+func (q threadQuery) inspect(ctx context.Context, cfg config.Config) harnesskit.Capabilities {
+	cl, err := remote.Client(cfg)
+	if err != nil {
+		return harnesskit.Capabilities{}
+	}
+	defer cl.Client.CloseIdleConnections()
+	if q.mode == "session" {
+		var list []harnesskit.Capabilities
+		if cl.Call(ctx, "core.harness.list", struct{}{}, &list) != nil || !slices.ContainsFunc(list, func(c harnesskit.Capabilities) bool { return c.Harness == q.name && c.Installed }) {
+			return harnesskit.Capabilities{}
+		}
+	}
+	cwd, err := filepath.Abs(q.cwd)
+	if err != nil {
+		return harnesskit.Capabilities{}
+	}
+	params := map[string]string{"name": q.name, "mode": q.mode, "cwd": cwd, "model": q.model}
+	var caps harnesskit.Capabilities
+	if cl.Call(ctx, "core.harness.inspect", params, &caps) != nil || caps.Harness != q.name || caps.Mode != q.mode {
+		return harnesskit.Capabilities{}
+	}
+	return caps
+}
+
+func (f *commandForm) applyThreadChoices(p *page) {
+	c := f.thread
+	check := c.check
+	q := check.query
+	if !check.installed {
+		return
+	}
+	if _, selected := f.values["harness"]; !selected {
+		// Attribute edits made before discovery only to an available harness.
+		for _, key := range []string{"model", "effort"} {
+			if v := f.values[key]; v != f.opened[key] {
+				c.accept(threadEdit{q.name, key, v})
+			}
+		}
+	}
+	saved := c.prefs.Harnesses[q.name]
+	caps, _ := f.harnessCatalog(q.name, q.mode)
+	for key, value := range map[string]string{"harness": q.name, "model": saved.Model, "effort": saved.Effort, "permission_mode": saved.PermissionMode} {
+		if _, set := f.values[key]; set || caps.Fields[key].Support == harnesskit.Unsupported {
+			continue
+		}
+		f.values[key] = value
+		if !c.switched {
+			f.opened[key] = value
+		}
+	}
+	check.policies = slices.DeleteFunc(check.policies, func(v string) bool { return !slices.Contains(caps.Fields["permission_mode"].Values, v) })
+	policy := f.values["permission_mode"]
+	if policy != "" && !slices.Contains(check.policies, policy) {
+		f.values["permission_mode"] = ""
+		c.required = true
+		if f.opened["permission_mode"] == policy {
+			f.opened["permission_mode"] = ""
+		}
+	}
+	if !f.editing {
+		f.load(p)
+	}
+}
+
+func (f *commandForm) validThreadChoices(p *page) bool {
+	c := f.thread
+	check := c.check
+	if check == nil || check.pending || check.query != f.threadQuery() {
+		f.problem = "Checking thread settings…"
+		return false
+	}
+	if !check.installed {
+		f.focusField(p, "harness")
+		f.problem = "Choose an installed harness"
+		return false
+	}
+	if c.required {
+		f.focusField(p, "permission_mode")
+		f.problem = "Choose a supported permission mode"
+		return false
+	}
+	return true
 }

@@ -109,6 +109,9 @@ type workspace struct {
 	busy                   bool
 	listEpoch              int
 	stopLists              context.CancelFunc
+	threadMemory           *threadPreferences
+	threadEpoch            int
+	disconnected           bool
 }
 
 func editor() textarea.Model {
@@ -162,7 +165,7 @@ func (m *workspace) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.busy && !wasBusy {
 		m.clock.action = time.Now()
 	}
-	return model, tea.Batch(cmd, m.tick())
+	return model, tea.Batch(cmd, m.checkThreadChoices(m.top()), m.tick())
 }
 
 func (m *workspace) tooSmall() bool { return m.width < 30 || m.height < 14 }

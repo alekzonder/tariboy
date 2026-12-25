@@ -36,6 +36,7 @@ type commandForm struct {
 	displayed       string
 	editing         bool
 	options         fieldOptions
+	thread          *threadChoices
 }
 
 func formArgs(cmd ck.Command, initial, values map[string]string) []string {
@@ -131,6 +132,9 @@ func (m *workspace) form(key string, defaults map[string]string) tea.Cmd {
 		}
 		if f.destructive() && defaults[def.Fields[0].Key] != "" {
 			return m.formActionConfirm(p, true)
+		}
+		if key == "thread create" {
+			return tea.Batch(f.input.Focus(), m.restoreThreadChoices(p, defaults))
 		}
 		return f.input.Focus()
 	}
@@ -249,8 +253,17 @@ func (f *commandForm) save(p *page) {
 				f.values["capabilities"] = f.initial["capabilities"]
 			}
 		}
+		if key == "harness" && f.thread != nil {
+			f.thread.switched = true
+			f.thread.check = nil
+			f.thread.required = false
+			for _, k := range []string{"model", "effort", "permission_mode"} {
+				delete(f.values, k)
+			}
+		}
 		f.values[key] = value
 		f.displayed = value
+		f.rememberThreadChoice(key, value)
 	}
 }
 

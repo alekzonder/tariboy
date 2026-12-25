@@ -325,8 +325,10 @@ func TestTUISettingsFeedback(t *testing.T) {
 }
 
 func TestTUIBoundThreadSettings(t *testing.T) {
-	m := navModel(t)
-	m.form("thread update", map[string]string{"id": "abc", "run_id": "run", "session_id": "sess", "harness": "codex", "cwd": "/old"})
+	s := newThreadFixture(t)
+	s.seed(t)
+	m := s.workspace(t)
+	m.form("thread update", map[string]string{"id": "abc", "run_id": "run", "session_id": "sess", "harness": "codex", "cwd": "/old", "model": ""})
 	p := m.top()
 	if strings.Contains(strings.ToLower(m.View().Content), "unload") {
 		t.Fatal(m.View().Content)
@@ -341,7 +343,13 @@ func TestTUIBoundThreadSettings(t *testing.T) {
 		t.Fatal(m.View().Content)
 	}
 	pressKey(m, tea.KeyDown)
-	pressKey(m, tea.KeyEnter)
+	threadKeys(m, tea.KeyEnter)
+	if f := m.top().form; f.values["model"] != "" || f.values["permission_mode"] != "" || f.changed(m.top()) {
+		t.Fatal("prefill overwritten", f.values)
+	}
+	if readThreadPreferences(t, s.cfg).Harnesses["codex"].PermissionMode != "full-access" {
+		t.Fatal("prefill saved")
+	}
 	if m.busy || m.top().form.key != "thread create" || m.top().form.values["cwd"] != "/new" || m.top().form.values["id"] != "" {
 		t.Fatal("incorrect new thread defaults")
 	}
