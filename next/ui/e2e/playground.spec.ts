@@ -27,8 +27,8 @@ test("resetWithoutNetwork", async ({ page, baseURL }) => {
     .getByRole("link", { name: /Review release notes/ });
   await expect(rows).toHaveCount(2);
   await button("Disconnect B").press("Enter");
-  await expect(rows).toHaveCount(1);
-  await expect(rows).toContainText("Studio A");
+  await expect(rows).toHaveCount(2);
+  await expect(rows).toContainText(["Studio A", "Studio B"]);
   await button("Reset").press("Enter");
   await expect(rows).toHaveCount(2);
   await expect(button("Disconnect B")).toBeVisible();
@@ -246,14 +246,13 @@ for (const width of [320, 1366]) {
       await expect(page.getByLabel("Message", { exact: true })).toBeFocused();
       await button("Show controls").press("Enter");
       await button("Disconnect B").press("Enter");
-      await expect(
-        page.getByRole("heading", { name: "Server unavailable" }),
-      ).toBeVisible();
-      await expect(button("Allow for this session")).toHaveCount(0);
+      await expect(button("Retry now")).toBeVisible();
+      await expect(button("Allow for this session")).toBeDisabled();
       await expect(button("Attention center (2)")).toBeVisible();
       await capture("offline");
       await button("Reconnect B").press("Enter");
       await button("Hide controls").press("Enter");
+      await expect(button("Allow for this session")).toBeEnabled();
       await button("Allow for this session").press("Enter");
       await expect(button("Attention center (2)")).toBeVisible();
       await button("Attention center (2)").press("Enter");
@@ -289,9 +288,8 @@ test("lost reply reconciles after reconnect without losing the next draft", asyn
   await expect(canvas.getByText(/Delivery status unknown/)).toBeVisible();
   await input.fill("Next draft");
   await button("Disconnect B").press("Enter");
-  await expect(
-    canvas.getByRole("heading", { name: "Server unavailable" }),
-  ).toBeVisible();
+  await expect(button("Retry now")).toBeVisible();
+  await expect(input).toHaveValue("Next draft");
   await button("Reconnect B").press("Enter");
   await expect(input).toHaveValue("Next draft");
   await expect(canvas.getByText(/Delivery status unknown/)).toHaveCount(0);

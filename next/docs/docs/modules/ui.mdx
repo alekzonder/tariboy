@@ -81,6 +81,16 @@ Run `tariboy module restart ui` to apply them and
 `tariboy module disable ui` to close the listener. If you change `listen`,
 update each daemon's exact allowed origin, including scheme and port.
 
+## When a server disconnects
+
+**Reconnecting…** marks a server whose data may be out of date. Keep the
+tab open to read cached conversations and edit drafts. Other servers stay
+available. The UI retries automatically, with a delay that grows from one
+second to 30 seconds. Use **Retry now** to skip the wait. After verifying
+the installation and account, the UI refreshes the conversation before
+enabling Send and permission decisions. It never resends messages
+automatically.
+
 ## Attach files in Threads
 
 Choose a project, then use **Attach files**, drop files or paste a
@@ -88,6 +98,12 @@ screenshot. You can send files alone or with a message. The browser uploads
 them directly to the selected daemon when you send. The UI Host never
 stores the bytes. A draft can remember the file count across a reload.
 Select those files again before sending.
+
+An upload can finish while live updates are disconnected. When you see
+**Files uploaded. Review and send.**, check your message and press Send
+again after reconnection. Keep the conversation open and the file selection
+unchanged to reuse the upload until it expires. If the upload fails, use
+**Retry upload**.
 
 Each message accepts up to eight files, 25 MiB each and 50 MiB in total.
 Expand a file in the conversation to copy its absolute path on the server.
@@ -161,9 +177,9 @@ The browser checks the host catalog at startup, on return to the tab and
 every 30 seconds while visible. A failed refresh keeps active extensions.
 A successful empty catalog removes them. After a script download fails,
 the next successful catalog refresh retries the import. If activation
-itself fails, use **Reload**. Losing the last compatible connection keeps
-the route registered and hides dependent actions. Reconnect in
-**Workspace settings** to resume the screen. Disable Echo on a data server to
+itself fails, use **Reload**. During a temporary disconnect the screen can keep
+showing cached data. The runtime blocks RPC calls to that server until
+it reconnects. Disable Echo on a data server to
 withdraw its Ping action. Disable it on the host to remove the screen,
 section, subscriptions and styles. Re-enabling the same version of the
 assets restores them. When the digest changes after activation, use
