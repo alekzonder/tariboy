@@ -16,6 +16,7 @@ export function useThreadConversation(
   id: string,
   current: CoreThreadGetResult | undefined,
   paused: boolean,
+  rejected: boolean,
 ) {
   const rpc = useRpcClient(serverId);
   let source = sources.get(rpc);
@@ -23,5 +24,8 @@ export function useThreadConversation(
     source = createCoreClient(rpc).core.thread;
     sources.set(rpc, source);
   }
-  return useConversation({ serverId, profileId, id, current, paused }, source);
+  return useConversation(
+    { serverId, profileId, id, current, paused, rejected },
+    source,
+  );
 }

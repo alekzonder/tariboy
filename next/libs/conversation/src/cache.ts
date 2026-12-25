@@ -30,6 +30,12 @@ export function conversation(
   return store;
 }
 
+export function forget(source: ConversationSource, key: string) {
+  const cache = caches.get(source);
+  cache?.stores.delete(key);
+  cache?.failed.delete(key);
+}
+
 function trim({ stores, failed }: Cache) {
   let bytes = 0;
   for (const [key, store] of Array.from(stores).reverse()) {

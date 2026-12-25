@@ -27,6 +27,7 @@ import {
   useWatch,
   useWorkspaceWatch,
 } from "@tariboy/ui-sdk";
+import { createScenario } from "../playground/scenarios";
 import { Provider } from "./provider";
 import { createRegistry } from "./registry";
 import { createWorkspaces, validateServer } from "./workspaces";
@@ -861,6 +862,7 @@ test("a resource rejection after recovery replaces a cached read", async () => {
   const call = vi
     .fn()
     .mockResolvedValueOnce("cached")
+    .mockRejectedValueOnce(new DOMException("late", "TimeoutError"))
     .mockRejectedValue(new Error("gone"));
   const model = createWorkspaces({
     servers: servers.slice(0, 1),
@@ -887,5 +889,63 @@ test("a resource rejection after recovery replaces a cached read", async () => {
   );
   await screen.findByText("cached/true/Server unavailable");
   await act(async () => model.reconnect("A"));
+  await screen.findByText("cached/true/late");
+  act(() =>
+    states.setState({ A: { ...states.getState().A, status: "offline" } }),
+  );
+  await act(async () => model.reconnect("A"));
   await screen.findByText("/false/gone");
+});
+
+test("an outage before the first upload turns launch into an editable draft", async () => {
+  const scenario = createScenario("studio");
+  const pending = Promise.withResolvers<() => Promise<void>>();
+  const watch = vi
+    .spyOn(scenario.client("B"), "watchThread")
+    .mockReturnValueOnce(pending.promise);
+  const api = scenario.threadAttachments("B");
+  const upload = vi.spyOn(api, "upload");
+  const model = createWorkspaces({ ...scenario, threadAttachments: () => api });
+  history.replaceState(null, "", "/w/default/threads");
+  render(
+    <Provider runtime={registry()} workspaces={model}>
+      <Workbench studio={{ reset: true }} />
+    </Provider>,
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: /tariboy-store.*Studio B/ }),
+  );
+  fireEvent.change(screen.getByLabelText("Choose files"), {
+    target: { files: [new File(["log"], "first.log")] },
+  });
+  const input = screen.getByLabelText("Message");
+  fireEvent.change(input, { target: { value: "initial" } });
+  await waitFor(() =>
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", {
+        name: "Start thread and send",
+      }).disabled,
+    ).toBe(false),
+  );
+  fireEvent.keyDown(input, { key: "Enter" });
+  await waitFor(() => expect(watch).toHaveBeenCalledOnce());
+  const states = model.connections.states;
+  act(() =>
+    states.setState({ B: { ...states.getState().B, status: "offline" } }),
+  );
+  const draft = screen.getByLabelText<HTMLTextAreaElement>("Message");
+  expect(draft.disabled).toBe(false);
+  fireEvent.change(draft, { target: { value: "edited" } });
+  await act(async () => pending.resolve(async () => {}));
+  await act(async () => model.reconnect("B"));
+  await waitFor(() =>
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Send" }).disabled,
+    ).toBe(false),
+  );
+  expect(upload).not.toHaveBeenCalled();
+  expect(draft.value).toBe("edited");
+  fireEvent.keyDown(draft, { key: "Enter" });
+  await waitFor(() => expect(upload).toHaveBeenCalledOnce());
+  scenario.reset();
 });

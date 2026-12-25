@@ -410,7 +410,7 @@ export function Studio({
                 chat &&
                 serverId &&
                 initial?.path === route.path &&
-                initial.profile === model.connections.profile(serverId)?.id
+                initial.profile === model.connections.localProfile(serverId)?.id
                   ? {
                       text: initial.text,
                       attachments: initial.attachments,
