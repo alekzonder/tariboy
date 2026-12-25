@@ -217,10 +217,16 @@ and a UI type error together.
 
 ### Pull request CI
 
-Every pull request runs `next-check` from `.github/workflows/next.yml`.
-When all changes are under `next/`, this is the only check. A change
-outside `next/` also triggers `.github/workflows/pull-request.yml`,
-including on mixed pull requests. Both workflows run on pushes to `main`.
+Pull requests and pushes to `main` that touch only `openspec/` run just
+`openspec-check`. It validates active changes and specs with
+`openspec validate --all --strict` and checks archived tasks with
+`openspec validate --archived --strict`. This check also runs on mixed
+changes that touch `openspec/` and on edits to `.github/workflows/openspec.yml`.
+
+Any file outside `openspec/` triggers `next-check` from `.github/workflows/next.yml`.
+On pull requests, the root workflow (`.github/workflows/pull-request.yml`)
+runs when at least one file is outside both `next/` and `openspec/`.
+On pushes to `main`, it runs for any change outside `openspec/`.
 
 The root workflow runs the two groups of `make check` in parallel.
 
@@ -232,8 +238,8 @@ The root workflow runs the two groups of `make check` in parallel.
 The steps of each job are the steps of the Makefile target, so the two jobs
 together run every step of `make check`. A test in `scripts/pr_workflow_test.go`
 fails when the jobs and the `run_group` entries of the `check` recipe differ.
-Keep `backend-check` and `frontend-check` optional in branch protection so
-pull requests that skip the root workflow can merge.
+Keep path-filtered checks optional in branch protection so pull requests
+that skip a workflow can merge.
 
 The `backend-check` job uses three caches:
 
@@ -262,7 +268,7 @@ The `backend-check` job uses three caches:
   old entry is never used for changed code.
 
 A pull request run can restore caches of its own branch and of `main`. The run
-on each push to `main` saves the caches that new pull requests use. A cache
+on `main` saves the caches that new pull requests use. A cache
 miss or a failed restore does not fail the job: it installs and compiles
 everything, as without a cache.
 

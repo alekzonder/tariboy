@@ -3,6 +3,7 @@ package scripts
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -57,7 +58,6 @@ func TestPullRequestsRunCheckGroupsAsParallelCachedJobs(t *testing.T) {
 		t.Fatalf("read pull request workflow: %v", err)
 	}
 	var workflow struct {
-		On          map[string]yaml.Node   `yaml:"on"`
 		Permissions map[string]string      `yaml:"permissions"`
 		Jobs        map[string]workflowJob `yaml:"jobs"`
 	}
@@ -65,7 +65,6 @@ func TestPullRequestsRunCheckGroupsAsParallelCachedJobs(t *testing.T) {
 		t.Fatalf("parse pull request workflow: %v", err)
 	}
 
-	checkEvents(t, workflow.On)
 	if len(workflow.Permissions) != 1 || workflow.Permissions["contents"] != "read" {
 		t.Fatalf("top-level permissions = %v, want exactly contents: read", workflow.Permissions)
 	}
@@ -100,35 +99,36 @@ func TestPullRequestsRunCheckGroupsAsParallelCachedJobs(t *testing.T) {
 	checkFrontendJob(t, workflow.Jobs["frontend-check"])
 }
 
-func checkEvents(t *testing.T, on map[string]yaml.Node) {
-	t.Helper()
-	pullRequest, ok := on["pull_request"]
-	if !ok {
-		t.Fatal("workflow does not run for pull_request events")
-	}
-	var filters map[string][]string
-	if err := pullRequest.Decode(&filters); err != nil {
-		t.Fatalf("decode pull_request event: %v", err)
-	}
-	if len(filters) != 1 || !slices.Equal(filters["paths-ignore"], []string{"next/**"}) {
-		t.Fatalf("pull_request filters = %v, want only paths-ignore: [next/**]", filters)
-	}
-	// A push to main saves caches that every pull request can restore.
-	push, ok := on["push"]
-	if !ok {
-		t.Fatal("workflow does not run for push events on main")
-	}
-	var pushFilter struct {
-		Branches []string `yaml:"branches"`
-	}
-	if err := push.Decode(&pushFilter); err != nil {
-		t.Fatalf("decode push event: %v", err)
-	}
-	if !slices.Equal(pushFilter.Branches, []string{"main"}) {
-		t.Fatalf("push branches = %v, want [main]", pushFilter.Branches)
-	}
-	if len(on) != 2 {
-		t.Fatalf("workflow has %d events, want pull_request and push", len(on))
+func TestWorkflowPathFilters(t *testing.T) {
+	root := repoRoot(t)
+	specPaths := []string{"openspec/**", ".github/workflows/openspec.yml"}
+	for _, tc := range []struct {
+		file, filter string
+		pr, push     []string
+	}{
+		{"pull-request.yml", "paths-ignore", []string{"next/**", "openspec/**"}, []string{"openspec/**"}},
+		{"next.yml", "paths-ignore", []string{"openspec/**"}, []string{"openspec/**"}},
+		{"openspec.yml", "paths", specPaths, specPaths},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			data, err := os.ReadFile(filepath.Join(root, ".github", "workflows", tc.file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var workflow struct {
+				On map[string]map[string][]string `yaml:"on"`
+			}
+			if err := yaml.Unmarshal(data, &workflow); err != nil {
+				t.Fatal(err)
+			}
+			want := map[string]map[string][]string{
+				"pull_request": {tc.filter: tc.pr},
+				"push":         {"branches": {"main"}, tc.filter: tc.push},
+			}
+			if !reflect.DeepEqual(workflow.On, want) {
+				t.Errorf("workflow events = %v, want %v", workflow.On, want)
+			}
+		})
 	}
 }
 
