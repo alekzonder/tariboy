@@ -1,4 +1,5 @@
-import { mkdirSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { globSync, mkdirSync, writeFileSync } from "node:fs";
 import { expect, test as base, type Page } from "@playwright/test";
 import { anonymous, createConnection, RpcError } from "@tariboy/client";
 import {
@@ -721,3 +722,83 @@ test("searches an unloaded page and restores the selected conversation", async (
     "Earlier checklist",
   );
 });
+
+for (const width of [1366, 320]) {
+  test(
+    "attachments on the selected server at " + width + "px",
+    async ({ page, servers: { a, b, origin } }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(origin + "/w/default/threads");
+      await connectB(page, b);
+      const button = (name: string) =>
+        page.getByRole("button", { name, exact: true });
+      await button("Open directory").click();
+      await button("Server: Studio A").click();
+      await page.getByRole("option", { name: "Studio B" }).click();
+      await page.getByLabel("Directory", { exact: true }).fill(b.cwd);
+      await button("Use directory").click();
+      await button("Permissions: Choose permissions").click();
+      await page.getByRole("option", { name: "Default" }).click();
+
+      writeFileSync(b.cwd + "/check-attachments", "");
+      const log = {
+        name: "browser.log",
+        mimeType: "text/plain",
+        buffer: Buffer.alloc(1048577, 120),
+      };
+      const screenshot = {
+        name: "login.png",
+        mimeType: "image/png",
+        buffer: await page.screenshot({
+          clip: { x: 0, y: 0, width: 240, height: 160 },
+        }),
+      };
+      const input = page.getByRole("textbox", { name: "Message" });
+      const picker = page.getByLabel("Choose files");
+      const uploads: string[] = [];
+      const sends: string[] = [];
+      page.on("request", (req) => {
+        if (req.method() !== "POST") return;
+        if (req.url().endsWith("/thread-attachments")) uploads.push(req.url());
+        if (
+          req.url() === b.url + "/rpc" &&
+          req.postDataJSON().method === "core.thread.send"
+        )
+          sends.push(req.postDataJSON().params.attachment_batch_id);
+      });
+      const files = [screenshot, log];
+      const summary = files.map((f) =>
+        createHash("sha256").update(f.buffer).digest("hex").slice(0, 12),
+      );
+      await picker.setInputFiles(files);
+      await input.fill("Why does login fail on mobile?");
+      await capture(page, "attachments");
+      expect(uploads).toHaveLength(0);
+      await input.press("Enter");
+      await expect(
+        page.getByText("Read " + summary.join(" "), { exact: true }),
+      ).toBeVisible();
+      await expect(page.locator(".activity")).toHaveText("ready");
+      await page.reload();
+      const conversation = page.getByRole("region", { name: "Conversation" });
+      await conversation.getByText("login.png", { exact: true }).click();
+      await expect(conversation.getByRole("code")).toContainText(
+        b.base + "/attachments/" + sends[0] + "/01.png",
+      );
+      await capture(page, "attachment-path");
+      await picker.setInputFiles(log);
+      await input.press("Enter");
+      await expect(
+        page.getByText("Read " + summary[1], { exact: true }),
+      ).toBeVisible();
+      expect(uploads).toEqual([
+        b.url + "/thread-attachments",
+        b.url + "/thread-attachments",
+      ]);
+      expect(sends).toHaveLength(2);
+      expect(new Set(sends).size).toBe(2);
+      expect(globSync(a.base + "/attachments/*/*")).toEqual([]);
+      expect((await b.thread.list({}))?.length).toBe(1);
+    },
+  );
+}
