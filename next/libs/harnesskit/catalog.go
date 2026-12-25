@@ -181,7 +181,10 @@ func (c Config) Catalog() (Capabilities, error) {
 	}
 	if name == "codex" {
 		caps.Transport = "app-server"
-		caps.Fork = support(caps.Installed)
+		caps.Fork = Unknown
+		if caps.Installed {
+			caps.Fork = Supported
+		}
 		caps.HarnessOptions["sandbox"] = Field{Support: Supported, Type: "string", Default: "native", Values: []string{"read-only", "workspace-write"}}
 	}
 	return caps, nil
