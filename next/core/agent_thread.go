@@ -1,0 +1,129 @@
+package core
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/alekzonder/tariboy/next/core/internal/agent"
+	"github.com/alekzonder/tariboy/next/core/internal/storage"
+	"github.com/alekzonder/tariboy/next/core/internal/thread"
+	"github.com/alekzonder/tariboy/next/core/shim"
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
+	"github.com/google/uuid"
+)
+
+func (s *Threads) ListAgent(ctx context.Context, cwd, name string) ([]Thread, error) {
+	list, err := s.List(ctx, cwd)
+	if name != "" {
+		list = slices.DeleteFunc(list, func(t Thread) bool { return t.Agent != name })
+	}
+	return list, err
+}
+
+func (s *Threads) reserve(ctx context.Context, tx *sql.Tx, a Agent, it *Iteration, parent string) error {
+	var instance string
+	if err := storage.Scan(ctx, tx, agent.WithGrants(a.Name).Select("agents.instance"), &instance); err != nil {
+		return err
+	}
+	var m thread.Metadata
+	if it.ThreadID != "" {
+		var err error
+		m, err = thread.GetTx(ctx, tx, it.ThreadID)
+		if err != nil {
+			return err
+		}
+		if m.RunID != "" || m.AgentInstance != instance || m.Harness != it.Harness || m.ExecutionMode != it.ExecutionMode || m.Digest != it.Digest || m.CWD != it.CWD && !harnesskit.ResumeAcrossCWD(it.Harness) {
+			return errors.New("incompatible thread, restore settings or reset the agent session")
+		}
+		it.SessionID = m.SessionID
+	} else {
+		it.ThreadID = "thread_" + uuid.NewString()
+		m = thread.Metadata{ID: it.ThreadID, Agent: a.Name, AgentInstance: instance, CreatedAt: it.StartedAt, Digest: it.Digest, ParentThreadID: parent}
+		if it.SessionPolicy == "persistent" && !harnesskit.DescribeMode(it.ExecutionMode).Session {
+			a.CurrentThreadID = it.ThreadID
+			if err := agent.Save(ctx, tx, a); err != nil {
+				return err
+			}
+		}
+	}
+	m.Config = ThreadConfig{Title: a.Name, Harness: a.Harness, CWD: it.CWD, ExecutionMode: a.ExecutionMode, PermissionMode: a.PermissionMode, Model: a.Model, Effort: a.Effort}
+	m.RunID, m.IterationID = it.ID, it.ID
+	m.ExitCode = nil
+	m.Proxied = s.r.opts.Prepare != nil
+	return thread.Save(ctx, tx, m)
+}
+
+// Publish context and accounting together. The iteration ID also identifies its one shim.
+func (s *Threads) recordIteration(ctx context.Context, tx *sql.Tx, it Iteration) (Event, error) {
+	m, err := thread.GetTx(ctx, tx, it.ThreadID)
+	if err != nil {
+		return Event{}, err
+	}
+	if m.Agent != it.Agent || m.RunID != it.ID {
+		return Event{}, harnesskit.ErrBusy
+	}
+	m.Status, m.Reason, m.UpdatedAt = it.Status, it.Reason, time.Now().UTC()
+	if it.SessionID != "" {
+		m.SessionID = it.SessionID
+		if caps, e := harnesskit.Catalog(it.Harness, it.ExecutionMode); e == nil {
+			m.Resume, m.History = caps.Resume, caps.History
+		}
+	}
+	if it.Status != "running" {
+		m.RunID, m.LastRunID, m.ExitCode = "", it.ID, &it.ExitCode
+	}
+	if err := thread.Save(ctx, tx, m); err != nil {
+		return Event{}, err
+	}
+	return s.r.bus.Append(ctx, tx, "thread.changed", map[string]string{"id": m.ID, "status": m.Status})
+}
+
+func (s *Threads) snapshotAgent(ctx context.Context, t *Thread) error {
+	if t.process() {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 150*time.Millisecond)
+	defer cancel()
+	reply, err := s.r.spec(t.Agent, t.IterationID).Target().Call(ctx, shim.SessionRequest{Method: "status"})
+	if err == nil {
+		t.RequestID, t.Permissions = reply.RequestID, reply.Permissions
+		t.Resume, t.History = reply.Resume, reply.History
+		if reply.NativeTitle != nil {
+			t.NativeTitle = *reply.NativeTitle
+		}
+		if reply.State != "" {
+			t.Status = reply.State
+		}
+	}
+	return nil
+}
+
+func (s *Threads) sendAgent(ctx context.Context, t *Thread, p ThreadSend) error {
+	if p.RunID == "" && t.RunID == "" {
+		return errors.New("agent thread is idle")
+	}
+	if p.RunID == "" || p.RunID != t.RunID {
+		return harnesskit.ErrBusy
+	}
+	if t.process() {
+		return s.r.Iterations.Send(ctx, t.IterationID, p.Text)
+	}
+	if p.RequestID == "" {
+		return harnesskit.ErrBusy
+	}
+	_, err := s.r.spec(t.Agent, t.IterationID).Target().Call(ctx, shim.SessionRequest{Method: "steer", Text: p.Text, ClientRequestID: p.ClientRequestID, RequestID: p.RequestID})
+	return err
+}
+
+// Accounting resolves the original owners of agent traffic without issuing a new lease.
+func (s *Threads) Accounting(ctx context.Context, id string) (string, []string, error) {
+	m, err := s.store.Get(ctx, id)
+	if err != nil || m.Agent == "" {
+		return "", nil, err
+	}
+	ids, err := s.r.Iterations.store.ThreadIDs(ctx, m.Agent, id)
+	return m.Agent, ids, err
+}

@@ -77,7 +77,7 @@ func (s *Threads) validate(ctx context.Context, in *ThreadConfig, checkPermissio
 			return err
 		}
 		subject := harnesskit.Thread
-		if in.ExecutionMode == "exec" {
+		if !harnesskit.DescribeMode(in.ExecutionMode).Send {
 			subject = harnesskit.Agent
 		}
 		mode, err := harnesskit.ResolvePermission(subject, in.PermissionMode, caps)
@@ -249,7 +249,11 @@ func (s *Threads) SendRequest(ctx context.Context, p ThreadSend) (ThreadSendAck,
 	}
 	err := s.change(ctx, p.ID, func(ctx context.Context, t *Thread) error {
 		if t.Agent != "" {
-			return s.sendAgent(ctx, t, p)
+			if err := s.sendAgent(ctx, t, p); err != nil {
+				return err
+			}
+			ack.ClientRequestID = p.ClientRequestID
+			return nil
 		}
 		if t.process() {
 			return s.sendProcess(ctx, t, p)
@@ -291,6 +295,11 @@ func (s *Threads) HistoryForRun(ctx context.Context, id, run string) ([]harnessk
 	err := s.change(ctx, id, func(ctx context.Context, t *Thread) error {
 		if run != "" && run != t.RunID {
 			return harnesskit.ErrBusy
+		}
+		if t.Agent != "" {
+			history, err := s.r.Iterations.history(ctx, t.IterationID, true)
+			events = history.Events
+			return err
 		}
 		if !t.CanReadHistory() {
 			return harnesskit.ErrUnsupported
@@ -336,7 +345,7 @@ func (s *Threads) Watch(ctx context.Context, id, run string, after uint64) (Thre
 	if m.RunID == "" {
 		return ThreadBatch{Gap: gap}, nil
 	}
-	r, err := s.target(Thread{Metadata: m}).Call(ctx, shim.SessionRequest{Method: "watch", After: after})
+	r, err := s.processSpec(Thread{Metadata: m}).Target().Call(ctx, shim.SessionRequest{Method: "watch", After: after})
 	return ThreadBatch{RunID: r.Run, Seq: r.Seq, Gap: gap || r.Gap || err != nil, Events: r.Events}, err
 }
 
@@ -353,6 +362,9 @@ func (s *Threads) CancelTurn(ctx context.Context, id, run, request string) error
 		return s.Cancel(ctx, id)
 	}
 	return s.change(ctx, id, func(ctx context.Context, t *Thread) error {
+		if t.Agent != "" && run != "" && run == t.RunID && request == "" {
+			return s.r.Iterations.Cancel(ctx, t.IterationID)
+		}
 		if t.Agent == "" && t.process() && request == "" && run != "" && run == t.RunID {
 			return s.cancelProcess(ctx, t)
 		}
@@ -364,6 +376,9 @@ func (s *Threads) CancelTurn(ctx context.Context, id, run, request string) error
 		}
 		if t.RequestID != request {
 			return harnesskit.ErrBusy
+		}
+		if t.Agent != "" {
+			return s.r.Iterations.Cancel(ctx, t.IterationID)
 		}
 		_, err := s.target(*t).Call(ctx, shim.SessionRequest{Method: "cancel"})
 		return err
@@ -378,6 +393,16 @@ func (s *Threads) Remove(ctx context.Context, id string) error {
 }
 func (s *Threads) control(ctx context.Context, id string, q shim.SessionRequest) error {
 	return s.change(ctx, id, func(ctx context.Context, t *Thread) error {
+		if t.Agent != "" {
+			switch q.Method {
+			case "cancel":
+				return s.r.Iterations.Cancel(ctx, t.IterationID)
+			case "respond":
+				return s.r.Iterations.Respond(ctx, t.IterationID, q.Permission, q.Choice)
+			default:
+				return harnesskit.ErrUnsupported
+			}
+		}
 		if t.process() && t.RunID != "" {
 			if q.Method == "cancel" && t.Agent == "" {
 				return s.cancelProcess(ctx, t)

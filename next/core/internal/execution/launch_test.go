@@ -224,7 +224,8 @@ func TestIncompleteLaunch(t *testing.T) {
 	if err := Launch(t.Context(), s); !errors.Is(err, harnesskit.ErrInvalid) {
 		t.Fatalf("missing session policy: %v", err)
 	}
-	if err := LaunchSession(t.Context(), SessionSpec{SessionConfig: shim.SessionConfig{Dir: s.IterationDir, SessionTarget: s.Target()}}); !errors.Is(err, harnesskit.ErrInvalid) {
+	s.Idle = time.Minute
+	if err := Launch(t.Context(), s); !errors.Is(err, harnesskit.ErrInvalid) {
 		t.Fatalf("incomplete session: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(s.IterationDir, "shim.lock")); !errors.Is(err, os.ErrNotExist) {

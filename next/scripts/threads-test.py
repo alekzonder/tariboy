@@ -179,7 +179,9 @@ def exercise(tmp):
         assert call("agent", "get", "alice")["session_id"] == "native"
         call("agent", "session", "reset", "alice")
         assert "session_id" not in call("agent", "get", "alice")
-        assert call("thread", "list") == []
+        threads = call("thread", "list")
+        assert len(threads) == 1 and threads[0]["agent"] == "alice"
+        assert threads[0]["id"] == call("iteration", "get", iid)["thread_id"]
         assert b"finished" in reject("iteration", "screen", iid)
         call("agent", "create", "terminal", "--image", "demo", "--harness", "stub", "--permission-mode", "default",
              "--cwd", str(tmp), "--execution-mode", "tmux", "--timeout-seconds", "20")

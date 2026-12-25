@@ -14,7 +14,9 @@ for line in sys.stdin:
    print(json.dumps(dict(method="turn/completed",params=dict(threadId=session,turn=dict(id=turn,status="completed")))),flush=True)
   continue
  if m["method"]=="initialize": reply(userAgent="codex/0.178.0")
- if m["method"] in ("thread/start","thread/resume"):
+ if m["method"] in ("thread/start","thread/resume","thread/fork"):
+  if m["method"]=="thread/fork": session="fork-"+m["params"]["threadId"]
+  if m["method"]=="thread/resume" and os.getenv("COMPLETE_TURN"): session=m["params"]["threadId"]
   model=m["params"].get("model","")
   params=m["params"]
   sandbox={"workspace-write":"workspaceWrite","read-only":"readOnly","danger-full-access":"dangerFullAccess"}
@@ -27,7 +29,7 @@ for line in sys.stdin:
   elif model=="gpt-6.2-terra":
    error=dict(codexErrorInfo="modelNotFound",message=f"The '{model}' model is not supported when using Codex with a ChatGPT account.",additionalDetails="private details")
    print(json.dumps(dict(method="turn/completed",params=dict(threadId=session,turn=dict(id=turn,status="failed",error=error)))),flush=True)
-  elif not os.getenv("TARIBOY_ITERATION"):
+  elif not os.getenv("TARIBOY_ITERATION") or os.getenv("COMPLETE_TURN"):
    print(json.dumps(dict(method="turn/completed",params=dict(threadId=session,turn=dict(id=turn,status="completed")))),flush=True)
  if m["method"]=="thread/read":
   assert m["params"]==dict(threadId=session,includeTurns=False)

@@ -45,6 +45,11 @@ func (s *Iterations) Start(ctx context.Context, name string) (Iteration, error) 
 
 // StartWithPrompt adds instructions for this iteration only.
 func (s *Iterations) StartWithPrompt(ctx context.Context, name, prompt string) (Iteration, error) {
+	return s.StartInThread(ctx, name, prompt, "")
+}
+
+// StartInThread guards a manual continuation against concurrent reset or fork.
+func (s *Iterations) StartInThread(ctx context.Context, name, prompt, threadID string) (Iteration, error) {
 	s.r.mu.Lock()
 	defer s.r.mu.Unlock()
 	if s.r.loopDone == nil || s.r.lifetime.Err() != nil {
@@ -60,6 +65,9 @@ func (s *Iterations) StartWithPrompt(ctx context.Context, name, prompt string) (
 	}
 	if err := s.r.Agents.idle(ctx, name); err != nil {
 		return Iteration{}, err
+	}
+	if threadID != "" && (a.SessionPolicy != "persistent" || a.CurrentThreadID != threadID) {
+		return Iteration{}, harnesskit.ErrBusy
 	}
 	return s.launch(ctx, a, "manual", prompt)
 }
@@ -168,7 +176,10 @@ func (s *Iterations) Logs(ctx context.Context, id, stream string) ([]byte, error
 	if err != nil {
 		return nil, err
 	}
-	spec := s.spec(it)
+	return runLogs(s.spec(it), stream)
+}
+
+func runLogs(spec execution.Spec, stream string) ([]byte, error) {
 	dir := spec.IterationDir
 	if stream == "" {
 		return combinedLogs(dir, spec.Features().Session)
@@ -180,11 +191,17 @@ func (s *Iterations) Logs(ctx context.Context, id, stream string) ([]byte, error
 }
 
 func (s *Iterations) change(ctx context.Context, kind string, it *Iteration, write func(*sql.Tx) (stopped bool, err error)) error {
-	var e, stop Event
+	var e, stop, changed Event
 	err := s.r.store.Update(ctx, func(tx *sql.Tx) error {
 		stopped, err := write(tx)
 		if err != nil {
 			return err
+		}
+		if it.ThreadID != "" {
+			changed, err = s.r.Threads.recordIteration(ctx, tx, *it)
+			if err != nil {
+				return err
+			}
 		}
 		if stopped {
 			stop, err = s.r.Agents.appendEvent(ctx, tx, "stopped", it.Agent)
@@ -200,6 +217,9 @@ func (s *Iterations) change(ctx context.Context, kind string, it *Iteration, wri
 		return err
 	})
 	if err == nil {
+		if changed.ID != 0 {
+			s.r.bus.Notify(changed)
+		}
 		if stop.ID != 0 {
 			s.r.bus.Notify(stop)
 		}

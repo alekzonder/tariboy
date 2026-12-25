@@ -57,7 +57,7 @@ func (s *Agents) Activity(ctx context.Context, after string) (AgentActivityPage,
 			}
 			// Keep the summary small enough to accompany a maximum-size agent.
 			item.Latest = &Iteration{
-				ID: it.ID, Agent: it.Agent, Harness: it.Harness, ExecutionMode: it.ExecutionMode,
+				ID: it.ID, ThreadID: it.ThreadID, Agent: it.Agent, Harness: it.Harness, ExecutionMode: it.ExecutionMode,
 				Trigger: it.Trigger, Status: it.Status, Reason: it.Reason, Digest: it.Digest,
 				StartedAt: it.StartedAt, EndedAt: it.EndedAt, ExitCode: it.ExitCode,
 			}

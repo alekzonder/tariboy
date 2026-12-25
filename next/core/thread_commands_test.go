@@ -210,3 +210,27 @@ func TestPermissionLaunchVersion(t *testing.T) {
 		t.Error("unverified thread patch", err)
 	}
 }
+
+func TestModuleCannotAccessAgentThread(t *testing.T) {
+	ctx := t.Context()
+	r := loopRuntime(t)
+	owned := Thread{}
+	owned.Agent = "bob"
+	owned.ID = "private"
+	if err := r.Threads.save(ctx, &owned); err != nil {
+		t.Fatal(err)
+	}
+	session := &module.Session{Context: ctx, Manifest: moduleproto.Manifest{Name: "sample"}}
+	r.Services.host = &testModules{session: session}
+	reg := r.moduleRegistry(session)
+	session.Manifest.Permissions.Methods = []string{"core.thread.get", "core.thread.list", "core.thread.remove"}
+	var list []publicThread
+	if err := reg.Call(ctx, "core.thread.list", ThreadFilter{}, &list); err != nil || len(list) != 0 {
+		t.Fatal(list, err)
+	}
+	for _, method := range []string{"get", "remove"} {
+		if err := reg.Call(ctx, "core.thread."+method, ThreadID{owned.ID}, nil); err == nil {
+			t.Fatal(method)
+		}
+	}
+}

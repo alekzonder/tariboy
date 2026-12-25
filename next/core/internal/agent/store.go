@@ -52,7 +52,8 @@ type SavedSession struct {
 }
 
 type Agent struct {
-	SavedSession *SavedSession `json:"saved_session,omitempty"`
+	CurrentThreadID string        `json:"current_thread_id,omitempty"`
+	SavedSession    *SavedSession `json:"saved_session,omitempty"`
 	Config
 	SessionID     string `json:"session_id,omitempty"`
 	ResetRequired bool   `json:"reset_required,omitempty"`
@@ -122,6 +123,9 @@ func encode(a Agent) ([]byte, error) {
 	if a.SessionPolicy == "persistent" {
 		id, _ := json.Marshal(a.SessionID)
 		limit -= 6*1024 + 64
+		if a.CurrentThreadID == "" {
+			limit -= len(`,"current_thread_id":"thread_"`) + 36
+		}
 		if a.SessionID != "" {
 			limit += len(id) + len(`,"session_id":`)
 		}

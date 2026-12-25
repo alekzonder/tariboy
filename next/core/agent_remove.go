@@ -10,6 +10,7 @@ import (
 
 	"github.com/alekzonder/tariboy/next/core/internal/agent"
 	"github.com/alekzonder/tariboy/next/core/internal/iteration"
+	"github.com/alekzonder/tariboy/next/core/internal/thread"
 )
 
 func (s *Agents) Remove(ctx context.Context, name string) error {
@@ -39,6 +40,9 @@ func (s *Agents) removeState(ctx context.Context, tx *sql.Tx, a Agent) error {
 		return err
 	}
 	if err := s.r.Mail.store.Retire(ctx, tx, "agent:"+a.Name); err != nil {
+		return err
+	}
+	if err := thread.RemoveAgent(ctx, tx, a.Name); err != nil {
 		return err
 	}
 	return iteration.RemoveAgent(ctx, tx, a.Name)

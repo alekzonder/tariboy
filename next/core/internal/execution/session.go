@@ -23,11 +23,7 @@ type SessionSpec struct {
 
 // The inherited lock spans fork through result publication. Stdin carries
 // private bootstrap data once, independently of the daemon's lifetime.
-func LaunchSession(ctx context.Context, s SessionSpec) error {
-	return launch(ctx, s, nil)
-}
-
-func launch(ctx context.Context, s SessionSpec, iteration *Spec) error {
+func launch(ctx context.Context, s SessionSpec, spec *Spec) error {
 	if s.ShimBin == "" || s.Run == "" || s.Owner == "" || !filepath.IsAbs(s.Dir) || !filepath.IsAbs(s.Socket) {
 		return harnesskit.ErrInvalid
 	}
@@ -55,9 +51,9 @@ func launch(ctx context.Context, s SessionSpec, iteration *Spec) error {
 			return err
 		}
 	}
-	if iteration != nil {
-		first := !session || iteration.SessionID == "" && iteration.ForkSessionID == ""
-		prompt, err := s.Config.PrepareImage(ctx, s.Dir, iteration.Prompt, first, iteration.Image)
+	if !session || s.Policy != "" {
+		first := !session || spec.SessionID == "" && spec.ForkSessionID == ""
+		prompt, err := s.Config.PrepareImage(ctx, s.Dir, spec.Prompt, first, spec.Image)
 		if err != nil {
 			return err
 		}

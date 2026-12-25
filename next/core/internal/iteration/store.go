@@ -12,6 +12,8 @@ import (
 )
 
 type Iteration struct {
+	ThreadID      string    `json:"thread_id,omitempty"`
+	Forked        bool      `json:"forked,omitempty"`
 	ID            string    `json:"id"`
 	Agent         string    `json:"agent"`
 	ExecutionMode string    `json:"execution_mode,omitempty"`
@@ -137,4 +139,13 @@ func (s *Store) ListPage(ctx context.Context, name, after string) ([]Iteration, 
 		query = query.Where(goqu.C("rowid").Lt(cursor))
 	}
 	return summaries(storage.JSONPage[Iteration](query.Executor().QueryContext(ctx)))
+}
+
+// ThreadIDs returns iteration IDs in execution order for the thread's audit trail.
+func (s *Store) ThreadIDs(ctx context.Context, name, id string) ([]string, error) {
+	var ids []string
+	err := s.db.From("iterations").Prepared(true).Select("id").
+		Where(goqu.Ex{"agent": name}, goqu.Func("json_extract", goqu.Cast(goqu.C("data"), "TEXT"), "$.thread_id").Eq(id)).
+		Order(goqu.C("rowid").Asc()).ScanValsContext(ctx, &ids)
+	return ids, err
 }
