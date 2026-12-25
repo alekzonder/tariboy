@@ -53,6 +53,7 @@ export type WatchOperation<P, R> = Omit<Operation<P, R>, "bind"> & {
   };
 };
 export type ReadResult<R> = {
+  stale?: boolean;
   data: R | undefined;
   isLoading: boolean;
   error: Error | null;
@@ -153,12 +154,16 @@ export function useWorkspaceWatch<P, R>(
   const errors = rows.flatMap(({ error }, i) =>
     error ? [{ serverId: ids[i]!, error }] : [],
   );
+  const staleServerIds = ids.filter((_, i) => rows[i].stale);
   const isLoading = rows.some((r) => r.isLoading);
   return {
     data,
     errors,
+    staleServerIds,
     isLoading,
-    isPartial: data.length > 0 && (errors.length > 0 || isLoading),
+    isPartial:
+      data.length > 0 &&
+      (errors.length > 0 || staleServerIds.length > 0 || isLoading),
   };
 }
 export function useMutation<P, R>(

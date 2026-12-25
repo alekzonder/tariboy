@@ -88,6 +88,13 @@ export function createQueries() {
         active = false;
         running.delete(query);
         detach();
+        // Keep the last snapshot marked stale until the new subscription publishes.
+        if (
+          event.type === "observerOptionsUpdated" &&
+          query.queryKey.at(-1) === "watch" &&
+          query.state.data
+        )
+          query.setData({ ...query.state.data, stale: true });
         void ready.then((stop) => stop()).catch(() => {});
       }
     });
@@ -134,7 +141,6 @@ export function createQueries() {
           ...key,
           canonical(params),
           "watch",
-          enabled,
         ])?.data;
       },
       useStream<P, E>(
@@ -176,18 +182,40 @@ export function createQueries() {
           },
           client,
         );
-        return enabled ? result : { data: undefined, error, isLoading: !error };
+        const data =
+          error instanceof CompatibilityError ? undefined : result.data;
+        if (enabled)
+          return {
+            ...result,
+            stale: data !== undefined && (result.isFetching || result.isError),
+          };
+        return {
+          data,
+          error,
+          stale: data !== undefined,
+          isLoading: !error && data === undefined,
+        };
       },
       useWatches<P, R>(op: WatchOperation<P, R>, params: P, ids: string[]) {
         const packed = canonical(params);
         const targets = ids.map((id) => target(op, id));
         const queries = targets.map(({ enabled, key, rpc }) => {
-          const queryKey = [...key, packed, "watch", enabled];
+          const queryKey = [...key, packed, "watch"];
           const watch: Watch | undefined = enabled
             ? {
                 start: async (write) => {
-                  const fail = (error: Error) =>
-                    write({ error, isLoading: false });
+                  const fail = (error: Error) => {
+                    const data =
+                      error instanceof ConnectionError
+                        ? client.getQueryData<ReadResult<R>>(queryKey)?.data
+                        : undefined;
+                    write({
+                      data,
+                      stale: data !== undefined,
+                      error,
+                      isLoading: false,
+                    });
+                  };
                   try {
                     return await op
                       .bind(rpc)
@@ -209,11 +237,16 @@ export function createQueries() {
         const rows = useQueries({ queries }, client);
         return rows.map(({ data }, i) => {
           const { enabled, error } = targets[i];
-          return (
-            enabled && data
-              ? data
-              : { data: undefined, error, isLoading: !error }
-          ) as ReadResult<R>;
+          const snapshot = data as ReadResult<R> | undefined;
+          if (enabled && snapshot) return snapshot;
+          const value =
+            error instanceof CompatibilityError ? undefined : snapshot?.data;
+          return {
+            data: value,
+            error,
+            stale: value !== undefined,
+            isLoading: !error && value === undefined,
+          };
         });
       },
       useMutation<P, R>(

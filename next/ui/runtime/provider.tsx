@@ -121,7 +121,7 @@ export function Provider({
     const requirements = runtime.requirements(owner);
     const allowed = (id: string) =>
       group.serverIds.includes(id) &&
-      (!requirements || accepts(requirements, states[id]));
+      (!requirements || accepts(requirements, states[id], true));
     const members = state.servers.filter((s) => allowed(s.id));
     const connection = (id: string): ConnectionState =>
       (allowed(id) &&
@@ -148,12 +148,13 @@ export function Provider({
           : members,
       ...hooks,
       usePreference(owner, key, initial, options) {
+        const state =
+          options.scope === "server" ? connection(options.serverId) : undefined;
         return model.preferences.useValue(
           group.id,
-          options.scope === "server" &&
-            connection(options.serverId).status === "connected"
-            ? connection(options.serverId).profileId
-            : undefined,
+          state?.status === "connecting" && !state.apis.core
+            ? undefined
+            : state?.profileId,
           owner,
           key,
           initial,

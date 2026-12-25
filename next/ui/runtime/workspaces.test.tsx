@@ -514,7 +514,7 @@ test("reconnect restores reads only and a later frame cannot leak across sign ou
     (error: Error) => void,
   ];
   act(() => moduleError[3](new Error("socket closed")));
-  await screen.findByText("offline//");
+  await screen.findByText("offline/online/");
   await act(async () => model.reconnect("A"));
   await screen.findByText("connected/online/");
   expect(fake.reconnect).toHaveBeenCalledExactlyOnceWith({ restore: true });
@@ -802,6 +802,57 @@ test("module APIs narrow server and watch access and disposal stops the final su
   );
   await screen.findByText("Targets A optional false");
   await waitFor(() => expect(watch).toHaveBeenCalledOnce());
-  act(() => remove());
+  const states = model.connections.states;
+  act(() =>
+    states.setState({ A: { ...states.getState().A, status: "offline" } }),
+  );
+  expect(screen.getByText("Targets A optional false")).toBeTruthy();
   await waitFor(() => expect(stop).toHaveBeenCalledOnce());
+  await act(async () => model.reconnect("A"));
+  await waitFor(() => expect(watch).toHaveBeenCalledTimes(2));
+  act(() => remove());
+  await waitFor(() => expect(stop).toHaveBeenCalledTimes(2));
+});
+
+test("stale workspace snapshots survive an outage and yield to an empty update", async () => {
+  const changes = new Map<string, (v: string) => void>();
+  const model = createWorkspaces({
+    servers,
+    client: (id) => ({
+      call: vi.fn(),
+      stream: vi.fn(),
+      watchThread: vi.fn(),
+      watch: vi.fn(async (_method, _params, next) => {
+        if (!changes.has(id)) next(id);
+        changes.set(id, next);
+        return async () => {};
+      }),
+    }),
+  });
+  function Row() {
+    const result = useWorkspaceWatch(op, params);
+    return (
+      <span>
+        {result.data.map((row) => row.value).join("")}/
+        {result.staleServerIds?.join("")}/{String(result.isPartial)}
+      </span>
+    );
+  }
+  render(
+    <Provider runtime={registry()} workspaces={model}>
+      <Row />
+    </Provider>,
+  );
+  await screen.findByText("AB//false");
+  const states = model.connections.states;
+  act(() =>
+    states.setState({ B: { ...states.getState().B, status: "offline" } }),
+  );
+  await screen.findByText("AB/B/true");
+  const previous = changes.get("B");
+  await act(async () => model.reconnect("B"));
+  await waitFor(() => expect(changes.get("B")).not.toBe(previous));
+  expect(screen.getByText("AB/B/true")).toBeTruthy();
+  act(() => changes.get("B")!(""));
+  await screen.findByText("A//false");
 });
