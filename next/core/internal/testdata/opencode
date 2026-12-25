@@ -8,7 +8,9 @@ if sys.argv[1:]==["debug","config","--standalone"]:
  profile=dict(model=model,provider=dict(custom=dict(npm="@ai-sdk/openai",options=dict(baseURL="http://127.0.0.1:1/v1"))))
  if os.getenv("OPENCODE_CONFIG_DIR"):
   with open(os.path.join(os.environ["OPENCODE_CONFIG_DIR"],"opencode.json")) as f: profile.update(json.load(f))
- profile.update(config)
+ # OpenCode merges per-provider overrides into the installed profile.
+ profile["provider"]["custom"].update(config.get("provider",{}).get("custom",{}))
+ profile.update({k:v for k,v in config.items() if k!="provider"})
  print(json.dumps(profile))
  sys.exit()
 model=config.get("model",model)
