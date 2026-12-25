@@ -250,7 +250,7 @@ func (s *Iterations) updateSession(ctx context.Context, tx *sql.Tx, it *Iteratio
 	if err := iteration.Update(ctx, tx, it); err != nil {
 		return false, err
 	}
-	if it.SessionPolicy != "persistent" {
+	if it.SessionPolicy != "persistent" && !(it.Forked && it.Delivery == "unknown") {
 		return false, nil
 	}
 	a, err := agent.Get(ctx, tx, it.Agent)

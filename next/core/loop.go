@@ -26,14 +26,14 @@ func (r *Runtime) run(ctx context.Context) {
 		case <-ticker.C:
 		case <-r.wake:
 		}
-		if err := r.Threads.poll(ctx); err != nil && ctx.Err() == nil {
+		if err := r.Threads.poll(ctx, false); err != nil && ctx.Err() == nil {
 			r.opts.Logger.Error("thread poll failed")
 		}
 		if err := r.Mail.expire(ctx); err != nil && ctx.Err() == nil {
 			r.opts.Logger.Error("mail expiration", "err", err)
 		}
 		r.mu.Lock()
-		err := r.Iterations.poll(ctx, false)
+		err := r.Iterations.schedule(ctx)
 		r.mu.Unlock()
 		if err != nil && ctx.Err() == nil {
 			r.opts.Logger.Error("iteration loop", "err", err)
@@ -41,65 +41,56 @@ func (r *Runtime) run(ctx context.Context) {
 	}
 }
 
-func (s *Iterations) recover(ctx context.Context) error { return s.poll(ctx, true) }
-
-func (s *Iterations) poll(ctx context.Context, recovering bool) error {
+func (s *Iterations) schedule(ctx context.Context) error {
 	agents, err := s.r.Agents.List(ctx)
 	if err != nil {
 		return err
 	}
-	active := false
 	for _, a := range agents {
-		running, err := s.tick(ctx, a, recovering)
-		active = active || running
-		if err != nil {
-			if recovering || ctx.Err() != nil {
+		if !a.Running || s.reading[a.Name] || a.ResetRequired || a.SessionConflict() != "" {
+			continue
+		}
+		if err := s.tick(ctx, a); err != nil {
+			if ctx.Err() != nil {
 				return err
 			}
 			s.r.opts.Logger.Error("iteration", "agent", a.Name, "err", err)
 		}
 	}
-	// A single transient hint covers files, panes and shim output between lifecycle events.
-	if active && !recovering {
-		return s.r.bus.Publish("iteration.output", nil)
-	}
 	return nil
 }
 
-func (s *Iterations) tick(ctx context.Context, a Agent, recovering bool) (bool, error) {
+func (s *Iterations) tick(ctx context.Context, a Agent) error {
 	it, err := s.store.Latest(ctx, a.Name)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return false, err
+		return err
 	}
 	if it.Status == "running" {
-		return true, s.r.Threads.observeAgent(ctx, it, recovering)
-	}
-	if recovering || !a.Running || s.reading[a.Name] || a.ResetRequired || a.SessionConflict() != "" {
-		return false, nil
+		return nil
 	}
 	trigger := "mail"
 	if a.IntervalSeconds > 0 && time.Since(it.EndedAt) >= time.Duration(a.IntervalSeconds)*time.Second {
 		trigger = "interval"
 	}
 	_, err = s.launch(ctx, a, trigger, "")
-	return false, err
+	return err
 }
 
-func (threads *Threads) observeAgent(ctx context.Context, it Iteration, recovering bool) error {
+func (threads *Threads) observeAgent(ctx context.Context, t Thread, active, recovering bool) error {
 	s := threads.r.Iterations
-	spec := s.spec(it)
-	active, err := execution.Active(spec)
+	it, err := s.Get(ctx, t.IterationID)
 	if err != nil {
 		return err
 	}
+	if it.Status != "running" || it.ThreadID != t.ID {
+		return nil
+	}
+	spec := s.spec(it)
 	if active {
 		if recovering {
 			if err := s.r.restoreTools(it.Agent, it.ID); err != nil {
 				return err
 			}
-		}
-		if it.Reason == "canceled" && !recovering {
-			return execution.Cancel(ctx, spec)
 		}
 		if spec.Features().Session && (it.Delivery == "" || it.Delivery == "pending") && binding(&it, spec.IterationDir) {
 			return s.change(ctx, "bound", &it, func(tx *sql.Tx) (bool, error) { return false, iteration.Update(ctx, tx, &it) })
@@ -153,6 +144,7 @@ func (threads *Threads) launchAgent(ctx context.Context, a Agent, trigger, instr
 	}
 	it := Iteration{Agent: a.Name, ExecutionMode: a.ExecutionMode, SessionPolicy: a.SessionPolicy, Harness: a.Harness, SessionID: a.SessionID, Digest: a.Digest, Trigger: trigger, Status: "running"}
 	it.CWD = s.r.agentCWD(a)
+	it.Model, it.Effort, it.PermissionMode = a.Model, a.Effort, a.PermissionMode
 	if source.ID != "" {
 		it.SessionID = ""
 		it.Forked = true

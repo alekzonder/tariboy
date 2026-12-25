@@ -312,6 +312,11 @@ func (s *sessionServer) dispatch(q SessionRequest, r *SessionReply) error {
 		defer s.log.touch()
 		return sendInput(h, q, r)
 	}
+	return s.controlSession(q, r)
+}
+
+func (s *sessionServer) controlSession(q SessionRequest, r *SessionReply) error {
+	h := s.h
 	st := h.Status()
 	switch q.Method {
 	case "respond":
@@ -326,6 +331,12 @@ func (s *sessionServer) dispatch(q SessionRequest, r *SessionReply) error {
 		r.TurnID = st.TurnID
 		r.Events, err = h.History(context.Background())
 		return err
+	case "fork-source":
+		if st.RequestID != "" || len(st.Permissions) > 0 {
+			return harnesskit.ErrBusy
+		}
+		s.log.touch()
+		r.SessionID = st.SessionID
 	case "unload", "remove":
 		if st.RequestID != "" || len(st.Permissions) > 0 {
 			return harnesskit.ErrBusy

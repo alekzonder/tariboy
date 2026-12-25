@@ -29,7 +29,7 @@ tariboy image build --source . -n basic -t trial
 | Local | paths, doctor, config show/validate, daemon start/stop/status/restart/logs |
 | agent | create, get, update (selected settings), list, assign, start, stop, session reset, remove |
 | harness | list, inspect |
-| thread | create, list, get, update, send, watch, attach, respond, history, cancel, unload, remove |
+| thread | create, list, get, update, start, fork, send, watch, logs, output, attach, screen, resize, send-keys, respond, history, cancel, unload, remove |
 | iteration | start, get, list, status, logs, output, attach, resize, screen, send, send-keys, [respond](../binaries/operator-cli.mdx#session-permissions), history, cancel |
 | image | build, inspect, list, push, pull |
 | mail | send, reply, list, read |
@@ -57,6 +57,25 @@ Review [image servers](../images/index.mdx#local-mcp-servers) and capabilities
 before assignment. `agent assign` restores all grants, even for the same
 digest. Changing the image reference in an update also defaults to the new
 image grants. A changed digest pauses persistent resume.
+
+## Continuing work
+
+```sh
+tariboy thread list --agent alice
+tariboy thread fork ID --prompt 'Check the test failures'
+tariboy iteration start alice --expected-thread-id ID --prompt 'Run the suite'
+tariboy thread send ID 'Focus on the parser' --run-id RUN --request-id TURN
+tariboy agent session reset alice
+```
+
+To read older threads, repeat the list command with `--before ID`
+using the last ID of each page until the result is empty.
+
+Choose one action after inspecting the list. Fork creates a new native
+session and iteration. Start targets the current persistent thread.
+Send steers an active session turn. Get its IDs from `thread get ID`.
+Reset requires an idle agent and disables scheduling. The next start
+creates a clean thread. See [execution modes](../architecture/iteration-loop.mdx#execution-modes).
 
 ## Updating an agent
 
@@ -197,6 +216,22 @@ Resize requires an attached client. Successful writes confirm terminal
 input only. On a lost reply check the screen before resending.
 
 ## Independent conversations
+
+Standalone threads default to session mode. Use `thread fork ID` without a
+prompt to copy an idle native session. For a process harness use, for example,
+
+```sh
+tariboy thread create --harness codex --cwd . --execution-mode tmux
+tariboy thread start ID --prompt "Run the tests"
+tariboy thread attach ID --run-id RUN
+tariboy thread output ID --watch
+tariboy thread logs ID
+```
+
+Start launches a new process in an idle exec or tmux thread. Use the
+current run ID for tmux attach, send, resize, screen and send-keys.
+Logs refer to the current or last run. For an earlier agent run use
+`iteration logs ITERATION_ID`.
 
 Use an installed session harness without an agent, image or module. Check
 `tariboy harness list` and `tariboy harness inspect codex` first. Unknown

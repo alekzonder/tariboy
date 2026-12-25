@@ -15,6 +15,7 @@ for line in sys.stdin:
   continue
  if m["method"]=="initialize": reply(userAgent="codex/0.178.0")
  if m["method"] in ("thread/start","thread/resume","thread/fork"):
+  if m["method"]=="thread/fork" and os.path.exists("reject-fork"): sys.exit(1)
   if m["method"]=="thread/fork": session="fork-"+m["params"]["threadId"]
   if m["method"]=="thread/resume" and os.getenv("COMPLETE_TURN"): session=m["params"]["threadId"]
   model=m["params"].get("model","")

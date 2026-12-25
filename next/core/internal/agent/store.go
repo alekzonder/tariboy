@@ -45,10 +45,11 @@ func (c *Config) SetDefaults() {
 
 // SavedSession keeps a binding while the next run uses incompatible settings.
 type SavedSession struct {
-	ID      string `json:"id"`
-	Harness string `json:"harness"`
-	Digest  string `json:"digest"`
-	CWD     string `json:"cwd"`
+	ExecutionMode string `json:"execution_mode,omitempty"`
+	ID            string `json:"id"`
+	Harness       string `json:"harness"`
+	Digest        string `json:"digest"`
+	CWD           string `json:"cwd"`
 }
 
 type Agent struct {
@@ -69,6 +70,8 @@ func (a Agent) SessionConflict() string {
 		return ""
 	}
 	switch {
+	case b.ExecutionMode != "" && b.ExecutionMode != a.ExecutionMode:
+		return "execution mode"
 	case b.Harness != a.Harness:
 		return "harness"
 	case b.Digest != a.Digest:

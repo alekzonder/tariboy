@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -232,5 +233,31 @@ func TestModuleCannotAccessAgentThread(t *testing.T) {
 		if err := reg.Call(ctx, "core.thread."+method, ThreadID{owned.ID}, nil); err == nil {
 			t.Fatal(method)
 		}
+	}
+}
+
+func TestThreadPageAndStaleInput(t *testing.T) {
+	ctx := t.Context()
+	r := loopRuntime(t)
+	for _, id := range []string{"old", "new", "other"} {
+		var item Thread
+		item.ID, item.Agent, item.Title = id, "bob", strings.Repeat("x", 550000)
+		if id == "other" {
+			item.Agent = "alice"
+		}
+		if err := r.Threads.save(ctx, &item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for before, want := range map[string]string{"": "new", "new": "old", "missing": ""} {
+		rows, err := r.Threads.Page(ctx, ThreadFilter{Agent: "bob", Before: before})
+		if err != nil || want == "" && len(rows) != 0 || want != "" && (len(rows) != 1 || rows[0].ID != want) {
+			t.Fatal(before, len(rows), err)
+		}
+	}
+	var item Thread
+	item.RunID, item.Reason = "run", "canceled"
+	if err := r.Threads.sendAgent(ctx, &item, ThreadSend{RunID: "run", RequestID: "turn", Text: "late"}); !errors.Is(err, harnesskit.ErrBusy) {
+		t.Fatal(err)
 	}
 }

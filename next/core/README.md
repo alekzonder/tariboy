@@ -139,7 +139,22 @@ On Gap refresh Get and native History. Reading an unloaded thread
 leaves it unloaded. History can return ErrBusy or ErrUnsupported. Treat events, settings
 and history as private. Keep them out of general logs and module APIs.
 
-List accepts an absolute cwd or an empty string for all threads. Update
+List accepts an absolute cwd or an empty string for all threads.
+Use Threads.ListAgent(ctx, cwd, name) to select one agent.
+For bounded reads call Threads.Page with ThreadFilter.Before set to
+the last ID of the previous page. Stop on an empty page. Iteration.ThreadID
+identifies the conversation. Agent.CurrentThreadID pins a persistent context.
+Use Iterations.StartInThread(ctx, name, prompt, expectedID) to guard a new
+iteration against a concurrent reset. Threads.Fork(ctx, id, prompt) requires
+a native fork and a prompt for an agent, or an empty prompt for standalone
+work. The returned thread has a new ID and an optional ParentThreadID.
+
+For standalone exec or tmux, set ThreadConfig.ExecutionMode and use
+Threads.Start(ctx, id, prompt) for each process. Use Threads.SendRequest
+with the active RunID for tmux input. Agent session input requires both
+RunID and RequestID. Use iteration IDs to retrieve older runs.
+
+Only standalone threads support Update, Unload and Remove. Update
 takes the complete Config from Get with your changes. Unload before changing
 harness settings. A bound session keeps its harness and directory. On
 confirmed session loss create a separate thread. Remove requires idle work

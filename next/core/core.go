@@ -109,10 +109,7 @@ func (r *Runtime) Start(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := r.Threads.poll(ctx); err != nil {
-		return err
-	}
-	if err := r.Iterations.recover(ctx); err != nil {
+	if err := r.Threads.poll(ctx, true); err != nil {
 		r.closeTools()
 		return err
 	}

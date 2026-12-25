@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"slices"
 	"time"
 
 	"github.com/alekzonder/tariboy/next/core/internal/agent"
@@ -16,11 +15,12 @@ import (
 )
 
 func (s *Threads) ListAgent(ctx context.Context, cwd, name string) ([]Thread, error) {
-	list, err := s.List(ctx, cwd)
-	if name != "" {
-		list = slices.DeleteFunc(list, func(t Thread) bool { return t.Agent != name })
-	}
-	return list, err
+	return s.list(ctx, thread.Query{CWD: cwd, Agent: name})
+}
+
+// Page returns the newest matching threads before the supplied thread ID.
+func (s *Threads) Page(ctx context.Context, p ThreadFilter) ([]Thread, error) {
+	return s.list(ctx, thread.Query{CWD: p.CWD, Agent: p.Agent, Before: p.Before, Page: true})
 }
 
 func (s *Threads) reserve(ctx context.Context, tx *sql.Tx, a Agent, it *Iteration, parent string) error {
@@ -82,7 +82,7 @@ func (s *Threads) recordIteration(ctx context.Context, tx *sql.Tx, it Iteration)
 }
 
 func (s *Threads) snapshotAgent(ctx context.Context, t *Thread) error {
-	if t.process() {
+	if t.process() || t.Reason == "canceled" {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 150*time.Millisecond)
@@ -105,10 +105,13 @@ func (s *Threads) sendAgent(ctx context.Context, t *Thread, p ThreadSend) error 
 	if p.RunID == "" && t.RunID == "" {
 		return errors.New("agent thread is idle")
 	}
-	if p.RunID == "" || p.RunID != t.RunID {
+	if p.RunID == "" || p.RunID != t.RunID || t.Reason == "canceled" {
 		return harnesskit.ErrBusy
 	}
 	if t.process() {
+		if p.RequestID != "" || p.ClientRequestID != "" {
+			return harnesskit.ErrUnsupported
+		}
 		return s.r.Iterations.Send(ctx, t.IterationID, p.Text)
 	}
 	if p.RequestID == "" {

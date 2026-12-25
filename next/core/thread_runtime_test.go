@@ -62,7 +62,7 @@ func TestPollIgnoresReplacedRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
-	go func() { done <- s.poll(ctx) }()
+	go func() { done <- s.poll(ctx, false) }()
 	c, err := l.Accept()
 	if err != nil {
 		t.Fatal(err)
@@ -109,7 +109,7 @@ func TestPendingPermissionChanges(t *testing.T) {
 			})
 		}
 		done := make(chan error, 1)
-		go func() { done <- r.Threads.poll(t.Context()) }()
+		go func() { done <- r.Threads.poll(t.Context(), false) }()
 		c, err := l.Accept()
 		if err != nil {
 			t.Fatal(err)

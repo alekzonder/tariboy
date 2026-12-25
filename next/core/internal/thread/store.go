@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/alekzonder/tariboy/next/core/internal/storage"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/doug-martin/goqu/v9"
 	_ "github.com/doug-martin/goqu/v9/dialect/sqlite3"
@@ -70,12 +71,37 @@ func read(ctx context.Context, q *goqu.SelectDataset, id string) (Metadata, erro
 }
 
 func (s *Store) List(ctx context.Context, cwd string, active bool) ([]Metadata, error) {
+	return s.Query(ctx, Query{CWD: cwd, Active: active})
+}
+
+type Query struct {
+	CWD, Agent, Before       string
+	Active, Standalone, Page bool
+}
+
+func (s *Store) Query(ctx context.Context, q Query) ([]Metadata, error) {
 	query := s.db.From("threads").Prepared(true).Select("metadata").Order(goqu.C("rowid").Desc())
-	if cwd != "" {
-		query = query.Where(goqu.Ex{"cwd": cwd})
+	if q.CWD != "" {
+		query = query.Where(goqu.Ex{"cwd": q.CWD})
 	}
-	if active {
+	if q.Active {
 		query = query.Where(goqu.C("run").Neq(""))
+	}
+
+	if q.Agent != "" || q.Standalone {
+		owner := goqu.Func("json_extract", goqu.Cast(goqu.C("metadata"), "TEXT"), "$.agent")
+		if q.Standalone {
+			query = query.Where(owner.IsNull(), goqu.Func("coalesce", goqu.Func("json_extract", goqu.Cast(goqu.C("metadata"), "TEXT"), "$.execution_mode"), "session").Eq("session"))
+		} else {
+			query = query.Where(owner.Eq(q.Agent))
+		}
+	}
+	if q.Before != "" {
+		before := query.Select("rowid").Where(goqu.Ex{"id": q.Before})
+		query = query.Where(goqu.C("rowid").Lt(before))
+	}
+	if q.Page {
+		return storage.JSONPage[Metadata](query.Executor().QueryContext(ctx))
 	}
 	rows, err := query.Executor().QueryContext(ctx)
 	if err != nil {

@@ -86,64 +86,95 @@ func (t Thread) requestIDs() []string {
 	return ids
 }
 
-func (s *Threads) poll(ctx context.Context) error {
+func (s *Threads) poll(ctx context.Context, recovering bool) error {
 	list, err := s.store.List(ctx, "", true)
 	if err != nil {
 		return err
 	}
-	watching := false
+	var agents, processes bool
 	for _, m := range list {
-		if m.Agent != "" {
-			continue
-		}
-		watching = watching || !harnesskit.DescribeMode(m.ExecutionMode).Session
-		if _, ok := s.busy.Load(m.ID); ok {
-			continue
-		}
 		t := Thread{Metadata: m}
-		active, err := s.active(t)
-		if err != nil {
-			return err
-		}
-		var ids []string
-		if active {
-			if t.process() && t.Reason == "canceled" {
-				// Retry the durable cancellation through startup and recovery.
-				_ = execution.Cancel(ctx, s.processSpec(t))
-				continue
-			}
-			if err = s.snapshot(ctx, &t); err != nil {
+		agents = agents || t.Agent != ""
+		processes = processes || t.Agent == "" && t.process()
+		if err := s.observe(ctx, t, recovering); err != nil && !errors.Is(err, harnesskit.ErrBusy) {
+			if recovering || ctx.Err() != nil {
 				return err
 			}
-			ids = t.requestIDs()
-			last, _ := s.observed.Load(m.RunID)
-			previous, _ := last.([]string)
-			if t.Status == m.Status && t.Reason == m.Reason && t.SessionID == m.SessionID && t.NativeTitle == m.NativeTitle && slices.Equal(previous, ids) {
-				continue
-			}
+			s.r.opts.Logger.Error("thread observation failed", "id", t.ID, "err", err)
 		}
-		err = s.withThread(ctx, m.ID, true, func(ctx context.Context, current *Thread) error {
-			if !active || current.RunID != m.RunID || !current.UpdatedAt.Equal(m.UpdatedAt) {
-				return nil
-			}
-			if err := s.save(ctx, &t); err != nil {
-				return err
-			}
-			s.observed.Store(m.RunID, ids)
-			return nil
-		})
-		if err != nil && !errors.Is(err, harnesskit.ErrBusy) {
+	}
+	if agents && !recovering {
+		if err := s.r.bus.Publish("iteration.output", nil); err != nil {
 			return err
 		}
 	}
-	if watching {
+	if processes {
 		return s.r.bus.Publish("thread.output", nil)
 	}
 	return nil
 }
 
+// Start already holds the agent lifecycle lock during recovery.
+func (s *Threads) observe(ctx context.Context, t Thread, recovering bool) error {
+	if t.Agent != "" && !recovering {
+		s.r.mu.Lock()
+		defer s.r.mu.Unlock()
+		current, err := s.store.Get(ctx, t.ID)
+		if err != nil {
+			return err
+		}
+		if current.RunID != t.RunID {
+			return nil
+		}
+		t.Metadata = current
+	} else if t.Agent == "" {
+		if _, ok := s.busy.Load(t.ID); ok {
+			return nil
+		}
+	}
+	spec := s.processSpec(t)
+	active, err := execution.Active(spec)
+	if err != nil {
+		return err
+	}
+	if active && t.Reason == "canceled" && !recovering && (t.Agent != "" || t.process()) {
+		return execution.Cancel(ctx, spec)
+	}
+	if t.Agent != "" {
+		return s.observeAgent(ctx, t, active, recovering)
+	}
+	return s.observeStandalone(ctx, t, active)
+}
+
+func (s *Threads) observeStandalone(ctx context.Context, t Thread, active bool) error {
+	m := t.Metadata
+	var ids []string
+	if active {
+		if err := s.snapshot(ctx, &t); err != nil {
+			return err
+		}
+		ids = t.requestIDs()
+		last, _ := s.observed.Load(m.RunID)
+		previous, _ := last.([]string)
+		if t.Status == m.Status && t.Reason == m.Reason && t.SessionID == m.SessionID && t.NativeTitle == m.NativeTitle && slices.Equal(previous, ids) {
+			return nil
+		}
+	}
+	err := s.withThread(ctx, m.ID, true, func(ctx context.Context, current *Thread) error {
+		if !active || current.RunID != m.RunID || !current.UpdatedAt.Equal(m.UpdatedAt) {
+			return nil
+		}
+		if err := s.save(ctx, &t); err != nil {
+			return err
+		}
+		s.observed.Store(m.RunID, ids)
+		return nil
+	})
+	return err
+}
+
 func (s *Threads) ensure(ctx context.Context, t *Thread) error {
-	if t.Status == "lost" {
+	if t.Status == "lost" || t.ParentThreadID != "" && t.SessionID == "" && t.RunID == "" {
 		return harnesskit.ErrSessionLost
 	}
 	if t.RunID != "" {

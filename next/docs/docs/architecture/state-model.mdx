@@ -183,6 +183,13 @@ across edits and restarts. Its row is removed when the iteration finishes.
 
 ## Threads
 
+Each agent iteration references its thread. Core reserves the thread,
+records the iteration and claims mail in one transaction. Agent threads
+carry the agent instance so reusing a name cannot recover a previous
+binding. Removing an agent removes its threads. Reset keeps history and
+clears the current selection. The optional `parent_thread_id` records the
+source of a native fork. Each new session has its own lifecycle.
+
 The threads table in core.db stores settings, native binding, current run
 and lifecycle metadata. The optional `native_title` in the metadata JSON
 caches the latest name reported by the harness. It survives unload and
@@ -191,7 +198,8 @@ removes it. Missing metadata leaves it unchanged. Reading an unloaded
 history can refresh the cached name without creating a run. Native names
 may contain private text. Tariboy never derives them from prompt previews.
 Durable thread notifications carry only an ID and status. The core logger records lifecycle transitions. Private lock and
-result files live in sessions/RUN under the base. Conversation history stays
+result files live in sessions/RUN for standalone work and
+agents/NAME/iterations/ID for agent work. Conversation history stays
 with the harness. The optional proxy has separate audit storage.
 
 Set `thread_idle_timeout: 15m` in YAML, `--thread-idle-timeout` or

@@ -66,7 +66,9 @@ tariboy daemon usage --thread THREAD_ID
 tariboy daemon reindex
 ```
 
-Select one agent and iteration pair or a single thread ID. The default
+Select one agent and iteration pair or a single thread ID. For an agent
+thread, Core looks up the iterations that ran in that thread. Usage and
+transcript queries read their original records without charging again. The default
 view includes available instruction changes, messages and replies when
 bodies were captured. Use `--raw` for stored body bytes encoded as base64.
 When `more` is true, pass `next` as `--after` with the same owner.

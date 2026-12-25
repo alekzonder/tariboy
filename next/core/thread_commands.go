@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/alekzonder/tariboy/next/core/internal/thread"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
@@ -13,8 +14,9 @@ type ThreadID struct {
 	ID string `json:"id"`
 }
 type ThreadFilter struct {
-	Agent string `json:"agent,omitempty"`
-	CWD   string `json:"cwd,omitempty"`
+	Before string `json:"before,omitempty"`
+	Agent  string `json:"agent,omitempty"`
+	CWD    string `json:"cwd,omitempty"`
 }
 type ThreadSend struct {
 	RunID           string `json:"run_id,omitempty"`
@@ -85,7 +87,7 @@ func (r *Runtime) moduleThreads(reg *rpckit.Registry) error {
 	s := r.Threads
 	return errors.Join(
 		rpckit.Register(reg, "core.thread.list", func(ctx context.Context, p ThreadFilter) ([]publicThread, error) {
-			ts, err := s.List(ctx, p.CWD)
+			ts, err := s.list(ctx, thread.Query{CWD: p.CWD, Before: p.Before, Standalone: true, Page: true})
 			out := make([]publicThread, 0, len(ts))
 			for _, t := range ts {
 				if t.Agent == "" && !t.process() {

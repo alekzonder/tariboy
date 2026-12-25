@@ -63,6 +63,11 @@ output must be terminals. Use the individual CLI commands for scripts.
 | Esc | Close a page, leave tool selection or stop the active turn when the empty editor shows Esc Stop |
 | Ctrl+C | Exit without stopping work |
 
+Threads includes work owned by agents. Use the agent name and execution
+mode to identify the context. Continuing a finished fresh agent thread
+requires native fork. Starting another iteration in the current persistent
+thread reuses its context. Review older launches in the agent's iterations.
+
 Command Center opens with Threads above Agents. Project groups use the
 working directories configured on the server. At 100 columns and above
 the conversation fits beside the list. Smaller terminals show the focused

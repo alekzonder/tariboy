@@ -197,6 +197,9 @@ func (s *Threads) Output(ctx context.Context, id string) (IterationOutput, error
 			r, e := s.processSpec(t).Target().Call(ctx, shim.SessionRequest{Method: "watch"})
 			if e == nil {
 				out.Events, out.Permissions, out.Gap = r.Events, r.Permissions, r.Gap
+				if t.Reason == "canceled" {
+					out.Permissions = nil
+				}
 				return out.bounded()
 			}
 		case features.Terminal:

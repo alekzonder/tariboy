@@ -211,7 +211,19 @@ func (s *Agents) saveUpdate(ctx context.Context, previous, a Agent) (Agent, erro
 	}
 	active := it.Status == "running"
 	s.r.bindSession(&a, previous.SessionID, previous.Harness, previous.Digest, s.r.agentCWD(previous))
-	if active && it.SessionPolicy == "persistent" && previous.SessionID == "" {
+	if a.CurrentThreadID != "" && previous.SessionID == "" {
+		m, err := s.r.Threads.store.Get(ctx, a.CurrentThreadID)
+		if err != nil {
+			return Agent{}, err
+		}
+		if !harnesskit.DescribeMode(m.ExecutionMode).Session {
+			a.SavedSession = nil
+			if a.ExecutionMode != m.ExecutionMode || a.Harness != m.Harness || a.Digest != m.Digest || s.r.agentCWD(a) != m.CWD && !harnesskit.ResumeAcrossCWD(a.Harness) {
+				a.SavedSession = &agent.SavedSession{ExecutionMode: m.ExecutionMode, Harness: m.Harness, Digest: m.Digest, CWD: m.CWD}
+			}
+		}
+	}
+	if active && it.SessionPolicy == "persistent" && previous.SessionID == "" && harnesskit.DescribeMode(it.ExecutionMode).Session {
 		// The shim can still return a full-length, JSON-escaped native ID.
 		pending := a
 		pending.ResetRequired = true
@@ -330,11 +342,11 @@ func (r *Runtime) agentCWD(a Agent) string {
 
 func (r *Runtime) bindSession(a *Agent, id, harness, digest, cwd string) {
 	if id != "" {
-		a.SavedSession = &agent.SavedSession{ID: id, Harness: harness, Digest: digest, CWD: cwd}
+		a.SavedSession = &agent.SavedSession{ExecutionMode: "session", ID: id, Harness: harness, Digest: digest, CWD: cwd}
 		a.SessionID = ""
 	}
 	b := a.SavedSession
-	if b == nil || !harnesskit.DescribeMode(a.ExecutionMode).Session || a.SessionPolicy != "persistent" || b.Harness != a.Harness || b.Digest != a.Digest {
+	if b == nil || b.ID == "" || !harnesskit.DescribeMode(a.ExecutionMode).Session || a.SessionPolicy != "persistent" || b.Harness != a.Harness || b.Digest != a.Digest {
 		return
 	}
 	if harnesskit.ResumeAcrossCWD(a.Harness) || b.CWD == r.agentCWD(*a) {

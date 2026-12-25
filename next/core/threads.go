@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -10,9 +11,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/alekzonder/tariboy/next/core/internal/storage"
 	"github.com/alekzonder/tariboy/next/core/internal/thread"
 	"github.com/alekzonder/tariboy/next/core/shim"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
+	"github.com/alekzonder/tariboy/next/libs/rpckit"
 	"github.com/google/uuid"
 )
 
@@ -118,13 +121,18 @@ func (s *Threads) Get(ctx context.Context, id string) (Thread, error) {
 }
 
 func (s *Threads) List(ctx context.Context, cwd string) ([]Thread, error) {
-	if cwd != "" {
-		if !filepath.IsAbs(cwd) {
+	return s.list(ctx, thread.Query{CWD: cwd})
+}
+
+func (s *Threads) list(ctx context.Context, q thread.Query) ([]Thread, error) {
+	used := 1
+	if q.CWD != "" {
+		if !filepath.IsAbs(q.CWD) {
 			return nil, harnesskit.ErrInvalid
 		}
-		cwd = filepath.Clean(cwd)
+		q.CWD = filepath.Clean(q.CWD)
 	}
-	list, err := s.store.List(ctx, cwd, false)
+	list, err := s.store.Query(ctx, q)
 	if err != nil {
 		return nil, err
 	}
@@ -134,6 +142,20 @@ func (s *Threads) List(ctx context.Context, cwd string) ([]Thread, error) {
 		if t.RunID != "" {
 			if err := s.snapshot(ctx, &t); err != nil {
 				return nil, err
+			}
+		}
+		// Live permissions may grow beyond the stored page size.
+		if q.Page {
+			raw, err := json.Marshal(t)
+			if err != nil {
+				return nil, err
+			}
+			used += len(raw) + 1
+			if used > storage.PageBytes {
+				if len(out) == 0 {
+					return nil, rpckit.ErrTooLarge
+				}
+				break
 			}
 		}
 		out = append(out, t)
