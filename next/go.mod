@@ -15,7 +15,7 @@ require (
 	charm.land/bubbletea/v2 v2.4.1
 	charm.land/lipgloss/v2 v2.1.1
 	github.com/alecthomas/chroma/v2 v2.27.0
-	github.com/alekzonder/tariboy/next/core v0.0.0-20261225043546-5f8bdfe71380
+	github.com/alekzonder/tariboy/next/core v0.0.0-20261225045358-9ab1bdcb0b5b
 	github.com/alekzonder/tariboy/next/libs/imagekit v0.0.0-20261222160109-e9e26ed9442f
 	github.com/alekzonder/tariboy/next/libs/mailkit v0.0.0-20261223083140-955438a066ec
 	github.com/alekzonder/tariboy/next/libs/moduleproto v0.0.0-20261225043546-5f8bdfe71380

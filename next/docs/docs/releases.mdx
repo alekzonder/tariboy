@@ -32,6 +32,22 @@ and start with fresh [state](architecture/state-model.mdx). Remove
 old TARIBOY_* overrides from the launch environment. Never synthesize
 a VERSION marker. No data migration is provided.
 
+## Changes in 0.922.0
+
+Upgrade the daemon and install the matching [UI Host](modules/ui.mdx#get-the-package)
+separately. Keep your 0.921.0 base. For earlier versions, follow the clean
+base instructions below before upgrading.
+
+The web workspace opens the last conversation or starts a new thread.
+Browse standalone sessions in pages of 20, search by title or directory,
+and change thread settings in a dialog. During a turn, type a follow-up
+to send it or leave the composer empty to stop the turn.
+
+The web client requires Core API 1.8 on connected servers. Use
+`thread page` for standalone sessions and `thread pending` to check
+approvals across pages. `thread list` still includes agent threads,
+exec and tmux.
+
 ## Changes in 0.921.0
 
 This experimental release requires a clean next base. There is no migration
