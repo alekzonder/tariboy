@@ -32,6 +32,18 @@ and start with fresh [state](architecture/state-model.mdx). Remove
 old TARIBOY_* overrides from the launch environment. Never synthesize
 a VERSION marker. No data migration is provided.
 
+## Changes in 0.923.0
+
+Keep your 0.922.1 base. The [terminal workspace](binaries/operator-cli.mdx#interactive-workspace)
+ignores input below 30×14, confirms before discarding drafts and reloads
+actions when a run changes. F2 then Enter attaches to the terminal
+from preview. Pending approvals still take priority.
+
+On an empty server you can build or pull the first image from the agent
+form. Background jobs link to status and logs. Forms show which harnesses
+are installed, check permissions when you change harness or mode and
+keep the submit action visible in short windows.
+
 ## Changes in 0.922.1
 
 Keep your 0.922.0 base. Codex and Claude Code now offer their
