@@ -57,9 +57,11 @@ type SkillBridgeRequest struct {
 }
 
 type SkillLaunchConfig struct {
-	Args         []string
-	Env          []string
-	PromptPrefix string
+	ImageSkillsDir string   `json:",omitempty"`
+	SkillNames     []string `json:",omitempty"`
+	Args           []string
+	Env            []string
+	PromptPrefix   string
 }
 
 type SkillSupportProbe struct {
@@ -458,11 +460,21 @@ func (c *Config) PrepareImage(ctx context.Context, dir, prompt string, first boo
 	if err := c.ValidateSkills(ctx, bridge.Support); err != nil {
 		return "", err
 	}
-	if first {
-		prompt = bridge.Launch.PromptPrefix + prompt
-	}
-	bridge.Launch.PromptPrefix = ""
 	c.Skills = bridge.Launch
+	if !first {
+		c.Skills.PromptPrefix = ""
+	}
+	// Send requires nonempty input. Keep the catalog when it is the entire first prompt.
+	if c.Harness == "codex" && DescribeMode(c.Mode).Session && len(req.Skills) > 0 && (!first || prompt != "") {
+		// Only the iteration's App Server can confirm native discovery.
+		c.Skills.ImageSkillsDir = req.ImageSkillsDir
+		for _, skill := range req.Skills {
+			c.Skills.SkillNames = append(c.Skills.SkillNames, skill.Name)
+		}
+		return prompt, nil
+	}
+	prompt = c.Skills.PromptPrefix + prompt
+	c.Skills.PromptPrefix = ""
 	if DescribeMode(c.Mode).Session {
 		return prompt, nil
 	}

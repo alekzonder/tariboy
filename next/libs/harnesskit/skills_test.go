@@ -347,7 +347,7 @@ func TestImageSessionResume(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if first && (strings.Count(prompt, "## Image skills") != 1 || !strings.HasSuffix(prompt, "current")) || !first && prompt != "current" {
+		if prompt != "current" {
 			t.Fatal(prompt)
 		}
 		if !reflect.DeepEqual(cfg.Env, []string{"TARIBOY_SKILLS_DIR=" + req.ImageSkillsDir}) {
@@ -357,7 +357,7 @@ func TestImageSessionResume(t *testing.T) {
 }
 
 func TestPrepareProcessImage(t *testing.T) {
-	for _, tc := range []struct{ mode, harness string }{{"session", "claude"}, {"session", "opencode"}, {"exec", "codex"}, {"tmux", "cursor"}, {"exec", "claude"}, {"tmux", "opencode"}} {
+	for _, tc := range []struct{ mode, harness string }{{"session", "claude"}, {"session", "opencode"}, {"exec", "codex"}, {"tmux", "codex"}, {"tmux", "cursor"}, {"exec", "claude"}, {"tmux", "opencode"}} {
 		t.Run(tc.mode+"-"+tc.harness, func(t *testing.T) {
 			dir := t.TempDir()
 			req := skillBridgeRequest(tc.harness)
