@@ -30,7 +30,9 @@ type Options struct {
 	Logger              *slog.Logger
 	ThreadIdleTimeout   time.Duration
 	PrepareThread       func(ctx context.Context, id, run, harness string) (string, error)
-	FinishedThread      func(id, run string)
+	// PrepareThreadMode takes precedence over PrepareThread and selects a route by execution mode.
+	PrepareThreadMode func(ctx context.Context, id, run, harness, mode string) (string, error)
+	FinishedThread    func(id, run string)
 	// Prepare supplies host-managed variables, for example proxy credentials.
 	Prepare func(context.Context, Agent, string) (map[string]string, error)
 	// Finished releases resources for a completed iteration, including after recovery.
@@ -40,6 +42,12 @@ type Options struct {
 }
 
 func (o *Options) resolve() error {
+	if o.PrepareThreadMode == nil && o.PrepareThread != nil {
+		prepare := o.PrepareThread
+		o.PrepareThreadMode = func(ctx context.Context, id, run, harness, mode string) (string, error) {
+			return prepare(ctx, id, run, harness)
+		}
+	}
 	if o.ThreadIdleTimeout < 0 {
 		return errors.New("negative thread idle timeout")
 	}

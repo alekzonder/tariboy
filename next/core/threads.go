@@ -63,9 +63,12 @@ func (s *Threads) save(ctx context.Context, t *Thread) error {
 }
 
 func native(c ThreadConfig, id string) harnesskit.Config {
-	return harnesskit.Config{CWD: c.CWD, Harness: c.Harness, Model: c.Model, Effort: c.Effort, PermissionMode: c.PermissionMode, HarnessOptions: c.HarnessOptions, SessionID: id}
+	return harnesskit.Config{Mode: c.ExecutionMode, CWD: c.CWD, Harness: c.Harness, Model: c.Model, Effort: c.Effort, PermissionMode: c.PermissionMode, HarnessOptions: c.HarnessOptions, SessionID: id}
 }
 func (s *Threads) validate(ctx context.Context, in *ThreadConfig, checkPermission bool) error {
+	if in.ExecutionMode == "" {
+		in.ExecutionMode = "session"
+	}
 	cfg := native(*in, "")
 	cfg.Env = s.r.opts.Environment
 	if checkPermission {
@@ -73,7 +76,11 @@ func (s *Threads) validate(ctx context.Context, in *ThreadConfig, checkPermissio
 		if err != nil {
 			return err
 		}
-		mode, err := harnesskit.ResolvePermission(harnesskit.Thread, in.PermissionMode, caps)
+		subject := harnesskit.Thread
+		if in.ExecutionMode == "exec" {
+			subject = harnesskit.Agent
+		}
+		mode, err := harnesskit.ResolvePermission(subject, in.PermissionMode, caps)
 		if err != nil {
 			return err
 		}
@@ -173,7 +180,7 @@ func (s *Threads) withThread(ctx context.Context, id string, refresh bool, fn fu
 		return err
 	}
 	t := Thread{Metadata: m}
-	if t.RunID != "" {
+	if t.Agent == "" && t.RunID != "" {
 		active, err := s.active(t)
 		if err != nil {
 			return err
@@ -193,7 +200,16 @@ func (s *Threads) Update(ctx context.Context, id string, in ThreadConfig) (Threa
 func (s *Threads) update(ctx context.Context, id string, merge func(ThreadConfig) ThreadConfig) (Thread, error) {
 	var updated Thread
 	err := s.change(ctx, id, func(ctx context.Context, t *Thread) error {
+		if t.Agent != "" {
+			return harnesskit.ErrUnsupported
+		}
 		in := merge(t.Config)
+		if in.ExecutionMode == "" {
+			in.ExecutionMode = t.ExecutionMode
+		}
+		if in.ExecutionMode != t.ExecutionMode {
+			return errors.New("changing execution mode requires a new thread")
+		}
 		if err := s.validate(ctx, &in, in.Harness != t.Harness || in.PermissionMode != t.PermissionMode || !reflect.DeepEqual(in.HarnessOptions, t.HarnessOptions)); err != nil {
 			return err
 		}
@@ -232,11 +248,23 @@ func (s *Threads) SendRequest(ctx context.Context, p ThreadSend) (ThreadSendAck,
 		return ack, harnesskit.ErrInvalid
 	}
 	err := s.change(ctx, p.ID, func(ctx context.Context, t *Thread) error {
+		if t.Agent != "" {
+			return s.sendAgent(ctx, t, p)
+		}
+		if t.process() {
+			return s.sendProcess(ctx, t, p)
+		}
+		steer := p.RunID != "" || p.RequestID != ""
+		if steer && (t.RunID == "" || p.RunID != t.RunID || p.RequestID == "") {
+			return harnesskit.ErrBusy
+		}
 		if err := s.ensure(ctx, t); err != nil {
 			return err
 		}
-		q := shim.SessionRequest{Method: "send", Text: p.Text, ClientRequestID: p.ClientRequestID}
-		if p.ClientRequestID != "" {
+		q := shim.SessionRequest{Method: "send", Text: p.Text, ClientRequestID: p.ClientRequestID, RequestID: p.RequestID}
+		if steer {
+			q.Method = "steer"
+		} else if p.ClientRequestID != "" {
 			// A surviving older shim must reject the command before writing uncorrelated input.
 			q.Method = "send-request"
 		}
@@ -298,6 +326,9 @@ func (s *Threads) Watch(ctx context.Context, id, run string, after uint64) (Thre
 	if err != nil {
 		return ThreadBatch{}, err
 	}
+	if (Thread{Metadata: m}).process() {
+		return ThreadBatch{}, harnesskit.ErrUnsupported
+	}
 	gap := run != "" && run != m.RunID
 	if gap {
 		after = 0
@@ -322,6 +353,9 @@ func (s *Threads) CancelTurn(ctx context.Context, id, run, request string) error
 		return s.Cancel(ctx, id)
 	}
 	return s.change(ctx, id, func(ctx context.Context, t *Thread) error {
+		if t.Agent == "" && t.process() && request == "" && run != "" && run == t.RunID {
+			return s.cancelProcess(ctx, t)
+		}
 		if t.RunID == "" || t.RunID != run || request == "" {
 			return harnesskit.ErrBusy
 		}
@@ -344,6 +378,12 @@ func (s *Threads) Remove(ctx context.Context, id string) error {
 }
 func (s *Threads) control(ctx context.Context, id string, q shim.SessionRequest) error {
 	return s.change(ctx, id, func(ctx context.Context, t *Thread) error {
+		if t.process() && t.RunID != "" {
+			if q.Method == "cancel" && t.Agent == "" {
+				return s.cancelProcess(ctx, t)
+			}
+			return harnesskit.ErrBusy
+		}
 		if t.RunID != "" {
 			if t.Status == "starting" {
 				return harnesskit.ErrBusy

@@ -92,8 +92,8 @@ func Run(parent context.Context, c config.Config) (result error) {
 			return map[string]string{"TARIBOY_PROXY_URL": url}, err
 		}
 		opts.Finished = func(agent, id string) { proxy.Finished(agent, id) }
-		opts.PrepareThread = func(ctx context.Context, id, run, harness string) (string, error) {
-			return lease(ctx, aiproxy.Owner{Thread: id}, run, harness, "session")
+		opts.PrepareThreadMode = func(ctx context.Context, id, run, harness, mode string) (string, error) {
+			return lease(ctx, aiproxy.Owner{Thread: id}, run, harness, mode)
 		}
 		opts.FinishedThread = func(id, run string) { proxy.FinishOwner(aiproxy.Owner{Thread: id}, run) }
 	}
