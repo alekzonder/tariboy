@@ -3,13 +3,17 @@ import type { PreferenceOptions } from "@tariboy/ui-sdk";
 import { useEffect, type SetStateAction } from "react";
 import { readDraft, writeDraft, updateDraft, clearDrafts } from "./drafts";
 
+type DraftChange = (previous: string) => string;
+type PendingDraft = { saving: Promise<void>; uncommitted: DraftChange[] };
+type Preference = { value: unknown; pending?: PendingDraft };
+
 export function createPreferences(
   persist: boolean,
   currentProfile: (id: string) => { id: string; scope?: string[] } | undefined,
   warn: () => void,
 ) {
   // Entry identity distinguishes edits that produce the same optimistic value.
-  const values = createStore<Record<string, { value: unknown }>>(() => ({}));
+  const values = createStore<Record<string, Preference>>(() => ({}));
   async function clear(id: string, prefix?: string[]) {
     values.setState(
       Object.fromEntries(
@@ -92,12 +96,27 @@ export function createPreferences(
           typeof action === "function"
             ? (action as (previous: T) => T)(read())
             : action;
-        const edit = { value: next };
+        const edit: Preference = { value: next };
         if (id && prefix && typeof next === "string") {
           const draftKey = [...prefix, owner, key];
           if (typeof action === "function") {
-            void updateDraft(draftKey, action as (previous: string) => string)
-              .then((text) => {
+            const pending: PendingDraft = values.getState()[name]?.pending ?? {
+              saving: Promise.resolve(),
+              uncommitted: [],
+            };
+            edit.pending = pending;
+            // Replay rejected changes against storage before applying the next edit.
+            pending.saving = pending.saving
+              .then(async () => {
+                if (values.getState()[name]?.pending !== pending) return;
+                pending.uncommitted.push(action as DraftChange);
+                const text = await updateDraft(draftKey, (previous) =>
+                  pending.uncommitted.reduce(
+                    (value, change) => change(value),
+                    previous,
+                  ),
+                );
+                pending.uncommitted.length = 0;
                 if (
                   values.getState()[name] === edit &&
                   currentProfile(id)?.id === profile

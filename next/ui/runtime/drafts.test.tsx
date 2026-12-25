@@ -247,7 +247,7 @@ test("commits cannot overwrite newer edits to the same preference", async () => 
   vi.mocked(db.updateDraft).mockReturnValueOnce(pending.promise);
   const { login } = await mount();
   await login(alice);
-  act(() => getEdit()(selectCodex));
+  await act(async () => getEdit()(selectCodex));
   const optimistic = value();
   expect(optimistic).toContain("custom-v2");
   act(() => getEdit()(optimistic));
@@ -266,6 +266,56 @@ test("quota keeps current selection", async () => {
   expect(value()).toContain("custom-v2");
   expect(model.store.getState().warning).toContain("saved preferences");
   expect(model.store.getState().warning).not.toContain("custom-v2");
+});
+
+test.each(["before", "after"])(
+  "a permission clear survives a write failure %s the next accepted edit",
+  async (timing) => {
+    const { mount, getEdit, saved } = fixture(settings);
+    await db.writeDraft(
+      [location.origin, "A", server.url, "one", "alice", "core", settings],
+      claudeSettings,
+    );
+    const pending = Promise.withResolvers<string>();
+    vi.mocked(db.updateDraft).mockReturnValueOnce(pending.promise);
+    const { login } = await mount();
+    await login(alice);
+    await act(async () =>
+      getEdit()((previous) => {
+        const preferences = JSON.parse(previous);
+        delete preferences.harnesses.claude.permission_mode;
+        return JSON.stringify(preferences);
+      }),
+    );
+    expect(value()).not.toContain("full-access");
+    if (timing === "before")
+      await act(async () => pending.reject(new Error("quota")));
+    await act(async () => getEdit()(selectCodex));
+    if (timing === "after")
+      await act(async () => pending.reject(new Error("quota")));
+    expect(JSON.parse(value()).harnesses).toEqual({
+      claude: { effort: "high" },
+      codex: { model: "custom-v2" },
+    });
+    expect([...saved.values()]).toEqual([value()]);
+  },
+);
+
+test("a profile switch discards queued edits", async () => {
+  const { mount, getEdit, saved } = fixture(settings);
+  const pending = Promise.withResolvers<string>();
+  vi.mocked(db.updateDraft).mockReturnValueOnce(pending.promise);
+  const { model, login } = await mount();
+  await login(alice);
+  await act(async () => getEdit()(selectCodex));
+  await act(async () => getEdit()(() => claudeSettings));
+  expect(db.updateDraft).toHaveBeenCalledOnce();
+  await act(async () => model.disconnect("A"));
+  await login(bob);
+  await act(async () => pending.reject(new Error("quota")));
+  expect(db.updateDraft).toHaveBeenCalledOnce();
+  expect(value()).toBe("");
+  expect(saved.size).toBe(0);
 });
 
 test("failed or malformed identity keeps drafts in memory and hidden after reconnect", async () => {
