@@ -1,4 +1,4 @@
-// Package execution prepares an iteration and hands process ownership to its shim.
+// Package execution prepares a thread and hands process ownership to its shim.
 package execution
 
 import (
@@ -20,6 +20,8 @@ import (
 )
 
 type Spec struct {
+	Idle                                                   time.Duration
+	HarnessOptions                                         map[string]any
 	ShimBin, Socket, IterationDir, IterationID, Agent, CWD string
 	Harness, Prompt, Model, Effort, ProxyURL               string
 	Mode, SessionID, SessionPolicy, PermissionMode         string
@@ -50,17 +52,17 @@ func (s Spec) Target() shim.SessionTarget {
 }
 
 func Launch(ctx context.Context, s Spec) error {
-	if s.Mode == "" || s.Features().Session && s.SessionPolicy == "" {
+	if s.Mode == "" || s.Features().Session && s.SessionPolicy == "" && s.Idle <= 0 {
 		return harnesskit.ErrInvalid
 	}
 	cfg := harnesskit.Config{Mode: s.Mode, Harness: s.Harness, SessionID: s.SessionID, ForkSessionID: s.ForkSessionID,
-		CWD: s.CWD, Model: s.Model, Effort: s.Effort, PermissionMode: s.PermissionMode}
+		CWD: s.CWD, Model: s.Model, Effort: s.Effort, PermissionMode: s.PermissionMode, HarnessOptions: s.HarnessOptions}
 	if !s.Features().Session {
 		cfg.SessionID = s.IterationID
 	}
 	return launch(ctx, SessionSpec{ShimBin: s.ShimBin, Env: s.Env, SessionConfig: shim.SessionConfig{
 		SessionTarget: s.Target(), Dir: s.IterationDir, Deadline: s.Deadline, ProxyURL: s.ProxyURL,
-		Config: cfg, Policy: s.SessionPolicy,
+		Config: cfg, Policy: s.SessionPolicy, Idle: s.Idle,
 	}}, &s)
 }
 

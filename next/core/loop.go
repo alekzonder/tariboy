@@ -4,14 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"os"
+
 	"slices"
 	"time"
 
 	"github.com/alekzonder/tariboy/next/core/internal/agent"
 	"github.com/alekzonder/tariboy/next/core/internal/execution"
 	"github.com/alekzonder/tariboy/next/core/internal/iteration"
-	"github.com/alekzonder/tariboy/next/libs/harnesskit"
+
 	"github.com/google/uuid"
 )
 
@@ -72,7 +72,7 @@ func (s *Iterations) tick(ctx context.Context, a Agent, recovering bool) (bool, 
 		return false, err
 	}
 	if it.Status == "running" {
-		return true, s.observe(ctx, it, recovering)
+		return true, s.r.Threads.observeAgent(ctx, it, recovering)
 	}
 	if recovering || !a.Running || s.reading[a.Name] || a.ResetRequired || a.SessionConflict() != "" {
 		return false, nil
@@ -85,7 +85,8 @@ func (s *Iterations) tick(ctx context.Context, a Agent, recovering bool) (bool, 
 	return false, err
 }
 
-func (s *Iterations) observe(ctx context.Context, it Iteration, recovering bool) error {
+func (threads *Threads) observeAgent(ctx context.Context, it Iteration, recovering bool) error {
+	s := threads.r.Iterations
 	spec := s.spec(it)
 	active, err := execution.Active(spec)
 	if err != nil {
@@ -105,27 +106,12 @@ func (s *Iterations) observe(ctx context.Context, it Iteration, recovering bool)
 		}
 		return nil
 	}
-	res, err := execution.Result(spec)
-	if err != nil {
-		var pathErr *os.PathError
-		if errors.As(err, &pathErr) && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		it.Status, it.Reason, it.ExitCode, it.EndedAt = "lost", "shim exited without a valid result", -1, time.Now().UTC()
-	} else {
-		it.EndedAt, _ = time.Parse(time.RFC3339Nano, res.EndedAt)
-		it.ExitCode = res.ExitCode
-		switch {
-		case res.TerminationReason == "hard_timeout":
-			it.Status, it.Reason = "timeout", res.TerminationReason
-		case it.Reason == "canceled":
-			it.Status = "canceled"
-		case res.ExitCode != 0:
-			it.Status, it.Reason = "failed", res.TerminationReason
-		default:
-			it.Status = "completed"
-		}
+	res, status, reason, err := readThreadResult(spec, it.Reason == "canceled")
+	if status == "" {
+		return err
 	}
+	it.Status, it.Reason, it.ExitCode = status, reason, res.ExitCode
+	it.EndedAt, _ = time.Parse(time.RFC3339Nano, res.EndedAt)
 	if spec.Features().Session {
 		sessionResult(&it, spec.IterationDir, res, err)
 	}
@@ -157,13 +143,23 @@ func (s *Iterations) finish(ctx context.Context, it Iteration) error {
 var errNoMail = errors.New("no mail pending")
 
 func (s *Iterations) launch(ctx context.Context, a Agent, trigger, instructions string) (Iteration, error) {
+	return s.r.Threads.launchAgent(ctx, a, trigger, instructions, Thread{})
+}
+
+func (threads *Threads) launchAgent(ctx context.Context, a Agent, trigger, instructions string, source Thread) (Iteration, error) {
+	s := threads.r.Iterations
 	if err := sessionError(a); err != nil {
 		return Iteration{}, err
 	}
 	it := Iteration{Agent: a.Name, ExecutionMode: a.ExecutionMode, SessionPolicy: a.SessionPolicy, Harness: a.Harness, SessionID: a.SessionID, Digest: a.Digest, Trigger: trigger, Status: "running"}
-	if harnesskit.DescribeMode(a.ExecutionMode).Session {
-		it.CWD = s.r.agentCWD(a)
+	it.CWD = s.r.agentCWD(a)
+	if source.ID != "" {
+		it.SessionID = ""
+		it.Forked = true
+	} else if a.SessionPolicy == "persistent" {
+		it.ThreadID = a.CurrentThreadID
 	}
+
 	it.ID = "iter_" + uuid.NewString()
 	err := s.change(ctx, "started", &it, func(tx *sql.Tx) (bool, error) {
 		if slices.Contains(a.Capabilities, "mail") {
@@ -180,6 +176,9 @@ func (s *Iterations) launch(ctx context.Context, a Agent, trigger, instructions 
 			it.Trigger = "mail"
 		}
 		it.StartedAt = time.Now().UTC()
+		if err := threads.reserve(ctx, tx, a, &it, source.ID); err != nil {
+			return false, err
+		}
 		return false, iteration.Insert(ctx, tx, it)
 	})
 	if errors.Is(err, errNoMail) {
@@ -191,6 +190,9 @@ func (s *Iterations) launch(ctx context.Context, a Agent, trigger, instructions 
 	s.coreLog(it, "started")
 	spec, err := s.r.prepare(ctx, a, it.ID)
 	if err == nil {
+		spec.Env = append(spec.Env, "TARIBOY_THREAD_ID="+it.ThreadID)
+		spec.SessionID = it.SessionID
+		spec.ForkSessionID = source.SessionID
 		if instructions != "" {
 			spec.Prompt += "\n" + instructions
 		}

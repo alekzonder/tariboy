@@ -29,6 +29,7 @@ type SessionConfig struct {
 	Deadline      time.Time
 }
 type SessionRequest struct {
+	RequestID                                    string `json:",omitempty"`
 	ClientRequestID                              string `json:",omitempty"`
 	Owner, Run, Method, Text, Permission, Choice string
 	After                                        uint64
@@ -299,6 +300,14 @@ func (s *sessionServer) dispatch(q SessionRequest, r *SessionReply) error {
 	if s.stopping {
 		return harnesskit.ErrBusy
 	}
+	if q.Method == "steer" {
+		defer s.log.touch()
+		if err := steerInput(h, q); err != nil {
+			return err
+		}
+		r.ClientRequestID = q.ClientRequestID
+		return nil
+	}
 	if q.Method == "send" || q.Method == "send-request" {
 		defer s.log.touch()
 		return sendInput(h, q, r)
@@ -340,10 +349,26 @@ func (s *sessionServer) iterationInput(q SessionRequest) error {
 	case q.Method == "respond" && caps.PermissionMode == "ask":
 		return s.h.Respond(q.Permission, q.Choice)
 	case q.Method == "steer" && caps.Steering == harnesskit.Supported:
+		if q.RequestID != "" {
+			return steerInput(s.h, q)
+		}
 		return s.h.Send(q.Text)
 	default:
 		return harnesskit.ErrUnsupported
 	}
+}
+
+func steerInput(h harnesskit.Harness, q SessionRequest) error {
+	if q.RequestID == "" {
+		return harnesskit.ErrBusy
+	}
+	session, ok := h.(interface {
+		SteerRequest(string, string, string) error
+	})
+	if !ok {
+		return harnesskit.ErrUnsupported
+	}
+	return session.SteerRequest(q.Text, q.ClientRequestID, q.RequestID)
 }
 
 func sendInput(h harnesskit.Harness, q SessionRequest, r *SessionReply) error {

@@ -13,6 +13,7 @@ import (
 )
 
 type Config struct {
+	ExecutionMode  string         `json:"execution_mode,omitempty"`
 	Title          string         `json:"title,omitempty"`
 	Harness        string         `json:"harness"`
 	CWD            string         `json:"cwd"`
@@ -23,7 +24,14 @@ type Config struct {
 }
 
 type Metadata struct {
+	Agent          string `json:"agent,omitempty"`
+	AgentInstance  string `json:"agent_instance,omitempty"`
+	IterationID    string `json:"iteration_id,omitempty"`
+	ParentThreadID string `json:"parent_thread_id,omitempty"`
+	Digest         string `json:"digest,omitempty"`
 	Config
+	LastRunID   string             `json:"last_run_id,omitempty"`
+	ExitCode    *int               `json:"exit_code,omitempty"`
 	NativeTitle string             `json:"native_title,omitempty"`
 	ID          string             `json:"id"`
 	SessionID   string             `json:"session_id,omitempty"`
@@ -44,9 +52,12 @@ func New(db *sql.DB) *Store {
 }
 
 func (s *Store) Get(ctx context.Context, id string) (Metadata, error) {
+	return read(ctx, s.db.From("threads"), id)
+}
+func read(ctx context.Context, q *goqu.SelectDataset, id string) (Metadata, error) {
 	var b []byte
 	var m Metadata
-	found, err := s.db.From("threads").Prepared(true).Select("metadata").
+	found, err := q.Prepared(true).Select("metadata").
 		Where(goqu.Ex{"id": id}).ScanValContext(ctx, &b)
 	if err != nil {
 		return m, err
@@ -101,5 +112,14 @@ func Save(ctx context.Context, tx *sql.Tx, m Metadata) error {
 		OnConflict(goqu.DoUpdate("id", goqu.Record{
 			"cwd": goqu.I("excluded.cwd"), "run": goqu.I("excluded.run"), "metadata": goqu.I("excluded.metadata"),
 		})).Executor().ExecContext(ctx)
+	return err
+}
+
+func GetTx(ctx context.Context, tx *sql.Tx, id string) (Metadata, error) {
+	return read(ctx, goqu.NewTx("sqlite3", tx).From("threads"), id)
+}
+func RemoveAgent(ctx context.Context, tx *sql.Tx, name string) error {
+	_, err := goqu.NewTx("sqlite3", tx).Delete("threads").Prepared(true).
+		Where(goqu.Func("json_extract", goqu.Cast(goqu.C("metadata"), "TEXT"), "$.agent").Eq(name)).Executor().ExecContext(ctx)
 	return err
 }

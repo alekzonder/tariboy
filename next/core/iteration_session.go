@@ -184,6 +184,10 @@ func (s *Iterations) endHistory(name string) {
 }
 
 func (s *Iterations) History(ctx context.Context, id string) (IterationHistory, error) {
+	return s.history(ctx, id, false)
+}
+
+func (s *Iterations) history(ctx context.Context, id string, whole bool) (IterationHistory, error) {
 	var out IterationHistory
 	ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
 	defer cancel()
@@ -227,8 +231,12 @@ func (s *Iterations) History(ctx context.Context, id string) (IterationHistory, 
 			return IterationHistory{}, err
 		}
 	}
+	if whole {
+		out.Scope = "session"
+		return out, nil
+	}
 	out.Scope = "iteration"
-	if it.SessionPolicy == "persistent" {
+	if it.SessionPolicy == "persistent" || it.Forked {
 		if it.TurnID == "" || slices.ContainsFunc(out.Events, func(e harnesskit.Event) bool { return e.RequestID == "" }) {
 			out.Scope = "session"
 		} else {
@@ -251,13 +259,18 @@ func (s *Iterations) updateSession(ctx context.Context, tx *sql.Tx, it *Iteratio
 	}
 	wasRunning := a.Running
 	switch {
-	case it.Delivery == "lost" || a.SessionID == "" && a.SavedSession == nil && it.Delivery == "unknown":
+	case it.Forked && it.Delivery == "lost":
+		return false, nil
+	case it.Delivery == "lost" || (it.Forked || a.SessionID == "" && a.SavedSession == nil) && it.Delivery == "unknown":
 		a.ResetRequired, a.Running = true, false
 	case it.Delivery == "accepted":
+		a.CurrentThreadID = it.ThreadID
 	default:
 		return false, nil
 	}
-	s.r.bindSession(&a, it.SessionID, it.Harness, it.Digest, it.CWD)
+	if !it.Forked || it.Delivery == "accepted" {
+		s.r.bindSession(&a, it.SessionID, it.Harness, it.Digest, it.CWD)
+	}
 	return wasRunning && !a.Running, agent.Save(ctx, tx, a)
 }
 

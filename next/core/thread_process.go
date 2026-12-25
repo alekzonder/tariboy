@@ -46,6 +46,7 @@ func (s *Threads) processSpec(t Thread) execution.Spec {
 	return execution.Spec{
 		Agent: t.ID, IterationID: t.RunID, IterationDir: s.dir(t), Socket: s.target(t).Socket,
 		Mode: t.ExecutionMode, Harness: t.Harness, Model: t.Model, Effort: t.Effort, PermissionMode: t.PermissionMode,
+		SessionID: t.SessionID, HarnessOptions: t.HarnessOptions, Idle: s.r.opts.ThreadIdleTimeout,
 		CWD: t.CWD, ShimBin: s.r.opts.ShimBin, Env: s.r.opts.Environment,
 	}
 }
@@ -190,14 +191,15 @@ func (s *Threads) Output(ctx context.Context, id string) (IterationOutput, error
 	}
 	out := IterationOutput{ID: id, Status: t.Status, CWD: t.CWD}
 	if t.RunID != "" {
-		switch t.ExecutionMode {
-		case "session":
+		features := harnesskit.DescribeMode(t.ExecutionMode)
+		switch {
+		case features.Session:
 			r, e := s.processSpec(t).Target().Call(ctx, shim.SessionRequest{Method: "watch"})
 			if e == nil {
 				out.Events, out.Permissions, out.Gap = r.Events, r.Permissions, r.Gap
 				return out.bounded()
 			}
-		case "tmux":
+		case features.Terminal:
 			if text, e := s.Screen(ctx, id, t.RunID); e == nil {
 				out.Text = text
 				return out, nil

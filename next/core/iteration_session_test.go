@@ -119,7 +119,7 @@ func TestPersistentIteration(t *testing.T) {
 	if logs, err := r.Iterations.Logs(ctx, first.ID, "core"); err != nil || !strings.Contains(string(logs), "failed") || strings.Contains(string(logs), "static") {
 		t.Fatal(string(logs), err)
 	}
-	if ts, err := r.Threads.List(ctx, ""); err != nil || len(ts) != 0 {
+	if ts, err := r.Threads.List(ctx, ""); err != nil || len(ts) != 2 || ts[0].ID != second.ThreadID || first.ThreadID != second.ThreadID || agent().CurrentThreadID != first.ThreadID {
 		t.Fatal(ts, err)
 	}
 	if err := r.Agents.Start(ctx, "bob"); err != nil {

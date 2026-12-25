@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
@@ -12,9 +13,12 @@ type ThreadID struct {
 	ID string `json:"id"`
 }
 type ThreadFilter struct {
-	CWD string `json:"cwd,omitempty"`
+	Agent string `json:"agent,omitempty"`
+	CWD   string `json:"cwd,omitempty"`
 }
 type ThreadSend struct {
+	RunID           string `json:"run_id,omitempty"`
+	RequestID       string `json:"request_id,omitempty"`
 	ID              string `json:"id"`
 	Text            string `json:"text"`
 	ClientRequestID string `json:"client_request_id,omitempty"`
@@ -82,31 +86,56 @@ func (r *Runtime) moduleThreads(reg *rpckit.Registry) error {
 	return errors.Join(
 		rpckit.Register(reg, "core.thread.list", func(ctx context.Context, p ThreadFilter) ([]publicThread, error) {
 			ts, err := s.List(ctx, p.CWD)
-			out := make([]publicThread, len(ts))
-			for i, t := range ts {
-				out[i] = metadata(t)
+			out := make([]publicThread, 0, len(ts))
+			for _, t := range ts {
+				if t.Agent == "" && !t.process() {
+					out = append(out, metadata(t))
+				}
 			}
 			return out, err
 		}),
-		rpckit.Register(reg, "core.thread.get", func(ctx context.Context, p ThreadID) (publicThread, error) {
+		registerStandalone(reg, s, "core.thread.get", func(ctx context.Context, p ThreadID) (publicThread, error) {
 			t, err := s.Get(ctx, p.ID)
 			return metadata(t), err
 		}),
-		rpckit.Register(reg, "core.thread.history", func(ctx context.Context, p ThreadID) ([]harnesskit.Event, error) { return s.History(ctx, p.ID) }),
-		rpckit.Register(reg, "core.thread.watch", func(ctx context.Context, p ThreadCursor) (ThreadBatch, error) {
+		registerStandalone(reg, s, "core.thread.history", func(ctx context.Context, p ThreadID) ([]harnesskit.Event, error) { return s.History(ctx, p.ID) }),
+		registerStandalone(reg, s, "core.thread.watch", func(ctx context.Context, p ThreadCursor) (ThreadBatch, error) {
 			return s.Watch(ctx, p.ID, p.RunID, p.After)
 		}),
-		rpckit.Register(reg, "core.thread.send", s.SendRequest),
-		rpckit.Register(reg, "core.thread.cancel", func(ctx context.Context, p ThreadID) (struct{}, error) { return struct{}{}, s.Cancel(ctx, p.ID) }),
-		rpckit.Register(reg, "core.thread.unload", func(ctx context.Context, p ThreadID) (struct{}, error) { return struct{}{}, s.Unload(ctx, p.ID) }),
-		rpckit.Register(reg, "core.thread.remove", func(ctx context.Context, p ThreadID) (struct{}, error) { return struct{}{}, s.Remove(ctx, p.ID) }),
+		registerStandalone(reg, s, "core.thread.send", s.SendRequest),
+		registerStandalone(reg, s, "core.thread.cancel", func(ctx context.Context, p ThreadID) (struct{}, error) { return struct{}{}, s.Cancel(ctx, p.ID) }),
+		registerStandalone(reg, s, "core.thread.unload", func(ctx context.Context, p ThreadID) (struct{}, error) { return struct{}{}, s.Unload(ctx, p.ID) }),
+		registerStandalone(reg, s, "core.thread.remove", func(ctx context.Context, p ThreadID) (struct{}, error) { return struct{}{}, s.Remove(ctx, p.ID) }),
 		rpckit.Register(reg, "core.thread.create", func(ctx context.Context, p ThreadConfig) (ThreadID, error) {
+			if !harnesskit.DescribeMode(p.ExecutionMode).Session {
+				return ThreadID{}, harnesskit.ErrUnsupported
+			}
 			t, err := s.Create(ctx, p)
 			return ThreadID{t.ID}, err
 		}),
-		rpckit.Register(reg, "core.thread.update", func(ctx context.Context, p ThreadPatch) (struct{}, error) {
+		registerStandalone(reg, s, "core.thread.update", func(ctx context.Context, p ThreadPatch) (struct{}, error) {
 			_, err := s.Patch(ctx, p)
 			return struct{}{}, err
 		}),
 	)
+}
+
+func (p ThreadID) threadID() string     { return p.ID }
+func (p ThreadSend) threadID() string   { return p.ID }
+func (p ThreadCursor) threadID() string { return p.ID }
+func (p ThreadPatch) threadID() string  { return p.ID }
+
+// Existing module grants cover standalone conversations only.
+func registerStandalone[P interface{ threadID() string }, R any](reg *rpckit.Registry, s *Threads, name string, call func(context.Context, P) (R, error)) error {
+	return rpckit.Register(reg, name, func(ctx context.Context, p P) (R, error) {
+		var zero R
+		m, err := s.store.Get(ctx, p.threadID())
+		if err != nil {
+			return zero, err
+		}
+		if m.Agent != "" || (Thread{Metadata: m}).process() {
+			return zero, sql.ErrNoRows
+		}
+		return call(ctx, p)
+	})
 }

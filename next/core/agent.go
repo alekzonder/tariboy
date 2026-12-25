@@ -62,9 +62,6 @@ func (s *Agents) validate(ctx context.Context, c *AgentConfig, checkPermission b
 		c.PermissionMode = string(mode)
 	}
 	features := harnesskit.DescribeMode(c.ExecutionMode)
-	if !features.Session && c.SessionPolicy != "fresh" {
-		return errors.New("session options require session mode")
-	}
 	if c.SessionPolicy != "fresh" && c.SessionPolicy != "persistent" {
 		return errors.New("invalid session policy or unsupported harness")
 	}
@@ -218,6 +215,7 @@ func (s *Agents) saveUpdate(ctx context.Context, previous, a Agent) (Agent, erro
 		// The shim can still return a full-length, JSON-escaped native ID.
 		pending := a
 		pending.ResetRequired = true
+		pending.CurrentThreadID = it.ThreadID
 		s.r.bindSession(&pending, strings.Repeat("\x01", 1024), it.Harness, it.Digest, it.CWD)
 		if err := agent.CheckSize(pending); err != nil {
 			return Agent{}, err
@@ -315,9 +313,10 @@ func (s *Agents) ResetSession(ctx context.Context, name string) error {
 	if err = s.idle(ctx, name); err != nil {
 		return err
 	}
-	if a.SessionPolicy != "persistent" && a.SavedSession == nil && !a.ResetRequired {
+	if a.SessionPolicy != "persistent" && a.CurrentThreadID == "" && a.SavedSession == nil && !a.ResetRequired {
 		return errors.New("agent has no persistent session")
 	}
+	a.CurrentThreadID = ""
 	a.SessionID, a.ResetRequired, a.Running, a.SavedSession = "", false, false, nil
 	return s.change(ctx, "updated", a, agent.Save)
 }
@@ -335,7 +334,7 @@ func (r *Runtime) bindSession(a *Agent, id, harness, digest, cwd string) {
 		a.SessionID = ""
 	}
 	b := a.SavedSession
-	if b == nil || a.SessionPolicy != "persistent" || b.Harness != a.Harness || b.Digest != a.Digest {
+	if b == nil || !harnesskit.DescribeMode(a.ExecutionMode).Session || a.SessionPolicy != "persistent" || b.Harness != a.Harness || b.Digest != a.Digest {
 		return
 	}
 	if harnesskit.ResumeAcrossCWD(a.Harness) || b.CWD == r.agentCWD(*a) {

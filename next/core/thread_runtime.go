@@ -162,6 +162,10 @@ func (s *Threads) ensure(ctx context.Context, t *Thread) error {
 }
 
 func (s *Threads) launchThread(ctx context.Context, t *Thread, prompt string) error {
+	return s.openThread(ctx, t, prompt, "")
+}
+
+func (s *Threads) openThread(ctx context.Context, t *Thread, prompt, forkID string) error {
 	s.r.mu.Lock()
 	started := s.r.loopDone != nil
 	s.r.mu.Unlock()
@@ -184,16 +188,9 @@ func (s *Threads) launchThread(ctx context.Context, t *Thread, prompt string) er
 		}
 	}
 	if err == nil {
-		if t.process() {
-			spec := s.processSpec(*t)
-			spec.Prompt, spec.ProxyURL = prompt, url
-			err = execution.Launch(ctx, spec)
-		} else {
-			spec := execution.SessionSpec{ShimBin: o.ShimBin, Env: o.Environment, SessionConfig: shim.SessionConfig{
-				SessionTarget: s.target(*t), Config: native(t.Config, t.SessionID), Dir: s.dir(*t), Idle: o.ThreadIdleTimeout, ProxyURL: url,
-			}}
-			err = execution.LaunchSession(ctx, spec)
-		}
+		spec := s.processSpec(*t)
+		spec.Prompt, spec.ProxyURL, spec.ForkSessionID = prompt, url, forkID
+		err = execution.Launch(ctx, spec)
 	}
 	if err != nil {
 		t.Status, t.Reason = "failed", "launch failed"
