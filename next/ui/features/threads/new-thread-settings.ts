@@ -60,12 +60,11 @@ export function useNewThreadSettings(serverId: string): NewThreadSettings {
         }
         return JSON.stringify(saved);
       }
-      // Another tab may have chosen the same policy again after a failed grant.
+      // Only retry downgrades from Full access. Another tab may have reselected a narrower policy.
       if (field === "permission_mode")
-        update.canRetry = (base: string, current: string) =>
+        update.canRetry = (current: string) =>
           value !== "full-access" &&
-          read(base).harnesses[harness]?.permission_mode ===
-            read(current).harnesses[harness]?.permission_mode;
+          read(current).harnesses[harness]?.permission_mode === "full-access";
       save(update);
     },
   };

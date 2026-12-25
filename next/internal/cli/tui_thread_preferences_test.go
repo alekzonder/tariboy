@@ -167,6 +167,27 @@ func TestThreadPreferencesRetryDefault(t *testing.T) {
 	}
 }
 
+func TestThreadPreferencesRetryPreservesNewerPermission(t *testing.T) {
+	cfg := verifiedThreadPreferences(t)
+	first := readThreadPreferences(t, cfg)
+	acceptThreadPreference(t, &first, "codex", "permission_mode", "full-access")
+	second := readThreadPreferences(t, cfg)
+	restore := blockThreadPreferencesWrite(t, first.path)
+	if err := first.accept("codex", "permission_mode", "default"); err == nil {
+		t.Fatal("expected save failure")
+	}
+	restore()
+	acceptThreadPreference(t, &second, "codex", "permission_mode", "read-only")
+	acceptThreadPreference(t, &first, "codex", "effort", "high")
+	if got := readThreadPreferences(t, cfg).Harnesses["codex"]; got != (harnessDefaults{Effort: "high", PermissionMode: "read-only"}) {
+		t.Fatalf("retry replaced the newer permission: %+v", got)
+	}
+	acceptThreadPreference(t, &first, "codex", "permission_mode", "default")
+	if got := readThreadPreferences(t, cfg).Harnesses["codex"].PermissionMode; got != "default" {
+		t.Fatal("new explicit selection ignored", got)
+	}
+}
+
 func TestThreadPreferencesFailedGrant(t *testing.T) {
 	cfg := verifiedThreadPreferences(t)
 	first := readThreadPreferences(t, cfg)
@@ -678,6 +699,21 @@ func TestTUINewThreadMissingHarness(t *testing.T) {
 	}
 }
 
+func TestTUINewThreadRequiresCompatibleHarness(t *testing.T) {
+	for _, name := range []string{"", "stub"} {
+		t.Run(name, func(t *testing.T) {
+			s := newThreadFixture(t)
+			m := s.workspace(t)
+			deliverThread(m, m.form("thread create", map[string]string{"harness": name, "execution_mode": "session"}))
+			p := m.top()
+			f := p.form
+			if f.validSettings(p) || f.def.Fields[p.cursor].Key != "harness" || !strings.Contains(f.problem, "Choose an installed harness") {
+				t.Fatal(f.problem, f.def.Fields[p.cursor].Key)
+			}
+		})
+	}
+}
+
 func TestTUINewThreadIsolation(t *testing.T) {
 	s := newThreadFixture(t)
 	prefs := s.seed(t)
@@ -874,6 +910,43 @@ func TestTUINewThreadEarlyModel(t *testing.T) {
 	deliverThread(m, cmd)
 	if got := readThreadPreferences(t, s.cfg).Harnesses["codex"]; got.Model != "early" || got.Effort != "low" || m.top() != nil {
 		t.Fatal(got)
+	}
+}
+
+func TestTUINewThreadDiscardedWarning(t *testing.T) {
+	for _, name := range []string{"codex", "", "lookup only"} {
+		t.Run(name, func(t *testing.T) {
+			s := newThreadFixture(t)
+			prefs := s.seed(t)
+			m := s.workspace(t)
+			var defaults map[string]string
+			if name == "codex" {
+				defaults = map[string]string{"harness": name}
+			}
+			cmd := m.form("thread create", defaults)
+			want := "could not save thread preferences"
+			if name == "lookup only" {
+				defer blockThreadPreferencesWrite(t, prefs.path)()
+				want = "active notice"
+			}
+			pending := pendingThreadRestore(t, cmd)
+			if name != "lookup only" {
+				threadEnter(t, m, "model", "private-model")
+				defer blockThreadPreferencesWrite(t, prefs.path)()
+				threadKeys(m, tea.KeyEscape, tea.KeyDown, tea.KeyEnter)
+			} else {
+				threadKeys(m, tea.KeyEscape)
+			}
+			if m.top() != nil {
+				t.Fatal("form still open")
+			}
+			m.notice = "active notice"
+			_, cmd = m.Update(pending)
+			deliverThread(m, cmd)
+			if m.notice != want {
+				t.Fatalf("notice = %q, want %q", m.notice, want)
+			}
+		})
 	}
 }
 
