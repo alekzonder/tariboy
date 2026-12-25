@@ -104,6 +104,50 @@ func TestThreadPreferencesRestart(t *testing.T) {
 	}
 }
 
+func TestThreadPreferencesPreloadedWrites(t *testing.T) {
+	cfg := verifiedThreadPreferences(t)
+	first := readThreadPreferences(t, cfg)
+	acceptThreadPreference(t, &first, "codex", "permission_mode", "full-access")
+	second := readThreadPreferences(t, cfg)
+
+	acceptThreadPreference(t, &first, "codex", "permission_mode", "")
+	acceptThreadPreference(t, &first, "claude", "model", "custom")
+	acceptThreadPreference(t, &second, "codex", "effort", "high")
+
+	got := readThreadPreferences(t, cfg)
+	if got.LastHarness != "codex" || got.Harnesses["codex"] != (harnessDefaults{Effort: "high"}) ||
+		got.Harnesses["claude"].Model != "custom" {
+		t.Fatalf("later write replaced previously saved choices: %+v", got)
+	}
+}
+
+func TestThreadPreferencesRetryClear(t *testing.T) {
+	cfg := verifiedThreadPreferences(t)
+	prefs := readThreadPreferences(t, cfg)
+	acceptThreadPreference(t, &prefs, "codex", "permission_mode", "full-access")
+	backup := prefs.path + ".backup"
+	if err := os.Rename(prefs.path, backup); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(prefs.path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := prefs.accept("codex", "permission_mode", ""); err == nil || prefs.Harnesses["codex"].PermissionMode != "" {
+		t.Fatal("failed save lost the clear in memory or went unreported")
+	}
+	if err := os.Remove(prefs.path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(backup, prefs.path); err != nil {
+		t.Fatal(err)
+	}
+	acceptThreadPreference(t, &prefs, "codex", "effort", "high")
+	got := readThreadPreferences(t, cfg)
+	if got.Harnesses["codex"] != (harnessDefaults{Effort: "high"}) {
+		t.Fatalf("retry restored the cleared permission: %+v", got)
+	}
+}
+
 func TestThreadPreferencesIsolation(t *testing.T) {
 	cfg := threadPreferencesEnv(t)
 	identity := make(chan api.OperatorIdentity, 1)
