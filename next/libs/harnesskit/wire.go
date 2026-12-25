@@ -192,6 +192,10 @@ func (s *Session) callInput(ctx context.Context, prompt Event, method string, p 
 		return nil, ErrClosed
 	case f := <-reply:
 		if f.Error != nil {
+			// Codex can reject an unknown request while decoding its method enum.
+			if method == codexSetSkillRoots && (f.Error.Code == -32601 || f.Error.Code == -32600) {
+				return nil, ErrUnsupported
+			}
 			if codexHistory && f.Error.Code == -32601 {
 				return nil, ErrUnsupported
 			}

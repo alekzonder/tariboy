@@ -6,31 +6,29 @@ import (
 	"path/filepath"
 )
 
+const codexSetSkillRoots = "skills/extraRoots/set"
+
 func (s *Session) configureCodexSkills(ctx context.Context, c Config) error {
 	skills := c.Skills
 	if len(skills.SkillNames) == 0 {
 		return nil
 	}
-	const set = "skills/extraRoots/set"
-	_, err := s.call(ctx, set, object{"extraRoots": []string{skills.ImageSkillsDir}})
-	if errors.Is(err, ErrRejected) {
-		// Older servers reject the optional method before registering a root.
-		s.skillPrefix = skills.PromptPrefix
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	result, err := s.call(ctx, "skills/list", object{"cwds": []string{c.CWD}, "forceReload": true})
-	if err != nil && !errors.Is(err, ErrRejected) {
-		return err
-	}
-	if skills.codexSkillsListed(result, c.CWD) {
-		return nil
-	}
-	// Drop a partially discovered set before using the catalog.
-	if _, err := s.call(ctx, set, object{"extraRoots": []string{}}); err != nil {
-		return err
+	_, err := s.call(ctx, codexSetSkillRoots, object{"extraRoots": []string{skills.ImageSkillsDir}})
+	if !errors.Is(err, ErrUnsupported) {
+		var result object
+		if err == nil {
+			result, err = s.call(ctx, "skills/list", object{"cwds": []string{c.CWD}, "forceReload": true})
+		}
+		if err != nil && !errors.Is(err, ErrRejected) {
+			return err
+		}
+		if skills.codexSkillsListed(result, c.CWD) {
+			return nil
+		}
+		// An internal error can leave roots installed even when registration failed.
+		if _, err := s.call(ctx, codexSetSkillRoots, object{"extraRoots": []string{}}); err != nil {
+			return err
+		}
 	}
 	s.skillPrefix = skills.PromptPrefix
 	return nil
