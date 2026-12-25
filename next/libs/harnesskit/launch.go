@@ -103,7 +103,7 @@ func (c Config) preflight(ctx context.Context, caps *Capabilities) (string, erro
 	if c.Proxy == nil {
 		return bin, nil
 	}
-	required := map[string]string{"codex": "--config", "claude": "--setting-sources", "opencode": "--standalone"}[c.Harness]
+	required := map[string]string{"cursor": "--endpoint", "codex": "--config", "claude": "--setting-sources", "opencode": "--standalone"}[c.Harness]
 	if required == "" {
 		return "", ErrUnsupported
 	}
@@ -150,6 +150,9 @@ func (c Config) launch(bin string) (argv, env []string, err error) {
 			env = append([]string{"CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false"}, env...)
 		}
 	case "cursor":
+		if c.nativeProxy() {
+			argv = append(argv, "--endpoint", strings.TrimSuffix(c.Proxy.BaseURL, "/v1"))
+		}
 		if !tui {
 			argv = append(argv, "-p", "--output-format", "stream-json", "--trust")
 		}
@@ -164,7 +167,7 @@ func (c Config) launch(bin string) (argv, env []string, err error) {
 		if err != nil {
 			return nil, nil, err
 		}
-		if c.Proxy != nil {
+		if c.Proxy != nil && !c.nativeProxy() {
 			c.Model = "tariboy/" + c.Model
 		}
 	}
@@ -220,10 +223,14 @@ func (c Config) codexFlags() []string {
 		args = append([]string{"exec", "--json", "--skip-git-repo-check"}, args...)
 	}
 	if c.Proxy != nil {
+		auth := `model_providers.tariboy.env_key="OPENAI_API_KEY"`
+		if c.nativeProxy() {
+			auth = "model_providers.tariboy.requires_openai_auth=true"
+		}
 		args = append(args, "-c", `model_provider="tariboy"`,
 			"-c", `model_providers.tariboy.name="Tariboy"`,
 			"-c", "model_providers.tariboy.base_url="+strconv.Quote(c.Proxy.BaseURL),
-			"-c", `model_providers.tariboy.env_key="OPENAI_API_KEY"`,
+			"-c", auth,
 			"-c", `model_providers.tariboy.wire_api="responses"`)
 	}
 	if c.Effort != "" {

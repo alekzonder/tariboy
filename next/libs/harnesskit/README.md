@@ -107,8 +107,8 @@ duplicate server names. Proxy mode keeps its isolated provider settings.
 
 Preflight(ctx, config) checks the selected executable and tmux when needed.
 With Proxy it checks for the CLI option used to configure the launch
-(`--config`, `--setting-sources` or `--standalone`). Cursor
-and stub have no managed route. Supply Proxy.Provider to check the lease
+(`--config`, `--setting-sources`, `--standalone` or `--endpoint`).
+Cursor requires a process-bound route. The test stub uses no model. Supply Proxy.Provider to check the lease
 family against the catalog (openai for Codex and OpenCode, anthropic for
 Claude). The caller must obtain a fresh lease. Start repeats verification
 before passing the prompt. Proxy-free execution uses native credentials.
@@ -307,7 +307,15 @@ Claude supports `deny`, `accept-edits` and `full-access`. Both support
 the current `Status().Permissions` and keep the original iteration
 deadline while waiting for an operator. Other harnesses support only `default`.
 
-Without Proxy the harness uses its own authentication. For managed access
+The daemon resolves Config.ProxyRoutes before starting a model run.
+Pass the returned map in Proxy.Routes along with the local Proxy.BaseURL.
+This retains the CLI's authentication. PublicProxyEndpoint requires the
+gateway to check the client process group because the URL appears in argv.
+OpenCode receives only verified provider URLs, including auxiliary models.
+Never log the config or pass credentials as arguments.
+
+Embedded hosts can omit Proxy or use the legacy placeholder credentials.
+For the latter,
 set Proxy.BaseURL to a private HTTP lease on numeric loopback ending in
 /v1. Codex receives
 a Responses provider over stdio. Claude receives ANTHROPIC_BASE_URL without

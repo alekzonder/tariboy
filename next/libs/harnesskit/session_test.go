@@ -366,6 +366,12 @@ func TestChild(t *testing.T) {
 			reply(obj{"sessions": []any{obj{"sessionId": "native", "title": "Test project"}}})
 		case "initialized":
 		case "thread/start", "thread/resume", "thread/fork":
+			if method := os.Getenv("NATIVE_PROXY"); method != "" {
+				provider := child(child(child(params, "config"), "model_providers"), "tariboy")
+				if method != m["method"] || params["modelProvider"] != "tariboy" || provider["requires_openai_auth"] != true || provider["env_key"] != nil || provider["wire_api"] != "responses" {
+					return
+				}
+			}
 			if result, ok := os.LookupEnv("FORK_RESULT"); ok {
 				f, err := os.OpenFile("calls", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 				if err != nil {

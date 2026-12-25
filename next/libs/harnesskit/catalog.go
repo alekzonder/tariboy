@@ -53,8 +53,9 @@ type Config struct {
 	Proxy          *Proxy         `json:"-"`
 }
 type Proxy struct {
-	BaseURL  string `json:"-"`
-	Provider string `json:"-"`
+	Routes   map[string]Route `json:"-"`
+	BaseURL  string           `json:"-"`
+	Provider string           `json:"-"`
 }
 type Support string
 
@@ -157,6 +158,8 @@ func (c Config) Catalog() (Capabilities, error) {
 	switch name {
 	case "claude":
 		caps.Provider = "anthropic"
+	case "cursor":
+		caps.Provider = "cursor"
 	case "codex", "opencode":
 		caps.Provider = "openai"
 	}
@@ -279,6 +282,12 @@ func (c Config) validateProxy(caps Capabilities) error {
 	if err != nil || u.Scheme != "http" || !net.ParseIP(u.Hostname()).IsLoopback() || u.Port() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || !strings.HasSuffix(c.Proxy.BaseURL, "/v1") {
 		return ErrInvalid
 	}
+	if c.nativeProxy() {
+		return c.validateRoutes()
+	}
+	if c.Harness == "cursor" {
+		return ErrUnsupported
+	}
 	if c.Harness == "opencode" && (c.Model == "" || strings.Contains(c.Model, "/")) {
 		return ErrInvalid
 	}
@@ -288,7 +297,7 @@ func (c Config) validateProxy(caps Capabilities) error {
 func withoutCredentials(env []string) []string {
 	clean := make([]string, 0, len(env))
 	for _, kv := range env {
-		if !strings.HasPrefix(kv, "ANTHROPIC_") && !strings.HasPrefix(kv, "OPENAI_") && !strings.HasPrefix(kv, "CLAUDE_CODE_USE_") && !strings.HasPrefix(kv, "OPENCODE_CONFIG") && !strings.HasPrefix(kv, "TARIBOY_PROXY_URL=") && !strings.HasPrefix(kv, "CLAUDE_CODE_OAUTH_TOKEN=") {
+		if !strings.HasPrefix(kv, "CURSOR_API_KEY=") && !strings.HasPrefix(kv, "ANTHROPIC_") && !strings.HasPrefix(kv, "OPENAI_") && !strings.HasPrefix(kv, "CLAUDE_CODE_USE_") && !strings.HasPrefix(kv, "OPENCODE_CONFIG") && !strings.HasPrefix(kv, "TARIBOY_PROXY_URL=") && !strings.HasPrefix(kv, "CLAUDE_CODE_OAUTH_TOKEN=") {
 			clean = append(clean, kv)
 		}
 	}
@@ -302,6 +311,9 @@ func (c Config) environment() []string {
 	}
 	if c.Proxy == nil {
 		return env
+	}
+	if c.nativeProxy() {
+		return c.nativeEnv(env)
 	}
 	clean := withoutCredentials(env)
 	switch c.Harness {
