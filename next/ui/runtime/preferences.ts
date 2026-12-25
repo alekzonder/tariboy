@@ -1,6 +1,6 @@
 import { createStore, useStore } from "zustand";
 import type { PreferenceOptions } from "@tariboy/ui-sdk";
-import { useEffect, type SetStateAction } from "react";
+import { useEffect, useState, type SetStateAction } from "react";
 import { readDraft, writeDraft, updateDraft, clearDrafts } from "./drafts";
 
 type DraftChange = {
@@ -54,6 +54,7 @@ export function createPreferences(
       profile
         ? currentProfile(options.serverId)?.scope
         : undefined;
+    const [restored, markRestored] = useState<string>();
     useEffect(() => {
       if (!id || !prefix || Object.hasOwn(values.getState(), name)) return;
       let active = true;
@@ -67,7 +68,10 @@ export function createPreferences(
           )
             values.setState({ [name]: { value: text } });
         })
-        .catch(warn);
+        .catch(warn)
+        .finally(() => {
+          if (active) markRestored(name);
+        });
       return () => {
         active = false;
       };
@@ -142,7 +146,8 @@ export function createPreferences(
           }
         }
       },
-    ] as [T, (action: SetStateAction<T>) => void];
+      !!prefix && current === undefined && restored !== name,
+    ] as [T, (action: SetStateAction<T>) => void, boolean];
   }
   return { clear, useValue };
 }

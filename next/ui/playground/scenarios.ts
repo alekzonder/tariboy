@@ -1,3 +1,7 @@
+import type {
+  ThreadAttachments,
+  UploadThreadAttachmentsResult,
+} from "@tariboy/ui-sdk";
 import { version } from "@tariboy/core-client";
 import { createTransport } from "./transport";
 
@@ -13,6 +17,7 @@ export const scenarios = {
   "incompatible-api": "Incompatible API",
   "permission-request": "Permission on send",
   "multiple-permissions": "Concurrent permission requests",
+  "upload-error": "Retry a failed upload",
   "send-error": "Reject send",
   "lost-reply": "Lost reply until reconnect",
 };
@@ -27,12 +32,66 @@ export function createScenario(id: string) {
   }));
   const count = id === "empty-list" ? 0 : id === "hundred-threads" ? 50 : 1;
   const now = Date.now();
+  const attachments = new Map<string, UploadThreadAttachmentsResult>();
+  const compatible = [
+    "studio",
+    "upload-error",
+    "send-error",
+    "lost-reply",
+  ].includes(id);
+  let reject = id === "upload-error";
   return {
     id,
     servers,
     apis: (serverId: string) => ({
-      core: id === "incompatible-api" && serverId === "B" ? "0.0.0" : version,
+      core:
+        id === "incompatible-api" && serverId === "B"
+          ? "0.0.0"
+          : compatible
+            ? "1.9.0"
+            : version,
     }),
+    threadAttachments(serverId: string): ThreadAttachments {
+      const key = (thread: string, batch: string) =>
+        JSON.stringify([serverId, thread, batch]);
+      return {
+        async upload(thread, _cwd, local, signal) {
+          signal.throwIfAborted();
+          if (reject) {
+            reject = false;
+            throw new Error("Upload interrupted.");
+          }
+          const batch_id = "attachment_" + crypto.randomUUID();
+          const files = local.map(({ name, size }, i) => ({
+            name,
+            size,
+            path: "/data/attachments/" + batch_id + "/" + (i + 1),
+          }));
+          const suffix = [
+            "Attachments (" + batch_id + ")",
+            ...files.map(
+              ({ name, path }) =>
+                "- " + JSON.stringify(name) + " → " + JSON.stringify(path),
+            ),
+          ].join("\n");
+          const batch = {
+            batch_id,
+            files,
+            suffix,
+            expires_at: new Date(Date.now() + 86400000).toISOString(),
+          };
+          attachments.set(key(thread, batch_id), batch);
+          return batch;
+        },
+        async info(thread, ids) {
+          return {
+            batches: ids.flatMap(
+              (batch) => attachments.get(key(thread, batch)) ?? [],
+            ),
+          };
+        },
+      };
+    },
     client(serverId: string) {
       let transport = transports.get(serverId);
       if (!transport) {
@@ -66,6 +125,7 @@ export function createScenario(id: string) {
     reset() {
       transports.forEach((t) => t.close());
       transports.clear();
+      attachments.clear();
     },
   };
 }

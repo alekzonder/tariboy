@@ -46,11 +46,19 @@ import {
   useSeen,
 } from "./api";
 import { ActionError, Permissions, type DecisionActions } from "./permissions";
+import {
+  useFiles,
+  useUpload,
+  useBatches,
+  confirmedBatch,
+  type FirstAttachments,
+} from "./attachments";
 import { rejected, useDraft } from "./delivery";
 import { useThreadConversation } from "./source";
 
 export const InitialPrompt = createContext<
-  { text: string; consumed: () => void } | undefined
+  | { text: string; attachments?: FirstAttachments; consumed: () => void }
+  | undefined
 >(undefined);
 
 export function Thread() {
@@ -61,6 +69,28 @@ export function Thread() {
     error,
     isLoading,
   } = useWatch(threadGet, { id: params.id }, { serverId: serverId! });
+  const initial = useContext(InitialPrompt);
+  const server = serverName(useServers(), serverId!);
+  const cwd = thread?.cwd ?? initial?.attachments?.cwd ?? "";
+  const selection = useFiles(
+    serverId!,
+    server,
+    JSON.stringify([params.id, cwd]),
+    cwd,
+  );
+  const [draft, setDraft] = useDraft(serverId!, params.id);
+  const restored = useRef(false);
+  useLayoutEffect(() => {
+    if (
+      !initial?.attachments ||
+      restored.current ||
+      initial.attachments.cwd !== cwd
+    )
+      return;
+    restored.current = true;
+    setDraft(initial.text);
+    selection.change(initial.attachments.files);
+  }, [initial, selection, cwd, setDraft]);
   if (!thread || !profileId)
     return (
       <Session empty>
@@ -79,7 +109,11 @@ export function Thread() {
     );
   return (
     <ConnectedThread
-      key={JSON.stringify([serverId, profileId, thread.id])}
+      key={JSON.stringify([serverId, profileId, thread.id, thread.cwd])}
+      server={server}
+      selection={selection}
+      draft={draft}
+      setDraft={setDraft}
       serverId={serverId!}
       profileId={profileId}
       thread={thread}
@@ -88,26 +122,24 @@ export function Thread() {
 }
 
 function ConnectedThread({
+  draft,
+  setDraft,
+  server,
+  selection,
   serverId,
   profileId,
   thread,
 }: {
+  server: string;
+  selection: ReturnType<typeof useFiles>;
+  draft: string;
+  setDraft: (text: string) => void;
   serverId: string;
   profileId: string;
   thread: CoreThreadGetResult;
 }) {
   useSeen(serverId, thread, true);
   const model = useThreadConversation(serverId, profileId, thread);
-  const [draft, setDraft] = useDraft(serverId, thread.id);
-  const initial = useContext(InitialPrompt);
-  const started = useRef(false);
-  useEffect(() => {
-    if (!initial || started.current || model.isLoading) return;
-    started.current = true;
-    initial.consumed();
-    if (model.streamError) setDraft(initial.text);
-    else void model.send(initial.text);
-  }, [initial, model, setDraft]);
   const respond = useMutation(threadRespond, {
     serverId,
     strategy: "confirmed",
@@ -117,7 +149,8 @@ function ConnectedThread({
   return (
     <ConversationView
       thread={thread}
-      server={serverName(useServers(), serverId)}
+      server={server}
+      selection={selection}
       decisions={{
         respond: respond.mutate,
         isPending: respond.isPending,
@@ -137,15 +170,22 @@ function ConnectedThread({
 }
 
 const Item = memo(function Item({
+  batch,
   item,
   id,
   expanded,
 }: {
+  batch?: ReturnType<typeof confirmedBatch>;
   item: ConversationItem;
   id: string;
   expanded: Set<string>;
 }) {
-  if (item.Kind === "user") return <Prompt>{item.Text}</Prompt>;
+  if (item.Kind === "user")
+    return (
+      <Prompt attachments={batch?.files}>
+        {batch ? item.Text.slice(0, -batch.suffix.length - 2) : item.Text}
+      </Prompt>
+    );
   if ("Status" in item) {
     if (item.Kind === "error")
       return (
@@ -180,12 +220,14 @@ const Item = memo(function Item({
 
 type Model = ReturnType<typeof useConversation>;
 function Feed({
+  batches,
   model,
   title,
   requests,
 }: {
   model: Model;
   title: string;
+  batches?: ReturnType<typeof useBatches>;
   requests: React.ReactNode;
 }) {
   const cards = useRef<HTMLDivElement>(null);
@@ -302,7 +344,7 @@ function Feed({
         reading.offset
       : reading.top;
     setMore(reading.more);
-  }, [items, isLoading, notice, reading, model.permissions.length]);
+  }, [items, batches, isLoading, notice, reading, model.permissions.length]);
   return (
     <div className="feed-shell">
       {(notice || (isLoading && !ids.length)) && (
@@ -346,6 +388,7 @@ function Feed({
               id={id}
               expanded={reading.expanded}
               item={items.get(id)!}
+              batch={confirmedBatch(items.get(id)!, batches)}
             />
           ))}
           {requests && (
@@ -381,6 +424,7 @@ const harnessNames: Record<string, string> = {
 };
 
 export function ConversationView({
+  selection,
   thread,
   server,
   model,
@@ -396,6 +440,7 @@ export function ConversationView({
   model: Model;
   draft: string;
   setDraft: (text: string) => void;
+  selection?: ReturnType<typeof useFiles>;
   cancel: () => void;
   cancelling?: boolean;
   cancelError?: Error | null;
@@ -406,27 +451,66 @@ export function ConversationView({
   const harness = harnessNames[thread.harness] ?? thread.harness;
   const waiting = permissions.length > 0 || thread.status === "permission";
   const stopping = cancelling || thread.status === "cancelling";
+  const files = selection?.files ?? [];
+  const fileCount = delivery?.attachments?.files.length ?? files.length;
+  const blocked = model.isLoading || !!model.streamError || !!stopping;
+  const upload = useUpload(thread, model, selection, blocked, setDraft);
+  const batches = useBatches(selection?.api, thread.id, model.items);
+  const initial = useContext(InitialPrompt);
+  const started = useRef(false);
+  useEffect(() => {
+    if (!initial || started.current || model.isLoading) return;
+    started.current = true;
+    initial.consumed();
+    if (initial.attachments) {
+      if (!blocked && !activeTurn && initial.attachments.cwd === thread.cwd)
+        void upload.send(initial.text, initial.attachments.files);
+    } else if (model.streamError) setDraft(initial.text);
+    else void model.send(initial.text);
+  }, [initial, model, setDraft, upload, blocked, activeTurn, thread.cwd]);
+  const content = draft.trim() || files.length || selection?.missing;
   const canSend =
     !delivery &&
-    !model.isLoading &&
-    !model.streamError &&
-    !stopping &&
-    !!draft.trim();
+    !blocked &&
+    !upload.uploading &&
+    !selection?.blocked &&
+    !!content;
   function submit() {
     if (!canSend) return;
-    void model.send(draft);
-    setDraft("");
+    if (files.length) void upload.send(draft, files);
+    else {
+      void model.send(draft);
+      setDraft("");
+    }
+    input.current?.focus();
+  }
+  const differentProject =
+    !!delivery?.attachments && delivery.attachments.cwd !== thread.cwd;
+  function retry() {
+    if (!delivery || differentProject) return;
+    if (delivery.attachments)
+      void upload.send(delivery.text, delivery.attachments.files, delivery);
+    else void model.send(delivery.text);
     input.current?.focus();
   }
   function edit() {
-    if (!delivery || draft) return;
+    if (
+      !delivery ||
+      draft ||
+      files.length ||
+      selection?.missing ||
+      differentProject
+    )
+      return;
     setDraft(delivery.text);
+    if (delivery.attachments) upload.change(delivery.attachments.files);
     model.dismiss();
     input.current?.focus();
   }
   return (
     <Session>
       <Feed
+        batches={batches}
         model={model}
         requests={
           permissions.length && decisions ? (
@@ -502,6 +586,9 @@ export function ConversationView({
               }}
             >
               {delivery.text}
+              {delivery.attachments?.files.map((file, index) => (
+                <div key={index}>{file.name}</div>
+              ))}
             </div>
             {delivery.error ? (
               <>
@@ -510,7 +597,11 @@ export function ConversationView({
                   server={server}
                   message={
                     rejected(delivery.error)
-                      ? "Failed to send · " + delivery.error.message
+                      ? delivery.attachments &&
+                        delivery.error.message ===
+                          "unsupported harness operation or setting"
+                        ? "Unload the idle session before retrying attachments."
+                        : "Failed to send · " + delivery.error.message
                       : "Delivery status unknown. Check the conversation before sending again."
                   }
                 />
@@ -522,26 +613,36 @@ export function ConversationView({
                     marginBlockStart: "var(--tb-space-8)",
                   }}
                 >
-                  {rejected(delivery.error) && (
+                  {rejected(delivery.error) && !differentProject && (
                     <Button
                       variant="outlined"
                       disabled={
-                        !!model.streamError || model.isLoading || stopping
+                        blocked ||
+                        upload.uploading ||
+                        (!!delivery.attachments && !selection?.api)
                       }
-                      onClick={() => {
-                        void model.send(delivery.text);
-                        input.current?.focus();
-                      }}
+                      onClick={retry}
                     >
                       Retry
                     </Button>
                   )}
-                  <Button variant="outlined" onClick={edit} disabled={!!draft}>
+                  <Button
+                    variant="outlined"
+                    onClick={edit}
+                    disabled={
+                      !!draft ||
+                      !!files.length ||
+                      !!selection?.missing ||
+                      differentProject ||
+                      upload.uploading
+                    }
+                  >
                     Edit
                   </Button>
                   <Button
                     variant="outlined"
                     onClick={() => {
+                      upload.cancel();
                       model.dismiss();
                       input.current?.focus();
                     }}
@@ -555,7 +656,37 @@ export function ConversationView({
             )}
           </div>
         )}
+        {upload.uploading && (
+          <div className="attachment-warning">
+            <span role="status">
+              Uploading {fileCount} {fileCount === 1 ? "file" : "files"} to{" "}
+              {server}…
+            </span>
+            <Button variant="outlined" onClick={upload.cancel}>
+              Cancel upload
+            </Button>
+          </div>
+        )}
+        {upload.review && (
+          <ValidationMessage>
+            Activity changed. Review your message before sending.
+          </ValidationMessage>
+        )}
+        {upload.error && (
+          <div className="attachment-warning">
+            <ValidationMessage>{upload.error}</ValidationMessage>
+            <Button
+              variant="outlined"
+              disabled={blocked || !selection?.api}
+              onClick={delivery ? retry : submit}
+            >
+              Retry upload
+            </Button>
+          </div>
+        )}
         <Composer
+          disabled={upload.uploading || !!initial?.attachments}
+          attachments={selection && { ...selection, change: upload.change }}
           label="Message"
           value={draft}
           change={setDraft}
@@ -577,7 +708,7 @@ export function ConversationView({
           >
             {[thread.model, thread.effort].filter(Boolean).join(" · ")}
           </span>
-          {activeTurn && !draft.trim() ? (
+          {activeTurn && !content && !upload.uploading ? (
             <TurnButton
               stopping={stopping}
               disabled={!!model.streamError}

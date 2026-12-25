@@ -61,6 +61,7 @@ function setup(node: ReactNode, saved = new Map<string, unknown>()) {
     servers: () => [
       { id: "A", name: "Studio", mode: "local", url: "http://localhost" },
     ],
+    threadAttachments: () => ({ upload: vi.fn(), info: vi.fn() }),
     connection: () => ({ status: "connected", apis: {}, profileId: "first" }),
     usePreference: (_owner: string, key: string, initial: unknown) => {
       const [value, set] = useState(saved.get(key) ?? initial);
@@ -455,3 +456,26 @@ test.each(["Model", "Effort", "Permissions"])(
     expect(screen.queryByRole("listbox")).toBeNull();
   },
 );
+
+test("file-only launch creates the thread before handing off attachments", async () => {
+  const launch = vi.fn();
+  const { mutate } = setup(
+    <Launch projects={[project]} launch={launch} errors={[]} loading={false} />,
+  );
+  await waitFor(() =>
+    expect(button("Create empty thread").disabled).toBe(false),
+  );
+  const file = new File([], "empty.log");
+  fireEvent.change(screen.getByLabelText("Choose files"), {
+    target: { files: [file] },
+  });
+  expect(mutate).not.toHaveBeenCalled();
+  fireEvent.click(button("Start thread and send"));
+  await waitFor(() =>
+    expect(launch).toHaveBeenCalledWith("A", "42", "", {
+      files: [file],
+      cwd: project.cwd,
+    }),
+  );
+  expect(mutate).toHaveBeenCalledOnce();
+});

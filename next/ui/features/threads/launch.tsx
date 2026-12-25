@@ -34,6 +34,7 @@ import {
 } from "@tariboy/ui-sdk";
 import { useNewThreadSettings } from "./new-thread-settings";
 import { threadCreate } from "./api";
+import { useFiles, type FirstAttachments } from "./attachments";
 import { ActionError } from "./permissions";
 import { harnessName, SessionChoices } from "./session";
 
@@ -118,7 +119,12 @@ type LaunchProps = {
   loading: boolean;
   recent?: ResourceRef;
   empty?: ReactNode;
-  launch: (serverId: string, id: string, text: string) => void;
+  launch: (
+    serverId: string,
+    id: string,
+    text: string,
+    attachments?: FirstAttachments,
+  ) => void;
 };
 export function Launch({
   projects,
@@ -148,6 +154,13 @@ export function Launch({
     serverId,
     draft: true,
   });
+  const selection = useFiles(
+    serverId,
+    server,
+    JSON.stringify(["new", workspaceId, project?.cwd]),
+    project?.cwd ?? "",
+  );
+  const content = draft.trim() || selection.files.length || selection.missing;
   const available = servers.some((s) => s.id === serverId);
   const { mutate, isPending, error } = useMutation(threadCreate, {
     serverId,
@@ -165,7 +178,14 @@ export function Launch({
     effort,
     permission_mode,
   }: Omit<CoreThreadCreateParams, "cwd">) {
-    if (!available || !project || busy.current || isPending || !permission_mode)
+    if (
+      selection.blocked ||
+      !available ||
+      !project ||
+      busy.current ||
+      isPending ||
+      !permission_mode
+    )
       return;
     busy.current = true;
     const message = draft.trim();
@@ -181,7 +201,13 @@ export function Launch({
       });
       if (!form?.isConnected) return;
       write("");
-      launch(serverId, id, message);
+      if (selection.files.length) {
+        launch(serverId, id, message, {
+          files: selection.files,
+          cwd: project.cwd,
+        });
+        selection.change([]);
+      } else launch(serverId, id, message);
     } catch {
       // The mutation exposes its error next to the retained draft.
     } finally {
@@ -252,6 +278,7 @@ export function Launch({
                     }
                   >
                     <Composer
+                      attachments={selection}
                       label="Message"
                       value={draft}
                       change={write}
@@ -259,7 +286,7 @@ export function Launch({
                       disabled={isPending}
                       placeholder="Describe a task or ask a question…"
                       submit={() => {
-                        if (ready && draft.trim()) void create(params);
+                        if (ready && content) void create(params);
                       }}
                     >
                       <Choice className="picker" {...harness}>
@@ -275,23 +302,29 @@ export function Launch({
                         className="picker"
                         {...effort}
                       />
-                      {draft.trim() ? (
+                      {content ? (
                         <SendButton
                           label="Start thread and send"
-                          disabled={!ready}
+                          disabled={!ready || selection.blocked}
                         />
                       ) : (
                         <IconButton
                           variant="send"
                           icon={ArrowUpRight}
                           label="Create empty thread"
-                          disabled={!ready}
+                          disabled={!ready || selection.blocked}
                           onClick={() => void create(params)}
                         />
                       )}
                     </Composer>
                     {feedback}
-                    {error && <ActionError server={server} error={error} />}
+                    {error && (
+                      <ActionError
+                        server={server}
+                        error={error}
+                        message="Could not confirm creation. Check the thread list before trying again."
+                      />
+                    )}
                   </ComposerArea>
                 )}
               </SessionChoices>

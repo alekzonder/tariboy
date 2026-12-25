@@ -486,3 +486,59 @@ test("preview pages through both servers without losing the open conversation", 
   await expect(links).toHaveCount(20);
   await expect(older).toBeDisabled();
 });
+
+for (const width of [320, 1366])
+  test(
+    "file-only launch, preview and retry at " + width + "px",
+    async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto("/playground?scenario=upload-error&view=preview");
+      const button = (name: string) =>
+        page.getByRole("button", { name, exact: true });
+      await expect(button("Create empty thread")).toBeEnabled();
+      const buffer = await page.screenshot({
+        clip: { x: 0, y: 0, width: 240, height: 160 },
+      });
+      const shot = {
+        name: "mobile-login-with-full-path-and-error-details.png",
+        mimeType: "image/png",
+        buffer,
+      };
+      const choose = page.waitForEvent("filechooser");
+      await button("Attach files").press("Enter");
+      await (
+        await choose
+      ).setFiles([
+        shot,
+        { ...shot, name: "fixed.png" },
+        {
+          name: "trace.log",
+          mimeType: "text/plain",
+          buffer: Buffer.from("line"),
+        },
+      ]);
+      const preview = page.getByRole("button", { name: /^mobile-login/ });
+      await preview.press("Enter");
+      await expect(page.getByRole("dialog")).toHaveAccessibleName(shot.name);
+      await page.keyboard.press("Escape");
+      await expect(preview).toBeFocused();
+      if (width === 320) await button("Show 1 more").press("Enter");
+      await button("Remove trace.log").press("Enter");
+      await expect(button("Remove fixed.png")).toBeFocused();
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBe(width);
+      await page.screenshot({
+        path: "ui/thread-screenshots/files-" + width + ".png",
+      });
+      await button("Start thread and send").press("Enter");
+      await button("Retry upload").press("Enter");
+      const rows = page.locator(".bubble summary");
+      await expect(rows).toHaveCount(2);
+      await rows.first().press("Enter");
+      await expect(button("Copy path")).toBeVisible();
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBe(width);
+    },
+  );

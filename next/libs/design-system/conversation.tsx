@@ -1,3 +1,4 @@
+import { FilePath, type StoredFile } from "./attachments.tsx";
 import { Button } from "./controls.tsx";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -29,8 +30,21 @@ export function Message({ entry }: { entry: Entry }) {
     return <MarkdownReply>{entry.text}</MarkdownReply>;
   return <ToolStep {...entry} />;
 }
-export function Prompt({ children }: { children: string }) {
-  return <div className="bubble">{children}</div>;
+export function Prompt({
+  children,
+  attachments,
+}: {
+  children: string;
+  attachments?: StoredFile[];
+}) {
+  return (
+    <div className="bubble">
+      {children}
+      {attachments?.map((file) => (
+        <FilePath key={file.path} file={file} />
+      ))}
+    </div>
+  );
 }
 export function MarkdownReply({ children }: { children: string }) {
   return (

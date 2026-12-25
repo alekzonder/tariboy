@@ -16,7 +16,10 @@ import {
   ValidationMessage,
 } from "./controls.tsx";
 
+import { AttachButton, FilePicker, type Attachments } from "./attachments.tsx";
+
 export function Composer({
+  attachments,
   label,
   placeholder,
   value,
@@ -26,6 +29,7 @@ export function Composer({
   disabled,
   inputRef,
 }: {
+  attachments?: Attachments;
   label: string;
   placeholder: string;
   value: string;
@@ -35,13 +39,18 @@ export function Composer({
   disabled?: boolean;
   inputRef?: Ref<HTMLTextAreaElement>;
 }) {
+  const form = useRef<HTMLFormElement>(null);
   return (
     <form
+      ref={form}
       onSubmit={(e) => {
         e.preventDefault();
         if (!disabled) submit();
       }}
     >
+      {attachments && (
+        <FilePicker attachments={attachments} form={form} disabled={disabled} />
+      )}
       <textarea
         ref={inputRef}
         aria-label={label}
@@ -57,7 +66,12 @@ export function Composer({
           }
         }}
       />
-      <div className="controls">{children}</div>
+      <div className="controls">
+        {attachments && !attachments.unavailable && (
+          <AttachButton form={form} disabled={disabled} />
+        )}
+        {children}
+      </div>
     </form>
   );
 }
