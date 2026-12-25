@@ -108,7 +108,11 @@ func (m *workspace) liveStatus(s sessionRow, width int) string {
 		return amber.Render(short("! F2 Review · "+m.requestDetail(r)+" · "+view.cwd+" · "+strings.Join(labels, " / "), width))
 	}
 	if m.uncertain[s.target] {
-		return amber.Render(short("Delivery unknown · F2 review history before retrying", width))
+		warning := "Delivery unknown"
+		if m.input.Value() != "" {
+			warning += " · Draft kept"
+		}
+		return amber.Render(short(warning+" · Check history before resending", width))
 	}
 	var line string
 	switch {
@@ -116,7 +120,7 @@ func (m *workspace) liveStatus(s sessionRow, width int) string {
 		line = m.progress("Sending", m.clock.action, false)
 	case bucket(s.status) == 2 && s.status != "Terminal":
 		key, _ := m.stopAction()
-		line = m.progress(s.status, m.clock.work[s.target].at, key != "" && m.input.Value() == "" && !m.onSide() && m.toolFocus == 0)
+		line = m.progress(s.status, m.clock.work[s.target].at, key != "" && m.input.Value() == "" && !m.help && m.top() == nil && !m.onSide() && m.toolFocus == 0)
 	case m.historyInfo == loadingHistory:
 		line = m.progress("Loading history", m.clock.history, false)
 	}

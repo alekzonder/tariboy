@@ -144,8 +144,8 @@ func TestTUICommandCenterFocusAndSpacing(t *testing.T) {
 			t.Fatal("cursor outside selected row")
 		}
 		view := strings.Split(ansi.Strip(m.sidebar(m.sideWidth())), "\n")
-		if strings.Trim(view[2], " │") != "" {
-			t.Error("header runs into filters")
+		if !strings.Contains(view[1], "All 3") || strings.Contains(view[1], "[All") || !strings.Contains(view[5], "First") {
+			t.Error("unexpected header spacing", view)
 		}
 		for y, i := range m.sideHits {
 			if strings.Trim(view[y], " │") == "" {
@@ -155,7 +155,7 @@ func TestTUICommandCenterFocusAndSpacing(t *testing.T) {
 				t.Fatal("wrong mouse target")
 			}
 		}
-		m.click(strings.Index(view[3], "Needs you"), 3)
+		m.click(strings.Index(view[1], "Needs you"), 1)
 		if m.tab != 1 {
 			t.Error("filter hit missed")
 		}
@@ -183,7 +183,7 @@ func TestTUIOpenAgentStaysVisibleDuringMail(t *testing.T) {
 	if !strings.Contains(view, "tasker") || !strings.Contains(view, "Working · project") || strings.Contains(view, "writer") || m.focusedRow() != tasker.target {
 		t.Fatalf("lost the open agent on the Ready tab:\n%s", view)
 	}
-	if !strings.Contains(view, "[Ready 0 +1]") || !strings.Contains(view, "Working 2") {
+	if !strings.Contains(view, "Ready 0 +1") || !strings.Contains(view, "Working 2") {
 		t.Error(view)
 	}
 	pressKey(m, tea.KeyTab)
@@ -192,7 +192,7 @@ func TestTUIOpenAgentStaysVisibleDuringMail(t *testing.T) {
 		t.Fatal("lost agent, filter or draft after focus change")
 	}
 	m.replaceRows([]sessionRow{other, tasker})
-	if len(m.filtered()) != 2 || m.focusedRow() != tasker.target || !strings.Contains(ansi.Strip(m.sidebar(m.sideWidth())), "[Ready 2]") {
+	if len(m.filtered()) != 2 || m.focusedRow() != tasker.target || !strings.Contains(ansi.Strip(m.sidebar(m.sideWidth())), "Ready 2") {
 		t.Fatal("completion did not restore normal filtering", m.tab, len(m.filtered()), m.focusedRow(), ansi.Strip(m.sidebar(m.sideWidth())))
 	}
 	pressKey(m, tea.KeyTab, tea.ModShift)
@@ -227,5 +227,19 @@ func TestTUIOpenThreadStatusRespectsSearchAndRemoval(t *testing.T) {
 	m.replaceRows(nil)
 	if m.selected.id != "" || len(m.filtered()) != 0 {
 		t.Fatal("removed thread still present")
+	}
+}
+
+func TestTUIChatOnlyHint(t *testing.T) {
+	m := navModel(t)
+	m.resize(120, 32)
+	m.open(target{"thread", "chat"})
+	typeKeys(m, "draft")
+	if !strings.Contains(m.View().Content, "^X O Chat only") {
+		t.Fatal(m.View().Content)
+	}
+	m.click(4, m.height-1)
+	if m.sideWidth() != 0 || m.top() != nil || m.input.Value() != "draft" {
+		t.Fatal("click did not switch to chat with the draft")
 	}
 }

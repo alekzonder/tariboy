@@ -85,8 +85,8 @@ func TestTUIHistoryInFlight(t *testing.T) {
 	m.replaceRows([]sessionRow{threadRow(th)})
 	m.open(target{"thread", "t"})
 	m.input.SetValue("next")
-	if m.send() != nil || m.input.Value() != "next" {
-		t.Fatal("sent during history read")
+	if m.send() != nil || m.input.Value() != "next" || strings.Contains(m.View().Content, "Enter Send") {
+		t.Fatal("sending available during history read", m.View().Content)
 	}
 	m.receive(streamUpdate{epoch: m.epoch, data: threadSnapshot{thread: th, info: "History unavailable · F5 retry", batch: core.ThreadBatch{Events: []harnesskit.Event{{Kind: "message", Text: "live"}}}}})
 	if !strings.Contains(m.View().Content, "F5 retry") || !strings.Contains(m.feed.GetContent(), "live") || m.send() == nil {

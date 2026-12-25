@@ -52,7 +52,7 @@ func threadRow(t core.Thread) sessionRow {
 	if t.Agent != "" {
 		title = cmp.Or(t.NativeTitle, t.Agent) + " · " + shortID(t.ID, 6)
 	}
-	return sessionRow{target: target{"thread", t.ID}, title: title, status: threadActivity(t), meta: sessionMeta(t.Agent, t.ExecutionMode, t.Harness, t.Model, t.Effort, t.CWD), settings: t}
+	return sessionRow{target: target{"thread", t.ID}, title: title, status: threadActivity(t), meta: sessionMeta(t.Agent, t.ExecutionMode, t.Harness, t.Model, t.Effort), settings: t}
 }
 
 func (m *workspace) current() sessionRow {
@@ -387,13 +387,18 @@ func (m *workspace) threadDestination(th core.Thread) (string, map[string]string
 	return "thread send", p
 }
 
+func (m *workspace) waitingForHistory() bool {
+	t, ok := m.current().settings.(core.Thread)
+	return ok && t.SessionID != "" && m.historyInfo == loadingHistory
+}
+
 func (m *workspace) send() tea.Cmd {
 	key, p := m.destination()
 	value := m.input.Value()
 	if m.busy || strings.TrimSpace(value) == "" {
 		return nil
 	}
-	if t, ok := m.current().settings.(core.Thread); ok && t.SessionID != "" && m.historyInfo == loadingHistory {
+	if m.waitingForHistory() {
 		m.notice = loadingHistory + " Press Enter again when ready"
 		return nil
 	}

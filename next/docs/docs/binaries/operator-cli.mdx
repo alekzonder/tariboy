@@ -33,8 +33,9 @@ See the [command reference](../reference/commands.md) for discovery and
 
 Run `tariboy tui` or `tariboy --context team tui` in a terminal. The
 workspace uses the selected CLI target and never starts a daemon implicitly.
-Changing the saved default takes effect on your next launch. Both input and
-output must be terminals. Use the individual CLI commands for scripts.
+Changing the saved default takes effect on your next launch.
+If the list cannot connect, check the selected server and press F5 to retry.
+Both input and output must be terminals. Use the individual CLI commands for scripts.
 
 | Key | Action |
 | --- | --- |
@@ -83,8 +84,8 @@ editor focuses the list. With a page open, Tab returns to the page.
 
 Search by name, ID or directory. Enter opens a match and Down moves into
 the results. The counts for All, Needs you, Working and Ready follow the
-search. Brackets mark the active filter. When the open conversation changes
-status, it stays in the list. For example, `[Ready 2 +1]` means two ready
+search. The active filter is bold and underlined. When the open conversation
+changes status, it stays in the list. For example, `Ready 2 +1` means two ready
 sessions plus the open conversation, which now has another status.
 Switching filters or searching can still hide it.
 
@@ -94,9 +95,16 @@ Receiving mail or asking a question in a message does not trigger this
 filter. An agent processing mail normally moves from Ready to Working
 and back to Ready.
 
-In an empty editor, type `/` to choose `/new`, `/agent`, `/sessions`,
-`/actions`, `/settings`, `/workspace` or `/help`. Esc keeps the literal text
-in the editor. Pasting a path leaves it as text.
+In an empty editor, press `?` for shortcuts above the input. Press `?`
+or Esc to close help. The footer follows the current action. Switch to
+chat only with Ctrl+X then O. The line below the editor shows the model
+and working directory when available. Long paths keep their final component
+when it fits. Notices temporarily replace this line.
+
+Type `/` in an empty editor to choose `/new`, `/agent`, `/sessions`,
+`/actions`, `/settings`, `/workspace` or `/help`. As you type, matching commands
+appear above the input, one per row. Press Enter or click a row to choose. Esc keeps
+the literal text in the editor. Pasting a path leaves it as text.
 
 If you would lose unsaved form edits, choose Keep editing (also Esc) or
 Discard changes. The prompt also applies when closing a changed form
@@ -116,9 +124,9 @@ selected agent's output over WebSocket. The active thread has its own
 event stream. The workspace reconnects list and agent subscriptions after
 a disconnect. F5 reloads the selection and lists. One-time actions use
 HTTP and are never automatically repeated. A rejected message stays in
-the editor. If you see `Delivery unknown`, check the original session's
-history or logs. Use F2 and `Dismiss delivery warning` there to allow
-sending again. Dismissal keeps the draft. Resending may create a duplicate.
+the editor. If you see `Delivery unknown`, sending stays blocked. Use F5 to
+reload history or F2 to check the original session's logs. Choose
+`Dismiss delivery warning` under F2 to allow sending again. Dismissal keeps the draft. Resending may create a duplicate.
 Exiting the workspace discards drafts and delivery warnings.
 
 Esc Stop cancels a generating thread or a running non-terminal iteration
@@ -167,8 +175,10 @@ Returning to the thread restores the reading position. Press Ctrl+End
 to follow new output again.
 
 Tool rows show up to two lines of the command, sized to the pane.
-An ellipsis marks a shortened preview. Click either line or press Ctrl+T
-to see the complete command supplied by the harness, including chained
+An ellipsis marks a shortened preview. Successful commands show a check
+mark and the duration when available. Expand to see the exit code. Failed
+commands keep the failure or exit code visible even when collapsed.
+Click either line or press Ctrl+T to see the complete command supplied by the harness, including chained
 commands and line breaks. The expanded view also shows the category,
 available exit code, elapsed time and a bounded Codex command output
 preview. Press Alt+D on the selected tool for its IDs and original masked
