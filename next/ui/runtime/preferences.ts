@@ -4,7 +4,10 @@ import { useEffect, type SetStateAction } from "react";
 import { readDraft, writeDraft, updateDraft, clearDrafts } from "./drafts";
 
 type DraftChange = {
-  apply: ((previous: string) => string) & { retryOnFailure?: boolean };
+  base: string;
+  apply: ((previous: string) => string) & {
+    canRetry?: (base: string, current: string) => boolean;
+  };
 };
 type Preference = { value: unknown; pending?: DraftChange[] };
 
@@ -93,9 +96,10 @@ export function createPreferences(
           (!profile || currentProfile(options.serverId)?.id !== profile)
         )
           return;
+        const previous = typeof action === "function" ? read() : initial;
         const next =
           typeof action === "function"
-            ? (action as (previous: T) => T)(read())
+            ? (action as (previous: T) => T)(previous)
             : action;
         const edit: Preference = { value: next };
         if (id && prefix && typeof next === "string") {
@@ -103,15 +107,21 @@ export function createPreferences(
           if (typeof action === "function") {
             const pending = values.getState()[name]?.pending ?? [];
             edit.pending = pending;
-            const change = { apply: action as DraftChange["apply"] };
+            const change = {
+              base: typeof previous === "string" ? previous : "",
+              apply: action as DraftChange["apply"],
+            };
             pending.push(change);
             // IndexedDB orders these writes before any later profile cleanup.
             void updateDraft(draftKey, (previous) =>
               pending
                 .slice(0, pending.indexOf(change) + 1)
                 .reduce((text, entry) => {
-                  if (entry !== change && entry.apply.retryOnFailure === false)
+                  if (entry === change) entry.base = text;
+                  else if (entry.apply.canRetry?.(entry.base, text) === false) {
+                    pending.splice(pending.indexOf(entry), 1);
                     return text;
+                  }
                   return entry.apply(text);
                 }, previous),
             )
