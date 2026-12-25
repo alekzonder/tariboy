@@ -127,7 +127,7 @@ func (prefs *threadPreferences) accept(harness, field, value string) error {
 	}
 	if err := prefs.savePending(); err != nil {
 		// A later edit must not replay a failed grant over another client's clear.
-		if field == "permission_mode" && value != "" {
+		if field == "permission_mode" && value == "full-access" {
 			delete(prefs.pending, key)
 		}
 		return errors.New("could not save thread preferences")
