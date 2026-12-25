@@ -19,7 +19,7 @@ func TestForkUnsupported(t *testing.T) {
 			t.Errorf("%v: %v", tc, err)
 		}
 	}
-	c := Config{Harness: "codex", CWD: t.TempDir(), ForkSessionID: "original", SessionID: "other"}
+	c := Config{Harness: "codex", CWD: t.TempDir(), Env: []string{"PATH="}, ForkSessionID: "original", SessionID: "other"}
 	if _, err := New(c); !errors.Is(err, ErrInvalid) {
 		t.Errorf("resume and fork: %v", err)
 	}
