@@ -32,6 +32,17 @@ and start with fresh [state](architecture/state-model.mdx). Remove
 old TARIBOY_* overrides from the launch environment. Never synthesize
 a VERSION marker. No data migration is provided.
 
+## Changes in 0.925.0
+
+Codex [agent sessions](architecture/iteration-loop.mdx#image-skills) now
+discover image skills natively on each start, resume and fork. Tariboy
+registers the pinned directory for that process only. New conversations
+keep the prompt catalog when native discovery is unavailable or incomplete.
+Exec and tmux still use the catalog.
+
+Keep your 0.924.0 data, agent settings and images. No plugin installation
+or project configuration is required.
+
 ## Changes in 0.924.0
 
 The [terminal workspace](binaries/operator-cli.mdx#remembered-new-thread-settings)
