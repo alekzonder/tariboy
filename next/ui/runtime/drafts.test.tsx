@@ -320,6 +320,35 @@ test.each(["", "read-only"])(
   },
 );
 
+test.each(["before", "after"])(
+  "a failed Default choice %s the storage read preserves a newer Read only",
+  async (timing) => {
+    const { mount, saved } = fixture(settings);
+    const other = await settingsTab(mount);
+    const initial = timing === "after" ? "read-only" : "full-access";
+    await other.accept("permission_mode", initial);
+    const { accept, result } = await settingsTab(mount);
+    if (timing === "after") {
+      // The transaction sees a different permission than this tab remembers.
+      await other.accept("permission_mode", "ask");
+      vi.mocked(db.updateDraft).mockImplementationOnce(async (_, change) => {
+        change([...saved.values()][0]);
+        throw new Error("quota");
+      });
+    } else vi.mocked(db.updateDraft).mockRejectedValueOnce(new Error("quota"));
+    await accept("permission_mode", "default");
+    await other.accept("permission_mode", "read-only");
+    await accept("effort", "high");
+    expect(result.current.harnesses.claude).toEqual({
+      permission_mode: "read-only",
+      effort: "high",
+    });
+    expect(JSON.parse([...saved.values()][0]).harnesses).toEqual(
+      result.current.harnesses,
+    );
+  },
+);
+
 test.each(["clear", "read-only"])(
   "retrying a permission %s preserves another tab's model",
   async (policy) => {

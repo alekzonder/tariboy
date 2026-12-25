@@ -60,9 +60,12 @@ export function useNewThreadSettings(serverId: string): NewThreadSettings {
         }
         return JSON.stringify(saved);
       }
-      // A later edit must never replay a failed grant over another tab's choice.
-      if (field === "permission_mode" && value === "full-access")
-        update.retryOnFailure = false;
+      // Another tab may have chosen the same policy again after a failed grant.
+      if (field === "permission_mode")
+        update.canRetry = (base: string, current: string) =>
+          value !== "full-access" &&
+          read(base).harnesses[harness]?.permission_mode ===
+            read(current).harnesses[harness]?.permission_mode;
       save(update);
     },
   };
