@@ -181,6 +181,33 @@ On a gap or disconnect refresh `core.thread.get` and available native
 a watcher from waking an unloaded session. History can overlap recent
 events. Never replay a send automatically.
 
+## Thread attachments
+
+Use HTTP API 1.1 and Core API 1.9 on the same operator connection. Create a
+standalone session thread first. Uploading files alone never starts a turn.
+
+1. POST `/thread-attachments` as multipart/form-data. First send a `metadata`
+   part with JSON containing `thread_id`, the thread's `cwd`, the
+   `installation_id` and `principal_id` from `daemon.identity`, and an ordered
+   `files` array of objects with `name` and byte `size`. Follow with one
+   `file` part per entry in order. Allow up to 8 KiB for metadata, eight
+   files, 25 MiB per file and 50 MiB total. The upload times out after five
+   minutes. A successful response contains `batch_id`, `expires_at`,
+   `files` with absolute server paths, and `suffix`.
+2. Call `core.thread.send` with `attachment_batch_id` set to that batch ID.
+   Use the exact suffix as `text`, or append it to the message after two LF
+   characters. Use a fresh `client_request_id`. Include the observed `run_id`
+   and `request_id` together to follow up on an active turn. Omitting both
+   requires an idle session. If a surviving older shim rejects the new idle
+   command, unload the idle thread before retrying.
+3. For history, POST JSON with `thread_id` and up to 20 `batch_ids` to
+   `/thread-attachments/info`. The `batches` array contains only pinned
+   batches for that thread. Collapse the paths only when the entire suffix
+   matches a user message. A matching suffix alone cannot confirm delivery.
+
+See [storage and expiry](state-model.mdx#thread-attachments) and
+[access controls](../security-controls.mdx#thread-attachments).
+
 ## Thread permissions
 
 Core API 1.3 adds `Category` and `Options` to permission events. Treat the

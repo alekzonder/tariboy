@@ -94,6 +94,19 @@ certificate. Revoking the original credential also closes the connection.
 Never log Authorization, Sec-WebSocket-Protocol, or the ticket response.
 Keep tokens and tickets out of URLs. Obtain a fresh ticket after a disconnect.
 
+## Thread attachments
+
+Uploads use the selected daemon's operator credentials and browser origin
+rules. Admin and recovery listeners cannot receive files. The daemon chooses
+the storage paths, uses private directories (0700) and files (0600), and
+exposes no HTTP download route. Processes running as the same OS user can
+still read these files. Treat file contents as untrusted.
+
+Original names and full paths are part of the prompt. They can appear in
+history, model requests and configured audits. Anyone with access to the
+thread can see them. Review sensitive files before sending. The harness
+still enforces its own sandbox and may ask for permission to read a file.
+
 ## Secure setup
 
 Give access only to operators who can be trusted to execute code as

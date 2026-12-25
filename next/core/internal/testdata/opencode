@@ -25,6 +25,18 @@ for line in sys.stdin:
  elif method=="session/prompt":
   turn=m["id"]
   prompt=m["params"]["prompt"][0]["text"]
+  if os.path.isfile("check-attachments"):
+   root=os.path.realpath("../data/attachments")
+   digests=[]
+   for row in prompt.splitlines():
+    if not row.startswith('- "') or " → " not in row: continue
+    path=json.loads(row.rsplit(" → ",1)[1])
+    assert os.path.isabs(path) and os.path.commonpath([root,os.path.realpath(path)])==root
+    with open(path,"rb") as f: digests.append(hashlib.sha256(f.read()).hexdigest()[:12])
+   assert digests
+   delta("Read "+" ".join(digests))
+   send(id=turn,result=dict(stopReason="end_turn"))
+   continue
   short_reply=prompt=="Review the new thread composer"
   reading=prompt=="Review composer accessibility"
   if os.getenv("TARIBOY_ITERATION"):

@@ -107,6 +107,13 @@ opening any state. Use stable service and method names. Reserve `http` for
 the HTTP client. Keep named object parameters, typed results and local
 schema references. The generator supports the Tariboy contract profile,
 including nullable collections, string enums, dictionaries and 64-bit numbers.
+The HTTP profile also supports ordered multipart thread uploads. Pass
+typed metadata followed by matching readers in Go or File objects in
+TypeScript. Go callers close their readers. In the UI, use
+`useThreadAttachments(serverId)` from the UI SDK for verified identity,
+cancellation and version checks. The generated Core client requires 1.9
+when sending an attachment batch and keeps 1.8 for existing calls.
+
 Arbitrary OpenAPI or Swagger documents and external references are unsupported.
 
 ```bash

@@ -81,6 +81,20 @@ Run `tariboy module restart ui` to apply them and
 `tariboy module disable ui` to close the listener. If you change `listen`,
 update each daemon's exact allowed origin, including scheme and port.
 
+## Attach files in Threads
+
+Choose a project, then use **Attach files**, drop files or paste a
+screenshot. You can send files alone or with a message. The browser uploads
+them directly to the selected daemon when you send. The UI Host never
+stores the bytes. A draft can remember the file count across a reload.
+Select those files again before sending.
+
+Each message accepts up to eight files, 25 MiB each and 50 MiB in total.
+Expand a file in the conversation to copy its absolute path on the server.
+The harness may request permission to read it. Deleting the thread removes
+its [files](../architecture/state-model.mdx#thread-attachments).
+Attachments require Core API 1.9 on the selected daemon.
+
 ## Secure servers
 
 For a secure default, use `tariboy module config edit ui` and set these
