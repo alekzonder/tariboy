@@ -33,7 +33,7 @@ type threadEvents struct {
 func (s *Server) coreSource() (contract.Source, error) {
 	src := contract.Source{Version: contract.CoreVersion, Commands: map[string]*commandkit.Command{}}
 	for _, cmd := range s.commands {
-		src.Commands[cmd.Method] = cmd.Definition
+		src.Commands[cmd.Method] = cmd.RPCDefinition()
 	}
 	for _, m := range s.reg.Methods() {
 		if sharedMethod(m.Name) {

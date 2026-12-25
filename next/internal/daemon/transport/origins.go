@@ -70,6 +70,8 @@ func (a Access) preflight(q *http.Request) bool {
 		return false
 	}
 	switch q.URL.Path {
+	case "/thread-attachments", "/thread-attachments/info":
+		return !a.Recovery && a.Kind != Admin
 	case "/rpc":
 		return true
 	case "/ws-ticket":
