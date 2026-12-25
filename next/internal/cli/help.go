@@ -56,7 +56,7 @@ func completion(commands remote.Catalog, out io.Writer) error {
         case "$arg" in
             --context) ((i++)); continue ;;
             --) COMPREPLY=(); return ;;
-            --*=*|-h|--help|-v|--verbose|--debug|--json|--watch|--proxy) continue ;;
+            --*=*|-h|--help|-v|--verbose|--debug|--json|--watch) continue ;;
 `)
 	var globals []string
 	config.Flags().VisitAll(func(f *flag.Flag) {

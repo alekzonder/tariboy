@@ -23,7 +23,7 @@ func TestTranscriptAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, method := range []string{"core.transcript", "daemon.reindex"} {
-		if err := a.Registry.Call(ctx, method, map[string]any{}, nil); err == nil || !strings.Contains(err.Error(), "disabled") {
+		if err := a.Registry.Call(ctx, method, map[string]any{}, nil); err == nil || !strings.Contains(err.Error(), "unavailable") {
 			t.Errorf("%s: %v", method, err)
 		}
 	}

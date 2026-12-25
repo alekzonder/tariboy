@@ -16,7 +16,7 @@ discovery. `daemon.status` returns pid, instance and version. `daemon.usage`
 accepts optional agent and iteration filters or a single thread ID.
 Use `core.transcript` with agent and iteration or thread, plus optional
 after and raw. `daemon.reindex` takes no parameters and rebuilds the index.
-All three require the proxy. See the [request audit](../../docs/docs/architecture/ai-proxy.mdx).
+The daemon provides all three from startup, including before the first request. See the [request audit](../../docs/docs/architecture/ai-proxy.mdx).
 
 Resolve image source and module package paths to absolute paths on the
 daemon host. Preview a package with `core.module.preview` and show the

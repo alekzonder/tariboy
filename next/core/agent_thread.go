@@ -52,7 +52,7 @@ func (s *Threads) reserve(ctx context.Context, tx *sql.Tx, a Agent, it *Iteratio
 	m.Config = ThreadConfig{Title: a.Name, Harness: a.Harness, CWD: it.CWD, ExecutionMode: a.ExecutionMode, PermissionMode: a.PermissionMode, Model: a.Model, Effort: a.Effort}
 	m.RunID, m.IterationID = it.ID, it.ID
 	m.ExitCode = nil
-	m.Proxied = s.r.opts.Prepare != nil
+	m.Proxied = s.r.opts.Prepare != nil || s.r.opts.PrepareProxy != nil
 	return thread.Save(ctx, tx, m)
 }
 

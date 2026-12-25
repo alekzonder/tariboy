@@ -59,8 +59,6 @@ with socket.socket() as a, socket.socket() as b, socket.socket() as c:
 (home / "daemon.yaml").write_text(f"""mode: local
 listen: {daemon}
 allowed_origins: http://{first},http://{second}
-proxy:
-  enabled: false
 """)
 cli("daemon", "start")
 try:

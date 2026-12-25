@@ -38,7 +38,7 @@ func fixture(t *testing.T) config.Config {
 	for _, name := range []string{"tariboyd", "tariboy-shim", "tariboy-mail"} {
 		check(t, os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\necho \"$@\" >&2\nexit 2\n"), 0700))
 	}
-	return config.Config{BaseDir: os.Getenv("TARIBOY_BASE_DIR"), RuntimeDir: filepath.Join(dir, "runtime")}
+	return config.Config{Proxy: config.Proxy{Enabled: true}, BaseDir: os.Getenv("TARIBOY_BASE_DIR"), RuntimeDir: filepath.Join(dir, "runtime")}
 }
 
 func call(t *testing.T, c config.Config, command string) string {
@@ -223,7 +223,7 @@ func TestUpdateArguments(t *testing.T) {
 func TestRestartConfigMismatch(t *testing.T) {
 	c := fixture(t)
 	other := c
-	other.Proxy.Enabled = true
+	other.Proxy.Enabled = !c.Proxy.Enabled
 	if c.Fingerprint() == other.Fingerprint() {
 		t.Fatal("changed proxy config matches")
 	}
@@ -270,11 +270,19 @@ func TestUpdatePreflight(t *testing.T) {
 func TestProxyCredentials(t *testing.T) {
 	c := fixture(t)
 	c.Proxy.Enabled = true
-	fails(t, c, "config validate", "provider key")
-	key := filepath.Join(os.Getenv("HOME"), "key")
-	check(t, os.WriteFile(key, []byte("fixture"), 0600))
-	c.Proxy.OpenAIKeyFile = key
 	call(t, c, "config validate")
-	c.Proxy.AnthropicKeyFile = key + ".missing"
-	fails(t, c, "config validate", "proxy key")
+	c.Proxy.OpenAIKeyFile = "/nonexistent"
+	fails(t, c, "config validate", "key file")
+	c.Proxy = config.Proxy{Enabled: false}
+	fails(t, c, "config validate", "proxy.enabled")
+}
+
+func TestShowAutomaticProxy(t *testing.T) {
+	c := fixture(t)
+	raw := call(t, c, "config show")
+	var settings struct{ Proxy map[string]any }
+	check(t, json.Unmarshal([]byte(raw), &settings))
+	if settings.Proxy["transcript_bodies"] != false || settings.Proxy["enabled"] != nil || strings.Contains(raw, "_key_file") || settings.Proxy["input_per_million"] != nil {
+		t.Fatal(raw)
+	}
 }

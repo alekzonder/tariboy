@@ -20,6 +20,8 @@ import (
 )
 
 type Spec struct {
+	PrepareProxy                                           func(context.Context, string, string, bool, harnesskit.Config) (*harnesskit.Proxy, *os.File, error)
+	Standalone                                             bool
 	Idle                                                   time.Duration
 	HarnessOptions                                         map[string]any
 	ShimBin, Socket, IterationDir, IterationID, Agent, CWD string

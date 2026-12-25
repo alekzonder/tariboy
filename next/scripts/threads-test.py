@@ -82,6 +82,7 @@ def exercise(tmp):
         inspected = call("harness", "inspect", "opencode", "--mode", "tmux",
                          "--model", "custom/alias", "--refresh", "--cwd", ".")
         assert inspected["Mode"] == "tmux" and inspected["Model"] == "custom/alias"
+        assert inspected["Fields"]["model"]["Values"] == ["custom/alias"], inspected
         for args, flag in [(("harness", "inspect"), "--refresh"),
                            (("iteration", "send-keys"), "--items"),
                            (("iteration", "screen"), "tmux")]:

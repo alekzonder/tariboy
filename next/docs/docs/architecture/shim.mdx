@@ -28,7 +28,10 @@ If the process disappears without a result the runtime records the loss.
 There is no automatic replay of that run.
 
 Keep the same runtime and base paths on restart. The terminal, mail,
-modules and proxy can be unavailable while the daemon is down. In-flight
+modules and proxy can be unavailable while the daemon is down. The shim
+retains a duplicate of the loopback listener without accepting connections.
+It closes this descriptor on exec and passes a duplicate back to the
+daemon over a private Unix socket on restart. In-flight
 requests can fail even when the harness survives.
 
 ## Thread sessions

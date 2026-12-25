@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/next/core/internal/execution"
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/mailkit"
 	"github.com/alekzonder/tariboy/next/libs/operationkit"
 )
@@ -33,6 +34,9 @@ type Options struct {
 	// PrepareThreadMode takes precedence over PrepareThread and selects a route by execution mode.
 	PrepareThreadMode func(ctx context.Context, id, run, harness, mode string) (string, error)
 	FinishedThread    func(id, run string)
+	// PrepareProxy binds a lease to the owner, run and resolved client environment.
+	// The bool selects a standalone thread. The caller closes the returned listener file.
+	PrepareProxy func(context.Context, string, string, bool, harnesskit.Config) (*harnesskit.Proxy, *os.File, error)
 	// Prepare supplies host-managed variables, for example proxy credentials.
 	Prepare func(context.Context, Agent, string) (map[string]string, error)
 	// Finished releases resources for a completed iteration, including after recovery.

@@ -2,10 +2,10 @@
   "openrpc": "1.4.0",
   "info": {
     "title": "core",
-    "version": "1.9.0"
+    "version": "1.10.0"
   },
   "x-tariboy-apis": {
-    "core": "1.9.0"
+    "core": "1.10.0"
   },
   "methods": [
     {
@@ -6028,6 +6028,14 @@
       "core.transcript.Usage": {
         "additionalProperties": false,
         "properties": {
+          "cache_read_tokens": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "cache_write_tokens": {
+            "format": "int64",
+            "type": "integer"
+          },
           "cost_usd": {
             "type": "number"
           },
@@ -6040,6 +6048,10 @@
             "type": "integer"
           },
           "requests": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "unpriced_requests": {
             "format": "int64",
             "type": "integer"
           }
@@ -6605,6 +6617,14 @@
       "daemon.usage.Usage": {
         "additionalProperties": false,
         "properties": {
+          "cache_read_tokens": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "cache_write_tokens": {
+            "format": "int64",
+            "type": "integer"
+          },
           "cost_usd": {
             "type": "number"
           },
@@ -6617,6 +6637,10 @@
             "type": "integer"
           },
           "requests": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "unpriced_requests": {
             "format": "int64",
             "type": "integer"
           }

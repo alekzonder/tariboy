@@ -2,6 +2,7 @@
 package config
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/next/libs/authkit"
+	"github.com/alekzonder/tariboy/next/libs/diagnostickit"
 	"github.com/alekzonder/tariboy/next/libs/mailkit"
 	"gopkg.in/yaml.v3"
 )
@@ -44,7 +46,18 @@ type Config struct {
 	Proxy             Proxy           `yaml:"proxy" json:"proxy"`
 }
 
+func (p Proxy) CheckStartup() error {
+	if !p.Enabled {
+		return diagnostickit.New("proxy.configuration", "Remove proxy.enabled: false, --proxy=false or TARIBOY_PROXY=false").WithHint("The local AI proxy is automatic. Set proxy.transcript_bodies: false to disable body storage.")
+	}
+	if p.OpenAIKeyFile != "" || p.AnthropicKeyFile != "" {
+		return diagnostickit.New("proxy.configuration", "Remove the obsolete OpenAI or Anthropic proxy key file setting").WithHint("Sign into the same account in the provider CLI before restarting.")
+	}
+	return nil
+}
+
 type Proxy struct {
+	ExplicitRates    bool    `yaml:"-" json:"explicit_rates,omitempty"`
 	TranscriptBodies bool    `yaml:"transcript_bodies" json:"transcript_bodies,omitzero"`
 	Enabled          bool    `yaml:"enabled" json:"enabled"`
 	Listen           string  `yaml:"listen" json:"listen"`
@@ -98,7 +111,16 @@ func (c Config) Socket() string  { return filepath.Join(c.RuntimeDir, "rpc.sock"
 func (c Config) PIDFile() string { return filepath.Join(c.RuntimeDir, "daemon.json") }
 func (c Config) Log() string     { return filepath.Join(c.BaseDir, "logs", "daemon.log") }
 
-func Flags() *flag.FlagSet { return flags(&Config{}) }
+func Flags() *flag.FlagSet { return flags(&Config{Proxy: Proxy{TranscriptBodies: true}}) }
+
+func LaunchFlags(c *Config) *flag.FlagSet {
+	f := flags(c)
+	p := &c.Proxy
+	f.BoolVar(&p.Enabled, "proxy", p.Enabled, "")
+	f.StringVar(&p.OpenAIKeyFile, "proxy-openai-key-file", p.OpenAIKeyFile, "")
+	f.StringVar(&p.AnthropicKeyFile, "proxy-anthropic-key-file", p.AnthropicKeyFile, "")
+	return f
+}
 
 func flags(c *Config) *flag.FlagSet {
 	f := flag.NewFlagSet("tariboyd", flag.ContinueOnError)
@@ -113,31 +135,29 @@ func flags(c *Config) *flag.FlagSet {
 	f.StringVar(&c.Listen, "listen", c.Listen, "operator TCP address")
 	f.StringVar(&c.TokenFile, "token-file", c.TokenFile, "TCP bearer token file")
 	p := &c.Proxy
-	f.BoolVar(&p.Enabled, "proxy", p.Enabled, "enable AI proxy")
 	f.BoolVar(&p.TranscriptBodies, "proxy-transcript-bodies", p.TranscriptBodies, "store sensitive request and response bodies on disk (may use substantial space)")
 	f.StringVar(&p.Listen, "proxy-listen", p.Listen, "proxy loopback address")
 	f.StringVar(&p.OpenAIURL, "proxy-openai-url", p.OpenAIURL, "OpenAI upstream")
 	f.StringVar(&p.AnthropicURL, "proxy-anthropic-url", p.AnthropicURL, "Anthropic upstream")
-	f.StringVar(&p.OpenAIKeyFile, "proxy-openai-key-file", p.OpenAIKeyFile, "OpenAI key file")
-	f.StringVar(&p.AnthropicKeyFile, "proxy-anthropic-key-file", p.AnthropicKeyFile, "Anthropic key file")
 	f.Float64Var(&p.InputPerMillion, "proxy-input-per-million", p.InputPerMillion, "USD per million input tokens")
 	f.Float64Var(&p.OutputPerMillion, "proxy-output-per-million", p.OutputPerMillion, "USD per million output tokens")
 	f.Float64Var(&p.AgentBudget, "proxy-agent-budget", p.AgentBudget, "USD per agent")
 	f.Float64Var(&p.IterationBudget, "proxy-iteration-budget", p.IterationBudget, "USD per iteration")
 	return f
 }
-func Help(w io.Writer) { f := flags(&Config{}); f.SetOutput(w); f.PrintDefaults() }
+func Help(w io.Writer) { f := Flags(); f.SetOutput(w); f.PrintDefaults() }
 
 func Load(args []string) (Config, error) {
 	var c Config
 	c.Mail.Policy = mailkit.DefaultPolicy()
+	c.Proxy.Enabled, c.Proxy.TranscriptBodies = true, true
 	home, err := os.UserHomeDir()
 	if err == nil {
 		c.BaseDir = filepath.Join(home, ".tariboy-next")
 	}
 	c.RuntimeRoot = "/tmp"
 	var overrides Config
-	f := flags(&overrides)
+	f := LaunchFlags(&overrides)
 	if err := f.Parse(args); err != nil {
 		return c, err
 	}
@@ -166,8 +186,11 @@ func Load(args []string) (Config, error) {
 	if err := read(&c, explicit); err != nil {
 		return c, err
 	}
-	values := flags(&c)
+	values := LaunchFlags(&c)
 	for key, value := range selected {
+		if key == "proxy-input-per-million" || key == "proxy-output-per-million" {
+			c.Proxy.ExplicitRates = true
+		}
 		if values.Set(key, value) != nil {
 			return c, fmt.Errorf("invalid setting for --%s", key)
 		}
@@ -194,13 +217,22 @@ func read(c *Config, explicit bool) error {
 	if !info.Mode().IsRegular() || info.Size() > 1<<20 {
 		return errors.New("expected a regular configuration file of at most 1 MiB")
 	}
-	dec := yaml.NewDecoder(f)
+	data, err := io.ReadAll(io.LimitReader(f, 1<<20+1))
+	if err != nil || len(data) > 1<<20 {
+		return errors.New("cannot read configuration file")
+	}
+	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(c); err == io.EOF {
 		return nil
 	} else if err != nil || dec.Decode(new(any)) != io.EOF {
 		return fmt.Errorf("invalid configuration in %s (expected one YAML mapping with known fields)", c.File)
 	}
+	var fields struct{ Proxy map[string]any }
+	if err := yaml.Unmarshal(data, &fields); err != nil {
+		return errors.New("invalid proxy settings")
+	}
+	c.Proxy.ExplicitRates = fields.Proxy["input_per_million"] != nil || fields.Proxy["output_per_million"] != nil
 	return nil
 }
 
@@ -283,7 +315,7 @@ func (p Proxy) validate() error {
 // Split returns leading daemon flags unchanged so an explicit launch can
 // forward the same settings to the child.
 func Split(args []string) (prefix, command []string, err error) {
-	f := flags(&Config{})
+	f := LaunchFlags(&Config{})
 	if err := f.Parse(args); err != nil {
 		return nil, nil, err
 	}

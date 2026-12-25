@@ -34,7 +34,7 @@ runtime_dir: /tmp
 shim_bin: tariboy-shim
 mail_bin: tariboy-mail
 proxy:
-  enabled: false
+  transcript_bodies: false  # optional, omit request and response bodies
 ```
 
 By default the base is ~/.tariboy-next and runtime_dir is /tmp. The server
@@ -47,7 +47,7 @@ PATH. Use absolute paths to select other executables.
 
 
 `core.db` holds SQLite state. The base also contains `agents/`, `images/`,
-`modules/`, `logs/` and optional `aiproxy/` state. Use a short runtime
+`modules/`, `logs/` and `aiproxy/` state. Use a short runtime
 path for sockets and daemon.json. Keep it intact while any shim is running.
 `images/blobs/sha256/` contains OCI objects, `images/names/` holds local
 references and `images/snapshots/HEX/` holds one verified role per digest.
@@ -200,7 +200,7 @@ may contain private text. Tariboy never derives them from prompt previews.
 Durable thread notifications carry only an ID and status. The core logger records lifecycle transitions. Private lock and
 result files live in sessions/RUN for standalone work and
 agents/NAME/iterations/ID for agent work. Conversation history stays
-with the harness. The optional proxy has separate audit storage.
+with the harness. The local proxy has separate audit storage.
 
 Set `thread_idle_timeout: 15m` in YAML, `--thread-idle-timeout` or
 `TARIBOY_THREAD_IDLE_TIMEOUT` for newly launched shims. Zero selects the

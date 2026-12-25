@@ -172,9 +172,9 @@ func rpcClient(d contract.Document, owner string) (client, error) {
 			}
 			op.output = m.Result.Schema
 		}
-		// Core 1.9 only raises the minimum for sends that supply a batch.
-		if c.version == "1.9.0" && op.name == "core.thread.send" && fields["attachment_batch_id"] != nil {
-			op.attachmentVersion, c.version = c.version, "1.8.0"
+		// Core 1.10 adds optional usage fields. Only attachment sends require 1.9.
+		if slices.Contains([]string{"1.9.0", "1.10.0"}, c.version) && op.name == "core.thread.send" && fields["attachment_batch_id"] != nil {
+			op.attachmentVersion, c.version = "1.9.0", "1.8.0"
 		}
 		c.ops = append(c.ops, op)
 	}
