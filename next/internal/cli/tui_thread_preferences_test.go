@@ -125,26 +125,59 @@ func TestThreadPreferencesRetryClear(t *testing.T) {
 	cfg := verifiedThreadPreferences(t)
 	prefs := readThreadPreferences(t, cfg)
 	acceptThreadPreference(t, &prefs, "codex", "permission_mode", "full-access")
-	backup := prefs.path + ".backup"
-	if err := os.Rename(prefs.path, backup); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(prefs.path, 0700); err != nil {
-		t.Fatal(err)
-	}
+	restore := blockThreadPreferencesWrite(t, prefs.path)
 	if err := prefs.accept("codex", "permission_mode", ""); err == nil || prefs.Harnesses["codex"].PermissionMode != "" {
 		t.Fatal("failed save lost the clear in memory or went unreported")
 	}
-	if err := os.Remove(prefs.path); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(backup, prefs.path); err != nil {
-		t.Fatal(err)
-	}
+	restore()
 	acceptThreadPreference(t, &prefs, "codex", "effort", "high")
 	got := readThreadPreferences(t, cfg)
 	if got.Harnesses["codex"] != (harnessDefaults{Effort: "high"}) {
 		t.Fatalf("retry restored the cleared permission: %+v", got)
+	}
+}
+
+func TestThreadPreferencesFailedGrant(t *testing.T) {
+	cfg := verifiedThreadPreferences(t)
+	first := readThreadPreferences(t, cfg)
+	acceptThreadPreference(t, &first, "codex", "permission_mode", "default")
+	second := readThreadPreferences(t, cfg)
+
+	restore := blockThreadPreferencesWrite(t, first.path)
+	if err := first.accept("codex", "permission_mode", "full-access"); err == nil ||
+		first.Harnesses["codex"].PermissionMode != "full-access" {
+		t.Fatal("failed save lost the explicit selection in memory or went unreported")
+	}
+	restore()
+
+	acceptThreadPreference(t, &second, "codex", "permission_mode", "")
+	acceptThreadPreference(t, &first, "codex", "effort", "high")
+	if first.Harnesses["codex"].PermissionMode != "full-access" {
+		t.Fatal("later effort save lost the explicit selection in memory")
+	}
+	got := readThreadPreferences(t, cfg)
+	if got.Harnesses["codex"] != (harnessDefaults{Effort: "high"}) {
+		t.Fatalf("later effort save replayed the failed grant: %+v", got)
+	}
+}
+
+func blockThreadPreferencesWrite(t *testing.T, path string) func() {
+	t.Helper()
+	backup := path + ".backup"
+	if err := os.Rename(path, backup); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		t.Helper()
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(backup, path); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
