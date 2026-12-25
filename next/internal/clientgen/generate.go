@@ -36,6 +36,15 @@ type client struct {
 var ident = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]*$`)
 var ownerName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,62}$`)
 
+// GoMethod returns the selector for a generated Core client method.
+func GoMethod(name string) string {
+	parts := strings.Split(name, ".")
+	for i, part := range parts {
+		parts[i] = title(part)
+	}
+	return strings.Join(parts, ".")
+}
+
 func title(name string) string {
 	var s strings.Builder
 	for _, p := range strings.FieldsFunc(name, func(r rune) bool { return r == '_' || r == '-' || r == '.' }) {

@@ -49,6 +49,12 @@ func (o options) access(ctx context.Context, path string, p map[string]any, in i
 	}
 	s := func(key string) string { v, _ := p[key].(string); return v }
 	r := authkit.Request{Action: path, Name: s("name"), User: s("user"), ID: s("id"), TTL: s("ttl")}
+	if path == "login" || path == "password.change" {
+		ctx, err = remote.PinSession(ctx, c)
+		if err != nil {
+			return err
+		}
+	}
 	if err = readInputs(&r, in, diagnostics, cmp.Or(s("csr"), s("cert"))); err != nil {
 		return err
 	}

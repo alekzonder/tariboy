@@ -34,6 +34,9 @@ See the [command reference](../reference/commands.md) for discovery and
 Run `tariboy tui` or `tariboy --context team tui` in a terminal. The
 workspace uses the selected CLI target and never starts a daemon implicitly.
 Changing the saved default takes effect on your next launch.
+If credentials or the endpoint of the selected profile change, the
+workspace closes the old session. Select the conversation again. Unsaved
+drafts and pending actions stay out of the new session.
 If the list cannot connect, check the selected server and press F5 to retry.
 Both input and output must be terminals. Use the individual CLI commands for scripts.
 

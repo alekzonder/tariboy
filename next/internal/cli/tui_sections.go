@@ -272,7 +272,7 @@ func (m *workspace) recordActions(key string, r map[string]string, data json.Raw
 func (m *workspace) discover(group string) tea.Cmd {
 	ctx, c := m.ctx, m.config
 	return m.loadPage(group, func() apply {
-		bindings, err := remote.Discover(ctx, c, group)
+		bindings, err := remote.DiscoverSDK(ctx, c, group)
 		return func() tea.Cmd {
 			if err != nil {
 				return m.showText(group, execution(options{}, err).Error())

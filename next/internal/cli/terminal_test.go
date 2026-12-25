@@ -58,6 +58,29 @@ func TestAttach(t *testing.T) {
 	}
 }
 
+func TestAttachRejectsText(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("id") != "iter_a" || r.URL.Query().Has("run_id") {
+			t.Error("unexpected iteration target", r.URL)
+		}
+		ws, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer ws.CloseNow()
+		ws.Write(r.Context(), websocket.MessageText, []byte("unexpected"))
+		ws.Close(websocket.StatusNormalClosure, "")
+	}))
+	defer srv.Close()
+	t.Setenv("TARIBOY_RPC_URL", srv.URL+"/rpc")
+	c := config.Config{Mode: "local", Listen: srv.Listener.Addr().String()}
+	var out bytes.Buffer
+	if err := attach(t.Context(), c, "iter_a", "", strings.NewReader(""), &out); err == nil || out.Len() != 0 {
+		t.Fatal("accepted non-binary terminal output", err)
+	}
+}
+
 func TestAttachResizeAndDetach(t *testing.T) {
 	master, slave, err := pty.Open()
 	if err != nil {

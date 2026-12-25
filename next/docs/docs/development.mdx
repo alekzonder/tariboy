@@ -100,6 +100,11 @@ in the workspace root after adding a package.
 The build uses local Go sources and requires no daemon. The generator is
 a development tool outside the four installed binaries.
 
+Run `go generate ./internal/cli/remote` after changing a built-in RPC
+command or its generated Go method. Commit both the command catalog and
+`bindings_generated.go`. The catalog test checks the generated calls used
+by the TUI. Run `make clients-check` to verify the SDK against the contracts.
+
 For a new provider, implement `modules/NAME/contract.go` using
 `moduleproto.NewContract` as in Echo. Register the same public declarations
 at startup and encode the contract on stdout for `--api-contract` before

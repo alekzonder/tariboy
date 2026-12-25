@@ -13,6 +13,7 @@ import (
 	"github.com/alekzonder/tariboy/next/internal/cli/remote"
 	ck "github.com/alekzonder/tariboy/next/libs/commandkit"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
+	api "github.com/alekzonder/tariboy/next/sdk/go/core"
 )
 
 var permissions = map[string]struct{ label, detail string }{
@@ -434,18 +435,16 @@ func (m *workspace) harnessAvailability(f *commandForm, menu *page, names []stri
 	ctx, cfg := m.ctx, m.config
 	return func() tea.Msg {
 		installed := map[string]bool{}
-		if cl, err := remote.Client(cfg); err == nil {
-			defer cl.Client.CloseIdleConnections()
-			var list []harnesskit.Capabilities
-			if cl.Call(ctx, "core.harness.list", struct{}{}, &list) == nil {
+		if conn, err := remote.Connection(ctx, cfg); err == nil {
+			cl := api.NewClient(conn).Core.Harness
+			if list, err := cl.List(ctx, api.CoreHarnessListParams{}); err == nil {
 				for _, c := range list {
 					installed[c.Harness] = c.Installed
 				}
 			}
 			for _, name := range names {
 				if harnesskit.DefaultExecutionMode(name) == "exec" {
-					var c harnesskit.Capabilities
-					if cl.Call(ctx, "core.harness.inspect", map[string]string{"name": name, "mode": "exec"}, &c) == nil {
+					if c, err := cl.Inspect(ctx, api.CoreHarnessInspectParams{Name: name, Mode: new("exec")}); err == nil {
 						installed[name] = c.Installed
 					}
 				}

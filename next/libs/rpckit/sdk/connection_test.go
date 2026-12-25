@@ -574,3 +574,11 @@ func TestThreadTerminal(t *testing.T) {
 	check(t, err)
 	term.Close()
 }
+
+func TestAdminCatalogLocalOnly(t *testing.T) {
+	for _, base := range []string{"http://example.org", "https://127.0.0.1:5555", "http://localhost:5555", "http://127.0.0.1:5555/path"} {
+		if _, err := NewAdmin(base, "private", &http.Client{Transport: http.DefaultTransport}, `{"x-tariboy-apis":{"core":"1.8.0"},"methods":[{"name":"core.list"}]}`); err == nil {
+			t.Fatal(base)
+		}
+	}
+}

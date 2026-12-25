@@ -37,6 +37,14 @@ takes `{}`. Invalid parameters return -32602, application failures -32000
 and denied or missing providers -32003. Never replay a write automatically
 after losing its response.
 
+The interactive CLI uses the generated Go Core and HTTP clients for
+built-in operator actions. Reads and subscriptions share a connection for
+the selected profile. Explicit `rpc call`, `rpc watch` and runtime module
+methods retain dynamic dispatch. Module operations use the generated
+operation client for approval, start and observation. The verified root
+listener uses the bundled Core catalog because it serves no discovery
+document. Public discovery failures never select that listener.
+
 ## Operator identity
 
 Call `daemon.identity` with `{}` over HTTP or WebSocket before restoring

@@ -15,7 +15,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/alekzonder/tariboy/next/core"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
-	"github.com/alekzonder/tariboy/next/libs/rpckit"
+	"github.com/alekzonder/tariboy/next/libs/rpckit/sdk"
+	api "github.com/alekzonder/tariboy/next/sdk/go/core"
 )
 
 type conversation struct {
@@ -139,23 +140,24 @@ func iterationHeader(it core.Iteration) string {
 	return strings.TrimSpace(it.Trigger+" · "+it.Status+" "+reason) + "\n"
 }
 
-func readAgent(ctx context.Context, cl *rpckit.Peer, it core.Iteration) agentView {
+func readAgent(ctx context.Context, cl api.CoreIterationClient, it core.Iteration) agentView {
 	a := agentView{it: it, text: iterationHeader(it)}
-	params := core.ThreadID{ID: it.ID}
+	ctx = sdk.WithWebSocket(ctx)
 	if it.ExecutionMode == "session" {
-		var h core.IterationHistory
-		if err := cl.Call(ctx, "core.iteration.history", params, &h); err == nil && len(h.Events) > 0 {
+		h, err := displayResult[core.IterationHistory](cl.History(ctx, api.CoreIterationHistoryParams{Id: it.ID}))
+		if err == nil && len(h.Events) > 0 {
 			a.text += "History scope · " + h.Scope + "\n"
 			a.events.add(h.Events)
 			return a
 		}
 		a.text += "Native history unavailable · showing journal\n"
 	}
-	var result string
-	if err := cl.Call(ctx, "core.iteration.logs", params, &result); err != nil {
-		result = execution(options{}, err).Error()
+	result, err := cl.Logs(ctx, api.CoreIterationLogsParams{Id: it.ID})
+	if err != nil {
+		a.text += "\n" + execution(options{}, err).Error()
+	} else {
+		a.text += "\n" + string(result)
 	}
-	a.text += "\n" + result
 	return a
 }
 
@@ -228,8 +230,8 @@ func (m *workspace) open(t target) tea.Cmd {
 	c, cursor := m.config, m.cursorRPC
 	if th, ok := m.current().settings.(core.Thread); ok && processThread(th) {
 		return tea.Batch(focus, stream(ctx, m.epoch, false, func(send func(any)) {
-			observe(ctx, c, send, func(p *rpckit.Peer) error {
-				return watchSnapshots(ctx, p, "core.thread.output", t.id, func(out core.IterationOutput) bool { send(out); return true })
+			observe(ctx, c, send, func(cl api.CoreClient) error {
+				return watchSnapshots(ctx, t.id, cl.Thread.WatchOutput, api.CoreThreadOutputParams{Id: t.id}, func(out core.IterationOutput) bool { send(out); return true })
 			})
 		}))
 	}

@@ -390,6 +390,8 @@ func (s *account) subscriptions() []*watch {
 }
 
 func (s *account) disconnected(p *rpckit.Peer) {
+	// New subscribers can dial a fresh socket once all listeners know about the break.
+	defer s.peer.CompareAndSwap(p, nil)
 	if s.peer.Load() != p || s.ctx.Err() != nil {
 		return
 	}

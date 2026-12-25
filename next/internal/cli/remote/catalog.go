@@ -12,6 +12,7 @@ import (
 	"github.com/alekzonder/tariboy/next/internal/config"
 	ck "github.com/alekzonder/tariboy/next/libs/commandkit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
+	"github.com/alekzonder/tariboy/next/sdk/go/core"
 )
 
 //go:generate go test ./generate -run ^TestCatalog$ -update-catalog
@@ -19,6 +20,7 @@ import (
 var catalog []byte
 
 type Binding struct {
+	dynamic    bool
 	Method     string     `json:"method"`
 	Definition ck.Command `json:"definition"`
 	Raw        bool       `json:"raw,omitempty"`
@@ -75,6 +77,32 @@ func Discover(ctx context.Context, c config.Config, group string) (Catalog, erro
 	if err := cl.Call(ctx, "daemon.discover", struct{}{}, &d); err != nil {
 		return nil, err
 	}
+	return d.commands(group)
+}
+
+func DiscoverSDK(ctx context.Context, c config.Config, group string) (Catalog, error) {
+	conn, err := Connection(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	d, err := discoverSDK(ctx, core.NewClient(conn))
+	if err != nil {
+		return nil, err
+	}
+	return d.commands(group)
+}
+
+func discoverSDK(ctx context.Context, c *core.Client) (discovery, error) {
+	result, err := c.Daemon.Discover(ctx, core.DaemonDiscoverParams{})
+	if err != nil {
+		return discovery{}, err
+	}
+	var d discovery
+	err = convert(result, &d)
+	return d, err
+}
+
+func (d discovery) commands(group string) (Catalog, error) {
 	result := Catalog{}
 	seen := map[string]bool{}
 	flags := config.Flags()
@@ -104,7 +132,7 @@ func Discover(ctx context.Context, c config.Config, group string) (Catalog, erro
 		}) {
 			continue
 		}
-		result[key] = Binding{Method: cmd.Method, Definition: *def, Raw: cmd.Definition == nil}
+		result[key] = Binding{dynamic: true, Method: cmd.Method, Definition: *def, Raw: cmd.Definition == nil}
 	}
 	return result, nil
 }

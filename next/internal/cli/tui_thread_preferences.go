@@ -15,10 +15,10 @@ import (
 	"time"
 
 	"charm.land/bubbletea/v2"
-	"github.com/alekzonder/tariboy/next/internal/api"
 	"github.com/alekzonder/tariboy/next/internal/cli/remote"
 	"github.com/alekzonder/tariboy/next/internal/config"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
+	api "github.com/alekzonder/tariboy/next/sdk/go/core"
 )
 
 type threadPreferences struct {
@@ -47,16 +47,15 @@ func loadThreadPreferences(ctx context.Context, c config.Config) (threadPreferen
 	if c.Context == "" {
 		c.Context = "local"
 	}
-	cl, err := remote.Client(c)
+	cl, err := remote.Connection(ctx, c)
 	if err != nil {
 		return prefs, errors.New("could not verify the thread preferences profile")
 	}
-	defer cl.Client.CloseIdleConnections()
-	var identity api.OperatorIdentity
-	if err := cl.Call(ctx, "daemon.identity", struct{}{}, &identity); err != nil {
+	identity, err := api.NewClient(cl).Daemon.Identity(ctx, api.DaemonIdentityParams{})
+	if err != nil {
 		return prefs, errors.New("could not verify the thread preferences profile")
 	}
-	if strings.TrimSpace(identity.InstallationID) == "" || strings.TrimSpace(identity.PrincipalID) == "" {
+	if strings.TrimSpace(identity.InstallationId) == "" || strings.TrimSpace(identity.PrincipalId) == "" {
 		return prefs, nil
 	}
 
@@ -64,11 +63,11 @@ func loadThreadPreferences(ctx context.Context, c config.Config) (threadPreferen
 	if err != nil {
 		return prefs, errors.New("could not locate the thread preferences directory")
 	}
-	target := cl.URL
+	target := cl.RPCURL()
 	if target == "http://local/rpc" {
 		target = c.BaseDir
 	}
-	scope, _ := json.Marshal([4]string{c.Context, target, identity.InstallationID, identity.PrincipalID})
+	scope, _ := json.Marshal([4]string{c.Context, target, identity.InstallationId, identity.PrincipalId})
 	prefs.path = filepath.Join(dir, "tariboy-next", "tui", fmt.Sprintf("%x.json", sha256.Sum256(scope)))
 	err = prefs.read()
 	return prefs, err
@@ -450,26 +449,25 @@ func (m *workspace) checkThreadChoices(p *page) tea.Cmd {
 	}
 }
 
-func (q threadQuery) inspect(ctx context.Context, cfg config.Config) harnesskit.Capabilities {
-	cl, err := remote.Client(cfg)
+func (q threadQuery) inspect(ctx context.Context, cfg config.Config) api.CoreHarnessInspectResult {
+	conn, err := remote.Connection(ctx, cfg)
 	if err != nil {
-		return harnesskit.Capabilities{}
+		return api.CoreHarnessInspectResult{}
 	}
-	defer cl.Client.CloseIdleConnections()
+	cl := api.NewClient(conn).Core.Harness
 	if q.mode == "session" {
-		var list []harnesskit.Capabilities
-		if cl.Call(ctx, "core.harness.list", struct{}{}, &list) != nil || !slices.ContainsFunc(list, func(c harnesskit.Capabilities) bool { return c.Harness == q.name && c.Installed }) {
-			return harnesskit.Capabilities{}
+		list, err := cl.List(ctx, api.CoreHarnessListParams{})
+		if err != nil || !slices.ContainsFunc(list, func(c api.SchemaCoreHarnessCapabilities) bool { return c.Harness == q.name && c.Installed }) {
+			return api.CoreHarnessInspectResult{}
 		}
 	}
 	cwd, err := filepath.Abs(q.cwd)
 	if err != nil {
-		return harnesskit.Capabilities{}
+		return api.CoreHarnessInspectResult{}
 	}
-	params := map[string]string{"name": q.name, "mode": q.mode, "cwd": cwd, "model": q.model}
-	var caps harnesskit.Capabilities
-	if cl.Call(ctx, "core.harness.inspect", params, &caps) != nil || caps.Harness != q.name || caps.Mode != q.mode {
-		return harnesskit.Capabilities{}
+	caps, err := cl.Inspect(ctx, api.CoreHarnessInspectParams{Name: q.name, Mode: &q.mode, Cwd: &cwd, Model: &q.model})
+	if err != nil || caps.Harness != q.name || caps.Mode != q.mode {
+		return api.CoreHarnessInspectResult{}
 	}
 	return caps
 }

@@ -8,6 +8,7 @@ import sys
 
 REPO = "github.com/alekzonder/tariboy"
 PROJECT = REPO + "/next"
+OPERATOR = ("api/core", "sdk/go/core", "sdk/go/http")
 LIBS = ("libs/harnesskit", "libs/operationkit", "libs/commandkit", "libs/diagnostickit", "libs/imagekit", "libs/mailkit", "libs/rpckit", "libs/moduleproto")
 PROVIDER_DIRS = {"modules/" + name for name in subprocess.check_output(
     [sys.executable, Path(__file__).with_name("build-module.py")], text=True,
@@ -25,8 +26,8 @@ ALLOWED = {
     "libs/diagnostickit": (),
     "libs/logkit": (),
     "libs/operationkit": (),
-    "cmd": ("internal", *LIBS, "core", "libs/authkit", "libs/aiproxy", "libs/logkit"),
-    "internal": (*LIBS, "core", "libs/authkit", "libs/aiproxy", "libs/logkit"),
+    "cmd": ("internal", *OPERATOR, *LIBS, "core", "libs/authkit", "libs/aiproxy", "libs/logkit"),
+    "internal": (*OPERATOR, *LIBS, "core", "libs/authkit", "libs/aiproxy", "libs/logkit"),
     **dict.fromkeys(PROVIDER_DIRS, ("libs/commandkit", "libs/moduleproto", "libs/rpckit", "libs/mailkit")),
 }
 

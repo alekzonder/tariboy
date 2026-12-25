@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 
@@ -24,6 +25,7 @@ type options struct {
 	target                                       string
 	config, command                              []string
 	machine, watch, detach, help, verbose, debug bool
+	workspace                                    bool
 }
 
 func parse(args []string) (options, error) {
@@ -125,6 +127,11 @@ func Run(ctx context.Context, args []string, in io.Reader, out, diagnostics io.W
 		}
 		return usage(o, err, catalog, path)
 	}
+	if key := os.Getenv(terminalProfile); key != "" {
+		os.Unsetenv(terminalProfile)
+		ctx = remote.WithTerminalProfile(ctx, key)
+		o.workspace = true
+	}
 	err = o.run(ctx, catalog, in, out, diagnostics)
 	if err == nil {
 		return nil
@@ -197,18 +204,23 @@ func (o options) run(ctx context.Context, commands remote.Catalog, in io.Reader,
 		}
 		key = next
 	}
-	b := commands[key]
 	if o.help {
 		return o.helpText(commands, key, out)
 	}
+	return o.runBinding(ctx, commands, key, cmd[len(strings.Fields(key)):], in, out, diagnostics)
+}
+
+func (o options) runBinding(ctx context.Context, commands remote.Catalog, key string, args []string, in io.Reader, out, diagnostics io.Writer) error {
+	b := commands[key]
 	if err := o.checkMode(b); err != nil {
 		return usage(o, err, commands, key)
 	}
 
 	if key == "update" || key == "rollback" {
+		o.command = append([]string{key}, args...)
 		return o.update(ctx, commands, out)
 	}
-	params, err := b.Definition.Parse(cmd[len(strings.Fields(key)):])
+	params, err := b.Definition.Parse(args)
 	if err != nil {
 		return usage(o, err, commands, key)
 	}
@@ -301,17 +313,25 @@ func (o options) execute(ctx context.Context, commands remote.Catalog, b remote.
 	if b.Definition.Model == "local" {
 		return local.Run(ctx, c, o.config, strings.Split(b.Definition.Path, "."), o.machine, out)
 	}
+	o.traceCall(b, diagnostics)
+	run := b.Run
+	if o.workspace {
+		run = b.RunSDK
+	}
+	err = run(ctx, c, p, remote.Options{Machine: o.machine, Watch: o.watch, Detach: o.detach, Verbose: o.verbose, Debug: o.debug}, in, out, diagnostics)
+	if rpc, ok := err.(*rpckit.Error); ok && rpc.Code == -32602 {
+		return usage(o, errors.New("invalid command parameters"), commands, strings.ReplaceAll(b.Definition.Path, ".", " "))
+	}
+	return err
+}
+
+func (o options) traceCall(b remote.Binding, diagnostics io.Writer) {
 	if !o.machine && (o.verbose || o.debug) {
 		fmt.Fprintln(diagnostics, "Calling", b.Definition.Path)
 		if o.debug && (strings.HasPrefix(b.Method, "core.") || strings.HasPrefix(b.Method, "daemon.")) {
 			fmt.Fprintln(diagnostics, "RPC method:", b.Method)
 		}
 	}
-	err = b.Run(ctx, c, p, remote.Options{Machine: o.machine, Watch: o.watch, Detach: o.detach, Verbose: o.verbose, Debug: o.debug}, in, out, diagnostics)
-	if rpc, ok := err.(*rpckit.Error); ok && rpc.Code == -32602 {
-		return usage(o, errors.New("invalid command parameters"), commands, strings.ReplaceAll(b.Definition.Path, ".", " "))
-	}
-	return err
 }
 
 func known(commands remote.Catalog, group string) bool {

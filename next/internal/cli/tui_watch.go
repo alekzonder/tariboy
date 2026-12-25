@@ -13,7 +13,8 @@ import (
 	"github.com/alekzonder/tariboy/next/core"
 	"github.com/alekzonder/tariboy/next/internal/cli/remote"
 	"github.com/alekzonder/tariboy/next/internal/config"
-	"github.com/alekzonder/tariboy/next/libs/rpckit"
+	"github.com/alekzonder/tariboy/next/libs/rpckit/sdk"
+	api "github.com/alekzonder/tariboy/next/sdk/go/core"
 )
 
 func (m *workspace) refresh() tea.Cmd {
@@ -62,19 +63,44 @@ func (m *workspace) receiveLists(x listUpdate) tea.Cmd {
 	return x.next
 }
 
+// SDK results and display models share the wire schema, including timestamps and nested events.
+func displayResult[T any](value any, err error) (T, error) {
+	var result T
+	if err != nil {
+		return result, err
+	}
+	data, err := json.Marshal(value)
+	if err != nil {
+		return result, err
+	}
+	err = json.Unmarshal(data, &result)
+	return result, err
+}
+
+// Never block the shared socket reader. Recover from the last applied position on overflow.
+func enqueue[T any](updates chan<- any, fail context.CancelCauseFunc) func(T) {
+	return func(value T) {
+		select {
+		case updates <- value:
+		default:
+			fail(net.ErrClosed)
+		}
+	}
+}
+
 // Only repeat read subscriptions. User commands never pass through this loop.
-func observe(ctx context.Context, c config.Config, send func(any), run func(*rpckit.Peer) error) {
+func observe(ctx context.Context, c config.Config, send func(any), run func(api.CoreClient) error) {
 	delay := 500 * time.Millisecond
+	var conn *sdk.Connection
+	var err error
 	for ctx.Err() == nil {
-		cl, err := remote.Client(c)
+		if conn == nil {
+			conn, err = remote.Connection(ctx, c)
+		} else {
+			err = remote.Reconnect(ctx, c, conn)
+		}
 		if err == nil {
-			var peer *rpckit.Peer
-			peer, err = rpckit.Dial(ctx, "ws"+strings.TrimPrefix(cl.URL, "http"), cl.Client, cl.Header, nil)
-			if err == nil {
-				err = run(peer)
-				peer.Close()
-			}
-			cl.Client.CloseIdleConnections()
+			err = run(api.NewClient(conn).Core)
 		}
 		if err == nil || ctx.Err() != nil {
 			return
@@ -89,57 +115,41 @@ func observe(ctx context.Context, c config.Config, send func(any), run func(*rpc
 	}
 }
 
-type watchResult struct {
-	ID     string
-	Result json.RawMessage
-}
-
 func watchLists(ctx context.Context, c config.Config, send func(any)) {
-	observe(ctx, c, send, func(p *rpckit.Peer) error {
-		updates, stop, err := p.Subscribe("daemon.changed")
+	observe(ctx, c, send, func(cl api.CoreClient) error {
+		ctx, fail := context.WithCancelCause(sdk.WithWebSocket(ctx))
+		defer fail(nil)
+		updates := make(chan any, 16)
+		stopThreads, err := cl.Thread.WatchList(ctx, api.CoreThreadListParams{}, enqueue[api.CoreThreadListResult](updates, fail), fail)
 		if err != nil {
 			return err
 		}
-		defer stop()
-		for _, method := range []string{"core.thread.list", "core.agent.activity"} {
-			if err := remote.Subscribe(ctx, p, method, method, struct{}{}); err != nil {
-				return err
-			}
+		defer stopThreads()
+		stopAgents, err := cl.Agent.WatchActivity(ctx, api.CoreAgentActivityParams{}, enqueue[api.CoreAgentActivityResult](updates, fail), fail)
+		if err != nil {
+			return err
 		}
+		defer stopAgents()
 		var threads, agents []sessionRow
-		var first []core.Thread
+		var first api.CoreThreadListResult
 		for {
 			select {
 			case <-ctx.Done():
-				return ctx.Err()
-			case <-p.Done():
-				return net.ErrClosed
-			case raw := <-updates:
-				var msg watchResult
-				if err := json.Unmarshal(raw, &msg); err != nil {
+				return context.Cause(ctx)
+			case data := <-updates:
+				switch page := data.(type) {
+				case api.CoreThreadListResult:
+					first = page
+					threads, err = threadRows(ctx, cl.Thread, first)
+				case api.CoreAgentActivityResult:
+					agents, err = activityRows(ctx, cl.Agent, page)
+					// The activity revision changes even when only older pages changed.
+					if err == nil && len(threads) > len(first) {
+						threads, err = threadRows(ctx, cl.Thread, first)
+					}
+				}
+				if err != nil {
 					return err
-				}
-				switch msg.ID {
-				case "core.thread.list":
-					first = nil
-					err = json.Unmarshal(msg.Result, &first)
-					if err != nil {
-						return err
-					}
-				case "core.agent.activity":
-					agents, err = activityRows(ctx, p, msg.Result)
-					if err != nil {
-						return err
-					}
-				default:
-					continue
-				}
-				// The activity revision changes even when only older pages changed.
-				if msg.ID == "core.thread.list" || len(threads) > len(first) {
-					threads, err = threadRows(ctx, p, first)
-					if err != nil {
-						return err
-					}
 				}
 				if threads != nil && agents != nil {
 					send(slices.Concat(threads, agents))
@@ -149,10 +159,14 @@ func watchLists(ctx context.Context, c config.Config, send func(any)) {
 	})
 }
 
-func threadRows(ctx context.Context, peer *rpckit.Peer, page []core.Thread) ([]sessionRow, error) {
-	rows := make([]sessionRow, 0, len(page))
+func threadRows(ctx context.Context, cl api.CoreThreadClient, result api.CoreThreadListResult) ([]sessionRow, error) {
+	rows := make([]sessionRow, 0, len(result))
 	seen := map[string]bool{}
-	for len(page) > 0 {
+	for len(result) > 0 {
+		page, err := displayResult[[]core.Thread](result, nil)
+		if err != nil {
+			return nil, err
+		}
 		for _, t := range page {
 			if t.ID == "" || seen[t.ID] {
 				return nil, errors.New("invalid thread cursor")
@@ -160,23 +174,22 @@ func threadRows(ctx context.Context, peer *rpckit.Peer, page []core.Thread) ([]s
 			seen[t.ID] = true
 			rows = append(rows, threadRow(t))
 		}
-		before := page[len(page)-1].ID
-		page = nil
-		if err := peer.Call(ctx, "core.thread.list", core.ThreadFilter{Before: before}, &page); err != nil {
+		result, err = cl.List(ctx, api.CoreThreadListParams{Before: &page[len(page)-1].ID})
+		if err != nil {
 			return nil, err
 		}
 	}
 	return rows, nil
 }
 
-func activityRows(ctx context.Context, peer *rpckit.Peer, raw json.RawMessage) ([]sessionRow, error) {
-	var page core.AgentActivityPage
-	if err := json.Unmarshal(raw, &page); err != nil {
-		return nil, err
-	}
+func activityRows(ctx context.Context, cl api.CoreAgentClient, result api.CoreAgentActivityResult) ([]sessionRow, error) {
 	rows := []sessionRow{}
 	after := ""
 	for {
+		page, err := displayResult[core.AgentActivityPage](result, nil)
+		if err != nil {
+			return nil, err
+		}
 		for _, item := range page.Items {
 			a := item.Agent
 			a.SetDefaults()
@@ -197,8 +210,8 @@ func activityRows(ctx context.Context, peer *rpckit.Peer, raw json.RawMessage) (
 			return nil, errors.New("invalid agent cursor")
 		}
 		after = page.Next
-		page = core.AgentActivityPage{}
-		if err := peer.Call(ctx, "core.agent.activity", core.AgentListParams{After: after}, &page); err != nil {
+		result, err = cl.Activity(ctx, api.CoreAgentActivityParams{After: &after})
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -236,18 +249,18 @@ func (m *workspace) observeAgent(it core.Iteration) tea.Cmd {
 	m.historyInfo = loadingHistory
 	c := m.config
 	return stream(ctx, m.epoch, false, func(send func(any)) {
-		observe(ctx, c, send, func(p *rpckit.Peer) error {
+		observe(ctx, c, send, func(cl api.CoreClient) error {
 			if it.Status != "running" {
-				send(readAgent(ctx, p, it))
+				send(readAgent(ctx, cl.Iteration, it))
 				return nil
 			}
-			return watchOutput(ctx, p, it, send)
+			return watchOutput(ctx, cl.Iteration, it, send)
 		})
 	})
 }
 
-func watchOutput(ctx context.Context, p *rpckit.Peer, it core.Iteration, send func(any)) error {
-	return watchSnapshots(ctx, p, "core.iteration.output", it.ID, func(out core.IterationOutput) bool {
+func watchOutput(ctx context.Context, cl api.CoreIterationClient, it core.Iteration, send func(any)) error {
+	return watchSnapshots(ctx, it.ID, cl.WatchOutput, api.CoreIterationOutputParams{Id: it.ID}, func(out core.IterationOutput) bool {
 		if out.Status != "running" {
 			return false
 		}
@@ -266,31 +279,25 @@ func watchOutput(ctx context.Context, p *rpckit.Peer, it core.Iteration, send fu
 	})
 }
 
-func watchSnapshots(ctx context.Context, p *rpckit.Peer, method, id string, consume func(core.IterationOutput) bool) error {
-	updates, stop, err := p.Subscribe("daemon.changed")
+func watchSnapshots[P, R any](ctx context.Context, id string, watch func(context.Context, P, func(R), func(error)) (func() error, error), params P, consume func(core.IterationOutput) bool) error {
+	ctx, fail := context.WithCancelCause(ctx)
+	defer fail(nil)
+	updates := make(chan any, 16)
+	stop, err := watch(ctx, params, enqueue[R](updates, fail), fail)
 	if err != nil {
 		return err
 	}
 	defer stop()
-	if err := remote.Subscribe(ctx, p, "output", method, core.ThreadID{ID: id}); err != nil {
-		return err
-	}
 	for {
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
-		case <-p.Done():
-			return net.ErrClosed
+			return context.Cause(ctx)
 		case data := <-updates:
-			var msg struct {
-				ID     string
-				Result core.IterationOutput
-			}
-			if err := json.Unmarshal(data, &msg); err != nil {
+			out, err := displayResult[core.IterationOutput](data, nil)
+			if err != nil {
 				return err
 			}
-			out := msg.Result
-			if msg.ID != "output" || out.ID != id {
+			if out.ID != id {
 				return errors.New("invalid output watch")
 			}
 			if !consume(out) {

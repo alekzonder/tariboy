@@ -13,19 +13,33 @@ import (
 
 	"github.com/alekzonder/tariboy/next/core"
 	"github.com/alekzonder/tariboy/next/internal/config"
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
+	api "github.com/alekzonder/tariboy/next/sdk/go/core"
 )
 
 func TestTUIWatchLists(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	reg := new(rpckit.Registry)
-	peerCh := make(chan *rpckit.Peer, 2)
+	type subscription struct {
+		peer *rpckit.Peer
+		id   string
+	}
+	peerCh := make(chan subscription, 2)
+	thread := func(id, title string) []core.Thread {
+		var th core.Thread
+		th.ID, th.Title = id, title
+		return []core.Thread{th}
+	}
 	var changed atomic.Bool
 	watch := func(ctx context.Context, in struct {
 		ID, Method string
 		Params     json.RawMessage
 	}) (bool, error) {
+		if rpckit.APIVersion(ctx) != api.Version {
+			t.Errorf("watch %s version %q", in.Method, rpckit.APIVersion(ctx))
+		}
 		p := rpckit.PeerFromContext(ctx)
 		if p == nil {
 			t.Error("expected a websocket")
@@ -34,10 +48,10 @@ func TestTUIWatchLists(t *testing.T) {
 		var result any
 		switch in.Method {
 		case "core.thread.list":
-			result = []map[string]string{{"id": "t", "title": "First"}}
+			result = thread("t", "First")
 		case "core.agent.activity":
 			result = map[string]any{"next": "alpha", "items": []any{map[string]any{"agent": map[string]string{"name": "alpha"}}}}
-			peerCh <- p
+			peerCh <- subscription{p, in.ID}
 		default:
 			t.Error(in.Method)
 		}
@@ -46,15 +60,15 @@ func TestTUIWatchLists(t *testing.T) {
 	if err := rpckit.Register(reg, "daemon.watch", watch); err != nil {
 		t.Fatal(err)
 	}
-	if err := rpckit.Register(reg, "core.thread.list", func(ctx context.Context, in map[string]string) ([]map[string]string, error) {
+	if err := rpckit.Register(reg, "core.thread.list", func(ctx context.Context, in map[string]string) ([]core.Thread, error) {
 		switch in["before"] {
 		case "t":
 			if changed.Load() {
-				return []map[string]string{{"id": "older", "title": "Updated"}}, nil
+				return thread("older", "Updated"), nil
 			}
-			return []map[string]string{{"id": "older", "title": "Older"}}, nil
+			return thread("older", "Older"), nil
 		case "older":
-			return []map[string]string{}, nil
+			return []core.Thread{}, nil
 		default:
 			t.Error("invalid next thread page")
 			return nil, context.Canceled
@@ -66,16 +80,16 @@ func TestTUIWatchLists(t *testing.T) {
 		if rpckit.PeerFromContext(ctx) == nil || in.After != "alpha" {
 			t.Error("invalid next page")
 		}
-		return map[string]any{"items": []any{map[string]any{"agent": map[string]string{"name": "beta"}, "latest": map[string]string{"id": "it", "status": "running"}}}}, nil
+		return map[string]any{"items": []any{map[string]any{"agent": map[string]string{"name": "beta"}, "latest": core.Iteration{ID: "it", Status: "running"}}}}, nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(withCoreContract(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			t.Error("unexpected polling", r.Method)
 		}
 		reg.ServeHTTP(w, r)
-	}))
+	})))
 	defer srv.Close()
 	t.Setenv("TARIBOY_RPC_URL", srv.URL+"/rpc")
 	c := config.Config{Mode: "local", Listen: strings.TrimPrefix(srv.URL, "http://")}
@@ -97,9 +111,9 @@ func TestTUIWatchLists(t *testing.T) {
 			}
 			break
 		}
-		p := <-peerCh
+		sub := <-peerCh
 		changed.Store(true)
-		if err := p.Notify(ctx, "daemon.changed", map[string]any{"id": "core.agent.activity", "result": core.AgentActivityPage{Revision: 2}}); err != nil {
+		if err := sub.peer.Notify(ctx, "daemon.changed", map[string]any{"id": sub.id, "result": core.AgentActivityPage{Revision: 2}}); err != nil {
 			t.Fatal(err)
 		}
 		select {
@@ -112,7 +126,7 @@ func TestTUIWatchLists(t *testing.T) {
 			}
 		}
 		changed.Store(false)
-		p.Close()
+		sub.peer.Close()
 	}
 }
 
@@ -165,6 +179,7 @@ func TestTUIIterationOutput(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	var reg rpckit.Registry
+	var stopped atomic.Int32
 	reg.SetFallback(func(ctx context.Context, method string, params json.RawMessage) (any, error) {
 		switch method {
 		case "daemon.watch":
@@ -172,47 +187,57 @@ func TestTUIIterationOutput(t *testing.T) {
 				ID, Method string
 				Params     core.ThreadID
 			}
-			if err := json.Unmarshal(params, &in); err != nil || in.ID != "output" || in.Method != "core.iteration.output" || in.Params.ID != "iter_1" {
+			ids := map[string]string{"core.iteration.output": "iter_1", "core.thread.output": "thread_1"}
+			if err := json.Unmarshal(params, &in); err != nil || in.ID == "" || rpckit.APIVersion(ctx) != api.Version || in.Params.ID == "" || ids[in.Method] != in.Params.ID {
 				t.Errorf("unexpected subscription: %s", params)
 				return false, nil
 			}
-			for _, status := range []string{"running", "completed"} {
+			for i, status := range []string{"running", "running", "completed"} {
 				out := core.IterationOutput{ID: in.Params.ID, Status: status, Gap: true, Text: "pane\n\n"}
+				if i == 0 {
+					out.Permissions = []harnesskit.Event{{PermissionID: "perm"}}
+				}
 				if err := rpckit.PeerFromContext(ctx).Notify(ctx, "daemon.changed", map[string]any{"id": in.ID, "result": out}); err != nil {
 					return false, err
 				}
 			}
+			return true, nil
+		case "daemon.unwatch":
+			stopped.Add(1)
 			return true, nil
 		case "core.iteration.history":
 			return core.IterationHistory{}, nil
 		case "core.iteration.logs":
 			return "saved output", nil
 		case "core.thread.get":
-			return map[string]string{"id": "thread_1", "status": "new"}, nil
+			var th core.Thread
+			th.ID, th.Status = "thread_1", "new"
+			return th, nil
 		}
 		t.Error("unexpected call", method)
 		return nil, context.Canceled
 	})
-	srv := httptest.NewServer(&reg)
-	defer srv.Close()
-	p, err := rpckit.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/rpc", srv.Client(), nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer p.Close()
+	cl := liveCore(t, &reg)
 	var updates []agentView
 	it := core.Iteration{ID: "iter_1", ExecutionMode: "tmux", Status: "running"}
-	err = watchOutput(ctx, p, it, func(v any) { updates = append(updates, v.(agentView)) })
-	if err != nil || len(updates) != 1 || !strings.HasSuffix(updates[0].text, "Earlier output omitted\npane") {
+	err := watchOutput(ctx, cl.Iteration, it, func(v any) { updates = append(updates, v.(agentView)) })
+	if err != nil || len(updates) != 2 || len(updates[0].permissions) != 1 || len(updates[1].permissions) != 0 || !strings.HasSuffix(updates[0].text, "Earlier output omitted\npane") {
 		t.Fatal(updates, err)
 	}
+	var pane string
+	err = watchSnapshots(ctx, "thread_1", cl.Thread.WatchOutput, api.CoreThreadOutputParams{Id: "thread_1"}, func(out core.IterationOutput) bool {
+		pane = out.Text
+		return out.Status == "running"
+	})
+	if err != nil || stopped.Load() != 2 || pane != "pane\n\n" {
+		t.Fatal(pane, stopped.Load(), err)
+	}
 	it.Status, it.ExecutionMode = "completed", "session"
-	if a := readAgent(ctx, p, it); !strings.Contains(a.text, "showing journal") || !strings.HasSuffix(a.text, "saved output") {
+	if a := readAgent(ctx, cl.Iteration, it); !strings.Contains(a.text, "showing journal") || !strings.HasSuffix(a.text, "saved output") {
 		t.Fatal(a.text)
 	}
-	var snap threadSnapshot
-	v := threadView{id: core.ThreadID{ID: "thread_1"}, notify: func(data any) { snap = data.(threadSnapshot) }}
-	if err := v.snapshot(ctx, p, core.ThreadBatch{Seq: 42}); err != nil || snap.batch.Seq != 42 || snap.thread.ID != "thread_1" || snap.info != "" {
+	v := threadView{id: "thread_1", client: cl.Thread}
+	if snap, err := v.snapshot(ctx, core.ThreadBatch{Seq: 42}); err != nil || snap.batch.Seq != 42 || snap.thread.ID != "thread_1" || snap.info != "" {
 		t.Fatal(snap, err)
 	}
 }
@@ -243,7 +268,7 @@ func TestTUIMailPaginationAndModuleDiscovery(t *testing.T) {
 		t.Error("unexpected request", method, string(params))
 		return nil, context.Canceled
 	})
-	srv := httptest.NewServer(&reg)
+	srv := httptest.NewServer(withCoreContract(&reg))
 	defer srv.Close()
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("TARIBOY_CONFIG", "")

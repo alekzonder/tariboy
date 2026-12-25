@@ -51,7 +51,13 @@ func (g *generator) golang() ([]byte, error) {
 	if slices.ContainsFunc(g.ops, func(op operation) bool { return op.multipart }) {
 		b.WriteString("\"io\"\n")
 	}
-	if strings.Contains(types, "json.RawMessage") {
+	preview := slices.ContainsFunc(g.ops, func(op operation) bool {
+		return op.name == "daemon.operation.preview" && stringAt(op.output, "$ref") == "#/components/schemas/daemon.operation.approval"
+	})
+	if preview {
+		b.WriteString("\"bytes\"\n\"errors\"\n")
+	}
+	if preview || strings.Contains(types, "json.RawMessage") {
 		b.WriteString("\"encoding/json\"\n")
 	}
 	b.WriteString("\"context\"\n")
@@ -68,6 +74,25 @@ func (g *generator) golang() ([]byte, error) {
 		}
 	}
 	fmt.Fprintf(&b, ")\nconst Version=%q\n%s\n", g.version, types)
+	if preview {
+		b.WriteString(`
+// Installation approval must include the complete set of requested permissions.
+func (v *DaemonOperationPreviewResult) UnmarshalJSON(data []byte) error {
+ type result DaemonOperationPreviewResult
+ var wire struct{
+ result
+ Permissions *SchemaDaemonOperationPermissions ` + "`" + `json:"permissions"` + "`" + `
+ }
+ decoder:=json.NewDecoder(bytes.NewReader(data))
+ decoder.DisallowUnknownFields()
+ if err:=decoder.Decode(&wire);err!=nil{return err}
+ if wire.Permissions==nil{return errors.New("missing module permissions")}
+ *v=DaemonOperationPreviewResult(wire.result)
+ v.Permissions=*wire.Permissions
+ return nil
+}
+`)
+	}
 	var init strings.Builder
 	fmt.Fprintf(&init, "func NewClient(c %s)*Client{var v Client\n", caller)
 	g.tree().goNode(&b, &init, "", "v", caller)

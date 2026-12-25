@@ -17,6 +17,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/alekzonder/tariboy/next/core"
 	"github.com/alekzonder/tariboy/next/internal/cli/output"
+	"github.com/alekzonder/tariboy/next/internal/cli/remote"
 	ck "github.com/alekzonder/tariboy/next/libs/commandkit"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/charmbracelet/x/ansi"
@@ -889,14 +890,14 @@ func machineResult(key string) bool {
 // Keep arguments inside the process, including prompts and JSON bodies.
 func (m *workspace) runner(key string, args []string, machine bool) func() ([]byte, error) {
 	o, ctx, commands := m.opts, m.ctx, m.commands
-	o.command = append(strings.Fields(key), args...)
+	o.workspace = true
 	o.detach = commands[key].Definition.Model == "operation"
 	o.machine = machine || o.detach
 	width := m.bodyWidth()
 	return func() ([]byte, error) {
 		out := output.Buffer{Width: width}
 		var diagnostics bytes.Buffer
-		err := o.run(ctx, commands, nil, &out, &diagnostics)
+		err := o.runBinding(ctx, commands, key, args, nil, &out, &diagnostics)
 		if err != nil {
 			if _, ok := err.(*failure); !ok {
 				err = execution(options{}, err)
@@ -907,8 +908,20 @@ func (m *workspace) runner(key string, args []string, machine bool) func() ([]by
 	}
 }
 
+const terminalProfile = "TARIBOY_TUI_PROFILE"
+
 func (m *workspace) terminal(key string, args []string) tea.Cmd {
 	p := m.top()
+	var profile string
+	if key != "login" && key != "daemon logs" {
+		var err error
+		profile, err = remote.WorkspaceProfile(m.ctx, m.config)
+		if err != nil {
+			m.busy = false
+			p.locked = false
+			return m.showText(key+" · error", execution(options{}, err).Error())
+		}
+	}
 	bin, err := os.Executable()
 	if err != nil {
 		m.busy = false
@@ -921,6 +934,9 @@ func (m *workspace) terminal(key string, args []string) tea.Cmd {
 	}
 	argv = append(argv, strings.Fields(key)...)
 	cmd := exec.CommandContext(m.ctx, bin, append(argv, args...)...)
+	if profile != "" {
+		cmd.Env = append(cmd.Environ(), terminalProfile+"="+profile)
+	}
 	var out bytes.Buffer
 	if m.commands[key].Definition.Model != "stream" && key != "daemon logs" {
 		cmd.Stdout = &out

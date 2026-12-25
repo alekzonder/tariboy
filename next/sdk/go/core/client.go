@@ -2,8 +2,10 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit/sdk"
 )
@@ -1034,6 +1036,26 @@ type DaemonWatchParams struct {
 	Params *json.RawMessage `json:"params,omitempty"`
 }
 type DaemonWatchResult bool
+
+// Installation approval must include the complete set of requested permissions.
+func (v *DaemonOperationPreviewResult) UnmarshalJSON(data []byte) error {
+	type result DaemonOperationPreviewResult
+	var wire struct {
+		result
+		Permissions *SchemaDaemonOperationPermissions `json:"permissions"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&wire); err != nil {
+		return err
+	}
+	if wire.Permissions == nil {
+		return errors.New("missing module permissions")
+	}
+	*v = DaemonOperationPreviewResult(wire.result)
+	v.Permissions = *wire.Permissions
+	return nil
+}
 
 type Client struct {
 	Core   CoreClient

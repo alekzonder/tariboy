@@ -3,6 +3,7 @@ package sdk
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -34,6 +35,7 @@ type Options struct {
 
 type Connection struct {
 	base               string
+	admin              *catalogDocument
 	client             http.Client
 	anonymous, session bool
 	active             atomic.Pointer[account]
@@ -95,6 +97,28 @@ func New(baseURL string, o Options) (*Connection, error) {
 	c.replace(nil, o.Bearer)
 	return c, nil
 }
+
+// NewAdmin uses the bundled Core contract on the loopback admin listener,
+// which does not serve discovery. The caller must supply a server-verifying transport.
+func NewAdmin(base, token string, verified *http.Client, contract string) (*Connection, error) {
+	u, err := url.Parse(base)
+	if err != nil || u.Hostname() != "127.0.0.1" || u.Port() == "" || base != "http://"+u.Host || verified == nil || verified.Transport == nil {
+		return nil, ErrCredentials
+	}
+	var doc catalogDocument
+	if err := json.Unmarshal([]byte(contract), &doc); err != nil || len(doc.APIs) != 1 || doc.APIs["core"] == "" || len(doc.Methods) == 0 {
+		return nil, errors.New("invalid admin Core contract")
+	}
+	c, err := New(base, Options{Bearer: token, Client: verified})
+	if err != nil {
+		return nil, err
+	}
+	c.admin = &doc
+	return c, nil
+}
+
+// RPCURL identifies the selected endpoint without credentials.
+func (c *Connection) RPCURL() string { return c.base + "/rpc" }
 
 // rpckit.UnixClient conventionally uses http://local as the socket authority.
 func loopback(host string, o Options) bool {
@@ -167,6 +191,10 @@ type catalogDocument struct {
 }
 
 func (s *account) discover(ctx context.Context) error {
+	if s.c.admin != nil {
+		s.catalog.Store(s.c.admin)
+		return nil
+	}
 	var doc catalogDocument
 	if err := s.request(ctx, "/openrpc.json", nil, &doc); err != nil {
 		return err
