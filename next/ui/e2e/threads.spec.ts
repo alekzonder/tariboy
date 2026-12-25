@@ -802,3 +802,123 @@ for (const width of [1366, 320]) {
     },
   );
 }
+
+test("keeps a 22 MiB upload across socket loss until explicit Send", async ({
+  page,
+  servers: { a, origin },
+}) => {
+  test.setTimeout(60_000);
+  await a.thread.create({
+    title: "Large upload",
+    cwd: a.cwd,
+    harness: "opencode",
+    permission_mode: "default",
+  });
+  const bytes = Buffer.alloc(22 << 20, 120);
+  writeFileSync(a.cwd + "/check-attachments", "");
+  writeFileSync(a.cwd + "/large.log", bytes);
+  let interrupted = false;
+  let disconnect!: () => Promise<void>;
+  await page.routeWebSocket(
+    a.url.replace("http:", "ws:") + "/rpc",
+    (socket) => {
+      const upstream = socket.connectToServer();
+      disconnect = async () => {
+        await socket.close();
+        await upstream.close();
+      };
+    },
+  );
+  const sends: string[] = [];
+  await page.route(a.url + "/rpc", (route) => {
+    const req = route.request();
+    if (req.method() === "POST") {
+      const { method, params } = req.postDataJSON();
+      if (interrupted && method === "daemon.identity") return route.abort();
+      if (method === "core.thread.send") sends.push(params.attachment_batch_id);
+    }
+    return route.continue();
+  });
+  const url = a.url + "/thread-attachments";
+  let uploads = 0;
+  page.on("request", (req) => {
+    if (req.method() === "POST" && req.url() === url) uploads++;
+  });
+  await page.goto(origin + "/w/default/threads");
+  await showSidebar(page);
+  await recentThreads(page)
+    .getByRole("link", { name: /Large upload/ })
+    .press("Enter");
+  const input = page.getByRole("textbox", { name: "Message" });
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const picker = page.getByLabel("Choose files");
+  await picker.setInputFiles(a.cwd + "/large.log");
+  await input.fill("Inspect the log");
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Network.enable");
+  await cdp.send("Network.emulateNetworkConditions", {
+    offline: false,
+    latency: 0,
+    downloadThroughput: -1,
+    uploadThroughput: 4 << 20,
+  });
+  const done = page.waitForResponse(
+    (r) => r.url() === url && r.request().method() === "POST",
+  );
+  await input.press("Enter");
+  await expect
+    .poll(() => globSync(a.base + "/attachments/.attachment_*/*").length)
+    .toBe(1);
+  interrupted = true;
+  await disconnect();
+  const retry = button("Retry now");
+  await expect(retry).toBeVisible();
+  await expect(input).toHaveValue("Inspect the log");
+  await input.fill("Inspect only the first line");
+  await capture(page, "upload-reconnecting");
+  expect((await done).status()).toBe(200);
+  await expect(
+    page.getByText("Files uploaded. Review and send."),
+  ).toBeVisible();
+  await expect(button("Send")).toBeDisabled();
+  interrupted = false;
+  await retry.click();
+  await expect(button("Send")).toBeEnabled();
+  await expect(input).toHaveValue("Inspect only the first line");
+  expect(sends).toHaveLength(0);
+  await input.press("Enter");
+  const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 12);
+  await expect(page.getByText("Read " + hash, { exact: true })).toBeVisible();
+  expect(uploads).toBe(1);
+  expect(sends).toHaveLength(1);
+  await expect(page.locator(".activity")).toHaveText("ready");
+
+  await page.route(url, (route) =>
+    route.fulfill({
+      status: 413,
+      json: { code: "too_large" },
+      headers: {
+        "Access-Control-Allow-Origin": origin,
+        "Access-Control-Allow-Credentials": "true",
+      },
+    }),
+  );
+  await picker.setInputFiles({
+    name: "small.log",
+    mimeType: "text/plain",
+    buffer: Buffer.from("sample"),
+  });
+  await input.fill("Keep me");
+  await input.press("Enter");
+  await expect(
+    page.getByText(/exceed the server’s upload limit/),
+  ).toBeVisible();
+  await page.route(url, (route) => route.abort("failed"));
+  await button("Retry upload").click();
+  await expect(page.getByText(/exceed the server’s upload limit/)).toBeHidden();
+  await expect(button("Retry upload")).toBeEnabled();
+  await expect(input).toHaveValue("Keep me");
+  await expect(retry).toHaveCount(0);
+  expect(sends).toHaveLength(1);
+});

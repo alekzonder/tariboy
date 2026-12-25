@@ -75,6 +75,13 @@ for (const width of [320, 1366]) {
       await page.route("**/rpc", async (route) => {
         const request = route.request();
         if (
+          interrupt &&
+          request.url() === b.url + "/rpc" &&
+          request.method() === "POST" &&
+          request.postDataJSON().method === "daemon.identity"
+        )
+          return route.abort();
+        if (
           request.method() !== "POST" ||
           request.postDataJSON().method !== "core.thread.send"
         )
@@ -165,9 +172,9 @@ for (const width of [320, 1366]) {
       expect(dismiss.x - (edit.x + edit.width)).toBeGreaterThanOrEqual(6);
       await input.fill("Draft for the composer");
       await disconnect();
-      const offline = canvas.getByRole("heading", {
-        name: "Server unavailable",
-      });
+      const offline = canvas.getByRole("button", { name: "Retry now" });
+      await expect(input).toHaveValue("Draft for the composer");
+      await expect(warning).toBeVisible();
       await expect(offline).toBeVisible();
       await changeWorkspace("End");
       if (width === 320) await button("Toggle sidebar").press("Enter");
