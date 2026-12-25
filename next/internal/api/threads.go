@@ -6,7 +6,13 @@ import (
 
 	"github.com/alekzonder/tariboy/next/core"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
+	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
+
+type threadSend struct {
+	core.ThreadSend
+	AttachmentBatchID string `json:"attachment_batch_id,omitempty"`
+}
 
 type threadStart struct {
 	ID     string `json:"id"`
@@ -98,8 +104,22 @@ func threads(a *API, r *core.Runtime, managed bool) error {
 		}),
 		bind(a, "core.thread.pending", "List standalone sessions awaiting approval", "", "thread.changed", func(ctx context.Context, _ struct{}) ([]core.Thread, error) { return r.Threads.Pending(ctx) }),
 		bind(a, "core.thread.get", "Read conversation status and pending permissions", "id", "thread.changed", func(ctx context.Context, p core.ThreadID) (core.Thread, error) { return r.Threads.Get(ctx, p.ID) }),
-		bind(a, "core.thread.send", "Send a message or steer active generation", "id text", "", func(ctx context.Context, p core.ThreadSend) (core.ThreadSendAck, error) {
-			return r.Threads.SendRequest(ctx, p)
+		bind(a, "core.thread.send", "Send a message or steer active generation", "id text", "", func(ctx context.Context, p threadSend) (core.ThreadSendAck, error) {
+			if p.AttachmentBatchID != "" {
+				id, _ := ctx.Value(identityKey{}).(OperatorIdentity)
+				if id.PrincipalID == "" || id.InstallationID == "" {
+					return core.ThreadSendAck{}, &rpckit.Error{Code: -32003, Message: "access denied"}
+				}
+				ack, err := r.Threads.SendAttachments(ctx, p.ThreadSend, id.PrincipalID, p.AttachmentBatchID)
+				switch {
+				case errors.Is(err, core.ErrAttachmentDenied):
+					return ack, &rpckit.Error{Code: -32003, Message: "access denied"}
+				case errors.Is(err, core.ErrAttachmentInvalid), errors.Is(err, core.ErrAttachmentLimit), errors.Is(err, core.ErrAttachmentConflict), errors.Is(err, core.ErrAttachmentNotFound):
+					return ack, invalid("Attachment unavailable or expired. Upload the files again.")
+				}
+				return ack, err
+			}
+			return r.Threads.SendRequest(ctx, p.ThreadSend)
 		}),
 		bind(a, "core.thread.history", "Read native conversation history", "id", "", func(ctx context.Context, p historyRequest) ([]harnesskit.Event, error) {
 			return r.Threads.HistoryForRun(ctx, p.ID, p.RunID)

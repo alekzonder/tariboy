@@ -33,6 +33,7 @@ type Server struct {
 	operations     *operationkit.Manager
 	terminal       terminal
 	threadTerminal threadTerminal
+	attachments    *core.Threads
 	watches        map[string][]string
 	access         Access
 	attempts       attempts
@@ -54,6 +55,7 @@ func New(r *core.Runtime, reg *rpckit.Registry, watches map[string][]string, acc
 		if r.Services != nil {
 			s.services = r.Services
 		}
+		s.attachments = r.Threads
 		s.commands = commands
 		if err := s.registerTransportMethods(); err != nil {
 			return nil, err
@@ -168,6 +170,12 @@ func (s *Server) serveAuthorized(w http.ResponseWriter, q *http.Request, id stri
 		ctx = rpckit.WithAcceptOptions(ctx, s.access.wsOptions())
 		session := &session{ctx: ctx, active: make(map[string]context.CancelFunc)}
 		s.reg.ServeHTTP(w, q.WithContext(context.WithValue(ctx, sessionKey{}, session)))
+	case "/thread-attachments", "/thread-attachments/info":
+		if s.access.Kind == Admin {
+			http.NotFound(w, q)
+			return
+		}
+		s.serveAttachments(w, q.WithContext(ctx), id)
 	case "/terminal":
 		s.stream(w, q.WithContext(ctx), verify)
 	default:

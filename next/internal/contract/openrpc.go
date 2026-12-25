@@ -13,8 +13,8 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
-const CoreVersion = "1.8.0"
-const Version = "1.0.0"
+const CoreVersion = "1.9.0"
+const Version = "1.1.0"
 const Ref = "#/components/schemas/"
 
 type Source struct {

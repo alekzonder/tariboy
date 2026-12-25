@@ -58,6 +58,18 @@ type OperatorCommand struct {
 	Watch      []string            `json:"watch,omitempty"`
 }
 
+// RPCDefinition includes fields that have no CLI or terminal form control.
+func (cmd OperatorCommand) RPCDefinition() *commandkit.Command {
+	if cmd.Method != "core.thread.send" || cmd.Definition == nil {
+		return cmd.Definition
+	}
+	c := *cmd.Definition
+	c.Fields = append(slices.Clip(c.Fields), commandkit.Field{
+		Key: "attachment_batch_id", Name: "attachment-batch-id", Type: "string",
+	})
+	return &c
+}
+
 type Catalog struct {
 	Commands []OperatorCommand `json:"commands"`
 	Methods  []rpckit.Method   `json:"methods"`
@@ -106,8 +118,9 @@ func bind[P, R any](a *API, method, summary, args, watch string, fn func(context
 	}
 	cmd.Definition = &c
 	a.Commands = append(a.Commands, cmd)
+	rpc := cmd.RPCDefinition()
 	validate := func(data json.RawMessage) error {
-		params, err := c.ValidateParams(data)
+		params, err := rpc.ValidateParams(data)
 		if err != nil {
 			return &rpckit.Error{Code: -32602, Message: err.Error()}
 		}
