@@ -136,6 +136,11 @@ func editor() textarea.Model {
 func newWorkspace(ctx context.Context, o options, c config.Config, commands remote.Catalog) *workspace {
 	m := &workspace{uncertain: map[target]bool{}, ctx: ctx, opts: o, config: c, commands: commands, side: true, input: editor(), feed: viewport.New(), drafts: map[target]string{}, draftTargets: map[target]map[string]string{}, conversations: map[target]conversation{}}
 
+	styles := m.input.Styles()
+	styles.Focused.CursorLine = styles.Focused.Base
+	styles.Focused.Prompt = mint.Bold(true)
+	styles.Focused.Placeholder, styles.Blurred.Placeholder = muted, muted
+	m.input.SetStyles(styles)
 	m.input.DynamicHeight = true
 	m.input.MaxContentHeight = math.MaxInt
 	m.resize(80, 24)
@@ -480,6 +485,12 @@ func (m *workspace) click(x, y int) tea.Cmd {
 			m.switchPane()
 		}
 		if !p.side {
+			if p.slash {
+				if i := y - m.suggestionStart(len(p.items)); i >= 0 && i < len(p.items) {
+					return m.choose(p, i)
+				}
+				return nil
+			}
 			return m.pageClick(p, y-m.pageOffset(p))
 		}
 	}

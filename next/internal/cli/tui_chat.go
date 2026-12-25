@@ -18,21 +18,14 @@ func toolFailed(e harnesskit.Event) bool {
 }
 
 func toolLine(e harnesskit.Event, expanded bool, width int) string {
-	status := safeText(cmp.Or(e.Status, e.Kind))
 	failed := toolFailed(e)
 	icon := mint.Render("✓")
-	if failed || status == "declined" {
+	if failed || e.Status == "declined" {
 		icon = amber.Render("×")
-	} else if e.Kind == "tool" && status != "completed" {
+	} else if e.Kind == "tool" && e.Status != "completed" {
 		icon = violet.Render("·")
 	}
-	if e.ExitCode != nil {
-		exit := fmt.Sprintf("exit %d", *e.ExitCode)
-		status += " · " + exit
-		if width-9-ansi.StringWidth(status) < 10 {
-			status = exit
-		}
-	}
+	status := toolStatus(e, expanded, width)
 	arrow := "  ▸ "
 	if expanded {
 		arrow = "  ▾ "
@@ -67,6 +60,24 @@ func toolLine(e harnesskit.Event, expanded bool, width int) string {
 	return line
 }
 
+func toolStatus(e harnesskit.Event, expanded bool, width int) string {
+	if e.Command != "" && !expanded && e.Status == "completed" && !toolFailed(e) {
+		if e.DurationMS != nil {
+			return fmt.Sprintf("· %dms", *e.DurationMS)
+		}
+		return ""
+	}
+	status := safeText(cmp.Or(e.Status, e.Kind))
+	if e.ExitCode != nil {
+		exit := fmt.Sprintf("exit %d", *e.ExitCode)
+		status += " · " + exit
+		if width-9-ansi.StringWidth(status) < 10 {
+			return exit
+		}
+	}
+	return status
+}
+
 func outputLine(e harnesskit.Event, width int) string {
 	title := "Output"
 	text := ""
@@ -94,8 +105,10 @@ func commandPreview(command, status string, width, verbWidth int, expanded bool)
 		}
 	}
 	room := max(1, width-7)
-	text := "$ " + safeText(command)
-	if !expanded {
+	text := safeText(command)
+	if expanded {
+		text = "$ " + text
+	} else {
 		text = strings.ReplaceAll(text, "\n", " ↵ ")
 	}
 	first, rest, more := strings.Cut(text, "\n")
@@ -107,7 +120,7 @@ func commandPreview(command, status string, width, verbWidth int, expanded bool)
 		rest = strings.TrimPrefix(text[len(head):], " ")
 		more = true
 	}
-	line := head + "  " + status + "\n"
+	line := strings.TrimRight(head+"  "+status, " ") + "\n"
 	if more {
 		if expanded {
 			rest = strings.ReplaceAll(ansi.Hardwrap(rest, room, true), "\n", "\n       ")

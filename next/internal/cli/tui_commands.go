@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -133,7 +134,7 @@ func (m *workspace) centerClick(x, y int) tea.Cmd {
 		m.help = false
 		return nil
 	}
-	if y == m.filterRow() {
+	if y == filterRow {
 		if tab, ok := m.filterHits[x]; ok {
 			m.focus(true)
 			m.changeGroup(tab, m.byProject)
@@ -147,16 +148,56 @@ func (m *workspace) centerClick(x, y int) tea.Cmd {
 			return m.selectSession(rows[i].target)
 		}
 	}
-	if y >= m.height-2 {
+	if y == m.height-1 && !m.onSide() {
+		return m.hideCenter()
+	}
+	if y >= m.height-2 && m.top() == nil {
 		return m.sections()
 	}
 	return nil
 }
 
 func (m *workspace) helpView() string {
-	lines := strings.Split(chatHelp, "\n")
-	for i, line := range lines {
-		lines[i] = short(line, m.bodyWidth())
+	if m.bodyWidth() < 36 {
+		return `Keyboard shortcuts
+/ Commands  ^J New line
+← Sessions  ^X O Chat only
+F2 Actions  F6 Settings
+^T Tools    ^K Workspace
+F1 All keys`
+	}
+	return chatHelp
+}
+
+// Leave the status, three composer rows and two footer rows below the menu.
+func (m *workspace) suggestionStart(count int) int {
+	return m.height - 6 - count
+}
+
+func (m *workspace) commandLines(p *page) string {
+	if len(p.items) == 0 {
+		return muted.Render("No matches")
+	}
+	var lines []string
+	for i, item := range p.items {
+		label := fmt.Sprintf("%-12s", item.label)
+		detail := short(item.detail, m.bodyWidth()-14)
+		if i == p.cursor && !p.side {
+			lines = append(lines, highlight.Render("› "+label+detail))
+		} else {
+			lines = append(lines, "  "+label+muted.Render(detail))
+		}
 	}
 	return strings.Join(lines, "\n")
+}
+
+func (m *workspace) withSuggestions(header, subtitle, feed, menu string) string {
+	room := m.suggestionStart(strings.Count(menu, "\n")+1) - 1
+	if room < 2 {
+		return strings.Repeat("\n", max(0, room)) + menu
+	}
+	history := strings.Split(strings.TrimRight(feed, " \n"), "\n")
+	history = history[max(0, len(history)-(room-2)):]
+	lines := append([]string{header, subtitle}, history...)
+	return strings.Join(lines, "\n") + strings.Repeat("\n", room-len(lines)+1) + menu
 }

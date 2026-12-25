@@ -94,7 +94,7 @@ func (m *workspace) sizeEditor() {
 	bottom := m.feed.AtBottom()
 	m.input.MaxHeight = max(3, height)
 	m.input.SetHeight(height)
-	m.feed.SetHeight(max(1, m.height-9-height))
+	m.feed.SetHeight(max(1, m.height-8-height))
 	if bottom {
 		m.feed.GotoBottom()
 	}
@@ -155,15 +155,14 @@ func (m *workspace) View() tea.View {
 		panes = append(panes, m.sidebar(left))
 	}
 	if left < m.width {
-		body := m.conversation()
-		if m.help && !m.onSide() {
-			body = m.contextAbove(m.helpView(), max(1, m.height-9))
-		}
-		if p := m.top(); p != nil {
+		var body string
+		if p := m.top(); p != nil && !p.slash {
 			body = m.pageView(p)
 			if n := m.pageOffset(p); n > 0 {
 				body = m.contextAbove(body, n)
 			}
+		} else {
+			body = m.conversation()
 		}
 		panes = append(panes, lipgloss.NewStyle().Width(m.width-left).Padding(1, 2, 0).Height(m.height-2).MaxHeight(m.height-2).Render(body))
 	}
@@ -177,12 +176,18 @@ func (m *workspace) View() tea.View {
 		if m.cursor < len(rows) {
 			info = mint.Render(m.sessionSummary(rows[m.cursor]))
 		}
+	} else if m.selected.id != "" && (m.top() == nil || m.top().slash) {
+		info = strings.Repeat(" ", left+1) + m.chatInfo()
 	}
-	foot := muted.Render(m.shortcuts())
+	foot := m.shortcuts()
 	if left > 0 && left < m.width && !m.onSide() {
-		foot = muted.Render(short("^x a focus Command Center", left-2) + strings.Repeat(" ", max(2, left-25)) + m.shortcuts())
+		side := "^X O Chat only"
+		if m.top() != nil {
+			side = "Tab Sessions"
+		}
+		foot = side + strings.Repeat(" ", left+1-len(side)) + foot
 	}
-	v := tea.NewView(lipgloss.JoinHorizontal(lipgloss.Top, panes...) + "\n " + info + "\n " + foot)
+	v := tea.NewView(lipgloss.JoinHorizontal(lipgloss.Top, panes...) + "\n " + info + "\n " + muted.Render(foot))
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
 	return v
@@ -191,28 +196,25 @@ func (m *workspace) View() tea.View {
 func (m *workspace) shortcuts() string {
 	var hints string
 	if m.onSide() {
-		hints = "? Help  Esc Back  ↑↓ Move  → Open  / Search  Tab Filter  ^G Group  ^K Workspace"
+		hints = "↑↓ Move  → Open  ? Help"
 		if m.top() != nil {
-			hints = "? Help  Esc Back  ↑↓ Move  → Open  / Search  Tab Pane"
+			hints = "→ Open  Tab Pane  Esc Back"
+		} else if m.disconnected && len(m.sessions) == 0 {
+			hints = "^K Workspace  ? Help"
+		} else if len(m.sessions) == 0 {
+			hints = "n New  ? Help  ^K Workspace"
 		}
 		if m.search || m.filter != "" {
 			hints = "Enter Open  Esc Clear  ↓ Results"
 		}
 	} else if p := m.top(); p != nil {
 		hints = m.pageShortcuts(p)
+	} else if m.help {
+		hints = "? / Esc Close"
 	} else if m.toolFocus > 0 {
-		hints = "Enter Toggle  Esc Write  Alt+D Diagnostics  Alt+↑↓ Tool"
+		hints = "Enter Toggle  Esc Write  Alt+D Diagnostics"
 	} else {
-		hints = "← Sessions  ? Help  ^K Workspace  F2 Actions  F6 Settings"
-		if m.input.Value() != "" {
-			hints = "^X A Sessions  ^K Workspace  F2 Actions  F6 Settings"
-		}
-		if key, _ := m.destination(); key != "" {
-			hints = "Enter Send  ^J Newline  " + hints
-		}
-		if key, _ := m.stopAction(); key != "" && m.input.Value() == "" {
-			hints = "Esc Stop  " + hints
-		}
+		hints = m.chatShortcuts()
 	}
 	limit := m.width - 2
 	if !m.onSide() {
@@ -224,8 +226,30 @@ func (m *workspace) shortcuts() string {
 	return hints
 }
 
+func (m *workspace) chatShortcuts() string {
+	empty := m.input.Value() == ""
+	if key, _ := m.stopAction(); empty && key != "" {
+		return "Esc Stop  ← Sessions  ? Help"
+	}
+	if m.uncertain[m.selected] {
+		return "F2 Actions  F5 Reload"
+	}
+	if empty {
+		return "← Sessions  ? Help  / Commands"
+	}
+	if key, _ := m.destination(); key == "" || m.busy || m.waitingForHistory() {
+		return "F2 Actions  ^X A Sessions"
+	}
+	return "Enter Send  ^J Newline  ^X A Sessions"
+}
+
 func (m *workspace) pageShortcuts(p *page) string {
 	switch {
+	case p.slash:
+		if len(p.items) == 0 {
+			return "Esc Keep text  Backspace Edit"
+		}
+		return "Enter Choose  Esc Keep text  ↑↓ Select"
 	case p.confirm:
 		return "Enter Choose  Esc Back  ↑↓ Select"
 	case p.text != nil && len(p.items) > 0:
@@ -250,13 +274,20 @@ func (m *workspace) pageShortcuts(p *page) string {
 	}
 }
 
+func (m *workspace) welcome() string {
+	intro := "Select a thread or agent on the left."
+	if m.disconnected && len(m.sessions) == 0 {
+		return amber.Render("Check the connection to " + short(m.config.Context, m.bodyWidth()-25) + ".")
+	}
+	if len(m.sessions) == 0 {
+		intro = "Start a conversation or create an agent."
+	}
+	return mint.Bold(true).Render(">_ Tariboy  "+short(m.config.Context, m.bodyWidth()-12)) + "\n\n" + lipgloss.NewStyle().Width(m.bodyWidth()).Render(intro+"\n\nF3    Thread · Chat in a directory\nF4    Agent · Run a role from an image\nCtrl K    Workspace\nF1    Keyboard shortcuts")
+}
+
 func (m *workspace) conversation() string {
 	if m.selected.id == "" {
-		intro := "Select a thread or agent on the left."
-		if len(m.sessions) == 0 {
-			intro = "Start a conversation or create an agent."
-		}
-		return mint.Bold(true).Render(">_ Tariboy  "+short(m.config.Context, m.bodyWidth()-12)) + "\n\n" + lipgloss.NewStyle().Width(m.bodyWidth()).Render(intro+"\n\nF3    Thread · Chat in a directory\nF4    Agent · Run a role from an image\nCtrl K    Workspace\nF1    Keyboard shortcuts")
+		return m.welcome()
 	}
 	s := m.current()
 	key, _ := m.destination()
@@ -281,7 +312,6 @@ func (m *workspace) conversation() string {
 			if saved := current.SavedSession; saved != nil {
 				m.input.Placeholder = "Saved · " + safeText(sessionMeta(saved.Harness, saved.Digest[:min(len(saved.Digest), 8)], saved.CWD))
 			}
-			s.meta = reason
 		} else if current.Running {
 			status += " · Auto on"
 		} else {
@@ -302,20 +332,58 @@ func (m *workspace) conversation() string {
 	}
 	status = short(status, w-10)
 	name := strings.ReplaceAll(safeText(s.title), "\n", " ")
-	prefix := ">_ Tariboy · "
-	if w-ansi.StringWidth(status) < 20 {
-		prefix = ""
-	}
-	header := lipgloss.NewStyle().Bold(true).Render(prefix+middle(name, w-2-ansi.StringWidth(status)-ansi.StringWidth(prefix))) + "  " + muted.Render(status)
+	header := lipgloss.NewStyle().Bold(true).Render(middle(name, w-2-ansi.StringWidth(status))) + "  " + muted.Render(status)
 	if !terminal {
-		subtitle = muted.Render(short(sessionMeta(project(s), s.kind, m.config.Context), w))
+		subtitle = muted.Render(short(sessionMeta("Tariboy", s.kind, m.config.Context), w))
+	}
+	feed := m.feed.View()
+	body := header + "\n" + subtitle + "\n" + feed
+	input := m.input.View()
+	if p := m.top(); p != nil && p.slash {
+		body = m.withSuggestions(header, subtitle, feed, m.commandLines(p))
+		input = mint.Bold(true).Render("› ") + "/" + shortTail(p.query, w-4) + "▏"
+	} else if m.help {
+		body = m.withSuggestions(header, subtitle, feed, m.helpView())
+		input, _, _ = strings.Cut(input, "\n")
 	}
 	rule := m.liveStatus(s, w) + "\n" + m.composerRule(w)
-	info := m.historyInfo
-	if info == loadingHistory {
-		info = ""
+	return body + "\n" + rule + "\n" + input + "\n" + muted.Render(strings.Repeat("─", w))
+}
+
+func (m *workspace) chatInfo() string {
+	w := m.bodyWidth()
+	s := m.current()
+	if m.historyInfo != "" && m.historyInfo != loadingHistory {
+		return muted.Render(short(m.historyInfo, w))
 	}
-	return header + "\n" + subtitle + "\n" + m.feed.View() + "\n" + rule + "\n" + m.input.View() + "\n" + muted.Render(strings.Repeat("─", w)) + "\n" + muted.Render(short(cmp.Or(info, s.meta), w))
+	if a, ok := s.settings.(core.Agent); ok && m.iteration.Status != "running" {
+		if reason := sessionHint(a); reason != "" {
+			return amber.Render(short(reason, w))
+		}
+	}
+	dir := project(s)
+	if dir == "" {
+		return mint.Render(short(s.meta, w))
+	}
+	if s.meta == "" {
+		return muted.Render(shortTail(dir, w))
+	}
+	meta := short(s.meta, w-3-min(w/2, ansi.StringWidth(dir)))
+	return mint.Render(meta) + muted.Render(" · "+shortTail(dir, w-3-ansi.StringWidth(meta)))
+}
+
+func shortTail(text string, width int) string {
+	text = strings.ReplaceAll(safeText(text), "\n", " ")
+	excess := ansi.StringWidth(text) - width
+	if excess <= 0 {
+		return text
+	}
+	tail := ansi.TruncateLeft(text, excess+1, "…")
+	// A wide glyph spanning the cut stays in the suffix.
+	if ansi.StringWidth(tail) > width {
+		return ansi.TruncateLeft(text, excess+2, "…")
+	}
+	return tail
 }
 
 func (m *workspace) terminalHint(s sessionRow, w int) string {
@@ -337,7 +405,7 @@ func (m *workspace) terminalHint(s sessionRow, w int) string {
 
 func (m *workspace) composerRule(w int) string {
 	label := m.readingLine()
-	if count := m.input.LineCount(); count > 1 || m.largeInput {
+	if count := m.input.LineCount(); !m.help && m.top() == nil && (count > 1 || m.largeInput) {
 		first := m.input.PositionAt(0, 0).Row + 1
 		last := m.input.PositionAt(0, m.input.Height()-1).Row + 1
 		action := "Expand"
@@ -349,7 +417,7 @@ func (m *workspace) composerRule(w int) string {
 	if label != "" {
 		label = "── " + short(strings.TrimSpace(label), w-5) + " "
 	}
-	return mint.Render(label + strings.Repeat("─", w-ansi.StringWidth(label)))
+	return muted.Render(label + strings.Repeat("─", w-ansi.StringWidth(label)))
 }
 
 func (m *workspace) renderFeed() {

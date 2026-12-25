@@ -75,6 +75,9 @@ func TestTUIDeliveryWarning(t *testing.T) {
 	if m.send() != nil || m.input.Value() != "draft" {
 		t.Fatal("retried uncertain send")
 	}
+	if view := ansi.Strip(m.View().Content); strings.Contains(view, "Enter Send") || !strings.Contains(view, "F2 Actions") || !strings.Contains(view, "F5 Reload") || !strings.Contains(view, "Draft kept") {
+		t.Fatal(view)
+	}
 	m.actions()
 	typeKeys(m, "/dismiss delivery")
 	pressKey(m, tea.KeyEnter)
@@ -96,4 +99,20 @@ func TestTUIFilteredDelivery(t *testing.T) {
 		t.Fatal("focus moved off the working agent")
 	}
 	pressKey(m, tea.KeyDown, tea.ModShift)
+}
+
+func TestTUIEmptyOffline(t *testing.T) {
+	m := navModel(t)
+	m.receiveLists(listUpdate{data: errors.New("offline")})
+	for _, width := range []int{120, 30} {
+		m.resize(width, 14)
+		v := ansi.Strip(m.View().Content)
+		if !strings.Contains(v, "F5 Retry") || strings.Contains(v, "No sessions") || strings.Contains(v, "Start a conversation") {
+			t.Fatal(v)
+		}
+	}
+	m.receiveLists(listUpdate{data: []sessionRow{}})
+	if v := ansi.Strip(m.View().Content); !strings.Contains(v, "F3 Thread") || strings.Contains(v, "F5 Retry") {
+		t.Fatal(v)
+	}
 }

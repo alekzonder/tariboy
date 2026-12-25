@@ -38,7 +38,7 @@ func TestTUIChatShellPreview(t *testing.T) {
 	code := 1
 	e := harnesskit.Event{Kind: "result", Command: "/bin/bash -lc 'pwd && printf hello && git status --short'", Status: "failed", ExitCode: &code, ItemID: "call-id"}
 	got := ansi.Strip(eventLine(e, false, 40))
-	if !strings.Contains(got, "Ran $ pwd &&  failed · exit 1\n       printf hello && git status") || strings.Contains(got, "bash") || !strings.Contains(got, "failed · exit 1") {
+	if !strings.Contains(got, "Ran pwd &&  failed · exit 1\n       printf hello && git status") || strings.Contains(got, "bash") || !strings.Contains(got, "failed · exit 1") {
 		t.Fatal(got)
 	}
 	expanded := ansi.Strip(eventLine(e, true, 40))
@@ -53,10 +53,10 @@ func TestTUICommandOutput(t *testing.T) {
 	for _, expanded := range []bool{false, true} {
 		got := ansi.Strip(eventLine(e, expanded, 44))
 		first, _, _ := strings.Cut(got, "\n")
-		if !strings.Contains(first, "$ printf") || !strings.Contains(first, "exit 0") || strings.Contains(got, "bash") || strings.Contains(got, "call-id") || strings.Contains(got, "turn-id") {
+		if !strings.Contains(first, "printf") || strings.Contains(first, "exit 0") != expanded || strings.Contains(first, "completed") != expanded || strings.Contains(got, "bash") || strings.Contains(got, "call-id") || strings.Contains(got, "turn-id") {
 			t.Fatal(got)
 		}
-		if !strings.Contains(got, "first") || strings.Contains(got, "last") != expanded || expanded && !strings.Contains(got, "21ms") || strings.Contains(got, "\x1b]52") {
+		if !strings.Contains(got, "first") || strings.Contains(got, "last") != expanded || !strings.Contains(got, "21ms") || strings.Contains(got, "\x1b]52") {
 			t.Fatal(got)
 		}
 	}

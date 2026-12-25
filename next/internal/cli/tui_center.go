@@ -175,7 +175,7 @@ func (m *workspace) filterLine(width int) string {
 	for i, name := range filters {
 		labels[i] = fmt.Sprintf("%s %d", name, counts[i])
 	}
-	labels[m.tab] = "[" + labels[m.tab] + extra + "]"
+	labels[m.tab] += extra
 	m.filterHits = make(map[int]int)
 	line := ""
 	start := 0
@@ -195,7 +195,7 @@ func (m *workspace) filterLine(width int) string {
 			m.filterHits[pos+x+1] = i
 		}
 		if i == m.tab {
-			label = mint.Bold(true).Render(label)
+			label = mint.Bold(true).Underline(true).Render(label)
 		} else {
 			label = muted.Render(label)
 		}
@@ -277,12 +277,7 @@ func (m *workspace) centerRows(rows []sessionRow, width int, compact bool) ([]st
 	return lines, hits, at
 }
 
-func (m *workspace) filterRow() int {
-	if m.height >= 21 {
-		return 3
-	}
-	return 2
-}
+const filterRow = 1
 
 func (m *workspace) sidebar(w int) string {
 	width := w - 3
@@ -295,9 +290,7 @@ func (m *workspace) sidebar(w int) string {
 	}
 	title := short("Command Center", width-len(mode)-1)
 	header := lipgloss.NewStyle().Bold(true).Render(title) + strings.Repeat(" ", max(1, width-len(mode)-ansi.StringWidth(title))) + muted.Render(mode)
-	lines := make([]string, m.filterRow()-1)
-	lines[0] = header
-	lines = append(lines, ansi.Truncate(m.filterLine(width), width, "…"), muted.Render(strings.Repeat("─", width)))
+	lines := []string{header, ansi.Truncate(m.filterLine(width), width, "…"), muted.Render(strings.Repeat("─", width))}
 	m.sideHits = map[int]int{}
 	rows := m.filtered()
 	if m.search || m.filter != "" {
@@ -308,7 +301,9 @@ func (m *workspace) sidebar(w int) string {
 		if m.tab != 0 || m.filter != "" {
 			msg = "No matches · Esc clear"
 		}
-		if !m.clock.lists.IsZero() {
+		if m.disconnected && len(m.sessions) == 0 {
+			lines = append(lines, amber.Render("Disconnected · F5 Retry"))
+		} else if !m.clock.lists.IsZero() {
 			lines = append(lines, ansi.Truncate(m.progress("Loading sessions", m.clock.lists, false), width, "…"))
 		} else {
 			lines = append(lines, muted.Render(short(msg, width)))
@@ -322,12 +317,12 @@ func (m *workspace) sidebar(w int) string {
 		start := max(0, at-space+1)
 		for i := start; i < min(start+space, len(nav)); i++ {
 			if hits[i] >= 0 {
-				m.sideHits[len(lines)+1] = hits[i]
+				m.sideHits[len(lines)] = hits[i]
 			}
 			lines = append(lines, nav[i])
 		}
 	}
-	body := lipgloss.NewStyle().Padding(1, 1, 0, 1).Width(w).Height(m.height - 2).MaxHeight(m.height - 2)
+	body := lipgloss.NewStyle().Padding(0, 1).Width(w).Height(m.height - 2).MaxHeight(m.height - 2)
 	if w < m.width {
 		body = body.BorderRight(true).BorderStyle(lipgloss.NormalBorder()).BorderForeground(lipgloss.Color("8"))
 	}
@@ -376,7 +371,11 @@ func (m *workspace) sessionLabel(s sessionRow, i, width int, peer titlePeer, dir
 		icon = style.Render(icon)
 		detail = style.Render(detail)
 	}
-	title := marker + icon + " " + m.sessionTitle(s, titleWidth, peer)
+	name := m.sessionTitle(s, titleWidth, peer)
+	if !m.onSide() && s.target != m.selected {
+		name = muted.Render(name)
+	}
+	title := marker + icon + " " + name
 	if compact {
 		title += strings.Repeat(" ", max(1, width-ansi.StringWidth(title)-ansi.StringWidth(detail))) + detail
 	}
