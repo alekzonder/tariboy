@@ -96,6 +96,9 @@ func observe(ctx context.Context, c config.Config, send func(any), run func(api.
 	for ctx.Err() == nil {
 		if conn == nil {
 			conn, err = remote.Connection(ctx, c)
+			if err == nil {
+				err = remote.CheckIdentity(ctx, c, conn)
+			}
 		} else {
 			err = remote.Reconnect(ctx, c, conn)
 		}
