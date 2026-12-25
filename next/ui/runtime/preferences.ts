@@ -1,14 +1,15 @@
 import { createStore, useStore } from "zustand";
 import type { PreferenceOptions } from "@tariboy/ui-sdk";
 import { useEffect, type SetStateAction } from "react";
-import { readDraft, writeDraft, clearDrafts } from "./drafts";
+import { readDraft, writeDraft, updateDraft, clearDrafts } from "./drafts";
 
 export function createPreferences(
   persist: boolean,
   currentProfile: (id: string) => { id: string; scope?: string[] } | undefined,
   warn: () => void,
 ) {
-  const values = createStore<Record<string, unknown>>(() => ({}));
+  // Entry identity distinguishes edits that produce the same optimistic value.
+  const values = createStore<Record<string, { value: unknown }>>(() => ({}));
   async function clear(id: string, prefix?: string[]) {
     values.setState(
       Object.fromEntries(
@@ -57,7 +58,7 @@ export function createPreferences(
             currentProfile(id)?.id === profile &&
             !Object.hasOwn(values.getState(), name)
           )
-            values.setState({ [name]: text });
+            values.setState({ [name]: { value: text } });
         })
         .catch(warn);
       return () => {
@@ -66,7 +67,7 @@ export function createPreferences(
     }, [name, prefix, owner, key, id, profile]);
     function read() {
       if (Object.hasOwn(values.getState(), name))
-        return values.getState()[name] as T;
+        return values.getState()[name].value as T;
       if (save) {
         try {
           const stored = localStorage.getItem(storageKey);
@@ -77,7 +78,7 @@ export function createPreferences(
       }
       return initial;
     }
-    const current = useStore(values, (s) => s[name]);
+    const current = useStore(values, (s) => s[name]?.value);
     const value = current === undefined ? read() : (current as T);
     return [
       value,
@@ -91,9 +92,22 @@ export function createPreferences(
           typeof action === "function"
             ? (action as (previous: T) => T)(read())
             : action;
-        values.setState({ [name]: next });
-        if (prefix && typeof next === "string")
-          void writeDraft([...prefix, owner, key], next).catch(warn);
+        const edit = { value: next };
+        if (id && prefix && typeof next === "string") {
+          const draftKey = [...prefix, owner, key];
+          if (typeof action === "function") {
+            void updateDraft(draftKey, action as (previous: string) => string)
+              .then((text) => {
+                if (
+                  values.getState()[name] === edit &&
+                  currentProfile(id)?.id === profile
+                )
+                  values.setState({ [name]: { value: text } });
+              })
+              .catch(warn);
+          } else void writeDraft(draftKey, next).catch(warn);
+        }
+        values.setState({ [name]: edit });
         if (save) {
           try {
             localStorage.setItem(storageKey, JSON.stringify(next));

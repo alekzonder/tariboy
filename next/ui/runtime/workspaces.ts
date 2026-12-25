@@ -118,7 +118,7 @@ export function createWorkspaces(
   const preferences = createPreferences(!options, connections.profile, () =>
     store.setState({
       warning:
-        "Draft storage unavailable. Changes may not be saved or cleared on this device.",
+        "Storage for drafts and saved preferences is unavailable. Changes may not be saved or cleared on this device.",
     }),
   );
   const state = store.getState;
