@@ -41,6 +41,31 @@ export async function writeDraft(key: string[], text: string) {
   );
 }
 
+export async function updateDraft(
+  key: string[],
+  change: (previous: string) => string,
+): Promise<string> {
+  const db = await database();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("drafts", "readwrite");
+    const store = tx.objectStore("drafts");
+    const request = store.get(key);
+    let text = "";
+    request.onsuccess = () => {
+      try {
+        text = change(typeof request.result === "string" ? request.result : "");
+        if (text) store.put(text, key);
+        else store.delete(key);
+      } catch (error) {
+        reject(error);
+        tx.abort();
+      }
+    };
+    tx.oncomplete = () => resolve(text);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
 export async function clearDrafts(prefix: string[]) {
   // All remaining key components are strings, which sort before arrays in IndexedDB.
   await transaction("readwrite", (store) =>

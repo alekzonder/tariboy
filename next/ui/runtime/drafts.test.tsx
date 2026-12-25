@@ -17,7 +17,8 @@ import {
   version,
   type DaemonIdentityResult,
 } from "@tariboy/core-client";
-import { useConnection } from "@tariboy/ui-sdk";
+import { useConnection, usePreference } from "@tariboy/ui-sdk";
+import type { Dispatch, SetStateAction } from "react";
 import { Provider } from "./provider";
 import { createRegistry } from "./registry";
 import { createWorkspaces } from "./workspaces";
@@ -42,7 +43,17 @@ const server = {
   name: "Studio",
   url: "https://studio.example/",
 };
-function fixture() {
+const settings = "newThreadSettings/v1";
+const claudeSettings = JSON.stringify({
+  harnesses: { claude: { effort: "high", permission_mode: "full-access" } },
+});
+function selectCodex(previous: string) {
+  const { harnesses } = JSON.parse(previous || "{}");
+  return JSON.stringify({
+    harnesses: { ...harnesses, codex: { model: "custom-v2" } },
+  });
+}
+function fixture(key = "draft/42") {
   vi.stubGlobal("location", new URL("https://ui.example/w/default/threads"));
   localStorage.setItem(
     "tariboy.workspaces",
@@ -82,14 +93,23 @@ function fixture() {
     if (value) saved.set(JSON.stringify(key), value);
     else saved.delete(JSON.stringify(key));
   });
+  vi.mocked(db.updateDraft).mockImplementation(async (key, change) => {
+    const value = change(saved.get(JSON.stringify(key)) ?? "");
+    await db.writeDraft(key, value);
+    return value;
+  });
   vi.mocked(db.clearDrafts).mockImplementation(async (prefix) => {
     for (const key of saved.keys())
       if (prefix.every((id, i) => JSON.parse(key)[i] === id)) saved.delete(key);
   });
-  let edit!: (value: string) => void;
+  let edit!: Dispatch<SetStateAction<string>>;
   function Row() {
     const { status } = useConnection("A");
-    const [draft, setDraft] = useDraft("A", "42");
+    const [draft, setDraft] = usePreference<string>(key, "", {
+      scope: "server",
+      serverId: "A",
+      draft: true,
+    });
     edit = setDraft;
     return (
       <input
@@ -171,6 +191,81 @@ test("late reads cannot overwrite edits, including clearing a draft", async () =
   type("");
   await act(async () => old.resolve("old"));
   expect(value()).toBe("");
+});
+
+test("early functional edit preserves the other harness", async () => {
+  const { mount, saved, getEdit } = fixture(settings);
+  const key = [
+    location.origin,
+    "A",
+    server.url,
+    "one",
+    "alice",
+    "core",
+    settings,
+  ];
+  const previous = JSON.stringify({
+    harnesses: { claude: { effort: "high" } },
+  });
+  saved.set(JSON.stringify(key), previous);
+  const pending = Promise.withResolvers<string>();
+  vi.mocked(db.readDraft).mockImplementationOnce(() => pending.promise);
+  const { login } = await mount();
+  await login(alice);
+  await act(async () => getEdit()(selectCodex));
+  await act(async () => pending.resolve(previous));
+  expect(JSON.parse(value()).harnesses).toEqual({
+    claude: { effort: "high" },
+    codex: { model: "custom-v2" },
+  });
+  expect(saved.get(JSON.stringify(key))).toBe(value());
+});
+
+test("stale profile cannot restore or write", async () => {
+  const { mount, saved, getEdit } = fixture(settings);
+  const pending = Promise.withResolvers<string>();
+  vi.mocked(db.readDraft).mockImplementationOnce(() => pending.promise);
+  const { model, login } = await mount();
+  await login(alice);
+  const stale = getEdit();
+  await act(async () => model.disconnect("A"));
+  await login(bob);
+  await act(async () => {
+    stale(selectCodex);
+    pending.resolve(claudeSettings);
+  });
+  expect(value()).toBe("");
+  expect(db.updateDraft).not.toHaveBeenCalled();
+  expect([...saved.keys()].some((key) => JSON.parse(key)[4] === "bob")).toBe(
+    false,
+  );
+});
+
+test("commits cannot overwrite newer edits to the same preference", async () => {
+  const { mount, getEdit } = fixture(settings);
+  const pending = Promise.withResolvers<string>();
+  vi.mocked(db.updateDraft).mockReturnValueOnce(pending.promise);
+  const { login } = await mount();
+  await login(alice);
+  act(() => getEdit()(selectCodex));
+  const optimistic = value();
+  expect(optimistic).toContain("custom-v2");
+  act(() => getEdit()(optimistic));
+  await act(async () => pending.resolve(selectCodex(claudeSettings)));
+  expect(value()).toBe(optimistic);
+});
+
+test("quota keeps current selection", async () => {
+  const { mount, getEdit } = fixture(settings);
+  vi.mocked(db.updateDraft).mockRejectedValueOnce(
+    new Error("quota: custom-v2"),
+  );
+  const { login, model } = await mount();
+  await login(alice);
+  await act(async () => getEdit()(selectCodex));
+  expect(value()).toContain("custom-v2");
+  expect(model.store.getState().warning).toContain("saved preferences");
+  expect(model.store.getState().warning).not.toContain("custom-v2");
 });
 
 test("failed or malformed identity keeps drafts in memory and hidden after reconnect", async () => {

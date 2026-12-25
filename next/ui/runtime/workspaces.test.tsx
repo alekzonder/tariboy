@@ -32,6 +32,7 @@ import { createRegistry } from "./registry";
 import { createWorkspaces, validateServer } from "./workspaces";
 import { threads } from "../features/threads";
 import { Workbench } from "../workbench/shell";
+import * as db from "./drafts";
 
 vi.mock("@tariboy/client", { spy: true });
 
@@ -538,6 +539,44 @@ test("corrupt local settings do not get replaced silently", async () => {
   expect(fetch).not.toHaveBeenCalled();
   expect(localStorage.getItem("tariboy.workspaces")).toBe("broken");
 });
+
+test.each(["forget", "address replacement"])(
+  "%s clears only the old prefix",
+  async (action) => {
+    const clearDrafts = vi
+      .spyOn(db, "clearDrafts")
+      .mockResolvedValue(undefined);
+    localStorage.setItem(
+      "tariboy.workspaces",
+      JSON.stringify({
+        servers,
+        groups: [{ id: "default", name: "Default", serverIds: ["A", "B"] }],
+      }),
+    );
+    vi.mocked(createConnection).mockImplementation(
+      () =>
+        ({
+          close: vi.fn(),
+          logout: vi.fn(),
+          refresh: vi.fn().mockRejectedValue(new Error()),
+        }) as unknown as ReturnType<typeof createConnection>,
+    );
+    const model = createWorkspaces();
+    await model.load(new AbortController().signal);
+    if (action === "forget") model.forget("A");
+    else
+      model.saveServer(
+        "default",
+        { ...servers[0], url: "http://127.0.0.1:31003" },
+        "A",
+      );
+    expect(clearDrafts).toHaveBeenCalledExactlyOnceWith([
+      location.origin,
+      "A",
+      servers[0].url,
+    ]);
+  },
+);
 
 test("optimistic overlays roll back without exposing the previous target", async () => {
   const failed = Promise.withResolvers<string>();
