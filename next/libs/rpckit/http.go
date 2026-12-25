@@ -45,7 +45,7 @@ func (r *Registry) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
-	if !authorized(req.Context()) {
+	if !Authorized(req.Context()) {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
