@@ -52,6 +52,10 @@ func formArgs(cmd ck.Command, initial, values map[string]string) []string {
 
 func (m *workspace) settings() tea.Cmd {
 	s := m.current()
+	if th, ok := s.settings.(core.Thread); ok && th.Agent != "" {
+		m.notice = "Open " + th.Agent + " to change agent settings"
+		return nil
+	}
 	v := recordOf(s.settings)
 	fields := v.fields()
 	key := s.kind + " update"
@@ -561,11 +565,11 @@ func (f *commandForm) line(p *page, i, w int) string {
 }
 
 func (f *commandForm) fieldWarning(field ck.Field, value string) string {
-	if f.key == "iteration resize" {
+	if f.key == "iteration resize" || f.key == "thread resize" {
 		return "Requires an attached terminal"
 	}
-	if f.key == "iteration attach" {
-		return "Ctrl+] detaches and leaves the iteration running"
+	if f.key == "iteration attach" || f.key == "thread attach" && f.values["run_id"] != "" {
+		return "Ctrl+] detaches and leaves the process running"
 	}
 	switch field.Key {
 	case "harness_options":
@@ -676,7 +680,7 @@ func (m *workspace) submit(p *page) tea.Cmd {
 	}
 	def := m.commands[f.key].Definition
 	values := f.values
-	if text := values["items"]; f.key == "iteration send-keys" && text != "" && !strings.HasPrefix(strings.TrimSpace(text), "[") {
+	if text := values["items"]; strings.HasSuffix(f.key, " send-keys") && text != "" && !strings.HasPrefix(strings.TrimSpace(text), "[") {
 		data, _ := json.Marshal([]map[string]string{{"text": text}})
 		values = maps.Clone(values)
 		values["items"] = string(data)
@@ -771,7 +775,7 @@ func (m *workspace) finish(p *page, data []byte, err error) tea.Cmd {
 
 func machineResult(key string) bool {
 	switch key {
-	case "agent update", "agent assign", "mail send", "thread create", "agent create", "thread history", "iteration history", "iteration screen", "iteration logs":
+	case "agent update", "agent assign", "mail send", "thread create", "agent create", "thread fork", "thread history", "iteration history", "iteration screen", "iteration logs", "thread screen", "thread logs":
 		return true
 	}
 	return false
@@ -838,23 +842,28 @@ func (m *workspace) result(key string, data []byte) tea.Cmd {
 			}
 			return m.menu("Mail sent", items)
 		}
-	case "iteration screen", "iteration logs":
+	case "iteration screen", "iteration logs", "thread screen", "thread logs":
 		var text string
 		if err := json.Unmarshal(data, &text); err != nil {
 			return m.showText(key+" · error", err.Error())
 		}
 		return m.showText(key, ansi.Strip(text))
-	case "thread create", "agent create":
-		var created struct{ ID, Name string }
-		if json.Unmarshal(data, &created) == nil {
-			t := target{"thread", created.ID}
-			if key == "agent create" {
-				t = target{"agent", created.Name}
+	case "thread create", "thread fork":
+		var created core.Thread
+		if json.Unmarshal(data, &created) == nil && created.ID != "" {
+			row := threadRow(created)
+			// The creation reply may precede the list that tells us which output to watch.
+			if !slices.ContainsFunc(m.sessions, func(s sessionRow) bool { return s.target == row.target }) {
+				m.sessions = append(m.sessions, row)
 			}
-			if t.id != "" {
-				m.filter = ""
-				return tea.Batch(m.open(t), m.refresh())
-			}
+			m.filter = ""
+			return tea.Batch(m.open(row.target), m.refresh())
+		}
+	case "agent create":
+		var created core.Agent
+		if json.Unmarshal(data, &created) == nil && created.Name != "" {
+			m.filter = ""
+			return tea.Batch(m.open(target{"agent", created.Name}), m.refresh())
 		}
 	case "iteration history", "thread history":
 		var h core.IterationHistory
@@ -889,7 +898,7 @@ func (m *workspace) result(key string, data []byte) tea.Cmd {
 			m.notice = "Saved for next iteration · Persistent session preserved"
 		}
 		return nil
-	case "thread update", "thread respond", "thread cancel", "iteration respond", "iteration cancel", "agent start", "agent stop", "iteration start":
+	case "thread update", "thread respond", "thread cancel", "thread start", "iteration respond", "iteration cancel", "agent start", "agent stop", "iteration start":
 		m.pages = nil
 		m.notice = key + " accepted"
 		return nil

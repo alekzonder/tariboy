@@ -67,7 +67,7 @@ func TestTUIDeliveryWarning(t *testing.T) {
 	m.send()
 	m.open(m.sessions[1].target)
 	m.input.SetValue("later")
-	m.finishSend(m.sessions[0].target, "draft", errors.New("timeout"))
+	m.finishSend(m.sessions[0].target, "draft", errors.New("timeout"), true)
 	if m.input.Value() != "later" || m.activity(m.sessions[0]) != "Delivery unknown" {
 		t.Fatal(m.notice, m.activity(m.sessions[0]))
 	}
@@ -91,7 +91,7 @@ func TestTUIFilteredDelivery(t *testing.T) {
 	}
 	m.sending = m.sessions[0].target
 	m.tab, m.cursor = 2, 1
-	m.finishSend(m.sending, "sent", nil)
+	m.finishSend(m.sending, "sent", nil, true)
 	if m.cursor != 0 {
 		t.Fatal("focus moved off the working agent")
 	}

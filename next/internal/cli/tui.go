@@ -91,6 +91,7 @@ type workspace struct {
 	filter, notice         string
 	input                  textarea.Model
 	drafts                 map[target]string
+	draftTargets           map[target]map[string]string
 	feed                   viewport.Model
 	events, history        timeline
 	historyInfo            string
@@ -129,7 +130,7 @@ func editor() textarea.Model {
 }
 
 func newWorkspace(ctx context.Context, o options, c config.Config, commands remote.Catalog) *workspace {
-	m := &workspace{uncertain: map[target]bool{}, ctx: ctx, opts: o, config: c, commands: commands, side: true, input: editor(), feed: viewport.New(), drafts: map[target]string{}, conversations: map[target]conversation{}}
+	m := &workspace{uncertain: map[target]bool{}, ctx: ctx, opts: o, config: c, commands: commands, side: true, input: editor(), feed: viewport.New(), drafts: map[target]string{}, draftTargets: map[target]map[string]string{}, conversations: map[target]conversation{}}
 
 	m.input.DynamicHeight = true
 	m.input.MaxContentHeight = math.MaxInt
@@ -218,7 +219,13 @@ func (m *workspace) edit(msg tea.Msg) tea.Cmd {
 			p.form.input, cmd = p.form.input.Update(msg)
 		}
 	} else if !m.side {
+		empty := m.input.Value() == ""
 		m.input, cmd = m.input.Update(msg)
+		if m.input.Value() == "" {
+			delete(m.draftTargets, m.selected)
+		} else if empty {
+			_, m.draftTargets[m.selected] = m.destination()
+		}
 		m.sizeEditor()
 	}
 	return cmd

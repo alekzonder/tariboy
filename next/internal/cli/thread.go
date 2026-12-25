@@ -21,14 +21,18 @@ import (
 )
 
 type threadView struct {
-	client  *rpckit.HTTPClient
-	id      core.ThreadID
-	out     io.Writer
-	machine bool
-	notify  func(any)
+	client    *rpckit.HTTPClient
+	id        core.ThreadID
+	out       io.Writer
+	machine   bool
+	notify    func(any)
+	agentTurn *core.Thread
 }
 
-func threadStream(ctx context.Context, c config.Config, id string, in io.Reader, out io.Writer, machine bool) error {
+func threadStream(ctx context.Context, c config.Config, id, runID string, in io.Reader, out io.Writer, machine bool) error {
+	if runID != "" {
+		return attach(ctx, c, id, runID, in, out)
+	}
 	return observeThread(ctx, c, core.ThreadCursor{ID: id}, in, out, machine, nil)
 }
 
@@ -40,7 +44,7 @@ func observeThread(ctx context.Context, c config.Config, cursor core.ThreadCurso
 	defer cl.Client.CloseIdleConnections()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	v := threadView{cl, core.ThreadID{ID: cursor.ID}, out, machine, notify}
+	v := threadView{client: cl, id: core.ThreadID{ID: cursor.ID}, out: out, machine: machine, notify: notify}
 
 	var lines chan string
 	readErr := make(chan error, 1)
@@ -96,7 +100,7 @@ func observeThread(ctx context.Context, c config.Config, cursor core.ThreadCurso
 	}
 }
 
-func (v threadView) follow(ctx context.Context, peer *rpckit.Peer, cursor *core.ThreadCursor, lines <-chan string, readErr <-chan error, reconnect bool) error {
+func (v *threadView) follow(ctx context.Context, peer *rpckit.Peer, cursor *core.ThreadCursor, lines <-chan string, readErr <-chan error, reconnect bool) error {
 	updates, stop, err := peer.Subscribe("core.thread.events")
 	if err != nil {
 		return err
@@ -177,10 +181,14 @@ func (v threadView) print(data any, line string) error {
 	_, err := fmt.Fprintln(v.out, line)
 	return err
 }
-func (v threadView) status(ctx context.Context, peer *rpckit.Peer, recoverGap bool) error {
+func (v *threadView) status(ctx context.Context, peer *rpckit.Peer, recoverGap bool) error {
 	var t core.Thread
 	if err := peer.Call(ctx, "core.thread.get", v.id, &t); err != nil {
 		return err
+	}
+	// A reconnect must never redirect pending input to a different iteration.
+	if t.Agent != "" && v.agentTurn == nil {
+		v.agentTurn = &t
 	}
 	if err := v.print(t, strings.TrimSpace(t.Status+" "+t.Reason)); err != nil {
 		return err
@@ -257,9 +265,6 @@ func (v threadView) input(ctx context.Context, line string) error {
 	if len(args) == 0 {
 		return nil
 	}
-	if strings.TrimSpace(line) == "/cancel" {
-		return v.client.Call(ctx, "core.thread.cancel", v.id, nil)
-	}
 	if args[0] == "/respond" {
 		if len(args) != 3 {
 			_, err := fmt.Fprintln(v.out, "Usage /respond REQUEST CHOICE")
@@ -267,6 +272,17 @@ func (v threadView) input(ctx context.Context, line string) error {
 		}
 		return v.client.Call(ctx, "core.thread.respond", map[string]string{"id": v.id.ID, "permission": args[1], "choice": args[2]}, nil)
 	}
-	_, err := remote.SendThread(ctx, v.client, core.ThreadSend{ID: v.id.ID, Text: line})
+	params := map[string]string{"id": v.id.ID}
+	if t := v.agentTurn; t != nil {
+		if t.RunID == "" || t.RequestID == "" {
+			return harnesskit.ErrBusy
+		}
+		params["run_id"], params["request_id"] = t.RunID, t.RequestID
+	}
+	if strings.TrimSpace(line) == "/cancel" {
+		return v.client.Call(ctx, "core.thread.cancel", params, nil)
+	}
+	params["text"] = line
+	_, err := remote.SendThread(ctx, v.client, params)
 	return err
 }

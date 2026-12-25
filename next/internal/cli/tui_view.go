@@ -244,11 +244,18 @@ func (m *workspace) conversation() string {
 	s := m.current()
 	key, _ := m.destination()
 	hint := map[string]string{"thread send": "Message this thread…", "iteration start": "Start a new iteration…", "iteration send": "Steer the current turn…"}[key]
-	terminal := key == "iteration send" && m.iteration.ExecutionMode == "tmux"
+	th, _ := s.settings.(core.Thread)
+	terminal := key == "iteration send" && m.iteration.ExecutionMode == "tmux" || key == "thread send" && th.ExecutionMode == "tmux" && th.RunID != ""
+	if th.Agent != "" && key == "iteration start" {
+		hint = "Continue this persistent thread…"
+	}
+	if key == "thread send" && th.RequestID != "" {
+		hint = "Steer the current turn…"
+	}
 	if terminal {
 		hint = "Send to tmux + Enter…"
 	}
-	m.input.Placeholder = cmp.Or(hint, "Read only · "+m.iteration.Status)
+	m.input.Placeholder = cmp.Or(hint, "Read only · F2 Actions")
 	status := m.activity(s)
 	switch current := s.settings.(type) {
 	case core.Agent:

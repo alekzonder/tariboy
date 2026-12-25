@@ -34,7 +34,7 @@ func TestAttach(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
 	defer cancel()
 	h := http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
-		if q.URL.Path != "/terminal" || q.URL.Query().Get("id") != "abc" || q.URL.Query().Get("cols") != "80" {
+		if q.URL.Path != "/terminal" || q.URL.Query().Get("id") != "thread_a" || q.URL.Query().Get("run_id") != "run_a" || q.URL.Query().Get("cols") != "80" {
 			http.NotFound(w, q)
 			return
 		}
@@ -53,7 +53,7 @@ func TestAttach(t *testing.T) {
 	defer h.Close()
 	go h.Serve(l)
 	var out bytes.Buffer
-	if err := attach(ctx, c, "abc", strings.NewReader("input"), &out); err != nil || out.String() != "output" {
+	if err := attach(ctx, c, "thread_a", "run_a", strings.NewReader("input"), &out); err != nil || out.String() != "output" {
 		t.Fatal(err, &out)
 	}
 }
@@ -106,7 +106,7 @@ func TestAttachResizeAndDetach(t *testing.T) {
 	t.Setenv("TARIBOY_RPC_URL", srv.URL+"/rpc")
 	c := config.Config{Mode: "local", Listen: srv.Listener.Addr().String()}
 	done := make(chan error, 1)
-	go func() { done <- attach(ctx, c, "abc", slave, io.Discard) }()
+	go func() { done <- attach(ctx, c, "abc", "", slave, io.Discard) }()
 	// The resize subscription is installed after the WebSocket handshake.
 	tick := time.NewTicker(20 * time.Millisecond)
 	defer tick.Stop()

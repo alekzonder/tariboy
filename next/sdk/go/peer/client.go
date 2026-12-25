@@ -151,6 +151,7 @@ type CoreThreadCancelResult struct{}
 type CoreThreadCreateParams struct {
 	Cwd            string                      `json:"cwd"`
 	Effort         *string                     `json:"effort,omitempty"`
+	ExecutionMode  *string                     `json:"execution_mode,omitempty"`
 	Harness        string                      `json:"harness"`
 	HarnessOptions *map[string]json.RawMessage `json:"harness_options,omitempty"`
 	Model          *string                     `json:"model,omitempty"`
@@ -167,7 +168,9 @@ type CoreThreadHistoryParams struct {
 }
 type CoreThreadHistoryResult []SchemaCoreThreadEvent
 type CoreThreadListParams struct {
-	Cwd *string `json:"cwd,omitempty"`
+	Agent  *string `json:"agent,omitempty"`
+	Before *string `json:"before,omitempty"`
+	Cwd    *string `json:"cwd,omitempty"`
 }
 type CoreThreadListResult []SchemaCoreThreadPublicThread
 type CoreThreadRemoveParams struct {
@@ -177,6 +180,8 @@ type CoreThreadRemoveResult struct{}
 type CoreThreadSendParams struct {
 	ClientRequestId *string `json:"client_request_id,omitempty"`
 	Id              string  `json:"id"`
+	RequestId       *string `json:"request_id,omitempty"`
+	RunId           *string `json:"run_id,omitempty"`
 	Text            string  `json:"text"`
 }
 type CoreThreadSendResult SchemaCoreThreadThreadSendAck

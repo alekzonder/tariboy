@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/coder/websocket"
@@ -15,6 +16,15 @@ import (
 type terminal interface {
 	Attach(context.Context, string, int, int) (net.Conn, error)
 	Resize(context.Context, string, int, int) error
+}
+
+type threadTerminal interface {
+	Attach(context.Context, string, string, int, int) (net.Conn, error)
+	Resize(context.Context, string, string, int, int) error
+}
+
+func terminalTarget(id, run string) bool {
+	return id != "" && strings.HasPrefix(id, "thread_") == (run != "")
 }
 
 type size struct {
@@ -26,10 +36,10 @@ func (d size) valid() bool { return d.Cols > 0 && d.Rows > 0 && d.Cols <= 65535 
 
 func (s *Server) stream(w http.ResponseWriter, q *http.Request, check func(bool) bool) {
 	args := q.URL.Query()
-	id := args.Get("id")
+	id, run := args.Get("id"), args.Get("run_id")
 	cols, _ := strconv.Atoi(args.Get("cols"))
 	rows, _ := strconv.Atoi(args.Get("rows"))
-	if id == "" || !(size{cols, rows}).valid() {
+	if !terminalTarget(id, run) || !(size{cols, rows}).valid() {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
@@ -44,7 +54,17 @@ func (s *Server) stream(w http.ResponseWriter, q *http.Request, check func(bool)
 	if !check(false) {
 		return
 	}
-	conn, err := s.terminal.Attach(ctx, id, cols, rows)
+	var conn net.Conn
+	var resize func(context.Context, string, int, int) error
+	if run != "" {
+		conn, err = s.threadTerminal.Attach(ctx, id, run, cols, rows)
+		resize = func(ctx context.Context, id string, cols, rows int) error {
+			return s.threadTerminal.Resize(ctx, id, run, cols, rows)
+		}
+	} else {
+		conn, err = s.terminal.Attach(ctx, id, cols, rows)
+		resize = s.terminal.Resize
+	}
 	if err != nil {
 		ws.Close(websocket.StatusPolicyViolation, "terminal unavailable")
 		return
@@ -83,7 +103,7 @@ func (s *Server) stream(w http.ResponseWriter, q *http.Request, check func(bool)
 		}
 		if typ == websocket.MessageText {
 			var d size
-			if json.Unmarshal(msg, &d) != nil || !d.valid() || s.terminal.Resize(ctx, id, d.Cols, d.Rows) != nil {
+			if json.Unmarshal(msg, &d) != nil || !d.valid() || resize(ctx, id, d.Cols, d.Rows) != nil {
 				return
 			}
 			continue

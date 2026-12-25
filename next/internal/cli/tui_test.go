@@ -309,3 +309,99 @@ func TestTUIHistoryReuse(t *testing.T) {
 		t.Fatal("stale live view")
 	}
 }
+
+func TestTUIThreadControls(t *testing.T) {
+	m := navModel(t)
+	var th core.Thread
+	set := func(data string) {
+		th = core.Thread{}
+		if err := json.Unmarshal([]byte(data), &th); err != nil {
+			t.Fatal(err)
+		}
+		m.sessions = []sessionRow{threadRow(th)}
+		m.selected = m.sessions[0].target
+	}
+	set(`{"id":"thread_a","status":"generating","run_id":"run","request_id":"turn"}`)
+	if key, p := m.destination(); key != "thread send" || p["run_id"] != "run" || p["request_id"] != "turn" {
+		t.Error(key, p)
+	}
+	set(`{"id":"thread_a","status":"running","execution_mode":"exec","run_id":"run"}`)
+	if key, _ := m.destination(); key != "" {
+		t.Error("active exec input", key)
+	}
+	set(`{"id":"thread_a","status":"completed","execution_mode":"tmux"}`)
+	if key, _ := m.destination(); key != "" {
+		t.Error("implicit process restart", key)
+	}
+	set(`{"id":"thread_a","status":"running","execution_mode":"tmux","run_id":"run"}`)
+	if key, p := m.destination(); key != "thread send" || p["run_id"] != "run" {
+		t.Error(key, p)
+	}
+	set(`{"id":"thread_a","status":"unloaded","execution_mode":"session","agent":"bob","session_id":"native","harness":"codex"}`)
+	if key, _ := m.destination(); key != "" {
+		t.Error("implicit historical send", key)
+	}
+	var a core.Agent
+	if err := json.Unmarshal([]byte(`{"name":"bob","session_policy":"persistent","current_thread_id":"thread_a"}`), &a); err != nil {
+		t.Fatal(err)
+	}
+	m.sessions = append(m.sessions, sessionRow{target: target{"agent", "bob"}, settings: a})
+	if key, p := m.destination(); key != "iteration start" || p["name"] != "bob" || p["expected_thread_id"] != "thread_a" {
+		t.Error(key, p)
+	}
+	m.actions()
+	for _, c := range append(m.top().items, m.top().extra...) {
+		if c.label == "Edit settings" || c.label == "thread remove" || c.label == "thread unload" {
+			t.Error(c.label)
+		}
+	}
+	m.result("thread fork", []byte(`{"id":"thread_b"}`))
+	if m.selected.id != "thread_b" {
+		t.Fatal(m.selected)
+	}
+}
+
+func TestTUIKeepSteeringDraftWhenAgentFinishes(t *testing.T) {
+	m := navModel(t)
+	m.open(target{"agent", "bob"})
+	m.iteration = core.Iteration{ID: "first", Status: "running", ExecutionMode: "session", Harness: "codex"}
+	typeKeys(m, "steer")
+	m.iteration.Status = "completed"
+	if m.send() != nil || m.busy || m.input.Value() != "steer" {
+		t.Fatal("late input would start a new iteration")
+	}
+}
+
+func TestTUICreatedProcessBeforeList(t *testing.T) {
+	m := navModel(t)
+	m.result("thread create", []byte(`{"id":"thread_a","status":"new","execution_mode":"exec"}`))
+	th, ok := m.current().settings.(core.Thread)
+	if !ok || th.ExecutionMode != "exec" {
+		t.Fatal("missing process mode before watch refresh")
+	}
+	if key, _ := m.destination(); key != "thread send" {
+		t.Fatal(key)
+	}
+}
+
+func TestTUIContinueFreshThread(t *testing.T) {
+	m := navModel(t)
+	var th core.Thread
+	th.ID, th.Agent, th.Harness, th.ExecutionMode, th.SessionID, th.Status = "thread_a", "bob", "codex", "session", "native", "completed"
+	var a core.Agent
+	a.Name, a.SessionPolicy = "bob", "fresh"
+	m.sessions = []sessionRow{threadRow(th), {target: target{"agent", "bob"}, settings: a}}
+	m.open(m.sessions[0].target)
+	m.actions()
+	for _, c := range m.top().items {
+		if c.label == "Continue" {
+			c.run()
+			f := m.top().form
+			if f == nil || f.key != "thread fork" || f.values["id"] != "thread_a" {
+				t.Fatal("expected fork of the selected thread")
+			}
+			return
+		}
+	}
+	t.Fatal("no Continue action")
+}

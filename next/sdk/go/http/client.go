@@ -66,6 +66,7 @@ type SchemaTokenRevokeResult struct {
 }
 type SchemaWsTicketParams struct {
 	Id     *string `json:"id,omitempty"`
+	RunId  *string `json:"run_id,omitempty"`
 	Target string  `json:"target"`
 }
 type SchemaWsTicketResult struct {

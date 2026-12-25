@@ -233,6 +233,11 @@
             "field": "session_policy",
             "title": "Session",
             "verbose": true
+          },
+          {
+            "field": "current_thread_id",
+            "title": "Current thread",
+            "verbose": true
           }
         ]
       },
@@ -853,6 +858,11 @@
             "field": "started_at"
           },
           {
+            "field": "thread_id",
+            "title": "Thread",
+            "verbose": true
+          },
+          {
             "field": "ended_at",
             "verbose": true
           },
@@ -1159,6 +1169,12 @@
           "name": "prompt",
           "type": "string",
           "help": "Instructions for this run only"
+        },
+        {
+          "key": "expected_thread_id",
+          "name": "expected-thread-id",
+          "type": "string",
+          "help": "Start only if this is the current persistent thread"
         }
       ]
     }
@@ -1847,10 +1863,21 @@
       ],
       "fields": [
         {
+          "key": "execution_mode",
+          "name": "execution-mode",
+          "type": "string",
+          "help": "Execution mode (default session)",
+          "enum": [
+            "session",
+            "exec",
+            "tmux"
+          ]
+        },
+        {
           "key": "harness",
           "name": "harness",
           "type": "string",
-          "help": "Session harness",
+          "help": "Harness name",
           "required": true
         },
         {
@@ -1889,6 +1916,37 @@
           "name": "harness-options",
           "type": "object",
           "help": "Harness-specific settings as a JSON object"
+        }
+      ]
+    }
+  },
+  "thread fork": {
+    "method": "core.thread.fork",
+    "definition": {
+      "path": "thread.fork",
+      "summary": "Fork a native session into a new thread",
+      "description": "Create an independent native session. An agent fork starts one iteration and requires a prompt. Omit the prompt for a standalone fork.",
+      "model": "request",
+      "examples": [
+        "tariboy thread fork ID"
+      ],
+      "related": [
+        "thread.get"
+      ],
+      "fields": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "string",
+          "help": "Thread ID",
+          "positional": true,
+          "required": true
+        },
+        {
+          "key": "prompt",
+          "name": "prompt",
+          "type": "string",
+          "help": "Instructions for the new agent iteration"
         }
       ]
     }
@@ -1961,6 +2019,13 @@
             "field": "status"
           },
           {
+            "field": "agent"
+          },
+          {
+            "field": "execution_mode",
+            "title": "Mode"
+          },
+          {
             "field": "harness"
           },
           {
@@ -1979,11 +2044,11 @@
       },
       "path": "thread.list",
       "summary": "List conversations",
-      "description": "Filter independent conversations by working directory.",
+      "description": "Read newest threads first. Pass the last ID to --before until the page is empty.",
       "model": "request",
       "watchable": true,
       "examples": [
-        "tariboy thread list --cwd ."
+        "tariboy thread list --agent worker"
       ],
       "related": [
         "thread.get"
@@ -1994,6 +2059,82 @@
           "name": "cwd",
           "type": "string",
           "help": "Working directory"
+        },
+        {
+          "key": "agent",
+          "name": "agent",
+          "type": "string",
+          "help": "Agent name"
+        },
+        {
+          "key": "before",
+          "name": "before",
+          "type": "string",
+          "help": "Last thread ID from the previous page"
+        }
+      ]
+    }
+  },
+  "thread logs": {
+    "method": "core.thread.logs",
+    "definition": {
+      "path": "thread.logs",
+      "summary": "Read the latest thread journal or a single log stream",
+      "description": "Read the latest process logs. Use iteration logs to select an earlier agent run.",
+      "model": "request",
+      "examples": [
+        "tariboy thread logs ID stderr"
+      ],
+      "related": [
+        "thread.output"
+      ],
+      "fields": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "string",
+          "help": "Thread ID",
+          "positional": true,
+          "required": true
+        },
+        {
+          "key": "stream",
+          "name": "stream",
+          "type": "string",
+          "help": "Read a single raw stream",
+          "positional": true,
+          "enum": [
+            "stdout",
+            "stderr",
+            "shim",
+            "core"
+          ]
+        }
+      ]
+    }
+  },
+  "thread output": {
+    "method": "core.thread.output",
+    "definition": {
+      "path": "thread.output",
+      "summary": "Read the current thread output",
+      "description": "Watch bounded events, terminal output or the journal for a thread.",
+      "model": "request",
+      "watchable": true,
+      "examples": [
+        "tariboy thread output ID"
+      ],
+      "related": [
+        "thread.logs"
+      ],
+      "fields": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "string",
+          "help": "Thread ID",
+          "positional": true,
+          "required": true
         }
       ]
     }
@@ -2018,6 +2159,54 @@
           "type": "string",
           "help": "Thread ID",
           "positional": true,
+          "required": true
+        }
+      ]
+    }
+  },
+  "thread resize": {
+    "method": "core.thread.resize",
+    "definition": {
+      "path": "thread.resize",
+      "summary": "Resize the live terminal",
+      "description": "Use the active run ID from thread get. Resize requires an attached terminal.",
+      "model": "request",
+      "examples": [
+        "tariboy thread resize ID 120 40 --run-id RUN"
+      ],
+      "related": [
+        "thread.attach"
+      ],
+      "fields": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "string",
+          "help": "Thread ID",
+          "positional": true,
+          "required": true
+        },
+        {
+          "key": "cols",
+          "name": "cols",
+          "type": "int",
+          "help": "Terminal width in columns",
+          "positional": true,
+          "required": true
+        },
+        {
+          "key": "rows",
+          "name": "rows",
+          "type": "int",
+          "help": "Terminal height in rows",
+          "positional": true,
+          "required": true
+        },
+        {
+          "key": "run_id",
+          "name": "run-id",
+          "type": "string",
+          "help": "Active tmux run ID",
           "required": true
         }
       ]
@@ -2064,12 +2253,44 @@
       ]
     }
   },
+  "thread screen": {
+    "method": "core.thread.screen",
+    "definition": {
+      "path": "thread.screen",
+      "summary": "Capture a running tmux pane",
+      "description": "Use the active run ID from thread get. Resize requires an attached terminal.",
+      "model": "request",
+      "examples": [
+        "tariboy thread screen ID --run-id RUN"
+      ],
+      "related": [
+        "thread.attach"
+      ],
+      "fields": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "string",
+          "help": "Thread ID",
+          "positional": true,
+          "required": true
+        },
+        {
+          "key": "run_id",
+          "name": "run-id",
+          "type": "string",
+          "help": "Active tmux run ID",
+          "required": true
+        }
+      ]
+    }
+  },
   "thread send": {
     "method": "core.thread.send",
     "definition": {
       "path": "thread.send",
       "summary": "Send a message or steer active generation",
-      "description": "Returns on delivery. Check status and history before retrying an uncertain delivery.",
+      "description": "Supply run and request IDs to steer a session, or the run ID for live tmux. Use iteration start for a current persistent agent thread or thread fork for a past session. Never replay uncertain input.",
       "model": "request",
       "examples": [
         "tariboy thread send ID 'Check the build'"
@@ -2095,10 +2316,94 @@
           "required": true
         },
         {
+          "key": "run_id",
+          "name": "run-id",
+          "type": "string",
+          "help": "Expected active run ID"
+        },
+        {
+          "key": "request_id",
+          "name": "request-id",
+          "type": "string",
+          "help": "Expected active request ID"
+        },
+        {
           "key": "client_request_id",
           "name": "client-request-id",
           "type": "string",
           "help": "Match the reply to its live user event (up to 128 bytes). Reusing an ID sends again."
+        }
+      ]
+    }
+  },
+  "thread send-keys": {
+    "method": "core.thread.send-keys",
+    "definition": {
+      "path": "thread.send-keys",
+      "summary": "Write ordered text and keys to a running tmux pane",
+      "description": "Use exactly one text or key per item. No automatic Enter. Never replay uncertain input.",
+      "model": "request",
+      "examples": [
+        "tariboy thread send-keys ID --items '[{\"text\":\"Enter\"},{\"key\":\"Enter\"}]' --run-id RUN"
+      ],
+      "related": [
+        "thread.screen"
+      ],
+      "fields": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "string",
+          "help": "Thread ID",
+          "positional": true,
+          "required": true
+        },
+        {
+          "key": "items",
+          "name": "items",
+          "type": "object",
+          "help": "JSON array of 1 to 256 items totaling at most 64 KiB",
+          "required": true,
+          "repeatable": true
+        },
+        {
+          "key": "run_id",
+          "name": "run-id",
+          "type": "string",
+          "help": "Active tmux run ID",
+          "required": true
+        }
+      ]
+    }
+  },
+  "thread start": {
+    "method": "core.thread.start",
+    "definition": {
+      "path": "thread.start",
+      "summary": "Start a standalone process",
+      "description": "Explicitly launch or restart a standalone exec or tmux process.",
+      "model": "request",
+      "examples": [
+        "tariboy thread start ID --prompt 'Check the build'"
+      ],
+      "related": [
+        "thread.output"
+      ],
+      "fields": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "string",
+          "help": "Thread ID",
+          "positional": true,
+          "required": true
+        },
+        {
+          "key": "prompt",
+          "name": "prompt",
+          "type": "string",
+          "help": "Input for this process",
+          "required": true
         }
       ]
     }
@@ -2154,7 +2459,7 @@
           "key": "harness",
           "name": "harness",
           "type": "string",
-          "help": "Session harness"
+          "help": "Harness name"
         },
         {
           "key": "cwd",

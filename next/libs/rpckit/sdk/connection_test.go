@@ -555,3 +555,22 @@ func TestReplaySerializesError(t *testing.T) {
 		t.Fatal("missing failure")
 	}
 }
+
+func TestThreadTerminal(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		if q.URL.Query().Get("id") != "thread_a" || q.URL.Query().Get("run_id") != "run_a" {
+			t.Error(q.URL)
+		}
+		ws, err := websocket.Accept(w, q, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		ws.CloseNow()
+	}))
+	defer server.Close()
+	c := client(t, server.URL, Options{Anonymous: true})
+	term, err := c.ThreadTerminal(t.Context(), "thread_a", "run_a", 80, 24)
+	check(t, err)
+	term.Close()
+}

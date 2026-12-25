@@ -154,6 +154,10 @@ test('terminal uses a separate ticket, binary data and validated dimensions', as
   assert.deepEqual(state.sockets, ['/prefix/terminal?id=i+%26+j&cols=80&rows=24'])
   assert.deepEqual(state.tickets.map(s => JSON.parse(s)), [{ target: 'terminal', id: arg.id }])
   terminal.close()
+  const thread = await c.terminal({ ...arg, id: 'thread_a', run_id: 'run_a' }, received.resolve, received.reject)
+  assert.equal(state.sockets.at(-1), '/prefix/terminal?id=thread_a&cols=80&rows=24&run_id=run_a')
+  assert.deepEqual(JSON.parse(state.tickets.at(-1)!), { target: 'terminal', id: 'thread_a', run_id: 'run_a' })
+  thread.close()
   c.close()
 })
 

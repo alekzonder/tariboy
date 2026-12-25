@@ -90,7 +90,7 @@ func NewWithLogger(r *core.Runtime, identity Identity, proxy *aiproxy.Proxy, log
 		threads(a, r, proxy != nil), agents(a, r), iterations(a, r), images(a, r), mail(a, r), modules(a, r), operations(a, r, manager),
 		RegisterOperator(a.Registry, "daemon.status", nil, func(context.Context, struct{}) (Identity, error) { return identity, nil }),
 		RegisterOperator(a.Registry, "daemon.discover", nil, func(ctx context.Context, _ struct{}) (Catalog, error) { return a.discover(ctx, r) }),
-		proxyCommands(a, proxy),
+		proxyCommands(a, proxy, r),
 	)
 	if err != nil {
 		return nil, err
@@ -111,7 +111,7 @@ func bind[P, R any](a *API, method, summary, args, watch string, fn func(context
 		if err != nil {
 			return &rpckit.Error{Code: -32602, Message: err.Error()}
 		}
-		if method == "core.iteration.send-keys" {
+		if method == "core.iteration.send-keys" || method == "core.thread.send-keys" {
 			// Reject ambiguous items before decoding empty strings into KeyItem zero values.
 			for _, item := range params["items"].([]map[string]json.RawMessage) {
 				if len(item) != 1 || item["text"] == nil && item["key"] == nil {
@@ -189,6 +189,8 @@ func fallback(method string, err error) diagnostickit.Diagnostic {
 	}
 	message := ""
 	switch {
+	case method == "core.thread.send" && err.Error() == "agent thread is idle":
+		return *diagnostickit.New("thread.idle", "Agent thread is idle").WithHint("Use thread fork ID --prompt TEXT to continue a past session, or iteration start NAME --prompt TEXT for the current agent.")
 	case errors.Is(err, harnesskit.ErrSessionLost):
 		return *diagnostickit.New("thread.lost", "Native session unavailable").WithHint("Create a new thread explicitly.")
 	case errors.Is(err, harnesskit.ErrBusy):
@@ -222,7 +224,7 @@ func fallback(method string, err error) diagnostickit.Diagnostic {
 		switch err.Error() {
 		case "missing provider key", "reset the agent session before continuing", "agent has no persistent session", "unknown execution mode", "invalid session policy or unsupported harness", "session options require session mode", "interactive requires tmux":
 			message = err.Error()
-		case "unload the thread to apply proxy changes", "changing harness or cwd requires a new thread", "unload the thread before changing harness settings":
+		case "incompatible thread, restore settings or reset the agent session", "changing execution mode requires a new thread", "unload the thread to apply proxy changes", "changing harness or cwd requires a new thread", "unload the thread before changing harness settings":
 			message = err.Error()
 		case "proxy transcript unavailable or unsafe", "incomplete or damaged proxy transcript",
 			"agent configuration too large", "agent already exists", "agent name already used", "agent has an active iteration",

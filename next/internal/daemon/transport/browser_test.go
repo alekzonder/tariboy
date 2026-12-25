@@ -82,6 +82,7 @@ func TestBrowserTicket(t *testing.T) {
 	for _, test := range []struct{ body, path, token string }{
 		{rpc, "/terminal?id=run&cols=80&rows=24", ""},
 		{term, "/terminal?id=other&cols=80&rows=24", ""},
+		{`{"target":"terminal","id":"thread_a","run_id":"run_a"}`, "/terminal?id=thread_a&run_id=run_b&cols=80&rows=24", ""},
 		{term, "/rpc", ""},
 		{rpc, "/rpc", "valid"},
 	} {

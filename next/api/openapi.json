@@ -486,10 +486,9 @@
       "WsTicketParams": {
         "additionalProperties": false,
         "else": {
-          "not": {
-            "required": [
-              "id"
-            ]
+          "properties": {
+            "id": false,
+            "run_id": false
           }
         },
         "if": {
@@ -501,6 +500,11 @@
         },
         "properties": {
           "id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "run_id": {
+            "description": "Required with a thread ID, omitted with an iteration ID.",
             "minLength": 1,
             "type": "string"
           },
@@ -1072,6 +1076,15 @@
             "in": "query",
             "name": "id",
             "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required with a thread ID, omitted with an iteration ID.",
+            "in": "query",
+            "name": "run_id",
             "schema": {
               "minLength": 1,
               "type": "string"

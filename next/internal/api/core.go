@@ -33,7 +33,7 @@ func agents(a *API, r *core.Runtime) error {
 		bind(a, "core.agent.list", "List agents", "", events, func(ctx context.Context, p core.AgentListParams) ([]core.Agent, error) {
 			return r.Agents.ListPage(ctx, p.After)
 		}),
-		bind(a, "core.agent.activity", "List agents with their latest iteration", "", "core.agent. core.iteration.", func(ctx context.Context, p core.AgentListParams) (core.AgentActivityPage, error) {
+		bind(a, "core.agent.activity", "List agents with their latest iteration", "", "core.agent. core.iteration. thread.changed", func(ctx context.Context, p core.AgentListParams) (core.AgentActivityPage, error) {
 			return r.Agents.Activity(ctx, p.After)
 		}),
 		bind(a, "core.agent.get", "Show agent settings", "name", events, func(ctx context.Context, p named) (core.Agent, error) { return r.Agents.Get(ctx, p.Name) }),
@@ -46,9 +46,15 @@ func agents(a *API, r *core.Runtime) error {
 	)
 }
 
+type iterationSend struct {
+	ID              string `json:"id"`
+	Text            string `json:"text"`
+	ClientRequestID string `json:"client_request_id,omitempty"`
+}
 type iterationStart struct {
-	Name   string `json:"name"`
-	Prompt string `json:"prompt,omitempty"`
+	ExpectedThreadID string `json:"expected_thread_id,omitempty"`
+	Name             string `json:"name"`
+	Prompt           string `json:"prompt,omitempty"`
 }
 type history struct {
 	Name  string `json:"name"`
@@ -90,7 +96,7 @@ func iterations(a *API, r *core.Runtime) error {
 	const events = "core.iteration."
 	return errors.Join(
 		bind(a, "core.iteration.start", "Run one iteration", "name", "", func(ctx context.Context, p iterationStart) (core.Iteration, error) {
-			return r.Iterations.StartWithPrompt(ctx, p.Name, p.Prompt)
+			return r.Iterations.StartInThread(ctx, p.Name, p.Prompt, p.ExpectedThreadID)
 		}),
 		bind(a, "core.iteration.list", "List iterations for an agent", "name", events, func(ctx context.Context, p history) ([]core.Iteration, error) {
 			return r.Iterations.ListPage(ctx, p.Name, p.After)
@@ -109,7 +115,7 @@ func iterations(a *API, r *core.Runtime) error {
 			}
 			return struct{}{}, r.Iterations.SendKeys(ctx, p.ID, p.Items)
 		}),
-		bind(a, "core.iteration.send", "Steer a session turn or send text and Enter to tmux", "id text", "", func(ctx context.Context, p core.ThreadSend) (struct{}, error) {
+		bind(a, "core.iteration.send", "Steer a session turn or send text and Enter to tmux", "id text", "", func(ctx context.Context, p iterationSend) (struct{}, error) {
 			return struct{}{}, r.Iterations.Send(ctx, p.ID, p.Text)
 		}),
 		bind(a, "core.iteration.respond", "Answer a pending session permission request", "id permission choice", "", func(ctx context.Context, p decision) (struct{}, error) {
@@ -128,12 +134,14 @@ func iterations(a *API, r *core.Runtime) error {
 			return struct{}{}, r.Iterations.Resize(ctx, p.ID, p.Cols, p.Rows)
 		}),
 		bind(a, "core.iteration.logs", "Read the combined iteration journal or a single log stream", "id stream", "", func(ctx context.Context, p logs) (string, error) {
-			return iterationLogs(ctx, r.Iterations, p.ID, p.Stream)
+			return logStream(ctx, r.Iterations, p.ID, p.Stream)
 		}),
 	)
 }
 
-func iterationLogs(ctx context.Context, s *core.Iterations, id, stream string) (string, error) {
+func logStream(ctx context.Context, s interface {
+	Logs(context.Context, string, string) ([]byte, error)
+}, id, stream string) (string, error) {
 	data, err := s.Logs(ctx, id, stream)
 	tail := logTail(string(data))
 	if stream == "" && len(tail) < len(data) {
@@ -269,6 +277,6 @@ func iterationOutput(ctx context.Context, s *core.Iterations, id string) (core.I
 			}
 		}
 	}
-	out.Text, err = iterationLogs(ctx, s, id, "")
+	out.Text, err = logStream(ctx, s, id, "")
 	return out, err
 }

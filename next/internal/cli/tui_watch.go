@@ -100,6 +100,7 @@ func watchLists(ctx context.Context, c config.Config, send func(any)) {
 			}
 		}
 		var threads, agents []sessionRow
+		var first []core.Thread
 		for {
 			select {
 			case <-ctx.Done():
@@ -113,13 +114,10 @@ func watchLists(ctx context.Context, c config.Config, send func(any)) {
 				}
 				switch msg.ID {
 				case "core.thread.list":
-					var list []core.Thread
-					if err := json.Unmarshal(msg.Result, &list); err != nil {
+					first = nil
+					err = json.Unmarshal(msg.Result, &first)
+					if err != nil {
 						return err
-					}
-					threads = make([]sessionRow, 0, len(list))
-					for _, t := range list {
-						threads = append(threads, threadRow(t))
 					}
 				case "core.agent.activity":
 					agents, err = activityRows(ctx, p, msg.Result)
@@ -129,12 +127,39 @@ func watchLists(ctx context.Context, c config.Config, send func(any)) {
 				default:
 					continue
 				}
+				// The activity revision changes even when only older pages changed.
+				if msg.ID == "core.thread.list" || len(threads) > len(first) {
+					threads, err = threadRows(ctx, p, first)
+					if err != nil {
+						return err
+					}
+				}
 				if threads != nil && agents != nil {
 					send(slices.Concat(threads, agents))
 				}
 			}
 		}
 	})
+}
+
+func threadRows(ctx context.Context, peer *rpckit.Peer, page []core.Thread) ([]sessionRow, error) {
+	rows := make([]sessionRow, 0, len(page))
+	seen := map[string]bool{}
+	for len(page) > 0 {
+		for _, t := range page {
+			if t.ID == "" || seen[t.ID] {
+				return nil, errors.New("invalid thread cursor")
+			}
+			seen[t.ID] = true
+			rows = append(rows, threadRow(t))
+		}
+		before := page[len(page)-1].ID
+		page = nil
+		if err := peer.Call(ctx, "core.thread.list", core.ThreadFilter{Before: before}, &page); err != nil {
+			return nil, err
+		}
+	}
+	return rows, nil
 }
 
 func activityRows(ctx context.Context, peer *rpckit.Peer, raw json.RawMessage) ([]sessionRow, error) {
@@ -215,12 +240,32 @@ func (m *workspace) observeAgent(it core.Iteration) tea.Cmd {
 }
 
 func watchOutput(ctx context.Context, p *rpckit.Peer, it core.Iteration, send func(any)) error {
+	return watchSnapshots(ctx, p, "core.iteration.output", it.ID, func(out core.IterationOutput) bool {
+		if out.Status != "running" {
+			return false
+		}
+		a := agentView{it: it, text: iterationHeader(it), permissions: out.Permissions}
+		a.it.CWD = out.CWD
+		if out.Gap {
+			a.text += "Earlier output omitted\n"
+		}
+		a.events.add(out.Events)
+		if it.ExecutionMode == "tmux" {
+			out.Text = strings.TrimRight(out.Text, "\n")
+		}
+		a.text += out.Text
+		send(a)
+		return true
+	})
+}
+
+func watchSnapshots(ctx context.Context, p *rpckit.Peer, method, id string, consume func(core.IterationOutput) bool) error {
 	updates, stop, err := p.Subscribe("daemon.changed")
 	if err != nil {
 		return err
 	}
 	defer stop()
-	if err := remote.Subscribe(ctx, p, "output", "core.iteration.output", core.ThreadID{ID: it.ID}); err != nil {
+	if err := remote.Subscribe(ctx, p, "output", method, core.ThreadID{ID: id}); err != nil {
 		return err
 	}
 	for {
@@ -238,23 +283,12 @@ func watchOutput(ctx context.Context, p *rpckit.Peer, it core.Iteration, send fu
 				return err
 			}
 			out := msg.Result
-			if msg.ID != "output" || out.ID != it.ID {
-				return errors.New("invalid iteration watch")
+			if msg.ID != "output" || out.ID != id {
+				return errors.New("invalid output watch")
 			}
-			if out.Status != "running" {
+			if !consume(out) {
 				return nil
 			}
-			a := agentView{it: it, text: iterationHeader(it), permissions: out.Permissions}
-			a.it.CWD = out.CWD
-			if out.Gap {
-				a.text += "Earlier output omitted\n"
-			}
-			a.events.add(out.Events)
-			if it.ExecutionMode == "tmux" {
-				out.Text = strings.TrimRight(out.Text, "\n")
-			}
-			a.text += out.Text
-			send(a)
 		}
 	}
 }
