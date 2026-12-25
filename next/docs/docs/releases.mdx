@@ -32,6 +32,17 @@ and start with fresh [state](architecture/state-model.mdx). Remove
 old TARIBOY_* overrides from the launch environment. Never synthesize
 a VERSION marker. No data migration is provided.
 
+## Changes in 0.922.1
+
+Keep your 0.922.0 base. Codex and Claude Code now offer their
+[permission modes](binaries/operator-cli.mdx#session-permissions) across
+CLI versions. New sessions check the requested policy before sending a
+prompt. Exec and tmux pass the policy through native CLI flags. Existing
+settings, including explicit `default`, stay unchanged.
+
+OpenCode still uses its native default. Managed proxy routes and native
+fork support keep their existing version requirements.
+
 ## Changes in 0.922.0
 
 Upgrade the daemon and install the matching [UI Host](modules/ui.mdx#get-the-package)
