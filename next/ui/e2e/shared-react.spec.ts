@@ -32,7 +32,13 @@ export default defineModule({
 
 async function buildCounter(root: string) {
   // Extract the public archives without resolving peers or using workspace links.
-  for (const name of ["ui-build", "ui-sdk", "design-system", "client"]) {
+  for (const name of [
+    "ui-build",
+    "ui-sdk",
+    "design-system",
+    "client",
+    "http-client",
+  ]) {
     const pkg = "@tariboy/" + name;
     const tarball = execFileSync(
       "npm",

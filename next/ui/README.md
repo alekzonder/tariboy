@@ -99,7 +99,7 @@ Switching workspaces saves only the selection. If another tab changed the saved 
 
 - `libs/design-system/` owns React UI, interaction behavior and CSS. Components receive values and callbacks. Keep mock data, timers, Next.js imports and application state outside this directory.
 - `ui/app/` starts the Next.js application. `ui/runtime/` owns module activation and browser history. `ui/workbench/` renders the active screen and contributions to the sidebar, toolbar and Inspector.
-- `ui/features/threads/` registers the built-in screens through `@tariboy/ui-sdk`. Use `npm pack -w @tariboy/ui-sdk` to build a standalone package with React 19 and `@tariboy/client` as peer dependencies.
+- `ui/features/threads/` registers the built-in screens through `@tariboy/ui-sdk`. Use `npm pack -w @tariboy/ui-sdk` to build a standalone package with React 19, `@tariboy/client` and `@tariboy/http-client` as peer dependencies.
 - `ui/playground/` runs a separate Vite entry with the application provider and generated clients over a local transport.
 - `ui/mockup/` is a separate Next.js project with fixtures, simulated actions, its own App Router entry and browser checks.
 - `ui/stories/` and `ui/.storybook/` contain component examples, form scenarios, the catalog and its checks. The overview reads Storybook's own index to link to the examples.
@@ -141,7 +141,7 @@ Use `ctx.slots.register(name, {id, component, order, when})` to add widgets. Hos
 
 ## Building a UI module
 
-Use Node.js 24 and Vite 8.4.5 in the module project. From `next/`, run `npm pack -w @tariboy/ui-build -w @tariboy/ui-sdk -w @tariboy/design-system -w @tariboy/client` to obtain the local packages. Install those archives with React 19 and React DOM 19 in your project.
+Use Node.js 24 and Vite 8.4.5 in the module project. From `next/`, run `npm pack -w @tariboy/ui-build -w @tariboy/ui-sdk -w @tariboy/design-system -w @tariboy/client -w @tariboy/http-client` to obtain the local packages. Install those archives with React 19 and React DOM 19 in your project.
 
 ```ts
 // vite.config.ts
