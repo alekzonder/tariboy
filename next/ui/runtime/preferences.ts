@@ -3,7 +3,7 @@ import type { PreferenceOptions } from "@tariboy/ui-sdk";
 import { useEffect, type SetStateAction } from "react";
 import { readDraft, writeDraft, updateDraft, clearDrafts } from "./drafts";
 
-type DraftChange = { apply: (previous: string) => string };
+type DraftChange = { apply: (previous: string) => string; base: string };
 type Preference = { value: unknown; pending?: DraftChange[] };
 
 export function createPreferences(
@@ -91,9 +91,10 @@ export function createPreferences(
           (!profile || currentProfile(options.serverId)?.id !== profile)
         )
           return;
+        const previous = typeof action === "function" ? read() : initial;
         const next =
           typeof action === "function"
-            ? (action as (previous: T) => T)(read())
+            ? (action as (previous: T) => T)(previous)
             : action;
         const edit: Preference = { value: next };
         if (id && prefix && typeof next === "string") {
@@ -101,13 +102,22 @@ export function createPreferences(
           if (typeof action === "function") {
             const pending = values.getState()[name]?.pending ?? [];
             edit.pending = pending;
-            const change = { apply: action as DraftChange["apply"] };
+            const change = {
+              apply: action as DraftChange["apply"],
+              base: typeof previous === "string" ? previous : "",
+            };
             pending.push(change);
             // IndexedDB orders these writes before any later profile cleanup.
             void updateDraft(draftKey, (previous) =>
               pending
                 .slice(0, pending.indexOf(change) + 1)
-                .reduce((text, change) => change.apply(text), previous),
+                .reduce((text, entry) => {
+                  if (entry === change) entry.base = text;
+                  // A failed edit must not replace a newer value from another tab.
+                  if (entry.base === text) return entry.apply(text);
+                  pending.splice(pending.indexOf(entry), 1);
+                  return text;
+                }, previous),
             )
               .then((text) => {
                 pending.splice(0, pending.indexOf(change) + 1);
