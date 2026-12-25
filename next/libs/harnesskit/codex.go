@@ -148,9 +148,12 @@ func (s *Session) confirmCodex(c Config, p, r object) error {
 		}
 	}
 	s.caps.Effort = c.Effort
-	if s.caps.Version == verifiedVersion["codex"] || s.caps.Version == "0.179.0" {
-		s.caps.Resume = Supported
+	switch s.caps.Version {
+	case verifiedVersion["codex"], "0.179.0":
 		s.caps.Steering = Supported
+		fallthrough
+	case "0.180.0":
+		s.caps.Resume = Supported
 	}
 	if s.caps.Version == verifiedVersion["codex"] {
 		s.caps.Permissions = Supported

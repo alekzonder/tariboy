@@ -147,6 +147,7 @@ config.Executable() to resolve the same program as Start. The last PATH
 entry in Env wins when PATH is set repeatedly.
 Capabilities that need a handshake start as `unknown`. Codex 0.179.0 has
 also been verified for native resume, steering and permission settings.
+Codex 0.180.0 supports native fork and resume with the `default` permission mode.
 Use 0.178.0 for the proxy, history and approval events. An unverified Codex
 version retains unknown status for restore, history, steering and permissions.
 Codex history can still be queried when support is unknown. A read never
@@ -185,7 +186,7 @@ return harnesskit.ErrClosed
 
 For a native fork, pass the trusted source ID in `ForkSessionID` and leave
 `SessionID` empty. The owner must first ensure the source is idle and
-exclude concurrent changes. Only Codex App Server 0.178.0 and 0.179.0
+exclude concurrent changes. Only Codex App Server 0.178.0, 0.179.0 and 0.180.0
 support this operation. Managed access still requires 0.178.0.
 `Preflight` checks the CLI version for a fork, and the adapter checks the
 handshake before sending `thread/fork`. Opening returns a distinct ID
@@ -314,7 +315,7 @@ does not sandbox network traffic from tools.
 ## Verification
 
 Run `go test ./...` and `GOWORK=off go test -race ./...` here.
-Tests use local process doubles. With Codex 0.178.0 or 0.179.0 on PATH,
+Tests use local process doubles. With Codex 0.178.0, 0.179.0 or 0.180.0 on PATH,
 run `go test -count=1 -v ./scripts/testdata/codex-fork` from the directory
 containing go.work to exercise the installed CLI. This test uses a temporary
 home and a loopback Responses fixture. It reopens both sessions and checks

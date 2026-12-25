@@ -758,7 +758,7 @@ func TestUnknownCodex(t *testing.T) {
 	}
 	defer s.Close()
 	caps := s.Capabilities()
-	if caps.Resume != Unknown || caps.Fork != Unknown || caps.History != Unknown || caps.Steering != Unknown || caps.Permissions != Unknown {
+	if caps.Resume != Unknown || caps.Fork != Unsupported || caps.History != Unknown || caps.Steering != Unknown || caps.Permissions != Unknown {
 		t.Fatal(caps)
 	}
 }
