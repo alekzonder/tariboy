@@ -25,6 +25,8 @@ for line in sys.stdin:
         else:
             assert p["extraRoots"] == [root]
             if mode == "legacy": error = -32601
+            if mode == "unknown-request": error = -32600
+            if mode == "internal-error": error = -32603
     elif method == "skills/list":
         assert len(p["cwds"]) == 1 and os.path.samefile(p["cwds"][0], ".") and p["forceReload"] is True
         if mode == "disconnect": sys.exit()
@@ -57,6 +59,8 @@ func TestCodexSessionSkills(t *testing.T) {
 		{"native", "resume", native, false, nil},
 		{"native", "fork", native, false, nil},
 		{"legacy", "start", set, true, nil},
+		{"unknown-request", "start", set, true, nil},
+		{"internal-error", "start", set + "reset\n", true, nil},
 		{"legacy", "resume", set, false, nil},
 		{"legacy", "fork", set, false, nil},
 		{"wrong-path", "start", reset, true, nil},

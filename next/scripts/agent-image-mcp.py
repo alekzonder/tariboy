@@ -132,14 +132,16 @@ wire_api = "responses"
         active.add(iid)
         codex = agent.startswith("codex")
         body, reply = request(iid)
-        assert marker in str(body["input"]), agent
+        current, = [msg for msg in body["input"] if marker in str(msg)]
+        assert current.get("role") == "user", agent
         assert has_echo(body, codex) == echo, agent
         native = codex and not agent.endswith("-exec")
-        assert ("## Image skills" in str(body["input"])) == (codex and not native), agent
+        assert ("## Image skills" in str(current)) == (codex and not native), agent
         if native:
             digest = call("agent", "get", agent)["digest"]
             catalog = str([msg for msg in body["input"] if msg.get("role") == "developer"])
-            assert "/mail/SKILL.md" in catalog and f"/snapshots/{digest}/skills" in catalog, agent
+            assert "- mail:" in catalog and "/mail/SKILL.md" in catalog, agent
+            assert f"/snapshots/{digest}/skills" in catalog, agent
             assert catalog.count("/snapshots/") == catalog.count(f"/snapshots/{digest}/skills"), agent
         else:
             assert "Process Tariboy mail with tmail" in str(body), agent
