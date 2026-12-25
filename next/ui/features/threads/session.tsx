@@ -132,7 +132,7 @@ export function SessionChoices({
       (!preferences || data.Harness === name);
     const permission =
       (valid && modes.includes(requested)) || locked ? requested : "";
-    const enabled = !!valid && !busy;
+    const enabled = !!valid && !busy && !list.stale && !inspection.stale;
     const ready = enabled && (!!permission || keep);
     function feedback() {
       if (locked) return null;
@@ -259,11 +259,13 @@ export function SessionChoices({
 }
 
 export function SessionSettings({
+  stale = false,
   thread,
   serverId,
   server,
   close,
 }: {
+  stale?: boolean;
   thread: Thread;
   serverId: string;
   server: string;
@@ -276,7 +278,7 @@ export function SessionSettings({
   const root = useRef<HTMLDivElement>(null);
   const cwd = thread.session_id ? thread.cwd : (directory ?? thread.cwd);
   const loaded = !!thread.run_id || !!thread.request_id;
-  const busy = unload.isPending || update.isPending;
+  const busy = stale || unload.isPending || update.isPending;
   const error = unload.error || update.error;
   return (
     <div className="studio-session" ref={root}>

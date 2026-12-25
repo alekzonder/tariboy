@@ -55,6 +55,7 @@ export function ThreadAction() {
   const { open } = useNavigation();
   const {
     data: thread,
+    stale,
     error,
     isLoading,
   } = useWatch(threadGet, { id }, target);
@@ -89,6 +90,7 @@ export function ThreadAction() {
     event.preventDefault();
     const form = event.currentTarget;
     if (
+      stale ||
       !thread ||
       !title ||
       pending ||
@@ -163,7 +165,7 @@ export function ThreadAction() {
               <fieldset
                 className="fields"
                 style={{ border: 0, margin: 0, minWidth: 0 }}
-                disabled={pending}
+                disabled={pending || stale}
               >
                 {action === "settings" ? (
                   <Fields

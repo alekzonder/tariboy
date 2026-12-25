@@ -6,6 +6,7 @@ import { Panel } from "./panels.tsx";
 export type Attachments = {
   server: string;
   unavailable?: string;
+  locked?: boolean;
   files: File[];
   missing: number;
   change: (files: File[]) => void;

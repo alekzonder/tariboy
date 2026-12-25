@@ -49,7 +49,11 @@ export function Composer({
       }}
     >
       {attachments && (
-        <FilePicker attachments={attachments} form={form} disabled={disabled} />
+        <FilePicker
+          attachments={attachments}
+          form={form}
+          disabled={disabled || attachments.locked}
+        />
       )}
       <textarea
         ref={inputRef}
@@ -68,7 +72,7 @@ export function Composer({
       />
       <div className="controls">
         {attachments && !attachments.unavailable && (
-          <AttachButton form={form} disabled={disabled} />
+          <AttachButton form={form} disabled={disabled || attachments.locked} />
         )}
         {children}
       </div>

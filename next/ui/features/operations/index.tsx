@@ -174,7 +174,7 @@ function History({ serverId }: { serverId: string }) {
     );
   return (
     <>
-      {error ? (
+      {error && !data ? (
         <Failure error={error} />
       ) : isLoading ? (
         <p role="status">Loading operations…</p>
@@ -203,7 +203,7 @@ function History({ serverId }: { serverId: string }) {
 
 function Details({ serverId, id }: { serverId: string; id: bigint }) {
   const { data, error } = useWatch(inspect, { id }, { serverId });
-  if (error) return <Failure error={error} />;
+  if (error && !data) return <Failure error={error} />;
   if (!data) return <p role="status">Loading operation…</p>;
   return <Timeline serverId={serverId} operation={data} />;
 }

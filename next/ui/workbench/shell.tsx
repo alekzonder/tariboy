@@ -10,7 +10,7 @@ import {
   Toast,
   ValidationMessage,
 } from "@tariboy/design-system";
-import { Link } from "@tariboy/ui-sdk";
+import { Link, useServers, serverName } from "@tariboy/ui-sdk";
 import { Boundary, useWorkbench } from "../runtime/provider";
 import { useCommands } from "../runtime/commands";
 import type { ModuleStatus } from "../runtime/modules/loader";
@@ -85,6 +85,14 @@ export function Workbench({
     return () => window.removeEventListener("keydown", key);
   }, []);
   const states = model.connections.states.getState();
+  const servers = useServers();
+  const recovering = group.serverIds.filter((id) => {
+    const state = states[id];
+    return (
+      state?.profileId &&
+      (state.status === "offline" || state.status === "connecting")
+    );
+  });
   const availability = JSON.stringify(
     group.serverIds.map((id) => [states[id]?.status, states[id]?.apis]),
   );
@@ -158,6 +166,22 @@ export function Workbench({
   );
   const content = (
     <>
+      {recovering.length > 0 && (
+        <div className="connection-notice" role="status">
+          {recovering.map((id) => (
+            <div className="line" key={id}>
+              <span>{serverName(servers, id)} · Reconnecting…</span>
+              <Button
+                variant="outlined"
+                disabled={states[id].status === "connecting"}
+                onClick={() => void model.reconnect(id)}
+              >
+                Retry now
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
       {error && <ValidationMessage>{error}</ValidationMessage>}
       {route.error ? (
         <Session empty>

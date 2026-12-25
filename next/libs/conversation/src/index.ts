@@ -11,16 +11,17 @@ type Ref = {
   profileId: string;
   id: string;
   current?: CoreThreadGetResult;
+  paused?: boolean;
 };
 
 export function useConversation(
-  { serverId, profileId, id, current }: Ref,
+  { serverId, profileId, id, current, paused }: Ref,
   source: ConversationSource,
 ) {
   const key = JSON.stringify([serverId, profileId, id]);
   const store = conversation(source, key, id);
   const state = useSyncExternalStore(
-    store.subscribe,
+    paused ? store.observe : store.subscribe,
     store.snapshot,
     store.snapshot,
   );
@@ -28,6 +29,7 @@ export function useConversation(
   const thread = current ?? state.thread;
   return {
     ...state,
+    thread,
     activeTurn:
       thread?.run_id && thread.request_id
         ? { id, run_id: thread.run_id, request_id: thread.request_id }

@@ -13,7 +13,9 @@ const sources = new WeakMap<RpcClient, ConversationSource>();
 export function useThreadConversation(
   serverId: string,
   profileId: string,
-  current: CoreThreadGetResult,
+  id: string,
+  current: CoreThreadGetResult | undefined,
+  paused: boolean,
 ) {
   const rpc = useRpcClient(serverId);
   let source = sources.get(rpc);
@@ -21,8 +23,5 @@ export function useThreadConversation(
     source = createCoreClient(rpc).core.thread;
     sources.set(rpc, source);
   }
-  return useConversation(
-    { serverId, profileId, id: current.id, current },
-    source,
-  );
+  return useConversation({ serverId, profileId, id, current, paused }, source);
 }

@@ -374,7 +374,7 @@ function Inspection({
     cwd === query.cwd &&
     model.trim() === query.model &&
     draft?.field !== "model";
-  const { data, error, isLoading } = useQuery(
+  const { data, error, isLoading, stale } = useQuery(
     harnessInspect,
     { ...query, name, mode: "session" },
     { serverId },
@@ -391,6 +391,7 @@ function Inspection({
   });
   const ready =
     available &&
+    !stale &&
     current &&
     !error &&
     !isLoading &&
