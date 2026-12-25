@@ -89,10 +89,10 @@ func OpenAPI(kind Listener) ([]byte, error) {
 }
 
 func ticketOperation(defs schema) schema {
-	p := object(schema{"target": schema{"type": "string", "enum": []string{"rpc", "terminal"}}, "id": schema{"type": "string", "minLength": 1}}, "target")
+	p := object(schema{"target": schema{"type": "string", "enum": []string{"rpc", "terminal"}}, "id": schema{"type": "string", "minLength": 1}, "run_id": schema{"type": "string", "minLength": 1, "description": "Required with a thread ID, omitted with an iteration ID."}}, "target")
 	p["if"] = schema{"properties": schema{"target": schema{"const": "terminal"}}}
 	p["then"] = schema{"required": []string{"id"}}
-	p["else"] = schema{"not": schema{"required": []string{"id"}}}
+	p["else"] = schema{"properties": schema{"id": false, "run_id": false}}
 	defs["WsTicketParams"] = p
 	defs["WsTicketResult"] = object(schema{"ticket": schema{"type": "string"}, "expires_in": schema{"type": "integer", "const": int(ticketLifetime.Seconds())}}, "ticket", "expires_in")
 	op := post("wsTicket", ref("WsTicketParams"), ref("WsTicketResult"), 400, 401, 403, 405, 429, 503)
@@ -196,6 +196,7 @@ func transportOperations(paths, defs schema, kind Listener, security []schema) {
 	dim := schema{"type": "integer", "minimum": 1, "maximum": 65535}
 	term["parameters"] = []schema{
 		{"name": "id", "in": "query", "required": true, "schema": schema{"type": "string", "minLength": 1}},
+		{"name": "run_id", "in": "query", "description": "Required with a thread ID, omitted with an iteration ID.", "schema": schema{"type": "string", "minLength": 1}},
 		{"name": "cols", "in": "query", "required": true, "schema": dim},
 		{"name": "rows", "in": "query", "required": true, "schema": dim},
 	}

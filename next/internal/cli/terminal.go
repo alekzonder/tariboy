@@ -27,7 +27,7 @@ func size(fd int) (int, int) {
 	return cols, rows
 }
 
-func attach(parent context.Context, c config.Config, id string, in io.Reader, out io.Writer) error {
+func attach(parent context.Context, c config.Config, id, runID string, in io.Reader, out io.Writer) error {
 	client, err := remote.Client(c)
 	if err != nil {
 		return err
@@ -43,6 +43,9 @@ func attach(parent context.Context, c config.Config, id string, in io.Reader, ou
 	cols, rows := size(fd)
 	u.Path = "/terminal"
 	u.RawQuery = fmt.Sprintf("id=%s&cols=%d&rows=%d", url.QueryEscape(id), cols, rows)
+	if runID != "" {
+		u.RawQuery += "&run_id=" + url.QueryEscape(runID)
+	}
 	if u.Scheme == "https" {
 		u.Scheme = "wss"
 	} else {

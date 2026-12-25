@@ -8,6 +8,24 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 )
 
+type threadStart struct {
+	ID     string `json:"id"`
+	Prompt string `json:"prompt,omitempty"`
+}
+
+type threadTerminalInput struct {
+	ID    string               `json:"id"`
+	RunID string               `json:"run_id"`
+	Items []harnesskit.KeyItem `json:"items"`
+}
+
+type threadDimensions struct {
+	ID    string `json:"id"`
+	RunID string `json:"run_id"`
+	Cols  int    `json:"cols"`
+	Rows  int    `json:"rows"`
+}
+
 type historyRequest struct {
 	ID    string `json:"id"`
 	RunID string `json:"run_id,omitempty"`
@@ -45,10 +63,37 @@ func threads(a *API, r *core.Runtime, managed bool) error {
 		bind(a, "core.harness.inspect", "Show harness installation, settings and capabilities", "name", "", discovery.inspect),
 		bind(a, "core.thread.create", "Register a conversation", "", "", func(ctx context.Context, p core.ThreadConfig) (core.Thread, error) { return r.Threads.Create(ctx, p) }),
 		bind(a, "core.thread.update", "Change selected settings", "id", "", func(ctx context.Context, p core.ThreadPatch) (core.Thread, error) { return r.Threads.Patch(ctx, p) }),
-		bind(a, "core.thread.list", "List conversations", "", "thread.changed", func(ctx context.Context, p core.ThreadFilter) ([]core.Thread, error) {
-			return r.Threads.List(ctx, p.CWD)
+		bind(a, "core.thread.list", "List conversations", "", "thread.changed iteration.output core.agent.removed", func(ctx context.Context, p core.ThreadFilter) ([]core.Thread, error) {
+			return r.Threads.Page(ctx, p)
 		}),
 		bind(a, "core.thread.get", "Read conversation status and pending permissions", "id", "", func(ctx context.Context, p core.ThreadID) (core.Thread, error) { return r.Threads.Get(ctx, p.ID) }),
+		bind(a, "core.thread.fork", "Fork a native session into a new thread", "id", "", func(ctx context.Context, p threadStart) (core.Thread, error) {
+			return r.Threads.Fork(ctx, p.ID, p.Prompt)
+		}),
+		bind(a, "core.thread.start", "Start a standalone process", "id", "", func(ctx context.Context, p threadStart) (core.Thread, error) {
+			return r.Threads.Start(ctx, p.ID, p.Prompt)
+		}),
+		bind(a, "core.thread.logs", "Read the latest thread journal or a single log stream", "id stream", "", func(ctx context.Context, p logs) (string, error) {
+			return logStream(ctx, r.Threads, p.ID, p.Stream)
+		}),
+		bind(a, "core.thread.output", "Read the current thread output", "id", "thread.changed thread.output iteration.output core.iteration.finished", func(ctx context.Context, p core.ThreadID) (core.IterationOutput, error) {
+			out, err := r.Threads.Output(ctx, p.ID)
+			out.Text = logTail(out.Text)
+			return out, err
+		}),
+		bind(a, "core.thread.screen", "Capture a running tmux pane", "id", "", func(ctx context.Context, p historyRequest) (string, error) {
+			data, err := r.Threads.Screen(ctx, p.ID, p.RunID)
+			return logTail(data), err
+		}),
+		bind(a, "core.thread.send-keys", "Write ordered text and keys to a running tmux pane", "id", "", func(ctx context.Context, p threadTerminalInput) (struct{}, error) {
+			if err := (terminalInput{ID: p.ID, Items: p.Items}).validate(); err != nil {
+				return struct{}{}, err
+			}
+			return struct{}{}, r.Threads.SendKeys(ctx, p.ID, p.RunID, p.Items)
+		}),
+		bind(a, "core.thread.resize", "Resize the live terminal", "id cols rows", "", func(ctx context.Context, p threadDimensions) (struct{}, error) {
+			return struct{}{}, r.Threads.Resize(ctx, p.ID, p.RunID, p.Cols, p.Rows)
+		}),
 		bind(a, "core.thread.send", "Send a message or steer active generation", "id text", "", func(ctx context.Context, p core.ThreadSend) (core.ThreadSendAck, error) {
 			return r.Threads.SendRequest(ctx, p)
 		}),

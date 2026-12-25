@@ -8,10 +8,11 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/rpckit/sdk"
 )
 
-const Version = "1.6.0"
+const Version = "1.7.0"
 
 type SchemaCoreAgentAgent struct {
 	Capabilities    *[]string                    `json:"capabilities,omitempty"`
+	CurrentThreadId *string                      `json:"current_thread_id,omitempty"`
 	Cwd             *string                      `json:"cwd,omitempty"`
 	Digest          string                       `json:"digest"`
 	Effort          *string                      `json:"effort,omitempty"`
@@ -41,37 +42,44 @@ type SchemaCoreAgentAgentActivityPage struct {
 	Revision int64                          `json:"revision"`
 }
 type SchemaCoreAgentIteration struct {
-	Agent         string   `json:"agent"`
-	Cwd           *string  `json:"cwd,omitempty"`
-	Delivery      *string  `json:"delivery,omitempty"`
-	Digest        string   `json:"digest"`
-	EndedAt       *string  `json:"ended_at,omitempty"`
-	ErrorCode     *string  `json:"error_code,omitempty"`
-	ErrorMessage  *string  `json:"error_message,omitempty"`
-	ExecutionMode *string  `json:"execution_mode,omitempty"`
-	ExitCode      int      `json:"exit_code"`
-	Harness       *string  `json:"harness,omitempty"`
-	Id            string   `json:"id"`
-	Letters       *[]int64 `json:"letters,omitempty"`
-	Reason        *string  `json:"reason,omitempty"`
-	SessionId     *string  `json:"session_id,omitempty"`
-	SessionPolicy *string  `json:"session_policy,omitempty"`
-	StartedAt     string   `json:"started_at"`
-	Status        string   `json:"status"`
-	Trigger       string   `json:"trigger"`
-	TurnId        *string  `json:"turn_id,omitempty"`
+	Agent          string   `json:"agent"`
+	Cwd            *string  `json:"cwd,omitempty"`
+	Delivery       *string  `json:"delivery,omitempty"`
+	Digest         string   `json:"digest"`
+	Effort         *string  `json:"effort,omitempty"`
+	EndedAt        *string  `json:"ended_at,omitempty"`
+	ErrorCode      *string  `json:"error_code,omitempty"`
+	ErrorMessage   *string  `json:"error_message,omitempty"`
+	ExecutionMode  *string  `json:"execution_mode,omitempty"`
+	ExitCode       int      `json:"exit_code"`
+	Forked         *bool    `json:"forked,omitempty"`
+	Harness        *string  `json:"harness,omitempty"`
+	Id             string   `json:"id"`
+	Letters        *[]int64 `json:"letters,omitempty"`
+	Model          *string  `json:"model,omitempty"`
+	PermissionMode *string  `json:"permission_mode,omitempty"`
+	Reason         *string  `json:"reason,omitempty"`
+	SessionId      *string  `json:"session_id,omitempty"`
+	SessionPolicy  *string  `json:"session_policy,omitempty"`
+	StartedAt      string   `json:"started_at"`
+	Status         string   `json:"status"`
+	ThreadId       *string  `json:"thread_id,omitempty"`
+	Trigger        string   `json:"trigger"`
+	TurnId         *string  `json:"turn_id,omitempty"`
 }
 type SchemaCoreAgentSavedSession struct {
-	Cwd     string `json:"cwd"`
-	Digest  string `json:"digest"`
-	Harness string `json:"harness"`
-	Id      string `json:"id"`
+	Cwd           string  `json:"cwd"`
+	Digest        string  `json:"digest"`
+	ExecutionMode *string `json:"execution_mode,omitempty"`
+	Harness       string  `json:"harness"`
+	Id            string  `json:"id"`
 }
 type SchemaCoreHarnessCapabilities struct {
 	AcceptsOnStart     bool                              `json:"AcceptsOnStart"`
 	Effort             string                            `json:"Effort"`
 	ExclusiveHistory   bool                              `json:"ExclusiveHistory"`
 	Fields             map[string]SchemaCoreHarnessField `json:"Fields"`
+	Fork               string                            `json:"Fork"`
 	Harness            string                            `json:"Harness"`
 	HarnessOptions     map[string]SchemaCoreHarnessField `json:"HarnessOptions"`
 	History            string                            `json:"History"`
@@ -106,6 +114,7 @@ type SchemaCoreHarnessInspection struct {
 	Effort             string                            `json:"Effort"`
 	ExclusiveHistory   bool                              `json:"ExclusiveHistory"`
 	Fields             map[string]SchemaCoreHarnessField `json:"Fields"`
+	Fork               string                            `json:"Fork"`
 	Harness            string                            `json:"Harness"`
 	HarnessOptions     map[string]SchemaCoreHarnessField `json:"HarnessOptions"`
 	History            string                            `json:"History"`
@@ -163,25 +172,30 @@ type SchemaCoreIterationEvent struct {
 	ClientRequestId *string                                `json:"client_request_id,omitempty"`
 }
 type SchemaCoreIterationIteration struct {
-	Agent         string   `json:"agent"`
-	Cwd           *string  `json:"cwd,omitempty"`
-	Delivery      *string  `json:"delivery,omitempty"`
-	Digest        string   `json:"digest"`
-	EndedAt       *string  `json:"ended_at,omitempty"`
-	ErrorCode     *string  `json:"error_code,omitempty"`
-	ErrorMessage  *string  `json:"error_message,omitempty"`
-	ExecutionMode *string  `json:"execution_mode,omitempty"`
-	ExitCode      int      `json:"exit_code"`
-	Harness       *string  `json:"harness,omitempty"`
-	Id            string   `json:"id"`
-	Letters       *[]int64 `json:"letters,omitempty"`
-	Reason        *string  `json:"reason,omitempty"`
-	SessionId     *string  `json:"session_id,omitempty"`
-	SessionPolicy *string  `json:"session_policy,omitempty"`
-	StartedAt     string   `json:"started_at"`
-	Status        string   `json:"status"`
-	Trigger       string   `json:"trigger"`
-	TurnId        *string  `json:"turn_id,omitempty"`
+	Agent          string   `json:"agent"`
+	Cwd            *string  `json:"cwd,omitempty"`
+	Delivery       *string  `json:"delivery,omitempty"`
+	Digest         string   `json:"digest"`
+	Effort         *string  `json:"effort,omitempty"`
+	EndedAt        *string  `json:"ended_at,omitempty"`
+	ErrorCode      *string  `json:"error_code,omitempty"`
+	ErrorMessage   *string  `json:"error_message,omitempty"`
+	ExecutionMode  *string  `json:"execution_mode,omitempty"`
+	ExitCode       int      `json:"exit_code"`
+	Forked         *bool    `json:"forked,omitempty"`
+	Harness        *string  `json:"harness,omitempty"`
+	Id             string   `json:"id"`
+	Letters        *[]int64 `json:"letters,omitempty"`
+	Model          *string  `json:"model,omitempty"`
+	PermissionMode *string  `json:"permission_mode,omitempty"`
+	Reason         *string  `json:"reason,omitempty"`
+	SessionId      *string  `json:"session_id,omitempty"`
+	SessionPolicy  *string  `json:"session_policy,omitempty"`
+	StartedAt      string   `json:"started_at"`
+	Status         string   `json:"status"`
+	ThreadId       *string  `json:"thread_id,omitempty"`
+	Trigger        string   `json:"trigger"`
+	TurnId         *string  `json:"turn_id,omitempty"`
 }
 type SchemaCoreIterationIterationHistory struct {
 	Events []SchemaCoreIterationEvent `json:"events"`
@@ -331,6 +345,19 @@ type SchemaCoreThreadEvent struct {
 	Text            string                              `json:"Text"`
 	ClientRequestId *string                             `json:"client_request_id,omitempty"`
 }
+type SchemaCoreThreadIterationOutput struct {
+	Cwd         *string                  `json:"cwd,omitempty"`
+	Events      *[]SchemaCoreThreadEvent `json:"events,omitempty"`
+	Gap         *bool                    `json:"gap,omitempty"`
+	Id          string                   `json:"id"`
+	Permissions *[]SchemaCoreThreadEvent `json:"permissions,omitempty"`
+	Status      string                   `json:"status"`
+	Text        *string                  `json:"text,omitempty"`
+}
+type SchemaCoreThreadKeyItem struct {
+	Key  *string `json:"key,omitempty"`
+	Text *string `json:"text,omitempty"`
+}
 type SchemaCoreThreadPermissionOption struct {
 	Decision string `json:"decision"`
 	Id       string `json:"id"`
@@ -338,15 +365,23 @@ type SchemaCoreThreadPermissionOption struct {
 	Scope    string `json:"scope"`
 }
 type SchemaCoreThreadThread struct {
+	Agent          *string                     `json:"agent,omitempty"`
+	AgentInstance  *string                     `json:"agent_instance,omitempty"`
 	CreatedAt      string                      `json:"created_at"`
 	Cwd            string                      `json:"cwd"`
+	Digest         *string                     `json:"digest,omitempty"`
 	Effort         *string                     `json:"effort,omitempty"`
+	ExecutionMode  *string                     `json:"execution_mode,omitempty"`
+	ExitCode       *int                        `json:"exit_code,omitempty"`
 	Harness        string                      `json:"harness"`
 	HarnessOptions *map[string]json.RawMessage `json:"harness_options,omitempty"`
 	History        string                      `json:"history"`
 	Id             string                      `json:"id"`
+	IterationId    *string                     `json:"iteration_id,omitempty"`
+	LastRunId      *string                     `json:"last_run_id,omitempty"`
 	Model          *string                     `json:"model,omitempty"`
 	NativeTitle    *string                     `json:"native_title,omitempty"`
+	ParentThreadId *string                     `json:"parent_thread_id,omitempty"`
 	PermissionMode *string                     `json:"permission_mode,omitempty"`
 	Permissions    *[]SchemaCoreThreadEvent    `json:"permissions,omitempty"`
 	Proxied        *bool                       `json:"proxied,omitempty"`
@@ -701,8 +736,9 @@ type CoreIterationSendKeysParams struct {
 }
 type CoreIterationSendKeysResult struct{}
 type CoreIterationStartParams struct {
-	Name   string  `json:"name"`
-	Prompt *string `json:"prompt,omitempty"`
+	ExpectedThreadId *string `json:"expected_thread_id,omitempty"`
+	Name             string  `json:"name"`
+	Prompt           *string `json:"prompt,omitempty"`
 }
 type CoreIterationStartResult SchemaCoreIterationIteration
 type CoreIterationStatusParams struct {
@@ -778,6 +814,7 @@ type CoreThreadCancelResult struct{}
 type CoreThreadCreateParams struct {
 	Cwd            string                      `json:"cwd"`
 	Effort         *string                     `json:"effort,omitempty"`
+	ExecutionMode  *string                     `json:"execution_mode,omitempty"`
 	Harness        string                      `json:"harness"`
 	HarnessOptions *map[string]json.RawMessage `json:"harness_options,omitempty"`
 	Model          *string                     `json:"model,omitempty"`
@@ -792,6 +829,11 @@ type CoreThreadEventsParams struct {
 	RunId  string                  `json:"run_id"`
 	Seq    uint64                  `json:"seq"`
 }
+type CoreThreadForkParams struct {
+	Id     string  `json:"id"`
+	Prompt *string `json:"prompt,omitempty"`
+}
+type CoreThreadForkResult SchemaCoreThreadThread
 type CoreThreadGetParams struct {
 	Id string `json:"id"`
 }
@@ -802,25 +844,61 @@ type CoreThreadHistoryParams struct {
 }
 type CoreThreadHistoryResult []SchemaCoreThreadEvent
 type CoreThreadListParams struct {
-	Cwd *string `json:"cwd,omitempty"`
+	Agent  *string `json:"agent,omitempty"`
+	Before *string `json:"before,omitempty"`
+	Cwd    *string `json:"cwd,omitempty"`
 }
 type CoreThreadListResult []SchemaCoreThreadThread
+type CoreThreadLogsParams struct {
+	Id     string  `json:"id"`
+	Stream *string `json:"stream,omitempty"`
+}
+type CoreThreadLogsResult string
+type CoreThreadOutputParams struct {
+	Id string `json:"id"`
+}
+type CoreThreadOutputResult SchemaCoreThreadIterationOutput
 type CoreThreadRemoveParams struct {
 	Id string `json:"id"`
 }
 type CoreThreadRemoveResult struct{}
+type CoreThreadResizeParams struct {
+	Cols  int    `json:"cols"`
+	Id    string `json:"id"`
+	Rows  int    `json:"rows"`
+	RunId string `json:"run_id"`
+}
+type CoreThreadResizeResult struct{}
 type CoreThreadRespondParams struct {
 	Choice     string `json:"choice"`
 	Id         string `json:"id"`
 	Permission string `json:"permission"`
 }
 type CoreThreadRespondResult struct{}
+type CoreThreadScreenParams struct {
+	Id    string `json:"id"`
+	RunId string `json:"run_id"`
+}
+type CoreThreadScreenResult string
 type CoreThreadSendParams struct {
 	ClientRequestId *string `json:"client_request_id,omitempty"`
 	Id              string  `json:"id"`
+	RequestId       *string `json:"request_id,omitempty"`
+	RunId           *string `json:"run_id,omitempty"`
 	Text            string  `json:"text"`
 }
 type CoreThreadSendResult SchemaCoreThreadThreadSendAck
+type CoreThreadSendKeysParams struct {
+	Id    string                    `json:"id"`
+	Items []SchemaCoreThreadKeyItem `json:"items"`
+	RunId string                    `json:"run_id"`
+}
+type CoreThreadSendKeysResult struct{}
+type CoreThreadStartParams struct {
+	Id     string `json:"id"`
+	Prompt string `json:"prompt"`
+}
+type CoreThreadStartResult SchemaCoreThreadThread
 type CoreThreadUnloadParams struct {
 	Id string `json:"id"`
 }
@@ -1245,6 +1323,11 @@ func (v CoreThreadClient) Create(ctx context.Context, p CoreThreadCreateParams) 
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.thread.create", p, &out)
 	return out, err
 }
+func (v CoreThreadClient) Fork(ctx context.Context, p CoreThreadForkParams) (CoreThreadForkResult, error) {
+	var out CoreThreadForkResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.thread.fork", p, &out)
+	return out, err
+}
 func (v CoreThreadClient) Get(ctx context.Context, p CoreThreadGetParams) (CoreThreadGetResult, error) {
 	var out CoreThreadGetResult
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.thread.get", p, &out)
@@ -1263,9 +1346,27 @@ func (v CoreThreadClient) List(ctx context.Context, p CoreThreadListParams) (Cor
 func (v CoreThreadClient) WatchList(ctx context.Context, p CoreThreadListParams, onData func(CoreThreadListResult), onError func(error)) (func() error, error) {
 	return sdk.Watch(rpckit.WithAPIVersion(ctx, Version), v.c, "core.thread.list", p, onData, onError)
 }
+func (v CoreThreadClient) Logs(ctx context.Context, p CoreThreadLogsParams) (CoreThreadLogsResult, error) {
+	var out CoreThreadLogsResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.thread.logs", p, &out)
+	return out, err
+}
+func (v CoreThreadClient) Output(ctx context.Context, p CoreThreadOutputParams) (CoreThreadOutputResult, error) {
+	var out CoreThreadOutputResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.thread.output", p, &out)
+	return out, err
+}
+func (v CoreThreadClient) WatchOutput(ctx context.Context, p CoreThreadOutputParams, onData func(CoreThreadOutputResult), onError func(error)) (func() error, error) {
+	return sdk.Watch(rpckit.WithAPIVersion(ctx, Version), v.c, "core.thread.output", p, onData, onError)
+}
 func (v CoreThreadClient) Remove(ctx context.Context, p CoreThreadRemoveParams) (CoreThreadRemoveResult, error) {
 	var out CoreThreadRemoveResult
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.thread.remove", p, &out)
+	return out, err
+}
+func (v CoreThreadClient) Resize(ctx context.Context, p CoreThreadResizeParams) (CoreThreadResizeResult, error) {
+	var out CoreThreadResizeResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.thread.resize", p, &out)
 	return out, err
 }
 func (v CoreThreadClient) Respond(ctx context.Context, p CoreThreadRespondParams) (CoreThreadRespondResult, error) {
@@ -1273,9 +1374,24 @@ func (v CoreThreadClient) Respond(ctx context.Context, p CoreThreadRespondParams
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.thread.respond", p, &out)
 	return out, err
 }
+func (v CoreThreadClient) Screen(ctx context.Context, p CoreThreadScreenParams) (CoreThreadScreenResult, error) {
+	var out CoreThreadScreenResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.thread.screen", p, &out)
+	return out, err
+}
 func (v CoreThreadClient) Send(ctx context.Context, p CoreThreadSendParams) (CoreThreadSendResult, error) {
 	var out CoreThreadSendResult
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.thread.send", p, &out)
+	return out, err
+}
+func (v CoreThreadClient) SendKeys(ctx context.Context, p CoreThreadSendKeysParams) (CoreThreadSendKeysResult, error) {
+	var out CoreThreadSendKeysResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.thread.send-keys", p, &out)
+	return out, err
+}
+func (v CoreThreadClient) Start(ctx context.Context, p CoreThreadStartParams) (CoreThreadStartResult, error) {
+	var out CoreThreadStartResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.thread.start", p, &out)
 	return out, err
 }
 func (v CoreThreadClient) Unload(ctx context.Context, p CoreThreadUnloadParams) (CoreThreadUnloadResult, error) {

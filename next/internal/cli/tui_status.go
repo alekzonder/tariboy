@@ -10,6 +10,8 @@ import (
 
 func threadActivity(t core.Thread) string {
 	switch t.Status {
+	case "running", "completed", "failed", "canceled", "timeout":
+		return agentActivity(core.Agent{}, core.Iteration{Status: t.Status, Reason: t.Reason, ExecutionMode: t.ExecutionMode})
 	case "permission":
 		return "Approve"
 	case "starting":

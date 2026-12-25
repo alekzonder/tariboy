@@ -16,12 +16,12 @@ const browserProtocol = "tariboy.v1"
 const ticketLifetime = 30 * time.Second
 
 type ticketBinding struct {
-	host, origin, path, id string
-	certificate            [32]byte
+	host, origin, path, id, run string
+	certificate                 [32]byte
 }
 
-func (a Access) binding(q *http.Request, path, id string) ticketBinding {
-	b := ticketBinding{host: q.Host, origin: q.Header.Get("Origin"), path: path, id: id}
+func (a Access) binding(q *http.Request, path, id, run string) ticketBinding {
+	b := ticketBinding{host: q.Host, origin: q.Header.Get("Origin"), path: path, id: id, run: run}
 	if a.Kind == Public {
 		b.certificate = sha256.Sum256(q.TLS.PeerCertificates[0].Raw)
 	}
@@ -76,16 +76,18 @@ func (s *Server) issueTicket(w http.ResponseWriter, q *http.Request) {
 	var request struct {
 		Target string          `json:"target"`
 		ID     json.RawMessage `json:"id"`
+		RunID  json.RawMessage `json:"run_id"`
 	}
 	d := json.NewDecoder(http.MaxBytesReader(w, q.Body, 4096))
 	d.DisallowUnknownFields()
-	var id string
+	var id, run string
 	if q.URL.RawQuery != "" || d.Decode(&request) != nil || d.Decode(new(any)) != io.EOF ||
-		!(request.Target == "rpc" && request.ID == nil || request.Target == "terminal" && json.Unmarshal(request.ID, &id) == nil && id != "") {
+		request.RunID != nil && (json.Unmarshal(request.RunID, &run) != nil || run == "") ||
+		!(request.Target == "rpc" && request.ID == nil && run == "" || request.Target == "terminal" && json.Unmarshal(request.ID, &id) == nil && terminalTarget(id, run)) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	key := s.tickets.issue(q, s.access.binding(q, "/"+request.Target, id))
+	key := s.tickets.issue(q, s.access.binding(q, "/"+request.Target, id, run))
 	if key == "" {
 		s.reject(w, q, http.StatusTooManyRequests)
 		return
@@ -129,7 +131,7 @@ func (s *Server) redeem(q *http.Request) (*http.Request, bool) {
 		return nil, false
 	}
 	v.cleanup.Stop()
-	if !v.expires.After(time.Now()) || v.binding != s.access.binding(q, q.URL.Path, q.URL.Query().Get("id")) {
+	if !v.expires.After(time.Now()) || v.binding != s.access.binding(q, q.URL.Path, q.URL.Query().Get("id"), q.URL.Query().Get("run_id")) {
 		return nil, false
 	}
 	q = q.Clone(q.Context())

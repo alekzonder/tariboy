@@ -175,7 +175,7 @@ type Stream = {
 }
 
 type Cursor = { id: string, run_id?: string, after?: bigint }
-type TerminalOptions = { id: string, cols: number, rows: number }
+type TerminalOptions = { id: string, run_id?: string, cols: number, rows: number }
 type Options = { baseUrl: string, auth: Auth }
 type OnError = (error: Error) => void
 type Observer = { next: (data: unknown) => void, onError: OnError }
@@ -397,10 +397,11 @@ export class Connection {
     if (terminal) {
       const { id, cols, rows } = terminal
       url.search = new URLSearchParams({ id, cols: String(cols), rows: String(rows) }).toString()
+      if (terminal.run_id !== undefined) url.searchParams.set('run_id', terminal.run_id)
     }
     const protocols: string[] = []
     if (this.#mode !== 'anonymous') {
-      const ticket = await this.#fetch('ws-ticket', encode({ target, id: terminal?.id }), signal)
+      const ticket = await this.#fetch('ws-ticket', encode({ target, id: terminal?.id, run_id: terminal?.run_id }), signal)
       if (!object(ticket) || typeof ticket.ticket !== 'string' || !/^[\w-]+$/.test(ticket.ticket)) {
         throw new ProtocolError('Invalid WebSocket ticket')
       }
@@ -716,7 +717,7 @@ export class Connection {
 
   async terminal(options: TerminalOptions, onData: (data: Uint8Array) => void, onError: OnError) {
     dimensions(options.cols, options.rows)
-    if (!options.id) throw new TypeError('Iteration ID required')
+    if (!options.id) throw new TypeError('Terminal ID required')
     const socket = await this.#open(options)
     this.#terminals.add(socket)
     socket.binaryType = 'arraybuffer'

@@ -39,13 +39,14 @@ var modeLabels = map[string]string{
 func (f *commandForm) defaultMode(key string) string {
 	switch key {
 	case "execution_mode":
+		if f.key == "thread create" {
+			return "session"
+		}
 		if f.key == "agent create" && f.values["harness"] != "" {
 			return harnesskit.DefaultExecutionMode(f.values["harness"])
 		}
 	case "session_policy":
-		if f.mode() == "session" {
-			return "fresh"
-		}
+		return "fresh"
 	}
 	return ""
 }
@@ -71,7 +72,7 @@ type fieldOptions struct {
 
 func (f *commandForm) mode() string {
 	if strings.HasPrefix(f.key, "thread ") {
-		return "session"
+		return cmp.Or(f.values["execution_mode"], "session")
 	}
 	if f.key == "agent create" && f.values["execution_mode"] == "" {
 		return harnesskit.DefaultExecutionMode(f.values["harness"])
@@ -87,7 +88,7 @@ func (f *commandForm) fieldOptions(field ck.Field) fieldOptions {
 	if field.Repeatable {
 		o.help += " · JSON array"
 	}
-	if f.key == "iteration send-keys" && field.Key == "items" {
+	if strings.HasSuffix(f.key, " send-keys") && field.Key == "items" {
 		o.help = "Type text or JSON · F7 append key"
 	}
 	if f.key == "agent assign" && field.Key == "ref" {
@@ -113,17 +114,14 @@ func (f *commandForm) fieldOptions(field ck.Field) fieldOptions {
 			o.help = "Choose an image first · JSON array"
 		}
 	case "harness":
-		if mode == "session" && (f.key != "agent create" || f.values["execution_mode"] != "") {
+		if mode != "session" && strings.HasPrefix(f.key, "thread ") {
+			o.values = []string{"claude", "codex", "cursor", "opencode", "stub"}
+		} else if mode == "session" && (f.key != "agent create" || f.values["execution_mode"] != "") {
 			o.values = []string{"claude", "codex", "opencode"}
 		}
 	case "execution_mode":
 		if caps, err := harnesskit.Catalog(name, "exec"); err == nil {
 			o.values = caps.Modes
-		}
-	case "session_policy":
-		if mode != "session" {
-			o.values = nil
-			o.help = "Select Session under Run to resume context"
 		}
 	case "permission_mode", "model", "effort":
 		return f.harnessOptions(field, mode, name)
@@ -164,7 +162,7 @@ func (o fieldOptions) hint() string {
 
 func (m *workspace) pickSetting(p *page) tea.Cmd {
 	o := p.form.options
-	if p.form.key == "iteration send-keys" && p.form.def.Fields[p.cursor].Key == "items" {
+	if strings.HasSuffix(p.form.key, " send-keys") && p.form.def.Fields[p.cursor].Key == "items" {
 		return m.keyPicker(p.form)
 	}
 	if o.command == "" {

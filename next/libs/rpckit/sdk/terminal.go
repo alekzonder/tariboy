@@ -20,6 +20,18 @@ func validSize(cols, rows int) bool { return cols > 0 && cols <= 65535 && rows >
 
 // Terminal opens an independent binary terminal for this account.
 func (c *Connection) Terminal(ctx context.Context, id string, cols, rows int) (*Terminal, error) {
+	return c.openTerminal(ctx, id, "", cols, rows)
+}
+
+// ThreadTerminal attaches only to the specified live run.
+func (c *Connection) ThreadTerminal(ctx context.Context, id, runID string, cols, rows int) (*Terminal, error) {
+	if runID == "" {
+		return nil, errors.New("missing terminal run ID")
+	}
+	return c.openTerminal(ctx, id, runID, cols, rows)
+}
+
+func (c *Connection) openTerminal(ctx context.Context, id, runID string, cols, rows int) (*Terminal, error) {
 	if id == "" || !validSize(cols, rows) {
 		return nil, errors.New("invalid terminal id or size")
 	}
@@ -30,6 +42,9 @@ func (c *Connection) Terminal(ctx context.Context, id string, cols, rows int) (*
 	ctx, cancel := s.deadline(ctx)
 	defer cancel()
 	params := url.Values{"id": {id}, "cols": {strconv.Itoa(cols)}, "rows": {strconv.Itoa(rows)}}
+	if runID != "" {
+		params.Set("run_id", runID)
+	}
 	conn, _, err := websocket.Dial(ctx, c.base+"/terminal?"+params.Encode(), &websocket.DialOptions{HTTPClient: &c.client, HTTPHeader: s.rpc.Header})
 	if err != nil {
 		return nil, s.checkError(err)

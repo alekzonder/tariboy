@@ -109,7 +109,7 @@ func TestThreadRecoveryDisconnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("TARIBOY_RPC_URL", server.URL+"/rpc")
-	err = threadStream(ctx, config.Config{TokenFile: token}, "id", nil, io.Discard, true)
+	err = threadStream(ctx, config.Config{TokenFile: token}, "id", "", nil, io.Discard, true)
 	if e, ok := errors.AsType[*rpckit.Error](err); !ok || e.Code != -32003 || watches.Load() != 4 {
 		t.Fatal(err, watches.Load())
 	}
@@ -154,6 +154,36 @@ func TestThreadInputAndDisplay(t *testing.T) {
 	for _, want := range []string{"start?[2J", "[tool] done file", "Permission perm_1 read", "guide.md", "allow_session · Allow for this session", "Permission perm_2 read?", `Choices ["allow" "deny"]`} {
 		if err != nil || !strings.Contains(out.String(), want) {
 			t.Fatalf("missing %q in %q: %v", want, out.String(), err)
+		}
+	}
+}
+
+func TestAgentChatPinsObservedTurn(t *testing.T) {
+	var reg rpckit.Registry
+	reg.SetFallback(func(ctx context.Context, method string, params json.RawMessage) (any, error) {
+		if method == "core.thread.get" {
+			return map[string]string{"id": "thread_a", "agent": "bob", "run_id": "run_a", "request_id": "turn_a", "status": "generating"}, nil
+		}
+		var fields map[string]string
+		if err := json.Unmarshal(params, &fields); err != nil || fields["id"] != "thread_a" || fields["run_id"] != "run_a" || fields["request_id"] != "turn_a" {
+			t.Error(method, fields, err)
+		}
+		return struct{}{}, nil
+	})
+	srv := httptest.NewServer(&reg)
+	defer srv.Close()
+	p, err := rpckit.Dial(t.Context(), "ws"+strings.TrimPrefix(srv.URL, "http"), srv.Client(), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	v := threadView{client: &rpckit.HTTPClient{URL: srv.URL}, id: core.ThreadID{ID: "thread_a"}, out: io.Discard}
+	if err := v.status(t.Context(), p, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{"steer", "/cancel"} {
+		if err := v.input(t.Context(), line); err != nil {
+			t.Fatal(err)
 		}
 	}
 }

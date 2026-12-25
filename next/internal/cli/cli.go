@@ -290,12 +290,13 @@ func (o options) execute(ctx context.Context, commands remote.Catalog, b remote.
 		}
 		return err
 	case "thread.watch", "thread.attach":
-		if b.Definition.Path == "thread.watch" {
+		if path == "thread.watch" {
 			in = nil
 		}
-		return threadStream(ctx, c, p["id"].(string), in, out, o.machine)
+		runID, _ := p["run_id"].(string)
+		return threadStream(ctx, c, p["id"].(string), runID, in, out, o.machine)
 	case "iteration.attach":
-		return attach(ctx, c, p["id"].(string), in, out)
+		return attach(ctx, c, p["id"].(string), "", in, out)
 	}
 	if b.Definition.Model == "local" {
 		return local.Run(ctx, c, o.config, strings.Split(b.Definition.Path, "."), o.machine, out)

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -94,6 +95,9 @@ func TestSessionReadsAreWatchableCommands(t *testing.T) {
 		found := false
 		for _, cmd := range a.Commands {
 			if cmd.Method == name && len(cmd.Watch) > 0 && cmd.Definition != nil {
+				if name == "core.agent.activity" && !slices.Contains(cmd.Watch, "thread.changed") {
+					t.Error("activity revision will miss changes to older thread pages")
+				}
 				found = true
 			}
 		}
@@ -133,4 +137,86 @@ func TestPermissionDiagnostics(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestThreadProcessCommands(t *testing.T) {
+	r, err := core.Open(core.Options{BaseDir: t.TempDir(), RuntimeDir: t.TempDir(), ShimBin: "true", MailBin: "true", Environment: []string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	a, err := New(r, Identity{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(method string, in, out any) error {
+		return a.Registry.Call(t.Context(), "core.thread."+method, in, out)
+	}
+	cwd := t.TempDir()
+	var th core.Thread
+	if err := call("create", map[string]string{"harness": "stub", "permission_mode": "default", "cwd": cwd, "execution_mode": "exec"}, &th); err != nil || th.ExecutionMode != "exec" {
+		t.Fatal(th, err)
+	}
+	var rows []core.Thread
+	if err := call("list", map[string]string{"cwd": cwd, "agent": "bob"}, &rows); err != nil || len(rows) != 0 {
+		t.Fatal(rows, err)
+	}
+	id := th.ID
+	if err := call("send", map[string]string{"id": id, "text": "late", "run_id": "old"}, nil); err == nil {
+		t.Fatal("stale send accepted")
+	}
+	if err := call("get", map[string]string{"id": id}, &th); err != nil || th.Status != "new" {
+		t.Fatal(th, err)
+	}
+}
+
+func TestThreadOperatorCommands(t *testing.T) {
+	a, err := New(nil, Identity{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for method, args := range map[string]string{
+		"core.thread.list":      "--agent bob --before thread_a",
+		"core.thread.start":     "id --prompt run",
+		"core.thread.fork":      "id --prompt continue",
+		"core.thread.send":      "id text --run-id run --request-id turn",
+		"core.thread.logs":      "id stdout",
+		"core.thread.output":    "id",
+		"core.thread.screen":    "id --run-id run",
+		"core.thread.resize":    "id 80 20 --run-id run",
+		"core.thread.send-keys": `id --run-id run --items [{"key":"Enter"}]`,
+		"core.iteration.start":  "bob --expected-thread-id id",
+	} {
+		found := false
+		for _, cmd := range a.Commands {
+			if cmd.Method != method {
+				continue
+			}
+			found = true
+			if _, err := cmd.Definition.Parse(strings.Fields(args)); err != nil {
+				t.Error(method, err)
+			}
+		}
+		if !found {
+			t.Error("missing", method)
+		}
+	}
+}
+
+func TestThreadListWatchesLiveAgentState(t *testing.T) {
+	a, err := New(nil, Identity{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, cmd := range a.Commands {
+		if cmd.Method == "core.thread.list" {
+			for _, event := range []string{"iteration.output", "core.agent.removed"} {
+				if !slices.ContainsFunc(cmd.Watch, func(prefix string) bool { return strings.HasPrefix(event, prefix) }) {
+					t.Error("missing refresh for", event)
+				}
+			}
+			return
+		}
+	}
+	t.Fatal("late approvals and turn IDs would not refresh before agent completion")
 }

@@ -14,7 +14,14 @@ import (
 var actionLabels = map[string]string{
 	"thread history":      "View history",
 	"thread get":          "Thread details",
-	"thread cancel":       "Cancel current turn",
+	"thread cancel":       "Cancel current run",
+	"thread fork":         "Fork session",
+	"thread start":        "Start process",
+	"thread logs":         "View logs",
+	"thread attach":       "Attach terminal",
+	"thread screen":       "Terminal preview",
+	"thread resize":       "Resize terminal",
+	"thread send-keys":    "Send terminal keys",
 	"thread unload":       "Unload session",
 	"thread remove":       "Remove thread",
 	"iteration start":     "Start one iteration",
@@ -87,20 +94,9 @@ func (m *workspace) actionMenu(s sessionRow) tea.Cmd {
 	}
 	switch a := s.settings.(type) {
 	case core.Thread:
-		if a.Status == "generating" || a.Status == "permission" {
-			items = append(items, m.action("thread cancel", s.id))
-		}
-		if a.CanReadHistory() {
-			items = append(items, m.action("thread history", s.id))
-		}
-		items = append(items, m.action("thread get", s.id))
-		if a.Status == "ready" && a.Resume == harnesskit.Supported {
-			more = append(more, m.action("thread unload", s.id))
-		}
-		more = append(more, m.inspectAction("transcript", map[string]string{"thread": s.id}), m.inspectAction("daemon usage", map[string]string{"thread": s.id}))
-		if a.Status == "ready" || a.Status == "new" || a.Status == "unloaded" || a.Status == "lost" || a.Status == "interrupted" {
-			remove = "thread remove"
-		}
+		var actions []choice
+		actions, more, remove = m.threadActions(a)
+		items = append(items, actions...)
 	case core.Agent:
 		var actions []choice
 		actions, more, remove = m.agentActions(s, a)
@@ -115,7 +111,9 @@ func (m *workspace) actionMenu(s sessionRow) tea.Cmd {
 			return m.back()
 		}})
 	}
-	items = append(items, choice{"Edit settings", "F6", m.settings})
+	if th, ok := s.settings.(core.Thread); !ok || th.Agent == "" {
+		items = append(items, choice{"Edit settings", "F6", m.settings})
+	}
 	if remove != "" {
 		more = append(more, m.action(remove, s.id))
 	}
@@ -129,6 +127,49 @@ func (m *workspace) actionMenu(s sessionRow) tea.Cmd {
 	return nil
 }
 
+func canFork(t core.Thread) bool {
+	return t.Harness == "codex" && t.SessionID != "" && t.Status != "lost" && (t.RunID == "" || t.Agent == "" && t.Status == "ready")
+}
+
+func (m *workspace) threadActions(t core.Thread) (items, more []choice, remove string) {
+	active := t.RunID != "" && t.Reason != "canceled"
+	if active && (t.Agent != "" || processThread(t) || t.RequestID != "") {
+		items = append(items, m.action("thread cancel", t.ID))
+	}
+	if active && t.ExecutionMode == "tmux" {
+		for _, key := range []string{"thread attach", "thread screen", "thread send-keys", "thread resize"} {
+			items = append(items, m.action(key, t.ID))
+		}
+	}
+	if t.Agent == "" && processThread(t) && t.RunID == "" {
+		items = append(items, m.action("thread start", t.ID))
+	}
+	if t.CanReadHistory() {
+		items = append(items, m.action("thread history", t.ID))
+	}
+	if canFork(t) {
+		fork := m.action("thread fork", t.ID)
+		if t.Agent != "" && m.threadAgent(t.Agent).SessionPolicy == "fresh" {
+			fork.label = "Continue"
+			fork.detail = "Fork this session into a new agent iteration"
+		}
+		items = append(items, fork)
+	}
+	items = append(items, m.action("thread logs", t.ID), m.action("thread get", t.ID))
+	if t.Agent != "" {
+		items = append(items, choice{"Open agent", t.Agent, func() tea.Cmd { return m.open(target{"agent", t.Agent}) }})
+	} else {
+		if t.Status == "ready" && t.Resume == harnesskit.Supported {
+			more = append(more, m.action("thread unload", t.ID))
+		}
+		if t.RunID == "" || t.Status == "ready" {
+			remove = "thread remove"
+		}
+	}
+	more = append(more, m.inspectAction("transcript", map[string]string{"thread": t.ID}), m.inspectAction("daemon usage", map[string]string{"thread": t.ID}))
+	return items, more, remove
+}
+
 func (m *workspace) action(key, id string) choice {
 	field := "id"
 	if strings.HasPrefix(key, "agent ") || key == "iteration start" {
@@ -137,12 +178,21 @@ func (m *workspace) action(key, id string) choice {
 	params := map[string]string{field: id}
 	item := m.command(key, params)
 	switch key {
+	case "thread attach", "thread screen", "thread send-keys", "thread resize":
+		observed, _ := m.current().settings.(core.Thread)
+		params["run_id"] = observed.RunID
+		if key == "thread screen" {
+			return m.inspectAction(key, params)
+		}
+		if key == "thread attach" {
+			item.run = func() tea.Cmd { return m.runAction(key, params) }
+		}
 	case "thread cancel":
 		observed, _ := m.current().settings.(core.Thread)
 		params["run_id"], params["request_id"] = observed.RunID, observed.RequestID
 		item.run = func() tea.Cmd {
 			current, ok := m.current().settings.(core.Thread)
-			if !ok || current.ID != id || current.RunID == "" || current.RequestID == "" || current.RunID != observed.RunID || current.RequestID != observed.RequestID {
+			if !ok || current.ID != id || current.RunID == "" || current.RunID != observed.RunID || current.RequestID != observed.RequestID {
 				m.notice = "Turn changed · refresh with F5"
 				return nil
 			}
@@ -150,7 +200,7 @@ func (m *workspace) action(key, id string) choice {
 		}
 	case "iteration cancel", "iteration attach", "thread unload", "agent start", "agent stop":
 		item.run = func() tea.Cmd { return m.runAction(key, params) }
-	case "thread get", "thread history", "agent get", "iteration get", "iteration history", "iteration logs", "iteration status", "iteration screen":
+	case "thread get", "thread logs", "thread history", "agent get", "iteration get", "iteration history", "iteration logs", "iteration status", "iteration screen":
 		return m.inspectAction(key, params)
 	}
 	return item
@@ -160,7 +210,7 @@ func (m *workspace) runAction(key string, params map[string]string) tea.Cmd {
 	if m.busy {
 		return nil
 	}
-	if key == "iteration attach" {
+	if key == "iteration attach" || key == "thread attach" {
 		m.form(key, params)
 		return m.submit(m.top())
 	}
@@ -203,6 +253,9 @@ func (m *workspace) iterationActions(it core.Iteration) []choice {
 	}
 	if it.ExecutionMode == "session" {
 		add("iteration history")
+	}
+	if it.ThreadID != "" {
+		items = append(items, choice{"Open thread", it.ThreadID, func() tea.Cmd { return m.open(target{"thread", it.ThreadID}) }})
 	}
 	add("iteration logs", "iteration get")
 	return items
@@ -376,6 +429,9 @@ func (m *workspace) agentActions(s sessionRow, a core.Agent) (items, more []choi
 	}
 	if it.ID != "" && it.Status == "running" {
 		items = append(items, m.iterationActions(it)...)
+	}
+	if a.CurrentThreadID != "" && a.CurrentThreadID != it.ThreadID {
+		items = append(items, choice{"Open current thread", a.CurrentThreadID, func() tea.Cmd { return m.open(target{"thread", a.CurrentThreadID}) }})
 	}
 	if a.Running {
 		items = append(items, m.action("agent stop", s.id))

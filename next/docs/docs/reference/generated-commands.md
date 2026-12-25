@@ -1232,11 +1232,12 @@ Arguments:
   <name> or --name  Agent name (string)
 
 Options:
-      --prompt <prompt>  Instructions for this run only (string)
-  -h, --help             Show help
-  -v, --verbose          Show detailed progress
-      --debug            Show diagnostic messages
-      --json             Output JSON
+      --prompt <prompt>                          Instructions for this run only (string)
+      --expected-thread-id <expected-thread-id>  Start only if this is the current persistent thread (string)
+  -h, --help                                     Show help
+  -v, --verbose                                  Show detailed progress
+      --debug                                    Show diagnostic messages
+      --json                                     Output JSON
 
 Examples:
   tariboy iteration start worker
@@ -2042,18 +2043,19 @@ Examples:
 ## thread attach
 
 ~~~text
-Chat with a thread
-Interactive input only, without --json. Send one line at a time. Use /respond REQUEST CHOICE, /cancel or /exit to detach without stopping work.
+Chat with a session or attach to a tmux thread
+Use --run-id RUN to attach to tmux and Ctrl+] to detach. In a session use /respond REQUEST CHOICE, /cancel or /exit.
 Usage: tariboy thread attach <id> [options]
 
 Arguments:
   <id> or --id  Thread ID (string)
 
 Options:
-  -h, --help     Show help
-  -v, --verbose  Show detailed progress
-      --debug    Show diagnostic messages
-      --json     Output JSON
+      --run-id <run-id>  Expected tmux run ID (string)
+  -h, --help             Show help
+  -v, --verbose          Show detailed progress
+      --debug            Show diagnostic messages
+      --json             Output JSON
 
 Examples:
   tariboy thread attach ID
@@ -2091,10 +2093,11 @@ Register settings without sending a message. Unload before changing active harne
 Usage: tariboy thread create --harness <harness> --cwd <cwd> [options]
 
 Required options:
-      --harness <harness>  Session harness (string)
+      --harness <harness>  Harness name (string)
       --cwd <cwd>          Working directory (string)
 
 Options:
+      --execution-mode <execution-mode>    Execution mode (default session) (string; one of session, exec, tmux)
       --title <title>                      Conversation title (string)
       --model <model>                      Model identifier (string)
       --effort <effort>                    Reasoning effort (string)
@@ -2107,6 +2110,29 @@ Options:
 
 Examples:
   tariboy thread create --harness codex --cwd .
+
+See also: tariboy thread get
+~~~
+
+## thread fork
+
+~~~text
+Fork a native session into a new thread
+Create an independent native session. An agent fork starts one iteration and requires a prompt. Omit the prompt for a standalone fork.
+Usage: tariboy thread fork <id> [options]
+
+Arguments:
+  <id> or --id  Thread ID (string)
+
+Options:
+      --prompt <prompt>  Instructions for the new agent iteration (string)
+  -h, --help             Show help
+  -v, --verbose          Show detailed progress
+      --debug            Show diagnostic messages
+      --json             Output JSON
+
+Examples:
+  tariboy thread fork ID
 
 See also: tariboy thread get
 ~~~
@@ -2160,21 +2186,69 @@ See also: tariboy thread get
 
 ~~~text
 List conversations
-Filter independent conversations by working directory.
+Read newest threads first. Pass the last ID to --before until the page is empty.
 Usage: tariboy thread list [options]
 
 Options:
-      --cwd <cwd>  Working directory (string)
-      --watch      Follow changes
-  -h, --help       Show help
-  -v, --verbose    Show detailed progress
-      --debug      Show diagnostic messages
-      --json       Output JSON
+      --cwd <cwd>        Working directory (string)
+      --agent <agent>    Agent name (string)
+      --before <before>  Last thread ID from the previous page (string)
+      --watch            Follow changes
+  -h, --help             Show help
+  -v, --verbose          Show detailed progress
+      --debug            Show diagnostic messages
+      --json             Output JSON
 
 Examples:
-  tariboy thread list --cwd .
+  tariboy thread list --agent worker
 
 See also: tariboy thread get
+~~~
+
+## thread logs
+
+~~~text
+Read the latest thread journal or a single log stream
+Read the latest process logs. Use iteration logs to select an earlier agent run.
+Usage: tariboy thread logs <id> [<stream>] [options]
+
+Arguments:
+  <id> or --id          Thread ID (string)
+  <stream> or --stream  Read a single raw stream (string; one of stdout, stderr, shim, core)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy thread logs ID stderr
+
+See also: tariboy thread output
+~~~
+
+## thread output
+
+~~~text
+Read the current thread output
+Watch bounded events, terminal output or the journal for a thread.
+Usage: tariboy thread output <id> [options]
+
+Arguments:
+  <id> or --id  Thread ID (string)
+
+Options:
+      --watch    Follow changes
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy thread output ID
+
+See also: tariboy thread logs
 ~~~
 
 ## thread remove
@@ -2197,6 +2271,33 @@ Examples:
   tariboy thread remove ID
 
 See also: tariboy thread list
+~~~
+
+## thread resize
+
+~~~text
+Resize the live terminal
+Use the active run ID from thread get. Resize requires an attached terminal.
+Usage: tariboy thread resize <id> <cols> <rows> --run-id <run-id> [options]
+
+Arguments:
+  <id> or --id      Thread ID (string)
+  <cols> or --cols  Terminal width in columns (int)
+  <rows> or --rows  Terminal height in rows (int)
+
+Required options:
+      --run-id <run-id>  Active tmux run ID (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy thread resize ID 120 40 --run-id RUN
+
+See also: tariboy thread attach
 ~~~
 
 ## thread respond
@@ -2223,11 +2324,36 @@ Examples:
 See also: tariboy thread get
 ~~~
 
+## thread screen
+
+~~~text
+Capture a running tmux pane
+Use the active run ID from thread get. Resize requires an attached terminal.
+Usage: tariboy thread screen <id> --run-id <run-id> [options]
+
+Arguments:
+  <id> or --id  Thread ID (string)
+
+Required options:
+      --run-id <run-id>  Active tmux run ID (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy thread screen ID --run-id RUN
+
+See also: tariboy thread attach
+~~~
+
 ## thread send
 
 ~~~text
 Send a message or steer active generation
-Returns on delivery. Check status and history before retrying an uncertain delivery.
+Supply run and request IDs to steer a session, or the run ID for live tmux. Use iteration start for a current persistent agent thread or thread fork for a past session. Never replay uncertain input.
 Usage: tariboy thread send <id> <text> [options]
 
 Arguments:
@@ -2235,6 +2361,8 @@ Arguments:
   <text> or --text  Message to the harness (string)
 
 Options:
+      --run-id <run-id>                        Expected active run ID (string)
+      --request-id <request-id>                Expected active request ID (string)
       --client-request-id <client-request-id>  Match the reply to its live user event (up to 128 bytes). Reusing an ID sends again. (string)
   -h, --help                                   Show help
   -v, --verbose                                Show detailed progress
@@ -2245,6 +2373,57 @@ Examples:
   tariboy thread send ID 'Check the build'
 
 See also: tariboy thread get
+~~~
+
+## thread send-keys
+
+~~~text
+Write ordered text and keys to a running tmux pane
+Use exactly one text or key per item. No automatic Enter. Never replay uncertain input.
+Usage: tariboy thread send-keys <id> --items <items> --run-id <run-id> [options]
+
+Arguments:
+  <id> or --id  Thread ID (string)
+
+Required options:
+      --items <items>    JSON array of 1 to 256 items totaling at most 64 KiB (object; repeatable)
+      --run-id <run-id>  Active tmux run ID (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy thread send-keys ID --items '[{"text":"Enter"},{"key":"Enter"}]' --run-id RUN
+
+See also: tariboy thread screen
+~~~
+
+## thread start
+
+~~~text
+Start a standalone process
+Explicitly launch or restart a standalone exec or tmux process.
+Usage: tariboy thread start <id> --prompt <prompt> [options]
+
+Arguments:
+  <id> or --id  Thread ID (string)
+
+Required options:
+      --prompt <prompt>  Input for this process (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy thread start ID --prompt 'Check the build'
+
+See also: tariboy thread output
 ~~~
 
 ## thread unload
@@ -2280,7 +2459,7 @@ Arguments:
   <id> or --id  Thread ID (string)
 
 Options:
-      --harness <harness>                  Session harness (string)
+      --harness <harness>                  Harness name (string)
       --cwd <cwd>                          Working directory (string)
       --title <title>                      Conversation title (string)
       --model <model>                      Model identifier (string)

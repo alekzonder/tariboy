@@ -2,10 +2,10 @@
   "openrpc": "1.4.0",
   "info": {
     "title": "core",
-    "version": "1.6.0"
+    "version": "1.7.0"
   },
   "x-tariboy-apis": {
-    "core": "1.6.0"
+    "core": "1.7.0"
   },
   "methods": [
     {
@@ -1525,6 +1525,13 @@
           }
         },
         {
+          "name": "expected_thread_id",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
           "name": "prompt",
           "required": false,
           "schema": {
@@ -2297,6 +2304,18 @@
           }
         },
         {
+          "name": "execution_mode",
+          "required": false,
+          "schema": {
+            "enum": [
+              "session",
+              "exec",
+              "tmux"
+            ],
+            "type": "string"
+          }
+        },
+        {
           "name": "harness_options",
           "required": false,
           "schema": {
@@ -2404,6 +2423,52 @@
       "x-tariboy-direction": "server-to-client"
     },
     {
+      "name": "core.thread.fork",
+      "summary": "Fork a native session into a new thread",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "prompt",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.thread.Thread"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
       "name": "core.thread.get",
       "summary": "Read conversation status and pending permissions",
       "paramStructure": "by-name",
@@ -2500,6 +2565,20 @@
       "paramStructure": "by-name",
       "params": [
         {
+          "name": "agent",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "before",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
           "name": "cwd",
           "required": false,
           "schema": {
@@ -2545,12 +2624,170 @@
       }
     },
     {
+      "name": "core.thread.logs",
+      "summary": "Read the latest thread journal or a single log stream",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "stream",
+          "required": false,
+          "schema": {
+            "enum": [
+              "stdout",
+              "stderr",
+              "shim",
+              "core"
+            ],
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.thread.output",
+      "summary": "Read the current thread output",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.thread.IterationOutput"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ],
+      "x-tariboy-watch": {
+        "subscribe": "daemon.watch",
+        "notify": "daemon.changed",
+        "cancel": "daemon.unwatch"
+      }
+    },
+    {
       "name": "core.thread.remove",
       "summary": "Remove a conversation registration",
       "paramStructure": "by-name",
       "params": [
         {
           "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.thread.resize",
+      "summary": "Resize the live terminal",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "cols",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "rows",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "run_id",
           "required": true,
           "schema": {
             "type": "string"
@@ -2641,6 +2878,52 @@
       ]
     },
     {
+      "name": "core.thread.screen",
+      "summary": "Capture a running tmux pane",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "run_id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
       "name": "core.thread.send",
       "summary": "Send a message or steer active generation",
       "paramStructure": "by-name",
@@ -2665,6 +2948,20 @@
           "schema": {
             "type": "string"
           }
+        },
+        {
+          "name": "request_id",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "run_id",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
         }
       ],
       "result": {
@@ -2672,6 +2969,110 @@
         "required": true,
         "schema": {
           "$ref": "#/components/schemas/core.thread.ThreadSendAck"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.thread.send-keys",
+      "summary": "Write ordered text and keys to a running tmux pane",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "items",
+          "required": true,
+          "schema": {
+            "items": {
+              "$ref": "#/components/schemas/core.thread.KeyItem"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "run_id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.thread.start",
+      "summary": "Start a standalone process",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "prompt",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.thread.Thread"
         }
       },
       "errors": [
@@ -3714,6 +4115,9 @@
             },
             "type": "array"
           },
+          "current_thread_id": {
+            "type": "string"
+          },
           "cwd": {
             "type": "string"
           },
@@ -3834,6 +4238,9 @@
           "digest": {
             "type": "string"
           },
+          "effort": {
+            "type": "string"
+          },
           "ended_at": {
             "format": "date-time",
             "type": "string"
@@ -3850,6 +4257,9 @@
           "exit_code": {
             "type": "integer"
           },
+          "forked": {
+            "type": "boolean"
+          },
           "harness": {
             "type": "string"
           },
@@ -3862,6 +4272,12 @@
               "type": "integer"
             },
             "type": "array"
+          },
+          "model": {
+            "type": "string"
+          },
+          "permission_mode": {
+            "type": "string"
           },
           "reason": {
             "type": "string"
@@ -3877,6 +4293,9 @@
             "type": "string"
           },
           "status": {
+            "type": "string"
+          },
+          "thread_id": {
             "type": "string"
           },
           "trigger": {
@@ -3904,6 +4323,9 @@
             "type": "string"
           },
           "digest": {
+            "type": "string"
+          },
+          "execution_mode": {
             "type": "string"
           },
           "harness": {
@@ -3941,6 +4363,9 @@
               "object",
               "null"
             ]
+          },
+          "Fork": {
+            "type": "string"
           },
           "Harness": {
             "type": "string"
@@ -4035,6 +4460,7 @@
           "Installed",
           "History",
           "Resume",
+          "Fork",
           "Steering",
           "Permissions",
           "Proxy",
@@ -4101,6 +4527,9 @@
               "object",
               "null"
             ]
+          },
+          "Fork": {
+            "type": "string"
           },
           "Harness": {
             "type": "string"
@@ -4201,6 +4630,7 @@
           "Installed",
           "History",
           "Resume",
+          "Fork",
           "Steering",
           "Permissions",
           "Proxy",
@@ -4366,6 +4796,9 @@
           "digest": {
             "type": "string"
           },
+          "effort": {
+            "type": "string"
+          },
           "ended_at": {
             "format": "date-time",
             "type": "string"
@@ -4382,6 +4815,9 @@
           "exit_code": {
             "type": "integer"
           },
+          "forked": {
+            "type": "boolean"
+          },
           "harness": {
             "type": "string"
           },
@@ -4394,6 +4830,12 @@
               "type": "integer"
             },
             "type": "array"
+          },
+          "model": {
+            "type": "string"
+          },
+          "permission_mode": {
+            "type": "string"
           },
           "reason": {
             "type": "string"
@@ -4409,6 +4851,9 @@
             "type": "string"
           },
           "status": {
+            "type": "string"
+          },
+          "thread_id": {
             "type": "string"
           },
           "trigger": {
@@ -5060,6 +5505,55 @@
         ],
         "type": "object"
       },
+      "core.thread.IterationOutput": {
+        "additionalProperties": false,
+        "properties": {
+          "cwd": {
+            "type": "string"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/core.thread.Event"
+            },
+            "type": "array"
+          },
+          "gap": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "permissions": {
+            "items": {
+              "$ref": "#/components/schemas/core.thread.Event"
+            },
+            "type": "array"
+          },
+          "status": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ],
+        "type": "object"
+      },
+      "core.thread.KeyItem": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "core.thread.PermissionOption": {
         "additionalProperties": false,
         "properties": {
@@ -5087,6 +5581,12 @@
       "core.thread.Thread": {
         "additionalProperties": false,
         "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "agent_instance": {
+            "type": "string"
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -5094,8 +5594,17 @@
           "cwd": {
             "type": "string"
           },
+          "digest": {
+            "type": "string"
+          },
           "effort": {
             "type": "string"
+          },
+          "execution_mode": {
+            "type": "string"
+          },
+          "exit_code": {
+            "type": "integer"
           },
           "harness": {
             "type": "string"
@@ -5109,10 +5618,19 @@
           "id": {
             "type": "string"
           },
+          "iteration_id": {
+            "type": "string"
+          },
+          "last_run_id": {
+            "type": "string"
+          },
           "model": {
             "type": "string"
           },
           "native_title": {
+            "type": "string"
+          },
+          "parent_thread_id": {
             "type": "string"
           },
           "permission_mode": {

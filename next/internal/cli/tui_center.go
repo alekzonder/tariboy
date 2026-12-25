@@ -47,7 +47,7 @@ func bucket(state string) int {
 }
 
 func (m *workspace) matches(s sessionRow) bool {
-	return m.filter == "" || strings.Contains(strings.ToLower(s.title+" "+s.id+" "+project(s)), strings.ToLower(m.filter))
+	return m.filter == "" || strings.Contains(strings.ToLower(s.title+" "+s.id+" "+project(s)+" "+s.meta), strings.ToLower(m.filter))
 }
 
 // Keep the open conversation in place when its status changes under a filter.

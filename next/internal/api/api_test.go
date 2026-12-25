@@ -52,7 +52,7 @@ func TestOffline(t *testing.T) {
 				t.Fatal(cmd)
 			}
 		}
-		if (len(cmd.Watch) > 0) != slices.Contains([]string{"thread list", "agent activity", "iteration output", "agent list", "agent get", "iteration get", "iteration list", "mail list", "module list", "module inspect", "operation inspect"}, path) {
+		if (len(cmd.Watch) > 0) != slices.Contains([]string{"thread list", "thread output", "agent activity", "iteration output", "agent list", "agent get", "iteration get", "iteration list", "mail list", "module list", "module inspect", "operation inspect"}, path) {
 			t.Fatal(cmd)
 		}
 	}
@@ -177,6 +177,15 @@ func TestOperator(t *testing.T) {
 	}
 	it := checkClaim(t, r, client)
 	checkLogs(t, a, base, it)
+	var threads []core.Thread
+	call("thread.list", core.ThreadFilter{Agent: "bob"}, &threads)
+	if len(threads) != 1 || threads[0].ID != it.ThreadID || threads[0].IterationID != it.ID || threads[0].Agent != "bob" {
+		t.Fatal(threads)
+	}
+	err = a.Registry.Call(ctx, "core.thread.send", core.ThreadSend{ID: it.ThreadID, Text: "late"}, nil)
+	if rpc, ok := errors.AsType[*rpckit.Error](err); !ok || !strings.Contains(string(rpc.Data), "thread fork") {
+		t.Fatal(err)
+	}
 	dir = t.TempDir()
 	write("module.json", `{"name":"sample","version":"1","protocol":1,"binary":"program","permissions":{"methods":["core.agent.list"]}}`)
 	write("program", "#!/bin/sh\nexit 1\n")
@@ -231,6 +240,14 @@ func checkLogs(t *testing.T, a *API, base string, it core.Iteration) {
 		if err := a.Registry.Call(ctx, "core.iteration.logs", iterationID{it.ID}, &got); err != nil || !strings.Contains(got, "[stdout] ") || !strings.HasSuffix(got, "tail\n") {
 			t.Fatal(len(got), err)
 		}
+	}
+	var journal string
+	if err := a.Registry.Call(ctx, "core.thread.logs", logs{it.ThreadID, "stdout"}, &journal); err != nil || !strings.HasSuffix(journal, "tail") {
+		t.Fatal(len(journal), err)
+	}
+	var snapshot core.IterationOutput
+	if err := a.Registry.Call(ctx, "core.thread.output", core.ThreadID{ID: it.ThreadID}, &snapshot); err != nil || snapshot.ID != it.ThreadID || !strings.HasSuffix(snapshot.Text, "tail\n") {
+		t.Fatal(len(snapshot.Text), err)
 	}
 	if err := a.Registry.Call(ctx, "core.iteration.respond", decision{it.ID, "perm", "allow"}, nil); err == nil || !strings.Contains(err.Error(), "iteration already finished") {
 		t.Fatal("late decision", err)

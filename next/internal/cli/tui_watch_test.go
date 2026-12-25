@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,6 +21,7 @@ func TestTUIWatchLists(t *testing.T) {
 	defer cancel()
 	reg := new(rpckit.Registry)
 	peerCh := make(chan *rpckit.Peer, 2)
+	var changed atomic.Bool
 	watch := func(ctx context.Context, in struct {
 		ID, Method string
 		Params     json.RawMessage
@@ -42,6 +44,22 @@ func TestTUIWatchLists(t *testing.T) {
 		return true, p.Notify(ctx, "daemon.changed", map[string]any{"id": in.ID, "result": result})
 	}
 	if err := rpckit.Register(reg, "daemon.watch", watch); err != nil {
+		t.Fatal(err)
+	}
+	if err := rpckit.Register(reg, "core.thread.list", func(ctx context.Context, in map[string]string) ([]map[string]string, error) {
+		switch in["before"] {
+		case "t":
+			if changed.Load() {
+				return []map[string]string{{"id": "older", "title": "Updated"}}, nil
+			}
+			return []map[string]string{{"id": "older", "title": "Older"}}, nil
+		case "older":
+			return []map[string]string{}, nil
+		default:
+			t.Error("invalid next thread page")
+			return nil, context.Canceled
+		}
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := rpckit.Register(reg, "core.agent.activity", func(ctx context.Context, in core.AgentListParams) (any, error) {
@@ -73,13 +91,28 @@ func TestTUIWatchLists(t *testing.T) {
 					continue
 				}
 				rows, ok := v.([]sessionRow)
-				if !ok || len(rows) != 3 || rows[0].title != "First" || rows[2].status != "Working" {
+				if !ok || len(rows) != 4 || rows[0].title != "First" || rows[1].title != "Older" || rows[3].status != "Working" {
 					t.Fatal(v)
 				}
 			}
 			break
 		}
-		(<-peerCh).Close()
+		p := <-peerCh
+		changed.Store(true)
+		if err := p.Notify(ctx, "daemon.changed", map[string]any{"id": "core.agent.activity", "result": core.AgentActivityPage{Revision: 2}}); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("missing older page change")
+		case v := <-received:
+			rows, ok := v.([]sessionRow)
+			if !ok || len(rows) != 2 || rows[1].title != "Updated" {
+				t.Fatal("stale older page", v)
+			}
+		}
+		changed.Store(false)
+		p.Close()
 	}
 }
 

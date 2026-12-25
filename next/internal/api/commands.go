@@ -90,8 +90,16 @@ func argument(path, key string) (string, string) {
 
 func details(path string) (desc, suffix, related string, flags []ck.Option) {
 	switch path {
-	case "iteration.send-keys":
-		return "Use exactly one text or key per item. No automatic Enter. Never replay uncertain input.", ` --items '[{"text":"Enter"},{"key":"Enter"}]'`, "iteration.screen", []ck.Option{ck.Flag("items").Required().Help("JSON array of 1 to 256 items totaling at most 64 KiB")}
+	case "iteration.send-keys", "thread.send-keys":
+		suffix = ` --items '[{"text":"Enter"},{"key":"Enter"}]'`
+		flags = []ck.Option{ck.Flag("items").Required().Help("JSON array of 1 to 256 items totaling at most 64 KiB")}
+		if path == "thread.send-keys" {
+			suffix += " --run-id RUN"
+			flags = append(flags, ck.Flag("run_id").Required().Help("Active tmux run ID"))
+		}
+		return "Use exactly one text or key per item. No automatic Enter. Never replay uncertain input.", suffix, strings.Split(path, ".")[0] + ".screen", flags
+	case "thread.screen", "thread.resize":
+		return "Use the active run ID from thread get. Resize requires an attached terminal.", " --run-id RUN", "thread.attach", []ck.Option{ck.Flag("run_id").Required().Help("Active tmux run ID")}
 	case "harness.inspect":
 		return "Discover settings without a prompt. Suggestions do not guarantee provider access.", " --mode session --model MODEL", "harness.list", []ck.Option{
 			ck.Flag("mode").Enum("session", "exec", "tmux").Help("Execution mode (default session)"),
@@ -99,23 +107,7 @@ func details(path string) (desc, suffix, related string, flags []ck.Option) {
 			ck.Flag("cwd").Help("Project directory (default current directory)"),
 			ck.Flag("refresh").Help("Bypass the five-minute cache")}
 	case "iteration.start":
-		return "Start one run and return its ID for subsequent inspection.", "", "iteration.status", []ck.Option{ck.Flag("prompt").Help("Instructions for this run only")}
-	case "thread.create", "thread.update":
-		h, c := ck.Flag("harness").Help("Session harness"), ck.Flag("cwd").Help("Working directory")
-		suffix = " --model MODEL"
-		if path == "thread.create" {
-			h, c = h.Required(), c.Required()
-			suffix = " --harness codex --cwd ."
-		}
-		return "Register settings without sending a message. Unload before changing active harness settings.", suffix, "thread.get", []ck.Option{h, c, ck.Flag("title").Help("Conversation title"), ck.Flag("model").Help("Model identifier"), ck.Flag("effort").Help("Reasoning effort"), ck.Flag("permission_mode").Help("Permission policy (new threads use ask when supported, default uses native settings)"), ck.Flag("harness_options").Help("Harness-specific settings as a JSON object")}
-	case "thread.send":
-		return "Returns on delivery. Check status and history before retrying an uncertain delivery.", "", "thread.get", []ck.Option{ck.Flag("client_request_id").Help("Match the reply to its live user event (up to 128 bytes). Reusing an ID sends again.")}
-	case "thread.cancel":
-		return "Interrupt the current request and close pending approvals. Supply both IDs to guard against a changed turn.", "", "thread.get", []ck.Option{ck.Flag("run_id").Help("Expected run ID"), ck.Flag("request_id").Help("Expected active request ID")}
-	case "thread.history":
-		return "Reading native history may resume an unloaded session.", "", "thread.get", []ck.Option{ck.Flag("run_id").Help("Read only from this active run without resuming")}
-	case "thread.list":
-		return "Filter independent conversations by working directory.", " --cwd .", "thread.get", []ck.Option{ck.Flag("cwd").Help("Working directory")}
+		return "Start one run and return its ID for subsequent inspection.", "", "iteration.status", []ck.Option{ck.Flag("prompt").Help("Instructions for this run only"), ck.Flag("expected_thread_id").Help("Start only if this is the current persistent thread")}
 	case "operation.list":
 		return "Read newest operations first. Request older records with --before.", " --limit 10", "operation.inspect", []ck.Option{ck.Flag("before").Help("Return IDs below this ID"), ck.Flag("limit").Help("Maximum records per page, up to 256")}
 	case "operation.logs":
@@ -174,6 +166,33 @@ func details(path string) (desc, suffix, related string, flags []ck.Option) {
 	case "daemon.usage":
 		return "Query the daemon's AI proxy accounting records.", " --agent worker", "agent.list", []ck.Option{ck.Flag("agent").Help("Filter by agent name"), ck.Flag("iteration").Help("Filter by iteration ID"), ck.Flag("thread").Help("Select a thread instead of agent usage")}
 	}
+	return threadDetails(path)
+}
+
+func threadDetails(path string) (desc, suffix, related string, flags []ck.Option) {
+	switch path {
+	case "thread.start":
+		return "Explicitly launch or restart a standalone exec or tmux process.", " --prompt 'Check the build'", "thread.output", []ck.Option{ck.Flag("prompt").Required().Help("Input for this process")}
+	case "thread.fork":
+		return "Create an independent native session. An agent fork starts one iteration and requires a prompt. Omit the prompt for a standalone fork.", "", "thread.get", []ck.Option{ck.Flag("prompt").Help("Instructions for the new agent iteration")}
+	case "thread.create", "thread.update":
+		h, c := ck.Flag("harness").Help("Harness name"), ck.Flag("cwd").Help("Working directory")
+		suffix = " --model MODEL"
+		if path == "thread.create" {
+			h, c = h.Required(), c.Required()
+			suffix = " --harness codex --cwd ."
+			flags = append(flags, ck.Flag("execution_mode").Enum("session", "exec", "tmux").Help("Execution mode (default session)"))
+		}
+		return "Register settings without sending a message. Unload before changing active harness settings.", suffix, "thread.get", append(flags, h, c, ck.Flag("title").Help("Conversation title"), ck.Flag("model").Help("Model identifier"), ck.Flag("effort").Help("Reasoning effort"), ck.Flag("permission_mode").Help("Permission policy (new threads use ask when supported, default uses native settings)"), ck.Flag("harness_options").Help("Harness-specific settings as a JSON object"))
+	case "thread.send":
+		return "Supply run and request IDs to steer a session, or the run ID for live tmux. Use iteration start for a current persistent agent thread or thread fork for a past session. Never replay uncertain input.", "", "thread.get", []ck.Option{ck.Flag("run_id").Help("Expected active run ID"), ck.Flag("request_id").Help("Expected active request ID"), ck.Flag("client_request_id").Help("Match the reply to its live user event (up to 128 bytes). Reusing an ID sends again.")}
+	case "thread.cancel":
+		return "Interrupt the current request and close pending approvals. Supply both IDs to guard against a changed turn.", "", "thread.get", []ck.Option{ck.Flag("run_id").Help("Expected run ID"), ck.Flag("request_id").Help("Expected active request ID")}
+	case "thread.history":
+		return "Reading native history may resume an unloaded session.", "", "thread.get", []ck.Option{ck.Flag("run_id").Help("Read only from this active run without resuming")}
+	case "thread.list":
+		return "Read newest threads first. Pass the last ID to --before until the page is empty.", " --agent worker", "thread.get", []ck.Option{ck.Flag("cwd").Help("Working directory"), ck.Flag("agent").Help("Agent name"), ck.Flag("before").Help("Last thread ID from the previous page")}
+	}
 	d := descriptions[path]
 	return d[0], "", d[1], nil
 }
@@ -185,6 +204,8 @@ var descriptions = map[string][2]string{
 	"iteration.respond":   {"Use one of the choices under permissions in iteration output. Only the operator can respond.", "iteration.output"},
 	"harness.list":        {"Check installed programs and capabilities known before handshake.", "harness.inspect"},
 	"iteration.screen":    {"Read private terminal output including bounded scrollback.", "iteration.send-keys"},
+	"thread.output":       {"Watch bounded events, terminal output or the journal for a thread.", "thread.logs"},
+	"thread.logs":         {"Read the latest process logs. Use iteration logs to select an earlier agent run.", "thread.output"},
 	"thread.get":          {"Check current work, last outcome and pending decisions.", "thread.respond"},
 	"thread.respond":      {"Use one of the choices shown by thread get. Only the operator can respond.", "thread.get"},
 	"thread.unload":       {"Release an idle process while retaining its native binding.", "thread.get"},
@@ -220,17 +241,17 @@ var descriptions = map[string][2]string{
 var listColumns = map[string][]ck.Column{
 	"agent.list": {
 		{Field: "name"}, {Field: "running", Title: "Status", Format: "running"}, {Field: "image"}, {Field: "model"},
-		{Field: "execution_mode", Title: "Mode", Verbose: true}, {Field: "session_policy", Title: "Session", Verbose: true},
+		{Field: "execution_mode", Title: "Mode", Verbose: true}, {Field: "session_policy", Title: "Session", Verbose: true}, {Field: "current_thread_id", Title: "Current thread", Verbose: true},
 	},
 	"iteration.list": {
 		{Field: "id"}, {Field: "status"}, {Field: "trigger"}, {Field: "started_at"},
-		{Field: "ended_at", Verbose: true}, {Field: "error_code", Verbose: true}, {Field: "reason", Verbose: true},
+		{Field: "thread_id", Title: "Thread", Verbose: true}, {Field: "ended_at", Verbose: true}, {Field: "error_code", Verbose: true}, {Field: "reason", Verbose: true},
 	},
 	"image.list": {
 		{Field: "name"}, {Field: "tags"}, {Field: "digest"}, {Field: "built_at", Verbose: true},
 	},
 	"thread.list": {
-		{Field: "id"}, {Field: "status"}, {Field: "harness"}, {Field: "title", Truncate: true},
+		{Field: "id"}, {Field: "status"}, {Field: "agent"}, {Field: "execution_mode", Title: "Mode"}, {Field: "harness"}, {Field: "title", Truncate: true},
 		{Field: "model", Verbose: true}, {Field: "cwd", Verbose: true},
 	},
 	"mail.list": {

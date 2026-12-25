@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -48,7 +49,10 @@ func threadRow(t core.Thread) sessionRow {
 		}
 		title = project + " · " + shortID(t.ID, 6)
 	}
-	return sessionRow{target: target{"thread", t.ID}, title: title, status: threadActivity(t), meta: sessionMeta(t.Harness, t.Model, t.Effort, t.CWD), settings: t}
+	if t.Agent != "" {
+		title = cmp.Or(t.NativeTitle, t.Agent) + " · " + shortID(t.ID, 6)
+	}
+	return sessionRow{target: target{"thread", t.ID}, title: title, status: threadActivity(t), meta: sessionMeta(t.Agent, t.ExecutionMode, t.Harness, t.Model, t.Effort, t.CWD), settings: t}
 }
 
 func (m *workspace) current() sessionRow {
@@ -99,6 +103,7 @@ func (m *workspace) replaceRows(rows []sessionRow) {
 	for t := range m.drafts {
 		if !slices.ContainsFunc(rows, func(row sessionRow) bool { return row.target == t }) {
 			delete(m.drafts, t)
+			delete(m.draftTargets, t)
 			delete(m.conversations, t)
 		}
 	}
@@ -202,6 +207,13 @@ func (m *workspace) open(t target) tea.Cmd {
 	ctx, cancel := context.WithCancel(m.ctx)
 	m.stop = cancel
 	c, cursor := m.config, m.cursorRPC
+	if th, ok := m.current().settings.(core.Thread); ok && processThread(th) {
+		return tea.Batch(focus, stream(ctx, m.epoch, false, func(send func(any)) {
+			observe(ctx, c, send, func(p *rpckit.Peer) error {
+				return watchSnapshots(ctx, p, "core.thread.output", t.id, func(out core.IterationOutput) bool { send(out); return true })
+			})
+		}))
+	}
 	return tea.Batch(focus, stream(ctx, m.epoch, false, func(send func(any)) {
 		if err := observeThread(ctx, c, cursor, nil, io.Discard, false, send); err != nil && ctx.Err() == nil {
 			send(err)
@@ -259,6 +271,9 @@ func (m *workspace) receive(x streamUpdate) tea.Cmd {
 		m.historyInfo = ""
 		m.iteration, m.journal, m.events = data.it, data.text, data.events
 		m.iterationPermissions = data.permissions
+	case core.IterationOutput:
+		m.historyInfo = ""
+		m.journal = strings.TrimRight(data.Text, "\n")
 	case threadSnapshot:
 		m.restoreHistory(data)
 	case core.ThreadBatch:
@@ -293,7 +308,8 @@ func (m *workspace) receive(x streamUpdate) tea.Cmd {
 
 func (m *workspace) destination() (string, map[string]string) {
 	if m.selected.kind == "thread" {
-		return "thread send", map[string]string{"id": m.selected.id}
+		th, _ := m.current().settings.(core.Thread)
+		return m.threadDestination(th)
 	}
 	if m.selected.kind != "agent" || m.iteration.Status == "loading" || m.iteration.Status == "unavailable" {
 		return "", nil
@@ -313,6 +329,48 @@ func (m *workspace) destination() (string, map[string]string) {
 	return "iteration start", map[string]string{"name": m.selected.id}
 }
 
+func processThread(th core.Thread) bool {
+	return th.ExecutionMode == "exec" || th.ExecutionMode == "tmux"
+}
+
+func (m *workspace) threadAgent(name string) core.Agent {
+	for _, row := range m.sessions {
+		if row.target == (target{"agent", name}) {
+			a, _ := row.settings.(core.Agent)
+			return a
+		}
+	}
+	return core.Agent{}
+}
+
+func (m *workspace) threadDestination(th core.Thread) (string, map[string]string) {
+	p := map[string]string{"id": m.selected.id}
+	switch {
+	case th.RunID == "" && th.Agent != "":
+		a := m.threadAgent(th.Agent)
+		if a.CurrentThreadID != th.ID || a.SessionPolicy != "persistent" || sessionHint(a) != "" {
+			return "", nil
+		}
+		return "iteration start", map[string]string{"name": th.Agent, "expected_thread_id": th.ID}
+	case th.Reason == "canceled" && th.RunID != "":
+		return "", nil
+	case processThread(th):
+		if th.Status == "new" && th.Agent == "" {
+			return "thread send", p
+		}
+		if th.ExecutionMode != "tmux" || th.Status != "running" || th.RunID == "" {
+			return "", nil
+		}
+		p["run_id"] = th.RunID
+	case th.Agent != "" || th.Status == "generating" || th.Status == "permission":
+		if th.Harness == "claude" || th.RunID == "" || th.RequestID == "" {
+			return "", nil
+		}
+		p["run_id"], p["request_id"] = th.RunID, th.RequestID
+	}
+	return "thread send", p
+}
+
 func (m *workspace) send() tea.Cmd {
 	key, p := m.destination()
 	value := m.input.Value()
@@ -330,6 +388,11 @@ func (m *workspace) send() tea.Cmd {
 		}
 		return nil
 	}
+	if prior, ok := m.draftTargets[m.selected]; ok && !maps.Equal(prior, p) {
+		m.draftTargets[m.selected] = p
+		m.notice = "Run changed · review the destination and press Enter again"
+		return nil
+	}
 	if m.uncertain[m.selected] {
 		m.notice = "Delivery unknown · F2 review history before retrying"
 		return nil
@@ -344,14 +407,16 @@ func (m *workspace) send() tea.Cmd {
 	m.sending = sel
 	m.notice = "Sending…"
 
+	th, _ := m.current().settings.(core.Thread)
+	echo := key == "thread send" && !processThread(th)
 	run := m.runner(key, formArgs(m.commands[key].Definition, nil, p), false)
 	return func() tea.Msg {
 		_, err := run()
-		return apply(func() tea.Cmd { m.finishSend(sel, value, err); return nil })
+		return apply(func() tea.Cmd { m.finishSend(sel, value, err, echo); return nil })
 	}
 }
 
-func (m *workspace) finishSend(sel target, value string, err error) {
+func (m *workspace) finishSend(sel target, value string, err error, echo bool) {
 	if m.tab != 0 {
 		defer m.pointAt(m.focusedRow())
 	}
@@ -367,7 +432,7 @@ func (m *workspace) finishSend(sel target, value string, err error) {
 		}
 	} else {
 		m.notice = ""
-		if sel.kind == "thread" {
+		if echo {
 			prompt := []harnesskit.Event{{Kind: "user", Text: value}}
 			if m.selected == sel {
 				m.events.add(prompt)
@@ -379,10 +444,12 @@ func (m *workspace) finishSend(sel target, value string, err error) {
 		}
 		if m.selected == sel && m.input.Value() == value {
 			m.input.Reset()
+			delete(m.draftTargets, sel)
 			m.sizeEditor()
 		}
 		if m.drafts[sel] == value {
 			delete(m.drafts, sel)
+			delete(m.draftTargets, sel)
 		}
 	}
 }

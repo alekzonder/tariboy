@@ -28,17 +28,18 @@ type Server struct {
 	threads  interface {
 		Watch(context.Context, string, string, uint64) (core.ThreadBatch, error)
 	}
-	reg        *rpckit.Registry
-	events     core.EventStream
-	operations *operationkit.Manager
-	terminal   terminal
-	watches    map[string][]string
-	access     Access
-	attempts   attempts
-	tickets    tickets
-	ctx        context.Context
-	cancel     context.CancelFunc
-	slots      chan struct{}
+	reg            *rpckit.Registry
+	events         core.EventStream
+	operations     *operationkit.Manager
+	terminal       terminal
+	threadTerminal threadTerminal
+	watches        map[string][]string
+	access         Access
+	attempts       attempts
+	tickets        tickets
+	ctx            context.Context
+	cancel         context.CancelFunc
+	slots          chan struct{}
 }
 
 func New(r *core.Runtime, reg *rpckit.Registry, watches map[string][]string, access Access, operations *operationkit.Manager, commands ...api.OperatorCommand) (*Server, error) {
@@ -49,7 +50,7 @@ func New(r *core.Runtime, reg *rpckit.Registry, watches map[string][]string, acc
 	}
 	s := &Server{reg: reg, operations: operations, watches: watches, access: access, slots: make(chan struct{}, 64)}
 	if !access.Recovery {
-		s.threads, s.events, s.terminal = r.Threads, r.Events, r.Iterations
+		s.threads, s.events, s.terminal, s.threadTerminal = r.Threads, r.Events, r.Iterations, r.Threads
 		if r.Services != nil {
 			s.services = r.Services
 		}
@@ -206,9 +207,10 @@ func sharedMethod(name string) bool {
 		"core.module.enable", "core.module.inspect", "core.module.install",
 		"core.module.list", "core.module.logs", "core.module.preview",
 		"core.module.restart", "core.module.uninstall", "core.thread.cancel",
-		"core.thread.create", "core.thread.get", "core.thread.history",
-		"core.thread.list", "core.thread.remove", "core.thread.respond",
-		"core.thread.send", "core.thread.unload", "core.thread.update",
+		"core.thread.create", "core.thread.fork", "core.thread.get", "core.thread.history",
+		"core.thread.list", "core.thread.logs", "core.thread.output", "core.thread.remove", "core.thread.resize",
+		"core.thread.respond", "core.thread.screen", "core.thread.send", "core.thread.send-keys", "core.thread.start",
+		"core.thread.unload", "core.thread.update",
 		"core.thread.watch", "core.transcript", "daemon.discover", "daemon.identity",
 		"daemon.operation.cancel", "daemon.operation.cleanup", "daemon.operation.inspect",
 		"daemon.operation.list", "daemon.operation.logs", "daemon.operation.preview",

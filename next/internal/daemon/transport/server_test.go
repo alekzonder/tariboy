@@ -351,3 +351,49 @@ func TestThreadWatchPermanentFailure(t *testing.T) {
 	check(t, peer.Call(t.Context(), "core.thread.watch", core.ThreadCursor{ID: "t", RunID: "r", After: 7}, nil))
 	await(t, peer.Done())
 }
+
+func TestThreadTerminalRequiresRun(t *testing.T) {
+	s, url, _ := serve(t, new(rpckit.Registry), nil)
+	s.terminal = terminalStub{}
+	c, res, err := websocket.Dial(t.Context(), url+"/terminal?id=thread_a&cols=80&rows=24", &websocket.DialOptions{HTTPHeader: auth})
+	if err == nil {
+		c.CloseNow()
+		t.Fatal("thread attach without run ID")
+	}
+	if res == nil || res.StatusCode != 400 {
+		t.Fatal(err)
+	}
+}
+
+type threadTerminalStub struct{ terminalStub }
+
+func (d threadTerminalStub) Attach(ctx context.Context, id, run string, cols, rows int) (net.Conn, error) {
+	if id != "thread_a" {
+		return nil, net.ErrClosed
+	}
+	return d.terminalStub.Attach(ctx, run, cols, rows)
+}
+func (d threadTerminalStub) Resize(ctx context.Context, id, run string, cols, rows int) error {
+	if id != "thread_a" || run != "run" {
+		return net.ErrClosed
+	}
+	return d.terminalStub.Resize(ctx, run, cols, rows)
+}
+
+func TestThreadTerminal(t *testing.T) {
+	s, url, _ := serve(t, new(rpckit.Registry), nil)
+	a, b := net.Pipe()
+	defer b.Close()
+	size := make(chan int, 1)
+	s.threadTerminal = threadTerminalStub{terminalStub{a, size}}
+	base := "http" + strings.TrimPrefix(url, "ws")
+	ticket := getTicket(t, http.DefaultClient, base, base, "valid", `{"target":"terminal","id":"thread_a","run_id":"run"}`, 200)
+	c := browserDial(t, http.DefaultClient, url+"/terminal?id=thread_a&run_id=run&cols=80&rows=24", base, ticket, "")
+	if c == nil {
+		t.Fatal("terminal upgrade failed")
+	}
+	check(t, c.Write(t.Context(), websocket.MessageText, []byte(`{"cols":100,"rows":25}`)))
+	if await(t, size) != 2500 {
+		t.Fatal("resize")
+	}
+}
