@@ -38,13 +38,19 @@ func (s *Threads) Active(ctx context.Context, id, run string) (bool, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
-	if err != nil || m.RunID != run || run == "" {
+	if err != nil || m.Agent != "" || m.RunID != run || run == "" {
 		return false, err
 	}
 	return s.active(Thread{Metadata: m})
 }
 
 func (s *Threads) snapshot(ctx context.Context, t *Thread) error {
+	if t.Agent != "" {
+		return s.snapshotAgent(ctx, t)
+	}
+	if t.process() {
+		return s.snapshotProcess(ctx, t)
+	}
 	ctx, cancel := context.WithTimeout(ctx, 150*time.Millisecond)
 	defer cancel()
 	r, err := s.target(*t).Call(ctx, shim.SessionRequest{Method: "status"})
@@ -85,7 +91,12 @@ func (s *Threads) poll(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	watching := false
 	for _, m := range list {
+		if m.Agent != "" {
+			continue
+		}
+		watching = watching || !harnesskit.DescribeMode(m.ExecutionMode).Session
 		if _, ok := s.busy.Load(m.ID); ok {
 			continue
 		}
@@ -96,6 +107,11 @@ func (s *Threads) poll(ctx context.Context) error {
 		}
 		var ids []string
 		if active {
+			if t.process() && t.Reason == "canceled" {
+				// Retry the durable cancellation through startup and recovery.
+				_ = execution.Cancel(ctx, s.processSpec(t))
+				continue
+			}
 			if err = s.snapshot(ctx, &t); err != nil {
 				return err
 			}
@@ -120,6 +136,9 @@ func (s *Threads) poll(ctx context.Context) error {
 			return err
 		}
 	}
+	if watching {
+		return s.r.bus.Publish("thread.output", nil)
+	}
 	return nil
 }
 
@@ -128,7 +147,7 @@ func (s *Threads) ensure(ctx context.Context, t *Thread) error {
 		return harnesskit.ErrSessionLost
 	}
 	if t.RunID != "" {
-		if t.Proxied != (s.r.opts.PrepareThread != nil) {
+		if t.Proxied != (s.r.opts.PrepareThreadMode != nil) {
 			return errors.New("unload the thread to apply proxy changes")
 		}
 		if t.Status == "starting" || t.Status == "uncertain" {
@@ -139,6 +158,10 @@ func (s *Threads) ensure(ctx context.Context, t *Thread) error {
 	if t.SessionID != "" && t.Resume != harnesskit.Supported {
 		return harnesskit.ErrSessionLost
 	}
+	return s.launchThread(ctx, t, "")
+}
+
+func (s *Threads) launchThread(ctx context.Context, t *Thread, prompt string) error {
 	s.r.mu.Lock()
 	started := s.r.loopDone != nil
 	s.r.mu.Unlock()
@@ -146,27 +169,39 @@ func (s *Threads) ensure(ctx context.Context, t *Thread) error {
 		return errors.New("runtime not running")
 	}
 	o := s.r.opts
-	t.RunID, t.Status, t.Reason = "run_"+uuid.NewString(), "starting", ""
-	t.Proxied = o.PrepareThread != nil
+	t.RunID, t.Status, t.Reason, t.ExitCode = "run_"+uuid.NewString(), "starting", "", nil
+	t.Proxied = o.PrepareThreadMode != nil
 	if err := s.save(ctx, t); err != nil {
 		return err
 	}
-	spec := execution.SessionSpec{ShimBin: o.ShimBin, Env: o.Environment, SessionConfig: shim.SessionConfig{
-		SessionTarget: s.target(*t), Config: native(t.Config, t.SessionID), Dir: s.dir(*t), Idle: o.ThreadIdleTimeout,
-	}}
-	if o.PrepareThread != nil {
-		url, err := o.PrepareThread(ctx, t.ID, t.RunID, t.Harness)
-		if err != nil || url == "" {
-			if len(diagnostickit.Public(err)) == 0 {
-				caps, _ := harnesskit.Catalog(t.Harness, "session")
-				err = diagnostickit.New("proxy.lease", fmt.Sprintf("%s session requires version %s: provider key or lease unavailable", caps.Harness, caps.VerifiedVersion))
-			}
-			return errors.Join(err, s.finish(context.WithoutCancel(ctx), t))
+	var url string
+	var err error
+	if t.Proxied {
+		url, err = o.PrepareThreadMode(ctx, t.ID, t.RunID, t.Harness, t.ExecutionMode)
+		if (err != nil || url == "") && len(diagnostickit.Public(err)) == 0 {
+			caps, _ := harnesskit.Catalog(t.Harness, t.ExecutionMode)
+			err = diagnostickit.New("proxy.lease", fmt.Sprintf("%s %s requires version %s: provider key or lease unavailable", caps.Harness, caps.Mode, caps.VerifiedVersion))
 		}
-		spec.ProxyURL = url
 	}
-	if err := execution.LaunchSession(ctx, spec); err != nil {
-		return errors.Join(err, s.finish(context.WithoutCancel(ctx), t))
+	if err == nil {
+		if t.process() {
+			spec := s.processSpec(*t)
+			spec.Prompt, spec.ProxyURL = prompt, url
+			err = execution.Launch(ctx, spec)
+		} else {
+			spec := execution.SessionSpec{ShimBin: o.ShimBin, Env: o.Environment, SessionConfig: shim.SessionConfig{
+				SessionTarget: s.target(*t), Config: native(t.Config, t.SessionID), Dir: s.dir(*t), Idle: o.ThreadIdleTimeout, ProxyURL: url,
+			}}
+			err = execution.LaunchSession(ctx, spec)
+		}
+	}
+	if err != nil {
+		t.Status, t.Reason = "failed", "launch failed"
+		return errors.Join(err, s.releaseThread(context.WithoutCancel(ctx), t))
+	}
+	if t.process() {
+		s.r.signal()
+		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
@@ -217,14 +252,21 @@ func (s *Threads) waitStopped(ctx context.Context, t *Thread) error {
 // Only consume results after the lock is free. Preserve native identity even
 // when the process disappears without publishing a result.
 func (s *Threads) finish(ctx context.Context, t *Thread) error {
-	run := t.RunID
+	if t.process() {
+		res, status, reason, err := readThreadResult(s.processSpec(*t), t.Reason == "canceled")
+		if status == "" {
+			return err
+		}
+		t.Status, t.Reason, t.ExitCode = status, reason, &res.ExitCode
+		return s.releaseThread(ctx, t)
+	}
 	data, err := os.ReadFile(filepath.Join(s.dir(*t), "session.json"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	var r shim.SessionReply
 	t.Status, t.Reason = "interrupted", harnesskit.ErrClosed.Error()
-	if json.Unmarshal(data, &r) == nil && r.Owner == t.ID && r.Run == run {
+	if json.Unmarshal(data, &r) == nil && r.Owner == t.ID && r.Run == t.RunID {
 		if r.SessionID != "" && (t.SessionID == "" || r.SessionID == t.SessionID) {
 			t.SessionID, t.Resume, t.History = r.SessionID, r.Resume, r.History
 			if r.NativeTitle != nil {
@@ -244,7 +286,12 @@ func (s *Threads) finish(ctx context.Context, t *Thread) error {
 	if t.SessionID != "" && t.Resume == harnesskit.Unsupported {
 		t.Status = "lost"
 	}
-	t.RunID = ""
+	return s.releaseThread(ctx, t)
+}
+
+func (s *Threads) releaseThread(ctx context.Context, t *Thread) error {
+	run := t.RunID
+	t.LastRunID, t.RunID = run, ""
 	if err := s.save(ctx, t); err != nil {
 		return err
 	}
