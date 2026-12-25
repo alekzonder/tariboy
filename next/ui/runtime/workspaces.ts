@@ -119,11 +119,14 @@ export function createWorkspaces(
         }
       : undefined,
   );
-  const preferences = createPreferences(!options, connections.profile, () =>
-    store.setState({
-      warning:
-        "Storage for drafts and saved preferences is unavailable. Changes may not be saved or cleared on this device.",
-    }),
+  const preferences = createPreferences(
+    !options,
+    connections.localProfile,
+    () =>
+      store.setState({
+        warning:
+          "Storage for drafts and saved preferences is unavailable. Changes may not be saved or cleared on this device.",
+      }),
   );
   const state = store.getState;
   let saved: string | null = null;

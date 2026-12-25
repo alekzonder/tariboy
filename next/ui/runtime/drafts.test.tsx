@@ -896,3 +896,34 @@ test("attachments require Core 1.9 and remain bound to the verified operator", a
   await act(async () => model.reconnect("A"));
   expect(getAttachments()).toBeUndefined();
 });
+
+test("socket recovery keeps local edits through a failed identity check and stops on logout", async () => {
+  const { mount, watch, call, reconnect, saved } = fixture();
+  const { login, model } = await mount();
+  await login(alice);
+  type("work");
+  vi.useFakeTimers();
+  try {
+    const fail = watch.mock.lastCall![3];
+    act(() => fail(new Error("socket closed")));
+    const input = screen.getByLabelText<HTMLInputElement>("offline");
+    expect(input.value).toBe("work");
+    fireEvent.change(input, { target: { value: "still editing" } });
+    expect([...saved.values()]).toEqual(["still editing"]);
+    call.mockRejectedValueOnce(new HttpError(503));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(call).toHaveBeenCalledTimes(2);
+    expect(reconnect).not.toHaveBeenCalled();
+    expect(input.value).toBe("still editing");
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(value()).toBe("still editing");
+    expect(reconnect).toHaveBeenCalledExactlyOnceWith({ restore: true });
+    act(() => watch.mock.lastCall![3](new Error("socket closed")));
+    await act(async () => model.disconnect("A"));
+    await act(() => vi.advanceTimersByTimeAsync(60000));
+    expect(call).toHaveBeenCalledTimes(3);
+    expect(saved.size).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});

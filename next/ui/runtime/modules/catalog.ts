@@ -71,10 +71,15 @@ export function validate(item: Manifest) {
     return "Incompatible UI SDK for " + item.id + ".";
 }
 
-export function accepts(apis: Requirements, state?: ConnectionState) {
+export function accepts(
+  apis: Requirements,
+  state?: ConnectionState,
+  cached = false,
+) {
   return Object.entries(apis.required).every(
     ([api, v]) =>
-      state?.status === "connected" && compatible(state.apis[api], v),
+      (state?.status === "connected" || (cached && !!state?.profileId)) &&
+      compatible(state.apis[api], v),
   );
 }
 

@@ -25,6 +25,9 @@ export type Fixture = {
 };
 type Monitor = { stop?: () => Promise<void> };
 type Profile = {
+  server: Server;
+  retry?: ReturnType<typeof setTimeout>;
+  delay?: number;
   id: string;
   rpc: RpcClient;
   transport?: Connection;
@@ -67,6 +70,7 @@ export function createConnections(
     forgottenAddress?: string,
   ) {
     const current = profiles.get(id);
+    clearTimeout(current?.retry);
     profiles.delete(id);
     let prefix = current?.cleanupScope;
     if (reason === "close") prefix = undefined;
@@ -101,14 +105,24 @@ export function createConnections(
       void disconnect(id, "revoked");
       return;
     }
+    const previous = states.getState()[id];
+    const apis = previous?.profileId === profile.id ? previous.apis : {};
     set(id, {
       status: "offline",
-      apis: {},
+      apis,
       profileId: profile.id,
       error: new Error(
-        "Connection failed. Check the address, allowed origin and client certificate.",
+        Object.keys(apis).length
+          ? "Reconnecting…"
+          : "Connection failed. Check the address, allowed origin and client certificate.",
       ),
     });
+    if (!profile.retry) {
+      profile.delay = Math.min((profile.delay ?? 500) * 2, 30000);
+      profile.retry = setTimeout(() => {
+        if (profiles.get(id) === profile) void reconnect(profile.server);
+      }, profile.delay);
+    }
   }
   function acceptIdentity(
     id: string,
@@ -126,6 +140,7 @@ export function createConnections(
         profile.id = crypto.randomUUID();
         profile.rpc = bind(id, profile, profile.transport!);
         delete profile.monitor;
+        set(id, { status: "connecting", apis: {}, profileId: profile.id });
       }
       profile.identity = identity;
       profile.attachments = owner
@@ -145,11 +160,11 @@ export function createConnections(
   ): ThreadAttachments {
     const token = profile.id;
     const client = createHttpClient(profile.transport!);
-    function ensureCurrent() {
+    function ensureCurrent(completed = false) {
       const current = states.getState()[id];
       if (
         current?.profileId !== token ||
-        current.status !== "connected" ||
+        (!completed && current.status !== "connected") ||
         !compatible(current.apis.core, "1.9.0")
       )
         throw new ConnectionError("Server unavailable");
@@ -158,7 +173,7 @@ export function createConnections(
       ensureCurrent();
       try {
         const result = await send();
-        ensureCurrent();
+        ensureCurrent(true);
         return result;
       } catch (error) {
         if (
@@ -335,6 +350,7 @@ export function createConnections(
         });
     const client = fixture?.client(id) ?? transport!;
     const profile: Profile = {
+      server,
       id: crypto.randomUUID(),
       transport,
       discovery: 0,
@@ -398,6 +414,7 @@ export function createConnections(
         failed,
       );
       if (profile.monitor !== current) await current.stop();
+      else profile.delay = undefined;
     } catch (error) {
       failed(error);
     }
@@ -422,7 +439,14 @@ export function createConnections(
     profile.verification = verified.promise;
     const previous = profile.id;
     const request = ++profile.discovery;
-    set(id, { status: "connecting", apis: {}, profileId: profile.id });
+    clearTimeout(profile.retry);
+    profile.retry = undefined;
+    const before = states.getState()[id];
+    set(id, {
+      status: "connecting",
+      apis: before.status === "offline" ? before.apis : {},
+      profileId: profile.id,
+    });
     try {
       // Verify over HTTP before the SDK can resend subscription filters or cursors.
       const scope = await identify(profile.transport, server);
@@ -447,6 +471,7 @@ export function createConnections(
     start,
     disconnect,
     reconnect,
+    localProfile: (id: string) => profiles.get(id),
     profile: (id: string) =>
       states.getState()[id]?.status === "connected"
         ? profiles.get(id)
@@ -482,7 +507,13 @@ async function identify(client: RpcClient, server: Server) {
         identity: { installation_id, principal_id },
       };
   } catch (error) {
-    if (error instanceof HttpError && [401, 403].includes(error.status))
+    if (
+      error instanceof ConnectionError ||
+      (error instanceof DOMException &&
+        ["TimeoutError", "AbortError"].includes(error.name)) ||
+      (error instanceof HttpError &&
+        (error.status >= 500 || [401, 403, 408, 429].includes(error.status)))
+    )
       throw error;
     // Without a verified owner, a fresh in-memory profile can still use the server.
   }
