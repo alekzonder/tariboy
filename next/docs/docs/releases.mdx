@@ -32,6 +32,20 @@ and start with fresh [state](architecture/state-model.mdx). Remove
 old TARIBOY_* overrides from the launch environment. Never synthesize
 a VERSION marker. No data migration is provided.
 
+## Changes in 0.924.0
+
+The [terminal workspace](binaries/operator-cli.mdx#remembered-new-thread-settings)
+and [Web UI](modules/ui.mdx) remember New thread choices independently.
+Each restores the last harness and its model, effort and permissions, even
+when you close the form without creating a thread.
+
+**Full access** can carry over to another project on the same target.
+Check permissions before creating a thread. If the saved mode is no longer
+supported, choose an available one.
+
+Keep your 0.923.0 data and configuration. Upgrade the server, install
+the matching UI Host separately, reload the browser and reopen the TUI.
+
 ## Changes in 0.923.0
 
 Keep your 0.922.1 base. The [terminal workspace](binaries/operator-cli.mdx#interactive-workspace)
