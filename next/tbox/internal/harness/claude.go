@@ -26,8 +26,6 @@ import (
 	"github.com/alekzonder/tariboy/next/tbox/internal/rundir"
 )
 
-const claudeMinimum = "2.1.227"
-
 type claude struct{}
 
 func (claude) Name() string { return "claude" }
@@ -40,11 +38,11 @@ func (claude) Prepare(ctx context.Context, host Host, run rundir.Run, extra []st
 	if err != nil {
 		return Launch{}, err
 	}
-	if err := checkClaudeVersion(ctx, host, path); err != nil {
-		return Launch{}, err
-	}
 	argv := []string{"claude"}
 	if len(run.Skills) > 0 {
+		if err := requireFlag(ctx, host, path, "--plugin-dir"); err != nil {
+			return Launch{}, err
+		}
 		module, err := writeClaudeModule(run)
 		if err != nil {
 			return Launch{}, err
@@ -59,21 +57,6 @@ func (claude) Prepare(ctx context.Context, host Host, run rundir.Run, extra []st
 		argv = append(argv, "--append-system-prompt-file", run.PromptPath)
 	}
 	return Launch{Path: path, Argv: append(argv, extra...), Env: imageEnv(run)}, nil
-}
-
-func checkClaudeVersion(ctx context.Context, host Host, path string) error {
-	out, err := host.Output(ctx, nil, path, "--version")
-	if err != nil {
-		return fmt.Errorf("probe claude version: %w", err)
-	}
-	if atLeast(string(out), claudeMinimum) {
-		return nil
-	}
-	found := "unknown"
-	if _, v, ok := parseVersion(string(out)); ok {
-		found = v
-	}
-	return ErrUnsupportedVersion{Harness: "claude", Found: found, Minimum: claudeMinimum}
 }
 
 // writeClaudeModule builds <run.Dir>/module with .claude-plugin/plugin.json

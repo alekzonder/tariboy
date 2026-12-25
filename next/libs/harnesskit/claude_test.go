@@ -145,8 +145,13 @@ func TestClaudeResume(t *testing.T) {
 	c.SessionID = ""
 	c.Proxy = &Proxy{BaseURL: "http://127.0.0.1:4567/lease/v1"}
 	c.Env = append(c.Env, "UNKNOWN_VERSION=1", "EXPECTED=", "LOSS=")
-	if _, err = Open(t.Context(), c); err != ErrUnsupported {
+	s, err = Open(t.Context(), c)
+	if err != nil {
 		t.Fatal(err)
+	}
+	defer s.Close()
+	if caps := s.Capabilities(); caps.Resume != Supported || caps.Proxy != Supported || caps.Steering != Unsupported {
+		t.Fatal(caps)
 	}
 }
 

@@ -94,18 +94,14 @@ func (s SessionSpec) preflight(ctx context.Context) error {
 	return err
 }
 
-// Only catalog fields and the parsed numeric version are public.
+// Keep private CLI output and the lease URL out of public diagnostics.
 func routeError(c harnesskit.Capabilities, err error) error {
 	if c.Harness == "" {
 		return harnesskit.ErrUnsupported
 	}
-	version := c.Version
-	if version == "" {
-		version = "unknown"
-	}
-	reason := "proxy route requires version " + c.VerifiedVersion
+	reason := "cannot verify proxy route"
 	switch {
-	case c.VerifiedVersion == "":
+	case c.Provider == "":
 		reason = "no verified proxy route"
 	case err == harnesskit.ErrInvalid && c.RequiresProxyModel:
 		reason = "check proxy settings and supply an unqualified model"
@@ -113,8 +109,6 @@ func routeError(c harnesskit.Capabilities, err error) error {
 		reason = "invalid proxy settings"
 	case !c.Installed:
 		reason = "CLI unavailable"
-	case c.Version == "":
-		reason = "cannot verify proxy route for required version " + c.VerifiedVersion
 	}
-	return diagnostickit.New("proxy.route", fmt.Sprintf("%s %s version %s: %s", c.Harness, c.Mode, version, reason))
+	return diagnostickit.New("proxy.route", fmt.Sprintf("%s %s: %s", c.Harness, c.Mode, reason))
 }

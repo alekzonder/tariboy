@@ -365,7 +365,7 @@ func TestProxyGateStoredAgent(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			o := iterationOptions(t, "exit 1")
 			o.Environment = append(o.Environment, "PATH="+o.RuntimeDir+":/bin:/usr/bin")
-			if err := os.WriteFile(filepath.Join(o.RuntimeDir, "codex"), []byte("#!/bin/sh\nif [ \"$1\" = --version ]; then echo 99.0.0; exit; fi\ntouch \"$HOME/leaked\"\n"), 0700); err != nil {
+			if err := os.WriteFile(filepath.Join(o.RuntimeDir, "codex"), []byte("#!/bin/sh\nif [ \"$1\" = --help ]; then echo 99.0.0; exit; fi\ntouch \"$HOME/leaked\"\n"), 0700); err != nil {
 				t.Fatal(err)
 			}
 			r := runtimeForIteration(t, o)
@@ -392,7 +392,7 @@ func TestProxyGateStoredAgent(t *testing.T) {
 			if mode == "" && it.ExecutionMode != "session" {
 				t.Fatal("failed session changed mode", it)
 			}
-			if err == nil || len(diagnostickit.Public(err)) != 1 || !strings.Contains(err.Error(), "99.0.0") || strings.Contains(err.Error(), "secret") {
+			if err == nil || len(diagnostickit.Public(err)) != 1 || !strings.Contains(err.Error(), "cannot verify proxy route") || strings.Contains(err.Error(), "secret") {
 				t.Fatal(err)
 			}
 			if _, err := os.Stat(filepath.Join(o.RuntimeDir, "leaked")); !os.IsNotExist(err) {

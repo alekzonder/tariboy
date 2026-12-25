@@ -1,20 +1,17 @@
 package api
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
@@ -95,7 +92,7 @@ func (d *discoveryCache) inspect(ctx context.Context, p inspectRequest) (inspect
 		if err != nil {
 			result.Version = checked.Version
 			result.Fields["permission_mode"] = checked.Fields["permission_mode"]
-			result.Notice = "Managed discovery requires a verified CLI version and mode"
+			result.Notice = "Managed discovery requires proxy support in this mode"
 			return result, nil
 		}
 	}
@@ -103,7 +100,7 @@ func (d *discoveryCache) inspect(ctx context.Context, p inspectRequest) (inspect
 }
 
 func (d *discoveryCache) query(ctx context.Context, c harnesskit.Config, result inspection, refresh bool) (inspection, error) {
-	key, known := discoveryKey(ctx, c)
+	key, known := discoveryKey(c)
 	d.mu.Lock()
 	old, found := d.entries[key]
 	// A failed refresh must not make the next reader see stale choices as fresh.
@@ -126,7 +123,7 @@ func (d *discoveryCache) query(ctx context.Context, c harnesskit.Config, result 
 	}
 	if err != nil {
 		result.Notice = discoveryNotice(err)
-		if known && found && (result.Version == "" || result.Version == old.version) {
+		if known && found {
 			result.apply(old)
 			result.Stale = true
 		}
@@ -137,7 +134,7 @@ func (d *discoveryCache) query(ctx context.Context, c harnesskit.Config, result 
 		result.Notice = "No suggestions reported by the CLI"
 		return result, nil
 	}
-	if known && result.Version != "" && cacheable(model) && cacheable(effort) {
+	if known && cacheable(model) && cacheable(effort) {
 		d.store(key, suggestions{time.Now(), result.Version, model, effort, result.Fields["permission_mode"]})
 	}
 	return result, nil
@@ -154,7 +151,7 @@ func discoveryNotice(err error) string {
 	case errors.Is(err, harnesskit.ErrRejected):
 		return "Harness rejected the settings query"
 	case errors.Is(err, harnesskit.ErrUnsupported):
-		return "Settings discovery unavailable for this harness or version"
+		return "Settings discovery unavailable for this harness"
 	case errors.Is(err, context.DeadlineExceeded):
 		return "Settings query timed out"
 	default:
@@ -196,7 +193,7 @@ func (d *discoveryCache) store(key [32]byte, s suggestions) {
 }
 
 // Hash settings instead of retaining project paths, environment or credentials.
-func discoveryKey(ctx context.Context, c harnesskit.Config) ([32]byte, bool) {
+func discoveryKey(c harnesskit.Config) ([32]byte, bool) {
 	var key [32]byte
 	bin, err := c.Executable()
 	if err != nil {
@@ -227,28 +224,8 @@ func discoveryKey(ctx context.Context, c harnesskit.Config) ([32]byte, bool) {
 		}
 		enc.Encode(data)
 	}
-	if c.Proxy == nil && !fingerprintVersion(ctx, h, bin, c) {
-		return key, false
-	}
 	copy(key[:], h.Sum(nil))
 	return key, true
-}
-
-func fingerprintVersion(ctx context.Context, h io.Writer, bin string, c harnesskit.Config) bool {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, "--version")
-	cmd.Dir, cmd.Env = c.CWD, c.Env
-	cmd.WaitDelay = time.Second
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	v := sha256.New()
-	cmd.Stdout = v
-	if cmd.Run() != nil || bytes.Equal(v.Sum(nil), sha256.New().Sum(nil)) {
-		return false
-	}
-	h.Write(v.Sum(nil))
-	return true
 }
 
 func settingDigest(path string) ([]byte, bool) {

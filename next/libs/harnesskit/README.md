@@ -4,11 +4,11 @@ A standalone Go client for one execution on Linux or macOS.
 Use a trusted project, an absolute working directory and a private environment.
 The session client starts the commands below over private stdio.
 
-| Harness | Command | Protocol | Verified proxy version |
-| --- | --- | --- | --- |
-| codex | `codex app-server` | App Server | 0.178.0 |
-| claude | `claude -p` | bidirectional stream-json | 2.1.346 |
-| opencode | `opencode acp` | ACP v1 | 2.5.1 |
+| Harness | Command | Protocol |
+| --- | --- | --- |
+| codex | `codex app-server` | App Server |
+| claude | `claude -p` | bidirectional stream-json |
+| opencode | `opencode acp` | ACP v1 |
 
 ## Execution contract
 
@@ -33,7 +33,8 @@ and investigate before sending again.
 For an agent set `Iteration: true`. Persist Status().SessionID and have
 the owner call Send with the first prompt before allowing external input.
 Every subsequent Send can only steer that active request. A late send
-returns ErrBusy. For a thread, leave Iteration false to allow another turn
+returns ErrBusy. A confirmed iteration clarification emits one user event
+with the same request ID. For a thread, leave Iteration false to allow another turn
 after completion. The New event stream includes started after handshake
 and exited before closure. Ignore started when checking turn completion.
 The compatibility entry point Open starts the same session and keeps its
@@ -105,8 +106,8 @@ valid JSON in OPENCODE_CONFIG_CONTENT when merging servers and rejects
 duplicate server names. Proxy mode keeps its isolated provider settings.
 
 Preflight(ctx, config) checks the selected executable and tmux when needed.
-With Proxy it checks the exact CLI version against the table above. Exec
-and tmux were verified separately for the same three versions. Cursor
+With Proxy it checks for the CLI option used to configure the launch
+(`--config`, `--setting-sources` or `--standalone`). Cursor
 and stub have no managed route. Supply Proxy.Provider to check the lease
 family against the catalog (openai for Codex and OpenCode, anthropic for
 Claude). The caller must obtain a fresh lease. Start repeats verification
@@ -124,8 +125,7 @@ harness with Catalog and check live capabilities before steering or resuming.
 `Catalog(name, mode)` reports modes, static fields and adapter policy.
 Cursor and stub support only exec and tmux. Provider identifies the key
 family for managed access. RequiresProxyModel indicates a mandatory model.
-VerifiedVersion is the tested release for the selected mode. An empty
-version provides no verified route. Always check the live handshake with
+Always check the live handshake with
 a fresh lease. Discovery never authorizes a route. OfflineHistory means
 the host can read without activating the thread. ExclusiveHistory marks
 reads that need sole ownership. AcceptsOnStart marks the native turn
@@ -150,12 +150,9 @@ no cache. The CLI catalog cannot establish access through a provider.
 Use config.Catalog() to check installation in the launch environment and
 config.Executable() to resolve the same program as Start. The last PATH
 entry in Env wins when PATH is set repeatedly.
-Capabilities that need a handshake start as `unknown`. Codex 0.179.0 supports
-native resume and steering. Codex 0.180.0 supports native fork and resume.
-Use 0.178.0 for the proxy and verified history. An unverified Codex
-version retains unknown status for restore, history and steering.
-Codex history can still be queried when support is unknown. A read never
-authorizes proxy routing, restore, steering or permissions. Use
+Capabilities that need a handshake start as `unknown`. CLI versions are diagnostic
+metadata. Codex binds steering to the active turn and reports ErrUnsupported
+when the server lacks the method. Use
 `session.Capabilities()` after opening. A nil Env inherits the parent
 environment. An explicit Env replaces it and must include an absolute PATH
 entry for the selected binary. Env and Proxy come from the trusted host and
@@ -190,11 +187,9 @@ return harnesskit.ErrClosed
 
 For a native fork, pass the trusted source ID in `ForkSessionID` and leave
 `SessionID` empty. The owner must first ensure the source is idle and
-exclude concurrent changes. Only Codex App Server 0.178.0, 0.179.0 and 0.180.0
-support this operation. Managed access still requires 0.178.0.
-`Preflight` checks the CLI version for a fork, and the adapter checks the
-handshake before sending `thread/fork`. Opening returns a distinct ID
-without sending input. If the operation fails there is no fallback.
+exclude concurrent changes. Only Codex App Server supports this
+operation. The adapter sends `thread/fork` after initialization. Opening returns a
+distinct ID without sending input. If the operation fails there is no fallback.
 Persist the new ID and use it as `SessionID` to resume the child.
 
 Open uses ctx for setup. The owner calls Close to end the process group.
@@ -266,8 +261,7 @@ The native stop reason `refusal` is a completed response.
 Install the native `claude` executable. Open assigns a UUID with `--session-id`
 before the first prompt and uses `--resume` for an existing UUID. Initialization
 checks the requested permission mode against `current_permission_mode`.
-Unverified releases can open fresh sessions with native model and effort
-defaults and no proxy. Model aliases and available
+Model aliases and available
 effort levels from initialization are hints. The provider can reject a request.
 The adapter forwards tool approvals over stdio. Cancel sends an interrupt and clears
 pending approvals. Claude has no verified turn-bound steering, so Send
@@ -294,7 +288,7 @@ An empty creation request selects `ask` for threads and `auto-review` or
 preserves the harness settings. Use `config.PermissionCatalog(ctx)` for the
 selected mode and set Iteration for an autonomous session. For an installed
 CLI, `Fields["permission_mode"]` depends on the adapter and execution mode.
-The credential-filtered version probe supplies metadata and fork support.
+Codex sessions can request a native fork. The server confirms support when it handles the request.
 If the executable is missing, choose `default` explicitly.
 
 For an explicit policy other than `default`, Codex and Claude sessions
@@ -312,7 +306,7 @@ deadline while waiting for an operator. Other harnesses support only `default`.
 
 Without Proxy the harness uses its own authentication. For managed access
 set Proxy.BaseURL to a private HTTP lease on numeric loopback ending in
-/v1. Proxy mode requires a verified version from the table. Codex receives
+/v1. Codex receives
 a Responses provider over stdio. Claude receives ANTHROPIC_BASE_URL without
 /v1 and disables user, project and local settings sources in proxy mode.
 OpenCode requires an unqualified model ID and receives an isolated
@@ -323,14 +317,14 @@ does not sandbox network traffic from tools.
 ## Verification
 
 Run `go test ./...` and `GOWORK=off go test -race ./...` here.
-Tests use local process doubles. With Codex 0.178.0, 0.179.0 or 0.180.0 on PATH,
+Tests use local process doubles. With Codex on PATH,
 run `go test -count=1 -v ./scripts/testdata/codex-fork` from the directory
 containing go.work to exercise the installed CLI. This test uses a temporary
 home and a loopback Responses fixture. It reopens both sessions and checks
 that the child inherited the source context and the source stayed independent.
 
 Linux probes on 2026-12-17 and 2026-12-18 used temporary
-homes, dummy keys and a controlled loopback upstream. Each listed version
+homes, dummy keys and a controlled loopback upstream. Each client
 returned streamed text, restored the same native ID after close and read
 one then two answers from history. Codex used gpt-5.5 with low effort and
 automatic review. Claude used opus with low effort and plan mode on a PATH
@@ -349,7 +343,7 @@ retains the native Codex turn ID after completion for history filtering.
 
 
 On 2026-12-18 Linux probes exercised exec and tmux with all three
-listed clients using both managed routing and native configuration.
+clients using both managed routing and native configuration.
 The test server saw prompt and background requests on the selected
 loopback routes. OpenCode used a provider-qualified model for run and
 an isolated provider in standalone TUI mode. Its internal transport

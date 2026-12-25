@@ -405,3 +405,25 @@ func TestTUIContinueFreshThread(t *testing.T) {
 	}
 	t.Fatal("no Continue action")
 }
+
+func TestTUIRunningIterationInput(t *testing.T) {
+	m := navModel(t)
+	m.open(target{"agent", "worker"})
+	for _, name := range []string{"codex", "opencode", "claude", "cursor", "stub"} {
+		for _, mode := range []string{"session", "tmux", "exec"} {
+			_, err := harnesskit.Catalog(name, mode)
+			if mode == "session" && (name == "cursor" || name == "stub") {
+				if err != harnesskit.ErrUnsupported {
+					t.Errorf("%s unexpectedly supports sessions", name)
+				}
+				continue
+			}
+			m.iteration = core.Iteration{ID: "it", Status: "running", Harness: name, ExecutionMode: mode}
+			key, params := m.destination()
+			want := mode == "tmux" || mode == "session" && name != "claude"
+			if err != nil || want && (key != "iteration send" || params["id"] != "it") || !want && key != "" {
+				t.Errorf("%s/%s: %q %v, %v", name, mode, key, params, err)
+			}
+		}
+	}
+}

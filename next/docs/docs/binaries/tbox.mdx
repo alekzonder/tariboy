@@ -25,19 +25,12 @@ make build-tbox
 
 Build tbox separately. It requires a supported harness on PATH to run an image.
 
-- Claude Code 2.1.227 or newer, the first version with `--plugin-dir`
-  (verified on 2.1.325). `tbox` compares the output of `claude --version`.
-- Codex 0.166.0 or newer. `tbox` compares the output of `codex --version`.
-- OpenCode: there is no version comparison. Before each start `tbox` runs
-  `opencode debug config` against the generated configuration and requires
-  the image's skills path in the result. The contract was verified on
-  OpenCode 1.19.5, and a failed check reports that version as the minimum.
+- Claude Code must advertise `--plugin-dir` for images with skills.
+- Codex must advertise `--profile`.
+- OpenCode must expose the image's skills path in `opencode debug config`
+  with the generated configuration.
 
-An unsupported harness is an error that names the minimum version, before
-anything starts. `tbox` has no fallback route (such as a skill catalog in the
-prompt) for a harness whose native skill route does not work. Each version
-and configuration probe is stopped after 10 seconds, so a hanging harness
-binary cannot block `tbox run`.
+A missing capability stops the launch. Each probe has a ten-second timeout.
 
 ## Commands
 

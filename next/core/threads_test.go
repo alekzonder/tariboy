@@ -347,7 +347,7 @@ func TestThreadCodexHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = r.Threads.Send(ctx, a.ID, "private-prompt")
-	if err == nil || !strings.Contains(err.Error(), "9.0.0") || strings.Contains(err.Error(), "private") {
+	if err == nil || !strings.Contains(err.Error(), "cannot verify proxy route") || strings.Contains(err.Error(), "private") {
 		t.Fatal(err)
 	}
 	got, err = r.Threads.Get(ctx, a.ID)

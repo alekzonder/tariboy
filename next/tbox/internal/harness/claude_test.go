@@ -13,12 +13,12 @@ import (
 	"time"
 )
 
-func claudeHost(version string) *fakeHost {
+func claudeHost(help string) *fakeHost {
 	return &fakeHost{
 		installed: map[string]bool{"claude": true},
 		output: func(_ []string, name string, args []string) ([]byte, error) {
-			if name == "/fake/bin/claude" && slices.Equal(args, []string{"--version"}) {
-				return []byte(version + " (Claude Code)\n"), nil
+			if name == "/fake/bin/claude" && slices.Equal(args, []string{"--help"}) {
+				return []byte(help + "\n"), nil
 			}
 			return nil, errors.New("unexpected command")
 		},
@@ -27,7 +27,7 @@ func claudeHost(version string) *fakeHost {
 
 func TestClaudePrepareTwoSkills(t *testing.T) {
 	run := twoSkillRun(t, "be helpful\n")
-	f := claudeHost("2.1.325")
+	f := claudeHost("--plugin-dir")
 	launch, err := claude{}.Prepare(context.Background(), f.host(), run, []string{"--model", "opus"})
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +66,7 @@ func TestClaudePrepareTwoSkills(t *testing.T) {
 
 func TestClaudePrepareIsIdempotent(t *testing.T) {
 	run := twoSkillRun(t, "p\n")
-	f := claudeHost("2.1.325")
+	f := claudeHost("--plugin-dir")
 	if _, err := (claude{}).Prepare(context.Background(), f.host(), run, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestClaudePrepareIsIdempotent(t *testing.T) {
 
 func TestClaudeEmptyPrompt(t *testing.T) {
 	run := twoSkillRun(t, "")
-	launch, err := claude{}.Prepare(context.Background(), claudeHost("2.1.227").host(), run, nil)
+	launch, err := claude{}.Prepare(context.Background(), claudeHost("--plugin-dir").host(), run, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,15 +99,14 @@ func TestClaudeEmptyPrompt(t *testing.T) {
 	}
 }
 
-func TestClaudeOldVersion(t *testing.T) {
+func TestClaudeMissingPluginDir(t *testing.T) {
 	run := twoSkillRun(t, "p\n")
-	_, err := claude{}.Prepare(context.Background(), claudeHost("2.1.100").host(), run, nil)
-	var unsupported ErrUnsupportedVersion
-	if !errors.As(err, &unsupported) || unsupported.Harness != "claude" || unsupported.Found != "2.1.100" || unsupported.Minimum != "2.1.227" {
+	_, err := claude{}.Prepare(context.Background(), claudeHost("--other").host(), run, nil)
+	if err == nil || !strings.Contains(err.Error(), "--plugin-dir") {
 		t.Fatalf("error %#v", err)
 	}
 	if _, err := os.Stat(filepath.Join(run.Dir, "module")); !os.IsNotExist(err) {
-		t.Fatalf("module written for unsupported version: %v", err)
+		t.Fatalf("module written without plugin support: %v", err)
 	}
 }
 
@@ -121,7 +120,7 @@ func TestClaudeMissingBinary(t *testing.T) {
 
 func TestClaudeSimultaneousFirstLaunches(t *testing.T) {
 	run := twoSkillRun(t, "p\n")
-	f := claudeHost("2.1.325")
+	f := claudeHost("--plugin-dir")
 	var wg sync.WaitGroup
 	errs := make([]error, 8)
 	for i := range errs {
@@ -144,7 +143,7 @@ func TestClaudeSweepsStaleStaging(t *testing.T) {
 	run := twoSkillRun(t, "p\n")
 	stale := filepath.Join(run.Dir, ".module-123")
 	writeFile(t, filepath.Join(stale, "x"), "x", 0o600)
-	if _, err := (claude{}).Prepare(context.Background(), claudeHost("2.1.325").host(), run, nil); err != nil {
+	if _, err := (claude{}).Prepare(context.Background(), claudeHost("--plugin-dir").host(), run, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {
@@ -155,7 +154,7 @@ func TestClaudeSweepsStaleStaging(t *testing.T) {
 func TestClaudeModuleNameIsKebab(t *testing.T) {
 	run := twoSkillRun(t, "")
 	run.Name = "my.img_x"
-	if _, err := (claude{}).Prepare(context.Background(), claudeHost("2.1.325").host(), run, nil); err != nil {
+	if _, err := (claude{}).Prepare(context.Background(), claudeHost("--plugin-dir").host(), run, nil); err != nil {
 		t.Fatal(err)
 	}
 	manifest, _ := os.ReadFile(filepath.Join(run.Dir, "module", ".claude-plugin", "plugin.json"))

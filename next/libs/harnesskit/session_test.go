@@ -45,7 +45,7 @@ func TestInputCorrelation(t *testing.T) {
 	for _, name := range []string{"codex", "opencode", "claude"} {
 		t.Run(name, func(t *testing.T) {
 			c := fake(t, name)
-			c.Env = append(c.Env, "CORRELATE=1", "CODEX_VERSION=0.179.0")
+			c.Env = append(c.Env, "CORRELATE=1")
 			s, err := Open(t.Context(), c)
 			if err != nil {
 				t.Fatal(err)
@@ -254,6 +254,10 @@ func TestSessionContract(t *testing.T) {
 
 func TestChild(t *testing.T) {
 	name := os.Getenv("FAKE")
+	if name != "" && os.Args[len(os.Args)-1] == "--help" {
+		os.Stdout.WriteString("--config --standalone --setting-sources\n")
+		os.Exit(0)
+	}
 	if name == "opencode" && os.Args[len(os.Args)-1] == "--standalone" {
 		os.Stdout.WriteString("example/two\nother/one\n")
 		os.Exit(0)
@@ -271,6 +275,7 @@ func TestChild(t *testing.T) {
 	type obj = map[string]any
 	var prompt any
 	settings := os.Getenv("TEST_SETTINGS") == "1"
+	steer := os.Getenv("STEER") == "1"
 	model := "test"
 	if settings {
 		if strings.Contains(strings.Join(os.Environ(), " "), "=private") {
@@ -333,9 +338,6 @@ func TestChild(t *testing.T) {
 		case "initialize":
 			version := "2.5.1"
 			agent := "codex/0.178.0"
-			if v := os.Getenv("CODEX_VERSION"); v != "" {
-				agent = "codex/" + v
-			}
 			if os.Getenv("UNKNOWN_VERSION") != "" {
 				agent = "codex/0.1.0"
 				version = ""
@@ -347,7 +349,7 @@ func TestChild(t *testing.T) {
 			if os.Getenv("TITLES") != "" {
 				caps["sessionCapabilities"] = obj{"list": obj{}}
 			}
-			reply(obj{"protocolVersion": 1, "agentInfo": obj{"version": version}, "_meta": obj{"steering": obj{"supported": settings || os.Getenv("CORRELATE") != ""}}, "agentCapabilities": caps, "userAgent": agent})
+			reply(obj{"protocolVersion": 1, "agentInfo": obj{"version": version}, "_meta": obj{"steering": obj{"supported": settings || steer || os.Getenv("CORRELATE") != ""}}, "agentCapabilities": caps, "userAgent": agent})
 		case "thread/read":
 			if params["threadId"] != "native" || params["includeTurns"] != false {
 				return
@@ -447,8 +449,14 @@ func TestChild(t *testing.T) {
 				}
 				continue
 			}
+			if steer {
+				reply(obj{"outcome": "injected"})
+				emit("session/update", obj{"sessionId": "native", "update": obj{"sessionUpdate": "user_message_chunk", "content": list(params, "prompt")[0]}}, nil)
+				update("after steering")
+			} else {
+				reply(obj{"outcome": "promptRequired"})
+			}
 			w.Encode(obj{"id": prompt, "result": obj{"stopReason": "end_turn"}})
-			reply(obj{"outcome": "promptRequired"})
 		case "thread/items/list":
 			reply(obj{"data": []any{obj{"turnId": "turn", "item": obj{"type": "agentMessage", "text": "history"}}}})
 		case "thread/turns/list":
@@ -542,9 +550,23 @@ func TestChild(t *testing.T) {
 				update("denied")
 			}
 		case "turn/steer", "turn/interrupt":
+			if m["method"] == "turn/steer" && os.Getenv("NO_STEER") != "" {
+				w.Encode(obj{"id": id, "error": obj{"code": -32601}})
+				continue
+			}
+			if m["method"] == "turn/steer" && steer && params["expectedTurnId"] == "turn" && params["threadId"] == "native" {
+				if os.Getenv("WRONG_TURN") != "" {
+					reply(obj{"turnId": "other"})
+					continue
+				}
+				reply(obj{"turnId": "turn"})
+				update("after steering")
+				emit("turn/completed", obj{"threadId": "native", "turn": obj{"id": "turn", "status": "completed"}}, nil)
+				continue
+			}
 			emit("turn/completed", obj{"threadId": "native", "turn": obj{"id": "turn", "status": "interrupted"}}, nil)
 			if m["method"] == "turn/steer" {
-				if os.Getenv("CODEX_VERSION") == "0.179.0" && params["expectedTurnId"] == "turn" && params["threadId"] == "native" {
+				if os.Getenv("CORRELATE") != "" && params["expectedTurnId"] == "turn" && params["threadId"] == "native" {
 					reply(obj{"turnId": "turn"})
 					continue
 				}
@@ -595,7 +617,7 @@ func TestProxyAndSettings(t *testing.T) {
 	for _, name := range []string{"codex", "opencode"} {
 		t.Run(name, func(t *testing.T) {
 			c := fake(t, name)
-			c.Env = append(c.Env, "TEST_SETTINGS=1", "ANTHROPIC_AUTH_TOKEN=private", "OPENAI_API_KEY=private")
+			c.Env = append(c.Env, "UNKNOWN_VERSION=1", "TEST_SETTINGS=1", "ANTHROPIC_AUTH_TOKEN=private", "OPENAI_API_KEY=private")
 			c.Proxy = &Proxy{BaseURL: "http://127.0.0.1:4567/lease/v1"}
 			c.Model = "test"
 			c.Effort = "low"
@@ -664,7 +686,7 @@ func TestLateFailureAndOverflow(t *testing.T) {
 	}
 }
 
-func TestProxyVersion(t *testing.T) {
+func TestProxyRequiresSelectedModel(t *testing.T) {
 	c := fake(t, "opencode")
 	c.Model = "test"
 	c.Proxy = &Proxy{BaseURL: "http://127.0.0.1:4567/lease/v1"}
@@ -672,7 +694,7 @@ func TestProxyVersion(t *testing.T) {
 	s, err := Open(t.Context(), c)
 	if err == nil {
 		s.Close()
-		t.Fatal("unverified proxy route")
+		t.Fatal("accepted unconfirmed managed model")
 	}
 }
 
@@ -717,51 +739,62 @@ func TestPendingSnapshot(t *testing.T) {
 	}
 }
 
-func TestCodex179ResumeAndSteer(t *testing.T) {
-	c := fake(t, "codex")
-	c.Env = append(c.Env, "CODEX_VERSION=0.179.0")
-	c.SessionID = "native"
-	s, err := Open(t.Context(), c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	caps := s.Capabilities()
-	if caps.Resume != Supported || caps.History != Unknown || caps.Steering != Supported || caps.Permissions != Unknown {
-		t.Fatal(caps)
-	}
-	if err = s.Send("start"); err != nil {
-		t.Fatal(err)
-	}
-	nextEvent(t, s, "delta")
-	p := nextEvent(t, s, "permission")
-	if err = s.Respond(p.PermissionID, "deny"); err != nil {
-		t.Fatal(err)
-	}
-	nextEvent(t, s, "delta")
-	if err = s.Send("narrow the scope"); err != nil {
-		t.Fatal(err)
-	}
-	if e := nextEvent(t, s, "done"); e.RequestID != p.RequestID {
-		t.Fatal(e)
-	}
-	c.Proxy = &Proxy{BaseURL: "http://127.0.0.1:4567/lease/v1"}
-	if _, err := Open(t.Context(), c); !errors.Is(err, ErrUnsupported) {
-		t.Fatalf("unverified proxy route: %v", err)
-	}
-}
-
-func TestUnknownCodex(t *testing.T) {
-	c := fake(t, "codex")
-	c.Env = append(c.Env, "UNKNOWN_VERSION=1")
-	s, err := Open(t.Context(), c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	caps := s.Capabilities()
-	if caps.Resume != Unknown || caps.Fork != Unsupported || caps.History != Unknown || caps.Steering != Unknown || caps.Permissions != Unknown {
-		t.Fatal(caps)
+func TestIterationSteering(t *testing.T) {
+	for _, tc := range []struct {
+		name, harness, setting string
+		wantErr                error
+	}{
+		{"codex", "codex", "UNKNOWN_VERSION=1", nil},
+		{"opencode", "opencode", "UNKNOWN_VERSION=1", nil},
+		{"missing method", "codex", "NO_STEER=1", ErrUnsupported},
+		{"wrong turn", "codex", "WRONG_TURN=1", ErrClosed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := fake(t, tc.harness)
+			c.Iteration = true
+			c.Env = append(c.Env, "STEER=1", tc.setting)
+			if tc.harness == "codex" {
+				c.SessionID = "native"
+				c.PermissionMode = "ask"
+			}
+			s, err := Open(t.Context(), c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			caps := s.Capabilities()
+			if caps.Resume != Supported || caps.Steering != Supported || caps.History != Supported || caps.Permissions != Supported {
+				t.Fatal(caps)
+			}
+			if err = s.Send("start"); err != nil {
+				t.Fatal(err)
+			}
+			nextEvent(t, s, "delta")
+			p := nextEvent(t, s, "permission")
+			if err = s.Respond(p.PermissionID, "deny"); err != nil {
+				t.Fatal(err)
+			}
+			nextEvent(t, s, "delta")
+			if err = s.Send("narrow the scope"); err != tc.wantErr {
+				t.Fatalf("steer: got %v, want %v", err, tc.wantErr)
+			}
+			if err != nil {
+				if err = s.Cancel(); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if e := nextEvent(t, s, "user"); e.RequestID != p.RequestID || e.Text != "narrow the scope" {
+					t.Fatal(e)
+				}
+				nextEvent(t, s, "delta")
+			}
+			if e := nextEvent(t, s, "done"); e.RequestID != p.RequestID {
+				t.Fatal(e)
+			}
+			if err = s.Send("late"); err != ErrBusy {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 
@@ -907,8 +940,8 @@ func TestCodexTurnHistoryAfterUpgrade(t *testing.T) {
 		t.Fatal(events)
 	}
 	c.Proxy = &Proxy{BaseURL: "http://127.0.0.1:4567/lease/v1"}
-	if _, err := ReadHistory(t.Context(), c); !errors.Is(err, ErrUnsupported) {
-		t.Fatal("unverified proxy route", err)
+	if events, err := ReadHistory(t.Context(), c); err != nil || len(events) != 3 {
+		t.Fatal("offline history", err)
 	}
 }
 
@@ -1010,7 +1043,7 @@ func TestACPLegacyModeOptions(t *testing.T) {
 
 func TestIdleOnly(t *testing.T) {
 	c := fake(t, "codex")
-	c.Env = append(c.Env, "CORRELATE=1", "CODEX_VERSION=0.179.0")
+	c.Env = append(c.Env, "CORRELATE=1")
 	s, err := Open(t.Context(), c)
 	if err != nil {
 		t.Fatal(err)

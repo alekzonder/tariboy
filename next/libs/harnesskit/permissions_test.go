@@ -110,7 +110,7 @@ func TestPermissionWithoutVersionProbe(t *testing.T) {
 func TestPermissionPrerelease(t *testing.T) {
 	c := processFixture(t, "claude", "exec", "echo 2.1.346-beta")
 	caps, err := c.PermissionCatalog(t.Context())
-	if err != nil || caps.Version == caps.VerifiedVersion || !slices.Contains(caps.Fields["permission_mode"].Values, "accept-edits") {
+	if err != nil || caps.Version != "" || !slices.Contains(caps.Fields["permission_mode"].Values, "accept-edits") {
 		t.Fatalf("prerelease misidentified or missing policy: %v, %v", caps, err)
 	}
 }
@@ -204,14 +204,14 @@ func TestClaudePermissionSession(t *testing.T) {
 	}
 }
 
-func TestPermissionProbesStripCredentials(t *testing.T) {
+func TestProxyProbesStripCredentials(t *testing.T) {
 	for _, source := range []string{"configured", "inherited"} {
 		t.Run(source, func(t *testing.T) {
 			c := processFixture(t, "codex", "exec", `
-test "$1" = --version || exit 1
+test "$1" = --help || exit 1
 test -z "$OPENAI_API_KEY$ANTHROPIC_AUTH_TOKEN$CLAUDE_CODE_OAUTH_TOKEN" || exit 2
 test -z "$CLAUDE_CODE_USE_BEDROCK$OPENCODE_CONFIG_CONTENT$TARIBOY_PROXY_URL" || exit 3
-echo codex-cli 0.178.0`)
+echo --config`)
 			for _, key := range []string{"OPENAI_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "OPENCODE_CONFIG_CONTENT", "TARIBOY_PROXY_URL"} {
 				if source == "inherited" {
 					t.Setenv(key, "private")
@@ -223,8 +223,9 @@ echo codex-cli 0.178.0`)
 				t.Setenv("PATH", c.CWD)
 				c.Env = nil
 			}
-			caps, err := c.PermissionCatalog(t.Context())
-			if err != nil || caps.Version != "0.178.0" || caps.Fields["permission_mode"].Default != "auto-review" {
+			c.Proxy = &Proxy{BaseURL: "http://127.0.0.1:4567/lease/v1"}
+			caps, err := Preflight(t.Context(), c)
+			if err != nil || caps.Proxy != Supported || caps.Fields["permission_mode"].Default != "auto-review" {
 				t.Errorf("permission catalog could not verify the clean probe: %v, %v", caps.Version, err)
 			}
 			c.PermissionMode = "auto-review"

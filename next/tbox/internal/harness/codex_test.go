@@ -18,16 +18,16 @@ import (
 
 const testDigest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
-// codexHost answers `codex --version` with version and sets CODEX_HOME.
-func codexHost(t *testing.T, version string) (*fakeHost, string) {
+// codexHost answers `codex --help` and sets CODEX_HOME.
+func codexHost(t *testing.T, help string) (*fakeHost, string) {
 	t.Helper()
 	home := t.TempDir()
 	return &fakeHost{
 		installed: map[string]bool{"codex": true},
 		env:       map[string]string{"CODEX_HOME": home, "HOME": t.TempDir()},
 		output: func(env []string, name string, args []string) ([]byte, error) {
-			if name == "/fake/bin/codex" && slices.Equal(args, []string{"--version"}) && len(env) == 0 {
-				return []byte("codex-cli " + version + "\n"), nil
+			if name == "/fake/bin/codex" && slices.Equal(args, []string{"--help"}) && len(env) == 0 {
+				return []byte(help + "\n"), nil
 			}
 			return nil, errors.New("unexpected command")
 		},
@@ -52,7 +52,7 @@ func readFile(t *testing.T, path string) string {
 
 func TestCodexPrepare(t *testing.T) {
 	run := codexRun(t, "be \"helpful\"\n\tC:\\path ü\n")
-	f, home := codexHost(t, "0.166.0")
+	f, home := codexHost(t, "--profile")
 	writeFile(t, filepath.Join(home, "config.toml"), "model = \"x\"\n", 0o600)
 	launch, err := codex{}.Prepare(context.Background(), f.host(), run, []string{"--model", "o3"})
 	if err != nil {
@@ -112,7 +112,7 @@ func assertCodexHomeEntries(t *testing.T, home string, names ...string) {
 
 func TestCodexHomeDefaultsToHome(t *testing.T) {
 	run := codexRun(t, "p\n")
-	f, _ := codexHost(t, "0.166.0")
+	f, _ := codexHost(t, "--profile")
 	delete(f.env, "CODEX_HOME")
 	if _, err := (codex{}).Prepare(context.Background(), f.host(), run, nil); err != nil {
 		t.Fatal(err)
@@ -124,7 +124,7 @@ func TestCodexHomeDefaultsToHome(t *testing.T) {
 
 func TestCodexVersionFromDigest(t *testing.T) {
 	run := codexRun(t, "")
-	f, home := codexHost(t, "0.170.2")
+	f, home := codexHost(t, "--profile")
 	if _, err := (codex{}).Prepare(context.Background(), f.host(), run, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -137,12 +137,11 @@ func TestCodexVersionFromDigest(t *testing.T) {
 	}
 }
 
-func TestCodexOldVersion(t *testing.T) {
+func TestCodexMissingProfile(t *testing.T) {
 	run := codexRun(t, "p\n")
-	f, home := codexHost(t, "0.100.0")
+	f, home := codexHost(t, "--other")
 	_, err := codex{}.Prepare(context.Background(), f.host(), run, nil)
-	var unsupported ErrUnsupportedVersion
-	if !errors.As(err, &unsupported) || unsupported.Harness != "codex" || unsupported.Found != "0.100.0" || unsupported.Minimum != "0.166.0" {
+	if err == nil || !strings.Contains(err.Error(), "--profile") {
 		t.Fatalf("error %#v", err)
 	}
 	assertCodexHomeEntries(t, home)
@@ -157,7 +156,7 @@ func TestCodexMissingBinary(t *testing.T) {
 
 func TestCodexSecondPrepareSameDigestRewritesNothing(t *testing.T) {
 	run := codexRun(t, "p\n")
-	f, home := codexHost(t, "0.166.0")
+	f, home := codexHost(t, "--profile")
 	if _, err := (codex{}).Prepare(context.Background(), f.host(), run, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +182,7 @@ func TestCodexSecondPrepareSameDigestRewritesNothing(t *testing.T) {
 
 func TestCodexNewDigestReplacesCache(t *testing.T) {
 	run := codexRun(t, "p\n")
-	f, home := codexHost(t, "0.166.0")
+	f, home := codexHost(t, "--profile")
 	if _, err := (codex{}).Prepare(context.Background(), f.host(), run, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +209,7 @@ func TestCodexNewDigestReplacesCache(t *testing.T) {
 }
 
 func TestCodexCollidingImageNameIsReplacedWithNote(t *testing.T) {
-	f, home := codexHost(t, "0.166.0")
+	f, home := codexHost(t, "--profile")
 	first := codexRun(t, "p\n")
 	first.Name = "a-b"
 	if _, err := (codex{}).Prepare(context.Background(), f.host(), first, nil); err != nil {
@@ -235,7 +234,7 @@ func TestCodexCollidingImageNameIsReplacedWithNote(t *testing.T) {
 
 func TestCodexRefusesSymlinkedCache(t *testing.T) {
 	run := codexRun(t, "p\n")
-	f, home := codexHost(t, "0.166.0")
+	f, home := codexHost(t, "--profile")
 	target := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(home, "plugins", "cache"), 0o700); err != nil {
 		t.Fatal(err)
@@ -255,7 +254,7 @@ func TestCodexRefusesSymlinkedCache(t *testing.T) {
 }
 
 func TestCodexSimultaneousFirstLaunches(t *testing.T) {
-	f, home := codexHost(t, "0.166.0")
+	f, home := codexHost(t, "--profile")
 	run := codexRun(t, "p\n")
 	var wg sync.WaitGroup
 	errs := make([]error, 8)
@@ -276,7 +275,7 @@ func TestCodexSimultaneousFirstLaunches(t *testing.T) {
 }
 
 func TestCodexSweepsStaleStaging(t *testing.T) {
-	f, home := codexHost(t, "0.166.0")
+	f, home := codexHost(t, "--profile")
 	stale := filepath.Join(home, "plugins", "cache", "tbox", ".module-123")
 	writeFile(t, filepath.Join(stale, "x"), "x", 0o600)
 	if _, err := (codex{}).Prepare(context.Background(), f.host(), codexRun(t, "p\n"), nil); err != nil {
@@ -299,7 +298,7 @@ func prepareCodexImages(t *testing.T, f *fakeHost, names ...string) {
 }
 
 func TestCodexCleanOneImage(t *testing.T) {
-	f, home := codexHost(t, "0.166.0")
+	f, home := codexHost(t, "--profile")
 	prepareCodexImages(t, f, "img", "other")
 	if err := (codex{}).Clean(f.host(), "img"); err != nil {
 		t.Fatal(err)
@@ -317,7 +316,7 @@ func TestCodexCleanOneImage(t *testing.T) {
 }
 
 func TestCodexCleanAll(t *testing.T) {
-	f, home := codexHost(t, "0.166.0")
+	f, home := codexHost(t, "--profile")
 	writeFile(t, filepath.Join(home, "config.toml"), "a = 1\n", 0o600)
 	writeFile(t, filepath.Join(home, "work.config.toml"), "b = 2\n", 0o600)
 	writeFile(t, filepath.Join(home, "plugins", "cache", "openai", "x", "f"), "keep", 0o600)
@@ -382,7 +381,7 @@ func liveOutput(codexHome string) func(context.Context, []string, string, ...str
 }
 
 func TestCodexCleanKeepsProfilesNotWrittenByTbox(t *testing.T) {
-	f, home := codexHost(t, "0.166.0")
+	f, home := codexHost(t, "--profile")
 	prepareCodexImages(t, f, "img")
 	writeFile(t, filepath.Join(home, "tbox-mine.config.toml"), "model = \"x\"\n", 0o600)
 	writeFile(t, filepath.Join(home, "tbox-gone.tmp-123.config.toml"), "# Written by tbox for", 0o600)
@@ -404,7 +403,7 @@ func TestCodexCleanKeepsProfilesNotWrittenByTbox(t *testing.T) {
 }
 
 func TestCodexSweepsStaleTempProfiles(t *testing.T) {
-	f, home := codexHost(t, "0.166.0")
+	f, home := codexHost(t, "--profile")
 	writeFile(t, filepath.Join(home, "tbox-old.tmp-1.config.toml"), "", 0o600)
 	prepareCodexImages(t, f, "img")
 	if _, err := os.Lstat(filepath.Join(home, "tbox-old.tmp-1.config.toml")); !os.IsNotExist(err) {

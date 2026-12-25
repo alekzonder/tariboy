@@ -214,8 +214,7 @@ func (s *Threads) openThread(ctx context.Context, t *Thread, prompt, forkID stri
 	if t.Proxied {
 		url, err = o.PrepareThreadMode(ctx, t.ID, t.RunID, t.Harness, t.ExecutionMode)
 		if (err != nil || url == "") && len(diagnostickit.Public(err)) == 0 {
-			caps, _ := harnesskit.Catalog(t.Harness, t.ExecutionMode)
-			err = diagnostickit.New("proxy.lease", fmt.Sprintf("%s %s requires version %s: provider key or lease unavailable", caps.Harness, caps.Mode, caps.VerifiedVersion))
+			err = diagnostickit.New("proxy.lease", fmt.Sprintf("%s %s: provider key or lease unavailable", t.Harness, t.ExecutionMode))
 		}
 	}
 	if err == nil {

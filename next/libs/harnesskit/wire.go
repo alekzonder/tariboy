@@ -154,6 +154,7 @@ func (s *Session) callInput(ctx context.Context, prompt Event, method string, p 
 	reply := make(chan frame, 1)
 	s.mu.Lock()
 	previousEcho := s.suppressACPEcho
+	var ackErr error
 	err := s.request(method, p, func(f frame) {
 		// Bind before the next notification can arrive on the reader goroutine.
 		if s.id == "" && f.Result != nil {
@@ -166,13 +167,15 @@ func (s *Session) callInput(ctx context.Context, prompt Event, method string, p 
 		}
 		if method == "_session/steering" && str(f.Result, "outcome") != "injected" {
 			s.suppressACPEcho = previousEcho
+		} else if method == "turn/steer" && f.Result != nil && str(f.Result, "turnId") != prompt.RequestID {
+			ackErr = ErrClosed
 		} else if f.Result != nil {
 			s.acceptInput(prompt, method, f.Result)
 		}
 		reply <- f
 	})
 	if err == nil && method == "_session/steering" {
-		s.suppressACPEcho = prompt.ClientRequestID != ""
+		s.suppressACPEcho = s.iteration || prompt.ClientRequestID != ""
 	}
 	s.mu.Unlock()
 	if err != nil {
@@ -192,11 +195,7 @@ func (s *Session) callInput(ctx context.Context, prompt Event, method string, p 
 		return nil, ErrClosed
 	case f := <-reply:
 		if f.Error != nil {
-			// Codex can reject an unknown request while decoding its method enum.
-			if method == codexSetSkillRoots && (f.Error.Code == -32601 || f.Error.Code == -32600) {
-				return nil, ErrUnsupported
-			}
-			if codexHistory && f.Error.Code == -32601 {
+			if f.Error.unsupported(method) {
 				return nil, ErrUnsupported
 			}
 			if f.Error.sessionLost(method, s.id) {
@@ -204,8 +203,19 @@ func (s *Session) callInput(ctx context.Context, prompt Event, method string, p 
 			}
 			return nil, ErrRejected
 		}
-		return f.Result, nil
+		return f.Result, ackErr
 	}
+}
+
+func (e *rpcError) unsupported(method string) bool {
+	switch method {
+	case codexSetSkillRoots:
+		// Codex can reject an unknown request while decoding its method enum.
+		return e.Code == -32601 || e.Code == -32600
+	case "thread/turns/list", "thread/items/list", "turn/steer", "_session/steering", "thread/fork":
+		return e.Code == -32601
+	}
+	return false
 }
 
 // Dispatch holds mu. Publish before the next frame, keeping the captured turn
@@ -218,7 +228,8 @@ func (s *Session) acceptInput(prompt Event, method string, result object) {
 		s.accepted = s.turn != ""
 		prompt.RequestID, prompt.ItemID = s.turn, codexPromptItem(turn)
 	}
-	if prompt.ClientRequestID != "" && prompt.RequestID != "" {
+	steered := method == "turn/steer" || method == "_session/steering"
+	if prompt.RequestID != "" && (prompt.ClientRequestID != "" || s.iteration && steered) {
 		s.publish(prompt)
 	}
 }

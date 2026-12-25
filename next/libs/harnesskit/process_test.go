@@ -164,7 +164,7 @@ func waitFor(t *testing.T, ok func() bool) {
 }
 func TestRoute(t *testing.T) {
 	for _, mode := range []string{"exec", "tmux"} {
-		c := processFixture(t, "codex", mode, `if [ "$1" = --version ]; then echo "codex-cli 0.178.0-beta"; else touch leaked; fi`)
+		c := processFixture(t, "codex", mode, `if [ "$1" = --help ]; then echo "no config"; else touch leaked; fi`)
 		c.Proxy = &Proxy{BaseURL: "http://127.0.0.1:4567/test/v1"}
 		if _, err := Preflight(context.Background(), c); err == nil {
 			t.Fatal("unverified")
@@ -204,7 +204,7 @@ func TestTerminalExit(t *testing.T) {
 }
 
 func TestProcessCancelledDuringPreflight(t *testing.T) {
-	c := processFixture(t, "codex", "exec", `if [ "$1" = --version ]; then touch waiting; sleep 60; echo 0.178.0; else touch leaked; fi`)
+	c := processFixture(t, "codex", "exec", `if [ "$1" = --help ]; then touch waiting; sleep 60; echo --config; else touch leaked; fi`)
 	c.Proxy = &Proxy{BaseURL: "http://127.0.0.1:4567/test/v1"}
 	h, err := New(c)
 	if err != nil {
@@ -236,11 +236,11 @@ func TestRouteFlags(t *testing.T) {
 						t.Skip(err)
 					}
 				}
-				c := processFixture(t, name, mode, `if [ "$1" = --version ]; then echo "$VERSION"; exit; fi
+				c := processFixture(t, name, mode, `if [ "$1" = --help ]; then echo "--config --setting-sources --standalone"; exit; fi
  printf '%s\n' "$@" >args
  env >environment
  if ! test -t 0; then cat >message; fi`)
-				c.Env = append(c.Env, "VERSION="+map[string]string{"opencode": "opencode v2.5.1", "claude": "2.1.346 (Claude Code)", "codex": "codex-cli 0.178.0"}[name], "OPENCODE_CONFIG_CONTENT=secret", "ANTHROPIC_API_KEY=secret", "OPENAI_API_KEY=secret", "CLAUDE_CODE_OAUTH_TOKEN=secret")
+				c.Env = append(c.Env, "OPENCODE_CONFIG_CONTENT=secret", "ANTHROPIC_API_KEY=secret", "OPENAI_API_KEY=secret", "CLAUDE_CODE_OAUTH_TOKEN=secret")
 				c.Model = "custom-model"
 				if name != "opencode" {
 					c.Effort = "custom-effort"
@@ -353,13 +353,13 @@ func TestTerminalSupervisor(t *testing.T) {
 }
 
 func TestRouteProvider(t *testing.T) {
-	c := processFixture(t, "codex", "exec", "echo codex-cli 0.178.0")
+	c := processFixture(t, "codex", "exec", "echo --config")
 	c.Proxy = &Proxy{Provider: "anthropic", BaseURL: "http://127.0.0.1:4567/test/v1"}
 	if _, err := Preflight(t.Context(), c); err != ErrUnsupported {
 		t.Fatal(err)
 	}
 	c.Proxy.Provider = "openai"
-	if caps, err := Preflight(t.Context(), c); err != nil || caps.Proxy != Supported || caps.Version != "0.178.0" {
+	if caps, err := Preflight(t.Context(), c); err != nil || caps.Proxy != Supported {
 		t.Fatal(caps, err)
 	}
 }

@@ -61,12 +61,8 @@ data: {"type":"response.completed","response":{"id":"resp_%[1]d","model":"gpt-5.
 	if err != nil || caps.Fork != harnesskit.Supported {
 		t.Fatalf("install a supported Codex release: %v, %v", caps.Fork, err)
 	}
-	t.Log("Codex", caps.Version)
-	nativeURL := server.URL
-	if caps.Version == caps.VerifiedVersion {
-		cfg.Proxy = &harnesskit.Proxy{BaseURL: server.URL + "/v1"}
-		nativeURL += "/unmanaged" // The fixture rejects a proxy bypass.
-	}
+	cfg.Proxy = &harnesskit.Proxy{BaseURL: server.URL + "/v1"}
+	nativeURL := server.URL + "/unmanaged" // The fixture rejects a proxy bypass.
 	dir := filepath.Join(home, ".codex")
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)

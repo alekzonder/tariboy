@@ -37,18 +37,18 @@ func Discover(ctx context.Context, c Config) (Capabilities, error) {
 	defer s.Close()
 	switch c.Harness {
 	case "codex":
-		if err = s.initCodex(ctx, c); err == nil {
+		if err = s.initCodex(ctx); err == nil {
 			err = codexModels(ctx, s, &caps)
 		}
 	case "claude":
 		err = s.openClaude(ctx, c)
 		caps.Fields["model"], caps.Fields["effort"] = s.caps.Fields["model"], s.caps.Fields["effort"]
 	case "opencode":
-		if _, err = s.initACP(ctx, c); err == nil {
+		if _, err = s.initACP(ctx); err == nil {
 			err = openCodeModels(ctx, c, bin, &caps)
 		}
 	}
-	caps.setVersion(s.caps.Version)
+	caps.Version = s.caps.Version
 	return caps, err
 }
 

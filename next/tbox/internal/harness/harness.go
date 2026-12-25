@@ -11,7 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
+	"slices"
+	"strings"
 
 	"github.com/alekzonder/tariboy/next/libs/imagekit/paths"
 	"github.com/alekzonder/tariboy/next/tbox/internal/agentmode"
@@ -51,15 +52,6 @@ type Adapter interface {
 	Prepare(ctx context.Context, host Host, run rundir.Run, extra []string) (Launch, error)
 	// Clean removes what the adapter wrote outside $TBOX_HOME for image.
 	Clean(host Host, image string) error
-}
-
-// ErrUnsupportedVersion reports a harness too old for tbox images.
-type ErrUnsupportedVersion struct {
-	Harness, Found, Minimum string
-}
-
-func (e ErrUnsupportedVersion) Error() string {
-	return fmt.Sprintf("%s %s is not supported: version %s or newer is required", e.Harness, e.Found, e.Minimum)
 }
 
 var names = []string{"claude", "codex", "opencode"}
@@ -181,38 +173,15 @@ func swapDir(stage, target string) error {
 	return nil
 }
 
-var semver = regexp.MustCompile(`(\d+)\.(\d+)\.(\d+)`)
-
-// parseVersion finds the first semantic version in s.
-func parseVersion(s string) ([3]int, string, bool) {
-	m := semver.FindStringSubmatch(s)
-	if m == nil {
-		return [3]int{}, "", false
+func requireFlag(ctx context.Context, host Host, path, flag string) error {
+	out, err := host.Output(ctx, nil, path, "--help")
+	if err != nil {
+		return fmt.Errorf("probe %s options: %w", filepath.Base(path), err)
 	}
-	var v [3]int
-	for i := range v {
-		n, err := strconv.Atoi(m[i+1])
-		if err != nil {
-			return [3]int{}, "", false
-		}
-		v[i] = n
+	if !slices.Contains(strings.Fields(string(out)), flag) {
+		return fmt.Errorf("%s does not advertise %s", filepath.Base(path), flag)
 	}
-	return v, m[0], true
-}
-
-// atLeast reports whether version text found is minimum or newer.
-func atLeast(found, minimum string) bool {
-	f, _, ok := parseVersion(found)
-	m, _, _ := parseVersion(minimum)
-	if !ok {
-		return false
-	}
-	for i := range f {
-		if f[i] != m[i] {
-			return f[i] > m[i]
-		}
-	}
-	return true
+	return nil
 }
 
 // promptEmpty reports whether the run prompt has no text.

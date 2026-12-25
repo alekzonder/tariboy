@@ -258,7 +258,7 @@ func TestIncompleteResult(t *testing.T) {
 
 func TestPrivateProcessResults(t *testing.T) {
 	for _, interactive := range []bool{false, true} {
-		s := orphanSpec(t, interactive, `if [ "$1" = --version ]; then echo "codex-cli 0.178.0"; exit; fi
+		s := orphanSpec(t, interactive, `if [ "$1" = --help ]; then echo --config; exit; fi
 case "$*" in *private-token*) exit 23;; esac
 exit 1`)
 		if err := os.Rename(filepath.Join(s.CWD, "stub"), filepath.Join(s.CWD, "codex")); err != nil {
@@ -296,7 +296,7 @@ func TestLaunchFailureReleasesLock(t *testing.T) {
 	}
 }
 
-func TestProxyVersionUnknown(t *testing.T) {
+func TestProxyMissingConfigFlag(t *testing.T) {
 	s := orphanSpec(t, false, "echo private-version")
 	if err := os.Rename(filepath.Join(s.CWD, "stub"), filepath.Join(s.CWD, "codex")); err != nil {
 		t.Fatal(err)
@@ -304,8 +304,8 @@ func TestProxyVersionUnknown(t *testing.T) {
 	s.Harness, s.ProxyURL = "codex", "http://127.0.0.1:1/private-token/v1"
 	s.Env = append(s.Env, "PATH="+s.CWD+":"+os.Getenv("PATH"))
 	err := Launch(t.Context(), s)
-	if err == nil || !strings.Contains(err.Error(), "version unknown: cannot verify proxy route") || strings.Contains(err.Error(), "private") {
-		t.Fatalf("missing CLI version: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "cannot verify proxy route") || strings.Contains(err.Error(), "private") {
+		t.Fatalf("missing CLI option: %v", err)
 	}
 }
 

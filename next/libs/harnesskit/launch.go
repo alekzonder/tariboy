@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -99,60 +100,28 @@ func (c Config) preflight(ctx context.Context, caps *Capabilities) (string, erro
 			return "", err
 		}
 	}
-	if c.Proxy == nil && c.ForkSessionID == "" {
+	if c.Proxy == nil {
 		return bin, nil
 	}
-	if caps.Provider == "" || caps.VerifiedVersion == "" {
+	required := map[string]string{"codex": "--config", "claude": "--setting-sources", "opencode": "--standalone"}[c.Harness]
+	if required == "" {
 		return "", ErrUnsupported
 	}
-	version, err := c.probeVersion(ctx, bin)
-	if err != nil {
-		return "", err
-	}
-	caps.setVersion(version)
-	if version != caps.VerifiedVersion {
-		caps.Version = ""
-		if match := semanticVersion.FindStringSubmatch(version); match != nil {
-			caps.Version = strings.Join(match[1:], ".")
-		}
-		if c.Proxy != nil {
-			caps.Proxy = Unsupported
-			return "", ErrUnsupported
-		}
-	}
-	if c.ForkSessionID != "" && caps.Fork != Supported {
-		return "", ErrUnsupported
-	}
-	if c.Proxy != nil {
-		caps.Proxy = Supported
-	}
-	return bin, nil
-}
-
-func (c Config) probeVersion(ctx context.Context, bin string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	cmd := probeCommand(ctx, bin, "--version")
-	cmd.Dir, cmd.Env = c.CWD, c.environment()
-	if c.Proxy == nil {
-		// Permission checks can run before managed discovery installs a proxy.
-		cmd.Env = withoutCredentials(cmd.Env)
-	}
-	out := &boundedOutput{remaining: 4096}
-	cmd.Stdout = out
-	if err := cmd.Run(); err != nil || out.remaining == 0 {
+	cmd := probeCommand(ctx, bin, "--help")
+	cmd.Dir, cmd.Env = c.CWD, withoutCredentials(c.environment())
+	out := &boundedOutput{remaining: 64 << 10}
+	cmd.Stdout, cmd.Stderr = out, out
+	if err = cmd.Run(); err != nil {
 		return "", ErrRejected
 	}
-	version := strings.TrimSpace(out.buf.String())
-	switch c.Harness {
-	case "claude":
-		version = strings.TrimSuffix(version, " (Claude Code)")
-	case "codex":
-		version = strings.TrimPrefix(version, "codex-cli ")
-	case "opencode":
-		version = strings.TrimPrefix(version, "opencode v")
+	if !slices.Contains(strings.Fields(out.buf.String()), required) {
+		caps.Proxy = Unsupported
+		return "", ErrUnsupported
 	}
-	return version, nil
+	caps.Proxy = Supported
+	return bin, nil
 }
 
 func (c Config) launch(bin string) (argv, env []string, err error) {
@@ -268,7 +237,7 @@ func (c Config) codexFlags() []string {
 	return args
 }
 
-// OpenCode 2.5.1 accepts --model for run but its TUI reads the config.
+// OpenCode accepts --model for run but its TUI reads the config.
 func (c Config) openCodeEnv(env []string) ([]string, error) {
 	setModel := DescribeMode(c.Mode).Terminal && c.Proxy == nil && c.Model != ""
 	if !setModel && len(c.MCP) == 0 {

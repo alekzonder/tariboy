@@ -294,7 +294,7 @@ func TestCatalogSkillBridgesRequireAbsoluteImageSkillsDir(t *testing.T) {
 	}
 }
 
-func versionFixture(t *testing.T, name, output string) Config {
+func probeFixture(t *testing.T, name, output string) Config {
 	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, name)
@@ -305,29 +305,20 @@ func versionFixture(t *testing.T, name, output string) Config {
 	return Config{Harness: name, CWD: dir, Env: []string{"PATH=" + dir}}
 }
 
-func TestValidateSkillBridgeSupportChecksVersionsAndCapabilities(t *testing.T) {
-	for _, tc := range []struct {
-		name, harness, output, minimum string
-		wantErr                        bool
-	}{
-		{"equal", "codex", "codex-cli 0.147.0", "0.147.0", false},
-		{"higher", "claude", "2.2.0 (Claude Code)", "2.1.227", false},
-		{"lower", "claude", "2.1.226 (Claude Code)", "2.1.227", true},
-		{"malformed", "codex", "unknown", "0.147.0", true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			c := versionFixture(t, tc.harness, tc.output)
-			err := c.ValidateSkills(t.Context(), SkillSupportProbe{Args: []string{"--version"}, MinimumVersion: tc.minimum})
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("error = %v, wantErr %v", err, tc.wantErr)
-			}
-			if err != nil && (!strings.Contains(err.Error(), tc.harness) || !strings.Contains(err.Error(), tc.minimum)) {
-				t.Fatalf("diagnostic = %v", err)
-			}
-		})
+func TestValidateSkillBridgeCapabilities(t *testing.T) {
+	bridge, err := PlanSkills("claude", skillBridgeRequest("claude"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, output := range []string{"  --plugin-dir <path>", "99.0.0"} {
+		c := probeFixture(t, "claude", output)
+		err := c.ValidateSkills(t.Context(), bridge.Support)
+		if (err == nil) != strings.Contains(output, "--plugin-dir") {
+			t.Fatalf("Claude help %q: %v", output, err)
+		}
 	}
 	t.Run("capability", func(t *testing.T) {
-		c := versionFixture(t, "opencode", `{"skills":{"paths":["/bridge/skills"]}}`)
+		c := probeFixture(t, "opencode", `{"skills":{"paths":["/bridge/skills"]}}`)
 		probe := SkillSupportProbe{Args: []string{"debug", "config", "--standalone"}, RequiredOutput: "/bridge/skills", Contract: "OPENCODE_CONFIG_DIR skills.paths"}
 		if err := c.ValidateSkills(t.Context(), probe); err != nil {
 			t.Fatal(err)
@@ -363,7 +354,7 @@ func TestPrepareProcessImage(t *testing.T) {
 			req := skillBridgeRequest(tc.harness)
 			req.ImageSkillsDir = t.TempDir()
 			link := filepath.Join(dir, "bridge", tc.harness, "skills")
-			cfg := versionFixture(t, tc.harness, "2.2.0 "+link)
+			cfg := probeFixture(t, tc.harness, "--plugin-dir "+link)
 			cfg.Mode = tc.mode
 			if _, err := cfg.PrepareImage(t.Context(), dir, "instructions", true, req); err != nil {
 				t.Fatal(err)

@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -25,14 +24,7 @@ The following skills are packaged by the active Tariboy image. Match requests ag
 
 `
 
-const (
-	minimumClaudeSkillBridgeVersion = "2.1.227"
-)
-
-var (
-	skillDescriptorName = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
-	semanticVersion     = regexp.MustCompile(`(?:^|[^0-9])(\d+)\.(\d+)\.(\d+)(?:[^0-9]|$)`)
-)
+var skillDescriptorName = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 
 type SkillDescriptor struct{ Name, Description, TreeSHA256 string }
 type BridgePlan struct {
@@ -67,7 +59,6 @@ type SkillLaunchConfig struct {
 type SkillSupportProbe struct {
 	Args           []string
 	Env            []string
-	MinimumVersion string
 	RequiredOutput string
 	Contract       string
 }
@@ -177,7 +168,7 @@ func claudeSkillBridge(request SkillBridgeRequest) (SkillBridge, error) {
 		Plan:   BridgePlan{SkillDestination: "skills", Files: []BridgeFile{manifest}},
 		Launch: SkillLaunchConfig{Args: []string{"--plugin-dir", request.BridgeDir}},
 		Support: SkillSupportProbe{
-			Args: []string{"--version"}, MinimumVersion: minimumClaudeSkillBridgeVersion,
+			Args: []string{"--help"}, RequiredOutput: "--plugin-dir", Contract: "--plugin-dir",
 		},
 	}, nil
 }
@@ -333,31 +324,6 @@ func openCodeSkillBridge(request SkillBridgeRequest) (SkillBridge, error) {
 	}, nil
 }
 
-func parseVersion(output string) ([3]int, string, error) {
-	match := semanticVersion.FindStringSubmatch(output)
-	if len(match) != 4 {
-		return [3]int{}, "", errors.New("version output does not contain semantic version")
-	}
-	var parsed [3]int
-	for i := range parsed {
-		value, err := strconv.Atoi(match[i+1])
-		if err != nil {
-			return [3]int{}, "", err
-		}
-		parsed[i] = value
-	}
-	return parsed, match[1] + "." + match[2] + "." + match[3], nil
-}
-
-func versionAtLeast(installed, minimum [3]int) bool {
-	for i := range installed {
-		if installed[i] != minimum[i] {
-			return installed[i] > minimum[i]
-		}
-	}
-	return true
-}
-
 // ValidateSkills runs the support probe from PlanSkills against the prepared bridge.
 func (c Config) ValidateSkills(parent context.Context, probe SkillSupportProbe) error {
 	if len(probe.Args) == 0 {
@@ -380,34 +346,12 @@ func (c Config) ValidateSkills(parent context.Context, probe SkillSupportProbe) 
 	cmd.Stdout = output
 	cmd.Stderr = output
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("%s image skills require %s support: capability probe failed: %w", harness, requiredSupport(probe), err)
+		return fmt.Errorf("%s image skills require %s support: capability probe failed: %w", harness, probe.Contract, err)
 	}
-	text := output.buf.String()
-	if probe.RequiredOutput != "" {
-		if !strings.Contains(text, probe.RequiredOutput) {
-			return fmt.Errorf("%s image skills require %s support; installed harness did not expose the generated skill path", harness, requiredSupport(probe))
-		}
-		return nil
-	}
-	installed, installedText, err := parseVersion(text)
-	if err != nil {
-		return fmt.Errorf("%s image skills require version %s or newer; installed version is unrecognized", harness, probe.MinimumVersion)
-	}
-	minimum, _, err := parseVersion(probe.MinimumVersion)
-	if err != nil {
-		return fmt.Errorf("invalid %s minimum skill bridge version %q", harness, probe.MinimumVersion)
-	}
-	if !versionAtLeast(installed, minimum) {
-		return fmt.Errorf("%s image skills require version %s or newer; installed version is %s", harness, probe.MinimumVersion, installedText)
+	if probe.RequiredOutput == "" || !strings.Contains(output.buf.String(), probe.RequiredOutput) {
+		return fmt.Errorf("%s image skills require %s support", harness, probe.Contract)
 	}
 	return nil
-}
-
-func requiredSupport(probe SkillSupportProbe) string {
-	if probe.Contract != "" {
-		return probe.Contract
-	}
-	return "version " + probe.MinimumVersion + " or newer"
 }
 
 // PlanSkills describes the files the owner must pin and the corresponding launch settings.

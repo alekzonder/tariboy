@@ -60,7 +60,7 @@ func TestEndToEnd(t *testing.T) {
 	}
 	write("tbox", "#!/bin/sh\nTBOX_E2E_CHILD=1 exec \""+self+"\" \"$@\"\n")
 	write("claude", "#!/bin/sh\n"+
-		"if [ \"$1\" = --version ]; then echo '2.1.325 (Claude Code)'; exit 0; fi\n"+
+		"if [ \"$1\" = --help ]; then echo '--plugin-dir'; exit 0; fi\n"+
 		"tbox skills\ntbox skill exec hello-skill scripts/run.sh ok\n")
 	home := t.TempDir()
 	fixture, err := filepath.Abs("../../testdata/compat/v4-basic")

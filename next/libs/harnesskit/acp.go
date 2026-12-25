@@ -24,7 +24,7 @@ func support(ok bool) Support {
 	return Unsupported
 }
 
-func (s *Session) initACP(ctx context.Context, c Config) (bool, error) {
+func (s *Session) initACP(ctx context.Context) (bool, error) {
 	r, err := s.call(ctx, "initialize", object{"protocolVersion": 1, "clientCapabilities": object{}})
 	if err != nil {
 		return false, err
@@ -36,9 +36,6 @@ func (s *Session) initACP(ctx context.Context, c Config) (bool, error) {
 	load := caps["loadSession"] == true
 	resume := child(child(caps, "sessionCapabilities"), "resume") != nil
 	s.caps.Version = str(child(r, "agentInfo"), "version")
-	if c.Proxy != nil && verifiedVersion[c.Harness] != s.caps.Version {
-		return false, ErrUnsupported
-	}
 	s.listTitles = child(child(caps, "sessionCapabilities"), "list") != nil
 	s.caps.Resume = support(load || resume)
 	s.caps.History = support(load)
@@ -47,7 +44,7 @@ func (s *Session) initACP(ctx context.Context, c Config) (bool, error) {
 	return resume, nil
 }
 func (s *Session) openACP(ctx context.Context, c Config) error {
-	resume, err := s.initACP(ctx, c)
+	resume, err := s.initACP(ctx)
 	if err != nil {
 		return err
 	}
