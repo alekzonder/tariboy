@@ -64,7 +64,7 @@ type Session struct {
 	caps                                 Capabilities
 	codex, loading, starting, cancelling bool
 	cwd, id, turn, turnID, outcome       string
-	configuredModel                      string
+	configuredModel, skillPrefix         string
 	errorCode, errorMessage              string
 	permissions                          map[string]approval
 	replay                               []Event
@@ -214,6 +214,8 @@ func (s *Session) send(expected, text, clientRequestID string) error {
 	}
 	turn := s.turn
 	if turn == "" {
+		text = s.skillPrefix + text
+		s.skillPrefix = ""
 		s.submitted = true
 		s.accepted = false
 		s.turnID = ""

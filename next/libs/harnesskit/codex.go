@@ -36,6 +36,9 @@ func (s *Session) openCodex(ctx context.Context, c Config) error {
 	if err := s.initCodex(ctx, c); err != nil {
 		return err
 	}
+	if err := s.configureCodexSkills(ctx, c); err != nil {
+		return err
+	}
 	p := object{"cwd": c.CWD}
 	if c.Model != "" {
 		p["model"] = c.Model
