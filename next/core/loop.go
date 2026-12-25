@@ -93,7 +93,7 @@ func (threads *Threads) observeAgent(ctx context.Context, t Thread, active, reco
 			}
 		}
 		if spec.Features().Session && (it.Delivery == "" || it.Delivery == "pending") && binding(&it, spec.IterationDir) {
-			return s.change(ctx, "bound", &it, func(tx *sql.Tx) (bool, error) { return false, iteration.Update(ctx, tx, &it) })
+			return s.change(ctx, "bound", &it, func(tx *sql.Tx) (bool, error) { return s.updateSession(ctx, tx, &it) })
 		}
 		return nil
 	}

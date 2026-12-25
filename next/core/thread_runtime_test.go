@@ -146,3 +146,23 @@ func TestPendingPermissionChanges(t *testing.T) {
 	poll(true, "third", "d")
 	poll(false, "third", "d")
 }
+
+func TestThreadOutputDuringGeneration(t *testing.T) {
+	r, th, register := pollingThread(t)
+	register("live")
+	th.Status = "generating"
+	if err := r.Threads.save(t.Context(), th); err != nil {
+		t.Fatal(err)
+	}
+	updates, stop := r.Events.Subscribe()
+	defer stop()
+	if err := r.Threads.poll(t.Context(), false); err != nil {
+		t.Fatal(err)
+	}
+	for len(updates) > 0 {
+		if event := <-updates; event.Name == "thread.output" {
+			return
+		}
+	}
+	t.Fatal("no session output refresh")
+}

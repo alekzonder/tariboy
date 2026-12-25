@@ -40,6 +40,7 @@ const harness: CoreHarnessInspectResult = {
   AcceptsOnStart: true,
   Effort: "",
   ExclusiveHistory: false,
+  Fork: "unsupported",
   HarnessOptions: null,
   History: "supported",
   Model: "",
