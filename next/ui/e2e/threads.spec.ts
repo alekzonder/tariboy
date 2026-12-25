@@ -419,6 +419,7 @@ for (const width of [1366, 320]) {
     await open.press("Enter");
     await expect(waiting).toBeVisible();
     await expect(canvas.getByText("begin", { exact: true })).toBeVisible();
+    await expect(cancel).toBeEnabled();
     await cancel.press("Enter");
     await expect(status).toHaveText("ready");
     expect(requests).toHaveLength(1);

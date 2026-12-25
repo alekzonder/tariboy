@@ -396,6 +396,12 @@ export function createConnections(
       delete profile.monitor;
       // The SDK retains watches on socket loss but removes them on terminal errors.
       void current.stop?.().catch(() => {});
+      // Replacing an open socket also closes its old monitor. The current attempt owns retry.
+      if (
+        profile.verification &&
+        states.getState()[id]?.status === "connecting"
+      )
+        return;
       fail(id, profile, error);
     }
     try {
@@ -485,6 +491,16 @@ export function createConnections(
   };
 }
 
+export function transient(error: unknown) {
+  return (
+    error instanceof ConnectionError ||
+    (error instanceof DOMException &&
+      ["TimeoutError", "AbortError"].includes(error.name)) ||
+    (error instanceof HttpError &&
+      (error.status >= 500 || [408, 429].includes(error.status)))
+  );
+}
+
 async function identify(client: RpcClient, server: Server) {
   try {
     const { installation_id, principal_id } = await createCoreClient(
@@ -508,11 +524,8 @@ async function identify(client: RpcClient, server: Server) {
       };
   } catch (error) {
     if (
-      error instanceof ConnectionError ||
-      (error instanceof DOMException &&
-        ["TimeoutError", "AbortError"].includes(error.name)) ||
-      (error instanceof HttpError &&
-        (error.status >= 500 || [401, 403, 408, 429].includes(error.status)))
+      transient(error) ||
+      (error instanceof HttpError && [401, 403].includes(error.status))
     )
       throw error;
     // Without a verified owner, a fresh in-memory profile can still use the server.

@@ -77,6 +77,7 @@ export function Thread() {
     params.id,
     current,
     paused,
+    status === "connected" && !!error && !current,
   );
   const thread =
     current ??
@@ -95,16 +96,17 @@ export function Thread() {
   const [draft, setDraft] = useDraft(serverId!, params.id);
   const restored = useRef(false);
   useLayoutEffect(() => {
-    if (
-      !initial?.attachments ||
-      restored.current ||
-      initial.attachments.cwd !== cwd
-    )
-      return;
-    restored.current = true;
-    setDraft(initial.text);
-    selection.change(initial.attachments.files);
-  }, [initial, selection, cwd, setDraft]);
+    if (!initial) return;
+    if (initial.attachments?.cwd === cwd && !restored.current) {
+      restored.current = true;
+      setDraft(initial.text);
+      selection.change(initial.attachments.files);
+    }
+    if (status !== "connected" || stale) {
+      if (!initial.attachments) setDraft((draft) => draft || initial.text);
+      initial.consumed();
+    }
+  }, [initial, selection, cwd, setDraft, status, stale]);
   if (!thread && profileId && apis.core && status !== "connected")
     return (
       <Session>

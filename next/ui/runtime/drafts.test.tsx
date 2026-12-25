@@ -927,3 +927,22 @@ test("socket recovery keeps local edits through a failed identity check and stop
     vi.useRealTimers();
   }
 });
+
+test("replacing a still-open socket after a failed catalog refresh stops backoff", async () => {
+  const { mount, watch, refresh, reconnect } = fixture();
+  const { login } = await mount();
+  await login(alice);
+  vi.useFakeTimers();
+  try {
+    refresh.mockRejectedValueOnce(new HttpError(503));
+    act(() => watch.mock.lastCall![2](null));
+    reconnect.mockImplementation(async () => {
+      watch.mock.lastCall![3](new Error("Reconnecting"));
+    });
+    await act(() => vi.advanceTimersByTimeAsync(10000));
+    expect(reconnect).toHaveBeenCalledOnce();
+    expect(value()).toBe("");
+  } finally {
+    vi.useRealTimers();
+  }
+});

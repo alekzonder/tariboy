@@ -64,6 +64,7 @@ function setup(compatible = true, cached = true) {
           : [],
   };
   let stale = false;
+  let rejected = false;
   function App({ serverId }: { serverId: string }) {
     const [, update] = useReducer((x: number) => x + 1, 0);
     const data = {
@@ -76,7 +77,9 @@ function setup(compatible = true, cached = true) {
       rpc: () => rpc,
       threadAttachments: () => (compatible ? { upload, info } : undefined),
       useWatches: () => [
-        { data: stale && !cached ? undefined : { ...thread }, stale },
+        rejected
+          ? { error: new RpcError(-32000, "gone") }
+          : { data: stale && !cached ? undefined : { ...thread }, stale },
       ],
       useMutation: () => ({}),
       usePreference: (
@@ -128,6 +131,10 @@ function setup(compatible = true, cached = true) {
     thread,
     values,
     info,
+    reject() {
+      rejected = true;
+      return open();
+    },
     setStale(value: boolean) {
       stale = value;
       return open();
@@ -358,4 +365,16 @@ test("a cancelling session cannot send on upload completion", async () => {
   await act(async () => pending.resolve(batch));
   expect(send).not.toHaveBeenCalled();
   expect(button("Remove trace.log")).toBeTruthy();
+});
+
+test("a later disconnect cannot resurrect a rejected conversation", async () => {
+  const { open, reject, setStale } = setup();
+  await open();
+  const conversation = () =>
+    screen.queryByRole("region", { name: "Conversation" });
+  expect(conversation()).toBeTruthy();
+  await reject();
+  expect(conversation()).toBeNull();
+  await setStale(true);
+  expect(conversation()).toBeNull();
 });

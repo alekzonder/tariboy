@@ -1,8 +1,8 @@
 "use client";
-import { useSyncExternalStore } from "react";
+import { useLayoutEffect, useSyncExternalStore } from "react";
 import type { CoreThreadGetResult } from "@tariboy/core-client";
 import type { ConversationSource } from "./store.ts";
-import { conversation } from "./cache.ts";
+import { conversation, forget } from "./cache.ts";
 export type { ConversationSource } from "./store.ts";
 export type { ConversationItem } from "./reconcile.ts";
 
@@ -12,14 +12,18 @@ type Ref = {
   id: string;
   current?: CoreThreadGetResult;
   paused?: boolean;
+  rejected?: boolean;
 };
 
 export function useConversation(
-  { serverId, profileId, id, current, paused }: Ref,
+  { serverId, profileId, id, current, paused, rejected }: Ref,
   source: ConversationSource,
 ) {
   const key = JSON.stringify([serverId, profileId, id]);
   const store = conversation(source, key, id);
+  useLayoutEffect(() => {
+    if (rejected) forget(source, key);
+  }, [source, key, rejected]);
   const state = useSyncExternalStore(
     paused ? store.observe : store.subscribe,
     store.snapshot,
