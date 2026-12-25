@@ -43,6 +43,7 @@ Both input and output must be terminals. Use the individual CLI commands for scr
 | Home / End | Jump to the first or last item |
 | / | Search the list, menu or form. With an empty message, open commands |
 | ? | Show shortcuts in the list or an empty editor. Use PgUp / PgDn in list help and Esc to return |
+| t on an agent in the list | Browse its threads |
 | n | Choose a new thread or agent in the list |
 | Tab / Shift+Tab | Cycle list filters. With a page open, switch panes and keep edits |
 | Left | Focus the session list with a completely empty editor |
@@ -64,10 +65,16 @@ Both input and output must be terminals. Use the individual CLI commands for scr
 | Esc | Close a page, leave tool selection or stop the active turn when the empty editor shows Esc Stop |
 | Ctrl+C | Exit without stopping work. Confirm before discarding drafts in any session |
 
-Threads includes work owned by agents. Use the agent name and execution
-mode to identify the context. Continuing a finished fresh agent thread
-requires native fork. Starting another iteration in the current persistent
-thread reuses its context. Review older launches in the agent's iterations.
+The main list shows standalone threads and agents. Press Enter on an agent
+to open it, or press `t` or click its thread count to browse its conversations,
+newest first. Search and status filters apply to the current list. Open a
+thread with Enter, then press Tab to choose another. In the list, Esc clears
+a search first. Press Esc with no search or click the agent heading to return
+to the previous list and filters. The open conversation stays open.
+
+Continuing a finished fresh agent thread requires native fork. Starting
+another iteration in the current persistent thread reuses its context.
+Use the agent's Iterations action to review individual launches.
 
 Command Center opens with Threads above Agents. Project groups use the
 working directories configured on the server. At 100 columns and above
@@ -79,7 +86,7 @@ enlarge the terminal. Background work continues.
 Use Left in an empty editor, then Up or Down to preview the selection
 in the footer. Right, Enter or a click opens it. The › marker follows
 the cursor. A dot marks the open session. Esc clears a search first,
-then hides the list and returns to the open conversation. Tab from the
+then returns to the parent list or hides the main list. Tab from the
 editor focuses the list. With a page open, Tab returns to the page.
 
 Search by name, ID or directory. Enter opens a match and Down moves into
@@ -89,7 +96,9 @@ changes status, it stays in the list. For example, `Ready 2 +1` means two ready
 sessions plus the open conversation, which now has another status.
 Switching filters or searching can still hide it.
 
-Needs you includes approval requests from threads and the open agent, failures, timeouts, lost or
+When a thread needs approval, Needs you shows its agent once in the main
+list. Press `t` to find the thread and F2 on that thread to review the request.
+Needs you also includes failures, timeouts, lost or
 unknown status, paused sessions, required resets and uncertain delivery.
 Receiving mail or asking a question in a message does not trigger this
 filter. An agent processing mail normally moves from Ready to Working
@@ -142,7 +151,7 @@ previous snapshot. For a completed session, use `tariboy iteration history ID`.
 
 The sidebar shows actual activity for each session. `Working` means an
 active turn or iteration. `Idle` means no work is in progress. `Approve`
-means a thread or the open agent needs your decision under F2. When the workspace observes
+marks a thread or agent waiting for a decision. When the workspace observes
 a background run finish, `Done` stays visible until you open the session
 or a new run starts. Errors and timeouts have their own labels. `Unknown`
 means the state could not be verified. The agent header shows `Auto on`

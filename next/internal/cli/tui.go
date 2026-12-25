@@ -66,12 +66,13 @@ type page struct {
 	confirm, slash    bool
 }
 type workspace struct {
-	clock                  activityClock
-	uncertain              map[target]bool
-	collapsed, largeInput  bool
-	byProject, help        bool
-	keepOpen               bool
-	tab                    int
+	clock                 activityClock
+	uncertain             map[target]bool
+	collapsed, largeInput bool
+	listState
+	parent                 listState
+	owner                  string
+	help                   bool
 	chord                  time.Time
 	filterHits             map[int]int
 	toolFocus              int
@@ -88,7 +89,7 @@ type workspace struct {
 	selected, sending      target
 	cursor                 int
 	side, search, expanded bool
-	filter, notice         string
+	notice                 string
 	input                  textarea.Model
 	drafts                 map[target]string
 	draftTargets           map[target]map[string]string

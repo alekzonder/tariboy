@@ -15,6 +15,7 @@ import (
 
 const tuiHelp = `Sessions
   ↑ ↓  select     → / Enter  open     /  search     Esc  back
+  t  browse the focused agent’s threads     Esc  back to agents
   Ctrl+G  group by type / project     Tab  filter     Shift+↑ ↓  group
   F3   new thread      F4  new agent      F6  edit settings
   Working  active run     Approve  F2 needed     Done  finished in background
@@ -168,19 +169,25 @@ func (m *workspace) View() tea.View {
 		panes = append(panes, lipgloss.NewStyle().Width(m.width-left).Padding(1, 2, 0).Height(m.height-2).MaxHeight(m.height-2).Render(body))
 	}
 	info := ""
+	var focused sessionRow
+	if m.onSide() {
+		rows := m.filtered()
+		if m.cursor < len(rows) {
+			focused = rows[m.cursor]
+		}
+	}
 	if m.busy {
 		info = ansi.Truncate(m.progress(safeText(cmp.Or(m.notice, "Working")), m.clock.action, false), m.width-2, "…")
 	} else if m.notice != "" {
 		info = amber.Render(short(m.notice, m.width-2))
 	} else if m.onSide() {
-		rows := m.filtered()
-		if m.cursor < len(rows) {
-			info = mint.Render(m.sessionSummary(rows[m.cursor]))
+		if focused.id != "" {
+			info = mint.Render(m.sessionSummary(focused))
 		}
 	} else if m.selected.id != "" && (m.top() == nil || m.top().slash) {
 		info = strings.Repeat(" ", left+1) + m.chatInfo()
 	}
-	foot := m.shortcuts()
+	foot := m.shortcuts(focused.target)
 	if left > 0 && left < m.width && !m.onSide() {
 		side := "^X O Chat only"
 		if m.top() != nil {
@@ -194,7 +201,7 @@ func (m *workspace) View() tea.View {
 	return v
 }
 
-func (m *workspace) shortcuts() string {
+func (m *workspace) shortcuts(focused target) string {
 	var hints string
 	if m.onSide() {
 		hints = "↑↓ Move  → Open  ? Help"
@@ -205,8 +212,14 @@ func (m *workspace) shortcuts() string {
 		} else if len(m.sessions) == 0 {
 			hints = "n New  ? Help  ^K Workspace"
 		}
+		if m.owner != "" {
+			hints = "Esc Back  → Open  / Search  ? Help"
+		}
 		if m.search || m.filter != "" {
 			hints = "Enter Open  Esc Clear  ↓ Results"
+		}
+		if !m.search && focused.kind == "agent" {
+			hints = "t Threads  " + hints
 		}
 	} else if p := m.top(); p != nil {
 		hints = m.pageShortcuts(p)
