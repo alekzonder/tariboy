@@ -66,7 +66,6 @@ func threads(a *API, r *core.Runtime, managed bool) error {
 		bind(a, "core.thread.list", "List conversations", "", "thread.changed iteration.output core.agent.removed", func(ctx context.Context, p core.ThreadFilter) ([]core.Thread, error) {
 			return r.Threads.Page(ctx, p)
 		}),
-		bind(a, "core.thread.get", "Read conversation status and pending permissions", "id", "", func(ctx context.Context, p core.ThreadID) (core.Thread, error) { return r.Threads.Get(ctx, p.ID) }),
 		bind(a, "core.thread.fork", "Fork a native session into a new thread", "id", "", func(ctx context.Context, p threadStart) (core.Thread, error) {
 			return r.Threads.Fork(ctx, p.ID, p.Prompt)
 		}),
@@ -94,6 +93,11 @@ func threads(a *API, r *core.Runtime, managed bool) error {
 		bind(a, "core.thread.resize", "Resize the live terminal", "id cols rows", "", func(ctx context.Context, p threadDimensions) (struct{}, error) {
 			return struct{}{}, r.Threads.Resize(ctx, p.ID, p.RunID, p.Cols, p.Rows)
 		}),
+		bind(a, "core.thread.page", "Page standalone sessions by recent activity", "", "thread.changed", func(ctx context.Context, p core.ThreadPageParams) (core.ThreadPage, error) {
+			return r.Threads.SessionPage(ctx, p)
+		}),
+		bind(a, "core.thread.pending", "List standalone sessions awaiting approval", "", "thread.changed", func(ctx context.Context, _ struct{}) ([]core.Thread, error) { return r.Threads.Pending(ctx) }),
+		bind(a, "core.thread.get", "Read conversation status and pending permissions", "id", "thread.changed", func(ctx context.Context, p core.ThreadID) (core.Thread, error) { return r.Threads.Get(ctx, p.ID) }),
 		bind(a, "core.thread.send", "Send a message or steer active generation", "id text", "", func(ctx context.Context, p core.ThreadSend) (core.ThreadSendAck, error) {
 			return r.Threads.SendRequest(ctx, p)
 		}),

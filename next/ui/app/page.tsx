@@ -19,7 +19,7 @@ export default function Page() {
   useEffect(() => startModules({ ...runtime, report }), [runtime]);
   return (
     <Provider runtime={runtime} workspaces={runtime.model}>
-      <Workbench modules={status} />
+      <Workbench studio={{}} modules={status} />
     </Provider>
   );
 }

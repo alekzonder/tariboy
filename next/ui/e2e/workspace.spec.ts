@@ -96,11 +96,9 @@ for (const width of [320, 1366]) {
       const deny = button("Deny once");
       async function changeWorkspace(key: "Home" | "End") {
         if (width === 320) await button("Toggle sidebar").press("Enter");
-        const select = page.getByRole("combobox", {
-          name: "Workspace",
-          exact: true,
-        });
-        await select.press(key);
+        await page.getByRole("button", { name: /^Workspace:/ }).press("Enter");
+        await page.keyboard.press(key);
+        await page.keyboard.press("Enter");
         await expect(page).toHaveURL(
           key === "Home"
             ? host.origin + "/w/default/s/b/threads/" + id
@@ -124,14 +122,14 @@ for (const width of [320, 1366]) {
         });
       }
       await page.goto(host.origin + "/w/default/threads");
-      const openC = canvas.getByRole("link", { name: /Release checklist/ });
+      const rail = page.getByRole("navigation", { name: "Recent threads" });
+      if (width === 320) await button("Toggle sidebar").press("Enter");
+      const openC = rail.getByRole("link", { name: /Release checklist/ });
       await expect(openC).toHaveAttribute(
         "href",
         "/w/default/s/c/threads/" + id,
       );
-      await canvas
-        .getByRole("link", { name: /Composer review/ })
-        .press("Enter");
+      await rail.getByRole("link", { name: /Composer review/ }).press("Enter");
       await expect(page).toHaveURL(
         host.origin + "/w/default/s/b/threads/" + id,
       );
@@ -172,6 +170,7 @@ for (const width of [320, 1366]) {
       });
       await expect(offline).toBeVisible();
       await changeWorkspace("End");
+      if (width === 320) await button("Toggle sidebar").press("Enter");
       await openC.press("Enter");
       await expect(page).toHaveURL(
         host.origin + "/w/release/s/c/threads/" + id,
@@ -234,9 +233,10 @@ for (const width of [320, 1366]) {
       await expect(offline).toBeVisible();
       if (width === 320) await button("Toggle sidebar").press("Enter");
       await page
-        .getByRole("link", { name: "Threads", exact: true })
+        .getByRole("link", { name: "New thread", exact: true })
         .press("Enter");
       await expect(canvas).toHaveJSProperty("inert", false);
+      if (width === 320) await button("Toggle sidebar").press("Enter");
       await expect(openC).toBeVisible();
       await capture("partial");
       await openC.press("Enter");

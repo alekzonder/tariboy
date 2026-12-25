@@ -864,3 +864,45 @@ test("disconnected module screens show reconnection guidance and withhold action
   expect(screen.getByText("Demo data")).toBeTruthy();
   expect(screen.getByLabelText("Run demo")).toBeTruthy();
 });
+
+test("the app searches beyond the first page without a full-list subscription", async () => {
+  const runtime = createRegistry();
+  runtime.register(threads);
+  const scenario = createScenario("hundred-threads");
+  const subscriptions = scenario.servers.map(({ id }) =>
+    vi.spyOn(scenario.client(id), "watch"),
+  );
+  const model = createWorkspaces(scenario);
+  render(
+    <Provider runtime={runtime} workspaces={model}>
+      <Workbench studio={{}} />
+    </Provider>,
+  );
+  const rail = await screen.findByRole("navigation", {
+    name: "Recent threads",
+  });
+  await waitFor(() =>
+    expect(within(rail).getAllByRole("link")).toHaveLength(20),
+  );
+  click(/^Search/);
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(within(dialog).getByRole("searchbox"), {
+    target: { value: "Checklist 50" },
+  });
+  await waitFor(() =>
+    expect(
+      within(dialog).getAllByRole("button", { name: /Checklist 50/ }),
+    ).toHaveLength(2),
+  );
+  fireEvent.click(
+    within(dialog).getAllByRole("button", { name: /Checklist 50/ })[0],
+  );
+  await screen.findByText("5 / 5");
+  await screen.findByLabelText("Message");
+  for (const watch of subscriptions) {
+    const methods = watch.mock.calls.map(([method]) => method);
+    expect(methods).toContain("core.thread.page");
+    expect(methods).toContain("core.thread.pending");
+    expect(methods).not.toContain("core.thread.list");
+  }
+});

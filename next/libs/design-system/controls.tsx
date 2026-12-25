@@ -4,7 +4,7 @@ import {
   type ComponentProps,
   type ReactNode,
 } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 
 type ButtonProps = ComponentProps<"button"> & {
   variant?: "plain" | "outlined" | "action" | "icon" | "send" | "halt";
@@ -209,5 +209,32 @@ export function Picker({
         options={options}
       />
     </label>
+  );
+}
+
+export function ThreadPagination({
+  page,
+  count,
+  change,
+}: {
+  page: number;
+  count: number;
+  change: (step: -1 | 1) => void;
+}) {
+  if (count <= 1) return null;
+  return (
+    <div className="thread-pages" role="group" aria-label="Thread pages">
+      <Button disabled={page === 0} onClick={() => change(-1)}>
+        <ChevronLeft aria-hidden />
+        Newer
+      </Button>
+      <span aria-live="polite" aria-atomic="true">
+        {page + 1} / {count}
+      </span>
+      <Button disabled={page + 1 >= count} onClick={() => change(1)}>
+        Older
+        <ChevronRight aria-hidden />
+      </Button>
+    </div>
   );
 }

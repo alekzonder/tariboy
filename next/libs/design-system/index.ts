@@ -5,3 +5,4 @@ export * from "./panels.tsx";
 export * from "./composer.tsx";
 export * from "./conversation.tsx";
 export * from "./iteration.tsx";
+export * from "./choice.tsx";

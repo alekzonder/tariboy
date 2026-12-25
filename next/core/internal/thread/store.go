@@ -79,6 +79,13 @@ type Query struct {
 	Active, Standalone, Page bool
 }
 
+func standaloneSessions(q *goqu.SelectDataset) *goqu.SelectDataset {
+	meta := goqu.Cast(goqu.C("metadata"), "TEXT")
+	owner := goqu.Func("json_extract", meta, "$.agent")
+	mode := goqu.Func("json_extract", meta, "$.execution_mode")
+	return q.Where(owner.IsNull(), goqu.Func("coalesce", mode, "session").Eq("session"))
+}
+
 func (s *Store) Query(ctx context.Context, q Query) ([]Metadata, error) {
 	query := s.db.From("threads").Prepared(true).Select("metadata").Order(goqu.C("rowid").Desc())
 	if q.CWD != "" {
@@ -88,13 +95,10 @@ func (s *Store) Query(ctx context.Context, q Query) ([]Metadata, error) {
 		query = query.Where(goqu.C("run").Neq(""))
 	}
 
-	if q.Agent != "" || q.Standalone {
-		owner := goqu.Func("json_extract", goqu.Cast(goqu.C("metadata"), "TEXT"), "$.agent")
-		if q.Standalone {
-			query = query.Where(owner.IsNull(), goqu.Func("coalesce", goqu.Func("json_extract", goqu.Cast(goqu.C("metadata"), "TEXT"), "$.execution_mode"), "session").Eq("session"))
-		} else {
-			query = query.Where(owner.Eq(q.Agent))
-		}
+	if q.Standalone {
+		query = standaloneSessions(query)
+	} else if q.Agent != "" {
+		query = query.Where(goqu.Func("json_extract", goqu.Cast(goqu.C("metadata"), "TEXT"), "$.agent").Eq(q.Agent))
 	}
 	if q.Before != "" {
 		before := query.Select("rowid").Where(goqu.Ex{"id": q.Before})
@@ -103,6 +107,10 @@ func (s *Store) Query(ctx context.Context, q Query) ([]Metadata, error) {
 	if q.Page {
 		return storage.JSONPage[Metadata](query.Executor().QueryContext(ctx))
 	}
+	return readMetadata(ctx, query)
+}
+
+func readMetadata(ctx context.Context, query *goqu.SelectDataset) ([]Metadata, error) {
 	rows, err := query.Executor().QueryContext(ctx)
 	if err != nil {
 		return nil, err

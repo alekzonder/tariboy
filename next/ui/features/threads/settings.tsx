@@ -14,7 +14,7 @@ import {
 } from "@tariboy/ui-sdk";
 import {
   serverName,
-  threadList,
+  threadGet,
   threadUpdate,
   threadUnload,
   threadRemove,
@@ -52,8 +52,11 @@ export function ThreadAction() {
   const server = serverName(useServers(), target.serverId);
   const { id, action } = params;
   const { open } = useNavigation();
-  const { data, error, isLoading } = useWatch(threadList, {}, target);
-  const thread = data?.find((t) => t.id === id);
+  const {
+    data: thread,
+    error,
+    isLoading,
+  } = useWatch(threadGet, { id }, target);
   const update = useMutation(threadUpdate, {
     ...target,
     strategy: action === "rename" ? "optimistic" : "confirmed",
@@ -68,7 +71,8 @@ export function ThreadAction() {
   const busy = useRef(false);
   const touched = useRef(new Set<string>());
   const pending = update.isPending || remove.isPending || unload.isPending;
-  const failure = error || update.error || remove.error || unload.error;
+  const failure =
+    (!pending && error) || update.error || remove.error || unload.error;
   const title = Object.hasOwn(actions, action)
     ? actions[action as keyof typeof actions]
     : undefined;

@@ -1,6 +1,7 @@
 import type {
   createCoreClient,
   CoreThreadEventsParams,
+  CoreThreadGetParams,
   CoreThreadGetResult,
 } from "@tariboy/core-client";
 import {
@@ -15,8 +16,8 @@ import {
 
 export type ConversationSource = Pick<
   ReturnType<typeof createCoreClient>["core"]["thread"],
-  "watchEvents" | "get" | "history" | "send" | "cancel"
->;
+  "watchEvents" | "history" | "send" | "cancel"
+> & { get(params: CoreThreadGetParams): Promise<CoreThreadGetResult> };
 export type Delivery = { requestId: string; text: string; error?: Error };
 type State = {
   ids: string[];

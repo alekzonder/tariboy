@@ -1,0 +1,105 @@
+.tariboy {
+  button.choice {
+    gap: 6px;
+    min-width: 0;
+    text-align: left;
+  }
+  button.choice > span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  button.choice > svg:last-child {
+    width: 14px;
+    color: var(--tb-color-muted);
+    margin-left: auto;
+  }
+  button.choice[aria-expanded="true"] {
+    background: var(--tb-color-selected);
+  }
+  .choice-field {
+    padding: 8px 10px;
+    border: 1px solid var(--tb-color-frame);
+    border-radius: 8px;
+    width: 100%;
+    font-size: 14px;
+  }
+  .choice-menu {
+    margin: 0;
+    padding: 5px;
+    border: 1px solid #dedfe3;
+    border-radius: 12px;
+    background: white;
+    color: #21242a;
+    font-size: 14px;
+    font-weight: 400;
+    box-shadow:
+      0 6px 26px #1423341a,
+      0 1px 5px #1423340a;
+    position: fixed;
+    inset: auto;
+    overflow: auto;
+    outline: none;
+    &:not([popover]),
+    &:popover-open {
+      display: flex;
+      flex-direction: column;
+    }
+    .choice-search {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0 4px 4px;
+      padding: 4px 5px 8px;
+      border-bottom: 1px solid #e6e8ec;
+    }
+    .choice-search input {
+      width: 100%;
+      padding: 4px 0;
+      border: none;
+      outline: none;
+      background: white;
+      font-size: 14px;
+    }
+    .choice-search svg,
+    p {
+      color: #61656f;
+    }
+    .choice-options {
+      overflow: auto;
+      scrollbar-width: thin;
+    }
+    [role="option"],
+    p {
+      display: flex;
+      align-items: center;
+      min-height: 36px;
+      margin: 0;
+      padding: 7px 10px;
+      border-radius: 7px;
+      gap: 8px;
+      overflow-wrap: anywhere;
+      white-space: normal;
+    }
+    [role="option"] {
+      cursor: pointer;
+    }
+    [data-active="true"] {
+      background: #edf0f4;
+    }
+    [role="option"] svg {
+      margin-left: auto;
+      color: #285fc9;
+      stroke-width: 2;
+    }
+  }
+  @media (max-width: 760px) {
+    .choice-menu [role="option"],
+    button.choice-field {
+      min-height: 44px;
+    }
+    .choice-menu .choice-search input {
+      font-size: 16px;
+    }
+  }
+}

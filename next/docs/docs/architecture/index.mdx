@@ -96,7 +96,28 @@ reconnect reloads discovery and restores active reads over WebSocket.
 The workspace watches `core.module.list` to refresh discovery, including
 changes to a running module's `api_version`.
 
-The workspace watches `core.thread.list` and `core.agent.activity` on
+Core API 1.8 adds three watched reads for the web workspace. Use
+`core.thread.page` for conversation summaries, `core.thread.get` with
+an `id` for the live selection and `core.thread.pending` with `{}` for
+approvals across all pages. The page and pending reads cover standalone
+sessions only. Page rows contain the last observed status.
+Only the live reads include current request IDs and permission details.
+
+Pages sort by `updated_at` descending at nanosecond precision, then by
+`id` ascending in byte order. The default `limit` is 20 and the maximum
+is 40. Use a nonnegative `offset` to skip rows. An optional `query`
+matches literal text in titles and working directories, ignoring ASCII
+case. The response includes `items`, the filtered `total`, the starting
+`offset` and up to four recent project directories in `projects`,
+independent of the search.
+
+For a window around a sort key, send the original `updated_at` string as
+`anchor_time` together with `anchor_id`. The server ignores the requested
+offset and returns up to `limit` rows on each side. The response `rank`
+counts filtered rows before that key and includes an equal key only with
+`inclusive: true`. Without an anchor, `rank` is zero.
+
+The terminal workspace watches `core.thread.list` and `core.agent.activity` on
 one connection. The activity result pairs each agent with a summary of
 its latest iteration, if any. Pass `next` as `after` until the cursor
 is absent. When the first page's `revision` changes, reload later pages.
@@ -163,7 +184,8 @@ events. Never replay a send automatically.
 ## Thread permissions
 
 Core API 1.3 adds `Category` and `Options` to permission events. Treat the
-`permissions` array on `core.thread.get` or the watched list as authoritative.
+`permissions` array on `core.thread.get`, `core.thread.pending` or
+`core.thread.list` as authoritative.
 A replayed event can already be resolved. Each current request has a
 `PermissionID`, an action category and, when available, a short `Detail`.
 The adapter limits details to a command summary or paths. It omits free-form

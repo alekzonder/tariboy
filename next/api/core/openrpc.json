@@ -2,10 +2,10 @@
   "openrpc": "1.4.0",
   "info": {
     "title": "core",
-    "version": "1.7.0"
+    "version": "1.8.0"
   },
   "x-tariboy-apis": {
-    "core": "1.7.0"
+    "core": "1.8.0"
   },
   "methods": [
     {
@@ -2505,7 +2505,12 @@
       "x-tariboy-transports": [
         "http",
         "ws"
-      ]
+      ],
+      "x-tariboy-watch": {
+        "subscribe": "daemon.watch",
+        "notify": "daemon.changed",
+        "cancel": "daemon.unwatch"
+      }
     },
     {
       "name": "core.thread.history",
@@ -2693,6 +2698,127 @@
         "required": true,
         "schema": {
           "$ref": "#/components/schemas/core.thread.IterationOutput"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ],
+      "x-tariboy-watch": {
+        "subscribe": "daemon.watch",
+        "notify": "daemon.changed",
+        "cancel": "daemon.unwatch"
+      }
+    },
+    {
+      "name": "core.thread.page",
+      "summary": "Page standalone sessions by recent activity",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "anchor_id",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "anchor_time",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "inclusive",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "limit",
+          "required": false,
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "offset",
+          "required": false,
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "query",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.thread.ThreadPage"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ],
+      "x-tariboy-watch": {
+        "subscribe": "daemon.watch",
+        "notify": "daemon.changed",
+        "cancel": "daemon.unwatch"
+      }
+    },
+    {
+      "name": "core.thread.pending",
+      "summary": "List standalone sessions awaiting approval",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "items": {
+            "$ref": "#/components/schemas/core.thread.Thread"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
         }
       },
       "errors": [
@@ -5680,6 +5806,46 @@
           "history",
           "created_at",
           "updated_at"
+        ],
+        "type": "object"
+      },
+      "core.thread.ThreadPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/core.thread.Thread"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "projects": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "rank": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "offset",
+          "rank",
+          "projects"
         ],
         "type": "object"
       },

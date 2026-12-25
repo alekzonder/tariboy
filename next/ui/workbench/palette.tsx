@@ -1,3 +1,6 @@
+import { useWorkspaceWatch } from "@tariboy/ui-sdk";
+import { threadPage } from "../features/threads/api";
+import { mergePages, pageSize } from "../features/threads/pages";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import {
   Caption,
@@ -38,13 +41,25 @@ function Results({
   );
 }
 
-export function Palette({ close }: { close: () => void }) {
+export function Palette({
+  close,
+  paged,
+}: {
+  close: () => void;
+  paged?: boolean;
+}) {
   const { runtime, group, model, scope } = useWorkbench();
   const [value, setValue] = useState("");
   const [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current?.focus(), []);
   const query = value.trim();
+  const [submitted, submit] = useState("");
+  useEffect(() => {
+    if (!paged) return;
+    const timer = setTimeout(() => submit(query), 180);
+    return () => clearTimeout(timer);
+  }, [query, paged]);
   const recent = query
     ? []
     : (model.recent.get(group.id) ?? []).filter(
@@ -140,9 +155,20 @@ export function Palette({ close }: { close: () => void }) {
           </section>
         )}
         {query &&
+          paged &&
+          (submitted === query ? (
+            <ThreadResults query={query} close={close} />
+          ) : (
+            <p role="status">Searching threads…</p>
+          ))}
+        {query &&
           runtime
             .search()
-            .filter((source) => scope(source.owner).available)
+            .filter(
+              (source) =>
+                (!paged || source.owner !== "core") &&
+                scope(source.owner).available,
+            )
             .map((source) => (
               <Results
                 key={JSON.stringify([source.key, query])}
@@ -156,5 +182,32 @@ export function Palette({ close }: { close: () => void }) {
         </p>
       </div>
     </Panel>
+  );
+}
+
+function ThreadResults({ query, close }: { query: string; close: () => void }) {
+  const result = useWorkspaceWatch(threadPage, { limit: pageSize, query });
+  const { rows } = mergePages(result.data);
+  if (result.isLoading) return <p role="status">Searching threads…</p>;
+  if (!rows.length && !result.errors.length) return null;
+  return (
+    <section>
+      <Caption>Threads</Caption>
+      {result.errors.map((e) => (
+        <ValidationMessage key={e.serverId}>
+          {e.error.message}
+        </ValidationMessage>
+      ))}
+      {rows.map(({ thread, serverId }) => (
+        <ResourceButton
+          key={serverId + "/" + thread.id}
+          item={{
+            title: thread.title || thread.native_title || thread.cwd,
+            resource: { type: "core.thread", serverId, id: thread.id },
+          }}
+          close={close}
+        />
+      ))}
+    </section>
   );
 }

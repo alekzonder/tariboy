@@ -190,6 +190,14 @@ func threadDetails(path string) (desc, suffix, related string, flags []ck.Option
 		return "Interrupt the current request and close pending approvals. Supply both IDs to guard against a changed turn.", "", "thread.get", []ck.Option{ck.Flag("run_id").Help("Expected run ID"), ck.Flag("request_id").Help("Expected active request ID")}
 	case "thread.history":
 		return "Reading native history may resume an unloaded session.", "", "thread.get", []ck.Option{ck.Flag("run_id").Help("Read only from this active run without resuming")}
+	case "thread.page":
+		return "Read stored conversation summaries by recent activity. An anchor selects rows on both sides and overrides the offset.", " --limit 20", "thread.get", []ck.Option{
+			ck.Flag("limit").Help("Rows per page or per side of an anchor (default 20, maximum 40)"),
+			ck.Flag("offset").Help("Number of rows to skip"),
+			ck.Flag("query").Help("Text in a title or working directory"),
+			ck.Flag("anchor_time").Help("Exact updated_at timestamp of the anchor"),
+			ck.Flag("anchor_id").Help("Thread ID paired with the anchor time"),
+			ck.Flag("inclusive").Help("Count a matching anchor in the preceding rows")}
 	case "thread.list":
 		return "Read newest threads first. Pass the last ID to --before until the page is empty.", " --agent worker", "thread.get", []ck.Option{ck.Flag("cwd").Help("Working directory"), ck.Flag("agent").Help("Agent name"), ck.Flag("before").Help("Last thread ID from the previous page")}
 	}
@@ -206,6 +214,7 @@ var descriptions = map[string][2]string{
 	"iteration.screen":    {"Read private terminal output including bounded scrollback.", "iteration.send-keys"},
 	"thread.output":       {"Watch bounded events, terminal output or the journal for a thread.", "thread.logs"},
 	"thread.logs":         {"Read the latest process logs. Use iteration logs to select an earlier agent run.", "thread.output"},
+	"thread.pending":      {"Read live approval requests across all standalone sessions.", "thread.respond"},
 	"thread.get":          {"Check current work, last outcome and pending decisions.", "thread.respond"},
 	"thread.respond":      {"Use one of the choices shown by thread get. Only the operator can respond.", "thread.get"},
 	"thread.unload":       {"Release an idle process while retaining its native binding.", "thread.get"},

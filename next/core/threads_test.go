@@ -83,6 +83,18 @@ func TestThreadLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := wait("permission")
+	for until := time.Now().Add(4 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		pending, err := r.Threads.Pending(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(pending) == 1 && pending[0].ID == id && len(pending[0].Permissions) > 0 {
+			break
+		}
+		if time.Now().After(until) {
+			t.Fatal("missing pending approval", pending)
+		}
+	}
 	if p.NativeTitle != "ACP title" || p.Title != "" {
 		t.Fatal("missing ACP title", p)
 	}

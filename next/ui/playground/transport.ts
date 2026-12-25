@@ -1,6 +1,7 @@
 import { ConnectionError, RpcError, type RpcClient } from "@tariboy/client";
 import type {
   CoreHarnessInspectResult,
+  CoreThreadPageParams,
   CoreThreadCancelParams,
   CoreThreadCreateParams,
   CoreThreadEventsParams,
@@ -60,11 +61,15 @@ const harness: CoreHarnessInspectResult = {
 };
 
 export function createTransport(
-  seed: CoreThreadCreateParams[],
+  seed: (CoreThreadCreateParams & {
+    sample?: { minutes: number; answer: string };
+    timestamp?: string;
+  })[],
   scenario: string,
 ) {
   const rows = new Map<string, Thread>();
   const snapshots = new Set<() => void>();
+  const changed = () => snapshots.forEach((notify) => notify());
   const streams = new Set<(batch: CoreThreadEventsParams) => void>();
   const events = new Map<string, Event[]>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -73,7 +78,7 @@ export function createTransport(
     closed = false;
   function update(row: Thread) {
     rows.set(row.id, row);
-    snapshots.forEach((publish) => publish());
+    changed();
     return row;
   }
   function create(params: CoreThreadCreateParams) {
@@ -86,11 +91,41 @@ export function createTransport(
       status: "new",
       history: "supported",
       resume: "supported",
-      created_at: "",
-      updated_at: "",
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
     });
   }
-  seed.forEach(create);
+  for (const { sample, timestamp, ...params } of seed) {
+    const row = create(params);
+    if (timestamp) row.created_at = row.updated_at = timestamp;
+    if (!sample) continue;
+    const time = new Date(Date.now() - sample.minutes * 60000).toISOString();
+    const session = "session-" + row.id;
+    update({
+      ...row,
+      session_id: session,
+      run_id: "run-" + row.id,
+      status: "ready",
+      created_at: time,
+      updated_at: time,
+    });
+    events.set(
+      row.id,
+      [
+        { Kind: "user", Text: row.title + " and summarize the changes." },
+        { Kind: "message", Text: sample.answer },
+      ].map((item, i) => ({
+        ...item,
+        Seq: BigInt(i + 1),
+        ItemID: "example-" + i,
+        SessionID: session,
+        RequestID: "sample",
+        Status: "completed",
+        Choices: null,
+        PermissionID: "",
+      })),
+    );
+  }
   if (scenario === "reading-position" || scenario === "multiple-permissions") {
     const row = rows.get("1")!;
     const history: Event[] = Array.from({ length: 32 }, (_, i) => ({
@@ -134,12 +169,13 @@ export function createTransport(
     row: Thread,
     { text, client_request_id }: CoreThreadSendParams,
   ) {
-    if (row.request_id) throw new RpcError(-32000, "Session busy");
+    const followUp = scenario === "studio" && !!row.request_id;
+    if (row.request_id && !followUp) throw new RpcError(-32000, "Session busy");
     if (scenario === "send-error")
       throw new RpcError(-32000, "harness rejected request");
     const id = row.id,
       log = events.get(id)!;
-    const request_id = "turn-" + ++turn,
+    const request_id = row.request_id || "turn-" + ++turn,
       session_id = "session-" + id,
       run_id = row.run_id ?? "run-" + request_id;
     const active = {
@@ -147,6 +183,7 @@ export function createTransport(
       session_id,
       run_id,
       request_id,
+      updated_at: new Date().toISOString(),
       status: "running",
     };
     let seq = row.run_id ? (log.at(-1)?.Seq ?? BigInt(0)) : BigInt(0);
@@ -190,7 +227,11 @@ export function createTransport(
       return event;
     }
     update(active);
-    if (client_request_id) emit("user", text, "prompt", { client_request_id });
+    if (client_request_id)
+      emit("user", text, followUp ? "prompt-" + seq : "prompt", {
+        client_request_id,
+      });
+    if (followUp) return { client_request_id };
     if (lost) {
       finish(active);
       throw new ConnectionError("Lost reply");
@@ -241,18 +282,21 @@ export function createTransport(
     } else {
       timers.set(
         id,
-        setTimeout(() => {
-          emit("delta", "**complete**.", "summary");
-          emit("result", "No pending changes.", "notes", {
-            Status: "completed",
-          });
-          emit(
-            "message",
-            "Ready to publish.\n\n```ts\nconst ready = true;\n```",
-            "answer",
-          );
-          finish(active);
-        }, 1200),
+        setTimeout(
+          () => {
+            emit("delta", "**complete**.", "summary");
+            emit("result", "No pending changes.", "notes", {
+              Status: "completed",
+            });
+            emit(
+              "message",
+              "Ready to publish.\n\n```ts\nconst ready = true;\n```",
+              "answer",
+            );
+            finish(active);
+          },
+          scenario === "studio" ? 8000 : 1200,
+        ),
       );
     }
     return { client_request_id };
@@ -288,6 +332,43 @@ export function createTransport(
       total: operation.seq + BigInt(1),
     },
   ];
+  function page({
+    limit = 20,
+    offset = 0,
+    query = "",
+    anchor_time,
+    anchor_id,
+    inclusive,
+  }: CoreThreadPageParams) {
+    const ordered = [...rows.values()].sort(
+      (a, b) =>
+        b.updated_at.localeCompare(a.updated_at) || a.id.localeCompare(b.id),
+    );
+    const projects = Array.from(new Set(ordered.map((t) => t.cwd))).slice(0, 4);
+    const matches = ordered.filter((t) =>
+      [t.title, t.native_title, t.cwd].some((v) =>
+        v?.toLowerCase().includes(query.toLowerCase()),
+      ),
+    );
+    let rank = 0;
+    if (anchor_time && anchor_id) {
+      rank = matches.filter(
+        (t) =>
+          t.updated_at > anchor_time ||
+          (t.updated_at === anchor_time &&
+            (t.id < anchor_id || (inclusive && t.id === anchor_id))),
+      ).length;
+      offset = Math.max(0, rank - limit);
+      limit += rank - offset;
+    }
+    return {
+      items: matches.slice(offset, offset + limit),
+      projects,
+      offset,
+      rank,
+      total: matches.length,
+    };
+  }
   function dispatch(method: string, params: unknown) {
     if (method === "daemon.operation.list")
       return (params as DaemonOperationListParams).before ? [] : [operation];
@@ -297,11 +378,43 @@ export function createTransport(
       (params as DaemonOperationInspectParams).id === operation.id
     )
       return method === "daemon.operation.inspect" ? operation : logs;
-    if (method === "core.harness.list") return [harness];
-    if (method === "core.harness.inspect") return harness;
+    if (method === "core.harness.list")
+      return [harness, { ...harness, Harness: "claude" }];
+    if (method === "core.harness.inspect")
+      return {
+        ...harness,
+        Harness: (params as { name?: string }).name ?? harness.Harness,
+        Fields: {
+          ...harness.Fields,
+          model: {
+            ...field(
+              (params as { name: string }).name === "claude"
+                ? ["Sonnet", "Opus", "Haiku"]
+                : [
+                    "GPT-5.4",
+                    "GPT-5.4 mini",
+                    "GPT-5.3 Codex",
+                    "GPT-5.2 Codex",
+                    "GPT-5.2",
+                    "GPT-5.1 Codex Max",
+                    "standard",
+                  ],
+            ),
+            Default:
+              (params as { name: string }).name === "claude"
+                ? "Sonnet"
+                : "GPT-5.4",
+          },
+          effort: { ...field(["low", "medium", "high"]), Default: "medium" },
+        },
+      };
     if (method === "core.thread.create")
       return create(params as CoreThreadCreateParams);
-    if (method === "core.thread.list") return Array.from(rows.values());
+    if (method === "core.thread.list") return [...rows.values()];
+    if (method === "core.thread.pending")
+      return [...rows.values()].filter((t) => t.permissions?.length);
+    if (method === "core.thread.page")
+      return page(params as CoreThreadPageParams);
     const { id, request_id, run_id } = params as CoreThreadCancelParams;
     const row = rows.get(id);
     if (!row) throw new RpcError(-32602, "Unknown thread");
@@ -335,7 +448,7 @@ export function createTransport(
         return {};
       case "core.thread.remove":
         rows.delete(id);
-        snapshots.forEach((publish) => publish());
+        changed();
         return {};
       case "core.thread.cancel":
         if (
@@ -362,10 +475,19 @@ export function createTransport(
       check();
       if (
         method !== "core.thread.list" &&
+        method !== "core.thread.get" &&
+        method !== "core.thread.pending" &&
+        method !== "core.thread.page" &&
         method !== "daemon.operation.inspect"
       )
         throw new RpcError(-32601, "Unsupported watch");
-      const publish = () => next(reply(dispatch(method, params), decode));
+      const publish = () => {
+        try {
+          next(reply(dispatch(method, params), decode));
+        } catch (error) {
+          _fail(error as Error);
+        }
+      };
       snapshots.add(publish);
       publish();
       return async () => {
@@ -403,7 +525,11 @@ export function createTransport(
       streams.add(receive);
       const log = events.get(id);
       const generation = rows.get(id)?.run_id;
-      if (scenario === "lost-reply" && generation && log?.length) {
+      if (
+        (scenario === "lost-reply" || scenario === "studio") &&
+        generation &&
+        log?.length
+      ) {
         const changed = !!run_id && run_id !== generation;
         const start = log.findLastIndex((e) => e.Seq === BigInt(1));
         receive({

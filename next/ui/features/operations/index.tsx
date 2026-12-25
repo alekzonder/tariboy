@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { createContext, useContext, useState, type ComponentType } from "react";
 import { RpcError, type CallOptions, type RpcClient } from "@tariboy/client";
 import {
   createCoreClient,
@@ -87,7 +87,7 @@ export const operations = defineModule({
       id: "list",
       title: "Operations",
       component: () => (
-        <Link className="item" screen="operations.list">
+        <Link className="item studio-operations" screen="operations.list">
           <ListChecks aria-hidden />
           Operations
         </Link>
@@ -109,7 +109,25 @@ function Failure({ error }: { error: Error }) {
   );
 }
 
+export const OperationServerPicker = createContext<
+  ComponentType<{
+    label: string;
+    value: string;
+    change: (value: string) => void;
+    options: { value: string; label: string }[];
+  }>
+>(({ label, value, change, options }) => (
+  <Field label={label}>
+    <Select
+      value={value}
+      onChange={(event) => change(event.target.value)}
+      options={options}
+    />
+  </Field>
+));
+
 function Operations() {
+  const Picker = useContext(OperationServerPicker);
   const servers = useServers();
   const [selected, select] = useState("");
   const serverId =
@@ -121,16 +139,15 @@ function Operations() {
         <p>Add a server in Workspace settings.</p>
       ) : (
         <>
-          <Field label="Server">
-            <Select
-              value={serverId}
-              onChange={(event) => select(event.target.value)}
-              options={servers.map(({ id }) => ({
-                value: id,
-                label: serverName(servers, id),
-              }))}
-            />
-          </Field>
+          <Picker
+            label="Server"
+            value={serverId}
+            change={select}
+            options={servers.map(({ id }) => ({
+              value: id,
+              label: serverName(servers, id),
+            }))}
+          />
           <History key={serverId} serverId={serverId} />
         </>
       )}

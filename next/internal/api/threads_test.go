@@ -40,6 +40,15 @@ func TestThreadCommands(t *testing.T) {
 	if len(rows) != 1 || rows[0].ID != thread.ID {
 		t.Fatal(rows)
 	}
+	var page core.ThreadPage
+	call("thread.page", map[string]any{"limit": 1, "query": "demo"}, &page)
+	if page.Total != 1 || len(page.Items) != 1 || page.Items[0].ID != thread.ID || len(page.Projects) != 1 || page.Projects[0] != cwd {
+		t.Fatal(page)
+	}
+	call("thread.pending", struct{}{}, &rows)
+	if len(rows) != 0 {
+		t.Fatal(rows)
+	}
 	var got core.Thread
 	call("thread.get", core.ThreadID{ID: thread.ID}, &got)
 	if got.Model != "test" || got.Title != "demo" {
@@ -91,7 +100,7 @@ func TestSessionReadsAreWatchableCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"core.agent.activity", "core.iteration.output", "core.thread.list"} {
+	for _, name := range []string{"core.agent.activity", "core.iteration.output", "core.thread.list", "core.thread.page", "core.thread.get", "core.thread.pending"} {
 		found := false
 		for _, cmd := range a.Commands {
 			if cmd.Method == name && len(cmd.Watch) > 0 && cmd.Definition != nil {
