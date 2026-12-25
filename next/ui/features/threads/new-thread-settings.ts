@@ -51,7 +51,7 @@ export function useNewThreadSettings(serverId: string): NewThreadSettings {
     ...read(text),
     accept(harness, field, value) {
       if (field === "permission_mode" && !value) return;
-      save((previous) => {
+      function update(previous: string) {
         const saved = read(previous);
         saved.lastHarness = harness;
         if (field) {
@@ -59,7 +59,11 @@ export function useNewThreadSettings(serverId: string): NewThreadSettings {
           else delete saved.harnesses[harness]?.[field];
         }
         return JSON.stringify(saved);
-      });
+      }
+      // A later edit must never replay a failed grant over another tab's choice.
+      if (field === "permission_mode" && value === "full-access")
+        update.retryOnFailure = false;
+      save(update);
     },
   };
 }
