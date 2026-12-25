@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -55,6 +56,7 @@ function setup(node: ReactNode, saved = new Map<string, unknown>()) {
       },
     }),
   );
+  let restore: (value: unknown) => void;
   const host = {
     servers: () => [
       { id: "A", name: "Studio", mode: "local", url: "http://localhost" },
@@ -62,6 +64,7 @@ function setup(node: ReactNode, saved = new Map<string, unknown>()) {
     connection: () => ({ status: "connected", apis: {}, profileId: "first" }),
     usePreference: (_owner: string, key: string, initial: unknown) => {
       const [value, set] = useState(saved.get(key) ?? initial);
+      if (key === "newThreadSettings/v1") restore = set;
       return [
         value,
         (action: unknown) => {
@@ -120,7 +123,11 @@ function setup(node: ReactNode, saved = new Map<string, unknown>()) {
       <DataProvider value={host}>{node}</DataProvider>
     </WorkspaceProvider>,
   );
-  return { mutate, inspect };
+  return {
+    mutate,
+    inspect,
+    restore: (value: unknown) => act(() => restore(value)),
+  };
 }
 
 const button = (name: string | RegExp) =>
@@ -434,3 +441,17 @@ test("editing existing threads is isolated", () => {
   choose("Permissions", "Read only");
   expect(saved.get(key)).toBe(before);
 });
+
+test.each(["Model", "Effort", "Permissions"])(
+  "late harness restore closes the open %s picker",
+  (label) => {
+    const { restore } = setup(launchForm);
+    fireEvent.click(button(new RegExp("^" + label + ":")));
+    if (label !== "Permissions")
+      change("Filter " + label.toLowerCase(), "local-only");
+    expect(screen.getByRole("listbox")).toBeTruthy();
+    restore(preferences().get(key));
+    expect(button(/^Harness:/).textContent).toContain("Remote");
+    expect(screen.queryByRole("listbox")).toBeNull();
+  },
+);
