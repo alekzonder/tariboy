@@ -394,6 +394,8 @@ func TestChild(t *testing.T) {
 					return
 				}
 				reply(obj{"thread": obj{"id": "native"}, "modelProvider": "tariboy", "model": "test", "approvalPolicy": "on-request", "sandbox": obj{"type": "workspaceWrite"}, "approvalsReviewer": "auto_review"})
+			} else if params["approvalPolicy"] == "on-request" && params["approvalsReviewer"] == "user" && params["sandbox"] == "workspace-write" {
+				reply(obj{"thread": obj{"id": "native"}, "approvalPolicy": "on-request", "sandbox": obj{"type": "workspaceWrite"}, "approvalsReviewer": "user"})
 			} else {
 				reply(obj{"thread": obj{"id": "native"}})
 			}
