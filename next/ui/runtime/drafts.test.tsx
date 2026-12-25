@@ -320,12 +320,12 @@ test.each(["", "read-only"])(
   },
 );
 
-test.each(["before", "after"])(
-  "a failed Default choice %s the storage read preserves a newer Read only",
+test.each(["before", "after", "reselected"])(
+  "a failed Default choice preserves a newer Read only (%s)",
   async (timing) => {
     const { mount, saved } = fixture(settings);
     const other = await settingsTab(mount);
-    const initial = timing === "after" ? "read-only" : "full-access";
+    const initial = timing === "before" ? "full-access" : "read-only";
     await other.accept("permission_mode", initial);
     const { accept, result } = await settingsTab(mount);
     if (timing === "after") {
@@ -338,6 +338,32 @@ test.each(["before", "after"])(
     } else vi.mocked(db.updateDraft).mockRejectedValueOnce(new Error("quota"));
     await accept("permission_mode", "default");
     await other.accept("permission_mode", "read-only");
+    await accept("effort", "high");
+    expect(result.current.harnesses.claude).toEqual({
+      permission_mode: "read-only",
+      effort: "high",
+    });
+    expect(JSON.parse([...saved.values()][0]).harnesses).toEqual(
+      result.current.harnesses,
+    );
+  },
+);
+
+test.each(["failed read", "consecutive downgrades"])(
+  "retrying a downgrade after %s keeps the latest choice over Full access",
+  async (scenario) => {
+    const { mount, saved } = fixture(settings);
+    const other = await settingsTab(mount);
+    await other.accept("permission_mode", "full-access");
+    if (scenario === "failed read")
+      vi.mocked(db.readDraft).mockRejectedValue(new Error("unavailable"));
+    const { accept, result } = await settingsTab(mount);
+    if (scenario === "consecutive downgrades") {
+      vi.mocked(db.updateDraft).mockRejectedValueOnce(new Error("quota"));
+      await accept("permission_mode", "default");
+    }
+    vi.mocked(db.updateDraft).mockRejectedValueOnce(new Error("quota"));
+    await accept("permission_mode", "read-only");
     await accept("effort", "high");
     expect(result.current.harnesses.claude).toEqual({
       permission_mode: "read-only",

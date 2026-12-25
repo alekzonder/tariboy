@@ -134,7 +134,7 @@ func (prefs *threadPreferences) storeChoice(harness, field, value, lastHarness s
 		}
 		prefs.pending[key] = value
 	}
-	if err := prefs.savePending(); err != nil {
+	if err := prefs.savePending(key); err != nil {
 		// A later edit must not replay a failed grant over another client's clear.
 		if field == "permission_mode" && value == "full-access" {
 			delete(prefs.pending, key)
@@ -168,7 +168,7 @@ func (prefs *threadPreferences) setField(harness, field, value string) bool {
 	return true
 }
 
-func (prefs *threadPreferences) savePending() error {
+func (prefs *threadPreferences) savePending(current threadPreferenceField) error {
 	dir := filepath.Dir(prefs.path)
 	if err := config.PrivateDir(dir); err != nil {
 		return err
@@ -187,6 +187,9 @@ func (prefs *threadPreferences) savePending() error {
 		return err
 	}
 	for key, value := range prefs.pending {
+		if key != current && key.field == "permission_mode" && saved.Harnesses[key.harness].PermissionMode != "full-access" {
+			continue
+		}
 		saved.setField(key.harness, key.field, value)
 	}
 	saved.LastHarness = prefs.LastHarness
@@ -223,7 +226,6 @@ type threadChoices struct {
 	writes                      *threadWrites
 	check                       *threadCheck
 	switched, required, loading bool
-	warning                     string
 }
 
 type threadEdit struct {
@@ -233,8 +235,9 @@ type threadEdit struct {
 
 // Keep acceptance order across forms, independent of the order of RPC replies.
 type threadWrites struct {
-	next   int
-	latest map[[3]string]threadEdit
+	next    int
+	latest  map[[3]string]threadEdit
+	warning string
 }
 
 type threadQuery struct{ name, mode, cwd, model string }
@@ -272,8 +275,8 @@ func (m *workspace) restoreThreadChoices(p *page, defaults map[string]string) te
 					c.restorePrefill(p.form)
 				}
 			}
-			if err != nil {
-				c.warning = err.Error()
+			if err != nil && m.top() == p {
+				m.notice = err.Error()
 			}
 			if last := m.threadMemory; last != nil && last.path == prefs.path && (prefs.path == "" || err != nil || last.failed) {
 				c.prefs = last
@@ -365,7 +368,7 @@ func (c *threadChoices) accept(edit threadEdit) {
 	}
 	if err := c.prefs.storeChoice(edit.harness, edit.key, edit.value, latest[selection].harness); err != nil {
 		c.prefs.failed = true
-		c.warning = err.Error()
+		c.writes.warning = err.Error()
 	}
 }
 
@@ -399,6 +402,9 @@ func (f *commandForm) threadQuery() threadQuery {
 }
 
 func (m *workspace) checkThreadChoices(p *page) tea.Cmd {
+	if m.threadWrites.warning != "" {
+		m.notice, m.threadWrites.warning = m.threadWrites.warning, ""
+	}
 	if p == nil || p.form == nil || p.form.thread == nil || m.disconnected {
 		return nil
 	}
@@ -410,15 +416,12 @@ func (m *workspace) checkThreadChoices(p *page) tea.Cmd {
 	if c.prefs == nil {
 		return m.restoreThreadChoices(p, c.defaults)
 	}
-	if c.warning != "" {
-		m.notice, c.warning = c.warning, ""
-	}
 	q := f.threadQuery()
-	if q.name == "" || c.check != nil && c.check.query == q {
+	if c.check != nil && c.check.query == q {
 		return nil
 	}
-	if _, err := f.harnessCatalog(q.name, q.mode); err != nil {
-		c.check = nil
+	if _, err := f.harnessCatalog(q.name, q.mode); q.name == "" || err != nil {
+		c.check = &threadCheck{query: q}
 		return nil
 	}
 	check := &threadCheck{query: q, pending: true}
@@ -512,7 +515,7 @@ func (f *commandForm) validThreadChoices(p *page) bool {
 	}
 	if !check.installed {
 		f.focusField(p, "harness")
-		f.problem = "Choose an installed harness"
+		f.problem = "Choose an installed harness for " + check.query.mode
 		return false
 	}
 	if c.required {
