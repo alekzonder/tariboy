@@ -701,11 +701,8 @@ func TestTUINewThreadIsolation(t *testing.T) {
 	}
 }
 
-func TestTUINewThreadLateReply(t *testing.T) {
-	s := newThreadFixture(t)
-	s.seed(t)
-	m := s.workspace(t)
-	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyF3})
+func pendingThreadRestore(t *testing.T, cmd tea.Cmd) tea.Msg {
+	t.Helper()
 	var pending tea.Msg
 	if cmd != nil {
 		if batch, ok := cmd().(tea.BatchMsg); ok {
@@ -719,6 +716,15 @@ func TestTUINewThreadLateReply(t *testing.T) {
 	if pending == nil {
 		t.Fatal("no asynchronous restore")
 	}
+	return pending
+}
+
+func TestTUINewThreadLateReply(t *testing.T) {
+	s := newThreadFixture(t)
+	s.seed(t)
+	m := s.workspace(t)
+	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyF3})
+	pending := pendingThreadRestore(t, cmd)
 	threadKeys(m, tea.KeyEscape)
 	s.account.Store("bob")
 	threadKeys(m, tea.KeyF3)
@@ -863,8 +869,37 @@ func TestTUINewThreadEarlyModel(t *testing.T) {
 	m := s.workspace(t)
 	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyF3})
 	threadEnter(t, m, "model", "early")
+	threadEnter(t, m, "effort", "low")
+	threadKeys(m, tea.KeyEscape, tea.KeyDown, tea.KeyEnter)
 	deliverThread(m, cmd)
-	if got := readThreadPreferences(t, s.cfg).Harnesses["codex"].Model; got != "early" {
+	if got := readThreadPreferences(t, s.cfg).Harnesses["codex"]; got.Model != "early" || got.Effort != "low" || m.top() != nil {
 		t.Fatal(got)
+	}
+}
+
+func TestTUINewThreadReverseReplies(t *testing.T) {
+	s := newThreadFixture(t)
+	m := s.workspace(t)
+	first := pendingThreadRestore(t, m.form("thread create", map[string]string{"harness": "codex"}))
+	threadEnter(t, m, "model", "early")
+	threadPick(t, m, "permission_mode", "full-access")
+	threadKeys(m, tea.KeyEscape, tea.KeyDown, tea.KeyEnter)
+	second := pendingThreadRestore(t, m.form("thread create", map[string]string{"harness": "codex"}))
+	threadPick(t, m, "permission_mode", "ask")
+	threadPick(t, m, "harness", "claude")
+	threadKeys(m, tea.KeyEscape, tea.KeyDown, tea.KeyEnter)
+	for _, msg := range []tea.Msg{second, first} {
+		_, cmd := m.Update(msg)
+		deliverThread(m, cmd)
+	}
+	m = s.workspace(t)
+	threadKeys(m, tea.KeyF3)
+	if got := m.top().form.values["harness"]; got != "claude" {
+		t.Errorf("last harness = %q", got)
+	}
+	threadPick(t, m, "harness", "codex")
+	f := m.top().form
+	if f.values["permission_mode"] != "ask" || f.values["model"] != "early" {
+		t.Fatal(f.values)
 	}
 }
