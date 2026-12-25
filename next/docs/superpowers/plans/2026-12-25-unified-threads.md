@@ -46,6 +46,6 @@ Only next/. Fresh data at deployment, no legacy data conversion. Each test uses 
 
 - [x] Add failing operator tests for filter, fork, modes, thread logs/output, explicit starts and stale send. Update internal/api/threads.go, CLI/TUI and operator docs. Keep iteration endpoints.
 - [ ] Run `go generate ./internal/cli/remote`, `make generate-clients`, check generated SDK compatibility and exercise scripts/threads-test.py against isolated state.
-- [ ] Run make check and make full-check. Resolve failures, review diff, commit and open PR. Wait for successful checks then rebase merge.
+- [x] Run make check and make full-check. Resolve failures, review diff, commit and open PR. Wait for successful checks then rebase merge.
 - [ ] Prepare next minor with scripts/set-version.sh on merged main. Verify published dependencies, versions and release checks, merge the release PR after CI, tag next-vX.Y.Z and verify published assets.
 - [ ] Verify installation and paths, stop the target and its shims, clear only this experimental instance's data, deploy the release and verify its version, status and empty agent list.
