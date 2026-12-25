@@ -18,7 +18,17 @@ export type ConversationSource = Pick<
   ReturnType<typeof createCoreClient>["core"]["thread"],
   "watchEvents" | "history" | "send" | "cancel"
 > & { get(params: CoreThreadGetParams): Promise<CoreThreadGetResult> };
-export type Delivery = { requestId: string; text: string; error?: Error };
+type Attachments = {
+  batch: { batch_id: string; expires_at: string; suffix: string };
+  files: File[];
+  cwd: string;
+};
+export type Delivery = {
+  requestId: string;
+  text: string;
+  attachments?: Attachments;
+  error?: Error;
+};
 type State = {
   ids: string[];
   items: Timeline;
@@ -244,27 +254,42 @@ export function createConversation(
       });
     };
   }
-  async function send(text: string) {
+  async function send(
+    text: string,
+    attachments?: Attachments,
+    turn?: { run_id: string; request_id: string },
+  ) {
     if (
       !listeners.size ||
       state.isLoading ||
       state.streamError ||
-      !text.trim() ||
+      (!text.trim() && !attachments) ||
       (state.delivery && !state.delivery.error)
     )
       return;
     const requestId = crypto.randomUUID();
-    const sent = { requestId, text };
+    const sent = { requestId, text, attachments };
+    const message = attachments
+      ? [text.trim(), attachments.batch.suffix].filter(Boolean).join("\n\n")
+      : text;
     const timeline = live;
     const position = live.size;
     publish({ delivery: sent });
     try {
-      const ack = await source.send({ id, text, client_request_id: requestId });
+      const ack = await source.send({
+        id,
+        text: message,
+        client_request_id: requestId,
+        ...(attachments && {
+          attachment_batch_id: attachments.batch.batch_id,
+          ...turn,
+        }),
+      });
       if (state.delivery?.requestId !== requestId) return;
       if (ack.client_request_id !== requestId)
         throw new Error("Delivery status unknown");
       const key = promptKey(requestId);
-      const prompt = { Kind: "user", Text: text };
+      const prompt = { Kind: "user", Text: message };
       if (timeline === live) {
         const rows = Array.from(live);
         rows.splice(position, 0, [key, prompt]);

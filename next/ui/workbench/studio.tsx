@@ -19,6 +19,7 @@ import {
   serverName,
 } from "@tariboy/ui-sdk";
 import type { CoreThreadGetResult } from "@tariboy/core-client";
+import type { FirstAttachments } from "../features/threads/attachments";
 import { Thread, InitialPrompt } from "../features/threads/conversation";
 import { SessionSettings, harnessName } from "../features/threads/session";
 import { threadGet } from "../features/threads/api";
@@ -197,6 +198,7 @@ export function Studio({
   const [initial, send] = useState<{
     path: string;
     text: string;
+    attachments?: FirstAttachments;
     profile?: string;
   }>();
   const servers = useServers();
@@ -387,13 +389,14 @@ export function Studio({
             loading={list.isLoading}
             errors={list.errors.map((e) => serverName(servers, e.serverId))}
             recent={recent}
-            launch={(serverId, id, text) => {
+            launch={(serverId, id, text, attachments) => {
               const target = { serverId, params: { id } };
-              if (text)
+              if (text || attachments)
                 send({
                   profile: model.connections.profile(serverId)?.id,
                   path: nav.href("core.thread", target).split("?")[0],
                   text,
+                  attachments,
                 });
               nav.open("core.thread", target);
             }}
@@ -408,7 +411,11 @@ export function Studio({
                 serverId &&
                 initial?.path === route.path &&
                 initial.profile === model.connections.profile(serverId)?.id
-                  ? { text: initial.text, consumed: () => send(undefined) }
+                  ? {
+                      text: initial.text,
+                      attachments: initial.attachments,
+                      consumed: () => send(undefined),
+                    }
                   : undefined
               }
             >

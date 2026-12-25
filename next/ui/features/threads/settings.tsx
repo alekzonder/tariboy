@@ -21,6 +21,7 @@ import {
 } from "./api";
 import { actions } from "./commands";
 import { Fields } from "./create";
+import { useFiles } from "./attachments";
 import { useDraft } from "./delivery";
 import { ActionError } from "./permissions";
 
@@ -67,6 +68,12 @@ export function ThreadAction() {
     strategy: "confirmed",
   });
   const [, setDraft] = useDraft(target.serverId, id);
+  const files = useFiles(
+    target.serverId,
+    server,
+    JSON.stringify([id, thread?.cwd]),
+    thread?.cwd ?? "",
+  );
   const root = useRef<HTMLDivElement>(null);
   const busy = useRef(false);
   const touched = useRef(new Set<string>());
@@ -97,6 +104,7 @@ export function ThreadAction() {
       if (action === "delete") {
         await remove.mutate({ id });
         setDraft("");
+        files.change([]);
         if (root.current) open("core.threads");
         return;
       }
@@ -176,8 +184,8 @@ export function ThreadAction() {
                       </Field>
                     ) : action === "delete" ? (
                       <p>
-                        Delete this thread and its saved draft? Project files
-                        and native history stay on the server.
+                        Delete this thread, its attachments and its saved draft?
+                        Project files and native history stay on the server.
                       </p>
                     ) : (
                       <p>

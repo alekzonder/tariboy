@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Square } from "lucide-react";
 import {
   Composer,
+  Button,
   ComposerArea,
   DirectoryPicker,
   HarnessMark,
@@ -92,6 +93,50 @@ export function Agent() {
           </Composer>
         </ComposerArea>
       </Session>
+    </Catalog>
+  );
+}
+
+export function Attachments() {
+  const [files, change] = useState(() => [
+    new File(
+      ["Network request failed"],
+      "mobile-login-with-full-path-and-error-details.log",
+    ),
+    new File(["Line 1"], "events.txt"),
+    new File(["Line 2"], "events.txt"),
+    new File([], "empty.json"),
+  ]);
+  const [text, write] = useState("Why does login fail on mobile?");
+  const [failed, fail] = useState(true);
+  function submit() {
+    change([]);
+    write("");
+    fail(false);
+  }
+  return (
+    <Catalog title="Attachments">
+      <ComposerArea meta={<span>Studio B · /work/app</span>}>
+        {failed && (
+          <div className="attachment-warning">
+            <span role="alert">Upload interrupted.</span>
+            <Button variant="outlined" onClick={submit}>
+              Retry upload
+            </Button>
+          </div>
+        )}
+        <Composer
+          attachments={{ server: "Studio B", files, change, missing: 0 }}
+          label="Message"
+          value={text}
+          change={write}
+          placeholder="Ask a follow-up"
+          submit={submit}
+        >
+          <strong>Codex</strong>
+          <SendButton label="Send" disabled={!files.length && !text.trim()} />
+        </Composer>
+      </ComposerArea>
     </Catalog>
   );
 }

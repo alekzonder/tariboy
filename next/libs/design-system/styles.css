@@ -1163,3 +1163,121 @@ body.tariboy {
     transform: rotate(360deg);
   }
 }
+
+.tariboy {
+  .compose > form:has(.file-drop) {
+    border-color: var(--tb-color-focus);
+  }
+  .file-drop,
+  .attachment-warning {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--tb-space-8);
+    margin-block-end: var(--tb-space-8);
+    overflow-wrap: anywhere;
+  }
+  .attachments {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+    gap: var(--tb-space-6);
+    overflow: auto;
+    max-height: min(212px, 30dvh);
+  }
+  .attachments:not(:empty) {
+    margin-bottom: var(--tb-space-8);
+  }
+  .attachment {
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    background: var(--tb-color-code);
+    border-radius: var(--tb-radius-code);
+    font-size: var(--tb-text-label);
+  }
+  .attachment button:first-child {
+    flex: 1;
+    min-height: 44px;
+    padding-inline: var(--tb-space-8) var(--tb-space-4);
+  }
+  .attachment img {
+    object-fit: cover;
+    border-radius: var(--tb-radius-inline);
+  }
+  .attachment dialog {
+    overflow-wrap: anywhere;
+  }
+  .attachment dialog img {
+    object-fit: contain;
+    width: 100%;
+    max-height: 60dvh;
+  }
+  .attachment bdi {
+    display: flex;
+    min-width: 0;
+  }
+  .attachment bdi span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .attachment small,
+  .file-path small {
+    margin-left: auto;
+    white-space: nowrap;
+    color: var(--tb-color-secondary);
+    font-size: var(--tb-text-caption);
+    font-variant-numeric: tabular-nums;
+  }
+  .attachment img,
+  .attachment svg,
+  .file-path svg {
+    flex: none;
+  }
+  button.attach-files,
+  button.remove-file,
+  button.file-count,
+  .attachment-warning button,
+  .file-path button,
+  .file-path summary {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .attachment button:focus-visible {
+    outline-offset: -2px;
+  }
+  .file-path {
+    font-size: var(--tb-text-label);
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .file-path summary {
+    list-style: none;
+    gap: var(--tb-space-8);
+  }
+  .file-path code {
+    display: block;
+    user-select: all;
+    font: var(--tb-text-caption)/1.5 var(--tb-font-mono);
+  }
+  @media (max-width: 470px) {
+    .controls:has(.attach-files):has(.picker) {
+      display: grid;
+      grid-template-columns: 42% repeat(2, minmax(0, 1fr));
+    }
+    .studio .controls:has(.attach-files) .picker,
+    .controls:has(.attach-files) .picker {
+      grid-row: 1;
+      max-width: none;
+    }
+    .controls:has(.picker) .attach-files {
+      grid-row: 2;
+    }
+    .controls:has(.attach-files):has(.picker) .send {
+      grid-area: 2/3;
+    }
+    .conversation .controls:has(.attach-files) span {
+      flex: 1;
+    }
+  }
+}
