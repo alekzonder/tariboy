@@ -30,6 +30,9 @@ func Discover(ctx context.Context, c Config) (Capabilities, error) {
 	c.Mode, c.discovery = "session", true
 	c.Started, c.StartupLease = nil, nil
 	c.PermissionMode, c.Effort = "", ""
+	if err = c.prepareProxy(ctx); err != nil {
+		return caps, err
+	}
 	s, err := connect(ctx, c)
 	if err != nil {
 		return caps, err
@@ -102,8 +105,8 @@ func openCodeModels(ctx context.Context, c Config, bin string, caps *Capabilitie
 		return ErrClosed
 	}
 	model := caps.Fields["model"]
-	provider, _, qualified := strings.Cut(c.Model, "/")
-	if c.Proxy != nil {
+	provider, _, qualified := strings.Cut(caps.Model, "/")
+	if c.Proxy != nil && !c.nativeProxy() {
 		provider, qualified = "tariboy", true
 	}
 	stop := context.AfterFunc(ctx, func() { out.Close() })
@@ -115,7 +118,7 @@ func openCodeModels(ctx context.Context, c Config, bin string, caps *Capabilitie
 		if !ok || prefix == "" || name == "" || strings.ContainsAny(id, " \t") || qualified && provider != prefix {
 			continue
 		}
-		if c.Proxy != nil {
+		if c.Proxy != nil && !c.nativeProxy() {
 			id = name
 		}
 		model.Values = append(model.Values, id)

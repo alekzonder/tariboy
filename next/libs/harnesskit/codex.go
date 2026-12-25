@@ -40,7 +40,13 @@ func (s *Session) openCodex(ctx context.Context, c Config) error {
 	config := object{}
 	if c.Proxy != nil {
 		p["modelProvider"] = "tariboy"
-		config["model_providers"] = object{"tariboy": object{"name": "Tariboy", "wire_api": "responses", "base_url": c.Proxy.BaseURL, "env_key": "OPENAI_API_KEY"}}
+		provider := object{"name": "Tariboy", "wire_api": "responses", "base_url": c.Proxy.BaseURL}
+		if c.nativeProxy() {
+			provider["requires_openai_auth"] = true
+		} else {
+			provider["env_key"] = "OPENAI_API_KEY"
+		}
+		config["model_providers"] = object{"tariboy": provider}
 	}
 	if len(c.MCP) > 0 {
 		config["mcp_servers"] = c.mcpServers()
@@ -99,6 +105,13 @@ func sameDirectory(requested, actual string) bool {
 	return err == nil && os.SameFile(want, got)
 }
 
+func confirmsCodexProxy(selected, recorded string) bool {
+	if selected == "" {
+		return recorded == "tariboy"
+	}
+	return selected == "tariboy" && (recorded == "" || recorded == selected)
+}
+
 func (s *Session) confirmCodex(c Config, p, r object) error {
 	thread := child(r, "thread")
 	id := str(thread, "id")
@@ -116,7 +129,7 @@ func (s *Session) confirmCodex(c Config, p, r object) error {
 	s.configuredModel = c.Model
 	s.mu.Unlock()
 	if c.Proxy != nil {
-		if str(r, "modelProvider") != "tariboy" && str(thread, "modelProvider") != "tariboy" {
+		if !confirmsCodexProxy(str(r, "modelProvider"), str(thread, "modelProvider")) {
 			return ErrRejected
 		}
 		s.caps.Proxy = Supported

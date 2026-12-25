@@ -74,6 +74,7 @@ func newSession(c Config) (*Session, error) {
 	c.HarnessOptions = maps.Clone(c.HarnessOptions)
 	if c.Proxy != nil {
 		proxy := *c.Proxy
+		proxy.Routes = maps.Clone(proxy.Routes)
 		c.Proxy = &proxy
 	}
 	s := &Session{
@@ -114,6 +115,9 @@ func (s *Session) Start(ctx context.Context) error {
 	l.config = Config{}
 	l.mu.Unlock()
 	err := ctx.Err()
+	if err == nil {
+		err = c.prepareProxy(ctx)
+	}
 	if err == nil {
 		err = s.start(c)
 	}

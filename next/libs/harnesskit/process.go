@@ -2,6 +2,7 @@ package harnesskit
 
 import (
 	"context"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -61,6 +62,7 @@ func newProcess(c Config) (Harness, error) {
 	c.Skills.Env = slices.Clone(c.Skills.Env)
 	if c.Proxy != nil {
 		proxy := *c.Proxy
+		proxy.Routes = maps.Clone(proxy.Routes)
 		c.Proxy = &proxy
 	}
 	if DescribeMode(c.Mode).Terminal {
@@ -140,6 +142,9 @@ func (p *process) Start(ctx context.Context) error {
 func (p *process) spawn(ctx context.Context, c Config, caps *Capabilities) (int, func(context.Context) int, error) {
 	bin, err := c.preflight(ctx, caps)
 	if err != nil {
+		return 0, nil, err
+	}
+	if err = c.prepareProxy(ctx); err != nil {
 		return 0, nil, err
 	}
 	argv, env, err := c.launch(bin)

@@ -94,7 +94,7 @@ func option(r object, name string) object {
 
 func (s *Session) configureACP(ctx context.Context, c Config, r object) error {
 	model := c.Model
-	if c.Harness == "opencode" && c.Proxy != nil {
+	if c.Harness == "opencode" && c.Proxy != nil && !c.nativeProxy() {
 		model = "tariboy/" + model
 	}
 	// ACP agent modes (e.g. plan/build) are not permission policies.
