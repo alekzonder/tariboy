@@ -9,6 +9,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -18,12 +19,15 @@ import (
 var client = &http.Client{Timeout: 15 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) {
-	token, path, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/v1/")
-	var agent, iteration string
-	lease := p.db.From("leases").Select("agent", "iteration").Where(goqu.Ex{"token": token})
+	token, suffix, ok := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
+	if !ok || token == "" || r.Host != p.server.Addr || r.Header.Values("Origin") != nil || r.URL.RawPath != "" || r.URL.IsAbs() || r.URL.EscapedPath() != r.URL.Path {
+		http.Error(w, "access denied", http.StatusForbidden)
+		return
+	}
+	var agent, iteration, bindings string
+	lease := p.db.From("leases").Select("agent", "iteration", goqu.COALESCE(goqu.C("routes"), "")).Where(goqu.Ex{"token": token})
 	p.audit.Lock()
-	if r.Method != "POST" || r.Host != p.server.Addr || r.Header.Get("Origin") != "" || r.URL.RawPath != "" ||
-		p.db.scan(r.Context(), lease, &agent, &iteration) != nil {
+	if p.db.scan(r.Context(), lease, &agent, &iteration, &bindings) != nil {
 		p.audit.Unlock()
 		http.Error(w, "access denied", http.StatusForbidden)
 		return
@@ -43,48 +47,53 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) {
 		o = Owner{Thread: iteration}
 	}
 	c := Call{Owner: o, Started: time.Now(), Status: "busy", Bodies: p.cfg.TranscriptBodies}
-	switch path {
-	case "messages", "messages/count_tokens":
-		c.Provider = "anthropic"
-	case "responses", "responses/compact", "chat/completions":
-		c.Provider = "openai"
-	}
-	if c.Provider != "" {
-		c.Route = "/v1/" + path
-	}
+	defer p.finalize(r.Context(), token, &c, presentedSecrets(r.Header)...)
 	select {
 	case p.slots <- struct{}{}:
 		defer func() { <-p.slots }()
 	default:
-		p.finalize(r.Context(), token, &c)
 		http.Error(w, "proxy busy", http.StatusServiceUnavailable)
 		return
 	}
-	defer p.finalize(r.Context(), token, &c)
+	route, ok := p.resolve(r, bindings, "/"+suffix, &c)
+	if !ok {
+		c.Status = "rejected"
+		http.Error(w, "unsupported provider endpoint", http.StatusNotFound)
+		return
+	}
+	p.forward(w, r, token, route, bindings == "", &c)
+}
+
+func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, token string, route Route, legacy bool, c *Call) {
 	if p.failed.Load() {
 		c.Status = "accounting_error"
 		http.Error(w, "accounting unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	data, err := c.readRequest(w, r)
-	if err != nil {
-		c.Status = "rejected"
-		http.Error(w, "invalid request body", http.StatusBadRequest)
-		return
+	var data []byte
+	if route.Provider != "cursor" {
+		var err error
+		data, err = c.readRequest(w, r)
+		if err != nil || r.Header.Get("Content-Encoding") != "" || bytes.Contains(data, []byte(token)) || escapedCredential(data, []string{token}) {
+			c.Status = "rejected"
+			http.Error(w, "invalid request body", http.StatusBadRequest)
+			return
+		}
 	}
-	if agent != "" && (p.cfg.AgentBudget > 0 || p.cfg.IterationBudget > 0) {
+	agent := c.Owner.Agent
+	if agent != "" && c.Route != "/v1/models" && (p.cfg.AgentBudget > 0 || p.cfg.IterationBudget > 0) {
 		if _, busy := p.busy.LoadOrStore(agent, true); busy {
 			http.Error(w, "budget busy", http.StatusTooManyRequests)
 			return
 		}
 		defer p.busy.Delete(agent)
-		if !p.allowed(r.Context(), agent, iteration) {
+		if !p.allowed(r.Context(), agent, c.Owner.Iteration) {
 			c.Status = "budget_block"
 			http.Error(w, "budget unavailable or exhausted", http.StatusTooManyRequests)
 			return
 		}
 	}
-	req := p.upstream(r, path, data, c.Provider)
+	req := p.upstream(r, route, c.Route, token, data, legacy)
 	if req == nil {
 		c.Status = "rejected"
 		http.Error(w, "unsupported provider endpoint", http.StatusNotFound)
@@ -98,14 +107,42 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	defer resp.Body.Close()
 	c.HTTPStatus = resp.StatusCode
-	if resp.StatusCode == 429 {
+	switch resp.StatusCode {
+	case 401, 403:
+		c.Status = "auth_error"
+	case 429:
 		c.Status = "rate_limited"
+		if c.Route == "/v1/messages" && quotaProbe(data) {
+			c.Status = "quota_probe"
+		}
 	}
-	if resp.StatusCode == 200 && strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
-		p.forwardStream(w, resp.Body, &c)
+	if c.Provider == "cursor" {
+		forwardConnect(w, resp, c)
 		return
 	}
-	p.forwardJSON(w, resp, &c)
+	if c.Route != "/v1/models" && resp.StatusCode == 200 && strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+		p.forwardStream(w, resp.Body, c)
+		return
+	}
+	p.forwardJSON(w, resp, c)
+}
+
+func quotaProbe(data []byte) bool {
+	var req struct {
+		MaxTokens int `json:"max_tokens"`
+		Messages  []struct {
+			Role    string
+			Content any
+		}
+	}
+	if json.Unmarshal(data, &req) != nil || req.MaxTokens != 1 || len(req.Messages) != 1 || req.Messages[0].Role != "user" {
+		return false
+	}
+	content := req.Messages[0].Content
+	if blocks := list(content); len(blocks) == 1 {
+		content = obj(blocks[0])["text"]
+	}
+	return content == "quota"
 }
 
 func (p *Proxy) forwardStream(w http.ResponseWriter, body io.Reader, c *Call) {
@@ -154,7 +191,7 @@ func (p *Proxy) forwardJSON(w http.ResponseWriter, resp *http.Response, c *Call)
 	}
 	c.Partial = err != nil || len(data) > maxResponse || !json.Valid(data)
 	valid := !c.Partial && usage.observe(data) == nil && resp.StatusCode == 200
-	if (valid || usage.in > 0 || usage.out > 0) && !p.record(c, usage) {
+	if c.Route != "/v1/models" && (valid || usage.in > 0 || usage.out > 0 || usage.cacheRead > 0 || usage.cacheWrite > 0) && !p.record(c, usage) {
 		http.Error(w, "accounting unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -193,44 +230,160 @@ func (c *Call) readRequest(w http.ResponseWriter, r *http.Request) ([]byte, erro
 	return data, nil
 }
 
-func (p *Proxy) upstream(r *http.Request, path string, data []byte, provider string) *http.Request {
-	var base, key string
-	switch provider {
-	case "anthropic":
-		base, key = p.cfg.AnthropicURL, p.cfg.AnthropicKey
-	case "openai":
-		base, key = p.cfg.OpenAIURL, p.cfg.OpenAIKey
-	default:
-		return nil
-	}
-	if key == "" {
-		return nil
-	}
+func (p *Proxy) upstream(r *http.Request, route Route, suffix, token string, data []byte, legacy bool) *http.Request {
 	var body io.Reader = bytes.NewReader(data)
-	if path == "chat/completions" {
+	if suffix == "/v1/chat/completions" {
 		body = chatBody(data)
 		if body == nil {
 			return nil
 		}
 	}
-	req, err := http.NewRequestWithContext(r.Context(), "POST", base+"/"+path, body)
+	if route.Provider == "cursor" {
+		suffix = strings.TrimPrefix(r.URL.Path, "/"+token)
+		body = &guardedStream{ReadCloser: r.Body, token: []byte(token)}
+	} else {
+		suffix = strings.TrimPrefix(suffix, "/v1")
+	}
+	req, err := http.NewRequestWithContext(r.Context(), r.Method, route.BaseURL+suffix, body)
 	if err != nil {
 		return nil
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if provider == "anthropic" {
+	copyHeaders(req.Header, r.Header, "Accept", "User-Agent")
+	switch route.Provider {
+	case "anthropic":
 		if r.URL.Query().Get("beta") == "true" {
 			req.URL.RawQuery = "beta=true"
 		}
-		req.Header.Set("X-Api-Key", key)
-		req.Header.Set("Anthropic-Version", r.Header.Get("Anthropic-Version"))
-		if beta := r.Header.Get("Anthropic-Beta"); beta != "" {
-			req.Header.Set("Anthropic-Beta", beta)
+		copyHeaders(req.Header, r.Header, "Anthropic-Version", "Anthropic-Beta", "Anthropic-Dangerous-Direct-Browser-Access", "X-App", "X-Stainless-Retry-Count", "X-Stainless-Runtime", "X-Stainless-Runtime-Version", "X-Stainless-Lang", "X-Stainless-Os", "X-Stainless-Arch", "X-Stainless-Package-Version")
+	case "codex", "openai":
+		copyHeaders(req.Header, r.Header, "OpenAI-Beta", "OpenAI-Organization", "OpenAI-Project")
+		if route.Provider == "codex" {
+			copyHeaders(req.Header, r.Header, "ChatGPT-Account-Id", "Originator", "Version", "Session_id", "Conversation_id", "X-Codex-Turn-Metadata", "X-Codex-Turn-State", "X-Codex-Beta-Features")
+			if suffix == "/models" {
+				if v := r.URL.Query().Get("client_version"); v != "" {
+					req.URL.RawQuery = "client_version=" + url.QueryEscape(v)
+				}
+			}
 		}
-	} else {
-		req.Header.Set("Authorization", "Bearer "+key)
+	case "cursor":
+		copyHeaders(req.Header, r.Header, "Content-Type", "Content-Encoding", "Connect-Protocol-Version", "Connect-Accept-Encoding", "Connect-Content-Encoding", "Connect-Timeout-Ms", "Grpc-Accept-Encoding", "Grpc-Encoding", "Grpc-Timeout", "Te", "X-Request-Id")
+		for key := range r.Header {
+			if strings.HasPrefix(key, "X-Cursor-") {
+				req.Header[key] = r.Header[key]
+			}
+		}
+	}
+	if !p.authorize(r.Header, req.Header, route, legacy) || strings.Contains(req.URL.String(), token) {
+		return nil
+	}
+	for _, values := range req.Header {
+		for _, value := range values {
+			if strings.Contains(value, token) {
+				return nil
+			}
+		}
 	}
 	return req
+}
+
+func (p *Proxy) authorize(src, dst http.Header, route Route, legacy bool) bool {
+	if legacy {
+		if route.Provider == "anthropic" {
+			dst.Set("X-Api-Key", p.cfg.AnthropicKey)
+			return p.cfg.AnthropicKey != ""
+		}
+		dst.Set("Authorization", "Bearer "+p.cfg.OpenAIKey)
+		return p.cfg.OpenAIKey != ""
+	}
+	if len(src.Values("Authorization")) > 1 || len(src.Values("X-Api-Key")) > 1 {
+		return false
+	}
+	if route.Provider == "anthropic" {
+		if src.Get("Authorization") != "" && (route.BaseURL != anthropicURL || src.Get("X-Api-Key") != "") {
+			return false
+		}
+		copyHeaders(dst, src, "X-Api-Key")
+	}
+	copyHeaders(dst, src, "Authorization")
+	return true
+}
+
+func copyHeaders(dst, src http.Header, names ...string) {
+	for _, name := range names {
+		if values := src.Values(name); len(values) > 0 {
+			dst[http.CanonicalHeaderKey(name)] = values
+		}
+	}
+}
+
+func presentedSecrets(h http.Header) []string {
+	var secrets []string
+	for _, name := range []string{"Authorization", "X-Api-Key", "ChatGPT-Account-Id"} {
+		for _, value := range h.Values(name) {
+			if name == "Authorization" {
+				if _, credential, found := strings.Cut(value, " "); found {
+					value = strings.TrimSpace(credential)
+				}
+			}
+			if value != "" {
+				secrets = append(secrets, value)
+			}
+		}
+	}
+	return secrets
+}
+
+// Cursor sends a duplex binary stream, so check the boundary between consecutive reads.
+type guardedStream struct {
+	io.ReadCloser
+	token, tail []byte
+}
+
+func (s *guardedStream) Read(b []byte) (int, error) {
+	n, err := s.ReadCloser.Read(b)
+	data := append(s.tail, b[:n]...)
+	if bytes.Contains(data, s.token) {
+		return 0, errors.New("invalid request body")
+	}
+	s.tail = append(s.tail[:0], data[max(0, len(data)-len(s.token)+1):]...)
+	return n, err
+}
+
+type flushedWriter struct{ w http.ResponseWriter }
+
+func (f flushedWriter) Write(b []byte) (int, error) {
+	n, err := f.w.Write(b)
+	if err == nil {
+		err = http.NewResponseController(f.w).Flush()
+	}
+	if err != nil {
+		return n, errClient
+	}
+	return n, nil
+}
+
+func forwardConnect(w http.ResponseWriter, resp *http.Response, c *Call) {
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		http.Error(w, "provider redirect refused", http.StatusBadGateway)
+		return
+	}
+	c.Stream = true
+	copyHeaders(w.Header(), resp.Header, "Content-Type", "Content-Encoding", "Connect-Protocol-Version", "Connect-Content-Encoding", "Connect-Accept-Encoding", "Grpc-Encoding", "Grpc-Status", "Grpc-Message")
+	w.WriteHeader(resp.StatusCode)
+	if _, err := io.Copy(flushedWriter{w}, resp.Body); err != nil {
+		c.Partial = true
+		if errors.Is(err, errClient) {
+			c.Status = "client_closed"
+		}
+		panic(http.ErrAbortHandler)
+	}
+	for key, values := range resp.Trailer {
+		w.Header()[http.TrailerPrefix+key] = values
+	}
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		c.Status = "ok"
+	}
 }
 
 // Streaming chat hides its final counters unless explicitly requested.
@@ -272,8 +425,16 @@ func (p *Proxy) allowed(ctx context.Context, agent, iteration string) bool {
 }
 
 func (p *Proxy) record(call *Call, c counts) bool {
-	nanos := math.Round((float64(c.in)*p.cfg.InputPerMillion + float64(c.out)*p.cfg.OutputPerMillion) * 1000)
-	call.Usage = Usage{Requests: 1, InputTokens: c.in, OutputTokens: c.out}
+	if c.model != "" {
+		call.Model = c.model
+	}
+	cost, priced := p.costMicros(call.Model, c)
+	nanos := math.Round(cost * 1000)
+	call.Usage = Usage{Requests: 1, InputTokens: c.in, OutputTokens: c.out,
+		CacheReadTokens: c.cacheRead, CacheWriteTokens: c.cacheWrite}
+	if !priced {
+		call.Usage.UnpricedRequests = 1
+	}
 	if nanos >= 1<<63 {
 		call.Status = "accounting_error"
 		p.failed.Store(true)
@@ -283,11 +444,15 @@ func (p *Proxy) record(call *Call, c counts) bool {
 	_, err := p.db.Insert("usage").Prepared(true).Rows(goqu.Record{
 		"agent": call.Owner.Agent, "iteration": call.Owner.key(), "requests": 1,
 		"input": c.in, "output": c.out, "nanos": int64(nanos),
+		"cache_read": c.cacheRead, "cache_write": c.cacheWrite, "unpriced": call.Usage.UnpricedRequests,
 	}).OnConflict(goqu.DoUpdate("agent,iteration", goqu.Record{
-		"requests": goqu.L("requests + 1"),
-		"input":    goqu.L("input + excluded.input"),
-		"output":   goqu.L("output + excluded.output"),
-		"nanos":    goqu.L("nanos + excluded.nanos"),
+		"requests":    goqu.L("requests + 1"),
+		"input":       goqu.L("input + excluded.input"),
+		"output":      goqu.L("output + excluded.output"),
+		"nanos":       goqu.L("nanos + excluded.nanos"),
+		"cache_read":  goqu.L("cache_read + excluded.cache_read"),
+		"cache_write": goqu.L("cache_write + excluded.cache_write"),
+		"unpriced":    goqu.L("unpriced + excluded.unpriced"),
 	})).Executor().Exec()
 	if err != nil {
 		call.Status = "accounting_error"
@@ -299,19 +464,30 @@ func (p *Proxy) record(call *Call, c counts) bool {
 var errClient = errors.New("client closed")
 
 type counts struct {
-	in, out  int64
-	complete bool
+	in, out                         int64
+	cacheRead, cacheWrite, included int64
+	model                           string
+	complete                        bool
+}
+
+type tokenDetails struct {
+	Cached int64 `json:"cached_tokens"`
 }
 
 type tokens struct {
-	Input      int64 `json:"input_tokens"`
-	Output     int64 `json:"output_tokens"`
-	Prompt     int64 `json:"prompt_tokens"`
-	Completion int64 `json:"completion_tokens"`
+	Input         int64        `json:"input_tokens"`
+	Output        int64        `json:"output_tokens"`
+	Prompt        int64        `json:"prompt_tokens"`
+	Completion    int64        `json:"completion_tokens"`
+	InputDetails  tokenDetails `json:"input_tokens_details"`
+	PromptDetails tokenDetails `json:"prompt_tokens_details"`
+	CacheRead     int64        `json:"cache_read_input_tokens"`
+	CacheWrite    int64        `json:"cache_creation_input_tokens"`
 }
 
 func (c *counts) observe(data []byte) error {
 	type envelope struct {
+		Model  string           `json:"model"`
 		Usage  tokens           `json:"usage"`
 		Error  *json.RawMessage `json:"error"`
 		Type   string           `json:"type"`
@@ -333,11 +509,18 @@ func (c *counts) observe(data []byte) error {
 			failure = errors.New("provider failure")
 		}
 		u := e.Usage
-		if min(u.Input, u.Output, u.Prompt, u.Completion) < 0 {
+		if min(u.Input, u.Output, u.Prompt, u.Completion, u.InputDetails.Cached, u.PromptDetails.Cached, u.CacheRead, u.CacheWrite) < 0 {
 			return errors.New("invalid usage")
+		}
+		if e.Model != "" && len(e.Model) <= 256 && !strings.Contains(e.Model, "://") {
+			c.model = e.Model
 		}
 		c.in = max(c.in, u.Input, u.Prompt)
 		c.out = max(c.out, u.Output, u.Completion)
+		// OpenAI includes cache hits in input. Anthropic reports separate buckets.
+		c.included = max(c.included, u.InputDetails.Cached, u.PromptDetails.Cached)
+		c.cacheRead = max(c.cacheRead, c.included, u.CacheRead)
+		c.cacheWrite = max(c.cacheWrite, u.CacheWrite)
 	}
 	return failure
 }
@@ -416,13 +599,16 @@ func stream(w http.ResponseWriter, body io.Reader, c *counts) (started bool, err
 	return true, nil
 }
 
-func (p *Proxy) finalize(ctx context.Context, token string, c *Call) {
+func (p *Proxy) finalize(ctx context.Context, token string, c *Call, presented ...string) {
 	c.DurationMS = time.Since(c.Started).Milliseconds()
 	if ctx.Err() != nil && !(c.Stream && c.Status == "ok") {
 		c.Status = "client_closed"
 		c.Partial = true
 	}
-	secrets := []string{token, p.cfg.OpenAIKey, p.cfg.AnthropicKey}
+	secrets := append(presented, token, p.cfg.OpenAIKey, p.cfg.AnthropicKey)
+	if containsCredential(c.Route, secrets) {
+		c.Route = ""
+	}
 	if containsCredential(c.Model, secrets) {
 		c.Model = ""
 	}

@@ -84,3 +84,23 @@ func (db *proxyDB) scan(ctx context.Context, query *goqu.SelectDataset, dest ...
 	}
 	return db.QueryRowContext(ctx, stmt, args...).Scan(dest...)
 }
+
+// HasRoutes checks for the per-run routing schema without creating or migrating state.
+func HasRoutes(base string) (bool, error) {
+	path := filepath.Join(base, "proxy.db")
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil || !info.Mode().IsRegular() {
+		return false, errors.New("cannot check proxy database")
+	}
+	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro"}).String())
+	if err != nil {
+		return false, err
+	}
+	defer db.Close()
+	q := goqu.New("sqlite3", db).From(goqu.L("pragma_table_info(?)", "leases")).Where(goqu.Ex{"name": "routes"})
+	var name string
+	return q.Prepared(true).Select("name").ScanVal(&name)
+}

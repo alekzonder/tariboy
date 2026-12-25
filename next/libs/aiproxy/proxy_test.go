@@ -40,7 +40,7 @@ func TestProxyMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := start(t, dir, Config{})
-	if u, err := p.Usage(t.Context(), "a", "1"); err != nil || u != (Usage{4, 8, 2, .5}) {
+	if u, err := p.Usage(t.Context(), "a", "1"); err != nil || u != (Usage{Requests: 4, InputTokens: 8, OutputTokens: 2, CostUSD: .5}) {
 		t.Fatal(u, err)
 	}
 	c := Call{Owner: Owner{Agent: "a", Iteration: "1"}}
@@ -337,7 +337,7 @@ func TestRemoveAgent(t *testing.T) {
 	base := filepath.Join(t.TempDir(), "proxy")
 	p := start(t, base, Config{})
 	for _, name := range []string{"bob", "alice", ""} {
-		if _, err := p.db.Exec("INSERT INTO usage VALUES(?, '1', 1, 0, 0, 0)", name); err != nil {
+		if _, err := p.db.Exec("INSERT INTO usage(agent, iteration, requests, input, output, nanos) VALUES(?, '1', 1, 0, 0, 0)", name); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := p.db.Exec("INSERT INTO ai_requests VALUES(?, '1', 1, NULL)", name); err != nil {

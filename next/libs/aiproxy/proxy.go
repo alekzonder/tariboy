@@ -24,9 +24,14 @@ import (
 )
 
 type Config struct {
-	ActiveThread     func(thread, run string) (bool, error) `json:"-" yaml:"-"`
-	TranscriptBodies bool
-	TranscriptDir    string
+	RecoverListener func(token string) (net.Listener, error) `json:"-" yaml:"-"`
+	VerifyPeer      func(token, peer, addr string) bool      `json:"-" yaml:"-"`
+	// AutoPricing estimates model costs when neither explicit rate is set.
+	// RefreshPrices permits the daily public catalog download in that mode.
+	AutoPricing, RefreshPrices bool
+	ActiveThread               func(thread, run string) (bool, error) `json:"-" yaml:"-"`
+	TranscriptBodies           bool
+	TranscriptDir              string
 	// Active checks retained leases before the listener starts.
 	Active func(agent, iteration string) (bool, error) `json:"-" yaml:"-"`
 
@@ -36,24 +41,30 @@ type Config struct {
 }
 
 type Usage struct {
-	Requests     int64   `json:"requests"`
-	InputTokens  int64   `json:"input_tokens"`
-	OutputTokens int64   `json:"output_tokens"`
-	CostUSD      float64 `json:"cost_usd"`
+	Requests         int64   `json:"requests"`
+	InputTokens      int64   `json:"input_tokens"`
+	OutputTokens     int64   `json:"output_tokens"`
+	CostUSD          float64 `json:"cost_usd"`
+	CacheReadTokens  int64   `json:"cache_read_tokens,omitempty"`
+	CacheWriteTokens int64   `json:"cache_write_tokens,omitempty"`
+	UnpricedRequests int64   `json:"unpriced_requests,omitempty"`
 }
 
 type Proxy struct {
-	cfg         Config
-	db          *proxyDB
-	server      *http.Server
-	busy        sync.Map
-	audit       sync.Mutex
-	inflight    map[string]int
-	auditFailed map[Owner]bool
-	slots       chan struct{}
-	stopped     chan struct{}
-	failed      atomic.Bool
-	cancel      context.CancelFunc
+	listener     *net.TCPListener
+	cfg          Config
+	db           *proxyDB
+	server       *http.Server
+	busy         sync.Map
+	audit        sync.Mutex
+	inflight     map[string]int
+	auditFailed  map[Owner]bool
+	slots        chan struct{}
+	stopped      chan struct{}
+	failed       atomic.Bool
+	cancel       context.CancelFunc
+	prices       atomic.Pointer[priceTable]
+	priceRefresh sync.WaitGroup
 }
 
 func provider(raw, host string) (string, error) {
@@ -102,15 +113,21 @@ func Open(base string, cfg Config) (*Proxy, error) {
 		return nil, err
 	}
 	cfg.Active, cfg.ActiveThread = nil, nil
-	ln, err := listen(db, cfg.Listen)
+	ln, err := listen(db, cfg.Listen, cfg.RecoverListener)
 	if err != nil {
 		db.Close()
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	p := &Proxy{inflight: make(map[string]int), auditFailed: make(map[Owner]bool), db: db, cfg: cfg, cancel: cancel, slots: make(chan struct{}, 16), stopped: make(chan struct{})}
-	p.server = &http.Server{
-		Addr: ln.Addr().String(), Handler: http.HandlerFunc(p.serve),
+	p := &Proxy{listener: ln.(*net.TCPListener), inflight: make(map[string]int), auditFailed: make(map[Owner]bool), db: db, cfg: cfg, cancel: cancel, slots: make(chan struct{}, 16), stopped: make(chan struct{})}
+	if cfg.AutoPricing && cfg.InputPerMillion == 0 && cfg.OutputPerMillion == 0 {
+		p.startPricing(ctx, filepath.Join(base, "litellm.json"), http.DefaultTransport)
+	}
+	protocols := new(http.Protocols)
+	protocols.SetHTTP1(true)
+	protocols.SetUnencryptedHTTP2(true)
+	p.server = &http.Server{Protocols: protocols,
+		Addr: ln.Addr().String(), Handler: http.HandlerFunc(p.handle),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: time.Minute, IdleTimeout: time.Minute,
 		ErrorLog:    log.New(io.Discard, "", 0),
 		BaseContext: func(net.Listener) context.Context { return ctx },
@@ -166,7 +183,7 @@ func reconcile(db *proxyDB, cfg Config) error {
 	return nil
 }
 
-func listen(db *proxyDB, addr string) (net.Listener, error) {
+func listen(db *proxyDB, addr string, recover func(string) (net.Listener, error)) (net.Listener, error) {
 	if addr == "" {
 		addr = "127.0.0.1:0"
 	}
@@ -188,6 +205,9 @@ func listen(db *proxyDB, addr string) (net.Listener, error) {
 	}
 	if active && saved != addr {
 		return nil, errors.New("cannot move active proxy listener")
+	}
+	if active && recover != nil {
+		return recoverListener(db, addr, recover)
 	}
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -237,45 +257,62 @@ func (db *proxyDB) leaseRun() exp.SQLFunctionExpression {
 }
 
 func (p *Proxy) PrepareOwner(ctx context.Context, o Owner, run string) (map[string]string, error) {
-	if !o.Valid() || run == "" {
-		return nil, ErrInvalidOwner
-	}
-	tx, err := p.db.BeginTx(ctx, nil)
+	base, err := p.lease(ctx, o, run, "", false)
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
-	_, err = tx.Delete("leases").Prepared(true).Where(o.filter(), p.db.leaseRun().Neq(run)).Executor().ExecContext(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var token string
-	found, err := tx.From("leases").Prepared(true).Select("token").Where(o.filter()).ScanValContext(ctx, &token)
-	if err != nil {
-		return nil, err
-	}
-	if !found {
-		token = rand.Text()
-		if _, err = tx.Insert("leases").Prepared(true).Rows(goqu.Record{
-			"agent": o.Agent, "iteration": o.key(), "token": token,
-		}).Executor().ExecContext(ctx); err != nil {
-			return nil, err
-		}
-	}
-	_, err = tx.Insert("runs").Prepared(true).Rows(goqu.Record{"token": token, "run": run}).
-		OnConflict(goqu.DoUpdate("token", goqu.Record{"run": goqu.I("excluded.run")})).Executor().ExecContext(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if err = tx.Commit(); err != nil {
-		return nil, err
-	}
-	base := "http://" + p.server.Addr + "/" + token
 	return map[string]string{
 		"TARIBOY_PROXY_URL": base + "/v1",
 		"OPENAI_BASE_URL":   base + "/v1", "OPENAI_API_KEY": "sk-local",
 		"ANTHROPIC_BASE_URL": base, "ANTHROPIC_API_KEY": "sk-local",
 	}, nil
+}
+
+func (p *Proxy) lease(ctx context.Context, o Owner, run, routes string, public bool) (string, error) {
+	if !o.Valid() || run == "" {
+		return "", ErrInvalidOwner
+	}
+	tx, err := p.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	_, err = tx.Delete("leases").Prepared(true).Where(o.filter(), p.db.leaseRun().Neq(run)).Executor().ExecContext(ctx)
+	if err != nil {
+		return "", err
+	}
+	var lease struct {
+		Token  string
+		Routes string
+	}
+	found, err := tx.From("leases").Prepared(true).Select("token", goqu.COALESCE(goqu.C("routes"), "").As("routes")).Where(o.filter()).ScanStructContext(ctx, &lease)
+	if err != nil {
+		return "", err
+	}
+	token := lease.Token
+	if found && lease.Routes != routes {
+		return "", errors.New("proxy routes changed for active run")
+	}
+	if !found {
+		token = rand.Text()
+		if public {
+			token = "p_" + token
+		}
+		if _, err = tx.Insert("leases").Prepared(true).Rows(goqu.Record{
+			"agent": o.Agent, "iteration": o.key(), "token": token, "routes": goqu.L("NULLIF(?, '')", routes),
+		}).Executor().ExecContext(ctx); err != nil {
+			return "", err
+		}
+	}
+	_, err = tx.Insert("runs").Prepared(true).Rows(goqu.Record{"token": token, "run": run}).
+		OnConflict(goqu.DoUpdate("token", goqu.Record{"run": goqu.I("excluded.run")})).Executor().ExecContext(ctx)
+	if err != nil {
+		return "", err
+	}
+	if err = tx.Commit(); err != nil {
+		return "", err
+	}
+	return "http://" + p.server.Addr + "/" + token, nil
 }
 
 func (p *Proxy) Finished(agent, iteration string) {
@@ -344,14 +381,18 @@ func (p *Proxy) totalUsage(ctx context.Context, q *goqu.SelectDataset) (Usage, e
 	q = q.Select(
 		goqu.COALESCE(goqu.SUM("requests"), 0), goqu.COALESCE(goqu.SUM("input"), 0),
 		goqu.COALESCE(goqu.SUM("output"), 0), goqu.COALESCE(goqu.SUM("nanos"), 0),
+		goqu.COALESCE(goqu.SUM("cache_read"), 0), goqu.COALESCE(goqu.SUM("cache_write"), 0),
+		goqu.COALESCE(goqu.SUM("unpriced"), 0),
 	)
-	err := p.db.scan(ctx, q, &u.Requests, &u.InputTokens, &u.OutputTokens, &u.CostUSD)
+	err := p.db.scan(ctx, q, &u.Requests, &u.InputTokens, &u.OutputTokens, &u.CostUSD,
+		&u.CacheReadTokens, &u.CacheWriteTokens, &u.UnpricedRequests)
 	u.CostUSD /= 1e9
 	return u, err
 }
 
 func (p *Proxy) Close() error {
 	p.cancel()
+	p.priceRefresh.Wait()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	err := p.server.Shutdown(ctx)
