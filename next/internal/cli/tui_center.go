@@ -143,7 +143,9 @@ func (m *workspace) focusedRow() target {
 func (m *workspace) changeGroup(tab int, byProject bool) {
 	t := m.focusedRow()
 	if m.tab != tab {
-		m.keepOpen = m.selected.id != "" && bucket(m.activity(m.current())) == tab
+		m.keepOpen = slices.ContainsFunc(m.scopedRows(), func(s sessionRow) bool {
+			return s.target == m.selected && bucket(m.activity(s)) == tab
+		})
 	}
 	m.byProject, m.tab = byProject, tab
 	m.pointAt(t)
@@ -357,10 +359,14 @@ func (m *workspace) sidebar(w int) string {
 	}
 	if len(rows) == 0 {
 		msg := "No sessions · n new"
-		if m.owner != "" {
+		switch {
+		case m.filter != "" || m.search:
+			msg = "No matches · Esc clear"
+		case m.owner != "" && m.tab != 0:
+			msg = "No matches · Esc Back"
+		case m.owner != "":
 			msg = "No threads · Esc Back"
-		}
-		if m.tab != 0 || m.filter != "" {
+		case m.tab != 0:
 			msg = "No matches · Esc clear"
 		}
 		if m.disconnected && len(m.sessions) == 0 {
