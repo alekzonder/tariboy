@@ -19,8 +19,14 @@ import (
 
 type threadPreferences struct {
 	path        string
+	pending     map[threadPreferenceField]string
 	LastHarness string                     `json:"lastHarness,omitempty"`
 	Harnesses   map[string]harnessDefaults `json:"harnesses"`
+}
+
+type threadPreferenceField struct {
+	harness string
+	field   string
 }
 
 type harnessDefaults struct {
@@ -105,35 +111,72 @@ func (prefs *threadPreferences) read() error {
 }
 
 func (prefs *threadPreferences) accept(harness, field, value string) error {
-	if field != "harness" {
-		choice := prefs.Harnesses[harness]
-		switch field {
-		case "model":
-			choice.Model = value
-		case "effort":
-			choice.Effort = value
-		case "permission_mode":
-			choice.PermissionMode = value
-		default:
-			return nil
-		}
-		if choice == (harnessDefaults{}) {
-			delete(prefs.Harnesses, harness)
-		} else {
-			if prefs.Harnesses == nil {
-				prefs.Harnesses = make(map[string]harnessDefaults)
-			}
-			prefs.Harnesses[harness] = choice
-		}
+	if field != "harness" && !prefs.setField(harness, field, value) {
+		return nil
 	}
 	prefs.LastHarness = harness
 	if prefs.path == "" {
 		return nil
 	}
-	if err := prefs.write(); err != nil {
+	if field != "harness" {
+		if prefs.pending == nil {
+			prefs.pending = make(map[threadPreferenceField]string)
+		}
+		prefs.pending[threadPreferenceField{harness, field}] = value
+	}
+	if err := prefs.savePending(); err != nil {
 		return errors.New("could not save thread preferences")
 	}
+	prefs.pending = nil
 	return nil
+}
+
+func (prefs *threadPreferences) setField(harness, field, value string) bool {
+	choice := prefs.Harnesses[harness]
+	switch field {
+	case "model":
+		choice.Model = value
+	case "effort":
+		choice.Effort = value
+	case "permission_mode":
+		choice.PermissionMode = value
+	default:
+		return false
+	}
+	if choice == (harnessDefaults{}) {
+		delete(prefs.Harnesses, harness)
+	} else {
+		if prefs.Harnesses == nil {
+			prefs.Harnesses = make(map[string]harnessDefaults)
+		}
+		prefs.Harnesses[harness] = choice
+	}
+	return true
+}
+
+func (prefs *threadPreferences) savePending() error {
+	dir := filepath.Dir(prefs.path)
+	if err := config.PrivateDir(dir); err != nil {
+		return err
+	}
+	lock, err := os.OpenFile(dir, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_DIRECTORY, 0)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	// Lock the directory because replacing the JSON file changes its inode.
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		return err
+	}
+	saved := threadPreferences{path: prefs.path, Harnesses: make(map[string]harnessDefaults)}
+	if err := saved.read(); err != nil {
+		return err
+	}
+	for key, value := range prefs.pending {
+		saved.setField(key.harness, key.field, value)
+	}
+	saved.LastHarness = prefs.LastHarness
+	return saved.write()
 }
 
 func (prefs *threadPreferences) write() error {
@@ -144,11 +187,7 @@ func (prefs *threadPreferences) write() error {
 	if len(data) > maxThreadPreferencesBytes {
 		return errors.New("thread preferences exceed the file size limit")
 	}
-	dir := filepath.Dir(prefs.path)
-	if err := config.PrivateDir(dir); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(dir, ".preferences-")
+	f, err := os.CreateTemp(filepath.Dir(prefs.path), ".preferences-")
 	if err != nil {
 		return err
 	}
