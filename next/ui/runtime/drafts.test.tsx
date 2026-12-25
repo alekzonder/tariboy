@@ -10,6 +10,7 @@ import {
 import { afterEach, expect, test, vi } from "vitest";
 import { createConnection, HttpError } from "@tariboy/client";
 import { useConversation } from "@tariboy/conversation";
+import { useNewThreadSettings } from "../features/threads/new-thread-settings";
 import { useDraft } from "../features/threads/delivery";
 import { createScenario } from "../playground/scenarios";
 import {
@@ -273,35 +274,75 @@ test("quota keeps current selection", async () => {
   expect(model.store.getState().warning).not.toContain("custom-v2");
 });
 
-test("a failed permission write cannot supersede a newer choice from another tab", async () => {
-  const { mount, getEdit, saved } = fixture(settings);
-  const key = [
-    location.origin,
-    "A",
-    server.url,
-    "one",
-    "alice",
-    "core",
-    settings,
-  ];
-  const readOnly = JSON.stringify({
-    harnesses: { claude: { effort: "high", permission_mode: "read-only" } },
-  });
-  const { login } = await mount();
+async function settingsTab(mount: ReturnType<typeof fixture>["mount"]) {
+  const { model, login } = await mount();
   await login(alice);
-  let attempted: string | undefined;
-  vi.mocked(db.updateDraft).mockImplementationOnce(async (_, change) => {
-    attempted = change("");
-    throw new Error("quota");
+  const { result } = renderHook(() => useNewThreadSettings("A"), {
+    wrapper: ({ children }) => (
+      <Provider runtime={createRegistry()} workspaces={model}>
+        {children}
+      </Provider>
+    ),
   });
-  await act(async () => getEdit()(() => claudeSettings));
-  expect(attempted).toBe(claudeSettings);
-  expect(value()).toBe(claudeSettings);
-  await db.writeDraft(key, readOnly);
-  await act(async () => getEdit()(selectCodex));
-  expect(value()).toBe(selectCodex(readOnly));
-  expect(saved.get(JSON.stringify(key))).toBe(value());
-});
+  return {
+    accept: (field: "model" | "permission_mode" | "effort", value: string) =>
+      act(async () => result.current.accept("claude", field, value)),
+    result,
+  };
+}
+
+test.each(["", "read-only"])(
+  "a failed grant over '%s' cannot supersede Read only from another tab",
+  async (initial) => {
+    const { mount, saved } = fixture(settings);
+    const other = await settingsTab(mount);
+    if (initial) await other.accept("permission_mode", initial);
+    const { accept, result } = await settingsTab(mount);
+    const previous = [...saved.values()][0] ?? "";
+    let attempted = "";
+    vi.mocked(db.updateDraft).mockImplementationOnce(async (_, change) => {
+      attempted = change(previous);
+      throw new Error("quota");
+    });
+    await accept("permission_mode", "full-access");
+    expect(attempted).toContain("full-access");
+    expect(result.current.harnesses.claude.permission_mode).toBe("full-access");
+    await other.accept("permission_mode", "read-only");
+    if (initial) expect([...saved.values()]).toEqual([previous]);
+    await accept("effort", "high");
+    expect(JSON.parse([...saved.values()][0]).harnesses).toEqual(
+      result.current.harnesses,
+    );
+    expect(result.current.harnesses.claude).toEqual({
+      permission_mode: "read-only",
+      effort: "high",
+    });
+  },
+);
+
+test.each(["clear", "read-only"])(
+  "retrying a permission %s preserves another tab's model",
+  async (policy) => {
+    const { mount, getEdit, saved } = fixture(settings);
+    const other = await settingsTab(mount);
+    await other.accept("permission_mode", "full-access");
+    const { accept, result } = await settingsTab(mount);
+    vi.mocked(db.updateDraft).mockRejectedValueOnce(new Error("quota"));
+    if (policy === "clear")
+      await act(async () => getEdit()(clearClaudePermission));
+    else await accept("permission_mode", policy);
+    await other.accept("model", "custom-v2");
+    await accept("effort", "high");
+    expect(JSON.parse([...saved.values()][0]).harnesses).toEqual(
+      result.current.harnesses,
+    );
+    expect(result.current.harnesses.claude).toEqual({
+      model: "custom-v2",
+      effort: "high",
+      ...(policy === "clear" ? {} : { permission_mode: policy }),
+    });
+  },
+);
 
 test.each(["before", "after"])(
   "a permission clear survives a write failure %s the next accepted edit",
