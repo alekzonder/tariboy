@@ -80,12 +80,52 @@ func OpenAPI(kind Listener) ([]byte, error) {
 	if kind == 0 || kind == Public {
 		socketAccess = append(socketAccess, schema{"ticket": []string{}, "mtls": []string{}})
 	}
+	attachmentOperations(paths, defs)
 	transportOperations(paths, defs, kind, socketAccess)
 	return json.Marshal(schema{
 		"openapi": "3.1.1", "info": schema{"title": "Tariboy HTTP", "version": contract.Version},
 		"x-tariboy-listeners": modes, "security": security, "paths": paths,
 		"components": schema{"schemas": defs, "securitySchemes": schemes},
 	})
+}
+
+func attachmentOperations(paths, defs schema) {
+	text := schema{"type": "string"}
+	size := schema{"type": "integer", "minimum": 0, "maximum": 25 << 20}
+	files := func(item schema) schema {
+		return schema{"type": "array", "items": item, "minItems": 1, "maxItems": 8}
+	}
+	defs["AttachmentInput"] = object(schema{"name": text, "size": size}, "name", "size")
+	defs["AttachmentMetadata"] = object(schema{
+		"thread_id": text, "installation_id": text, "principal_id": text, "cwd": text,
+		"files": files(ref("AttachmentInput")),
+	}, "thread_id", "installation_id", "principal_id", "cwd", "files")
+	defs["AttachmentFile"] = object(schema{"name": text, "size": size, "path": text}, "name", "size", "path")
+	defs["AttachmentBatch"] = object(schema{
+		"batch_id": text, "expires_at": schema{"type": "string", "format": "date-time"},
+		"files": files(ref("AttachmentFile")), "suffix": text,
+	}, "batch_id", "expires_at", "files", "suffix")
+
+	body := object(schema{
+		"metadata": ref("AttachmentMetadata"),
+		"file":     files(schema{"type": "string", "format": "binary"}),
+	}, "metadata", "file")
+	defs["AttachmentError"] = object(schema{"code": text}, "code")
+	operation := func(id string, params, result schema) schema {
+		op := post(id, params, result, 401, 403)
+		replies := op["responses"].(schema)
+		for _, code := range []int{400, 404, 405, 409, 413, 415, 429, 500, 507} {
+			replies[strconv.Itoa(code)] = schema{"description": http.StatusText(code), "content": content(ref("AttachmentError"))}
+		}
+		return op
+	}
+	upload := operation("uploadThreadAttachments", nil, ref("AttachmentBatch"))
+	upload["description"] = "Send metadata as JSON first (8 KiB maximum), then one file part per entry in order. Total file size at most 50 MiB."
+	upload["requestBody"] = schema{"required": true, "content": schema{"multipart/form-data": schema{"schema": body}}}
+	paths["/thread-attachments"] = schema{"post": upload}
+	params := object(schema{"thread_id": text, "batch_ids": schema{"type": "array", "items": text, "minItems": 1, "maxItems": 20}}, "thread_id", "batch_ids")
+	result := object(schema{"batches": schema{"type": "array", "items": ref("AttachmentBatch")}}, "batches")
+	paths["/thread-attachments/info"] = schema{"post": operation("threadAttachmentsInfo", params, result)}
 }
 
 func ticketOperation(defs schema) schema {

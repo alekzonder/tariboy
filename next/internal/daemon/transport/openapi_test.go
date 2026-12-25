@@ -13,6 +13,13 @@ func TestOpenAPI(t *testing.T) {
 		var doc struct {
 			OpenAPI string
 			Paths   map[string]map[string]struct {
+				Responses map[string]struct {
+					Content map[string]struct {
+						Schema struct {
+							Ref string `json:"$ref"`
+						}
+					}
+				}
 				Actions map[string]map[string]struct {
 					Ref string `json:"$ref"`
 				} `json:"x-tariboy-actions"`
@@ -24,9 +31,17 @@ func TestOpenAPI(t *testing.T) {
 			t.Fatal(doc.OpenAPI)
 		}
 		secure := kind == 0 || kind == Public
-		for path, want := range map[string]bool{"/login": secure, "/auth": secure, "/ws-ticket": secure || kind == Legacy, "/rpc": true, "/terminal": true, "/proof": false, "/openapi.json": true} {
+		for path, want := range map[string]bool{"/login": secure, "/auth": secure, "/ws-ticket": secure || kind == Legacy, "/rpc": true, "/terminal": true, "/proof": false, "/openapi.json": true, "/thread-attachments": true, "/thread-attachments/info": true} {
 			if (doc.Paths[path] != nil) != want {
 				t.Fatalf("%v %s", kind, path)
+			}
+		}
+		for _, path := range []string{"/thread-attachments", "/thread-attachments/info"} {
+			for _, status := range []string{"400", "404", "409", "413", "415", "429", "500", "507"} {
+				reply := doc.Paths[path]["post"].Responses[status]
+				if reply.Content["application/json"].Schema.Ref != "#/components/schemas/AttachmentError" || doc.Components.Schemas["AttachmentError"] == nil {
+					t.Fatalf("missing error body for %s %s", path, status)
+				}
 			}
 		}
 		if !secure {

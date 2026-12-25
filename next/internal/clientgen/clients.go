@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/format"
 	"go/token"
+	"slices"
 	"strings"
 )
 
@@ -47,6 +48,9 @@ func (g *generator) golang() ([]byte, error) {
 	}
 	fmt.Fprintf(&b, "%spackage %s\nimport(\n", Banner, pkg)
 	types := g.types.String()
+	if slices.ContainsFunc(g.ops, func(op operation) bool { return op.multipart }) {
+		b.WriteString("\"io\"\n")
+	}
 	if strings.Contains(types, "json.RawMessage") {
 		b.WriteString("\"encoding/json\"\n")
 	}
@@ -83,8 +87,14 @@ func (t *tree) goNode(b, init *strings.Builder, prefix, path, caller string) {
 	}
 	b.WriteString("}\n")
 	for _, op := range t.leaves {
-		fmt.Fprintf(b, "func(v %s)%s(ctx context.Context,p %sParams)(%sResult,error){\nvar out %sResult\n", receiver, op.leaf(), op.base(), op.base(), op.base())
+		extra := ""
+		if op.multipart {
+			extra = ", files []io.Reader"
+		}
+		fmt.Fprintf(b, "func(v %s)%s(ctx context.Context,p %sParams%s)(%sResult,error){\nvar out %sResult\n", receiver, op.leaf(), op.base(), extra, op.base(), op.base())
 		switch {
+		case op.multipart:
+			b.WriteString("err:=v.c.UploadThreadAttachments(ctx,p,files,&out)\n")
 		case op.document:
 			path := strings.Replace(literal(op.path), "{name}", `"+p.Name+"`, 1)
 			fmt.Fprintf(b, "err:=v.c.Document(ctx,%s,&out)\n", path)
@@ -96,7 +106,12 @@ func (t *tree) goNode(b, init *strings.Builder, prefix, path, caller string) {
 			if op.ws && caller != "*rpckit.Peer" {
 				b.WriteString("ctx=sdk.WithWebSocket(ctx)\n")
 			}
-			fmt.Fprintf(b, "err:=v.c.Call(rpckit.WithAPIVersion(ctx,Version),%q,p,&out)\n", op.name)
+			version := "Version"
+			if op.attachmentVersion != "" {
+				fmt.Fprintf(b, "version:=Version\nif p.AttachmentBatchId!=nil { version=%q }\n", op.attachmentVersion)
+				version = "version"
+			}
+			fmt.Fprintf(b, "err:=v.c.Call(rpckit.WithAPIVersion(ctx,%s),%q,p,&out)\n", version, op.name)
 		}
 		b.WriteString("return out,err}\n")
 		if op.event != nil && caller != "*rpckit.Peer" {
@@ -161,6 +176,10 @@ func (t *tree) tsNode(b *strings.Builder, indent string, thread any) {
 			fmt.Fprintf(b, "%s => c.http<%sResult>(%s, undefined),\n", "(p: "+base+"Params)", base, path)
 			continue
 		}
+		if op.multipart {
+			fmt.Fprintf(b, "(p: %sParams, files: File[], signal?: AbortSignal) => c.uploadThreadAttachments<%sResult>(p, files, signal),\n", base, base)
+			continue
+		}
 		if op.path != "" {
 			param := "p"
 			if op.action != "" {
@@ -177,7 +196,11 @@ func (t *tree) tsNode(b *strings.Builder, indent string, thread any) {
 		if shape := numeric(op.input); shape != nil {
 			params = "codec<" + base + "Params>(" + literal(shape) + ", components)(structuredClone(p))"
 		}
-		call := fmt.Sprintf("async (p: %sParams, options?: CallOptions) => c.call<%sResult>(%q, %s, version, %s%s)", base, base, op.name, params, options, decoder(base+"Result", op.output))
+		version := "version"
+		if op.attachmentVersion != "" {
+			version = "p.attachment_batch_id === undefined ? version : " + literal(op.attachmentVersion)
+		}
+		call := fmt.Sprintf("async (p: %sParams, options?: CallOptions) => c.call<%sResult>(%q, %s, %s, %s%s)", base, base, op.name, params, version, options, decoder(base+"Result", op.output))
 		if op.watch || op.event != nil {
 			fmt.Fprintf(b, "Object.assign(%s, {\n", call)
 			if op.watch {

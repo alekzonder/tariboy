@@ -358,3 +358,58 @@ test('profile replacement retires direct watches and streams before reconnect', 
   assert.deepEqual(ends, ['unsubscribe'])
   assert.deepEqual(state.frames.map(raw => JSON.parse(raw).method), ['daemon.stream', 'daemon.watch', 'core.read'])
 })
+
+test('attachment upload uses authenticated multipart, cancellation, and JSON history on the same connection', async t => {
+  const { createHttpClient } = await import('@tariboy/http-client')
+  const c = createConnection({ baseUrl: 'https://studio.example/proxy', auth: bearer('secret') })
+  t.after(() => c.close())
+  const http = createHttpClient(c)
+  const metadata = { thread_id: 't', installation_id: 'i', principal_id: 'p', cwd: '/app',
+    files: [{ name: 'same.txt', size: 0 }, { name: 'same.txt', size: 2 }] }
+  const files = [new File([], 'same.txt'), new File(['ok'], 'same.txt')]
+  const controller = new AbortController()
+  const requests: Request[] = []
+  t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+    const req = new Request(url, init)
+    requests.push(req)
+    return Response.json(req.url.endsWith('/info') ? { batches: [] } : { batch_id: 'b' })
+  })
+  const batch = await http.uploadThreadAttachments(metadata, files, controller.signal)
+  assert.equal(batch.batch_id, 'b')
+  const result = await http.threadAttachmentsInfo({ thread_id: 't', batch_ids: ['b'] })
+  assert.deepEqual(result.batches, [])
+  assert.deepEqual(requests.map(r => r.url), ['https://studio.example/proxy/thread-attachments', 'https://studio.example/proxy/thread-attachments/info'])
+  for (const req of requests) {
+    assert.equal(req.headers.get('authorization'), 'Bearer secret')
+    assert.equal(req.credentials, 'include')
+    assert.equal(req.redirect, 'error')
+    assert.equal(req.cache, 'no-store')
+  }
+  const body = await requests[0]!.formData()
+  assert.deepEqual([...body.keys()], ['metadata', 'file', 'file'])
+  assert.deepEqual(JSON.parse(String(body.get('metadata'))), metadata)
+  assert.deepEqual(await Promise.all(body.getAll('file').map(f => (f as File).text())), ['', 'ok'])
+  assert.deepEqual(await requests[1]!.json(), { thread_id: 't', batch_ids: ['b'] })
+  controller.abort()
+  assert.equal(requests[0]!.signal.aborted, true)
+  await assert.rejects(http.uploadThreadAttachments(metadata, files, controller.signal), { name: 'AbortError' })
+  assert.equal(requests.length, 2)
+})
+
+test('Core 1.8 accepts text sends and never receives attachment sends', async t => {
+  const { createCoreClient } = await import('@tariboy/core-client')
+  const c = createConnection({ baseUrl: 'https://studio.example', auth: anonymous() })
+  t.after(() => c.close())
+  const frames: unknown[] = []
+  t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+    if (url.pathname === '/openrpc.json') return Response.json({ 'x-tariboy-apis': { core: '1.8.0' },
+      methods: [{ name: 'core.thread.send', 'x-tariboy-transports': ['http'] }] })
+    const frame = JSON.parse(String(init.body))
+    frames.push(frame['x-tariboy-api'])
+    return Response.json({ jsonrpc: '2.0', id: frame.id, result: {} })
+  })
+  const { send } = createCoreClient(c).core.thread
+  await send({ id: 't', text: 'ok' })
+  await assert.rejects(send({ id: 't', text: 'ok', attachment_batch_id: 'b' }), { name: 'CompatibilityError' })
+  assert.deepEqual(frames, ['1.8.0'])
+})

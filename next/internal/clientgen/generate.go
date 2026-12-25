@@ -22,6 +22,8 @@ type operation struct {
 	parts                       []string
 	input, output, event        any
 	watch, notify, ws, document bool
+	multipart                   bool
+	attachmentVersion           string
 	path, action                string
 }
 type client struct {
@@ -170,6 +172,10 @@ func rpcClient(d contract.Document, owner string) (client, error) {
 			}
 			op.output = m.Result.Schema
 		}
+		// Core 1.9 only raises the minimum for sends that supply a batch.
+		if c.version == "1.9.0" && op.name == "core.thread.send" && fields["attachment_batch_id"] != nil {
+			op.attachmentVersion, c.version = c.version, "1.8.0"
+		}
 		c.ops = append(c.ops, op)
 	}
 	return c, nil
@@ -198,13 +204,24 @@ func httpClient(raw []byte) (client, error) {
 		}
 		c.ops = append(c.ops, operation{name: name, parts: []string{name}, path: path, document: true, input: input, output: get(docGet, "responses", "200", "content", "application/json", "schema")})
 	}
-	for _, path := range []string{"/login", "/ws-ticket"} {
+	for _, path := range []string{"/login", "/ws-ticket", "/thread-attachments", "/thread-attachments/info"} {
 		post := get(doc, "paths", path, "post")
 		if post == nil {
 			continue
 		}
 		name := stringAt(post, "operationId")
-		c.ops = append(c.ops, operation{name: name, parts: []string{name}, path: path, input: get(post, "requestBody", "content", "application/json", "schema"), output: get(post, "responses", "200", "content", "application/json", "schema")})
+		op := operation{name: name, parts: []string{name}, path: path, output: get(post, "responses", "200", "content", "application/json", "schema")}
+		body := get(post, "requestBody", "content")
+		if path == "/thread-attachments" {
+			fields := get(body, "multipart/form-data", "schema", "properties")
+			if get(fields, "file", "type") != "array" || get(fields, "file", "items", "format") != "binary" {
+				return c, fmt.Errorf("invalid attachment upload")
+			}
+			op.multipart, op.input = true, get(fields, "metadata")
+		} else {
+			op.input = get(body, "application/json", "schema")
+		}
+		c.ops = append(c.ops, op)
 	}
 	actions, _ := get(doc, "paths", "/auth", "post", "x-tariboy-actions").(object)
 	for _, name := range keys(actions) {

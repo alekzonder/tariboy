@@ -5,10 +5,33 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/alekzonder/tariboy/next/libs/rpckit/sdk"
+	"io"
 )
 
-const Version = "1.0.0"
+const Version = "1.1.0"
 
+type SchemaAttachmentBatch struct {
+	BatchId   string                 `json:"batch_id"`
+	ExpiresAt string                 `json:"expires_at"`
+	Files     []SchemaAttachmentFile `json:"files"`
+	Suffix    string                 `json:"suffix"`
+}
+type SchemaAttachmentFile struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+	Size int    `json:"size"`
+}
+type SchemaAttachmentInput struct {
+	Name string `json:"name"`
+	Size int    `json:"size"`
+}
+type SchemaAttachmentMetadata struct {
+	Cwd            string                  `json:"cwd"`
+	Files          []SchemaAttachmentInput `json:"files"`
+	InstallationId string                  `json:"installation_id"`
+	PrincipalId    string                  `json:"principal_id"`
+	ThreadId       string                  `json:"thread_id"`
+}
 type SchemaCertListResult []struct {
 	Created     string  `json:"created"`
 	Expires     string  `json:"expires"`
@@ -87,6 +110,15 @@ type LoginParams SchemaLoginParams
 type LoginResult SchemaLoginResult
 type WsTicketParams SchemaWsTicketParams
 type WsTicketResult SchemaWsTicketResult
+type UploadThreadAttachmentsParams SchemaAttachmentMetadata
+type UploadThreadAttachmentsResult SchemaAttachmentBatch
+type ThreadAttachmentsInfoParams struct {
+	BatchIds []string `json:"batch_ids"`
+	ThreadId string   `json:"thread_id"`
+}
+type ThreadAttachmentsInfoResult struct {
+	Batches []SchemaAttachmentBatch `json:"batches"`
+}
 type CertListParams struct{}
 type CertListResult SchemaCertListResult
 type CertRevokeParams struct {
@@ -154,6 +186,16 @@ func (v Client) Login(ctx context.Context, p LoginParams) (LoginResult, error) {
 func (v Client) WsTicket(ctx context.Context, p WsTicketParams) (WsTicketResult, error) {
 	var out WsTicketResult
 	err := v.c.HTTP(ctx, "/ws-ticket", p, &out)
+	return out, err
+}
+func (v Client) UploadThreadAttachments(ctx context.Context, p UploadThreadAttachmentsParams, files []io.Reader) (UploadThreadAttachmentsResult, error) {
+	var out UploadThreadAttachmentsResult
+	err := v.c.UploadThreadAttachments(ctx, p, files, &out)
+	return out, err
+}
+func (v Client) ThreadAttachmentsInfo(ctx context.Context, p ThreadAttachmentsInfoParams) (ThreadAttachmentsInfoResult, error) {
+	var out ThreadAttachmentsInfoResult
+	err := v.c.HTTP(ctx, "/thread-attachments/info", p, &out)
 	return out, err
 }
 func (v Client) Logout(ctx context.Context, p LogoutParams) (LogoutResult, error) {

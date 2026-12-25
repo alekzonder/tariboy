@@ -1,5 +1,6 @@
 import {
   anonymous,
+  compatible,
   session,
   createConnection,
   ConnectionError,
@@ -8,12 +9,18 @@ import {
   type Connection,
 } from "@tariboy/client";
 import { createCoreClient, version } from "@tariboy/core-client";
-import type { ConnectionState, Server } from "@tariboy/ui-sdk";
+import { createHttpClient } from "@tariboy/http-client";
+import type {
+  ConnectionState,
+  Server,
+  ThreadAttachments,
+} from "@tariboy/ui-sdk";
 import { createStore } from "zustand/vanilla";
 
 type Credentials = Parameters<Connection["login"]>[0];
 export type Fixture = {
   client: (id: string) => RpcClient;
+  threadAttachments?: (id: string) => ThreadAttachments | undefined;
   apis?: (id: string) => Record<string, string>;
 };
 type Monitor = { stop?: () => Promise<void> };
@@ -22,6 +29,7 @@ type Profile = {
   rpc: RpcClient;
   transport?: Connection;
   identity?: string;
+  attachments?: ThreadAttachments;
   scope?: string[];
   cleanupScope?: string[];
   discovery: number;
@@ -106,8 +114,9 @@ export function createConnections(
     id: string,
     profile: Profile,
     request: number,
-    scope?: string[],
+    owner?: Awaited<ReturnType<typeof identify>>,
   ) {
+    const scope = owner?.scope;
     if (profiles.get(id) !== profile || request !== profile.discovery)
       return false;
     const identity = JSON.stringify(scope);
@@ -119,12 +128,65 @@ export function createConnections(
         delete profile.monitor;
       }
       profile.identity = identity;
+      profile.attachments = owner
+        ? bindAttachments(id, profile, owner.identity)
+        : undefined;
       if (persistent) {
         profile.scope = scope;
         if (scope) profile.cleanupScope = scope;
       }
     }
     return true;
+  }
+  function bindAttachments(
+    id: string,
+    profile: Profile,
+    identity: { installation_id: string; principal_id: string },
+  ): ThreadAttachments {
+    const token = profile.id;
+    const client = createHttpClient(profile.transport!);
+    function ensureCurrent() {
+      const current = states.getState()[id];
+      if (
+        current?.profileId !== token ||
+        current.status !== "connected" ||
+        !compatible(current.apis.core, "1.9.0")
+      )
+        throw new ConnectionError("Server unavailable");
+    }
+    async function request<T>(send: () => Promise<T>) {
+      ensureCurrent();
+      try {
+        const result = await send();
+        ensureCurrent();
+        return result;
+      } catch (error) {
+        if (
+          profile.id === token &&
+          error instanceof HttpError &&
+          [401, 403].includes(error.status)
+        )
+          fail(id, profile, error);
+        throw error;
+      }
+    }
+    return {
+      upload: (thread_id, cwd, files, signal) =>
+        request(() =>
+          client.uploadThreadAttachments(
+            {
+              ...identity,
+              thread_id,
+              cwd,
+              files: files.map(({ name, size }) => ({ name, size })),
+            },
+            files,
+            signal,
+          ),
+        ),
+      info: (thread_id, batch_ids) =>
+        request(() => client.threadAttachmentsInfo({ thread_id, batch_ids })),
+    };
   }
   async function discover(id: string, profile: Profile, server?: Server) {
     const c = profile.transport!;
@@ -344,7 +406,9 @@ export function createConnections(
     set(id, {
       status: "connected",
       profileId: profile.id,
-      apis: fixture?.apis?.(id) ?? { core: version },
+      apis: fixture?.apis?.(id) ?? {
+        core: fixture?.threadAttachments ? "1.9.0" : version,
+      },
     });
   }
   async function reconnect(server: Server) {
@@ -388,6 +452,8 @@ export function createConnections(
         ? profiles.get(id)
         : undefined,
     rpc: (id: string) => profiles.get(id)?.rpc ?? unavailable,
+    threadAttachments: (id: string) =>
+      fixture ? fixture.threadAttachments?.(id) : profiles.get(id)?.attachments,
     close() {
       for (const id of profiles.keys()) void disconnect(id, "close");
     },
@@ -405,13 +471,16 @@ async function identify(client: RpcClient, server: Server) {
       typeof principal_id === "string" &&
       principal_id.trim()
     )
-      return [
-        location.origin,
-        server.id,
-        server.url,
-        installation_id,
-        principal_id,
-      ];
+      return {
+        scope: [
+          location.origin,
+          server.id,
+          server.url,
+          installation_id,
+          principal_id,
+        ],
+        identity: { installation_id, principal_id },
+      };
   } catch (error) {
     if (error instanceof HttpError && [401, 403].includes(error.status))
       throw error;

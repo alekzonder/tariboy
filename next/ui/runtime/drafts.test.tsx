@@ -18,7 +18,11 @@ import {
   version,
   type DaemonIdentityResult,
 } from "@tariboy/core-client";
-import { useConnection, usePreference } from "@tariboy/ui-sdk";
+import {
+  useConnection,
+  usePreference,
+  useThreadAttachments,
+} from "@tariboy/ui-sdk";
 import type { Dispatch, SetStateAction } from "react";
 import { Provider } from "./provider";
 import { createRegistry } from "./registry";
@@ -78,7 +82,12 @@ function fixture(key = "draft/42") {
     ) => Promise<() => Promise<void>>
   >(async () => async () => {});
   const reconnect = vi.fn();
-  const refresh = vi.fn(async () => ({ "x-tariboy-apis": { core: version } }));
+  const uploadThreadAttachments = vi.fn();
+  const refresh = vi.fn(
+    async (): Promise<{ "x-tariboy-apis": { core: string } }> => ({
+      "x-tariboy-apis": { core: version },
+    }),
+  );
   vi.mocked(createConnection).mockImplementation(
     () =>
       ({
@@ -86,6 +95,7 @@ function fixture(key = "draft/42") {
         logout: vi.fn(),
         close: vi.fn(),
         reconnect,
+        uploadThreadAttachments,
         call,
         refresh,
         watch,
@@ -109,7 +119,9 @@ function fixture(key = "draft/42") {
       if (prefix.every((id, i) => JSON.parse(key)[i] === id)) saved.delete(key);
   });
   let edit!: Dispatch<SetStateAction<string>>;
+  let attachments: ReturnType<typeof useThreadAttachments>;
   function Row() {
+    attachments = useThreadAttachments("A");
     const { status } = useConnection("A");
     const [draft, setDraft] = usePreference<string>(key, "", {
       scope: "server",
@@ -141,7 +153,17 @@ function fixture(key = "draft/42") {
     };
     return { ...view, model, login };
   }
-  return { mount, saved, call, watch, refresh, reconnect, getEdit: () => edit };
+  return {
+    mount,
+    saved,
+    call,
+    watch,
+    refresh,
+    reconnect,
+    getEdit: () => edit,
+    uploadThreadAttachments,
+    getAttachments: () => attachments,
+  };
 }
 
 const value = () => screen.getByLabelText<HTMLInputElement>("connected").value;
@@ -838,3 +860,39 @@ test.each(["before", "after"])(
     expect(refresh).toHaveBeenCalledOnce();
   },
 );
+
+test("attachments require Core 1.9 and remain bound to the verified operator", async () => {
+  const { mount, call, refresh, getAttachments, uploadThreadAttachments } =
+    fixture();
+  const { login, model } = await mount();
+  await login(alice);
+  expect(getAttachments()).toBeUndefined();
+  refresh.mockResolvedValue({ "x-tariboy-apis": { core: "1.9.0" } });
+  await act(async () => model.reconnect("A"));
+  const old = getAttachments()!;
+  const signal = new AbortController().signal;
+  const files = [new File(["ok"], "name")];
+  const pending = Promise.withResolvers<unknown>();
+  uploadThreadAttachments.mockReturnValue(pending.promise);
+  const sent = old.upload("t", "/app", files, signal);
+  expect(uploadThreadAttachments).toHaveBeenCalledWith(
+    {
+      ...alice,
+      thread_id: "t",
+      cwd: "/app",
+      files: [{ name: "name", size: 2 }],
+    },
+    files,
+    signal,
+  );
+  call.mockResolvedValue(bob);
+  await act(async () => model.reconnect("A"));
+  pending.resolve({});
+  await expect(sent).rejects.toThrow();
+  await expect(old.upload("t", "/app", files, signal)).rejects.toThrow();
+  await expect(old.info("t", ["b"])).rejects.toThrow();
+  expect(uploadThreadAttachments).toHaveBeenCalledTimes(1);
+  call.mockResolvedValue({});
+  await act(async () => model.reconnect("A"));
+  expect(getAttachments()).toBeUndefined();
+});
