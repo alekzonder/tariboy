@@ -14,6 +14,8 @@ for line in sys.stdin:
    print(json.dumps(dict(method="turn/completed",params=dict(threadId=session,turn=dict(id=turn,status="completed")))),flush=True)
   continue
  if m["method"]=="initialize": reply(userAgent="codex/0.178.0")
+ if m["method"]=="skills/extraRoots/set":
+  print(json.dumps(dict(id=m["id"],error=dict(code=-32601,message="Method not found"))),flush=True)
  if m["method"] in ("thread/start","thread/resume","thread/fork"):
   if m["method"]=="thread/fork" and os.path.exists("reject-fork"): sys.exit(1)
   if m["method"]=="thread/fork": session="fork-"+m["params"]["threadId"]
