@@ -32,6 +32,26 @@ and start with fresh [state](architecture/state-model.mdx). Remove
 old TARIBOY_* overrides from the launch environment. Never synthesize
 a VERSION marker. No data migration is provided.
 
+## Changes in 0.921.0
+
+This experimental release requires a clean next base. There is no migration
+of earlier sessions. Stop scheduling, finish or cancel active iterations,
+unload standalone sessions and stop the old daemon before switching.
+Keep a separate copy of any data you need. A new base has a new installation
+identity. Reconfigure access and reinstall any required modules, including
+the matching UI Host.
+
+[Threads](architecture/index.mdx#thread-ownership) cover standalone work and
+agent conversations in session, exec and tmux. Each agent wake records one
+iteration. Fresh launches create a thread. Persistent launches reuse the
+current thread. Exec and tmux still start new processes. Use
+[thread fork](reference/commands.md#continuing-work) for a new native Codex
+session with prior context, or reset the agent to start clean.
+
+Rebuild clients for operator API 1.7. Read older thread pages with
+`--before ID`. Use the live run and turn IDs to steer agent sessions.
+Thread terminal connections require the current run ID.
+
 ## Changes in 0.920.0
 
 Use the optional [UI Host](modules/ui.mdx#get-the-package) to work with
