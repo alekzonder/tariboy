@@ -232,8 +232,8 @@ export class Connection {
     if (auth.kind === 'bearer') this.#token = auth.token
   }
 
-  #signal(signal?: AbortSignal) {
-    const signals = [this.#lifetime.signal, AbortSignal.timeout(30_000)]
+  #signal(signal?: AbortSignal, timeout = 30_000) {
+    const signals = [this.#lifetime.signal, AbortSignal.timeout(timeout)]
     if (signal) signals.push(signal)
     return AbortSignal.any(signals)
   }
@@ -267,15 +267,15 @@ export class Connection {
     else this.close()
   }
 
-  async #fetch(path: string, body: string | undefined, signal: AbortSignal, token = this.#token) {
+  async #fetch(path: string, body: string | FormData | undefined, signal: AbortSignal, token = this.#token) {
     signal.throwIfAborted()
     const headers: Record<string, string> = {}
-    if (body !== undefined) headers['Content-Type'] = 'application/json'
+    if (typeof body === 'string') headers['Content-Type'] = 'application/json'
     if (path !== 'login' && this.#mode !== 'anonymous') {
       if (!token || !/^[!-~]+$/.test(token)) throw new ConnectionError('A valid credential is required')
       headers.Authorization = 'Bearer ' + token
     }
-    if (path === 'rpc' && body !== undefined) checkFrame(body)
+    if (path === 'rpc' && typeof body === 'string') checkFrame(body)
     let response: Response
     try {
       response = await fetch(new URL(path, this.#base), {
@@ -299,6 +299,13 @@ export class Connection {
     })
     signal.throwIfAborted()
     return parse(text)
+  }
+
+  async uploadThreadAttachments<R>(metadata: unknown, files: File[], signal?: AbortSignal): Promise<R> {
+    const body = new FormData()
+    body.append('metadata', encode(metadata))
+    for (const file of files) body.append('file', file)
+    return await this.#fetch('thread-attachments', body, this.#signal(signal, 300_000)) as R
   }
 
   async http<R>(path: string, body: unknown, decode?: Decode<R>): Promise<R> {

@@ -7,6 +7,22 @@ import {
 import type { StreamSource, StreamState } from "./stream.ts";
 import type { RpcClient, CallOptions } from "@tariboy/client";
 
+import type {
+  UploadThreadAttachmentsResult,
+  ThreadAttachmentsInfoResult,
+} from "@tariboy/http-client";
+export type { UploadThreadAttachmentsResult, ThreadAttachmentsInfoResult };
+
+export type ThreadAttachments = {
+  upload(
+    threadId: string,
+    cwd: string,
+    files: File[],
+    signal: AbortSignal,
+  ): Promise<UploadThreadAttachmentsResult>;
+  info(threadId: string, ids: string[]): Promise<ThreadAttachmentsInfoResult>;
+};
+
 export type Server = {
   id: string;
   name: string;
@@ -52,6 +68,7 @@ export interface DataHost {
   servers(requirement?: ApiRequirement): Server[];
   connection(id: string): ConnectionState;
   rpc(id: string): RpcClient;
+  threadAttachments?(id: string): ThreadAttachments | undefined;
   useStream<P, E>(
     source: StreamSource<P, E>,
     params: P,
@@ -79,7 +96,7 @@ export interface DataHost {
     key: string,
     initial: T,
     options: PreferenceOptions,
-  ): [T, Dispatch<SetStateAction<T>>];
+  ): [T, Dispatch<SetStateAction<T>>, boolean?];
 }
 const Context = createContext<DataHost | null>(null);
 const Owner = createContext("core");
@@ -103,6 +120,9 @@ export function useApiAvailable({
 }
 export function useConnection(serverId: string) {
   return useHost().connection(serverId);
+}
+export function useThreadAttachments(serverId: string) {
+  return useHost().threadAttachments?.(serverId);
 }
 export function useRpcClient(serverId: string) {
   return useHost().rpc(serverId);

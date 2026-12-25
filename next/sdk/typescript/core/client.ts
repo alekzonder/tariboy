@@ -180,7 +180,7 @@ export type CoreThreadRespondParams = { "choice": string; "id": string; "permiss
 export type CoreThreadRespondResult = Record<string, never>
 export type CoreThreadScreenParams = { "id": string; "run_id": string }
 export type CoreThreadScreenResult = string
-export type CoreThreadSendParams = { "client_request_id"?: string; "id": string; "request_id"?: string; "run_id"?: string; "text": string }
+export type CoreThreadSendParams = { "attachment_batch_id"?: string; "client_request_id"?: string; "id": string; "request_id"?: string; "run_id"?: string; "text": string }
 export type CoreThreadSendResult = SchemaCoreThreadThreadSendAck
 export type CoreThreadSendKeysParams = { "id": string; "items": Array<SchemaCoreThreadKeyItem>; "run_id": string }
 export type CoreThreadSendKeysResult = Record<string, never>
@@ -783,7 +783,7 @@ export function createCoreClient(c: RpcClient) {
         resize: async (p: CoreThreadResizeParams, options?: CallOptions) => c.call<CoreThreadResizeResult>("core.thread.resize", p, version, options),
         respond: async (p: CoreThreadRespondParams, options?: CallOptions) => c.call<CoreThreadRespondResult>("core.thread.respond", p, version, options),
         screen: async (p: CoreThreadScreenParams, options?: CallOptions) => c.call<CoreThreadScreenResult>("core.thread.screen", p, version, options),
-        send: async (p: CoreThreadSendParams, options?: CallOptions) => c.call<CoreThreadSendResult>("core.thread.send", p, version, options, codec<CoreThreadSendResult>({"$ref":"#/components/schemas/core.thread.ThreadSendAck"}, components)),
+        send: async (p: CoreThreadSendParams, options?: CallOptions) => c.call<CoreThreadSendResult>("core.thread.send", p, p.attachment_batch_id === undefined ? version : "1.9.0", options, codec<CoreThreadSendResult>({"$ref":"#/components/schemas/core.thread.ThreadSendAck"}, components)),
         sendKeys: async (p: CoreThreadSendKeysParams, options?: CallOptions) => c.call<CoreThreadSendKeysResult>("core.thread.send-keys", codec<CoreThreadSendKeysParams>({"properties":{"items":{"items":{"$ref":"#/components/schemas/core.thread.KeyItem"}}}}, components)(structuredClone(p)), version, options),
         start: async (p: CoreThreadStartParams, options?: CallOptions) => c.call<CoreThreadStartResult>("core.thread.start", p, version, options, codec<CoreThreadStartResult>({"$ref":"#/components/schemas/core.thread.Thread"}, components)),
         unload: async (p: CoreThreadUnloadParams, options?: CallOptions) => c.call<CoreThreadUnloadResult>("core.thread.unload", p, version, options),

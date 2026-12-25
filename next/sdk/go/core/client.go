@@ -899,11 +899,12 @@ type CoreThreadScreenParams struct {
 }
 type CoreThreadScreenResult string
 type CoreThreadSendParams struct {
-	ClientRequestId *string `json:"client_request_id,omitempty"`
-	Id              string  `json:"id"`
-	RequestId       *string `json:"request_id,omitempty"`
-	RunId           *string `json:"run_id,omitempty"`
-	Text            string  `json:"text"`
+	AttachmentBatchId *string `json:"attachment_batch_id,omitempty"`
+	ClientRequestId   *string `json:"client_request_id,omitempty"`
+	Id                string  `json:"id"`
+	RequestId         *string `json:"request_id,omitempty"`
+	RunId             *string `json:"run_id,omitempty"`
+	Text              string  `json:"text"`
 }
 type CoreThreadSendResult SchemaCoreThreadThreadSendAck
 type CoreThreadSendKeysParams struct {
@@ -1418,7 +1419,11 @@ func (v CoreThreadClient) Screen(ctx context.Context, p CoreThreadScreenParams) 
 }
 func (v CoreThreadClient) Send(ctx context.Context, p CoreThreadSendParams) (CoreThreadSendResult, error) {
 	var out CoreThreadSendResult
-	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.thread.send", p, &out)
+	version := Version
+	if p.AttachmentBatchId != nil {
+		version = "1.9.0"
+	}
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, version), "core.thread.send", p, &out)
 	return out, err
 }
 func (v CoreThreadClient) SendKeys(ctx context.Context, p CoreThreadSendKeysParams) (CoreThreadSendKeysResult, error) {

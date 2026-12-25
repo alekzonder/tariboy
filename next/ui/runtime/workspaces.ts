@@ -112,7 +112,11 @@ export function createWorkspaces(
     },
     !options,
     options?.client
-      ? { client: options.client, apis: options.apis }
+      ? {
+          client: options.client,
+          apis: options.apis,
+          threadAttachments: options.threadAttachments,
+        }
       : undefined,
   );
   const preferences = createPreferences(!options, connections.profile, () =>

@@ -2,10 +2,10 @@
   "openrpc": "1.4.0",
   "info": {
     "title": "core",
-    "version": "1.8.0"
+    "version": "1.9.0"
   },
   "x-tariboy-apis": {
-    "core": "1.8.0"
+    "core": "1.9.0"
   },
   "methods": [
     {
@@ -3064,6 +3064,13 @@
         {
           "name": "text",
           "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "attachment_batch_id",
+          "required": false,
           "schema": {
             "type": "string"
           }

@@ -136,6 +136,10 @@ export function Provider({
     const data: DataHost = {
       connection,
       rpc,
+      threadAttachments: (id) =>
+        compatible(connection(id).apis.core, "1.9.0")
+          ? model.connections.threadAttachments(id)
+          : undefined,
       servers: (req) =>
         req
           ? members.filter((s) =>

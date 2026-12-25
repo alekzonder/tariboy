@@ -65,3 +65,21 @@ func TestThreadStreamAdapter(t *testing.T) {
 		t.Fatal("generated WatchEvents omits the nonterminal disconnect callback")
 	}
 }
+
+func TestThreadAttachments(t *testing.T) {
+	raw, err := os.ReadFile("../../api/openapi.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for lang, fileType := range map[string]string{"ts": "File[]", "go": "[]io.Reader"} {
+		out, err := Generate(raw, lang)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, required := range []string{"UploadThreadAttachmentsParams", "ThreadAttachmentsInfoResult", fileType} {
+			if !strings.Contains(string(out["http"]), required) {
+				t.Errorf("%s client missing %s", lang, required)
+			}
+		}
+	}
+}
