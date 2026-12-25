@@ -32,6 +32,24 @@ and start with fresh [state](architecture/state-model.mdx). Remove
 old TARIBOY_* overrides from the launch environment. Never synthesize
 a VERSION marker. No data migration is provided.
 
+## Changes in 0.926.0
+
+Attach files to the first message or a follow-up in
+[Threads](modules/ui.mdx#attach-files-in-threads). Send up to eight files
+with or without text. The harness receives absolute paths on the selected
+server. Expand a file name in history to copy its path. File access still
+depends on the harness permission policy.
+
+Back up the stopped Next base before upgrading. The daemon applies
+[Core migration 4](architecture/state-model.mdx#thread-attachments).
+Downgrading requires the matching backup. Install the matching UI Host
+separately. If a surviving shim rejects an attachment, unload the idle
+thread before retrying.
+
+HTTP API 1.1 and Core API 1.9 expose uploads and attachment sends through
+the generated Go and TypeScript clients. Existing text calls still support
+Core API 1.8.
+
 ## Changes in 0.925.0
 
 Codex [agent sessions](architecture/iteration-loop.mdx#image-skills) now
