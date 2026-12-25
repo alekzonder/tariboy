@@ -3,6 +3,7 @@ package cli
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"io"
 	"maps"
@@ -430,6 +431,11 @@ func (m *workspace) send() tea.Cmd {
 
 	th, _ := m.current().settings.(core.Thread)
 	echo := key == "thread send" && !processThread(th)
+	if echo && p["request_id"] != "" {
+		// The watch delivers the confirmed steer, including after a reconnect.
+		p["client_request_id"] = rand.Text()
+		echo = false
+	}
 	run := m.runner(key, formArgs(m.commands[key].Definition, nil, p), false)
 	return func() tea.Msg {
 		_, err := run()

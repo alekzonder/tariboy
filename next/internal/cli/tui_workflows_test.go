@@ -334,3 +334,35 @@ func TestTUIIterationPermission(t *testing.T) {
 		t.Fatal(m.notice)
 	}
 }
+
+func TestTUIThreadSteerAppearsOnce(t *testing.T) {
+	for _, owner := range []string{"", "worker"} {
+		var reg rpckit.Registry
+		reg.SetFallback(func(_ context.Context, method string, params json.RawMessage) (any, error) {
+			var p core.ThreadSend
+			if err := json.Unmarshal(params, &p); err != nil || method != "core.thread.send" || p.RequestID != "turn" || p.RunID != "run" || p.ClientRequestID == "" {
+				t.Errorf("unexpected steer: %s %s", method, params)
+			}
+			return core.ThreadSendAck{ClientRequestID: p.ClientRequestID}, nil
+		})
+		srv := httptest.NewServer(&reg)
+		t.Cleanup(srv.Close)
+		t.Setenv("HOME", t.TempDir())
+		t.Setenv("TARIBOY_BASE_DIR", t.TempDir())
+		t.Setenv("TARIBOY_RUNTIME_DIR", t.TempDir())
+		t.Setenv("TARIBOY_CONFIG", "")
+		t.Setenv("TARIBOY_RPC_URL", srv.URL+"/rpc")
+		m := navModel(t)
+		m.opts = options{config: []string{"--access-mode=local", "--listen=" + srv.Listener.Addr().String()}}
+		var th core.Thread
+		th.ID, th.Agent, th.Harness, th.Status, th.RunID, th.RequestID = "thread_a", owner, "codex", "generating", "run", "turn"
+		m.sessions = []sessionRow{threadRow(th)}
+		m.open(m.sessions[0].target)
+		m.input.SetValue("follow up")
+		m.send()().(apply)()
+		m.receive(streamUpdate{epoch: m.epoch, data: core.ThreadBatch{Events: []harnesskit.Event{{Kind: "user", RequestID: "turn", Text: "follow up"}}}})
+		if m.input.Value() != "" || strings.Count(m.feed.GetContent(), "follow up") != 1 {
+			t.Fatal(m.notice, m.feed.GetContent())
+		}
+	}
+}
