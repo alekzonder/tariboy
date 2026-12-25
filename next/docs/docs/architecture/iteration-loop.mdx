@@ -44,6 +44,25 @@ versions. Back up any files you need before reusing such a name.
 
 ## Execution modes
 
+An agent runs one iteration at a time. Manual input, mail and scheduled
+wakes all use the same slot. Each wake records its trigger, outcome and
+`thread_id`. The process receives `TARIBOY_THREAD_ID`. A follow-up during
+the same turn adds no iteration. Standalone threads have no iterations,
+regardless of the number of messages.
+
+With `fresh`, every launch creates a thread. Continue a previous conversation
+with `tariboy thread fork ID --prompt TEXT`. This asks the harness for a
+new native session containing the selected context. It starts a new
+iteration in that session and leaves the source intact. Unsupported
+adapters reject fork without replaying text.
+
+With `persistent`, each launch reuses the agent's `current_thread_id`.
+A fork from any compatible previous thread of this agent replaces that
+selection on confirmed delivery. For example, after a reset from A and a
+clean start in B, forking A creates C. The next wake continues C.
+For exec and tmux the thread groups launches, but each process receives
+only its own input. There is no native fork or automatic history replay.
+
 Core records the selected mode on the iteration and passes it unchanged
 to HarnessKit through the shim. HarnessKit defines which modes use a native
 session, provide a terminal or accept input. The execution package uses
@@ -98,7 +117,7 @@ tariboy iteration logs ID shim
 
 Each session iteration gets a new shim and fresh tool and proxy access.
 The default policy `fresh` starts a new conversation each time.
-`persistent` requires native resume support. Both receive the static
+In session mode, `persistent` requires native resume support. Both receive the static
 image instructions, agent prompt and explicit per-run input each time.
 The core adds no iteration header, trigger or inbox.
 
@@ -108,7 +127,7 @@ Changing model, effort, instructions, permission mode or timing keeps the
 persistent session. Codex also accepts a different working directory on
 resume. It retains the previous conversation, including project context.
 
-Switching to fresh, exec or tmux leaves the persistent session in
+Switching to fresh leaves the persistent session in
 `saved_session`. Switching back resumes it when compatible. A different
 harness, image digest or non-Codex working directory prevents persistent
 resume. The runtime keeps the old binding, pauses automatic launches and
@@ -127,7 +146,7 @@ Enter to the active pane. Operators can read the pane with `iteration screen ID`
 `iteration send-keys ID --items JSON`. They call Iterations.Screen and
 Iterations.SendKeys. SendKeys adds no Enter. Successful terminal input confirms a write
 only. Exec has no interactive input. On uncertain delivery, inspect the iteration and history before
-deciding what to do. Agent sessions stay outside the thread list.
+deciding what to do. Look up the thread with `thread list --agent NAME`.
 
 For failed Codex session turns, check `iteration get ID` and the private
 `core` and `shim` logs. A model rejection can include `error_code`
@@ -159,7 +178,9 @@ After reassignment, the next iteration uses only the new image servers.
 Cursor and stub reject an image with MCP before sending a prompt.
 Once connected, the harness handles tool errors and approvals.
 
-Codex 0.178.0 and 0.179.0 support persistent resume and steering. Use 0.178.0 for
+Codex 0.178.0, 0.179.0 and 0.180.0 support native fork and resume.
+For 0.180.0 select `--permission-mode default` without proxy or steering.
+Steering is available on 0.178.0 and 0.179.0. Use 0.178.0 for
 verified history, approval events and the [proxy](ai-proxy.mdx).
 
 ## Recovery and history

@@ -18,7 +18,7 @@ access to the runtime. See `core/README.md` and the executable example in
 | Runtime service | Responsibility |
 | --- | --- |
 | Agents, Iterations | [Execution](iteration-loop.mdx), history and terminal |
-| Threads | Independent conversations and [session recovery](shim.mdx) |
+| Threads | Standalone and agent conversations, process launches and [session recovery](shim.mdx) |
 | Images | Build, push, pull and [pin OCI images](../images/index.mdx) |
 | Mail, Events | [Durable mail and replay](messaging.mdx) |
 | Modules, Services | [Provider supervision and routing](modules.mdx) |
@@ -107,6 +107,19 @@ Each connection permits 16 watches. RPC messages are limited to 1 MiB.
 The terminal uses a separate authenticated WebSocket at `/terminal` with
 an iteration ID in the `id` query parameter. See `internal/daemon/transport/README.md`
 and `libs/rpckit/README.md` for framing, cancellation and queue limits.
+
+## Thread ownership
+
+Operator API 1.7 lists standalone and agent threads. Filter
+`core.thread.list` by `agent` or absolute `cwd`. Results are newest first.
+For older pages pass the last returned ID as `before` with the same
+filters until the page is empty. Each page fits a single RPC frame and
+contains up to 100 threads. Read `core.thread.get` for current run and
+request IDs. Pass both to steer a live agent session. Tmux input and
+terminal tickets require the current `run_id`. An agent's iteration ID
+identifies that run. Use [iteration history](iteration-loop.mdx#recovery-and-history)
+to inspect a specific wake and [thread fork](../reference/commands.md#continuing-work)
+to continue a past context.
 
 ## Thread events
 

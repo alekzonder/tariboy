@@ -38,6 +38,12 @@ an agent. Finish with `tariboy daemon stop` in the same shell. The CLI
 never starts a daemon implicitly. Stop active agents separately if you
 want their work to end.
 
+Threads include standalone work and agent conversations. Each agent wake
+records a separate iteration with its trigger and thread ID. See
+`tariboy thread list --agent NAME` and `tariboy iteration list NAME`.
+This experimental layout requires a clean data directory. There is no
+migration of earlier agent sessions.
+
 New Codex, Claude Code and OpenCode agents start a fresh session per iteration.
 Use `--session-policy persistent` to resume or `--execution-mode exec` for
 a one-shot command. See [execution modes](docs/docs/architecture/iteration-loop.mdx#execution-modes).

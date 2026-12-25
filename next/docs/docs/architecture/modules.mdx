@@ -114,6 +114,8 @@ After commit, retrying uninstall finishes the previously approved cleanup.
 
 ## Thread grants
 
+Thread grants cover only standalone sessions. Agent threads and process
+threads are excluded from lists and direct access through the module API.
 Request each `core.thread.*` method by its exact name. No agent permission
 includes thread access. Metadata methods `list` and `get` expose only ID,
 title, working directory, harness and status. Content methods `history`

@@ -38,14 +38,11 @@ func (s *Threads) Fork(ctx context.Context, id, prompt string) (Thread, error) {
 			return err
 		}
 		if source.RunID != "" {
-			// The live owner checks for pending approvals and active turns atomically.
-			if _, err := s.target(*source).Call(ctx, shim.SessionRequest{Method: "unload"}); err != nil {
+			reply, err := s.target(*source).Call(ctx, shim.SessionRequest{Method: "fork-source"})
+			if err != nil {
 				return err
 			}
-			if err := s.waitStopped(ctx, source); err != nil {
-				return err
-			}
-			if source.Status != "unloaded" {
+			if reply.SessionID != source.SessionID {
 				return harnesskit.ErrSessionLost
 			}
 		}

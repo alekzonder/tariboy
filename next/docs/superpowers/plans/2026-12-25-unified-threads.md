@@ -1,6 +1,6 @@
 # Unified Threads Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Route both owners through Threads while keeping Iteration as agent accounting.
 
@@ -26,25 +26,25 @@ Only next/. Fresh data at deployment, no legacy data conversion. Each test uses 
 
 ### Task 1: Native adapter
 
-- [ ] Add failing Codex fork tests in libs/harnesskit. Assert `thread/fork` receives the original ID, the new ID differs, unsupported transports fail and no fallback request occurs.
-- [ ] Run `go test -C libs/harnesskit ./...` before and after implementing Config.ForkSessionID string and Capabilities.Fork Support in catalog.go and the Codex handshake. Verify against an isolated CLI.
-- [ ] Commit adapter and tests once green.
+- [x] Add failing Codex fork tests in libs/harnesskit. Assert `thread/fork` receives the original ID, the new ID differs, unsupported transports fail and no fallback request occurs.
+- [x] Run `go test -C libs/harnesskit ./...` before and after implementing Config.ForkSessionID string and Capabilities.Fork Support in catalog.go and the Codex handshake. Verify against an isolated CLI.
+- [x] Commit adapter and tests once green.
 
 ### Task 2: Thread execution
 
-- [ ] Add failing standalone process tests to core, check that exec and tmux run without agent records, stream logs, reject stale input, cancel and recover.
-- [ ] Use core/thread_runtime.go, core/internal/execution and core/shim to share process launch, status and result handling. Store ExecutionMode on thread.Config. Preserve session idle/unload and standalone proxy checks.
-- [ ] Run `go test -C core -tags=tmux ./...` and commit on success.
+- [x] Add failing standalone process tests to core, check that exec and tmux run without agent records, stream logs, reject stale input, cancel and recover.
+- [x] Use core/thread_runtime.go, core/internal/execution and core/shim to share process launch, status and result handling. Store ExecutionMode on thread.Config. Preserve session idle/unload and standalone proxy checks.
+- [x] Run `go test -C core -tags=tmux ./...` and commit on success.
 
 ### Task 3: Agent integration
 
-- [ ] In core tests pin thread ID equality for persistent, inequality for fresh, reset, failed fork, stop/restart and private module access.
-- [ ] Update core/loop.go, iteration_session.go, agent.go and internal agent/iteration/thread records. Save ThreadID, CurrentThreadID, Agent and instance with lifecycle events, never before mail claim. Use the thread supervisor, reject parallel starts, clean up on agent removal. Add native fork to core/threads.go for both owners, keep original immutable.
-- [ ] Restrict module access in core/thread_commands.go. Verify `go test -C core -tags=tmux ./...` and commit.
+- [x] In core tests pin thread ID equality for persistent, inequality for fresh, reset, failed fork, stop/restart and private module access.
+- [x] Update core/loop.go, iteration_session.go, agent.go and internal agent/iteration/thread records. Save ThreadID, CurrentThreadID, Agent and instance with lifecycle events, never before mail claim. Use the thread supervisor, reject parallel starts, clean up on agent removal. Add native fork to core/threads.go for both owners, keep original immutable.
+- [x] Restrict module access in core/thread_commands.go. Verify `go test -C core -tags=tmux ./...` and commit.
 
 ### Task 4: Clients and release
 
-- [ ] Add failing operator tests for filter, fork, modes, thread logs/output, explicit starts and stale send. Update internal/api/threads.go, CLI/TUI and operator docs. Keep iteration endpoints.
+- [x] Add failing operator tests for filter, fork, modes, thread logs/output, explicit starts and stale send. Update internal/api/threads.go, CLI/TUI and operator docs. Keep iteration endpoints.
 - [ ] Run `go generate ./internal/cli/remote`, `make generate-clients`, check generated SDK compatibility and exercise scripts/threads-test.py against isolated state.
 - [ ] Run make check and make full-check. Resolve failures, review diff, commit and open PR. Wait for successful checks then rebase merge.
 - [ ] Prepare next minor with scripts/set-version.sh on merged main. Verify published dependencies, versions and release checks, merge the release PR after CI, tag next-vX.Y.Z and verify published assets.

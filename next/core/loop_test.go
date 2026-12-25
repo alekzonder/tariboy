@@ -120,7 +120,7 @@ func TestAgentStopAtomic(t *testing.T) {
 }
 
 func TestSessionLossStopsAgent(t *testing.T) {
-	for _, delivery := range []string{"lost", "unknown"} {
+	for _, delivery := range []string{"lost", "unknown", "fresh-fork"} {
 		t.Run(delivery, func(t *testing.T) {
 			ctx := t.Context()
 			r := loopRuntime(t)
@@ -133,6 +133,11 @@ func TestSessionLossStopsAgent(t *testing.T) {
 				t.Fatal(err)
 			}
 			it := Iteration{ID: "i", Agent: "bob", Status: "running", ExecutionMode: "session", SessionPolicy: "persistent"}
+			if delivery == "fresh-fork" {
+				it.Forked = true
+				it.SessionPolicy = "fresh"
+				delivery = "unknown"
+			}
 			recordIterations(t, r, it)
 			if _, err := r.Events.Replay(ctx, "test"); err != nil {
 				t.Fatal(err)
@@ -203,7 +208,12 @@ func holdShim(t *testing.T, r *Runtime, name, id string) {
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		t.Fatal(err)
 	}
-	recordIterations(t, r, Iteration{Agent: name, ID: id, Status: "running"})
+	var th Thread
+	th.ID, th.Agent, th.IterationID, th.RunID, th.Status = "thread_"+id, name, id, id, "running"
+	if err := r.Threads.save(t.Context(), &th); err != nil {
+		t.Fatal(err)
+	}
+	recordIterations(t, r, Iteration{Agent: name, ID: id, ThreadID: th.ID, Status: "running"})
 }
 
 func TestExclusiveHistoryPerAgent(t *testing.T) {
@@ -257,7 +267,7 @@ func TestExclusiveHistoryPerAgent(t *testing.T) {
 	}
 	// Run a complete scheduling pass while the history reader is still blocked.
 	r.mu.Lock()
-	err := r.Iterations.poll(short, false)
+	err := r.Iterations.schedule(short)
 	r.mu.Unlock()
 	if err != nil {
 		t.Fatal(err)
@@ -292,7 +302,11 @@ func TestScheduler(t *testing.T) {
 	recordIterations(t, r, Iteration{ID: "recent", Agent: "bob", Status: "completed", EndedAt: time.Now()})
 	poll := func(recovering bool) Iteration {
 		t.Helper()
-		if err := r.Iterations.poll(ctx, recovering); err != nil {
+		if recovering {
+			if err := r.Threads.poll(ctx, true); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := r.Iterations.schedule(ctx); err != nil {
 			t.Fatal(err)
 		}
 		it, err := r.Iterations.store.Latest(ctx, "bob")
@@ -347,7 +361,7 @@ func TestPollContinuesAfterAgentError(t *testing.T) {
 	if _, err := r.Mail.Send(ctx, Operator, mailkit.SendParams{To: []string{"agent:alice", "agent:bob"}, Text: "wake"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.Iterations.poll(ctx, false); err != nil {
+	if err := r.Iterations.schedule(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if rows, err := r.Iterations.List(ctx, "alice"); err != nil || len(rows) != 0 {
@@ -366,7 +380,7 @@ func TestRecoveryClosesRestoredToolsOnError(t *testing.T) {
 	if _, err := r.Agents.Create(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"alice", "bob"} {
+	for _, name := range []string{"bob", "alice"} {
 		holdShim(t, r, name, name)
 	}
 	token := func(name string) {
@@ -497,7 +511,7 @@ func TestSessionConflictPausesSchedule(t *testing.T) {
 		t.Fatal(paused, err)
 	}
 	for range 2 {
-		if _, err := r.Iterations.tick(ctx, paused, false); err != nil {
+		if err := r.Iterations.schedule(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -507,5 +521,24 @@ func TestSessionConflictPausesSchedule(t *testing.T) {
 	restored, err := r.Agents.Patch(ctx, AgentPatch{Name: a.Name, CWD: &cfg.CWD})
 	if err != nil || !restored.Running || restored.SessionConflict() != "" || restored.SessionID != "native" {
 		t.Fatal(restored, err)
+	}
+}
+
+func TestThreadPollFinishesAgentAfterLostShim(t *testing.T) {
+	ctx := t.Context()
+	r := loopRuntime(t)
+	mailAgent(t, r, nil)
+	var th Thread
+	th.ID, th.Agent, th.IterationID, th.RunID, th.Status, th.ExecutionMode = "thread_i", "bob", "i", "i", "running", "exec"
+	if err := r.Threads.save(ctx, &th); err != nil {
+		t.Fatal(err)
+	}
+	recordIterations(t, r, Iteration{Agent: "bob", ThreadID: th.ID, ID: "i", Status: "running", ExecutionMode: "exec"})
+	if err := r.Threads.poll(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	it, err := r.Iterations.Get(ctx, "i")
+	if err != nil || it.Status != "lost" {
+		t.Fatal(it, err)
 	}
 }
