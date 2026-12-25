@@ -45,6 +45,7 @@ test("createsOnSelectedServer", async () => {
   expect(create().hasAttribute("disabled")).toBe(true);
   change("Permissions", "default");
   change("Model", "custom");
+  fireEvent.blur(screen.getByLabelText("Model"));
   change("Effort", "high");
   await waitFor(() => expect(create().hasAttribute("disabled")).toBe(false));
   expect(inspect).toHaveBeenLastCalledWith("B", {
@@ -156,6 +157,7 @@ test("a new model cannot silently replace an unsupported permission", async () =
   await screen.findByRole("option", { name: "Read only" });
   change("Permissions", "read-only");
   change("Model", "other");
+  fireEvent.blur(screen.getByLabelText("Model"));
   await screen.findByRole("option", { name: "Default" });
   expect(screen.getByDisplayValue("Choose permissions")).toBeTruthy();
   expect(create().hasAttribute("disabled")).toBe(true);
@@ -224,8 +226,10 @@ test("a failed refresh cannot reuse cached inspection permissions", async () => 
   change("Directory", "/work");
   await screen.findByRole("option", { name: "Ask for approval" });
   change("Model", "other");
+  fireEvent.blur(screen.getByLabelText("Model"));
   await screen.findByRole("option", { name: "Default" });
   change("Model", "");
+  fireEvent.blur(screen.getByLabelText("Model"));
   await screen.findByText("Inspection unavailable");
   await act(async () => {
     fireEvent.submit(create().closest("form")!);
@@ -253,7 +257,7 @@ test("removing a harness inspects the visible replacement", async () => {
   );
 });
 
-test("choosing another harness keeps the requested mode until the user replaces it", async () => {
+test("choosing another harness uses its own default and restores the original on return", async () => {
   render(
     <Scenario
       harnesses={["codex", "opencode"]}
@@ -267,10 +271,10 @@ test("choosing another harness keeps the requested mode until the user replaces 
   change("Permissions", "read-only");
   change("Harness", "opencode");
   await screen.findByRole("option", { name: "Default" });
-  expect(create().hasAttribute("disabled")).toBe(true);
-  expect(screen.getByRole("alert").textContent).toMatch(
-    /opencode.*session.*read-only.*default.*ask/,
-  );
+  expect(screen.getByDisplayValue("Ask for approval")).toBeTruthy();
+  expect(create().hasAttribute("disabled")).toBe(false);
+  change("Harness", "codex");
+  await screen.findByDisplayValue("Read only");
 });
 
 test("partial edits preserve the existing mode, harness options and title", async () => {

@@ -12,6 +12,8 @@ import {
   WorkspaceProvider,
   type DataHost,
 } from "@tariboy/ui-sdk";
+import type { CoreThreadCreateParams } from "@tariboy/core-client";
+import { CreateThread } from "./create";
 import { Launch } from "./launch";
 import { SessionSettings } from "./session";
 
@@ -30,28 +32,48 @@ const thread = {
   updated_at: "",
 };
 
-function setup(node: ReactNode) {
-  const mutate = vi.fn(async () => ({ id: "42" }));
-  const inspect = vi.fn(({ name, model }: { name: string; model: string }) => ({
-    Harness: name,
-    Mode: "session",
-    Installed: true,
-    Fields: {
-      model: { Values: ["standard"] },
-      effort: { Values: ["high"] },
-      permission_mode: {
-        Values:
-          name === "local" && !model ? ["ask", "read-only"] : ["full-access"],
+function setup(node: ReactNode, saved = new Map<string, unknown>()) {
+  const mutate = vi
+    .fn<(params: CoreThreadCreateParams) => Promise<{ id: string }>>()
+    .mockResolvedValue({ id: "42" });
+  const inspect = vi.fn(
+    ({ name, model, cwd }: { name: string; model?: string; cwd?: string }) => ({
+      Harness: cwd === "/stale" ? "local" : name,
+      Mode: "session",
+      Installed: true,
+      Fields: {
+        model: { Values: ["standard"] },
+        effort: { Values: ["high"] },
+        permission_mode: {
+          Values:
+            cwd === "/restricted"
+              ? ["ask"]
+              : name === "local" && !model
+                ? ["ask", "read-only"]
+                : ["full-access"],
+        },
       },
-    },
-  }));
+    }),
+  );
   const host = {
     servers: () => [
       { id: "A", name: "Studio", mode: "local", url: "http://localhost" },
     ],
     connection: () => ({ status: "connected", apis: {}, profileId: "first" }),
-    usePreference: (_owner: string, _key: string, initial: unknown) =>
-      useState(initial),
+    usePreference: (_owner: string, key: string, initial: unknown) => {
+      const [value, set] = useState(saved.get(key) ?? initial);
+      return [
+        value,
+        (action: unknown) => {
+          const next =
+            typeof action === "function"
+              ? action(saved.get(key) ?? initial)
+              : action;
+          saved.set(key, next);
+          set(next);
+        },
+      ];
+    },
     useRead: (
       { method }: { method: string },
       params: Parameters<typeof inspect>[0],
@@ -78,7 +100,7 @@ function setup(node: ReactNode) {
               ]
             : inspect(params),
         error: null,
-        isLoading: false,
+        isLoading: params.cwd === "/pending",
       };
     },
     useMutation: () => ({ mutate, isPending: false, error: null }),
@@ -177,12 +199,6 @@ test("custom settings remain editable after a model inspection fails", async () 
       loading={false}
     />,
   );
-  function custom(label: string, value: string) {
-    fireEvent.click(button(new RegExp("^" + label + ":")));
-    const filter = screen.getByLabelText("Filter " + label.toLowerCase());
-    fireEvent.change(filter, { target: { value } });
-    fireEvent.keyDown(filter, { key: "Enter" });
-  }
   custom("Model", "invalid");
   expect(screen.getByText("Invalid model")).toBeTruthy();
   expect(button("Create empty thread").disabled).toBe(true);
@@ -215,4 +231,206 @@ test("resumed sessions lock the project and harness and save only changed fields
   fireEvent.click(button("Save changes"));
   await waitFor(() => expect(close).toHaveBeenCalledOnce());
   expect(mutate).toHaveBeenCalledWith({ id: "42", effort: "high" });
+});
+
+function custom(label: string, value: string, key = "Enter") {
+  fireEvent.click(button(new RegExp("^" + label + ":")));
+  const filter = screen.getByLabelText("Filter " + label.toLowerCase());
+  fireEvent.change(filter, { target: { value } });
+  fireEvent.keyDown(filter, { key });
+}
+const projects = [
+  project,
+  ...["/other", "/restricted", "/stale", "/pending"].map((cwd) => ({
+    ...project,
+    cwd,
+  })),
+];
+const launchForm = (
+  <Launch projects={projects} launch={vi.fn()} errors={[]} loading={false} />
+);
+const key = "newThreadSettings/v1";
+const remote = {
+  model: "custom-v2",
+  effort: "high",
+  permission_mode: "full-access",
+};
+function preferences(lastHarness = "remote") {
+  return new Map<string, unknown>([
+    [
+      key,
+      JSON.stringify({ lastHarness, harnesses: { [lastHarness]: remote } }),
+    ],
+  ]);
+}
+const input = (label: string) => screen.getByLabelText<HTMLInputElement>(label);
+function change(label: string, value: string) {
+  fireEvent.change(input(label), { target: { value } });
+}
+async function ready() {
+  await waitFor(() => expect(input("Permissions").disabled).toBe(false));
+}
+
+test("restores accepted choices after discard and rejection", () => {
+  const saved = new Map<string, unknown>();
+  const first = setup(launchForm, saved);
+  choose("Permissions", "Read only");
+  choose("Harness", "Remote");
+  custom("Model", "custom-v2");
+  choose("Effort", "High");
+  choose("Permissions", "Full access");
+  choose("Harness", "Local");
+  expect(button(/^Permissions:/).textContent).toContain("Read only");
+  choose("Harness", "Remote");
+  expect(button(/^Permissions:/).textContent).toContain("Full access");
+  expect(first.mutate).not.toHaveBeenCalled();
+  cleanup();
+  const { mutate } = setup(launchForm, saved);
+  expect(button(/^Harness:/).textContent).toContain("Remote");
+  fireEvent.click(button(/\/other/));
+  expect(button(/^Permissions:/).textContent).toContain("Full access");
+  mutate.mockRejectedValueOnce(new Error("Rejected"));
+  fireEvent.click(button("Create empty thread"));
+  expect(mutate).toHaveBeenCalledWith({
+    cwd: "/other",
+    harness: "remote",
+    ...remote,
+  });
+  cleanup();
+  setup(launchForm, saved);
+  expect(button(/^Model:/).textContent).toContain(remote.model);
+  expect(button(/^Effort:/).textContent).toContain("High");
+});
+
+test("cancel model and clear effort on reopening", () => {
+  const saved = preferences();
+  setup(launchForm, saved);
+  custom("Model", "discard", "Escape");
+  choose("Effort", "Effort");
+  cleanup();
+  const { mutate } = setup(launchForm, saved);
+  fireEvent.click(button("Create empty thread"));
+  expect(mutate.mock.calls.at(-1)?.[0]).toMatchObject({ model: remote.model });
+  expect(mutate.mock.calls.at(-1)?.[0]).not.toHaveProperty("effort");
+});
+
+test("registered form shares accepted choices across discard, directory changes and rejection", async () => {
+  const saved = new Map<string, unknown>();
+  const first = setup(<CreateThread />, saved);
+  change("Directory", "/project");
+  await ready();
+  change("Permissions", "read-only");
+  change("Harness", "remote");
+  await ready();
+  change("Model", remote.model);
+  fireEvent.keyDown(input("Model"), { key: "Enter" });
+  change("Effort", "high");
+  await ready();
+  change("Permissions", "full-access");
+  change("Harness", "local");
+  await ready();
+  expect(input("Permissions").value).toBe("read-only");
+  change("Harness", "remote");
+  expect(first.mutate).not.toHaveBeenCalled();
+  cleanup();
+  const { mutate } = setup(<CreateThread />, saved);
+  expect(input("Harness").value).toBe("remote");
+  change("Directory", "/other");
+  await ready();
+  expect(input("Permissions").value).toBe("full-access");
+  mutate.mockRejectedValueOnce(new Error("Rejected"));
+  fireEvent.click(button("Create thread"));
+  await screen.findByText("Rejected");
+  expect(mutate).toHaveBeenCalledWith({
+    cwd: "/other",
+    harness: "remote",
+    ...remote,
+  });
+  cleanup();
+  setup(launchForm, saved);
+  expect(button(/^Effort:/).textContent).toContain("High");
+});
+
+test("registered form cancels intermediate input and commits clears on blur", async () => {
+  const saved = preferences();
+  const first = setup(<CreateThread />, saved);
+  change("Directory", "/project");
+  await ready();
+  change("Model", "uncommitted");
+  expect(button("Create thread").disabled).toBe(true);
+  fireEvent.submit(input("Model").form!);
+  expect(first.mutate).not.toHaveBeenCalled();
+  fireEvent.keyDown(input("Model"), { key: "Escape" });
+  change("Effort", "");
+  fireEvent.blur(input("Effort"));
+  cleanup();
+  const { mutate } = setup(<CreateThread />, saved);
+  change("Directory", "/project");
+  await ready();
+  fireEvent.click(button("Create thread"));
+  expect(mutate.mock.calls.at(-1)?.[0]).toMatchObject({ model: remote.model });
+  expect(mutate.mock.calls.at(-1)?.[0]).not.toHaveProperty("effort");
+});
+
+test.each(["/stale", "/restricted"])(
+  "stale or unsupported inspection cannot enable creation in %s",
+  async (cwd) => {
+    const saved = preferences();
+    const first = setup(launchForm, saved);
+    fireEvent.click(button(/\/pending/));
+    expect(button("Create empty thread").disabled).toBe(true);
+    fireEvent.click(button(new RegExp(cwd)));
+    expect(button(/^Permissions:/).textContent).toContain("Choose permissions");
+    expect(button("Create empty thread").disabled).toBe(true);
+    change("Message", "first prompt");
+    expect(button("Start thread and send").disabled).toBe(true);
+    expect(first.mutate).not.toHaveBeenCalled();
+    if (cwd === "/restricted") {
+      choose("Permissions", "Choose permissions");
+      expect(button("Start thread and send").disabled).toBe(true);
+      choose("Permissions", "Ask for approval");
+      expect(button("Start thread and send").disabled).toBe(false);
+    }
+    cleanup();
+    const { mutate } = setup(<CreateThread />, preferences());
+    change("Directory", "/project");
+    await ready();
+    change("Directory", cwd);
+    expect(button("Create thread").disabled).toBe(true);
+    await waitFor(() =>
+      expect(screen.queryByText("Checking settings…")).toBeNull(),
+    );
+    expect(button("Create thread").disabled).toBe(true);
+    expect(mutate).not.toHaveBeenCalled();
+  },
+);
+
+test.each(["absent", "exec", "corrupt"])(
+  "missing harness or corrupt settings use first-use defaults (%s)",
+  (name) => {
+    const saved = preferences(name);
+    if (name === "corrupt") saved.set(key, "{");
+    const before = saved.get(key);
+    setup(launchForm, saved);
+    expect(button(/^Harness:/).textContent).toContain("Local");
+    expect(button(/^Permissions:/).textContent).toContain("Ask for approval");
+    expect(saved.get(key)).toBe(before);
+  },
+);
+
+test("editing existing threads is isolated", () => {
+  const saved = preferences();
+  const before = saved.get(key);
+  setup(
+    <SessionSettings
+      thread={thread}
+      serverId="A"
+      server="Studio"
+      close={vi.fn()}
+    />,
+    saved,
+  );
+  expect(button(/^Harness:/).textContent).toContain("Local");
+  choose("Permissions", "Read only");
+  expect(saved.get(key)).toBe(before);
 });

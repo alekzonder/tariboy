@@ -16,12 +16,17 @@ import {
 } from "@tariboy/design-system";
 import {
   useApiAvailable,
+  useConnection,
   useMutation,
   useNavigation,
   usePreference,
   useQuery,
   useServers,
 } from "@tariboy/ui-sdk";
+import {
+  useNewThreadSettings,
+  type NewThreadSettings,
+} from "./new-thread-settings";
 import { ActionError } from "./permissions";
 import { harnessInspect, harnessList, serverName, threadCreate } from "./api";
 
@@ -79,6 +84,8 @@ function Registration({
 }) {
   const servers = useServers();
   const available = useServers({ api: "core", version: threadCreate.version });
+  const preferences = useNewThreadSettings(serverId);
+  const { profileId } = useConnection(serverId);
   const { open } = useNavigation();
   const [recent, save] = usePreference<string[]>("recentDirectories", [], {
     scope: "server",
@@ -150,6 +157,8 @@ function Registration({
           />
         </Field>
         <Fields
+          key={profileId}
+          preferences={preferences}
           serverId={serverId}
           recent={recent}
           error={error}
@@ -161,6 +170,7 @@ function Registration({
 }
 
 export function Fields({
+  preferences,
   thread,
   serverId,
   recent,
@@ -168,6 +178,7 @@ export function Fields({
   pending,
 }: {
   serverId: string;
+  preferences?: NewThreadSettings;
   recent: string[];
   error?: Error;
   thread?: CoreThreadGetResult;
@@ -186,14 +197,14 @@ export function Fields({
   const [directory, setCwd] = useState<string>();
   const [model, setModel] = useState<string>();
   const [effort, setEffort] = useState<string>();
-  const selected = chosenHarness ?? thread?.harness ?? "";
-  const permission =
-    chosenPolicy ?? (thread ? (thread.permission_mode ?? "") : "ask");
+  const selected =
+    chosenHarness ?? thread?.harness ?? preferences?.lastHarness ?? "";
   const name = names.includes(selected)
     ? selected
     : thread
       ? undefined
       : names[0];
+  const saved = name ? preferences?.harnesses[name] : undefined;
   const cwd = directory ?? thread?.cwd ?? "";
   const servers = useServers();
   const invalid = cwd !== "" && !cwd.startsWith("/");
@@ -243,20 +254,33 @@ export function Fields({
             disabled={!!thread?.session_id}
             options={name ? names : ["", ...names]}
             value={name ?? ""}
-            onChange={(event) => select(event.target.value)}
+            onChange={(event) =>
+              preferences
+                ? preferences.accept(event.target.value)
+                : select(event.target.value)
+            }
           />
         </Field>
       )}
-      {cwd.startsWith("/") && name && !unavailable ? (
+      {cwd.startsWith("/") && name && !unavailable && !isLoading ? (
         <Settings
           key={name}
           thread={thread}
-          model={model ?? thread?.model ?? ""}
+          model={saved?.model ?? model ?? thread?.model ?? ""}
           setModel={setModel}
-          effort={effort ?? thread?.effort ?? ""}
+          effort={saved?.effort ?? effort ?? thread?.effort ?? ""}
           setEffort={setEffort}
-          requested={permission}
-          choose={choose}
+          requested={
+            saved?.permission_mode ??
+            chosenPolicy ??
+            (thread ? (thread.permission_mode ?? "") : "ask")
+          }
+          preferences={preferences}
+          choose={
+            preferences
+              ? (value) => preferences.accept(name, "permission_mode", value)
+              : choose
+          }
           serverId={serverId}
           name={name}
           cwd={cwd}
@@ -294,6 +318,7 @@ function Submit({
 }
 
 type SettingsProps = {
+  preferences?: NewThreadSettings;
   model: string;
   setModel: (value: string) => void;
   effort: string;
@@ -325,6 +350,7 @@ function Settings(props: SettingsProps) {
 }
 
 function Inspection({
+  preferences,
   thread,
   requested,
   choose,
@@ -340,7 +366,14 @@ function Inspection({
 }: SettingsProps & {
   query: { cwd: string; model: string };
 }) {
-  const current = cwd === query.cwd && model.trim() === query.model;
+  const [draft, setDraft] = useState<{
+    field: "model" | "effort";
+    value: string;
+  }>();
+  const current =
+    cwd === query.cwd &&
+    model.trim() === query.model &&
+    draft?.field !== "model";
   const { data, error, isLoading } = useQuery(
     harnessInspect,
     { ...query, name, mode: "session" },
@@ -349,7 +382,7 @@ function Inspection({
   const fields = data?.Fields;
   const server = serverName(useServers(), serverId);
   const modes = fields?.permission_mode?.Values ?? [];
-  const choice = modes.includes(requested) ? requested : "";
+
   const unchanged = !!thread && !requested && thread.harness === name;
   const available = useApiAvailable({
     serverId,
@@ -362,29 +395,60 @@ function Inspection({
     !error &&
     !isLoading &&
     data?.Installed &&
-    data.Mode === "session";
+    data.Mode === "session" &&
+    (!preferences || data.Harness === name);
+  const choice =
+    (ready || thread) && modes.includes(requested) ? requested : "";
+  function input(
+    field: "model" | "effort",
+    value: string,
+    set: (value: string) => void,
+  ) {
+    const suggestions = fields?.[field]?.Values ?? [];
+    const props = {
+      name: field,
+      placeholder: "Harness default",
+      suggestions,
+      disabled: fields?.[field]?.Support === "unsupported",
+    };
+    const editing = draft?.field === field;
+    function commit(next: string) {
+      setDraft(undefined);
+      preferences?.accept(name, field, next.trim());
+    }
+    return (
+      <Combobox
+        {...props}
+        value={editing ? draft.value : value}
+        onChange={(event) => {
+          const next = event.target.value;
+          if (!preferences) return set(next);
+          // Native datalist selection can replace text without an input type.
+          const type = (event.nativeEvent as InputEvent).inputType;
+          if (
+            suggestions.includes(next) &&
+            (!type || type === "insertReplacementText")
+          )
+            commit(next);
+          else setDraft({ field, value: next });
+        }}
+        onBlur={() => {
+          if (editing) commit(draft.value);
+        }}
+        onKeyDown={(event) => {
+          if (!editing || event.nativeEvent.isComposing) return;
+          if (event.key === "Escape") setDraft(undefined);
+          else if (event.key === "Enter") commit(draft.value);
+          else return;
+          event.preventDefault();
+        }}
+      />
+    );
+  }
   return (
     <>
-      <Field label="Model">
-        <Combobox
-          name="model"
-          placeholder="Harness default"
-          value={model}
-          onChange={(event) => setModel(event.target.value)}
-          suggestions={fields?.model?.Values ?? []}
-          disabled={fields?.model?.Support === "unsupported"}
-        />
-      </Field>
-      <Field label="Effort">
-        <Combobox
-          name="effort"
-          value={effort}
-          onChange={(event) => setEffort(event.target.value)}
-          placeholder="Harness default"
-          suggestions={fields?.effort?.Values ?? []}
-          disabled={fields?.effort?.Support === "unsupported"}
-        />
-      </Field>
+      <Field label="Model">{input("model", model, setModel)}</Field>
+      <Field label="Effort">{input("effort", effort, setEffort)}</Field>
       <Field label="Permissions">
         <Select
           name="permission_mode"
