@@ -88,6 +88,27 @@ async function connectB(page: Page, b: Daemon) {
   await newThread(page);
 }
 
+function savedDrafts(page: Page) {
+  return page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("tariboy.drafts");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const read = db.transaction("drafts").objectStore("drafts").getAll();
+    db.close();
+    return new Promise<unknown[]>((resolve, reject) => {
+      read.onsuccess = () => resolve(read.result);
+      read.onerror = () => reject(read.error);
+    });
+  });
+}
+
+const savedSettings = JSON.stringify({
+  harnesses: { opencode: { permission_mode: "default" } },
+  lastHarness: "opencode",
+});
+
 test("remembers Default on B without creating", async ({
   page,
   servers: { a, b, origin },
@@ -112,6 +133,7 @@ test("remembers Default on B without creating", async ({
   await button("Permissions: Choose permissions").click();
   await page.getByRole("option", { name: "Default" }).click();
   await expect(button("Permissions: Default")).toBeVisible();
+  await expect.poll(() => savedDrafts(page)).toContain(savedSettings);
   await page.reload();
   const other = b.cwd + "/other";
   mkdirSync(other);
@@ -320,26 +342,8 @@ for (const width of [1366, 320]) {
       page.getByRole("heading", { name: "What are we working on?" }),
     ).toBeVisible();
     expect((await b.thread.list({}))?.map((row) => row.id)).toEqual([kept.id]);
-    const savedDrafts = () =>
-      page.evaluate(async () => {
-        const db = await new Promise<IDBDatabase>((resolve, reject) => {
-          const request = indexedDB.open("tariboy.drafts");
-          request.onsuccess = () => resolve(request.result);
-          request.onerror = () => reject(request.error);
-        });
-        const read = db.transaction("drafts").objectStore("drafts").getAll();
-        db.close();
-        return new Promise<unknown[]>((resolve, reject) => {
-          read.onsuccess = () => resolve(read.result);
-          read.onerror = () => reject(read.error);
-        });
-      });
-    const savedSettings = JSON.stringify({
-      harnesses: { opencode: { permission_mode: "default" } },
-      lastHarness: "opencode",
-    });
     await expect
-      .poll(async () => (await savedDrafts()).sort())
+      .poll(async () => (await savedDrafts(page)).sort())
       .toEqual(["Only A", savedSettings]);
     await showSidebar(page);
     await recentThreads(page)
@@ -347,13 +351,13 @@ for (const width of [1366, 320]) {
       .press("Enter");
     await input.fill("Temporary B");
     await expect
-      .poll(async () => (await savedDrafts()).sort())
+      .poll(async () => (await savedDrafts(page)).sort())
       .toEqual(["Only A", "Temporary B", savedSettings]);
     await showSidebar(page);
     await button("Workspace settings").press("Enter");
     await button("Forget Studio B").press("Enter");
     await button("Confirm deletion").press("Enter");
-    await expect.poll(savedDrafts).toEqual(["Only A"]);
+    await expect.poll(() => savedDrafts(page)).toEqual(["Only A"]);
   });
 }
 
