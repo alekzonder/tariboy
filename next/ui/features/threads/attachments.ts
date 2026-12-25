@@ -75,19 +75,29 @@ export function useUpload(
   selection: Files | undefined,
   blocked: boolean,
   setDraft: (text: string) => void,
+  paused: boolean,
 ) {
   const [uploading, start] = useState<AbortController>();
+  const [ready, remember] = useState<Delivery["attachments"]>();
+  const [interrupted, interrupt] = useState(false);
+  const needsReview = useRef(false);
   const [error, fail] = useState("");
   const [review, warn] = useState(false);
   const pending = useRef<AbortController | null>(null);
   const available = !!selection?.api && !blocked;
+  useLayoutEffect(() => {
+    if (paused && pending.current) {
+      needsReview.current = true;
+      interrupt(true);
+    }
+  }, [paused]);
   // A turn that starts and finishes before upload completes still invalidates consent.
   useLayoutEffect(() => {
     if (pending.current) {
-      cancel();
+      if (!needsReview.current) cancel();
       warn(true);
     }
-  }, [thread.run_id, thread.request_id, available]);
+  }, [thread.run_id, thread.request_id]);
   useLayoutEffect(
     () => () => {
       pending.current?.abort();
@@ -103,6 +113,7 @@ export function useUpload(
   function change(files: File[]) {
     fail("");
     warn(false);
+    remember(undefined);
     selection?.change(files);
   }
   async function send(text: string, files: File[], retry?: Delivery) {
@@ -110,10 +121,16 @@ export function useUpload(
       return;
     fail("");
     warn(false);
-    let batch = retry?.attachments?.batch;
-    if (retry?.error instanceof RpcError && retry.error.code === -32602)
-      batch = undefined;
+    let batch =
+      ready?.files === files
+        ? ready.batch
+        : retry?.error instanceof RpcError && retry.error.code === -32602
+          ? undefined
+          : retry?.attachments?.batch;
+    remember(undefined);
     if (!batch || Date.parse(batch.expires_at) <= Date.now()) {
+      interrupt(false);
+      needsReview.current = false;
       const controller = new AbortController();
       pending.current = controller;
       start(controller);
@@ -134,6 +151,10 @@ export function useUpload(
         }
       }
       if (controller.signal.aborted) return;
+      if (needsReview.current) {
+        remember({ batch, files, cwd: thread.cwd });
+        return;
+      }
     }
     void model.send(text, { batch, files, cwd: thread.cwd }, model.activeTurn);
     if (!retry) {
@@ -141,7 +162,16 @@ export function useUpload(
       change([]);
     }
   }
-  return { uploading: !!uploading, cancel, send, error, review, change };
+  return {
+    uploading: !!uploading,
+    interrupted,
+    ready: !!ready,
+    cancel,
+    send,
+    error,
+    review,
+    change,
+  };
 }
 
 function candidate(item: ConversationItem) {

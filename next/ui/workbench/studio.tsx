@@ -210,7 +210,7 @@ export function Studio({
   const chat = (screen === "core.thread" && !route.error) || settingsRoute;
   const home =
     (screen === "core.threads" || screen === "core.newThread") && !route.error;
-  const { data: thread } = useWatch(
+  const { data: thread, stale } = useWatch(
     threadGet,
     { id: params.id ?? "" },
     { serverId: chat && serverId ? serverId : "" },
@@ -427,6 +427,7 @@ export function Studio({
       {current && (dialog || settingsRoute) && (
         <Panel title="Thread settings" close={closeSettings}>
           <SessionSettings
+            stale={stale}
             key={profileKey + current.serverId + current.thread.id}
             thread={current.thread}
             serverId={current.serverId}

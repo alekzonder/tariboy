@@ -156,6 +156,27 @@ body.tariboy {
     grid-column: 2;
     grid-row: 2;
   }
+  .canvas:has(> .connection-notice) {
+    display: flex;
+    flex-direction: column;
+  }
+  .connection-notice {
+    flex: none;
+    max-height: 25%;
+    overflow: auto;
+    font-size: var(--tb-text-caption);
+    padding: var(--tb-space-6) var(--tb-space-12);
+    border-bottom: 1px solid var(--tb-color-frame);
+    span {
+      overflow-wrap: anywhere;
+    }
+    button {
+      flex-shrink: 0;
+    }
+  }
+  .connection-notice ~ .conversation {
+    min-height: 0;
+  }
   .palette:has(section, p[role="status"]:not(.no-results)) .no-results {
     display: none;
   }

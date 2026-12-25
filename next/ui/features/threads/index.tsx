@@ -97,19 +97,21 @@ export const threads = defineModule({
     attention.register({
       id: "permissions",
       source: function usePermissions() {
-        const { data } = useWorkspaceWatch(threadPending, {});
-        return data.flatMap(({ serverId, value }) =>
-          (value ?? []).flatMap((thread) =>
-            (thread.permissions ?? []).map((request) => ({
-              id: request.PermissionID,
-              title:
-                (thread.title || thread.native_title || "Untitled thread") +
-                " · " +
-                (request.Category || "Permission"),
-              resource: { serverId, type: "core.thread", id: thread.id },
-            })),
-          ),
-        );
+        const { data, staleServerIds } = useWorkspaceWatch(threadPending, {});
+        return data
+          .filter((row) => !staleServerIds.includes(row.serverId))
+          .flatMap(({ serverId, value }) =>
+            (value ?? []).flatMap((thread) =>
+              (thread.permissions ?? []).map((request) => ({
+                id: request.PermissionID,
+                title:
+                  (thread.title || thread.native_title || "Untitled thread") +
+                  " · " +
+                  (request.Category || "Permission"),
+                resource: { serverId, type: "core.thread", id: thread.id },
+              })),
+            ),
+          );
       },
     });
     screens.register({

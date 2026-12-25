@@ -63,14 +63,18 @@ function setup(compatible = true) {
           ? send(params)
           : [],
   };
+  let stale = false;
   function App({ serverId }: { serverId: string }) {
     const [, update] = useReducer((x: number) => x + 1, 0);
     const data = {
       servers: () => [{ id: serverId, name: "Studio " + serverId }],
-      connection: () => ({ status: "connected", profileId: serverId }),
+      connection: () => ({
+        status: stale ? "offline" : "connected",
+        profileId: serverId,
+      }),
       rpc: () => rpc,
       threadAttachments: () => (compatible ? { upload, info } : undefined),
-      useWatches: () => [{ data: { ...thread } }],
+      useWatches: () => [{ data: { ...thread }, stale }],
       useMutation: () => ({}),
       usePreference: (
         _owner: string,
@@ -114,7 +118,18 @@ function setup(compatible = true) {
       expect(screen.queryByText("Loading conversation…")).toBeNull(),
     );
   }
-  return { open, send, upload, thread, values, info };
+  return {
+    open,
+    send,
+    upload,
+    thread,
+    values,
+    info,
+    setStale(value: boolean) {
+      stale = value;
+      return open();
+    },
+  };
 }
 
 test("cancels on request and on same-ID server switch, ignoring late responses", async () => {
@@ -268,3 +283,31 @@ test("paste and drop keep duplicates and preserve the selection on invalid input
   fireEvent.click(button("Send"));
   await waitFor(() => expect(upload.mock.calls[0][2]).toEqual([file, file]));
 });
+
+test.each([true, false])(
+  "losing live updates requires a fresh Send when upload finishes offline = %s",
+  async (offline) => {
+    const { open, upload, send, setStale } = setup();
+    await open();
+    attach();
+    const pending = Promise.withResolvers<typeof batch>();
+    upload.mockImplementation(() => pending.promise);
+    fireEvent.click(button("Send"));
+    await setStale(true);
+    expect(upload.mock.calls[0][3].aborted).toBe(false);
+    const input = screen.getByLabelText<HTMLTextAreaElement>("Message");
+    expect(input.disabled).toBe(false);
+    fireEvent.change(input, { target: { value: "changed" } });
+    if (!offline) await setStale(false);
+    await act(async () => pending.resolve(batch));
+    expect(screen.getByText("Files uploaded. Review and send.")).toBeTruthy();
+    if (offline) await setStale(false);
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.click(button("Send"));
+    expect(send.mock.calls[0][0]).toMatchObject({
+      text: "changed\n\n" + suffix,
+      attachment_batch_id: batch_id,
+    });
+    expect(upload).toHaveBeenCalledOnce();
+  },
+);

@@ -45,6 +45,7 @@ export function createConversation(
   inactive: () => void,
   delivery?: Delivery,
 ) {
+  const readers = new Set<() => void>();
   const listeners = new Set<() => void>();
   const reading = {
     top: 0,
@@ -70,6 +71,7 @@ export function createConversation(
     state = { ...state, ...change };
     bytes = undefined;
     listeners.forEach((fn) => fn());
+    readers.forEach((fn) => fn());
   }
   function flush() {
     if (frame !== undefined) cancelAnimationFrame(frame);
@@ -316,11 +318,19 @@ export function createConversation(
   }
   return {
     subscribe,
+    observe(fn: () => void) {
+      readers.add(fn);
+      return () => {
+        readers.delete(fn);
+        inactive();
+      };
+    },
     snapshot: () => state,
     send,
     reading,
     dismiss: () => publish({ delivery: undefined }),
     active: () =>
+      readers.size > 0 ||
       listeners.size > 0 ||
       !!closing ||
       (!!state.delivery && !state.delivery.error),

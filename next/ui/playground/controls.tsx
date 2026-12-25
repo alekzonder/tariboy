@@ -87,7 +87,7 @@ function start(name: string, revision = 0, preview = previewMode()) {
     states.setState({
       B: {
         status: "offline",
-        apis: {},
+        apis: states.getState().B?.apis ?? {},
         profileId: states.getState().B?.profileId,
       },
     });

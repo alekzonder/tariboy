@@ -6,6 +6,7 @@ import {
   screen,
   fireEvent,
   within,
+  waitFor,
 } from "@testing-library/react";
 import { createCoreClient } from "@tariboy/core-client";
 import { createScenario } from "./scenarios";
@@ -34,7 +35,7 @@ test("resetWithoutNetwork", async () => {
   await screen.findByLabelText("Filter threads");
   expect(rows()).toHaveLength(2);
   fireEvent.click(screen.getByText("Disconnect B"));
-  expect(rows()).toHaveLength(1);
+  expect(rows()).toHaveLength(2);
   expect(rows()[0].textContent).toContain("Studio A");
   fireEvent.click(screen.getByText("Reset"));
   await screen.findByLabelText("Filter threads");
@@ -152,12 +153,22 @@ test("B keeps a draft through an outage and drops it on Reset", async () => {
     target: { value: "Unsent draft" },
   });
   fireEvent.click(screen.getByText("Disconnect B"));
-  await screen.findByRole("heading", { name: "Server unavailable" });
-  expect(screen.getAllByText("Server unavailable")).toHaveLength(1);
+  await screen.findByRole("button", { name: /Retry now/ });
+  const input = screen.getByLabelText("Message");
+  expect(screen.getByDisplayValue("Unsent draft")).toBe(input);
+  fireEvent.change(input, { target: { value: "Edited offline" } });
+  expect(
+    screen.getByRole<HTMLButtonElement>("button", { name: "Send" }).disabled,
+  ).toBe(true);
+  const links = screen.getAllByRole("link", { name: /Studio A/ });
+  fireEvent.click(links[0]);
+  await screen.findByLabelText("Message");
+  fireEvent.click(screen.getAllByRole("link", { name: /Studio B/ })[0]);
+  await screen.findByDisplayValue("Edited offline");
   fireEvent.click(screen.getByText("Reconnect B"));
   expect(
     (await screen.findByLabelText<HTMLTextAreaElement>("Message")).value,
-  ).toBe("Unsent draft");
+  ).toBe("Edited offline");
   fireEvent.click(screen.getByText("Reset"));
   await openB();
   expect(screen.getByLabelText<HTMLTextAreaElement>("Message").value).toBe("");
@@ -212,7 +223,7 @@ test("readingPosition keeps disclosures and reading state through reconnect and 
   });
   fireEvent.scroll(feed, { target: { scrollTop: 200 } });
   fireEvent.click(screen.getByText("Disconnect B"));
-  await screen.findByRole("heading", { name: "Server unavailable" });
+  await screen.findByRole("button", { name: /Retry now/ });
   fireEvent.click(screen.getByText("Reconnect B"));
   const restored = await screen.findByText("Review history · completed");
   expect(restored.closest("details")?.open).toBe(true);
@@ -244,7 +255,7 @@ test("readingPosition captures the DOM when navigation beats scroll and toggle e
   feed.scrollTop = 320;
   step.open = true;
   fireEvent.click(screen.getByText("Disconnect B"));
-  await screen.findByRole("heading", { name: "Server unavailable" });
+  await screen.findByRole("button", { name: /Retry now/ });
   fireEvent.click(screen.getByText("Reconnect B"));
   const restored = await screen.findByText("Review history · completed");
   expect
@@ -264,12 +275,14 @@ test("lost reply on B is confirmed once on reconnect and preserves the next draf
   fireEvent.change(input, { target: { value: "Draft for B" } });
   await screen.findByText(/Delivery status unknown/);
   fireEvent.click(screen.getByText("Disconnect B"));
-  await screen.findByRole("heading", { name: "Server unavailable" });
+  await screen.findByRole("button", { name: /Retry now/ });
   fireEvent.click(screen.getByText("Reconnect B"));
   await screen.findByDisplayValue("Draft for B");
   const timeline = screen.getByRole("region", { name: "Conversation" });
   await within(timeline).findByText("Accepted on B");
-  expect(screen.queryByText(/Delivery status unknown/)).toBeNull();
+  await waitFor(() =>
+    expect(screen.queryByText(/Delivery status unknown/)).toBeNull(),
+  );
   expect(screen.getAllByText("Accepted on B")).toHaveLength(1);
   expect(storage).not.toHaveBeenCalled();
 });
