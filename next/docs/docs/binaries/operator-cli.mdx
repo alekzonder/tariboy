@@ -276,6 +276,27 @@ confirm these actions. Select Delete or Reset and press Enter. Password
 prompts, module approval and streaming commands use the regular CLI
 terminal. Keep output private, especially one-time tokens, history and logs.
 
+### Remembered New thread settings
+
+F3, `/new` and **New session → Thread** reopen the last available harness.
+Each harness keeps its own model, effort and permissions. Selecting an option
+or accepting an edit saves it immediately, even if you later choose
+**Discard changes** or creation fails. To clear a custom model or effort,
+delete its text and press Enter. Esc cancels an unfinished edit.
+**Create with these settings** takes priority, including blank fields.
+
+**Full access** can carry over to another directory. Check **Access** before
+creating a thread. To change it, expand **Access**, select **Permissions**
+and press F7. Choose a supported policy explicitly if the saved one is
+unavailable. **Default** selects the harness's native permission settings.
+
+The TUI keeps a private JSON file under `tariboy-next/tui/` in the OS user
+configuration directory for each CLI context, target, installation and
+account. Settings survive restarts and are separate from the Web UI.
+Without a verified identity, choices last only for the current connection.
+Editing or forking threads, creating agents and using individual CLI
+commands leave these settings unchanged.
+
 ### Session permissions
 
 Use F7 on Permissions in the thread or agent form, or pass

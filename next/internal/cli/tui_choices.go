@@ -159,7 +159,7 @@ func (f *commandForm) harnessOptions(field ck.Field, mode, name string) fieldOpt
 	if spec.Support == harnesskit.Unsupported {
 		return fieldOptions{help: "Unsupported by " + name + " in " + mode}
 	}
-	if field.Key == "permission_mode" {
+	if field.Key == "permission_mode" && f.thread == nil {
 		return fieldOptions{help: "Check available permissions on the server", command: "harness inspect", params: map[string]string{
 			"name": name, "mode": mode,
 		}}
@@ -190,12 +190,16 @@ func (m *workspace) pickSetting(p *page) tea.Cmd {
 		}
 		return nil
 	}
+	thread := p.form.thread
 	run := m.runner(o.command, formArgs(m.commands[o.command].Definition, nil, o.params), true)
 	return m.loadPage(o.command, func() apply {
 		data, err := run()
 		return func() tea.Cmd {
 			if err != nil {
 				return m.showText(o.command, err.Error())
+			}
+			if thread != p.form.thread {
+				return m.showText(o.command, "Connection changed. Open the list again.")
 			}
 			return m.settingMenu(p, data)
 		}
@@ -221,11 +225,7 @@ func (m *workspace) settingMenu(p *page, data []byte) tea.Cmd {
 		}
 		values = info.Fields[field.Key].Values
 		if field.Key == "permission_mode" {
-			caps, _ := f.harnessCatalog(f.values["harness"], f.mode())
-			values = slices.DeleteFunc(values, func(v string) bool { return !slices.Contains(caps.Fields[field.Key].Values, v) })
-			if f.installed != nil && info.Harness == caps.Harness {
-				f.installed[info.Harness] = info.Installed
-			}
+			values = f.permissionChoices(p, info.Capabilities)
 		}
 		if info.Stale {
 			title += " · cached"
@@ -278,10 +278,28 @@ func (m *workspace) settingMenu(p *page, data []byte) tea.Cmd {
 	return m.openSettingChoices(p, title, values, grants, details)
 }
 
+func (f *commandForm) permissionChoices(p *page, info harnesskit.Capabilities) []string {
+	caps, _ := f.harnessCatalog(f.values["harness"], f.mode())
+	values := slices.DeleteFunc(info.Fields["permission_mode"].Values, func(v string) bool { return !slices.Contains(caps.Fields["permission_mode"].Values, v) })
+	if info.Harness != caps.Harness {
+		return values
+	}
+	if f.installed != nil {
+		f.installed[info.Harness] = info.Installed
+	}
+	if c := f.thread; c != nil && c.check != nil && c.check.query.model == f.options.params["model"] && info.Mode == f.mode() {
+		// The operator's lookup supersedes an older background check.
+		c.check = &threadCheck{query: c.check.query, installed: info.Installed, policies: values}
+		f.applyThreadChoices(p)
+	}
+	return values
+}
+
 func (m *workspace) openSettingChoices(p *page, title string, values, grants []string, details map[string]string) tea.Cmd {
 	f := p.form
 	field := f.def.Fields[p.cursor]
 	selected := f.selectedValue(field)
+	thread := f.thread
 	var items []choice
 	for _, v := range values {
 		label, detail := cmp.Or(v, "Native default"), details[v]
@@ -319,8 +337,12 @@ func (m *workspace) openSettingChoices(p *page, title string, values, grants []s
 				b, _ := json.Marshal(grants)
 				v = string(b)
 			}
-			if v != selected {
-				f.chooseValue(p, v)
+			if f.thread == thread {
+				if v != selected || thread != nil && f.editing {
+					f.chooseValue(p, v)
+				} else if thread != nil {
+					f.rememberThreadChoice(field.Key, v)
+				}
 			}
 			m.pages = m.pages[:len(m.pages)-1]
 			return f.input.Focus()
@@ -335,7 +357,8 @@ func (m *workspace) openSettingChoices(p *page, title string, values, grants []s
 
 func (f *commandForm) chooseValue(p *page, value string) {
 	f.input.SetValue(value)
-	if !f.editing {
+	if !f.editing || f.thread != nil {
+		f.editing = false
 		f.save(p)
 		switch f.def.Fields[p.cursor].Key {
 		case "execution_mode":
@@ -371,6 +394,9 @@ func (f *commandForm) validSettings(p *page) bool {
 		}
 	}
 	name, permission := f.values["harness"], f.values["permission_mode"]
+	if f.thread != nil && !f.validThreadChoices(p) {
+		return false
+	}
 	if !f.grouped() || name == "" {
 		return true
 	}
@@ -391,6 +417,9 @@ func (f *commandForm) validSettings(p *page) bool {
 	subject := harnesskit.Agent
 	if strings.HasPrefix(f.key, "thread ") && harnesskit.DescribeMode(f.mode()).Send {
 		subject = harnesskit.Thread
+	}
+	if f.thread != nil {
+		caps.Fields["permission_mode"] = harnesskit.Field{Values: f.thread.check.policies}
 	}
 	if _, err := harnesskit.ResolvePermission(subject, permission, caps); err != nil {
 		f.focusField(p, "permission_mode")
