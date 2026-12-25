@@ -44,7 +44,7 @@ func (s *Threads) processSpec(t Thread) execution.Spec {
 		return spec
 	}
 	return execution.Spec{
-		Agent: t.ID, IterationID: t.RunID, IterationDir: s.dir(t), Socket: s.target(t).Socket,
+		Standalone: true, PrepareProxy: s.r.opts.PrepareProxy, Agent: t.ID, IterationID: t.RunID, IterationDir: s.dir(t), Socket: s.target(t).Socket,
 		Mode: t.ExecutionMode, Harness: t.Harness, Model: t.Model, Effort: t.Effort, PermissionMode: t.PermissionMode,
 		SessionID: t.SessionID, HarnessOptions: t.HarnessOptions, Idle: s.r.opts.ThreadIdleTimeout,
 		CWD: t.CWD, ShimBin: s.r.opts.ShimBin, Env: s.r.opts.Environment,
@@ -83,7 +83,7 @@ func (s *Threads) sendProcess(ctx context.Context, t *Thread, p ThreadSend) erro
 	if t.Status == "new" && t.RunID == "" {
 		return s.launchThread(ctx, t, p.Text)
 	}
-	if t.RunID == "" || t.Proxied != (s.r.opts.PrepareThreadMode != nil) {
+	if t.RunID == "" || t.Proxied != (s.r.opts.PrepareThreadMode != nil || s.r.opts.PrepareProxy != nil) {
 		return harnesskit.ErrBusy
 	}
 	spec := s.processSpec(*t)
@@ -126,7 +126,7 @@ func (s *Threads) terminal(ctx context.Context, id, run string) (execution.Spec,
 	if m.Agent != "" {
 		return s.r.Iterations.live(ctx, m.IterationID)
 	}
-	if m.Proxied != (s.r.opts.PrepareThreadMode != nil) {
+	if m.Proxied != (s.r.opts.PrepareThreadMode != nil || s.r.opts.PrepareProxy != nil) {
 		return execution.Spec{}, harnesskit.ErrBusy
 	}
 	spec := s.processSpec(Thread{Metadata: m})

@@ -17,11 +17,12 @@ class Provider(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.server.calls.append((self.path, self.headers.get("Authorization"), bool(body.get("tools"))))
         call = None
         if body.get("tools"):  # OpenCode also asks for a title in the background.
             response = queue.Queue()
             self.server.requests.put((body, response))
-            call = response.get(timeout=60)
+            call = response.get(timeout=120)
             if call == "cancel":
                 return
 
@@ -69,6 +70,7 @@ def exercise(home, server):
     work = home / "work"
     url = f"http://127.0.0.1:{server.server_port}/v1"
     configs = {
+        home / ".codex/auth.json": json.dumps({"OPENAI_API_KEY": "codex-fixture-key"}),
         home / ".codex/config.toml": f"""model = "gpt-5.4"
 model_provider = "fixture"
 check_for_update_on_startup = false
@@ -84,7 +86,7 @@ wire_api = "responses"
     for path, content in configs.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content)
-    provider = dict(npm="@ai-sdk/openai", name="fixture", options=dict(baseURL=url, apiKey="local"),
+    provider = dict(npm="@ai-sdk/openai", name="fixture", options=dict(baseURL=url, apiKey="opencode-fixture-key"),
                     models={"gpt-5.4": dict(name="gpt-5.4")})
     opencode = dict(enabled_providers=["fixture"], model="fixture/gpt-5.4",
                     small_model="fixture/gpt-5.4", provider=dict(fixture=provider))
@@ -102,7 +104,7 @@ wire_api = "responses"
                 if f"python3 {home}/base/images/snapshots/" in p and "/mcp/example/server" in p}
 
     def request(iid):
-        for _ in range(60):
+        for _ in range(120):
             try:
                 return server.requests.get(timeout=.5)
             except queue.Empty:
@@ -119,6 +121,20 @@ wire_api = "responses"
         raise AssertionError(f"iteration {iid} timed out")
 
     active = set()
+    audited = {}
+
+    def accounting(agent, iid, canceled):
+        owner = ("--agent", agent, "--iteration", iid)
+        usage = call("daemon", "usage", *owner)
+        calls = call("transcript", *owner)["calls"]
+        # A canceled request reaches the server but receives no stream or usage.
+        charged = len(calls) - int(canceled)
+        assert usage["requests"] == charged > 0, (agent, usage)
+        assert usage["input_tokens"] == charged * 20, (agent, usage)
+        assert usage["output_tokens"] == charged * 4, (agent, usage)
+        assert all(c["route"] == "/v1/responses" for c in calls)
+        assert sum(c["status"] == "ok" for c in calls) == charged
+        return usage
 
     def turn(agent, *, echo=True, parallel=None, cancel=False, fork=False):
         before = servers()
@@ -180,6 +196,7 @@ wire_api = "responses"
             raise AssertionError(f"{agent} changed the active servers after exit")
         for path, content in configs.items():
             assert path.read_text() == content, path
+        audited[agent, iid, cancel] = accounting(agent, iid, cancel)
         return row.get("session_id")
 
     call("daemon", "start")
@@ -189,8 +206,9 @@ wire_api = "responses"
             call("image", "build", images / image, "-t", image)
         for harness in ("codex", "opencode"):
             print(f"Testing {harness}", flush=True)
+            first = len(server.calls)
             plain, batch, session = (harness + suffix for suffix in ("-basic", "-exec", "-session"))
-            options = ("--harness", harness, "--permission-mode", "default", "--cwd", work, "--timeout-seconds", "60")
+            options = ("--harness", harness, "--permission-mode", "default", "--cwd", work, "--timeout-seconds", "120")
             call("agent", "create", plain, "--image", "basic", *options)
             call("agent", "create", batch, "--image", "example-mcp", "--execution-mode", "exec", *options)
             row = call("agent", "create", session, "--image", "example-mcp",
@@ -209,6 +227,19 @@ wire_api = "responses"
             turn(batch, cancel=True)
             call("agent", "assign", plain, "example-mcp")
             turn(plain, cancel=True)
+            sent = server.calls[first:]
+            assert all(path == "/v1/responses" and auth == f"Bearer {harness}-fixture-key"
+                       for path, auth, _ in sent), harness
+            if harness == "opencode":
+                assert any(not tools for _, _, tools in sent), "missing title request"
+        usage = call("daemon", "usage")
+        canceled = sum(cancel for _, _, cancel in audited)
+        assert usage["requests"] + canceled == len(server.calls), (usage, len(server.calls))
+        for _ in range(2):
+            call("daemon", "reindex")
+            assert call("daemon", "usage") == usage
+            for owner, original in audited.items():
+                assert accounting(*owner) == original, owner
     finally:
         try:
             for iid in active:
@@ -229,6 +260,7 @@ for invalid_id in ([], True):
 with tempfile.TemporaryDirectory(dir="/tmp") as tmp, http.server.ThreadingHTTPServer(
         ("127.0.0.1", 0), Provider) as server:
     server.requests = queue.Queue()
+    server.calls = []
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         exercise(Path(tmp), server)

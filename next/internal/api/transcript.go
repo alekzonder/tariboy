@@ -33,11 +33,11 @@ func accounting(ctx context.Context, r *core.Runtime, thread string) (string, []
 }
 
 func proxyCommands(a *API, proxy *aiproxy.Proxy, r *core.Runtime) error {
-	disabled := diagnostickit.New("proxy.disabled", "AI proxy disabled").WithHint("Usage and transcripts require proxy.enabled on the daemon.")
+	unavailable := diagnostickit.New("proxy.unavailable", "AI proxy unavailable")
 	return errors.Join(
 		bind(a, "daemon.usage", "Show model usage and cost", "", "", func(ctx context.Context, o aiproxy.Owner) (aiproxy.Usage, error) {
 			if proxy == nil {
-				return aiproxy.Usage{}, disabled
+				return aiproxy.Usage{}, unavailable
 			}
 			if o.Thread == "" {
 				return proxy.Usage(ctx, o.Agent, o.Iteration)
@@ -56,13 +56,13 @@ func proxyCommands(a *API, proxy *aiproxy.Proxy, r *core.Runtime) error {
 		}),
 		bind(a, "daemon.reindex", "Rebuild the AI proxy request index", "", "", func(ctx context.Context, _ struct{}) (struct{}, error) {
 			if proxy == nil {
-				return struct{}{}, disabled
+				return struct{}{}, unavailable
 			}
 			return struct{}{}, proxy.Reindex(ctx)
 		}),
 		bind(a, "core.transcript", "Read AI proxy calls for an iteration or thread", "", "", func(ctx context.Context, p transcriptParams) (aiproxy.Page, error) {
 			if proxy == nil {
-				return aiproxy.Page{}, disabled
+				return aiproxy.Page{}, unavailable
 			}
 			o := aiproxy.Owner{Agent: p.Agent, Iteration: p.Iteration, Thread: p.Thread}
 			if !o.Valid() || p.After < 0 {

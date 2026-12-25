@@ -70,15 +70,14 @@ def exercise(tmp, port):
     assert failure.returncode and b"missing VERSION" in failure.stderr
     assert list(base.iterdir()) == [base / "legacy"] and not runtime.exists()
     (base / "legacy").unlink()
-    key = tmp / "key"
-    key.write_text("private-key")
-    key.chmod(0o600)
+    env["OPENAI_API_KEY"] = "private-key"
+    (tmp / "opencode").symlink_to(Path("core/internal/testdata/opencode").resolve())
+    env["OPENCODE_CONFIG_CONTENT"] = json.dumps({
+        "provider": {"custom": {"npm": "@ai-sdk/openai", "options": {"baseURL": f"http://127.0.0.1:{port}/v1"}}}
+    })
     config = tmp / "external.yaml"
     config.write_text(f"""proxy:
-  enabled: true
-  transcript_bodies: true
-  openai_url: http://127.0.0.1:{port}
-  openai_key_file: {key}
+  openai_url: http://127.0.0.1:{port}/v1
   input_per_million: 1
   output_per_million: 2
 """)
@@ -94,18 +93,16 @@ test "$1" = exec
 for arg; do
   case "$arg" in model_providers.tariboy.base_url=*) OPENAI_BASE_URL=$(printf '%s' "${arg#*=}" | tr -d '"');; esac
 done
-test "$OPENAI_API_KEY" = sk-local
-fetch() { curl --noproxy '*' -fsS --max-time 4 -d '{"input":"private-prompt"}' "$OPENAI_BASE_URL/responses" >/dev/null; }
+test "$OPENAI_API_KEY" = private-key
+fetch() { curl -H "Authorization: Bearer $OPENAI_API_KEY" --noproxy '*' -fsS --max-time 4 -d '{"input":"private-prompt"}' "$OPENAI_BASE_URL/responses" >/dev/null; }
 fetch
 touch "$HOME/ready"
 while ! test -f "$HOME/resume"; do sleep 0.05; done
 fetch
 """)
     stub.chmod(0o700)
-    for phase in ("off", "first", "restart"):
+    for phase in ("initial", "first", "restart"):
         args = [binary, "--config", config]
-        if phase == "off":
-            args.append("--proxy=false")
         daemon = subprocess.Popen(args, env=env)
         try:
             def ready():
@@ -115,8 +112,8 @@ fetch
             identity = call(path, "daemon.status")
             assert identity["pid"] == daemon.pid
             assert identity["instance"].startswith("daemon_")
-            if phase == "off":
-                assert not (base / "aiproxy").exists()
+            if phase == "initial":
+                assert call(path, "daemon.usage")["requests"] == 0
                 assert not call(path, "core.module.list")
                 call(path, "core.image.build", source=str(image), name="sample")
                 call(path, "core.agent.create", name="alice", image="sample", harness="codex", execution_mode="exec", timeout_seconds=45)
@@ -149,6 +146,22 @@ fetch
                 raw = cli("transcript", *owner, "--after", str(calls[0]["id"]), "--raw")["calls"]
                 assert len(raw) == 1 and base64.b64decode(raw[0]["request"]) == b'{"input":"private-prompt"}'
                 assert cli("daemon", "usage", *owner) == usage
+
+                tid = cli("thread", "create", "--harness", "opencode", "--cwd", str(tmp),
+                          "--permission-mode", "default")["id"]
+                try:
+                    for turn in range(1, 4):
+                        cli("thread", "send", tid, "test-model-request")
+                        wait(lambda: cli("thread", "get", tid)["status"] == "ready", daemon)
+                        data = cli("daemon", "usage", "--thread", tid)
+                        assert data["requests"] == turn and data["output_tokens"] == turn * 5, data
+                        if turn == 2:
+                            cli("thread", "unload", tid)
+                    cli("daemon", "reindex")
+                    assert len(cli("transcript", "--thread", tid)["calls"]) == 3
+                    assert cli("daemon", "usage", "--thread", tid) == data
+                finally:
+                    cli("thread", "unload", tid)
             call(path, "daemon.shutdown", instance=identity["instance"])
             assert daemon.wait(timeout=8) == 0
         finally:

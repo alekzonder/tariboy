@@ -178,7 +178,7 @@ func (s *Threads) ensure(ctx context.Context, t *Thread) error {
 		return harnesskit.ErrSessionLost
 	}
 	if t.RunID != "" {
-		if t.Proxied != (s.r.opts.PrepareThreadMode != nil) {
+		if t.Proxied != (s.r.opts.PrepareThreadMode != nil || s.r.opts.PrepareProxy != nil) {
 			return errors.New("unload the thread to apply proxy changes")
 		}
 		if t.Status == "starting" || t.Status == "uncertain" {
@@ -205,16 +205,16 @@ func (s *Threads) openThread(ctx context.Context, t *Thread, prompt, forkID stri
 	}
 	o := s.r.opts
 	t.RunID, t.Status, t.Reason, t.ExitCode = "run_"+uuid.NewString(), "starting", "", nil
-	t.Proxied = o.PrepareThreadMode != nil
+	t.Proxied = o.PrepareThreadMode != nil || o.PrepareProxy != nil
 	if err := s.save(ctx, t); err != nil {
 		return err
 	}
 	var url string
 	var err error
-	if t.Proxied {
+	if o.PrepareThreadMode != nil {
 		url, err = o.PrepareThreadMode(ctx, t.ID, t.RunID, t.Harness, t.ExecutionMode)
 		if (err != nil || url == "") && len(diagnostickit.Public(err)) == 0 {
-			err = diagnostickit.New("proxy.lease", fmt.Sprintf("%s %s: provider key or lease unavailable", t.Harness, t.ExecutionMode))
+			err = diagnostickit.New("proxy.lease", fmt.Sprintf("%s %s: proxy lease unavailable", t.Harness, t.ExecutionMode))
 		}
 	}
 	if err == nil {

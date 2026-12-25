@@ -21,7 +21,7 @@ make build-module echo BINDIR="$tmp/bin"
 
 cd "$tmp"
 mkdir image
-printf 'proxy:\n  enabled: false\n' > external.yaml
+printf '{}\n' > external.yaml
 printf 'schema_version: 4\ncapabilities:\n  - name: mail\nprompts:\n  - file: ./role.md\n' > image/Tariboyfile.yaml
 echo exchange > image/role.md
 cat > stub <<'STUB'
@@ -116,7 +116,7 @@ def launch(daemon):
     wait(lambda: any(runtime.glob("*/daemon.json")))
     assert call("daemon", "status")["pid"] == daemon.pid
     assert call("module", "list") == []
-    assert not (base / "aiproxy").exists()
+    assert (base / "aiproxy/proxy.db").is_file()
     missing = run("image", "build", ".", "--name", "sample", check=False)
     assert missing.returncode == 1 and b"Tariboyfile.yaml" in missing.stderr, missing
     assert b"Usage:" not in missing.stderr

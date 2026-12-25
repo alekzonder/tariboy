@@ -446,10 +446,13 @@ type SchemaCoreTranscriptPage struct {
 	Warning *string                    `json:"warning,omitempty"`
 }
 type SchemaCoreTranscriptUsage struct {
-	CostUsd      float64 `json:"cost_usd"`
-	InputTokens  int64   `json:"input_tokens"`
-	OutputTokens int64   `json:"output_tokens"`
-	Requests     int64   `json:"requests"`
+	CacheReadTokens  *int64  `json:"cache_read_tokens,omitempty"`
+	CacheWriteTokens *int64  `json:"cache_write_tokens,omitempty"`
+	CostUsd          float64 `json:"cost_usd"`
+	InputTokens      int64   `json:"input_tokens"`
+	OutputTokens     int64   `json:"output_tokens"`
+	Requests         int64   `json:"requests"`
+	UnpricedRequests *int64  `json:"unpriced_requests,omitempty"`
 }
 type SchemaDaemonChangedError struct {
 	Code    int              `json:"code"`
@@ -586,10 +589,13 @@ type SchemaDaemonStreamedError struct {
 	Message string           `json:"message"`
 }
 type SchemaDaemonUsageUsage struct {
-	CostUsd      float64 `json:"cost_usd"`
-	InputTokens  int64   `json:"input_tokens"`
-	OutputTokens int64   `json:"output_tokens"`
-	Requests     int64   `json:"requests"`
+	CacheReadTokens  *int64  `json:"cache_read_tokens,omitempty"`
+	CacheWriteTokens *int64  `json:"cache_write_tokens,omitempty"`
+	CostUsd          float64 `json:"cost_usd"`
+	InputTokens      int64   `json:"input_tokens"`
+	OutputTokens     int64   `json:"output_tokens"`
+	Requests         int64   `json:"requests"`
+	UnpricedRequests *int64  `json:"unpriced_requests,omitempty"`
 }
 type CoreAgentActivityParams struct {
 	After *string `json:"after,omitempty"`

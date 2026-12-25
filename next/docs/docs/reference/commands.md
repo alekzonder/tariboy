@@ -168,8 +168,8 @@ PATH when available. Inspect starts the installed CLI for metadata without sendi
 Use a trusted project directory. The CLI defaults to the current directory
 and resolves it locally. Supply an absolute `cwd` to `core.harness.inspect`
 over RPC or omit it to use the daemon directory. Mode defaults to session.
-Use a bare model ID for managed OpenCode. Managed inspection uses isolated
-settings without issuing a proxy lease.
+OpenCode accepts a qualified `provider/model` or the configured default.
+Inspection checks the routes without issuing a proxy lease.
 
 Model and effort choices are suggestions. You can enter an alias or another
 ID even if the CLI omits it. Check effort again when changing models.

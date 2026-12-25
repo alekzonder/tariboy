@@ -46,7 +46,12 @@ publicly. Terminal access has the same checks as operator RPC.
 
 ## Credentials and control
 
-Use separate private files for [proxy credentials](architecture/ai-proxy.mdx).
+Sign into the provider CLI on the daemon host. The [local proxy](architecture/ai-proxy.mdx)
+forwards the client's authorization to its verified upstream. Keep the
+daemon's environment, user profiles and working directories trusted.
+By default transcripts include request and response bodies. They may
+contain source code or secrets. Set `proxy.transcript_bodies: false`
+before startup to keep only metadata and usage for new calls.
 Treat lease URLs as secrets. Budget accounting can understate actual spend.
 Stop agents explicitly to prevent further work. A daemon shutdown leaves
 active shims running. See [module access](architecture/modules.mdx).

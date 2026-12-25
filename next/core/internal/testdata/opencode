@@ -1,7 +1,17 @@
 #!/usr/bin/env python3
 import hashlib,json,sys,os
 if sys.argv[1:]==["--help"]: print("--standalone"); sys.exit()
-if sys.argv[1:]==["debug","config","--standalone"]: print(open(os.path.join(os.environ["OPENCODE_CONFIG_DIR"],"opencode.json")).read()); sys.exit()
+model="custom/alias"
+if sys.argv[1:]==["models","--standalone"]: print(model); sys.exit()
+config=json.loads(os.getenv("OPENCODE_CONFIG_CONTENT") or "{}")
+if sys.argv[1:]==["debug","config","--standalone"]:
+ profile=dict(model=model,provider=dict(custom=dict(npm="@ai-sdk/openai",options=dict(baseURL="http://127.0.0.1:1/v1"))))
+ if os.getenv("OPENCODE_CONFIG_DIR"):
+  with open(os.path.join(os.environ["OPENCODE_CONFIG_DIR"],"opencode.json")) as f: profile.update(json.load(f))
+ profile.update(config)
+ print(json.dumps(profile))
+ sys.exit()
+model=config.get("model",model)
 session=open("session-id").read() if os.path.exists("session-id") else "native"
 def send(**msg): print(json.dumps(msg),flush=True)
 def delta(text): send(method="session/update",params=dict(sessionId=session,update=dict(sessionUpdate="agent_message_chunk",content=dict(type="text",text=text))))
@@ -14,17 +24,26 @@ for line in sys.stdin:
  if os.path.exists("history-methods"):
   with open("history-methods","a") as log: print(method,file=log)
  if method=="initialize": send(id=m["id"],result=dict(protocolVersion=1,_meta=dict(steering=dict(supported=mode=="steer")),agentInfo=dict(version="2.5.1"),agentCapabilities=dict(loadSession=not os.path.exists("volatile"))))
- elif method=="session/new": send(id=m["id"],result=dict(sessionId=session,configOptions=[dict(id="model",currentValue="tariboy/fake")]))
+ elif method=="session/new": send(id=m["id"],result=dict(sessionId=session,configOptions=[dict(id="model",currentValue=model)]))
  elif method=="session/load":
   if mode=="temporary": sys.exit()
   if mode=="lost" or os.path.exists("lost"): send(id=m["id"],error=dict(code=-32002,message="Resource not found",data=dict(sessionId=session)))
   else:
    assert m["params"]["sessionId"]==session
    delta("history" if session=="native" else session)
-   send(id=m["id"],result=dict(configOptions=[dict(id="model",currentValue="tariboy/fake")]))
+   send(id=m["id"],result=dict(configOptions=[dict(id="model",currentValue=model)]))
  elif method=="session/prompt":
   turn=m["id"]
   prompt=m["params"]["prompt"][0]["text"]
+  if prompt=="test-model-request":
+   import urllib.request
+   url=config["provider"]["custom"]["options"]["baseURL"]
+   assert "/r/custom/v1" in url
+   req=urllib.request.Request(url+"/responses",b'{"input":"private-prompt"}',
+                              {"Authorization":"Bearer "+os.environ["OPENAI_API_KEY"]})
+   with urllib.request.urlopen(req,timeout=4) as resp: json.load(resp)
+   send(id=turn,result=dict(stopReason="end_turn"))
+   continue
   if os.path.isfile("check-attachments"):
    root=os.path.realpath("../data/attachments")
    digests=[]

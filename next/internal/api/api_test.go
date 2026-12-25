@@ -26,12 +26,12 @@ func TestOffline(t *testing.T) {
 	if err := a.Registry.Call(t.Context(), "daemon.status", nil, &got); err != nil || got != want {
 		t.Fatal(got, err)
 	}
-	if err := a.Registry.Call(t.Context(), "daemon.usage", nil, nil); err == nil || !strings.Contains(err.Error(), "disabled") {
+	if err := a.Registry.Call(t.Context(), "daemon.usage", nil, nil); err == nil || !strings.Contains(err.Error(), "unavailable") {
 		t.Fatal(err)
 	}
 	for _, method := range []string{"daemon.usage", "core.transcript"} {
 		rpc, ok := errors.AsType[*rpckit.Error](a.Registry.Call(t.Context(), method, nil, nil))
-		if !ok || !strings.Contains(string(rpc.Data), "proxy.disabled") {
+		if !ok || !strings.Contains(string(rpc.Data), "proxy.unavailable") {
 			t.Errorf("no public diagnostic for %s", method)
 		}
 	}

@@ -86,7 +86,7 @@ def verify(root):
     (image / "role.md").write_text("wait")
     try:
         initial = call("daemon", "start")
-        assert b"configuration differs" in call("--proxy", "update", "0.900.1", reject=True)
+        assert b"configuration differs" in call("--proxy-transcript-bodies=false", "update", "0.900.1", reject=True)
         assert call("daemon", "status") == initial
         call("image", "build", image, "--name", "sample")
         call("agent", "create", "worker", "--image", "sample", "--harness", "stub", "--permission-mode", "default")

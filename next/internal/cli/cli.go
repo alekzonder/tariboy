@@ -33,7 +33,7 @@ func parse(args []string) (options, error) {
 	} else {
 		o.machine = slices.Contains(args, "--json")
 	}
-	flags := config.Flags()
+	flags := config.LaunchFlags(&config.Config{})
 	flags.Func("context", "", func(name string) error {
 		if name == "" {
 			return errors.New("empty context")

@@ -100,8 +100,10 @@ the shim ends the run without granting access.
 
 Claude sessions run `claude -p` directly. Claude cannot safely steer an active turn.
 Wait for completion before sending
-another thread prompt. In proxy mode Claude ignores user, project and
-local settings files. Keep the same Claude configuration directory and
+another thread prompt. The daemon disables Claude settings sources
+to pin its proxy route. It preserves login variables from the operator's
+environment or user profile (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`
+and `CLAUDE_CODE_OAUTH_TOKEN`). Keep the same Claude configuration directory and
 working directory to read the native session history.
 
 ```sh

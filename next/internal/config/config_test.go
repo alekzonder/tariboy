@@ -58,7 +58,7 @@ func TestDefaultFileReadOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, err := Load(nil)
-	if err != nil || c.BaseDir != home || c.Listen != "" || c.Proxy.Enabled {
+	if err != nil || c.BaseDir != home || c.Listen != "" || !c.Proxy.Enabled || !c.Proxy.TranscriptBodies {
 		t.Fatal(c, err)
 	}
 }
@@ -304,5 +304,35 @@ func TestSplitDaemonFlags(t *testing.T) {
 	}
 	if _, _, err := Split([]string{"--runtime-dir"}); err == nil {
 		t.Fatal("accepted missing flag value")
+	}
+}
+
+func TestAutomaticProxy(t *testing.T) {
+	isolated(t)
+	c, err := Load(nil)
+	if err != nil || !c.Proxy.Enabled || !c.Proxy.TranscriptBodies {
+		t.Fatal(c.Proxy, err)
+	}
+	c, err = Load([]string{"--proxy-transcript-bodies=false"})
+	if err != nil || c.Proxy.TranscriptBodies {
+		t.Fatal(c.Proxy, err)
+	}
+	var out strings.Builder
+	Help(&out)
+	if strings.Contains(out.String(), "key-file") || strings.Contains(out.String(), "enable AI proxy") {
+		t.Fatal(out.String())
+	}
+}
+
+func TestProxyExplicitZeroRates(t *testing.T) {
+	file := filepath.Join(isolated(t), "config.yaml")
+	if err := os.WriteFile(file, []byte("proxy:\n  input_per_million: 0\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"--config", file}, {"--proxy-output-per-million=0"}} {
+		c, err := Load(args)
+		if err != nil || !c.Proxy.ExplicitRates {
+			t.Fatal(c.Proxy, err)
+		}
 	}
 }

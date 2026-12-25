@@ -31,6 +31,18 @@ func (s *Iterations) List(ctx context.Context, name string) ([]Iteration, error)
 	return s.store.List(ctx, name)
 }
 
+// Active verifies a retained lease against the recorded iteration and its live shim.
+func (s *Iterations) Active(ctx context.Context, agent, id string) (bool, error) {
+	it, err := s.Get(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil || it.Agent != agent || it.Status != "running" {
+		return false, err
+	}
+	return execution.Active(s.spec(it))
+}
+
 func (s *Iterations) active(ctx context.Context, name string) (bool, error) {
 	it, err := s.store.Latest(ctx, name)
 	if errors.Is(err, sql.ErrNoRows) {

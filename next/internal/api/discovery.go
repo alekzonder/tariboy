@@ -79,15 +79,13 @@ func (d *discoveryCache) inspect(ctx context.Context, p inspectRequest) (inspect
 		return result, nil
 	}
 	if d.managed {
-		if caps.RequiresProxyModel && p.Model == "" {
-			result.Notice = "Specify a model to inspect managed settings"
+		routes, err := c.ProxyRoutes(ctx)
+		if err != nil {
+			result.Notice = "Cannot verify the proxy route for these settings"
 			return result, nil
 		}
 		// Apply managed settings without granting discovery a live lease.
-		c.Proxy = &harnesskit.Proxy{Provider: caps.Provider, BaseURL: "http://127.0.0.1:0/v1"}
-		if err = c.Validate(ctx); err != nil {
-			return inspection{}, err
-		}
+		c.Proxy = &harnesskit.Proxy{Routes: routes, BaseURL: "http://127.0.0.1:0/v1"}
 		checked, err := harnesskit.Preflight(ctx, c)
 		if err != nil {
 			result.Version = checked.Version

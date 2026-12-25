@@ -3,14 +3,15 @@ package daemon
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"os"
 	"path/filepath"
 
 	"github.com/alekzonder/tariboy/next/core"
+	"github.com/alekzonder/tariboy/next/core/shim"
 	"github.com/alekzonder/tariboy/next/internal/api"
 	"github.com/alekzonder/tariboy/next/internal/config"
 	"github.com/alekzonder/tariboy/next/internal/version"
@@ -76,26 +77,13 @@ func Run(parent context.Context, c config.Config) (result error) {
 		}
 		return aiproxy.RemoveOfflineAgent(ctx, filepath.Join(c.BaseDir, "aiproxy"), name, removeFiles)
 	}
-	if c.Proxy.Enabled {
-		lease := func(ctx context.Context, owner aiproxy.Owner, run, name, mode string) (string, error) {
-			if err := proxyRoute(c.Proxy, name, mode); err != nil {
-				return "", err
-			}
-			env, err := proxy.PrepareOwner(ctx, owner, run)
-			if err != nil || env["TARIBOY_PROXY_URL"] == "" {
-				return "", diagnostickit.New("proxy.route", fmt.Sprintf("%s %s: proxy lease unavailable", name, mode))
-			}
-			return env["TARIBOY_PROXY_URL"], nil
-		}
-		opts.Prepare = func(ctx context.Context, a core.Agent, id string) (map[string]string, error) {
-			url, err := lease(ctx, aiproxy.Owner{Agent: a.Name, Iteration: id}, id, a.Harness, a.ExecutionMode)
-			return map[string]string{"TARIBOY_PROXY_URL": url}, err
-		}
-		opts.Finished = func(agent, id string) { proxy.Finished(agent, id) }
-		opts.PrepareThreadMode = func(ctx context.Context, id, run, harness, mode string) (string, error) {
-			return lease(ctx, aiproxy.Owner{Thread: id}, run, harness, mode)
-		}
-		opts.FinishedThread = func(id, run string) { proxy.FinishOwner(aiproxy.Owner{Thread: id}, run) }
+	opts.PrepareProxy = func(ctx context.Context, owner, run string, standalone bool, cfg harnesskit.Config) (*harnesskit.Proxy, *os.File, error) {
+		return prepareProxy(ctx, proxy, c.Proxy, owner, run, standalone, cfg)
+	}
+	opts.Finished = func(agent, id string) { proxy.Finished(agent, id) }
+	opts.FinishedThread = func(id, run string) { proxy.FinishOwner(aiproxy.Owner{Thread: id}, run) }
+	if err := c.CheckProxy(); err != nil {
+		return err
 	}
 	r, err := core.Open(opts)
 	if err != nil {
@@ -123,11 +111,9 @@ func Run(parent context.Context, c config.Config) (result error) {
 		return err
 	}
 	*logger = *log.Logger.With("component", "core")
-	if c.Proxy.Enabled {
-		proxy, err = openProxy(parent, c, r)
-		if err != nil {
-			return err
-		}
+	proxy, err = openProxy(parent, c, r)
+	if err != nil {
+		return err
 	}
 	d := instance{runtime: r, proxy: proxy, logger: log.Logger, identity: id}
 	return d.serve(parent, c)
@@ -135,51 +121,46 @@ func Run(parent context.Context, c config.Config) (result error) {
 
 func openProxy(ctx context.Context, c config.Config, r *core.Runtime) (*aiproxy.Proxy, error) {
 	p := c.Proxy
-	if p.OpenAIKeyFile == "" && p.AnthropicKeyFile == "" {
-		return nil, errors.New("proxy requires a provider key file")
-	}
-	opts := aiproxy.Config{Listen: p.Listen, OpenAIURL: p.OpenAIURL, AnthropicURL: p.AnthropicURL, InputPerMillion: p.InputPerMillion, OutputPerMillion: p.OutputPerMillion, AgentBudget: p.AgentBudget, IterationBudget: p.IterationBudget}
-	opts.TranscriptBodies, opts.TranscriptDir = p.TranscriptBodies, c.BaseDir
-	for _, item := range []struct {
-		path string
-		key  *string
-	}{{p.OpenAIKeyFile, &opts.OpenAIKey}, {p.AnthropicKeyFile, &opts.AnthropicKey}} {
-		if item.path == "" {
-			continue
-		}
-		key, err := config.ReadToken(item.path)
-		if err != nil {
-			return nil, err
-		}
-		*item.key = key
-	}
-	opts.ActiveThread = func(id, run string) (bool, error) { return r.Threads.Active(ctx, id, run) }
-	opts.Active = func(agent, id string) (bool, error) {
-		it, err := r.Iterations.Get(ctx, id)
-		if errors.Is(err, sql.ErrNoRows) {
-			return false, nil
-		}
-		return it.Agent == agent && it.Status == "running", err
+	opts := aiproxy.Config{
+		Listen: p.Listen, InputPerMillion: p.InputPerMillion, OutputPerMillion: p.OutputPerMillion,
+		AgentBudget: p.AgentBudget, IterationBudget: p.IterationBudget,
+		TranscriptBodies: p.TranscriptBodies, TranscriptDir: c.BaseDir,
+		AutoPricing: !p.ExplicitRates, RefreshPrices: true,
+		RecoverListener: func(token string) (net.Listener, error) { return shim.RecoverProxy(c.RuntimeDir, token) },
+		VerifyPeer: func(token, peer, addr string) bool {
+			return ownsConnection(shim.ProxyGroup(c.RuntimeDir, token), peer, addr)
+		},
+		ActiveThread: func(id, run string) (bool, error) { return r.Threads.Active(ctx, id, run) },
+		Active:       func(agent, id string) (bool, error) { return r.Iterations.Active(ctx, agent, id) },
 	}
 	return aiproxy.Open(filepath.Join(c.BaseDir, "aiproxy"), opts)
 }
 
-func proxyRoute(p config.Proxy, name, mode string) error {
-	c, err := harnesskit.Catalog(name, mode)
+func prepareProxy(ctx context.Context, proxy *aiproxy.Proxy, p config.Proxy, name, run string, standalone bool, cfg harnesskit.Config) (*harnesskit.Proxy, *os.File, error) {
+	o := aiproxy.Owner{Agent: name, Iteration: run}
+	if standalone {
+		o = aiproxy.Owner{Thread: name}
+	}
+	cfg.Proxy = &harnesskit.Proxy{Routes: map[string]harnesskit.Route{"openai": {BaseURL: p.OpenAIURL}, "anthropic": {BaseURL: p.AnthropicURL}}}
+	routes, err := cfg.ProxyRoutes(ctx)
 	if err != nil {
-		if mode != "session" {
-			return harnesskit.ErrUnsupported
-		}
-		c, err = harnesskit.Catalog(name, "exec")
-		if err != nil {
-			return harnesskit.ErrUnsupported
-		}
+		return nil, nil, diagnostickit.New("proxy.route", fmt.Sprintf("%s %s: cannot verify proxy route", cfg.Harness, cfg.Mode)).WithHint("Check the installed CLI, provider and model. Confirm custom endpoints outside the project.").WithCause(err)
 	}
-	if c.Mode != mode || c.Provider != "anthropic" && c.Provider != "openai" {
-		return diagnostickit.New("proxy.route", fmt.Sprintf("%s %s: no verified proxy route", name, mode))
+	if routes == nil {
+		return nil, nil, nil
 	}
-	if c.Provider == "anthropic" && p.AnthropicKeyFile == "" || c.Provider == "openai" && p.OpenAIKeyFile == "" {
-		return diagnostickit.New("proxy.route", fmt.Sprintf("%s %s: missing %s provider key", name, mode, c.Provider))
+	bindings := make(map[string]aiproxy.Route, len(routes))
+	for id, r := range routes {
+		bindings[id] = aiproxy.Route{Provider: r.Provider, BaseURL: r.BaseURL, Public: cfg.PublicProxyEndpoint()}
 	}
-	return nil
+	url, err := proxy.PrepareRoutes(ctx, o, run, bindings)
+	if err != nil {
+		return nil, nil, diagnostickit.New("proxy.lease", fmt.Sprintf("%s %s: proxy lease unavailable", cfg.Harness, cfg.Mode)).WithCause(err)
+	}
+	f, err := proxy.ListenerFile()
+	if err != nil {
+		proxy.FinishOwner(o, run)
+		return nil, nil, err
+	}
+	return &harnesskit.Proxy{BaseURL: url, Routes: routes}, f, nil
 }

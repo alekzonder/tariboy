@@ -23,6 +23,7 @@ type SessionConfig struct {
 	SessionTarget
 	Config        harnesskit.Config
 	Dir, ProxyURL string
+	ProxyRoutes   map[string]harnesskit.Route `json:",omitempty"`
 	Prompt        string
 	Policy        string
 	Idle          time.Duration
@@ -118,7 +119,17 @@ func sessionMain() error {
 	s.Config.Env = os.Environ()
 	s.Config.StartupLease = lock
 	if s.ProxyURL != "" {
-		s.Config.Proxy = &harnesskit.Proxy{BaseURL: s.ProxyURL}
+		s.Config.Proxy = &harnesskit.Proxy{BaseURL: s.ProxyURL, Routes: s.ProxyRoutes}
+		if s.ProxyRoutes != nil {
+			syscall.CloseOnExec(4)
+			listener := os.NewFile(4, "proxy")
+			defer listener.Close()
+			release, err := holdProxy(listener, s.Socket, s.ProxyURL)
+			if err != nil {
+				return err
+			}
+			defer release()
+		}
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()

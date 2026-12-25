@@ -28,9 +28,12 @@ func launch(ctx context.Context, s SessionSpec, spec *Spec) error {
 		return harnesskit.ErrInvalid
 	}
 	session := harnesskit.DescribeMode(s.Config.Mode).Session
-	s.Config.Env = s.Env
-	if s.ProxyURL != "" {
-		s.Config.Proxy = &harnesskit.Proxy{BaseURL: s.ProxyURL}
+	listener, err := s.prepareProxy(ctx, spec)
+	if listener != nil {
+		defer listener.Close()
+	}
+	if err != nil {
+		return err
 	}
 	if err := s.preflight(ctx); err != nil {
 		return err
@@ -73,6 +76,9 @@ func launch(ctx context.Context, s SessionSpec, spec *Spec) error {
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.ExtraFiles = []*os.File{lock}
+	if listener != nil {
+		cmd.ExtraFiles = append(cmd.ExtraFiles, listener)
+	}
 	if err = ctx.Err(); err != nil {
 		return err
 	}
@@ -81,6 +87,26 @@ func launch(ctx context.Context, s SessionSpec, spec *Spec) error {
 	}
 	go cmd.Wait()
 	return nil
+}
+
+func (s *SessionSpec) prepareProxy(ctx context.Context, spec *Spec) (*os.File, error) {
+	s.Config.Env = s.Env
+	if s.ProxyURL != "" {
+		s.Config.Proxy = &harnesskit.Proxy{BaseURL: s.ProxyURL}
+	}
+	if spec.PrepareProxy == nil {
+		return nil, nil
+	}
+	route, f, err := spec.PrepareProxy(ctx, s.Owner, s.Run, spec.Standalone, s.Config)
+	if err != nil || route == nil {
+		return f, err
+	}
+	if route.BaseURL == "" || f == nil || route.Routes == nil {
+		return f, harnesskit.ErrInvalid
+	}
+	s.Config.Proxy = route
+	s.ProxyURL, s.ProxyRoutes = route.BaseURL, route.Routes
+	return f, nil
 }
 
 func (s SessionSpec) preflight(ctx context.Context) error {

@@ -10,7 +10,7 @@ make build-module tasks BINDIR="$tmp/bin"
 go build -C scripts/testdata/sdk-consumer -o "$tmp/bin/sdk-consumer" .
 images=$PWD/store/images
 cd "$tmp"
-printf 'proxy:\n  enabled: false\nmail:\n  max_message_size: 4KiB\n  max_result_size: 5KiB\n' > external.yaml
+printf 'mail:\n  max_message_size: 4KiB\n  max_result_size: 5KiB\n' > external.yaml
 cat > stub <<'STUB'
 #!/usr/bin/python3
 import json

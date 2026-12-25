@@ -26,7 +26,10 @@ func Run(ctx context.Context, c config.Config, configArgs, args []string, machin
 	case "paths":
 		return enc.Encode(map[string]string{"config": c.File, "base_dir": c.BaseDir, "runtime_dir": c.RuntimeDir, "socket": c.Socket(), "pid_file": c.PIDFile(), "log": c.Log()})
 	case "config show":
-		return enc.Encode(c)
+		return enc.Encode(struct {
+			config.Config
+			Proxy map[string]any `json:"proxy"`
+		}{c, c.Proxy.Settings()})
 	case "config validate":
 		if err := credentials(c); err != nil {
 			return err
@@ -78,19 +81,7 @@ func credentials(c config.Config) error {
 			return fmt.Errorf("TCP token: %w", err)
 		}
 	}
-	if c.Proxy.Enabled {
-		if c.Proxy.OpenAIKeyFile == "" && c.Proxy.AnthropicKeyFile == "" {
-			return errors.New("proxy requires a provider key file")
-		}
-		for _, path := range []string{c.Proxy.OpenAIKeyFile, c.Proxy.AnthropicKeyFile} {
-			if path != "" {
-				if _, err := config.ReadToken(path); err != nil {
-					return fmt.Errorf("proxy key: %w", err)
-				}
-			}
-		}
-	}
-	return nil
+	return c.CheckProxy()
 }
 
 func preflight(c config.Config) (string, error) {

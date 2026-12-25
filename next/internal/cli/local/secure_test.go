@@ -11,6 +11,7 @@ import (
 
 func TestSecureUpdate(t *testing.T) {
 	c := config.Config{Mode: "secure", Listen: "127.0.0.1:8081"}
+	c.Proxy.Enabled = true
 	c.BaseDir = t.TempDir()
 	c.Auth.ServerNames = "localhost"
 	if _, err := authkit.Init(c.BaseDir, c.Auth); err != nil {

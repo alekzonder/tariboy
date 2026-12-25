@@ -22,6 +22,7 @@ func (r *Runtime) spec(name, id string) execution.Spec {
 
 func (r *Runtime) prepare(ctx context.Context, a Agent, id string) (execution.Spec, error) {
 	s := r.spec(a.Name, id)
+	s.PrepareProxy = r.opts.PrepareProxy
 	dir := r.agentDir(a.Name)
 	img, err := r.Images.store.Prepare(a.Digest)
 	if err != nil {

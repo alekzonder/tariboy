@@ -3,6 +3,7 @@ package api
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -26,14 +27,18 @@ func TestDiscoveryCache(t *testing.T) {
 	script := `#!/bin/sh
 case "$1" in
 --version) exit 1;;
+--help) echo --standalone;;
+debug) echo "$OPENCODE_CONFIG_CONTENT";;
 models)
 echo probe >> "$HOME/count"
 if test -n "$OPENCODE_CONFIG"; then cat "$OPENCODE_CONFIG"; exit; fi
 if test -f "$HOME/empty"; then exit 1; fi
 echo provider/test
 if test -f "$HOME/fail"; then echo secret >&2; exit 1; fi
-echo provider/other;;
+echo provider/other
+case "$OPENCODE_CONFIG_CONTENT" in *openai/small*) echo openai/small;; esac;;
 acp)
+case "$OPENCODE_CONFIG_CONTENT" in *127.0.0.1:1/v1*) exit 1;; esac
 read line
 echo '{"id":1,"result":{"protocolVersion":1}}'
 cat >/dev/null;;
@@ -114,6 +119,17 @@ esac
 	got, err := d.inspect(t.Context(), p)
 	if err != nil || got.Notice == "" || got.Stale || len(got.Fields["model"].Values) != 0 {
 		t.Fatal(got, err)
+	}
+	t.Setenv("OPENCODE_CONFIG_CONTENT", `{"model":"provider/test","small_model":"openai/small","provider":{"provider":{"npm":"@ai-sdk/openai","options":{"baseURL":"http://127.0.0.1:1/v1"}}}}`)
+	for model, want := range map[string][]string{
+		"provider/test": {"provider/test", "provider/other"},
+		"":              {"provider/test", "provider/other", "openai/small"},
+	} {
+		p.Model = model
+		got, err := d.inspect(t.Context(), p)
+		if err != nil || got.Notice != "" || got.Model != p.Model || !slices.Equal(got.Fields["model"].Values, want) {
+			t.Fatalf("managed inspection of %q: %+v, %v", p.Model, got, err)
+		}
 	}
 }
 

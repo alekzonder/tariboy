@@ -18,6 +18,7 @@ import (
 	"github.com/alekzonder/tariboy/next/internal/daemon/transport"
 	"github.com/alekzonder/tariboy/next/libs/authkit"
 	"github.com/alekzonder/tariboy/next/libs/diagnostickit"
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/operationkit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
@@ -34,10 +35,11 @@ func isolated(t *testing.T) config.Config {
 	t.Setenv("TARIBOY_BASE_DIR", filepath.Join(root, "base"))
 	t.Setenv("TARIBOY_RUNTIME_DIR", root)
 	t.Setenv("TARIBOY_CONFIG", "")
-	c, err := config.Load([]string{"--listen=", "--proxy=false", "--shim-bin=true", "--mail-bin=true"})
+	c, err := config.Load([]string{"--listen=", "--shim-bin=true", "--mail-bin=true"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	c.Proxy.ExplicitRates = true
 	return c
 }
 
@@ -78,6 +80,13 @@ func TestExclusiveLifecycle(t *testing.T) {
 	}
 	client := rpckit.HTTPClient{Client: rpckit.UnixClient(c.Socket()), URL: "http://local/rpc"}
 	defer client.Client.CloseIdleConnections()
+	var usage struct{ Requests int }
+	if err := client.Call(ctx, "daemon.usage", struct{}{}, &usage); err != nil || usage.Requests != 0 {
+		t.Fatal(usage, err)
+	}
+	if err := client.Call(ctx, "daemon.reindex", struct{}{}, nil); err != nil {
+		t.Fatal(err)
+	}
 	if err := Run(ctx, c); err == nil || !strings.Contains(err.Error(), "already owned") {
 		t.Fatal(err)
 	}
@@ -151,9 +160,9 @@ func TestObstructedIdentity(t *testing.T) {
 	}
 }
 
-func TestProxyRequiresKey(t *testing.T) {
+func TestProxyRetiredKey(t *testing.T) {
 	c := isolated(t)
-	c.Proxy = config.Proxy{Enabled: true}
+	c.Proxy.OpenAIKeyFile = "/absent"
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
 	if err := Run(ctx, c); err == nil || !strings.Contains(err.Error(), "key file") {
@@ -273,14 +282,9 @@ func TestShutdownOperationsDrainsAfterTimeout(t *testing.T) {
 
 func TestProxyGate(t *testing.T) {
 	for _, mode := range []string{"exec", "tmux", "session"} {
-		for _, name := range []string{"codex", "claude", "opencode", "cursor", "stub"} {
-			if err := proxyRoute(config.Proxy{}, name, mode); err == nil || len(diagnostickit.Public(err)) != 1 || !strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), mode) {
-				t.Fatal(name, mode, err)
-			}
-			err := proxyRoute(config.Proxy{OpenAIKeyFile: "file"}, name, mode)
-			if (err == nil) != (name == "codex" || name == "opencode") {
-				t.Fatal(name, mode, err)
-			}
+		cfg := harnesskit.Config{CWD: t.TempDir(), Harness: "unknown", Mode: mode}
+		if _, _, err := prepareProxy(t.Context(), nil, config.Proxy{}, "owner", "run", true, cfg); err == nil || len(diagnostickit.Public(err)) != 1 || !strings.Contains(err.Error(), mode) {
+			t.Fatal(mode, err)
 		}
 	}
 }

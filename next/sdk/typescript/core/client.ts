@@ -43,7 +43,7 @@ export type SchemaCoreTranscriptCall = { "answer"?: string; "bodies": boolean; "
 export type SchemaCoreTranscriptMessage = { "id"?: string; "name"?: string; "role": string; "text"?: string }
 export type SchemaCoreTranscriptOwner = { "agent"?: string; "iteration"?: string; "thread"?: string }
 export type SchemaCoreTranscriptPage = { "calls": Array<SchemaCoreTranscriptCall> | null; "more": boolean; "next": bigint; "warning"?: string }
-export type SchemaCoreTranscriptUsage = { "cost_usd": number; "input_tokens": bigint; "output_tokens": bigint; "requests": bigint }
+export type SchemaCoreTranscriptUsage = { "cache_read_tokens"?: bigint; "cache_write_tokens"?: bigint; "cost_usd": number; "input_tokens": bigint; "output_tokens": bigint; "requests": bigint; "unpriced_requests"?: bigint }
 export type SchemaDaemonChangedError = { "code": number; "data"?: unknown; "message": string }
 export type SchemaDaemonDiscoverCatalog = { "commands": Array<SchemaDaemonDiscoverOperatorCommand> | null; "methods": Array<SchemaDaemonDiscoverMethod> | null }
 export type SchemaDaemonDiscoverColumn = { "field": string; "format"?: string; "parent"?: string; "title"?: string; "truncate"?: boolean; "verbose"?: boolean }
@@ -64,7 +64,7 @@ export type SchemaDaemonOperationApproval = { "digest": string; "permissions": S
 export type SchemaDaemonOperationOperationID = { "operation_id": bigint }
 export type SchemaDaemonStatusIdentity = { "instance": string; "pid": number; "version": string }
 export type SchemaDaemonStreamedError = { "code": number; "data"?: unknown; "message": string }
-export type SchemaDaemonUsageUsage = { "cost_usd": number; "input_tokens": bigint; "output_tokens": bigint; "requests": bigint }
+export type SchemaDaemonUsageUsage = { "cache_read_tokens"?: bigint; "cache_write_tokens"?: bigint; "cost_usd": number; "input_tokens": bigint; "output_tokens": bigint; "requests": bigint; "unpriced_requests"?: bigint }
 export type CoreAgentActivityParams = { "after"?: string }
 export type CoreAgentActivityResult = SchemaCoreAgentAgentActivityPage
 export type CoreAgentAssignParams = { "name": string; "ref": string }
@@ -537,6 +537,12 @@ const components = {
   },
   "core.transcript.Usage": {
     "properties": {
+      "cache_read_tokens": {
+        "format": "int64"
+      },
+      "cache_write_tokens": {
+        "format": "int64"
+      },
       "input_tokens": {
         "format": "int64"
       },
@@ -544,6 +550,9 @@ const components = {
         "format": "int64"
       },
       "requests": {
+        "format": "int64"
+      },
+      "unpriced_requests": {
         "format": "int64"
       }
     }
@@ -667,6 +676,12 @@ const components = {
   "daemon.streamed.Error": true,
   "daemon.usage.Usage": {
     "properties": {
+      "cache_read_tokens": {
+        "format": "int64"
+      },
+      "cache_write_tokens": {
+        "format": "int64"
+      },
       "input_tokens": {
         "format": "int64"
       },
@@ -674,6 +689,9 @@ const components = {
         "format": "int64"
       },
       "requests": {
+        "format": "int64"
+      },
+      "unpriced_requests": {
         "format": "int64"
       }
     }

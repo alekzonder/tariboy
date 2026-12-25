@@ -58,9 +58,13 @@ Keep them together. The repository version is `0.926.0`.
 | Program | Role |
 | --- | --- |
 | `tariboy` | Operator CLI, offline help and local daemon control |
-| `tariboyd` | Runtime host, JSON-RPC endpoint and optional AI proxy |
+| `tariboyd` | Runtime host, JSON-RPC endpoint and local AI proxy for every model run |
 | `tariboy-shim` | Supervises one iteration across daemon restarts |
 | `tariboy-mail` | Supplies the agent's local mail command |
+
+Sign in with the provider CLI on the daemon host. The [local AI proxy](docs/docs/architecture/ai-proxy.mdx)
+starts automatically and records usage and request bodies. These files can
+contain sensitive data. Set `proxy.transcript_bodies: false` to keep only metadata and usage.
 
 Build [tbox](docs/docs/binaries/tbox.mdx) separately with `make build-tbox`.
 Use [Tasks and Goal](docs/docs/modules/tasks.mdx) to delegate work through Mail.
