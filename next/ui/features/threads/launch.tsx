@@ -32,6 +32,7 @@ import {
   useWorkspaceContext,
   type ResourceRef,
 } from "@tariboy/ui-sdk";
+import { useNewThreadSettings } from "./new-thread-settings";
 import { threadCreate } from "./api";
 import { ActionError } from "./permissions";
 import { harnessName, SessionChoices } from "./session";
@@ -141,6 +142,7 @@ export function Launch({
   const server = serverName(servers, serverId);
   const { workspaceId } = useWorkspaceContext();
   const { profileId } = useConnection(serverId);
+  const preferences = useNewThreadSettings(serverId);
   const [draft, write] = usePreference("newThread/" + workspaceId, "", {
     scope: "server",
     serverId,
@@ -201,6 +203,7 @@ export function Launch({
           <>
             {available && (
               <SessionChoices
+                preferences={preferences}
                 key={JSON.stringify([
                   workspaceId,
                   serverId,

@@ -53,7 +53,13 @@ Use **Layout settings** to choose panel widths in pixels and move, collapse or h
 
 ## Threads
 
-Threads opens the most recent conversation in this tab for the current workspace and verified server identity. On first use, choose a recent project or select **Open directory**, choose a server and enter the absolute directory on that server. Only installed session harnesses appear. The server checks the folder and reports model, effort and permission choices. You can type a model or effort outside the suggestions. **Ask for approval** is selected when supported. Otherwise choose a mode explicitly. **Default** uses the harness’s own policy.
+Threads opens the most recent conversation in this tab for the current workspace and verified server identity. On first use, choose a recent project or select **Open directory**, choose a server and enter the absolute directory on that server. Only installed session harnesses appear. The server checks the folder and reports model, effort and permission choices. You can type a model or effort outside the suggestions. On first use, **Ask for approval** is selected when supported. Otherwise choose a mode explicitly. **Default** uses the harness’s own policy.
+
+Both **New thread** forms remember the last harness and each harness’s model, effort and permissions as soon as you accept a choice. Press Enter to accept typed text or Escape to cancel the edit. Clear a model or effort to use the harness default. Leaving without creating a thread, a failed creation and sending a message all preserve these choices.
+
+**Full access carries over to other projects.** Before creating a thread, review **Permissions** and select a different policy there if needed. If the saved mode is unavailable, you must choose a supported one. To check your choices, leave the form without creating a thread, reload and open another directory on the same server.
+
+The browser stores these settings in IndexedDB separately from message drafts and terminal settings. Workspaces share choices for the same UI origin, server registration, address, installation and account. Without a verified identity or persistent storage, choices stay in memory. Signing out or losing access clears them for that profile. Forgetting a server or changing its address clears them for the old registration and address across accounts.
 
 Press Enter to create a thread and send your first message. With an empty composer, **Create empty thread** registers a thread without sending a prompt. During a response the same button cancels the turn until you start typing a follow-up. **Newer** and **Older** move through 20 threads at a time without closing the current conversation. If a server goes offline, the others stay available.
 

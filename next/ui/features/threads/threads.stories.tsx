@@ -122,6 +122,7 @@ export function Scenario({
               (id === "A" ? ["ask", "default", "read-only"] : ["default"]);
             return {
               ...caps,
+              Harness: params.name,
               Fields: {
                 model: { Values: ["standard"] },
                 effort: { Values: ["high"] },

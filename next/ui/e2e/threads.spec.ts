@@ -1,3 +1,4 @@
+import { mkdirSync } from "node:fs";
 import { expect, test as base, type Page } from "@playwright/test";
 import { anonymous, createConnection, RpcError } from "@tariboy/client";
 import {
@@ -73,6 +74,55 @@ async function newThread(page: Page) {
   ).toBeVisible();
 }
 
+async function connectB(page: Page, b: Daemon) {
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await showSidebar(page);
+  await button("Workspace settings").press("Enter");
+  await button("Add server").press("Enter");
+  await page.getByLabel("Server name").fill("Studio B");
+  await page.getByLabel("Server URL").fill(b.url);
+  await button("Add server").press("Enter");
+  await expect(page.getByText("Connected", { exact: true })).toHaveCount(2);
+  await button("Close").press("Enter");
+  await newThread(page);
+}
+
+test("remembers Default on B without creating", async ({
+  page,
+  servers: { a, b, origin },
+}) => {
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  async function directory(server: Daemon, path: string) {
+    await button("Open directory").click();
+    await page.getByRole("button", { name: /^Server:/ }).click();
+    await page
+      .getByRole("option", { name: server === b ? "Studio B" : "Studio A" })
+      .click();
+    await page.getByLabel("Directory", { exact: true }).fill(path);
+    await button("Use directory").click();
+    await expect(
+      page.getByRole("button", { name: /^Permissions:/ }),
+    ).toBeEnabled();
+  }
+  await page.goto(origin + "/w/default/threads");
+  await connectB(page, b);
+  await directory(b, b.cwd);
+  await button("Permissions: Choose permissions").click();
+  await page.getByRole("option", { name: "Default" }).click();
+  await expect(button("Permissions: Default")).toBeVisible();
+  await page.reload();
+  const other = b.cwd + "/other";
+  mkdirSync(other);
+  await directory(b, other);
+  await expect(button("Permissions: Default")).toBeVisible();
+  expect((await b.thread.list({})) ?? []).toHaveLength(0);
+  await directory(a, a.cwd);
+  await expect(button("Permissions: Choose permissions")).toBeVisible();
+  expect((await a.thread.list({})) ?? []).toHaveLength(0);
+});
+
 for (const width of [1366, 320]) {
   test("createsOnB at " + width + "px", async ({ page, servers }) => {
     const { a, b, origin } = servers;
@@ -83,15 +133,7 @@ for (const width of [1366, 320]) {
     await expect(button("Open directory")).toBeVisible();
     await expect(button("Create empty thread")).toBeDisabled();
     await capture(page, "empty");
-    await showSidebar(page);
-    await button("Workspace settings").press("Enter");
-    await button("Add server").press("Enter");
-    await page.getByLabel("Server name").fill("Studio B");
-    await page.getByLabel("Server URL").fill(b.url);
-    await button("Add server").press("Enter");
-    await expect(page.getByText("Connected", { exact: true })).toHaveCount(2);
-    await button("Close").press("Enter");
-    await newThread(page);
+    await connectB(page, b);
     await button("Open directory").press("Enter");
     await button("Server: Studio A").press("Enter");
     await page.keyboard.press("End");
@@ -292,7 +334,13 @@ for (const width of [1366, 320]) {
           read.onerror = () => reject(read.error);
         });
       });
-    await expect.poll(savedDrafts).toEqual(["Only A"]);
+    const savedSettings = JSON.stringify({
+      harnesses: { opencode: { permission_mode: "default" } },
+      lastHarness: "opencode",
+    });
+    await expect
+      .poll(async () => (await savedDrafts()).sort())
+      .toEqual(["Only A", savedSettings]);
     await showSidebar(page);
     await recentThreads(page)
       .getByRole("link", { name: /Another B/ })
@@ -300,7 +348,7 @@ for (const width of [1366, 320]) {
     await input.fill("Temporary B");
     await expect
       .poll(async () => (await savedDrafts()).sort())
-      .toEqual(["Only A", "Temporary B"]);
+      .toEqual(["Only A", "Temporary B", savedSettings]);
     await showSidebar(page);
     await button("Workspace settings").press("Enter");
     await button("Forget Studio B").press("Enter");

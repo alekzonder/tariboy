@@ -20,6 +20,7 @@ import type {
   CoreThreadUpdateParams,
 } from "@tariboy/core-client";
 import { harnessInspect, harnessList, threadUpdate, threadUnload } from "./api";
+import type { NewThreadSettings } from "./new-thread-settings";
 import { ActionError } from "./permissions";
 
 const labels: Record<string, string> = {
@@ -59,6 +60,7 @@ type Controls = {
   feedback: ReactNode;
 };
 type SessionProps = {
+  preferences?: NewThreadSettings;
   thread?: Thread;
   serverId: string;
   server: string;
@@ -68,6 +70,7 @@ type SessionProps = {
 };
 
 export function SessionChoices({
+  preferences,
   thread,
   serverId,
   server,
@@ -85,11 +88,25 @@ export function SessionChoices({
     .filter((h) => h.Installed && h.Modes?.includes("session"))
     .map((h) => h.Harness);
   const [values, edit] = useState<Partial<Params>>({});
-  const name = values.harness ?? thread?.harness ?? names[0] ?? "";
+  const selected = preferences?.lastHarness;
+  const name =
+    values.harness ??
+    thread?.harness ??
+    (selected && names.includes(selected) ? selected : (names[0] ?? ""));
+  const saved = preferences?.harnesses[name];
+  function change(
+    field: "model" | "effort" | "permission_mode",
+    value: string,
+  ) {
+    if (preferences) preferences.accept(name, field, value);
+    else edit({ ...values, [field]: value });
+  }
   const requested =
-    values.permission_mode ?? (thread ? (thread.permission_mode ?? "") : "ask");
-  const model = values.model ?? thread?.model ?? "";
-  const effort = values.effort ?? thread?.effort ?? "";
+    saved?.permission_mode ??
+    values.permission_mode ??
+    (thread ? (thread.permission_mode ?? "") : "ask");
+  const model = saved?.model ?? values.model ?? thread?.model ?? "";
+  const effort = saved?.effort ?? values.effort ?? thread?.effort ?? "";
   const locked = !!thread?.run_id || !!thread?.request_id;
   // Editing a path can spawn a native process for every keystroke.
   const [directory, inspect] = useState(cwd);
@@ -108,8 +125,13 @@ export function SessionChoices({
     const modes = fields?.permission_mode?.Values ?? [];
     const keep = !!thread && name === thread.harness && !requested;
     const valid =
-      !loading && !error && data?.Installed && data.Mode === "session";
-    const permission = modes.includes(requested) || locked ? requested : "";
+      !loading &&
+      !error &&
+      data?.Installed &&
+      data.Mode === "session" &&
+      (!preferences || data.Harness === name);
+    const permission =
+      (valid && modes.includes(requested)) || locked ? requested : "";
     const enabled = !!valid && !busy;
     const ready = enabled && (!!permission || keep);
     function feedback() {
@@ -176,7 +198,7 @@ export function SessionChoices({
             .filter((item) => item && item !== fallback)
             .map((value) => ({ value, label: format(value) })),
         ],
-        change: (choice) => edit({ ...values, [key]: choice.trim() }),
+        change: (choice) => change(key, choice.trim()),
       };
     }
     return children({
@@ -189,7 +211,8 @@ export function SessionChoices({
         options: names.map((value) => ({ value, label: harnessName(value) })),
         disabled: busy || locked || !!thread?.session_id || !names.length,
         change: (harness) => {
-          if (harness !== name)
+          if (preferences) preferences.accept(harness);
+          else if (harness !== name)
             edit({ harness, model: "", effort: "", permission_mode: "ask" });
         },
       },
@@ -213,7 +236,7 @@ export function SessionChoices({
           })),
         ],
         disabled: !enabled || !modes.length,
-        change: (permission_mode) => edit({ ...values, permission_mode }),
+        change: (permission_mode) => change("permission_mode", permission_mode),
       },
     });
   }
