@@ -30,6 +30,8 @@ type conversation struct {
 type sessionRow struct {
 	target
 	title, status, meta string
+	owner               string
+	threadCount         int
 	settings            any
 	latest              core.Iteration
 }
@@ -53,7 +55,7 @@ func threadRow(t core.Thread) sessionRow {
 	if t.Agent != "" {
 		title = cmp.Or(t.NativeTitle, t.Agent) + " · " + shortID(t.ID, 6)
 	}
-	return sessionRow{target: target{"thread", t.ID}, title: title, status: threadActivity(t), meta: sessionMeta(t.Agent, t.ExecutionMode, t.Harness, t.Model, t.Effort), settings: t}
+	return sessionRow{target: target{"thread", t.ID}, title: title, owner: t.Agent, status: threadActivity(t), meta: sessionMeta(t.Agent, t.ExecutionMode, t.Harness, t.Model, t.Effort), settings: t}
 }
 
 func (m *workspace) current() sessionRow {
@@ -73,17 +75,17 @@ func (m *workspace) replaceRows(rows []sessionRow) {
 			delete(m.uncertain, t)
 		}
 	}
-	old := m.filtered()
+	focused := m.selected
+	if m.onSide() || focused.id == "" {
+		focused = m.focusedRow()
+	}
 	m.sessions = rows
+	if m.owner != "" && !slices.ContainsFunc(rows, func(s sessionRow) bool { return s.target == (target{"agent", m.owner}) }) {
+		m.showThreads("")
+	}
 	next := m.filtered()
-	if !m.onSide() && m.selected.id != "" {
-		if i := slices.IndexFunc(next, func(r sessionRow) bool { return r.target == m.selected }); i >= 0 {
-			m.cursor = i
-		}
-	} else if m.cursor < len(old) {
-		if i := slices.IndexFunc(next, func(r sessionRow) bool { return r.target == old[m.cursor].target }); i >= 0 {
-			m.cursor = i
-		}
+	if i := slices.IndexFunc(next, func(r sessionRow) bool { return r.target == focused }); i >= 0 {
+		m.cursor = i
 	}
 	m.cursor = min(m.cursor, max(0, len(next)-1))
 	if m.selected.id != "" && m.current().settings == nil {
@@ -173,6 +175,9 @@ func (m *workspace) open(t target) tea.Cmd {
 	saved := m.conversations[t]
 	reload := t == m.selected
 	m.selected = t
+	if !reload && t.id != "" {
+		m.showThreads(m.current().owner)
+	}
 	for i, s := range m.filtered() {
 		if s.target == t {
 			m.cursor = i

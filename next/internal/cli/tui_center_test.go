@@ -243,3 +243,113 @@ func TestTUIChatOnlyHint(t *testing.T) {
 		t.Fatal("click did not switch to chat with the draft")
 	}
 }
+
+func TestTUIAgentThreads(t *testing.T) {
+	m := navModel(t)
+	m.resize(120, 32)
+	thread := func(id, owner, status string) sessionRow {
+		var th core.Thread
+		th.ID, th.NativeTitle, th.Agent, th.Status = id, id, owner, status
+		return threadRow(th)
+	}
+	agent := sessionRow{target: target{"agent", "bot"}, title: "bot", settings: core.Agent{}, status: "Working"}
+	other := sessionRow{target: target{"agent", "other"}, title: "other", settings: core.Agent{}, status: "Idle"}
+	free := thread("free", "", "ready")
+	first := thread("pending", "bot", "permission")
+	second := thread("test", "bot", "completed")
+	foreign := thread("hidden", "other", "ready")
+	m.replaceRows([]sessionRow{free, first, foreign, second, agent, other})
+	view := func() string { return ansi.Strip(m.View().Content) }
+	if len(m.filtered()) != 3 || !strings.Contains(view(), "All 3") || !strings.Contains(view(), "Needs you 1") || strings.Contains(view(), "pending") {
+		t.Fatal(view())
+	}
+	pressKey(m, tea.KeyEnter)
+	typeKeys(m, "draft")
+	pressKey(m, tea.KeyTab)
+	pressKey(m, 'g', tea.ModCtrl)
+	typeKeys(m, "/hidden")
+	if len(m.filtered()) != 0 || !strings.Contains(view(), "0/3") {
+		t.Fatal(view())
+	}
+	pressKey(m, tea.KeyEsc)
+	pressKey(m, tea.KeyTab)
+	typeKeys(m, "/bot")
+	pressKey(m, tea.KeyDown)
+	if m.focusedRow() != agent.target || !strings.Contains(view(), "t Threads") {
+		t.Fatal(view())
+	}
+	typeKeys(m, "t")
+	if len(m.filtered()) != 2 || m.focusedRow() != first.target || !strings.Contains(view(), "Agents / bot") || m.input.Value() != "draft" {
+		t.Fatal(view())
+	}
+	pressKey(m, tea.KeyTab)
+	if len(m.filtered()) != 1 || m.focusedRow() != first.target {
+		t.Fatal(view())
+	}
+	pressKey(m, tea.KeyTab, tea.ModShift)
+	typeKeys(m, "/test")
+	if !strings.Contains(view(), "1/2") {
+		t.Fatal(view())
+	}
+	pressKey(m, tea.KeyEnter)
+	if m.selected != second.target || m.drafts[free.target] != "draft" {
+		t.Fatal(view())
+	}
+	pressKey(m, tea.KeyLeft)
+	pressKey(m, tea.KeyEsc)
+	if len(m.filtered()) != 2 {
+		t.Fatal("Esc should clear only the nested search")
+	}
+	pressKey(m, tea.KeyEsc)
+	if m.focusedRow() != agent.target || !m.byProject || m.filter != "bot" || m.tab != 1 || m.selected != second.target {
+		t.Fatal(view())
+	}
+	pressKey(m, tea.KeyEnter)
+	if m.selected != agent.target {
+		t.Fatal("Enter should still open the agent")
+	}
+}
+
+func TestTUIAgentThreadsMouseAndRefresh(t *testing.T) {
+	m := navModel(t)
+	m.resize(30, 14)
+	agent := sessionRow{target: target{"agent", "bot"}, title: "bot", settings: core.Agent{}, status: "Idle"}
+	m.replaceRows([]sessionRow{agent})
+	for y, line := range strings.Split(ansi.Strip(m.View().Content), "\n") {
+		if x := strings.Index(line, "0 ›"); x >= 0 && strings.Contains(line, "bot") {
+			m.click(x, y)
+			break
+		}
+	}
+	if !strings.Contains(ansi.Strip(m.View().Content), "No threads") || m.selected.id != "" {
+		t.Fatal(ansi.Strip(m.View().Content))
+	}
+	var th core.Thread
+	th.ID, th.Agent, th.Status = "one", "bot", "ready"
+	one := threadRow(th)
+	m.replaceRows([]sessionRow{one, agent})
+	th.ID = "two"
+	m.replaceRows([]sessionRow{threadRow(th), one, agent})
+	if m.focusedRow() != one.target {
+		t.Fatal("lost cursor after refresh")
+	}
+	m.click(2, 0)
+	if m.focusedRow() != agent.target {
+		t.Fatal("back link did not return to owner")
+	}
+	m.open(one.target)
+	pressKey(m, tea.KeyTab)
+	if m.focusedRow() != one.target {
+		t.Fatal("direct open did not reveal the thread")
+	}
+	pressKey(m, tea.KeyEsc)
+	pressKey(m, tea.KeyEsc)
+	pressKey(m, tea.KeyTab)
+	if m.focusedRow() != one.target {
+		t.Fatal("returning from chat only lost the open thread")
+	}
+	m.replaceRows(nil)
+	if m.selected.id != "" || strings.Contains(ansi.Strip(m.View().Content), "Agents / bot") {
+		t.Fatal("removed agent is still open")
+	}
+}

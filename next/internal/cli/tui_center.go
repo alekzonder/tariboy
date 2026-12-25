@@ -15,6 +15,29 @@ import (
 
 var filters = [...]string{"All", "Needs you", "Working", "Ready"}
 
+type listState struct {
+	filter              string
+	tab                 int
+	byProject, keepOpen bool
+}
+
+func (m *workspace) showThreads(owner string) {
+	if m.owner == owner {
+		return
+	}
+	previous := m.owner
+	m.owner, m.cursor, m.search = owner, 0, false
+	if previous != "" {
+		m.listState = m.parent
+	}
+	if owner == "" {
+		m.pointAt(target{"agent", previous})
+		return
+	}
+	m.parent, m.listState = m.listState, listState{}
+	m.pointAt(m.selected)
+}
+
 func project(s sessionRow) string {
 	switch v := s.settings.(type) {
 	case core.Agent:
@@ -55,16 +78,44 @@ func (m *workspace) pinned(s sessionRow) bool {
 	return m.keepOpen && s.target == m.selected
 }
 
-func (m *workspace) filtered() []sessionRow {
-	if !m.byProject && m.filter == "" && m.tab == 0 {
-		return m.sessions
-	}
+func (m *workspace) scopedRows() []sessionRow {
 	var rows []sessionRow
-	for _, s := range m.sessions {
-		if m.matches(s) && (m.tab == 0 || bucket(m.activity(s)) == m.tab || m.pinned(s)) {
-			rows = append(rows, s)
+	type summary struct {
+		count    int
+		approval bool
+	}
+	agents := make(map[string]summary)
+	for i := range m.sessions {
+		s := &m.sessions[i]
+		if s.owner == m.owner {
+			rows = append(rows, *s)
+		} else if m.owner == "" {
+			a := agents[s.owner]
+			a.count++
+			a.approval = a.approval || s.status == "Approve" || len(m.pending(*s).requests) > 0
+			agents[s.owner] = a
 		}
 	}
+	for i := range rows {
+		if rows[i].kind == "agent" {
+			a := agents[rows[i].id]
+			rows[i].threadCount = a.count
+			if a.approval && rows[i].status != "Unknown" {
+				rows[i].status = "Approve"
+			}
+		}
+	}
+	return rows
+}
+
+func (m *workspace) filtered() []sessionRow {
+	return m.filterRows(m.scopedRows())
+}
+
+func (m *workspace) filterRows(rows []sessionRow) []sessionRow {
+	rows = slices.DeleteFunc(rows, func(s sessionRow) bool {
+		return !m.matches(s) || m.tab != 0 && bucket(m.activity(s)) != m.tab && !m.pinned(s)
+	})
 	if m.byProject {
 		slices.SortStableFunc(rows, func(a, b sessionRow) int { return strings.Compare(project(a), project(b)) })
 	}
@@ -119,6 +170,10 @@ func (m *workspace) jumpGroup(rows []sessionRow, step int) {
 func (m *workspace) sideKey(k tea.KeyPressMsg) tea.Cmd {
 	rows := m.filtered()
 	switch k.String() {
+	case "t":
+		if m.cursor < len(rows) && rows[m.cursor].kind == "agent" {
+			m.showThreads(rows[m.cursor].id)
+		}
 	case "n":
 		return m.menu("New session", []choice{
 			{"Thread", "Chat in a directory", func() tea.Cmd { return m.form("thread create", nil) }},
@@ -158,10 +213,10 @@ func (m *workspace) sideKey(k tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-func (m *workspace) filterLine(width int) string {
+func (m *workspace) filterLine(width int, rows []sessionRow) string {
 	var counts [len(filters)]int
 	extra := ""
-	for _, s := range m.sessions {
+	for _, s := range rows {
 		if m.matches(s) {
 			counts[0]++
 			status := bucket(m.activity(s))
@@ -290,14 +345,21 @@ func (m *workspace) sidebar(w int) string {
 	}
 	title := short("Command Center", width-len(mode)-1)
 	header := lipgloss.NewStyle().Bold(true).Render(title) + strings.Repeat(" ", max(1, width-len(mode)-ansi.StringWidth(title))) + muted.Render(mode)
-	lines := []string{header, ansi.Truncate(m.filterLine(width), width, "…"), muted.Render(strings.Repeat("─", width))}
+	if m.owner != "" {
+		header = lipgloss.NewStyle().Bold(true).Render(short("‹ Agents / "+m.owner, width))
+	}
+	all := m.scopedRows()
+	lines := []string{header, ansi.Truncate(m.filterLine(width, all), width, "…"), muted.Render(strings.Repeat("─", width))}
 	m.sideHits = map[int]int{}
-	rows := m.filtered()
+	rows := m.filterRows(all)
 	if m.search || m.filter != "" {
-		lines = append(lines, mint.Render(short(fmt.Sprintf("/ %s▏ %d/%d", m.filter, len(rows), len(m.sessions)), width)))
+		lines = append(lines, mint.Render(short(fmt.Sprintf("/ %s▏ %d/%d", m.filter, len(rows), len(all)), width)))
 	}
 	if len(rows) == 0 {
 		msg := "No sessions · n new"
+		if m.owner != "" {
+			msg = "No threads · Esc Back"
+		}
 		if m.tab != 0 || m.filter != "" {
 			msg = "No matches · Esc clear"
 		}
@@ -360,7 +422,8 @@ func (m *workspace) sessionLabel(s sessionRow, i, width int, peer titlePeer, dir
 	if m.byProject {
 		detail = sessionMeta(state, cmp.Or(s.kind, "Session"))
 	}
-	titleWidth := width - 4
+	count := s.threadLink()
+	titleWidth := width - 4 - ansi.StringWidth(count)
 	if compact {
 		detail = short(detail, min(width/2, max(len(state), width/3)))
 		titleWidth -= ansi.StringWidth(detail) + 1
@@ -377,7 +440,10 @@ func (m *workspace) sessionLabel(s sessionRow, i, width int, peer titlePeer, dir
 	}
 	title := marker + icon + " " + name
 	if compact {
-		title += strings.Repeat(" ", max(1, width-ansi.StringWidth(title)-ansi.StringWidth(detail))) + detail
+		title += strings.Repeat(" ", max(1, width-ansi.StringWidth(title)-ansi.StringWidth(detail)-ansi.StringWidth(count))) + detail
+	}
+	if count != "" {
+		title += strings.Repeat(" ", max(0, width-ansi.StringWidth(title)-ansi.StringWidth(count))) + count
 	}
 	if focused {
 		title = highlight.Width(width).Render(title)
@@ -390,4 +456,11 @@ func (m *workspace) sessionLabel(s sessionRow, i, width int, peer titlePeer, dir
 		detail = highlight.Bold(false).Width(width).Render(detail)
 	}
 	return title + "\n" + detail
+}
+
+func (s sessionRow) threadLink() string {
+	if s.kind != "agent" {
+		return ""
+	}
+	return fmt.Sprintf("  %d ›", s.threadCount)
 }

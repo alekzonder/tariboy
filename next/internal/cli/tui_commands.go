@@ -6,10 +6,12 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 const centerHelp = `↑ ↓        Move
 → enter    Open
+t          Agent threads
 esc        Back
 /          Search
 tab        Filter
@@ -47,6 +49,9 @@ func (m *workspace) center() tea.Cmd {
 	if m.collapsed {
 		m.collapsed = false
 		m.resize(m.width, m.height)
+	}
+	if m.selected.id != "" {
+		m.showThreads(m.current().owner)
 	}
 	if m.selected.id != "" && !m.pointAt(m.selected) {
 		m.filter = ""
@@ -111,6 +116,10 @@ func (m *workspace) escape() tea.Cmd {
 			m.cursor = 0
 			return nil
 		}
+		if m.owner != "" {
+			m.showThreads("")
+			return nil
+		}
 		if m.top() != nil {
 			return m.switchPane()
 		}
@@ -134,6 +143,10 @@ func (m *workspace) centerClick(x, y int) tea.Cmd {
 		m.help = false
 		return nil
 	}
+	if y == 0 && m.owner != "" {
+		m.showThreads("")
+		return m.focus(true)
+	}
 	if y == filterRow {
 		if tab, ok := m.filterHits[x]; ok {
 			m.focus(true)
@@ -145,6 +158,11 @@ func (m *workspace) centerClick(x, y int) tea.Cmd {
 		rows := m.filtered()
 		if i < len(rows) {
 			m.cursor = i
+			prev, ok := m.sideHits[y-1]
+			if link := rows[i].threadLink(); link != "" && (!ok || prev != i) && x >= m.sideWidth()-2-ansi.StringWidth(link) {
+				m.showThreads(rows[i].id)
+				return m.focus(true)
+			}
 			return m.selectSession(rows[i].target)
 		}
 	}
