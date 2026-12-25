@@ -273,6 +273,36 @@ test("quota keeps current selection", async () => {
   expect(model.store.getState().warning).not.toContain("custom-v2");
 });
 
+test("a failed permission write cannot supersede a newer choice from another tab", async () => {
+  const { mount, getEdit, saved } = fixture(settings);
+  const key = [
+    location.origin,
+    "A",
+    server.url,
+    "one",
+    "alice",
+    "core",
+    settings,
+  ];
+  const readOnly = JSON.stringify({
+    harnesses: { claude: { effort: "high", permission_mode: "read-only" } },
+  });
+  const { login } = await mount();
+  await login(alice);
+  let attempted: string | undefined;
+  vi.mocked(db.updateDraft).mockImplementationOnce(async (_, change) => {
+    attempted = change("");
+    throw new Error("quota");
+  });
+  await act(async () => getEdit()(() => claudeSettings));
+  expect(attempted).toBe(claudeSettings);
+  expect(value()).toBe(claudeSettings);
+  await db.writeDraft(key, readOnly);
+  await act(async () => getEdit()(selectCodex));
+  expect(value()).toBe(selectCodex(readOnly));
+  expect(saved.get(JSON.stringify(key))).toBe(value());
+});
+
 test.each(["before", "after"])(
   "a permission clear survives a write failure %s the next accepted edit",
   async (timing) => {
