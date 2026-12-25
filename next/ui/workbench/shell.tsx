@@ -243,11 +243,7 @@ export function Workbench({
         </WorkspaceShell>
       )}
       {dialog === "palette" && (
-        <Palette
-          paged={!!studio}
-          key={profileKey + availability}
-          close={close}
-        />
+        <Palette key={profileKey + availability} close={close} />
       )}
       {dialog === "settings" && (
         <Settings modern={!!studio} layout={layout} close={close} />
