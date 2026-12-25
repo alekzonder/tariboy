@@ -39,7 +39,7 @@ const alice = { installation_id: "one", principal_id: "alice" };
 const bob = { ...alice, principal_id: "bob" };
 const server = {
   id: "A",
-  mode: "secure",
+  mode: "secure" as const,
   name: "Studio",
   url: "https://studio.example/",
 };
@@ -52,6 +52,11 @@ function selectCodex(previous: string) {
   return JSON.stringify({
     harnesses: { ...harnesses, codex: { model: "custom-v2" } },
   });
+}
+function clearClaudePermission(previous: string) {
+  const preferences = JSON.parse(previous);
+  delete preferences.harnesses.claude.permission_mode;
+  return JSON.stringify(preferences);
 }
 function fixture(key = "draft/42") {
   vi.stubGlobal("location", new URL("https://ui.example/w/default/threads"));
@@ -280,13 +285,7 @@ test.each(["before", "after"])(
     vi.mocked(db.updateDraft).mockReturnValueOnce(pending.promise);
     const { login } = await mount();
     await login(alice);
-    await act(async () =>
-      getEdit()((previous) => {
-        const preferences = JSON.parse(previous);
-        delete preferences.harnesses.claude.permission_mode;
-        return JSON.stringify(preferences);
-      }),
-    );
+    await act(async () => getEdit()(clearClaudePermission));
     expect(value()).not.toContain("full-access");
     if (timing === "before")
       await act(async () => pending.reject(new Error("quota")));
@@ -301,22 +300,63 @@ test.each(["before", "after"])(
   },
 );
 
-test("a profile switch discards queued edits", async () => {
-  const { mount, getEdit, saved } = fixture(settings);
+test("a profile switch preserves accepted edits for the previous profile", async () => {
+  const { mount, getEdit, saved, call } = fixture(settings);
+  const key = [
+    location.origin,
+    "A",
+    server.url,
+    "one",
+    "alice",
+    "core",
+    settings,
+  ];
+  await db.writeDraft(key, claudeSettings);
   const pending = Promise.withResolvers<string>();
   vi.mocked(db.updateDraft).mockReturnValueOnce(pending.promise);
   const { model, login } = await mount();
   await login(alice);
   await act(async () => getEdit()(selectCodex));
-  await act(async () => getEdit()(() => claudeSettings));
-  expect(db.updateDraft).toHaveBeenCalledOnce();
-  await act(async () => model.disconnect("A"));
-  await login(bob);
+  const cleared = selectCodex(clearClaudePermission(claudeSettings));
+  await act(async () => getEdit()(clearClaudePermission));
+  call.mockResolvedValue(bob);
+  await act(async () => model.reconnect("A"));
   await act(async () => pending.reject(new Error("quota")));
-  expect(db.updateDraft).toHaveBeenCalledOnce();
   expect(value()).toBe("");
-  expect(saved.size).toBe(0);
+  expect(saved.get(JSON.stringify(key))).toBe(cleared);
+  call.mockResolvedValue(alice);
+  await act(async () => model.reconnect("A"));
+  expect(value()).toBe(cleared);
 });
+
+test.each(["logout", "revocation", "forget", "address replacement"])(
+  "%s clears preferences despite a pending write",
+  async (reason) => {
+    const { mount, getEdit, saved, call } = fixture(settings);
+    const pending = Promise.withResolvers<string>();
+    vi.mocked(db.updateDraft).mockReturnValueOnce(pending.promise);
+    const { model, login } = await mount();
+    await login(alice);
+    await act(async () => getEdit()(selectCodex));
+    await act(async () => getEdit()(() => claudeSettings));
+    await act(async () => {
+      if (reason === "logout") await model.disconnect("A");
+      else if (reason === "revocation") {
+        call.mockRejectedValueOnce(new HttpError(403));
+        await model.reconnect("A");
+      } else if (reason === "forget") model.forget("A");
+      else
+        model.saveServer(
+          "default",
+          { ...server, url: "https://new.example/" },
+          "A",
+        );
+    });
+    await act(async () => pending.reject(new Error("quota")));
+    expect(db.clearDrafts).toHaveBeenCalledOnce();
+    expect(saved.size).toBe(0);
+  },
+);
 
 test("failed or malformed identity keeps drafts in memory and hidden after reconnect", async () => {
   const { mount, call } = fixture();

@@ -3,9 +3,8 @@ import type { PreferenceOptions } from "@tariboy/ui-sdk";
 import { useEffect, type SetStateAction } from "react";
 import { readDraft, writeDraft, updateDraft, clearDrafts } from "./drafts";
 
-type DraftChange = (previous: string) => string;
-type PendingDraft = { saving: Promise<void>; uncommitted: DraftChange[] };
-type Preference = { value: unknown; pending?: PendingDraft };
+type DraftChange = { apply: (previous: string) => string };
+type Preference = { value: unknown; pending?: DraftChange[] };
 
 export function createPreferences(
   persist: boolean,
@@ -100,23 +99,18 @@ export function createPreferences(
         if (id && prefix && typeof next === "string") {
           const draftKey = [...prefix, owner, key];
           if (typeof action === "function") {
-            const pending: PendingDraft = values.getState()[name]?.pending ?? {
-              saving: Promise.resolve(),
-              uncommitted: [],
-            };
+            const pending = values.getState()[name]?.pending ?? [];
             edit.pending = pending;
-            // Replay rejected changes against storage before applying the next edit.
-            pending.saving = pending.saving
-              .then(async () => {
-                if (values.getState()[name]?.pending !== pending) return;
-                pending.uncommitted.push(action as DraftChange);
-                const text = await updateDraft(draftKey, (previous) =>
-                  pending.uncommitted.reduce(
-                    (value, change) => change(value),
-                    previous,
-                  ),
-                );
-                pending.uncommitted.length = 0;
+            const change = { apply: action as DraftChange["apply"] };
+            pending.push(change);
+            // IndexedDB orders these writes before any later profile cleanup.
+            void updateDraft(draftKey, (previous) =>
+              pending
+                .slice(0, pending.indexOf(change) + 1)
+                .reduce((text, change) => change.apply(text), previous),
+            )
+              .then((text) => {
+                pending.splice(0, pending.indexOf(change) + 1);
                 if (
                   values.getState()[name] === edit &&
                   currentProfile(id)?.id === profile
