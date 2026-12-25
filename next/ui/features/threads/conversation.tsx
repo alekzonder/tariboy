@@ -1,4 +1,13 @@
-import { memo, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  memo,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   createCoreClient,
   type CoreThreadGetResult,
@@ -11,11 +20,11 @@ import {
   ComposerArea,
   EmptyState,
   HarnessMark,
-  IconButton,
   JumpToLatest,
   MarkdownReply,
   Prompt,
   SendButton,
+  TurnButton,
   Session,
   ToolStep,
   ValidationMessage,
@@ -28,27 +37,30 @@ import {
   useWatch,
   useWorkspaceContext,
 } from "@tariboy/ui-sdk";
-import { Folder, Square } from "lucide-react";
+import { Folder } from "lucide-react";
 import {
   serverName,
   threadCancel,
   threadRespond,
-  threadList,
+  threadGet,
   useSeen,
 } from "./api";
 import { ActionError, Permissions, type DecisionActions } from "./permissions";
 import { rejected, useDraft } from "./delivery";
 import { useThreadConversation } from "./source";
 
+export const InitialPrompt = createContext<
+  { text: string; consumed: () => void } | undefined
+>(undefined);
+
 export function Thread() {
   const { serverId, params } = useWorkspaceContext();
   const { profileId } = useConnection(serverId!);
-  const { data, error, isLoading } = useWatch(
-    threadList,
-    {},
-    { serverId: serverId! },
-  );
-  const thread = data?.find((t) => t.id === params.id);
+  const {
+    data: thread,
+    error,
+    isLoading,
+  } = useWatch(threadGet, { id: params.id }, { serverId: serverId! });
   if (!thread || !profileId)
     return (
       <Session empty>
@@ -87,6 +99,15 @@ function ConnectedThread({
   useSeen(serverId, thread, true);
   const model = useThreadConversation(serverId, profileId, thread);
   const [draft, setDraft] = useDraft(serverId, thread.id);
+  const initial = useContext(InitialPrompt);
+  const started = useRef(false);
+  useEffect(() => {
+    if (!initial || started.current || model.isLoading) return;
+    started.current = true;
+    initial.consumed();
+    if (model.streamError) setDraft(initial.text);
+    else void model.send(initial.text);
+  }, [initial, model, setDraft]);
   const respond = useMutation(threadRespond, {
     serverId,
     strategy: "confirmed",
@@ -256,6 +277,15 @@ function Feed({
     });
   });
   useLayoutEffect(() => () => saveOnLeave(), []);
+  useLayoutEffect(() => {
+    if (typeof ResizeObserver === "undefined") return;
+    const el = feed.current!;
+    const observer = new ResizeObserver(() => {
+      if (reading.following) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [reading]);
   useLayoutEffect(() => {
     const el = feed.current!;
     if (reading.following) {
@@ -547,18 +577,18 @@ export function ConversationView({
           >
             {[thread.model, thread.effort].filter(Boolean).join(" · ")}
           </span>
-          {activeTurn && (
-            <IconButton
-              icon={Square}
-              label={stopping ? "Cancelling…" : "Cancel turn"}
-              disabled={stopping || !!model.streamError}
-              onClick={() => {
+          {activeTurn && !draft.trim() ? (
+            <TurnButton
+              stopping={stopping}
+              disabled={!!model.streamError}
+              cancel={() => {
                 cancel();
                 input.current?.focus();
               }}
             />
+          ) : (
+            <SendButton label="Send" disabled={!canSend} />
           )}
-          <SendButton label="Send" disabled={!canSend} />
         </Composer>
       </ComposerArea>
     </Session>

@@ -8,7 +8,13 @@ import {
   useServers,
 } from "@tariboy/ui-sdk";
 import { Link2 } from "lucide-react";
-import { matchesThread, serverName, threadList } from "./api";
+import {
+  matchesThread,
+  serverName,
+  threadGet,
+  threadList,
+  threadPending,
+} from "./api";
 import { actions, onThread, registerThreadActions } from "./commands";
 import { ThreadAction } from "./settings";
 import { CreateThread } from "./create";
@@ -18,12 +24,11 @@ import { ThreadList, ThreadNavigation } from "./sidebar";
 function ThreadDetails() {
   const { serverId, params } = useWorkspaceContext();
   const servers = useServers();
-  const { data, error, isLoading } = useWatch(
-    threadList,
-    {},
-    { serverId: serverId! },
-  );
-  const thread = data?.find((t) => t.id === params.id);
+  const {
+    data: thread,
+    error,
+    isLoading,
+  } = useWatch(threadGet, { id: params.id }, { serverId: serverId! });
   if (!thread)
     return (
       <p>
@@ -118,7 +123,7 @@ export const threads = defineModule({
     attention.register({
       id: "permissions",
       source: function usePermissions() {
-        const { data } = useWorkspaceWatch(threadList, {});
+        const { data } = useWorkspaceWatch(threadPending, {});
         return data.flatMap(({ serverId, value }) =>
           (value ?? []).flatMap((thread) =>
             (thread.permissions ?? []).map((request) => ({

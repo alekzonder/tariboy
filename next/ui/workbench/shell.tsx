@@ -1,3 +1,4 @@
+import { Studio, type StudioOptions } from "./studio";
 import { useEffect, useRef, useState } from "react";
 import { Bell, Search, Settings2 } from "lucide-react";
 import {
@@ -20,7 +21,10 @@ import { useLayout } from "./inspector";
 import { Settings } from "./settings";
 
 type Dialog = "palette" | "settings" | "attention";
-export function Workbench({ modules }: { modules?: ModuleStatus } = {}) {
+export function Workbench({
+  modules,
+  studio,
+}: { modules?: ModuleStatus; studio?: StudioOptions } = {}) {
   const {
     runtime,
     route,
@@ -33,7 +37,7 @@ export function Workbench({ modules }: { modules?: ModuleStatus } = {}) {
     model,
     group,
   } = useWorkbench();
-  const layout = useLayout();
+  const layout = useLayout(!!studio);
   const [navigation, sidebar, inspector] = layout.groups;
   const commands = useCommands();
   const { items, sources } = useAttention();
@@ -85,133 +89,169 @@ export function Workbench({ modules }: { modules?: ModuleStatus } = {}) {
     group.serverIds.map((id) => [states[id]?.status, states[id]?.apis]),
   );
   const attention = "Attention center (" + items.length + ")";
+  const tools = (
+    <>
+      <div className="toolbar-contributions">
+        {slot("workspace.toolbar")}
+        {commands.map(
+          (c) =>
+            c.icon && (
+              <Boundary key={c.key + profileKey}>
+                {renderModule(
+                  c.owner,
+                  <IconButton
+                    label={c.title}
+                    icon={c.icon}
+                    onClick={async () => {
+                      setError("");
+                      try {
+                        await c.run();
+                      } catch {
+                        setError(
+                          c.title + " failed. Check access and try again.",
+                        );
+                      }
+                    }}
+                  />,
+                )}
+              </Boundary>
+            ),
+        )}
+      </div>
+      <Button
+        aria-label={attention}
+        aria-haspopup="dialog"
+        title={attention}
+        onClick={() => open("attention")}
+        style={{
+          minWidth: 30,
+          minHeight: 30,
+          justifyContent: "center",
+        }}
+      >
+        <Bell aria-hidden />
+        {items.length || null}
+      </Button>
+    </>
+  );
+  const settings = (
+    <IconButton
+      label="Layout settings"
+      icon={Settings2}
+      aria-haspopup="dialog"
+      onClick={() => open("settings")}
+    />
+  );
+  const notices = (
+    <>
+      {!!modules?.messages.length && (
+        <div role="status">
+          {modules.messages.map((message) => (
+            <p key={message}>{message}</p>
+          ))}
+          {modules.reload && (
+            <Button onClick={() => location.reload()}>Reload</Button>
+          )}
+        </div>
+      )}
+    </>
+  );
+  const content = (
+    <>
+      {error && <ValidationMessage>{error}</ValidationMessage>}
+      {route.error ? (
+        <Session empty>
+          <EmptyState title={route.error}>
+            {route.recovery?.map(
+              ({
+                name,
+                context: { workspaceId, screen, serverId, params },
+              }) => (
+                <Link
+                  className="item"
+                  key={workspaceId}
+                  workspaceId={workspaceId}
+                  screen={screen}
+                  serverId={serverId}
+                  params={params}
+                >
+                  Open in {name}
+                </Link>
+              ),
+            )}
+            <Link screen="core.threads">Return to Threads</Link>
+          </EmptyState>
+        </Session>
+      ) : (
+        main
+      )}
+    </>
+  );
   return (
     <>
       {sources}
-      <WorkspaceShell
-        panels={layout.panels}
-        navigationKey={route.path}
-        title={route.screen?.title ?? route.error ?? route.context.screen}
-        back={back}
-        forward={forward}
-        action={
-          <div
-            className="line"
-            style={{ marginLeft: "auto", gap: "var(--tb-space-2)" }}
-          >
-            <div className="toolbar-contributions">
-              {slot("workspace.toolbar")}
-              {commands.map(
-                (c) =>
-                  c.icon && (
-                    <Boundary key={c.key + profileKey}>
-                      {renderModule(
-                        c.owner,
-                        <IconButton
-                          label={c.title}
-                          icon={c.icon}
-                          onClick={async () => {
-                            setError("");
-                            try {
-                              await c.run();
-                            } catch {
-                              setError(
-                                c.title +
-                                  " failed. Check access and try again.",
-                              );
-                            }
-                          }}
-                        />,
-                      )}
-                    </Boundary>
-                  ),
-              )}
-            </div>
-            <IconButton
-              label="Command palette"
-              icon={Search}
-              aria-keyshortcuts="Control+k Meta+k"
-              aria-haspopup="dialog"
-              onClick={() => open("palette")}
-            />
-            <Button
-              aria-label={attention}
-              aria-haspopup="dialog"
-              title={attention}
-              onClick={() => open("attention")}
-              style={{
-                minWidth: 30,
-                minHeight: 30,
-                justifyContent: "center",
-              }}
+      {studio ? (
+        <Studio
+          {...studio}
+          layout={layout}
+          settings={settings}
+          notices={notices}
+          search={() => open("palette")}
+          tools={tools}
+        >
+          {content}
+        </Studio>
+      ) : (
+        <WorkspaceShell
+          panels={layout.panels}
+          navigationKey={route.path}
+          title={route.screen?.title ?? route.error ?? route.context.screen}
+          back={back}
+          forward={forward}
+          action={
+            <div
+              className="line"
+              style={{ marginLeft: "auto", gap: "var(--tb-space-2)" }}
             >
-              <Bell aria-hidden />
-              {items.length || null}
-            </Button>
-            <IconButton
-              label="Layout settings"
-              icon={Settings2}
-              aria-haspopup="dialog"
-              onClick={() => open("settings")}
-            />
-          </div>
-        }
-        sidebar={
-          <>
-            <Servers />
-            {!!modules?.messages.length && (
-              <div role="status">
-                {modules.messages.map((message) => (
-                  <p key={message}>{message}</p>
-                ))}
-                {modules.reload && (
-                  <Button onClick={() => location.reload()}>Reload</Button>
-                )}
-              </div>
-            )}
-            {navigation.content}
-            {!!items.length && (
-              <Button className="item" onClick={() => open("attention")}>
-                <Bell aria-hidden /> Needs attention · {items.length}
-              </Button>
-            )}
-            {sidebar.content}
-          </>
-        }
-        inspector={inspector.content}
-      >
-        {error && <ValidationMessage>{error}</ValidationMessage>}
-        {route.error ? (
-          <Session empty>
-            <EmptyState title={route.error}>
-              {route.recovery?.map(
-                ({
-                  name,
-                  context: { workspaceId, screen, serverId, params },
-                }) => (
-                  <Link
-                    className="item"
-                    key={workspaceId}
-                    workspaceId={workspaceId}
-                    screen={screen}
-                    serverId={serverId}
-                    params={params}
-                  >
-                    Open in {name}
-                  </Link>
-                ),
+              {tools}
+              <IconButton
+                label="Command palette"
+                icon={Search}
+                aria-keyshortcuts="Control+k Meta+k"
+                aria-haspopup="dialog"
+                onClick={() => open("palette")}
+              />
+              {settings}
+            </div>
+          }
+          sidebar={
+            <>
+              <Servers />
+              {notices}
+              {navigation.content}
+              {!!items.length && (
+                <Button className="item" onClick={() => open("attention")}>
+                  <Bell aria-hidden /> Needs attention · {items.length}
+                </Button>
               )}
-              <Link screen="core.threads">Return to Threads</Link>
-            </EmptyState>
-          </Session>
-        ) : (
-          main
-        )}
-      </WorkspaceShell>
-      {dialog === "palette" && (
-        <Palette key={profileKey + availability} close={close} />
+              {sidebar.content}
+            </>
+          }
+          inspector={inspector.content}
+        >
+          {content}
+        </WorkspaceShell>
       )}
-      {dialog === "settings" && <Settings layout={layout} close={close} />}
+      {dialog === "palette" && (
+        <Palette
+          paged={!!studio}
+          key={profileKey + availability}
+          close={close}
+        />
+      )}
+      {dialog === "settings" && (
+        <Settings modern={!!studio} layout={layout} close={close} />
+      )}
       {dialog === "attention" && <Attention items={items} close={close} />}
       {toast && <Toast key={toast.key}>{toast.message}</Toast>}
     </>

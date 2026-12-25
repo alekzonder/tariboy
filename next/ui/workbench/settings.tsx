@@ -1,6 +1,8 @@
 import { ArrowDown, ArrowUp } from "lucide-react";
 import {
   Sheet,
+  Panel,
+  Choice,
   Caption,
   Field,
   IconButton,
@@ -16,14 +18,17 @@ const labels = {
 };
 export function Settings({
   layout,
+  modern,
   close,
 }: {
+  modern?: boolean;
   layout: ReturnType<typeof useLayout>;
   close: () => void;
 }) {
   const { panels, resize, groups } = layout;
+  const Container = modern ? Panel : Sheet;
   return (
-    <Sheet title="Layout settings" close={close}>
+    <Container title="Layout settings" close={close}>
       <div className="fields">
         <strong>Panel widths on this device</strong>
         {(["sidebar", "inspector"] as const).map((panel) => {
@@ -33,15 +38,26 @@ export function Settings({
             panels[panel === "sidebar" ? "sidebarWidth" : "inspectorWidth"];
           return (
             <Field key={panel} label={title} stacked>
-              <Select
-                options={["200", "220", "246", "280", "320", "360", "400"]}
+              <LayoutSelect
+                modern={modern}
+                options={[
+                  "200",
+                  "220",
+                  "246",
+                  "276",
+                  "280",
+                  "284",
+                  "320",
+                  "360",
+                  "400",
+                ]}
                 value={size}
                 aria-label={title}
-                onChange={(event) =>
+                change={(value) =>
                   resize({
                     sidebar: panels.sidebarWidth,
                     inspector: panels.inspectorWidth,
-                    [panel]: Number(event.currentTarget.value),
+                    [panel]: Number(value),
                   })
                 }
               />
@@ -77,13 +93,12 @@ export function Settings({
                         </>
                       )}
                     </SidebarActions>
-                    <Select
+                    <LayoutSelect
+                      modern={modern}
                       options={["Visible", "Collapsed", "Hidden"]}
                       aria-label={row.title + " visibility"}
                       value={row.mode}
-                      onChange={(event) =>
-                        row.show(event.currentTarget.value as typeof row.mode)
-                      }
+                      change={(value) => row.show(value as typeof row.mode)}
                     />
                   </div>
                 ))}
@@ -91,6 +106,36 @@ export function Settings({
             ),
         )}
       </div>
-    </Sheet>
+    </Container>
+  );
+}
+
+function LayoutSelect({
+  modern,
+  change,
+  value,
+  options,
+  "aria-label": label,
+}: {
+  modern?: boolean;
+  change: (v: string) => void;
+  value: string | number;
+  options: string[];
+  "aria-label": string;
+}) {
+  return modern ? (
+    <Choice
+      label={label}
+      options={options}
+      value={String(value)}
+      change={change}
+    />
+  ) : (
+    <Select
+      aria-label={label}
+      options={options}
+      value={value}
+      onChange={(e) => change(e.currentTarget.value)}
+    />
   );
 }

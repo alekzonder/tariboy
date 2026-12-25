@@ -66,10 +66,10 @@ test("one UI Host supplies independent modules across workspaces", async ({
       await response;
     };
     await page.goto(hostA.origin);
-    const workspace = page.getByRole("combobox", {
-      name: "Workspace",
-      exact: true,
-    });
+    const workspace = async (name: string) => {
+      await page.getByRole("button", { name: /^Workspace:/ }).click();
+      await page.getByRole("option", { name, exact: true }).click();
+    };
     const echo = page.getByRole("link", { name: "Echo", exact: true });
     const css = page.locator(
       'link[rel="stylesheet"][href*="/ui/modules/echo/"]',
@@ -110,7 +110,7 @@ test("one UI Host supplies independent modules across workspaces", async ({
     c.module("enable", "echo");
     await expect(ping("C")).toBeEnabled();
 
-    await workspace.selectOption("second");
+    await workspace("Second");
     await echo.click();
     await expect(ping("C")).toBeEnabled();
     await expect(ping("B")).toHaveCount(0);
@@ -195,10 +195,10 @@ test("one UI Host supplies independent modules across workspaces", async ({
     await expect(
       page.getByText("newer requires compatible APIs on C."),
     ).toBeVisible();
-    await workspace.selectOption("default");
-    await page.getByRole("link", { name: "Threads", exact: true }).click();
+    await workspace("Default");
+    await page.getByRole("link", { name: "New thread", exact: true }).click();
     await expect(
-      page.getByRole("link", { name: "Create your first thread" }),
+      page.getByRole("heading", { name: "What are we working on?" }),
     ).toBeVisible();
     include = false;
     await refresh();

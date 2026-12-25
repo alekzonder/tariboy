@@ -16,7 +16,7 @@ type Layout = {
   order?: string[];
   modes?: Record<string, Mode>;
 };
-export function useLayout() {
+export function useLayout(studio = false) {
   const { widgets, widget } = useWorkbench();
   const [stored, save] = usePreference<Layout>(
     "layout",
@@ -27,7 +27,9 @@ export function useLayout() {
   const order = Array.isArray(layout.order) ? layout.order : [];
   const [sizes, resize] = usePreference(
     "widths",
-    { sidebar: 246, inspector: 246 },
+    studio
+      ? { sidebar: 276, inspector: 284 }
+      : { sidebar: 246, inspector: 246 },
     { scope: "device" },
   );
   const width = (value: number) =>
@@ -44,7 +46,9 @@ export function useLayout() {
   const groups = slots.map((slot) => {
     const rank = (id: string) =>
       order.includes(id) ? order.indexOf(id) : order.length;
-    const entries = widgets(slot).sort((a, b) => rank(a.id) - rank(b.id));
+    const entries = widgets(slot)
+      .filter((w) => !studio || w.owner !== "core")
+      .sort((a, b) => rank(a.id) - rank(b.id));
     const rows = entries.map(({ id, title }, index) => ({
       entry: entries[index],
       id,

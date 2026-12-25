@@ -19,9 +19,17 @@ For direct links, serve `ui/out/index.html` at `/` and under `/w/`. Preserve the
 
 ## Playground
 
-Run `make ui-playground` and open [Two servers](http://127.0.0.1:32781/playground?scenario=multiple-servers). The real Workbench and Threads screens use in-memory RPC clients. No daemon, model or stored server credentials are needed. Both servers start with the same thread ID. Use **Disconnect B** to leave Studio A available, then **Reconnect B** to continue with the same profile and draft. Reset returns to the initial list, discards workspace changes and drafts, and cancels pending fixture replies. **Hide controls** gives more room to the Workbench.
+Run `make ui-playground` and open [Threads](http://127.0.0.1:32781/playground?scenario=studio&view=preview). The real Workbench and Threads screens use in-memory RPC clients. No daemon, model or stored server credentials are needed. Both servers start with the same thread ID. Use **Disconnect B** to leave Studio A available, then **Reconnect B** to continue with the same profile and draft. Reset returns to the initial list, discards workspace changes and drafts, and cancels pending fixture replies. **Hide controls** gives more room to the Workbench.
 
 Choose a scenario in the panel or change the `scenario` parameter in the entry link. Thread links keep the selected scenario. Back and Forward restore the scenario in the address. Switching scenarios or reloading starts with fresh fixtures, so only seeded threads survive a reload.
+
+Open [Threads preview](http://127.0.0.1:32781/playground?scenario=studio&view=preview) to try the shipping layout with fixture data. Select a recent project or use **Open directory**, then press Enter to create a thread and send your first message. With an empty composer, the arrow creates a session without sending. The preview remembers the last thread address per scenario in this tab. **Reset** starts over at **New thread**.
+
+Use **Playground** in the top bar and switch **View** between **Current** and **Threads preview** to compare the same conversation. Both views use the same in-memory server data. The harness choices and replies are simulated.
+
+In the preview, open **Thread settings** beside the conversation title or **Workspace settings** beside the workspace name. Both open in a dialog. Filter the model menu or any list with six or more choices, move with the arrow keys, press Enter to select or Escape to dismiss. In **Project conversations**, send a follow-up while the reply is running. The composer shows Stop until you type a message, then switches to Send. Other scenarios can still simulate a busy session.
+
+Try [100 threads in preview](http://127.0.0.1:32781/playground?scenario=hundred-threads&view=preview). **Newer** and **Older** page through 20 conversations at a time across the connected workspace servers. The open conversation and pending approvals stay subscribed. Search also returns up to 20 matches outside the loaded list. Opening a result takes you to its page. Both the fixture and daemon implement the same paged RPC. Only the comparison view uses the original full list.
 
 | Scenario                              | Try it                                                                                                                                        |
 | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -37,25 +45,25 @@ Choose a scenario in the panel or change the `scenario` parameter in the entry l
 
 ## Workbench
 
-Press Ctrl+K or Cmd+K, or use **Command palette**. Open a recent resource, run a command, or search loaded threads by title, directory or server. Arrow keys move between results, Enter selects and Escape closes the dialog and restores focus. A failed search source leaves the others available. Search uses the current workspace and makes no additional RPC calls.
+Press Ctrl+K or Cmd+K, or use **Search**. Open a recent resource, run a command, or search threads by title or directory. Arrow keys move between results, Enter selects and Escape closes the dialog and restores focus. A failed search source leaves the others available. Thread searches send your query to the connected compatible servers in this workspace. The first 20 results are shown in activity order.
 
-Use **Copy link** on a resource to share the current screen. Links use local workspace and server IDs. If the workspace is missing but the server is known, choose an available workspace. Unknown servers stay disconnected. The **Attention center** lists pending requests by server. The count follows live data and clears as requests are resolved. The sidebar marks completed updates until you open the thread.
+Use **Copy link** on a resource to share the current screen. Links use local workspace and server IDs. If the workspace is missing but the server is known, choose an available workspace. Unknown servers stay disconnected. The **Attention center** lists pending requests by server. The count follows live data and clears as requests are resolved. The sidebar shows active work, interruptions and permission requests.
 
 Use **Layout settings** to choose panel widths in pixels and move, collapse or hide available sections. Widths apply to this browser. Section order, visibility and desktop panel toggles are saved for the workspace. On narrow screens the Sidebar and Inspector open one at a time above the current screen. An Inspector with no applicable sections has no toggle. The [Workbench playground](http://127.0.0.1:32781/playground?scenario=workbench) adds a pending review, a delayed result and an unavailable Archive source. Open the thread on B to arrange the Inspector sections. Playground keeps layout changes in memory until reset.
 
 ## Threads
 
-Open **New thread**, choose a server and enter the absolute directory on that server. Only installed session harnesses appear. The server checks the folder and reports model, effort and permission choices. You can type a model or effort outside the suggestions. **Ask for approval** is selected when supported. Otherwise choose a mode explicitly. **Default** uses the harness’s own policy.
+Threads opens the most recent conversation in this tab for the current workspace and verified server identity. On first use, choose a recent project or select **Open directory**, choose a server and enter the absolute directory on that server. Only installed session harnesses appear. The server checks the folder and reports model, effort and permission choices. You can type a model or effort outside the suggestions. **Ask for approval** is selected when supported. Otherwise choose a mode explicitly. **Default** uses the harness’s own policy.
 
-**Create thread** registers and opens the session. It sends no prompt. Recently used directories belong to that server and profile for this tab. The Threads list updates as servers report changes. Filter by title, directory or server. If one server is unavailable, the others remain accessible.
+Press Enter to create a thread and send your first message. With an empty composer, **Create empty thread** registers a thread without sending a prompt. During a response the same button cancels the turn until you start typing a follow-up. **Newer** and **Older** move through 20 threads at a time without closing the current conversation. If a server goes offline, the others stay available.
 
 In an open thread, Enter sends and Shift+Enter adds a line. You can type the next message while the first is sending. A follow-up during generation goes directly to the harness. A busy session can refuse it. Use **Retry** after an explicit refusal or **Edit** with an empty composer. If delivery is unknown, reconnect or reopen the thread. A matching live or replayed prompt confirms delivery. Each send, including **Retry**, gets a new request ID. The daemon does not deduplicate sends. If the event is no longer available, check the thread before deciding whether to resend. No message is retried automatically.
 
 **Cancel turn** targets the displayed request. Leaving the thread closes live output and lets generation continue. Answer a pending request here, in the CLI or in the TUI. While you read earlier messages, **New activity** returns to the latest output. This tab remembers your reading position and expanded tools until it evicts older conversations (about 4 MiB per connection). Returning resumes the saved live cursor. The UI also refreshes available native history after a gap. It warns when output might be missing or the harness supplies no stable message IDs. Opening an unloaded session reads supported history without starting a run.
 
-**Permissions** come from the current thread list. Review each action and its scope individually. Only options offered by the harness are available. When details are unavailable, check the harness before granting access. Use the compact request above the composer to jump to a card outside the visible conversation. A request resolved elsewhere disappears without implying approval. An unconfirmed reply triggers a fresh read and is never resent automatically. Offline servers cannot accept decisions.
+**Permissions** come from the open conversation. The attention center watches pending requests even for threads on other pages. Review each action and its scope individually. Only options offered by the harness are available. When details are unavailable, check the harness before granting access. Use the compact request above the composer to jump to a card outside the visible conversation. A request resolved elsewhere disappears without implying approval. An unconfirmed reply triggers a fresh read and is never resent automatically. Offline servers cannot accept decisions.
 
-Use the **Inspector** or **Command palette** to rename, edit, unload or delete the current thread. A pending rename previews the new title and rolls back on failure. Unload an idle session before changing model, effort or permissions. A bound session keeps its harness and directory. Saving sends just changed fields. Switching harness or model rechecks the requested policy and requires a new choice if it is unavailable. **Confirm deletion** removes the thread registration and, after server confirmation, its draft for this profile. Project files and native history stay on the server.
+Use **Thread settings** beside the title or **Command palette** to rename, edit, unload or delete the current thread. A pending rename previews the new title and rolls back on failure. Unload an idle session before changing model, effort or permissions. A bound session keeps its harness and directory. Saving sends just changed fields. Switching harness or model rechecks the requested policy and requires a new choice if it is unavailable. **Confirm deletion** removes the thread registration and, after server confirmation, its draft for this profile. Project files and native history stay on the server.
 
 Open **Operations** from the sidebar or palette and select a server. Select an operation to follow its status and see up to 40 recent log entries, including progress when reported. For failed actions, expand **Error details** to find the server and any public code, hint and request ID. Keep paths, logs and diagnostic information private.
 
@@ -96,14 +104,14 @@ import type { RpcClient } from "@tariboy/client";
 import { createCoreClient, version } from "@tariboy/core-client";
 import { useWorkspaceWatch } from "@tariboy/ui-sdk";
 
-const threadList = {
-  method: "core.thread.list",
+const threadPage = {
+  method: "core.thread.page",
   version,
-  bind: (client: RpcClient) => createCoreClient(client).core.thread.list,
+  bind: (client: RpcClient) => createCoreClient(client).core.thread.page,
 };
 
 export function useThreads() {
-  return useWorkspaceWatch(threadList, {});
+  return useWorkspaceWatch(threadPage, { limit: 20 });
 }
 ```
 

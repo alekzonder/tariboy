@@ -69,14 +69,18 @@ export function Servers() {
             trigger.current?.focus();
           }}
         >
-          <Settings />
+          <WorkspaceSettings />
         </Sheet>
       )}
     </>
   );
 }
 
-function Settings() {
+export function WorkspaceSettings({
+  Access,
+}: {
+  Access?: React.ComponentType<{ initial: string }>;
+}) {
   const { model, group, switchWorkspace } = useWorkbench();
   const { warning, servers, groups } = model.store.getState();
   const [editor, edit] = useState<Editor>();
@@ -213,15 +217,21 @@ function Settings() {
                 </Field>
                 {!workspace && (
                   <>
-                    <Field stacked label="Access">
-                      <Select
-                        name="mode"
-                        defaultValue={
-                          server?.mode === "secure" ? "Secure" : "Local"
-                        }
-                        options={["Local", "Secure"]}
+                    {Access ? (
+                      <Access
+                        initial={server?.mode === "secure" ? "Secure" : "Local"}
                       />
-                    </Field>
+                    ) : (
+                      <Field stacked label="Access">
+                        <Select
+                          name="mode"
+                          defaultValue={
+                            server?.mode === "secure" ? "Secure" : "Local"
+                          }
+                          options={["Local", "Secure"]}
+                        />
+                      </Field>
+                    )}
                     <Field stacked label="Server URL">
                       <TextInput
                         name="url"

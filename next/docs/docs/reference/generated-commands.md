@@ -2148,6 +2148,7 @@ Arguments:
   <id> or --id  Thread ID (string)
 
 Options:
+      --watch    Follow changes
   -h, --help     Show help
   -v, --verbose  Show detailed progress
       --debug    Show diagnostic messages
@@ -2249,6 +2250,52 @@ Examples:
   tariboy thread output ID
 
 See also: tariboy thread logs
+~~~
+
+## thread page
+
+~~~text
+Page standalone sessions by recent activity
+Read stored conversation summaries by recent activity. An anchor selects rows on both sides and overrides the offset.
+Usage: tariboy thread page [options]
+
+Options:
+      --limit <limit>              Rows per page or per side of an anchor (default 20, maximum 40) (int)
+      --offset <offset>            Number of rows to skip (int)
+      --query <query>              Text in a title or working directory (string)
+      --anchor-time <anchor-time>  Exact updated_at timestamp of the anchor (string)
+      --anchor-id <anchor-id>      Thread ID paired with the anchor time (string)
+      --inclusive                  Count a matching anchor in the preceding rows (bool)
+      --watch                      Follow changes
+  -h, --help                       Show help
+  -v, --verbose                    Show detailed progress
+      --debug                      Show diagnostic messages
+      --json                       Output JSON
+
+Examples:
+  tariboy thread page --limit 20
+
+See also: tariboy thread get
+~~~
+
+## thread pending
+
+~~~text
+List standalone sessions awaiting approval
+Read live approval requests across all standalone sessions.
+Usage: tariboy thread pending [options]
+
+Options:
+      --watch    Follow changes
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy thread pending
+
+See also: tariboy thread respond
 ~~~
 
 ## thread remove

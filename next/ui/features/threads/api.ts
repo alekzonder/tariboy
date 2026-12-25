@@ -8,6 +8,21 @@ import { useEffect } from "react";
 import { usePreference } from "@tariboy/ui-sdk";
 export { serverName } from "@tariboy/ui-sdk";
 
+export const threadGet = {
+  method: "core.thread.get",
+  version,
+  bind: (client: RpcClient) => createCoreClient(client).core.thread.get,
+};
+export const threadPending = {
+  method: "core.thread.pending",
+  version,
+  bind: (client: RpcClient) => createCoreClient(client).core.thread.pending,
+};
+export const threadPage = {
+  method: "core.thread.page",
+  version,
+  bind: (client: RpcClient) => createCoreClient(client).core.thread.page,
+};
 export const threadList = {
   method: "core.thread.list",
   version,

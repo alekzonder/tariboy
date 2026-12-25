@@ -341,3 +341,148 @@ test("resume starts a new run and keeps the previous conversation", async ({
   await expect(feed.getByText("Before resume", { exact: true })).toHaveCount(1);
   await expect(feed.locator("pre code")).toHaveCount(2);
 });
+
+test("preview follows the latest reply on resize unless reading history", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1350, height: 840 });
+  await page.goto("/playground?scenario=reading-position&view=preview");
+  await page
+    .getByRole("link", { name: /Review release notes.*Studio A/ })
+    .click();
+  const feed = page.getByRole("region", { name: "Conversation" });
+  await expect(feed.locator(".reply").last()).toBeInViewport();
+  await page.setViewportSize({ width: 390, height: 720 });
+  const gap = () =>
+    feed.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+  await expect.poll(gap, { timeout: 1600 }).toBeLessThanOrEqual(2);
+  await feed.evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  await expect(feed.locator(".reply").first()).toBeInViewport();
+  await page.setViewportSize({ width: 1024, height: 780 });
+  await expect(feed.locator(".reply").first()).toBeInViewport();
+  expect(await gap()).toBeGreaterThan(100);
+});
+
+test("preview filters choices and keeps settings centered over the thread", async ({
+  page,
+}) => {
+  await page.goto("/playground?scenario=studio&view=preview");
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await button("Workspace settings").click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toHaveAccessibleName("Workspace settings");
+  const centered = () =>
+    dialog.evaluate((el) =>
+      Math.abs(
+        el.getBoundingClientRect().left * 2 +
+          el.getBoundingClientRect().width -
+          innerWidth,
+      ),
+    );
+  expect(await centered()).toBeLessThan(3);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: /^Model:/ }).click();
+  const filter = page.getByRole("searchbox");
+  await filter.fill("mini");
+  await expect(page.getByRole("option", { name: "GPT-5.4 mini" })).toHaveCount(
+    1,
+  );
+  await expect(page.getByRole("option", { name: "Use “mini”" })).toBeVisible();
+  await filter.press("Enter");
+  await expect(
+    page.getByRole("button", { name: /^Model:.*mini/ }),
+  ).toBeVisible();
+  await button("Create empty thread").click();
+  await button("Thread settings").click();
+  await expect(dialog).toHaveAccessibleName("Thread settings");
+  expect(await centered()).toBeLessThan(3);
+  await expect(page.locator("select")).toHaveCount(0);
+  await dialog.getByRole("button", { name: /^Effort:/ }).click();
+  await page.getByRole("option", { name: "High" }).click();
+  await button("Save changes").click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator(".conversation .controls")).toContainText("high");
+});
+test("preview swaps Stop and Send and accepts a follow-up during generation", async ({
+  page,
+}) => {
+  await page.goto("/playground?scenario=studio&view=preview");
+  const input = page.getByLabel("Message", { exact: true });
+  await input.fill("Check it");
+  await input.press("Enter");
+  const stop = page.getByRole("button", { name: "Cancel turn" });
+  const send = page.getByRole("button", { name: "Send", exact: true });
+  await expect(stop).toBeVisible();
+  await expect(send).toBeHidden();
+  const position = (el: HTMLElement | SVGElement) =>
+    el.getBoundingClientRect().right;
+  const right = await stop.evaluate(position);
+  await input.fill("Also check docs");
+  await expect(stop).toBeHidden();
+  expect(await send.evaluate(position)).toBeCloseTo(right, 0);
+  await send.click();
+  await expect(page.locator(".bubble")).toHaveCount(2);
+  await stop.click();
+  await expect(stop).toBeHidden();
+  await expect(send).toBeDisabled();
+});
+
+test("preview uses the same server menu for operations", async ({ page }) => {
+  await page.goto("/playground?scenario=studio&view=preview");
+  await page.getByRole("link", { name: "Operations" }).click();
+  await page.getByRole("button", { name: "Server: Studio A" }).click();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("button", { name: "Server: Studio B" }),
+  ).toBeVisible();
+  await expect(page.locator("select")).toHaveCount(0);
+});
+
+test("preview pages through both servers without losing the open conversation", async ({
+  page,
+}) => {
+  await page.goto("/playground?scenario=hundred-threads&view=preview");
+  const rail = page.getByRole("navigation", { name: "Recent threads" });
+  const links = rail.getByRole("link");
+  const older = page.getByRole("button", { name: "Older" });
+  const newer = page.getByRole("button", { name: "Newer" });
+  await expect(links).toHaveCount(20);
+  await expect(newer).toBeDisabled();
+  await links.first().click();
+  const draft = page.getByLabel("Message", { exact: true });
+  await draft.fill("Keep me");
+  const seen = new Set<string>();
+  for (let i = 0; i < 5; i++) {
+    if (i) await older.click();
+    await expect(links.first()).toContainText(
+      "Checklist " + (i * 10 + 1) + " ",
+    );
+    await expect(links).toHaveCount(20);
+    for (const link of await links.evaluateAll((nodes) =>
+      nodes.map((el) => el.getAttribute("href")!),
+    ))
+      seen.add(link);
+  }
+  expect(seen.size).toBe(100);
+  await expect(older).toBeDisabled();
+  await expect(draft).toHaveValue("Keep me");
+  await links.last().click();
+  await page.reload();
+  await expect(rail.locator('[aria-current="page"]')).toContainText(
+    "Checklist 50 ",
+  );
+  await expect(rail.locator('[aria-current="page"]')).toBeInViewport({
+    timeout: 1350,
+  });
+  await newer.click();
+  await expect(links.first()).toContainText("Checklist 31 ");
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.getByRole("button", { name: "Toggle sidebar" }).click();
+  await older.click();
+  await expect(links).toHaveCount(20);
+  await expect(older).toBeDisabled();
+});

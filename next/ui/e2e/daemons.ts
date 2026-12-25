@@ -15,7 +15,11 @@ import { resolve } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import { anonymous, createConnection, RpcError } from "@tariboy/client";
-import { createCoreClient } from "@tariboy/core-client";
+import {
+  createCoreClient,
+  type CoreThreadGetParams,
+  type CoreThreadGetResult,
+} from "@tariboy/core-client";
 
 export async function freeAddress() {
   const server = createServer().listen(0, "127.0.0.1");
@@ -133,8 +137,8 @@ export async function daemon(origin: string, seed?: string) {
 export async function removeTestThread(
   thread: Pick<
     ReturnType<typeof createCoreClient>["core"]["thread"],
-    "get" | "cancel" | "remove"
-  >,
+    "cancel" | "remove"
+  > & { get(params: CoreThreadGetParams): Promise<CoreThreadGetResult> },
   id: string,
 ) {
   let cancelled: string | undefined;

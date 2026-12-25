@@ -1958,6 +1958,7 @@
       "summary": "Read conversation status and pending permissions",
       "description": "Check current work, last outcome and pending decisions.",
       "model": "request",
+      "watchable": true,
       "examples": [
         "tariboy thread get ID"
       ],
@@ -2136,6 +2137,76 @@
           "positional": true,
           "required": true
         }
+      ]
+    }
+  },
+  "thread page": {
+    "method": "core.thread.page",
+    "definition": {
+      "path": "thread.page",
+      "summary": "Page standalone sessions by recent activity",
+      "description": "Read stored conversation summaries by recent activity. An anchor selects rows on both sides and overrides the offset.",
+      "model": "request",
+      "watchable": true,
+      "examples": [
+        "tariboy thread page --limit 20"
+      ],
+      "related": [
+        "thread.get"
+      ],
+      "fields": [
+        {
+          "key": "limit",
+          "name": "limit",
+          "type": "int",
+          "help": "Rows per page or per side of an anchor (default 20, maximum 40)"
+        },
+        {
+          "key": "offset",
+          "name": "offset",
+          "type": "int",
+          "help": "Number of rows to skip"
+        },
+        {
+          "key": "query",
+          "name": "query",
+          "type": "string",
+          "help": "Text in a title or working directory"
+        },
+        {
+          "key": "anchor_time",
+          "name": "anchor-time",
+          "type": "string",
+          "help": "Exact updated_at timestamp of the anchor"
+        },
+        {
+          "key": "anchor_id",
+          "name": "anchor-id",
+          "type": "string",
+          "help": "Thread ID paired with the anchor time"
+        },
+        {
+          "key": "inclusive",
+          "name": "inclusive",
+          "type": "bool",
+          "help": "Count a matching anchor in the preceding rows"
+        }
+      ]
+    }
+  },
+  "thread pending": {
+    "method": "core.thread.pending",
+    "definition": {
+      "path": "thread.pending",
+      "summary": "List standalone sessions awaiting approval",
+      "description": "Read live approval requests across all standalone sessions.",
+      "model": "request",
+      "watchable": true,
+      "examples": [
+        "tariboy thread pending"
+      ],
+      "related": [
+        "thread.respond"
       ]
     }
   },

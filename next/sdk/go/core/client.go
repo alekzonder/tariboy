@@ -8,7 +8,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/rpckit/sdk"
 )
 
-const Version = "1.7.0"
+const Version = "1.8.0"
 
 type SchemaCoreAgentAgent struct {
 	Capabilities    *[]string                    `json:"capabilities,omitempty"`
@@ -393,6 +393,13 @@ type SchemaCoreThreadThread struct {
 	Status         string                      `json:"status"`
 	Title          *string                     `json:"title,omitempty"`
 	UpdatedAt      string                      `json:"updated_at"`
+}
+type SchemaCoreThreadThreadPage struct {
+	Items    []SchemaCoreThreadThread `json:"items"`
+	Offset   int                      `json:"offset"`
+	Projects []string                 `json:"projects"`
+	Rank     int                      `json:"rank"`
+	Total    int                      `json:"total"`
 }
 type SchemaCoreThreadThreadSendAck struct {
 	ClientRequestId *string `json:"client_request_id,omitempty"`
@@ -858,6 +865,17 @@ type CoreThreadOutputParams struct {
 	Id string `json:"id"`
 }
 type CoreThreadOutputResult SchemaCoreThreadIterationOutput
+type CoreThreadPageParams struct {
+	AnchorId   *string `json:"anchor_id,omitempty"`
+	AnchorTime *string `json:"anchor_time,omitempty"`
+	Inclusive  *bool   `json:"inclusive,omitempty"`
+	Limit      *int    `json:"limit,omitempty"`
+	Offset     *int    `json:"offset,omitempty"`
+	Query      *string `json:"query,omitempty"`
+}
+type CoreThreadPageResult SchemaCoreThreadThreadPage
+type CoreThreadPendingParams struct{}
+type CoreThreadPendingResult []SchemaCoreThreadThread
 type CoreThreadRemoveParams struct {
 	Id string `json:"id"`
 }
@@ -1333,6 +1351,9 @@ func (v CoreThreadClient) Get(ctx context.Context, p CoreThreadGetParams) (CoreT
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.thread.get", p, &out)
 	return out, err
 }
+func (v CoreThreadClient) WatchGet(ctx context.Context, p CoreThreadGetParams, onData func(CoreThreadGetResult), onError func(error)) (func() error, error) {
+	return sdk.Watch(rpckit.WithAPIVersion(ctx, Version), v.c, "core.thread.get", p, onData, onError)
+}
 func (v CoreThreadClient) History(ctx context.Context, p CoreThreadHistoryParams) (CoreThreadHistoryResult, error) {
 	var out CoreThreadHistoryResult
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.thread.history", p, &out)
@@ -1358,6 +1379,22 @@ func (v CoreThreadClient) Output(ctx context.Context, p CoreThreadOutputParams) 
 }
 func (v CoreThreadClient) WatchOutput(ctx context.Context, p CoreThreadOutputParams, onData func(CoreThreadOutputResult), onError func(error)) (func() error, error) {
 	return sdk.Watch(rpckit.WithAPIVersion(ctx, Version), v.c, "core.thread.output", p, onData, onError)
+}
+func (v CoreThreadClient) Page(ctx context.Context, p CoreThreadPageParams) (CoreThreadPageResult, error) {
+	var out CoreThreadPageResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.thread.page", p, &out)
+	return out, err
+}
+func (v CoreThreadClient) WatchPage(ctx context.Context, p CoreThreadPageParams, onData func(CoreThreadPageResult), onError func(error)) (func() error, error) {
+	return sdk.Watch(rpckit.WithAPIVersion(ctx, Version), v.c, "core.thread.page", p, onData, onError)
+}
+func (v CoreThreadClient) Pending(ctx context.Context, p CoreThreadPendingParams) (CoreThreadPendingResult, error) {
+	var out CoreThreadPendingResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.thread.pending", p, &out)
+	return out, err
+}
+func (v CoreThreadClient) WatchPending(ctx context.Context, p CoreThreadPendingParams, onData func(CoreThreadPendingResult), onError func(error)) (func() error, error) {
+	return sdk.Watch(rpckit.WithAPIVersion(ctx, Version), v.c, "core.thread.pending", p, onData, onError)
 }
 func (v CoreThreadClient) Remove(ctx context.Context, p CoreThreadRemoveParams) (CoreThreadRemoveResult, error) {
 	var out CoreThreadRemoveResult

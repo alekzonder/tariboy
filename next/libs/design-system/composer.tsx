@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode, type Ref } from "react";
 import {
   ArrowUp,
+  Square,
   Check,
   ChevronDown,
   Folder,
@@ -75,6 +76,26 @@ export function ComposerArea({
     </div>
   );
 }
+export function TurnButton({
+  cancel,
+  stopping,
+  disabled,
+}: {
+  cancel: () => void;
+  stopping: boolean;
+  disabled: boolean;
+}) {
+  return (
+    <IconButton
+      variant="send"
+      icon={Square}
+      label={stopping ? "Cancelling…" : "Cancel turn"}
+      disabled={disabled || stopping}
+      onClick={cancel}
+    />
+  );
+}
+
 export function SendButton({
   label,
   disabled,

@@ -1,4 +1,6 @@
 @import "./tokens.css";
+@import "./choice.css";
+@import "./studio.css";
 body.tariboy {
   margin: 0;
 }
