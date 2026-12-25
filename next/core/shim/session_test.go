@@ -251,3 +251,31 @@ func TestSessionLostSendAck(t *testing.T) {
 		t.Fatal(watch, err)
 	}
 }
+
+func TestIdleOnlyLegacyShim(t *testing.T) {
+	target := SessionTarget{Owner: "a", Run: "b", Socket: filepath.Join(t.TempDir(), "s")}
+	l, err := net.Listen("unix", target.Socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go func() {
+		c, err := l.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		var q SessionRequest
+		if json.NewDecoder(c).Decode(&q) != nil {
+			return
+		}
+		reply := SessionReply{Owner: q.Owner, Run: q.Run}
+		if q.Method != "send" && q.Method != "send-request" {
+			reply.fail(harnesskit.ErrInvalid)
+		}
+		_ = json.NewEncoder(c).Encode(reply)
+	}()
+	if _, err := target.Call(t.Context(), SessionRequest{Method: "send-idle", Text: "hello"}); !errors.Is(err, harnesskit.ErrUnsupported) {
+		t.Fatal(err)
+	}
+}

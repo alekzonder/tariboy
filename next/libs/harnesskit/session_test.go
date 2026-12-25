@@ -1007,3 +1007,26 @@ func TestACPLegacyModeOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestIdleOnly(t *testing.T) {
+	c := fake(t, "codex")
+	c.Env = append(c.Env, "CORRELATE=1", "CODEX_VERSION=0.179.0")
+	s, err := Open(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.SendIdle("reject", "first"); err != nil {
+		t.Fatal(err)
+	}
+	nextEvent(t, s, "user")
+	nextEvent(t, s, "delta")
+	p := nextEvent(t, s, "permission")
+	if err := s.Respond(p.PermissionID, "deny"); err != nil {
+		t.Fatal(err)
+	}
+	nextEvent(t, s, "delta")
+	if err := s.SendIdle("reject", "second"); err != ErrBusy {
+		t.Fatal(err)
+	}
+}

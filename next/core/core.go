@@ -87,6 +87,7 @@ func (r *Runtime) init() error {
 		return err
 	}
 	r.Threads = &Threads{r: r, store: thread.New(db)}
+	r.Threads.cleanupAttachments(context.Background(), true)
 	r.bus = bus
 	r.Events = bus
 	r.Agents = &Agents{r: r, store: agent.New(db)}

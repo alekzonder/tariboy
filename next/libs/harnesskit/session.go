@@ -171,7 +171,12 @@ func (s *Session) Send(text string) error { return s.SendRequest(text, "") }
 
 // SendRequest attaches optional correlation metadata to this input only.
 func (s *Session) SendRequest(text, clientRequestID string) error {
-	return s.send("", text, clientRequestID)
+	return s.send("", text, clientRequestID, false)
+}
+
+// SendIdle starts a new turn only if this input cannot become a steer.
+func (s *Session) SendIdle(text, clientRequestID string) error {
+	return s.send("", text, clientRequestID, true)
 }
 
 // Steer never starts a turn, even if the expected request has already ended.
@@ -184,7 +189,7 @@ func (s *Session) SteerRequest(text, clientRequestID, requestID string) error {
 	if requestID == "" {
 		return ErrInvalid
 	}
-	return s.send(requestID, text, clientRequestID)
+	return s.send(requestID, text, clientRequestID, false)
 }
 
 func (s *Session) canSend(expected string) bool {
@@ -200,7 +205,7 @@ func (s *Session) canSend(expected string) bool {
 	return !s.iteration || !s.submitted
 }
 
-func (s *Session) send(expected, text, clientRequestID string) error {
+func (s *Session) send(expected, text, clientRequestID string, idleOnly bool) error {
 	if !s.ready() {
 		return ErrClosed
 	}
@@ -208,7 +213,7 @@ func (s *Session) send(expected, text, clientRequestID string) error {
 		return ErrInvalid
 	}
 	s.mu.Lock()
-	if !s.canSend(expected) {
+	if idleOnly && s.turn != "" || !s.canSend(expected) {
 		s.mu.Unlock()
 		return ErrBusy
 	}

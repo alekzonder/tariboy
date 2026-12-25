@@ -100,6 +100,10 @@ func (t SessionTarget) Call(ctx context.Context, q SessionRequest) (SessionReply
 	if json.NewDecoder(io.LimitReader(c, sessionFrame)).Decode(&r) != nil || r.Owner != t.Owner || r.Run != t.Run {
 		return SessionReply{}, harnesskit.ErrClosed
 	}
+	// A shim from before send-idle rejects unknown commands as invalid.
+	if q.Method == "send-idle" && r.Err() == harnesskit.ErrInvalid {
+		return r, harnesskit.ErrUnsupported
+	}
 	return r, r.Err()
 }
 
@@ -303,6 +307,18 @@ func (s *sessionServer) dispatch(q SessionRequest, r *SessionReply) error {
 	if q.Method == "steer" {
 		defer s.log.touch()
 		if err := steerInput(h, q); err != nil {
+			return err
+		}
+		r.ClientRequestID = q.ClientRequestID
+		return nil
+	}
+	if q.Method == "send-idle" {
+		defer s.log.touch()
+		session, ok := h.(interface{ SendIdle(string, string) error })
+		if !ok {
+			return harnesskit.ErrUnsupported
+		}
+		if err := session.SendIdle(q.Text, q.ClientRequestID); err != nil {
 			return err
 		}
 		r.ClientRequestID = q.ClientRequestID

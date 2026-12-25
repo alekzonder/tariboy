@@ -19,10 +19,14 @@ func (r *Runtime) run(ctx context.Context) {
 	defer close(r.loopDone)
 	ticker := time.NewTicker(200 * time.Millisecond)
 	defer ticker.Stop()
+	cleanup := time.NewTicker(time.Hour)
+	defer cleanup.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-cleanup.C:
+			r.Threads.cleanupAttachments(ctx, false)
 		case <-ticker.C:
 		case <-r.wake:
 		}
