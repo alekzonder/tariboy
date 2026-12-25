@@ -91,11 +91,11 @@ func (s *Threads) poll(ctx context.Context, recovering bool) error {
 	if err != nil {
 		return err
 	}
-	var agents, processes bool
+	var agents, output bool
 	for _, m := range list {
 		t := Thread{Metadata: m}
 		agents = agents || t.Agent != ""
-		processes = processes || t.Agent == "" && t.process()
+		output = output || t.Agent == "" && (t.process() || t.Status == "generating")
 		if err := s.observe(ctx, t, recovering); err != nil && !errors.Is(err, harnesskit.ErrBusy) {
 			if recovering || ctx.Err() != nil {
 				return err
@@ -108,7 +108,7 @@ func (s *Threads) poll(ctx context.Context, recovering bool) error {
 			return err
 		}
 	}
-	if processes {
+	if output {
 		return s.r.bus.Publish("thread.output", nil)
 	}
 	return nil

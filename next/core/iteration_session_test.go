@@ -238,6 +238,9 @@ func TestCodexIterationBinding(t *testing.T) {
 		row, _ := r.Iterations.Get(ctx, it.ID)
 		return row.Status == "running" && row.Delivery == "accepted" && row.TurnID == "t2"
 	})
+	if a, err := r.Agents.Get(ctx, "bob"); err != nil || a.CurrentThreadID != it.ThreadID {
+		t.Error("confirmed turn is not current", err)
+	}
 	if err := r.Iterations.Cancel(ctx, it.ID); err != nil {
 		t.Fatal(err)
 	}
