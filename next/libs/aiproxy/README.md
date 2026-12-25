@@ -8,6 +8,16 @@ loopback address and port to override it. Active leases prevent moving
 the listener. Supply `Config.Active` to check retained agent and iteration
 pairs before accepting traffic. A lookup error aborts startup.
 
+The daemon uses `PrepareRoutes` to bind a run to validated destinations
+and forward client credentials. Hand `ListenerFile` to the shim and close
+the caller's copy after launch. Supply `RecoverListener` to reclaim it and
+`VerifyPeer` for process-bound routes exposed in CLI arguments. Cursor
+Connect RPCs retain only metadata. With `AutoPricing`, model-specific
+estimates include cache usage. `RefreshPrices` enables daily catalog updates.
+Unpriced requests retain their counters.
+
+## Legacy embedded credentials
+
 Pass `Prepare` results to the iteration only. They contain a bearer secret
 in the URL and placeholder API keys. Treat URLs as credentials. `Finished`
 revokes a lease for subsequent requests. `Close` cancels outstanding requests
