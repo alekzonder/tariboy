@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/alekzonder/tariboy/next/core"
+	"github.com/alekzonder/tariboy/next/internal/cli/remote"
 	ck "github.com/alekzonder/tariboy/next/libs/commandkit"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 )
@@ -70,6 +72,21 @@ type fieldOptions struct {
 	params        map[string]string
 }
 
+func (o fieldOptions) picker() bool {
+	return len(o.values) > 0 || o.command != ""
+}
+
+func (f *commandForm) fixed(p *page) bool {
+	return len(f.options.values) > 0 || f.grouped() && f.def.Fields[p.cursor].Key == "permission_mode"
+}
+
+func (f *commandForm) modeLabel(value string) string {
+	if value == "persistent" && f.mode() != "session" {
+		return "Reuse thread (persistent)"
+	}
+	return cmp.Or(modeLabels[value], value)
+}
+
 func (f *commandForm) mode() string {
 	if strings.HasPrefix(f.key, "thread ") {
 		return cmp.Or(f.values["execution_mode"], "session")
@@ -89,7 +106,7 @@ func (f *commandForm) fieldOptions(field ck.Field) fieldOptions {
 		o.help += " · JSON array"
 	}
 	if strings.HasSuffix(f.key, " send-keys") && field.Key == "items" {
-		o.help = "Type text or JSON · F7 append key"
+		o.help = "F7 add key · No automatic Enter · Advanced input accepts a JSON array"
 	}
 	if f.key == "agent assign" && field.Key == "ref" {
 		o.command = "image list"
@@ -143,7 +160,9 @@ func (f *commandForm) harnessOptions(field ck.Field, mode, name string) fieldOpt
 		return fieldOptions{help: "Unsupported by " + name + " in " + mode}
 	}
 	if field.Key == "permission_mode" {
-		field.Help = "Check available permissions on the server"
+		return fieldOptions{help: "Check available permissions on the server", command: "harness inspect", params: map[string]string{
+			"name": name, "mode": mode,
+		}}
 	}
 	return fieldOptions{help: field.Help, command: "harness inspect", params: map[string]string{
 		"name": name, "mode": mode, "cwd": f.values["cwd"], "model": f.values["model"],
@@ -204,6 +223,9 @@ func (m *workspace) settingMenu(p *page, data []byte) tea.Cmd {
 		if field.Key == "permission_mode" {
 			caps, _ := f.harnessCatalog(f.values["harness"], f.mode())
 			values = slices.DeleteFunc(values, func(v string) bool { return !slices.Contains(caps.Fields[field.Key].Values, v) })
+			if f.installed != nil && info.Harness == caps.Harness {
+				f.installed[info.Harness] = info.Installed
+			}
 		}
 		if info.Stale {
 			title += " · cached"
@@ -215,6 +237,12 @@ func (m *workspace) settingMenu(p *page, data []byte) tea.Cmd {
 		var images []core.Image
 		if err := json.Unmarshal(data, &images); err != nil {
 			return m.showText(title, err.Error())
+		}
+		if len(images) == 0 {
+			return m.menu("No local images", []choice{
+				{"Build image", "From a source directory", func() tea.Cmd { return m.startImageForm("image build") }},
+				{"Pull image", "From an OCI registry", func() tea.Cmd { return m.startImageForm("image pull") }},
+			})
 		}
 		f.imageLabels = details
 		for _, img := range images {
@@ -239,9 +267,13 @@ func (m *workspace) settingMenu(p *page, data []byte) tea.Cmd {
 	}
 	if field.Key == "permission_mode" {
 		title += " · " + f.values["harness"]
-		if strings.HasPrefix(f.key, "agent ") && f.mode() == "session" {
-			title += " · Agent denies approval requests"
+	}
+	if field.Key == "harness" && f.grouped() {
+		for _, name := range values {
+			details[name] = "Checking server…"
 		}
+		m.openSettingChoices(p, title, values, grants, details)
+		return m.harnessAvailability(f, m.top(), values)
 	}
 	return m.openSettingChoices(p, title, values, grants, details)
 }
@@ -258,7 +290,10 @@ func (m *workspace) openSettingChoices(p *page, title string, values, grants []s
 			label += " · " + v
 		}
 		if field.Key == "execution_mode" || field.Key == "session_policy" {
-			label, detail = cmp.Or(modeLabels[v], v), v
+			label, detail = f.modeLabel(v), v
+			if v == "persistent" && f.mode() != "session" {
+				detail = "Same thread, new process each run"
+			}
 			if f.input.Value() == "" && v == selected {
 				label += " (default)"
 			}
@@ -302,6 +337,120 @@ func (f *commandForm) chooseValue(p *page, value string) {
 	f.input.SetValue(value)
 	if !f.editing {
 		f.save(p)
+		switch f.def.Fields[p.cursor].Key {
+		case "execution_mode":
+			f.syncSessionPolicy()
+			f.validSettings(p)
+		case "harness":
+			f.validSettings(p)
+		}
+	}
+}
+
+// Agent patches reset an omitted policy when leaving session mode.
+func (f *commandForm) syncSessionPolicy() {
+	if f.key != "agent update" || f.opened["execution_mode"] != "session" || f.opened["session_policy"] != "persistent" {
+		return
+	}
+	before := f.initial["session_policy"]
+	f.initial["session_policy"] = f.opened["session_policy"]
+	if f.mode() != "session" {
+		f.initial["session_policy"] = "fresh"
+	}
+	if f.values["session_policy"] == before {
+		f.values["session_policy"] = f.initial["session_policy"]
+	}
+}
+
+func (f *commandForm) validSettings(p *page) bool {
+	if deadline := f.values["deadline"]; f.key == "mail send" && deadline != "" {
+		if _, err := time.Parse(time.RFC3339, deadline); err != nil {
+			f.focusField(p, "deadline")
+			f.problem = "Try 2030-01-03T12:00:00Z"
+			return false
+		}
+	}
+	name, permission := f.values["harness"], f.values["permission_mode"]
+	if !f.grouped() || name == "" {
+		return true
+	}
+	if name == f.initial["harness"] && f.values["execution_mode"] == f.initial["execution_mode"] && permission == f.initial["permission_mode"] {
+		return true
+	}
+	caps, err := f.harnessCatalog(name, f.mode())
+	if err != nil {
+		f.focusField(p, "harness")
+		f.problem = "Choose a harness for " + f.mode()
+		return false
+	}
+	if installed, known := f.installed[name]; known && !installed && permission != "default" {
+		f.focusField(p, "permission_mode")
+		f.problem = name + " is not installed · Select Default or change harness"
+		return false
+	}
+	subject := harnesskit.Agent
+	if strings.HasPrefix(f.key, "thread ") && harnesskit.DescribeMode(f.mode()).Send {
+		subject = harnesskit.Thread
+	}
+	if _, err := harnesskit.ResolvePermission(subject, permission, caps); err != nil {
+		f.focusField(p, "permission_mode")
+		f.problem = "Choose permissions for " + name + " · " + f.mode()
+		return false
+	}
+	return true
+}
+
+// The list covers session adapters. Check process-only programs on the same target.
+func (m *workspace) harnessAvailability(f *commandForm, menu *page, names []string) tea.Cmd {
+	ctx, cfg := m.ctx, m.config
+	return func() tea.Msg {
+		installed := map[string]bool{}
+		if cl, err := remote.Client(cfg); err == nil {
+			defer cl.Client.CloseIdleConnections()
+			var list []harnesskit.Capabilities
+			if cl.Call(ctx, "core.harness.list", struct{}{}, &list) == nil {
+				for _, c := range list {
+					installed[c.Harness] = c.Installed
+				}
+			}
+			for _, name := range names {
+				if harnesskit.DefaultExecutionMode(name) == "exec" {
+					var c harnesskit.Capabilities
+					if cl.Call(ctx, "core.harness.inspect", map[string]string{"name": name, "mode": "exec"}, &c) == nil {
+						installed[name] = c.Installed
+					}
+				}
+			}
+		}
+		return apply(func() tea.Cmd {
+			i := slices.Index(m.pages, menu)
+			if i < 0 {
+				return nil
+			}
+			f.installed = installed
+			showAvailability(menu.items, installed)
+			// Search copies both the complete set and its current matches.
+			if i+1 < len(m.pages) && m.pages[i+1].all != nil {
+				search := m.pages[i+1]
+				showAvailability(search.all, installed)
+				showAvailability(search.items, installed)
+			}
+			return nil
+		})
+	}
+}
+
+func showAvailability(items []choice, installed map[string]bool) {
+	for i := range items {
+		ok, known := installed[items[i].label]
+		switch {
+		case !known:
+			items[i].detail = "Unknown"
+		case ok:
+			items[i].detail = "Installed"
+		default:
+			items[i].detail = "Not installed"
+		}
 	}
 }
 

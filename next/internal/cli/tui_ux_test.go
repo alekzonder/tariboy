@@ -51,6 +51,7 @@ func TestUXCancel(t *testing.T) {
 	m.sessions = []sessionRow{threadRow(th)}
 	m.open(m.sessions[0].target)
 	m.actions()
+	typeKeys(m, "/cancel")
 	stale := m.top().items[0]
 	th.RequestID = "other"
 	m.replaceRows([]sessionRow{threadRow(th)})

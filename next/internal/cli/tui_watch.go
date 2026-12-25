@@ -31,6 +31,7 @@ func (m *workspace) receiveLists(x listUpdate) tea.Cmd {
 	if x.epoch != m.listEpoch {
 		return nil
 	}
+	defer m.refreshPageDetails()
 	m.clock.lists = time.Time{}
 	switch v := x.data.(type) {
 	case error:

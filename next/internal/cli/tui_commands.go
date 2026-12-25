@@ -7,9 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-const centerHelp = `Task shortcuts
-
-↑ ↓        Move
+const centerHelp = `↑ ↓        Move
 → enter    Open
 esc        Back
 /          Search
@@ -94,6 +92,9 @@ func (m *workspace) workspaceShortcut(k tea.KeyPressMsg) (tea.Cmd, bool) {
 		return nil, true
 	}
 	if key == "?" && !m.search && (m.onSide() || m.input.Value() == "") {
+		if m.onSide() {
+			return m.showText("Task shortcuts", centerHelp), true
+		}
 		m.help = true
 		return nil, true
 	}

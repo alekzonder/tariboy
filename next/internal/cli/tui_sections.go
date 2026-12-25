@@ -249,11 +249,7 @@ func (m *workspace) recordActions(key string, r map[string]string, data json.Raw
 	case "iteration list":
 		var it core.Iteration
 		if json.Unmarshal(data, &it) == nil && it.ID != "" {
-			items = m.iterationActions(it)
-			items = append(items, m.inspectAction("transcript", map[string]string{"agent": it.Agent, "iteration": it.ID}))
-			m.menu(title, items)
-			m.top().actions = true
-			return nil
+			return m.iterationMenu(title, it)
 		}
 	case "mail list":
 		items = append(items, choice{"Conversation", "Related letters", func() tea.Cmd { return m.records("Conversation", key, map[string]string{"thread": r["thread"]}) }})

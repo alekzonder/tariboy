@@ -45,6 +45,20 @@ func (m *workspace) selectSession(t target) tea.Cmd {
 	})
 }
 
+func (m *workspace) quit() tea.Cmd {
+	draft := m.input.Value() != ""
+	for t, text := range m.drafts {
+		if t != m.selected && text != "" {
+			draft = true
+			break
+		}
+	}
+	if draft {
+		return m.confirmForm("Exit workspace · Unsent drafts", "Discard drafts and exit", "Closing Tariboy will discard unsent messages in all sessions.", false, func() tea.Cmd { return tea.Quit })
+	}
+	return tea.Quit
+}
+
 func (m *workspace) back() tea.Cmd {
 	n := len(m.pages) - 1
 	return m.leave(m.pages[n:], func() tea.Cmd {

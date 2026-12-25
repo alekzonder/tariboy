@@ -24,10 +24,18 @@ type Encoder struct {
 	width                     int
 }
 
+// Buffer captures results for a pane with a known column count.
+type Buffer struct {
+	bytes.Buffer
+	Width int
+}
+
 func New(w io.Writer, machine, verbose bool, layout *ck.Output) *Encoder {
 	e := &Encoder{w: w, machine: machine, verbose: verbose, layout: layout}
 	if f, ok := w.(*os.File); ok && !machine {
 		e.width, _, _ = term.GetSize(int(f.Fd()))
+	} else if b, ok := w.(*Buffer); ok {
+		e.width = b.Width
 	}
 	return e
 }

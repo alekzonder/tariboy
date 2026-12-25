@@ -44,6 +44,8 @@ var actionLabels = map[string]string{
 	"mail send":           "Send mail",
 	"daemon usage":        "Model usage",
 	"transcript":          "Proxy transcript",
+	"operation inspect":   "View status",
+	"operation logs":      "View logs",
 }
 
 type permissionReview struct {
@@ -72,6 +74,45 @@ func (m *workspace) actions() tea.Cmd {
 		return m.review(view, view.requests[0])
 	}
 	return m.actionMenu(s)
+}
+
+func actionGroup(key string) string {
+	switch key {
+	case "thread attach", "thread screen", "thread send-keys", "thread resize",
+		"iteration attach", "iteration screen", "iteration send-keys", "iteration resize":
+		return "Terminal"
+	case "thread history", "thread logs", "thread get", "agent get", "iteration history",
+		"iteration logs", "iteration get", "iteration status", "Open agent", "Open thread",
+		"Open current thread", "Iterations", "transcript", "daemon usage":
+		return "View"
+	}
+	return "Manage"
+}
+
+func (m *workspace) actionRun() (string, string) {
+	if th, ok := m.current().settings.(core.Thread); ok && th.Reason != "canceled" {
+		return th.RunID, th.RequestID
+	}
+	if m.selected.kind == "agent" && m.iteration.Status == "running" && m.iteration.Reason != "canceled" {
+		return m.iteration.ID, ""
+	}
+	return "", ""
+}
+
+func (m *workspace) expireActions(p *page, reload apply) {
+	// Keep Enter harmless even when a filtered result was selected as the run ended.
+	start := slices.Index(m.pages, p)
+	for _, menu := range m.pages[start:] {
+		if !menu.actions {
+			break
+		}
+		menu.refreshDetails, menu.all, menu.extra = nil, nil, nil
+		menu.cursor = 0
+		menu.items = []choice{{"Run changed", "Enter to reload actions", func() tea.Cmd {
+			m.pages = m.pages[:start]
+			return reload()
+		}}}
+	}
 }
 
 func (m *workspace) actionMenu(s sessionRow) tea.Cmd {
@@ -120,10 +161,22 @@ func (m *workspace) actionMenu(s sessionRow) tea.Cmd {
 	if len(more) > 0 {
 		items = append(items, choice{"More actions →", "Management and diagnostics", func() tea.Cmd { m.menu(s.title+" · More", more); m.top().actions = true; return nil }})
 	}
+	groups := []string{"Terminal", "View", "Manage"}
+	slices.SortStableFunc(items[len(view.requests):], func(a, b choice) int {
+		return slices.Index(groups, actionGroup(a.label)) - slices.Index(groups, actionGroup(b.label))
+	})
 	m.menu(s.title+" · Actions", items)
-	m.top().refreshDetails = refresh
-	m.top().extra = more
-	m.top().actions = true
+	p := m.top()
+	run, request := m.actionRun()
+	p.refreshDetails = func() {
+		if id, req := m.actionRun(); id != run || req != request {
+			m.expireActions(p, m.actions)
+		} else if refresh != nil {
+			refresh()
+		}
+	}
+	p.extra = more
+	p.actions = true
 	return nil
 }
 
@@ -235,21 +288,43 @@ func (m *workspace) runAction(key string, params map[string]string) tea.Cmd {
 	}
 }
 
-func (m *workspace) iterationActions(it core.Iteration) []choice {
+func (m *workspace) iterationMenu(title string, it core.Iteration) tea.Cmd {
+	live := func() bool {
+		for _, row := range m.sessions {
+			if row.kind == "agent" && row.id == it.Agent {
+				return row.latest.ID == it.ID && row.latest.Status == "running" && row.latest.Reason != "canceled"
+			}
+		}
+		return false
+	}
+	running := it.Status == "running" && it.Reason != "canceled" && live()
+	items := m.iterationActions(it, running)
+	items = append(items, m.inspectAction("transcript", map[string]string{"agent": it.Agent, "iteration": it.ID}))
+	m.menu(title, items)
+	p := m.top()
+	p.actions = true
+	if running {
+		p.refreshDetails = func() {
+			if !live() {
+				m.expireActions(p, func() tea.Cmd { return m.iterationMenu(title, it) })
+			}
+		}
+	}
+	return nil
+}
+
+func (m *workspace) iterationActions(it core.Iteration, running bool) []choice {
 	var items []choice
 	add := func(keys ...string) {
 		for _, key := range keys {
 			items = append(items, m.action(key, it.ID))
 		}
 	}
-	if it.Status == "running" && it.Reason != "canceled" {
-		add("iteration cancel", "iteration status")
+	if running {
 		if it.ExecutionMode == "tmux" {
 			add("iteration attach", "iteration screen", "iteration send-keys", "iteration resize")
 		}
-		if it.ExecutionMode == "tmux" || it.ExecutionMode == "session" && it.Harness != "claude" {
-			add("iteration send")
-		}
+		add("iteration status")
 	}
 	if it.ExecutionMode == "session" {
 		add("iteration history")
@@ -258,6 +333,12 @@ func (m *workspace) iterationActions(it core.Iteration) []choice {
 		items = append(items, choice{"Open thread", it.ThreadID, func() tea.Cmd { return m.open(target{"thread", it.ThreadID}) }})
 	}
 	add("iteration logs", "iteration get")
+	if running {
+		if it.ExecutionMode == "tmux" || it.ExecutionMode == "session" && it.Harness != "claude" {
+			add("iteration send")
+		}
+		add("iteration cancel")
+	}
 	return items
 }
 
@@ -428,7 +509,7 @@ func (m *workspace) agentActions(s sessionRow, a core.Agent) (items, more []choi
 		items = append(items, m.action("iteration start", s.id))
 	}
 	if it.ID != "" && it.Status == "running" {
-		items = append(items, m.iterationActions(it)...)
+		items = append(items, m.iterationActions(it, it.Reason != "canceled")...)
 	}
 	if a.CurrentThreadID != "" && a.CurrentThreadID != it.ThreadID {
 		items = append(items, choice{"Open current thread", a.CurrentThreadID, func() tea.Cmd { return m.open(target{"thread", a.CurrentThreadID}) }})
@@ -441,7 +522,7 @@ func (m *workspace) agentActions(s sessionRow, a core.Agent) (items, more []choi
 	items = append(items, choice{"Iterations", "Select a run", func() tea.Cmd { return m.records("Iterations", "iteration list", map[string]string{"name": s.id}) }})
 	if it.ID != "" {
 		if idle {
-			items = append(items, m.iterationActions(it)...)
+			items = append(items, m.iterationActions(it, false)...)
 		}
 		more = append(more, m.inspectAction("transcript", map[string]string{"agent": s.id, "iteration": it.ID}))
 	}

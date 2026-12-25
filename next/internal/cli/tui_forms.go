@@ -16,7 +16,9 @@ import (
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	"github.com/alekzonder/tariboy/next/core"
+	"github.com/alekzonder/tariboy/next/internal/cli/output"
 	ck "github.com/alekzonder/tariboy/next/libs/commandkit"
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -29,6 +31,7 @@ type commandForm struct {
 	initial, values map[string]string
 	opened          map[string]string
 	imageLabels     map[string]string
+	installed       map[string]bool
 	input           textarea.Model
 	displayed       string
 	editing         bool
@@ -78,6 +81,22 @@ func (m *workspace) form(key string, defaults map[string]string) tea.Cmd {
 		f.values["cwd"] = "."
 	}
 	p := &page{title: key, form: f}
+	if key == "iteration send-keys" || key == "thread send-keys" {
+		p.title = actionLabels[key]
+		if id := defaults["id"]; id != "" {
+			target := id
+			if key == "thread send-keys" {
+				target = m.threadTarget(id)
+			} else if m.selected.kind == "agent" && m.iteration.ID == id {
+				target = m.current().title + " · " + shortID(id, 8)
+			}
+			p.title = target + " · " + p.title
+			def.Fields = slices.DeleteFunc(slices.Clone(def.Fields), func(field ck.Field) bool {
+				return field.Key != "items" && defaults[field.Key] != ""
+			})
+			f.def = def
+		}
+	}
 	f.fields = def.Fields
 	if f.grouped() {
 		p.title = map[string]string{
@@ -140,7 +159,8 @@ func (f *commandForm) configureSettings() {
 func (m *workspace) threadTarget(id string) string {
 	for _, row := range m.sessions {
 		if row.kind == "thread" && row.id == id && row.title != "" {
-			return short(row.title, max(10, m.bodyWidth()-30)) + " · " + shortID(id, 8)
+			title := strings.TrimSuffix(row.title, " · "+shortID(id, 6))
+			return short(title, max(10, m.bodyWidth()-30)) + " · " + shortID(id, 8)
 		}
 	}
 	return id
@@ -250,6 +270,8 @@ func (f *commandForm) action() string {
 		return "Create agent"
 	case "thread create":
 		return "Create thread"
+	case "iteration send-keys", "thread send-keys":
+		return "Send keys"
 	case "mail send", "mail reply", "iteration send", "thread send":
 		return "Send"
 	}
@@ -270,6 +292,18 @@ func (f *commandForm) label(i int) string {
 }
 
 func (f *commandForm) fieldLabel(field ck.Field) string {
+	if f.key == "iteration send-keys" || f.key == "thread send-keys" {
+		if field.Key == "items" {
+			return "Text or keys"
+		}
+		if field.Key == "run_id" {
+			return "Run ID"
+		}
+		if f.key == "iteration send-keys" {
+			return "Iteration ID"
+		}
+		return "Thread ID"
+	}
 	if f.grouped() {
 		return cmp.Or(settingLabels[field.Key], field.Name)
 	}
@@ -419,13 +453,20 @@ func (m *workspace) fieldKey(p *page, k tea.KeyPressMsg) tea.Cmd {
 	case "f7":
 		return m.pickSetting(p)
 	case "enter":
-		if len(choices) > 0 || f.options.command != "" {
+		if f.options.picker() {
 			return m.pickSetting(p)
 		}
-		f.editing = true
-		return f.input.Focus()
+	}
+	if f.fixed(p) {
+		if f.options.picker() {
+			f.problem = "Enter to choose"
+		}
+		return nil
 	}
 	f.editing = true
+	if k.String() == "enter" {
+		return f.input.Focus()
+	}
 	return m.edit(k)
 }
 
@@ -447,8 +488,31 @@ func fieldGroup(key string) string {
 	return "Basics"
 }
 
+func keyPreview(value string) string {
+	var items []harnesskit.KeyItem
+	if json.Unmarshal([]byte(value), &items) != nil || len(items) == 0 {
+		return value
+	}
+	var parts []string
+	for _, item := range items {
+		if (item.Text == "") == (item.Key == "") {
+			return value
+		}
+		if item.Key != "" {
+			parts = append(parts, "["+item.Key+"]")
+		} else {
+			parts = append(parts, strconv.Quote(item.Text))
+		}
+	}
+	return strings.Join(parts, " ")
+}
+
 func (f *commandForm) preview(key, value string) string {
 	switch key {
+	case "items":
+		if strings.HasSuffix(f.key, " send-keys") {
+			return keyPreview(value)
+		}
 	case "cwd":
 		if value == "" && f.key == "agent create" {
 			return "Agent workspace"
@@ -480,7 +544,7 @@ func (f *commandForm) preview(key, value string) string {
 		if v := f.defaultMode(key); value == "" && v != "" {
 			return modeLabels[v] + " (default)"
 		}
-		return cmp.Or(modeLabels[value], value)
+		return f.modeLabel(value)
 	case "capabilities":
 		if f.allGrants(value) {
 			return "All image grants"
@@ -549,7 +613,7 @@ func (f *commandForm) line(p *page, i, w int) string {
 	if field.Required {
 		label += " *"
 	}
-	if len(field.Enum) > 0 || field.Type == "bool" || i == p.cursor && (len(f.options.values) > 0 || f.options.command != "") {
+	if len(field.Enum) > 0 || field.Type == "bool" || i == p.cursor && f.options.picker() {
 		label += " ▾"
 	}
 	if i == p.cursor && f.editing {
@@ -589,6 +653,9 @@ func (f *commandForm) fieldWarning(field ck.Field, value string) string {
 			return permissions[value].detail
 		}
 	case "session_policy":
+		if f.mode() != "session" {
+			return "Reuse a thread or start fresh. Each run starts a new process."
+		}
 		return "Start over or resume the last run"
 	}
 	if f.key == "thread update" && f.initial["run_id"] != "" && field.Key != "title" && value != f.opened[field.Key] {
@@ -597,33 +664,49 @@ func (f *commandForm) fieldWarning(field ck.Field, value string) string {
 	return ""
 }
 
+// Reserve both actions and the actual hint/editor height. Clicks use the same rows.
+func (m *workspace) formLayout(p *page) (rows []int, details string, inline bool) {
+	f := p.form
+	w, n := m.bodyWidth(), len(f.def.Fields)
+	inline = f.editing && p.cursor < n && !strings.Contains(f.input.Value(), "\n") && ansi.StringWidth(f.input.Value())+ansi.StringWidth(f.label(p.cursor))+7 < w
+	details = f.formDetails(p, w, inline)
+	count := min(n, max(1, m.height-8-strings.Count(details, "\n")))
+	start := min(n-count, max(0, p.cursor-count+1))
+	for i := range count {
+		rows = append(rows, start+i)
+	}
+	return append(rows, n, n+1), details, inline
+}
+
 func (m *workspace) formView(p *page) string {
 	f := p.form
 	w := m.bodyWidth()
+	rows, details, inline := m.formLayout(p)
 	var b strings.Builder
-	count := max(1, m.height-13)
-	start := max(0, p.cursor-count+1)
-	n := len(f.def.Fields)
-	inline := false
-	for i := start; i < min(start+count, n+2); i++ {
+	for _, i := range rows {
 		line := f.line(p, i, w)
 		if i == p.cursor && !p.side {
-			if f.editing && !strings.Contains(f.input.Value(), "\n") && ansi.StringWidth(f.input.Value())+len(f.label(i))+7 < w {
+			if inline {
 				head := "❯ " + f.label(i) + " "
 				edit, _, _ := strings.Cut(f.input.View(), "\n")
 				line = highlight.Render(head) + ansi.Truncate(edit, w-ansi.StringWidth(head), "")
-				inline = true
 			} else {
 				line = highlight.Width(w).Render(line)
 			}
 		}
 		fmt.Fprintln(&b, line)
 	}
+	return b.String() + details
+}
+
+func (f *commandForm) formDetails(p *page, w int, inline bool) string {
+	var b strings.Builder
+	n := len(f.def.Fields)
 	if p.cursor >= n {
 		if f.grouped() {
-			return b.String() + "\n" + mint.Render(short("Enter · "+f.label(p.cursor), w))
+			return "\n" + mint.Render(short("Enter · "+f.label(p.cursor), w))
 		}
-		return b.String() + "\n" + short(f.def.Summary, w) + "\n" + short(f.def.Description, w) + "\n\n" + mint.Render(short("Enter · "+f.label(p.cursor), w))
+		return "\n" + short(f.def.Summary, w) + "\n" + short(f.def.Description, w) + "\n\n" + mint.Render(short("Enter · "+f.label(p.cursor), w))
 	}
 	field := f.def.Fields[p.cursor]
 	if field.Key == "" {
@@ -631,7 +714,7 @@ func (m *workspace) formView(p *page) string {
 		if f.expanded[field.Name] {
 			hint = "Enter to collapse"
 		}
-		return b.String() + "\n" + mint.Render(short(hint+" · "+field.Name, w))
+		return "\n" + mint.Render(short(hint+" · "+field.Name, w))
 	}
 	position := slices.IndexFunc(f.fields, func(other ck.Field) bool { return field.Key == other.Key })
 	fmt.Fprintln(&b, mint.Render(short(fmt.Sprintf("%d/%d · %s · %d changed", position+1, len(f.fields), fieldGroup(field.Key), f.changes(p)), w)))
@@ -642,7 +725,7 @@ func (m *workspace) formView(p *page) string {
 	if f.editing && !inline {
 		b.WriteString(f.input.View())
 	}
-	return b.String()
+	return strings.TrimSuffix(b.String(), "\n")
 }
 
 func (m *workspace) validationError(p *page, err error) {
@@ -690,6 +773,9 @@ func (m *workspace) submit(p *page) tea.Cmd {
 	if err == nil {
 		err = prepareArgs(f.key, params)
 	}
+	if err == nil && !f.validSettings(p) {
+		return nil
+	}
 	if err == nil && f.key == "thread update" && f.initial["session_id"] != "" && (params["cwd"] != nil || params["harness"] != nil) {
 		return m.confirmForm("New thread required · "+m.threadTarget(f.values["id"]), "Create with these settings", "Review a new thread. The original will stay unchanged.", false, func() tea.Cmd {
 			defaults := map[string]string{}
@@ -726,7 +812,7 @@ func (m *workspace) executeForm(p *page, args []string, params map[string]any, u
 	f := p.form
 	m.busy = true
 	m.notice = "Running " + f.key + "…"
-	p.locked = f.key == "auth root-token reset" || f.key == "auth init" || f.key == "token create"
+	p.locked = f.key == "agent remove" || f.key == "thread remove" || f.key == "auth root-token reset" || f.key == "auth init" || f.key == "token create"
 	if f.def.Model == "stream" || params["follow"] == true && f.key == "daemon logs" {
 		return m.terminal(f.key, args)
 	}
@@ -754,6 +840,9 @@ func (m *workspace) executeForm(p *page, args []string, params map[string]any, u
 func (m *workspace) finish(p *page, data []byte, err error) tea.Cmd {
 	m.busy = false
 	key := p.form.key
+	if err == nil && (key == "thread remove" || key == "agent remove") {
+		return m.removed(p)
+	}
 	if m.top() != p {
 		m.notice = key + " completed"
 		if err != nil {
@@ -767,8 +856,11 @@ func (m *workspace) finish(p *page, data []byte, err error) tea.Cmd {
 		return m.showText(key+" · error", err.Error())
 	}
 	m.pages = m.pages[:len(m.pages)-1]
-	if len(data) == 0 {
+	if len(data) == 0 && key != "operation logs" {
 		return nil
+	}
+	if p.form.def.Model == "operation" && key != "module install" {
+		return m.operationReceipt(key, data)
 	}
 	return m.result(key, data)
 }
@@ -785,10 +877,12 @@ func machineResult(key string) bool {
 func (m *workspace) runner(key string, args []string, machine bool) func() ([]byte, error) {
 	o, ctx, commands := m.opts, m.ctx, m.commands
 	o.command = append(strings.Fields(key), args...)
-	o.machine = machine
 	o.detach = commands[key].Definition.Model == "operation"
+	o.machine = machine || o.detach
+	width := m.bodyWidth()
 	return func() ([]byte, error) {
-		var out, diagnostics bytes.Buffer
+		out := output.Buffer{Width: width}
+		var diagnostics bytes.Buffer
 		err := o.run(ctx, commands, nil, &out, &diagnostics)
 		if err != nil {
 			if _, ok := err.(*failure); !ok {
@@ -830,6 +924,8 @@ func (m *workspace) terminal(key string, args []string) tea.Cmd {
 
 func (m *workspace) result(key string, data []byte) tea.Cmd {
 	switch key {
+	case "operation logs":
+		return m.showText(key, cmp.Or(string(data), "No log entries yet"))
 	case "mail send":
 		var rows []json.RawMessage
 		if json.Unmarshal(data, &rows) == nil {

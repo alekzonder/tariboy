@@ -41,7 +41,7 @@ output must be terminals. Use the individual CLI commands for scripts.
 | Up / Down, Right or Enter | Move through sessions and open the selection |
 | Home / End | Jump to the first or last item |
 | / | Search the list, menu or form. With an empty message, open commands |
-| ? | Show shortcuts in the list or an empty editor |
+| ? | Show shortcuts in the list or an empty editor. Use PgUp / PgDn in list help and Esc to return |
 | n | Choose a new thread or agent in the list |
 | Tab / Shift+Tab | Cycle list filters. With a page open, switch panes and keep edits |
 | Left | Focus the session list with a completely empty editor |
@@ -61,7 +61,7 @@ output must be terminals. Use the individual CLI commands for scripts.
 | Ctrl+Home / Ctrl+End | Jump to the beginning or resume following output |
 | F5 / F1 | Refresh sessions and reload thread history or show keyboard help |
 | Esc | Close a page, leave tool selection or stop the active turn when the empty editor shows Esc Stop |
-| Ctrl+C | Exit without stopping work |
+| Ctrl+C | Exit without stopping work. Confirm before discarding drafts in any session |
 
 Threads includes work owned by agents. Use the agent name and execution
 mode to identify the context. Continuing a finished fresh agent thread
@@ -71,7 +71,9 @@ thread reuses its context. Review older launches in the agent's iterations.
 Command Center opens with Threads above Agents. Project groups use the
 working directories configured on the server. At 100 columns and above
 the conversation fits beside the list. Smaller terminals show the focused
-pane. The minimum size is 30 columns by 14 lines.
+pane. The minimum size is 30 columns by 14 lines. Below that
+size the workspace ignores keys, clicks, scrolling and paste until you
+enlarge the terminal. Background work continues.
 
 Use Left in an empty editor, then Up or Down to preview the selection
 in the footer. Right, Enter or a click opens it. The › marker follows
@@ -144,7 +146,8 @@ Clear that field to use the native session name again. The workspace
 recognizes ACP title updates, Codex thread names and title entries in
 Claude history. An unnamed thread shows its working directory name and
 the first six characters after the optional `thread_` prefix. Search by
-displayed name or full ID.
+displayed name or full ID. When titles match, the list and search
+results include a short ID to distinguish the threads.
 
 Listing threads reads cached metadata and active session status. Opening
 an older unloaded thread can recover its title during the history read.
@@ -192,7 +195,8 @@ Other actions returns to the session commands.
 
 For an idle agent, sending starts a single iteration. For a running session,
 it requests steering when supported. Claude sessions are read-only during a turn. In tmux, sending writes the text plus Enter. Use
-F2 to attach and Ctrl+] to return. Terminal indicates an open process.
+F2 then Enter to attach from the terminal preview and Ctrl+] to return.
+Pending permission requests take priority in F2. Terminal indicates an open process.
 In preview, function keys belong to Tariboy. Exec has no interactive input while
 running. Codex exec replies appear in the conversation when recognized.
 View logs keeps the journal. Agent input can include image instructions. The agent view uses the current screen, native history with its
@@ -201,7 +205,9 @@ separately. Select Iterations under F2 to inspect an earlier run.
 
 F2 follows keyboard focus. From the list it opens the selected session
 before showing actions. With the conversation focused it acts on that
-conversation. Cancel, unload, attach, enabling and stopping automatic
+conversation. Look for Terminal, View and Manage in the action menu.
+If the run changes while the menu is open, Enter reloads actions.
+Cancel, unload, attach, enabling and stopping automatic
 runs execute directly. Stop agent also cancels an active iteration.
 Usage and transcript actions apply the current filters directly and
 require a configured AI proxy. Mail receipts open the corresponding conversation. Open available history, logs, status
@@ -210,15 +216,15 @@ diagnostics and removal when applicable. Search with / by label or CLI
 command, including actions in More. The full command forms remain in
 Ctrl+K. Search there with / across sections. In Send terminal keys, type
 literal text or a JSON array, then use F7 to append named keys. Submit
-to send the sequence. Resize needs an attached terminal.
+to send the sequence to the displayed target. Add Enter explicitly when needed. Resize needs an attached terminal.
 
 Ctrl+K opens mail, images, modules, operations, access, settings, daemon,
 harnesses, usage and audit, RPC, threads and agents. Open a list and choose
 a record for actions with its ID filled in. Discover a running module's
-commands under Installed modules. Background submissions return an ID.
-Use Operations to inspect progress, follow or cancel the job.
+commands under Installed modules. Background submissions show the operation ID with View status and View logs.
+Use Operations to follow or cancel the job.
 
-Use Up and Down to move between fields. In menus, lists of choices and
+Use Up and Down to move between fields. F1 opens form help without changing the field. In menus, lists of choices and
 forms, press / to search, Enter to select a match or Esc to cancel search.
 Finding a form action only selects it. Press Enter again to run it.
 
@@ -226,16 +232,23 @@ Open or close a Model, Run, Access or Advanced group with Enter or a
 click. Field search includes collapsed groups and accepts CLI names.
 F6 opens at Model. Validation moves to the field that needs attention.
 Press Enter on a field to edit it or open its choices. Typing starts an
-edit. Enter accepts an edit and Esc reverts it. While editing, / inserts
+edit in free-text fields. Click a dropdown to open its choices. Enter accepts an edit and Esc reverts it. While editing, / inserts
 a literal slash, Ctrl+J adds a line and arrows move within multiline text.
 Press F7 to list choices, Enter to select or Esc to return. Ctrl+N cycles
-fixed choices or opens the lookup. Model, effort and permission lookups run
+fixed choices or opens the lookup. Permissions always opens a list for
+explicit selection. The harness picker shows installation status on the
+target server. Unknown means the check was inconclusive. Changing the
+harness or mode highlights incompatible permissions.
+Model, effort and permission lookups run
 `harness inspect` on the selected server without sending a prompt.
 Choose the harness and execution mode first, then the model for its
-effort levels. Custom values can still be typed. The image picker inserts
-a digest. Creation defaults to all image grants. Each capability selection toggles one grant requested by the
+effort levels. You can type custom model values. The image picker inserts
+a digest. On an empty server choose Build image or Pull image and leave
+the operation page open to return to the form with the image selected.
+Esc returns without waiting and leaves the operation running. Creation defaults to all image grants. Each capability selection toggles one grant requested by the
 image. Supply lists as JSON arrays and objects as JSON.
-Use paths accessible on the server. Move to the last row with End and
+Use paths accessible on the server. Enter mail deadlines in RFC 3339
+format, for example `2030-01-03T12:00:00Z`. Move to the last row with End and
 press Enter on Save changes, Create, Send or Run. Cancel closes the
 form after confirming any edits. Ctrl+S also submits. Cmd+S works if the terminal sends Super+S.
 F6 keeps the target fixed and marks changed fields. Only changes
@@ -246,7 +259,11 @@ session and the incompatible field. Restore it with F6 or use F2 → More
 actions → Reset session after the current run. See
 [session compatibility](../architecture/iteration-loop.mdx#execution-modes).
 
-Select Execution mode under Run in agent forms. To edit a loaded
+Select Execution mode under Run in agent forms. Switching from session
+to tmux or exec resets the default policy to fresh. Choose Reuse thread
+to group runs together. Each tmux or exec run starts a new process.
+
+To edit a loaded
 thread, a title change can be applied immediately. Unload and apply
 first unloads an idle thread and then submits the update. If the second
 step fails, the thread stays unloaded. Return to the form to review
