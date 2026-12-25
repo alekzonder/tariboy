@@ -110,6 +110,7 @@ type workspace struct {
 	listEpoch              int
 	stopLists              context.CancelFunc
 	threadMemory           *threadPreferences
+	threadWrites           threadWrites
 	threadEpoch            int
 	disconnected           bool
 }

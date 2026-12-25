@@ -116,10 +116,14 @@ func (prefs *threadPreferences) read() error {
 }
 
 func (prefs *threadPreferences) accept(harness, field, value string) error {
+	return prefs.storeChoice(harness, field, value, harness)
+}
+
+func (prefs *threadPreferences) storeChoice(harness, field, value, lastHarness string) error {
 	if field != "harness" && !prefs.setField(harness, field, value) {
 		return nil
 	}
-	prefs.LastHarness = harness
+	prefs.LastHarness = lastHarness
 	if prefs.path == "" {
 		return nil
 	}
@@ -216,12 +220,23 @@ type threadChoices struct {
 	previousProfile             string
 	prefs                       *threadPreferences
 	early                       []threadEdit
+	writes                      *threadWrites
 	check                       *threadCheck
 	switched, required, loading bool
 	warning                     string
 }
 
-type threadEdit struct{ harness, key, value string }
+type threadEdit struct {
+	harness, key, value string
+	order               int
+}
+
+// Keep acceptance order across forms, independent of the order of RPC replies.
+type threadWrites struct {
+	next   int
+	latest map[[3]string]threadEdit
+}
+
 type threadQuery struct{ name, mode, cwd, model string }
 type threadCheck struct {
 	query              threadQuery
@@ -235,6 +250,7 @@ func (m *workspace) restoreThreadChoices(p *page, defaults map[string]string) te
 		c = &threadChoices{defaults: defaults}
 		p.form.thread = c
 	}
+	c.writes = &m.threadWrites
 	if m.disconnected {
 		return nil
 	}
@@ -262,13 +278,13 @@ func (m *workspace) restoreThreadChoices(p *page, defaults map[string]string) te
 			if last := m.threadMemory; last != nil && last.path == prefs.path && (prefs.path == "" || err != nil || last.failed) {
 				c.prefs = last
 			}
-			for _, edit := range c.early {
-				c.accept(edit)
-			}
-			c.early = nil
+			c.flush("")
 			c.loading = false
 			if slices.Contains(m.pages, p) || len(m.pages) == 0 {
 				m.threadMemory = c.prefs
+			}
+			if len(c.early) > 0 {
+				return m.checkThreadChoices(p)
 			}
 			return nil
 		})
@@ -293,12 +309,13 @@ func (m *workspace) disconnectThreadChoices() {
 	m.disconnected = true
 	m.threadEpoch++
 	m.threadMemory = nil
+	m.threadWrites = threadWrites{}
 	for _, p := range m.pages {
 		f := p.form
 		if f == nil || f.thread == nil {
 			continue
 		}
-		next := &threadChoices{}
+		next := &threadChoices{writes: &m.threadWrites}
 		if f.thread.prefs != nil && f.thread.prefs.path != "" {
 			next.previousProfile = f.thread.prefs.path
 			next.defaults = f.thread.defaults
@@ -315,12 +332,38 @@ func (m *workspace) disconnectThreadChoices() {
 	}
 }
 
+func (c *threadChoices) flush(discovered string) {
+	edits := c.early
+	c.early = nil
+	for _, edit := range edits {
+		if edit.harness == "" {
+			edit.harness = discovered
+		}
+		c.accept(edit)
+	}
+}
+
 func (c *threadChoices) accept(edit threadEdit) {
-	if c.prefs == nil {
+	if c.prefs == nil || edit.harness == "" {
 		c.early = append(c.early, edit)
 		return
 	}
-	if err := c.prefs.accept(edit.harness, edit.key, edit.value); err != nil {
+	if c.writes.latest == nil {
+		c.writes.latest = make(map[[3]string]threadEdit)
+	}
+	latest := c.writes.latest
+	field := [3]string{c.prefs.path, edit.harness, edit.key}
+	if edit.order < latest[field].order {
+		return
+	}
+	latest[field] = threadEdit{order: edit.order}
+	// An older edit to a different field may still be saved without
+	// replacing the newer harness selection.
+	selection := [3]string{c.prefs.path}
+	if edit.order > latest[selection].order {
+		latest[selection] = threadEdit{order: edit.order, harness: edit.harness}
+	}
+	if err := c.prefs.storeChoice(edit.harness, edit.key, edit.value, latest[selection].harness); err != nil {
 		c.prefs.failed = true
 		c.warning = err.Error()
 	}
@@ -332,9 +375,6 @@ func (f *commandForm) rememberThreadChoice(key, value string) {
 		return
 	}
 	name := f.values["harness"]
-	if name == "" {
-		return
-	}
 	switch key {
 	case "permission_mode":
 		c.required = false
@@ -342,7 +382,8 @@ func (f *commandForm) rememberThreadChoice(key, value string) {
 	default:
 		return
 	}
-	c.accept(threadEdit{name, key, value})
+	c.writes.next++
+	c.accept(threadEdit{name, key, value, c.writes.next})
 }
 
 func (f *commandForm) threadQuery() threadQuery {
@@ -382,13 +423,19 @@ func (m *workspace) checkThreadChoices(p *page) tea.Cmd {
 	}
 	check := &threadCheck{query: q, pending: true}
 	c.check = check
-	ctx, cfg := m.ctx, m.config
+	ctx, cfg, epoch := m.ctx, m.config, m.threadEpoch
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		caps := q.inspect(ctx, cfg)
 		return apply(func() tea.Cmd {
-			if !slices.Contains(m.pages, p) || f.thread != c || c.check != check || f.threadQuery() != q {
+			if m.threadEpoch != epoch || f.thread != c || c.check != check || f.threadQuery() != q {
+				return nil
+			}
+			if _, selected := f.values["harness"]; !selected && caps.Installed {
+				c.flush(q.name)
+			}
+			if !slices.Contains(m.pages, p) {
 				return nil
 			}
 			check.pending = false
@@ -430,14 +477,6 @@ func (f *commandForm) applyThreadChoices(p *page) {
 	q := check.query
 	if !check.installed {
 		return
-	}
-	if _, selected := f.values["harness"]; !selected {
-		// Attribute edits made before discovery only to an available harness.
-		for _, key := range []string{"model", "effort"} {
-			if v := f.values[key]; v != f.opened[key] {
-				c.accept(threadEdit{q.name, key, v})
-			}
-		}
 	}
 	saved := c.prefs.Harnesses[q.name]
 	caps, _ := f.harnessCatalog(q.name, q.mode)
