@@ -23,6 +23,7 @@ type Spec struct {
 	ShimBin, Socket, IterationDir, IterationID, Agent, CWD string
 	Harness, Prompt, Model, Effort, ProxyURL               string
 	Mode, SessionID, SessionPolicy, PermissionMode         string
+	ForkSessionID                                          string
 	Env                                                    []string
 	Deadline, StartedAt                                    time.Time
 	Image                                                  harnesskit.SkillBridgeRequest
@@ -52,7 +53,7 @@ func Launch(ctx context.Context, s Spec) error {
 	if s.Mode == "" || s.Features().Session && s.SessionPolicy == "" {
 		return harnesskit.ErrInvalid
 	}
-	cfg := harnesskit.Config{Mode: s.Mode, Harness: s.Harness, SessionID: s.SessionID,
+	cfg := harnesskit.Config{Mode: s.Mode, Harness: s.Harness, SessionID: s.SessionID, ForkSessionID: s.ForkSessionID,
 		CWD: s.CWD, Model: s.Model, Effort: s.Effort, PermissionMode: s.PermissionMode}
 	if !s.Features().Session {
 		cfg.SessionID = s.IterationID

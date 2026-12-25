@@ -86,7 +86,7 @@ the pinned image name, 64-character lowercase hex digest, absolute shared
 skills directory and descriptors. PrepareImage sets TARIBOY_SKILLS_DIR in
 config.Env. For exec and tmux it prepares the bridge, checks support and
 writes PROMPT.md. For sessions send the returned text after persisting the
-native ID. Claude and OpenCode use native skills in every mode. Set first to false on resume to omit the Codex or Cursor catalog. Use a fresh
+native ID. Claude and OpenCode use native skills in every mode. Set first to false on resume or fork to omit the Codex or Cursor catalog. Use a fresh
 config for each run and supply launch settings only from a trusted host.
 
 Pass verified stdio servers in SkillBridgeRequest.MCP on every launch,
@@ -127,7 +127,7 @@ reads that need sole ownership. AcceptsOnStart marks the native turn
 acknowledgment checkpoint.
 
 `Discover(ctx, config)` reads settings on demand in the configured project
-and environment. It ignores SessionID and never sends a prompt. Codex
+and environment. It ignores SessionID and ForkSessionID and never sends a prompt. Codex
 uses every page of model/list. Claude initializes with persistence disabled.
 OpenCode initializes ACP without creating a session and runs
 `opencode models --standalone`. A provider-qualified model filters that
@@ -183,6 +183,15 @@ for event := range s.Events() {
 return harnesskit.ErrClosed
 ```
 
+For a native fork, pass the trusted source ID in `ForkSessionID` and leave
+`SessionID` empty. The owner must first ensure the source is idle and
+exclude concurrent changes. Only Codex App Server 0.178.0 and 0.179.0
+support this operation. Managed access still requires 0.178.0.
+`Preflight` checks the CLI version for a fork, and the adapter checks the
+handshake before sending `thread/fork`. Opening returns a distinct ID
+without sending input. If the operation fails there is no fallback.
+Persist the new ID and use it as `SessionID` to resume the child.
+
 Open uses ctx for setup. The owner calls Close to end the process group.
 Record `s.ID()` and pass it as SessionID with the same harness and cwd to
 resume. A failed restore never starts a replacement. Only ErrSessionLost
@@ -191,7 +200,9 @@ Codex turn ID or a successful write to Claude or ACP. Errors can arrive later.
 During generation Send binds to the active Codex turn or uses the advertised
 ACP steering extension with idle behavior `promptRequired`. A busy or
 rejected request never becomes a new turn. Use Steer(requestID, text) for
-an iteration clarification. It rejects stale IDs and idle sessions. Cancel requests interruption.
+an iteration clarification. It rejects stale IDs and idle sessions.
+`SteerRequest(text, clientRequestID, requestID)` applies the same checks
+and tags the accepted input with the client ID. Cancel requests interruption.
 Respond accepts a pending one-use PermissionID and an ID from its Options.
 Each option gives the English Label, Decision and Scope. Choices retains only
 one-time IDs for older callers. Check for an offered denial before sending one. An
@@ -303,7 +314,13 @@ does not sandbox network traffic from tools.
 ## Verification
 
 Run `go test ./...` and `GOWORK=off go test -race ./...` here.
-Tests use local process doubles. Linux probes on 2026-12-17 and 2026-12-18 used temporary
+Tests use local process doubles. With Codex 0.178.0 or 0.179.0 on PATH,
+run `go test -count=1 -v ./scripts/testdata/codex-fork` from the directory
+containing go.work to exercise the installed CLI. This test uses a temporary
+home and a loopback Responses fixture. It reopens both sessions and checks
+that the child inherited the source context and the source stayed independent.
+
+Linux probes on 2026-12-17 and 2026-12-18 used temporary
 homes, dummy keys and a controlled loopback upstream. Each listed version
 returned streamed text, restored the same native ID after close and read
 one then two answers from history. Codex used gpt-5.5 with low effort and

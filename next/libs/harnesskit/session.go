@@ -176,10 +176,15 @@ func (s *Session) SendRequest(text, clientRequestID string) error {
 
 // Steer never starts a turn, even if the expected request has already ended.
 func (s *Session) Steer(requestID, text string) error {
+	return s.SteerRequest(text, "", requestID)
+}
+
+// SteerRequest attaches input correlation to an existing turn only.
+func (s *Session) SteerRequest(text, clientRequestID, requestID string) error {
 	if requestID == "" {
 		return ErrInvalid
 	}
-	return s.send(requestID, text, "")
+	return s.send(requestID, text, clientRequestID)
 }
 
 func (s *Session) canSend(expected string) bool {

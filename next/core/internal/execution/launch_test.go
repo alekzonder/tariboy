@@ -307,3 +307,33 @@ func TestProxyVersionUnknown(t *testing.T) {
 		t.Fatalf("missing CLI version: %v", err)
 	}
 }
+
+func TestForkLaunch(t *testing.T) {
+	s := orphanSpec(t, false, `if [ "$1" = --version ]; then echo "codex-cli 0.178.0"; exit; fi
+exec python3 -u -c '
+import json,sys
+for line in sys.stdin:
+ m=json.loads(line)
+ def reply(**data): print(json.dumps(dict(id=m["id"],result=data)))
+ if m["method"]=="initialize": reply(userAgent="codex/0.178.0")
+ elif m["method"]=="initialized": continue
+ elif m["method"]=="thread/fork" and m["params"]["threadId"]=="source": reply(thread=dict(id="child"))
+ elif m["method"]=="turn/start" and m["params"]["threadId"]=="child":
+  assert json.load(open("binding.json"))["session_id"]=="child"
+  reply(turn=dict(id="t2"))
+  print(json.dumps(dict(method="turn/completed",params=dict(threadId="child",turn=dict(id="t2",status="completed")))))
+ else: sys.exit(1)
+'`)
+	if err := os.Rename(filepath.Join(s.CWD, "stub"), filepath.Join(s.CWD, "codex")); err != nil {
+		t.Fatal(err)
+	}
+	s.Env = append(s.Env, "PATH="+s.CWD+":"+os.Getenv("PATH"))
+	s.Harness, s.Mode, s.SessionPolicy, s.ForkSessionID, s.Prompt = "codex", "session", "persistent", "source", "hello"
+	if err := Launch(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	await(t, func() bool { active, err := Active(s); return !active && err == nil })
+	if res, err := Result(s); err != nil || res.SessionID != "child" || res.Delivery != "accepted" || res.ExitCode != 0 {
+		t.Fatal(res, err)
+	}
+}

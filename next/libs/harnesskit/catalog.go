@@ -44,6 +44,7 @@ type Config struct {
 	Harness        string         `json:"harness"`
 	CWD            string         `json:"cwd"`
 	SessionID      string         `json:"session_id,omitempty"`
+	ForkSessionID  string         `json:"fork_session_id,omitempty"`
 	Model          string         `json:"model,omitempty"`
 	Effort         string         `json:"effort,omitempty"`
 	PermissionMode string         `json:"permission_mode,omitempty"`
@@ -77,7 +78,7 @@ type Capabilities struct {
 	Send, Terminal                                                       Support
 	Harness, Transport, Version, Model, Effort, PermissionMode           string
 	Installed                                                            bool
-	History, Resume, Steering, Permissions, Proxy                        Support
+	History, Resume, Fork, Steering, Permissions, Proxy                  Support
 	Fields, HarnessOptions                                               map[string]Field
 }
 
@@ -151,7 +152,7 @@ func (c Config) Catalog() (Capabilities, error) {
 	caps := Capabilities{
 		Mode: mode, Modes: modes, Harness: name, Transport: "acp-v1", Installed: err == nil,
 		Send: support(features.Send), Terminal: support(features.Terminal),
-		History: Unknown, Resume: Unknown, Steering: Unknown, Permissions: Unknown, Proxy: Unknown,
+		History: Unknown, Resume: Unknown, Fork: Unsupported, Steering: Unknown, Permissions: Unknown, Proxy: Unknown,
 		Fields: map[string]Field{
 			"harness": {Support: Supported, Type: "string", Values: []string{name}},
 			"cwd":     {Support: Supported, Type: "absolute-path"},
@@ -186,9 +187,17 @@ func (c Config) Catalog() (Capabilities, error) {
 	}
 	if name == "codex" {
 		caps.Transport = "app-server"
+		caps.Fork = Unknown
 		caps.HarnessOptions["sandbox"] = Field{Support: Supported, Type: "string", Default: "native", Values: []string{"read-only", "workspace-write"}}
 	}
 	return caps, nil
+}
+
+func (c *Capabilities) setVersion(version string) {
+	c.Version = version
+	if c.Transport == "app-server" && (version == "0.178.0" || version == "0.179.0") {
+		c.Fork = Supported
+	}
 }
 
 func processCatalog(c Capabilities) Capabilities {
@@ -243,13 +252,33 @@ func (c Config) validate(caps Capabilities) error {
 			return ErrUnsupported
 		}
 	}
-	if DescribeMode(caps.Mode).Session && c.Harness == "claude" && c.SessionID != "" && !claudeID.MatchString(c.SessionID) {
-		return ErrInvalid
+	if err := c.validateBinding(caps); err != nil {
+		return err
 	}
 	if c.Proxy != nil {
 		return c.validateProxy(caps)
 	}
 	return nil
+}
+
+func (c Config) validateBinding(caps Capabilities) error {
+	if DescribeMode(caps.Mode).Session && c.Harness == "claude" && c.SessionID != "" && !claudeID.MatchString(c.SessionID) {
+		return ErrInvalid
+	}
+	if c.ForkSessionID == "" {
+		return nil
+	}
+	if caps.Fork == Unsupported {
+		return ErrUnsupported
+	}
+	if c.SessionID != "" || !validCodexID(c.ForkSessionID) {
+		return ErrInvalid
+	}
+	return nil
+}
+
+func validCodexID(id string) bool {
+	return id != "" && strings.TrimSpace(id) == id && utf8.ValidString(id) && !strings.ContainsAny(id, "\x00\r\n")
 }
 
 func (c Config) validateProxy(caps Capabilities) error {
