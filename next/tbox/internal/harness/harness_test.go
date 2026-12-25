@@ -135,30 +135,6 @@ func TestInstalledOnlyCodex(t *testing.T) {
 	}
 }
 
-func TestErrUnsupportedVersionMessage(t *testing.T) {
-	err := error(ErrUnsupportedVersion{Harness: "claude", Found: "2.1.100", Minimum: "2.1.227"})
-	if err.Error() != "claude 2.1.100 is not supported: version 2.1.227 or newer is required" {
-		t.Fatalf("message %q", err)
-	}
-}
-
-func TestParseVersion(t *testing.T) {
-	cases := map[string]string{
-		"2.1.325 (Claude Code)\n": "2.1.325",
-		"1.19.5":                  "1.19.5",
-		"v0.166.0-beta":           "0.166.0",
-	}
-	for in, want := range cases {
-		_, got, ok := parseVersion(in)
-		if !ok || got != want {
-			t.Errorf("parse %q: %q %v", in, got, ok)
-		}
-	}
-	if _, _, ok := parseVersion("nothing"); ok {
-		t.Error("parsed a string without a version")
-	}
-}
-
 func TestCopySkillsRejectsSymlink(t *testing.T) {
 	src := t.TempDir()
 	writeFile(t, filepath.Join(src, "a", "SKILL.md"), "x", 0o600)
@@ -178,7 +154,7 @@ func fakeRunDir(t *testing.T, home paths.Home, digest, harness, name string) str
 }
 
 func TestCleanAllOneImage(t *testing.T) {
-	f, codexDir := codexHost(t, "0.166.0")
+	f, codexDir := codexHost(t, "--profile")
 	home := paths.Home(t.TempDir())
 	prepareCodexImages(t, f, "img", "other")
 	mine := fakeRunDir(t, home, "d1", "claude", "img")
@@ -201,7 +177,7 @@ func TestCleanAllOneImage(t *testing.T) {
 }
 
 func TestCleanAllEverything(t *testing.T) {
-	f, codexDir := codexHost(t, "0.166.0")
+	f, codexDir := codexHost(t, "--profile")
 	home := paths.Home(t.TempDir())
 	writeFile(t, filepath.Join(codexDir, "config.toml"), "a = 1\n", 0o600)
 	prepareCodexImages(t, f, "img")

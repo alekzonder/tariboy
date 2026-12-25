@@ -23,10 +23,9 @@ func TestDiscoveryCache(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("version", "2.5.1")
-	write("opencode", `#!/bin/sh
+	script := `#!/bin/sh
 case "$1" in
---version) cat "$HOME/version";;
+--version) exit 1;;
 models)
 echo probe >> "$HOME/count"
 if test -n "$OPENCODE_CONFIG"; then cat "$OPENCODE_CONFIG"; exit; fi
@@ -36,10 +35,11 @@ if test -f "$HOME/fail"; then echo secret >&2; exit 1; fi
 echo provider/other;;
 acp)
 read line
-echo '{"id":1,"result":{"protocolVersion":1,"agentInfo":{"version":"'$(cat "$HOME/version")'"}}}'
+echo '{"id":1,"result":{"protocolVersion":1}}'
 cat >/dev/null;;
 esac
-`)
+`
+	write("opencode", script)
 	var d discoveryCache
 	p := inspectRequest{Name: "opencode", CWD: home, Model: "provider/alias"}
 	probe := func(count int, stale, limited bool) {
@@ -86,7 +86,7 @@ esac
 	probe(10, false, false)
 	t.Setenv("OPENCODE_CONFIG_CONTENT", "other provider")
 	probe(11, false, false)
-	write("version", "2.5.2")
+	write("opencode", script+"# updated binary\n")
 	probe(12, false, false)
 	probe(12, false, false)
 	write("opencode.json", "{}")
@@ -160,7 +160,7 @@ func TestDiscoveryUsesLaunchPath(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	script := `#!/bin/sh
 case "$1" in
---version) version-helper;;
+--version) exit 1;;
 acp) read line; echo '{"id":1,"result":{"protocolVersion":1,"agentInfo":{"version":"2.5.1"}}}'; cat >/dev/null;;
 models) echo probe >> count; echo provider/test;;
 esac`
@@ -186,14 +186,11 @@ esac`
 			t.Error("opencode missing in list")
 		}
 	}
-	for i, version := range []string{"2.5.1", "2.5.1", "2.5.2"} {
-		if err := os.WriteFile(filepath.Join(bin, "version-helper"), []byte("#!/bin/sh\necho "+version), 0700); err != nil {
-			t.Fatal(err)
-		}
+	for i := range 2 {
 		var got inspection
 		err := a.Registry.Call(t.Context(), "core.harness.inspect", map[string]string{"name": "opencode", "cwd": cwd}, &got)
 		count, _ := os.ReadFile(filepath.Join(cwd, "count"))
-		if err != nil || !got.Installed || len(got.Fields["model"].Values) != 1 || strings.Count(string(count), "probe") != 1+i/2 {
+		if err != nil || !got.Installed || len(got.Fields["model"].Values) != 1 || strings.Count(string(count), "probe") != 1 {
 			t.Fatalf("step %d: probes %q, got %+v err %v", i, count, got, err)
 		}
 	}

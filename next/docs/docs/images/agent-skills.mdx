@@ -334,7 +334,7 @@ restart rather than rewritten.
 
 | Harness | How the image skills are exposed | Support check |
 | --- | --- | --- |
-| Claude Code | Generated local extension passed with `--plugin-dir` | Version `2.1.227` or newer |
+| Claude Code | Generated local extension passed with `--plugin-dir` | `claude --help` must list `--plugin-dir` |
 | Codex | Bounded prompt catalog containing each name, description, and absolute `<agent>/image/skills/<name>/SKILL.md` path | No skill-specific version probe |
 | OpenCode | Isolated config overlay whose `skills.paths` names the bridge | `opencode debug config` must expose that path |
 | Cursor CLI | The Codex prompt catalog, prepended to the prompt argument | No skill-specific version probe |
@@ -383,8 +383,8 @@ image.
 ## Activation failures and recovery
 
 Before activating an assigned schema-v2 image, Tariboy builds or validates its
-bridge and performs any adapter-required support probe. An unsupported Claude
-Code version, an unsupported OpenCode capability, invalid bridge metadata, or a
+bridge and performs any adapter-required support probe. Missing Claude Code or
+OpenCode features, invalid bridge metadata or a
 bridge publication failure blocks activation. Codex needs no skill-specific
 probe; the normal iteration preflight still reports a missing Codex executable
 before launch.

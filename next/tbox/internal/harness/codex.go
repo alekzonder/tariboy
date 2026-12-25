@@ -50,7 +50,6 @@ import (
 )
 
 const (
-	codexMinimum     = "0.166.0"
 	codexMarketplace = "tbox"
 	codexDigestFile  = ".tbox-digest"
 	codexDescription = "Skills of a tbox image"
@@ -100,7 +99,7 @@ func (codex) Prepare(ctx context.Context, host Host, run rundir.Run, extra []str
 	if err != nil {
 		return Launch{}, err
 	}
-	if err := checkCodexVersion(ctx, host, path); err != nil {
+	if err := requireFlag(ctx, host, path, "--profile"); err != nil {
 		return Launch{}, err
 	}
 	home := codexHome(host)
@@ -113,21 +112,6 @@ func (codex) Prepare(ctx context.Context, host Host, run rundir.Run, extra []str
 	}
 	launch.Argv = append([]string{"codex", "--profile", codexProfileName(run.Name)}, extra...)
 	return launch, nil
-}
-
-func checkCodexVersion(ctx context.Context, host Host, path string) error {
-	out, err := host.Output(ctx, nil, path, "--version")
-	if err != nil {
-		return fmt.Errorf("probe codex version: %w", err)
-	}
-	if atLeast(string(out), codexMinimum) {
-		return nil
-	}
-	found := "unknown"
-	if _, v, ok := parseVersion(string(out)); ok {
-		found = v
-	}
-	return ErrUnsupportedVersion{Harness: "codex", Found: found, Minimum: codexMinimum}
 }
 
 // prepareCodexFiles writes the module cache and the profile under the cache

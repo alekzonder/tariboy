@@ -32,12 +32,7 @@ import (
 	"github.com/alekzonder/tariboy/next/tbox/internal/rundir"
 )
 
-const (
-	openCodeConfigEnv = "OPENCODE_CONFIG_DIR"
-	// openCodeMinimum is the version whose contract was verified; an older
-	// OpenCode is reported against it when the probe fails.
-	openCodeMinimum = "1.19.5"
-)
+const openCodeConfigEnv = "OPENCODE_CONFIG_DIR"
 
 type openCode struct{}
 
@@ -129,11 +124,5 @@ func probeOpenCode(ctx context.Context, host Host, path, dir, skills string) err
 	if mentionsPath(out, skills) {
 		return nil
 	}
-	found := "unknown"
-	if v, err := host.Output(ctx, nil, path, "--version"); err == nil {
-		if _, text, ok := parseVersion(string(v)); ok {
-			found = text
-		}
-	}
-	return ErrUnsupportedVersion{Harness: "opencode", Found: found, Minimum: openCodeMinimum}
+	return fmt.Errorf("opencode did not expose the image directory in skills.paths")
 }

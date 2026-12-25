@@ -89,7 +89,7 @@ def exercise(tmp, port):
     stub = tmp / "codex"
     stub.write_text("""#!/bin/sh
 set -eu
-if [ "$1" = --version ]; then echo "codex-cli 0.178.0"; exit; fi
+if [ "$1" = --help ]; then echo --config; exit; fi
 test "$1" = exec
 for arg; do
   case "$arg" in model_providers.tariboy.base_url=*) OPENAI_BASE_URL=$(printf '%s' "${arg#*=}" | tr -d '"');; esac

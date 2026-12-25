@@ -113,12 +113,6 @@ func (s *Session) openClaude(ctx context.Context, c Config) error {
 		if actual != "" {
 			caps.Permissions = Supported
 		}
-		if caps.Version != verifiedVersion["claude"] {
-			if c.Proxy != nil || c.SessionID != "" || c.Effort != "" || c.Model != "" {
-				return ErrUnsupported
-			}
-			return nil
-		}
 		caps.Model, caps.Effort = c.Model, c.Effort
 		caps.Resume, caps.History = Supported, support(s.claude.dir != "")
 		if c.Proxy != nil {

@@ -13,17 +13,13 @@ import (
 )
 
 // openCodeHost answers `opencode debug config` run with OPENCODE_CONFIG_DIR
-// in the extra environment with configOut, and `opencode --version` with
-// 1.19.5. It has no env(1): the probe passes the variable through Host.Output.
+// in the extra environment with configOut.
 func openCodeHost(configOut func(dir string) string) *fakeHost {
 	return &fakeHost{
 		installed: map[string]bool{"opencode": true},
 		output: func(env []string, name string, args []string) ([]byte, error) {
 			if name != "/fake/bin/opencode" {
 				return nil, errors.New("unexpected command")
-			}
-			if slices.Equal(args, []string{"--version"}) && len(env) == 0 {
-				return []byte("1.19.5\n"), nil
 			}
 			if slices.Equal(args, []string{"debug", "config"}) && len(env) == 1 {
 				if dir, ok := strings.CutPrefix(env[0], "OPENCODE_CONFIG_DIR="); ok {
@@ -93,8 +89,7 @@ func TestOpenCodeProbeWithoutPath(t *testing.T) {
 	run := twoSkillRun(t, "p\n")
 	f := openCodeHost(func(string) string { return `{"username":"x"}` })
 	_, err := openCode{}.Prepare(context.Background(), f.host(), run, nil)
-	var unsupported ErrUnsupportedVersion
-	if !errors.As(err, &unsupported) || unsupported.Harness != "opencode" || unsupported.Found != "1.19.5" || unsupported.Minimum == "" {
+	if err == nil || !strings.Contains(err.Error(), "skills.paths") {
 		t.Fatalf("error %#v", err)
 	}
 }

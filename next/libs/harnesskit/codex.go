@@ -10,30 +10,24 @@ import (
 	"strings"
 )
 
-func (s *Session) initCodex(ctx context.Context, c Config) error {
+func (s *Session) initCodex(ctx context.Context) error {
 	r, err := s.call(ctx, "initialize", object{"clientInfo": object{"name": "tariboy", "version": "1.0.0"}})
 	if err != nil {
 		return err
 	}
 	version, _, _ := strings.Cut(str(r, "userAgent"), " ")
-	_, version, _ = strings.Cut(version, "/")
-	s.caps.setVersion(version)
-	if c.Proxy != nil && verifiedVersion[c.Harness] != s.caps.Version {
-		return ErrUnsupported
-	}
+	_, s.caps.Version, _ = strings.Cut(version, "/")
 	s.mu.Lock()
 	err = s.write(object{"method": "initialized", "params": object{}})
 	s.mu.Unlock()
 	if err != nil {
 		return err
 	}
-	if s.caps.Version == verifiedVersion["codex"] {
-		s.caps.History = Supported
-	}
+	s.caps.History = Supported
 	return nil
 }
 func (s *Session) openCodex(ctx context.Context, c Config) error {
-	if err := s.initCodex(ctx, c); err != nil {
+	if err := s.initCodex(ctx); err != nil {
 		return err
 	}
 	if err := s.configureCodexSkills(ctx, c); err != nil {
@@ -148,13 +142,8 @@ func (s *Session) confirmCodex(c Config, p, r object) error {
 		}
 	}
 	s.caps.Effort = c.Effort
-	switch s.caps.Version {
-	case verifiedVersion["codex"], "0.179.0":
-		s.caps.Steering = Supported
-		fallthrough
-	case "0.180.0":
-		s.caps.Resume = Supported
-	}
+	s.caps.Resume = Supported
+	s.caps.Steering = Supported
 	if str(r, "approvalPolicy") != "" {
 		s.caps.Permissions = Supported
 	}

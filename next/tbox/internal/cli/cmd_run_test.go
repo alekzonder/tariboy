@@ -17,11 +17,11 @@ type execCall struct {
 	env  []string
 }
 
-// fakeClaude writes a claude stand-in that only answers --version.
+// fakeClaude writes a claude stand-in that only answers --help.
 func fakeClaude(t *testing.T) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "claude")
-	if err := os.WriteFile(p, []byte("#!/bin/sh\necho '2.1.325 (Claude Code)'\n"), 0o755); err != nil {
+	if err := os.WriteFile(p, []byte("#!/bin/sh\necho '--plugin-dir'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return p

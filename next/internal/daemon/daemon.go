@@ -83,7 +83,7 @@ func Run(parent context.Context, c config.Config) (result error) {
 			}
 			env, err := proxy.PrepareOwner(ctx, owner, run)
 			if err != nil || env["TARIBOY_PROXY_URL"] == "" {
-				return "", diagnostickit.New("proxy.route", fmt.Sprintf("%s %s version unknown: proxy lease unavailable", name, mode))
+				return "", diagnostickit.New("proxy.route", fmt.Sprintf("%s %s: proxy lease unavailable", name, mode))
 			}
 			return env["TARIBOY_PROXY_URL"], nil
 		}
@@ -175,11 +175,11 @@ func proxyRoute(p config.Proxy, name, mode string) error {
 			return harnesskit.ErrUnsupported
 		}
 	}
-	if c.Mode != mode || c.VerifiedVersion == "" || c.Provider != "anthropic" && c.Provider != "openai" {
-		return diagnostickit.New("proxy.route", fmt.Sprintf("%s %s version unknown: no verified proxy route", name, mode))
+	if c.Mode != mode || c.Provider != "anthropic" && c.Provider != "openai" {
+		return diagnostickit.New("proxy.route", fmt.Sprintf("%s %s: no verified proxy route", name, mode))
 	}
 	if c.Provider == "anthropic" && p.AnthropicKeyFile == "" || c.Provider == "openai" && p.OpenAIKeyFile == "" {
-		return diagnostickit.New("proxy.route", fmt.Sprintf("%s %s requires version %s: missing %s provider key", name, mode, c.VerifiedVersion, c.Provider))
+		return diagnostickit.New("proxy.route", fmt.Sprintf("%s %s: missing %s provider key", name, mode, c.Provider))
 	}
 	return nil
 }

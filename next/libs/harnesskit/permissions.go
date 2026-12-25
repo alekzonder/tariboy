@@ -87,21 +87,13 @@ func (c Config) permissionCatalog(caps *Capabilities, available bool) {
 }
 
 // PermissionCatalog returns adapter policies for installed programs.
-// Version discovery supplies metadata and native fork support only.
 func (c Config) PermissionCatalog(ctx context.Context) (Capabilities, error) {
 	caps, err := c.Catalog()
-	if err != nil || len(caps.Fields["permission_mode"].Values) == 1 {
+	if err != nil {
 		return caps, err
 	}
-	bin, err := c.Executable()
-	if err != nil {
+	if !caps.Installed {
 		c.permissionCatalog(&caps, false)
-		return caps, ctx.Err()
-	}
-	version, _ := c.probeVersion(ctx, bin)
-	caps.setVersion(version)
-	if _, numeric, _ := parseVersion(version); numeric != version {
-		caps.Version = ""
 	}
 	return caps, ctx.Err()
 }

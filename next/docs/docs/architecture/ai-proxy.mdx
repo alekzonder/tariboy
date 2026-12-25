@@ -24,9 +24,14 @@ admission.
 
 With the proxy enabled, every new exec, tmux or session process requires
 a verified route, including resumed agents and threads. The daemon checks
-the provider key and issues a lease. HarnessKit checks the actual CLI
-version against its catalog before sending any prompt. A missing key,
-unverified version or failed lease blocks launch. Cursor and the test stub
+the provider key and issues a lease. HarnessKit checks CLI options
+before sending a prompt. Codex requires `--config`, Claude requires
+`--setting-sources` and OpenCode requires `--standalone`. Session startup
+also checks the selected Codex provider or OpenCode model. A missing key,
+unsupported option or failed lease blocks launch. Test new CLI builds
+against a controlled upstream before deployment. An advertised option alone
+cannot guarantee that a client routes all traffic through the proxy.
+Cursor and the test stub
 have no verified route. Changing modes or using native credentials requires
 an explicit configuration change.
 

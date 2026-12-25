@@ -63,7 +63,7 @@ func newStoreHarness(t *testing.T) storeHarness {
 	}
 	bin := t.TempDir()
 	put(t, filepath.Join(bin, "tbox"), "#!/bin/sh\nTBOX_E2E_CHILD=1 TBOX_E2E_LOCAL=1 exec \""+self+"\" \"$@\"\n")
-	put(t, filepath.Join(bin, "claude"), "#!/bin/sh\nif [ \"$1\" = --version ]; then echo '2.1.325 (Claude Code)'; exit 0; fi\ntbox skills\n")
+	put(t, filepath.Join(bin, "claude"), "#!/bin/sh\nif [ \"$1\" = --help ]; then echo '--plugin-dir'; exit 0; fi\ntbox skills\n")
 	for _, n := range []string{"tbox", "claude"} {
 		if err := os.Chmod(filepath.Join(bin, n), 0o755); err != nil {
 			t.Fatal(err)

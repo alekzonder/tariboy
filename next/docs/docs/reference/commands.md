@@ -178,10 +178,12 @@ become available in a live session. Inspect reports limitations in `Notice`.
 When a refresh fails, `Stale: true` marks older choices for the same context.
 
 Each daemon listener keeps up to 64 sets of suggestions in memory for
-five minutes of reuse. It checks the CLI version, mode, model, directory, environment
-and standard user and project settings before reuse. Relative configuration
+five minutes of reuse. It checks the CLI path, file size and modification time,
+mode, model, directory, environment and standard user and project settings
+before reuse. Relative configuration
 path overrides disable reuse. Use `--refresh` after
-changes outside these files, such as a provider catalog update. Restarting
+changes outside these files, such as a provider catalog update or a change
+behind a CLI wrapper. Restarting
 the daemon clears the cache. Launch checks always run independently.
 
 ## Iteration logs

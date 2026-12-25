@@ -104,7 +104,7 @@ func (r *Runtime) prepareEnvironment(ctx context.Context, a Agent, s *execution.
 		}
 		if url, ok := extra["TARIBOY_PROXY_URL"]; ok {
 			if url == "" {
-				return nil, diagnostickit.New("proxy.route", fmt.Sprintf("%s %s version unknown: proxy lease unavailable", a.Harness, a.ExecutionMode))
+				return nil, diagnostickit.New("proxy.route", fmt.Sprintf("%s %s: proxy lease unavailable", a.Harness, a.ExecutionMode))
 			}
 			s.ProxyURL = url
 			delete(env, "TARIBOY_PROXY_URL")

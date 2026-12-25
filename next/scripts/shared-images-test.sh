@@ -23,7 +23,7 @@ printf '%s\n' --- 'name: hello' 'description: Say hello' --- shared-skill > samp
 cat > bin/claude <<'STUB'
 #!/bin/sh
 set -eu
-if [ "$1" = --version ]; then echo '2.1.325 (Claude Code)'; exit; fi
+if [ "$1" = --help ]; then echo '--plugin-dir'; exit; fi
 grep -q shared-skill "$TBOX_IMAGE_DIR/skills/hello/SKILL.md"
 test "$3" = --append-system-prompt-file
 grep -q shared-prompt "$4"

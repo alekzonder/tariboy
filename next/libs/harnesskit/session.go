@@ -482,9 +482,9 @@ func (c Config) readHistory(ctx context.Context, withTitle bool) ([]Event, *stri
 	}
 	defer s.Close()
 	if s.codex {
-		err = s.initCodex(ctx, c)
+		err = s.initCodex(ctx)
 	} else {
-		_, err = s.initACP(ctx, c)
+		_, err = s.initACP(ctx)
 	}
 	if err != nil {
 		return nil, nil, err

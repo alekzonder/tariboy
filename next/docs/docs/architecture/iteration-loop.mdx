@@ -98,9 +98,8 @@ while the same shim is alive. With any other policy, including `auto-review`,
 the shim denies residual requests. If the harness offers no one-time denial,
 the shim ends the run without granting access.
 
-Claude sessions run `claude -p` directly. Install Claude Code 2.1.346 for
-verified resume, history, approvals, settings and proxy support. Claude
-cannot safely steer an active turn. Wait for completion before sending
+Claude sessions run `claude -p` directly. Claude cannot safely steer an active turn.
+Wait for completion before sending
 another thread prompt. In proxy mode Claude ignores user, project and
 local settings files. Keep the same Claude configuration directory and
 working directory to read the native session history.
@@ -140,7 +139,13 @@ uncertain first delivery still requires a reset even after reverting settings.
 
 For session iterations, Send requires a running turn with steering support.
 During startup it waits up to three seconds for a turn before sending.
-It creates no mail or new turn. In tmux, Send writes literal text and one
+Codex sends `turn/steer` with the active turn ID. OpenCode must advertise
+ACP steering and confirm injection. Neither starts another turn or sends
+mail. An unsupported method rejects the message. Accepted clarifications
+appear in the private live output. Once the iteration ends, history comes
+from the harness.
+
+In tmux, Send writes literal text and one
 Enter to the active pane. Operators can read the pane with `iteration screen ID` and send
 [ordered text and keys](../reference/commands.md#terminal-input) with
 `iteration send-keys ID --items JSON`. They call Iterations.Screen and
@@ -192,10 +197,7 @@ After reassignment, the next iteration uses only the new image servers.
 Cursor and stub reject an image with MCP before sending a prompt.
 Once connected, the harness handles tool errors and approvals.
 
-Codex 0.178.0, 0.179.0 and 0.180.0 support native fork and resume.
-Steering is available on 0.178.0 and 0.179.0. Use 0.178.0 for
-verified history and the [proxy](ai-proxy.mdx). Codex and Claude check
-explicit permission policies in the session handshake on every version.
+Codex and Claude check explicit permission policies in the session handshake.
 
 ## Recovery and history
 

@@ -194,7 +194,10 @@ are available. If details are missing, check the session before allowing.
 Other actions returns to the session commands.
 
 For an idle agent, sending starts a single iteration. For a running session,
-it requests steering when supported. Claude sessions are read-only during a turn. In tmux, sending writes the text plus Enter. Use
+it requests steering when supported. Codex and OpenCode show an accepted
+clarification as Agent input in the live conversation. After completion the
+workspace reloads native history. Claude sessions are read-only during a turn.
+In tmux, sending writes the text plus Enter. Use
 F2 then Enter to attach from the terminal preview and Ctrl+] to return.
 Pending permission requests take priority in F2. Terminal indicates an open process.
 In preview, function keys belong to Tariboy. Exec has no interactive input while

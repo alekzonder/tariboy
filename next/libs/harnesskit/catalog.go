@@ -72,7 +72,7 @@ type Field struct {
 	ModelDependent, Mutable bool
 }
 type Capabilities struct {
-	Mode, Provider, VerifiedVersion                                      string
+	Mode, Provider, VerifiedVersion                                      string // VerifiedVersion stays empty for API compatibility.
 	Modes                                                                []string
 	OfflineHistory, ExclusiveHistory, AcceptsOnStart, RequiresProxyModel bool
 	Send, Terminal                                                       Support
@@ -80,11 +80,6 @@ type Capabilities struct {
 	Installed                                                            bool
 	History, Resume, Fork, Steering, Permissions, Proxy                  Support
 	Fields, HarnessOptions                                               map[string]Field
-}
-
-// These releases were exercised against a controlled upstream (see README).
-var verifiedVersion = map[string]string{
-	"codex": "0.178.0", "claude": "2.1.346", "opencode": "2.5.1",
 }
 
 var commands = map[string][]string{
@@ -169,7 +164,6 @@ func (c Config) Catalog() (Capabilities, error) {
 	if !features.Session {
 		return processCatalog(caps), nil
 	}
-	caps.VerifiedVersion = verifiedVersion[name]
 	caps.OfflineHistory = name != "opencode"
 	caps.ExclusiveHistory = name == "opencode"
 	caps.RequiresProxyModel = name == "opencode"
@@ -187,22 +181,14 @@ func (c Config) Catalog() (Capabilities, error) {
 	}
 	if name == "codex" {
 		caps.Transport = "app-server"
-		caps.Fork = Unknown
+		caps.Fork = support(caps.Installed)
 		caps.HarnessOptions["sandbox"] = Field{Support: Supported, Type: "string", Default: "native", Values: []string{"read-only", "workspace-write"}}
 	}
 	return caps, nil
 }
 
-func (c *Capabilities) setVersion(version string) {
-	c.Version = version
-	if c.Transport == "app-server" && version != "" {
-		c.Fork = support(version == "0.178.0" || version == "0.179.0" || version == "0.180.0")
-	}
-}
-
 func processCatalog(c Capabilities) Capabilities {
 	// Process routes must be rechecked separately from the native protocols.
-	c.VerifiedVersion = map[string]string{"claude": "2.1.346", "opencode": "2.5.1", "codex": "0.178.0"}[c.Harness]
 	c.RequiresProxyModel = c.Harness == "opencode"
 	c.Transport = c.Mode
 	c.History, c.Resume, c.Steering, c.Permissions = Unsupported, Unsupported, Unsupported, Unsupported
