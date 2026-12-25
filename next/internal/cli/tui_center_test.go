@@ -353,3 +353,33 @@ func TestTUIAgentThreadsMouseAndRefresh(t *testing.T) {
 		t.Fatal("removed agent is still open")
 	}
 }
+
+func TestTUIAgentThreadsApprovalFilter(t *testing.T) {
+	m := navModel(t)
+	agent := sessionRow{target: target{"agent", "bot"}, title: "bot", settings: core.Agent{}, status: "Working"}
+	var th core.Thread
+	th.ID, th.Agent, th.Status = "one", "bot", "permission"
+	m.replaceRows([]sessionRow{threadRow(th), agent})
+	pressKey(m, tea.KeyEnter)
+	pressKey(m, tea.KeyTab)
+	m.changeGroup(2, false)
+	if len(m.filtered()) != 0 {
+		t.Error("Working included an agent waiting for approval")
+	}
+	m.changeGroup(1, false)
+	th.Status = "generating"
+	m.replaceRows([]sessionRow{threadRow(th), agent})
+	if m.focusedRow() != agent.target || !strings.Contains(ansi.Strip(m.View().Content), "Needs you 0 +1") {
+		t.Error("resolving the approval hid the open agent")
+	}
+	m.changeGroup(0, false)
+	typeKeys(m, "t")
+	pressKey(m, tea.KeyTab)
+	if !strings.Contains(ansi.Strip(m.View().Content), "No matches · Esc Back") {
+		t.Error("empty status filter must explain how to return to the agent")
+	}
+	pressKey(m, tea.KeyEsc)
+	if m.focusedRow() != agent.target {
+		t.Error("Esc did not return to the agent")
+	}
+}
