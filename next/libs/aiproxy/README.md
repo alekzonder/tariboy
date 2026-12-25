@@ -47,6 +47,13 @@ callback the proxy expires retained thread leases. `UsageOwner` follows a
 thread across runs. Agent budgets and the existing `Usage` filters cover
 agents only.
 
+For an agent thread, pass its agent name and ordered iteration IDs to
+`UsageIterations` or `TranscriptIterations`. Both read the original records.
+Calls retain their iteration owner. Use the thread view's `Page.Next`
+with the same list in execution order, appending new iterations at the end.
+The thread cursor combines the iteration position and local request ID.
+Individual iteration reads keep their original request IDs.
+
 `TranscriptDir` defaults to the proxy state directory. Use an existing
 private root (0700). Records go to `agents/NAME/iterations/ID/` or
 `threads/ID/`, in `proxy-transcript.jsonl` and a gzip archive after finish.

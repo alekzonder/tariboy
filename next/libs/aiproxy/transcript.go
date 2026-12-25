@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"os"
 	"time"
 
@@ -281,43 +282,73 @@ func (p *Proxy) read(ctx context.Context, o Owner, visit func(Call) error) (stri
 }
 
 func (p *Proxy) Transcript(ctx context.Context, o Owner, after int64, raw bool) (Page, error) {
-	if !o.Valid() {
+	return p.transcripts(ctx, []Owner{o}, after, raw)
+}
+
+// TranscriptIterations reads the original owners in execution order. Each
+// iteration has an independent request counter, so cursors include its index.
+func (p *Proxy) TranscriptIterations(ctx context.Context, agent string, ids []string, after int64, raw bool) (Page, error) {
+	if agent == "" || len(ids) > math.MaxInt32 {
 		return Page{}, ErrInvalidOwner
 	}
+	owners := make([]Owner, len(ids))
+	for i, id := range ids {
+		owners[i] = Owner{Agent: agent, Iteration: id}
+	}
+	return p.transcripts(ctx, owners, after, raw)
+}
+
+func (p *Proxy) transcripts(ctx context.Context, owners []Owner, after int64, raw bool) (Page, error) {
 	if after < 0 {
 		return Page{}, errors.New("invalid transcript cursor")
 	}
 	p.audit.Lock()
 	defer p.audit.Unlock()
 	page := Page{Calls: []Call{}, Next: after}
-	var history timeline
 	var size int
 	stop := errors.New("page full")
-	warning, err := p.read(ctx, o, func(c Call) error {
-		if c.ID > after && (len(page.Calls) >= 100 || size > 1<<20) {
-			page.More = true
-			return stop
+	for i, o := range owners {
+		if !o.Valid() {
+			return Page{}, ErrInvalidOwner
 		}
-		if c.ID > after {
-			size += len(c.Request) + len(c.Response)
+		if len(owners) > 1 && int64(i) < after>>32 {
+			continue
 		}
-		if !raw {
-			history.normalize(&c)
+		var history timeline
+		warning, err := p.read(ctx, o, func(c Call) error {
+			if len(owners) > 1 {
+				if c.ID > math.MaxUint32 {
+					return errors.New("transcript cursor overflow")
+				}
+				c.ID += int64(i) << 32
+			}
+			if c.ID > after && (len(page.Calls) >= 100 || size > 1<<20) {
+				page.More = true
+				return stop
+			}
+			if c.ID > after {
+				size += len(c.Request) + len(c.Response)
+			}
+			if !raw {
+				history.normalize(&c)
+			}
+			if c.ID > after {
+				page.Calls = append(page.Calls, c)
+				page.Next = c.ID
+			}
+			return nil
+		})
+		if p.auditFailed[o] || warning != "" {
+			page.Warning = gap
 		}
-		if c.ID > after {
-			page.Calls = append(page.Calls, c)
-			page.Next = c.ID
+		if err == stop {
+			break
 		}
-		return nil
-	})
-	if p.auditFailed[o] {
-		warning = gap
+		if err != nil {
+			return Page{}, err
+		}
 	}
-	page.Warning = warning
-	if err == stop {
-		err = nil
-	}
-	return page, err
+	return page, nil
 }
 
 func (p *Proxy) Reindex(ctx context.Context) error {

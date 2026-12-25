@@ -105,3 +105,80 @@ func TestTranscriptPageFitsRPC(t *testing.T) {
 		t.Fatal("expected a complete first call and continuation cursor", err)
 	}
 }
+
+func TestAgentThreadAccounting(t *testing.T) {
+	ctx := t.Context()
+	r, err := core.Open(core.Options{BaseDir: t.TempDir(), RuntimeDir: t.TempDir(), ShimBin: "true", MailBin: "true", Environment: []string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if err = r.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "Tariboyfile.yaml"), []byte("schema_version: 4\nprompts:\n  - file: ./hello.md\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "hello.md"), []byte("Hello"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = r.Images.Build(dir, "demo", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "demo", Harness: "stub", PermissionMode: "default", SessionPolicy: "persistent"}); err != nil {
+		t.Fatal(err)
+	}
+	// An empty PATH fails launch after reserving the iteration and thread.
+	first, _ := r.Iterations.Start(ctx, "bob")
+	second, _ := r.Iterations.Start(ctx, "bob")
+	if first.ThreadID == "" || first.ThreadID != second.ThreadID || first.ID == second.ID {
+		t.Fatal(first, second)
+	}
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"output":[],"usage":{"input_tokens":3}}`)
+	}))
+	defer upstream.Close()
+	proxy, err := aiproxy.Open(filepath.Join(t.TempDir(), "proxy"), aiproxy.Config{OpenAIKey: "fake", OpenAIURL: upstream.URL, InputPerMillion: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proxy.Close()
+	a, err := New(r, Identity{}, proxy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{first.ID, "unrelated", second.ID} {
+		env, err := proxy.Prepare(ctx, "bob", id, "stub")
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := http.Post(env["OPENAI_BASE_URL"]+"/responses", "application/json", strings.NewReader(`{"input":"hi"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		io.Copy(io.Discard, res.Body)
+		res.Body.Close()
+		if res.StatusCode != 200 {
+			t.Fatal(res.Status)
+		}
+		proxy.Finished("bob", id)
+	}
+	var usage aiproxy.Usage
+	if err := a.Registry.Call(ctx, "daemon.usage", aiproxy.Owner{Thread: first.ThreadID}, &usage); err != nil || usage.Requests != 2 || usage.InputTokens != 6 || usage.CostUSD != 6e-6 {
+		t.Fatal(usage, err)
+	}
+	var page aiproxy.Page
+	filter := transcriptParams{Thread: first.ThreadID}
+	if err := a.Registry.Call(ctx, "core.transcript", filter, &page); err != nil || len(page.Calls) != 2 || page.Calls[0].Owner.Iteration != first.ID || page.Calls[1].Owner.Iteration != second.ID || page.Warning != "" {
+		t.Fatal(page, err)
+	}
+	filter.After = page.Calls[0].ID
+	if err := a.Registry.Call(ctx, "core.transcript", filter, &page); err != nil || len(page.Calls) != 1 || page.Calls[0].Owner.Iteration != second.ID || page.Next <= filter.After {
+		t.Fatal(page, err)
+	}
+	if total, err := proxy.Usage(ctx, "bob", ""); err != nil || total.Requests != 3 {
+		t.Fatal(total, err)
+	}
+}

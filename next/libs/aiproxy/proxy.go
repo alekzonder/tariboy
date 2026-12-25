@@ -4,6 +4,7 @@ package aiproxy
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"io"
 	"log"
@@ -309,11 +310,7 @@ func (p *Proxy) Usage(ctx context.Context, agent, iteration string) (Usage, erro
 }
 
 func (p *Proxy) usage(ctx context.Context, agent, iteration string, thread bool) (Usage, error) {
-	var u Usage
-	q := p.db.From("usage").Select(
-		goqu.COALESCE(goqu.SUM("requests"), 0), goqu.COALESCE(goqu.SUM("input"), 0),
-		goqu.COALESCE(goqu.SUM("output"), 0), goqu.COALESCE(goqu.SUM("nanos"), 0),
-	)
+	q := p.db.From("usage")
 	if thread || agent != "" {
 		q = q.Where(goqu.Ex{"agent": agent})
 	} else {
@@ -322,6 +319,32 @@ func (p *Proxy) usage(ctx context.Context, agent, iteration string, thread bool)
 	if iteration != "" {
 		q = q.Where(goqu.Ex{"iteration": iteration})
 	}
+	return p.totalUsage(ctx, q)
+}
+
+// UsageIterations reads an agent thread's original counters without charging another owner.
+func (p *Proxy) UsageIterations(ctx context.Context, agent string, ids []string) (Usage, error) {
+	if agent == "" {
+		return Usage{}, ErrInvalidOwner
+	}
+	if len(ids) == 0 {
+		return Usage{}, nil
+	}
+	// Keep the number of SQLite parameters constant for long-lived threads.
+	data, err := json.Marshal(ids)
+	if err != nil {
+		return Usage{}, err
+	}
+	q := p.db.From("usage").Where(goqu.Ex{"agent": agent}, goqu.L("iteration IN (SELECT value FROM json_each(?))", string(data)))
+	return p.totalUsage(ctx, q)
+}
+
+func (p *Proxy) totalUsage(ctx context.Context, q *goqu.SelectDataset) (Usage, error) {
+	var u Usage
+	q = q.Select(
+		goqu.COALESCE(goqu.SUM("requests"), 0), goqu.COALESCE(goqu.SUM("input"), 0),
+		goqu.COALESCE(goqu.SUM("output"), 0), goqu.COALESCE(goqu.SUM("nanos"), 0),
+	)
 	err := p.db.scan(ctx, q, &u.Requests, &u.InputTokens, &u.OutputTokens, &u.CostUSD)
 	u.CostUSD /= 1e9
 	return u, err

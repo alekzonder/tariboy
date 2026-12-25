@@ -2,9 +2,11 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 
+	"github.com/alekzonder/tariboy/next/core"
 	"github.com/alekzonder/tariboy/next/libs/aiproxy"
 	"github.com/alekzonder/tariboy/next/libs/diagnostickit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
@@ -18,7 +20,19 @@ type transcriptParams struct {
 	Raw       bool   `json:"raw,omitempty"`
 }
 
-func proxyCommands(a *API, proxy *aiproxy.Proxy) error {
+func accounting(ctx context.Context, r *core.Runtime, thread string) (string, []string, error) {
+	if r == nil || thread == "" {
+		return "", nil, nil
+	}
+	agent, ids, err := r.Threads.Accounting(ctx, thread)
+	// Removing a standalone registration leaves its audit records readable.
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil, nil
+	}
+	return agent, ids, err
+}
+
+func proxyCommands(a *API, proxy *aiproxy.Proxy, r *core.Runtime) error {
 	disabled := diagnostickit.New("proxy.disabled", "AI proxy disabled").WithHint("Usage and transcripts require proxy.enabled on the daemon.")
 	return errors.Join(
 		bind(a, "daemon.usage", "Show model usage and cost", "", "", func(ctx context.Context, o aiproxy.Owner) (aiproxy.Usage, error) {
@@ -30,6 +44,13 @@ func proxyCommands(a *API, proxy *aiproxy.Proxy) error {
 			}
 			if !o.Valid() {
 				return aiproxy.Usage{}, &rpckit.Error{Code: -32602, Message: "expected a thread ID without agent or iteration filters"}
+			}
+			agent, ids, err := accounting(ctx, r, o.Thread)
+			if err != nil {
+				return aiproxy.Usage{}, err
+			}
+			if agent != "" {
+				return proxy.UsageIterations(ctx, agent, ids)
 			}
 			return proxy.UsageOwner(ctx, o)
 		}),
@@ -47,7 +68,16 @@ func proxyCommands(a *API, proxy *aiproxy.Proxy) error {
 			if !o.Valid() || p.After < 0 {
 				return aiproxy.Page{}, &rpckit.Error{Code: -32602, Message: "expected agent and iteration or a thread ID, with a nonnegative cursor"}
 			}
-			page, err := proxy.Transcript(ctx, o, p.After, p.Raw)
+			agent, ids, err := accounting(ctx, r, o.Thread)
+			if err != nil {
+				return aiproxy.Page{}, err
+			}
+			var page aiproxy.Page
+			if agent != "" {
+				page, err = proxy.TranscriptIterations(ctx, agent, ids, p.After, p.Raw)
+			} else {
+				page, err = proxy.Transcript(ctx, o, p.After, p.Raw)
+			}
 			if err != nil {
 				return aiproxy.Page{}, err
 			}
