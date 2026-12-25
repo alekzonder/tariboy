@@ -137,6 +137,24 @@ func TestThreadPreferencesRetryClear(t *testing.T) {
 	}
 }
 
+func TestThreadPreferencesRetryDefault(t *testing.T) {
+	cfg := verifiedThreadPreferences(t)
+	prefs := readThreadPreferences(t, cfg)
+	acceptThreadPreference(t, &prefs, "codex", "permission_mode", "full-access")
+	restore := blockThreadPreferencesWrite(t, prefs.path)
+	if err := prefs.accept("codex", "permission_mode", "default"); err == nil ||
+		prefs.Harnesses["codex"].PermissionMode != "default" {
+		t.Fatal("failed save lost the Default selection in memory or went unreported")
+	}
+	restore()
+
+	acceptThreadPreference(t, &prefs, "codex", "effort", "high")
+	got := readThreadPreferences(t, cfg)
+	if got.Harnesses["codex"] != (harnessDefaults{Effort: "high", PermissionMode: "default"}) {
+		t.Fatalf("later effort save lost the explicit Default selection: %+v", got)
+	}
+}
+
 func TestThreadPreferencesFailedGrant(t *testing.T) {
 	cfg := verifiedThreadPreferences(t)
 	first := readThreadPreferences(t, cfg)
