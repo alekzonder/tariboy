@@ -63,7 +63,7 @@ export const InitialPrompt = createContext<
 
 export function Thread() {
   const { serverId, params } = useWorkspaceContext();
-  const { profileId, status } = useConnection(serverId!);
+  const { profileId, status, apis } = useConnection(serverId!);
   const {
     data: current,
     stale,
@@ -105,6 +105,23 @@ export function Thread() {
     setDraft(initial.text);
     selection.change(initial.attachments.files);
   }, [initial, selection, cwd, setDraft]);
+  if (!thread && profileId && apis.core && status !== "connected")
+    return (
+      <Session>
+        <EmptyState title="Reconnect to load this conversation" />
+        <ComposerArea meta={server}>
+          <Composer
+            label="Message"
+            value={draft}
+            change={setDraft}
+            placeholder="Write a draft"
+            submit={() => {}}
+          >
+            <SendButton label="Send" disabled />
+          </Composer>
+        </ComposerArea>
+      </Session>
+    );
   if (!thread || !profileId)
     return (
       <Session empty>

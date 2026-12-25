@@ -856,3 +856,36 @@ test("stale workspace snapshots survive an outage and yield to an empty update",
   act(() => changes.get("B")!(""));
   await screen.findByText("A//false");
 });
+
+test("a resource rejection after recovery replaces a cached read", async () => {
+  const call = vi
+    .fn()
+    .mockResolvedValueOnce("cached")
+    .mockRejectedValue(new Error("gone"));
+  const model = createWorkspaces({
+    servers: servers.slice(0, 1),
+    client: () => ({
+      call,
+      watch: vi.fn(),
+      stream: vi.fn(),
+      watchThread: vi.fn(),
+    }),
+  });
+  function Row() {
+    const { data, stale, error } = useQuery(op, params, { serverId: "A" });
+    return <span>{[data, !!stale, error?.message].join("/")}</span>;
+  }
+  render(
+    <Provider runtime={registry()} workspaces={model}>
+      <Row />
+    </Provider>,
+  );
+  await screen.findByText("cached/false/");
+  const states = model.connections.states;
+  act(() =>
+    states.setState({ A: { ...states.getState().A, status: "offline" } }),
+  );
+  await screen.findByText("cached/true/Server unavailable");
+  await act(async () => model.reconnect("A"));
+  await screen.findByText("/false/gone");
+});

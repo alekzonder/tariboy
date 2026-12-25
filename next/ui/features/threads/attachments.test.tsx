@@ -36,7 +36,7 @@ function attach() {
   });
 }
 
-function setup(compatible = true) {
+function setup(compatible = true, cached = true) {
   const values = new Map<string, unknown>();
   const thread = {
     id: "42",
@@ -71,10 +71,13 @@ function setup(compatible = true) {
       connection: () => ({
         status: stale ? "offline" : "connected",
         profileId: serverId,
+        apis: { core: "1.9.0" },
       }),
       rpc: () => rpc,
       threadAttachments: () => (compatible ? { upload, info } : undefined),
-      useWatches: () => [{ data: { ...thread }, stale }],
+      useWatches: () => [
+        { data: stale && !cached ? undefined : { ...thread }, stale },
+      ],
       useMutation: () => ({}),
       usePreference: (
         _owner: string,
@@ -311,3 +314,48 @@ test.each([true, false])(
     expect(upload).toHaveBeenCalledOnce();
   },
 );
+
+test("keeps a local draft accessible without a cached conversation", async () => {
+  const { open, setStale, send } = setup(true, false);
+  await open();
+  await setStale(true);
+  await open("B");
+  const input = screen.getByLabelText("Message");
+  fireEvent.change(input, { target: { value: "local draft" } });
+  expect(button("Send").disabled).toBe(true);
+  await setStale(false);
+  await open("B");
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Message").value).toBe(
+    "local draft",
+  );
+  expect(send).not.toHaveBeenCalled();
+});
+
+test("warns when a different turn arrives after an interrupted upload", async () => {
+  const { open, upload, thread, send, setStale } = setup();
+  await open();
+  attach();
+  const pending = Promise.withResolvers<typeof batch>();
+  upload.mockImplementation(() => pending.promise);
+  fireEvent.click(button("Send"));
+  await setStale(true);
+  await act(async () => pending.resolve(batch));
+  thread.request_id = "another";
+  await setStale(false);
+  expect(screen.getByText(/Activity changed/)).toBeTruthy();
+  expect(send).not.toHaveBeenCalled();
+});
+
+test("a cancelling session cannot send on upload completion", async () => {
+  const { open, upload, thread, send } = setup();
+  await open();
+  attach();
+  const pending = Promise.withResolvers<typeof batch>();
+  upload.mockImplementation(() => pending.promise);
+  fireEvent.click(button("Send"));
+  thread.status = "cancelling";
+  await open();
+  await act(async () => pending.resolve(batch));
+  expect(send).not.toHaveBeenCalled();
+  expect(button("Remove trace.log")).toBeTruthy();
+});

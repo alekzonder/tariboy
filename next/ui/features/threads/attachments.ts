@@ -86,15 +86,16 @@ export function useUpload(
   const pending = useRef<AbortController | null>(null);
   const available = !!selection?.api && !blocked;
   useLayoutEffect(() => {
-    if (paused && pending.current) {
+    if (!pending.current) return;
+    if (paused) {
       needsReview.current = true;
       interrupt(true);
-    }
-  }, [paused]);
+    } else if (!available && !needsReview.current) cancel();
+  }, [paused, available]);
   // A turn that starts and finishes before upload completes still invalidates consent.
   useLayoutEffect(() => {
-    if (pending.current) {
-      if (!needsReview.current) cancel();
+    if (pending.current || ready) {
+      if (pending.current && !needsReview.current) cancel();
       warn(true);
     }
   }, [thread.run_id, thread.request_id]);
