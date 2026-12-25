@@ -29,7 +29,7 @@ func TestTUIHarnessPicker(t *testing.T) {
 		t.Errorf("unexpected request %s", method)
 		return nil, nil
 	})
-	srv := httptest.NewServer(&reg)
+	srv := httptest.NewServer(withCoreContract(&reg))
 	defer srv.Close()
 	t.Setenv("TARIBOY_RPC_URL", srv.URL+"/rpc")
 	m := navModel(t)

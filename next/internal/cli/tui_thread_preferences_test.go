@@ -58,7 +58,7 @@ func threadRPC(t *testing.T, cfg config.Config, call func(string, json.RawMessag
 	h := http.NewServeMux()
 	h.Handle("/proof", config.AdminProof(proof))
 	h.Handle("/rpc", &reg)
-	srv := httptest.NewServer(h)
+	srv := httptest.NewServer(withCoreContract(h))
 	t.Cleanup(srv.Close)
 	t.Setenv("TARIBOY_RPC_URL", srv.URL+"/rpc")
 	cfg.Listen = srv.Listener.Addr().String()
@@ -303,9 +303,9 @@ func TestThreadPreferencesUnixTarget(t *testing.T) {
 	if err := api.RegisterIdentity(&reg); err != nil {
 		t.Fatal(err)
 	}
-	server := http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := http.Server{Handler: withCoreContract(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		reg.ServeHTTP(w, r.WithContext(api.WithIdentity(r.Context(), "one", "alice")))
-	})}
+	}))}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
 	t.Cleanup(func() {

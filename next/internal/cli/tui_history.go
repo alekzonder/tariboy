@@ -2,7 +2,9 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net"
 	"slices"
 	"strings"
 
@@ -10,7 +12,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/alekzonder/tariboy/next/core"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
-	"github.com/alekzonder/tariboy/next/libs/rpckit"
+	"github.com/alekzonder/tariboy/next/libs/rpckit/sdk"
+	api "github.com/alekzonder/tariboy/next/sdk/go/core"
 )
 
 const loadingHistory = "Loading history…"
@@ -22,26 +25,35 @@ type threadSnapshot struct {
 	info    string
 }
 
-// Subscribe first so events arriving during a native read are queued by the peer.
-func (v threadView) snapshot(ctx context.Context, peer *rpckit.Peer, b core.ThreadBatch) error {
-	s := threadSnapshot{batch: b}
-	if err := peer.Call(ctx, "core.thread.get", v.id, &s.thread); err != nil {
-		return err
+func (v threadView) get(ctx context.Context) (core.Thread, error) {
+	return displayResult[core.Thread](v.client.Get(sdk.WithWebSocket(ctx), api.CoreThreadGetParams{Id: v.id}))
+}
+
+func (v threadView) history(ctx context.Context, runID string) ([]harnesskit.Event, error) {
+	return displayResult[[]harnesskit.Event](v.client.History(sdk.WithWebSocket(ctx), api.CoreThreadHistoryParams{Id: v.id, RunId: &runID}))
+}
+
+func (v threadView) snapshot(ctx context.Context, b core.ThreadBatch) (threadSnapshot, error) {
+	t, err := v.get(ctx)
+	if err != nil {
+		return threadSnapshot{}, err
 	}
-	t := s.thread
+	s := threadSnapshot{thread: t, batch: b}
 	switch {
 	case t.SessionID == "" && t.Status == "new":
 	case !t.CanReadHistory():
 		s.info = "Native history unavailable · F5 retry"
 	default:
-		params := map[string]string{"id": v.id.ID, "run_id": t.RunID}
-		if err := peer.Call(ctx, "core.thread.history", params, &s.history); err != nil {
+		s.history, err = v.history(ctx, t.RunID)
+		if errors.Is(err, net.ErrClosed) || errors.Is(err, context.DeadlineExceeded) {
+			return threadSnapshot{}, err
+		}
+		if err != nil {
 			s.info = "History · " + execution(options{}, err).Error() + " · F5 retry"
 			s.history = nil
 		}
 	}
-	v.notify(s)
-	return nil
+	return s, nil
 }
 
 func (m *workspace) restoreHistory(s threadSnapshot) {

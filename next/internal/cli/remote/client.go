@@ -3,6 +3,7 @@ package remote
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"io"
@@ -17,6 +18,8 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/authkit"
 	dk "github.com/alekzonder/tariboy/next/libs/diagnostickit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
+	"github.com/alekzonder/tariboy/next/libs/rpckit/sdk"
+	api "github.com/alekzonder/tariboy/next/sdk/go/http"
 )
 
 // Client shares transport and credentials with the terminal upgrade.
@@ -152,22 +155,91 @@ func (p profile) client(login bool) (*rpckit.HTTPClient, error) {
 	return cl, nil
 }
 
+type promptKey struct{}
+
+func (p profile) fingerprint() [32]byte {
+	data, _ := json.Marshal(p)
+	return sha256.Sum256(data)
+}
+
+func sessionTarget(c config.Config) error {
+	if !named(c.Context) || os.Getenv("TARIBOY_TOKEN") != "" {
+		return dk.New("context_required", "Select a named profile without TARIBOY_TOKEN")
+	}
+	return nil
+}
+
+// PinSession detects profile replacement without holding the lock during a password prompt.
+func PinSession(ctx context.Context, c config.Config) (context.Context, error) {
+	if err := sessionTarget(c); err != nil {
+		return nil, err
+	}
+	p, err := load(c.Context)
+	if err != nil {
+		return nil, err
+	}
+	return context.WithValue(ctx, promptKey{}, p.fingerprint()), nil
+}
+
 func Auth(ctx context.Context, c config.Config, r authkit.Request) (json.RawMessage, error) {
 	switch r.Action {
 	case "login", "logout", "password.change":
-		if !named(c.Context) || os.Getenv("TARIBOY_TOKEN") != "" {
-			return nil, dk.New("context_required", "Select a named profile without TARIBOY_TOKEN")
+		if err := sessionTarget(c); err != nil {
+			return nil, err
 		}
 		return session(ctx, c.Context, r)
 	}
 	if c.Context == "local" || c.Context == "" {
 		return nil, dk.New("context_required", "Choose a secure context")
 	}
-	cl, err := Client(c)
+	// Explicit owner selection and administrative commands are outside the public contract.
+	group, _, _ := strings.Cut(r.Action, ".")
+	if c.Context == "root" || r.User != "" || group == "user" || group == "ca" || group == "server" {
+		return manage(ctx, c, r)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	conn, err := Connection(ctx, c)
 	if err != nil {
 		return nil, err
 	}
-	return post(ctx, cl, r)
+	client := api.NewClient(conn)
+	switch r.Action {
+	case "cert.list":
+		return accountResult(client.Cert.List(ctx, api.CertListParams{}))
+	case "cert.revoke":
+		return accountResult(client.Cert.Revoke(ctx, api.CertRevokeParams{Id: r.ID}))
+	case "session.list":
+		return accountResult(client.Session.List(ctx, api.SessionListParams{}))
+	case "session.revoke":
+		return accountResult(client.Session.Revoke(ctx, api.SessionRevokeParams{Id: r.ID}))
+	case "token.list":
+		return accountResult(client.Token.List(ctx, api.TokenListParams{}))
+	case "token.revoke":
+		return accountResult(client.Token.Revoke(ctx, api.TokenRevokeParams{Id: r.ID}))
+	case "token.create":
+		params := api.TokenCreateParams{Name: r.Name}
+		if r.TTL != "" {
+			params.Ttl = &r.TTL
+		}
+		return accountResult(client.Token.Create(ctx, params))
+	default:
+		return nil, errors.New("unknown account action")
+	}
+}
+
+func accountResult(value any, err error) (json.RawMessage, error) {
+	if err != nil {
+		return nil, accountError(err)
+	}
+	return json.Marshal(value)
+}
+
+func accountError(err error) error {
+	if e, ok := errors.AsType[*sdk.HTTPError](err); ok {
+		return dk.New("auth_failed", "Access request failed with HTTP "+http.StatusText(e.Status))
+	}
+	return err
 }
 
 func session(ctx context.Context, name string, r authkit.Request) (json.RawMessage, error) {
@@ -180,21 +252,44 @@ func session(ctx context.Context, name string, r authkit.Request) (json.RawMessa
 	if err != nil {
 		return nil, err
 	}
-	cl, err := p.client(r.Action == "login")
+	if previous, ok := ctx.Value(promptKey{}).([32]byte); ok && previous != p.fingerprint() {
+		return nil, dk.New("context_changed", "Profile changed during the prompt. Select the context again.").WithCause(ErrProfileChanged)
+	}
+	login := r.Action == "login"
+	if !login || p.Session != "" {
+		if err := ValidateWorkspace(ctx, config.Config{Context: name}); err != nil {
+			return nil, err
+		}
+	}
+	cl, err := p.client(login)
 	if err != nil {
 		return nil, err
 	}
-	data, err := post(ctx, cl, r)
-	if err != nil && r.Action != "logout" {
+	defer cl.Client.CloseIdleConnections()
+	// Keep account replacement local until the locked profile update succeeds.
+	options := sdk.Options{Session: login, Client: cl.Client}
+	if !login {
+		options.Bearer = p.Session
+	}
+	conn, err := sdk.New(p.URL, options)
+	if err != nil {
 		return nil, err
 	}
+	defer conn.Close()
+	client := api.NewClient(conn)
 	p.Session = ""
-	if r.Action == "login" {
-		var result struct{ Token string }
-		if json.Unmarshal(data, &result) != nil || result.Token == "" {
-			return nil, errors.New("invalid login result")
-		}
+	switch r.Action {
+	case "login":
+		var result api.LoginResult
+		result, err = client.Login(ctx, api.LoginParams{User: r.User, Password: r.Password})
 		p.Session = result.Token
+	case "logout":
+		_, err = client.Logout(ctx, api.LogoutParams{})
+	case "password.change":
+		_, err = client.Password.Change(ctx, api.PasswordChangeParams{Current: r.Current, Password: r.Password})
+	}
+	if err != nil && r.Action != "logout" {
+		return nil, accountError(err)
 	}
 	if e := p.save(lock.Name(), name); e != nil {
 		return nil, dk.New("session_save_failed", "Could not update the local session. Check and revoke sessions on the server.").WithCause(e)
@@ -205,19 +300,19 @@ func session(ctx context.Context, name string, r authkit.Request) (json.RawMessa
 	return json.RawMessage(`{"ok":true}`), nil
 }
 
-func post(ctx context.Context, cl *rpckit.HTTPClient, r authkit.Request) (json.RawMessage, error) {
+func manage(ctx context.Context, c config.Config, r authkit.Request) (json.RawMessage, error) {
+	cl, err := WorkspaceClient(ctx, c)
+	if err != nil {
+		return nil, err
+	}
 	defer cl.Client.CloseIdleConnections()
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	path := "/auth"
-	if r.Action == "login" {
-		path = "/login"
-	}
 	b, err := json.Marshal(r)
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(cl.URL, "/rpc")+path, bytes.NewReader(b))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(cl.URL, "/rpc")+"/auth", bytes.NewReader(b))
 	if err != nil {
 		return nil, err
 	}

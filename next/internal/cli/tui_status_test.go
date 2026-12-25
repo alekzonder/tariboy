@@ -8,15 +8,20 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/alekzonder/tariboy/next/core"
 	"github.com/alekzonder/tariboy/next/internal/config"
+	api "github.com/alekzonder/tariboy/next/sdk/go/core"
 	"github.com/charmbracelet/x/ansi"
 )
 
 func TestTUIAgentActivity(t *testing.T) {
-	rows, err := activityRows(t.Context(), nil, json.RawMessage(`{"items":[
-		{"agent":{"name":"automatic","running":true},"latest":{"id":"a","status":"completed"}},
-		{"agent":{"name":"manual"},"latest":{"id":"b","status":"running"}},
-		{"agent":{"name":"offline"},"latest":{"status":"unavailable"}}
-	]}`))
+	var page api.CoreAgentActivityResult
+	if err := json.Unmarshal([]byte(`{"items":[
+		{"agent":{"name":"automatic","running":true},"latest":{"started_at":"2026-01-01T00:00:00Z","id":"a","status":"completed"}},
+		{"agent":{"name":"manual"},"latest":{"started_at":"2026-01-01T00:00:00Z","id":"b","status":"running"}},
+		{"agent":{"name":"offline"},"latest":{"started_at":"2026-01-01T00:00:00Z","status":"unavailable"}}
+	]}`), &page); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := activityRows(t.Context(), api.CoreAgentClient{}, page)
 	if err != nil {
 		t.Fatal(err)
 	}

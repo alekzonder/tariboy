@@ -6,17 +6,24 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"time"
 
 	"github.com/alekzonder/tariboy/next/internal/cli/output"
+	"github.com/alekzonder/tariboy/next/internal/config"
 	dk "github.com/alekzonder/tariboy/next/libs/diagnostickit"
 	op "github.com/alekzonder/tariboy/next/libs/operationkit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
+	"github.com/alekzonder/tariboy/next/libs/rpckit/sdk"
+	"github.com/alekzonder/tariboy/next/sdk/go/core"
 )
 
 type observer struct {
 	Options
 	client        *rpckit.HTTPClient
+	conn          *sdk.Connection
+	config        config.Config
+	params        func(map[string]any) (json.RawMessage, error)
 	out, progress io.Writer
 	enc           *output.Encoder
 	id, after     int64
@@ -34,35 +41,34 @@ func (e *OperationError) Unwrap() error { return e.Cause }
 func (o *observer) run(ctx context.Context, b Binding, p map[string]any, in io.Reader) error {
 	switch b.Definition.Path {
 	case "operation.logs":
-		o.id = p["id"].(int64)
-		o.after, _ = p["after"].(int64)
-		limit, _ := p["limit"].(int)
-		return o.logs(ctx, limit)
+		var params core.DaemonOperationLogsParams
+		if err := decodeParams(p, &params); err != nil {
+			return err
+		}
+		o.id = params.Id
+		if params.After != nil {
+			o.after = *params.After
+		}
+		if params.Limit != nil {
+			return o.logs(ctx, *params.Limit)
+		}
+		return o.logs(ctx, 0)
 	case "operation.follow":
+		var params core.DaemonOperationInspectParams
+		if err := decodeParams(p, &params); err != nil {
+			return err
+		}
+		o.id = params.Id
 		o.follow = true
-		o.id = p["id"].(int64)
 	default:
-		req := map[string]any{"method": b.Method, "params": p}
-		if b.Method == "core.module.install" {
-			digest, err := approve(ctx, o.client, p, in, o.progress)
-			if err != nil {
-				return err
-			}
-			req["digest"] = digest
-		}
-		var start struct {
-			ID int64 `json:"operation_id"`
-		}
-		if err := o.client.Call(ctx, "daemon.operation.start", req, &start); err != nil {
-			if _, ok := errors.AsType[*rpckit.Error](err); ok {
-				return err
-			}
-			return dk.New("operation.unconfirmed", "Unable to confirm operation start").WithHint("Check tariboy operation list before retrying.").WithCause(err)
+		start, err := o.start(ctx, b, p, in)
+		if err != nil {
+			return err
 		}
 		if o.Detach {
 			return o.enc.Encode(start)
 		}
-		o.id = start.ID
+		o.id = start.OperationId
 	}
 	if !o.Machine {
 		fmt.Fprintf(o.progress, "Operation #%d\n", o.id)
@@ -77,12 +83,44 @@ func (o *observer) run(ctx context.Context, b Binding, p map[string]any, in io.R
 	return o.enc.Encode(result.Result)
 }
 
+func (o *observer) start(ctx context.Context, b Binding, p map[string]any, in io.Reader) (core.DaemonOperationStartResult, error) {
+	var start core.DaemonOperationStartResult
+	req := core.DaemonOperationStartParams{Method: b.Method}
+	if b.Method == "core.module.install" {
+		digest, err := o.approve(ctx, p, in, o.progress)
+		if err != nil {
+			return start, err
+		}
+		req.Digest = &digest
+	}
+	var err error
+	req.Params, err = o.params(p)
+	if err != nil {
+		return start, err
+	}
+	if o.conn == nil {
+		err = o.client.Call(ctx, "daemon.operation.start", req, &start)
+	} else {
+		if err := ValidateWorkspace(ctx, o.config); err != nil {
+			return start, err
+		}
+		start, err = core.NewClient(o.conn).Daemon.Operation.Start(ctx, req)
+	}
+	if err != nil || start.OperationId <= 0 {
+		if _, ok := errors.AsType[*rpckit.Error](err); ok || sdkRejected(err) {
+			return start, err
+		}
+		return start, dk.New("operation.unconfirmed", "Unable to confirm operation start").WithHint("Check tariboy operation list before retrying.").WithCause(err)
+	}
+	return start, nil
+}
+
 const inspect = "daemon.operation.inspect"
 
 var errFinished = errors.New("operation finished")
 
 func (o *observer) observe(ctx context.Context) (op.Operation, error) {
-	params := map[string]int64{"id": o.id}
+	params := core.DaemonOperationInspectParams{Id: o.id}
 	result := op.Operation{ID: o.id}
 	var received error
 	receive := func(data json.RawMessage) error {
@@ -96,19 +134,24 @@ func (o *observer) observe(ctx context.Context) (op.Operation, error) {
 		return received
 	}
 	for {
-		err := watch(ctx, o.client, inspect, params, receive)
+		err := o.watch(ctx, params, receive)
 		if received != nil {
 			break
 		}
 		if ctx.Err() != nil {
 			return result, ctx.Err()
 		}
-		if _, ok := errors.AsType[*rpckit.Error](err); ok {
+		if _, ok := errors.AsType[*rpckit.Error](err); ok || sdkRejected(err) {
 			return result, err
 		}
 		// A broken watch may have lost the terminal notification. Reconcile before resubscribing.
+		if o.conn != nil && errors.Is(err, net.ErrClosed) {
+			if err := Reconnect(ctx, o.config, o.conn); err != nil {
+				return result, err
+			}
+		}
 		var data json.RawMessage
-		if err := o.client.Call(ctx, inspect, params, &data); err != nil {
+		if err := o.inspect(ctx, &data); err != nil {
 			return result, err
 		}
 		if receive(data) != nil {
@@ -124,6 +167,31 @@ func (o *observer) observe(ctx context.Context) (op.Operation, error) {
 		return result, nil
 	}
 	return result, received
+}
+
+func (o *observer) watch(ctx context.Context, params core.DaemonOperationInspectParams, receive func(json.RawMessage) error) error {
+	if o.conn == nil {
+		return watch(ctx, o.client, inspect, params, receive)
+	}
+	return watchSDK(ctx, core.NewClient(o.conn).Daemon.Operation.WatchInspect, params, func(result core.DaemonOperationInspectResult) error {
+		raw, err := json.Marshal(result)
+		if err != nil {
+			return err
+		}
+		return receive(raw)
+	})
+}
+
+func (o *observer) inspect(ctx context.Context, dst any) error {
+	params := core.DaemonOperationInspectParams{Id: o.id}
+	if o.conn == nil {
+		return o.client.Call(ctx, inspect, params, dst)
+	}
+	result, err := core.NewClient(o.conn).Daemon.Operation.Inspect(ctx, params)
+	if err != nil {
+		return err
+	}
+	return convert(result, dst)
 }
 
 func (o *observer) update(ctx context.Context, current op.Operation) error {
@@ -165,7 +233,7 @@ func (o *observer) update(ctx context.Context, current op.Operation) error {
 
 func (o *observer) logs(ctx context.Context, limit int) error {
 	var current op.Operation
-	if err := o.client.Call(ctx, inspect, map[string]int64{"id": o.id}, &current); err != nil {
+	if err := o.inspect(ctx, &current); err != nil {
 		return err
 	}
 	if o.after < 0 || limit < 0 {
@@ -185,11 +253,25 @@ func (o *observer) logs(ctx context.Context, limit int) error {
 	return o.enc.Encode(events)
 }
 
+func (o *observer) page(ctx context.Context, limit int) ([]op.Event, error) {
+	var events []op.Event
+	params := core.DaemonOperationLogsParams{Id: o.id, After: &o.after, Limit: &limit}
+	if o.conn == nil {
+		err := o.client.Call(ctx, "daemon.operation.logs", params, &events)
+		return events, err
+	}
+	result, err := core.NewClient(o.conn).Daemon.Operation.Logs(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+	err = convert(result, &events)
+	return events, err
+}
+
 func (o *observer) read(ctx context.Context, until int64, limit int, emit func(op.Event) error) error {
 	for o.after < until {
-		var events []op.Event
-		params := map[string]any{"id": o.id, "after": o.after, "limit": limit}
-		if err := o.client.Call(ctx, "daemon.operation.logs", params, &events); err != nil {
+		events, err := o.page(ctx, limit)
+		if err != nil {
 			return err
 		}
 		if len(events) == 0 {

@@ -10,16 +10,28 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/alekzonder/tariboy/next/libs/rpckit"
+	"github.com/alekzonder/tariboy/next/sdk/go/core"
 )
 
-func approve(ctx context.Context, c *rpckit.HTTPClient, p map[string]any, in io.Reader, diagnostics io.Writer) (string, error) {
+func (o *observer) approve(ctx context.Context, p map[string]any, in io.Reader, diagnostics io.Writer) (string, error) {
 	var preview struct {
 		Programs    json.RawMessage `json:"programs"`
 		Digest      string
 		Permissions map[string]any `json:"permissions"`
 	}
-	if err := c.Call(ctx, "daemon.operation.preview", map[string]any{"path": p["path"]}, &preview); err != nil {
+	if o.conn != nil {
+		var install core.CoreModuleInstallParams
+		if err := decodeParams(p, &install); err != nil {
+			return "", err
+		}
+		result, err := core.NewClient(o.conn).Daemon.Operation.Preview(ctx, core.DaemonOperationPreviewParams{Path: install.Path})
+		if err != nil {
+			return "", err
+		}
+		if err := convert(result, &preview); err != nil {
+			return "", err
+		}
+	} else if err := o.client.Call(ctx, "daemon.operation.preview", map[string]any{"path": p["path"]}, &preview); err != nil {
 		return "", err
 	}
 	if preview.Digest == "" || preview.Permissions == nil {

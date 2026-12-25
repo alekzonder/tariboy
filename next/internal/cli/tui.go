@@ -34,15 +34,24 @@ func (o options) runTUI(ctx context.Context, commands remote.Catalog, in io.Read
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	m := newWorkspace(ctx, o, c, commands)
-	_, err = tea.NewProgram(m, tea.WithContext(ctx), tea.WithInput(in), tea.WithOutput(out)).Run()
-	if ctx.Err() != nil {
-		return ctx.Err()
+	for changed := false; ; changed = true {
+		session := remote.WithWorkspace(ctx)
+		m := newWorkspace(session, o, c, commands)
+		if changed {
+			m.notice = "Connection profile changed · select the session again"
+		}
+		_, err = tea.NewProgram(m, tea.WithContext(session), tea.WithInput(in), tea.WithOutput(out)).Run()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if errors.Is(context.Cause(session), remote.ErrProfileChanged) {
+			continue
+		}
+		if err != nil {
+			return dk.New("tui.terminal", "Unable to run the interactive terminal").WithCause(err)
+		}
+		return nil
 	}
-	if err != nil {
-		return dk.New("tui.terminal", "Unable to run the interactive terminal").WithCause(err)
-	}
-	return nil
 }
 
 type target struct{ kind, id string }

@@ -9,7 +9,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/alekzonder/tariboy/next/internal/cli/remote"
-	ck "github.com/alekzonder/tariboy/next/libs/commandkit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
@@ -18,6 +17,12 @@ func operationWorkspace(t *testing.T) *workspace {
 	var reg rpckit.Registry
 	reg.SetFallback(func(_ context.Context, method string, params json.RawMessage) (any, error) {
 		switch method {
+		case "daemon.discover":
+			return json.RawMessage(`{
+				"methods":[{"name":"counter.messages.count"}],
+				"commands":[{"path":["counter","count"],"method":"counter.messages.count",
+					"definition":{"path":"counter.count","model":"operation","summary":"Count steps"}}]
+			}`), nil
 		case "core.agent.list":
 			return []map[string]string{{"name": "alice", "image": "basic@sha256:" + strings.Repeat("a", 64)}}, nil
 		case "daemon.operation.start":
@@ -27,14 +32,14 @@ func operationWorkspace(t *testing.T) *workspace {
 				t.Errorf("wrong operation %s", params)
 			}
 			if method == "daemon.operation.logs" {
-				return json.RawMessage(`[{"operation_id":42,"seq":1,"level":"INFO","message":"Counting steps"}]`), nil
+				return json.RawMessage(`[{"operation_id":42,"seq":1,"time":"2026-01-01T00:00:00Z","level":"INFO","message":"Counting steps"}]`), nil
 			}
-			return json.RawMessage(`{"id":42,"status":"succeeded","seq":1,"result":{"name":"basic","digest":"abcdef"}}`), nil
+			return json.RawMessage(`{"id":42,"created":"2026-01-01T00:00:00Z","status":"succeeded","seq":1,"result":{"name":"basic","digest":"abcdef"}}`), nil
 		}
 		t.Error("unexpected request", method)
 		return nil, context.Canceled
 	})
-	srv := httptest.NewServer(&reg)
+	srv := httptest.NewServer(withCoreContract(&reg))
 	t.Cleanup(srv.Close)
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("TARIBOY_CONFIG", "")
@@ -105,7 +110,15 @@ func TestTUIEmptyImageLateResult(t *testing.T) {
 
 func TestTUIOperationReceipt(t *testing.T) {
 	m := operationWorkspace(t)
-	m.commands["counter count"] = remote.Binding{Method: "counter.messages.count", Definition: ck.Command{Path: "counter.count", Model: "operation", Summary: "Count steps"}}
+	cfg, err := m.opts.loadConfig(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dynamic, err := remote.DiscoverSDK(t.Context(), cfg, "counter")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.commands["counter count"] = dynamic["counter count"]
 	m.form("counter count", nil)
 	m.submit(m.top())().(apply)()
 	receipt := m.top()

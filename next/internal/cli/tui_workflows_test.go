@@ -314,7 +314,7 @@ func TestTUIIterationPermission(t *testing.T) {
 		}
 		return struct{}{}, nil
 	})
-	srv := httptest.NewServer(&reg)
+	srv := httptest.NewServer(withCoreContract(&reg))
 	defer srv.Close()
 	dir, err := os.MkdirTemp("/tmp", "review-")
 	if err != nil {
@@ -345,7 +345,7 @@ func TestTUIThreadSteerAppearsOnce(t *testing.T) {
 			}
 			return core.ThreadSendAck{ClientRequestID: p.ClientRequestID}, nil
 		})
-		srv := httptest.NewServer(&reg)
+		srv := httptest.NewServer(withCoreContract(&reg))
 		t.Cleanup(srv.Close)
 		t.Setenv("HOME", t.TempDir())
 		t.Setenv("TARIBOY_BASE_DIR", t.TempDir())

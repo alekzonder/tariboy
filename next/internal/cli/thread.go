@@ -18,11 +18,14 @@ import (
 	"github.com/alekzonder/tariboy/next/internal/config"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
+	"github.com/alekzonder/tariboy/next/libs/rpckit/sdk"
+	api "github.com/alekzonder/tariboy/next/sdk/go/core"
 )
 
 type threadView struct {
-	client    *rpckit.HTTPClient
-	id        core.ThreadID
+	client    api.CoreThreadClient
+	config    config.Config
+	id        string
 	out       io.Writer
 	machine   bool
 	notify    func(any)
@@ -37,14 +40,13 @@ func threadStream(ctx context.Context, c config.Config, id, runID string, in io.
 }
 
 func observeThread(ctx context.Context, c config.Config, cursor core.ThreadCursor, in io.Reader, out io.Writer, machine bool, notify func(any)) error {
-	cl, err := remote.Client(c)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	conn, err := remote.Connection(ctx, c)
 	if err != nil {
 		return err
 	}
-	defer cl.Client.CloseIdleConnections()
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	v := threadView{client: cl, id: core.ThreadID{ID: cursor.ID}, out: out, machine: machine, notify: notify}
+	v := threadView{client: api.NewClient(conn).Core.Thread, config: c, id: cursor.ID, out: out, machine: machine, notify: notify}
 
 	var lines chan string
 	readErr := make(chan error, 1)
@@ -55,13 +57,12 @@ func observeThread(ctx context.Context, c config.Config, cursor core.ThreadCurso
 				return ctx.Err()
 			case <-time.After(500 * time.Millisecond):
 			}
-		}
-		peer, err := rpckit.Dial(ctx, "ws"+strings.TrimPrefix(cl.URL, "http"), cl.Client, cl.Header, nil)
-		if err != nil {
-			if attempt == 0 || attempt >= 20 {
-				return err
+			if err := remote.Reconnect(ctx, c, conn); err != nil {
+				if attempt >= 20 {
+					return err
+				}
+				continue
 			}
-			continue
 		}
 		if in != nil && lines == nil {
 			fmt.Fprintln(out, "Enter a message, /respond REQUEST CHOICE, /cancel or /exit")
@@ -80,12 +81,11 @@ func observeThread(ctx context.Context, c config.Config, cursor core.ThreadCurso
 			}()
 		}
 		before := cursor
-		err = v.follow(ctx, peer, &cursor, lines, readErr, attempt > 0)
-		peer.Close()
+		err = v.follow(ctx, &cursor, lines, readErr, attempt > 0)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if !errors.Is(err, net.ErrClosed) && !errors.Is(err, context.DeadlineExceeded) {
+		if !errors.Is(err, net.ErrClosed) && !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
 			return err
 		}
 		if cursor != before {
@@ -100,27 +100,38 @@ func observeThread(ctx context.Context, c config.Config, cursor core.ThreadCurso
 	}
 }
 
-func (v *threadView) follow(ctx context.Context, peer *rpckit.Peer, cursor *core.ThreadCursor, lines <-chan string, readErr <-chan error, reconnect bool) error {
-	updates, stop, err := peer.Subscribe("core.thread.events")
+type threadBatch = rpckit.Batch[api.CoreThreadWatchEvent]
+
+func (v *threadView) follow(ctx context.Context, cursor *core.ThreadCursor, lines <-chan string, readErr <-chan error, reconnect bool) error {
+	ctx, fail := context.WithCancelCause(ctx)
+	defer fail(nil)
+	updates := make(chan any, 16)
+	end := enqueue[sdk.StreamEnd](updates, fail)
+	ctx = sdk.WithStreamDisconnect(ctx, func(err error) { end(sdk.StreamEnd{Error: err}) })
+	pos := rpckit.Cursor{Generation: cursor.RunID, After: cursor.After}
+	stop, err := v.client.StreamWatch(ctx, api.CoreThreadWatchParams{Id: v.id}, pos, enqueue[threadBatch](updates, fail), end)
 	if err != nil {
 		return err
 	}
 	defer stop()
-	if err = peer.Call(ctx, "core.thread.watch", cursor, nil); err != nil {
-		return err
-	}
-	first := true
-	if v.notify == nil {
-		if err = v.status(ctx, peer, reconnect); err != nil {
+	var initial *threadSnapshot
+	if v.notify != nil {
+		// A quiet stream need not publish a batch. Keep this read for merging the first replay.
+		s, err := v.snapshot(ctx, core.ThreadBatch{RunID: cursor.RunID, Seq: cursor.After})
+		if err != nil {
 			return err
 		}
+		initial = &s
+		if len(updates) == 0 {
+			v.notify(s)
+		}
+	} else if err := v.status(ctx, reconnect); err != nil {
+		return err
 	}
 	for {
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
-		case <-peer.Done():
-			return net.ErrClosed
+			return context.Cause(ctx)
 		case err := <-readErr:
 			return err
 		case line := <-lines:
@@ -133,41 +144,60 @@ func (v *threadView) follow(ctx context.Context, peer *rpckit.Peer, cursor *core
 				}
 			}
 		case data := <-updates:
-			var b core.ThreadBatch
-			if err := json.Unmarshal(data, &b); err != nil {
-				return err
-			}
-			if v.notify != nil {
-				if first || b.Gap {
-					if err := v.snapshot(ctx, peer, b); err != nil {
-						return err
-					}
-				} else {
-					v.notify(b)
+			if end, ok := data.(sdk.StreamEnd); ok {
+				// A failed shim poll ends this stream instead of closing the shared socket.
+				if e, ok := errors.AsType[*rpckit.Error](end.Error); ok && e.Code == -32000 {
+					return net.ErrClosed
 				}
-				first = false
-				cursor.RunID, cursor.After = b.RunID, b.Seq
-				continue
+				return end.Error
 			}
-			if b.Gap {
-				if err := v.print(map[string]bool{"gap": true}, "Event gap, refreshing status and native history"); err != nil {
-					return err
-				}
-				if err := v.status(ctx, peer, true); err != nil {
-					return err
-				}
-			}
-			if v.machine {
-				err = json.NewEncoder(v.out).Encode(data)
-			} else {
-				err = v.events(b.Events)
-			}
+			page := data.(threadBatch)
+			events, err := displayResult[[]harnesskit.Event](page.Events, nil)
 			if err != nil {
 				return err
 			}
+			b := core.ThreadBatch{RunID: page.Generation, Seq: page.Seq, Gap: page.Gap, Events: events}
+			if err := v.applyBatch(ctx, b, initial); err != nil {
+				return err
+			}
+			initial = nil
 			cursor.RunID, cursor.After = b.RunID, b.Seq
 		}
 	}
+}
+
+func (v *threadView) applyBatch(ctx context.Context, b core.ThreadBatch, initial *threadSnapshot) error {
+	if v.notify != nil {
+		switch {
+		case !b.Gap && initial != nil && initial.thread.RunID == b.RunID:
+			initial.batch = b
+			v.notify(*initial)
+		case b.Gap || initial != nil:
+			s, err := v.snapshot(ctx, b)
+			if err != nil {
+				return err
+			}
+			v.notify(s)
+		default:
+			v.notify(b)
+		}
+		return nil
+	}
+	if b.Gap {
+		if err := v.print(map[string]bool{"gap": true}, "Event gap, refreshing status and native history"); err != nil {
+			return err
+		}
+		if err := v.status(ctx, true); err != nil {
+			return err
+		}
+	}
+	if v.machine {
+		return json.NewEncoder(v.out).Encode(struct {
+			ID string `json:"id"`
+			core.ThreadBatch
+		}{v.id, b})
+	}
+	return v.events(b.Events)
 }
 
 func (v threadView) print(data any, line string) error {
@@ -181,9 +211,10 @@ func (v threadView) print(data any, line string) error {
 	_, err := fmt.Fprintln(v.out, line)
 	return err
 }
-func (v *threadView) status(ctx context.Context, peer *rpckit.Peer, recoverGap bool) error {
-	var t core.Thread
-	if err := peer.Call(ctx, "core.thread.get", v.id, &t); err != nil {
+
+func (v *threadView) status(ctx context.Context, recoverGap bool) error {
+	t, err := v.get(ctx)
+	if err != nil {
 		return err
 	}
 	// A reconnect must never redirect pending input to a different iteration.
@@ -201,11 +232,11 @@ func (v *threadView) status(ctx context.Context, peer *rpckit.Peer, recoverGap b
 	if !recoverGap {
 		return nil
 	}
-	var history []harnesskit.Event
 	if t.RunID == "" {
 		return v.print(map[string]bool{"history_unavailable": true}, "Native history unavailable")
 	}
-	if err := peer.Call(ctx, "core.thread.history", map[string]string{"id": v.id.ID, "run_id": t.RunID}, &history); err != nil {
+	history, err := v.history(ctx, t.RunID)
+	if err != nil {
 		if e, ok := errors.AsType[*rpckit.Error](err); ok && e.Code == -32000 {
 			return v.print(map[string]bool{"history_unavailable": true}, "Native history unavailable")
 		}
@@ -265,24 +296,28 @@ func (v threadView) input(ctx context.Context, line string) error {
 	if len(args) == 0 {
 		return nil
 	}
+	if err := remote.ValidateWorkspace(ctx, v.config); err != nil {
+		return err
+	}
 	if args[0] == "/respond" {
 		if len(args) != 3 {
 			_, err := fmt.Fprintln(v.out, "Usage /respond REQUEST CHOICE")
 			return err
 		}
-		return v.client.Call(ctx, "core.thread.respond", map[string]string{"id": v.id.ID, "permission": args[1], "choice": args[2]}, nil)
+		_, err := v.client.Respond(ctx, api.CoreThreadRespondParams{Id: v.id, Permission: args[1], Choice: args[2]})
+		return err
 	}
-	params := map[string]string{"id": v.id.ID}
+	params := api.CoreThreadSendParams{Id: v.id, Text: line}
 	if t := v.agentTurn; t != nil {
 		if t.RunID == "" || t.RequestID == "" {
 			return harnesskit.ErrBusy
 		}
-		params["run_id"], params["request_id"] = t.RunID, t.RequestID
+		params.RunId, params.RequestId = &t.RunID, &t.RequestID
 	}
 	if strings.TrimSpace(line) == "/cancel" {
-		return v.client.Call(ctx, "core.thread.cancel", params, nil)
+		_, err := v.client.Cancel(ctx, api.CoreThreadCancelParams{Id: v.id, RunId: params.RunId, RequestId: params.RequestId})
+		return err
 	}
-	params["text"] = line
-	_, err := remote.SendThread(ctx, v.client, params)
-	return err
+	_, err := v.client.Send(ctx, params)
+	return remote.ThreadSendError(err)
 }

@@ -4,6 +4,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -27,12 +28,35 @@ func TestSessionIsolation(t *testing.T) {
 			if r.Header.Get("Authorization") != "" {
 				t.Error("credential sent during login")
 			}
+			var login map[string]string
+			if json.NewDecoder(r.Body).Decode(&login) != nil || len(login) != 2 || login["user"] != "alice" || login["password"] != "secret" {
+				t.Error("expected SDK login with only username and password")
+			}
 			fmt.Fprint(w, `{"token":"PRIVATE"}`)
 		case "/auth":
 			if r.Header.Get("Authorization") != "Bearer PRIVATE" {
 				t.Error("missing session")
 			}
-			http.Redirect(w, r, "/leak", http.StatusTemporaryRedirect)
+			var req authkit.Request
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Error(err)
+			}
+			switch req.Action {
+			case "token.create":
+				if req.Name != "robot" || req.TTL != "never" {
+					t.Error("missing token parameters")
+				}
+				fmt.Fprint(w, `{"id":"tok_1","token":"ONCE"}`)
+			case "password.change":
+				if req.Current != "secret" || req.Password != "new" {
+					t.Error("missing password parameters")
+				}
+				http.Error(w, "PRIVATE", http.StatusForbidden)
+			case "logout":
+				http.Redirect(w, r, "/leak", http.StatusTemporaryRedirect)
+			default:
+				t.Error("unexpected action")
+			}
 		default:
 			t.Error("followed redirect")
 		}
@@ -61,9 +85,25 @@ func TestSessionIsolation(t *testing.T) {
 	command("add", "b")
 	command("use", "a")
 	c := config.Config{Context: "a"}
-	data, err := Auth(t.Context(), c, authkit.Request{Action: "login"})
+	prompt, err := PinSession(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	login := authkit.Request{Action: "login", User: "alice", Password: "secret"}
+	data, err := Auth(t.Context(), c, login)
 	if err != nil || strings.Contains(string(data), "PRIVATE") {
 		t.Fatal("login", err)
+	}
+	if _, err := Auth(prompt, c, login); !errors.Is(err, ErrProfileChanged) {
+		t.Fatal("sent credentials after concurrent profile change", err)
+	}
+	data, err = Auth(t.Context(), c, authkit.Request{Action: "token.create", Name: "robot", TTL: "never"})
+	if err != nil || strings.Count(string(data), "ONCE") != 1 || strings.Contains(string(data), "PRIVATE") {
+		t.Fatal("expected one-time token", err)
+	}
+	_, err = Auth(t.Context(), c, authkit.Request{Action: "password.change", Current: "secret", Password: "new"})
+	if err == nil || err.Error() != "Access request failed with HTTP Forbidden" {
+		t.Fatal("unsafe or missing password failure", err)
 	}
 	command("replace", "a")
 	for _, action := range []string{"list", "show"} {
