@@ -120,17 +120,29 @@ wire_api = "responses"
 
     active = set()
 
-    def turn(agent, *, echo=True, parallel=None, cancel=False):
+    def turn(agent, *, echo=True, parallel=None, cancel=False, fork=False):
         before = servers()
         marker = uuid4().hex
-        iid = call("iteration", "start", agent, "--prompt", f"Check tools for {marker}")["id"]
+        prompt = f"Check tools for {marker}"
+        if fork:
+            source = call("agent", "get", agent)["current_thread_id"]
+            iid = call("thread", "fork", source, "--prompt", prompt)["iteration_id"]
+        else:
+            iid = call("iteration", "start", agent, "--prompt", prompt)["id"]
         active.add(iid)
         codex = agent.startswith("codex")
         body, reply = request(iid)
         assert marker in str(body["input"]), agent
         assert has_echo(body, codex) == echo, agent
-        assert "Process Tariboy mail with tmail" in str(body), agent
-        assert ("## Image skills" in str(body)) == codex, agent
+        native = codex and not agent.endswith("-exec")
+        assert ("## Image skills" in str(body["input"])) == (codex and not native), agent
+        if native:
+            digest = call("agent", "get", agent)["digest"]
+            catalog = str([msg for msg in body["input"] if msg.get("role") == "developer"])
+            assert "/mail/SKILL.md" in catalog and f"/snapshots/{digest}/skills" in catalog, agent
+            assert catalog.count("/snapshots/") == catalog.count(f"/snapshots/{digest}/skills"), agent
+        else:
+            assert "Process Tariboy mail with tmail" in str(body), agent
         if echo:
             # The fixture alone knows the challenge. Require the exact tool output.
             nonce = uuid4().hex
@@ -185,6 +197,9 @@ wire_api = "responses"
             turn(batch)
             sid = turn(session, parallel=plain)
             resumed = turn(session)
+            if harness == "codex":
+                forked = turn(session, fork=True)
+                assert forked and forked != resumed
             call("agent", "assign", session, "basic")
             call("agent", "session", "reset", session)
             reassigned = turn(session, echo=False)

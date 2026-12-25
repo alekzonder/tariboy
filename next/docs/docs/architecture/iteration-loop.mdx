@@ -160,9 +160,23 @@ records and unrecognized failures keep their original reason.
 Each launch exposes the verified skills directory as `TARIBOY_SKILLS_DIR`.
 Claude Code loads skills from a private directory and OpenCode receives a private
 `skills.paths` configuration, including on resume. A failed native setup
-fails the launch. Codex and Cursor receive a bounded catalog with absolute
-paths to the packaged SKILL.md files. HarnessKit adds this catalog only
-when starting a new conversation or process. It leaves the image unchanged.
+fails the launch.
+
+Codex sessions register the image skills directory with the iteration's
+own App Server before starting, resuming or forking a thread. Codex lists
+skills by their original names, without a plugin prefix. Tariboy leaves
+the user profile, project settings and pinned image unchanged.
+
+HarnessKit checks that Codex reports every expected name and enabled
+SKILL.md path for the working directory. If registration is unavailable
+or discovery is incomplete, a new conversation gets the existing catalog
+of absolute paths (up to 8000 characters). An otherwise empty first
+prompt keeps that catalog as its only input. Resume, fork and steering
+never repeat the catalog. A failed reset of partial discovery or a lost
+connection stops startup before delivery.
+
+Codex and Cursor in `exec` and `tmux` still receive the catalog
+at process launch.
 
 ## Image MCP servers
 

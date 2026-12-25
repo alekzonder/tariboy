@@ -86,8 +86,13 @@ the pinned image name, 64-character lowercase hex digest, absolute shared
 skills directory and descriptors. PrepareImage sets TARIBOY_SKILLS_DIR in
 config.Env. For exec and tmux it prepares the bridge, checks support and
 writes PROMPT.md. For sessions send the returned text after persisting the
-native ID. Claude and OpenCode use native skills in every mode. Set first to false on resume or fork to omit the Codex or Cursor catalog. Use a fresh
-config for each run and supply launch settings only from a trusted host.
+native ID. Claude and OpenCode use native skills in every mode. Codex
+sessions use skills/extraRoots/set and verify discovery with skills/list
+on each launch. A rejected registration or incomplete list falls back to
+the catalog on the first Send of a new conversation. A catalog-only first
+prompt stays intact. Set first to false on resume or fork. Codex process
+modes and Cursor use the catalog directly. Use a fresh config for each
+run and supply launch settings only from a trusted host.
 
 Pass verified stdio servers in SkillBridgeRequest.MCP on every launch,
 including resume. Each MCPServer contains the server name from the image,
