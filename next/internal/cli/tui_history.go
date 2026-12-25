@@ -70,8 +70,17 @@ func (m *workspace) restoreHistory(s threadSnapshot) {
 			m.preferLive(e)
 			return false
 		}
-		return m.history.match(e) >= 0
+		return m.history.mergeLive(e)
 	})
+}
+
+// Native history can omit the duration measured during a live call.
+func (history timeline) mergeLive(e harnesskit.Event) bool {
+	i := history.match(e)
+	if i >= 0 && history[i].DurationMS == nil {
+		history[i].DurationMS = e.DurationMS
+	}
+	return i >= 0
 }
 
 func (history timeline) match(live harnesskit.Event) int {

@@ -17,6 +17,17 @@ func toolFailed(e harnesskit.Event) bool {
 	return e.Status == "failed" || (e.ExitCode != nil && *e.ExitCode != 0)
 }
 
+func toolRunning(e harnesskit.Event) bool {
+	if e.Kind != "tool" || e.ExitCode != nil {
+		return false
+	}
+	switch e.Status {
+	case "", "inProgress", "in_progress", "pending":
+		return true
+	}
+	return false
+}
+
 func toolLine(e harnesskit.Event, expanded bool, width int) string {
 	failed := toolFailed(e)
 	icon := mint.Render("✓")
@@ -33,14 +44,10 @@ func toolLine(e harnesskit.Event, expanded bool, width int) string {
 	line := arrow + icon + "  "
 	if e.Command != "" {
 		verb := "Ran"
-		if e.Kind == "tool" && !failed && e.Status != "completed" {
+		if toolRunning(e) {
 			verb = "Running"
 		}
-		line = arrow + icon + " " + verb + " " + commandPreview(e.Command, status, width, len(verb), expanded)
-		if !expanded && e.OutputPreview != "" {
-			first, _, _ := strings.Cut(e.OutputPreview, "\n")
-			line += muted.Render("    └ "+short(first, width-6)) + "\n"
-		}
+		line = arrow + icon + " " + commandPreview(e.Command, verb, status, width, expanded)
 	} else {
 		label := cmp.Or(e.Text, "Tool")
 		if !expanded {
@@ -60,22 +67,36 @@ func toolLine(e harnesskit.Event, expanded bool, width int) string {
 	return line
 }
 
-func toolStatus(e harnesskit.Event, expanded bool, width int) string {
-	if e.Command != "" && !expanded && e.Status == "completed" && !toolFailed(e) {
-		if e.DurationMS != nil {
-			return fmt.Sprintf("· %dms", *e.DurationMS)
-		}
-		return ""
+func toolDuration(ms int64) string {
+	switch {
+	case ms < 1000:
+		return fmt.Sprintf("%dms", ms)
+	case ms < 60000:
+		return strconv.FormatFloat(float64(ms/10)/100, 'f', -1, 64) + "s"
+	case ms < 3600000:
+		return fmt.Sprintf("%dm %ds", ms/60000, ms/1000%60)
+	default:
+		return fmt.Sprintf("%dh %dm", ms/3600000, ms/60000%60)
 	}
-	status := safeText(cmp.Or(e.Status, e.Kind))
+}
+
+func toolStatus(e harnesskit.Event, expanded bool, width int) string {
+	duration := ""
+	if e.DurationMS != nil {
+		duration = " · " + toolDuration(*e.DurationMS)
+	}
+	if e.Command != "" && (toolRunning(e) || !expanded && e.Status == "completed" && !toolFailed(e)) {
+		return strings.TrimSpace(duration)
+	}
+	status := cmp.Or(e.Status, e.Kind)
 	if e.ExitCode != nil {
 		exit := fmt.Sprintf("exit %d", *e.ExitCode)
 		status += " · " + exit
-		if width-9-ansi.StringWidth(status) < 10 {
-			return exit
+		if width-ansi.StringWidth(status+duration) < 19 {
+			status = exit
 		}
 	}
-	return status
+	return short(status, width-10-ansi.StringWidth(duration)) + duration
 }
 
 func outputLine(e harnesskit.Event, width int) string {
@@ -85,18 +106,15 @@ func outputLine(e harnesskit.Event, width int) string {
 	case e.OutputPreview != "":
 		out := ansi.Hardwrap(safeText(e.OutputPreview), max(1, width-7), true)
 		text = "       " + strings.ReplaceAll(out, "\n", "\n       ") + "\n"
-	case e.Kind == "tool" && e.ExitCode == nil && (e.Status == "" || e.Status == "inProgress"):
+	case toolRunning(e):
 		title += " pending"
 	default:
 		title += " unavailable"
 	}
-	if e.DurationMS != nil {
-		title += fmt.Sprintf(" · %dms", *e.DurationMS)
-	}
 	return muted.Render("       "+title) + "\n" + text
 }
 
-func commandPreview(command, status string, width, verbWidth int, expanded bool) string {
+func commandPreview(command, verb, status string, width int, expanded bool) string {
 	if parts := shellWrapper.FindStringSubmatch(command); parts != nil {
 		if parts[1] != "" {
 			command = parts[1]
@@ -105,14 +123,24 @@ func commandPreview(command, status string, width, verbWidth int, expanded bool)
 		}
 	}
 	room := max(1, width-7)
-	text := safeText(command)
-	if expanded {
-		text = "$ " + text
-	} else {
-		text = strings.ReplaceAll(text, "\n", " ↵ ")
+	if !expanded {
+		text := strings.ReplaceAll(command, "\n", " ↵ ")
+		space := width - 6
+		if status != "" {
+			space -= 2 + ansi.StringWidth(status)
+		}
+		if space > len(verb)+1 {
+			text = verb + " " + text
+		}
+		return strings.TrimRight(short(text, space)+"  "+status, " ") + "\n"
 	}
+	text := "$ " + safeText(command)
 	first, rest, more := strings.Cut(text, "\n")
-	head := ansi.Truncate(first, max(1, room-verbWidth-2-ansi.StringWidth(status)), "")
+	sep := "  "
+	if room-len(verb)-ansi.StringWidth(status) < 10 {
+		sep = " "
+	}
+	head := ansi.Truncate(first, max(1, room-len(verb)-len(sep)-ansi.StringWidth(status)), "")
 	if len(head) < len(first) {
 		if i := strings.LastIndexByte(head, ' '); i > 1 {
 			head = head[:i]
@@ -120,13 +148,9 @@ func commandPreview(command, status string, width, verbWidth int, expanded bool)
 		rest = strings.TrimPrefix(text[len(head):], " ")
 		more = true
 	}
-	line := strings.TrimRight(head+"  "+status, " ") + "\n"
+	line := strings.TrimRight(verb+" "+head+sep+status, " ") + "\n"
 	if more {
-		if expanded {
-			rest = strings.ReplaceAll(ansi.Hardwrap(rest, room, true), "\n", "\n       ")
-		} else {
-			rest = short(rest, room)
-		}
+		rest = strings.ReplaceAll(ansi.Hardwrap(rest, room, true), "\n", "\n       ")
 		line += "       " + rest + "\n"
 	}
 	return line

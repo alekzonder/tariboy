@@ -50,7 +50,11 @@ func (m *workspace) receiveLists(x listUpdate) tea.Cmd {
 		if strings.HasPrefix(m.notice, "Sessions disconnected") {
 			m.notice = ""
 		}
+		before, _ := m.current().settings.(core.Thread)
 		m.replaceRows(v)
+		if after, ok := m.current().settings.(core.Thread); ok && after.RequestID != before.RequestID {
+			m.renderFeed()
+		}
 		if m.selected.kind == "agent" {
 			return tea.Batch(x.next, m.observeAgent(m.current().latest))
 		}

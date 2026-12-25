@@ -183,7 +183,7 @@ func TestTUIExpandedCommand(t *testing.T) {
 		{Kind: "tool", Text: "commandExecution", Detail: "$ git status --short ; …", Command: command, ItemID: "exec-1"},
 		{Kind: "result", Status: "failed", ItemID: "exec-1"},
 	})
-	if collapsed := eventLine(l[0], false, 44); !strings.Contains(collapsed, "scripts") || !strings.Contains(collapsed, "…") {
+	if collapsed := eventLine(l[0], false, 44); !strings.Contains(collapsed, "git status") || !strings.Contains(collapsed, "…") {
 		t.Fatal(collapsed)
 	}
 	expanded := strings.ReplaceAll(eventLine(l[0], true, 80), "  failed\n       ", "\n")
@@ -200,15 +200,15 @@ func TestTUICommandPreviewWidth(t *testing.T) {
 	m.open(target{"thread", "a"})
 	command := "git status --short; ./project/check " + strings.Repeat("argument ", 9) + "last-argument"
 	m.events = timeline{{Kind: "tool", ItemID: "1", Detail: "$ git status --short ; …", Command: command, Status: "failed"}}
-	m.resize(168, 32)
-	if s := m.feed.GetContent(); !strings.Contains(s, "last-argument") || strings.Contains(s, "…") || strings.Count(s, "\n") > 2 {
+	m.resize(240, 32)
+	if s := m.feed.GetContent(); !strings.Contains(s, "last-argument") || strings.Contains(s, "…") || strings.Count(s, "\n") != 1 {
 		t.Fatal(s)
 	}
 	m.resize(80, 24)
-	if s := m.feed.GetContent(); !strings.Contains(s, "project/check") || !strings.Contains(s, "…") || !strings.Contains(s, "failed") || strings.Count(s, "\n") > 2 {
+	if s := m.feed.GetContent(); !strings.Contains(s, "project/check") || !strings.Contains(s, "…") || !strings.Contains(s, "failed") || strings.Count(s, "\n") != 1 {
 		t.Fatal(s)
 	}
-	m.Update(tea.MouseClickMsg{X: 35, Y: 4, Button: tea.MouseLeft})
+	m.Update(tea.MouseClickMsg{X: 35, Y: 3, Button: tea.MouseLeft})
 	if s := strings.ReplaceAll(m.feed.GetContent(), "\n       ", ""); !strings.Contains(s, "last-argument") || strings.Contains(s, "…") {
 		t.Fatal(s)
 	}

@@ -243,8 +243,11 @@ prompt request ID. Codex history requests full turns in ascending order via
 selects `thread/items/list` instead. Both paths preserve turn IDs. ACP uses session/load
 on the idle ACP owner, separating replay from live events. ACP replay
 may lack request IDs. Events omit raw frames, stderr and thought chunks.
-Tool events report identifiers and state. Codex command events can carry
-DurationMS and OutputPreview (first and last four lines, at most 2 KiB).
+Tool events report identifiers and state. Results keep the reported
+DurationMS, including zero. For live calls without it, the adapter measures
+from the first tool event to the matching result in the same turn.
+History replay adds no timing. Codex commands can carry OutputPreview
+(first and last four lines, at most 2 KiB).
 Credential masking is best effort. Free text can contain secrets. Treat all text as private.
 A frame is limited to 16 MiB. Control calls and writes time out after
 30 seconds. The owner sets its own generation deadline and closes the

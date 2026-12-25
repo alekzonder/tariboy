@@ -191,6 +191,7 @@ func (m *workspace) open(t target) tea.Cmd {
 	m.clock.history = time.Now()
 	m.notice, m.historyInfo, m.replayTurn = "", "", ""
 	if !reload {
+		m.clock.tools, m.feed.StyleLineFunc = nil, nil
 		m.events, m.history = nil, nil
 		m.unread, m.journal = 0, ""
 		m.iteration = core.Iteration{}
@@ -281,6 +282,13 @@ func (m *workspace) receive(x streamUpdate) tea.Cmd {
 	switch data := x.data.(type) {
 	case agentView:
 		data.renderExec()
+		if data.it.Status != "running" && data.it.ID == m.iteration.ID {
+			for _, e := range m.events {
+				if e.DurationMS != nil && e.ItemID != "" {
+					data.events.mergeLive(e)
+				}
+			}
+		}
 		m.historyInfo = ""
 		m.iteration, m.journal, m.events = data.it, data.text, data.events
 		m.iterationPermissions = data.permissions

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 func TestToolLabels(t *testing.T) {
@@ -170,7 +172,43 @@ func TestCodexCommandOutput(t *testing.T) {
 		t.Errorf("bad preview length %d", len(got))
 	}
 	item["type"] = "mcpToolCall"
-	if got := codexItem(item); got.OutputPreview != "" || got.DurationMS != nil {
-		t.Fatal("unrelated tool exposed output")
+	if got := codexItem(item); got.OutputPreview != "" || got.DurationMS == nil || *got.DurationMS != 0 {
+		t.Fatal("MCP should keep duration only")
 	}
+}
+
+func TestLiveToolDuration(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := Session{turn: "one", events: make(chan Event, 1)}
+		emit := func(e Event) *int64 {
+			s.emit(e)
+			return (<-s.events).DurationMS
+		}
+		a := Event{Kind: "tool", ItemID: "a"}
+		b := Event{Kind: "tool", ItemID: "b"}
+		emit(a)
+		time.Sleep(time.Second)
+		emit(b)
+		emit(a)
+		time.Sleep(25 * time.Millisecond)
+		if d := emit(Event{Kind: "result", ItemID: "a", Status: "failed"}); d == nil || *d != 1025 {
+			t.Fatalf("lost original start: %v", d)
+		}
+		if d := emit(Event{Kind: "result", ItemID: "b", DurationMS: new(int64)}); d == nil || *d != 0 {
+			t.Fatal("overrode reported time")
+		}
+		emit(a)
+		s.finish("done", "cancelled")
+		<-s.events
+		s.turn = "two"
+		if emit(Event{Kind: "result", ItemID: "a"}) != nil {
+			t.Fatal("leaked start across turns")
+		}
+		s.loading = true
+		s.emit(a)
+		s.emit(Event{Kind: "result", ItemID: "a"})
+		if s.replay[1].DurationMS != nil {
+			t.Fatal("timed history replay")
+		}
+	})
 }

@@ -19,6 +19,7 @@ type activityClock struct {
 	frame                  int
 	lists, history, action time.Time
 	work                   map[target]workStart
+	tools                  map[toolID]time.Time
 }
 type workStart struct {
 	id string
@@ -29,7 +30,7 @@ func (m *workspace) tick() tea.Cmd {
 	if m.clock.pending {
 		return nil
 	}
-	busy := m.busy || !m.clock.lists.IsZero() || m.historyInfo == loadingHistory
+	busy := len(m.clock.tools) > 0 || m.busy || !m.clock.lists.IsZero() || m.historyInfo == loadingHistory
 	if p := m.top(); p != nil && p.loading {
 		busy = true
 	}
@@ -125,4 +126,53 @@ func (m *workspace) liveStatus(s sessionRow, width int) string {
 		line = m.progress("Loading history", m.clock.history, false)
 	}
 	return ansi.Truncate(line, width, "…")
+}
+
+// Only live events after the last turn boundary can be running.
+func (m *workspace) trackTools() {
+	previous := m.clock.tools
+	m.clock.tools = nil
+	m.feed.StyleLineFunc = nil
+	if m.selected.kind == "agent" && m.iteration.Status != "running" {
+		return
+	}
+	thread, isThread := m.current().settings.(core.Thread)
+	for i := len(m.events) - 1; i >= 0; i-- {
+		e := m.events[i]
+		switch e.Kind {
+		case "done", "error", "exited", "started":
+			return
+		}
+		if !toolRunning(e) || e.ItemID == "" || e.DurationMS != nil {
+			continue
+		}
+		if isThread && (thread.RequestID == "" || e.RequestID != thread.RequestID) {
+			continue
+		}
+		if m.clock.tools == nil {
+			m.clock.tools = make(map[toolID]time.Time)
+			m.feed.StyleLineFunc = m.toolTimer
+		}
+		id := toolID{session: e.SessionID, turn: e.RequestID, item: e.ItemID}
+		start := previous[id]
+		if start.IsZero() {
+			start = time.Now()
+		}
+		m.clock.tools[id] = start
+	}
+}
+
+// Decorate visible headers without reflowing the conversation on each tick.
+func (m *workspace) toolTimer(line int) lipgloss.Style {
+	i, ok := m.toolHits[line]
+	if !ok {
+		return lipgloss.Style{}
+	}
+	start, ok := m.clock.tools[m.tools[i].id]
+	if !ok {
+		return lipgloss.Style{}
+	}
+	return lipgloss.NewStyle().Transform(func(s string) string {
+		return strings.TrimRight(s, " ") + " · " + toolDuration(time.Since(start).Milliseconds())
+	})
 }
