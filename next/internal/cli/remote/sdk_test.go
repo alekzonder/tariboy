@@ -2,11 +2,13 @@ package remote
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"github.com/alekzonder/tariboy/next/internal/config"
@@ -91,5 +93,31 @@ func TestWorkspaceHandoff(t *testing.T) {
 	}
 	if _, err := Connection(WithTerminalProfile(t.Context(), key), c); !errors.Is(err, ErrProfileChanged) {
 		t.Fatal("child followed a changed profile", err)
+	}
+}
+
+func TestWorkspaceReconnectIdentity(t *testing.T) {
+	var changed atomic.Bool
+	c := bindingServer(t, func(ctx context.Context, method string, _ json.RawMessage) (any, error) {
+		if method != "daemon.identity" {
+			t.Error(method)
+		}
+		id := api.DaemonIdentityResult{InstallationId: "server", PrincipalId: "user"}
+		if changed.Load() {
+			id.InstallationId = "replacement"
+		}
+		return id, nil
+	})
+	ctx := WithWorkspace(t.Context())
+	conn, err := Connection(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckIdentity(ctx, c, conn); err != nil {
+		t.Fatal(err)
+	}
+	changed.Store(true)
+	if err := Reconnect(ctx, c, conn); !errors.Is(err, ErrProfileChanged) || context.Cause(ctx) != ErrProfileChanged {
+		t.Fatal("workspace reused for a different installation", err)
 	}
 }

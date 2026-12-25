@@ -13,6 +13,7 @@ import (
 	"github.com/alekzonder/tariboy/next/internal/config"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit/sdk"
+	api "github.com/alekzonder/tariboy/next/sdk/go/core"
 )
 
 var ErrProfileChanged = errors.New("connection profile changed")
@@ -20,11 +21,12 @@ var ErrProfileChanged = errors.New("connection profile changed")
 type workspaceKey struct{}
 
 type workspaceConnection struct {
-	mu     sync.Mutex
-	cancel context.CancelCauseFunc
-	client *rpckit.HTTPClient
-	conn   *sdk.Connection
-	key    string
+	mu       sync.Mutex
+	cancel   context.CancelCauseFunc
+	client   *rpckit.HTTPClient
+	conn     *sdk.Connection
+	key      string
+	identity api.DaemonIdentityResult
 }
 
 // WithWorkspace pins one connection to this workspace's lifetime and credentials.
@@ -51,6 +53,20 @@ func WithTerminalProfile(ctx context.Context, key string) context.Context {
 
 func WorkspaceProfile(ctx context.Context, c config.Config) (string, error) {
 	w, ok := ctx.Value(workspaceKey{}).(*workspaceConnection)
+	// Login also needs a stable destination when the profile has no session yet.
+	if named(c.Context) {
+		p, err := userProfile(c.Context)
+		if err != nil {
+			return "", err
+		}
+		key := p.fingerprint()
+		if !ok {
+			return key, nil
+		}
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		return key, w.pin(key)
+	}
 	if !ok {
 		return "", nil
 	}
@@ -69,7 +85,7 @@ func resolveProfile(c config.Config) (*rpckit.HTTPClient, string, error) {
 			return nil, "", err
 		}
 		cl, err := p.client(false)
-		return cl, fmt.Sprintf("%x", p.fingerprint()), err
+		return cl, p.fingerprint(), err
 	}
 	cl, err := Client(c)
 	if err != nil {
@@ -85,6 +101,15 @@ func resolveProfile(c config.Config) (*rpckit.HTTPClient, string, error) {
 	return cl, fmt.Sprintf("%x", key), err
 }
 
+func (w *workspaceConnection) pin(key string) error {
+	if w.key != "" && w.key != key {
+		w.cancel(ErrProfileChanged)
+		return ErrProfileChanged
+	}
+	w.key = key
+	return nil
+}
+
 func (w *workspaceConnection) resolve(ctx context.Context, c config.Config) (*rpckit.HTTPClient, *sdk.Connection, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -92,15 +117,16 @@ func (w *workspaceConnection) resolve(ctx context.Context, c config.Config) (*rp
 		return nil, nil, err
 	}
 	cl, key, err := resolveProfile(c)
+	if key != "" {
+		if e := w.pin(key); e != nil {
+			return nil, nil, e
+		}
+	}
 	if err != nil {
 		if w.conn != nil {
 			w.cancel(ErrProfileChanged)
 		}
 		return nil, nil, err
-	}
-	if w.key != "" && w.key != key {
-		w.cancel(ErrProfileChanged)
-		return nil, nil, ErrProfileChanged
 	}
 	if w.conn != nil {
 		return w.client, w.conn, nil
@@ -109,7 +135,7 @@ func (w *workspaceConnection) resolve(ctx context.Context, c config.Config) (*rp
 	if err != nil {
 		return nil, nil, err
 	}
-	w.key, w.client, w.conn = key, cl, conn
+	w.client, w.conn = cl, conn
 	return cl, conn, nil
 }
 
@@ -144,7 +170,31 @@ func Reconnect(ctx context.Context, c config.Config, conn *sdk.Connection) error
 	if err := ValidateWorkspace(ctx, c); err != nil {
 		return err
 	}
-	return conn.Refresh(ctx)
+	if err := conn.Refresh(ctx); err != nil {
+		return err
+	}
+	return CheckIdentity(ctx, c, conn)
+}
+
+// CheckIdentity keeps drafts scoped to the verified operator across reconnects.
+func CheckIdentity(ctx context.Context, c config.Config, conn *sdk.Connection) error {
+	w, ok := ctx.Value(workspaceKey{}).(*workspaceConnection)
+	if !ok || c.Context == "root" {
+		return nil
+	}
+	id, err := api.NewClient(conn).Daemon.Identity(ctx, api.DaemonIdentityParams{})
+	if err != nil || strings.TrimSpace(id.InstallationId) == "" || strings.TrimSpace(id.PrincipalId) == "" {
+		// Identity-less listeners can still serve the workspace with temporary preferences.
+		return ctx.Err()
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.identity.InstallationId != "" && w.identity != id {
+		w.cancel(ErrProfileChanged)
+		return ErrProfileChanged
+	}
+	w.identity = id
+	return nil
 }
 
 // SDK creates a standalone operator connection. The caller owns Close.

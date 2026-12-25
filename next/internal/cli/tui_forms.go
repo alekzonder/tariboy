@@ -913,7 +913,7 @@ const terminalProfile = "TARIBOY_TUI_PROFILE"
 func (m *workspace) terminal(key string, args []string) tea.Cmd {
 	p := m.top()
 	var profile string
-	if key != "login" && key != "daemon logs" {
+	if key != "daemon logs" {
 		var err error
 		profile, err = remote.WorkspaceProfile(m.ctx, m.config)
 		if err != nil {

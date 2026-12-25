@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -157,9 +158,9 @@ func (p profile) client(login bool) (*rpckit.HTTPClient, error) {
 
 type promptKey struct{}
 
-func (p profile) fingerprint() [32]byte {
+func (p profile) fingerprint() string {
 	data, _ := json.Marshal(p)
-	return sha256.Sum256(data)
+	return fmt.Sprintf("%x", sha256.Sum256(data))
 }
 
 func sessionTarget(c config.Config) error {
@@ -174,11 +175,11 @@ func PinSession(ctx context.Context, c config.Config) (context.Context, error) {
 	if err := sessionTarget(c); err != nil {
 		return nil, err
 	}
-	p, err := load(c.Context)
+	key, err := WorkspaceProfile(ctx, c)
 	if err != nil {
 		return nil, err
 	}
-	return context.WithValue(ctx, promptKey{}, p.fingerprint()), nil
+	return context.WithValue(ctx, promptKey{}, key), nil
 }
 
 func Auth(ctx context.Context, c config.Config, r authkit.Request) (json.RawMessage, error) {
@@ -197,12 +198,17 @@ func Auth(ctx context.Context, c config.Config, r authkit.Request) (json.RawMess
 	if c.Context == "root" || r.User != "" || group == "user" || group == "ca" || group == "server" {
 		return manage(ctx, c, r)
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	conn, err := Connection(ctx, c)
+	// A denied account action invalidates its SDK connection, even for a valid token.
+	cl, err := WorkspaceClient(ctx, c)
 	if err != nil {
 		return nil, err
 	}
+	defer cl.Client.CloseIdleConnections()
+	conn, err := newConnection(c, cl)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
 	client := api.NewClient(conn)
 	switch r.Action {
 	case "cert.list":
@@ -252,15 +258,13 @@ func session(ctx context.Context, name string, r authkit.Request) (json.RawMessa
 	if err != nil {
 		return nil, err
 	}
-	if previous, ok := ctx.Value(promptKey{}).([32]byte); ok && previous != p.fingerprint() {
+	if previous, ok := ctx.Value(promptKey{}).(string); ok && previous != p.fingerprint() {
 		return nil, dk.New("context_changed", "Profile changed during the prompt. Select the context again.").WithCause(ErrProfileChanged)
 	}
-	login := r.Action == "login"
-	if !login || p.Session != "" {
-		if err := ValidateWorkspace(ctx, config.Config{Context: name}); err != nil {
-			return nil, err
-		}
+	if err := ValidateWorkspace(ctx, config.Config{Context: name}); err != nil {
+		return nil, err
 	}
+	login := r.Action == "login"
 	cl, err := p.client(login)
 	if err != nil {
 		return nil, err
