@@ -121,8 +121,8 @@ func (m *workspace) sideKey(k tea.KeyPressMsg) tea.Cmd {
 	switch k.String() {
 	case "n":
 		return m.menu("New session", []choice{
-			{"Thread", "New conversation", func() tea.Cmd { return m.form("thread create", nil) }},
-			{"Agent", "New agent", func() tea.Cmd { return m.form("agent create", nil) }},
+			{"Thread", "Chat in a directory", func() tea.Cmd { return m.form("thread create", nil) }},
+			{"Agent", "Run a role from an image", func() tea.Cmd { return m.form("agent create", nil) }},
 		})
 	case "/":
 		m.search = true
@@ -303,9 +303,7 @@ func (m *workspace) sidebar(w int) string {
 	if m.search || m.filter != "" {
 		lines = append(lines, mint.Render(short(fmt.Sprintf("/ %s▏ %d/%d", m.filter, len(rows), len(m.sessions)), width)))
 	}
-	if m.help && m.onSide() {
-		lines = append(lines, strings.Split(centerHelp, "\n")...)
-	} else if len(rows) == 0 {
+	if len(rows) == 0 {
 		msg := "No sessions · n new"
 		if m.tab != 0 || m.filter != "" {
 			msg = "No matches · Esc clear"
@@ -314,6 +312,9 @@ func (m *workspace) sidebar(w int) string {
 			lines = append(lines, ansi.Truncate(m.progress("Loading sessions", m.clock.lists, false), width, "…"))
 		} else {
 			lines = append(lines, muted.Render(short(msg, width)))
+			if len(m.sessions) == 0 && w == m.width && m.filter == "" && m.tab == 0 {
+				lines = append(lines, "", "F3 Thread", "   Chat in a directory", "F4 Agent", "   Run a role from an image")
+			}
 		}
 	} else {
 		nav, hits, at := m.centerRows(rows, width, w == m.width || m.height < 21)
@@ -333,7 +334,7 @@ func (m *workspace) sidebar(w int) string {
 	return body.Render(strings.Join(lines, "\n"))
 }
 
-func (m *workspace) sessionLabel(s sessionRow, i, width int, peer, dir string, compact bool) string {
+func (m *workspace) sessionLabel(s sessionRow, i, width int, peer titlePeer, dir string, compact bool) string {
 	state := m.activity(s)
 	marker := "  "
 	focused := m.onSide() && i == m.cursor

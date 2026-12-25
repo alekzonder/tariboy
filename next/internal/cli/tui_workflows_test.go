@@ -223,6 +223,9 @@ func TestTUIFriendlyKeyInput(t *testing.T) {
 	if p.form.input.Value() != `[{"text":"hello"},{"key":"Enter"}]` {
 		t.Fatal(p.form.input.Value())
 	}
+	if view := ansi.Strip(m.View().Content); !strings.Contains(view, `"hello" [Enter]`) {
+		t.Fatal(view)
+	}
 }
 
 func TestTUIReviewPreservesEdits(t *testing.T) {

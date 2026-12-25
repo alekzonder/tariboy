@@ -37,7 +37,9 @@ Conversation
   Esc  stop an active turn with empty input (except tmux), otherwise back
   F5  reload history     Ctrl+C  exit and leave work running
 
-Forms
+` + formHelp
+
+const formHelp = `Forms
   Tab / Shift+Tab  switch panes     /  search menus or fields
   Open a session from any page. Confirm before discarding changes.
   ↑ ↓  cycle     Home / End  first / last     Enter  choose or edit
@@ -45,7 +47,7 @@ Forms
   End  select final action     Ctrl+S / Cmd+S  submit     Ctrl+J  new line
   F7  list choices     Ctrl+N  cycle values or load suggestions
   Lists accept JSON arrays. Clear an existing list with [].
-  Type true or false for switches. Use absolute paths on the server.`
+  Choose switches and permissions from the list. Use server paths.`
 
 var (
 	mint      = lipgloss.NewStyle().Foreground(lipgloss.Color("#9edfd1"))
@@ -142,8 +144,10 @@ func (m *workspace) resize(w, h int) {
 	}
 }
 func (m *workspace) View() tea.View {
-	if m.width < 30 || m.height < 14 {
-		return tea.NewView("Resize to 30 × 14 or larger")
+	if m.tooSmall() {
+		v := tea.NewView("Resize to 30 × 14 or larger")
+		v.AltScreen = true
+		return v
 	}
 	left := m.sideWidth()
 	var panes []string
@@ -195,24 +199,7 @@ func (m *workspace) shortcuts() string {
 			hints = "Enter Open  Esc Clear  ↓ Results"
 		}
 	} else if p := m.top(); p != nil {
-		switch {
-		case p.confirm:
-			hints = "Enter Choose  Esc Back  ↑↓ Select"
-		case p.text != nil && len(p.items) > 0:
-			hints = "Enter Choose  Esc Back  ↑↓ Select  PgUp/Dn Scroll"
-		case p.text != nil:
-			hints = "↑↓ Scroll  Esc Back  PgUp/Dn Page  Tab Pane"
-		case p.form != nil && p.form.destructive():
-			hints = "Enter Review  Esc Back  End Select action"
-		case p.form != nil && p.form.editing:
-			hints = "Enter Apply  Esc Undo edit  ^S Submit  ^J Newline  Tab Pane"
-		case p.form != nil:
-			hints = "↑↓ Field  Enter Select  ^S Submit  Esc Back  / Search  Tab Pane"
-		case p.all != nil:
-			hints = "Enter Choose  Esc Cancel  ↑↓ Select  Tab Pane"
-		default:
-			hints = "Enter Open  Esc Back  ↑↓ Select  / Search  Tab Pane"
-		}
+		hints = m.pageShortcuts(p)
 	} else if m.toolFocus > 0 {
 		hints = "Enter Toggle  Esc Write  Alt+D Diagnostics  Alt+↑↓ Tool"
 	} else {
@@ -237,9 +224,39 @@ func (m *workspace) shortcuts() string {
 	return hints
 }
 
+func (m *workspace) pageShortcuts(p *page) string {
+	switch {
+	case p.confirm:
+		return "Enter Choose  Esc Back  ↑↓ Select"
+	case p.text != nil && len(p.items) > 0:
+		return "Enter Choose  Esc Back  ↑↓ Select  PgUp/Dn Scroll"
+	case p.text != nil:
+		return "↑↓ Scroll  Esc Back  PgUp/Dn Page  Tab Pane"
+	case p.form != nil && p.form.destructive():
+		return "Enter Review  Esc Back  End Select action"
+	case p.form != nil && m.bodyWidth() < 46:
+		if p.form.editing {
+			return "Enter OK  ^S Submit  Esc"
+		}
+		return "↑↓ Enter  ^S Submit  Esc"
+	case p.form != nil && p.form.editing:
+		return "Enter Apply  Esc Undo edit  ^S Submit  ^J Newline  Tab Pane"
+	case p.form != nil:
+		return "↑↓ Field  Enter Select  ^S Submit  Esc Back  / Search  Tab Pane"
+	case p.all != nil:
+		return "Enter Choose  Esc Cancel  ↑↓ Select  Tab Pane"
+	default:
+		return "Enter Open  Esc Back  ↑↓ Select  / Search  Tab Pane"
+	}
+}
+
 func (m *workspace) conversation() string {
 	if m.selected.id == "" {
-		return mint.Bold(true).Render(">_ Tariboy  "+short(m.config.Context, m.bodyWidth()-12)) + "\n\n" + lipgloss.NewStyle().Width(m.bodyWidth()).Render("Select a thread or agent on the left.\n\nF3    New thread\nF4    New agent\nCtrl K    Workspace\nF1    Keyboard shortcuts")
+		intro := "Select a thread or agent on the left."
+		if len(m.sessions) == 0 {
+			intro = "Start a conversation or create an agent."
+		}
+		return mint.Bold(true).Render(">_ Tariboy  "+short(m.config.Context, m.bodyWidth()-12)) + "\n\n" + lipgloss.NewStyle().Width(m.bodyWidth()).Render(intro+"\n\nF3    Thread · Chat in a directory\nF4    Agent · Run a role from an image\nCtrl K    Workspace\nF1    Keyboard shortcuts")
 	}
 	s := m.current()
 	key, _ := m.destination()
@@ -281,13 +298,7 @@ func (m *workspace) conversation() string {
 	subtitle := ""
 	if terminal {
 		status = "Terminal preview"
-		keys := "F2 Attach   Ctrl+] Detach"
-		if m.onSide() {
-			keys = "Tab for terminal actions"
-		} else if w >= len(keys)+21 {
-			keys = "Keys go to Tariboy   " + keys
-		}
-		subtitle = amber.Render(keys)
+		subtitle = amber.Render(m.terminalHint(s, w))
 	}
 	status = short(status, w-10)
 	name := strings.ReplaceAll(safeText(s.title), "\n", " ")
@@ -305,6 +316,23 @@ func (m *workspace) conversation() string {
 		info = ""
 	}
 	return header + "\n" + subtitle + "\n" + m.feed.View() + "\n" + rule + "\n" + m.input.View() + "\n" + muted.Render(strings.Repeat("─", w)) + "\n" + muted.Render(short(cmp.Or(info, s.meta), w))
+}
+
+func (m *workspace) terminalHint(s sessionRow, w int) string {
+	if m.onSide() {
+		return "Tab for terminal actions"
+	}
+	if len(m.pending(s).requests) > 0 {
+		return "F2 Review permissions"
+	}
+	keys := "F2 Enter Attach   Ctrl+]"
+	if w >= len(keys)+7 {
+		keys += " Detach"
+	}
+	if w >= len(keys)+21 {
+		keys = "Keys go to Tariboy   " + keys
+	}
+	return keys
 }
 
 func (m *workspace) composerRule(w int) string {
@@ -446,6 +474,23 @@ func eventLine(e harnesskit.Event, expanded bool, width int) string {
 	}
 }
 
+func (p *page) actionLabel(i, start, w int) string {
+	key := p.items[i].label
+	label := cmp.Or(actionLabels[key], key)
+	group := actionGroup(key)
+	if p.all != nil || len(p.items) == 1 || i != start && actionGroup(p.items[i-1].label) == group {
+		return label
+	}
+	gap := w - ansi.StringWidth(label) - len(group)
+	if i == p.cursor && !p.side {
+		gap -= 2
+	}
+	if gap < 1 {
+		return label
+	}
+	return label + strings.Repeat(" ", gap) + group
+}
+
 func (m *workspace) menuLayout(p *page) (int, int) {
 	if p.actions {
 		return max(1, m.height-8), 1
@@ -453,19 +498,38 @@ func (m *workspace) menuLayout(p *page) (int, int) {
 	return max(1, (m.height-6)/2), 2
 }
 
-func (m *workspace) pageView(p *page) string {
+func (m *workspace) pageHeading(p *page) string {
 	w := m.bodyWidth()
 	title := p.title
+	if p.form == nil && !p.confirm && p.text == nil && p.all == nil {
+		for i := len(m.pages) - 2; i >= 0; i-- {
+			if parent := m.pages[i]; parent.form != nil {
+				if ansi.StringWidth(parent.title+" · "+title) <= w-2 {
+					title = parent.title + " · " + title
+				}
+				break
+			}
+		}
+	}
 	if p.loading {
 		title = m.pulse() + " " + title
 	}
 	if p.all != nil {
 		title = "/ " + p.query + "▏  ·  " + title
 	}
+	if count, _ := m.menuLayout(p); p.text == nil && len(p.items) > count {
+		pos := fmt.Sprintf(" %d/%d", p.cursor+1, len(p.items))
+		title = short(title, w-2-len(pos)) + pos
+	}
 	if !p.side {
 		title = "❯ " + title
 	}
-	head := mint.Render(short(title, w)) + "\n\n"
+	return mint.Render(short(title, w)) + "\n\n"
+}
+
+func (m *workspace) pageView(p *page) string {
+	w := m.bodyWidth()
+	head := m.pageHeading(p)
 	if p.all != nil && len(p.items) == 0 {
 		return head + muted.Render("No matches")
 	}
@@ -494,7 +558,7 @@ func (m *workspace) pageView(p *page) string {
 		it := p.items[i]
 		label := it.label
 		if p.actions {
-			label = cmp.Or(actionLabels[it.label], it.label)
+			label = p.actionLabel(i, start, w)
 		}
 		line := short(label, w)
 		if i == p.cursor && !p.side {
@@ -516,8 +580,13 @@ func (m *workspace) pageView(p *page) string {
 }
 
 func (m *workspace) pageOffset(p *page) int {
-	if p.form != nil || m.selected.id == "" || p.text != nil && len(p.items) == 0 {
+	if m.selected.id == "" || p.text != nil && len(p.items) == 0 {
 		return 0
+	}
+	for _, parent := range m.pages {
+		if parent.form != nil {
+			return 0
+		}
 	}
 	_, step := m.menuLayout(p)
 	height := 2 + max(1, step*len(p.items))

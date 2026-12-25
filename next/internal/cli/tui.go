@@ -165,7 +165,16 @@ func (m *workspace) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return model, tea.Batch(cmd, m.tick())
 }
 
+func (m *workspace) tooSmall() bool { return m.width < 30 || m.height < 14 }
+
 func (m *workspace) update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	// Keep receiving server updates, but never act on an invisible selection.
+	if m.tooSmall() {
+		switch msg.(type) {
+		case tea.KeyPressMsg, tea.MouseClickMsg, tea.MouseWheelMsg, tea.PasteMsg:
+			return m, nil
+		}
+	}
 	switch x := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.resize(x.Width, x.Height)
@@ -213,6 +222,9 @@ func (m *workspace) edit(msg tea.Msg) tea.Cmd {
 			return nil
 		}
 		if p.form != nil && !p.locked && p.cursor < len(p.form.def.Fields) && p.form.def.Fields[p.cursor].Key != "" {
+			if p.form.fixed(p) {
+				return nil
+			}
 			if _, ok := msg.(tea.PasteMsg); ok {
 				p.form.editing = true
 			}
@@ -240,7 +252,7 @@ func (m *workspace) paste(read tea.Cmd) tea.Cmd {
 	return func() tea.Msg {
 		msg := read()
 		return apply(func() tea.Cmd {
-			if m.epoch != epoch || m.top() != p || p != nil && p.cursor != field {
+			if m.tooSmall() || m.epoch != epoch || m.top() != p || p != nil && p.cursor != field {
 				return nil
 			}
 			return m.edit(msg)
@@ -283,7 +295,7 @@ func (m *workspace) key(k tea.KeyPressMsg) tea.Cmd {
 		}
 	}
 	if key == "ctrl+c" {
-		return m.leave(m.pages, func() tea.Cmd { return tea.Quit })
+		return m.leave(m.pages, m.quit)
 	}
 	if key == "tab" || key == "shift+tab" {
 		if m.top() != nil {
@@ -416,9 +428,15 @@ func (m *workspace) searchKey(k tea.KeyPressMsg) tea.Cmd {
 
 func (m *workspace) pageKey(p *page, k tea.KeyPressMsg) tea.Cmd {
 	if p.form != nil {
+		if k.String() == "f1" {
+			return m.showText("Keyboard", formHelp)
+		}
 		return m.formKey(p, k)
 	}
 	if p.text != nil {
+		if k.String() == "?" && p.text.GetContent() == centerHelp {
+			return m.back()
+		}
 		if len(p.items) > 0 {
 			if !scrollHistory(p.text, k.String()) && k.String() != "/" {
 				return m.menuKey(p, k)
@@ -494,15 +512,17 @@ func (m *workspace) pageClick(p *page, y int) tea.Cmd {
 		return nil
 	}
 	if p.form != nil {
-		count := max(1, m.height-13)
-		i := max(0, p.cursor-count+1) + y - 3
-		if y-3 < count && i < len(p.form.def.Fields)+2 {
+		rows, _, _ := m.formLayout(p)
+		if y-3 < len(rows) {
+			i := rows[y-3]
 			p.form.move(p, i)
 			if i >= len(p.form.def.Fields) {
 				return m.formAction(p)
 			}
 			if p.form.def.Fields[i].Key == "" {
 				p.form.toggleGroup(p)
+			} else if p.form.options.picker() {
+				return m.pickSetting(p)
 			}
 		}
 		return nil

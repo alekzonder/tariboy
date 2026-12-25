@@ -109,6 +109,18 @@ func (m *workspace) replaceRows(rows []sessionRow) {
 	}
 }
 
+// The watch may report removal before or after the command returns.
+func (m *workspace) removed(p *page) tea.Cmd {
+	t := target{"thread", p.form.values["id"]}
+	if p.form.key == "agent remove" {
+		t = target{"agent", p.form.values["name"]}
+	}
+	m.pages = nil
+	m.replaceRows(slices.DeleteFunc(slices.Clone(m.sessions), func(row sessionRow) bool { return row.target == t }))
+	m.notice = t.kind + " removed · " + t.id
+	return m.focus(true)
+}
+
 type agentView struct {
 	it          core.Iteration
 	events      timeline
@@ -298,12 +310,16 @@ func (m *workspace) receive(x streamUpdate) tea.Cmd {
 			delete(m.conversations, m.selected)
 		}
 	}
+	m.refreshPageDetails()
+	return x.next
+}
+
+func (m *workspace) refreshPageDetails() {
 	for _, p := range m.pages {
 		if p.refreshDetails != nil {
 			p.refreshDetails()
 		}
 	}
-	return x.next
 }
 
 func (m *workspace) destination() (string, map[string]string) {

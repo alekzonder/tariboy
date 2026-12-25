@@ -102,23 +102,54 @@ func sessionMeta(parts ...string) string {
 	return strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), " · ")
 }
 
+type titlePeer struct {
+	title, id string
+}
+
 // Compare titles as they appear at the narrowest label width, reserving
 // room for the marker, a space and the longest status.
-func similarTitles(rows []sessionRow, width int) []string {
-	peers := make([]string, len(rows))
+func similarTitles(rows []sessionRow, width int) []titlePeer {
+	peers := make([]titlePeer, len(rows))
 	seen := map[string]int{}
 	for i, s := range rows {
 		key := middle(s.title, width-11)
 		if j, ok := seen[key]; ok {
-			peers[i], peers[j] = rows[j].title, s.title
+			peers[i].title, peers[j].title = rows[j].title, s.title
 		}
 		seen[key] = i
 	}
-	return peers
+	// Extend matching ID prefixes only when the usual six characters collide.
+	for n := 6; ; n++ {
+		clear(seen)
+		collision := false
+		for i, s := range rows {
+			if peers[i].title != s.title || s.kind != "thread" {
+				continue
+			}
+			id := shortID(s.id, n)
+			if j, ok := seen[id]; ok && n < max(len(s.id), len(rows[j].id)) {
+				collision = true
+			}
+			seen[id] = i
+			peers[i].id = id
+		}
+		if !collision {
+			return peers
+		}
+	}
+
 }
 
-func (m *workspace) sessionTitle(s sessionRow, width int, peer string) string {
+func (m *workspace) sessionTitle(s sessionRow, width int, matchTitle titlePeer) string {
 	label := strings.ReplaceAll(safeText(s.title), "\n", " ")
+	peer := matchTitle.title
+	if matchTitle.id != "" {
+		id := safeText(matchTitle.id)
+		if width < ansi.StringWidth(id)+2 {
+			return middle(id, width)
+		}
+		return short(label, width-1-ansi.StringWidth(id)) + " " + id
+	}
 	start := 0
 	if m.filter != "" {
 		match := strings.ToLower(m.filter)
@@ -129,12 +160,6 @@ func (m *workspace) sessionTitle(s sessionRow, width int, peer string) string {
 		start = ansi.StringWidth(before)
 	} else if peer == "" {
 		return middle(label, width)
-	} else if peer == s.title {
-		id := ansi.Truncate(safeText(s.id), 6, "")
-		if width < ansi.StringWidth(id)+2 {
-			return id
-		}
-		return short(label, width-1-ansi.StringWidth(id)) + " " + id
 	} else {
 		// Center the window on the first differing character.
 		for i, r := range s.title {
