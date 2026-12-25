@@ -12,7 +12,7 @@ func Discover(ctx context.Context, c Config) (Capabilities, error) {
 	if err != nil {
 		return caps, err
 	}
-	c.SessionID = ""
+	c.SessionID, c.ForkSessionID = "", ""
 	c.MCP = nil
 	if err = c.validate(caps); err != nil {
 		return caps, err
@@ -49,7 +49,7 @@ func Discover(ctx context.Context, c Config) (Capabilities, error) {
 			err = openCodeModels(ctx, c, bin, &caps)
 		}
 	}
-	caps.Version = s.caps.Version
+	caps.setVersion(s.caps.Version)
 	if e := requested.checkPermissions(&caps); err == nil {
 		err = e
 	}

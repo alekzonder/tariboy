@@ -97,7 +97,7 @@ func (c Config) PermissionCatalog(ctx context.Context) (Capabilities, error) {
 	if err == nil {
 		version, _ := c.probeVersion(ctx, bin)
 		if c.verifiedPermissions(version) {
-			caps.Version = version
+			caps.setVersion(version)
 		}
 	}
 	c.permissionCatalog(&caps, caps.Version != "")

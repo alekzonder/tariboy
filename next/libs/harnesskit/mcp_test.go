@@ -93,7 +93,7 @@ func checkMCP(t *testing.T, data []byte, acp bool) {
 }
 
 func TestMCPSession(t *testing.T) {
-	for _, method := range []string{"thread/start", "thread/resume", "session/new", "session/load", "session/resume"} {
+	for _, method := range []string{"thread/start", "thread/resume", "thread/fork", "session/new", "session/load", "session/resume"} {
 		t.Run(method, func(t *testing.T) {
 			acp := strings.HasPrefix(method, "session/")
 			name, permission := "codex", "auto-review"
@@ -104,7 +104,9 @@ func TestMCPSession(t *testing.T) {
 			c.MCP, c.Model, c.PermissionMode = imageMCP(), "test", permission
 			c.Proxy = &Proxy{BaseURL: "http://127.0.0.1:4567/lease/v1"}
 			c.Env = append(c.Env, "TEST_SETTINGS=1", "CAPTURE_MCP="+method)
-			if method != "thread/start" && method != "session/new" {
+			if method == "thread/fork" {
+				c.ForkSessionID = "source"
+			} else if method != "thread/start" && method != "session/new" {
 				c.SessionID = "native"
 			}
 			s, err := Open(t.Context(), c)

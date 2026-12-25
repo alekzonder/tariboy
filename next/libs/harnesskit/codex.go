@@ -16,7 +16,8 @@ func (s *Session) initCodex(ctx context.Context, c Config) error {
 		return err
 	}
 	version, _, _ := strings.Cut(str(r, "userAgent"), " ")
-	_, s.caps.Version, _ = strings.Cut(version, "/")
+	_, version, _ = strings.Cut(version, "/")
+	s.caps.setVersion(version)
 	if err := c.checkPermissions(&s.caps); err != nil {
 		return err
 	}
@@ -78,6 +79,12 @@ func (s *Session) openCodex(ctx context.Context, c Config) error {
 	if c.SessionID != "" {
 		method = "thread/resume"
 		p["threadId"] = c.SessionID
+	} else if c.ForkSessionID != "" {
+		if s.caps.Fork != Supported {
+			return ErrUnsupported
+		}
+		method = "thread/fork"
+		p["threadId"] = c.ForkSessionID
 	}
 	r, err := s.call(ctx, method, p)
 	if err != nil {
@@ -101,10 +108,10 @@ func sameDirectory(requested, actual string) bool {
 func (s *Session) confirmCodex(c Config, p, r object) error {
 	thread := child(r, "thread")
 	id := str(thread, "id")
-	if id == "" || c.SessionID != "" && id != c.SessionID {
+	if !validCodexID(id) || id == c.ForkSessionID || c.SessionID != "" && id != c.SessionID {
 		return ErrRejected
 	}
-	if cwd := str(r, "cwd"); c.SessionID != "" && cwd != "" && !sameDirectory(c.CWD, cwd) {
+	if cwd := str(r, "cwd"); (c.SessionID != "" || c.ForkSessionID != "") && cwd != "" && !sameDirectory(c.CWD, cwd) {
 		return ErrRejected
 	}
 	s.mu.Lock()

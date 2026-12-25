@@ -56,7 +56,8 @@ func launch(ctx context.Context, s SessionSpec, iteration *Spec) error {
 		}
 	}
 	if iteration != nil {
-		prompt, err := s.Config.PrepareImage(ctx, s.Dir, iteration.Prompt, !session || iteration.SessionID == "", iteration.Image)
+		first := !session || iteration.SessionID == "" && iteration.ForkSessionID == ""
+		prompt, err := s.Config.PrepareImage(ctx, s.Dir, iteration.Prompt, first, iteration.Image)
 		if err != nil {
 			return err
 		}

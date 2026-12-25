@@ -158,7 +158,7 @@ func (s *Session) callInput(ctx context.Context, prompt Event, method string, p 
 		// Bind before the next notification can arrive on the reader goroutine.
 		if s.id == "" && f.Result != nil {
 			switch method {
-			case "thread/start":
+			case "thread/start", "thread/fork":
 				s.id = str(child(f.Result, "thread"), "id")
 			case "session/new":
 				s.id = str(f.Result, "sessionId")

@@ -74,7 +74,13 @@ func TestInputCorrelation(t *testing.T) {
 				t.Fatal(err)
 			}
 			nextEvent(t, s, "delta")
-			if err := s.SendRequest("reject", "b"); err != nil {
+			if err := s.SteerRequest("reject", "b", "stale"); err != ErrBusy {
+				t.Fatal(err)
+			}
+			if err := s.SteerRequest("reject", "b", ""); err != ErrInvalid {
+				t.Fatal(err)
+			}
+			if err := s.SteerRequest("reject", "b", first.RequestID); err != nil {
 				t.Fatal(err)
 			}
 			if name == "codex" {
@@ -105,6 +111,9 @@ func TestInputCorrelation(t *testing.T) {
 					t.Fatal(err)
 				}
 				nextEvent(t, s, "done")
+			}
+			if err := s.SteerRequest("late", "c", first.RequestID); err != ErrBusy {
+				t.Fatal(err)
 			}
 		})
 	}
@@ -354,7 +363,21 @@ func TestChild(t *testing.T) {
 			}
 			reply(obj{"sessions": []any{obj{"sessionId": "native", "title": "Test project"}}})
 		case "initialized":
-		case "thread/start", "thread/resume":
+		case "thread/start", "thread/resume", "thread/fork":
+			if result, ok := os.LookupEnv("FORK_RESULT"); ok {
+				f, err := os.OpenFile("calls", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+				if err != nil {
+					return
+				}
+				f.WriteString(str(m, "method") + " " + str(params, "threadId") + "\n")
+				f.Close()
+				if result == "refused" {
+					w.Encode(obj{"id": id, "error": obj{"code": -32601}})
+				} else {
+					reply(obj{"thread": obj{"id": result}})
+				}
+				continue
+			}
 			if os.Getenv("WRONG_CWD") != "" {
 				reply(obj{"thread": obj{"id": "native"}, "cwd": "/unexpected"})
 				continue
@@ -735,7 +758,7 @@ func TestUnknownCodex(t *testing.T) {
 	}
 	defer s.Close()
 	caps := s.Capabilities()
-	if caps.Resume != Unknown || caps.History != Unknown || caps.Steering != Unknown || caps.Permissions != Unknown {
+	if caps.Resume != Unknown || caps.Fork != Unknown || caps.History != Unknown || caps.Steering != Unknown || caps.Permissions != Unknown {
 		t.Fatal(caps)
 	}
 }
