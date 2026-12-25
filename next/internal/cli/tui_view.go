@@ -29,6 +29,7 @@ Conversation
   ←  sessions with empty input    Ctrl+X A  sessions    Ctrl+X O  chat only
   ?  shortcuts     /  commands     Esc  keep literal slash input
   Enter  send     Ctrl+J  new line     Ctrl+T  tool details
+  Tools show elapsed time. Expand for the full command and available output.
   F8  expand or shrink editor
   Alt+↑ ↓  select tool    Enter  toggle    Alt+D  diagnostics    Esc  write
   PgUp / PgDn  page    Shift+↑ ↓  line    Ctrl+Home / End  top / follow
@@ -443,6 +444,7 @@ func (m *workspace) renderFeed() {
 		line += strings.Count(wrapped, "\n")
 	}
 	appendText(safeText(ansi.Strip(m.journal)))
+	m.trackTools()
 	m.eventLines = m.eventLines[:0]
 	for _, events := range []timeline{m.history, m.events} {
 		failed := 0
@@ -472,7 +474,11 @@ func (m *workspace) renderFeed() {
 				id.ordinal = i + 1
 			}
 			expanded := m.expanded != m.toggled[id]
-			rendered := toolLine(e, expanded, m.feed.Width())
+			width := m.feed.Width()
+			if _, running := m.clock.tools[id]; running {
+				width -= 10 // Reserve space for " · 59m 59s".
+			}
+			rendered := toolLine(e, expanded, width)
 			if focused && id == selected.id {
 				m.toolFocus = i + 1
 				rendered = mint.Render("❯ ") + strings.TrimPrefix(rendered, "  ")
@@ -480,11 +486,6 @@ func (m *workspace) renderFeed() {
 			appendText(rendered)
 			m.tools = append(m.tools, toolRow{id, start, line - start, e})
 			m.toolHits[start] = i
-			if !expanded {
-				for y := start + 1; y < line; y++ {
-					m.toolHits[y] = i
-				}
-			}
 		}
 	}
 	m.liveLines = append(m.eventLines[len(m.history):], line)

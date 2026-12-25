@@ -162,7 +162,7 @@ func TestTUICodexLayout(t *testing.T) {
 	for _, size := range [][2]int{{120, 32}, {78, 32}, {30, 14}} {
 		m.resize(size[0], size[1])
 		feed := ansi.Strip(m.feed.GetContent())
-		for _, want := range []string{"› привет", "• ответ", "Running", "Ran", "└ first"} {
+		for _, want := range []string{"› привет", "• ответ", "Running", "Ran ls"} {
 			if !strings.Contains(feed, want) {
 				t.Errorf("missing %q in %s", want, feed)
 				break

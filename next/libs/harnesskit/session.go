@@ -7,6 +7,7 @@ import (
 	"io"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -67,6 +68,7 @@ type Session struct {
 	configuredModel, skillPrefix         string
 	errorCode, errorMessage              string
 	permissions                          map[string]approval
+	toolStarts                           map[string]time.Time
 	replay                               []Event
 }
 type approval struct {
@@ -136,6 +138,22 @@ func (s *Session) emit(e Event) {
 		return
 	}
 	e.RequestID = s.turn
+	if e.ItemID != "" {
+		switch e.Kind {
+		case "tool":
+			if s.toolStarts == nil {
+				s.toolStarts = make(map[string]time.Time)
+			}
+			if _, ok := s.toolStarts[e.ItemID]; !ok {
+				s.toolStarts[e.ItemID] = time.Now()
+			}
+		case "result":
+			if start, ok := s.toolStarts[e.ItemID]; ok && e.DurationMS == nil {
+				e.DurationMS = new(time.Since(start).Milliseconds())
+			}
+			delete(s.toolStarts, e.ItemID)
+		}
+	}
 	s.progressed = true
 	s.publish(e)
 }
@@ -162,6 +180,7 @@ func (s *Session) finish(kind, status string) {
 	s.outcome = status
 	s.emit(Event{Kind: kind, Status: status})
 	s.turn = ""
+	s.toolStarts = nil
 	s.acpEchoSuppressed = nil
 	s.cancelling = false
 	clear(s.permissions)

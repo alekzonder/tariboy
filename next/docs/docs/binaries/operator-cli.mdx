@@ -174,14 +174,17 @@ messages, the workspace shows your position and counts new messages.
 Returning to the thread restores the reading position. Press Ctrl+End
 to follow new output again.
 
-Tool rows show up to two lines of the command, sized to the pane.
-An ellipsis marks a shortened preview. Successful commands show a check
-mark and the duration when available. Expand to see the exit code. Failed
-commands keep the failure or exit code visible even when collapsed.
-Click either line or press Ctrl+T to see the complete command supplied by the harness, including chained
-commands and line breaks. The expanded view also shows the category,
-available exit code, elapsed time and a bounded Codex command output
-preview. Press Alt+D on the selected tool for its IDs and original masked
+Each collapsed tool call takes one line. An ellipsis marks a shortened
+command or target. The timer starts when the workspace observes a live
+call. The final time comes from the harness when available, otherwise
+from the interval between live start and result events in the adapter.
+Examples include `342ms`, `1.25s`, `2m 15s` and `1h 23m`. History without
+timing data omits the duration.
+
+Successful commands show a check mark. Failed commands keep the failure
+or exit code visible. Click the row or select it and press Enter to see
+the full masked command, line breaks, exit code and available output
+preview. Ctrl+T toggles all rows. Press Alt+D on the selected tool for its IDs and original masked
 command. F5 keeps matching calls expanded. Ctrl+End leaves tool selection
 and follows new output. Older events may contain only a summary.
 File operations can show affected paths. Expand an MCP call to see its
