@@ -94,13 +94,16 @@ func (c Config) PermissionCatalog(ctx context.Context) (Capabilities, error) {
 		return caps, err
 	}
 	bin, err := c.Executable()
+	verified := false
 	if err == nil {
 		version, _ := c.probeVersion(ctx, bin)
-		if c.verifiedPermissions(version) {
-			caps.setVersion(version)
+		verified = c.verifiedPermissions(version)
+		caps.setVersion(version)
+		if !verified && caps.Fork != Supported {
+			caps.Version = ""
 		}
 	}
-	c.permissionCatalog(&caps, caps.Version != "")
+	c.permissionCatalog(&caps, verified)
 	return caps, ctx.Err()
 }
 

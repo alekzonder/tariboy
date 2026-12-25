@@ -195,8 +195,8 @@ func (c Config) Catalog() (Capabilities, error) {
 
 func (c *Capabilities) setVersion(version string) {
 	c.Version = version
-	if c.Transport == "app-server" && (version == "0.178.0" || version == "0.179.0") {
-		c.Fork = Supported
+	if c.Transport == "app-server" && version != "" {
+		c.Fork = support(version == "0.178.0" || version == "0.179.0" || version == "0.180.0")
 	}
 }
 

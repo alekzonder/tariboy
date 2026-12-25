@@ -32,6 +32,7 @@ func TestCodexFork(t *testing.T) {
 	}{
 		{"0.178.0", "new", nil},
 		{"0.179.0", "new", nil},
+		{"0.180.0", "new", nil},
 		{"0.178.0", "original", ErrRejected},
 		{"0.178.0", "  ", ErrRejected},
 		{"0.178.0", "", ErrRejected},
@@ -45,8 +46,8 @@ func TestCodexFork(t *testing.T) {
 			s, err := Open(t.Context(), c)
 			if err == nil {
 				defer s.Close()
-				if s.ID() != "new" || s.Capabilities().Fork != Supported {
-					t.Errorf("forked session %q, support %v", s.ID(), s.Capabilities().Fork)
+				if s.ID() != "new" || s.Capabilities().Fork != Supported || s.Capabilities().Resume != Supported {
+					t.Errorf("forked session %q, support %v, resume %v", s.ID(), s.Capabilities().Fork, s.Capabilities().Resume)
 				}
 			}
 			if !errors.Is(err, tc.want) {
@@ -65,15 +66,20 @@ func TestCodexFork(t *testing.T) {
 }
 
 func TestCodexForkProbe(t *testing.T) {
-	for _, version := range []string{"0.178.0", "0.179.0", "0.1.0"} {
+	for version, want := range map[string]Support{"0.178.0": Supported, "0.179.0": Supported, "0.180.0": Supported, "0.1.0": Unsupported} {
 		c := processFixture(t, "codex", "session", "echo codex-cli "+version)
 		c.ForkSessionID = "original"
 		caps, err := c.PermissionCatalog(t.Context())
-		if err != nil || (caps.Fork == Supported) != (version != "0.1.0") {
+		if err != nil || caps.Fork != want {
 			t.Errorf("catalog %s: %v, %v", version, caps.Fork, err)
 		}
+		if version == "0.180.0" {
+			if _, err := ResolvePermission(Thread, "ask", caps); !errors.Is(err, ErrUnsupported) {
+				t.Error("0.180.0 permits unverified ask")
+			}
+		}
 		caps, err = Preflight(t.Context(), c)
-		if version == "0.1.0" {
+		if want == Unsupported {
 			if !errors.Is(err, ErrUnsupported) {
 				t.Errorf("unverified fork: %v", err)
 			}
@@ -90,5 +96,20 @@ func TestForkProxyVersionRedacted(t *testing.T) {
 	caps, err := Preflight(t.Context(), c)
 	if !errors.Is(err, ErrUnsupported) || caps.Proxy != Unsupported || caps.Version != "" {
 		t.Errorf("unknown version reached fork route: %v, %v", caps.Proxy, err)
+	}
+}
+
+func TestCodex180ForkKeepsNativeDefaults(t *testing.T) {
+	c := fake(t, "codex")
+	c.Env = append(c.Env, "CODEX_VERSION=0.180.0")
+	c.ForkSessionID = "original"
+	c.PermissionMode = "ask"
+	if _, err := Open(t.Context(), c); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("ask: %v", err)
+	}
+	c.PermissionMode = "default"
+	c.Proxy = &Proxy{BaseURL: "http://127.0.0.1:4567/lease/v1"}
+	if _, err := Open(t.Context(), c); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("proxy: %v", err)
 	}
 }

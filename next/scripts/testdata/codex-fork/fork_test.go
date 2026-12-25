@@ -62,6 +62,9 @@ data: {"type":"response.completed","response":{"id":"resp_%[1]d","model":"gpt-5.
 		t.Fatalf("install a supported Codex release: %v, %v", caps.Fork, err)
 	}
 	t.Log("Codex", caps.Version)
+	if caps.Version == "0.180.0" {
+		cfg.PermissionMode = "default"
+	}
 	nativeURL := server.URL
 	if caps.Version == caps.VerifiedVersion {
 		cfg.Proxy = &harnesskit.Proxy{BaseURL: server.URL + "/v1"}
@@ -91,6 +94,9 @@ base_url="` + nativeURL + `/v1"
 			t.Fatal(err)
 		}
 		defer s.Close()
+		if s.Capabilities().Resume != harnesskit.Supported {
+			t.Fatal("resume unavailable")
+		}
 		if s.ID() == "" || s.ID() == fork || resume != "" && s.ID() != resume {
 			t.Fatal("unexpected session binding")
 		}
