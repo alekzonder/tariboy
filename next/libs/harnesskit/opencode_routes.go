@@ -83,11 +83,6 @@ func openCodeModel(info object) string {
 }
 
 func (cfg *openCodeSettings) add(info object) error {
-	for _, key := range []string{"plugin", "plugins"} {
-		if extensions, ok := info[key].([]any); info[key] != nil && (!ok || len(extensions) != 0) {
-			return ErrUnsupported
-		}
-	}
 	cfg.main = cmp.Or(openCodeModel(info), cfg.main)
 	cfg.small = cmp.Or(str(info, "small_model"), cfg.small)
 	for _, key := range []string{"agent", "agents", "mode"} {

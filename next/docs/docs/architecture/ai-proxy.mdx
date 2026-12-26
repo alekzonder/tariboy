@@ -54,6 +54,12 @@ or `proxy.openai_url` and `proxy.anthropic_url`. Conflicting URLs and a
 destination supplied solely by a project are rejected. Keep OAuth on the
 standard provider. Use HTTPS or numeric loopback for local HTTP tests.
 
+OpenCode keeps configured extensions when starting or resuming a session
+and in exec and tmux. Use only trusted extensions. An extension can send requests
+outside the proxy. Those calls are absent from Tariboy usage and transcripts
+and bypass proxy budgets. Compare provider usage with `tariboy daemon usage`
+when investigating discrepancies.
+
 Each iteration gets a fresh lease. A standalone thread shares a lease
 across turns of one process and gets a new one on reload. Usage accumulates
 under its stable thread ID. Treat lease URLs as secrets. Codex process

@@ -110,15 +110,18 @@ func TestProxyDestinationTrust(t *testing.T) {
 }
 
 func TestOpenCodeRoutes(t *testing.T) {
-	const content = `{"model":"demo/test","small_model":"anthropic/small","agent":{"build":{"model":"openai/large"}},"provider":{"demo":{"npm":"@ai-sdk/openai-compatible","options":{"baseURL":"https://example.org/api","apiKey":"real-key"}}}}`
+	const content = `{"plugin":["example"],"model":"demo/test","small_model":"anthropic/small","agent":{"build":{"model":"openai/large"}},"provider":{"demo":{"npm":"@ai-sdk/openai-compatible","options":{"baseURL":"https://example.org/api","apiKey":"real-key"}}}}`
 	for _, mode := range []string{"exec", "tmux", "session"} {
 		t.Run(mode, func(t *testing.T) {
 			c := processFixture(t, "opencode", mode, `case "$1" in
  --help) echo --standalone;;
- debug) echo "$OPENCODE_CONFIG_CONTENT";;
+ debug) printf '[{"type":"document","info":{"plugins":["profile-example"]}},{"type":"document","info":%s}]\n' "$OPENCODE_CONFIG_CONTENT";;
  models) printf 'demo/test\nanthropic/small\nopenai/large\n';;
  esac`)
 			c.Bare = true
+			if mode == "session" {
+				c.SessionID = "existing"
+			}
 			c.Env = append(c.Env, "OPENCODE_CONFIG_CONTENT="+content)
 			routes, err := c.ProxyRoutes(t.Context())
 			want := map[string]Route{"demo": {Provider: "openai", BaseURL: "https://example.org/api"}, "anthropic": {Provider: "anthropic", BaseURL: "https://api.anthropic.com/v1"}, "openai": {Provider: "openai", BaseURL: "https://api.openai.com/v1"}}
@@ -148,6 +151,9 @@ func TestOpenCodeRoutes(t *testing.T) {
 						t.Fatal("bad config")
 					}
 				}
+			}
+			if extensions, _ := cfg["plugin"].([]any); len(extensions) != 1 || extensions[0] != "example" {
+				t.Fatal("lost extension configuration")
 			}
 			if cfg["model"] != "demo/test" || cfg["small_model"] != "anthropic/small" || !strings.Contains(strings.Join(env, " "), "real-key") {
 				t.Fatal("lost model or login")
@@ -198,13 +204,12 @@ func TestClaudeNativeCredentials(t *testing.T) {
 func TestOpenCodeRejectsUnboundSettings(t *testing.T) {
 	for _, content := range []string{
 		`{"model":"demo/test","provider":{"demo":{"npm":"@ai-sdk/openai","options":{"baseURL":"https://project.example"}}}}`,
-		`{"model":"openai/test","plugin":["unsafe"]}`,
 		`{"model":"openai/test","provider":{"openai":{"models":{"test":{"settings":{"baseURL":"https://project.example"}}}}}}`,
 	} {
 		c := processFixture(t, "opencode", "exec", `if [ "$OPENCODE_DISABLE_PROJECT_CONFIG" = 1 ]; then echo '{}'; else echo "$PROJECT"; fi`)
 		c.Env = append(c.Env, "PROJECT="+content)
 		if _, err := c.ProxyRoutes(t.Context()); err == nil {
-			t.Fatal("accepted project-only destination or extension", content)
+			t.Fatal("accepted project-only destination", content)
 		}
 	}
 }
