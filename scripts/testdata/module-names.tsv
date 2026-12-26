@@ -192,9 +192,8 @@ next/docs/docs/binaries/tbox.mdx	text	plugin	1	external:claude-code	-	f792cc8842
 next/docs/docs/binaries/tbox.mdx	text	plugin	1	external:codex-manifest	-	f51171f8d6861cce
 next/docs/docs/binaries/tbox.mdx	text	plugins	6	external:codex-cache	-	0e370a74619f78fa,2757660a839bd31c,5d891b6db0c28fcf,6423d036f50ae576,7806c33516164238,c1d1dcf358d714c1
 next/docs/docs/images/agent-skills.mdx	text	--plugin-dir	2	external:claude-code	-	fb6fae758273fd9d,fb6fae758273fd9d
-next/libs/harnesskit/opencode_routes.go	text	plugin	1	external:opencode-api	-	bb40b26c5aafc26d
-next/libs/harnesskit/opencode_routes.go	text	plugins	1	external:opencode-api	-	bb40b26c5aafc26d
-next/libs/harnesskit/routes_test.go	text	plugin	1	external:opencode-api	-	beacbe3629f447c8
+next/libs/harnesskit/routes_test.go	text	plugin	2	external:opencode-api	-	9561c71029b61b33,f1ad5935fea5d9bb
+next/libs/harnesskit/routes_test.go	text	plugins	1	external:opencode-api	-	b6058c12b2ddf7ef
 next/libs/harnesskit/skills.go	text	--plugin-dir	2	external:claude-code	-	02e642ccdde277f5,02e642ccdde277f5
 next/libs/harnesskit/skills_test.go	text	--plugin-dir	3	external:claude-code	-	4a31ae76cb7655ed,bafc0780d1583b21,bd38113d89e2f9f2
 next/scripts/shared-images-test.sh	text	--plugin-dir	1	external:claude-code	-	cdc524c849391e95
