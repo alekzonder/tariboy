@@ -99,14 +99,14 @@ func TestClaudeEmptyPrompt(t *testing.T) {
 	}
 }
 
-func TestClaudeMissingPluginDir(t *testing.T) {
+func TestClaudeMissingSkillDirectoryFlag(t *testing.T) {
 	run := twoSkillRun(t, "p\n")
 	_, err := claude{}.Prepare(context.Background(), claudeHost("--other").host(), run, nil)
 	if err == nil || !strings.Contains(err.Error(), "--plugin-dir") {
 		t.Fatalf("error %#v", err)
 	}
 	if _, err := os.Stat(filepath.Join(run.Dir, "module")); !os.IsNotExist(err) {
-		t.Fatalf("module written without plugin support: %v", err)
+		t.Fatalf("module written without the required directory flag: %v", err)
 	}
 }
 
