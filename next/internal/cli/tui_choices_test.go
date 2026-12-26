@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/alekzonder/tariboy/next/core"
 	"github.com/alekzonder/tariboy/next/internal/config"
 )
 
@@ -409,5 +410,25 @@ func TestTUIChangedImageGrants(t *testing.T) {
 	args := formArgs(def, p.form.initial, p.form.values)
 	if !strings.Contains(strings.Join(args, " "), `--capability=["mail"]`) {
 		t.Fatalf("omitting the selected subset grants all: %s", args)
+	}
+}
+
+func TestTUISettingsFollowSessionState(t *testing.T) {
+	m := navModel(t)
+	var th core.Thread
+	th.ID, th.Harness, th.RunID, th.Status = "t", "codex", "r", "starting"
+	m.replaceRows([]sessionRow{threadRow(th)})
+	m.open(target{"thread", "t"})
+	m.settings()
+	p := m.top()
+	selectSetting(t, m, "model")
+	p.form.input.SetValue("gpt-test")
+	if m.submit(p) != nil || m.top() != p || m.busy || !strings.Contains(p.form.problem, "Wait") {
+		t.Fatal("offered unload while starting")
+	}
+	th.RunID, th.Status = "", "failed"
+	m.replaceRows([]sessionRow{threadRow(th)})
+	if m.submit(p) == nil || !m.busy || m.top() != p {
+		t.Fatal("failed launch still required unload")
 	}
 }

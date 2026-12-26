@@ -61,6 +61,9 @@ func TestTUIComposerLayout(t *testing.T) {
 	m.open(target{"thread", "chat"})
 	draft := "one\ntwo\nthree\nfour\nfive\nsix\nseven"
 	m.edit(tea.PasteMsg{Content: draft})
+	if m.input.MaxHeight > 0 && m.input.MaxHeight < m.input.LineCount() {
+		t.Error("textarea wrap cache cannot hold the draft")
+	}
 	view := ansi.Strip(m.View().Content)
 	if !strings.Contains(view, "5–7/7") || !strings.Contains(view, "F8") || !strings.Contains(view, "──") {
 		t.Error(view)

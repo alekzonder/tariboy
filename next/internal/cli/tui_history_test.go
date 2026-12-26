@@ -3,6 +3,7 @@ package cli
 import (
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/alekzonder/tariboy/next/core"
@@ -314,5 +315,206 @@ func TestTUIReadingAnchor(t *testing.T) {
 	m.resize(42, 20)
 	if !strings.Contains(strings.Split(m.feed.View(), "\n")[0], "anchor") {
 		t.Fatal("resize lost place")
+	}
+}
+
+func TestTUIReopenUnchangedHistory(t *testing.T) {
+	m := navModel(t)
+	var th core.Thread
+	th.ID, th.SessionID, th.Harness, th.Status = "x", "s", "opencode", "ready"
+	th.UpdatedAt = time.Now()
+	m.replaceRows([]sessionRow{threadRow(th)})
+	m.open(m.sessions[0].target)
+	m.restoreHistory(threadSnapshot{thread: th, history: timeline{{Kind: "message", Text: "cached"}}})
+	m.open(target{"thread", "other"})
+	m.open(m.sessions[0].target)
+	if m.waitingForHistory() || !strings.Contains(m.feed.GetContent(), "cached") {
+		t.Fatal("warm switch blocked on history")
+	}
+	m.open(m.sessions[0].target)
+	if !m.waitingForHistory() {
+		t.Fatal("F5 did not request fresh history")
+	}
+}
+
+func TestTUIRepeatedOpenCodeInput(t *testing.T) {
+	m := navModel(t)
+	m.open(target{"thread", "a"})
+	var th core.Thread
+	th.ID, th.SessionID, th.Harness = "a", "s", "opencode"
+	s := threadSnapshot{thread: th, history: timeline{
+		{Kind: "user", Text: "again", ItemID: "u1", SessionID: "s"},
+		{Kind: "delta", Text: "first", ItemID: "m1", SessionID: "s"},
+	}}
+	s.batch.Events = timeline{
+		{Kind: "user", Text: "again", RequestID: "r1", ClientRequestID: "a", SessionID: "s"},
+		{Kind: "delta", Text: "first", RequestID: "r1", ItemID: "m1", SessionID: "s"},
+		{Kind: "user", Text: "again", RequestID: "r2", ClientRequestID: "b", SessionID: "s"},
+	}
+	m.receive(streamUpdate{epoch: m.epoch, data: s})
+	if feed := m.feed.GetContent(); strings.Count(feed, "again") != 2 {
+		t.Fatal(feed)
+	}
+	s.history = append(s.history, harnesskit.Event{Kind: "user", Text: "again", ItemID: "u2", SessionID: "s"}, harnesskit.Event{Kind: "delta", Text: "second", ItemID: "m2", SessionID: "s"})
+	s.batch.Events = timeline{{Kind: "delta", Text: "second", RequestID: "r2", ItemID: "m2", SessionID: "s"}}
+	m.receive(streamUpdate{epoch: m.epoch, data: s})
+	if feed := m.feed.GetContent(); strings.Count(feed, "again") != 2 || strings.Count(feed, "second") != 1 {
+		t.Fatal(feed)
+	}
+}
+
+func TestTUIModelShortcut(t *testing.T) {
+	m := navModel(t)
+	m.resize(132, 30)
+	var th core.Thread
+	th.ID, th.Harness, th.Status = "abc", "opencode", "ready"
+	m.replaceRows([]sessionRow{threadRow(th)})
+	m.open(m.sessions[0].target)
+	if !strings.Contains(m.chatShortcuts(), "F6 Model") {
+		t.Fatal(m.chatShortcuts())
+	}
+	pressKey(m, tea.KeyF6)
+	p := m.top()
+	if p == nil || p.form.def.Fields[p.cursor].Key != "model" || !strings.Contains(m.View().Content, "F7 List") {
+		t.Fatal(m.View().Content)
+	}
+}
+
+func TestTUICancelledOpenCodeInput(t *testing.T) {
+	m := navModel(t)
+	m.open(target{"thread", "a"})
+	var th core.Thread
+	th.ID, th.SessionID, th.Harness = "a", "s", "opencode"
+	s := threadSnapshot{thread: th, history: timeline{
+		{Kind: "delta", Text: "before", ItemID: "a", SessionID: "s"},
+		{Kind: "user", Text: "repeat", ItemID: "u1", SessionID: "s"},
+		{Kind: "user", Text: "repeat", ItemID: "u2", SessionID: "s"},
+		{Kind: "delta", Text: "after", ItemID: "b", SessionID: "s"},
+	}}
+	s.batch.Events = timeline{
+		{Kind: "delta", Text: "before", ItemID: "a", SessionID: "s"},
+		{Kind: "user", Text: "repeat", RequestID: "r1", ClientRequestID: "a", SessionID: "s"},
+		{Kind: "done", Status: "cancelled", RequestID: "r1", SessionID: "s"},
+		{Kind: "user", Text: "repeat", RequestID: "r2", ClientRequestID: "b", SessionID: "s"},
+		{Kind: "delta", Text: "after", ItemID: "b", SessionID: "s"},
+	}
+	m.receive(streamUpdate{epoch: m.epoch, data: s})
+	if feed := m.feed.GetContent(); strings.Count(feed, "repeat") != 2 || !strings.HasSuffix(strings.TrimSpace(feed), "after") {
+		t.Fatal(feed)
+	}
+}
+
+func TestTUIReflowInsideLongMessage(t *testing.T) {
+	m := navModel(t)
+	m.resize(95, 25)
+	for _, id := range []string{"a", "b"} {
+		var th core.Thread
+		th.ID, th.Status = id, "ready"
+		m.sessions = append(m.sessions, threadRow(th))
+	}
+	m.open(m.sessions[0].target)
+	row := strings.Repeat("слово ", 10) + "\n"
+	m.history = timeline{{Kind: "user", Text: strings.Repeat(row, 80) + "reading here\n" + strings.Repeat(row, 70)}}
+	m.renderFeed()
+	before, _, _ := strings.Cut(m.feed.GetContent(), "reading here")
+	m.feed.SetYOffset(strings.Count(before, "\n"))
+	for _, width := range []int{48, 34, 120, 90} {
+		if width == 34 {
+			m.open(m.sessions[1].target)
+		}
+		m.resize(width, 19)
+		if width == 34 {
+			m.open(m.sessions[0].target)
+		}
+		if !strings.Contains(m.feed.View(), "reading here") {
+			t.Errorf("%d lost place: %s", width, m.feed.View())
+		}
+	}
+}
+
+func TestTUIOpenCodeEarlySteer(t *testing.T) {
+	for _, steer := range []string{"clarify", "first"} {
+		m := navModel(t)
+		m.open(target{"thread", "x"})
+		var th core.Thread
+		th.ID, th.SessionID, th.Harness = "x", "s", "opencode"
+		s := threadSnapshot{thread: th, history: timeline{
+			{Kind: "user", Text: "first", ItemID: "u1", SessionID: "s"},
+			{Kind: "delta", Text: "reply", ItemID: "m1", SessionID: "s"},
+			{Kind: "user", Text: steer, ItemID: "u2", SessionID: "s"},
+			{Kind: "delta", Text: "final", ItemID: "m2", SessionID: "s"},
+		}}
+		s.batch.Events = timeline{
+			{Kind: "user", Text: "first", SessionID: "s", RequestID: "q", ClientRequestID: "c1"},
+			{Kind: "user", Text: steer, SessionID: "s", RequestID: "q", ClientRequestID: "c2"},
+			{Kind: "delta", Text: "reply", SessionID: "s", RequestID: "q", ItemID: "m1"},
+			{Kind: "delta", Text: "final", SessionID: "s", RequestID: "q", ItemID: "m2"},
+		}
+		m.restoreHistory(s)
+		if len(m.events) != 0 || len(m.history) != 4 {
+			t.Error("unexpected extra messages", m.events)
+		}
+	}
+}
+
+func TestTUIPressEnterDuringHistoryRead(t *testing.T) {
+	m := navModel(t)
+	var th core.Thread
+	th.ID, th.SessionID, th.Status = "t", "s", "unloaded"
+	m.replaceRows([]sessionRow{threadRow(th)})
+	m.open(target{"thread", "t"})
+	m.input.SetValue("next")
+	if m.send() != nil {
+		t.Fatal("unexpected send")
+	}
+	m.receive(streamUpdate{epoch: m.epoch, data: threadSnapshot{thread: th}})
+	if !strings.Contains(m.notice, "Press Enter") || m.input.Value() != "next" || m.send() == nil {
+		t.Fatal("missed send without feedback")
+	}
+}
+
+func TestTUICancelledFirstOpenCodeInputs(t *testing.T) {
+	m := navModel(t)
+	m.open(target{"thread", "a"})
+	var th core.Thread
+	th.ID, th.SessionID, th.Harness = "a", "s", "opencode"
+	s := threadSnapshot{thread: th}
+	for i, text := range []string{"first", "repeat", "repeat"} {
+		id := string(rune('a' + i))
+		s.history = append(s.history, harnesskit.Event{Kind: "user", Text: text, ItemID: id, SessionID: "s"})
+		s.batch.Events = append(s.batch.Events, harnesskit.Event{Kind: "user", Text: text, RequestID: id, ClientRequestID: id, SessionID: "s"}, harnesskit.Event{Kind: "done", Status: "cancelled", RequestID: id, SessionID: "s"})
+	}
+	m.receive(streamUpdate{epoch: m.epoch, data: s})
+	if feed := m.feed.GetContent(); strings.Count(feed, "first") != 1 || strings.Count(feed, "repeat") != 2 {
+		t.Fatal(feed)
+	}
+}
+
+func TestTUIReadableTurnStatus(t *testing.T) {
+	for status, want := range map[string]string{"end_turn": "Turn completed", "interrupted": "Turn interrupted", "max_tokens": "Turn reached the token limit"} {
+		if got := eventLine(harnesskit.Event{Kind: "done", Status: status}, false, 80); !strings.Contains(got, want) {
+			t.Error(got)
+		}
+	}
+}
+
+func TestTUIStartingKeepsDraft(t *testing.T) {
+	m := navModel(t)
+	var th core.Thread
+	th.ID, th.Status, th.RunID = "a", "starting", "r"
+	m.replaceRows([]sessionRow{threadRow(th)})
+	m.open(m.sessions[0].target)
+	m.receive(streamUpdate{epoch: m.epoch, data: threadSnapshot{thread: th}})
+	if strings.Contains(m.feed.GetContent(), "first message") {
+		t.Error("startup painted an empty thread")
+	}
+	m.input.SetValue("after launch")
+	if m.send() != nil || m.input.Value() != "after launch" || !strings.Contains(m.notice, "starting") {
+		t.Error("sent while another client was starting the thread", m.notice)
+	}
+	th.Status = "ready"
+	m.replaceRows([]sessionRow{threadRow(th)})
+	if m.input.Value() != "after launch" || strings.Contains(m.notice, "starting") {
+		t.Error("startup notice did not clear", m.notice)
 	}
 }

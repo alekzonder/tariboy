@@ -302,3 +302,72 @@ func TestTUIMailPaginationAndModuleDiscovery(t *testing.T) {
 		t.Fatal(m.View().Content)
 	}
 }
+
+func TestTUIOpenActiveOpenCode(t *testing.T) {
+	for _, status := range []string{"generating", "starting", "ready"} {
+		t.Run(status, func(t *testing.T) { openActiveSession(t, status) })
+	}
+}
+
+func openActiveSession(t *testing.T, status string) {
+	var th core.Thread
+	th.ID, th.Harness, th.Status, th.SessionID, th.RunID, th.RequestID = "one", "opencode", status, "s", "r", "t"
+	if status != "generating" {
+		th.RequestID = ""
+	}
+	th.History = harnesskit.Supported
+	var reads atomic.Int32
+	var reg rpckit.Registry
+	var done atomic.Bool
+	reg.SetFallback(func(ctx context.Context, method string, _ json.RawMessage) (any, error) {
+		switch method {
+		case "core.thread.get":
+			snapshot := th
+			if done.Load() && status != "generating" {
+				snapshot.RequestID = ""
+				snapshot.Status = "ready"
+			}
+			return snapshot, nil
+		case "core.thread.history":
+			if status == "ready" && !done.Load() {
+				return nil, &rpckit.Error{Code: -32000, Data: json.RawMessage(`{"error":{"code":"thread.busy","message":"Session busy"}}`)}
+			}
+			reads.Add(1)
+			return []harnesskit.Event{{Kind: "message", Text: "before"}}, nil
+		}
+		t.Error(method)
+		return nil, context.Canceled
+	})
+	m := navModel(t)
+	m.open(target{"thread", "one"})
+	v := threadView{id: "one", client: liveCore(t, &reg).Thread, notify: func(data any) { m.receive(streamUpdate{epoch: m.epoch, data: data}) }}
+	initial, err := v.snapshot(t.Context(), core.ThreadBatch{RunID: "r"})
+	if err != nil || reads.Load() != 0 || !strings.Contains(initial.info, "turn") {
+		t.Fatal(initial, reads.Load(), err)
+	}
+	err = v.applyBatch(t.Context(), core.ThreadBatch{RunID: "r", Seq: 1, Events: timeline{{Kind: "delta", Text: "now", ItemID: "reply", RequestID: "t"}}}, &initial)
+	if err != nil || !strings.Contains(m.feed.GetContent(), "now") {
+		t.Fatal(m.feed.GetContent(), err)
+	}
+	done.Store(true)
+	err = v.applyBatch(t.Context(), core.ThreadBatch{RunID: "r", Seq: 2, Events: timeline{{Kind: "done", RequestID: "t"}}}, nil)
+	if err != nil || reads.Load() != 1 || !strings.Contains(m.feed.GetContent(), "before") || !strings.Contains(m.feed.GetContent(), "now") {
+		t.Fatal(m.feed.GetContent(), err)
+	}
+}
+
+func TestTUIFailedLaunchWithoutHistory(t *testing.T) {
+	var reg rpckit.Registry
+	reg.SetFallback(func(ctx context.Context, method string, _ json.RawMessage) (any, error) {
+		if method != "core.thread.get" {
+			t.Error(method)
+		}
+		var th core.Thread
+		th.Status, th.Harness = "failed", "opencode"
+		return th, nil
+	})
+	v := threadView{id: "one", client: liveCore(t, &reg).Thread}
+	if snap, err := v.snapshot(t.Context(), core.ThreadBatch{}); err != nil || snap.info != "" {
+		t.Fatal(snap.info, err)
+	}
+}

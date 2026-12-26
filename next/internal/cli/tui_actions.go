@@ -70,7 +70,7 @@ func (m *workspace) actions() tea.Cmd {
 	if s.id == "" {
 		return m.sections()
 	}
-	if view := m.pending(s); len(view.requests) == 1 && !m.uncertain[s.target] {
+	if view := m.pending(s); len(view.requests) == 1 && !m.sending[s.target].uncertain {
 		return m.review(view, view.requests[0])
 	}
 	return m.actionMenu(s)
@@ -146,9 +146,28 @@ func (m *workspace) actionMenu(s sessionRow) tea.Cmd {
 		m.notice = "Waiting for session status"
 		return nil
 	}
-	if m.uncertain[s.target] {
+	if pending := m.sending[s.target]; pending.uncertain {
 		items = append(items, choice{"Dismiss delivery warning", "Keep draft · does not resend", func() tea.Cmd {
-			delete(m.uncertain, s.target)
+			if m.sending[s.target] == pending {
+				if pending.held {
+					m.sending[s.target] = pendingInput{text: pending.text, held: true}
+				} else {
+					delete(m.sending, s.target)
+				}
+			}
+			return m.back()
+		}})
+	} else if pending.held {
+		items = append(items, choice{"Swap drafts", "Edit the earlier message · does not resend", func() tea.Cmd {
+			if m.selected == s.target && m.sending[s.target] == pending {
+				delete(m.sending, s.target)
+				if draft := m.input.Value(); draft != "" {
+					m.sending[s.target] = pendingInput{text: draft, held: true}
+				}
+				m.input.SetValue(pending.text)
+				delete(m.draftTargets, s.target)
+				m.sizeEditor()
+			}
 			return m.back()
 		}})
 	}

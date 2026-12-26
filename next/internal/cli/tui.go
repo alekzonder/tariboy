@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"math"
 	"os"
 	"strings"
 	"time"
@@ -76,7 +75,7 @@ type page struct {
 }
 type workspace struct {
 	clock                 activityClock
-	uncertain             map[target]bool
+	sending               map[target]pendingInput
 	collapsed, largeInput bool
 	listState
 	parent                 listState
@@ -95,7 +94,7 @@ type workspace struct {
 	commands               remote.Catalog
 	width, height          int
 	sessions               []sessionRow
-	selected, sending      target
+	selected               target
 	cursor                 int
 	side, search, expanded bool
 	notice                 string
@@ -105,6 +104,7 @@ type workspace struct {
 	feed                   viewport.Model
 	events, history        timeline
 	historyInfo            string
+	historyAt              time.Time
 	replayTurn             string
 	eventLines, liveLines  []int
 	unread                 int
@@ -112,7 +112,7 @@ type workspace struct {
 	cursorRPC              core.ThreadCursor
 	iteration              core.Iteration
 	iterationPermissions   timeline
-	journal                string
+	journal, lastPane      string
 	epoch                  int
 	stop                   context.CancelFunc
 	pages                  []*page
@@ -144,7 +144,7 @@ func editor() textarea.Model {
 }
 
 func newWorkspace(ctx context.Context, o options, c config.Config, commands remote.Catalog) *workspace {
-	m := &workspace{uncertain: map[target]bool{}, ctx: ctx, opts: o, config: c, commands: commands, side: true, input: editor(), feed: viewport.New(), drafts: map[target]string{}, draftTargets: map[target]map[string]string{}, conversations: map[target]conversation{}}
+	m := &workspace{sending: map[target]pendingInput{}, ctx: ctx, opts: o, config: c, commands: commands, side: true, input: editor(), feed: viewport.New(), drafts: map[target]string{}, draftTargets: map[target]map[string]string{}, conversations: map[target]conversation{}}
 
 	styles := m.input.Styles()
 	styles.Focused.CursorLine = styles.Focused.Text
@@ -153,7 +153,6 @@ func newWorkspace(ctx context.Context, o options, c config.Config, commands remo
 	styles.Blurred.Placeholder = muted
 	m.input.SetStyles(styles)
 	m.input.DynamicHeight = true
-	m.input.MaxContentHeight = math.MaxInt
 	m.resize(80, 24)
 	return m
 }
@@ -244,6 +243,10 @@ func (m *workspace) edit(msg tea.Msg) tea.Cmd {
 		return m.paste(textarea.Paste)
 	}
 	if m.onSide() {
+		if paste, ok := msg.(tea.PasteMsg); ok && m.search {
+			m.filter += strings.TrimSpace(safeText(paste.Content))
+			m.cursor = 0
+		}
 		return nil
 	}
 	var cmd tea.Cmd

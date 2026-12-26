@@ -142,8 +142,12 @@ stay in memory while switching sessions. The workspace follows session lists, ac
 selected agent's output over WebSocket. The active thread has its own
 event stream. The workspace reconnects list and agent subscriptions after
 a disconnect. F5 reloads the selection and lists. One-time actions use
-HTTP and are never automatically repeated. A rejected message stays in
-the editor. If proxy setup blocks launch, the TUI shows `Not sent`.
+HTTP and are never automatically repeated. While a message is in flight,
+it appears in the conversation. You can switch to another thread and
+send there. A rejected message returns to the editor. If you have already
+started a second draft, F2 → **Swap drafts** lets you edit either message.
+Sending one restores the other to the editor. If proxy setup blocks
+launch, the TUI shows `Not sent`.
 Correct the [proxy settings](../architecture/ai-proxy.mdx) before sending the draft again.
 If you see `Delivery unknown`, sending stays blocked. Use F5 to
 reload history or F2 to check the original session's logs. Choose
@@ -183,8 +187,10 @@ an older unloaded thread can recover its title during the history read.
 Title changes appear on the next workspace refresh. The operator RPC
 returns the editable `title` and optional `native_title` separately.
 
-Opening a thread loads its native history, even when unloaded. Reading
-history sends no prompt. Availability depends on the harness and session.
+Opening a thread loads its native history, even when unloaded. Returning
+to an unchanged thread reuses the loaded history. Reading history sends no
+prompt. Availability depends on the harness and session. During an OpenCode
+turn the workspace loads earlier messages once the turn finishes.
 If the harness is busy or history is unavailable, you can still read live
 events. Press F5 to retry or choose History under F2 for a separate view.
 Live output retains a bounded tail. A reconnect can show overlapping
@@ -235,8 +241,12 @@ In tmux, sending writes the text plus Enter. Use
 F2 then Enter to attach from the terminal preview and Ctrl+] to return.
 Pending permission requests take priority in F2. Terminal indicates an open process.
 In preview, function keys belong to Tariboy. Exec has no interactive input while
-running. Codex exec replies appear in the conversation when recognized.
-View logs keeps the journal. Agent input can include image instructions. The agent view uses the current screen, native history with its
+running. When a tmux thread ends, its preview keeps the last screen
+you saw. Recognized Codex exec replies appear in the conversation.
+**View logs** keeps the journal. A message sent through `thread attach`
+also appears in other clients watching the thread.
+Agent input can include image instructions. The agent view uses the
+current screen, native history with its
 scope, or the iteration journal. Reopen a completed session to reload its history. Automatic runs can be enabled or stopped
 separately. Select Iterations under F2 to inspect an earlier run.
 
@@ -300,8 +310,13 @@ Select Execution mode under Run in agent forms. Switching from session
 to tmux or exec resets the default policy to fresh. Choose Reuse thread
 to group runs together. Each tmux or exec run starts a new process.
 
-To edit a loaded
-thread, a title change can be applied immediately. Unload and apply
+Press F6 in a standalone session to focus Model. Press F7 for choices.
+Choose Effort for the selected model, then Ctrl+S to apply. Use the
+native default to clear an override. The workspace checks model and
+effort before unloading. These choices affect the next message in this
+thread and preserve the session. Wait for the current turn to finish.
+
+You can rename a loaded thread immediately. Unload and apply
 first unloads an idle thread and then submits the update. If the second
 step fails, the thread stays unloaded. Return to the form to review
 the edits. Changing the harness or directory of a bound thread opens a choice

@@ -4,11 +4,13 @@ import (
 	"bufio"
 	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -23,30 +25,33 @@ import (
 )
 
 type threadView struct {
-	client    api.CoreThreadClient
-	config    config.Config
-	id        string
-	out       io.Writer
-	machine   bool
-	notify    func(any)
-	agentTurn *core.Thread
+	client      api.CoreThreadClient
+	config      config.Config
+	id          string
+	out         io.Writer
+	machine     bool
+	notify      func(any)
+	agentTurn   *core.Thread
+	historyAt   time.Time
+	deferred    *core.Thread
+	inputPrefix string
 }
 
 func threadStream(ctx context.Context, c config.Config, id, runID string, in io.Reader, out io.Writer, machine bool) error {
 	if runID != "" {
 		return attach(ctx, c, id, runID, in, out)
 	}
-	return observeThread(ctx, c, core.ThreadCursor{ID: id}, in, out, machine, nil)
+	return (threadView{out: out, machine: machine}).observe(ctx, c, core.ThreadCursor{ID: id}, in)
 }
 
-func observeThread(ctx context.Context, c config.Config, cursor core.ThreadCursor, in io.Reader, out io.Writer, machine bool, notify func(any)) error {
+func (v threadView) observe(ctx context.Context, c config.Config, cursor core.ThreadCursor, in io.Reader) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	conn, err := remote.Connection(ctx, c)
 	if err != nil {
 		return err
 	}
-	v := threadView{client: api.NewClient(conn).Core.Thread, config: c, id: cursor.ID, out: out, machine: machine, notify: notify}
+	v.client, v.config, v.id = api.NewClient(conn).Core.Thread, c, cursor.ID
 
 	var lines chan string
 	readErr := make(chan error, 1)
@@ -65,7 +70,7 @@ func observeThread(ctx context.Context, c config.Config, cursor core.ThreadCurso
 			}
 		}
 		if in != nil && lines == nil {
-			fmt.Fprintln(out, "Enter a message, /respond REQUEST CHOICE, /cancel or /exit")
+			fmt.Fprintln(v.out, "Enter a message, /respond REQUEST CHOICE, /cancel or /exit")
 			lines = make(chan string)
 			go func() {
 				scanner := bufio.NewScanner(in)
@@ -166,13 +171,20 @@ func (v *threadView) follow(ctx context.Context, cursor *core.ThreadCursor, line
 	}
 }
 
+func turnFinished(b core.ThreadBatch, t *core.Thread) bool {
+	return t != nil && b.RunID == t.RunID && slices.ContainsFunc(b.Events, func(e harnesskit.Event) bool {
+		return (t.RequestID == "" || e.RequestID == t.RequestID) && (e.Kind == "done" || e.Kind == "error")
+	})
+}
+
 func (v *threadView) applyBatch(ctx context.Context, b core.ThreadBatch, initial *threadSnapshot) error {
 	if v.notify != nil {
+		resume := turnFinished(b, v.deferred)
 		switch {
-		case !b.Gap && initial != nil && initial.thread.RunID == b.RunID:
+		case !resume && !b.Gap && initial != nil && initial.thread.RunID == b.RunID:
 			initial.batch = b
 			v.notify(*initial)
-		case b.Gap || initial != nil:
+		case resume || b.Gap || initial != nil:
 			s, err := v.snapshot(ctx, b)
 			if err != nil {
 				return err
@@ -264,6 +276,10 @@ func permissionOptions(e harnesskit.Event) []harnesskit.PermissionOption {
 
 func (v threadView) events(events []harnesskit.Event) error {
 	for _, e := range events {
+		// The attached terminal already echoed this client's input.
+		if v.inputPrefix != "" && e.Kind == "user" && strings.HasPrefix(e.ClientRequestID, v.inputPrefix) {
+			continue
+		}
 		text := e.Text
 		switch {
 		case e.PermissionID != "":
@@ -291,7 +307,7 @@ func (v threadView) events(events []harnesskit.Event) error {
 	return nil
 }
 
-func (v threadView) input(ctx context.Context, line string) error {
+func (v *threadView) input(ctx context.Context, line string) error {
 	args := strings.Fields(line)
 	if len(args) == 0 {
 		return nil
@@ -318,6 +334,11 @@ func (v threadView) input(ctx context.Context, line string) error {
 		_, err := v.client.Cancel(ctx, api.CoreThreadCancelParams{Id: v.id, RunId: params.RunId, RequestId: params.RequestId})
 		return err
 	}
+	if v.inputPrefix == "" {
+		v.inputPrefix = rand.Text() + "/"
+	}
+	id := v.inputPrefix + rand.Text()
+	params.ClientRequestId = &id
 	_, err := v.client.Send(ctx, params)
 	return remote.ThreadSendError(err)
 }

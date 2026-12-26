@@ -244,6 +244,8 @@ type threadCheck struct {
 	query              threadQuery
 	pending, installed bool
 	policies           []string
+	requiredModel      bool
+	effort             harnesskit.Field
 }
 
 func (m *workspace) restoreThreadChoices(p *page, defaults map[string]string) tea.Cmd {
@@ -427,8 +429,6 @@ func (m *workspace) checkThreadChoices(p *page) tea.Cmd {
 	c.check = check
 	ctx, cfg, epoch := m.ctx, m.config, m.threadEpoch
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
 		caps := q.inspect(ctx, cfg)
 		return apply(func() tea.Cmd {
 			if m.threadEpoch != epoch || f.thread != c || c.check != check || f.threadQuery() != q {
@@ -441,8 +441,7 @@ func (m *workspace) checkThreadChoices(p *page) tea.Cmd {
 				return nil
 			}
 			check.pending = false
-			check.installed = caps.Installed
-			check.policies = caps.Fields["permission_mode"].Values
+			check.setFields(caps)
 			f.applyThreadChoices(p)
 			return nil
 		})
@@ -450,6 +449,8 @@ func (m *workspace) checkThreadChoices(p *page) tea.Cmd {
 }
 
 func (q threadQuery) inspect(ctx context.Context, cfg config.Config) api.CoreHarnessInspectResult {
+	ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
+	defer cancel()
 	conn, err := remote.Connection(ctx, cfg)
 	if err != nil {
 		return api.CoreHarnessInspectResult{}
@@ -504,6 +505,25 @@ func (f *commandForm) applyThreadChoices(p *page) {
 	}
 }
 
+func (c *threadCheck) setFields(caps api.CoreHarnessInspectResult) {
+	c.installed = caps.Installed
+	c.policies = caps.Fields["permission_mode"].Values
+	c.requiredModel = caps.RequiresProxyModel && caps.Fields["model"].Default == ""
+	field := caps.Fields["effort"]
+	c.effort = harnesskit.Field{Support: harnesskit.Support(field.Support), Default: field.Default, Values: field.Values}
+}
+
+func (c threadCheck) problem(effort string) (string, string) {
+	if c.requiredModel {
+		return "model", "Choose a model with F7 or set a native default"
+	}
+	f := c.effort
+	if effort != "" && (f.Support == harnesskit.Unsupported || f.Support == harnesskit.Supported && len(f.Values) > 0 && effort != f.Default && !slices.Contains(f.Values, effort)) {
+		return "effort", "Choose a supported effort with F7 or clear it for the native default"
+	}
+	return "", ""
+}
+
 func (f *commandForm) validThreadChoices(p *page) bool {
 	c := f.thread
 	check := c.check
@@ -514,6 +534,11 @@ func (f *commandForm) validThreadChoices(p *page) bool {
 	if !check.installed {
 		f.focusField(p, "harness")
 		f.problem = "Choose an installed harness for " + check.query.mode
+		return false
+	}
+	if field, problem := check.problem(f.values["effort"]); problem != "" {
+		f.focusField(p, field)
+		f.problem = problem
 		return false
 	}
 	if c.required {

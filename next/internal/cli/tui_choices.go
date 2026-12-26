@@ -225,6 +225,9 @@ func (m *workspace) settingMenu(p *page, data []byte) tea.Cmd {
 			return m.showText(title, err.Error())
 		}
 		values = info.Fields[field.Key].Values
+		if strings.HasPrefix(f.key, "thread ") && f.values[field.Key] != "" && (field.Key == "effort" || field.Key == "model" && !info.RequiresProxyModel) {
+			values = append([]string{""}, values...)
+		}
 		if field.Key == "permission_mode" {
 			values = f.permissionChoices(p, info.Capabilities)
 		}
@@ -290,7 +293,7 @@ func (f *commandForm) permissionChoices(p *page, info harnesskit.Capabilities) [
 	}
 	if c := f.thread; c != nil && c.check != nil && c.check.query.model == f.options.params["model"] && info.Mode == f.mode() {
 		// The operator's lookup supersedes an older background check.
-		c.check = &threadCheck{query: c.check.query, installed: info.Installed, policies: values}
+		c.check = &threadCheck{query: c.check.query, installed: info.Installed, policies: values, effort: info.Fields["effort"], requiredModel: info.RequiresProxyModel && info.Fields["model"].Default == ""}
 		f.applyThreadChoices(p)
 	}
 	return values

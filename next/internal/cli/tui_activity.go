@@ -30,7 +30,7 @@ func (m *workspace) tick() tea.Cmd {
 	if m.clock.pending {
 		return nil
 	}
-	busy := len(m.clock.tools) > 0 || m.busy || !m.clock.lists.IsZero() || m.historyInfo == loadingHistory
+	busy := !m.sending[m.selected].at.IsZero() || len(m.clock.tools) > 0 || m.busy || !m.clock.lists.IsZero() || m.historyInfo == loadingHistory
 	if p := m.top(); p != nil && p.loading {
 		busy = true
 	}
@@ -108,17 +108,20 @@ func (m *workspace) liveStatus(s sessionRow, width int) string {
 		}
 		return amber.Render(short("! F2 Review · "+m.requestDetail(r)+" · "+view.cwd+" · "+strings.Join(labels, " / "), width))
 	}
-	if m.uncertain[s.target] {
+	if m.sending[s.target].uncertain {
 		warning := "Delivery unknown"
 		if m.input.Value() != "" {
 			warning += " · Draft kept"
 		}
 		return amber.Render(short(warning+" · Check history before resending", width))
 	}
+	if m.sending[s.target].held {
+		return amber.Render(short("Not sent · F2 Swap drafts · Both messages kept", width))
+	}
 	var line string
 	switch {
-	case m.sending == s.target:
-		line = m.progress("Sending", m.clock.action, false)
+	case !m.sending[s.target].at.IsZero():
+		line = m.progress("Sending", m.sending[s.target].at, false)
 	case bucket(s.status) == 2 && s.status != "Terminal":
 		key, _ := m.stopAction()
 		line = m.progress(s.status, m.clock.work[s.target].at, key != "" && m.input.Value() == "" && !m.help && m.top() == nil && !m.onSide() && m.toolFocus == 0)

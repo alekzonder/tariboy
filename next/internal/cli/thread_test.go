@@ -148,6 +148,7 @@ func liveCore(t *testing.T, handler http.Handler) api.CoreClient {
 func TestThreadInputAndDisplay(t *testing.T) {
 	var reg rpckit.Registry
 	calls := make(chan string, 5)
+	sent := make(chan string, 1)
 	reg.SetFallback(func(ctx context.Context, method string, p json.RawMessage) (any, error) {
 		var fields map[string]string
 		if err := json.Unmarshal(p, &fields); err != nil {
@@ -158,6 +159,9 @@ func TestThreadInputAndDisplay(t *testing.T) {
 		}
 		if rpckit.APIVersion(ctx) != api.Version {
 			t.Error("missing SDK version", method)
+		}
+		if method == "core.thread.send" {
+			sent <- fields["client_request_id"]
 		}
 		calls <- method + ":" + fields["text"] + fields["permission"] + fields["choice"]
 		return struct{}{}, nil
@@ -175,14 +179,23 @@ func TestThreadInputAndDisplay(t *testing.T) {
 	if !strings.Contains(out.String(), "Usage /respond") {
 		t.Fatal(out.String())
 	}
+	id := <-sent
+	if id == "" {
+		t.Fatal("attached input will be missing from other live clients")
+	}
 	out.Reset()
 	err := v.events([]harnesskit.Event{
+		{Kind: "user", ClientRequestID: id, Text: "local echo"},
+		{Kind: "user", ClientRequestID: "other", Text: "other client"},
 		{Kind: "delta", Text: "start\x1b[2J"},
 		{Kind: "tool", Status: "done", Text: "file"},
 		{PermissionID: "perm_1", Category: "read", Detail: "guide.md", Options: []harnesskit.PermissionOption{{ID: "allow_session", Label: "Allow for this session"}}},
 		{PermissionID: "perm_2", Text: "read?", Choices: []string{"allow", "deny"}},
 	})
-	for _, want := range []string{"start?[2J", "[tool] done file", "Permission perm_1 read", "guide.md", "allow_session · Allow for this session", "Permission perm_2 read?", `Choices ["allow" "deny"]`} {
+	if strings.Contains(out.String(), "local echo") {
+		t.Fatal("terminal input printed twice")
+	}
+	for _, want := range []string{"other client", "start?[2J", "[tool] done file", "Permission perm_1 read", "guide.md", "allow_session · Allow for this session", "Permission perm_2 read?", `Choices ["allow" "deny"]`} {
 		if err != nil || !strings.Contains(out.String(), want) {
 			t.Fatalf("missing %q in %q: %v", want, out.String(), err)
 		}

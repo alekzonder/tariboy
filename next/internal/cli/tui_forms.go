@@ -55,6 +55,37 @@ func formArgs(cmd ck.Command, initial, values map[string]string) []string {
 	return args
 }
 
+const startingDraft = "Session starting · Draft kept · Press Enter when ready"
+const waitForIdle = "Wait for the current turn to finish before changing settings"
+
+// Drafts and settings can stay open while a session starts or unloads.
+func (m *workspace) syncThreadState() {
+	if th, ok := m.current().settings.(core.Thread); ok {
+		if m.notice == startingDraft && th.Status != "starting" {
+			m.notice = ""
+		}
+		for _, page := range m.pages {
+			if f := page.form; f != nil && f.key == "thread update" && f.initial["id"] == th.ID {
+				f.initial["run_id"], f.initial["session_id"], f.initial["status"] = th.RunID, th.SessionID, th.Status
+				if f.problem == waitForIdle && (th.RunID == "" || th.Status == "ready") {
+					f.problem = ""
+				}
+			}
+		}
+	}
+}
+
+func (f *commandForm) needsUnload(params map[string]any) bool {
+	if f.key == "thread update" && f.initial["run_id"] != "" {
+		for key := range params {
+			if key != "id" && key != "title" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (m *workspace) settings() tea.Cmd {
 	s := m.current()
 	if th, ok := s.settings.(core.Thread); ok && th.Agent != "" {
@@ -811,13 +842,12 @@ func (m *workspace) submit(p *page) tea.Cmd {
 	if m.busy {
 		return nil
 	}
-	if f.key == "thread update" && f.initial["run_id"] != "" {
-		for key := range params {
-			if key == "id" || key == "title" {
-				continue
-			}
-			return m.confirmForm("Loaded thread · "+m.threadTarget(f.values["id"]), "Unload and apply", "Stop the idle session before updating settings.", false, func() tea.Cmd { return m.executeForm(p, args, params, true) })
+	if f.needsUnload(params) {
+		if status := f.initial["status"]; status != "" && status != "ready" {
+			f.problem = waitForIdle
+			return nil
 		}
+		return m.confirmForm("Loaded thread · "+m.threadTarget(f.values["id"]), "Unload and apply", "Stop the idle session before updating settings.", false, func() tea.Cmd { return m.executeForm(p, args, params, true) })
 	}
 	return m.executeForm(p, args, params, false)
 }
@@ -841,6 +871,22 @@ func (m *workspace) executeForm(p *page, args []string, params map[string]any, u
 		run = func() ([]byte, error) {
 			if _, err := stop(); err != nil {
 				return nil, err
+			}
+			return update()
+		}
+	}
+	if f.key == "thread update" && f.mode() == "session" && (params["model"] != nil || params["effort"] != nil) {
+		q := threadQuery{f.values["harness"], f.mode(), f.values["cwd"], f.values["model"]}
+		ctx, cfg, effort := m.ctx, m.config, f.values["effort"]
+		update := run
+		run = func() ([]byte, error) {
+			check := threadCheck{query: q}
+			check.setFields(q.inspect(ctx, cfg))
+			if !check.installed {
+				return nil, fmt.Errorf("could not check %s settings on the server", q.name)
+			}
+			if _, problem := check.problem(effort); problem != "" {
+				return nil, fmt.Errorf("%s", problem)
 			}
 			return update()
 		}

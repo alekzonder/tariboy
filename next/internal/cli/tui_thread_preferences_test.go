@@ -485,6 +485,11 @@ func newThreadFixture(t *testing.T) *threadFixture {
 			if in.CWD == "/limited" || in.Model == "restricted" {
 				values = []string{"ask"}
 			}
+			if in.Model == "small" || in.Model == "low-only" {
+				return harnesskit.Capabilities{Harness: in.Name, Mode: in.Mode, Installed: true, Fields: map[string]harnesskit.Field{
+					"permission_mode": {Values: values}, "model": {Support: harnesskit.Supported, Values: []string{"small", "low-only"}}, "effort": {Support: harnesskit.Supported, Values: []string{"low"}},
+				}}, nil
+			}
 			return harnesskit.Capabilities{Harness: in.Name, Mode: in.Mode, Installed: in.Name != "codex" || !s.missing.Load(), Fields: map[string]harnesskit.Field{
 				"permission_mode": {Values: values}, "model": {Values: []string{"listed"}},
 			}}, nil
@@ -974,5 +979,35 @@ func TestTUINewThreadReverseReplies(t *testing.T) {
 	f := m.top().form
 	if f.values["permission_mode"] != "ask" || f.values["model"] != "early" {
 		t.Fatal(f.values)
+	}
+}
+
+func TestTUIChangeModelChecksEffortBeforeUnload(t *testing.T) {
+	s := newThreadFixture(t)
+	m := s.workspace(t)
+	m.form("thread update", map[string]string{"id": "abc", "run_id": "run", "session_id": "sess", "harness": "codex", "cwd": "/old", "model": "small", "effort": "high"})
+	p := m.top()
+	threadPick(t, m, "model", "low-only")
+	m.submit(p)
+	threadKeys(m, tea.KeyDown, tea.KeyEnter)
+	if !strings.Contains(m.View().Content, "supported effort") {
+		t.Fatal(m.View().Content)
+	}
+}
+
+func TestTUIClearEffortFromPicker(t *testing.T) {
+	s := newThreadFixture(t)
+	m := s.workspace(t)
+	m.form("thread update", map[string]string{"id": "abc", "harness": "codex", "cwd": "/old", "model": "low-only", "effort": "high"})
+	threadPick(t, m, "effort", "Native default")
+	if m.top().form.values["effort"] != "" {
+		t.Fatal("did not clear effort")
+	}
+}
+
+func TestTUIRejectsAnUnroutableExplicitModel(t *testing.T) {
+	check := threadCheck{requiredModel: true, query: threadQuery{model: "unknown/free"}}
+	if field, problem := check.problem(""); field != "model" || problem == "" {
+		t.Fatal("model selection was still unverified")
 	}
 }
