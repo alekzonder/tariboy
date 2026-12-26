@@ -46,6 +46,10 @@ test("createsOnSelectedServer", async () => {
   change("Permissions", "default");
   change("Model", "custom");
   fireEvent.blur(screen.getByLabelText("Model"));
+  expect(screen.getByLabelText("Model").getAttribute("aria-busy")).toBe("true");
+  expect(
+    (screen.getByLabelText("Permissions") as HTMLSelectElement).value,
+  ).toBe("default");
   change("Effort", "high");
   await waitFor(() => expect(create().hasAttribute("disabled")).toBe(false));
   expect(inspect).toHaveBeenLastCalledWith("B", {
@@ -57,6 +61,7 @@ test("createsOnSelectedServer", async () => {
   fireEvent.click(create());
   fireEvent.submit(screen.getByLabelText("Directory").closest("form")!);
   await waitFor(() => expect(createB).toHaveBeenCalledOnce());
+  await waitFor(() => expect(create().getAttribute("aria-busy")).toBe("true"));
   expect(createB).toHaveBeenCalledWith({
     cwd: "/work",
     title: "Audit",

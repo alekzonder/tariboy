@@ -1351,12 +1351,37 @@ body.tariboy {
   }
   @media (prefers-reduced-motion: no-preference) {
     .progress-icon {
-      animation: tb-loading-turn 0.85s linear infinite;
+      animation: tb-rotate var(--tb-spin) linear infinite;
     }
   }
 }
-@keyframes tb-loading-turn {
-  to {
-    transform: rotate(360deg);
+
+.tariboy {
+  button[data-placeholder] {
+    position: relative;
+    min-width: 6em;
+    > * {
+      visibility: hidden;
+    }
+    &::before {
+      content: "";
+      position: absolute;
+      inset: calc(50% - 6px) 7px;
+      background: var(--tb-color-subtle);
+      border-radius: 5px;
+    }
+  }
+  .inspect-input {
+    display: flex;
+    align-items: center;
+    position: relative;
+    input[aria-busy] {
+      padding-right: 36px;
+    }
+    svg {
+      position: absolute;
+      right: 10px;
+      pointer-events: none;
+    }
   }
 }

@@ -1,5 +1,6 @@
-import { expect, test } from "vitest";
-import { mergePages } from "./pages";
+import { renderHook } from "@testing-library/react";
+import { vi, expect, test } from "vitest";
+import { mergePages, useThreadPages } from "./pages";
 import type { CoreThreadGetResult } from "@tariboy/core-client";
 
 test("pages across servers with equal timestamps and IDs, in both directions", () => {
@@ -36,4 +37,33 @@ test("pages across servers with equal timestamps and IDs, in both directions", (
   expect(
     mergePages(page(0, 10), { ...second.rows[0], direction: "at" }).page,
   ).toBe(1);
+});
+const watch = vi.hoisted(() => vi.fn());
+vi.mock("@tariboy/ui-sdk", () => ({ useWorkspaceWatch: watch }));
+test("retains the page only while the same profile changes cursor", () => {
+  const thread = { id: "42", updated_at: "now" } as CoreThreadGetResult;
+  const page = {
+    serverId: "A",
+    value: { total: 1, rank: 0, offset: 0, items: [thread] },
+  };
+  const pending = { data: [], errors: [], isLoading: true };
+  watch
+    .mockReturnValueOnce({ ...pending, data: [page], isLoading: false })
+    .mockReturnValue(pending);
+  const view = renderHook(
+    ({ key, selected }) =>
+      useThreadPages(key, selected ? { thread, serverId: "A" } : undefined),
+    { initialProps: { key: "A", selected: true } },
+  );
+  view.rerender({ key: "A", selected: false });
+  expect(view.result.current.rows).toHaveLength(1);
+  view.rerender({ key: "B", selected: false });
+  expect(view.result.current.rows).toHaveLength(0);
+  watch
+    .mockReturnValueOnce({ ...pending, data: [page], isLoading: false })
+    .mockReturnValueOnce({ ...pending, isLoading: false });
+  view.rerender({ key: "B", selected: true });
+  view.rerender({ key: "B", selected: false });
+  expect(view.result.current.rows).toHaveLength(0);
+  view.unmount();
 });

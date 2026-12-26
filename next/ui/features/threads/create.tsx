@@ -1,9 +1,12 @@
+import { useWhileLoading } from "./loading";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type {
   CoreThreadCreateParams,
   CoreThreadGetResult,
 } from "@tariboy/core-client";
 import {
+  Skeleton,
+  Spinner,
   Button,
   Combobox,
   EmptyState,
@@ -242,7 +245,7 @@ export function Fields({
           error={unavailable}
         />
       ) : isLoading ? (
-        <p role="status">Loading harnesses…</p>
+        <Skeleton label="Loading harnesses…" rows={4} />
       ) : !names.length ? (
         <ValidationMessage>
           No session harness is installed on this server.
@@ -304,14 +307,8 @@ function Submit({
 }) {
   return (
     <FormFooter>
-      <Button type="submit" variant="action" disabled={!ready || pending}>
-        {edit
-          ? pending
-            ? "Saving…"
-            : "Save settings"
-          : pending
-            ? "Creating…"
-            : "Create thread"}
+      <Button type="submit" variant="action" busy={pending} disabled={!ready}>
+        {edit ? "Save settings" : "Create thread"}
       </Button>
     </FormFooter>
   );
@@ -342,7 +339,7 @@ function Settings(props: SettingsProps) {
   if (!query)
     return (
       <>
-        <p role="status">Checking settings…</p>
+        <Skeleton label="Checking settings…" rows={3} />
         <Submit edit={!!props.thread} />
       </>
     );
@@ -379,7 +376,13 @@ function Inspection({
     { ...query, name, mode: "session" },
     { serverId },
   );
-  const fields = data?.Fields;
+  const { profileId } = useConnection(serverId);
+  const checking = (!current && !draft) || isLoading;
+  const fields = useWhileLoading(
+    JSON.stringify([serverId, profileId, cwd, name]),
+    cwd === query.cwd ? data?.Fields : undefined,
+    checking,
+  );
   const server = serverName(useServers(), serverId);
   const modes = fields?.permission_mode?.Values ?? [];
 
@@ -399,7 +402,9 @@ function Inspection({
     data.Mode === "session" &&
     (!preferences || data.Harness === name);
   const choice =
-    (ready || thread) && modes.includes(requested) ? requested : "";
+    (ready || thread || checking || !!draft) && modes.includes(requested)
+      ? requested
+      : "";
   function input(
     field: "model" | "effort",
     value: string,
@@ -417,33 +422,38 @@ function Inspection({
       setDraft(undefined);
       preferences?.accept(name, field, next.trim());
     }
+    const busy = field === "model" && checking;
     return (
-      <Combobox
-        {...props}
-        value={editing ? draft.value : value}
-        onChange={(event) => {
-          const next = event.target.value;
-          if (!preferences) return set(next);
-          // Native datalist selection can replace text without an input type.
-          const type = (event.nativeEvent as InputEvent).inputType;
-          if (
-            suggestions.includes(next) &&
-            (!type || type === "insertReplacementText")
-          )
-            commit(next);
-          else setDraft({ field, value: next });
-        }}
-        onBlur={() => {
-          if (editing) commit(draft.value);
-        }}
-        onKeyDown={(event) => {
-          if (!editing || event.nativeEvent.isComposing) return;
-          if (event.key === "Escape") setDraft(undefined);
-          else if (event.key === "Enter") commit(draft.value);
-          else return;
-          event.preventDefault();
-        }}
-      />
+      <span className="inspect-input">
+        <Combobox
+          aria-busy={busy || undefined}
+          {...props}
+          value={editing ? draft.value : value}
+          onChange={(event) => {
+            const next = event.target.value;
+            if (!preferences) return set(next);
+            // Native datalist selection can replace text without an input type.
+            const type = (event.nativeEvent as InputEvent).inputType;
+            if (
+              suggestions.includes(next) &&
+              (!type || type === "insertReplacementText")
+            )
+              commit(next);
+            else setDraft({ field, value: next });
+          }}
+          onBlur={() => {
+            if (editing) commit(draft.value);
+          }}
+          onKeyDown={(event) => {
+            if (!editing || event.nativeEvent.isComposing) return;
+            if (event.key === "Escape") setDraft(undefined);
+            else if (event.key === "Enter") commit(draft.value);
+            else return;
+            event.preventDefault();
+          }}
+        />
+        {busy && <Spinner />}
+      </span>
     );
   }
   return (
@@ -470,9 +480,7 @@ function Inspection({
           ]}
         />
       </Field>
-      {!current || isLoading ? (
-        <p role="status">Checking settings…</p>
-      ) : error ? (
+      {!current || isLoading ? null : error ? (
         <ActionError server={server} error={error} />
       ) : !ready || !modes.length ? (
         <ValidationMessage>

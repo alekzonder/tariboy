@@ -4,6 +4,7 @@ import type {
   CoreThreadPageResult,
 } from "@tariboy/core-client";
 import { useWorkspaceWatch } from "@tariboy/ui-sdk";
+import { useWhileLoading } from "./loading";
 import { threadPage } from "./api";
 
 export const pageSize = 20;
@@ -88,6 +89,11 @@ export function useThreadPages(profileKey: string, selected?: Row) {
       : { limit: pageSize },
   );
   const result = mergePages(list.data, cursor);
+  const display = useWhileLoading(
+    profileKey,
+    result,
+    list.isLoading && !list.data.length && !list.errors.length,
+  );
   function change(step: -1 | 1) {
     const edge = result.rows.at(step === 1 ? -1 : 0);
     if (edge)
@@ -104,7 +110,7 @@ export function useThreadPages(profileKey: string, selected?: Row) {
     for (const cwd of value.projects ?? []) projects.push({ serverId, cwd });
   return {
     ...list,
-    ...result,
+    ...display,
     change,
     projects: projects
       .filter(

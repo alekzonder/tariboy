@@ -13,7 +13,13 @@ import {
   TextInput,
   ValidationMessage,
 } from "@tariboy/design-system";
-import { Link, useApiAvailable, useMutation, useQuery } from "@tariboy/ui-sdk";
+import {
+  useConnection,
+  Link,
+  useApiAvailable,
+  useMutation,
+  useQuery,
+} from "@tariboy/ui-sdk";
 import type {
   CoreHarnessInspectResult,
   CoreThreadGetResult as Thread,
@@ -21,6 +27,7 @@ import type {
 } from "@tariboy/core-client";
 import { harnessInspect, harnessList, threadUpdate, threadUnload } from "./api";
 import type { NewThreadSettings } from "./new-thread-settings";
+import { useWhileLoading } from "./loading";
 import { ActionError } from "./permissions";
 
 const labels: Record<string, string> = {
@@ -78,6 +85,7 @@ export function SessionChoices({
   busy,
   children,
 }: SessionProps) {
+  const { profileId } = useConnection(serverId);
   const list = useQuery(harnessList, {}, { serverId });
   const available = useApiAvailable({
     serverId,
@@ -109,7 +117,8 @@ export function SessionChoices({
   const effort = saved?.effort ?? values.effort ?? thread?.effort ?? "";
   const locked = !!thread?.run_id || !!thread?.request_id;
   // Editing a path can spawn a native process for every keystroke.
-  const [directory, inspect] = useState(cwd);
+  const [typed, inspect] = useState(cwd);
+  const directory = thread ? typed : cwd;
   useEffect(() => {
     if (cwd === directory) return;
     const timer = setTimeout(() => inspect(cwd), 220);
@@ -121,7 +130,7 @@ export function SessionChoices({
     error?: Error | null,
     loading?: boolean,
   ) {
-    const fields = data?.Fields;
+    const fields = data?.Fields ?? previous;
     const modes = fields?.permission_mode?.Values ?? [];
     const keep = !!thread && name === thread.harness && !requested;
     const valid =
@@ -138,7 +147,7 @@ export function SessionChoices({
       if (locked) return null;
       if (list.error || error)
         return <ActionError server={server} error={list.error || error} />;
-      if (list.isLoading) return <p role="status">Loading harnesses…</p>;
+      if (list.isLoading) return null;
       if (!names.length)
         return (
           <ValidationMessage>
@@ -158,8 +167,7 @@ export function SessionChoices({
             Enter an absolute path on this server.
           </ValidationMessage>
         );
-      if (cwd !== directory || loading)
-        return <p role="status">Checking settings…</p>;
+      if (cwd !== directory || loading) return null;
       if (!valid || (!modes.length && !keep))
         return (
           <ValidationMessage>
@@ -185,6 +193,8 @@ export function SessionChoices({
         label: capitalize(key),
         value,
         custom: true,
+        busy: key === "model" && loading && !!previous,
+        placeholder: list.isLoading || (!!loading && !previous),
         disabled:
           (!enabled && !correctModel) || field?.Support === "unsupported",
         options: [
@@ -207,6 +217,7 @@ export function SessionChoices({
       feedback: feedback(),
       harness: {
         label: "Harness",
+        placeholder: list.isLoading,
         value: name,
         options: names.map((value) => ({ value, label: harnessName(value) })),
         disabled: busy || locked || !!thread?.session_id || !names.length,
@@ -220,7 +231,8 @@ export function SessionChoices({
       effort: custom("effort", effort),
       permissions: {
         label: "Permissions",
-        value: permission,
+        placeholder: list.isLoading || (!!loading && !previous),
+        value: loading && modes.includes(requested) ? requested : permission,
         options: [
           ...(!permission
             ? [
@@ -252,6 +264,11 @@ export function SessionChoices({
     harnessInspect,
     { cwd, name, model, mode: "session" },
     { serverId: enabled ? serverId : "" },
+  );
+  const previous = useWhileLoading(
+    JSON.stringify([serverId, profileId, cwd, name]),
+    enabled ? inspection.data?.Fields : undefined,
+    enabled && inspection.isLoading,
   );
   return enabled
     ? render(inspection.data, inspection.error, inspection.isLoading)
@@ -351,6 +368,7 @@ export function SessionSettings({
                 {loaded ? (
                   <Button
                     variant="outlined"
+                    busy={unload.isPending}
                     disabled={busy || !!thread.request_id}
                     onClick={() => void unload.mutate({ id }).catch(() => {})}
                   >
@@ -359,6 +377,7 @@ export function SessionSettings({
                 ) : (
                   <Button
                     variant="action"
+                    busy={update.isPending}
                     disabled={!ready || Object.keys(patch).length === 1}
                     onClick={() =>
                       void update.mutate(patch).then(

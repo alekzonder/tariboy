@@ -19,6 +19,7 @@ type Props = {
   className?: string;
   disabled?: boolean;
   busy?: boolean;
+  placeholder?: boolean;
   searchable?: boolean;
   custom?: boolean;
 };
@@ -29,6 +30,7 @@ export function Choice({
   change,
   children,
   className = "choice-field",
+  placeholder,
   busy,
   disabled,
   searchable: allowSearch,
@@ -159,9 +161,10 @@ export function Choice({
       <Button
         ref={trigger}
         className={"choice " + className}
-        aria-label={label + ": " + text}
+        aria-label={label + ": " + (placeholder ? "Loading…" : text)}
+        data-placeholder={placeholder || undefined}
         title={label}
-        disabled={disabled || busy}
+        disabled={disabled || busy || placeholder}
         aria-busy={busy || undefined}
         aria-haspopup="listbox"
         aria-expanded={open}
