@@ -370,3 +370,35 @@ func TestRemoveAgent(t *testing.T) {
 		t.Fatal(u, err)
 	}
 }
+
+func TestResponsesStreamWithoutEventStreamHeader(t *testing.T) {
+	const events = "event: response.created\ndata: {\"type\":\"response.created\"}\n\n" +
+		"event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":3,\"output_tokens\":7}}}\n\n"
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, events)
+	}))
+	defer provider.Close()
+	p := start(t, filepath.Join(t.TempDir(), "proxy"), Config{OpenAIURL: provider.URL, OpenAIKey: "test"})
+	endpoint := prepare(t, p, "a", "1")["TARIBOY_PROXY_URL"] + "/responses"
+	if got := post(t, endpoint, 200); got != events {
+		t.Fatalf("stream changed: %q", got)
+	}
+	u, err := p.Usage(t.Context(), "a", "1")
+	if err != nil || u.Requests != 1 || u.InputTokens != 3 || u.OutputTokens != 7 {
+		t.Fatal(u, err)
+	}
+}
+
+func TestResponsesModelErrorKeepsOnlyTheCode(t *testing.T) {
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		io.WriteString(w, `{"detail":"secret-key","error":{"code":"model_not_found","message":"secret-key"}}`)
+	}))
+	defer provider.Close()
+	p := start(t, filepath.Join(t.TempDir(), "proxy"), Config{OpenAIURL: provider.URL, OpenAIKey: "secret-key"})
+	got := post(t, prepare(t, p, "a", "1")["OPENAI_BASE_URL"]+"/responses", 400)
+	if !strings.Contains(got, "model_not_found") || strings.Contains(got, "secret-key") {
+		t.Fatal(got)
+	}
+}

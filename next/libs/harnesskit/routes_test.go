@@ -1,6 +1,7 @@
 package harnesskit
 
 import (
+	"context"
 	"encoding/json"
 	"maps"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestNativeProxyRoutes(t *testing.T) {
@@ -227,5 +229,65 @@ func TestCodexRejectsConflictingProxyConfirmation(t *testing.T) {
 		if confirmsCodexProxy(pair[0], pair[1]) {
 			t.Fatal("accepted conflicting provider selection", pair)
 		}
+	}
+}
+
+func TestOpenCodeBuiltinRoutes(t *testing.T) {
+	c := processFixture(t, "opencode", "session", `case "$1" in
+debug) if [ "$OPENCODE_DISABLE_PROJECT_CONFIG" = 1 ]; then echo '{}'; elif test -n "$PROJECT"; then echo "$PROJECT"; else echo '{}'; fi;;
+models) printf 'kimi-code-plan-global/chat\nunknown/free\nopenai/large\n';;
+esac`)
+	c.Model = "kimi-code-plan-global/chat"
+	routes, err := c.ProxyRoutes(t.Context())
+	want := Route{Provider: "openai", BaseURL: "https://api.kimi.ai/coding/v1"}
+	if err != nil || len(routes) != 1 || routes["kimi-code-plan-global"] != want {
+		t.Errorf("missing native API route: %v, %v", routes, err)
+	}
+	for _, override := range []string{
+		`{"options":{"baseURL":"https://untrusted.example"}}`,
+		`{"npm":"@ai-sdk/anthropic"}`,
+	} {
+		project := c
+		project.Env = append(slices.Clone(c.Env), `PROJECT={"provider":{"kimi-code-plan-global":`+override+`}}`)
+		if _, err := project.ProxyRoutes(t.Context()); err == nil {
+			t.Fatal("accepted project override")
+		}
+	}
+	c.Env = append(c.Env, `OPENCODE_AUTH_CONTENT={"kimi-code-plan-global":{"type":"oauth"}}`)
+	if _, err := c.ProxyRoutes(t.Context()); err != ErrUnsupported {
+		t.Fatal(err)
+	}
+}
+
+func TestOpenCodeIndependentProbes(t *testing.T) {
+	c := processFixture(t, "opencode", "session", `
+case "$1" in
+debug) test "$OPENCODE_DB" = :memory: || exit 1;;
+models) test -n "$OPENCODE_DB" && test "$OPENCODE_DB" != :memory: && test "$OPENCODE_DB" != "$HOME/account.db" || exit 1
+echo "$OPENCODE_DB" >"$HOME/model-db";;
+esac
+case "$1:$OPENCODE_DISABLE_PROJECT_CONFIG:$OPENCODE_CONFIG_CONTENT" in
+debug:1:*) echo '{}' >"$HOME/operator"; cat "$HOME/operator";;
+debug::) until test -s "$HOME/operator"; do sleep .01; done; echo '{"model":"openai/test"}';;
+debug::*) until test -f "$HOME/catalog"; do sleep .01; done; echo "$OPENCODE_CONFIG_CONTENT";;
+models:*) touch "$HOME/catalog"; echo openai/test;;
+esac`)
+	c.Env = append(c.Env, "OPENCODE_DB="+c.env("HOME")+"/account.db")
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	routes, err := c.ProxyRoutes(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Proxy = &Proxy{Routes: routes, BaseURL: "http://127.0.0.1:4567/lease/v1"}
+	if err = c.prepareProxy(ctx); err != nil {
+		t.Fatal(err)
+	}
+	path, err := os.ReadFile(filepath.Join(c.env("HOME"), "model-db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Dir(strings.TrimSpace(string(path)))); !os.IsNotExist(err) {
+		t.Fatal("catalog database was not isolated or removed", err)
 	}
 }

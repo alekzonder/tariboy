@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -34,7 +35,19 @@ func (c Config) openCodeProbe(ctx context.Context, args ...string) ([]byte, erro
 	if env == nil {
 		env = os.Environ()
 	}
+	// Parallel metadata commands must not race migrations in the user's database.
 	cmd.Env = append(c.nativeEnv(env), c.Skills.Env...)
+	db := ":memory:"
+	if args[0] == "models" {
+		// In-memory mode hides providers configured through native login.
+		dir, err := os.MkdirTemp("", "harnesskit-catalog-")
+		if err != nil {
+			return nil, ErrRejected
+		}
+		defer os.RemoveAll(dir)
+		db = filepath.Join(dir, "models.db")
+	}
+	cmd.Env = append(cmd.Env, "OPENCODE_DB="+db)
 	out := &boundedOutput{remaining: 2 << 20}
 	cmd.Stdout = out
 	if cmd.Run() != nil || out.remaining == 0 {
@@ -125,7 +138,12 @@ func (cfg *openCodeSettings) addProvider(id string, p object) error {
 	return nil
 }
 
+const kimiGlobal = "kimi-code-plan-global"
+
 func (p openCodeProvider) protocol(id string) (string, error) {
+	if id == kimiGlobal && p.npm == "" {
+		return "openai", nil
+	}
 	switch p.npm {
 	case "@ai-sdk/openai", "@ai-sdk/openai-compatible":
 		return "openai", nil
@@ -179,17 +197,6 @@ func (cfg openCodeSettings) selected() (map[string]openCodeProvider, error) {
 }
 
 func (c Config) openCodeRoutes(ctx context.Context) (map[string]Route, error) {
-	cfg, err := c.openCodeSelection(ctx)
-	if err != nil {
-		return nil, err
-	}
-	selected, err := cfg.selected()
-	if err != nil {
-		return nil, err
-	}
-	if err = c.openCodeAuth(selected); err != nil {
-		return nil, err
-	}
 	// A project cannot authorize its own upstream. Probe a private empty
 	// directory as well, even if the CLI ignores DISABLE_PROJECT_CONFIG.
 	dir, err := os.MkdirTemp("", "harnesskit-config-")
@@ -203,8 +210,27 @@ func (c Config) openCodeRoutes(ctx context.Context) (map[string]Route, error) {
 		operator.Env = os.Environ()
 	}
 	operator.Env = append(slices.Clone(operator.Env), "OPENCODE_DISABLE_PROJECT_CONFIG=1")
-	trusted, err := operator.readOpenCode(ctx)
+	var trusted openCodeSettings
+	var trustedErr error
+	var probes sync.WaitGroup
+	probes.Go(func() { trusted, trustedErr = operator.readOpenCode(ctx) })
+	cfg, err := c.openCodeSelection(ctx)
+	probes.Wait()
 	if err != nil {
+		return nil, err
+	}
+	if trustedErr != nil {
+		return nil, trustedErr
+	}
+	id, _, _ := strings.Cut(cfg.main, "/")
+	if _, err := cfg.providers[id].protocol(id); err != nil && c.Mode == "session" {
+		return nil, c.missingOpenCodeModel(ctx, cfg, trusted)
+	}
+	selected, err := cfg.selected()
+	if err != nil {
+		return nil, err
+	}
+	if err = c.openCodeAuth(selected); err != nil {
 		return nil, err
 	}
 	routes := map[string]Route{}
@@ -218,6 +244,37 @@ func (c Config) openCodeRoutes(ctx context.Context) (map[string]Route, error) {
 	return routes, nil
 }
 
+// ModelRequired reports routable choices without picking a provider on behalf of the operator.
+type ModelRequired struct{ Models []string }
+
+func (*ModelRequired) Error() string {
+	return "Choose an OpenCode model or set a default in the OpenCode profile."
+}
+
+func (c Config) missingOpenCodeModel(ctx context.Context, cfg, trusted openCodeSettings) error {
+	required := &ModelRequired{}
+	catalog, err := c.openCodeProbe(ctx, "models")
+	if err != nil {
+		return err
+	}
+	allowed := map[string]bool{}
+	for _, model := range strings.Fields(string(catalog)) {
+		id, name, _ := strings.Cut(model, "/")
+		if !routeID.MatchString(id) || name == "" || strings.ContainsAny(name, "{}\r\n") {
+			continue
+		}
+		if _, seen := allowed[id]; !seen {
+			p := cfg.providers[id]
+			_, err := c.openCodeRoute(id, p, trusted.providers[id])
+			allowed[id] = err == nil && c.openCodeAuth(map[string]openCodeProvider{id: p}) == nil
+		}
+		if allowed[id] {
+			required.Models = append(required.Models, model)
+		}
+	}
+	return required
+}
+
 func (c Config) openCodeRoute(id string, p, operator openCodeProvider) (Route, error) {
 	family, err := p.protocol(id)
 	if err != nil {
@@ -228,6 +285,12 @@ func (c Config) openCodeRoute(id string, p, operator openCodeProvider) (Route, e
 	}
 	base := operator.base
 	standard := ""
+	if id == kimiGlobal && operator.npm == "" {
+		if p.npm != "" && p.npm != "@ai-sdk/openai-compatible" {
+			return Route{}, ErrUnsupported
+		}
+		standard = "https://api.kimi.ai/coding/v1"
+	}
 	if id == "openai" || id == "anthropic" {
 		if family != id {
 			return Route{}, ErrUnsupported
@@ -341,7 +404,12 @@ func (c Config) localProvider(id string) string {
 }
 
 func (c Config) verifyOpenCode(ctx context.Context, cfg openCodeSettings, selected map[string]openCodeProvider) error {
+	var catalog []byte
+	var catalogErr error
+	var probes sync.WaitGroup
+	probes.Go(func() { catalog, catalogErr = c.openCodeProbe(ctx, "models") })
 	actual, err := c.readOpenCode(ctx)
+	probes.Wait()
 	if err != nil || actual.main != cfg.main || actual.small != cfg.small {
 		return ErrRejected
 	}
@@ -351,12 +419,12 @@ func (c Config) verifyOpenCode(ctx context.Context, cfg openCodeSettings, select
 			return ErrRejected
 		}
 	}
-	catalog, err := c.openCodeProbe(ctx, "models")
-	if err != nil {
-		return err
+	if catalogErr != nil {
+		return catalogErr
 	}
 	seen := map[string]bool{}
-	for _, m := range strings.Fields(string(catalog)) {
+	models := strings.Fields(string(catalog))
+	for _, m := range models {
 		id, _, _ := strings.Cut(m, "/")
 		if _, ok := selected[id]; !ok {
 			return ErrRejected
@@ -367,6 +435,20 @@ func (c Config) verifyOpenCode(ctx context.Context, cfg openCodeSettings, select
 		if !seen[m] {
 			return ErrRejected
 		}
+	}
+	if caps := c.discovery; caps != nil {
+		provider, _, qualified := strings.Cut(caps.Model, "/")
+		model := caps.Fields["model"]
+		model.Support = Supported
+		if caps.Model == "" {
+			model.Default = actual.main
+		}
+		for _, m := range models {
+			if !qualified || strings.HasPrefix(m, provider+"/") {
+				model.Values = append(model.Values, m)
+			}
+		}
+		caps.Fields["model"] = model
 	}
 	return nil
 }

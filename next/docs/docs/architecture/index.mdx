@@ -172,7 +172,9 @@ the authenticated RPC WebSocket. Supply `{"id":"ID"}` or include the last
 in the same watch table and works with `daemon.unwatch`. The acknowledgment
 is true. Notifications may arrive first and contain the thread ID, run_id,
 seq, gap and ordered events. Sequence numbers are local to the run.
-The daemon polls the bounded shim buffer every 100 ms. It rechecks access
+The daemon polls the bounded shim buffer every 100 ms. During standalone
+session startup a batch can contain the new run ID and no events while the
+shim opens its socket. Keep the subscription open. The daemon rechecks access
 on writes and disconnects slow peers. Ten consecutive failed reads also
 disconnect the peer so a missing shim socket cannot silently stall a watch.
 The CLI retries the subscription up to 20 times without cursor progress,

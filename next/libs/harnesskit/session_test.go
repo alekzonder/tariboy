@@ -408,6 +408,9 @@ func TestChild(t *testing.T) {
 				reply(obj{"thread": obj{"id": "native"}})
 			}
 		case "model/list":
+			if params["includeHidden"] == true {
+				return
+			}
 			if params["cursor"] == nil {
 				reply(obj{"nextCursor": "more", "data": []any{obj{"model": "other"}}})
 				continue
@@ -469,6 +472,10 @@ func TestChild(t *testing.T) {
 			switch os.Getenv("CODEX_TURNS") {
 			case "":
 				w.Encode(obj{"id": id, "error": obj{"code": -32601}})
+				continue
+			case "failed":
+				failure := obj{"codexErrorInfo": "modelNotFound", "message": "secret-key"}
+				reply(obj{"data": []any{obj{"id": "a", "items": []any{obj{"type": "userMessage", "id": "p"}}, "status": "failed", "error": failure}, obj{"id": "b", "items": []any{obj{"type": "agentMessage", "id": "r", "text": "ok"}}}}})
 				continue
 			case "denied":
 				w.Encode(obj{"id": id, "error": obj{"code": -32603}})
@@ -1067,5 +1074,32 @@ func TestIdleOnly(t *testing.T) {
 	nextEvent(t, s, "delta")
 	if err := s.SendIdle("reject", "second"); err != ErrBusy {
 		t.Fatal(err)
+	}
+}
+
+func TestCodexThreadFailure(t *testing.T) {
+	for code, want := range map[string]string{"modelNotFound": "model", "contextWindowExceeded": "context", "unauthorized": "sign in", "usageLimitExceeded": "limit", "other": "provider"} {
+		s := Session{id: "a", turn: "b", codex: true, events: make(chan Event, 1)}
+		failure := object{"codexErrorInfo": code, "message": "secret-key"}
+		s.codexUpdate(frame{Method: "turn/completed", Params: object{"threadId": "a", "turn": object{"id": "b", "error": failure, "status": "failed"}}})
+		event := <-s.events
+		if event.Status != "failed" || !strings.Contains(strings.ToLower(event.Text), want) || strings.Contains(event.Text, "secret-key") {
+			t.Errorf("%s: %+v", code, event)
+		}
+	}
+}
+
+func TestCodexFailureStaysWithItsTurn(t *testing.T) {
+	c := fake(t, "codex")
+	c.SessionID = "native"
+	c.Env = append(c.Env, "READ_ONLY=1", "CODEX_TURNS=failed")
+	events, err := ReadHistory(t.Context(), c)
+	if err != nil || len(events) != 3 || events[1].Detail != "model_not_found" || strings.Contains(events[1].Text, "secret-key") || events[1].Kind != "error" || events[1].RequestID != "a" || events[2].Text != "ok" {
+		t.Fatal(events, err)
+	}
+	s := Session{id: "native", turn: "a", codex: true, events: make(chan Event, 1)}
+	s.codexUpdate(frame{Method: "turn/completed", Params: object{"threadId": "native", "turn": object{"id": "a", "status": "failed", "error": object{"codexErrorInfo": "modelNotFound"}}}})
+	if e := <-s.events; e.ItemID == "" || e.ItemID != events[1].ItemID || e.Text != events[1].Text {
+		t.Fatal(e, events)
 	}
 }

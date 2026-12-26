@@ -28,6 +28,9 @@ for line in sys.stdin:
  if method=="initialize": send(id=m["id"],result=dict(protocolVersion=1,_meta=dict(steering=dict(supported=mode=="steer")),agentInfo=dict(version="2.5.1"),agentCapabilities=dict(loadSession=not os.path.exists("volatile"))))
  elif method=="session/new": send(id=m["id"],result=dict(sessionId=session,configOptions=[dict(id="model",currentValue=model)]))
  elif method=="session/load":
+  if os.path.exists("hold-history"):
+   import time
+   while os.path.exists("hold-history"): time.sleep(.01)
   if mode=="temporary": sys.exit()
   if mode=="lost" or os.path.exists("lost"): send(id=m["id"],error=dict(code=-32002,message="Resource not found",data=dict(sessionId=session)))
   else:

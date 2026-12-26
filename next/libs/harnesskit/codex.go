@@ -177,12 +177,39 @@ func CodexErrorModel(message string) string {
 	return ""
 }
 
+func codexErrorCode(failure object) string {
+	switch reason := str(failure, "codexErrorInfo"); reason {
+	case "modelNotFound":
+		return codexModelNotFound
+	case "contextWindowExceeded", "unauthorized", "usageLimitExceeded":
+		return reason
+	}
+	return ""
+}
+
+// A failed turn has no separate item in thread/turns/list.
+func codexTurnError(turn, code string) Event {
+	e := Event{Kind: "error", Status: "failed", Detail: code, ItemID: "error/" + turn}
+	switch code {
+	case codexModelNotFound:
+		e.Text = "Selected model unavailable. Choose a different model and retry."
+	case "contextWindowExceeded":
+		e.Text = "Conversation exceeds the model context window. Shorten the input or start a new thread."
+	case "unauthorized":
+		e.Text = "Provider authorization failed. Check credentials or sign in again."
+	case "usageLimitExceeded":
+		e.Text = "Provider usage limit reached. Check the quota before retrying."
+	default:
+		e.Text = "Check model settings and provider access before retrying."
+	}
+	return e
+}
+
 func (s *Session) codexFailure(e object) {
-	s.errorCode, s.errorMessage = "", ""
-	if !s.iteration || str(e, "codexErrorInfo") != "modelNotFound" {
+	s.errorCode, s.errorMessage = codexErrorCode(e), ""
+	if s.errorCode != codexModelNotFound {
 		return
 	}
-	s.errorCode = codexModelNotFound
 	message := str(e, "message")
 	if s.configuredModel != "" && CodexErrorModel(message) == s.configuredModel {
 		s.errorMessage = message
@@ -309,8 +336,7 @@ func (s *Session) codexHistory(ctx context.Context) ([]Event, error) {
 	p := object{"threadId": s.id, "sortDirection": "asc", "itemsView": "full"}
 	method := "thread/turns/list"
 	var events []Event
-	add := func(turn string, item object) {
-		e := codexItem(item)
+	add := func(turn string, e Event) {
 		if e.Kind == "" {
 			return
 		}
@@ -334,14 +360,18 @@ func (s *Session) codexHistory(ctx context.Context) ([]Event, error) {
 		}
 		for _, row := range list(r, "data") {
 			if method == "thread/items/list" {
-				add(str(row, "turnId"), child(row, "item"))
+				add(str(row, "turnId"), codexItem(child(row, "item")))
 				continue
 			}
 			if _, ok := row["items"].([]any); !ok || str(row, "id") == "" {
 				return nil, ErrUnsupported
 			}
+			turn := str(row, "id")
 			for _, item := range list(row, "items") {
-				add(str(row, "id"), item)
+				add(turn, codexItem(item))
+			}
+			if str(row, "status") == "failed" {
+				add(turn, codexTurnError(turn, codexErrorCode(child(row, "error"))))
 			}
 		}
 		cursor := str(r, "nextCursor")

@@ -40,7 +40,7 @@ type Config struct {
 
 	Mode           string `json:"mode,omitempty"`
 	Iteration      bool   `json:"iteration,omitempty"`
-	discovery      bool
+	discovery      *Capabilities
 	Harness        string         `json:"harness"`
 	CWD            string         `json:"cwd"`
 	SessionID      string         `json:"session_id,omitempty"`

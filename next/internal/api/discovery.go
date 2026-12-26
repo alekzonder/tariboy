@@ -33,7 +33,7 @@ type inspection struct {
 
 type suggestions struct {
 	at                        time.Time
-	version                   string
+	version, notice           string
 	model, effort, permission harnesskit.Field
 }
 
@@ -42,6 +42,7 @@ type discoveryCache struct {
 	managed bool
 	mu      sync.Mutex
 	entries map[[32]byte]suggestions
+	pending map[[32]byte]chan struct{}
 }
 
 func (d *discoveryCache) environment() []string {
@@ -78,11 +79,81 @@ func (d *discoveryCache) inspect(ctx context.Context, p inspectRequest) (inspect
 		result.Notice = "This harness only provides static settings"
 		return result, nil
 	}
-	if d.managed {
+	return d.query(ctx, c, result, p.Refresh)
+}
+
+func (d *discoveryCache) query(ctx context.Context, c harnesskit.Config, result inspection, refresh bool) (inspection, error) {
+	key, known := discoveryKey(c, d.managed)
+	d.mu.Lock()
+	if known {
+		for d.pending[key] != nil {
+			done := d.pending[key]
+			d.mu.Unlock()
+			select {
+			case <-ctx.Done():
+				return inspection{}, ctx.Err()
+			case <-done:
+				refresh = false
+			}
+			d.mu.Lock()
+		}
+	}
+	old, found := d.entries[key]
+	// A failed refresh must not make the next reader see stale choices as fresh.
+	if found && refresh {
+		old.at = time.Time{}
+		d.entries[key] = old
+	}
+	if known && found && time.Since(old.at) < 5*time.Minute {
+		d.mu.Unlock()
+		result.apply(old)
+		result.Notice = old.notice
+		return result, nil
+	}
+	if known {
+		if d.pending == nil {
+			d.pending = make(map[[32]byte]chan struct{})
+		}
+		d.pending[key] = make(chan struct{})
+		defer func() {
+			d.mu.Lock()
+			close(d.pending[key])
+			delete(d.pending, key)
+			d.mu.Unlock()
+		}()
+	}
+	d.mu.Unlock()
+	result, cache, err := discover(ctx, c, result, d.managed)
+	if ctx.Err() != nil {
+		return inspection{}, ctx.Err()
+	}
+	if err != nil {
+		result.Notice = discoveryNotice(err)
+		if known && found {
+			result.apply(old)
+			result.Stale = true
+		}
+	} else if known && cache {
+		d.remember(key, result)
+	}
+	return result, nil
+}
+
+func discover(ctx context.Context, c harnesskit.Config, result inspection, managed bool) (inspection, bool, error) {
+	if managed {
 		routes, err := c.ProxyRoutes(ctx)
 		if err != nil {
-			result.Notice = "Cannot verify the proxy route for these settings"
-			return result, nil
+			var missing *harnesskit.ModelRequired
+			if errors.As(err, &missing) {
+				result.Notice = missing.Error()
+				model := result.Fields["model"]
+				model.Support, model.Default, model.Values = harnesskit.Supported, "", missing.Models
+				result.Fields["model"] = model
+				return result, len(missing.Models) != 0, nil
+			} else {
+				result.Notice = "Cannot verify the proxy route for these settings"
+			}
+			return result, false, nil
 		}
 		// Apply managed settings without granting discovery a live lease.
 		c.Proxy = &harnesskit.Proxy{Routes: routes, BaseURL: "http://127.0.0.1:0/v1"}
@@ -91,51 +162,29 @@ func (d *discoveryCache) inspect(ctx context.Context, p inspectRequest) (inspect
 			result.Version = checked.Version
 			result.Fields["permission_mode"] = checked.Fields["permission_mode"]
 			result.Notice = "Managed discovery requires proxy support in this mode"
-			return result, nil
+			return result, false, nil
 		}
-	}
-	return d.query(ctx, c, result, p.Refresh)
-}
-
-func (d *discoveryCache) query(ctx context.Context, c harnesskit.Config, result inspection, refresh bool) (inspection, error) {
-	key, known := discoveryKey(c)
-	d.mu.Lock()
-	old, found := d.entries[key]
-	// A failed refresh must not make the next reader see stale choices as fresh.
-	if found && refresh {
-		old.at = time.Time{}
-		d.entries[key] = old
-	}
-	d.mu.Unlock()
-	if known && found && time.Since(old.at) < 5*time.Minute {
-		result.apply(old)
-		return result, nil
 	}
 	var err error
 	result.Capabilities, err = harnesskit.Discover(ctx, c)
-	if ctx.Err() != nil {
-		return inspection{}, ctx.Err()
-	}
 	if !safeVersion.MatchString(result.Version) {
 		result.Version = ""
 	}
 	if err != nil {
-		result.Notice = discoveryNotice(err)
-		if known && found {
-			result.apply(old)
-			result.Stale = true
-		}
-		return result, nil
+		return result, false, err
 	}
-	model, effort := result.Fields["model"], result.Fields["effort"]
-	if len(model.Values) == 0 && len(effort.Values) == 0 {
+	if len(result.Fields["model"].Values) == 0 && len(result.Fields["effort"].Values) == 0 {
 		result.Notice = "No suggestions reported by the CLI"
-		return result, nil
+		return result, false, nil
 	}
-	if known && cacheable(model) && cacheable(effort) {
-		d.store(key, suggestions{time.Now(), result.Version, model, effort, result.Fields["permission_mode"]})
+	return result, true, nil
+}
+
+func (d *discoveryCache) remember(key [32]byte, r inspection) {
+	model, effort := r.Fields["model"], r.Fields["effort"]
+	if cacheable(model) && cacheable(effort) {
+		d.store(key, suggestions{time.Now(), r.Version, r.Notice, model, effort, r.Fields["permission_mode"]})
 	}
-	return result, nil
 }
 
 func (r *inspection) apply(s suggestions) {
@@ -191,7 +240,7 @@ func (d *discoveryCache) store(key [32]byte, s suggestions) {
 }
 
 // Hash settings instead of retaining project paths, environment or credentials.
-func discoveryKey(c harnesskit.Config) ([32]byte, bool) {
+func discoveryKey(c harnesskit.Config, managed bool) ([32]byte, bool) {
 	var key [32]byte
 	bin, err := c.Executable()
 	if err != nil {
@@ -213,7 +262,7 @@ func discoveryKey(c harnesskit.Config) ([32]byte, bool) {
 	}
 	h := sha256.New()
 	enc := json.NewEncoder(h)
-	enc.Encode([]any{bin, info.ModTime(), info.Size(), c.Harness, c.Mode, c.Model, c.CWD, cwd, c.Proxy != nil, env})
+	enc.Encode([]any{bin, info.ModTime(), info.Size(), c.Harness, c.Mode, c.Model, c.CWD, cwd, managed, env})
 	for _, path := range settingsFiles(cwd, env) {
 		enc.Encode(path)
 		data, ok := settingDigest(path)

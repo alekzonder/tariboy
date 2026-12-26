@@ -120,11 +120,24 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, token string, ro
 		forwardConnect(w, resp, c)
 		return
 	}
-	if c.Route != "/v1/models" && resp.StatusCode == 200 && strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
-		p.forwardStream(w, resp.Body, c)
+	body := bufio.NewReader(resp.Body)
+	if c.Route != "/v1/models" && resp.StatusCode == 200 && isEventStream(resp.Header, c.Route, body) {
+		p.forwardStream(w, body, c)
 		return
 	}
-	p.forwardJSON(w, resp, c)
+	p.forwardJSON(w, body, c)
+}
+
+func isEventStream(header http.Header, route string, body *bufio.Reader) bool {
+	if strings.HasPrefix(header.Get("Content-Type"), "text/event-stream") {
+		return true
+	}
+	if route != "/v1/responses" {
+		return false
+	}
+	// Some Responses endpoints send SSE with a JSON content type.
+	prefix, _ := body.Peek(6)
+	return bytes.HasPrefix(prefix, []byte("event:")) || bytes.HasPrefix(prefix, []byte("data:"))
 }
 
 func quotaProbe(data []byte) bool {
@@ -183,20 +196,30 @@ func (w capture) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
-func (p *Proxy) forwardJSON(w http.ResponseWriter, resp *http.Response, c *Call) {
+func (p *Proxy) forwardJSON(w http.ResponseWriter, body io.Reader, c *Call) {
 	var usage counts
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
+	data, err := io.ReadAll(io.LimitReader(body, maxResponse+1))
 	if c.Bodies {
 		c.Response = data[:min(len(data), maxResponse)]
 	}
 	c.Partial = err != nil || len(data) > maxResponse || !json.Valid(data)
-	valid := !c.Partial && usage.observe(data) == nil && resp.StatusCode == 200
+	valid := !c.Partial && usage.observe(data) == nil && c.HTTPStatus == 200
 	if c.Route != "/v1/models" && (valid || usage.in > 0 || usage.out > 0 || usage.cacheRead > 0 || usage.cacheWrite > 0) && !p.record(c, usage) {
 		http.Error(w, "accounting unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	if !valid {
-		status := resp.StatusCode
+		status := c.HTTPStatus
+		// Codex needs a structured error code. Never forward provider diagnostics.
+		if !c.Partial && c.Route == "/v1/responses" && (status == 400 || status == 404) {
+			var payload struct{ Error struct{ Code string } }
+			if json.Unmarshal(data, &payload) == nil && payload.Error.Code == "model_not_found" {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(status)
+				io.WriteString(w, `{"error":{"code":"model_not_found","message":"Selected model unavailable."}}`)
+				return
+			}
+		}
 		if status < 400 {
 			status = 502
 		}

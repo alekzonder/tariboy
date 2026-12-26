@@ -178,7 +178,11 @@ func (s *Session) finish(kind, status string) {
 		s.accepted = true
 	}
 	s.outcome = status
-	s.emit(Event{Kind: kind, Status: status})
+	e := Event{Kind: kind, Status: status}
+	if kind == "error" && status == "failed" && !s.iteration && s.codex {
+		e = codexTurnError(s.turn, s.errorCode)
+	}
+	s.emit(e)
 	s.turn = ""
 	s.toolStarts = nil
 	s.acpEchoSuppressed = nil

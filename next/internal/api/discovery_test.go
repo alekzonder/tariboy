@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -28,7 +29,7 @@ func TestDiscoveryCache(t *testing.T) {
 case "$1" in
 --version) exit 1;;
 --help) echo --standalone;;
-debug) echo "$OPENCODE_CONFIG_CONTENT";;
+debug) echo debug >> "$HOME/probes"; echo "$OPENCODE_CONFIG_CONTENT";;
 models)
 echo probe >> "$HOME/count"
 if test -n "$OPENCODE_CONFIG"; then cat "$OPENCODE_CONFIG"; exit; fi
@@ -40,7 +41,11 @@ case "$OPENCODE_CONFIG_CONTENT" in *openai/small*) echo openai/small;; esac;;
 acp)
 case "$OPENCODE_CONFIG_CONTENT" in *127.0.0.1:1/v1*) exit 1;; esac
 read line
-echo '{"id":1,"result":{"protocolVersion":1}}'
+echo '{"id":1,"result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"delete":{}}}}}'
+read line
+test -n "$XDG_DATA_HOME" && test "$XDG_DATA_HOME" != "$HOME/.local/share" || exit 1
+test "$OPENCODE_DB" = :memory: || exit 1
+echo '{"id":2,"result":{"sessionId":"probe","configOptions":[{"id":"model","currentValue":"provider/test"},{"id":"effort","currentValue":"default","options":[{"value":"low"},{"value":"high"}]}]}}'
 cat >/dev/null;;
 esac
 `
@@ -65,7 +70,15 @@ esac
 			t.Fatal(got)
 		}
 	}
-	probe(1, false, false)
+	var group sync.WaitGroup
+	for range 6 {
+		group.Go(func() {
+			if _, err := d.inspect(t.Context(), p); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	group.Wait()
 	probe(1, false, false)
 	p.Refresh = true
 	probe(2, false, false)
@@ -115,6 +128,8 @@ esac
 		}
 	})
 	d.managed = true
+	t.Setenv("OPENCODE_DB", filepath.Join(home, "account.db"))
+	p.Mode = "session"
 	p.Model = "alias"
 	got, err := d.inspect(t.Context(), p)
 	if err != nil || got.Notice == "" || got.Stale || len(got.Fields["model"].Values) != 0 {
@@ -130,6 +145,27 @@ esac
 		if err != nil || got.Notice != "" || got.Model != p.Model || !slices.Equal(got.Fields["model"].Values, want) {
 			t.Fatalf("managed inspection of %q: %+v, %v", p.Model, got, err)
 		}
+		if p.Model != "" && got.Fields["model"].Default == p.Model {
+			t.Error("selected model reported as implicit default")
+		}
+		if !slices.Equal(got.Fields["effort"].Values, []string{"low", "high"}) {
+			t.Errorf("missing per-model ACP choices: %v", got.Fields["effort"])
+		}
+		before, _ := os.ReadFile(filepath.Join(home, "probes"))
+		cached, err := d.inspect(t.Context(), p)
+		after, _ := os.ReadFile(filepath.Join(home, "probes"))
+		if err != nil || cached.Notice != "" || string(before) != string(after) {
+			t.Fatalf("cached inspection relaunched OpenCode: %q -> %q (%v)", before, after, err)
+		}
+	}
+	t.Setenv("OPENCODE_CONFIG_CONTENT", `{"provider":{"provider":{"npm":"@ai-sdk/openai","options":{"baseURL":"http://127.0.0.1:1/v1"}}}}`)
+	p.Model = ""
+	first, err := d.inspect(t.Context(), p)
+	before, _ := os.ReadFile(filepath.Join(home, "probes"))
+	second, nextErr := d.inspect(t.Context(), p)
+	after, _ := os.ReadFile(filepath.Join(home, "probes"))
+	if err != nil || nextErr != nil || first.Notice == "" || first.Notice != second.Notice || len(second.Fields["model"].Values) != 2 || string(before) != string(after) {
+		t.Errorf("missing required model choices not reused: %+v -> %+v (%v %v)", first, second, err, nextErr)
 	}
 }
 
@@ -208,6 +244,29 @@ esac`
 		count, _ := os.ReadFile(filepath.Join(cwd, "count"))
 		if err != nil || !got.Installed || len(got.Fields["model"].Values) != 1 || strings.Count(string(count), "probe") != 1 {
 			t.Fatalf("step %d: probes %q, got %+v err %v", i, count, got, err)
+		}
+	}
+}
+
+func TestMissingOpenCodeDefault(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", home+":"+os.Getenv("PATH"))
+	t.Setenv("OPENCODE_AUTH_CONTENT", `{"openai":{"type":"oauth"},"kimi-code-plan-global":{"type":"api"}}`)
+	script := `#!/bin/sh
+case "$1" in
+debug) echo '{}';;
+models) test "$OPENCODE_DB" != :memory: || { echo unknown/free; exit; }; printf 'kimi-code-plan-global/chat\nunknown/free\nopenai/large\n';;
+*) exit 1;;
+esac`
+	if err := os.WriteFile(filepath.Join(home, "opencode"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	d := discoveryCache{managed: true}
+	for _, model := range []string{"", "unknown/free"} {
+		got, err := d.inspect(t.Context(), inspectRequest{Name: "opencode", Mode: "session", CWD: home, Model: model})
+		if err != nil || !slices.Equal(got.Fields["model"].Values, []string{"kimi-code-plan-global/chat"}) || !got.RequiresProxyModel || got.Fields["model"].Default != "" || !strings.Contains(got.Notice, "Choose") {
+			t.Fatal(got, err)
 		}
 	}
 }
