@@ -40,7 +40,7 @@ import {
   useWatch,
   useWorkspaceContext,
 } from "@tariboy/ui-sdk";
-import { Folder, X } from "lucide-react";
+import { ChevronDown, Folder, X } from "lucide-react";
 import {
   serverName,
   threadCancel,
@@ -59,6 +59,9 @@ import {
 import { rejected, useDraft } from "./delivery";
 import { useThreadConversation } from "./source";
 
+export const ThreadPanel = createContext<
+  { open: () => void; preview?: CoreThreadGetResult } | undefined
+>(undefined);
 export const InitialPrompt = createContext<
   | { text: string; attachments?: FirstAttachments; consumed: () => void }
   | undefined
@@ -82,10 +85,14 @@ export function Thread() {
     paused,
     status === "connected" && !!error && !current,
   );
+  const panel = useContext(ThreadPanel);
   const thread =
     (current && model.thread) ??
     (status === "offline" || status === "connecting" || isLoading
-      ? model.thread
+      ? (model.thread ??
+        (isLoading && panel?.preview?.id === params.id
+          ? panel.preview
+          : undefined))
       : undefined);
   const initial = useContext(InitialPrompt);
   const server = serverName(useServers(), serverId!);
@@ -135,7 +142,7 @@ export function Thread() {
             {initial && !initial.attachments ? (
               <Prompt>{initial.text}</Prompt>
             ) : (
-              <Skeleton label="Loading thread…" rows={3} />
+              <Skeleton label="Loading conversation…" rows={3} />
             )}
           </div>
         </div>
@@ -173,6 +180,7 @@ export function Thread() {
       serverId={serverId!}
       model={model}
       paused={paused}
+      opening={!current && isLoading && status === "connected" && !stale}
       thread={thread}
     />
   );
@@ -186,9 +194,11 @@ function ConnectedThread({
   serverId,
   model,
   paused,
+  opening,
   thread,
 }: {
   server: string;
+  opening: boolean;
   selection: ReturnType<typeof useFiles>;
   draft: string;
   setDraft: (text: string) => void;
@@ -209,6 +219,7 @@ function ConnectedThread({
     <ConversationView
       thread={thread}
       paused={paused}
+      opening={opening}
       server={server}
       selection={selection}
       decisions={{
@@ -227,6 +238,24 @@ function ConnectedThread({
       }}
     />
   );
+}
+
+function turnFailure(status: string, detail?: string) {
+  if (status === "rejected") return "The harness rejected this message.";
+  if (status === "uncertain")
+    return "Delivery status unknown. Check the conversation before sending again.";
+  switch (detail) {
+    case "model_not_found":
+      return "Selected model unavailable. Choose a different model and retry.";
+    case "contextWindowExceeded":
+      return "Conversation exceeds the model context window. Shorten the input or start a new thread.";
+    case "unauthorized":
+      return "Provider authorization failed. Check credentials or sign in again.";
+    case "usageLimitExceeded":
+      return "Provider usage limit reached. Check the quota before retrying.";
+    default:
+      return "Turn failed. Check model settings and provider access before retrying.";
+  }
 }
 
 const Item = memo(function Item({
@@ -250,11 +279,7 @@ const Item = memo(function Item({
     if (item.Kind === "error")
       return (
         <ValidationMessage>
-          {item.Status === "rejected"
-            ? "The harness rejected this message."
-            : item.Status === "uncertain"
-              ? "Delivery status unknown. Check the conversation before sending again."
-              : "The harness could not complete this turn."}
+          {turnFailure(item.Status, item.Detail)}
         </ValidationMessage>
       );
     if (item.Kind === "tool")
@@ -266,7 +291,12 @@ const Item = memo(function Item({
             else expanded.delete(id);
           }}
           kind="command"
-          title={[item.Detail || "Tool call", item.Status]
+          title={[
+            item.Detail || "Tool call",
+            ["inProgress", "in_progress", "running"].includes(item.Status)
+              ? "Running"
+              : item.Status,
+          ]
             .filter(Boolean)
             .join(" · ")}
           text={[item.Command, item.Call, item.Text, item.OutputPreview]
@@ -362,9 +392,13 @@ function Feed({
     reading.top = el.scrollTop;
     const top = el.getBoundingClientRect().top;
     const children = column.current!.children;
-    const index = ids.findIndex(
-      (_, i) => children[i + 1].getBoundingClientRect().bottom > top,
-    );
+    let index = 0,
+      end = ids.length;
+    while (index < end) {
+      const mid = Math.floor((index + end) / 2);
+      if (children[mid + 1].getBoundingClientRect().bottom > top) end = mid;
+      else index = mid + 1;
+    }
     reading.anchor = ids[index] ?? "";
     if (reading.anchor)
       reading.offset = children[index + 1].getBoundingClientRect().top - top;
@@ -390,6 +424,7 @@ function Feed({
       if (reading.following) el.scrollTop = el.scrollHeight;
     });
     observer.observe(el);
+    observer.observe(column.current!);
     return () => observer.disconnect();
   }, [reading]);
   useLayoutEffect(() => {
@@ -473,9 +508,10 @@ function Feed({
                 .join("\n")}
             </Prompt>
           ) : (
-            isLoading &&
             !ids.length &&
-            !notice && <Skeleton label="Loading conversation…" rows={3} />
+            ((isLoading && !notice) || model.thread?.status === "starting") && (
+              <Skeleton label="Loading conversation…" rows={3} />
+            )
           )}
           {requests && (
             <div ref={cards} tabIndex={-1}>
@@ -511,6 +547,7 @@ const harnessNames: Record<string, string> = {
 
 export function ConversationView({
   paused = false,
+  opening = false,
   selection,
   thread,
   server,
@@ -529,6 +566,7 @@ export function ConversationView({
   setDraft: (text: string) => void;
   selection?: ReturnType<typeof useFiles>;
   paused?: boolean;
+  opening?: boolean;
   cancel: () => void;
   cancelling?: boolean;
   cancelError?: Error | null;
@@ -536,16 +574,27 @@ export function ConversationView({
 }) {
   const input = useRef<HTMLTextAreaElement>(null);
   const { delivery, activeTurn, permissions } = model;
+  const settings = useContext(ThreadPanel)?.open;
+  const selectionLabel = [
+    thread.model || "Default model",
+    thread.effort || "Default effort",
+  ].join(" · ");
   const harness = harnessNames[thread.harness] ?? thread.harness;
   const waiting = permissions.length > 0 || thread.status === "permission";
+  const starting = thread.status === "starting";
   const stopping = cancelling || thread.status === "cancelling";
+  const stopped =
+    thread.status === "ready" &&
+    ["interrupted", "cancelled", "canceled"].includes(thread.reason ?? "");
   const files = selection?.files ?? [];
   const fileCount = delivery?.attachments?.files.length ?? files.length;
   const blocked =
-    paused || model.isLoading || !!model.streamError || !!stopping;
+    paused || starting || model.isLoading || !!model.streamError || !!stopping;
   const upload = useUpload(thread, model, selection, blocked, setDraft, paused);
   const batches = useBatches(selection?.api, thread.id, model.items);
   const initial = useContext(InitialPrompt);
+  const loadingHistory =
+    !model.ids.length && !activeTurn && (opening || model.isLoading);
   const sending = !!delivery && !delivery.error;
   const preparing = !!initial && !delivery;
   const started = useRef(false);
@@ -571,7 +620,7 @@ export function ConversationView({
     if (!canSend) return;
     if (files.length) void upload.send(draft, files);
     else {
-      void model.send(draft);
+      void model.send(draft, undefined, activeTurn);
       setDraft("");
     }
     input.current?.focus();
@@ -582,7 +631,7 @@ export function ConversationView({
     if (!delivery || differentProject) return;
     if (delivery.attachments)
       void upload.send(delivery.text, delivery.attachments.files, delivery);
-    else void model.send(delivery.text);
+    else void model.send(delivery.text, undefined, activeTurn);
     input.current?.focus();
   }
   function edit() {
@@ -643,6 +692,7 @@ export function ConversationView({
             preparing ||
             stopping ||
             upload.uploading ||
+            loadingHistory ||
             (!paused && model.sent) ? (
               <span className="delivery-status" role="status">
                 {sending ? (
@@ -660,14 +710,24 @@ export function ConversationView({
                     Uploading {fileCount} {fileCount === 1 ? "file" : "files"}{" "}
                     to {server}…
                   </>
+                ) : loadingHistory ? (
+                  <>
+                    <Spinner /> Loading history…
+                  </>
                 ) : (
                   model.sent
                 )}
               </span>
             ) : delivery?.error && !activeTurn ? null : (
               <Activity
-                state={paused ? "stale" : thread.status}
-                busy={!paused && !!activeTurn && !waiting}
+                state={
+                  paused && !opening
+                    ? "stale"
+                    : stopped
+                      ? "Turn stopped · Ready"
+                      : thread.status
+                }
+                busy={!paused && (starting || !!activeTurn) && !waiting}
               />
             )}
           </>
@@ -788,21 +848,29 @@ export function ConversationView({
           submit={submit}
           inputRef={input}
           placeholder={
-            model.ids.length ? "Ask a follow-up" : "Send your first message"
+            thread.status !== "new" ||
+            model.ids.length ||
+            delivery ||
+            initial ||
+            loadingHistory
+              ? "Ask a follow-up"
+              : "Send your first message"
           }
         >
           <HarnessMark name={harness} />
           <strong>{harness}</strong>
-          <span
-            style={{
-              minWidth: 0,
-              overflow: "hidden",
-              whiteSpace: "nowrap",
-              textOverflow: "ellipsis",
-            }}
+          <Button
+            className="thread-model"
+            aria-label={"Model and effort: " + selectionLabel}
+            title={selectionLabel}
+            aria-haspopup="dialog"
+            disabled={!settings || paused}
+            onClick={settings}
           >
-            {[thread.model, thread.effort].filter(Boolean).join(" · ")}
-          </span>
+            <span>{thread.model || "Default model"}</span>
+            <span>· {thread.effort || "Default effort"}</span>
+            <ChevronDown />
+          </Button>
           {upload.uploading ? (
             <IconButton
               variant="send"

@@ -76,6 +76,27 @@ type SessionProps = {
   children: (choices: Controls) => ReactNode;
 };
 
+export function needsModel(data?: CoreHarnessInspectResult) {
+  return !!data?.RequiresProxyModel && data.Fields?.model?.Default === "";
+}
+
+export function settingProblem(
+  data: CoreHarnessInspectResult | undefined,
+  effort: string,
+) {
+  if (needsModel(data)) return data?.Notice || "Choose a model.";
+  const field = data?.Fields?.effort;
+  if (
+    effort &&
+    (field?.Support === "unsupported" ||
+      (field?.Support === "supported" &&
+        field.Values?.length &&
+        !field.Values.includes(effort) &&
+        effort !== field.Default))
+  )
+    return "Choose a supported effort or the harness default for this model.";
+}
+
 export function SessionChoices({
   preferences,
   thread,
@@ -115,7 +136,10 @@ export function SessionChoices({
     (thread ? (thread.permission_mode ?? "") : "ask");
   const model = saved?.model ?? values.model ?? thread?.model ?? "";
   const effort = saved?.effort ?? values.effort ?? thread?.effort ?? "";
-  const locked = !!thread?.run_id || !!thread?.request_id;
+  const locked =
+    !!thread?.request_id ||
+    thread?.status === "starting" ||
+    thread?.status === "generating";
   // Editing a path can spawn a native process for every keystroke.
   const [typed, inspect] = useState(cwd);
   const directory = thread ? typed : cwd;
@@ -142,7 +166,8 @@ export function SessionChoices({
     const permission =
       (valid && modes.includes(requested)) || locked ? requested : "";
     const enabled = !!valid && !busy && !list.stale && !inspection.stale;
-    const ready = enabled && (!!permission || keep);
+    const problem = settingProblem(data, effort);
+    const ready = enabled && !problem && (!!permission || keep);
     function feedback() {
       if (locked) return null;
       if (list.error || error)
@@ -174,6 +199,7 @@ export function SessionChoices({
             {data?.Notice || "No session settings are available."}
           </ValidationMessage>
         );
+      if (problem) return <ValidationMessage>{problem}</ValidationMessage>;
       if (!permission && !keep)
         return (
           <ValidationMessage>
@@ -192,20 +218,27 @@ export function SessionChoices({
       return {
         label: capitalize(key),
         value,
-        custom: true,
+        custom:
+          key === "model" ||
+          (field?.Support !== "unsupported" &&
+            !(field?.Support === "supported" && field.Values?.length)),
         busy: key === "model" && loading && !!previous,
         placeholder: list.isLoading || (!!loading && !previous),
         disabled:
-          (!enabled && !correctModel) || field?.Support === "unsupported",
+          (!enabled && !correctModel) ||
+          (field?.Support === "unsupported" && !value) ||
+          (key === "effort" && needsModel(data)),
         options: [
           {
             value: "",
-            label:
-              format(fallback) ||
-              (thread ? "Harness default" : capitalize(key)),
+            label: fallback
+              ? "Default · " + format(fallback)
+              : thread
+                ? "Harness default"
+                : capitalize(key),
           },
           ...(field?.Values ?? [])
-            .filter((item) => item && item !== fallback)
+            .filter(Boolean)
             .map((value) => ({ value, label: format(value) })),
         ],
         change: (choice) => change(key, choice.trim()),
@@ -220,7 +253,12 @@ export function SessionChoices({
         placeholder: list.isLoading,
         value: name,
         options: names.map((value) => ({ value, label: harnessName(value) })),
-        disabled: busy || locked || !!thread?.session_id || !names.length,
+        disabled:
+          busy ||
+          locked ||
+          !!thread?.run_id ||
+          !!thread?.session_id ||
+          !names.length,
         change: (harness) => {
           if (preferences) preferences.accept(harness);
           else if (harness !== name)
@@ -295,6 +333,10 @@ export function SessionSettings({
   const root = useRef<HTMLDivElement>(null);
   const cwd = thread.session_id ? thread.cwd : (directory ?? thread.cwd);
   const loaded = !!thread.run_id || !!thread.request_id;
+  const active =
+    !!thread.request_id ||
+    thread.status === "starting" ||
+    thread.status === "generating";
   const busy = stale || unload.isPending || update.isPending;
   const error = unload.error || update.error;
   return (
@@ -334,7 +376,14 @@ export function SessionSettings({
             "effort",
             "permission_mode",
           ] as const) {
+            if (key === "permission_mode" && !params[key]) continue;
             if (params[key] !== (thread[key] ?? "")) patch[key] = params[key];
+          }
+          const changed = Object.keys(patch).length > 1;
+          async function apply() {
+            if (loaded) await unload.mutate({ id });
+            await update.mutate(patch);
+            if (root.current) close();
           }
           return (
             <>
@@ -349,9 +398,9 @@ export function SessionSettings({
               {feedback}
               {loaded && (
                 <p>
-                  {thread.request_id
+                  {active
                     ? "Wait for the current turn to finish before changing settings."
-                    : "Unload the session to edit settings. Your conversation and draft will stay here."}
+                    : "Applying changes unloads the idle session. Your next message resumes this conversation with the new settings."}
                 </p>
               )}
               {error && <ActionError server={server} error={error} />}
@@ -365,11 +414,11 @@ export function SessionSettings({
                   <Trash2 />
                   Delete thread
                 </Link>
-                {loaded ? (
+                {loaded && (!changed || active) ? (
                   <Button
                     variant="outlined"
                     busy={unload.isPending}
-                    disabled={busy || !!thread.request_id}
+                    disabled={busy || active}
                     onClick={() => void unload.mutate({ id }).catch(() => {})}
                   >
                     Unload session
@@ -377,18 +426,11 @@ export function SessionSettings({
                 ) : (
                   <Button
                     variant="action"
-                    busy={update.isPending}
-                    disabled={!ready || Object.keys(patch).length === 1}
-                    onClick={() =>
-                      void update.mutate(patch).then(
-                        () => {
-                          if (root.current) close();
-                        },
-                        () => {},
-                      )
-                    }
+                    busy={unload.isPending || update.isPending}
+                    disabled={!ready || !changed || active}
+                    onClick={() => void apply().catch(() => {})}
                   >
-                    Save changes
+                    {loaded ? "Unload and apply" : "Save changes"}
                   </Button>
                 )}
               </div>

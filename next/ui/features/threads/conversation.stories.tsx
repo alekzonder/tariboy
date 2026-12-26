@@ -87,10 +87,16 @@ const entries = [
 export function Preview({
   interrupted,
   status = "ready",
+  reason,
+  rows = entries,
+  loading,
   delivery,
 }: {
   status?: string;
+  reason?: string;
   interrupted?: boolean;
+  loading?: boolean;
+  rows?: SchemaCoreThreadEvent[];
   delivery?: { text: string; error?: Error };
 }) {
   const [draft, setDraft] = useState("");
@@ -99,16 +105,21 @@ export function Preview({
     permissions: status === "permission" ? permissions : undefined,
     ...thread,
     status,
-    request_id: status === "permission" ? "request" : undefined,
+    reason,
+    request_id: ["permission", "generating", "cancelling"].includes(status)
+      ? "request"
+      : undefined,
   });
   const [source] = useState<ConversationSource>(() => ({
     get: async () => thread,
     history: async () =>
-      interrupted
-        ? Array.from({ length: 40 }, (_, i) =>
-            event("message", "Reviewing file " + (i + 1), String(i)),
-          )
-        : entries,
+      loading
+        ? new Promise<never>(() => {})
+        : interrupted
+          ? Array.from({ length: 40 }, (_, i) =>
+              event("message", "Reviewing file " + (i + 1), String(i)),
+            )
+          : rows,
     watchEvents: async (_, _next, fail) => {
       if (interrupted) fail(new ConnectionError("Lost connection"));
       return async () => {};
@@ -124,7 +135,7 @@ export function Preview({
     source,
   );
   return (
-    <div style={{ height: "100dvh" }}>
+    <div style={{ height: "100dvh", background: "var(--tb-color-canvas)" }}>
       <ConversationView
         thread={current}
         server="Studio A"
@@ -137,7 +148,7 @@ export function Preview({
               }
             : model
         }
-        cancel={() => setThread({ ...thread, request_id: undefined })}
+        cancel={() => setThread({ ...thread, reason: "interrupted" })}
         decisions={{
           refresh: async () => current,
           respond: async ({ permission }) => {
@@ -181,5 +192,68 @@ export const Unknown = () => (
       text: "Check the session ID",
       error: new ConnectionError("Lost connection"),
     }}
+  />
+);
+
+const question = entries[0]!;
+const partial = event(
+  "delta",
+  "The action is allowed only after **approval**. The next step is to check the",
+  "answer",
+);
+const failure = {
+  ...event("error", "", "model-error"),
+  Status: "failed",
+  Detail: "model_not_found",
+};
+export const Empty = () => <Preview rows={[]} status="new" />;
+export const Starting = () => <Preview status="starting" />;
+export const LoadingHistory = () => <Preview loading />;
+export const WaitingForReply = () => (
+  <Preview status="generating" rows={[question]} />
+);
+export const Streaming = () => (
+  <Preview status="generating" rows={[question, partial]} />
+);
+export const RunningTool = () => (
+  <Preview
+    status="generating"
+    rows={[question, { ...entries[1]!, Status: "inProgress" }]}
+  />
+);
+export const Stopping = () => (
+  <Preview status="cancelling" rows={[question, partial]} />
+);
+export const Stopped = () => (
+  <Preview reason="cancelled" rows={[question, partial]} />
+);
+export const ModelUnavailable = () => <Preview rows={[question, failure]} />;
+export const Recovered = () => (
+  <Preview
+    rows={[
+      question,
+      failure,
+      event("user", question.Text, "retry"),
+      ...entries.slice(1),
+    ]}
+  />
+);
+export const LongHistory = () => (
+  <Preview
+    rows={[
+      ...Array.from({ length: 75 }, (_, n) =>
+        event(
+          n % 2 ? "user" : "message",
+          "Review item " + (n + 1) + " in the access checklist.",
+          String(n),
+        ),
+      ),
+      ...entries,
+      event(
+        "message",
+        "## Results\n\n- **Read** permissions cover one path.\n- **Edit** permissions are checked again.\n\n```ts\nconst result = await client.core.thread.respond({ id: thread.id, permission: request.PermissionID, choice: option.id });\n```",
+        "example",
+      ),
+    ]}
   />
 );

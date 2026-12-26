@@ -12,6 +12,7 @@ import {
   Failed,
   Interrupted,
   Preview,
+  RunningTool,
   Unknown,
 } from "./conversation.stories";
 
@@ -103,4 +104,48 @@ test("a pending follow-up owns the action until it is confirmed", async () => {
     screen.getByRole("button", { name: "Send" }).getAttribute("aria-busy"),
   ).toBe("true");
   expect(screen.queryByRole("button", { name: "Cancel turn" })).toBeNull();
+});
+
+test("loading a prior conversation does not advertise an empty ready thread", async () => {
+  render(<Preview loading />);
+  expect(await screen.findByText("Loading history…")).toBeTruthy();
+  expect(screen.queryByText("ready")).toBeNull();
+  expect(screen.getByLabelText("Message").getAttribute("placeholder")).not.toBe(
+    "Send your first message",
+  );
+});
+
+test("stopping a turn leaves a visible confirmation and a usable composer", async () => {
+  render(<Preview status="generating" />);
+  await screen.findByText("Respond");
+  fireEvent.click(screen.getByRole("button", { name: "Cancel turn" }));
+  expect(screen.getByText("Turn stopped · Ready")).toBeTruthy();
+  const input = screen.getByLabelText("Message");
+  fireEvent.change(input, { target: { value: "continue" } });
+  expect(
+    screen.getByRole("button", { name: "Send" }).hasAttribute("disabled"),
+  ).toBe(false);
+});
+
+test("running tools use a readable status", async () => {
+  render(<RunningTool />);
+  expect(
+    await screen.findByText("Read thread commands · Running"),
+  ).toBeTruthy();
+});
+
+test("opening a starting session keeps history loading and the draft unsent", async () => {
+  render(<Preview status="starting" />);
+  await screen.findByText(/Earlier messages/);
+  const input = screen.getByLabelText("Message");
+  expect(input.getAttribute("placeholder")).toBe("Ask a follow-up");
+  expect(
+    screen.getByRole("status", { name: "Loading conversation…" }),
+  ).toBeTruthy();
+  fireEvent.change(input, { target: { value: "after launch" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(screen.getByDisplayValue("after launch")).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "Send" }).hasAttribute("disabled"),
+  ).toBe(true);
 });

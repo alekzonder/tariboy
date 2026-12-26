@@ -240,7 +240,7 @@ test.each(["watch", "failure", "read"])(
     );
     await act(async () => view.result.current.send("check"));
     expect(view.result.current.sent).toBe("Sent");
-    expect(source.get).toHaveBeenCalledTimes(2);
+    expect(source.get).toHaveBeenCalledOnce();
     if (mode === "watch") view.rerender({ ...thread, request_id: "newer" });
     await act(async () =>
       mode === "failure"
@@ -254,6 +254,186 @@ test.each(["watch", "failure", "read"])(
       mode === "failure" ? undefined : mode === "watch" ? "newer" : "request",
     );
     expect(source.send).toHaveBeenCalledOnce();
+    view.unmount();
+  },
+);
+
+test("the initial replay waits for history instead of briefly showing replies without prompts", async () => {
+  const { source, ack, history, unsubscribe, emit } = setup();
+  const view = renderHook(() =>
+    useConversation({ ...ref, current: thread }, source),
+  );
+  await act(async () => ack.resolve(unsubscribe));
+  emit(event("message", "reply", 1));
+  expect(view.result.current.ids).toHaveLength(0);
+  await act(async () => history.resolve([event("user", "prompt", 1)]));
+  expect(Array.from(view.result.current.items.values(), (e) => e.Text)).toEqual(
+    ["prompt", "reply"],
+  );
+  view.unmount();
+});
+
+test("an OpenCode conversation opened mid-turn loads native history when idle", async () => {
+  const { source, ack, history, unsubscribe, emit } = setup();
+  const active = { ...thread, harness: "opencode" };
+  const view = renderHook(
+    (current: CoreThreadGetResult) =>
+      useConversation({ ...ref, current }, source),
+    { initialProps: active },
+  );
+  await act(async () => ack.resolve(unsubscribe));
+  emit(event("message", "working", 1));
+  expect(view.result.current.isLoading).toBe(false);
+  expect(source.history).not.toHaveBeenCalled();
+  view.rerender({ ...active, status: "ready", request_id: "" });
+  await act(async () => history.resolve([event("user", "older", 1)]));
+  expect(Array.from(view.result.current.items.values(), (e) => e.Text)).toEqual(
+    ["older", "working"],
+  );
+  view.unmount();
+});
+
+test("switching to a starting thread waits for a readable session and keeps live status", async () => {
+  const { source, ack, history, unsubscribe } = setup();
+  const starting = {
+    ...thread,
+    harness: "opencode",
+    status: "starting",
+    updated_at: "old",
+    request_id: "",
+  };
+  const view = renderHook(
+    (current: CoreThreadGetResult | undefined) =>
+      useConversation({ ...ref, current, paused: !current }, source),
+    { initialProps: starting as CoreThreadGetResult | undefined },
+  );
+  await act(async () => ack.resolve(unsubscribe));
+  expect(source.history).not.toHaveBeenCalled();
+  expect(view.result.current.isLoading).toBe(false);
+  view.rerender({
+    ...starting,
+    status: "generating",
+    request_id: "turn",
+    updated_at: "mid",
+  });
+  expect(source.history).not.toHaveBeenCalled();
+  view.rerender({
+    ...starting,
+    status: "ready",
+    updated_at: "new",
+    effort: "high",
+  });
+  await act(async () => history.resolve([event("user", "first", 1)]));
+  expect(source.history).toHaveBeenCalledOnce();
+  view.rerender(undefined);
+  expect(view.result.current.thread?.effort).toBe("high");
+  view.unmount();
+});
+
+test("failed launch before session creation does not report missing messages", async () => {
+  const { source, ack, unsubscribe } = setup();
+  const failed = {
+    ...thread,
+    status: "failed",
+    harness: "opencode",
+    run_id: "",
+    request_id: "",
+    session_id: "",
+    last_run_id: "run",
+  };
+  source.get.mockResolvedValue(failed);
+  const view = renderHook(() =>
+    useConversation({ ...ref, current: failed }, source),
+  );
+  await act(async () => ack.resolve(unsubscribe));
+  const [, onBatch] = source.watchEvents.mock.calls[0];
+  await act(async () =>
+    onBatch({
+      id: ref.id,
+      run_id: "",
+      seq: 0n,
+      events: null,
+      gap: true,
+    }),
+  );
+  expect(view.result.current.isLoading).toBe(false);
+  expect(view.result.current.notice).toBeUndefined();
+  expect(source.history).not.toHaveBeenCalled();
+  view.unmount();
+});
+
+test.each([true, false])(
+  "refreshes incomplete Codex history on turn completion, finished first %s",
+  async (finishFirst) => {
+    const { source, ack, history, unsubscribe, emit } = setup();
+    const view = renderHook(
+      (current: CoreThreadGetResult) =>
+        useConversation({ ...ref, current }, source),
+      { initialProps: thread },
+    );
+    const idle = {
+      ...thread,
+      status: "ready",
+      request_id: "",
+      updated_at: "done",
+    };
+    const msg = { ...event("message", "current", 1), ItemID: "msg" };
+    const earlier = { ...event("message", "earlier", 1), ItemID: "older" };
+    await act(async () => ack.resolve(unsubscribe));
+    emit(msg);
+    source.history.mockResolvedValue([earlier, msg]);
+    if (finishFirst) view.rerender(idle);
+    await act(async () => history.resolve([earlier]));
+    if (!finishFirst) view.rerender(idle);
+    await waitFor(() => expect(source.history).toHaveBeenCalledTimes(2));
+    expect(view.result.current.notice).toBeUndefined();
+    expect(
+      Array.from(view.result.current.items.values(), (e) => e.Text),
+    ).toEqual(["earlier", "current"]);
+    view.unmount();
+  },
+);
+
+test.each(["before", "during", "after"])(
+  "a resumed turn starting during the ready snapshot reconciles at idle, status arrives %s the read",
+  async (phase) => {
+    const { source, ack, history, unsubscribe, emit } = setup();
+    const starting = {
+      ...thread,
+      request_id: "",
+      status: "starting",
+      updated_at: "starting",
+    };
+    const view = renderHook(
+      (current: CoreThreadGetResult) =>
+        useConversation({ ...ref, current }, source),
+      { initialProps: starting },
+    );
+    await act(async () => ack.resolve(unsubscribe));
+    const idle = { ...starting, status: "ready", updated_at: "opened" };
+    const completed = { ...idle, updated_at: "completed" };
+    view.rerender(idle);
+    expect(source.history).toHaveBeenCalledOnce();
+    expect(view.result.current.isLoading).toBe(true);
+    expect(view.result.current.notice).toBeUndefined();
+    if (phase !== "after") view.rerender({ ...thread, updated_at: "active" });
+    const input = { ...event("user", "new", 1), client_request_id: "c" };
+    const before = { ...event("message", "old", 2), ItemID: "older" };
+    emit(input);
+    source.history.mockResolvedValue([
+      before,
+      { ...input, ItemID: "u", client_request_id: undefined },
+    ]);
+    if (phase === "before") view.rerender(completed);
+    await act(async () => history.resolve([before]));
+    expect(view.result.current.notice).toBeUndefined();
+    if (phase === "after") view.rerender({ ...thread, updated_at: "active" });
+    if (phase !== "before") view.rerender(completed);
+    await waitFor(() => expect(source.history).toHaveBeenCalledTimes(2));
+    expect(
+      Array.from(view.result.current.items.values(), (e) => e.Text),
+    ).toEqual(["old", "new"]);
+    expect(view.result.current.notice).toBeUndefined();
     view.unmount();
   },
 );

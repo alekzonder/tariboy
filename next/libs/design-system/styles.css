@@ -844,6 +844,27 @@ body.tariboy {
   .permission p {
     white-space: pre-wrap;
   }
+  .feed-shell .messages {
+    overflow-anchor: none;
+  }
+  .conversation .controls {
+    flex-wrap: nowrap;
+    .thread-model {
+      min-width: 0;
+      flex-shrink: 1;
+      gap: var(--tb-space-4);
+      padding: var(--tb-space-5);
+      white-space: nowrap;
+      span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      svg {
+        width: 12px;
+        height: 12px;
+      }
+    }
+  }
   .feed-shell {
     position: relative;
     display: flex;

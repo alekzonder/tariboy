@@ -7,6 +7,7 @@ import type {
 import {
   append,
   mergeHistory,
+  linkPrompts,
   promptKey,
   reconcile,
   type Timeline,
@@ -67,10 +68,29 @@ export function createConversation(
   let epoch = 0;
   let watched: CoreThreadGetResult | undefined;
   let atSend: CoreThreadGetResult | undefined;
+  let historyVersion: string | undefined;
+  let whenIdle: (() => void) | undefined;
   let checking: string | undefined;
   function watch(current?: CoreThreadGetResult) {
     if (current === watched) return;
     watched = current;
+    if (
+      current &&
+      state.thread &&
+      current.updated_at !== state.thread.updated_at
+    )
+      publish({ thread: current });
+    if (
+      current &&
+      !current.request_id &&
+      current.status !== "starting" &&
+      whenIdle &&
+      listeners.size
+    ) {
+      const refresh = whenIdle;
+      whenIdle = undefined;
+      refresh();
+    }
     checking = undefined;
     if (state.sent || state.confirmed)
       publish({ sent: undefined, confirmed: undefined });
@@ -129,6 +149,7 @@ export function createConversation(
   }
   function retireRun() {
     if (frame !== undefined) flush();
+    historyVersion = undefined;
     prior = state.items;
     boundaries.clear();
     live = new Map();
@@ -150,15 +171,20 @@ export function createConversation(
       sent: undefined,
       confirmed: undefined,
     });
-    async function refresh() {
+    async function refresh(
+      initial = false,
+      detached?: string,
+      launching = false,
+    ) {
       const request = ++read;
       const stale = () => token !== epoch || request !== read;
       let notice: string | undefined;
       try {
-        const thread = await source.get({ id });
+        const thread = (initial && watched) || (await source.get({ id }));
         if (stale()) return;
         if (observed && observed !== thread.run_id) {
           recovery = undefined;
+          flush();
           publish({
             isLoading: false,
             notice: "Native history may be incomplete.",
@@ -170,6 +196,46 @@ export function createConversation(
           retireRun();
         publish({ thread });
         if (
+          detached &&
+          thread.status === "unloaded" &&
+          thread.last_run_id === detached
+        ) {
+          // A clean unload changes the stream generation without losing any rows.
+          recovery = undefined;
+          historyVersion = thread.updated_at;
+          publish({ isLoading: false, notice: undefined });
+          return;
+        }
+        if (detached) missed = true;
+        if (
+          initial &&
+          !missed &&
+          historyVersion &&
+          historyVersion === thread.updated_at &&
+          !thread.request_id
+        ) {
+          // Only an empty view defers incoming events until this read.
+          if (!state.ids.length && live.size) flush();
+          publish({ isLoading: false });
+          return;
+        }
+        if (
+          thread.status === "starting" ||
+          (thread.harness === "opencode" && thread.request_id)
+        ) {
+          whenIdle = () =>
+            void refresh(true, undefined, thread.status === "starting");
+          if (!history.size && thread.session_id)
+            notice = "Earlier messages will load when this turn finishes.";
+        } else if (
+          thread.status === "failed" &&
+          !thread.session_id &&
+          !state.items.size &&
+          !live.size
+        ) {
+          // A rejected launch never opened a session or published messages.
+          missed = false;
+        } else if (
           !thread.session_id ||
           !(
             thread.history === "supported" ||
@@ -178,6 +244,10 @@ export function createConversation(
         ) {
           if (thread.status !== "new") notice = "Native history unavailable.";
         } else {
+          if (!state.ids.length && !state.isLoading)
+            publish({ isLoading: true, notice: undefined });
+          const through = launching ? BigInt(0) : (cursor?.after ?? BigInt(0));
+          const version = watched?.updated_at;
           const events = await source.history(
             thread.run_id ? { id, run_id: thread.run_id } : { id },
           );
@@ -190,16 +260,37 @@ export function createConversation(
             recovery,
             boundaries,
             prior,
+            watched && !missed && (launching || watched.updated_at !== version)
+              ? through
+              : undefined,
           );
           history = result.history;
           notice = result.notice;
-          flush();
+          // A resumed shim can report ready just before accepting the input.
+          if ((notice && thread.request_id) || result.advanced) {
+            if (
+              watched &&
+              ((initial && thread.request_id) ||
+                version !== watched.updated_at) &&
+              !watched.request_id &&
+              watched.status !== "starting"
+            ) {
+              void refresh(true);
+              return;
+            }
+            whenIdle = () => void refresh(true);
+          }
+          historyVersion =
+            thread.request_id || notice || result.advanced
+              ? undefined
+              : thread.updated_at;
         }
       } catch {
         notice = "Native history unavailable.";
       }
       if (stale()) return;
       recovery = undefined;
+      flush();
       publish({
         isLoading: false,
         notice:
@@ -223,6 +314,16 @@ export function createConversation(
         (same && batch.seq > after + BigInt(batch.events?.length ?? 0));
       gap = false;
       if (same && batch.seq <= after && !batch.gap) return;
+      const detached =
+        changed &&
+        !batch.run_id &&
+        !missed &&
+        !state.isLoading &&
+        !state.notice &&
+        !state.thread?.request_id &&
+        state.items.size
+          ? run
+          : undefined;
       if (changed) retireRun();
       const before = recover ? new Map(live) : undefined;
       cursor = {
@@ -230,13 +331,17 @@ export function createConversation(
         after: batch.seq > after ? batch.seq : after,
       };
       const events = (batch.events ?? []).filter((e) => e.Seq > after);
+      const size = live.size;
       append(live, events, batch.run_id, prior);
+      if (live.size !== size && history.size) linkPrompts(history, live);
       if (before) recovery = { before, at: new Map(live) };
-      if (events.some((e) => e.Kind !== "delta")) flush();
-      else if (events.length) frame ??= requestAnimationFrame(flush);
+      if (!state.isLoading || state.ids.length) {
+        if (events.some((e) => e.Kind !== "delta")) flush();
+        else if (events.length) frame ??= requestAnimationFrame(flush);
+      }
       if (recover || resumed) {
-        missed ||= recover;
-        if (ready) void refresh();
+        missed ||= recover && !detached;
+        if (ready) void refresh(false, detached);
       }
     }
     function fail(error: Error) {
@@ -259,7 +364,7 @@ export function createConversation(
       () => {
         if (token !== epoch) return;
         ready = true;
-        void refresh();
+        void refresh(true);
       },
       () => {
         if (token === epoch)
@@ -278,6 +383,7 @@ export function createConversation(
       listeners.delete(fn);
       if (listeners.size) return;
       epoch++;
+      whenIdle = undefined;
       if (frame !== undefined) flush();
       closing = subscription.then((stop) => stop()).catch(() => {});
       const pending = closing;
@@ -315,10 +421,8 @@ export function createConversation(
         id,
         text: message,
         client_request_id: requestId,
-        ...(attachments && {
-          attachment_batch_id: attachments.batch.batch_id,
-          ...turn,
-        }),
+        ...(attachments && { attachment_batch_id: attachments.batch.batch_id }),
+        ...turn,
       });
       if (state.delivery?.requestId !== requestId) return;
       if (ack.client_request_id !== requestId)

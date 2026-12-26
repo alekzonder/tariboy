@@ -650,3 +650,220 @@ test("retired history cannot complete a current live delta with reused IDs", asy
   expect(view.text()).toEqual(["Review complete", "Review"]);
   view.unmount();
 });
+
+test.each(["opencode", "codex"])(
+  "%s reconciles correlated inputs without native item IDs across reloads and resume",
+  async (harness) => {
+    const { open, emit, source, setThread } = fixture();
+    setThread({ ...thread, harness });
+    const first = await open();
+    const history: Event[] = [];
+    for (const n of [1, 2]) {
+      const prompt = {
+        ...item("repeat", BigInt(2 * n - 1), "", "user"),
+        RequestID: "q" + n,
+        client_request_id: "c" + n,
+      };
+      const answer = {
+        ...item("answer" + n, BigInt(2 * n), "a" + n, "message"),
+        RequestID: prompt.RequestID,
+      };
+      emit([prompt, answer]);
+      const RequestID = harness === "opencode" ? "" : prompt.RequestID;
+      history.push(
+        {
+          ...prompt,
+          RequestID,
+          ItemID: "user" + n,
+          client_request_id: undefined,
+        },
+        { ...answer, RequestID },
+      );
+    }
+    first.unmount();
+    source.history.mockResolvedValue(history);
+    const view = await open();
+    expect(view.text()).toEqual(["repeat", "answer1", "repeat", "answer2"]);
+    expect(view.result.current.notice).toBeUndefined();
+    setThread({ ...thread, harness, run_id: "r2" });
+    emit([item("current", 1n, "next", "message")], false, "r2");
+    await waitFor(() => expect(source.history).toHaveBeenCalledTimes(3));
+    expect(view.text()).toEqual([
+      "repeat",
+      "answer1",
+      "repeat",
+      "answer2",
+      "current",
+    ]);
+    view.unmount();
+  },
+);
+
+test("reopening an unchanged, watched conversation reuses its native history", async () => {
+  const { open, source } = fixture();
+  const current = {
+    ...ref,
+    current: { ...thread, updated_at: "2026-01-01T10:00:00Z" },
+  };
+  source.history.mockResolvedValue([item("cached", 1n)]);
+  const first = await open(current);
+  const { items, ids } = first.result.current;
+  first.unmount();
+  const next = await open(current);
+  expect(next.text()).toEqual(["cached"]);
+  expect(source.history).toHaveBeenCalledOnce();
+  expect(source.get).not.toHaveBeenCalled();
+  expect(next.result.current.items).toBe(items);
+  expect(next.result.current.ids).toBe(ids);
+  next.unmount();
+});
+
+test.each(["opencode", "codex"])(
+  "%s accepts delayed replay after the native read without repeating a prompt",
+  async (harness) => {
+    const { open, emit, source, setThread } = fixture();
+    setThread({ ...thread, harness });
+    const RequestID = harness === "opencode" ? "" : "q";
+    source.history.mockResolvedValue([
+      { ...item("first", 1n, "u", "user"), RequestID },
+      { ...item("answer", 2n, "out", "message"), RequestID },
+    ]);
+    const view = await open();
+    emit([
+      { ...item("first", 1n, "", "user"), client_request_id: "c" },
+      item("answer", 2n, "out", "message"),
+    ]);
+    expect(view.text()).toEqual(["first", "answer"]);
+    view.unmount();
+  },
+);
+
+test.each([true, false])(
+  "interrupted OpenCode input has no reply, followed by another input = %s",
+  async (continued) => {
+    const { open, source, emit, setThread } = fixture();
+    setThread({ ...thread, harness: "opencode" });
+    const live = [
+      { ...item("reply", 1n, "anchor"), RequestID: "old" },
+      { ...item("again", 2n, "", "user"), client_request_id: "first" },
+      ...(continued
+        ? [
+            {
+              ...item("again", 3n, "", "user"),
+              client_request_id: "second",
+              RequestID: "new",
+            },
+            { ...item("ok", 4n, "answer"), RequestID: "new" },
+          ]
+        : []),
+    ];
+    source.history.mockResolvedValue(
+      live.map((e) => ({
+        ...e,
+        RequestID: "",
+        client_request_id: undefined,
+        ItemID: e.ItemID || "u" + e.Seq,
+      })),
+    );
+    const view = await open();
+    emit(live);
+    expect(view.text()).toEqual(live.map((e) => e.Text));
+    view.unmount();
+  },
+);
+
+test("an idle unload keeps the displayed snapshot without an offline launch or false gap warning", async () => {
+  const { source, setThread, open, emit } = fixture();
+  const active = { ...thread, updated_at: "old" };
+  setThread(active);
+  source.history.mockResolvedValue([item("complete", 1n, "a", "message")]);
+  const view = await open();
+  emit([item("complete", 1n, "a", "message"), item("", 2n, "", "done")]);
+  setThread({
+    ...thread,
+    updated_at: "next",
+    status: "unloaded",
+    last_run_id: "r1",
+    run_id: undefined,
+  });
+  emit([item("", 0n, "", "done")], true, "");
+  await waitFor(() =>
+    expect(view.result.current.thread?.status).toBe("unloaded"),
+  );
+  expect(view.text()).toEqual(["complete"]);
+  expect(view.result.current.notice).toBeUndefined();
+  expect(source.history).toHaveBeenCalledOnce();
+  view.unmount();
+});
+
+test.each(["clarify", "first"])(
+  "OpenCode stores a steer between replies even if %s arrived before either reply",
+  async (steer) => {
+    const { open, emit, source, setThread } = fixture();
+    setThread({ ...thread, harness: "opencode" });
+    const live = [
+      { ...item("first", 1n, "", "user"), client_request_id: "c1" },
+      { ...item(steer, 2n, "", "user"), client_request_id: "c2" },
+      item("original answer", 3n, "out1"),
+      item("after clarification", 4n, "out2"),
+    ];
+    const native = [live[0], live[2], live[1], live[3]].map((e) => ({
+      ...e,
+      RequestID: "",
+      client_request_id: undefined,
+      ItemID: e.ItemID || "u" + e.Seq,
+    }));
+    source.history.mockResolvedValue(native);
+    const view = await open();
+    emit(live);
+    expect(view.text()).toEqual(native.map((e) => e.Text));
+    view.unmount();
+  },
+);
+
+test.each([true, false])(
+  "cancelled first ACP inputs with no replies, replay first = %s",
+  async (replayFirst) => {
+    const { open, source, emit, setThread } = fixture();
+    setThread({ ...thread, harness: "opencode" });
+    const cancelled = ["first", "repeat", "repeat"].map((text, i) => ({
+      ...item(text, BigInt(2 * i + 2), "", "user"),
+      RequestID: "q" + i,
+      client_request_id: "c" + i,
+    }));
+    const events = cancelled.flatMap((e) => [
+      e,
+      {
+        ...item("", e.Seq + 1n, "", "done"),
+        RequestID: e.RequestID,
+        Status: "cancelled",
+      },
+    ]);
+    if (replayFirst) {
+      const view = await open();
+      emit(events);
+      view.unmount();
+    }
+    source.history.mockResolvedValue(
+      cancelled.map((e, i) => ({
+        ...e,
+        RequestID: "",
+        ItemID: "u" + i,
+        client_request_id: undefined,
+        Seq: BigInt(i + 1),
+      })),
+    );
+    const view = await open();
+    if (!replayFirst) emit(events);
+    expect(view.text()).toEqual(["first", "repeat", "repeat"]);
+    emit([
+      {
+        ...item("repeat", 8n, "", "user"),
+        client_request_id: "next",
+        RequestID: "new",
+      },
+    ]);
+    expect(view.text()).toEqual(["first", "repeat", "repeat", "repeat"]);
+    view.unmount();
+  },
+);

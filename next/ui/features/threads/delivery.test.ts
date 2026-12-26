@@ -33,14 +33,14 @@ const thread: CoreThreadGetResult = {
   run_id: "run",
   session_id: "session",
 };
-function fixture() {
+function fixture(snapshot = thread) {
   const ack = Promise.withResolvers<CoreThreadSendResult>();
   const source = {
     watchEvents: vi.fn<ConversationSource["watchEvents"]>(
       async () => async () => {},
     ),
     history: vi.fn<ConversationSource["history"]>(async () => []),
-    get: async () => thread,
+    get: async () => snapshot,
     cancel: async () => ({}),
     send: vi.fn<ConversationSource["send"]>(() => ack.promise),
   };
@@ -55,7 +55,7 @@ function fixture() {
       draft,
       setDraft,
       server: "Studio",
-      thread,
+      thread: snapshot,
       cancel: vi.fn(),
     });
   }
@@ -162,4 +162,74 @@ test("Retry uses a new ID and a mismatched reply does not confirm it", async () 
   await screen.findByText(/Delivery status unknown/);
   expect(source.send.mock.lastCall![0].client_request_id).not.toBe(first);
   expect(screen.getByDisplayValue("later")).toBeTruthy();
+});
+
+test("steering plain text targets only the active request", async () => {
+  const { open, submit, source } = fixture({
+    ...thread,
+    request_id: "target",
+    status: "generating",
+  });
+  await open();
+  submit();
+  expect(source.send).toHaveBeenCalledWith(
+    expect.objectContaining({ id: "42", run_id: "run", request_id: "target" }),
+  );
+});
+
+test.each(["proxy.route", "proxy.lease"])(
+  "a %s failure happens before delivery and permits retry",
+  async (code) => {
+    const { open, ack, submit, source } = fixture();
+    await open();
+    submit();
+    await act(async () =>
+      ack.reject(
+        new RpcError(-32000, "Check the provider", { error: { code } }),
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(source.send).toHaveBeenCalledTimes(2);
+  },
+);
+
+test("turn failure gives an actionable model hint without raw diagnostics", async () => {
+  const { open, source } = fixture();
+  await open();
+  act(() =>
+    source.watchEvents.mock.lastCall![1]({
+      id: thread.id,
+      run_id: "run",
+      seq: BigInt(1),
+      gap: false,
+      events: [
+        {
+          Kind: "error",
+          Status: "failed",
+          Detail: "model_not_found",
+          Text: "secret-key",
+          ItemID: "",
+          RequestID: "native",
+          SessionID: "session",
+          Seq: BigInt(1),
+          Choices: null,
+          PermissionID: "",
+        },
+      ],
+    }),
+  );
+  expect(screen.getByText(/choose a different model/i)).toBeTruthy();
+  expect(screen.queryByText(/secret-key/)).toBeNull();
+});
+
+test("a visible first prompt no longer asks for a first message", async () => {
+  const { open, submit, user } = fixture({ ...thread, status: "new" });
+  await open();
+  const placeholder = () =>
+    screen.getByLabelText("Message").getAttribute("placeholder");
+  expect(placeholder()).toBe("Send your first message");
+  const id = submit();
+  expect(placeholder()).toBe("Ask a follow-up");
+  user(id);
+  expect(placeholder()).toBe("Ask a follow-up");
 });
