@@ -3,6 +3,7 @@ package harnesskit
 import (
 	"bufio"
 	"context"
+	"os"
 	"strings"
 )
 
@@ -27,11 +28,22 @@ func Discover(ctx context.Context, c Config) (Capabilities, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	c.Mode, c.discovery = "session", true
+	c.Mode, c.discovery = "session", &caps
 	c.Started, c.StartupLease = nil, nil
 	c.PermissionMode, c.Effort = "", ""
 	if err = c.prepareProxy(ctx); err != nil {
 		return caps, err
+	}
+	// OpenCode exposes reasoning choices only in an ACP session. Keep
+	// metadata probes out of the operator's native conversation database.
+	probe := c.Harness == "opencode" && c.nativeProxy() && caps.Mode == "session"
+	if probe {
+		dir, err := os.MkdirTemp("", "harnesskit-discovery-")
+		if err != nil {
+			return caps, err
+		}
+		defer os.RemoveAll(dir)
+		c.Env = append(c.Env, "XDG_DATA_HOME="+dir, "XDG_STATE_HOME="+dir, "OPENCODE_DB=:memory:")
 	}
 	s, err := connect(ctx, c)
 	if err != nil {
@@ -47,7 +59,11 @@ func Discover(ctx context.Context, c Config) (Capabilities, error) {
 		err = s.openClaude(ctx, c)
 		caps.Fields["model"], caps.Fields["effort"] = s.caps.Fields["model"], s.caps.Fields["effort"]
 	case "opencode":
-		if _, err = s.initACP(ctx); err == nil {
+		if probe {
+			if err = s.openACP(ctx, c); err == nil {
+				caps.Fields["effort"] = s.caps.Fields["effort"]
+			}
+		} else if _, err = s.initACP(ctx); err == nil && !c.nativeProxy() {
 			err = openCodeModels(ctx, c, bin, &caps)
 		}
 	}
@@ -58,7 +74,7 @@ func Discover(ctx context.Context, c Config) (Capabilities, error) {
 func codexModels(ctx context.Context, s *Session, c *Capabilities) error {
 	model, effort := c.Fields["model"], c.Fields["effort"]
 	defer func() { c.Fields["model"], c.Fields["effort"] = model, effort }()
-	p := object{"includeHidden": true}
+	p := object{}
 	seen := map[string]bool{}
 	for {
 		r, err := s.call(ctx, "model/list", p)

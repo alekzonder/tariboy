@@ -44,7 +44,7 @@ func (s *Session) claudeArgs(c Config, args []string) []string {
 	} else {
 		args = append(args, "--resume", s.id)
 	}
-	if c.discovery {
+	if c.discovery != nil {
 		args = append(args, "--no-session-persistence")
 	}
 	if c.Model != "" {

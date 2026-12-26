@@ -47,12 +47,30 @@ cannot be verified blocks launch. Authentication may fail on first use.
 | OpenCode | Verified OpenAI, OpenAI-compatible and Anthropic API-key routes for main and auxiliary models |
 | Cursor | Exec and tmux only, Connect RPCs to api2.cursor.sh with metadata only |
 
+Codex Responses streams can arrive with a generic content type. The proxy
+also recognizes SSE frames at the start of a successful Responses body.
+An unavailable model returns a safe diagnostic. Choose another model and
+send again.
+
 The test stub has no model traffic. Use trusted CLI installations and
 working directories. This routing does not restrict networking by tools.
 For compatible API-key servers use the CLI profile, operator environment
 or `proxy.openai_url` and `proxy.anthropic_url`. Conflicting URLs and a
 destination supplied solely by a project are rejected. Keep OAuth on the
 standard provider. Use HTTPS or numeric loopback for local HTTP tests.
+
+For OpenCode sessions without a routable default, choose a model explicitly.
+The chooser lists models from verified providers. For the built-in
+`kimi-code-plan-global` API-key profile the default OpenAI-compatible
+endpoint is `https://api.kimi.ai/coding/v1`. A project cannot redirect
+that route. A model in the local catalog may still require a different
+subscription.
+
+OpenCode uses an in-memory database to read configuration and a private
+temporary database to list models from the native profile.
+To check effort choices for a model, Tariboy opens a temporary ACP session
+with isolated session data and sends no prompt. Launch verifies the provider
+routes again, even when the chooser used cached settings.
 
 OpenCode keeps configured extensions when starting or resuming a session
 and in exec and tmux. Use only trusted extensions. An extension can send requests

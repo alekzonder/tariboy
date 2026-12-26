@@ -45,7 +45,7 @@ func TestThreadLifecycle(t *testing.T) {
 	if list, err := r.Threads.List(ctx, o.BaseDir); err != nil || len(list) != 0 {
 		t.Fatal(list, err)
 	}
-	result := make(chan error, 1)
+	result := make(chan error, 3)
 	go func() { result <- r.Threads.Send(ctx, id, "reject") }()
 	var first string
 	select {
@@ -55,8 +55,12 @@ func TestThreadLifecycle(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("launch timeout")
 	}
+	batch, watchErr := r.Threads.Watch(ctx, id, "", 0)
 	busy := r.Threads.Send(ctx, id, "busy")
 	close(release)
+	if watchErr != nil || batch.RunID != first || batch.Seq != 0 || batch.Gap {
+		t.Errorf("watch during launch: %+v %v", batch, watchErr)
+	}
 	if !errors.Is(busy, harnesskit.ErrBusy) {
 		t.Fatal(busy)
 	}
@@ -153,9 +157,47 @@ func TestThreadLifecycle(t *testing.T) {
 	if methods, err := os.ReadFile(trace); err != nil || len(methods) != 0 {
 		t.Fatal("stale run contacted harness", string(methods), err)
 	}
-	h, err := r.Threads.History(ctx, id)
-	if err != nil || len(h) != 1 || h[0].Text != "history" {
-		t.Fatal(h, err)
+	hold := filepath.Join(cwd, "hold-history")
+	if err := os.WriteFile(hold, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	read := func() error {
+		h, err := r.Threads.History(ctx, id)
+		if err == nil && (len(h) != 1 || h[0].Text != "history") {
+			return errors.New("missing shared history")
+		}
+		return err
+	}
+	go func() { result <- read() }()
+	for until := time.Now().Add(4 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		data, _ := os.ReadFile(trace)
+		if strings.Contains(string(data), "session/load") {
+			break
+		}
+		if time.Now().After(until) {
+			t.Fatal("history did not reach ACP")
+		}
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := r.Threads.Send(cancelled, id, "cancelled"); !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled while awaiting history: %v", err)
+	}
+	go func() { result <- read() }()
+	go func() { _, err := r.Threads.Patch(ctx, core.ThreadPatch{ID: id, Title: &empty}); result <- err }()
+	select {
+	case err := <-result:
+		t.Errorf("overtook active history: %v", err)
+		result <- err
+	case <-time.After(60 * time.Millisecond):
+	}
+	if err := os.Remove(hold); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		if err := <-result; err != nil {
+			t.Error(err)
+		}
 	}
 	got, err := r.Threads.Get(ctx, id)
 	if err != nil || got.RunID != "" || got.Status != "unloaded" || got.SessionID != "native" || len(runs) != 0 {

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sync"
 	"time"
 
@@ -163,12 +164,49 @@ func (s *Threads) list(ctx context.Context, q thread.Query) ([]Thread, error) {
 	return out, nil
 }
 
-// Reject overlapping mutations instead of queuing an input behind a turn.
-func (s *Threads) change(ctx context.Context, id string, fn func(context.Context, *Thread) error) error {
-	if _, busy := s.busy.LoadOrStore(id, true); busy {
-		return harnesskit.ErrBusy
+type threadOperation struct {
+	done    chan struct{}
+	history bool
+	run     string
+	events  []harnesskit.Event
+	err     error
+}
+
+// Mutations never queue behind other mutations. Native history is exclusive,
+// but readers can share a snapshot and cannot cause an idle send to fail.
+func (s *Threads) acquire(ctx context.Context, id string, op *threadOperation) (*threadOperation, error) {
+	op.done = make(chan struct{})
+	for {
+		current, loaded := s.busy.LoadOrStore(id, op)
+		if !loaded {
+			return op, nil
+		}
+		active, ok := current.(*threadOperation)
+		if !ok || (!active.history && !op.history) {
+			return nil, harnesskit.ErrBusy
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-active.done:
+			if active.history && op.history && active.run == op.run && !errors.Is(active.err, context.Canceled) {
+				return active, nil
+			}
+		}
 	}
-	defer s.busy.Delete(id)
+}
+
+func (s *Threads) release(id string, op *threadOperation) {
+	s.busy.Delete(id)
+	close(op.done)
+}
+
+func (s *Threads) change(ctx context.Context, id string, fn func(context.Context, *Thread) error) error {
+	op, err := s.acquire(ctx, id, &threadOperation{})
+	if err != nil {
+		return err
+	}
+	defer s.release(id, op)
 	return s.withThread(ctx, id, false, fn)
 }
 
@@ -325,14 +363,22 @@ func (s *Threads) History(ctx context.Context, id string) ([]harnesskit.Event, e
 
 // HistoryForRun with a nonempty run never launches or resumes a session.
 func (s *Threads) HistoryForRun(ctx context.Context, id, run string) ([]harnesskit.Event, error) {
-	var events []harnesskit.Event
-	err := s.change(ctx, id, func(ctx context.Context, t *Thread) error {
+	op := &threadOperation{history: true, run: run}
+	active, err := s.acquire(ctx, id, op)
+	if err != nil {
+		return nil, err
+	}
+	if active != op {
+		return slices.Clone(active.events), active.err
+	}
+	defer s.release(id, op)
+	op.err = s.withThread(ctx, id, false, func(ctx context.Context, t *Thread) error {
 		if run != "" && run != t.RunID {
 			return harnesskit.ErrBusy
 		}
 		if t.Agent != "" {
 			history, err := s.r.Iterations.history(ctx, t.IterationID, true)
-			events = history.Events
+			op.events = history.Events
 			return err
 		}
 		if !t.CanReadHistory() {
@@ -346,7 +392,7 @@ func (s *Threads) HistoryForRun(ctx context.Context, id, run string) ([]harnessk
 			defer cancel()
 			c := harnesskit.Config{Harness: t.Harness, CWD: t.CWD, SessionID: t.SessionID, Env: s.r.opts.Environment}
 			var title *string
-			events, title, err = c.ReadHistoryWithTitle(ctx)
+			op.events, title, err = c.ReadHistoryWithTitle(ctx)
 			if err == nil && title != nil && t.NativeTitle != *title {
 				t.NativeTitle = *title
 				return s.save(ctx, t)
@@ -357,10 +403,10 @@ func (s *Threads) HistoryForRun(ctx context.Context, id, run string) ([]harnessk
 			return err
 		}
 		reply, err := s.target(*t).Call(ctx, shim.SessionRequest{Method: "history"})
-		events = reply.Events
+		op.events = reply.Events
 		return err
 	})
-	return events, err
+	return slices.Clone(op.events), op.err
 }
 
 // Watch returns one bounded batch. Continue with the returned run and sequence.
@@ -378,6 +424,13 @@ func (s *Threads) Watch(ctx context.Context, id, run string, after uint64) (Thre
 	}
 	if m.RunID == "" {
 		return ThreadBatch{Gap: gap}, nil
+	}
+	// Route verification can take longer than the watch failure budget. The
+	// startup lock distinguishes this interval from a lost running shim.
+	if m.Status == "starting" && m.Agent == "" {
+		if _, launching := s.busy.Load(id); launching {
+			return ThreadBatch{RunID: m.RunID, Seq: after, Gap: gap}, nil
+		}
 	}
 	r, err := s.processSpec(Thread{Metadata: m}).Target().Call(ctx, shim.SessionRequest{Method: "watch", After: after})
 	return ThreadBatch{RunID: r.Run, Seq: r.Seq, Gap: gap || r.Gap || err != nil, Events: r.Events}, err
