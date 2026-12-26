@@ -143,7 +143,9 @@ selected agent's output over WebSocket. The active thread has its own
 event stream. The workspace reconnects list and agent subscriptions after
 a disconnect. F5 reloads the selection and lists. One-time actions use
 HTTP and are never automatically repeated. A rejected message stays in
-the editor. If you see `Delivery unknown`, sending stays blocked. Use F5 to
+the editor. If proxy setup blocks launch, the TUI shows `Not sent`.
+Correct the [proxy settings](../architecture/ai-proxy.mdx) before sending the draft again.
+If you see `Delivery unknown`, sending stays blocked. Use F5 to
 reload history or F2 to check the original session's logs. Choose
 `Dismiss delivery warning` under F2 to allow sending again. Dismissal keeps the draft. Resending may create a duplicate.
 Exiting the workspace discards drafts and delivery warnings.

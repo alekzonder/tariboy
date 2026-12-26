@@ -497,6 +497,9 @@ func (m *workspace) finishSend(sel target, value string, err error, echo bool) {
 }
 
 func deliveryNotice(err error) string {
+	if f, ok := err.(*failure); ok && (f.diagnostic == "proxy.route" || f.diagnostic == "proxy.lease") {
+		return "Not sent · " + err.Error()
+	}
 	switch {
 	case strings.Contains(err.Error(), "Code: thread.busy"):
 		return "Not sent · Session busy · Enter to retry when ready"

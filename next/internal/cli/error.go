@@ -17,9 +17,10 @@ import (
 )
 
 type failure struct {
-	cause error
-	code  int
-	text  string
+	cause      error
+	code       int
+	text       string
+	diagnostic string
 }
 
 func (f *failure) Error() string { return f.text }
@@ -110,7 +111,7 @@ func execution(o options, err error) error {
 func (e envelope) render(machine bool, code int, err error) error {
 	if machine {
 		b, _ := json.Marshal(e)
-		return &failure{err, code, string(b)}
+		return &failure{cause: err, code: code, text: string(b)}
 	}
 	var out strings.Builder
 	for _, d := range append([]dk.Diagnostic{*e.Error}, e.Diagnostics...) {
@@ -142,7 +143,7 @@ func (e envelope) render(machine bool, code int, err error) error {
 		fmt.Fprintln(&out)
 		out.WriteString(e.Usage)
 	}
-	return &failure{err, code, strings.TrimSpace(out.String())}
+	return &failure{cause: err, code: code, text: strings.TrimSpace(out.String()), diagnostic: e.Error.Code}
 }
 
 func (o options) loadConfig(local bool) (config.Config, error) {
