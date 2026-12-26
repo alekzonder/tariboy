@@ -22,7 +22,7 @@
 - A late status read cannot replace a newer watch or another send.
 - A follow-up during generation must keep its own delivery indicator and the next draft.
 
-### 1. Shared controls and live examples
+### Task 1: Shared controls and live examples
 
 - [ ] In `ui/stories/loading.test.tsx` assert `button.disabled && button.getAttribute("aria-busy") === "true"`, unchanged accessible names, one decorative icon and a labelled first read.
 - [ ] Run `npm test -- loading.test`. Expect missing controls.
@@ -30,7 +30,7 @@
 - [ ] Repeat tests and exercise Patterns/Loading at all review widths with reduced motion and a long model. Expect one icon in the affected control and no overflow.
 - [ ] Commit shared controls and examples.
 
-### 2. First reads, refresh and creation
+### Task 2: First reads, refresh and creation
 
 - [ ] Add tests to `ui/features/threads/{pages.test.ts,session.test.tsx,create.test.tsx}`. Assert `rows.length === 0` after empty or profile change, retained effort and permission during inspection, disabled submit and only the latest valid result enabling it.
 - [ ] Run `npm test -- pages.test session.test create.test` and confirm failures.
@@ -39,7 +39,7 @@
 - [ ] Repeat tests. Measure stable textarea and send coordinates through first reads and inspection with the same draft.
 - [ ] Commit the thread creation and navigation changes.
 
-### 3. Message delivery
+### Task 3: Message delivery
 
 - [ ] Extend `libs/conversation/src/store.test.ts` and `ui/features/threads/conversation.test.tsx` with both confirmation orders, late status read and failed refresh, follow-up, rejection and uncertain delivery. Assert one prompt, `Sending…` without Ready, next draft retained and no automatic retry.
 - [ ] Run `npm test -- store.test conversation.test attachments.test`. Expect pending placement and status failures.
@@ -48,7 +48,7 @@
 - [ ] Repeat tests and verify one bubble on screen before and after confirmation.
 - [ ] Commit delivery changes.
 
-### 4. Remaining screens and release
+### Task 4: Remaining screens and release
 
 - [ ] Test partial search results and action feedback in `ui/playground/scenarios.test.tsx` and `ui/features/threads/permissions.test.tsx`. Check the pending action alone has aria-busy.
 - [ ] Run `npm test -- scenarios.test permissions.test` and confirm failures.

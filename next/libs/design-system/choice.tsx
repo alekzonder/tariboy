@@ -7,7 +7,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { Check, ChevronDown, ChevronsUpDown, Search } from "lucide-react";
-import { Button, SearchInput } from "./controls.tsx";
+import { Button, SearchInput, Spinner } from "./controls.tsx";
 
 type Option = { value: string; label: string };
 type Props = {
@@ -18,6 +18,7 @@ type Props = {
   children?: ReactNode;
   className?: string;
   disabled?: boolean;
+  busy?: boolean;
   searchable?: boolean;
   custom?: boolean;
 };
@@ -28,6 +29,7 @@ export function Choice({
   change,
   children,
   className = "choice-field",
+  busy,
   disabled,
   searchable: allowSearch,
   custom,
@@ -159,7 +161,8 @@ export function Choice({
         className={"choice " + className}
         aria-label={label + ": " + text}
         title={label}
-        disabled={disabled}
+        disabled={disabled || busy}
+        aria-busy={busy || undefined}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
@@ -173,7 +176,7 @@ export function Choice({
       >
         {children}
         <span>{text}</span>
-        <Arrow aria-hidden />
+        {busy ? <Spinner /> : <Arrow aria-hidden />}
       </Button>
       {open && (
         <div

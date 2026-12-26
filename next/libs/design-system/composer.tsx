@@ -115,10 +115,12 @@ export function TurnButton({
 }
 
 export function SendButton({
+  busy,
   label,
   disabled,
 }: {
   label: string;
+  busy?: boolean;
   disabled?: boolean;
 }) {
   return (
@@ -126,6 +128,7 @@ export function SendButton({
       variant="send"
       type="submit"
       icon={ArrowUp}
+      busy={busy}
       disabled={disabled}
       label={label}
     />

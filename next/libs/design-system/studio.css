@@ -662,7 +662,7 @@
   .studio-session .line:last-child button {
     margin: 0;
   }
-  .conversation .controls .send[type="button"] svg {
+  .conversation .controls .send[type="button"] svg.lucide-square {
     width: 13px;
     height: 13px;
     fill: currentColor;
