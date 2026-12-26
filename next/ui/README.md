@@ -17,6 +17,12 @@ The application opens Threads. No daemon is required for an empty workspace. The
 
 For direct links, serve `ui/out/index.html` at `/` and under `/w/`. Preserve the path in the browser so the client can restore the screen. Keep missing assets and service routes separate from this fallback.
 
+## Loading states
+
+Open [Patterns / Loading](http://127.0.0.1:6006/?path=/story/patterns-loading--try-it). Pause at a phase, change the draft or model, then resume to check the transition. The delay only affects these stories.
+
+Use `Skeleton` with a descriptive label for unknown rows and `Choice placeholder` for unknown values. Keep results visible during refresh within the same workspace and profile. Validate actions against the current response. Set `busy` on the affected `Choice`, `Button`, `IconButton` or `SendButton`. Keep the action name stable. `Spinner` is decorative and needs an adjacent status or a named control. Use explicit messages and recovery actions for failures.
+
 ## Playground
 
 Run `make ui-playground` and open [Threads](http://127.0.0.1:32781/playground?scenario=studio&view=preview). The real Workbench and Threads screens use in-memory RPC clients. No daemon, model or stored server credentials are needed. Both servers start with the same thread ID. Use **Disconnect B** to leave Studio A available, then **Reconnect B** to continue with the same profile and draft. Reset returns to the initial list, discards workspace changes and drafts, and cancels pending fixture replies. **Hide controls** gives more room to the Workbench.

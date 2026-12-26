@@ -16,6 +16,7 @@ import {
   type DataHost,
   type ConnectionState,
 } from "@tariboy/ui-sdk";
+import { Skeleton } from "@tariboy/design-system";
 import { useStore } from "zustand";
 import { compatible } from "@tariboy/client";
 import { accepts, restrict } from "./modules/catalog";
@@ -110,7 +111,12 @@ export function Provider({
   const states = useStore(model.connections.states);
   const { group, route, navigation, back, forward, switchWorkspace } =
     useHistory(runtime, model, serverIds, selection);
-  if (!route) return <p role="status">Loading workspace…</p>;
+  if (!route)
+    return (
+      <div className="workspace-loading">
+        <Skeleton label="Loading workspace…" rows={5} />
+      </div>
+    );
   const workspace = route.context;
   // Workspace widgets can hold local state from any member's current profile.
   const profileKey = JSON.stringify([

@@ -81,6 +81,22 @@ Run `tariboy module restart ui` to apply them and
 `tariboy module disable ui` to close the listener. If you change `listen`,
 update each daemon's exact allowed origin, including scheme and port.
 
+## Sending messages
+
+Changing the model shows progress in the model selector. The previous effort
+and permissions stay visible while the server checks them. If a permission
+is unavailable, select a supported one before sending.
+
+A message appears in the conversation as soon as you send it. While the
+Send button shows progress, you can type your next draft. **Sent** means
+the server confirmed delivery and the client is checking the turn status.
+If that check fails, wait for the next update. You do not need to resend.
+
+After a rejection, **Retry** sends the message again. When delivery is
+uncertain, check the conversation first. **Edit** moves the message back
+to an empty composer. **Dismiss** clears the local warning and pending
+message. Neither action cancels a message already received by the server.
+
 ## When a server disconnects
 
 **Reconnecting…** marks a server whose data may be out of date. Keep the

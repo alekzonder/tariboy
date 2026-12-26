@@ -177,7 +177,7 @@ body.tariboy {
   .connection-notice ~ .conversation {
     min-height: 0;
   }
-  .palette:has(section, p[role="status"]:not(.no-results)) .no-results {
+  .palette:has(section, .skeleton, [role="alert"]) .no-results {
     display: none;
   }
 
@@ -1323,7 +1323,7 @@ body.tariboy {
       }
     }
   }
-  .column > .skeleton i:first-child {
+  .messages .column > .skeleton i:first-child {
     width: 38%;
     margin: 0 0 24px auto;
     height: 36px;
@@ -1397,4 +1397,8 @@ body.tariboy {
   display: inline-flex;
   align-items: center;
   gap: var(--tb-space-6);
+}
+.tariboy .workspace-loading {
+  padding: var(--tb-space-20);
+  width: min(100%, 340px);
 }

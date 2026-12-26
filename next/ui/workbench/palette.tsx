@@ -3,6 +3,7 @@ import { threadPage } from "../features/threads/api";
 import { mergePages, pageSize } from "../features/threads/pages";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import {
+  Skeleton,
   Caption,
   ListItem,
   Panel,
@@ -25,7 +26,7 @@ function Results({
 }) {
   const items = useSearch(source, query);
   if (items === undefined)
-    return <p role="status">Searching {source.title}…</p>;
+    return <Skeleton label={"Searching " + source.title + "…"} />;
   if (items === null)
     return (
       <ValidationMessage>{source.title} search unavailable.</ValidationMessage>
@@ -151,7 +152,7 @@ export function Palette({ close }: { close: () => void }) {
           (submitted === query ? (
             <ThreadResults query={query} close={close} />
           ) : (
-            <p role="status">Searching threads…</p>
+            <Skeleton label="Searching threads…" />
           ))}
         {query &&
           runtime
@@ -176,8 +177,7 @@ export function Palette({ close }: { close: () => void }) {
 function ThreadResults({ query, close }: { query: string; close: () => void }) {
   const result = useWorkspaceWatch(threadPage, { limit: pageSize, query });
   const { rows } = mergePages(result.data);
-  if (result.isLoading) return <p role="status">Searching threads…</p>;
-  if (!rows.length && !result.errors.length) return null;
+  if (!rows.length && !result.errors.length && !result.isLoading) return null;
   return (
     <section>
       <Caption>Threads</Caption>
@@ -196,6 +196,7 @@ function ThreadResults({ query, close }: { query: string; close: () => void }) {
           close={close}
         />
       ))}
+      {result.isLoading && <Skeleton label="Searching threads…" />}
     </section>
   );
 }

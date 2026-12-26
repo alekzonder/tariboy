@@ -394,6 +394,9 @@ test("rename, partial settings, unload and confirmed removal on B", async () => 
 test("selected operation displays exact IDs, progress, public diagnostics and logs", async () => {
   preview("multiple-permissions");
   fireEvent.click(await screen.findByRole("link", { name: "Operations" }));
+  expect(
+    screen.getByRole("status", { name: "Loading operations…" }),
+  ).toBeTruthy();
   fireEvent.click(
     await screen.findByRole("button", {
       name: /Build release.*9007199254740993/,

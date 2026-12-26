@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { CoreThreadGetResult } from "@tariboy/core-client";
 import {
+  Skeleton,
   Activity,
   EmptyState,
   SearchInput,
@@ -54,11 +55,11 @@ export function ThreadList({ compact = false }: { compact?: boolean }) {
   const matches = rows.filter(({ thread, server }) =>
     matchesThread(thread, server, filter),
   );
-  if (!compact && !rows.length && !errors.length)
+  if (!isLoading && !compact && !rows.length && !errors.length)
     return (
       <Session empty>
-        <EmptyState title={isLoading ? "Loading threads…" : "No threads yet"}>
-          {isLoading ? null : servers.length ? (
+        <EmptyState title="No threads yet">
+          {servers.length ? (
             <Link
               screen="core.newThread"
               className="item"
@@ -73,7 +74,8 @@ export function ThreadList({ compact = false }: { compact?: boolean }) {
         </EmptyState>
       </Session>
     );
-  if (compact && !rows.length) return null;
+  if (compact && !rows.length)
+    return isLoading ? <Skeleton label="Loading threads…" rows={3} /> : null;
   return (
     <div
       className={compact ? undefined : "column thread-page"}
@@ -98,7 +100,9 @@ export function ThreadList({ compact = false }: { compact?: boolean }) {
           {errors.map(({ serverId, error }) => (
             <ServerError key={serverId} id={serverId} message={error.message} />
           ))}
-          {isLoading && <p role="status">Loading threads…</p>}
+          {isLoading && (
+            <Skeleton label="Loading threads…" rows={rows.length ? 1 : 6} />
+          )}
           {rows.length > 0 && (
             <div className="field" style={{ marginBlock: "var(--tb-space-4)" }}>
               <SearchInput
@@ -109,7 +113,9 @@ export function ThreadList({ compact = false }: { compact?: boolean }) {
               />
             </div>
           )}
-          {rows.length > 0 && !matches.length && <p>No matching threads</p>}
+          {!isLoading && rows.length > 0 && !matches.length && (
+            <p>No matching threads</p>
+          )}
         </>
       )}
       {matches.map(({ serverId: id, server, thread }) => {

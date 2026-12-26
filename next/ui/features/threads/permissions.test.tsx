@@ -50,6 +50,7 @@ test("respondOnce", () => {
   fireEvent.click(allow());
   fireEvent.click(allow());
   expect(allow().hasAttribute("disabled")).toBe(true);
+  expect(allow().getAttribute("aria-busy")).toBe("true");
   expect(respond).toHaveBeenCalledOnce();
   expect(respond).toHaveBeenCalledWith({
     id,
@@ -83,6 +84,7 @@ test("offline and legacy requests never offer invented choices", () => {
     />,
   );
   expect(allow().hasAttribute("disabled")).toBe(true);
+  expect(allow().getAttribute("aria-busy")).toBeNull();
   expect(screen.getByText("Tool details unavailable")).toBeTruthy();
   expect(screen.getAllByRole("button")).toHaveLength(1);
 });
@@ -177,7 +179,9 @@ test("a fresh read may not retire requests confirmed by a newer watch", async ()
     />,
   );
   result.resolve({});
-  await waitFor(() => expect(screen.queryByText("Responding…")).toBeNull());
+  await waitFor(() =>
+    expect(document.querySelector("button[aria-busy=true]")).toBeNull(),
+  );
   expect(screen.getAllByRole("button")).toHaveLength(2);
 });
 
@@ -193,6 +197,7 @@ test("a fresh read reconciles a watch received before the write failed", async (
   fireEvent.click(screen.getAllByRole("button")[0]);
   view.rerender(<Permissions {...props} permissions={[second]} />);
   expect(allow().hasAttribute("disabled")).toBe(true);
+  expect(allow().getAttribute("aria-busy")).toBeNull();
   write.reject(new Error("Stale"));
   await waitFor(() => expect(screen.queryByRole("button")).toBeNull());
   expect(props.refresh).toHaveBeenCalledOnce();
