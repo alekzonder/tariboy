@@ -750,19 +750,24 @@
     }
     .controls .picker:not(.model) {
       flex-shrink: 0;
+      max-width: 27%;
     }
     @media (max-width: 470px) {
-      .controls:has(.attach-files):has(.picker) {
+      .controls:has(.picker) {
+        display: grid;
         grid-template-columns: 30% minmax(0, 1fr) 22%;
+        .send {
+          grid-area: 2/3;
+        }
+        .picker {
+          grid-row: 1;
+          gap: 3px;
+          font-size: inherit;
+          max-width: 100%;
+          min-width: 0;
+        }
       }
-      .controls .picker {
-        gap: 3px;
-        max-width: 100%;
-      }
-      .controls .picker:nth-child(2) {
-        max-width: 100%;
-      }
-      .controls .picker:nth-child(2) svg:first-child {
+      .controls .picker:has(+ .model) svg:first-child {
         display: none;
       }
     }

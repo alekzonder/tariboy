@@ -39,7 +39,10 @@ test("pages across servers with equal timestamps and IDs, in both directions", (
   ).toBe(1);
 });
 const watch = vi.hoisted(() => vi.fn());
-vi.mock("@tariboy/ui-sdk", () => ({ useWorkspaceWatch: watch }));
+vi.mock("@tariboy/ui-sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tariboy/ui-sdk")>()),
+  useWorkspaceWatch: watch,
+}));
 test("retains the page only while the same profile changes cursor", () => {
   const thread = { id: "42", updated_at: "now" } as CoreThreadGetResult;
   const page = {
@@ -64,6 +67,41 @@ test("retains the page only while the same profile changes cursor", () => {
     .mockReturnValueOnce({ ...pending, isLoading: false });
   view.rerender({ key: "B", selected: true });
   view.rerender({ key: "B", selected: false });
+  expect(view.result.current.rows).toHaveLength(0);
+  view.unmount();
+});
+test("an empty or failed server never hides another server's pending page", () => {
+  const value = {
+    total: 1,
+    rank: 0,
+    offset: 0,
+    items: [{ id: "42", updated_at: "now" }],
+  };
+  const pending = { data: [], errors: [], isLoading: true };
+  watch
+    .mockReturnValueOnce({
+      data: ["A", "B"].map((serverId) => ({ serverId, value })),
+      errors: [],
+      isLoading: false,
+    })
+    .mockReturnValueOnce({
+      ...pending,
+      errors: [{ serverId: "A", error: new Error("offline") }],
+    })
+    .mockReturnValueOnce({
+      ...pending,
+      data: [{ serverId: "A", value: { ...value, total: 0, items: [] } }],
+    })
+    .mockReturnValueOnce({ ...pending, isLoading: false });
+  const view = renderHook(() => useThreadPages("workspace"));
+  for (const i of [1, 2]) {
+    view.rerender();
+    expect(
+      view.result.current.rows.map((r) => r.serverId),
+      String(i),
+    ).toEqual(["B"]);
+  }
+  view.rerender();
   expect(view.result.current.rows).toHaveLength(0);
   view.unmount();
 });

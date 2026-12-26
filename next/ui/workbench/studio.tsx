@@ -161,7 +161,12 @@ function Rail({
           </p>
         ))}
       </nav>
-      <ThreadPagination page={page} count={count} change={pages.change} />
+      <ThreadPagination
+        disabled={pages.isLoading}
+        page={page}
+        count={count}
+        change={pages.change}
+      />
     </>
   );
 }

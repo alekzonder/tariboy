@@ -3,8 +3,7 @@ import type {
   CoreThreadGetResult as Thread,
   CoreThreadPageResult,
 } from "@tariboy/core-client";
-import { useWorkspaceWatch } from "@tariboy/ui-sdk";
-import { useWhileLoading } from "./loading";
+import { useWorkspaceWatch, useWhileLoading } from "@tariboy/ui-sdk";
 import { threadPage } from "./api";
 
 export const pageSize = 20;
@@ -89,11 +88,19 @@ export function useThreadPages(profileKey: string, selected?: Row) {
       : { limit: pageSize },
   );
   const result = mergePages(list.data, cursor);
-  const display = useWhileLoading(
-    profileKey,
-    result,
-    list.isLoading && !list.data.length && !list.errors.length,
+  const prior = useWhileLoading(profileKey, result, list.isLoading);
+  const answered = new Set(
+    [...list.data, ...list.errors].map((item) => item.serverId),
   );
+  const retained = list.isLoading
+    ? prior.rows.filter((row) => !answered.has(row.serverId))
+    : [];
+  const display = retained.length
+    ? {
+        ...prior,
+        rows: [...result.rows, ...retained].sort(order).slice(0, pageSize),
+      }
+    : result;
   function change(step: -1 | 1) {
     const edge = result.rows.at(step === 1 ? -1 : 0);
     if (edge)

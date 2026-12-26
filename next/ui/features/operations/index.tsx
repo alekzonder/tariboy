@@ -20,6 +20,7 @@ import {
   diagnosticFields,
   Link,
   serverName,
+  useWhileLoading,
   useQuery,
   useServers,
   useWatch,
@@ -220,8 +221,7 @@ function Timeline({
   const { data, error, isLoading } = useQuery(logs, { id, seq }, { serverId });
   return (
     <>
-      <OperationView operation={operation} events={data} />
-      {isLoading && <Skeleton label="Loading log entries…" rows={3} />}
+      <OperationView operation={operation} events={data} loading={isLoading} />
       {error && <Failure error={error} />}
     </>
   );
@@ -229,11 +229,14 @@ function Timeline({
 
 export function OperationView({
   operation,
-  events,
+  events: current,
+  loading = false,
 }: {
   operation: DaemonOperationInspectResult;
   events?: DaemonOperationLogsResult;
+  loading?: boolean;
 }) {
+  const events = useWhileLoading(String(operation.id), current, loading);
   return (
     <>
       <h2>
@@ -250,6 +253,7 @@ export function OperationView({
         }}
       />
       <strong>Latest log entries</strong>
+      {loading && !events && <Skeleton label="Loading log entries…" rows={3} />}
       {operation.log_issue && (
         <ValidationMessage>{operation.log_issue}</ValidationMessage>
       )}

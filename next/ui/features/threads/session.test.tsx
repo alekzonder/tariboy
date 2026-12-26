@@ -482,6 +482,7 @@ test("file-only launch creates the thread before handing off attachments", async
 });
 test("keeps the composer while projects load", () => {
   setup(<Launch projects={[]} launch={vi.fn()} errors={[]} loading />);
+  expect(button("Loading directory…").disabled).toBe(true);
   expect(input("Message")).toBeTruthy();
   expect(button("Create empty thread").disabled).toBe(true);
 });

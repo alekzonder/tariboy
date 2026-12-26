@@ -254,25 +254,30 @@ export function Picker({
 }
 
 export function ThreadPagination({
+  disabled,
   page,
   count,
   change,
 }: {
   page: number;
+  disabled?: boolean;
   count: number;
   change: (step: -1 | 1) => void;
 }) {
   if (count <= 1) return null;
   return (
     <div className="thread-pages" role="group" aria-label="Thread pages">
-      <Button disabled={page === 0} onClick={() => change(-1)}>
+      <Button disabled={disabled || page === 0} onClick={() => change(-1)}>
         <ChevronLeft aria-hidden />
         Newer
       </Button>
       <span aria-live="polite" aria-atomic="true">
         {page + 1} / {count}
       </span>
-      <Button disabled={page + 1 >= count} onClick={() => change(1)}>
+      <Button
+        disabled={disabled || page + 1 >= count}
+        onClick={() => change(1)}
+      >
         Older
         <ChevronRight aria-hidden />
       </Button>

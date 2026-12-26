@@ -177,7 +177,7 @@ body.tariboy {
   .connection-notice ~ .conversation {
     min-height: 0;
   }
-  .palette:has(section, .skeleton, [role="alert"]) .no-results {
+  .palette:has(section, .skeleton) .no-results {
     display: none;
   }
 
