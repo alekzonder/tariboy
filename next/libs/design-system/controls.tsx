@@ -4,16 +4,44 @@ import {
   type ComponentProps,
   type ReactNode,
 } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
+import {
+  LoaderCircle,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+} from "lucide-react";
+
+export function Spinner() {
+  return <LoaderCircle aria-hidden className="progress-icon" />;
+}
+export function Skeleton({
+  label,
+  rows = 1,
+}: {
+  label: string;
+  rows?: number;
+}) {
+  return (
+    <span className="skeleton" role="status" aria-label={label}>
+      {Array.from({ length: rows }, (_, i) => (
+        <i key={i} aria-hidden />
+      ))}
+    </span>
+  );
+}
 
 type ButtonProps = ComponentProps<"button"> & {
   variant?: "plain" | "outlined" | "action" | "icon" | "send" | "halt";
   danger?: boolean;
   active?: boolean;
+  busy?: boolean;
 };
 
 export function Button({
   variant = "plain",
+  busy,
+  children,
+  disabled,
   danger,
   active,
   className,
@@ -27,7 +55,20 @@ export function Button({
         .filter(Boolean)
         .join(" ")}
       {...props}
-    />
+      aria-busy={busy || props["aria-busy"]}
+      disabled={busy || disabled}
+    >
+      {busy ? (
+        <>
+          {!props["aria-label"] && (
+            <span className="button-caption">{children}</span>
+          )}
+          <Spinner />
+        </>
+      ) : (
+        children
+      )}
+    </button>
   );
 }
 

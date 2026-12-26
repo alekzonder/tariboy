@@ -1302,3 +1302,61 @@ body.tariboy {
     }
   }
 }
+
+.tariboy {
+  .skeleton {
+    display: grid;
+    gap: var(--tb-space-12);
+    padding-block: var(--tb-space-8);
+    min-width: 3em;
+    width: 100%;
+    i {
+      background: var(--tb-color-subtle);
+      height: 12px;
+      border-radius: 5px;
+      width: 70%;
+      &:nth-child(3n + 2) {
+        width: 48%;
+      }
+      &:nth-child(3n) {
+        width: 60%;
+      }
+    }
+  }
+  .column > .skeleton i:first-child {
+    width: 38%;
+    margin: 0 0 24px auto;
+    height: 36px;
+    border-radius: var(--tb-radius-bubble);
+  }
+  button[aria-busy="true"] {
+    position: relative;
+  }
+  .button-caption {
+    opacity: 0;
+    & + svg {
+      position: absolute;
+      inset: 0;
+      margin: auto;
+    }
+  }
+  .controls .send[aria-busy="true"] {
+    background: var(--tb-color-primary);
+    svg.progress-icon {
+      color: var(--tb-color-canvas);
+      fill: none;
+      width: 18px;
+      height: 18px;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .progress-icon {
+      animation: tb-loading-turn 0.85s linear infinite;
+    }
+  }
+}
+@keyframes tb-loading-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}

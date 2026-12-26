@@ -1,0 +1,142 @@
+.tariboy .studio.loading-preview {
+  .spoken {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .controls .picker:disabled,
+  .meta .picker:disabled,
+  .studio-folder:disabled {
+    color: var(--tb-color-muted);
+    background: none;
+  }
+  .controls {
+    flex-wrap: nowrap;
+  }
+  .controls .picker:not(.model) {
+    flex-shrink: 0;
+  }
+  .where,
+  .details,
+  .delivery,
+  .failure span,
+  .failure > div {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .where,
+  .details {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .delivery {
+    font-size: 12px;
+    flex-shrink: 0;
+    min-height: 18px;
+  }
+  .delivery svg {
+    width: 14px;
+    height: 14px;
+  }
+  .column {
+    min-height: 100%;
+    justify-content: flex-end;
+    padding-bottom: 24px;
+  }
+  .failure {
+    align-self: flex-end;
+    margin-top: -18px;
+    color: var(--tb-color-failure);
+    font-size: 13px;
+  }
+  .failure > div {
+    justify-content: flex-end;
+    color: var(--tb-color-secondary);
+    margin-top: 4px;
+  }
+  .failure button {
+    padding: 6px 9px;
+    font-weight: 500;
+  }
+  .failure button:first-child {
+    color: var(--tb-color-focus);
+  }
+  .send.stop svg {
+    fill: currentColor;
+    width: 13px;
+    height: 13px;
+  }
+  .path {
+    width: 100%;
+    padding: 10px;
+    border: 1px solid var(--tb-color-frame);
+    border-radius: 8px;
+    margin-bottom: 12px;
+  }
+  &:is([data-phase="Projects"], [data-phase="Harnesses"]) .controls .picker,
+  &:is(
+      [data-phase="Projects"],
+      [data-phase="Harnesses"],
+      [data-phase="Settings"]
+    )
+    .meta
+    .picker,
+  &[data-phase="Settings"] .controls .picker:not(:nth-child(2)),
+  &[data-phase="Projects"] .studio-folder,
+  &[data-phase="Projects"] .studio-projects .item {
+    position: relative;
+    visibility: hidden;
+    &::before {
+      content: "";
+      visibility: visible;
+      position: absolute;
+      inset: calc(50% - 6px) 7px;
+      background: var(--tb-color-subtle);
+      border-radius: 5px;
+    }
+  }
+  &[data-phase="Projects"] .studio-projects .item {
+    &::before {
+      width: 36%;
+      left: 10px;
+    }
+    &:nth-child(2)::before {
+      width: 23%;
+    }
+    &:last-child::before {
+      width: 30%;
+    }
+    &::after {
+      content: "";
+      visibility: visible;
+      position: absolute;
+      inset: calc(50% - 6px) 12px auto auto;
+      background: var(--tb-color-subtle);
+      border-radius: 5px;
+      height: 12px;
+      width: 10%;
+    }
+  }
+  @media (max-width: 470px) {
+    .controls:has(.picker) {
+      grid-template-columns: 30% minmax(0, 1fr) 22%;
+    }
+    .controls .picker {
+      gap: 3px;
+      max-width: 100%;
+    }
+    .controls .picker:nth-child(2) {
+      max-width: 100%;
+    }
+    .controls .picker:nth-child(2) svg:first-child {
+      display: none;
+    }
+    .where {
+      flex: 1;
+    }
+  }
+}
