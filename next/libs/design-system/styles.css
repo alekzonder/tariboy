@@ -1385,3 +1385,16 @@ body.tariboy {
     }
   }
 }
+.tariboy .delivery-status {
+  display: flex;
+  align-items: center;
+  gap: var(--tb-space-6);
+  font-size: var(--tb-text-caption);
+  overflow-wrap: anywhere;
+  max-width: 70%;
+}
+.tariboy .activity:has(.progress-icon) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--tb-space-6);
+}

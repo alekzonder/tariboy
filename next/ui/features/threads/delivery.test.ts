@@ -62,7 +62,9 @@ function fixture() {
   async function open(profileId = "alice") {
     const view = render(createElement(App, { profileId }));
     await waitFor(() =>
-      expect(screen.queryByText("Loading conversation…")).toBeNull(),
+      expect(
+        screen.queryByRole("status", { name: "Loading conversation…" }),
+      ).toBeNull(),
     );
     return view;
   }

@@ -7,7 +7,7 @@ import {
   type Ref,
 } from "react";
 import { ChevronLeft, ChevronRight, PanelLeft, PanelRight } from "lucide-react";
-import { Button, IconButton } from "./controls.tsx";
+import { Button, IconButton, Spinner } from "./controls.tsx";
 
 export function WorkspaceShell({
   title,
@@ -159,9 +159,10 @@ export function SidebarActions({ children }: { children: ReactNode }) {
 export function Caption({ children }: { children: ReactNode }) {
   return <p className="caption">{children}</p>;
 }
-export function Activity({ state }: { state: string }) {
+export function Activity({ state, busy }: { state: string; busy?: boolean }) {
   return (
     <small className="activity" data-state={state}>
+      {busy && <Spinner />}
       {state}
     </small>
   );

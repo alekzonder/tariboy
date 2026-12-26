@@ -24,13 +24,14 @@ export function useConversation(
   useLayoutEffect(() => {
     if (rejected) forget(source, key);
   }, [source, key, rejected]);
+  useLayoutEffect(() => store.watch(current), [store, current]);
   const state = useSyncExternalStore(
     paused ? store.observe : store.subscribe,
     store.snapshot,
     store.snapshot,
   );
   // The list watch stays current even when the initial history read is slow.
-  const thread = current ?? state.thread;
+  const thread = state.confirmed ?? current ?? state.thread;
   return {
     ...state,
     thread,

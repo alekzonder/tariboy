@@ -47,7 +47,7 @@ function setup() {
     }),
     get: vi.fn(async () => thread),
     history: vi.fn(() => history.promise),
-    send: vi.fn(async () => ({})),
+    send: vi.fn<ConversationSource["send"]>(async () => ({})),
     cancel: vi.fn(async () => ({})),
   };
   const emit = (...events: SchemaCoreThreadEvent[]) =>
@@ -220,3 +220,40 @@ test("the same thread ID in a different server or profile has a separate timelin
   expect(observer.result.current.ids).toHaveLength(0);
   observer.unmount();
 });
+
+test.each(["watch", "failure", "read"])(
+  "confirmation before turn status uses one read and respects %s",
+  async (mode) => {
+    const { source, ack, history, unsubscribe } = setup();
+    const idle = { ...thread, status: "ready", request_id: "" };
+    const view = renderHook(
+      (current: CoreThreadGetResult) =>
+        useConversation({ ...ref, current }, source),
+      { initialProps: idle },
+    );
+    await act(async () => ack.resolve(unsubscribe));
+    await act(async () => history.resolve([]));
+    const fresh = Promise.withResolvers<CoreThreadGetResult>();
+    source.get.mockImplementationOnce(() => fresh.promise);
+    source.send.mockImplementationOnce((params) =>
+      Promise.resolve({ client_request_id: params.client_request_id }),
+    );
+    await act(async () => view.result.current.send("check"));
+    expect(view.result.current.sent).toBe("Sent");
+    expect(source.get).toHaveBeenCalledTimes(2);
+    if (mode === "watch") view.rerender({ ...thread, request_id: "newer" });
+    await act(async () =>
+      mode === "failure"
+        ? fresh.reject(new Error("offline"))
+        : fresh.resolve(thread),
+    );
+    expect(view.result.current.sent).toBe(
+      mode === "failure" ? "Sent · Status unavailable" : undefined,
+    );
+    expect(view.result.current.activeTurn?.request_id).toBe(
+      mode === "failure" ? undefined : mode === "watch" ? "newer" : "request",
+    );
+    expect(source.send).toHaveBeenCalledOnce();
+    view.unmount();
+  },
+);
