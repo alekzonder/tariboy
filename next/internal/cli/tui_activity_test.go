@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/alekzonder/tariboy/next/core"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
+	"github.com/alekzonder/tariboy/next/libs/rpckit"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -52,6 +54,22 @@ func TestTUIIdleTick(t *testing.T) {
 	_, cmd := m.Update(activityTick(time.Now()))
 	if m.clock.pending || cmd != nil {
 		t.Fatal("idle clock still running")
+	}
+}
+
+func TestTUIProxyRejectionKeepsDraftReady(t *testing.T) {
+	m := navModel(t)
+	var th core.Thread
+	th.ID, th.SessionID, th.Harness = "abc", "native", "opencode"
+	m.sessions = []sessionRow{threadRow(th)}
+	m.open(m.sessions[0].target)
+	m.input.SetValue("continue")
+	err := execution(options{}, &rpckit.Error{Code: -32000, Data: json.RawMessage(
+		`{"error":{"code":"proxy.route","message":"opencode session: cannot verify proxy route","hint":"Check the provider"}}`)})
+	m.finishSend(m.selected, "continue", err, true)
+	if !strings.HasPrefix(m.notice, "Not sent") || !strings.Contains(m.notice, "Check the provider") ||
+		m.uncertain[m.selected] || m.input.Value() != "continue" || m.busy {
+		t.Fatal(m.notice, m.input.Value())
 	}
 }
 
