@@ -435,11 +435,15 @@ test.each(["before", "after"])(
     await login(alice);
     await act(async () => getEdit()(clearClaudePermission));
     expect(value()).not.toContain("full-access");
+    const canLeave = () =>
+      window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    expect(canLeave()).toBe(false);
     if (timing === "before")
       await act(async () => pending.reject(new Error("quota")));
     await act(async () => getEdit()(selectCodex));
     if (timing === "after")
       await act(async () => pending.reject(new Error("quota")));
+    expect(canLeave()).toBe(true);
     expect(JSON.parse(value()).harnesses).toEqual({
       claude: { effort: "high" },
       codex: { model: "custom-v2" },
