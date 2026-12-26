@@ -167,10 +167,10 @@ func (m *workspace) centerClick(x, y int) tea.Cmd {
 		}
 	}
 	if y == m.height-1 && !m.onSide() {
-		return m.hideCenter()
-	}
-	if y >= m.height-2 && m.top() == nil {
-		return m.sections()
+		if m.top() == nil && x >= m.sideWidth()-2-len(chatOnlyHint) {
+			return m.hideCenter()
+		}
+		return m.switchPane()
 	}
 	return nil
 }
@@ -210,7 +210,7 @@ func (m *workspace) commandLines(p *page) string {
 }
 
 func (m *workspace) withSuggestions(header, subtitle, feed, menu string) string {
-	room := m.suggestionStart(strings.Count(menu, "\n")+1) - 1
+	room := m.suggestionStart(strings.Count(menu, "\n") + 1)
 	if room < 2 {
 		return strings.Repeat("\n", max(0, room)) + menu
 	}

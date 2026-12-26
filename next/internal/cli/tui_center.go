@@ -3,6 +3,7 @@ package cli
 import (
 	"cmp"
 	"fmt"
+	"hash/fnv"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -235,24 +236,30 @@ func (m *workspace) filterLine(width int, rows []sessionRow) string {
 	labels[m.tab] += extra
 	m.filterHits = make(map[int]int)
 	line := ""
+	// Leave room for the next filter's arrow, including when the row fits exactly.
+	limit := width
+	if m.tab < len(labels)-1 {
+		limit -= 2
+	}
 	start := 0
-	for start < m.tab && len(strings.Join(labels[start:m.tab+1], "  ")) > width {
+	for start < m.tab && len(strings.Join(labels[start:m.tab+1], "  ")) > limit {
 		start++
 	}
 	for i := start; i < len(labels); i++ {
 		label := labels[i]
 		pos := ansi.StringWidth(line)
-		if pos+len(label) > width {
-			if pos <= width {
-				return strings.TrimSuffix(line, " ") + "›"
-			}
-			break
+		if i == len(labels)-1 {
+			limit = width
+		}
+		if pos+len(label) > limit {
+			m.filterHits[width] = i
+			return strings.TrimSuffix(line, " ") + strings.Repeat(" ", width-pos) + "›"
 		}
 		for x := range len(label) {
 			m.filterHits[pos+x+1] = i
 		}
 		if i == m.tab {
-			label = mint.Bold(true).Underline(true).Render(label)
+			label = lipgloss.NewStyle().Bold(true).Underline(true).Render(label)
 		} else {
 			label = muted.Render(label)
 		}
@@ -299,10 +306,9 @@ func (m *workspace) centerRows(rows []sessionRow, width int, compact bool) ([]st
 	at := 0
 	peers := similarTitles(rows, width)
 	names := projectNames(rows)
-	spaced := m.height >= 21 && (!compact || 2*len(rows)+10 <= m.height)
 	for i, s := range rows {
 		first := i == 0 || m.group(rows[i-1]) != m.group(s)
-		if spaced || first && m.height >= 18 {
+		if first && m.height >= 18 {
 			lines = append(lines, "")
 			hits = append(hits, -1)
 		}
@@ -316,7 +322,7 @@ func (m *workspace) centerRows(rows []sessionRow, width int, compact bool) ([]st
 				if g == "" {
 					g = "No project"
 				} else {
-					g = names[g]
+					g = shortTail(g, width-5)
 				}
 			}
 			lines = append(lines, lipgloss.NewStyle().Bold(true).Render(short(g, width-5))+muted.Render(fmt.Sprintf(" %d", count)))
@@ -336,22 +342,41 @@ func (m *workspace) centerRows(rows []sessionRow, width int, compact bool) ([]st
 
 const filterRow = 1
 
-func (m *workspace) sidebar(w int) string {
-	width := w - 3
+const chatOnlyHint = "^X O Chat only"
+
+func (m *workspace) sidebarHint(width int) string {
+	if m.onSide() {
+		return "↑↓ Move  → Open  / Search"
+	}
+	if m.top() != nil {
+		return "Tab Sessions"
+	}
+	focus := "^X A Sessions"
+	if width < len(focus)+2+len(chatOnlyHint) {
+		focus = "^X A List"
+	}
+	return focus + strings.Repeat(" ", max(1, width-len(focus)-len(chatOnlyHint))) + chatOnlyHint
+}
+
+func (m *workspace) sidebarHeader(width int) string {
+	if m.owner != "" {
+		return lipgloss.NewStyle().Bold(true).Render(short("‹ Agents / "+m.owner, width))
+	}
 	mode := "by Type"
 	if m.byProject {
 		mode = "by Project"
 	}
-	if m.onSide() {
+	if m.onSide() && width >= len("Command Center  ")+len(mode)+3 {
 		mode += " ^g"
 	}
-	title := short("Command Center", width-len(mode)-1)
-	header := lipgloss.NewStyle().Bold(true).Render(title) + strings.Repeat(" ", max(1, width-len(mode)-ansi.StringWidth(title))) + muted.Render(mode)
-	if m.owner != "" {
-		header = lipgloss.NewStyle().Bold(true).Render(short("‹ Agents / "+m.owner, width))
-	}
+	title := short("Command Center", width-len(mode)-2)
+	return lipgloss.NewStyle().Bold(true).Render(title) + "  " + mode
+}
+
+func (m *workspace) sidebar(w int) string {
+	width := w - 3
 	all := m.scopedRows()
-	lines := []string{header, ansi.Truncate(m.filterLine(width, all), width, "…"), muted.Render(strings.Repeat("─", width))}
+	lines := []string{m.sidebarHeader(width), ansi.Truncate(m.filterLine(width, all), width, "…"), strings.Repeat("─", width)}
 	m.sideHits = map[int]int{}
 	rows := m.filterRows(all)
 	if m.search || m.filter != "" {
@@ -381,7 +406,7 @@ func (m *workspace) sidebar(w int) string {
 		}
 	} else {
 		nav, hits, at := m.centerRows(rows, width, w == m.width || m.height < 21)
-		space := max(1, m.height-len(lines)-5)
+		space := max(1, m.height-len(lines)-2)
 		start := max(0, at-space+1)
 		for i := start; i < min(start+space, len(nav)); i++ {
 			if hits[i] >= 0 {
@@ -390,10 +415,17 @@ func (m *workspace) sidebar(w int) string {
 			lines = append(lines, nav[i])
 		}
 	}
-	body := lipgloss.NewStyle().Padding(0, 1).Width(w).Height(m.height - 2).MaxHeight(m.height - 2)
+	height := m.height - 2
+	body := lipgloss.NewStyle().Padding(0, 1).Width(w)
 	if w < m.width {
-		body = body.BorderRight(true).BorderStyle(lipgloss.NormalBorder()).BorderForeground(lipgloss.Color("8"))
+		height = m.height
+		for len(lines) < height-1 {
+			lines = append(lines, "")
+		}
+		lines = append(lines, m.sidebarHint(width))
+		body = body.BorderRight(true).BorderStyle(lipgloss.NormalBorder())
 	}
+	body = body.Height(height).MaxHeight(height)
 	return body.Render(strings.Join(lines, "\n"))
 }
 
@@ -401,13 +433,13 @@ func (m *workspace) sessionLabel(s sessionRow, i, width int, peer titlePeer, dir
 	state := m.activity(s)
 	marker := "  "
 	focused := m.onSide() && i == m.cursor
-	if focused {
+	if focused || !m.onSide() && s.target == m.selected {
 		marker = "› "
 	} else if s.target == m.selected {
 		marker = "• "
 	}
 	icon := "○"
-	style := muted
+	style := lipgloss.NewStyle()
 	switch bucket(state) {
 	case 1:
 		icon = "!"
@@ -431,37 +463,32 @@ func (m *workspace) sessionLabel(s sessionRow, i, width int, peer titlePeer, dir
 	count := s.threadLink()
 	titleWidth := width - 4 - ansi.StringWidth(count)
 	if compact {
-		detail = short(detail, min(width/2, max(len(state), width/3)))
+		if ansi.StringWidth(detail) > width/3 {
+			detail = state
+		}
+		detail = short(detail, width/2)
 		titleWidth -= ansi.StringWidth(detail) + 1
 	}
 	detail = short(detail, width-4)
-	// An inner ANSI reset would clear the selection background under the name.
-	if !focused {
-		icon = style.Render(icon)
-		detail = style.Render(detail)
-	}
-	name := m.sessionTitle(s, titleWidth, peer)
-	if !m.onSide() && s.target != m.selected {
-		name = muted.Render(name)
-	}
-	title := marker + icon + " " + name
+	title := marker + style.Render(icon) + " " + sessionColor(s.id).Bold(focused).Render(m.sessionTitle(s, titleWidth, peer))
 	if compact {
-		title += strings.Repeat(" ", max(1, width-ansi.StringWidth(title)-ansi.StringWidth(detail)-ansi.StringWidth(count))) + detail
+		title += strings.Repeat(" ", max(1, width-ansi.StringWidth(title)-ansi.StringWidth(detail)-ansi.StringWidth(count))) + style.Render(detail)
 	}
 	if count != "" {
 		title += strings.Repeat(" ", max(0, width-ansi.StringWidth(title)-ansi.StringWidth(count))) + count
 	}
-	if focused {
-		title = highlight.Width(width).Render(title)
-	}
 	if compact {
 		return title
 	}
-	detail = "    " + detail
-	if focused {
-		detail = highlight.Bold(false).Width(width).Render(detail)
-	}
-	return title + "\n" + detail
+	return title + "\n    " + style.Render(detail)
+}
+
+// Keep the same color when filtering, regrouping or reordering sessions.
+func sessionColor(id string) lipgloss.Style {
+	colors := [...]string{"111", "215", "151", "183", "217", "81", "222", "147"}
+	h := fnv.New32a()
+	h.Write([]byte(id))
+	return lipgloss.NewStyle().Foreground(lipgloss.Color(colors[h.Sum32()%uint32(len(colors))]))
 }
 
 func (s sessionRow) threadLink() string {

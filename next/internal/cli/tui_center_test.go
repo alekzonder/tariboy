@@ -16,7 +16,7 @@ func TestTUICommandCenter(t *testing.T) {
 	var a core.Agent
 	a.Name, a.CWD = "worker", "/a/app"
 	m.sessions = []sessionRow{threadRow(th), {target: target{"agent", a.Name}, title: a.Name, settings: a, status: "Failed"}}
-	for w, want := range map[int]int{120: 36, 100: 30, 99: 99, 78: 78} {
+	for w, want := range map[int]int{182: 36, 120: 36, 100: 30, 99: 99, 78: 78} {
 		m.resize(w, 32)
 		if m.sideWidth() != want {
 			t.Errorf("%d: %d", w, m.sideWidth())
@@ -128,16 +128,13 @@ func TestTUICommandCenterFocusAndSpacing(t *testing.T) {
 		rows, hits, at := m.centerRows(m.sessions, width, w < 100)
 		for y, line := range rows {
 			plain := ansi.Strip(line)
-			if hits[y] == 1 {
-				style := highlight.Bold(strings.Contains(plain, "Review schema"))
-				if line != style.Width(width).Render(strings.TrimRight(plain, " ")) {
-					t.Errorf("selection must be a single style across the whole row: %q", line)
+			if strings.Contains(plain, "Review schema") {
+				if !strings.HasPrefix(plain, "› ! ") || hits[y-1] != 0 || hits[y] != 1 || strings.Contains(line, "[48;") {
+					t.Errorf("expected adjacent sessions with a leading cursor, got %q", line)
 				}
 			}
-			if strings.Contains(plain, "Review schema") || strings.Contains(plain, "Agents") {
-				if y == 0 || rows[y-1] != "" || hits[y-1] != -1 {
-					t.Errorf("missing gap before %q", plain)
-				}
+			if strings.Contains(plain, "Agents") && (rows[y-1] != "" || hits[y-1] != -1) {
+				t.Errorf("missing group gap before %q", plain)
 			}
 		}
 		if hits[at] != 1 {
@@ -238,7 +235,7 @@ func TestTUIChatOnlyHint(t *testing.T) {
 	if !strings.Contains(m.View().Content, "^X O Chat only") {
 		t.Fatal(m.View().Content)
 	}
-	m.click(4, m.height-1)
+	m.click(m.sideWidth()-5, m.height-1)
 	if m.sideWidth() != 0 || m.top() != nil || m.input.Value() != "draft" {
 		t.Fatal("click did not switch to chat with the draft")
 	}
@@ -381,5 +378,51 @@ func TestTUIAgentThreadsApprovalFilter(t *testing.T) {
 	pressKey(m, tea.KeyEsc)
 	if m.focusedRow() != agent.target {
 		t.Error("Esc did not return to the agent")
+	}
+}
+
+func TestTUICompactProjectLabels(t *testing.T) {
+	m := navModel(t)
+	m.resize(30, 14)
+	var th core.Thread
+	th.ID, th.Title, th.CWD, th.Status = "id", "Обновить документацию", "/home/user/github/проект", "ready"
+	m.sessions = []sessionRow{threadRow(th)}
+	m.changeGroup(0, true)
+	view := ansi.Strip(m.View().Content)
+	if !strings.Contains(view, "/github/проект") || !strings.Contains(view, "Обновить") || strings.Contains(view, "Idle · t…") {
+		t.Fatal(view)
+	}
+	line := strings.Split(view, "\n")[1]
+	m.click(strings.Index(line, "›"), 1)
+	if m.tab != 2 || !strings.Contains(ansi.Strip(m.View().Content), "Working 0") {
+		t.Fatal("overflow arrow did not reveal the first hidden filter")
+	}
+}
+
+func TestTUIFilterOverflow(t *testing.T) {
+	m := navModel(t)
+	m.resize(114, 36)
+	m.sessions = make([]sessionRow, 11)
+	for i := range m.sessions {
+		m.sessions[i].status = "Idle"
+	}
+	for i := range filters {
+		m.changeGroup(i, false)
+		line := strings.Split(ansi.Strip(m.sidebar(m.sideWidth())), "\n")[filterRow]
+		if !strings.Contains(line, filters[i]) || i < 2 && !strings.Contains(line, "›") {
+			t.Errorf("missing active filter or overflow: %q", line)
+		}
+	}
+}
+
+func TestTUIReadableTitle(t *testing.T) {
+	m := navModel(t)
+	m.resize(120, 32)
+	var th core.Thread
+	th.ID, th.Title, th.Status = "id", "Сохранить черновик при обрыве связи", "ready"
+	m.sessions = []sessionRow{threadRow(th)}
+	view := ansi.Strip(m.sidebar(m.sideWidth()))
+	if !strings.Contains(view, "Сохранить черновик при обрыв…") {
+		t.Error(view)
 	}
 }

@@ -268,3 +268,34 @@ func TestTUICompactSuggestions(t *testing.T) {
 		t.Fatal("lost literal text or expanded editor")
 	}
 }
+
+func TestTUIWideWorkspace(t *testing.T) {
+	m := navModel(t)
+	m.resize(182, 55)
+	var th core.Thread
+	th.ID, th.Title, th.CWD, th.Status = "one", "Первый", "/code/example", "ready"
+	th.Harness, th.Model, th.Effort = "codex", "test-model", "high"
+	m.sessions = []sessionRow{threadRow(th)}
+	th.ID, th.Title = "two", "Второй"
+	m.sessions = append(m.sessions, threadRow(th))
+	m.Update(tea.MouseWheelMsg{X: 2, Button: tea.MouseWheelDown})
+	view := ansi.Strip(m.View().Content)
+	if m.selected.id != "" || m.cursor != 1 || !strings.Contains(ansi.Strip(m.conversation()), "Второй") {
+		t.Fatal("wheel should preview without opening", view)
+	}
+	pressKey(m, tea.KeyEnter)
+	lines := strings.Split(ansi.Strip(m.View().Content), "\n")
+	if len(lines) != 55 || !strings.Contains(lines[53], "test-model · high · /code/example") ||
+		!strings.Contains(lines[54], "^X A Sessions") || !strings.Contains(lines[54], "? for shortcuts") {
+		t.Fatal(strings.Join(lines, "\n"))
+	}
+	for i, line := range lines {
+		if ansi.StringWidth(strings.Split(line, "│")[0]) != 35 || !strings.Contains(line, "│") || ansi.StringWidth(line) > 182 {
+			t.Fatalf("row %d: %s", i, line)
+		}
+	}
+	m.click(2, 54)
+	if !m.onSide() || m.top() != nil || m.selected.id != "two" {
+		t.Fatal("footer should focus the list")
+	}
+}

@@ -208,7 +208,7 @@ func TestTUICommandPreviewWidth(t *testing.T) {
 	if s := m.feed.GetContent(); !strings.Contains(s, "project/check") || !strings.Contains(s, "…") || !strings.Contains(s, "failed") || strings.Count(s, "\n") != 1 {
 		t.Fatal(s)
 	}
-	m.Update(tea.MouseClickMsg{X: 35, Y: 3, Button: tea.MouseLeft})
+	m.Update(tea.MouseClickMsg{X: 35, Y: feedTop, Button: tea.MouseLeft})
 	if s := strings.ReplaceAll(m.feed.GetContent(), "\n       ", ""); !strings.Contains(s, "last-argument") || strings.Contains(s, "…") {
 		t.Fatal(s)
 	}

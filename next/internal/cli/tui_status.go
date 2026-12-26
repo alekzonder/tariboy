@@ -112,7 +112,7 @@ func similarTitles(rows []sessionRow, width int) []titlePeer {
 	peers := make([]titlePeer, len(rows))
 	seen := map[string]int{}
 	for i, s := range rows {
-		key := middle(s.title, width-11)
+		key := short(s.title, width-11)
 		if j, ok := seen[key]; ok {
 			peers[i].title, peers[j].title = rows[j].title, s.title
 		}
@@ -159,7 +159,11 @@ func (m *workspace) sessionTitle(s sessionRow, width int, matchTitle titlePeer) 
 		before, _, _ := strings.Cut(strings.ToLower(label), match)
 		start = ansi.StringWidth(before)
 	} else if peer == "" {
-		return middle(label, width)
+		// Keep trailing issue numbers and generated thread IDs visible.
+		if strings.HasSuffix(label, " · "+shortID(s.id, 6)) || strings.ContainsAny(label, "0123456789") {
+			return middle(label, width)
+		}
+		return ansi.Truncate(label, width, "…")
 	} else {
 		// Center the window on the first differing character.
 		for i, r := range s.title {
@@ -182,10 +186,6 @@ func middle(label string, width int) string {
 	}
 	tail := max(2, width/3)
 	return ansi.Truncate(label, width-tail, "…") + ansi.TruncateLeft(label, ansi.StringWidth(label)-tail, "")
-}
-
-func (m *workspace) sessionSummary(s sessionRow) string {
-	return short(sessionMeta(s.title, m.activity(s), project(s)), m.width-2)
 }
 
 func sessionHint(a core.Agent) string {
