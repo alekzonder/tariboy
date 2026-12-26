@@ -147,9 +147,10 @@ func newWorkspace(ctx context.Context, o options, c config.Config, commands remo
 	m := &workspace{uncertain: map[target]bool{}, ctx: ctx, opts: o, config: c, commands: commands, side: true, input: editor(), feed: viewport.New(), drafts: map[target]string{}, draftTargets: map[target]map[string]string{}, conversations: map[target]conversation{}}
 
 	styles := m.input.Styles()
-	styles.Focused.CursorLine = styles.Focused.Base
-	styles.Focused.Prompt = mint.Bold(true)
-	styles.Focused.Placeholder, styles.Blurred.Placeholder = muted, muted
+	styles.Focused.CursorLine = styles.Focused.Text
+	styles.Focused.Prompt = styles.Focused.Text
+	styles.Focused.Placeholder = styles.Focused.Text
+	styles.Blurred.Placeholder = muted
 	m.input.SetStyles(styles)
 	m.input.DynamicHeight = true
 	m.input.MaxContentHeight = math.MaxInt
@@ -210,6 +211,17 @@ func (m *workspace) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.click(x.X, x.Y)
 		}
 	case tea.MouseWheelMsg:
+		if x.X < m.sideWidth() {
+			if m.onSide() {
+				switch x.Button {
+				case tea.MouseWheelUp:
+					m.cursor = max(0, m.cursor-1)
+				case tea.MouseWheelDown:
+					m.cursor = max(0, min(len(m.filtered())-1, m.cursor+1))
+				}
+			}
+			return m, nil
+		}
 		if p := m.top(); p != nil {
 			if p.text != nil {
 				*p.text, _ = p.text.Update(x)
@@ -511,14 +523,14 @@ func (m *workspace) click(x, y int) tea.Cmd {
 		m.help = false
 		return nil
 	}
-	if y == 3+m.feed.Height() {
+	if y == feedTop+m.feed.Height() {
 		if len(m.pending(m.current()).requests) > 0 {
 			m.focus(false)
 			return m.actions()
 		}
 	}
-	if y >= 3 && y < 3+m.feed.Height() {
-		if i, ok := m.toolHits[m.feed.YOffset()+y-3]; ok {
+	if y >= feedTop && y < feedTop+m.feed.Height() {
+		if i, ok := m.toolHits[m.feed.YOffset()+y-feedTop]; ok {
 			m.toggleTool(i)
 		}
 		return nil

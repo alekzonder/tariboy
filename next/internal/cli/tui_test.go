@@ -144,7 +144,7 @@ func TestTUIClicksAndChoice(t *testing.T) {
 	m.resize(120, 36)
 	m.sessions = []sessionRow{{target: target{"thread", "a"}, title: "alpha"}}
 	for y, line := range strings.Split(m.View().Content, "\n") {
-		if strings.Contains(line, "alpha") {
+		if strings.Contains(strings.SplitN(line, "│", 2)[0], "alpha") {
 			m.Update(tea.MouseClickMsg{X: 5, Y: y, Button: tea.MouseLeft})
 			break
 		}
@@ -154,7 +154,7 @@ func TestTUIClicksAndChoice(t *testing.T) {
 	}
 	m.events = timeline{{Kind: "tool", ItemID: "tool1"}, {Kind: "tool", ItemID: "tool2"}}
 	m.renderFeed()
-	m.Update(tea.MouseClickMsg{X: m.sideWidth() + 2, Y: 3, Button: tea.MouseLeft})
+	m.Update(tea.MouseClickMsg{X: m.sideWidth() + 2, Y: feedTop, Button: tea.MouseLeft})
 	if !strings.HasPrefix(m.feed.GetContent(), "  ▾ ") || strings.Count(m.feed.GetContent(), "▾") != 1 {
 		t.Fatal(m.feed.GetContent())
 	}

@@ -53,10 +53,10 @@ const formHelp = `Forms
 
 var (
 	mint      = lipgloss.NewStyle().Foreground(lipgloss.Color("#9edfd1"))
-	muted     = lipgloss.NewStyle().Foreground(lipgloss.Color("#9aa8be"))
+	muted     = lipgloss.NewStyle().Foreground(lipgloss.Color("250"))
 	violet    = lipgloss.NewStyle().Foreground(lipgloss.Color("#c3b4ff"))
 	amber     = lipgloss.NewStyle().Foreground(lipgloss.Color("#f5c27b"))
-	highlight = mint.Background(lipgloss.Color("#253e46")).Bold(true)
+	highlight = lipgloss.NewStyle().Bold(true).Reverse(true)
 )
 
 func safeText(s string) string {
@@ -80,7 +80,7 @@ func (m *workspace) sideWidth() int {
 		}
 		return 0
 	}
-	return min(48, m.width*3/10)
+	return min(36, m.width*3/10)
 }
 func (m *workspace) bodyWidth() int {
 	if m.width < 100 || m.collapsed {
@@ -88,6 +88,9 @@ func (m *workspace) bodyWidth() int {
 	}
 	return m.width - m.sideWidth() - 4
 }
+
+const feedTop = 2
+
 func (m *workspace) sizeEditor() {
 	height := min(3, m.input.Height())
 	if m.largeInput {
@@ -96,7 +99,7 @@ func (m *workspace) sizeEditor() {
 	bottom := m.feed.AtBottom()
 	m.input.MaxHeight = max(3, height)
 	m.input.SetHeight(height)
-	m.feed.SetHeight(max(1, m.height-8-height))
+	m.feed.SetHeight(max(1, m.height-feedTop-5-height))
 	if bottom {
 		m.feed.GotoBottom()
 	}
@@ -153,12 +156,16 @@ func (m *workspace) View() tea.View {
 	}
 	left := m.sideWidth()
 	var panes []string
+	padding := " "
 	if left > 0 {
 		panes = append(panes, m.sidebar(left))
 	}
 	if left < m.width {
+		padding = "  "
+		top := 0
 		var body string
 		if p := m.top(); p != nil && !p.slash {
+			top = 1
 			body = m.pageView(p)
 			if n := m.pageOffset(p); n > 0 {
 				body = m.contextAbove(body, n)
@@ -166,8 +173,9 @@ func (m *workspace) View() tea.View {
 		} else {
 			body = m.conversation()
 		}
-		panes = append(panes, lipgloss.NewStyle().Width(m.width-left).Padding(1, 2, 0).Height(m.height-2).MaxHeight(m.height-2).Render(body))
+		panes = append(panes, lipgloss.NewStyle().Width(m.width-left).Padding(top, 2, 0).Height(m.height-2).MaxHeight(m.height-2).Render(body))
 	}
+	w := m.bodyWidth()
 	info := ""
 	var focused sessionRow
 	if m.onSide() {
@@ -177,25 +185,19 @@ func (m *workspace) View() tea.View {
 		}
 	}
 	if m.busy {
-		info = ansi.Truncate(m.progress(safeText(cmp.Or(m.notice, "Working")), m.clock.action, false), m.width-2, "…")
+		info = ansi.Truncate(m.progress(safeText(cmp.Or(m.notice, "Working")), m.clock.action, false), w, "…")
 	} else if m.notice != "" {
-		info = amber.Render(short(m.notice, m.width-2))
+		info = amber.Render(short(m.notice, w))
 	} else if m.onSide() {
-		if focused.id != "" {
-			info = mint.Render(m.sessionSummary(focused))
+		if focused.id != "" && (m.selected.id != "" || left == m.width || m.top() != nil) {
+			info = muted.Render(short(sessionMeta(focused.title, m.activity(focused), project(focused)), w))
 		}
 	} else if m.selected.id != "" && (m.top() == nil || m.top().slash) {
-		info = strings.Repeat(" ", left+1) + m.chatInfo()
+		info = m.chatInfo()
 	}
-	foot := m.shortcuts(focused.target)
-	if left > 0 && left < m.width && !m.onSide() {
-		side := "^X O Chat only"
-		if m.top() != nil {
-			side = "Tab Sessions"
-		}
-		foot = side + strings.Repeat(" ", left+1-len(side)) + foot
-	}
-	v := tea.NewView(lipgloss.JoinHorizontal(lipgloss.Top, panes...) + "\n " + info + "\n " + muted.Render(foot))
+	last := len(panes) - 1
+	panes[last] += "\n" + padding + info + "\n" + padding + m.shortcuts(focused.target)
+	v := tea.NewView(lipgloss.JoinHorizontal(lipgloss.Top, panes...))
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
 	return v
@@ -204,7 +206,10 @@ func (m *workspace) View() tea.View {
 func (m *workspace) shortcuts(focused target) string {
 	var hints string
 	if m.onSide() {
-		hints = "↑↓ Move  → Open  ? Help"
+		hints = "Tab Filter  ^G Group  n New  ^K Workspace  ? Help"
+		if m.sideWidth() == m.width {
+			hints = "↑↓ Move  → Open  / Search  " + hints
+		}
 		if m.top() != nil {
 			hints = "→ Open  Tab Pane  Esc Back"
 		} else if m.disconnected && len(m.sessions) == 0 {
@@ -230,11 +235,7 @@ func (m *workspace) shortcuts(focused target) string {
 	} else {
 		hints = m.chatShortcuts()
 	}
-	limit := m.width - 2
-	if !m.onSide() {
-		limit -= m.sideWidth()
-	}
-	for ansi.StringWidth(hints) > limit {
+	for ansi.StringWidth(hints) > m.bodyWidth() {
 		hints = hints[:strings.LastIndex(hints, "  ")]
 	}
 	return hints
@@ -249,7 +250,10 @@ func (m *workspace) chatShortcuts() string {
 		return "F2 Actions  F5 Reload"
 	}
 	if empty {
-		return "← Sessions  ? Help  / Commands"
+		if m.bodyWidth() < 32 {
+			return "← Sessions  ? Help"
+		}
+		return "← for sessions  ? for shortcuts"
 	}
 	if key, _ := m.destination(); key == "" || m.busy || m.waitingForHistory() {
 		return "F2 Actions  ^X A Sessions"
@@ -289,14 +293,23 @@ func (m *workspace) pageShortcuts(p *page) string {
 }
 
 func (m *workspace) welcome() string {
-	intro := "Select a thread or agent on the left."
 	if m.disconnected && len(m.sessions) == 0 {
 		return amber.Render("Check the connection to " + short(m.config.Context, m.bodyWidth()-25) + ".")
 	}
-	if len(m.sessions) == 0 {
-		intro = "Start a conversation or create an agent."
+	w := m.bodyWidth()
+	intro := "Start a conversation or create an agent."
+	if rows := m.filtered(); m.cursor < len(rows) {
+		s := rows[m.cursor]
+		intro = sessionColor(s.id).Bold(true).Render(short(s.title, w)) + "\n" +
+			short(sessionMeta(s.kind, m.activity(s), s.meta), w) +
+			"\n" + mint.Render(shortTail(project(s), w)) + "\n\n› Enter to open    F2 Actions    F6 Settings"
+	} else if m.owner != "" {
+		intro = "Esc to return to agents"
+	} else if len(m.sessions) > 0 {
+		intro = "No matches · Esc to clear filters"
 	}
-	return mint.Bold(true).Render(">_ Tariboy  "+short(m.config.Context, m.bodyWidth()-12)) + "\n\n" + lipgloss.NewStyle().Width(m.bodyWidth()).Render(intro+"\n\nF3    Thread · Chat in a directory\nF4    Agent · Run a role from an image\nCtrl K    Workspace\nF1    Keyboard shortcuts")
+	return lipgloss.NewStyle().Bold(true).Render(">_ Tariboy  "+short(m.config.Context, w-12)) +
+		"\n\n" + intro + "\n\n" + muted.Render("F3  New thread    F4  New agent    ^K  Workspace    ?  Shortcuts")
 }
 
 func (m *workspace) conversation() string {
@@ -377,13 +390,13 @@ func (m *workspace) chatInfo() string {
 	}
 	dir := project(s)
 	if dir == "" {
-		return mint.Render(short(s.meta, w))
+		return amber.Render(short(s.meta, w))
 	}
 	if s.meta == "" {
 		return muted.Render(shortTail(dir, w))
 	}
 	meta := short(s.meta, w-3-min(w/2, ansi.StringWidth(dir)))
-	return mint.Render(meta) + muted.Render(" · "+shortTail(dir, w-3-ansi.StringWidth(meta)))
+	return amber.Render(meta) + " · " + mint.Render(shortTail(dir, w-3-ansi.StringWidth(meta)))
 }
 
 func shortTail(text string, width int) string {

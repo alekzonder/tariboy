@@ -79,22 +79,29 @@ Continuing a finished fresh agent thread requires native fork. Starting
 another iteration in the current persistent thread reuses its context.
 Use the agent's Iterations action to review individual launches.
 
-Command Center opens with Threads above Agents. Project groups use the
-working directories configured on the server. At 100 columns and above
-the conversation fits beside the list. Smaller terminals show the focused
+Command Center opens with Threads above Agents. Press Ctrl+G for project
+groups based on the working directories configured on the server. Long
+paths keep the directory name at the end. At 100 columns and above the list
+uses up to 36 columns beside the conversation. Before you open a session,
+the right pane previews the highlighted session’s details from the list.
+Moving the cursor does not load history. Smaller terminals show the focused
 pane. The minimum size is 30 columns by 14 lines. Below that
 size the workspace ignores keys, clicks, scrolling and paste until you
 enlarge the terminal. Background work continues.
 
-Use Left in an empty editor, then Up or Down to preview the selection
-in the footer. Right, Enter or a click opens it. The › marker follows
-the cursor. A dot marks the open session. Esc clears a search first,
-then returns to the parent list or hides the main list. Tab from the
+Use Left in an empty editor or click the focus hint below the list.
+With the list focused, use Up, Down or the mouse wheel over the list to
+preview a selection in the footer. Right, Enter or a click on a session
+opens it. The › marker follows the cursor. A dot marks the open session
+when you highlight another row. Title colors stay the same when you
+filter or regroup. Status icons and labels also work without color.
+Esc clears a search first, then returns to the parent list or hides the main list. Tab from the
 editor focuses the list. With a page open, Tab returns to the page.
 
 Search by name, ID or directory. Enter opens a match and Down moves into
 the results. The counts for All, Needs you, Working and Ready follow the
-search. The active filter is bold and underlined. When the open conversation
+search. The active filter is bold and underlined. Click › at the right of the
+filter row to reveal the next hidden filter. When the open conversation
 changes status, it stays in the list. For example, `Ready 2 +1` means two ready
 sessions plus the open conversation, which now has another status.
 Switching filters or searching can still hide it.

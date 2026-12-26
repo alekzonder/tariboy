@@ -39,7 +39,7 @@ func TestTUIActivity(t *testing.T) {
 	if !strings.Contains(view(), "ls -l") || strings.Contains(view(), "esc to interrupt") {
 		t.Fatal(view())
 	}
-	m.click(2, 3+m.feed.Height())
+	m.click(2, feedTop+m.feed.Height())
 	if m.top() == nil || !strings.Contains(m.top().title, "Permission") {
 		t.Error("click did not open the pending approval")
 	}
