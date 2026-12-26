@@ -906,3 +906,31 @@ test("the app searches beyond the first page without a full-list subscription", 
     expect(methods).not.toContain("core.thread.list");
   }
 });
+
+test("search exposes the current server's hits while another is still loading", async () => {
+  const { scenario } = setup();
+  await screen.findByLabelText("Filter threads");
+  const client = scenario.client("A");
+  const delayed = Promise.withResolvers<void>();
+  const original = client.watch.bind(client);
+  vi.spyOn(client, "watch").mockImplementation(async (...args) => {
+    if (args[0] === "core.thread.page") await delayed.promise;
+    return original(...args);
+  });
+  click("Command palette");
+  const input = screen.getByLabelText("Search commands and resources");
+  fireEvent.change(input, { target: { value: "Review" } });
+  await screen.findByRole("button", {
+    name: "Review release notes · Studio B",
+  });
+  expect(
+    screen.getByRole("status", { name: "Searching threads…" }),
+  ).toBeTruthy();
+  await act(async () => delayed.resolve());
+  await screen.findByRole("button", {
+    name: "Review release notes · Studio A",
+  });
+  expect(
+    screen.queryByRole("status", { name: "Searching threads…" }),
+  ).toBeNull();
+});

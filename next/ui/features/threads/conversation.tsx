@@ -143,7 +143,7 @@ export function Thread() {
           meta={initial ? <span role="status">Preparing thread…</span> : server}
         >
           <Composer
-            label="Message"
+            label="Preparing message"
             value={draft}
             change={setDraft}
             placeholder="Write a draft"

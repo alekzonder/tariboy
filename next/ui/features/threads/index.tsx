@@ -1,4 +1,4 @@
-import { Info } from "@tariboy/design-system";
+import { Info, Skeleton } from "@tariboy/design-system";
 import {
   defineModule,
   Link,
@@ -23,12 +23,9 @@ function ThreadDetails() {
     error,
     isLoading,
   } = useWatch(threadGet, { id: params.id }, { serverId: serverId! });
-  if (!thread)
-    return (
-      <p>
-        {error?.message ?? (isLoading ? "Loading thread…" : "Thread not found")}
-      </p>
-    );
+  if (!thread && isLoading && !error)
+    return <Skeleton label="Loading thread…" rows={5} />;
+  if (!thread) return <p>{error?.message ?? "Thread not found"}</p>;
   return (
     <section style={{ padding: "var(--tb-space-9)" }}>
       <strong>Thread details</strong>

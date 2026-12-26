@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import {
   Button,
+  Spinner,
   Caption,
   Checkbox,
   ConfirmAction,
@@ -317,6 +318,7 @@ export function WorkspaceSettings({
             </div>
             <SidebarActions>
               <span role="status">
+                {status === "connecting" && <Spinner />}
                 {
                   {
                     "signed-out": secure ? "Signed out" : "Disconnected",

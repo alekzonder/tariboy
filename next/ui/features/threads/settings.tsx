@@ -3,7 +3,13 @@ import type {
   CoreThreadGetResult,
   CoreThreadUpdateParams,
 } from "@tariboy/core-client";
-import { Button, Field, FormFooter, TextInput } from "@tariboy/design-system";
+import {
+  Skeleton,
+  Button,
+  Field,
+  FormFooter,
+  TextInput,
+} from "@tariboy/design-system";
 import {
   Link,
   useNavigation,
@@ -200,13 +206,10 @@ export function ThreadAction() {
                         type="submit"
                         variant="action"
                         danger={action === "delete"}
+                        busy={pending}
                         disabled={action === "unload" && !thread.run_id}
                       >
-                        {pending
-                          ? "Working…"
-                          : action === "delete"
-                            ? "Confirm deletion"
-                            : title}
+                        {action === "delete" ? "Confirm deletion" : title}
                       </Button>
                     </FormFooter>
                   </>
@@ -224,15 +227,12 @@ export function ThreadAction() {
           </Link>
         </>
       ) : (
-        !failure && (
-          <p role="status">
-            {pending
-              ? "Working…"
-              : isLoading
-                ? "Loading thread…"
-                : "Thread not found"}
-          </p>
-        )
+        !failure &&
+        (isLoading && !pending ? (
+          <Skeleton label="Loading thread…" rows={4} />
+        ) : (
+          <p role="status">{pending ? "Working…" : "Thread not found"}</p>
+        ))
       )}
     </div>
   );

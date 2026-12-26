@@ -7,6 +7,7 @@ import {
   type DaemonOperationLogsResult,
 } from "@tariboy/core-client";
 import {
+  Skeleton,
   Button,
   Field,
   Info,
@@ -177,7 +178,7 @@ function History({ serverId }: { serverId: string }) {
       {error && !data ? (
         <Failure error={error} />
       ) : isLoading ? (
-        <p role="status">Loading operations…</p>
+        <Skeleton label="Loading operations…" rows={5} />
       ) : !data?.length ? (
         <p>No operations found.</p>
       ) : (
@@ -204,7 +205,7 @@ function History({ serverId }: { serverId: string }) {
 function Details({ serverId, id }: { serverId: string; id: bigint }) {
   const { data, error } = useWatch(inspect, { id }, { serverId });
   if (error && !data) return <Failure error={error} />;
-  if (!data) return <p role="status">Loading operation…</p>;
+  if (!data) return <Skeleton label="Loading operation…" rows={4} />;
   return <Timeline serverId={serverId} operation={data} />;
 }
 
@@ -216,10 +217,11 @@ function Timeline({
   operation: DaemonOperationInspectResult;
 }) {
   const { id, seq } = operation;
-  const { data, error } = useQuery(logs, { id, seq }, { serverId });
+  const { data, error, isLoading } = useQuery(logs, { id, seq }, { serverId });
   return (
     <>
       <OperationView operation={operation} events={data} />
+      {isLoading && <Skeleton label="Loading log entries…" rows={3} />}
       {error && <Failure error={error} />}
     </>
   );

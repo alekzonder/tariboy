@@ -62,7 +62,10 @@ export function Permissions({
   useLayoutEffect(() => {
     latest.current = permissions;
   }, [permissions]);
-  const [pending, setPending] = useState("");
+  const [pending, setPending] = useState<{
+    permission: string;
+    choice: string;
+  }>();
   const [retired, retire] = useState<string[]>([]);
   const [checked, setChecked] = useState<{
     snapshot: SchemaCoreThreadEvent[];
@@ -75,7 +78,7 @@ export function Permissions({
   async function answer(permission: string, choice: string) {
     if (busy.current || disabled) return;
     busy.current = true;
-    setPending(permission);
+    setPending({ permission, choice });
     setFailure(undefined);
     try {
       await respond({ id, permission, choice });
@@ -96,7 +99,7 @@ export function Permissions({
       setFailure({ permission, error });
     } finally {
       busy.current = false;
-      setPending("");
+      setPending(undefined);
     }
   }
   return permissions.map(
@@ -128,6 +131,10 @@ export function Permissions({
                 <Button
                   key={option.id}
                   variant="outlined"
+                  busy={
+                    pending?.permission === PermissionID &&
+                    pending.choice === option.id
+                  }
                   disabled={disabled || !!pending || !PermissionID}
                   onClick={() => void answer(PermissionID, option.id)}
                 >
@@ -141,7 +148,7 @@ export function Permissions({
           ) : (
             <small>No verified options available. Check the harness.</small>
           )}
-          {pending === PermissionID && <p role="status">Responding…</p>}
+
           {failure?.permission === PermissionID && (
             <ActionError
               error={failure.error}
