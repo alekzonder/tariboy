@@ -478,7 +478,7 @@ function Feed({
         tabIndex={0}
         onKeyDown={(e) => {
           if (
-            e.key !== "Home" ||
+            (e.key !== "Home" && e.key !== "End") ||
             e.target !== e.currentTarget ||
             e.altKey ||
             e.ctrlKey ||
@@ -486,8 +486,9 @@ function Feed({
             e.shiftKey
           )
             return;
-          // Anchor before a resize can follow the bottom during native scrolling.
+          // A resize can change the distance while a native scroll is in flight.
           e.preventDefault();
+          if (e.key === "End") return bottom();
           e.currentTarget.scrollTop = 0;
           remember(e.currentTarget);
         }}
