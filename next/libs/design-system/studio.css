@@ -483,6 +483,10 @@
     }
   }
   @media (max-width: 400px) {
+    .conversation .controls:has(.thread-choice),
+    .conversation .thread-model {
+      gap: var(--tb-space-2);
+    }
     .studio-start {
       padding-inline: 12px;
     }
