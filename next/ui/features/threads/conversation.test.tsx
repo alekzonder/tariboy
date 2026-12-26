@@ -30,6 +30,11 @@ test("Enter sends after composition and preserves new input while awaiting the r
   expect(screen.getByDisplayValue("check")).toBe(input);
   fireEvent.keyDown(input, { key: "Enter" });
   expect(screen.getByText("Sending…")).toBeTruthy();
+  expect(screen.getByText("check").closest(".messages .bubble")).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "Send" }).getAttribute("aria-busy"),
+  ).toBe("true");
+  expect(screen.queryByText("ready")).toBeNull();
   type("next draft");
   await act(async () => {});
   expect(screen.getByDisplayValue("next draft")).toBe(input);
@@ -40,6 +45,9 @@ test("Enter sends after composition and preserves new input while awaiting the r
 test("rejection allows editing without overwriting a new draft", async () => {
   render(<Failed />);
   await screen.findByText("Respond");
+  expect(
+    screen.getByText("Try a follow-up").closest(".messages .bubble"),
+  ).toBeTruthy();
   const edit = screen.getByRole("button", { name: "Edit" });
   const input = screen.getByLabelText("Message");
   fireEvent.change(input, { target: { value: "another message" } });
@@ -87,4 +95,12 @@ test("a long conversation keeps stream recovery instructions beside the composer
   const alert = screen.getByRole("alert");
   expect(alert.textContent).toContain("Reopen this thread");
   expect(input.closest(".compose")?.contains(alert)).toBe(true);
+});
+test("a pending follow-up owns the action until it is confirmed", async () => {
+  render(<Preview status="permission" delivery={{ text: "follow-up" }} />);
+  await screen.findByText("Respond");
+  expect(
+    screen.getByRole("button", { name: "Send" }).getAttribute("aria-busy"),
+  ).toBe("true");
+  expect(screen.queryByRole("button", { name: "Cancel turn" })).toBeNull();
 });

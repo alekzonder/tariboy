@@ -14,7 +14,10 @@ import {
 } from "@tariboy/core-client";
 import type { useConversation, ConversationItem } from "@tariboy/conversation";
 import {
+  IconButton,
   Activity,
+  Skeleton,
+  Spinner,
   Button,
   Composer,
   ComposerArea,
@@ -37,7 +40,7 @@ import {
   useWatch,
   useWorkspaceContext,
 } from "@tariboy/ui-sdk";
-import { Folder } from "lucide-react";
+import { Folder, X } from "lucide-react";
 import {
   serverName,
   threadCancel,
@@ -80,7 +83,7 @@ export function Thread() {
     status === "connected" && !!error && !current,
   );
   const thread =
-    current ??
+    (current && model.thread) ??
     (status === "offline" || status === "connecting" || isLoading
       ? model.thread
       : undefined);
@@ -124,18 +127,38 @@ export function Thread() {
         </ComposerArea>
       </Session>
     );
+  if (!thread && isLoading && !error)
+    return (
+      <Session>
+        <div className="messages">
+          <div className="column">
+            {initial && !initial.attachments ? (
+              <Prompt>{initial.text}</Prompt>
+            ) : (
+              <Skeleton label="Loading thread…" rows={3} />
+            )}
+          </div>
+        </div>
+        <ComposerArea
+          meta={initial ? <span role="status">Preparing thread…</span> : server}
+        >
+          <Composer
+            label="Message"
+            value={draft}
+            change={setDraft}
+            placeholder="Write a draft"
+            disabled
+            submit={() => {}}
+          >
+            <SendButton label="Send" disabled busy={!!initial} />
+          </Composer>
+        </ComposerArea>
+      </Session>
+    );
   if (!thread || !profileId)
     return (
       <Session empty>
-        <EmptyState
-          title={
-            error
-              ? "Server unavailable"
-              : isLoading
-                ? "Loading thread…"
-                : "Thread not found"
-          }
-        >
+        <EmptyState title={error ? "Server unavailable" : "Thread not found"}>
           {error?.message !== "Server unavailable" && error?.message}
         </EmptyState>
       </Session>
@@ -262,7 +285,9 @@ function Feed({
   model,
   title,
   requests,
+  pending,
 }: {
+  pending?: { text: string; attachments?: { files: File[] } };
   model: Model;
   title: string;
   paused: boolean;
@@ -383,10 +408,18 @@ function Feed({
         reading.offset
       : reading.top;
     setMore(reading.more);
-  }, [items, batches, isLoading, notice, reading, model.permissions.length]);
+  }, [
+    items,
+    batches,
+    isLoading,
+    notice,
+    reading,
+    model.permissions.length,
+    pending,
+  ]);
   return (
     <div className="feed-shell">
-      {(notice || (isLoading && !ids.length)) && (
+      {notice && (
         <p
           role="status"
           style={{
@@ -394,7 +427,7 @@ function Feed({
             fontSize: "var(--tb-text-caption)",
           }}
         >
-          {notice || "Loading conversation…"}
+          {notice}
         </p>
       )}
       <div
@@ -430,6 +463,20 @@ function Feed({
               batch={confirmedBatch(items.get(id)!, batches)}
             />
           ))}
+          {pending ? (
+            <Prompt>
+              {[
+                pending.text,
+                ...(pending.attachments?.files.map((file) => file.name) ?? []),
+              ]
+                .filter(Boolean)
+                .join("\n")}
+            </Prompt>
+          ) : (
+            isLoading &&
+            !ids.length &&
+            !notice && <Skeleton label="Loading conversation…" rows={3} />
+          )}
           {requests && (
             <div ref={cards} tabIndex={-1}>
               {requests}
@@ -499,6 +546,8 @@ export function ConversationView({
   const upload = useUpload(thread, model, selection, blocked, setDraft, paused);
   const batches = useBatches(selection?.api, thread.id, model.items);
   const initial = useContext(InitialPrompt);
+  const sending = !!delivery && !delivery.error;
+  const preparing = !!initial && !delivery;
   const started = useRef(false);
   useEffect(() => {
     if (!initial || started.current || model.isLoading) return;
@@ -513,6 +562,7 @@ export function ConversationView({
   const content = draft.trim() || files.length || selection?.missing;
   const canSend =
     !delivery &&
+    !initial &&
     !blocked &&
     !upload.uploading &&
     !selection?.blocked &&
@@ -555,6 +605,7 @@ export function ConversationView({
         paused={paused}
         batches={batches}
         model={model}
+        pending={delivery ?? (!initial?.attachments ? initial : undefined)}
         requests={
           permissions.length && decisions ? (
             <Permissions
@@ -588,21 +639,47 @@ export function ConversationView({
             >
               {server} · {thread.cwd}
             </span>
-            <Activity state={paused ? "stale" : thread.status} />
+            {sending ||
+            preparing ||
+            stopping ||
+            upload.uploading ||
+            (!paused && model.sent) ? (
+              <span className="delivery-status" role="status">
+                {sending ? (
+                  "Sending…"
+                ) : preparing ? (
+                  "Preparing thread…"
+                ) : stopping ? (
+                  <>
+                    <Spinner />
+                    Cancelling…
+                  </>
+                ) : upload.uploading ? (
+                  <>
+                    <Spinner />
+                    Uploading {fileCount} {fileCount === 1 ? "file" : "files"}{" "}
+                    to {server}…
+                  </>
+                ) : (
+                  model.sent
+                )}
+              </span>
+            ) : delivery?.error && !activeTurn ? null : (
+              <Activity
+                state={paused ? "stale" : thread.status}
+                busy={!paused && !!activeTurn && !waiting}
+              />
+            )}
           </>
         }
       >
         {!paused && model.streamError && (
           <ValidationMessage>{model.streamError}</ValidationMessage>
         )}
-        {stopping ? (
-          <p role="status">Cancelling…</p>
-        ) : (
-          waiting && (
-            <p role="status" style={{ marginBottom: "var(--tb-space-10)" }}>
-              Waiting for permission
-            </p>
-          )
+        {!stopping && waiting && (
+          <p role="status" style={{ marginBottom: "var(--tb-space-10)" }}>
+            Waiting for permission
+          </p>
         )}
         {cancelError && (
           <ActionError
@@ -611,103 +688,71 @@ export function ConversationView({
             message="Could not confirm cancellation. Check the current turn."
           />
         )}
-        {delivery && (
+        {delivery?.error && (
           <div
             style={{
               overflowWrap: "anywhere",
               marginBlock: "var(--tb-space-10)",
             }}
           >
+            <ActionError
+              error={delivery.error}
+              server={server}
+              message={
+                rejected(delivery.error)
+                  ? delivery.attachments &&
+                    delivery.error.message ===
+                      "unsupported harness operation or setting"
+                    ? "Unload the idle session before retrying attachments."
+                    : "Failed to send · " + delivery.error.message
+                  : "Delivery status unknown. Check the conversation before sending again."
+              }
+            />
             <div
+              className="line"
               style={{
-                maxHeight: "12vh",
-                overflow: "auto",
-                whiteSpace: "pre-wrap",
-                marginBlockEnd: delivery.error
-                  ? "var(--tb-space-8)"
-                  : undefined,
+                flexWrap: "wrap",
+                justifyContent: "flex-start",
+                marginBlockStart: "var(--tb-space-8)",
               }}
             >
-              {delivery.text}
-              {delivery.attachments?.files.map((file, index) => (
-                <div key={index}>{file.name}</div>
-              ))}
-            </div>
-            {delivery.error ? (
-              <>
-                <ActionError
-                  error={delivery.error}
-                  server={server}
-                  message={
-                    rejected(delivery.error)
-                      ? delivery.attachments &&
-                        delivery.error.message ===
-                          "unsupported harness operation or setting"
-                        ? "Unload the idle session before retrying attachments."
-                        : "Failed to send · " + delivery.error.message
-                      : "Delivery status unknown. Check the conversation before sending again."
+              {rejected(delivery.error) && !differentProject && (
+                <Button
+                  variant="outlined"
+                  disabled={
+                    blocked ||
+                    upload.uploading ||
+                    (!!delivery.attachments && !selection?.api)
                   }
-                />
-                <div
-                  className="line"
-                  style={{
-                    flexWrap: "wrap",
-                    justifyContent: "flex-start",
-                    marginBlockStart: "var(--tb-space-8)",
-                  }}
+                  onClick={retry}
                 >
-                  {rejected(delivery.error) && !differentProject && (
-                    <Button
-                      variant="outlined"
-                      disabled={
-                        blocked ||
-                        upload.uploading ||
-                        (!!delivery.attachments && !selection?.api)
-                      }
-                      onClick={retry}
-                    >
-                      Retry
-                    </Button>
-                  )}
-                  <Button
-                    variant="outlined"
-                    onClick={edit}
-                    disabled={
-                      !!draft ||
-                      !!files.length ||
-                      !!selection?.missing ||
-                      differentProject ||
-                      upload.uploading
-                    }
-                  >
-                    Edit
-                  </Button>
-                  <Button
-                    variant="outlined"
-                    onClick={() => {
-                      upload.cancel();
-                      model.dismiss();
-                      input.current?.focus();
-                    }}
-                  >
-                    Dismiss
-                  </Button>
-                </div>
-              </>
-            ) : (
-              <p role="status">Sending…</p>
-            )}
-          </div>
-        )}
-        {upload.uploading && (
-          <div className="attachment-warning">
-            <span role="status">
-              Uploading {fileCount} {fileCount === 1 ? "file" : "files"} to{" "}
-              {server}…
-            </span>
-            <Button variant="outlined" onClick={upload.cancel}>
-              Cancel upload
-            </Button>
+                  Retry
+                </Button>
+              )}
+              <Button
+                variant="outlined"
+                onClick={edit}
+                disabled={
+                  !!draft ||
+                  !!files.length ||
+                  !!selection?.missing ||
+                  differentProject ||
+                  upload.uploading
+                }
+              >
+                Edit
+              </Button>
+              <Button
+                variant="outlined"
+                onClick={() => {
+                  upload.cancel();
+                  model.dismiss();
+                  input.current?.focus();
+                }}
+              >
+                Dismiss
+              </Button>
+            </div>
           </div>
         )}
         {upload.ready && <p role="status">Files uploaded. Review and send.</p>}
@@ -729,9 +774,7 @@ export function ConversationView({
           </div>
         )}
         <Composer
-          disabled={
-            (upload.uploading && !upload.interrupted) || !!initial?.attachments
-          }
+          disabled={(upload.uploading && !upload.interrupted) || !!initial}
           attachments={
             selection && {
               ...selection,
@@ -760,7 +803,14 @@ export function ConversationView({
           >
             {[thread.model, thread.effort].filter(Boolean).join(" · ")}
           </span>
-          {activeTurn && !content && !upload.uploading ? (
+          {upload.uploading ? (
+            <IconButton
+              variant="send"
+              icon={X}
+              label="Cancel upload"
+              onClick={upload.cancel}
+            />
+          ) : activeTurn && !content && !sending && !preparing ? (
             <TurnButton
               stopping={stopping}
               disabled={blocked}
@@ -770,7 +820,11 @@ export function ConversationView({
               }}
             />
           ) : (
-            <SendButton label="Send" disabled={!canSend} />
+            <SendButton
+              label="Send"
+              busy={sending || preparing}
+              disabled={!canSend}
+            />
           )}
         </Composer>
       </ComposerArea>

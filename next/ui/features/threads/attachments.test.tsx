@@ -121,7 +121,9 @@ function setup(compatible = true, cached = true) {
   async function open(id = "A") {
     view.rerender(<App serverId={id} />);
     await waitFor(() =>
-      expect(screen.queryByText("Loading conversation…")).toBeNull(),
+      expect(
+        screen.queryByRole("status", { name: "Loading conversation…" }),
+      ).toBeNull(),
     );
   }
   return {

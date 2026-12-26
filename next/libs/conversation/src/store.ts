@@ -37,6 +37,8 @@ type State = {
   notice?: string;
   streamError?: string;
   delivery?: Delivery;
+  sent?: string;
+  confirmed?: CoreThreadGetResult;
 };
 
 export function createConversation(
@@ -63,6 +65,25 @@ export function createConversation(
   let frame: number | undefined;
   let cursor: { run_id: string; after: bigint } | undefined;
   let epoch = 0;
+  let watched: CoreThreadGetResult | undefined;
+  let atSend: CoreThreadGetResult | undefined;
+  let checking: string | undefined;
+  function watch(current?: CoreThreadGetResult) {
+    if (current === watched) return;
+    watched = current;
+    checking = undefined;
+    if (state.sent || state.confirmed)
+      publish({ sent: undefined, confirmed: undefined });
+  }
+  async function checkTurn(requestId: string) {
+    try {
+      const confirmed = await source.get({ id });
+      if (checking === requestId) publish({ confirmed, sent: undefined });
+    } catch {
+      if (checking === requestId)
+        publish({ sent: "Sent · Status unavailable" });
+    }
+  }
   let bytes: number | undefined;
   let closing: Promise<void> | undefined;
   let subscription: Promise<() => Promise<void>>;
@@ -93,14 +114,18 @@ export function createConversation(
     )
       reading.more = true;
     const { delivery } = state;
-    publish({
-      items,
-      ids,
-      delivery:
-        delivery && items.has(promptKey(delivery.requestId))
-          ? undefined
-          : delivery,
-    });
+    const delivered = delivery && items.has(promptKey(delivery.requestId));
+    // A user event can precede both the RPC response and the turn watch.
+    if (
+      delivered &&
+      listeners.size &&
+      watched === atSend &&
+      !(watched ?? state.thread)?.request_id
+    ) {
+      checking = delivery.requestId;
+      publish({ items, ids, delivery: undefined, sent: "Sent" });
+      void checkTurn(delivery.requestId);
+    } else publish({ items, ids, delivery: delivered ? undefined : delivery });
   }
   function retireRun() {
     if (frame !== undefined) flush();
@@ -118,7 +143,13 @@ export function createConversation(
     let gap = false;
     let missed = false;
     let recovery: Gap | undefined;
-    publish({ isLoading: true, streamError: undefined });
+    checking = undefined;
+    publish({
+      isLoading: true,
+      streamError: undefined,
+      sent: undefined,
+      confirmed: undefined,
+    });
     async function refresh() {
       const request = ++read;
       const stale = () => token !== epoch || request !== read;
@@ -276,7 +307,9 @@ export function createConversation(
       : text;
     const timeline = live;
     const position = live.size;
-    publish({ delivery: sent });
+    atSend = watched;
+    checking = undefined;
+    publish({ delivery: sent, sent: undefined });
     try {
       const ack = await source.send({
         id,
@@ -317,6 +350,7 @@ export function createConversation(
     }
   }
   return {
+    watch,
     subscribe,
     observe(fn: () => void) {
       readers.add(fn);
