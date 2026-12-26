@@ -110,6 +110,60 @@ const savedSettings = JSON.stringify({
   lastHarness: "opencode",
 });
 
+test("warns before reloading only while draft writes are pending", async ({
+  page,
+  servers: { a, origin },
+}) => {
+  await a.thread.create({
+    title: "Pending draft",
+    cwd: a.cwd,
+    harness: "opencode",
+    permission_mode: "default",
+  });
+  await page.goto(origin + "/w/default/threads");
+  await recentThreads(page)
+    .getByRole("link", { name: /Pending draft/ })
+    .click();
+  const input = page
+    .locator(".canvas")
+    .getByRole("textbox", { name: "Message" });
+  await input.fill("First edit");
+  await expect.poll(() => savedDrafts(page)).toContain("First edit");
+
+  // Keep a read transaction open so IndexedDB queues both edits behind it.
+  const release = await page.evaluateHandle(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("tariboy.drafts");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const store = db.transaction("drafts").objectStore("drafts");
+    let held = true;
+    function read() {
+      if (held) store.count().onsuccess = read;
+    }
+    read();
+    return () => {
+      held = false;
+      db.close();
+    };
+  });
+  await input.fill("Second edit");
+  await input.fill("Latest edit");
+  const prompts: string[] = [];
+  page.on("dialog", async (dialog) => {
+    prompts.push(dialog.type());
+    await dialog.dismiss();
+  });
+  await page.evaluate(() => location.reload());
+  await expect.poll(() => prompts).toEqual(["beforeunload"]);
+  await release.evaluate((resume) => resume());
+  await expect.poll(() => savedDrafts(page)).toContain("Latest edit");
+  await page.reload();
+  await expect(input).toHaveValue("Latest edit");
+  expect(prompts).toEqual(["beforeunload"]);
+});
+
 test("remembers Default on B without creating", async ({
   page,
   servers: { a, b, origin },
@@ -251,6 +305,7 @@ for (const width of [1366, 320]) {
     await showSidebar(page);
     await item.press("Enter");
     await expect(input).toHaveValue("Only B");
+    await expect.poll(() => savedDrafts(page)).toContain("Only A");
     await page.reload();
     await expect(page.getByRole("heading", { name: title })).toBeVisible();
     await expect(input).toHaveValue("Only B");
