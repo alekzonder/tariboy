@@ -476,6 +476,21 @@ function Feed({
         role="region"
         aria-label="Conversation"
         tabIndex={0}
+        onKeyDown={(e) => {
+          if (
+            e.key !== "Home" ||
+            e.target !== e.currentTarget ||
+            e.altKey ||
+            e.ctrlKey ||
+            e.metaKey ||
+            e.shiftKey
+          )
+            return;
+          // Anchor before a resize can follow the bottom during native scrolling.
+          e.preventDefault();
+          e.currentTarget.scrollTop = 0;
+          remember(e.currentTarget);
+        }}
         onScroll={(e) => {
           remember(e.currentTarget);
           if (reading.following) setMore(false);

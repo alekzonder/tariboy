@@ -223,6 +223,19 @@ for (const width of [320, 1366]) {
       const feed = page.getByRole("region", { name: "Conversation" });
       await expect(feed.getByText("Review section 32.")).toHaveCount(1);
       await page.evaluate(() => document.fonts.ready);
+      if (width === 320) {
+        // Show the permission notice between Home and the first scroll event.
+        await feed.evaluate((node) => {
+          const style = document.createElement("style");
+          style.textContent = ".review-request { display: none !important }";
+          document.head.append(style);
+          node.addEventListener(
+            "keydown",
+            () => requestAnimationFrame(() => style.remove()),
+            { once: true },
+          );
+        });
+      }
       await feed.press("Home");
       const first = page.getByRole("region", { name: /Permission 1/ });
       await expect.poll(() => feed.evaluate((node) => node.scrollTop)).toBe(0);
