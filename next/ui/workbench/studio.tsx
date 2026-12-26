@@ -4,6 +4,7 @@ import { useThreadPages } from "../features/threads/pages";
 import type { useLayout } from "./inspector";
 import { Search, SquarePen, ArrowLeft, Settings2 } from "lucide-react";
 import {
+  Skeleton,
   Button,
   IconButton,
   Panel,
@@ -151,11 +152,9 @@ function Rail({
             </div>
           );
         })}
-        {pages.isLoading ? (
-          <p role="status">Loading threads…</p>
-        ) : (
-          !rows.length && !pages.errors.length && <p>No recent threads</p>
-        )}
+        {pages.isLoading
+          ? !rows.length && <Skeleton label="Loading threads…" rows={6} />
+          : !rows.length && !pages.errors.length && <p>No recent threads</p>}
         {pages.errors.map((e) => (
           <p key={e.serverId}>
             {serverName(servers, e.serverId)} · {e.error.message}

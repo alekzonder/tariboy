@@ -180,9 +180,9 @@
   .studio-start {
     min-height: 100%;
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: center;
-    padding: 40px 24px max(50px, 10vh);
+    padding: max(40px, 45vh - 250px) 24px 50px;
   }
   .studio-center {
     width: min(100%, 670px);
@@ -396,7 +396,7 @@
       width: 17px;
     }
     .studio-start {
-      padding: 26px 16px 42px;
+      padding: max(26px, 45vh - 260px) 16px 42px;
     }
     .studio-center h1 {
       font-size: 26px;
@@ -725,5 +725,60 @@
   }
   .studio-tools > button:last-child {
     gap: 4px;
+  }
+}
+
+.tariboy .studio {
+  .studio-threads .skeleton {
+    padding: 40px 10px;
+    gap: 42px;
+  }
+  .studio-projects .skeleton {
+    padding: 18px 10px;
+    gap: 34px;
+    max-width: 60%;
+  }
+  .studio-center {
+    .controls .picker:disabled,
+    .meta .picker:disabled,
+    .studio-folder:disabled {
+      color: var(--tb-color-muted);
+      background: none;
+    }
+    .controls {
+      flex-wrap: nowrap;
+    }
+    .controls .picker:not(.model) {
+      flex-shrink: 0;
+    }
+    @media (max-width: 470px) {
+      .controls:has(.attach-files):has(.picker) {
+        grid-template-columns: 30% minmax(0, 1fr) 22%;
+      }
+      .controls .picker {
+        gap: 3px;
+        max-width: 100%;
+      }
+      .controls .picker:nth-child(2) {
+        max-width: 100%;
+      }
+      .controls .picker:nth-child(2) svg:first-child {
+        display: none;
+      }
+    }
+  }
+}
+.tariboy .studio .studio-center .meta {
+  min-height: 44px;
+  @media (max-width: 760px) {
+    min-height: 56px;
+  }
+  flex-wrap: nowrap;
+  .picker {
+    max-width: 57%;
+  }
+  .studio-folder {
+    flex-shrink: 1;
+    min-width: 0;
   }
 }

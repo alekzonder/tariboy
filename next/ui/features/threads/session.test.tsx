@@ -84,6 +84,7 @@ function setup(node: ReactNode, saved = new Map<string, unknown>()) {
       target: { serverId: string },
     ) => {
       if (!target.serverId) return { isLoading: false, error: null };
+      if (params.model === "pending") return { isLoading: true, error: null };
       if (params.model === "invalid")
         return {
           data: undefined,
@@ -478,4 +479,22 @@ test("file-only launch creates the thread before handing off attachments", async
     }),
   );
   expect(mutate).toHaveBeenCalledOnce();
+});
+test("keeps the composer while projects load", () => {
+  setup(<Launch projects={[]} launch={vi.fn()} errors={[]} loading />);
+  expect(input("Message")).toBeTruthy();
+  expect(button("Create empty thread").disabled).toBe(true);
+});
+test("keeps inspected labels but never grants send while a model is pending", () => {
+  const { mutate } = setup(launchForm);
+  choose("Effort", "High");
+  choose("Permissions", "Read only");
+  change("Message", "first");
+  custom("Model", "pending");
+  expect(button("Model: pending").getAttribute("aria-busy")).toBe("true");
+  expect(button("Effort: High").disabled).toBe(true);
+  expect(button("Permissions: Read only").disabled).toBe(true);
+  expect(button("Start thread and send").disabled).toBe(true);
+  fireEvent.keyDown(input("Message"), { key: "Enter" });
+  expect(mutate).not.toHaveBeenCalled();
 });

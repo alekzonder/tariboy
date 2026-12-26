@@ -18,6 +18,7 @@ import {
   HarnessMark,
   IconButton,
   Panel,
+  Skeleton,
   SendButton,
   TextInput,
   ValidationMessage,
@@ -144,6 +145,8 @@ export function Launch({
     choice ?? projects.find((p) => servers.some((s) => s.id === p.serverId));
   // Live activity may reorder recent projects while the user is composing.
   if (project && !choice) choose(project);
+  const cold = loading && !project;
+  const resolving = cold && servers.length !== 1;
   const serverId = project?.serverId ?? servers[0]?.id ?? "";
   const server = serverName(servers, serverId);
   const { workspaceId } = useWorkspaceContext();
@@ -218,24 +221,17 @@ export function Launch({
     <div className="studio-start">
       <div className="studio-center">
         <h1>What are we working on?</h1>
-        {loading && !projects.length ? (
-          <p role="status">Loading projects…</p>
-        ) : !servers.length ? (
+        {!servers.length && !cold ? (
           <div className="studio-empty">
             <p>Connect a server in Workspace settings to start a thread.</p>
             {empty}
           </div>
         ) : (
           <>
-            {available && (
+            {(available || cold) && (
               <SessionChoices
                 preferences={preferences}
-                key={JSON.stringify([
-                  workspaceId,
-                  serverId,
-                  profileId,
-                  project?.cwd,
-                ])}
+                key={JSON.stringify([workspaceId, serverId, profileId])}
                 serverId={serverId}
                 server={server}
                 cwd={project?.cwd ?? ""}
@@ -255,7 +251,8 @@ export function Launch({
                       <>
                         <Button
                           className="studio-folder"
-                          disabled={isPending}
+                          data-placeholder={cold || undefined}
+                          disabled={isPending || cold}
                           title={project?.cwd}
                           onClick={() => open(true)}
                         >
@@ -271,6 +268,7 @@ export function Launch({
                           key={"permissions:" + params.harness}
                           className="picker"
                           {...permissions}
+                          placeholder={cold || permissions.placeholder}
                         >
                           <ShieldCheck />
                         </Choice>
@@ -278,33 +276,48 @@ export function Launch({
                     }
                   >
                     <Composer
-                      attachments={selection}
+                      attachments={
+                        cold
+                          ? {
+                              ...selection,
+                              locked: true,
+                              unavailable: undefined,
+                            }
+                          : selection
+                      }
                       label="Message"
-                      value={draft}
+                      value={resolving ? "" : draft}
                       change={write}
                       inputRef={input}
-                      disabled={isPending}
+                      disabled={isPending || resolving}
                       placeholder="Describe a task or ask a question…"
                       submit={() => {
                         if (ready && content) void create(params);
                       }}
                     >
-                      <Choice className="picker" {...harness}>
+                      <Choice
+                        className="picker"
+                        {...harness}
+                        placeholder={cold || harness.placeholder}
+                      >
                         <HarnessMark name={harnessName(params.harness)} />
                       </Choice>
                       <Choice
                         key={"model:" + params.harness}
-                        className="picker"
+                        className="picker model"
                         {...model}
+                        placeholder={cold || model.placeholder}
                       />
                       <Choice
                         key={"effort:" + params.harness}
                         className="picker"
                         {...effort}
+                        placeholder={cold || effort.placeholder}
                       />
                       {content ? (
                         <SendButton
                           label="Start thread and send"
+                          busy={isPending}
                           disabled={!ready || selection.blocked}
                         />
                       ) : (
@@ -312,6 +325,7 @@ export function Launch({
                           variant="send"
                           icon={ArrowUpRight}
                           label="Create empty thread"
+                          busy={isPending}
                           disabled={!ready || selection.blocked}
                           onClick={() => void create(params)}
                         />
@@ -367,7 +381,8 @@ export function Launch({
                   </Button>
                 );
               })}
-              {!projects.length && !project && (
+              {cold && <Skeleton label="Loading projects…" rows={3} />}
+              {!cold && !projects.length && !project && (
                 <p>Open a project directory on a server to begin.</p>
               )}
             </section>
