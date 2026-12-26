@@ -878,20 +878,24 @@ export function ConversationView({
               : "Send your first message"
           }
         >
-          <HarnessMark name={harness} />
-          <strong>{harness}</strong>
-          <Button
-            className="thread-model"
-            aria-label={"Model and effort: " + selectionLabel}
-            title={selectionLabel}
-            aria-haspopup="dialog"
-            disabled={!settings || paused}
-            onClick={settings}
-          >
-            <span>{thread.model || "Default model"}</span>
-            <span>· {thread.effort || "Default effort"}</span>
-            <ChevronDown />
-          </Button>
+          <div className="thread-choice">
+            <HarnessMark name={harness} />
+            <strong>{harness}</strong>
+            <Button
+              className="thread-model"
+              aria-label={"Model and effort: " + selectionLabel}
+              title={selectionLabel}
+              aria-haspopup="dialog"
+              disabled={!settings || paused}
+              onClick={settings}
+            >
+              <span>
+                <bdi>{thread.model || "Default model"}</bdi>
+              </span>
+              <span>· {thread.effort || "Default effort"}</span>
+              <ChevronDown />
+            </Button>
+          </div>
           {upload.uploading ? (
             <IconButton
               variant="send"

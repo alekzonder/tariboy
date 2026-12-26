@@ -438,6 +438,19 @@ test("preview filters choices and keeps settings centered over the thread", asyn
   const settings = page.getByRole("button", { name: /^Model and effort:/ });
   const controls = page.locator(".conversation .controls");
   await expect(settings).toBeVisible();
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const labels = settings.locator("span");
+  await expect(labels).toHaveText(["GPT-5.4 mini", "· high"]);
+  expect(
+    await labels.evaluateAll((nodes) =>
+      nodes
+        .filter((node) => node.scrollWidth > node.clientWidth)
+        .map((node) => node.textContent),
+    ),
+  ).toEqual([]);
+  expect(await controls.evaluate((el) => el.clientHeight)).toBeLessThanOrEqual(
+    44,
+  );
   expect(
     await controls.evaluate((el) =>
       Array.from(el.children).every((child) => {

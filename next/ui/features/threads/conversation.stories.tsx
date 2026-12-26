@@ -12,7 +12,7 @@ import { ConversationView } from "./conversation";
 
 export default { title: "Threads/Conversation", excludeStories: ["Preview"] };
 
-const thread: CoreThreadGetResult = {
+const sample: CoreThreadGetResult = {
   id: "review",
   title: "Thread permissions",
   harness: "codex",
@@ -49,7 +49,7 @@ const permissions: SchemaCoreThreadEvent[] = [
     ...event("permission", "", "read"),
     PermissionID: "1",
     Category: "read",
-    Detail: thread.cwd + "/README.md",
+    Detail: sample.cwd + "/README.md",
     Options: [
       { id: "allow", label: "Allow once", decision: "allow", scope: "once" },
       { id: "deny", label: "Deny once", decision: "deny", scope: "once" },
@@ -85,6 +85,7 @@ const entries = [
 ];
 
 export function Preview({
+  thread = sample,
   interrupted,
   status = "ready",
   reason,
@@ -92,6 +93,7 @@ export function Preview({
   loading,
   delivery,
 }: {
+  thread?: CoreThreadGetResult;
   status?: string;
   reason?: string;
   interrupted?: boolean;
@@ -170,6 +172,16 @@ export function Preview({
 }
 
 export const Completed = () => <Preview />;
+export const LongModel = () => (
+  <Preview
+    thread={{
+      ...sample,
+      harness: "opencode",
+      model: "kimi-code-plan-global/kimi-for-coding",
+      effort: "low",
+    }}
+  />
+);
 export const Interrupted = () => <Preview interrupted />;
 export const Permission = () => <Preview status="permission" />;
 export const PermissionOffline = () => (
