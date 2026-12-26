@@ -377,19 +377,24 @@ function Feed({
   const [more, setMore] = useState(reading.more);
   function bottom() {
     const el = feed.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+      reading.top = el.scrollTop;
+    }
     reading.following = true;
     reading.more = false;
     setMore(false);
   }
   function remember(el: HTMLDivElement) {
+    // A queued scroll from bottom() may arrive after the next reflow.
+    if (reading.following && el.scrollTop === reading.top) return;
+    reading.top = el.scrollTop;
     if (el.scrollHeight - el.scrollTop - el.clientHeight <= 2) {
       reading.following = true;
       reading.more = false;
       return;
     }
     reading.following = false;
-    reading.top = el.scrollTop;
     const top = el.getBoundingClientRect().top;
     const children = column.current!.children;
     let index = 0,
@@ -421,7 +426,7 @@ function Feed({
     if (typeof ResizeObserver === "undefined") return;
     const el = feed.current!;
     const observer = new ResizeObserver(() => {
-      if (reading.following) el.scrollTop = el.scrollHeight;
+      if (reading.following) bottom();
     });
     observer.observe(el);
     observer.observe(column.current!);
