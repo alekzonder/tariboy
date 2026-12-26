@@ -345,6 +345,18 @@ func TestThreadCanReadHistory(t *testing.T) {
 	if th.CanReadHistory() {
 		t.Fatal("ACP requires confirmed support")
 	}
+	th.Agent, th.ExecutionMode = "worker", "session"
+	if !th.CanReadHistory() {
+		t.Fatal("completed ACP agent threads can check support through iteration history")
+	}
+	th.RunID = "live"
+	if th.CanReadHistory() {
+		t.Fatal("the current ACP shim must confirm history support")
+	}
+	th.RunID, th.History = "", harnesskit.Unsupported
+	if th.CanReadHistory() {
+		t.Fatal("explicitly unsupported history")
+	}
 }
 
 func TestThreadCodexHistory(t *testing.T) {

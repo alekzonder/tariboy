@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -516,5 +517,47 @@ func TestTUIStartingKeepsDraft(t *testing.T) {
 	m.replaceRows([]sessionRow{threadRow(th)})
 	if m.input.Value() != "after launch" || strings.Contains(m.notice, "starting") {
 		t.Error("startup notice did not clear", m.notice)
+	}
+}
+
+func TestTUIPersistentThreadPrompt(t *testing.T) {
+	m := navModel(t)
+	var th core.Thread
+	th.ID, th.Agent, th.IterationID, th.SessionID = "persistent", "bot", "old", "session"
+	th.Status, th.Harness, th.ExecutionMode = "completed", "opencode", "session"
+	var a core.Agent
+	a.Name, a.SessionPolicy, a.CurrentThreadID = th.Agent, "persistent", th.ID
+	m.sessions = []sessionRow{threadRow(th), {target: target{"agent", "bot"}, settings: a}}
+	sel := m.sessions[0].target
+	m.open(sel)
+	history := threadSnapshot{thread: th, history: timeline{{Kind: "user", Text: "before"}}}
+	restore := func() { m.receive(streamUpdate{epoch: m.epoch, data: history}) }
+	restore()
+	m.input.SetValue("follow up")
+	if m.send() == nil || !strings.Contains(m.feed.GetContent(), "follow up") {
+		t.Fatal("prompt missing during launch", m.feed.GetContent())
+	}
+	m.finishSend(sel, "follow up", nil)
+	m.open(m.sessions[1].target)
+	if strings.Contains(m.feed.GetContent(), "follow up") {
+		t.Fatal("prompt in another conversation")
+	}
+	m.open(sel)
+	restore()
+	m.receive(streamUpdate{epoch: m.epoch, data: core.ThreadBatch{Events: timeline{{Kind: "delta", Text: "answer", ItemID: "reply"}}}})
+	if text := m.feed.GetContent(); strings.Count(text, "follow up") != 1 || strings.Index(text, "follow up") > strings.Index(text, "answer") {
+		t.Fatal(text)
+	}
+	history.thread.IterationID = "new"
+	history.history = append(history.history, harnesskit.Event{Kind: "user", Text: "instructions\nfollow up"}, harnesskit.Event{Kind: "message", Text: "answer", ItemID: "reply"})
+	restore()
+	if text := m.feed.GetContent(); strings.Count(text, "follow up") != 1 || strings.Count(text, "answer") != 1 {
+		t.Fatal(text)
+	}
+	m.input.SetValue("declined")
+	m.send()
+	m.finishSend(sel, "declined", errors.New("Code: iteration.busy"))
+	if strings.Contains(m.feed.GetContent(), "declined") || m.input.Value() != "declined" {
+		t.Fatal("rejected prompt should return to editor", m.feed.GetContent())
 	}
 }

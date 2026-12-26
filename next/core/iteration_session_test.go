@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -278,7 +279,27 @@ for line in sys.stdin:
 	}
 	o.Environment = append(o.Environment, "PATH="+bin+":/bin:/usr/bin")
 	cwd := t.TempDir()
-	r := runtimeForIteration(t, o)
+	var r *core.Runtime
+	checkStarting := func(id string) {
+		t.Helper()
+		th, err := r.Threads.Get(ctx, id)
+		if err != nil || th.Status != "starting" {
+			t.Error("not starting", th.Status, err)
+		}
+		batch, err := r.Threads.Watch(ctx, id, "", 0)
+		if err != nil || batch.RunID == "" || batch.RunID != th.RunID || batch.Gap || len(batch.Events) != 0 {
+			t.Error("startup watch", batch, err)
+		}
+	}
+	o.Prepare = func(ctx context.Context, _ core.Agent, run string) (map[string]string, error) {
+		it, err := r.Iterations.Get(ctx, run)
+		if err != nil {
+			return nil, err
+		}
+		checkStarting(it.ThreadID)
+		return nil, nil
+	}
+	r = runtimeForIteration(t, o)
 	if _, err := r.Images.Build(project(t, "role"), "demo", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -290,6 +311,7 @@ for line in sys.stdin:
 		t.Fatal(err)
 	}
 	awaitIteration(t, func() bool { _, err := os.Stat(filepath.Join(cwd, "opening")); return err == nil })
+	checkStarting(it.ThreadID)
 	if err := r.Agents.Stop(ctx, "bob"); err != nil {
 		t.Fatal(err)
 	}

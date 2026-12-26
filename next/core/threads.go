@@ -29,7 +29,10 @@ type Thread struct {
 
 // CanReadHistory reports whether the bound session allows a history request.
 func (t Thread) CanReadHistory() bool {
-	return t.SessionID != "" && harnesskit.CanReadHistory(t.Harness, t.History)
+	// Completed iterations store static capabilities. Iterations.history
+	// checks support again while holding any required exclusive access.
+	completed := t.Agent != "" && t.RunID == "" && harnesskit.DescribeMode(t.ExecutionMode).Session
+	return t.SessionID != "" && (harnesskit.CanReadHistory(t.Harness, t.History) || completed && t.History == harnesskit.Unknown)
 }
 
 type ThreadBatch struct {
@@ -433,6 +436,9 @@ func (s *Threads) Watch(ctx context.Context, id, run string, after uint64) (Thre
 		}
 	}
 	r, err := s.processSpec(Thread{Metadata: m}).Target().Call(ctx, shim.SessionRequest{Method: "watch", After: after})
+	if m.Agent != "" && after == 0 && s.openingAgent(ctx, m.IterationID, err) {
+		return ThreadBatch{RunID: m.RunID, Gap: gap}, nil
+	}
 	return ThreadBatch{RunID: r.Run, Seq: r.Seq, Gap: gap || r.Gap || err != nil, Events: r.Events}, err
 }
 
