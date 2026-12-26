@@ -261,6 +261,14 @@ for (const width of [1366, 320]) {
       new RegExp("^/w/default/s/[^/]+/threads/" + thread.id + "$"),
     );
     await capture(page, "opened");
+    const labels = page
+      .getByRole("button", { name: /^Model and effort:/ })
+      .locator("span");
+    await expect(labels).toHaveText(["Default model", "· Default effort"]);
+    for (const label of await labels.all())
+      expect(
+        await label.evaluate((node) => node.scrollWidth - node.clientWidth),
+      ).toBe(0);
     await showSidebar(page);
     const item = recentThreads(page).getByRole("link", {
       name: /Review release notes/,
