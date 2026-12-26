@@ -55,10 +55,11 @@ func (v *threadView) snapshot(ctx context.Context, b core.ThreadBatch) (threadSn
 		s.thread.RequestID = ""
 	}
 	switch {
-	case acp && !finished && (t.RequestID != "" || t.Status == "starting"):
+	case t.Agent != "" && t.Status == "starting",
+		acp && !finished && (t.RequestID != "" || t.Status == "starting"):
 		v.deferHistory(&s)
 	case !b.Gap && !v.historyAt.IsZero() && t.UpdatedAt.Equal(v.historyAt) && t.RequestID == "":
-	case t.SessionID == "" && (t.Status == "new" || t.Status == "starting" || t.Status == "failed"):
+	case t.SessionID == "" && slices.Contains([]string{"new", "starting", "failed"}, t.Status):
 	case !t.CanReadHistory():
 		s.info = "Native history unavailable · F5 retry"
 	default:
@@ -81,6 +82,10 @@ func (v *threadView) snapshot(ctx context.Context, b core.ThreadBatch) (threadSn
 
 func (m *workspace) restoreHistory(s threadSnapshot) {
 	t, b := s.thread, s.batch
+	if saved := m.conversations[m.selected]; saved.prompt != "" && t.IterationID != saved.iterationID && (len(s.history) > 0 || t.RunID == "") {
+		saved.prompt = ""
+		m.conversations[m.selected] = saved
+	}
 	m.historyInfo = s.info
 	if len(s.history) > 0 && t.RequestID == "" && s.info == "" {
 		m.historyAt = t.UpdatedAt

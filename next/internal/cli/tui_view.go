@@ -505,7 +505,10 @@ func (m *workspace) renderFeed() {
 	appendText(safeText(ansi.Strip(m.journal)))
 	m.trackTools()
 	m.eventLines = m.eventLines[:0]
-	for _, events := range []timeline{m.history, m.events} {
+	for i, events := range []timeline{m.history, m.events} {
+		if prompt := m.conversations[m.selected].prompt; i == 1 && prompt != "" {
+			appendText(eventLine(harnesskit.Event{Kind: "user", Text: prompt}, false, m.feed.Width()))
+		}
 		failed := 0
 		for _, e := range events {
 			m.eventLines = append(m.eventLines, line)

@@ -371,3 +371,23 @@ func TestTUIFailedLaunchWithoutHistory(t *testing.T) {
 		t.Fatal(snap.info, err)
 	}
 }
+
+func TestTUIAgentThreadHandshake(t *testing.T) {
+	for _, harness := range []string{"codex", "opencode"} {
+		var th core.Thread
+		th.Agent, th.Harness, th.SessionID, th.RunID = "bot", harness, "native", "new"
+		th.Status, th.History = "starting", harnesskit.Unknown
+		var reg rpckit.Registry
+		reg.SetFallback(func(ctx context.Context, method string, _ json.RawMessage) (any, error) {
+			if method != "core.thread.get" {
+				t.Error("attempted history during agent launch", method)
+				return nil, context.Canceled
+			}
+			return th, nil
+		})
+		v := threadView{id: "one", client: liveCore(t, &reg).Thread}
+		if snap, err := v.snapshot(t.Context(), core.ThreadBatch{}); err != nil || !strings.Contains(snap.info, "turn") {
+			t.Error(harness, snap.info, err)
+		}
+	}
+}

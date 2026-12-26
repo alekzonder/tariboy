@@ -77,6 +77,9 @@ to the previous list and filters. The open conversation stays open.
 
 Continuing a finished fresh agent thread requires native fork. Starting
 another iteration in the current persistent thread reuses its context.
+Your message appears while the iteration starts. When the native history
+arrives it can include the agent instructions alongside your message.
+OpenCode checks support for loading the session after the iteration ends.
 Use the agent's Iterations action to review individual launches.
 
 Command Center opens with Threads above Agents. Press Ctrl+G for project

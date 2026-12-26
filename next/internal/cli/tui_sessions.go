@@ -35,6 +35,7 @@ type conversation struct {
 	expanded        bool
 	toggled         map[toolID]bool
 	iterationID     string
+	prompt          string
 }
 
 type sessionRow struct {
@@ -181,6 +182,8 @@ func (m *workspace) open(t target) tea.Cmd {
 		saved := conversation{position: m.readingPosition(), unread: m.unread, expanded: m.expanded, toggled: m.toggled, iterationID: m.iteration.ID}
 		if m.selected.kind == "thread" {
 			saved.events, saved.history, saved.cursor = m.events, m.history, m.cursorRPC
+			prior := m.conversations[m.selected]
+			saved.iterationID, saved.prompt = prior.iterationID, prior.prompt
 			saved.historyAt = m.historyAt
 		}
 		m.conversations[m.selected] = saved
@@ -499,6 +502,13 @@ func (m *workspace) send() tea.Cmd {
 	sent := pendingInput{at: time.Now(), text: value}
 	m.notice = ""
 	th, _ := m.current().settings.(core.Thread)
+	// A continuation starts an iteration. Its native prompt includes the
+	// agent instructions and only becomes available on the next history read.
+	if key == "iteration start" && th.Agent != "" && !processThread(th) {
+		saved := m.conversations[sel]
+		saved.iterationID, saved.prompt = th.IterationID, value
+		m.conversations[sel] = saved
+	}
 	if key == "thread send" && !processThread(th) {
 		sent.client = rand.Text()
 		p["client_request_id"] = sent.client
@@ -533,6 +543,10 @@ func (m *workspace) finishSend(sel target, value string, err error) {
 	delete(m.sending, sel)
 	if err == nil {
 		return
+	}
+	if saved := m.conversations[sel]; sent.client == "" && saved.prompt != "" {
+		saved.prompt = ""
+		m.conversations[sel] = saved
 	}
 	m.notice = deliveryNotice(err)
 	sent.at = time.Time{}

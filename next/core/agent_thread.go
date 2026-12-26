@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
 	"time"
 
 	"github.com/alekzonder/tariboy/next/core/internal/agent"
@@ -81,6 +82,19 @@ func (s *Threads) recordIteration(ctx context.Context, tx *sql.Tx, it Iteration)
 	return s.r.bus.Append(ctx, tx, "thread.changed", map[string]string{"id": m.ID, "status": m.Status})
 }
 
+// Iterations are published before proxy setup creates a socket. Once bound,
+// a missing socket is a real failure. An opening shim reports ErrBusy.
+func (s *Threads) openingAgent(ctx context.Context, id string, err error) bool {
+	if errors.Is(err, harnesskit.ErrBusy) {
+		return true
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return false
+	}
+	it, e := s.r.Iterations.Get(ctx, id)
+	return e == nil && it.Status == "running" && it.Delivery == ""
+}
+
 func (s *Threads) snapshotAgent(ctx context.Context, t *Thread) error {
 	if t.process() || t.Reason == "canceled" {
 		return nil
@@ -88,7 +102,9 @@ func (s *Threads) snapshotAgent(ctx context.Context, t *Thread) error {
 	ctx, cancel := context.WithTimeout(ctx, 150*time.Millisecond)
 	defer cancel()
 	reply, err := s.r.spec(t.Agent, t.IterationID).Target().Call(ctx, shim.SessionRequest{Method: "status"})
-	if err == nil {
+	if s.openingAgent(ctx, t.IterationID, err) {
+		t.Status = "starting"
+	} else if err == nil {
 		t.RequestID, t.Permissions = reply.RequestID, reply.Permissions
 		t.Resume, t.History = reply.Resume, reply.History
 		if reply.NativeTitle != nil {
