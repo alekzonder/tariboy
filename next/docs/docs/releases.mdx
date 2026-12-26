@@ -32,6 +32,24 @@ and start with fresh [state](architecture/state-model.mdx). Remove
 old TARIBOY_* overrides from the launch environment. Never synthesize
 a VERSION marker. No data migration is provided.
 
+## Changes in 0.928.0
+
+The web composer stays in place while projects and models load. The
+model selector shows progress while it checks your choice. When you
+send a message, the Send button shows progress and the message appears
+in the conversation immediately. You can draft the next message while
+you wait. If delivery is uncertain, sending stays blocked to prevent
+duplicates. Install the matching [UI Host](modules/ui.mdx#get-the-package)
+separately. Upgrading from 0.927.0 requires no data migration.
+
+The [terminal workspace](binaries/operator-cli.mdx) keeps your draft and
+shows `Not sent` if proxy setup prevents launch.
+
+OpenCode keeps configured extensions when starting and resuming sessions.
+Use only trusted extensions. Requests sent outside the
+[AI proxy](architecture/ai-proxy.mdx) bypass budgets and do not appear
+in Tariboy usage or transcripts.
+
 ## Changes in 0.927.0
 
 **The local AI proxy now starts automatically and stores request and
