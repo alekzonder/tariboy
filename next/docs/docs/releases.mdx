@@ -32,6 +32,28 @@ and start with fresh [state](architecture/state-model.mdx). Remove
 old TARIBOY_* overrides from the launch environment. Never synthesize
 a VERSION marker. No data migration is provided.
 
+## Changes in 0.927.0
+
+**The local AI proxy now starts automatically and stores request and
+response bodies by default.** These can include code, prompts and secrets.
+To retain only metadata and usage for new calls, set
+`proxy.transcript_bodies` to `false` before starting the new daemon.
+
+Finish active iterations and unload standalone threads before upgrading.
+Follow the [proxy upgrade steps](architecture/ai-proxy.mdx#upgrading) to
+remove obsolete settings and sign in through the provider CLI.
+
+The [terminal workspace](binaries/operator-cli.mdx) shows more sessions
+and previews the highlighted session before you open it. Sessions start
+grouped by type. Press `Ctrl+G` to group by project or `t` on an agent to
+browse its threads. Tool calls show elapsed time, and the composer stays
+in place while you browse commands and help.
+
+The web workspace keeps cached conversations and drafts available during
+reconnects. If a file upload finishes while disconnected, review the
+message and press Send again after reconnecting. Install the matching
+[UI Host](modules/ui.mdx#get-the-package) separately.
+
 ## Changes in 0.926.0
 
 Attach files to the first message or a follow-up in
