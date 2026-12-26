@@ -849,6 +849,20 @@ body.tariboy {
   }
   .conversation .controls {
     flex-wrap: nowrap;
+    .thread-choice {
+      display: contents;
+      @media (max-width: 470px) {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        align-items: center;
+        column-gap: var(--tb-space-5);
+        min-width: 0;
+        .thread-model {
+          grid-column: 1 / -1;
+          padding: var(--tb-space-4) 0;
+        }
+      }
+    }
     .thread-model {
       min-width: 0;
       flex-shrink: 1;
@@ -858,6 +872,15 @@ body.tariboy {
       span {
         overflow: hidden;
         text-overflow: ellipsis;
+      }
+      /* Clip long provider prefixes first, keeping the model name in view. */
+      span:first-child {
+        direction: rtl;
+        text-align: left;
+      }
+      span + span {
+        flex-shrink: 0;
+        max-width: 10em;
       }
       svg {
         width: 12px;
@@ -1318,7 +1341,7 @@ body.tariboy {
     .controls:has(.attach-files):has(.picker) .send {
       grid-area: 2/3;
     }
-    .conversation .controls:has(.attach-files) span {
+    .conversation .controls:has(.attach-files) > span {
       flex: 1;
     }
   }
