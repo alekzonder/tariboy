@@ -97,45 +97,75 @@ func (m *workspace) sizeEditor() {
 		height = max(3, m.height-10)
 	}
 	bottom := m.feed.AtBottom()
-	m.input.MaxHeight = max(3, height)
+	// MaxHeight also caps the wrap cache. Limit only the visible rows.
 	m.input.SetHeight(height)
 	m.feed.SetHeight(max(1, m.height-feedTop-5-height))
 	if bottom {
 		m.feed.GotoBottom()
 	}
 }
-func (m *workspace) resize(w, h int) {
-	offset := m.feed.YOffset()
-	event := -1
-	if !m.feed.AtBottom() && m.toolFocus == 0 {
-		for i, start := range m.eventLines {
-			if start > offset {
-				break
-			}
-			event = i
-		}
-		if event >= 0 {
-			offset -= m.eventLines[event]
+
+// Wrapping can change within a single long message. Count visible
+// characters rather than terminal rows or the padding added by Lip Gloss.
+type readingPosition struct {
+	width, row, chars int
+}
+
+func visibleChars(line string) int {
+	n := 0
+	for _, r := range line {
+		if !unicode.IsSpace(r) {
+			n++
 		}
 	}
+	return n
+}
+
+func (m *workspace) readingPosition() readingPosition {
+	if m.feed.AtBottom() {
+		return readingPosition{}
+	}
+	p := readingPosition{width: m.feed.Width(), row: m.feed.YOffset()}
+	i := 0
+	for line := range strings.SplitSeq(ansi.Strip(m.feed.GetContent()), "\n") {
+		if i == p.row {
+			break
+		}
+		p.chars += visibleChars(line)
+		i++
+	}
+	return p
+}
+
+func (m *workspace) restorePosition(p readingPosition) {
+	if p.width == 0 {
+		m.feed.GotoBottom()
+		return
+	}
+	if p.width != m.feed.Width() {
+		p.row = 0
+		for line := range strings.SplitSeq(ansi.Strip(m.feed.GetContent()), "\n") {
+			p.chars -= visibleChars(line)
+			if p.chars < 0 {
+				break
+			}
+			p.row++
+		}
+	}
+	m.feed.SetYOffset(p.row)
+}
+
+func (m *workspace) resize(w, h int) {
+	position := m.readingPosition()
 	m.width, m.height = w, h
 	width := m.bodyWidth()
-	bottom := m.feed.AtBottom()
 	m.input.SetWidth(width)
 	m.sizeEditor()
 	m.feed.SetWidth(width)
-
-	if bottom {
-		m.feed.GotoBottom()
-	}
 	if m.selected.id != "" {
 		m.renderFeed()
-		if event >= 0 && event < len(m.eventLines) {
-			start := m.eventLines[event]
-			if event+1 < len(m.eventLines) {
-				offset = min(offset, max(0, m.eventLines[event+1]-start-1))
-			}
-			m.feed.SetYOffset(start + offset)
+		if m.toolFocus == 0 {
+			m.restorePosition(position)
 		}
 	}
 	for _, p := range m.pages {
@@ -246,16 +276,19 @@ func (m *workspace) chatShortcuts() string {
 	if key, _ := m.stopAction(); empty && key != "" {
 		return "Esc Stop  ← Sessions  ? Help"
 	}
-	if m.uncertain[m.selected] {
+	if m.sending[m.selected].uncertain {
 		return "F2 Actions  F5 Reload"
 	}
 	if empty {
 		if m.bodyWidth() < 32 {
 			return "← Sessions  ? Help"
 		}
+		if th, ok := m.current().settings.(core.Thread); ok && th.Agent == "" && !processThread(th) {
+			return "← for sessions  ? for shortcuts  F6 Model and effort"
+		}
 		return "← for sessions  ? for shortcuts"
 	}
-	if key, _ := m.destination(); key == "" || m.busy || m.waitingForHistory() {
+	if key, _ := m.destination(); key == "" || m.busy || !m.sending[m.selected].at.IsZero() || m.waitingForHistory() {
 		return "F2 Actions  ^X A Sessions"
 	}
 	return "Enter Send  ^J Newline  ^X A Sessions"
@@ -515,6 +548,9 @@ func (m *workspace) renderFeed() {
 		}
 	}
 	m.liveLines = append(m.eventLines[len(m.history):], line)
+	if pending := m.sending[m.selected]; pending.client != "" && !pending.uncertain && !pending.held {
+		appendText(eventLine(harnesskit.Event{Kind: "user", Text: pending.text}, false, m.feed.Width()))
+	}
 	if b.Len() == 0 {
 		b.WriteString(muted.Render(short(m.emptyFeed(), m.bodyWidth())))
 	}
@@ -557,6 +593,14 @@ func eventLine(e harnesskit.Event, expanded bool, width int) string {
 	case "started":
 		return ""
 	case "done":
+		switch status {
+		case "end_turn":
+			status = "completed"
+		case "max_tokens":
+			status = "reached the token limit"
+		case "max_turn_requests":
+			status = "reached the request limit"
+		}
 		return muted.Render(strings.TrimSpace("Turn "+cmp.Or(status, "finished")+" "+text)) + "\n"
 	case "permission":
 		return amber.Render("Permission requested · "+text) + "\n"

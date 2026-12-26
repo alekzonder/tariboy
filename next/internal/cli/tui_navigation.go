@@ -46,7 +46,7 @@ func (m *workspace) selectSession(t target) tea.Cmd {
 }
 
 func (m *workspace) quit() tea.Cmd {
-	draft := m.input.Value() != ""
+	draft := m.input.Value() != "" || len(m.sending) > 0
 	for t, text := range m.drafts {
 		if t != m.selected && text != "" {
 			draft = true

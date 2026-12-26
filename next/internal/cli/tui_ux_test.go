@@ -68,8 +68,11 @@ func TestUXPendingDraft(t *testing.T) {
 	m := navModel(t)
 	m.open(target{"thread", "abc"})
 	m.input.SetValue("new prompt")
-	if m.send() == nil || len(m.events) != 0 || m.input.Value() != "new prompt" {
-		t.Fatal("unconfirmed message in chat")
+	if m.send() == nil || len(m.events) != 0 || m.sending[m.selected].text != "new prompt" {
+		t.Fatal("unconfirmed draft lost or added to history")
+	}
+	if m.quit() != nil || m.top() == nil || !m.top().confirm || m.top().title != "Exit workspace" {
+		t.Fatal("exit discarded an unconfirmed draft")
 	}
 }
 
@@ -91,6 +94,19 @@ func TestUXCodexExec(t *testing.T) {
 	view := ansi.Strip(m.feed.GetContent())
 	if !strings.Contains(view, "Hello\n  world") || strings.Contains(view, "item.completed") {
 		t.Fatal(view)
+	}
+	var th core.Thread
+	th.ID, th.Harness, th.ExecutionMode = "id", "codex", "exec"
+	m.replaceRows([]sessionRow{threadRow(th)})
+	m.open(m.sessions[0].target)
+	m.receive(streamUpdate{epoch: m.epoch, data: core.IterationOutput{Status: "completed", Text: log}})
+	view = ansi.Strip(m.feed.GetContent())
+	if !strings.Contains(view, "Hello\n  world") || strings.Contains(view, "item.completed") {
+		t.Fatal(view)
+	}
+	m.receive(streamUpdate{epoch: m.epoch, data: core.IterationOutput{Status: "failed", Text: "failed launch"}})
+	if m.feed.GetContent() != "failed launch" {
+		t.Fatal("stale answer after restart")
 	}
 }
 

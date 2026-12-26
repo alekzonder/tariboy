@@ -17,15 +17,24 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit/sdk"
 	api "github.com/alekzonder/tariboy/next/sdk/go/core"
+	"github.com/charmbracelet/x/ansi"
 )
 
+type pendingInput struct {
+	at              time.Time
+	client, text    string
+	uncertain, held bool
+}
+
 type conversation struct {
-	events, history   timeline
-	cursor            core.ThreadCursor
-	offset, unread    int
-	reading, expanded bool
-	toggled           map[toolID]bool
-	iterationID       string
+	events, history timeline
+	historyAt       time.Time
+	cursor          core.ThreadCursor
+	position        readingPosition
+	unread          int
+	expanded        bool
+	toggled         map[toolID]bool
+	iterationID     string
 }
 
 type sessionRow struct {
@@ -71,9 +80,9 @@ func (m *workspace) current() sessionRow {
 func (m *workspace) replaceRows(rows []sessionRow) {
 	m.markCompletions(rows)
 	m.trackWork(rows)
-	for t := range m.uncertain {
+	for t := range m.sending {
 		if !slices.ContainsFunc(rows, func(row sessionRow) bool { return row.target == t }) {
-			delete(m.uncertain, t)
+			delete(m.sending, t)
 		}
 	}
 	focused := m.selected
@@ -81,6 +90,7 @@ func (m *workspace) replaceRows(rows []sessionRow) {
 		focused = m.focusedRow()
 	}
 	m.sessions = rows
+	m.syncThreadState()
 	if m.owner != "" && !slices.ContainsFunc(rows, func(s sessionRow) bool { return s.target == (target{"agent", m.owner}) }) {
 		m.showThreads("")
 	}
@@ -168,9 +178,10 @@ func (m *workspace) open(t target) tea.Cmd {
 	}
 	if m.selected.id != "" {
 		m.drafts[m.selected] = m.input.Value()
-		saved := conversation{offset: m.feed.YOffset(), unread: m.unread, reading: !m.feed.AtBottom(), expanded: m.expanded, toggled: m.toggled, iterationID: m.iteration.ID}
+		saved := conversation{position: m.readingPosition(), unread: m.unread, expanded: m.expanded, toggled: m.toggled, iterationID: m.iteration.ID}
 		if m.selected.kind == "thread" {
 			saved.events, saved.history, saved.cursor = m.events, m.history, m.cursorRPC
+			saved.historyAt = m.historyAt
 		}
 		m.conversations[m.selected] = saved
 	}
@@ -200,7 +211,7 @@ func (m *workspace) open(t target) tea.Cmd {
 	if !reload {
 		m.clock.tools, m.feed.StyleLineFunc = nil, nil
 		m.events, m.history = nil, nil
-		m.unread, m.journal = 0, ""
+		m.unread, m.journal, m.lastPane = 0, "", ""
 		m.iteration = core.Iteration{}
 		m.feed.SetContent("")
 		m.toolFocus, m.tools = 0, nil
@@ -218,16 +229,16 @@ func (m *workspace) open(t target) tea.Cmd {
 	m.events, m.cursorRPC = saved.events, saved.cursor
 	m.history, m.unread = saved.history, saved.unread
 	m.historyInfo = loadingHistory
+	m.historyAt = time.Time{}
+	if th, ok := m.current().settings.(core.Thread); ok && !reload && !saved.historyAt.IsZero() && th.UpdatedAt.Equal(saved.historyAt) && th.RequestID == "" {
+		m.historyAt, m.historyInfo = saved.historyAt, ""
+	}
 	m.cursorRPC.ID = t.id
 	m.renderFeed()
-	if saved.reading {
-		m.feed.SetYOffset(saved.offset)
-	} else {
-		m.feed.GotoBottom()
-	}
+	m.restorePosition(saved.position)
 	ctx, cancel := context.WithCancel(m.ctx)
 	m.stop = cancel
-	c, cursor := m.config, m.cursorRPC
+	c, cursor, cached := m.config, m.cursorRPC, m.historyAt
 	if th, ok := m.current().settings.(core.Thread); ok && processThread(th) {
 		return tea.Batch(focus, stream(ctx, m.epoch, false, func(send func(any)) {
 			observe(ctx, c, send, func(cl api.CoreClient) error {
@@ -236,7 +247,8 @@ func (m *workspace) open(t target) tea.Cmd {
 		}))
 	}
 	return tea.Batch(focus, stream(ctx, m.epoch, false, func(send func(any)) {
-		if err := observeThread(ctx, c, cursor, nil, io.Discard, false, send); err != nil && ctx.Err() == nil {
+		v := threadView{out: io.Discard, notify: send, historyAt: cached}
+		if err := v.observe(ctx, c, cursor, nil); err != nil && ctx.Err() == nil {
 			send(err)
 		}
 	}))
@@ -301,14 +313,14 @@ func (m *workspace) receive(x streamUpdate) tea.Cmd {
 		m.iterationPermissions = data.permissions
 	case core.IterationOutput:
 		m.historyInfo = ""
-		m.journal = strings.TrimRight(data.Text, "\n")
+		m.journal = m.threadOutput(data)
 	case threadSnapshot:
 		m.restoreHistory(data)
 	case core.ThreadBatch:
 		m.cursorRPC.RunID, m.cursorRPC.After = data.RunID, data.Seq
 		m.appendLive(data.Events)
 	case string:
-		m.events.add([]harnesskit.Event{{Kind: "notice", Text: data}})
+		m.historyInfo = data
 	case error:
 		hint := "Stream stopped · F5 retry · "
 		if m.selected.kind == "agent" {
@@ -320,14 +332,55 @@ func (m *workspace) receive(x streamUpdate) tea.Cmd {
 	m.renderFeed()
 	if m.selected.kind == "agent" && len(m.feed.GetContent()) > 0 {
 		if saved, ok := m.conversations[m.selected]; ok {
-			if saved.reading && saved.iterationID == m.iteration.ID {
-				m.feed.SetYOffset(saved.offset)
+			if saved.position.width != 0 && saved.iterationID == m.iteration.ID {
+				m.restorePosition(saved.position)
 			}
 			delete(m.conversations, m.selected)
 		}
 	}
 	m.refreshPageDetails()
 	return x.next
+}
+
+func (m *workspace) threadOutput(out core.IterationOutput) string {
+	text := strings.TrimRight(out.Text, "\n")
+	th, _ := m.current().settings.(core.Thread)
+	if th.ExecutionMode == "exec" && th.Harness == "codex" {
+		m.events = nil
+		if out.Status == "completed" {
+			m.events = codexExecMessages(text)
+			if len(m.events) > 0 {
+				return rawJournal
+			}
+		}
+	}
+	if th.ExecutionMode != "tmux" {
+		return text
+	}
+	// The journal fallback contains terminal redraws, not a final pane.
+	if strings.Contains(text, "[stdout] ") && strings.Contains(text, "\x1b[") &&
+		(out.Status != "running" || strings.Contains(text, " [shim] started tmux ")) {
+		lines := []string{m.lastPane, "Terminal journal · F2 → View logs"}
+		for line := range strings.SplitSeq(text, "\n") {
+			if strings.Contains(line, " [shim] ") || strings.Contains(line, " [stderr] ") {
+				lines = append(lines, line)
+			}
+		}
+		return strings.TrimLeft(strings.Join(lines, "\n"), "\n")
+	}
+	if out.Status == "running" {
+		// Colouring can pad the pane to its full width and height.
+		var lines []string
+		for line := range strings.SplitSeq(ansi.Strip(text), "\n") {
+			line = strings.TrimRight(line, " ")
+			if line != "" || (len(lines) > 0 && lines[len(lines)-1] != "") {
+				lines = append(lines, line)
+			}
+		}
+		text = strings.Join(lines, "\n")
+		m.lastPane = text
+	}
+	return text
 }
 
 func (m *workspace) refreshPageDetails() {
@@ -384,7 +437,7 @@ func (m *workspace) threadDestination(th core.Thread) (string, map[string]string
 			return "", nil
 		}
 		return "iteration start", map[string]string{"name": th.Agent, "expected_thread_id": th.ID}
-	case th.Reason == "canceled" && th.RunID != "":
+	case th.Status == "starting" || th.Reason == "canceled" && th.RunID != "":
 		return "", nil
 	case processThread(th):
 		if th.Status == "new" && th.Agent == "" {
@@ -411,7 +464,7 @@ func (m *workspace) waitingForHistory() bool {
 func (m *workspace) send() tea.Cmd {
 	key, p := m.destination()
 	value := m.input.Value()
-	if m.busy || strings.TrimSpace(value) == "" {
+	if m.busy || !m.sending[m.selected].at.IsZero() || strings.TrimSpace(value) == "" {
 		return nil
 	}
 	if m.waitingForHistory() {
@@ -420,6 +473,9 @@ func (m *workspace) send() tea.Cmd {
 	}
 	if key == "" {
 		m.notice = "Input unavailable for this iteration"
+		if th, ok := m.current().settings.(core.Thread); ok && th.Status == "starting" {
+			m.notice = startingDraft
+		}
 		if a, ok := m.current().settings.(core.Agent); ok && m.iteration.Status != "running" && sessionHint(a) != "" {
 			m.notice = sessionHint(a)
 		}
@@ -430,7 +486,7 @@ func (m *workspace) send() tea.Cmd {
 		m.notice = "Run changed · review the destination and press Enter again"
 		return nil
 	}
-	if m.uncertain[m.selected] {
+	if m.sending[m.selected].uncertain {
 		m.notice = "Delivery unknown · F2 review history before retrying"
 		return nil
 	}
@@ -440,60 +496,67 @@ func (m *workspace) send() tea.Cmd {
 		p["text"] = value
 	}
 	sel := m.selected
-	m.busy = true
-	m.sending = sel
-	m.notice = "Sending…"
-
+	sent := pendingInput{at: time.Now(), text: value}
+	m.notice = ""
 	th, _ := m.current().settings.(core.Thread)
-	echo := key == "thread send" && !processThread(th)
-	if echo && p["request_id"] != "" {
-		// The watch delivers the confirmed steer, including after a reconnect.
-		p["client_request_id"] = rand.Text()
-		echo = false
+	if key == "thread send" && !processThread(th) {
+		sent.client = rand.Text()
+		p["client_request_id"] = sent.client
 	}
+	earlier := m.sending[sel]
+	m.sending[sel] = sent
+	m.input.Reset()
+	if earlier.held {
+		m.input.SetValue(earlier.text)
+	}
+	delete(m.drafts, sel)
+	delete(m.draftTargets, sel)
+	m.sizeEditor()
+	m.renderFeed()
 	run := m.runner(key, formArgs(m.commands[key].Definition, nil, p), false)
 	return func() tea.Msg {
 		_, err := run()
-		return apply(func() tea.Cmd { m.finishSend(sel, value, err, echo); return nil })
+		return apply(func() tea.Cmd {
+			if m.sending[sel] == sent {
+				m.finishSend(sel, value, err)
+			}
+			return nil
+		})
 	}
 }
 
-func (m *workspace) finishSend(sel target, value string, err error, echo bool) {
+func (m *workspace) finishSend(sel target, value string, err error) {
 	if m.tab != 0 {
 		defer m.pointAt(m.focusedRow())
 	}
-	m.busy = false
-	m.sending = target{}
-	if err != nil {
-		m.notice = deliveryNotice(err)
-		if strings.HasPrefix(m.notice, "Delivery unknown") {
-			m.uncertain[sel] = true
-		}
-		if m.selected != sel {
-			m.notice = sel.id + " · " + m.notice
-		}
-	} else {
-		m.notice = ""
-		if echo {
-			prompt := []harnesskit.Event{{Kind: "user", Text: value}}
-			if m.selected == sel {
-				m.events.add(prompt)
-				m.renderFeed()
-			} else if c, ok := m.conversations[sel]; ok {
-				c.events.add(prompt)
-				m.conversations[sel] = c
-			}
-		}
-		if m.selected == sel && m.input.Value() == value {
-			m.input.Reset()
-			delete(m.draftTargets, sel)
-			m.sizeEditor()
-		}
-		if m.drafts[sel] == value {
-			delete(m.drafts, sel)
-			delete(m.draftTargets, sel)
-		}
+	sent := m.sending[sel]
+	delete(m.sending, sel)
+	if err == nil {
+		return
 	}
+	m.notice = deliveryNotice(err)
+	sent.at = time.Time{}
+	sent.uncertain = strings.HasPrefix(m.notice, "Delivery unknown")
+	draft := m.drafts[sel]
+	if m.selected == sel {
+		draft = m.input.Value()
+	}
+	// A draft typed while a launch was pending is a separate message.
+	sent.held = draft != "" && sent.text != ""
+	if sent.held || sent.uncertain {
+		m.sending[sel] = sent
+	}
+	if sent.held {
+		value = draft
+	}
+	if m.selected != sel {
+		m.drafts[sel] = value
+		m.notice = sel.id + " · " + m.notice
+		return
+	}
+	m.input.SetValue(value)
+	m.sizeEditor()
+	m.renderFeed()
 }
 
 func deliveryNotice(err error) string {
@@ -518,8 +581,17 @@ func (a *agentView) renderExec() {
 	if a.it.ExecutionMode != "exec" || a.it.Harness != "codex" {
 		return
 	}
+	if messages := codexExecMessages(a.text); len(messages) > 0 {
+		a.text = iterationHeader(a.it) + rawJournal
+		a.events = messages
+	}
+}
+
+const rawJournal = "F2 · View logs for raw journal\n"
+
+func codexExecMessages(text string) timeline {
 	var messages timeline
-	for line := range strings.SplitSeq(a.text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		_, raw, ok := strings.Cut(line, "[stdout] ")
 		if !ok {
 			continue
@@ -532,8 +604,5 @@ func (a *agentView) renderExec() {
 			messages = append(messages, harnesskit.Event{Kind: "message", Text: frame.Item.Text})
 		}
 	}
-	if len(messages) > 0 {
-		a.text = iterationHeader(a.it) + "F2 · View logs for raw journal\n"
-		a.events = messages
-	}
+	return messages
 }

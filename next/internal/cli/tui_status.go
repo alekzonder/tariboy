@@ -86,10 +86,13 @@ func (m *workspace) markCompletions(rows []sessionRow) {
 }
 
 func (m *workspace) activity(s sessionRow) string {
-	if m.uncertain[s.target] {
+	if m.sending[s.target].uncertain {
 		return "Delivery unknown"
 	}
-	if s.target == m.sending && m.sending.id != "" {
+	if m.sending[s.target].held {
+		return "Not sent"
+	}
+	if !m.sending[s.target].at.IsZero() {
 		return "Sending"
 	}
 	if s.kind == "agent" && len(m.pending(s).requests) > 0 {

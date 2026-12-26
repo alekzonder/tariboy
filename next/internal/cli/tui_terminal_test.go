@@ -138,3 +138,39 @@ func TestTUIStaleActionInIterations(t *testing.T) {
 		t.Error("acted on an older run")
 	}
 }
+
+func TestTUIClosedTerminalPreservesPane(t *testing.T) {
+	m := navModel(t)
+	s := terminalRow("thread")
+	m.sessions = []sessionRow{s}
+	m.open(s.target)
+	output := func(status, text string) {
+		m.receive(streamUpdate{epoch: m.epoch, data: core.IterationOutput{ID: s.id, Status: status, Text: text}})
+	}
+	output("running", "final answer")
+	log := "12:02:14 [stdout] \x1b[2Jredraw\x1b[2Jredraw\n12:02:14 [shim] exit 143\n"
+	for range 2 {
+		output("canceled", log)
+		feed := m.feed.GetContent()
+		if !strings.Contains(feed, "final answer") || strings.Contains(feed, "redraw") || !strings.Contains(feed, "View logs") || strings.Count(feed, "exit 143") != 1 {
+			t.Fatal(feed)
+		}
+	}
+	output("running", "new pane")
+	if got := m.feed.GetContent(); got != "new pane" {
+		t.Fatal(got)
+	}
+}
+
+func TestTUIPreviewFitsPaddedTerminal(t *testing.T) {
+	m := navModel(t)
+	m.resize(118, 30)
+	s := terminalRow("thread")
+	m.sessions = []sessionRow{s}
+	m.open(s.target)
+	frame := "  answer" + strings.Repeat(" ", 110) + "\x1b[0m\n" + strings.Repeat("\n", 30) + "  input"
+	m.receive(streamUpdate{epoch: m.epoch, data: core.IterationOutput{ID: s.id, Status: "running", Text: frame}})
+	if text := m.feed.View(); !strings.Contains(text, "  answer") || !strings.Contains(text, "input") {
+		t.Fatal("layout padding hid the answer")
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"net"
 	"slices"
 	"strings"
@@ -33,14 +34,31 @@ func (v threadView) history(ctx context.Context, runID string) ([]harnesskit.Eve
 	return displayResult[[]harnesskit.Event](v.client.History(sdk.WithWebSocket(ctx), api.CoreThreadHistoryParams{Id: v.id, RunId: &runID}))
 }
 
-func (v threadView) snapshot(ctx context.Context, b core.ThreadBatch) (threadSnapshot, error) {
+// ACP session/load is exclusive, including the handoff from startup to a turn.
+func (v *threadView) deferHistory(s *threadSnapshot) {
+	v.deferred = &s.thread
+	if v.historyAt.IsZero() && s.thread.SessionID != "" {
+		s.info = "Earlier messages will load when this turn finishes."
+	}
+}
+
+func (v *threadView) snapshot(ctx context.Context, b core.ThreadBatch) (threadSnapshot, error) {
 	t, err := v.get(ctx)
 	if err != nil {
 		return threadSnapshot{}, err
 	}
 	s := threadSnapshot{thread: t, batch: b}
+	v.deferred = nil
+	acp := t.Harness == "opencode" && t.RunID != ""
+	finished := acp && turnFinished(b, &t)
+	if finished {
+		s.thread.RequestID = ""
+	}
 	switch {
-	case t.SessionID == "" && t.Status == "new":
+	case acp && !finished && (t.RequestID != "" || t.Status == "starting"):
+		v.deferHistory(&s)
+	case !b.Gap && !v.historyAt.IsZero() && t.UpdatedAt.Equal(v.historyAt) && t.RequestID == "":
+	case t.SessionID == "" && (t.Status == "new" || t.Status == "starting" || t.Status == "failed"):
 	case !t.CanReadHistory():
 		s.info = "Native history unavailable · F5 retry"
 	default:
@@ -49,8 +67,13 @@ func (v threadView) snapshot(ctx context.Context, b core.ThreadBatch) (threadSna
 			return threadSnapshot{}, err
 		}
 		if err != nil {
-			s.info = "History · " + execution(options{}, err).Error() + " · F5 retry"
 			s.history = nil
+			err = execution(options{}, err)
+			if f, ok := err.(*failure); ok && f.diagnostic == "thread.busy" && acp && !finished {
+				v.deferHistory(&s)
+			} else {
+				s.info = "History · " + err.Error() + " · F5 retry"
+			}
 		}
 	}
 	return s, nil
@@ -59,8 +82,14 @@ func (v threadView) snapshot(ctx context.Context, b core.ThreadBatch) (threadSna
 func (m *workspace) restoreHistory(s threadSnapshot) {
 	t, b := s.thread, s.batch
 	m.historyInfo = s.info
+	if len(s.history) > 0 && t.RequestID == "" && s.info == "" {
+		m.historyAt = t.UpdatedAt
+	}
 	if strings.HasPrefix(m.notice, loadingHistory) {
 		m.notice = ""
+		if m.input.Value() != "" && s.info == "" {
+			m.notice = "History loaded · Press Enter to send"
+		}
 	}
 	// The list watch owns live state. This read predates the history RPC.
 	m.cursorRPC.RunID, m.cursorRPC.After = b.RunID, b.Seq
@@ -72,6 +101,9 @@ func (m *workspace) restoreHistory(s threadSnapshot) {
 	m.history = nil
 	m.history.appendEvents(s.history)
 	m.replayTurn = t.RequestID
+	if t.Harness == "opencode" {
+		m.history.linkInputs(m.events)
+	}
 	// A native read can lag the watch. Keep messages absent from the snapshot.
 	m.events = slices.DeleteFunc(m.events, func(e harnesskit.Event) bool {
 		switch e.Kind {
@@ -84,6 +116,74 @@ func (m *workspace) restoreHistory(s threadSnapshot) {
 		}
 		return m.history.mergeLive(e)
 	})
+}
+
+// ACP omits turn IDs from history. Match each input to its neighbor
+// in either direction, including turns cancelled before the first reply.
+func (history timeline) linkInputs(live timeline) {
+	used := map[string]bool{}
+	turns := map[string]string{}
+	missing := 0
+	for _, e := range live {
+		if e.ItemID == "" {
+			if e.Kind == "user" && e.ClientRequestID != "" {
+				missing++
+			}
+			continue
+		}
+		if e.Kind == "user" {
+			used[e.ItemID] = true
+		} else {
+			turns[e.ItemID] = e.RequestID
+		}
+	}
+	for pass, scan := range []func(timeline) iter.Seq2[int, harnesskit.Event]{slices.Backward[timeline], slices.All[timeline]} {
+		inputs := map[string][]harnesskit.Event{}
+		// If no turn received a reply, anchor the equal input sequences at session start.
+		start := ""
+		if pass == 1 && missing == len(history) && len(turns) == 0 && len(used) == 0 {
+			start = "session-start"
+		}
+		adjacent := start
+		for _, e := range scan(history) {
+			if e.Kind == "user" && adjacent != "" && e.ItemID != "" {
+				// A steer can precede both replies in the live stream.
+				if pass == 0 && turns[adjacent] != "" {
+					adjacent = turns[adjacent]
+				}
+				inputs[adjacent] = append(inputs[adjacent], e)
+			}
+			adjacent = e.ItemID
+		}
+		adjacent = start
+		for i, e := range scan(live) {
+			if e.ItemID != "" {
+				adjacent = e.ItemID
+			} else if e.Kind == "user" {
+				options := inputs[adjacent]
+				if pass == 0 && len(turns) > 0 && len(inputs[e.RequestID]) > 0 {
+					options = inputs[e.RequestID]
+				}
+				adjacent = matchInput(e, options, used)
+				if adjacent != "" {
+					live[i].ItemID = adjacent
+					used[adjacent] = true
+				}
+			}
+		}
+	}
+}
+
+func matchInput(e harnesskit.Event, options []harnesskit.Event, used map[string]bool) string {
+	if e.ClientRequestID == "" {
+		return ""
+	}
+	for _, native := range options {
+		if !used[native.ItemID] && e.Text == native.Text && e.SessionID == native.SessionID {
+			return native.ItemID
+		}
+	}
+	return ""
 }
 
 // Native history can omit the duration measured during a live call.
@@ -105,6 +205,9 @@ func (history timeline) match(live harnesskit.Event) int {
 			if live.ItemID == h.ItemID && live.Kind != "permission" {
 				return i
 			}
+			continue
+		}
+		if live.Kind == "user" && live.ClientRequestID != "" && h.RequestID == "" && h.ItemID != "" {
 			continue
 		}
 		// Claude text and local prompts have no stable item ID.
@@ -164,6 +267,18 @@ func (m *workspace) readingLine() string {
 }
 
 func (m *workspace) appendLive(events []harnesskit.Event) {
+	if sent := m.sending[m.selected]; sent.client != "" && slices.ContainsFunc(events, func(e harnesskit.Event) bool {
+		return e.Kind == "user" && e.ClientRequestID == sent.client
+	}) {
+		delete(m.sending, m.selected)
+		if sent.uncertain {
+			m.notice = ""
+			if !sent.held && m.input.Value() == sent.text {
+				m.input.Reset()
+				m.sizeEditor()
+			}
+		}
+	}
 	if m.feed.AtBottom() {
 		m.unread = 0
 	}
@@ -208,6 +323,9 @@ func (m *workspace) emptyFeed() string {
 		return m.historyInfo
 	}
 	if m.selected.kind == "thread" {
+		if th, ok := m.current().settings.(core.Thread); ok && th.Status == "starting" {
+			return "Starting session…"
+		}
 		return "Send your first message"
 	}
 	return "Waiting for messages"
