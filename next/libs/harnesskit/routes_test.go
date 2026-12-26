@@ -204,7 +204,7 @@ func TestOpenCodeRejectsUnboundSettings(t *testing.T) {
 		c := processFixture(t, "opencode", "exec", `if [ "$OPENCODE_DISABLE_PROJECT_CONFIG" = 1 ]; then echo '{}'; else echo "$PROJECT"; fi`)
 		c.Env = append(c.Env, "PROJECT="+content)
 		if _, err := c.ProxyRoutes(t.Context()); err == nil {
-			t.Fatal("accepted project-only destination or plugin", content)
+			t.Fatal("accepted project-only destination or extension", content)
 		}
 	}
 }

@@ -84,7 +84,7 @@ func openCodeModel(info object) string {
 
 func (cfg *openCodeSettings) add(info object) error {
 	for _, key := range []string{"plugin", "plugins"} {
-		if plugins, ok := info[key].([]any); info[key] != nil && (!ok || len(plugins) != 0) {
+		if extensions, ok := info[key].([]any); info[key] != nil && (!ok || len(extensions) != 0) {
 			return ErrUnsupported
 		}
 	}
