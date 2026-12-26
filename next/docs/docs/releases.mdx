@@ -32,6 +32,30 @@ and start with fresh [state](architecture/state-model.mdx). Remove
 old TARIBOY_* overrides from the launch environment. Never synthesize
 a VERSION marker. No data migration is provided.
 
+## Changes in 0.929.0
+
+For standalone [threads](modules/ui.mdx#sending-messages), choose the
+model and effort next to the message box. In the
+[terminal](binaries/operator-cli.mdx), use F6 for settings, F7 for
+choices and Ctrl+S to apply. Confirm **Unload and apply** for an idle
+loaded session. The next message continues the same conversation with
+the selected settings.
+
+Codex conversations accept streamed Responses even when the upstream
+server labels the stream as JSON. OpenCode keeps the first reply visible
+through startup. It checks model choices in an isolated profile. If the
+profile has no default, choose a model before sending. Older OpenCode
+messages can load after an active turn finishes.
+
+Switching sessions keeps the reading position and reuses unchanged
+history. The terminal keeps a rejected message separate from a newer
+draft. Choose **Swap drafts** under F2 to review both.
+
+Install the matching [UI Host](modules/ui.mdx#get-the-package) separately.
+Upgrading from 0.928.0 requires no data migration. To use the new harness
+code in a session that stayed loaded during the update, unload it when
+idle and send the next message.
+
 ## Changes in 0.928.0
 
 The web composer stays in place while projects and models load. The
