@@ -17,6 +17,7 @@ import {
   useConnection,
   Link,
   useApiAvailable,
+  useWhileLoading,
   useMutation,
   useQuery,
 } from "@tariboy/ui-sdk";
@@ -27,7 +28,6 @@ import type {
 } from "@tariboy/core-client";
 import { harnessInspect, harnessList, threadUpdate, threadUnload } from "./api";
 import type { NewThreadSettings } from "./new-thread-settings";
-import { useWhileLoading } from "./loading";
 import { ActionError } from "./permissions";
 
 const labels: Record<string, string> = {

@@ -540,3 +540,38 @@ for (const width of [320, 1366])
       ).toBe(width);
     },
   );
+
+test("the launch action stays in place without attachments and with long settings", async ({
+  page,
+}) => {
+  const send = page.getByRole("button", { name: "Create empty thread" });
+  const position = () =>
+    send.evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      return [rect.top, rect.right];
+    });
+  const expected: number[][] = [];
+  for (const scenario of ["empty-list", "studio"]) {
+    await page.goto("/playground?scenario=" + scenario + "&view=preview");
+    if (scenario === "empty-list")
+      await expect(
+        page.getByText("Open a project directory on a server to begin."),
+      ).toBeVisible();
+    else await expect(send).toBeEnabled();
+    await page.evaluate(() => document.fonts.ready);
+    for (const [index, width] of [320, 470, 471].entries()) {
+      await page.setViewportSize({ width, height: 800 });
+      if (scenario === "empty-list") expected.push(await position());
+      else expect(await position()).toEqual(expected[index]);
+    }
+  }
+  const before = await position();
+  await page.getByRole("button", { name: /^Effort:/ }).click();
+  const search = page.getByRole("searchbox");
+  await search.fill("very-long-effort".repeat(8));
+  await search.press("Enter");
+  await expect(
+    page.getByRole("button", { name: /^Effort: very-long/ }),
+  ).toBeVisible();
+  expect(await position()).toEqual(before);
+});

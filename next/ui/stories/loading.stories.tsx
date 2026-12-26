@@ -440,13 +440,11 @@ function Preview({
           <IconButton
             variant="send"
             label={
-              progress
-                ? step
-                : chat
-                  ? "Send"
-                  : filled
-                    ? "Start thread and send"
-                    : "Create empty thread"
+              chat
+                ? "Send"
+                : filled
+                  ? "Start thread and send"
+                  : "Create empty thread"
             }
             busy={progress}
             disabled={blocked || (chat && !filled)}

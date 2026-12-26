@@ -251,6 +251,7 @@ export function Launch({
                       <>
                         <Button
                           className="studio-folder"
+                          aria-label={cold ? "Loading directory…" : undefined}
                           data-placeholder={cold || undefined}
                           disabled={isPending || cold}
                           title={project?.cwd}

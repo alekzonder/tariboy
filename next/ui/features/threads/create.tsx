@@ -1,4 +1,3 @@
-import { useWhileLoading } from "./loading";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type {
   CoreThreadCreateParams,
@@ -19,6 +18,7 @@ import {
 } from "@tariboy/design-system";
 import {
   useApiAvailable,
+  useWhileLoading,
   useConnection,
   useMutation,
   useNavigation,
