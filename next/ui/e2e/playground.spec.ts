@@ -354,13 +354,13 @@ test("preview follows the latest reply on resize unless reading history", async 
   const gap = () =>
     feed.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
   await expect.poll(gap, { timeout: 1600 }).toBeLessThanOrEqual(2);
-  // The column can reflow after a font or tool preview loads.
-  await feed
-    .locator(".reply")
-    .last()
-    .evaluate((el) => {
-      el.style.minHeight = "320px";
-    });
+  // A reflow can race the queued event from scrolling to the bottom.
+  await feed.evaluate((el) => {
+    el.scrollTop = 0;
+    el.scrollTop = el.scrollHeight;
+    const replies = el.querySelectorAll<HTMLElement>(".reply");
+    replies[replies.length - 1].style.minHeight = "320px";
+  });
   await expect.poll(gap).toBeLessThanOrEqual(2);
   await feed.evaluate((el) => {
     el.scrollTop = 0;
