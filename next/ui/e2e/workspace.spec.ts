@@ -153,7 +153,12 @@ for (const width of [320, 1366]) {
       await dropped;
       const warning = canvas.getByText(/Delivery status unknown/);
       await expect(warning).toBeVisible();
-      await expect(feed.getByText(prompt)).toHaveCount(0);
+      // Delivery is unresolved. Keep one local bubble until replay confirms it.
+      await expect(
+        feed.locator(".bubble").filter({ hasText: prompt }),
+      ).toHaveCount(1);
+      await expect(canvas.getByText(prompt, { exact: true })).toHaveCount(1);
+      await expect(button("Retry")).toHaveCount(0);
       await capture("unknown");
       await expect(button("Edit")).toBeInViewport();
       await expect(button("Dismiss")).toBeInViewport();
