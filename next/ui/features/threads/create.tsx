@@ -30,6 +30,7 @@ import {
   useNewThreadSettings,
   type NewThreadSettings,
 } from "./new-thread-settings";
+import { needsModel, settingProblem } from "./session";
 import { ActionError } from "./permissions";
 import { harnessInspect, harnessList, serverName, threadCreate } from "./api";
 
@@ -401,6 +402,7 @@ function Inspection({
     data?.Installed &&
     data.Mode === "session" &&
     (!preferences || data.Harness === name);
+  const problem = ready && settingProblem(data, effort);
   const choice =
     (ready || thread || checking || !!draft) && modes.includes(requested)
       ? requested
@@ -415,7 +417,9 @@ function Inspection({
       name: field,
       placeholder: "Harness default",
       suggestions,
-      disabled: fields?.[field]?.Support === "unsupported",
+      disabled:
+        (fields?.[field]?.Support === "unsupported" && !value) ||
+        (field === "effort" && needsModel(data)),
     };
     const editing = draft?.field === field;
     function commit(next: string) {
@@ -486,6 +490,8 @@ function Inspection({
         <ValidationMessage>
           {data?.Notice || "No session settings are available."}
         </ValidationMessage>
+      ) : problem ? (
+        <ValidationMessage>{problem}</ValidationMessage>
       ) : (
         data?.Notice && <small>{data.Notice}</small>
       )}
@@ -498,7 +504,7 @@ function Inspection({
       <Submit
         edit={!!thread}
         pending={pending}
-        ready={ready && (unchanged || !!choice)}
+        ready={ready && !problem && (unchanged || !!choice)}
       />
     </>
   );

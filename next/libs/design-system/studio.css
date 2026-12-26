@@ -611,6 +611,8 @@
   }
   .studio-session a {
     display: inline-flex;
+    flex-shrink: 0;
+    white-space: nowrap;
     align-items: center;
     gap: 6px;
     color: var(--tb-color-muted);

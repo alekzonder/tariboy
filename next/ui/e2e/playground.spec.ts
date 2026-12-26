@@ -354,6 +354,14 @@ test("preview follows the latest reply on resize unless reading history", async 
   const gap = () =>
     feed.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
   await expect.poll(gap, { timeout: 1600 }).toBeLessThanOrEqual(2);
+  // The column can reflow after a font or tool preview loads.
+  await feed
+    .locator(".reply")
+    .last()
+    .evaluate((el) => {
+      el.style.minHeight = "320px";
+    });
+  await expect.poll(gap).toBeLessThanOrEqual(2);
   await feed.evaluate((el) => {
     el.scrollTop = 0;
   });
@@ -403,6 +411,24 @@ test("preview filters choices and keeps settings centered over the thread", asyn
   await button("Save changes").click();
   await expect(dialog).toHaveCount(0);
   await expect(page.locator(".conversation .controls")).toContainText("high");
+  await page.setViewportSize({ width: 320, height: 720 });
+  const settings = page.getByRole("button", { name: /^Model and effort:/ });
+  const controls = page.locator(".conversation .controls");
+  await expect(settings).toBeVisible();
+  expect(
+    await controls.evaluate((el) =>
+      Array.from(el.children).every((child) => {
+        const row = el.getBoundingClientRect();
+        const box = child.getBoundingClientRect();
+        return (
+          box.right <= row.right + 1 &&
+          Math.abs(box.top + box.height / 2 - row.top - row.height / 2) < 2
+        );
+      }),
+    ),
+  ).toBe(true);
+  await settings.click();
+  await expect(dialog).toHaveAccessibleName("Thread settings");
 });
 test("preview swaps Stop and Send and accepts a follow-up during generation", async ({
   page,
@@ -567,11 +593,14 @@ test("the launch action stays in place without attachments and with long setting
   }
   const before = await position();
   await page.getByRole("button", { name: /^Effort:/ }).click();
+  await expect(page.getByRole("searchbox")).toHaveCount(0);
+  await page.getByRole("option", { name: "High" }).click();
+  await page.getByRole("button", { name: /^Model:/ }).click();
   const search = page.getByRole("searchbox");
-  await search.fill("very-long-effort".repeat(8));
+  await search.fill("very-long-model".repeat(8));
   await search.press("Enter");
   await expect(
-    page.getByRole("button", { name: /^Effort: very-long/ }),
+    page.getByRole("button", { name: /^Model: very-long/ }),
   ).toBeVisible();
   expect(await position()).toEqual(before);
 });

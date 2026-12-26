@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import type {
   CoreThreadGetResult as Thread,
   CoreThreadPageResult,
@@ -64,18 +64,21 @@ export function mergePages(
   return { page, count, rows: candidates.slice(start, start + pageSize) };
 }
 
-export function useThreadPages(profileKey: string, selected?: Row) {
-  const [manual, set] = useState<{ target: string; cursor: Cursor }>();
-  const target = JSON.stringify([
-    profileKey,
-    selected?.serverId,
-    selected?.thread.id,
-  ]);
-  if (manual && manual.target !== target) set(undefined);
-  const cursor: Cursor | undefined =
-    manual?.target === target
-      ? manual.cursor
-      : selected && { ...selected, direction: "at" };
+export function useThreadPages(
+  profileKey: string,
+  selected?: Row,
+  route?: string,
+) {
+  const target =
+    route ??
+    (selected && JSON.stringify([selected.serverId, selected.thread.id]));
+  const [position, set] = useState<{
+    profileKey: string;
+    cursor: Cursor;
+    manual?: string;
+  }>();
+  const cursor =
+    position?.profileKey === profileKey ? position.cursor : undefined;
   const list = useWorkspaceWatch(
     threadPage,
     cursor
@@ -101,11 +104,47 @@ export function useThreadPages(profileKey: string, selected?: Row) {
         rows: [...result.rows, ...retained].sort(order).slice(0, pageSize),
       }
     : result;
+  // Keep the subscription while the selection is visible, including the
+  // interval before its get watch has delivered a fresh timestamp.
+  useLayoutEffect(() => {
+    if (!target) {
+      if (cursor && !position?.manual) set(undefined);
+      return;
+    }
+    if (!selected || list.isLoading || position?.manual === target) return;
+    if (
+      result.rows.some(
+        (r) =>
+          r.serverId === selected.serverId &&
+          r.thread.id === selected.thread.id,
+      )
+    ) {
+      if (position?.manual && cursor) set({ profileKey, cursor });
+      return;
+    }
+    if (
+      cursor?.direction === "at" &&
+      cursor.serverId === selected.serverId &&
+      cursor.thread.id === selected.thread.id &&
+      cursor.thread.updated_at === selected.thread.updated_at
+    )
+      return;
+    set({ profileKey, cursor: { ...selected, direction: "at" } });
+  }, [
+    profileKey,
+    position,
+    target,
+    selected,
+    list.isLoading,
+    cursor,
+    result.rows,
+  ]);
   function change(step: -1 | 1) {
     const edge = result.rows.at(step === 1 ? -1 : 0);
     if (edge)
       set({
-        target,
+        profileKey,
+        manual: target ?? "home",
         cursor: { ...edge, direction: step === 1 ? "next" : "previous" },
       });
   }

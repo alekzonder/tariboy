@@ -105,3 +105,31 @@ test("an empty or failed server never hides another server's pending page", () =
   expect(view.result.current.rows).toHaveLength(0);
   view.unmount();
 });
+
+test("switching within a visible page keeps its subscription during get and status changes", () => {
+  const a = { id: "42", updated_at: "a" } as CoreThreadGetResult;
+  const b = { id: "43", updated_at: "b" } as CoreThreadGetResult;
+  watch.mockReset().mockReturnValue({
+    data: [
+      {
+        serverId: "A",
+        value: { total: 2, rank: 0, offset: 0, items: [a, b] },
+      },
+    ],
+    errors: [],
+    isLoading: false,
+  });
+  const view = renderHook(
+    ({ thread }: { thread?: CoreThreadGetResult }) =>
+      useThreadPages("workspace", thread && { serverId: "A", thread }),
+    { initialProps: { thread: undefined } as { thread?: CoreThreadGetResult } },
+  );
+  view.rerender({ thread: a });
+  view.rerender({});
+  view.rerender({ thread: b });
+  view.rerender({ thread: { ...b, updated_at: "now" } });
+  expect(watch.mock.calls.map(([, params]) => params)).toEqual(
+    Array(watch.mock.calls.length).fill({ limit: 20 }),
+  );
+  view.unmount();
+});

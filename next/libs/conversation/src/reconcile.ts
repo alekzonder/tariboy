@@ -74,6 +74,80 @@ export function append(
   }
 }
 
+// Codex exposes turn IDs. ACP exposes only neighboring item IDs, and
+// an interrupted input may have no reply. Never match by text alone.
+export function linkPrompts(history: Timeline, live: Timeline) {
+  if (!live.size || !history.size) return;
+  const turns = new Map<string, string>();
+  const used = new Set<string>();
+  let missing = 0;
+  for (const row of live.values()) {
+    if (!("ItemID" in row)) continue;
+    if (row.Kind !== "user") {
+      if (row.ItemID && row.RequestID) turns.set(row.ItemID, row.RequestID);
+      continue;
+    }
+    if (row.ItemID) used.add(row.ItemID);
+    else if (row.client_request_id) missing++;
+  }
+  if (!missing) return;
+  const native = Array.from(history.values());
+  const rows = Array.from(live.keys());
+  for (let pass = 0; pass < 2; pass++) {
+    const choices = new Map<string, Event[]>();
+    // If every turn was cancelled before replying, the only anchor is the session start.
+    const start =
+      pass &&
+      missing === native.length &&
+      missing === live.size &&
+      native.every((e) => e.Kind === "user")
+        ? "session-start"
+        : "";
+    let adjacent = start;
+    for (const row of native.reverse()) {
+      if (!("ItemID" in row) || !row.ItemID) continue;
+      // ACP can acknowledge a steer before the first reply but store it after it.
+      const anchor =
+        row.RequestID || (!pass && turns.get(adjacent)) || adjacent;
+      if (row.Kind === "user" && anchor && !used.has(row.ItemID)) {
+        const matches = choices.get(anchor) ?? [];
+        matches.push(row);
+        choices.set(anchor, matches);
+      }
+      adjacent = row.ItemID;
+    }
+    adjacent = start;
+    for (const id of rows.reverse()) {
+      const row = live.get(id)!;
+      if (!("ItemID" in row)) continue;
+      if (row.ItemID) {
+        adjacent = row.ItemID;
+        continue;
+      }
+      if (row.Kind !== "user") continue;
+      const neighbor = adjacent;
+      adjacent = "";
+      if (!row.client_request_id) continue;
+      for (const key of [row.RequestID, neighbor]) {
+        const match = choices
+          .get(key)
+          ?.find(
+            (candidate) =>
+              !used.has(candidate.ItemID) &&
+              candidate.SessionID === row.SessionID &&
+              candidate.Text === row.Text,
+          );
+        if (!match) continue;
+        adjacent = match.ItemID;
+        used.add(adjacent);
+        live.set(id, { ...row, ItemID: adjacent });
+        if (!--missing) return;
+        break;
+      }
+    }
+  }
+}
+
 // ACP history omits the turn. Only bridge a missing turn for a unique item in this run.
 function aliases(history: Timeline, live: Timeline, run: string) {
   const keys = new Map<string, string | null>();
@@ -137,6 +211,8 @@ export function reconcile(
       if (boundary?.after && pending[offset]) items.set(...pending[offset++]);
     }
     if (pending[offset]?.[0] === key) offset++;
+    // A live steer may have arrived ahead of an earlier native reply.
+    items.delete(key);
     items.set(key, current ? fuller(snapshot, current) : snapshot);
   }
   insertBefore();
@@ -158,13 +234,12 @@ function overlap(history: string, live: string) {
   return matched;
 }
 
-function nativeKey(item: ConversationItem) {
-  if (!("ItemID" in item) || !item.SessionID || !item.RequestID || !item.ItemID)
-    return;
+function nativeKey(item: ConversationItem, withoutTurn = false) {
+  if (!("ItemID" in item) || !item.SessionID || !item.ItemID) return;
   // Codex numbers history independently and folds deltas and results into final rows.
   // Keep the content so a reused native ID cannot hide a different command or reply.
   return JSON.stringify([
-    identity("", item),
+    identity("", item, withoutTurn ? "" : item.RequestID),
     item.Text,
     item.Status,
     item.Detail,
@@ -184,18 +259,32 @@ export function mergeHistory(
   gap: Gap | undefined,
   boundaries: Map<string, Boundary>,
   retired: Timeline,
+  through?: bigint,
 ) {
   const next: Timeline = new Map();
   append(next, events, run, retired, true);
   if (retired.size) {
     // A resumed native snapshot may include previous runs. Never filter live events.
-    const seen = new Set(Array.from(retired.values(), nativeKey));
+    linkPrompts(next, retired);
+    const seen = new Set<string>();
+    for (const row of retired.values()) {
+      for (const key of [nativeKey(row), nativeKey(row, true)])
+        if (key) seen.add(key);
+    }
     for (const [id, item] of next) {
       const key = nativeKey(item);
       if (key && seen.has(key)) next.delete(id);
     }
   }
+  linkPrompts(next, live);
   let lagging = false;
+  let advanced = false;
+  // Events arriving after the snapshot started do not prove a history gap.
+  function missing(item: ConversationItem) {
+    if (through !== undefined && "Seq" in item && item.Seq > through)
+      advanced = true;
+    else lagging = true;
+  }
   for (const [id, old] of previous) {
     // An offline snapshot has no run until the session resumes.
     if (
@@ -236,7 +325,7 @@ export function mergeHistory(
     }
     const current = live.get(key);
     if (!current) continue;
-    if (native.Text.length < current.Text.length) lagging = true;
+    if (native.Text.length < current.Text.length) missing(current);
     if (!gap) continue;
     const before = gap.before.get(key);
     if (current.Kind === "tool" && current === before) {
@@ -262,11 +351,12 @@ export function mergeHistory(
       live.set(key, { ...current, Text: native.Text + received.slice(shared) });
   }
   for (const [id, item] of live) {
-    if ("Seq" in item && !seen.has(id)) lagging = true;
+    if ("Seq" in item && !seen.has(id)) missing(item);
   }
   const unstable = events.some((e) => !e.ItemID);
   return {
     history,
+    advanced,
     notice: unstable
       ? "Native history lacks stable IDs. Some messages may repeat."
       : lagging

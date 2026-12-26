@@ -42,9 +42,21 @@ function setup(node: ReactNode, saved = new Map<string, unknown>()) {
       Harness: cwd === "/stale" ? "local" : name,
       Mode: "session",
       Installed: true,
+      RequiresProxyModel: cwd === "/explicit",
       Fields: {
-        model: { Values: ["standard"] },
-        effort: { Values: ["high"] },
+        model: {
+          Values: ["standard"],
+          Default:
+            cwd === "/explicit" && model !== "standard"
+              ? ""
+              : cwd === "/defaults"
+                ? "standard"
+                : "native",
+        },
+        effort:
+          cwd === "/explicit"
+            ? { Support: "supported", Values: ["low"] }
+            : { Values: ["high"] },
         permission_mode: {
           Values:
             cwd === "/restricted"
@@ -498,4 +510,112 @@ test("keeps inspected labels but never grants send while a model is pending", ()
   expect(button("Start thread and send").disabled).toBe(true);
   fireEvent.keyDown(input("Message"), { key: "Enter" });
   expect(mutate).not.toHaveBeenCalled();
+});
+
+test("idle loaded threads apply only the changed settings after unloading", async () => {
+  const close = vi.fn();
+  const { mutate } = setup(
+    <SessionSettings
+      thread={{ ...thread, run_id: "run", session_id: "s", status: "ready" }}
+      serverId="A"
+      server="Studio"
+      close={close}
+    />,
+  );
+  choose("Effort", "High");
+  fireEvent.click(button("Unload and apply"));
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(mutate.mock.calls).toEqual([
+    [{ id: "42" }],
+    [{ id: "42", effort: "high" }],
+  ]);
+});
+
+test("a failed unload never commits new model settings", async () => {
+  const close = vi.fn();
+  const { mutate } = setup(
+    <SessionSettings
+      thread={{ ...thread, run_id: "run", session_id: "s", status: "ready" }}
+      serverId="A"
+      server="Studio"
+      close={close}
+    />,
+  );
+  mutate.mockRejectedValueOnce(new Error("Busy"));
+  choose("Effort", "High");
+  await act(async () => fireEvent.click(button("Unload and apply")));
+  expect(mutate).toHaveBeenCalledOnce();
+  expect(close).not.toHaveBeenCalled();
+});
+
+test("a model without an implicit default requires selection, then validates saved effort", async () => {
+  const saved = preferences();
+  const { mutate } = setup(
+    <Launch
+      projects={[{ ...project, cwd: "/explicit" }]}
+      launch={vi.fn()}
+      errors={[]}
+      loading={false}
+    />,
+    saved,
+  );
+  choose("Model", "Model");
+  const submit = () => button("Create empty thread");
+  expect(submit().disabled).toBe(true);
+  expect(button(/^Effort:/).disabled).toBe(true);
+  choose("Model", "standard");
+  expect(submit().disabled).toBe(true);
+  expect(screen.getByText(/Choose a supported effort/)).toBeTruthy();
+  choose("Effort", "Low");
+  fireEvent.click(submit());
+  expect(mutate).toHaveBeenCalledWith(
+    expect.objectContaining({ model: "standard", effort: "low" }),
+  );
+});
+
+test("a model can be explicitly pinned even if it is the CLI default", async () => {
+  const { mutate } = setup(
+    <Launch
+      projects={[{ ...project, cwd: "/defaults" }]}
+      launch={vi.fn()}
+      errors={[]}
+      loading={false}
+    />,
+  );
+  choose("Model", "standard");
+  choose("Permissions", "Full access");
+  fireEvent.click(button("Create empty thread"));
+  expect(mutate).toHaveBeenCalledWith(
+    expect.objectContaining({ model: "standard" }),
+  );
+});
+
+test("a pending model check cannot turn apply into a standalone unload", async () => {
+  setup(
+    <SessionSettings
+      thread={{ ...thread, status: "ready", run_id: "run", session_id: "s" }}
+      serverId="A"
+      server="Studio"
+      close={vi.fn()}
+    />,
+  );
+  custom("Model", "pending");
+  expect(button("Unload and apply").disabled).toBe(true);
+  expect(screen.queryByRole("button", { name: "Unload session" })).toBeNull();
+});
+
+test("the chooser blocks a custom model which still requires a provider selection", () => {
+  setup(
+    <SessionSettings
+      thread={{ ...thread, cwd: "/explicit", permission_mode: "full-access" }}
+      serverId="A"
+      server="Studio"
+      close={vi.fn()}
+    />,
+  );
+  custom("Model", "unknown/free");
+  expect(button("Save changes").disabled).toBe(true);
+  expect(button(/^Effort:/).disabled).toBe(true);
+  choose("Model", "standard");
+  expect(button("Save changes").disabled).toBe(false);
 });

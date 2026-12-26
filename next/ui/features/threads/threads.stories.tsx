@@ -183,7 +183,7 @@ export function Scenario({
             ];
         const error = offline && id === "B" ? new Error("Offline") : null;
         return {
-          data: error ? undefined : (rows as R),
+          data: error ? undefined : ((action ? rows[0] : rows) as R),
           error,
           isLoading: false,
         };

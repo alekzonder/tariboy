@@ -21,7 +21,11 @@ import {
 } from "@tariboy/ui-sdk";
 import type { CoreThreadGetResult } from "@tariboy/core-client";
 import type { FirstAttachments } from "../features/threads/attachments";
-import { Thread, InitialPrompt } from "../features/threads/conversation";
+import {
+  Thread,
+  InitialPrompt,
+  ThreadPanel,
+} from "../features/threads/conversation";
 import { SessionSettings, harnessName } from "../features/threads/session";
 import { threadGet } from "../features/threads/api";
 import { useWorkbench } from "../runtime/provider";
@@ -121,7 +125,7 @@ function Rail({
           const state =
             thread.permissions?.length || thread.status === "permission"
               ? "Needs approval"
-              : thread.status === "running"
+              : ["starting", "generating", "running"].includes(thread.status)
                 ? "Working"
                 : thread.status === "interrupted"
                   ? "Interrupted"
@@ -219,7 +223,7 @@ export function Studio({
     { id: params.id ?? "" },
     { serverId: chat && serverId ? serverId : "" },
   );
-  const current =
+  const selected =
     chat && thread && serverId
       ? {
           serverId,
@@ -228,13 +232,22 @@ export function Studio({
           thread,
         }
       : undefined;
-  const list = useThreadPages(profileKey, current);
+  const list = useThreadPages(
+    profileKey,
+    selected,
+    chat && serverId ? JSON.stringify([serverId, params.id]) : undefined,
+  );
   const rows = list.rows.map(({ thread, serverId }) => ({
     serverId,
     server: serverName(servers, serverId),
     cwd: thread.cwd,
     thread,
   }));
+  const current =
+    selected ??
+    (chat
+      ? rows.find((r) => r.serverId === serverId && r.thread.id === params.id)
+      : undefined);
   const [navigation, sidebar, inspector] = layout.groups;
   const recent = model.recent
     .get(group.id)
@@ -423,19 +436,27 @@ export function Studio({
                   : undefined
               }
             >
-              {children}
+              <ThreadPanel.Provider
+                value={{ open: () => open(true), preview: current?.thread }}
+              >
+                {children}
+              </ThreadPanel.Provider>
             </InitialPrompt.Provider>
           </OperationServerPicker.Provider>
         )}
       </WorkspaceShell>
-      {current && (dialog || settingsRoute) && (
+      {selected && (dialog || settingsRoute) && (
         <Panel title="Thread settings" close={closeSettings}>
           <SessionSettings
             stale={stale}
-            key={profileKey + current.serverId + current.thread.id}
-            thread={current.thread}
-            serverId={current.serverId}
-            server={current.server}
+            key={JSON.stringify([
+              profileKey,
+              selected.serverId,
+              selected.thread.id,
+            ])}
+            thread={selected.thread}
+            serverId={selected.serverId}
+            server={selected.server}
             close={closeSettings}
           />
         </Panel>

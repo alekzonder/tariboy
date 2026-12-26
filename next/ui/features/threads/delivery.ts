@@ -26,6 +26,8 @@ export function rejected(error: unknown) {
   return (
     code === "thread.busy" ||
     code === "thread.lost" ||
+    code === "proxy.route" ||
+    code === "proxy.lease" ||
     [-32601, -32602, -32003, -32005].includes(error.code) ||
     [
       "Session busy",

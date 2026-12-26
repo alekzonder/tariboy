@@ -10,7 +10,13 @@ import { Workbench } from "../workbench/shell";
 
 export default { title: "Patterns/Threads" };
 
-function ThreadExample({ settings }: { settings: boolean }) {
+function ThreadExample({
+  settings,
+  chat,
+}: {
+  settings: boolean;
+  chat: boolean;
+}) {
   const navigation = useNavigation();
   useEffect(() => {
     if (settings)
@@ -18,17 +24,21 @@ function ThreadExample({ settings }: { settings: boolean }) {
         serverId: "A",
         params: { id: "1", action: "settings" },
       });
+    else if (chat)
+      navigation.open("core.thread", { serverId: "A", params: { id: "1" } });
     else navigation.open("core.newThread");
-  }, [settings]);
+  }, [settings, chat]);
   return <Workbench studio={{ namespace: "stories" }} />;
 }
 
 function Example({
   scenario = "studio",
   settings = false,
+  chat = false,
 }: {
   scenario?: string;
   settings?: boolean;
+  chat?: boolean;
 }) {
   const [fixture] = useState(() => {
     const registry = createRegistry();
@@ -40,7 +50,7 @@ function Example({
   useEffect(() => fixture.source.reset, [fixture]);
   return (
     <Provider runtime={fixture.registry} workspaces={fixture.model}>
-      <ThreadExample settings={settings} />
+      <ThreadExample settings={settings} chat={chat} />
     </Provider>
   );
 }
@@ -48,3 +58,11 @@ export const NewThread = () => <Example />;
 export const Settings = () => <Example settings />;
 export const PageNavigation = () => <Example scenario="hundred-threads" />;
 export const Empty = () => <Example scenario="empty-list" />;
+
+export const Switching = () => <Example chat />;
+export const ModelAndEffort = () => (
+  <Example settings scenario="reading-position" />
+);
+export const ReadingPosition = () => (
+  <Example chat scenario="reading-position" />
+);

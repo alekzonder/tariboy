@@ -421,7 +421,7 @@ for (const width of [1366, 320]) {
     await expect(canvas.getByText("begin", { exact: true })).toBeVisible();
     await expect(cancel).toBeEnabled();
     await cancel.press("Enter");
-    await expect(status).toHaveText("ready");
+    await expect(status).toHaveText("Turn stopped · Ready");
     expect(requests).toHaveLength(1);
     await expect(input).toBeFocused();
     await input.fill("Review the new thread composer");
@@ -684,7 +684,7 @@ test("restores the reading position and reports a new run after leaving the thre
   await expect(feed.getByText("Review composer accessibility")).toHaveCount(1);
   await capture(page, "new-run");
   await canvas.getByRole("button", { name: "Cancel turn" }).press("Enter");
-  await expect(canvas.locator(".activity")).toHaveText("ready");
+  await expect(canvas.locator(".activity")).toHaveText("Turn stopped · Ready");
 });
 
 test("searches an unloaded page and restores the selected conversation", async ({

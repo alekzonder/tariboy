@@ -36,7 +36,7 @@ function attach() {
   });
 }
 
-function setup(compatible = true, cached = true) {
+function setup(compatible = true, cached = true, loading = false) {
   const values = new Map<string, unknown>();
   const thread = {
     id: "42",
@@ -77,9 +77,11 @@ function setup(compatible = true, cached = true) {
       rpc: () => rpc,
       threadAttachments: () => (compatible ? { upload, info } : undefined),
       useWatches: () => [
-        rejected
-          ? { error: new RpcError(-32000, "gone") }
-          : { data: stale && !cached ? undefined : { ...thread }, stale },
+        loading
+          ? { isLoading: true }
+          : rejected
+            ? { error: new RpcError(-32000, "gone") }
+            : { data: stale && !cached ? undefined : { ...thread }, stale },
       ],
       useMutation: () => ({}),
       usePreference: (
@@ -379,4 +381,14 @@ test("a later disconnect cannot resurrect a rejected conversation", async () => 
   expect(conversation()).toBeNull();
   await setStale(true);
   expect(conversation()).toBeNull();
+});
+
+test("initial navigation keeps the conversation loader and a disabled editor", () => {
+  setup(true, true, true);
+  expect(
+    screen.getByRole("status", { name: "Loading conversation…" }),
+  ).toBeTruthy();
+  expect(
+    screen.getByLabelText("Preparing message").hasAttribute("disabled"),
+  ).toBe(true);
 });
