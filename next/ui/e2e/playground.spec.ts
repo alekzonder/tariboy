@@ -247,6 +247,16 @@ for (const width of [320, 1366]) {
         name: /Review read.*1 of 2.*CHANGELOG.md/,
       });
       await expect(notice).toBeInViewport();
+      // Reversing direction must not leave a native End animation in flight.
+      await feed.press("End");
+      expect(
+        await feed.evaluate(
+          (el) => el.scrollHeight - el.scrollTop - el.clientHeight,
+        ),
+      ).toBeLessThanOrEqual(2);
+      await feed.press("Home");
+      expect(await feed.evaluate((el) => el.scrollTop)).toBe(0);
+      await expect(notice).toBeInViewport();
       await capture("compact");
       await notice.press("Enter");
       await expect(first).toBeFocused();
