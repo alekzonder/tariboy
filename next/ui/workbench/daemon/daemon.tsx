@@ -469,7 +469,7 @@ function Editor({
           ) : (
             <p>
               Read config.yaml again without disconnecting clients. Reload
-              applies only the recording level ({saved[level]}). Other changes
+              applies only the recording level ({next[level]}). Other changes
               need a restart.
             </p>
           )}

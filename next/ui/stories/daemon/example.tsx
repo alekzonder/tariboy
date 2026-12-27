@@ -148,7 +148,6 @@ function withSettings(
               ...data,
               running: data.next,
               instance: data.instance + "+",
-              pid: data.pid + 1,
             },
             busy: undefined,
             notice: "Daemon restarted.",

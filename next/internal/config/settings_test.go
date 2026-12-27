@@ -25,7 +25,7 @@ func TestEditSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if doc.Fields["thread_idle_timeout"] != "7m" {
+	if doc.Fields["thread_idle_timeout"] != "7m0s" {
 		t.Fatal(doc.Fields)
 	}
 	for _, bad := range []map[string]string{{"proxy.enabled": "false"}, {"logging.level": "secret"}, {"context": "x"}, {"mail.retry_delay": "bad"}, {"proxy.agent_budget": "1\nmode: secure"}, {"logging": "x"}, {"runtime_dir": "relative"}} {
@@ -78,5 +78,17 @@ func TestCreatePrivateSettings(t *testing.T) {
 	}
 	if len(c.Values()) != 44 {
 		t.Fatalf("check editable fields against the UI catalog: %v", c.Values())
+	}
+}
+
+func TestSettingsShowTypedFileValues(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	data := "proxy:\n  transcript_bodies: yes\nlogging:\n  level: WARN\n"
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	d, err := ReadSettings(path)
+	if err != nil || len(d.Fields) != 2 || d.Fields["proxy.transcript_bodies"] != "true" || d.Fields["logging.level"] != "warn" {
+		t.Fatal(d.Fields, err)
 	}
 }
