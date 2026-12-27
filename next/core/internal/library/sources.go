@@ -162,13 +162,9 @@ func (c *Catalog) Refresh(ctx context.Context, in SourceID) (LibrarySource, erro
 	if s.Kind == stores.KindDir && !realDir(s.Source) {
 		return LibrarySource{}, errors.New("directory unavailable")
 	}
-	next, err := c.Registry.RefreshLocked(ctx, *s)
+	next, err := c.Registry.RefreshLocked(ctx, list, s.Name)
 	if err != nil {
 		return LibrarySource{}, errors.New("cannot refresh Store, check access, local edits and unpublished commits")
-	}
-	*s = next
-	if err = c.Registry.Save(list); err != nil {
-		return LibrarySource{}, errors.New("cannot save refreshed registration")
 	}
 	return registered(next), nil
 }

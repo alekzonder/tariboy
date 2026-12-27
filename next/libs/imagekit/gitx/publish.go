@@ -46,8 +46,35 @@ func (g Git) CheckCheckout(ctx context.Context, dir, url, head string, clean boo
 	return nil
 }
 
-// PublishBranch verifies the exact branch (never a tag or a shorthand Git
-// expression) and uses the registered URL instead of a configured pushurl.
+// CheckLocalHistory protects work on other branches and stashes, even if
+// HEAD and status match the registration. The recorded HEAD is published.
+func (g Git) CheckLocalHistory(ctx context.Context, dir, head string) error {
+	out, err := g.run(ctx, "rev-list", "-C", dir, "rev-list", "-1", "--all", "--not", "--remotes=origin", head)
+	if err != nil || len(out) != 0 {
+		return errors.New("checkout has local-only history")
+	}
+	out, err = g.run(ctx, "for-each-ref", "-C", dir, "for-each-ref", "--format=%(refname)", "refs/stash")
+	if err != nil || len(out) != 0 {
+		return errors.New("checkout has a stash")
+	}
+	return nil
+}
+
+// RestoreCheckout rolls back a refresh whose registry write failed. Leave
+// concurrent edits intact if the checkout no longer matches the refresh.
+func (g Git) RestoreCheckout(ctx context.Context, dir, url, current, prior string) error {
+	if err := g.CheckCheckout(ctx, dir, url, current, true); err != nil {
+		return err
+	}
+	if err := checkCommit(prior); err != nil {
+		return err
+	}
+	_, err := g.run(ctx, "checkout", "-C", dir, "checkout", "--detach", prior, "--")
+	return err
+}
+
+// PublishBranch verifies the exact branch and effective push URL, including
+// pushInsteadOf rewrites, before contacting the remote.
 func (g Git) PublishBranch(ctx context.Context, dir, url, branch, head, upstream string, dryRun bool) error {
 	normalized, err := NormalizeURL(url, g.AllowLocal)
 	if err != nil || normalized != url || CheckRef(branch) != nil || checkCommit(head) != nil || checkCommit(upstream) != nil {
@@ -57,15 +84,24 @@ func (g Git) PublishBranch(ctx context.Context, dir, url, branch, head, upstream
 	if _, err := g.run(ctx, "check-ref-format", "-C", dir, "check-ref-format", ref); err != nil {
 		return err
 	}
-	out, err := g.run(ctx, "ls-remote", "-C", dir, "ls-remote", "--refs", "--heads", "--", url, ref)
+	out, err := g.run(ctx, "remote", "-C", dir, "remote", "get-url", "--push", "--all", "origin")
+	if err != nil || string(out) != url+"\n" {
+		return errors.New("checkout push destination changed")
+	}
+	// A precise lease makes deletion or rewind after ls-remote fail. Prove a
+	// fast-forward independently before permitting that conditional update.
+	if _, err := g.run(ctx, "merge-base", "-C", dir, "merge-base", "--is-ancestor", upstream, head); err != nil {
+		return errors.New("expected a fast-forward")
+	}
+	out, err = g.run(ctx, "ls-remote", "-C", dir, "ls-remote", "--refs", "--heads", "--", url, ref)
 	if err != nil || string(out) != upstream+"\t"+ref+"\n" {
 		return errors.New("remote branch unavailable or changed")
 	}
-	args := []string{"-C", dir, "push", "--no-follow-tags", "--recurse-submodules=no"}
+	args := []string{"-C", dir, "push", "--no-follow-tags", "--recurse-submodules=no", "--force-with-lease=" + ref + ":" + upstream}
 	if dryRun {
 		args = append(args, "--dry-run")
 	}
-	_, err = g.run(ctx, "push", append(args, "--", url, head+":"+ref)...)
+	_, err = g.run(ctx, "push", append(args, "--", "origin", head+":"+ref)...)
 	return err
 }
 
