@@ -111,26 +111,64 @@ test("same names stay separate", async () => {
   expect(agents.getAllByText("developer")).toHaveLength(1);
 });
 
+const busy = {
+  agent: { ...agent, name: "busy" },
+  latest: {
+    id: "run",
+    thread_id: "thread",
+    agent: "busy",
+    started_at: "now",
+    digest: "digest",
+    trigger: "mail",
+    exit_code: 0,
+    status: "running",
+  },
+};
+
+test("a queued run change invalidates only the affected agent during a delayed scan", async () => {
+  const page = { ...first, items: [busy, ...first.items] };
+  const app = setup(page, true);
+  const call = app.client.call.bind(app.client);
+  const previous = Promise.withResolvers<void>();
+  const current = Promise.withResolvers<void>();
+  let scans = 0;
+  vi.spyOn(app.client, "call").mockImplementation(async (...args) => {
+    if (args[0] !== "core.thread.get") return call(...args);
+    const old = scans++ === 0;
+    await (old ? previous : current).promise;
+    return {
+      id: "thread",
+      run_id: old ? "run" : "next",
+      permissions: old ? [{ PermissionID: "old" }] : [],
+    };
+  });
+  app.show();
+  await waitFor(() => expect(scans).toBe(1));
+  act(() =>
+    app.update({
+      revision: BigInt(2),
+      items: [
+        { ...busy, latest: { ...busy.latest, id: "next" } },
+        ...first.items,
+      ],
+    }),
+  );
+  previous.resolve();
+  await waitFor(() => expect(scans).toBe(2));
+  await waitFor(() =>
+    expect(app.rows().map((r) => [r.value.agent.name, r.stale])).toEqual([
+      ["busy", true],
+      ["developer", false],
+    ]),
+  );
+  expect(screen.queryByText("Approval")).toBeNull();
+  current.resolve();
+  await waitFor(() => expect(app.rows()[0].value.latest?.id).toBe("next"));
+  expect(app.rows()[0].stale).toBe(false);
+});
+
 test("global revisions during every permission scan keep unrelated agents usable", async () => {
-  const page = {
-    ...first,
-    items: [
-      ...first.items,
-      {
-        agent: { ...agent, name: "busy" },
-        latest: {
-          id: "run",
-          thread_id: "thread",
-          agent: "busy",
-          started_at: "now",
-          digest: "digest",
-          trigger: "mail",
-          exit_code: 0,
-          status: "running",
-        },
-      },
-    ],
-  };
+  const page = { ...first, items: [...first.items, busy] };
   const app = setup(page, true);
   const call = app.client.call.bind(app.client);
   const scans = Array.from({ length: 4 }, () => Promise.withResolvers<void>());
