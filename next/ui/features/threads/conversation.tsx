@@ -1,6 +1,5 @@
 import {
   createContext,
-  useCallback,
   useContext,
   useEffect,
   memo,
@@ -18,7 +17,6 @@ import {
   IconButton,
   Activity,
   Skeleton,
-  Spinner,
   Button,
   Composer,
   ComposerArea,
@@ -57,6 +55,7 @@ import {
   confirmedBatch,
   type FirstAttachments,
 } from "./attachments";
+import { busy, useChatStatus } from "./chat-status";
 import { rejected, useDraft } from "./delivery";
 import { ArchiveBack, ArchivedComposer } from "./archive";
 import { useThreadConversation } from "./source";
@@ -106,6 +105,7 @@ export function Thread() {
     cwd,
   );
   const [draft, setDraft] = useDraft(serverId!, params.id);
+  const preparation = useChatStatus(initial ? "Preparing thread…" : undefined);
   const restored = useRef(false);
   useLayoutEffect(() => {
     if (!initial) return;
@@ -146,11 +146,10 @@ export function Thread() {
             ) : (
               <Skeleton label="Loading conversation…" rows={3} />
             )}
+            {preparation.inline}
           </div>
         </div>
-        <ComposerArea
-          meta={initial ? <span role="status">Preparing thread…</span> : server}
-        >
+        <ComposerArea meta={preparation.footer || server}>
           <Composer
             label="Preparing message"
             value={draft}
@@ -260,6 +259,14 @@ function turnFailure(status: string, detail?: string) {
   }
 }
 
+function runningTool(item: ConversationItem | undefined) {
+  return (
+    item?.Kind === "tool" &&
+    "Status" in item &&
+    ["inProgress", "in_progress", "running"].includes(item.Status)
+  );
+}
+
 const Item = memo(function Item({
   batch,
   item,
@@ -295,9 +302,7 @@ const Item = memo(function Item({
           kind="command"
           title={[
             item.Detail || "Tool call",
-            ["inProgress", "in_progress", "running"].includes(item.Status)
-              ? "Running"
-              : item.Status,
+            runningTool(item) ? "Running" : item.Status,
           ]
             .filter(Boolean)
             .join(" · ")}
@@ -317,7 +322,7 @@ function Feed({
   model,
   title,
   requests,
-  thinking,
+  progress,
   pending,
 }: {
   pending?: { text: string; attachments?: { files: File[] } };
@@ -326,7 +331,7 @@ function Feed({
   paused: boolean;
   batches?: ReturnType<typeof useBatches>;
   requests: React.ReactNode;
-  thinking?: React.RefCallback<HTMLDivElement>;
+  progress: React.ReactNode;
 }) {
   const cards = useRef<HTMLDivElement>(null);
   const feed = useRef<HTMLDivElement>(null);
@@ -538,17 +543,12 @@ function Feed({
               <Skeleton label="Loading conversation…" rows={3} />
             )
           )}
-          {thinking && (
-            <div className="reply thinking" ref={thinking} role="status">
-              <Spinner />
-              Thinking
-            </div>
-          )}
           {requests && (
             <div ref={cards} tabIndex={-1}>
               {requests}
             </div>
           )}
+          {progress}
         </div>
       </div>
       {more && !request && <JumpToLatest onClick={bottom} />}
@@ -633,25 +633,35 @@ export function ConversationView({
     !model.ids.length && !activeTurn && (opening || model.isLoading);
   const sending = !!delivery && !delivery.error;
   const preparing = !!initial && !delivery;
-  const thinking =
-    !!activeTurn &&
-    !blocked &&
-    !waiting &&
-    !delivery &&
-    !initial &&
-    model.items.get(model.ids.at(-1) ?? "")?.Kind === "user";
-  const [outside, setOutside] = useState(false);
-  const observeThinking = useCallback((node: HTMLDivElement | null) => {
-    if (!node || !window.IntersectionObserver) return;
-    const observer = new IntersectionObserver(([entry]) => {
-      setOutside(!entry.isIntersecting);
-    });
-    observer.observe(node);
-    return () => {
-      observer.disconnect();
-      setOutside(false);
-    };
-  }, []);
+  let progress: React.ReactNode;
+  if (sending) progress = "Sending…";
+  else if (preparing) progress = "Preparing thread…";
+  else if (stopping) progress = busy("Cancelling…");
+  else if (upload.uploading)
+    progress = busy(
+      `Uploading ${fileCount} ${fileCount === 1 ? "file" : "files"} to ${server}…`,
+    );
+  else if (loadingHistory) progress = busy("Loading history…");
+  else if (!paused && model.sent) progress = model.sent;
+  else if (waiting) progress = "Waiting for permission";
+  else if (!paused && !model.streamError && !thread.archived_at) {
+    if (starting) progress = busy("Starting");
+    else if (
+      activeTurn ||
+      thread.status === "generating" ||
+      thread.status === "running"
+    ) {
+      const last = model.items.get(model.ids.at(-1) ?? "");
+      progress = busy(
+        last?.Kind === "user"
+          ? "Thinking"
+          : runningTool(last)
+            ? "Running tool"
+            : "Generating",
+      );
+    }
+  }
+  const status = useChatStatus(progress);
   const started = useRef(false);
   useEffect(() => {
     if (!initial || started.current || model.isLoading) return;
@@ -707,7 +717,7 @@ export function ConversationView({
     <Feed
       paused={paused}
       batches={batches}
-      thinking={thinking ? observeThinking : undefined}
+      progress={status.inline}
       model={model}
       pending={delivery ?? (!initial?.attachments ? initial : undefined)}
       requests={
@@ -757,43 +767,8 @@ export function ConversationView({
             >
               {server} · {thread.cwd}
             </span>
-            {sending ||
-            preparing ||
-            stopping ||
-            upload.uploading ||
-            loadingHistory ||
-            (!paused && model.sent) ? (
-              <span className="delivery-status" role="status">
-                {sending ? (
-                  "Sending…"
-                ) : preparing ? (
-                  "Preparing thread…"
-                ) : stopping ? (
-                  <>
-                    <Spinner />
-                    Cancelling…
-                  </>
-                ) : upload.uploading ? (
-                  <>
-                    <Spinner />
-                    Uploading {fileCount} {fileCount === 1 ? "file" : "files"}{" "}
-                    to {server}…
-                  </>
-                ) : loadingHistory ? (
-                  <>
-                    <Spinner /> Loading history…
-                  </>
-                ) : (
-                  model.sent
-                )}
-              </span>
-            ) : thinking ? (
-              outside && (
-                <span className="delivery-status" aria-hidden>
-                  <Spinner />
-                  Thinking
-                </span>
-              )
+            {progress ? (
+              status.footer
             ) : delivery?.error && !activeTurn ? null : (
               <Activity
                 state={
@@ -803,7 +778,6 @@ export function ConversationView({
                       ? "Turn stopped · Ready"
                       : thread.status
                 }
-                busy={!paused && (starting || !!activeTurn) && !waiting}
               />
             )}
           </>
@@ -811,11 +785,6 @@ export function ConversationView({
       >
         {!paused && model.streamError && (
           <ValidationMessage>{model.streamError}</ValidationMessage>
-        )}
-        {!stopping && waiting && (
-          <p role="status" style={{ marginBottom: "var(--tb-space-10)" }}>
-            Waiting for permission
-          </p>
         )}
         {cancelError && (
           <ActionError

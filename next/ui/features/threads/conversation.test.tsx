@@ -12,7 +12,10 @@ import {
   Failed,
   Interrupted,
   Preview,
+  Permission,
   RunningTool,
+  Sending,
+  Stopping,
   Unknown,
   WaitingForReply,
   Streaming,
@@ -122,6 +125,7 @@ test("stopping a turn leaves a visible confirmation and a usable composer", asyn
   await screen.findByText("Respond");
   fireEvent.click(screen.getByRole("button", { name: "Cancel turn" }));
   expect(screen.getByText("Turn stopped · Ready")).toBeTruthy();
+  expect(screen.queryByText("Generating")).toBeNull();
   const input = screen.getByLabelText("Message");
   fireEvent.change(input, { target: { value: "continue" } });
   expect(
@@ -152,43 +156,59 @@ test("opening a starting session keeps history loading and the draft unsent", as
   ).toBe(true);
 });
 
-test("Thinking follows the prompt and falls back to the footer only out of view", async () => {
-  let visible: (value: boolean) => void;
-  const disconnect = vi.fn();
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
-        visible = (isIntersecting) => callback([{ isIntersecting }]);
-      }
-      observe() {}
-      disconnect = disconnect;
-    },
-  );
-  try {
-    const { container } = render(<WaitingForReply />);
-    await screen.findByText("Which actions need a permission check?");
-    const status = screen.getByRole("status");
-    expect(status.textContent).toBe("Thinking");
-    expect(status.previousElementSibling?.className).toBe("bubble");
-    const footer = container.querySelector(".meta")!;
-    expect(footer.querySelector(".progress-icon")).toBeNull();
-    act(() => visible(false));
-    expect(footer.textContent).toContain("Thinking");
-    expect(screen.getByRole("status")).toBe(status);
-    act(() => visible(true));
-    expect(footer.textContent).not.toContain("Thinking");
-    fireEvent.click(screen.getByRole("button", { name: "Cancel turn" }));
-    expect(screen.queryByText("Thinking")).toBeNull();
-    expect(disconnect).toHaveBeenCalled();
-  } finally {
-    vi.unstubAllGlobals();
-  }
-});
+test.each([
+  ["Thinking", WaitingForReply],
+  ["Generating", Streaming],
+  ["Running tool", RunningTool],
+  ["Cancelling…", Stopping],
+  ["Sending…", Sending],
+  ["Waiting for permission", Permission],
+] as const)(
+  "%s stays in the feed and falls back to the footer only out of view",
+  async (label, Story) => {
+    let visible: (value: boolean) => void;
+    const disconnect = vi.fn();
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(
+          callback: (entries: { isIntersecting: boolean }[]) => void,
+        ) {
+          this.notify = (isIntersecting: boolean) =>
+            callback([{ isIntersecting }]);
+        }
+        notify: (value: boolean) => void;
+        observe(node: Element) {
+          if (node.getAttribute("role") === "status") visible = this.notify;
+        }
+        disconnect = disconnect;
+      },
+    );
+    try {
+      const { container, unmount } = render(<Story />);
+      const status = await screen.findByText(label);
+      expect(status.closest(".messages")).toBeTruthy();
+      expect(status).toBe(screen.getByRole("status"));
+      if (label === "Thinking")
+        expect(status.previousElementSibling?.className).toBe("bubble");
+      const footer = container.querySelector(".meta")!;
+      expect(footer.querySelector(".progress-icon")).toBeNull();
+      act(() => visible(false));
+      expect(footer.textContent).toContain(label);
+      expect(screen.getByRole("status")).toBe(status);
+      act(() => visible(true));
+      expect(footer.textContent).not.toContain(label);
+      unmount();
+      expect(disconnect).toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+);
 
 test("streaming text replaces Thinking and keeps the active turn visible", async () => {
   render(<Streaming />);
   await screen.findByText("approval");
   expect(screen.queryByText("Thinking")).toBeNull();
-  expect(screen.getByText("generating").closest(".meta")).toBeTruthy();
+  expect(screen.getByText("Generating").closest(".messages")).toBeTruthy();
 });
