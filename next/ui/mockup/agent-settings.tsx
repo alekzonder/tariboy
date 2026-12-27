@@ -1,10 +1,11 @@
 import { useState } from "react";
+import "./agent-settings.css";
 import {
   Button,
   Checkbox,
+  Choice,
   Disclosure,
   Field,
-  Combobox,
   NumberInput,
   Select,
   TextInput,
@@ -14,7 +15,13 @@ import {
   SettingsForm,
   TextArea,
 } from "@tariboy/design-system";
-import { type Config, defaultConfig, harnesses, images } from "./agent-data";
+import {
+  type Config,
+  defaultConfig,
+  efforts,
+  harnesses,
+  images,
+} from "./agent-data";
 
 export function Settings({
   initial,
@@ -41,20 +48,37 @@ export function Settings({
     type = "text",
   ) {
     const value = String(cfg[key]);
-    const change = (v: string) =>
-      set({
-        ...cfg,
-        [key]: v,
-        ...(key === "harness"
-          ? { model: harnesses.find((h) => h.name === v)!.models[0] }
-          : {}),
-      });
-    const suggestions =
-      key === "model"
-        ? engines.models
-        : key === "effort"
-          ? ["Low", "Medium", "High"]
-          : undefined;
+    function change(value: string) {
+      if (key === "harness") {
+        const { models } = harnesses.find((h) => h.name === value)!;
+        const model =
+          !cfg.model || models.includes(cfg.model) ? cfg.model : models[0];
+        set({ ...cfg, harness: value, model });
+      } else {
+        set({ ...cfg, [key]: value });
+      }
+    }
+    if (choices && (key === "model" || key === "effort")) {
+      const fallback =
+        key === "model" ? engines.models[0] : defaultConfig.effort;
+      return (
+        <div className="studio-field">
+          {label}
+          <Choice
+            key={cfg.harness + key}
+            className={key === "model" ? "picker model" : "picker"}
+            label={label}
+            value={value}
+            custom={key === "model"}
+            options={[
+              { value: "", label: "Default · " + fallback },
+              ...choices,
+            ]}
+            change={change}
+          />
+        </div>
+      );
+    }
     const props = {
       value,
       required: key !== "capabilities",
@@ -65,8 +89,6 @@ export function Settings({
       <Field label={label} stacked={key === "cwd"}>
         {choices ? (
           <Select {...props} options={choices} />
-        ) : suggestions ? (
-          <Combobox {...props} suggestions={suggestions} />
         ) : type === "number" ? (
           <NumberInput {...props} min={key === "interval" ? 1 : 0} />
         ) : type === "time" ? (
@@ -102,7 +124,7 @@ export function Settings({
         field("at", "Daily at (UTC)", undefined, "time")}
     </>
   );
-  return (
+  const form = (
     <Sheet title={initial ? "Agent settings" : "New agent"} close={close}>
       <SettingsForm
         submit={() => save(cfg)}
@@ -143,8 +165,10 @@ export function Settings({
           {field("cwd", "Working directory")}
         </Disclosure>
         <Disclosure title="Model" open={!run}>
-          {field("model", "Model")}
-          {field("effort", "Effort")}
+          <div className="studio-grid">
+            {field("model", "Model", engines.models)}
+            {field("effort", "Effort", efforts)}
+          </div>
           <TextArea
             label="Instructions"
             rows={3}
@@ -167,5 +191,13 @@ export function Settings({
         </Disclosure>
       </SettingsForm>
     </Sheet>
+  );
+  return (
+    <div
+      className="studio agent-settings"
+      data-creating={!initial || undefined}
+    >
+      {form}
+    </div>
   );
 }

@@ -1,0 +1,15 @@
+.tariboy .studio.agent-settings {
+  display: contents;
+}
+.tariboy .studio.agent-settings[data-creating] > dialog.sheet {
+  margin: auto;
+  width: min(560px, 100vw - 24px);
+  height: min(752px, 100dvh - 32px);
+  border-radius: 16px;
+  &::backdrop {
+    background: rgb(16 22 32 / 30%);
+  }
+  .fields {
+    padding-block: 4px;
+  }
+}
