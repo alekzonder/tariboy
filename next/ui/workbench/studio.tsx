@@ -10,6 +10,7 @@ import {
   useAgentActivity,
   type AgentRow,
 } from "../features/threads/agents/activity";
+import { LibraryLink } from "../features/threads/library";
 import { useThreadPages } from "../features/threads/pages";
 import { useAgentInspector, type useLayout } from "./inspector";
 import { AgentInspector } from "../features/threads/agents/history";
@@ -343,6 +344,7 @@ function Rail({
         <Bot />
         All agents<small aria-hidden>{agents.rows.length}</small>
       </Link>
+      <LibraryLink cwd={current?.cwd} />
       {apiAvailable?.({ api: "core", version: archiveVersion }) && (
         <ArchiveLink />
       )}
@@ -610,7 +612,9 @@ export function Studio({
     const target =
       model.store.getState().groups.find((g) => g.id === workspaceId) ?? group;
     if (
-      (screen === "core.thread" || screen === "core.agent") &&
+      (screen === "core.thread" ||
+        screen === "core.agent" ||
+        screen === "core.library") &&
       serverId &&
       target.serverIds.includes(serverId) &&
       target.id === workspaceId
