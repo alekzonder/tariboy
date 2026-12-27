@@ -67,10 +67,6 @@ function Workspace({ row, profileId }: Props & { profileId: string }) {
   const inspector = useContext(AgentInspector);
   const [uncertain, warn] = useState(false);
   const id = selected ?? latest?.id;
-  const [draft, setDraft, restoring] = useDraft(
-    serverId,
-    latest?.thread_id ?? "agent/" + name,
-  );
   function history() {
     if (!inspector) open(true);
     else inspector.toggle();
@@ -80,6 +76,14 @@ function Workspace({ row, profileId }: Props & { profileId: string }) {
     if (!inspector?.target) history();
   }
   const actions = useAgentActions(row, unknown);
+  const draftThread =
+    actions.running || agent.session_policy !== "persistent"
+      ? latest?.thread_id
+      : agent.current_thread_id;
+  const [draft, setDraft, restoring] = useDraft(
+    serverId,
+    draftThread || "agent/" + name,
+  );
   const ready = !selected && !actions.conflict && !actions.running;
   const disabled = actions.blocked || !!restoring || uncertain;
   async function run() {
