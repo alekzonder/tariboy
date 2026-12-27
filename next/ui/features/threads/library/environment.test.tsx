@@ -526,3 +526,39 @@ test("sending an already connected mention clears its range with the draft", asy
   type("Next");
   expect(button("Send").disabled).toBe(false);
 });
+
+test.each([true, false])(
+  "a rejected connected mention retains its selection and requires review (files: %s)",
+  async (files) => {
+    const { send, environment, update } = setup("thread");
+    environment.added = [entries[1]];
+    update();
+    const pending = Promise.withResolvers<never>();
+    send.mockReturnValueOnce(pending.promise);
+    await waitFor(() => expect(button("Attach files")).toBeTruthy());
+    if (files)
+      fireEvent.change(screen.getByLabelText("Choose files"), {
+        target: { files: [new File([], "trace.txt")] },
+      });
+    type("Run $ch");
+    key("Enter");
+    await waitFor(() => expect(button("Send").disabled).toBe(false));
+    click("Send");
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(send.mock.calls[0][0]).not.toHaveProperty("environment");
+    if (files) expect(send.mock.calls[0][0].attachment_batch_id).toBe("batch");
+    pending.reject(new RpcError(-32000, "Session busy"));
+    await screen.findByText(/Session busy/);
+    expect(input().value).toBe("Run $check ");
+    if (files) expect(button("Remove trace.txt")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    environment.added = [];
+    update();
+    click("Dismiss");
+    expect(screen.getByText(/no longer connected/)).toBeTruthy();
+    expect(button("Send").disabled).toBe(true);
+    key("Enter");
+    expect(send).toHaveBeenCalledTimes(1);
+  },
+);

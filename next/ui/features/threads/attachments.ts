@@ -121,7 +121,7 @@ export function useUpload(
     text: string,
     files: File[],
     retry?: Delivery,
-    environment?: Delivery["environment"],
+    resources?: Delivery["resources"],
   ) {
     if (!available || !selection?.api || pending.current || !files.length)
       return;
@@ -166,9 +166,9 @@ export function useUpload(
       text,
       { batch, files, cwd: thread.cwd },
       model.activeTurn,
-      environment,
+      resources,
     );
-    if (environment && !(await sent)) {
+    if (resources && !(await sent)) {
       remember({ batch, files, cwd: thread.cwd });
       return;
     }

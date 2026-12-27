@@ -29,7 +29,8 @@ export type Delivery = {
   requestId: string;
   text: string;
   attachments?: Attachments;
-  environment?: CoreThreadSendParams["environment"];
+  // Connected mentions still require confirmation and validation before retry.
+  resources?: { environment?: CoreThreadSendParams["environment"] };
   error?: Error;
 };
 type State = {
@@ -400,7 +401,7 @@ export function createConversation(
     text: string,
     attachments?: Attachments,
     turn?: { run_id: string; request_id: string },
-    environment?: Delivery["environment"],
+    resources?: Delivery["resources"],
   ) {
     if (
       !listeners.size ||
@@ -411,7 +412,7 @@ export function createConversation(
     )
       return;
     const requestId = crypto.randomUUID();
-    const sent = { requestId, text, attachments, environment };
+    const sent = { requestId, text, attachments, resources };
     const message = attachments
       ? [text.trim(), attachments.batch.suffix].filter(Boolean).join("\n\n")
       : text;
@@ -426,7 +427,7 @@ export function createConversation(
         text: message,
         client_request_id: requestId,
         ...(attachments && { attachment_batch_id: attachments.batch.batch_id }),
-        ...(environment && { environment }),
+        ...(resources?.environment && { environment: resources.environment }),
         ...turn,
       });
       if (state.delivery?.requestId !== requestId)
