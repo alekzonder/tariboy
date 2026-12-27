@@ -219,11 +219,7 @@ func (s *Threads) openThread(ctx context.Context, t *Thread, prompt, forkID stri
 	o := s.r.opts
 	t.RunID, t.Status, t.Reason, t.ExitCode = "run_"+uuid.NewString(), "starting", "", nil
 	t.Proxied = o.PrepareThreadMode != nil || o.PrepareProxy != nil
-	var env *ThreadEnvironment
-	if plan != nil {
-		env = &plan.env
-	}
-	if err := s.saveWithResources(ctx, t, env); err != nil {
+	if err := s.saveWithResources(ctx, t, plan); err != nil {
 		return err
 	}
 	var url string
@@ -236,9 +232,7 @@ func (s *Threads) openThread(ctx context.Context, t *Thread, prompt, forkID stri
 	if err == nil {
 		spec := s.processSpec(*t)
 		spec.Prompt, spec.ProxyURL, spec.ForkSessionID = prompt, url, forkID
-		if plan != nil {
-			spec.Image = plan.image
-		}
+		spec.Image = plan.image
 		err = execution.Launch(ctx, spec)
 	}
 	if err != nil {
@@ -247,10 +241,6 @@ func (s *Threads) openThread(ctx context.Context, t *Thread, prompt, forkID stri
 	}
 	if t.process() {
 		s.r.signal()
-		if env != nil {
-			t.Status = "running"
-			return s.save(context.WithoutCancel(ctx), t)
-		}
 		return nil
 	}
 	return s.waitReady(ctx, t)
@@ -345,8 +335,12 @@ func (s *Threads) finish(ctx context.Context, t *Thread) error {
 
 func (s *Threads) releaseThread(ctx context.Context, t *Thread) error {
 	run := t.RunID
+	var started string
+	if s.processStarted(*t) {
+		started = run
+	}
 	t.LastRunID, t.RunID = run, ""
-	if err := s.save(ctx, t); err != nil {
+	if err := s.saveThread(ctx, t, nil, started); err != nil {
 		return err
 	}
 	s.observed.Delete(run)

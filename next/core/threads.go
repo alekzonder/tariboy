@@ -55,19 +55,27 @@ func (s *Threads) save(ctx context.Context, t *Thread) error {
 	return s.saveWithResources(ctx, t, nil)
 }
 
-func (s *Threads) saveWithResources(ctx context.Context, t *Thread, env *ThreadEnvironment) error {
+func (s *Threads) saveWithResources(ctx context.Context, t *Thread, plan *resourcePlan) error {
+	var started string
+	if t.Status == "ready" || t.Status == "running" {
+		started = t.RunID
+	}
+	return s.saveThread(ctx, t, plan, started)
+}
+
+func (s *Threads) saveThread(ctx context.Context, t *Thread, plan *resourcePlan, started string) error {
 	t.UpdatedAt = time.Now().UTC()
 	var event Event
 	err := s.r.store.Update(ctx, func(tx *sql.Tx) error {
 		if err := thread.Save(ctx, tx, t.Metadata); err != nil {
 			return err
 		}
-		if env != nil {
-			if err := writeResources(ctx, tx, t.ID, t.RunID, *env); err != nil {
+		if plan != nil {
+			if err := writeResources(ctx, tx, t.ID, t.RunID, plan.env); err != nil {
 				return err
 			}
-		} else if t.RunID != "" && (t.Status == "ready" || t.Status == "running") {
-			if err := activateResources(ctx, tx, t.ID, t.RunID); err != nil {
+		} else if started != "" {
+			if err := activateResources(ctx, tx, t.ID, started); err != nil {
 				return err
 			}
 		}
@@ -79,7 +87,7 @@ func (s *Threads) saveWithResources(ctx context.Context, t *Thread, env *ThreadE
 		s.r.bus.Notify(event)
 		s.r.opts.Logger.Info("thread changed", "id", t.ID, "run", t.RunID, "status", t.Status)
 	}
-	return err
+	return plan.rollback(err)
 }
 
 func native(c ThreadConfig, id string) harnesskit.Config {
@@ -133,7 +141,7 @@ func (s *Threads) CreateWithEnvironment(ctx context.Context, in ThreadConfig, ch
 		if err != nil {
 			return Thread{}, err
 		}
-		err = s.saveWithResources(ctx, &t, &p.env)
+		err = s.saveWithResources(ctx, &t, p)
 		return t, err
 	}
 	err := s.save(ctx, &t)

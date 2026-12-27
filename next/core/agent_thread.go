@@ -63,7 +63,7 @@ func (s *Threads) reserve(ctx context.Context, tx *sql.Tx, a Agent, it *Iteratio
 		return nil, err
 	}
 	plan, err := s.planResources(ctx, tx, Thread{Metadata: m}, change)
-	if err != nil || plan == nil {
+	if err != nil {
 		return plan, err
 	}
 	return plan, writeResources(ctx, tx, m.ID, it.ID, plan.env)
@@ -78,7 +78,7 @@ func (s *Threads) recordIteration(ctx context.Context, tx *sql.Tx, it Iteration)
 	if m.Agent != it.Agent || m.RunID != it.ID {
 		return Event{}, harnesskit.ErrBusy
 	}
-	if it.Delivery == "accepted" {
+	if it.Delivery == "accepted" || it.Status != "running" && s.processStarted(Thread{Metadata: m}) {
 		if err := activateResources(ctx, tx, m.ID, it.ID); err != nil {
 			return Event{}, err
 		}

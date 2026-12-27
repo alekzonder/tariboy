@@ -292,3 +292,78 @@ func TestThreadResourcesPinnedTree(t *testing.T) {
 		t.Fatal("accepted changed files")
 	}
 }
+
+func TestThreadResourcesNoDraftSnapshot(t *testing.T) {
+	ctx := t.Context()
+	r := loopRuntime(t)
+	if err := r.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(r.opts.RuntimeDir, "codex"), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	cwd := t.TempDir()
+	native := filepath.Join(cwd, ".agents", "skills", "native")
+	if err := os.MkdirAll(native, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(native, "SKILL.md")
+	if err := os.WriteFile(path, []byte("---\nname: native\ndescription: Original\n---\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	th, err := r.Threads.Create(ctx, ThreadConfig{CWD: cwd, Harness: "codex", ExecutionMode: "exec", PermissionMode: "default"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started, err := r.Threads.Start(ctx, th.ID, "message")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	env, err := readResources(ctx, r.store.DB, th.ID, started.RunID)
+	if err != nil || len(env.Native) != 1 || env.Native[0].Description != "Original" {
+		t.Fatal("missing snapshot", env, err)
+	}
+}
+
+func TestThreadResourcesUncommittedCleanup(t *testing.T) {
+	ctx := t.Context()
+	r := loopRuntime(t)
+	skill, err := r.Library.Save(ctx, ResourceDraft{SourceID: "my", Kind: "skill", Name: "review", Files: []ResourceFile{{Path: "SKILL.md", Content: "---\nname: review\ndescription: Changes\n---\n"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := ThreadConfig{CWD: t.TempDir(), Harness: "stub", ExecutionMode: "exec", PermissionMode: "default"}
+	th, err := r.Threads.Create(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.store.DB.Exec("CREATE TRIGGER reject_resource BEFORE INSERT ON thread_resources BEGIN SELECT RAISE(FAIL,'refused'); END;"); err != nil {
+		t.Fatal(err)
+	}
+	change := EnvironmentChange{Add: []ResourceRef{skill.Ref}}
+	if _, err := r.Threads.CreateWithEnvironment(ctx, cfg, &change); err == nil {
+		t.Fatal("create should fail")
+	}
+	if _, err := r.Threads.Configure(ctx, th.ID, change); err == nil {
+		t.Fatal("configure should fail")
+	}
+	if err := r.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Threads.SendRequest(ctx, ThreadSend{ID: th.ID, Text: "never", Environment: &change}); err == nil {
+		t.Fatal("send should fail")
+	}
+	mailAgent(t, r, nil)
+	if _, err := r.Iterations.StartWithEnvironment(ctx, "bob", "never", "", &change); err == nil {
+		t.Fatal("reservation should fail")
+	}
+	for _, base := range []string{r.opts.BaseDir, r.agentDir("bob")} {
+		dirs, err := filepath.Glob(filepath.Join(base, "thread-resources", "*", "*"))
+		if err != nil || len(dirs) > 0 {
+			t.Error("unowned resource revisions", dirs, err)
+		}
+	}
+}

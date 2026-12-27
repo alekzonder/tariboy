@@ -455,3 +455,104 @@ for line in sys.stdin:
 		t.Fatal(files, err)
 	}
 }
+
+func TestThreadResourcesFailedShim(t *testing.T) {
+	ctx := t.Context()
+	o := iterationOptions(t, "exit 0")
+	o.ShimBin = "/bin/false"
+	r := runtimeForIteration(t, o)
+	ref, _ := testResources(t, r)
+	change := &core.EnvironmentChange{Add: []core.ResourceRef{ref}}
+	th := newProcessThread(t, r, "exec")
+	if _, err := r.Threads.SendRequest(ctx, core.ThreadSend{ID: th.ID, Text: "never", Environment: change}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Images.Build(project(t, "role"), "demo", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "demo", Harness: "stub", PermissionMode: "default", SessionPolicy: "persistent"}); err != nil {
+		t.Fatal(err)
+	}
+	it, err := r.Iterations.StartWithEnvironment(ctx, "bob", "never", "", change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{th.ID, it.ThreadID} {
+		awaitIteration(t, func() bool { row, err := r.Threads.Get(ctx, id); return err == nil && row.RunID == "" })
+		if env, err := r.Threads.Environment(ctx, id); err != nil || len(env.Added) > 0 || env.Revision != "" {
+			t.Error("early shim exit published resources", env, err)
+		}
+	}
+}
+
+func TestThreadResourcesImageConflict(t *testing.T) {
+	ctx := t.Context()
+	o := iterationOptions(t, "exit 1")
+	bin, _ := filepath.Abs("internal/testdata")
+	o.Environment = append(o.Environment, "PATH="+bin+":/bin:/usr/bin", "COMPLETE_TURN=1")
+	r := runtimeForIteration(t, o)
+	if _, err := r.Images.Build(project(t, "role"), "demo", nil); err != nil {
+		t.Fatal(err)
+	}
+	cwd := t.TempDir()
+	native := filepath.Join(cwd, ".agents", "skills", "test")
+	if err := os.MkdirAll(native, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(native, "SKILL.md"), []byte("---\nname: test\ndescription: Already installed\n---\n"), 0400); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "demo", Harness: "codex", PermissionMode: "default", CWD: cwd}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Iterations.Start(ctx, "bob"); err == nil {
+		t.Fatal("image shadowed a native skill")
+	}
+	if rows, err := r.Iterations.List(ctx, "bob"); err != nil || len(rows) > 0 {
+		t.Fatal(rows, err)
+	}
+}
+
+func TestThreadResourcesActiveSnapshot(t *testing.T) {
+	ctx := t.Context()
+	o := iterationOptions(t, "exit 1")
+	bin := t.TempDir()
+	o.Environment = append(o.Environment, "PATH="+bin+":/bin:/usr/bin")
+	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\nfor i in $(seq 1 200); do test -f done && exit 0; sleep 0.05; done\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	r := runtimeForIteration(t, o)
+	ref, _ := testResources(t, r)
+	cwd := t.TempDir()
+	dir := filepath.Join(cwd, ".agents", "skills", "original")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "SKILL.md")
+	if err := os.WriteFile(path, []byte("---\nname: original\ndescription: Already installed\n---\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	th, err := r.Threads.Create(ctx, core.ThreadConfig{CWD: cwd, Harness: "codex", ExecutionMode: "exec", PermissionMode: "default"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Threads.SendRequest(ctx, core.ThreadSend{ID: th.ID, Text: "hello", Environment: &core.EnvironmentChange{Add: []core.ResourceRef{ref}}}); err != nil {
+		t.Fatal(err)
+	}
+	awaitIteration(t, func() bool { row, _ := r.Threads.Get(ctx, th.ID); return row.Status == "running" })
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	env, err := r.Threads.Environment(ctx, th.ID)
+	if err != nil || len(env.Native) != 1 || len(env.Added) != 1 {
+		t.Error("active snapshot changed", env, err)
+	}
+	if err := os.WriteFile(filepath.Join(cwd, "done"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	awaitIteration(t, func() bool { row, _ := r.Threads.Get(ctx, th.ID); return row.RunID == "" })
+	after, err := r.Threads.Environment(ctx, th.ID)
+	if err != nil || len(after.Added) != 1 || after.Revision != env.Revision {
+		t.Fatal("lost selection", after, err)
+	}
+}
