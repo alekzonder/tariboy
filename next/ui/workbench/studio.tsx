@@ -11,7 +11,8 @@ import {
   type AgentRow,
 } from "../features/threads/agents/activity";
 import { useThreadPages } from "../features/threads/pages";
-import type { useLayout } from "./inspector";
+import { useAgentInspector, type useLayout } from "./inspector";
+import { AgentInspector } from "../features/threads/agents/history";
 import {
   Search,
   Pin,
@@ -500,7 +501,11 @@ export function Studio({
     (chat
       ? rows.find((r) => r.serverId === serverId && r.thread.id === params.id)
       : undefined);
-  const [navigation, sidebar, inspector] = layout.groups;
+  const [navigation, sidebar] = layout.groups;
+  const inspector = useAgentInspector(
+    screen === "core.agent" && !route.error,
+    layout,
+  );
   const recent = model.recent
     .get(group.id)
     ?.find(
@@ -588,11 +593,14 @@ export function Studio({
     open(false);
     if (initial?.path !== route.path) send(undefined);
   }, [route.path, profileKey]);
-  const name = home
-    ? "New thread"
-    : current
-      ? title(current)
-      : (route.screen?.title ?? "Threads");
+  const name =
+    screen === "core.agent"
+      ? params.name
+      : home
+        ? "New thread"
+        : current
+          ? title(current)
+          : (route.screen?.title ?? "Threads");
   function closeSettings() {
     if (settingsRoute && current)
       nav.open("core.thread", {
@@ -635,7 +643,7 @@ export function Studio({
   const studio = (
     <div className="studio">
       <WorkspaceShell
-        panels={layout.panels}
+        panels={inspector.panels}
         title={name}
         navigationKey={route.path}
         back={back}
@@ -731,9 +739,15 @@ export function Studio({
               }
             >
               <ThreadPanel.Provider
-                value={{ open: () => open(true), preview: current?.thread }}
+                value={
+                  chat
+                    ? { open: () => open(true), preview: current?.thread }
+                    : undefined
+                }
               >
-                {children}
+                <AgentInspector.Provider value={inspector.value}>
+                  {children}
+                </AgentInspector.Provider>
               </ThreadPanel.Provider>
             </InitialPrompt.Provider>
           </OperationServerPicker.Provider>

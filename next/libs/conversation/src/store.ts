@@ -221,7 +221,8 @@ export function createConversation(
         }
         if (
           thread.status === "starting" ||
-          (thread.harness === "opencode" && thread.request_id)
+          (thread.harness === "opencode" &&
+            (thread.request_id || (thread.agent && thread.run_id)))
         ) {
           whenIdle = () =>
             void refresh(true, undefined, thread.status === "starting");

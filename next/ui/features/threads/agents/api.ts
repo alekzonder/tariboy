@@ -27,3 +27,60 @@ export const imageInspect = {
   version,
   bind: (client: RpcClient) => createCoreClient(client).core.image.inspect,
 };
+
+export const iterationList = {
+  method: "core.iteration.list",
+  version,
+  bind: (client: RpcClient) => createCoreClient(client).core.iteration.list,
+};
+export const iterationGet = {
+  method: "core.iteration.get",
+  version,
+  bind: (client: RpcClient) => createCoreClient(client).core.iteration.get,
+};
+export const iterationHistory = {
+  method: "core.iteration.history",
+  version,
+  bind: (client: RpcClient) => createCoreClient(client).core.iteration.history,
+};
+export const iterationLogs = {
+  method: "core.iteration.logs",
+  version,
+  bind: (client: RpcClient) => createCoreClient(client).core.iteration.logs,
+};
+export const iterationOutput = {
+  method: "core.iteration.output",
+  version,
+  bind: (client: RpcClient) => createCoreClient(client).core.iteration.output,
+};
+export const iterationStart = {
+  method: "core.iteration.start",
+  version,
+  bind: (client: RpcClient) => createCoreClient(client).core.iteration.start,
+};
+export const iterationCancel = {
+  method: "core.iteration.cancel",
+  version,
+  bind: (client: RpcClient) => createCoreClient(client).core.iteration.cancel,
+};
+export const iterationRespond = {
+  method: "core.iteration.respond",
+  version,
+  bind: (client: RpcClient) => createCoreClient(client).core.iteration.respond,
+};
+export const agentStart = {
+  method: "core.agent.start",
+  version,
+  bind: (client: RpcClient) => createCoreClient(client).core.agent.start,
+};
+export const agentStop = {
+  method: "core.agent.stop",
+  version,
+  bind: (client: RpcClient) => createCoreClient(client).core.agent.stop,
+};
+export const agentReset = {
+  method: "core.agent.session.reset",
+  version,
+  bind: (client: RpcClient) =>
+    createCoreClient(client).core.agent.session.reset,
+};

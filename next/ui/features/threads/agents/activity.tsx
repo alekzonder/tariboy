@@ -76,7 +76,7 @@ function invalidate(snapshot: Snapshot, page?: Page) {
       row.latest?.thread_id !== latest?.thread_id ||
       row.latest?.status !== latest?.status ||
       row.agent.current_thread_id !== agent.current_thread_id ||
-      row.agent.reset_required !== agent.reset_required ||
+      resetReason(row.agent) !== resetReason(agent) ||
       row.agent.running !== agent.running ||
       row.agent.digest !== agent.digest
     )
@@ -165,9 +165,15 @@ export function useAgentActivity() {
   return { rows, loading: isLoading, errors };
 }
 
+export function resetReason(agent: AgentRow["value"]["agent"]) {
+  if (agent.reset_required)
+    return "Session reset required. Reset the session before starting another iteration.";
+  if (agent.saved_session && agent.session_policy === "persistent")
+    return "Persistent session paused. Restore the saved settings or explicitly reset the session.";
+}
 export function agentState({ value: { agent, latest }, approval }: AgentRow) {
   if (approval) return "Approval";
-  if (agent.reset_required) return "Reset";
+  if (resetReason(agent)) return "Reset";
   if (latest?.status === "failed") return "Failed";
   return latest?.status === "running" ? "Working" : "Idle";
 }
