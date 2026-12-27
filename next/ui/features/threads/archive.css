@@ -75,8 +75,7 @@
   .archive-switch,
   .archive-result,
   .archive-read,
-  .archive-read span,
-  .archive-undo {
+  .archive-read span {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -152,31 +151,6 @@
     padding-bottom: 0;
   }
 
-  .archive-undo {
-    z-index: 3;
-    position: fixed;
-    bottom: min(185px, 42vh);
-    left: 50%;
-    transform: translateX(-50%);
-    padding: 8px 10px 8px 16px;
-    box-shadow: var(--tb-shadow-panel);
-    background: var(--tb-color-ink);
-    color: var(--tb-color-canvas);
-    border-radius: var(--tb-radius-button);
-    font-size: 14px;
-    white-space: nowrap;
-  }
-  .archive-undo button {
-    padding: 6px;
-    color: inherit;
-  }
-  .archive-undo button:hover {
-    background: #ffffff24;
-  }
-  .archive-undo .plain {
-    text-decoration: underline;
-    text-underline-offset: 3px;
-  }
   @media (max-width: 760px) {
     .archive-index h1 {
       font-size: 22px;
@@ -186,11 +160,6 @@
     }
     .archive-result button:first-child {
       padding-inline: 0;
-    }
-    .archive-undo {
-      font-size: 13px;
-      gap: 4px;
-      bottom: min(180px, 42vh);
     }
     .archive-read button {
       width: 100%;

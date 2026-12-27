@@ -4,9 +4,13 @@ import {
   version,
   type CoreThreadGetResult,
 } from "@tariboy/core-client";
-import { useEffect } from "react";
-import { usePreference } from "@tariboy/ui-sdk";
+import { createContext, useEffect } from "react";
+import { type Notification, usePreference } from "@tariboy/ui-sdk";
 export { serverName } from "@tariboy/ui-sdk";
+
+export const ThreadNotifications = createContext<
+  ((value: Notification) => () => void) | undefined
+>(undefined);
 
 export const threadGet = {
   method: "core.thread.get",

@@ -29,7 +29,9 @@ export function createRegistry() {
   let invocation = 0;
   const search = new Map<string, SearchSource & Entry>();
   const attention = new Map<string, AttentionSource & Entry>();
-  let toast: (Notification & Entry) | undefined;
+  type Notice = Notification & Entry & { time: number };
+  let toasts: Notice[] = [];
+  let recent: Omit<Notice, "action">[] = [];
   const screens = new Map<string, RegisteredScreen>();
   const widgets = new Map<string, RegisteredWidget>();
   const listeners = new Set<Dispose>();
@@ -40,9 +42,29 @@ export function createRegistry() {
     listeners.forEach((listener) => listener());
   }
 
-  function publish(owner: string, value: Notification) {
-    toast = { ...value, owner, key: key++ };
+  function dismiss(id: number) {
+    if (!toasts.some((t) => t.key === id)) return;
+    toasts = toasts.filter((t) => t.key !== id);
     notify();
+  }
+  function publish(owner: string, value: Notification, active = true) {
+    const { action, ...summary } = value;
+    const event = { ...summary, owner, key: key++, time: Date.now() };
+    const different = (t: Omit<Notice, "action">) =>
+      t.owner !== owner || t.message !== event.message || t.type !== event.type;
+    if (value.display !== "recent")
+      toasts = [{ ...event, action }, ...toasts.filter(different)].slice(0, 3);
+    if (value.display !== "toast") {
+      const repeat =
+        value.display !== "recent" &&
+        recent[0] &&
+        !different(recent[0]) &&
+        recent[0].detail === event.detail &&
+        event.time - recent[0].time < 4000;
+      recent = [event, ...recent.slice(repeat ? 1 : 0, 19)];
+    }
+    if (active) notify();
+    return () => dismiss(event.key);
   }
   async function invoke(
     command: Command & Entry,
@@ -116,7 +138,8 @@ export function createRegistry() {
       modules.delete(owner);
       for (const call of pending)
         if (call.owner === owner) pending.delete(call);
-      if (toast?.owner === owner) toast = undefined;
+      toasts = toasts.filter((t) => t.owner !== owner);
+      recent = recent.filter((t) => t.owner !== owner);
       notify();
       cleanup?.();
     }
@@ -149,8 +172,7 @@ export function createRegistry() {
             // An activation-level toast has no invocation ID. Avoid attributing a stale reply to the current context.
             for (const call of pending)
               if (call.owner === owner && !call.current()) return;
-            if (phase === "active") publish(owner, value);
-            else toast = { ...value, owner, key: key++ };
+            publish(owner, value, phase === "active");
           },
         },
         screens: { register: registerScreen },
@@ -173,9 +195,14 @@ export function createRegistry() {
     commands: () => [...commands.values()],
     search: () => [...search.values()],
     attention: () => [...attention.values()],
-    toast: () => toast,
-    dismiss() {
-      toast = undefined;
+    publish,
+    dismiss,
+    toasts: () => toasts,
+    recent: () => recent,
+    clearNotifications() {
+      if (!toasts.length && !recent.length) return;
+      toasts = [];
+      recent = [];
       notify();
     },
     requirements: (id: string) => modules.get(id),

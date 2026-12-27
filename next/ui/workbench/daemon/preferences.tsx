@@ -83,9 +83,11 @@ function useTargets() {
 
 export function Preferences({
   children,
+  tools,
   returnTo,
 }: {
   children: ReactNode;
+  tools: ReactNode;
   returnTo: () => void;
 }) {
   const scenario = useContext(SettingsStart);
@@ -337,10 +339,13 @@ export function Preferences({
         navigationKey={route.path}
         sidebar={rail}
         action={
-          <Button className="return-threads" onClick={returnTo}>
-            <ArrowLeft aria-hidden />
-            Back to threads
-          </Button>
+          <>
+            <Button className="return-threads" onClick={returnTo}>
+              <ArrowLeft aria-hidden />
+              Back to threads
+            </Button>
+            {tools}
+          </>
         }
       >
         <div className="settings-content">

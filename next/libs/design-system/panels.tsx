@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { X } from "lucide-react";
+import { CircleCheck, CircleAlert, Info as InfoIcon, X } from "lucide-react";
 import { Button, TextArea, IconButton } from "./controls.tsx";
 export function Info({ rows }: { rows: Record<string, string> }) {
   return (
@@ -66,10 +66,59 @@ export function Failure({ children }: { children: ReactNode }) {
     </div>
   );
 }
-export function Toast({ children }: { children: ReactNode }) {
+export function Toast({
+  children,
+  type = "info",
+  icon: Icon,
+  action,
+  dismiss,
+  onPause,
+}: {
+  children: ReactNode;
+  type?: "success" | "info" | "error";
+  icon?: React.ComponentType<{ "aria-hidden": boolean }>;
+  action?: ReactNode;
+  dismiss?: () => void;
+  onPause?: (paused: boolean) => void;
+}) {
+  const Mark =
+    Icon ??
+    (type === "success"
+      ? CircleCheck
+      : type === "error"
+        ? CircleAlert
+        : InfoIcon);
   return (
-    <div role="status" className="toast">
-      {children}
+    <div
+      role={type === "error" ? "alert" : "status"}
+      className="toast"
+      data-type={type}
+      onMouseEnter={() => onPause?.(true)}
+      onMouseLeave={(event) =>
+        onPause?.(event.currentTarget.matches(":focus-within"))
+      }
+      onFocus={() => onPause?.(true)}
+      onBlur={(event) =>
+        onPause?.(
+          event.currentTarget.matches(":hover") ||
+            event.currentTarget.contains(event.relatedTarget),
+        )
+      }
+    >
+      <Mark aria-hidden />
+      <span>{children}</span>
+      {action}
+      {dismiss && (
+        <IconButton
+          icon={X}
+          label={
+            typeof children === "string"
+              ? "Dismiss " + children
+              : "Dismiss notification"
+          }
+          onClick={dismiss}
+        />
+      )}
     </div>
   );
 }

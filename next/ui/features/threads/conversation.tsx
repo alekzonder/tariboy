@@ -39,10 +39,11 @@ import {
   useWatch,
   useWorkspaceContext,
 } from "@tariboy/ui-sdk";
-import { ChevronDown, Folder, X } from "lucide-react";
+import { Check, ChevronDown, Folder, X } from "lucide-react";
 import {
   serverName,
   threadCancel,
+  ThreadNotifications,
   threadRespond,
   threadGet,
   useSeen,
@@ -210,6 +211,7 @@ function ConnectedThread({
 }) {
   useSeen(serverId, thread, true);
 
+  const notify = useContext(ThreadNotifications);
   const respond = useMutation(threadRespond, {
     serverId,
     strategy: "confirmed",
@@ -224,7 +226,27 @@ function ConnectedThread({
       server={server}
       selection={selection}
       decisions={{
-        respond: respond.mutate,
+        respond: async (params) => {
+          const result = await respond.mutate(params);
+          const decision = thread.permissions
+            ?.find((p) => p.PermissionID === params.permission)
+            ?.Options?.find((option) => option.id === params.choice)?.decision;
+          if (decision === "allow" || decision === "deny")
+            notify?.({
+              display: "recent",
+              type: "info",
+              icon: decision === "allow" ? Check : X,
+              message:
+                decision === "allow"
+                  ? "Permission granted"
+                  : "Permission denied",
+              detail:
+                (thread.title || thread.native_title || "Untitled thread") +
+                " · " +
+                server,
+            });
+          return result;
+        },
         isPending: respond.isPending,
         refresh: (params) => createCoreClient(rpc).core.thread.get(params),
       }}
@@ -713,6 +735,7 @@ export function ConversationView({
     model.dismiss();
     input.current?.focus();
   }
+  const title = thread.title || thread.native_title || "Untitled thread";
   const feed = (
     <Feed
       paused={paused}
@@ -735,7 +758,7 @@ export function ConversationView({
           />
         ) : null
       }
-      title={thread.title || thread.native_title || "Untitled thread"}
+      title={title}
     />
   );
   if (thread.archived_at)
@@ -744,7 +767,7 @@ export function ConversationView({
         <ArchiveBack />
         {feed}
         <ComposerArea meta={server + " · " + thread.cwd}>
-          <ArchivedComposer />
+          <ArchivedComposer title={title} />
         </ComposerArea>
       </Session>
     );

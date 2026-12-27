@@ -1,0 +1,176 @@
+.tariboy .notice-demo {
+  .notice-replay {
+    min-height: 34px;
+    padding: 6px 9px;
+    font-size: var(--tb-text-label);
+    color: var(--tb-color-muted);
+  }
+  .studio-threads .item {
+    border-radius: var(--tb-radius-button);
+  }
+  &[data-top] .conversation {
+    position: relative;
+  }
+  &:not([data-top]) .notice-dock {
+    container-type: inline-size;
+    position: relative;
+  }
+  .notice-stack {
+    position: absolute;
+    bottom: 20px;
+    right: 20px;
+    display: grid;
+    justify-items: end;
+    width: min(356px, calc(100% - 24px));
+    gap: 10px;
+    pointer-events: none;
+  }
+  &[data-top] .notice-stack {
+    top: 12px;
+    bottom: auto;
+    display: flex;
+    flex-direction: column-reverse;
+    --notice-offset: -8px;
+  }
+  .notice-toast {
+    pointer-events: auto;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 11px 9px 11px 16px;
+    border-radius: var(--tb-radius-menu);
+    background: var(--tb-color-canvas);
+    box-shadow: var(--tb-shadow-menu);
+    font-size: var(--tb-text-body);
+    span {
+      flex: 1;
+      overflow-wrap: anywhere;
+    }
+    small {
+      display: block;
+      font-size: var(--tb-text-caption);
+      color: var(--tb-color-muted);
+      font-weight: 400;
+      margin-top: 3px;
+    }
+    .plain {
+      font-size: var(--tb-text-label);
+      font-weight: var(--tb-weight-section);
+      padding: 6px 9px;
+    }
+    .icon {
+      color: var(--tb-color-muted);
+    }
+    &[data-timed="true"] {
+      animation: notice-timeout 4s linear;
+    }
+    &[data-timed="true"][data-action="true"] {
+      animation-duration: 8s;
+    }
+    &:is(:hover, :focus-within) {
+      animation-play-state: paused;
+    }
+  }
+  &[data-variant="minimal"] .notice-toast {
+    background: var(--tb-color-ink);
+    color: var(--tb-color-canvas);
+    width: fit-content;
+    max-width: 100%;
+    padding-block: 7px;
+    border-radius: var(--tb-radius-button);
+    .plain {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+    button {
+      color: inherit;
+    }
+    button:hover {
+      background: color-mix(in srgb, currentColor 14%, transparent);
+    }
+  }
+  &:not([data-variant="minimal"]) {
+    .lucide-circle-check,
+    .lucide-check {
+      color: var(--tb-color-success);
+    }
+    .lucide-shield-check {
+      color: var(--tb-color-focus);
+    }
+  }
+  &[data-variant="native"] .notice-toast {
+    border: 1px solid var(--tb-color-frame);
+    box-shadow: var(--tb-shadow-composer);
+    .plain {
+      border: 1px solid var(--tb-color-frame);
+    }
+  }
+  &[data-variant="contextual"] .notice-toast {
+    width: fit-content;
+    max-width: 100%;
+    padding-block: 7px;
+    &:has(small) {
+      width: 100%;
+      padding-block: 14px;
+      font-weight: var(--tb-weight-section);
+      > svg {
+        align-self: flex-start;
+        margin-top: 2px;
+      }
+    }
+    .plain {
+      background: var(--tb-color-bubble);
+    }
+    .plain:hover {
+      background: var(--tb-color-selected);
+    }
+    &:has(.lucide-shield-check) .plain {
+      background: var(--tb-color-primary);
+      color: var(--tb-color-canvas);
+    }
+    &:has(.lucide-shield-check) .plain:hover {
+      background: var(--tb-color-primary-hover);
+    }
+  }
+  &:has(.notice-center:popover-open, dialog[open]) .notice-toast {
+    visibility: hidden;
+    animation-play-state: paused;
+  }
+  /* Keep the send button clear when the stack cannot fit beside the composer. */
+  @container (width < 1512px) {
+    .notice-stack {
+      bottom: calc(100% + 12px);
+    }
+  }
+  @media (max-width: 760px) {
+    .notice-stack,
+    .notice-center {
+      right: 12px;
+    }
+    .notice-toast:not(:last-child) {
+      display: none;
+    }
+    .notice-replay span {
+      display: none;
+    }
+    .notice-toast {
+      gap: 6px;
+      padding-inline: 12px 6px;
+    }
+  }
+}
+@keyframes notice-timeout {
+  from,
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tariboy .notice-demo .notice-toast[data-timed="true"] {
+    transition: transform 180ms ease-out;
+    @starting-style {
+      transform: translateY(var(--notice-offset, 8px));
+    }
+  }
+}

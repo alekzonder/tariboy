@@ -7,9 +7,9 @@ import {
   Folder,
   Search,
   SquarePen,
-  X,
 } from "lucide-react";
 import {
+  Toast,
   Button,
   Composer,
   ComposerArea,
@@ -409,26 +409,25 @@ function Mockup({
           </Session>
         )}
         {undo !== undefined && (
-          <div className="archive-undo" role="status">
-            <Archive />
-            <span>Thread archived</span>
-            <Button
-              onClick={() => {
-                restore(undo.id);
-                if (undo.reopen) {
-                  select(undo.id);
-                  show("active");
-                }
-              }}
-            >
-              Undo
-            </Button>
-            <IconButton
-              icon={X}
-              label="Dismiss"
-              onClick={() => setUndo(undefined)}
-            />
-          </div>
+          <Toast
+            icon={Archive}
+            dismiss={() => setUndo(undefined)}
+            action={
+              <Button
+                onClick={() => {
+                  restore(undo.id);
+                  if (undo.reopen) {
+                    select(undo.id);
+                    show("active");
+                  }
+                }}
+              >
+                Undo
+              </Button>
+            }
+          >
+            Thread archived
+          </Toast>
         )}
       </WorkspaceShell>
     </div>

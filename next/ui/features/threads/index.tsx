@@ -88,7 +88,11 @@ export const threads = defineModule({
         await navigator.clipboard.writeText(
           new URL(path, location.origin).href,
         );
-        notifications.toast({ type: "success", message: "Link copied" });
+        notifications.toast({
+          type: "success",
+          message: "Link copied",
+          display: "toast",
+        });
       },
     });
     registerThreadActions(commands);
