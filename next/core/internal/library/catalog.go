@@ -172,6 +172,9 @@ func readTree(ctx context.Context, s source, root, kind, dir string) (Tree, erro
 		return Tree{}, errors.New("invalid resource path")
 	}
 	files, _, err := skill.ReadTree(dir, func(name string) error {
+		if name == ".git" && path == "." && s.store.Kind == stores.KindGit {
+			return filepath.SkipDir
+		}
 		if filepath.Base(name) == ".git" {
 			return errors.New("private Git metadata")
 		}

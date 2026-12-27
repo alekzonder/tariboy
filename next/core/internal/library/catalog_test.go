@@ -156,3 +156,44 @@ func TestLibraryPrivateDescriptionAndScope(t *testing.T) {
 		t.Fatal("relative cwd accepted")
 	}
 }
+
+func TestLibraryGitRootSkill(t *testing.T) {
+	c := New(t.TempDir(), []string{})
+	git := stores.Store{ID: "git", Name: "repo", Kind: stores.KindGit}
+	if err := c.Registry.Save([]stores.Store{git}); err != nil {
+		t.Fatal(err)
+	}
+	root := c.Registry.Root(git)
+	put(t, root, "SKILL.md", "---\nname: review\ndescription: Check changes\n---\n")
+	put(t, root, "docs/usage.md", "instructions")
+	put(t, root, ".git/config", "private metadata")
+	if err := os.Symlink("/outside", filepath.Join(root, ".git", "link")); err != nil {
+		t.Fatal(err)
+	}
+	q := LibraryQuery{SourceID: git.ID}
+	page := list(t, c, q)
+	if len(page.Entries) != 1 || page.Entries[0].Ref.Path != "." || page.Entries[0].Name != "review" {
+		t.Fatal(page)
+	}
+	put(t, root, ".git/config", "changed")
+	tree, err := c.Resolve(t.Context(), page.Entries[0].Ref, q)
+	if err != nil || len(tree.Files) != 2 || tree.Files[0].RelativePath != "SKILL.md" || tree.Files[1].RelativePath != "docs/usage.md" {
+		t.Fatal(err, tree.Entry)
+	}
+	put(t, root, "docs/.git/config", "private")
+	if page := list(t, c, q); len(page.Entries) != 0 || len(page.Issues) != 1 {
+		t.Fatal(page)
+	}
+	if err := os.Rename(filepath.Join(root, "docs"), filepath.Join(root, ".git", "docs")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(root, ".git"), filepath.Join(filepath.Dir(root), "hidden")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(filepath.Dir(root), "hidden"), filepath.Join(root, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	if page := list(t, c, q); len(page.Entries) != 0 || len(page.Issues) != 1 {
+		t.Fatal(page)
+	}
+}
