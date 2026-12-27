@@ -153,7 +153,11 @@ test("cancels on request and on same-ID server switch, ignoring late responses",
   const pending = Promise.withResolvers<typeof batch>();
   upload.mockImplementation(() => pending.promise);
   fireEvent.click(button("Send"));
+  expect(
+    screen.getByText("Uploading 1 file to Studio A…").closest(".messages"),
+  ).toBeTruthy();
   fireEvent.click(button("Cancel upload"));
+  expect(screen.queryByText(/Uploading 1 file/)).toBeNull();
   expect(upload.mock.calls[0][3].aborted).toBe(true);
   fireEvent.click(button("Send"));
   await open("B");

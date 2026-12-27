@@ -260,6 +260,9 @@ const history = Array.from({ length: 75 }, (_, n) =>
 export const WaitingInLongHistory = () => (
   <Preview status="generating" rows={[...history, question]} />
 );
+export const StreamingInLongHistory = () => (
+  <Preview status="generating" rows={[...history, question, partial]} />
+);
 export const LongHistory = () => (
   <Preview
     rows={[

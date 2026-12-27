@@ -17,7 +17,6 @@ import {
 } from "lucide-react";
 import {
   Skeleton,
-  Spinner,
   WorkspaceShell,
   Session,
   HarnessMark,
@@ -30,6 +29,7 @@ import {
   Panel,
   TextInput,
 } from "@tariboy/design-system";
+import { busy, useChatStatus } from "../features/threads/chat-status";
 import "./loading.css";
 
 const stages = [
@@ -299,22 +299,27 @@ function Preview({
     dialog("Open directory");
   }
   const progress = creating || step === "Sending";
+  const status = useChatStatus(
+    chat &&
+      waiting &&
+      !failed &&
+      (progress
+        ? "Sending…"
+        : busy(step === "History" ? "Loading history…" : step + "…")),
+  );
   const footer = chat ? (
     <>
       <span className="where">
         <Folder />
         Local · {folder}
       </span>
-      <span className="delivery" role="status">
-        {failed ? null : waiting ? (
-          <>
-            {!progress && <Spinner />}
-            {step === "History" ? "Loading history" : step}…
-          </>
-        ) : (
-          "Ready"
-        )}
-      </span>
+      {waiting ? (
+        status.footer
+      ) : (
+        <span className="delivery" role="status">
+          Ready
+        </span>
+      )}
     </>
   ) : (
     <>
@@ -500,6 +505,7 @@ function Preview({
                     </Prompt>
                   ),
                 )}
+                {status.inline}
                 {failed && (
                   <div className="failure">
                     <span role="alert">
