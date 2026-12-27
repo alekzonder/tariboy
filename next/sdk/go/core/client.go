@@ -462,6 +462,16 @@ type SchemaDaemonChangedError struct {
 	Data    *json.RawMessage `json:"data,omitempty"`
 	Message string           `json:"message"`
 }
+type SchemaDaemonConfigureSettingsResult struct {
+	File     map[string]string `json:"file"`
+	Instance string            `json:"instance"`
+	Next     map[string]string `json:"next"`
+	Path     string            `json:"path"`
+	Pid      int               `json:"pid"`
+	Revision string            `json:"revision"`
+	Running  map[string]string `json:"running"`
+	Version  string            `json:"version"`
+}
 type SchemaDaemonDiscoverCatalog struct {
 	Commands []SchemaDaemonDiscoverOperatorCommand `json:"commands"`
 	Methods  []SchemaDaemonDiscoverMethod          `json:"methods"`
@@ -528,6 +538,14 @@ type SchemaDaemonIdentityOperatorIdentity struct {
 	InstallationId string `json:"installation_id"`
 	PrincipalId    string `json:"principal_id"`
 }
+type SchemaDaemonLogsLogEntry struct {
+	Component   string  `json:"component"`
+	Level       string  `json:"level"`
+	Message     string  `json:"message"`
+	OperationId *int64  `json:"operation_id,omitempty"`
+	RequestId   *string `json:"request_id,omitempty"`
+	Time        string  `json:"time"`
+}
 type SchemaDaemonOperationCleanupResult struct {
 	Bytes     int64 `json:"bytes"`
 	History   int   `json:"history"`
@@ -580,6 +598,26 @@ type SchemaDaemonOperationApproval struct {
 }
 type SchemaDaemonOperationOperationID struct {
 	OperationId int64 `json:"operation_id"`
+}
+type SchemaDaemonReloadSettingsResult struct {
+	File     map[string]string `json:"file"`
+	Instance string            `json:"instance"`
+	Next     map[string]string `json:"next"`
+	Path     string            `json:"path"`
+	Pid      int               `json:"pid"`
+	Revision string            `json:"revision"`
+	Running  map[string]string `json:"running"`
+	Version  string            `json:"version"`
+}
+type SchemaDaemonSettingsSettingsResult struct {
+	File     map[string]string `json:"file"`
+	Instance string            `json:"instance"`
+	Next     map[string]string `json:"next"`
+	Path     string            `json:"path"`
+	Pid      int               `json:"pid"`
+	Revision string            `json:"revision"`
+	Running  map[string]string `json:"running"`
+	Version  string            `json:"version"`
 }
 type SchemaDaemonStatusIdentity struct {
 	Instance string `json:"instance"`
@@ -973,10 +1011,18 @@ type DaemonChangedParams struct {
 	Id     string                    `json:"id"`
 	Result json.RawMessage           `json:"result"`
 }
+type DaemonConfigureParams struct {
+	Changes  map[string]string `json:"changes"`
+	Instance string            `json:"instance"`
+	Revision string            `json:"revision"`
+}
+type DaemonConfigureResult SchemaDaemonConfigureSettingsResult
 type DaemonDiscoverParams struct{}
 type DaemonDiscoverResult SchemaDaemonDiscoverCatalog
 type DaemonIdentityParams struct{}
 type DaemonIdentityResult SchemaDaemonIdentityOperatorIdentity
+type DaemonLogsParams struct{}
+type DaemonLogsResult []SchemaDaemonLogsLogEntry
 type DaemonOperationCancelParams struct {
 	Id int64 `json:"id"`
 }
@@ -1013,6 +1059,18 @@ type DaemonOperationStartParams struct {
 type DaemonOperationStartResult SchemaDaemonOperationOperationID
 type DaemonReindexParams struct{}
 type DaemonReindexResult struct{}
+type DaemonReloadParams struct {
+	Instance string `json:"instance"`
+	Revision string `json:"revision"`
+}
+type DaemonReloadResult SchemaDaemonReloadSettingsResult
+type DaemonRestartParams struct {
+	Instance string `json:"instance"`
+	Revision string `json:"revision"`
+}
+type DaemonRestartResult bool
+type DaemonSettingsParams struct{}
+type DaemonSettingsResult SchemaDaemonSettingsSettingsResult
 type DaemonStatusParams struct{}
 type DaemonStatusResult SchemaDaemonStatusIdentity
 type DaemonStreamParams struct {
@@ -1550,6 +1608,11 @@ type DaemonClient struct {
 	Operation DaemonOperationClient
 }
 
+func (v DaemonClient) Configure(ctx context.Context, p DaemonConfigureParams) (DaemonConfigureResult, error) {
+	var out DaemonConfigureResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.12.0"), "daemon.configure", p, &out)
+	return out, err
+}
 func (v DaemonClient) Discover(ctx context.Context, p DaemonDiscoverParams) (DaemonDiscoverResult, error) {
 	var out DaemonDiscoverResult
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "daemon.discover", p, &out)
@@ -1560,9 +1623,29 @@ func (v DaemonClient) Identity(ctx context.Context, p DaemonIdentityParams) (Dae
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "daemon.identity", p, &out)
 	return out, err
 }
+func (v DaemonClient) Logs(ctx context.Context, p DaemonLogsParams) (DaemonLogsResult, error) {
+	var out DaemonLogsResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.12.0"), "daemon.logs", p, &out)
+	return out, err
+}
 func (v DaemonClient) Reindex(ctx context.Context, p DaemonReindexParams) (DaemonReindexResult, error) {
 	var out DaemonReindexResult
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "daemon.reindex", p, &out)
+	return out, err
+}
+func (v DaemonClient) Reload(ctx context.Context, p DaemonReloadParams) (DaemonReloadResult, error) {
+	var out DaemonReloadResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.12.0"), "daemon.reload", p, &out)
+	return out, err
+}
+func (v DaemonClient) Restart(ctx context.Context, p DaemonRestartParams) (DaemonRestartResult, error) {
+	var out DaemonRestartResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.12.0"), "daemon.restart", p, &out)
+	return out, err
+}
+func (v DaemonClient) Settings(ctx context.Context, p DaemonSettingsParams) (DaemonSettingsResult, error) {
+	var out DaemonSettingsResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.12.0"), "daemon.settings", p, &out)
 	return out, err
 }
 func (v DaemonClient) Status(ctx context.Context, p DaemonStatusParams) (DaemonStatusResult, error) {

@@ -148,6 +148,10 @@ func flags(c *Config) *flag.FlagSet {
 func Help(w io.Writer) { f := Flags(); f.SetOutput(w); f.PrintDefaults() }
 
 func Load(args []string) (Config, error) {
+	return load(args, nil)
+}
+
+func load(args []string, data []byte) (Config, error) {
 	var c Config
 	c.Mail.Policy = mailkit.DefaultPolicy()
 	c.Proxy.Enabled, c.Proxy.TranscriptBodies = true, true
@@ -183,7 +187,13 @@ func Load(args []string) (Config, error) {
 		}
 		c.File = filepath.Join(c.BaseDir, "config.yaml")
 	}
-	if err := read(&c, explicit); err != nil {
+	if data == nil {
+		data, err = readFile(c.File, explicit, 0)
+		if err != nil {
+			return c, err
+		}
+	}
+	if err := decode(&c, data); err != nil {
 		return c, err
 	}
 	values := LaunchFlags(&c)
@@ -201,26 +211,30 @@ func Load(args []string) (Config, error) {
 	return c, nil
 }
 
-func read(c *Config, explicit bool) error {
-	f, err := os.OpenFile(c.File, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+func readFile(path string, explicit bool, flags int) ([]byte, error) {
+	f, err := os.OpenFile(path, flags|os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if errors.Is(err, os.ErrNotExist) && !explicit {
-		return nil
+		return []byte{}, nil
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !info.Mode().IsRegular() || info.Size() > 1<<20 {
-		return errors.New("expected a regular configuration file of at most 1 MiB")
+		return nil, errors.New("expected a regular configuration file of at most 1 MiB")
 	}
 	data, err := io.ReadAll(io.LimitReader(f, 1<<20+1))
 	if err != nil || len(data) > 1<<20 {
-		return errors.New("cannot read configuration file")
+		return nil, errors.New("cannot read configuration file")
 	}
+	return data, nil
+}
+
+func decode(c *Config, data []byte) error {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(c); err == io.EOF {

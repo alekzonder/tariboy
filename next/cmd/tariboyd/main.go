@@ -36,7 +36,7 @@ func main() {
 	if err == nil {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		config.ScrubEnv()
-		err = daemon.Run(ctx, c)
+		err = daemon.Run(ctx, c, os.Args[1:]...)
 		stop()
 		unlock()
 	}

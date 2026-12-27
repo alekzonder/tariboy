@@ -7,8 +7,7 @@ import { createWorkspaces } from "../runtime/workspaces";
 import { Provider } from "../runtime/provider";
 import { Attention } from "../workbench/attention";
 import { Palette } from "../workbench/palette";
-import { Settings } from "../workbench/settings";
-import { useLayout } from "../workbench/inspector";
+import { Example as StudioExample } from "./daemon/example";
 
 export default { title: "Workbench" };
 const runtime = createRegistry();
@@ -28,15 +27,7 @@ runtime.register({
     });
   },
 });
-function Layout({ close }: { close: () => void }) {
-  return <Settings layout={useLayout()} close={close} />;
-}
-
-function Example({
-  panel,
-}: {
-  panel: "settings" | "palette" | "waiting" | "empty";
-}) {
+function Example({ panel }: { panel: "palette" | "waiting" | "empty" }) {
   const [workspaces] = useState(() =>
     createWorkspaces(createScenario("multiple-servers")),
   );
@@ -54,9 +45,7 @@ function Example({
         Open panel
       </Button>
       {open &&
-        (panel === "settings" ? (
-          <Layout close={close} />
-        ) : panel === "palette" ? (
+        (panel === "palette" ? (
           <Palette close={close} />
         ) : (
           <Attention close={close} items={panel === "empty" ? [] : items} />
@@ -66,6 +55,6 @@ function Example({
 }
 
 export const Commands = () => <Example panel="palette" />;
-export const LayoutSettings = () => <Example panel="settings" />;
+export const LayoutSettings = () => <StudioExample screen="core.interface" />;
 export const Requests = () => <Example panel="waiting" />;
 export const NoRequests = () => <Example panel="empty" />;

@@ -73,6 +73,7 @@ export async function daemon(origin: string, seed?: string) {
       TARIBOY_BASE_DIR: base,
       TARIBOY_RUNTIME_DIR: runtime,
       TARIBOY_SHELL_ENV: "1",
+      TARIBOY_SETTINGS_OPERATORS: "local",
     };
     child = spawn(
       bin + "/tariboyd",

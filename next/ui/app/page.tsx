@@ -1,6 +1,6 @@
 "use client";
 import { useState, useEffect } from "react";
-import { threads } from "../features/threads";
+import { core } from "../workbench/preferences";
 import { operations } from "../features/operations";
 import { Provider } from "../runtime/provider";
 import { createRegistry } from "../runtime/registry";
@@ -11,7 +11,7 @@ import { Workbench } from "../workbench/shell";
 export default function Page() {
   const [runtime] = useState(() => {
     const registry = createRegistry();
-    registry.register(threads);
+    registry.register(core);
     registry.register(operations);
     return { ...registry, model: createWorkspaces() };
   });

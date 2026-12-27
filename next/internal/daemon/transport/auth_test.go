@@ -244,3 +244,23 @@ func TestPublicRegistryFailsClosed(t *testing.T) {
 		t.Fatal("unclassified method exposed")
 	}
 }
+
+func TestSettingsRequireExplicitActiveOperator(t *testing.T) {
+	control := &Settings{}
+	valid := true
+	ctx := context.WithValue(t.Context(), credentialsKey{}, credentials{"user_one", func(bool) bool { return valid }})
+	for _, grants := range []string{"", "*", "local", "user_one_other"} {
+		t.Setenv("TARIBOY_SETTINGS_OPERATORS", grants)
+		if control.authorize(ctx) == nil {
+			t.Fatalf("granted access for %q", grants)
+		}
+	}
+	t.Setenv("TARIBOY_SETTINGS_OPERATORS", "local,user_one")
+	if err := control.authorize(ctx); err != nil {
+		t.Fatal(err)
+	}
+	valid = false
+	if control.authorize(ctx) == nil || control.authorize(t.Context()) == nil {
+		t.Fatal("missing or revoked identity accepted")
+	}
+}

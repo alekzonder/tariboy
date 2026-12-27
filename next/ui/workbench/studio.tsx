@@ -2,7 +2,13 @@ import { useEffect, useLayoutEffect, useState, useRef } from "react";
 import type { ReactNode } from "react";
 import { useThreadPages } from "../features/threads/pages";
 import type { useLayout } from "./inspector";
-import { Search, SquarePen, ArrowLeft, Settings2 } from "lucide-react";
+import {
+  Search,
+  SquarePen,
+  ArrowLeft,
+  Settings2,
+  Settings as Gear,
+} from "lucide-react";
 import {
   Skeleton,
   Button,
@@ -35,6 +41,7 @@ import {
 } from "../features/threads/archive";
 import { threadGet, archiveVersion } from "../features/threads/api";
 import { useWorkbench } from "../runtime/provider";
+import { Preferences } from "./daemon/preferences";
 import { WorkspaceMenu } from "./workspace";
 import { OperationServerPicker } from "../features/operations";
 import { Launch, type Project, basename } from "../features/threads/launch";
@@ -200,7 +207,6 @@ export type StudioOptions = {
 };
 type Props = StudioOptions & {
   layout: ReturnType<typeof useLayout>;
-  settings: ReactNode;
   tools: ReactNode;
   notices: ReactNode;
   search: () => void;
@@ -212,7 +218,6 @@ export function Studio({
   namespace = "",
   reset,
   layout,
-  settings,
   tools,
   notices,
   search,
@@ -221,6 +226,11 @@ export function Studio({
   const { route, group, model, profileKey, back, forward } = useWorkbench();
   const nav = useNavigation();
   const [dialog, open] = useState(false);
+  const preferences = route.screen?.path.split("/")[0] === "settings";
+  const origin = useRef(route.context);
+  useEffect(() => {
+    if (!preferences) origin.current = route.context;
+  }, [preferences, route.context]);
   const [initial, send] = useState<{
     path: string;
     text: string;
@@ -369,6 +379,24 @@ export function Studio({
       });
     else open(false);
   }
+  function returnToThreads() {
+    const { screen, workspaceId, serverId, params } = origin.current;
+    const target =
+      model.store.getState().groups.find((g) => g.id === workspaceId) ?? group;
+    if (
+      screen === "core.thread" &&
+      serverId &&
+      target.serverIds.includes(serverId) &&
+      target.id === workspaceId
+    )
+      nav.open(screen, { workspaceId, serverId, params });
+    else
+      nav.open(screen === "core.newThread" ? screen : "core.threads", {
+        workspaceId: target.id,
+      });
+  }
+  if (preferences)
+    return <Preferences returnTo={returnToThreads}>{children}</Preferences>;
   const index = rows.findIndex(
     (r) => r.serverId === serverId && r.thread.id === params.id,
   );
@@ -390,7 +418,9 @@ export function Studio({
             </div>
             <div className="studio-navigation">
               {navigation.content}
-              {settings}
+              <Link className="item studio-settings" screen="core.interface">
+                <Gear aria-hidden /> Settings
+              </Link>
             </div>
           </>
         }

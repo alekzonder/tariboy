@@ -112,6 +112,7 @@ func Open(path string, o Options) (*Log, error) {
 		l.Close()
 		return nil, err
 	}
+	l.SetLevel(o.Level)
 	l.Logger = slog.New(handler{log: l, component: o.Component})
 	return l, nil
 }

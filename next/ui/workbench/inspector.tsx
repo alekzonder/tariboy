@@ -39,6 +39,9 @@ export function useLayout(studio = false) {
     inspector: layout.inspector !== false,
     sidebarWidth: width(sizes?.sidebar),
     inspectorWidth: width(sizes?.inspector),
+    resize(panel: "sidebar" | "inspector", value: number) {
+      resize({ ...sizes, [panel]: width(value) });
+    },
     toggle(panel: "sidebar" | "inspector") {
       save({ ...layout, [panel]: !panels[panel] });
     },
@@ -46,7 +49,10 @@ export function useLayout(studio = false) {
   const groups = slots.map((slot) => {
     const rank = (id: string) =>
       order.includes(id) ? order.indexOf(id) : order.length;
-    const entries = widgets(slot)
+    const available = widgets(slot);
+    if (!studio && slot === "sidebar.navigation")
+      available.push(...widgets("settings.navigation"));
+    const entries = available
       .filter((w) => !studio || w.owner !== "core")
       .sort((a, b) => rank(a.id) - rank(b.id));
     const rows = entries.map(({ id, title }, index) => ({
@@ -93,5 +99,5 @@ export function useLayout(studio = false) {
       : null;
     return { slot, rows, content };
   });
-  return { panels, resize, groups };
+  return { panels, groups };
 }

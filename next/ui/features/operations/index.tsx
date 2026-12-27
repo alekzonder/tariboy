@@ -23,9 +23,10 @@ import {
   useWhileLoading,
   useQuery,
   useServers,
+  useWorkspaceContext,
   useWatch,
 } from "@tariboy/ui-sdk";
-import { ListChecks } from "lucide-react";
+import { ChevronRight, ListChecks } from "lucide-react";
 
 const list = {
   method: "daemon.operation.list",
@@ -77,6 +78,13 @@ export const operations = defineModule({
       path: "operations",
       component: Operations,
     });
+    screens.register({
+      id: "server",
+      title: "Operations",
+      scope: "server",
+      path: "settings/operations",
+      component: ServerOperations,
+    });
     commands.register({
       id: "list",
       title: "Operations",
@@ -85,11 +93,11 @@ export const operations = defineModule({
         !!ctx.apiAvailable?.({ api: "core", version }),
       execute: (_, nav) => nav.open("operations.list"),
     });
-    slots.register("sidebar.navigation", {
+    slots.register("settings.navigation", {
       id: "list",
       title: "Operations",
       component: () => (
-        <Link className="item studio-operations" screen="operations.list">
+        <Link className="item" screen="operations.list">
           <ListChecks aria-hidden />
           Operations
         </Link>
@@ -97,6 +105,16 @@ export const operations = defineModule({
     });
   },
 });
+
+function ServerOperations() {
+  const { serverId } = useWorkspaceContext();
+  return (
+    <div className="settings-page">
+      <h1>Operations</h1>
+      <History serverId={serverId!} />
+    </div>
+  );
+}
 
 function Failure({ error }: { error: Error }) {
   return (
@@ -186,6 +204,7 @@ function History({ serverId }: { serverId: string }) {
         data.map((op) => (
           <ListItem key={String(op.id)} onClick={() => select(op.id)}>
             {op.title || op.kind} · #{String(op.id)} · {op.status}
+            <ChevronRight aria-hidden style={{ marginLeft: "auto" }} />
           </ListItem>
         ))
       )}

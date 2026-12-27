@@ -70,6 +70,7 @@ export function Workbench({
   useEffect(() => {
     function key(event: KeyboardEvent) {
       if (
+        (studio && route.screen?.path.startsWith("settings")) ||
         event.defaultPrevented ||
         event.isComposing ||
         !(event.ctrlKey || event.metaKey) ||
@@ -83,7 +84,7 @@ export function Workbench({
     }
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, []);
+  }, [studio, route.screen]);
   const states = model.connections.states.getState();
   const servers = useServers();
   const recovering = group.serverIds.filter((id) => {
@@ -218,7 +219,6 @@ export function Workbench({
         <Studio
           {...studio}
           layout={layout}
-          settings={settings}
           notices={notices}
           search={() => open("palette")}
           tools={tools}
@@ -269,9 +269,7 @@ export function Workbench({
       {dialog === "palette" && (
         <Palette key={profileKey + availability} close={close} />
       )}
-      {dialog === "settings" && (
-        <Settings modern={!!studio} layout={layout} close={close} />
-      )}
+      {dialog === "settings" && <Settings layout={layout} close={close} />}
       {dialog === "attention" && <Attention items={items} close={close} />}
       {toast && <Toast key={toast.key}>{toast.message}</Toast>}
     </>

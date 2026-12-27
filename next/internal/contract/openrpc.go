@@ -13,7 +13,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
-const CoreVersion = "1.11.0"
+const CoreVersion = "1.12.0"
 const Version = "1.1.0"
 const Ref = "#/components/schemas/"
 
@@ -142,6 +142,8 @@ func (d *Document) method(owner string, decl rpckit.Method, cmd *commandkit.Comm
 		m.Watch = &Watch{Subscribe: "daemon.watch", Notify: "daemon.changed", Cancel: "daemon.unwatch", Events: decl.Watch.Events}
 	}
 	switch decl.Name {
+	case "daemon.restart":
+		m.Transports = []string{"http"}
 	case "daemon.streamed", "daemon.changed", "core.thread.events":
 		m.Transports = []string{"ws"}
 		m.Direction = "server-to-client"

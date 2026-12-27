@@ -270,6 +270,9 @@ func unavailable(method string) diagnostickit.Diagnostic {
 
 func (a *API) discover(ctx context.Context, r *core.Runtime) (Catalog, error) {
 	public := map[string]bool{"daemon.operation.start": true, "daemon.operation.preview": true, "daemon.status": true, "daemon.identity": true, "daemon.discover": true, "core.thread.watch": true, "daemon.stream": true, "daemon.watch": true, "daemon.unwatch": true}
+	for _, name := range []string{"daemon.settings", "daemon.configure", "daemon.reload", "daemon.restart", "daemon.logs"} {
+		public[name] = true
+	}
 	for _, cmd := range a.Commands {
 		public[cmd.Method] = true
 	}

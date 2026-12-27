@@ -31,6 +31,7 @@ const (
 )
 
 type Access struct {
+	Settings       *Settings
 	InstallationID string
 	AllowedOrigins []string
 	Kind           Listener

@@ -14,6 +14,7 @@ import (
 	"github.com/alekzonder/tariboy/next/core/shim"
 	"github.com/alekzonder/tariboy/next/internal/api"
 	"github.com/alekzonder/tariboy/next/internal/config"
+	"github.com/alekzonder/tariboy/next/internal/daemon/transport"
 	"github.com/alekzonder/tariboy/next/internal/version"
 	"github.com/alekzonder/tariboy/next/libs/aiproxy"
 	"github.com/alekzonder/tariboy/next/libs/diagnostickit"
@@ -23,7 +24,25 @@ import (
 	"github.com/google/uuid"
 )
 
-func Run(parent context.Context, c config.Config) (result error) {
+func Run(parent context.Context, c config.Config, args ...string) error {
+	for {
+		control := &transport.Settings{Config: c, Args: args, Restart: make(chan struct{})}
+		if err := run(parent, c, control); err != nil {
+			return err
+		}
+		if parent.Err() != nil {
+			return nil
+		}
+		select {
+		case <-control.Restart:
+			c = control.Next
+		default:
+			return nil
+		}
+	}
+}
+
+func run(parent context.Context, c config.Config, control *transport.Settings) (result error) {
 	policy, err := c.Operations.Policy()
 	if err != nil {
 		return err
@@ -115,7 +134,8 @@ func Run(parent context.Context, c config.Config) (result error) {
 	if err != nil {
 		return err
 	}
-	d := instance{runtime: r, proxy: proxy, logger: log.Logger, identity: id}
+	control.Log, control.Identity = log, id
+	d := instance{settings: control, runtime: r, proxy: proxy, logger: log.Logger, identity: id}
 	return d.serve(parent, c)
 }
 

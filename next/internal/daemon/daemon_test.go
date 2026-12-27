@@ -400,3 +400,67 @@ func TestSocketReplacement(t *testing.T) {
 		t.Fatal(info, err)
 	}
 }
+
+func TestWebSettings(t *testing.T) {
+	c := isolated(t)
+	t.Setenv("TARIBOY_SETTINGS_OPERATORS", "local")
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- Run(ctx, c, "--listen=", "--shim-bin=true", "--mail-bin=true") }()
+	client := rpckit.HTTPClient{Client: rpckit.UnixClient(c.Socket()), URL: "http://local/rpc"}
+	defer client.Client.CloseIdleConnections()
+	var state struct {
+		Instance, Revision string
+		Running, File      map[string]string
+	}
+	for {
+		if err := client.Call(ctx, "daemon.settings", struct{}{}, &state); err == nil {
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatal(err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	if state.Instance == "" || state.Revision == "" {
+		t.Fatal(state)
+	}
+	args := map[string]any{"instance": state.Instance, "revision": state.Revision, "changes": map[string]string{"logging.level": "warn"}}
+	if err := client.Call(ctx, "daemon.configure", args, &state); err != nil || state.File["logging.level"] != "warn" || state.Running["logging.level"] == "warn" {
+		t.Fatal(err, state)
+	}
+	if err := client.Call(ctx, "daemon.configure", args, nil); err == nil {
+		t.Fatal("stale write")
+	}
+	delete(args, "changes")
+	args["revision"] = state.Revision
+	if err := client.Call(ctx, "daemon.reload", args, &state); err != nil || state.Running["logging.level"] != "warn" {
+		t.Fatal(err, state)
+	}
+	var entries []struct{ Message string }
+	if err := client.Call(ctx, "daemon.logs", struct{}{}, &entries); err != nil || len(entries) == 0 {
+		t.Fatal(entries, err)
+	}
+	before := state.Instance
+	if err := client.Call(ctx, "daemon.restart", args, nil); err != nil {
+		t.Fatal(err)
+	}
+	for state.Instance == before && ctx.Err() == nil {
+		time.Sleep(25 * time.Millisecond)
+		_ = client.Call(ctx, "daemon.settings", struct{}{}, &state)
+	}
+	if state.Instance == before || state.Running["logging.level"] != "warn" {
+		t.Fatal("restart failed", state)
+	}
+	if err := client.Call(ctx, "daemon.restart", args, nil); err == nil {
+		t.Fatal("stale instance accepted")
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}

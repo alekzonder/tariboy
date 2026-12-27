@@ -1,10 +1,8 @@
 import { ArrowDown, ArrowUp } from "lucide-react";
 import {
   Sheet,
-  Panel,
   Choice,
   Caption,
-  Field,
   IconButton,
   SidebarActions,
   Select,
@@ -18,95 +16,67 @@ const labels = {
 };
 export function Settings({
   layout,
-  modern,
   close,
 }: {
-  modern?: boolean;
   layout: ReturnType<typeof useLayout>;
   close: () => void;
 }) {
-  const { panels, resize, groups } = layout;
-  const Container = modern ? Panel : Sheet;
   return (
-    <Container title="Layout settings" close={close}>
-      <div className="fields">
-        <strong>Panel widths on this device</strong>
-        {(["sidebar", "inspector"] as const).map((panel) => {
-          const title =
-            panel === "sidebar" ? "Sidebar width" : "Inspector width";
-          const size =
-            panels[panel === "sidebar" ? "sidebarWidth" : "inspectorWidth"];
-          return (
-            <Field key={panel} label={title} stacked>
-              <LayoutSelect
-                modern={modern}
-                options={[
-                  "200",
-                  "220",
-                  "246",
-                  "276",
-                  "280",
-                  "284",
-                  "320",
-                  "360",
-                  "400",
-                ]}
-                value={size}
-                aria-label={title}
-                change={(value) =>
-                  resize({
-                    sidebar: panels.sidebarWidth,
-                    inspector: panels.inspectorWidth,
-                    [panel]: Number(value),
-                  })
-                }
-              />
-            </Field>
-          );
-        })}
-        <p>Widths are in pixels and adapt to the available space.</p>
-        {groups.map(
-          ({ slot, rows }) =>
-            rows.length > 0 && (
-              <section key={slot}>
-                <Caption>{labels[slot]}</Caption>
-                {rows.map((row, index) => (
-                  <div key={row.id}>
-                    <SidebarActions>
-                      <strong style={{ overflowWrap: "anywhere", flex: 1 }}>
-                        {row.title}
-                      </strong>
-                      {rows.length > 1 && (
-                        <>
-                          <IconButton
-                            label={"Move " + row.title + " up"}
-                            icon={ArrowUp}
-                            disabled={!index}
-                            onClick={() => row.move(-1)}
-                          />
-                          <IconButton
-                            label={"Move " + row.title + " down"}
-                            icon={ArrowDown}
-                            disabled={index === rows.length - 1}
-                            onClick={() => row.move(1)}
-                          />
-                        </>
-                      )}
-                    </SidebarActions>
-                    <LayoutSelect
-                      modern={modern}
-                      options={["Visible", "Collapsed", "Hidden"]}
-                      aria-label={row.title + " visibility"}
-                      value={row.mode}
-                      change={(value) => row.show(value as typeof row.mode)}
-                    />
-                  </div>
-                ))}
-              </section>
-            ),
-        )}
-      </div>
-    </Container>
+    <Sheet title="Layout settings" close={close}>
+      <Sections layout={layout} />
+    </Sheet>
+  );
+}
+export function Sections({
+  layout: { groups },
+  modern,
+}: {
+  layout: ReturnType<typeof useLayout>;
+  modern?: boolean;
+}) {
+  return (
+    <div className="fields">
+      {groups.map(
+        ({ slot, rows }) =>
+          rows.length > 0 && (
+            <section key={slot}>
+              <Caption>{labels[slot]}</Caption>
+              {rows.map((row, index) => (
+                <div key={row.id}>
+                  <SidebarActions>
+                    <strong style={{ overflowWrap: "anywhere", flex: 1 }}>
+                      {row.title}
+                    </strong>
+                    {rows.length > 1 && (
+                      <>
+                        <IconButton
+                          label={"Move " + row.title + " up"}
+                          icon={ArrowUp}
+                          disabled={!index}
+                          onClick={() => row.move(-1)}
+                        />
+                        <IconButton
+                          label={"Move " + row.title + " down"}
+                          icon={ArrowDown}
+                          disabled={index === rows.length - 1}
+                          onClick={() => row.move(1)}
+                        />
+                      </>
+                    )}
+                  </SidebarActions>
+                  <LayoutSelect
+                    modern={modern}
+                    options={["Visible", "Collapsed", "Hidden"]}
+                    aria-label={row.title + " visibility"}
+                    value={row.mode}
+                    change={(value) => row.show(value as typeof row.mode)}
+                  />
+                </div>
+              ))}
+            </section>
+          ),
+      )}
+    </div>
   );
 }
 

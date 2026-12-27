@@ -85,7 +85,7 @@ async function connectB(page: Page, b: Daemon) {
   await page.getByLabel("Server URL").fill(b.url);
   await button("Add server").press("Enter");
   await expect(page.getByText("Connected", { exact: true })).toHaveCount(2);
-  await button("Close").press("Enter");
+  await button("Back to threads").press("Enter");
   await newThread(page);
 }
 
@@ -419,6 +419,10 @@ for (const width of [1366, 320]) {
       .toEqual(["Only A", "Temporary B", savedSettings]);
     await showSidebar(page);
     await button("Workspace settings").press("Enter");
+    await page
+      .locator(".canvas")
+      .getByRole("link", { name: /Studio B/ })
+      .click();
     await button("Forget Studio B").press("Enter");
     await button("Confirm deletion").press("Enter");
     await expect.poll(() => savedDrafts(page)).toEqual(["Only A"]);
@@ -1034,4 +1038,54 @@ test("keeps a 22 MiB upload across socket loss until explicit Send", async ({
   await expect(input).toHaveValue("Keep me");
   await expect(retry).toHaveCount(0);
   expect(sends).toHaveLength(1);
+});
+
+test("daemon settings save, reload, restart and read the selected log", async ({
+  page,
+  servers: { origin, a },
+}) => {
+  await page.goto(origin + "/w/default/threads");
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await showSidebar(page);
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await page.keyboard.press("Control+k");
+  const search = page.getByLabel("Search settings");
+  await expect(search).toBeFocused();
+  await search.fill("logging.level");
+  await page.getByLabel("All settings").check();
+  const level = page.getByLabel("Recording level", { exact: true });
+  await level.selectOption("debug");
+  await button("Show Recording level in Logging").click();
+  await expect(level).toBeFocused();
+  await button("Review changes").click();
+  await button("Save changes").click();
+  await expect(
+    page.getByText("Reload to apply the recording level."),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Daemon", exact: true }).click();
+  await button("Reload config").click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Reload config" })
+    .click();
+  await expect(page.getByText("Configuration reloaded.")).toBeVisible();
+  const client = createConnection({ baseUrl: a.url, auth: anonymous() });
+  try {
+    const api = createCoreClient(client).daemon;
+    const before = await api.settings({});
+    expect(before.running?.["logging.level"]).toBe("debug");
+    await button("Restart").click();
+    await button("Restart daemon").click();
+    await expect(page.getByText("Daemon restarted.")).toBeVisible({
+      timeout: 20000,
+    });
+    expect((await api.status({})).instance).not.toBe(before.instance);
+    await page.getByRole("link", { name: "Logs", exact: true }).click();
+    await expect(page.getByLabel("Daemon log entries")).toBeVisible();
+    await page.getByLabel("Search daemon logs").fill("no matching entry");
+    await expect(page.getByText("No matching entries.")).toBeVisible();
+  } finally {
+    client.close();
+  }
 });

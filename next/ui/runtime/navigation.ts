@@ -193,7 +193,9 @@ export function useHistory(
         ].slice(0, 8),
       );
     }
-    model.paths.set(workspaceId, { path, serverId: route.context.serverId });
+    // Workspace switching and Back to threads resume the work surface.
+    if (route.screen.path.split("/")[0] !== "settings")
+      model.paths.set(workspaceId, { path, serverId: route.context.serverId });
     model.select(workspaceId);
     if (location.pathname === "/")
       history.replaceState(history.state, "", path + model.search);

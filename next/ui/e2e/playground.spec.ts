@@ -402,7 +402,9 @@ test("preview filters choices and keeps settings centered over the thread", asyn
     page.getByRole("button", { name, exact: true });
   await button("Workspace settings").click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toHaveAccessibleName("Workspace settings");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add server" })).toBeVisible();
+  await button("Back to threads").click();
   const centered = () =>
     dialog.evaluate((el) =>
       Math.abs(
@@ -411,8 +413,7 @@ test("preview filters choices and keeps settings centered over the thread", asyn
           innerWidth,
       ),
     );
-  expect(await centered()).toBeLessThan(3);
-  await page.keyboard.press("Escape");
+
   await page.getByRole("button", { name: /^Model:/ }).click();
   const filter = page.getByRole("searchbox");
   await filter.fill("mini");
@@ -490,17 +491,48 @@ test("preview swaps Stop and Send and accepts a follow-up during generation", as
   await expect(send).toBeDisabled();
 });
 
-test("preview uses the same server menu for operations", async ({ page }) => {
-  await page.goto("/playground?scenario=studio&view=preview");
-  await page.getByRole("link", { name: "Operations" }).click();
-  await page.getByRole("button", { name: "Server: Studio A" }).click();
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("Enter");
-  await expect(
-    page.getByRole("button", { name: "Server: Studio B" }),
-  ).toBeVisible();
-  await expect(page.locator("select")).toHaveCount(0);
-});
+for (const width of [320, 1366]) {
+  test(
+    "Settings opens operations with the server menu at " + width + "px",
+    async ({ page }) => {
+      await page.setViewportSize({ width, height: 640 });
+      await page.goto("/playground?scenario=studio&view=preview");
+      if (width === 320)
+        await page.getByRole("button", { name: "Toggle sidebar" }).click();
+      const sidebar = page.getByLabel("Sidebar", { exact: true });
+      await expect(
+        sidebar.getByRole("link", { name: "Operations" }),
+      ).toHaveCount(0);
+      await sidebar
+        .getByRole("link", { name: "Settings", exact: true })
+        .press("Enter");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(
+        page.getByRole("heading", { name: "Interface" }),
+      ).toBeVisible();
+      const canvas = page.locator(".canvas");
+      await canvas.getByRole("link", { name: /Default/ }).click();
+      await canvas.getByRole("link", { name: /Studio B/ }).click();
+      const rail = async () => {
+        if (width === 320)
+          await page.getByRole("button", { name: "Toggle sidebar" }).click();
+      };
+      await rail();
+      await sidebar.getByRole("link", { name: "Operations" }).click();
+      await expect(page).toHaveURL(/s\/B\/m\/operations\/settings\/operations/);
+      await rail();
+      await page
+        .getByRole("button", { name: "Settings for: Default / Studio B" })
+        .click();
+      await page.getByRole("option", { name: "Default / Studio A" }).click();
+      await expect(page).toHaveURL(/s\/A\/m\/operations\/settings\/operations/);
+      await page.goBack();
+      await expect(page).toHaveURL(/s\/B\/m\/operations\/settings\/operations/);
+      await page.getByRole("button", { name: "Back to threads" }).click();
+      await expect(page.getByLabel("Message", { exact: true })).toBeVisible();
+    },
+  );
+}
 
 test("preview pages through both servers without losing the open conversation", async ({
   page,

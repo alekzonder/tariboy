@@ -33,6 +33,7 @@ type Record struct {
 
 type Log struct {
 	Logger  *slog.Logger
+	level   slog.LevelVar
 	mu      sync.Mutex
 	opts    Options
 	dir     *os.Root
@@ -86,7 +87,9 @@ type handler struct {
 	grouped         bool
 }
 
-func (h handler) Enabled(_ context.Context, l slog.Level) bool { return l >= h.log.opts.Level }
+func (l *Log) SetLevel(level slog.Level) { l.level.Set(level) }
+
+func (h handler) Enabled(_ context.Context, l slog.Level) bool { return l >= h.log.level.Level() }
 func (h *handler) attr(a slog.Attr) bool {
 	if !h.grouped && a.Value.Kind() == slog.KindString {
 		switch a.Key {

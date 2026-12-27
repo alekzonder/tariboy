@@ -208,6 +208,28 @@ body.tariboy {
     border-left: none;
     overflow-wrap: anywhere;
   }
+  .panel-divider {
+    grid-area: 2 / 2;
+    width: 10px;
+    z-index: 1;
+    cursor: col-resize;
+    touch-action: none;
+    user-select: none;
+    justify-self: start;
+    transform: translateX(-50%);
+  }
+  .inspector-divider {
+    justify-self: end;
+    transform: translateX(50%);
+  }
+  .panel-divider:is(:hover, :focus-visible, :active)::before {
+    content: "";
+    display: block;
+    height: 100%;
+    width: 2px;
+    margin: auto;
+    background: var(--tb-color-focus);
+  }
   .inspector dl > div {
     align-items: flex-start;
   }

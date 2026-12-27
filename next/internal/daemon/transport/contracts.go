@@ -13,6 +13,9 @@ import (
 
 func (s *Server) registerTransportMethods() error {
 	if s.access.Kind != Admin {
+		if err := s.access.Settings.register(s.reg); err != nil {
+			return err
+		}
 		if err := api.RegisterIdentity(s.reg); err != nil {
 			return err
 		}
