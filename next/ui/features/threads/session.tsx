@@ -22,7 +22,9 @@ import {
   useQuery,
 } from "@tariboy/ui-sdk";
 import type {
+  CoreAgentGetResult,
   CoreHarnessInspectResult,
+  SchemaCoreHarnessField,
   CoreThreadGetResult as Thread,
   CoreThreadUpdateParams,
 } from "@tariboy/core-client";
@@ -69,12 +71,49 @@ type Controls = {
 type SessionProps = {
   preferences?: NewThreadSettings;
   thread?: Thread;
+  agent?: Partial<CoreAgentGetResult>;
   serverId: string;
   server: string;
   cwd: string;
   busy: boolean;
   children: (choices: Controls) => ReactNode;
 };
+
+export function sessionChoice(
+  key: "model" | "effort",
+  value: string,
+  field: Partial<SchemaCoreHarnessField> | undefined,
+  change: (choice: string) => void,
+  context: "thread" | "agent" | "launch" = "agent",
+): Control {
+  const format = key === "effort" ? capitalize : (v: string) => v;
+  const fallback =
+    context === "thread" || field?.Default === "native"
+      ? ""
+      : (field?.Default ?? "");
+  return {
+    label: capitalize(key),
+    value,
+    custom:
+      field?.Support !== "unsupported" &&
+      (key === "model" ||
+        !(field?.Support === "supported" && field.Values?.length)),
+    options: [
+      {
+        value: "",
+        label: fallback
+          ? "Default · " + format(fallback)
+          : context !== "launch"
+            ? "Harness default"
+            : capitalize(key),
+      },
+      ...(field?.Values ?? [])
+        .filter(Boolean)
+        .map((value) => ({ value, label: format(value) })),
+    ],
+    change: (choice) => change(choice.trim()),
+  };
+}
 
 export function needsModel(data?: CoreHarnessInspectResult) {
   return !!data?.RequiresProxyModel && data.Fields?.model?.Default === "";
@@ -99,6 +138,7 @@ export function settingProblem(
 
 export function SessionChoices({
   preferences,
+  agent,
   thread,
   serverId,
   server,
@@ -113,14 +153,19 @@ export function SessionChoices({
     api: "core",
     version: harnessInspect.version,
   });
+  const initial = thread ?? agent;
+  const mode =
+    agent?.execution_mode === "exec" || agent?.execution_mode === "tmux"
+      ? agent.execution_mode
+      : "session";
   const names = (list.data ?? [])
-    .filter((h) => h.Installed && h.Modes?.includes("session"))
+    .filter((h) => h.Installed && h.Modes?.includes(mode))
     .map((h) => h.Harness);
-  const [values, edit] = useState<Partial<Params>>({});
+  const [values, edit] = useState<Partial<Params> & { switched?: boolean }>({});
   const selected = preferences?.lastHarness;
   const name =
     values.harness ??
-    thread?.harness ??
+    initial?.harness ??
     (selected && names.includes(selected) ? selected : (names[0] ?? ""));
   const saved = preferences?.harnesses[name];
   function change(
@@ -133,16 +178,18 @@ export function SessionChoices({
   const requested =
     saved?.permission_mode ??
     values.permission_mode ??
-    (thread ? (thread.permission_mode ?? "") : "ask");
-  const model = saved?.model ?? values.model ?? thread?.model ?? "";
-  const effort = saved?.effort ?? values.effort ?? thread?.effort ?? "";
+    (initial?.harness ? (initial.permission_mode ?? "") : "ask");
+  const model = saved?.model ?? values.model ?? initial?.model ?? "";
+  const effort = saved?.effort ?? values.effort ?? initial?.effort ?? "";
   const locked =
     !!thread?.request_id ||
     thread?.status === "starting" ||
     thread?.status === "generating";
   // Editing a path can spawn a native process for every keystroke.
   const [typed, inspect] = useState(cwd);
-  const directory = thread ? typed : cwd;
+  const directory = initial ? typed : cwd;
+  const validDirectory =
+    cwd.startsWith("/") || (!!agent?.name && !agent.cwd && !cwd);
   useEffect(() => {
     if (cwd === directory) return;
     const timer = setTimeout(() => inspect(cwd), 220);
@@ -156,13 +203,28 @@ export function SessionChoices({
   ) {
     const fields = data?.Fields ?? previous;
     const modes = fields?.permission_mode?.Values ?? [];
-    const keep = !!thread && name === thread.harness && !requested;
+    const keep = name === initial?.harness && !requested;
     const valid =
       !loading &&
       !error &&
       data?.Installed &&
-      data.Mode === "session" &&
-      (!preferences || data.Harness === name);
+      data.Mode === mode &&
+      data.Harness === name &&
+      (!agent || !data.Stale);
+    if (values.switched && valid) {
+      const field = fields?.model;
+      const supported =
+        field?.Support !== "unsupported" &&
+        (!field?.Values?.length ||
+          field.Values.includes(model) ||
+          field.Default === model);
+      edit({
+        ...values,
+        switched: false,
+        model: supported ? model : "",
+        effort: settingProblem(data, effort) ? "" : effort,
+      });
+    }
     const permission =
       (valid && modes.includes(requested)) || locked ? requested : "";
     const enabled = !!valid && !busy && !list.stale && !inspection.stale;
@@ -176,7 +238,7 @@ export function SessionChoices({
       if (!names.length)
         return (
           <ValidationMessage>
-            No session harness is installed on this server.
+            No {mode} harness is installed on this server.
           </ValidationMessage>
         );
       if (!names.includes(name))
@@ -186,7 +248,7 @@ export function SessionChoices({
           </ValidationMessage>
         );
       if (!cwd && !thread) return null;
-      if (!cwd.startsWith("/"))
+      if (!validDirectory)
         return (
           <ValidationMessage>
             Enter an absolute path on this server.
@@ -211,37 +273,21 @@ export function SessionChoices({
 
     function custom(key: "model" | "effort", value: string): Control {
       const field = fields?.[key];
-      const format = key === "effort" ? capitalize : (v: string) => v;
-      const fallback =
-        thread || field?.Default === "native" ? "" : (field?.Default ?? "");
       const correctModel = !busy && !!error && key === "model" && !!value;
       return {
-        label: capitalize(key),
-        value,
-        custom:
-          key === "model" ||
-          (field?.Support !== "unsupported" &&
-            !(field?.Support === "supported" && field.Values?.length)),
+        ...sessionChoice(
+          key,
+          value,
+          field,
+          (choice) => change(key, choice),
+          thread ? "thread" : agent ? "agent" : "launch",
+        ),
         busy: key === "model" && loading && !!previous,
         placeholder: list.isLoading || (!!loading && !previous),
         disabled:
           (!enabled && !correctModel) ||
           (field?.Support === "unsupported" && !value) ||
           (key === "effort" && needsModel(data)),
-        options: [
-          {
-            value: "",
-            label: fallback
-              ? "Default · " + format(fallback)
-              : thread
-                ? "Harness default"
-                : capitalize(key),
-          },
-          ...(field?.Values ?? [])
-            .filter(Boolean)
-            .map((value) => ({ value, label: format(value) })),
-        ],
-        change: (choice) => change(key, choice.trim()),
       };
     }
     return children({
@@ -262,7 +308,17 @@ export function SessionChoices({
         change: (harness) => {
           if (preferences) preferences.accept(harness);
           else if (harness !== name)
-            edit({ harness, model: "", effort: "", permission_mode: "ask" });
+            edit(
+              agent
+                ? {
+                    harness,
+                    model,
+                    effort,
+                    permission_mode: requested || "ask",
+                    switched: true,
+                  }
+                : { harness, model: "", effort: "", permission_mode: "ask" },
+            );
         },
       },
       model: custom("model", model),
@@ -296,15 +352,15 @@ export function SessionChoices({
     !list.error &&
     !list.isLoading &&
     names.includes(name) &&
-    cwd.startsWith("/") &&
+    validDirectory &&
     cwd === directory;
   const inspection = useQuery(
     harnessInspect,
-    { cwd, name, model, mode: "session" },
+    { cwd, name, model, mode },
     { serverId: enabled ? serverId : "" },
   );
   const previous = useWhileLoading(
-    JSON.stringify([serverId, profileId, cwd, name]),
+    JSON.stringify([serverId, profileId, cwd, name, mode]),
     enabled ? inspection.data?.Fields : undefined,
     enabled && inspection.isLoading,
   );

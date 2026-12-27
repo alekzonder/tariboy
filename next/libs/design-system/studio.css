@@ -1132,3 +1132,21 @@
     }
   }
 }
+
+.tariboy .studio.agent-settings {
+  display: contents;
+  > dialog.panel {
+    width: min(560px, 100vw - 24px);
+    height: min(752px, 100dvh - 32px);
+    .panel-body,
+    form {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      min-height: 0;
+    }
+    .fields {
+      padding: 4px;
+    }
+  }
+}
