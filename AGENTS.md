@@ -247,6 +247,17 @@ Generated UI rules:
 
 ## Designer and developer roles
 
+**Every UI design change must start in Storybook**, including minor visual fixes.
+
+1. Create or update the component in Storybook. Use a mockup if the component
+   depends on application logic. Add or update stories with realistic examples
+   and verify every supported state, including loading, empty, error, disabled,
+   hover and focus where applicable.
+2. Show the stories to the user and wait for explicit design approval. Make
+   any requested revisions in Storybook and present them again for approval.
+3. Only after approval, implement the agreed design in the application and
+   connect it to real data and logic.
+
 A designer agent (`tariboy-designer`) changes the UI visually in Storybook. A
 developer agent connects the same components to data and logic. Each path has
 one owner. The full rules and the handoff format are in `docs/docs/architecture/web-ui.mdx`
