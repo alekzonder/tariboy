@@ -339,6 +339,9 @@ func (s *Threads) sendRequest(ctx context.Context, p ThreadSend, principal, batc
 			return harnesskit.ErrBusy
 		}
 		q := shim.SessionRequest{Method: "send", Text: p.Text, ClientRequestID: p.ClientRequestID, RequestID: p.RequestID}
+		if t.SessionID == "" && t.Title == "" && t.NativeTitle == "" {
+			q.TitleBytes = len(p.Text)
+		}
 		if steer {
 			q.Method = "steer"
 		} else if batchID != "" {

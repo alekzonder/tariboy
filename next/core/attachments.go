@@ -300,6 +300,9 @@ func (s *Threads) deliverAttachments(ctx context.Context, t *Thread, q shim.Sess
 	if q.Text != b.Suffix && (len(q.Text) <= len(b.Suffix)+2 || !strings.HasSuffix(q.Text, "\n\n"+b.Suffix)) {
 		return reply, ErrAttachmentInvalid
 	}
+	if q.TitleBytes > 0 {
+		q.TitleBytes = max(0, len(q.Text)-len(b.Suffix)-2)
+	}
 	if ready && b.ExpiresAt <= time.Now().UTC().Format(time.RFC3339) {
 		return reply, ErrAttachmentConflict
 	}

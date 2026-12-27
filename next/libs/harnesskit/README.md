@@ -227,6 +227,13 @@ a lookup with up to three retries. OpenCode's timestamped `New session`
 placeholder does not count as a name. These reads use the running process
 and never submit a prompt.
 
+After the first accepted prompt in a new unnamed standalone Codex session,
+call `Session.GenerateTitle(prompt)` to opt into one additional model
+request. This requires a verified proxy. The ephemeral read-only turn
+uses the same model and does not publish events or change the active
+turn. If the main thread is still unnamed, Codex saves the generated name.
+Failures leave the conversation usable.
+
 `Config.ReadHistoryWithTitle(ctx)` reads an offline history with optional
 title metadata. It reuses the same process, tries Codex thread/read or
 advertised ACP session/list, and reads Claude title entries from the

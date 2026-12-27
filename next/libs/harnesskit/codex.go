@@ -90,7 +90,15 @@ func (s *Session) openCodex(ctx context.Context, c Config) error {
 	if err != nil {
 		return err
 	}
-	return s.confirmCodex(c, p, r)
+	if err := s.confirmCodex(c, p, r); err != nil {
+		return err
+	}
+	if method == "thread/start" && !s.iteration && c.Proxy != nil && s.caps.Model != "" {
+		s.mu.Lock()
+		s.autoTitle = &codexTitle{providers: child(config, "model_providers"), model: s.caps.Model}
+		s.mu.Unlock()
+	}
+	return nil
 }
 
 func sameDirectory(requested, actual string) bool {
@@ -219,6 +227,9 @@ func (s *Session) codexFailure(e object) {
 func (s *Session) codexUpdate(f frame) {
 	p := f.Params
 	if s.id == "" || str(p, "threadId") != s.id {
+		if job := s.autoTitle; job != nil && job.turn != "" && str(p, "threadId") == job.id {
+			s.codexTitleUpdate(job, f)
+		}
 		return
 	}
 	if f.Method == "thread/name/updated" {

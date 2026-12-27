@@ -512,3 +512,57 @@ func TestThreadSendCorrelation(t *testing.T) {
 		t.Fatal("wrong send correlation", ack, first, secondAck, second)
 	}
 }
+
+func TestThreadCodexAutoTitle(t *testing.T) {
+	ctx := t.Context()
+	o := iterationOptions(t, "exit 1")
+	bin, _ := filepath.Abs("internal/testdata")
+	o.Environment = append(o.Environment, "PATH="+bin+":/bin:/usr/bin")
+	o.PrepareThread = func(context.Context, string, string, string) (string, error) {
+		return "http://127.0.0.1:1/secret/v1", nil
+	}
+	r := runtimeForIteration(t, o)
+	for _, tc := range []struct {
+		manual string
+		attach bool
+	}{{}, {manual: "Manual"}, {attach: true}} {
+		manual := tc.manual
+		a, err := r.Threads.Create(ctx, core.ThreadConfig{CWD: t.TempDir(), Harness: "codex", Model: "auto-title", Title: manual})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Threads.Unload(ctx, a.ID)
+		for i, text := range []string{"Как смазать цепь?", "Ещё вопрос"} {
+			p := core.ThreadSend{ID: a.ID, Text: text, ClientRequestID: text}
+			if tc.attach && i == 0 {
+				batch, uploadErr := r.Threads.UploadAttachments(ctx, "alice", core.AttachmentUpload{
+					ThreadID: a.ID, CWD: a.CWD, InstallationID: "daemon", PrincipalID: "alice",
+					Files: []core.AttachmentFile{{Name: "private.log", Size: 3}},
+				}, receiveAttachments)
+				if uploadErr != nil {
+					t.Fatal(uploadErr)
+				}
+				p.Text += "\n\n" + batch.Suffix
+				_, err = r.Threads.SendAttachments(ctx, p, "alice", batch.BatchID)
+			} else {
+				_, err = r.Threads.SendRequest(ctx, p)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			awaitIteration(t, func() bool {
+				got, err := r.Threads.Get(ctx, a.ID)
+				return err == nil && got.SessionID == "id1" && got.Reason == "completed" &&
+					got.Title == manual && (manual != "" || got.NativeTitle == "Уход за велосипедом")
+			})
+		}
+		data, err := os.ReadFile(filepath.Join(a.CWD, "title-requests"))
+		if manual != "" {
+			if !os.IsNotExist(err) {
+				t.Fatal("generated a title for a named thread")
+			}
+		} else if err != nil || strings.Count(string(data), "Как смазать цепь?") != 1 || strings.Contains(string(data), "Ещё вопрос") || strings.Contains(string(data), "Attachments (") {
+			t.Fatal(string(data), err)
+		}
+	}
+}

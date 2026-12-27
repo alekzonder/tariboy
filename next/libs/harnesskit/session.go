@@ -44,6 +44,7 @@ type Event struct {
 }
 
 type Session struct {
+	autoTitle                            *codexTitle
 	title                                *string
 	listTitles                           bool
 	titleRead                            context.CancelFunc
