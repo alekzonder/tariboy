@@ -17,6 +17,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { defaults, sections, settings, validate } from "./config";
+import { issues, SettingsIssue, Unavailable } from "./issue";
 import { Logs } from "./logs";
 import "./daemon.css";
 import { useStore } from "zustand";
@@ -37,6 +38,7 @@ type Props = {
   page?: string;
   results?: typeof sections;
   global?: boolean;
+  connection: () => void;
   jump: (name: string, field?: string, id?: string) => void;
 };
 
@@ -52,20 +54,33 @@ export function Daemon(props: Props) {
     !state?.profileId ||
     (!profile.identity && profile.transport)
   ) {
+    if (state?.status === "connecting")
+      return (
+        <p className="daemon-info" role="status">
+          Connecting to {server}…
+        </p>
+      );
     return (
-      <p className="daemon-info">
-        {server} ·{" "}
-        {state?.status === "connecting"
-          ? "Connecting…"
-          : "Open Connection to sign in or reconnect."}
-      </p>
+      <SettingsIssue
+        page={!props.results}
+        title={"Connect to " + server}
+        message="Sign in or reconnect to view daemon settings."
+      >
+        <div className="daemon-actions">
+          <Button variant="outlined" onClick={props.connection}>
+            Open connection
+          </Button>
+        </div>
+      </SettingsIssue>
     );
   }
   if (state.status === "connected" && !compatible(state.apis.core, "1.12.0")) {
     return (
-      <p className="daemon-info">
-        {server} · Daemon settings require Core API 1.12 or later.
-      </p>
+      <SettingsIssue
+        page={!props.results}
+        title={"Update " + server}
+        message="Daemon settings require Core API 1.12 or later. Ask the host administrator to update the daemon."
+      />
     );
   }
   return (
@@ -86,25 +101,32 @@ function Editor({
   results,
   global,
   jump,
+  connection,
   rpc,
   connected,
   server,
 }: Props & { rpc: RpcClient; connected: boolean; server: string }) {
   const { model } = useWorkbench();
   const { sample } = useContext(SettingsStart);
-  const { store, request, api } = settingsFor(rpc);
+  const { store, request, api, deny } = settingsFor(rpc);
   const { snapshot, changes, dialog, notice, busy, error } = useStore(store);
   const logs = page === "core.logs";
   const service = page === "core.daemon";
   const config = !logs && !service;
   const show = (dialog: string) => store.setState({ dialog });
-  const close = () => show("");
+  const close = () => {
+    if (!busy)
+      store.setState({
+        dialog: undefined,
+        error: error === "save" ? undefined : error,
+      });
+  };
   const wasConnected = useRef(connected);
   useEffect(() => {
     const reconnect = connected && !wasConnected.current;
     wasConnected.current = connected;
     if (
-      (!store.getState().snapshot || reconnect) &&
+      ((!store.getState().snapshot && !store.getState().error) || reconnect) &&
       connected &&
       !Object.keys(store.getState().changes).length &&
       !store.getState().busy
@@ -116,22 +138,45 @@ function Editor({
     const timeout = setTimeout(() => void request("read"), 1200);
     return () => clearTimeout(timeout);
   }, [busy, connected, request]);
-  const retry = () =>
-    connected ? void request("read") : void model.reconnect(serverId);
-  const failure = error && (
-    <div role="alert" className="daemon-actions">
-      {server} · {error}
-      <Button onClick={retry}>Refresh settings</Button>
-    </div>
-  );
-  if (!snapshot)
-    return (
-      failure || (
-        <p className="daemon-info">
-          {server} · {connected ? "Loading settings…" : "Disconnected"}
+  const retry = () => (connected ? request("read") : model.reconnect(serverId));
+  const failureRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (error && !results)
+      failureRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [error, results]);
+  if (!snapshot) {
+    if (connected && !error)
+      return (
+        <p role="status" className="daemon-info">
+          Loading settings for {server}…
         </p>
-      )
+      );
+    const issue = connected && error ? error : "connection";
+    return (
+      <Unavailable
+        key={issue}
+        issue={issue}
+        server={server}
+        compact={!!results}
+        checking={!!busy}
+        retry={retry}
+        connection={connection}
+      />
     );
+  }
+  const failedSave = error === "save";
+  const refreshRequired = !!error && !failedSave;
+  const failure = error && error !== "denied" && (
+    <SettingsIssue title={issues[error][0]} message={issues[error][1]}>
+      {refreshRequired && (
+        <div className="daemon-actions">
+          <Button variant="outlined" disabled={!!busy} onClick={retry}>
+            {connected ? "Refresh settings" : "Reconnect"}
+          </Button>
+        </div>
+      )}
+    </SettingsIssue>
+  );
   const running = values(snapshot.running);
   const next = values(snapshot.next);
   const saved = { ...next, ...snapshot.file };
@@ -144,7 +189,7 @@ function Editor({
   const dirty = settings.filter((f) => draft[f.key] !== saved[f.key]);
   const waiting = settings.filter((f) => next[f.key] !== running[f.key]);
   const errors = validate(draft);
-  const invalid = !!Object.keys(errors).length;
+  const firstError = sections.find((s) => s.fields.some((f) => errors[f.key]));
   const status =
     busy === "restart" ? "Restarting" : connected ? "Running" : "Disconnected";
   const message = waiting.some((f) => f.key !== level)
@@ -193,7 +238,7 @@ function Editor({
           </div>
           {sample ? (
             <span className="daemon-sample">Mock data</span>
-          ) : (
+          ) : refreshRequired ? null : (
             <IconButton
               icon={RefreshCw}
               label="Refresh settings"
@@ -203,7 +248,7 @@ function Editor({
           )}
         </div>
       )}
-      {failure}
+      {failure && !dialog && <div ref={failureRef}>{failure}</div>}
       {(!connected || busy === "restart") && (
         <p role="status" className="daemon-info">
           {status === "Restarting"
@@ -235,7 +280,9 @@ function Editor({
               <>
                 <Button
                   variant="outlined"
-                  disabled={!!busy || !connected || !!dirty.length}
+                  disabled={
+                    !!busy || !connected || !!dirty.length || refreshRequired
+                  }
                   onClick={() => show("Reload config")}
                 >
                   <RefreshCw aria-hidden />
@@ -243,7 +290,9 @@ function Editor({
                 </Button>
                 <Button
                   variant="outlined"
-                  disabled={!!busy || !connected || !!dirty.length}
+                  disabled={
+                    !!busy || !connected || !!dirty.length || refreshRequired
+                  }
                   onClick={() => show("Restart daemon")}
                 >
                   <RotateCcw aria-hidden />
@@ -257,7 +306,7 @@ function Editor({
       {logs && (
         <div className="daemon-content">
           <h2>Daemon logs</h2>
-          <Logs offline={!connected} api={api} />
+          <Logs offline={!connected} api={api} deny={deny} />
         </div>
       )}
       {config && (
@@ -365,15 +414,20 @@ function Editor({
           <div className="daemon-actions" role="status">
             {global && <strong>{server}</strong>}
             {dirty.length ? (
-              invalid ? (
-                <span className="danger">
-                  Fix errors in{" "}
-                  {sections
-                    .filter((s) => s.fields.some((f) => errors[f.key]))
-                    .map((s) => s.name)
-                    .join(", ")}
-                  .
-                </span>
+              firstError ? (
+                <Button
+                  className="danger"
+                  onClick={() =>
+                    jump(
+                      firstError.name,
+                      firstError.fields.find((f) => errors[f.key])?.key,
+                      serverId,
+                    )
+                  }
+                >
+                  <ArrowUpRight aria-hidden />
+                  Fix errors in {firstError.name}
+                </Button>
               ) : (
                 dirty.length +
                 " unsaved " +
@@ -404,7 +458,13 @@ function Editor({
               )}
               <Button
                 variant="action"
-                disabled={!dirty.length || invalid || !connected || !!busy}
+                disabled={
+                  !dirty.length ||
+                  !!firstError ||
+                  !connected ||
+                  !!busy ||
+                  refreshRequired
+                }
                 onClick={() => show("Review changes")}
               >
                 Review changes
@@ -428,6 +488,7 @@ function Editor({
                 Save to {snapshot.path} on {server}. The running daemon will
                 keep its current settings.
               </p>
+              {failure}
               <dl>
                 {dirty.map((f) => (
                   <div key={f.key}>
@@ -474,8 +535,8 @@ function Editor({
             </p>
           )}
           <div className="daemon-actions daemon-confirm">
-            <Button variant="outlined" onClick={close}>
-              Cancel
+            <Button variant="outlined" disabled={!!busy} onClick={close}>
+              {failedSave ? "Back to editing" : "Cancel"}
             </Button>
             <Button
               variant="action"
@@ -483,7 +544,13 @@ function Editor({
               disabled={!connected || !!busy}
               onClick={confirm}
             >
-              {dialog === "Review changes" ? "Save changes" : dialog}
+              {busy === "save"
+                ? "Saving…"
+                : failedSave
+                  ? "Try saving again"
+                  : dialog === "Review changes"
+                    ? "Save changes"
+                    : dialog}
             </Button>
           </div>
         </Panel>

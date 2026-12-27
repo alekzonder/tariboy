@@ -2,12 +2,16 @@ import { useState, useEffect } from "react";
 import { Button, SearchInput, Select } from "@tariboy/design-system";
 import { RefreshCw, Search } from "lucide-react";
 
+import { RpcError } from "@tariboy/client";
+import { SettingsIssue } from "./issue";
 import type { DaemonLogsResult, createCoreClient } from "@tariboy/core-client";
 export function Logs({
   offline,
   api,
+  deny,
 }: {
   offline: boolean;
+  deny: () => void;
   api: ReturnType<typeof createCoreClient>["daemon"];
 }) {
   const [rowsData, set] = useState<DaemonLogsResult>(null);
@@ -26,15 +30,18 @@ export function Logs({
           set(rows);
           fail(false);
         },
-        () => {
-          if (!controller.signal.aborted) fail(true);
+        (reason) => {
+          if (controller.signal.aborted) return;
+          if (reason instanceof RpcError && reason.code === -32003)
+            return deny();
+          fail(true);
         },
       )
       .finally(() => {
         if (!controller.signal.aborted) load(false);
       });
     return () => controller.abort();
-  }, [api, offline, refresh]);
+  }, [api, offline, refresh, deny]);
   const records = (rowsData ?? [])
     .map((r) => [
       r.time,
@@ -79,18 +86,29 @@ export function Logs({
           onClick={() => update(refresh + 1)}
         >
           <RefreshCw aria-hidden />
-          Refresh
+          {busy ? "Loading…" : "Refresh"}
         </Button>
       </div>
+      {error && (
+        <SettingsIssue
+          title={
+            records.length ? "Couldn’t refresh logs" : "Couldn’t load logs"
+          }
+          message={
+            records.length
+              ? "You can still search the last entries. Select Refresh to try again."
+              : "Check the connection and log file on the host, then select Refresh."
+          }
+        />
+      )}
       <div className="log-meta" role="status">
         {rows.length} matching {rows.length === 1 ? "entry" : "entries"} ·{" "}
-        {busy ? "Loading…" : "Latest " + records.length + " · UTC"}
+        {busy
+          ? "Loading…"
+          : (error ? "Previously loaded " : "Latest ") +
+            records.length +
+            " · UTC"}
       </div>
-      {error && (
-        <p role="alert">
-          Could not refresh logs. Check the connection and permissions.
-        </p>
-      )}
       {rows.length ? (
         <ol aria-label="Daemon log entries">
           {rows.map(([time, severity, source, text], index) => (

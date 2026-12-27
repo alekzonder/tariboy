@@ -6,12 +6,29 @@ import { RpcError, type RpcClient } from "@tariboy/client";
 import { createStore } from "zustand/vanilla";
 import { defaults, settings, type Values } from "./config";
 
+type Action = "read" | "save" | "reload" | "restart";
+export type Issue =
+  Action | "denied" | "conflict" | "unknown" | "connection" | "timeout";
+
+function failure(action: Action, error: unknown): Issue {
+  if (error instanceof RpcError) {
+    if (error.code === -32003) return "denied";
+    if (error.code === -32001) return "conflict";
+    return action;
+  }
+  if (action !== "read") return "unknown";
+  return (error instanceof Error || error instanceof DOMException) &&
+    error.name === "TimeoutError"
+    ? "timeout"
+    : "connection";
+}
+
 export type State = {
   snapshot?: DaemonSettingsResult;
   changes: Values;
   busy?: string;
   notice?: string;
-  error?: string;
+  error?: Issue;
   dialog?: string;
 };
 
@@ -48,20 +65,30 @@ function createSettings(rpc: RpcClient) {
   const api = createCoreClient(rpc).daemon;
   const store = createStore<State>(() => ({ changes: {} }));
   const set = store.setState;
-  async function request(
-    action: "read" | "save" | "reload" | "restart",
-    changes?: Values,
-  ) {
-    const { snapshot, busy } = store.getState();
+  let generation = 0;
+  function deny() {
+    generation++;
+    set({
+      snapshot: undefined,
+      changes: {},
+      dialog: undefined,
+      busy: undefined,
+      error: "denied",
+      notice: undefined,
+    });
+  }
+  async function request(action: Action, changes?: Values) {
+    const { snapshot, busy, error, dialog } = store.getState();
+    if (action !== "read" && (!snapshot || (error && error !== "save"))) return;
     if (busy && !(busy === "restart" && action === "read")) return;
+    const started = generation;
     const target = {
       instance: snapshot?.instance ?? "",
       revision: snapshot?.revision ?? "",
     };
     set({
       busy: action,
-      error: undefined,
-      dialog: undefined,
+      dialog: action === "save" ? dialog : undefined,
       notice: undefined,
     });
     try {
@@ -75,6 +102,8 @@ function createSettings(rpc: RpcClient) {
           : action === "reload"
             ? await api.reload(target)
             : await api.settings({});
+      // A concurrent log request can revoke access while this call is pending.
+      if (started !== generation) return;
       const restarted = snapshot && snapshot.instance !== data.instance;
       if (busy === "restart" && !restarted) {
         set({ busy: "restart" });
@@ -90,23 +119,22 @@ function createSettings(rpc: RpcClient) {
               : undefined;
       set({
         snapshot: data,
+        error: undefined,
+        dialog: undefined,
         busy: undefined,
         notice,
         ...(action === "save" ? { changes: {} } : {}),
       });
     } catch (error) {
-      const denied = error instanceof RpcError && error.code === -32003;
+      if (started !== generation) return;
+      const issue = failure(action, error);
+      if (issue === "denied") return deny();
       set({
         busy: undefined,
-        error:
-          error instanceof RpcError
-            ? error.message
-            : action === "read"
-              ? "Could not read settings. Check the connection."
-              : "Response lost. Check the server before trying again.",
-        ...(denied ? { snapshot: undefined, changes: {} } : {}),
+        error: issue,
+        dialog: issue === "save" ? dialog : undefined,
       });
     }
   }
-  return { store, request, api };
+  return { store, request, api, deny };
 }

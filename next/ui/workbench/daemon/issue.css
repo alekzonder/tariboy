@@ -1,0 +1,140 @@
+.tariboy .studio.daemon-settings .settings-issue {
+  margin-block: 16px;
+  padding: 16px;
+  background: var(--tb-color-sidebar);
+  border: var(--divider);
+  border-radius: var(--tb-radius-frame);
+  overflow-wrap: anywhere;
+
+  .failure {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: flex-start;
+    gap: 10px;
+    background: none;
+    color: var(--tb-color-ink);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    text-align: left;
+  }
+  .failure > svg {
+    width: 18px;
+    height: 18px;
+    margin-top: 2px;
+    color: var(--tb-color-danger);
+  }
+  h1,
+  .failure h2 {
+    margin: 0;
+    font-weight: 560;
+    letter-spacing: -0.02em;
+    font-size: var(--tb-text-message);
+    line-height: var(--tb-leading-title);
+    text-wrap: balance;
+  }
+  p,
+  [role="status"] {
+    margin: 4px 0 0;
+    font: var(--tb-text-label)/1.55 var(--tb-font-sans);
+    color: var(--tb-color-secondary);
+    text-wrap: pretty;
+  }
+  .daemon-actions,
+  [role="status"]:not(:empty) {
+    margin: 12px 0 0 28px;
+  }
+  [role="status"]:empty {
+    margin: 0;
+  }
+  .daemon-actions button {
+    margin: 0;
+    min-height: 34px;
+  }
+
+  &.blocking {
+    margin: clamp(36px, 14vh, 160px) auto 32px;
+    max-width: 460px;
+    background: none;
+    border: 0;
+    padding: 0;
+    .failure {
+      display: block;
+    }
+    .failure > svg {
+      width: 44px;
+      height: 44px;
+      padding: 10px;
+      border-radius: var(--tb-radius-menu);
+      background: var(--tb-color-failure-bg);
+      margin: 0 0 16px;
+      display: block;
+    }
+    h1 {
+      font-size: var(--tb-text-title);
+      letter-spacing: -0.03em;
+    }
+    .failure p {
+      font-size: var(--tb-text-message);
+      margin-top: 8px;
+    }
+    .daemon-actions {
+      margin: 24px 0 0;
+    }
+    .daemon-actions button {
+      min-height: 38px;
+      padding-inline: 14px;
+    }
+    [role="status"] {
+      margin-left: 0;
+    }
+    details {
+      margin-top: 28px;
+      border-top: var(--divider);
+      padding-block: 10px;
+    }
+    summary {
+      padding: 8px 0;
+      color: var(--tb-color-secondary);
+      font-weight: var(--tb-weight-medium);
+      justify-content: space-between;
+    }
+    summary svg {
+      width: 16px;
+      height: 16px;
+    }
+    details[open] summary svg {
+      transform: rotate(180deg);
+    }
+    summary:hover {
+      color: var(--tb-color-ink);
+    }
+    code {
+      display: inline;
+      font: var(--tb-text-caption) var(--tb-font-mono);
+      color: var(--tb-color-ink);
+      background: var(--tb-color-inline);
+      padding: 1px 3px;
+    }
+    details p + p {
+      margin-top: 8px;
+    }
+  }
+  @media (max-width: 600px) {
+    .daemon-actions,
+    [role="status"]:not(:empty) {
+      margin-left: 0;
+    }
+    &.blocking {
+      margin-top: 40px;
+      h1 {
+        font-size: var(--tb-text-compact);
+      }
+      .daemon-actions button {
+        min-height: 44px;
+        flex: 1 0 auto;
+        justify-content: center;
+      }
+    }
+  }
+}
