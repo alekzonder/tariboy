@@ -376,9 +376,12 @@ func (r Registry) removeOwn(path string) error {
 // Refresh updates the content of a Store: a git Store pulls its ref, a url
 // Store downloads again and swaps the tree, a dir Store changes nothing.
 func (r Registry) Refresh(ctx context.Context, name string) (Store, error) {
-	return r.change(name, func(s Store) (Store, error) {
-		return r.RefreshLocked(ctx, s)
-	})
+	return r.change(ctx, name, r.refresh)
+}
+
+// RefreshLocked uses the caller's locked registration snapshot.
+func (r Registry) RefreshLocked(ctx context.Context, list []Store, name string) (Store, error) {
+	return r.changeLocked(ctx, list, name, r.refresh)
 }
 
 func (r Registry) cleanCheckout(ctx context.Context, s Store) error {
@@ -388,9 +391,7 @@ func (r Registry) cleanCheckout(ctx context.Context, s Store) error {
 	return r.Git.CheckCheckout(ctx, r.Root(s), s.Source, s.Commit, true)
 }
 
-// RefreshLocked refreshes a registered Store under Lock. Save the returned
-// registration before releasing the lock.
-func (r Registry) RefreshLocked(ctx context.Context, s Store) (Store, error) {
+func (r Registry) refresh(ctx context.Context, s Store) (Store, error) {
 	switch s.Kind {
 	case KindGit:
 		if err := r.cleanCheckout(ctx, s); err != nil {
@@ -446,7 +447,7 @@ func (r Registry) RefreshArchive(ctx context.Context, s Store) error {
 // SetRef moves a git Store to ref; "" returns it to the default branch. The
 // registration is unchanged when the checkout fails.
 func (r Registry) SetRef(ctx context.Context, name, ref string) (Store, error) {
-	return r.change(name, func(s Store) (Store, error) {
+	return r.change(ctx, name, func(ctx context.Context, s Store) (Store, error) {
 		if s.Kind != KindGit {
 			return s, errors.New("ref applies to git stores only")
 		}
@@ -464,21 +465,39 @@ func (r Registry) SetRef(ctx context.Context, name, ref string) (Store, error) {
 }
 
 // change applies fn to one Store under the registry lock.
-func (r Registry) change(name string, fn func(Store) (Store, error)) (Store, error) {
-	var out Store
-	err := r.update(func(list []Store) ([]Store, error) {
-		i := find(list, name)
-		if i < 0 {
-			return nil, fmt.Errorf("%w: %s", ErrNotFound, name)
+func (r Registry) change(ctx context.Context, name string, fn func(context.Context, Store) (Store, error)) (Store, error) {
+	unlock, err := r.Lock(ctx)
+	if err != nil {
+		return Store{}, err
+	}
+	defer unlock()
+	list, err := r.load()
+	if err != nil {
+		return Store{}, err
+	}
+	return r.changeLocked(ctx, list, name, fn)
+}
+
+func (r Registry) changeLocked(ctx context.Context, list []Store, name string, fn func(context.Context, Store) (Store, error)) (Store, error) {
+	i := find(list, name)
+	if i < 0 {
+		return Store{}, fmt.Errorf("%w: %s", ErrNotFound, name)
+	}
+	prior := list[i]
+	next, err := fn(ctx, prior)
+	if err != nil {
+		return Store{}, err
+	}
+	list[i] = next
+	if err = r.Save(list); err != nil {
+		list[i] = prior
+		if prior.Kind == KindGit && prior.Commit != next.Commit {
+			rollback := r.Git.RestoreCheckout(context.WithoutCancel(ctx), r.Root(prior), prior.Source, next.Commit, prior.Commit)
+			return Store{}, errors.Join(err, rollback)
 		}
-		s, err := fn(list[i])
-		if err != nil {
-			return nil, err
-		}
-		list[i], out = s, s
-		return list, nil
-	})
-	return out, err
+		return Store{}, err
+	}
+	return next, nil
 }
 
 // Remove unregisters a Store and deletes tbox's own clone or extracted
@@ -511,6 +530,9 @@ func (r Registry) RemoveLocked(ctx context.Context, list []Store, name string) e
 		if s.Kind == KindGit {
 			if fi, err := os.Lstat(own); err == nil && fi.IsDir() {
 				if err := r.cleanCheckout(ctx, s); err != nil {
+					return err
+				}
+				if err := r.Git.CheckLocalHistory(ctx, own, s.Commit); err != nil {
 					return err
 				}
 			} else if err != nil && !errors.Is(err, os.ErrNotExist) {

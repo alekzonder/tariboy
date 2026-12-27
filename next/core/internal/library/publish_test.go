@@ -173,3 +173,113 @@ func TestLibraryPublishCopy(t *testing.T) {
 		t.Fatal(info, err)
 	}
 }
+
+func writableGit(t *testing.T) (*Catalog, LibrarySource, string, string) {
+	t.Helper()
+	c := New(t.TempDir(), nil)
+	c.Registry.Git.AllowLocal = true
+	remote := remoteRepo(t)
+	s, err := c.AddSource(t.Context(), SourceInput{Kind: "git", Name: "team", Address: "file://" + remote, Branch: "main", Writable: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c, s, filepath.Join(c.Registry.Home.StoresDir(), s.Name), remote
+}
+
+func TestLibraryPublishRewrite(t *testing.T) {
+	c, s, root, remote := writableGit(t)
+	other := t.TempDir()
+	git(t, root, "clone", "--bare", remote, other)
+	url := "file://" + remote
+	git(t, root, "config", "url.file://"+other+".pushInsteadOf", url)
+	next := git(t, root, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "next")
+	for _, dry := range []bool{true, false} {
+		if err := c.Registry.Git.PublishBranch(t.Context(), root, url, s.Branch, next, s.Upstream, dry); err == nil {
+			t.Errorf("accepted push rewrite, dry run %v", dry)
+		}
+	}
+	if git(t, remote, "rev-parse", "HEAD") != s.Revision || git(t, other, "rev-parse", "HEAD") != s.Revision {
+		t.Fatal("pushed to another remote")
+	}
+}
+
+func TestLibraryPublishLease(t *testing.T) {
+	c, s, root, remote := writableGit(t)
+	url := "file://" + remote
+	divergent := git(t, root, "commit-tree", "HEAD^{tree}", "-m", "unrelated")
+	if err := c.Registry.Git.PublishBranch(t.Context(), root, url, s.Branch, divergent, s.Upstream, false); err == nil || git(t, remote, "rev-parse", "HEAD") != s.Revision {
+		t.Fatal("non-fast-forward publication")
+	}
+	next := git(t, root, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "next")
+	// Delete the branch after ls-remote, just before git push starts.
+	gitBin, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	put(t, bin, "git", `#!/bin/sh
+set -e
+case " $* " in
+ *" push "*) "$GIT_REAL" -C "$TEST_REMOTE" update-ref -d refs/heads/main ;;
+esac
+exec "$GIT_REAL" "$@"
+`)
+	t.Setenv("TEST_REMOTE", remote)
+	t.Setenv("GIT_REAL", gitBin)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	if err := c.Registry.Git.PublishBranch(t.Context(), root, url, s.Branch, next, s.Upstream, false); err == nil || git(t, remote, "branch", "--list", "main") != "" {
+		t.Fatal("recreated deleted branch")
+	}
+}
+
+func TestLibrarySourceRefreshRollback(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("permissions are not enforced for root")
+	}
+	c, s, root, remote := writableGit(t)
+	next := git(t, remote, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "upstream")
+	git(t, remote, "update-ref", "refs/heads/main", next)
+	home := string(c.Registry.Home)
+	if err := os.Chmod(home, 0500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(home, 0700) })
+	id := SourceID{SourceID: s.ID}
+	if _, err := c.Refresh(t.Context(), id); err == nil {
+		t.Fatal("refresh succeeded despite unwritable registry")
+	}
+	if git(t, root, "rev-parse", "refs/remotes/origin/main") != next {
+		t.Fatal("did not fetch")
+	}
+	if git(t, root, "rev-parse", "HEAD") != s.Revision {
+		t.Fatal("refresh left the checkout ahead of the registry")
+	}
+	if err := os.Chmod(home, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if updated, err := c.Refresh(t.Context(), id); err != nil || updated.Revision != next {
+		t.Fatal(updated, err)
+	}
+}
+
+func TestLibrarySourceRemoveLocalHistory(t *testing.T) {
+	for _, kind := range []string{"stash", "branch"} {
+		t.Run(kind, func(t *testing.T) {
+			c, s, root, _ := writableGit(t)
+			if kind == "stash" {
+				put(t, root, "SKILL.md", "work")
+				git(t, root, "stash", "push")
+			} else {
+				git(t, root, "switch", "-c", "work")
+				git(t, root, "commit", "--allow-empty", "-m", "unpublished")
+				git(t, root, "switch", "--detach", s.Revision)
+			}
+			if _, err := c.RemoveSource(t.Context(), SourceID{SourceID: s.ID, Confirmed: true}); err == nil {
+				t.Fatalf("removed %s", kind)
+			}
+			if _, err := c.Registry.Get(s.Name); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
