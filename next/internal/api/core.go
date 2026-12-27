@@ -176,6 +176,18 @@ type push struct {
 	Ref    string `json:"ref"`
 	Target string `json:"target"`
 }
+type pull struct {
+	Ref           string  `json:"ref"`
+	ReplaceDigest *string `json:"replace_digest,omitempty"`
+}
+
+func (p pull) run(ctx context.Context, r *core.Runtime) (core.Image, error) {
+	if p.ReplaceDigest != nil {
+		return r.Library.Pull(ctx, p.Ref, *p.ReplaceDigest)
+	}
+	return r.Images.Pull(ctx, p.Ref)
+}
+
 type reference struct {
 	Ref string `json:"ref"`
 }
@@ -207,7 +219,7 @@ func images(a *API, r *core.Runtime) error {
 		bind(a, "core.image.list", "List images", "", "", func(context.Context, struct{}) ([]core.Image, error) { return r.Images.List() }),
 		bind(a, "core.image.inspect", "Show an image by reference", "ref", "", func(_ context.Context, p reference) (core.Image, error) { return r.Images.Inspect(p.Ref) }),
 		bind(a, "core.image.push", "Push a local image to an OCI registry", "ref target", "", func(ctx context.Context, p push) (core.Image, error) { return r.Images.Push(ctx, p.Ref, p.Target) }),
-		bind(a, "core.image.pull", "Pull an image from an OCI registry", "ref", "", func(ctx context.Context, p reference) (core.Image, error) { return r.Images.Pull(ctx, p.Ref) }),
+		bind(a, "core.image.pull", "Pull an image from an OCI registry", "ref", "", func(ctx context.Context, p pull) (core.Image, error) { return p.run(ctx, r) }),
 		bind(a, "core.image.build", "Build an image from a local directory or Library reference", "source", "", func(ctx context.Context, p build) (core.Image, error) {
 			if err := p.validate(); err != nil {
 				return core.Image{}, err

@@ -11,6 +11,7 @@ import { useMutation, useQuery } from "@tariboy/ui-sdk";
 import type { CoreThreadEnvironmentResult } from "@tariboy/core-client";
 import {
   imageFromThread,
+  sameResource,
   libraryList,
   threadEnvironment,
   type Entry,
@@ -58,6 +59,8 @@ function Draft({
   const [name, set] = useState("");
   const [instructions, edit] = useState("");
   const [selected, select] = useState(added ?? []);
+  const members = [...(added ?? []), ...(native ?? [])];
+  const stale = selected.some((e) => !members.some((t) => sameResource(t, e)));
   const [entry, done] = useState<Entry>();
   const draft = useMutation(imageFromThread, { serverId });
   const catalog = useQuery(
@@ -103,7 +106,7 @@ function Draft({
       className="lib-form"
       onSubmit={(e) => {
         e.preventDefault();
-        if (name.trim() && !draft.isPending)
+        if (!stale && name.trim() && !draft.isPending)
           void draft
             .mutate({
               id,
@@ -140,26 +143,41 @@ function Draft({
         Only portable files can be included. Review exclusions and file contents
         before saving.
       </p>
-      {[...(added ?? []), ...(native ?? [])].map((e) => (
+      {members.map((e) => (
         <Checkbox
           key={JSON.stringify(e.ref)}
           label={e.name + " · " + source(e)}
-          checked={selected.includes(e)}
+          checked={selected.some((t) => sameResource(t, e))}
           onChange={(event) =>
             select(
               event.target.checked
                 ? [...selected, e]
-                : selected.filter((t) => t !== e),
+                : selected.filter((t) => !sameResource(t, e)),
             )
           }
         />
       ))}
+      {stale && (
+        <p role="alert">
+          A selected resource changed.{" "}
+          <Button
+            type="button"
+            onClick={() =>
+              select(
+                selected.filter((e) => members.some((t) => sameResource(t, e))),
+              )
+            }
+          >
+            Remove unavailable selections
+          </Button>
+        </p>
+      )}
       {draft.error && <p role="alert">{draft.error.message}</p>}
       <Button
         variant="action"
         type="submit"
         busy={draft.isPending}
-        disabled={!name.trim()}
+        disabled={stale || !name.trim()}
       >
         Review image source
       </Button>

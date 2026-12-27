@@ -17,15 +17,13 @@ func (c *Catalog) Native(ctx context.Context, q LibraryQuery) ([]LibraryEntry, e
 		if len(s.native) == 0 {
 			continue
 		}
-		if _, err := os.Lstat(s.store.Source); os.IsNotExist(err) {
-			continue
-		}
-		err := c.visit(ctx, s, q, "", func(t Tree) bool { result = append(result, t.Entry); return true })
-		if err != nil {
+		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		// List reports unsafe or inaccessible rows. Keep every eligible sibling for conflict checks.
+		c.visit(ctx, s, q, "", func(t Tree) bool { result = append(result, t.Entry); return true })
 	}
-	return result, nil
+	return result, ctx.Err()
 }
 
 func Pin(base, dir string, files []skill.File) error {

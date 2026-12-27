@@ -236,26 +236,45 @@ func fallback(method string, err error) diagnostickit.Diagnostic {
 	case errors.Is(err, context.DeadlineExceeded):
 		message = "request timed out"
 	default:
-		// Only pass through fixed domain messages. File and provider errors can contain private details.
-		switch err.Error() {
-		case "missing provider key", "reset the agent session before continuing", "agent has no persistent session", "unknown execution mode", "invalid session policy or unsupported harness", "session options require session mode", "interactive requires tmux":
-			message = err.Error()
-		case "incompatible thread, restore settings or reset the agent session", "changing execution mode requires a new thread", "unload the thread to apply proxy changes", "changing harness or cwd requires a new thread", "unload the thread before changing harness settings":
-			message = err.Error()
-		case "proxy transcript unavailable or unsafe", "incomplete or damaged proxy transcript",
-			"agent configuration too large", "agent already exists", "agent name already used", "agent has an active iteration",
-			"invalid agent name, image or harness", "unknown harness", "invalid interval or timeout",
-			"expected an absolute working directory", "iteration already finished", "unknown log stream",
-			"module already installed", "module permissions require exact approval", "module conflicts with CLI command",
-			"module operation in progress", "invalid request deadline", "reply text required",
-			"sender, recipients and text required", "invalid or duplicate recipient":
-			message = err.Error()
-		}
-	}
-	if message == "" {
-		return unavailable(method)
+		return fixedDiagnostic(method, err.Error())
 	}
 	return *diagnostickit.New("request_failed", message)
+}
+
+func fixedDiagnostic(method, message string) diagnostickit.Diagnostic {
+	// Only pass through fixed domain messages. File and provider errors can contain private details.
+	switch message {
+	case "approve this MCP revision before connecting", "selected resource is no longer connected",
+		"resource unavailable or revision changed", "thread environment revision changed", "resource is not in this thread",
+		"resource is not pinned to this thread", "pinned resource changed or unavailable", "only pinned additions may be removed",
+		"apply the environment on the next manual launch", "duplicate or excessive skills", "duplicate or excessive MCP servers",
+		"thread resources exceed size limit", "MCP configuration exceeds 16 KiB", "cannot verify combined MCP servers", "cannot verify combined skills",
+		"image skill conflicts with a native skill", "resource conflicts with a native skill", "duplicate resource name":
+		return *diagnostickit.New("library.rejected", message).WithHint("Review the current thread resources and selection before retrying.")
+	case "store registry unavailable", "unknown Store", "unsupported source options", "invalid registry reference", "invalid Git address or branch", "invalid archive URL",
+		"choose an existing directory under TARIBOY_BASE_DIR/sources with the requested access", "unknown source type", "cannot register Store", "directory unavailable", "confirm source removal",
+		"cannot access My Library", "absolute working directory required", "resource contains unsafe paths", "resource details exceed response limit", "draft needs files",
+		"editing requires an expected revision", "new skills directory would hide existing resources", "edit only SKILL.md at a checkout root", "cannot record copy origin",
+		"invalid file", "invalid draft path", "invalid binary file", "select files and enter a public commit message", "cannot compare checkout",
+		"read-only source", "directory is not writable", "store is not writable", "store unavailable", "checkout changed or unavailable",
+		"invalid or private source details", "source name already registered", "cannot download Store", "cannot verify Git branch and push access",
+		"cannot refresh Store, check access, local edits and unpublished commits", "cannot remove Store, check local edits and unpublished commits",
+		"checkout revision changed", "writable Git Store and current HEAD required", "confirm the pending commit and current remote branch",
+		"select only reviewed changed files", "cannot commit, check HEAD, staged files and Git identity", "push refused, check access and remote history, local commit retained",
+		"pushed but could not save remote revision", "invalid or private role details", "invalid resource kind or name", "invalid, private or unwritable resource files",
+		"invalid resource metadata or missing MCP executable", "copy destination already exists", "destination changed or already exists",
+		"missing provider key", "reset the agent session before continuing", "agent has no persistent session", "unknown execution mode", "invalid session policy or unsupported harness", "session options require session mode", "interactive requires tmux",
+		"incompatible thread, restore settings or reset the agent session", "changing execution mode requires a new thread", "unload the thread to apply proxy changes", "changing harness or cwd requires a new thread", "unload the thread before changing harness settings",
+		"proxy transcript unavailable or unsafe", "incomplete or damaged proxy transcript",
+		"agent configuration too large", "agent already exists", "agent name already used", "agent has an active iteration",
+		"invalid agent name, image or harness", "unknown harness", "invalid interval or timeout",
+		"expected an absolute working directory", "iteration already finished", "unknown log stream",
+		"module already installed", "module permissions require exact approval", "module conflicts with CLI command",
+		"module operation in progress", "invalid request deadline", "reply text required",
+		"sender, recipients and text required", "invalid or duplicate recipient":
+		return *diagnostickit.New("request_failed", message)
+	}
+	return unavailable(method)
 }
 
 func unavailable(method string) diagnostickit.Diagnostic {

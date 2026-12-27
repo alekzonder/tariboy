@@ -21,6 +21,7 @@ require (
 	github.com/alekzonder/tariboy/next/libs/moduleproto v0.0.0-20261225043546-5f8bdfe71380
 	github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0-20261225171540-bb7a0a1617d3
 	github.com/charmbracelet/x/ansi v0.12.0
+	github.com/google/go-containerregistry v0.22.1
 	github.com/yuin/goldmark v1.8.6
 )
 
@@ -36,7 +37,6 @@ require (
 	github.com/docker/cli v29.7.2+incompatible // indirect
 	github.com/docker/docker-credential-helpers v0.9.3 // indirect
 	github.com/doug-martin/goqu/v9 v9.19.0 // indirect
-	github.com/google/go-containerregistry v0.22.1 // indirect
 	github.com/klauspost/compress v1.19.2 // indirect
 	github.com/lucasb-eyer/go-colorful v1.4.1 // indirect
 	github.com/mattn/go-runewidth v0.0.31 // indirect

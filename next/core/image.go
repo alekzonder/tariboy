@@ -27,7 +27,17 @@ func (s *Images) List() ([]Image, error)            { return s.store.List() }
 func (s *Images) Push(ctx context.Context, ref, target string) (Image, error) {
 	return s.store.Push(ctx, ref, target)
 }
-func (s *Images) Pull(ctx context.Context, ref string) (Image, error) { return s.store.Pull(ctx, ref) }
+func (s *Images) Pull(ctx context.Context, ref string) (Image, error) {
+	return s.store.Pull(ctx, ref, nil)
+}
+
+// Pull verifies the reviewed local tag under the image publication lock.
+func (l *Library) Pull(ctx context.Context, ref, expected string) (Image, error) {
+	if expected != "" && !imgstore.ValidDigest(expected) {
+		return Image{}, diagnostickit.New("image.invalid_digest", "Invalid local image digest")
+	}
+	return checkedTag(l.r.Images.store.Pull(ctx, ref, &expected))
+}
 
 // Build resolves a Library reference under the same lock as Store edits.
 // imagekit confines inherited sources and all entries to the owning Store.
@@ -60,7 +70,10 @@ func (l *Library) Build(ctx context.Context, ref ResourceRef, name, tag, expecte
 			return err
 		},
 	}
-	img, err := l.r.Images.store.BuildSource(ctx, opts, &expected)
+	return checkedTag(l.r.Images.store.BuildSource(ctx, opts, &expected))
+}
+
+func checkedTag(img Image, err error) (Image, error) {
 	if errors.Is(err, imgstore.ErrTagChanged) {
 		return Image{}, diagnostickit.New("image.tag_changed", "Image tag already exists or changed").WithHint("Choose another tag or confirm the current digest.")
 	}

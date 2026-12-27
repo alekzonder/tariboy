@@ -36,6 +36,7 @@ import "./environment.css";
 
 type Change = CoreThreadConfigureParams["environment"];
 type Action = (env?: Change) => void;
+export type FirstResources = { expected: Entry["ref"][]; draft: string };
 type Candidate = { entry: Entry; start?: number; connected?: boolean };
 type Props = {
   serverId: string;
@@ -237,7 +238,12 @@ export function useEnvironment({
       name,
       status: "included",
       writable: false,
-      ref: { kind, source_id: "images", path: name, revision: agent!.digest },
+      ref: {
+        kind,
+        source_id: "images",
+        path: (kind === "skill" ? "skills/" : "mcp/") + name,
+        revision: agent!.digest,
+      },
     };
   }
   const connected = threadId
@@ -324,22 +330,35 @@ export function useEnvironment({
       (!online || loading || !data || (state && state !== "ready"))
     );
   const immediate = !!threadId && state === "ready" && !live;
-  const persist = (next: Candidate[]) =>
-    save(
-      next.length
-        ? JSON.stringify(next, [
-            "entry",
-            "start",
-            "connected",
-            "ref",
-            "name",
-            "kind",
-            "path",
-            "revision",
-            "source_id",
-          ])
-        : "",
-    );
+  const serialize = (next: Candidate[]) =>
+    next.length
+      ? JSON.stringify(next, [
+          "entry",
+          "start",
+          "connected",
+          "ref",
+          "name",
+          "kind",
+          "path",
+          "revision",
+          "source_id",
+        ])
+      : "";
+  const persist = (next: Candidate[]) => save(serialize(next));
+  function firstResources(): FirstResources | undefined {
+    if (!selected.length) return;
+    const leading = draft.length - draft.trimStart().length;
+    return {
+      expected: selected.map((e) => e.ref),
+      draft: serialize(
+        items.map(({ entry, start }) => ({
+          entry,
+          start: start === undefined ? undefined : start - leading,
+          connected: true,
+        })),
+      ),
+    };
+  }
   function clear() {
     if (saved) save((current) => (current === saved ? "" : current));
     warn("");
@@ -353,12 +372,17 @@ export function useEnvironment({
   }
   function prepare(action: Action, entries = pending, now = false) {
     if (busy || (!now && blocked)) return;
-    if (!entries.length) return action(undefined);
+    const expected = now
+      ? []
+      : selected.filter((e) => has(connected, e)).map((e) => e.ref);
+    if (!entries.length)
+      return action(expected.length ? { expected } : undefined);
     const mcp = entries.filter((e) => e.ref.kind === "mcp");
     const accept = () =>
       action({
         ...(env && { revision: env.revision }),
         add: entries.map((e) => e.ref),
+        ...(expected.length && { expected }),
         ...(mcp.length && { approved_mcp: mcp.map((e) => e.ref) }),
       });
     if (mcp.length)
@@ -729,6 +753,8 @@ export function useEnvironment({
     change,
     prepare,
     clear,
+    firstResources,
+    restore: save,
     hasSelection: !!selected.length,
     blocked,
   };

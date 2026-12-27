@@ -402,7 +402,7 @@ func (r Registry) refresh(ctx context.Context, s Store) (Store, error) {
 			return s, err
 		}
 		s.Commit = commit
-		if s.Writable {
+		if s.Upstream != "" {
 			s.Upstream = commit
 			s.Writable = r.Git.PublishBranch(ctx, r.Root(s), s.Source, s.Ref, commit, commit, true) == nil
 		}

@@ -144,6 +144,8 @@ func details(path string) (desc, suffix, related string, flags []ck.Option) {
 			ck.Flag("interval_seconds").Help("Delay between iterations in seconds"),
 			ck.Flag("timeout_seconds").Help("Iteration time limit in seconds"),
 			ck.Flag("capabilities").Name("capability").Help("Grant a capability, repeat for more")}
+	case "image.pull":
+		return "Download and verify the image on the daemon host before updating local references.", "", "image.list", []ck.Option{ck.Flag("replace_digest").Help("Require the current local tag digest, or an empty string for a new tag")}
 	case "image.build":
 		return "Read the source when execution starts and publish an immutable image. With --detach keep the directory available and unchanged until completion.", " --name basic -t latest", "image.inspect", []ck.Option{
 			ck.Flag("library_ref").Help("Verified Library reference as JSON. Use library as source and one explicit tag"), ck.Flag("replace_digest").Help("Current tag digest to replace for a Library build"), ck.Flag("name").Required().Short("n").Help("Name of the resulting image"),
@@ -240,7 +242,6 @@ var descriptions = map[string][2]string{
 	"iteration.resize":    {"Set the dimensions of the running interactive session.", "iteration.attach"},
 	"iteration.logs":      {"Merge available streams by UTC receive time. Untimed lines are grouped by source. Scripts expecting process output must request stdout explicitly.", "iteration.list"},
 	"image.push":          {"Upload the selected image without changing local tags. The daemon uses its own registry credentials.", "image.inspect"},
-	"image.pull":          {"Download and verify the image on the daemon host before updating local references.", "image.list"},
 	"image.list":          {"Find references in the image store shared with tbox.", "image.inspect"},
 	"image.inspect":       {"Show image metadata, including MCP server names and relative commands.", "image.list"},
 	"mail.reply":          {"Send a response to the sender of the selected request.", "mail.read"},

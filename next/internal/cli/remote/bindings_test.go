@@ -303,3 +303,27 @@ func TestSDKCatalogDispatch(t *testing.T) {
 		}
 	}
 }
+
+func TestLibraryPullVersion(t *testing.T) {
+	c := bindingServer(t, func(ctx context.Context, m string, p json.RawMessage) (any, error) {
+		want := core.Version
+		if strings.Contains(string(p), `"replace_digest"`) {
+			want = "1.13.0"
+		}
+		if m != "core.image.pull" || rpckit.APIVersion(ctx) != want {
+			t.Error(m, string(p), rpckit.APIVersion(ctx))
+		}
+		return json.RawMessage("null"), nil
+	})
+	conn, err := Connection(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := core.NewClient(conn)
+	empty := ""
+	for _, digest := range []*string{nil, &empty} {
+		if _, err := client.Core.Image.Pull(t.Context(), core.CoreImagePullParams{Ref: "demo", ReplaceDigest: digest}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

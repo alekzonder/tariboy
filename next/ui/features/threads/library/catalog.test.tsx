@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -335,7 +336,7 @@ test("an implicit latest pull cannot replace a known local tag without review", 
   click("Pull image");
   expect(call).toHaveBeenCalledWith("daemon.operation.start", {
     method: "core.image.pull",
-    params: { ref: "ghcr.io/team/reviewer:latest" },
+    params: { ref: "ghcr.io/team/reviewer:latest", replace_digest: "observed" },
   });
 });
 test("a delayed directory switch hides the previous directory's actionable entries", () => {
@@ -396,6 +397,25 @@ test("a failed local image inventory blocks tag pulls until a successful retry",
   click("Pull image");
   expect(call).toHaveBeenCalledWith("daemon.operation.start", {
     method: "core.image.pull",
-    params: { ref: "ghcr.io/team/reviewer:1.0" },
+    params: { ref: "ghcr.io/team/reviewer:1.0", replace_digest: "" },
   });
 });
+
+test.each(["Refresh", "Remove source"])(
+  "late %s preserves a new draft",
+  async (action) => {
+    const { call, read } = setup();
+    const pending = Promise.withResolvers<unknown>();
+    call.mockReturnValueOnce(pending.promise);
+    click("team");
+    click(action);
+    if (action === "Remove source") click("Confirm removal");
+    click("My Library");
+    click("New skill");
+    fill("Name", "unsaved");
+    read.mockClear();
+    await act(async () => pending.resolve({}));
+    expect(read).not.toHaveBeenCalled();
+    expect(screen.getByDisplayValue("unsaved")).toBeTruthy();
+  },
+);

@@ -13,7 +13,7 @@ export type SchemaCoreHarnessInspection = { "AcceptsOnStart": boolean; "Effort":
 export type SchemaCoreImageInfo = { "built_at": string; "capabilities"?: Array<string>; "digest": string; "mcp"?: Array<SchemaCoreImageMCPInfo>; "name": string; "skills"?: Array<string>; "tags"?: Array<string> }
 export type SchemaCoreImageMCPInfo = { "command": string; "name": string }
 export type SchemaCoreImageResourceRef = { "kind": string; "path": string; "revision": string; "source_id": string }
-export type SchemaCoreIterationEnvironmentChange = { "add"?: Array<SchemaCoreIterationResourceRef>; "approved_mcp"?: Array<SchemaCoreIterationResourceRef>; "remove"?: Array<SchemaCoreIterationResourceRef>; "revision"?: string }
+export type SchemaCoreIterationEnvironmentChange = { "add"?: Array<SchemaCoreIterationResourceRef>; "approved_mcp"?: Array<SchemaCoreIterationResourceRef>; "expected"?: Array<SchemaCoreIterationResourceRef>; "remove"?: Array<SchemaCoreIterationResourceRef>; "revision"?: string }
 export type SchemaCoreIterationEvent = { "Call"?: string; "Category"?: string; "Choices": Array<string> | null; "Command"?: string; "Detail"?: string; "DurationMS"?: bigint; "ExitCode"?: number; "ItemID": string; "Kind": string; "Options"?: Array<SchemaCoreIterationPermissionOption>; "OutputPreview"?: string; "PermissionID": string; "RequestID": string; "Seq": bigint; "SessionID": string; "Status": string; "Text": string; "client_request_id"?: string }
 export type SchemaCoreIterationIteration = { "agent": string; "cwd"?: string; "delivery"?: string; "digest": string; "effort"?: string; "ended_at"?: string; "error_code"?: string; "error_message"?: string; "execution_mode"?: string; "exit_code": number; "forked"?: boolean; "harness"?: string; "id": string; "letters"?: Array<bigint>; "model"?: string; "permission_mode"?: string; "reason"?: string; "session_id"?: string; "session_policy"?: string; "started_at": string; "status": string; "thread_id"?: string; "trigger": string; "turn_id"?: string }
 export type SchemaCoreIterationIterationHistory = { "events": Array<SchemaCoreIterationEvent> | null; "scope": string }
@@ -45,7 +45,7 @@ export type SchemaCoreModuleOutput = { "columns": Array<SchemaCoreModuleColumn> 
 export type SchemaCoreModulePermissions = { "methods"?: Array<string>; "subscriptions"?: Array<string> }
 export type SchemaCoreModuleProgram = { "name": string; "tools": Array<string> | null }
 export type SchemaCoreModuleService = { "methods": Array<string> | null; "name": string }
-export type SchemaCoreThreadEnvironmentChange = { "add"?: Array<SchemaCoreThreadResourceRef>; "approved_mcp"?: Array<SchemaCoreThreadResourceRef>; "remove"?: Array<SchemaCoreThreadResourceRef>; "revision"?: string }
+export type SchemaCoreThreadEnvironmentChange = { "add"?: Array<SchemaCoreThreadResourceRef>; "approved_mcp"?: Array<SchemaCoreThreadResourceRef>; "expected"?: Array<SchemaCoreThreadResourceRef>; "remove"?: Array<SchemaCoreThreadResourceRef>; "revision"?: string }
 export type SchemaCoreThreadEvent = { "Call"?: string; "Category"?: string; "Choices": Array<string> | null; "Command"?: string; "Detail"?: string; "DurationMS"?: bigint; "ExitCode"?: number; "ItemID": string; "Kind": string; "Options"?: Array<SchemaCoreThreadPermissionOption>; "OutputPreview"?: string; "PermissionID": string; "RequestID": string; "Seq": bigint; "SessionID": string; "Status": string; "Text": string; "client_request_id"?: string }
 export type SchemaCoreThreadIterationOutput = { "cwd"?: string; "events"?: Array<SchemaCoreThreadEvent>; "gap"?: boolean; "id": string; "permissions"?: Array<SchemaCoreThreadEvent>; "status": string; "text"?: string }
 export type SchemaCoreThreadKeyItem = { "key"?: string; "text"?: string }
@@ -116,7 +116,7 @@ export type CoreImageInspectParams = { "ref": string }
 export type CoreImageInspectResult = SchemaCoreImageInfo
 export type CoreImageListParams = Record<string, never>
 export type CoreImageListResult = Array<SchemaCoreImageInfo> | null
-export type CoreImagePullParams = { "ref": string }
+export type CoreImagePullParams = { "ref": string; "replace_digest"?: string }
 export type CoreImagePullResult = SchemaCoreImageInfo
 export type CoreImagePushParams = { "ref": string; "target": string }
 export type CoreImagePushResult = SchemaCoreImageInfo
@@ -379,6 +379,11 @@ const components = {
           "$ref": "#/components/schemas/core.iteration.ResourceRef"
         }
       },
+      "expected": {
+        "items": {
+          "$ref": "#/components/schemas/core.iteration.ResourceRef"
+        }
+      },
       "remove": {
         "items": {
           "$ref": "#/components/schemas/core.iteration.ResourceRef"
@@ -600,6 +605,11 @@ const components = {
         }
       },
       "approved_mcp": {
+        "items": {
+          "$ref": "#/components/schemas/core.thread.ResourceRef"
+        }
+      },
+      "expected": {
         "items": {
           "$ref": "#/components/schemas/core.thread.ResourceRef"
         }
@@ -932,7 +942,7 @@ export function createCoreClient(c: RpcClient) {
         build: async (p: CoreImageBuildParams, options?: CallOptions) => c.call<CoreImageBuildResult>("core.image.build", codec<CoreImageBuildParams>({"properties":{"library_ref":{"$ref":"#/components/schemas/core.image.ResourceRef"}}}, components)(structuredClone(p)), p.library_ref === undefined && p.replace_digest === undefined ? version : "1.13.0", options, codec<CoreImageBuildResult>({"$ref":"#/components/schemas/core.image.Info"}, components)),
         inspect: async (p: CoreImageInspectParams, options?: CallOptions) => c.call<CoreImageInspectResult>("core.image.inspect", p, version, options, codec<CoreImageInspectResult>({"$ref":"#/components/schemas/core.image.Info"}, components)),
         list: async (p: CoreImageListParams, options?: CallOptions) => c.call<CoreImageListResult>("core.image.list", p, version, options, codec<CoreImageListResult>({"items":{"$ref":"#/components/schemas/core.image.Info"}}, components)),
-        pull: async (p: CoreImagePullParams, options?: CallOptions) => c.call<CoreImagePullResult>("core.image.pull", p, version, options, codec<CoreImagePullResult>({"$ref":"#/components/schemas/core.image.Info"}, components)),
+        pull: async (p: CoreImagePullParams, options?: CallOptions) => c.call<CoreImagePullResult>("core.image.pull", p, p.replace_digest === undefined ? version : "1.13.0", options, codec<CoreImagePullResult>({"$ref":"#/components/schemas/core.image.Info"}, components)),
         push: async (p: CoreImagePushParams, options?: CallOptions) => c.call<CoreImagePushResult>("core.image.push", p, version, options, codec<CoreImagePushResult>({"$ref":"#/components/schemas/core.image.Info"}, components)),
       },
       iteration: {

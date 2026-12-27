@@ -82,12 +82,21 @@ func (r Registry) Inventory(s Store) (Inventory, error) {
 // subdirs lists the real subdirectories of dir; a dir that is not itself a
 // real directory (a symlink, a file, absent) yields none.
 func subdirs(dir string) []string {
-	if fi, err := os.Lstat(dir); err != nil || !fi.IsDir() {
-		return nil
+	names, _ := readSubdirs(dir)
+	return names
+}
+
+func readSubdirs(dir string) ([]string, error) {
+	fi, err := os.Lstat(dir)
+	if err != nil {
+		return nil, err
+	}
+	if !fi.IsDir() {
+		return nil, errors.New("expected a directory")
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var names []string
 	for _, e := range entries {
@@ -96,7 +105,7 @@ func subdirs(dir string) []string {
 		}
 	}
 	sort.Strings(names)
-	return names
+	return names, nil
 }
 
 func readImages(dir string) []Image {
@@ -168,7 +177,11 @@ func markDuplicates(rows []Skill, root string) {
 // SkillRows reads a single native skills directory without Store fallbacks.
 func SkillRows(dir string) []Skill {
 	var out []Skill
-	names, more := capNames(subdirs(dir))
+	dirs, err := readSubdirs(dir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return []Skill{{Err: "skills directory unavailable"}}
+	}
+	names, more := capNames(dirs)
 	for _, name := range names {
 		row := Skill{Name: name, Dir: filepath.Join(dir, name)}
 		var fmName string

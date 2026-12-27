@@ -59,7 +59,10 @@ credentials, environment variables and absolute paths before choosing
 selected revision and its local dependencies within the Store. Prebuilt
 parents must already be present locally and pinned by digest. Pull a
 Registry parent first. A changed input requires review and a new build.
-Check the current digest before replacing a local tag. **New agent** selects
+Check the current digest before replacing a local tag. Library checks the
+reviewed tag again when a build or pull publishes the local image. If
+another client created or moved the tag, refresh and review it again.
+**New agent** selects
 the built digest. Publishing sources to Git and pushing a built image to a
 Registry each require a separate action.
 

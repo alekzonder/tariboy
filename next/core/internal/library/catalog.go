@@ -134,7 +134,7 @@ func (c *Catalog) sources(q LibraryQuery) ([]source, error) {
 func (c *Catalog) inventory(s source) (stores.Inventory, error) {
 	root := c.Registry.Root(s.store)
 	real, err := filepath.EvalSymlinks(root)
-	if s.ID == "my" && errors.Is(err, os.ErrNotExist) {
+	if (s.ID == "my" || s.Kind == "home") && errors.Is(err, os.ErrNotExist) {
 		return stores.Inventory{}, nil
 	}
 	if err != nil || real != root || !filepath.IsAbs(real) {
@@ -148,12 +148,19 @@ func (c *Catalog) inventory(s source) (stores.Inventory, error) {
 		return inv, nil
 	}
 	var inv stores.Inventory
+	var problem error
 	for _, dir := range s.native {
-		if canonical, err := filepath.EvalSymlinks(dir); err == nil && canonical == dir {
-			inv.Skills = append(inv.Skills, stores.SkillRows(dir)...)
+		canonical, err := filepath.EvalSymlinks(dir)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
 		}
+		if err != nil || canonical != dir {
+			problem = errors.New("native skills directory unavailable")
+			continue
+		}
+		inv.Skills = append(inv.Skills, stores.SkillRows(dir)...)
 	}
-	return inv, nil
+	return inv, problem
 }
 
 // Tree holds the bytes used to compute the revision. Callers must use these
@@ -166,6 +173,13 @@ type Tree struct {
 	Files     []skill.File
 	MCP       tfile.MCPEntry
 	manifest  *tfile.File
+}
+
+func PublicDescription(text string) string {
+	if privateFile([]byte(text)) {
+		return "[redacted]"
+	}
+	return text
 }
 
 func readTree(ctx context.Context, s source, root, kind, dir string) (Tree, error) {
@@ -196,10 +210,7 @@ func readTree(ctx context.Context, s source, root, kind, dir string) (Tree, erro
 		if err != nil || harnesskit.SensitiveText(name) || path != "." && name != tree.Entry.Name {
 			return Tree{}, errors.New("invalid skill")
 		}
-		if privateFile([]byte(desc)) {
-			desc = "[redacted]"
-		}
-		tree.Entry.Name, tree.Entry.Description = name, desc
+		tree.Entry.Name, tree.Entry.Description = name, PublicDescription(desc)
 		return tree, nil
 	}
 	manifest, err := tfile.ParseBytes(filepath.Join(dir, tfile.Filename), tree.body(tfile.Filename))
@@ -262,11 +273,7 @@ func (t Tree) body(path string) []byte {
 
 // visit restricts resolution to inventory entries, never a caller-provided path.
 func (c *Catalog) visit(ctx context.Context, s source, q LibraryQuery, path string, fn func(Tree) bool) error {
-	inv, err := c.inventory(s)
-	if err != nil {
-		return err
-	}
-	var problem error
+	inv, problem := c.inventory(s)
 	root := c.Registry.Root(s.store)
 	row := func(kind, dir string) bool {
 		if q.Kind != "" && q.Kind != kind {
@@ -276,7 +283,7 @@ func (c *Catalog) visit(ctx context.Context, s source, q LibraryQuery, path stri
 			return false
 		}
 		if dir == "" {
-			problem = errors.New("source inventory truncated")
+			problem = errors.New("source inventory unavailable or truncated")
 			return true
 		}
 		if path != "" {

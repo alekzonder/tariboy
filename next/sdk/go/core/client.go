@@ -162,6 +162,7 @@ type SchemaCoreImageResourceRef struct {
 type SchemaCoreIterationEnvironmentChange struct {
 	Add         *[]SchemaCoreIterationResourceRef `json:"add,omitempty"`
 	ApprovedMcp *[]SchemaCoreIterationResourceRef `json:"approved_mcp,omitempty"`
+	Expected    *[]SchemaCoreIterationResourceRef `json:"expected,omitempty"`
 	Remove      *[]SchemaCoreIterationResourceRef `json:"remove,omitempty"`
 	Revision    *string                           `json:"revision,omitempty"`
 }
@@ -420,6 +421,7 @@ type SchemaCoreModuleService struct {
 type SchemaCoreThreadEnvironmentChange struct {
 	Add         *[]SchemaCoreThreadResourceRef `json:"add,omitempty"`
 	ApprovedMcp *[]SchemaCoreThreadResourceRef `json:"approved_mcp,omitempty"`
+	Expected    *[]SchemaCoreThreadResourceRef `json:"expected,omitempty"`
 	Remove      *[]SchemaCoreThreadResourceRef `json:"remove,omitempty"`
 	Revision    *string                        `json:"revision,omitempty"`
 }
@@ -850,7 +852,8 @@ type CoreImageInspectResult SchemaCoreImageInfo
 type CoreImageListParams struct{}
 type CoreImageListResult []SchemaCoreImageInfo
 type CoreImagePullParams struct {
-	Ref string `json:"ref"`
+	Ref           string  `json:"ref"`
+	ReplaceDigest *string `json:"replace_digest,omitempty"`
 }
 type CoreImagePullResult SchemaCoreImageInfo
 type CoreImagePushParams struct {
@@ -1462,7 +1465,11 @@ func (v CoreImageClient) List(ctx context.Context, p CoreImageListParams) (CoreI
 }
 func (v CoreImageClient) Pull(ctx context.Context, p CoreImagePullParams) (CoreImagePullResult, error) {
 	var out CoreImagePullResult
-	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.image.pull", p, &out)
+	version := Version
+	if p.ReplaceDigest != nil {
+		version = "1.13.0"
+	}
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, version), "core.image.pull", p, &out)
 	return out, err
 }
 func (v CoreImageClient) Push(ctx context.Context, p CoreImagePushParams) (CoreImagePushResult, error) {

@@ -739,6 +739,12 @@
           "help": "Registry repository with tag or digest",
           "positional": true,
           "required": true
+        },
+        {
+          "key": "replace_digest",
+          "name": "replace-digest",
+          "type": "string",
+          "help": "Require the current local tag digest, or an empty string for a new tag"
         }
       ]
     }
@@ -1180,7 +1186,7 @@
           "key": "environment",
           "name": "environment",
           "type": "object",
-          "help": "JSON resource changes and exact MCP approvals from thread environment"
+          "help": "JSON resource changes, expected references and exact MCP approvals from thread environment"
         },
         {
           "key": "prompt",
@@ -2364,7 +2370,7 @@
           "key": "environment",
           "name": "environment",
           "type": "object",
-          "help": "JSON resource changes and exact MCP approvals from thread environment",
+          "help": "JSON resource changes, expected references and exact MCP approvals from thread environment",
           "required": true
         }
       ]
@@ -2399,7 +2405,7 @@
           "key": "environment",
           "name": "environment",
           "type": "object",
-          "help": "JSON resource changes and exact MCP approvals from thread environment"
+          "help": "JSON resource changes, expected references and exact MCP approvals from thread environment"
         },
         {
           "key": "harness",
@@ -3000,7 +3006,7 @@
           "key": "environment",
           "name": "environment",
           "type": "object",
-          "help": "JSON resource changes and exact MCP approvals from thread environment"
+          "help": "JSON resource changes, expected references and exact MCP approvals from thread environment"
         },
         {
           "key": "run_id",

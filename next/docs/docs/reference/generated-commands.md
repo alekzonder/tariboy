@@ -911,11 +911,12 @@ Arguments:
   <ref> or --ref  Registry repository with tag or digest (string)
 
 Options:
-      --detach   Return the operation ID immediately
-  -h, --help     Show help
-  -v, --verbose  Show detailed progress
-      --debug    Show diagnostic messages
-      --json     Output JSON
+      --replace-digest <replace-digest>  Require the current local tag digest, or an empty string for a new tag (string)
+      --detach                           Return the operation ID immediately
+  -h, --help                             Show help
+  -v, --verbose                          Show detailed progress
+      --debug                            Show diagnostic messages
+      --json                             Output JSON
 
 Examples:
   tariboy image pull ghcr.io/team/basic:latest
@@ -1234,7 +1235,7 @@ Arguments:
   <name> or --name  Agent name (string)
 
 Options:
-      --environment <environment>                JSON resource changes and exact MCP approvals from thread environment (object)
+      --environment <environment>                JSON resource changes, expected references and exact MCP approvals from thread environment (object)
       --prompt <prompt>                          Instructions for this run only (string)
       --expected-thread-id <expected-thread-id>  Start only if this is the current persistent thread (string)
   -h, --help                                     Show help
@@ -2371,7 +2372,7 @@ Arguments:
   <id> or --id  Thread ID (string)
 
 Required options:
-      --environment <environment>  JSON resource changes and exact MCP approvals from thread environment (object)
+      --environment <environment>  JSON resource changes, expected references and exact MCP approvals from thread environment (object)
 
 Options:
   -h, --help     Show help
@@ -2398,7 +2399,7 @@ Required options:
 
 Options:
       --execution-mode <execution-mode>    Execution mode (default session) (string; one of session, exec, tmux)
-      --environment <environment>          JSON resource changes and exact MCP approvals from thread environment (object)
+      --environment <environment>          JSON resource changes, expected references and exact MCP approvals from thread environment (object)
       --title <title>                      Conversation title (string)
       --model <model>                      Model identifier (string)
       --effort <effort>                    Reasoning effort (string)
@@ -2756,7 +2757,7 @@ Arguments:
   <text> or --text  Message to the harness (string)
 
 Options:
-      --environment <environment>              JSON resource changes and exact MCP approvals from thread environment (object)
+      --environment <environment>              JSON resource changes, expected references and exact MCP approvals from thread environment (object)
       --run-id <run-id>                        Expected active run ID (string)
       --request-id <request-id>                Expected active request ID (string)
       --client-request-id <client-request-id>  Match the reply to its live user event (up to 128 bytes). Reusing an ID sends again. (string)

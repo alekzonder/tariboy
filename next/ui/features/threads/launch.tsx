@@ -1,4 +1,4 @@
-import { Environment } from "./library/environment";
+import { Environment, type FirstResources } from "./library/environment";
 import { useRef, useState, type ReactNode } from "react";
 import type { CoreThreadCreateParams } from "@tariboy/core-client";
 import {
@@ -126,6 +126,7 @@ type LaunchProps = {
     id: string,
     text: string,
     attachments?: FirstAttachments,
+    resources?: FirstResources,
   ) => void;
 };
 export function Launch({
@@ -185,6 +186,7 @@ export function Launch({
       environment,
     }: Omit<CoreThreadCreateParams, "cwd">,
     clear: () => void,
+    resources?: FirstResources,
   ) {
     if (
       selection.blocked ||
@@ -211,13 +213,13 @@ export function Launch({
       if (!form?.isConnected) return;
       clear();
       write("");
-      if (selection.files.length) {
-        launch(serverId, id, message, {
-          files: selection.files,
-          cwd: project.cwd,
-        });
-        selection.change([]);
-      } else launch(serverId, id, message);
+      const attachments = selection.files.length
+        ? { files: selection.files, cwd: project.cwd }
+        : undefined;
+      if (resources) launch(serverId, id, message, attachments, resources);
+      else if (attachments) launch(serverId, id, message, attachments);
+      else launch(serverId, id, message);
+      if (attachments) selection.change([]);
     } catch {
       // The mutation exposes its error next to the retained draft.
     } finally {
@@ -299,6 +301,7 @@ export function Launch({
                               void create(
                                 { ...params, environment },
                                 env.clear,
+                                env.firstResources(),
                               ),
                           );
                         return (

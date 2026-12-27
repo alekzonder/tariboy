@@ -380,7 +380,7 @@ export function ImageAction({ serverId, entry, entries, done }: Props) {
               }
             : push
               ? { ref: digest(entry), target }
-              : { ref: target };
+              : { ref: target, replace_digest: existing?.ref.revision ?? "" };
         start
           .mutate({
             method: build

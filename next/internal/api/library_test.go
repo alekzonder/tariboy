@@ -70,3 +70,14 @@ func TestLibraryOperatorOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestLibraryDiagnostics(t *testing.T) {
+	for _, msg := range []string{"approve this MCP revision before connecting", "resource unavailable or revision changed", "read-only source", "resource conflicts with a native skill", "thread environment revision changed", "selected resource is no longer connected"} {
+		if got := fallback("core.thread.configure", errors.New(msg)); got.Message != msg {
+			t.Error(got)
+		}
+		if got := fallback("core.thread.configure", errors.New(msg+": /private/token")); got.Code != "internal_error" {
+			t.Error(got)
+		}
+	}
+}

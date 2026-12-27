@@ -95,11 +95,11 @@ func builtin(ctx context.Context, r *core.Runtime, p startOperation) (op.Run, er
 		}
 		return transfer("Pushing image", func(ctx context.Context) (core.Image, error) { return r.Images.Push(ctx, in.Ref, in.Target) }), nil
 	case "core.image.pull":
-		var in reference
+		var in pull
 		if decode.Decode(&in) != nil {
 			return nil, invalid("invalid pull parameters")
 		}
-		return transfer("Pulling image", func(ctx context.Context) (core.Image, error) { return r.Images.Pull(ctx, in.Ref) }), nil
+		return transfer("Pulling image", func(ctx context.Context) (core.Image, error) { return in.run(ctx, r) }), nil
 	case "core.module.install":
 		var in install
 		if decode.Decode(&in) != nil || in.Approved == nil || p.Digest == "" {

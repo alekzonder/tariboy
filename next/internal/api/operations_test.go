@@ -17,6 +17,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/logkit"
 	op "github.com/alekzonder/tariboy/next/libs/operationkit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
+	"github.com/google/go-containerregistry/pkg/registry"
 )
 
 func TestOperationRPC(t *testing.T) {
@@ -257,5 +258,78 @@ func TestPublicImageRedactsOperationHistory(t *testing.T) {
 	b, err := json.Marshal(got)
 	if err != nil || strings.Contains(string(b), "abcdefghijklm") || got.Tags[0] != "latest" {
 		t.Fatalf("unsafe or incomplete image summary: %s %v", b, err)
+	}
+}
+
+func TestLibraryPullGuard(t *testing.T) {
+	t.Setenv("DOCKER_CONFIG", t.TempDir())
+	server := httptest.NewServer(registry.New())
+	defer server.Close()
+	repo := server.Listener.Addr().String() + "/team/demo"
+	ref := repo + ":test"
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	r, err := core.Open(core.Options{BaseDir: t.TempDir(), RuntimeDir: t.TempDir(), ShimBin: "true", MailBin: "true", Environment: []string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	manager := op.NewManager(r.Operations)
+	defer manager.Shutdown(context.Background())
+	a, err := NewWithLogger(r, Identity{}, nil, slog.Default(), manager)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	build := func(name, body string) core.Image {
+		if err := os.WriteFile(filepath.Join(dir, "Tariboyfile.yaml"), []byte("schema_version: 4\n"+body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		img, err := r.Images.Build(dir, name, []string{"test"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return img
+	}
+	remote := build("demo", "")
+	if _, err := r.Images.Push(ctx, "demo:test", ref); err != nil {
+		t.Fatal(err)
+	}
+	local := build(repo, "capabilities:\n  - name: mail\n")
+	params := map[string]string{"ref": ref, "replace_digest": ""}
+	if err := a.Registry.Call(ctx, "core.image.pull", params, nil); err == nil || !strings.Contains(err.Error(), "tag already exists or changed") {
+		t.Error(err)
+	}
+	updates, stop := manager.Subscribe()
+	defer stop()
+	var started operationID
+	params["replace_digest"] = remote.Digest
+	if err := a.Registry.Call(ctx, "daemon.operation.start", map[string]any{"method": "core.image.pull", "params": params}, &started); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		row, err := r.Operations.Get(ctx, started.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !row.Finished.IsZero() {
+			if row.Status != "failed" || !strings.Contains(string(row.Diagnostic), "image.tag_changed") {
+				t.Fatal(row, string(row.Diagnostic))
+			}
+			break
+		}
+		select {
+		case <-updates:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+	}
+	if got, err := r.Images.Inspect(ref); err != nil || got.Digest != local.Digest {
+		t.Fatal(got, err)
+	}
+	params["replace_digest"] = local.Digest
+	var got core.Image
+	if err := a.Registry.Call(ctx, "core.image.pull", params, &got); err != nil || got.Digest != remote.Digest {
+		t.Fatal(got, err)
 	}
 }

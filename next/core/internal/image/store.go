@@ -96,8 +96,10 @@ func (s Store) Push(ctx context.Context, ref, target string) (Info, error) {
 	return describe(img.Manifest), nil
 }
 
-func (s Store) Pull(ctx context.Context, ref string) (Info, error) {
-	img, err := s.shared().Pull(ctx, ref)
+func (s Store) Pull(ctx context.Context, ref string, expected *string) (Info, error) {
+	store := s.shared()
+	store.ExpectedTagDigest = expected
+	img, err := store.Pull(ctx, ref)
 	if err != nil {
 		return Info{}, err
 	}

@@ -32,6 +32,7 @@ export function rejected(error: unknown) {
       ? diagnostic.code
       : undefined;
   return (
+    code === "library.rejected" ||
     code === "thread.busy" ||
     code === "thread.lost" ||
     code === "proxy.route" ||

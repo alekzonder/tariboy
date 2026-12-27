@@ -211,6 +211,8 @@ func (c *client) minimumVersion(op *operation, fields object, version string) {
 		fallthrough
 	case "core.thread.create", "core.iteration.start":
 		require("1.13.0", "environment")
+	case "core.image.pull":
+		require("1.13.0", "replace_digest")
 	case "core.image.build":
 		require("1.13.0", "library_ref", "replace_digest")
 	case "daemon.settings", "daemon.configure", "daemon.reload", "daemon.restart", "daemon.logs":

@@ -45,6 +45,7 @@ import {
   serverName,
 } from "@tariboy/ui-sdk";
 import type { CoreThreadGetResult } from "@tariboy/core-client";
+import type { FirstResources } from "../features/threads/library/environment";
 import type { FirstAttachments } from "../features/threads/attachments";
 import {
   Thread,
@@ -456,6 +457,7 @@ export function Studio({
     path: string;
     text: string;
     attachments?: FirstAttachments;
+    resources?: FirstResources;
     profile?: string;
   }>();
   const servers = useServers();
@@ -708,7 +710,7 @@ export function Studio({
             loading={list.isLoading}
             errors={list.errors.map((e) => serverName(servers, e.serverId))}
             recent={recent}
-            launch={(serverId, id, text, attachments) => {
+            launch={(serverId, id, text, attachments, resources) => {
               const target = { serverId, params: { id } };
               if (text || attachments)
                 send({
@@ -716,6 +718,7 @@ export function Studio({
                   path: nav.href("core.thread", target).split("?")[0],
                   text,
                   attachments,
+                  resources,
                 });
               nav.open("core.thread", target);
             }}
@@ -733,6 +736,7 @@ export function Studio({
                   ? {
                       text: initial.text,
                       attachments: initial.attachments,
+                      resources: initial.resources,
                       consumed: () => send(undefined),
                     }
                   : undefined
