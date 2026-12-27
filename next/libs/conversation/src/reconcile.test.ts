@@ -494,6 +494,58 @@ test("matches the final repeated suffix in a long recovered message", async () =
   view.unmount();
 });
 
+test("Codex can identify a repeated prompt before its reply reaches history", async () => {
+  const { open, source, emit } = fixture();
+  const view = await open();
+  const prompt = item("same", 1n, "", "user");
+  emit([
+    { ...prompt, client_request_id: "one" },
+    item("first", 2n),
+    { ...prompt, RequestID: "next", Seq: 3n, client_request_id: "two" },
+  ]);
+  view.unmount();
+  source.history.mockResolvedValue([
+    item("same", 1n, "a", "user"),
+    item("first", 2n, "out", "message"),
+    { ...item("same", 3n, "b", "user"), RequestID: "next" },
+  ]);
+  const reopened = await open();
+  expect(reopened.text()).toEqual(["same", "first", "same"]);
+  expect(reopened.result.current.notice).toBeUndefined();
+  reopened.unmount();
+});
+
+test("a repeated follow-up in the same turn cannot hide a missing prompt", async () => {
+  const { open, source, emit } = fixture();
+  const view = await open();
+  const prompt = item("same", 1n, "", "user");
+  emit([
+    { ...prompt, client_request_id: "one" },
+    { ...prompt, Seq: 2n, client_request_id: "two" },
+  ]);
+  view.unmount();
+  source.history.mockResolvedValue([item("same", 1n, "a", "user")]);
+  const reopened = await open();
+  expect(reopened.result.current.notice).toMatch(/incomplete/);
+  expect(reopened.text()).toEqual(["same", "same"]);
+  reopened.unmount();
+});
+
+test("a late prompt ID cannot take a history row with an exact match", async () => {
+  const { open, source, emit } = fixture();
+  const view = await open();
+  emit([
+    { ...item("ask", 1n, "known", "user"), client_request_id: "one" },
+    { ...item("ask again", 2n, "", "user"), client_request_id: "two" },
+  ]);
+  view.unmount();
+  source.history.mockResolvedValue([item("ask again", 1n, "known", "user")]);
+  const reopened = await open();
+  expect(reopened.text()).toEqual(["ask again", "ask again"]);
+  expect(reopened.result.current.notice).toMatch(/incomplete/);
+  reopened.unmount();
+});
+
 test("the correlated prompt keeps a native identity for history without a client ID", async () => {
   const { open, source, emit } = fixture();
   const view = await open();
