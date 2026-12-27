@@ -30,7 +30,11 @@ export async function freeAddress() {
   return "127.0.0.1:" + address.port;
 }
 
-export async function daemon(origin: string, seed?: string) {
+export async function daemon(
+  origin: string,
+  seed?: string,
+  harness: "opencode" | "codex" = "opencode",
+) {
   const address = await freeAddress();
   const url = "http://" + address;
   const connection = createConnection({ baseUrl: url, auth: anonymous() });
@@ -64,7 +68,10 @@ export async function daemon(origin: string, seed?: string) {
       }
     }
     mkdirSync(cwd);
-    symlinkSync(resolve("core/internal/testdata/opencode"), home + "/opencode");
+    symlinkSync(
+      resolve("core/internal/testdata", harness),
+      home + "/" + harness,
+    );
     const bin = process.env.TARIBOY_BROWSER_BIN ?? resolve("bin");
     const env: NodeJS.ProcessEnv = {
       NODE_ENV: "test",
@@ -104,6 +111,8 @@ export async function daemon(origin: string, seed?: string) {
           base,
           identity: daemon.identity,
           thread: core.thread,
+          image: core.image,
+          iteration: core.iteration,
           module(...args: string[]) {
             execFileSync(bin + "/tariboy", ["--json", "module", ...args], {
               cwd: home,
@@ -117,9 +126,21 @@ export async function daemon(origin: string, seed?: string) {
                 child?.exitCode === null &&
                 child.signalCode === null &&
                 (await daemon.status({})).pid === child.pid
-              )
-                for (const { id } of (await core.thread.list({})) ?? [])
-                  await removeTestThread(core.thread, id);
+              ) {
+                for (const { name } of (await core.agent.list({})) ?? []) {
+                  await core.agent.stop({ name });
+                  const deadline = Date.now() + 5000;
+                  while (
+                    (await core.iteration.list({ name }))?.[0]?.status ===
+                    "running"
+                  ) {
+                    assert(Date.now() < deadline, "Test agent did not stop");
+                    await delay(20);
+                  }
+                }
+                for (const { id, agent } of (await core.thread.list({})) ?? [])
+                  if (!agent) await removeTestThread(core.thread, id);
+              }
             } finally {
               await close();
             }
