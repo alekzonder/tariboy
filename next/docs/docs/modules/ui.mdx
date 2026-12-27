@@ -81,6 +81,42 @@ Run `tariboy module restart ui` to apply them and
 `tariboy module disable ui` to close the listener. If you change `listen`,
 update each daemon's exact allowed origin, including scheme and port.
 
+## Agents
+
+Open **All agents** to filter by name, image or working directory across
+workspace servers. **Needs you** lists pending approvals, failed iterations
+and agents that need a session reset. Pin an agent to keep it above your
+personal Threads. Each agent opens on its latest iteration.
+
+1. [Build or pull an image](../images/index.mdx) on the target server.
+   Choose **New agent** beside **Agents**, select the server and image,
+   enter a name and an absolute working directory on that server.
+2. Review the image digest, skills, commands and grants. MCP commands run
+   with your OS permissions. Moving a tag leaves the pinned digest unchanged.
+3. Choose an installed harness, model and permissions. Select **Ask for
+   approval** where available to review tool requests during a run.
+   Under **Run**, choose **Fresh** for a new conversation each time or
+   **Persistent** to resume a compatible session.
+4. **Create agent** opens the conversation without starting work. Enter
+   optional instructions and choose **Run now**. During a run you can
+   answer permission requests, send a follow-up when the harness supports
+   it, or **Cancel iteration**. If a reply is lost, check the current
+   requests and history before deciding whether to repeat the action.
+
+Choose the iteration number to open **Iterations**, **Details** and **Logs**.
+Older iterations stay read-only even when new work arrives. Choose
+**Return to latest iteration** to resume following the agent. Native history
+can cover a whole session. When the UI cannot isolate the earlier turn it
+shows the journal instead.
+
+Use **Agent settings** to edit later runs. Set an interval in seconds
+(zero disables it) and choose **Manual** to enable automatic runs.
+Incoming mail can also trigger work with the mail grant. Turning off
+**Auto on** stops an active iteration. If a persistent session pauses after
+an incompatible edit, restore its previous settings or confirm **Reset session**.
+A reset disables automatic runs and retains iteration records. The next
+launch starts a new conversation. See [execution modes](../architecture/iteration-loop.mdx#execution-modes).
+
 ## Archive threads
 
 On Core API 1.11, hover over an idle conversation and select the archive

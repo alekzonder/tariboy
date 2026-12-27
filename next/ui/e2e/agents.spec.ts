@@ -1,0 +1,92 @@
+import { writeFileSync } from "node:fs";
+import { expect, test } from "@playwright/test";
+import { daemon } from "./daemons";
+
+test("Agents open the latest iteration after reviewing history and a personal thread", async ({
+  page,
+}) => {
+  const origin = process.env.THREADS_ORIGIN!;
+  expect(origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+  const server = await daemon(origin, undefined, "codex");
+  const { cwd, url } = server;
+  try {
+    writeFileSync(
+      cwd + "/Tariboyfile.yaml",
+      "schema_version: 4\nprompts:\n  - file: ./role.md\n",
+    );
+    writeFileSync(cwd + "/role.md", "Review the changes.");
+    const image = await server.image.build({ name: "review", source: cwd });
+    await server.thread.create({
+      title: "Personal notes",
+      cwd,
+      harness: "codex",
+      permission_mode: "ask",
+    });
+    await page.route(origin + "/ui/config", (route) =>
+      route.fulfill({
+        json: { default_server: { name: "Studio", url, mode: "local" } },
+      }),
+    );
+    await page.goto(origin + "/w/default/threads");
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    const agents = page.getByRole("navigation", { name: "Agents" });
+    await expect(agents).toBeVisible();
+    await button("New agent").click();
+    const name = "reviewer";
+    await page.getByLabel("Name", { exact: true }).fill(name);
+    await page
+      .getByRole("combobox", { name: "Image" })
+      .selectOption("sha256:" + image.digest);
+    await page.getByLabel("Working directory").fill(cwd);
+    const dialog = page.getByRole("dialog", { name: "New agent" });
+    await expect(
+      dialog.getByRole("button", { name: "Harness: Codex" }),
+    ).toBeVisible();
+    await expect(
+      dialog.getByRole("button", { name: "Permissions: Ask for approval" }),
+    ).toBeVisible();
+    await dialog.getByRole("button", { name: /^Model:/ }).click();
+    await page.getByLabel("Filter model").fill("review");
+    await page.keyboard.press("Enter");
+    await button("Create agent").click();
+    await expect(button("No iterations")).toBeVisible();
+
+    async function run(prompt: string) {
+      await page.getByRole("textbox", { name: "Message" }).fill(prompt);
+      await button("Run now").click();
+      await expect(button("Allow once")).toHaveCount(2);
+      await button("Allow once").first().click();
+      await expect(button("Deny once")).toHaveCount(1);
+      await button("Deny once").click();
+      await expect(button("Run now")).toBeEnabled();
+      const [latest] = (await server.iteration.list({ name }))!;
+      expect(latest.status).toBe("completed");
+      await expect(button("Iteration #" + latest.id)).toBeVisible();
+      return latest.id;
+    }
+
+    const first = await run("Review the tests");
+    const latest = await run("Review the docs");
+    expect(latest).not.toBe(first);
+    await button("Iteration #" + latest).click();
+    await page.getByText("#" + first, { exact: true }).click();
+    await expect(button("Iteration #" + first)).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: "Conversation" }),
+    ).toContainText("History scope · iteration");
+    await expect(button("Return to latest iteration")).toBeVisible();
+    await expect(button("Run now")).toHaveCount(0);
+    const threads = page.getByRole("navigation", { name: "Recent threads" });
+    await expect(threads.getByRole("link")).toHaveCount(1);
+    await threads.getByRole("link", { name: /Personal notes/ }).click();
+    await expect(
+      page.getByRole("heading", { name: "Personal notes" }),
+    ).toBeVisible();
+    await agents.getByRole("link", { name: /reviewer/ }).click();
+    await expect(button("Iteration #" + latest)).toBeVisible();
+    await expect(button("Run now")).toBeEnabled();
+  } finally {
+    await server.stop();
+  }
+});

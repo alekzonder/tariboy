@@ -95,6 +95,14 @@ The UI keeps unsent drafts separate by UI origin, registered server and address,
 
 If the browser asks for confirmation while a draft is saving, stay on the page to let it finish. Forcing a reload or closing the tab can discard the last edit. Without a confirmed identity or available storage, drafts stay in memory. Workspace settings warns if the browser cannot save or remove drafts. On a shared device, clear site data if cleanup fails.
 
+## Agents
+
+Use [Agents](../docs/docs/modules/ui.mdx#agents) below personal Threads to create a session agent from an image already on the selected server. **All agents** and **Needs you** use the workspace activity feed. The open agent follows its latest iteration until you select an older one. Check the server name when two agents share a name. Drafts are scoped to the connected profile and agent before the first run, then to the conversation.
+
+In Storybook, open **Agents / Settings** to try creation and model selection. **Agents / Workspace** shows the overview, iteration history and reset warning with in-memory data. Open the iteration number in **History** and select an older entry to compare its details and logs. These examples do not run harnesses or persist changes.
+
+After building Core and the UI and installing Chromium, run `npx --no-install playwright test -c ui/playwright.config.ts -g Agents`. The test builds a local image on a private daemon, creates an agent with the Codex fixture, answers two approvals per run and checks the latest iteration ID after switching from history to a personal thread and back. No provider account is needed.
+
 ## Daemon settings
 
 Use **Settings for** to pick a workspace or server. The Configuration links scroll to a group of fields. **Ctrl+K** or **Cmd+K** searches field names, descriptions and YAML keys. **All settings** includes other servers. Edit a result directly or use its arrow to open the field. **Escape** in the search box restores the previous position.
@@ -222,7 +230,7 @@ Give every exported component a dedicated Storybook title ending in the componen
 ## Checks
 
 - `make ui-check` runs the import boundary tests and scan, Vitest, TypeScript, Prettier and ESLint. Use `make ui-test` to rerun only the tests. Features and module UIs consume public packages. Keep private runtime, workbench and other features' internals out of their imports.
-- `make ui-e2e` builds Core and the static UI, checks the export for fixture code, tests an independently built UI module and runs Chromium in Playground and against two temporary local daemons with fake OpenCode. Stop any running Playground before this check. To run just the fixture suite, use `npx --no-install playwright test -c ui/playground/playwright.config.ts`. Install Chromium as described below first. The desktop and 320 px screenshots in `ui/thread-screenshots/` contain only test data.
+- `make ui-e2e` builds Core and the static UI, checks the export for fixture code, tests an independently built UI module and runs Chromium in Playground and against temporary local daemons with fake OpenCode and Codex. Stop any running Playground before this check. To run just the fixture suite, use `npx --no-install playwright test -c ui/playground/playwright.config.ts`. Install Chromium as described below first. The desktop and 320 px screenshots in `ui/thread-screenshots/` contain only test data.
 - `make clients-check` verifies generated clients and runs the TypeScript transport tests independently.
 - Install Chromium with `npx playwright install chromium --only-shell` before browser checks. Run `make ui-visual-check` to build Storybook, serve it on a temporary loopback port and audit every story. It checks component coverage, horizontal overflow at 320 px, axe rules and keyboard interactions. To check a running preview, set `STORYBOOK_URL` and run `npm run check:storybook -w ./ui`.
 - With the mockup running, `npm run check:mockup -w ./ui` exercises threads, agents, configuration and images and refreshes the screenshots under `ui/mockup/concepts/`. Inspect the screenshots and changed files before committing.

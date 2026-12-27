@@ -18,6 +18,7 @@ for line in sys.stdin:
  if m["method"]=="skills/extraRoots/set":
   print(json.dumps(dict(id=m["id"],error=dict(code=-32601,message="Method not found"))),flush=True)
  if m["method"]=="config/read": reply(config={})
+ if m["method"]=="model/list": reply(data=[dict(model="review")])
  if m["method"]=="thread/start" and m["params"].get("ephemeral"):
   p=m["params"]
   assert p["modelProvider"]=="tariboy" and p["model"]==model and p["config"]["model_providers"]==params["config"]["model_providers"]
