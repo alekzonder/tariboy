@@ -14,6 +14,7 @@ import { ThreadAction } from "./settings";
 import { CreateThread } from "./create";
 import { Thread } from "./conversation";
 import { ArchiveBrowser } from "./archive";
+import { AgentScreen, AgentOverview } from "./agents";
 import { ThreadList, ThreadNavigation } from "./sidebar";
 
 function ThreadDetails() {
@@ -122,6 +123,27 @@ export const threads = defineModule({
       path: "threads",
       scope: "workspace",
       component: ThreadList,
+    });
+    screens.register({
+      id: "agents",
+      title: "All agents",
+      path: "agents",
+      scope: "workspace",
+      component: AgentOverview,
+    });
+    screens.register({
+      id: "needsYou",
+      title: "Needs you",
+      path: "needs-you",
+      scope: "workspace",
+      component: AgentOverview,
+    });
+    screens.register({
+      id: "agent",
+      title: "Agent",
+      path: "agents/:name",
+      scope: "server",
+      component: AgentScreen,
     });
     screens.register({
       id: "archive",

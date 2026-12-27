@@ -1075,3 +1075,29 @@ test("a broken module icon in Recent cannot take down the workbench", async () =
   click("Close notifications");
   expect(screen.getByLabelText("Filter threads")).toBeTruthy();
 });
+
+test("Studio puts personal threads before agents and keeps empty views accessible", async () => {
+  const runtime = createRegistry();
+  runtime.register(core);
+  const model = createWorkspaces(createScenario("empty-list"));
+  render(
+    <Provider runtime={runtime} workspaces={model}>
+      <Workbench studio={{}} />
+    </Provider>,
+  );
+  const threads = await screen.findByRole("navigation", {
+    name: "Recent threads",
+  });
+  const agents = screen.getByRole("navigation", { name: "Agents" });
+  expect(
+    threads.compareDocumentPosition(agents) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(screen.getByRole("link", { name: "New thread" })).toBeTruthy();
+  expect(
+    within(agents).getByRole("button", { name: "New agent" }),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("link", { name: "All agents" }));
+  await screen.findByText("No agents yet.");
+  fireEvent.click(screen.getByRole("link", { name: "Needs you" }));
+  await screen.findByText("Nothing needs your attention.");
+});

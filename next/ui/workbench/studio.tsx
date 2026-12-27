@@ -1,10 +1,24 @@
 import { useEffect, useLayoutEffect, useState, useRef } from "react";
 import type { ReactNode } from "react";
+import {
+  ActivityErrors,
+  AgentStatus,
+  NewAgentButton,
+} from "../features/threads/agents";
+import {
+  needsYou,
+  useAgentActivity,
+  type AgentRow,
+} from "../features/threads/agents/activity";
 import { useThreadPages } from "../features/threads/pages";
 import type { useLayout } from "./inspector";
 import {
   Search,
-  SquarePen,
+  Pin,
+  PinOff,
+  Plus,
+  Bell,
+  Bot,
   ArrowLeft,
   Settings2,
   Settings as Gear,
@@ -22,6 +36,8 @@ import {
   Link,
   useWorkspaceContext,
   useNavigation,
+  usePreference,
+  useQuery,
   useServers,
   useWatch,
   serverName,
@@ -86,6 +102,183 @@ function when(value: string) {
   };
 }
 
+function usePins(serverId: string) {
+  return usePreference<string[]>("pinned", [], { scope: "server", serverId });
+}
+
+function Pinnable({
+  serverId,
+  id,
+  label,
+  pinned,
+  children,
+}: {
+  serverId: string;
+  id: string;
+  label: string;
+  pinned: boolean;
+  children: ReactNode;
+}) {
+  const [pins, set] = usePins(serverId);
+  if (pins.includes(id) !== pinned) return null;
+  return (
+    <div className="pin-row">
+      {children}
+      <IconButton
+        icon={pinned ? PinOff : Pin}
+        label={(pinned ? "Unpin " : "Pin ") + label}
+        onClick={() =>
+          set(pinned ? pins.filter((p) => p !== id) : [...pins, id])
+        }
+      />
+    </div>
+  );
+}
+
+function ThreadRow({
+  row,
+  current,
+  pinned = false,
+  heading,
+}: {
+  row: Row;
+  current?: Row;
+  pinned?: boolean;
+  heading?: string;
+}) {
+  const { thread, serverId, server } = row;
+  const state =
+    thread.permissions?.length || thread.status === "permission"
+      ? "Needs approval"
+      : ["starting", "generating", "running"].includes(thread.status)
+        ? "Working"
+        : thread.status === "interrupted"
+          ? "Interrupted"
+          : "";
+  return (
+    <Pinnable
+      serverId={serverId}
+      id={"thread/" + thread.id}
+      label={title(row) + " · " + server}
+      pinned={pinned}
+    >
+      {heading && <h2>{heading}</h2>}
+      <div className="archive-recent">
+        <Link
+          screen="core.thread"
+          serverId={serverId}
+          params={{ id: thread.id }}
+          className="item"
+          title={title(row) + " · " + server + " · " + row.cwd}
+          aria-current={
+            serverId === current?.serverId && thread.id === current.thread.id
+              ? "page"
+              : undefined
+          }
+        >
+          <span>{title(row)}</span>
+          <time dateTime={thread.updated_at}>
+            {when(thread.updated_at).age}
+          </time>
+          <small>
+            {basename(row.cwd)} · {server}
+          </small>
+          {state && <strong data-status={thread.status}>{state}</strong>}
+        </Link>
+        <ArchiveButton thread={thread} serverId={serverId} title={title(row)} />
+      </div>
+    </Pinnable>
+  );
+}
+
+function PinnedThread({
+  serverId,
+  id,
+  current,
+}: {
+  serverId: string;
+  id: string;
+  current?: Row;
+}) {
+  const servers = useServers();
+  const { data: thread } = useQuery(threadGet, { id }, { serverId });
+  if (!thread || thread.archived_at || thread.agent) return null;
+  return (
+    <ThreadRow
+      pinned
+      current={current}
+      row={{
+        serverId,
+        thread,
+        server: serverName(servers, serverId),
+        cwd: thread.cwd,
+      }}
+    />
+  );
+}
+
+function PinnedThreads({
+  serverId,
+  rows,
+  current,
+}: {
+  serverId: string;
+  rows: Row[];
+  current?: Row;
+}) {
+  const [pins] = usePins(serverId);
+  return pins
+    .filter((pin) => pin.startsWith("thread/"))
+    .map((pin) => {
+      const id = pin.slice(7);
+      const row = rows.find(
+        (r) => r.serverId === serverId && r.thread.id === id,
+      );
+      return row ? (
+        <ThreadRow key={id} pinned current={current} row={row} />
+      ) : (
+        <PinnedThread key={id} serverId={serverId} id={id} current={current} />
+      );
+    });
+}
+
+function AgentLink({ row, pinned }: { row: AgentRow; pinned: boolean }) {
+  const {
+    serverId,
+    value: {
+      agent: { name },
+    },
+  } = row;
+  const server = serverName(useServers(), serverId);
+  const ctx = useWorkspaceContext();
+  const selected =
+    ctx.screen === "core.agent" &&
+    ctx.serverId === serverId &&
+    ctx.params.name === name;
+  return (
+    <Pinnable
+      serverId={serverId}
+      id={"agent/" + name}
+      label={name + " · " + server}
+      pinned={pinned}
+    >
+      <Link
+        screen="core.agent"
+        serverId={serverId}
+        params={{ name }}
+        className="item agent-link"
+        title={name + " · " + server}
+        aria-current={selected ? "page" : undefined}
+      >
+        <Bot />
+        <span>{name}</span>
+        <AgentStatus row={row} />
+        <small>{server}</small>
+      </Link>
+    </Pinnable>
+  );
+}
+
 function Rail({
   rows,
   current,
@@ -97,10 +290,11 @@ function Rail({
   search: () => void;
   pages: ReturnType<typeof useThreadPages>;
 }) {
-  const { screen, apiAvailable } = useWorkspaceContext();
+  const { screen, apiAvailable, serverId, params } = useWorkspaceContext();
   const servers = useServers();
   const { page, count } = pages;
-  const rail = useRef<HTMLElement>(null);
+  const agents = useAgentActivity();
+  const rail = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (rail.current) rail.current.scrollTop = 0;
   }, [page]);
@@ -108,94 +302,122 @@ function Rail({
     rail.current
       ?.querySelector('[aria-current="page"]')
       ?.scrollIntoView?.({ block: "nearest" });
-  }, [page, rows.length, current?.serverId, current?.thread.id]);
+  }, [
+    page,
+    rows.length,
+    current?.serverId,
+    current?.thread.id,
+    serverId,
+    params.name,
+    agents.rows.length,
+  ]);
+  function agentLinks(pinned: boolean) {
+    return agents.rows.map((row) => (
+      <AgentLink
+        key={row.serverId + "/" + row.value.agent.name}
+        row={row}
+        pinned={pinned}
+      />
+    ));
+  }
   let group = "";
   return (
     <>
       <WorkspaceMenu />
-      <Link
-        className="item studio-new"
-        screen="core.newThread"
-        aria-current={
-          screen === "core.threads" || screen === "core.newThread"
-            ? "page"
-            : undefined
-        }
-      >
-        <SquarePen />
-        New thread
-      </Link>
       <Button className="item studio-search" onClick={search}>
         <Search />
         Search<kbd>Ctrl K</kbd>
       </Button>
+      <Link
+        screen="core.needsYou"
+        className="item studio-search"
+        aria-current={screen === "core.needsYou" ? "page" : undefined}
+      >
+        <Bell />
+        Needs you
+        <small aria-hidden>{agents.rows.filter(needsYou).length}</small>
+      </Link>
+      <Link
+        screen="core.agents"
+        className="item studio-search"
+        aria-current={screen === "core.agents" ? "page" : undefined}
+      >
+        <Bot />
+        All agents<small aria-hidden>{agents.rows.length}</small>
+      </Link>
       {apiAvailable?.({ api: "core", version: archiveVersion }) && (
         <ArchiveLink />
       )}
-      <nav ref={rail} aria-label="Recent threads" className="studio-threads">
-        {rows.map((row) => {
-          const { serverId, server, thread } = row;
-          const { group: label, age } = when(thread.updated_at);
-          const heading = group !== label;
-          group = label;
-          const state =
-            thread.permissions?.length || thread.status === "permission"
-              ? "Needs approval"
-              : ["starting", "generating", "running"].includes(thread.status)
-                ? "Working"
-                : thread.status === "interrupted"
-                  ? "Interrupted"
-                  : "";
-          return (
-            <div key={serverId + "/" + thread.id}>
-              {heading && <h2>{label}</h2>}
-              <div className="archive-recent">
-                <Link
-                  screen="core.thread"
-                  serverId={serverId}
-                  params={{ id: thread.id }}
-                  className="item"
-                  title={title(row) + " · " + server + " · " + row.cwd}
-                  aria-current={
-                    serverId === current?.serverId &&
-                    thread.id === current.thread.id
-                      ? "page"
-                      : undefined
-                  }
-                >
-                  <span>{title(row)}</span>
-                  <time dateTime={thread.updated_at}>{age}</time>
-                  <small>
-                    {basename(row.cwd)} · {server}
-                  </small>
-                  {state && (
-                    <strong data-status={thread.status}>{state}</strong>
-                  )}
-                </Link>
-                <ArchiveButton
-                  thread={thread}
-                  serverId={serverId}
-                  title={title(row)}
-                />
-              </div>
-            </div>
-          );
-        })}
-        {pages.isLoading
-          ? !rows.length && <Skeleton label="Loading threads…" rows={6} />
-          : !rows.length && !pages.errors.length && <p>No recent threads</p>}
-        {pages.errors.map((e) => (
-          <p key={e.serverId}>
-            {serverName(servers, e.serverId)} · {e.error.message}
-          </p>
-        ))}
-      </nav>
-      <ThreadPagination
-        disabled={pages.isLoading}
-        page={page}
-        count={count}
-        change={pages.change}
-      />
+      <div ref={rail} className="studio-threads">
+        <nav aria-label="Pinned" className="agent-pins">
+          <h2>
+            <Pin />
+            Pinned
+          </h2>
+          {servers.map(({ id }) => (
+            <PinnedThreads
+              key={id}
+              serverId={id}
+              rows={rows}
+              current={current}
+            />
+          ))}
+          {agentLinks(true)}
+        </nav>
+        <div className="line rail-heading">
+          <h2>Threads</h2>
+          <Link
+            className="icon"
+            aria-label="New thread"
+            title="New thread"
+            screen="core.newThread"
+          >
+            <Plus />
+          </Link>
+        </div>
+        <nav aria-label="Recent threads">
+          {rows.map((row) => {
+            const { group: label } = when(row.thread.updated_at);
+            const heading = group !== label ? label : undefined;
+            group = label;
+            return (
+              <ThreadRow
+                key={row.serverId + "/" + row.thread.id}
+                row={row}
+                current={current}
+                heading={heading}
+              />
+            );
+          })}
+          {pages.isLoading
+            ? !rows.length && <Skeleton label="Loading threads…" rows={6} />
+            : !rows.length && !pages.errors.length && <p>No recent threads</p>}
+          {pages.errors.map((e) => (
+            <p key={e.serverId}>
+              {serverName(servers, e.serverId)} · {e.error.message}
+            </p>
+          ))}
+        </nav>
+        <ThreadPagination
+          disabled={pages.isLoading}
+          page={page}
+          count={count}
+          change={pages.change}
+        />
+        <nav aria-label="Agents">
+          <div className="line rail-heading">
+            <h2>Agents</h2>
+            <NewAgentButton compact />
+          </div>
+          <ActivityErrors errors={agents.errors} />
+          {agents.loading ? (
+            <Skeleton label="Loading agents…" rows={2} />
+          ) : (
+            !agents.rows.length && !agents.errors.length && <p>No agents yet</p>
+          )}
+          {agentLinks(false)}
+        </nav>
+      </div>
     </>
   );
 }
@@ -384,16 +606,21 @@ export function Studio({
     const target =
       model.store.getState().groups.find((g) => g.id === workspaceId) ?? group;
     if (
-      screen === "core.thread" &&
+      (screen === "core.thread" || screen === "core.agent") &&
       serverId &&
       target.serverIds.includes(serverId) &&
       target.id === workspaceId
     )
       nav.open(screen, { workspaceId, serverId, params });
     else
-      nav.open(screen === "core.newThread" ? screen : "core.threads", {
-        workspaceId: target.id,
-      });
+      nav.open(
+        ["core.newThread", "core.agents", "core.needsYou"].includes(screen)
+          ? screen
+          : "core.threads",
+        {
+          workspaceId: target.id,
+        },
+      );
   }
   if (preferences)
     return (

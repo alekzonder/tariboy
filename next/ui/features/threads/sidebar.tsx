@@ -46,11 +46,13 @@ export function ThreadList({ compact = false }: { compact?: boolean }) {
   const { data, errors, isLoading } = useWorkspaceWatch(threadList, {});
   const [filter, setFilter] = useState("");
   const rows = data.flatMap(({ serverId, value }) =>
-    (value ?? []).map((thread) => ({
-      serverId,
-      thread,
-      server: serverName(servers, serverId),
-    })),
+    (value ?? [])
+      .filter((thread) => !thread.agent)
+      .map((thread) => ({
+        serverId,
+        thread,
+        server: serverName(servers, serverId),
+      })),
   );
   const matches = rows.filter(({ thread }) => matchesThread(thread, filter));
   if (!isLoading && !compact && !rows.length && !errors.length)
