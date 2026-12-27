@@ -1,0 +1,386 @@
+.tariboy .studio.daemon-settings {
+  --divider: 1px solid var(--tb-color-frame);
+  --tb-sidebar: 264px;
+
+  .settings-rail .choice {
+    background: var(--tb-color-canvas);
+    padding-block: 11px;
+  }
+  .settings-rail .item.active {
+    color: var(--tb-color-ink);
+    font-weight: 520;
+    background: var(--tb-color-selected);
+  }
+  .settings-finder {
+    display: flex;
+    gap: 16px;
+    align-items: center;
+    padding: 20px var(--inset) 0;
+  }
+  .settings-finder > div {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    height: 40px;
+    padding: 0 10px 0 12px;
+    background: var(--tb-color-sidebar);
+    border: 1px solid var(--tb-color-frame);
+    border-radius: var(--tb-radius-button);
+    color: var(--tb-color-muted);
+  }
+  .settings-finder > div:focus-within {
+    border-color: var(--tb-color-focus);
+    background: var(--tb-color-canvas);
+  }
+  .settings-finder input[type="search"] {
+    flex: 1;
+    min-width: 0;
+    color: var(--tb-color-ink);
+    border: none;
+    padding: 0;
+    background: transparent;
+    outline: none;
+  }
+  .settings-finder input::placeholder {
+    color: var(--tb-color-muted);
+  }
+  .settings-finder input::-webkit-search-cancel-button {
+    display: none;
+  }
+  .settings-finder kbd {
+    font: 12px var(--tb-font-sans);
+    white-space: nowrap;
+  }
+  .settings-finder label {
+    margin: 0;
+    gap: 6px;
+    flex-direction: row-reverse;
+  }
+  .settings-reader {
+    flex: 1;
+    overflow: auto;
+    padding-inline: var(--inset);
+    scroll-padding-block: 20px 85px;
+  }
+  .settings-reader > .settings-page {
+    margin: 0;
+    padding: 24px 0;
+    width: 100%;
+  }
+  .server-context {
+    padding-top: 24px;
+    font-weight: 520;
+  }
+  .daemon-sample,
+  .daemon-bar p,
+  .daemon-footer,
+  .daemon-content p:not([role="alert"]),
+  .log-meta,
+  .matches > p,
+  .daemon-info {
+    color: var(--tb-color-muted);
+    font-size: var(--tb-text-label);
+  }
+  .daemon-sample {
+    font-size: var(--tb-text-caption);
+  }
+  .daemon-running::before {
+    content: "";
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .daemon-running {
+    color: var(--tb-color-success);
+  }
+  .daemon-running::before {
+    margin: 0 6px 1px 0;
+  }
+  .daemon-body,
+  .matches {
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow-wrap: anywhere;
+  }
+  .daemon-content {
+    flex: 1;
+    padding-block: 24px;
+  }
+  .daemon-content h2,
+  .matches h2 {
+    font-size: 18px;
+    font-weight: 550;
+    margin: 0 0 6px;
+    letter-spacing: -0.02em;
+  }
+  .daemon-content > p {
+    margin: 10px 0 20px;
+    max-width: 65ch;
+  }
+  .daemon-content section + section {
+    margin-top: 36px;
+  }
+  .daemon-content section > .daemon-actions {
+    margin: 16px 0;
+    color: var(--tb-color-muted);
+  }
+  .daemon-content .log-tools {
+    margin-top: 20px;
+  }
+  .daemon-info {
+    margin-top: 16px;
+  }
+  .matches > h1 {
+    margin: 24px 0 12px;
+    font-size: 19px;
+    font-weight: 540;
+  }
+  .matches .item {
+    padding: 12px 0;
+  }
+  .matches .item svg:last-child {
+    margin-left: auto;
+  }
+  .matches .settings-list {
+    margin: 16px 0;
+  }
+  .matches .settings-list label {
+    min-height: 40px;
+  }
+  .matches .daemon-body {
+    min-height: 0;
+  }
+  .matches .daemon-bar {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--tb-color-canvas);
+  }
+  .matches .daemon-body:has(.daemon-bar) .daemon-footer {
+    position: static;
+  }
+  .settings-reader:has(.matches .daemon-bar) {
+    scroll-padding-top: 110px;
+  }
+  .matches .daemon-row .icon {
+    display: inline-flex;
+    vertical-align: middle;
+    color: var(--tb-color-muted);
+  }
+  .daemon-row:focus-within {
+    background: var(--tb-color-sidebar);
+    box-shadow:
+      10px 0 var(--tb-color-sidebar),
+      -10px 0 var(--tb-color-sidebar);
+  }
+  .daemon-row code {
+    display: block;
+    margin-top: 4px;
+    color: var(--tb-color-muted);
+    font-size: 12px;
+  }
+  .daemon-bar,
+  .daemon-footer,
+  .daemon-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--tb-space-10);
+    flex-wrap: wrap;
+  }
+  .daemon-bar,
+  .daemon-footer {
+    justify-content: space-between;
+    padding-block: 20px;
+  }
+  .daemon-bar {
+    border-bottom: var(--divider);
+  }
+  .daemon-bar h1 {
+    margin: 0;
+    font-size: 24px;
+    font-weight: 560;
+    letter-spacing: -0.03em;
+  }
+  .daemon-bar p {
+    margin-top: var(--tb-space-4);
+  }
+  .daemon-footer {
+    border-top: var(--divider);
+    background: var(--tb-color-canvas);
+    padding-block: var(--tb-space-14);
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+  }
+  .daemon-footer .action:disabled {
+    background: var(--tb-color-bubble);
+    color: var(--tb-color-muted);
+    opacity: 1;
+  }
+
+  .daemon-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    padding-block: var(--tb-space-18);
+    gap: var(--tb-space-30);
+    border-bottom: var(--divider);
+  }
+  .daemon-row label {
+    font-weight: var(--tb-weight-medium);
+  }
+  .daemon-row p {
+    margin-top: var(--tb-space-4);
+  }
+  .daemon-row input {
+    font: var(--tb-text-label)/var(--tb-leading-normal) var(--tb-font-mono);
+  }
+  .daemon-row input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--tb-color-primary);
+    display: block;
+    margin-left: auto;
+  }
+  .daemon-row input::placeholder {
+    color: var(--tb-color-muted);
+  }
+  .daemon-row [aria-invalid="true"] {
+    border-color: var(--tb-color-danger);
+  }
+  .panel-body strong {
+    text-wrap: balance;
+  }
+  .daemon-confirm {
+    justify-content: flex-end;
+    margin-top: var(--tb-space-20);
+  }
+  .daemon-confirm button {
+    margin: 0;
+  }
+  .log-tools > div {
+    position: relative;
+    flex: 1 1 200px;
+  }
+  .log-tools svg.lucide-search {
+    position: absolute;
+    top: 11px;
+    left: 10px;
+    color: var(--tb-color-muted);
+  }
+  .log-tools input {
+    padding-left: 34px;
+  }
+  .log-tools select {
+    width: auto;
+  }
+  .log-meta {
+    margin: var(--tb-space-16) 0 var(--tb-space-8);
+  }
+  ol {
+    padding: 0;
+    margin: 0;
+  }
+  li {
+    display: grid;
+    grid-template-columns: 9ch 6ch 8ch minmax(0, 1fr);
+    gap: var(--tb-space-10);
+    border-top: var(--divider);
+    padding-block: var(--tb-space-12);
+    font: var(--tb-text-label)/var(--tb-leading-input) var(--tb-font-mono);
+  }
+  li time,
+  li span:first-of-type {
+    color: var(--tb-color-muted);
+  }
+  li b {
+    text-transform: uppercase;
+    font-weight: var(--tb-weight-medium);
+  }
+  [data-level="warn"] {
+    color: var(--tb-color-secondary);
+    font-weight: 700;
+  }
+  [data-level="error"] {
+    color: var(--tb-color-danger);
+  }
+  @media (max-width: 940px) {
+    .daemon-content {
+      padding-block: var(--tb-space-20);
+    }
+    .daemon-row {
+      gap: var(--tb-space-14);
+    }
+    li {
+      grid-template-columns: 9ch 6ch 1fr;
+      row-gap: 2px;
+    }
+    li span:last-child {
+      grid-column: 1/-1;
+    }
+  }
+  @media (max-width: 600px) {
+    .daemon-row:not(:has([type="checkbox"])) {
+      grid-template-columns: 1fr;
+      gap: var(--tb-space-9);
+    }
+    .daemon-row:has([type="checkbox"]) {
+      grid-template-columns: 1fr auto;
+    }
+    .daemon-row {
+      padding-block: var(--tb-space-14);
+    }
+    .daemon-bar {
+      padding-block: var(--tb-space-12);
+    }
+    .daemon-footer {
+      padding-block: var(--tb-space-10);
+    }
+    .daemon-footer > div:last-child {
+      margin-left: auto;
+    }
+    .settings-finder {
+      padding-top: 12px;
+      gap: 10px;
+    }
+    .settings-finder > div {
+      height: 44px;
+      padding-inline: 8px;
+    }
+    .settings-finder input[type="search"] {
+      font-size: 14px;
+    }
+    .settings-finder kbd {
+      display: none;
+    }
+    .settings-finder label {
+      font-size: 12px;
+    }
+    .daemon-bar h1 {
+      font-size: 20px;
+    }
+    .daemon-content section + section {
+      margin-top: 28px;
+    }
+    .daemon-bar .daemon-actions {
+      gap: 8px;
+    }
+    .daemon-sample {
+      display: none;
+    }
+    .daemon-footer {
+      gap: 6px;
+    }
+    .daemon-footer .daemon-actions {
+      gap: 6px;
+    }
+    .settings-reader {
+      scroll-padding-bottom: 114px;
+    }
+  }
+}

@@ -93,7 +93,7 @@
   }
   .studio-new,
   .studio-search,
-  .studio-operations {
+  .studio-settings {
     font-weight: 490;
     min-height: 36px;
     padding: 8px 10px;
@@ -166,7 +166,7 @@
   .studio-threads strong[data-status="running"] {
     color: var(--tb-color-success);
   }
-  .studio-operations {
+  .studio-settings {
     border-top: 1px solid var(--tb-color-frame);
     border-radius: 0;
     padding-top: 14px;
@@ -437,7 +437,7 @@
     .picker,
     .studio-new,
     .studio-search,
-    .studio-operations {
+    .studio-settings {
       min-height: 44px;
     }
     .studio-folder,
@@ -791,5 +791,164 @@
   .studio-folder {
     flex-shrink: 1;
     min-width: 0;
+  }
+}
+
+.tariboy .studio.preferences {
+  .return-threads {
+    margin-left: auto;
+    padding: 8px 10px;
+    font-weight: 500;
+    flex-shrink: 0;
+    gap: 7px;
+  }
+  .settings-rail {
+    overflow: auto;
+    padding: 4px;
+    .item {
+      min-height: 38px;
+      gap: 10px;
+      margin-bottom: 2px;
+    }
+    .server-link {
+      padding-left: 32px;
+      color: var(--tb-color-muted);
+    }
+    [aria-current] {
+      color: var(--tb-color-ink);
+      font-weight: 530;
+    }
+    h2 {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--tb-color-muted);
+      margin: 24px 9px 10px;
+    }
+  }
+  .settings-content {
+    --inset: clamp(20px, 4vw, 60px);
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    overflow-wrap: anywhere;
+    outline: none;
+  }
+  .settings-page {
+    margin: 0 auto;
+    width: min(100%, 850px);
+    padding: 44px var(--inset);
+    h1 {
+      font-size: 26px;
+      font-weight: 560;
+      letter-spacing: -0.03em;
+      margin: 0 auto 18px 0;
+    }
+    h2,
+    .caption {
+      color: var(--tb-color-ink);
+      font-size: 16px;
+      font-weight: 530;
+      margin: 32px 0 6px;
+    }
+    p:not([role="alert"]) {
+      font-size: 14px;
+      color: var(--tb-color-muted);
+      margin: 0 0 16px;
+    }
+    .fields {
+      padding: 0;
+      overflow: visible;
+    }
+    .fields > .line:first-child {
+      gap: 4px;
+      margin: 0 0 12px;
+    }
+    .fields > .line:first-child h1 {
+      margin-bottom: 0;
+    }
+    .fields > section {
+      border-top: 1px solid var(--tb-color-frame);
+      padding: 14px 0;
+      details {
+        border: 0;
+        margin-bottom: 0;
+        padding: 0;
+      }
+      label.line {
+        font-weight: 500;
+        color: var(--tb-color-ink);
+        font-size: 15px;
+        display: inline-flex;
+      }
+      .line span {
+        margin-right: auto;
+        font-size: 13px;
+        color: var(--tb-color-muted);
+      }
+    }
+    .membership,
+    .workspace-add {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-top: 24px;
+      h2 {
+        margin: 0 auto 0 0;
+      }
+    }
+    .membership {
+      margin-bottom: 12px;
+    }
+    .member {
+      padding-block: 16px;
+    }
+    .member span small {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-top: 4px;
+    }
+    .settings-list .member [data-state="connected"] {
+      color: var(--tb-color-success);
+    }
+    .settings-list {
+      border-bottom: 1px solid var(--tb-color-frame);
+      > * {
+        border-top: 1px solid var(--tb-color-frame);
+        margin: 0;
+        min-height: 54px;
+        font-size: 14px;
+        border-radius: 0;
+        color: var(--tb-color-ink);
+      }
+      label.line {
+        justify-content: space-between;
+      }
+      .item {
+        padding-inline: 0;
+        gap: 12px;
+      }
+      .item small {
+        margin-left: auto;
+        white-space: nowrap;
+        color: var(--tb-color-muted);
+        font-size: 13px;
+      }
+    }
+  }
+  @media (max-width: 760px) {
+    .settings-content {
+      --inset: 16px;
+    }
+    .settings-page {
+      padding-block: 24px;
+    }
+    .settings-rail .item {
+      min-height: 44px;
+    }
+    .return-threads {
+      padding-inline: 4px;
+    }
   }
 }

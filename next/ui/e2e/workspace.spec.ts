@@ -207,6 +207,10 @@ for (const width of [320, 1366]) {
       await expect(offline).toBeVisible();
       if (width === 320) await button("Toggle sidebar").press("Enter");
       await button("Workspace settings").press("Enter");
+      await page
+        .locator(".canvas")
+        .getByRole("link", { name: "Studio " + b.url })
+        .click();
       const server = page.getByRole("region", {
         name: "Studio " + b.url,
         exact: true,
@@ -217,8 +221,8 @@ for (const width of [320, 1366]) {
         .getByRole("button", { name: "Reconnect Studio" })
         .press("Enter");
       await expect(server.getByRole("status")).toHaveText("Connected");
-      await button("Close").press("Enter");
-      await expect(button("Close")).toBeHidden();
+      await button("Back to threads").press("Enter");
+      await expect(button("Back to threads")).toBeHidden();
       if (width === 320) await page.keyboard.press("Escape");
       await expect(canvas).toHaveJSProperty("inert", false);
       await expect(input).toHaveValue("Draft for the composer");

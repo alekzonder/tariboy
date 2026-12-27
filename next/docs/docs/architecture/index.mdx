@@ -144,6 +144,29 @@ The terminal uses a separate authenticated WebSocket at `/terminal` with
 an iteration ID in the `id` query parameter. See `internal/daemon/transport/README.md`
 and `libs/rpckit/README.md` for framing, cancellation and queue limits.
 
+## Daemon configuration
+
+Core API 1.12 adds five [privileged operator methods](../security-controls.mdx#daemon-settings).
+Use `daemon.settings` to read the YAML path, explicit file keys, running
+configuration and next startup values. The response includes the instance
+and a file revision. Supply both unchanged to each write. Refresh after a
+conflict and review again. Never replay a command after a lost response.
+
+- `daemon.configure` accepts a `changes` map of dotted YAML keys to scalar
+  strings. An empty value removes a key. The daemon checks startup settings
+  and replaces the file atomically with a private file. The editor supports
+  a regular file with plain nested mappings and scalar values. Resolve
+  symbolic links and expand aliases on the host before editing.
+- `daemon.reload` changes the recording level for the running logger.
+  Rotation and other settings require restart.
+- `daemon.restart` uses HTTP. Acceptance starts a graceful shutdown of the
+  runtime and listeners. The same process opens a new runtime with the
+  original startup overrides. Confirm the new instance after reconnect.
+  Background work can be interrupted. If startup fails, correct the
+  configuration on the host and start the daemon there.
+- `daemon.logs` returns up to 64 recent [log records](state-model.mdx#daemon-logs)
+  with the same sanitization as the CLI.
+
 ## Thread ownership
 
 Operator API 1.7 lists standalone and agent threads. Filter

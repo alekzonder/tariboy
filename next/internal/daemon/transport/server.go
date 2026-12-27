@@ -223,6 +223,7 @@ func sharedMethod(name string) bool {
 		"daemon.operation.cancel", "daemon.operation.cleanup", "daemon.operation.inspect",
 		"daemon.operation.list", "daemon.operation.logs", "daemon.operation.preview",
 		"daemon.operation.start", "daemon.reindex", "daemon.status",
+		"daemon.settings", "daemon.configure", "daemon.reload", "daemon.restart", "daemon.logs",
 		"daemon.stream", "daemon.unwatch", "daemon.usage", "daemon.watch":
 		return true
 	}

@@ -1,3 +1,4 @@
+import { core } from "./preferences";
 import {
   act,
   cleanup,
@@ -249,7 +250,9 @@ test("restores widths on device and widget order, visibility and collapsing per 
     fireEvent.change(screen.getByLabelText(name), { target: { value } });
   await screen.findByLabelText("Layout settings");
   click("Layout settings");
-  change("Sidebar width", "360");
+  fireEvent.keyDown(screen.getByLabelText("Resize sidebar"), {
+    key: "ArrowRight",
+  });
   click("Move B up");
   change("A visibility", "Collapsed");
   click("Close");
@@ -270,9 +273,9 @@ test("restores widths on device and widget order, visibility and collapsing per 
   await screen.findByLabelText("Layout settings");
   expect(screen.queryByLabelText("Toggle inspector")).toBeNull();
   click("Layout settings");
-  expect(screen.getByLabelText<HTMLSelectElement>("Sidebar width").value).toBe(
-    "360",
-  );
+  expect(
+    screen.getByLabelText("Resize sidebar").getAttribute("aria-valuenow"),
+  ).toBe("256");
   change("B visibility", "Visible");
   change("A visibility", "Visible");
   click("Close");
@@ -867,7 +870,7 @@ test("disconnected module screens show reconnection guidance and withhold action
 
 test("the app searches beyond the first page without a full-list subscription", async () => {
   const runtime = createRegistry();
-  runtime.register(threads);
+  runtime.register(core);
   const scenario = createScenario("hundred-threads");
   const subscriptions = scenario.servers.map(({ id }) =>
     vi.spyOn(scenario.client(id), "watch"),

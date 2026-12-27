@@ -190,13 +190,15 @@ func rpcClient(d contract.Document, owner string) (client, error) {
 
 // Keep the baseline for callers that don't use newer options.
 func (c *client) minimumVersion(op *operation, fields object, version string) {
-	if c.owner == "core" && slices.Contains([]string{"1.9.0", "1.10.0", "1.11.0"}, version) {
+	if c.owner == "core" && slices.Contains([]string{"1.9.0", "1.10.0", "1.11.0", "1.12.0"}, version) {
 		c.version = "1.8.0"
 		switch op.name {
 		case "core.thread.send":
 			if fields["attachment_batch_id"] != nil {
 				op.since, op.versionFields = "1.9.0", []string{"attachment_batch_id"}
 			}
+		case "daemon.settings", "daemon.configure", "daemon.reload", "daemon.restart", "daemon.logs":
+			op.since = "1.12.0"
 		case "core.thread.archive", "core.thread.restore":
 			op.since = "1.11.0"
 		case "core.thread.page", "core.thread.list":

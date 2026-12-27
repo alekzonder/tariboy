@@ -25,6 +25,7 @@ import (
 )
 
 type instance struct {
+	settings     *transport.Settings
 	runtime      *core.Runtime
 	operations   *operationkit.Manager
 	proxy        *aiproxy.Proxy
@@ -69,6 +70,7 @@ func (d instance) endpoint(access transport.Access, stop context.CancelFunc) (*t
 		}
 	}
 	access.Logger = d.logger
+	access.Settings = d.settings
 	access.InstallationID = d.installation
 	return transport.New(d.runtime, app.Registry, watches, access, d.operations, app.Commands...)
 }
@@ -147,10 +149,14 @@ func (d instance) serve(parent context.Context, c config.Config) (result error) 
 		return err
 	}
 	defer os.Remove(c.PIDFile())
+	var restart <-chan struct{}
 	var cleanup <-chan struct{}
 	if !c.AuthRecovery {
 		if err := d.runtime.Start(ctx); err != nil {
 			return err
+		}
+		if d.settings != nil {
+			restart = d.settings.Restart
 		}
 		d.cleanup(ctx)
 		cleanup = d.runtime.Operations.CleanupNeeded()
@@ -172,6 +178,8 @@ func (d instance) serve(parent context.Context, c config.Config) (result error) 
 			if !c.AuthRecovery {
 				d.cleanup(ctx)
 			}
+		case <-restart:
+			return nil
 		case <-cleanup:
 			d.cleanup(ctx)
 		case <-ctx.Done():

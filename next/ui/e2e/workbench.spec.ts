@@ -89,9 +89,26 @@ for (const width of [320, 1366]) {
         ),
     ).toBe(1);
     if (width === 320) await page.keyboard.press("Escape");
+    if (width > 760) {
+      for (const [name, dx] of [
+        ["Resize sidebar", 40],
+        ["Resize inspector", -40],
+      ] as const) {
+        const handle = page.getByRole("separator", { name });
+        const box = (await handle.boundingBox())!;
+        const x = box.x + box.width / 2,
+          y = box.y + box.height / 2;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + dx, y);
+        await page.mouse.up();
+        await expect(handle).toHaveAttribute("aria-valuenow", "286");
+        await handle.press("Home");
+        await expect(handle).toHaveAttribute("aria-valuenow", "200");
+      }
+    }
     await button("Layout settings").click();
-    const size = page.getByLabel("Sidebar width");
-    await size.press("End");
+    await expect(page.getByLabel("Sidebar width")).toHaveCount(0);
     await capture("settings");
     if (width === 320) {
       const last = page.getByLabel("Review visibility");
@@ -106,9 +123,7 @@ for (const width of [320, 1366]) {
       await capture("settings-end");
     }
     await page.keyboard.press("Escape");
-    await button("Layout settings").click();
-    await expect(size).toHaveValue("400");
-    await page.keyboard.press("Escape");
+
     if (width === 320) {
       await button("Toggle sidebar").click();
       await capture("sidebar");

@@ -2,10 +2,10 @@
   "openrpc": "1.4.0",
   "info": {
     "title": "core",
-    "version": "1.11.0"
+    "version": "1.12.0"
   },
   "x-tariboy-apis": {
-    "core": "1.11.0"
+    "core": "1.12.0"
   },
   "methods": [
     {
@@ -3625,6 +3625,61 @@
       "x-tariboy-direction": "server-to-client"
     },
     {
+      "name": "daemon.configure",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "changes",
+          "required": true,
+          "schema": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        {
+          "name": "instance",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "revision",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/daemon.configure.settingsResult"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
       "name": "daemon.discover",
       "paramStructure": "by-name",
       "params": [],
@@ -3663,6 +3718,42 @@
         "required": true,
         "schema": {
           "$ref": "#/components/schemas/daemon.identity.OperatorIdentity"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "daemon.logs",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "items": {
+            "$ref": "#/components/schemas/daemon.logs.logEntry"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
         }
       },
       "errors": [
@@ -4031,6 +4122,125 @@
           "additionalProperties": false,
           "properties": {},
           "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "daemon.reload",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "instance",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "revision",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/daemon.reload.settingsResult"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "daemon.restart",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "instance",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "revision",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "type": "boolean"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http"
+      ]
+    },
+    {
+      "name": "daemon.settings",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/daemon.settings.settingsResult"
         }
       },
       "errors": [
@@ -6197,6 +6407,64 @@
         ],
         "type": "object"
       },
+      "daemon.configure.settingsResult": {
+        "additionalProperties": false,
+        "properties": {
+          "file": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "instance": {
+            "type": "string"
+          },
+          "next": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "integer"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "running": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "pid",
+          "instance",
+          "version",
+          "path",
+          "revision",
+          "file",
+          "running",
+          "next"
+        ],
+        "type": "object"
+      },
       "daemon.discover.Catalog": {
         "additionalProperties": false,
         "properties": {
@@ -6476,6 +6744,37 @@
         ],
         "type": "object"
       },
+      "daemon.logs.logEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "operation_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "time": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "time",
+          "level",
+          "component",
+          "message"
+        ],
+        "type": "object"
+      },
       "daemon.operation.CleanupResult": {
         "additionalProperties": false,
         "properties": {
@@ -6690,6 +6989,122 @@
         },
         "required": [
           "operation_id"
+        ],
+        "type": "object"
+      },
+      "daemon.reload.settingsResult": {
+        "additionalProperties": false,
+        "properties": {
+          "file": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "instance": {
+            "type": "string"
+          },
+          "next": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "integer"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "running": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "pid",
+          "instance",
+          "version",
+          "path",
+          "revision",
+          "file",
+          "running",
+          "next"
+        ],
+        "type": "object"
+      },
+      "daemon.settings.settingsResult": {
+        "additionalProperties": false,
+        "properties": {
+          "file": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "instance": {
+            "type": "string"
+          },
+          "next": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "integer"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "running": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "pid",
+          "instance",
+          "version",
+          "path",
+          "revision",
+          "file",
+          "running",
+          "next"
         ],
         "type": "object"
       },

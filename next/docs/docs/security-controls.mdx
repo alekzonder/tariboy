@@ -99,6 +99,24 @@ certificate. Revoking the original credential also closes the connection.
 Never log Authorization, Sec-WebSocket-Protocol, or the ticket response.
 Keep tokens and tickets out of URLs. Obtain a fresh ticket after a disconnect.
 
+## Daemon settings
+
+The web settings APIs are disabled by
+default. Set `TARIBOY_SETTINGS_OPERATORS` in the daemon's launch environment
+to a comma-separated list of exact `principal_id` values returned by
+`daemon.identity`. In secure mode grant only trusted user IDs. The grant
+includes every credential of each listed account. The admin and recovery
+listeners do not expose these methods.
+
+For a private, single-user local installation, start with
+`TARIBOY_SETTINGS_OPERATORS=local tariboy daemon start`. This authorizes
+**every local caller** including all allowed browser origins on the
+anonymous listener. The `legacy` ID covers all holders of the TCP token.
+Grant only where these callers may control the OS account, choose executable
+paths and provider URLs, read private logs and change future network access.
+Never include untrusted UI hosts or modules. Remove the variable and restart
+from the host to withdraw access.
+
 ## Thread attachments
 
 Uploads use the selected daemon's operator credentials and browser origin

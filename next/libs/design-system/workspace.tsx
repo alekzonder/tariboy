@@ -32,10 +32,15 @@ export function WorkspaceShell({
     inspector: boolean;
     sidebarWidth: number;
     inspectorWidth: number;
+    resize?(panel: "sidebar" | "inspector", width: number): void;
     toggle(panel: "sidebar" | "inspector"): void;
   };
   children: ReactNode;
 }) {
+  const [preview, setPreview] = useState<{
+    sidebar?: number;
+    inspector?: number;
+  }>({});
   const [hiddenLocal, hide] = useState(false);
   const hidden = panels ? !panels.sidebar : hiddenLocal;
   const [collapsedLocal, collapse] = useState(false);
@@ -102,8 +107,12 @@ export function WorkspaceShell({
       style={
         panels
           ? ({
-              "--tb-sidebar": "min(28vw," + panels.sidebarWidth + "px)",
-              "--tb-inspector": "min(28vw," + panels.inspectorWidth + "px)",
+              "--tb-sidebar":
+                "min(28vw," + (preview.sidebar ?? panels.sidebarWidth) + "px)",
+              "--tb-inspector":
+                "min(28vw," +
+                (preview.inspector ?? panels.inspectorWidth) +
+                "px)",
             } as CSSProperties)
           : undefined
       }
@@ -149,7 +158,96 @@ export function WorkspaceShell({
           {inspector}
         </aside>
       )}
+      {!mobile &&
+        panels?.resize &&
+        (["sidebar", "inspector"] as const).map(
+          (panel) =>
+            (panel === "sidebar" ? !hidden : !!showInspector) && (
+              <Divider
+                key={panel}
+                panel={panel}
+                width={
+                  panel === "sidebar"
+                    ? panels.sidebarWidth
+                    : panels.inspectorWidth
+                }
+                preview={(width) => setPreview({ [panel]: width })}
+                commit={(width) => {
+                  setPreview({});
+                  panels.resize?.(panel, width);
+                }}
+              />
+            ),
+        )}
     </main>
+  );
+}
+
+function Divider({
+  panel,
+  width,
+  preview,
+  commit,
+}: {
+  panel: "sidebar" | "inspector";
+  width: number;
+  preview: (width?: number) => void;
+  commit: (width: number) => void;
+}) {
+  const start = useRef<number | null>(null);
+  const direction = panel === "sidebar" ? 1 : -1;
+  const [max, setMax] = useState(400);
+  useEffect(() => {
+    const update = () =>
+      setMax(Math.min(400, Math.floor(window.innerWidth * 0.28)));
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
+  const current = Math.min(width, max);
+  const clamp = (n: number) => Math.min(max, Math.max(200, Math.round(n)));
+  const size = (x: number) =>
+    clamp(current + direction * (x - (start.current ?? x)));
+  return (
+    <div
+      role="separator"
+      aria-label={"Resize " + panel}
+      tabIndex={0}
+      aria-orientation="vertical"
+      aria-valuemin={200}
+      aria-valuemax={max}
+      aria-valuenow={current}
+      className={"panel-divider " + panel + "-divider"}
+      onPointerDown={(e) => {
+        if (e.button !== 0 || !e.isPrimary) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        start.current = e.clientX;
+      }}
+      onPointerMove={(e) => {
+        if (start.current !== null && e.isPrimary) preview(size(e.clientX));
+      }}
+      onPointerUp={(e) => {
+        if (start.current === null || !e.isPrimary) return;
+        if (e.clientX !== start.current) commit(size(e.clientX));
+        else preview();
+        start.current = null;
+      }}
+      onLostPointerCapture={() => {
+        start.current = null;
+        preview();
+      }}
+      onKeyDown={(e) => {
+        const next = {
+          Home: 200,
+          End: max,
+          ArrowLeft: current - direction * 10,
+          ArrowRight: current + direction * 10,
+        }[e.key];
+        if (next === undefined) return;
+        e.preventDefault();
+        commit(clamp(next));
+      }}
+    />
   );
 }
 

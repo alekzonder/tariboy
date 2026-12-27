@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Layers, Settings } from "lucide-react";
-import { IconButton, Panel, Button, Choice } from "@tariboy/design-system";
+import { IconButton, Button, Choice } from "@tariboy/design-system";
+import { useNavigation } from "@tariboy/ui-sdk";
 import { useWorkbench } from "../runtime/provider";
 import { WorkspaceSettings } from "./servers";
 
@@ -22,15 +23,11 @@ function Access({ initial }: { initial: string }) {
 
 export function WorkspaceMenu({ empty = false }: { empty?: boolean }) {
   const { group, model, switchWorkspace } = useWorkbench();
-  const [settings, open] = useState(false);
+  const nav = useNavigation();
   return (
     <>
       {empty ? (
-        <Button
-          variant="outlined"
-          onClick={() => open(true)}
-          aria-haspopup="dialog"
-        >
+        <Button variant="outlined" onClick={() => nav.open("core.workspace")}>
           <Settings />
           Manage servers
         </Button>
@@ -50,16 +47,19 @@ export function WorkspaceMenu({ empty = false }: { empty?: boolean }) {
           <IconButton
             label="Workspace settings"
             icon={Settings}
-            onClick={() => open(true)}
-            aria-haspopup="dialog"
+            onClick={() => nav.open("core.workspace")}
           />
         </div>
       )}
-      {settings && (
-        <Panel title="Workspace settings" close={() => open(false)}>
-          <WorkspaceSettings Access={Access} />
-        </Panel>
-      )}
     </>
+  );
+}
+
+export function WorkspacePage() {
+  const { route } = useWorkbench();
+  return (
+    <div className="settings-page workspace-page">
+      <WorkspaceSettings Access={Access} detail={route.context.serverId} />
+    </div>
   );
 }
