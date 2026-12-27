@@ -71,7 +71,7 @@ function shifted(items: Candidate[], before: string, after: string) {
   )
     right++;
   return items.flatMap<Candidate>(({ entry, start, connected }) => {
-    if (start === undefined) return [{ entry, start }];
+    if (start === undefined) return [{ entry, connected }];
     const end = start + entry.name.length + 1;
     if (start >= before.length - right) start += after.length - before.length;
     else if (end > left) return [];
@@ -91,6 +91,7 @@ function Consent({
   accept,
   close,
   immediate,
+  checking,
 }: {
   serverId: string;
   items: Entry[];
@@ -98,6 +99,7 @@ function Consent({
   accept: () => void;
   close: () => void;
   immediate: boolean;
+  checking: boolean;
 }) {
   const [index, next] = useState(0);
   const item = items[index];
@@ -118,6 +120,7 @@ function Consent({
             <MCPCommand detail={data} source={source(item)} />
             <Button
               variant="action"
+              disabled={checking}
               onClick={() => (last ? accept() : next(index + 1))}
             >
               {!last
@@ -175,6 +178,7 @@ export function useEnvironment({
     items: Entry[];
     accept: () => void;
     scope: string;
+    composition: string;
     immediate: boolean;
   }>();
   const [cursor, move] = useState<number>();
@@ -190,16 +194,18 @@ export function useEnvironment({
     cwd,
     harness,
     agent?.digest,
+    agent?.name,
+    agent?.session_policy,
   ]);
   const reviewScope = JSON.stringify([
     scope,
-    activity,
+    agent && activity,
+    live,
     draft,
     saved,
     online,
     disabled,
   ]);
-  if (review && review.scope !== reviewScope) confirm(undefined);
   const [last, remember] = useState(scope);
   if (last !== scope) {
     remember(scope);
@@ -296,6 +302,11 @@ export function useEnvironment({
   const disconnected = mentioned.find(
     (e) => !connected.some((t) => t.name === e.name && sameResource(t, e)),
   );
+  const missingPanelItem =
+    disconnected &&
+    items.find(
+      (c) => c.start === undefined && sameResource(c.entry, disconnected),
+    );
   const pending = selected.filter(
     (e) => !has(connected, e) && !has(mentioned, e),
   );
@@ -320,6 +331,26 @@ export function useEnvironment({
     selected.some(
       (e) => !choices.some((t) => t.name === e.name && sameResource(t, e)),
     );
+  // Thread timestamps trigger a refetch. Only a changed snapshot invalidates the review.
+  const composition = () =>
+    JSON.stringify([
+      env?.revision,
+      state,
+      lifetime,
+      env?.can_reload,
+      connected.map(key),
+    ]);
+  if (
+    review &&
+    (review.scope !== reviewScope ||
+      issue ||
+      (!loading &&
+        data &&
+        (review.composition !== composition() ||
+          review.items.some((e) => !has(inventory, e)) ||
+          (!review.immediate && unavailable))))
+  )
+    confirm(undefined);
   const blocked =
     !!error ||
     !!configure.isPending ||
@@ -386,7 +417,13 @@ export function useEnvironment({
         ...(mcp.length && { approved_mcp: mcp.map((e) => e.ref) }),
       });
     if (mcp.length)
-      confirm({ scope: reviewScope, items: mcp, accept, immediate: now });
+      confirm({
+        scope: reviewScope,
+        composition: composition(),
+        items: mcp,
+        accept,
+        immediate: now,
+      });
     else accept();
   }
   function configureNow(entry: Entry, remove: boolean) {
@@ -542,9 +579,14 @@ export function useEnvironment({
     (disconnected &&
       !loading &&
       (threadId || data) &&
-      "$" +
-        disconnected.name +
-        " is no longer connected. Remove the mention or select it again.") ||
+      (missingPanelItem
+        ? disconnected.name +
+          " is no longer connected. Reconnect it in " +
+          (disconnected.ref.kind === "skill" ? "Skills" : "MCP") +
+          " or remove it from the draft."
+        : "$" +
+          disconnected.name +
+          " is no longer connected. Remove the mention or select it again.")) ||
     (unavailable && !loading && data
       ? "A selected resource changed or is unavailable. Remove it and select the current version."
       : "");
@@ -604,6 +646,14 @@ export function useEnvironment({
       )}
       {pending.length > 0 && statusText && (
         <small role="status">{statusText}</small>
+      )}
+      {missingPanelItem && !loading && (
+        <Button
+          disabled={busy}
+          onClick={() => persist(items.filter((c) => c !== missingPanelItem))}
+        >
+          Remove {missingPanelItem.entry.name} from draft
+        </Button>
       )}
       {(invalid || staleMention) && (
         <Button onClick={clear}>Clear invalid selection</Button>
@@ -738,6 +788,7 @@ export function useEnvironment({
           items={review.items}
           source={source}
           immediate={review.immediate}
+          checking={loading || !data}
           close={() => confirm(undefined)}
           accept={() => {
             confirm(undefined);
