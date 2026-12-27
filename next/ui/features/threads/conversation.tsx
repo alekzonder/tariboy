@@ -730,7 +730,7 @@ export function ConversationView({
   function submit() {
     if (!canSend) return;
     function send(environment?: CoreThreadSendParams["environment"]) {
-      if (environment) {
+      if (environment || env?.hasSelection) {
         setApplying(true);
         const sent = files.length
           ? upload.send(draft, files, undefined, environment)
