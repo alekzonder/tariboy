@@ -441,6 +441,12 @@ body.tariboy {
     overflow-wrap: anywhere;
     white-space: pre-wrap;
   }
+  .reply.thinking {
+    display: flex;
+    align-items: center;
+    gap: var(--tb-space-8);
+    color: var(--tb-color-muted);
+  }
   .bubble {
     align-self: flex-end;
     background: var(--tb-color-bubble);

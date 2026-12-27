@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   memo,
@@ -315,6 +316,7 @@ function Feed({
   model,
   title,
   requests,
+  thinking,
   pending,
 }: {
   pending?: { text: string; attachments?: { files: File[] } };
@@ -323,6 +325,7 @@ function Feed({
   paused: boolean;
   batches?: ReturnType<typeof useBatches>;
   requests: React.ReactNode;
+  thinking?: React.RefCallback<HTMLDivElement>;
 }) {
   const cards = useRef<HTMLDivElement>(null);
   const feed = useRef<HTMLDivElement>(null);
@@ -534,6 +537,12 @@ function Feed({
               <Skeleton label="Loading conversation…" rows={3} />
             )
           )}
+          {thinking && (
+            <div className="reply thinking" ref={thinking} role="status">
+              <Spinner />
+              Thinking
+            </div>
+          )}
           {requests && (
             <div ref={cards} tabIndex={-1}>
               {requests}
@@ -618,6 +627,25 @@ export function ConversationView({
     !model.ids.length && !activeTurn && (opening || model.isLoading);
   const sending = !!delivery && !delivery.error;
   const preparing = !!initial && !delivery;
+  const thinking =
+    !!activeTurn &&
+    !blocked &&
+    !waiting &&
+    !delivery &&
+    !initial &&
+    model.items.get(model.ids.at(-1) ?? "")?.Kind === "user";
+  const [outside, setOutside] = useState(false);
+  const observeThinking = useCallback((node: HTMLDivElement | null) => {
+    if (!node || !window.IntersectionObserver) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      setOutside(!entry.isIntersecting);
+    });
+    observer.observe(node);
+    return () => {
+      observer.disconnect();
+      setOutside(false);
+    };
+  }, []);
   const started = useRef(false);
   useEffect(() => {
     if (!initial || started.current || model.isLoading) return;
@@ -674,6 +702,7 @@ export function ConversationView({
       <Feed
         paused={paused}
         batches={batches}
+        thinking={thinking ? observeThinking : undefined}
         model={model}
         pending={delivery ?? (!initial?.attachments ? initial : undefined)}
         requests={
@@ -739,6 +768,13 @@ export function ConversationView({
                   model.sent
                 )}
               </span>
+            ) : thinking ? (
+              outside && (
+                <span className="delivery-status" aria-hidden>
+                  <Spinner />
+                  Thinking
+                </span>
+              )
             ) : delivery?.error && !activeTurn ? null : (
               <Activity
                 state={

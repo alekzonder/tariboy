@@ -5,7 +5,7 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { CompatibilityError, RpcError } from "@tariboy/client";
 import {
   Completed,
@@ -14,6 +14,8 @@ import {
   Preview,
   RunningTool,
   Unknown,
+  WaitingForReply,
+  Streaming,
 } from "./conversation.stories";
 
 afterEach(cleanup);
@@ -148,4 +150,45 @@ test("opening a starting session keeps history loading and the draft unsent", as
   expect(
     screen.getByRole("button", { name: "Send" }).hasAttribute("disabled"),
   ).toBe(true);
+});
+
+test("Thinking follows the prompt and falls back to the footer only out of view", async () => {
+  let visible: (value: boolean) => void;
+  const disconnect = vi.fn();
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+        visible = (isIntersecting) => callback([{ isIntersecting }]);
+      }
+      observe() {}
+      disconnect = disconnect;
+    },
+  );
+  try {
+    const { container } = render(<WaitingForReply />);
+    await screen.findByText("Which actions need a permission check?");
+    const status = screen.getByRole("status");
+    expect(status.textContent).toBe("Thinking");
+    expect(status.previousElementSibling?.className).toBe("bubble");
+    const footer = container.querySelector(".meta")!;
+    expect(footer.querySelector(".progress-icon")).toBeNull();
+    act(() => visible(false));
+    expect(footer.textContent).toContain("Thinking");
+    expect(screen.getByRole("status")).toBe(status);
+    act(() => visible(true));
+    expect(footer.textContent).not.toContain("Thinking");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel turn" }));
+    expect(screen.queryByText("Thinking")).toBeNull();
+    expect(disconnect).toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("streaming text replaces Thinking and keeps the active turn visible", async () => {
+  render(<Streaming />);
+  await screen.findByText("approval");
+  expect(screen.queryByText("Thinking")).toBeNull();
+  expect(screen.getByText("generating").closest(".meta")).toBeTruthy();
 });
