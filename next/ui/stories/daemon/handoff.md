@@ -1,3 +1,5 @@
+Implemented in #592
+
 # Handoff: Daemon settings
 
 27.12.2026 · Web UI · Storybook → Mockup / Daemon settings · префикс `mockup-daemon-settings--`

@@ -26,7 +26,8 @@ func ReadSettings(path string) (Settings, error) {
 		return Settings{}, err
 	}
 	doc := Settings{Path: path, Revision: fmt.Sprintf("%x", sha256.Sum256(data)), data: data, Fields: map[string]string{}}
-	if err = decode(&Config{}, data); err != nil {
+	var file Config
+	if err = decode(&file, data); err != nil {
 		return Settings{}, err
 	}
 	node, err := document(data)
@@ -35,6 +36,15 @@ func ReadSettings(path string) (Settings, error) {
 	}
 	if err = collect(node, "", doc.Fields); err != nil {
 		return Settings{}, err
+	}
+	// Match typed startup values without adding omitted keys to the file.
+	values := file.Values()
+	for key := range doc.Fields {
+		if value, ok := values[key]; ok {
+			doc.Fields[key] = value
+		} else {
+			delete(doc.Fields, key)
+		}
 	}
 	return doc, nil
 }
@@ -78,6 +88,7 @@ func collect(n *yaml.Node, prefix string, out map[string]string) error {
 
 // Values returns only YAML settings. Credentials stay in files on the host.
 func (c Config) Values() map[string]string {
+	c.Logging.Level = strings.ToLower(c.Logging.Level)
 	var root yaml.Node
 	result := map[string]string{}
 	if root.Encode(c) != nil || collect(&root, "", result) != nil {

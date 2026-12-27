@@ -31,7 +31,7 @@ import { createScenario } from "../playground/scenarios";
 import { Provider } from "./provider";
 import { createRegistry } from "./registry";
 import { createWorkspaces, validateServer } from "./workspaces";
-import { threads } from "../features/threads";
+import { core } from "../workbench/preferences";
 import { Workbench } from "../workbench/shell";
 import * as db from "./drafts";
 
@@ -76,7 +76,7 @@ const op = {
 const params = { id: "42", after: cursor };
 function registry() {
   const runtime = createRegistry();
-  runtime.register(threads);
+  runtime.register(core);
   return runtime;
 }
 
