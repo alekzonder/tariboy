@@ -1,4 +1,14 @@
-import { useWorkspaceContext, useWorkspaceWatch } from "@tariboy/ui-sdk";
+import {
+  matchesAgent,
+  useAgentActivity,
+} from "../features/threads/agents/activity";
+import {
+  useNavigation,
+  useServers,
+  serverName,
+  useWorkspaceContext,
+  useWorkspaceWatch,
+} from "@tariboy/ui-sdk";
 import {
   archivedPage,
   threadPage,
@@ -156,6 +166,7 @@ export function Palette({ close }: { close: () => void }) {
           (submitted === query ? (
             <>
               <ThreadResults query={query} close={close} />
+              <AgentResults query={query} close={close} />
               <ArchiveResults query={query} close={close} />
             </>
           ) : (
@@ -222,6 +233,33 @@ function ThreadResults({
         />
       ))}
       {result.isLoading && <Skeleton label="Searching threads…" />}
+    </section>
+  );
+}
+
+function AgentResults({ query, close }: SearchProps) {
+  const { rows } = useAgentActivity();
+  const servers = useServers();
+  const nav = useNavigation();
+  const matches = rows.filter((row) => matchesAgent(row, query));
+  if (!matches.length) return null;
+  return (
+    <section>
+      <Caption>Agents</Caption>
+      {matches.map(({ serverId, value }) => {
+        const { name } = value.agent;
+        return (
+          <ListItem
+            key={serverId + "/" + name}
+            onClick={() => {
+              nav.open("core.agent", { serverId, params: { name } });
+              close();
+            }}
+          >
+            {name} · {serverName(servers, serverId)}
+          </ListItem>
+        );
+      })}
     </section>
   );
 }

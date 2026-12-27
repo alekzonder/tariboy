@@ -1,0 +1,144 @@
+import type { RpcClient } from "@tariboy/client";
+import type {
+  CoreAgentActivityParams,
+  CoreAgentActivityResult as Page,
+} from "@tariboy/core-client";
+import { useWorkspaceWatch, type WatchOperation } from "@tariboy/ui-sdk";
+import { threadGet } from "../api";
+import { agentActivity } from "./api";
+
+export type AgentRow = {
+  serverId: string;
+  stale: boolean;
+  value: NonNullable<Page["items"]>[number];
+  approval?: boolean;
+};
+type Snapshot = Page & {
+  approvals?: string[];
+  error?: Error;
+  superseded?: boolean;
+};
+
+// Run follow-up reads inside the shared, profile-scoped watch, once per server.
+async function readActivity(
+  client: RpcClient,
+  first: Page,
+  signal: AbortSignal,
+) {
+  const items = [...(first.items ?? [])];
+  const approvals: string[] = [];
+  let error: Error | undefined;
+  try {
+    let after = first.next;
+    const activity = agentActivity.bind(client);
+    while (after && !signal.aborted) {
+      const page = await activity({ after }, { signal });
+      items.push(...(page.items ?? []));
+      after = page.next;
+    }
+  } catch (e) {
+    error = e as Error;
+  }
+  const active = items.flatMap(({ latest }) =>
+    latest?.status === "running" && latest.thread_id ? [latest] : [],
+  );
+  const get = threadGet.bind(client);
+  async function check() {
+    while (active.length && !signal.aborted) {
+      const run = active.pop()!;
+      try {
+        const thread = await get({ id: run.thread_id! }, { signal });
+        if (
+          thread.id === run.thread_id &&
+          thread.run_id === run.id &&
+          thread.permissions?.length
+        )
+          approvals.push(run.id);
+      } catch (e) {
+        error ??= e as Error;
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(4, active.length) }, check));
+  return { items, revision: first.revision, approvals, error };
+}
+
+const activity: WatchOperation<CoreAgentActivityParams, Snapshot> = {
+  ...agentActivity,
+  bind(client) {
+    const read = agentActivity.bind(client);
+    return Object.assign(read.bind(null), {
+      async watch(
+        params: CoreAgentActivityParams,
+        next: (value: Snapshot) => void,
+        fail: (error: Error) => void,
+      ) {
+        const controller = new AbortController();
+        const { signal } = controller;
+        let pending: Page | undefined;
+        let running = false;
+        let revision: bigint | undefined;
+        // A burst during a scan needs only one more pass, using its newest cursor.
+        async function refresh(page: Page) {
+          if (page.revision === revision || signal.aborted) return;
+          revision = page.revision;
+          pending = page;
+          if (running) return;
+          running = true;
+          while (pending && !signal.aborted) {
+            const first = pending;
+            pending = undefined;
+            const result = await readActivity(client, first, signal);
+            if (!signal.aborted) next({ ...result, superseded: !!pending });
+          }
+          running = false;
+        }
+        const stop = await read.watch(
+          params,
+          (page) => void refresh(page),
+          (error) => {
+            controller.abort();
+            fail(error);
+          },
+        );
+        return async () => {
+          controller.abort();
+          await stop();
+        };
+      },
+    });
+  },
+};
+export function useAgentActivity() {
+  const { data, errors, isLoading, staleServerIds } = useWorkspaceWatch(
+    activity,
+    {},
+  );
+  const rows: AgentRow[] = data.flatMap(({ serverId, value: page }) => {
+    const stale = staleServerIds.includes(serverId) || !!page.superseded;
+    if (!stale && page.error) errors.push({ serverId, error: page.error });
+    return (page.items ?? []).map((value) => ({
+      serverId,
+      stale,
+      value,
+      approval: value.latest && page.approvals?.includes(value.latest.id),
+    }));
+  });
+  return { rows, loading: isLoading, errors };
+}
+
+export function agentState({ value: { agent, latest }, approval }: AgentRow) {
+  if (approval) return "Approval";
+  if (agent.reset_required) return "Reset";
+  if (latest?.status === "failed") return "Failed";
+  return latest?.status === "running" ? "Working" : "Idle";
+}
+export function needsYou(row: AgentRow) {
+  return ["Approval", "Reset", "Failed"].includes(agentState(row));
+}
+export function matchesAgent({ value: { agent } }: AgentRow, query: string) {
+  return [agent.name, agent.image, agent.cwd, agent.harness]
+    .join(" ")
+    .toLowerCase()
+    .includes(query.trim().toLowerCase());
+}

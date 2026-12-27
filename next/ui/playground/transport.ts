@@ -413,6 +413,8 @@ export function createTransport(
       };
     if (method === "core.thread.create")
       return create(params as CoreThreadCreateParams);
+    if (method === "core.agent.activity")
+      return { items: [], revision: BigInt(0) };
     if (method === "core.thread.list")
       return page({ ...(params as CoreThreadPageParams), limit: 100 }).items;
     if (method === "core.thread.pending")
@@ -488,6 +490,7 @@ export function createTransport(
     async watch(method, params, next, _fail, _version, decode) {
       check();
       if (
+        method !== "core.agent.activity" &&
         method !== "core.thread.list" &&
         method !== "core.thread.get" &&
         method !== "core.thread.pending" &&
