@@ -52,8 +52,15 @@ for its title. The request includes the first message without the
 server-added attachment list. It uses the same model and proxy route
 as the conversation and follows the same usage and body storage rules.
 
+Codex uses a persistent Responses WebSocket on standard OpenAI routes.
+The proxy checks the run lease and budgets for every response request and
+records the reported usage and transcript for each response. Codex can
+fall back to HTTP. Custom Codex endpoints and compaction use HTTP.
+
 Codex Responses streams can arrive with a generic content type. The proxy
 also recognizes SSE frames at the start of a successful Responses body.
+For successful Responses and compact calls, it passes the upstream turn-state
+header back to Codex for routing subsequent calls in the same turn.
 An unavailable model returns a safe diagnostic. Choose another model and
 send again.
 

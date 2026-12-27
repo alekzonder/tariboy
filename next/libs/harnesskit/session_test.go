@@ -391,7 +391,7 @@ func TestChild(t *testing.T) {
 			}
 			if method := os.Getenv("NATIVE_PROXY"); method != "" {
 				provider := child(child(child(params, "config"), "model_providers"), "tariboy")
-				if method != m["method"] || params["modelProvider"] != "tariboy" || provider["requires_openai_auth"] != true || provider["env_key"] != nil || provider["wire_api"] != "responses" {
+				if method != m["method"] || params["modelProvider"] != "tariboy" || provider["requires_openai_auth"] != true || provider["supports_websockets"] != true || provider["env_key"] != nil || provider["wire_api"] != "responses" {
 					return
 				}
 			}

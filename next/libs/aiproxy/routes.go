@@ -145,7 +145,9 @@ func (route *Route) accepts(r *http.Request, suffix string) bool {
 		switch suffix {
 		case "/v1/models":
 			return route.Provider == "codex" && r.Method == http.MethodGet
-		case "/v1/responses", "/v1/responses/compact":
+		case "/v1/responses":
+			return post || route.Provider == "codex" && r.Method == http.MethodGet && strings.EqualFold(r.Header.Get("Upgrade"), "websocket")
+		case "/v1/responses/compact":
 			return post
 		case "/v1/chat/completions":
 			return post && route.Provider == "openai"

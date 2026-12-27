@@ -46,6 +46,9 @@ func (s *Session) openCodex(ctx context.Context, c Config) error {
 		} else {
 			provider["env_key"] = "OPENAI_API_KEY"
 		}
+		if c.codexWebSockets() {
+			provider["supports_websockets"] = true
+		}
 		config["model_providers"] = object{"tariboy": provider}
 	}
 	if len(c.MCP) > 0 {
