@@ -5,6 +5,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import {
   ArrowLeft,
@@ -32,6 +33,7 @@ import { Link, serverName, useNavigation } from "@tariboy/ui-sdk";
 import { useWorkbench } from "../../runtime/provider";
 import { useLayout } from "../inspector";
 import { Daemon, SettingsStart } from "./daemon";
+import { settingsFor } from "./state";
 import { filterSections, matches, sections } from "./config";
 
 const management = [
@@ -87,7 +89,7 @@ export function Preferences({
   returnTo: () => void;
 }) {
   const scenario = useContext(SettingsStart);
-  const { route, back, forward, group, slot } = useWorkbench();
+  const { route, back, forward, group, slot, model } = useWorkbench();
   const { serverId, screen } = route.context;
   const { options, selected, ui, servers, groups } = useTargets();
   const nav = useNavigation();
@@ -138,14 +140,34 @@ export function Preferences({
         ),
       ),
     }));
+  const stores = results.length
+    ? scope.flatMap((s) => {
+        const profile = model.connections.localProfile(s.id);
+        return profile ? [settingsFor(profile.rpc).store] : [];
+      })
+    : [];
+  const available = useSyncExternalStore(
+    (notify) => {
+      const unsubscribe = stores.map((store) => store.subscribe(notify));
+      return () => unsubscribe.forEach((stop) => stop());
+    },
+    () => stores.filter((store) => store.getState().snapshot).length,
+    () => 0,
+  );
+  const incomplete = results.length > 0 && available < scope.length;
   const count =
-    scope.length * results.reduce((n, s) => n + s.fields.length, 0) +
+    available * results.reduce((n, s) => n + s.fields.length, 0) +
     scope.reduce((n, s) => n + s.pages.length, 0) +
     controls.length +
     destinations.length;
   function clear() {
     search("");
     expand(false);
+  }
+  function connection(serverId: string, workspaceId: string) {
+    clear();
+    reveal(undefined);
+    nav.open("core.connection", { serverId, workspaceId });
   }
   function jump(name: string, field?: string, id = serverId) {
     if (!id) return;
@@ -193,6 +215,7 @@ export function Preferences({
       return;
     }
     if (target && config && !el.querySelector("[data-section]")) {
+      highlight(target.name);
       const observer = new MutationObserver(() => {
         if (el.querySelector("[data-section]")) reveal({ ...target });
       });
@@ -372,9 +395,11 @@ export function Preferences({
                       (all
                         ? "all settings"
                         : options.find((o) => o.value === selected)?.label)
-                    : "No matching settings"}
+                    : incomplete
+                      ? "Search incomplete"
+                      : "No matching settings"}
                 </h1>
-                {!count && (
+                {!count && !incomplete && (
                   <p>
                     Try a shorter name or a configuration key
                     {all ? "." : ", or search all settings."}
@@ -428,6 +453,7 @@ export function Preferences({
                       ))}
                       {!!results.length && (
                         <Daemon
+                          connection={() => connection(s.id, workspace.id)}
                           id={s.id}
                           workspace={workspace.name}
                           jump={jump}
@@ -445,6 +471,7 @@ export function Preferences({
               ) ? (
               <Daemon
                 key={serverId}
+                connection={() => connection(serverId, group.id)}
                 id={serverId}
                 workspace={group.name}
                 jump={jump}

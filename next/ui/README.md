@@ -97,6 +97,10 @@ Use **Settings for** to pick a workspace or server. The Configuration links scro
 
 Daemon settings require Core API 1.12 and [permission on the daemon host](../docs/docs/security-controls.mdx#daemon-settings). **Review changes** compares all edits for one server. Drafts are held in memory per connected profile until you save, discard, sign out or reload the browser. **Save changes** updates the YAML file. Command flags and environment variables still take precedence. Clear both price fields to restore automatic pricing.
 
+If the server denies access, **Copy access request** copies a message for the host administrator. **Check access** reads the settings again after the administrator grants permission. Losing operator access clears the cached settings, log entries and draft for that profile. Search counts only results it can display.
+
+Use **Fix errors** to jump to the first invalid field. A rejected save keeps the draft open for correction. If the file changed or the outcome is uncertain, **Refresh settings** reads the current values before another attempt. Review the differences before saving. A failed log refresh leaves the previous entries available for filtering while access remains valid.
+
 Open **Daemon** to apply the saved recording level with **Reload config** or to **Restart** the runtime with all saved settings. After changing access, address or allowed origins, you may need to update **Connection** or restore access on the host. **Logs** shows the last 64 sanitized records. Refresh the list before filtering by severity or text.
 
 ## Workspaces and servers

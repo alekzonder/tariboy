@@ -13,8 +13,9 @@ import type {
   DaemonSettingsResult,
   DaemonConfigureParams,
 } from "@tariboy/core-client";
-import type { RpcClient } from "@tariboy/client";
+import { RpcError, type RpcClient } from "@tariboy/client";
 export type Scenario = {
+  issue?: "permission" | "timeout" | "logs" | "save" | "invalid";
   logs?: boolean;
   query?: string;
   all?: boolean;
@@ -38,6 +39,33 @@ const records = [
   ["14:29:31", "info", "daemon", "Configuration loaded from config.yaml"],
 ];
 
+function snapshot(id: string, daemon?: Scenario): DaemonSettingsResult {
+  const secure = daemon?.secure;
+  const running = {
+    base_dir: "/home/studio/.tariboy-next",
+    mode: secure ? "secure" : "local",
+    listen: secure
+      ? "0.0.0.0:8443"
+      : id === "A"
+        ? "127.0.0.1:33001"
+        : "127.0.0.1:33002",
+    admin_listen: secure ? "127.0.0.1:8444" : "",
+  };
+  const next = daemon?.pending
+    ? { ...running, "logging.level": "debug" }
+    : running;
+  return {
+    running,
+    next,
+    file: next,
+    instance: id,
+    revision: "1",
+    version: "0.929.1",
+    pid: id === "A" ? 18426 : 19384,
+    path: "/etc/tariboy/config.yaml",
+  };
+}
+
 function Preview({ screen, daemon }: { screen: string; daemon?: Scenario }) {
   const { model } = useWorkbench();
   const nav = useNavigation();
@@ -46,30 +74,7 @@ function Preview({ screen, daemon }: { screen: string; daemon?: Scenario }) {
     for (const id of ["A", "B"]) {
       const rpc = model.connections.localProfile(id)?.rpc;
       if (!rpc) continue;
-      const secure = daemon?.secure;
-      const running = {
-        base_dir: "/home/studio/.tariboy-next",
-        mode: secure ? "secure" : "local",
-        listen: secure
-          ? "0.0.0.0:8443"
-          : id === "A"
-            ? "127.0.0.1:33001"
-            : "127.0.0.1:33002",
-        admin_listen: secure ? "127.0.0.1:8444" : "",
-      };
-      const next = daemon?.pending
-        ? { ...running, "logging.level": "debug" }
-        : running;
-      const data: DaemonSettingsResult = {
-        running,
-        next,
-        file: next,
-        instance: id,
-        revision: "1",
-        version: "0.929.1",
-        pid: id === "A" ? 18426 : 19384,
-        path: "/etc/tariboy/config.yaml",
-      };
+      const issue = id === "A" ? daemon?.issue : undefined;
       const { store } = settingsFor(rpc);
       const dialog =
         id !== "A"
@@ -82,12 +87,21 @@ function Preview({ screen, daemon }: { screen: string; daemon?: Scenario }) {
                 ? "Restart daemon"
                 : undefined;
       store.setState({
-        snapshot: data,
+        snapshot:
+          issue === "permission" || issue === "timeout"
+            ? undefined
+            : snapshot(id, daemon),
+        error: issue === "save" ? "save" : undefined,
         dialog,
         changes:
-          dialog === "Review changes"
-            ? { "logging.level": "debug", "logging.rotation.max_size": "50MB" }
-            : {},
+          issue === "invalid"
+            ? { thread_idle_timeout: "-1m" }
+            : dialog === "Review changes"
+              ? {
+                  "logging.level": "debug",
+                  "logging.rotation.max_size": "50MB",
+                }
+              : {},
       });
       if (daemon?.offline)
         model.connections.states.setState({
@@ -113,15 +127,23 @@ function withSettings(
   client: RpcClient,
   id: string,
   model: ReturnType<typeof createWorkspaces>,
+  daemon?: Scenario,
 ): RpcClient {
+  const issue = id === "A" ? daemon?.issue : undefined;
+  let reads = 0;
+  let logs = 0;
   const current = () =>
-    settingsFor(model.connections.rpc(id)).store.getState().snapshot!;
+    settingsFor(model.connections.rpc(id)).store.getState().snapshot ??
+    snapshot(id, daemon);
   return {
     ...client,
     async call<T>(...args: Parameters<typeof client.call<T>>) {
       const [method, params] = args;
       switch (method) {
         case "daemon.settings":
+          if (issue === "permission") throw new RpcError(-32003, "private");
+          if (issue === "timeout" && !reads++)
+            throw new DOMException("timeout", "TimeoutError");
           return current() as T;
         case "daemon.configure": {
           const data = current();
@@ -155,6 +177,7 @@ function withSettings(
           return true as T;
         }
         case "daemon.logs":
+          if (issue === "logs" && ++logs === 2) throw new Error("private");
           return records
             .map(([time, level, component, message]) => ({
               time: "2026-12-27T" + time + "Z",
@@ -186,8 +209,14 @@ export function Example({
     const source = createScenario(scenario);
     const model = createWorkspaces({
       ...source,
+      servers: source.servers.map((server) =>
+        daemon?.issue && server.id === "A"
+          ? { ...server, name: "Local" }
+          : server,
+      ),
       apis: () => ({ core: "1.12.0" }),
-      client: (id): RpcClient => withSettings(source.client(id), id, model),
+      client: (id): RpcClient =>
+        withSettings(source.client(id), id, model, daemon),
     });
     if (daemon) {
       const release = model.addGroup("Release");
