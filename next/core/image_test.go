@@ -381,13 +381,15 @@ func TestImageFromThread(t *testing.T) {
 	bin, _ := filepath.Abs("internal/testdata")
 	o.Environment = []string{"HOME=" + home, "PATH=" + bin + ":/bin:/usr/bin", "TOKEN=private-value"}
 	r := runtimeForIteration(t, o)
-	for name, dir := range map[string]string{"personal": filepath.Join(home, ".codex", "skills"), "local": filepath.Join(cwd, ".agents", "skills"), "private": filepath.Join(cwd, ".agents", "skills")} {
+	for name, dir := range map[string]string{"personal": filepath.Join(home, ".codex", "skills"), "local": filepath.Join(cwd, ".agents", "skills"), "private": filepath.Join(cwd, ".agents", "skills"), "token": filepath.Join(cwd, ".agents", "skills")} {
 		if err := os.MkdirAll(filepath.Join(dir, name), 0700); err != nil {
 			t.Fatal(err)
 		}
 		body := "---\nname: " + name + "\ndescription: Check changes\n---\n"
 		if name == "private" {
-			body += "See /tmp/attachment\nTOKEN=private-value"
+			body += "See /tmp/attachment"
+		} else if name == "token" {
+			body += "TOKEN=private-value"
 		}
 		if err := os.WriteFile(filepath.Join(dir, name, "SKILL.md"), []byte(body), 0600); err != nil {
 			t.Fatal(err)
@@ -399,7 +401,7 @@ func TestImageFromThread(t *testing.T) {
 		t.Fatal(err)
 	}
 	env, err := r.Threads.Environment(ctx, th.ID)
-	if err != nil || len(env.Native) != 3 {
+	if err != nil || len(env.Native) != 4 {
 		t.Fatal(env, err)
 	}
 	if err := os.Remove(filepath.Join(o.BaseDir, "library", review.Path, "SKILL.md")); err != nil {
@@ -414,7 +416,7 @@ func TestImageFromThread(t *testing.T) {
 		req.Resources = append(req.Resources, item.Ref)
 	}
 	draft, err = r.Library.ImageFromThread(ctx, req)
-	if err != nil || len(draft.Files) != 6 || !strings.Contains(strings.Join(draft.Exclusions, " "), "private") {
+	if err != nil || len(draft.Files) != 6 || !strings.Contains(strings.Join(draft.Exclusions, " "), "private") || !strings.Contains(strings.Join(draft.Exclusions, " "), "token") {
 		t.Fatal(draft, err)
 	}
 	for _, f := range draft.Files {

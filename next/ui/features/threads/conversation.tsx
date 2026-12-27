@@ -1,6 +1,7 @@
 import {
   useEnvironment,
   type EnvironmentControls,
+  type FirstResources,
 } from "./library/environment";
 import {
   createContext,
@@ -62,7 +63,7 @@ import {
   type FirstAttachments,
 } from "./attachments";
 import { busy, useChatStatus } from "./chat-status";
-import { rejected, useDraft } from "./delivery";
+import { rejected, useDraft, useEnvironmentDraft } from "./delivery";
 import { ArchiveBack, ArchivedComposer } from "./archive";
 import { useThreadConversation } from "./source";
 
@@ -70,7 +71,12 @@ export const ThreadPanel = createContext<
   { open: () => void; preview?: CoreThreadGetResult } | undefined
 >(undefined);
 export const InitialPrompt = createContext<
-  | { text: string; attachments?: FirstAttachments; consumed: () => void }
+  | {
+      text: string;
+      attachments?: FirstAttachments;
+      resources?: FirstResources;
+      consumed: () => void;
+    }
   | undefined
 >(undefined);
 
@@ -111,6 +117,7 @@ export function Thread() {
     cwd,
   );
   const [draft, setDraft] = useDraft(serverId!, params.id);
+  const [, saveInitialSelection] = useEnvironmentDraft(serverId!, params.id);
   const preparation = useChatStatus(initial ? "Preparing thread…" : undefined);
   const restored = useRef(false);
   useLayoutEffect(() => {
@@ -122,9 +129,10 @@ export function Thread() {
     }
     if (status !== "connected" || stale) {
       if (!initial.attachments) setDraft((draft) => draft || initial.text);
+      if (initial.resources) saveInitialSelection(initial.resources.draft);
       initial.consumed();
     }
-  }, [initial, selection, cwd, setDraft, status, stale]);
+  }, [initial, selection, cwd, setDraft, status, stale, saveInitialSelection]);
   if (!thread && profileId && apis.core && status !== "connected")
     return (
       <Session>
@@ -710,12 +718,34 @@ export function ConversationView({
     if (!initial || started.current || model.isLoading) return;
     started.current = true;
     initial.consumed();
+    if (initial.resources) {
+      const { text } = initial;
+      const { expected, draft } = initial.resources;
+      const guard = { environment: { expected } };
+      function retain() {
+        setDraft(text);
+        env?.restore(draft);
+      }
+      if (
+        blocked ||
+        activeTurn ||
+        (initial.attachments && initial.attachments.cwd !== thread.cwd)
+      )
+        return retain();
+      const sent = initial.attachments
+        ? upload.send(initial.text, initial.attachments.files, undefined, guard)
+        : model.send(initial.text, undefined, undefined, guard);
+      void sent.then((ok) => {
+        if (!ok) retain();
+      });
+      return;
+    }
     if (initial.attachments) {
       if (!blocked && !activeTurn && initial.attachments.cwd === thread.cwd)
         void upload.send(initial.text, initial.attachments.files);
     } else if (blocked) setDraft(initial.text);
     else void model.send(initial.text);
-  }, [initial, model, setDraft, upload, blocked, activeTurn, thread.cwd]);
+  }, [initial, model, setDraft, upload, blocked, activeTurn, thread.cwd, env]);
   const [applying, setApplying] = useState(false);
   const content = draft.trim() || files.length || selection?.missing;
   const canSend =

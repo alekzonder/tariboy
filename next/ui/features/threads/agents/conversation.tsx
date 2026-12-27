@@ -80,14 +80,14 @@ function Workspace({ row, profileId }: Props & { profileId: string }) {
     if (!inspector?.target) history();
   }
   const actions = useAgentActions(row, unknown);
-  const draftThread =
-    actions.running || agent.session_policy !== "persistent"
-      ? latest?.thread_id
-      : agent.current_thread_id;
-  const [draft, setDraft, restoring] = useDraft(
-    serverId,
-    draftThread || "agent/" + name,
-  );
+  const persistent = agent.session_policy === "persistent";
+  const threadId = actions.running
+    ? latest?.thread_id
+    : persistent
+      ? agent.current_thread_id
+      : undefined;
+  const draftKey = (persistent && threadId) || "agent/" + name;
+  const [draft, setDraft, restoring] = useDraft(serverId, draftKey);
   const ready = !selected && !actions.conflict && !actions.running;
   const disabled = actions.blocked || !!restoring || uncertain;
   const env = useEnvironment({
@@ -97,11 +97,8 @@ function Workspace({ row, profileId }: Props & { profileId: string }) {
     harness: agent.harness,
     draft,
     setDraft,
-    draftKey: draftThread || "agent/" + name,
-    threadId:
-      actions.running || agent.session_policy === "persistent"
-        ? draftThread
-        : undefined,
+    draftKey,
+    threadId,
     exportId: latest?.thread_id,
     exportDigest: latest?.digest,
     activity: latest?.id + ":" + latest?.status,

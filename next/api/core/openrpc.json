@@ -927,6 +927,13 @@
           "schema": {
             "type": "string"
           }
+        },
+        {
+          "name": "replace_digest",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
         }
       ],
       "result": {
@@ -5935,6 +5942,12 @@
             },
             "type": "array"
           },
+          "expected": {
+            "items": {
+              "$ref": "#/components/schemas/core.iteration.ResourceRef"
+            },
+            "type": "array"
+          },
           "remove": {
             "items": {
               "$ref": "#/components/schemas/core.iteration.ResourceRef"
@@ -7013,6 +7026,12 @@
             "type": "array"
           },
           "approved_mcp": {
+            "items": {
+              "$ref": "#/components/schemas/core.thread.ResourceRef"
+            },
+            "type": "array"
+          },
+          "expected": {
             "items": {
               "$ref": "#/components/schemas/core.thread.ResourceRef"
             },

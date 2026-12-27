@@ -14,8 +14,9 @@ import {
 } from "@tariboy/ui-sdk";
 import { Composer, SendButton } from "@tariboy/design-system";
 import { RpcError } from "@tariboy/client";
+import type { AgentRow } from "../agents/activity";
 import { AgentConversation } from "../agents/conversation";
-import { Thread } from "../conversation";
+import { Thread, InitialPrompt } from "../conversation";
 import { Launch } from "../launch";
 import { CreateThread } from "../create";
 import { useEnvironment } from "./environment";
@@ -59,6 +60,7 @@ function type(value: string, pos = value.length) {
 const key = (key: string) => fireEvent.keyDown(input(), { key });
 function setup(mode = "editor") {
   const send = vi.fn();
+  const launch = vi.fn();
   const list = vi.fn();
   const resources = [...entries];
   const environment = {
@@ -189,6 +191,7 @@ function setup(mode = "editor") {
       </>
     );
   }
+  const activity: Pick<AgentRow["value"], "latest"> = {};
   const view = (serverId = "A") => (
     <WorkspaceProvider
       value={{
@@ -209,6 +212,7 @@ function setup(mode = "editor") {
               serverId,
               stale: false,
               value: {
+                ...activity,
                 agent: {
                   name: "developer",
                   image: "team",
@@ -228,12 +232,27 @@ function setup(mode = "editor") {
               server: "Studio A",
               cwd,
             }))}
-            launch={vi.fn()}
+            launch={launch}
             loading={false}
             errors={[]}
           />
         ) : mode === "registration" ? (
           <CreateThread />
+        ) : mode === "initial" ? (
+          <InitialPrompt.Provider
+            value={{
+              text: "Use $check",
+              resources: {
+                expected: [entries[0].ref],
+                draft: JSON.stringify([
+                  { entry: entries[0], connected: true, start: 4 },
+                ]),
+              },
+              consumed: vi.fn(),
+            }}
+          >
+            <Thread />
+          </InitialPrompt.Provider>
         ) : mode === "thread" ? (
           <Thread />
         ) : (
@@ -245,6 +264,8 @@ function setup(mode = "editor") {
   const app = render(view());
   return {
     resources,
+    launch,
+    activity,
     list,
     send,
     environment,
@@ -304,7 +325,7 @@ test("connected entries precede catalog matches, only additions can be disconnec
   expect(screen.getAllByRole("option")[0].textContent).toContain("My Library");
   key("Enter");
   click("Send");
-  expect(send).toHaveBeenCalledWith(undefined);
+  expect(send).toHaveBeenCalledWith({ expected: [entries[1].ref] });
   click(/Skills/);
   click(/check.*Disconnect/);
   expect(send).toHaveBeenCalledWith({
@@ -489,7 +510,9 @@ test("switching CWD cannot replace a mentioned native skill with its namesake", 
   click("Start thread and send");
   await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
   expect(send.mock.calls[0][0].cwd).toBe("/other");
-  expect(send.mock.calls[0][0].environment).toBeUndefined();
+  expect(send.mock.calls[0][0].environment).toEqual({
+    expected: [resources[0].ref],
+  });
 });
 
 test("a disconnected mention cannot silently reconnect from the catalog", () => {
@@ -521,7 +544,9 @@ test("sending an already connected mention clears its range with the draft", asy
   await waitFor(() => expect(button("Send").disabled).toBe(false));
   click("Send");
   await waitFor(() => expect(input().value).toBe(""));
-  expect(send.mock.calls[0][0].environment).toBeUndefined();
+  expect(send.mock.calls[0][0].environment).toEqual({
+    expected: [entries[1].ref],
+  });
   expect(screen.queryByText("Clear invalid selection")).toBeNull();
   type("Next");
   expect(button("Send").disabled).toBe(false);
@@ -545,7 +570,9 @@ test.each([true, false])(
     await waitFor(() => expect(button("Send").disabled).toBe(false));
     click("Send");
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
-    expect(send.mock.calls[0][0]).not.toHaveProperty("environment");
+    expect(send.mock.calls[0][0].environment).toEqual({
+      expected: [entries[1].ref],
+    });
     if (files) expect(send.mock.calls[0][0].attachment_batch_id).toBe("batch");
     pending.reject(new RpcError(-32000, "Session busy"));
     await screen.findByText(/Session busy/);
@@ -562,3 +589,107 @@ test.each([true, false])(
     expect(send).toHaveBeenCalledTimes(1);
   },
 );
+
+test("Fresh keeps a manual draft across an automatic run and guards the pinned image", () => {
+  const { activity, update, send } = setup("fresh");
+  type("Use $inc");
+  key("Enter");
+  type(input().value + "$ch");
+  key("Enter");
+  activity.latest = {
+    id: "new",
+    thread_id: "auto",
+    status: "running",
+    execution_mode: "exec",
+    started_at: "",
+    agent: "developer",
+    digest: "digest",
+    trigger: "interval",
+    exit_code: 0,
+  };
+  update();
+  activity.latest = { ...activity.latest, status: "completed" };
+  update();
+  expect(input().value).toBe("Use $included $check ");
+  click("Run now");
+  expect(send).toHaveBeenCalledWith({
+    name: "developer",
+    prompt: "Use $included $check",
+    environment: {
+      add: [entries[0].ref],
+      expected: [
+        {
+          kind: "skill",
+          source_id: "images",
+          path: "skills/included",
+          revision: "digest",
+        },
+      ],
+    },
+  });
+});
+test("persistent manual starts assert cached connected mentions", () => {
+  const { environment, update, send } = setup("agent");
+  environment.added = [entries[1]];
+  update();
+  type("Use $ch");
+  key("Enter");
+  click("Run now");
+  expect(send).toHaveBeenCalledWith({
+    name: "developer",
+    prompt: "Use $check",
+    expected_thread_id: "42",
+    environment: { expected: [entries[1].ref] },
+  });
+});
+test("thread image keeps the selected revision across a refetch", () => {
+  const { environment, update, send } = setup();
+  environment.added = [entries[1]];
+  update();
+  click(/Create image/);
+  environment.added = structuredClone(environment.added);
+  update();
+  const box = screen.getByLabelText<HTMLInputElement>("check · My Library");
+  expect(box.checked).toBe(true);
+  fireEvent.click(box);
+  fireEvent.change(screen.getByLabelText("Image name"), {
+    target: { value: "sample" },
+  });
+  click("Review image source");
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({ resources: [] }));
+});
+
+test("first messages retain the selection after thread creation", async () => {
+  const { launch } = setup("launch");
+  await waitFor(() => expect(input().disabled).toBe(false));
+  type("  Use $ch");
+  key("Enter");
+  click("Start thread and send");
+  await waitFor(() =>
+    expect(launch).toHaveBeenCalledWith(
+      "A",
+      "42",
+      "Use $check",
+      undefined,
+      expect.objectContaining({ expected: [entries[0].ref] }),
+    ),
+  );
+  expect(JSON.parse(launch.mock.calls[0][4].draft)).toEqual([
+    expect.objectContaining({ start: 4, connected: true }),
+  ]);
+});
+test("a first send checks its selection even after a successful create", async () => {
+  const { send } = setup("initial");
+  send.mockRejectedValueOnce(
+    new RpcError(-32000, "selected resource is no longer connected", {
+      error: { code: "library.rejected" },
+    }),
+  );
+  await waitFor(() =>
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ environment: { expected: [entries[0].ref] } }),
+    ),
+  );
+  await waitFor(() => expect(input().value).toBe("Use $check"));
+  expect(screen.getByText(/is no longer connected. Remove/)).toBeTruthy();
+});

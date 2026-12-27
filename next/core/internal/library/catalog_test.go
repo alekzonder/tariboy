@@ -1,6 +1,7 @@
 package library
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -283,5 +284,26 @@ func TestLibraryPrivateURI(t *testing.T) {
 				t.Error("accepted private URI in MCP arguments")
 			}
 		})
+	}
+}
+
+func TestNativePartial(t *testing.T) {
+	home, cwd := t.TempDir(), t.TempDir()
+	c := New(t.TempDir(), []string{"HOME=" + home, "PATH=" + home})
+	put(t, home, "codex", "#!/bin/sh\n")
+	putSkill(t, home, ".codex/skills", "valid")
+	put(t, home, ".codex/skills/broken/SKILL.md", "bad")
+	put(t, cwd, ".agents/skills", "not a directory")
+	q := LibraryQuery{CWD: cwd, Harness: "codex", Kind: "skill"}
+	if page := list(t, c, q); len(page.Entries) != 1 || len(page.Issues) != 2 {
+		t.Error(page)
+	}
+	if got, err := c.Native(t.Context(), q); err != nil || len(got) != 1 || got[0].Name != "valid" {
+		t.Error(got, err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := c.Native(ctx, q); err != context.Canceled {
+		t.Error(err)
 	}
 }

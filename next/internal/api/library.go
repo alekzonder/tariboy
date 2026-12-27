@@ -44,7 +44,7 @@ func threadEnvironment(a *API, r *core.Runtime) error {
 	)
 }
 
-var environmentFlag = ck.Flag("environment").Help("JSON resource changes and exact MCP approvals from thread environment")
+var environmentFlag = ck.Flag("environment").Help("JSON resource changes, expected references and exact MCP approvals from thread environment")
 
 func libraryDetails(path string) (desc, suffix, related string, flags []ck.Option) {
 	source := ck.Flag("source_id").Help("Source ID from library list")

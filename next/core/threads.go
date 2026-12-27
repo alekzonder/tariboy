@@ -351,7 +351,7 @@ func (s *Threads) sendRequest(ctx context.Context, p ThreadSend, principal, batc
 		return ack, harnesskit.ErrInvalid
 	}
 	err := s.change(ctx, p.ID, func(ctx context.Context, t *Thread) error {
-		if err := p.checkChange(*t); err != nil {
+		if err := s.checkChange(ctx, *t, &p); err != nil {
 			return err
 		}
 		if batchID != "" && (t.Agent != "" || t.process()) {

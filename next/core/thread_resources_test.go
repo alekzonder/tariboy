@@ -77,7 +77,8 @@ func TestThreadResourcesAgent(t *testing.T) {
 			ctx := t.Context()
 			r := runtimeForIteration(t, iterationOptions(t, `test -f "$TARIBOY_SKILLS_DIR/test/SKILL.md" || exit 1
 if test -f "$TARIBOY_SKILLS_DIR/review/SKILL.md"; then echo yes; fi`))
-			if _, err := r.Images.Build(project(t, "role"), "demo", nil); err != nil {
+			img, err := r.Images.Build(project(t, "role"), "demo", nil)
+			if err != nil {
 				t.Fatal(err)
 			}
 			if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "demo", Harness: "stub", PermissionMode: "default", SessionPolicy: policy}); err != nil {
@@ -103,12 +104,23 @@ if test -f "$TARIBOY_SKILLS_DIR/review/SKILL.md"; then echo yes; fi`))
 				}
 				return it.ThreadID
 			}
-			first := run(&core.EnvironmentChange{Add: []core.ResourceRef{ref}}, true)
+			included := core.ResourceRef{SourceID: "images", Kind: "skill", Path: "skills/test", Revision: img.Digest}
+			first := run(&core.EnvironmentChange{Add: []core.ResourceRef{ref}, Expected: []core.ResourceRef{included}}, true)
 			second := run(nil, policy == "persistent")
 			if (first == second) != (policy == "persistent") {
 				t.Fatal(first, second)
 			}
 			if policy == "persistent" {
+				env, err := r.Threads.Environment(ctx, second)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := r.Threads.Configure(ctx, second, core.EnvironmentChange{Revision: env.Revision, Remove: []core.ResourceRef{ref}}); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := r.Iterations.StartWithEnvironment(ctx, "bob", "never", second, &core.EnvironmentChange{Expected: []core.ResourceRef{ref}}); err == nil || !strings.Contains(err.Error(), "no longer connected") {
+					t.Fatal(err)
+				}
 				if err := r.Agents.ResetSession(ctx, "bob"); err != nil {
 					t.Fatal(err)
 				}
@@ -216,6 +228,10 @@ func TestThreadResourcesSession(t *testing.T) {
 	}
 	defer r.Threads.Remove(ctx, th.ID)
 	check := func(want bool) {
+		paths, err := os.ReadFile(marker + "-skills")
+		if err != nil || strings.Contains(string(paths), "/skills") != want {
+			t.Fatal(string(paths), err)
+		}
 		t.Helper()
 		b, err := os.ReadFile(marker)
 		if err != nil || strings.Contains(string(b), "tb_tools") != want || want && !strings.Contains(string(b), th.ID) {
@@ -251,11 +267,18 @@ func TestThreadResourcesSession(t *testing.T) {
 	if err != nil || len(env.Added) != 2 || !env.CanReload {
 		t.Fatal(env, err)
 	}
+	guard := &core.EnvironmentChange{Expected: []core.ResourceRef{ref, mcp}}
+	if same := send(guard); same != second {
+		t.Fatal("guard reloaded session")
+	}
 	third := send(&core.EnvironmentChange{Revision: env.Revision, Remove: []core.ResourceRef{ref, mcp}})
 	if first == second || second == third {
 		t.Fatal("did not reload")
 	}
 	check(false)
+	if _, err := r.Threads.SendRequest(ctx, core.ThreadSend{ID: th.ID, Text: "never", Environment: guard}); err == nil || !strings.Contains(err.Error(), "no longer connected") {
+		t.Fatal(err)
+	}
 	if err := r.Threads.Remove(ctx, th.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -555,4 +578,100 @@ func TestThreadResourcesActiveSnapshot(t *testing.T) {
 	if err != nil || len(after.Added) != 1 || after.Revision != env.Revision {
 		t.Fatal("lost selection", after, err)
 	}
+}
+
+func TestThreadResourcesNativePartial(t *testing.T) {
+	ctx := t.Context()
+	o := iterationOptions(t, "exit 1")
+	bin, _ := filepath.Abs("internal/testdata")
+	home, cwd := t.TempDir(), t.TempDir()
+	o.Environment = []string{"HOME=" + home, "PATH=" + bin + ":/bin:/usr/bin"}
+	r := runtimeForIteration(t, o)
+	for name, body := range map[string]string{"valid": "---\nname: valid\ndescription: Check changes\n---\n", "broken": "invalid"} {
+		dir := filepath.Join(home, ".codex", "skills", name)
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	th, err := r.Threads.Create(ctx, core.ThreadConfig{CWD: cwd, Harness: "codex", PermissionMode: "default"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Threads.Remove(ctx, th.ID)
+	env, err := r.Threads.Environment(ctx, th.ID)
+	if err != nil || len(env.Native) != 1 || env.Native[0].Name != "valid" {
+		t.Fatal(env, err)
+	}
+	if _, err := r.Threads.SendRequest(ctx, core.ThreadSend{ID: th.ID, Text: "hello"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(home, ".codex/skills/valid/SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Threads.SendRequest(ctx, core.ThreadSend{ID: th.ID, Text: "never", Environment: &core.EnvironmentChange{Expected: []core.ResourceRef{env.Native[0].Ref}}}); err == nil || !strings.Contains(err.Error(), "no longer connected") {
+		t.Fatal(err)
+	}
+}
+
+func TestThreadResourcesPrivateImage(t *testing.T) {
+	ctx := t.Context()
+	r := runtimeForIteration(t, iterationOptions(t, "exit 0"))
+	dir := project(t, "role")
+	if err := os.WriteFile(filepath.Join(dir, "skills/test/SKILL.md"), []byte("---\nname: test\ndescription: postgresql://user:private@example.com/db\n---\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := r.Images.Build(dir, "demo", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "demo", Harness: "stub", PermissionMode: "default"}); err != nil {
+		t.Fatal(err)
+	}
+	it, err := r.Iterations.StartWithPrompt(ctx, "bob", "hello")
+	if err != nil {
+		t.Fatal(err)
+	}
+	awaitIteration(t, func() bool { done, _ := r.Iterations.Get(ctx, it.ID); return done.Status != "running" })
+	env, err := r.Threads.Environment(ctx, it.ThreadID)
+	if err != nil || len(env.Included) != 1 || strings.Contains(env.Included[0].Description, "private") {
+		t.Fatal(env, err)
+	}
+}
+
+func TestThreadResourcesSteer(t *testing.T) {
+	ctx := t.Context()
+	o := iterationOptions(t, "exit 1")
+	bin, _ := filepath.Abs("internal/testdata")
+	o.Environment = append(o.Environment, "PATH="+bin+":/bin:/usr/bin")
+	r := runtimeForIteration(t, o)
+	img, err := r.Images.Build(project(t, "role"), "demo", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cwd := t.TempDir()
+	if err := os.WriteFile(filepath.Join(cwd, "mode"), []byte("steer"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Agents.Create(ctx, core.AgentConfig{Name: "bob", Image: "demo", Harness: "opencode", PermissionMode: "default", CWD: cwd, TimeoutSeconds: 10}); err != nil {
+		t.Fatal(err)
+	}
+	it, err := r.Iterations.Start(ctx, "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var live core.Thread
+	awaitIteration(t, func() bool { live, _ = r.Threads.Get(ctx, it.ThreadID); return live.RequestID != "" })
+	ref := core.ResourceRef{SourceID: "images", Kind: "skill", Path: "skills/test", Revision: "stale"}
+	msg := core.ThreadSend{ID: it.ThreadID, RunID: it.ID, RequestID: live.RequestID, Text: "steer", Environment: &core.EnvironmentChange{Expected: []core.ResourceRef{ref}}}
+	if _, err := r.Threads.SendRequest(ctx, msg); err == nil || !strings.Contains(err.Error(), "no longer connected") {
+		t.Fatal(err)
+	}
+	msg.Environment.Expected[0].Revision = img.Digest
+	if _, err := r.Threads.SendRequest(ctx, msg); err != nil {
+		t.Fatal(err)
+	}
+	awaitIteration(t, func() bool { done, _ := r.Iterations.Get(ctx, it.ID); return done.Status == "completed" })
 }

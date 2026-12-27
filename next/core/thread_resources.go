@@ -23,6 +23,7 @@ import (
 )
 
 type EnvironmentChange struct {
+	Expected    []ResourceRef `json:"expected,omitempty"`
 	Revision    string        `json:"revision,omitempty"`
 	Add         []ResourceRef `json:"add,omitempty"`
 	Remove      []ResourceRef `json:"remove,omitempty"`
@@ -85,12 +86,53 @@ func (s *Threads) processStarted(t Thread) bool {
 	return err == nil && string(data) == t.RunID
 }
 
-func (p ThreadSend) checkChange(t Thread) error {
+func (c *EnvironmentChange) guardOnly() bool {
+	return c != nil && len(c.Expected) > 0 && len(c.Add) == 0 && len(c.Remove) == 0
+}
+
+func (e ThreadEnvironment) checkExpected(change *EnvironmentChange) error {
+	if change == nil {
+		return nil
+	}
+	for _, ref := range change.Expected {
+		match := func(item LibraryEntry) bool { return item.Ref == ref }
+		if slices.Contains(change.Remove, ref) || (!slices.ContainsFunc(e.Added, match) && !slices.ContainsFunc(e.Included, match) && !slices.ContainsFunc(e.Native, match)) {
+			return errors.New("selected resource is no longer connected")
+		}
+	}
+	return nil
+}
+
+// Live sessions keep their launch composition, but native files can disappear in place.
+func (s *Threads) checkLiveResources(ctx context.Context, t Thread, change *EnvironmentChange) error {
+	e, err := readResources(ctx, s.r.store.DB, t.ID, t.RunID)
+	if err != nil {
+		return err
+	}
+	if err := e.checkExpected(change); err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(e.Native, func(n LibraryEntry) bool { return slices.Contains(change.Expected, n.Ref) }) {
+		return nil
+	}
+	e.Native, err = s.r.Library.catalog.Native(ctx, LibraryQuery{CWD: t.CWD, Harness: t.Harness, Kind: "skill"})
+	if err != nil {
+		return err
+	}
+	return e.checkExpected(change)
+}
+
+func (s *Threads) checkChange(ctx context.Context, t Thread, p *ThreadSend) error {
 	if t.ArchivedAt != "" {
 		return errArchived
 	}
 	if p.Environment == nil {
 		return nil
+	}
+	if t.RunID != "" && p.Environment.guardOnly() {
+		err := s.checkLiveResources(ctx, t, p.Environment)
+		p.Environment = nil
+		return err
 	}
 	if t.Agent != "" {
 		return errNextManual
@@ -111,9 +153,7 @@ func (s *Threads) environment(ctx context.Context, t Thread, e *ThreadEnvironmen
 		}
 		req = imageResources(img.Name, img)
 		for _, d := range img.Descriptors {
-			if harnesskit.SensitiveText(d.Description) {
-				d.Description = "[redacted]"
-			}
+			d.Description = library.PublicDescription(d.Description)
 			e.Included = append(e.Included, LibraryEntry{Ref: ResourceRef{SourceID: "images", Path: d.ArchiveRoot, Kind: "skill", Revision: img.Digest}, Name: d.Name, Description: d.Description, Status: "included"})
 		}
 		for _, m := range img.Servers {
@@ -187,6 +227,9 @@ func resourceState(t Thread) string {
 
 func (s *Threads) Configure(ctx context.Context, id string, change EnvironmentChange) (ThreadEnvironment, error) {
 	var out ThreadEnvironment
+	if change.guardOnly() {
+		return out, harnesskit.ErrInvalid
+	}
 	err := s.change(ctx, id, func(ctx context.Context, t *Thread) error {
 		out.Lifetime = "thread"
 		if t.Agent != "" {
@@ -342,12 +385,18 @@ func (s *Threads) planResources(ctx context.Context, db storage.Reader, t Thread
 	if err != nil {
 		return nil, err
 	}
-	if change != nil && change.Revision != e.Revision {
+	if change != nil && !change.guardOnly() && change.Revision != e.Revision {
 		return nil, errors.New("thread environment revision changed")
 	}
 	req, err := s.environment(ctx, t, &e)
 	if err != nil {
 		return nil, err
+	}
+	if err := e.checkExpected(change); err != nil {
+		return nil, err
+	}
+	if change.guardOnly() {
+		change = nil
 	}
 	for _, item := range e.Included {
 		if item.Ref.Kind == "skill" && slices.ContainsFunc(e.Native, func(n LibraryEntry) bool { return n.Name == item.Name }) {

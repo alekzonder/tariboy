@@ -104,7 +104,7 @@ func TestInvalidReferencesLeaveTagsIntact(t *testing.T) {
 	if _, err := s.Push(t.Context(), "demo:stable", "local:tag"); err == nil {
 		t.Fatal("accepted push without a registry")
 	}
-	if _, err := s.Pull(t.Context(), "demo:latest"); err == nil {
+	if _, err := s.Pull(t.Context(), "demo:latest", nil); err == nil {
 		t.Fatal("accepted pull without a registry")
 	}
 	list, err := s.List()

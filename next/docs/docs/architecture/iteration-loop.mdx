@@ -167,7 +167,11 @@ records and unrecognized failures keep their original reason.
 At launch Core checks the pinned image and thread additions together with
 native skill discovery for the target harness and working directory. It
 rejects name collisions, stale revisions and unapproved MCP changes before
-delivery. A private launch directory keeps additions out of HOME, project
+delivery. Library reports invalid or inaccessible native skills and skips
+them during discovery. Mentioning an already connected resource requires
+its exact source, kind, path and revision at delivery. The runtime checks
+the active run or the new launch and rechecks native availability without
+restarting an active session. A private launch directory keeps additions out of HOME, project
 settings and other threads. A supported adapter at launch does not imply
 that an active request can change its environment.
 

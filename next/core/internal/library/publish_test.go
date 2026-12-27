@@ -283,3 +283,19 @@ func TestLibrarySourceRemoveLocalHistory(t *testing.T) {
 		})
 	}
 }
+
+func TestLibrarySourceRefreshRestoresWriteProbe(t *testing.T) {
+	c, s, _, _ := writableGit(t)
+	list, reg, err := c.registration(s.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A failed push probe keeps the previously verified upstream.
+	reg.Writable = false
+	if err = c.Registry.Save(list); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := c.Refresh(t.Context(), SourceID{SourceID: s.ID}); err != nil || !got.Writable {
+		t.Fatal(got, err)
+	}
+}

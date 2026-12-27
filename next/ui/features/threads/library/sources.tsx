@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { CoreLibrarySourceAddParams } from "@tariboy/core-client";
 import { useMutation } from "@tariboy/ui-sdk";
 import {
@@ -114,9 +114,10 @@ export function SourceTools({
   const refresh = useMutation(sourceRefresh, { serverId });
   const remove = useMutation(sourceRemove, { serverId });
   const [confirm, ask] = useState(false);
+  const container = useRef<HTMLDivElement>(null);
   const error = remove.error ?? refresh.error;
   return (
-    <div className="lib-scope">
+    <div ref={container} className="lib-scope">
       <strong>{source.name}</strong>
       <small>
         {[
@@ -136,7 +137,7 @@ export function SourceTools({
             busy={refresh.isPending}
             onClick={() =>
               refresh.mutate({ source_id: source.id }).then(
-                () => done(false),
+                () => container.current && done(false),
                 () => {},
               )
             }
@@ -161,7 +162,7 @@ export function SourceTools({
                 disabled={refresh.isPending}
                 onClick={() =>
                   remove.mutate({ source_id: source.id, confirmed: true }).then(
-                    () => done(true),
+                    () => container.current && done(true),
                     () => {},
                   )
                 }

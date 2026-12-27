@@ -63,7 +63,11 @@ a previously added reference. For MCP, inspect the exact command and
 arguments first and include its full reference in both `add` and
 `approved_mcp` to allow local execution. The same `--environment` option on
 `thread create`, `thread send` and `iteration start` applies a selection as
-part of that request. Check state and history before retrying any write.
+part of that request. For resources already connected, put the full
+references in `expected`. A send or manual launch checks these references
+before delivery. Using only `expected` leaves the selection unchanged and
+allows steering with the current run and request IDs. A missing resource
+requires a new review. Check state and history before retrying any write.
 
 Use `library image from-thread ID --name demo --resources REF` to prepare
 a draft. Repeat `--resources` for every selected JSON reference. Omitting
@@ -71,7 +75,10 @@ the flag selects no additions. Review files and exclusions, then use
 `library save` to save the source. Build with
 `tariboy image build library --library-ref REF -t demo:trial` using the
 saved image reference. A local tag replacement needs `--replace-digest`
-with the current digest in raw hex. With `--detach`, follow the returned
+with the current digest in raw hex. For `image pull`, pass
+`--replace-digest ''` to require an unused local tag or supply the reviewed
+digest to replace. Omitting that flag keeps the usual pull behavior and
+allows the local tag to move. With `--detach`, follow the returned
 [operation](#background-operations). See [Library](../modules/ui.mdx#library)
 for Store registration and publication.
 
