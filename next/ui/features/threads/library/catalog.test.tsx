@@ -46,7 +46,12 @@ function setup() {
     ...(kind === "mcp" ? { command: "bin/server" } : {}),
   }));
   const page: CoreLibraryListResult = { sources, entries, issues: [] };
-  const state = { profileId: "1", offline: false, compatible: true };
+  const state = {
+    profileId: "1",
+    loading: false,
+    offline: false,
+    compatible: true,
+  };
   const call = vi.fn(
     async (method: string, params: unknown): Promise<unknown> => {
       if (method === "core.library.save") return entries[0];
@@ -56,6 +61,8 @@ function setup() {
   const read = vi.fn(
     (method: string, params: CoreLibraryInspectParams, id: string) => {
       if (!id) return {};
+      if (method === "core.library.list" && state.loading)
+        return { isLoading: true };
       if (method === "core.library.list")
         return state.offline
           ? { error: new Error("Server offline") }
@@ -329,5 +336,66 @@ test("an implicit latest pull cannot replace a known local tag without review", 
   expect(call).toHaveBeenCalledWith("daemon.operation.start", {
     method: "core.image.pull",
     params: { ref: "ghcr.io/team/reviewer:latest" },
+  });
+});
+test("a delayed directory switch hides the previous directory's actionable entries", () => {
+  const { entries, page, state, update, call } = setup();
+  const skill = (id: string) => ({
+    ...entries[0],
+    ref: { ...entries[0].ref, source_id: id },
+  });
+  const source = {
+    id: "cwd:A",
+    name: "Working directory",
+    kind: "cwd",
+    writable: false,
+  };
+  page.sources!.push(source);
+  entries.push(skill(source.id));
+  update();
+  click("Working directory");
+  expect(screen.getAllByText("code-review")).toHaveLength(1);
+  state.loading = true;
+  fill("Working directory", "/repo");
+  expect(screen.queryByText("code-review")).toBeNull();
+  expect(screen.queryByText("New image")).toBeNull();
+  source.id = "cwd:B";
+  entries[entries.length - 1] = skill(source.id);
+  state.loading = false;
+  update();
+  click(/code-review.*Working directory/);
+  expect(screen.getByText("Try in new thread")).toBeTruthy();
+  expect(call).not.toHaveBeenCalled();
+});
+test("image members survive identical refs and block saving removed revisions", () => {
+  const { entries, update, call } = setup();
+  click("New image");
+  fill("Name", "audit");
+  const choice = () =>
+    screen.getByLabelText("code-review · My Library") as HTMLInputElement;
+  fireEvent.click(choice());
+  entries[0] = { ...entries[0], ref: { ...entries[0].ref } };
+  update();
+  expect(choice().checked).toBe(true);
+  entries[0] = { ...entries[0], ref: { ...entries[0].ref, revision: "new" } };
+  update();
+  expect(choice().checked).toBe(false);
+  click("Save image source");
+  expect(call).not.toHaveBeenCalled();
+  expect(screen.getByRole("alert").textContent).toMatch(/unavailable/);
+});
+test("a failed local image inventory blocks tag pulls until a successful retry", () => {
+  const { page, update, call } = setup();
+  page.issues = [{ source_id: "images", message: "Local images unavailable" }];
+  update();
+  click(/reviewer:1.0.*Published/);
+  expect(screen.queryByText("Pull image")).toBeNull();
+  expect(call).not.toHaveBeenCalled();
+  page.issues = [];
+  click("Retry");
+  click("Pull image");
+  expect(call).toHaveBeenCalledWith("daemon.operation.start", {
+    method: "core.image.pull",
+    params: { ref: "ghcr.io/team/reviewer:1.0" },
   });
 });

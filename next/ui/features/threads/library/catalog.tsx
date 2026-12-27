@@ -33,6 +33,7 @@ function state(e: Entry) {
   return e.writable ? "Editable" : "Read only";
 }
 type Props = {
+  loading: boolean;
   serverId: string;
   picker: React.ReactNode;
   cwd: string;
@@ -62,6 +63,7 @@ type Page =
   | "";
 export function Catalog(props: Props) {
   const {
+    loading,
     serverId,
     cwd,
     chooseDirectory,
@@ -102,6 +104,7 @@ export function Catalog(props: Props) {
   const trigger = useRef("");
   const page = form || (selected ? "detail" : "");
   useLayoutEffect(() => {
+    if (loading) return;
     if (page)
       panel.current?.querySelector<HTMLButtonElement>(".lib-back")?.focus();
     else if (trigger.current) {
@@ -111,7 +114,8 @@ export function Catalog(props: Props) {
       )?.focus();
       trigger.current = "";
     }
-  }, [page, version]);
+  }, [page, version, loading]);
+  if (loading) return <Skeleton label="Loading Library…" />;
   function browse(id: string, text = "") {
     select(undefined);
     show("");
@@ -373,6 +377,8 @@ export function MCPCommand({
 }
 
 function Detail({
+  issues,
+  refresh,
   entry,
   serverId,
   source,
@@ -447,6 +453,10 @@ function Detail({
       />
     );
   const imageSource = ref.kind === "image-source";
+  const unknownTag =
+    image &&
+    !ref.path.includes("@sha256:") &&
+    issues.some((i) => i.source_id === "images");
   return (
     <article className="lib-detail">
       <small>
@@ -481,13 +491,22 @@ function Detail({
       ) : (
         <>
           <div className="lib-actions">
-            {(image || imageSource) && (
-              <ImageAction
-                serverId={serverId}
-                entry={entry}
-                entries={entries}
-                done={done}
-              />
+            {unknownTag ? (
+              <>
+                <p role="alert">
+                  Cannot check local tags. Reload local images before pulling.
+                </p>
+                <Button onClick={refresh}>Retry</Button>
+              </>
+            ) : (
+              (image || imageSource) && (
+                <ImageAction
+                  serverId={serverId}
+                  entry={entry}
+                  entries={entries}
+                  done={done}
+                />
+              )
             )}
             {editable && (
               <Button variant="outlined" onClick={() => show("edit")}>

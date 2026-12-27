@@ -11,6 +11,15 @@ export type Source = NonNullable<CoreLibraryListResult["sources"]>[number];
 export type Done = (entry: Entry, message?: string) => void;
 export const libraryVersion = "1.13.0";
 
+export function sameResource(a: Entry, b: Entry) {
+  return (
+    a.ref.source_id === b.ref.source_id &&
+    a.ref.kind === b.ref.kind &&
+    a.ref.path === b.ref.path &&
+    a.ref.revision === b.ref.revision
+  );
+}
+
 export const libraryList = {
   method: "core.library.list",
   version: libraryVersion,
