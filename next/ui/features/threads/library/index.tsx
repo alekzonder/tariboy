@@ -2,7 +2,6 @@ import { useState } from "react";
 import { LibraryBig } from "lucide-react";
 import {
   Link,
-  useWhileLoading,
   useApiAvailable,
   useConnection,
   useNavigation,
@@ -12,7 +11,7 @@ import {
   useWorkspaceContext,
   serverName,
 } from "@tariboy/ui-sdk";
-import { Button, Select, Skeleton } from "@tariboy/design-system";
+import { Button, Select } from "@tariboy/design-system";
 import { ActionError } from "../permissions";
 import { threadList } from "../api";
 import { libraryList, libraryVersion } from "./api";
@@ -113,8 +112,7 @@ function ServerCatalog({
     { cwd: cwd || undefined, reload },
     { serverId },
   );
-  const { error } = query;
-  const data = useWhileLoading(serverId, query.data, query.isLoading);
+  const { data, error } = query;
   const threads = useQuery(threadList, { scope: "active" }, { serverId });
   const servers = useServers();
   if (error)
@@ -128,10 +126,10 @@ function ServerCatalog({
         <Button onClick={refresh}>Retry</Button>
       </>
     );
-  if (!data) return <Skeleton label="Loading Library…" />;
   return (
     <Catalog
-      {...data}
+      {...(data ?? { entries: [], sources: [], issues: [] })}
+      loading={!data || query.isLoading || query.stale === true}
       serverId={serverId}
       picker={picker}
       cwd={cwd}

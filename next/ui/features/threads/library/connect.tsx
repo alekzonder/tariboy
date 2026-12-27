@@ -11,19 +11,12 @@ import { Fields } from "../create";
 import { threadCreate } from "../api";
 import {
   libraryList,
+  sameResource,
   threadConfigure,
   threadEnvironment,
   type Entry,
 } from "./api";
 
-function same(a: Entry, b: Entry) {
-  return (
-    a.ref.source_id === b.ref.source_id &&
-    a.ref.kind === b.ref.kind &&
-    a.ref.path === b.ref.path &&
-    a.ref.revision === b.ref.revision
-  );
-}
 function change({ ref }: Entry) {
   return { add: [ref], ...(ref.kind === "mcp" ? { approved_mcp: [ref] } : {}) };
 }
@@ -101,7 +94,7 @@ function Existing({
     ...(data.native ?? []),
   ];
   const open = () => nav.open("core.thread", { serverId, params: { id } });
-  if (members.some((m) => same(m, entry)))
+  if (members.some((m) => sameResource(m, entry)))
     return <Button onClick={open}>Open thread</Button>;
   if (
     members.some((m) => m.name === entry.name && m.ref.kind === entry.ref.kind)
@@ -183,7 +176,7 @@ function NewThread({ entry, serverId, threads }: Omit<Props, "error">) {
               harness,
               source_id: entry.ref.source_id,
             });
-            if (!entries.some((t) => same(t, entry)))
+            if (!entries.some((t) => sameResource(t, entry)))
               throw Error(
                 "Choose a matching harness and directory or copy to My Library.",
               );

@@ -15,6 +15,7 @@ import { useMutation, useRpcClient } from "@tariboy/ui-sdk";
 import {
   libraryInspect,
   librarySave,
+  sameResource,
   type Done,
   type Entry,
   type Source,
@@ -193,12 +194,16 @@ export function NewResource({
   const [dir, directory] = useState("bin");
   const [from, pin] = useState(parent ? "sha256:" + parent.ref.revision : "");
   const [capabilities, request] = useState("");
-  const [members, include] = useState<Entry[]>([]);
+  const [selected, include] = useState<Entry[]>([]);
   const [busy, wait] = useState(false);
   const [error, fail] = useState<Error>();
   const skill = kind === "skill",
     mcp = kind === "mcp";
   const choices = entries.filter((e) => ["skill", "mcp"].includes(e.ref.kind));
+  const members = choices.filter((t) =>
+    selected.some((m) => sameResource(m, t)),
+  );
+  const missing = members.length !== selected.length;
   const parents = entries.filter((e) => e.ref.source_id === "images");
   const duplicate = entries.some(
     (e) => e.ref.source_id === "my" && e.name === name && e.ref.kind === kind,
@@ -217,6 +222,7 @@ export function NewResource({
       !validPath(command.slice(2)) ||
       !validPath(dir));
   const disabled =
+    missing ||
     duplicate ||
     conflict ||
     invalid ||
@@ -413,12 +419,23 @@ export function NewResource({
                   onChange={(e) =>
                     include(
                       e.target.checked
-                        ? [...members, t]
-                        : members.filter((m) => m !== t),
+                        ? [...selected, t]
+                        : selected.filter((m) => !sameResource(m, t)),
                     )
                   }
                 />
               ))}
+              {missing && (
+                <>
+                  <p role="alert">
+                    A selected skill or MCP revision is unavailable. Review the
+                    current selection before saving.
+                  </p>
+                  <Button onClick={() => include(members)}>
+                    Remove unavailable selections
+                  </Button>
+                </>
+              )}
               {conflict && <p role="alert">Choose one source per name.</p>}
             </>
           )}
