@@ -1,0 +1,347 @@
+.tariboy .lib {
+  width: 100%;
+  min-width: 0;
+  overflow: auto;
+  container-type: inline-size;
+  max-width: 1220px;
+  padding: clamp(14px, 3vw, 42px);
+  margin: auto;
+  color: var(--tb-color-ink);
+  font-size: 14px;
+  --edge: 1px solid var(--tb-color-frame);
+  & h1,
+  & h2,
+  & h3,
+  & p {
+    margin: 0;
+  }
+  & h1 {
+    font-size: 26px;
+    font-weight: 600;
+    letter-spacing: -0.7px;
+  }
+  & h2 {
+    font-size: 21px;
+    font-weight: 560;
+  }
+  & h3 {
+    font-size: 15px;
+    margin-top: 8px;
+    font-weight: 560;
+  }
+  & small,
+  & .lib-head {
+    color: var(--tb-color-muted);
+    font-size: 12px;
+  }
+  & svg {
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+  }
+  & button {
+    font-size: 13px;
+  }
+  & .lib-actions,
+  & .lib-top,
+  .lib-mobile {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  & .lib-top {
+    justify-content: space-between;
+    margin-bottom: 24px;
+  }
+  & .lib-layout {
+    display: grid;
+    grid-template-columns: 192px minmax(0, 1fr);
+    gap: 26px;
+  }
+  & .lib-sources {
+    padding-right: 14px;
+    border-right: var(--edge);
+  }
+  & .lib-sources small {
+    display: block;
+    margin: 20px 8px 6px;
+  }
+  & .lib-sources .line {
+    padding-left: 8px;
+    margin-bottom: 6px;
+  }
+  & .lib-sources .item {
+    min-height: 34px;
+    padding: 7px 8px;
+    gap: 8px;
+    overflow-wrap: anywhere;
+  }
+  & .lib-sources .item svg {
+    color: var(--tb-color-muted);
+  }
+  & .lib-sources .item .lucide-lock {
+    margin-left: auto;
+    width: 12px;
+  }
+  & .lib-sources .active {
+    background: var(--tb-color-selected);
+    font-weight: 550;
+  }
+
+  & .lib-mobile {
+    display: none;
+  }
+  & .lib-main {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  & .lib-main input[type="search"],
+  & .lib-main > input {
+    width: 100%;
+  }
+  & .agent-tabs {
+    margin: 12px 0 0;
+    gap: 6px;
+  }
+  & .agent-tabs button {
+    padding: 10px 6px;
+  }
+  & .lib-row {
+    display: grid;
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr) 24% 18%;
+    gap: 12px;
+    align-items: center;
+    text-align: left;
+    border-radius: 0;
+    padding: 14px 6px;
+    border-bottom: var(--edge);
+  }
+  & .lib-row > span {
+    display: block;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  & .lib-row > span:first-child,
+  & .lib-row > span:last-child {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  & .lib-row > span:last-child {
+    justify-content: space-between;
+    color: var(--tb-color-muted);
+    font-size: 12px;
+    gap: 2px;
+  }
+  & .lib-row > span:first-child > span {
+    display: block;
+    min-width: 0;
+  }
+  & .lib-row small {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    margin-top: 3px;
+  }
+  & .lib-row svg {
+    color: var(--tb-color-muted);
+  }
+  & .lib-row strong {
+    font-size: 14px;
+    font-weight: 530;
+  }
+  & .lib-head {
+    padding-block: 10px;
+  }
+  & .lib-empty {
+    padding: 44px 0;
+    text-align: center;
+  }
+  & .lib-empty button {
+    margin-top: 18px;
+  }
+  & .lib-back {
+    margin: 12px 0 14px;
+    padding-left: 0;
+    color: var(--tb-color-muted);
+  }
+  & .lib-scope,
+  & .lib-note {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin: 15px 0 0;
+  }
+  & .lib-note {
+    margin: 0 0 15px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--tb-color-selected);
+    font-size: 13px;
+  }
+  & .lib-form,
+  & .lib-detail {
+    max-width: 680px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    line-height: 1.55;
+  }
+  & .lib-detail small {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  & .lib-detail .lib-actions {
+    padding: 8px 0 18px;
+    border-bottom: var(--edge);
+  }
+  & .lib-form p,
+  & .lib-detail p {
+    color: var(--tb-color-muted);
+  }
+  & .lib-form label {
+    margin: 0;
+  }
+  & .lib-form input,
+  & select,
+  & textarea {
+    min-width: 0;
+    max-width: 100%;
+  }
+  & .lib-form > button {
+    justify-self: start;
+    margin-top: 8px;
+  }
+  & .lib-form [role="alert"] {
+    color: var(--tb-color-failure);
+  }
+  & .lib-body {
+    white-space: pre-wrap;
+    background: var(--tb-color-selected);
+    padding: 16px;
+    border-radius: 10px;
+  }
+  & code {
+    font-size: 12px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  @container (max-width:740px) {
+    .lib-layout {
+      display: block;
+    }
+    .lib-sources {
+      display: none;
+    }
+    .lib-mobile {
+      display: flex;
+      margin-bottom: 12px;
+    }
+    .lib-mobile select {
+      flex: 1;
+    }
+  }
+  @container (max-width:510px) {
+    .lib-head {
+      display: none;
+    }
+    .lib-row {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 8px;
+    }
+    .lib-row > span:first-child {
+      grid-column: 1/-1;
+    }
+    .lib-row > span:nth-child(2) {
+      padding-left: 28px;
+      font-size: 12px;
+    }
+    .lib-row > span:nth-child(2) small {
+      display: inline;
+      margin-left: 6px;
+    }
+    .lib-actions {
+      gap: 5px;
+    }
+    .lib-actions button {
+      padding: 8px 6px;
+      font-size: 12px;
+    }
+    .lib-top {
+      margin-bottom: 14px;
+    }
+    .agent-tabs {
+      gap: 0;
+    }
+    .agent-tabs button {
+      padding-inline: 4px;
+      font-size: 12px;
+    }
+    .agent-tabs small {
+      display: none;
+    }
+    .lib-form label.field {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 4px;
+    }
+  }
+}
+.tariboy .lib {
+  & .lib-top select {
+    width: auto;
+    max-width: 100%;
+  }
+  & .lib-actions,
+  & .lib-form,
+  & .lib-form label,
+  & .lib-command {
+    min-width: 0;
+    max-width: 100%;
+  }
+  & .lib-detail > .lib-actions > form {
+    width: 100%;
+    margin-bottom: 8px;
+  }
+  & pre {
+    margin: 4px 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: 13px;
+    font-family: var(--tb-font-mono);
+  }
+  & fieldset {
+    border: 0;
+    padding: 0;
+    margin: 0;
+  }
+  & [role="alert"] {
+    color: var(--tb-color-failure);
+  }
+  & .lib-main > .lib-note {
+    margin-top: 12px;
+  }
+  & .lib-form .field:has(textarea) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  & .lib-form textarea {
+    width: 100%;
+    resize: vertical;
+  }
+  & .lib-form .line {
+    justify-content: start;
+    flex-direction: row-reverse;
+    gap: 8px;
+  }
+  & .lib-form .line input {
+    flex-shrink: 0;
+  }
+}

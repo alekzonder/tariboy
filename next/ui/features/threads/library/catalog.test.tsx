@@ -1,0 +1,333 @@
+import { useState } from "react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
+import {
+  DataProvider,
+  WorkspaceProvider,
+  type DataHost,
+} from "@tariboy/ui-sdk";
+import type {
+  CoreLibraryListResult,
+  CoreLibraryInspectParams,
+} from "@tariboy/core-client";
+import { Library } from "./index";
+
+afterEach(cleanup);
+
+function setup() {
+  const sources = [
+    { id: "my", name: "My Library", kind: "local", writable: true },
+    { id: "external", name: "superpowers", kind: "git", writable: false },
+    { id: "team", name: "team", kind: "git", branch: "main", writable: true },
+    { id: "cloud", name: "Published", kind: "registry", writable: false },
+  ];
+  const entries = [
+    ["my", "skill", "code-review"],
+    ["external", "skill", "code-review"],
+    ["team", "image-source", "reviewer"],
+    ["cloud", "image", "reviewer:1.0"],
+    ["my", "mcp", "playwright"],
+  ].map(([source_id, kind, name]) => ({
+    name,
+    ref: {
+      source_id,
+      kind,
+      path: kind === "image" ? "ghcr.io/team/" + name : kind + "s/" + name,
+      revision: "rev-" + source_id,
+    },
+    status: kind === "image" ? "remote" : "ready",
+    writable: !!sources.find((s) => s.id === source_id)?.writable,
+    ...(kind === "mcp" ? { command: "bin/server" } : {}),
+  }));
+  const page: CoreLibraryListResult = { sources, entries, issues: [] };
+  const state = { profileId: "1", offline: false, compatible: true };
+  const call = vi.fn(
+    async (method: string, params: unknown): Promise<unknown> => {
+      if (method === "core.library.save") return entries[0];
+      throw Error("Rejected " + method + String(params));
+    },
+  );
+  const read = vi.fn(
+    (method: string, params: CoreLibraryInspectParams, id: string) => {
+      if (!id) return {};
+      if (method === "core.library.list")
+        return state.offline
+          ? { error: new Error("Server offline") }
+          : { data: id === "A" ? page : { sources, entries: [], issues: [] } };
+      if (method === "core.library.inspect")
+        return {
+          data: {
+            entry: entries.find(
+              (e) =>
+                e.ref === params ||
+                (e.ref.path === params.path &&
+                  e.ref.source_id === params.source_id),
+            ),
+            files: [
+              {
+                path:
+                  params.kind === "image-source"
+                    ? "Tariboyfile.yaml"
+                    : "SKILL.md",
+                content: "Review carefully.",
+              },
+            ],
+            args: ["--label", "a b"],
+            head: "head",
+            branch: "main",
+            repository: "team",
+            upstream: "base",
+            changes: [
+              {
+                path: "images/reviewer/Tariboyfile.yaml",
+                status: "new",
+                size: BigInt(12),
+                sha256: "abc",
+              },
+            ],
+          },
+        };
+      if (method === "core.thread.environment")
+        return { data: { revision: "env", state: "ready" } };
+      if (method === "core.thread.list")
+        return {
+          data: [
+            {
+              id: "thread",
+              title: "Test thread",
+              cwd: "/repo",
+              harness: "codex",
+            },
+          ],
+        };
+      return { data: [] };
+    },
+  );
+  const host = {
+    servers: (req?: unknown) =>
+      req && !state.compatible
+        ? []
+        : [
+            { id: "A", name: "Studio A" },
+            { id: "B", name: "Studio B" },
+          ],
+    connection: () => ({
+      status: "connected",
+      profileId: state.profileId,
+      apis: { core: state.compatible ? "1.13.0" : "1.12.0" },
+    }),
+    rpc: () => ({ call }),
+    useRead: (
+      { method }: { method: string },
+      params: CoreLibraryInspectParams,
+      { serverId }: { serverId: string },
+    ) => read(method, params, serverId),
+    useWatches: () => [{ data: { items: [] } }],
+    useMutation: ({ method }: { method: string }) => ({
+      mutate: (params: unknown) => call(method, params),
+    }),
+    usePreference: (_owner: string, _key: string, initial: unknown) =>
+      useState(initial),
+  } as unknown as DataHost;
+  const open = vi.fn();
+  const view = (serverId = "A") => (
+    <WorkspaceProvider
+      value={{
+        workspace: {
+          workspaceId: "demo",
+          screen: "core.library",
+          params: {},
+          serverId,
+        },
+        navigation: { open, href: () => "#" },
+        slot: () => null,
+      }}
+    >
+      <DataProvider value={host}>
+        <Library serverId={serverId} />
+      </DataProvider>
+    </WorkspaceProvider>
+  );
+  const app = render(view());
+  return {
+    state,
+    read,
+    call,
+    open,
+    entries,
+    page,
+    update: (id?: string) => app.rerender(view(id)),
+  };
+}
+function click(name: string | RegExp) {
+  fireEvent.click(screen.getByRole("button", { name }));
+}
+function fill(label: string, value: string) {
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+}
+test("search exposes origins", () => {
+  const { update, state, read } = setup();
+  click("superpowers");
+  expect(screen.getAllByText("code-review")).toHaveLength(1);
+  fill("Search all sources", "review");
+  expect(screen.getAllByText("code-review")).toHaveLength(2);
+  click(/code-review.*superpowers/);
+  expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+  click("Back to results");
+  expect(screen.getAllByText("code-review")).toHaveLength(2);
+  click(/code-review.*My Library/);
+  expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
+  click("Back to results");
+  click(/reviewer.*team.*Build/);
+  expect(screen.getByRole("button", { name: "Build locally" })).toBeTruthy();
+  click("Back to results");
+  click(/reviewer:1.0.*Published/);
+  expect(screen.getByRole("button", { name: "Pull image" })).toBeTruthy();
+  update("B");
+  expect(screen.getByText("No results")).toBeTruthy();
+  state.offline = true;
+  update();
+  expect(screen.getByText("Server offline")).toBeTruthy();
+  state.offline = false;
+  click("Retry");
+  expect(screen.getAllByText("code-review")).toHaveLength(2);
+  click(/code-review.*My Library/);
+  state.profileId = "2";
+  update();
+  expect(screen.queryByText("Edit")).toBeNull();
+  state.compatible = false;
+  read.mockClear();
+  update();
+  expect(screen.queryByText("New skill")).toBeNull();
+  expect(read).not.toHaveBeenCalled();
+});
+test("MCP confirmation uses the inspected arguments and exact revision", async () => {
+  const { call, entries, open } = setup();
+  click(/playwright.*My Library/);
+  expect(screen.getByText(/\["--label","a b"\]/)).toBeTruthy();
+  expect(screen.getByText(/rev-my/)).toBeTruthy();
+  fill("Target thread", "thread");
+  expect(call).not.toHaveBeenCalled();
+  click("Allow and connect");
+  await waitFor(() =>
+    expect(call).toHaveBeenCalledWith("core.thread.configure", {
+      id: "thread",
+      environment: {
+        revision: "env",
+        add: [entries[4].ref],
+        approved_mcp: [entries[4].ref],
+      },
+    }),
+  );
+  expect(open).not.toHaveBeenCalled();
+});
+test("edits retain path and revision", async () => {
+  const { call } = setup();
+  click(/code-review.*My Library/);
+  click("Edit");
+  fill("SKILL.md", "Updated");
+  click("Save changes");
+  await waitFor(() =>
+    expect(call).toHaveBeenCalledWith(
+      "core.library.save",
+      expect.objectContaining({
+        source_id: "my",
+        path: "skills/code-review",
+        expected_revision: "rev-my",
+        files: [{ path: "SKILL.md", content: "Updated" }],
+      }),
+    ),
+  );
+});
+test("building over a tag requires confirmation tied to its digest", async () => {
+  const { entries, call, update } = setup();
+  const local = {
+    ...entries[2],
+    name: "reviewer:trial",
+    ref: {
+      source_id: "images",
+      kind: "image",
+      path: "reviewer:trial",
+      revision: "observed",
+    },
+  };
+  entries.push(local);
+  update();
+  click(/reviewer.*team.*Build/);
+  click("Build locally");
+  expect(call).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByLabelText("Replace this local tag"));
+  local.ref.revision = "changed";
+  update();
+  click("Build locally");
+  expect(call).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByLabelText("Replace this local tag"));
+  click("Build locally");
+  expect(call).toHaveBeenCalledWith("daemon.operation.start", {
+    method: "core.image.build",
+    params: {
+      source: "library",
+      name: "reviewer",
+      tags: ["trial"],
+      library_ref: entries[2].ref,
+      replace_digest: "changed",
+    },
+  });
+});
+test("Git commits only checked repository paths before a separate push", async () => {
+  const { call, entries } = setup();
+  entries[2].ref.path = "images/reviewer";
+  click(/reviewer.*team.*Build/);
+  click("Commit changes");
+  click("Commit");
+  expect(call).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByLabelText(/images\/reviewer\/Tariboyfile.yaml/));
+  click("Commit");
+  expect(call).toHaveBeenCalledWith("core.library.commit", {
+    ref: entries[2].ref,
+    expected_revision: "head",
+    message: "Update reviewer",
+    paths: ["images/reviewer/Tariboyfile.yaml"],
+  });
+  expect(call).toHaveBeenCalledTimes(1);
+  click("Back to item");
+  click("Push commit");
+  click("Push commit");
+  expect(call).toHaveBeenLastCalledWith("core.library.push", {
+    source_id: "team",
+    branch: "main",
+    commit: "head",
+    expected_head: "base",
+  });
+});
+test("an implicit latest pull cannot replace a known local tag without review", () => {
+  const { entries, call, update } = setup();
+  entries[3].ref.path = "ghcr.io/team/reviewer";
+  entries.push({
+    ...entries[3],
+    status: "ready",
+    name: "ghcr.io/team/reviewer:latest",
+    ref: {
+      source_id: "images",
+      kind: "image",
+      path: "ghcr.io/team/reviewer:latest",
+      revision: "observed",
+    },
+  });
+  update();
+  click(/reviewer:1.0.*Published/);
+  click("Pull image");
+  expect(call).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByLabelText("Replace this local tag"));
+  click("Pull image");
+  expect(call).toHaveBeenCalledWith("daemon.operation.start", {
+    method: "core.image.pull",
+    params: { ref: "ghcr.io/team/reviewer:latest" },
+  });
+});

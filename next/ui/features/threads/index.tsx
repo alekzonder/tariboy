@@ -13,6 +13,7 @@ import { actions, onThread, registerThreadActions } from "./commands";
 import { ThreadAction } from "./settings";
 import { CreateThread } from "./create";
 import { Thread } from "./conversation";
+import { LibraryScreen } from "./library";
 import { ArchiveBrowser } from "./archive";
 import { AgentScreen, AgentOverview } from "./agents";
 import { ThreadList, ThreadNavigation } from "./sidebar";
@@ -144,6 +145,13 @@ export const threads = defineModule({
       path: "agents/:name",
       scope: "server",
       component: AgentScreen,
+    });
+    screens.register({
+      id: "library",
+      title: "Library",
+      path: "library",
+      scope: "server",
+      component: LibraryScreen,
     });
     screens.register({
       id: "archive",
