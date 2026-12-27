@@ -182,3 +182,25 @@ test("revoked grants on the same digest require review before replacing capabili
     }),
   );
 });
+
+test("an unreadable pinned image permits only revocation of existing grants", async () => {
+  const update = vi.fn();
+  render(
+    <Preview initial={{ ...existing, digest: "missing" }} update={update} />,
+  );
+  const mail = await screen.findByRole("checkbox", { name: "mail" });
+  expect(screen.queryByRole("checkbox", { name: "tasks" })).toBeNull();
+  expect(button("Save changes").disabled).toBe(true);
+  fireEvent.click(mail);
+  await waitFor(() => expect(button("Save changes").disabled).toBe(false));
+  change("Instructions", "different");
+  expect(button("Save changes").disabled).toBe(true);
+  change("Instructions", "");
+  fireEvent.click(button("Save changes"));
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith({
+      name: "developer",
+      capabilities: [],
+    }),
+  );
+});

@@ -33,7 +33,7 @@ import type {
 import { SessionChoices } from "../session";
 import { ActionError } from "../permissions";
 import { agentCreate, agentUpdate, imageInspect, imageList } from "./api";
-import type { AgentRow } from "./activity";
+import { grantsChanged, type AgentRow } from "./activity";
 
 type Props = {
   serverId: string;
@@ -102,13 +102,6 @@ function pin(digest: string) {
   return digest.startsWith("sha256:") ? digest : "sha256:" + digest;
 }
 
-function grantsChanged(previous: string[] = [], grants: string[] = []) {
-  return (
-    previous.length !== grants.length ||
-    grants.some((g) => !previous.includes(g))
-  );
-}
-
 function patch(
   initial: Agent,
   params: CoreAgentCreateParams,
@@ -171,8 +164,10 @@ function AgentForm({
     { ref },
     { serverId: ref ? serverId : "" },
   );
-  const image = inspection.data;
-  const digest = image && pin(image.digest);
+  const revokeOnly = !!inspection.error && !!initial && ref === pinned;
+  const image = revokeOnly ? undefined : inspection.data;
+  const digest = revokeOnly ? pinned : image && pin(image.digest);
+  const capabilities = revokeOnly ? initial.capabilities : image?.capabilities;
   if (digest && !selected?.startsWith("sha256:")) setImage(digest);
   const assignment = !!initial && !!digest && digest !== pinned;
   const [granted, setGrants] = useState<string[]>();
@@ -195,7 +190,9 @@ function AgentForm({
       ? new Error(
           "The agent image changed. Reopen settings to review its grants.",
         )
-      : inspection.error || list.error;
+      : revokeOnly
+        ? null
+        : inspection.error || list.error;
   const mode = initial
     ? (initial.execution_mode ?? (initial.interactive ? "tmux" : "exec"))
     : "session";
@@ -227,15 +224,19 @@ function AgentForm({
               )
             : imageError;
         const enabled =
-          ready &&
-          !!name &&
-          !!digest &&
-          (!ref.startsWith("sha256:") || ref === digest) &&
-          !list.stale &&
-          !inspection.stale &&
-          !inspection.isLoading &&
           !error &&
-          (!changes || Object.keys(changes).length > 1);
+          (revokeOnly
+            ? !!changes?.capabilities &&
+              Object.keys(changes).length === 2 &&
+              grants.every((g) => initial.capabilities?.includes(g))
+            : ready &&
+              !!name &&
+              !!digest &&
+              (!ref.startsWith("sha256:") || ref === digest) &&
+              !list.stale &&
+              !inspection.stale &&
+              !inspection.isLoading &&
+              (!changes || Object.keys(changes).length > 1));
         async function save() {
           if (!enabled || saving.current) return;
           saving.current = true;
@@ -351,27 +352,33 @@ function AgentForm({
                         require a session reset before resuming.
                       </ValidationMessage>
                     )}
-                    {!!image.capabilities?.length && (
-                      <div>
-                        Grants
-                        {image.capabilities.map((cap) => (
-                          <Checkbox
-                            key={cap}
-                            label={cap}
-                            disabled={busy}
-                            checked={grants.includes(cap)}
-                            onChange={(e) =>
-                              setGrants(
-                                e.target.checked
-                                  ? [...grants, cap]
-                                  : grants.filter((g) => g !== cap),
-                              )
-                            }
-                          />
-                        ))}
-                      </div>
-                    )}
                   </>
+                )}
+                {revokeOnly && (
+                  <ValidationMessage>
+                    Cannot inspect this image. You can only remove existing
+                    grants.
+                  </ValidationMessage>
+                )}
+                {!!capabilities?.length && (
+                  <div>
+                    Grants
+                    {capabilities.map((cap) => (
+                      <Checkbox
+                        key={cap}
+                        label={cap}
+                        disabled={busy}
+                        checked={grants.includes(cap)}
+                        onChange={(e) =>
+                          setGrants(
+                            e.target.checked
+                              ? [...grants, cap]
+                              : grants.filter((g) => g !== cap),
+                          )
+                        }
+                      />
+                    ))}
+                  </div>
                 )}
                 <Field label="Working directory" stacked>
                   <TextInput

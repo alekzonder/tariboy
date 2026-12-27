@@ -445,7 +445,7 @@ test("automatic runs use agent operations and stop warns about the active iterat
   app.row.value = { ...running, agent: { ...agent, running: true } };
   app.update();
   click("Auto on");
-  click("Stop agent and automatic runs");
+  click("Cancel iteration and disable automatic runs");
   await waitFor(() =>
     expect(app.writes).toHaveBeenCalledWith("core.agent.stop", {
       name: "developer",
