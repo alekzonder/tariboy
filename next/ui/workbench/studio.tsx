@@ -396,7 +396,11 @@ export function Studio({
       });
   }
   if (preferences)
-    return <Preferences returnTo={returnToThreads}>{children}</Preferences>;
+    return (
+      <Preferences tools={tools} returnTo={returnToThreads}>
+        {children}
+      </Preferences>
+    );
   const index = rows.findIndex(
     (r) => r.serverId === serverId && r.thread.id === params.id,
   );

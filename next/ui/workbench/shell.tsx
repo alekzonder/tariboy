@@ -1,5 +1,6 @@
+import { ThreadNotifications } from "../features/threads/api";
 import { Studio, type StudioOptions } from "./studio";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Bell, Search, Settings2 } from "lucide-react";
 import {
   WorkspaceShell,
@@ -7,14 +8,13 @@ import {
   Session,
   IconButton,
   Button,
-  Toast,
-  ValidationMessage,
 } from "@tariboy/design-system";
 import { Link, useServers, serverName } from "@tariboy/ui-sdk";
 import { Boundary, useWorkbench } from "../runtime/provider";
 import { useCommands } from "../runtime/commands";
 import type { ModuleStatus } from "../runtime/modules/loader";
 import { Servers } from "./servers";
+import { Notifications } from "./notifications";
 import { Palette } from "./palette";
 import { useAttention, Attention } from "./attention";
 import { useLayout } from "./inspector";
@@ -37,14 +37,20 @@ export function Workbench({
     model,
     group,
   } = useWorkbench();
+  const profile = useRef(profileKey);
+  useLayoutEffect(() => {
+    profile.current = profileKey;
+    return () => {
+      profile.current = "";
+      runtime.clearNotifications();
+    };
+  }, [profileKey, runtime]);
   const layout = useLayout(!!studio);
   const [navigation, sidebar, inspector] = layout.groups;
   const commands = useCommands();
   const { items, sources } = useAttention();
   const [dialog, show] = useState<Dialog>();
-  const [error, setError] = useState("");
   const trigger = useRef<HTMLElement | null>(null);
-  const toast = runtime.toast();
   function open(next: Dialog) {
     trigger.current = document.activeElement as HTMLElement;
     show(next);
@@ -60,13 +66,7 @@ export function Workbench({
   }, [dialog]);
   useEffect(() => {
     close();
-    setError("");
   }, [profileKey, route.path]);
-  useEffect(() => {
-    if (!toast) return;
-    const timeout = setTimeout(() => runtime.dismiss(), 3500);
-    return () => clearTimeout(timeout);
-  }, [runtime, toast]);
   useEffect(() => {
     function key(event: KeyboardEvent) {
       if (
@@ -98,6 +98,19 @@ export function Workbench({
     group.serverIds.map((id) => [states[id]?.status, states[id]?.apis]),
   );
   const attention = "Attention center (" + items.length + ")";
+  const bell = (
+    <Button
+      aria-label={attention}
+      aria-haspopup="dialog"
+      title={attention}
+      className="notice-bell"
+      aria-expanded={dialog === "attention"}
+      onClick={() => (dialog === "attention" ? close() : open("attention"))}
+    >
+      <Bell aria-hidden />
+      {!!items.length && <span aria-hidden>{items.length}</span>}
+    </Button>
+  );
   const tools = (
     <>
       <div className="toolbar-contributions">
@@ -112,13 +125,14 @@ export function Workbench({
                     label={c.title}
                     icon={c.icon}
                     onClick={async () => {
-                      setError("");
                       try {
                         await c.run();
                       } catch {
-                        setError(
-                          c.title + " failed. Check access and try again.",
-                        );
+                        runtime.publish(c.owner, {
+                          type: "error",
+                          message:
+                            c.title + " failed. Check access and try again.",
+                        });
                       }
                     }}
                   />,
@@ -127,20 +141,7 @@ export function Workbench({
             ),
         )}
       </div>
-      <Button
-        aria-label={attention}
-        aria-haspopup="dialog"
-        title={attention}
-        onClick={() => open("attention")}
-        style={{
-          minWidth: 30,
-          minHeight: 30,
-          justifyContent: "center",
-        }}
-      >
-        <Bell aria-hidden />
-        {items.length || null}
-      </Button>
+      {bell}
     </>
   );
   const settings = (
@@ -183,7 +184,6 @@ export function Workbench({
           ))}
         </div>
       )}
-      {error && <ValidationMessage>{error}</ValidationMessage>}
       {route.error ? (
         <Session empty>
           <EmptyState title={route.error}>
@@ -213,7 +213,13 @@ export function Workbench({
     </>
   );
   return (
-    <>
+    <ThreadNotifications.Provider
+      value={(notice) =>
+        profile.current === profileKey
+          ? runtime.publish("core", notice)
+          : () => {}
+      }
+    >
       {sources}
       {studio ? (
         <Studio
@@ -221,7 +227,7 @@ export function Workbench({
           layout={layout}
           notices={notices}
           search={() => open("palette")}
-          tools={tools}
+          tools={route.screen?.path.startsWith("settings") ? bell : tools}
         >
           {content}
         </Studio>
@@ -271,7 +277,7 @@ export function Workbench({
       )}
       {dialog === "settings" && <Settings layout={layout} close={close} />}
       {dialog === "attention" && <Attention items={items} close={close} />}
-      {toast && <Toast key={toast.key}>{toast.message}</Toast>}
-    </>
+      <Notifications hidden={!!dialog} />
+    </ThreadNotifications.Provider>
   );
 }

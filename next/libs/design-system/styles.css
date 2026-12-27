@@ -1,6 +1,7 @@
 @import "./tokens.css";
 @import "./choice.css";
 @import "./studio.css";
+@import "./notifications.css";
 body.tariboy {
   margin: 0;
 }
@@ -1196,19 +1197,6 @@ body.tariboy {
   .work .controls button,
   .work .meta span:last-child {
     flex: none;
-  }
-  .toast {
-    position: fixed;
-    bottom: var(--tb-space-24);
-    left: 50%;
-    transform: translateX(-50%);
-    border-radius: var(--tb-radius-toast);
-    padding: var(--tb-space-8) var(--tb-space-16);
-    background: var(--tb-color-primary);
-    color: var(--tb-color-canvas);
-    font-size: var(--tb-text-label);
-    pointer-events: none;
-    z-index: 1;
   }
   @media (max-width: 980px) {
     .agent-option span {

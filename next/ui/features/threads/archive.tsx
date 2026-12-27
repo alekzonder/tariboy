@@ -13,7 +13,6 @@ import {
   ArrowLeft,
   ChevronRight,
   Search,
-  X,
 } from "lucide-react";
 import {
   Button,
@@ -36,6 +35,7 @@ import {
   archivedPage,
   archiveVersion,
   serverName,
+  ThreadNotifications,
   threadArchive,
   threadRestore,
 } from "./api";
@@ -44,12 +44,10 @@ import "./archive.css";
 
 type Browse = { query: string; active?: boolean; cursor?: Cursor };
 type Target = { serverId: string; id: string };
-type Undo = Target & { reopen: boolean };
 const ArchiveContext = createContext<{
   browse: Browse;
   setBrowse: (value: Browse) => void;
-  moved: (target: Target) => void;
-  error: (message: string) => void;
+  moved: (target: Target, title: string) => void;
 } | null>(null);
 
 export function ArchiveHost({
@@ -62,15 +60,13 @@ export function ArchiveHost({
   next?: Target;
 }) {
   const [browse, setBrowse] = useState<Browse>({ query: "" });
-  const [undo, setUndo] = useState<Undo>();
-  const [error, setError] = useState("");
+  const notify = useContext(ThreadNotifications)!;
+  const undo = useRef<() => void>(undefined);
   // Reset archive state without remounting workspace settings when a server joins.
   const [profile, setProfile] = useState(profileKey);
   if (profile !== profileKey) {
     setProfile(profileKey);
     setBrowse({ query: "" });
-    setUndo(undefined);
-    setError("");
   }
   const { screen, serverId, params } = useWorkspaceContext();
   const nav = useNavigation();
@@ -82,20 +78,41 @@ export function ArchiveHost({
   } | null>(null);
   useLayoutEffect(() => {
     current.current = { profileKey, screen, serverId, id: params.id };
-    if (screen === "core.archive") setUndo(undefined);
+    if (screen === "core.archive") undo.current?.();
     return () => {
       current.current = null;
     };
   }, [screen, serverId, params.id, profileKey]);
-  function moved(target: Target) {
+  useLayoutEffect(() => () => undo.current?.(), [profileKey]);
+  function moved(target: Target, title: string) {
     const route = current.current;
     if (route?.profileKey !== profileKey) return;
     const reopen =
       route.screen === "core.thread" &&
       route.serverId === target.serverId &&
       route.id === target.id;
-    setError("");
-    setUndo({ ...target, reopen });
+    undo.current = notify({
+      type: "info",
+      message: "Thread archived",
+      icon: Archive,
+      detail: title,
+      action: (dismiss) => (
+        <Restore
+          target={target}
+          title={title}
+          dismiss={dismiss}
+          done={() => {
+            if (current.current?.profileKey === profileKey && reopen)
+              nav.open("core.thread", {
+                serverId: target.serverId,
+                params: { id: target.id },
+              });
+          }}
+        >
+          Undo
+        </Restore>
+      ),
+    });
     if (reopen) {
       if (next)
         nav.open("core.thread", {
@@ -105,54 +122,9 @@ export function ArchiveHost({
       else nav.open("core.newThread");
     }
   }
-  useEffect(() => {
-    if (!undo) return;
-    const timer = setTimeout(() => setUndo(undefined), 8000);
-    return () => clearTimeout(timer);
-  }, [undo]);
   return (
-    <ArchiveContext.Provider
-      value={{ browse, setBrowse, moved, error: setError }}
-    >
+    <ArchiveContext.Provider value={{ browse, setBrowse, moved }}>
       {children}
-      {error ? (
-        <div className="archive-undo" role="alert">
-          {error}
-          <IconButton
-            label="Dismiss"
-            icon={X}
-            onClick={() => {
-              setUndo(undefined);
-              setError("");
-            }}
-          />
-        </div>
-      ) : (
-        undo && (
-          <div className="archive-undo" role="status">
-            <Archive />
-            <span>Thread archived</span>
-            <Restore
-              target={undo}
-              done={() => {
-                setUndo(undefined);
-                if (current.current?.profileKey === profileKey && undo.reopen)
-                  nav.open("core.thread", {
-                    serverId: undo.serverId,
-                    params: { id: undo.id },
-                  });
-              }}
-            >
-              Undo
-            </Restore>
-            <IconButton
-              icon={X}
-              label="Dismiss"
-              onClick={() => setUndo(undefined)}
-            />
-          </div>
-        )
-      )}
     </ArchiveContext.Provider>
   );
 }
@@ -193,6 +165,7 @@ export function ArchiveButton({
 }) {
   const { apiAvailable } = useWorkspaceContext();
   const host = useContext(ArchiveContext);
+  const notify = useContext(ThreadNotifications);
   const { mutate, isPending } = useMutation(threadArchive, { serverId });
   if (
     !host ||
@@ -216,9 +189,9 @@ export function ArchiveButton({
       onClick={async () => {
         try {
           await mutate({ id });
-          host.moved({ serverId, id });
+          host.moved({ serverId, id }, title);
         } catch {
-          host.error("Could not archive thread.");
+          notify?.({ type: "error", message: "Could not archive thread." });
         }
       }}
     />
@@ -230,21 +203,34 @@ function Restore({
   children,
   label,
   done,
+  title,
+  dismiss,
 }: {
   target: Target;
+  title: string;
   children?: ReactNode;
   label?: string;
   done?: () => void;
+  dismiss?: () => void;
 }) {
-  const host = useContext(ArchiveContext);
+  const notify = useContext(ThreadNotifications);
   const { mutate, isPending, error } = useMutation(threadRestore, { serverId });
   async function restore() {
     try {
       await mutate({ id });
-      done?.();
     } catch {
-      host?.error("Could not restore thread.");
+      dismiss?.();
+      notify?.({ type: "error", message: "Could not restore thread." });
+      return;
     }
+    dismiss?.();
+    notify?.({
+      type: "success",
+      icon: ArchiveRestore,
+      message: "Thread restored",
+      detail: title,
+    });
+    done?.();
   }
   if (label)
     return (
@@ -260,12 +246,14 @@ function Restore({
       <Button disabled={isPending} onClick={restore}>
         {children}
       </Button>
-      {!host && error && <ValidationMessage>{error.message}</ValidationMessage>}
+      {!notify && error && (
+        <ValidationMessage>{error.message}</ValidationMessage>
+      )}
     </>
   );
 }
 
-export function ArchivedComposer() {
+export function ArchivedComposer({ title }: { title: string }) {
   const { serverId, params } = useWorkspaceContext();
   return (
     <div className="archive-read">
@@ -273,7 +261,7 @@ export function ArchivedComposer() {
         <Archive />
         Archived
       </span>
-      <Restore target={{ serverId: serverId!, id: params.id }}>
+      <Restore title={title} target={{ serverId: serverId!, id: params.id }}>
         <ArchiveRestore />
         Restore thread
       </Restore>
@@ -428,6 +416,7 @@ export function ArchiveBrowser() {
               {!active && (
                 <Restore
                   target={{ serverId, id: thread.id }}
+                  title={title}
                   label={"Restore " + title}
                 />
               )}

@@ -937,3 +937,141 @@ test("search exposes the current server's hits while another is still loading", 
     screen.queryByRole("status", { name: "Searching threads…" }),
   ).toBeNull();
 });
+
+test("the notification stack groups repeats and keeps recent events separate from attention", async () => {
+  const { runtime, model } = setup();
+  await screen.findByLabelText("Filter threads");
+  let emit!: (message: string) => void;
+  let remove!: () => void;
+  act(() => {
+    remove = runtime.register({
+      id: "build",
+      activate({ notifications }) {
+        emit = (message) => notifications.toast({ type: "success", message });
+      },
+    });
+    for (const text of ["First", "Second", "Third", "Fourth", "Fourth"])
+      emit(text);
+  });
+  const stack = within(screen.getByRole("region", { name: "Notifications" }));
+  expect(stack.getAllByRole("status").map((el) => el.textContent)).toEqual([
+    "Fourth",
+    "Third",
+    "Second",
+  ]);
+  click("Dismiss Fourth");
+  expect(stack.queryByText("Fourth")).toBeNull();
+  click("Attention center (0)");
+  const dialog = within(screen.getByRole("dialog"));
+  const recent = dialog.getByRole("tab", { name: "Recent" });
+  fireEvent.click(recent);
+  expect(dialog.getAllByText("Fourth")).toHaveLength(1);
+  expect(dialog.getByText("First")).toBeTruthy();
+  act(() => remove());
+  expect(dialog.queryByText("Fourth")).toBeNull();
+  click("Close notifications");
+  act(() => {
+    runtime.register({
+      id: "account",
+      activate({ notifications }) {
+        notifications.toast({ type: "info", message: "Account event" });
+      },
+    });
+  });
+  expect(screen.getByText("Account event")).toBeTruthy();
+  let id = "";
+  act(() => {
+    id = model.addGroup("Other");
+  });
+  fireEvent.change(screen.getByLabelText("Workspace"), {
+    target: { value: id },
+  });
+  expect(screen.queryByText("Account event")).toBeNull();
+  click("Attention center (0)");
+  fireEvent.click(screen.getByRole("tab", { name: "Recent" }));
+  expect(screen.queryByText("Account event")).toBeNull();
+});
+
+test("dismissing a permission notification leaves the live request actionable", async () => {
+  const { scenario } = setup();
+  await screen.findByLabelText("Filter threads");
+  const thread = createCoreClient(scenario.client("B")).core.thread;
+  await thread.send({ id: "1", text: "wait" });
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Dismiss Permission required" }),
+  );
+  click("Attention center (1)");
+  expect(
+    screen
+      .getByRole("tab", { name: /Needs attention/ })
+      .getAttribute("aria-selected"),
+  ).toBe("true");
+  fireEvent.click(
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: /Studio B/,
+    }),
+  );
+  expect(location.pathname).toBe("/w/default/s/B/threads/1");
+  expect(screen.queryByText("Permission required")).toBeNull();
+});
+
+test("the bell and pointer pause only the remaining toast time", async () => {
+  const { runtime } = setup();
+  await screen.findByLabelText("Filter threads");
+  vi.useFakeTimers();
+  try {
+    const advance = (ms: number) =>
+      act(() => {
+        vi.advanceTimersByTime(ms);
+      });
+    act(() => {
+      runtime.publish("core", { type: "success", message: "Saved" });
+      runtime.publish("core", {
+        type: "info",
+        message: "Archived",
+        action: (dismiss) => <button onClick={dismiss}>Undo</button>,
+      });
+    });
+    advance(3000);
+    const undo = screen.getByText("Undo");
+    fireEvent.mouseEnter(undo);
+    advance(1000);
+    expect(screen.queryByText("Saved")).toBeNull();
+    advance(8000);
+    fireEvent.mouseLeave(undo);
+    click("Attention center (0)");
+    advance(8000);
+    click("Close notifications");
+    advance(4999);
+    expect(screen.getByText("Undo")).toBeTruthy();
+    advance(1);
+    expect(screen.queryByText("Undo")).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a broken module icon in Recent cannot take down the workbench", async () => {
+  const { runtime } = setup();
+  await screen.findByLabelText("Filter threads");
+  act(() => {
+    runtime.register({
+      id: "example",
+      activate({ notifications }) {
+        notifications.toast({
+          type: "info",
+          display: "recent",
+          message: "Build finished",
+          icon() {
+            throw new Error("Missing module icon");
+          },
+        });
+      },
+    });
+  });
+  click("Attention center (0)");
+  fireEvent.click(screen.getByRole("tab", { name: "Recent" }));
+  expect(screen.getByText("Build finished")).toBeTruthy();
+  click("Close notifications");
+  expect(screen.getByLabelText("Filter threads")).toBeTruthy();
+});

@@ -1,4 +1,4 @@
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
 import type { Navigation } from "./navigation.tsx";
 import type { ApiRequirement, Server, WatchOperation } from "./data.ts";
 
@@ -69,6 +69,10 @@ export type AttentionSource = {
 export type Notification = {
   type: "success" | "info" | "error";
   message: string;
+  detail?: string;
+  display?: "toast" | "recent";
+  icon?: ComponentType<{ "aria-hidden": boolean }>;
+  action?(dismiss: Dispose): ReactNode;
 };
 
 export type ModuleContext = {

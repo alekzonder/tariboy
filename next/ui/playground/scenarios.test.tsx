@@ -336,6 +336,14 @@ test("two approvals on B keep A independent and preserve focus", async () => {
   );
   await screen.findByLabelText("Attention center (2)");
   expect(screen.queryByText("Waiting for permission")).toBeNull();
+  fireEvent.click(screen.getByLabelText("Attention center (2)"));
+  fireEvent.click(screen.getByRole("tab", { name: "Recent" }));
+  const recent = within(screen.getByRole("tabpanel"));
+  expect(recent.getByText("Permission denied")).toBeTruthy();
+  expect(recent.getByText("Permission granted")).toBeTruthy();
+  expect(recent.queryByText("Permission required")).toBeNull();
+  expect(recent.queryByText(/CHANGELOG|README/)).toBeNull();
+  fireEvent.click(screen.getByLabelText("Close notifications"));
   history.back();
   await screen.findByLabelText("Filter threads");
   fireEvent.click(
@@ -407,4 +415,23 @@ test("selected operation displays exact IDs, progress, public diagnostics and lo
   expect(screen.getByText("Check the project directory.")).toBeTruthy();
   expect(screen.getByText("operation.failed")).toBeTruthy();
   expect(screen.queryByText(/private output/)).toBeNull();
+});
+
+test("archive and Undo share the notification center without adding pending requests", async () => {
+  preview("studio&view=preview");
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Archive Fix image validation" }),
+  );
+  const stack = within(
+    await screen.findByRole("region", { name: "Notifications" }),
+  );
+  fireEvent.click(await stack.findByRole("button", { name: "Undo" }));
+  await stack.findByText("Thread restored");
+  fireEvent.click(screen.getByLabelText("Attention center (0)"));
+  fireEvent.click(screen.getByRole("tab", { name: "Recent" }));
+  const history = within(screen.getByRole("tabpanel"));
+  expect(history.getByText("Thread archived")).toBeTruthy();
+  expect(history.getByText("Thread restored")).toBeTruthy();
+  expect(history.getAllByText("Fix image validation")).toHaveLength(2);
+  expect(history.queryByRole("button", { name: "Undo" })).toBeNull();
 });
