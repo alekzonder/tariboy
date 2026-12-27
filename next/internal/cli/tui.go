@@ -238,7 +238,15 @@ func (m *workspace) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func (m *workspace) archived() bool {
+	t, ok := m.current().settings.(core.Thread)
+	return ok && t.ArchivedAt != ""
+}
+
 func (m *workspace) edit(msg tea.Msg) tea.Cmd {
+	if m.top() == nil && !m.onSide() && m.archived() {
+		return nil
+	}
 	if k, ok := msg.(tea.KeyPressMsg); ok && k.String() == "ctrl+v" {
 		return m.paste(textarea.Paste)
 	}
@@ -422,6 +430,12 @@ func (m *workspace) workspaceKey(k tea.KeyPressMsg) tea.Cmd {
 }
 
 func (m *workspace) composerKey(k tea.KeyPressMsg) tea.Cmd {
+	if m.archived() {
+		if k.String() == "left" {
+			return m.center()
+		}
+		return nil
+	}
 	key := k.String()
 	if key == "f8" {
 		m.largeInput = !m.largeInput

@@ -458,6 +458,12 @@ func TestTUIArchive(t *testing.T) {
 	if key, _ := m.destination(); key != "" {
 		t.Fatal(key)
 	}
+	m.historyInfo = ""
+	typeKeys(m, "x")
+	m.Update(tea.PasteMsg{Content: "overwritten"})
+	if m.input.Value() != "draft" || strings.Contains(m.emptyFeed(), "Send") || strings.Contains(m.conversation(), "draft") {
+		t.Fatal("archived conversation still editable", m.input.Value(), m.emptyFeed())
+	}
 	pressKey(m, tea.KeyEsc)
 	pressKey(m, tea.KeyEsc)
 	pressKey(m, tea.KeyEsc)

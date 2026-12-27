@@ -287,6 +287,9 @@ func (m *workspace) shortcuts(focused sessionRow) string {
 }
 
 func (m *workspace) chatShortcuts() string {
+	if m.archived() {
+		return "← Sessions  F2 Actions"
+	}
 	empty := m.input.Value() == ""
 	if key, _ := m.stopAction(); empty && key != "" {
 		return "Esc Stop  ← Sessions  ? Help"
@@ -360,6 +363,13 @@ func (m *workspace) welcome() string {
 		"\n\n" + intro + "\n\n" + muted.Render("F3  New thread    F4  New agent    ^K  Workspace    ?  Shortcuts")
 }
 
+func (m *workspace) composerView(th core.Thread) string {
+	if th.ArchivedAt != "" {
+		return muted.Render("Read only · F2 Actions") + strings.Repeat("\n", max(0, m.input.Height()-1))
+	}
+	return m.input.View()
+}
+
 func (m *workspace) conversation() string {
 	if m.selected.id == "" {
 		return m.welcome()
@@ -415,7 +425,7 @@ func (m *workspace) conversation() string {
 	}
 	feed := m.feed.View()
 	body := header + "\n" + subtitle + "\n" + feed
-	input := m.input.View()
+	input := m.composerView(th)
 	if p := m.top(); p != nil && p.slash {
 		body = m.withSuggestions(header, subtitle, feed, m.commandLines(p))
 		input = mint.Bold(true).Render("› ") + "/" + shortTail(p.query, w-4) + "▏"

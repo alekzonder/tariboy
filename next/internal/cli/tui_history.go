@@ -331,6 +331,9 @@ func (m *workspace) emptyFeed() string {
 		if th, ok := m.current().settings.(core.Thread); ok && th.Status == "starting" {
 			return "Starting session…"
 		}
+		if m.archived() {
+			return "No messages"
+		}
 		return "Send your first message"
 	}
 	return "Waiting for messages"
