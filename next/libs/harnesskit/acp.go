@@ -140,10 +140,7 @@ func (s *Session) acpDone(f frame) {
 	switch reason := str(f.Result, "stopReason"); reason {
 	case "end_turn", "max_tokens", "max_turn_requests", "refusal", "cancelled":
 		s.finish("done", reason)
-		if s.listTitles && s.title == nil && !s.iteration {
-			s.listTitles = false
-			go s.lookupTitle(context.Background())
-		}
+		s.refreshTitleLocked()
 	default:
 		status := "uncertain"
 		if s.progressed {
@@ -180,7 +177,7 @@ func (s *Session) acpUpdate(u object) {
 	e := Event{ItemID: str(u, "messageId")}
 	switch str(u, "sessionUpdate") {
 	case "session_info_update":
-		if title := nativeTitle(u, "title"); title != nil {
+		if title := acpTitle(u); title != nil {
 			s.title = title
 		}
 		return

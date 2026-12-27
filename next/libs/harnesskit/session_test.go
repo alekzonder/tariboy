@@ -274,6 +274,7 @@ func TestChild(t *testing.T) {
 	w := json.NewEncoder(os.Stdout)
 	type obj = map[string]any
 	var prompt any
+	titleReads := 0
 	settings := os.Getenv("TEST_SETTINGS") == "1"
 	steer := os.Getenv("STEER") == "1"
 	model := "test"
@@ -354,6 +355,15 @@ func TestChild(t *testing.T) {
 			if params["threadId"] != "native" || params["includeTurns"] != false {
 				return
 			}
+			switch os.Getenv("TITLES") {
+			case "timeout":
+				continue
+			case "rename":
+				emit("thread/name/updated", obj{"threadId": "native", "threadName": "Newer"}, nil)
+			case "clear":
+				reply(obj{"thread": obj{"id": "native", "name": nil, "preview": "private"}})
+				continue
+			}
 			reply(obj{"thread": obj{"id": "native", "name": "Test project", "preview": "private"}})
 		case "session/list":
 			if os.Getenv("TITLES") == "" {
@@ -363,9 +373,22 @@ func TestChild(t *testing.T) {
 				reply(obj{"sessions": []any{obj{"sessionId": "other", "title": "Wrong"}}, "nextCursor": "more"})
 				continue
 			}
+			titleReads++
+			if os.Getenv("TITLES") == "delayed" && titleReads == 1 {
+				reply(obj{"sessions": []any{obj{"sessionId": "native", "title": "New session - 2026-12-27T04:19:58.098Z"}}})
+				continue
+			}
 			reply(obj{"sessions": []any{obj{"sessionId": "native", "title": "Test project"}}})
 		case "initialized":
 		case "thread/start", "thread/resume", "thread/fork":
+			if os.Getenv("TITLES") != "" && os.Getenv("READ_ONLY") == "" {
+				var title any
+				if m["method"] == "thread/resume" {
+					title = "Previous"
+				}
+				reply(obj{"thread": obj{"id": "native", "name": title}})
+				continue
+			}
 			if method := os.Getenv("NATIVE_PROXY"); method != "" {
 				provider := child(child(child(params, "config"), "model_providers"), "tariboy")
 				if method != m["method"] || params["modelProvider"] != "tariboy" || provider["requires_openai_auth"] != true || provider["env_key"] != nil || provider["wire_api"] != "responses" {

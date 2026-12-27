@@ -219,6 +219,14 @@ means no title metadata has arrived. An empty string means the name was
 cleared. ACP session metadata updates and Codex name changes can arrive
 between turns. Title updates do not advance the event sequence.
 
+Standalone Codex sessions also read the current name asynchronously on
+resume, after a completed or interrupted turn and after a live history read.
+A notification received during the lookup takes precedence. For ACP sessions
+that advertise listing, a missing title on resume or after a turn triggers
+a lookup with up to three retries. OpenCode's timestamped `New session`
+placeholder does not count as a name. These reads use the running process
+and never submit a prompt.
+
 `Config.ReadHistoryWithTitle(ctx)` reads an offline history with optional
 title metadata. It reuses the same process, tries Codex thread/read or
 advertised ACP session/list, and reads Claude title entries from the

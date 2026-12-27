@@ -238,6 +238,7 @@ func (s *Session) codexUpdate(f frame) {
 		switch status := str(t, "status"); status {
 		case "completed", "interrupted":
 			s.finish("done", status)
+			s.refreshTitleLocked()
 		default:
 			if status != "failed" || s.cancelling {
 				s.codexFailure(nil)

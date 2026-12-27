@@ -382,6 +382,18 @@ func TestThreadCodexHistory(t *testing.T) {
 		got, err := r.Threads.Get(ctx, a.ID)
 		return err == nil && got.Reason == "completed"
 	})
+	waitTitle := func(name string) {
+		t.Helper()
+		awaitIteration(t, func() bool {
+			page, err := r.Threads.SessionPage(ctx, core.ThreadPageParams{Query: name})
+			return err == nil && len(page.Items) == 1 && page.Items[0].ID == a.ID && page.Items[0].NativeTitle == name
+		})
+	}
+	waitTitle("Live project")
+	if _, err := r.Threads.History(ctx, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitTitle("Renamed project")
 	if err := r.Threads.Unload(ctx, a.ID); err != nil {
 		t.Fatal(err)
 	}

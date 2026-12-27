@@ -73,6 +73,7 @@ func TestCodexSessionSkills(t *testing.T) {
 	} {
 		t.Run(tc.mode+"/"+tc.thread, func(t *testing.T) {
 			c := processFixture(t, "codex", "session", skillServer)
+			c.Iteration = true // Image skills run in agent iterations.
 			c.Env = append(c.Env, "CASE="+tc.mode)
 			if tc.thread == "resume" {
 				c.SessionID = "native"

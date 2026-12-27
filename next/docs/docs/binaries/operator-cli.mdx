@@ -180,7 +180,10 @@ idle while it waits for mail or a timer.
 The thread list and conversation header prefer the title you set in F6.
 Clear that field to use the native session name again. The workspace
 recognizes ACP title updates, Codex thread names and title entries in
-Claude history. An unnamed thread shows its working directory name and
+Claude history. Standalone Codex sessions recheck names on resume,
+after a completed or interrupted turn and when reading history. OpenCode
+names may appear a few seconds after the reply. Tariboy never generates
+a title or uses a prompt preview. An unnamed thread shows its working directory name and
 the first six characters after the optional `thread_` prefix. Search by
 displayed name or full ID. When titles match, the list and search
 results include a short ID to distinguish the threads.
