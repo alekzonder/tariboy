@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -53,7 +54,16 @@ func (g Git) timeout() time.Duration {
 }
 
 func (g Git) environ() []string {
-	env := append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	// Do not inherit the invoking repository's paths (for example from a hook).
+	env := slices.DeleteFunc(os.Environ(), func(v string) bool {
+		name, _, _ := strings.Cut(v, "=")
+		switch name {
+		case "GIT_INDEX_FILE", "GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE":
+			return true
+		}
+		return false
+	})
+	env = append(env, "GIT_TERMINAL_PROMPT=0", "GIT_NO_REPLACE_OBJECTS=1")
 	if os.Getenv("GIT_SSH_COMMAND") == "" {
 		env = append(env, "GIT_SSH_COMMAND=ssh -o BatchMode=yes")
 	}
@@ -65,7 +75,7 @@ func (g Git) environ() []string {
 // depend on them; .gitattributes inside the exported tree (export-ignore,
 // export-subst) still apply to git archive.
 func (g Git) command(ctx context.Context, args ...string) *exec.Cmd {
-	full := []string{"-c", "core.hooksPath=/dev/null", "-c", "protocol.ext.allow=never",
+	full := []string{"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never",
 		"-c", "core.autocrlf=false", "-c", "core.eol=lf", "-c", "core.attributesFile=/dev/null"}
 	if !g.AllowLocal {
 		full = append(full, "-c", "protocol.file.allow=never")

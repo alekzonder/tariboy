@@ -54,6 +54,8 @@ type LibrarySource struct {
 	Name     string `json:"name"`
 	Writable bool   `json:"writable"`
 	Branch   string `json:"branch,omitempty"`
+	Revision string `json:"revision,omitempty"`
+	Upstream string `json:"upstream,omitempty"`
 	Harness  string `json:"harness,omitempty"`
 }
 
@@ -116,18 +118,13 @@ func (c *Catalog) sources(q LibraryQuery) ([]source, error) {
 		}
 		all = append(all, s)
 	}
-	registered, err := c.Registry.List()
-	for _, s := range registered {
-		id := s.ID
-		if id == "" {
-			id = fmt.Sprintf("legacy:%x", sha256.Sum256([]byte(s.Name+"\x00"+s.Source)))
-		}
+	list, err := c.Registry.List()
+	for _, s := range list {
 		if !stores.ValidName(s.Name) || harnesskit.SensitiveText(s.Name) || harnesskit.SensitiveText(s.Ref) {
 			err = errors.New("invalid source")
 			continue
 		}
-		writable := s.Writable && (s.Kind == stores.KindDir || s.Kind == stores.KindGit)
-		all = append(all, source{LibrarySource: LibrarySource{ID: id, Name: s.Name, Kind: string(s.Kind), Writable: writable, Branch: s.Ref}, store: s})
+		all = append(all, source{LibrarySource: registered(s), store: s})
 	}
 	return append(all, source{LibrarySource: LibrarySource{ID: "images", Name: "Local images", Kind: "images"}}), err
 }
@@ -160,10 +157,11 @@ func (c *Catalog) inventory(s source) (stores.Inventory, error) {
 // Tree holds the bytes used to compute the revision. Callers must use these
 // bytes for copies and launches instead of reading the source a second time.
 type Tree struct {
-	Entry LibraryEntry
-	Dir   string
-	Files []skill.File
-	MCP   tfile.MCPEntry
+	Entry    LibraryEntry
+	Dir      string
+	Files    []skill.File
+	MCP      tfile.MCPEntry
+	manifest *tfile.File
 }
 
 func readTree(ctx context.Context, s source, root, kind, dir string) (Tree, error) {
@@ -204,6 +202,7 @@ func readTree(ctx context.Context, s source, root, kind, dir string) (Tree, erro
 	if err != nil {
 		return Tree{}, err
 	}
+	tree.manifest = manifest
 	if kind == "image-source" {
 		tree.Entry.Status = "source"
 		return tree, nil

@@ -53,6 +53,7 @@ type Store struct {
 	Ref      string `json:"ref,omitempty"`
 	Commit   string `json:"commit,omitempty"`
 	Writable bool   `json:"writable,omitempty"`
+	Upstream string `json:"upstream,omitempty"`
 }
 
 // Registry is the registry of a tbox home. HTTP and Git are the production
@@ -222,7 +223,7 @@ func (r Registry) Add(ctx context.Context, name, source, ref string) (Store, err
 		if find(list, name) >= 0 {
 			return nil, fmt.Errorf("store %s already exists", name)
 		}
-		s, err := r.materialize(ctx, name, strings.TrimSpace(source), ref)
+		s, err := r.Materialize(ctx, name, strings.TrimSpace(source), ref)
 		if err != nil {
 			return nil, err
 		}
@@ -233,7 +234,11 @@ func (r Registry) Add(ctx context.Context, name, source, ref string) (Store, err
 	return out, err
 }
 
-func (r Registry) materialize(ctx context.Context, name, source, ref string) (Store, error) {
+// Materialize prepares a new Store under Lock before its registration is saved.
+func (r Registry) Materialize(ctx context.Context, name, source, ref string) (Store, error) {
+	if !ValidName(name) {
+		return Store{}, errors.New("invalid store name")
+	}
 	if pathLike(source) {
 		dir, ok := r.localDir(source)
 		if !ok {
@@ -372,20 +377,40 @@ func (r Registry) removeOwn(path string) error {
 // Store downloads again and swaps the tree, a dir Store changes nothing.
 func (r Registry) Refresh(ctx context.Context, name string) (Store, error) {
 	return r.change(name, func(s Store) (Store, error) {
-		switch s.Kind {
-		case KindGit:
-			commit, err := r.Git.Pull(ctx, r.Root(s), s.Ref)
-			if err != nil {
-				return s, err
-			}
-			s.Commit = commit
-		case KindURL:
-			if err := r.RefreshArchive(ctx, s); err != nil {
-				return s, err
-			}
-		}
-		return s, nil
+		return r.RefreshLocked(ctx, s)
 	})
+}
+
+func (r Registry) cleanCheckout(ctx context.Context, s Store) error {
+	if s.Upstream != "" && s.Upstream != s.Commit {
+		return errors.New("unpublished Git commits")
+	}
+	return r.Git.CheckCheckout(ctx, r.Root(s), s.Source, s.Commit, true)
+}
+
+// RefreshLocked refreshes a registered Store under Lock. Save the returned
+// registration before releasing the lock.
+func (r Registry) RefreshLocked(ctx context.Context, s Store) (Store, error) {
+	switch s.Kind {
+	case KindGit:
+		if err := r.cleanCheckout(ctx, s); err != nil {
+			return s, err
+		}
+		commit, err := r.Git.Pull(ctx, r.Root(s), s.Ref)
+		if err != nil {
+			return s, err
+		}
+		s.Commit = commit
+		if s.Writable {
+			s.Upstream = commit
+			s.Writable = r.Git.PublishBranch(ctx, r.Root(s), s.Source, s.Ref, commit, commit, true) == nil
+		}
+	case KindURL:
+		if err := r.RefreshArchive(ctx, s); err != nil {
+			return s, err
+		}
+	}
+	return s, nil
 }
 
 // RefreshArchive downloads the archive of s into a new directory and replaces
@@ -425,11 +450,15 @@ func (r Registry) SetRef(ctx context.Context, name, ref string) (Store, error) {
 		if s.Kind != KindGit {
 			return s, errors.New("ref applies to git stores only")
 		}
+		if err := r.cleanCheckout(ctx, s); err != nil {
+			return s, err
+		}
 		commit, err := r.Git.Pull(ctx, r.Root(s), ref)
 		if err != nil {
 			return s, err
 		}
 		s.Ref, s.Commit = ref, commit
+		s.Writable, s.Upstream = false, ""
 		return s, nil
 	})
 }
@@ -464,6 +493,11 @@ func (r Registry) Remove(name string) error {
 	if err != nil {
 		return err
 	}
+	return r.RemoveLocked(context.Background(), list, name)
+}
+
+// RemoveLocked unregisters and cleans up a Store under Lock.
+func (r Registry) RemoveLocked(ctx context.Context, list []Store, name string) error {
 	var own string
 	i := find(list, name)
 	if i < 0 {
@@ -474,8 +508,17 @@ func (r Registry) Remove(name string) error {
 			return fmt.Errorf("refusing to remove store with invalid name %q", s.Name)
 		}
 		own = r.Root(s)
+		if s.Kind == KindGit {
+			if fi, err := os.Lstat(own); err == nil && fi.IsDir() {
+				if err := r.cleanCheckout(ctx, s); err != nil {
+					return err
+				}
+			} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+		}
 	}
-	err = r.Save(append(list[:i:i], list[i+1:]...))
+	err := r.Save(append(list[:i:i], list[i+1:]...))
 	if err != nil || own == "" {
 		return err
 	}
