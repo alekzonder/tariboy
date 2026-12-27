@@ -47,6 +47,11 @@ cannot be verified blocks launch. Authentication may fail on first use.
 | OpenCode | Verified OpenAI, OpenAI-compatible and Anthropic API-key routes for main and auxiliary models |
 | Cursor | Exec and tmux only, Connect RPCs to api2.cursor.sh with metadata only |
 
+A new unnamed standalone Codex session makes one extra model request
+for its title. The request includes the first message without the
+server-added attachment list. It uses the same model and proxy route
+as the conversation and follows the same usage and body storage rules.
+
 Codex Responses streams can arrive with a generic content type. The proxy
 also recognizes SSE frames at the start of a successful Responses body.
 An unavailable model returns a safe diagnostic. Choose another model and

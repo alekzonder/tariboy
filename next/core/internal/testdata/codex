@@ -17,12 +17,37 @@ for line in sys.stdin:
  if m["method"]=="initialize": reply(userAgent="codex/0.178.0")
  if m["method"]=="skills/extraRoots/set":
   print(json.dumps(dict(id=m["id"],error=dict(code=-32601,message="Method not found"))),flush=True)
+ if m["method"]=="config/read": reply(config={})
+ if m["method"]=="thread/start" and m["params"].get("ephemeral"):
+  p=m["params"]
+  assert p["modelProvider"]=="tariboy" and p["model"]==model and p["config"]["model_providers"]==params["config"]["model_providers"]
+  assert p["sandbox"]=="read-only" and p["approvalPolicy"]=="never" and not p["config"]["features.shell_tool"]
+  reply(thread=dict(id="aux",ephemeral=True,modelProvider="tariboy"),model=model,approvalPolicy="never",sandbox=dict(type="readOnly"))
+  continue
+ if m["method"]=="turn/start" and m["params"]["threadId"]=="aux":
+  p=m["params"]
+  assert p["outputSchema"]["properties"]["title"]["maxLength"]==36
+  with open("title-requests","a") as out: print(p["input"][0]["text"],file=out)
+  reply(turn=dict(id="gen"))
+  item=dict(type="agentMessage",text=json.dumps(dict(title="Уход за велосипедом")))
+  print(json.dumps(dict(method="item/completed",params=dict(threadId="aux",turnId="gen",item=item))),flush=True)
+  print(json.dumps(dict(method="turn/completed",params=dict(threadId="aux",turn=dict(id="gen",status="completed")))),flush=True)
+  continue
+ if m["method"]=="thread/unsubscribe":
+  assert m["params"]==dict(threadId="aux")
+  reply()
+ if m["method"]=="thread/name/set":
+  assert m["params"]["threadId"]==session
+  title=m["params"]["name"]
+  reply()
+  print(json.dumps(dict(method="thread/name/updated",params=dict(threadId=session,threadName=title))),flush=True)
  if m["method"] in ("thread/start","thread/resume","thread/fork"):
   if m["method"]=="thread/fork" and os.path.exists("reject-fork"): sys.exit(1)
   if m["method"]=="thread/fork": session="fork-"+m["params"]["threadId"]
   if m["method"]=="thread/resume" and os.getenv("COMPLETE_TURN"): session=m["params"]["threadId"]
   title="Live project"
   model=m["params"].get("model","")
+  if model=="auto-title": title=None
   params=m["params"]
   sandbox={"workspace-write":"workspaceWrite","read-only":"readOnly","danger-full-access":"dangerFullAccess"}
   reply(thread=dict(id=session,modelProvider="tariboy"),model=model,approvalPolicy=params.get("approvalPolicy"),approvalsReviewer=params.get("approvalsReviewer"),sandbox=dict(type=sandbox.get(params.get("sandbox"))))

@@ -30,6 +30,7 @@ type SessionConfig struct {
 	Deadline      time.Time
 }
 type SessionRequest struct {
+	TitleBytes                                   int    `json:",omitempty"` // First prompt without the attachment suffix.
 	RequestID                                    string `json:",omitempty"`
 	ClientRequestID                              string `json:",omitempty"`
 	Owner, Run, Method, Text, Permission, Choice string
@@ -333,13 +334,18 @@ func (s *sessionServer) dispatch(q SessionRequest, r *SessionReply) error {
 			return err
 		}
 		r.ClientRequestID = q.ClientRequestID
-		return nil
-	}
-	if q.Method == "send" || q.Method == "send-request" {
+	} else if q.Method == "send" || q.Method == "send-request" {
 		defer s.log.touch()
-		return sendInput(h, q, r)
+		if err := sendInput(h, q, r); err != nil {
+			return err
+		}
+	} else {
+		return s.controlSession(q, r)
 	}
-	return s.controlSession(q, r)
+	if gen, ok := h.(interface{ GenerateTitle(string) }); ok && q.TitleBytes > 0 && q.TitleBytes <= len(q.Text) {
+		gen.GenerateTitle(q.Text[:q.TitleBytes])
+	}
+	return nil
 }
 
 func (s *sessionServer) controlSession(q SessionRequest, r *SessionReply) error {
