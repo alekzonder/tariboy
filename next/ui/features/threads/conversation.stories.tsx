@@ -250,16 +250,20 @@ export const Recovered = () => (
     ]}
   />
 );
+const history = Array.from({ length: 75 }, (_, n) =>
+  event(
+    n % 2 ? "user" : "message",
+    "Review item " + (n + 1) + " in the access checklist.",
+    String(n),
+  ),
+);
+export const WaitingInLongHistory = () => (
+  <Preview status="generating" rows={[...history, question]} />
+);
 export const LongHistory = () => (
   <Preview
     rows={[
-      ...Array.from({ length: 75 }, (_, n) =>
-        event(
-          n % 2 ? "user" : "message",
-          "Review item " + (n + 1) + " in the access checklist.",
-          String(n),
-        ),
-      ),
+      ...history,
       ...entries,
       event(
         "message",
