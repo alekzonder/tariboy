@@ -46,6 +46,7 @@ type Event struct {
 type Session struct {
 	title                                *string
 	listTitles                           bool
+	titleRead                            context.CancelFunc
 	life                                 lifecycle
 	lifecycleEvents                      bool
 	iteration, submitted, accepted       bool
@@ -423,6 +424,16 @@ func (s *Session) writeDecision(p approval, v string) error {
 }
 
 func (s *Session) History(ctx context.Context) ([]Event, error) {
+	events, err := s.history(ctx)
+	if err == nil && s.codex {
+		s.mu.Lock()
+		s.refreshTitleLocked()
+		s.mu.Unlock()
+	}
+	return events, err
+}
+
+func (s *Session) history(ctx context.Context) ([]Event, error) {
 	if !s.ready() {
 		return nil, ErrClosed
 	}
@@ -512,9 +523,9 @@ func (c Config) readHistory(ctx context.Context, withTitle bool) ([]Event, *stri
 	if err != nil {
 		return nil, nil, err
 	}
-	events, err := s.History(ctx)
+	events, err := s.history(ctx)
 	if err == nil && withTitle && (s.codex || s.listTitles) && s.SessionTitle() == nil {
-		s.lookupTitle(ctx)
+		s.lookupTitle(ctx, nil)
 	}
 	return events, s.SessionTitle(), err
 }

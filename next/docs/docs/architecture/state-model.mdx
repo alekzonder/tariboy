@@ -197,6 +197,13 @@ restart independently of the operator's `title`. An explicit native clear
 removes it. Missing metadata leaves it unchanged. Reading an unloaded
 history can refresh the cached name without creating a run. Native names
 may contain private text. Tariboy never derives them from prompt previews.
+
+Standalone Codex threads refresh their name on resume, after a completed
+or interrupted turn and when reading history. If Codex supplies no name,
+the workspace keeps its fallback label. For OpenCode, Tariboy ignores the
+temporary timestamped `New session` label and retries a missing name a
+few times while the session remains open. These checks send no model requests.
+
 Durable thread notifications carry only an ID and status. The core logger records lifecycle transitions. Private lock and
 result files live in sessions/RUN for standalone work and
 agents/NAME/iterations/ID for agent work. Conversation history stays

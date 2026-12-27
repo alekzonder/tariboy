@@ -149,6 +149,9 @@ func (s *Session) Start(ctx context.Context) error {
 		case <-s.closed:
 			err = ErrClosed
 		default:
+			if c.SessionID != "" {
+				s.refreshTitleLocked()
+			}
 			if s.lifecycleEvents {
 				s.publish(Event{Kind: "started", SessionID: s.id})
 			}

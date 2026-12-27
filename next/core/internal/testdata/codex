@@ -2,6 +2,7 @@
 import json,sys,os
 if sys.argv[1:]==["--help"]: print("--config"); sys.exit()
 session,turn="id1","t2"
+title="Archived project"
 if os.path.exists("session-id"):
  session=open("session-id").read()
  turn="turn-"+session
@@ -20,6 +21,7 @@ for line in sys.stdin:
   if m["method"]=="thread/fork" and os.path.exists("reject-fork"): sys.exit(1)
   if m["method"]=="thread/fork": session="fork-"+m["params"]["threadId"]
   if m["method"]=="thread/resume" and os.getenv("COMPLETE_TURN"): session=m["params"]["threadId"]
+  title="Live project"
   model=m["params"].get("model","")
   params=m["params"]
   sandbox={"workspace-write":"workspaceWrite","read-only":"readOnly","danger-full-access":"dangerFullAccess"}
@@ -36,8 +38,9 @@ for line in sys.stdin:
    print(json.dumps(dict(method="turn/completed",params=dict(threadId=session,turn=dict(id=turn,status="completed")))),flush=True)
  if m["method"]=="thread/read":
   assert m["params"]==dict(threadId=session,includeTurns=False)
-  reply(thread=dict(id=session,name="Archived project",preview="private prompt"))
+  reply(thread=dict(id=session,name=title,preview="private prompt"))
  if m["method"]=="thread/turns/list":
+  if title=="Live project": title="Renamed project"
   assert m["params"]==dict(threadId=session,sortDirection="asc",itemsView="full")
   reply(data=[dict(id=t,items=[dict(type="agentMessage",text=t)]) for t in ["t1",turn]])
  if m["method"]=="thread/items/list":

@@ -40,8 +40,50 @@ func nativeTitle(m object, key string) *string {
 	return &title
 }
 
-// Only read titles from the matching session. A newer notification wins.
-func (s *Session) lookupTitle(ctx context.Context) {
+func acpTitle(m object) *string {
+	// OpenCode lists a timestamp placeholder while generating the title.
+	if stamp, ok := strings.CutPrefix(str(m, "title"), "New session - "); ok {
+		if _, err := time.Parse(time.RFC3339, stamp); err == nil {
+			return nil
+		}
+	}
+	return nativeTitle(m, "title")
+}
+
+// Refresh through the existing process without delaying the next turn.
+func (s *Session) refreshTitleLocked() {
+	if s.iteration || !s.codex && (!s.listTitles || s.title != nil) {
+		return
+	}
+	if s.titleRead != nil {
+		s.titleRead()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s.titleRead = cancel
+	go func(previous *string) {
+		defer cancel()
+		s.lookupTitle(ctx, previous)
+		if s.codex {
+			return
+		}
+		for _, delay := range []time.Duration{500 * time.Millisecond, 2 * time.Second, 5 * time.Second} {
+			select {
+			case <-ctx.Done():
+				return
+			case <-s.closed:
+				return
+			case <-time.After(delay):
+			}
+			if s.SessionTitle() != nil {
+				return
+			}
+			s.lookupTitle(ctx, previous)
+		}
+	}(s.title)
+}
+
+// Every notification replaces the pointer, even when it clears the name.
+func (s *Session) lookupTitle(ctx context.Context, previous *string) {
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	var title *string
@@ -53,15 +95,16 @@ func (s *Session) lookupTitle(ctx context.Context) {
 		}
 	} else {
 		p := object{"cwd": s.cwd}
-		for title == nil {
+	pages:
+		for {
 			r, err := s.call(ctx, "session/list", p)
 			if err != nil {
 				return
 			}
 			for _, row := range list(r, "sessions") {
 				if str(row, "sessionId") == s.id {
-					title = nativeTitle(row, "title")
-					break
+					title = acpTitle(row)
+					break pages
 				}
 			}
 			next := str(r, "nextCursor")
@@ -73,7 +116,7 @@ func (s *Session) lookupTitle(ctx context.Context) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.title == nil {
+	if ctx.Err() == nil && title != nil && s.title == previous {
 		s.title = title
 	}
 }

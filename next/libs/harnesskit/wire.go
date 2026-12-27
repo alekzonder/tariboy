@@ -183,11 +183,12 @@ func (s *Session) callInput(ctx context.Context, prompt Event, method string, p 
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	codexHistory := method == "thread/turns/list" || method == "thread/items/list"
 	select {
 	case <-ctx.Done():
-		// Cancelling read-only pagination must not interrupt a concurrent turn.
-		if !codexHistory && method != "session/list" {
+		switch method {
+		case "thread/turns/list", "thread/items/list", "thread/read", "session/list":
+			// Timing out a read-only request must not interrupt a concurrent turn.
+		default:
 			s.stop()
 		}
 		return nil, ctx.Err()

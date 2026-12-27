@@ -1,6 +1,7 @@
 package harnesskit
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -58,29 +59,71 @@ func TestOfflineSessionTitle(t *testing.T) {
 	}
 }
 
-func TestLiveACPTitleFallback(t *testing.T) {
-	c := fake(t, "opencode")
-	c.Env = append(c.Env, "TITLES=1")
+func TestLiveTitleFallback(t *testing.T) {
+	for _, name := range []string{"opencode", "codex"} {
+		t.Run(name, func(t *testing.T) {
+			c := fake(t, name)
+			c.Env = append(c.Env, "TITLES=delayed")
+			s, err := Open(t.Context(), c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			if err = s.Send("test"); err != nil {
+				t.Fatal(err)
+			}
+			nextEvent(t, s, "delta")
+			nextEvent(t, s, "permission")
+			if err = s.Cancel(); err != nil {
+				t.Fatal(err)
+			}
+			nextEvent(t, s, "done")
+			waitTitle(t, s, "Test project")
+		})
+	}
+}
+
+func waitTitle(t *testing.T, s *Session, want string) {
+	t.Helper()
+	for until := time.Now().Add(2 * time.Second); time.Now().Before(until); time.Sleep(10 * time.Millisecond) {
+		if title := s.SessionTitle(); title != nil && *title == want {
+			return
+		}
+	}
+	t.Fatalf("missing title %q", want)
+}
+
+func TestCodexResumeTitle(t *testing.T) {
+	for mode, want := range map[string]string{"read": "Test project", "rename": "Newer", "clear": ""} {
+		t.Run(mode, func(t *testing.T) {
+			c := fake(t, "codex")
+			c.SessionID = "native"
+			c.Env = append(c.Env, "TITLES="+mode)
+			s, err := Open(t.Context(), c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			waitTitle(t, s, want)
+		})
+	}
+}
+
+func TestCodexTitleTimeoutKeepsSession(t *testing.T) {
+	c := fake(t, "codex")
+	c.Env = append(c.Env, "TITLES=timeout")
 	s, err := Open(t.Context(), c)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if err = s.Send("test"); err != nil {
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	s.lookupTitle(ctx, nil)
+	if err := s.Send("still available"); err != nil {
 		t.Fatal(err)
 	}
 	nextEvent(t, s, "delta")
-	nextEvent(t, s, "permission")
-	if err = s.Cancel(); err != nil {
-		t.Fatal(err)
-	}
-	nextEvent(t, s, "done")
-	for until := time.Now().Add(2 * time.Second); time.Now().Before(until); time.Sleep(10 * time.Millisecond) {
-		if title := s.SessionTitle(); title != nil && *title == "Test project" {
-			return
-		}
-	}
-	t.Fatal("title missing after first turn")
 }
 
 func TestIgnoreUnboundTitle(t *testing.T) {
