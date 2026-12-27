@@ -84,7 +84,7 @@ func (s *Threads) sendProcess(ctx context.Context, t *Thread, p ThreadSend) erro
 		return harnesskit.ErrUnsupported
 	}
 	if t.Status == "new" && t.RunID == "" {
-		return s.launchThread(ctx, t, p.Text)
+		return s.openThread(ctx, t, p.Text, "", p.Environment)
 	}
 	if t.RunID == "" || t.Proxied != (s.r.opts.PrepareThreadMode != nil || s.r.opts.PrepareProxy != nil) {
 		return harnesskit.ErrBusy

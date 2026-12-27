@@ -18,6 +18,26 @@ type MCPServer struct {
 
 var mcpName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
 
+// ValidateResources checks private launch settings without running a harness.
+func (c Config) ValidateResources(req SkillBridgeRequest) error {
+	c.MCP = req.MCP
+	if err := c.validateMCP(); err != nil {
+		return err
+	}
+	if len(req.Skills) == 0 {
+		return nil
+	}
+	req.BridgeDir = filepath.Join(req.ImageSkillsDir, "bridge", c.Harness)
+	bridge, err := PlanSkills(c.Harness, req)
+	if err != nil {
+		return err
+	}
+	if (c.Harness == "cursor" || c.Harness == "codex" && !DescribeMode(c.Mode).Session) && req.missingSkill(bridge.Launch.PromptPrefix) {
+		return ErrUnsupported
+	}
+	return nil
+}
+
 func (c Config) validateMCP() error {
 	if len(c.MCP) == 0 {
 		return nil

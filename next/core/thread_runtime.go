@@ -173,9 +173,12 @@ func (s *Threads) observeStandalone(ctx context.Context, t Thread, active bool) 
 	return err
 }
 
-func (s *Threads) ensure(ctx context.Context, t *Thread) error {
+func (s *Threads) ensure(ctx context.Context, t *Thread, change *EnvironmentChange) error {
 	if t.Status == "lost" || t.ParentThreadID != "" && t.SessionID == "" && t.RunID == "" {
 		return harnesskit.ErrSessionLost
+	}
+	if change != nil {
+		return s.openThread(ctx, t, "", "", change)
 	}
 	if t.RunID != "" {
 		if t.Proxied != (s.r.opts.PrepareThreadMode != nil || s.r.opts.PrepareProxy != nil) {
@@ -193,24 +196,37 @@ func (s *Threads) ensure(ctx context.Context, t *Thread) error {
 }
 
 func (s *Threads) launchThread(ctx context.Context, t *Thread, prompt string) error {
-	return s.openThread(ctx, t, prompt, "")
+	return s.openThread(ctx, t, prompt, "", nil)
 }
 
-func (s *Threads) openThread(ctx context.Context, t *Thread, prompt, forkID string) error {
+func (s *Threads) openThread(ctx context.Context, t *Thread, prompt, forkID string, change *EnvironmentChange) error {
 	s.r.mu.Lock()
 	started := s.r.loopDone != nil
 	s.r.mu.Unlock()
 	if !started {
 		return errors.New("runtime not running")
 	}
+	var plan *resourcePlan
+	var err error
+	if change != nil {
+		plan, err = s.prepareChange(ctx, t, change)
+	} else {
+		plan, err = s.planResources(ctx, s.r.store.DB, *t, nil)
+	}
+	if err != nil {
+		return err
+	}
 	o := s.r.opts
 	t.RunID, t.Status, t.Reason, t.ExitCode = "run_"+uuid.NewString(), "starting", "", nil
 	t.Proxied = o.PrepareThreadMode != nil || o.PrepareProxy != nil
-	if err := s.save(ctx, t); err != nil {
+	var env *ThreadEnvironment
+	if plan != nil {
+		env = &plan.env
+	}
+	if err := s.saveWithResources(ctx, t, env); err != nil {
 		return err
 	}
 	var url string
-	var err error
 	if o.PrepareThreadMode != nil {
 		url, err = o.PrepareThreadMode(ctx, t.ID, t.RunID, t.Harness, t.ExecutionMode)
 		if (err != nil || url == "") && len(diagnostickit.Public(err)) == 0 {
@@ -220,6 +236,9 @@ func (s *Threads) openThread(ctx context.Context, t *Thread, prompt, forkID stri
 	if err == nil {
 		spec := s.processSpec(*t)
 		spec.Prompt, spec.ProxyURL, spec.ForkSessionID = prompt, url, forkID
+		if plan != nil {
+			spec.Image = plan.image
+		}
 		err = execution.Launch(ctx, spec)
 	}
 	if err != nil {
@@ -228,8 +247,16 @@ func (s *Threads) openThread(ctx context.Context, t *Thread, prompt, forkID stri
 	}
 	if t.process() {
 		s.r.signal()
+		if env != nil {
+			t.Status = "running"
+			return s.save(context.WithoutCancel(ctx), t)
+		}
 		return nil
 	}
+	return s.waitReady(ctx, t)
+}
+
+func (s *Threads) waitReady(ctx context.Context, t *Thread) error {
 	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
 	for {

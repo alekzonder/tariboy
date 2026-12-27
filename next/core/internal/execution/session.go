@@ -54,15 +54,14 @@ func launch(ctx context.Context, s SessionSpec, spec *Spec) error {
 			return err
 		}
 	}
-	if !session || s.Policy != "" {
-		first := !session || spec.SessionID == "" && spec.ForkSessionID == ""
-		prompt, err := s.Config.PrepareImage(ctx, s.Dir, spec.Prompt, first, spec.Image)
-		if err != nil {
-			return err
-		}
-		if session {
-			s.Prompt = prompt
-		}
+	s.Config.Iteration = s.Policy != ""
+	first := !session || spec.SessionID == "" && spec.ForkSessionID == ""
+	prompt, err := s.Config.PrepareImage(ctx, s.Dir, spec.Prompt, first, spec.Image)
+	if err != nil {
+		return err
+	}
+	if session {
+		s.Prompt = prompt
 	}
 	data, err := json.Marshal(s.SessionConfig)
 	if err != nil {

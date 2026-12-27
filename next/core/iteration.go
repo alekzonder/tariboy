@@ -62,6 +62,10 @@ func (s *Iterations) StartWithPrompt(ctx context.Context, name, prompt string) (
 
 // StartInThread guards a manual continuation against concurrent reset or fork.
 func (s *Iterations) StartInThread(ctx context.Context, name, prompt, threadID string) (Iteration, error) {
+	return s.StartWithEnvironment(ctx, name, prompt, threadID, nil)
+}
+
+func (s *Iterations) StartWithEnvironment(ctx context.Context, name, prompt, threadID string, change *EnvironmentChange) (Iteration, error) {
 	s.r.mu.Lock()
 	defer s.r.mu.Unlock()
 	if s.r.loopDone == nil || s.r.lifetime.Err() != nil {
@@ -81,7 +85,7 @@ func (s *Iterations) StartInThread(ctx context.Context, name, prompt, threadID s
 	if threadID != "" && (a.SessionPolicy != "persistent" || a.CurrentThreadID != threadID) {
 		return Iteration{}, harnesskit.ErrBusy
 	}
-	return s.launch(ctx, a, "manual", prompt)
+	return s.r.Threads.launchAgent(ctx, a, "manual", prompt, Thread{}, change)
 }
 
 func (s *Iterations) Cancel(ctx context.Context, id string) error {

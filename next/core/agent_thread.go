@@ -24,24 +24,24 @@ func (s *Threads) Page(ctx context.Context, p ThreadFilter) ([]Thread, error) {
 	return s.list(ctx, thread.Query{CWD: p.CWD, Agent: p.Agent, Before: p.Before, Scope: p.Scope, Query: p.Query, Page: true})
 }
 
-func (s *Threads) reserve(ctx context.Context, tx *sql.Tx, a Agent, it *Iteration, parent string) error {
+func (s *Threads) reserve(ctx context.Context, tx *sql.Tx, a Agent, it *Iteration, parent string, change *EnvironmentChange) (*resourcePlan, error) {
 	var instance string
 	if err := storage.Scan(ctx, tx, agent.WithGrants(a.Name).Select("agents.instance"), &instance); err != nil {
-		return err
+		return nil, err
 	}
 	var m thread.Metadata
 	if it.ThreadID != "" {
 		var err error
 		m, err = thread.GetTx(ctx, tx, it.ThreadID)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if m.RunID != "" || m.AgentInstance != instance || m.Harness != it.Harness || m.ExecutionMode != it.ExecutionMode || m.Digest != it.Digest || m.CWD != it.CWD && !harnesskit.ResumeAcrossCWD(it.Harness) {
-			return errors.New("incompatible thread, restore settings or reset the agent session")
+			return nil, errors.New("incompatible thread, restore settings or reset the agent session")
 		}
 		if m.ArchivedAt != "" {
 			if err := thread.SetArchived(ctx, tx, m.ID, false); err != nil {
-				return err
+				return nil, err
 			}
 		}
 		it.SessionID = m.SessionID
@@ -51,7 +51,7 @@ func (s *Threads) reserve(ctx context.Context, tx *sql.Tx, a Agent, it *Iteratio
 		if it.SessionPolicy == "persistent" && !harnesskit.DescribeMode(it.ExecutionMode).Session {
 			a.CurrentThreadID = it.ThreadID
 			if err := agent.Save(ctx, tx, a); err != nil {
-				return err
+				return nil, err
 			}
 		}
 	}
@@ -59,7 +59,14 @@ func (s *Threads) reserve(ctx context.Context, tx *sql.Tx, a Agent, it *Iteratio
 	m.RunID, m.IterationID = it.ID, it.ID
 	m.ExitCode = nil
 	m.Proxied = s.r.opts.Prepare != nil || s.r.opts.PrepareProxy != nil
-	return thread.Save(ctx, tx, m)
+	if err := thread.Save(ctx, tx, m); err != nil {
+		return nil, err
+	}
+	plan, err := s.planResources(ctx, tx, Thread{Metadata: m}, change)
+	if err != nil || plan == nil {
+		return plan, err
+	}
+	return plan, writeResources(ctx, tx, m.ID, it.ID, plan.env)
 }
 
 // Publish context and accounting together. The iteration ID also identifies its one shim.
@@ -70,6 +77,11 @@ func (s *Threads) recordIteration(ctx context.Context, tx *sql.Tx, it Iteration)
 	}
 	if m.Agent != it.Agent || m.RunID != it.ID {
 		return Event{}, harnesskit.ErrBusy
+	}
+	if it.Delivery == "accepted" {
+		if err := activateResources(ctx, tx, m.ID, it.ID); err != nil {
+			return Event{}, err
+		}
 	}
 	m.Status, m.Reason, m.UpdatedAt = it.Status, it.Reason, time.Now().UTC()
 	if it.SessionID != "" {

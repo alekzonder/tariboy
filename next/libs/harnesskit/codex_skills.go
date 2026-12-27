@@ -30,6 +30,9 @@ func (s *Session) configureCodexSkills(ctx context.Context, c Config) error {
 			return err
 		}
 	}
+	if skills.RequireNative {
+		return ErrUnsupported
+	}
 	s.skillPrefix = skills.PromptPrefix
 	return nil
 }

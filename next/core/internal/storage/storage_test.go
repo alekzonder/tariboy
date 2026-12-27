@@ -183,7 +183,10 @@ func TestRefuseFutureCoreSchema(t *testing.T) {
 	}
 }
 
-func TestAttachmentUpgrade(t *testing.T) {
+func TestAttachmentUpgrade(t *testing.T)      { testUpgrade(t, 3) }
+func TestThreadResourcesUpgrade(t *testing.T) { testUpgrade(t, 5) }
+
+func testUpgrade(t *testing.T, version int64) {
 	base := t.TempDir()
 	if err := paths.EnsureFormat(base); err != nil {
 		t.Fatal(err)
@@ -200,10 +203,10 @@ func TestAttachmentUpgrade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.UpTo(t.Context(), 3); err != nil {
+	if _, err := provider.UpTo(t.Context(), version); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec("INSERT INTO threads VALUES('existing','/work','','{}')"); err != nil {
+	if _, err := db.Exec("INSERT INTO threads(id,cwd,run,metadata) VALUES('existing','/work','','{}')"); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {
@@ -215,7 +218,7 @@ func TestAttachmentUpgrade(t *testing.T) {
 			t.Fatal(err)
 		}
 		var n int
-		if err := s.DB.QueryRow("SELECT count(*) FROM threads LEFT JOIN attachments ON attachments.thread_id = threads.id WHERE threads.id = 'existing' AND threads.archived_at IS NULL").Scan(&n); err != nil || n != 1 {
+		if err := s.DB.QueryRow("SELECT count(*) FROM threads LEFT JOIN attachments ON attachments.thread_id = threads.id LEFT JOIN thread_resources r ON r.thread_id=threads.id WHERE threads.id = 'existing' AND threads.archived_at IS NULL").Scan(&n); err != nil || n != 1 {
 			t.Fatal(n, err)
 		}
 		if err := s.Close(); err != nil {

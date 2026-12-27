@@ -138,10 +138,10 @@ func (s *Iterations) finish(ctx context.Context, it Iteration) error {
 var errNoMail = errors.New("no mail pending")
 
 func (s *Iterations) launch(ctx context.Context, a Agent, trigger, instructions string) (Iteration, error) {
-	return s.r.Threads.launchAgent(ctx, a, trigger, instructions, Thread{})
+	return s.r.Threads.launchAgent(ctx, a, trigger, instructions, Thread{}, nil)
 }
 
-func (threads *Threads) launchAgent(ctx context.Context, a Agent, trigger, instructions string, source Thread) (Iteration, error) {
+func (threads *Threads) launchAgent(ctx context.Context, a Agent, trigger, instructions string, source Thread, change *EnvironmentChange) (Iteration, error) {
 	s := threads.r.Iterations
 	if err := sessionError(a); err != nil {
 		return Iteration{}, err
@@ -157,6 +157,7 @@ func (threads *Threads) launchAgent(ctx context.Context, a Agent, trigger, instr
 	}
 
 	it.ID = "iter_" + uuid.NewString()
+	var plan *resourcePlan
 	err := s.change(ctx, "started", &it, func(tx *sql.Tx) (bool, error) {
 		if slices.Contains(a.Capabilities, "mail") {
 			ids, err := s.r.Mail.store.Claim(ctx, tx, "agent:"+a.Name, it.ID, time.Now())
@@ -172,7 +173,9 @@ func (threads *Threads) launchAgent(ctx context.Context, a Agent, trigger, instr
 			it.Trigger = "mail"
 		}
 		it.StartedAt = time.Now().UTC()
-		if err := threads.reserve(ctx, tx, a, &it, source.ID); err != nil {
+		var err error
+		plan, err = threads.reserve(ctx, tx, a, &it, source.ID, change)
+		if err != nil {
 			return false, err
 		}
 		return false, iteration.Insert(ctx, tx, it)
@@ -188,11 +191,21 @@ func (threads *Threads) launchAgent(ctx context.Context, a Agent, trigger, instr
 	if err == nil {
 		spec.Env = append(spec.Env, "TARIBOY_THREAD_ID="+it.ThreadID)
 		spec.SessionID = it.SessionID
+		if plan != nil {
+			spec.Image = plan.image
+			spec.Image.ImageName = a.Image
+		}
 		spec.ForkSessionID = source.SessionID
 		if instructions != "" {
 			spec.Prompt += "\n" + instructions
 		}
 		err = execution.Launch(ctx, spec)
+		if err == nil && plan != nil && !spec.Features().Session {
+			err = s.change(context.WithoutCancel(ctx), "bound", &it, func(tx *sql.Tx) (bool, error) {
+				return false, activateResources(context.WithoutCancel(ctx), tx, it.ThreadID, it.ID)
+			})
+			return it, err
+		}
 	}
 	if err != nil {
 		it.Status, it.Reason, it.ExitCode, it.EndedAt = "failed", "launch failed", -1, time.Now().UTC()

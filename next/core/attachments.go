@@ -287,7 +287,7 @@ func (s *Threads) SendAttachments(ctx context.Context, p ThreadSend, principal, 
 	return s.sendRequest(ctx, p, principal, batchID)
 }
 
-func (s *Threads) deliverAttachments(ctx context.Context, t *Thread, q shim.SessionRequest, principal, id string) (shim.SessionReply, error) {
+func (s *Threads) deliverAttachments(ctx context.Context, t *Thread, q shim.SessionRequest, principal, id string, change *EnvironmentChange) (shim.SessionReply, error) {
 	var reply shim.SessionReply
 	batches, ready, err := s.readAttachments(ctx, goqu.Ex{"thread_id": t.ID, "cwd": t.CWD, "principal_id": principal, "id": id, "state": []string{"ready", "pinned"}})
 	if err != nil {
@@ -309,8 +309,8 @@ func (s *Threads) deliverAttachments(ctx context.Context, t *Thread, q shim.Sess
 	if err := s.checkAttachmentFiles(b); err != nil {
 		return reply, err
 	}
-	launching := t.RunID == ""
-	if err := s.ensure(ctx, t); err != nil {
+	launching := t.RunID == "" || change != nil
+	if err := s.ensure(ctx, t, change); err != nil {
 		return reply, err
 	}
 	if launching {

@@ -51,7 +51,7 @@ func (s *Threads) Fork(ctx context.Context, id, prompt string) (Thread, error) {
 			return harnesskit.ErrBusy
 		}
 		defer s.busy.Delete(result.ID)
-		return s.openThread(ctx, &result, "", source.SessionID)
+		return s.openThread(ctx, &result, "", source.SessionID, nil)
 	})
 	return result, err
 }
@@ -79,7 +79,7 @@ func (s *Threads) forkAgent(ctx context.Context, source Thread, prompt string) (
 	if a.Harness != source.Harness || a.Digest != source.Digest || a.ExecutionMode != source.ExecutionMode || s.r.agentCWD(a) != source.CWD && !harnesskit.ResumeAcrossCWD(a.Harness) {
 		return Thread{}, harnesskit.ErrUnsupported
 	}
-	it, err := s.launchAgent(ctx, a, "manual", prompt, source)
+	it, err := s.launchAgent(ctx, a, "manual", prompt, source, nil)
 	if err != nil {
 		return Thread{}, err
 	}
