@@ -62,8 +62,10 @@ type ResourceDetail struct {
 
 var secretFlag = regexp.MustCompile(`(?i)--(?:password|passwd|secret|token|api[-_]?key|access[-_]?key|credentials?)(?:["',\s=]|$)`)
 
+var privateURI = regexp.MustCompile(`(?i)\bfile:/|[a-z][a-z0-9+.-]*://[^/?#@\s]+@`)
+
 func privateFile(body []byte) bool {
-	return harnesskit.SensitiveText(string(body)) || secretFlag.Match(body)
+	return harnesskit.SensitiveText(string(body)) || secretFlag.Match(body) || privateURI.Match(body)
 }
 
 func safePath(p string) bool {
@@ -290,6 +292,7 @@ func (c *Catalog) stage(ctx context.Context, s source, d ResourceDraft, files []
 		}
 		return LibraryEntry{}, err
 	}
+	next.bindImage(ctx, root)
 	return next.Entry, nil
 }
 
@@ -427,7 +430,9 @@ func (c *Catalog) install(ctx context.Context, box *os.Root, stage, target strin
 	}
 	files, _, err := skill.ReadTree(filepath.Join(box.Name(), backup), nil)
 	revision, hashErr := skill.TreeHash(files)
-	if err != nil || hashErr != nil || revision != expected.Revision || box.Rename(stage, target) != nil {
+	// Only the selected directory moves into the backup, not its sibling dependencies.
+	original, _, _ := strings.Cut(expected.Revision, ":")
+	if err != nil || hashErr != nil || revision != original || box.Rename(stage, target) != nil {
 		if err := box.Rename(backup, target); err != nil {
 			return errors.New("restore prior resource from " + backup)
 		}

@@ -44,8 +44,17 @@ func (l *Library) Build(ctx context.Context, ref ResourceRef, name, tag, expecte
 	if err != nil {
 		return Image{}, err
 	}
+	if len(tree.Layers) == 0 {
+		return Image{}, diagnostickit.New("image.source_invalid", "Cannot verify the image dependencies").WithHint("Check local files and use a pinned digest for a prebuilt parent.")
+	}
 	opts := build.Options{
-		SourceDir: tree.Dir, StoreRoot: tree.StoreRoot, Name: name, Tags: []string{tag}, NoCache: noCache, Progress: progress,
+		ReviewedLayers: tree.Layers,
+		SourceDir:      tree.Dir,
+		StoreRoot:      tree.StoreRoot,
+		Name:           name,
+		Tags:           []string{tag},
+		NoCache:        noCache,
+		Progress:       progress,
 		VerifySource: func() error {
 			_, err := l.catalog.Resolve(ctx, ref, LibraryQuery{})
 			return err

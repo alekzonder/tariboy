@@ -527,6 +527,11 @@ func TestLibraryBuildConfinement(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "base", "Tariboyfile.yaml"), []byte("schema_version: 4\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	page, err = r.Library.List(ctx, core.LibraryQuery{SourceID: "my", Query: "child"})
+	if err != nil || len(page.Entries) != 1 {
+		t.Fatal(page, err)
+	}
+	ref = page.Entries[0].Ref
 	for _, tag := range []string{"trial", "other"} {
 		if _, err := r.Library.Build(ctx, ref, "child", tag, "", false, nil); err != nil {
 			t.Fatal("valid sibling parent", err)
@@ -566,5 +571,79 @@ func TestLibraryBuildRevisionRace(t *testing.T) {
 	}
 	if _, err := r.Images.Inspect("child:trial"); err == nil {
 		t.Fatal("published changed revision")
+	}
+}
+
+func TestLibraryBuildSiblingRevision(t *testing.T) {
+	ctx := t.Context()
+	o := iterationOptions(t, "exit 1")
+	r := runtimeForIteration(t, o)
+	put := func(path, body string) {
+		t.Helper()
+		file := filepath.Join(o.BaseDir, "library", path)
+		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	parent := "schema_version: 4\nskills: [{dir: ../../skills/demo}]\nprompts: [{file: ./prompt.md}]\n"
+	skill := "---\nname: demo\ndescription: Help\n---\n"
+	put("images/base/Tariboyfile.yaml", parent)
+	put("images/base/prompt.md", "Initial")
+	put("skills/demo/SKILL.md", skill+"Initial")
+	draft := core.ResourceDraft{SourceID: "my", Kind: "image-source", Name: "child", Files: []core.ResourceFile{{Path: "Tariboyfile.yaml", Content: "schema_version: 4\nfrom: ../base\n"}}}
+	child, err := r.Library.Save(ctx, draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Library.Build(ctx, child.Ref, "child", "valid", "", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	draft.Path, draft.ExpectedRevision = child.Ref.Path, child.Ref.Revision
+	draft.Files = append(draft.Files, core.ResourceFile{Path: "ROLE.md", Content: "Updated"})
+	child, err = r.Library.Save(ctx, draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, change := range []struct{ path, body string }{
+		{"images/base/Tariboyfile.yaml", parent + "capabilities: [{name: mail}]\n"},
+		{"images/base/prompt.md", "New"},
+		{"skills/demo/SKILL.md", skill + "New"},
+	} {
+		put(change.path, change.body)
+		tag := []string{"parent", "prompt", "skill"}[i]
+		if _, err := r.Library.Build(ctx, child.Ref, "child", tag, "", false, nil); err == nil {
+			t.Error("accepted changed " + tag)
+		}
+		if _, err := r.Images.Inspect("child:" + tag); err == nil {
+			t.Error("published changed " + tag)
+		}
+		page, err := r.Library.List(ctx, core.LibraryQuery{SourceID: "my", Kind: "image-source", Query: "child"})
+		if err != nil || len(page.Entries) != 1 {
+			t.Fatal(page, err)
+		}
+		child = page.Entries[0]
+	}
+	if _, err := r.Library.Build(ctx, child.Ref, "child", "reviewed", "", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	changed := false
+	_, err = r.Library.Build(ctx, child.Ref, "child", "race", "", true, func(p core.ImageProgress) {
+		switch p.Stage {
+		case "Building parent image":
+			put("images/base/prompt.md", "Racing change")
+			changed = true
+		case "Publishing image":
+			// A check that only re-reads the source at publication would miss the change.
+			put("images/base/prompt.md", "New")
+		}
+	})
+	if err == nil || !changed {
+		t.Fatal("built a changed sibling prompt")
+	}
+	if _, err := r.Images.Inspect("child:race"); err == nil {
+		t.Fatal("published changed sibling prompt")
 	}
 }

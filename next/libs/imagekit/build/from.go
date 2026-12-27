@@ -32,11 +32,14 @@ func (j *job) loadParents(layers []*tfile.File) error {
 		}
 		j.parent = parent
 	}
-	for _, src := range layers[:len(layers)-1] {
+	for i, src := range layers[:len(layers)-1] {
 		if err := j.stage("Building parent image"); err != nil {
 			return err
 		}
 		stage := job{ctx: j.ctx, opts: j.opts, parent: j.parent, name: fmt.Sprintf("stage-%x", sha256.Sum256([]byte(src.Dir))), lock: j.lock}
+		if j.opts.ReviewedLayers != nil {
+			stage.reviewed = j.opts.ReviewedLayers[i]
+		}
 		if err := stage.load(src); err != nil {
 			stage.close()
 			return err
