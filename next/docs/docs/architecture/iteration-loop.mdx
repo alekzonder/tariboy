@@ -162,6 +162,33 @@ the known ChatGPT account message for the configured model. These details
 survive restart and stay out of iteration lists and daemon events. Older
 records and unrecognized failures keep their original reason.
 
+## Thread resources
+
+At launch Core checks the pinned image and thread additions together with
+native skill discovery for the target harness and working directory. It
+rejects name collisions, stale revisions and unapproved MCP changes before
+delivery. A private launch directory keeps additions out of HOME, project
+settings and other threads. A supported adapter at launch does not imply
+that an active request can change its environment.
+
+- Codex checks enabled skill paths. Its bounded first-turn catalog cannot
+  substitute for a missing selected skill on resume. Steering keeps the
+  current composition and requires matching run and request IDs.
+- Claude Code receives a private plugin directory and MCP configuration.
+  Wait for the current request to finish.
+- OpenCode receives private skill paths and MCP configuration. Steering
+  needs ACP support. Native history may wait until the session is free.
+- Cursor can receive a launch catalog in exec and tmux. Neither Cursor
+  nor stub accepts MCP. Terminal input cannot change launch resources.
+
+An idle standalone session can unload for changes only when resume is
+confirmed and there are no active requests or pending decisions.
+Otherwise wait or choose another compatible thread. A live agent can
+receive changes only on a later manual launch. Pending additions never
+reach automatic starts. Connected additions persist with a persistent
+session until removed or reset. A Fresh launch starts from the image.
+History reads do not start MCP servers.
+
 ## Image skills
 
 Each launch exposes the verified skills directory as `TARIBOY_SKILLS_DIR`.

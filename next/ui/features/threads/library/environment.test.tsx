@@ -1,0 +1,446 @@
+import { useState } from "react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
+import {
+  DataProvider,
+  WorkspaceProvider,
+  type DataHost,
+} from "@tariboy/ui-sdk";
+import { Composer, SendButton } from "@tariboy/design-system";
+import { RpcError } from "@tariboy/client";
+import { AgentConversation } from "../agents/conversation";
+import { Thread } from "../conversation";
+import { Launch } from "../launch";
+import { CreateThread } from "../create";
+import { useEnvironment } from "./environment";
+
+HTMLDialogElement.prototype.showModal = function () {
+  this.open = true;
+};
+HTMLDialogElement.prototype.close = function () {
+  this.open = false;
+};
+afterEach(cleanup);
+
+const entries = [
+  ["team", "skill", "check"],
+  ["my", "skill", "check"],
+  ["my", "mcp", "browser"],
+].map(([source_id, kind, name]) => ({
+  ref: { kind, path: name, source_id, revision: source_id + "1" },
+  name,
+  writable: false,
+  status: "ready",
+  ...(kind === "mcp" && { command: "bin/server" }),
+}));
+const thread = {
+  id: "42",
+  cwd: "/repo",
+  harness: "codex",
+  status: "new",
+  updated_at: "",
+  history: "supported",
+};
+const button = (name: RegExp | string) =>
+  screen.getByRole<HTMLButtonElement>("button", { name });
+const click = (name: RegExp | string) => fireEvent.click(button(name));
+const input = () => screen.getByLabelText<HTMLTextAreaElement>("Message");
+function type(value: string, pos = value.length) {
+  fireEvent.change(input(), {
+    target: { value, selectionStart: pos, selectionEnd: pos },
+  });
+}
+const key = (key: string) => fireEvent.keyDown(input(), { key });
+function setup(mode = "editor") {
+  const send = vi.fn();
+  const list = vi.fn();
+  const resources = [...entries];
+  const environment = {
+    revision: "initial",
+    state: "ready",
+    lifetime: "thread",
+    added: [] as typeof entries,
+  };
+  const rpc = {
+    watchThread: async () => async () => {},
+    call: async (method: string, p: unknown) =>
+      method === "core.thread.get"
+        ? thread
+        : method === "core.thread.send"
+          ? send(p)
+          : [],
+  };
+  const host = {
+    servers: () => [
+      { id: "A", name: "Studio A" },
+      { id: "B", name: "Studio B" },
+    ],
+    connection: () => ({
+      status: "connected",
+      profileId: "p1",
+      apis: { core: "1.13.0" },
+    }),
+    rpc: () => rpc,
+    threadAttachments: () => ({
+      upload: async () => ({
+        batch_id: "batch",
+        suffix: "Files",
+        expires_at: "2099-01-01",
+      }),
+      info: async () => ({ batches: [] }),
+    }),
+    usePreference: (
+      _owner: string,
+      key: string,
+      initial: unknown,
+      opts: { serverId: string },
+    ) => {
+      const [values, set] = useState<Record<string, unknown>>({});
+      const id = key + opts.serverId;
+      return [
+        values[id] ?? initial,
+        (v: unknown) =>
+          set((s) => ({
+            ...s,
+            [id]: typeof v === "function" ? v(s[id] ?? initial) : v,
+          })),
+      ];
+    },
+    useRead: (
+      { method }: { method: string },
+      p: { name?: string },
+      { serverId }: { serverId: string },
+    ) => {
+      if (!serverId) return {};
+      switch (method) {
+        case "core.image.inspect":
+          return { data: { skills: ["included"], mcp: [] } };
+        case "core.thread.environment":
+          return { data: environment };
+        case "core.library.list":
+          list(p);
+          return {
+            data: {
+              entries: serverId === "A" ? resources : [],
+              sources: [
+                { id: "my", name: "My Library" },
+                { id: "team", name: "Team" },
+              ],
+              issues: [],
+            },
+          };
+        case "core.library.inspect":
+          return { data: { entry: entries[2], args: ["--title", "A B"] } };
+        case "core.harness.list":
+          return {
+            data: [{ Harness: "codex", Installed: true, Modes: ["session"] }],
+          };
+        case "core.harness.inspect":
+          return {
+            data: {
+              Harness: p.name,
+              Mode: "session",
+              Installed: true,
+              Fields: { permission_mode: { Values: ["ask"] } },
+            },
+          };
+        default:
+          return {};
+      }
+    },
+    useWatches: () => [{ data: thread }],
+    useMutation: () => ({
+      mutate: async (p: unknown) => {
+        send(p);
+        return thread;
+      },
+    }),
+  } as unknown as DataHost;
+  function App({ serverId }: { serverId: string }) {
+    const [draft, setDraft] = useState("");
+    const env = useEnvironment({
+      serverId,
+      threadId: "42",
+      cwd: "/repo",
+      harness: "codex",
+      draft,
+      setDraft,
+      draftKey: "42",
+    });
+    return (
+      <>
+        {env.panel}
+        <Composer
+          label="Message"
+          value={draft}
+          change={env.change}
+          completion={env.completion}
+          submit={() => env.prepare(send)}
+          placeholder="Message"
+        >
+          <SendButton label="Send" />
+        </Composer>
+      </>
+    );
+  }
+  const view = (serverId = "A") => (
+    <WorkspaceProvider
+      value={{
+        workspace: {
+          workspaceId: "demo",
+          screen: "core.thread",
+          serverId,
+          params: { id: "42" },
+        },
+        navigation: { open: vi.fn(), href: () => "#" },
+        slot: () => null,
+      }}
+    >
+      <DataProvider value={host}>
+        {mode === "agent" || mode === "fresh" ? (
+          <AgentConversation
+            row={{
+              serverId,
+              stale: false,
+              value: {
+                agent: {
+                  name: "developer",
+                  image: "team",
+                  digest: "digest",
+                  running: false,
+                  harness: "codex",
+                  current_thread_id: "42",
+                  session_policy: mode === "fresh" ? "fresh" : "persistent",
+                },
+              },
+            }}
+          />
+        ) : mode === "launch" ? (
+          <Launch
+            projects={[{ serverId, server: "Studio A", cwd: "/repo" }]}
+            launch={vi.fn()}
+            loading={false}
+            errors={[]}
+          />
+        ) : mode === "registration" ? (
+          <CreateThread />
+        ) : mode === "thread" ? (
+          <Thread />
+        ) : (
+          <App serverId={serverId} />
+        )}
+      </DataProvider>
+    </WorkspaceProvider>
+  );
+  const app = render(view());
+  return {
+    resources,
+    list,
+    send,
+    environment,
+    update: (s?: string) => app.rerender(view(s)),
+  };
+}
+test("a caret selection preserves the suffix and the selected source, duplicate mentions count once", () => {
+  const { send } = setup();
+  type("please $ch next", 10);
+  key("ArrowDown");
+  key("Enter");
+  expect(input().value).toBe("please $check next");
+  type("please $check next $ch");
+  key("ArrowDown");
+  key("Enter");
+  click("Send");
+  const [change] = send.mock.calls[0];
+  expect(change.add).toHaveLength(1);
+  expect(change).toEqual({ revision: "initial", add: [entries[1].ref] });
+  type("please next");
+  click("Send");
+  expect(send).toHaveBeenLastCalledWith(undefined);
+});
+test("composition, Escape, cancellation and server changes never grant MCP consent", () => {
+  const { send, update } = setup();
+  type("$br");
+  fireEvent.keyDown(input(), { key: "Enter", isComposing: true });
+  expect(input().value).toBe("$br");
+  key("Escape");
+  expect(screen.queryByRole("listbox")).toBeNull();
+  type("$bro");
+  key("Enter");
+  click("Send");
+  expect(screen.getByText(/bin\/server/).textContent).toContain(
+    '["--title","A B"]',
+  );
+  expect(screen.getByText("Revision my1")).toBeTruthy();
+  click("Cancel");
+  expect(send).not.toHaveBeenCalled();
+  click("Send");
+  update("B");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  update();
+  click("Send");
+  click("Allow and send");
+  expect(send).toHaveBeenCalledWith({
+    revision: "initial",
+    add: [entries[2].ref],
+    approved_mcp: [entries[2].ref],
+  });
+});
+test("connected entries precede catalog matches, only additions can be disconnected", () => {
+  const { send, environment, update } = setup();
+  environment.added = [entries[1]];
+  update();
+  type("$ch");
+  expect(screen.getAllByRole("option")[0].textContent).toContain("My Library");
+  key("Enter");
+  click("Send");
+  expect(send).toHaveBeenCalledWith(undefined);
+  click(/Skills/);
+  click(/check.*Disconnect/);
+  expect(send).toHaveBeenCalledWith({
+    id: "42",
+    environment: { revision: "initial", remove: [entries[1].ref] },
+  });
+});
+test.each(["launch", "agent"])(
+  "%s carries the selected skill with the first manual prompt",
+  async (mode) => {
+    const { send } = setup(mode);
+    await waitFor(() => expect(input().disabled).toBe(false));
+    type("use $ch");
+    key("Enter");
+    click(mode === "agent" ? "Run now" : "Start thread and send");
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          environment: {
+            add: [entries[0].ref],
+            ...(mode === "agent" && { revision: "initial" }),
+          },
+        }),
+      ),
+    );
+  },
+);
+test("registration can connect without a message", async () => {
+  const { send } = setup("registration");
+  fireEvent.change(screen.getByLabelText("Directory"), {
+    target: { value: "/repo" },
+  });
+  click(/Skills/);
+  click(/check.*Team.*Add/);
+  click("Close");
+  await waitFor(() => expect(button("Create thread").disabled).toBe(false));
+  click("Create thread");
+  await waitFor(() =>
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ environment: { add: [entries[0].ref] } }),
+    ),
+  );
+});
+test("a rejected send retains files, text and additions without automatic retry", async () => {
+  const { send } = setup("thread");
+  send.mockRejectedValueOnce(new RpcError(-32602, "revision changed"));
+  await waitFor(() => expect(button("Attach files")).toBeTruthy());
+  fireEvent.change(screen.getByLabelText("Choose files"), {
+    target: { files: [new File([], "one.txt")] },
+  });
+  type("$ch");
+  key("Enter");
+  await waitFor(() => expect(button("Send").disabled).toBe(false));
+  click("Send");
+  await screen.findByText(/revision changed/);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send.mock.calls[0][0]).toMatchObject({
+    attachment_batch_id: "batch",
+    environment: { revision: "initial", add: [entries[0].ref] },
+  });
+  expect(input().value.trim()).toBe("$check");
+  expect(button("Remove one.txt")).toBeTruthy();
+});
+test("an active request keeps changes in the draft until a manual send", () => {
+  const { send, environment, update } = setup();
+  environment.state = "wait";
+  update();
+  type("See $ch");
+  key("Enter");
+  click("Send");
+  expect(send).not.toHaveBeenCalled();
+  expect(screen.getByText(/manually after the current turn/)).toBeTruthy();
+  environment.state = "ready";
+  update();
+  expect(send).not.toHaveBeenCalled();
+  type("Please " + input().value);
+  click("Send");
+  expect(send).toHaveBeenLastCalledWith({
+    revision: "initial",
+    add: [entries[0].ref],
+  });
+  type("");
+  click("Send");
+  expect(send).toHaveBeenLastCalledWith(undefined);
+});
+test("editing around a mention does not reopen its menu or swap the source", () => {
+  const { send } = setup();
+  type("See $ch next", 7);
+  key("ArrowDown");
+  key("Enter");
+  fireEvent.select(input(), {
+    target: { selectionStart: 10, selectionEnd: 10 },
+  });
+  expect(screen.queryByRole("listbox")).toBeNull();
+  key("Enter");
+  expect(send).toHaveBeenCalledWith({
+    revision: "initial",
+    add: [entries[1].ref],
+  });
+});
+test("an unresolved name collision blocks Enter until the operator changes the draft", () => {
+  const { send, environment, update } = setup();
+  environment.added = [entries[0]];
+  update();
+  type("$ch");
+  key("ArrowDown");
+  key("Enter");
+  click("Send");
+  expect(send).not.toHaveBeenCalled();
+  expect(screen.getByRole("alert").textContent).toContain(
+    "Rename a local copy",
+  );
+});
+
+test("an idle composer does not scan Stores and a changed revision blocks submission", () => {
+  const { send, list, resources, update } = setup();
+  type("Plain text");
+  expect(list).not.toHaveBeenCalled();
+  type("Check $ch");
+  key("Enter");
+  resources[0] = { ...entries[0], ref: { ...entries[0].ref, revision: "v2" } };
+  update();
+  click("Send");
+  expect(send).not.toHaveBeenCalled();
+  expect(screen.getByRole("alert").textContent).toContain(
+    "changed or is unavailable",
+  );
+});
+test("Fresh uses only the pinned image and the requested additions for one manual run", () => {
+  const { send, environment, update } = setup("fresh");
+  environment.added = [entries[2]];
+  update();
+  click(/Skills/);
+  expect(button(/included.*Included/).disabled).toBe(true);
+  click(/check.*Team.*Add/);
+  click("Close");
+  click("Run now");
+  expect(send).toHaveBeenCalledWith({
+    name: "developer",
+    prompt: "",
+    environment: { add: [entries[0].ref] },
+  });
+});

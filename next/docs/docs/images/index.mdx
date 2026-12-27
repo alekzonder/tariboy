@@ -40,6 +40,29 @@ grants. A new digest pauses persistent resume until you restore the original
 digest or explicitly reset the session.
 Review capabilities and MCP servers before assigning an image.
 
+## Images from threads
+
+In [Library](../modules/ui.mdx#library), source files and built OCI images
+are separate resources. Choose **Create image** below a thread to prepare a
+local source. Supply a role name and optional instructions. The editor
+preselects added skills and MCP servers. Select any native HOME or working
+directory skills individually. An agent role inherits its pinned parent
+digest. Review that parent and its grants before using the result.
+
+The draft excludes messages, attachments, thread permissions and MCP
+approvals. A resource containing private, binary or host-specific data can
+be excluded as a whole. Review the exclusions and every remaining file for
+credentials, environment variables and absolute paths before choosing
+**Save image source**. Filtering alone cannot guarantee portability.
+
+**Build locally** creates a tag on this server. Library builds verify the
+selected revision and its local dependencies within the Store. Prebuilt
+parents must already be present locally and pinned by digest. Pull a
+Registry parent first. A changed input requires review and a new build.
+Check the current digest before replacing a local tag. **New agent** selects
+the built digest. Publishing sources to Git and pushing a built image to a
+Registry each require a separate action.
+
 ## Static prompts
 
 Prompt layers contain files. Remove old `runtime` entries and rebuild

@@ -1,4 +1,8 @@
 import {
+  useEnvironment,
+  type EnvironmentControls,
+} from "./library/environment";
+import {
   createContext,
   useContext,
   useEffect,
@@ -11,6 +15,7 @@ import {
 import {
   createCoreClient,
   type CoreThreadGetResult,
+  type CoreThreadSendParams,
 } from "@tariboy/core-client";
 import type { useConversation, ConversationItem } from "@tariboy/conversation";
 import {
@@ -211,6 +216,17 @@ function ConnectedThread({
 }) {
   useSeen(serverId, thread, true);
 
+  const env = useEnvironment({
+    serverId,
+    threadId: thread.id,
+    draftKey: thread.id,
+    cwd: thread.cwd,
+    harness: thread.harness,
+    draft,
+    setDraft,
+    activity: thread.updated_at,
+    disabled: paused || !!model.delivery || !!thread.archived_at,
+  });
   const notify = useContext(ThreadNotifications);
   const respond = useMutation(threadRespond, {
     serverId,
@@ -220,6 +236,7 @@ function ConnectedThread({
   const cancel = useMutation(threadCancel, { serverId, strategy: "pending" });
   return (
     <ConversationView
+      env={env}
       thread={thread}
       paused={paused}
       opening={opening}
@@ -599,6 +616,7 @@ const harnessNames: Record<string, string> = {
 };
 
 export function ConversationView({
+  env,
   paused = false,
   opening = false,
   selection,
@@ -613,6 +631,7 @@ export function ConversationView({
   decisions,
   readOnly,
 }: {
+  env?: EnvironmentControls;
   readOnly?: string;
   thread: CoreThreadGetResult;
   server: string;
@@ -697,9 +716,12 @@ export function ConversationView({
     } else if (blocked) setDraft(initial.text);
     else void model.send(initial.text);
   }, [initial, model, setDraft, upload, blocked, activeTurn, thread.cwd]);
+  const [applying, setApplying] = useState(false);
   const content = draft.trim() || files.length || selection?.missing;
   const canSend =
     !delivery &&
+    !applying &&
+    !env?.blocked &&
     !initial &&
     !blocked &&
     !upload.uploading &&
@@ -707,12 +729,28 @@ export function ConversationView({
     !!content;
   function submit() {
     if (!canSend) return;
-    if (files.length) void upload.send(draft, files);
-    else {
-      void model.send(draft, undefined, activeTurn);
-      setDraft("");
+    function send(environment?: CoreThreadSendParams["environment"]) {
+      if (environment) {
+        setApplying(true);
+        const sent = files.length
+          ? upload.send(draft, files, undefined, environment)
+          : model.send(draft, undefined, activeTurn, environment);
+        void sent.then((ok) => {
+          setApplying(false);
+          if (ok) {
+            if (!files.length) setDraft("");
+            env?.clear();
+          }
+        });
+      } else if (files.length) void upload.send(draft, files);
+      else {
+        void model.send(draft, undefined, activeTurn);
+        setDraft("");
+      }
+      input.current?.focus();
     }
-    input.current?.focus();
+    if (env) env.prepare(send);
+    else send();
   }
   const differentProject =
     !!delivery?.attachments && delivery.attachments.cwd !== thread.cwd;
@@ -836,13 +874,17 @@ export function ConversationView({
               error={delivery.error}
               server={server}
               message={
-                rejected(delivery.error)
-                  ? delivery.attachments &&
-                    delivery.error.message ===
-                      "unsupported harness operation or setting"
-                    ? "Unload the idle session before retrying attachments."
-                    : "Failed to send · " + delivery.error.message
-                  : "Delivery status unknown. Check the conversation before sending again."
+                delivery.environment
+                  ? "Could not confirm delivery. " +
+                    delivery.error.message +
+                    " Check the conversation before sending again."
+                  : rejected(delivery.error)
+                    ? delivery.attachments &&
+                      delivery.error.message ===
+                        "unsupported harness operation or setting"
+                      ? "Unload the idle session before retrying attachments."
+                      : "Failed to send · " + delivery.error.message
+                    : "Delivery status unknown. Check the conversation before sending again."
               }
             />
             <div
@@ -853,32 +895,36 @@ export function ConversationView({
                 marginBlockStart: "var(--tb-space-8)",
               }}
             >
-              {rejected(delivery.error) && !differentProject && (
+              {!delivery.environment &&
+                rejected(delivery.error) &&
+                !differentProject && (
+                  <Button
+                    variant="outlined"
+                    disabled={
+                      blocked ||
+                      upload.uploading ||
+                      (!!delivery.attachments && !selection?.api)
+                    }
+                    onClick={retry}
+                  >
+                    Retry
+                  </Button>
+                )}
+              {!delivery.environment && (
                 <Button
                   variant="outlined"
+                  onClick={edit}
                   disabled={
-                    blocked ||
-                    upload.uploading ||
-                    (!!delivery.attachments && !selection?.api)
+                    !!draft ||
+                    !!files.length ||
+                    !!selection?.missing ||
+                    differentProject ||
+                    upload.uploading
                   }
-                  onClick={retry}
                 >
-                  Retry
+                  Edit
                 </Button>
               )}
-              <Button
-                variant="outlined"
-                onClick={edit}
-                disabled={
-                  !!draft ||
-                  !!files.length ||
-                  !!selection?.missing ||
-                  differentProject ||
-                  upload.uploading
-                }
-              >
-                Edit
-              </Button>
               <Button
                 variant="outlined"
                 onClick={() => {
@@ -911,7 +957,12 @@ export function ConversationView({
           </div>
         )}
         <Composer
-          disabled={(upload.uploading && !upload.interrupted) || !!initial}
+          disabled={
+            (upload.uploading && !upload.interrupted) ||
+            !!initial ||
+            applying ||
+            !!(delivery?.environment && sending)
+          }
           attachments={
             selection && {
               ...selection,
@@ -921,7 +972,8 @@ export function ConversationView({
           }
           label="Message"
           value={draft}
-          change={setDraft}
+          change={env?.change ?? setDraft}
+          completion={env?.completion}
           submit={submit}
           inputRef={input}
           placeholder={
@@ -976,6 +1028,14 @@ export function ConversationView({
             />
           )}
         </Composer>
+        {env && (
+          <fieldset
+            className="env-lock"
+            disabled={upload.uploading || !!initial || applying}
+          >
+            {env.panel}
+          </fieldset>
+        )}
       </ComposerArea>
     </Session>
   );

@@ -1,3 +1,4 @@
+import { Environment } from "./library/environment";
 import { useRef, useState, type ReactNode } from "react";
 import type { CoreThreadCreateParams } from "@tariboy/core-client";
 import {
@@ -175,12 +176,16 @@ export function Launch({
     open(false);
     requestAnimationFrame(() => input.current?.focus());
   }
-  async function create({
-    harness,
-    model,
-    effort,
-    permission_mode,
-  }: Omit<CoreThreadCreateParams, "cwd">) {
+  async function create(
+    {
+      harness,
+      model,
+      effort,
+      permission_mode,
+      environment,
+    }: Omit<CoreThreadCreateParams, "cwd">,
+    clear: () => void,
+  ) {
     if (
       selection.blocked ||
       !available ||
@@ -196,6 +201,7 @@ export function Launch({
     try {
       const { id } = await mutate({
         cwd: project.cwd,
+        ...(environment && { environment }),
         harness,
         permission_mode,
         ...(model && { model }),
@@ -203,6 +209,7 @@ export function Launch({
         ...(title && { title }),
       });
       if (!form?.isConnected) return;
+      clear();
       write("");
       if (selection.files.length) {
         launch(serverId, id, message, {
@@ -276,62 +283,94 @@ export function Launch({
                       </>
                     }
                   >
-                    <Composer
-                      attachments={
-                        cold
-                          ? {
-                              ...selection,
-                              locked: true,
-                              unavailable: undefined,
-                            }
-                          : selection
-                      }
-                      label="Message"
-                      value={resolving ? "" : draft}
-                      change={write}
-                      inputRef={input}
+                    <Environment
+                      serverId={serverId}
+                      cwd={project?.cwd ?? ""}
+                      harness={params.harness}
+                      draftKey={"newThread/" + workspaceId}
+                      draft={draft}
+                      setDraft={write}
                       disabled={isPending || resolving}
-                      placeholder="Describe a task or ask a question…"
-                      submit={() => {
-                        if (ready && content) void create(params);
-                      }}
                     >
-                      <Choice
-                        className="picker"
-                        {...harness}
-                        placeholder={cold || harness.placeholder}
-                      >
-                        <HarnessMark name={harnessName(params.harness)} />
-                      </Choice>
-                      <Choice
-                        key={"model:" + params.harness}
-                        className="picker model"
-                        {...model}
-                        placeholder={cold || model.placeholder}
-                      />
-                      <Choice
-                        key={"effort:" + params.harness}
-                        className="picker"
-                        {...effort}
-                        placeholder={cold || effort.placeholder}
-                      />
-                      {content ? (
-                        <SendButton
-                          label="Start thread and send"
-                          busy={isPending}
-                          disabled={!ready || selection.blocked}
-                        />
-                      ) : (
-                        <IconButton
-                          variant="send"
-                          icon={ArrowUpRight}
-                          label="Create empty thread"
-                          busy={isPending}
-                          disabled={!ready || selection.blocked}
-                          onClick={() => void create(params)}
-                        />
-                      )}
-                    </Composer>
+                      {(env) => {
+                        const start = () =>
+                          env.prepare(
+                            (environment) =>
+                              void create(
+                                { ...params, environment },
+                                env.clear,
+                              ),
+                          );
+                        return (
+                          <>
+                            <Composer
+                              attachments={
+                                cold
+                                  ? {
+                                      ...selection,
+                                      locked: true,
+                                      unavailable: undefined,
+                                    }
+                                  : selection
+                              }
+                              label="Message"
+                              value={resolving ? "" : draft}
+                              change={env.change}
+                              completion={env.completion}
+                              inputRef={input}
+                              disabled={isPending || resolving}
+                              placeholder="Describe a task or ask a question…"
+                              submit={() => {
+                                if (ready && content) start();
+                              }}
+                            >
+                              <Choice
+                                className="picker"
+                                {...harness}
+                                placeholder={cold || harness.placeholder}
+                              >
+                                <HarnessMark
+                                  name={harnessName(params.harness)}
+                                />
+                              </Choice>
+                              <Choice
+                                key={"model:" + params.harness}
+                                className="picker model"
+                                {...model}
+                                placeholder={cold || model.placeholder}
+                              />
+                              <Choice
+                                key={"effort:" + params.harness}
+                                className="picker"
+                                {...effort}
+                                placeholder={cold || effort.placeholder}
+                              />
+                              {content ? (
+                                <SendButton
+                                  label="Start thread and send"
+                                  busy={isPending}
+                                  disabled={
+                                    !ready || selection.blocked || env.blocked
+                                  }
+                                />
+                              ) : (
+                                <IconButton
+                                  variant="send"
+                                  icon={ArrowUpRight}
+                                  label="Create empty thread"
+                                  busy={isPending}
+                                  disabled={
+                                    !ready || selection.blocked || env.blocked
+                                  }
+                                  onClick={() => start()}
+                                />
+                              )}
+                            </Composer>
+                            {env.panel}
+                          </>
+                        );
+                      }}
+                    </Environment>
                     {feedback}
                     {error && (
                       <ActionError

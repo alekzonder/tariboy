@@ -227,6 +227,25 @@ Set `thread_idle_timeout: 15m` in YAML, `--thread-idle-timeout` or
 `TARIBOY_THREAD_IDLE_TIMEOUT` for newly launched shims. Zero selects the
 15 minute default. A detached shim enforces its original timeout.
 
+## Thread resources
+
+Migration 6 adds `thread_resources` in `core.db`. It stores the current
+selection and per-run snapshots. A change must match the thread’s current
+revision. A manual launch reserves its selection before startup and
+publishes it only after the required launch or delivery confirmation.
+Explicit configuration can change the selection without sending a message.
+
+My Library lives in `library/` under the daemon base. Store registrations
+are shared with tbox. Verified copies of additions live under
+`thread-resources/THREAD/REVISION` in the base or the owning agent directory.
+Changing or removing a source leaves existing pins intact. Native discovery
+and the image digest stay separate. Protect these files with the database.
+Forks, new Fresh sessions and reset sessions start without the old additions.
+
+Pending selections stay in the operator’s browser, scoped to the verified
+server address, installation, principal and draft. An automatic run cannot
+consume a draft or grant MCP approval.
+
 ## Thread attachments
 
 Migration 4 adds the `attachments` table in `core.db`. Back up the base

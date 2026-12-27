@@ -28,7 +28,7 @@ import {
 import { actions } from "./commands";
 import { Fields } from "./create";
 import { useFiles } from "./attachments";
-import { useDraft } from "./delivery";
+import { useDraft, useEnvironmentDraft } from "./delivery";
 import { ActionError } from "./permissions";
 
 export function changedSettings(
@@ -75,6 +75,7 @@ export function ThreadAction() {
     strategy: "confirmed",
   });
   const [, setDraft] = useDraft(target.serverId, id);
+  const [, clearResources] = useEnvironmentDraft(target.serverId, id);
   const files = useFiles(
     target.serverId,
     server,
@@ -112,6 +113,7 @@ export function ThreadAction() {
       if (action === "delete") {
         await remove.mutate({ id });
         setDraft("");
+        clearResources("");
         files.change([]);
         if (root.current) open("core.threads");
         return;
