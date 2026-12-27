@@ -347,18 +347,38 @@ test("a delayed start preserves the new draft", async () => {
     "new draft",
   );
 });
-test("a permission retired during revalidation cannot be sent", async () => {
+async function answerDuringWatchUpdate(next: CoreThreadGetResult) {
   const app = setup(running);
   const late = Promise.withResolvers<CoreThreadGetResult>();
-  app.state.thread = { ...thread, permissions: [permission] };
+  app.state.fresh = app.state.thread = { ...thread, permissions: [permission] };
   app.update();
   await screen.findByText("live conversation");
   app.rpc.call.mockReturnValueOnce(late.promise);
   click(/Allow once/);
-  app.state.thread = thread;
+  app.state.thread = next;
   app.update();
-  await act(async () => late.resolve({ ...thread, permissions: [permission] }));
-  expect(app.writes).not.toHaveBeenCalled();
+  await act(async () => late.resolve(app.state.fresh));
+  return app.writes;
+}
+test("an equivalent watch update during revalidation sends the permission once", async () => {
+  const writes = await answerDuringWatchUpdate(
+    structuredClone({ ...thread, permissions: [permission] }),
+  );
+  expect(writes).toHaveBeenCalledTimes(1);
+  expect(writes).toHaveBeenCalledWith("core.iteration.respond", {
+    id: "42",
+    permission: "p",
+    choice: "yes",
+  });
+});
+test.each<[string, CoreThreadGetResult]>([
+  ["permission", thread],
+  ["choice", { ...thread, permissions: [{ ...permission, Options: [] }] }],
+  ["request", { ...thread, permissions: [permission], request_id: "new" }],
+  ["run", { ...thread, permissions: [permission], run_id: "43" }],
+])("a %s retired during revalidation cannot be sent", async (_, next) => {
+  const writes = await answerDuringWatchUpdate(next);
+  expect(writes).not.toHaveBeenCalled();
 });
 test("an unconfirmed permission is never replayed", async () => {
   const app = setup(running);
