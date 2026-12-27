@@ -232,6 +232,9 @@ func (c Config) codexFlags() []string {
 			"-c", "model_providers.tariboy.base_url="+strconv.Quote(c.Proxy.BaseURL),
 			"-c", auth,
 			"-c", `model_providers.tariboy.wire_api="responses"`)
+		if c.codexWebSockets() {
+			args = append(args, "-c", "model_providers.tariboy.supports_websockets=true")
+		}
 	}
 	if c.Effort != "" {
 		args = append(args, "-c", "model_reasoning_effort="+strconv.Quote(c.Effort))

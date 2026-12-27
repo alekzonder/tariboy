@@ -60,6 +60,8 @@ type Proxy struct {
 	inflight     map[string]int
 	auditFailed  map[Owner]bool
 	slots        chan struct{}
+	socketSlots  chan struct{}
+	sockets      sync.WaitGroup
 	stopped      chan struct{}
 	failed       atomic.Bool
 	cancel       context.CancelFunc
@@ -119,7 +121,7 @@ func Open(base string, cfg Config) (*Proxy, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	p := &Proxy{listener: ln.(*net.TCPListener), inflight: make(map[string]int), auditFailed: make(map[Owner]bool), db: db, cfg: cfg, cancel: cancel, slots: make(chan struct{}, 16), stopped: make(chan struct{})}
+	p := &Proxy{listener: ln.(*net.TCPListener), inflight: make(map[string]int), auditFailed: make(map[Owner]bool), db: db, cfg: cfg, cancel: cancel, slots: make(chan struct{}, 16), socketSlots: make(chan struct{}, 128), stopped: make(chan struct{})}
 	if cfg.AutoPricing && cfg.InputPerMillion == 0 && cfg.OutputPerMillion == 0 {
 		p.startPricing(ctx, filepath.Join(base, "litellm.json"), http.DefaultTransport)
 	}
@@ -391,7 +393,10 @@ func (p *Proxy) totalUsage(ctx context.Context, q *goqu.SelectDataset) (Usage, e
 }
 
 func (p *Proxy) Close() error {
+	// Stop socket registration before waiting for hijacked HTTP connections.
+	p.audit.Lock()
 	p.cancel()
+	p.audit.Unlock()
 	p.priceRefresh.Wait()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -400,6 +405,7 @@ func (p *Proxy) Close() error {
 		p.server.Close()
 	}
 	<-p.stopped
+	p.sockets.Wait()
 	return errors.Join(err, p.db.Close())
 }
 

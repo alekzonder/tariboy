@@ -85,6 +85,70 @@ func TestBoundRoutes(t *testing.T) {
 	}
 }
 
+func TestCodexTurnStateRoundTrip(t *testing.T) {
+	const prompt = `{"model":"example","prompt_cache_key":"stable","input":[]}`
+	const sticky = "test-sticky"
+	for _, tc := range []struct {
+		name, path, contentType string
+	}{
+		{"sse", "/responses", "text/event-stream"},
+		{"compact", "/responses/compact", "application/json"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body, err := io.ReadAll(r.Body)
+				if err != nil || string(body) != prompt {
+					t.Error("proxy changed the Responses request")
+				}
+				cached := 0
+				if r.Header.Get("X-Codex-Turn-State") == sticky {
+					cached = 1024
+				}
+				w.Header().Set("X-Codex-Turn-State", sticky)
+				w.Header().Set("Content-Type", tc.contentType)
+				usage := fmt.Sprintf(`{"input_tokens":2048,"input_tokens_details":{"cached_tokens":%d}}`, cached)
+				if tc.name == "sse" {
+					fmt.Fprintf(w, "data: {\"type\":\"response.completed\",\"response\":{\"usage\":%s}}\n\n", usage)
+				} else {
+					fmt.Fprintf(w, `{"usage":%s}`, usage)
+				}
+			}))
+			defer up.Close()
+			p := start(t, filepath.Join(t.TempDir(), "state"), Config{})
+			owner := Owner{Thread: "a"}
+			base := bindRoutes(t, p, owner, "run", map[string]Route{"": {Provider: "codex", BaseURL: up.URL}})
+			hc := &http.Client{Timeout: 5 * time.Second}
+			var state string
+			for range 2 {
+				req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, base+tc.path, strings.NewReader(prompt))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if state != "" {
+					req.Header.Set("X-Codex-Turn-State", state)
+				}
+				resp, err := hc.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = io.Copy(io.Discard, resp.Body)
+				resp.Body.Close()
+				if err != nil || resp.StatusCode != http.StatusOK {
+					t.Fatalf("Responses status %d, read error %v", resp.StatusCode, err)
+				}
+				state = resp.Header.Get("X-Codex-Turn-State")
+				if state != sticky {
+					t.Fatalf("turn state = %q, want %q", state, sticky)
+				}
+			}
+			u, err := p.UsageOwner(t.Context(), owner)
+			if err != nil || u.CacheReadTokens != 1024 {
+				t.Fatalf("expected a cache read on replay, got %+v, %v", u, err)
+			}
+		})
+	}
+}
+
 func TestRouteValidation(t *testing.T) {
 	p := start(t, filepath.Join(t.TempDir(), "state"), Config{})
 	for _, routes := range []map[string]Route{

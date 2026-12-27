@@ -47,18 +47,22 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) {
 		o = Owner{Thread: iteration}
 	}
 	c := Call{Owner: o, Started: time.Now(), Status: "busy", Bodies: p.cfg.TranscriptBodies}
+	route, ok := p.resolve(r, bindings, "/"+suffix, &c)
+	if ok && c.Route == "/v1/responses" && r.Method == http.MethodGet {
+		p.forwardCodexSocket(w, r, token, route, c, lease.Select(goqu.V(1)))
+		return
+	}
 	defer p.finalize(r.Context(), token, &c, presentedSecrets(r.Header)...)
+	if !ok {
+		c.Status = "rejected"
+		http.Error(w, "unsupported provider endpoint", http.StatusNotFound)
+		return
+	}
 	select {
 	case p.slots <- struct{}{}:
 		defer func() { <-p.slots }()
 	default:
 		http.Error(w, "proxy busy", http.StatusServiceUnavailable)
-		return
-	}
-	route, ok := p.resolve(r, bindings, "/"+suffix, &c)
-	if !ok {
-		c.Status = "rejected"
-		http.Error(w, "unsupported provider endpoint", http.StatusNotFound)
 		return
 	}
 	p.forward(w, r, token, route, bindings == "", &c)
@@ -121,9 +125,15 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, token string, ro
 		return
 	}
 	body := bufio.NewReader(resp.Body)
-	if c.Route != "/v1/models" && resp.StatusCode == 200 && isEventStream(resp.Header, c.Route, body) {
-		p.forwardStream(w, body, c)
-		return
+	if c.Route != "/v1/models" && resp.StatusCode == http.StatusOK {
+		if route.Provider == "codex" {
+			// Codex replays this value to keep requests in the same turn on the same upstream.
+			copyHeaders(w.Header(), resp.Header, "X-Codex-Turn-State")
+		}
+		if isEventStream(resp.Header, c.Route, body) {
+			p.forwardStream(w, body, c)
+			return
+		}
 	}
 	p.forwardJSON(w, body, c)
 }

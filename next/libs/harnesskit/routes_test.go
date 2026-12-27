@@ -291,3 +291,20 @@ esac`)
 		t.Fatal("catalog database was not isolated or removed", err)
 	}
 }
+
+func TestCodexWebSocketLaunch(t *testing.T) {
+	const flag = "model_providers.tariboy.supports_websockets=true"
+	for _, mode := range []string{"exec", "tmux"} {
+		c := Config{Harness: "codex", Mode: mode, Proxy: &Proxy{
+			BaseURL: "http://127.0.0.1:4567/public/v1",
+			Routes:  map[string]Route{"": {Provider: "codex", BaseURL: openAIBase}},
+		}}
+		if !slices.Contains(c.codexFlags(), flag) {
+			t.Fatalf("%s: standard OpenAI route must use WebSockets", mode)
+		}
+		c.Proxy.Routes[""] = Route{Provider: "codex", BaseURL: "https://example.org/v1"}
+		if slices.Contains(c.codexFlags(), flag) {
+			t.Fatalf("%s: WebSocket enabled for an unverified upstream", mode)
+		}
+	}
+}

@@ -32,6 +32,21 @@ and start with fresh [state](architecture/state-model.mdx). Remove
 old TARIBOY_* overrides from the launch environment. Never synthesize
 a VERSION marker. No data migration is provided.
 
+## Changes in 0.929.2
+
+Codex uses a persistent WebSocket through the local AI proxy on standard
+OpenAI routes. Repeated model calls within a turn can reuse the cached
+context. Proxy usage and transcripts include each response. Compatible
+custom endpoints continue to use HTTP.
+
+The matching UI Host adds [thread archiving](modules/ui.mdx#archive-threads)
+and separates pending requests from recent notifications. New unnamed
+Codex threads can use a model-generated title.
+
+Back up the 0.929.1 database before upgrading. Core migration 5 adds
+thread archiving. To use the new transport in a loaded thread, unload
+the idle thread after upgrading and send the next message.
+
 ## Changes in 0.929.1
 
 In the [web conversation](modules/ui.mdx#sending-messages), Home and End

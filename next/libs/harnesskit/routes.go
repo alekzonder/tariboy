@@ -32,6 +32,14 @@ var (
 
 func (c Config) nativeProxy() bool { return c.Proxy != nil && c.Proxy.Routes != nil }
 
+func (c Config) codexWebSockets() bool {
+	if !c.nativeProxy() {
+		return false
+	}
+	base := c.Proxy.Routes[""].BaseURL
+	return base == "" || base == openAIBase
+}
+
 // PublicProxyEndpoint reports which clients require a process-bound public
 // address instead of a private bearer lease because they use argv.
 func (c Config) PublicProxyEndpoint() bool {
