@@ -53,7 +53,7 @@ func (m *workspace) receiveLists(x listUpdate) tea.Cmd {
 		}
 		before, _ := m.current().settings.(core.Thread)
 		m.replaceRows(v)
-		if after, ok := m.current().settings.(core.Thread); ok && after.RequestID != before.RequestID {
+		if after, ok := m.current().settings.(core.Thread); ok && (after.RequestID != before.RequestID || after.ArchivedAt != before.ArchivedAt) {
 			m.renderFeed()
 		}
 		if m.selected.kind == "agent" {
