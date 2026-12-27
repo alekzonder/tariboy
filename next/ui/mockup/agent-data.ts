@@ -1,5 +1,6 @@
 import { files, type Entry } from "@tariboy/design-system";
 export const images = ["basic", "developer", "docs"];
+export const efforts = ["Low", "Medium", "High"];
 export const harnesses = [
   { name: "Codex", models: ["GPT-5.4", "GPT-5.3 Codex"] },
   { name: "Claude Code", models: ["Opus 4.6", "Sonnet 4.6"] },

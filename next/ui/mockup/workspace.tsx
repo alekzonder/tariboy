@@ -2,6 +2,7 @@
 import { AgentWork, AgentImage } from "./agent-work";
 import {
   images,
+  efforts,
   harnesses,
   initialActivity,
   newAgent,
@@ -210,7 +211,7 @@ function ThreadComposer({
         <Picker
           label="Effort"
           value={effort}
-          options={["Low", "Medium", "High"]}
+          options={efforts}
           change={(effort) => onChange({ ...config, effort })}
         />
         <SendButton label="Send message" disabled={!text.trim()} />
