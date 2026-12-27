@@ -83,19 +83,30 @@ test("Library selection, MCP review and image creation stay on the selected serv
     await expect.poll(added).toEqual([skill.ref]);
     await expect(input).toHaveValue("");
     await expect(page.getByText(/^Read [0-9a-f]{12}$/)).toBeVisible();
+    // The final text can arrive before the idle environment and its watch update.
+    await expect
+      .poll(async () => (await server.thread.environment({ id })).state)
+      .toBe("ready");
     await button(/^MCP/).click();
-    await button(/playwright.*Connect/).click();
+    const connect = button(/playwright.*Connect/);
+    await expect(connect).toBeEnabled();
+    await connect.click();
     const consent = page.getByRole("dialog", { name: "Connect playwright?" });
     await expect(consent).toContainText(mcp.ref.revision);
     await expect(consent).toContainText('["--label","a b"]');
     await button("Cancel").click();
     expect(await added()).toEqual([skill.ref]);
-    await button(/playwright.*Connect/).click();
+    await connect.click();
+    await expect(consent).toContainText(mcp.ref.revision);
     await button("Allow and connect").click();
     await expect.poll(added).toEqual([skill.ref, mcp.ref]);
-    await button(/playwright.*Disconnect/).click();
+    const disconnect = button(/playwright.*Disconnect/);
+    await expect(disconnect).toBeEnabled();
+    await disconnect.click();
     await expect.poll(added).toEqual([skill.ref]);
+    await expect(connect).toBeEnabled();
     await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await button("Create image from thread").click();
     await page.getByLabel("Image name").fill("reviewer");
     await expect(

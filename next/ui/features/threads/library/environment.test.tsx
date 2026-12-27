@@ -223,7 +223,11 @@ function setup(mode = "editor") {
           />
         ) : mode === "launch" ? (
           <Launch
-            projects={[{ serverId, server: "Studio A", cwd: "/repo" }]}
+            projects={["/repo", "/other"].map((cwd) => ({
+              serverId,
+              server: "Studio A",
+              cwd,
+            }))}
             launch={vi.fn()}
             loading={false}
             errors={[]}
@@ -443,4 +447,82 @@ test("Fresh uses only the pinned image and the requested additions for one manua
     prompt: "",
     environment: { add: [entries[0].ref] },
   });
+});
+
+test("a sentence-ending period preserves the chosen reference", () => {
+  const { send } = setup();
+  type("Run $ch");
+  key("ArrowDown");
+  key("Enter");
+  type("Run $check");
+  type("Run $check.");
+  expect(screen.queryByRole("listbox")).toBeNull();
+  key("Enter");
+  expect(send).toHaveBeenCalledWith({
+    revision: "initial",
+    add: [entries[1].ref],
+  });
+});
+
+test("switching CWD cannot replace a mentioned native skill with its namesake", async () => {
+  const { send, resources } = setup("launch");
+  const native = (cwd: string) => ({
+    ...entries[0],
+    ref: { ...entries[0].ref, source_id: "cwd:" + cwd },
+  });
+  resources.unshift(native("repo"));
+  await waitFor(() => expect(input().disabled).toBe(false));
+  type("Use $ch");
+  key("Enter");
+  expect(input().value).toBe("Use $check ");
+  resources[0] = native("other");
+  click(/other/);
+  click("Start thread and send");
+  expect(send).not.toHaveBeenCalled();
+  expect(screen.getByRole("alert").textContent).toContain(
+    "no longer connected",
+  );
+  fireEvent.select(input(), {
+    target: { selectionStart: 7, selectionEnd: 7 },
+  });
+  key("Enter");
+  click("Start thread and send");
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+  expect(send.mock.calls[0][0].cwd).toBe("/other");
+  expect(send.mock.calls[0][0].environment).toBeUndefined();
+});
+
+test("a disconnected mention cannot silently reconnect from the catalog", () => {
+  const { send, environment, update } = setup();
+  environment.added = [entries[1]];
+  update();
+  type("Run $ch");
+  key("Enter");
+  environment.added = [];
+  update();
+  click("Send");
+  expect(send).not.toHaveBeenCalled();
+  expect(screen.getByRole("alert").textContent).toContain(
+    "no longer connected",
+  );
+  type("Run");
+  click("Send");
+  expect(send).toHaveBeenCalledWith(undefined);
+});
+
+test("sending an already connected mention clears its range with the draft", async () => {
+  const { send, environment, update } = setup("thread");
+  environment.added = [entries[1]];
+  update();
+  send.mockImplementation((p) => p);
+  await waitFor(() => expect(button("Attach files")).toBeTruthy());
+  type("Run $ch");
+  key("Enter");
+  await waitFor(() => expect(button("Send").disabled).toBe(false));
+  click("Send");
+  await waitFor(() => expect(input().value).toBe(""));
+  expect(send.mock.calls[0][0].environment).toBeUndefined();
+  expect(screen.queryByText("Clear invalid selection")).toBeNull();
+  type("Next");
+  expect(button("Send").disabled).toBe(false);
 });

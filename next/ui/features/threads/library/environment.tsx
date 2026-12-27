@@ -36,7 +36,7 @@ import "./environment.css";
 
 type Change = CoreThreadConfigureParams["environment"];
 type Action = (env?: Change) => void;
-type Candidate = { entry: Entry; start?: number };
+type Candidate = { entry: Entry; start?: number; connected?: boolean };
 type Props = {
   serverId: string;
   threadId?: string;
@@ -69,17 +69,17 @@ function shifted(items: Candidate[], before: string, after: string) {
     before.at(-1 - right) === after.at(-1 - right)
   )
     right++;
-  return items.flatMap<Candidate>(({ entry, start }) => {
+  return items.flatMap<Candidate>(({ entry, start, connected }) => {
     if (start === undefined) return [{ entry, start }];
     const end = start + entry.name.length + 1;
     if (start >= before.length - right) start += after.length - before.length;
     else if (end > left) return [];
     if (
       (start && token.test(after[start - 1])) ||
-      token.test(after[start + entry.name.length + 1] ?? "")
+      /^\.*[\p{L}\p{N}_-]/u.test(after.slice(start + entry.name.length + 1))
     )
       return [];
-    return [{ entry, start }];
+    return [{ entry, start, connected }];
   });
 }
 
@@ -265,6 +265,7 @@ export function useEnvironment({
       !parsed.every(
         (c) =>
           typeof c.entry?.name === "string" &&
+          (c.connected === undefined || typeof c.connected === "boolean") &&
           (c.start === undefined ||
             (Number.isSafeInteger(c.start) && c.start >= 0)) &&
           typeof c.entry.ref?.path === "string" &&
@@ -285,7 +286,13 @@ export function useEnvironment({
   const selected = items
     .map((c) => c.entry)
     .filter((e, i, all) => all.findIndex((t) => sameResource(t, e)) === i);
-  const pending = selected.filter((e) => !has(connected, e));
+  const mentioned = items.filter((c) => c.connected).map((c) => c.entry);
+  const disconnected = mentioned.find(
+    (e) => !connected.some((t) => t.name === e.name && sameResource(t, e)),
+  );
+  const pending = selected.filter(
+    (e) => !has(connected, e) && !has(mentioned, e),
+  );
   const busy = disabled || configure.isPending;
   const loading = threadId ? !env : !!agent && (!image.data || !!image.stale);
   const issue =
@@ -301,6 +308,7 @@ export function useEnvironment({
           ? "Changing resources unloads this session. It resumes on your next message."
           : "";
   const unavailable =
+    !!disconnected ||
     staleMention ||
     invalid ||
     selected.some(
@@ -322,6 +330,7 @@ export function useEnvironment({
         ? JSON.stringify(next, [
             "entry",
             "start",
+            "connected",
             "ref",
             "name",
             "kind",
@@ -361,7 +370,16 @@ export function useEnvironment({
     const apply: Action = (environment) => {
       if (environment)
         void configure.mutate({ id: threadId, environment }).then(() => {
-          persist(items.filter((c) => !sameResource(c.entry, entry)));
+          if (!remove)
+            persist(
+              items.flatMap((c) =>
+                !sameResource(c.entry, entry)
+                  ? [c]
+                  : c.start === undefined
+                    ? []
+                    : [{ ...c, connected: true }],
+              ),
+            );
           refresh();
         }, refresh);
     };
@@ -413,8 +431,12 @@ export function useEnvironment({
     const suffix = draft.slice(cursor).replace(/^[\p{L}\p{N}_.-]*/u, "");
     const insertion = "$" + entry.name + (suffix ? "" : " ");
     const text = draft.slice(0, start) + insertion + suffix;
-    const next = shifted(items, draft, text);
-    if (!has(connected, entry)) next.push({ entry, start });
+    const next = shifted(
+      items.filter((c) => c.start !== start),
+      draft,
+      text,
+    );
+    next.push({ entry, start, connected: has(connected, entry) });
     persist(next);
     setDraft(text);
     move(undefined);
@@ -431,12 +453,15 @@ export function useEnvironment({
     input.current = el;
     const pos = el.selectionStart;
     point(0);
-    const selected = items.some(
-      ({ entry, start }) =>
-        start !== undefined &&
-        start + 1 + entry.name.length === pos &&
-        el.value.startsWith("$" + entry.name, start),
-    );
+    const selected = items.some(({ entry, start }) => {
+      if (start === undefined) return false;
+      const end = start + 1 + entry.name.length;
+      return (
+        pos >= end &&
+        /^\.*$/.test(el.value.slice(end, pos)) &&
+        el.value.startsWith("$" + entry.name, start)
+      );
+    });
     move(
       !composing.current && !selected && pos === el.selectionEnd
         ? pos
@@ -489,7 +514,13 @@ export function useEnvironment({
   };
   const notice =
     error ||
-    (pending.length && issue?.message) ||
+    ((pending.length || disconnected) && issue?.message) ||
+    (disconnected &&
+      !loading &&
+      (threadId || data) &&
+      "$" +
+        disconnected.name +
+        " is no longer connected. Remove the mention or select it again.") ||
     (unavailable && !loading && data
       ? "A selected resource changed or is unavailable. Remove it and select the current version."
       : "");
@@ -698,6 +729,7 @@ export function useEnvironment({
     change,
     prepare,
     clear,
+    hasSelection: !!selected.length,
     blocked,
   };
 }
