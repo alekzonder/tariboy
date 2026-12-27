@@ -316,15 +316,11 @@ function Live({
   if (!thread) return <Skeleton label="Loading conversation…" />;
   if (!matches(thread))
     return <p role="status">Waiting for the current iteration…</p>;
+  const sameRequest = (t?: CoreThreadGetResult) =>
+    matches(t) && t?.request_id === thread.request_id;
   const refresh = async () => {
     const fresh = await threadGet.bind(rpc)({ id });
-    if (
-      !matches(fresh) ||
-      fresh.request_id !== thread.request_id ||
-      live.current !== thread
-    )
-      return { ...fresh, permissions: [] };
-    return fresh;
+    return sameRequest(fresh) ? fresh : { ...fresh, permissions: [] };
   };
   return (
     <ConversationView
@@ -347,13 +343,16 @@ function Live({
         isPending: respond.isPending,
         async respond({ permission, choice }) {
           const fresh = await refresh();
-          if (
-            live.current !== thread ||
-            !fresh.permissions?.some(
+          const pending = (t?: CoreThreadGetResult) =>
+            t?.permissions?.some(
               (p) =>
                 p.PermissionID === permission &&
                 p.Options?.some((o) => o.id === choice),
-            )
+            );
+          if (
+            !sameRequest(live.current) ||
+            !pending(live.current) ||
+            !pending(fresh)
           )
             throw Error("Permission is no longer pending.");
           try {
