@@ -84,10 +84,13 @@ export function Preview({
           enabled: !!serverId,
           async queryFn() {
             if (method === "core.image.list") return images;
-            if (method === "core.image.inspect")
-              return images.find(
+            if (method === "core.image.inspect") {
+              const image = images.find(
                 (image) => "sha256:" + image.digest === params.ref,
               );
+              if (!image) throw Error("Image unavailable");
+              return image;
+            }
             if (method === "core.harness.list")
               return ["codex", "opencode"].map((Harness) => ({
                 Harness,

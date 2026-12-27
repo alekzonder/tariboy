@@ -20,6 +20,14 @@ import {
   type AgentRow,
 } from "../features/threads/agents/activity";
 
+Object.assign(HTMLDialogElement.prototype, {
+  showModal(this: HTMLDialogElement) {
+    this.open = true;
+  },
+  close(this: HTMLDialogElement) {
+    this.open = false;
+  },
+});
 afterEach(() => {
   cleanup();
   history.replaceState(null, "", "/");
@@ -89,12 +97,20 @@ test("same names stay separate", async () => {
   fireEvent.click(
     agents.getByRole("button", { name: "Pin developer · Studio B" }),
   );
+  const [firstPin] = threads.getAllByRole("button", {
+    name: /^Pin Review release notes/,
+  });
+  const pins = within(screen.getByRole("navigation", { name: "Pinned" }));
+  fireEvent.click(firstPin);
+  expect(threads.getByRole("heading", { name: "Today" })).toBeTruthy();
+  fireEvent.click(
+    pins.getByRole("button", { name: /^Unpin Review release notes/ }),
+  );
   fireEvent.click(
     threads.getByRole("button", {
       name: "Pin Review release notes · Studio A",
     }),
   );
-  const pins = within(screen.getByRole("navigation", { name: "Pinned" }));
   expect(pins.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual([
     "/w/default/s/A/threads/1",
     "/w/default/s/B/agents/developer",
@@ -127,6 +143,56 @@ const busy = {
     status: "running",
   },
 };
+
+test("an open grant edit sees a revocation while another agent's permission read is pending", async () => {
+  const developer = {
+    ...agent,
+    execution_mode: "session",
+    capabilities: ["mail"],
+  };
+  const app = setup({ ...first, items: [{ agent: developer }] }, true);
+  const call = app.client.call.bind(app.client);
+  const gate = Promise.withResolvers<void>();
+  const rpc = vi
+    .spyOn(app.client, "call")
+    .mockImplementation(async (...args) => {
+      if (args[0] === "core.image.list") return [];
+      if (args[0] === "core.image.inspect")
+        return { digest: agent.digest, capabilities: ["mail", "tasks"] };
+      if (args[0] !== "core.thread.get") return call(...args);
+      await gate.promise;
+      return { id: "thread", run_id: "run" };
+    });
+  app.show();
+  fireEvent.click(await screen.findByText("developer"));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Agent settings" }),
+  );
+  fireEvent.click(await screen.findByRole("checkbox", { name: "tasks" }));
+  const save = screen.getByRole<HTMLButtonElement>("button", {
+    name: "Save changes",
+  });
+  await waitFor(() => expect(save.disabled).toBe(false));
+  act(() =>
+    app.update({ revision: BigInt(2), items: [busy, { agent: developer }] }),
+  );
+  await waitFor(() =>
+    expect(rpc.mock.calls.some(([m]) => m === "core.thread.get")).toBe(true),
+  );
+  act(() =>
+    app.update({
+      revision: BigInt(3),
+      items: [busy, { agent: { ...developer, capabilities: [] } }],
+    }),
+  );
+  await waitFor(() => expect(save.disabled).toBe(true));
+  fireEvent.submit(save.form!);
+  expect(rpc.mock.calls.some(([m]) => m === "core.agent.update")).toBe(false);
+  gate.resolve();
+  await waitFor(() =>
+    expect(app.rows()[1].value.agent.capabilities).toEqual([]),
+  );
+});
 
 test("a queued run change invalidates only the affected agent during a delayed scan", async () => {
   const page = { ...first, items: [busy, ...first.items] };
@@ -296,14 +362,6 @@ test("checks permissions beyond page one with bounded reads and a single activit
 });
 
 test("agent filters and palette results open the right server", async () => {
-  Object.assign(HTMLDialogElement.prototype, {
-    showModal(this: HTMLDialogElement) {
-      this.open = true;
-    },
-    close(this: HTMLDialogElement) {
-      this.open = false;
-    },
-  });
   const app = setup();
   app.show();
   fireEvent.click(await screen.findByRole("link", { name: "All agents" }));

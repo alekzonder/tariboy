@@ -62,13 +62,22 @@ async function readActivity(
   return { items, revision: first.revision, approvals, staleAgents, error };
 }
 
+export function grantsChanged(previous: string[] = [], grants: string[] = []) {
+  return (
+    previous.length !== grants.length ||
+    grants.some((g) => !previous.includes(g))
+  );
+}
+
 // A newer first page can contradict a scan before its permission reads finish.
 function invalidate(snapshot: Snapshot, page?: Page) {
-  if (!page) return snapshot;
+  if (!page || !snapshot.items) return snapshot;
   const newer = new Map(page.items?.map((item) => [item.agent.name, item]));
-  const changed: string[] = [];
-  for (const { agent, latest } of snapshot.items ?? []) {
-    if (page.next && agent.name > page.next) continue;
+  const stale = new Set(snapshot.staleAgents);
+  let grantsUpdated = false;
+  const items = snapshot.items.map((item) => {
+    const { agent, latest } = item;
+    if (page.next && agent.name > page.next) return item;
     const row = newer.get(agent.name);
     if (
       !row ||
@@ -79,14 +88,16 @@ function invalidate(snapshot: Snapshot, page?: Page) {
       resetReason(row.agent) !== resetReason(agent) ||
       row.agent.running !== agent.running ||
       row.agent.digest !== agent.digest
-    )
-      changed.push(agent.name);
-  }
-  return changed.length
-    ? {
-        ...snapshot,
-        staleAgents: [...(snapshot.staleAgents ?? []), ...changed],
-      }
+    ) {
+      stale.add(agent.name);
+    } else if (grantsChanged(agent.capabilities, row.agent.capabilities)) {
+      grantsUpdated = true;
+      return row;
+    }
+    return item;
+  });
+  return grantsUpdated || stale.size !== (snapshot.staleAgents?.length ?? 0)
+    ? { ...snapshot, items, staleAgents: [...stale] }
     : snapshot;
 }
 
@@ -113,7 +124,10 @@ const activity: WatchOperation<CoreAgentActivityParams, Snapshot> = {
           pending = page;
           if (published) {
             const checked = invalidate(published, page);
-            if (checked !== published) next(checked);
+            if (checked !== published) {
+              published = checked;
+              next(checked);
+            }
           }
           if (running) return;
           running = true;
@@ -122,8 +136,8 @@ const activity: WatchOperation<CoreAgentActivityParams, Snapshot> = {
             pending = undefined;
             const result = await readActivity(client, first, signal);
             if (signal.aborted) return;
-            published = result;
-            next(invalidate(result, pending));
+            published = invalidate(result, pending);
+            next(published);
           }
           running = false;
         }

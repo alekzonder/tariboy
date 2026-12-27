@@ -954,6 +954,7 @@
 }
 
 .tariboy .studio {
+  .thread-day:not(:has(.pin-row)),
   .agent-pins:not(:has(.pin-row)) {
     display: none;
   }

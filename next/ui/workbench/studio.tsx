@@ -140,12 +140,10 @@ function ThreadRow({
   row,
   current,
   pinned = false,
-  heading,
 }: {
   row: Row;
   current?: Row;
   pinned?: boolean;
-  heading?: string;
 }) {
   const { thread, serverId, server } = row;
   const state =
@@ -163,7 +161,6 @@ function ThreadRow({
       label={title(row) + " · " + server}
       pinned={pinned}
     >
-      {heading && <h2>{heading}</h2>}
       <div className="archive-recent">
         <Link
           screen="core.thread"
@@ -321,7 +318,7 @@ function Rail({
       />
     ));
   }
-  let group = "";
+  const groups = Map.groupBy(rows, (row) => when(row.thread.updated_at).group);
   return (
     <>
       <WorkspaceMenu />
@@ -377,19 +374,18 @@ function Rail({
           </Link>
         </div>
         <nav aria-label="Recent threads">
-          {rows.map((row) => {
-            const { group: label } = when(row.thread.updated_at);
-            const heading = group !== label ? label : undefined;
-            group = label;
-            return (
-              <ThreadRow
-                key={row.serverId + "/" + row.thread.id}
-                row={row}
-                current={current}
-                heading={heading}
-              />
-            );
-          })}
+          {Array.from(groups, ([heading, entries]) => (
+            <div key={heading} className="thread-day">
+              <h2>{heading}</h2>
+              {entries.map((row) => (
+                <ThreadRow
+                  key={row.serverId + "/" + row.thread.id}
+                  row={row}
+                  current={current}
+                />
+              ))}
+            </div>
+          ))}
           {pages.isLoading
             ? !rows.length && <Skeleton label="Loading threads…" rows={6} />
             : !rows.length && !pages.errors.length && <p>No recent threads</p>}

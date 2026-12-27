@@ -147,7 +147,7 @@ export function AgentControls({
               >
                 {agent.running
                   ? running
-                    ? "Stop agent and automatic runs"
+                    ? "Cancel iteration and disable automatic runs"
                     : "Disable automatic runs"
                   : "Enable automatic runs"}
               </Button>
