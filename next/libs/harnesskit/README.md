@@ -241,10 +241,7 @@ Permission events provide Category and an optional compact Detail. They omit
 raw commands, tool titles, input objects and native option labels. Tool events can include
 a compact `Detail`, shell source in `Command` or formatted MCP calls with
 JSON arguments in `Call` when the harness reports them. OpenCode can report
-multiple calls on completion, one per line in `Call`. Common credential
-fields, flags, headers and shell environment assignments are masked before
-delivery. This is best effort. Treat commands and arguments in events and
-native history as private and keep them out of logs.
+multiple calls on completion, one per line in `Call`.
 RequestID is a Codex turn ID or the local Claude or ACP
 prompt request ID. Codex history requests full turns in ascending order via
 `thread/turns/list`. Only a method-not-found response on the first page
@@ -256,7 +253,8 @@ DurationMS, including zero. For live calls without it, the adapter measures
 from the first tool event to the matching result in the same turn.
 History replay adds no timing. Codex commands can carry OutputPreview
 (first and last four lines, at most 2 KiB).
-Credential masking is best effort. Free text can contain secrets. Treat all text as private.
+HarnessKit passes credentials through in `Command`, `Call` and `OutputPreview`.
+Treat events and native history as private and keep them out of logs.
 A frame is limited to 16 MiB. Control calls and writes time out after
 30 seconds. The owner sets its own generation deadline and closes the
 session if cancellation stalls. Check history after a disconnect or timeout

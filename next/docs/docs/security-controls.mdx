@@ -56,10 +56,10 @@ Treat lease URLs as secrets. Budget accounting can understate actual spend.
 Stop agents explicitly to prevent further work. A daemon shutdown leaves
 active shims running. See [module access](architecture/modules.mdx).
 
-Operators with session event or history access can see bounded previews of
-Codex command output. Common credential patterns are masked, but arbitrary
-text can still include private information. Protect exported histories and
-watch output as carefully as terminal logs.
+Operators with session event or history access can see shell commands,
+MCP arguments and bounded previews of Codex command output. Tariboy
+does not mask passwords, tokens or other secrets in these fields.
+Protect exported histories and watch output as carefully as terminal logs.
 
 ## Local HTTP
 
