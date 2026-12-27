@@ -98,15 +98,67 @@ test("same names stay separate", async () => {
   ]);
   expect(agents.getAllByText("developer")).toHaveLength(1);
   expect(threads.getAllByRole("link")).toHaveLength(1);
-  const { connections } = app.model;
-  const server = app.model.store.getState().servers[1];
-  await act(async () => {
-    await connections.disconnect("B");
-    await connections.start(server);
-  });
+  const { states } = app.model.connections;
+  const original = states.getState().B;
+  act(() =>
+    states.setState({ B: { ...original, profileId: "different-profile" } }),
+  );
   await waitFor(() => expect(agents.getAllByText("developer")).toHaveLength(2));
   expect(pins.queryByText("developer")).toBeNull();
   expect(pins.getByText("Review release notes")).toBeTruthy();
+  act(() => states.setState({ B: original }));
+  await pins.findByText("developer");
+  expect(agents.getAllByText("developer")).toHaveLength(1);
+});
+
+test("global revisions during every permission scan keep unrelated agents usable", async () => {
+  const page = {
+    ...first,
+    items: [
+      ...first.items,
+      {
+        agent: { ...agent, name: "busy" },
+        latest: {
+          id: "run",
+          thread_id: "thread",
+          agent: "busy",
+          started_at: "now",
+          digest: "digest",
+          trigger: "mail",
+          exit_code: 0,
+          status: "running",
+        },
+      },
+    ],
+  };
+  const app = setup(page, true);
+  const call = app.client.call.bind(app.client);
+  const scans = Array.from({ length: 4 }, () => Promise.withResolvers<void>());
+  let started = 0;
+  vi.spyOn(app.client, "call").mockImplementation(async (...args) => {
+    if (args[0] !== "core.thread.get") return call(...args);
+    await scans[started++].promise;
+    return {
+      id: "thread",
+      run_id: "different-run",
+      permissions: [{ PermissionID: "old" }],
+    };
+  });
+  app.show();
+  for (let i = 0; i < 3; i++) {
+    await waitFor(() => expect(started).toBe(i + 1));
+    act(() => app.update({ ...page, revision: BigInt(i + 2) }));
+    scans[i].resolve();
+    await waitFor(() => expect(started).toBe(i + 2));
+    await waitFor(() =>
+      expect(app.rows().map((r) => [r.value.agent.name, r.stale])).toEqual([
+        ["developer", false],
+        ["busy", true],
+      ]),
+    );
+    expect(screen.queryByText("Approval")).toBeNull();
+  }
+  scans[3].resolve();
 });
 
 test("retains stale rows on reconnect and isolates another server's failure", async () => {
