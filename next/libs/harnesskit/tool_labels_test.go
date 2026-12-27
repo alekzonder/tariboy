@@ -76,7 +76,7 @@ func TestToolDetails(t *testing.T) {
 
 func TestFullMCPCall(t *testing.T) {
 	input := object{"text": "привет", "items": []any{object{"n": 42, "apiKey": "private"}, false, nil}}
-	const args = `({"items":[{"apiKey":"[redacted]","n":42},false,null],"text":"привет"})`
+	const args = `({"items":[{"apiKey":"private","n":42},false,null],"text":"привет"})`
 	c := codexItem(object{"type": "mcpToolCall", "server": "tb_example", "tool": "echo", "arguments": input, "result": "private"})
 	if c.Detail != "tb_example.echo" || c.Call != c.Detail+args || c.Command != "" {
 		t.Errorf("Codex %+v", c)
@@ -99,12 +99,17 @@ func TestFullMCPCall(t *testing.T) {
 }
 
 func TestMCPCallCredentials(t *testing.T) {
-	e := codexItem(object{"type": "mcpToolCall", "tool": "fetch", "arguments": object{
+	args := object{
 		"headers":      object{"Authorization": "Bearer private", "X-API-Key": "private"},
 		"access_token": "private", "password": "private", "url": "https://name:private@example.com?token=private",
 		"command": "curl --token private", "query": "id=123",
-	}})
-	if strings.Contains(e.Call, "private") || !strings.Contains(e.Call, "id=123") || !strings.Contains(e.Call, "[redacted]") {
+	}
+	e := codexItem(object{"type": "mcpToolCall", "tool": "fetch", "arguments": args})
+	want, err := json.Marshal(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.Call != "fetch("+string(want)+")" {
 		t.Fatal(e.Call)
 	}
 }
@@ -125,6 +130,7 @@ func TestFullToolCommand(t *testing.T) {
 
 func TestCommandCredentials(t *testing.T) {
 	for _, command := range []string{
+		"/bin/bash -lc 'export HOME=/tmp/test\nconst browser=await chromium.launch();\nconst url=\"http://localhost/?theme=dark&id=logs\"'",
 		"PROMPT='some private data' git show",
 		"SECRET=private make check",
 		"tool --token private --api-key='private value'",
@@ -136,7 +142,7 @@ func TestCommandCredentials(t *testing.T) {
 		"curl -H 'Authorization: token private' http://example.com",
 	} {
 		e := codexItem(object{"type": "commandExecution", "command": command + "; pwd"})
-		if strings.Contains(e.Command, "private") || !strings.HasSuffix(e.Command, "; pwd") {
+		if e.Command != command+"; pwd" {
 			t.Errorf("unexpected command %q", e.Command)
 		}
 	}
@@ -163,8 +169,8 @@ func TestCodexCommandOutput(t *testing.T) {
 		"{\"access_token\": \"private\"}", "-----BEGIN OPENSSH PRIVATE KEY-----\nprivate\n-----END OPENSSH PRIVATE KEY-----", "PATH=/bin\nFOO=private",
 	} {
 		item["aggregatedOutput"] = data
-		if got := codexItem(item).OutputPreview; strings.Contains(got, "private") || !strings.Contains(got, "[redacted]") {
-			t.Errorf("unsafe preview %q", got)
+		if got := codexItem(item).OutputPreview; got != data {
+			t.Errorf("preview %q, want %q", got, data)
 		}
 	}
 	item["aggregatedOutput"] = "first" + strings.Repeat("界", 3000) + "last"

@@ -58,7 +58,7 @@ Both input and output must be terminals. Use the individual CLI commands for scr
 | Ctrl+K | Open the workspace sections |
 | Enter / Ctrl+J | Send a message or insert a newline |
 | F8 | Expand or shrink the message editor |
-| Alt+D | Inspect IDs and masked command of the selected tool |
+| Alt+D | Inspect IDs and the full command of the selected tool |
 | Ctrl+T | Expand or collapse all tool details |
 | Alt+Up / Alt+Down | Select the previous or next tool. Enter toggles details and Esc returns to writing |
 | Page Up / Page Down | Scroll by page |
@@ -216,8 +216,8 @@ timing data omits the duration.
 
 Successful commands show a check mark. Failed commands keep the failure
 or exit code visible. Click the row or select it and press Enter to see
-the full masked command, line breaks, exit code and available output
-preview. Ctrl+T toggles all rows. Press Alt+D on the selected tool for its IDs and original masked
+the full command, line breaks, exit code and available output
+preview. Ctrl+T toggles all rows. Press Alt+D on the selected tool for its IDs and original
 command. F5 keeps matching calls expanded. Ctrl+End leaves tool selection
 and follows new output. Older events may contain only a summary.
 File operations can show affected paths. Expand an MCP call to see its
@@ -225,11 +225,12 @@ name and all reported arguments as JSON, for example
 `tb_example.echo({"text":"hello"})`. OpenCode reports nested calls
 when the enclosing tool finishes.
 
-Common credential fields and shell environment assignments are masked as
-`[redacted]`. Treat commands, arguments and history as private. Free text
-may contain sensitive values that masking cannot recognize. A command preview includes up to the first and last four lines within
-2 KiB. Suspected credential dumps are suppressed. Treat all output as
-private, including event and history RPCs. When a session needs approval, press F2.
+Tariboy shows shell commands, MCP arguments and Codex output previews
+without masking credentials. Previews include up to the first and last
+four lines within 2 KiB. Check for secrets before sharing any part of
+a conversation, including event and history RPC responses.
+
+When a session needs approval, press F2.
 Multiple requests are numbered. Select one to inspect its request ID
 and directory. The status bar and review dialog show the permission
 summary or `Tool details unavailable`. For requests from older shims,

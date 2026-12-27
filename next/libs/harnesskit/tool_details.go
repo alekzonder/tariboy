@@ -8,6 +8,9 @@ import (
 	"unicode"
 )
 
+// Shell assignments also match ordinary source code in multiline commands.
+const redactToolCalls = false
+
 var (
 	assignment    = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*=[a-zA-Z0-9_./-]*$`)
 	identifier    = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,95}$`)
@@ -41,6 +44,9 @@ func toolCall(name string, input object) string {
 var credentialKey = regexp.MustCompile(`(?i)(?:^auth|authorization|cookie|password|passwd|passphrase|secret|token|api[-_]?key|access[-_]?key|private[-_]?key|credentials?|^env)$`)
 
 func maskArgument(key string, value any) any {
+	if !redactToolCalls {
+		return value
+	}
 	if credentialKey.MatchString(key) {
 		return "[redacted]"
 	}
@@ -162,6 +168,9 @@ func (e *Event) setCommand(command string) {
 }
 
 func maskCredentials(command string, shell bool) string {
+	if !redactToolCalls {
+		return command
+	}
 	if shell {
 		command = commandEnv.ReplaceAllString(command, "${1}${2}[redacted]")
 	}
@@ -185,7 +194,7 @@ func commandOutput(output string) string {
 		}
 		return r
 	}, strings.TrimRight(output, "\r\n"))
-	if sensitiveOutput.MatchString(output) {
+	if redactToolCalls && sensitiveOutput.MatchString(output) {
 		return "[redacted]"
 	}
 	output = maskCredentials(output, true)
