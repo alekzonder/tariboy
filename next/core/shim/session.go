@@ -182,6 +182,7 @@ type sessionServer struct {
 	cancelIteration context.CancelFunc
 	replies         sync.RWMutex
 	stopping        bool
+	requireIdle     bool
 	cancelID        atomic.Value
 	log             sessionLog
 }
@@ -210,7 +211,8 @@ func serveSession(ctx context.Context, c SessionConfig, result *SessionReply) er
 	defer h.Close()
 	result.SessionID = h.Status().SessionID
 	result.Resume, result.History = h.Capabilities().Resume, h.Capabilities().History
-	s := sessionServer{h: h, target: c.SessionTarget, listener: ln}
+	s := sessionServer{h: h, target: c.SessionTarget, listener: ln,
+		requireIdle: len(c.Config.MCP) > 0 || len(c.Config.Skills.SkillNames)+len(c.Config.Skills.Env)+len(c.Config.Skills.Args) > 0}
 	s.log.touch()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -324,7 +326,8 @@ func (s *sessionServer) dispatch(q SessionRequest, r *SessionReply) error {
 		r.ClientRequestID = q.ClientRequestID
 		return nil
 	}
-	if q.Method == "send-idle" {
+	// Require an explicit turn ID to steer a thread with private resources.
+	if q.Method == "send-idle" || s.requireIdle && (q.Method == "send" || q.Method == "send-request") {
 		defer s.log.touch()
 		session, ok := h.(interface{ SendIdle(string, string) error })
 		if !ok {

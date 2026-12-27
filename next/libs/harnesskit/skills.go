@@ -46,6 +46,7 @@ type SkillBridgeRequest struct {
 	ImageSkillsDir string
 	Skills         []SkillDescriptor
 	MCP            []MCPServer
+	RequiredSkills []string
 }
 
 type SkillLaunchConfig struct {
@@ -54,6 +55,7 @@ type SkillLaunchConfig struct {
 	Args           []string
 	Env            []string
 	PromptPrefix   string
+	RequireNative  bool `json:",omitempty"`
 }
 
 type SkillSupportProbe struct {
@@ -370,6 +372,23 @@ func PlanSkills(name string, r SkillBridgeRequest) (SkillBridge, error) {
 	}
 }
 
+func (req SkillBridgeRequest) missingSkill(catalog string) bool {
+	for _, name := range req.RequiredSkills {
+		path := filepath.Join(req.ImageSkillsDir, name, "SKILL.md")
+		if !strings.Contains(catalog, " (file: "+escapeCodexCatalogMetadata(path)+")\n") {
+			return true
+		}
+	}
+	return false
+}
+
+func (c Config) registerSkills(req SkillBridgeRequest, first bool, prompt string) bool {
+	if c.Harness != "codex" || !DescribeMode(c.Mode).Session || len(req.Skills) == 0 {
+		return false
+	}
+	return !first || prompt != "" || !c.Iteration && len(req.RequiredSkills) > 0
+}
+
 // PrepareImage sets up a private launch against shared, read-only skills.
 // Session callers send the returned text. Process callers use PromptPath.
 func (c *Config) PrepareImage(ctx context.Context, dir, prompt string, first bool, req SkillBridgeRequest) (string, error) {
@@ -381,7 +400,7 @@ func (c *Config) PrepareImage(ctx context.Context, dir, prompt string, first boo
 		return "", err
 	}
 	req.BridgeDir = filepath.Join(dir, "bridge", c.Harness)
-	if req.ImageSkillsDir != "" {
+	if req.ImageSkillsDir != "" || c.env("TARIBOY_SKILLS_DIR") != "" {
 		env := c.Env
 		if env == nil {
 			env = os.Environ()
@@ -392,7 +411,9 @@ func (c *Config) PrepareImage(ctx context.Context, dir, prompt string, first boo
 				c.Env = append(c.Env, kv)
 			}
 		}
-		c.Env = append(c.Env, "TARIBOY_SKILLS_DIR="+req.ImageSkillsDir)
+		if req.ImageSkillsDir != "" {
+			c.Env = append(c.Env, "TARIBOY_SKILLS_DIR="+req.ImageSkillsDir)
+		}
 	}
 	bridge, err := PlanSkills(c.Harness, req)
 	if err != nil {
@@ -409,13 +430,17 @@ func (c *Config) PrepareImage(ctx context.Context, dir, prompt string, first boo
 		c.Skills.PromptPrefix = ""
 	}
 	// Send requires nonempty input. Keep the catalog when it is the entire first prompt.
-	if c.Harness == "codex" && DescribeMode(c.Mode).Session && len(req.Skills) > 0 && (!first || prompt != "") {
+	if c.registerSkills(req, first, prompt) {
 		// Only the iteration's App Server can confirm native discovery.
 		c.Skills.ImageSkillsDir = req.ImageSkillsDir
+		c.Skills.RequireNative = req.missingSkill(c.Skills.PromptPrefix)
 		for _, skill := range req.Skills {
 			c.Skills.SkillNames = append(c.Skills.SkillNames, skill.Name)
 		}
 		return prompt, nil
+	}
+	if (c.Harness == "codex" || c.Harness == "cursor") && req.missingSkill(c.Skills.PromptPrefix) {
+		return "", ErrUnsupported
 	}
 	prompt = c.Skills.PromptPrefix + prompt
 	c.Skills.PromptPrefix = ""

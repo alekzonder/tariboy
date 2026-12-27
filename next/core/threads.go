@@ -52,11 +52,24 @@ type Threads struct {
 }
 
 func (s *Threads) save(ctx context.Context, t *Thread) error {
+	return s.saveWithResources(ctx, t, nil)
+}
+
+func (s *Threads) saveWithResources(ctx context.Context, t *Thread, env *ThreadEnvironment) error {
 	t.UpdatedAt = time.Now().UTC()
 	var event Event
 	err := s.r.store.Update(ctx, func(tx *sql.Tx) error {
 		if err := thread.Save(ctx, tx, t.Metadata); err != nil {
 			return err
+		}
+		if env != nil {
+			if err := writeResources(ctx, tx, t.ID, t.RunID, *env); err != nil {
+				return err
+			}
+		} else if t.RunID != "" && (t.Status == "ready" || t.Status == "running") {
+			if err := activateResources(ctx, tx, t.ID, t.RunID); err != nil {
+				return err
+			}
 		}
 		var err error
 		event, err = s.r.bus.Append(ctx, tx, "thread.changed", map[string]string{"id": t.ID, "status": t.Status})
@@ -107,10 +120,22 @@ func (s *Threads) validate(ctx context.Context, in *ThreadConfig, checkPermissio
 	return nil
 }
 func (s *Threads) Create(ctx context.Context, in ThreadConfig) (Thread, error) {
+	return s.CreateWithEnvironment(ctx, in, nil)
+}
+
+func (s *Threads) CreateWithEnvironment(ctx context.Context, in ThreadConfig, change *EnvironmentChange) (Thread, error) {
 	if err := s.validate(ctx, &in, true); err != nil {
 		return Thread{}, err
 	}
 	t := Thread{Metadata: thread.Metadata{Config: in, ID: "thread_" + uuid.NewString(), CreatedAt: time.Now().UTC(), Status: "new", Resume: harnesskit.Unknown, History: harnesskit.Unknown}}
+	if change != nil {
+		p, err := s.prepareChange(ctx, &t, change)
+		if err != nil {
+			return Thread{}, err
+		}
+		err = s.saveWithResources(ctx, &t, &p.env)
+		return t, err
+	}
 	err := s.save(ctx, &t)
 	return t, err
 }
@@ -318,8 +343,8 @@ func (s *Threads) sendRequest(ctx context.Context, p ThreadSend, principal, batc
 		return ack, harnesskit.ErrInvalid
 	}
 	err := s.change(ctx, p.ID, func(ctx context.Context, t *Thread) error {
-		if t.ArchivedAt != "" {
-			return errArchived
+		if err := p.checkChange(*t); err != nil {
+			return err
 		}
 		if batchID != "" && (t.Agent != "" || t.process()) {
 			return ErrAttachmentConflict
@@ -353,8 +378,8 @@ func (s *Threads) sendRequest(ctx context.Context, p ThreadSend, principal, batc
 		var reply shim.SessionReply
 		var err error
 		if batchID != "" {
-			reply, err = s.deliverAttachments(ctx, t, q, principal, batchID)
-		} else if err = s.ensure(ctx, t); err == nil {
+			reply, err = s.deliverAttachments(ctx, t, q, principal, batchID, p.Environment)
+		} else if err = s.ensure(ctx, t, p.Environment); err == nil {
 			reply, err = s.target(*t).Call(ctx, q)
 		}
 		if err != nil {
@@ -411,7 +436,7 @@ func (s *Threads) HistoryForRun(ctx context.Context, id, run string) ([]harnessk
 			}
 			return err
 		}
-		if err := s.ensure(ctx, t); err != nil {
+		if err := s.ensure(ctx, t, nil); err != nil {
 			return err
 		}
 		reply, err := s.target(*t).Call(ctx, shim.SessionRequest{Method: "history"})
@@ -577,7 +602,7 @@ func (s *Threads) control(ctx context.Context, id string, q shim.SessionRequest)
 				return err
 			}
 			s.removeAttachments(ctx)
-			return nil
+			return s.removeResources(*t, "")
 		case "unload":
 			return nil
 		default:

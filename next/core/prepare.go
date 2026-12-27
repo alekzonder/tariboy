@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/next/core/internal/execution"
+	"github.com/alekzonder/tariboy/next/core/internal/image"
 	"github.com/alekzonder/tariboy/next/libs/diagnostickit"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/moduleproto"
@@ -28,15 +29,7 @@ func (r *Runtime) prepare(ctx context.Context, a Agent, id string) (execution.Sp
 	if err != nil {
 		return s, err
 	}
-	s.Image.ImageName, s.Image.ImageDigest, s.Image.ImageSkillsDir = a.Image, img.Digest, img.SkillsDir
-	for _, d := range img.Descriptors {
-		s.Image.Skills = append(s.Image.Skills, harnesskit.SkillDescriptor{Name: d.Name, Description: d.Description, TreeSHA256: d.TreeSHA256})
-	}
-	for _, server := range img.Servers {
-		s.Image.MCP = append(s.Image.MCP, harnesskit.MCPServer{
-			Name: server.Name, Command: filepath.Join(img.SnapshotDir, server.ArchiveRoot, server.Command), Args: server.Args,
-		})
-	}
+	s.Image = imageResources(a.Image, img)
 	s.Harness, s.Model, s.Effort, s.Mode = a.Harness, a.Model, a.Effort, a.ExecutionMode
 	s.SessionID, s.SessionPolicy, s.PermissionMode = a.SessionID, a.SessionPolicy, a.PermissionMode
 	if a.TimeoutSeconds > 0 {
@@ -149,4 +142,18 @@ func programConflict(path, home, cwd, owner, name string) bool {
 		return err != nil || provider != owner
 	}
 	return false
+}
+
+func imageResources(name string, img image.Prepared) harnesskit.SkillBridgeRequest {
+	var req harnesskit.SkillBridgeRequest
+	req.ImageName, req.ImageDigest, req.ImageSkillsDir = name, img.Digest, img.SkillsDir
+	for _, d := range img.Descriptors {
+		req.Skills = append(req.Skills, harnesskit.SkillDescriptor{Name: d.Name, Description: d.Description, TreeSHA256: d.TreeSHA256})
+	}
+	for _, server := range img.Servers {
+		req.MCP = append(req.MCP, harnesskit.MCPServer{
+			Name: server.Name, Command: filepath.Join(img.SnapshotDir, server.ArchiveRoot, server.Command), Args: server.Args,
+		})
+	}
+	return req
 }

@@ -26,11 +26,12 @@ type moduleThreadFilter struct {
 	CWD    string `json:"cwd,omitempty"`
 }
 type ThreadSend struct {
-	RunID           string `json:"run_id,omitempty"`
-	RequestID       string `json:"request_id,omitempty"`
-	ID              string `json:"id"`
-	Text            string `json:"text"`
-	ClientRequestID string `json:"client_request_id,omitempty"`
+	Environment     *EnvironmentChange `json:"environment,omitempty"`
+	RunID           string             `json:"run_id,omitempty"`
+	RequestID       string             `json:"request_id,omitempty"`
+	ID              string             `json:"id"`
+	Text            string             `json:"text"`
+	ClientRequestID string             `json:"client_request_id,omitempty"`
 }
 type ThreadSendAck struct {
 	ClientRequestID string `json:"client_request_id,omitempty"`
@@ -111,7 +112,12 @@ func (r *Runtime) moduleThreads(reg *rpckit.Registry) error {
 		registerStandalone(reg, s, "core.thread.watch", func(ctx context.Context, p ThreadCursor) (ThreadBatch, error) {
 			return s.Watch(ctx, p.ID, p.RunID, p.After)
 		}),
-		registerStandalone(reg, s, "core.thread.send", s.SendRequest),
+		registerStandalone(reg, s, "core.thread.send", func(ctx context.Context, p ThreadSend) (ThreadSendAck, error) {
+			if p.Environment != nil {
+				return ThreadSendAck{}, harnesskit.ErrUnsupported
+			}
+			return s.SendRequest(ctx, p)
+		}),
 		registerStandalone(reg, s, "core.thread.cancel", func(ctx context.Context, p ThreadID) (struct{}, error) { return struct{}{}, s.Cancel(ctx, p.ID) }),
 		registerStandalone(reg, s, "core.thread.unload", func(ctx context.Context, p ThreadID) (struct{}, error) { return struct{}{}, s.Unload(ctx, p.ID) }),
 		registerStandalone(reg, s, "core.thread.remove", func(ctx context.Context, p ThreadID) (struct{}, error) { return struct{}{}, s.Remove(ctx, p.ID) }),

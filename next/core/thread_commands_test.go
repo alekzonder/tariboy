@@ -83,6 +83,10 @@ func TestThreadCommands(t *testing.T) {
 	call("update", ThreadPatch{ID: id.ID, Harness: new("opencode"), Model: new(""), Effort: new(""), PermissionMode: new("default"), HarnessOptions: map[string]any{}}, nil)
 	defer r.Threads.Remove(t.Context(), id.ID)
 	var ack map[string]string
+	session.Manifest.Permissions.Methods = []string{"core.thread.send"}
+	if err := reg.Call(ctx, "core.thread.send", ThreadSend{ID: id.ID, Text: "never", Environment: &EnvironmentChange{}}, nil); err == nil {
+		t.Fatal("module configured resources")
+	}
 	call("send", ThreadSend{ID: id.ID, Text: "prompt"}, &ack)
 	if ack == nil || len(ack) != 0 {
 		t.Fatal("legacy send must return {}", ack)
@@ -255,5 +259,36 @@ func TestThreadPageAndStaleInput(t *testing.T) {
 	item.RunID, item.Reason = "run", "canceled"
 	if err := r.Threads.sendAgent(ctx, &item, ThreadSend{RunID: "run", RequestID: "turn", Text: "late"}); !errors.Is(err, harnesskit.ErrBusy) {
 		t.Fatal(err)
+	}
+}
+
+func TestThreadResourcesPinnedTree(t *testing.T) {
+	ctx := t.Context()
+	r := loopRuntime(t)
+	skill, err := r.Library.Save(ctx, ResourceDraft{SourceID: "my", Kind: "skill", Name: "review", Files: []ResourceFile{{Path: "SKILL.md", Content: "---\nname: review\ndescription: Check changes\n---\n"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := ThreadConfig{CWD: t.TempDir(), Harness: "stub", ExecutionMode: "exec", PermissionMode: "default"}
+	th, err := r.Threads.CreateWithEnvironment(ctx, cfg, &EnvironmentChange{Add: []ResourceRef{skill.Ref}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := r.Threads.Create(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Threads.pinnedTree(ctx, other.ID, skill); err == nil {
+		t.Fatal("retrieved another thread's pin")
+	}
+	tree, err := r.Threads.pinnedTree(ctx, th.ID, skill)
+	if err != nil || len(tree.Files) != 1 {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tree.Dir, "SKILL.md"), []byte("tampered"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Threads.pinnedTree(ctx, th.ID, skill); err == nil {
+		t.Fatal("accepted changed files")
 	}
 }

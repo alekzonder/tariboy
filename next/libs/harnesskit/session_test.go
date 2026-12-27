@@ -1126,3 +1126,48 @@ func TestCodexFailureStaysWithItsTurn(t *testing.T) {
 		t.Fatal(e, events)
 	}
 }
+
+func TestSessionThreadResources(t *testing.T) {
+	for _, name := range []string{"cursor", "stub", "opencode"} {
+		c := Config{Harness: name, Mode: "exec", Env: []string{`OPENCODE_CONFIG_CONTENT={"mcp":{"tb_tools":{}}}`}}
+		if err := c.ValidateResources(SkillBridgeRequest{MCP: []MCPServer{{Name: "tools", Command: "/bin/true"}}}); err == nil {
+			t.Fatal(name, "accepted unsupported or conflicting server")
+		}
+	}
+	for _, resume := range []bool{false, true} {
+		c := processFixture(t, "codex", "session", skillServer)
+		c.Env = append(c.Env, "CASE=legacy")
+		if resume {
+			c.SessionID = "native"
+		}
+		req := skillBridgeRequest("codex")
+		req.RequiredSkills = []string{"code-review"}
+		if !resume {
+			req.ImageSkillsDir = "/" + strings.Repeat("x", 8100)
+		}
+		_, err := c.PrepareImage(t.Context(), c.CWD, "", !resume, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := Open(t.Context(), c)
+		if err == nil {
+			s.Close()
+		}
+		if !errors.Is(err, ErrUnsupported) {
+			t.Fatal("missing selected skill", err)
+		}
+		if _, err := os.Stat(filepath.Join(c.CWD, "start")); !os.IsNotExist(err) {
+			t.Fatal("sent truncated catalog")
+		}
+	}
+}
+
+func TestSessionThreadResourcesNoInheritance(t *testing.T) {
+	c := Config{Harness: "stub", Mode: "exec", Env: []string{"TARIBOY_SKILLS_DIR=/other/thread", "HOME=/home/operator"}}
+	if _, err := c.PrepareImage(t.Context(), t.TempDir(), "hello", true, SkillBridgeRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	if c.env("TARIBOY_SKILLS_DIR") != "" || c.env("HOME") != "/home/operator" {
+		t.Fatal(c.Env)
+	}
+}
