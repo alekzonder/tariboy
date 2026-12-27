@@ -67,13 +67,22 @@ func writeResources(ctx context.Context, tx *sql.Tx, id, run string, e ThreadEnv
 }
 
 // A reservation survives a daemon restart. Publish it only after the
-// session is ready or the agent's delivery is confirmed.
+// process starts, the session is ready or agent delivery is confirmed.
 func activateResources(ctx context.Context, tx *sql.Tx, id, run string) error {
 	e, err := readResources(ctx, tx, id, run)
 	if err != nil || e.Revision == "" {
 		return err
 	}
 	return writeResources(ctx, tx, id, "", e)
+}
+
+func (s *Threads) processStarted(t Thread) bool {
+	if t.RunID == "" || !t.process() {
+		return false
+	}
+	dir := s.processSpec(t).IterationDir
+	data, err := os.ReadFile(filepath.Join(dir, "process.started"))
+	return err == nil && string(data) == t.RunID
 }
 
 func (p ThreadSend) checkChange(t Thread) error {
@@ -124,28 +133,38 @@ func (s *Threads) Environment(ctx context.Context, id string) (ThreadEnvironment
 	if err != nil {
 		return ThreadEnvironment{}, err
 	}
-	e, err := readResources(ctx, s.r.store.DB, id, "")
-	if err != nil {
-		return ThreadEnvironment{}, err
+	run, lifetime := "", "thread"
+	state := resourceState(t)
+	if s.processStarted(t) || t.Agent == "" && !t.process() && (t.Status == "ready" || t.Status == "generating") {
+		run = t.RunID
 	}
-	if _, err := s.environment(ctx, t, &e); err != nil {
-		return ThreadEnvironment{}, err
-	}
-	e.State, e.Lifetime, e.CanReload = resourceState(t), "thread", reloadable(t)
 	if t.Agent != "" {
 		it, err := s.r.Iterations.Get(ctx, t.IterationID)
 		if err != nil {
 			return ThreadEnvironment{}, err
 		}
-		e.Lifetime = it.SessionPolicy
+		if it.Delivery == "accepted" {
+			run = t.RunID
+		}
+		lifetime = it.SessionPolicy
 		a, err := s.r.Agents.Get(ctx, t.Agent)
 		if err != nil {
 			return ThreadEnvironment{}, err
 		}
-		if e.Lifetime == "fresh" || a.CurrentThreadID != t.ID || a.SessionPolicy != "persistent" {
-			e.State = "next_manual"
+		if lifetime == "fresh" || a.CurrentThreadID != t.ID || a.SessionPolicy != "persistent" {
+			state = "next_manual"
 		}
 	}
+	e, err := readResources(ctx, s.r.store.DB, id, run)
+	if err != nil {
+		return ThreadEnvironment{}, err
+	}
+	if run == "" {
+		if _, err := s.environment(ctx, t, &e); err != nil {
+			return ThreadEnvironment{}, err
+		}
+	}
+	e.State, e.Lifetime, e.CanReload = state, lifetime, reloadable(t)
 	return e, nil
 }
 
@@ -199,7 +218,7 @@ func (s *Threads) Configure(ctx context.Context, id string, change EnvironmentCh
 		}
 		plan.env.Lifetime, plan.env.State = out.Lifetime, "ready"
 		out = plan.env
-		return s.saveWithResources(ctx, t, &out)
+		return s.saveWithResources(ctx, t, plan)
 	})
 	return out, err
 }
@@ -226,21 +245,29 @@ func (s *Threads) prepareChange(ctx context.Context, t *Thread, change *Environm
 	}
 	if t.RunID != "" {
 		if _, err := s.target(*t).Call(ctx, shim.SessionRequest{Method: "unload"}); err != nil {
-			return nil, err
+			return nil, plan.rollback(err)
 		}
 		if err := s.waitStopped(ctx, t); err != nil {
-			return nil, err
+			return nil, plan.rollback(err)
 		}
 		if t.Status != "unloaded" || t.Resume != harnesskit.Supported {
-			return nil, harnesskit.ErrSessionLost
+			return nil, plan.rollback(harnesskit.ErrSessionLost)
 		}
 	}
 	return plan, nil
 }
 
 type resourcePlan struct {
-	env   ThreadEnvironment
-	image harnesskit.SkillBridgeRequest
+	env     ThreadEnvironment
+	image   harnesskit.SkillBridgeRequest
+	discard func() error
+}
+
+func (p *resourcePlan) rollback(err error) error {
+	if err == nil || p == nil || p.discard == nil {
+		return err
+	}
+	return errors.Join(err, p.discard())
 }
 
 func (s *Threads) resourceRoot(t Thread) string {
@@ -296,7 +323,11 @@ func (s *Threads) pinnedTree(ctx context.Context, id string, entry LibraryEntry)
 	if err != nil {
 		return library.Tree{}, err
 	}
-	e, err := readResources(ctx, s.r.store.DB, id, "")
+	run := ""
+	if s.processStarted(Thread{Metadata: m}) {
+		run = m.RunID
+	}
+	e, err := readResources(ctx, s.r.store.DB, id, run)
 	if err != nil {
 		return library.Tree{}, err
 	}
@@ -311,15 +342,17 @@ func (s *Threads) planResources(ctx context.Context, db storage.Reader, t Thread
 	if err != nil {
 		return nil, err
 	}
-	if change == nil && e.Revision == "" {
-		return nil, nil
-	}
 	if change != nil && change.Revision != e.Revision {
 		return nil, errors.New("thread environment revision changed")
 	}
 	req, err := s.environment(ctx, t, &e)
 	if err != nil {
 		return nil, err
+	}
+	for _, item := range e.Included {
+		if item.Ref.Kind == "skill" && slices.ContainsFunc(e.Native, func(n LibraryEntry) bool { return n.Name == item.Name }) {
+			return nil, errors.New("image skill conflicts with a native skill")
+		}
 	}
 	previous := filepath.Join(s.resourceRoot(t), e.Revision)
 	if change != nil {
@@ -339,6 +372,17 @@ func (s *Threads) planResources(ctx context.Context, db storage.Reader, t Thread
 		}
 	}
 	p := &resourcePlan{env: e, image: req}
+	if change != nil {
+		p.discard = func() error {
+			// A failed commit can have an uncertain outcome. Remove only unowned copies.
+			var revision string
+			err := storage.Scan(context.WithoutCancel(ctx), s.r.store.DB, goqu.From("thread_resources").Select("revision").Where(goqu.Ex{"thread_id": t.ID, "revision": e.Revision}), &revision)
+			if errors.Is(err, sql.ErrNoRows) {
+				return s.removeResources(t, e.Revision)
+			}
+			return err
+		}
+	}
 	err = s.collectResources(ctx, p, t, root, previous, change)
 	if err == nil {
 		if b, _ := json.Marshal(p.env); len(b) > 900<<10 {

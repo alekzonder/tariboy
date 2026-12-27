@@ -224,9 +224,19 @@ func (s *processShim) HarnessStarted(pid int, token string) error {
 	select {
 	case <-s.harnessExited:
 	default:
-		s.harnessPID = pid
+		s.recordProcessStart(pid)
 	}
 	return nil
+}
+
+// A short command can finish before the daemon's first status poll.
+func (s *processShim) recordProcessStart(pid int) {
+	s.harnessPID = pid
+	if s.iterationDir != "" && pid > 0 {
+		if err := os.WriteFile(filepath.Join(s.iterationDir, "process.started"), []byte(s.iterationID), 0600); err != nil {
+			logShim(s.iterationDir, "cannot record harness startup")
+		}
+	}
 }
 
 func (s *processShim) SetHardDeadline(deadline string) error {
@@ -624,7 +634,7 @@ func runProcess(ctx context.Context, c SessionConfig) error {
 		st := h.Status()
 		s.mu.Lock()
 		if !terminal {
-			s.harnessPID = st.PID
+			s.recordProcessStart(st.PID)
 		}
 		s.mu.Unlock()
 		logShim(c.Dir, "started %s pid=%d", cfg.Mode, st.PID)

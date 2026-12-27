@@ -184,28 +184,20 @@ func (threads *Threads) launchAgent(ctx context.Context, a Agent, trigger, instr
 		return Iteration{}, nil
 	}
 	if err != nil {
-		return Iteration{}, err
+		return Iteration{}, plan.rollback(err)
 	}
 	s.coreLog(it, "started")
 	spec, err := s.r.prepare(ctx, a, it.ID)
 	if err == nil {
 		spec.Env = append(spec.Env, "TARIBOY_THREAD_ID="+it.ThreadID)
 		spec.SessionID = it.SessionID
-		if plan != nil {
-			spec.Image = plan.image
-			spec.Image.ImageName = a.Image
-		}
+		spec.Image = plan.image
+		spec.Image.ImageName = a.Image
 		spec.ForkSessionID = source.SessionID
 		if instructions != "" {
 			spec.Prompt += "\n" + instructions
 		}
 		err = execution.Launch(ctx, spec)
-		if err == nil && plan != nil && !spec.Features().Session {
-			err = s.change(context.WithoutCancel(ctx), "bound", &it, func(tx *sql.Tx) (bool, error) {
-				return false, activateResources(context.WithoutCancel(ctx), tx, it.ThreadID, it.ID)
-			})
-			return it, err
-		}
 	}
 	if err != nil {
 		it.Status, it.Reason, it.ExitCode, it.EndedAt = "failed", "launch failed", -1, time.Now().UTC()
