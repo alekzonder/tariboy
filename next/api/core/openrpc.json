@@ -2,10 +2,10 @@
   "openrpc": "1.4.0",
   "info": {
     "title": "core",
-    "version": "1.12.0"
+    "version": "1.13.0"
   },
   "x-tariboy-apis": {
-    "core": "1.12.0"
+    "core": "1.13.0"
   },
   "methods": [
     {
@@ -765,7 +765,7 @@
     },
     {
       "name": "core.image.build",
-      "summary": "Build an image from a local directory",
+      "summary": "Build an image from a local directory or Library reference",
       "paramStructure": "by-name",
       "params": [
         {
@@ -783,10 +783,24 @@
           }
         },
         {
+          "name": "library_ref",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/core.image.ResourceRef"
+          }
+        },
+        {
           "name": "no_cache",
           "required": false,
           "schema": {
             "type": "boolean"
+          }
+        },
+        {
+          "name": "replace_digest",
+          "required": false,
+          "schema": {
+            "type": "string"
           }
         },
         {
@@ -1525,6 +1539,13 @@
           }
         },
         {
+          "name": "environment",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/core.iteration.EnvironmentChange"
+          }
+        },
+        {
           "name": "expected_thread_id",
           "required": false,
           "schema": {
@@ -1583,6 +1604,627 @@
         "required": true,
         "schema": {
           "$ref": "#/components/schemas/core.iteration.StatusResult"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.library.commit",
+      "summary": "Commit reviewed changes to a Git Store",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "expected_revision",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "message",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "paths",
+          "required": true,
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "ref",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/core.library.ResourceRef"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.library.PublishResult"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.library.copy",
+      "summary": "Copy a verified resource to a writable Store",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "ref",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/core.library.ResourceRef"
+          }
+        },
+        {
+          "name": "target_id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "name",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.library.LibraryEntry"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.library.image.fromThread",
+      "summary": "Draft a role from selected thread resources",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "instructions",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "resources",
+          "required": false,
+          "schema": {
+            "items": {
+              "$ref": "#/components/schemas/core.library.ResourceRef"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.library.ResourceDraft"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.library.inspect",
+      "summary": "Review a resource and its files",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "kind",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "revision",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "source_id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.library.ResourceDetail"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.library.list",
+      "summary": "Browse resources and sources",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "cursor",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "cwd",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "harness",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "kind",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "query",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "source_id",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.library.LibraryPage"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.library.push",
+      "summary": "Push a reviewed Git commit",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "branch",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "commit",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "expected_head",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "source_id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.library.PublishResult"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.library.save",
+      "summary": "Save a resource draft",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "files",
+          "required": true,
+          "schema": {
+            "items": {
+              "$ref": "#/components/schemas/core.library.ResourceFile"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        {
+          "name": "kind",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "source_id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "exclusions",
+          "required": false,
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "expected_revision",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "path",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.library.LibraryEntry"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.library.source.add",
+      "summary": "Register a resource source",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "address",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "kind",
+          "required": true,
+          "schema": {
+            "enum": [
+              "dir",
+              "git",
+              "url",
+              "registry"
+            ],
+            "type": "string"
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "branch",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "writable",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.library.LibrarySource"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.library.source.refresh",
+      "summary": "Refresh a registered source",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "source_id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.library.LibrarySource"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.library.source.remove",
+      "summary": "Remove a registered source",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "confirmed",
+          "required": true,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "source_id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.library.LibrarySource"
         }
       },
       "errors": [
@@ -2319,6 +2961,52 @@
       ]
     },
     {
+      "name": "core.thread.configure",
+      "summary": "Apply resource changes to a thread",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "environment",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/core.thread.EnvironmentChange"
+          }
+        },
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.thread.ThreadEnvironment"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
       "name": "core.thread.create",
       "summary": "Register a conversation",
       "paramStructure": "by-name",
@@ -2342,6 +3030,13 @@
           "required": false,
           "schema": {
             "type": "string"
+          }
+        },
+        {
+          "name": "environment",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/core.thread.EnvironmentChange"
           }
         },
         {
@@ -2390,6 +3085,45 @@
         "required": true,
         "schema": {
           "$ref": "#/components/schemas/core.thread.Thread"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.thread.environment",
+      "summary": "Show current thread resources",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.thread.ThreadEnvironment"
         }
       },
       "errors": [
@@ -3193,6 +3927,13 @@
           "required": false,
           "schema": {
             "type": "string"
+          }
+        },
+        {
+          "name": "environment",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/core.thread.EnvironmentChange"
           }
         },
         {
@@ -5155,6 +5896,57 @@
         ],
         "type": "object"
       },
+      "core.image.ResourceRef": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "kind",
+          "path",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "core.iteration.EnvironmentChange": {
+        "additionalProperties": false,
+        "properties": {
+          "add": {
+            "items": {
+              "$ref": "#/components/schemas/core.iteration.ResourceRef"
+            },
+            "type": "array"
+          },
+          "approved_mcp": {
+            "items": {
+              "$ref": "#/components/schemas/core.iteration.ResourceRef"
+            },
+            "type": "array"
+          },
+          "remove": {
+            "items": {
+              "$ref": "#/components/schemas/core.iteration.ResourceRef"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "core.iteration.Event": {
         "additionalProperties": false,
         "properties": {
@@ -5425,6 +6217,30 @@
         ],
         "type": "object"
       },
+      "core.iteration.ResourceRef": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "kind",
+          "path",
+          "revision"
+        ],
+        "type": "object"
+      },
       "core.iteration.StatusResult": {
         "additionalProperties": false,
         "properties": {
@@ -5445,6 +6261,314 @@
           "running",
           "pid",
           "started_at"
+        ],
+        "type": "object"
+      },
+      "core.library.FileChange": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "size": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "status",
+          "size",
+          "sha256"
+        ],
+        "type": "object"
+      },
+      "core.library.LibraryEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ref": {
+            "$ref": "#/components/schemas/core.library.ResourceRef"
+          },
+          "status": {
+            "type": "string"
+          },
+          "writable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ref",
+          "name",
+          "status",
+          "writable"
+        ],
+        "type": "object"
+      },
+      "core.library.LibraryIssue": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "message"
+        ],
+        "type": "object"
+      },
+      "core.library.LibraryPage": {
+        "additionalProperties": false,
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/core.library.LibraryEntry"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/core.library.LibraryIssue"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "next": {
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/core.library.LibrarySource"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "entries",
+          "sources",
+          "issues"
+        ],
+        "type": "object"
+      },
+      "core.library.LibrarySource": {
+        "additionalProperties": false,
+        "properties": {
+          "branch": {
+            "type": "string"
+          },
+          "harness": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "upstream": {
+            "type": "string"
+          },
+          "writable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "writable"
+        ],
+        "type": "object"
+      },
+      "core.library.PublishResult": {
+        "additionalProperties": false,
+        "properties": {
+          "branch": {
+            "type": "string"
+          },
+          "commit": {
+            "type": "string"
+          },
+          "upstream": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "commit",
+          "branch",
+          "upstream"
+        ],
+        "type": "object"
+      },
+      "core.library.ResourceDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "args": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/core.library.FileChange"
+            },
+            "type": "array"
+          },
+          "entry": {
+            "$ref": "#/components/schemas/core.library.LibraryEntry"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/core.library.ResourceFile"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "head": {
+            "type": "string"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/core.library.ResourceRef"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "upstream": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry",
+          "files"
+        ],
+        "type": "object"
+      },
+      "core.library.ResourceDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "exclusions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "expected_revision": {
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/core.library.ResourceFile"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "kind",
+          "name",
+          "files"
+        ],
+        "type": "object"
+      },
+      "core.library.ResourceFile": {
+        "additionalProperties": false,
+        "properties": {
+          "base64": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "executable": {
+            "type": "boolean"
+          },
+          "omitted": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "content"
+        ],
+        "type": "object"
+      },
+      "core.library.ResourceRef": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "kind",
+          "path",
+          "revision"
         ],
         "type": "object"
       },
@@ -5879,6 +7003,33 @@
         ],
         "type": "object"
       },
+      "core.thread.EnvironmentChange": {
+        "additionalProperties": false,
+        "properties": {
+          "add": {
+            "items": {
+              "$ref": "#/components/schemas/core.thread.ResourceRef"
+            },
+            "type": "array"
+          },
+          "approved_mcp": {
+            "items": {
+              "$ref": "#/components/schemas/core.thread.ResourceRef"
+            },
+            "type": "array"
+          },
+          "remove": {
+            "items": {
+              "$ref": "#/components/schemas/core.thread.ResourceRef"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "core.thread.Event": {
         "additionalProperties": false,
         "properties": {
@@ -6010,6 +7161,36 @@
         },
         "type": "object"
       },
+      "core.thread.LibraryEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ref": {
+            "$ref": "#/components/schemas/core.thread.ResourceRef"
+          },
+          "status": {
+            "type": "string"
+          },
+          "writable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ref",
+          "name",
+          "status",
+          "writable"
+        ],
+        "type": "object"
+      },
       "core.thread.PermissionOption": {
         "additionalProperties": false,
         "properties": {
@@ -6031,6 +7212,30 @@
           "label",
           "decision",
           "scope"
+        ],
+        "type": "object"
+      },
+      "core.thread.ResourceRef": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "kind",
+          "path",
+          "revision"
         ],
         "type": "object"
       },
@@ -6139,6 +7344,60 @@
           "history",
           "created_at",
           "updated_at"
+        ],
+        "type": "object"
+      },
+      "core.thread.ThreadEnvironment": {
+        "additionalProperties": false,
+        "properties": {
+          "added": {
+            "items": {
+              "$ref": "#/components/schemas/core.thread.LibraryEntry"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "can_reload": {
+            "type": "boolean"
+          },
+          "included": {
+            "items": {
+              "$ref": "#/components/schemas/core.thread.LibraryEntry"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "lifetime": {
+            "type": "string"
+          },
+          "native": {
+            "items": {
+              "$ref": "#/components/schemas/core.thread.LibraryEntry"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "revision": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "included",
+          "native",
+          "added",
+          "lifetime",
+          "state",
+          "can_reload"
         ],
         "type": "object"
       },

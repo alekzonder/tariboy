@@ -30,10 +30,14 @@ const (
 // ErrNotFound marks a tag or ref that does not exist.
 var ErrNotFound = errors.New("image not found")
 
+var ErrTagChanged = errors.New("image tag already exists or changed")
+
 // Store is the image store rooted at Dir.
 type Store struct {
 	Dir    string
 	Shared bool
+	// ExpectedTagDigest guards tag replacement under the publication lock. An empty digest requires a new tag.
+	ExpectedTagDigest *string
 }
 
 // Entry is one tag of the listing.
@@ -183,6 +187,17 @@ func (s Store) publish(ctx context.Context, name, digest string, tags []string, 
 	return s.publishLocked(ctx, name, digest, tags, force, rec)
 }
 
+func (s Store) previousTag(name, tag string) (string, error) {
+	old, err := s.readTag(name, tag)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return "", err
+	}
+	if s.ExpectedTagDigest != nil && old != *s.ExpectedTagDigest {
+		return "", ErrTagChanged
+	}
+	return old, nil
+}
+
 func (s Store) publishLocked(ctx context.Context, name, digest string, tags []string, force bool, rec *sourceRecord) ([]string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -196,8 +211,8 @@ func (s Store) publishLocked(ctx context.Context, name, digest string, tags []st
 		if _, ok := before[tag]; ok {
 			return nil, fmt.Errorf("duplicate tag %q", tag)
 		}
-		old, err := s.readTag(name, tag)
-		if err != nil && !errors.Is(err, ErrNotFound) {
+		old, err := s.previousTag(name, tag)
+		if err != nil {
 			return nil, err
 		}
 		before[tag] = old

@@ -3,6 +3,7 @@ package build
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/alekzonder/tariboy/next/libs/imagekit/skillslock"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/tfile"
@@ -36,7 +37,7 @@ func (j *job) confineLayer(dir string) error {
 	if err != nil || root == "" {
 		return err
 	}
-	if !skillslock.Inside(root, dir) {
+	if !storeContent(root, dir) {
 		return outsideStore("from layer", dir)
 	}
 	return nil
@@ -78,9 +79,15 @@ func (j *job) confineEntries() error {
 // exists, after its symlinks are evaluated (the build rejects symlinked
 // entry paths separately).
 func insideStore(root, abs string) bool {
-	if skillslock.Inside(root, abs) {
+	if storeContent(root, abs) {
 		return true
 	}
 	canon, err := filepath.EvalSymlinks(abs)
-	return err == nil && skillslock.Inside(root, canon)
+	return err == nil && storeContent(root, canon)
+}
+
+// A managed checkout's private Git metadata is outside the resource inventory.
+func storeContent(root, file string) bool {
+	rel, err := filepath.Rel(root, file)
+	return err == nil && skillslock.Inside(root, file) && !strings.Contains("/"+strings.ToLower(filepath.ToSlash(rel))+"/", "/.git/")
 }

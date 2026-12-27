@@ -52,9 +52,10 @@ type iterationSend struct {
 	ClientRequestID string `json:"client_request_id,omitempty"`
 }
 type iterationStart struct {
-	ExpectedThreadID string `json:"expected_thread_id,omitempty"`
-	Name             string `json:"name"`
-	Prompt           string `json:"prompt,omitempty"`
+	Environment      *core.EnvironmentChange `json:"environment,omitempty"`
+	ExpectedThreadID string                  `json:"expected_thread_id,omitempty"`
+	Name             string                  `json:"name"`
+	Prompt           string                  `json:"prompt,omitempty"`
 }
 type history struct {
 	Name  string `json:"name"`
@@ -96,7 +97,7 @@ func iterations(a *API, r *core.Runtime) error {
 	const events = "core.iteration."
 	return errors.Join(
 		bind(a, "core.iteration.start", "Run one iteration", "name", "", func(ctx context.Context, p iterationStart) (core.Iteration, error) {
-			return r.Iterations.StartInThread(ctx, p.Name, p.Prompt, p.ExpectedThreadID)
+			return r.Iterations.StartWithEnvironment(ctx, p.Name, p.Prompt, p.ExpectedThreadID, p.Environment)
 		}),
 		bind(a, "core.iteration.list", "List iterations for an agent", "name", events, func(ctx context.Context, p history) ([]core.Iteration, error) {
 			return r.Iterations.ListPage(ctx, p.Name, p.After)
@@ -164,10 +165,12 @@ func logTail(data string) string {
 }
 
 type build struct {
-	Source  string   `json:"source"`
-	Name    string   `json:"name"`
-	Tags    []string `json:"tags,omitempty"`
-	NoCache bool     `json:"no_cache,omitempty"`
+	LibraryRef    *core.ResourceRef `json:"library_ref,omitempty"`
+	ReplaceDigest string            `json:"replace_digest,omitempty"`
+	Source        string            `json:"source"`
+	Name          string            `json:"name"`
+	Tags          []string          `json:"tags,omitempty"`
+	NoCache       bool              `json:"no_cache,omitempty"`
 }
 type push struct {
 	Ref    string `json:"ref"`
@@ -181,17 +184,35 @@ func absolutePath() error {
 	return &rpckit.Error{Code: -32602, Message: "expected an absolute directory path"}
 }
 
+func (p build) validate() error {
+	if p.LibraryRef != nil {
+		if p.Source != "library" || len(p.Tags) != 1 {
+			return invalid("expected library source and one explicit tag")
+		}
+	} else if !filepath.IsAbs(p.Source) || p.ReplaceDigest != "" {
+		return absolutePath()
+	}
+	return nil
+}
+
+func (p build) run(ctx context.Context, r *core.Runtime, progress func(core.ImageProgress)) (core.Image, error) {
+	if p.LibraryRef != nil {
+		return r.Library.Build(ctx, *p.LibraryRef, p.Name, p.Tags[0], p.ReplaceDigest, p.NoCache, progress)
+	}
+	return r.Images.BuildContext(ctx, p.Source, p.Name, p.Tags, p.NoCache, progress)
+}
+
 func images(a *API, r *core.Runtime) error {
 	return errors.Join(
 		bind(a, "core.image.list", "List images", "", "", func(context.Context, struct{}) ([]core.Image, error) { return r.Images.List() }),
 		bind(a, "core.image.inspect", "Show an image by reference", "ref", "", func(_ context.Context, p reference) (core.Image, error) { return r.Images.Inspect(p.Ref) }),
 		bind(a, "core.image.push", "Push a local image to an OCI registry", "ref target", "", func(ctx context.Context, p push) (core.Image, error) { return r.Images.Push(ctx, p.Ref, p.Target) }),
 		bind(a, "core.image.pull", "Pull an image from an OCI registry", "ref", "", func(ctx context.Context, p reference) (core.Image, error) { return r.Images.Pull(ctx, p.Ref) }),
-		bind(a, "core.image.build", "Build an image from a local directory", "source", "", func(ctx context.Context, p build) (core.Image, error) {
-			if !filepath.IsAbs(p.Source) {
-				return core.Image{}, absolutePath()
+		bind(a, "core.image.build", "Build an image from a local directory or Library reference", "source", "", func(ctx context.Context, p build) (core.Image, error) {
+			if err := p.validate(); err != nil {
+				return core.Image{}, err
 			}
-			return r.Images.BuildContext(ctx, p.Source, p.Name, p.Tags, p.NoCache, nil)
+			return p.run(ctx, r, nil)
 		}),
 	)
 }

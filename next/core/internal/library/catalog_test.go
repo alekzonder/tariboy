@@ -222,3 +222,28 @@ func TestLibraryPrivateNames(t *testing.T) {
 		t.Fatal(page)
 	}
 }
+
+func TestLibraryReviewMCP(t *testing.T) {
+	base := t.TempDir()
+	c := New(base, []string{})
+	dir := filepath.Join(base, "library", "mcp", "tools")
+	put(t, dir, "bin/tool", "#!/bin/sh\nexit 0")
+	for _, args := range []string{`["--prefix","review"]`, `["--token","private"]`, `["MODE=private"]`, `["--prefix","review\nspoof"]`, `["--prefix","https://user:pass@example.com/"]`} {
+		put(t, dir, "Tariboyfile.yaml", "schema_version: 5\nmcp:\n  - name: tools\n    dir: ./bin\n    command: ./tool\n    args: "+args+"\n")
+		p := list(t, c, LibraryQuery{SourceID: "my", Kind: "mcp"})
+		if args != `["--prefix","review"]` {
+			if len(p.Entries) != 0 || len(p.Issues) != 1 {
+				t.Errorf("unreviewable invocation listed: %+v", p)
+			}
+			continue
+		}
+		if len(p.Entries) != 1 {
+			t.Fatal(p)
+		}
+		info, err := c.Inspect(t.Context(), p.Entries[0].Ref)
+		raw, _ := json.Marshal(info)
+		if err != nil || info.Entry.Command != "bin/tool" || !strings.Contains(string(raw), `"args":["--prefix","review"]`) {
+			t.Error(string(raw), err)
+		}
+	}
+}

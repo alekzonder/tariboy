@@ -153,6 +153,18 @@ type SchemaCoreImageMCPInfo struct {
 	Command string `json:"command"`
 	Name    string `json:"name"`
 }
+type SchemaCoreImageResourceRef struct {
+	Kind     string `json:"kind"`
+	Path     string `json:"path"`
+	Revision string `json:"revision"`
+	SourceId string `json:"source_id"`
+}
+type SchemaCoreIterationEnvironmentChange struct {
+	Add         *[]SchemaCoreIterationResourceRef `json:"add,omitempty"`
+	ApprovedMcp *[]SchemaCoreIterationResourceRef `json:"approved_mcp,omitempty"`
+	Remove      *[]SchemaCoreIterationResourceRef `json:"remove,omitempty"`
+	Revision    *string                           `json:"revision,omitempty"`
+}
 type SchemaCoreIterationEvent struct {
 	Call            *string                                `json:"Call,omitempty"`
 	Category        *string                                `json:"Category,omitempty"`
@@ -222,11 +234,89 @@ type SchemaCoreIterationPermissionOption struct {
 	Label    string `json:"label"`
 	Scope    string `json:"scope"`
 }
+type SchemaCoreIterationResourceRef struct {
+	Kind     string `json:"kind"`
+	Path     string `json:"path"`
+	Revision string `json:"revision"`
+	SourceId string `json:"source_id"`
+}
 type SchemaCoreIterationStatusResult struct {
 	IterationId *string `json:"iteration_id,omitempty"`
 	Pid         int     `json:"pid"`
 	Running     bool    `json:"running"`
 	StartedAt   string  `json:"started_at"`
+}
+type SchemaCoreLibraryFileChange struct {
+	Path   string `json:"path"`
+	Sha256 string `json:"sha256"`
+	Size   int64  `json:"size"`
+	Status string `json:"status"`
+}
+type SchemaCoreLibraryLibraryEntry struct {
+	Command     *string                      `json:"command,omitempty"`
+	Description *string                      `json:"description,omitempty"`
+	Name        string                       `json:"name"`
+	Ref         SchemaCoreLibraryResourceRef `json:"ref"`
+	Status      string                       `json:"status"`
+	Writable    bool                         `json:"writable"`
+}
+type SchemaCoreLibraryLibraryIssue struct {
+	Message  string `json:"message"`
+	SourceId string `json:"source_id"`
+}
+type SchemaCoreLibraryLibraryPage struct {
+	Entries []SchemaCoreLibraryLibraryEntry  `json:"entries"`
+	Issues  []SchemaCoreLibraryLibraryIssue  `json:"issues"`
+	Next    *string                          `json:"next,omitempty"`
+	Sources []SchemaCoreLibraryLibrarySource `json:"sources"`
+}
+type SchemaCoreLibraryLibrarySource struct {
+	Branch   *string `json:"branch,omitempty"`
+	Harness  *string `json:"harness,omitempty"`
+	Id       string  `json:"id"`
+	Kind     string  `json:"kind"`
+	Name     string  `json:"name"`
+	Revision *string `json:"revision,omitempty"`
+	Upstream *string `json:"upstream,omitempty"`
+	Writable bool    `json:"writable"`
+}
+type SchemaCoreLibraryPublishResult struct {
+	Branch   string `json:"branch"`
+	Commit   string `json:"commit"`
+	Upstream string `json:"upstream"`
+}
+type SchemaCoreLibraryResourceDetail struct {
+	Args       *[]string                       `json:"args,omitempty"`
+	Branch     *string                         `json:"branch,omitempty"`
+	Changes    *[]SchemaCoreLibraryFileChange  `json:"changes,omitempty"`
+	Entry      SchemaCoreLibraryLibraryEntry   `json:"entry"`
+	Files      []SchemaCoreLibraryResourceFile `json:"files"`
+	Head       *string                         `json:"head,omitempty"`
+	Origin     *SchemaCoreLibraryResourceRef   `json:"origin,omitempty"`
+	Repository *string                         `json:"repository,omitempty"`
+	Upstream   *string                         `json:"upstream,omitempty"`
+}
+type SchemaCoreLibraryResourceDraft struct {
+	Exclusions       *[]string                       `json:"exclusions,omitempty"`
+	ExpectedRevision *string                         `json:"expected_revision,omitempty"`
+	Files            []SchemaCoreLibraryResourceFile `json:"files"`
+	Kind             string                          `json:"kind"`
+	Name             string                          `json:"name"`
+	Path             *string                         `json:"path,omitempty"`
+	SourceId         string                          `json:"source_id"`
+}
+type SchemaCoreLibraryResourceFile struct {
+	Base64     *string `json:"base64,omitempty"`
+	Content    string  `json:"content"`
+	Executable *bool   `json:"executable,omitempty"`
+	Omitted    *bool   `json:"omitted,omitempty"`
+	Path       string  `json:"path"`
+}
+type SchemaCoreLibraryResourceRef struct {
+	Kind     string `json:"kind"`
+	Path     string `json:"path"`
+	Revision string `json:"revision"`
+	SourceId string `json:"source_id"`
 }
 type SchemaCoreMailLetter struct {
 	Created     string  `json:"created"`
@@ -327,6 +417,12 @@ type SchemaCoreModuleService struct {
 	Methods []string `json:"methods"`
 	Name    string   `json:"name"`
 }
+type SchemaCoreThreadEnvironmentChange struct {
+	Add         *[]SchemaCoreThreadResourceRef `json:"add,omitempty"`
+	ApprovedMcp *[]SchemaCoreThreadResourceRef `json:"approved_mcp,omitempty"`
+	Remove      *[]SchemaCoreThreadResourceRef `json:"remove,omitempty"`
+	Revision    *string                        `json:"revision,omitempty"`
+}
 type SchemaCoreThreadEvent struct {
 	Call            *string                             `json:"Call,omitempty"`
 	Category        *string                             `json:"Category,omitempty"`
@@ -360,11 +456,25 @@ type SchemaCoreThreadKeyItem struct {
 	Key  *string `json:"key,omitempty"`
 	Text *string `json:"text,omitempty"`
 }
+type SchemaCoreThreadLibraryEntry struct {
+	Command     *string                     `json:"command,omitempty"`
+	Description *string                     `json:"description,omitempty"`
+	Name        string                      `json:"name"`
+	Ref         SchemaCoreThreadResourceRef `json:"ref"`
+	Status      string                      `json:"status"`
+	Writable    bool                        `json:"writable"`
+}
 type SchemaCoreThreadPermissionOption struct {
 	Decision string `json:"decision"`
 	Id       string `json:"id"`
 	Label    string `json:"label"`
 	Scope    string `json:"scope"`
+}
+type SchemaCoreThreadResourceRef struct {
+	Kind     string `json:"kind"`
+	Path     string `json:"path"`
+	Revision string `json:"revision"`
+	SourceId string `json:"source_id"`
 }
 type SchemaCoreThreadThread struct {
 	Agent          *string                     `json:"agent,omitempty"`
@@ -396,6 +506,15 @@ type SchemaCoreThreadThread struct {
 	Status         string                      `json:"status"`
 	Title          *string                     `json:"title,omitempty"`
 	UpdatedAt      string                      `json:"updated_at"`
+}
+type SchemaCoreThreadThreadEnvironment struct {
+	Added     []SchemaCoreThreadLibraryEntry `json:"added"`
+	CanReload bool                           `json:"can_reload"`
+	Included  []SchemaCoreThreadLibraryEntry `json:"included"`
+	Lifetime  string                         `json:"lifetime"`
+	Native    []SchemaCoreThreadLibraryEntry `json:"native"`
+	Revision  string                         `json:"revision"`
+	State     string                         `json:"state"`
 }
 type SchemaCoreThreadThreadPage struct {
 	Items    []SchemaCoreThreadThread `json:"items"`
@@ -716,10 +835,12 @@ type CoreHarnessInspectResult SchemaCoreHarnessInspection
 type CoreHarnessListParams struct{}
 type CoreHarnessListResult []SchemaCoreHarnessCapabilities
 type CoreImageBuildParams struct {
-	Name    string    `json:"name"`
-	NoCache *bool     `json:"no_cache,omitempty"`
-	Source  string    `json:"source"`
-	Tags    *[]string `json:"tags,omitempty"`
+	LibraryRef    *SchemaCoreImageResourceRef `json:"library_ref,omitempty"`
+	Name          string                      `json:"name"`
+	NoCache       *bool                       `json:"no_cache,omitempty"`
+	ReplaceDigest *string                     `json:"replace_digest,omitempty"`
+	Source        string                      `json:"source"`
+	Tags          *[]string                   `json:"tags,omitempty"`
 }
 type CoreImageBuildResult SchemaCoreImageInfo
 type CoreImageInspectParams struct {
@@ -790,15 +911,86 @@ type CoreIterationSendKeysParams struct {
 }
 type CoreIterationSendKeysResult struct{}
 type CoreIterationStartParams struct {
-	ExpectedThreadId *string `json:"expected_thread_id,omitempty"`
-	Name             string  `json:"name"`
-	Prompt           *string `json:"prompt,omitempty"`
+	Environment      *SchemaCoreIterationEnvironmentChange `json:"environment,omitempty"`
+	ExpectedThreadId *string                               `json:"expected_thread_id,omitempty"`
+	Name             string                                `json:"name"`
+	Prompt           *string                               `json:"prompt,omitempty"`
 }
 type CoreIterationStartResult SchemaCoreIterationIteration
 type CoreIterationStatusParams struct {
 	Id string `json:"id"`
 }
 type CoreIterationStatusResult SchemaCoreIterationStatusResult
+type CoreLibraryCommitParams struct {
+	ExpectedRevision string                       `json:"expected_revision"`
+	Message          string                       `json:"message"`
+	Paths            []string                     `json:"paths"`
+	Ref              SchemaCoreLibraryResourceRef `json:"ref"`
+}
+type CoreLibraryCommitResult SchemaCoreLibraryPublishResult
+type CoreLibraryCopyParams struct {
+	Name     *string                      `json:"name,omitempty"`
+	Ref      SchemaCoreLibraryResourceRef `json:"ref"`
+	TargetId string                       `json:"target_id"`
+}
+type CoreLibraryCopyResult SchemaCoreLibraryLibraryEntry
+type CoreLibraryImageFromThreadParams struct {
+	Id           string                          `json:"id"`
+	Instructions *string                         `json:"instructions,omitempty"`
+	Name         string                          `json:"name"`
+	Resources    *[]SchemaCoreLibraryResourceRef `json:"resources,omitempty"`
+}
+type CoreLibraryImageFromThreadResult SchemaCoreLibraryResourceDraft
+type CoreLibraryInspectParams struct {
+	Kind     string `json:"kind"`
+	Path     string `json:"path"`
+	Revision string `json:"revision"`
+	SourceId string `json:"source_id"`
+}
+type CoreLibraryInspectResult SchemaCoreLibraryResourceDetail
+type CoreLibraryListParams struct {
+	Cursor   *string `json:"cursor,omitempty"`
+	Cwd      *string `json:"cwd,omitempty"`
+	Harness  *string `json:"harness,omitempty"`
+	Kind     *string `json:"kind,omitempty"`
+	Query    *string `json:"query,omitempty"`
+	SourceId *string `json:"source_id,omitempty"`
+}
+type CoreLibraryListResult SchemaCoreLibraryLibraryPage
+type CoreLibraryPushParams struct {
+	Branch       string `json:"branch"`
+	Commit       string `json:"commit"`
+	ExpectedHead string `json:"expected_head"`
+	SourceId     string `json:"source_id"`
+}
+type CoreLibraryPushResult SchemaCoreLibraryPublishResult
+type CoreLibrarySaveParams struct {
+	Exclusions       *[]string                       `json:"exclusions,omitempty"`
+	ExpectedRevision *string                         `json:"expected_revision,omitempty"`
+	Files            []SchemaCoreLibraryResourceFile `json:"files"`
+	Kind             string                          `json:"kind"`
+	Name             string                          `json:"name"`
+	Path             *string                         `json:"path,omitempty"`
+	SourceId         string                          `json:"source_id"`
+}
+type CoreLibrarySaveResult SchemaCoreLibraryLibraryEntry
+type CoreLibrarySourceAddParams struct {
+	Address  string  `json:"address"`
+	Branch   *string `json:"branch,omitempty"`
+	Kind     string  `json:"kind"`
+	Name     string  `json:"name"`
+	Writable *bool   `json:"writable,omitempty"`
+}
+type CoreLibrarySourceAddResult SchemaCoreLibraryLibrarySource
+type CoreLibrarySourceRefreshParams struct {
+	SourceId string `json:"source_id"`
+}
+type CoreLibrarySourceRefreshResult SchemaCoreLibraryLibrarySource
+type CoreLibrarySourceRemoveParams struct {
+	Confirmed bool   `json:"confirmed"`
+	SourceId  string `json:"source_id"`
+}
+type CoreLibrarySourceRemoveResult SchemaCoreLibraryLibrarySource
 type CoreMailListParams struct {
 	After  *int64 `json:"after,omitempty"`
 	Sent   *bool  `json:"sent,omitempty"`
@@ -869,17 +1061,27 @@ type CoreThreadCancelParams struct {
 	RunId     *string `json:"run_id,omitempty"`
 }
 type CoreThreadCancelResult struct{}
+type CoreThreadConfigureParams struct {
+	Environment SchemaCoreThreadEnvironmentChange `json:"environment"`
+	Id          string                            `json:"id"`
+}
+type CoreThreadConfigureResult SchemaCoreThreadThreadEnvironment
 type CoreThreadCreateParams struct {
-	Cwd            string                      `json:"cwd"`
-	Effort         *string                     `json:"effort,omitempty"`
-	ExecutionMode  *string                     `json:"execution_mode,omitempty"`
-	Harness        string                      `json:"harness"`
-	HarnessOptions *map[string]json.RawMessage `json:"harness_options,omitempty"`
-	Model          *string                     `json:"model,omitempty"`
-	PermissionMode *string                     `json:"permission_mode,omitempty"`
-	Title          *string                     `json:"title,omitempty"`
+	Cwd            string                             `json:"cwd"`
+	Effort         *string                            `json:"effort,omitempty"`
+	Environment    *SchemaCoreThreadEnvironmentChange `json:"environment,omitempty"`
+	ExecutionMode  *string                            `json:"execution_mode,omitempty"`
+	Harness        string                             `json:"harness"`
+	HarnessOptions *map[string]json.RawMessage        `json:"harness_options,omitempty"`
+	Model          *string                            `json:"model,omitempty"`
+	PermissionMode *string                            `json:"permission_mode,omitempty"`
+	Title          *string                            `json:"title,omitempty"`
 }
 type CoreThreadCreateResult SchemaCoreThreadThread
+type CoreThreadEnvironmentParams struct {
+	Id string `json:"id"`
+}
+type CoreThreadEnvironmentResult SchemaCoreThreadThreadEnvironment
 type CoreThreadEventsParams struct {
 	Events []SchemaCoreThreadEvent `json:"events"`
 	Gap    bool                    `json:"gap"`
@@ -957,12 +1159,13 @@ type CoreThreadScreenParams struct {
 }
 type CoreThreadScreenResult string
 type CoreThreadSendParams struct {
-	AttachmentBatchId *string `json:"attachment_batch_id,omitempty"`
-	ClientRequestId   *string `json:"client_request_id,omitempty"`
-	Id                string  `json:"id"`
-	RequestId         *string `json:"request_id,omitempty"`
-	RunId             *string `json:"run_id,omitempty"`
-	Text              string  `json:"text"`
+	AttachmentBatchId *string                            `json:"attachment_batch_id,omitempty"`
+	ClientRequestId   *string                            `json:"client_request_id,omitempty"`
+	Environment       *SchemaCoreThreadEnvironmentChange `json:"environment,omitempty"`
+	Id                string                             `json:"id"`
+	RequestId         *string                            `json:"request_id,omitempty"`
+	RunId             *string                            `json:"run_id,omitempty"`
+	Text              string                             `json:"text"`
 }
 type CoreThreadSendResult SchemaCoreThreadThreadSendAck
 type CoreThreadSendKeysParams struct {
@@ -1137,6 +1340,7 @@ type CoreClient struct {
 	Harness   CoreHarnessClient
 	Image     CoreImageClient
 	Iteration CoreIterationClient
+	Library   CoreLibraryClient
 	Mail      CoreMailClient
 	Module    CoreModuleClient
 	Thread    CoreThreadClient
@@ -1239,7 +1443,11 @@ type CoreImageClient struct {
 
 func (v CoreImageClient) Build(ctx context.Context, p CoreImageBuildParams) (CoreImageBuildResult, error) {
 	var out CoreImageBuildResult
-	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.image.build", p, &out)
+	version := Version
+	if p.LibraryRef != nil || p.ReplaceDigest != nil {
+		version = "1.13.0"
+	}
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, version), "core.image.build", p, &out)
 	return out, err
 }
 func (v CoreImageClient) Inspect(ctx context.Context, p CoreImageInspectParams) (CoreImageInspectResult, error) {
@@ -1333,12 +1541,83 @@ func (v CoreIterationClient) SendKeys(ctx context.Context, p CoreIterationSendKe
 }
 func (v CoreIterationClient) Start(ctx context.Context, p CoreIterationStartParams) (CoreIterationStartResult, error) {
 	var out CoreIterationStartResult
-	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.iteration.start", p, &out)
+	version := Version
+	if p.Environment != nil {
+		version = "1.13.0"
+	}
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, version), "core.iteration.start", p, &out)
 	return out, err
 }
 func (v CoreIterationClient) Status(ctx context.Context, p CoreIterationStatusParams) (CoreIterationStatusResult, error) {
 	var out CoreIterationStatusResult
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.iteration.status", p, &out)
+	return out, err
+}
+
+type CoreLibraryClient struct {
+	c      *sdk.Connection
+	Image  CoreLibraryImageClient
+	Source CoreLibrarySourceClient
+}
+
+func (v CoreLibraryClient) Commit(ctx context.Context, p CoreLibraryCommitParams) (CoreLibraryCommitResult, error) {
+	var out CoreLibraryCommitResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.13.0"), "core.library.commit", p, &out)
+	return out, err
+}
+func (v CoreLibraryClient) Copy(ctx context.Context, p CoreLibraryCopyParams) (CoreLibraryCopyResult, error) {
+	var out CoreLibraryCopyResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.13.0"), "core.library.copy", p, &out)
+	return out, err
+}
+func (v CoreLibraryClient) Inspect(ctx context.Context, p CoreLibraryInspectParams) (CoreLibraryInspectResult, error) {
+	var out CoreLibraryInspectResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.13.0"), "core.library.inspect", p, &out)
+	return out, err
+}
+func (v CoreLibraryClient) List(ctx context.Context, p CoreLibraryListParams) (CoreLibraryListResult, error) {
+	var out CoreLibraryListResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.13.0"), "core.library.list", p, &out)
+	return out, err
+}
+func (v CoreLibraryClient) Push(ctx context.Context, p CoreLibraryPushParams) (CoreLibraryPushResult, error) {
+	var out CoreLibraryPushResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.13.0"), "core.library.push", p, &out)
+	return out, err
+}
+func (v CoreLibraryClient) Save(ctx context.Context, p CoreLibrarySaveParams) (CoreLibrarySaveResult, error) {
+	var out CoreLibrarySaveResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.13.0"), "core.library.save", p, &out)
+	return out, err
+}
+
+type CoreLibraryImageClient struct {
+	c *sdk.Connection
+}
+
+func (v CoreLibraryImageClient) FromThread(ctx context.Context, p CoreLibraryImageFromThreadParams) (CoreLibraryImageFromThreadResult, error) {
+	var out CoreLibraryImageFromThreadResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.13.0"), "core.library.image.fromThread", p, &out)
+	return out, err
+}
+
+type CoreLibrarySourceClient struct {
+	c *sdk.Connection
+}
+
+func (v CoreLibrarySourceClient) Add(ctx context.Context, p CoreLibrarySourceAddParams) (CoreLibrarySourceAddResult, error) {
+	var out CoreLibrarySourceAddResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.13.0"), "core.library.source.add", p, &out)
+	return out, err
+}
+func (v CoreLibrarySourceClient) Refresh(ctx context.Context, p CoreLibrarySourceRefreshParams) (CoreLibrarySourceRefreshResult, error) {
+	var out CoreLibrarySourceRefreshResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.13.0"), "core.library.source.refresh", p, &out)
+	return out, err
+}
+func (v CoreLibrarySourceClient) Remove(ctx context.Context, p CoreLibrarySourceRemoveParams) (CoreLibrarySourceRemoveResult, error) {
+	var out CoreLibrarySourceRemoveResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.13.0"), "core.library.source.remove", p, &out)
 	return out, err
 }
 
@@ -1440,9 +1719,23 @@ func (v CoreThreadClient) Cancel(ctx context.Context, p CoreThreadCancelParams) 
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.thread.cancel", p, &out)
 	return out, err
 }
+func (v CoreThreadClient) Configure(ctx context.Context, p CoreThreadConfigureParams) (CoreThreadConfigureResult, error) {
+	var out CoreThreadConfigureResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.13.0"), "core.thread.configure", p, &out)
+	return out, err
+}
 func (v CoreThreadClient) Create(ctx context.Context, p CoreThreadCreateParams) (CoreThreadCreateResult, error) {
 	var out CoreThreadCreateResult
-	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.thread.create", p, &out)
+	version := Version
+	if p.Environment != nil {
+		version = "1.13.0"
+	}
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, version), "core.thread.create", p, &out)
+	return out, err
+}
+func (v CoreThreadClient) Environment(ctx context.Context, p CoreThreadEnvironmentParams) (CoreThreadEnvironmentResult, error) {
+	var out CoreThreadEnvironmentResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.13.0"), "core.thread.environment", p, &out)
 	return out, err
 }
 func (v CoreThreadClient) Fork(ctx context.Context, p CoreThreadForkParams) (CoreThreadForkResult, error) {
@@ -1546,6 +1839,9 @@ func (v CoreThreadClient) Send(ctx context.Context, p CoreThreadSendParams) (Cor
 	version := Version
 	if p.AttachmentBatchId != nil {
 		version = "1.9.0"
+	}
+	if p.Environment != nil {
+		version = "1.13.0"
 	}
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, version), "core.thread.send", p, &out)
 	return out, err
@@ -1727,6 +2023,9 @@ func NewClient(c *sdk.Connection) *Client {
 	v.Core.Harness.c = c
 	v.Core.Image.c = c
 	v.Core.Iteration.c = c
+	v.Core.Library.c = c
+	v.Core.Library.Image.c = c
+	v.Core.Library.Source.c = c
 	v.Core.Mail.c = c
 	v.Core.Module.c = c
 	v.Core.Thread.c = c

@@ -62,17 +62,22 @@ func (s Store) Build(source, name string, tags []string) (Info, error) {
 	return s.BuildContext(context.Background(), source, name, tags, false, nil)
 }
 func (s Store) BuildContext(ctx context.Context, source, name string, tags []string, noCache bool, progress func(build.Progress)) (Info, error) {
+	return s.BuildSource(ctx, build.Options{NoCache: noCache, Progress: progress, SourceDir: source, Name: name, Tags: tags}, nil)
+}
+func (s Store) BuildSource(ctx context.Context, opts build.Options, expected *string) (Info, error) {
 	if err := ctx.Err(); err != nil {
 		return Info{}, err
 	}
-	if source == "" {
+	if opts.SourceDir == "" {
 		return Info{}, diagnostickit.New("image.source_invalid", "Image source directory is required").WithField("source").WithHint("Choose the directory containing Tariboyfile.yaml.")
 	}
 	if err := paths.EnsureFormat(filepath.Dir(s.Dir)); err != nil {
 		return Info{}, diagnostickit.New("image.access", "Cannot open image store").WithCause(err).WithHint("Check the base directory permissions and format.")
 	}
 	store := s.shared()
-	r, err := build.BuildContext(ctx, build.Options{NoCache: noCache, Progress: progress, SourceDir: source, Name: name, Tags: tags, Store: store, Tariboy: true})
+	store.ExpectedTagDigest = expected
+	opts.Store, opts.Tariboy = store, true
+	r, err := build.BuildContext(ctx, opts)
 	if err != nil {
 		return Info{}, err
 	}

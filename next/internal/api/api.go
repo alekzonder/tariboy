@@ -99,7 +99,7 @@ func NewWithLogger(r *core.Runtime, identity Identity, proxy *aiproxy.Proxy, log
 		})
 	}
 	err := errors.Join(
-		threads(a, r, proxy != nil), agents(a, r), iterations(a, r), images(a, r), mail(a, r), modules(a, r), operations(a, r, manager),
+		threads(a, r, proxy != nil), threadEnvironment(a, r), library(a, r), agents(a, r), iterations(a, r), images(a, r), mail(a, r), modules(a, r), operations(a, r, manager),
 		RegisterOperator(a.Registry, "daemon.status", nil, func(context.Context, struct{}) (Identity, error) { return identity, nil }),
 		RegisterOperator(a.Registry, "daemon.discover", nil, func(ctx context.Context, _ struct{}) (Catalog, error) { return a.discover(ctx, r) }),
 		proxyCommands(a, proxy, r),
@@ -112,6 +112,9 @@ func NewWithLogger(r *core.Runtime, identity Identity, proxy *aiproxy.Proxy, log
 
 func bind[P, R any](a *API, method, summary, args, watch string, fn func(context.Context, P) (R, error)) error {
 	cmd := OperatorCommand{Method: method, Path: strings.Split(strings.TrimPrefix(strings.Replace(method, "daemon.operation.", "operation.", 1), "core."), "."), Summary: summary, Args: strings.Fields(args), Watch: strings.Fields(watch)}
+	if method == "core.library.image.fromThread" {
+		cmd.Path[len(cmd.Path)-1] = "from-thread"
+	}
 	c, err := define[P](strings.Join(cmd.Path, "."), summary, args, watch)
 	if err != nil {
 		return err

@@ -413,3 +413,26 @@ test('Core 1.8 accepts text sends and never receives attachment sends', async t 
   await assert.rejects(send({ id: 't', text: 'ok', attachment_batch_id: 'b' }), { name: 'CompatibilityError' })
   assert.deepEqual(frames, ['1.8.0'])
 })
+
+test('Core 1.12 accepts attachments and rejects environment changes before dispatch', async t => {
+  const { createCoreClient } = await import('@tariboy/core-client')
+  const c = createConnection({ baseUrl: 'https://studio.example', auth: anonymous() })
+  t.after(() => c.close())
+  const frames: unknown[] = []
+  t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+    if (url.pathname === '/openrpc.json') return Response.json({ 'x-tariboy-apis': { core: '1.12.0' },
+      methods: ['core.thread.send', 'core.thread.create', 'core.iteration.start'].map(name => ({ name, 'x-tariboy-transports': ['http'] })) })
+    const frame = JSON.parse(String(init.body))
+    frames.push(frame['x-tariboy-api'])
+    return Response.json({ jsonrpc: '2.0', id: frame.id, result: {} })
+  })
+  const { thread, iteration } = createCoreClient(c).core
+  const send = { id: 't', text: 'ok', attachment_batch_id: 'b' }
+  await thread.send(send)
+  const incompatible = { name: 'CompatibilityError' }
+  await assert.rejects(thread.send({ ...send, environment: {} }), incompatible)
+  await assert.rejects(thread.send({ id: 't', text: 'ok', environment: {} }), incompatible)
+  await assert.rejects(thread.create({ harness: 'codex', cwd: '/app', environment: {} }), incompatible)
+  await assert.rejects(iteration.start({ name: 'sample', environment: {} }), incompatible)
+  assert.deepEqual(frames, ['1.9.0'])
+})

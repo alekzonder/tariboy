@@ -43,6 +43,8 @@ func sectionFor(key string) string {
 		return "Agents"
 	case "mail":
 		return "Mail"
+	case "library":
+		return "Library"
 	case "image":
 		return "Images"
 	case "module":
@@ -75,7 +77,7 @@ func (m *workspace) command(key string, params map[string]string) choice {
 
 func (m *workspace) sections() tea.Cmd {
 	var items []choice
-	for _, name := range []string{"Mail", "Images", "Modules", "Operations", "Access", "Settings", "Daemon", "Harnesses", "Usage & audit", "RPC", "Threads", "Agents"} {
+	for _, name := range []string{"Mail", "Images", "Modules", "Operations", "Access", "Settings", "Daemon", "Harnesses", "Usage & audit", "RPC", "Threads", "Agents", "Library"} {
 		items = append(items, choice{name, sectionHint[name], func() tea.Cmd { return m.section(name) }})
 	}
 	m.menu("Workspace · "+m.config.Context, items)
@@ -91,7 +93,7 @@ var sectionHint = map[string]string{
 	"Mail": "Inbox, sent and new letters", "Images": "Inspect, build and assign", "Modules": "Providers, permissions and installed commands",
 	"Operations": "Jobs, progress, logs and cleanup", "Access": "Profiles, users, passwords, certificates and tokens", "Settings": "Configuration, diagnostics and releases",
 	"Daemon": "Local status, logs and lifecycle", "Usage & audit": "Proxy usage, transcripts and reindexing", "RPC": "Discover, describe, call or watch",
-	"Harnesses": "Installed programs and capabilities", "Threads": "Conversation commands", "Agents": "Agent and iteration commands",
+	"Harnesses": "Installed programs and capabilities", "Threads": "Conversation commands", "Agents": "Agent and iteration commands", "Library": "Browse, edit and publish resources",
 }
 
 func (m *workspace) section(name string) tea.Cmd {
