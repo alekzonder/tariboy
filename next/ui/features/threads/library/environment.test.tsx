@@ -63,6 +63,7 @@ function setup(mode = "editor") {
   const launch = vi.fn();
   const list = vi.fn();
   const resources = [...entries];
+  const refresh = { activity: "", loading: false, inspecting: false };
   const environment = {
     revision: "initial",
     state: "ready",
@@ -124,7 +125,7 @@ function setup(mode = "editor") {
         case "core.image.inspect":
           return { data: { skills: ["included"], mcp: [] } };
         case "core.thread.environment":
-          return { data: environment };
+          return refresh.loading ? { isLoading: true } : { data: environment };
         case "core.library.list":
           list(p);
           return {
@@ -138,6 +139,7 @@ function setup(mode = "editor") {
             },
           };
         case "core.library.inspect":
+          if (refresh.inspecting) return { isLoading: true };
           return { data: { entry: entries[2], args: ["--title", "A B"] } };
         case "core.harness.list":
           return {
@@ -174,6 +176,7 @@ function setup(mode = "editor") {
       draft,
       setDraft,
       draftKey: "42",
+      activity: refresh.activity,
     });
     return (
       <>
@@ -189,6 +192,28 @@ function setup(mode = "editor") {
           <SendButton label="Send" />
         </Composer>
       </>
+    );
+  }
+  function InitialThread() {
+    const [consumed, setConsumed] = useState(false);
+    const prompt = {
+      text: mode === "initial" ? "Use $check" : "Check this",
+      resources: {
+        expected: [entries[0].ref],
+        draft: JSON.stringify([
+          {
+            entry: entries[0],
+            connected: true,
+            start: mode === "initial" ? 4 : undefined,
+          },
+        ]),
+      },
+      consumed: () => setConsumed(true),
+    };
+    return (
+      <InitialPrompt.Provider value={consumed ? undefined : prompt}>
+        <Thread />
+      </InitialPrompt.Provider>
     );
   }
   const activity: Pick<AgentRow["value"], "latest"> = {};
@@ -238,21 +263,8 @@ function setup(mode = "editor") {
           />
         ) : mode === "registration" ? (
           <CreateThread />
-        ) : mode === "initial" ? (
-          <InitialPrompt.Provider
-            value={{
-              text: "Use $check",
-              resources: {
-                expected: [entries[0].ref],
-                draft: JSON.stringify([
-                  { entry: entries[0], connected: true, start: 4 },
-                ]),
-              },
-              consumed: vi.fn(),
-            }}
-          >
-            <Thread />
-          </InitialPrompt.Provider>
+        ) : mode === "initial" || mode === "initial-panel" ? (
+          <InitialThread />
         ) : mode === "thread" ? (
           <Thread />
         ) : (
@@ -264,6 +276,7 @@ function setup(mode = "editor") {
   const app = render(view());
   return {
     resources,
+    refresh,
     launch,
     activity,
     list,
@@ -317,6 +330,57 @@ test("composition, Escape, cancellation and server changes never grant MCP conse
     approved_mcp: [entries[2].ref],
   });
 });
+test("MCP review survives a thread timestamp refresh but waits for the same environment", () => {
+  const { refresh, update, send } = setup();
+  refresh.inspecting = true;
+  click(/MCP/);
+  click(/browser.*Connect/);
+  expect(screen.getByText("Checking command…")).toBeTruthy();
+  refresh.activity = "later";
+  refresh.loading = true;
+  update();
+  expect(screen.getByRole("dialog", { name: "Connect browser?" })).toBeTruthy();
+  refresh.inspecting = false;
+  update();
+  expect(screen.getByText("Revision my1")).toBeTruthy();
+  expect(button("Allow and connect").disabled).toBe(true);
+  refresh.loading = false;
+  update();
+  expect(send).not.toHaveBeenCalled();
+  click("Allow and connect");
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send).toHaveBeenCalledWith({
+    id: "42",
+    environment: {
+      revision: "initial",
+      add: [entries[2].ref],
+      approved_mcp: [entries[2].ref],
+    },
+  });
+});
+test.each(["revision", "state", "connected resources", "catalog", "draft"])(
+  "MCP review expires after a change to the %s",
+  (change) => {
+    const { environment, resources, update, send } = setup();
+    click(/MCP/);
+    click(/browser.*Connect/);
+    expect(screen.getByText("Revision my1")).toBeTruthy();
+    if (change === "draft") type("New message");
+    if (change === "revision") environment.revision = "later";
+    if (change === "state") environment.state = "wait";
+    if (change === "connected resources") environment.added = [entries[0]];
+    if (change === "catalog")
+      resources[2] = {
+        ...entries[2],
+        ref: { ...entries[2].ref, revision: "v2" },
+      };
+    update();
+    expect(
+      screen.queryByRole("dialog", { name: "Connect browser?" }),
+    ).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+  },
+);
 test("connected entries precede catalog matches, only additions can be disconnected", () => {
   const { send, environment, update } = setup();
   environment.added = [entries[1]];
@@ -692,4 +756,19 @@ test("a first send checks its selection even after a successful create", async (
   );
   await waitFor(() => expect(input().value).toBe("Use $check"));
   expect(screen.getByText(/is no longer connected. Remove/)).toBeTruthy();
+});
+
+test("a failed first send keeps a disconnected panel selection until explicitly removed", async () => {
+  const { send } = setup("initial-panel");
+  send.mockRejectedValueOnce(new RpcError(-32000, "Session busy"));
+  await waitFor(() => expect(input().value).toBe("Check this"));
+  await screen.findByText(/no longer connected.*Skills/);
+  click("Dismiss");
+  expect(button("Send").disabled).toBe(true);
+  type("Check this too");
+  expect(button("Send").disabled).toBe(true);
+  click("Remove check from draft");
+  expect(button("Send").disabled).toBe(false);
+  expect(input().value).toBe("Check this too");
+  expect(send).toHaveBeenCalledTimes(1);
 });
