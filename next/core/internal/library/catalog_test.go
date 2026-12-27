@@ -1,0 +1,158 @@
+package library
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/alekzonder/tariboy/next/core/internal/image"
+	"github.com/alekzonder/tariboy/next/libs/imagekit/stores"
+)
+
+func put(t *testing.T, root, path, body string) {
+	t.Helper()
+	file := filepath.Join(root, path)
+	if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(body), 0700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func putSkill(t *testing.T, root, dir, name string) {
+	t.Helper()
+	put(t, root, dir+"/"+name+"/SKILL.md", "---\nname: "+name+"\ndescription: Check changes\n---\n")
+}
+
+func list(t *testing.T, c *Catalog, q LibraryQuery) LibraryPage {
+	t.Helper()
+	page, err := c.List(t.Context(), q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return page
+}
+
+func TestLibrarySources(t *testing.T) {
+	base, home, cwd := t.TempDir(), t.TempDir(), t.TempDir()
+	c := New(base, []string{"HOME=" + home, "PATH=" + home})
+	put(t, home, "codex", "#!/bin/sh\n: > "+home+"/started")
+	putSkill(t, home, ".codex/skills", "code-review")
+	putSkill(t, home, ".claude/skills", "uninstalled")
+	putSkill(t, cwd, ".agents/skills", "code-review")
+	putSkill(t, cwd, "skills", "hidden")
+	git := stores.Store{ID: "git", Name: "team", Kind: stores.KindGit, Source: "https://bad:secret@example.com/team", Ref: "main"}
+	put(t, c.Registry.Root(git), "images/reviewer/Tariboyfile.yaml", "schema_version: 4\n")
+	put(t, c.Registry.Root(git), "mcp/tools/Tariboyfile.yaml", "schema_version: 5\nmcp:\n  - name: tools\n    dir: ./bin\n    command: ./tool\n    args: [secret]\n")
+	put(t, c.Registry.Root(git), "mcp/tools/bin/tool", "#!/bin/sh\n: > "+home+"/started")
+	if err := c.Registry.Save([]stores.Store{git, {ID: "oci", Name: "public", Kind: stores.KindRegistry, Source: "example.com/team/reviewer:1.2"}, {ID: "gone", Name: "gone", Kind: stores.KindDir, Source: filepath.Join(base, "gone")}}); err != nil {
+		t.Fatal(err)
+	}
+	q := LibraryQuery{CWD: cwd, Query: "Review"}
+	page := list(t, c, q)
+	matches := page.Entries
+	if len(matches) != 4 {
+		t.Fatal(matches)
+	}
+	if len(page.Issues) != 1 || page.Issues[0].SourceID != "gone" {
+		t.Fatal(page.Issues)
+	}
+	byKind := map[string]LibraryEntry{}
+	for _, e := range matches {
+		if e.Ref.SourceID == "" || e.Ref.Revision == "" || !filepath.IsLocal(e.Ref.Path) || e.Writable {
+			t.Fatal(e)
+		}
+		byKind[e.Status] = e
+	}
+	if byKind["remote"].Ref.Path != "example.com/team/reviewer:1.2" || byKind["source"].Ref.Path != "images/reviewer" {
+		t.Fatal(matches)
+	}
+	q.Query = ""
+	page = list(t, c, q)
+	raw, _ := json.Marshal(page)
+	if len(page.Entries) != 5 || strings.Contains(string(raw), "secret") {
+		t.Fatalf("%s", raw)
+	}
+	if _, err := os.Stat(filepath.Join(home, "started")); !os.IsNotExist(err) {
+		t.Fatal("program executed")
+	}
+	q.Query = "absent"
+	if entries := list(t, c, q).Entries; len(entries) != 0 {
+		t.Fatal(entries)
+	}
+	q.Query = "check changes"
+	q.Kind = "skill"
+	one := list(t, c, q).Entries
+	q.CWD = t.TempDir()
+	putSkill(t, q.CWD, ".agents/skills", "code-review")
+	two := list(t, c, q).Entries
+	if len(one) != 2 || len(two) != 2 || one[0].Ref != two[0].Ref || one[1].Ref == two[1].Ref || one[0].Ref.SourceID == one[1].Ref.SourceID {
+		t.Fatal(one, two)
+	}
+	old := one[1].Ref
+	if _, err := c.Resolve(t.Context(), old, q); err != nil {
+		t.Fatal(err)
+	}
+	put(t, cwd, ".agents/skills/code-review/extra", "body")
+	if _, err := c.Resolve(t.Context(), old, q); err == nil {
+		t.Fatal("stale revision accepted")
+	}
+	if err := os.Symlink(home, filepath.Join(q.CWD, ".agents/skills/code-review/other")); err != nil {
+		t.Fatal(err)
+	}
+	if got := list(t, c, q); len(got.Entries) != 1 || len(got.Issues) != 2 {
+		t.Fatal(got)
+	}
+}
+
+func TestLibraryLocalAndPages(t *testing.T) {
+	base := t.TempDir()
+	c := New(base, []string{})
+	src := t.TempDir()
+	put(t, src, "Tariboyfile.yaml", "schema_version: 4\n")
+	built, err := (image.Store{Dir: filepath.Join(base, "images")}).Build(src, "demo", []string{"trial"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := list(t, c, LibraryQuery{Kind: "image", Query: "trial"}).Entries
+	if len(local) != 1 || local[0].Ref.Revision != built.Digest || local[0].Status != "ready" {
+		t.Fatal(local)
+	}
+	for i := range 210 {
+		putSkill(t, base, "library/skills", fmt.Sprintf("skill-%03d", i))
+	}
+	q := LibraryQuery{SourceID: "my"}
+	page := list(t, c, q)
+	if page.Next == "" || len(page.Entries) == 0 || !page.Entries[0].Writable {
+		t.Fatal(page.Next)
+	}
+	q.Cursor = page.Next
+	next := list(t, c, q)
+	q.Cursor = next.Next
+	last := list(t, c, q)
+	if last.Next != "" || len(next.Entries)+len(page.Entries)+len(last.Entries) != 210 || next.Entries[0].Ref == page.Entries[0].Ref {
+		t.Fatal(next.Next)
+	}
+}
+
+func TestLibraryPrivateDescriptionAndScope(t *testing.T) {
+	base := t.TempDir()
+	c := New(base, []string{})
+	put(t, base, "library/skills/tools/SKILL.md", "---\nname: tools\ndescription: read https://name:secret@example.com/info\n---\n")
+	page := list(t, c, LibraryQuery{})
+	if len(page.Entries) != 1 || strings.Contains(page.Entries[0].Description, "secret") {
+		t.Fatal(page)
+	}
+	ref := page.Entries[0].Ref
+	ref.Path = "../skills/tools"
+	if _, err := c.Resolve(t.Context(), ref, LibraryQuery{}); err == nil {
+		t.Fatal("unlisted path resolved")
+	}
+	if _, err := c.List(t.Context(), LibraryQuery{CWD: "."}); err == nil {
+		t.Fatal("relative cwd accepted")
+	}
+}

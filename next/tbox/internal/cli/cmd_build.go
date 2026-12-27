@@ -148,6 +148,9 @@ func storeImageDir(reg stores.Registry, arg, name string) (dir, root string, err
 		return "", "", err
 	}
 	root = reg.Root(s)
+	if root == "" {
+		return "", "", fmt.Errorf("store %s has no source directory", sel.Store)
+	}
 	dir = filepath.Join(root, "images", sel.Name)
 	if fi, lerr := os.Lstat(filepath.Join(root, "images")); lerr != nil || !fi.IsDir() {
 		return "", "", fmt.Errorf("store %s has no image %q", sel.Store, sel.Name)

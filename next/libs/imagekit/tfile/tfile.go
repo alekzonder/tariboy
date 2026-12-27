@@ -92,6 +92,14 @@ func Parse(path string) (*File, error) {
 		}
 		return nil, diagnostickit.New("image.access", "Cannot read Tariboyfile.yaml").WithFile(Filename).WithHint("Check file permissions, type and size.").WithCause(err)
 	}
+	return ParseBytes(path, data)
+}
+
+// ParseBytes validates a pinned manifest without reopening its path.
+func ParseBytes(path string, data []byte) (*File, error) {
+	if len(data) > maxFileSize {
+		return nil, errors.New("manifest too large")
+	}
 	var fields map[string]yaml.Node
 	if err := yaml.Unmarshal(data, &fields); err != nil {
 		return nil, decodeFailure(err, nil)

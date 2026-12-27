@@ -51,6 +51,7 @@ type Prompt struct{ Name, Path, Err string }
 // do not hide the other rows.
 type Inventory struct {
 	Images  []Image
+	MCP     []Image
 	Skills  []Skill
 	Prompts []Prompt
 }
@@ -58,8 +59,11 @@ type Inventory struct {
 // Inventory reads the layout of a Store. It parses files and executes
 // nothing; it does not follow symlinks below the Store root.
 func (r Registry) Inventory(s Store) (Inventory, error) {
+	if s.Kind == KindRegistry {
+		return Inventory{}, nil
+	}
 	root := r.Root(s)
-	fi, err := os.Stat(root)
+	fi, err := os.Lstat(root)
 	if err != nil {
 		return Inventory{}, fmt.Errorf("store %s: %w", s.Name, err)
 	}
@@ -68,6 +72,7 @@ func (r Registry) Inventory(s Store) (Inventory, error) {
 	}
 	inv := Inventory{
 		Images:  readImages(filepath.Join(root, "images")),
+		MCP:     readImages(filepath.Join(root, "mcp")),
 		Skills:  readSkills(root),
 		Prompts: readPrompts(filepath.Join(root, "prompts")),
 	}
@@ -124,14 +129,17 @@ func readImages(dir string) []Image {
 // known places of other tools: the root, .agents/skills and .claude/skills.
 func readSkills(root string) []Skill {
 	if fi, err := os.Lstat(filepath.Join(root, "skills")); err == nil && fi.IsDir() {
-		return skillRows(filepath.Join(root, "skills"))
+		return SkillRows(filepath.Join(root, "skills"))
 	}
 	var out []Skill
 	if _, err := os.Lstat(filepath.Join(root, "SKILL.md")); err == nil {
 		out = append(out, rootSkill(root))
 	}
-	out = append(out, skillRows(filepath.Join(root, ".agents", "skills"))...)
-	out = append(out, skillRows(filepath.Join(root, ".claude", "skills"))...)
+	for _, name := range []string{".agents", ".claude"} {
+		if fi, err := os.Lstat(filepath.Join(root, name)); err == nil && fi.IsDir() {
+			out = append(out, SkillRows(filepath.Join(root, name, "skills"))...)
+		}
+	}
 	markDuplicates(out, root)
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
@@ -157,7 +165,8 @@ func markDuplicates(rows []Skill, root string) {
 	}
 }
 
-func skillRows(dir string) []Skill {
+// SkillRows reads a single native skills directory without Store fallbacks.
+func SkillRows(dir string) []Skill {
 	var out []Skill
 	names, more := capNames(subdirs(dir))
 	for _, name := range names {

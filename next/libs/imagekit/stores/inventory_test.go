@@ -170,3 +170,38 @@ func TestInventoryDuplicateSkillKeepsFirst(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+func TestInventoryMCPAndSymlinkParent(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	write(t, filepath.Join(outside, "skills/hello/SKILL.md"), goodSkill)
+	if err := os.Symlink(outside, filepath.Join(root, ".agents")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(root, "mcp/example/Tariboyfile.yaml"), "schema_version: 5\nmcp:\n  - name: example\n    dir: bin\n    command: ./server\n")
+	got := inv(t, root)
+	if len(got.Skills) != 0 || len(got.MCP) != 1 || got.MCP[0].Name != "example" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestRegistryRefHasNoCheckout(t *testing.T) {
+	r, _ := newRegistry(t, nil)
+	s := Store{Name: "sample", Kind: KindRegistry, Source: "example.com/team/sample:trial"}
+	if err := r.Save([]Store{s}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(r.Home.StoresDir(), s.Name, "skills/hello/SKILL.md")
+	write(t, path, goodSkill)
+	if got, err := r.Inventory(s); err != nil || len(got.Skills) != 0 || r.Root(s) != "" {
+		t.Fatal(got, err)
+	}
+	if _, err := r.Refresh(t.Context(), s.Name); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Remove(s.Name); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal(err)
+	}
+}
