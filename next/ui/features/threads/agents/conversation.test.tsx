@@ -145,8 +145,18 @@ function setup(value: AgentRow["value"] = { agent }) {
         if (method === "core.iteration.start") return start(params);
       },
     }),
-    usePreference: (_owner: string, _key: string, initial: string) =>
-      useState(initial),
+    usePreference: (_owner: string, key: string, initial: string) => {
+      const [saved, save] = useState<Record<string, string>>({});
+      return [
+        saved[key] ?? initial,
+        (value: string | ((text: string) => string)) =>
+          save((prev) => ({
+            ...prev,
+            [key]:
+              typeof value === "function" ? value(prev[key] ?? initial) : value,
+          })),
+      ];
+    },
   } as unknown as DataHost;
   const view = () => (
     <DataProvider value={host}>
@@ -239,6 +249,39 @@ test("reset requires explicit confirmation", () => {
   expect(app.writes).not.toHaveBeenCalled();
 });
 const running = { agent, latest: { ...iteration("42"), status: "running" } };
+test("reset keeps the previous thread draft out of the next start", async () => {
+  const latest = iteration("42");
+  const app = setup({ agent: { ...agent, current_thread_id: "same" }, latest });
+  draft("private");
+  app.row.value = { agent, latest };
+  app.update();
+  expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("");
+  click("Run now");
+  await waitFor(() =>
+    expect(app.start).toHaveBeenCalledWith({ name: "developer", prompt: "" }),
+  );
+});
+test("steering uses the live draft and a failed fork restores the bound draft", async () => {
+  const bound = { ...agent, current_thread_id: "bound" };
+  const app = setup({
+    agent: bound,
+    latest: { ...iteration("41"), thread_id: "bound" },
+  });
+  draft("next run");
+  app.row.value = { ...running, agent: bound };
+  app.update();
+  await screen.findByText("live conversation");
+  expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("");
+  draft("steer");
+  app.row.value = {
+    agent: bound,
+    latest: { ...iteration("42"), status: "failed" },
+  };
+  app.update();
+  expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe(
+    "next run",
+  );
+});
 test("does not answer stale permissions", async () => {
   const app = setup(running);
   app.state.thread = { ...thread, permissions: [permission] };
