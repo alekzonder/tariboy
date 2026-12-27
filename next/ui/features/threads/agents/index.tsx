@@ -20,17 +20,30 @@ import {
   useAgentActivity,
   type AgentRow,
 } from "./activity";
+import { AgentSettings, EditAgentButton } from "./settings";
 import { basename } from "../launch";
 
 export function NewAgentButton({ compact = false }: { compact?: boolean }) {
-  const [, open] = useState(false);
-  return compact ? (
-    <IconButton icon={Plus} label="New agent" onClick={() => open(true)} />
-  ) : (
-    <Button variant="action" onClick={() => open(true)}>
-      <Plus />
-      New agent
-    </Button>
+  const [visible, open] = useState(false);
+  const { serverId } = useWorkspaceContext();
+  const servers = useServers();
+  return (
+    <>
+      {compact ? (
+        <IconButton icon={Plus} label="New agent" onClick={() => open(true)} />
+      ) : (
+        <Button variant="action" onClick={() => open(true)}>
+          <Plus />
+          New agent
+        </Button>
+      )}
+      {visible && (
+        <AgentSettings
+          serverId={serverId ?? servers[0]?.id ?? ""}
+          close={() => open(false)}
+        />
+      )}
+    </>
   );
 }
 
@@ -69,7 +82,12 @@ export function AgentScreen() {
       <p>Agent not found.</p>
     );
   }
-  return <h1>{row.value.agent.name}</h1>;
+  return (
+    <div className="line">
+      <h1>{row.value.agent.name}</h1>
+      <EditAgentButton row={row} />
+    </div>
+  );
 }
 
 export function AgentOverview() {

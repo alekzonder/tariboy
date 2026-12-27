@@ -9,13 +9,16 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { CoreAgentActivityResult as Page } from "@tariboy/core-client";
-import { createRegistry } from "../../../runtime/registry";
-import { createWorkspaces } from "../../../runtime/workspaces";
-import { createScenario } from "../../../playground/scenarios";
-import { Provider } from "../../../runtime/provider";
-import { Workbench } from "../../../workbench/shell";
-import { core } from "../../../workbench/preferences";
-import { useAgentActivity, type AgentRow } from "./activity";
+import { createRegistry } from "../runtime/registry";
+import { createWorkspaces } from "../runtime/workspaces";
+import { createScenario } from "../playground/scenarios";
+import { Provider } from "../runtime/provider";
+import { Workbench } from "./shell";
+import { core } from "./preferences";
+import {
+  useAgentActivity,
+  type AgentRow,
+} from "../features/threads/agents/activity";
 
 afterEach(() => {
   cleanup();

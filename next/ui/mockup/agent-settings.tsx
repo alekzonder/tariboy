@@ -1,5 +1,6 @@
 import { useState } from "react";
 import "./agent-settings.css";
+import { sessionChoice } from "../features/threads/session";
 import {
   Button,
   Checkbox,
@@ -67,14 +68,12 @@ export function Settings({
           <Choice
             key={cfg.harness + key}
             className={key === "model" ? "picker model" : "picker"}
-            label={label}
-            value={value}
-            custom={key === "model"}
-            options={[
-              { value: "", label: "Default · " + fallback },
-              ...choices,
-            ]}
-            change={change}
+            {...sessionChoice(
+              key,
+              value,
+              { Default: fallback, Support: "supported", Values: choices },
+              change,
+            )}
           />
         </div>
       );
