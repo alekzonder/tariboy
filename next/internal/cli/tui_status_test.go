@@ -146,7 +146,7 @@ func TestTUIThreadTitle(t *testing.T) {
 	th.NativeTitle = "Changed"
 	m.filter = th.ID
 	m.replaceRows([]sessionRow{threadRow(th)})
-	if len(m.filtered()) != 1 || m.current().title != "Manual" || m.input.Value() != "draft" {
+	if len(m.filtered()) != 0 || m.current().title != "Manual" || m.input.Value() != "draft" {
 		t.Fatal("rename lost selection or draft")
 	}
 	th.Title = ""

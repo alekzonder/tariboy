@@ -64,6 +64,9 @@ func (s *Threads) Start(ctx context.Context, id, prompt string) (Thread, error) 
 		if t.RunID != "" {
 			return harnesskit.ErrBusy
 		}
+		if t.ArchivedAt != "" {
+			return errArchived
+		}
 		if err := s.launchThread(ctx, t, prompt); err != nil {
 			return err
 		}

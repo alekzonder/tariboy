@@ -52,9 +52,7 @@ export function ThreadList({ compact = false }: { compact?: boolean }) {
       server: serverName(servers, serverId),
     })),
   );
-  const matches = rows.filter(({ thread, server }) =>
-    matchesThread(thread, server, filter),
-  );
+  const matches = rows.filter(({ thread }) => matchesThread(thread, filter));
   if (!isLoading && !compact && !rows.length && !errors.length)
     return (
       <Session empty>
@@ -108,7 +106,7 @@ export function ThreadList({ compact = false }: { compact?: boolean }) {
               <SearchInput
                 aria-label="Filter threads"
                 value={filter}
-                placeholder="Filter by title, directory or server"
+                placeholder="Filter by title"
                 onChange={(event) => setFilter(event.target.value)}
               />
             </div>

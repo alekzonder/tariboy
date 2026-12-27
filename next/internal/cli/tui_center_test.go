@@ -426,3 +426,42 @@ func TestTUIReadableTitle(t *testing.T) {
 		t.Error(view)
 	}
 }
+
+func TestTUIArchive(t *testing.T) {
+	m := navModel(t)
+	var th core.Thread
+	th.ID, th.Title, th.NativeTitle, th.CWD = "id", "Release", "Планы", "/private"
+	m.replaceRows([]sessionRow{threadRow(th)})
+	pressKey(m, tea.KeyEnter)
+	m.input.SetValue("draft")
+	pressKey(m, tea.KeyTab)
+	th.ArchivedAt = "2026-01-02T00:00:00Z"
+	m.replaceRows([]sessionRow{threadRow(th)})
+	if len(m.filtered()) != 0 {
+		t.Fatal("archived thread pinned")
+	}
+	pressKey(m, 'A')
+	if len(m.filtered()) != 1 {
+		t.Fatal("missing archived thread")
+	}
+	for _, q := range []string{"private", "id"} {
+		m.filter = q
+		if len(m.filtered()) != 0 {
+			t.Fatal(q)
+		}
+	}
+	m.filter = "пла"
+	if len(m.filtered()) != 1 {
+		t.Fatal("native title")
+	}
+	pressKey(m, tea.KeyEnter)
+	if key, _ := m.destination(); key != "" {
+		t.Fatal(key)
+	}
+	pressKey(m, tea.KeyEsc)
+	pressKey(m, tea.KeyEsc)
+	pressKey(m, tea.KeyEsc)
+	if len(m.filtered()) != 0 || m.input.Value() != "draft" {
+		t.Fatal("archive navigation lost draft")
+	}
+}

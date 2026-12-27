@@ -12,14 +12,14 @@ import (
 const centerHelp = `↑ ↓        Move
 → enter    Open
 t          Agent threads
+A Archive  a Move / restore
 esc        Back
 /          Search
 tab        Filter
 ^g         Group by
 shift+↑ ↓  Jump group
 n          New session
-F2         Actions
-F6         Settings
+F2 Actions F6 Settings
 ^k         Workspace
 ?          Close help`
 
@@ -50,7 +50,7 @@ func (m *workspace) center() tea.Cmd {
 		m.collapsed = false
 		m.resize(m.width, m.height)
 	}
-	if m.selected.id != "" {
+	if m.selected.id != "" && !m.archive {
 		m.showThreads(m.current().owner)
 	}
 	if m.selected.id != "" && !m.pointAt(m.selected) {
@@ -116,6 +116,10 @@ func (m *workspace) escape() tea.Cmd {
 			m.cursor = 0
 			return nil
 		}
+		if m.archive {
+			m.toggleArchive()
+			return nil
+		}
 		if m.owner != "" {
 			m.showThreads("")
 			return nil
@@ -141,6 +145,10 @@ func (m *workspace) escape() tea.Cmd {
 func (m *workspace) centerClick(x, y int) tea.Cmd {
 	if m.help {
 		m.help = false
+		return nil
+	}
+	if y == 0 && m.archive {
+		m.toggleArchive()
 		return nil
 	}
 	if y == 0 && m.owner != "" {

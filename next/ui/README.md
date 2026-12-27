@@ -51,7 +51,7 @@ Try [100 threads in preview](http://127.0.0.1:32781/playground?scenario=hundred-
 
 ## Workbench
 
-Press Ctrl+K or Cmd+K, or use **Search**. Open a recent resource, run a command, or search threads by title or directory. Arrow keys move between results, Enter selects and Escape closes the dialog and restores focus. A failed search source leaves the others available. Thread searches send your query to the connected compatible servers in this workspace. The first 20 results are shown in activity order.
+Press Ctrl+K or Cmd+K, or use **Search**. Open a recent resource, run a command, or search active and archived threads by manual or native title. Arrow keys move between results, Enter selects and Escape closes the dialog and restores focus. A failed search source leaves the others available. Thread searches send your query to the connected compatible servers in this workspace. The first 20 results in each group are shown, ordered by activity for active threads and archive time for archived threads.
 
 Use **Copy link** on a resource to share the current screen. Links use local workspace and server IDs. If the workspace is missing but the server is known, choose an available workspace. Unknown servers stay disconnected. The **Attention center** lists pending requests by server. The count follows live data and clears as requests are resolved. The sidebar shows active work, interruptions and permission requests.
 

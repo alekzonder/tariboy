@@ -369,6 +369,7 @@ type SchemaCoreThreadPermissionOption struct {
 type SchemaCoreThreadThread struct {
 	Agent          *string                     `json:"agent,omitempty"`
 	AgentInstance  *string                     `json:"agent_instance,omitempty"`
+	ArchivedAt     *string                     `json:"archived_at,omitempty"`
 	CreatedAt      string                      `json:"created_at"`
 	Cwd            string                      `json:"cwd"`
 	Digest         *string                     `json:"digest,omitempty"`
@@ -820,6 +821,10 @@ type CoreModuleUninstallParams struct {
 	Purge *bool  `json:"purge,omitempty"`
 }
 type CoreModuleUninstallResult struct{}
+type CoreThreadArchiveParams struct {
+	Id string `json:"id"`
+}
+type CoreThreadArchiveResult struct{}
 type CoreThreadCancelParams struct {
 	Id        string  `json:"id"`
 	RequestId *string `json:"request_id,omitempty"`
@@ -862,6 +867,8 @@ type CoreThreadListParams struct {
 	Agent  *string `json:"agent,omitempty"`
 	Before *string `json:"before,omitempty"`
 	Cwd    *string `json:"cwd,omitempty"`
+	Query  *string `json:"query,omitempty"`
+	Scope  *string `json:"scope,omitempty"`
 }
 type CoreThreadListResult []SchemaCoreThreadThread
 type CoreThreadLogsParams struct {
@@ -880,6 +887,7 @@ type CoreThreadPageParams struct {
 	Limit      *int    `json:"limit,omitempty"`
 	Offset     *int    `json:"offset,omitempty"`
 	Query      *string `json:"query,omitempty"`
+	Scope      *string `json:"scope,omitempty"`
 }
 type CoreThreadPageResult SchemaCoreThreadThreadPage
 type CoreThreadPendingParams struct{}
@@ -901,6 +909,10 @@ type CoreThreadRespondParams struct {
 	Permission string `json:"permission"`
 }
 type CoreThreadRespondResult struct{}
+type CoreThreadRestoreParams struct {
+	Id string `json:"id"`
+}
+type CoreThreadRestoreResult struct{}
 type CoreThreadScreenParams struct {
 	Id    string `json:"id"`
 	RunId string `json:"run_id"`
@@ -1360,6 +1372,11 @@ type CoreThreadClient struct {
 	c *sdk.Connection
 }
 
+func (v CoreThreadClient) Archive(ctx context.Context, p CoreThreadArchiveParams) (CoreThreadArchiveResult, error) {
+	var out CoreThreadArchiveResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.11.0"), "core.thread.archive", p, &out)
+	return out, err
+}
 func (v CoreThreadClient) Cancel(ctx context.Context, p CoreThreadCancelParams) (CoreThreadCancelResult, error) {
 	var out CoreThreadCancelResult
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.thread.cancel", p, &out)
@@ -1390,11 +1407,19 @@ func (v CoreThreadClient) History(ctx context.Context, p CoreThreadHistoryParams
 }
 func (v CoreThreadClient) List(ctx context.Context, p CoreThreadListParams) (CoreThreadListResult, error) {
 	var out CoreThreadListResult
-	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.thread.list", p, &out)
+	version := Version
+	if p.Scope != nil || p.Query != nil {
+		version = "1.11.0"
+	}
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, version), "core.thread.list", p, &out)
 	return out, err
 }
 func (v CoreThreadClient) WatchList(ctx context.Context, p CoreThreadListParams, onData func(CoreThreadListResult), onError func(error)) (func() error, error) {
-	return sdk.Watch(rpckit.WithAPIVersion(ctx, Version), v.c, "core.thread.list", p, onData, onError)
+	version := Version
+	if p.Scope != nil || p.Query != nil {
+		version = "1.11.0"
+	}
+	return sdk.Watch(rpckit.WithAPIVersion(ctx, version), v.c, "core.thread.list", p, onData, onError)
 }
 func (v CoreThreadClient) Logs(ctx context.Context, p CoreThreadLogsParams) (CoreThreadLogsResult, error) {
 	var out CoreThreadLogsResult
@@ -1411,11 +1436,19 @@ func (v CoreThreadClient) WatchOutput(ctx context.Context, p CoreThreadOutputPar
 }
 func (v CoreThreadClient) Page(ctx context.Context, p CoreThreadPageParams) (CoreThreadPageResult, error) {
 	var out CoreThreadPageResult
-	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.thread.page", p, &out)
+	version := Version
+	if p.Scope != nil {
+		version = "1.11.0"
+	}
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, version), "core.thread.page", p, &out)
 	return out, err
 }
 func (v CoreThreadClient) WatchPage(ctx context.Context, p CoreThreadPageParams, onData func(CoreThreadPageResult), onError func(error)) (func() error, error) {
-	return sdk.Watch(rpckit.WithAPIVersion(ctx, Version), v.c, "core.thread.page", p, onData, onError)
+	version := Version
+	if p.Scope != nil {
+		version = "1.11.0"
+	}
+	return sdk.Watch(rpckit.WithAPIVersion(ctx, version), v.c, "core.thread.page", p, onData, onError)
 }
 func (v CoreThreadClient) Pending(ctx context.Context, p CoreThreadPendingParams) (CoreThreadPendingResult, error) {
 	var out CoreThreadPendingResult
@@ -1438,6 +1471,11 @@ func (v CoreThreadClient) Resize(ctx context.Context, p CoreThreadResizeParams) 
 func (v CoreThreadClient) Respond(ctx context.Context, p CoreThreadRespondParams) (CoreThreadRespondResult, error) {
 	var out CoreThreadRespondResult
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.thread.respond", p, &out)
+	return out, err
+}
+func (v CoreThreadClient) Restore(ctx context.Context, p CoreThreadRestoreParams) (CoreThreadRestoreResult, error) {
+	var out CoreThreadRestoreResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.11.0"), "core.thread.restore", p, &out)
 	return out, err
 }
 func (v CoreThreadClient) Screen(ctx context.Context, p CoreThreadScreenParams) (CoreThreadScreenResult, error) {

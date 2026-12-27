@@ -91,6 +91,12 @@ def exercise(tmp):
         check_id(tid, "thread")
         assert call("thread", "list", "--cwd", ".")[0]["id"] == tid
         assert call("thread", "update", tid, "--title", "test")["cwd"] == str(tmp)
+        call("thread", "archive", tid)
+        assert call("thread", "list") == []
+        assert call("thread", "list", "--scope", "archived", "--query", "EST")[0]["id"] == tid
+        assert call("thread", "page", "--scope", "archived", "--query", tid)["total"] == 0
+        call("thread", "restore", tid)
+        assert call("thread", "list")[0]["id"] == tid
         _, watch = stream("watch", "--json")
         watch('"status":"new"')
         repl, attach = stream("attach")

@@ -8,12 +8,12 @@ import { threadPage } from "./api";
 
 export const pageSize = 20;
 type Row = { serverId: string; thread: Thread };
-type Cursor = Row & { direction: "at" | "previous" | "next" };
+export type Cursor = Row & { direction: "at" | "previous" | "next" };
 function compare(a: string, b: string) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 function time(t: Thread) {
-  return t.updated_at.replace(/Z$/, "");
+  return (t.archived_at ?? t.updated_at).replace(/Z$/, "");
 }
 function order(a: Row, b: Row) {
   return (
@@ -61,7 +61,12 @@ export function mergePages(
     ),
   );
   const start = page * pageSize - offset;
-  return { page, count, rows: candidates.slice(start, start + pageSize) };
+  return {
+    page,
+    count,
+    total,
+    rows: candidates.slice(start, start + pageSize),
+  };
 }
 
 export function useThreadPages(

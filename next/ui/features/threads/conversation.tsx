@@ -58,6 +58,7 @@ import {
   type FirstAttachments,
 } from "./attachments";
 import { rejected, useDraft } from "./delivery";
+import { ArchiveBack, ArchivedComposer } from "./archive";
 import { useThreadConversation } from "./source";
 
 export const ThreadPanel = createContext<
@@ -619,7 +620,12 @@ export function ConversationView({
   const files = selection?.files ?? [];
   const fileCount = delivery?.attachments?.files.length ?? files.length;
   const blocked =
-    paused || starting || model.isLoading || !!model.streamError || !!stopping;
+    !!thread.archived_at ||
+    paused ||
+    starting ||
+    model.isLoading ||
+    !!model.streamError ||
+    !!stopping;
   const upload = useUpload(thread, model, selection, blocked, setDraft, paused);
   const batches = useBatches(selection?.api, thread.id, model.items);
   const initial = useContext(InitialPrompt);
@@ -697,31 +703,44 @@ export function ConversationView({
     model.dismiss();
     input.current?.focus();
   }
+  const feed = (
+    <Feed
+      paused={paused}
+      batches={batches}
+      thinking={thinking ? observeThinking : undefined}
+      model={model}
+      pending={delivery ?? (!initial?.attachments ? initial : undefined)}
+      requests={
+        permissions.length && decisions ? (
+          <Permissions
+            {...decisions}
+            id={thread.id}
+            permissions={permissions}
+            server={server}
+            disabled={decisions.isPending || blocked}
+            respond={(params) => {
+              input.current?.focus({ preventScroll: true });
+              return decisions.respond(params);
+            }}
+          />
+        ) : null
+      }
+      title={thread.title || thread.native_title || "Untitled thread"}
+    />
+  );
+  if (thread.archived_at)
+    return (
+      <Session>
+        <ArchiveBack />
+        {feed}
+        <ComposerArea meta={server + " · " + thread.cwd}>
+          <ArchivedComposer />
+        </ComposerArea>
+      </Session>
+    );
   return (
     <Session>
-      <Feed
-        paused={paused}
-        batches={batches}
-        thinking={thinking ? observeThinking : undefined}
-        model={model}
-        pending={delivery ?? (!initial?.attachments ? initial : undefined)}
-        requests={
-          permissions.length && decisions ? (
-            <Permissions
-              {...decisions}
-              id={thread.id}
-              permissions={permissions}
-              server={server}
-              disabled={decisions.isPending || blocked}
-              respond={(params) => {
-                input.current?.focus({ preventScroll: true });
-                return decisions.respond(params);
-              }}
-            />
-          ) : null
-        }
-        title={thread.title || thread.native_title || "Untitled thread"}
-      />
+      {feed}
       <ComposerArea
         meta={
           <>

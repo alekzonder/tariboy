@@ -4,13 +4,16 @@ package thread
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/alekzonder/tariboy/next/core/internal/storage"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/doug-martin/goqu/v9"
 	_ "github.com/doug-martin/goqu/v9/dialect/sqlite3"
+	"modernc.org/sqlite"
 )
 
 type Config struct {
@@ -43,7 +46,42 @@ type Metadata struct {
 	Resume      harnesskit.Support `json:"resume"`
 	History     harnesskit.Support `json:"history"`
 	CreatedAt   time.Time          `json:"created_at"`
+	ArchivedAt  string             `json:"archived_at,omitempty"`
 	UpdatedAt   time.Time          `json:"updated_at"`
+}
+
+// Keep the archive column independent of session metadata writes.
+var metadata = goqu.L("CASE WHEN archived_at IS NULL THEN metadata ELSE json_set(CAST(metadata AS TEXT), '$.archived_at', archived_at) END")
+
+// SQLite's built-in lower only handles ASCII.
+func init() {
+	sqlite.MustRegisterDeterministicScalarFunction("tariboy_lower", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		text, _ := args[0].(string)
+		return strings.ToLower(text), nil
+	})
+}
+
+func withScope(q *goqu.SelectDataset, scope string) (*goqu.SelectDataset, error) {
+	switch scope {
+	case "", "active":
+		q = q.Where(goqu.C("archived_at").IsNull())
+	case "archived":
+		q = q.Where(goqu.C("archived_at").IsNotNull())
+	case "all":
+	default:
+		return nil, harnesskit.ErrInvalid
+	}
+	return q, nil
+}
+
+func byTitle(q *goqu.SelectDataset, query string) *goqu.SelectDataset {
+	if text := strings.ToLower(strings.TrimSpace(query)); text != "" {
+		q = q.Where(goqu.Or(
+			goqu.L("instr(tariboy_lower(json_extract(CAST(metadata AS TEXT), '$.title')),?)>0", text),
+			goqu.L("instr(tariboy_lower(json_extract(CAST(metadata AS TEXT), '$.native_title')),?)>0", text),
+		))
+	}
+	return q
 }
 
 type Store struct{ db *goqu.Database }
@@ -58,7 +96,7 @@ func (s *Store) Get(ctx context.Context, id string) (Metadata, error) {
 func read(ctx context.Context, q *goqu.SelectDataset, id string) (Metadata, error) {
 	var b []byte
 	var m Metadata
-	found, err := q.Prepared(true).Select("metadata").
+	found, err := q.Prepared(true).Select(metadata).
 		Where(goqu.Ex{"id": id}).ScanValContext(ctx, &b)
 	if err != nil {
 		return m, err
@@ -75,8 +113,8 @@ func (s *Store) List(ctx context.Context, cwd string, active bool) ([]Metadata, 
 }
 
 type Query struct {
-	CWD, Agent, Before       string
-	Active, Standalone, Page bool
+	CWD, Agent, Before, Scope, Query string
+	Active, Standalone, Page         bool
 }
 
 func standaloneSessions(q *goqu.SelectDataset) *goqu.SelectDataset {
@@ -87,12 +125,19 @@ func standaloneSessions(q *goqu.SelectDataset) *goqu.SelectDataset {
 }
 
 func (s *Store) Query(ctx context.Context, q Query) ([]Metadata, error) {
-	query := s.db.From("threads").Prepared(true).Select("metadata").Order(goqu.C("rowid").Desc())
+	query := s.db.From("threads").Prepared(true).Select(metadata)
 	if q.CWD != "" {
 		query = query.Where(goqu.Ex{"cwd": q.CWD})
 	}
 	if q.Active {
 		query = query.Where(goqu.C("run").Neq(""))
+	} else {
+		var err error
+		query, err = withScope(query, q.Scope)
+		if err != nil {
+			return nil, err
+		}
+		query = byTitle(query, q.Query)
 	}
 
 	if q.Standalone {
@@ -100,9 +145,19 @@ func (s *Store) Query(ctx context.Context, q Query) ([]Metadata, error) {
 	} else if q.Agent != "" {
 		query = query.Where(goqu.Func("json_extract", goqu.Cast(goqu.C("metadata"), "TEXT"), "$.agent").Eq(q.Agent))
 	}
-	if q.Before != "" {
-		before := query.Select("rowid").Where(goqu.Ex{"id": q.Before})
-		query = query.Where(goqu.C("rowid").Lt(before))
+	if q.Scope == "archived" {
+		stamp := goqu.C("archived_at")
+		if q.Before != "" {
+			before := query.Select(stamp).Where(goqu.Ex{"id": q.Before})
+			query = query.Where(goqu.Or(stamp.Lt(before), goqu.And(stamp.Eq(before), goqu.C("id").Gt(q.Before))))
+		}
+		query = query.Order(stamp.Desc(), goqu.C("id").Asc())
+	} else {
+		query = query.Order(goqu.C("rowid").Desc())
+		if q.Before != "" {
+			before := query.Select("rowid").Where(goqu.Ex{"id": q.Before})
+			query = query.Where(goqu.C("rowid").Lt(before))
+		}
 	}
 	if q.Page {
 		return storage.JSONPage[Metadata](query.Executor().QueryContext(ctx))
@@ -137,6 +192,7 @@ func Save(ctx context.Context, tx *sql.Tx, m Metadata) error {
 		_, err := q.Delete("threads").Prepared(true).Where(goqu.Ex{"id": m.ID}).Executor().ExecContext(ctx)
 		return err
 	}
+	m.ArchivedAt = ""
 	data, err := json.Marshal(m)
 	if err != nil {
 		return err
@@ -146,6 +202,19 @@ func Save(ctx context.Context, tx *sql.Tx, m Metadata) error {
 		OnConflict(goqu.DoUpdate("id", goqu.Record{
 			"cwd": goqu.I("excluded.cwd"), "run": goqu.I("excluded.run"), "metadata": goqu.I("excluded.metadata"),
 		})).Executor().ExecContext(ctx)
+	return err
+}
+
+// Fixed precision keeps byte order chronological even for whole seconds.
+const archiveFormat = "2006-01-02T15:04:05.000000000Z"
+
+func SetArchived(ctx context.Context, tx *sql.Tx, id string, archived bool) error {
+	var stamp *string
+	if archived {
+		now := time.Now().UTC().Format(archiveFormat)
+		stamp = &now
+	}
+	_, err := goqu.NewTx("sqlite3", tx).Update("threads").Prepared(true).Set(goqu.Record{"archived_at": stamp}).Where(goqu.Ex{"id": id}).Executor().ExecContext(ctx)
 	return err
 }
 

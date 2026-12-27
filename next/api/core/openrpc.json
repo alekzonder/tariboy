@@ -2,10 +2,10 @@
   "openrpc": "1.4.0",
   "info": {
     "title": "core",
-    "version": "1.10.0"
+    "version": "1.11.0"
   },
   "x-tariboy-apis": {
-    "core": "1.10.0"
+    "core": "1.11.0"
   },
   "methods": [
     {
@@ -2223,6 +2223,47 @@
       ]
     },
     {
+      "name": "core.thread.archive",
+      "summary": "Archive an idle thread",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
       "name": "core.thread.cancel",
       "summary": "Cancel active generation",
       "paramStructure": "by-name",
@@ -2589,6 +2630,25 @@
           "schema": {
             "type": "string"
           }
+        },
+        {
+          "name": "query",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "scope",
+          "required": false,
+          "schema": {
+            "enum": [
+              "active",
+              "archived",
+              "all"
+            ],
+            "type": "string"
+          }
         }
       ],
       "result": {
@@ -2768,6 +2828,18 @@
           "name": "query",
           "required": false,
           "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "scope",
+          "required": false,
+          "schema": {
+            "enum": [
+              "active",
+              "archived",
+              "all"
+            ],
             "type": "string"
           }
         }
@@ -2969,6 +3041,47 @@
         },
         {
           "name": "permission",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.thread.restore",
+      "summary": "Restore an archived thread",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
           "required": true,
           "schema": {
             "type": "string"
@@ -5718,6 +5831,9 @@
             "type": "string"
           },
           "agent_instance": {
+            "type": "string"
+          },
+          "archived_at": {
             "type": "string"
           },
           "created_at": {

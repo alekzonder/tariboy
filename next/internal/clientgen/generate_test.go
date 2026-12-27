@@ -127,13 +127,13 @@ func TestStreamNilCollection(t *testing.T) {
 }
 
 func TestOptionalUsageFieldsKeepClientMinimums(t *testing.T) {
-	doc := contract.Document{APIs: map[string]string{"core": "1.10.0"}, Methods: []contract.Method{{
+	doc := contract.Document{APIs: map[string]string{"core": "1.11.0"}, Methods: []contract.Method{{
 		Name: "core.thread.send", ParamStructure: "by-name", Transports: []string{"ws"},
 		Params: []contract.Descriptor{{Name: "attachment_batch_id", Schema: map[string]any{"type": "string"}}},
 		Result: &contract.Descriptor{Schema: map[string]any{"type": "object"}},
 	}}}
 	c, err := rpcClient(doc, "core")
-	if err != nil || c.version != "1.8.0" || c.ops[0].attachmentVersion != "1.9.0" {
+	if err != nil || c.version != "1.8.0" || c.ops[0].since != "1.9.0" {
 		t.Fatalf("client minimum %q: %v", c.version, err)
 	}
 }

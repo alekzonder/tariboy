@@ -23,6 +23,18 @@ export const threadPage = {
   version,
   bind: (client: RpcClient) => createCoreClient(client).core.thread.page,
 };
+export const archiveVersion = "1.11.0";
+export const archivedPage = { ...threadPage, version: archiveVersion };
+export const threadArchive = {
+  method: "core.thread.archive",
+  version: archiveVersion,
+  bind: (client: RpcClient) => createCoreClient(client).core.thread.archive,
+};
+export const threadRestore = {
+  method: "core.thread.restore",
+  version: archiveVersion,
+  bind: (client: RpcClient) => createCoreClient(client).core.thread.restore,
+};
 export const threadList = {
   method: "core.thread.list",
   version,
@@ -67,15 +79,14 @@ export function useSeen(
   return !seen || seen === revision;
 }
 
-export function matchesThread(
-  thread: CoreThreadGetResult,
-  server: string,
-  filter: string,
-) {
-  return [thread.title, thread.native_title, thread.cwd, server]
-    .join(" ")
-    .toLowerCase()
-    .includes(filter.toLowerCase());
+export function matchesThread(thread: CoreThreadGetResult, filter: string) {
+  const q = filter.trim().toLowerCase();
+  return (
+    !q ||
+    [thread.title, thread.native_title].some((title) =>
+      title?.toLowerCase().includes(q),
+    )
+  );
 }
 
 export const threadRespond = {

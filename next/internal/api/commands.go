@@ -170,6 +170,8 @@ func details(path string) (desc, suffix, related string, flags []ck.Option) {
 }
 
 func threadDetails(path string) (desc, suffix, related string, flags []ck.Option) {
+	scope := ck.Flag("scope").Enum("active", "archived", "all").Help("Threads to include (default active, archived sorts by archive time)")
+	query := ck.Flag("query").Help("Substring in title or native title")
 	switch path {
 	case "thread.start":
 		return "Explicitly launch or restart a standalone exec or tmux process.", " --prompt 'Check the build'", "thread.output", []ck.Option{ck.Flag("prompt").Required().Help("Input for this process")}
@@ -194,12 +196,12 @@ func threadDetails(path string) (desc, suffix, related string, flags []ck.Option
 		return "Read stored conversation summaries by recent activity. An anchor selects rows on both sides and overrides the offset.", " --limit 20", "thread.get", []ck.Option{
 			ck.Flag("limit").Help("Rows per page or per side of an anchor (default 20, maximum 40)"),
 			ck.Flag("offset").Help("Number of rows to skip"),
-			ck.Flag("query").Help("Text in a title or working directory"),
-			ck.Flag("anchor_time").Help("Exact updated_at timestamp of the anchor"),
+			scope, query,
+			ck.Flag("anchor_time").Help("Exact updated_at (archived_at for archived scope) of the anchor"),
 			ck.Flag("anchor_id").Help("Thread ID paired with the anchor time"),
 			ck.Flag("inclusive").Help("Count a matching anchor in the preceding rows")}
 	case "thread.list":
-		return "Read newest threads first. Pass the last ID to --before until the page is empty.", " --agent worker", "thread.get", []ck.Option{ck.Flag("cwd").Help("Working directory"), ck.Flag("agent").Help("Agent name"), ck.Flag("before").Help("Last thread ID from the previous page")}
+		return "Read newest threads first. Pass the last ID to --before until the page is empty.", " --agent worker", "thread.get", []ck.Option{scope, query, ck.Flag("cwd").Help("Working directory"), ck.Flag("agent").Help("Agent name"), ck.Flag("before").Help("Last thread ID from the previous page")}
 	}
 	d := descriptions[path]
 	return d[0], "", d[1], nil
@@ -217,6 +219,8 @@ var descriptions = map[string][2]string{
 	"thread.pending":      {"Read live approval requests across all standalone sessions.", "thread.respond"},
 	"thread.get":          {"Check current work, last outcome and pending decisions.", "thread.respond"},
 	"thread.respond":      {"Use one of the choices shown by thread get. Only the operator can respond.", "thread.get"},
+	"thread.archive":      {"Hide an idle thread from active lists while retaining its session.", "thread.restore"},
+	"thread.restore":      {"Return an archived thread to active lists.", "thread.archive"},
 	"thread.unload":       {"Release an idle process while retaining its native binding.", "thread.get"},
 	"thread.remove":       {"Retire an idle conversation without deleting project or harness files.", "thread.list"},
 	"agent.session.reset": {"Requires an idle agent with persistent policy or a saved session. The next run sends full instructions. Enable scheduling again with agent start.", "agent.start"},
@@ -261,7 +265,7 @@ var listColumns = map[string][]ck.Column{
 	},
 	"thread.list": {
 		{Field: "id"}, {Field: "status"}, {Field: "agent"}, {Field: "execution_mode", Title: "Mode"}, {Field: "harness"}, {Field: "title", Truncate: true},
-		{Field: "model", Verbose: true}, {Field: "cwd", Verbose: true},
+		{Field: "model", Verbose: true}, {Field: "cwd", Verbose: true}, {Field: "archived_at", Verbose: true},
 	},
 	"mail.list": {
 		{Field: "id"}, {Field: "from"}, {Field: "to"}, {Field: "status"}, {Field: "subject", Truncate: true},

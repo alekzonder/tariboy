@@ -14,6 +14,7 @@ import {
 } from "@tariboy/design-system";
 import {
   Link,
+  useWorkspaceContext,
   useNavigation,
   useServers,
   useWatch,
@@ -27,7 +28,12 @@ import {
   ThreadPanel,
 } from "../features/threads/conversation";
 import { SessionSettings, harnessName } from "../features/threads/session";
-import { threadGet } from "../features/threads/api";
+import {
+  ArchiveHost,
+  ArchiveButton,
+  ArchiveLink,
+} from "../features/threads/archive";
+import { threadGet, archiveVersion } from "../features/threads/api";
 import { useWorkbench } from "../runtime/provider";
 import { WorkspaceMenu } from "./workspace";
 import { OperationServerPicker } from "../features/operations";
@@ -84,7 +90,7 @@ function Rail({
   search: () => void;
   pages: ReturnType<typeof useThreadPages>;
 }) {
-  const { screen } = useWorkbench().route.context;
+  const { screen, apiAvailable } = useWorkspaceContext();
   const servers = useServers();
   const { page, count } = pages;
   const rail = useRef<HTMLElement>(null);
@@ -116,6 +122,9 @@ function Rail({
         <Search />
         Search<kbd>Ctrl K</kbd>
       </Button>
+      {apiAvailable?.({ api: "core", version: archiveVersion }) && (
+        <ArchiveLink />
+      )}
       <nav ref={rail} aria-label="Recent threads" className="studio-threads">
         {rows.map((row) => {
           const { serverId, server, thread } = row;
@@ -133,26 +142,35 @@ function Rail({
           return (
             <div key={serverId + "/" + thread.id}>
               {heading && <h2>{label}</h2>}
-              <Link
-                screen="core.thread"
-                serverId={serverId}
-                params={{ id: thread.id }}
-                className="item"
-                title={title(row) + " · " + server + " · " + row.cwd}
-                aria-current={
-                  serverId === current?.serverId &&
-                  thread.id === current.thread.id
-                    ? "page"
-                    : undefined
-                }
-              >
-                <span>{title(row)}</span>
-                <time dateTime={thread.updated_at}>{age}</time>
-                <small>
-                  {basename(row.cwd)} · {server}
-                </small>
-                {state && <strong data-status={thread.status}>{state}</strong>}
-              </Link>
+              <div className="archive-recent">
+                <Link
+                  screen="core.thread"
+                  serverId={serverId}
+                  params={{ id: thread.id }}
+                  className="item"
+                  title={title(row) + " · " + server + " · " + row.cwd}
+                  aria-current={
+                    serverId === current?.serverId &&
+                    thread.id === current.thread.id
+                      ? "page"
+                      : undefined
+                  }
+                >
+                  <span>{title(row)}</span>
+                  <time dateTime={thread.updated_at}>{age}</time>
+                  <small>
+                    {basename(row.cwd)} · {server}
+                  </small>
+                  {state && (
+                    <strong data-status={thread.status}>{state}</strong>
+                  )}
+                </Link>
+                <ArchiveButton
+                  thread={thread}
+                  serverId={serverId}
+                  title={title(row)}
+                />
+              </div>
             </div>
           );
         })}
@@ -234,8 +252,10 @@ export function Studio({
       : undefined;
   const list = useThreadPages(
     profileKey,
-    selected,
-    chat && serverId ? JSON.stringify([serverId, params.id]) : undefined,
+    selected?.thread.archived_at ? undefined : selected,
+    chat && serverId && !selected?.thread.archived_at
+      ? JSON.stringify([serverId, params.id])
+      : undefined,
   );
   const rows = list.rows.map(({ thread, serverId }) => ({
     serverId,
@@ -256,7 +276,7 @@ export function Studio({
     );
   const entered = useRef<string>(undefined);
   const storageKey = "tariboy.last." + namespace + "." + group.id;
-  const lastId = current?.thread.id;
+  const lastId = current?.thread.archived_at ? undefined : current?.thread.id;
   useEffect(() => {
     if (!lastId || !serverId) return;
     entered.current = storageKey;
@@ -301,10 +321,11 @@ export function Studio({
       void threadGet
         .bind(profile.rpc)({ id: last.id })
         .then(
-          () => {
+          (lastThread) => {
             if (!active || profile !== model.connections.profile(last.serverId))
               return;
             entered.current = storageKey;
+            if (lastThread.archived_at) return;
             nav.open("core.thread", {
               serverId: last.serverId,
               params: { id: last.id },
@@ -348,7 +369,11 @@ export function Studio({
       });
     else open(false);
   }
-  return (
+  const index = rows.findIndex(
+    (r) => r.serverId === serverId && r.thread.id === params.id,
+  );
+  const next = rows[index + 1] ?? rows[index - 1];
+  const studio = (
     <div className="studio">
       <WorkspaceShell
         panels={layout.panels}
@@ -373,6 +398,14 @@ export function Studio({
         action={
           <>
             {chat && current && (
+              <ArchiveButton
+                thread={current.thread}
+                serverId={current.serverId}
+                title={title(current)}
+                touch
+              />
+            )}
+            {chat && current && !current.thread.archived_at && (
               <IconButton
                 label="Thread settings"
                 icon={Settings2}
@@ -445,22 +478,32 @@ export function Studio({
           </OperationServerPicker.Provider>
         )}
       </WorkspaceShell>
-      {selected && (dialog || settingsRoute) && (
-        <Panel title="Thread settings" close={closeSettings}>
-          <SessionSettings
-            stale={stale}
-            key={JSON.stringify([
-              profileKey,
-              selected.serverId,
-              selected.thread.id,
-            ])}
-            thread={selected.thread}
-            serverId={selected.serverId}
-            server={selected.server}
-            close={closeSettings}
-          />
-        </Panel>
-      )}
+      {selected &&
+        !selected.thread.archived_at &&
+        (dialog || settingsRoute) && (
+          <Panel title="Thread settings" close={closeSettings}>
+            <SessionSettings
+              stale={stale}
+              key={JSON.stringify([
+                profileKey,
+                selected.serverId,
+                selected.thread.id,
+              ])}
+              thread={selected.thread}
+              serverId={selected.serverId}
+              server={selected.server}
+              close={closeSettings}
+            />
+          </Panel>
+        )}
     </div>
+  );
+  return (
+    <ArchiveHost
+      key={profileKey}
+      next={next && { serverId: next.serverId, id: next.thread.id }}
+    >
+      {studio}
+    </ArchiveHost>
   );
 }

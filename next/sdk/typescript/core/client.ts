@@ -36,7 +36,7 @@ export type SchemaCoreThreadEvent = { "Call"?: string; "Category"?: string; "Cho
 export type SchemaCoreThreadIterationOutput = { "cwd"?: string; "events"?: Array<SchemaCoreThreadEvent>; "gap"?: boolean; "id": string; "permissions"?: Array<SchemaCoreThreadEvent>; "status": string; "text"?: string }
 export type SchemaCoreThreadKeyItem = { "key"?: string; "text"?: string }
 export type SchemaCoreThreadPermissionOption = { "decision": string; "id": string; "label": string; "scope": string }
-export type SchemaCoreThreadThread = { "agent"?: string; "agent_instance"?: string; "created_at": string; "cwd": string; "digest"?: string; "effort"?: string; "execution_mode"?: string; "exit_code"?: number; "harness": string; "harness_options"?: Record<string, unknown>; "history": string; "id": string; "iteration_id"?: string; "last_run_id"?: string; "model"?: string; "native_title"?: string; "parent_thread_id"?: string; "permission_mode"?: string; "permissions"?: Array<SchemaCoreThreadEvent>; "proxied"?: boolean; "reason"?: string; "request_id"?: string; "resume": string; "run_id"?: string; "session_id"?: string; "status": string; "title"?: string; "updated_at": string }
+export type SchemaCoreThreadThread = { "agent"?: string; "agent_instance"?: string; "archived_at"?: string; "created_at": string; "cwd": string; "digest"?: string; "effort"?: string; "execution_mode"?: string; "exit_code"?: number; "harness": string; "harness_options"?: Record<string, unknown>; "history": string; "id": string; "iteration_id"?: string; "last_run_id"?: string; "model"?: string; "native_title"?: string; "parent_thread_id"?: string; "permission_mode"?: string; "permissions"?: Array<SchemaCoreThreadEvent>; "proxied"?: boolean; "reason"?: string; "request_id"?: string; "resume": string; "run_id"?: string; "session_id"?: string; "status": string; "title"?: string; "updated_at": string }
 export type SchemaCoreThreadThreadPage = { "items": Array<SchemaCoreThreadThread> | null; "offset": number; "projects": Array<string> | null; "rank": number; "total": number }
 export type SchemaCoreThreadThreadSendAck = { "client_request_id"?: string }
 export type SchemaCoreTranscriptCall = { "answer"?: string; "bodies": boolean; "diagnostic"?: string; "duration_ms": bigint; "http_status"?: number; "id": bigint; "instructions"?: string; "instructions_changed"?: boolean; "messages"?: Array<SchemaCoreTranscriptMessage>; "model"?: string; "owner": SchemaCoreTranscriptOwner; "partial"?: boolean; "provider": string; "replaced"?: boolean; "request"?: string; "response"?: string; "route": string; "started": string; "status": string; "stream"?: boolean; "tools"?: Array<SchemaCoreTranscriptMessage>; "usage": SchemaCoreTranscriptUsage }
@@ -151,6 +151,8 @@ export type CoreModuleRestartParams = { "name": string }
 export type CoreModuleRestartResult = Record<string, never>
 export type CoreModuleUninstallParams = { "name": string; "purge"?: boolean }
 export type CoreModuleUninstallResult = Record<string, never>
+export type CoreThreadArchiveParams = { "id": string }
+export type CoreThreadArchiveResult = Record<string, never>
 export type CoreThreadCancelParams = { "id": string; "request_id"?: string; "run_id"?: string }
 export type CoreThreadCancelResult = Record<string, never>
 export type CoreThreadCreateParams = { "cwd": string; "effort"?: string; "execution_mode"?: ("session" | "exec" | "tmux"); "harness": string; "harness_options"?: Record<string, unknown>; "model"?: string; "permission_mode"?: string; "title"?: string }
@@ -162,13 +164,13 @@ export type CoreThreadGetParams = { "id": string }
 export type CoreThreadGetResult = SchemaCoreThreadThread
 export type CoreThreadHistoryParams = { "id": string; "run_id"?: string }
 export type CoreThreadHistoryResult = Array<SchemaCoreThreadEvent> | null
-export type CoreThreadListParams = { "agent"?: string; "before"?: string; "cwd"?: string }
+export type CoreThreadListParams = { "agent"?: string; "before"?: string; "cwd"?: string; "query"?: string; "scope"?: ("active" | "archived" | "all") }
 export type CoreThreadListResult = Array<SchemaCoreThreadThread> | null
 export type CoreThreadLogsParams = { "id": string; "stream"?: ("stdout" | "stderr" | "shim" | "core") }
 export type CoreThreadLogsResult = string
 export type CoreThreadOutputParams = { "id": string }
 export type CoreThreadOutputResult = SchemaCoreThreadIterationOutput
-export type CoreThreadPageParams = { "anchor_id"?: string; "anchor_time"?: string; "inclusive"?: boolean; "limit"?: number; "offset"?: number; "query"?: string }
+export type CoreThreadPageParams = { "anchor_id"?: string; "anchor_time"?: string; "inclusive"?: boolean; "limit"?: number; "offset"?: number; "query"?: string; "scope"?: ("active" | "archived" | "all") }
 export type CoreThreadPageResult = SchemaCoreThreadThreadPage
 export type CoreThreadPendingParams = Record<string, never>
 export type CoreThreadPendingResult = Array<SchemaCoreThreadThread> | null
@@ -178,6 +180,8 @@ export type CoreThreadResizeParams = { "cols": number; "id": string; "rows": num
 export type CoreThreadResizeResult = Record<string, never>
 export type CoreThreadRespondParams = { "choice": string; "id": string; "permission": string }
 export type CoreThreadRespondResult = Record<string, never>
+export type CoreThreadRestoreParams = { "id": string }
+export type CoreThreadRestoreResult = Record<string, never>
 export type CoreThreadScreenParams = { "id": string; "run_id": string }
 export type CoreThreadScreenResult = string
 export type CoreThreadSendParams = { "attachment_batch_id"?: string; "client_request_id"?: string; "id": string; "request_id"?: string; "run_id"?: string; "text": string }
@@ -777,6 +781,7 @@ export function createCoreClient(c: RpcClient) {
         uninstall: async (p: CoreModuleUninstallParams, options?: CallOptions) => c.call<CoreModuleUninstallResult>("core.module.uninstall", p, version, options),
       },
       thread: {
+        archive: async (p: CoreThreadArchiveParams, options?: CallOptions) => c.call<CoreThreadArchiveResult>("core.thread.archive", p, "1.11.0", options),
         cancel: async (p: CoreThreadCancelParams, options?: CallOptions) => c.call<CoreThreadCancelResult>("core.thread.cancel", p, version, options),
         create: async (p: CoreThreadCreateParams, options?: CallOptions) => c.call<CoreThreadCreateResult>("core.thread.create", p, version, options, codec<CoreThreadCreateResult>({"$ref":"#/components/schemas/core.thread.Thread"}, components)),
         fork: async (p: CoreThreadForkParams, options?: CallOptions) => c.call<CoreThreadForkResult>("core.thread.fork", p, version, options, codec<CoreThreadForkResult>({"$ref":"#/components/schemas/core.thread.Thread"}, components)),
@@ -784,15 +789,15 @@ export function createCoreClient(c: RpcClient) {
           watch: async (p: CoreThreadGetParams, onData: (data: CoreThreadGetResult) => void, onError: (e: Error) => void) => c.watch("core.thread.get", p, onData, onError, version, codec<CoreThreadGetResult>({"$ref":"#/components/schemas/core.thread.Thread"}, components)),
         }),
         history: async (p: CoreThreadHistoryParams, options?: CallOptions) => c.call<CoreThreadHistoryResult>("core.thread.history", p, version, options, codec<CoreThreadHistoryResult>({"items":{"$ref":"#/components/schemas/core.thread.Event"}}, components)),
-        list: Object.assign(async (p: CoreThreadListParams, options?: CallOptions) => c.call<CoreThreadListResult>("core.thread.list", p, version, options, codec<CoreThreadListResult>({"items":{"$ref":"#/components/schemas/core.thread.Thread"}}, components)), {
-          watch: async (p: CoreThreadListParams, onData: (data: CoreThreadListResult) => void, onError: (e: Error) => void) => c.watch("core.thread.list", p, onData, onError, version, codec<CoreThreadListResult>({"items":{"$ref":"#/components/schemas/core.thread.Thread"}}, components)),
+        list: Object.assign(async (p: CoreThreadListParams, options?: CallOptions) => c.call<CoreThreadListResult>("core.thread.list", p, p.scope === undefined && p.query === undefined ? version : "1.11.0", options, codec<CoreThreadListResult>({"items":{"$ref":"#/components/schemas/core.thread.Thread"}}, components)), {
+          watch: async (p: CoreThreadListParams, onData: (data: CoreThreadListResult) => void, onError: (e: Error) => void) => c.watch("core.thread.list", p, onData, onError, p.scope === undefined && p.query === undefined ? version : "1.11.0", codec<CoreThreadListResult>({"items":{"$ref":"#/components/schemas/core.thread.Thread"}}, components)),
         }),
         logs: async (p: CoreThreadLogsParams, options?: CallOptions) => c.call<CoreThreadLogsResult>("core.thread.logs", p, version, options),
         output: Object.assign(async (p: CoreThreadOutputParams, options?: CallOptions) => c.call<CoreThreadOutputResult>("core.thread.output", p, version, options, codec<CoreThreadOutputResult>({"$ref":"#/components/schemas/core.thread.IterationOutput"}, components)), {
           watch: async (p: CoreThreadOutputParams, onData: (data: CoreThreadOutputResult) => void, onError: (e: Error) => void) => c.watch("core.thread.output", p, onData, onError, version, codec<CoreThreadOutputResult>({"$ref":"#/components/schemas/core.thread.IterationOutput"}, components)),
         }),
-        page: Object.assign(async (p: CoreThreadPageParams, options?: CallOptions) => c.call<CoreThreadPageResult>("core.thread.page", p, version, options, codec<CoreThreadPageResult>({"$ref":"#/components/schemas/core.thread.ThreadPage"}, components)), {
-          watch: async (p: CoreThreadPageParams, onData: (data: CoreThreadPageResult) => void, onError: (e: Error) => void) => c.watch("core.thread.page", p, onData, onError, version, codec<CoreThreadPageResult>({"$ref":"#/components/schemas/core.thread.ThreadPage"}, components)),
+        page: Object.assign(async (p: CoreThreadPageParams, options?: CallOptions) => c.call<CoreThreadPageResult>("core.thread.page", p, p.scope === undefined ? version : "1.11.0", options, codec<CoreThreadPageResult>({"$ref":"#/components/schemas/core.thread.ThreadPage"}, components)), {
+          watch: async (p: CoreThreadPageParams, onData: (data: CoreThreadPageResult) => void, onError: (e: Error) => void) => c.watch("core.thread.page", p, onData, onError, p.scope === undefined ? version : "1.11.0", codec<CoreThreadPageResult>({"$ref":"#/components/schemas/core.thread.ThreadPage"}, components)),
         }),
         pending: Object.assign(async (p: CoreThreadPendingParams, options?: CallOptions) => c.call<CoreThreadPendingResult>("core.thread.pending", p, version, options, codec<CoreThreadPendingResult>({"items":{"$ref":"#/components/schemas/core.thread.Thread"}}, components)), {
           watch: async (p: CoreThreadPendingParams, onData: (data: CoreThreadPendingResult) => void, onError: (e: Error) => void) => c.watch("core.thread.pending", p, onData, onError, version, codec<CoreThreadPendingResult>({"items":{"$ref":"#/components/schemas/core.thread.Thread"}}, components)),
@@ -800,6 +805,7 @@ export function createCoreClient(c: RpcClient) {
         remove: async (p: CoreThreadRemoveParams, options?: CallOptions) => c.call<CoreThreadRemoveResult>("core.thread.remove", p, version, options),
         resize: async (p: CoreThreadResizeParams, options?: CallOptions) => c.call<CoreThreadResizeResult>("core.thread.resize", p, version, options),
         respond: async (p: CoreThreadRespondParams, options?: CallOptions) => c.call<CoreThreadRespondResult>("core.thread.respond", p, version, options),
+        restore: async (p: CoreThreadRestoreParams, options?: CallOptions) => c.call<CoreThreadRestoreResult>("core.thread.restore", p, "1.11.0", options),
         screen: async (p: CoreThreadScreenParams, options?: CallOptions) => c.call<CoreThreadScreenResult>("core.thread.screen", p, version, options),
         send: async (p: CoreThreadSendParams, options?: CallOptions) => c.call<CoreThreadSendResult>("core.thread.send", p, p.attachment_batch_id === undefined ? version : "1.9.0", options, codec<CoreThreadSendResult>({"$ref":"#/components/schemas/core.thread.ThreadSendAck"}, components)),
         sendKeys: async (p: CoreThreadSendKeysParams, options?: CallOptions) => c.call<CoreThreadSendKeysResult>("core.thread.send-keys", codec<CoreThreadSendKeysParams>({"properties":{"items":{"items":{"$ref":"#/components/schemas/core.thread.KeyItem"}}}}, components)(structuredClone(p)), version, options),

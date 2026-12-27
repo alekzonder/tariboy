@@ -130,6 +130,12 @@ func threads(a *API, r *core.Runtime, managed bool) error {
 		bind(a, "core.thread.cancel", "Cancel active generation", "id", "", func(ctx context.Context, p cancelRequest) (struct{}, error) {
 			return struct{}{}, r.Threads.CancelTurn(ctx, p.ID, p.RunID, p.RequestID)
 		}),
+		bind(a, "core.thread.archive", "Archive an idle thread", "id", "", func(ctx context.Context, p core.ThreadID) (struct{}, error) {
+			return struct{}{}, r.Threads.SetArchived(ctx, p.ID, true)
+		}),
+		bind(a, "core.thread.restore", "Restore an archived thread", "id", "", func(ctx context.Context, p core.ThreadID) (struct{}, error) {
+			return struct{}{}, r.Threads.SetArchived(ctx, p.ID, false)
+		}),
 		bind(a, "core.thread.unload", "Release a resumable session", "id", "", func(ctx context.Context, p core.ThreadID) (struct{}, error) {
 			return struct{}{}, r.Threads.Unload(ctx, p.ID)
 		}),

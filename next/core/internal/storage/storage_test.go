@@ -215,7 +215,7 @@ func TestAttachmentUpgrade(t *testing.T) {
 			t.Fatal(err)
 		}
 		var n int
-		if err := s.DB.QueryRow("SELECT count(*) FROM threads LEFT JOIN attachments ON attachments.thread_id = threads.id WHERE threads.id = 'existing'").Scan(&n); err != nil || n != 1 {
+		if err := s.DB.QueryRow("SELECT count(*) FROM threads LEFT JOIN attachments ON attachments.thread_id = threads.id WHERE threads.id = 'existing' AND threads.archived_at IS NULL").Scan(&n); err != nil || n != 1 {
 			t.Fatal(n, err)
 		}
 		if err := s.Close(); err != nil {

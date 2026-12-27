@@ -23,7 +23,8 @@ type operation struct {
 	input, output, event        any
 	watch, notify, ws, document bool
 	multipart                   bool
-	attachmentVersion           string
+	since                       string
+	versionFields               []string
 	path, action                string
 }
 type client struct {
@@ -181,13 +182,32 @@ func rpcClient(d contract.Document, owner string) (client, error) {
 			}
 			op.output = m.Result.Schema
 		}
-		// Core 1.10 adds optional usage fields. Only attachment sends require 1.9.
-		if slices.Contains([]string{"1.9.0", "1.10.0"}, c.version) && op.name == "core.thread.send" && fields["attachment_batch_id"] != nil {
-			op.attachmentVersion, c.version = "1.9.0", "1.8.0"
-		}
+		c.minimumVersion(&op, fields, d.APIs[owner])
 		c.ops = append(c.ops, op)
 	}
 	return c, nil
+}
+
+// Keep the baseline for callers that don't use newer options.
+func (c *client) minimumVersion(op *operation, fields object, version string) {
+	if c.owner == "core" && slices.Contains([]string{"1.9.0", "1.10.0", "1.11.0"}, version) {
+		c.version = "1.8.0"
+		switch op.name {
+		case "core.thread.send":
+			if fields["attachment_batch_id"] != nil {
+				op.since, op.versionFields = "1.9.0", []string{"attachment_batch_id"}
+			}
+		case "core.thread.archive", "core.thread.restore":
+			op.since = "1.11.0"
+		case "core.thread.page", "core.thread.list":
+			if fields["scope"] != nil {
+				op.since, op.versionFields = "1.11.0", []string{"scope"}
+				if op.name == "core.thread.list" {
+					op.versionFields = append(op.versionFields, "query")
+				}
+			}
+		}
+	}
 }
 
 func httpClient(raw []byte) (client, error) {

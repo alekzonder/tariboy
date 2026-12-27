@@ -115,7 +115,7 @@ func (m AttachmentUpload) checkTarget(ctx context.Context, tx *sql.Tx) error {
 	if err != nil {
 		return err
 	}
-	if t.CWD != m.CWD || t.Agent != "" || !harnesskit.DescribeMode(t.ExecutionMode).Session {
+	if t.ArchivedAt != "" || t.CWD != m.CWD || t.Agent != "" || !harnesskit.DescribeMode(t.ExecutionMode).Session {
 		return ErrAttachmentConflict
 	}
 	return nil

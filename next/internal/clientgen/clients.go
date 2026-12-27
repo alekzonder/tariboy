@@ -100,6 +100,21 @@ func (v *DaemonOperationPreviewResult) UnmarshalJSON(data []byte) error {
 	return format.Source([]byte(b.String()))
 }
 
+func (op operation) goVersion(b *strings.Builder) string {
+	if op.since == "" {
+		return "Version"
+	}
+	if len(op.versionFields) == 0 {
+		return literal(op.since)
+	}
+	var cond []string
+	for _, f := range op.versionFields {
+		cond = append(cond, "p."+title(f)+"!=nil")
+	}
+	fmt.Fprintf(b, "version:=Version\nif %s { version=%q }\n", strings.Join(cond, " || "), op.since)
+	return "version"
+}
+
 func (t *tree) goNode(b, init *strings.Builder, prefix, path, caller string) {
 	receiver := prefix + "Client"
 	fmt.Fprintf(b, "type %s struct{\n", receiver)
@@ -131,11 +146,7 @@ func (t *tree) goNode(b, init *strings.Builder, prefix, path, caller string) {
 			if op.ws && caller != "*rpckit.Peer" {
 				b.WriteString("ctx=sdk.WithWebSocket(ctx)\n")
 			}
-			version := "Version"
-			if op.attachmentVersion != "" {
-				fmt.Fprintf(b, "version:=Version\nif p.AttachmentBatchId!=nil { version=%q }\n", op.attachmentVersion)
-				version = "version"
-			}
+			version := op.goVersion(b)
 			fmt.Fprintf(b, "err:=v.c.Call(rpckit.WithAPIVersion(ctx,%s),%q,p,&out)\n", version, op.name)
 		}
 		b.WriteString("return out,err}\n")
@@ -160,7 +171,9 @@ func (t *tree) goNode(b, init *strings.Builder, prefix, path, caller string) {
 			if op.name == "core.thread.watch" {
 				method, result = "WatchEvents", "CoreThreadEventsParams"
 			}
-			fmt.Fprintf(b, "func(v %s)%s(ctx context.Context,p %sParams,onData func(%s),onError func(error))(func()error,error){return sdk.Watch(rpckit.WithAPIVersion(ctx,Version),v.c,%q,p,onData,onError)}\n", receiver, method, op.base(), result, op.name)
+			fmt.Fprintf(b, "func(v %s)%s(ctx context.Context,p %sParams,onData func(%s),onError func(error))(func()error,error){", receiver, method, op.base(), result)
+			version := op.goVersion(b)
+			fmt.Fprintf(b, "return sdk.Watch(rpckit.WithAPIVersion(ctx,%s),v.c,%q,p,onData,onError)}\n", version, op.name)
 		}
 	}
 	for _, part := range keys(t.children) {
@@ -222,14 +235,21 @@ func (t *tree) tsNode(b *strings.Builder, indent string, thread any) {
 			params = "codec<" + base + "Params>(" + literal(shape) + ", components)(structuredClone(p))"
 		}
 		version := "version"
-		if op.attachmentVersion != "" {
-			version = "p.attachment_batch_id === undefined ? version : " + literal(op.attachmentVersion)
+		if op.since != "" {
+			version = literal(op.since)
+			var cond []string
+			for _, f := range op.versionFields {
+				cond = append(cond, "p."+f+" === undefined")
+			}
+			if len(cond) > 0 {
+				version = strings.Join(cond, " && ") + " ? version : " + version
+			}
 		}
 		call := fmt.Sprintf("async (p: %sParams, options?: CallOptions) => c.call<%sResult>(%q, %s, %s, %s%s)", base, base, op.name, params, version, options, decoder(base+"Result", op.output))
 		if op.watch || op.event != nil {
 			fmt.Fprintf(b, "Object.assign(%s, {\n", call)
 			if op.watch {
-				fmt.Fprintf(b, "%s  watch: async (p: %sParams, onData: (data: %sResult) => void, onError: (e: Error) => void) => c.watch(%q, %s, onData, onError, version%s),\n", indent, base, base, op.name, params, decoder(base+"Result", op.output))
+				fmt.Fprintf(b, "%s  watch: async (p: %sParams, onData: (data: %sResult) => void, onError: (e: Error) => void) => c.watch(%q, %s, onData, onError, %s%s),\n", indent, base, base, op.name, params, version, decoder(base+"Result", op.output))
 			}
 			if op.event != nil {
 				fmt.Fprintf(b, "%s  stream: async (p: %sParams, cursor: import('@tariboy/client').StreamCursor, onBatch: (batch: import('@tariboy/client').StreamBatch<%sEvent>) => void, onEnd: (end: import('@tariboy/client').StreamEnd) => void) => c.stream<%sEvent>(%q, %s, cursor, onBatch, onEnd, version%s),\n", indent, base, base, base, op.name, params, decoder(base+"Event", op.event))

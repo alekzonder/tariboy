@@ -44,6 +44,15 @@ func TestThreadAttachments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := r.Threads.SetArchived(ctx, m.ThreadID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Threads.UploadAttachments(ctx, "alice", m, receiveAttachments); !errors.Is(err, core.ErrAttachmentConflict) {
+		t.Fatal("upload to archive", err)
+	}
+	if err := r.Threads.SetArchived(ctx, m.ThreadID, false); err != nil {
+		t.Fatal(err)
+	}
 	if len(batch.Files) != 2 || !strings.HasPrefix(batch.BatchID, "attachment_") {
 		t.Fatal(batch)
 	}

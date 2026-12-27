@@ -198,6 +198,16 @@ removes it. Missing metadata leaves it unchanged. Reading an unloaded
 history can refresh the cached name without creating a run. Native names
 may contain private text. Tariboy never derives them from prompt previews.
 
+The nullable UTC timestamp `threads.archived_at` is separate from the
+metadata JSON. A null value keeps the thread in active lists. Archiving
+and restoring leave `updated_at`, native bindings, attachments and run
+state intact. Each change commits with its `thread.changed` event.
+An idle loaded standalone session stays loaded. Polling, recovery and
+approval checks still see it. Running jobs, active turns and outstanding
+approvals block archiving. Restore before sending, starting a process or
+editing settings. Reading history and forking a new thread remain available.
+Reusing a persistent agent thread restores it in the reservation transaction.
+
 Standalone Codex threads refresh their name on resume, after a completed
 or interrupted turn and when reading history. If Codex supplies no name,
 the workspace keeps its fallback label. For OpenCode, Tariboy ignores the

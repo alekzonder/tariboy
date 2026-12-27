@@ -1811,6 +1811,31 @@
       ]
     }
   },
+  "thread archive": {
+    "method": "core.thread.archive",
+    "definition": {
+      "path": "thread.archive",
+      "summary": "Archive an idle thread",
+      "description": "Hide an idle thread from active lists while retaining its session.",
+      "model": "request",
+      "examples": [
+        "tariboy thread archive ID"
+      ],
+      "related": [
+        "thread.restore"
+      ],
+      "fields": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "string",
+          "help": "Thread ID",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
+  },
   "thread cancel": {
     "method": "core.thread.cancel",
     "definition": {
@@ -2040,6 +2065,10 @@
           {
             "field": "cwd",
             "verbose": true
+          },
+          {
+            "field": "archived_at",
+            "verbose": true
           }
         ]
       },
@@ -2055,6 +2084,23 @@
         "thread.get"
       ],
       "fields": [
+        {
+          "key": "scope",
+          "name": "scope",
+          "type": "string",
+          "help": "Threads to include (default active, archived sorts by archive time)",
+          "enum": [
+            "active",
+            "archived",
+            "all"
+          ]
+        },
+        {
+          "key": "query",
+          "name": "query",
+          "type": "string",
+          "help": "Substring in title or native title"
+        },
         {
           "key": "cwd",
           "name": "cwd",
@@ -2168,16 +2214,27 @@
           "help": "Number of rows to skip"
         },
         {
+          "key": "scope",
+          "name": "scope",
+          "type": "string",
+          "help": "Threads to include (default active, archived sorts by archive time)",
+          "enum": [
+            "active",
+            "archived",
+            "all"
+          ]
+        },
+        {
           "key": "query",
           "name": "query",
           "type": "string",
-          "help": "Text in a title or working directory"
+          "help": "Substring in title or native title"
         },
         {
           "key": "anchor_time",
           "name": "anchor-time",
           "type": "string",
-          "help": "Exact updated_at timestamp of the anchor"
+          "help": "Exact updated_at (archived_at for archived scope) of the anchor"
         },
         {
           "key": "anchor_id",
@@ -2318,6 +2375,31 @@
           "name": "choice",
           "type": "string",
           "help": "Exact choice offered by the harness",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
+  },
+  "thread restore": {
+    "method": "core.thread.restore",
+    "definition": {
+      "path": "thread.restore",
+      "summary": "Restore an archived thread",
+      "description": "Return an archived thread to active lists.",
+      "model": "request",
+      "examples": [
+        "tariboy thread restore ID"
+      ],
+      "related": [
+        "thread.archive"
+      ],
+      "fields": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "string",
+          "help": "Thread ID",
           "positional": true,
           "required": true
         }
