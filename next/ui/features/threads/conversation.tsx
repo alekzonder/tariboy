@@ -732,9 +732,10 @@ export function ConversationView({
     function send(environment?: CoreThreadSendParams["environment"]) {
       if (environment || env?.hasSelection) {
         setApplying(true);
+        const resources = { environment };
         const sent = files.length
-          ? upload.send(draft, files, undefined, environment)
-          : model.send(draft, undefined, activeTurn, environment);
+          ? upload.send(draft, files, undefined, resources)
+          : model.send(draft, undefined, activeTurn, resources);
         void sent.then((ok) => {
           setApplying(false);
           if (ok) {
@@ -755,7 +756,7 @@ export function ConversationView({
   const differentProject =
     !!delivery?.attachments && delivery.attachments.cwd !== thread.cwd;
   function retry() {
-    if (!delivery || differentProject) return;
+    if (!delivery || delivery.resources || differentProject) return;
     if (delivery.attachments)
       void upload.send(delivery.text, delivery.attachments.files, delivery);
     else void model.send(delivery.text, undefined, activeTurn);
@@ -874,7 +875,7 @@ export function ConversationView({
               error={delivery.error}
               server={server}
               message={
-                delivery.environment
+                delivery.resources
                   ? "Could not confirm delivery. " +
                     delivery.error.message +
                     " Check the conversation before sending again."
@@ -895,7 +896,7 @@ export function ConversationView({
                 marginBlockStart: "var(--tb-space-8)",
               }}
             >
-              {!delivery.environment &&
+              {!delivery.resources &&
                 rejected(delivery.error) &&
                 !differentProject && (
                   <Button
@@ -910,7 +911,7 @@ export function ConversationView({
                     Retry
                   </Button>
                 )}
-              {!delivery.environment && (
+              {!delivery.resources && (
                 <Button
                   variant="outlined"
                   onClick={edit}
@@ -961,7 +962,7 @@ export function ConversationView({
             (upload.uploading && !upload.interrupted) ||
             !!initial ||
             applying ||
-            !!(delivery?.environment && sending)
+            !!(delivery?.resources && sending)
           }
           attachments={
             selection && {
