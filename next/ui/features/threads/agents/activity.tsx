@@ -16,7 +16,7 @@ export type AgentRow = {
 type Snapshot = Page & {
   approvals?: string[];
   error?: Error;
-  staleRuns?: string[];
+  staleAgents?: string[];
 };
 
 // Run follow-up reads inside the shared, profile-scoped watch, once per server.
@@ -27,7 +27,7 @@ async function readActivity(
 ) {
   const items = [...(first.items ?? [])];
   const approvals: string[] = [];
-  const staleRuns: string[] = [];
+  const staleAgents: string[] = [];
   let error: Error | undefined;
   try {
     let after = first.next;
@@ -50,16 +50,44 @@ async function readActivity(
       try {
         const thread = await get({ id: run.thread_id! }, { signal });
         if (thread.id !== run.thread_id || thread.run_id !== run.id)
-          staleRuns.push(run.id);
+          staleAgents.push(run.agent);
         else if (thread.permissions?.length) approvals.push(run.id);
       } catch (e) {
-        staleRuns.push(run.id);
+        staleAgents.push(run.agent);
         error ??= e as Error;
       }
     }
   }
   await Promise.all(Array.from({ length: Math.min(4, active.length) }, check));
-  return { items, revision: first.revision, approvals, staleRuns, error };
+  return { items, revision: first.revision, approvals, staleAgents, error };
+}
+
+// A newer first page can contradict a scan before its permission reads finish.
+function invalidate(snapshot: Snapshot, page?: Page) {
+  if (!page) return snapshot;
+  const newer = new Map(page.items?.map((item) => [item.agent.name, item]));
+  const changed: string[] = [];
+  for (const { agent, latest } of snapshot.items ?? []) {
+    if (page.next && agent.name > page.next) continue;
+    const row = newer.get(agent.name);
+    if (
+      !row ||
+      row.latest?.id !== latest?.id ||
+      row.latest?.thread_id !== latest?.thread_id ||
+      row.latest?.status !== latest?.status ||
+      row.agent.current_thread_id !== agent.current_thread_id ||
+      row.agent.reset_required !== agent.reset_required ||
+      row.agent.running !== agent.running ||
+      row.agent.digest !== agent.digest
+    )
+      changed.push(agent.name);
+  }
+  return changed.length
+    ? {
+        ...snapshot,
+        staleAgents: [...(snapshot.staleAgents ?? []), ...changed],
+      }
+    : snapshot;
 }
 
 const activity: WatchOperation<CoreAgentActivityParams, Snapshot> = {
@@ -75,6 +103,7 @@ const activity: WatchOperation<CoreAgentActivityParams, Snapshot> = {
         const controller = new AbortController();
         const { signal } = controller;
         let pending: Page | undefined;
+        let published: Snapshot | undefined;
         let running = false;
         let revision: bigint | undefined;
         // A burst during a scan needs only one more pass, using its newest cursor.
@@ -82,13 +111,19 @@ const activity: WatchOperation<CoreAgentActivityParams, Snapshot> = {
           if (page.revision === revision || signal.aborted) return;
           revision = page.revision;
           pending = page;
+          if (published) {
+            const checked = invalidate(published, page);
+            if (checked !== published) next(checked);
+          }
           if (running) return;
           running = true;
           while (pending && !signal.aborted) {
             const first = pending;
             pending = undefined;
             const result = await readActivity(client, first, signal);
-            if (!signal.aborted) next(result);
+            if (signal.aborted) return;
+            published = result;
+            next(invalidate(result, pending));
           }
           running = false;
         }
@@ -116,13 +151,16 @@ export function useAgentActivity() {
   const rows: AgentRow[] = data.flatMap(({ serverId, value: page }) => {
     const stale = staleServerIds.includes(serverId);
     if (!stale && page.error) errors.push({ serverId, error: page.error });
-    return (page.items ?? []).map((value) => ({
-      serverId,
-      stale:
-        stale || !!(value.latest && page.staleRuns?.includes(value.latest.id)),
-      value,
-      approval: value.latest && page.approvals?.includes(value.latest.id),
-    }));
+    return (page.items ?? []).map((value) => {
+      const invalid = stale || !!page.staleAgents?.includes(value.agent.name);
+      return {
+        serverId,
+        stale: invalid,
+        value,
+        approval:
+          !invalid && value.latest && page.approvals?.includes(value.latest.id),
+      };
+    });
   });
   return { rows, loading: isLoading, errors };
 }
