@@ -123,7 +123,14 @@ func watchLists(ctx context.Context, c config.Config, send func(any)) {
 		ctx, fail := context.WithCancelCause(sdk.WithWebSocket(ctx))
 		defer fail(nil)
 		updates := make(chan any, 16)
-		stopThreads, err := cl.Thread.WatchList(ctx, api.CoreThreadListParams{}, enqueue[api.CoreThreadListResult](updates, fail), fail)
+		scope := "all"
+		params := api.CoreThreadListParams{Scope: &scope}
+		push := enqueue[api.CoreThreadListResult](updates, fail)
+		stopThreads, err := cl.Thread.WatchList(ctx, params, push, fail)
+		if errors.Is(err, sdk.ErrIncompatible) {
+			params.Scope = nil
+			stopThreads, err = cl.Thread.WatchList(ctx, params, push, fail)
+		}
 		if err != nil {
 			return err
 		}
@@ -143,12 +150,12 @@ func watchLists(ctx context.Context, c config.Config, send func(any)) {
 				switch page := data.(type) {
 				case api.CoreThreadListResult:
 					first = page
-					threads, err = threadRows(ctx, cl.Thread, first)
+					threads, err = threadRows(ctx, cl.Thread, first, params)
 				case api.CoreAgentActivityResult:
 					agents, err = activityRows(ctx, cl.Agent, page)
 					// The activity revision changes even when only older pages changed.
 					if err == nil && len(threads) > len(first) {
-						threads, err = threadRows(ctx, cl.Thread, first)
+						threads, err = threadRows(ctx, cl.Thread, first, params)
 					}
 				}
 				if err != nil {
@@ -162,7 +169,7 @@ func watchLists(ctx context.Context, c config.Config, send func(any)) {
 	})
 }
 
-func threadRows(ctx context.Context, cl api.CoreThreadClient, result api.CoreThreadListResult) ([]sessionRow, error) {
+func threadRows(ctx context.Context, cl api.CoreThreadClient, result api.CoreThreadListResult, params api.CoreThreadListParams) ([]sessionRow, error) {
 	rows := make([]sessionRow, 0, len(result))
 	seen := map[string]bool{}
 	for len(result) > 0 {
@@ -177,7 +184,8 @@ func threadRows(ctx context.Context, cl api.CoreThreadClient, result api.CoreThr
 			seen[t.ID] = true
 			rows = append(rows, threadRow(t))
 		}
-		result, err = cl.List(ctx, api.CoreThreadListParams{Before: &page[len(page)-1].ID})
+		params.Before = &page[len(page)-1].ID
+		result, err = cl.List(ctx, params)
 		if err != nil {
 			return nil, err
 		}

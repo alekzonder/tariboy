@@ -37,7 +37,14 @@ func TestTUIWatchLists(t *testing.T) {
 		ID, Method string
 		Params     json.RawMessage
 	}) (bool, error) {
-		if rpckit.APIVersion(ctx) != api.Version {
+		version := api.Version
+		if in.Method == "core.thread.list" {
+			version = "1.11.0"
+			if !strings.Contains(string(in.Params), `"scope":"all"`) {
+				t.Error(string(in.Params))
+			}
+		}
+		if rpckit.APIVersion(ctx) != version {
 			t.Errorf("watch %s version %q", in.Method, rpckit.APIVersion(ctx))
 		}
 		p := rpckit.PeerFromContext(ctx)

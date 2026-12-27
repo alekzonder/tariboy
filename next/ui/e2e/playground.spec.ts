@@ -640,3 +640,49 @@ test("the launch action stays in place without attachments and with long setting
   ).toBeVisible();
   expect(await position()).toEqual(before);
 });
+
+test("archive, undo, search by title and restore a draft", async ({ page }) => {
+  await page.goto("/playground?scenario=studio&view=preview");
+  const title = "Fix image validation";
+  const row = page.getByRole("link", { name: new RegExp(title) });
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const archive = button("Archive " + title);
+  await row.click();
+  const draft = page.getByLabel("Message", { exact: true });
+  await draft.fill("unfinished");
+  await draft.hover();
+  await expect(archive).toHaveCSS("opacity", "0");
+  await row.hover();
+  await expect(archive).toHaveCSS("opacity", "1");
+  await archive.click();
+  await button("Undo").click();
+  await expect(draft).toHaveValue("unfinished");
+  await row.hover();
+  await archive.click();
+  await expect(row).toHaveCount(0);
+  await page.keyboard.press("Control+k");
+  await page.getByLabel("Search commands and resources").fill("validation");
+  await expect(
+    page.getByRole("button", { name: /Fix image validation · Studio A/ }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("link", { name: "Archive", exact: true }).click();
+  await expect(button("Undo")).toHaveCount(0);
+  const query = page.getByRole("searchbox", { name: "Search threads" });
+  await query.fill("tariboy");
+  await expect(page.getByText("No matching threads")).toBeVisible();
+  await query.fill("VALID");
+  await button("Active").click();
+  await expect(query).toHaveValue("VALID");
+  await button("Archived").click();
+  await page.locator(".archive-result").getByText(title).click();
+  await expect(draft).toHaveCount(0);
+  await expect(page.getByText(/builder now reports/)).toBeVisible();
+  await button("Back to archive").click();
+  await expect(query).toHaveValue("VALID");
+  await page.locator(".archive-result").getByText(title).click();
+  await button("Restore thread").click();
+  await expect(draft).toHaveValue("unfinished");
+  await expect(row).toBeVisible();
+});

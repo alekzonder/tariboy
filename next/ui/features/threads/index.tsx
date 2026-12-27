@@ -13,6 +13,7 @@ import { actions, onThread, registerThreadActions } from "./commands";
 import { ThreadAction } from "./settings";
 import { CreateThread } from "./create";
 import { Thread } from "./conversation";
+import { ArchiveBrowser } from "./archive";
 import { ThreadList, ThreadNavigation } from "./sidebar";
 
 function ThreadDetails() {
@@ -117,6 +118,13 @@ export const threads = defineModule({
       path: "threads",
       scope: "workspace",
       component: ThreadList,
+    });
+    screens.register({
+      id: "archive",
+      title: "Archive",
+      path: "archive",
+      scope: "workspace",
+      component: ArchiveBrowser,
     });
     screens.register({
       id: "newThread",

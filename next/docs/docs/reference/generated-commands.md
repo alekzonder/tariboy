@@ -2040,6 +2040,28 @@ Examples:
   tariboy session revoke ID
 ~~~
 
+## thread archive
+
+~~~text
+Archive an idle thread
+Hide an idle thread from active lists while retaining its session.
+Usage: tariboy thread archive <id> [options]
+
+Arguments:
+  <id> or --id  Thread ID (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy thread archive ID
+
+See also: tariboy thread restore
+~~~
+
 ## thread attach
 
 ~~~text
@@ -2191,6 +2213,8 @@ Read newest threads first. Pass the last ID to --before until the page is empty.
 Usage: tariboy thread list [options]
 
 Options:
+      --scope <scope>    Threads to include (default active, archived sorts by archive time) (string; one of active, archived, all)
+      --query <query>    Substring in title or native title (string)
       --cwd <cwd>        Working directory (string)
       --agent <agent>    Agent name (string)
       --before <before>  Last thread ID from the previous page (string)
@@ -2262,8 +2286,9 @@ Usage: tariboy thread page [options]
 Options:
       --limit <limit>              Rows per page or per side of an anchor (default 20, maximum 40) (int)
       --offset <offset>            Number of rows to skip (int)
-      --query <query>              Text in a title or working directory (string)
-      --anchor-time <anchor-time>  Exact updated_at timestamp of the anchor (string)
+      --scope <scope>              Threads to include (default active, archived sorts by archive time) (string; one of active, archived, all)
+      --query <query>              Substring in title or native title (string)
+      --anchor-time <anchor-time>  Exact updated_at (archived_at for archived scope) of the anchor (string)
       --anchor-id <anchor-id>      Thread ID paired with the anchor time (string)
       --inclusive                  Count a matching anchor in the preceding rows (bool)
       --watch                      Follow changes
@@ -2369,6 +2394,28 @@ Examples:
   tariboy thread respond ID REQUEST CHOICE
 
 See also: tariboy thread get
+~~~
+
+## thread restore
+
+~~~text
+Restore an archived thread
+Return an archived thread to active lists.
+Usage: tariboy thread restore <id> [options]
+
+Arguments:
+  <id> or --id  Thread ID (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy thread restore ID
+
+See also: tariboy thread archive
 ~~~
 
 ## thread screen

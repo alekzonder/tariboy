@@ -22,6 +22,8 @@ var actionLabels = map[string]string{
 	"thread screen":       "Terminal preview",
 	"thread resize":       "Resize terminal",
 	"thread send-keys":    "Send terminal keys",
+	"thread archive":      "Archive thread",
+	"thread restore":      "Restore thread",
 	"thread unload":       "Unload session",
 	"thread remove":       "Remove thread",
 	"iteration start":     "Start one iteration",
@@ -171,7 +173,7 @@ func (m *workspace) actionMenu(s sessionRow) tea.Cmd {
 			return m.back()
 		}})
 	}
-	if th, ok := s.settings.(core.Thread); !ok || th.Agent == "" {
+	if th, ok := s.settings.(core.Thread); !ok || th.Agent == "" && th.ArchivedAt == "" {
 		items = append(items, choice{"Edit settings", "F6", m.settings})
 	}
 	if remove != "" {
@@ -203,6 +205,16 @@ func canFork(t core.Thread) bool {
 	return t.Harness == "codex" && t.SessionID != "" && t.Status != "lost" && (t.RunID == "" || t.Agent == "" && t.Status == "ready")
 }
 
+func archiveAction(t core.Thread) string {
+	if t.ArchivedAt != "" {
+		return "thread restore"
+	}
+	if t.RunID == "" || t.Agent == "" && !processThread(t) && t.Status == "ready" && t.RequestID == "" && len(t.Permissions) == 0 {
+		return "thread archive"
+	}
+	return ""
+}
+
 func (m *workspace) threadActions(t core.Thread) (items, more []choice, remove string) {
 	active := t.RunID != "" && t.Reason != "canceled"
 	if active && (t.Agent != "" || processThread(t) || t.RequestID != "") {
@@ -213,7 +225,10 @@ func (m *workspace) threadActions(t core.Thread) (items, more []choice, remove s
 			items = append(items, m.action(key, t.ID))
 		}
 	}
-	if t.Agent == "" && processThread(t) && t.RunID == "" {
+	if key := archiveAction(t); key != "" {
+		items = append(items, m.action(key, t.ID))
+	}
+	if t.ArchivedAt == "" && t.Agent == "" && processThread(t) && t.RunID == "" {
 		items = append(items, m.action("thread start", t.ID))
 	}
 	if t.CanReadHistory() {
@@ -270,7 +285,7 @@ func (m *workspace) action(key, id string) choice {
 			}
 			return m.runAction(key, params)
 		}
-	case "iteration cancel", "iteration attach", "thread unload", "agent start", "agent stop":
+	case "thread archive", "thread restore", "iteration cancel", "iteration attach", "thread unload", "agent start", "agent stop":
 		item.run = func() tea.Cmd { return m.runAction(key, params) }
 	case "thread get", "thread logs", "thread history", "agent get", "iteration get", "iteration history", "iteration logs", "iteration status", "iteration screen":
 		return m.inspectAction(key, params)
@@ -300,7 +315,9 @@ func (m *workspace) runAction(key string, params map[string]string) tea.Cmd {
 			m.busy = false
 			m.notice = actionLabels[key] + " · accepted"
 			if err != nil {
-				m.notice = sel.id + " · " + err.Error()
+				m.notice = cmp.Or(params["id"], sel.id) + " · " + err.Error()
+			} else if key == "thread archive" || key == "thread restore" {
+				return m.refresh()
 			}
 			return nil
 		})

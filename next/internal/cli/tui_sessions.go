@@ -191,7 +191,7 @@ func (m *workspace) open(t target) tea.Cmd {
 	saved := m.conversations[t]
 	reload := t == m.selected
 	m.selected = t
-	if !reload && t.id != "" {
+	if !reload && t.id != "" && !m.archive {
 		m.showThreads(m.current().owner)
 	}
 	for i, s := range m.filtered() {
@@ -434,6 +434,8 @@ func (m *workspace) threadAgent(name string) core.Agent {
 func (m *workspace) threadDestination(th core.Thread) (string, map[string]string) {
 	p := map[string]string{"id": m.selected.id}
 	switch {
+	case th.ArchivedAt != "":
+		return "", nil
 	case th.RunID == "" && th.Agent != "":
 		a := m.threadAgent(th.Agent)
 		if a.CurrentThreadID != th.ID || a.SessionPolicy != "persistent" || sessionHint(a) != "" {

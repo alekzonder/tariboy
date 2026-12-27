@@ -111,11 +111,17 @@ func TestNativeThreadFork(t *testing.T) {
 		t.Fatal(fork, err)
 	}
 	done(fork.IterationID)
+	if err := r.Threads.SetArchived(ctx, fork.ID, true); err != nil {
+		t.Fatal(err)
+	}
 	next, err := r.Iterations.Start(ctx, "bob")
 	if err != nil || next.ThreadID != fork.ID || next.SessionID != "fork-id1" {
 		t.Fatal(next, err)
 	}
 	done(next.ID)
+	if got, err := r.Threads.Get(ctx, fork.ID); err != nil || got.ArchivedAt != "" {
+		t.Fatal(got, err)
+	}
 	name, ids, err := r.Threads.Accounting(ctx, fork.ID)
 	if err != nil || name != "bob" || len(ids) != 2 || ids[0] != fork.IterationID || ids[1] != next.ID {
 		t.Fatal(name, ids, err)

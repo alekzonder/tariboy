@@ -48,7 +48,7 @@ export function createScenario(id: string) {
         id === "incompatible-api" && serverId === "B"
           ? "0.0.0"
           : compatible
-            ? "1.9.0"
+            ? "1.11.0"
             : version,
     }),
     threadAttachments(serverId: string): ThreadAttachments {

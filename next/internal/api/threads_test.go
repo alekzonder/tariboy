@@ -54,6 +54,31 @@ func TestThreadCommands(t *testing.T) {
 	if got.Model != "test" || got.Title != "demo" {
 		t.Fatal(got)
 	}
+	id := core.ThreadID{ID: thread.ID}
+	call("thread.archive", id, nil)
+	call("thread.list", core.ThreadFilter{}, &rows)
+	if len(rows) != 0 {
+		t.Fatal(rows)
+	}
+	call("thread.page", map[string]string{"scope": "archived", "query": "EMO"}, &page)
+	if page.Total != 1 || page.Items[0].ArchivedAt == "" || !page.Items[0].UpdatedAt.Equal(updated.UpdatedAt) {
+		t.Fatal(page)
+	}
+	call("thread.archive", id, nil)
+	call("thread.list", map[string]string{"scope": "all", "query": "demo"}, &rows)
+	if len(rows) != 1 || rows[0].ArchivedAt != page.Items[0].ArchivedAt {
+		t.Fatal(rows)
+	}
+	call("thread.list", map[string]string{"scope": "archived", "query": cwd}, &rows)
+	if len(rows) != 0 {
+		t.Fatal(rows)
+	}
+	call("thread.restore", id, nil)
+	call("thread.restore", id, nil)
+	call("thread.list", core.ThreadFilter{}, &rows)
+	if len(rows) != 1 || rows[0].ArchivedAt != "" || !rows[0].UpdatedAt.Equal(updated.UpdatedAt) {
+		t.Fatal(rows)
+	}
 	call("thread.remove", map[string]string{"id": thread.ID}, nil)
 }
 

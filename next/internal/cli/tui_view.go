@@ -226,14 +226,14 @@ func (m *workspace) View() tea.View {
 		info = m.chatInfo()
 	}
 	last := len(panes) - 1
-	panes[last] += "\n" + padding + info + "\n" + padding + m.shortcuts(focused.target)
+	panes[last] += "\n" + padding + info + "\n" + padding + m.shortcuts(focused)
 	v := tea.NewView(lipgloss.JoinHorizontal(lipgloss.Top, panes...))
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
 	return v
 }
 
-func (m *workspace) shortcuts(focused target) string {
+func (m *workspace) shortcuts(focused sessionRow) string {
 	var hints string
 	if m.onSide() {
 		hints = "Tab Filter  ^G Group  n New  ^K Workspace  ? Help"
@@ -249,6 +249,21 @@ func (m *workspace) shortcuts(focused target) string {
 		}
 		if m.owner != "" {
 			hints = "Esc Back  → Open  / Search  ? Help"
+		}
+		if m.top() == nil {
+			if m.archive {
+				hints = "/ Search  Esc Back  Tab Filter  ^G Group  ? Help"
+			} else {
+				hints = "A Open archive  " + hints
+			}
+			if th, ok := focused.settings.(core.Thread); ok {
+				switch archiveAction(th) {
+				case "thread archive":
+					hints = "a Archive  " + hints
+				case "thread restore":
+					hints = "a Restore  " + hints
+				}
+			}
 		}
 		if m.search || m.filter != "" {
 			hints = "Enter Open  Esc Clear  ↓ Results"
@@ -378,7 +393,9 @@ func (m *workspace) conversation() string {
 			status += " · Manual"
 		}
 	case core.Thread:
-		if current.Status == "permission" {
+		if current.ArchivedAt != "" {
+			status = "Archived"
+		} else if current.Status == "permission" {
 			status = "Approval needed · F2"
 		} else if current.Status == "unloaded" {
 			status += " · Unloaded"

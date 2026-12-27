@@ -17,9 +17,9 @@ import (
 var filters = [...]string{"All", "Needs you", "Working", "Ready"}
 
 type listState struct {
-	filter              string
-	tab                 int
-	byProject, keepOpen bool
+	filter                       string
+	tab                          int
+	byProject, keepOpen, archive bool
 }
 
 func (m *workspace) showThreads(owner string) {
@@ -71,6 +71,10 @@ func bucket(state string) int {
 }
 
 func (m *workspace) matches(s sessionRow) bool {
+	if t, ok := s.settings.(core.Thread); ok {
+		q := strings.ToLower(strings.TrimSpace(m.filter))
+		return strings.Contains(strings.ToLower(t.Title), q) || strings.Contains(strings.ToLower(t.NativeTitle), q)
+	}
 	return m.filter == "" || strings.Contains(strings.ToLower(s.title+" "+s.id+" "+project(s)+" "+s.meta), strings.ToLower(m.filter))
 }
 
@@ -88,7 +92,11 @@ func (m *workspace) scopedRows() []sessionRow {
 	agents := make(map[string]summary)
 	for i := range m.sessions {
 		s := &m.sessions[i]
-		if s.owner == m.owner {
+		t, _ := s.settings.(core.Thread)
+		if (t.ArchivedAt != "") != m.archive {
+			continue
+		}
+		if s.owner == m.owner || m.archive && m.owner == "" {
 			rows = append(rows, *s)
 		} else if m.owner == "" {
 			a := agents[s.owner]
@@ -96,6 +104,12 @@ func (m *workspace) scopedRows() []sessionRow {
 			a.approval = a.approval || s.status == "Approve" || len(m.pending(*s).requests) > 0
 			agents[s.owner] = a
 		}
+	}
+	if m.archive {
+		slices.SortStableFunc(rows, func(a, b sessionRow) int {
+			return strings.Compare(b.settings.(core.Thread).ArchivedAt, a.settings.(core.Thread).ArchivedAt)
+		})
+		return rows
 	}
 	for i := range rows {
 		if rows[i].kind == "agent" {
@@ -170,9 +184,25 @@ func (m *workspace) jumpGroup(rows []sessionRow, step int) {
 	m.cursor = i
 }
 
+func (m *workspace) toggleArchive() {
+	m.archive = !m.archive
+	m.cursor, m.tab, m.search, m.keepOpen = 0, 0, false, false
+	m.pointAt(m.selected)
+}
+
 func (m *workspace) sideKey(k tea.KeyPressMsg) tea.Cmd {
 	rows := m.filtered()
 	switch k.String() {
+	case "A", "shift+a":
+		m.toggleArchive()
+	case "a":
+		if m.top() == nil && m.cursor < len(rows) {
+			if th, ok := rows[m.cursor].settings.(core.Thread); ok {
+				if action := archiveAction(th); action != "" {
+					return m.action(action, th.ID).run()
+				}
+			}
+		}
 	case "t":
 		if m.cursor < len(rows) && rows[m.cursor].kind == "agent" {
 			m.showThreads(rows[m.cursor].id)
@@ -359,6 +389,9 @@ func (m *workspace) sidebarHint(width int) string {
 }
 
 func (m *workspace) sidebarHeader(width int) string {
+	if m.archive {
+		return lipgloss.NewStyle().Bold(true).Render(short(strings.TrimSpace("‹ Archive "+m.owner), width))
+	}
 	if m.owner != "" {
 		return lipgloss.NewStyle().Bold(true).Render(short("‹ Agents / "+m.owner, width))
 	}
@@ -387,6 +420,8 @@ func (m *workspace) sidebar(w int) string {
 		switch {
 		case m.filter != "" || m.search:
 			msg = "No matches · Esc clear"
+		case m.archive:
+			msg = "No archived threads · Esc Back"
 		case m.owner != "" && m.tab != 0:
 			msg = "No matches · Esc Back"
 		case m.owner != "":

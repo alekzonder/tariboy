@@ -111,11 +111,18 @@ approvals across all pages. The page and pending reads cover standalone
 sessions only. Page rows contain the last observed status.
 Only the live reads include current request IDs and permission details.
 
-Pages sort by `updated_at` descending at nanosecond precision, then by
+Core API 1.11 adds `core.thread.archive` and `core.thread.restore`. Pass an
+`id` to change visibility for everyone on that daemon. Both calls are
+idempotent. The `list` and `page` methods accept `scope` with values
+`active` (default), `archived` or `all`. In archived scope both methods
+use `archived_at` descending, then `id` ascending. Use the same scope and
+query for subsequent pages and use `archived_at` as the archive anchor.
+
+Other pages sort by `updated_at` descending at nanosecond precision, then by
 `id` ascending in byte order. The default `limit` is 20 and the maximum
 is 40. Use a nonnegative `offset` to skip rows. An optional `query`
-matches literal text in titles and working directories, ignoring ASCII
-case. The response includes `items`, the filtered `total`, the starting
+on either method matches a literal substring of `title` or `native_title`,
+ignoring case. The response includes `items`, the filtered `total`, the starting
 `offset` and up to four recent project directories in `projects`,
 independent of the search.
 

@@ -1,3 +1,4 @@
+import { matchesThread } from "../features/threads/api";
 import { ConnectionError, RpcError, type RpcClient } from "@tariboy/client";
 import type {
   CoreHarnessInspectResult,
@@ -336,26 +337,28 @@ export function createTransport(
     limit = 20,
     offset = 0,
     query = "",
+    scope = "active",
     anchor_time,
     anchor_id,
     inclusive,
   }: CoreThreadPageParams) {
-    const ordered = [...rows.values()].sort(
-      (a, b) =>
-        b.updated_at.localeCompare(a.updated_at) || a.id.localeCompare(b.id),
-    );
+    const stamp = (t: Thread) =>
+      scope === "archived" ? t.archived_at! : t.updated_at;
+    const ordered = [...rows.values()]
+      .filter(
+        (t) => scope === "all" || !!t.archived_at === (scope === "archived"),
+      )
+      .sort(
+        (a, b) => stamp(b).localeCompare(stamp(a)) || a.id.localeCompare(b.id),
+      );
     const projects = Array.from(new Set(ordered.map((t) => t.cwd))).slice(0, 4);
-    const matches = ordered.filter((t) =>
-      [t.title, t.native_title, t.cwd].some((v) =>
-        v?.toLowerCase().includes(query.toLowerCase()),
-      ),
-    );
+    const matches = ordered.filter((t) => matchesThread(t, query));
     let rank = 0;
     if (anchor_time && anchor_id) {
       rank = matches.filter(
         (t) =>
-          t.updated_at > anchor_time ||
-          (t.updated_at === anchor_time &&
+          stamp(t) > anchor_time ||
+          (stamp(t) === anchor_time &&
             (t.id < anchor_id || (inclusive && t.id === anchor_id))),
       ).length;
       offset = Math.max(0, rank - limit);
@@ -410,7 +413,8 @@ export function createTransport(
       };
     if (method === "core.thread.create")
       return create(params as CoreThreadCreateParams);
-    if (method === "core.thread.list") return [...rows.values()];
+    if (method === "core.thread.list")
+      return page({ ...(params as CoreThreadPageParams), limit: 100 }).items;
     if (method === "core.thread.pending")
       return [...rows.values()].filter((t) => t.permissions?.length);
     if (method === "core.thread.page")
@@ -437,6 +441,16 @@ export function createTransport(
         update({ ...row, permissions });
         return {};
       }
+      case "core.thread.archive":
+      case "core.thread.restore":
+        update({
+          ...row,
+          archived_at:
+            method === "core.thread.archive"
+              ? (row.archived_at ?? new Date().toISOString())
+              : undefined,
+        });
+        return {};
       case "core.thread.update":
         return update({
           ...row,

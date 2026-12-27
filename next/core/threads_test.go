@@ -123,7 +123,7 @@ func TestThreadLifecycle(t *testing.T) {
 	if q.RunID != first || len(runs) != 0 || q.Permissions[0].PermissionID != p.Permissions[0].PermissionID {
 		t.Fatal(q)
 	}
-	for _, err := range []error{r.Threads.Send(ctx, id, "busy"), r.Threads.Unload(ctx, id), r.Threads.Remove(ctx, id)} {
+	for _, err := range []error{r.Threads.SetArchived(ctx, id, true), r.Threads.Send(ctx, id, "busy"), r.Threads.Unload(ctx, id), r.Threads.Remove(ctx, id)} {
 		if !errors.Is(err, harnesskit.ErrBusy) {
 			t.Fatal(err)
 		}
@@ -137,11 +137,29 @@ func TestThreadLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait("ready")
+	if err := r.Threads.SetArchived(ctx, id, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := wait("ready"); got.ArchivedAt == "" || got.RunID != first {
+		t.Fatal(got)
+	}
+	if err := r.Threads.Send(ctx, id, "blocked"); err == nil {
+		t.Fatal("sent archived")
+	}
 	if err := r.Threads.Unload(ctx, id); err != nil {
 		t.Fatal(err)
 	}
 	if u := wait("unloaded"); u.NativeTitle != "ACP title" || u.Title != manual {
 		t.Fatal("lost title after unload", u)
+	}
+	if got := wait("unloaded"); got.ArchivedAt == "" {
+		t.Fatal("lost archive", got)
+	}
+	if _, err := r.Threads.History(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Threads.SetArchived(ctx, id, false); err != nil {
+		t.Fatal(err)
 	}
 	empty := ""
 	if u, err := r.Threads.Patch(ctx, core.ThreadPatch{ID: id, Title: &empty}); err != nil || u.Title != "" || u.NativeTitle != "ACP title" {

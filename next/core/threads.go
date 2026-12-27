@@ -266,6 +266,9 @@ func (s *Threads) update(ctx context.Context, id string, merge func(ThreadConfig
 		if t.Agent != "" {
 			return harnesskit.ErrUnsupported
 		}
+		if t.ArchivedAt != "" {
+			return errArchived
+		}
 		in := merge(t.Config)
 		if in.ExecutionMode == "" {
 			in.ExecutionMode = t.ExecutionMode
@@ -315,6 +318,9 @@ func (s *Threads) sendRequest(ctx context.Context, p ThreadSend, principal, batc
 		return ack, harnesskit.ErrInvalid
 	}
 	err := s.change(ctx, p.ID, func(ctx context.Context, t *Thread) error {
+		if t.ArchivedAt != "" {
+			return errArchived
+		}
 		if batchID != "" && (t.Agent != "" || t.process()) {
 			return ErrAttachmentConflict
 		}
@@ -481,6 +487,51 @@ func (s *Threads) CancelTurn(ctx context.Context, id, run, request string) error
 func (s *Threads) Unload(ctx context.Context, id string) error {
 	return s.control(ctx, id, shim.SessionRequest{Method: "unload"})
 }
+
+var errArchived = errors.New("restore the archived thread first")
+
+func (s *Threads) SetArchived(ctx context.Context, id string, archived bool) error {
+	return s.change(ctx, id, func(ctx context.Context, t *Thread) error {
+		if t.Agent != "" {
+			// Reservation and removal of agent threads use the runtime lock.
+			s.r.mu.Lock()
+			defer s.r.mu.Unlock()
+			m, err := s.store.Get(ctx, id)
+			if err != nil {
+				return err
+			}
+			t.Metadata = m
+		}
+		if (t.ArchivedAt != "") == archived {
+			return nil
+		}
+		if archived && t.RunID != "" {
+			if t.Agent != "" || t.process() {
+				return harnesskit.ErrBusy
+			}
+			if err := s.snapshot(ctx, t); err != nil {
+				return err
+			}
+			if t.Status != "ready" || t.RequestID != "" || len(t.Permissions) > 0 {
+				return harnesskit.ErrBusy
+			}
+		}
+		var event Event
+		err := s.r.store.Update(ctx, func(tx *sql.Tx) error {
+			if err := thread.SetArchived(ctx, tx, id, archived); err != nil {
+				return err
+			}
+			var err error
+			event, err = s.r.bus.Append(ctx, tx, "thread.changed", map[string]string{"id": id, "status": t.Status})
+			return err
+		})
+		if err == nil {
+			s.r.bus.Notify(event)
+		}
+		return err
+	})
+}
+
 func (s *Threads) Remove(ctx context.Context, id string) error {
 	return s.control(ctx, id, shim.SessionRequest{Method: "remove"})
 }

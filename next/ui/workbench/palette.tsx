@@ -1,5 +1,9 @@
-import { useWorkspaceWatch } from "@tariboy/ui-sdk";
-import { threadPage } from "../features/threads/api";
+import { useWorkspaceContext, useWorkspaceWatch } from "@tariboy/ui-sdk";
+import {
+  archivedPage,
+  threadPage,
+  matchesThread,
+} from "../features/threads/api";
 import { mergePages, pageSize } from "../features/threads/pages";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import {
@@ -150,7 +154,10 @@ export function Palette({ close }: { close: () => void }) {
         )}
         {query &&
           (submitted === query ? (
-            <ThreadResults query={query} close={close} />
+            <>
+              <ThreadResults query={query} close={close} />
+              <ArchiveResults query={query} close={close} />
+            </>
           ) : (
             <Skeleton label="Searching threads…" />
           ))}
@@ -174,13 +181,31 @@ export function Palette({ close }: { close: () => void }) {
   );
 }
 
-function ThreadResults({ query, close }: { query: string; close: () => void }) {
-  const result = useWorkspaceWatch(threadPage, { limit: pageSize, query });
-  const { rows } = mergePages(result.data);
+type SearchProps = { query: string; close: () => void };
+function ArchiveResults(props: SearchProps) {
+  const ctx = useWorkspaceContext();
+  return ctx.apiAvailable?.({ api: "core", version: archivedPage.version }) ? (
+    <ThreadResults {...props} archived />
+  ) : null;
+}
+function ThreadResults({
+  query,
+  close,
+  archived,
+}: SearchProps & { archived?: boolean }) {
+  const result = useWorkspaceWatch(archived ? archivedPage : threadPage, {
+    limit: pageSize,
+    query,
+    ...(archived ? { scope: "archived" } : {}),
+  });
+  // Older servers also match directories.
+  const rows = mergePages(result.data).rows.filter(({ thread }) =>
+    matchesThread(thread, query),
+  );
   if (!rows.length && !result.errors.length && !result.isLoading) return null;
   return (
     <section>
-      <Caption>Threads</Caption>
+      <Caption>{archived ? "Archived threads" : "Threads"}</Caption>
       {result.errors.map((e) => (
         <ValidationMessage key={e.serverId}>
           {e.error.message}

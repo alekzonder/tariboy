@@ -1,0 +1,201 @@
+.tariboy .archive-demo {
+  .sidebar > .line {
+    padding: 8px 10px 0;
+  }
+  .meta {
+    justify-content: flex-start;
+  }
+}
+.tariboy {
+  .studio-search small,
+  .archive-switch small {
+    margin-left: auto;
+  }
+  .archive-back button,
+  .archive-switch button {
+    padding: 8px 10px;
+    font-size: 13px;
+    font-weight: 500;
+    flex-shrink: 0;
+  }
+  .archive-recent {
+    position: relative;
+  }
+  .archive-recent > .icon {
+    position: absolute;
+    right: 4px;
+    top: 50%;
+    transform: translateY(-50%);
+  }
+  .archive-recent:not(:hover, :has(.icon:focus-visible)) .icon {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .archive-recent:has(.icon):is(:hover, :has(.icon:focus-visible)) {
+    .item {
+      padding-right: 40px;
+    }
+    time {
+      display: none;
+    }
+  }
+  .archive-touch.icon {
+    margin-left: auto;
+  }
+  @media (hover: hover) {
+    .archive-touch.icon {
+      display: none;
+    }
+  }
+  .archive-index {
+    gap: 0;
+    max-width: 760px;
+    padding-top: clamp(24px, 6vh, 64px);
+  }
+  .archive-index h1 {
+    font-size: 26px;
+    margin-bottom: 20px;
+  }
+  .archive-search {
+    position: relative;
+  }
+  .archive-search svg {
+    position: absolute;
+    left: 14px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--tb-color-muted);
+  }
+  .archive-search input {
+    padding: 12px 12px 12px 40px;
+  }
+  .archive-search input::placeholder {
+    color: var(--tb-color-muted);
+  }
+  .archive-switch,
+  .archive-result,
+  .archive-read,
+  .archive-read span,
+  .archive-undo {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .archive-switch {
+    margin: 16px 0 8px;
+  }
+  .archive-switch button {
+    color: var(--tb-color-muted);
+  }
+  .archive-switch button[aria-pressed="true"] {
+    color: var(--tb-color-ink);
+    background: var(--tb-color-selected);
+  }
+  .archive-result {
+    border-top: 1px solid var(--tb-color-frame);
+    padding-block: 4px;
+  }
+  .archive-result button:first-child {
+    flex: 1;
+    text-align: left;
+    padding: 12px 8px;
+  }
+  .archive-result span {
+    display: grid;
+    gap: 4px;
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+  .archive-result strong {
+    font-weight: 510;
+  }
+  .archive-result time {
+    margin-left: auto;
+    white-space: nowrap;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: var(--tb-color-muted);
+  }
+  .archive-result button:first-child svg {
+    color: var(--tb-color-muted);
+  }
+  .archive-empty {
+    display: grid;
+    justify-items: center;
+    gap: 12px;
+    text-align: center;
+    padding: 80px 0;
+    color: var(--tb-color-muted);
+  }
+  .archive-empty h2 {
+    color: var(--tb-color-ink);
+    font-size: 17px;
+  }
+  .archive-empty svg {
+    width: 26px;
+    height: 26px;
+  }
+  .archive-read,
+  .archive-back {
+    padding: 14px 0;
+    border-top: 1px solid var(--tb-color-frame);
+    font-size: 14px;
+  }
+  .archive-read {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+  .archive-back {
+    width: min(var(--tb-conversation), calc(100% - 32px));
+    margin: auto;
+    border: 0;
+    padding-bottom: 0;
+  }
+
+  .archive-undo {
+    z-index: 3;
+    position: fixed;
+    bottom: min(185px, 42vh);
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 8px 10px 8px 16px;
+    box-shadow: var(--tb-shadow-panel);
+    background: var(--tb-color-ink);
+    color: var(--tb-color-canvas);
+    border-radius: var(--tb-radius-button);
+    font-size: 14px;
+    white-space: nowrap;
+  }
+  .archive-undo button {
+    padding: 6px;
+    color: inherit;
+  }
+  .archive-undo button:hover {
+    background: #ffffff24;
+  }
+  .archive-undo .plain {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  @media (max-width: 760px) {
+    .archive-index h1 {
+      font-size: 22px;
+    }
+    .archive-result button:first-child svg {
+      display: none;
+    }
+    .archive-result button:first-child {
+      padding-inline: 0;
+    }
+    .archive-undo {
+      font-size: 13px;
+      gap: 4px;
+      bottom: min(180px, 42vh);
+    }
+    .archive-read button {
+      width: 100%;
+      justify-content: center;
+      min-height: 44px;
+    }
+  }
+}

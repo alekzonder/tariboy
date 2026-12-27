@@ -88,6 +88,9 @@ func (f *commandForm) needsUnload(params map[string]any) bool {
 
 func (m *workspace) settings() tea.Cmd {
 	s := m.current()
+	if th, ok := s.settings.(core.Thread); ok && th.ArchivedAt != "" {
+		return m.actions()
+	}
 	if th, ok := s.settings.(core.Thread); ok && th.Agent != "" {
 		m.notice = "Open " + th.Agent + " to change agent settings"
 		return nil

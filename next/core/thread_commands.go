@@ -14,6 +14,13 @@ type ThreadID struct {
 	ID string `json:"id"`
 }
 type ThreadFilter struct {
+	Scope  string `json:"scope,omitempty"`
+	Query  string `json:"query,omitempty"`
+	Before string `json:"before,omitempty"`
+	Agent  string `json:"agent,omitempty"`
+	CWD    string `json:"cwd,omitempty"`
+}
+type moduleThreadFilter struct {
 	Before string `json:"before,omitempty"`
 	Agent  string `json:"agent,omitempty"`
 	CWD    string `json:"cwd,omitempty"`
@@ -86,7 +93,7 @@ func metadata(t Thread) publicThread { return publicThread{t.ID, t.Title, t.CWD,
 func (r *Runtime) moduleThreads(reg *rpckit.Registry) error {
 	s := r.Threads
 	return errors.Join(
-		rpckit.Register(reg, "core.thread.list", func(ctx context.Context, p ThreadFilter) ([]publicThread, error) {
+		rpckit.Register(reg, "core.thread.list", func(ctx context.Context, p moduleThreadFilter) ([]publicThread, error) {
 			ts, err := s.list(ctx, thread.Query{CWD: p.CWD, Before: p.Before, Standalone: true, Page: true})
 			out := make([]publicThread, 0, len(ts))
 			for _, t := range ts {

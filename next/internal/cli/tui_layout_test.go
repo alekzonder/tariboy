@@ -125,7 +125,7 @@ func TestTUIIdenticalTitles(t *testing.T) {
 		t.Error(view)
 	}
 	typeKeys(m, "/ijkl5")
-	if view = ansi.Strip(m.sidebar(m.sideWidth())); !strings.Contains(view, "IJKL5") {
+	if view = ansi.Strip(m.sidebar(m.sideWidth())); !strings.Contains(view, "No matches") {
 		t.Error(view)
 	}
 }

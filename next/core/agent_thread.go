@@ -21,7 +21,7 @@ func (s *Threads) ListAgent(ctx context.Context, cwd, name string) ([]Thread, er
 
 // Page returns the newest matching threads before the supplied thread ID.
 func (s *Threads) Page(ctx context.Context, p ThreadFilter) ([]Thread, error) {
-	return s.list(ctx, thread.Query{CWD: p.CWD, Agent: p.Agent, Before: p.Before, Page: true})
+	return s.list(ctx, thread.Query{CWD: p.CWD, Agent: p.Agent, Before: p.Before, Scope: p.Scope, Query: p.Query, Page: true})
 }
 
 func (s *Threads) reserve(ctx context.Context, tx *sql.Tx, a Agent, it *Iteration, parent string) error {
@@ -38,6 +38,11 @@ func (s *Threads) reserve(ctx context.Context, tx *sql.Tx, a Agent, it *Iteratio
 		}
 		if m.RunID != "" || m.AgentInstance != instance || m.Harness != it.Harness || m.ExecutionMode != it.ExecutionMode || m.Digest != it.Digest || m.CWD != it.CWD && !harnesskit.ResumeAcrossCWD(it.Harness) {
 			return errors.New("incompatible thread, restore settings or reset the agent session")
+		}
+		if m.ArchivedAt != "" {
+			if err := thread.SetArchived(ctx, tx, m.ID, false); err != nil {
+				return err
+			}
 		}
 		it.SessionID = m.SessionID
 	} else {

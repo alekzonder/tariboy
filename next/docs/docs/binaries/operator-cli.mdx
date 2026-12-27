@@ -101,7 +101,19 @@ filter or regroup. Status icons and labels also work without color.
 Esc clears a search first, then returns to the parent list or hides the main list. Tab from the
 editor focuses the list. With a page open, Tab returns to the page.
 
-Search by name, ID or directory. Enter opens a match and Down moves into
+Press `a` on an idle thread to archive it. Press `A` to switch to the archive.
+Use `/` to search, Enter to read a conversation and `a` to restore it.
+F2 also offers Archive or Restore. Esc clears the search and then leaves
+the archive. Archive changes apply to all operators on the server.
+
+```sh
+tariboy thread archive THREAD_ID
+tariboy thread list --scope archived --query release
+tariboy thread restore THREAD_ID
+```
+
+Search threads by manual or native title. Agent search also checks names
+and directories. Enter opens a match and Down moves into
 the results. The counts for All, Needs you, Working and Ready follow the
 search. The active filter is bold and underlined. Click › at the right of the
 filter row to reveal the next hidden filter. When the open conversation
@@ -184,8 +196,7 @@ Claude history. Standalone Codex sessions recheck names on resume,
 after a completed or interrupted turn and when reading history. OpenCode
 names may appear a few seconds after the reply. Tariboy never generates
 a title or uses a prompt preview. An unnamed thread shows its working directory name and
-the first six characters after the optional `thread_` prefix. Search by
-displayed name or full ID. When titles match, the list and search
+the first six characters after the optional `thread_` prefix. When titles match, the list and search
 results include a short ID to distinguish the threads.
 
 Listing threads reads cached metadata and active session status. Opening

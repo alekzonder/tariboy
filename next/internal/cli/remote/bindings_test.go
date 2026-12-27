@@ -242,7 +242,12 @@ func TestRunSDKRejectsIncompletePreview(t *testing.T) {
 func TestSDKCatalogDispatch(t *testing.T) {
 	calls := make(chan string, 1)
 	c := bindingServer(t, func(ctx context.Context, m string, p json.RawMessage) (any, error) {
-		if rpckit.APIVersion(ctx) != core.Version {
+		version := core.Version
+		switch m {
+		case "core.thread.archive", "core.thread.restore", "core.thread.list", "core.thread.page":
+			version = "1.11.0"
+		}
+		if rpckit.APIVersion(ctx) != version {
 			t.Error("wrong SDK version", m)
 		}
 		calls <- m
