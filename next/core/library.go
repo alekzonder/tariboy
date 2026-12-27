@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 
 	"github.com/alekzonder/tariboy/next/core/internal/library"
 )
@@ -67,4 +68,52 @@ func (l *Library) Commit(ctx context.Context, in CommitRequest) (PublishResult, 
 
 func (l *Library) Push(ctx context.Context, in PushRequest) (PublishResult, error) {
 	return l.catalog.Push(ctx, in)
+}
+
+type ImageDraftRequest struct {
+	ID           string        `json:"id"`
+	Name         string        `json:"name"`
+	Instructions string        `json:"instructions,omitempty"`
+	Resources    []ResourceRef `json:"resources,omitempty"`
+}
+
+// ImageFromThread uses an explicit selection. Thread settings, conversation
+// history, permissions and native paths never enter the manifest.
+func (l *Library) ImageFromThread(ctx context.Context, req ImageDraftRequest) (ResourceDraft, error) {
+	t, err := l.r.Threads.Get(ctx, req.ID)
+	if err != nil {
+		return ResourceDraft{}, err
+	}
+	env, err := l.r.Threads.Environment(ctx, t.ID)
+	if err != nil {
+		return ResourceDraft{}, err
+	}
+	entries := map[ResourceRef]LibraryEntry{}
+	for _, e := range env.Added {
+		entries[e.Ref] = e
+	}
+	native := map[ResourceRef]bool{}
+	for _, e := range env.Native {
+		entries[e.Ref] = e
+		native[e.Ref] = true
+	}
+	var selected []library.Tree
+	for _, ref := range req.Resources {
+		entry, ok := entries[ref]
+		if !ok {
+			return ResourceDraft{}, errors.New("resource is not in this thread")
+		}
+		delete(entries, ref)
+		var tree library.Tree
+		if native[ref] {
+			tree, err = l.catalog.Resolve(ctx, ref, LibraryQuery{CWD: t.CWD})
+		} else {
+			tree, err = l.r.Threads.pinnedTree(ctx, t.ID, entry)
+		}
+		if err != nil {
+			return ResourceDraft{}, err
+		}
+		selected = append(selected, tree)
+	}
+	return library.ImageDraft(req.Name, req.Instructions, t.Digest, env.Included, selected)
 }

@@ -247,6 +247,9 @@ func TestSDKCatalogDispatch(t *testing.T) {
 		case "core.thread.archive", "core.thread.restore", "core.thread.list", "core.thread.page":
 			version = "1.11.0"
 		}
+		if strings.HasPrefix(m, "core.library.") || m == "core.thread.configure" || m == "core.thread.environment" || strings.Contains(string(p), `"environment"`) {
+			version = "1.13.0"
+		}
 		if rpckit.APIVersion(ctx) != version {
 			t.Error("wrong SDK version", m)
 		}
@@ -278,6 +281,9 @@ func TestSDKCatalogDispatch(t *testing.T) {
 				p[field.Key] = false
 			case "object":
 				p[field.Key] = map[string]any{}
+				if field.Key == "library_ref" || field.Key == "ref" {
+					p[field.Key] = map[string]any{"kind": "skill", "path": "skills/demo", "source_id": "my", "revision": "hash"}
+				}
 			default:
 				t.Fatal(b.Method, field.Type)
 			}

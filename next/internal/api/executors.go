@@ -60,13 +60,16 @@ func builtin(ctx context.Context, r *core.Runtime, p startOperation) (op.Run, er
 	switch p.Method {
 	case "core.image.build":
 		var in build
-		if decode.Decode(&in) != nil || !filepath.IsAbs(in.Source) {
-			return nil, absolutePath()
+		if decode.Decode(&in) != nil {
+			return nil, invalid("invalid build parameters")
+		}
+		if err := in.validate(); err != nil {
+			return nil, err
 		}
 		return func(ctx context.Context, out *op.Reporter) (json.RawMessage, error) {
 			var stage string
 			var started time.Time
-			image, err := r.Images.BuildContext(ctx, in.Source, in.Name, in.Tags, in.NoCache, func(progress core.ImageProgress) {
+			image, err := in.run(ctx, r, func(progress core.ImageProgress) {
 				event := op.Event{Level: "INFO", Message: progress.Stage, Stage: progress.Stage, Current: int64(progress.Current), Total: int64(progress.Total)}
 				if progress.Warning != "" {
 					event.Message = progress.Warning

@@ -21,7 +21,7 @@ func (j *job) loadParents(layers []*tfile.File) error {
 			return err
 		}
 		parent, err := j.opts.Store.OpenReferenceContext(j.ctx, ref)
-		if errors.Is(err, imgstore.ErrNotFound) && j.opts.Tariboy && imgstore.RegistryRef(ref) {
+		if errors.Is(err, imgstore.ErrNotFound) && j.opts.Tariboy && j.opts.StoreRoot == "" && imgstore.RegistryRef(ref) {
 			if err := j.stage("Pulling parent image"); err != nil {
 				return err
 			}

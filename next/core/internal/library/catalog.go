@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/imgstore"
@@ -157,11 +158,12 @@ func (c *Catalog) inventory(s source) (stores.Inventory, error) {
 // Tree holds the bytes used to compute the revision. Callers must use these
 // bytes for copies and launches instead of reading the source a second time.
 type Tree struct {
-	Entry    LibraryEntry
-	Dir      string
-	Files    []skill.File
-	MCP      tfile.MCPEntry
-	manifest *tfile.File
+	StoreRoot string
+	Entry     LibraryEntry
+	Dir       string
+	Files     []skill.File
+	MCP       tfile.MCPEntry
+	manifest  *tfile.File
 }
 
 func readTree(ctx context.Context, s source, root, kind, dir string) (Tree, error) {
@@ -186,7 +188,7 @@ func readTree(ctx context.Context, s source, root, kind, dir string) (Tree, erro
 		return Tree{}, err
 	}
 	ref := ResourceRef{SourceID: s.ID, Kind: kind, Path: filepath.ToSlash(path), Revision: hash}
-	tree := Tree{Dir: dir, Files: files, Entry: LibraryEntry{Ref: ref, Name: filepath.Base(dir), Status: "ready", Writable: s.Writable}}
+	tree := Tree{StoreRoot: root, Dir: dir, Files: files, Entry: LibraryEntry{Ref: ref, Name: filepath.Base(dir), Status: "ready", Writable: s.Writable}}
 	if kind == "skill" {
 		name, desc, err := skill.ReadMeta(tree.body("SKILL.md"))
 		if err != nil || harnesskit.SensitiveText(name) || path != "." && name != tree.Entry.Name {
@@ -207,15 +209,26 @@ func readTree(ctx context.Context, s source, root, kind, dir string) (Tree, erro
 		tree.Entry.Status = "source"
 		return tree, nil
 	}
+	return tree.withMCP()
+}
+
+func (tree Tree) withMCP() (Tree, error) {
+	manifest := tree.manifest
 	if len(manifest.MCP) != 1 || manifest.MCP[0].Name != tree.Entry.Name {
 		return Tree{}, errors.New("expected a single matching MCP server")
 	}
 	tree.MCP = manifest.MCP[0]
 	tree.Entry.Command = filepath.Join(tree.MCP.Dir, tree.MCP.Command)
-	if harnesskit.SensitiveText(tree.Entry.Command) {
+	invocation := tree.Entry.Command + " " + strings.Join(tree.MCP.Args, " ")
+	if len(invocation) > 16<<10 || privateFile([]byte(invocation)) || strings.IndexFunc(invocation, func(r rune) bool { return !unicode.IsPrint(r) }) != -1 {
 		return Tree{}, errors.New("private MCP command")
 	}
-	for _, file := range files {
+	for _, arg := range tree.MCP.Args {
+		if privateFile([]byte(arg)) {
+			return Tree{}, errors.New("private MCP argument")
+		}
+	}
+	for _, file := range tree.Files {
 		if file.RelativePath == tree.Entry.Command && file.Executable {
 			return tree, nil
 		}

@@ -9,6 +9,11 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
+type threadCreate struct {
+	core.ThreadConfig
+	Environment *core.EnvironmentChange `json:"environment,omitempty"`
+}
+
 type threadSend struct {
 	core.ThreadSend
 	AttachmentBatchID string `json:"attachment_batch_id,omitempty"`
@@ -67,7 +72,9 @@ func threads(a *API, r *core.Runtime, managed bool) error {
 			return result, nil
 		}),
 		bind(a, "core.harness.inspect", "Show harness installation, settings and capabilities", "name", "", discovery.inspect),
-		bind(a, "core.thread.create", "Register a conversation", "", "", func(ctx context.Context, p core.ThreadConfig) (core.Thread, error) { return r.Threads.Create(ctx, p) }),
+		bind(a, "core.thread.create", "Register a conversation", "", "", func(ctx context.Context, p threadCreate) (core.Thread, error) {
+			return r.Threads.CreateWithEnvironment(ctx, p.ThreadConfig, p.Environment)
+		}),
 		bind(a, "core.thread.update", "Change selected settings", "id", "", func(ctx context.Context, p core.ThreadPatch) (core.Thread, error) { return r.Threads.Patch(ctx, p) }),
 		bind(a, "core.thread.list", "List conversations", "", "thread.changed iteration.output core.agent.removed", func(ctx context.Context, p core.ThreadFilter) ([]core.Thread, error) {
 			return r.Threads.Page(ctx, p)

@@ -69,3 +69,22 @@ func TestAttachmentClients(t *testing.T) {
 		t.Fatalf("attachment send reached old server: %v", err)
 	}
 }
+
+func TestLibraryOldServer(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/openrpc.json" {
+			t.Error("old server received environment", r.URL.Path)
+		}
+		io.WriteString(w, `{"x-tariboy-apis":{"core":"1.12.0"},"methods":[{"name":"core.thread.send","x-tariboy-transports":["http"]}]}`)
+	}))
+	defer server.Close()
+	c, err := sdk.New(server.URL, sdk.Options{Anonymous: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	p := coreclient.CoreThreadSendParams{Id: "id", Text: "test", AttachmentBatchId: new("a"), Environment: new(coreclient.SchemaCoreThreadEnvironmentChange)}
+	if _, err := coreclient.NewClient(c).Core.Thread.Send(t.Context(), p); !errors.Is(err, sdk.ErrIncompatible) {
+		t.Fatal(err)
+	}
+}

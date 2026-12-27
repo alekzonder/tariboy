@@ -50,7 +50,7 @@ func argument(path, key string) (string, string) {
 		}
 		return "Agent name", "worker"
 	case "id":
-		if strings.HasPrefix(path, "thread.") {
+		if strings.HasPrefix(path, "thread.") || path == "library.image.from-thread" {
 			return "Thread ID", "ID"
 		}
 		if strings.HasPrefix(path, "operation.") {
@@ -89,6 +89,9 @@ func argument(path, key string) (string, string) {
 }
 
 func details(path string) (desc, suffix, related string, flags []ck.Option) {
+	if strings.HasPrefix(path, "library.") || path == "thread.configure" || path == "thread.environment" {
+		return libraryDetails(path)
+	}
 	switch path {
 	case "iteration.send-keys", "thread.send-keys":
 		suffix = ` --items '[{"text":"Enter"},{"key":"Enter"}]'`
@@ -107,7 +110,7 @@ func details(path string) (desc, suffix, related string, flags []ck.Option) {
 			ck.Flag("cwd").Help("Project directory (default current directory)"),
 			ck.Flag("refresh").Help("Bypass the five-minute cache")}
 	case "iteration.start":
-		return "Start one run and return its ID for subsequent inspection.", "", "iteration.status", []ck.Option{ck.Flag("prompt").Help("Instructions for this run only"), ck.Flag("expected_thread_id").Help("Start only if this is the current persistent thread")}
+		return "Start one run and return its ID for subsequent inspection.", "", "iteration.status", []ck.Option{environmentFlag, ck.Flag("prompt").Help("Instructions for this run only"), ck.Flag("expected_thread_id").Help("Start only if this is the current persistent thread")}
 	case "operation.list":
 		return "Read newest operations first. Request older records with --before.", " --limit 10", "operation.inspect", []ck.Option{ck.Flag("before").Help("Return IDs below this ID"), ck.Flag("limit").Help("Maximum records per page, up to 256")}
 	case "operation.logs":
@@ -143,7 +146,7 @@ func details(path string) (desc, suffix, related string, flags []ck.Option) {
 			ck.Flag("capabilities").Name("capability").Help("Grant a capability, repeat for more")}
 	case "image.build":
 		return "Read the source when execution starts and publish an immutable image. With --detach keep the directory available and unchanged until completion.", " --name basic -t latest", "image.inspect", []ck.Option{
-			ck.Flag("name").Required().Short("n").Help("Name of the resulting image"),
+			ck.Flag("library_ref").Help("Verified Library reference as JSON. Use library as source and one explicit tag"), ck.Flag("replace_digest").Help("Current tag digest to replace for a Library build"), ck.Flag("name").Required().Short("n").Help("Name of the resulting image"),
 			ck.Flag("no_cache").Help("Rebuild local sources without the build cache"),
 			ck.Flag("tags").Name("tag").Short("t").Help("Image tag, repeat for more")}
 	case "agent.activity":
@@ -183,11 +186,11 @@ func threadDetails(path string) (desc, suffix, related string, flags []ck.Option
 		if path == "thread.create" {
 			h, c = h.Required(), c.Required()
 			suffix = " --harness codex --cwd ."
-			flags = append(flags, ck.Flag("execution_mode").Enum("session", "exec", "tmux").Help("Execution mode (default session)"))
+			flags = append(flags, ck.Flag("execution_mode").Enum("session", "exec", "tmux").Help("Execution mode (default session)"), environmentFlag)
 		}
 		return "Register settings without sending a message. Unload before changing active harness settings.", suffix, "thread.get", append(flags, h, c, ck.Flag("title").Help("Conversation title"), ck.Flag("model").Help("Model identifier"), ck.Flag("effort").Help("Reasoning effort"), ck.Flag("permission_mode").Help("Permission policy (new threads use ask when supported, default uses native settings)"), ck.Flag("harness_options").Help("Harness-specific settings as a JSON object"))
 	case "thread.send":
-		return "Supply run and request IDs to steer a session, or the run ID for live tmux. Use iteration start for a current persistent agent thread or thread fork for a past session. Never replay uncertain input.", "", "thread.get", []ck.Option{ck.Flag("run_id").Help("Expected active run ID"), ck.Flag("request_id").Help("Expected active request ID"), ck.Flag("client_request_id").Help("Match the reply to its live user event (up to 128 bytes). Reusing an ID sends again.")}
+		return "Supply run and request IDs to steer a session, or the run ID for live tmux. Use iteration start for a current persistent agent thread or thread fork for a past session. Never replay uncertain input.", "", "thread.get", []ck.Option{environmentFlag, ck.Flag("run_id").Help("Expected active run ID"), ck.Flag("request_id").Help("Expected active request ID"), ck.Flag("client_request_id").Help("Match the reply to its live user event (up to 128 bytes). Reusing an ID sends again.")}
 	case "thread.cancel":
 		return "Interrupt the current request and close pending approvals. Supply both IDs to guard against a changed turn.", "", "thread.get", []ck.Option{ck.Flag("run_id").Help("Expected run ID"), ck.Flag("request_id").Help("Expected active request ID")}
 	case "thread.history":

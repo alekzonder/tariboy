@@ -101,17 +101,20 @@ func (v *DaemonOperationPreviewResult) UnmarshalJSON(data []byte) error {
 }
 
 func (op operation) goVersion(b *strings.Builder) string {
-	if op.since == "" {
-		return "Version"
-	}
-	if len(op.versionFields) == 0 {
+	if op.since != "" {
 		return literal(op.since)
 	}
-	var cond []string
-	for _, f := range op.versionFields {
-		cond = append(cond, "p."+title(f)+"!=nil")
+	if len(op.fieldVersions) == 0 {
+		return "Version"
 	}
-	fmt.Fprintf(b, "version:=Version\nif %s { version=%q }\n", strings.Join(cond, " || "), op.since)
+	b.WriteString("version:=Version\n")
+	for _, gate := range op.fieldVersions {
+		var cond []string
+		for _, f := range gate.fields {
+			cond = append(cond, "p."+title(f)+"!=nil")
+		}
+		fmt.Fprintf(b, "if %s { version=%q }\n", strings.Join(cond, " || "), gate.since)
+	}
 	return "version"
 }
 
@@ -237,13 +240,13 @@ func (t *tree) tsNode(b *strings.Builder, indent string, thread any) {
 		version := "version"
 		if op.since != "" {
 			version = literal(op.since)
+		}
+		for _, gate := range op.fieldVersions {
 			var cond []string
-			for _, f := range op.versionFields {
+			for _, f := range gate.fields {
 				cond = append(cond, "p."+f+" === undefined")
 			}
-			if len(cond) > 0 {
-				version = strings.Join(cond, " && ") + " ? version : " + version
-			}
+			version = strings.Join(cond, " && ") + " ? " + version + " : " + literal(gate.since)
 		}
 		call := fmt.Sprintf("async (p: %sParams, options?: CallOptions) => c.call<%sResult>(%q, %s, %s, %s%s)", base, base, op.name, params, version, options, decoder(base+"Result", op.output))
 		if op.watch || op.event != nil {

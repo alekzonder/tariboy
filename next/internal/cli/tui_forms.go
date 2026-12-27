@@ -530,7 +530,7 @@ func fieldGroup(key string) string {
 		return "Run"
 	case "permission_mode", "capabilities":
 		return "Access"
-	case "harness_options":
+	case "harness_options", "environment":
 		return "Advanced"
 	}
 	return "Basics"

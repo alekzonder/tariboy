@@ -25,6 +25,8 @@ const maxPromptFile = 4 << 20
 // Options configures one build.
 type Options struct {
 	Progress func(Progress)
+	// VerifySource rechecks a reviewed source revision after preparing the tagged image.
+	VerifySource func() error
 	// Tariboy keeps capabilities and Tariboy-only
 	// entries that standalone schema-v4 builds omit.
 	Tariboy   bool
@@ -277,6 +279,9 @@ func (j *job) upToDate(lk lock.File, res *Result) (bool, error) {
 		return false, err
 	}
 	digest, ok := upToDate(j.ctx, j.opts.Store, j.name, fp, j.tags)
+	if expected := j.opts.Store.ExpectedTagDigest; ok && len(j.tags) > 0 && expected != nil && *expected != digest {
+		return false, imgstore.ErrTagChanged
+	}
 	res.Digest = digest
 	return ok, j.ctx.Err()
 }
@@ -301,6 +306,11 @@ func (j *job) publish(rs *resolution, res Result) (Result, error) {
 	}
 	if err := j.stage("Publishing image"); err != nil {
 		return Result{}, err
+	}
+	if j.opts.VerifySource != nil && len(j.tags) > 0 {
+		if err := j.opts.VerifySource(); err != nil {
+			return Result{}, err
+		}
 	}
 	res.Digest, res.Moved, err = j.opts.Store.PublishOCI(j.ctx, img, j.tags, j.dir, fp, j.parent.Manifest.Digest, j.opts.NoCache)
 	if err != nil {

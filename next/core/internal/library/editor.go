@@ -49,6 +49,7 @@ type CopyRequest struct {
 }
 
 type ResourceDetail struct {
+	Args       []string       `json:"args,omitempty"`
 	Entry      LibraryEntry   `json:"entry"`
 	Files      []ResourceFile `json:"files"`
 	Origin     *ResourceRef   `json:"origin,omitempty"`
@@ -96,7 +97,7 @@ func (c *Catalog) Inspect(ctx context.Context, ref ResourceRef) (ResourceDetail,
 	if err != nil {
 		return ResourceDetail{}, err
 	}
-	info := ResourceDetail{Entry: t.Entry, Files: []ResourceFile{}}
+	info := ResourceDetail{Entry: t.Entry, Args: t.MCP.Args, Files: []ResourceFile{}}
 	if data, err := fsafe.ReadFileNoFollow(c.originPath(ref), 16<<10); err == nil && !harnesskit.SensitiveText(string(data)) {
 		_ = json.Unmarshal(data, &info.Origin)
 	}

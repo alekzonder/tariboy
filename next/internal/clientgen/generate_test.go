@@ -133,7 +133,7 @@ func TestOptionalUsageFieldsKeepClientMinimums(t *testing.T) {
 		Result: &contract.Descriptor{Schema: map[string]any{"type": "object"}},
 	}}}
 	c, err := rpcClient(doc, "core")
-	if err != nil || c.version != "1.8.0" || c.ops[0].since != "1.9.0" {
+	if err != nil || c.version != "1.8.0" || len(c.ops[0].fieldVersions) != 1 || c.ops[0].fieldVersions[0].since != "1.9.0" {
 		t.Fatalf("client minimum %q: %v", c.version, err)
 	}
 }
