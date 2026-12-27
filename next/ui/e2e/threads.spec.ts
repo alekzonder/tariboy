@@ -86,6 +86,12 @@ async function connectB(page: Page, b: Daemon) {
   await button("Add server").press("Enter");
   await expect(page.getByText("Connected", { exact: true })).toHaveCount(2);
   await button("Back to threads").press("Enter");
+  await expect(button("Open directory")).toBeVisible();
+  if (page.viewportSize()!.width <= 760)
+    await expect(button("Toggle sidebar")).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
   await newThread(page);
 }
 
