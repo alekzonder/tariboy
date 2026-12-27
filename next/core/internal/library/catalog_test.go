@@ -247,3 +247,41 @@ func TestLibraryReviewMCP(t *testing.T) {
 		}
 	}
 }
+
+func TestLibraryPrivateURI(t *testing.T) {
+	for scenario, uri := range map[string]string{
+		"host file":            "file:///home/alice/private/attachment",
+		"database credentials": "postgresql://alice:private@example.org/db",
+		"compound scheme":      "git+ssh://alice:private@example.org/repo",
+	} {
+		t.Run(scenario, func(t *testing.T) {
+			base := t.TempDir()
+			c := New(base, []string{})
+			put(t, base, "library/skills/demo/SKILL.md", "---\nname: demo\ndescription: "+uri+"\n---\nSee "+uri)
+			page := list(t, c, LibraryQuery{SourceID: "my", Kind: "skill"})
+			if len(page.Entries) != 1 {
+				t.Fatal(page)
+			}
+			if page.Entries[0].Description != "[redacted]" {
+				t.Error("exposed private URI in skill description")
+			}
+			tree, err := c.Resolve(t.Context(), page.Entries[0].Ref, LibraryQuery{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			d, err := ImageDraft("role", "", "", nil, []Tree{tree})
+			if err != nil || len(d.Files) != 1 {
+				t.Error("exported private URI in skill", err)
+			}
+			if _, err := ImageDraft("role", "Read "+uri, "", nil, nil); err == nil {
+				t.Error("exported private URI in instructions")
+			}
+			put(t, base, "library/mcp/tools/bin/tool", "#!/bin/sh\nexit 0")
+			put(t, base, "library/mcp/tools/Tariboyfile.yaml", "schema_version: 5\nmcp:\n  - name: tools\n    dir: ./bin\n    command: ./tool\n    args: [\""+uri+"\"]\n")
+			page = list(t, c, LibraryQuery{SourceID: "my", Kind: "mcp"})
+			if len(page.Entries) != 0 || len(page.Issues) != 1 {
+				t.Error("accepted private URI in MCP arguments")
+			}
+		})
+	}
+}

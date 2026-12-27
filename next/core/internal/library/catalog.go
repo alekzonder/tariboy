@@ -17,6 +17,7 @@ import (
 	"unicode"
 
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
+	"github.com/alekzonder/tariboy/next/libs/imagekit/build"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/imgstore"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/paths"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/skill"
@@ -159,6 +160,7 @@ func (c *Catalog) inventory(s source) (stores.Inventory, error) {
 // bytes for copies and launches instead of reading the source a second time.
 type Tree struct {
 	StoreRoot string
+	Layers    []string
 	Entry     LibraryEntry
 	Dir       string
 	Files     []skill.File
@@ -194,7 +196,7 @@ func readTree(ctx context.Context, s source, root, kind, dir string) (Tree, erro
 		if err != nil || harnesskit.SensitiveText(name) || path != "." && name != tree.Entry.Name {
 			return Tree{}, errors.New("invalid skill")
 		}
-		if harnesskit.SensitiveText(desc) {
+		if privateFile([]byte(desc)) {
 			desc = "[redacted]"
 		}
 		tree.Entry.Name, tree.Entry.Description = name, desc
@@ -210,6 +212,19 @@ func readTree(ctx context.Context, s source, root, kind, dir string) (Tree, erro
 		return tree, nil
 	}
 	return tree.withMCP()
+}
+
+// Broken drafts remain editable. Only a complete local dependency chain can build.
+func (tree *Tree) bindImage(ctx context.Context, root string) {
+	ref := &tree.Entry.Ref
+	if ref.Kind != "image-source" {
+		return
+	}
+	layers, err := build.StoreInputs(ctx, root, filepath.Join(root, ref.Path))
+	if err == nil {
+		tree.Layers = layers
+		ref.Revision += fmt.Sprintf(":%x", sha256.Sum256([]byte(strings.Join(layers, ""))))
+	}
 }
 
 func (tree Tree) withMCP() (Tree, error) {
@@ -275,6 +290,7 @@ func (c *Catalog) visit(ctx context.Context, s source, q LibraryQuery, path stri
 			problem = errors.New("unsafe or invalid resource skipped")
 			return true
 		}
+		t.bindImage(ctx, root)
 		return fn(t)
 	}
 	for _, v := range inv.Skills {

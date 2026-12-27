@@ -27,6 +27,8 @@ type Options struct {
 	Progress func(Progress)
 	// VerifySource rechecks a reviewed source revision after preparing the tagged image.
 	VerifySource func() error
+	// ReviewedLayers must match the ordered local inputs returned by StoreInputs.
+	ReviewedLayers []string
 	// Tariboy keeps capabilities and Tariboy-only
 	// entries that standalone schema-v4 builds omit.
 	Tariboy   bool
@@ -133,6 +135,7 @@ func (j *job) writeLock(lk lock.File) error {
 
 // job is the state of one Build call.
 type job struct {
+	reviewed string
 	ctx      context.Context
 	opts     Options
 	dir      string
@@ -181,6 +184,12 @@ func newJob(ctx context.Context, opts Options) (*job, error) {
 	layers, err := tfile.ParseLayers(ctx, dir, j.confineLayer)
 	if err != nil {
 		return nil, err
+	}
+	if opts.ReviewedLayers != nil {
+		if len(opts.ReviewedLayers) != len(layers) {
+			return nil, errors.New("source layers changed")
+		}
+		j.reviewed = opts.ReviewedLayers[len(layers)-1]
 	}
 	if err = j.loadParents(layers); err != nil {
 		return nil, err

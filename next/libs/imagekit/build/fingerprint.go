@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/next/libs/imagekit/fsafe"
+	"github.com/alekzonder/tariboy/next/libs/imagekit/imgstore"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/lock"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/skill"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/tfile"
@@ -128,6 +129,42 @@ func Fingerprint(f *tfile.File) (string, error) {
 	return j.fingerprint(nil, nil)
 }
 
+// StoreInputs fingerprints each confined local stage without building it or
+// contacting a registry. A prebuilt dependency must already name immutable content.
+func StoreInputs(ctx context.Context, root, dir string) ([]string, error) {
+	if root == "" || dir == "" {
+		return nil, fmt.Errorf("missing Store root or source directory")
+	}
+	opts := Options{StoreRoot: root, Tariboy: true, NoCache: true}
+	j := job{ctx: ctx, opts: opts}
+	layers, err := tfile.ParseLayers(ctx, dir, j.confineLayer)
+	if err != nil {
+		return nil, err
+	}
+	if parent := layers[0].From; parent != "" {
+		_, digest, ok := strings.Cut(parent, "@")
+		if !ok {
+			digest = parent
+		}
+		if !imgstore.ValidDigest(strings.TrimPrefix(digest, "sha256:")) {
+			return nil, fmt.Errorf("unpinned image parent")
+		}
+	}
+	var inputs []string
+	for _, f := range layers {
+		stage := job{ctx: ctx, opts: opts}
+		if err := stage.load(f); err != nil {
+			return nil, err
+		}
+		text, err := stage.inputText(nil, nil)
+		if err != nil {
+			return nil, err
+		}
+		inputs = append(inputs, stage.reviewKey(text))
+	}
+	return inputs, nil
+}
+
 // fpInput is what the text of one entry depends on besides the entry.
 type fpInput struct {
 	ctx   context.Context
@@ -143,11 +180,26 @@ type fpInput struct {
 // Cache lookup can use stat hints. Publication always uses the verified
 // bytes prepared for this stage, even when a file changes after lookup.
 func (j *job) fingerprint(lk *lock.File, prepared *preparedInputs) (string, error) {
+	text, err := j.inputText(lk, prepared)
+	if err != nil {
+		return "", err
+	}
+	if j.reviewed != "" && j.reviewKey(text) != j.reviewed {
+		return "", fmt.Errorf("reviewed image inputs changed")
+	}
+	header := fmt.Sprintf(fingerprintHeader+"tariboy %t\nparent %s\n", j.opts.Tariboy, j.parent.Manifest.Digest)
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(header+text))), nil
+}
+
+func (j *job) reviewKey(text string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%d %q\n", j.f.SchemaVersion, j.f.From)+text)))
+}
+
+func (j *job) inputText(lk *lock.File, prepared *preparedInputs) (string, error) {
 	f := j.f
 	in := fpInput{ctx: j.ctx, cache: j.cache, lk: lk, remap: f.Remap, restored: j.restore.restoredKeys(), prepared: prepared}
 	var text strings.Builder
-	text.WriteString(fingerprintHeader)
-	fmt.Fprintf(&text, "tariboy %t\nparent %s\n", j.opts.Tariboy, j.parent.Manifest.Digest)
+
 	for _, p := range f.Capabilities {
 		fmt.Fprintf(&text, "capability %q\n", p.Name)
 	}
@@ -185,8 +237,7 @@ func (j *job) fingerprint(lk *lock.File, prepared *preparedInputs) (string, erro
 		sum := sha256.Sum256([]byte(role.Text))
 		fmt.Fprintf(&text, "role %s\n", hex.EncodeToString(sum[:]))
 	}
-	sum := sha256.Sum256([]byte(text.String()))
-	return hex.EncodeToString(sum[:]), nil
+	return text.String(), nil
 }
 
 func remoteText(text *strings.Builder, kind, key string, lk *lock.File) error {
