@@ -750,6 +750,55 @@ test("restores the reading position and reports a new run after leaving the thre
   await expect(canvas.locator(".activity")).toHaveText("Turn stopped · Ready");
 });
 
+test("archive search keeps the page across servers and restores on the original server", async ({
+  page,
+  servers: { origin, a, b },
+}) => {
+  for (let i = 0; i < 43; i++) {
+    const host = i % 2 ? a : b;
+    const { id } = await host.thread.create({
+      title: "Встреча №" + i,
+      cwd: host.cwd,
+      harness: "opencode",
+      permission_mode: "default",
+    });
+    await host.thread.archive({ id });
+  }
+  await page.goto(origin + "/w/default/threads");
+  await connectB(page, b);
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const archive = page.getByRole("link", { name: "Archive", exact: true });
+  await expect(archive).toContainText("43");
+  await archive.click();
+  const results = page.locator(".archive-result");
+  const search = page.getByRole("searchbox", { name: "Search threads" });
+  await search.fill("СТРЕЧА");
+  await expect(results).toHaveCount(20);
+  await expect(results.first()).toContainText("№42");
+  await button("Older").click();
+  await expect(results.first()).toContainText("№22");
+  await button("Older").click();
+  await expect(results).toHaveCount(3);
+  await expect(results.last()).toContainText("№0");
+  await results.last().locator("strong").click();
+  await button("Back to archive").click();
+  await expect(search).toHaveValue("СТРЕЧА");
+  await expect(results).toHaveCount(3);
+  await button("Restore Встреча №0").click();
+  await expect(results).toHaveCount(2);
+  await expect(archive).toContainText("42");
+  expect((await b.thread.list({}))?.map((t) => t.title)).toEqual([
+    "Встреча №0",
+  ]);
+  await button("Newer").click();
+  await expect(results.first()).toContainText("№22");
+  await search.fill("studio");
+  await expect(page.getByText("No matching threads")).toBeVisible();
+  await search.fill("№1");
+  await expect(results).toHaveCount(11);
+});
+
 test("searches an unloaded page and restores the selected conversation", async ({
   page,
   servers: { origin, a },

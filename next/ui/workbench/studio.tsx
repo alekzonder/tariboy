@@ -500,7 +500,7 @@ export function Studio({
   );
   return (
     <ArchiveHost
-      key={profileKey}
+      profileKey={profileKey}
       next={next && { serverId: next.serverId, id: next.thread.id }}
     >
       {studio}
