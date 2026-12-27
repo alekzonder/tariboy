@@ -20,7 +20,8 @@ import {
   useAgentActivity,
   type AgentRow,
 } from "./activity";
-import { AgentSettings, EditAgentButton } from "./settings";
+import { AgentSettings } from "./settings";
+import { AgentConversation } from "./conversation";
 import { basename } from "../launch";
 
 export function NewAgentButton({ compact = false }: { compact?: boolean }) {
@@ -82,12 +83,7 @@ export function AgentScreen() {
       <p>Agent not found.</p>
     );
   }
-  return (
-    <div className="line">
-      <h1>{row.value.agent.name}</h1>
-      <EditAgentButton row={row} />
-    </div>
-  );
+  return <AgentConversation row={row} />;
 }
 
 export function AgentOverview() {

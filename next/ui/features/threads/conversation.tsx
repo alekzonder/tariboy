@@ -289,7 +289,7 @@ function runningTool(item: ConversationItem | undefined) {
   );
 }
 
-const Item = memo(function Item({
+export const Item = memo(function Item({
   batch,
   item,
   id,
@@ -611,7 +611,9 @@ export function ConversationView({
   cancelling,
   cancelError,
   decisions,
+  readOnly,
 }: {
+  readOnly?: string;
   thread: CoreThreadGetResult;
   server: string;
   model: Model;
@@ -761,6 +763,13 @@ export function ConversationView({
       title={title}
     />
   );
+  if (readOnly)
+    return (
+      <Session>
+        {feed}
+        <div className="agent-return">{readOnly}</div>
+      </Session>
+    );
   if (thread.archived_at)
     return (
       <Session>

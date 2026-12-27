@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { ListItem } from "@tariboy/design-system";
 import { ChevronRight } from "lucide-react";
 import { usePreference } from "@tariboy/ui-sdk";
@@ -100,4 +100,45 @@ export function useLayout(studio = false) {
     return { slot, rows, content };
   });
   return { panels, groups };
+}
+
+export function useAgentInspector(
+  active: boolean,
+  layout: ReturnType<typeof useLayout>,
+) {
+  const [target, mount] = useState<HTMLDivElement | null>(null);
+  const [expanded, show] = useState(false);
+  const [mobile, setMobile] = useState(false);
+  useEffect(() => {
+    if (!active) return;
+    const media = window.matchMedia?.("(max-width:760px)");
+    if (!media) return;
+    const update = () => setMobile(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, [active]);
+  const { panels, groups } = layout;
+  const content = groups[2].content;
+  if (!active || mobile) return { panels, content };
+  function toggle() {
+    show(!expanded);
+  }
+  return {
+    value: { target, toggle },
+    panels: {
+      ...panels,
+      inspector: expanded,
+      toggle(panel: "sidebar" | "inspector") {
+        if (panel === "inspector") toggle();
+        else panels.toggle(panel);
+      },
+    },
+    content: (
+      <>
+        <div ref={mount} />
+        {content}
+      </>
+    ),
+  };
 }
