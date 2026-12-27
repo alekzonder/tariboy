@@ -16,7 +16,7 @@ export type AgentRow = {
 type Snapshot = Page & {
   approvals?: string[];
   error?: Error;
-  superseded?: boolean;
+  staleRuns?: string[];
 };
 
 // Run follow-up reads inside the shared, profile-scoped watch, once per server.
@@ -27,6 +27,7 @@ async function readActivity(
 ) {
   const items = [...(first.items ?? [])];
   const approvals: string[] = [];
+  const staleRuns: string[] = [];
   let error: Error | undefined;
   try {
     let after = first.next;
@@ -48,19 +49,17 @@ async function readActivity(
       const run = active.pop()!;
       try {
         const thread = await get({ id: run.thread_id! }, { signal });
-        if (
-          thread.id === run.thread_id &&
-          thread.run_id === run.id &&
-          thread.permissions?.length
-        )
-          approvals.push(run.id);
+        if (thread.id !== run.thread_id || thread.run_id !== run.id)
+          staleRuns.push(run.id);
+        else if (thread.permissions?.length) approvals.push(run.id);
       } catch (e) {
+        staleRuns.push(run.id);
         error ??= e as Error;
       }
     }
   }
   await Promise.all(Array.from({ length: Math.min(4, active.length) }, check));
-  return { items, revision: first.revision, approvals, error };
+  return { items, revision: first.revision, approvals, staleRuns, error };
 }
 
 const activity: WatchOperation<CoreAgentActivityParams, Snapshot> = {
@@ -89,7 +88,7 @@ const activity: WatchOperation<CoreAgentActivityParams, Snapshot> = {
             const first = pending;
             pending = undefined;
             const result = await readActivity(client, first, signal);
-            if (!signal.aborted) next({ ...result, superseded: !!pending });
+            if (!signal.aborted) next(result);
           }
           running = false;
         }
@@ -115,11 +114,12 @@ export function useAgentActivity() {
     {},
   );
   const rows: AgentRow[] = data.flatMap(({ serverId, value: page }) => {
-    const stale = staleServerIds.includes(serverId) || !!page.superseded;
+    const stale = staleServerIds.includes(serverId);
     if (!stale && page.error) errors.push({ serverId, error: page.error });
     return (page.items ?? []).map((value) => ({
       serverId,
-      stale,
+      stale:
+        stale || !!(value.latest && page.staleRuns?.includes(value.latest.id)),
       value,
       approval: value.latest && page.approvals?.includes(value.latest.id),
     }));
