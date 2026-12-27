@@ -53,32 +53,43 @@ const ArchiveContext = createContext<{
 } | null>(null);
 
 export function ArchiveHost({
+  profileKey,
   children,
   next,
 }: {
+  profileKey: string;
   children: ReactNode;
   next?: Target;
 }) {
   const [browse, setBrowse] = useState<Browse>({ query: "" });
   const [undo, setUndo] = useState<Undo>();
   const [error, setError] = useState("");
+  // Reset archive state without remounting workspace settings when a server joins.
+  const [profile, setProfile] = useState(profileKey);
+  if (profile !== profileKey) {
+    setProfile(profileKey);
+    setBrowse({ query: "" });
+    setUndo(undefined);
+    setError("");
+  }
   const { screen, serverId, params } = useWorkspaceContext();
   const nav = useNavigation();
   const current = useRef<{
+    profileKey: string;
     screen: string;
     serverId?: string;
     id: string;
   } | null>(null);
   useLayoutEffect(() => {
-    current.current = { screen, serverId, id: params.id };
+    current.current = { profileKey, screen, serverId, id: params.id };
     if (screen === "core.archive") setUndo(undefined);
     return () => {
       current.current = null;
     };
-  }, [screen, serverId, params.id]);
+  }, [screen, serverId, params.id, profileKey]);
   function moved(target: Target) {
     const route = current.current;
-    if (!route) return;
+    if (route?.profileKey !== profileKey) return;
     const reopen =
       route.screen === "core.thread" &&
       route.serverId === target.serverId &&
@@ -125,7 +136,7 @@ export function ArchiveHost({
               target={undo}
               done={() => {
                 setUndo(undefined);
-                if (current.current && undo.reopen)
+                if (current.current?.profileKey === profileKey && undo.reopen)
                   nav.open("core.thread", {
                     serverId: undo.serverId,
                     params: { id: undo.id },
