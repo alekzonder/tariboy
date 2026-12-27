@@ -72,7 +72,7 @@ func (r Registry) ImportLegacy(home string) error {
 		if find(list, s.Name) >= 0 {
 			continue
 		}
-		if s.Kind != KindDir {
+		if s.Kind == KindGit || s.Kind == KindURL {
 			if _, err := os.Lstat(r.Root(s)); err == nil {
 				continue
 			}

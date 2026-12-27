@@ -26,9 +26,10 @@ type Kind string
 
 // The Store kinds.
 const (
-	KindGit Kind = "git"
-	KindURL Kind = "url"
-	KindDir Kind = "dir"
+	KindRegistry Kind = "registry"
+	KindGit      Kind = "git"
+	KindURL      Kind = "url"
+	KindDir      Kind = "dir"
 )
 
 const (
@@ -45,12 +46,13 @@ var (
 
 // Store is one registered Store.
 type Store struct {
-	ID     string `json:"id,omitempty"`
-	Name   string `json:"name"`
-	Kind   Kind   `json:"kind"`
-	Source string `json:"source"`
-	Ref    string `json:"ref,omitempty"`
-	Commit string `json:"commit,omitempty"`
+	ID       string `json:"id,omitempty"`
+	Name     string `json:"name"`
+	Kind     Kind   `json:"kind"`
+	Source   string `json:"source"`
+	Ref      string `json:"ref,omitempty"`
+	Commit   string `json:"commit,omitempty"`
+	Writable bool   `json:"writable,omitempty"`
 }
 
 // Registry is the registry of a tbox home. HTTP and Git are the production
@@ -71,8 +73,11 @@ type registryFile struct {
 func (r Registry) file() string     { return filepath.Join(string(r.Home), "stores.json") }
 func (r Registry) lockFile() string { return filepath.Join(string(r.Home), "stores.lock") }
 
-// Root is the directory that holds the content of s.
+// Root is empty for an OCI reference, which has no checkout.
 func (r Registry) Root(s Store) string {
+	if s.Kind == KindRegistry {
+		return ""
+	}
 	if s.Kind == KindDir {
 		return s.Source
 	}
@@ -464,7 +469,7 @@ func (r Registry) Remove(name string) error {
 	if i < 0 {
 		return fmt.Errorf("%w: %s", ErrNotFound, name)
 	}
-	if s := list[i]; s.Kind != KindDir {
+	if s := list[i]; s.Kind == KindGit || s.Kind == KindURL {
 		if !ValidName(s.Name) {
 			return fmt.Errorf("refusing to remove store with invalid name %q", s.Name)
 		}

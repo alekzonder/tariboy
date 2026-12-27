@@ -184,6 +184,11 @@ func maskCredentials(command string, shell bool) string {
 // Suppress the whole preview for possible credential dumps, including multiline values.
 var sensitiveOutput = regexp.MustCompile(`(?im)(-----BEGIN .*PRIVATE KEY|\bbearer\s+|\b(?:sk-|gh[pousr]_)[a-z0-9_-]{12,}|(?:auth|authorization|cookie|password|passwd|passphrase|secret|token|api[-_]?key|access[-_]?key|private[-_]?key|credentials?)["']?\s*[:=]|^\s*(?:export\s+)?[\w]+\s*=)`)
 
+// SensitiveText reports likely credentials that must stay out of public metadata.
+func SensitiveText(text string) bool {
+	return sensitiveOutput.MatchString(text) || commandURL.MatchString(text) || commandQuery.MatchString(text)
+}
+
 func commandOutput(output string) string {
 	if output == "" {
 		return ""

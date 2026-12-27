@@ -48,6 +48,9 @@ func registryOptions(ctx context.Context, ref name.Reference) []remote.Option {
 	return []remote.Option{remote.WithContext(ctx), auth, remote.WithTransport(tr)}
 }
 
+// ValidRegistryRef checks a remote image reference without contacting its registry.
+func ValidRegistryRef(input string) bool { _, err := remoteRef(input); return err == nil }
+
 func remoteRef(input string) (name.Reference, error) {
 	if !RegistryRef(input) {
 		return nil, errors.New("include registry hostname and repository")
