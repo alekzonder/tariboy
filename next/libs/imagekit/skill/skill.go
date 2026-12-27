@@ -238,6 +238,9 @@ func walkSkillEntry(dir *os.File, entry os.DirEntry, root, relDir string, before
 	relSlash := filepath.ToSlash(rel)
 	if beforeOpen != nil {
 		if err := beforeOpen(relSlash); err != nil {
+			if err == filepath.SkipDir && entry.IsDir() {
+				return nil
+			}
 			return err
 		}
 	}
@@ -412,7 +415,8 @@ func ValidateSet(skills []Prepared) error {
 }
 
 // ReadTree pins each directory without following links and keeps all files,
-// including evals, for non-skill image trees.
+// including evals, for non-skill image trees. Returning filepath.SkipDir from
+// beforeDescend skips a real directory only, without opening it.
 func ReadTree(root string, beforeDescend func(string) error) ([]File, int64, error) {
 	return readTree(root, false, beforeDescend)
 }
