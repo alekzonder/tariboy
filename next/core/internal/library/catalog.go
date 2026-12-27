@@ -191,7 +191,7 @@ func readTree(ctx context.Context, s source, root, kind, dir string) (Tree, erro
 	tree := Tree{Dir: dir, Files: files, Entry: LibraryEntry{Ref: ref, Name: filepath.Base(dir), Status: "ready", Writable: s.Writable}}
 	if kind == "skill" {
 		name, desc, err := skill.ReadMeta(tree.body("SKILL.md"))
-		if err != nil || path != "." && name != tree.Entry.Name {
+		if err != nil || harnesskit.SensitiveText(name) || path != "." && name != tree.Entry.Name {
 			return Tree{}, errors.New("invalid skill")
 		}
 		if harnesskit.SensitiveText(desc) {
@@ -318,7 +318,7 @@ func (c *Catalog) Resolve(ctx context.Context, ref ResourceRef, q LibraryQuery) 
 func (c *Catalog) images(s source, add func(LibraryEntry) bool) error {
 	if s.store.Kind == stores.KindRegistry {
 		path := s.store.Source
-		if !imgstore.ValidRegistryRef(path) {
+		if !imgstore.ValidRegistryRef(path) || harnesskit.SensitiveText(path) {
 			return errors.New("invalid registry reference")
 		}
 		revision := path
@@ -332,13 +332,18 @@ func (c *Catalog) images(s source, add func(LibraryEntry) bool) error {
 	if err != nil {
 		return errors.New("local images unavailable")
 	}
+	var issue error
 	for _, v := range entries {
 		path := v.Name + ":" + v.Tag
+		if harnesskit.SensitiveText(path) {
+			issue = errors.New("invalid local image reference skipped")
+			continue
+		}
 		if !add(LibraryEntry{Ref: ResourceRef{SourceID: s.ID, Kind: "image", Path: path, Revision: v.Digest}, Name: path, Status: "ready"}) {
 			break
 		}
 	}
-	return nil
+	return issue
 }
 
 func (c *Catalog) List(ctx context.Context, q LibraryQuery) (LibraryPage, error) {

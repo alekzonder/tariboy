@@ -197,3 +197,28 @@ func TestLibraryGitRootSkill(t *testing.T) {
 		t.Fatal(page)
 	}
 }
+
+func TestLibraryPrivateNames(t *testing.T) {
+	const token = "sk-abcdefghijkl"
+	base, src, root := t.TempDir(), t.TempDir(), t.TempDir()
+	c := New(base, []string{})
+	put(t, src, "Tariboyfile.yaml", "schema_version: 4\n")
+	if _, err := (image.Store{Dir: filepath.Join(base, "images")}).Build(src, "demo", []string{token, "trial"}); err != nil {
+		t.Fatal(err)
+	}
+	put(t, root, "SKILL.md", "---\nname: "+token+"\ndescription: Check changes\n---\n")
+	if err := c.Registry.Save([]stores.Store{
+		{ID: "root", Name: "repo", Kind: stores.KindDir, Source: root},
+		{ID: "oci", Name: "public", Kind: stores.KindRegistry, Source: "example.com/" + token + "/sample:trial"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	page := list(t, c, LibraryQuery{})
+	raw, err := json.Marshal(page)
+	if err != nil || strings.Contains(string(raw), token) {
+		t.Fatal("private resource name in response", err)
+	}
+	if len(page.Entries) != 1 || page.Entries[0].Name != "demo:trial" || len(page.Issues) != 3 {
+		t.Fatal(page)
+	}
+}
