@@ -102,20 +102,21 @@ function pin(digest: string) {
   return digest.startsWith("sha256:") ? digest : "sha256:" + digest;
 }
 
+function grantsChanged(previous: string[] = [], grants: string[] = []) {
+  return (
+    previous.length !== grants.length ||
+    grants.some((g) => !previous.includes(g))
+  );
+}
+
 function patch(
   initial: Agent,
   params: CoreAgentCreateParams,
 ): CoreAgentUpdateParams {
   const changes: CoreAgentUpdateParams = { name: initial.name };
   if (params.image !== pin(initial.digest)) changes.image = params.image;
-  const previous = initial.capabilities ?? [];
-  const grants = params.capabilities ?? [];
-  if (
-    changes.image ||
-    previous.length !== grants.length ||
-    grants.some((g) => !previous.includes(g))
-  )
-    changes.capabilities = grants;
+  if (changes.image || grantsChanged(initial.capabilities, params.capabilities))
+    changes.capabilities = params.capabilities ?? [];
   for (const key of [
     "cwd",
     "model",
@@ -189,7 +190,7 @@ function AgentForm({
   const [interval, setIntervalSeconds] = useState(
     String(initial?.interval_seconds ?? 0),
   );
-  const error =
+  const imageError =
     current?.digest !== initial?.digest
       ? new Error(
           "The agent image changed. Reopen settings to review its grants.",
@@ -218,6 +219,13 @@ function AgentForm({
           interval_seconds: Number(interval),
         };
         const changes = initial && patch(initial, settings);
+        const error =
+          changes?.capabilities &&
+          grantsChanged(initial?.capabilities, current?.capabilities)
+            ? new Error(
+                "The agent grants changed. Reopen settings to review them before saving.",
+              )
+            : imageError;
         const enabled =
           ready &&
           !!name &&

@@ -127,6 +127,7 @@ test("activity refresh cannot turn a model-only edit into a timeout or prompt ch
       initial={{
         ...existing,
         timeout_seconds: 500,
+        capabilities: [],
         prompt: "Changed elsewhere",
       }}
       update={update}
@@ -150,4 +151,34 @@ test("changing harness keeps a supported model and clears an unsupported inherit
   fireEvent.click(screen.getByRole("option", { name: "OpenCode" }));
   await waitFor(() => expect(button("Model: A").disabled).toBe(false));
   expect(button("Effort: Harness default")).toBeTruthy();
+});
+
+test("revoked grants on the same digest require review before replacing capabilities", async () => {
+  const update = vi.fn();
+  const view = render(<Preview initial={existing} update={update} />);
+  const tasks = () => screen.getByRole("checkbox", { name: "tasks" });
+  await screen.findByText(/tool-server/);
+  fireEvent.click(tasks());
+  await waitFor(() => expect(button("Save changes").disabled).toBe(false));
+  view.rerender(
+    <Preview initial={{ ...existing, capabilities: [] }} update={update} />,
+  );
+  expect(button("Save changes").disabled).toBe(true);
+  expect(screen.getByText(/grants changed/i)).toBeTruthy();
+  fireEvent.submit(button("Save changes").form!);
+  expect(update).not.toHaveBeenCalled();
+  fireEvent.click(button("Cancel"));
+  fireEvent.click(button("Open settings"));
+  expect(
+    screen.getByRole<HTMLInputElement>("checkbox", { name: "mail" }).checked,
+  ).toBe(false);
+  fireEvent.click(tasks());
+  await waitFor(() => expect(button("Save changes").disabled).toBe(false));
+  fireEvent.click(button("Save changes"));
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith({
+      name: "developer",
+      capabilities: ["tasks"],
+    }),
+  );
 });
