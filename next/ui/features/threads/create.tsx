@@ -1,4 +1,15 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  useEnvironment,
+  type EnvironmentControls,
+} from "./library/environment";
+import {
+  useImperativeHandle,
+  type Ref,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import type {
   CoreThreadCreateParams,
   CoreThreadGetResult,
@@ -101,7 +112,8 @@ function Registration({
   });
   const [error, setError] = useState<Error>();
   const busy = useRef(false);
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  const resources = useRef<EnvironmentControls>(null);
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     if (
@@ -122,20 +134,24 @@ function Registration({
       const value = read(field).trim();
       if (value) params[field] = value;
     }
-    busy.current = true;
-    setError(undefined);
-    try {
-      const { id } = await mutate(params);
-      if (!form.isConnected) return;
-      save((previous) =>
-        [cwd, ...previous.filter((path) => path !== cwd)].slice(0, 8),
-      );
-      open("core.thread", { serverId, params: { id } });
-    } catch (e) {
-      setError(e as Error);
-    } finally {
-      busy.current = false;
-    }
+    resources.current?.prepare(async (environment) => {
+      if (environment) params.environment = environment;
+      busy.current = true;
+      setError(undefined);
+      try {
+        const { id } = await mutate(params);
+        if (!form.isConnected) return;
+        save((previous) =>
+          [cwd, ...previous.filter((path) => path !== cwd)].slice(0, 8),
+        );
+        resources.current?.clear();
+        open("core.thread", { serverId, params: { id } });
+      } catch (e) {
+        setError(e as Error);
+      } finally {
+        busy.current = false;
+      }
+    });
   }
   return (
     <form onSubmit={submit} onChange={() => setError(undefined)}>
@@ -162,6 +178,7 @@ function Registration({
         </Field>
         <Fields
           key={profileId}
+          resources={resources}
           preferences={preferences}
           serverId={serverId}
           recent={recent}
@@ -174,6 +191,7 @@ function Registration({
 }
 
 export function Fields({
+  resources,
   preferences,
   thread,
   serverId,
@@ -182,6 +200,7 @@ export function Fields({
   pending,
 }: {
   serverId: string;
+  resources?: Ref<EnvironmentControls>;
   preferences?: NewThreadSettings;
   recent: string[];
   error?: Error;
@@ -265,6 +284,15 @@ export function Fields({
             }
           />
         </Field>
+      )}
+      {resources && (
+        <RegistrationResources
+          serverId={serverId}
+          cwd={cwd}
+          harness={name ?? ""}
+          pending={pending}
+          ref={resources}
+        />
       )}
       {cwd.startsWith("/") && name && !unavailable && !isLoading ? (
         <Settings
@@ -508,4 +536,30 @@ function Inspection({
       />
     </>
   );
+}
+
+function RegistrationResources({
+  serverId,
+  cwd,
+  harness,
+  pending,
+  ref,
+}: {
+  serverId: string;
+  cwd: string;
+  harness: string;
+  pending: boolean;
+  ref: Ref<EnvironmentControls>;
+}) {
+  const env = useEnvironment({
+    serverId,
+    cwd: cwd.startsWith("/") ? cwd : "",
+    harness,
+    draftKey: "register",
+    draft: "",
+    setDraft: () => {},
+    disabled: pending,
+  });
+  useImperativeHandle(ref, () => env);
+  return env.panel;
 }

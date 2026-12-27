@@ -259,7 +259,7 @@ function digest(entry: Entry) {
 export function LocalImage({
   extend,
   ...props
-}: Props & { extend: () => void }) {
+}: Props & { extend?: () => void }) {
   const { serverId, entry } = props;
   const ref = digest(entry);
   const info = useQuery(imageInspect, { ref }, { serverId });
@@ -280,9 +280,11 @@ export function LocalImage({
         <Button variant="action" onClick={() => show(true)}>
           New agent
         </Button>
-        <Button variant="outlined" onClick={extend}>
-          Extend locally
-        </Button>
+        {extend && (
+          <Button variant="outlined" onClick={extend}>
+            Extend locally
+          </Button>
+        )}
         <Button
           variant="outlined"
           aria-expanded={publish}

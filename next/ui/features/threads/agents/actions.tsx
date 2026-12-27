@@ -1,3 +1,4 @@
+import type { CoreIterationStartParams } from "@tariboy/core-client";
 import { useRef, useState } from "react";
 import { Button, Info, Panel } from "@tariboy/design-system";
 import { useMutation } from "@tariboy/ui-sdk";
@@ -53,12 +54,16 @@ export function useAgentActions(
     blocked,
     running,
     conflict,
-    run: (prompt: string) => {
+    run: (
+      prompt: string,
+      environment?: CoreIterationStartParams["environment"],
+    ) => {
       if (!running && !conflict)
         return execute(() =>
           start.mutate({
             name,
             prompt,
+            ...(environment && { environment }),
             ...(agent.session_policy === "persistent" &&
               agent.current_thread_id && {
                 expected_thread_id: agent.current_thread_id,

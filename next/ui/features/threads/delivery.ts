@@ -9,6 +9,14 @@ export function useDraft(serverId: string, threadId: string) {
   });
 }
 
+export function useEnvironmentDraft(serverId: string, draftKey: string) {
+  return usePreference("environment/" + draftKey, "", {
+    scope: "server",
+    serverId,
+    draft: true,
+  });
+}
+
 export function rejected(error: unknown) {
   if (error instanceof CompatibilityError) return true;
   if (error instanceof RangeError)

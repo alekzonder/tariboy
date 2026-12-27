@@ -95,6 +95,14 @@ The UI keeps unsent drafts separate by UI origin, registered server and address,
 
 If the browser asks for confirmation while a draft is saving, stay on the page to let it finish. Forcing a reload or closing the tab can discard the last edit. Without a confirmed identity or available storage, drafts stay in memory. Workspace settings warns if the browser cannot save or remove drafts. On a shared device, clear site data if cleanup fails.
 
+## Library
+
+Open **Library** on a server with Core API 1.13 or later. This API version is separate from the distribution version. Search across sources or choose one Store, a harness home, the working directory or local images. Use **Copy to My Library** to edit a private copy. See the [operator guide](../docs/docs/modules/ui.mdx#library) for publishing and MCP approval.
+
+Type `$` at the cursor in a new conversation, personal thread or agent message. Use the arrow keys and Enter to select a resource, or Escape to close suggestions. Removing the last mention cancels its pending addition. **Skills** and **MCP** manage the current composition. The browser stores pending selections alongside drafts under the verified server identity. A draft grants no execution rights. Sending a resource change keeps the draft until confirmation. After a failed attempt, check the thread, dismiss the warning and review the draft before sending again.
+
+In Storybook, open **Agents / Library** and try **New Thread Suggestions**, **Thread Suggestions**, **Agent Suggestions** and **Image From Thread**. They exercise production components on in-memory data. To verify the real API with isolated state after building Core and the UI and installing Chromium, run `npx --no-install playwright test -c ui/playwright.config.ts library.spec.ts`. The test uses a local OpenCode fixture, an uploaded text file and a local image build. It never publishes an image.
+
 ## Agents
 
 Use [Agents](../docs/docs/modules/ui.mdx#agents) below personal Threads to create a session agent from an image already on the selected server. **All agents** and **Needs you** use the workspace activity feed. The open agent follows its latest iteration until you select an older one. Check the server name when two agents share a name. Drafts are scoped to the connected profile and agent before the first run, then to the conversation.

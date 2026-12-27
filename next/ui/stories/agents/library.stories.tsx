@@ -4,6 +4,10 @@ import type { RpcClient } from "@tariboy/client";
 import type {
   CoreLibraryInspectResult as Detail,
   CoreLibrarySaveParams,
+  CoreThreadConfigureParams,
+  CoreLibraryImageFromThreadParams,
+  CoreLibraryListParams,
+  CoreThreadCreateResult,
   CoreLibraryCopyParams,
   CoreLibrarySourceAddParams,
   DaemonOperationStartParams,
@@ -217,11 +221,87 @@ function preview(offline: boolean) {
       }
       const find = (ref: Entry["ref"]) =>
         details.find((d) => d.entry.ref.revision === ref.revision)!;
+      const agent = {
+        name: "developer",
+        image: "developer:stable",
+        digest: details.find((d) => d.entry.name === "developer:stable")?.entry
+          .ref.revision,
+        running: false,
+        harness: "codex",
+        cwd: "/projects/studio",
+        execution_mode: "session",
+        session_policy: "persistent",
+        current_thread_id: "agent-thread",
+      };
+      const latest = {
+        agent: agent.name,
+        id: "42",
+        digest: agent.digest,
+        trigger: "manual",
+        started_at: "2026-12-27T14:00:00Z",
+        status: "completed",
+        exit_code: 0,
+        thread_id: agent.current_thread_id,
+      };
+      const activity = { items: [{ agent, latest }], revision: BigInt(1) };
+      const additions = new Map<string, Entry[]>();
+      if (id === "A")
+        additions.set(agent.current_thread_id, [
+          details.find((d) => d.entry.name === "release-notes")!.entry,
+        ]);
+      function environment(
+        id: string,
+        change?: CoreThreadConfigureParams["environment"],
+      ) {
+        const bound = id === agent.current_thread_id;
+        const added = [
+          ...(additions.get(id) ?? []).filter(
+            (e) => !change?.remove?.some((r) => r.revision === e.ref.revision),
+          ),
+          ...(change?.add ?? []).map((r) => find(r).entry),
+        ];
+        additions.set(id, added);
+        return {
+          state: "ready",
+          revision: added.map((e) => e.ref.revision).join("-"),
+          lifetime: bound ? "persistent" : "thread",
+          added,
+          native: details
+            .filter((d) => d.entry.ref.source_id === "home:codex")
+            .map((d) => d.entry),
+          included: bound
+            ? [
+                {
+                  name: "git",
+                  status: "included",
+                  writable: false,
+                  ref: {
+                    kind: "mcp",
+                    source_id: "images",
+                    path: "mcp/git",
+                    revision: agent.digest,
+                  },
+                },
+              ]
+            : [],
+        };
+      }
       let result = "";
       return {
         ...client,
         async watch<T>(...args: Parameters<typeof client.watch<T>>) {
           const [method, , next] = args;
+          if (id === "A" && method === "core.agent.activity") {
+            next(activity as T);
+            return async () => {};
+          }
+          if (
+            method === "core.iteration.get" ||
+            method === "core.iteration.list"
+          ) {
+            next((method === "core.iteration.get" ? latest : [latest]) as T);
+            return async () => {};
+          }
           if (method !== "daemon.operation.inspect")
             return client.watch(...args);
           next({
@@ -251,7 +331,17 @@ function preview(offline: boolean) {
               offline = false;
               return {
                 sources: [...sources],
-                entries: details.map((d) => d.entry),
+                entries: details
+                  .map((d) => d.entry)
+                  .filter((e) => {
+                    const { kind, harness } = p as CoreLibraryListParams;
+                    return (
+                      (!kind || kind === e.ref.kind) &&
+                      (!harness ||
+                        !e.ref.source_id.startsWith("home:") ||
+                        e.ref.source_id === "home:" + harness)
+                    );
+                  }),
                 issues,
               } as T;
             }
@@ -324,9 +414,80 @@ function preview(offline: boolean) {
                 sources.findIndex((s) => s.id === draft.source_id),
                 1,
               )[0] as T;
+            case "core.iteration.history":
+              return {
+                scope: "iteration",
+                events: [
+                  {
+                    Kind: "message",
+                    Text: "The release notes are ready. I found two screens that still need browser checks.",
+                  },
+                ],
+              } as T;
+            case "core.iteration.logs":
+              return "Review completed." as T;
+            case "core.iteration.start":
+              environment(
+                agent.current_thread_id,
+                (p as CoreThreadConfigureParams).environment,
+              );
+              return latest as T;
+            case "core.thread.create":
+            case "core.thread.send": {
+              const result = await client.call<T>(...args);
+              const input = p as CoreThreadConfigureParams;
+              environment(
+                input.id ?? (result as CoreThreadCreateResult).id,
+                input.environment,
+              );
+              return result;
+            }
             case "core.thread.configure":
-            case "core.thread.environment":
-              return { state: "ready", revision: "", lifetime: "thread" } as T;
+            case "core.thread.environment": {
+              const input = p as CoreThreadConfigureParams;
+              return environment(input.id, input.environment) as T;
+            }
+            case "core.library.image.fromThread": {
+              const { id, name, instructions, resources } =
+                p as CoreLibraryImageFromThreadParams;
+              const selected = (resources ?? []).map((r) => find(r));
+              const parent = environment(id).included[0]?.ref.revision;
+              return {
+                source_id: "my",
+                kind: "image-source",
+                name,
+                exclusions: [
+                  "Conversation and attachments",
+                  "Credentials, environment variables and host paths",
+                  "Thread permissions and MCP approvals",
+                ],
+                files: [
+                  {
+                    path: "Tariboyfile.yaml",
+                    content: JSON.stringify(
+                      {
+                        schema_version: 5,
+                        from: parent ? "sha256:" + parent : undefined,
+                        prompts: [{ file: "./instructions.md" }],
+                        skills: selected
+                          .filter((d) => d.entry.ref.kind === "skill")
+                          .map((d) => ({ dir: "./" + d.entry.ref.path })),
+                      },
+                      null,
+                      2,
+                    ),
+                  },
+                  { path: "instructions.md", content: instructions },
+                  ...selected.flatMap(
+                    (d) =>
+                      d.files?.map((f) => ({
+                        ...f,
+                        path: d.entry.ref.path + "/" + f.path,
+                      })) ?? [],
+                  ),
+                ],
+              } as T;
+            }
             case "daemon.operation.start": {
               const { method, params } = p as DaemonOperationStartParams;
               const { name, tags, ref } = params as {
@@ -373,17 +534,25 @@ function preview(offline: boolean) {
   });
   return { model, runtime, reset: scenario.reset };
 }
-function Screen() {
+type Route = { route?: "thread" | "agent" | "new" };
+function Screen({ route }: Route) {
   const nav = useNavigation();
-  useEffect(() => nav.open("core.library", { serverId: "A" }), []);
+  useEffect(() => {
+    if (route === "agent")
+      nav.open("core.agent", { serverId: "A", params: { name: "developer" } });
+    else if (route === "thread")
+      nav.open("core.thread", { serverId: "A", params: { id: "1" } });
+    else if (route === "new") nav.open("core.newThread");
+    else nav.open("core.library", { serverId: "A" });
+  }, [route]);
   return <Workbench studio={{ namespace: "stories" }} />;
 }
-function Example({ offline = false }: { offline?: boolean }) {
+function Example({ offline = false, route }: { offline?: boolean } & Route) {
   const [fixture] = useState(() => preview(offline));
   useEffect(() => fixture.reset, [fixture]);
   return (
     <Provider runtime={fixture.runtime} workspaces={fixture.model}>
-      <Screen />
+      <Screen route={route} />
     </Provider>
   );
 }
@@ -430,3 +599,32 @@ export const SourceUnavailable = () => <Example offline />;
 export const EmptySearch = story(undefined, "missing-tool");
 export const LocalImage = story(/developer:stable.*Local images/);
 export const McpConsent = story(/playwright.*My Library/);
+
+function suggestions(route: Route["route"], text: string): StoryObj {
+  return {
+    render: () => <Example route={route} />,
+    play: async ({ canvas, userEvent }) => {
+      await userEvent.type(await canvas.findByLabelText("Message"), text);
+      await canvas.findByRole("listbox");
+    },
+  };
+}
+export const AgentSuggestions = suggestions("agent", "Check the pages with $");
+export const ThreadSuggestions = suggestions("thread", "Use $code");
+export const NewThreadSuggestions = suggestions("new", "Review with $");
+export const ImageFromThread: StoryObj = {
+  render: () => <Example route="agent" />,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Create image from thread" }),
+    );
+    await userEvent.type(
+      await canvas.findByLabelText("Image name"),
+      "release-reviewer",
+    );
+    await userEvent.type(
+      await canvas.findByLabelText("Role instructions"),
+      "Check the release notes against the changes in this branch.",
+    );
+  },
+};

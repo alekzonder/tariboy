@@ -1,4 +1,10 @@
-import { useRef, useState, type ReactNode, type Ref } from "react";
+import {
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+  type ComponentProps,
+} from "react";
 import {
   ArrowUp,
   Square,
@@ -28,6 +34,7 @@ export function Composer({
   children,
   disabled,
   inputRef,
+  completion,
 }: {
   attachments?: Attachments;
   label: string;
@@ -37,6 +44,18 @@ export function Composer({
   submit: () => void;
   children: ReactNode;
   disabled?: boolean;
+  completion?: Pick<
+    ComponentProps<"textarea">,
+    | "aria-activedescendant"
+    | "aria-autocomplete"
+    | "aria-controls"
+    | "onSelect"
+    | "onBlur"
+    | "onChange"
+    | "onKeyDown"
+    | "onCompositionStart"
+    | "onCompositionEnd"
+  >;
   inputRef?: Ref<HTMLTextAreaElement>;
 }) {
   const form = useRef<HTMLFormElement>(null);
@@ -56,15 +75,25 @@ export function Composer({
         />
       )}
       <textarea
+        {...completion}
         ref={inputRef}
         aria-label={label}
         placeholder={placeholder}
         rows={2}
         value={value}
         disabled={disabled}
-        onChange={(e) => change(e.target.value)}
+        onChange={(e) => {
+          change(e.target.value);
+          completion?.onChange?.(e);
+        }}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+          completion?.onKeyDown?.(e);
+          if (
+            !e.defaultPrevented &&
+            e.key === "Enter" &&
+            !e.shiftKey &&
+            !e.nativeEvent.isComposing
+          ) {
             e.preventDefault();
             submit();
           }

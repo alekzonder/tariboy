@@ -34,6 +34,22 @@ special credential forwarding to MCP. Keep secrets out of arguments,
 which can appear in the process list, and out of image files and layers.
 Native tool approvals and Tariboy capability grants such as mail still apply.
 
+## Library resources
+
+Library discovery, inspection and copying never start an MCP executable.
+Before connecting, check the source, path, exact revision, local command
+and each argument. The harness can start a server immediately on connection
+with your host privileges. A different revision requires new approval.
+An explicit connection to a persistent session also applies to future
+automatic runs. Text, draft selections and history reads grant no approval.
+
+Keep credentials out of source URLs, arguments and files. New directory
+registrations require existing absolute paths below `TARIBOY_BASE_DIR/sources`,
+without links or Git metadata. Existing configured Stores remain available.
+Treat writable Stores and their host account as trusted. Review every file
+before saving, committing, building or publishing. Private-data filters can
+omit legitimate files and cannot recognize every secret.
+
 ## Network boundaries
 
 The default endpoint is a private Unix socket. It rejects browser Origin

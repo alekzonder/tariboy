@@ -83,6 +83,7 @@ function setup(compatible = true, cached = true, loading = false) {
             ? { error: new RpcError(-32000, "gone") }
             : { data: stale && !cached ? undefined : { ...thread }, stale },
       ],
+      useRead: () => ({}),
       useMutation: () => ({}),
       usePreference: (
         _owner: string,

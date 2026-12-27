@@ -119,6 +119,53 @@ an incompatible edit, restore its previous settings or confirm **Reset session**
 A reset disables automatic runs and retains iteration records. The next
 launch starts a new conversation. See [execution modes](../architecture/iteration-loop.mdx#execution-modes).
 
+## Library
+
+Use a server with **Core API 1.13** or later. The API version is independent
+of the distribution version. Choose **Library** in the sidebar and verify the
+server name before making changes. Search all sources or select one first.
+Entries with the same name can come from different sources. Open an entry to
+check its path, revision, contents and available actions.
+
+- **My Library** holds local sources on that server. Create a skill, a local
+  stdio MCP server or an image source. **Copy to My Library** keeps a separate
+  copy of a resource and records its origin.
+- HOME and working directory discovery follow the installed harnesses.
+  Opening Library from a personal thread uses its directory. Choosing another
+  directory here changes discovery only.
+- **Add source** registers a server directory, Git branch, read-only archive
+  or a specific Registry image. For new directories use an existing absolute
+  path below `TARIBOY_BASE_DIR/sources`. Existing configured Stores still work.
+  Refresh a failed source to retry. Save local edits and publish outstanding
+  commits before replacing or removing a managed checkout.
+- For Git, **Publish to Store** copies source files. Review the branch and
+  select the exact files to commit. **Push commit** publishes local commits
+  separately. A refused push leaves your commits available for review.
+  For a Registry, **Pull image** downloads a ready role. **Push to registry**
+  publishes a built image. Verify its digest and full destination before
+  allowing a tag replacement. Follow transfers and builds in **Operations**.
+
+In any message composer, type `$` to find skills and MCP servers by name.
+Connected entries come first. Use the arrow keys and Enter, or click a row.
+Escape closes the list. Removing the last mention cancels a pending addition.
+A new thread receives the selection when it is created, before its first
+message. A later send connects the selected revision for that message and
+future use in the thread. Review the [local command](../security-controls.mdx#library-resources)
+and its arguments before allowing MCP. Cancel keeps the draft.
+
+Open **Skills** or **MCP** to connect without a message in an idle, compatible
+thread. Only added resources can be disconnected. Native and image resources
+remain included. Give a local copy a new name to resolve a conflict.
+If the current turn cannot accept changes, leave the selection in the draft
+and send manually after it finishes. A persistent session keeps connected
+resources for automatic runs too. Fresh additions apply to one manual run.
+A reset starts a new conversation without the previous additions.
+
+Use **Create image** below a conversation to
+[save a role](../images/index.mdx#images-from-threads). Review every file
+and the exclusions before saving. Build locally and use **New agent** to
+test the resulting digest.
+
 ## Archive threads
 
 On Core API 1.11, hover over an idle conversation and select the archive

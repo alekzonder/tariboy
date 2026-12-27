@@ -1,4 +1,8 @@
 import {
+  useEnvironment,
+  type EnvironmentControls,
+} from "../library/environment";
+import {
   useContext,
   useEffect,
   useEffectEvent,
@@ -86,9 +90,32 @@ function Workspace({ row, profileId }: Props & { profileId: string }) {
   );
   const ready = !selected && !actions.conflict && !actions.running;
   const disabled = actions.blocked || !!restoring || uncertain;
-  async function run() {
-    if (ready && !disabled && (await actions.run(draft.trim())))
-      setDraft((text) => (text === draft ? "" : text));
+  const env = useEnvironment({
+    serverId,
+    agent,
+    cwd: agent.cwd ?? "",
+    harness: agent.harness,
+    draft,
+    setDraft,
+    draftKey: draftThread || "agent/" + name,
+    threadId:
+      actions.running || agent.session_policy === "persistent"
+        ? draftThread
+        : undefined,
+    exportId: latest?.thread_id,
+    exportDigest: latest?.digest,
+    activity: latest?.id + ":" + latest?.status,
+    live: actions.running,
+    disabled,
+  });
+  function run() {
+    if (ready && !disabled)
+      env.prepare(async (environment) => {
+        if (await actions.run(draft.trim(), environment)) {
+          env.clear();
+          setDraft((text) => (text === draft ? "" : text));
+        }
+      });
   }
   const panel = (
     <AgentHistory
@@ -137,7 +164,7 @@ function Workspace({ row, profileId }: Props & { profileId: string }) {
             {ready && (
               <Button
                 variant="outlined"
-                disabled={disabled}
+                disabled={disabled || env.blocked}
                 onClick={() => void run()}
               >
                 <Play />
@@ -183,6 +210,7 @@ function Workspace({ row, profileId }: Props & { profileId: string }) {
           draft={draft}
           setDraft={setDraft}
           actions={actions}
+          env={env}
           unknown={unknown}
         />
       ) : (
@@ -212,7 +240,8 @@ function Workspace({ row, profileId }: Props & { profileId: string }) {
               <Composer
                 label="Message"
                 value={draft}
-                change={setDraft}
+                change={env.change}
+                completion={env.completion}
                 submit={() => void run()}
                 disabled={actions.blocked || restoring}
                 placeholder="Add instructions for this iteration"
@@ -225,8 +254,9 @@ function Workspace({ row, profileId }: Props & { profileId: string }) {
                     {agent.effort || "Default effort"}
                   </span>
                 </div>
-                <SendButton label="Send" disabled={disabled} />
+                <SendButton label="Send" disabled={disabled || env.blocked} />
               </Composer>
+              {env.panel}
             </ComposerArea>
           )}
         </Session>
@@ -243,6 +273,7 @@ function Workspace({ row, profileId }: Props & { profileId: string }) {
 }
 
 function Live({
+  env,
   row,
   profileId,
   server,
@@ -251,6 +282,7 @@ function Live({
   actions,
   unknown,
 }: Props & {
+  env: EnvironmentControls;
   profileId: string;
   server: string;
   draft: string;
@@ -324,6 +356,7 @@ function Live({
   };
   return (
     <ConversationView
+      env={env}
       thread={thread}
       server={server}
       model={model}

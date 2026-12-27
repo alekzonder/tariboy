@@ -1,0 +1,150 @@
+.tariboy {
+  .compose:has(.env-tools),
+  .studio-start .env-tools {
+    position: relative;
+  }
+  .env-tools {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    padding: 4px 0;
+    gap: 2px;
+    color: var(--tb-color-secondary);
+    font-size: var(--tb-text-label);
+  }
+  .env-tools > button {
+    font-size: 13px;
+    min-width: 0;
+    padding: 7px;
+    gap: 5px;
+  }
+  .env-tools > small {
+    padding-inline: 7px;
+  }
+  .env-tools span,
+  .env-list span,
+  .env-matches small {
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+  .env-tools svg,
+  .env-list svg {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+  }
+  .env-tools small,
+  .env-list small {
+    display: block;
+    color: var(--tb-color-muted);
+    font-size: 12px;
+  }
+  .env-matches {
+    position: absolute;
+    z-index: 6;
+    bottom: calc(100% + 6px);
+    width: min(440px, 100%);
+    max-height: min(32dvh, 300px);
+    overflow: auto;
+    color: var(--tb-color-ink);
+    padding: 6px;
+    border-radius: 12px;
+    background: var(--tb-color-canvas);
+    box-shadow: var(--tb-shadow-composer);
+    border: 1px solid var(--tb-color-frame);
+  }
+  .studio-start .env-matches {
+    bottom: auto;
+    top: calc(100% + 6px);
+  }
+  .env-matches button,
+  .env-list > button {
+    display: flex;
+    align-items: center;
+    text-align: left;
+    width: 100%;
+    font-size: 14px;
+    gap: 10px;
+    padding: 10px;
+  }
+  .env-matches span,
+  .env-list span {
+    flex: 1;
+  }
+  .env-matches small {
+    max-width: 45%;
+  }
+  .env-matches button[aria-selected="true"] {
+    background: var(--tb-color-selected);
+  }
+  .env-list,
+  .lib.env-detail {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    font-size: 14px;
+    line-height: 1.55;
+    padding: 0;
+    overflow-wrap: anywhere;
+  }
+  .env-list > button:disabled {
+    opacity: 1;
+    color: var(--tb-color-secondary);
+  }
+  .env-list > input {
+    width: 100%;
+  }
+  .env-detail pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .env-detail .lib-command {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .env-detail .lib-form label.field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  .env-detail .lib-form textarea {
+    max-height: 28vh;
+  }
+  .env-tools [role="alert"],
+  .env-list [role="alert"] {
+    color: var(--tb-color-failure);
+  }
+}
+.tariboy .env-lock {
+  border: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+.tariboy .sheet .lib.env-detail {
+  margin: 0;
+  padding: var(--tb-space-20);
+  align-content: start;
+}
+.tariboy .sheet .env-detail form {
+  height: auto;
+}
+.tariboy .panel .lib.env-detail {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  & .lib-command,
+  & p {
+    grid-column: 1/-1;
+  }
+  & .env-cancel {
+    grid-row: 2;
+    grid-column: 1;
+    justify-self: start;
+  }
+  & .action {
+    grid-row: 2;
+    grid-column: 2;
+    justify-self: end;
+  }
+}

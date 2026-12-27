@@ -3,6 +3,7 @@ import type {
   CoreThreadEventsParams,
   CoreThreadGetParams,
   CoreThreadGetResult,
+  CoreThreadSendParams,
 } from "@tariboy/core-client";
 import {
   append,
@@ -28,6 +29,7 @@ export type Delivery = {
   requestId: string;
   text: string;
   attachments?: Attachments;
+  environment?: CoreThreadSendParams["environment"];
   error?: Error;
 };
 type State = {
@@ -398,6 +400,7 @@ export function createConversation(
     text: string,
     attachments?: Attachments,
     turn?: { run_id: string; request_id: string },
+    environment?: Delivery["environment"],
   ) {
     if (
       !listeners.size ||
@@ -408,7 +411,7 @@ export function createConversation(
     )
       return;
     const requestId = crypto.randomUUID();
-    const sent = { requestId, text, attachments };
+    const sent = { requestId, text, attachments, environment };
     const message = attachments
       ? [text.trim(), attachments.batch.suffix].filter(Boolean).join("\n\n")
       : text;
@@ -423,9 +426,11 @@ export function createConversation(
         text: message,
         client_request_id: requestId,
         ...(attachments && { attachment_batch_id: attachments.batch.batch_id }),
+        ...(environment && { environment }),
         ...turn,
       });
-      if (state.delivery?.requestId !== requestId) return;
+      if (state.delivery?.requestId !== requestId)
+        return state.items.has(promptKey(requestId));
       if (ack.client_request_id !== requestId)
         throw new Error("Delivery status unknown");
       const key = promptKey(requestId);
@@ -439,8 +444,10 @@ export function createConversation(
         prior = new Map(prior).set(key, prompt);
       }
       flush();
+      return true;
     } catch (error) {
-      if (state.delivery?.requestId !== requestId) return;
+      if (state.delivery?.requestId !== requestId)
+        return state.items.has(promptKey(requestId));
       publish({
         delivery: {
           ...sent,

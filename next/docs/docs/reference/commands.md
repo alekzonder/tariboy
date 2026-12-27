@@ -29,8 +29,9 @@ tariboy image build --source . -n basic -t trial
 | Local | paths, doctor, config show/validate, daemon start/stop/status/restart/logs |
 | agent | create, get, update (selected settings), list, assign, start, stop, session reset, remove |
 | harness | list, inspect |
-| thread | create, list, get, update, start, fork, send, watch, logs, output, attach, screen, resize, send-keys, respond, history, cancel, unload, remove |
+| thread | create, list, get, environment, configure, update, start, fork, send, watch, logs, output, attach, screen, resize, send-keys, respond, history, cancel, unload, remove |
 | iteration | start, get, list, status, logs, output, attach, resize, screen, send, send-keys, [respond](../binaries/operator-cli.mdx#session-permissions), history, cancel |
+| library | list, inspect, source add/refresh/remove, save, copy, commit, push, image from-thread |
 | image | build, inspect, list, push, pull |
 | mail | send, reply, list, read |
 | module | preview, install, list, inspect, enable, disable, restart, logs, uninstall |
@@ -42,6 +43,37 @@ tariboy image build --source . -n basic -t trial
 By default results are [plain text](../binaries/operator-cli.mdx#reading-results),
 even in a pipe. Use `tariboy -v agent list` for extra columns or
 `tariboy --json agent list` for all fields in automation.
+
+## Library and thread resources
+
+These operations require **Core API 1.13**. List resources on the target
+server and use each result’s complete `ref` object. No directory is assumed.
+Pass an absolute server directory to include its native skills.
+
+```sh
+tariboy --json library list --harness codex --cwd /projects/demo --kind skill
+tariboy library inspect --source-id my --kind skill --path skills/review --revision HASH
+tariboy --json thread environment ID
+tariboy thread configure ID --environment '{"revision":"REV","add":[{"source_id":"my","kind":"skill","path":"skills/review","revision":"HASH"}]}'
+```
+
+Replace `HASH` with the reviewed resource revision and `REV` with the
+current environment revision, initially an empty string. Use `remove` for
+a previously added reference. For MCP, inspect the exact command and
+arguments first and include its full reference in both `add` and
+`approved_mcp` to allow local execution. The same `--environment` option on
+`thread create`, `thread send` and `iteration start` applies a selection as
+part of that request. Check state and history before retrying any write.
+
+Use `library image from-thread ID --name demo --resources REF` to prepare
+a draft. Repeat `--resources` for every selected JSON reference. Omitting
+the flag selects no additions. Review files and exclusions, then use
+`library save` to save the source. Build with
+`tariboy image build library --library-ref REF -t demo:trial` using the
+saved image reference. A local tag replacement needs `--replace-digest`
+with the current digest in raw hex. With `--detach`, follow the returned
+[operation](#background-operations). See [Library](../modules/ui.mdx#library)
+for Store registration and publication.
 
 ## Creating an agent
 

@@ -81,7 +81,13 @@ export const libraryInspect = {
 export const threadEnvironment = {
   method: "core.thread.environment",
   version: libraryVersion,
-  bind: (rpc: RpcClient) => createCoreClient(rpc).core.thread.environment,
+  bind:
+    (rpc: RpcClient) =>
+    (
+      { id }: { id: string; reload?: number; activity?: string },
+      options?: CallOptions,
+    ) =>
+      createCoreClient(rpc).core.thread.environment({ id }, options),
 };
 export const threadConfigure = {
   method: "core.thread.configure",
@@ -137,4 +143,29 @@ export const operationInspect = {
   method: "daemon.operation.inspect",
   version: libraryVersion,
   bind: (rpc: RpcClient) => createCoreClient(rpc).daemon.operation.inspect,
+};
+
+// Restrict discovery to composer resources so opening a picker never resolves image builds.
+export const composerList = {
+  ...libraryList,
+  bind:
+    (rpc: RpcClient) =>
+    async (
+      p: { cwd: string; harness: string; reload: number },
+      options?: CallOptions,
+    ) => {
+      const list = libraryList.bind(rpc);
+      const [skills, mcp] = await Promise.all(
+        ["skill", "mcp"].map((kind) => list({ ...p, kind }, options)),
+      );
+      return {
+        sources: skills.sources,
+        entries: [...skills.entries, ...mcp.entries],
+        issues: [
+          ...new Map(
+            [...skills.issues, ...mcp.issues].map((i) => [i.source_id, i]),
+          ).values(),
+        ],
+      };
+    },
 };

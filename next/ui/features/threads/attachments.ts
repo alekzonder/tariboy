@@ -117,7 +117,12 @@ export function useUpload(
     remember(undefined);
     selection?.change(files);
   }
-  async function send(text: string, files: File[], retry?: Delivery) {
+  async function send(
+    text: string,
+    files: File[],
+    retry?: Delivery,
+    environment?: Delivery["environment"],
+  ) {
     if (!available || !selection?.api || pending.current || !files.length)
       return;
     fail("");
@@ -157,11 +162,22 @@ export function useUpload(
         return;
       }
     }
-    void model.send(text, { batch, files, cwd: thread.cwd }, model.activeTurn);
+    const sent = model.send(
+      text,
+      { batch, files, cwd: thread.cwd },
+      model.activeTurn,
+      environment,
+    );
+    if (environment && !(await sent)) {
+      remember({ batch, files, cwd: thread.cwd });
+      return;
+    }
+
     if (!retry) {
       setDraft("");
       change([]);
     }
+    return true;
   }
   return {
     uploading: !!uploading,
