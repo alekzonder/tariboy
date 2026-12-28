@@ -256,7 +256,7 @@ var descriptions = map[string][2]string{
 	"iteration.resize":    {"Set the dimensions of the running interactive session.", "iteration.attach"},
 	"iteration.logs":      {"Merge available streams by UTC receive time. Untimed lines are grouped by source. Scripts expecting process output must request stdout explicitly.", "iteration.list"},
 	"image.push":          {"Upload the selected image without changing local tags. The daemon uses its own registry credentials.", "image.inspect"},
-	"image.list":          {"Find references in the image store shared with tbox.", "image.inspect"},
+	"image.list":          {"Find references in the local image store.", "image.inspect"},
 	"image.inspect":       {"Show image metadata, including MCP server names and relative commands.", "image.list"},
 	"mail.reply":          {"Send a response to the sender of the selected request.", "mail.read"},
 	"mail.read":           {"Fetch the body and update the letter's read state.", "mail.list"},

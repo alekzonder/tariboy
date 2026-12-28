@@ -158,6 +158,6 @@ func TestLoadKeepsTariboyOnlySkillDirsForPrompts(t *testing.T) {
 	}
 	tb := f.ForTbox()
 	if len(tb.SkillDirs()) != 0 || len(tb.Prompts) != 1 {
-		t.Fatalf("tbox view: dirs %v prompts %+v", tb.SkillDirs(), tb.Prompts)
+		t.Fatalf("standalone view: dirs %v prompts %+v", tb.SkillDirs(), tb.Prompts)
 	}
 }

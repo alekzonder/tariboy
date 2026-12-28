@@ -30,7 +30,7 @@ const (
 	modulesPrefix    = "$MODULES/"
 )
 
-// Capability is a capability declaration. tbox keeps it and never runs it.
+// Capability is a capability declaration.
 type Capability struct {
 	Name string `yaml:"name"`
 }

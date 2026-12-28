@@ -50,7 +50,7 @@ func checkPlain(kind, value, abs string) error {
 // first, so a symlinked base directory is not an error.
 func locate(base, value, kind string) (string, string, error) {
 	if strings.HasPrefix(value, modulesPrefix) {
-		return "", "", fmt.Errorf("%s %q: tbox has no module root to resolve $MODULES paths", kind, value)
+		return "", "", fmt.Errorf("%s %q: the build has no module root to resolve $MODULES paths", kind, value)
 	}
 	if filepath.IsAbs(value) {
 		return filepath.Clean(value), "absolute", nil
@@ -70,7 +70,7 @@ func locate(base, value, kind string) (string, string, error) {
 
 // Remap maps the absolute path of a local entry, after its scope is checked,
 // to the path that is read instead. It returns abs for a path it does not
-// remap. tbox uses it to read ./.agents/skills from skills restored out of
+// remap. The builder uses it to read ./.agents/skills from skills restored out of
 // skills-lock.json instead of the source directory.
 type Remap func(abs string) string
 

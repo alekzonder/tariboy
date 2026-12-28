@@ -489,7 +489,7 @@ func TestMirrorFailureLeavesNothing(t *testing.T) {
 }
 
 func TestTimeoutFromEnvironment(t *testing.T) {
-	t.Setenv("TBOX_GIT_TIMEOUT", "7")
+	t.Setenv("TARIBOY_GIT_TIMEOUT", "7")
 	if got := (Git{}).timeout(); got != 7*time.Second {
 		t.Fatalf("timeout %v", got)
 	}
@@ -497,9 +497,9 @@ func TestTimeoutFromEnvironment(t *testing.T) {
 		t.Fatalf("explicit timeout %v", got)
 	}
 	for _, bad := range []string{"", "x", "0", "-3"} {
-		t.Setenv("TBOX_GIT_TIMEOUT", bad)
+		t.Setenv("TARIBOY_GIT_TIMEOUT", bad)
 		if got := (Git{}).timeout(); got != 120*time.Second {
-			t.Fatalf("TBOX_GIT_TIMEOUT=%q gives %v", bad, got)
+			t.Fatalf("TARIBOY_GIT_TIMEOUT=%q gives %v", bad, got)
 		}
 	}
 }

@@ -1,6 +1,6 @@
 // Package skillslock reads the skills-lock.json that the skills installer
 // (npx skills) writes for a schema v2 image and restores its skills without
-// Node: github skills through the tbox source cache, local skills in place.
+// Node: github skills through the standalone source cache, local skills in place.
 // Nothing is written next to the lock file.
 package skillslock
 
@@ -113,7 +113,7 @@ func Restore(ctx context.Context, r *source.Resolver, lockDir string, skills map
 
 // RestoreWithin is Restore with every local source confined to the
 // directory within (a Store root): a local source that lies outside it is an
-// error. An empty within confines nothing. Github skills live in the tbox
+// error. An empty within confines nothing. Github skills live in the standalone
 // cache and are not confined.
 func RestoreWithin(ctx context.Context, r *source.Resolver, lockDir, within string, skills map[string]Skill, pin Pin) (*Restored, error) {
 	base, err := filepath.EvalSymlinks(lockDir)

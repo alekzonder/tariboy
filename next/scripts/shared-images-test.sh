@@ -7,8 +7,6 @@ trap 'rm -rf "$tmp"' EXIT
 export GOWORK=off
 mkdir "$tmp/bin"
 go build -o "$tmp/bin/" ./cmd/...
-go build -C tbox -o "$tmp/bin/tbox" ./cmd/tbox
-
 cd "$tmp"
 mkdir -p sample/skills/hello
 cat > sample/Tariboyfile.yaml <<'YAML'
@@ -20,34 +18,22 @@ prompts:
 YAML
 echo shared-prompt > sample/role.md
 printf '%s\n' --- 'name: hello' 'description: Say hello' --- shared-skill > sample/skills/hello/SKILL.md
-cat > bin/claude <<'STUB'
-#!/bin/sh
-set -eu
-if [ "$1" = --help ]; then echo '--plugin-dir'; exit; fi
-grep -q shared-skill "$TBOX_IMAGE_DIR/skills/hello/SKILL.md"
-test "$3" = --append-system-prompt-file
-grep -q shared-prompt "$4"
-STUB
 cat > bin/stub <<'STUB'
 #!/bin/sh
 set -eu
 grep -q shared-prompt "$1"
 STUB
-chmod 700 bin/claude bin/stub
+chmod 700 bin/stub
 
 python3 -I - <<'PY'
 import json
 from pathlib import Path
 import subprocess as sp
 import time
-import tarfile
 
 root = Path.cwd()
 env = dict(HOME=root, PATH=f"{root}/bin:/usr/bin:/bin", TARIBOY_SHELL_ENV="1",
            TARIBOY_RUNTIME_DIR=root / "run", TARIBOY_STUB_HARNESS=root / "bin/stub")
-build = ["tbox", "build", "--path", root / "sample", "--tag", "local"]
-
-
 def run(*args, reject=False):
     p = sp.run(args, env=env, capture_output=True, timeout=15, text=True)
     if reject:
@@ -73,31 +59,19 @@ def wait(check):
         time.sleep(0.05)
 
 
-for order in ("tbox", "daemon", "concurrent"):
-    base = env["TARIBOY_BASE_DIR"] = root / order
-    run("tbox", "help")
-    run("tbox", "version")
-    assert not base.exists()
-    if order == "tbox":
-        run(*build)
+def check_image():
+    base = env["TARIBOY_BASE_DIR"] = root / "base"
     with sp.Popen(["tariboyd"], env=env) as daemon:
         try:
-            if order == "concurrent":
-                run(*build)
             wait(lambda: any((root / "run").glob("*/daemon.json")))
             assert call("daemon", "status")["pid"] == daemon.pid
-            if order == "daemon":
-                run(*build)
+            call("image", "build", root / "sample", "--name", "sample", "--tag", '["local"]')
             assert (base / "VERSION").read_bytes() == b"2\n"
             assert not list(base.glob(".VERSION-*"))
             local = call("image", "inspect", "sample:local")
             assert local["skills"] == ["hello"], local
             remote = call("image", "build", root / "sample", "--name", "sample", "--tag", '["remote"]')
             assert remote["digest"] == local["digest"], (remote, local)
-            for tag in ("local", "remote"):
-                shown = run("tbox", "image", "show", "sample:" + tag)
-                assert local["digest"] in shown and "hello: Say hello" in shown, shown
-            run("tbox", "run", "sample:remote", "claude")
             call("agent", "create", "demo", "--image", "sample:local", "--harness", "stub", "--permission-mode", "default")
             iteration = call("iteration", "start", "demo")["id"]
             wait(lambda: call("iteration", "get", iteration)["status"] != "running")
@@ -106,15 +80,7 @@ for order in ("tbox", "daemon", "concurrent"):
             daemon.terminate()
             daemon.wait(timeout=10)
 
-run(*build, "--name", "team/sample")
-run("tbox", "image", "export", "team/sample:local", "-o", "sample.tar")
-with tarfile.open("sample.tar", "r:") as layout:
-    assert {"index.json", "oci-layout"} <= set(layout.getnames())
-env["TARIBOY_BASE_DIR"] = root / "offline"
-run("tbox", "image", "import", "sample.tar")
-assert local["digest"] in run("tbox", "image", "show", "team/sample:local")
-run("tbox", "run", "team/sample:local", "claude")
-run("tbox", "run", "team/sample@sha256:" + local["digest"], "claude")
+check_image()
 
 outside = root / "outside"
 outside.mkdir()
@@ -132,18 +98,8 @@ for bad in ("unversioned", "stale", "symlink"):
         return {p: p.read_bytes() if p.is_file() else p.lstat() for p in base.rglob("*")}
 
     before = contents()
-    for args in (build, ["tariboyd"], ["tariboy", "daemon", "start"]):
+    for args in (["tariboyd"], ["tariboy", "daemon", "start"]):
         run(*args, reject=True)
         assert before == contents() and not list(outside.iterdir())
 
-private = env["TBOX_HOME"] = root / ".tbox"
-run(*build)
-assert (private / "VERSION").read_bytes() == b"2\n"
-assert "sample:local" in run("tbox", "image", "show", "sample:local")
-assert before == contents() and not list(outside.iterdir())
-
-del env["TBOX_HOME"], env["TARIBOY_BASE_DIR"]
-assert "sample" not in run("tbox", "images")
-assert (root / ".tariboy-next/VERSION").read_bytes() == b"2\n"
-assert not (root / ".tariboy-next/images").exists()
 PY

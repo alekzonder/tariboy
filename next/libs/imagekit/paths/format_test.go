@@ -51,7 +51,7 @@ func TestEnsureFormatRefusesWithoutChanges(t *testing.T) {
 		name, file, data, link string
 		want                   []string
 	}{
-		{"legacy", "core.db", "keep", "", []string{"missing", "stop", "back up", "manually", "tbox images", "mail", "agents", "modules"}},
+		{"legacy", "core.db", "keep", "", []string{"missing", "stop", "back up", "manually", "local images", "mail", "agents", "modules"}},
 		{"config only", "config.yaml", "keep", "", []string{"missing"}},
 		{"empty", "VERSION", "", "", []string{"invalid"}},
 		{"no newline", "VERSION", "1", "", []string{"invalid"}},

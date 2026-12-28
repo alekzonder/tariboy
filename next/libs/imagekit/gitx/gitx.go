@@ -1,4 +1,4 @@
-// Package gitx runs git for tbox remote sources and Stores. Git is always
+// Package gitx runs git for standalone remote sources and Stores. Git is always
 // invoked with an argument array, a timeout and no terminal prompts.
 package gitx
 
@@ -41,7 +41,7 @@ type Git struct {
 
 // TimeoutEnv names the environment variable that sets the git timeout in
 // whole seconds when Git.Timeout is zero.
-const TimeoutEnv = "TBOX_GIT_TIMEOUT"
+const TimeoutEnv = "TARIBOY_GIT_TIMEOUT"
 
 func (g Git) timeout() time.Duration {
 	if g.Timeout > 0 {

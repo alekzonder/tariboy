@@ -56,7 +56,7 @@ type Store struct {
 	Upstream string `json:"upstream,omitempty"`
 }
 
-// Registry is the registry of a tbox home. HTTP and Git are the production
+// Registry is the registry of a standalone home. HTTP and Git are the production
 // clients when left zero.
 type Registry struct {
 	Home paths.Home
@@ -500,7 +500,7 @@ func (r Registry) changeLocked(ctx context.Context, list []Store, name string, f
 	return next, nil
 }
 
-// Remove unregisters a Store and deletes tbox's own clone or extracted
+// Remove unregisters a Store and deletes the managed clone or extracted
 // archive. A dir Store's directory and built images are never touched.
 func (r Registry) Remove(name string) error {
 	unlock, err := r.Lock(context.Background())

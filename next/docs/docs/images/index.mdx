@@ -122,7 +122,7 @@ To convert v2 or v3 sources, set `schema_version: 4`, remove
 `image_version` and choose release tags on the command line. Replace
 `extends` with a single `from` chain. Remove legacy tool declarations and review
 the capabilities and grants needed by each tool. The daemon builds local
-files. For remote source entries see [tbox](../binaries/tbox.mdx).
+files.
 For `image.schema_invalid`, check the reported line and field. Private
 filenames and unknown keys may be omitted from diagnostics.
 
@@ -180,7 +180,7 @@ Install any required interpreter or compatible binary dependencies on
 the execution host. Tariboy installs nothing. Read resources relative to
 the executable in the shared read-only `mcp/NAME/` snapshot directory.
 Keep writable state elsewhere. The agent's working directory stays the same.
-[tbox](../binaries/tbox.mdx) can build and transfer these images. Run them
+Run images with MCP servers
 through [agent iterations](../architecture/iteration-loop.mdx#image-mcp-servers).
 
 ## Push and pull

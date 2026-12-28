@@ -200,7 +200,7 @@ func TestURLSkillAndChangedBody(t *testing.T) {
 	os.RemoveAll(filepath.Join(string(r.Home), "cache", "sources"))
 	body.Store(tarGz(t, map[string]string{"wolf/SKILL.md": skillMD("wolf", "v2")}))
 	_, _, err = r.SkillDir(context.Background(), e, &got)
-	if err == nil || !strings.Contains(err.Error(), "tbox build --update") || !strings.Contains(err.Error(), e.URL) {
+	if err == nil || !strings.Contains(err.Error(), "refresh the pinned source") || !strings.Contains(err.Error(), e.URL) {
 		t.Fatalf("want update hint naming the address, got %v", err)
 	}
 	if _, got3, err := r.SkillDir(context.Background(), e, nil); err != nil || got3.SHA256 == got.SHA256 {
@@ -529,7 +529,7 @@ func TestPinnedCommitGoneUpstreamSaysSo(t *testing.T) {
 	e := tfile.SkillEntry{Git: repo, Path: "skills/alpha"}
 	pinned := lock.Entry{Kind: "git", URL: repo, Path: "skills/alpha", Commit: strings.Repeat("ab", 20), SHA256: strings.Repeat("0", 64)}
 	_, _, err := r.SkillDir(context.Background(), e, &pinned)
-	if err == nil || !strings.Contains(err.Error(), "is no longer in the repository") || !strings.Contains(err.Error(), "tbox build --update") {
+	if err == nil || !strings.Contains(err.Error(), "is no longer in the repository") || !strings.Contains(err.Error(), "refresh the pinned source") {
 		t.Fatalf("skill: %v", err)
 	}
 	_, _, err = r.PromptFile(context.Background(), tfile.PromptEntry{Git: repo, Path: "docs/review.md"}, &pinned)
@@ -567,7 +567,7 @@ func TestGitSkillWithSymlinkSaysSo(t *testing.T) {
 	git(t, repo, "add", ".")
 	git(t, repo, "commit", "-q", "-m", "link")
 	_, _, err := resolver(t).SkillDir(context.Background(), tfile.SkillEntry{Git: repo, Path: "skills/alpha"}, nil)
-	want := "repository " + repo + " contains a symbolic link at skills/alpha/link.md; tbox does not package symbolic links"
+	want := "repository " + repo + " contains a symbolic link at skills/alpha/link.md; the image builder does not package symbolic links"
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("err %v", err)
 	}

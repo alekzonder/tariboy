@@ -48,7 +48,7 @@ func remotePrompt(e tfile.PromptEntry) bool { return e.Git != "" || e.URL != "" 
 // firstRemote identifies the first entry that requires a source resolver.
 func firstRemote(f *tfile.File) error {
 	missing := func(label string) *diagnostickit.Diagnostic {
-		return failure(fmt.Errorf("%s: remote entries need a source resolver", label), "resolver_unavailable", "Remote source resolver unavailable", "Use local files or build the remote source with tbox.")
+		return failure(fmt.Errorf("%s: remote entries need a source resolver", label), "resolver_unavailable", "Remote source resolver unavailable", "Use local files.")
 	}
 	for _, s := range f.Skills {
 		if remoteSkill(s) {
@@ -186,7 +186,7 @@ func (rs *resolution) verifySkill(e tfile.SkillEntry, tree string) error {
 		return nil
 	}
 	if want := rs.lock.Entries[skillKey(e)].SHA256; tree != want {
-		return fmt.Errorf("content does not match the lock (tree %s, locked %s); run tbox build --update", tree, want)
+		return fmt.Errorf("content does not match the lock (tree %s, locked %s); refresh the pinned source", tree, want)
 	}
 	return nil
 }
@@ -199,7 +199,7 @@ func (rs *resolution) verifyPrompt(e tfile.PromptEntry, body []byte) error {
 	sum := sha256.Sum256(body)
 	got := hex.EncodeToString(sum[:])
 	if want := rs.lock.Entries[promptKey(e)].SHA256; got != want {
-		return fmt.Errorf("content does not match the lock (sha256 %s, locked %s); run tbox build --update", got, want)
+		return fmt.Errorf("content does not match the lock (sha256 %s, locked %s); refresh the pinned source", got, want)
 	}
 	return nil
 }

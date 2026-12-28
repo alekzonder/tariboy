@@ -3,14 +3,13 @@
 Run commands from this directory's project root, the one containing go.work.
 Use Go 1.26.3 or later, Make, Bash, Python 3, Git, curl, jq and tmux on Linux or macOS.
 Client checks also use Node.js 24 and npm. The full check installs the Playwright Chromium headless shell.
-The Go workspace includes the application, core, tbox, libraries and the providers in `modules/`.
+The Go workspace includes the application, core, libraries and the providers in `modules/`.
 Use the github.com/alekzonder/tariboy/next module prefix. Keep dependencies
 inside this tree or use external libraries. Keep helpers beside the daemon.
 
 | Command | Result |
 | --- | --- |
 | make build | Four executables in bin/ |
-| make build-tbox | Standalone image runner |
 | make build-module echo | Echo provider and independent browser UI in bin/modules/echo |
 | make build-module tasks | Tasks and ttasks in bin/modules/tasks |
 | make generate-clients | Export contracts and rebuild Go and TypeScript clients |

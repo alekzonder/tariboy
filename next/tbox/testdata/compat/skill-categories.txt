@@ -1,5 +1,0 @@
-absolute
-current-store
-module
-source
-store

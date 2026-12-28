@@ -189,7 +189,7 @@ func fallback(err error) *dk.Diagnostic {
 			return dk.New("storage_invalid", "This release requires storage VERSION 2").WithHint("Keep the VERSION 1 data intact and select an empty base directory with TARIBOY_BASE_DIR.")
 		}
 		if cause != nil && strings.HasPrefix(cause.Error(), "missing VERSION in nonempty directory") {
-			return dk.New("storage_invalid", "Invalid storage: missing VERSION in nonempty directory").WithHint("Use a fresh base directory. To reuse this location, stop all storage users, back up important data and manually remove the old directory before initializing. Removal destroys tbox images, mail, agents and modules.")
+			return dk.New("storage_invalid", "Invalid storage: missing VERSION in nonempty directory").WithHint("Use a fresh base directory. To reuse this location, stop all storage users, back up important data and manually remove the old directory before initializing. Removal destroys local images, mail, agents and modules.")
 		}
 		return dk.New("storage_invalid", "Invalid storage format or permissions").WithHint("Use a fresh base directory or a compatible store without symlinks.")
 	case strings.HasPrefix(msg, "requested permissions differ from --approved:"):

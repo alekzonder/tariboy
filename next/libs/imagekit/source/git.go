@@ -38,7 +38,7 @@ func (r Resolver) gitCommit(ctx context.Context, url, ref string, pinned *lock.E
 	}
 	if pinned != nil {
 		if !r.Git.HasCommit(ctx, mirror, pinned.Commit) {
-			return "", fmt.Errorf("pinned commit %s is no longer in the repository; run tbox build --update to lock a current commit", pinned.Commit)
+			return "", fmt.Errorf("pinned commit %s is no longer in the repository; refresh the pinned source to lock a current commit", pinned.Commit)
 		}
 		return pinned.Commit, nil
 	}
@@ -72,7 +72,7 @@ func (r Resolver) export(ctx context.Context, e tfile.SkillEntry, commit, dest s
 	var link *fetch.LinkError
 	if errors.As(err, &link) {
 		at := path.Clean(path.Join(e.Path, link.Name))
-		return fmt.Errorf("repository %s contains a symbolic link at %s; tbox does not package symbolic links", gitx.DisplayAddress(e.Git), at)
+		return fmt.Errorf("repository %s contains a symbolic link at %s; the image builder does not package symbolic links", gitx.DisplayAddress(e.Git), at)
 	}
 	return err
 }

@@ -22,7 +22,7 @@ version=$(cat scripts/release-version.txt)
 # Exercise version changes in a disposable copy of the pinned files.
 mkdir "$tmp/pins"
 cp --parents README.md docs/docs/{quickstart,security-controls,support}.mdx \
-    {internal,tbox/internal}/version/version.go scripts/{set-version.sh,release-version.txt} "$tmp/pins"
+    internal/version/version.go scripts/{set-version.sh,release-version.txt} "$tmp/pins"
 (
     cd "$tmp/pins"
     bash scripts/set-version.sh 1.2.3

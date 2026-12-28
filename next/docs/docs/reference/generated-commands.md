@@ -885,7 +885,7 @@ See also: tariboy image list
 
 ~~~text
 List images
-Find references in the image store shared with tbox.
+Find references in the local image store.
 Usage: tariboy image list [options]
 
 Options:

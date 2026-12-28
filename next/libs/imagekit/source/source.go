@@ -1,5 +1,5 @@
 // Package source fetches the remote skill and prompt entries of a
-// Tariboyfile into the tbox cache. An entry that is pinned in the lock file
+// Tariboyfile into the standalone cache. An entry that is pinned in the lock file
 // and present in the cache needs no network.
 package source
 
@@ -30,7 +30,7 @@ import (
 // maxPromptBytes is the size limit of a remote prompt file, like a local one.
 const maxPromptBytes = 4 << 20
 
-const updateHint = "run tbox build --update to accept the new content"
+const updateHint = "refresh the pinned source to accept the new content"
 
 // Resolver fetches remote entries. It is safe for concurrent processes: each
 // source address has a file lock and every cache directory is staged and

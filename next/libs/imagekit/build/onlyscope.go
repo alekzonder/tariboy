@@ -10,11 +10,11 @@ import (
 
 // checkTariboyOnlyScopes explains a ../ prompt that tfile.Load accepted
 // against every skill directory but that lies only inside skills marked
-// only: tariboy, which tbox drops. Without it the build would fail later
+// only: tariboy, which standalone builds drop. Without it the build would fail later
 // with "outside every declared skill directory".
-func checkTariboyOnlyScopes(full, tbox *tfile.File) error {
-	kept := canonicalDirs(tbox.SkillDirs())
-	for _, p := range tbox.Prompts {
+func checkTariboyOnlyScopes(full, standalone *tfile.File) error {
+	kept := canonicalDirs(standalone.SkillDirs())
+	for _, p := range standalone.Prompts {
 		if !strings.HasPrefix(p.File, "../") {
 			continue
 		}

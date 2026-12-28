@@ -708,7 +708,7 @@
       },
       "path": "image.list",
       "summary": "List images",
-      "description": "Find references in the image store shared with tbox.",
+      "description": "Find references in the local image store.",
       "model": "request",
       "examples": [
         "tariboy image list"

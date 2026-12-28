@@ -51,7 +51,7 @@ func checkFormat(base string) error {
 		} else if err != nil {
 			return err
 		}
-		return errors.New("missing VERSION in nonempty directory, stop all storage users, back up important data and manually remove the old directory before initializing. Removal destroys tbox images, mail, agents and modules")
+		return errors.New("missing VERSION in nonempty directory, stop all storage users, back up important data and manually remove the old directory before initializing. Removal destroys local images, mail, agents and modules")
 	}
 	if err != nil {
 		return err

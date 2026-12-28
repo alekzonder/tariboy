@@ -281,7 +281,7 @@ func (m Manifest) validatePrograms() error {
 
 func ValidProgramName(name string) bool {
 	switch name {
-	case "tariboy", "tariboyd", "tariboy-mail", "tariboy-shim", "tbox", "ttool", "tmail",
+	case "tariboy", "tariboyd", "tariboy-mail", "tariboy-shim", "ttool", "tmail",
 		"version", "operation", "update", "rollback", "help", "completion", "config", "paths", "doctor", "agent", "iteration", "image", "mail", "module", "thread", "harness", "transcript", "tui", "auth", "context", "login", "logout", "user", "token", "cert", "ca", "server", "password", "session":
 		return false
 	}

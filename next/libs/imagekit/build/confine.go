@@ -11,7 +11,7 @@ import (
 
 // A Store image is confined to its Store, like tariboy's Store builds: every
 // from layer, local skill, MCP directory and prompt file must lie inside
-// the canonical Store root. Remote entries, and skills restored into the tbox
+// the canonical Store root. Remote entries, and skills restored into the standalone
 // cache from skills-lock.json, are exempt; local skills-lock.json sources are
 // confined by the restorer. A --path build (no StoreRoot) is not confined.
 
