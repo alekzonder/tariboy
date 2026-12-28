@@ -234,12 +234,24 @@ func checkRequests(requested, available []string, subscription bool) error {
 	return nil
 }
 
+func validBindingName(name string, tool bool) bool {
+	if tool {
+		return identifier.MatchString(name)
+	}
+	for part := range strings.SplitSeq(name, ".") {
+		if !identifier.MatchString(part) {
+			return false
+		}
+	}
+	return len(name) <= 255
+}
+
 func (m Manifest) validateBindings(methods map[string]bool) error {
 	operations := map[string]bool{}
 	for kind, bindings := range [][]Binding{m.Commands, m.Tools} {
 		seen := map[string]bool{}
 		for _, b := range bindings {
-			if !identifier.MatchString(b.Name) || seen[b.Name] || !methods[b.Method] {
+			if !validBindingName(b.Name, kind == 1) || seen[b.Name] || !methods[b.Method] {
 				return fmt.Errorf("invalid or duplicate binding %q to %q", b.Name, b.Method)
 			}
 			if err := b.validateCommand(m.Name, kind == 1); err != nil {
@@ -252,6 +264,13 @@ func (m Manifest) validateBindings(methods map[string]bool) error {
 				operations[b.Method] = true
 			}
 			seen[b.Name] = true
+		}
+		for name := range seen {
+			for i := range name {
+				if name[i] == '.' && seen[name[:i]] {
+					return fmt.Errorf("binding %q shadows a subcommand", name[:i])
+				}
+			}
 		}
 	}
 	return nil

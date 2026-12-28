@@ -34,6 +34,10 @@ and conflicts with installed modules or built-in commands before launch.
 The host routes `sample.text.count` to `text.count` on this private channel.
 The command `sample count` and tool `sample.measure` invoke that same method.
 Published event names are qualified by the host, e.g. `sample.counted`.
+A command named `source.add` with the command path `sample.source.add`
+is invoked as `tariboy sample source add`. Each segment is an identifier.
+The relative name is limited to 255 bytes. A command cannot also be a parent
+of another command. Service, method and tool names remain single identifiers.
 Permissions list exact qualified methods and subscriptions, without wildcards.
 Pass the catalog of available permissions to `moduleproto.Decode(reader, catalog)`.
 An empty catalog permits no requests. The operator approves requests separately.

@@ -68,3 +68,26 @@ func TestReportRequiresPeerOnlyForOperations(t *testing.T) {
 		t.Fatal("lost progress without a peer")
 	}
 }
+
+func TestNestedCommands(t *testing.T) {
+	available := Permissions{Methods: []string{"other.text.count"}, Subscriptions: []string{"core.agent.created"}}
+	m, err := Decode(strings.NewReader(sample), available)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Commands[0].Name = "source.add"
+	if err := m.Validate(available); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"source", "source.add.next", "source..edit", "source.-edit", ".add", "add."} {
+		n := m
+		n.Commands = append([]Binding{m.Commands[0]}, Binding{Name: bad, Method: m.Commands[0].Method})
+		if n.Validate(available) == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+	m.Tools[0].Name = "source.add"
+	if m.Validate(available) == nil {
+		t.Fatal("nested tool")
+	}
+}
