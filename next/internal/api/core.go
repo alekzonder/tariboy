@@ -165,12 +165,10 @@ func logTail(data string) string {
 }
 
 type build struct {
-	LibraryRef    *core.ResourceRef `json:"library_ref,omitempty"`
-	ReplaceDigest string            `json:"replace_digest,omitempty"`
-	Source        string            `json:"source"`
-	Name          string            `json:"name"`
-	Tags          []string          `json:"tags,omitempty"`
-	NoCache       bool              `json:"no_cache,omitempty"`
+	Source  string   `json:"source"`
+	Name    string   `json:"name"`
+	Tags    []string `json:"tags,omitempty"`
+	NoCache bool     `json:"no_cache,omitempty"`
 }
 type push struct {
 	Ref    string `json:"ref"`
@@ -183,7 +181,7 @@ type pull struct {
 
 func (p pull) run(ctx context.Context, r *core.Runtime) (core.Image, error) {
 	if p.ReplaceDigest != nil {
-		return r.Library.Pull(ctx, p.Ref, *p.ReplaceDigest)
+		return r.Images.PullChecked(ctx, p.Ref, *p.ReplaceDigest)
 	}
 	return r.Images.Pull(ctx, p.Ref)
 }
@@ -197,20 +195,13 @@ func absolutePath() error {
 }
 
 func (p build) validate() error {
-	if p.LibraryRef != nil {
-		if p.Source != "library" || len(p.Tags) != 1 {
-			return invalid("expected library source and one explicit tag")
-		}
-	} else if !filepath.IsAbs(p.Source) || p.ReplaceDigest != "" {
+	if !filepath.IsAbs(p.Source) {
 		return absolutePath()
 	}
 	return nil
 }
 
 func (p build) run(ctx context.Context, r *core.Runtime, progress func(core.ImageProgress)) (core.Image, error) {
-	if p.LibraryRef != nil {
-		return r.Library.Build(ctx, *p.LibraryRef, p.Name, p.Tags[0], p.ReplaceDigest, p.NoCache, progress)
-	}
 	return r.Images.BuildContext(ctx, p.Source, p.Name, p.Tags, p.NoCache, progress)
 }
 
@@ -220,7 +211,7 @@ func images(a *API, r *core.Runtime) error {
 		bind(a, "core.image.inspect", "Show an image by reference", "ref", "", func(_ context.Context, p reference) (core.Image, error) { return r.Images.Inspect(p.Ref) }),
 		bind(a, "core.image.push", "Push a local image to an OCI registry", "ref target", "", func(ctx context.Context, p push) (core.Image, error) { return r.Images.Push(ctx, p.Ref, p.Target) }),
 		bind(a, "core.image.pull", "Pull an image from an OCI registry", "ref", "", func(ctx context.Context, p pull) (core.Image, error) { return p.run(ctx, r) }),
-		bind(a, "core.image.build", "Build an image from a local directory or Library reference", "source", "", func(ctx context.Context, p build) (core.Image, error) {
+		bind(a, "core.image.build", "Build an image from a local directory", "source", "", func(ctx context.Context, p build) (core.Image, error) {
 			if err := p.validate(); err != nil {
 				return core.Image{}, err
 			}

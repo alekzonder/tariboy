@@ -405,14 +405,14 @@ func TestImageFromThread(t *testing.T) {
 		t.Fatal(env, err)
 	}
 	req := core.ImageDraftRequest{ID: th.ID, Name: "child", Instructions: "Review changes.", Resources: []core.ResourceRef{review, tools}}
-	draft, err := r.Library.ImageFromThread(ctx, req)
+	draft, err := r.FixtureProvider().ImageFromThread(ctx, req)
 	if err != nil || len(draft.Files) != 4 {
 		t.Fatal(draft, err)
 	}
 	for _, item := range env.Native {
 		req.Resources = append(req.Resources, item.Ref)
 	}
-	draft, err = r.Library.ImageFromThread(ctx, req)
+	draft, err = r.FixtureProvider().ImageFromThread(ctx, req)
 	if err != nil || len(draft.Files) != 6 || !strings.Contains(strings.Join(draft.Exclusions, " "), "private") || !strings.Contains(strings.Join(draft.Exclusions, " "), "token") {
 		t.Fatal(draft, err)
 	}
@@ -423,31 +423,31 @@ func TestImageFromThread(t *testing.T) {
 			}
 		}
 	}
-	saved, err := r.Library.Save(ctx, draft)
+	saved, err := r.FixtureProvider().Save(ctx, draft)
 	if err != nil {
 		t.Fatal(err)
 	}
-	img, err := r.Library.Build(ctx, saved.Ref, "test", "trial", "", false, nil)
+	img, err := r.FixtureProvider().Build(ctx, saved.Ref, "test", "trial", "", false, nil)
 	if err != nil || len(img.Skills) != 3 || len(img.MCP) != 1 {
 		t.Fatal(img, err)
 	}
-	if _, err := r.Library.Build(ctx, saved.Ref, "test", "trial", "", false, nil); err == nil {
+	if _, err := r.FixtureProvider().Build(ctx, saved.Ref, "test", "trial", "", false, nil); err == nil {
 		t.Fatal("cached build accepted occupied tag")
 	}
 	req.Resources[0].Revision = "wrong"
-	if _, err := r.Library.ImageFromThread(ctx, req); err == nil {
+	if _, err := r.FixtureProvider().ImageFromThread(ctx, req); err == nil {
 		t.Fatal("unselected ref accepted")
 	}
 	req.Resources[0] = review
-	if err := os.Remove(filepath.Join(o.BaseDir, "library", review.Path, "SKILL.md")); err != nil {
+	if err := os.Remove(filepath.Join(o.BaseDir, "modules", "sample", "data", "library", review.Path, "SKILL.md")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.Library.ImageFromThread(ctx, req); err == nil {
+	if _, err := r.FixtureProvider().ImageFromThread(ctx, req); err == nil {
 		t.Fatal("draft accepted missing skill")
 	}
 	req.Resources = nil
 	req.Instructions = "read /etc/hosts"
-	if _, err := r.Library.ImageFromThread(ctx, req); err == nil {
+	if _, err := r.FixtureProvider().ImageFromThread(ctx, req); err == nil {
 		t.Fatal("accepted host path")
 	}
 }
@@ -471,20 +471,20 @@ func TestImageFromThreadParent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft, err := r.Library.ImageFromThread(ctx, core.ImageDraftRequest{ID: it.ThreadID, Name: "test", Instructions: "Extra"})
+	draft, err := r.FixtureProvider().ImageFromThread(ctx, core.ImageDraftRequest{ID: it.ThreadID, Name: "test", Instructions: "Extra"})
 	if err != nil || !strings.Contains(draft.Files[0].Content, "sha256:"+parent.Digest) {
 		t.Fatal(draft, err)
 	}
-	saved, err := r.Library.Save(ctx, draft)
+	saved, err := r.FixtureProvider().Save(ctx, draft)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, expected := range []string{"", parent.Digest} {
-		if _, err := r.Library.Build(ctx, saved.Ref, "demo", "latest", expected, false, nil); err == nil {
+		if _, err := r.FixtureProvider().Build(ctx, saved.Ref, "demo", "latest", expected, false, nil); err == nil {
 			t.Fatal("replaced without confirmation")
 		}
 	}
-	img, err := r.Library.Build(ctx, saved.Ref, "demo", "latest", moved.Digest, false, nil)
+	img, err := r.FixtureProvider().Build(ctx, saved.Ref, "demo", "latest", moved.Digest, false, nil)
 	if err != nil || len(img.Skills) != 1 || img.Digest == parent.Digest {
 		t.Fatal(img, err)
 	}
@@ -498,7 +498,7 @@ func TestLibraryBuildConfinement(t *testing.T) {
 	ctx := t.Context()
 	o := iterationOptions(t, "exit 1")
 	r := runtimeForIteration(t, o)
-	root := filepath.Join(o.BaseDir, "library", "images")
+	root := filepath.Join(o.BaseDir, "modules", "sample", "data", "library", "images")
 	for name, body := range map[string]string{"child": "from: ../base\n", "base": "prompts: [{file: /etc/hosts}]\n"} {
 		dir := filepath.Join(root, name)
 		if err := os.MkdirAll(dir, 0700); err != nil {
@@ -508,15 +508,15 @@ func TestLibraryBuildConfinement(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	page, err := r.Library.List(ctx, core.LibraryQuery{SourceID: "my", Query: "child"})
+	page, err := r.FixtureProvider().List(ctx, core.LibraryQuery{SourceID: "my", Query: "child"})
 	if err != nil || len(page.Entries) != 1 {
 		t.Fatal(page, err)
 	}
 	ref := page.Entries[0].Ref
-	if _, err := r.Library.Build(ctx, ref, "child", "test", "", false, nil); err == nil {
+	if _, err := r.FixtureProvider().Build(ctx, ref, "child", "test", "", false, nil); err == nil {
 		t.Fatal("inherited outside path")
 	}
-	metadata := filepath.Join(o.BaseDir, "library", ".git")
+	metadata := filepath.Join(o.BaseDir, "modules", "sample", "data", "library", ".git")
 	if err := os.MkdirAll(metadata, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -527,26 +527,26 @@ func TestLibraryBuildConfinement(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "base", "Tariboyfile.yaml"), []byte(body), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.Library.Build(ctx, ref, "child", "test", "", false, nil); err == nil {
+	if _, err := r.FixtureProvider().Build(ctx, ref, "child", "test", "", false, nil); err == nil {
 		t.Fatal("inherited private Git metadata")
 	}
 	if err := os.WriteFile(filepath.Join(root, "base", "Tariboyfile.yaml"), []byte("schema_version: 4\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	page, err = r.Library.List(ctx, core.LibraryQuery{SourceID: "my", Query: "child"})
+	page, err = r.FixtureProvider().List(ctx, core.LibraryQuery{SourceID: "my", Query: "child"})
 	if err != nil || len(page.Entries) != 1 {
 		t.Fatal(page, err)
 	}
 	ref = page.Entries[0].Ref
 	for _, tag := range []string{"trial", "other"} {
-		if _, err := r.Library.Build(ctx, ref, "child", tag, "", false, nil); err != nil {
+		if _, err := r.FixtureProvider().Build(ctx, ref, "child", tag, "", false, nil); err != nil {
 			t.Fatal("valid sibling parent", err)
 		}
 	}
 	if err := os.WriteFile(filepath.Join(root, "child", "Tariboyfile.yaml"), []byte("schema_version: 4\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.Library.Build(ctx, ref, "child", "test", "", false, nil); err == nil {
+	if _, err := r.FixtureProvider().Build(ctx, ref, "child", "test", "", false, nil); err == nil {
 		t.Fatal("stale revision")
 	}
 }
@@ -555,7 +555,7 @@ func TestLibraryBuildRevisionRace(t *testing.T) {
 	ctx := t.Context()
 	o := iterationOptions(t, "exit 1")
 	r := runtimeForIteration(t, o)
-	saved, err := r.Library.Save(ctx, core.ResourceDraft{SourceID: "my", Kind: "image-source", Name: "child", Files: []core.ResourceFile{
+	saved, err := r.FixtureProvider().Save(ctx, core.ResourceDraft{SourceID: "my", Kind: "image-source", Name: "child", Files: []core.ResourceFile{
 		{Path: "Tariboyfile.yaml", Content: "schema_version: 4\nprompts: [{file: ./instructions.md}]\n"},
 		{Path: "instructions.md", Content: "Reviewed"},
 	}})
@@ -563,12 +563,12 @@ func TestLibraryBuildRevisionRace(t *testing.T) {
 		t.Fatal(err)
 	}
 	changed := false
-	_, err = r.Library.Build(ctx, saved.Ref, "child", "trial", "", false, func(p core.ImageProgress) {
+	_, err = r.FixtureProvider().Build(ctx, saved.Ref, "child", "trial", "", false, func(p core.ImageProgress) {
 		if changed {
 			return
 		}
 		changed = true
-		if e := os.WriteFile(filepath.Join(o.BaseDir, "library", saved.Ref.Path, "instructions.md"), []byte("unreviewed"), 0600); e != nil {
+		if e := os.WriteFile(filepath.Join(o.BaseDir, "modules", "sample", "data", "library", saved.Ref.Path, "instructions.md"), []byte("unreviewed"), 0600); e != nil {
 			t.Fatal(e)
 		}
 	})
@@ -586,7 +586,7 @@ func TestLibraryBuildSiblingRevision(t *testing.T) {
 	r := runtimeForIteration(t, o)
 	put := func(path, body string) {
 		t.Helper()
-		file := filepath.Join(o.BaseDir, "library", path)
+		file := filepath.Join(o.BaseDir, "modules", "sample", "data", "library", path)
 		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -600,16 +600,16 @@ func TestLibraryBuildSiblingRevision(t *testing.T) {
 	put("images/base/prompt.md", "Initial")
 	put("skills/demo/SKILL.md", skill+"Initial")
 	draft := core.ResourceDraft{SourceID: "my", Kind: "image-source", Name: "child", Files: []core.ResourceFile{{Path: "Tariboyfile.yaml", Content: "schema_version: 4\nfrom: ../base\n"}}}
-	child, err := r.Library.Save(ctx, draft)
+	child, err := r.FixtureProvider().Save(ctx, draft)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.Library.Build(ctx, child.Ref, "child", "valid", "", false, nil); err != nil {
+	if _, err := r.FixtureProvider().Build(ctx, child.Ref, "child", "valid", "", false, nil); err != nil {
 		t.Fatal(err)
 	}
 	draft.Path, draft.ExpectedRevision = child.Ref.Path, child.Ref.Revision
 	draft.Files = append(draft.Files, core.ResourceFile{Path: "ROLE.md", Content: "Updated"})
-	child, err = r.Library.Save(ctx, draft)
+	child, err = r.FixtureProvider().Save(ctx, draft)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -620,23 +620,23 @@ func TestLibraryBuildSiblingRevision(t *testing.T) {
 	} {
 		put(change.path, change.body)
 		tag := []string{"parent", "prompt", "skill"}[i]
-		if _, err := r.Library.Build(ctx, child.Ref, "child", tag, "", false, nil); err == nil {
+		if _, err := r.FixtureProvider().Build(ctx, child.Ref, "child", tag, "", false, nil); err == nil {
 			t.Error("accepted changed " + tag)
 		}
 		if _, err := r.Images.Inspect("child:" + tag); err == nil {
 			t.Error("published changed " + tag)
 		}
-		page, err := r.Library.List(ctx, core.LibraryQuery{SourceID: "my", Kind: "image-source", Query: "child"})
+		page, err := r.FixtureProvider().List(ctx, core.LibraryQuery{SourceID: "my", Kind: "image-source", Query: "child"})
 		if err != nil || len(page.Entries) != 1 {
 			t.Fatal(page, err)
 		}
 		child = page.Entries[0]
 	}
-	if _, err := r.Library.Build(ctx, child.Ref, "child", "reviewed", "", false, nil); err != nil {
+	if _, err := r.FixtureProvider().Build(ctx, child.Ref, "child", "reviewed", "", false, nil); err != nil {
 		t.Fatal(err)
 	}
 	changed := false
-	_, err = r.Library.Build(ctx, child.Ref, "child", "race", "", true, func(p core.ImageProgress) {
+	_, err = r.FixtureProvider().Build(ctx, child.Ref, "child", "race", "", true, func(p core.ImageProgress) {
 		switch p.Stage {
 		case "Building parent image":
 			put("images/base/prompt.md", "Racing change")

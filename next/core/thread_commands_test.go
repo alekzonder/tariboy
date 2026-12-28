@@ -16,6 +16,7 @@ import (
 	"github.com/alekzonder/tariboy/next/core/internal/module"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/moduleproto"
+	"github.com/alekzonder/tariboy/next/libs/resourcekit/catalog"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
@@ -265,7 +266,7 @@ func TestThreadPageAndStaleInput(t *testing.T) {
 func TestThreadResourcesPinnedTree(t *testing.T) {
 	ctx := t.Context()
 	r := loopRuntime(t)
-	skill, err := r.Library.Save(ctx, ResourceDraft{SourceID: "my", Kind: "skill", Name: "review", Files: []ResourceFile{{Path: "SKILL.md", Content: "---\nname: review\ndescription: Check changes\n---\n"}}})
+	skill, err := r.FixtureProvider().Save(ctx, ResourceDraft{SourceID: "my", Kind: "skill", Name: "review", Files: []ResourceFile{{Path: "SKILL.md", Content: "---\nname: review\ndescription: Check changes\n---\n"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,17 +279,24 @@ func TestThreadResourcesPinnedTree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.Threads.pinnedTree(ctx, other.ID, skill); err == nil {
+	get := func(id string) (library.Tree, error) {
+		env, err := readResources(ctx, r.store.DB, id, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return env.exactTree(ctx, skill)
+	}
+	if _, err := get(other.ID); err == nil {
 		t.Fatal("retrieved another thread's pin")
 	}
-	tree, err := r.Threads.pinnedTree(ctx, th.ID, skill)
+	tree, err := get(th.ID)
 	if err != nil || len(tree.Files) != 1 {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(tree.Dir, "SKILL.md"), []byte("tampered"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.Threads.pinnedTree(ctx, th.ID, skill); err == nil {
+	if _, err := get(th.ID); err == nil {
 		t.Fatal("accepted changed files")
 	}
 }
@@ -331,7 +339,7 @@ func TestThreadResourcesNoDraftSnapshot(t *testing.T) {
 func TestThreadResourcesUncommittedCleanup(t *testing.T) {
 	ctx := t.Context()
 	r := loopRuntime(t)
-	skill, err := r.Library.Save(ctx, ResourceDraft{SourceID: "my", Kind: "skill", Name: "review", Files: []ResourceFile{{Path: "SKILL.md", Content: "---\nname: review\ndescription: Changes\n---\n"}}})
+	skill, err := r.FixtureProvider().Save(ctx, ResourceDraft{SourceID: "my", Kind: "skill", Name: "review", Files: []ResourceFile{{Path: "SKILL.md", Content: "---\nname: review\ndescription: Changes\n---\n"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -380,9 +388,12 @@ func TestModuleThreadEnvironmentGrants(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	item, err := r.Library.Save(ctx, ResourceDraft{SourceID: "my", Kind: "skill", Name: "review", Files: []ResourceFile{{Path: "SKILL.md", Content: "---\nname: review\ndescription: Check changes\n---\nTest."}}})
+	item, err := library.New(base, nil).Save(ctx, ResourceDraft{SourceID: "my", Kind: "skill", Name: "review", Files: []ResourceFile{{Path: "SKILL.md", Content: "---\nname: review\ndescription: Check changes\n---\nTest."}}})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, err := r.Threads.resolveAddition(ctx, th, item.Ref); err == nil {
+		t.Fatal("unprepared local resource accepted")
 	}
 	root := filepath.Join(base, "modules", "sample", "data")
 	if err = os.MkdirAll(root, 0700); err != nil {

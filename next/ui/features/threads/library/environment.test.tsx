@@ -87,7 +87,7 @@ function setup(mode = "editor") {
     connection: () => ({
       status: "connected",
       profileId: "p1",
-      apis: { core: "1.13.0" },
+      apis: { core: "1.13.0", library: "1.0.0" },
     }),
     rpc: () => rpc,
     threadAttachments: () => ({
@@ -126,7 +126,7 @@ function setup(mode = "editor") {
           return { data: { skills: ["included"], mcp: [] } };
         case "core.thread.environment":
           return refresh.loading ? { isLoading: true } : { data: environment };
-        case "core.library.list":
+        case "library.catalog.list":
           list(p);
           return {
             data: {
@@ -138,7 +138,7 @@ function setup(mode = "editor") {
               issues: [],
             },
           };
-        case "core.library.inspect":
+        case "library.catalog.inspect":
           if (refresh.inspecting) return { isLoading: true };
           return { data: { entry: entries[2], args: ["--title", "A B"] } };
         case "core.harness.list":
@@ -159,8 +159,10 @@ function setup(mode = "editor") {
       }
     },
     useWatches: () => [{ data: thread }],
-    useMutation: () => ({
+    useMutation: ({ method }: { method: string }) => ({
       mutate: async (p: unknown) => {
+        if (method === "library.catalog.prepare")
+          return (p as { ref: unknown }).ref;
         send(p);
         return thread;
       },
@@ -285,7 +287,7 @@ function setup(mode = "editor") {
     update: (s?: string) => app.rerender(view(s)),
   };
 }
-test("a caret selection preserves the suffix and the selected source, duplicate mentions count once", () => {
+test("a caret selection preserves the suffix and the selected source, duplicate mentions count once", async () => {
   const { send } = setup();
   type("please $ch next", 10);
   key("ArrowDown");
@@ -295,6 +297,7 @@ test("a caret selection preserves the suffix and the selected source, duplicate 
   key("ArrowDown");
   key("Enter");
   click("Send");
+  await waitFor(() => expect(send).toHaveBeenCalled());
   const [change] = send.mock.calls[0];
   expect(change.add).toHaveLength(1);
   expect(change).toEqual({ revision: "initial", add: [entries[1].ref] });
@@ -302,7 +305,7 @@ test("a caret selection preserves the suffix and the selected source, duplicate 
   click("Send");
   expect(send).toHaveBeenLastCalledWith(undefined);
 });
-test("composition, Escape, cancellation and server changes never grant MCP consent", () => {
+test("composition, Escape, cancellation and server changes never grant MCP consent", async () => {
   const { send, update } = setup();
   type("$br");
   fireEvent.keyDown(input(), { key: "Enter", isComposing: true });
@@ -324,13 +327,14 @@ test("composition, Escape, cancellation and server changes never grant MCP conse
   update();
   click("Send");
   click("Allow and send");
+  await waitFor(() => expect(send).toHaveBeenCalled());
   expect(send).toHaveBeenCalledWith({
     revision: "initial",
     add: [entries[2].ref],
     approved_mcp: [entries[2].ref],
   });
 });
-test("MCP review survives a thread timestamp refresh but waits for the same environment", () => {
+test("MCP review survives a thread timestamp refresh but waits for the same environment", async () => {
   const { refresh, update, send } = setup();
   refresh.inspecting = true;
   click(/MCP/);
@@ -348,6 +352,7 @@ test("MCP review survives a thread timestamp refresh but waits for the same envi
   update();
   expect(send).not.toHaveBeenCalled();
   click("Allow and connect");
+  await waitFor(() => expect(send).toHaveBeenCalled());
   expect(send).toHaveBeenCalledTimes(1);
   expect(send).toHaveBeenCalledWith({
     id: "42",
@@ -453,7 +458,7 @@ test("a rejected send retains files, text and additions without automatic retry"
   expect(input().value.trim()).toBe("$check");
   expect(button("Remove one.txt")).toBeTruthy();
 });
-test("an active request keeps changes in the draft until a manual send", () => {
+test("an active request keeps changes in the draft until a manual send", async () => {
   const { send, environment, update } = setup();
   environment.state = "wait";
   update();
@@ -467,6 +472,7 @@ test("an active request keeps changes in the draft until a manual send", () => {
   expect(send).not.toHaveBeenCalled();
   type("Please " + input().value);
   click("Send");
+  await waitFor(() => expect(send).toHaveBeenCalled());
   expect(send).toHaveBeenLastCalledWith({
     revision: "initial",
     add: [entries[0].ref],
@@ -475,7 +481,7 @@ test("an active request keeps changes in the draft until a manual send", () => {
   click("Send");
   expect(send).toHaveBeenLastCalledWith(undefined);
 });
-test("editing around a mention does not reopen its menu or swap the source", () => {
+test("editing around a mention does not reopen its menu or swap the source", async () => {
   const { send } = setup();
   type("See $ch next", 7);
   key("ArrowDown");
@@ -485,6 +491,7 @@ test("editing around a mention does not reopen its menu or swap the source", () 
   });
   expect(screen.queryByRole("listbox")).toBeNull();
   key("Enter");
+  await waitFor(() => expect(send).toHaveBeenCalled());
   expect(send).toHaveBeenCalledWith({
     revision: "initial",
     add: [entries[1].ref],
@@ -518,7 +525,7 @@ test("an idle composer does not scan Stores and a changed revision blocks submis
     "changed or is unavailable",
   );
 });
-test("Fresh uses only the pinned image and the requested additions for one manual run", () => {
+test("Fresh uses only the pinned image and the requested additions for one manual run", async () => {
   const { send, environment, update } = setup("fresh");
   environment.added = [entries[2]];
   update();
@@ -527,6 +534,7 @@ test("Fresh uses only the pinned image and the requested additions for one manua
   click(/check.*Team.*Add/);
   click("Close");
   click("Run now");
+  await waitFor(() => expect(send).toHaveBeenCalled());
   expect(send).toHaveBeenCalledWith({
     name: "developer",
     prompt: "",
@@ -534,7 +542,7 @@ test("Fresh uses only the pinned image and the requested additions for one manua
   });
 });
 
-test("a sentence-ending period preserves the chosen reference", () => {
+test("a sentence-ending period preserves the chosen reference", async () => {
   const { send } = setup();
   type("Run $ch");
   key("ArrowDown");
@@ -543,6 +551,7 @@ test("a sentence-ending period preserves the chosen reference", () => {
   type("Run $check.");
   expect(screen.queryByRole("listbox")).toBeNull();
   key("Enter");
+  await waitFor(() => expect(send).toHaveBeenCalled());
   expect(send).toHaveBeenCalledWith({
     revision: "initial",
     add: [entries[1].ref],
@@ -654,7 +663,7 @@ test.each([true, false])(
   },
 );
 
-test("Fresh keeps a manual draft across an automatic run and guards the pinned image", () => {
+test("Fresh keeps a manual draft across an automatic run and guards the pinned image", async () => {
   const { activity, update, send } = setup("fresh");
   type("Use $inc");
   key("Enter");
@@ -676,6 +685,7 @@ test("Fresh keeps a manual draft across an automatic run and guards the pinned i
   update();
   expect(input().value).toBe("Use $included $check ");
   click("Run now");
+  await waitFor(() => expect(send).toHaveBeenCalled());
   expect(send).toHaveBeenCalledWith({
     name: "developer",
     prompt: "Use $included $check",
@@ -735,7 +745,9 @@ test("first messages retain the selection after thread creation", async () => {
       "42",
       "Use $check",
       undefined,
-      expect.objectContaining({ expected: [entries[0].ref] }),
+      expect.objectContaining({
+        expected: [{ ...entries[0].ref, source_id: "module:library:team" }],
+      }),
     ),
   );
   expect(JSON.parse(launch.mock.calls[0][4].draft)).toEqual([

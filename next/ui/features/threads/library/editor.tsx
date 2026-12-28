@@ -1,8 +1,9 @@
 import { useState } from "react";
+
 import type {
-  CoreLibrarySaveParams as Draft,
-  CoreLibraryInspectResult as Detail,
-} from "@tariboy/core-client";
+  CatalogSaveParams as Draft,
+  CatalogInspectResult as Detail,
+} from "@tariboy/library-client";
 import {
   Button,
   Checkbox,
@@ -227,6 +228,7 @@ export function NewResource({
     conflict ||
     invalid ||
     !name ||
+    (skill && !description.trim()) ||
     ((skill || mcp) && !body.trim());
   return (
     <form
@@ -245,9 +247,8 @@ export function NewResource({
                 "SKILL.md",
                 "---\nname: " +
                   JSON.stringify(name) +
-                  (description.trim()
-                    ? "\ndescription: " + JSON.stringify(description.trim())
-                    : "") +
+                  "\ndescription: " +
+                  JSON.stringify(description.trim()) +
                   "\n---\n\n" +
                   body,
               ),

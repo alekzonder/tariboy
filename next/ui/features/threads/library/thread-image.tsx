@@ -100,7 +100,13 @@ function Draft({
     );
   }
   if (draft.data)
-    return <Editor serverId={serverId} draft={draft.data} done={done} />;
+    return (
+      <Editor
+        serverId={serverId}
+        draft={{ ...draft.data, files: draft.data.files ?? [] }}
+        done={done}
+      />
+    );
   return (
     <form
       className="lib-form"

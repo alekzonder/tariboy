@@ -213,8 +213,7 @@ func (c *client) minimumVersion(op *operation, fields object, version string) {
 		require("1.13.0", "environment")
 	case "core.image.pull":
 		require("1.13.0", "replace_digest")
-	case "core.image.build":
-		require("1.13.0", "library_ref", "replace_digest")
+
 	case "daemon.settings", "daemon.configure", "daemon.reload", "daemon.restart", "daemon.logs":
 		op.since = "1.12.0"
 	case "core.thread.archive", "core.thread.restore":
@@ -229,10 +228,7 @@ func (c *client) minimumVersion(op *operation, fields object, version string) {
 		require("1.11.0", "scope", "query")
 	case "core.thread.environment", "core.thread.configure":
 		op.since = "1.13.0"
-	default:
-		if strings.HasPrefix(op.name, "core.library.") {
-			op.since = "1.13.0"
-		}
+
 	}
 }
 

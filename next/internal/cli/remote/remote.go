@@ -83,9 +83,6 @@ func (b Binding) normalize(p map[string]any) error {
 	case "image.build", "module.preview", "module.install":
 		key := "path"
 		if b.Definition.Path == "image.build" {
-			if p["library_ref"] != nil {
-				return nil
-			}
 			key = "source"
 		}
 		path, ok := p[key].(string)

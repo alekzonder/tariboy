@@ -83,6 +83,8 @@ func (h *Host) executeOperation(ctx context.Context, s *Session, call moduleprot
 	s.progressMu.Unlock()
 	defer func() { s.progressMu.Lock(); delete(s.progress, call.ID); s.progressMu.Unlock() }()
 	var out json.RawMessage
+	// Operator API versions do not apply to module RPCs or their callbacks.
+	ctx = rpckit.WithAPIVersion(ctx, "")
 	err := s.Peer.Call(rpckit.WithLongCall(ctx, moduleproto.OperationMethod), moduleproto.OperationMethod, call, &out)
 	if err != nil || h.Ready(s.Manifest.Name) != s {
 		if ctx.Err() != nil {

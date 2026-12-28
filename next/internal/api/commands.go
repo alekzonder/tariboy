@@ -52,7 +52,7 @@ func argument(path, key string) (string, string) {
 		}
 		return "Agent name", "worker"
 	case "id":
-		if strings.HasPrefix(path, "thread.") || path == "library.image.from-thread" {
+		if strings.HasPrefix(path, "thread.") {
 			return "Thread ID", "ID"
 		}
 		if strings.HasPrefix(path, "operation.") {
@@ -101,8 +101,8 @@ func details(path string) (desc, suffix, related string, flags []ck.Option) {
 }
 
 func commandDetails(path string) (desc, suffix, related string, flags []ck.Option) {
-	if strings.HasPrefix(path, "library.") || path == "thread.configure" || path == "thread.environment" {
-		return libraryDetails(path)
+	if path == "thread.configure" || path == "thread.environment" {
+		return threadResourceDetails(path)
 	}
 	switch path {
 	case "iteration.send-keys", "thread.send-keys":
@@ -160,7 +160,7 @@ func commandDetails(path string) (desc, suffix, related string, flags []ck.Optio
 		return "Download and verify the image on the daemon host before updating local references.", "", "image.list", []ck.Option{ck.Flag("replace_digest").Help("Require the current local tag digest, or an empty string for a new tag")}
 	case "image.build":
 		return "Read the source when execution starts and publish an immutable image. With --detach keep the directory available and unchanged until completion.", " --name basic -t latest", "image.inspect", []ck.Option{
-			ck.Flag("library_ref").Help("Verified Library reference as JSON. Use library as source and one explicit tag"), ck.Flag("replace_digest").Help("Current tag digest to replace for a Library build"), ck.Flag("name").Required().Short("n").Help("Name of the resulting image"),
+			ck.Flag("name").Required().Short("n").Help("Name of the resulting image"),
 			ck.Flag("no_cache").Help("Rebuild local sources without the build cache"),
 			ck.Flag("tags").Name("tag").Short("t").Help("Image tag, repeat for more")}
 	case "agent.activity":

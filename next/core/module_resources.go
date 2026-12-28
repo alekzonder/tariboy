@@ -8,10 +8,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/alekzonder/tariboy/next/core/internal/library"
 	"github.com/alekzonder/tariboy/next/core/internal/module"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/moduleproto"
+	catalog "github.com/alekzonder/tariboy/next/libs/resourcekit/catalog"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
@@ -33,10 +33,10 @@ func preparationKey(method string, ref ResourceRef) string {
 
 var errUnavailable = errors.New("resource unavailable or revision changed")
 
-func readPrepared(ctx context.Context, p module.PreparedResource, ref ResourceRef) (library.Tree, error) {
-	tree, err := library.Pinned(ctx, p.Directory, LibraryEntry{Ref: ref, Name: p.Name})
+func readPrepared(ctx context.Context, p module.PreparedResource, ref ResourceRef) (catalog.Tree, error) {
+	tree, err := catalog.Pinned(ctx, p.Directory, ResourceEntry{Ref: ref, Name: p.Name})
 	if err != nil || tree.Entry.Ref != ref {
-		return library.Tree{}, errUnavailable
+		return catalog.Tree{}, errUnavailable
 	}
 	return tree, nil
 }
@@ -73,17 +73,14 @@ func (r *Runtime) prepareResource(session *module.Session, method string) func(c
 	}
 }
 
-func (s *Threads) resolveAddition(ctx context.Context, t Thread, ref ResourceRef) (library.Tree, error) {
+func (s *Threads) resolveAddition(ctx context.Context, t Thread, ref ResourceRef) (catalog.Tree, error) {
 	rest, provided := strings.CutPrefix(ref.SourceID, "module:")
 	if !provided {
-		if s.r.Library == nil {
-			return library.Tree{}, harnesskit.ErrUnsupported
-		}
-		return s.r.Library.catalog.Resolve(ctx, ref, LibraryQuery{CWD: t.CWD})
+		return catalog.Tree{}, errUnavailable
 	}
 	name, _, ok := strings.Cut(rest, ":")
 	if !ok || !moduleproto.ValidName(name) {
-		return library.Tree{}, errUnavailable
+		return catalog.Tree{}, errUnavailable
 	}
 	method := threadPrepare
 	if t.Agent != "" {
@@ -91,20 +88,20 @@ func (s *Threads) resolveAddition(ctx context.Context, t Thread, ref ResourceRef
 	}
 	session := s.r.Services.host.Ready(name)
 	if session == nil || !slices.Contains(session.Manifest.Permissions.Methods, method) {
-		return library.Tree{}, errUnavailable
+		return catalog.Tree{}, errUnavailable
 	}
 	key := preparationKey(method, ref)
 	session.ResourcesMu.Lock()
 	i := slices.IndexFunc(session.Resources, func(p module.PreparedResource) bool { return p.Key == key })
 	if i < 0 {
 		session.ResourcesMu.Unlock()
-		return library.Tree{}, errUnavailable
+		return catalog.Tree{}, errUnavailable
 	}
 	p := session.Resources[i]
 	session.ResourcesMu.Unlock()
 	tree, err := readPrepared(ctx, p, ref)
 	if s.r.Services.host.Ready(name) != session {
-		return library.Tree{}, errUnavailable
+		return catalog.Tree{}, errUnavailable
 	}
 	return tree, err
 }

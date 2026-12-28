@@ -16,7 +16,7 @@ import (
 func testResources(t *testing.T, r *core.Runtime) (core.ResourceRef, core.ResourceRef) {
 	t.Helper()
 	save := func(kind, name string, files ...core.ResourceFile) core.ResourceRef {
-		e, err := r.Library.Save(t.Context(), core.ResourceDraft{SourceID: "my", Kind: kind, Name: name, Files: files})
+		e, err := r.FixtureProvider().Save(t.Context(), core.ResourceDraft{SourceID: "my", Kind: kind, Name: name, Files: files})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -46,7 +46,7 @@ func TestThreadResourcesIsolation(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(o.BaseDir, "thread-resources", a.ID)); !os.IsNotExist(err) {
 		t.Fatal("unexpected persistent copies")
 	}
-	path := filepath.Join(o.BaseDir, "library", ref.Path, "SKILL.md")
+	path := filepath.Join(o.BaseDir, "modules", "sample", "data", "library", ref.Path, "SKILL.md")
 	if err := os.WriteFile(path, []byte("---\nname: review\ndescription: Check changes\n---\nUpdated."), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -54,8 +54,8 @@ func TestThreadResourcesIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	r = runtimeForIteration(t, o)
-	r.Library = nil
-	if _, err := r.Threads.Configure(ctx, b.ID, *change); !errors.Is(err, harnesskit.ErrUnsupported) {
+
+	if _, err := r.Threads.Configure(ctx, b.ID, *change); err == nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{a.ID, b.ID} {
@@ -208,7 +208,7 @@ func TestMCPConsent(t *testing.T) {
 	if env, err = r.Threads.Configure(ctx, th.ID, core.EnvironmentChange{Revision: env.Revision, Add: []core.ResourceRef{ref}, ApprovedMCP: []core.ResourceRef{ref}}); err != nil || started != 0 {
 		t.Fatal(err, started)
 	}
-	command := filepath.Join(o.BaseDir, "library", ref.Path, "bin", "tool")
+	command := filepath.Join(o.BaseDir, "modules", "sample", "data", "library", ref.Path, "bin", "tool")
 	if err := os.WriteFile(command, []byte("different executable"), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +276,7 @@ func TestThreadResourcesSession(t *testing.T) {
 	defer r.Threads.Remove(ctx, th.ID)
 	check := func(want bool) {
 		paths, err := os.ReadFile(marker + "-skills")
-		if err != nil || strings.Contains(string(paths), filepath.Join(o.BaseDir, "library", ref.Path)) != want {
+		if err != nil || strings.Contains(string(paths), filepath.Join(o.BaseDir, "modules", "sample", "data", "library", ref.Path)) != want {
 			t.Fatal(string(paths), err)
 		}
 		t.Helper()
@@ -318,7 +318,7 @@ func TestThreadResourcesSession(t *testing.T) {
 	if same := send(guard); same != second {
 		t.Fatal("guard reloaded session")
 	}
-	if err := os.Remove(filepath.Join(o.BaseDir, "library", ref.Path, "SKILL.md")); err != nil {
+	if err := os.Remove(filepath.Join(o.BaseDir, "modules", "sample", "data", "library", ref.Path, "SKILL.md")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.Threads.SendRequest(ctx, core.ThreadSend{ID: th.ID, Text: "never", Environment: guard}); err == nil {

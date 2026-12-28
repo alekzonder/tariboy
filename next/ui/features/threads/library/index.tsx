@@ -18,7 +18,7 @@ import { libraryList, libraryVersion } from "./api";
 import { Catalog } from "./catalog";
 import "./library.css";
 
-const requirement = { api: "core", version: libraryVersion };
+const requirement = { api: "library", version: libraryVersion };
 function useDirectory(serverId: string) {
   return usePreference("library/workingDirectory", "", {
     scope: "server",

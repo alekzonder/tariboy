@@ -2,16 +2,18 @@ package library
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
-	"github.com/alekzonder/tariboy/next/libs/imagekit/stores"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/tfile"
+	"github.com/alekzonder/tariboy/next/libs/resourcekit/sources"
 	skill "github.com/alekzonder/tariboy/next/libs/skillkit"
 )
 
@@ -105,4 +107,36 @@ func ImageDraft(name, instructions, digest string, included []LibraryEntry, tree
 		return ResourceDraft{}, errors.New("image draft exceeds limits")
 	}
 	return d, nil
+}
+
+type ImageDraftRequest struct {
+	ID           string        `json:"id"`
+	Name         string        `json:"name"`
+	Instructions string        `json:"instructions,omitempty"`
+	Resources    []ResourceRef `json:"resources,omitempty"`
+}
+
+type Environment struct {
+	CWD      string         `json:"cwd"`
+	Digest   string         `json:"digest"`
+	Added    []LibraryEntry `json:"added"`
+	Native   []LibraryEntry `json:"native"`
+	Included []LibraryEntry `json:"included"`
+}
+
+func (s *Catalog) Draft(ctx context.Context, provider string, req ImageDraftRequest, env Environment) (ResourceDraft, error) {
+	var trees []Tree
+	for _, ref := range req.Resources {
+		match := func(e LibraryEntry) bool { return e.Ref == ref }
+		if !slices.ContainsFunc(env.Added, match) && !slices.ContainsFunc(env.Native, match) {
+			return ResourceDraft{}, errors.New("resource not selected")
+		}
+		ref.SourceID = strings.TrimPrefix(ref.SourceID, "module:"+provider+":")
+		tree, err := s.Resolve(ctx, ref, LibraryQuery{CWD: env.CWD})
+		if err != nil {
+			return ResourceDraft{}, err
+		}
+		trees = append(trees, tree)
+	}
+	return ImageDraft(req.Name, req.Instructions, env.Digest, env.Included, trees)
 }

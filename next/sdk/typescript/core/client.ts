@@ -12,7 +12,6 @@ export type SchemaCoreHarnessField = { "Default": string; "ModelDependent": bool
 export type SchemaCoreHarnessInspection = { "AcceptsOnStart": boolean; "Effort": string; "ExclusiveHistory": boolean; "Fields": Record<string, SchemaCoreHarnessField> | null; "Fork": string; "Harness": string; "HarnessOptions": Record<string, SchemaCoreHarnessField> | null; "History": string; "Installed": boolean; "Mode": string; "Model": string; "Modes": Array<string> | null; "Notice"?: string; "OfflineHistory": boolean; "PermissionMode": string; "Permissions": string; "Provider": string; "Proxy": string; "RequiresProxyModel": boolean; "Resume": string; "Send": string; "Stale"?: boolean; "Steering": string; "Terminal": string; "Transport": string; "VerifiedVersion": string; "Version": string }
 export type SchemaCoreImageInfo = { "built_at": string; "capabilities"?: Array<string>; "digest": string; "mcp"?: Array<SchemaCoreImageMCPInfo>; "name": string; "skills"?: Array<string>; "tags"?: Array<string> }
 export type SchemaCoreImageMCPInfo = { "command": string; "name": string }
-export type SchemaCoreImageResourceRef = { "kind": string; "path": string; "revision": string; "source_id": string }
 export type SchemaCoreIterationEnvironmentChange = { "add"?: Array<SchemaCoreIterationResourceRef>; "approved_mcp"?: Array<SchemaCoreIterationResourceRef>; "expected"?: Array<SchemaCoreIterationResourceRef>; "remove"?: Array<SchemaCoreIterationResourceRef>; "revision"?: string }
 export type SchemaCoreIterationEvent = { "Call"?: string; "Category"?: string; "Choices": Array<string> | null; "Command"?: string; "Detail"?: string; "DurationMS"?: bigint; "ExitCode"?: number; "ItemID": string; "Kind": string; "Options"?: Array<SchemaCoreIterationPermissionOption>; "OutputPreview"?: string; "PermissionID": string; "RequestID": string; "Seq": bigint; "SessionID": string; "Status": string; "Text": string; "client_request_id"?: string }
 export type SchemaCoreIterationIteration = { "agent": string; "cwd"?: string; "delivery"?: string; "digest": string; "effort"?: string; "ended_at"?: string; "error_code"?: string; "error_message"?: string; "execution_mode"?: string; "exit_code": number; "forked"?: boolean; "harness"?: string; "id": string; "letters"?: Array<bigint>; "model"?: string; "permission_mode"?: string; "reason"?: string; "session_id"?: string; "session_policy"?: string; "started_at": string; "status": string; "thread_id"?: string; "trigger": string; "turn_id"?: string }
@@ -22,16 +21,6 @@ export type SchemaCoreIterationKeyItem = { "key"?: string; "text"?: string }
 export type SchemaCoreIterationPermissionOption = { "decision": string; "id": string; "label": string; "scope": string }
 export type SchemaCoreIterationResourceRef = { "kind": string; "path": string; "revision": string; "source_id": string }
 export type SchemaCoreIterationStatusResult = { "iteration_id"?: string; "pid": number; "running": boolean; "started_at": string }
-export type SchemaCoreLibraryFileChange = { "path": string; "sha256": string; "size": bigint; "status": string }
-export type SchemaCoreLibraryLibraryEntry = { "command"?: string; "description"?: string; "name": string; "ref": SchemaCoreLibraryResourceRef; "status": string; "writable": boolean }
-export type SchemaCoreLibraryLibraryIssue = { "message": string; "source_id": string }
-export type SchemaCoreLibraryLibraryPage = { "entries": Array<SchemaCoreLibraryLibraryEntry> | null; "issues": Array<SchemaCoreLibraryLibraryIssue> | null; "next"?: string; "sources": Array<SchemaCoreLibraryLibrarySource> | null }
-export type SchemaCoreLibraryLibrarySource = { "branch"?: string; "harness"?: string; "id": string; "kind": string; "name": string; "revision"?: string; "upstream"?: string; "writable": boolean }
-export type SchemaCoreLibraryPublishResult = { "branch": string; "commit": string; "upstream": string }
-export type SchemaCoreLibraryResourceDetail = { "args"?: Array<string>; "branch"?: string; "changes"?: Array<SchemaCoreLibraryFileChange>; "entry": SchemaCoreLibraryLibraryEntry; "files": Array<SchemaCoreLibraryResourceFile> | null; "head"?: string; "origin"?: SchemaCoreLibraryResourceRef; "repository"?: string; "upstream"?: string }
-export type SchemaCoreLibraryResourceDraft = { "exclusions"?: Array<string>; "expected_revision"?: string; "files": Array<SchemaCoreLibraryResourceFile> | null; "kind": string; "name": string; "path"?: string; "source_id": string }
-export type SchemaCoreLibraryResourceFile = { "base64"?: string; "content": string; "executable"?: boolean; "omitted"?: boolean; "path": string }
-export type SchemaCoreLibraryResourceRef = { "kind": string; "path": string; "revision": string; "source_id": string }
 export type SchemaCoreMailLetter = { "created": string; "deadline"?: string; "from": string; "id": bigint; "in_reply_to"?: bigint; "iteration_id"?: string; "kind": string; "read": boolean; "status": string; "subject": string; "text": string; "thread": bigint; "to": string }
 export type SchemaCoreModuleAPIDependencies = { "optional"?: Record<string, string>; "required"?: Record<string, string> }
 export type SchemaCoreModuleBinding = { "command"?: SchemaCoreModuleCommand; "method": string; "name": string; "operation"?: SchemaCoreModuleOperationSchema }
@@ -112,7 +101,7 @@ export type CoreHarnessInspectParams = { "cwd"?: string; "mode"?: ("session" | "
 export type CoreHarnessInspectResult = SchemaCoreHarnessInspection
 export type CoreHarnessListParams = Record<string, never>
 export type CoreHarnessListResult = Array<SchemaCoreHarnessCapabilities> | null
-export type CoreImageBuildParams = { "library_ref"?: SchemaCoreImageResourceRef; "name": string; "no_cache"?: boolean; "replace_digest"?: string; "source": string; "tags"?: Array<string> }
+export type CoreImageBuildParams = { "name": string; "no_cache"?: boolean; "source": string; "tags"?: Array<string> }
 export type CoreImageBuildResult = SchemaCoreImageInfo
 export type CoreImageInspectParams = { "ref": string }
 export type CoreImageInspectResult = SchemaCoreImageInfo
@@ -148,26 +137,6 @@ export type CoreIterationStartParams = { "environment"?: SchemaCoreIterationEnvi
 export type CoreIterationStartResult = SchemaCoreIterationIteration
 export type CoreIterationStatusParams = { "id": string }
 export type CoreIterationStatusResult = SchemaCoreIterationStatusResult
-export type CoreLibraryCommitParams = { "expected_revision": string; "message": string; "paths": Array<string>; "ref": SchemaCoreLibraryResourceRef }
-export type CoreLibraryCommitResult = SchemaCoreLibraryPublishResult
-export type CoreLibraryCopyParams = { "name"?: string; "ref": SchemaCoreLibraryResourceRef; "target_id": string }
-export type CoreLibraryCopyResult = SchemaCoreLibraryLibraryEntry
-export type CoreLibraryImageFromThreadParams = { "id": string; "instructions"?: string; "name": string; "resources"?: Array<SchemaCoreLibraryResourceRef> }
-export type CoreLibraryImageFromThreadResult = SchemaCoreLibraryResourceDraft
-export type CoreLibraryInspectParams = { "kind": string; "path": string; "revision": string; "source_id": string }
-export type CoreLibraryInspectResult = SchemaCoreLibraryResourceDetail
-export type CoreLibraryListParams = { "cursor"?: string; "cwd"?: string; "harness"?: string; "kind"?: string; "query"?: string; "source_id"?: string }
-export type CoreLibraryListResult = SchemaCoreLibraryLibraryPage
-export type CoreLibraryPushParams = { "branch": string; "commit": string; "expected_head": string; "source_id": string }
-export type CoreLibraryPushResult = SchemaCoreLibraryPublishResult
-export type CoreLibrarySaveParams = { "exclusions"?: Array<string>; "expected_revision"?: string; "files": Array<SchemaCoreLibraryResourceFile> | null; "kind": string; "name": string; "path"?: string; "source_id": string }
-export type CoreLibrarySaveResult = SchemaCoreLibraryLibraryEntry
-export type CoreLibrarySourceAddParams = { "address": string; "branch"?: string; "kind": ("dir" | "git" | "url" | "registry"); "name": string; "writable"?: boolean }
-export type CoreLibrarySourceAddResult = SchemaCoreLibraryLibrarySource
-export type CoreLibrarySourceRefreshParams = { "source_id": string }
-export type CoreLibrarySourceRefreshResult = SchemaCoreLibraryLibrarySource
-export type CoreLibrarySourceRemoveParams = { "confirmed": boolean; "source_id": string }
-export type CoreLibrarySourceRemoveResult = SchemaCoreLibraryLibrarySource
 export type CoreMailListParams = { "after"?: bigint; "sent"?: boolean; "thread"?: bigint }
 export type CoreMailListResult = Array<SchemaCoreMailLetter> | null
 export type CoreMailReadParams = { "id": bigint }
@@ -374,7 +343,6 @@ const components = {
     }
   },
   "core.image.MCPInfo": true,
-  "core.image.ResourceRef": true,
   "core.iteration.EnvironmentChange": {
     "properties": {
       "add": {
@@ -450,73 +418,6 @@ const components = {
   "core.iteration.PermissionOption": true,
   "core.iteration.ResourceRef": true,
   "core.iteration.StatusResult": true,
-  "core.library.FileChange": {
-    "properties": {
-      "size": {
-        "format": "int64"
-      }
-    }
-  },
-  "core.library.LibraryEntry": {
-    "properties": {
-      "ref": {
-        "$ref": "#/components/schemas/core.library.ResourceRef"
-      }
-    }
-  },
-  "core.library.LibraryIssue": true,
-  "core.library.LibraryPage": {
-    "properties": {
-      "entries": {
-        "items": {
-          "$ref": "#/components/schemas/core.library.LibraryEntry"
-        }
-      },
-      "issues": {
-        "items": {
-          "$ref": "#/components/schemas/core.library.LibraryIssue"
-        }
-      },
-      "sources": {
-        "items": {
-          "$ref": "#/components/schemas/core.library.LibrarySource"
-        }
-      }
-    }
-  },
-  "core.library.LibrarySource": true,
-  "core.library.PublishResult": true,
-  "core.library.ResourceDetail": {
-    "properties": {
-      "changes": {
-        "items": {
-          "$ref": "#/components/schemas/core.library.FileChange"
-        }
-      },
-      "entry": {
-        "$ref": "#/components/schemas/core.library.LibraryEntry"
-      },
-      "files": {
-        "items": {
-          "$ref": "#/components/schemas/core.library.ResourceFile"
-        }
-      },
-      "origin": {
-        "$ref": "#/components/schemas/core.library.ResourceRef"
-      }
-    }
-  },
-  "core.library.ResourceDraft": {
-    "properties": {
-      "files": {
-        "items": {
-          "$ref": "#/components/schemas/core.library.ResourceFile"
-        }
-      }
-    }
-  },
-  "core.library.ResourceFile": true,
-  "core.library.ResourceRef": true,
   "core.mail.Letter": {
     "properties": {
       "id": {
@@ -957,7 +858,7 @@ export function createCoreClient(c: RpcClient) {
         list: async (p: CoreHarnessListParams, options?: CallOptions) => c.call<CoreHarnessListResult>("core.harness.list", p, version, options, codec<CoreHarnessListResult>({"items":{"$ref":"#/components/schemas/core.harness.Capabilities"}}, components)),
       },
       image: {
-        build: async (p: CoreImageBuildParams, options?: CallOptions) => c.call<CoreImageBuildResult>("core.image.build", codec<CoreImageBuildParams>({"properties":{"library_ref":{"$ref":"#/components/schemas/core.image.ResourceRef"}}}, components)(structuredClone(p)), p.library_ref === undefined && p.replace_digest === undefined ? version : "1.13.0", options, codec<CoreImageBuildResult>({"$ref":"#/components/schemas/core.image.Info"}, components)),
+        build: async (p: CoreImageBuildParams, options?: CallOptions) => c.call<CoreImageBuildResult>("core.image.build", p, version, options, codec<CoreImageBuildResult>({"$ref":"#/components/schemas/core.image.Info"}, components)),
         inspect: async (p: CoreImageInspectParams, options?: CallOptions) => c.call<CoreImageInspectResult>("core.image.inspect", p, version, options, codec<CoreImageInspectResult>({"$ref":"#/components/schemas/core.image.Info"}, components)),
         list: async (p: CoreImageListParams, options?: CallOptions) => c.call<CoreImageListResult>("core.image.list", p, version, options, codec<CoreImageListResult>({"items":{"$ref":"#/components/schemas/core.image.Info"}}, components)),
         pull: async (p: CoreImagePullParams, options?: CallOptions) => c.call<CoreImagePullResult>("core.image.pull", p, p.replace_digest === undefined ? version : "1.13.0", options, codec<CoreImagePullResult>({"$ref":"#/components/schemas/core.image.Info"}, components)),
@@ -983,22 +884,6 @@ export function createCoreClient(c: RpcClient) {
         sendKeys: async (p: CoreIterationSendKeysParams, options?: CallOptions) => c.call<CoreIterationSendKeysResult>("core.iteration.send-keys", codec<CoreIterationSendKeysParams>({"properties":{"items":{"items":{"$ref":"#/components/schemas/core.iteration.KeyItem"}}}}, components)(structuredClone(p)), version, options),
         start: async (p: CoreIterationStartParams, options?: CallOptions) => c.call<CoreIterationStartResult>("core.iteration.start", codec<CoreIterationStartParams>({"properties":{"environment":{"$ref":"#/components/schemas/core.iteration.EnvironmentChange"}}}, components)(structuredClone(p)), p.environment === undefined ? version : "1.13.0", options, codec<CoreIterationStartResult>({"$ref":"#/components/schemas/core.iteration.Iteration"}, components)),
         status: async (p: CoreIterationStatusParams, options?: CallOptions) => c.call<CoreIterationStatusResult>("core.iteration.status", p, version, options, codec<CoreIterationStatusResult>({"$ref":"#/components/schemas/core.iteration.StatusResult"}, components)),
-      },
-      library: {
-        image: {
-          fromThread: async (p: CoreLibraryImageFromThreadParams, options?: CallOptions) => c.call<CoreLibraryImageFromThreadResult>("core.library.image.fromThread", codec<CoreLibraryImageFromThreadParams>({"properties":{"resources":{"items":{"$ref":"#/components/schemas/core.library.ResourceRef"}}}}, components)(structuredClone(p)), "1.13.0", options, codec<CoreLibraryImageFromThreadResult>({"$ref":"#/components/schemas/core.library.ResourceDraft"}, components)),
-        },
-        source: {
-          add: async (p: CoreLibrarySourceAddParams, options?: CallOptions) => c.call<CoreLibrarySourceAddResult>("core.library.source.add", p, "1.13.0", options, codec<CoreLibrarySourceAddResult>({"$ref":"#/components/schemas/core.library.LibrarySource"}, components)),
-          refresh: async (p: CoreLibrarySourceRefreshParams, options?: CallOptions) => c.call<CoreLibrarySourceRefreshResult>("core.library.source.refresh", p, "1.13.0", options, codec<CoreLibrarySourceRefreshResult>({"$ref":"#/components/schemas/core.library.LibrarySource"}, components)),
-          remove: async (p: CoreLibrarySourceRemoveParams, options?: CallOptions) => c.call<CoreLibrarySourceRemoveResult>("core.library.source.remove", p, "1.13.0", options, codec<CoreLibrarySourceRemoveResult>({"$ref":"#/components/schemas/core.library.LibrarySource"}, components)),
-        },
-        commit: async (p: CoreLibraryCommitParams, options?: CallOptions) => c.call<CoreLibraryCommitResult>("core.library.commit", codec<CoreLibraryCommitParams>({"properties":{"ref":{"$ref":"#/components/schemas/core.library.ResourceRef"}}}, components)(structuredClone(p)), "1.13.0", options, codec<CoreLibraryCommitResult>({"$ref":"#/components/schemas/core.library.PublishResult"}, components)),
-        copy: async (p: CoreLibraryCopyParams, options?: CallOptions) => c.call<CoreLibraryCopyResult>("core.library.copy", codec<CoreLibraryCopyParams>({"properties":{"ref":{"$ref":"#/components/schemas/core.library.ResourceRef"}}}, components)(structuredClone(p)), "1.13.0", options, codec<CoreLibraryCopyResult>({"$ref":"#/components/schemas/core.library.LibraryEntry"}, components)),
-        inspect: async (p: CoreLibraryInspectParams, options?: CallOptions) => c.call<CoreLibraryInspectResult>("core.library.inspect", p, "1.13.0", options, codec<CoreLibraryInspectResult>({"$ref":"#/components/schemas/core.library.ResourceDetail"}, components)),
-        list: async (p: CoreLibraryListParams, options?: CallOptions) => c.call<CoreLibraryListResult>("core.library.list", p, "1.13.0", options, codec<CoreLibraryListResult>({"$ref":"#/components/schemas/core.library.LibraryPage"}, components)),
-        push: async (p: CoreLibraryPushParams, options?: CallOptions) => c.call<CoreLibraryPushResult>("core.library.push", p, "1.13.0", options, codec<CoreLibraryPushResult>({"$ref":"#/components/schemas/core.library.PublishResult"}, components)),
-        save: async (p: CoreLibrarySaveParams, options?: CallOptions) => c.call<CoreLibrarySaveResult>("core.library.save", codec<CoreLibrarySaveParams>({"properties":{"files":{"items":{"$ref":"#/components/schemas/core.library.ResourceFile"}}}}, components)(structuredClone(p)), "1.13.0", options, codec<CoreLibrarySaveResult>({"$ref":"#/components/schemas/core.library.LibraryEntry"}, components)),
       },
       mail: {
         list: Object.assign(async (p: CoreMailListParams, options?: CallOptions) => c.call<CoreMailListResult>("core.mail.list", codec<CoreMailListParams>({"properties":{"after":{"format":"int64"},"thread":{"format":"int64"}}}, components)(structuredClone(p)), version, options, codec<CoreMailListResult>({"items":{"$ref":"#/components/schemas/core.mail.Letter"}}, components)), {

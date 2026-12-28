@@ -20,8 +20,8 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/imagekit/build"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/imgstore"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/paths"
-	"github.com/alekzonder/tariboy/next/libs/imagekit/stores"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/tfile"
+	"github.com/alekzonder/tariboy/next/libs/resourcekit/sources"
 	skill "github.com/alekzonder/tariboy/next/libs/skillkit"
 )
 
@@ -74,16 +74,18 @@ type LibraryPage struct {
 }
 
 type Catalog struct {
-	Registry stores.Registry
-	base     paths.Home
-	env      []string
+	Registry    stores.Registry
+	LocalImages func(context.Context) ([]imgstore.Entry, error)
+	NativeDirs  func(context.Context, string) (SkillDirs, error)
+	base        paths.Home
+	env         []string
 	// Resolve an earlier selection independently of the destination thread's cwd.
 	dirs sync.Map
 }
 
 func New(base string, env []string) *Catalog {
 	home := paths.Home(base)
-	return &Catalog{Registry: stores.Registry{Home: home.StoreWorkdir()}, base: home, env: env}
+	return &Catalog{Registry: stores.Registry{Home: home}, base: home, env: env}
 }
 
 type source struct {
@@ -96,10 +98,31 @@ func (c *Catalog) myStore() stores.Store {
 	return stores.Store{ID: "my", Kind: stores.KindDir, Name: "My Library", Source: filepath.Join(string(c.base), "library"), Writable: true}
 }
 
-func (c *Catalog) sources(q LibraryQuery) ([]source, error) {
+type SkillDirs struct {
+	Home    map[string][]string `json:"home"`
+	Project []string            `json:"project"`
+}
+
+func (c *Catalog) sources(ctx context.Context, q LibraryQuery) ([]source, error) {
 	my := c.myStore()
 	all := []source{{LibrarySource: LibrarySource{ID: my.ID, Name: my.Name, Kind: "local", Writable: true}, store: my}}
-	home, project := (harnesskit.Config{Env: c.env, Harness: q.Harness}).NativeSkillDirs()
+	native, err := c.nativeSources(ctx, q)
+	list, regErr := c.registeredSources(append(all, native...))
+	return list, errors.Join(err, regErr)
+}
+func (c *Catalog) nativeSources(ctx context.Context, q LibraryQuery) ([]source, error) {
+	var all []source
+	var home map[string][]string
+	var project []string
+	if c.NativeDirs != nil {
+		dirs, err := c.NativeDirs(ctx, q.Harness)
+		if err != nil {
+			return nil, err
+		}
+		home, project = dirs.Home, dirs.Project
+	} else {
+		home, project = (harnesskit.Config{Env: c.env, Harness: q.Harness}).NativeSkillDirs()
+	}
 	for _, name := range slices.Sorted(maps.Keys(home)) {
 		for _, dir := range home[name] {
 			id := fmt.Sprintf("home:%s:%x", name, sha256.Sum256([]byte(dir)))
@@ -120,6 +143,9 @@ func (c *Catalog) sources(q LibraryQuery) ([]source, error) {
 		}
 		all = append(all, s)
 	}
+	return all, nil
+}
+func (c *Catalog) registeredSources(all []source) ([]source, error) {
 	list, err := c.Registry.List()
 	for _, s := range list {
 		if !stores.ValidName(s.Name) || harnesskit.SensitiveText(s.Name) || harnesskit.SensitiveText(s.Ref) {
@@ -327,7 +353,7 @@ func (c *Catalog) Resolve(ctx context.Context, ref ResourceRef, q LibraryQuery) 
 	if cwd, ok := c.dirs.Load(ref.SourceID); ok {
 		q.CWD = cwd.(string)
 	}
-	all, _ := c.sources(q)
+	all, _ := c.sources(ctx, q)
 	for _, s := range all {
 		if s.ID != ref.SourceID || s.Kind == "images" || s.store.Kind == stores.KindRegistry {
 			continue
@@ -350,7 +376,7 @@ func (c *Catalog) Resolve(ctx context.Context, ref ResourceRef, q LibraryQuery) 
 	return Tree{}, errors.New("resource unavailable or revision changed")
 }
 
-func (c *Catalog) images(s source, add func(LibraryEntry) bool) error {
+func (c *Catalog) images(ctx context.Context, s source, add func(LibraryEntry) bool) error {
 	if s.store.Kind == stores.KindRegistry {
 		path := s.store.Source
 		if !imgstore.ValidRegistryRef(path) || harnesskit.SensitiveText(path) {
@@ -363,7 +389,10 @@ func (c *Catalog) images(s source, add func(LibraryEntry) bool) error {
 		add(LibraryEntry{Ref: ResourceRef{SourceID: s.ID, Kind: "image", Path: path, Revision: revision}, Name: filepath.Base(path), Status: "remote"})
 		return nil
 	}
-	entries, err := (imgstore.Store{Dir: c.base.ImagesDir(), Shared: true}).List()
+	if c.LocalImages == nil {
+		return nil
+	}
+	entries, err := c.LocalImages(ctx)
 	if err != nil {
 		return errors.New("local images unavailable")
 	}
@@ -394,9 +423,9 @@ func (c *Catalog) List(ctx context.Context, q LibraryQuery) (LibraryPage, error)
 		}
 		offset = n
 	}
-	all, err := c.sources(q)
+	all, err := c.sources(ctx, q)
 	if err != nil {
-		page.Issues = append(page.Issues, LibraryIssue{SourceID: "registry", Message: "Store registry unavailable"})
+		page.Issues = append(page.Issues, LibraryIssue{SourceID: "registry", Message: "Source registry unavailable"})
 	}
 	query := strings.ToLower(strings.TrimSpace(q.Query))
 	size, skip := 0, offset
@@ -431,7 +460,7 @@ func (c *Catalog) List(ctx context.Context, q LibraryQuery) (LibraryPage, error)
 		var issue error
 		if s.Kind == "images" || s.store.Kind == stores.KindRegistry {
 			if q.Kind == "" || q.Kind == "image" {
-				issue = c.images(s, add)
+				issue = c.images(ctx, s, add)
 			}
 		} else {
 			issue = c.visit(ctx, s, q, "", func(t Tree) bool { return add(t.Entry) })

@@ -71,8 +71,8 @@ type registryFile struct {
 	Stores  []Store `json:"stores"`
 }
 
-func (r Registry) file() string     { return filepath.Join(string(r.Home), "stores.json") }
-func (r Registry) lockFile() string { return filepath.Join(string(r.Home), "stores.lock") }
+func (r Registry) file() string     { return filepath.Join(string(r.Home), "sources.json") }
+func (r Registry) lockFile() string { return filepath.Join(string(r.Home), "sources.lock") }
 
 // Root is empty for an OCI reference, which has no checkout.
 func (r Registry) Root(s Store) string {
@@ -82,7 +82,7 @@ func (r Registry) Root(s Store) string {
 	if s.Kind == KindDir {
 		return s.Source
 	}
-	return filepath.Join(r.Home.StoresDir(), s.Name)
+	return filepath.Join(r.Checkouts(), s.Name)
 }
 
 // ValidName reports whether name is a legal Store name.
@@ -261,7 +261,7 @@ func (r Registry) Materialize(ctx context.Context, name, source, ref string) (St
 	if err := r.checkParent(); err != nil {
 		return Store{}, err
 	}
-	dest := filepath.Join(r.Home.StoresDir(), name)
+	dest := filepath.Join(r.Checkouts(), name)
 	if _, err := os.Lstat(dest); err == nil {
 		return Store{}, fmt.Errorf("managed Store path exists: %s", dest)
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -337,7 +337,7 @@ func (r Registry) download(ctx context.Context, url, dest string) error {
 }
 
 func (r Registry) checkParent() error {
-	fi, err := os.Lstat(r.Home.StoresDir())
+	fi, err := os.Lstat(r.Checkouts())
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -354,8 +354,8 @@ func (r Registry) checkParent() error {
 // directory. A symlink is removed itself, never followed.
 func (r Registry) removeOwn(path string) error {
 	path = filepath.Clean(path)
-	if filepath.Dir(path) != filepath.Clean(r.Home.StoresDir()) || strings.HasPrefix(filepath.Base(path), "..") {
-		return fmt.Errorf("refusing to remove %s outside %s", path, r.Home.StoresDir())
+	if filepath.Dir(path) != filepath.Clean(r.Checkouts()) || strings.HasPrefix(filepath.Base(path), "..") {
+		return fmt.Errorf("refusing to remove %s outside %s", path, r.Checkouts())
 	}
 	if err := r.checkParent(); err != nil {
 		return err
@@ -424,8 +424,8 @@ func (r Registry) RefreshArchive(ctx context.Context, s Store) error {
 		return err
 	}
 	root := r.Root(s)
-	fresh := filepath.Join(r.Home.StoresDir(), "."+s.Name+".new")
-	old := filepath.Join(r.Home.StoresDir(), "."+s.Name+".old")
+	fresh := filepath.Join(r.Checkouts(), "."+s.Name+".new")
+	old := filepath.Join(r.Checkouts(), "."+s.Name+".old")
 	_ = r.removeOwn(fresh)
 	_ = r.removeOwn(old)
 	if err := r.download(ctx, s.Source, fresh); err != nil {
@@ -560,3 +560,5 @@ func ParseSelector(s string) (Selector, bool) {
 	}
 	return Selector{Store: store, Name: name}, true
 }
+
+func (r Registry) Checkouts() string { return filepath.Join(string(r.Home), "checkouts") }

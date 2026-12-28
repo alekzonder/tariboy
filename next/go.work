@@ -14,9 +14,11 @@ use (
 	./libs/moduleproto
 	./libs/operationkit
 	./libs/promptkit
+	./libs/resourcekit
 	./libs/rpckit
 	./libs/skillkit
 	./modules/echo
+	./modules/library
 	./modules/tasks
 	./modules/ui
 )

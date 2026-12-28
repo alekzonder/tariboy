@@ -341,7 +341,7 @@ func TestRemoveDoesNotFollowSymlinkOrEscape(t *testing.T) {
 		t.Fatal("symlink left behind")
 	}
 	// A hand-edited registry with an escaping name is refused.
-	write(t, filepath.Join(string(r.Home), "stores.json"), `{"version":1,"stores":[{"name":"../evil","kind":"git","source":"x"}]}`)
+	write(t, filepath.Join(string(r.Home), "sources.json"), `{"version":1,"stores":[{"name":"../evil","kind":"git","source":"x"}]}`)
 	if err := r.Remove("../evil"); err == nil {
 		t.Fatal("escaping name removed")
 	}
@@ -374,7 +374,7 @@ func TestPathLikeSourceNeverBecomesOwnerRepo(t *testing.T) {
 
 func TestCorruptRegistryFailsAndStaysUntouched(t *testing.T) {
 	r, _ := newRegistry(t, nil)
-	file := filepath.Join(string(r.Home), "stores.json")
+	file := filepath.Join(string(r.Home), "sources.json")
 	write(t, file, "{not json")
 	if _, err := r.List(); err == nil {
 		t.Fatal("List accepted corrupt registry")

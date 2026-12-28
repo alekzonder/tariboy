@@ -96,8 +96,8 @@ trusted packages. JavaScript from a module shares the application's access.
 An operation binding declares a typed command, stage identifiers with
 public labels and a public result schema. Register the operation handler
 before connecting. The host checks the launch, operation ID and stage
-before recording progress. Only declared integer and boolean result
-fields enter history. A lost provider or invalid result can leave side
+before recording progress. Only declared integer, boolean and `sha256` result
+fields enter history. A digest must be 64 lowercase hexadecimal characters. A lost provider or invalid result can leave side
 effects. Inspect the provider state before retrying.
 
 The operator CLI binds installation approval to the previewed package
@@ -240,3 +240,17 @@ Prepare immediately before use. The runtime keeps the last 1024 prepared
 selections in memory. Prepare again after eviction or provider restart.
 Already connected resources remain available after disabling the provider
 while its data stays in place. Purging that data can prevent resume.
+
+## Building images from resources
+
+Module API 1.3 adds four independent method grants.
+
+- `core.harness.skills` returns the installed harness profile skill directories
+  and project directory names from harnesskit. It exposes local paths.
+- `core.thread.resources` returns the working directory, image digest and
+  resource metadata for a thread. Conversation history stays private.
+- `core.image.list` lists images in the daemon's local image store.
+- `core.image.build` builds from a root below the calling module's data
+  directory. Supply the relative source directory, reviewed layer hashes,
+  name and tag. Replacing a tag requires its current digest. Core verifies
+  the layers before committing the tag. Registry credentials stay in Core.

@@ -100,6 +100,7 @@ ui-check: ui-test
 	npm run lint
 
 ui-e2e: build-core
+	$(MAKE) build-module library
 	bash scripts/ui-host-test.sh "$(abspath $(BINDIR))"
 	npx --no-install playwright test -c ui/playground/playwright.config.ts
 	TARIBOY_BROWSER_BIN="$(abspath $(BINDIR))" npx --no-install playwright test -c ui/playwright.config.ts
@@ -165,6 +166,7 @@ backend-tests: npm-deps
 	bash scripts/core-consumer-test.sh
 	bash scripts/echo-test.sh
 	bash scripts/tasks-test.sh
+	bash scripts/library-test.sh
 	python3 scripts/daemon-test.py
 	python3 scripts/threads-test.py
 	bash scripts/autonomous-e2e.sh

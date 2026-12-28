@@ -13,10 +13,11 @@ import {
   WorkspaceProvider,
   type DataHost,
 } from "@tariboy/ui-sdk";
+
 import type {
-  CoreLibraryListResult,
-  CoreLibraryInspectParams,
-} from "@tariboy/core-client";
+  CatalogListResult,
+  CatalogInspectParams,
+} from "@tariboy/library-client";
 import { Library } from "./index";
 
 afterEach(cleanup);
@@ -46,7 +47,7 @@ function setup() {
     writable: !!sources.find((s) => s.id === source_id)?.writable,
     ...(kind === "mcp" ? { command: "bin/server" } : {}),
   }));
-  const page: CoreLibraryListResult = { sources, entries, issues: [] };
+  const page: CatalogListResult = { sources, entries, issues: [] };
   const state = {
     profileId: "1",
     loading: false,
@@ -55,20 +56,22 @@ function setup() {
   };
   const call = vi.fn(
     async (method: string, params: unknown): Promise<unknown> => {
-      if (method === "core.library.save") return entries[0];
+      if (method === "library.catalog.prepare")
+        return (params as { ref: unknown }).ref;
+      if (method === "library.catalog.save") return entries[0];
       throw Error("Rejected " + method + String(params));
     },
   );
   const read = vi.fn(
-    (method: string, params: CoreLibraryInspectParams, id: string) => {
+    (method: string, params: CatalogInspectParams, id: string) => {
       if (!id) return {};
-      if (method === "core.library.list" && state.loading)
+      if (method === "library.catalog.list" && state.loading)
         return { isLoading: true };
-      if (method === "core.library.list")
+      if (method === "library.catalog.list")
         return state.offline
           ? { error: new Error("Server offline") }
           : { data: id === "A" ? page : { sources, entries: [], issues: [] } };
-      if (method === "core.library.inspect")
+      if (method === "library.catalog.inspect")
         return {
           data: {
             entry: entries.find(
@@ -128,12 +131,12 @@ function setup() {
     connection: () => ({
       status: "connected",
       profileId: state.profileId,
-      apis: { core: state.compatible ? "1.13.0" : "1.12.0" },
+      apis: { core: "1.13.0", library: state.compatible ? "1.0.0" : undefined },
     }),
     rpc: () => ({ call }),
     useRead: (
       { method }: { method: string },
-      params: CoreLibraryInspectParams,
+      params: CatalogInspectParams,
       { serverId }: { serverId: string },
     ) => read(method, params, serverId),
     useWatches: () => [{ data: { items: [] } }],
@@ -235,20 +238,24 @@ test("MCP confirmation uses the inspected arguments and exact revision", async (
   );
   expect(open).not.toHaveBeenCalled();
 });
-test("creates a skill without a description", async () => {
+test("requires a description for skills", async () => {
   const { call } = setup();
   click("New skill");
   fill("Name", "demo");
   fill("Instructions", "Review changes");
   click("Save skill");
+  expect(call).not.toHaveBeenCalled();
+  fill("Description", "Check patches");
+  click("Save skill");
   await waitFor(() =>
     expect(call).toHaveBeenCalledWith(
-      "core.library.save",
+      "library.catalog.save",
       expect.objectContaining({
         files: [
           {
             path: "SKILL.md",
-            content: '---\nname: "demo"\n---\n\nReview changes',
+            content:
+              '---\nname: "demo"\ndescription: "Check patches"\n---\n\nReview changes',
           },
         ],
       }),
@@ -264,7 +271,7 @@ test("edits retain path and revision", async () => {
   click("Save changes");
   await waitFor(() =>
     expect(call).toHaveBeenCalledWith(
-      "core.library.save",
+      "library.catalog.save",
       expect.objectContaining({
         source_id: "my",
         path: "skills/code-review",
@@ -299,12 +306,11 @@ test("building over a tag requires confirmation tied to its digest", async () =>
   fireEvent.click(screen.getByLabelText("Replace this local tag"));
   click("Build locally");
   expect(call).toHaveBeenCalledWith("daemon.operation.start", {
-    method: "core.image.build",
+    method: "library.image.build",
     params: {
-      source: "library",
       name: "reviewer",
-      tags: ["trial"],
-      library_ref: entries[2].ref,
+      tag: "trial",
+      ref: entries[2].ref,
       replace_digest: "changed",
     },
   });
@@ -318,7 +324,7 @@ test("Git commits only checked repository paths before a separate push", async (
   expect(call).not.toHaveBeenCalled();
   fireEvent.click(screen.getByLabelText(/images\/reviewer\/Tariboyfile.yaml/));
   click("Commit");
-  expect(call).toHaveBeenCalledWith("core.library.commit", {
+  expect(call).toHaveBeenCalledWith("library.catalog.commit", {
     ref: entries[2].ref,
     expected_revision: "head",
     message: "Update reviewer",
@@ -328,7 +334,7 @@ test("Git commits only checked repository paths before a separate push", async (
   click("Back to item");
   click("Push commit");
   click("Push commit");
-  expect(call).toHaveBeenLastCalledWith("core.library.push", {
+  expect(call).toHaveBeenLastCalledWith("library.catalog.push", {
     source_id: "team",
     branch: "main",
     commit: "head",
@@ -440,3 +446,28 @@ test.each(["Refresh", "Remove source"])(
     expect(screen.getByDisplayValue("unsaved")).toBeTruthy();
   },
 );
+
+test("preparing a skill cannot authorize an unrelated MCP or a changed revision", async () => {
+  const { prepareResource } = await import("./api");
+  const ref = {
+    kind: "skill",
+    source_id: "my",
+    path: "skills/demo",
+    revision: "1",
+  };
+  const expected = { ...ref, source_id: "module:library:my" };
+  const call = vi.fn().mockResolvedValue(expected);
+  const prepare = prepareResource.bind({
+    call,
+  } as unknown as import("@tariboy/client").RpcClient);
+  await expect(prepare({ ref })).resolves.toEqual(expected);
+  for (const change of [
+    { kind: "mcp" },
+    { path: "other" },
+    { revision: "2" },
+    { source_id: "module:other:my" },
+  ]) {
+    call.mockResolvedValue({ ...expected, ...change });
+    await expect(prepare({ ref })).rejects.toThrow(/selection/);
+  }
+});

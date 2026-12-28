@@ -6,12 +6,13 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/alekzonder/tariboy/next/libs/imagekit/stores"
+	"github.com/alekzonder/tariboy/next/libs/resourcekit/sources"
 )
 
 // Native lists only the installed harness's profile and project skills.
-func (c *Catalog) Native(ctx context.Context, q LibraryQuery) ([]LibraryEntry, error) {
-	all, _ := c.sources(q)
+func Native(ctx context.Context, env []string, q LibraryQuery) ([]LibraryEntry, error) {
+	c := Catalog{env: env}
+	all, _ := c.nativeSources(ctx, q)
 	var result []LibraryEntry
 	for _, s := range all {
 		if len(s.native) == 0 {

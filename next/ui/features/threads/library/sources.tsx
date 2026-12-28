@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
-import type { CoreLibrarySourceAddParams } from "@tariboy/core-client";
+
+import type { SourceAddParams } from "@tariboy/library-client";
 import { useMutation } from "@tariboy/ui-sdk";
 import {
   Button,
@@ -62,7 +63,7 @@ export function Sources({ sources, scope, browse, add }: Selection) {
           <Layers />
           All sources
         </ListItem>
-        {["On this server", "Stores", "Registries"].map((title, i) => {
+        {["On this server", "Sources", "Registries"].map((title, i) => {
           const items = sources.filter((s) => group(s.kind) === i);
           return (
             items.length > 0 && (
@@ -187,7 +188,7 @@ export function SourceForm({
   done: (id: string) => void;
 }) {
   const add = useMutation(sourceAdd, { serverId });
-  const [kind, pick] = useState<CoreLibrarySourceAddParams["kind"]>("git");
+  const [kind, pick] = useState<SourceAddParams["kind"]>("git");
   const [name, set] = useState("");
   const [address, url] = useState("");
   const [branch, ref] = useState("main");
@@ -275,7 +276,7 @@ export function SourceForm({
       {kind === "dir" && (
         <p>
           Enter an absolute path to an existing directory under
-          TARIBOY_BASE_DIR/sources/ on the server.
+          TARIBOY_BASE_DIR/modules/library/data/sources/ on the server.
         </p>
       )}
       {kind === "git" && (

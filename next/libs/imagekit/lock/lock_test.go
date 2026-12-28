@@ -66,7 +66,7 @@ func TestPathFor(t *testing.T) {
 			t.Fatalf("read-only: %s", got)
 		}
 	}
-	inStore := filepath.Join(home.StoresDir(), "s", "img")
+	inStore := filepath.Join(string(home), "modules", "sample", "data", "s", "img")
 	os.MkdirAll(inStore, 0o755)
 	got := PathFor(inStore, home)
 	if filepath.Dir(got) != filepath.Join(string(home), "locks") {

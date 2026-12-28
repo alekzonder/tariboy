@@ -11,13 +11,14 @@ import { Fields } from "../create";
 import { threadCreate } from "../api";
 import {
   libraryList,
+  prepareResource,
   sameResource,
   threadConfigure,
   threadEnvironment,
   type Entry,
 } from "./api";
 
-function change({ ref }: Entry) {
+function change(ref: Entry["ref"]) {
   return { add: [ref], ...(ref.kind === "mcp" ? { approved_mcp: [ref] } : {}) };
 }
 type Props = {
@@ -84,6 +85,7 @@ function Existing({
     { id },
     { serverId },
   );
+  const prepare = useMutation(prepareResource, { serverId });
   const configure = useMutation(threadConfigure, { serverId });
   const button = useRef<HTMLDivElement>(null);
   if (error) return <p role="alert">{error.message}</p>;
@@ -117,13 +119,18 @@ function Existing({
       )}
       <Button
         variant="action"
-        busy={configure.isPending}
+        busy={configure.isPending || prepare.isPending}
         onClick={() =>
-          configure
-            .mutate({
-              id,
-              environment: { revision: data.revision, ...change(entry) },
-            })
+          prepare
+            .mutate({ ref: entry.ref })
+            .then(
+              (ref) =>
+                button.current &&
+                configure.mutate({
+                  id,
+                  environment: { revision: data.revision, ...change(ref) },
+                }),
+            )
             .then(
               () => {
                 if (button.current) open();
@@ -134,6 +141,7 @@ function Existing({
       >
         {entry.ref.kind === "mcp" ? "Allow and connect" : "Connect to thread"}
       </Button>
+      {prepare.error && <p role="alert">{prepare.error.message}</p>}
       {configure.error && <p role="alert">{configure.error.message}</p>}
     </div>
   );
@@ -181,6 +189,9 @@ function NewThread({ entry, serverId, threads }: Omit<Props, "error">) {
                 "Choose a matching harness and directory or copy to My Library.",
               );
           }
+          const env = native
+            ? undefined
+            : change(await prepareResource.bind(rpc)({ ref: entry.ref }));
           if (!form.isConnected) return;
           const { id } = await create.mutate({
             cwd,
@@ -189,7 +200,7 @@ function NewThread({ entry, serverId, threads }: Omit<Props, "error">) {
             title: read("title"),
             model: read("model"),
             effort: read("effort"),
-            environment: native ? undefined : change(entry),
+            environment: env,
           });
           if (form.isConnected)
             nav.open("core.thread", { serverId, params: { id } });

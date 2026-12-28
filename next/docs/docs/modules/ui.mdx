@@ -121,7 +121,7 @@ launch starts a new conversation. See [execution modes](../architecture/iteratio
 
 ## Library
 
-Use a server with **Core API 1.13** or later. The API version is independent
+Enable the [Library module](index.mdx#library) on the server. The API version is independent
 of the distribution version. Choose **Library** in the sidebar and verify the
 server name before making changes. Search all sources or select one first.
 Entries with the same name can come from different sources. Open an entry to
@@ -135,10 +135,10 @@ check its path, revision, contents and available actions.
   directory here changes discovery only.
 - **Add source** registers a server directory, Git branch, read-only archive
   or a specific Registry image. For new directories use an existing absolute
-  path below `TARIBOY_BASE_DIR/sources`. Existing configured Stores still work.
+  path below `TARIBOY_BASE_DIR/modules/library/data/sources`.
   Refresh a failed source to retry. Save local edits and publish outstanding
   commits before replacing or removing a managed checkout.
-- For Git, **Publish to Store** copies source files. Review the branch and
+- For Git, **Publish to Source** copies source files. Review the branch and
   select the exact files to commit. **Push commit** publishes local commits
   separately. A refused push leaves your commits available for review.
   For a Registry, **Pull image** downloads a ready role. **Push to registry**

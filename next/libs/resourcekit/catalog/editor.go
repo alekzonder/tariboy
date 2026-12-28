@@ -17,8 +17,8 @@ import (
 
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/fsafe"
-	"github.com/alekzonder/tariboy/next/libs/imagekit/stores"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/tfile"
+	"github.com/alekzonder/tariboy/next/libs/resourcekit/sources"
 	skill "github.com/alekzonder/tariboy/next/libs/skillkit"
 	"github.com/google/uuid"
 	"gopkg.in/yaml.v3"
@@ -217,7 +217,7 @@ func (c *Catalog) write(ctx context.Context, d ResourceDraft, files []skill.File
 	}
 	unlock, err := c.Registry.Lock(ctx)
 	if err != nil {
-		return LibraryEntry{}, errors.New("store unavailable")
+		return LibraryEntry{}, errors.New("source unavailable")
 	}
 	defer unlock()
 	s, err := c.writable(ctx, d.SourceID)
@@ -258,12 +258,12 @@ func (c *Catalog) stage(ctx context.Context, s source, d ResourceDraft, files []
 	}
 	box, err := os.OpenRoot(parent)
 	if err != nil {
-		return LibraryEntry{}, errors.New("store unavailable")
+		return LibraryEntry{}, errors.New("source unavailable")
 	}
 	defer box.Close()
 	tmp := ".library-" + uuid.NewString()
 	if err = box.Mkdir(tmp, 0700); err != nil {
-		return LibraryEntry{}, errors.New("store is not writable")
+		return LibraryEntry{}, errors.New("source is not writable")
 	}
 	defer box.RemoveAll(tmp)
 	stage := filepath.Join(tmp, d.Name)

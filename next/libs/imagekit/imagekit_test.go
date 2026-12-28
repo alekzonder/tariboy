@@ -105,17 +105,6 @@ func TestRestoreAndPackageLocalSkill(t *testing.T) {
 
 func TestStoreAndBuildSource(t *testing.T) {
 	work, source := t.TempDir(), t.TempDir()
-	registry := StoreRegistry(work)
-	store, err := registry.Add(t.Context(), "local", source, "")
-	if err != nil || store.Kind != StoreDir {
-		t.Fatal(store, err)
-	}
-	if got, err := StoreRegistry(work).Get("local"); err != nil || got != store {
-		t.Fatal(got, err)
-	}
-	if !IsArchiveURL("https://example.test/role.tgz") || IsArchiveURL("http://example.test/role.tgz") {
-		t.Fatal("unexpected archive URL policy")
-	}
 	dir := filepath.Join(work, "images")
 	all, err := LockImages(dir)
 	if err != nil {

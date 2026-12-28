@@ -68,6 +68,7 @@ contain sensitive data. Set `proxy.transcript_bodies: false` to keep only metada
 
 Use [Tasks and Goal](docs/docs/modules/tasks.mdx) to delegate work through Mail.
 Build its optional server and ttasks client with `make build-module tasks`.
+Build [Library](docs/docs/modules/index.mdx#library) with `make build-module library` to manage sources and connect skills and MCP servers.
 Try [Echo](docs/docs/modules/index.mdx) with `make build-module echo`.
 Only install trusted modules. They execute with your OS permissions.
 

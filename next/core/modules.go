@@ -14,7 +14,9 @@ import (
 	"github.com/alekzonder/tariboy/next/core/internal/module"
 	"github.com/alekzonder/tariboy/next/core/internal/service"
 	"github.com/alekzonder/tariboy/next/core/internal/storage"
+	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/moduleproto"
+	catalog "github.com/alekzonder/tariboy/next/libs/resourcekit/catalog"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
@@ -154,6 +156,15 @@ func (r *Runtime) moduleMethods(owner *module.Session) (*rpckit.Registry, error)
 	var reg rpckit.Registry
 	err := errors.Join(
 		r.moduleThreads(&reg),
+		rpckit.Register(&reg, "core.harness.skills", func(ctx context.Context, p struct {
+			Harness string `json:"harness"`
+		}) (catalog.SkillDirs, error) {
+			home, project := (harnesskit.Config{Env: r.opts.Environment, Harness: p.Harness}).NativeSkillDirs()
+			return catalog.SkillDirs{Home: home, Project: project}, nil
+		}),
+		rpckit.Register(&reg, "core.thread.resources", r.moduleThreadResources),
+		rpckit.Register(&reg, "core.image.list", func(context.Context, struct{}) ([]Image, error) { return r.Images.List() }),
+		rpckit.Register(&reg, "core.image.build", r.moduleBuild(owner)),
 		rpckit.Register(&reg, threadPrepare, r.prepareResource(owner, threadPrepare)),
 		rpckit.Register(&reg, agentPrepare, r.prepareResource(owner, agentPrepare)),
 		rpckit.Register(&reg, "core.module.assets", func(ctx context.Context, in moduleAssetParams) ([]moduleproto.Asset, error) {

@@ -18,6 +18,7 @@ type OperationSchema struct {
 	Result map[string]string `json:"result"`
 }
 
+var sha256Hex = regexp.MustCompile(`^[a-f0-9]{64}$`)
 var privateKey = regexp.MustCompile(`(?i)secret|token|key|password|credential|authorization|sk-[a-z0-9_-]{10,}`)
 
 func (b Binding) validateCommand(owner string, tool bool) error {
@@ -44,7 +45,7 @@ func (o *OperationSchema) validate() error {
 		}
 	}
 	for name, kind := range o.Result {
-		if !identifier.MatchString(name) || privateKey.MatchString(name) || kind != "integer" && kind != "boolean" {
+		if !identifier.MatchString(name) || privateKey.MatchString(name) || kind != "integer" && kind != "boolean" && kind != "sha256" {
 			return errors.New("invalid operation result field")
 		}
 	}
@@ -65,6 +66,10 @@ func (o OperationSchema) PublicResult(raw json.RawMessage) (json.RawMessage, err
 	}
 	for name, kind := range o.Result {
 		switch v := values[name].(type) {
+		case string:
+			if kind != "sha256" || !sha256Hex.MatchString(v) {
+				return nil, invalid
+			}
 		case bool:
 			if kind != "boolean" {
 				return nil, invalid
