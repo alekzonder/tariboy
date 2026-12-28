@@ -9,7 +9,6 @@ import type {
   CoreThreadConfigureParams,
   CoreAgentGetResult,
 } from "@tariboy/core-client";
-import type { Composer } from "@tariboy/design-system";
 import { Slot } from "./navigation.tsx";
 
 type Change = CoreThreadConfigureParams["environment"];
@@ -18,7 +17,18 @@ export type FirstResources = {
   draft: string;
 };
 export type ComposerControls = {
-  completion?: ComponentProps<typeof Composer>["completion"];
+  completion?: Pick<
+    ComponentProps<"textarea">,
+    | "aria-activedescendant"
+    | "aria-autocomplete"
+    | "aria-controls"
+    | "onSelect"
+    | "onBlur"
+    | "onChange"
+    | "onKeyDown"
+    | "onCompositionStart"
+    | "onCompositionEnd"
+  >;
   change(text: string): void;
   prepare(action: (env?: Change) => void): void;
   firstResources(): FirstResources | undefined;

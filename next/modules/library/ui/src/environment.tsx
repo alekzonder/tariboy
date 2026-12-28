@@ -547,7 +547,7 @@ export function Suggestions() {
           if (!valid()) return;
           if (!sameResource(entry, result.entry))
             return report("Prompt changed. Refresh and try again.");
-          replace(result.body);
+          replace(result.body.replace(/\r\n?/g, "\n"));
         },
         (err) => {
           if (valid()) report(err.message);

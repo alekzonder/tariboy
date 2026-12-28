@@ -132,7 +132,8 @@ export function Prompt({
         const form = new FormData(e.currentTarget);
         const name = String(form.get("name"));
         const description = String(form.get("description"));
-        const text = String(form.get("body"));
+        const value = String(form.get("body"));
+        const text = value === body.replace(/\r\n?/g, "\n") ? body : value;
         await run(
           e.currentTarget,
           async () => {

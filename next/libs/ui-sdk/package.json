@@ -1,6 +1,6 @@
 {
   "name": "@tariboy/ui-sdk",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "type": "module",
   "files": ["dist"],
   "exports": {
@@ -14,7 +14,6 @@
   },
   "peerDependencies": {
     "@tariboy/core-client": "^0.1.0",
-    "@tariboy/design-system": "^0.1.0",
     "@tariboy/client": "^0.1.0",
     "@tariboy/http-client": "^0.1.0",
     "react": "^19.0.0"

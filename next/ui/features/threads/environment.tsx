@@ -4,6 +4,7 @@ import {
   type ComposerControls,
   type ComposerProps,
 } from "@tariboy/ui-sdk";
+import { Button } from "@tariboy/design-system";
 import { useEnvironmentDraft } from "./delivery";
 export type { FirstResources } from "@tariboy/ui-sdk";
 export type EnvironmentControls = ReturnType<typeof useEnvironment>;
@@ -46,17 +47,29 @@ export function useEnvironment(props: ComposerProps) {
       }
     },
   };
+  const orphaned = !!selection[0] && items.length === 0;
   const provider = () => each().find((c) => c.hasSelection) ?? each()[0];
   return {
     panel: (
-      <ContextSlot
-        name="composer.suggestions"
-        value={{ ...props, selection, connect }}
-      />
+      <>
+        {orphaned && (
+          <div role="alert">
+            The extension for this draft selection is unavailable. Reconnect or
+            discard the selection.{" "}
+            <Button type="button" onClick={() => selection[1]("")}>
+              Discard selection
+            </Button>
+          </div>
+        )}
+        <ContextSlot
+          name="composer.suggestions"
+          value={{ ...props, selection, connect }}
+        />
+      </>
     ),
     completion,
-    blocked: items.some((c) => c.blocked),
-    hasSelection: items.some((c) => c.hasSelection),
+    blocked: !!selection[2] || orphaned || items.some((c) => c.blocked),
+    hasSelection: orphaned || items.some((c) => c.hasSelection),
     restore: selection[1],
     clear: () => each().forEach((c) => c.clear()),
     firstResources: () => provider()?.firstResources(),
@@ -67,7 +80,7 @@ export function useEnvironment(props: ComposerProps) {
     prepare(action: Parameters<ComposerControls["prepare"]>[0]) {
       const p = provider();
       if (p) p.prepare(action);
-      else action();
+      else if (!selection[0] && !selection[2]) action();
     },
   };
 }
