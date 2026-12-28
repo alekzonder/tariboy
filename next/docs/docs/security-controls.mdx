@@ -45,6 +45,9 @@ Library discovery, inspection and copying never start an MCP executable.
 Before connecting, check the source, path, exact revision, local command
 and each argument. The harness can start a server immediately on connection
 with your host privileges. A different revision requires new approval.
+Core checks files at launch. It runs added MCP servers from a private
+snapshot shared by connections to the same approved revision. Restrict
+write access to both sources and snapshots throughout the session.
 An explicit connection to a persistent session also applies to future
 automatic runs. Text, draft selections and history reads grant no approval.
 

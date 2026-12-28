@@ -91,7 +91,7 @@ func (s *Threads) saveThread(ctx context.Context, t *Thread, plan *resourcePlan,
 		s.r.bus.Notify(event)
 		s.r.opts.Logger.Info("thread changed", "id", t.ID, "run", t.RunID, "status", t.Status)
 	}
-	return plan.rollback(err)
+	return err
 }
 
 func native(c ThreadConfig, id string) harnesskit.Config {
@@ -687,7 +687,7 @@ func (s *Threads) control(ctx context.Context, id string, q shim.SessionRequest)
 				return err
 			}
 			s.removeAttachments(ctx)
-			return s.removeResources(*t, "")
+			return nil
 		case "unload":
 			return nil
 		default:

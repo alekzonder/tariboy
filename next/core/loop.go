@@ -184,7 +184,7 @@ func (threads *Threads) launchAgent(ctx context.Context, a Agent, trigger, instr
 		return Iteration{}, nil
 	}
 	if err != nil {
-		return Iteration{}, plan.rollback(err)
+		return Iteration{}, err
 	}
 	s.coreLog(it, "started")
 	spec, err := s.r.prepare(ctx, a, it.ID)

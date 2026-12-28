@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -42,15 +43,26 @@ func TestThreadResourcesIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(filepath.Join(o.BaseDir, "library", ref.Path, "SKILL.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(o.BaseDir, "thread-resources", a.ID)); !os.IsNotExist(err) {
+		t.Fatal("unexpected persistent copies")
+	}
+	path := filepath.Join(o.BaseDir, "library", ref.Path, "SKILL.md")
+	if err := os.WriteFile(path, []byte("---\nname: review\ndescription: Check changes\n---\nUpdated."), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.Close(); err != nil {
 		t.Fatal(err)
 	}
 	r = runtimeForIteration(t, o)
+	r.Library = nil
+	if _, err := r.Threads.Configure(ctx, b.ID, *change); !errors.Is(err, harnesskit.ErrUnsupported) {
+		t.Fatal(err)
+	}
 	for _, id := range []string{a.ID, b.ID} {
 		env, err := r.Threads.Environment(ctx, id)
+		if raw, err := json.Marshal(env); err != nil || strings.Contains(string(raw), o.BaseDir) {
+			t.Fatal("private location exposed", err)
+		}
 		if err != nil || (len(env.Added) == 1) != (id == a.ID) {
 			t.Fatal(env, err)
 		}
@@ -59,9 +71,40 @@ func TestThreadResourcesIsolation(t *testing.T) {
 		}
 		awaitIteration(t, func() bool { th, _ := r.Threads.Get(ctx, id); return th.RunID == "" })
 		out, err := r.Threads.Logs(ctx, id, "stdout")
-		if err != nil || strings.Contains(string(out), "Pinned.") != (id == a.ID) {
+		if err != nil || strings.Contains(string(out), "Updated.") != (id == a.ID) {
 			t.Fatal(string(out), err)
 		}
+	}
+	updated, err := r.Threads.Environment(ctx, a.ID)
+	if err != nil || len(updated.Added) != 1 || updated.Added[0].Ref == ref {
+		t.Fatal(updated, err)
+	}
+	ref = updated.Added[0].Ref
+	nested := filepath.Join(filepath.Dir(path), "nested")
+	if err := os.Mkdir(nested, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(nested, "SKILL.md"), []byte("nested"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Threads.Start(ctx, a.ID, "never"); err == nil {
+		t.Fatal("nested skill accepted")
+	}
+	if err := os.Remove(filepath.Join(nested, "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Threads.Start(ctx, a.ID, "never"); err == nil {
+		t.Fatal("missing source was accepted")
+	}
+	env, err := r.Threads.Environment(ctx, a.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = r.Threads.Configure(ctx, a.ID, core.EnvironmentChange{Revision: env.Revision, Remove: []core.ResourceRef{ref}}); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := r.Threads.Configure(ctx, a.ID, *change); err == nil {
 		t.Fatal("stale revision accepted")
@@ -165,9 +208,13 @@ func TestMCPConsent(t *testing.T) {
 	if env, err = r.Threads.Configure(ctx, th.ID, core.EnvironmentChange{Revision: env.Revision, Add: []core.ResourceRef{ref}, ApprovedMCP: []core.ResourceRef{ref}}); err != nil || started != 0 {
 		t.Fatal(err, started)
 	}
-	command := filepath.Join(o.BaseDir, "thread-resources", th.ID, env.Revision, "mcp", "tools", "bin", "tool")
+	command := filepath.Join(o.BaseDir, "library", ref.Path, "bin", "tool")
 	if err := os.WriteFile(command, []byte("different executable"), 0700); err != nil {
 		t.Fatal(err)
+	}
+	snapshot := filepath.Join(o.BaseDir, "mcp-snapshots", ref.Revision, "tools", "bin", "tool")
+	if data, err := os.ReadFile(snapshot); err != nil || string(data) != "#!/bin/sh\nexit 1" {
+		t.Fatal("source edit changed approved executable", err)
 	}
 	if err := r.Threads.Send(ctx, th.ID, "never"); err == nil || started != 0 {
 		t.Fatal(err, started)
@@ -229,12 +276,12 @@ func TestThreadResourcesSession(t *testing.T) {
 	defer r.Threads.Remove(ctx, th.ID)
 	check := func(want bool) {
 		paths, err := os.ReadFile(marker + "-skills")
-		if err != nil || strings.Contains(string(paths), "/skills") != want {
+		if err != nil || strings.Contains(string(paths), filepath.Join(o.BaseDir, "library", ref.Path)) != want {
 			t.Fatal(string(paths), err)
 		}
 		t.Helper()
 		b, err := os.ReadFile(marker)
-		if err != nil || strings.Contains(string(b), "tb_tools") != want || want && !strings.Contains(string(b), th.ID) {
+		if err != nil || strings.Contains(string(b), "tb_tools") != want || want && !strings.Contains(string(b), filepath.Join(o.BaseDir, "mcp-snapshots", mcp.Revision, "tools", "bin", "tool")) {
 			t.Fatal(string(b), err)
 		}
 	}
@@ -270,6 +317,12 @@ func TestThreadResourcesSession(t *testing.T) {
 	guard := &core.EnvironmentChange{Expected: []core.ResourceRef{ref, mcp}}
 	if same := send(guard); same != second {
 		t.Fatal("guard reloaded session")
+	}
+	if err := os.Remove(filepath.Join(o.BaseDir, "library", ref.Path, "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Threads.SendRequest(ctx, core.ThreadSend{ID: th.ID, Text: "never", Environment: guard}); err == nil {
+		t.Fatal("missing live skill accepted")
 	}
 	third := send(&core.EnvironmentChange{Revision: env.Revision, Remove: []core.ResourceRef{ref, mcp}})
 	if first == second || second == third {

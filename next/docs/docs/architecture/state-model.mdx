@@ -235,10 +235,13 @@ publishes it only after the required launch or delivery confirmation.
 Explicit configuration can change the selection without sending a message.
 
 My Library lives in `library/` under the daemon base. Store registrations
-live in `modules/stores/workdir/`. Verified copies of additions live under
-`thread-resources/THREAD/REVISION` in the base or the owning agent directory.
-Changing or removing a source leaves existing pins intact. Native discovery
-and the image digest stay separate. Protect these files with the database.
+live in `modules/stores/workdir/`. The database privately records the
+absolute path of each selected directory. The thread can reopen it without
+the source registration. Keep these directories in place and back them up
+with the database. A missing directory blocks launch until restored or
+disconnected. Core checks the MCP source at launch and runs the approved
+files from `mcp-snapshots/REVISION`. Snapshots are shared across threads
+and retained after detach. Native discovery and the image digest stay separate.
 Forks, new Fresh sessions and reset sessions start without the old additions.
 
 Pending selections stay in the operator’s browser, scoped to the verified
