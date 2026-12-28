@@ -2567,6 +2567,43 @@
       ]
     }
   },
+  "thread history-page": {
+    "method": "core.thread.history-page",
+    "definition": {
+      "path": "thread.history-page",
+      "summary": "Read a page of native conversation history",
+      "description": "Pass the next cursor once within one minute to continue the same snapshot.",
+      "model": "request",
+      "examples": [
+        "tariboy thread history-page ID"
+      ],
+      "related": [
+        "thread.history"
+      ],
+      "fields": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "string",
+          "help": "Thread ID",
+          "positional": true,
+          "required": true
+        },
+        {
+          "key": "run_id",
+          "name": "run-id",
+          "type": "string",
+          "help": "Expected active run ID"
+        },
+        {
+          "key": "cursor",
+          "name": "cursor",
+          "type": "string",
+          "help": "Next cursor from the previous page"
+        }
+      ]
+    }
+  },
   "thread list": {
     "method": "core.thread.list",
     "definition": {

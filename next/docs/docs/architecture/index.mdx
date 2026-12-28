@@ -221,6 +221,21 @@ On a gap or disconnect refresh `core.thread.get` and available native
 a watcher from waking an unloaded session. History can overlap recent
 events. Never replay a send automatically.
 
+### Paged history
+
+Core API 1.14 adds `core.thread.history-page`. Send the thread `id` and
+optional active `run_id`. Append each page's `events` in order. When
+`next` is present, pass it once as `cursor` with the same parameters and
+operator identity within one minute. After expiry or a lost response,
+discard partial results and start a fresh read.
+
+The first call reads native history once. The server keeps up to 64 pending
+pages in memory across readers. Each page fits a 1 MiB RPC frame, including
+JSON escaping. A single event too large for a page or insufficient capacity
+fails the read without silently dropping records. The web workspace loads
+all pages automatically and uses `core.thread.history` on older servers.
+The original method still returns an array in a single frame.
+
 ## Thread attachments
 
 Use HTTP API 1.1 and Core API 1.9 on the same operator connection. Create a

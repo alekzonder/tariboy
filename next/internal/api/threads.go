@@ -128,6 +128,9 @@ func threads(a *API, r *core.Runtime, managed bool) error {
 			}
 			return r.Threads.SendRequest(ctx, p.ThreadSend)
 		}),
+		bind(a, "core.thread.history-page", "Read a page of native conversation history", "id", "", historyPages(func(ctx context.Context, id, run string) ([]harnesskit.Event, error) {
+			return r.Threads.HistoryForRun(ctx, id, run)
+		})),
 		bind(a, "core.thread.history", "Read native conversation history", "id", "", func(ctx context.Context, p historyRequest) ([]harnesskit.Event, error) {
 			return r.Threads.HistoryForRun(ctx, p.ID, p.RunID)
 		}),

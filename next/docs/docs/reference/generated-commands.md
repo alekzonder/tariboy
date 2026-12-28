@@ -2507,6 +2507,30 @@ Examples:
 See also: tariboy thread get
 ~~~
 
+## thread history-page
+
+~~~text
+Read a page of native conversation history
+Pass the next cursor once within one minute to continue the same snapshot.
+Usage: tariboy thread history-page <id> [options]
+
+Arguments:
+  <id> or --id  Thread ID (string)
+
+Options:
+      --run-id <run-id>  Expected active run ID (string)
+      --cursor <cursor>  Next cursor from the previous page (string)
+  -h, --help             Show help
+  -v, --verbose          Show detailed progress
+      --debug            Show diagnostic messages
+      --json             Output JSON
+
+Examples:
+  tariboy thread history-page ID
+
+See also: tariboy thread history
+~~~
+
 ## thread list
 
 ~~~text

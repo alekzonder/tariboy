@@ -218,7 +218,7 @@ func sharedMethod(name string) bool {
 		"core.module.enable", "core.module.inspect", "core.module.install",
 		"core.module.list", "core.module.logs", "core.module.preview",
 		"core.module.restart", "core.module.uninstall", "core.thread.cancel",
-		"core.thread.create", "core.thread.fork", "core.thread.get", "core.thread.history",
+		"core.thread.create", "core.thread.fork", "core.thread.get", "core.thread.history", "core.thread.history-page",
 		"core.thread.list", "core.thread.logs", "core.thread.output", "core.thread.page", "core.thread.pending", "core.thread.remove", "core.thread.resize",
 		"core.thread.respond", "core.thread.screen", "core.thread.send", "core.thread.send-keys", "core.thread.start",
 		"core.thread.archive", "core.thread.restore", "core.thread.unload", "core.thread.update",

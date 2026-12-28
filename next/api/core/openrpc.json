@@ -2,10 +2,10 @@
   "openrpc": "1.4.0",
   "info": {
     "title": "core",
-    "version": "1.13.0"
+    "version": "1.14.0"
   },
   "x-tariboy-apis": {
-    "core": "1.13.0"
+    "core": "1.14.0"
   },
   "methods": [
     {
@@ -3325,6 +3325,59 @@
             "array",
             "null"
           ]
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "core.thread.history-page",
+      "summary": "Read a page of native conversation history",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "cursor",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "run_id",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/core.thread.historyPage"
         }
       },
       "errors": [
@@ -7467,6 +7520,27 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "core.thread.historyPage": {
+        "additionalProperties": false,
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/core.thread.Event"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "next": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "events"
+        ],
         "type": "object"
       },
       "core.transcript.Call": {

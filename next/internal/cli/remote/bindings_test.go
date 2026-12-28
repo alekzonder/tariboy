@@ -244,6 +244,8 @@ func TestSDKCatalogDispatch(t *testing.T) {
 	c := bindingServer(t, func(ctx context.Context, m string, p json.RawMessage) (any, error) {
 		version := core.Version
 		switch m {
+		case "core.thread.history-page":
+			version = "1.14.0"
 		case "core.thread.archive", "core.thread.restore", "core.thread.list", "core.thread.page":
 			version = "1.11.0"
 		}
