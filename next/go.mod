@@ -16,7 +16,7 @@ require (
 	charm.land/lipgloss/v2 v2.1.1
 	github.com/alecthomas/chroma/v2 v2.27.0
 	github.com/alekzonder/tariboy/next/core v0.0.0-20261228074951-f951c70fbab5
-	github.com/alekzonder/tariboy/next/libs/imagekit v0.0.0-20261228074951-f951c70fbab5
+	github.com/alekzonder/tariboy/next/libs/imagekit v0.0.0-20261228133458-041f30d2f754
 	github.com/alekzonder/tariboy/next/libs/mailkit v0.0.0-20261223083140-955438a066ec
 	github.com/alekzonder/tariboy/next/libs/moduleproto v0.0.0-20261225043546-5f8bdfe71380
 	github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0-20261225171540-bb7a0a1617d3
@@ -78,7 +78,7 @@ require (
 	github.com/alekzonder/tariboy/next/libs/harnesskit v0.0.0-20261228074951-f951c70fbab5
 	github.com/alekzonder/tariboy/next/libs/logkit v0.0.0-20261217104327-449545966171
 	github.com/alekzonder/tariboy/next/libs/operationkit v0.0.0-20261217110441-0d89944f265d
-	github.com/alekzonder/tariboy/next/libs/skillkit v0.0.0
+	github.com/alekzonder/tariboy/next/libs/skillkit v0.0.0-20261228133202-1a40e2d4b808
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.1.2 // indirect
 	github.com/coder/websocket v1.8.15
