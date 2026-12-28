@@ -20,7 +20,7 @@ import (
 )
 
 // PeerAPIVersion identifies the Core API on the private module channel.
-const PeerAPIVersion = "1.1.0"
+const PeerAPIVersion = "1.2.0"
 
 type Info struct {
 	Manifest   moduleproto.Manifest `json:"manifest"`
@@ -29,7 +29,13 @@ type Info struct {
 	APIVersion string               `json:"api_version,omitempty"`
 }
 
+type PreparedResource struct {
+	Key, Name, Directory string
+}
+
 type Session struct {
+	ResourcesMu sync.Mutex
+	Resources   []PreparedResource
 	StreamReads atomic.Int32
 	progressMu  sync.Mutex
 	progress    map[int64]func(moduleproto.Progress) error

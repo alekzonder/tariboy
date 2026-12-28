@@ -143,7 +143,7 @@ func TestModuleEventFitsDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer r.Close()
-	methods, err := r.moduleMethods(moduleproto.Manifest{Name: "sample", Events: []string{"sent"}})
+	methods, err := r.moduleMethods(&module.Session{Manifest: moduleproto.Manifest{Name: "sample", Events: []string{"sent"}}})
 	if err != nil {
 		t.Fatal(err)
 	}

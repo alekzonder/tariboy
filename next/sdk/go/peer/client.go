@@ -7,7 +7,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
-const Version = "1.1.0"
+const Version = "1.2.0"
 
 type SchemaCoreAgentAgentSnapshot struct {
 	Active       bool     `json:"active"`
@@ -17,6 +17,12 @@ type SchemaCoreAgentAgentSnapshot struct {
 	LatestStatus string   `json:"latest_status"`
 	Name         string   `json:"name"`
 	Running      bool     `json:"running"`
+}
+type SchemaCoreAgentResourceRef struct {
+	Kind     string `json:"kind"`
+	Path     string `json:"path"`
+	Revision string `json:"revision"`
+	SourceId string `json:"source_id"`
 }
 type SchemaCoreAgentPublicAgent struct {
 	Name    string `json:"name"`
@@ -75,6 +81,12 @@ type SchemaCoreThreadPermissionOption struct {
 	Label    string `json:"label"`
 	Scope    string `json:"scope"`
 }
+type SchemaCoreThreadResourceRef struct {
+	Kind     string `json:"kind"`
+	Path     string `json:"path"`
+	Revision string `json:"revision"`
+	SourceId string `json:"source_id"`
+}
 type SchemaCoreThreadThreadBatch struct {
 	Events []SchemaCoreThreadEvent `json:"events"`
 	Gap    bool                    `json:"gap"`
@@ -102,6 +114,12 @@ type CoreAgentListParams struct {
 	After *string `json:"after,omitempty"`
 }
 type CoreAgentListResult []SchemaCoreAgentPublicAgent
+type CoreAgentPrepareParams struct {
+	Directory string                     `json:"directory"`
+	Name      string                     `json:"name"`
+	Ref       SchemaCoreAgentResourceRef `json:"ref"`
+}
+type CoreAgentPrepareResult SchemaCoreAgentResourceRef
 type CoreAgentSnapshotParams struct {
 	Name string `json:"name"`
 }
@@ -173,6 +191,12 @@ type CoreThreadListParams struct {
 	Cwd    *string `json:"cwd,omitempty"`
 }
 type CoreThreadListResult []SchemaCoreThreadPublicThread
+type CoreThreadPrepareParams struct {
+	Directory string                      `json:"directory"`
+	Name      string                      `json:"name"`
+	Ref       SchemaCoreThreadResourceRef `json:"ref"`
+}
+type CoreThreadPrepareResult SchemaCoreThreadResourceRef
 type CoreThreadRemoveParams struct {
 	Id string `json:"id"`
 }
@@ -230,6 +254,11 @@ func (v CoreAgentClient) Get(ctx context.Context, p CoreAgentGetParams) (CoreAge
 func (v CoreAgentClient) List(ctx context.Context, p CoreAgentListParams) (CoreAgentListResult, error) {
 	var out CoreAgentListResult
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.agent.list", p, &out)
+	return out, err
+}
+func (v CoreAgentClient) Prepare(ctx context.Context, p CoreAgentPrepareParams) (CoreAgentPrepareResult, error) {
+	var out CoreAgentPrepareResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.agent.prepare", p, &out)
 	return out, err
 }
 func (v CoreAgentClient) Snapshot(ctx context.Context, p CoreAgentSnapshotParams) (CoreAgentSnapshotResult, error) {
@@ -320,6 +349,11 @@ func (v CoreThreadClient) History(ctx context.Context, p CoreThreadHistoryParams
 func (v CoreThreadClient) List(ctx context.Context, p CoreThreadListParams) (CoreThreadListResult, error) {
 	var out CoreThreadListResult
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.thread.list", p, &out)
+	return out, err
+}
+func (v CoreThreadClient) Prepare(ctx context.Context, p CoreThreadPrepareParams) (CoreThreadPrepareResult, error) {
+	var out CoreThreadPrepareResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.thread.prepare", p, &out)
 	return out, err
 }
 func (v CoreThreadClient) Remove(ctx context.Context, p CoreThreadRemoveParams) (CoreThreadRemoveResult, error) {

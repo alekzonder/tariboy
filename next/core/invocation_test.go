@@ -118,7 +118,7 @@ func TestAgentSnapshotAndConditionalMail(t *testing.T) {
 	cfg := mailAgent(t, r, nil)
 	snapshot := func() (moduleproto.AgentSnapshot, error) {
 		t.Helper()
-		reg, err := r.moduleMethods(moduleproto.Manifest{Name: "sample"})
+		reg, err := r.moduleMethods(&module.Session{Manifest: moduleproto.Manifest{Name: "sample"}})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -222,3 +222,21 @@ generations with `Gap`. Set `Complete` on the last page. For live streams
 return the current head immediately on an empty cursor. Subsequent reads
 can wait for changes within the RPC deadline. See the
 [operator stream protocol](index.mdx#typed-streams).
+
+## Preparing thread resources
+
+Module API 1.2 grants `core.thread.prepare` for standalone threads and
+`core.agent.prepare` for agent threads independently. Neither grants
+history access, thread mutation or permission to launch an MCP server.
+
+Pass a skill or MCP `ref` with its exact tree revision, the resource
+`name` and a `directory` relative to `TARIBOY_MODULE_DATA_DIR`.
+Core checks the tree and returns a reference with a module-qualified
+source ID. Return that reference to the operator. Configure or send
+accepts it in the existing additions list. MCP requires separate approval
+of that same reference. Core verifies the files and active grant again.
+
+Prepare immediately before use. The runtime keeps the last 1024 prepared
+selections in memory. Prepare again after eviction or provider restart.
+Already connected resources remain available after disabling the provider
+while its data stays in place. Purging that data can prevent resume.

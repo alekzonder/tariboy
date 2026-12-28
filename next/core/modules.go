@@ -38,7 +38,7 @@ type Modules interface {
 }
 
 func (r *Runtime) openModules() error {
-	methods, err := r.moduleMethods(moduleproto.Manifest{})
+	methods, err := r.moduleMethods(&module.Session{})
 	if err != nil {
 		return err
 	}
@@ -90,7 +90,7 @@ const PeerAPIVersion = module.PeerAPIVersion
 // PeerMethods returns only private Core declarations for offline SDK generation.
 func PeerMethods() ([]rpckit.Method, error) {
 	r := Runtime{Mail: &Mail{}}
-	reg, err := r.moduleMethods(moduleproto.Manifest{})
+	reg, err := r.moduleMethods(&module.Session{})
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +99,7 @@ func PeerMethods() ([]rpckit.Method, error) {
 
 func (r *Runtime) moduleRegistry(p *module.Session) *rpckit.Registry {
 	var reg rpckit.Registry
-	local, err := r.moduleMethods(p.Manifest)
+	local, err := r.moduleMethods(p)
 	if err != nil {
 		r.opts.Logger.Error("module registry", "err", err)
 		return &reg
@@ -149,10 +149,13 @@ type moduleEvent struct {
 	Data json.RawMessage `json:"data"`
 }
 
-func (r *Runtime) moduleMethods(m moduleproto.Manifest) (*rpckit.Registry, error) {
+func (r *Runtime) moduleMethods(owner *module.Session) (*rpckit.Registry, error) {
+	m := owner.Manifest
 	var reg rpckit.Registry
 	err := errors.Join(
 		r.moduleThreads(&reg),
+		rpckit.Register(&reg, threadPrepare, r.prepareResource(owner, threadPrepare)),
+		rpckit.Register(&reg, agentPrepare, r.prepareResource(owner, agentPrepare)),
 		rpckit.Register(&reg, "core.module.assets", func(ctx context.Context, in moduleAssetParams) ([]moduleproto.Asset, error) {
 			return r.host.Assets(ctx, m.Name, in.Kind, r.opts.Logger)
 		}),
