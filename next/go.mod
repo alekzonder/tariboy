@@ -73,12 +73,12 @@ require (
 require (
 	github.com/alekzonder/tariboy/next/libs/aiproxy v0.0.0-20261225171540-bb7a0a1617d3
 	github.com/alekzonder/tariboy/next/libs/authkit v0.0.0-20261221033728-d6a1afc9bf3b
-	github.com/alekzonder/tariboy/next/libs/commandkit v0.0.0-20261220053504-c4bc4739838a
+	github.com/alekzonder/tariboy/next/libs/commandkit v0.0.0-20261228152620-9e3bbabc4806
 	github.com/alekzonder/tariboy/next/libs/diagnostickit v0.0.0-20261217102703-7802524e0829
 	github.com/alekzonder/tariboy/next/libs/harnesskit v0.0.0-20261228135358-e343d5030e68
 	github.com/alekzonder/tariboy/next/libs/logkit v0.0.0-20261217104327-449545966171
 	github.com/alekzonder/tariboy/next/libs/operationkit v0.0.0-20261217110441-0d89944f265d
-	github.com/alekzonder/tariboy/next/libs/resourcekit v0.0.0-20261228150432-2e19d0164118
+	github.com/alekzonder/tariboy/next/libs/resourcekit v0.0.0-20261228152620-9e3bbabc4806
 	github.com/alekzonder/tariboy/next/libs/skillkit v0.0.0-20261228133202-1a40e2d4b808
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.1.2 // indirect
