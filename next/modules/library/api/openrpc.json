@@ -1,0 +1,1189 @@
+{
+  "openrpc": "1.4.0",
+  "info": {
+    "title": "library",
+    "version": "1.0.0"
+  },
+  "x-tariboy-apis": {
+    "library": "1.0.0"
+  },
+  "methods": [
+    {
+      "name": "library.catalog.commit",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "expected_revision",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "message",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "paths",
+          "required": true,
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "ref",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/library.catalog.ResourceRef"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/library.catalog.PublishResult"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "library.catalog.copy",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "ref",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/library.catalog.ResourceRef"
+          }
+        },
+        {
+          "name": "target_id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "name",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/library.catalog.LibraryEntry"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "library.catalog.inspect",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "kind",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "revision",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "source_id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/library.catalog.ResourceDetail"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "library.catalog.list",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "cursor",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "cwd",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "harness",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "kind",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "query",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "source_id",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/library.catalog.LibraryPage"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "library.catalog.prepare",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "ref",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/library.catalog.ResourceRef"
+          }
+        },
+        {
+          "name": "agent",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/library.catalog.ResourceRef"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "library.catalog.push",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "branch",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "commit",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "expected_head",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "source_id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/library.catalog.PublishResult"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "library.catalog.save",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "files",
+          "required": true,
+          "schema": {
+            "items": {
+              "$ref": "#/components/schemas/library.catalog.ResourceFile"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "kind",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "source_id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "exclusions",
+          "required": false,
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "expected_revision",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "path",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/library.catalog.LibraryEntry"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "library.image.build",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "ref",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/library.image.ResourceRef"
+          }
+        },
+        {
+          "name": "tag",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "no_cache",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "replace_digest",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/library.image.buildResult"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "library.image.from-thread",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "instructions",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "resources",
+          "required": false,
+          "schema": {
+            "items": {
+              "$ref": "#/components/schemas/library.image.ResourceRef"
+            },
+            "type": "array"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/library.image.ResourceDraft"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "library.source.add",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "address",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "kind",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "branch",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "writable",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/library.source.LibrarySource"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "library.source.refresh",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "source_id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "confirmed",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/library.source.LibrarySource"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "library.source.remove",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "source_id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "confirmed",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/library.source.LibrarySource"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    }
+  ],
+  "components": {
+    "schemas": {
+      "library.catalog.FileChange": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "size": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "status",
+          "size",
+          "sha256"
+        ],
+        "type": "object"
+      },
+      "library.catalog.LibraryEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ref": {
+            "$ref": "#/components/schemas/library.catalog.ResourceRef"
+          },
+          "status": {
+            "type": "string"
+          },
+          "writable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ref",
+          "name",
+          "status",
+          "writable"
+        ],
+        "type": "object"
+      },
+      "library.catalog.LibraryIssue": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "message"
+        ],
+        "type": "object"
+      },
+      "library.catalog.LibraryPage": {
+        "additionalProperties": false,
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/library.catalog.LibraryEntry"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/library.catalog.LibraryIssue"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "next": {
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/library.catalog.LibrarySource"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "entries",
+          "sources",
+          "issues"
+        ],
+        "type": "object"
+      },
+      "library.catalog.LibrarySource": {
+        "additionalProperties": false,
+        "properties": {
+          "branch": {
+            "type": "string"
+          },
+          "harness": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "upstream": {
+            "type": "string"
+          },
+          "writable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "writable"
+        ],
+        "type": "object"
+      },
+      "library.catalog.PublishResult": {
+        "additionalProperties": false,
+        "properties": {
+          "branch": {
+            "type": "string"
+          },
+          "commit": {
+            "type": "string"
+          },
+          "upstream": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "commit",
+          "branch",
+          "upstream"
+        ],
+        "type": "object"
+      },
+      "library.catalog.ResourceDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "args": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/library.catalog.FileChange"
+            },
+            "type": "array"
+          },
+          "entry": {
+            "$ref": "#/components/schemas/library.catalog.LibraryEntry"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/library.catalog.ResourceFile"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "head": {
+            "type": "string"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/library.catalog.ResourceRef"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "upstream": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry",
+          "files"
+        ],
+        "type": "object"
+      },
+      "library.catalog.ResourceFile": {
+        "additionalProperties": false,
+        "properties": {
+          "base64": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "executable": {
+            "type": "boolean"
+          },
+          "omitted": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "content"
+        ],
+        "type": "object"
+      },
+      "library.catalog.ResourceRef": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "kind",
+          "path",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "library.image.ResourceDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "exclusions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "expected_revision": {
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/library.image.ResourceFile"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "kind",
+          "name",
+          "files"
+        ],
+        "type": "object"
+      },
+      "library.image.ResourceFile": {
+        "additionalProperties": false,
+        "properties": {
+          "base64": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "executable": {
+            "type": "boolean"
+          },
+          "omitted": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "content"
+        ],
+        "type": "object"
+      },
+      "library.image.ResourceRef": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "kind",
+          "path",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "library.image.buildResult": {
+        "additionalProperties": false,
+        "properties": {
+          "digest": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "digest"
+        ],
+        "type": "object"
+      },
+      "library.source.LibrarySource": {
+        "additionalProperties": false,
+        "properties": {
+          "branch": {
+            "type": "string"
+          },
+          "harness": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "upstream": {
+            "type": "string"
+          },
+          "writable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "writable"
+        ],
+        "type": "object"
+      }
+    }
+  }
+}

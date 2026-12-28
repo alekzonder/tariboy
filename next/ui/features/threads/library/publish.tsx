@@ -14,11 +14,10 @@ import {
   useWatch,
 } from "@tariboy/ui-sdk";
 import type {
-  CoreLibraryInspectResult,
-  CoreImageBuildParams,
   CoreImagePullParams,
   CoreImagePushParams,
 } from "@tariboy/core-client";
+import type { CatalogInspectResult } from "@tariboy/library-client";
 import { AgentSettings } from "../agents/settings";
 import { imageInspect } from "../agents/api";
 import { useAgentActivity } from "../agents/activity";
@@ -75,9 +74,9 @@ export function Copy({
         );
       }}
     >
-      <h2>{publish ? "Publish to Store" : "Copy to My Library"}</h2>
+      <h2>{publish ? "Publish to Source" : "Copy to My Library"}</h2>
       {publish && (
-        <Field label="Store">
+        <Field label="Source">
           <Select
             value={target}
             onChange={(e) => pick(e.target.value)}
@@ -123,7 +122,7 @@ export function GitPublish({
   done,
 }: {
   serverId: string;
-  detail: CoreLibraryInspectResult;
+  detail: CatalogInspectResult;
   push: boolean;
   done: Done;
 }) {
@@ -369,22 +368,22 @@ export function ImageAction({ serverId, entry, entries, done }: Props) {
         if (!valid || start.isPending || (needsApproval && approval !== key))
           return;
         const params:
-          CoreImageBuildParams | CoreImagePullParams | CoreImagePushParams =
-          build
-            ? {
-                source: "library",
-                library_ref: entry.ref,
-                name,
-                tags: [tag],
-                replace_digest: existing?.ref.revision,
-              }
-            : push
-              ? { ref: digest(entry), target }
-              : { ref: target, replace_digest: existing?.ref.revision ?? "" };
+          | import("@tariboy/library-client").ImageBuildParams
+          | CoreImagePullParams
+          | CoreImagePushParams = build
+          ? {
+              ref: entry.ref,
+              name,
+              tag,
+              replace_digest: existing?.ref.revision,
+            }
+          : push
+            ? { ref: digest(entry), target }
+            : { ref: target, replace_digest: existing?.ref.revision ?? "" };
         start
           .mutate({
             method: build
-              ? "core.image.build"
+              ? "library.image.build"
               : push
                 ? "core.image.push"
                 : "core.image.pull",
@@ -499,7 +498,12 @@ function Progress({
         name: target,
         writable: false,
         status: "ready",
-        ref: { kind: "image", source_id: "images", path: target, revision },
+        ref: {
+          kind: "image",
+          source_id: "images",
+          path: target,
+          revision,
+        },
       },
       "Ready to test locally.",
     );

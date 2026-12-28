@@ -153,7 +153,7 @@ func TestLibraryPublishCopy(t *testing.T) {
 	if err != nil || len(info.Changes) != 2 {
 		t.Fatal(info, err)
 	}
-	root := filepath.Join(c.Registry.Home.StoresDir(), src.Name)
+	root := filepath.Join(c.Registry.Checkouts(), src.Name)
 	req := CommitRequest{Ref: entry.Ref, Paths: []string{info.Changes[0].Path}, Message: "one", ExpectedRevision: info.Head}
 	git(t, root, "add", req.Paths[0])
 	t.Run("foreign process index", func(t *testing.T) {
@@ -183,7 +183,7 @@ func writableGit(t *testing.T) (*Catalog, LibrarySource, string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return c, s, filepath.Join(c.Registry.Home.StoresDir(), s.Name), remote
+	return c, s, filepath.Join(c.Registry.Checkouts(), s.Name), remote
 }
 
 func TestLibraryPublishRewrite(t *testing.T) {

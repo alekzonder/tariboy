@@ -1,19 +1,43 @@
+import { createCoreClient } from "@tariboy/core-client";
 import {
-  createCoreClient,
-  type CoreLibraryListParams,
-  type CoreLibraryListResult,
-  type CoreLibrarySaveResult,
-} from "@tariboy/core-client";
+  createLibraryClient,
+  version as libraryVersion,
+  type CatalogListParams,
+  type CatalogPrepareParams,
+  type CatalogListResult,
+  type CatalogSaveResult,
+} from "@tariboy/library-client";
 import type { RpcClient, CallOptions } from "@tariboy/client";
 
-export type Entry = CoreLibrarySaveResult;
-export type Source = NonNullable<CoreLibraryListResult["sources"]>[number];
+export type Entry = CatalogSaveResult;
+export type Source = NonNullable<CatalogListResult["sources"]>[number];
 export type Done = (entry: Entry, message?: string) => void;
-export const libraryVersion = "1.13.0";
+export { libraryVersion };
+export const prepareResource = {
+  method: "library.catalog.prepare",
+  version: libraryVersion,
+  bind:
+    (rpc: RpcClient) =>
+    async (p: CatalogPrepareParams, options?: CallOptions) => {
+      const result = await createLibraryClient(rpc).catalog.prepare(p, options);
+      const { ref } = p;
+      if (
+        result.source_id !== "module:library:" + ref.source_id ||
+        result.path !== ref.path ||
+        result.revision !== ref.revision ||
+        result.kind !== ref.kind
+      )
+        throw Error(
+          "The prepared resource does not match your selection. Review it again.",
+        );
+      return result;
+    },
+};
+export const sourceId = (id: string) => id.replace(/^module:library:/, "");
 
 export function sameResource(a: Entry, b: Entry) {
   return (
-    a.ref.source_id === b.ref.source_id &&
+    sourceId(a.ref.source_id) === sourceId(b.ref.source_id) &&
     a.ref.kind === b.ref.kind &&
     a.ref.path === b.ref.path &&
     a.ref.revision === b.ref.revision
@@ -21,7 +45,7 @@ export function sameResource(a: Entry, b: Entry) {
 }
 
 export const libraryList = {
-  method: "core.library.list",
+  method: "library.catalog.list",
   version: libraryVersion,
   bind:
     (rpc: RpcClient) =>
@@ -33,14 +57,14 @@ export const libraryList = {
         query,
         source_id,
         cursor,
-      }: CoreLibraryListParams & { reload?: number },
+      }: CatalogListParams & { reload?: number },
       options?: CallOptions,
     ) => {
-      const { list } = createCoreClient(rpc).core.library;
+      const { list } = createLibraryClient(rpc).catalog;
       const entries: Entry[] = [];
       const issues = new Map<
         string,
-        NonNullable<CoreLibraryListResult["issues"]>[number]
+        NonNullable<CatalogListResult["issues"]>[number]
       >();
       const seen = new Set<string>();
       for (;;) {
@@ -65,7 +89,7 @@ export const libraryList = {
     },
 };
 export const libraryInspect = {
-  method: "core.library.inspect",
+  method: "library.catalog.inspect",
   version: libraryVersion,
   bind:
     (rpc: RpcClient) =>
@@ -73,14 +97,14 @@ export const libraryInspect = {
       { kind, path, revision, source_id }: Entry["ref"] & { reload?: number },
       options?: CallOptions,
     ) =>
-      createCoreClient(rpc).core.library.inspect(
-        { kind, path, revision, source_id },
+      createLibraryClient(rpc).catalog.inspect(
+        { kind, path, revision, source_id: sourceId(source_id) },
         options,
       ),
 };
 export const threadEnvironment = {
   method: "core.thread.environment",
-  version: libraryVersion,
+  version: "1.13.0",
   bind:
     (rpc: RpcClient) =>
     (
@@ -91,57 +115,57 @@ export const threadEnvironment = {
 };
 export const threadConfigure = {
   method: "core.thread.configure",
-  version: libraryVersion,
+  version: "1.13.0",
   bind: (rpc: RpcClient) => createCoreClient(rpc).core.thread.configure,
 };
 export const imageFromThread = {
-  method: "core.library.image.fromThread",
+  method: "library.image.from-thread",
   version: libraryVersion,
-  bind: (rpc: RpcClient) => createCoreClient(rpc).core.library.image.fromThread,
+  bind: (rpc: RpcClient) => createLibraryClient(rpc).image.fromThread,
 };
 export const sourceAdd = {
-  method: "core.library.source.add",
+  method: "library.source.add",
   version: libraryVersion,
-  bind: (rpc: RpcClient) => createCoreClient(rpc).core.library.source.add,
+  bind: (rpc: RpcClient) => createLibraryClient(rpc).source.add,
 };
 export const sourceRefresh = {
-  method: "core.library.source.refresh",
+  method: "library.source.refresh",
   version: libraryVersion,
-  bind: (rpc: RpcClient) => createCoreClient(rpc).core.library.source.refresh,
+  bind: (rpc: RpcClient) => createLibraryClient(rpc).source.refresh,
 };
 export const sourceRemove = {
-  method: "core.library.source.remove",
+  method: "library.source.remove",
   version: libraryVersion,
-  bind: (rpc: RpcClient) => createCoreClient(rpc).core.library.source.remove,
+  bind: (rpc: RpcClient) => createLibraryClient(rpc).source.remove,
 };
 export const librarySave = {
-  method: "core.library.save",
+  method: "library.catalog.save",
   version: libraryVersion,
-  bind: (rpc: RpcClient) => createCoreClient(rpc).core.library.save,
+  bind: (rpc: RpcClient) => createLibraryClient(rpc).catalog.save,
 };
 export const libraryCopy = {
-  method: "core.library.copy",
+  method: "library.catalog.copy",
   version: libraryVersion,
-  bind: (rpc: RpcClient) => createCoreClient(rpc).core.library.copy,
+  bind: (rpc: RpcClient) => createLibraryClient(rpc).catalog.copy,
 };
 export const libraryCommit = {
-  method: "core.library.commit",
+  method: "library.catalog.commit",
   version: libraryVersion,
-  bind: (rpc: RpcClient) => createCoreClient(rpc).core.library.commit,
+  bind: (rpc: RpcClient) => createLibraryClient(rpc).catalog.commit,
 };
 export const libraryPush = {
-  method: "core.library.push",
+  method: "library.catalog.push",
   version: libraryVersion,
-  bind: (rpc: RpcClient) => createCoreClient(rpc).core.library.push,
+  bind: (rpc: RpcClient) => createLibraryClient(rpc).catalog.push,
 };
 export const operationStart = {
   method: "daemon.operation.start",
-  version: libraryVersion,
+  version: "1.13.0",
   bind: (rpc: RpcClient) => createCoreClient(rpc).daemon.operation.start,
 };
 export const operationInspect = {
   method: "daemon.operation.inspect",
-  version: libraryVersion,
+  version: "1.13.0",
   bind: (rpc: RpcClient) => createCoreClient(rpc).daemon.operation.inspect,
 };
 

@@ -9,8 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alekzonder/tariboy/next/core/internal/image"
-	"github.com/alekzonder/tariboy/next/libs/imagekit/stores"
+	"github.com/alekzonder/tariboy/next/libs/imagekit/build"
+	"github.com/alekzonder/tariboy/next/libs/imagekit/imgstore"
+	"github.com/alekzonder/tariboy/next/libs/resourcekit/sources"
 )
 
 func put(t *testing.T, root, path, body string) {
@@ -124,9 +125,12 @@ func TestLibrarySources(t *testing.T) {
 func TestLibraryLocalAndPages(t *testing.T) {
 	base := t.TempDir()
 	c := New(base, []string{})
+	c.LocalImages = func(context.Context) ([]imgstore.Entry, error) {
+		return (imgstore.Store{Dir: filepath.Join(base, "images"), Shared: true}).List()
+	}
 	src := t.TempDir()
 	put(t, src, "Tariboyfile.yaml", "schema_version: 4\n")
-	built, err := (image.Store{Dir: filepath.Join(base, "images")}).Build(src, "demo", []string{"trial"})
+	built, err := buildDemo(base, src, "trial")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,8 +218,11 @@ func TestLibraryPrivateNames(t *testing.T) {
 	const token = "sk-abcdefghijkl"
 	base, src, root := t.TempDir(), t.TempDir(), t.TempDir()
 	c := New(base, []string{})
+	c.LocalImages = func(context.Context) ([]imgstore.Entry, error) {
+		return (imgstore.Store{Dir: filepath.Join(base, "images"), Shared: true}).List()
+	}
 	put(t, src, "Tariboyfile.yaml", "schema_version: 4\n")
-	if _, err := (image.Store{Dir: filepath.Join(base, "images")}).Build(src, "demo", []string{token, "trial"}); err != nil {
+	if _, err := buildDemo(base, src, token, "trial"); err != nil {
 		t.Fatal(err)
 	}
 	put(t, root, "SKILL.md", "---\nname: "+token+"\ndescription: Check changes\n---\n")
@@ -309,12 +316,16 @@ func TestNativePartial(t *testing.T) {
 	if page := list(t, c, q); len(page.Entries) != 1 || len(page.Issues) != 2 {
 		t.Error(page)
 	}
-	if got, err := c.Native(t.Context(), q); err != nil || len(got) != 1 || got[0].Name != "valid" {
+	if got, err := Native(t.Context(), c.env, q); err != nil || len(got) != 1 || got[0].Name != "valid" {
 		t.Error(got, err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := c.Native(ctx, q); err != context.Canceled {
+	if _, err := Native(ctx, c.env, q); err != context.Canceled {
 		t.Error(err)
 	}
+}
+
+func buildDemo(base, src string, tags ...string) (build.Result, error) {
+	return build.Build(build.Options{Tariboy: true, Store: imgstore.Store{Dir: filepath.Join(base, "images"), Shared: true}, SourceDir: src, Name: "demo", Tags: tags})
 }

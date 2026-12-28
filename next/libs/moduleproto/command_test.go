@@ -91,3 +91,17 @@ func TestNestedCommands(t *testing.T) {
 		t.Fatal("nested tool")
 	}
 }
+
+func TestOperationDigest(t *testing.T) {
+	schema := OperationSchema{Result: map[string]string{"digest": "sha256"}}
+	if err := schema.validate(); err != nil {
+		t.Fatal(err)
+	}
+	valid := strings.Repeat("ab", 32)
+	for _, v := range []string{valid, valid + "0", valid[:63], strings.ToUpper(valid), strings.Repeat("z", 64), "secret", ""} {
+		raw, _ := json.Marshal(map[string]string{"digest": v})
+		if _, err := schema.PublicResult(raw); (err == nil) != (v == valid) {
+			t.Fatal(v, err)
+		}
+	}
+}

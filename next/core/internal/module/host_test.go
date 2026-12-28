@@ -453,7 +453,7 @@ func TestModuleProgress(t *testing.T) {
 	_, run, err := h.PrepareOperation(ctx, "sample.text.run", []byte("{}"))
 	check(t, err)
 	var got []moduleproto.Progress
-	result, err := run(ctx, 7, func(p moduleproto.Progress) { got = append(got, p) })
+	result, err := run(rpckit.WithAPIVersion(ctx, "1.15.0"), 7, func(p moduleproto.Progress) { got = append(got, p) })
 	check(t, err)
 	if string(result) != `{"count":1}` || len(got) != 1 || got[0].ID != 7 {
 		t.Fatal(string(result), got)
@@ -492,6 +492,9 @@ func TestModuleProgress(t *testing.T) {
 }
 
 func sampleRun(ctx context.Context, in moduleproto.Invocation) (map[string]int, error) {
+	if rpckit.APIVersion(ctx) != "" {
+		return nil, errors.New("operator API version leaked to module")
+	}
 	if in.Caller != (moduleproto.Caller{Kind: "operator", Name: "local"}) || string(in.Params) != "{}" {
 		return nil, errors.New("missing operation caller")
 	}

@@ -319,7 +319,7 @@ func (o options) execute(ctx context.Context, commands remote.Catalog, b remote.
 	}
 	o.traceCall(b, diagnostics)
 	run := b.Run
-	if o.workspace || p["environment"] != nil || p["library_ref"] != nil {
+	if o.workspace || p["environment"] != nil {
 		run = b.RunSDK
 	}
 	err = run(ctx, c, p, remote.Options{Machine: o.machine, Watch: o.watch, Detach: o.detach, Verbose: o.verbose, Debug: o.debug}, in, out, diagnostics)

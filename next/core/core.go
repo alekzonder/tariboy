@@ -34,7 +34,6 @@ type Runtime struct {
 	Services   *Services
 	Agents     *Agents
 	Images     *Images
-	Library    *Library
 	Mail       *Mail
 	Operations *operationkit.Store
 	Events     EventStream
@@ -93,7 +92,6 @@ func (r *Runtime) init() error {
 	r.Events = bus
 	r.Agents = &Agents{r: r, store: agent.New(db)}
 	r.Images = &Images{store: image.Store{Dir: filepath.Join(r.opts.BaseDir, "images")}}
-	r.Library = newLibrary(r)
 	r.Mail = &Mail{r: r, store: mail}
 	r.Iterations = &Iterations{r: r, store: iteration.New(db), reading: make(map[string]bool)}
 	if err := r.openModules(); err != nil {

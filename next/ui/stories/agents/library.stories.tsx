@@ -2,16 +2,18 @@ import { useEffect, useState } from "react";
 import type { StoryObj } from "@storybook/react-vite";
 import type { RpcClient } from "@tariboy/client";
 import type {
-  CoreLibraryInspectResult as Detail,
-  CoreLibrarySaveParams,
   CoreThreadConfigureParams,
-  CoreLibraryImageFromThreadParams,
-  CoreLibraryListParams,
   CoreThreadCreateResult,
-  CoreLibraryCopyParams,
-  CoreLibrarySourceAddParams,
   DaemonOperationStartParams,
 } from "@tariboy/core-client";
+import type {
+  CatalogInspectResult as Detail,
+  CatalogSaveParams,
+  ImageFromThreadParams,
+  CatalogListParams,
+  CatalogCopyParams,
+  SourceAddParams,
+} from "@tariboy/library-client";
 import { useNavigation } from "@tariboy/ui-sdk";
 import { createScenario } from "../../playground/scenarios";
 import { Provider } from "../../runtime/provider";
@@ -35,7 +37,7 @@ function preview(offline: boolean) {
   runtime.register(operations);
   const model = createWorkspaces({
     ...scenario,
-    apis: () => ({ core: libraryVersion }),
+    apis: () => ({ core: "1.15.0", library: libraryVersion }),
     client(id): RpcClient {
       const client = scenario.client(id);
       const sources: Source[] = [
@@ -322,9 +324,16 @@ function preview(offline: boolean) {
         },
         async call<T>(...args: Parameters<typeof client.call<T>>) {
           const [method, p] = args;
-          const draft = p as CoreLibrarySaveParams;
+          const draft = p as CatalogSaveParams;
           switch (method) {
-            case "core.library.list": {
+            case "library.catalog.prepare": {
+              const ref = (p as CatalogCopyParams).ref;
+              return {
+                ...ref,
+                source_id: "module:library:" + ref.source_id,
+              } as T;
+            }
+            case "library.catalog.list": {
               const issues = offline
                 ? [{ source_id: "team", message: "Source unavailable" }]
                 : [];
@@ -334,7 +343,7 @@ function preview(offline: boolean) {
                 entries: details
                   .map((d) => d.entry)
                   .filter((e) => {
-                    const { kind, harness } = p as CoreLibraryListParams;
+                    const { kind, harness } = p as CatalogListParams;
                     return (
                       (!kind || kind === e.ref.kind) &&
                       (!harness ||
@@ -345,9 +354,9 @@ function preview(offline: boolean) {
                 issues,
               } as T;
             }
-            case "core.library.inspect":
+            case "library.catalog.inspect":
               return { ...find(p as Entry["ref"]) } as T;
-            case "core.library.save": {
+            case "library.catalog.save": {
               if (draft.expected_revision)
                 details.splice(
                   details.findIndex(
@@ -363,8 +372,8 @@ function preview(offline: boolean) {
                 draft.files,
               ).entry as T;
             }
-            case "core.library.copy": {
-              const { ref, target_id, name } = p as CoreLibraryCopyParams;
+            case "library.catalog.copy": {
+              const { ref, target_id, name } = p as CatalogCopyParams;
               const origin = find(ref);
               const d = put(
                 target_id,
@@ -376,8 +385,8 @@ function preview(offline: boolean) {
               d.origin = ref;
               return d.entry as T;
             }
-            case "core.library.commit": {
-              const d = find((p as CoreLibraryCopyParams).ref);
+            case "library.catalog.commit": {
+              const d = find((p as CatalogCopyParams).ref);
               d.head = "99d41c2b";
               d.changes = [];
               return {
@@ -386,7 +395,7 @@ function preview(offline: boolean) {
                 upstream: d.upstream,
               } as T;
             }
-            case "core.library.push": {
+            case "library.catalog.push": {
               const d = details.find(
                 (d) => d.head === (p as { commit: string }).commit,
               )!;
@@ -397,8 +406,8 @@ function preview(offline: boolean) {
                 upstream: d.upstream,
               } as T;
             }
-            case "core.library.source.add": {
-              const input = p as CoreLibrarySourceAddParams;
+            case "library.source.add": {
+              const input = p as SourceAddParams;
               const source = {
                 ...input,
                 writable: !!input.writable,
@@ -407,9 +416,9 @@ function preview(offline: boolean) {
               sources.push(source);
               return source as T;
             }
-            case "core.library.source.refresh":
+            case "library.source.refresh":
               return sources.find((s) => s.id === draft.source_id) as T;
-            case "core.library.source.remove":
+            case "library.source.remove":
               return sources.splice(
                 sources.findIndex((s) => s.id === draft.source_id),
                 1,
@@ -447,9 +456,9 @@ function preview(offline: boolean) {
               const input = p as CoreThreadConfigureParams;
               return environment(input.id, input.environment) as T;
             }
-            case "core.library.image.fromThread": {
+            case "library.image.from-thread": {
               const { id, name, instructions, resources } =
-                p as CoreLibraryImageFromThreadParams;
+                p as ImageFromThreadParams;
               const selected = (resources ?? []).map((r) => find(r));
               const parent = environment(id).included[0]?.ref.revision;
               return {
@@ -490,16 +499,16 @@ function preview(offline: boolean) {
             }
             case "daemon.operation.start": {
               const { method, params } = p as DaemonOperationStartParams;
-              const { name, tags, ref } = params as {
+              const { name, tag, ref } = params as {
                 name: string;
-                tags: string[];
+                tag: string;
                 ref: string;
               };
               if (method !== "core.image.push")
                 result = put(
                   "images",
                   "image",
-                  name ? name + ":" + tags[0] : ref,
+                  name ? name + ":" + tag : ref,
                   "Ready to test locally.",
                 ).entry.ref.revision;
               return { operation_id: BigInt(1) } as T;

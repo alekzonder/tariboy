@@ -23,17 +23,8 @@ func TestLibraryOperator(t *testing.T) {
 	denied := WithActivity(ctx, func(bool) bool { return false })
 	ref := core.ResourceRef{SourceID: "my", Kind: "skill", Path: "private", Revision: "bad"}
 	for method, in := range map[string]any{
-		"library.list": struct{}{}, "library.inspect": ref,
-		"library.source.add":       core.SourceInput{Name: "test", Kind: "dir", Address: "/tmp"},
-		"library.source.refresh":   core.SourceID{SourceID: "my"},
-		"library.source.remove":    core.SourceID{SourceID: "my", Confirmed: true},
-		"library.save":             core.ResourceDraft{SourceID: "my", Kind: "skill", Name: "test", Files: []core.ResourceFile{}},
-		"library.copy":             core.CopyRequest{Ref: ref, TargetID: "my"},
-		"library.commit":           core.CommitRequest{Ref: ref, Message: "demo", Paths: []string{}, ExpectedRevision: "test"},
-		"library.push":             core.PushRequest{SourceID: "my", Branch: "main", Commit: "test", ExpectedHead: "old"},
-		"library.image.fromThread": map[string]any{"id": "id", "name": "demo", "resources": []core.ResourceRef{}},
-		"thread.environment":       core.ThreadID{ID: "id"},
-		"thread.configure":         map[string]any{"id": "id", "environment": core.EnvironmentChange{}},
+		"thread.environment": core.ThreadID{ID: "id"},
+		"thread.configure":   map[string]any{"id": "id", "environment": core.EnvironmentChange{}},
 	} {
 		var rpc *rpckit.Error
 		if err := a.Registry.Call(denied, "core."+method, in, nil); !errors.As(err, &rpc) || rpc.Code != -32001 {
@@ -72,12 +63,29 @@ func TestLibraryOperatorOnly(t *testing.T) {
 }
 
 func TestLibraryDiagnostics(t *testing.T) {
-	for _, msg := range []string{"approve this MCP revision before connecting", "resource unavailable or revision changed", "read-only source", "resource conflicts with a native skill", "thread environment revision changed", "selected resource is no longer connected"} {
+	for _, msg := range []string{"approve this MCP revision before connecting", "resource unavailable or revision changed", "resource conflicts with a native skill", "thread environment revision changed", "selected resource is no longer connected"} {
 		if got := fallback("core.thread.configure", errors.New(msg)); got.Message != msg {
 			t.Error(got)
 		}
 		if got := fallback("core.thread.configure", errors.New(msg+": /private/token")); got.Code != "internal_error" {
 			t.Error(got)
+		}
+	}
+}
+
+func TestLibraryRequiresProvider(t *testing.T) {
+	a, err := New(nil, Identity{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range a.Registry.Methods() {
+		if strings.HasPrefix(m.Name, "core.library.") {
+			t.Fatal(m.Name)
+		}
+	}
+	for _, c := range a.Commands {
+		if c.Path[0] == "library" {
+			t.Fatal(c.Path)
 		}
 	}
 }

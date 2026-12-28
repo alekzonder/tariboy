@@ -54,6 +54,24 @@ ID with `tariboy operation follow ID`. The same service method returns its
 result directly through `tariboy rpc call echo.messages.count '{"steps":5}'`.
 Declare `echo.count` in the image to use it as an agent tool.
 
+## Library
+
+Build and install Library on each server where you want to manage sources.
+Review the permissions before approving the installation.
+
+```sh
+make build-module library
+tariboy module preview ./bin/modules/library
+tariboy module install ./bin/modules/library
+tariboy module enable library
+tariboy library list
+```
+
+The provider registers its own [commands](../reference/commands.md#library-and-thread-resources)
+and API. Disabling it removes those commands. Existing connections keep using
+their files. Registry authentication, pull and agent launches from installed
+images work on a fresh daemon without Library.
+
 ## Configure a local module
 
 A configurable module declares `"assets": {"config": "assets/config"}`

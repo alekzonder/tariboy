@@ -110,7 +110,7 @@ func NewWithLogger(r *core.Runtime, identity Identity, proxy *aiproxy.Proxy, log
 		})
 	}
 	err := errors.Join(
-		threads(a, r, proxy != nil), threadEnvironment(a, r), library(a, r), agents(a, r), iterations(a, r), images(a, r), registries(a, r), mail(a, r), modules(a, r), operations(a, r, manager),
+		threads(a, r, proxy != nil), threadEnvironment(a, r), agents(a, r), iterations(a, r), images(a, r), registries(a, r), mail(a, r), modules(a, r), operations(a, r, manager),
 		RegisterOperator(a.Registry, "daemon.status", nil, func(context.Context, struct{}) (Identity, error) { return identity, nil }),
 		RegisterOperator(a.Registry, "daemon.discover", nil, func(ctx context.Context, _ struct{}) (Catalog, error) { return a.discover(ctx, r) }),
 		proxyCommands(a, proxy, r),
@@ -123,9 +123,6 @@ func NewWithLogger(r *core.Runtime, identity Identity, proxy *aiproxy.Proxy, log
 
 func bind[P, R any](a *API, method, summary, args, watch string, fn func(context.Context, P) (R, error)) error {
 	cmd := OperatorCommand{Method: method, Path: strings.Split(strings.TrimPrefix(strings.Replace(method, "daemon.operation.", "operation.", 1), "core."), "."), Summary: summary, Args: strings.Fields(args), Watch: strings.Fields(watch)}
-	if method == "core.library.image.fromThread" {
-		cmd.Path[len(cmd.Path)-1] = "from-thread"
-	}
 	c, err := define[P](strings.Join(cmd.Path, "."), summary, args, watch)
 	if err != nil {
 		return err
@@ -262,19 +259,7 @@ func fixedDiagnostic(method, message string) diagnostickit.Diagnostic {
 		"thread resources exceed size limit", "MCP configuration exceeds 16 KiB", "cannot verify combined MCP servers", "cannot verify combined skills",
 		"image skill conflicts with a native skill", "resource conflicts with a native skill", "duplicate resource name":
 		return *diagnostickit.New("library.rejected", message).WithHint("Review the current thread resources and selection before retrying.")
-	case "store registry unavailable", "unknown Store", "unsupported source options", "invalid registry reference", "invalid Git address or branch", "invalid archive URL",
-		"choose an existing directory under TARIBOY_BASE_DIR/sources with the requested access", "unknown source type", "cannot register Store", "directory unavailable", "confirm source removal",
-		"cannot access My Library", "absolute working directory required", "resource contains unsafe paths", "resource details exceed response limit", "draft needs files",
-		"editing requires an expected revision", "new skills directory would hide existing resources", "edit only SKILL.md at a checkout root", "cannot record copy origin",
-		"invalid file", "invalid draft path", "invalid binary file", "select files and enter a public commit message", "cannot compare checkout",
-		"read-only source", "directory is not writable", "store is not writable", "store unavailable", "checkout changed or unavailable",
-		"invalid or private source details", "source name already registered", "cannot download Store", "cannot verify Git branch and push access",
-		"cannot refresh Store, check access, local edits and unpublished commits", "cannot remove Store, check local edits and unpublished commits",
-		"checkout revision changed", "writable Git Store and current HEAD required", "confirm the pending commit and current remote branch",
-		"select only reviewed changed files", "cannot commit, check HEAD, staged files and Git identity", "push refused, check access and remote history, local commit retained",
-		"pushed but could not save remote revision", "invalid or private role details", "invalid resource kind or name", "invalid, private or unwritable resource files",
-		"invalid resource metadata or missing MCP executable", "copy destination already exists", "destination changed or already exists",
-		"missing provider key", "reset the agent session before continuing", "agent has no persistent session", "unknown execution mode", "invalid session policy or unsupported harness", "session options require session mode", "interactive requires tmux",
+	case "missing provider key", "reset the agent session before continuing", "agent has no persistent session", "unknown execution mode", "invalid session policy or unsupported harness", "session options require session mode", "interactive requires tmux",
 		"incompatible thread, restore settings or reset the agent session", "changing execution mode requires a new thread", "unload the thread to apply proxy changes", "changing harness or cwd requires a new thread", "unload the thread before changing harness settings",
 		"proxy transcript unavailable or unsafe", "incomplete or damaged proxy transcript",
 		"agent configuration too large", "agent already exists", "agent name already used", "agent has an active iteration",

@@ -54,7 +54,7 @@ func newV4Env(t *testing.T, capabilities string) v4Env {
 	gitIn(t, repo, "add", ".")
 	gitIn(t, repo, "commit", "-q", "-m", "skill a")
 	home := paths.Home(t.TempDir())
-	root := filepath.Join(home.StoresDir(), "acme")
+	root := filepath.Join(string(home), "modules", "sample", "data", "acme")
 	img := filepath.Join(root, "images", "img")
 	write(t, filepath.Join(img, "Tariboyfile.yaml"), fmt.Sprintf(v4Image, capabilities))
 	write(t, filepath.Join(img, "own.md"), "own prompt\n")

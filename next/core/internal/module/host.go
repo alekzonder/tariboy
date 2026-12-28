@@ -20,7 +20,7 @@ import (
 )
 
 // PeerAPIVersion identifies the Core API on the private module channel.
-const PeerAPIVersion = "1.2.0"
+const PeerAPIVersion = "1.3.0"
 
 type Info struct {
 	Manifest   moduleproto.Manifest `json:"manifest"`

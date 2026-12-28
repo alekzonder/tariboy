@@ -31,46 +31,12 @@ func (s *Images) Pull(ctx context.Context, ref string) (Image, error) {
 	return s.store.Pull(ctx, ref, nil)
 }
 
-// Pull verifies the reviewed local tag under the image publication lock.
-func (l *Library) Pull(ctx context.Context, ref, expected string) (Image, error) {
+// PullChecked verifies the reviewed local tag under the image publication lock.
+func (s *Images) PullChecked(ctx context.Context, ref, expected string) (Image, error) {
 	if expected != "" && !imgstore.ValidDigest(expected) {
 		return Image{}, diagnostickit.New("image.invalid_digest", "Invalid local image digest")
 	}
-	return checkedTag(l.r.Images.store.Pull(ctx, ref, &expected))
-}
-
-// Build resolves a Library reference under the same lock as Store edits.
-// imagekit confines inherited sources and all entries to the owning Store.
-func (l *Library) Build(ctx context.Context, ref ResourceRef, name, tag, expected string, noCache bool, progress func(ImageProgress)) (Image, error) {
-	if ref.Kind != "image-source" || imgstore.CheckName(name) != nil || imgstore.CheckTag(tag) != nil || expected != "" && !imgstore.ValidDigest(expected) {
-		return Image{}, errors.New("invalid library build parameters")
-	}
-	unlock, err := l.catalog.Registry.Lock(ctx)
-	if err != nil {
-		return Image{}, err
-	}
-	defer unlock()
-	tree, err := l.catalog.Resolve(ctx, ref, LibraryQuery{})
-	if err != nil {
-		return Image{}, err
-	}
-	if len(tree.Layers) == 0 {
-		return Image{}, diagnostickit.New("image.source_invalid", "Cannot verify the image dependencies").WithHint("Check local files and use a pinned digest for a prebuilt parent.")
-	}
-	opts := build.Options{
-		ReviewedLayers: tree.Layers,
-		SourceDir:      tree.Dir,
-		StoreRoot:      tree.StoreRoot,
-		Name:           name,
-		Tags:           []string{tag},
-		NoCache:        noCache,
-		Progress:       progress,
-		VerifySource: func() error {
-			_, err := l.catalog.Resolve(ctx, ref, LibraryQuery{})
-			return err
-		},
-	}
-	return checkedTag(l.r.Images.store.BuildSource(ctx, opts, &expected))
+	return checkedTag(s.store.Pull(ctx, ref, &expected))
 }
 
 func checkedTag(img Image, err error) (Image, error) {

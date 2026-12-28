@@ -153,12 +153,6 @@ type SchemaCoreImageMCPInfo struct {
 	Command string `json:"command"`
 	Name    string `json:"name"`
 }
-type SchemaCoreImageResourceRef struct {
-	Kind     string `json:"kind"`
-	Path     string `json:"path"`
-	Revision string `json:"revision"`
-	SourceId string `json:"source_id"`
-}
 type SchemaCoreIterationEnvironmentChange struct {
 	Add         *[]SchemaCoreIterationResourceRef `json:"add,omitempty"`
 	ApprovedMcp *[]SchemaCoreIterationResourceRef `json:"approved_mcp,omitempty"`
@@ -246,78 +240,6 @@ type SchemaCoreIterationStatusResult struct {
 	Pid         int     `json:"pid"`
 	Running     bool    `json:"running"`
 	StartedAt   string  `json:"started_at"`
-}
-type SchemaCoreLibraryFileChange struct {
-	Path   string `json:"path"`
-	Sha256 string `json:"sha256"`
-	Size   int64  `json:"size"`
-	Status string `json:"status"`
-}
-type SchemaCoreLibraryLibraryEntry struct {
-	Command     *string                      `json:"command,omitempty"`
-	Description *string                      `json:"description,omitempty"`
-	Name        string                       `json:"name"`
-	Ref         SchemaCoreLibraryResourceRef `json:"ref"`
-	Status      string                       `json:"status"`
-	Writable    bool                         `json:"writable"`
-}
-type SchemaCoreLibraryLibraryIssue struct {
-	Message  string `json:"message"`
-	SourceId string `json:"source_id"`
-}
-type SchemaCoreLibraryLibraryPage struct {
-	Entries []SchemaCoreLibraryLibraryEntry  `json:"entries"`
-	Issues  []SchemaCoreLibraryLibraryIssue  `json:"issues"`
-	Next    *string                          `json:"next,omitempty"`
-	Sources []SchemaCoreLibraryLibrarySource `json:"sources"`
-}
-type SchemaCoreLibraryLibrarySource struct {
-	Branch   *string `json:"branch,omitempty"`
-	Harness  *string `json:"harness,omitempty"`
-	Id       string  `json:"id"`
-	Kind     string  `json:"kind"`
-	Name     string  `json:"name"`
-	Revision *string `json:"revision,omitempty"`
-	Upstream *string `json:"upstream,omitempty"`
-	Writable bool    `json:"writable"`
-}
-type SchemaCoreLibraryPublishResult struct {
-	Branch   string `json:"branch"`
-	Commit   string `json:"commit"`
-	Upstream string `json:"upstream"`
-}
-type SchemaCoreLibraryResourceDetail struct {
-	Args       *[]string                       `json:"args,omitempty"`
-	Branch     *string                         `json:"branch,omitempty"`
-	Changes    *[]SchemaCoreLibraryFileChange  `json:"changes,omitempty"`
-	Entry      SchemaCoreLibraryLibraryEntry   `json:"entry"`
-	Files      []SchemaCoreLibraryResourceFile `json:"files"`
-	Head       *string                         `json:"head,omitempty"`
-	Origin     *SchemaCoreLibraryResourceRef   `json:"origin,omitempty"`
-	Repository *string                         `json:"repository,omitempty"`
-	Upstream   *string                         `json:"upstream,omitempty"`
-}
-type SchemaCoreLibraryResourceDraft struct {
-	Exclusions       *[]string                       `json:"exclusions,omitempty"`
-	ExpectedRevision *string                         `json:"expected_revision,omitempty"`
-	Files            []SchemaCoreLibraryResourceFile `json:"files"`
-	Kind             string                          `json:"kind"`
-	Name             string                          `json:"name"`
-	Path             *string                         `json:"path,omitempty"`
-	SourceId         string                          `json:"source_id"`
-}
-type SchemaCoreLibraryResourceFile struct {
-	Base64     *string `json:"base64,omitempty"`
-	Content    string  `json:"content"`
-	Executable *bool   `json:"executable,omitempty"`
-	Omitted    *bool   `json:"omitted,omitempty"`
-	Path       string  `json:"path"`
-}
-type SchemaCoreLibraryResourceRef struct {
-	Kind     string `json:"kind"`
-	Path     string `json:"path"`
-	Revision string `json:"revision"`
-	SourceId string `json:"source_id"`
 }
 type SchemaCoreMailLetter struct {
 	Created     string  `json:"created"`
@@ -844,12 +766,10 @@ type CoreHarnessInspectResult SchemaCoreHarnessInspection
 type CoreHarnessListParams struct{}
 type CoreHarnessListResult []SchemaCoreHarnessCapabilities
 type CoreImageBuildParams struct {
-	LibraryRef    *SchemaCoreImageResourceRef `json:"library_ref,omitempty"`
-	Name          string                      `json:"name"`
-	NoCache       *bool                       `json:"no_cache,omitempty"`
-	ReplaceDigest *string                     `json:"replace_digest,omitempty"`
-	Source        string                      `json:"source"`
-	Tags          *[]string                   `json:"tags,omitempty"`
+	Name    string    `json:"name"`
+	NoCache *bool     `json:"no_cache,omitempty"`
+	Source  string    `json:"source"`
+	Tags    *[]string `json:"tags,omitempty"`
 }
 type CoreImageBuildResult SchemaCoreImageInfo
 type CoreImageInspectParams struct {
@@ -931,76 +851,6 @@ type CoreIterationStatusParams struct {
 	Id string `json:"id"`
 }
 type CoreIterationStatusResult SchemaCoreIterationStatusResult
-type CoreLibraryCommitParams struct {
-	ExpectedRevision string                       `json:"expected_revision"`
-	Message          string                       `json:"message"`
-	Paths            []string                     `json:"paths"`
-	Ref              SchemaCoreLibraryResourceRef `json:"ref"`
-}
-type CoreLibraryCommitResult SchemaCoreLibraryPublishResult
-type CoreLibraryCopyParams struct {
-	Name     *string                      `json:"name,omitempty"`
-	Ref      SchemaCoreLibraryResourceRef `json:"ref"`
-	TargetId string                       `json:"target_id"`
-}
-type CoreLibraryCopyResult SchemaCoreLibraryLibraryEntry
-type CoreLibraryImageFromThreadParams struct {
-	Id           string                          `json:"id"`
-	Instructions *string                         `json:"instructions,omitempty"`
-	Name         string                          `json:"name"`
-	Resources    *[]SchemaCoreLibraryResourceRef `json:"resources,omitempty"`
-}
-type CoreLibraryImageFromThreadResult SchemaCoreLibraryResourceDraft
-type CoreLibraryInspectParams struct {
-	Kind     string `json:"kind"`
-	Path     string `json:"path"`
-	Revision string `json:"revision"`
-	SourceId string `json:"source_id"`
-}
-type CoreLibraryInspectResult SchemaCoreLibraryResourceDetail
-type CoreLibraryListParams struct {
-	Cursor   *string `json:"cursor,omitempty"`
-	Cwd      *string `json:"cwd,omitempty"`
-	Harness  *string `json:"harness,omitempty"`
-	Kind     *string `json:"kind,omitempty"`
-	Query    *string `json:"query,omitempty"`
-	SourceId *string `json:"source_id,omitempty"`
-}
-type CoreLibraryListResult SchemaCoreLibraryLibraryPage
-type CoreLibraryPushParams struct {
-	Branch       string `json:"branch"`
-	Commit       string `json:"commit"`
-	ExpectedHead string `json:"expected_head"`
-	SourceId     string `json:"source_id"`
-}
-type CoreLibraryPushResult SchemaCoreLibraryPublishResult
-type CoreLibrarySaveParams struct {
-	Exclusions       *[]string                       `json:"exclusions,omitempty"`
-	ExpectedRevision *string                         `json:"expected_revision,omitempty"`
-	Files            []SchemaCoreLibraryResourceFile `json:"files"`
-	Kind             string                          `json:"kind"`
-	Name             string                          `json:"name"`
-	Path             *string                         `json:"path,omitempty"`
-	SourceId         string                          `json:"source_id"`
-}
-type CoreLibrarySaveResult SchemaCoreLibraryLibraryEntry
-type CoreLibrarySourceAddParams struct {
-	Address  string  `json:"address"`
-	Branch   *string `json:"branch,omitempty"`
-	Kind     string  `json:"kind"`
-	Name     string  `json:"name"`
-	Writable *bool   `json:"writable,omitempty"`
-}
-type CoreLibrarySourceAddResult SchemaCoreLibraryLibrarySource
-type CoreLibrarySourceRefreshParams struct {
-	SourceId string `json:"source_id"`
-}
-type CoreLibrarySourceRefreshResult SchemaCoreLibraryLibrarySource
-type CoreLibrarySourceRemoveParams struct {
-	Confirmed bool   `json:"confirmed"`
-	SourceId  string `json:"source_id"`
-}
-type CoreLibrarySourceRemoveResult SchemaCoreLibraryLibrarySource
 type CoreMailListParams struct {
 	After  *int64 `json:"after,omitempty"`
 	Sent   *bool  `json:"sent,omitempty"`
@@ -1366,7 +1216,6 @@ type CoreClient struct {
 	Harness   CoreHarnessClient
 	Image     CoreImageClient
 	Iteration CoreIterationClient
-	Library   CoreLibraryClient
 	Mail      CoreMailClient
 	Module    CoreModuleClient
 	Registry  CoreRegistryClient
@@ -1470,11 +1319,7 @@ type CoreImageClient struct {
 
 func (v CoreImageClient) Build(ctx context.Context, p CoreImageBuildParams) (CoreImageBuildResult, error) {
 	var out CoreImageBuildResult
-	version := Version
-	if p.LibraryRef != nil || p.ReplaceDigest != nil {
-		version = "1.13.0"
-	}
-	err := v.c.Call(rpckit.WithAPIVersion(ctx, version), "core.image.build", p, &out)
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.image.build", p, &out)
 	return out, err
 }
 func (v CoreImageClient) Inspect(ctx context.Context, p CoreImageInspectParams) (CoreImageInspectResult, error) {
@@ -1582,73 +1427,6 @@ func (v CoreIterationClient) Start(ctx context.Context, p CoreIterationStartPara
 func (v CoreIterationClient) Status(ctx context.Context, p CoreIterationStatusParams) (CoreIterationStatusResult, error) {
 	var out CoreIterationStatusResult
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.iteration.status", p, &out)
-	return out, err
-}
-
-type CoreLibraryClient struct {
-	c      *sdk.Connection
-	Image  CoreLibraryImageClient
-	Source CoreLibrarySourceClient
-}
-
-func (v CoreLibraryClient) Commit(ctx context.Context, p CoreLibraryCommitParams) (CoreLibraryCommitResult, error) {
-	var out CoreLibraryCommitResult
-	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.13.0"), "core.library.commit", p, &out)
-	return out, err
-}
-func (v CoreLibraryClient) Copy(ctx context.Context, p CoreLibraryCopyParams) (CoreLibraryCopyResult, error) {
-	var out CoreLibraryCopyResult
-	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.13.0"), "core.library.copy", p, &out)
-	return out, err
-}
-func (v CoreLibraryClient) Inspect(ctx context.Context, p CoreLibraryInspectParams) (CoreLibraryInspectResult, error) {
-	var out CoreLibraryInspectResult
-	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.13.0"), "core.library.inspect", p, &out)
-	return out, err
-}
-func (v CoreLibraryClient) List(ctx context.Context, p CoreLibraryListParams) (CoreLibraryListResult, error) {
-	var out CoreLibraryListResult
-	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.13.0"), "core.library.list", p, &out)
-	return out, err
-}
-func (v CoreLibraryClient) Push(ctx context.Context, p CoreLibraryPushParams) (CoreLibraryPushResult, error) {
-	var out CoreLibraryPushResult
-	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.13.0"), "core.library.push", p, &out)
-	return out, err
-}
-func (v CoreLibraryClient) Save(ctx context.Context, p CoreLibrarySaveParams) (CoreLibrarySaveResult, error) {
-	var out CoreLibrarySaveResult
-	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.13.0"), "core.library.save", p, &out)
-	return out, err
-}
-
-type CoreLibraryImageClient struct {
-	c *sdk.Connection
-}
-
-func (v CoreLibraryImageClient) FromThread(ctx context.Context, p CoreLibraryImageFromThreadParams) (CoreLibraryImageFromThreadResult, error) {
-	var out CoreLibraryImageFromThreadResult
-	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.13.0"), "core.library.image.fromThread", p, &out)
-	return out, err
-}
-
-type CoreLibrarySourceClient struct {
-	c *sdk.Connection
-}
-
-func (v CoreLibrarySourceClient) Add(ctx context.Context, p CoreLibrarySourceAddParams) (CoreLibrarySourceAddResult, error) {
-	var out CoreLibrarySourceAddResult
-	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.13.0"), "core.library.source.add", p, &out)
-	return out, err
-}
-func (v CoreLibrarySourceClient) Refresh(ctx context.Context, p CoreLibrarySourceRefreshParams) (CoreLibrarySourceRefreshResult, error) {
-	var out CoreLibrarySourceRefreshResult
-	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.13.0"), "core.library.source.refresh", p, &out)
-	return out, err
-}
-func (v CoreLibrarySourceClient) Remove(ctx context.Context, p CoreLibrarySourceRemoveParams) (CoreLibrarySourceRemoveResult, error) {
-	var out CoreLibrarySourceRemoveResult
-	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.13.0"), "core.library.source.remove", p, &out)
 	return out, err
 }
 
@@ -2074,9 +1852,6 @@ func NewClient(c *sdk.Connection) *Client {
 	v.Core.Harness.c = c
 	v.Core.Image.c = c
 	v.Core.Iteration.c = c
-	v.Core.Library.c = c
-	v.Core.Library.Image.c = c
-	v.Core.Library.Source.c = c
 	v.Core.Mail.c = c
 	v.Core.Module.c = c
 	v.Core.Registry.c = c

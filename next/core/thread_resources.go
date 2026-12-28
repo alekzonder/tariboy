@@ -11,16 +11,19 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/alekzonder/tariboy/next/core/internal/library"
 	"github.com/alekzonder/tariboy/next/core/internal/storage"
 	"github.com/alekzonder/tariboy/next/core/shim"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/tfile"
+	catalog "github.com/alekzonder/tariboy/next/libs/resourcekit/catalog"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 	skill "github.com/alekzonder/tariboy/next/libs/skillkit"
 	"github.com/doug-martin/goqu/v9"
 	"github.com/google/uuid"
 )
+
+type ResourceRef = catalog.ResourceRef
+type ResourceEntry = catalog.LibraryEntry
 
 type EnvironmentChange struct {
 	Expected    []ResourceRef `json:"expected,omitempty"`
@@ -37,13 +40,13 @@ type storedEnvironment struct {
 
 type ThreadEnvironment struct {
 	locations map[string]string
-	Revision  string         `json:"revision"`
-	Included  []LibraryEntry `json:"included"`
-	Native    []LibraryEntry `json:"native"`
-	Added     []LibraryEntry `json:"added"`
-	Lifetime  string         `json:"lifetime"`
-	State     string         `json:"state"`
-	CanReload bool           `json:"can_reload"`
+	Revision  string          `json:"revision"`
+	Included  []ResourceEntry `json:"included"`
+	Native    []ResourceEntry `json:"native"`
+	Added     []ResourceEntry `json:"added"`
+	Lifetime  string          `json:"lifetime"`
+	State     string          `json:"state"`
+	CanReload bool            `json:"can_reload"`
 }
 
 func readResources(ctx context.Context, db storage.Reader, id, run string) (ThreadEnvironment, error) {
@@ -104,7 +107,7 @@ func (e ThreadEnvironment) checkExpected(change *EnvironmentChange) error {
 		return nil
 	}
 	for _, ref := range change.Expected {
-		match := func(item LibraryEntry) bool { return item.Ref == ref }
+		match := func(item ResourceEntry) bool { return item.Ref == ref }
 		if slices.Contains(change.Remove, ref) || (!slices.ContainsFunc(e.Added, match) && !slices.ContainsFunc(e.Included, match) && !slices.ContainsFunc(e.Native, match)) {
 			return errors.New("selected resource is no longer connected")
 		}
@@ -128,10 +131,10 @@ func (s *Threads) checkLiveResources(ctx context.Context, t Thread, change *Envi
 			}
 		}
 	}
-	if !slices.ContainsFunc(e.Native, func(n LibraryEntry) bool { return slices.Contains(change.Expected, n.Ref) }) {
+	if !slices.ContainsFunc(e.Native, func(n ResourceEntry) bool { return slices.Contains(change.Expected, n.Ref) }) {
 		return nil
 	}
-	e.Native, err = s.nativeSkills(ctx, LibraryQuery{CWD: t.CWD, Harness: t.Harness, Kind: "skill"})
+	e.Native, err = s.nativeSkills(ctx, catalog.LibraryQuery{CWD: t.CWD, Harness: t.Harness, Kind: "skill"})
 	if err != nil {
 		return err
 	}
@@ -159,11 +162,8 @@ func (s *Threads) checkChange(ctx context.Context, t Thread, p *ThreadSend) erro
 	return nil
 }
 
-func (s *Threads) nativeSkills(ctx context.Context, q LibraryQuery) ([]LibraryEntry, error) {
-	if s.r.Library == nil {
-		return nil, nil
-	}
-	return s.r.Library.catalog.Native(ctx, q)
+func (s *Threads) nativeSkills(ctx context.Context, q catalog.LibraryQuery) ([]ResourceEntry, error) {
+	return catalog.Native(ctx, s.r.opts.Environment, q)
 }
 
 func (s *Threads) environment(ctx context.Context, t Thread, e *ThreadEnvironment) (harnesskit.SkillBridgeRequest, error) {
@@ -176,18 +176,18 @@ func (s *Threads) environment(ctx context.Context, t Thread, e *ThreadEnvironmen
 		}
 		req = imageResources(img.Name, img)
 		for _, d := range img.Descriptors {
-			d.Description = library.PublicDescription(d.Description)
-			e.Included = append(e.Included, LibraryEntry{Ref: ResourceRef{SourceID: "images", Path: d.ArchiveRoot, Kind: "skill", Revision: img.Digest}, Name: d.Name, Description: d.Description, Status: "included"})
+			d.Description = catalog.PublicDescription(d.Description)
+			e.Included = append(e.Included, ResourceEntry{Ref: ResourceRef{SourceID: "images", Path: d.ArchiveRoot, Kind: "skill", Revision: img.Digest}, Name: d.Name, Description: d.Description, Status: "included"})
 		}
 		for _, m := range img.Servers {
 			if harnesskit.SensitiveText(m.Command) {
 				m.Command = "[redacted]"
 			}
-			e.Included = append(e.Included, LibraryEntry{Ref: ResourceRef{SourceID: "images", Path: m.ArchiveRoot, Kind: "mcp", Revision: img.Digest}, Name: m.Name, Command: m.Command, Status: "included"})
+			e.Included = append(e.Included, ResourceEntry{Ref: ResourceRef{SourceID: "images", Path: m.ArchiveRoot, Kind: "mcp", Revision: img.Digest}, Name: m.Name, Command: m.Command, Status: "included"})
 		}
 	}
 	var err error
-	e.Native, err = s.nativeSkills(ctx, LibraryQuery{CWD: t.CWD, Harness: t.Harness, Kind: "skill"})
+	e.Native, err = s.nativeSkills(ctx, catalog.LibraryQuery{CWD: t.CWD, Harness: t.Harness, Kind: "skill"})
 	return req, err
 }
 
@@ -328,31 +328,12 @@ type resourcePlan struct {
 	image harnesskit.SkillBridgeRequest
 }
 
-func resourceKey(e LibraryEntry) string { return e.Ref.Kind + "/" + e.Name }
+func resourceKey(e ResourceEntry) string { return e.Ref.Kind + "/" + e.Name }
 
-func (s *Threads) pinnedTree(ctx context.Context, id string, entry LibraryEntry) (library.Tree, error) {
-	m, err := s.store.Get(ctx, id)
-	if err != nil {
-		return library.Tree{}, err
-	}
-	run := ""
-	if s.processStarted(Thread{Metadata: m}) {
-		run = m.RunID
-	}
-	e, err := readResources(ctx, s.r.store.DB, id, run)
-	if err != nil {
-		return library.Tree{}, err
-	}
-	if !slices.Contains(e.Added, entry) {
-		return library.Tree{}, errors.New("resource is not pinned to this thread")
-	}
-	return e.exactTree(ctx, entry)
-}
-
-func (e ThreadEnvironment) exactTree(ctx context.Context, entry LibraryEntry) (library.Tree, error) {
-	tree, err := library.Pinned(ctx, e.locations[resourceKey(entry)], entry)
+func (e ThreadEnvironment) exactTree(ctx context.Context, entry ResourceEntry) (catalog.Tree, error) {
+	tree, err := catalog.Pinned(ctx, e.locations[resourceKey(entry)], entry)
 	if err == nil && tree.Entry.Ref != entry.Ref {
-		return library.Tree{}, errors.New("selected resource changed")
+		return catalog.Tree{}, errors.New("selected resource changed")
 	}
 	return tree, err
 }
@@ -377,7 +358,7 @@ func (s *Threads) planResources(ctx context.Context, db storage.Reader, t Thread
 		change = nil
 	}
 	for _, item := range e.Included {
-		if item.Ref.Kind == "skill" && slices.ContainsFunc(e.Native, func(n LibraryEntry) bool { return n.Name == item.Name }) {
+		if item.Ref.Kind == "skill" && slices.ContainsFunc(e.Native, func(n ResourceEntry) bool { return n.Name == item.Name }) {
 			return nil, errors.New("image skill conflicts with a native skill")
 		}
 	}
@@ -385,7 +366,7 @@ func (s *Threads) planResources(ctx context.Context, db storage.Reader, t Thread
 	if change != nil {
 		e.Revision = uuid.NewString()
 		for _, ref := range change.Remove {
-			i := slices.IndexFunc(e.Added, func(item LibraryEntry) bool { return item.Ref == ref })
+			i := slices.IndexFunc(e.Added, func(item ResourceEntry) bool { return item.Ref == ref })
 			if i < 0 {
 				return nil, errors.New("only pinned additions may be removed")
 			}
@@ -415,7 +396,7 @@ func (s *Threads) planResources(ctx context.Context, db storage.Reader, t Thread
 
 func (s *Threads) collectResources(ctx context.Context, p *resourcePlan, t Thread, change *EnvironmentChange) error {
 	size := map[string]int64{}
-	checkSize := func(tree library.Tree) error {
+	checkSize := func(tree catalog.Tree) error {
 		k := tree.Entry.Ref.Kind
 		for _, f := range tree.Files {
 			size[k] += f.Size
@@ -426,7 +407,7 @@ func (s *Threads) collectResources(ctx context.Context, p *resourcePlan, t Threa
 		return nil
 	}
 	for i, e := range p.env.Added {
-		tree, err := library.Pinned(ctx, p.env.locations[resourceKey(e)], e)
+		tree, err := catalog.Pinned(ctx, p.env.locations[resourceKey(e)], e)
 		if err != nil {
 			return err
 		}
@@ -440,7 +421,7 @@ func (s *Threads) collectResources(ctx context.Context, p *resourcePlan, t Threa
 	}
 	if change != nil {
 		for _, ref := range change.Add {
-			if slices.ContainsFunc(p.env.Added, func(e LibraryEntry) bool { return e.Ref == ref }) {
+			if slices.ContainsFunc(p.env.Added, func(e ResourceEntry) bool { return e.Ref == ref }) {
 				continue
 			}
 			if ref.Kind != "skill" && ref.Kind != "mcp" {
@@ -486,9 +467,9 @@ func (s *Threads) collectResources(ctx context.Context, p *resourcePlan, t Threa
 	return cfg.ValidateResources(p.image)
 }
 
-func (p *resourcePlan) include(ctx context.Context, base string, tree library.Tree) error {
+func (p *resourcePlan) include(ctx context.Context, base string, tree catalog.Tree) error {
 	e := tree.Entry
-	if slices.ContainsFunc(p.env.Native, func(n LibraryEntry) bool { return n.Name == e.Name && n.Ref.Kind == e.Ref.Kind }) {
+	if slices.ContainsFunc(p.env.Native, func(n ResourceEntry) bool { return n.Name == e.Name && n.Ref.Kind == e.Ref.Kind }) {
 		return errors.New("resource conflicts with a native skill")
 	}
 	dir := tree.Dir
@@ -512,7 +493,7 @@ func (p *resourcePlan) include(ctx context.Context, base string, tree library.Tr
 		if len(p.image.MCP) >= tfile.MaxMCPServers || slices.ContainsFunc(p.image.MCP, func(m harnesskit.MCPServer) bool { return m.Name == e.Name }) {
 			return errors.New("duplicate or excessive MCP servers")
 		}
-		snapshot, err := library.MCPSnapshot(ctx, base, tree)
+		snapshot, err := catalog.MCPSnapshot(ctx, base, tree)
 		if err != nil {
 			return err
 		}

@@ -46,17 +46,20 @@ even in a pipe. Use `tariboy -v agent list` for extra columns or
 
 ## Library and thread resources
 
-These operations require **Core API 1.13**. List resources on the target
+Enable the [Library module](../modules/index.mdx#library). List resources on the target
 server and use each result’s complete `ref` object. No directory is assumed.
 Pass an absolute server directory to include its native skills.
 
 ```sh
 tariboy --json library list --harness codex --cwd /projects/demo --kind skill
 tariboy library inspect --source-id my --kind skill --path skills/review --revision HASH
+tariboy --json library prepare --ref '{"source_id":"my","kind":"skill","path":"skills/review","revision":"HASH"}'
 tariboy --json thread environment ID
-tariboy thread configure ID --environment '{"revision":"REV","add":[{"source_id":"my","kind":"skill","path":"skills/review","revision":"HASH"}]}'
+tariboy thread configure ID --environment '{"revision":"REV","add":[{"source_id":"module:library:my","kind":"skill","path":"skills/review","revision":"HASH"}]}'
 ```
 
+Use the reference returned by `prepare` in `add`. For an agent thread pass
+`--agent` to `prepare`. Prepare again after a module restart.
 Replace `HASH` with the reviewed resource revision and `REV` with the
 current environment revision, initially an empty string. Use `remove` for
 a previously added reference. For MCP, inspect the exact command and
@@ -73,14 +76,14 @@ Use `library image from-thread ID --name demo --resources REF` to prepare
 a draft. Repeat `--resources` for every selected JSON reference. Omitting
 the flag selects no additions. Review files and exclusions, then use
 `library save` to save the source. Build with
-`tariboy image build library --library-ref REF -t demo:trial` using the
+`tariboy library image build --ref REF --name demo --tag trial` using the
 saved image reference. A local tag replacement needs `--replace-digest`
 with the current digest in raw hex. For `image pull`, pass
 `--replace-digest ''` to require an unused local tag or supply the reviewed
 digest to replace. Omitting that flag keeps the usual pull behavior and
 allows the local tag to move. With `--detach`, follow the returned
 [operation](#background-operations). See [Library](../modules/ui.mdx#library)
-for Store registration and publication.
+for source registration and publication.
 
 ## Creating an agent
 

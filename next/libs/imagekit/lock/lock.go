@@ -111,14 +111,14 @@ func (f File) Write(path string) error {
 }
 
 // PathFor returns where the lock of an image source lives: next to the
-// Tariboyfile when sourceDir is writable and not inside the Stores
+// Tariboyfile when sourceDir is writable and outside the module data
 // directory, otherwise under <home>/locks keyed by the absolute source path.
 func PathFor(sourceDir string, home paths.Home) string {
 	abs, err := filepath.Abs(sourceDir)
 	if err != nil {
 		abs = sourceDir
 	}
-	if !underStores(abs, home) && writable(abs) {
+	if !underModules(abs, home) && writable(abs) {
 		return filepath.Join(abs, Filename)
 	}
 	sum := sha256.Sum256([]byte(abs))
@@ -132,15 +132,9 @@ func canonical(p string) string {
 	return filepath.Clean(p)
 }
 
-func underStores(abs string, home paths.Home) bool {
-	abs = canonical(abs)
-	for _, dir := range []string{home.StoresDir(), home.StoreWorkdir().StoresDir()} {
-		rel, err := filepath.Rel(canonical(dir), abs)
-		if err == nil && filepath.IsLocal(rel) {
-			return true
-		}
-	}
-	return false
+func underModules(abs string, home paths.Home) bool {
+	rel, err := filepath.Rel(canonical(filepath.Join(string(home), "modules")), canonical(abs))
+	return err == nil && filepath.IsLocal(rel)
 }
 
 // writable reports whether the process may create files in dir. It asks the

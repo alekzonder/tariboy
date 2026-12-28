@@ -285,7 +285,7 @@ func TestSDKCatalogDispatch(t *testing.T) {
 				p[field.Key] = false
 			case "object":
 				p[field.Key] = map[string]any{}
-				if field.Key == "library_ref" || field.Key == "ref" {
+				if field.Key == "ref" {
 					p[field.Key] = map[string]any{"kind": "skill", "path": "skills/demo", "source_id": "my", "revision": "hash"}
 				}
 			default:

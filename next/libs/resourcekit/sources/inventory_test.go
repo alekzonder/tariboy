@@ -190,7 +190,7 @@ func TestRegistryRefHasNoCheckout(t *testing.T) {
 	if err := r.Save([]Store{s}); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(r.Home.StoresDir(), s.Name, "skills/hello/SKILL.md")
+	path := filepath.Join(r.Checkouts(), s.Name, "skills/hello/SKILL.md")
 	write(t, path, goodSkill)
 	if got, err := r.Inventory(s); err != nil || len(got.Skills) != 0 || r.Root(s) != "" {
 		t.Fatal(got, err)

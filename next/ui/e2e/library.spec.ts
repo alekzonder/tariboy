@@ -1,7 +1,9 @@
 import { writeFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { anonymous, createConnection } from "@tariboy/client";
-import { createCoreClient } from "@tariboy/core-client";
+import { createLibraryClient } from "@tariboy/library-client";
+import { resolve } from "node:path";
+import { readFileSync } from "node:fs";
 import { daemon } from "./daemons";
 
 test("Library selection, MCP review and image creation stay on the selected server", async ({
@@ -20,7 +22,20 @@ test("Library selection, MCP review and image creation stay on the selected serv
   const { cwd, url } = server;
   const connection = createConnection({ baseUrl: url, auth: anonymous() });
   try {
-    const { library } = createCoreClient(connection).core;
+    const dir = resolve(
+      process.env.TARIBOY_BROWSER_BIN ?? "bin",
+      "modules/library",
+    );
+    server.module(
+      "install",
+      dir,
+      "--approved",
+      JSON.stringify(
+        JSON.parse(readFileSync(dir + "/module.json", "utf8")).permissions,
+      ),
+    );
+    server.module("enable", "library");
+    const library = createLibraryClient(connection).catalog;
     stage("save skill");
     const skill = await library.save({
       source_id: "my",
@@ -66,7 +81,10 @@ test("Library selection, MCP review and image creation stay on the selected serv
       title: "Check changes",
     });
     const added = async () =>
-      ((await server.thread.environment({ id })).added ?? []).map((e) => e.ref);
+      ((await server.thread.environment({ id })).added ?? []).map((e) => ({
+        ...e.ref,
+        source_id: e.ref.source_id.replace("module:library:", ""),
+      }));
     stage("open thread");
     await page.route(origin + "/ui/config", (r) =>
       r.fulfill({

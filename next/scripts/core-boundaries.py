@@ -9,13 +9,14 @@ import sys
 REPO = "github.com/alekzonder/tariboy"
 PROJECT = REPO + "/next"
 OPERATOR = ("api/core", "sdk/go/core", "sdk/go/http")
-LIBS = ("libs/harnesskit", "libs/operationkit", "libs/commandkit", "libs/diagnostickit", "libs/imagekit", "libs/skillkit", "libs/mailkit", "libs/rpckit", "libs/moduleproto")
+LIBS = ("libs/resourcekit", "libs/harnesskit", "libs/operationkit", "libs/commandkit", "libs/diagnostickit", "libs/imagekit", "libs/skillkit", "libs/mailkit", "libs/rpckit", "libs/moduleproto")
 PROVIDER_DIRS = {"modules/" + name for name in subprocess.check_output(
     [sys.executable, Path(__file__).with_name("build-module.py")], text=True,
 ).split()}
 ALLOWED = {
     "core": LIBS,
     "libs/imagekit": ("libs/diagnostickit", "libs/skillkit"),
+    "libs/resourcekit": ("libs/harnesskit","libs/imagekit","libs/skillkit","libs/diagnostickit"),
     "libs/skillkit": (),
     "libs/promptkit": (),
     "libs/rpckit": (),
@@ -31,6 +32,7 @@ ALLOWED = {
     "cmd": ("internal", *OPERATOR, *LIBS, "core", "libs/authkit", "libs/aiproxy", "libs/logkit"),
     "internal": (*OPERATOR, *LIBS, "core", "libs/authkit", "libs/aiproxy", "libs/logkit"),
     **dict.fromkeys(PROVIDER_DIRS, ("libs/commandkit", "libs/moduleproto", "libs/rpckit", "libs/mailkit")),
+    "modules/library": ("libs/commandkit", "libs/moduleproto", "libs/rpckit", "libs/resourcekit", "libs/skillkit", "libs/imagekit", "libs/harnesskit", "libs/diagnostickit"),
 }
 
 # Match wire names, table names and product fields without reserving ordinary words.
@@ -86,9 +88,6 @@ def check_contracts(root):
         if file.suffix not in {".go", ".sql", ".json", ".yaml", ".yml"}:
             continue
         source = file.read_text()
-        if file.parent == Path("libs/imagekit/stores"):
-            # Shared legacy catalog filenames belong to the standalone runner.
-            source = re.sub(r'"stores\.(db|json|lock)"', '""', source)
         rules = [("provider", CONTRACT)]
         if (root == "core" and file.suffix == ".go"
                 and not file.name.endswith("_test.go") and "testdata" not in file.parts):

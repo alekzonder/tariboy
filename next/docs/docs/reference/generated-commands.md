@@ -833,7 +833,7 @@ See also: tariboy harness inspect
 ## image build
 
 ~~~text
-Build an image from a local directory or Library reference
+Build an image from a local directory
 Use -t NAME[:TAG] or --name NAME with separate tags. With --detach keep the source directory available until completion.
 Usage: tariboy image build <source> [options]
 
@@ -841,16 +841,14 @@ Arguments:
   <source> or --source  Directory containing Tariboyfile.yaml (string)
 
 Options:
-      --library-ref <library-ref>        Verified Library reference as JSON. Use library as source and one explicit tag (object)
-      --replace-digest <replace-digest>  Current tag digest to replace for a Library build (string)
-  -n, --name <name>                      Repository or a single NAME[:TAG] (string)
-      --no-cache                         Rebuild local sources without the build cache (bool)
-  -t, --tag <tag>                        NAME[:TAG] or a tag with --name. Repeat for the same repository (string; repeatable)
-      --detach                           Return the operation ID immediately
-  -h, --help                             Show help
-  -v, --verbose                          Show detailed progress
-      --debug                            Show diagnostic messages
-      --json                             Output JSON
+  -n, --name <name>  Repository or a single NAME[:TAG] (string)
+      --no-cache     Rebuild local sources without the build cache (bool)
+  -t, --tag <tag>    NAME[:TAG] or a tag with --name. Repeat for the same repository (string; repeatable)
+      --detach       Return the operation ID immediately
+  -h, --help         Show help
+  -v, --verbose      Show detailed progress
+      --debug        Show diagnostic messages
+      --json         Output JSON
 
 Examples:
   tariboy image build . -t ghcr.io/team/basic:0.1
@@ -1269,256 +1267,6 @@ Examples:
   tariboy iteration status ITERATION_ID
 
 See also: tariboy iteration get
-~~~
-
-## library commit
-
-~~~text
-Commit reviewed changes to a Git Store
-Select repository-relative paths from library inspect. Push separately.
-Usage: tariboy library commit --ref <ref> --paths <paths> --message <message> --expected-revision <expected-revision> [options]
-
-Required options:
-      --ref <ref>                              Resource reference from library list as JSON (object)
-      --paths <paths>                          Selected Git paths (string; repeatable)
-      --message <message>                      Commit message (string)
-      --expected-revision <expected-revision>  Reviewed Git HEAD (string)
-
-Options:
-  -h, --help     Show help
-  -v, --verbose  Show detailed progress
-      --debug    Show diagnostic messages
-      --json     Output JSON
-
-Examples:
-  tariboy library commit --ref REF --paths skills/review/SKILL.md --message Review --expected-revision HEAD
-
-See also: tariboy library inspect
-~~~
-
-## library copy
-
-~~~text
-Copy a verified resource to a writable Store
-Create a separate copy without replacing existing files.
-Usage: tariboy library copy --ref <ref> --target-id <target-id> [options]
-
-Required options:
-      --ref <ref>              Resource reference from library list as JSON (object)
-      --target-id <target-id>  Destination source ID (string)
-
-Options:
-      --name <name>  Resource name (string)
-  -h, --help         Show help
-  -v, --verbose      Show detailed progress
-      --debug        Show diagnostic messages
-      --json         Output JSON
-
-Examples:
-  tariboy library copy --ref REF --target-id my
-
-See also: tariboy library list
-~~~
-
-## library image from-thread
-
-~~~text
-Draft a role from selected thread resources
-Review files and exclusions before saving the role.
-Usage: tariboy library image from-thread <id> --name <name> [options]
-
-Arguments:
-  <id> or --id  Thread ID (string)
-
-Required options:
-      --name <name>  Resource name (string)
-
-Options:
-      --instructions <instructions>  Portable role instructions (string)
-      --resources <resources>        Explicit JSON references from thread environment (object; repeatable)
-  -h, --help                         Show help
-  -v, --verbose                      Show detailed progress
-      --debug                        Show diagnostic messages
-      --json                         Output JSON
-
-Examples:
-  tariboy library image from-thread ID --name demo
-
-See also: tariboy thread environment
-~~~
-
-## library inspect
-
-~~~text
-Review a resource and its files
-Pass all four fields from the selected reference.
-Usage: tariboy library inspect --source-id <source-id> --kind <kind> --path <path> --revision <revision> [options]
-
-Required options:
-      --source-id <source-id>  Source ID from library list (string)
-      --kind <kind>            Resource kind (string)
-      --path <path>            Resource path in the source (string)
-      --revision <revision>    Exact resource revision (string)
-
-Options:
-  -h, --help     Show help
-  -v, --verbose  Show detailed progress
-      --debug    Show diagnostic messages
-      --json     Output JSON
-
-Examples:
-  tariboy library inspect --source-id my --kind skill --path skills/review --revision HASH
-
-See also: tariboy library list
-~~~
-
-## library list
-
-~~~text
-Browse resources and sources
-Search the selected server. No directory is assumed.
-Usage: tariboy library list [options]
-
-Options:
-      --source-id <source-id>  Source ID from library list (string)
-      --kind <kind>            Resource kind (string)
-      --query <query>          Search by name, description, source or path (string)
-      --cwd <cwd>              Absolute project directory on the server (string)
-      --harness <harness>      Select a harness profile (string)
-      --cursor <cursor>        Next page cursor (string)
-  -h, --help                   Show help
-  -v, --verbose                Show detailed progress
-      --debug                  Show diagnostic messages
-      --json                   Output JSON
-
-Examples:
-  tariboy library list --kind skill
-
-See also: tariboy library inspect
-~~~
-
-## library push
-
-~~~text
-Push a reviewed Git commit
-Publish one local commit to its reviewed upstream branch.
-Usage: tariboy library push --source-id <source-id> --branch <branch> --commit <commit> --expected-head <expected-head> [options]
-
-Required options:
-      --source-id <source-id>          Source ID from library list (string)
-      --branch <branch>                Target branch (string)
-      --commit <commit>                Local commit (string)
-      --expected-head <expected-head>  Reviewed upstream commit (string)
-
-Options:
-  -h, --help     Show help
-  -v, --verbose  Show detailed progress
-      --debug    Show diagnostic messages
-      --json     Output JSON
-
-Examples:
-  tariboy library push --source-id ID --branch main --commit HASH --expected-head HEAD
-
-See also: tariboy library commit
-~~~
-
-## library save
-
-~~~text
-Save a resource draft
-Create a resource or supply its path and expected revision to edit it.
-Usage: tariboy library save --source-id <source-id> --kind <kind> --name <name> --files <files> [options]
-
-Required options:
-      --source-id <source-id>  Source ID from library list (string)
-      --kind <kind>            Resource kind (string)
-      --name <name>            Resource name (string)
-      --files <files>          Resource files as JSON (object; repeatable)
-
-Options:
-      --path <path>                            Existing resource path (string)
-      --expected-revision <expected-revision>  Existing resource revision (string)
-      --exclusions <exclusions>                Draft exclusions for review only (string; repeatable)
-  -h, --help                                   Show help
-  -v, --verbose                                Show detailed progress
-      --debug                                  Show diagnostic messages
-      --json                                   Output JSON
-
-Examples:
-  tariboy library save --source-id my --kind image-source --name demo --files '[{"path":"Tariboyfile.yaml","content":"schema_version: 4"}]'
-
-See also: tariboy library inspect
-~~~
-
-## library source add
-
-~~~text
-Register a resource source
-Register a server directory, archive, Git checkout or Registry image.
-Usage: tariboy library source add --kind <kind> --name <name> --address <address> [options]
-
-Required options:
-      --kind <kind>        Source type (string; one of dir, git, url, registry)
-      --name <name>        Unique source name (string)
-      --address <address>  Directory, URL or image reference (string)
-
-Options:
-      --branch <branch>  Git branch (string)
-      --writable         Request write access (bool)
-  -h, --help             Show help
-  -v, --verbose          Show detailed progress
-      --debug            Show diagnostic messages
-      --json             Output JSON
-
-Examples:
-  tariboy library source add --kind dir --name team --address /data/sources/team
-
-See also: tariboy library list
-~~~
-
-## library source refresh
-
-~~~text
-Refresh a registered source
-Check for updates without discarding local work.
-Usage: tariboy library source refresh --source-id <source-id> [options]
-
-Required options:
-      --source-id <source-id>  Source ID from library list (string)
-
-Options:
-  -h, --help     Show help
-  -v, --verbose  Show detailed progress
-      --debug    Show diagnostic messages
-      --json     Output JSON
-
-Examples:
-  tariboy library source refresh --source-id ID
-
-See also: tariboy library list
-~~~
-
-## library source remove
-
-~~~text
-Remove a registered source
-Confirm removal of a registration and its managed checkout.
-Usage: tariboy library source remove --source-id <source-id> --confirmed [options]
-
-Required options:
-      --source-id <source-id>  Source ID from library list (string)
-      --confirmed              Confirm removal (bool)
-
-Options:
-  -h, --help     Show help
-  -v, --verbose  Show detailed progress
-      --debug    Show diagnostic messages
-      --json     Output JSON
-
-Examples:
-  tariboy library source remove --source-id ID --confirmed
-
-See also: tariboy library list
 ~~~
 
 ## login

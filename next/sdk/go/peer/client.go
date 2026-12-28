@@ -7,7 +7,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
-const Version = "1.2.0"
+const Version = "1.3.0"
 
 type SchemaCoreAgentAgentSnapshot struct {
 	Active       bool     `json:"active"`
@@ -30,6 +30,23 @@ type SchemaCoreAgentPublicAgent struct {
 }
 type SchemaCoreEventAck struct {
 	Id string `json:"id"`
+}
+type SchemaCoreHarnessSkillDirs struct {
+	Home    map[string][]string `json:"home"`
+	Project []string            `json:"project"`
+}
+type SchemaCoreImageInfo struct {
+	BuiltAt      string                    `json:"built_at"`
+	Capabilities *[]string                 `json:"capabilities,omitempty"`
+	Digest       string                    `json:"digest"`
+	Mcp          *[]SchemaCoreImageMCPInfo `json:"mcp,omitempty"`
+	Name         string                    `json:"name"`
+	Skills       *[]string                 `json:"skills,omitempty"`
+	Tags         *[]string                 `json:"tags,omitempty"`
+}
+type SchemaCoreImageMCPInfo struct {
+	Command string `json:"command"`
+	Name    string `json:"name"`
 }
 type SchemaCoreIterationIterationReceipt struct {
 	Id string `json:"id"`
@@ -75,6 +92,14 @@ type SchemaCoreThreadEvent struct {
 	Text            string                              `json:"Text"`
 	ClientRequestId *string                             `json:"client_request_id,omitempty"`
 }
+type SchemaCoreThreadLibraryEntry struct {
+	Command     *string                     `json:"command,omitempty"`
+	Description *string                     `json:"description,omitempty"`
+	Name        string                      `json:"name"`
+	Ref         SchemaCoreThreadResourceRef `json:"ref"`
+	Status      string                      `json:"status"`
+	Writable    bool                        `json:"writable"`
+}
 type SchemaCoreThreadPermissionOption struct {
 	Decision string `json:"decision"`
 	Id       string `json:"id"`
@@ -98,6 +123,13 @@ type SchemaCoreThreadThreadID struct {
 }
 type SchemaCoreThreadThreadSendAck struct {
 	ClientRequestId *string `json:"client_request_id,omitempty"`
+}
+type SchemaCoreThreadModuleResources struct {
+	Added    []SchemaCoreThreadLibraryEntry `json:"added"`
+	Cwd      string                         `json:"cwd"`
+	Digest   string                         `json:"digest"`
+	Included []SchemaCoreThreadLibraryEntry `json:"included"`
+	Native   []SchemaCoreThreadLibraryEntry `json:"native"`
 }
 type SchemaCoreThreadPublicThread struct {
 	Cwd     string `json:"cwd"`
@@ -129,6 +161,22 @@ type CoreEventPublishParams struct {
 	Name string          `json:"name"`
 }
 type CoreEventPublishResult SchemaCoreEventAck
+type CoreHarnessSkillsParams struct {
+	Harness string `json:"harness"`
+}
+type CoreHarnessSkillsResult SchemaCoreHarnessSkillDirs
+type CoreImageBuildParams struct {
+	Directory     string   `json:"directory"`
+	Layers        []string `json:"layers"`
+	Name          string   `json:"name"`
+	NoCache       *bool    `json:"no_cache,omitempty"`
+	ReplaceDigest *string  `json:"replace_digest,omitempty"`
+	Root          string   `json:"root"`
+	Tag           string   `json:"tag"`
+}
+type CoreImageBuildResult SchemaCoreImageInfo
+type CoreImageListParams struct{}
+type CoreImageListResult []SchemaCoreImageInfo
 type CoreIterationRequestParams struct {
 	Name string `json:"name"`
 }
@@ -201,6 +249,10 @@ type CoreThreadRemoveParams struct {
 	Id string `json:"id"`
 }
 type CoreThreadRemoveResult struct{}
+type CoreThreadResourcesParams struct {
+	Id string `json:"id"`
+}
+type CoreThreadResourcesResult SchemaCoreThreadModuleResources
 type CoreThreadSendParams struct {
 	ClientRequestId *string `json:"client_request_id,omitempty"`
 	Id              string  `json:"id"`
@@ -237,6 +289,8 @@ type Client struct {
 type CoreClient struct {
 	Agent     CoreAgentClient
 	Event     CoreEventClient
+	Harness   CoreHarnessClient
+	Image     CoreImageClient
 	Iteration CoreIterationClient
 	Mail      CoreMailClient
 	Module    CoreModuleClient
@@ -274,6 +328,31 @@ type CoreEventClient struct {
 func (v CoreEventClient) Publish(ctx context.Context, p CoreEventPublishParams) (CoreEventPublishResult, error) {
 	var out CoreEventPublishResult
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.event.publish", p, &out)
+	return out, err
+}
+
+type CoreHarnessClient struct {
+	c *rpckit.Peer
+}
+
+func (v CoreHarnessClient) Skills(ctx context.Context, p CoreHarnessSkillsParams) (CoreHarnessSkillsResult, error) {
+	var out CoreHarnessSkillsResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.harness.skills", p, &out)
+	return out, err
+}
+
+type CoreImageClient struct {
+	c *rpckit.Peer
+}
+
+func (v CoreImageClient) Build(ctx context.Context, p CoreImageBuildParams) (CoreImageBuildResult, error) {
+	var out CoreImageBuildResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.image.build", p, &out)
+	return out, err
+}
+func (v CoreImageClient) List(ctx context.Context, p CoreImageListParams) (CoreImageListResult, error) {
+	var out CoreImageListResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.image.list", p, &out)
 	return out, err
 }
 
@@ -361,6 +440,11 @@ func (v CoreThreadClient) Remove(ctx context.Context, p CoreThreadRemoveParams) 
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.thread.remove", p, &out)
 	return out, err
 }
+func (v CoreThreadClient) Resources(ctx context.Context, p CoreThreadResourcesParams) (CoreThreadResourcesResult, error) {
+	var out CoreThreadResourcesResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.thread.resources", p, &out)
+	return out, err
+}
 func (v CoreThreadClient) Send(ctx context.Context, p CoreThreadSendParams) (CoreThreadSendResult, error) {
 	var out CoreThreadSendResult
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.thread.send", p, &out)
@@ -385,6 +469,8 @@ func NewClient(c *rpckit.Peer) *Client {
 	var v Client
 	v.Core.Agent.c = c
 	v.Core.Event.c = c
+	v.Core.Harness.c = c
+	v.Core.Image.c = c
 	v.Core.Iteration.c = c
 	v.Core.Mail.c = c
 	v.Core.Module.c = c

@@ -8,7 +8,7 @@ import (
 
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/gitx"
-	"github.com/alekzonder/tariboy/next/libs/imagekit/stores"
+	"github.com/alekzonder/tariboy/next/libs/resourcekit/sources"
 )
 
 type FileChange struct {
@@ -80,12 +80,12 @@ func (c *Catalog) Commit(ctx context.Context, in CommitRequest) (PublishResult, 
 	}
 	unlock, err := c.Registry.Lock(ctx)
 	if err != nil {
-		return PublishResult{}, errors.New("store unavailable")
+		return PublishResult{}, errors.New("source unavailable")
 	}
 	defer unlock()
 	list, s, err := c.registration(in.Ref.SourceID)
 	if err != nil || s.Kind != stores.KindGit || !registered(*s).Writable || s.Commit != in.ExpectedRevision {
-		return PublishResult{}, errors.New("writable Git Store and current HEAD required")
+		return PublishResult{}, errors.New("writable Git Source and current HEAD required")
 	}
 	t, err := c.Resolve(ctx, in.Ref, LibraryQuery{})
 	if err != nil {
@@ -125,7 +125,7 @@ func (c *Catalog) Commit(ctx context.Context, in CommitRequest) (PublishResult, 
 func (c *Catalog) Push(ctx context.Context, in PushRequest) (PublishResult, error) {
 	unlock, err := c.Registry.Lock(ctx)
 	if err != nil {
-		return PublishResult{}, errors.New("store unavailable")
+		return PublishResult{}, errors.New("source unavailable")
 	}
 	defer unlock()
 	list, s, err := c.registration(in.SourceID)

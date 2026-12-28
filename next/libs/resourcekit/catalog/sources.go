@@ -12,7 +12,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/gitx"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/imgstore"
-	"github.com/alekzonder/tariboy/next/libs/imagekit/stores"
+	"github.com/alekzonder/tariboy/next/libs/resourcekit/sources"
 	"github.com/google/uuid"
 )
 
@@ -40,14 +40,14 @@ func registered(s stores.Store) LibrarySource {
 func (c *Catalog) registration(id string) ([]stores.Store, *stores.Store, error) {
 	list, err := c.Registry.List()
 	if err != nil {
-		return nil, nil, errors.New("store registry unavailable")
+		return nil, nil, errors.New("source registry unavailable")
 	}
 	for i, s := range list {
 		if stores.ValidName(s.Name) && id == registered(s).ID && !harnesskit.SensitiveText(s.Name+" "+s.Ref) {
 			return list, &list[i], nil
 		}
 	}
-	return nil, nil, errors.New("unknown Store")
+	return nil, nil, errors.New("unknown Source")
 }
 
 func realDir(dir string) bool {
@@ -83,7 +83,7 @@ func (c *Catalog) prepare(ctx context.Context, in SourceInput) (stores.Store, er
 	switch stores.Kind(in.Kind) {
 	case stores.KindDir:
 		if !c.directory(in.Address, in.Writable) {
-			return stores.Store{}, errors.New("choose an existing directory under TARIBOY_BASE_DIR/sources with the requested access")
+			return stores.Store{}, errors.New("choose an existing directory under TARIBOY_BASE_DIR/modules/library/data/sources with the requested access")
 		}
 		return stores.Store{Name: in.Name, Kind: stores.KindDir, Source: in.Address, Writable: in.Writable}, nil
 	case stores.KindRegistry:
@@ -104,7 +104,7 @@ func (c *Catalog) prepare(ctx context.Context, in SourceInput) (stores.Store, er
 	}
 	s, err := c.Registry.Materialize(ctx, in.Name, in.Address, in.Branch)
 	if err != nil || string(s.Kind) != in.Kind {
-		return stores.Store{}, errors.New("cannot download Store")
+		return stores.Store{}, errors.New("cannot download Source")
 	}
 	if in.Writable {
 		if err = c.Registry.Git.PublishBranch(ctx, c.Registry.Root(s), s.Source, s.Ref, s.Commit, s.Commit, true); err != nil {
@@ -122,12 +122,12 @@ func (c *Catalog) AddSource(ctx context.Context, in SourceInput) (LibrarySource,
 	}
 	unlock, err := c.Registry.Lock(ctx)
 	if err != nil {
-		return LibrarySource{}, errors.New("store registry unavailable")
+		return LibrarySource{}, errors.New("source registry unavailable")
 	}
 	defer unlock()
 	list, err := c.Registry.List()
 	if err != nil {
-		return LibrarySource{}, errors.New("store registry unavailable")
+		return LibrarySource{}, errors.New("source registry unavailable")
 	}
 	for _, s := range list {
 		if s.Name == in.Name {
@@ -138,12 +138,12 @@ func (c *Catalog) AddSource(ctx context.Context, in SourceInput) (LibrarySource,
 	if err != nil {
 		return LibrarySource{}, err
 	}
-	s.ID = "store_" + uuid.NewString()
+	s.ID = "source_" + uuid.NewString()
 	if err = c.Registry.Save(append(list, s)); err != nil {
 		if s.Kind == stores.KindGit || s.Kind == stores.KindURL {
 			os.RemoveAll(c.Registry.Root(s))
 		}
-		return LibrarySource{}, errors.New("cannot register Store")
+		return LibrarySource{}, errors.New("cannot register Source")
 	}
 	return registered(s), nil
 }
@@ -151,7 +151,7 @@ func (c *Catalog) AddSource(ctx context.Context, in SourceInput) (LibrarySource,
 func (c *Catalog) Refresh(ctx context.Context, in SourceID) (LibrarySource, error) {
 	unlock, err := c.Registry.Lock(ctx)
 	if err != nil {
-		return LibrarySource{}, errors.New("store registry unavailable")
+		return LibrarySource{}, errors.New("source registry unavailable")
 	}
 	defer unlock()
 	list, s, err := c.registration(in.SourceID)
@@ -163,7 +163,7 @@ func (c *Catalog) Refresh(ctx context.Context, in SourceID) (LibrarySource, erro
 	}
 	next, err := c.Registry.RefreshLocked(ctx, list, s.Name)
 	if err != nil {
-		return LibrarySource{}, errors.New("cannot refresh Store, check access, local edits and unpublished commits")
+		return LibrarySource{}, errors.New("cannot refresh Source, check access, local edits and unpublished commits")
 	}
 	return registered(next), nil
 }
@@ -174,7 +174,7 @@ func (c *Catalog) RemoveSource(ctx context.Context, in SourceID) (LibrarySource,
 	}
 	unlock, err := c.Registry.Lock(ctx)
 	if err != nil {
-		return LibrarySource{}, errors.New("store registry unavailable")
+		return LibrarySource{}, errors.New("source registry unavailable")
 	}
 	defer unlock()
 	list, s, err := c.registration(in.SourceID)
@@ -182,7 +182,7 @@ func (c *Catalog) RemoveSource(ctx context.Context, in SourceID) (LibrarySource,
 		return LibrarySource{}, err
 	}
 	if err = c.Registry.RemoveLocked(ctx, list, s.Name); err != nil {
-		return LibrarySource{}, errors.New("cannot remove Store, check local edits and unpublished commits")
+		return LibrarySource{}, errors.New("cannot remove Source, check local edits and unpublished commits")
 	}
 	return registered(*s), nil
 }

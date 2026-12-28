@@ -1,5 +1,6 @@
 import {
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ComponentProps,
@@ -25,6 +26,8 @@ import {
   libraryInspect,
   composerList,
   libraryVersion,
+  prepareResource,
+  sourceId,
   sameResource,
   threadConfigure,
   threadEnvironment,
@@ -165,7 +168,7 @@ export function useEnvironment({
   disabled,
 }: Props) {
   const { profileId, apis, status } = useConnection(serverId);
-  const available = compatible(apis?.core, libraryVersion);
+  const available = compatible(apis?.library, libraryVersion);
   const online = available && status === "connected" && !!harness;
   const target = online ? serverId : "";
   const [reload, bump] = useState(0);
@@ -233,6 +236,7 @@ export function useEnvironment({
     { ref: "sha256:" + agent?.digest },
     { serverId: agent && !threadId ? target : "" },
   );
+  const resource = useMutation(prepareResource, { serverId });
   const configure = useMutation(threadConfigure, { serverId });
   const env = threadId && !current.stale ? current.data : undefined;
   const data = !catalog.stale ? catalog.data : undefined;
@@ -266,7 +270,7 @@ export function useEnvironment({
   const source = (e: Entry) =>
     e.ref.source_id === "images"
       ? "Agent image"
-      : (data?.sources.find((s) => s.id === e.ref.source_id)?.name ??
+      : (data?.sources.find((s) => s.id === sourceId(e.ref.source_id))?.name ??
         e.ref.source_id);
   let items: Candidate[] = [];
   let invalid = false;
@@ -310,7 +314,7 @@ export function useEnvironment({
   const pending = selected.filter(
     (e) => !has(connected, e) && !has(mentioned, e),
   );
-  const busy = disabled || configure.isPending;
+  const busy = disabled || configure.isPending || resource.isPending;
   const loading = threadId ? !env : !!agent && (!image.data || !!image.stale);
   const issue =
     catalog.error ?? (threadId ? current.error : agent ? image.error : null);
@@ -351,9 +355,18 @@ export function useEnvironment({
           (!review.immediate && unavailable))))
   )
     confirm(undefined);
+  const guard = useRef("");
+  const currentKey = reviewScope + composition();
+  useLayoutEffect(() => {
+    guard.current = currentKey;
+    return () => {
+      guard.current = "";
+    };
+  }, [currentKey]);
   const blocked =
     !!error ||
     !!configure.isPending ||
+    !!resource.isPending ||
     !!restoring ||
     unavailable ||
     !!(
@@ -376,11 +389,19 @@ export function useEnvironment({
         ])
       : "";
   const persist = (next: Candidate[]) => save(serialize(next));
+  function bound(e: Entry) {
+    return (
+      connected.find((t) => sameResource(t, e))?.ref ?? {
+        ...e.ref,
+        source_id: "module:library:" + sourceId(e.ref.source_id),
+      }
+    );
+  }
   function firstResources(): FirstResources | undefined {
     if (!selected.length) return;
     const leading = draft.length - draft.trimStart().length;
     return {
-      expected: selected.map((e) => e.ref),
+      expected: selected.map(bound),
       draft: serialize(
         items.map(({ entry, start }) => ({
           entry,
@@ -405,17 +426,28 @@ export function useEnvironment({
     if (busy || (!now && blocked)) return;
     const expected = now
       ? []
-      : selected.filter((e) => has(connected, e)).map((e) => e.ref);
+      : selected.filter((e) => has(connected, e)).map(bound);
     if (!entries.length)
       return action(expected.length ? { expected } : undefined);
     const mcp = entries.filter((e) => e.ref.kind === "mcp");
-    const accept = () =>
-      action({
-        ...(env && { revision: env.revision }),
-        add: entries.map((e) => e.ref),
-        ...(expected.length && { expected }),
-        ...(mcp.length && { approved_mcp: mcp.map((e) => e.ref) }),
-      });
+    const accept = async () => {
+      try {
+        const add = await Promise.all(
+          entries.map(({ ref }) => resource.mutate({ ref, agent: !!agent })),
+        );
+        if (guard.current !== currentKey) return;
+        action({
+          ...(env && { revision: env.revision }),
+          add,
+          ...(expected.length && { expected }),
+          ...(mcp.length && {
+            approved_mcp: add.filter((ref) => ref.kind === "mcp"),
+          }),
+        });
+      } catch (reason) {
+        if (guard.current === currentKey) warn(String(reason));
+      }
+    };
     if (mcp.length)
       confirm({
         scope: reviewScope,

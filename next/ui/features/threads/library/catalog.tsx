@@ -10,11 +10,11 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { useQuery } from "@tariboy/ui-sdk";
+import type { CoreThreadGetResult } from "@tariboy/core-client";
 import type {
-  CoreLibraryInspectResult,
-  CoreLibraryListResult,
-  CoreThreadGetResult,
-} from "@tariboy/core-client";
+  CatalogInspectResult,
+  CatalogListResult,
+} from "@tariboy/library-client";
 import { libraryInspect, type Entry, type Source, type Done } from "./api";
 import { SourceForm, Sources, SourceTools, sourceTypes } from "./sources";
 import { Editor, NewResource } from "./editor";
@@ -43,7 +43,7 @@ type Props = {
   threadsError: Error | null;
   entries: Entry[];
   sources: Source[];
-  issues: NonNullable<CoreLibraryListResult["issues"]>;
+  issues: NonNullable<CatalogListResult["issues"]>;
 };
 const cwdPlaceholder = {
   id: "cwd",
@@ -353,7 +353,7 @@ export function MCPCommand({
   detail,
   source,
 }: {
-  detail: CoreLibraryInspectResult;
+  detail: CatalogInspectResult;
   source: string;
 }) {
   const { entry, args } = detail;
@@ -427,7 +427,7 @@ function Detail({
           name: entry.name,
           path: ref.path,
           expected_revision: ref.revision,
-          files: detail.files,
+          files: detail.files ?? [],
         }}
         done={done}
       />
@@ -520,7 +520,7 @@ function Detail({
             )}
             {ref.source_id === "my" && (
               <Button variant="outlined" onClick={() => show("publish")}>
-                Publish to Store
+                Publish to Source
               </Button>
             )}
             {editable && source.kind === "git" && (
