@@ -71,6 +71,7 @@ func newSession(c Config) (*Session, error) {
 	c.Env = slices.Clone(c.Env)
 	c.MCP = cloneMCP(c.MCP)
 	c.Skills.SkillNames = slices.Clone(c.Skills.SkillNames)
+	c.Skills.SkillDirs = maps.Clone(c.Skills.SkillDirs)
 	c.HarnessOptions = maps.Clone(c.HarnessOptions)
 	if c.Proxy != nil {
 		proxy := *c.Proxy

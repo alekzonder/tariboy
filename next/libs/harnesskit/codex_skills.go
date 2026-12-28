@@ -13,7 +13,14 @@ func (s *Session) configureCodexSkills(ctx context.Context, c Config) error {
 	if len(skills.SkillNames) == 0 {
 		return nil
 	}
-	_, err := s.call(ctx, codexSetSkillRoots, object{"extraRoots": []string{skills.ImageSkillsDir}})
+	roots := []string{skills.ImageSkillsDir}
+	if len(skills.SkillDirs) > 0 {
+		roots = nil
+		for _, name := range skills.SkillNames {
+			roots = append(roots, skills.dir(name))
+		}
+	}
+	_, err := s.call(ctx, codexSetSkillRoots, object{"extraRoots": roots})
 	if !errors.Is(err, ErrUnsupported) {
 		var result object
 		if err == nil {
@@ -44,13 +51,21 @@ func (skills SkillLaunchConfig) codexSkillsListed(result object, cwd string) boo
 	}
 	expected := make(map[string]string, len(skills.SkillNames))
 	for _, name := range skills.SkillNames {
-		expected[name] = filepath.Join(skills.ImageSkillsDir, name, "SKILL.md")
+		expected[name] = filepath.Join(skills.dir(name), "SKILL.md")
 	}
 	for _, skill := range list(data[0], "skills") {
 		name := str(skill, "name")
-		if skill["enabled"] == true && expected[name] == str(skill, "path") {
+		path := str(skill, "path")
+		if want, ok := expected[name]; ok && skill["enabled"] == true && filepath.Base(path) == "SKILL.md" && filepath.IsAbs(path) && sameDirectory(filepath.Dir(want), filepath.Dir(path)) {
 			delete(expected, name)
 		}
 	}
 	return len(expected) == 0
+}
+
+func (skills SkillLaunchConfig) dir(name string) string {
+	if dir, ok := skills.SkillDirs[name]; ok {
+		return dir
+	}
+	return filepath.Join(skills.ImageSkillsDir, name)
 }

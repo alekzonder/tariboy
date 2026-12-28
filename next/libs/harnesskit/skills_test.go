@@ -355,7 +355,7 @@ func TestPrepareProcessImage(t *testing.T) {
 			req := skillBridgeRequest(tc.harness)
 			req.ImageSkillsDir = t.TempDir()
 			link := filepath.Join(dir, "bridge", tc.harness, "skills")
-			cfg := probeFixture(t, tc.harness, "--plugin-dir "+link)
+			cfg := probeFixture(t, tc.harness, "--plugin-dir "+strconv.Quote(link))
 			cfg.Mode = tc.mode
 			if _, err := cfg.PrepareImage(t.Context(), dir, "instructions", true, req); err != nil {
 				t.Fatal(err)
@@ -380,5 +380,46 @@ func TestPrepareProcessImage(t *testing.T) {
 				t.Fatal(to, string(b), err)
 			}
 		})
+	}
+}
+
+func TestSelectedSkillDirectories(t *testing.T) {
+	req := skillBridgeRequest("opencode")
+	req.SkillDirs = map[string]string{"release": "/sources/b/release"}
+	bridge, err := PlanSkills("opencode", req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config struct{ Skills struct{ Paths []string } }
+	if err = json.Unmarshal(bridgeFiles(bridge)["opencode.json"], &config); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(config.Skills.Paths, []string{"/agents/worker/image/skills/code-review", "/sources/b/release"}) {
+		t.Fatal(config)
+	}
+	c := probeFixture(t, "opencode", `{"skills":{"paths":["/agents/worker/image/skills/code-review"]}}`)
+	if c.ValidateSkills(t.Context(), bridge.Support) == nil {
+		t.Fatal("missing second path accepted")
+	}
+	if !strings.Contains(SkillCatalog(req), "/sources/b/release/SKILL.md") {
+		t.Fatal("missing selected path")
+	}
+}
+
+func TestCodexSelectedPaths(t *testing.T) {
+	dir := t.TempDir()
+	link := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Fatal(err)
+	}
+	s := SkillLaunchConfig{SkillNames: []string{"a", "b"}, ImageSkillsDir: "/image", SkillDirs: map[string]string{"b": link}}
+	b := object{"name": "b", "enabled": true, "path": filepath.Join(dir, "SKILL.md")}
+	result := object{"data": []any{object{"cwd": dir, "skills": []any{object{"name": "a", "enabled": true, "path": "/image/a/SKILL.md"}, b}}}}
+	if !s.codexSkillsListed(result, dir) {
+		t.Fatal("missing canonical match")
+	}
+	b["path"] = "/image/b/SKILL.md"
+	if s.codexSkillsListed(result, dir) {
+		t.Fatal("accepted sibling")
 	}
 }
