@@ -13,7 +13,7 @@ Run commands from `next/` with Node.js 24 and npm. One `npm ci` installs the UI,
 | `npm run build:mockup -w ./ui`    | Next.js build under `ui/mockup/.next/`                                                                                     |
 | `npm run start:mockup -w ./ui`    | Serve the built mockup on port 32783 after stopping its development server                                                 |
 
-The application opens Threads. No daemon is required for an empty workspace. The mockup and Storybook use in-memory examples. Reload to reset them.
+The application opens Threads. External web links in replies open in a new browser tab. No daemon is required for an empty workspace. The mockup and Storybook use in-memory examples. Reload to reset them.
 
 For direct links, serve `ui/out/index.html` at `/` and under `/w/`. Preserve the path in the browser so the client can restore the screen. Keep missing assets and service routes separate from this fallback.
 
