@@ -185,7 +185,7 @@ Use `defineModule({id, activate})`. Inside `activate`, call `ctx.screens.registe
 
 Use `ctx.slots.register(name, {id, component, order, when})` to add widgets. Hosts render `sidebar.navigation`, `sidebar.sections`, `settings.server`, `workspace.toolbar` and `context.sections`. Register a server-scoped screen with a path starting with `settings/` and a link in `settings.server` to add an item below Management. Use the current server ID for the link. The comparison view in Playground keeps Operations in its original sidebar. Modules can mount their own slots with `<Slot name="tasks.details" />`. Widgets render only when their slot is mounted and their optional `when` predicate passes. If a nested slot repeats an ancestor, that branch stops at the repeated slot. Lower order comes first, then the qualified ID. Each registration returns a cleanup function. Deactivating a module removes all its entries and calls the optional cleanup returned by `activate`.
 
-SDK 0.1.1 adds typed slots. Register a widget through `ctx.slots.register` and
+SDK 0.2.0 adds typed slots. Register a widget through `ctx.slots.register` and
 read the matching context with `useSlotContext` inside that widget.
 `sidebar.links` carries the current directory. `composer.suggestions` supplies
 the draft, target and setter. To handle keyboard or submission events, call

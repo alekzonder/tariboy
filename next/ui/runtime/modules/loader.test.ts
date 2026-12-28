@@ -39,7 +39,7 @@ test("validates the catalog before import and verifies the returned ID before ac
     { styles: ["//example.org/sample.css"] },
     { entry: prefix + "a%2fb.js" },
     { entry: "https://example.org" + entry.entry },
-    { sdk: "0.2.0" },
+    { sdk: "0.3.0" },
     { apis: { required: { api: "1" }, optional: {} } },
   ];
   const fetch = vi.fn();
@@ -174,4 +174,10 @@ test("failed script loads can recover on a later successful refresh of the same 
   expect(activate).toHaveBeenCalledOnce();
   expect(report).toHaveBeenLastCalledWith({ messages: [], reload: false });
   stop();
+});
+
+test("hosts before typed slots reject the Library extension", async () => {
+  const manifest = await import("../../../modules/library/ui/manifest.json");
+  const { compatible } = await import("@tariboy/client");
+  expect(compatible("0.1.0", manifest.sdk)).toBe(false);
 });

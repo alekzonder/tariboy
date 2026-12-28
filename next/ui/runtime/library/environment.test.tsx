@@ -68,7 +68,12 @@ function setup(mode = "editor", sample?: React.ReactNode) {
   const launch = vi.fn();
   const list = vi.fn();
   const resources = [...entries];
-  const refresh = { activity: "", loading: false, inspecting: false };
+  const refresh = {
+    disabled: false,
+    activity: "",
+    loading: false,
+    inspecting: false,
+  };
   const environment = {
     revision: "initial",
     state: "ready",
@@ -176,6 +181,7 @@ function setup(mode = "editor", sample?: React.ReactNode) {
   } as unknown as DataHost;
   function App({ serverId }: { serverId: string }) {
     const [draft, setDraft] = useState("");
+
     const env = useEnvironment({
       serverId,
       threadId: "42",
@@ -189,6 +195,9 @@ function setup(mode = "editor", sample?: React.ReactNode) {
     return (
       <>
         {env.panel}
+        <span hidden data-testid="raw-draft">
+          {draft}
+        </span>
         <Composer
           label="Message"
           value={draft}
@@ -236,7 +245,7 @@ function setup(mode = "editor", sample?: React.ReactNode) {
         },
         navigation: { open: vi.fn(), href: () => "#" },
         slot: (name) =>
-          name === "composer.suggestions" ? (
+          name === "composer.suggestions" && !refresh.disabled ? (
             mode === "sample" ? (
               serverId === "A" ? (
                 sample
@@ -877,4 +886,32 @@ test("an independent composer widget can edit the host draft and unmount", () =>
   type("Independent");
   click("Send");
   expect(send).toHaveBeenCalledOnce();
+});
+
+test("Windows line breaks preserve caret offsets for repeated prompt insertion", async () => {
+  const { show } = setup();
+  show.mockResolvedValue({ entry: entries[3], body: "One\r\nTwo" });
+  type("$p/re next", 5);
+  key("Enter");
+  await waitFor(() => expect(input().value).toBe("One\nTwo next"));
+  expect(screen.getByTestId("raw-draft").textContent).toBe("One\nTwo next");
+  type("One\nTwo $p/re next", 13);
+  key("Enter");
+  await waitFor(() => expect(input().value).toBe("One\nTwo One\nTwo next"));
+});
+
+test("losing the resource widget requires explicitly discarding the selection", () => {
+  const { refresh, send, update } = setup();
+  type("$ch");
+  key("Enter");
+  refresh.disabled = true;
+  update();
+  click("Send");
+  expect(send).not.toHaveBeenCalled();
+  click("Discard selection");
+  click("Send");
+  expect(send).toHaveBeenCalledOnce();
+  refresh.disabled = false;
+  update();
+  expect(screen.queryByRole("alert")).toBeNull();
 });
