@@ -27,6 +27,30 @@ test("Agents open the latest iteration after reviewing history and a personal th
         json: { default_server: { name: "Studio", url, mode: "local" } },
       }),
     );
+    // Simulate a missed completion while the connection stays open.
+    let dropped = false;
+    let simulateLoss = true;
+    await page.routeWebSocket(
+      url.replace("http:", "ws:") + "/rpc",
+      (socket) => {
+        const upstream = socket.connectToServer();
+        upstream.onMessage((frame) => {
+          const { method, params } = JSON.parse(frame.toString());
+          if (
+            simulateLoss &&
+            method === "daemon.changed" &&
+            (params.result?.items?.[0]?.latest?.status === "completed" ||
+              (params.result?.status === "completed" &&
+                params.result.agent === "reviewer" &&
+                params.result.last_run_id))
+          ) {
+            dropped = true;
+            return;
+          }
+          socket.send(frame);
+        });
+      },
+    );
     await page.goto(origin + "/w/default/threads");
     const button = (name: string) =>
       page.getByRole("button", { name, exact: true });
@@ -59,7 +83,12 @@ test("Agents open the latest iteration after reviewing history and a personal th
       await button("Allow once").first().click();
       await expect(button("Deny once")).toHaveCount(1);
       await button("Deny once").click();
-      await expect(button("Run now")).toBeEnabled();
+      await expect(button("Run now")).toBeEnabled({ timeout: 10000 });
+
+      await expect(
+        page.getByRole("region", { name: "Conversation" }),
+      ).toContainText("t2");
+      await expect(page.getByText("Generating")).toHaveCount(0);
       const [latest] = (await server.iteration.list({ name }))!;
       expect(latest.status).toBe("completed");
       await expect(button("Iteration #" + latest.id)).toBeVisible();
@@ -67,6 +96,8 @@ test("Agents open the latest iteration after reviewing history and a personal th
     }
 
     const first = await run("Review the tests");
+    expect(dropped).toBe(true);
+    simulateLoss = false;
     const latest = await run("Review the docs");
     expect(latest).not.toBe(first);
     await button("Iteration #" + latest).click();

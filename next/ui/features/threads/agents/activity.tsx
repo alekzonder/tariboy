@@ -116,10 +116,30 @@ const activity: WatchOperation<CoreAgentActivityParams, Snapshot> = {
         let pending: Page | undefined;
         let published: Snapshot | undefined;
         let running = false;
-        let revision: bigint | undefined;
+        let revision = BigInt(-1);
+        // A missed completion must not leave the workspace on a live conversation.
+        let timer: ReturnType<typeof setTimeout>;
+        signal.addEventListener("abort", () => clearTimeout(timer));
+        function checkRunning() {
+          if (
+            signal.aborted ||
+            !published?.items?.some(
+              ({ latest }) => latest?.status === "running",
+            )
+          )
+            return;
+          timer = setTimeout(async () => {
+            const before = revision;
+            const page = await read(params, { signal }).catch(() => undefined);
+            if (signal.aborted || revision !== before) return;
+            if (page && page.revision > revision) void refresh(page);
+            else checkRunning();
+          }, 5000);
+        }
         // A burst during a scan needs only one more pass, using its newest cursor.
         async function refresh(page: Page) {
-          if (page.revision === revision || signal.aborted) return;
+          if (page.revision <= revision || signal.aborted) return;
+          clearTimeout(timer);
           revision = page.revision;
           pending = page;
           if (published) {
@@ -140,6 +160,7 @@ const activity: WatchOperation<CoreAgentActivityParams, Snapshot> = {
             next(published);
           }
           running = false;
+          checkRunning();
         }
         const stop = await read.watch(
           params,
