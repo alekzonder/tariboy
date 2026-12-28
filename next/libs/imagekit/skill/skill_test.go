@@ -236,19 +236,44 @@ func TestReadMeta(t *testing.T) {
 	}
 }
 
-func TestSkillMetadataRequiresStrings(t *testing.T) {
+func TestSkillOptionalFields(t *testing.T) {
+	for _, extra := range []string{
+		"",
+		`allowed-tools: [Read, Bash]
+metadata: {nested: {version: 1}}
+custom: [true, 2]
+1: extra
+license: true
+compatibility: []
+argument-hint: {}
+description: [a, b]
+`,
+	} {
+		body := "---\nname: demo\n" + extra + "---\nBody\n"
+		dir := skillDir(t, "demo", func(dir string) {
+			writeFile(t, filepath.Join(dir, "SKILL.md"), body, 0o644)
+		})
+		got, err := Prepare(dir, "local", "custom")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Metadata.Description != "" || string(got.Files[0].Body) != body {
+			t.Fatal("unexpected description or modified SKILL.md")
+		}
+		if err := ValidatePrepared(got.Metadata, got.Files); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestSkillInvalidFrontmatter(t *testing.T) {
 	if !ValidName("demo-2") || ValidName("-demo") || ValidName("demo--2") {
 		t.Fatal("bad skill name policy")
 	}
-	for _, bad := range []string{"metadata: [demo]", "metadata: {1: abc}", "metadata: {version: 1}", "metadata: {nested: {a: b}}", "license: true", "compatibility: '  '", "description: &alias something", "1: test"} {
-		body := strings.Replace(goodSkill, "name: demo", "name: demo\n"+bad, 1)
-		if _, _, err := ReadMeta([]byte(body)); err == nil {
+	for _, bad := range []string{"description: hello", "name: 123", "name: [demo]", "name: demo\nname: other", "name: demo\ncustom: &alias something", "name: demo\ncustom: ["} {
+		if _, _, err := ReadMeta([]byte("---\n" + bad + "\n---\n")); err == nil {
 			t.Errorf("accepted %s", bad)
 		}
-	}
-	valid := strings.Replace(goodSkill, "name: demo", "name: demo\nmetadata: {version: '1'}\ncompatibility: Linux", 1)
-	if name, _, err := ReadMeta([]byte(valid)); err != nil || name != "demo" {
-		t.Fatal(name, err)
 	}
 }
 

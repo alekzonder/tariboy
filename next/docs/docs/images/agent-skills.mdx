@@ -243,13 +243,15 @@ argument-hint: "[file-or-directory]"
 Inspect the complete diff and report findings by severity.
 ```
 
-`name` and `description` are required. `license`, `compatibility`,
-`allowed-tools`, `argument-hint`, and string-to-string `metadata` are optional.
-`argument-hint` must be a string; it is preserved in the packaged `SKILL.md`
-for harnesses that support argument hints. Other fields, such as `version`
-or harness-specific keys, are accepted with any YAML value and preserved
-without validation. YAML anchors or aliases, non-string keys, duplicate keys,
-and multiple YAML documents are rejected.
+Only `name` is required. Library discovery, image builds and archive validation
+use the same parser. Tariboy displays `description` when it is a string.
+Missing or non-string descriptions leave the catalog description empty.
+
+All other fields can contain any YAML value, including lists and nested maps.
+For example, `allowed-tools` can be a list. Tariboy preserves the original
+`SKILL.md` bytes. Individual harnesses may have additional requirements.
+Tariboy ignores non-string keys. Duplicate top-level string keys, YAML
+anchors, aliases and multiple documents are rejected.
 
 The name must:
 
@@ -257,9 +259,6 @@ The name must:
 - contain at most 64 characters;
 - use lowercase letters and digits separated by single hyphens;
 - be unique within the image.
-
-The description must contain 1–1,024 characters. When present,
-`compatibility` must contain 1–500 characters.
 
 ## Build validation
 

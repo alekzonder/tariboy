@@ -227,8 +227,7 @@ export function NewResource({
     conflict ||
     invalid ||
     !name ||
-    ((skill || mcp) && !body.trim()) ||
-    (skill && !description.trim());
+    ((skill || mcp) && !body.trim());
   return (
     <form
       className="lib-form"
@@ -246,8 +245,9 @@ export function NewResource({
                 "SKILL.md",
                 "---\nname: " +
                   JSON.stringify(name) +
-                  "\ndescription: " +
-                  JSON.stringify(description.trim()) +
+                  (description.trim()
+                    ? "\ndescription: " + JSON.stringify(description.trim())
+                    : "") +
                   "\n---\n\n" +
                   body,
               ),
@@ -352,7 +352,6 @@ export function NewResource({
         <>
           <Field label="Description">
             <TextInput
-              required={skill}
               value={description}
               onChange={(e) => describe(e.target.value)}
               placeholder="When should this be used?"

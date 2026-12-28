@@ -235,6 +235,27 @@ test("MCP confirmation uses the inspected arguments and exact revision", async (
   );
   expect(open).not.toHaveBeenCalled();
 });
+test("creates a skill without a description", async () => {
+  const { call } = setup();
+  click("New skill");
+  fill("Name", "demo");
+  fill("Instructions", "Review changes");
+  click("Save skill");
+  await waitFor(() =>
+    expect(call).toHaveBeenCalledWith(
+      "core.library.save",
+      expect.objectContaining({
+        files: [
+          {
+            path: "SKILL.md",
+            content: '---\nname: "demo"\n---\n\nReview changes',
+          },
+        ],
+      }),
+    ),
+  );
+});
+
 test("edits retain path and revision", async () => {
   const { call } = setup();
   click(/code-review.*My Library/);
