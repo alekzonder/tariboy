@@ -30,7 +30,13 @@ type EnvironmentChange struct {
 	ApprovedMCP []ResourceRef `json:"approved_mcp,omitempty"`
 }
 
+type storedEnvironment struct {
+	ThreadEnvironment
+	Locations map[string]string `json:"locations,omitempty"`
+}
+
 type ThreadEnvironment struct {
+	locations map[string]string
 	Revision  string         `json:"revision"`
 	Included  []LibraryEntry `json:"included"`
 	Native    []LibraryEntry `json:"native"`
@@ -48,13 +54,16 @@ func readResources(ctx context.Context, db storage.Reader, id, run string) (Thre
 		return e, nil
 	}
 	if err == nil {
-		err = json.Unmarshal(raw, &e)
+		var stored storedEnvironment
+		err = json.Unmarshal(raw, &stored)
+		e = stored.ThreadEnvironment
+		e.locations = stored.Locations
 	}
 	return e, err
 }
 
 func writeResources(ctx context.Context, tx *sql.Tx, id, run string, e ThreadEnvironment) error {
-	raw, err := json.Marshal(e)
+	raw, err := json.Marshal(storedEnvironment{e, e.locations})
 	if err != nil {
 		return err
 	}
@@ -112,10 +121,17 @@ func (s *Threads) checkLiveResources(ctx context.Context, t Thread, change *Envi
 	if err := e.checkExpected(change); err != nil {
 		return err
 	}
+	for _, item := range e.Added {
+		if slices.Contains(change.Expected, item.Ref) {
+			if _, err := e.exactTree(ctx, item); err != nil {
+				return err
+			}
+		}
+	}
 	if !slices.ContainsFunc(e.Native, func(n LibraryEntry) bool { return slices.Contains(change.Expected, n.Ref) }) {
 		return nil
 	}
-	e.Native, err = s.r.Library.catalog.Native(ctx, LibraryQuery{CWD: t.CWD, Harness: t.Harness, Kind: "skill"})
+	e.Native, err = s.nativeSkills(ctx, LibraryQuery{CWD: t.CWD, Harness: t.Harness, Kind: "skill"})
 	if err != nil {
 		return err
 	}
@@ -143,6 +159,13 @@ func (s *Threads) checkChange(ctx context.Context, t Thread, p *ThreadSend) erro
 	return nil
 }
 
+func (s *Threads) nativeSkills(ctx context.Context, q LibraryQuery) ([]LibraryEntry, error) {
+	if s.r.Library == nil {
+		return nil, nil
+	}
+	return s.r.Library.catalog.Native(ctx, q)
+}
+
 func (s *Threads) environment(ctx context.Context, t Thread, e *ThreadEnvironment) (harnesskit.SkillBridgeRequest, error) {
 	var req harnesskit.SkillBridgeRequest
 	e.Included = nil
@@ -164,7 +187,7 @@ func (s *Threads) environment(ctx context.Context, t Thread, e *ThreadEnvironmen
 		}
 	}
 	var err error
-	e.Native, err = s.r.Library.catalog.Native(ctx, LibraryQuery{CWD: t.CWD, Harness: t.Harness, Kind: "skill"})
+	e.Native, err = s.nativeSkills(ctx, LibraryQuery{CWD: t.CWD, Harness: t.Harness, Kind: "skill"})
 	return req, err
 }
 
@@ -288,78 +311,24 @@ func (s *Threads) prepareChange(ctx context.Context, t *Thread, change *Environm
 	}
 	if t.RunID != "" {
 		if _, err := s.target(*t).Call(ctx, shim.SessionRequest{Method: "unload"}); err != nil {
-			return nil, plan.rollback(err)
+			return nil, err
 		}
 		if err := s.waitStopped(ctx, t); err != nil {
-			return nil, plan.rollback(err)
+			return nil, err
 		}
 		if t.Status != "unloaded" || t.Resume != harnesskit.Supported {
-			return nil, plan.rollback(harnesskit.ErrSessionLost)
+			return nil, harnesskit.ErrSessionLost
 		}
 	}
 	return plan, nil
 }
 
 type resourcePlan struct {
-	env     ThreadEnvironment
-	image   harnesskit.SkillBridgeRequest
-	discard func() error
+	env   ThreadEnvironment
+	image harnesskit.SkillBridgeRequest
 }
 
-func (p *resourcePlan) rollback(err error) error {
-	if err == nil || p == nil || p.discard == nil {
-		return err
-	}
-	return errors.Join(err, p.discard())
-}
-
-func (s *Threads) resourceRoot(t Thread) string {
-	base := s.r.opts.BaseDir
-	if t.Agent != "" {
-		base = s.r.agentDir(t.Agent)
-	}
-	return filepath.Join(base, "thread-resources", t.ID)
-}
-
-func (s *Threads) makeResourceDir(t Thread, revision string) error {
-	base, err := os.OpenRoot(s.r.opts.BaseDir)
-	if err != nil {
-		return err
-	}
-	defer base.Close()
-	dir := s.resourceRoot(t)
-	rel, err := filepath.Rel(base.Name(), dir)
-	if err != nil {
-		return err
-	}
-	if err := base.MkdirAll(rel, 0700); err != nil {
-		return err
-	}
-	if real, err := filepath.EvalSymlinks(dir); err != nil || real != dir {
-		return errors.New("invalid thread resource directory")
-	}
-	return base.Mkdir(filepath.Join(rel, revision), 0700)
-}
-
-func (s *Threads) removeResources(t Thread, revision string) error {
-	base, err := os.OpenRoot(s.r.opts.BaseDir)
-	if err != nil {
-		return err
-	}
-	defer base.Close()
-	rel, err := filepath.Rel(base.Name(), s.resourceRoot(t))
-	if err != nil {
-		return err
-	}
-	return base.RemoveAll(filepath.Join(rel, revision))
-}
-
-func resourceDir(root string, e LibraryEntry) string {
-	if e.Ref.Kind == "skill" {
-		return filepath.Join(root, "skills", e.Name)
-	}
-	return filepath.Join(root, "mcp", e.Name)
-}
+func resourceKey(e LibraryEntry) string { return e.Ref.Kind + "/" + e.Name }
 
 func (s *Threads) pinnedTree(ctx context.Context, id string, entry LibraryEntry) (library.Tree, error) {
 	m, err := s.store.Get(ctx, id)
@@ -377,7 +346,15 @@ func (s *Threads) pinnedTree(ctx context.Context, id string, entry LibraryEntry)
 	if !slices.Contains(e.Added, entry) {
 		return library.Tree{}, errors.New("resource is not pinned to this thread")
 	}
-	return library.Pinned(ctx, resourceDir(filepath.Join(s.resourceRoot(Thread{Metadata: m}), e.Revision), entry), entry)
+	return e.exactTree(ctx, entry)
+}
+
+func (e ThreadEnvironment) exactTree(ctx context.Context, entry LibraryEntry) (library.Tree, error) {
+	tree, err := library.Pinned(ctx, e.locations[resourceKey(entry)], entry)
+	if err == nil && tree.Entry.Ref != entry.Ref {
+		return library.Tree{}, errors.New("selected resource changed")
+	}
+	return tree, err
 }
 
 func (s *Threads) planResources(ctx context.Context, db storage.Reader, t Thread, change *EnvironmentChange) (*resourcePlan, error) {
@@ -395,6 +372,7 @@ func (s *Threads) planResources(ctx context.Context, db storage.Reader, t Thread
 	if err := e.checkExpected(change); err != nil {
 		return nil, err
 	}
+	guard := change
 	if change.guardOnly() {
 		change = nil
 	}
@@ -403,7 +381,7 @@ func (s *Threads) planResources(ctx context.Context, db storage.Reader, t Thread
 			return nil, errors.New("image skill conflicts with a native skill")
 		}
 	}
-	previous := filepath.Join(s.resourceRoot(t), e.Revision)
+
 	if change != nil {
 		e.Revision = uuid.NewString()
 		for _, ref := range change.Remove {
@@ -411,30 +389,17 @@ func (s *Threads) planResources(ctx context.Context, db storage.Reader, t Thread
 			if i < 0 {
 				return nil, errors.New("only pinned additions may be removed")
 			}
+			delete(e.locations, resourceKey(e.Added[i]))
 			e.Added = slices.Delete(e.Added, i, i+1)
 		}
 	}
-	root := filepath.Join(s.resourceRoot(t), e.Revision)
-	if change != nil {
-		if err := s.makeResourceDir(t, e.Revision); err != nil {
-			return nil, err
-		}
-	}
 	p := &resourcePlan{env: e, image: req}
-	if change != nil {
-		p.discard = func() error {
-			// A failed commit can have an uncertain outcome. Remove only unowned copies.
-			var revision string
-			err := storage.Scan(context.WithoutCancel(ctx), s.r.store.DB, goqu.From("thread_resources").Select("revision").Where(goqu.Ex{"thread_id": t.ID, "revision": e.Revision}), &revision)
-			if errors.Is(err, sql.ErrNoRows) {
-				return s.removeResources(t, e.Revision)
-			}
-			return err
-		}
-	}
-	err = s.collectResources(ctx, p, t, root, previous, change)
+	err = s.collectResources(ctx, p, t, change)
 	if err == nil {
-		if b, _ := json.Marshal(p.env); len(b) > 900<<10 {
+		err = p.env.checkExpected(guard)
+	}
+	if err == nil {
+		if b, _ := json.Marshal(storedEnvironment{p.env, p.env.locations}); len(b) > 900<<10 {
 			err = rpckit.ErrTooLarge
 		}
 	}
@@ -442,16 +407,13 @@ func (s *Threads) planResources(ctx context.Context, db storage.Reader, t Thread
 		err = harnesskit.ErrRejected
 	}
 	if err != nil {
-		if change != nil {
-			err = errors.Join(err, s.removeResources(t, e.Revision))
-		}
 		return nil, err
 	}
 
 	return p, nil
 }
 
-func (s *Threads) collectResources(ctx context.Context, p *resourcePlan, t Thread, root, previous string, change *EnvironmentChange) error {
+func (s *Threads) collectResources(ctx context.Context, p *resourcePlan, t Thread, change *EnvironmentChange) error {
 	size := map[string]int64{}
 	checkSize := func(tree library.Tree) error {
 		k := tree.Entry.Ref.Kind
@@ -463,15 +425,16 @@ func (s *Threads) collectResources(ctx context.Context, p *resourcePlan, t Threa
 		}
 		return nil
 	}
-	for _, e := range p.env.Added {
-		tree, err := library.Pinned(ctx, resourceDir(previous, e), e)
+	for i, e := range p.env.Added {
+		tree, err := library.Pinned(ctx, p.env.locations[resourceKey(e)], e)
 		if err != nil {
 			return err
 		}
 		if err := checkSize(tree); err != nil {
 			return err
 		}
-		if err := p.include(root, tree, change != nil); err != nil {
+		p.env.Added[i] = tree.Entry
+		if err := p.include(ctx, s.r.opts.BaseDir, tree); err != nil {
 			return err
 		}
 	}
@@ -486,6 +449,9 @@ func (s *Threads) collectResources(ctx context.Context, p *resourcePlan, t Threa
 			if ref.Kind == "mcp" && !slices.Contains(change.ApprovedMCP, ref) {
 				return errors.New("approve this MCP revision before connecting")
 			}
+			if s.r.Library == nil {
+				return harnesskit.ErrUnsupported
+			}
 			tree, err := s.r.Library.catalog.Resolve(ctx, ref, LibraryQuery{CWD: t.CWD})
 			if err != nil {
 				return err
@@ -493,9 +459,13 @@ func (s *Threads) collectResources(ctx context.Context, p *resourcePlan, t Threa
 			if err := checkSize(tree); err != nil {
 				return err
 			}
-			if err := p.include(root, tree, true); err != nil {
+			if err := p.include(ctx, s.r.opts.BaseDir, tree); err != nil {
 				return err
 			}
+			if p.env.locations == nil {
+				p.env.locations = map[string]string{}
+			}
+			p.env.locations[resourceKey(tree.Entry)] = tree.Dir
 			p.env.Added = append(p.env.Added, tree.Entry)
 		}
 	}
@@ -511,7 +481,7 @@ func (s *Threads) collectResources(ctx context.Context, p *resourcePlan, t Threa
 			}
 		}
 	}
-	if err := p.mergeSkills(root, change != nil, size["skill"]); err != nil {
+	if err := p.mergeSkills(size["skill"]); err != nil {
 		return err
 	}
 	cfg := native(t.Config, t.SessionID)
@@ -519,23 +489,37 @@ func (s *Threads) collectResources(ctx context.Context, p *resourcePlan, t Threa
 	return cfg.ValidateResources(p.image)
 }
 
-func (p *resourcePlan) include(root string, tree library.Tree, write bool) error {
+func (p *resourcePlan) include(ctx context.Context, base string, tree library.Tree) error {
 	e := tree.Entry
 	if slices.ContainsFunc(p.env.Native, func(n LibraryEntry) bool { return n.Name == e.Name && n.Ref.Kind == e.Ref.Kind }) {
 		return errors.New("resource conflicts with a native skill")
 	}
-	dir := resourceDir(root, e)
+	dir := tree.Dir
 	switch e.Ref.Kind {
 	case "skill":
 		if len(p.image.Skills) >= skill.MaxSkills || slices.ContainsFunc(p.image.Skills, func(d harnesskit.SkillDescriptor) bool { return d.Name == e.Name }) {
 			return errors.New("duplicate or excessive skills")
 		}
+		for _, f := range tree.Files {
+			if f.RelativePath != "SKILL.md" && filepath.Base(f.RelativePath) == "SKILL.md" {
+				return errors.New("nested skill directory")
+			}
+		}
+		if p.image.SkillDirs == nil {
+			p.image.SkillDirs = map[string]string{}
+		}
+		p.image.SkillDirs[e.Name] = dir
 		p.image.Skills = append(p.image.Skills, harnesskit.SkillDescriptor{Name: e.Name, Description: e.Description, TreeSHA256: e.Ref.Revision})
 		p.image.RequiredSkills = append(p.image.RequiredSkills, e.Name)
 	case "mcp":
 		if len(p.image.MCP) >= tfile.MaxMCPServers || slices.ContainsFunc(p.image.MCP, func(m harnesskit.MCPServer) bool { return m.Name == e.Name }) {
 			return errors.New("duplicate or excessive MCP servers")
 		}
+		snapshot, err := library.MCPSnapshot(ctx, base, tree)
+		if err != nil {
+			return err
+		}
+		dir = snapshot
 		p.image.MCP = append(p.image.MCP, harnesskit.MCPServer{Name: e.Name, Command: filepath.Join(dir, e.Command), Args: tree.MCP.Args})
 		if raw, _ := json.Marshal(p.image.MCP); len(raw) > 16<<10 {
 			return errors.New("MCP configuration exceeds 16 KiB")
@@ -543,24 +527,17 @@ func (p *resourcePlan) include(root string, tree library.Tree, write bool) error
 	default:
 		return harnesskit.ErrInvalid
 	}
-	if write {
-		return library.Pin(root, dir, tree.Files)
-	}
 	return nil
 }
 
-func (p *resourcePlan) mergeSkills(root string, write bool, total int64) error {
+func (p *resourcePlan) mergeSkills(total int64) error {
 	req := &p.image
 	if len(req.RequiredSkills) == 0 {
 		return nil
 	}
-	merged := filepath.Join(root, "skills")
+
 	for _, d := range req.Skills[:len(req.Skills)-len(req.RequiredSkills)] {
-		dir := filepath.Join(merged, d.Name)
-		src := dir
-		if write {
-			src = filepath.Join(req.ImageSkillsDir, d.Name)
-		}
+		src := filepath.Join(req.ImageSkillsDir, d.Name)
 		files, size, err := skill.ReadTree(src, nil)
 		if err != nil {
 			return err
@@ -570,17 +547,7 @@ func (p *resourcePlan) mergeSkills(root string, write bool, total int64) error {
 		if err != nil || hash != d.TreeSHA256 || total > skill.MaxImageSkillBytes {
 			return errors.New("cannot verify combined skills")
 		}
-		if write {
-			if err := library.Pin(root, dir, files); err != nil {
-				return err
-			}
-		}
 	}
-	entries, err := os.ReadDir(merged)
-	if err != nil || len(entries) != len(req.Skills) {
-		return errors.New("unexpected files in pinned skill directory")
-	}
-	req.ImageSkillsDir = merged
 	if req.ImageDigest == "" {
 		req.ImageDigest = fmt.Sprintf("%x", sha256.Sum256([]byte(p.env.Revision)))
 		req.ImageName = "thread"
