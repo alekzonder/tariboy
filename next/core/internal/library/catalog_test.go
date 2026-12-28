@@ -42,7 +42,7 @@ func TestLibraryOpenCodeSkill(t *testing.T) {
 	home := t.TempDir()
 	c := New(t.TempDir(), []string{"HOME=" + home, "PATH=" + home})
 	put(t, home, "opencode", "#!/bin/sh\n")
-	put(t, home, ".config/opencode/skills/demo/SKILL.md", "---\nname: demo\nallowed-tools: [Read, Bash]\n---\n")
+	put(t, home, ".config/opencode/skills/demo/SKILL.md", "---\nname: demo\ndescription: Check demo\nallowed-tools: [Read, Bash]\n---\n")
 	page := list(t, c, LibraryQuery{})
 	if len(page.Issues) != 0 || len(page.Entries) != 1 || page.Entries[0].Name != "demo" {
 		t.Fatal(page)

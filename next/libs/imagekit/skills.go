@@ -10,9 +10,9 @@ import (
 
 	"github.com/alekzonder/tariboy/next/libs/imagekit/lock"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/paths"
-	"github.com/alekzonder/tariboy/next/libs/imagekit/skill"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/skillslock"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/source"
+	skill "github.com/alekzonder/tariboy/next/libs/skillkit"
 )
 
 func SkillHash(dir string) (string, error) { return skillslock.Hash(dir) }

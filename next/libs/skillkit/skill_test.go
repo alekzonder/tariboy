@@ -1,4 +1,4 @@
-package skill
+package skillkit
 
 import (
 	"crypto/sha256"
@@ -246,10 +246,9 @@ custom: [true, 2]
 license: true
 compatibility: []
 argument-hint: {}
-description: [a, b]
 `,
 	} {
-		body := "---\nname: demo\n" + extra + "---\nBody\n"
+		body := "---\nname: demo\ndescription: Check\n" + extra + "---\nBody\n"
 		dir := skillDir(t, "demo", func(dir string) {
 			writeFile(t, filepath.Join(dir, "SKILL.md"), body, 0o644)
 		})
@@ -257,7 +256,7 @@ description: [a, b]
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.Metadata.Description != "" || string(got.Files[0].Body) != body {
+		if got.Metadata.Description != "Check" || string(got.Files[0].Body) != body {
 			t.Fatal("unexpected description or modified SKILL.md")
 		}
 		if err := ValidatePrepared(got.Metadata, got.Files); err != nil {
@@ -312,6 +311,14 @@ func TestSkillNameLengthMatchesFrontmatter(t *testing.T) {
 		_, _, err := ReadMeta([]byte(body))
 		if valid := ValidName(name); valid != (size <= 64) || valid != (err == nil) {
 			t.Errorf("length %d: ValidName = %v, ReadMeta error = %v", size, valid, err)
+		}
+	}
+}
+
+func TestRequiredMetadata(t *testing.T) {
+	for _, fields := range []string{"name: review", "name: review\ndescription: '   '", "name: review\ndescription: [a, b]", "description: test"} {
+		if _, _, err := ReadMeta([]byte("---\n" + fields + "\n---\n")); err == nil {
+			t.Errorf("accepted %q", fields)
 		}
 	}
 }

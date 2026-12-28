@@ -19,8 +19,8 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/imagekit/fsafe"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/imgstore"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/lock"
-	"github.com/alekzonder/tariboy/next/libs/imagekit/skill"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/tfile"
+	skill "github.com/alekzonder/tariboy/next/libs/skillkit"
 )
 
 const fingerprintHeader = "oci-source/4\n"

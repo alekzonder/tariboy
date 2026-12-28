@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/alekzonder/tariboy/next/libs/imagekit/skill"
+	skill "github.com/alekzonder/tariboy/next/libs/skillkit"
 )
 
 // Native lists only the installed harness's profile and project skills.

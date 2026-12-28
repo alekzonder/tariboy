@@ -1,5 +1,5 @@
-// Package skill validates and packages Agent Skills for both image builders.
-package skill
+// Package skillkit validates Agent Skill metadata and file trees.
+package skillkit
 
 import (
 	"crypto/sha256"

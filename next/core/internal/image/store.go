@@ -10,7 +10,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/imagekit/build"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/imgstore"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/paths"
-	"github.com/alekzonder/tariboy/next/libs/imagekit/skill"
+	skill "github.com/alekzonder/tariboy/next/libs/skillkit"
 )
 
 type Store struct{ Dir string }

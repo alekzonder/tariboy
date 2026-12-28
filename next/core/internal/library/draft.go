@@ -10,9 +10,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
-	"github.com/alekzonder/tariboy/next/libs/imagekit/skill"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/stores"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/tfile"
+	skill "github.com/alekzonder/tariboy/next/libs/skillkit"
 )
 
 // Standard shebangs describe the interpreter, not a local dependency.

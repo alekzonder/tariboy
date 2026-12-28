@@ -9,8 +9,8 @@ import (
 
 	"github.com/alekzonder/tariboy/next/libs/imagekit/archive"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/imgstore"
-	"github.com/alekzonder/tariboy/next/libs/imagekit/skill"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/tfile"
+	skill "github.com/alekzonder/tariboy/next/libs/skillkit"
 )
 
 // Build each local stage before taking the next source's lock. Only the

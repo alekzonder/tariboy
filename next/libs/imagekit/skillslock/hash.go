@@ -9,7 +9,7 @@ import (
 	"sort"
 
 	"github.com/alekzonder/tariboy/next/libs/imagekit/fsafe"
-	"github.com/alekzonder/tariboy/next/libs/imagekit/skill"
+	skill "github.com/alekzonder/tariboy/next/libs/skillkit"
 	"golang.org/x/text/collate"
 	"golang.org/x/text/language"
 )

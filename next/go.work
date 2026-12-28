@@ -13,7 +13,9 @@ use (
 	./libs/mailkit
 	./libs/moduleproto
 	./libs/operationkit
+	./libs/promptkit
 	./libs/rpckit
+	./libs/skillkit
 	./modules/echo
 	./modules/tasks
 	./modules/ui

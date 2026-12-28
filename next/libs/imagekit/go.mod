@@ -12,6 +12,7 @@ require (
 )
 
 require (
+	github.com/alekzonder/tariboy/next/libs/skillkit v0.0.0
 	github.com/docker/cli v29.7.2+incompatible // indirect
 	github.com/docker/docker-credential-helpers v0.9.3 // indirect
 	github.com/klauspost/compress v1.19.2 // indirect
@@ -23,3 +24,5 @@ require (
 )
 
 replace github.com/alekzonder/tariboy/next/libs/diagnostickit => ../diagnostickit
+
+replace github.com/alekzonder/tariboy/next/libs/skillkit => ../skillkit

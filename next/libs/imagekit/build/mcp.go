@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/alekzonder/tariboy/next/libs/imagekit/archive"
-	"github.com/alekzonder/tariboy/next/libs/imagekit/skill"
+	skill "github.com/alekzonder/tariboy/next/libs/skillkit"
 )
 
 // Fingerprint and publish the same bytes from one pinned traversal.

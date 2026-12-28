@@ -579,7 +579,7 @@ func TestSkillNameValidatesFrontmatter(t *testing.T) {
 	if _, err := skillName(dir); err == nil {
 		t.Fatal("frontmatter without a name was accepted")
 	}
-	write(t, dir, "SKILL.md", "---\nname: alpha\n---\n")
+	write(t, dir, "SKILL.md", "---\nname: alpha\ndescription: Check alpha\n---\n")
 	if name, err := skillName(dir); err != nil || name != "alpha" {
 		t.Fatalf("%q %v", name, err)
 	}

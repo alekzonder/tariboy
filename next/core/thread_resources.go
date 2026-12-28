@@ -15,9 +15,9 @@ import (
 	"github.com/alekzonder/tariboy/next/core/internal/storage"
 	"github.com/alekzonder/tariboy/next/core/shim"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
-	"github.com/alekzonder/tariboy/next/libs/imagekit/skill"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/tfile"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
+	skill "github.com/alekzonder/tariboy/next/libs/skillkit"
 	"github.com/doug-martin/goqu/v9"
 	"github.com/google/uuid"
 )

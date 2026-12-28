@@ -78,6 +78,7 @@ require (
 	github.com/alekzonder/tariboy/next/libs/harnesskit v0.0.0-20261228074951-f951c70fbab5
 	github.com/alekzonder/tariboy/next/libs/logkit v0.0.0-20261217104327-449545966171
 	github.com/alekzonder/tariboy/next/libs/operationkit v0.0.0-20261217110441-0d89944f265d
+	github.com/alekzonder/tariboy/next/libs/skillkit v0.0.0
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.1.2 // indirect
 	github.com/coder/websocket v1.8.15
@@ -107,3 +108,5 @@ replace github.com/alekzonder/tariboy/next/libs/harnesskit => ./libs/harnesskit
 replace github.com/alekzonder/tariboy/next/libs/authkit => ./libs/authkit
 
 ignore node_modules
+
+replace github.com/alekzonder/tariboy/next/libs/skillkit => ./libs/skillkit
