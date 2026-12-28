@@ -27,7 +27,7 @@ func (c Config) ValidateResources(req SkillBridgeRequest) error {
 	if len(req.Skills) == 0 {
 		return nil
 	}
-	req.BridgeDir = filepath.Join(req.ImageSkillsDir, "bridge", c.Harness)
+	req.BridgeDir = filepath.Join("/", "bridge", c.Harness)
 	bridge, err := PlanSkills(c.Harness, req)
 	if err != nil {
 		return err

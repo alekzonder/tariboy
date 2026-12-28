@@ -44,14 +44,16 @@ type SkillBridgeRequest struct {
 	// ImageSkillsDir is the absolute image/skills directory of the agent's
 	// active image. Prompt catalogs name skill files under it.
 	ImageSkillsDir string
+	SkillDirs      map[string]string
 	Skills         []SkillDescriptor
 	MCP            []MCPServer
 	RequiredSkills []string
 }
 
 type SkillLaunchConfig struct {
-	ImageSkillsDir string   `json:",omitempty"`
-	SkillNames     []string `json:",omitempty"`
+	ImageSkillsDir string            `json:",omitempty"`
+	SkillDirs      map[string]string `json:",omitempty"`
+	SkillNames     []string          `json:",omitempty"`
 	Args           []string
 	Env            []string
 	PromptPrefix   string
@@ -62,6 +64,7 @@ type SkillSupportProbe struct {
 	Args           []string
 	Env            []string
 	RequiredOutput string
+	RequiredPaths  []string
 	Contract       string
 }
 
@@ -119,6 +122,31 @@ func generatedModuleName(imageName, digest string) string {
 		base = strings.Trim(base[:maxBase], "-")
 	}
 	return prefix + base + suffix
+}
+
+func (r SkillBridgeRequest) skillDir(name string) string {
+	if dir, ok := r.SkillDirs[name]; ok {
+		return dir
+	}
+	return filepath.Join(r.ImageSkillsDir, name)
+}
+
+func (r SkillBridgeRequest) roots() []string {
+	paths := make([]string, 0, len(r.Skills))
+	for _, d := range r.Skills {
+		paths = append(paths, r.skillDir(d.Name))
+	}
+	return paths
+}
+
+func (r SkillBridgeRequest) absolutePaths() bool {
+	for _, d := range r.Skills {
+		path := r.skillDir(d.Name)
+		if !filepath.IsAbs(path) || filepath.Clean(path) != path || path == "/" {
+			return false
+		}
+	}
+	return true
 }
 
 func validateSkillBridgeRequest(request SkillBridgeRequest, harness string) error {
@@ -194,7 +222,7 @@ func validateCatalogSkillBridgeRequest(request SkillBridgeRequest, harness strin
 	if err := validateSkillBridgeRequest(request, harness); err != nil {
 		return err
 	}
-	if !filepath.IsAbs(request.ImageSkillsDir) {
+	if !request.absolutePaths() {
 		return fmt.Errorf("%s image skill catalog requires the absolute image skills directory", harness)
 	}
 	return nil
@@ -210,7 +238,7 @@ func SkillCatalog(request SkillBridgeRequest) string {
 	entries := make([]codexCatalogEntry, 0, len(request.Skills))
 	minimalRunes := 0
 	for _, skill := range request.Skills {
-		path := filepath.Join(request.ImageSkillsDir, skill.Name, "SKILL.md")
+		path := filepath.Join(request.skillDir(skill.Name), "SKILL.md")
 		entry := codexCatalogEntry{
 			prefix:      "- " + escapeCodexCatalogMetadata(skill.Name),
 			description: []rune(escapeCodexCatalogMetadata(skill.Description)),
@@ -304,23 +332,31 @@ func openCodeSkillBridge(request SkillBridgeRequest) (SkillBridge, error) {
 	if err := validateSkillBridgeRequest(request, "opencode"); err != nil {
 		return SkillBridge{}, err
 	}
-	skillsPath := filepath.Join(request.BridgeDir, "skills")
+	paths := []string{filepath.Join(request.BridgeDir, "skills")}
+	destination := "skills"
+	if len(request.SkillDirs) > 0 {
+		if !request.absolutePaths() {
+			return SkillBridge{}, ErrInvalid
+		}
+		paths = request.roots()
+		destination = ""
+	}
 	config, err := generatedJSON("opencode.json", struct {
 		Skills struct {
 			Paths []string `json:"paths"`
 		} `json:"skills"`
 	}{Skills: struct {
 		Paths []string `json:"paths"`
-	}{Paths: []string{skillsPath}}})
+	}{Paths: paths}})
 	if err != nil {
 		return SkillBridge{}, err
 	}
 	env := "OPENCODE_CONFIG_DIR=" + request.BridgeDir
 	return SkillBridge{
-		Plan:   BridgePlan{SkillDestination: "skills", Files: []BridgeFile{config}},
+		Plan:   BridgePlan{SkillDestination: destination, Files: []BridgeFile{config}},
 		Launch: SkillLaunchConfig{Env: []string{env}},
 		Support: SkillSupportProbe{
-			Args: []string{"debug", "config", "--standalone"}, Env: []string{env}, RequiredOutput: skillsPath,
+			Args: []string{"debug", "config", "--standalone"}, Env: []string{env}, RequiredPaths: paths,
 			Contract: "OPENCODE_CONFIG_DIR skills.paths",
 		},
 	}, nil
@@ -350,6 +386,15 @@ func (c Config) ValidateSkills(parent context.Context, probe SkillSupportProbe) 
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("%s image skills require %s support: capability probe failed: %w", harness, probe.Contract, err)
 	}
+	if len(probe.RequiredPaths) != 0 {
+		for _, path := range probe.RequiredPaths {
+			quoted, _ := json.Marshal(path)
+			if !bytes.Contains(output.buf.Bytes(), quoted) {
+				return fmt.Errorf("%s image skills require %s support", harness, probe.Contract)
+			}
+		}
+		return nil
+	}
 	if probe.RequiredOutput == "" || !strings.Contains(output.buf.String(), probe.RequiredOutput) {
 		return fmt.Errorf("%s image skills require %s support", harness, probe.Contract)
 	}
@@ -374,7 +419,7 @@ func PlanSkills(name string, r SkillBridgeRequest) (SkillBridge, error) {
 
 func (req SkillBridgeRequest) missingSkill(catalog string) bool {
 	for _, name := range req.RequiredSkills {
-		path := filepath.Join(req.ImageSkillsDir, name, "SKILL.md")
+		path := filepath.Join(req.skillDir(name), "SKILL.md")
 		if !strings.Contains(catalog, " (file: "+escapeCodexCatalogMetadata(path)+")\n") {
 			return true
 		}
@@ -392,7 +437,7 @@ func (c Config) registerSkills(req SkillBridgeRequest, first bool, prompt string
 // PrepareImage sets up a private launch against shared, read-only skills.
 // Session callers send the returned text. Process callers use PromptPath.
 func (c *Config) PrepareImage(ctx context.Context, dir, prompt string, first bool, req SkillBridgeRequest) (string, error) {
-	if !filepath.IsAbs(dir) || (len(req.Skills) > 0 && !filepath.IsAbs(req.ImageSkillsDir)) {
+	if !filepath.IsAbs(dir) || !req.absolutePaths() {
 		return "", ErrInvalid
 	}
 	c.MCP = req.MCP
@@ -400,6 +445,12 @@ func (c *Config) PrepareImage(ctx context.Context, dir, prompt string, first boo
 		return "", err
 	}
 	req.BridgeDir = filepath.Join(dir, "bridge", c.Harness)
+	if c.Harness == "stub" && len(req.SkillDirs) > 0 {
+		if err := linkSelected(req); err != nil {
+			return "", err
+		}
+		req.ImageSkillsDir = filepath.Join(req.BridgeDir, "skills")
+	}
 	if req.ImageSkillsDir != "" || c.env("TARIBOY_SKILLS_DIR") != "" {
 		env := c.Env
 		if env == nil {
@@ -433,6 +484,7 @@ func (c *Config) PrepareImage(ctx context.Context, dir, prompt string, first boo
 	if c.registerSkills(req, first, prompt) {
 		// Only the iteration's App Server can confirm native discovery.
 		c.Skills.ImageSkillsDir = req.ImageSkillsDir
+		c.Skills.SkillDirs = req.SkillDirs
 		c.Skills.RequireNative = req.missingSkill(c.Skills.PromptPrefix)
 		for _, skill := range req.Skills {
 			c.Skills.SkillNames = append(c.Skills.SkillNames, skill.Name)
@@ -462,8 +514,14 @@ func writeBridge(req SkillBridgeRequest, plan BridgePlan) error {
 	if err := os.MkdirAll(req.BridgeDir, 0700); err != nil {
 		return err
 	}
-	if err := os.Symlink(req.ImageSkillsDir, filepath.Join(req.BridgeDir, plan.SkillDestination)); err != nil {
-		return err
+	if plan.SkillDestination != "" {
+		if len(req.SkillDirs) > 0 {
+			if err := linkSelected(req); err != nil {
+				return err
+			}
+		} else if err := os.Symlink(req.ImageSkillsDir, filepath.Join(req.BridgeDir, plan.SkillDestination)); err != nil {
+			return err
+		}
 	}
 	for _, f := range plan.Files {
 		path := filepath.Join(req.BridgeDir, f.Path)
@@ -471,6 +529,23 @@ func writeBridge(req SkillBridgeRequest, plan BridgePlan) error {
 			return err
 		}
 		if err := os.WriteFile(path, f.Body, f.Mode); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Adapters with a single discovery directory get links scoped to this launch.
+func linkSelected(req SkillBridgeRequest) error {
+	dir := filepath.Join(req.BridgeDir, "skills")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	for _, d := range req.Skills {
+		if !skillDescriptorName.MatchString(d.Name) {
+			return ErrInvalid
+		}
+		if err := os.Symlink(req.skillDir(d.Name), filepath.Join(dir, d.Name)); err != nil {
 			return err
 		}
 	}
