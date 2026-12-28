@@ -59,6 +59,15 @@
     grid-template-columns: 192px minmax(0, 1fr);
     gap: 26px;
   }
+  &:has(.lib-row) {
+    max-width: 1760px;
+    padding: clamp(16px, 3vw, 40px);
+    @container (width > 740px) {
+      .lib-layout {
+        grid-template-columns: clamp(212px, 20cqi, 280px) minmax(0, 1fr);
+      }
+    }
+  }
   & .lib-sources {
     padding-right: 14px;
     border-right: var(--edge);
@@ -110,7 +119,11 @@
   & .lib-row {
     display: grid;
     width: 100%;
-    grid-template-columns: minmax(0, 1fr) 24% 18%;
+    grid-template-columns: minmax(0, 1fr) clamp(160px, 21cqi, 320px) clamp(
+        88px,
+        11cqi,
+        160px
+      );
     gap: 12px;
     align-items: center;
     text-align: left;

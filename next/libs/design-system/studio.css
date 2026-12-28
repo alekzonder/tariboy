@@ -1067,8 +1067,8 @@
     }
   }
   .agent-index {
-    width: min(940px, 100%);
-    padding: clamp(16px, 4vw, 48px);
+    width: min(1760px, 100%);
+    padding: clamp(16px, 3vw, 40px);
     margin: auto;
     container-type: inline-size;
     overflow-wrap: anywhere;
@@ -1082,7 +1082,9 @@
     .agent-index-row {
       width: 100%;
       display: grid;
-      grid-template-columns: 1.55fr 1fr 1fr 1.4fr 0.45fr;
+      grid-template-columns:
+        minmax(0, 1fr) clamp(96px, 12cqi, 168px) minmax(0, 1.45fr)
+        clamp(96px, 13cqi, 184px) clamp(44px, 6cqi, 80px);
       gap: 10px;
       align-items: center;
       text-align: left;
@@ -1114,6 +1116,10 @@
         color: var(--tb-color-muted);
         gap: 8px;
       }
+    }
+    .agent-index-row > .agent-index-image {
+      white-space: pre-line;
+      font-size: 12px;
     }
     div.agent-index-row {
       font-size: 12px;

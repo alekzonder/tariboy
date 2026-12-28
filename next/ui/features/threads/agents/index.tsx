@@ -161,9 +161,9 @@ export function AgentOverview() {
               </small>
             </span>
             <AgentStatus row={row} />
-            <span>
+            <span className="agent-index-image">
               <Box />
-              {agent.image}
+              {agent.image.replace("@sha256:", "@\nsha256:")}
             </span>
             <span>{latest?.trigger || "No runs"}</span>
             <span>{agent.running ? "On" : "Off"}</span>
