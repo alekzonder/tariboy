@@ -3,7 +3,7 @@ module github.com/alekzonder/tariboy/next/core
 go 1.26.3
 
 require (
-	github.com/alekzonder/tariboy/next/libs/imagekit v0.0.0-20261228074951-f951c70fbab5
+	github.com/alekzonder/tariboy/next/libs/imagekit v0.0.0-20261228133458-041f30d2f754
 	github.com/alekzonder/tariboy/next/libs/mailkit v0.0.0-20261223083140-955438a066ec
 	github.com/alekzonder/tariboy/next/libs/moduleproto v0.0.0-20261225043546-5f8bdfe71380
 	github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0-20261225171540-bb7a0a1617d3
@@ -33,7 +33,7 @@ require (
 	github.com/alekzonder/tariboy/next/libs/diagnostickit v0.0.0-20261217102703-7802524e0829
 	github.com/alekzonder/tariboy/next/libs/harnesskit v0.0.0-20261228074951-f951c70fbab5
 	github.com/alekzonder/tariboy/next/libs/operationkit v0.0.0-20261217110441-0d89944f265d
-	github.com/alekzonder/tariboy/next/libs/skillkit v0.0.0
+	github.com/alekzonder/tariboy/next/libs/skillkit v0.0.0-20261228133202-1a40e2d4b808
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.1.2 // indirect
 	github.com/coder/websocket v1.8.15 // indirect
