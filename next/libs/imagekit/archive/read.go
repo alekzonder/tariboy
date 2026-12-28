@@ -14,8 +14,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/alekzonder/tariboy/next/libs/imagekit/skill"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/tfile"
+	skill "github.com/alekzonder/tariboy/next/libs/skillkit"
 )
 
 // Limits of internal/image portable_validate.go.

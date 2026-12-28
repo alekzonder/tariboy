@@ -23,8 +23,8 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/imagekit/gitx"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/lock"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/paths"
-	"github.com/alekzonder/tariboy/next/libs/imagekit/skill"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/tfile"
+	skill "github.com/alekzonder/tariboy/next/libs/skillkit"
 )
 
 // maxPromptBytes is the size limit of a remote prompt file, like a local one.

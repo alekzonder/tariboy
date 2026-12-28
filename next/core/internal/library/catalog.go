@@ -20,9 +20,9 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/imagekit/build"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/imgstore"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/paths"
-	"github.com/alekzonder/tariboy/next/libs/imagekit/skill"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/stores"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/tfile"
+	skill "github.com/alekzonder/tariboy/next/libs/skillkit"
 )
 
 type ResourceRef struct {

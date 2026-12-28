@@ -1,4 +1,4 @@
-package skill
+package skillkit
 
 import (
 	"bytes"
@@ -106,6 +106,9 @@ func parseFrontmatter(body []byte) (frontmatter, error) {
 	}
 	if !ValidName(out.Name) {
 		return frontmatter{}, fmt.Errorf("invalid Agent Skill name %q", out.Name)
+	}
+	if out.Description == "" {
+		return frontmatter{}, errors.New("SKILL.md requires a nonempty string description")
 	}
 	return out, nil
 }

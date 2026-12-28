@@ -2,7 +2,7 @@ package archive
 
 import (
 	"encoding/json"
-	"github.com/alekzonder/tariboy/next/libs/imagekit/skill"
+	skill "github.com/alekzonder/tariboy/next/libs/skillkit"
 	"os"
 	"path/filepath"
 	"strings"

@@ -1,4 +1,4 @@
-package skill
+package skillkit
 
 import (
 	"crypto/sha256"

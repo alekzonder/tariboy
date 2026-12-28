@@ -77,6 +77,8 @@ at launch.
 The `basic` image grants [Mail](../reference/mail.md) and its startup prompt
 loads the `mail` skill each iteration. The [Tasks](../modules/tasks.mdx)
 image inherits that behavior and adds the `tasks` skill and worker capabilities.
+Each `SKILL.md` needs YAML frontmatter with a valid `name` and a nonempty string `description`.
+
 Build either image from the project root. Keep `store/skills` alongside
 `store/images` if you copy the sources.
 

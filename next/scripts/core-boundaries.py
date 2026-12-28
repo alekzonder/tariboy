@@ -9,13 +9,15 @@ import sys
 REPO = "github.com/alekzonder/tariboy"
 PROJECT = REPO + "/next"
 OPERATOR = ("api/core", "sdk/go/core", "sdk/go/http")
-LIBS = ("libs/harnesskit", "libs/operationkit", "libs/commandkit", "libs/diagnostickit", "libs/imagekit", "libs/mailkit", "libs/rpckit", "libs/moduleproto")
+LIBS = ("libs/harnesskit", "libs/operationkit", "libs/commandkit", "libs/diagnostickit", "libs/imagekit", "libs/skillkit", "libs/mailkit", "libs/rpckit", "libs/moduleproto")
 PROVIDER_DIRS = {"modules/" + name for name in subprocess.check_output(
     [sys.executable, Path(__file__).with_name("build-module.py")], text=True,
 ).split()}
 ALLOWED = {
     "core": LIBS,
-    "libs/imagekit": ("libs/diagnostickit",),
+    "libs/imagekit": ("libs/diagnostickit", "libs/skillkit"),
+    "libs/skillkit": (),
+    "libs/promptkit": (),
     "libs/rpckit": (),
     "libs/moduleproto": ("libs/rpckit", "libs/commandkit"),
     "libs/mailkit": ("libs/rpckit",),

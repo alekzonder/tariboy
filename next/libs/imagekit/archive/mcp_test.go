@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/alekzonder/tariboy/next/libs/imagekit/skill"
+	skill "github.com/alekzonder/tariboy/next/libs/skillkit"
 )
 
 func TestMCPIntegrity(t *testing.T) {

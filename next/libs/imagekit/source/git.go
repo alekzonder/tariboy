@@ -13,8 +13,8 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/imagekit/fsafe"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/gitx"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/lock"
-	"github.com/alekzonder/tariboy/next/libs/imagekit/skill"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/tfile"
+	skill "github.com/alekzonder/tariboy/next/libs/skillkit"
 )
 
 func (r Resolver) mirrorDir(url string) string {
