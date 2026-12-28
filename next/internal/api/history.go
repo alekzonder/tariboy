@@ -2,14 +2,14 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
-	"slices"
-	"sync"
-	"time"
+	"errors"
+	"strings"
 
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
-	"github.com/google/uuid"
 )
 
 type historyPageRequest struct {
@@ -18,98 +18,46 @@ type historyPageRequest struct {
 	Cursor string `json:"cursor,omitempty"`
 }
 
-type historyPage struct {
-	Events []harnesskit.Event `json:"events"`
-	Next   string             `json:"next,omitempty"`
-}
+type historyPage harnesskit.HistoryPage
+type historyReader func(context.Context, string, string, string) (harnesskit.HistoryPage, error)
 
-// Split a single native read so changes to a live turn cannot shift subsequent pages.
-func splitHistory(events []harnesskit.Event) ([][]harnesskit.Event, error) {
-	const budget = rpckit.MaxMessageSize - 4096
-	var pages [][]harnesskit.Event
-	start, size := 0, 0
-	for i, event := range events {
-		data, err := json.Marshal(event)
-		if err != nil {
-			return nil, err
-		}
-		n := len(data) + 1
-		if n > budget {
-			return nil, &rpckit.Error{Code: -32000, Message: "A history event exceeds the RPC size limit."}
-		}
-		if size+n > budget {
-			pages = append(pages, events[start:i:i])
-			start, size = i, 0
-		}
-		size += n
-	}
-	return append(pages, events[start:]), nil
+// This checksum detects scope changes. Access is checked on every read.
+func historyCursor(owner OperatorIdentity, p historyPageRequest, native string) string {
+	data, _ := json.Marshal([]string{"v1", owner.InstallationID, owner.PrincipalID, p.ID, p.RunID, native})
+	sum := sha256.Sum256(data)
+	return "v1." + base64.RawURLEncoding.EncodeToString(sum[:]) + "." + native
 }
-
-type historyReader func(context.Context, string, string) ([]harnesskit.Event, error)
 
 func historyPages(read historyReader) func(context.Context, historyPageRequest) (historyPage, error) {
-	type pending struct {
-		owner   OperatorIdentity
-		id, run string
-		pages   [][]harnesskit.Event
-		timer   *time.Timer
-	}
-	var mu sync.Mutex
-	cursors := make(map[string]pending)
-	retained := 0
-	drop := func(key string) {
-		retained -= len(cursors[key].pages)
-		delete(cursors, key)
-	}
 	return func(ctx context.Context, p historyPageRequest) (historyPage, error) {
 		owner, _ := ctx.Value(identityKey{}).(OperatorIdentity)
-		var pages [][]harnesskit.Event
-		if p.Cursor == "" {
-			events, err := read(ctx, p.ID, p.RunID)
-			if err != nil {
-				return historyPage{}, err
-			}
-			pages, err = splitHistory(events)
-			if err != nil {
-				return historyPage{}, err
-			}
-			if len(pages) == 1 {
-				return historyPage{Events: pages[0]}, nil
-			}
-		}
 		if owner.PrincipalID == "" || owner.InstallationID == "" {
 			return historyPage{}, &rpckit.Error{Code: -32003, Message: "access denied"}
 		}
-		mu.Lock()
-		defer mu.Unlock()
+		var cursor string
 		if p.Cursor != "" {
-			s, ok := cursors[p.Cursor]
-			if !ok || s.owner != owner || s.id != p.ID || s.run != p.RunID {
-				return historyPage{}, invalid("History cursor unavailable. Reload the thread.")
+			_, rest, _ := strings.Cut(p.Cursor, ".")
+			_, cursor, _ = strings.Cut(rest, ".")
+			if cursor == "" || len(cursor) > 8192+44 || historyCursor(owner, p, cursor) != p.Cursor {
+				return historyPage{}, invalid("Invalid history cursor. Reload the thread.")
 			}
-			pages = s.pages
-			s.timer.Stop()
-			drop(p.Cursor)
 		}
-		page := historyPage{Events: pages[0]}
-		pages[0] = nil
-		if len(pages) > 1 {
-			if retained+len(pages)-1 > 64 {
-				return historyPage{}, &rpckit.Error{Code: -32000, Message: "History page capacity exceeded."}
-			}
-			// Retaining one page must not keep the entire native slice alive.
-			if p.Cursor == "" {
-				for i := 1; i < len(pages); i++ {
-					pages[i] = slices.Clone(pages[i])
-				}
-			}
-			key := uuid.NewString()
-			page.Next = key
-			timer := time.AfterFunc(time.Minute, func() { mu.Lock(); defer mu.Unlock(); drop(key) })
-			cursors[key] = pending{owner, p.ID, p.RunID, pages[1:], timer}
-			retained += len(pages) - 1
+		page, err := read(ctx, p.ID, p.RunID, cursor)
+		if errors.Is(err, harnesskit.ErrHistoryEventTooLarge) {
+			return historyPage{}, &rpckit.Error{Code: -32000, Message: "A history event exceeds the RPC size limit."}
 		}
-		return page, nil
+		if cursor != "" && errors.Is(err, harnesskit.ErrInvalid) {
+			return historyPage{}, invalid("History changed. Reload the thread.")
+		}
+		if err != nil {
+			return historyPage{}, err
+		}
+		if page.Next != "" {
+			page.Next = historyCursor(owner, p, page.Next)
+		}
+		if page.Events == nil {
+			page.Events = []harnesskit.Event{}
+		}
+		return historyPage(page), nil
 	}
 }

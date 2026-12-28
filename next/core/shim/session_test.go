@@ -279,3 +279,96 @@ func TestIdleOnlyLegacyShim(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSessionHistoryPageLargeReplay(t *testing.T) {
+	c := fixtureSession(t, "opencode")
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	trace := filepath.Join(c.Dir, "history-methods")
+	if err := os.WriteFile(trace, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(c.Dir, "large-history"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- runSession(ctx, c) }()
+	for {
+		r, err := c.Call(ctx, SessionRequest{Method: "status"})
+		if err == nil && r.State == "ready" {
+			break
+		}
+		if ctx.Err() != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cursor := ""
+	expected := 300
+	for {
+		page, err := c.SessionTarget.HistoryPage(ctx, cursor)
+		if err != nil || len(page.Events) == 0 || len(page.Events) > 50 {
+			t.Fatal(len(page.Events), err)
+		}
+		expected -= len(page.Events)
+		for i, e := range page.Events {
+			if !strings.HasPrefix(e.Text, fmt.Sprintf("%d:", expected+i)) {
+				t.Fatal("out of order", expected+i)
+			}
+		}
+		cursor = page.Next
+		if cursor == "" {
+			break
+		}
+	}
+	methods, err := os.ReadFile(trace)
+	if err != nil || expected != 0 || strings.Count(string(methods), "session/load") != 1 {
+		t.Fatal(expected, string(methods), err)
+	}
+	if _, err := c.Call(ctx, SessionRequest{Method: "unload"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestHistoryPageLegacyShim(t *testing.T) {
+	target := SessionTarget{Owner: "a", Run: "b", Socket: filepath.Join(t.TempDir(), "s")}
+	ln, err := net.Listen("unix", target.Socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for _, method := range []string{"history-page", "history", "history-page"} {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			var q SessionRequest
+			if json.NewDecoder(c).Decode(&q) != nil || q.Method != method {
+				c.Close()
+				return
+			}
+			r := SessionReply{Owner: q.Owner, Run: q.Run}
+			if method == "history" {
+				r.Events = []harnesskit.Event{{Text: "old"}}
+			} else {
+				r.Paged = q.Cursor != ""
+				r.fail(harnesskit.ErrInvalid)
+			}
+			json.NewEncoder(c).Encode(r)
+			c.Close()
+		}
+	}()
+	page, err := target.HistoryPage(t.Context(), "")
+	if err != nil || len(page.Events) != 1 || page.Events[0].Text != "old" {
+		t.Fatal(page, err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if _, err = target.HistoryPage(ctx, "bad"); !errors.Is(err, harnesskit.ErrInvalid) {
+		t.Fatal(err)
+	}
+}

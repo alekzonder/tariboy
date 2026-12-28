@@ -2511,7 +2511,7 @@ See also: tariboy thread get
 
 ~~~text
 Read a page of native conversation history
-Pass the next cursor once within one minute to continue the same snapshot.
+Read the newest 50 events or fewer. Pass the next cursor for the preceding page.
 Usage: tariboy thread history-page <id> [options]
 
 Arguments:

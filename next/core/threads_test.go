@@ -146,11 +146,25 @@ func TestThreadLifecycle(t *testing.T) {
 	if err := r.Threads.Send(ctx, id, "blocked"); err == nil {
 		t.Fatal("sent archived")
 	}
+	marker := filepath.Join(cwd, "paged-history")
+	if err := os.WriteFile(marker, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	head, err := r.Threads.HistoryPage(ctx, id, "", "")
+	if err != nil || head.Next == "" || len(head.Events) != 50 {
+		t.Fatal("paged head", err)
+	}
 	if err := r.Threads.Unload(ctx, id); err != nil {
 		t.Fatal(err)
 	}
 	if u := wait("unloaded"); u.NativeTitle != "ACP title" || u.Title != manual {
 		t.Fatal("lost title after unload", u)
+	}
+	if _, err := r.Threads.HistoryPage(ctx, id, "", head.Next); !errors.Is(err, harnesskit.ErrInvalid) {
+		t.Fatal("cursor survived run change", err)
+	}
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
 	}
 	if got := wait("unloaded"); got.ArchivedAt == "" {
 		t.Fatal("lost archive", got)
@@ -171,6 +185,9 @@ func TestThreadLifecycle(t *testing.T) {
 	}
 	if data, err := r.Threads.HistoryForRun(ctx, id, first); !errors.Is(err, harnesskit.ErrBusy) || len(data) != 0 || len(runs) != 0 {
 		t.Fatal("stale run read or launched a session", data, err)
+	}
+	if _, err := r.Threads.HistoryPage(ctx, id, first, ""); !errors.Is(err, harnesskit.ErrBusy) {
+		t.Fatal("paged stale run", err)
 	}
 	if methods, err := os.ReadFile(trace); err != nil || len(methods) != 0 {
 		t.Fatal("stale run contacted harness", string(methods), err)

@@ -242,6 +242,14 @@ func TestCodexIterationBinding(t *testing.T) {
 	if a, err := r.Agents.Get(ctx, "bob"); err != nil || a.CurrentThreadID != it.ThreadID {
 		t.Error("confirmed turn is not current", err)
 	}
+	checkPage := func() {
+		t.Helper()
+		page, err := r.Threads.HistoryPage(ctx, it.ThreadID, "", "")
+		if err != nil || len(page.Events) != 2 || page.Events[0].Text != "t1" || page.Events[1].Text != "t2" {
+			t.Fatal("agent session page", page, err)
+		}
+	}
+	checkPage()
 	if err := r.Iterations.Cancel(ctx, it.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -250,6 +258,7 @@ func TestCodexIterationBinding(t *testing.T) {
 		row, _ := r.Iterations.Get(ctx, it.ID)
 		return row.Status == "canceled" && a.SessionID == "id1" && !a.ResetRequired
 	})
+	checkPage()
 	if h, err := r.Iterations.History(ctx, it.ID); err != nil || h.Scope != "iteration" || len(h.Events) != 1 || h.Events[0].Text != "t2" {
 		t.Fatal(h, err)
 	}

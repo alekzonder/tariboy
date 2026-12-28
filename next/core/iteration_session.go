@@ -184,10 +184,10 @@ func (s *Iterations) endHistory(name string) {
 }
 
 func (s *Iterations) History(ctx context.Context, id string) (IterationHistory, error) {
-	return s.history(ctx, id, false)
+	return s.history(ctx, id, nil)
 }
 
-func (s *Iterations) history(ctx context.Context, id string, whole bool) (IterationHistory, error) {
+func (s *Iterations) history(ctx context.Context, id string, thread *threadOperation) (IterationHistory, error) {
 	var out IterationHistory
 	ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
 	defer cancel()
@@ -214,7 +214,15 @@ func (s *Iterations) history(ctx context.Context, id string, whole bool) (Iterat
 		return out, err
 	}
 	if latest.Status == "running" && (latest.ID == id || it.SessionID != "" && latest.SessionID == it.SessionID && latest.Harness == it.Harness) {
-		r, e := s.spec(latest).Target().Call(ctx, shim.SessionRequest{Method: "history"})
+		target := s.spec(latest).Target()
+		if thread != nil && thread.paged {
+			if caps.ExclusiveHistory {
+				return out, harnesskit.ErrBusy
+			}
+			thread.target = &target
+			return out, nil
+		}
+		r, e := target.Call(ctx, shim.SessionRequest{Method: "history"})
 		if e != nil {
 			return out, e
 		}
@@ -226,15 +234,25 @@ func (s *Iterations) history(ctx context.Context, id string, whole bool) (Iterat
 		if it.SessionID == "" {
 			return out, harnesskit.ErrUnsupported
 		}
-		out.Events, err = harnesskit.ReadHistory(ctx, harnesskit.Config{Harness: it.Harness, CWD: it.CWD, SessionID: it.SessionID, Env: s.r.opts.Environment})
+		c := harnesskit.Config{Harness: it.Harness, CWD: it.CWD, SessionID: it.SessionID, Env: s.r.opts.Environment}
+		if thread != nil && thread.paged {
+			_, err = thread.offline(ctx, c, s.r.Threads, it.ThreadID)
+			out.Events = thread.events
+		} else {
+			out.Events, err = harnesskit.ReadHistory(ctx, c)
+		}
 		if err != nil {
 			return IterationHistory{}, err
 		}
 	}
-	if whole {
+	if thread != nil {
 		out.Scope = "session"
 		return out, nil
 	}
+	return iterationScope(it, out), nil
+}
+
+func iterationScope(it Iteration, out IterationHistory) IterationHistory {
 	out.Scope = "iteration"
 	if it.SessionPolicy == "persistent" || it.Forked {
 		if it.TurnID == "" || slices.ContainsFunc(out.Events, func(e harnesskit.Event) bool { return e.RequestID == "" }) {
@@ -243,7 +261,7 @@ func (s *Iterations) history(ctx context.Context, id string, whole bool) (Iterat
 			out.Events = slices.DeleteFunc(out.Events, func(e harnesskit.Event) bool { return e.RequestID != it.TurnID })
 		}
 	}
-	return out, nil
+	return out
 }
 
 func (s *Iterations) updateSession(ctx context.Context, tx *sql.Tx, it *Iteration) (bool, error) {
