@@ -196,7 +196,7 @@ func threadDetails(path string) (desc, suffix, related string, flags []ck.Option
 	case "thread.cancel":
 		return "Interrupt the current request and close pending approvals. Supply both IDs to guard against a changed turn.", "", "thread.get", []ck.Option{ck.Flag("run_id").Help("Expected run ID"), ck.Flag("request_id").Help("Expected active request ID")}
 	case "thread.history-page":
-		return "Pass the next cursor once within one minute to continue the same snapshot.", "", "thread.history", []ck.Option{ck.Flag("run_id").Help("Expected active run ID"), ck.Flag("cursor").Help("Next cursor from the previous page")}
+		return "Read the newest 50 events or fewer. Pass the next cursor for the preceding page.", "", "thread.history", []ck.Option{ck.Flag("run_id").Help("Expected active run ID"), ck.Flag("cursor").Help("Next cursor from the previous page")}
 	case "thread.history":
 		return "Reading native history may resume an unloaded session.", "", "thread.get", []ck.Option{ck.Flag("run_id").Help("Read only from this active run without resuming")}
 	case "thread.page":

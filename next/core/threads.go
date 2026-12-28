@@ -2,13 +2,16 @@ package core
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -42,6 +45,7 @@ type ThreadBatch struct {
 	Events []harnesskit.Event `json:"events"`
 }
 type Threads struct {
+	cache      harnesskit.HistoryCache
 	r          *Runtime
 	store      *thread.Store
 	busy       sync.Map
@@ -201,11 +205,15 @@ func (s *Threads) list(ctx context.Context, q thread.Query) ([]Thread, error) {
 }
 
 type threadOperation struct {
-	done    chan struct{}
-	history bool
-	run     string
-	events  []harnesskit.Event
-	err     error
+	done          chan struct{}
+	history       bool
+	paged         bool
+	cursor, next  string
+	scope, native string
+	target        *shim.SessionTarget
+	run           string
+	events        []harnesskit.Event
+	err           error
 }
 
 // Mutations never queue behind other mutations. Native history is exclusive,
@@ -225,7 +233,7 @@ func (s *Threads) acquire(ctx context.Context, id string, op *threadOperation) (
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-active.done:
-			if active.history && op.history && active.run == op.run && !errors.Is(active.err, context.Canceled) {
+			if active.history && op.history && active.run == op.run && active.paged == op.paged && active.cursor == op.cursor && !errors.Is(active.err, context.Canceled) {
 				return active, nil
 			}
 		}
@@ -408,36 +416,68 @@ func (s *Threads) History(ctx context.Context, id string) ([]harnesskit.Event, e
 
 // HistoryForRun with a nonempty run never launches or resumes a session.
 func (s *Threads) HistoryForRun(ctx context.Context, id, run string) ([]harnesskit.Event, error) {
-	op := &threadOperation{history: true, run: run}
+	page, err := s.readHistory(ctx, id, &threadOperation{history: true, run: run})
+	return page.Events, err
+}
+
+func (s *Threads) HistoryPage(ctx context.Context, id, run, cursor string) (harnesskit.HistoryPage, error) {
+	return s.readHistory(ctx, id, &threadOperation{history: true, paged: true, run: run, cursor: cursor})
+}
+
+func (s *Threads) readHistory(ctx context.Context, id string, op *threadOperation) (harnesskit.HistoryPage, error) {
+	ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
+	defer cancel()
+	defer context.AfterFunc(s.r.lifetime, cancel)()
 	active, err := s.acquire(ctx, id, op)
 	if err != nil {
-		return nil, err
+		return harnesskit.HistoryPage{}, err
 	}
-	if active != op {
-		return slices.Clone(active.events), active.err
+	if active == op {
+		op.err = s.withThread(ctx, id, false, op.read(s))
+		s.release(id, op)
 	}
-	defer s.release(id, op)
-	op.err = s.withThread(ctx, id, false, func(ctx context.Context, t *Thread) error {
-		if run != "" && run != t.RunID {
+	// The socket verifies the run. Release the thread guard before paged I/O
+	// so that a slow read never queues input to a running harness.
+	page := harnesskit.HistoryPage{Events: slices.Clone(active.events), Next: active.next}
+	err = active.err
+	if active.target != nil && err == nil {
+		page, err = active.target.HistoryPage(ctx, active.native)
+	}
+	if page.Next != "" {
+		page.Next = active.scope + page.Next
+	}
+	return page, err
+}
+
+func (op *threadOperation) read(s *Threads) func(context.Context, *Thread) error {
+	return func(ctx context.Context, t *Thread) error {
+		if op.run != "" && op.run != t.RunID {
 			return harnesskit.ErrBusy
 		}
+		if op.paged {
+			// Bind the resolved session even when the caller omitted run_id.
+			data, _ := json.Marshal([]string{t.ID, t.RunID, t.Harness, t.SessionID})
+			sum := sha256.Sum256(data)
+			op.scope = base64.RawURLEncoding.EncodeToString(sum[:]) + "."
+			if op.cursor != "" {
+				var ok bool
+				op.native, ok = strings.CutPrefix(op.cursor, op.scope)
+				if !ok || op.native == "" || len(op.native) > 8192 {
+					return harnesskit.ErrInvalid
+				}
+			}
+		}
 		if t.Agent != "" {
-			history, err := s.r.Iterations.history(ctx, t.IterationID, true)
+			history, err := s.r.Iterations.history(ctx, t.IterationID, op)
 			op.events = history.Events
 			return err
 		}
 		if !t.CanReadHistory() {
 			return harnesskit.ErrUnsupported
 		}
-		// The thread guard also serializes exclusive history loads.
-		// Never issue a run or proxy lease for an unloaded history read.
 		if t.RunID == "" {
-			var err error
-			ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
-			defer cancel()
 			c := harnesskit.Config{Harness: t.Harness, CWD: t.CWD, SessionID: t.SessionID, Env: s.r.opts.Environment}
-			var title *string
-			op.events, title, err = c.ReadHistoryWithTitle(ctx)
+			title, err := op.offline(ctx, c, s, t.ID)
 			if err == nil && title != nil && t.NativeTitle != *title {
 				t.NativeTitle = *title
 				return s.save(ctx, t)
@@ -447,11 +487,48 @@ func (s *Threads) HistoryForRun(ctx context.Context, id, run string) ([]harnessk
 		if err := s.ensure(ctx, t, nil); err != nil {
 			return err
 		}
-		reply, err := s.target(*t).Call(ctx, shim.SessionRequest{Method: "history"})
+		target := s.target(*t)
+		if op.paged {
+			op.target = &target
+			return nil
+		}
+		reply, err := target.Call(ctx, shim.SessionRequest{Method: "history"})
 		op.events = reply.Events
 		return err
-	})
-	return slices.Clone(op.events), op.err
+	}
+}
+
+func (op *threadOperation) offline(ctx context.Context, c harnesskit.Config, s *Threads, id string) (*string, error) {
+	var title *string
+	var err error
+	if !op.paged {
+		op.events, title, err = c.ReadHistoryWithTitle(ctx)
+		return title, err
+	}
+	var page harnesskit.HistoryPage
+	caps, err := harnesskit.Catalog(c.Harness, "")
+	if err != nil {
+		return nil, err
+	}
+	if caps.ExclusiveHistory {
+		key := id + "\x00" + c.Harness + "\x00" + c.SessionID
+		var hit bool
+		if page, hit = s.cache.Get(key, op.native); !hit {
+			var events []harnesskit.Event
+			events, title, err = c.ReadHistoryWithTitle(ctx)
+			if err != nil {
+				return nil, err
+			}
+			page, err = s.cache.Page(key, events, op.native)
+		}
+	} else {
+		page, title, err = c.ReadHistoryPage(ctx, op.native)
+	}
+	op.events, op.next = page.Events, page.Next
+	if op.cursor != "" {
+		title = nil
+	}
+	return title, err
 }
 
 // Watch returns one bounded batch. Continue with the returned run and sequence.

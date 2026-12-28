@@ -2572,7 +2572,7 @@
     "definition": {
       "path": "thread.history-page",
       "summary": "Read a page of native conversation history",
-      "description": "Pass the next cursor once within one minute to continue the same snapshot.",
+      "description": "Read the newest 50 events or fewer. Pass the next cursor for the preceding page.",
       "model": "request",
       "examples": [
         "tariboy thread history-page ID"

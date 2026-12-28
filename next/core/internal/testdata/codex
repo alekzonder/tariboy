@@ -67,7 +67,8 @@ for line in sys.stdin:
   reply(thread=dict(id=session,name=title,preview="private prompt"))
  if m["method"]=="thread/turns/list":
   if title=="Live project": title="Renamed project"
-  assert m["params"]==dict(threadId=session,sortDirection="asc",itemsView="full")
-  reply(data=[dict(id=t,items=[dict(type="agentMessage",text=t)]) for t in ["t1",turn]])
+  desc=m["params"]["sortDirection"]=="desc"
+  assert m["params"]==(dict(threadId=session,sortDirection="desc",itemsView="full",limit=10) if desc else dict(threadId=session,sortDirection="asc",itemsView="full"))
+  reply(data=[dict(id=t,items=[dict(type="agentMessage",text=t)]) for t in ([turn,"t1"] if desc else ["t1",turn])])
  if m["method"]=="thread/items/list":
   reply(data=[dict(turnId=t,item=dict(type="agentMessage",text=t)) for t in ["t1",turn]])

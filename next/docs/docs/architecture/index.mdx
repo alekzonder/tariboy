@@ -224,17 +224,32 @@ events. Never replay a send automatically.
 ### Paged history
 
 Core API 1.14 adds `core.thread.history-page`. Send the thread `id` and
-optional active `run_id`. Append each page's `events` in order. When
-`next` is present, pass it once as `cursor` with the same parameters and
-operator identity within one minute. After expiry or a lost response,
-discard partial results and start a fresh read.
+optional active `run_id` for the newest page. Each response contains up to
+50 complete events in chronological order. If `next` is present, repeat
+the same parameters with that value as `cursor`. Prepend the older events.
+Stop when `next` is absent. A page may be short because the adapter reached
+a native batch boundary or the JSON size budget. One event that cannot fit
+within the 1 MiB RPC budget fails explicitly.
 
-The first call reads native history once. The server keeps up to 64 pending
-pages in memory across readers. Each page fits a 1 MiB RPC frame, including
-JSON escaping. A single event too large for a page or insufficient capacity
-fails the read without silently dropping records. The web workspace loads
-all pages automatically and uses `core.thread.history` on older servers.
-The original method still returns an array in a single frame.
+The client holds the position. The daemon keeps no offset per connection.
+The opaque cursor includes a version, an adapter position and checksums for
+the installation, operator, thread, requested and resolved run, and session.
+The checksums detect mismatches. Every request still requires authorization
+and validation against the current thread. Treat the cursor as untrusted
+input. Retry the same read after a lost response or daemon restart. If the
+run changes or the source rejects the boundary, refresh from the newest page.
+
+Codex requests descending batches of turns and checks the retained prefix
+when resuming within a turn. Claude reads JSONL backwards from a validated
+byte position and can resume partway through a record. OpenCode replays
+the native session through ACP and checks a count and digest of the older
+prefix. Appending new events leaves that prefix unchanged. Each shim and
+the daemon can retain one ACP replay of up to 64 MiB of encoded events
+for one minute after the last use. A cache miss repeats the native read.
+
+Web and TUI request older pages on demand. Live updates use their own stream
+and sequence number. Older servers continue to use `core.thread.history`,
+which returns the entire array in one frame.
 
 ## Thread attachments
 

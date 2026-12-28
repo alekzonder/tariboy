@@ -30,6 +30,7 @@ type SessionConfig struct {
 	Deadline      time.Time
 }
 type SessionRequest struct {
+	Cursor                                       string `json:",omitempty"`
 	TitleBytes                                   int    `json:",omitempty"` // First prompt without the attachment suffix.
 	RequestID                                    string `json:",omitempty"`
 	ClientRequestID                              string `json:",omitempty"`
@@ -37,6 +38,8 @@ type SessionRequest struct {
 	After                                        uint64
 }
 type SessionReply struct {
+	Next                                string  `json:",omitempty"`
+	Paged                               bool    `json:",omitempty"`
 	ClientRequestID                     string  `json:",omitempty"`
 	NativeTitle                         *string `json:",omitempty"`
 	Owner, Run, SessionID, State, Error string
@@ -54,7 +57,7 @@ func (r *SessionReply) readTitle(h harnesskit.Harness) {
 	}
 }
 
-var sessionErrors = []error{harnesskit.ErrSessionLost, harnesskit.ErrInvalid, harnesskit.ErrBusy, harnesskit.ErrUnsupported, harnesskit.ErrRejected}
+var sessionErrors = []error{harnesskit.ErrHistoryEventTooLarge, harnesskit.ErrSessionLost, harnesskit.ErrInvalid, harnesskit.ErrBusy, harnesskit.ErrUnsupported, harnesskit.ErrRejected}
 
 func (r SessionReply) Err() error {
 	if r.Error == "" {
@@ -107,6 +110,18 @@ func (t SessionTarget) Call(ctx context.Context, q SessionRequest) (SessionReply
 		return r, harnesskit.ErrUnsupported
 	}
 	return r, r.Err()
+}
+
+func (t SessionTarget) HistoryPage(ctx context.Context, cursor string) (harnesskit.HistoryPage, error) {
+	r, err := t.Call(ctx, SessionRequest{Method: "history-page", Cursor: cursor})
+	// Pre-pagination shims reject unknown methods differently for agents and threads.
+	if !r.Paged && (err == harnesskit.ErrInvalid || err == harnesskit.ErrUnsupported) {
+		r, err = t.Call(ctx, SessionRequest{Method: "history"})
+		if err == nil {
+			return harnesskit.PageHistory(r.Events, cursor)
+		}
+	}
+	return harnesskit.HistoryPage{Events: r.Events, Next: r.Next}, err
 }
 
 func sessionMain() error {
@@ -174,6 +189,7 @@ func runSession(ctx context.Context, c SessionConfig) error {
 }
 
 type sessionServer struct {
+	cache           harnesskit.HistoryCache
 	h               harnesskit.Harness
 	target          SessionTarget
 	listener        net.Listener
@@ -303,6 +319,12 @@ func (s *sessionServer) dispatch(q SessionRequest, r *SessionReply) error {
 		s.status(q, r)
 		return nil
 	}
+	if q.Method == "history-page" {
+		r.Paged = true
+		page, err := s.historyPage(q.Cursor)
+		r.Events, r.Next = page.Events, page.Next
+		return err
+	}
 	if s.cancelIteration != nil {
 		if q.Method != "history" {
 			return s.iterationInput(q)
@@ -318,6 +340,11 @@ func (s *sessionServer) dispatch(q SessionRequest, r *SessionReply) error {
 	if s.stopping {
 		return harnesskit.ErrBusy
 	}
+	return s.dispatchLocked(q, r)
+}
+
+func (s *sessionServer) dispatchLocked(q SessionRequest, r *SessionReply) error {
+	h := s.h
 	if q.Method == "steer" {
 		defer s.log.touch()
 		if err := steerInput(h, q); err != nil {
@@ -349,6 +376,36 @@ func (s *sessionServer) dispatch(q SessionRequest, r *SessionReply) error {
 		gen.GenerateTitle(q.Text[:q.TitleBytes])
 	}
 	return nil
+}
+
+func (s *sessionServer) historyPage(cursor string) (harnesskit.HistoryPage, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
+	defer cancel()
+	if !s.h.Capabilities().ExclusiveHistory {
+		reader, ok := s.h.(interface {
+			HistoryPage(context.Context, string) (harnesskit.HistoryPage, error)
+		})
+		if !ok {
+			return harnesskit.HistoryPage{}, harnesskit.ErrUnsupported
+		}
+		return reader.HistoryPage(ctx, cursor)
+	}
+	if page, ok := s.cache.Get(s.target.Run, cursor); ok {
+		return page, nil
+	}
+	if s.cancelIteration != nil || !s.mu.TryLock() {
+		return harnesskit.HistoryPage{}, harnesskit.ErrBusy
+	}
+	if s.stopping {
+		s.mu.Unlock()
+		return harnesskit.HistoryPage{}, harnesskit.ErrBusy
+	}
+	events, err := s.h.History(ctx)
+	s.mu.Unlock()
+	if err != nil {
+		return harnesskit.HistoryPage{}, err
+	}
+	return s.cache.Page(s.target.Run, events, cursor)
 }
 
 func (s *sessionServer) controlSession(q SessionRequest, r *SessionReply) error {

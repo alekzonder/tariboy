@@ -74,12 +74,17 @@ idle session when you accept losing that context.
 Reading history for an unloaded thread leaves it unloaded and requires
 no new proxy lease. For ACP the adapter briefly loads the exact native
 session under the thread guard without sending a prompt.
-Concurrent requests for the same thread history share the read. A send or
-settings change waits for a history read or background status write to
+Concurrent reads of the same offline page can share the result. A send or
+settings change waits for an offline read or background status write to
 finish. Overlapping user commands that need exclusive access still return
-busy. OpenCode requires exclusive history access. When you open a thread
-mid-turn, the clients show live events and load earlier messages once
+busy. OpenCode needs exclusive access for native replay. During a turn,
+clients can keep receiving live events and defer unavailable reads until
 the turn finishes.
+
+For active threads the private `history-page` request transfers one page
+over the shim socket. Total history can exceed the 16 MiB socket frame.
+Older shims use the original whole-history request and retain that limit.
+Native harness limits on individual records and replies still apply.
 
 Session iterations also keep a 512 KiB event buffer in the shim.
 While iterations run, the daemon's observation loop signals output

@@ -39,7 +39,11 @@ for line in sys.stdin:
   if mode=="lost" or os.path.exists("lost"): send(id=m["id"],error=dict(code=-32002,message="Resource not found",data=dict(sessionId=session)))
   else:
    assert m["params"]["sessionId"]==session
-   delta("history" if session=="native" else session)
+   if os.path.exists("paged-history"):
+    for i in range(51): delta(str(i))
+   elif os.path.exists("large-history"):
+    for i in range(300): delta(str(i)+":"+"x"*60000)
+   else: delta("history" if session=="native" else session)
    send(id=m["id"],result=dict(configOptions=[dict(id="model",currentValue=model)]))
  elif method=="session/prompt":
   turn=m["id"]
