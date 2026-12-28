@@ -4,6 +4,7 @@ package promptkit
 import (
 	"bytes"
 	"errors"
+	"io"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -63,18 +64,23 @@ func Parse(data []byte) (Prompt, error) {
 
 func metadata(header []byte) (Prompt, error) {
 	var doc yaml.Node
-	if err := yaml.Unmarshal(header, &doc); err != nil || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode || doc.Content[0].Anchor != "" {
+	dec := yaml.NewDecoder(bytes.NewReader(header))
+	if err := dec.Decode(&doc); err != nil || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode || doc.Content[0].Anchor != "" {
 		return Prompt{}, errors.New("invalid prompt frontmatter")
 	}
-	for _, node := range doc.Content[0].Content {
+	for i, node := range doc.Content[0].Content {
 		if node.Kind != yaml.ScalarNode || node.Tag != "!!str" || node.Anchor != "" {
 			return Prompt{}, errors.New("prompt metadata must contain plain string fields")
 		}
+		if i%2 == 0 && node.Value != "name" && node.Value != "description" {
+			return Prompt{}, errors.New("unknown prompt field")
+		}
 	}
 	var p Prompt
-	dec := yaml.NewDecoder(bytes.NewReader(header))
-	dec.KnownFields(true)
-	if err := dec.Decode(&p); err != nil {
+	if err := dec.Decode(&yaml.Node{}); err != io.EOF {
+		return Prompt{}, errors.New("expected a single YAML document")
+	}
+	if err := doc.Decode(&p); err != nil {
 		return Prompt{}, errors.New("invalid prompt fields")
 	}
 	return p, nil
