@@ -65,6 +65,8 @@ func sdkBindings(c *core.Client) map[string]sdkBinding {
 		"daemon.operation.inspect":      request(c.Daemon.Operation.Inspect, c.Daemon.Operation.WatchInspect),
 		"daemon.operation.list":         request(c.Daemon.Operation.List, nil),
 		"daemon.operation.logs":         request(c.Daemon.Operation.Logs, nil),
+		"core.registry.login":           request(c.Core.Registry.Login, nil),
+		"core.registry.logout":          request(c.Core.Registry.Logout, nil),
 		"core.thread.archive":           request(c.Core.Thread.Archive, nil),
 		"core.thread.cancel":            request(c.Core.Thread.Cancel, nil),
 		"core.thread.configure":         request(c.Core.Thread.Configure, nil),

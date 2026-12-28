@@ -14,7 +14,12 @@ Keep secrets out of images, logs, module settings and command arguments.
 
 ## Registry access
 
-[Image transfers](images/index.mdx) use the daemon account's Docker configuration.
+[Image transfers](images/index.mdx) use Tariboy logins shared by operators
+of the selected daemon. The daemon stores each username and token in plaintext
+in a mode 0600 file inside `$TARIBOY_BASE_DIR/registry/` (0700).
+Protect this directory and its backups. A process with the same UID can read it.
+Docker configuration and credential helpers are never consulted.
+Logout deletes the saved credential. Revoke compromised tokens at the registry.
 Use narrowly scoped credentials and trusted registries. A digest verifies bytes.
 Review the publisher and all inherited layers before using a role. A child
 layer hiding a file does not erase it from a parent's blobs. Processes with

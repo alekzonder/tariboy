@@ -9,7 +9,7 @@ import (
 func isAccessCommand(path string) bool {
 	group, _, _ := strings.Cut(path, ".")
 	switch group {
-	case "auth", "login", "logout", "context", "password", "user", "token", "cert", "ca", "session", "server":
+	case "registry", "auth", "login", "logout", "context", "password", "user", "token", "cert", "ca", "session", "server":
 		return true
 	}
 	return false

@@ -2142,6 +2142,52 @@ Examples:
   tariboy paths
 ~~~
 
+## registry login
+
+~~~text
+Save credentials for an HTTPS registry
+Enter the username and password or token when prompted. Use --username and --password-stdin for automation.
+Usage: tariboy registry login <host> [options]
+
+Arguments:
+  <host> or --host  Registry hostname with optional port (string)
+
+Options:
+      --username <username>  Registry username (string)
+      --password-stdin       Read a password or token from stdin with --username (bool)
+  -h, --help                 Show help
+  -v, --verbose              Show detailed progress
+      --debug                Show diagnostic messages
+      --json                 Output JSON
+
+Examples:
+  tariboy registry login ghcr.io --username operator
+
+See also: tariboy registry logout
+~~~
+
+## registry logout
+
+~~~text
+Forget credentials for one registry
+Remove the saved login on the selected daemon. Local images remain available.
+Usage: tariboy registry logout <host> [options]
+
+Arguments:
+  <host> or --host  Registry hostname with optional port (string)
+
+Options:
+  -h, --help     Show help
+  -v, --verbose  Show detailed progress
+      --debug    Show diagnostic messages
+      --json     Output JSON
+
+Examples:
+  tariboy registry logout ghcr.io
+
+See also: tariboy registry login
+~~~
+
 ## rollback
 
 ~~~text

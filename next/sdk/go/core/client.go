@@ -418,6 +418,9 @@ type SchemaCoreModuleService struct {
 	Methods []string `json:"methods"`
 	Name    string   `json:"name"`
 }
+type SchemaCoreRegistryRegistryHost struct {
+	Host string `json:"host"`
+}
 type SchemaCoreThreadEnvironmentChange struct {
 	Add         *[]SchemaCoreThreadResourceRef `json:"add,omitempty"`
 	ApprovedMcp *[]SchemaCoreThreadResourceRef `json:"approved_mcp,omitempty"`
@@ -1058,6 +1061,16 @@ type CoreModuleUninstallParams struct {
 	Purge *bool  `json:"purge,omitempty"`
 }
 type CoreModuleUninstallResult struct{}
+type CoreRegistryLoginParams struct {
+	Host     string `json:"host"`
+	Password string `json:"password"`
+	Username string `json:"username"`
+}
+type CoreRegistryLoginResult SchemaCoreRegistryRegistryHost
+type CoreRegistryLogoutParams struct {
+	Host string `json:"host"`
+}
+type CoreRegistryLogoutResult SchemaCoreRegistryRegistryHost
 type CoreThreadArchiveParams struct {
 	Id string `json:"id"`
 }
@@ -1356,6 +1369,7 @@ type CoreClient struct {
 	Library   CoreLibraryClient
 	Mail      CoreMailClient
 	Module    CoreModuleClient
+	Registry  CoreRegistryClient
 	Thread    CoreThreadClient
 }
 
@@ -1722,6 +1736,21 @@ func (v CoreModuleClient) Uninstall(ctx context.Context, p CoreModuleUninstallPa
 	return out, err
 }
 
+type CoreRegistryClient struct {
+	c *sdk.Connection
+}
+
+func (v CoreRegistryClient) Login(ctx context.Context, p CoreRegistryLoginParams) (CoreRegistryLoginResult, error) {
+	var out CoreRegistryLoginResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.15.0"), "core.registry.login", p, &out)
+	return out, err
+}
+func (v CoreRegistryClient) Logout(ctx context.Context, p CoreRegistryLogoutParams) (CoreRegistryLogoutResult, error) {
+	var out CoreRegistryLogoutResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.15.0"), "core.registry.logout", p, &out)
+	return out, err
+}
+
 type CoreThreadClient struct {
 	c *sdk.Connection
 }
@@ -2050,6 +2079,7 @@ func NewClient(c *sdk.Connection) *Client {
 	v.Core.Library.Source.c = c
 	v.Core.Mail.c = c
 	v.Core.Module.c = c
+	v.Core.Registry.c = c
 	v.Core.Thread.c = c
 	v.Daemon.c = c
 	v.Daemon.Operation.c = c

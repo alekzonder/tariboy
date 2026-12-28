@@ -2282,6 +2282,62 @@
       ]
     }
   },
+  "registry login": {
+    "method": "core.registry.login",
+    "definition": {
+      "path": "registry.login",
+      "summary": "Save credentials for an HTTPS registry",
+      "description": "Enter the username and password or token when prompted. Use --username and --password-stdin for automation.",
+      "model": "request",
+      "examples": [
+        "tariboy registry login ghcr.io --username operator"
+      ],
+      "related": [
+        "registry.logout"
+      ],
+      "fields": [
+        {
+          "key": "host",
+          "name": "host",
+          "type": "string",
+          "help": "Registry hostname with optional port",
+          "positional": true,
+          "required": true
+        },
+        {
+          "key": "username",
+          "name": "username",
+          "type": "string",
+          "help": "Registry username"
+        }
+      ]
+    }
+  },
+  "registry logout": {
+    "method": "core.registry.logout",
+    "definition": {
+      "path": "registry.logout",
+      "summary": "Forget credentials for one registry",
+      "description": "Remove the saved login on the selected daemon. Local images remain available.",
+      "model": "request",
+      "examples": [
+        "tariboy registry logout ghcr.io"
+      ],
+      "related": [
+        "registry.login"
+      ],
+      "fields": [
+        {
+          "key": "host",
+          "name": "host",
+          "type": "string",
+          "help": "Registry hostname with optional port",
+          "positional": true,
+          "required": true
+        }
+      ]
+    }
+  },
   "thread archive": {
     "method": "core.thread.archive",
     "definition": {

@@ -45,6 +45,7 @@ export type SchemaCoreModuleOutput = { "columns": Array<SchemaCoreModuleColumn> 
 export type SchemaCoreModulePermissions = { "methods"?: Array<string>; "subscriptions"?: Array<string> }
 export type SchemaCoreModuleProgram = { "name": string; "tools": Array<string> | null }
 export type SchemaCoreModuleService = { "methods": Array<string> | null; "name": string }
+export type SchemaCoreRegistryRegistryHost = { "host": string }
 export type SchemaCoreThreadEnvironmentChange = { "add"?: Array<SchemaCoreThreadResourceRef>; "approved_mcp"?: Array<SchemaCoreThreadResourceRef>; "expected"?: Array<SchemaCoreThreadResourceRef>; "remove"?: Array<SchemaCoreThreadResourceRef>; "revision"?: string }
 export type SchemaCoreThreadEvent = { "Call"?: string; "Category"?: string; "Choices": Array<string> | null; "Command"?: string; "Detail"?: string; "DurationMS"?: bigint; "ExitCode"?: number; "ItemID": string; "Kind": string; "Options"?: Array<SchemaCoreThreadPermissionOption>; "OutputPreview"?: string; "PermissionID": string; "RequestID": string; "Seq": bigint; "SessionID": string; "Status": string; "Text": string; "client_request_id"?: string }
 export type SchemaCoreThreadIterationOutput = { "cwd"?: string; "events"?: Array<SchemaCoreThreadEvent>; "gap"?: boolean; "id": string; "permissions"?: Array<SchemaCoreThreadEvent>; "status": string; "text"?: string }
@@ -193,6 +194,10 @@ export type CoreModuleRestartParams = { "name": string }
 export type CoreModuleRestartResult = Record<string, never>
 export type CoreModuleUninstallParams = { "name": string; "purge"?: boolean }
 export type CoreModuleUninstallResult = Record<string, never>
+export type CoreRegistryLoginParams = { "host": string; "password": string; "username": string }
+export type CoreRegistryLoginResult = SchemaCoreRegistryRegistryHost
+export type CoreRegistryLogoutParams = { "host": string }
+export type CoreRegistryLogoutResult = SchemaCoreRegistryRegistryHost
 export type CoreThreadArchiveParams = { "id": string }
 export type CoreThreadArchiveResult = Record<string, never>
 export type CoreThreadCancelParams = { "id": string; "request_id"?: string; "run_id"?: string }
@@ -600,6 +605,7 @@ const components = {
   "core.module.Permissions": true,
   "core.module.Program": true,
   "core.module.Service": true,
+  "core.registry.registryHost": true,
   "core.thread.EnvironmentChange": {
     "properties": {
       "add": {
@@ -1016,6 +1022,10 @@ export function createCoreClient(c: RpcClient) {
         preview: async (p: CoreModulePreviewParams, options?: CallOptions) => c.call<CoreModulePreviewResult>("core.module.preview", p, version, options, codec<CoreModulePreviewResult>({"$ref":"#/components/schemas/core.module.Manifest"}, components)),
         restart: async (p: CoreModuleRestartParams, options?: CallOptions) => c.call<CoreModuleRestartResult>("core.module.restart", p, version, options),
         uninstall: async (p: CoreModuleUninstallParams, options?: CallOptions) => c.call<CoreModuleUninstallResult>("core.module.uninstall", p, version, options),
+      },
+      registry: {
+        login: async (p: CoreRegistryLoginParams, options?: CallOptions) => c.call<CoreRegistryLoginResult>("core.registry.login", p, "1.15.0", options, codec<CoreRegistryLoginResult>({"$ref":"#/components/schemas/core.registry.registryHost"}, components)),
+        logout: async (p: CoreRegistryLogoutParams, options?: CallOptions) => c.call<CoreRegistryLogoutResult>("core.registry.logout", p, "1.15.0", options, codec<CoreRegistryLogoutResult>({"$ref":"#/components/schemas/core.registry.registryHost"}, components)),
       },
       thread: {
         archive: async (p: CoreThreadArchiveParams, options?: CallOptions) => c.call<CoreThreadArchiveResult>("core.thread.archive", p, "1.11.0", options),

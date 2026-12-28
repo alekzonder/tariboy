@@ -202,12 +202,25 @@ without moving a local tag. Build, push and pull use the existing
 [operations queue](../reference/commands.md#background-operations)
 and support `--detach` and cancellation.
 
-Configure registry credentials on the **daemon host** for the user running
-`tariboyd`. Its Docker configuration lives in `$DOCKER_CONFIG/config.json`
-or `~/.docker/config.json`. Make configured credential helpers available
-on its PATH. Public repositories allow anonymous access. There is no
-separate Tariboy login. Use HTTPS with a trusted certificate. Plain HTTP
-is limited to anonymous tests at `127.0.0.1:PORT`.
+### Registry login
+
+Use the selected daemon's registry credentials for push, pull and base images.
+Public images work anonymously. These commands work without installed modules.
+
+```sh
+tariboy registry login ghcr.io
+tariboy image pull ghcr.io/team/basic:0.1
+tariboy registry logout ghcr.io
+```
+
+Enter your username and password or token at the prompts. In automation pipe
+one line to `tariboy registry login ghcr.io --username operator --password-stdin`.
+The daemon checks the HTTPS registry endpoint before saving credentials.
+Some registries permit anonymous endpoint checks. Repository permissions
+are checked during transfer. Credentials are scoped to a host and optional port
+and [shared by the daemon's operators](../security-controls.mdx#registry-access).
+Logout leaves local images available. Plain HTTP is limited to anonymous
+tests at `127.0.0.1:PORT`.
 
 ## Storage and recovery
 

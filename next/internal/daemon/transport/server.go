@@ -206,7 +206,7 @@ func sharedMethod(name string) bool {
 		"core.agent.list", "core.agent.remove", "core.agent.session.reset",
 		"core.agent.start", "core.agent.stop", "core.agent.update",
 		"core.harness.inspect", "core.harness.list", "core.image.build",
-		"core.image.inspect", "core.image.list", "core.image.push", "core.image.pull", "core.iteration.cancel",
+		"core.image.inspect", "core.image.list", "core.image.push", "core.image.pull", "core.registry.login", "core.registry.logout", "core.iteration.cancel",
 		"core.iteration.get", "core.iteration.history", "core.iteration.list",
 		"core.iteration.logs", "core.iteration.output", "core.iteration.resize", "core.iteration.respond", "core.iteration.screen",
 		"core.iteration.send", "core.iteration.send-keys", "core.iteration.start",
