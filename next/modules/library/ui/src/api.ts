@@ -179,17 +179,41 @@ export const composerList = {
       options?: CallOptions,
     ) => {
       const list = libraryList.bind(rpc);
-      const [skills, mcp] = await Promise.all(
-        ["skill", "mcp"].map((kind) => list({ ...p, kind }, options)),
+      const [skills, mcp, prompts] = await Promise.all(
+        ["skill", "mcp", "prompt"].map((kind) => list({ ...p, kind }, options)),
       );
       return {
         sources: skills.sources,
-        entries: [...skills.entries, ...mcp.entries],
+        entries: [...skills.entries, ...mcp.entries, ...prompts.entries],
         issues: [
           ...new Map(
-            [...skills.issues, ...mcp.issues].map((i) => [i.source_id, i]),
+            [...skills.issues, ...mcp.issues, ...prompts.issues].map((i) => [
+              i.source_id,
+              i,
+            ]),
           ).values(),
         ],
       };
     },
+};
+export const threadList = {
+  method: "core.thread.list",
+  version: "1.13.0",
+  bind: (rpc: RpcClient) => createCoreClient(rpc).core.thread.list,
+};
+export const threadCreate = {
+  method: "core.thread.create",
+  version: "1.13.0",
+  bind: (rpc: RpcClient) => createCoreClient(rpc).core.thread.create,
+};
+export const imageInspect = {
+  method: "core.image.inspect",
+  version: "1.13.0",
+  bind: (rpc: RpcClient) => createCoreClient(rpc).core.image.inspect,
+};
+
+export const promptShow = {
+  method: "library.prompt.show",
+  version: libraryVersion,
+  bind: (rpc: RpcClient) => createLibraryClient(rpc).prompt.show,
 };

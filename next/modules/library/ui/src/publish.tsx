@@ -18,9 +18,8 @@ import type {
   CoreImagePushParams,
 } from "@tariboy/core-client";
 import type { CatalogInspectResult } from "@tariboy/library-client";
-import { AgentSettings } from "../agents/settings";
-import { imageInspect } from "../agents/api";
-import { useAgentActivity } from "../agents/activity";
+import { ContextSlot } from "@tariboy/ui-sdk";
+import { imageInspect } from "./api";
 import {
   libraryCopy,
   libraryCommit,
@@ -262,12 +261,6 @@ export function LocalImage({
   const { serverId, entry } = props;
   const ref = digest(entry);
   const info = useQuery(imageInspect, { ref }, { serverId });
-  const { rows } = useAgentActivity();
-  const agents = rows.filter(
-    (row) =>
-      row.serverId === serverId &&
-      row.value.agent.digest === entry.ref.revision,
-  );
   const [create, show] = useState(false);
   const [publish, push] = useState(false);
   if (info.error) return <p role="alert">{info.error.message}</p>;
@@ -303,22 +296,14 @@ export function LocalImage({
         </p>
       ))}
       <p>Capabilities · {capabilities?.join(", ") || "None"}</p>
-      {!!agents.length && <h3>Used by</h3>}
-      {agents.map(({ value: { agent } }) => (
-        <Link
-          key={agent.name}
-          screen="core.agent"
-          serverId={serverId}
-          params={{ name: agent.name }}
-        >
-          {agent.name}
-        </Link>
-      ))}
+      <ContextSlot
+        name="image.agents"
+        value={{ serverId, digest: entry.ref.revision }}
+      />{" "}
       {create && (
-        <AgentSettings
-          serverId={serverId}
-          imageRef={ref}
-          close={() => show(false)}
+        <ContextSlot
+          name="agent.settings"
+          value={{ serverId, imageRef: ref, close: () => show(false) }}
         />
       )}
     </>

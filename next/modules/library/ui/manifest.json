@@ -1,0 +1,11 @@
+{
+  "id": "library",
+  "version": "1.0",
+  "sdk": "0.1.1",
+  "entry": "index.js",
+  "styles": ["styles.css"],
+  "apis": {
+    "required": { "core": "1.13.0" },
+    "optional": { "library": "1.1.0" }
+  }
+}

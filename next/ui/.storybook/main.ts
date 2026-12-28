@@ -6,6 +6,13 @@ export default {
   viteFinal(config) {
     config.resolve ??= {};
     config.resolve.tsconfigPaths = true;
+    config.resolve.alias = {
+      ...config.resolve.alias,
+      "@tariboy/ui-sdk": new URL(
+        "../../libs/ui-sdk/src/index.ts",
+        import.meta.url,
+      ).pathname,
+    };
     return config;
   },
   core: { disableTelemetry: true },

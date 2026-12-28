@@ -8,13 +8,13 @@ import {
   usePreference,
   useQuery,
   useServers,
+  useSlotContext,
   useWorkspaceContext,
   serverName,
 } from "@tariboy/ui-sdk";
 import { Button, Select } from "@tariboy/design-system";
-import { ActionError } from "../permissions";
-import { threadList } from "../api";
-import { libraryList, libraryVersion } from "./api";
+
+import { threadList, libraryList, libraryVersion } from "./api";
 import { Catalog } from "./catalog";
 import "./library.css";
 
@@ -27,7 +27,8 @@ function useDirectory(serverId: string) {
   });
 }
 
-export function LibraryLink({ cwd }: { cwd?: string }) {
+export function LibraryLink() {
+  const { cwd } = useSlotContext("sidebar.links");
   const { serverId, screen } = useWorkspaceContext();
   const available = useServers(requirement);
   const id = serverId
@@ -36,10 +37,10 @@ export function LibraryLink({ cwd }: { cwd?: string }) {
   const [, choose] = useDirectory(id ?? "");
   return id ? (
     <Link
-      screen="core.library"
+      screen="library.catalog"
       serverId={id}
       className="item studio-search"
-      aria-current={screen === "core.library" ? "page" : undefined}
+      aria-current={screen === "library.catalog" ? "page" : undefined}
       onClick={() => {
         if (cwd && serverId === id) choose(cwd);
       }}
@@ -65,7 +66,9 @@ export function Library({ serverId }: { serverId: string }) {
     <Select
       aria-label="Library server"
       value={serverId}
-      onChange={(e) => nav.open("core.library", { serverId: e.target.value })}
+      onChange={(e) =>
+        nav.open("library.catalog", { serverId: e.target.value })
+      }
       options={servers.map((s) => ({
         value: s.id,
         label: serverName(servers, s.id),
@@ -89,7 +92,7 @@ export function Library({ serverId }: { serverId: string }) {
           </div>
           <p role="status">
             {online
-              ? "Library requires Core API 1.13 or later."
+              ? "Enable Library API 1.1 or later on this server."
               : server + " is offline. Reconnect to browse Library."}
           </p>
         </>
@@ -122,7 +125,9 @@ function ServerCatalog({
           <h1>Library</h1>
           {picker}
         </div>
-        <ActionError server={serverName(servers, serverId)} error={error} />
+        <p role="alert">
+          {serverName(servers, serverId)} · <span>{error.message}</span>
+        </p>
         <Button onClick={refresh}>Retry</Button>
       </>
     );

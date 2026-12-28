@@ -2,7 +2,7 @@ import {
   useEnvironment,
   type EnvironmentControls,
   type FirstResources,
-} from "./library/environment";
+} from "./environment";
 import {
   createContext,
   useContext,

@@ -3,9 +3,9 @@
   min-width: 0;
   overflow: auto;
   container-type: inline-size;
-  max-width: 1220px;
+  height: 100%;
   padding: clamp(14px, 3vw, 42px);
-  margin: auto;
+  margin: 0;
   color: var(--tb-color-ink);
   font-size: 14px;
   --edge: 1px solid var(--tb-color-frame);
@@ -356,5 +356,12 @@
   }
   & .lib-form .line input {
     flex-shrink: 0;
+  }
+}
+@container (max-width: 430px) {
+  .tariboy .lib .lib-top .lib-actions:has(#new-prompt) {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    width: 100%;
   }
 }

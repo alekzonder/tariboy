@@ -4,6 +4,7 @@ export default defineConfig({
   testDir: "./e2e",
   testMatch: [
     "shared-react.spec.ts",
+    "library.spec.ts",
     "ui-modules.spec.ts",
     "workspace.spec.ts",
   ],

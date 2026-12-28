@@ -1,7 +1,4 @@
-import {
-  useEnvironment,
-  type EnvironmentControls,
-} from "../library/environment";
+import { useEnvironment, type EnvironmentControls } from "../environment";
 import {
   useContext,
   useEffect,

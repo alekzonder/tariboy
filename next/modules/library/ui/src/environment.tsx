@@ -4,15 +4,20 @@ import {
   useRef,
   useState,
   type ComponentProps,
-  type ReactNode,
   type SyntheticEvent,
 } from "react";
-import { BookOpen, Box, Check, Lock, Plug, Plus, X } from "lucide-react";
+import {
+  BookOpen,
+  FileText,
+  Box,
+  Check,
+  Lock,
+  Plug,
+  Plus,
+  X,
+} from "lucide-react";
 import { compatible } from "@tariboy/client";
-import type {
-  CoreThreadConfigureParams,
-  CoreAgentGetResult,
-} from "@tariboy/core-client";
+import type { CoreThreadConfigureParams } from "@tariboy/core-client";
 import {
   Button,
   Panel,
@@ -20,9 +25,10 @@ import {
   type Composer,
 } from "@tariboy/design-system";
 import { useConnection, useMutation, useQuery } from "@tariboy/ui-sdk";
-import { useEnvironmentDraft } from "../delivery";
-import { imageInspect } from "../agents/api";
+import { useSlotContext, type FirstResources } from "@tariboy/ui-sdk";
+import { imageInspect } from "./api";
 import {
+  promptShow,
   libraryInspect,
   composerList,
   libraryVersion,
@@ -39,23 +45,7 @@ import "./environment.css";
 
 type Change = CoreThreadConfigureParams["environment"];
 type Action = (env?: Change) => void;
-export type FirstResources = { expected: Entry["ref"][]; draft: string };
 type Candidate = { entry: Entry; start?: number; connected?: boolean };
-type Props = {
-  serverId: string;
-  threadId?: string;
-  cwd: string;
-  harness: string;
-  draft: string;
-  setDraft: (text: string) => void;
-  draftKey: string;
-  activity?: string;
-  agent?: CoreAgentGetResult;
-  live?: boolean;
-  exportId?: string;
-  exportDigest?: string;
-  disabled?: boolean;
-};
 type Kind = "skill" | "mcp";
 const kinds = { skill: "Skills", mcp: "MCP" };
 const key = ({ ref }: Entry) =>
@@ -144,36 +134,32 @@ function Consent({
   );
 }
 
-export type EnvironmentControls = ReturnType<typeof useEnvironment>;
-export function Environment({
-  children,
-  ...props
-}: Props & { children: (env: EnvironmentControls) => ReactNode }) {
-  const env = useEnvironment(props);
-  return children(env);
-}
-export function useEnvironment({
-  serverId,
-  threadId,
-  cwd,
-  harness,
-  draft,
-  setDraft,
-  draftKey,
-  activity,
-  agent,
-  live,
-  exportId = threadId,
-  exportDigest,
-  disabled,
-}: Props) {
+export function Suggestions() {
+  const { connect, selection, ...props } = useSlotContext(
+    "composer.suggestions",
+  );
+  const {
+    serverId,
+    threadId,
+    cwd,
+    harness,
+    draft,
+    setDraft,
+    draftKey,
+    activity,
+    agent,
+    live,
+    exportId = threadId,
+    exportDigest,
+    disabled,
+  } = props;
   const { profileId, apis, status } = useConnection(serverId);
   const available = compatible(apis?.library, libraryVersion);
   const online = available && status === "connected" && !!harness;
   const target = online ? serverId : "";
   const [reload, bump] = useState(0);
   const refresh = () => bump((n) => n + 1);
-  const [saved, save, restoring] = useEnvironmentDraft(serverId, draftKey);
+  const [saved, save, restoring] = selection;
   const [dialog, open] = useState<Kind | "image">();
   const [query, filter] = useState("");
   const [error, warn] = useState("");
@@ -217,10 +203,16 @@ export function useEnvironment({
     move(undefined);
     warn("");
   }
+  const request = useRef(0);
+  const inserted = useRef<{ text: string; caret: number } | undefined>(
+    undefined,
+  );
+  const prompt = useMutation(promptShow, { serverId });
+  const [promptError, report] = useState("");
   const fragment =
     cursor === undefined
       ? undefined
-      : draft.slice(0, cursor).match(/(?:^|\s)\$([\p{L}\p{N}_.-]*)$/u)?.[1];
+      : draft.slice(0, cursor).match(/(?:^|\s)\$([\p{L}\p{N}_./-]*)$/u)?.[1];
   const catalog = useQuery(
     composerList,
     { cwd, harness, reload },
@@ -418,6 +410,8 @@ export function useEnvironment({
     refresh();
   }
   function change(text: string) {
+    request.current++;
+    report("");
     if (items.length) persist(shifted(items, draft, text));
     warn("");
     setDraft(text);
@@ -479,14 +473,89 @@ export function useEnvironment({
     if (remove) apply({ revision: env.revision, remove: [entry.ref] });
     else prepare(apply, [entry], true);
   }
-  const found =
-    fragment === undefined || dialog || !online
-      ? []
-      : choices.filter((e) =>
-          e.name.toLowerCase().includes(fragment.toLowerCase()),
-        );
+  const filters = [
+    { prefix: "skills", kind: "skill", title: "Skills", icon: BookOpen },
+    { prefix: "prompts", kind: "prompt", title: "Prompts", icon: FileText },
+    { prefix: "mcp", kind: "mcp", title: "MCP", icon: Plug },
+  ];
+  const [head, tail, extra] = (fragment ?? "").toLowerCase().split("/");
+  const kindFilter = filters.find(
+    (f) => head === f.prefix || head === f.prefix[0],
+  );
+  const visible =
+    fragment !== undefined &&
+    !dialog &&
+    online &&
+    extra === undefined &&
+    (tail === undefined || !!kindFilter);
+  const needle = tail ?? head;
+  const shortcuts = filters.filter(
+    (f) => tail === undefined && f.prefix.startsWith(head),
+  );
+  const byName = (e: Entry) => e.name.toLowerCase().includes(needle);
+  const found = visible
+    ? [
+        ...shortcuts,
+        ...[
+          ...choices,
+          ...(data?.entries ?? []).filter((e) => e.ref.kind === "prompt"),
+        ]
+          .filter(
+            (e) =>
+              (tail === undefined || kindFilter?.kind === e.ref.kind) &&
+              (byName(e) || e.description?.toLowerCase().includes(needle)),
+          )
+          .sort((a, b) => Number(byName(b)) - Number(byName(a))),
+      ]
+    : [];
   const active = found.length ? index % found.length : 0;
-  function choose(entry: Entry) {
+  function choose(entry: Entry | (typeof filters)[number]) {
+    if ("prefix" in entry || entry.ref.kind === "prompt") {
+      if (cursor === undefined || fragment === undefined || busy || restoring)
+        return;
+      const start = cursor - fragment.length - 1;
+      const suffix = draft.slice(cursor).replace(/^[\p{L}\p{N}_./-]*/u, "");
+      const el = input.current;
+      const seq = ++request.current;
+      report("");
+      function valid() {
+        return (
+          guard.current === currentKey &&
+          seq === request.current &&
+          el?.isConnected &&
+          el.value === draft &&
+          el.selectionStart === cursor &&
+          el.selectionEnd === cursor
+        );
+      }
+      function replace(value: string, more = false) {
+        const text = draft.slice(0, start) + value + suffix;
+        const caret = start + value.length;
+        inserted.current = more ? undefined : { text, caret };
+        change(text);
+        point(0);
+        move(more ? caret : undefined);
+        requestAnimationFrame(() => {
+          if (!el?.isConnected || el.value !== text) return;
+          el.focus();
+          el.setSelectionRange(caret, caret);
+        });
+      }
+      if ("prefix" in entry) return replace("$" + entry.prefix + "/", true);
+      void prompt.mutate({ ref: entry.ref }).then(
+        (result) => {
+          if (!valid()) return;
+          if (!sameResource(entry, result.entry))
+            return report("Prompt changed. Refresh and try again.");
+          replace(result.body);
+        },
+        (err) => {
+          if (valid()) report(err.message);
+        },
+      );
+      return;
+    }
+
     const conflict = [...connected, ...pending].find(
       (e) =>
         e.name === entry.name &&
@@ -521,7 +590,7 @@ export function useEnvironment({
     )
       return;
     const start = cursor - fragment.length - 1;
-    const suffix = draft.slice(cursor).replace(/^[\p{L}\p{N}_.-]*/u, "");
+    const suffix = draft.slice(cursor).replace(/^[\p{L}\p{N}_./-]*/u, "");
     const insertion = "$" + entry.name + (suffix ? "" : " ");
     const text = draft.slice(0, start) + insertion + suffix;
     const next = shifted(
@@ -545,6 +614,9 @@ export function useEnvironment({
     const el = e.currentTarget;
     input.current = el;
     const pos = el.selectionStart;
+    if (inserted.current?.text === el.value && inserted.current.caret === pos)
+      return;
+    inserted.current = undefined;
     point(0);
     const selected = items.some(({ entry, start }) => {
       if (start === undefined) return false;
@@ -567,7 +639,10 @@ export function useEnvironment({
     "aria-activedescendant": found.length ? id + active : undefined,
     onChange: locate,
     onSelect: locate,
-    onBlur: () => move(undefined),
+    onBlur: () => {
+      request.current++;
+      move(undefined);
+    },
     onCompositionStart: () => {
       composing.current = true;
       move(undefined);
@@ -582,19 +657,22 @@ export function useEnvironment({
         if (e.key === "Enter") e.preventDefault();
         return;
       }
-      if (fragment === undefined || !online) return;
-      if (e.key === "Escape") move(undefined);
-      else if (
+      if (!visible) return;
+      if (e.key === "Escape") {
+        request.current++;
+        move(undefined);
+      } else if (
         e.key === "Enter" &&
         !e.shiftKey &&
-        (!data || loading || restoring)
+        (!found.length || !data || loading || restoring)
       )
         e.preventDefault();
       else if (!found.length) return;
       else if (e.key === "ArrowDown") point((active + 1) % found.length);
       else if (e.key === "ArrowUp")
         point((active + found.length - 1) % found.length);
-      else if (e.key === "Enter" && !e.shiftKey) choose(found[active]);
+      else if ((e.key === "Enter" || e.key === "Tab") && !e.shiftKey)
+        choose(found[active]);
       else return;
       e.preventDefault();
       e.stopPropagation();
@@ -655,7 +733,7 @@ export function useEnvironment({
           Create image
         </Button>
       )}
-      {!pending.length && !notice && <small>Type $ to mention</small>}
+      {!pending.length && !notice && <small>Type $ to search</small>}
       {pending.map((e) => (
         <Button
           key={key(e)}
@@ -691,43 +769,89 @@ export function useEnvironment({
         <Button onClick={clear}>Clear invalid selection</Button>
       )}
       {notice && !dialog && <p role="alert">{notice}</p>}
-      {fragment !== undefined && online && !dialog && (
-        <div className="env-matches">
+      {visible && (
+        <div className="env-matches prompt-menu">
+          {promptError && <strong role="alert">{promptError}</strong>}
           {found.length ? (
-            <div id={id} role="listbox" aria-label="Suggestions">
-              {found.map((e, i) => (
-                <Button
-                  role="option"
-                  aria-selected={i === active}
-                  tabIndex={-1}
-                  key={key(e)}
-                  id={id + i}
-                  ref={
-                    i === active
-                      ? (el) => el?.scrollIntoView?.({ block: "nearest" })
-                      : undefined
-                  }
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => choose(e)}
-                >
-                  {e.ref.kind === "skill" ? <BookOpen /> : <Plug />}
-                  <span>{e.name}</span>
-                  <small>{source(e)}</small>
-                  {has(connected, e) ? (
-                    <Check aria-label="Connected" />
-                  ) : (
-                    <Plus aria-label="Add on send" />
-                  )}
-                </Button>
-              ))}
-            </div>
+            <>
+              <div id={id} role="listbox" aria-label="Suggestions">
+                {found.map((e, i) => {
+                  const filter = "prefix" in e;
+                  const Icon = filter
+                    ? e.icon
+                    : e.ref.kind === "prompt"
+                      ? FileText
+                      : e.ref.kind === "skill"
+                        ? BookOpen
+                        : Plug;
+                  return (
+                    <button
+                      type="button"
+                      className={
+                        shortcuts.length && i === shortcuts.length
+                          ? "prompt-divider"
+                          : undefined
+                      }
+                      role="option"
+                      aria-selected={i === active}
+                      tabIndex={-1}
+                      key={filter ? e.prefix : key(e)}
+                      id={id + i}
+                      ref={
+                        i === active
+                          ? (el) => el?.scrollIntoView?.({ block: "nearest" })
+                          : undefined
+                      }
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => choose(e)}
+                    >
+                      <Icon aria-hidden />
+                      {filter ? (
+                        <>
+                          <span>{e.title}</span>
+                          <code>${e.prefix}/</code>
+                          <code className="prompt-alias">${e.prefix[0]}/</code>
+                        </>
+                      ) : (
+                        <>
+                          <span>{e.name}</span>
+                          <small className="prompt-description">
+                            {e.description}
+                          </small>
+                          <small className="prompt-source">
+                            {e.ref.kind === "prompt"
+                              ? "Prompt"
+                              : e.ref.kind === "skill"
+                                ? "Skill"
+                                : "MCP"}{" "}
+                            · {source(e)}
+                          </small>
+                          {has(connected, e) && (
+                            <Check aria-label="Connected" />
+                          )}
+                        </>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+              <small className="prompt-hint">
+                Enter{" "}
+                {"prefix" in found[active]
+                  ? "Open"
+                  : found[active].ref.kind === "prompt"
+                    ? "Insert"
+                    : "Mention"}{" "}
+                · Tab Complete · Esc Close
+              </small>
+            </>
           ) : (
-            <p role="status">
+            <strong role="status">
               {issue?.message ??
                 (!data || loading
                   ? "Checking resources…"
-                  : "No matching skills or MCP servers")}
-            </p>
+                  : "No matches. Try a shorter search.")}
+            </strong>
           )}
         </div>
       )}
@@ -830,15 +954,41 @@ export function useEnvironment({
       )}
     </div>
   );
-  return {
-    panel,
+  const controls = {
     completion: available ? completion : undefined,
     change,
     prepare,
     clear,
     firstResources,
-    restore: save,
+
     hasSelection: !!selected.length,
     blocked,
   };
+  const latest = useRef(controls);
+  useLayoutEffect(() => {
+    latest.current = controls;
+  });
+  const menu = controls.completion;
+  const targetId = menu?.["aria-controls"],
+    activeId = menu?.["aria-activedescendant"];
+  useLayoutEffect(
+    () =>
+      connect({
+        get completion() {
+          return latest.current.completion;
+        },
+        get blocked() {
+          return latest.current.blocked;
+        },
+        get hasSelection() {
+          return latest.current.hasSelection;
+        },
+        prepare: (action) => latest.current.prepare(action),
+        change: (text) => latest.current.change(text),
+        firstResources: () => latest.current.firstResources(),
+        clear: () => latest.current.clear(),
+      }),
+    [connect, blocked, controls.hasSelection, targetId, activeId],
+  );
+  return panel;
 }

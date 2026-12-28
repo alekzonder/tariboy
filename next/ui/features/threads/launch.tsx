@@ -1,4 +1,4 @@
-import { Environment, type FirstResources } from "./library/environment";
+import { Environment, type FirstResources } from "./environment";
 import { useRef, useState, type ReactNode } from "react";
 import type { CoreThreadCreateParams } from "@tariboy/core-client";
 import {

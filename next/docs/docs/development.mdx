@@ -54,7 +54,7 @@ and [operator commands](reference/commands.md).
 GitHub Actions runs four jobs in parallel and requires all four to pass for
 `next-check`. Run the matching target from this workspace to reproduce a job.
 Each job uses Node.js 24 and the shared `package-lock.json`. Make reuses the
-locked install across nested builds. Backend also builds the Echo UI.
+locked install across nested builds. Backend also builds the Echo and Library extensions. The Library browser test runs against a packaged UI Host with an isolated daemon.
 
 | Job | Target | Coverage |
 | --- | --- | --- |
