@@ -1,4 +1,4 @@
-// Package flock serializes work between tbox processes with advisory file
+// Package flock serializes work between standalone processes with advisory file
 // locks.
 package flock
 

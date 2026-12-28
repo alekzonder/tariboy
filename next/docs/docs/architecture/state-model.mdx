@@ -8,11 +8,11 @@ sidebar:
 
 ## First start
 
-The daemon, standalone runtime and tbox share a format check. An absent
+The daemon and embedded runtime share a format check. An absent
 or empty root receives a regular `VERSION` file containing 2 and a newline.
 Concurrent first writers serialize publication. Format validation precedes
 database, image and log writes. A separate lock limits a base to one runtime
-owner while allowing tbox to publish images.
+owner.
 
 A nonempty directory without the marker, even one containing only config.yaml,
 is refused. Keep previous state separate. Never invent or repair a marker
@@ -55,8 +55,7 @@ Agents store their assigned digest in SQLite and share those files.
 Roll back binaries only with their matching base. Stop all users first
 and move incompatible directories aside without changing their markers.
 
-Set `TARIBOY_BASE_DIR` consistently for both programs to share images.
-`TBOX_HOME` takes precedence for tbox. Do not symlink the image store.
+Set `TARIBOY_BASE_DIR` to select the local image store. Do not symlink the image store.
 
 ## Transactions
 
@@ -236,7 +235,7 @@ publishes it only after the required launch or delivery confirmation.
 Explicit configuration can change the selection without sending a message.
 
 My Library lives in `library/` under the daemon base. Store registrations
-are shared with tbox. Verified copies of additions live under
+live in `modules/stores/workdir/`. Verified copies of additions live under
 `thread-resources/THREAD/REVISION` in the base or the owning agent directory.
 Changing or removing a source leaves existing pins intact. Native discovery
 and the image digest stay separate. Protect these files with the database.

@@ -33,7 +33,7 @@ prompts:
   - file: ./own.md
 `
 
-// v4Env is a Store checkout under $TBOX_HOME/stores/acme with image img,
+// v4Env is a Store checkout under $TARIBOY_BASE_DIR/stores/acme with image img,
 // whose skills come from skills-lock.json: a from github (served by a local
 // repository), b from a local path of the image lock (which wins over the
 // Store root's b), c from a local path of the Store root lock.

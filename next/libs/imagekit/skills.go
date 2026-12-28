@@ -1,4 +1,4 @@
-// Package imagekit exposes the image engine shared by tbox and Tariboy.
+// Package imagekit exposes the image engine used by Tariboy.
 package imagekit
 
 import (
@@ -24,7 +24,7 @@ func NewSkills(home string) Skills {
 	return Skills{resolver: source.Resolver{Home: paths.Home(home)}.WithSession()}
 }
 
-// Restore materializes the same locked sources tbox resolves in place. The
+// Restore materializes locked sources. The
 // destination is a private build directory, never the source checkout.
 func (s Skills) Restore(ctx context.Context, root, dir, dest string, out io.Writer) error {
 	locked, err := skillslock.Read(filepath.Join(dir, skillslock.Filename))

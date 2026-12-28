@@ -138,7 +138,7 @@ func TestBuildRebuildsOnParentLayerEdit(t *testing.T) {
 
 // TestBuildNamesTariboyOnlySkillOfPrompt: a ../ prompt inside a skill marked
 // only: tariboy passes Load, which sees every skill, and then has no skill
-// directory left in the tbox view. The error says why.
+// directory left in the standalone view. The error says why.
 func TestBuildNamesTariboyOnlySkillOfPrompt(t *testing.T) {
 	dir := source(t, `schema_version: 4
 skills:

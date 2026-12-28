@@ -147,11 +147,11 @@ func TestValidateSet(t *testing.T) {
 }
 
 func TestTreeHashMatchesTariboy(t *testing.T) {
-	want, err := os.ReadFile(filepath.Join("..", "..", "..", "tbox", "testdata", "compat", "skills", "hello-skill.tree_sha256"))
+	want, err := os.ReadFile(filepath.Join("testdata", "hello-skill.tree_sha256"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := Prepare(filepath.Join("..", "..", "..", "tbox", "testdata", "compat", "skills", "hello-skill"), "compat", "custom")
+	got, err := Prepare(filepath.Join("testdata", "hello-skill"), "compat", "custom")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,5 +1,5 @@
 // Package fetch downloads small files over https and extracts archives with
-// the safety rules tbox applies to remote sources.
+// the safety rules the builder applies to remote sources.
 package fetch
 
 import (
@@ -50,7 +50,7 @@ func (c Client) Get(ctx context.Context, rawURL string, max int64) ([]byte, erro
 	if err != nil {
 		return nil, fmt.Errorf("fetch %s: invalid request", hostOf(u))
 	}
-	req.Header.Set("User-Agent", "tbox")
+	req.Header.Set("User-Agent", "tariboy")
 	resp, err := c.client().Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("fetch %s: %s", hostOf(u), describe(err))

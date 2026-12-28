@@ -17,5 +17,4 @@ use (
 	./modules/echo
 	./modules/tasks
 	./modules/ui
-	./tbox
 )

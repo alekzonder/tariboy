@@ -60,7 +60,6 @@ func realDir(dir string) bool {
 }
 
 // New directory registrations are confined to the server's sources directory.
-// Existing tbox registrations still resolve through the shared registry.
 func (c *Catalog) directory(dir string, writable bool) bool {
 	rel, err := filepath.Rel(c.base.SourcesDir(), dir)
 	if err != nil || !safePath(rel) || !realDir(dir) {

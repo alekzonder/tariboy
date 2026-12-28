@@ -1,6 +1,0 @@
-schema_version: 4
-capabilities: []
-skills:
-  - dir: ./skills/hello-skill
-prompts:
-  - file: ./instructions.md

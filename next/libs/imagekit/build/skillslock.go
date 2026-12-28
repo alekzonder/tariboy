@@ -100,7 +100,7 @@ func (rs *restorer) lookup(name string) (string, bool) {
 		if err != nil {
 			rs.err = fmt.Errorf("%s: %w", filepath.Join(set.dir, skillslock.Filename), err)
 			if s.SourceType == "github" && rs.r == nil {
-				rs.err = failure(rs.err, "resolver_unavailable", "Remote skill resolver unavailable", "Install local skills or restore them with tbox.").WithFile(skillslock.Filename)
+				rs.err = failure(rs.err, "resolver_unavailable", "Remote skill resolver unavailable", "Install local skills.").WithFile(skillslock.Filename)
 			}
 			return "", false
 		}
@@ -227,7 +227,7 @@ func (j *job) recordRestored(rs *resolution) {
 	}
 }
 
-// sourceWarnings reports lock mismatches and daemon capabilities unavailable to tbox.
+// sourceWarnings reports lock mismatches and daemon capabilities unavailable to standalone builds.
 func (j *job) sourceWarnings(loaded *tfile.File) []string {
 	var out []string
 	if j.restore != nil {

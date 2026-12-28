@@ -1,27 +1,12 @@
-// Package paths resolves the tbox state directory layout.
+// Package paths resolves the Tariboy state directory layout.
 package paths
 
 import (
-	"errors"
 	"path/filepath"
 )
 
-// Home is the tbox root directory, shared with Tariboy unless TBOX_HOME is set.
+// Home is the Tariboy base directory.
 type Home string
-
-// Resolve honors an explicit private installation before the shared base.
-func Resolve(getenv func(string) string) (Home, error) {
-	if v := getenv("TBOX_HOME"); v != "" {
-		return Home(v), nil
-	}
-	if v := getenv("TARIBOY_BASE_DIR"); v != "" {
-		return Home(v), nil
-	}
-	if h := getenv("HOME"); h != "" {
-		return Home(filepath.Join(h, ".tariboy-next")), nil
-	}
-	return "", errors.New("set TBOX_HOME, TARIBOY_BASE_DIR or HOME")
-}
 
 func (h Home) join(parts ...string) string {
 	return filepath.Join(append([]string{string(h)}, parts...)...)
@@ -47,11 +32,3 @@ func (h Home) CacheDir() string { return h.join("cache") }
 
 // SourcesDir is the directory of image sources.
 func (h Home) SourcesDir() string { return h.join("sources") }
-
-// RunHome keeps tbox clean away from daemon sockets under <base>/run.
-func (h Home) RunHome(getenv func(string) string) Home {
-	if getenv("TBOX_HOME") != "" && filepath.Base(string(h)) != ".tariboy-next" {
-		return h
-	}
-	return Home(h.join("tbox"))
-}

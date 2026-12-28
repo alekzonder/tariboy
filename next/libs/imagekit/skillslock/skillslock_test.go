@@ -16,7 +16,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/imagekit/source"
 )
 
-const fixture = "../../../tbox/testdata/compat/skills-lock"
+const fixture = "testdata"
 
 func write(t *testing.T, p, body string) {
 	t.Helper()

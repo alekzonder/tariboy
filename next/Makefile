@@ -6,8 +6,8 @@ BINARIES := tariboyd tariboy tariboy-shim tariboy-mail
 PAYLOADDIR := $(if $(filter /%,$(firstword $(PREFIX))),,$(CURDIR)/)$(PREFIX)/libexec/tariboy
 override PROVIDERS = $(shell python3 scripts/build-module.py)
 GO_SOURCES = find . -name node_modules -prune -o -type f -name '*.go'
-MODULES = . core $(dir $(wildcard libs/*/go.mod)) $(foreach name,$(PROVIDERS),$(if $(wildcard modules/$(name)/go.mod),modules/$(name))) tbox
-override NORMAL_GOALS := build build-core build-tbox install uninstall check autonomous-check backend-tests backend-check sdk-check frontend-check visual-check chromium full-check smoke test generate-clients npm-deps clients-check ui-check ui-mockup ui-storybook ui-test ui-visual-check ui-build ui-dev ui-playground ui-e2e
+MODULES = . core $(dir $(wildcard libs/*/go.mod)) $(foreach name,$(PROVIDERS),$(if $(wildcard modules/$(name)/go.mod),modules/$(name)))
+override NORMAL_GOALS := build build-core install uninstall check autonomous-check backend-tests backend-check sdk-check frontend-check visual-check chromium full-check smoke test generate-clients npm-deps clients-check ui-check ui-mockup ui-storybook ui-test ui-visual-check ui-build ui-dev ui-playground ui-e2e
 .PHONY: $(NORMAL_GOALS)
 # Only turn a discovered, validated name into a target. Never evaluate raw goals.
 ifneq ($(filter build-module,$(MAKECMDGOALS)),)
@@ -21,9 +21,6 @@ build-module:
 	GO="$(GO)" python3 scripts/build-module.py $(module_goal) "$(BINDIR)"
 else
 build: build-core
-
-build-tbox:
-	cd tbox && $(GO) build -trimpath -o "$(abspath $(BINDIR))/tbox" ./cmd/tbox
 
 build-core:
 	$(GO) build -trimpath -o "$(BINDIR)/tariboyd" ./cmd/tariboyd

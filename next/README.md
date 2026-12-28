@@ -1,6 +1,6 @@
 # Tariboy
 
-Run these commands from `next/`. From its parent use `make -C next build` or `make -C next check`. Binaries go to `next/bin/`. The default installation prefix is `~/.local/tariboy-next`. The daemon and tbox share `~/.tariboy-next`. Use a fresh shell without older TARIBOY_* or TBOX_HOME overrides. Use explicit binary paths when running both versions.
+Run these commands from `next/`. From its parent use `make -C next build` or `make -C next check`. Binaries go to `next/bin/`. The default installation prefix is `~/.local/tariboy-next`. The daemon uses `~/.tariboy-next`. Use a fresh shell without older TARIBOY_* overrides. Use explicit binary paths when running both versions.
 
 Run coding agents from [local or registry-backed OCI images](docs/docs/images/index.mdx), give them a terminal and let them
 exchange mail. Embed the [Go runtime](core/README.md) directly or operate
@@ -9,7 +9,7 @@ it through a local daemon and CLI. Both work without installed modules.
 **Breaking change.** Start with an empty data directory when switching from
 the original distribution. Earlier storage formats, commands, APIs, desktop
 clients and modules are incompatible. Never add a VERSION marker to existing
-data. Keep previous installations separate, including images shared with tbox.
+data. Keep previous installations separate.
 Within storage format 2, [SQLite migrations](docs/docs/architecture/state-model.mdx#transactions)
 run automatically on open. Use Tariboyfile schema 4 or 5. Docker Engine is unnecessary.
 
@@ -66,7 +66,6 @@ Sign in with the provider CLI on the daemon host. The [local AI proxy](docs/docs
 starts automatically and records usage and request bodies. These files can
 contain sensitive data. Set `proxy.transcript_bodies: false` to keep only metadata and usage.
 
-Build [tbox](docs/docs/binaries/tbox.mdx) separately with `make build-tbox`.
 Use [Tasks and Goal](docs/docs/modules/tasks.mdx) to delegate work through Mail.
 Build its optional server and ttasks client with `make build-module tasks`.
 Try [Echo](docs/docs/modules/index.mdx) with `make build-module echo`.

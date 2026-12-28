@@ -41,7 +41,7 @@ prompts:
 	}
 	other, err := build.Build(build.Options{SourceDir: src, Name: "demo", Store: shared})
 	if err != nil || other.Digest != built.Digest {
-		t.Fatalf("tbox reuse: %+v %v", other, err)
+		t.Fatalf("local store reuse: %+v %v", other, err)
 	}
 	for _, ref := range []string{"demo", "demo:latest", "demo@sha256:" + built.Digest, "sha256:" + built.Digest} {
 		got, err := s.Inspect(ref)

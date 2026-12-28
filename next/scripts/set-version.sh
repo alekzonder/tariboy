@@ -7,7 +7,7 @@ import re
 import sys
 
 pins = {}
-for name in ("internal/version/version.go", "tbox/internal/version/version.go",
+for name in ("internal/version/version.go",
              "scripts/release-version.txt", "README.md", "docs/docs/quickstart.mdx",
              "docs/docs/security-controls.mdx", "docs/docs/support.mdx"):
     path = Path(name)
