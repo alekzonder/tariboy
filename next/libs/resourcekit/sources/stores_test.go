@@ -135,7 +135,7 @@ func TestAddEachKindAndList(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(r.Root(u), "prompts/p.md")); err != nil {
 		t.Fatalf("archive not extracted at root: %v", err)
 	}
-	if r.Root(d) != dir || r.Root(g) != filepath.Join(string(r.Home), "stores", "g") {
+	if r.Root(d) != dir || r.Root(g) != filepath.Join(string(r.Home), "checkouts", "g") {
 		t.Fatalf("roots %q %q", r.Root(d), r.Root(g))
 	}
 }
@@ -173,7 +173,7 @@ func TestAddRejections(t *testing.T) {
 		t.Fatalf("registered after failures: %+v", list)
 	}
 	for _, n := range []string{"unreach", "badref", "missing"} {
-		if _, err := os.Lstat(filepath.Join(string(r.Home), "stores", n)); err == nil {
+		if _, err := os.Lstat(filepath.Join(string(r.Home), "checkouts", n)); err == nil {
 			t.Errorf("leftover directory %s", n)
 		}
 	}
@@ -240,7 +240,7 @@ func TestRefreshURLSwapsAndKeepsOldOnFailure(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "prompts/new.md")); err != nil {
 		t.Fatalf("old tree lost after failed refresh: %v", err)
 	}
-	entries, _ := os.ReadDir(filepath.Join(string(r.Home), "stores"))
+	entries, _ := os.ReadDir(filepath.Join(string(r.Home), "checkouts"))
 	if len(entries) != 1 {
 		t.Fatalf("temporary directories left: %v", entries)
 	}
@@ -324,7 +324,7 @@ func TestRemoveDoesNotFollowSymlinkOrEscape(t *testing.T) {
 	}
 	victim := t.TempDir()
 	write(t, filepath.Join(victim, "precious"), "p")
-	link := filepath.Join(string(r.Home), "stores", "g")
+	link := filepath.Join(string(r.Home), "checkouts", "g")
 	if err := os.RemoveAll(link); err != nil {
 		t.Fatal(err)
 	}
