@@ -121,14 +121,10 @@ func (v *threadView) follow(ctx context.Context, cursor *core.ThreadCursor, line
 	defer stop()
 	var initial *threadSnapshot
 	if v.notify != nil {
-		// A quiet stream need not publish a batch. Keep this read for merging the first replay.
-		s, err := v.snapshot(ctx, core.ThreadBatch{RunID: cursor.RunID, Seq: cursor.After})
-		if err != nil {
+		var ended bool
+		initial, ended, err = v.initialHistory(ctx, cursor, updates)
+		if ended || err != nil {
 			return err
-		}
-		initial = &s
-		if len(updates) == 0 {
-			v.notify(s)
 		}
 	} else if err := v.status(ctx, reconnect); err != nil {
 		return err
@@ -150,18 +146,12 @@ func (v *threadView) follow(ctx context.Context, cursor *core.ThreadCursor, line
 			}
 		case data := <-updates:
 			if end, ok := data.(sdk.StreamEnd); ok {
-				// A failed shim poll ends this stream instead of closing the shared socket.
-				if e, ok := errors.AsType[*rpckit.Error](end.Error); ok && e.Code == -32000 {
-					return net.ErrClosed
-				}
-				return end.Error
+				return streamError(end.Error)
 			}
-			page := data.(threadBatch)
-			events, err := displayResult[[]harnesskit.Event](page.Events, nil)
+			b, err := displayBatch(data.(threadBatch))
 			if err != nil {
 				return err
 			}
-			b := core.ThreadBatch{RunID: page.Generation, Seq: page.Seq, Gap: page.Gap, Events: events}
 			if err := v.applyBatch(ctx, b, initial); err != nil {
 				return err
 			}
@@ -169,6 +159,19 @@ func (v *threadView) follow(ctx context.Context, cursor *core.ThreadCursor, line
 			cursor.RunID, cursor.After = b.RunID, b.Seq
 		}
 	}
+}
+
+func streamError(err error) error {
+	// A failed shim poll ends this stream instead of closing the shared socket.
+	if e, ok := errors.AsType[*rpckit.Error](err); ok && e.Code == -32000 {
+		return net.ErrClosed
+	}
+	return err
+}
+
+func displayBatch(page threadBatch) (core.ThreadBatch, error) {
+	events, err := displayResult[[]harnesskit.Event](page.Events, nil)
+	return core.ThreadBatch{RunID: page.Generation, Seq: page.Seq, Gap: page.Gap, Events: events}, err
 }
 
 func turnFinished(b core.ThreadBatch, t *core.Thread) bool {

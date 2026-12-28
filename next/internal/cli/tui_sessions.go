@@ -29,6 +29,7 @@ type pendingInput struct {
 type conversation struct {
 	events, history timeline
 	historyAt       time.Time
+	older           *string
 	cursor          core.ThreadCursor
 	position        readingPosition
 	unread          int
@@ -184,7 +185,7 @@ func (m *workspace) open(t target) tea.Cmd {
 			saved.events, saved.history, saved.cursor = m.events, m.history, m.cursorRPC
 			prior := m.conversations[m.selected]
 			saved.iterationID, saved.prompt = prior.iterationID, prior.prompt
-			saved.historyAt = m.historyAt
+			saved.historyAt, saved.older = m.historyAt, m.older.params.Cursor
 		}
 		m.conversations[m.selected] = saved
 	}
@@ -209,6 +210,7 @@ func (m *workspace) open(t target) tea.Cmd {
 	m.sizeEditor()
 	m.pages = nil
 	m.epoch++
+	m.older, m.loadingOlder = historyCursor{}, false
 	m.clock.history = time.Now()
 	m.notice, m.historyInfo, m.replayTurn = "", "", ""
 	if !reload {
@@ -235,6 +237,7 @@ func (m *workspace) open(t target) tea.Cmd {
 	m.historyAt = time.Time{}
 	if th, ok := m.current().settings.(core.Thread); ok && !reload && !saved.historyAt.IsZero() && th.UpdatedAt.Equal(saved.historyAt) && th.RequestID == "" {
 		m.historyAt, m.historyInfo = saved.historyAt, ""
+		m.older.params.Cursor = saved.older
 	}
 	m.cursorRPC.ID = t.id
 	m.renderFeed()

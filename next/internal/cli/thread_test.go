@@ -252,16 +252,16 @@ func TestTUIQuietThreadHistoryThenGap(t *testing.T) {
 				th.RunID = "b"
 			}
 			return th, nil
-		case "core.thread.history":
-			var p api.CoreThreadHistoryParams
+		case "core.thread.history-page":
+			var p api.CoreThreadHistoryPageParams
 			want := "a"
 			if reads.Add(1) == 3 {
 				want = "b"
 			}
-			if json.Unmarshal(params, &p) != nil || p.Id != "t" || p.RunId == nil || *p.RunId != want || rpckit.APIVersion(ctx) != api.Version {
+			if json.Unmarshal(params, &p) != nil || p.Id != "t" || p.RunId == nil || *p.RunId != want || rpckit.APIVersion(ctx) != "1.14.0" {
 				t.Errorf("wrong history request %s", params)
 			}
-			return []harnesskit.Event{}, nil
+			return api.CoreThreadHistoryPageResult{}, nil
 		}
 		t.Error(method)
 		return nil, context.Canceled
@@ -298,5 +298,62 @@ func TestTUIQuietThreadHistoryThenGap(t *testing.T) {
 	cursor := core.ThreadCursor{ID: "t"}
 	if err := v.follow(ctx, &cursor, nil, nil, false); err != nil || cursor.RunID != "b" || cursor.After != 1 || snapshots != 3 {
 		t.Fatal(cursor, snapshots, err)
+	}
+}
+
+func TestTUIWatchDuringInitialHistory(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	var reg rpckit.Registry
+	live := make(chan struct{})
+	subscribed := make(chan string, 1)
+	reg.SetFallback(func(ctx context.Context, method string, params json.RawMessage) (any, error) {
+		switch method {
+		case "daemon.stream":
+			var sub struct{ ID string }
+			if err := json.Unmarshal(params, &sub); err != nil {
+				return nil, err
+			}
+			subscribed <- sub.ID
+			return true, nil
+		case "daemon.unwatch":
+			return true, nil
+		case "core.thread.get":
+			var th core.Thread
+			th.ID, th.RunID, th.SessionID, th.History = "a", "r", "s", harnesskit.Supported
+			return th, nil
+		case "core.thread.history-page":
+			batch := rpckit.Batch[harnesskit.Event]{SubscriptionID: <-subscribed, Page: rpckit.Page[harnesskit.Event]{Generation: "r", Seq: 2, Events: timeline{{Kind: "message", ItemID: "1", Text: "before"}, {Kind: "delta", ItemID: "2", Text: "now"}}}}
+			if err := rpckit.PeerFromContext(ctx).Notify(ctx, "daemon.streamed", batch); err != nil {
+				return nil, err
+			}
+			select {
+			case <-live:
+			case <-time.After(time.Second):
+				t.Error("live output waited for history")
+			}
+			return map[string]any{"events": timeline{{Kind: "message", ItemID: "1", Text: "before"}}}, nil
+		}
+		return nil, errors.New(method)
+	})
+	m := navModel(t)
+	m.open(target{"thread", "a"})
+	v := threadView{id: "a", client: liveCore(t, &reg).Thread, notify: func(data any) {
+		m.receive(streamUpdate{epoch: m.epoch, data: data})
+		switch data.(type) {
+		case core.ThreadBatch:
+			if strings.Contains(m.feed.GetContent(), "now") {
+				close(live)
+			}
+		case threadSnapshot:
+			cancel()
+		}
+	}}
+	cursor := core.ThreadCursor{ID: "a"}
+	if err := v.follow(ctx, &cursor, nil, nil, false); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if feed := m.feed.GetContent(); strings.Count(feed, "before") != 1 || strings.Count(feed, "now") != 1 || m.cursorRPC.After != 2 {
+		t.Fatal(feed, m.cursorRPC)
 	}
 }

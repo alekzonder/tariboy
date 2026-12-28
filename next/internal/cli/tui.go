@@ -104,6 +104,8 @@ type workspace struct {
 	feed                   viewport.Model
 	events, history        timeline
 	historyInfo            string
+	older                  historyCursor
+	loadingOlder           bool
 	historyAt              time.Time
 	replayTurn             string
 	eventLines, liveLines  []int
@@ -227,6 +229,9 @@ func (m *workspace) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		} else {
 			m.feed, _ = m.feed.Update(x)
+			if x.Button == tea.MouseWheelUp {
+				return m, m.loadOlder()
+			}
 			if m.feed.AtBottom() {
 				m.unread = 0
 			}
