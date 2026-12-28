@@ -431,6 +431,7 @@ function Feed({
   const column = useRef<HTMLDivElement>(null);
   const { ids, items, isLoading, notice, reading } = model;
   const [more, setMore] = useState(reading.more);
+  const rowStart = model.older ? 2 : 1;
   function bottom() {
     const el = feed.current;
     if (el) {
@@ -457,12 +458,21 @@ function Feed({
       end = ids.length;
     while (index < end) {
       const mid = Math.floor((index + end) / 2);
-      if (children[mid + 1].getBoundingClientRect().bottom > top) end = mid;
+      if (children[mid + rowStart].getBoundingClientRect().bottom > top)
+        end = mid;
       else index = mid + 1;
     }
     reading.anchor = ids[index] ?? "";
     if (reading.anchor)
-      reading.offset = children[index + 1].getBoundingClientRect().top - top;
+      reading.offset =
+        children[index + rowStart].getBoundingClientRect().top - top;
+  }
+  function scroll(el: HTMLDivElement) {
+    const upward = el.scrollTop < reading.top;
+    remember(el);
+    if (reading.following) setMore(false);
+    else if (upward && el.scrollTop <= 200 && model.older === "ready")
+      void model.loadOlder?.();
   }
   // A route change can unmount the feed before queued scroll and toggle events.
   const saveOnLeave = useEffectEvent(() => {
@@ -472,7 +482,7 @@ function Feed({
     if (el.clientHeight) remember(el);
     reading.expanded.clear();
     ids.forEach((id, index) => {
-      const row = rows[index + 1];
+      const row = rows[index + rowStart];
       if (row instanceof HTMLDetailsElement && row.open)
         reading.expanded.add(id);
     });
@@ -496,13 +506,15 @@ function Feed({
     }
     // Hold the first visible item in place even when history inserts earlier rows.
     const index = ids.indexOf(reading.anchor);
-    const anchor = index >= 0 ? column.current!.children[index + 1] : undefined;
+    const anchor =
+      index >= 0 ? column.current!.children[index + rowStart] : undefined;
     el.scrollTop = anchor
       ? el.scrollTop +
         anchor.getBoundingClientRect().top -
         el.getBoundingClientRect().top -
         reading.offset
       : reading.top;
+    reading.top = el.scrollTop;
     setMore(reading.more);
   }, [
     items,
@@ -510,6 +522,7 @@ function Feed({
     isLoading,
     notice,
     reading,
+    model.older,
     model.permissions.length,
     pending,
   ]);
@@ -546,12 +559,9 @@ function Feed({
           e.preventDefault();
           if (e.key === "End") return bottom();
           e.currentTarget.scrollTop = 0;
-          remember(e.currentTarget);
+          scroll(e.currentTarget);
         }}
-        onScroll={(e) => {
-          remember(e.currentTarget);
-          if (reading.following) setMore(false);
-        }}
+        onScroll={(e) => scroll(e.currentTarget)}
       >
         <div
           ref={column}
@@ -566,6 +576,17 @@ function Feed({
           >
             {title}
           </h1>
+          {model.older && (
+            <Button disabled={!model.loadOlder} onClick={model.loadOlder}>
+              {model.older === "waiting"
+                ? "Waiting for turn to finish…"
+                : model.older === "loading"
+                  ? "Loading older messages…"
+                  : model.older === "retry"
+                    ? "Retry loading older messages"
+                    : "Load older messages"}
+            </Button>
+          )}
           {ids.map((id) => (
             <Item
               key={id}

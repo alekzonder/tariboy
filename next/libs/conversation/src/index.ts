@@ -41,6 +41,10 @@ export function useConversation(
         : undefined,
     permissions: thread?.permissions ?? [],
     reading: store.reading,
+    loadOlder:
+      !paused && (state.older === "ready" || state.older === "retry")
+        ? store.loadOlder
+        : undefined,
     send: store.send,
     dismiss: store.dismiss,
   };

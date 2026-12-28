@@ -437,3 +437,292 @@ test.each(["before", "during", "after"])(
     view.unmount();
   },
 );
+
+test("paging preserves anonymous keys and streams while an older read is pending", async () => {
+  const { source, ack, unsubscribe, emit } = setup();
+  const older = Promise.withResolvers<{ events: SchemaCoreThreadEvent[] }>();
+  const last = event("message", "last", 1);
+  const historyPage = vi.fn(async ({ cursor }: { cursor?: string }) =>
+    cursor ? older.promise : { events: [last], next: "back" },
+  );
+  const paged = { ...source, historyPage };
+  const { result, unmount } = renderHook(() => useConversation(ref, paged));
+  await act(async () => ack.resolve(unsubscribe));
+  const keys = result.current.ids;
+  expect(keys).toHaveLength(1);
+  result.current.reading.following = false;
+  act(() => {
+    void result.current.loadOlder?.();
+    void result.current.loadOlder?.();
+  });
+  expect(historyPage).toHaveBeenCalledTimes(2);
+  expect(result.current.isLoading).toBe(false);
+  const reply = { ...event("delta", "live", 1), ItemID: "reply" };
+  emit(reply);
+  const texts = () => Array.from(result.current.items.values(), (e) => e.Text);
+  await waitFor(() => expect(texts()).toEqual(["last", "live"]));
+  expect(result.current.reading.more).toBe(true);
+  await act(async () =>
+    older.resolve({ events: [event("message", "first", 1)] }),
+  );
+  expect(texts()).toEqual(["first", "last", "live"]);
+  expect(result.current.ids[1]).toBe(keys[0]);
+  expect(result.current.loadOlder).toBeUndefined();
+  unmount();
+});
+
+test("older reads can retry and cannot update a conversation after leaving", async () => {
+  const { source, ack, unsubscribe } = setup();
+  const older = Promise.withResolvers<{ events: SchemaCoreThreadEvent[] }>();
+  const historyPage = vi
+    .fn()
+    .mockResolvedValueOnce({
+      events: [event("message", "last", 1)],
+      next: "back",
+    })
+    .mockRejectedValueOnce(Error("offline"))
+    .mockReturnValueOnce(older.promise);
+  const paged = { ...source, historyPage };
+  const { result, rerender, unmount } = renderHook(
+    (paused) => useConversation({ ...ref, paused }, paged),
+    { initialProps: false },
+  );
+  await act(async () => ack.resolve(unsubscribe));
+  await act(async () => result.current.loadOlder?.());
+  expect(result.current.older).toBe("retry");
+  act(() => {
+    void result.current.loadOlder?.();
+  });
+  expect(historyPage).toHaveBeenLastCalledWith({
+    id: "42",
+    run_id: "run",
+    cursor: "back",
+  });
+  rerender(true);
+  await act(async () =>
+    older.resolve({ events: [event("message", "first", 1)] }),
+  );
+  expect(Array.from(result.current.items.values(), (e) => e.Text)).toEqual([
+    "last",
+  ]);
+  unmount();
+});
+
+test("refreshing an overlapping head preserves the loaded prefix in order", async () => {
+  const { source, ack, unsubscribe } = setup();
+  const messages = ["a", "b", "c", "d", "e"].map((ItemID, i) => ({
+    ...event("message", ItemID, i + 1),
+    ItemID,
+  }));
+  const historyPage = vi
+    .fn()
+    .mockResolvedValueOnce({ events: messages.slice(2, 4), next: "before-c" })
+    .mockResolvedValueOnce({ events: messages.slice(0, 2) })
+    .mockResolvedValueOnce({ events: messages.slice(3), next: "before-d" });
+  const paged = { ...source, historyPage };
+  const { result, rerender, unmount } = renderHook(
+    (paused) => useConversation({ ...ref, paused }, paged),
+    { initialProps: false },
+  );
+  await act(async () => ack.resolve(unsubscribe));
+  await act(async () => result.current.loadOlder?.());
+  rerender(true);
+  await act(async () => rerender(false));
+  expect(Array.from(result.current.items.values(), (e) => e.Text)).toEqual([
+    "a",
+    "b",
+    "c",
+    "d",
+    "e",
+  ]);
+  expect(result.current.loadOlder).toBeUndefined();
+  expect(result.current.notice).toBeUndefined();
+  unmount();
+});
+
+test("live deltas stream before the newest page arrives and merge with its snapshot", async () => {
+  const { source, ack, unsubscribe, emit } = setup();
+  const head = Promise.withResolvers<{ events: SchemaCoreThreadEvent[] }>();
+  const paged = { ...source, historyPage: vi.fn(() => head.promise) };
+  const { result, unmount } = renderHook(() => useConversation(ref, paged));
+  await act(async () => ack.resolve(unsubscribe));
+  const reply = { ...event("delta", "live", 1), ItemID: "reply" };
+  emit(reply);
+  const texts = () => Array.from(result.current.items.values(), (e) => e.Text);
+  await waitFor(() => expect(texts()).toEqual(["live"]));
+  await act(async () =>
+    head.resolve({
+      events: [
+        { ...event("user", "first", 1), ItemID: "first" },
+        { ...reply, Kind: "message" },
+      ],
+    }),
+  );
+  expect(texts()).toEqual(["first", "live"]);
+  unmount();
+});
+
+test.each(["cached", "busy"])(
+  "an older OpenCode page during a turn is %s",
+  async (mode) => {
+    const { source, ack, unsubscribe } = setup();
+    const idle = {
+      ...thread,
+      harness: "opencode",
+      status: "ready",
+      request_id: "",
+    };
+    const historyPage = vi.fn().mockResolvedValueOnce({
+      events: [event("message", "latest", 1)],
+      next: "back",
+    });
+    if (mode === "busy")
+      historyPage.mockRejectedValueOnce(
+        Object.assign(Error("busy"), {
+          data: { error: { code: "thread.busy" } },
+        }),
+      );
+    historyPage.mockResolvedValueOnce({
+      events: [event("message", "earlier", 1)],
+    });
+    const paged = { ...source, historyPage };
+    const { result, rerender, unmount } = renderHook(
+      (current) => useConversation({ ...ref, current }, paged),
+      { initialProps: idle },
+    );
+    await act(async () => ack.resolve(unsubscribe));
+    rerender({ ...idle, request_id: "busy", status: "generating" });
+    await act(async () => result.current.loadOlder?.());
+    expect(historyPage).toHaveBeenCalledTimes(2);
+    if (mode === "busy") {
+      expect(result.current.older).toBe("waiting");
+      await act(async () => rerender(idle));
+    }
+    expect(Array.from(result.current.items.values(), (e) => e.Text)).toEqual([
+      "earlier",
+      "latest",
+    ]);
+    unmount();
+  },
+);
+
+test("deltas and tool results coalesce across the page boundary", async () => {
+  const { source, ack, unsubscribe } = setup();
+  const historyPage = vi
+    .fn()
+    .mockResolvedValueOnce({
+      events: [
+        { ...event("delta", " world", 3), ItemID: "text" },
+        {
+          ...event("result", "", 4),
+          ItemID: "tool",
+          Status: "completed",
+          ExitCode: 0,
+        },
+      ],
+      next: "back",
+    })
+    .mockResolvedValueOnce({
+      events: [
+        { ...event("tool", "execute", 1), ItemID: "tool", Command: "ls" },
+        { ...event("delta", "hello", 2), ItemID: "text" },
+      ],
+    });
+  const paged = { ...source, historyPage };
+  const { result, unmount } = renderHook(() => useConversation(ref, paged));
+  await act(async () => ack.resolve(unsubscribe));
+  result.current.reading.following = false;
+  await act(async () => result.current.loadOlder?.());
+  expect(result.current.reading.more).toBe(false);
+  expect(Array.from(result.current.items.values())).toMatchObject([
+    { Text: "execute", Command: "ls", Status: "completed", ExitCode: 0 },
+    { Text: "hello world" },
+  ]);
+  unmount();
+});
+
+test("an invalid cursor asks for a reload instead of retrying a stale page", async () => {
+  const { source, ack, unsubscribe } = setup();
+  const historyPage = vi
+    .fn()
+    .mockResolvedValueOnce({
+      events: [event("message", "latest", 1)],
+      next: "stale",
+    })
+    .mockRejectedValueOnce({ code: -32602 });
+  const paged = { ...source, historyPage };
+  const { result, unmount } = renderHook(() => useConversation(ref, paged));
+  await act(async () => ack.resolve(unsubscribe));
+  await act(async () => result.current.loadOlder?.());
+  expect(result.current.loadOlder).toBeUndefined();
+  expect(result.current.notice).toMatch(/reload/i);
+  unmount();
+});
+
+test("older pages stay before retired rows when a partial session unloads", async () => {
+  const { source, ack, unsubscribe } = setup();
+  const messages = ["a", "b", "c", "d"].map((ItemID, i) => ({
+    ...event("message", ItemID, i + 1),
+    ItemID,
+  }));
+  const idle = { ...thread, status: "ready", request_id: "" };
+  source.get.mockResolvedValueOnce(idle).mockResolvedValueOnce({
+    ...idle,
+    status: "unloaded",
+    last_run_id: "run",
+    run_id: undefined,
+  });
+  const historyPage = vi
+    .fn()
+    .mockResolvedValueOnce({ events: messages.slice(2), next: "back" })
+    .mockResolvedValueOnce({ events: messages.slice(2), next: "offline" })
+    .mockResolvedValueOnce({ events: messages.slice(0, 2) });
+  const paged = { ...source, historyPage };
+  const { result, unmount } = renderHook(() => useConversation(ref, paged));
+  await act(async () => ack.resolve(unsubscribe));
+  await act(async () =>
+    source.watchEvents.mock.calls[0][1]({
+      id: ref.id,
+      run_id: "",
+      seq: 0n,
+      gap: true,
+      events: null,
+    }),
+  );
+  await act(async () => result.current.loadOlder?.());
+  expect(Array.from(result.current.items.values(), (e) => e.Text)).toEqual([
+    "a",
+    "b",
+    "c",
+    "d",
+  ]);
+  expect(result.current.notice).toBeUndefined();
+  unmount();
+});
+
+test("anonymous rows at the same local index stay separate when a refreshed page advances", async () => {
+  const { source, ack, unsubscribe } = setup();
+  const messages = ["a", "b", "c", "d"].map((text, i) => ({
+    ...event("message", text, i + 1),
+    ItemID: i % 2 ? "" : text,
+  }));
+  const historyPage = vi
+    .fn()
+    .mockResolvedValueOnce({ events: messages.slice(0, 3), next: "earlier" })
+    .mockResolvedValueOnce({ events: messages.slice(2), next: "back" });
+  const paged = { ...source, historyPage };
+  const { result, rerender, unmount } = renderHook(
+    (paused) => useConversation({ ...ref, paused }, paged),
+    { initialProps: false },
+  );
+  await act(async () => ack.resolve(unsubscribe));
+  rerender(true);
+  await act(async () => rerender(false));
+  expect(Array.from(result.current.items.values(), (e) => e.Text)).toEqual([
+    "a",
+    "b",
+    "c",
+    "d",
+  ]);
+  unmount();
+});
