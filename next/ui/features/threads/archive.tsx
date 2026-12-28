@@ -400,7 +400,9 @@ export function ArchiveBrowser() {
                 }
               >
                 <span>
-                  <strong>{title}</strong>
+                  <strong className="thread-title" title={title}>
+                    {title}
+                  </strong>
                   <small>
                     {thread.cwd} · {serverName(servers, serverId)}
                   </small>

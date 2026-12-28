@@ -123,6 +123,7 @@ body.tariboy {
     width: 24px;
   }
   .heading,
+  .thread-title,
   .item span,
   .folder span {
     white-space: nowrap;

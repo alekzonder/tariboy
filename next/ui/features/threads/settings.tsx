@@ -138,7 +138,7 @@ export function ThreadAction() {
       {failure && <ActionError server={server} error={failure} />}
       {thread && title ? (
         <>
-          <strong>
+          <strong className="thread-title">
             {update.optimistic?.title ||
               thread.title ||
               thread.native_title ||

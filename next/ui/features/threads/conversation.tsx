@@ -569,6 +569,8 @@ function Feed({
           style={{ overflowWrap: "anywhere" }}
         >
           <h1
+            className="thread-title"
+            title={title}
             style={{
               fontSize: "var(--tb-text-panel)",
               letterSpacing: "normal",
