@@ -18,6 +18,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/imagekit/archive"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/flock"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/paths"
+	"github.com/google/go-containerregistry/pkg/authn"
 )
 
 const (
@@ -36,6 +37,8 @@ var ErrTagChanged = errors.New("image tag already exists or changed")
 type Store struct {
 	Dir    string
 	Shared bool
+	// RegistryAuth resolves HTTPS registry credentials. A nil resolver is anonymous.
+	RegistryAuth func(host string) (authn.Authenticator, error)
 	// ExpectedTagDigest guards tag replacement under the publication lock. An empty digest requires a new tag.
 	ExpectedTagDigest *string
 }

@@ -18,6 +18,7 @@ import (
 
 	"github.com/alekzonder/tariboy/next/libs/imagekit/archive"
 	"github.com/alekzonder/tariboy/next/libs/imagekit/skill"
+	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/registry"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 )
@@ -121,6 +122,16 @@ func TestRegistryCredentialsAndDigest(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(home, "config.json"), []byte(data), 0600); err != nil {
 		t.Fatal(err)
 	}
+	if _, err = a.Push(ctx, "demo:dev", repo+":dev"); err == nil {
+		t.Fatal("Docker credentials authorized push")
+	}
+	a.RegistryAuth = func(h string) (authn.Authenticator, error) {
+		if h != host {
+			t.Fatal(h)
+		}
+		return &authn.Basic{Username: "operator", Password: secret}, nil
+	}
+	b.RegistryAuth = a.RegistryAuth
 	if _, err = a.Push(ctx, "demo:dev", repo+":dev"); err != nil {
 		t.Fatal(err)
 	}
