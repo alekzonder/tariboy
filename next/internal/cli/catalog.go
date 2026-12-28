@@ -13,6 +13,9 @@ import (
 func Builtins(data []byte) remote.Catalog {
 	commands := remote.Builtins(data)
 	imageCommands(commands)
+	login := commands["registry login"]
+	login.Definition.Fields = append(login.Definition.Fields, ck.Field{Key: "password_stdin", Name: "password-stdin", Type: "bool", Help: "Read a password or token from stdin with --username"})
+	commands["registry login"] = login
 	add := func(c ck.Command, err error) {
 		if err != nil {
 			panic(err)

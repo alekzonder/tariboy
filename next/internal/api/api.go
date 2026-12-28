@@ -60,6 +60,17 @@ type OperatorCommand struct {
 
 // RPCDefinition includes fields that have no CLI or terminal form control.
 func (cmd OperatorCommand) RPCDefinition() *commandkit.Command {
+	if cmd.Method == "core.registry.login" && cmd.Definition != nil {
+		c := *cmd.Definition
+		c.Fields = slices.Clone(c.Fields)
+		for i := range c.Fields {
+			if c.Fields[i].Key == "username" {
+				c.Fields[i].Required = true
+			}
+		}
+		c.Fields = append(c.Fields, commandkit.Field{Key: "password", Name: "password", Type: "string", Required: true})
+		return &c
+	}
 	if cmd.Method != "core.thread.send" || cmd.Definition == nil {
 		return cmd.Definition
 	}
@@ -99,7 +110,7 @@ func NewWithLogger(r *core.Runtime, identity Identity, proxy *aiproxy.Proxy, log
 		})
 	}
 	err := errors.Join(
-		threads(a, r, proxy != nil), threadEnvironment(a, r), library(a, r), agents(a, r), iterations(a, r), images(a, r), mail(a, r), modules(a, r), operations(a, r, manager),
+		threads(a, r, proxy != nil), threadEnvironment(a, r), library(a, r), agents(a, r), iterations(a, r), images(a, r), registries(a, r), mail(a, r), modules(a, r), operations(a, r, manager),
 		RegisterOperator(a.Registry, "daemon.status", nil, func(context.Context, struct{}) (Identity, error) { return identity, nil }),
 		RegisterOperator(a.Registry, "daemon.discover", nil, func(ctx context.Context, _ struct{}) (Catalog, error) { return a.discover(ctx, r) }),
 		proxyCommands(a, proxy, r),

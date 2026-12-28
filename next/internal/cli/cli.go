@@ -293,6 +293,10 @@ func (o options) execute(ctx context.Context, commands remote.Catalog, b remote.
 		return err
 	}
 	switch b.Definition.Path {
+	case "registry.login":
+		if err := registryInput(p, in, diagnostics); err != nil {
+			return err
+		}
 	case "module.config.get", "module.config.set", "module.config.validate", "module.config.edit":
 		return local.ModuleConfig(ctx, c.BaseDir, path, p, o.machine, in, out, diagnostics)
 	case "daemon.logs":

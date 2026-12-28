@@ -244,6 +244,8 @@ func TestSDKCatalogDispatch(t *testing.T) {
 	c := bindingServer(t, func(ctx context.Context, m string, p json.RawMessage) (any, error) {
 		version := core.Version
 		switch m {
+		case "core.registry.login", "core.registry.logout":
+			version = "1.15.0"
 		case "core.thread.history-page":
 			version = "1.14.0"
 		case "core.thread.archive", "core.thread.restore", "core.thread.list", "core.thread.page":
@@ -289,6 +291,9 @@ func TestSDKCatalogDispatch(t *testing.T) {
 			default:
 				t.Fatal(b.Method, field.Type)
 			}
+		}
+		if b.Method == "core.registry.login" {
+			p["password"] = "fixture"
 		}
 		binding := bindings[b.Method]
 		if b.Definition.Model == "operation" {

@@ -37,6 +37,8 @@ func define[P any](path, summary, args, watch string) (ck.Command, error) {
 
 func argument(path, key string) (string, string) {
 	switch key {
+	case "host":
+		return "Registry hostname with optional port", "ghcr.io"
 	case "permission":
 		return "Pending permission ID", "REQUEST"
 	case "choice":
@@ -89,6 +91,16 @@ func argument(path, key string) (string, string) {
 }
 
 func details(path string) (desc, suffix, related string, flags []ck.Option) {
+	switch path {
+	case "registry.login":
+		return "Enter the username and password or token when prompted. Use --username and --password-stdin for automation.", " --username operator", "registry.logout", []ck.Option{ck.Flag("username").Help("Registry username")}
+	case "registry.logout":
+		return "Remove the saved login on the selected daemon. Local images remain available.", "", "registry.login", nil
+	}
+	return commandDetails(path)
+}
+
+func commandDetails(path string) (desc, suffix, related string, flags []ck.Option) {
 	if strings.HasPrefix(path, "library.") || path == "thread.configure" || path == "thread.environment" {
 		return libraryDetails(path)
 	}
