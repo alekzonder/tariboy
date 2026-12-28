@@ -367,3 +367,103 @@ func TestThreadResourcesUncommittedCleanup(t *testing.T) {
 		}
 	}
 }
+
+func TestModuleThreadEnvironmentGrants(t *testing.T) {
+	ctx := t.Context()
+	base := t.TempDir()
+	r, err := Open(Options{BaseDir: base, RuntimeDir: t.TempDir(), ShimBin: "true", MailBin: "true", Environment: []string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	th, err := r.Threads.Create(ctx, ThreadConfig{Harness: "codex", PermissionMode: "default", CWD: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	item, err := r.Library.Save(ctx, ResourceDraft{SourceID: "my", Kind: "skill", Name: "review", Files: []ResourceFile{{Path: "SKILL.md", Content: "---\nname: review\ndescription: Check changes\n---\nTest."}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(base, "modules", "sample", "data")
+	if err = os.MkdirAll(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Rename(filepath.Join(base, "library", item.Ref.Path), filepath.Join(root, "review")); err != nil {
+		t.Fatal(err)
+	}
+	session := &module.Session{Context: ctx, Manifest: moduleproto.Manifest{Name: "sample"}}
+	host := &testModules{session: session}
+	r.Services.host = host
+	reg := r.moduleRegistry(session)
+	in := map[string]any{"ref": item.Ref, "directory": "review", "name": "review"}
+	var got ResourceRef
+	const method = "core.thread.prepare"
+	if reg.Call(ctx, method, in, &got) == nil {
+		t.Fatal("missing grant")
+	}
+	session.Manifest.Permissions.Methods = []string{method}
+	if err := reg.Call(ctx, method, in, &got); err != nil || got.SourceID != "module:sample:my" {
+		t.Fatal(got, err)
+	}
+	if reg.Call(ctx, "core.agent.prepare", in, nil) == nil {
+		t.Fatal("agent grant implied")
+	}
+	agentThread := th
+	agentThread.Agent = "example"
+	if _, err := r.Threads.resolveAddition(ctx, agentThread, got); err == nil {
+		t.Fatal("standalone grant crossed into agent thread")
+	}
+	if err := os.Symlink(filepath.Join(root, "review"), filepath.Join(root, "alias")); err != nil {
+		t.Fatal(err)
+	}
+	in["directory"] = "alias"
+	if reg.Call(ctx, method, in, nil) == nil {
+		t.Fatal("symlink accepted")
+	}
+	in["directory"] = "../review"
+	if reg.Call(ctx, method, in, nil) == nil {
+		t.Fatal("unsafe path")
+	}
+	file := filepath.Join(root, "review", "SKILL.md")
+	original, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(file, append(original, '!'), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Threads.resolveAddition(ctx, th, got); err == nil {
+		t.Fatal("edited selection accepted")
+	}
+	if err = os.WriteFile(file, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	change := EnvironmentChange{Add: []ResourceRef{got}}
+	session.Manifest.Permissions.Methods = nil
+	if _, err := r.Threads.Configure(ctx, th.ID, change); err == nil {
+		t.Fatal("revoked grant")
+	}
+	session.Manifest.Permissions.Methods = []string{method}
+	if _, err := r.Threads.Configure(ctx, th.ID, change); err != nil {
+		t.Fatal(err)
+	}
+	host.session = nil
+	if _, err := r.Threads.planResources(ctx, r.store.DB, th, nil); err != nil {
+		t.Fatal("existing connection requires provider", err)
+	}
+	if _, err := r.Threads.CreateWithEnvironment(ctx, th.Config, &change); err == nil {
+		t.Fatal("provider stopped")
+	}
+	host.session = &module.Session{Context: ctx, Manifest: session.Manifest}
+	if _, err := r.Threads.resolveAddition(ctx, th, got); err == nil {
+		t.Fatal("preparation survived restart")
+	}
+	in["directory"] = "review"
+	if err := r.moduleRegistry(host.session).Call(ctx, method, in, &got); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Threads.resolveAddition(ctx, th, got); err != nil {
+		t.Fatal(err)
+	}
+
+}

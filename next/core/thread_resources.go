@@ -449,10 +449,7 @@ func (s *Threads) collectResources(ctx context.Context, p *resourcePlan, t Threa
 			if ref.Kind == "mcp" && !slices.Contains(change.ApprovedMCP, ref) {
 				return errors.New("approve this MCP revision before connecting")
 			}
-			if s.r.Library == nil {
-				return harnesskit.ErrUnsupported
-			}
-			tree, err := s.r.Library.catalog.Resolve(ctx, ref, LibraryQuery{CWD: t.CWD})
+			tree, err := s.resolveAddition(ctx, t, ref)
 			if err != nil {
 				return err
 			}
