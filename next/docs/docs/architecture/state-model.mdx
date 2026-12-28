@@ -196,9 +196,10 @@ restart independently of the operator's `title`. An explicit native clear
 removes it. Missing metadata leaves it unchanged. Reading an unloaded
 history can refresh the cached name without creating a run. For new
 unnamed standalone Codex sessions, the shim asks Codex to generate a
-name from the first message in an ephemeral thread. It rechecks the main
-thread name before writing it with `thread/name/set`. Only the main
-thread's native name is cached. Native names
+name of up to 160 Unicode characters from the first message in an ephemeral
+thread. The TUI and Web UI show an ellipsis when the name does not fit.
+The shim rechecks the main thread name before writing it with
+`thread/name/set`. Only the main thread's native name is cached. Native names
 may contain private text. Tariboy never derives them from prompt previews.
 
 The nullable UTC timestamp `threads.archived_at` is separate from the

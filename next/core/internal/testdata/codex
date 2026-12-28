@@ -27,7 +27,7 @@ for line in sys.stdin:
   continue
  if m["method"]=="turn/start" and m["params"]["threadId"]=="aux":
   p=m["params"]
-  assert p["outputSchema"]["properties"]["title"]["maxLength"]==36
+  assert p["outputSchema"]["properties"]["title"]["maxLength"]==160
   with open("title-requests","a") as out: print(p["input"][0]["text"],file=out)
   reply(turn=dict(id="gen"))
   item=dict(type="agentMessage",text=json.dumps(dict(title="Уход за велосипедом")))

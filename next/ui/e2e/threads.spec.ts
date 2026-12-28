@@ -1095,3 +1095,28 @@ test("daemon settings save, reload, restart and read the selected log", async ({
     client.close();
   }
 });
+
+test("keeps the full thread title behind an ellipsis", async ({
+  page,
+  servers: { origin, a },
+}) => {
+  const title =
+    "Открытие внешних ссылок веб-интерфейса в отдельной вкладке браузера";
+  await a.thread.create({
+    title,
+    cwd: a.cwd,
+    harness: "opencode",
+    permission_mode: "default",
+  });
+  await page.goto(origin + "/w/default/threads");
+  const label = recentThreads(page).getByText(title, { exact: true });
+  const heading = page.locator(".messages h1");
+  await expect(label).toHaveCSS("text-overflow", "ellipsis");
+  await label.click();
+  await page.setViewportSize({ width: 375, height: 800 });
+  await expect(heading).toHaveText(title);
+  await expect(heading).toHaveCSS("text-overflow", "ellipsis");
+  expect(await heading.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(
+    true,
+  );
+});

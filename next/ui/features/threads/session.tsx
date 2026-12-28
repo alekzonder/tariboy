@@ -398,7 +398,7 @@ export function SessionSettings({
   return (
     <div className="studio-session" ref={root}>
       <div className="line">
-        <strong>
+        <strong className="thread-title">
           {thread.title || thread.native_title || "Thread #" + id}
         </strong>
         <Link

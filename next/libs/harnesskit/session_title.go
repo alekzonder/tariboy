@@ -18,6 +18,8 @@ func (s *Session) SessionTitle() *string {
 	return &title
 }
 
+const maxNativeTitleRunes = 160
+
 func nativeTitle(m object, key string) *string {
 	value, found := m[key]
 	text, ok := value.(string)
@@ -27,7 +29,7 @@ func nativeTitle(m object, key string) *string {
 	var b strings.Builder
 	n := 0
 	for _, r := range text {
-		if n >= 160 {
+		if n >= maxNativeTitleRunes {
 			break
 		}
 		if !unicode.IsPrint(r) {

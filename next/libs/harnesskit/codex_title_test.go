@@ -7,6 +7,8 @@ import (
 	"testing"
 )
 
+const generatedTitle = "Открытие внешних ссылок веб-интерфейса в отдельной вкладке"
+
 const titleServer = `exec python3 -c '
 import json,sys,os
 mode = os.environ["CASE"]
@@ -30,7 +32,9 @@ for line in sys.stdin:
     elif m=="turn/start":
         reply(turn=dict(id="helper"))
         emit("item/agentMessage/delta",threadId="aux",turnId="helper",delta="private")
-        text = "plain text" if mode=="invalid" else json.dumps(dict(title="Name"))
+        title = os.environ["TITLE"] if mode=="ok" else "Name"
+        if mode=="oversize": title = "я"*161
+        text = "plain text" if mode=="invalid" else json.dumps(dict(title=title))
         emit("item/completed",threadId="aux",turnId="helper",item=dict(type="agentMessage",text=text))
         emit("item/completed",threadId="aux",turnId="other",item=dict(type="agentMessage",text="foreign"))
         emit("turn/completed",threadId="aux",turn=dict(id="helper",status="failed" if mode=="failure" else "completed"))
@@ -50,10 +54,10 @@ for line in sys.stdin:
 '`
 
 func TestCodexTitleIsolation(t *testing.T) {
-	for _, mode := range []string{"ok", "invalid", "failure", "race", "named", "provider"} {
+	for _, mode := range []string{"ok", "oversize", "invalid", "failure", "race", "named", "provider"} {
 		t.Run(mode, func(t *testing.T) {
 			c := processFixture(t, "codex", "session", titleServer)
-			c.Env = append(c.Env, "CASE="+mode)
+			c.Env = append(c.Env, "CASE="+mode, "TITLE="+generatedTitle)
 			c.Proxy = &Proxy{BaseURL: "http://127.0.0.1:1/v1"}
 			s, err := Open(t.Context(), c)
 			if err != nil {
@@ -86,7 +90,7 @@ func TestCodexTitleIsolation(t *testing.T) {
 				t.Fatal(got)
 			}
 			if mode == "ok" || mode == "race" {
-				want := map[string]string{"ok": "Name", "race": "Existing"}[mode]
+				want := map[string]string{"ok": generatedTitle, "race": "Existing"}[mode]
 				if title := s.SessionTitle(); title == nil || *title != want {
 					t.Fatal(title)
 				}
