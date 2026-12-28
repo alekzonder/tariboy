@@ -32,6 +32,22 @@ and start with fresh [state](architecture/state-model.mdx). Remove
 old TARIBOY_* overrides from the launch environment. Never synthesize
 a VERSION marker. No data migration is provided.
 
+## Changes in 0.930.0
+
+Open a thread in the [web workspace](modules/ui.mdx) or
+[terminal](binaries/operator-cli.mdx) to read the newest page. Scroll up
+for older messages while new replies continue to arrive. Large histories
+can span multiple RPC frames. Individual events must still fit a page.
+
+The Library lets operators browse and edit resources, review Git changes
+and connect resources to threads and agents. Review MCP commands before
+connecting them. Core migration 6 adds thread resources. Back up the
+database before upgrading.
+
+Install the matching [UI Host](modules/ui.mdx#get-the-package) separately.
+Restart open terminal clients and reload browser tabs. Existing shims keep
+their previous history limits until the next session launch.
+
 ## Changes in 0.929.2
 
 Codex uses a persistent WebSocket through the local AI proxy on standard
