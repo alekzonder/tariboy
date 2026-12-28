@@ -212,7 +212,9 @@ an older unloaded thread can recover its title during the history read.
 Title changes appear on the next workspace refresh. The operator RPC
 returns the editable `title` and optional `native_title` separately.
 
-Opening a thread loads its native history, even when unloaded. Returning
+Opening a thread loads the newest page of native history, even when unloaded.
+Scroll up near the top with the wheel or Page Up for one earlier page.
+Live replies continue to arrive while the page loads. Returning
 to an unchanged thread reuses the loaded history. Reading history sends no
 prompt. Availability depends on the harness and session. During an OpenCode
 turn the workspace loads earlier messages once the turn finishes.

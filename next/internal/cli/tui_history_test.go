@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -9,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/alekzonder/tariboy/next/core"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
+	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
 func TestTUIScroll(t *testing.T) {
@@ -559,5 +562,144 @@ func TestTUIPersistentThreadPrompt(t *testing.T) {
 	m.finishSend(sel, "declined", errors.New("Code: iteration.busy"))
 	if strings.Contains(m.feed.GetContent(), "declined") || m.input.Value() != "declined" {
 		t.Fatal("rejected prompt should return to editor", m.feed.GetContent())
+	}
+}
+
+func TestTUIPagedHistory(t *testing.T) {
+	var th core.Thread
+	th.ID, th.SessionID, th.RunID, th.History = "a", "s", "r", harnesskit.Supported
+	older := harnesskit.Event{Kind: "message", ItemID: "old", Text: strings.Repeat("before\n", 50)}
+	head := harnesskit.Event{Kind: "message", ItemID: "new", Text: "anchor" + strings.Repeat("\nline", 80)}
+	var reg rpckit.Registry
+	reg.SetFallback(func(ctx context.Context, method string, params json.RawMessage) (any, error) {
+		switch method {
+		case "core.thread.get":
+			return th, nil
+		case "core.thread.history-page":
+			var p map[string]string
+			if json.Unmarshal(params, &p) != nil || p["id"] != "a" || p["run_id"] != "r" {
+				t.Errorf("wrong scope %s", params)
+			}
+			if _, ok := p["cursor"]; !ok {
+				return map[string]any{"events": timeline{head}, "next": "back"}, nil
+			}
+			if p["cursor"] != "back" {
+				t.Errorf("wrong cursor %s", params)
+			}
+			return map[string]any{"events": timeline{older, {Kind: "tool", ItemID: "exec", Detail: "$ pwd"}}}, nil
+		default:
+			return nil, errors.New(method)
+		}
+	})
+	v := threadView{id: "a", client: liveCore(t, &reg).Thread}
+	m := navModel(t)
+	a := target{"thread", "a"}
+	m.open(a)
+	s, err := v.snapshot(t.Context(), core.ThreadBatch{RunID: "r", Seq: 2, Events: timeline{older, head}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.receive(streamUpdate{epoch: m.epoch, data: s})
+	if feed := m.feed.GetContent(); !m.feed.AtBottom() || strings.Contains(feed, "before") || strings.Count(feed, "anchor") != 1 {
+		t.Fatal("expected only newest page", feed)
+	}
+	load := pressKey(m, tea.KeyHome, tea.ModCtrl)
+	if load == nil || pressKey(m, tea.KeyUp, tea.ModShift) != nil {
+		t.Fatal("expected one older read")
+	}
+	m.receive(streamUpdate{epoch: m.epoch, data: core.ThreadBatch{RunID: "r", Seq: 3, Events: timeline{{Kind: "delta", Text: "live now"}}}})
+	if !strings.Contains(m.feed.GetContent(), "live now") || m.unread != 1 {
+		t.Fatal("live output blocked")
+	}
+	before := m.feed.View()
+	m.update(load())
+	if m.feed.View() != before || m.unread != 1 || !strings.Contains(m.feed.GetContent(), "before") || m.cursorRPC.After != 3 {
+		t.Fatal("lost anchor, live cursor or unread count", m.feed.View())
+	}
+	if pressKey(m, tea.KeyHome, tea.ModCtrl) != nil {
+		t.Fatal("read beyond last page")
+	}
+	cached := s
+	cached.cached = true
+	cached.history = nil
+	cached.batch.Events = nil
+	m.receive(streamUpdate{epoch: m.epoch, data: cached})
+	if pressKey(m, tea.KeyHome, tea.ModCtrl) != nil {
+		t.Fatal("reconnect reused a consumed cursor")
+	}
+	m.open(a)
+	m.receive(streamUpdate{epoch: m.epoch, data: s})
+	m.feed.GotoTop()
+	_, wheel := m.update(tea.MouseWheelMsg{X: m.width - 1, Button: tea.MouseWheelUp})
+	if wheel == nil {
+		t.Fatal("wheel did not request history")
+	}
+	late := wheel()
+	m.open(target{"thread", "b"})
+	m.update(late)
+	if strings.Contains(m.feed.GetContent(), "before") {
+		t.Fatal("stale page applied")
+	}
+	s.batch.Events = nil
+	s.history = timeline{{Kind: "result", ItemID: "exec", Status: "completed"}, {Kind: "message", Text: "short"}}
+	m.open(a)
+	m.receive(streamUpdate{epoch: m.epoch, data: s})
+	m.feed.GotoBottom()
+	short := pressKey(m, tea.KeyPgUp)
+	if short == nil {
+		t.Fatal("short page cannot scroll")
+	}
+	m.update(short())
+	if len(m.tools) != 1 || m.tools[0].event.Detail != "$ pwd" || m.tools[0].event.Kind != "result" {
+		t.Fatal("split tool and result", m.tools)
+	}
+	if m.feed.AtBottom() || !strings.Contains(m.feed.View(), "before") {
+		t.Fatal("short page did not scroll into older history")
+	}
+}
+
+func TestTUIHistoryLegacyFallback(t *testing.T) {
+	var reg rpckit.Registry
+	reg.SetFallback(func(ctx context.Context, method string, params json.RawMessage) (any, error) {
+		switch method {
+		case "core.thread.get":
+			var th core.Thread
+			th.SessionID, th.History = "s", harnesskit.Supported
+			return th, nil
+		case "core.thread.history-page":
+			return nil, &rpckit.Error{Code: rpckit.IncompatibleAPI}
+		case "core.thread.history":
+			return timeline{{Kind: "message", Text: "legacy"}}, nil
+		default:
+			return nil, errors.New(method)
+		}
+	})
+	v := threadView{id: "a", client: liveCore(t, &reg).Thread}
+	s, err := v.snapshot(t.Context(), core.ThreadBatch{})
+	if err != nil || len(s.history) != 1 || s.history[0].Text != "legacy" {
+		t.Fatal(err, s)
+	}
+}
+
+func TestTUIInvalidHistoryCursor(t *testing.T) {
+	var reg rpckit.Registry
+	reg.SetFallback(func(context.Context, string, json.RawMessage) (any, error) {
+		return nil, &rpckit.Error{Code: -32602, Message: "Invalid history cursor"}
+	})
+	var th core.Thread
+	th.ID, th.SessionID, th.Status, th.UpdatedAt = "a", "s", "unloaded", time.Now()
+	m := navModel(t)
+	m.replaceRows([]sessionRow{threadRow(th)})
+	m.open(m.sessions[0].target)
+	s := threadSnapshot{thread: th, history: timeline{{Kind: "message", Text: "cached"}}}
+	cursor := "invalid"
+	s.older.ctx, s.older.client, s.older.params.Cursor = t.Context(), liveCore(t, &reg).Thread, &cursor
+	m.receive(streamUpdate{epoch: m.epoch, data: s})
+	m.update(pressKey(m, tea.KeyPgUp)())
+	if !strings.Contains(m.View().Content, "F5") || pressKey(m, tea.KeyPgUp) != nil {
+		t.Fatal("expected reload for stale cursor", m.View().Content)
+	}
+	if pressKey(m, tea.KeyF5) == nil || !m.waitingForHistory() {
+		t.Fatal("F5 did not request fresh history")
 	}
 }

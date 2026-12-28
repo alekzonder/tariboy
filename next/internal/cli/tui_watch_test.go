@@ -335,12 +335,12 @@ func openActiveSession(t *testing.T, status string) {
 				snapshot.Status = "ready"
 			}
 			return snapshot, nil
-		case "core.thread.history":
+		case "core.thread.history-page":
 			if status == "ready" && !done.Load() {
 				return nil, &rpckit.Error{Code: -32000, Data: json.RawMessage(`{"error":{"code":"thread.busy","message":"Session busy"}}`)}
 			}
 			reads.Add(1)
-			return []harnesskit.Event{{Kind: "message", Text: "before"}}, nil
+			return map[string]any{"events": []harnesskit.Event{{Kind: "message", Text: "before"}}}, nil
 		}
 		t.Error(method)
 		return nil, context.Canceled
