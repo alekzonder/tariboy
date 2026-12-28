@@ -13,18 +13,23 @@ import (
 func (s *server) register(reg *rpckit.Registry) (moduleproto.Contract, error) {
 	var api rpckit.Registry
 	if err := errors.Join(
-		rpckit.Register(&api, "catalog.list", s.List),
-		rpckit.Register(&api, "catalog.save", s.Save),
-		rpckit.Register(&api, "catalog.copy", s.Copy),
-		rpckit.Register(&api, "catalog.inspect", s.Inspect),
-		rpckit.Register(&api, "catalog.commit", s.Commit),
-		rpckit.Register(&api, "catalog.push", s.Push),
-		rpckit.Register(&api, "catalog.prepare", s.prepare),
-		rpckit.Register(&api, "source.add", s.AddSource),
-		rpckit.Register(&api, "source.refresh", s.Refresh),
-		rpckit.Register(&api, "source.remove", s.RemoveSource),
-		rpckit.Register(&api, "image.from-thread", s.draft),
-		rpckit.Register(&api, "image.build", s.build),
+		register(&api, "prompt.show", s.showPrompt),
+		register(&api, "prompt.create", s.createPrompt),
+		register(&api, "prompt.edit", s.editPrompt),
+		register(&api, "prompt.copy", s.copyPrompt),
+		register(&api, "prompt.delete", s.deletePrompt),
+		register(&api, "catalog.list", s.List),
+		register(&api, "catalog.save", s.Save),
+		register(&api, "catalog.copy", s.Copy),
+		register(&api, "catalog.inspect", s.Inspect),
+		register(&api, "catalog.commit", s.Commit),
+		register(&api, "catalog.push", s.Push),
+		register(&api, "catalog.prepare", s.prepare),
+		register(&api, "source.add", s.AddSource),
+		register(&api, "source.refresh", s.Refresh),
+		register(&api, "source.remove", s.RemoveSource),
+		register(&api, "image.from-thread", s.draft),
+		register(&api, "image.build", s.build),
 	); err != nil {
 		return moduleproto.Contract{}, err
 	}
@@ -38,19 +43,31 @@ func (s *server) register(reg *rpckit.Registry) (moduleproto.Contract, error) {
 			}
 			var out json.RawMessage
 			if err := api.Call(ctx, binding.Method, in.Params, &out); err != nil {
-				return nil, &rpckit.Error{Code: -32010, Message: publicMessage(err)}
+				return nil, err
 			}
 			return out, nil
 		}); err != nil {
 			return moduleproto.Contract{}, err
 		}
 	}
-	return moduleproto.NewContract(manifest, "1.0.0", api.Methods())
+	return moduleproto.NewContract(manifest, "1.1.0", api.Methods())
 }
 
+// Encode safe errors before the inner RPC dispatch masks ordinary Go errors.
+func register[P, R any](api *rpckit.Registry, method string, fn func(context.Context, P) (R, error)) error {
+	return rpckit.Register(api, method, func(ctx context.Context, in P) (R, error) {
+		result, err := fn(ctx, in)
+		if err == nil {
+			return result, nil
+		}
+		message := publicMessage(err)
+		data, _ := json.Marshal(map[string]any{"error": map[string]string{"code": "library.rejected", "message": message, "level": "error"}})
+		return result, &rpckit.Error{Code: -32010, Message: message, Data: data}
+	})
+}
 func publicMessage(err error) string {
 	switch err.Error() {
-	case "source registry unavailable", "unknown Source", "unsupported source options", "invalid registry reference", "invalid Git address or branch", "invalid archive URL",
+	case "prompt unavailable or revision changed", "only local prompts can be changed", "invalid prompt or too large for RPC", "local prompt already exists", "source registry unavailable", "unknown Source", "unsupported source options", "invalid registry reference", "invalid Git address or branch", "invalid archive URL",
 		"choose an existing directory under TARIBOY_BASE_DIR/modules/library/data/sources with the requested access", "unknown source type", "cannot register Source", "directory unavailable", "confirm source removal",
 		"cannot access My Library", "absolute working directory required", "resource contains unsafe paths", "resource details exceed response limit", "draft needs files",
 		"editing requires an expected revision", "new skills directory would hide existing resources", "edit only SKILL.md at a checkout root", "cannot record copy origin",

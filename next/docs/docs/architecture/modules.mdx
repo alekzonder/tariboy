@@ -91,6 +91,13 @@ Refresh the catalog before serving assets and retire snapshots when their
 descriptors disappear or change. Never publish local paths. Only install
 trusted packages. JavaScript from a module shares the application's access.
 
+## Reading command text
+
+One required, non-repeating string flag per command can declare
+`"stdin": true`. Passing a single dash as its value reads UTF-8 from
+the operator's standard input. The module receives ordinary string data.
+The provider cannot specify a local file or a default for the flag.
+
 ## Background commands
 
 An operation binding declares a typed command, stage identifiers with

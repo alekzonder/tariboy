@@ -31,6 +31,21 @@ tariboy --json library prepare --ref "$skill" | python3 -c 'import json,sys; ass
 mkdir -p "$TARIBOY_BASE_DIR/modules/library/data/sources/demo"
 tariboy --json library source add --name demo --kind dir --address "$TARIBOY_BASE_DIR/modules/library/data/sources/demo"
 tariboy --json library list --kind skill
+prompt_ref() {
+    python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["ref"]))'
+}
+original="$TARIBOY_BASE_DIR/modules/library/data/sources/demo/prompts"
+mkdir "$original"
+printf '%s\n' --- 'name: review' --- 'Review $skill' > "$original/review.md"
+remote=$(tariboy --json library list --kind prompt | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["entries"][0]["ref"]))')
+local_ref=$(tariboy --json library prompt copy --ref "$remote" | prompt_ref)
+edited=$(printf 'Local edit\n' | tariboy --json library prompt edit --ref "$local_ref" --body - | prompt_ref)
+tariboy --json library prompt show --ref "$edited" | python3 -c 'import json,sys; assert json.load(sys.stdin)["body"] == "Local edit\n"'
+if tariboy --json library prompt delete --ref "$local_ref" 2>"$tmp/conflict"; then exit 1; fi
+grep -q "revision changed" "$tmp/conflict" || { cat "$tmp/conflict"; exit 1; }
+tariboy --json library prompt delete --ref "$edited"
+tariboy --json library prompt show --ref "$remote" | python3 -c 'import json,sys; assert json.load(sys.stdin)["body"] == "Review $skill\n"'
+tariboy --json library prompt create --name example --description Example --body 'Test this.'
 ref=$(tariboy --json library save --source-id my --kind image-source --name demo --files '[{"path":"Tariboyfile.yaml","content":"schema_version: 4\nskills:\n  - dir: ./skills/review\n"},{"path":"skills/review/SKILL.md","content":"---\nname: review\ndescription: Check changes\n---\nReview."}]' | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["ref"]))')
 tariboy --json library image build --ref "$ref" --name demo --tag trial
 tariboy --json image inspect demo:trial

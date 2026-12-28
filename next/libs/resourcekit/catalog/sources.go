@@ -209,3 +209,15 @@ func (c *Catalog) writable(ctx context.Context, id string) (source, error) {
 	}
 	return source{LibrarySource: registered(*s), store: *s}, nil
 }
+
+// FileRoot resolves only registered file sources and My Library.
+func (c *Catalog) FileRoot(id string) (string, error) {
+	if id == "my" {
+		return c.myStore().Source, nil
+	}
+	_, s, err := c.registration(id)
+	if err != nil || s.Kind == stores.KindRegistry {
+		return "", errors.New("unknown file source")
+	}
+	return c.Registry.Root(*s), nil
+}

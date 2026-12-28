@@ -2,10 +2,10 @@
   "openrpc": "1.4.0",
   "info": {
     "title": "library",
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   "x-tariboy-apis": {
-    "library": "1.0.0"
+    "library": "1.1.0"
   },
   "methods": [
     {
@@ -609,6 +609,251 @@
       ]
     },
     {
+      "name": "library.prompt.copy",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "ref",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/library.prompt.ResourceRef"
+          }
+        },
+        {
+          "name": "name",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/library.prompt.LibraryEntry"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "library.prompt.create",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "body",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "description",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/library.prompt.LibraryEntry"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "library.prompt.delete",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "ref",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/library.prompt.ResourceRef"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/library.prompt.LibraryEntry"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "library.prompt.edit",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "body",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "ref",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/library.prompt.ResourceRef"
+          }
+        },
+        {
+          "name": "description",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/library.prompt.LibraryEntry"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
+      "name": "library.prompt.show",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "ref",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/library.prompt.ResourceRef"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/library.prompt.promptDetail"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32000,
+          "message": "Application error"
+        },
+        {
+          "code": -32003,
+          "message": "Access denied or provider unavailable"
+        },
+        {
+          "code": -32005,
+          "message": "Incompatible API"
+        }
+      ],
+      "x-tariboy-transports": [
+        "http",
+        "ws"
+      ]
+    },
+    {
       "name": "library.source.add",
       "paramStructure": "by-name",
       "params": [
@@ -1145,6 +1390,76 @@
         },
         "required": [
           "digest"
+        ],
+        "type": "object"
+      },
+      "library.prompt.LibraryEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ref": {
+            "$ref": "#/components/schemas/library.prompt.ResourceRef"
+          },
+          "status": {
+            "type": "string"
+          },
+          "writable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ref",
+          "name",
+          "status",
+          "writable"
+        ],
+        "type": "object"
+      },
+      "library.prompt.ResourceRef": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "kind",
+          "path",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "library.prompt.promptDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "entry": {
+            "$ref": "#/components/schemas/library.prompt.LibraryEntry"
+          }
+        },
+        "required": [
+          "entry",
+          "body"
         ],
         "type": "object"
       },

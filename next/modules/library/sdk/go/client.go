@@ -7,7 +7,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/rpckit/sdk"
 )
 
-const Version = "1.0.0"
+const Version = "1.1.0"
 
 type SchemaLibraryCatalogFileChange struct {
 	Path   string `json:"path"`
@@ -97,6 +97,24 @@ type SchemaLibraryImageResourceRef struct {
 type SchemaLibraryImageBuildResult struct {
 	Digest string `json:"digest"`
 }
+type SchemaLibraryPromptLibraryEntry struct {
+	Command     *string                        `json:"command,omitempty"`
+	Description *string                        `json:"description,omitempty"`
+	Name        string                         `json:"name"`
+	Ref         SchemaLibraryPromptResourceRef `json:"ref"`
+	Status      string                         `json:"status"`
+	Writable    bool                           `json:"writable"`
+}
+type SchemaLibraryPromptResourceRef struct {
+	Kind     string `json:"kind"`
+	Path     string `json:"path"`
+	Revision string `json:"revision"`
+	SourceId string `json:"source_id"`
+}
+type SchemaLibraryPromptPromptDetail struct {
+	Body  string                          `json:"body"`
+	Entry SchemaLibraryPromptLibraryEntry `json:"entry"`
+}
 type SchemaLibrarySourceLibrarySource struct {
 	Branch   *string `json:"branch,omitempty"`
 	Harness  *string `json:"harness,omitempty"`
@@ -173,6 +191,31 @@ type ImageFromThreadParams struct {
 	Resources    *[]SchemaLibraryImageResourceRef `json:"resources,omitempty"`
 }
 type ImageFromThreadResult SchemaLibraryImageResourceDraft
+type PromptCopyParams struct {
+	Name *string                        `json:"name,omitempty"`
+	Ref  SchemaLibraryPromptResourceRef `json:"ref"`
+}
+type PromptCopyResult SchemaLibraryPromptLibraryEntry
+type PromptCreateParams struct {
+	Body        string  `json:"body"`
+	Description *string `json:"description,omitempty"`
+	Name        string  `json:"name"`
+}
+type PromptCreateResult SchemaLibraryPromptLibraryEntry
+type PromptDeleteParams struct {
+	Ref SchemaLibraryPromptResourceRef `json:"ref"`
+}
+type PromptDeleteResult SchemaLibraryPromptLibraryEntry
+type PromptEditParams struct {
+	Body        string                         `json:"body"`
+	Description *string                        `json:"description,omitempty"`
+	Ref         SchemaLibraryPromptResourceRef `json:"ref"`
+}
+type PromptEditResult SchemaLibraryPromptLibraryEntry
+type PromptShowParams struct {
+	Ref SchemaLibraryPromptResourceRef `json:"ref"`
+}
+type PromptShowResult SchemaLibraryPromptPromptDetail
 type SourceAddParams struct {
 	Address  string  `json:"address"`
 	Branch   *string `json:"branch,omitempty"`
@@ -195,6 +238,7 @@ type SourceRemoveResult SchemaLibrarySourceLibrarySource
 type Client struct {
 	Catalog CatalogClient
 	Image   ImageClient
+	Prompt  PromptClient
 	Source  SourceClient
 }
 type CatalogClient struct {
@@ -252,6 +296,36 @@ func (v ImageClient) FromThread(ctx context.Context, p ImageFromThreadParams) (I
 	return out, err
 }
 
+type PromptClient struct {
+	c sdk.Caller
+}
+
+func (v PromptClient) Copy(ctx context.Context, p PromptCopyParams) (PromptCopyResult, error) {
+	var out PromptCopyResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "library.prompt.copy", p, &out)
+	return out, err
+}
+func (v PromptClient) Create(ctx context.Context, p PromptCreateParams) (PromptCreateResult, error) {
+	var out PromptCreateResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "library.prompt.create", p, &out)
+	return out, err
+}
+func (v PromptClient) Delete(ctx context.Context, p PromptDeleteParams) (PromptDeleteResult, error) {
+	var out PromptDeleteResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "library.prompt.delete", p, &out)
+	return out, err
+}
+func (v PromptClient) Edit(ctx context.Context, p PromptEditParams) (PromptEditResult, error) {
+	var out PromptEditResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "library.prompt.edit", p, &out)
+	return out, err
+}
+func (v PromptClient) Show(ctx context.Context, p PromptShowParams) (PromptShowResult, error) {
+	var out PromptShowResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "library.prompt.show", p, &out)
+	return out, err
+}
+
 type SourceClient struct {
 	c sdk.Caller
 }
@@ -275,6 +349,7 @@ func NewClient(c sdk.Caller) *Client {
 	var v Client
 	v.Catalog.c = c
 	v.Image.c = c
+	v.Prompt.c = c
 	v.Source.c = c
 	return &v
 }

@@ -296,6 +296,7 @@ type SchemaCoreModuleField struct {
 	Repeatable  *bool            `json:"repeatable,omitempty"`
 	Required    *bool            `json:"required,omitempty"`
 	Short       *string          `json:"short,omitempty"`
+	Stdin       *bool            `json:"stdin,omitempty"`
 	Type        string           `json:"type"`
 }
 type SchemaCoreModuleInfo struct {
@@ -556,6 +557,7 @@ type SchemaDaemonDiscoverField struct {
 	Repeatable  *bool            `json:"repeatable,omitempty"`
 	Required    *bool            `json:"required,omitempty"`
 	Short       *string          `json:"short,omitempty"`
+	Stdin       *bool            `json:"stdin,omitempty"`
 	Type        string           `json:"type"`
 }
 type SchemaDaemonDiscoverMethod struct {

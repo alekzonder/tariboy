@@ -87,7 +87,7 @@ function setup(mode = "editor") {
     connection: () => ({
       status: "connected",
       profileId: "p1",
-      apis: { core: "1.13.0", library: "1.0.0" },
+      apis: { core: "1.13.0", library: "1.1.0" },
     }),
     rpc: () => rpc,
     threadAttachments: () => ({

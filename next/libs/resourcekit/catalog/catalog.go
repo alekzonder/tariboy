@@ -75,6 +75,7 @@ type LibraryPage struct {
 
 type Catalog struct {
 	Registry    stores.Registry
+	PromptEntry func(id, root, name string) (LibraryEntry, error)
 	LocalImages func(context.Context) ([]imgstore.Entry, error)
 	NativeDirs  func(context.Context, string) (SkillDirs, error)
 	base        paths.Home
@@ -300,6 +301,21 @@ func (t Tree) body(path string) []byte {
 // visit restricts resolution to inventory entries, never a caller-provided path.
 func (c *Catalog) visit(ctx context.Context, s source, q LibraryQuery, path string, fn func(Tree) bool) error {
 	inv, problem := c.inventory(s)
+	if path == "" && c.PromptEntry != nil && (q.Kind == "" || q.Kind == "prompt") {
+		for _, row := range inv.Prompts {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			entry, err := c.PromptEntry(s.ID, c.Registry.Root(s.store), row.Name)
+			if err != nil {
+				problem = errors.New("invalid or inaccessible prompt skipped")
+				continue
+			}
+			if !fn(Tree{Entry: entry}) {
+				return problem
+			}
+		}
+	}
 	root := c.Registry.Root(s.store)
 	row := func(kind, dir string) bool {
 		if q.Kind != "" && q.Kind != kind {

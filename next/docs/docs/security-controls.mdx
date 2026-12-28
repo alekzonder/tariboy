@@ -51,6 +51,9 @@ write access to both sources and snapshots throughout the session.
 An explicit connection to a persistent session also applies to future
 automatic runs. Text, draft selections and history reads grant no approval.
 
+Treat prompt text from other sources as untrusted. Read it before sending.
+Library lets you edit or delete only local copies, even for writable Git sources.
+
 Keep credentials out of source URLs, arguments and files. New directory
 registrations require existing absolute paths below `TARIBOY_BASE_DIR/modules/library/data/sources`,
 without links or Git metadata.

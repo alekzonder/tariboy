@@ -32,9 +32,11 @@ type server struct {
 
 func newServer(root string) *server {
 	c := library.New(root, nil)
+	s := &server{Catalog: c, root: root}
+	c.PromptEntry = s.promptEntry
 	c.LocalImages = localImages
 	c.NativeDirs = nativeDirs
-	return &server{Catalog: c, root: root}
+	return s
 }
 
 func main() {

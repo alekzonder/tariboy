@@ -131,7 +131,7 @@ function setup() {
     connection: () => ({
       status: "connected",
       profileId: state.profileId,
-      apis: { core: "1.13.0", library: state.compatible ? "1.0.0" : undefined },
+      apis: { core: "1.13.0", library: state.compatible ? "1.1.0" : undefined },
     }),
     rpc: () => ({ call }),
     useRead: (
@@ -470,4 +470,16 @@ test("preparing a skill cannot authorize an unrelated MCP or a changed revision"
     call.mockResolvedValue({ ...expected, ...change });
     await expect(prepare({ ref })).rejects.toThrow(/selection/);
   }
+});
+
+test("a newer catalog kind leaves known resources usable", () => {
+  const { entries, update } = setup();
+  entries.push({
+    ...entries[0],
+    name: "future item",
+    ref: { ...entries[0].ref, kind: "future" },
+  });
+  update();
+  expect(screen.queryByText("future item")).toBeNull();
+  click(/code-review.*My Library/);
 });

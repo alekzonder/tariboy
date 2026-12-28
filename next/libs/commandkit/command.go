@@ -34,6 +34,7 @@ type Field struct {
 	Help        string          `json:"help,omitempty"`
 	Positional  bool            `json:"positional,omitempty"`
 	Required    bool            `json:"required,omitempty"`
+	Stdin       bool            `json:"stdin,omitempty"`
 	NumericBool bool            `json:"numeric_bool,omitempty"`
 	Repeatable  bool            `json:"repeatable,omitempty"`
 	Enum        []string        `json:"enum,omitempty"`
@@ -221,7 +222,14 @@ func (c Command) Validate() error {
 	}
 	names := map[string]bool{"--help": true, "-h": true, "--debug": true, "--verbose": true, "-v": true, "--json": true, "--detach": true, "--watch": true}
 	optional := false
+	stdin := false
 	for _, f := range c.Fields {
+		if f.Stdin {
+			if stdin {
+				return errors.New("stdin requires a single required string flag")
+			}
+			stdin = true
+		}
 		if err := f.validate(); err != nil {
 			return err
 		}
@@ -245,6 +253,9 @@ func (c Command) Validate() error {
 }
 
 func (f Field) validate() error {
+	if f.Stdin && (f.Type != "string" || !f.Required || f.Repeatable || f.Positional || len(f.Enum) > 0) {
+		return errors.New("stdin requires a required string flag")
+	}
 	if !keyPattern.MatchString(f.Key) || !keyPattern.MatchString(f.Name) || f.Short != "" && !shortPattern.MatchString(f.Short) || !safeText(f.Help) {
 		return errors.New("invalid parameter name or help")
 	}

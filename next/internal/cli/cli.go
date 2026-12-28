@@ -11,6 +11,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/alekzonder/tariboy/next/internal/cli/local"
 	"github.com/alekzonder/tariboy/next/internal/cli/remote"
@@ -224,10 +225,30 @@ func (o options) runBinding(ctx context.Context, commands remote.Catalog, key st
 	if err != nil {
 		return usage(o, err, commands, key)
 	}
+	if err := readTextInput(b.Definition, params, in); err != nil {
+		return usage(o, err, commands, key)
+	}
 	if err := prepareArgs(key, params); err != nil {
 		return usage(o, err, commands, key)
 	}
 	return o.execute(ctx, commands, b, params, in, out, diagnostics)
+}
+
+func readTextInput(c ck.Command, params map[string]any, in io.Reader) error {
+	for _, f := range c.Fields {
+		if !f.Stdin || params[f.Key] != "-" {
+			continue
+		}
+		if in == nil {
+			return errors.New("missing standard input")
+		}
+		data, err := io.ReadAll(io.LimitReader(in, rpckit.MaxMessageSize))
+		if err != nil || len(data) >= rpckit.MaxMessageSize || !utf8.Valid(data) {
+			return errors.New("expected UTF-8 input under 1 MiB")
+		}
+		params[f.Key] = string(data)
+	}
+	return nil
 }
 
 func prepareArgs(key string, p map[string]any) error {
