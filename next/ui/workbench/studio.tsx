@@ -10,7 +10,6 @@ import {
   useAgentActivity,
   type AgentRow,
 } from "../features/threads/agents/activity";
-import { LibraryLink } from "../features/threads/library";
 import { useThreadPages } from "../features/threads/pages";
 import { useAgentInspector, type useLayout } from "./inspector";
 import { AgentInspector } from "../features/threads/agents/history";
@@ -43,9 +42,10 @@ import {
   useServers,
   useWatch,
   serverName,
+  ContextSlot,
 } from "@tariboy/ui-sdk";
 import type { CoreThreadGetResult } from "@tariboy/core-client";
-import type { FirstResources } from "../features/threads/library/environment";
+import type { FirstResources } from "../features/threads/environment";
 import type { FirstAttachments } from "../features/threads/attachments";
 import {
   Thread,
@@ -345,7 +345,7 @@ function Rail({
         <Bot />
         All agents<small aria-hidden>{agents.rows.length}</small>
       </Link>
-      <LibraryLink cwd={current?.cwd} />
+      <ContextSlot name="sidebar.links" value={{ cwd: current?.cwd }} />
       {apiAvailable?.({ api: "core", version: archiveVersion }) && (
         <ArchiveLink />
       )}
@@ -616,7 +616,7 @@ export function Studio({
     if (
       (screen === "core.thread" ||
         screen === "core.agent" ||
-        screen === "core.library") &&
+        !screen.startsWith("core.")) &&
       serverId &&
       target.serverIds.includes(serverId) &&
       target.id === workspaceId

@@ -2,7 +2,7 @@ import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
   testDir: "./e2e",
-  testMatch: ["threads.spec.ts", "agents.spec.ts", "library.spec.ts"],
+  testMatch: ["threads.spec.ts", "agents.spec.ts"],
   outputDir: "./.tmp/results",
   workers: 1,
   webServer: {

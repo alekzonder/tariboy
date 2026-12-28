@@ -5,6 +5,7 @@ import {
   BookOpen,
   Box,
   ChevronRight,
+  FileText,
   Plug,
   Plus,
   RefreshCw,
@@ -19,11 +20,27 @@ import { libraryInspect, type Entry, type Source, type Done } from "./api";
 import { SourceForm, Sources, SourceTools, sourceTypes } from "./sources";
 import { Editor, NewResource } from "./editor";
 import { Copy, GitPublish, ImageAction, LocalImage } from "./publish";
+import { Prompt } from "./prompt";
 import { Connect } from "./connect";
 
-const kinds = { skill: "Skills", "image-source": "Agent images", mcp: "MCP" };
-const titles = { skill: "skill", "image-source": "image", mcp: "MCP" };
-const icons = { skill: BookOpen, mcp: Plug, "image-source": Box };
+const kinds = {
+  skill: "Skills",
+  prompt: "Prompts",
+  "image-source": "Agent images",
+  mcp: "MCP",
+};
+const titles = {
+  skill: "skill",
+  prompt: "prompt",
+  "image-source": "image",
+  mcp: "MCP",
+};
+const icons = {
+  skill: BookOpen,
+  prompt: FileText,
+  mcp: Plug,
+  "image-source": Box,
+};
 type Kind = keyof typeof kinds;
 const kindOf = (e: Entry): Kind =>
   e.ref.kind === "image" ? "image-source" : (e.ref.kind as Kind);
@@ -62,6 +79,7 @@ type Page =
   | "extend"
   | "";
 export function Catalog(props: Props) {
+  const types = Object.keys(kinds) as Kind[];
   const {
     loading,
     serverId,
@@ -157,7 +175,7 @@ export function Catalog(props: Props) {
           {picker}
         </div>
         <div className="lib-actions">
-          {(Object.keys(kinds) as Kind[]).map((k) => (
+          {types.map((k) => (
             <Button
               id={"new-" + k}
               variant={k === "skill" ? "action" : "outlined"}
@@ -203,7 +221,23 @@ export function Catalog(props: Props) {
               {notice}
             </p>
           )}
-          {form === "add" ? (
+          {form === "prompt" || selected?.ref.kind === "prompt" ? (
+            <Prompt
+              key={JSON.stringify([selected?.ref, form])}
+              source={selected && origin(selected)?.name}
+              entry={selected}
+              entries={entries}
+              done={done}
+              serverId={serverId}
+              back={back}
+              remove={() => {
+                open();
+                refresh();
+              }}
+              edit={!!form}
+              onEdit={() => show("edit")}
+            />
+          ) : form === "add" ? (
             <SourceForm
               sources={sources}
               serverId={serverId}
@@ -279,7 +313,7 @@ export function Catalog(props: Props) {
                 )
               )}
               <div className="agent-tabs">
-                {["All", ...Object.values(kinds)].map((k) => (
+                {["All", ...types.map((k) => kinds[k])].map((k) => (
                   <Button
                     aria-pressed={filter === k}
                     key={k}

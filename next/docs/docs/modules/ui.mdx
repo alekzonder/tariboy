@@ -121,7 +121,10 @@ launch starts a new conversation. See [execution modes](../architecture/iteratio
 
 ## Library
 
-Enable the [Library module](index.mdx#library) on the server. The API version is independent
+Enable the [Library module](index.mdx#library) on the UI Host and on each server
+where you want to use its resources. The host supplies the extension and the
+selected server supplies the data. Reload the page after installing or removing
+the extension. The sidebar link and suggestions require Library API 1.1. The API version is independent
 of the distribution version. Choose **Library** in the sidebar and verify the
 server name before making changes. Search all sources or select one first.
 Entries with the same name can come from different sources. Open an entry to
@@ -145,8 +148,20 @@ check its path, revision, contents and available actions.
   publishes a built image. Verify its digest and full destination before
   allowing a tag replacement. Follow transfers and builds in **Operations**.
 
-In any message composer, type `$` to find skills and MCP servers by name.
-Connected entries come first. Use the arrow keys and Enter, or click a row.
+Choose **New prompt** to save Markdown in My Library. Enter a name and a
+body. The description is optional. Only local prompts can be edited or deleted.
+Use **Copy to My Library** on another source to create an independent file.
+Review the name before confirming deletion.
+
+In a message composer, type `$` to search names and descriptions. Each result
+shows the type and source. Name matches come first. Narrow the results with
+`$skills/` or `$s/`, `$prompts/` or `$p/`, and `$mcp/` or `$m/`. Arrow keys
+move the selection. Use Tab, Enter or a click to apply it. For example,
+`Review $p/check before release` keeps the text on both sides when you
+select a prompt at the end of `$p/check`. Only its body enters the draft.
+Review the text before sending. Insertion never runs a tool or sends a message.
+
+Skills and MCP servers use mentions.
 Escape closes the list. Removing the last mention cancels a pending addition.
 A new thread receives the selection when it is created, before its first
 message. A later send connects the selected revision for that message and

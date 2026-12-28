@@ -99,11 +99,11 @@ The **Library**, **All agents** and **Needs you** lists expand to 1680 px of con
 
 ## Library
 
-Open **Library** on a server with Core API 1.13 or later. This API version is separate from the distribution version. Search across sources or choose one Store, a harness home, the working directory or local images. Use **Copy to My Library** to edit a private copy. See the [operator guide](../docs/docs/modules/ui.mdx#library) for publishing and MCP approval.
+Install Library on the UI Host and enable Library API 1.1 on the target server with Core API 1.13 or later. Reload the tab and open **Library**. This API version is separate from the distribution version. Search across sources or choose one Source, a harness home, the working directory or local images. Use **Copy to My Library** to edit a private copy. See the [operator guide](../docs/docs/modules/ui.mdx#library) for publishing and MCP approval.
 
-Type `$` at the cursor in a new conversation, personal thread or agent message. Use the arrow keys and Enter to select a resource, or Escape to close suggestions. Removing the last mention cancels its pending addition. **Skills** and **MCP** manage the current composition. The browser stores pending selections alongside drafts under the verified server identity. Fresh agents keep manual drafts across automatic runs. The server verifies connected mentions again when sending. A draft grants no execution rights. Sending a resource change keeps the draft until confirmation. After a failed attempt, check the thread, dismiss the warning and review the draft before sending again.
+Type `$` at the cursor in a new conversation, personal thread or agent message. Use `$s/`, `$p/` and `$m/` to narrow results. A prompt replaces the token and leaves the rest of the draft intact. Use the arrow keys and Enter to select a resource, or Escape to close suggestions. Removing the last mention cancels its pending addition. **Skills** and **MCP** manage the current composition. The browser stores pending selections alongside drafts under the verified server identity. Fresh agents keep manual drafts across automatic runs. The server verifies connected mentions again when sending. A draft grants no execution rights. Sending a resource change keeps the draft until confirmation. After a failed attempt, check the thread, dismiss the warning and review the draft before sending again.
 
-In Storybook, open **Agents / Library** and try **New Thread Suggestions**, **Thread Suggestions**, **Agent Suggestions** and **Image From Thread**. They exercise production components on in-memory data. To verify the real API with isolated state after building Core and the UI and installing Chromium, run `npx --no-install playwright test -c ui/playwright.config.ts library.spec.ts`. The test uses a local OpenCode fixture, an uploaded text file and a local image build. It never publishes an image.
+In Storybook, open **Agents / Library** and try **New Thread Suggestions**, **Thread Suggestions**, **Agent Suggestions** and **Image From Thread**. They exercise production components on in-memory data. To verify the real API with isolated state after building Core, the UI and Library modules and installing Chromium, run `npx --no-install playwright test -c ui/host.playwright.config.ts library.spec.ts`. The test uses a local OpenCode fixture, an uploaded text file and a local image build. It never publishes an image.
 
 ## Agents
 
@@ -111,7 +111,7 @@ Use [Agents](../docs/docs/modules/ui.mdx#agents) below personal Threads to creat
 
 In Storybook, open **Agents / Settings** to try creation and model selection. **Agents / Workspace** shows the overview, iteration history and reset warning with in-memory data. Open the iteration number in **History** and select an older entry to compare its details and logs. These examples do not run harnesses or persist changes.
 
-After building Core and the UI and installing Chromium, run `npx --no-install playwright test -c ui/playwright.config.ts -g Agents`. The test builds a local image on a private daemon, creates an agent with the Codex fixture, answers two approvals per run and checks the latest iteration ID after switching from history to a personal thread and back. No provider account is needed.
+After building Core, the UI and Library modules and installing Chromium, run `npx --no-install playwright test -c ui/playwright.config.ts -g Agents`. The test builds a local image on a private daemon, creates an agent with the Codex fixture, answers two approvals per run and checks the latest iteration ID after switching from history to a personal thread and back. No provider account is needed.
 
 ## Daemon settings
 
@@ -185,9 +185,20 @@ Use `defineModule({id, activate})`. Inside `activate`, call `ctx.screens.registe
 
 Use `ctx.slots.register(name, {id, component, order, when})` to add widgets. Hosts render `sidebar.navigation`, `sidebar.sections`, `settings.server`, `workspace.toolbar` and `context.sections`. Register a server-scoped screen with a path starting with `settings/` and a link in `settings.server` to add an item below Management. Use the current server ID for the link. The comparison view in Playground keeps Operations in its original sidebar. Modules can mount their own slots with `<Slot name="tasks.details" />`. Widgets render only when their slot is mounted and their optional `when` predicate passes. If a nested slot repeats an ancestor, that branch stops at the repeated slot. Lower order comes first, then the qualified ID. Each registration returns a cleanup function. Deactivating a module removes all its entries and calls the optional cleanup returned by `activate`.
 
+SDK 0.1.1 adds typed slots. Register a widget through `ctx.slots.register` and
+read the matching context with `useSlotContext` inside that widget.
+`sidebar.links` carries the current directory. `composer.suggestions` supplies
+the draft, target and setter. To handle keyboard or submission events, call
+`connect` in a layout effect and return its cleanup. Keep callbacks current
+and reconnect when the selection, blocking state or active option changes.
+The host owns the pending selection and forwards keyboard events until
+a widget consumes them. Use `ContextSlot` with `thread.fields`,
+`agent.settings` or `image.agents` to embed the host forms and usage list.
+See `modules/library/ui/src` for a complete extension.
+
 ## Building a UI module
 
-Use Node.js 24 and Vite 8.4.5 in the module project. From `next/`, run `npm pack -w @tariboy/ui-build -w @tariboy/ui-sdk -w @tariboy/design-system -w @tariboy/client -w @tariboy/http-client` to obtain the local packages. Install those archives with React 19 and React DOM 19 in your project.
+Use Node.js 24 and Vite 8.4.5 in the module project. From `next/`, run `npm pack -w @tariboy/core-client -w @tariboy/ui-build -w @tariboy/ui-sdk -w @tariboy/design-system -w @tariboy/client -w @tariboy/http-client` to obtain the local packages. Install those archives with React 19 and React DOM 19 in your project.
 
 ```ts
 // vite.config.ts

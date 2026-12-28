@@ -43,21 +43,17 @@
     position: absolute;
     z-index: 6;
     bottom: calc(100% + 6px);
-    width: min(440px, 100%);
-    max-height: min(32dvh, 300px);
+    left: 0;
+    width: min(660px, 100%);
     overflow: auto;
     color: var(--tb-color-ink);
-    padding: 6px;
-    border-radius: 12px;
-    background: var(--tb-color-canvas);
+
     box-shadow: var(--tb-shadow-composer);
-    border: 1px solid var(--tb-color-frame);
   }
   .studio-start .env-matches {
     bottom: auto;
     top: calc(100% + 6px);
   }
-  .env-matches button,
   .env-list > button {
     display: flex;
     align-items: center;
@@ -67,15 +63,8 @@
     gap: 10px;
     padding: 10px;
   }
-  .env-matches span,
   .env-list span {
     flex: 1;
-  }
-  .env-matches small {
-    max-width: 45%;
-  }
-  .env-matches button[aria-selected="true"] {
-    background: var(--tb-color-selected);
   }
   .env-list,
   .lib.env-detail {
@@ -146,5 +135,95 @@
     grid-row: 2;
     grid-column: 2;
     justify-self: end;
+  }
+}
+.tariboy .prompt-menu {
+  border: 1px solid var(--tb-color-composer);
+  border-radius: var(--tb-radius-composer);
+  background: var(--tb-color-canvas);
+
+  padding: 5px;
+  --row: 32px;
+  & [role="listbox"] {
+    overflow-y: auto;
+    max-height: min(32dvh, 288px);
+    scroll-snap-type: y proximity;
+  }
+  & .prompt-divider {
+    box-shadow: inset 0 1px var(--tb-color-frame);
+  }
+  & button {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font-family: inherit;
+    cursor: pointer;
+    display: flex;
+    width: 100%;
+    align-items: center;
+    padding: 0 10px;
+    min-height: var(--row);
+    scroll-snap-align: start;
+    gap: 9px;
+    font-size: 14px;
+    text-align: left;
+    border-radius: 9px;
+    white-space: nowrap;
+  }
+  & .prompt-hint {
+    padding: 6px 10px 2px;
+    font-size: 12px;
+  }
+  & button:hover,
+  & button[aria-selected="true"] {
+    background: var(--tb-color-selected);
+  }
+  & svg {
+    flex: none;
+    color: var(--tb-color-secondary);
+  }
+  & span,
+  & small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  & span {
+    flex-shrink: 0;
+    max-width: 40%;
+  }
+  & small,
+  & code,
+  & strong {
+    color: var(--tb-color-muted);
+    font-size: 13px;
+    font-weight: 400;
+  }
+  & code {
+    font: 13px var(--tb-font-mono);
+  }
+  & .prompt-alias,
+  & .prompt-source {
+    margin-left: auto;
+    flex-shrink: 0;
+    max-width: 40%;
+  }
+  & strong {
+    display: block;
+    padding: 8px 10px;
+  }
+  @media (max-width: 540px) {
+    --row: 38px;
+    & button {
+      gap: 6px;
+      padding-inline: 7px;
+      font-size: 13px;
+    }
+    & .prompt-description {
+      display: none;
+    }
+    & .prompt-source {
+      font-size: 12px;
+      max-width: 50%;
+    }
   }
 }

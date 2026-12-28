@@ -1,4 +1,6 @@
+import library from "../../../modules/library/ui/src";
 import { useEffect, useState } from "react";
+import { expect } from "storybook/test";
 import type { StoryObj } from "@storybook/react-vite";
 import type { RpcClient } from "@tariboy/client";
 import type {
@@ -26,7 +28,7 @@ import {
   libraryVersion,
   type Entry,
   type Source,
-} from "../../features/threads/library/api";
+} from "../../../modules/library/ui/src/api";
 
 export default { title: "Agents/Library" };
 
@@ -34,6 +36,7 @@ function preview(offline: boolean) {
   const scenario = createScenario("studio");
   const runtime = createRegistry();
   runtime.register(core);
+  runtime.register(library);
   runtime.register(operations);
   const model = createWorkspaces({
     ...scenario,
@@ -88,13 +91,15 @@ function preview(offline: boolean) {
         files?: Detail["files"],
       ) {
         const path =
-          kind === "image"
-            ? (source_id === "cloud" ? "ghcr.io/acme/" : "") + name
-            : (kind === "image-source"
-                ? "images/"
-                : kind === "skill"
-                  ? "skills/"
-                  : "mcp/") + name;
+          kind === "prompt"
+            ? "prompts/" + name + ".md"
+            : kind === "image"
+              ? (source_id === "cloud" ? "ghcr.io/acme/" : "") + name
+              : (kind === "image-source"
+                  ? "images/"
+                  : kind === "skill"
+                    ? "skills/"
+                    : "mcp/") + name;
         const entry: Entry = {
           name,
           description,
@@ -145,6 +150,22 @@ function preview(offline: boolean) {
         return d;
       }
       if (id === "A") {
+        for (const source of ["my", "superpowers"])
+          put(
+            source,
+            "prompt",
+            "writing-plans",
+            "Plan a change in small steps",
+            [
+              {
+                path: "writing-plans.md",
+                content: "List each change and its verification.",
+              },
+            ],
+          );
+        put("my", "prompt", "review", "Review a change", [
+          { path: "review.md", content: "Check the diff for regressions." },
+        ]);
         put(
           "my",
           "skill",
@@ -326,6 +347,33 @@ function preview(offline: boolean) {
           const [method, p] = args;
           const draft = p as CatalogSaveParams;
           switch (method) {
+            case "library.prompt.show":
+            case "library.prompt.delete":
+            case "library.prompt.edit":
+            case "library.prompt.copy":
+            case "library.prompt.create": {
+              const { ref, name, body, description } = p as {
+                ref?: Entry["ref"];
+                name?: string;
+                body?: string;
+                description?: string;
+              };
+              const item = ref && find(ref);
+              const content = item?.files?.[0]?.content ?? "";
+              if (method === "library.prompt.show")
+                return { entry: item?.entry, body: content } as T;
+              if (item && method !== "library.prompt.copy")
+                details.splice(details.indexOf(item), 1);
+              if (method === "library.prompt.delete") return item?.entry as T;
+              const title = name ?? item!.entry.name;
+              return put(
+                "my",
+                "prompt",
+                title,
+                description ?? item?.entry.description ?? "",
+                [{ path: title + ".md", content: body ?? content }],
+              ).entry as T;
+            }
             case "library.catalog.prepare": {
               const ref = (p as CatalogCopyParams).ref;
               return {
@@ -552,7 +600,7 @@ function Screen({ route }: Route) {
     else if (route === "thread")
       nav.open("core.thread", { serverId: "A", params: { id: "1" } });
     else if (route === "new") nav.open("core.newThread");
-    else nav.open("core.library", { serverId: "A" });
+    else nav.open("library.catalog", { serverId: "A" });
   }, [route]);
   return <Workbench studio={{ namespace: "stories" }} />;
 }
@@ -635,5 +683,49 @@ export const ImageFromThread: StoryObj = {
       await canvas.findByLabelText("Role instructions"),
       "Check the release notes against the changes in this branch.",
     );
+  },
+};
+
+export const PromptFilters = suggestions("thread", "Use $");
+export const PromptShortcuts = suggestions("thread", "Use $p");
+export const MatchingNames = suggestions("thread", "Use $p/writing");
+export const MixedResults = suggestions("thread", "Use $review");
+export const NoMatches: StoryObj = {
+  render: () => <Example route="thread" />,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.type(await canvas.findByLabelText("Message"), "$m/unknown");
+    await canvas.findByText(/No matches/);
+  },
+};
+export const Inserted: StoryObj = {
+  render: () => <Example route="thread" />,
+  play: async ({ canvas, userEvent }) => {
+    const input = await canvas.findByLabelText("Message");
+    await userEvent.type(input, "Please $p/review");
+    await userEvent.click(
+      await canvas.findByRole("option", { name: /review/ }),
+    );
+    await canvas.findByDisplayValue("Please Check the diff for regressions.");
+  },
+};
+export const NewPrompt = story(/^New prompt$/);
+export const EditPrompt = story(/writing-plans.*My Library/, undefined, "Edit");
+export const RemotePrompt = story(/writing-plans.*superpowers/);
+export const IndependentCopy: StoryObj = {
+  ...RemotePrompt,
+  play: async (context) => {
+    await RemotePrompt.play?.(context);
+    const { canvas, userEvent } = context;
+    for (const name of [
+      "Copy to My Library",
+      "Save prompt",
+      "Delete",
+      "Confirm delete",
+    ])
+      await userEvent.click(await canvas.findByRole("button", { name }));
+    await expect(
+      await canvas.findByRole("button", { name: /writing-plans.*superpowers/ }),
+    ).toBeVisible();
+    await expect(canvas.getAllByText("writing-plans")).toHaveLength(2);
   },
 };

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -8,18 +9,20 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import {
+  useSlotContext,
   DataProvider,
   WorkspaceProvider,
   type DataHost,
 } from "@tariboy/ui-sdk";
 import { Composer, SendButton } from "@tariboy/design-system";
 import { RpcError } from "@tariboy/client";
-import type { AgentRow } from "../agents/activity";
-import { AgentConversation } from "../agents/conversation";
-import { Thread, InitialPrompt } from "../conversation";
-import { Launch } from "../launch";
-import { CreateThread } from "../create";
-import { useEnvironment } from "./environment";
+import type { AgentRow } from "../../features/threads/agents/activity";
+import { AgentConversation } from "../../features/threads/agents/conversation";
+import { Thread, InitialPrompt } from "../../features/threads/conversation";
+import { Launch } from "../../features/threads/launch";
+import { CreateThread } from "../../features/threads/create";
+import { useEnvironment } from "../../features/threads/environment";
+import { Suggestions } from "../../../modules/library/ui/src/environment";
 
 HTMLDialogElement.prototype.showModal = function () {
   this.open = true;
@@ -33,6 +36,7 @@ const entries = [
   ["team", "skill", "check"],
   ["my", "skill", "check"],
   ["my", "mcp", "browser"],
+  ["my", "prompt", "review"],
 ].map(([source_id, kind, name]) => ({
   ref: { kind, path: name, source_id, revision: source_id + "1" },
   name,
@@ -58,8 +62,9 @@ function type(value: string, pos = value.length) {
   });
 }
 const key = (key: string) => fireEvent.keyDown(input(), { key });
-function setup(mode = "editor") {
+function setup(mode = "editor", sample?: React.ReactNode) {
   const send = vi.fn();
+  const show = vi.fn(async () => ({ entry: entries[3], body: "One\nTwo" }));
   const launch = vi.fn();
   const list = vi.fn();
   const resources = [...entries];
@@ -161,6 +166,7 @@ function setup(mode = "editor") {
     useWatches: () => [{ data: thread }],
     useMutation: ({ method }: { method: string }) => ({
       mutate: async (p: unknown) => {
+        if (method === "library.prompt.show") return show();
         if (method === "library.catalog.prepare")
           return (p as { ref: unknown }).ref;
         send(p);
@@ -229,7 +235,16 @@ function setup(mode = "editor") {
           params: { id: "42" },
         },
         navigation: { open: vi.fn(), href: () => "#" },
-        slot: () => null,
+        slot: (name) =>
+          name === "composer.suggestions" ? (
+            mode === "sample" ? (
+              serverId === "A" ? (
+                sample
+              ) : null
+            ) : (
+              <Suggestions />
+            )
+          ) : null,
       }}
     >
       <DataProvider value={host}>
@@ -278,6 +293,7 @@ function setup(mode = "editor") {
   const app = render(view());
   return {
     resources,
+    show,
     refresh,
     launch,
     activity,
@@ -783,4 +799,82 @@ test("a failed first send keeps a disconnected panel selection until explicitly 
   expect(button("Send").disabled).toBe(false);
   expect(input().value).toBe("Check this too");
   expect(send).toHaveBeenCalledTimes(1);
+});
+
+test("insert only the prompt body at the Unicode caret without sending", async () => {
+  const { send } = setup();
+  type("До 🙂 $p/re после", "До 🙂 $p/re".length);
+  key("Enter");
+  await waitFor(() => expect(input().value).toBe("До 🙂 One\nTwo после"));
+  expect(send).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["$skills/ch", "check"],
+  ["$s/", "check"],
+  ["$prompts/re", "review"],
+  ["$p/", "review"],
+  ["$mcp/br", "browser"],
+  ["$m/", "browser"],
+])("%s narrows results to one kind", (value, expected) => {
+  setup();
+  type(value);
+  const rows = screen.getAllByRole("option");
+  expect(rows.every((r) => r.textContent?.includes(expected))).toBe(true);
+});
+test("Tab expands a filter, empty matches never send and Escape preserves the draft", () => {
+  const { send } = setup();
+  type("$p");
+  expect(screen.getByRole("option", { name: /Prompts/ }).textContent).toContain(
+    "$p/",
+  );
+  key("Tab");
+  expect(input().value).toBe("$prompts/");
+  type("$prompts/missing");
+  key("Enter");
+  expect(send).not.toHaveBeenCalled();
+  key("Escape");
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(input().value).toBe("$prompts/missing");
+});
+test.each(["draft", "server", "revision"])(
+  "ignore stale prompt after changing %s",
+  async (what) => {
+    const { update, show } = setup();
+    const result = Promise.withResolvers<{
+      entry: (typeof entries)[number];
+      body: string;
+    }>();
+    show.mockReturnValueOnce(result.promise);
+    type("$p/re");
+    key("Enter");
+    expect(show).toHaveBeenCalledOnce();
+    if (what === "draft") type("Different");
+    if (what === "server") update("B");
+    await act(async () =>
+      result.resolve({
+        entry: what === "revision" ? entries[0] : entries[3],
+        body: "Late",
+      }),
+    );
+    expect(input().value).toBe(what === "draft" ? "Different" : "$p/re");
+    if (what === "revision")
+      expect(screen.getByRole("alert").textContent).toContain("changed");
+  },
+);
+
+test("an independent composer widget can edit the host draft and unmount", () => {
+  function Sample() {
+    const { draft, setDraft } = useSlotContext("composer.suggestions");
+    return <button onClick={() => setDraft(draft + "!")}>Append</button>;
+  }
+  const { send, update } = setup("sample", <Sample />);
+  type("Hello");
+  click("Append");
+  expect(input().value).toBe("Hello!");
+  update("B");
+  expect(screen.queryByText("Append")).toBeNull();
+  type("Independent");
+  click("Send");
+  expect(send).toHaveBeenCalledOnce();
 });

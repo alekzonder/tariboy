@@ -18,7 +18,7 @@ import type {
   CatalogListResult,
   CatalogInspectParams,
 } from "@tariboy/library-client";
-import { Library } from "./index";
+import { Library } from "../../../modules/library/ui/src/screen";
 
 afterEach(cleanup);
 
@@ -152,7 +152,7 @@ function setup() {
       value={{
         workspace: {
           workspaceId: "demo",
-          screen: "core.library",
+          screen: "library.catalog",
           params: {},
           serverId,
         },
@@ -448,7 +448,8 @@ test.each(["Refresh", "Remove source"])(
 );
 
 test("preparing a skill cannot authorize an unrelated MCP or a changed revision", async () => {
-  const { prepareResource } = await import("./api");
+  const { prepareResource } =
+    await import("../../../modules/library/ui/src/api");
   const ref = {
     kind: "skill",
     source_id: "my",
@@ -482,4 +483,21 @@ test("a newer catalog kind leaves known resources usable", () => {
   update();
   expect(screen.queryByText("future item")).toBeNull();
   click(/code-review.*My Library/);
+});
+
+test("create a local prompt from the existing Library toolbar", () => {
+  setup();
+  fireEvent.click(screen.getByRole("button", { name: "New prompt" }));
+  expect(screen.getByLabelText("Prompt")).toBeTruthy();
+});
+
+test("conflicting create keeps the local draft", async () => {
+  const { call } = setup();
+  call.mockRejectedValueOnce(Error("Already exists"));
+  click("New prompt");
+  fill("Name", "summary");
+  fill("Prompt", "Don't discard this");
+  click("Save prompt");
+  expect(await screen.findByText("Already exists")).toBeTruthy();
+  expect(screen.getByDisplayValue("Don't discard this")).toBeTruthy();
 });

@@ -7,8 +7,8 @@ import {
   useQuery,
   useRpcClient,
 } from "@tariboy/ui-sdk";
-import { Fields } from "../create";
-import { threadCreate } from "../api";
+import { ContextSlot } from "@tariboy/ui-sdk";
+import { threadCreate } from "./api";
 import {
   libraryList,
   prepareResource,
@@ -219,12 +219,15 @@ function NewThread({ entry, serverId, threads }: Omit<Props, "error">) {
         />
       )}
       <fieldset className="lib-form" disabled={busy || (mcp && !approved)}>
-        <Fields
-          serverId={serverId}
-          recent={[...new Set(threads.map((t) => t.cwd))]}
-          error={error}
-          pending={busy}
-        />
+        <ContextSlot
+          name="thread.fields"
+          value={{
+            serverId,
+            recent: [...new Set(threads.map((t) => t.cwd))],
+            error,
+            pending: busy,
+          }}
+        />{" "}
       </fieldset>
     </form>
   );

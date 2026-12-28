@@ -1,23 +1,24 @@
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { anonymous, createConnection } from "@tariboy/client";
 import { createLibraryClient } from "@tariboy/library-client";
 import { resolve } from "node:path";
 import { readFileSync } from "node:fs";
-import { daemon } from "./daemons";
+import { daemon, freeAddress } from "./daemons";
 
 test("Library selection, MCP review and image creation stay on the selected server", async ({
   page,
 }) => {
-  page.setDefaultTimeout(5000);
+  page.setDefaultTimeout(15000);
   const started = Date.now();
   function stage(label: string) {
     if (process.env.CI)
       console.info("[library]", Date.now() - started, "ms", label);
   }
   stage("start private daemon");
-  const origin = process.env.THREADS_ORIGIN!;
-  expect(origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+  test.setTimeout(120000);
+  const host = new URL("http://" + (await freeAddress()));
+  const { origin } = host;
   const server = await daemon(origin);
   const { cwd, url } = server;
   const connection = createConnection({ baseUrl: url, auth: anonymous() });
@@ -34,8 +35,42 @@ test("Library selection, MCP review and image creation stay on the selected serv
         JSON.parse(readFileSync(dir + "/module.json", "utf8")).permissions,
       ),
     );
+    server.module(
+      "install",
+      resolve(dir, "../ui"),
+      "--approved",
+      '{"methods":["core.module.assets"]}',
+    );
+    server.module("config", "set", "ui", "listen", host.host);
+    server.module("enable", "ui");
+    await page.addInitScript(
+      (url) =>
+        localStorage.setItem(
+          "tariboy.workspaces",
+          JSON.stringify({
+            servers: [{ id: "a", name: "Studio", mode: "local", url }],
+            groups: [{ id: "default", name: "Default", serverIds: ["a"] }],
+          }),
+        ),
+      url,
+    );
+    await page.goto(origin + "/w/default/threads");
+    const link = page.getByRole("link", { name: "Library", exact: true });
+    await expect(
+      page.getByRole("link", { name: "All agents", exact: true }),
+    ).toBeVisible();
+    await expect(link).toHaveCount(0);
     server.module("enable", "library");
     const library = createLibraryClient(connection).catalog;
+    const address = resolve(server.base, "modules/library/data/sources/team");
+    mkdirSync(address + "/prompts", { recursive: true });
+    const original = "---\nname: rollout\n---\nList risks.";
+    writeFileSync(address + "/prompts/rollout.md", original);
+    await createLibraryClient(connection).source.add({
+      name: "team",
+      kind: "dir",
+      address,
+    });
     stage("save skill");
     const skill = await library.save({
       source_id: "my",
@@ -86,16 +121,53 @@ test("Library selection, MCP review and image creation stay on the selected serv
         source_id: e.ref.source_id.replace("module:library:", ""),
       }));
     stage("open thread");
-    await page.route(origin + "/ui/config", (r) =>
-      r.fulfill({
-        json: { default_server: { name: "Studio", url, mode: "local" } },
-      }),
-    );
     await page.goto(origin + "/w/default/threads");
     const button = (name: string | RegExp) =>
       page.getByRole("button", { name, exact: typeof name === "string" });
     await page.getByRole("link", { name: /Check changes/ }).click();
     const input = page.getByRole("textbox", { name: "Message" });
+    stage("create prompt");
+    await link.click();
+    await button(/rollout.*team/).click();
+    await button("Copy to My Library").click();
+    await button("Save prompt").click();
+    await button("Delete").click();
+    await button("Confirm delete").click();
+    await expect(button(/rollout.*team/)).toBeVisible();
+    await expect(button(/rollout.*My Library/)).toHaveCount(0);
+    expect(readFileSync(address + "/prompts/rollout.md", "utf8")).toBe(
+      original,
+    );
+    await button("New prompt").click();
+    await page.getByLabel("Name", { exact: true }).fill("summary");
+    await page.getByRole("textbox", { name: "Prompt" }).fill("One\nTwo");
+    await button("Save prompt").click();
+    await button("Edit").click();
+    await page
+      .getByRole("textbox", { name: "Prompt" })
+      .fill("Review\nthis change");
+    await button("Save changes").click();
+    await expect(page.locator(".lib-body")).toContainText("this change");
+    await button("Back to results").click();
+    await page.screenshot({ path: test.info().outputPath("lib.png") });
+    await page.setViewportSize({ width: 320, height: 680 });
+    await page.screenshot({ path: test.info().outputPath("libsmall.png") });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.getByRole("link", { name: /Check changes/ }).click();
+    await input.fill("До 🙂 $");
+    await expect(
+      page.getByRole("listbox", { name: "Suggestions" }),
+    ).toContainText("summary");
+    await page.screenshot({ path: test.info().outputPath("menu.png") });
+    await page.setViewportSize({ width: 320, height: 680 });
+    await page.screenshot({ path: test.info().outputPath("menusmall.png") });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await input.fill("До 🙂 $p/sum после");
+    await input.press("Home");
+    for (let i = 0; i < 10; i++) await input.press("ArrowRight");
+    await page.getByRole("option", { name: /summary/ }).click();
+    await expect(input).toHaveValue("До 🙂 Review\nthis change после");
+    expect(await added()).toEqual([]);
     stage("select skill");
     await input.fill("Review $rel");
     await expect(
@@ -169,6 +241,13 @@ test("Library selection, MCP review and image creation stay on the selected serv
     await expect(page.getByRole("combobox", { name: "Image" })).toHaveValue(
       "sha256:" + image.digest,
     );
+    server.module("disable", "library");
+    await page.reload();
+    await expect(input).toBeVisible();
+    await expect(link).toHaveCount(0);
+    await input.fill("$p/");
+    await expect(page.getByRole("listbox")).toHaveCount(0);
+    expect(await added()).toEqual([skill.ref]);
   } finally {
     stage("stop private daemon");
     connection.close();

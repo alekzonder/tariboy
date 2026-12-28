@@ -9,7 +9,11 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { DataProvider, type DataHost } from "@tariboy/ui-sdk";
+import {
+  WorkspaceProvider,
+  DataProvider,
+  type DataHost,
+} from "@tariboy/ui-sdk";
 import type {
   CoreThreadGetResult,
   SchemaCoreThreadEvent,
@@ -159,9 +163,17 @@ function setup(value: AgentRow["value"] = { agent }) {
     },
   } as unknown as DataHost;
   const view = () => (
-    <DataProvider value={host}>
-      <AgentConversation row={{ ...row }} />
-    </DataProvider>
+    <WorkspaceProvider
+      value={{
+        workspace: { screen: "core.agent", params: {}, workspaceId: "demo" },
+        navigation: { open: vi.fn(), href: () => "#" },
+        slot: () => null,
+      }}
+    >
+      <DataProvider value={host}>
+        <AgentConversation row={{ ...row }} />
+      </DataProvider>
+    </WorkspaceProvider>
   );
   const app = render(view());
   return {

@@ -1,6 +1,7 @@
 import { Info, Skeleton } from "@tariboy/design-system";
 import {
   defineModule,
+  useSlotContext,
   Link,
   useWorkspaceWatch,
   useWatch,
@@ -11,9 +12,10 @@ import { Link2 } from "lucide-react";
 import { serverName, threadGet, threadList, threadPending } from "./api";
 import { actions, onThread, registerThreadActions } from "./commands";
 import { ThreadAction } from "./settings";
-import { CreateThread } from "./create";
+import { CreateThread, Fields } from "./create";
 import { Thread } from "./conversation";
-import { LibraryScreen } from "./library";
+import { AgentSettings } from "./agents/settings";
+import { useAgentActivity } from "./agents/activity";
 import { ArchiveBrowser } from "./archive";
 import { AgentScreen, AgentOverview } from "./agents";
 import { ThreadList, ThreadNavigation } from "./sidebar";
@@ -146,12 +148,43 @@ export const threads = defineModule({
       scope: "server",
       component: AgentScreen,
     });
-    screens.register({
-      id: "library",
-      title: "Library",
-      path: "library",
-      scope: "server",
-      component: LibraryScreen,
+    slots.register("thread.fields", {
+      id: "fields",
+      component: function ThreadFields() {
+        return <Fields {...useSlotContext("thread.fields")} />;
+      },
+    });
+    slots.register("agent.settings", {
+      id: "settings",
+      component: function Settings() {
+        return <AgentSettings {...useSlotContext("agent.settings")} />;
+      },
+    });
+    slots.register("image.agents", {
+      id: "agents",
+      component: function ImageAgents() {
+        const { serverId, digest } = useSlotContext("image.agents");
+        const { rows } = useAgentActivity();
+        const agents = rows.filter(
+          (row) =>
+            row.serverId === serverId && row.value.agent.digest === digest,
+        );
+        return (
+          <>
+            {!!agents.length && <h3>Used by</h3>}
+            {agents.map(({ value: { agent } }) => (
+              <Link
+                key={agent.name}
+                screen="core.agent"
+                serverId={serverId}
+                params={{ name: agent.name }}
+              >
+                {agent.name}
+              </Link>
+            ))}
+          </>
+        );
+      },
     });
     screens.register({
       id: "archive",

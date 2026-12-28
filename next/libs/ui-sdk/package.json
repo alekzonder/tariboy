@@ -1,6 +1,6 @@
 {
   "name": "@tariboy/ui-sdk",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "files": ["dist"],
   "exports": {
@@ -13,6 +13,8 @@
     "prepare": "tsc -p tsconfig.json"
   },
   "peerDependencies": {
+    "@tariboy/core-client": "^0.1.0",
+    "@tariboy/design-system": "^0.1.0",
     "@tariboy/client": "^0.1.0",
     "@tariboy/http-client": "^0.1.0",
     "react": "^19.0.0"
