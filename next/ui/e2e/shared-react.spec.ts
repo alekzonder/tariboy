@@ -38,6 +38,7 @@ async function buildCounter(root: string) {
     "design-system",
     "client",
     "http-client",
+    "core-client",
   ]) {
     const pkg = "@tariboy/" + name;
     const tarball = execFileSync(
