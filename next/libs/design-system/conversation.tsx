@@ -8,7 +8,7 @@ import {
   Search,
   Terminal,
 } from "lucide-react";
-import Markdown from "react-markdown";
+import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 export type Entry =
@@ -46,10 +46,34 @@ export function Prompt({
     </div>
   );
 }
+const replyComponents: Components = {
+  a({ href, title, children }) {
+    const url =
+      href && typeof location !== "undefined"
+        ? URL.parse(href, location.href)
+        : null;
+    const external =
+      url &&
+      (url.protocol === "https:" || url.protocol === "http:") &&
+      url.origin !== location.origin;
+    return (
+      <a
+        href={href}
+        title={title}
+        target={external ? "_blank" : undefined}
+        rel={external ? "noopener noreferrer" : undefined}
+      >
+        {children}
+      </a>
+    );
+  },
+};
+
 export function MarkdownReply({ children }: { children: string }) {
   return (
     <div className="reply markdown">
       <Markdown
+        components={replyComponents}
         skipHtml
         remarkPlugins={[remarkGfm]}
         disallowedElements={["img"]}
