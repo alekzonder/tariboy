@@ -340,7 +340,7 @@ func (a *API) discover(ctx context.Context, r *core.Runtime) (Catalog, error) {
 		}
 		for _, b := range m.Commands {
 			name := m.Name + "." + b.Method
-			c.Commands = append(c.Commands, OperatorCommand{Method: name, Path: []string{m.Name, b.Name}, Definition: b.Command, Summary: "Call " + name})
+			c.Commands = append(c.Commands, OperatorCommand{Method: name, Path: strings.Split(m.Name+"."+b.Name, "."), Definition: b.Command, Summary: "Call " + name})
 		}
 	}
 	return c, nil

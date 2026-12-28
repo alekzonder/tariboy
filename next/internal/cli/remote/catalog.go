@@ -107,7 +107,7 @@ func (d discovery) commands(group string) (Catalog, error) {
 	seen := map[string]bool{}
 	flags := config.Flags()
 	for _, cmd := range d.Commands {
-		if len(cmd.Path) != 2 || cmd.Path[0] != group {
+		if len(cmd.Path) < 2 || cmd.Path[0] != group {
 			continue
 		}
 		key := strings.Join(cmd.Path, " ")
@@ -124,7 +124,7 @@ func (d discovery) commands(group string) (Catalog, error) {
 		if def == nil {
 			def = &ck.Command{Path: path, Summary: "Call a module command", Model: "request", Fields: []ck.Field{{Key: "params", Name: "params", Positional: true, Type: "json", Default: json.RawMessage("{}")}}}
 		}
-		if def.Validate() != nil || def.Path != path || strings.Count(path, ".") != 1 || def.Watchable || (def.Model != "request" && def.Model != "operation") {
+		if def.Validate() != nil || def.Path != path || strings.Count(path, ".") != len(cmd.Path)-1 || def.Watchable || (def.Model != "request" && def.Model != "operation") {
 			return nil, errors.New("invalid module command")
 		}
 		if slices.ContainsFunc(def.Fields, func(f ck.Field) bool {
