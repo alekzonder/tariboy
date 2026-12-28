@@ -46,6 +46,16 @@
         "refresh",
         "remove"
       ]
+    },
+    {
+      "name": "prompt",
+      "methods": [
+        "show",
+        "create",
+        "edit",
+        "copy",
+        "delete"
+      ]
     }
   ],
   "commands": [
@@ -583,6 +593,130 @@
         "result": {
           "digest": "sha256"
         }
+      }
+    },
+    {
+      "name": "prompt.show",
+      "method": "prompt.show",
+      "command": {
+        "path": "library.prompt.show",
+        "summary": "Read a prompt body at its exact revision",
+        "model": "request",
+        "fields": [
+          {
+            "key": "ref",
+            "name": "ref",
+            "type": "object",
+            "help": "Exact prompt ref from library list as JSON",
+            "required": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "prompt.create",
+      "method": "prompt.create",
+      "command": {
+        "path": "library.prompt.create",
+        "summary": "Create a Markdown prompt in My Library",
+        "model": "request",
+        "fields": [
+          {
+            "key": "name",
+            "name": "name",
+            "type": "string",
+            "help": "Local prompt name",
+            "required": true
+          },
+          {
+            "key": "description",
+            "name": "description",
+            "type": "string",
+            "help": "Optional description"
+          },
+          {
+            "key": "body",
+            "name": "body",
+            "type": "string",
+            "help": "Markdown body without frontmatter, or - for stdin",
+            "stdin": true,
+            "required": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "prompt.edit",
+      "method": "prompt.edit",
+      "command": {
+        "path": "library.prompt.edit",
+        "summary": "Replace a local prompt at its reviewed revision",
+        "model": "request",
+        "fields": [
+          {
+            "key": "ref",
+            "name": "ref",
+            "type": "object",
+            "help": "Exact prompt ref from library list as JSON",
+            "required": true
+          },
+          {
+            "key": "description",
+            "name": "description",
+            "type": "string",
+            "help": "Optional description"
+          },
+          {
+            "key": "body",
+            "name": "body",
+            "type": "string",
+            "help": "Markdown body without frontmatter, or - for stdin",
+            "stdin": true,
+            "required": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "prompt.copy",
+      "method": "prompt.copy",
+      "command": {
+        "path": "library.prompt.copy",
+        "summary": "Copy a reviewed prompt to My Library",
+        "model": "request",
+        "fields": [
+          {
+            "key": "ref",
+            "name": "ref",
+            "type": "object",
+            "help": "Exact prompt ref from library list as JSON",
+            "required": true
+          },
+          {
+            "key": "name",
+            "name": "name",
+            "type": "string",
+            "help": "Local prompt name"
+          }
+        ]
+      }
+    },
+    {
+      "name": "prompt.delete",
+      "method": "prompt.delete",
+      "command": {
+        "path": "library.prompt.delete",
+        "summary": "Delete a local prompt at its reviewed revision",
+        "model": "request",
+        "fields": [
+          {
+            "key": "ref",
+            "name": "ref",
+            "type": "object",
+            "help": "Exact prompt ref from library list as JSON",
+            "required": true
+          }
+        ]
       }
     }
   ]

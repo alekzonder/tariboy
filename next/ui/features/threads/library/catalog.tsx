@@ -91,6 +91,7 @@ export function Catalog(props: Props) {
     sources.find((s) => s.id === entry.ref.source_id);
   const matches = entries.filter(
     (e) =>
+      Object.hasOwn(kinds, kindOf(e)) &&
       (!scope || active?.id === e.ref.source_id) &&
       [e.name, e.description, e.ref.path, origin(e)?.name]
         .join(" ")

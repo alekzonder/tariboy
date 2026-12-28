@@ -85,6 +85,38 @@ allows the local tag to move. With `--detach`, follow the returned
 [operation](#background-operations). See [Library](../modules/ui.mdx#library)
 for source registration and publication.
 
+### Markdown prompts
+
+Library API 1.1 discovers `prompts/NAME.md` in My Library, directory,
+Git and archive sources. A file holds one Markdown body after YAML
+frontmatter. Use the same lowercase name in the filename and header.
+Description is optional.
+
+```markdown
+---
+name: review
+description: Check the staged changes
+---
+Review the staged changes and explain each finding.
+```
+
+Pass only the body to create or edit. A dash reads UTF-8 from stdin,
+including the final newline. The RPC envelope must fit in 1 MiB.
+
+```sh
+tariboy library prompt create --name review --body - < body.md
+tariboy --json library list --kind prompt --query review
+tariboy --json library prompt show --ref "$REF"
+tariboy library prompt copy --ref "$REF" --name my-review
+tariboy library prompt edit --ref "$COPY_REF" --description "Check changes" --body - < revised.md
+tariboy library prompt delete --ref "$EDITED_REF"
+```
+
+Use the complete JSON `ref` from the preceding list, copy or edit for
+each variable. Editing replaces the body and description. A stale
+revision or an occupied destination fails without overwriting a file.
+Only My Library permits changes. A copy stays independent of its original.
+
 ## Creating an agent
 
 `tariboy agent create NAME --image IMAGE --harness codex` starts with

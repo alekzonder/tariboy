@@ -32,7 +32,7 @@ ALLOWED = {
     "cmd": ("internal", *OPERATOR, *LIBS, "core", "libs/authkit", "libs/aiproxy", "libs/logkit"),
     "internal": (*OPERATOR, *LIBS, "core", "libs/authkit", "libs/aiproxy", "libs/logkit"),
     **dict.fromkeys(PROVIDER_DIRS, ("libs/commandkit", "libs/moduleproto", "libs/rpckit", "libs/mailkit")),
-    "modules/library": ("libs/commandkit", "libs/moduleproto", "libs/rpckit", "libs/resourcekit", "libs/skillkit", "libs/imagekit", "libs/harnesskit", "libs/diagnostickit"),
+    "modules/library": ("libs/promptkit", "libs/commandkit", "libs/moduleproto", "libs/rpckit", "libs/resourcekit", "libs/skillkit", "libs/imagekit", "libs/harnesskit", "libs/diagnostickit"),
 }
 
 # Match wire names, table names and product fields without reserving ordinary words.

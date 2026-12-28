@@ -237,7 +237,8 @@ Explicit configuration can change the selection without sending a message.
 The Library module owns `modules/library/data/` under the daemon base.
 It keeps My Library in `library/`, registrations in `sources.json`,
 managed checkouts in `checkouts/` and directory sources under `sources/`.
-The previous test layout is not imported. The database privately records the
+My Library stores one Markdown file per prompt under `library/prompts/`.
+Its revision covers the entire file. The previous test layout is not imported. The database privately records the
 absolute path of each selected directory. The thread can reopen it without
 the source registration. Keep these directories in place and back them up
 with the database. A missing directory blocks launch until restored or
