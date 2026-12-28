@@ -575,11 +575,11 @@ func TestGitSkillWithSymlinkSaysSo(t *testing.T) {
 
 func TestSkillNameValidatesFrontmatter(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, "SKILL.md", "---\nname: alpha\n---\nno description\n")
+	write(t, dir, "SKILL.md", "---\ndescription: alpha\n---\nno name\n")
 	if _, err := skillName(dir); err == nil {
-		t.Fatal("frontmatter without a description was accepted")
+		t.Fatal("frontmatter without a name was accepted")
 	}
-	write(t, dir, "SKILL.md", skillMD("alpha", "x"))
+	write(t, dir, "SKILL.md", "---\nname: alpha\n---\n")
 	if name, err := skillName(dir); err != nil || name != "alpha" {
 		t.Fatalf("%q %v", name, err)
 	}

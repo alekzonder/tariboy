@@ -178,6 +178,7 @@ func TestCodexSkillCatalogReportsExactOmissionsWhenPathsDoNotFit(t *testing.T) {
 
 func TestOpenCodeSkillBridgeUsesAbsoluteConfigOverlay(t *testing.T) {
 	request := skillBridgeRequest("opencode")
+	request.Skills[0].Description = ""
 	bridge, err := PlanSkills("opencode", request)
 	if err != nil {
 		t.Fatal(err)

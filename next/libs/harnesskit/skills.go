@@ -133,7 +133,7 @@ func validateSkillBridgeRequest(request SkillBridgeRequest, harness string) erro
 	}
 	seen := make(map[string]bool, len(request.Skills))
 	for _, skill := range request.Skills {
-		if !skillDescriptorName.MatchString(skill.Name) || skill.Description == "" || len(skill.TreeSHA256) != 64 || seen[skill.Name] {
+		if !skillDescriptorName.MatchString(skill.Name) || len(skill.TreeSHA256) != 64 || seen[skill.Name] {
 			return fmt.Errorf("invalid image skill descriptor %q", skill.Name)
 		}
 		seen[skill.Name] = true
