@@ -32,6 +32,28 @@ and start with fresh [state](architecture/state-model.mdx). Remove
 old TARIBOY_* overrides from the launch environment. Never synthesize
 a VERSION marker. No data migration is provided.
 
+## Changes in 0.931.0
+
+[Library](modules/index.mdx#library) is now optional. Install the matching
+[UI Host](modules/ui.mdx#get-the-package) and build Library separately from
+the release checkout with `make build-module library`. Enable it on the host
+and target servers, then reload browser tabs. The module supplies all
+`tariboy library` commands and replaces the old `core.library.*` methods.
+Existing test catalogs are not imported. Back up previous source files
+and review pending draft selections before upgrading.
+
+Create Markdown prompts in My Library or copy one from another source.
+Type `$` in the [web composer](modules/ui.mdx#library) to search across
+skills, prompts and MCP servers. A prompt inserts editable text without
+sending it. Skills require a name and description. Review MCP revisions
+before connecting them. The standalone next tbox runner has been removed.
+
+Core can still pull and run images without Library. Use
+`tariboy registry login HOST` for private registries. Tariboy uses its
+own credentials and ignores Docker configuration. See the
+[security controls](security-controls.mdx) before storing credentials.
+No SQLite migration is required from 0.930.0.
+
 ## Changes in 0.930.0
 
 Open a thread in the [web workspace](modules/ui.mdx) or
