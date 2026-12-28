@@ -40,19 +40,19 @@ type promptDetail struct {
 	Body  string               `json:"body"`
 }
 
-var changed = errors.New("prompt unavailable or revision changed")
-var invalidPrompt = errors.New("invalid prompt or too large for RPC")
+var errPromptChanged = errors.New("prompt unavailable or revision changed")
+var errInvalidPrompt = errors.New("invalid prompt or too large for RPC")
 
 func decodePrompt(id, name string, raw []byte) (promptDetail, error) {
 	p, err := promptkit.Parse(raw)
 	if err != nil || p.Name != name || library.PublicDescription(name) != name || library.PublicDescription(p.Description) != p.Description {
-		return promptDetail{}, invalidPrompt
+		return promptDetail{}, errInvalidPrompt
 	}
 	ref := library.ResourceRef{SourceID: id, Kind: "prompt", Path: "prompts/" + name + ".md", Revision: fmt.Sprintf("%x", sha256.Sum256(raw))}
 	out := promptDetail{Entry: library.LibraryEntry{Ref: ref, Name: name, Description: p.Description, Writable: id == "my", Status: "ready"}, Body: p.Body}
 	// Leave room for the invocation envelope and the catalog page.
 	if b, _ := json.Marshal(out); len(b) > 900<<10 || len(p.Description) > 16<<10 {
-		return promptDetail{}, invalidPrompt
+		return promptDetail{}, errInvalidPrompt
 	}
 	return out, nil
 }
@@ -61,7 +61,7 @@ func decodePrompt(id, name string, raw []byte) (promptDetail, error) {
 func (s *server) promptDir(root string, create bool) (*os.Root, error) {
 	rel, err := filepath.Rel(s.root, filepath.Join(root, "prompts"))
 	if err != nil || !filepath.IsLocal(rel) {
-		return nil, changed
+		return nil, errPromptChanged
 	}
 	parent, err := os.OpenRoot(s.root)
 	if err != nil {
@@ -77,7 +77,7 @@ func (s *server) promptDir(root string, create bool) (*os.Root, error) {
 		info, err := parent.Lstat(part)
 		if err != nil || !info.IsDir() {
 			parent.Close()
-			return nil, changed
+			return nil, errPromptChanged
 		}
 		next, err := parent.OpenRoot(part)
 		parent.Close()
@@ -87,7 +87,7 @@ func (s *server) promptDir(root string, create bool) (*os.Root, error) {
 		actual, err := next.Stat(".")
 		if err != nil || !os.SameFile(info, actual) {
 			next.Close()
-			return nil, changed
+			return nil, errPromptChanged
 		}
 		parent = next
 	}
@@ -96,24 +96,24 @@ func (s *server) promptDir(root string, create bool) (*os.Root, error) {
 
 func readPrompt(box *os.Root, id, name string) (promptDetail, error) {
 	if !stores.ValidName(name) {
-		return promptDetail{}, changed
+		return promptDetail{}, errPromptChanged
 	}
 	before, err := box.Lstat(name + ".md")
 	if err != nil || !before.Mode().IsRegular() {
-		return promptDetail{}, changed
+		return promptDetail{}, errPromptChanged
 	}
 	file, err := box.OpenFile(name+".md", os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return promptDetail{}, changed
+		return promptDetail{}, errPromptChanged
 	}
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil || !os.SameFile(info, before) || info.Size() > promptkit.MaxBytes {
-		return promptDetail{}, changed
+		return promptDetail{}, errPromptChanged
 	}
 	raw, err := io.ReadAll(io.LimitReader(file, promptkit.MaxBytes+1))
 	if err != nil {
-		return promptDetail{}, changed
+		return promptDetail{}, errPromptChanged
 	}
 	return decodePrompt(id, name, raw)
 }
@@ -132,7 +132,7 @@ func checkedPrompt(box *os.Root, ref library.ResourceRef) (promptDetail, error) 
 	name := strings.TrimSuffix(strings.TrimPrefix(ref.Path, "prompts/"), ".md")
 	p, err := readPrompt(box, ref.SourceID, name)
 	if err != nil || p.Entry.Ref != ref {
-		return promptDetail{}, changed
+		return promptDetail{}, errPromptChanged
 	}
 	return p, nil
 }
@@ -141,11 +141,11 @@ func (s *server) showPrompt(ctx context.Context, in promptRef) (promptDetail, er
 	ref := in.Ref
 	root, err := s.FileRoot(ref.SourceID)
 	if err != nil || ref.Kind != "prompt" {
-		return promptDetail{}, changed
+		return promptDetail{}, errPromptChanged
 	}
 	box, err := s.promptDir(root, false)
 	if err != nil {
-		return promptDetail{}, changed
+		return promptDetail{}, errPromptChanged
 	}
 	defer box.Close()
 	return checkedPrompt(box, ref)
@@ -202,7 +202,7 @@ func (s *server) writePrompt(ctx context.Context, ref *library.ResourceRef, in *
 	}
 	raw, err := promptkit.Marshal(promptkit.Prompt{Name: in.Name, Description: in.Description, Body: in.Body})
 	if err != nil {
-		return zero, invalidPrompt
+		return zero, errInvalidPrompt
 	}
 	out, err := decodePrompt("my", in.Name, raw)
 	if err != nil {
