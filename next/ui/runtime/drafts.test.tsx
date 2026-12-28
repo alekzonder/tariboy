@@ -593,6 +593,7 @@ test("draftIsolation survives eviction of the inactive timeline and matching thr
   const [row] = (await thread.history({ id: "1" }))!;
   const source = {
     ...thread,
+    historyPage: undefined,
     history: async () => [{ ...row, Text: "x".repeat(2200000) }],
   };
   const view = renderHook(
