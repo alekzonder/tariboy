@@ -56,7 +56,7 @@ func describe(m archive.Manifest, tags ...string) Info {
 	return i
 }
 
-func (s Store) shared() imgstore.Store { return imgstore.Store{Dir: s.Dir, Shared: true} }
+func (s Store) shared() imgstore.Store { return imgstore.Store{Dir: s.Dir, Shared: true, RegistryAuth: s.registryAuth} }
 
 func (s Store) Build(source, name string, tags []string) (Info, error) {
 	return s.BuildContext(context.Background(), source, name, tags, false, nil)
