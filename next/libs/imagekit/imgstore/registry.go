@@ -38,14 +38,56 @@ func (t registryTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	return t.RoundTripper.RoundTrip(req)
 }
 
-func registryOptions(ctx context.Context, ref name.Reference) []remote.Option {
-	tr := registryTransport{RoundTripper: remote.DefaultTransport}
-	auth := remote.WithAuthFromKeychain(authn.DefaultKeychain)
-	if ref.Context().Registry.Scheme() == "http" {
-		auth = remote.WithAuth(authn.Anonymous)
-		tr.local = ref.Context().Registry.Name()
+// RegistryHost canonicalizes an explicit HTTPS registry authority.
+func RegistryHost(input string) (string, error) {
+	host := strings.ToLower(input)
+	if !strings.Contains(host, "/") {
+		ref, err := remoteRef(host + "/check/image")
+		if err == nil && ref.Context().Registry.Scheme() == "https" {
+			return ref.Context().Registry.Name(), nil
+		}
 	}
-	return []remote.Option{remote.WithContext(ctx), auth, remote.WithTransport(tr)}
+	return "", dk.New("image.registry_invalid", "Use an HTTPS registry hostname with an optional port")
+}
+
+// VerifyRegistry checks the registry handshake without requesting repository permissions.
+func VerifyRegistry(ctx context.Context, host string, auth authn.Authenticator) error {
+	reg, err := name.NewRegistry(host, name.StrictValidation)
+	if err != nil || reg.Scheme() != "https" {
+		return dk.New("image.registry_invalid", "Invalid HTTPS registry")
+	}
+	tr, err := transport.NewWithContext(ctx, reg, auth, registryTransport{RoundTripper: remote.DefaultTransport}, nil)
+	if err != nil {
+		return registryError(ctx, err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+reg.Name()+"/v2/", nil)
+	if err != nil {
+		return registryError(ctx, err)
+	}
+	res, err := tr.RoundTrip(req)
+	if err != nil {
+		return registryError(ctx, err)
+	}
+	defer res.Body.Close()
+	if err = transport.CheckError(res, http.StatusOK); err != nil {
+		return registryError(ctx, err)
+	}
+	return nil
+}
+
+func (s Store) registryOptions(ctx context.Context, ref name.Reference) ([]remote.Option, error) {
+	tr := registryTransport{RoundTripper: remote.DefaultTransport}
+	auth := remote.WithAuth(authn.Anonymous)
+	if ref.Context().Registry.Scheme() == "http" {
+		tr.local = ref.Context().Registry.Name()
+	} else if s.RegistryAuth != nil {
+		a, err := s.RegistryAuth(ref.Context().Registry.Name())
+		if err != nil {
+			return nil, err
+		}
+		auth = remote.WithAuth(a)
+	}
+	return []remote.Option{remote.WithContext(ctx), auth, remote.WithTransport(tr)}, nil
 }
 
 // ValidRegistryRef checks a remote image reference without contacting its registry.
@@ -113,7 +155,11 @@ func (s Store) Push(ctx context.Context, source, target string) (archive.Image, 
 	if err != nil {
 		return archive.Image{}, err
 	}
-	if err = remote.Write(ref, obj, registryOptions(ctx, ref)...); err != nil {
+	opts, err := s.registryOptions(ctx, ref)
+	if err != nil {
+		return archive.Image{}, err
+	}
+	if err = remote.Write(ref, obj, opts...); err != nil {
 		return archive.Image{}, registryError(ctx, err)
 	}
 	return img, nil
@@ -127,7 +173,10 @@ func (s Store) Pull(ctx context.Context, input string) (archive.Image, error) {
 	if err = paths.CheckImagesDir(s.Dir); err != nil {
 		return archive.Image{}, err
 	}
-	opts := registryOptions(ctx, ref)
+	opts, err := s.registryOptions(ctx, ref)
+	if err != nil {
+		return archive.Image{}, err
+	}
 	desc, err := remote.Get(ref, opts...)
 	if err != nil {
 		return archive.Image{}, registryError(ctx, err)
