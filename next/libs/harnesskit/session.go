@@ -511,22 +511,32 @@ func (c Config) readHistory(ctx context.Context, withTitle bool) ([]Event, *stri
 		}
 		return claudeHistory(ctx, claudeDir(c), c.SessionID)
 	}
-	s, err := connect(ctx, c)
+	s, err := c.historySession(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer s.Close()
+	events, err := s.history(ctx)
+	if err == nil && withTitle && (s.codex || s.listTitles) && s.SessionTitle() == nil {
+		s.lookupTitle(ctx, nil)
+	}
+	return events, s.SessionTitle(), err
+}
+
+func (c Config) historySession(ctx context.Context) (*Session, error) {
+	s, err := connect(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+
 	if s.codex {
 		err = s.initCodex(ctx)
 	} else {
 		_, err = s.initACP(ctx)
 	}
 	if err != nil {
-		return nil, nil, err
+		s.Close()
+		return nil, err
 	}
-	events, err := s.history(ctx)
-	if err == nil && withTitle && (s.codex || s.listTitles) && s.SessionTitle() == nil {
-		s.lookupTitle(ctx, nil)
-	}
-	return events, s.SessionTitle(), err
+	return s, nil
 }

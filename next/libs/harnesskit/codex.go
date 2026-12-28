@@ -382,11 +382,8 @@ func (s *Session) codexHistory(ctx context.Context) ([]Event, error) {
 				return nil, ErrUnsupported
 			}
 			turn := str(row, "id")
-			for _, item := range list(row, "items") {
-				add(turn, codexItem(item))
-			}
-			if str(row, "status") == "failed" {
-				add(turn, codexTurnError(turn, codexErrorCode(child(row, "error"))))
+			for _, e := range s.codexTurnEvents(row) {
+				add(turn, e)
 			}
 		}
 		cursor := str(r, "nextCursor")
