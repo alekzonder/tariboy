@@ -3,8 +3,8 @@ module github.com/alekzonder/tariboy/next/modules/library
 go 1.26.3
 
 require (
-	github.com/alekzonder/tariboy/next/libs/imagekit v0.0.0-20261228133458-041f30d2f754
-	github.com/alekzonder/tariboy/next/libs/moduleproto v0.0.0-20261228142651-3a0911068c0e
+	github.com/alekzonder/tariboy/next/libs/imagekit v0.0.0-20261228150432-2e19d0164118
+	github.com/alekzonder/tariboy/next/libs/moduleproto v0.0.0-20261228150432-2e19d0164118
 	github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0-20261225171540-bb7a0a1617d3
 )
 
@@ -27,7 +27,7 @@ require (
 	github.com/alekzonder/tariboy/next/libs/commandkit v0.0.0-20261220053504-c4bc4739838a // indirect
 	github.com/alekzonder/tariboy/next/libs/diagnostickit v0.0.0-20261217102703-7802524e0829 // indirect
 	github.com/alekzonder/tariboy/next/libs/harnesskit v0.0.0-20261228135358-e343d5030e68 // indirect
-	github.com/alekzonder/tariboy/next/libs/resourcekit v0.0.0
+	github.com/alekzonder/tariboy/next/libs/resourcekit v0.0.0-20261228150432-2e19d0164118
 	github.com/alekzonder/tariboy/next/libs/skillkit v0.0.0-20261228133202-1a40e2d4b808 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.1.2 // indirect

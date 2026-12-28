@@ -16,9 +16,9 @@ require (
 	charm.land/lipgloss/v2 v2.1.1
 	github.com/alecthomas/chroma/v2 v2.27.0
 	github.com/alekzonder/tariboy/next/core v0.0.0-20261228074951-f951c70fbab5
-	github.com/alekzonder/tariboy/next/libs/imagekit v0.0.0-20261228133458-041f30d2f754
+	github.com/alekzonder/tariboy/next/libs/imagekit v0.0.0-20261228150432-2e19d0164118
 	github.com/alekzonder/tariboy/next/libs/mailkit v0.0.0-20261223083140-955438a066ec
-	github.com/alekzonder/tariboy/next/libs/moduleproto v0.0.0-20261228142651-3a0911068c0e
+	github.com/alekzonder/tariboy/next/libs/moduleproto v0.0.0-20261228150432-2e19d0164118
 	github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0-20261225171540-bb7a0a1617d3
 	github.com/charmbracelet/x/ansi v0.12.0
 	github.com/google/go-containerregistry v0.22.1
@@ -78,7 +78,7 @@ require (
 	github.com/alekzonder/tariboy/next/libs/harnesskit v0.0.0-20261228135358-e343d5030e68
 	github.com/alekzonder/tariboy/next/libs/logkit v0.0.0-20261217104327-449545966171
 	github.com/alekzonder/tariboy/next/libs/operationkit v0.0.0-20261217110441-0d89944f265d
-	github.com/alekzonder/tariboy/next/libs/resourcekit v0.0.0
+	github.com/alekzonder/tariboy/next/libs/resourcekit v0.0.0-20261228150432-2e19d0164118
 	github.com/alekzonder/tariboy/next/libs/skillkit v0.0.0-20261228133202-1a40e2d4b808
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.1.2 // indirect
