@@ -490,9 +490,23 @@ func TestChild(t *testing.T) {
 			}
 			w.Encode(obj{"id": prompt, "result": obj{"stopReason": "end_turn"}})
 		case "thread/items/list":
+			if os.Getenv("LEGACY_LIST") != "" {
+				items := make([]obj, 51)
+				for i := range items {
+					items[i] = obj{"turnId": "turn", "item": obj{"type": "agentMessage", "text": "old"}}
+				}
+				reply(obj{"data": items})
+				continue
+			}
 			reply(obj{"data": []any{obj{"turnId": "turn", "item": obj{"type": "agentMessage", "text": "history"}}}})
 		case "thread/turns/list":
 			switch os.Getenv("CODEX_TURNS") {
+			case "pages":
+				if params["sortDirection"] != "desc" || params["itemsView"] != "full" || params["threadId"] != "native" {
+					return
+				}
+				reply(historyTurns(params))
+				continue
 			case "":
 				w.Encode(obj{"id": id, "error": obj{"code": -32601}})
 				continue

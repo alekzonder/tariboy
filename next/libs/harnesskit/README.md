@@ -240,6 +240,15 @@ advertised ACP session/list, and reads Claude title entries from the
 session log. A failed title lookup leaves the history available. Treat
 names as private metadata because a provider may derive them from input.
 
+Use `Session.HistoryPage(ctx, cursor)` or offline
+`Config.ReadHistoryPage(ctx, cursor)` for up to 50 chronological events.
+Start with an empty cursor and prepend older pages until Next is empty.
+Codex reads descending turn batches. Claude scans the session log backwards
+and reports optional title metadata from the head page. ACP and older Codex
+servers replay history. Use `PageHistory(events, cursor)` for a cached replay.
+A changed boundary returns ErrInvalid. Restart from the newest page.
+Native page events can have zero Seq. Keep their array order.
+
 One consumer should drain Events. Sequence numbers start at one per process.
 The 128-event buffer discards the oldest entry on overflow. After a gap,
 use Snapshot() to recover the active request ID and pending permissions,
@@ -250,7 +259,7 @@ a compact `Detail`, shell source in `Command` or formatted MCP calls with
 JSON arguments in `Call` when the harness reports them. OpenCode can report
 multiple calls on completion, one per line in `Call`.
 RequestID is a Codex turn ID or the local Claude or ACP
-prompt request ID. Codex history requests full turns in ascending order via
+prompt request ID. Unpaged Codex history requests full turns in ascending order via
 `thread/turns/list`. Only a method-not-found response on the first page
 selects `thread/items/list` instead. Both paths preserve turn IDs. ACP uses session/load
 on the idle ACP owner, separating replay from live events. ACP replay
