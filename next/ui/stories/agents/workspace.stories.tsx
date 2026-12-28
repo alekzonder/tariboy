@@ -45,7 +45,33 @@ const activity: CoreAgentActivityResult = {
   ],
 };
 
-function preview() {
+type Layout = "all" | "needs" | "empty";
+
+function preview(layout?: Layout) {
+  const pinned = {
+    ...agent,
+    name: "test",
+    image:
+      "basic-with-tasks@sha256:58bbe82d4efd215697ac270b783f69acb6db2791c7313f0987487b02e0bdf615",
+    running: true,
+  };
+  const rows: CoreAgentActivityResult = layout
+    ? {
+        ...activity,
+        items: [
+          { agent: pinned, latest: { ...iterations[1], agent: pinned.name } },
+          { agent, latest: iterations[0] },
+          {
+            agent: {
+              ...pinned,
+              name: "frontend",
+              cwd: "/projects/tariboy/next/ui",
+              reset_required: layout !== "empty",
+            },
+          },
+        ],
+      }
+    : activity;
   const source = createScenario("multiple-servers");
   const runtime = createRegistry();
   runtime.register(core);
@@ -58,7 +84,7 @@ function preview() {
         ...client,
         async watch<T>(...args: Parameters<typeof client.watch<T>>) {
           const [method, params, next] = args;
-          if (method === "core.agent.activity") next(activity as T);
+          if (method === "core.agent.activity") next(rows as T);
           else if (method === "core.iteration.list") {
             const { name, after } = params as CoreIterationListParams;
             next((name === agent.name && !after ? iterations : []) as T);
@@ -95,23 +121,28 @@ function preview() {
   return { runtime, model, reset: source.reset };
 }
 
-function Screen({ name }: { name?: string }) {
+type Props = { name?: string; layout?: Layout };
+function Screen({ name, layout }: Props) {
   const nav = useNavigation();
   useEffect(() => {
     if (name) nav.open("core.agent", { serverId: "A", params: { name } });
-    else nav.open("core.agents");
-  }, [name]);
+    else nav.open(layout && layout !== "all" ? "core.needsYou" : "core.agents");
+  }, [name, layout]);
   return <Workbench studio={{ namespace: "stories" }} />;
 }
-function Example({ name }: { name?: string }) {
-  const [fixture] = useState(preview);
+function Example({ name, layout }: Props) {
+  const [fixture] = useState(() => preview(layout));
   useEffect(() => fixture.reset, [fixture]);
   return (
     <Provider runtime={fixture.runtime} workspaces={fixture.model}>
-      <Screen name={name} />
+      <Screen name={name} layout={layout} />
     </Provider>
   );
 }
 export const Overview = () => <Example />;
 export const History = () => <Example name="reviewer" />;
 export const ResetRequired = () => <Example name="developer" />;
+
+export const WideAllAgents = () => <Example layout="all" />;
+export const WideNeedsYou = () => <Example layout="needs" />;
+export const WideEmptyNeedsYou = () => <Example layout="empty" />;

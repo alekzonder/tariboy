@@ -61,6 +61,34 @@ try {
     );
     assert.deepEqual(errors, [], id);
   };
+  await page.setViewportSize({ width: 1920, height: 900 });
+  for (const [id, selector] of [
+    ["agents-workspace--wide-all-agents", ".agent-index"],
+    ["agents-workspace--wide-needs-you", ".agent-index"],
+    ["agents-library--catalog", ".lib:has(.lib-row)"],
+  ]) {
+    await open(id);
+    const list = page.locator(selector);
+    await list.waitFor();
+    assert.equal(
+      (await list.boundingBox()).width,
+      (await page.locator(".canvas").boundingBox()).width,
+      id,
+    );
+    if (selector === ".agent-index") {
+      const row = list
+        .locator(".item.agent-index-row")
+        .filter({ hasText: "sha256:" })
+        .first();
+      assert.ok((await row.boundingBox()).height < 80, id);
+      assert.equal(
+        (await row.locator("svg.lucide-box").boundingBox()).x,
+        (await list.getByText("Image", { exact: true }).boundingBox()).x,
+        id,
+      );
+    }
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
   const issues = [];
   for (const story of stories) {
     await open(story.id).catch((error) => {

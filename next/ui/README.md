@@ -95,6 +95,8 @@ The UI keeps unsent drafts separate by UI origin, registered server and address,
 
 If the browser asks for confirmation while a draft is saving, stay on the page to let it finish. Forcing a reload or closing the tab can discard the last edit. Without a confirmed identity or available storage, drafts stay in memory. Workspace settings warns if the browser cannot save or remove drafts. On a shared device, clear site data if cleanup fails.
 
+The **Library**, **All agents** and **Needs you** lists expand to 1680 px of content. In Storybook, use **Agents / Workspace / Wide All Agents** to check long image digests alongside short tags.
+
 ## Library
 
 Open **Library** on a server with Core API 1.13 or later. This API version is separate from the distribution version. Search across sources or choose one Store, a harness home, the working directory or local images. Use **Copy to My Library** to edit a private copy. See the [operator guide](../docs/docs/modules/ui.mdx#library) for publishing and MCP approval.
