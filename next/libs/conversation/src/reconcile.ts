@@ -17,12 +17,27 @@ export function promptKey(requestId: string) {
   return "prompt/" + requestId;
 }
 
+function combine(prior: ConversationItem | undefined, e: ConversationItem) {
+  if (e.Kind === "tool" || e.Kind === "result")
+    return { ...prior, ...e, Kind: "tool", Text: e.Text || prior?.Text || "" };
+  if (e.Kind === "delta" && prior) return { ...e, Text: prior.Text + e.Text };
+  return e;
+}
+
+export function prepend(rows: Timeline, history: Timeline) {
+  for (const [id, item] of history) {
+    const earlier = rows.get(id);
+    rows.set(id, earlier ? combine(earlier, item) : item);
+  }
+  return rows;
+}
+
 export function append(
   items: Timeline,
   events: Event[],
   run: string,
   retired: Timeline,
-  native = false,
+  nativeOffset?: number,
 ) {
   let last = Array.from(items.keys()).at(-1) ?? "";
   for (const [index, e] of events.entries()) {
@@ -43,11 +58,11 @@ export function append(
     else
       key = JSON.stringify([
         run,
-        native ? "history" : "live",
+        nativeOffset !== undefined ? "history" : "live",
         e.SessionID,
         e.RequestID,
         kind(e),
-        native ? index : String(e.Seq),
+        nativeOffset !== undefined ? nativeOffset + index : String(e.Seq),
       ]);
     const previous = last && items.get(last);
     if (
@@ -61,15 +76,7 @@ export function append(
       previous.SessionID === e.SessionID
     )
       key = last;
-    const prior = items.get(key);
-    items.set(
-      key,
-      kind(e) === "tool"
-        ? { ...prior, ...e, Kind: "tool", Text: e.Text || prior?.Text || "" }
-        : e.Kind === "delta" && prior
-          ? { ...e, Text: prior.Text + e.Text }
-          : e,
-    );
+    items.set(key, combine(items.get(key), e));
     last = key;
   }
 }
@@ -251,6 +258,35 @@ function nativeKey(item: ConversationItem, withoutTurn = false) {
   ]);
 }
 
+export function nativeRows(
+  events: Event[],
+  run: string,
+  retired: Timeline,
+  offset: number,
+) {
+  const next: Timeline = new Map();
+  append(next, events, run, retired, offset);
+  if (retired.size) {
+    // A resumed native snapshot may include previous runs. Never filter live events.
+    linkPrompts(next, retired);
+    const seen = new Map<string, string>();
+    for (const [id, row] of retired) {
+      for (const key of [nativeKey(row), nativeKey(row, true)])
+        if (key) seen.set(key, id);
+    }
+    // Keep retired identities at their native positions as earlier pages arrive.
+    const rows: Timeline = new Map();
+    for (const [id, item] of next) {
+      const key = nativeKey(item);
+      const old = key && seen.get(key);
+      if (old) rows.set(old, retired.get(old)!);
+      else rows.set(id, item);
+    }
+    return rows;
+  }
+  return next;
+}
+
 export function mergeHistory(
   previous: Timeline,
   events: Event[],
@@ -260,22 +296,30 @@ export function mergeHistory(
   boundaries: Map<string, Boundary>,
   retired: Timeline,
   through?: bigint,
+  partial = false,
 ) {
-  const next: Timeline = new Map();
-  append(next, events, run, retired, true);
-  if (retired.size) {
-    // A resumed native snapshot may include previous runs. Never filter live events.
-    linkPrompts(next, retired);
-    const seen = new Set<string>();
-    for (const row of retired.values()) {
-      for (const key of [nativeKey(row), nativeKey(row, true)])
-        if (key) seen.add(key);
+  let next = nativeRows(events, run, retired, 0);
+  // A refreshed head may start inside the already loaded window.
+  const first = next.keys().next().value;
+  const continued = !!(
+    partial &&
+    first &&
+    events[0]?.ItemID &&
+    previous.has(first)
+  );
+  if (continued) {
+    const prefix: Timeline = new Map();
+    for (const [id, row] of previous) {
+      if (id === first) break;
+      prefix.set(id, row);
     }
-    for (const [id, item] of next) {
-      const key = nativeKey(item);
-      if (key && seen.has(key)) next.delete(id);
+    const count = prefix.size;
+    for (const [id, row] of next) {
+      const collision = prefix.has(id) && "ItemID" in row && !row.ItemID;
+      prefix.set(collision ? JSON.stringify([id, count]) : id, row);
     }
-  }
+    next = prefix;
+  } else if (partial) previous = new Map();
   linkPrompts(next, live);
   let lagging = false;
   let advanced = false;
@@ -356,6 +400,7 @@ export function mergeHistory(
   const unstable = events.some((e) => !e.ItemID);
   return {
     history,
+    continued,
     advanced,
     notice: unstable
       ? "Native history lacks stable IDs. Some messages may repeat."

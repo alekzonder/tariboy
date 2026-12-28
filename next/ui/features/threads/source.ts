@@ -2,7 +2,6 @@ import { compatible, type RpcClient } from "@tariboy/client";
 import {
   createCoreClient,
   type CoreThreadGetResult,
-  type SchemaCoreThreadEvent,
 } from "@tariboy/core-client";
 import {
   useConversation,
@@ -22,30 +21,10 @@ export function useThreadConversation(
   const rpc = useRpcClient(serverId);
   const { apis } = useConnection(serverId);
   let source = sources.get(rpc);
-  if (!source) {
+  const paged = compatible(apis?.core, "1.14.0");
+  if (!source || (apis?.core && !!source.historyPage !== paged)) {
     const thread = createCoreClient(rpc).core.thread;
-    source = thread;
-    if (compatible(apis?.core, "1.14.0")) {
-      source = {
-        ...thread,
-        history: async (params, options) => {
-          const events: SchemaCoreThreadEvent[] = [];
-          const seen = new Set<string>();
-          let cursor: string | undefined;
-          for (;;) {
-            const page = await thread.historyPage(
-              { ...params, cursor },
-              options,
-            );
-            events.push(...(page.events ?? []));
-            if (!page.next) return events;
-            if (seen.has(page.next)) throw Error("Repeated history cursor");
-            seen.add(page.next);
-            cursor = page.next;
-          }
-        },
-      };
-    }
+    source = paged ? thread : { ...thread, historyPage: undefined };
     sources.set(rpc, source);
   }
   return useConversation(

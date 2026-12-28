@@ -2,12 +2,15 @@ import type {
   createCoreClient,
   CoreThreadEventsParams,
   CoreThreadGetParams,
+  CoreThreadHistoryPageParams,
   CoreThreadGetResult,
   CoreThreadSendParams,
 } from "@tariboy/core-client";
 import {
   append,
   mergeHistory,
+  nativeRows,
+  prepend,
   linkPrompts,
   promptKey,
   reconcile,
@@ -16,10 +19,14 @@ import {
   type Boundary,
 } from "./reconcile.ts";
 
+type Thread = ReturnType<typeof createCoreClient>["core"]["thread"];
 export type ConversationSource = Pick<
-  ReturnType<typeof createCoreClient>["core"]["thread"],
+  Thread,
   "watchEvents" | "history" | "send" | "cancel"
-> & { get(params: CoreThreadGetParams): Promise<CoreThreadGetResult> };
+> &
+  Partial<Pick<Thread, "historyPage">> & {
+    get(params: CoreThreadGetParams): Promise<CoreThreadGetResult>;
+  };
 type Attachments = {
   batch: { batch_id: string; expires_at: string; suffix: string };
   files: File[];
@@ -38,6 +45,7 @@ type State = {
   items: Timeline;
   thread?: CoreThreadGetResult;
   isLoading: boolean;
+  older?: "ready" | "loading" | "waiting" | "retry";
   notice?: string;
   streamError?: string;
   delivery?: Delivery;
@@ -117,7 +125,7 @@ export function createConversation(
     listeners.forEach((fn) => fn());
     readers.forEach((fn) => fn());
   }
-  function flush() {
+  function flush(notify = true) {
     if (frame !== undefined) cancelAnimationFrame(frame);
     frame = undefined;
     const current = reconcile(
@@ -126,10 +134,16 @@ export function createConversation(
       cursor?.run_id ?? state.thread?.run_id ?? "",
       boundaries,
     );
-    const items = prior.size ? new Map([...prior, ...current]) : current;
+    const items = prior.size
+      ? new Map([
+          ...Array.from(prior).filter(([id]) => !current.has(id)),
+          ...current,
+        ])
+      : current;
     const ids = Array.from(items.keys());
     const last = ids.at(-1);
     if (
+      notify &&
       !reading.following &&
       last &&
       (last !== state.ids.at(-1) ||
@@ -150,7 +164,66 @@ export function createConversation(
       void checkTurn(delivery.requestId);
     } else publish({ items, ids, delivery: delivered ? undefined : delivery });
   }
+  let older: CoreThreadHistoryPageParams | undefined;
+  let offset = 0;
+  async function loadOlder() {
+    const params = older;
+    if (
+      !params ||
+      !source.historyPage ||
+      !listeners.size ||
+      state.streamError ||
+      !state.older ||
+      state.older === "loading"
+    )
+      return;
+    const token = epoch;
+    const stale = () =>
+      token !== epoch || params !== older || state.streamError;
+    publish({ older: "loading" });
+    try {
+      const page = await source.historyPage(params);
+      if (stale()) return;
+      if (page.next === params.cursor) throw Error("Repeated history cursor");
+      const events = page.events ?? [];
+      // Number anonymous entries backwards so prepending never changes a visible key.
+      offset -= events.length;
+      const rows = nativeRows(events, params.run_id ?? "", prior, offset);
+      history = prepend(rows, history);
+      linkPrompts(history, live);
+      older = page.next ? { ...params, cursor: page.next } : undefined;
+      // A prepend only carries new activity when a live frame is pending.
+      flush(frame !== undefined);
+      publish({ older: older ? "ready" : undefined });
+    } catch (error) {
+      if (stale()) return;
+      const failure = error as {
+        code?: unknown;
+        data?: { error?: { code?: unknown } };
+        message?: unknown;
+      };
+      if (failure?.code === -32602) {
+        older = undefined;
+        historyVersion = undefined;
+        publish({
+          older: undefined,
+          notice: "History changed. Reload the page to read earlier messages.",
+        });
+      } else if (
+        watched?.harness === "opencode" &&
+        watched.request_id &&
+        (failure?.data?.error?.code === "thread.busy" ||
+          failure?.message === "Session busy")
+      ) {
+        whenIdle ??= () => {
+          if (params === older) void loadOlder();
+        };
+        publish({ older: "waiting" });
+      } else publish({ older: "retry" });
+    }
+  }
   function retireRun() {
+    older = undefined;
     if (frame !== undefined) flush();
     historyVersion = undefined;
     prior = state.items;
@@ -170,6 +243,7 @@ export function createConversation(
     checking = undefined;
     publish({
       isLoading: true,
+      older: undefined,
       streamError: undefined,
       sent: undefined,
       confirmed: undefined,
@@ -180,7 +254,13 @@ export function createConversation(
       launching = false,
     ) {
       const request = ++read;
-      const stale = () => token !== epoch || request !== read;
+      // Invalidate in-flight reads while retaining the loaded window for a matching refresh.
+      if (older) older = { ...older };
+      if (state.older) publish({ older: undefined });
+      const stale = () =>
+        token !== epoch ||
+        request !== read ||
+        (source.historyPage && state.streamError);
       let notice: string | undefined;
       try {
         const thread = (initial && watched) || (await source.get({ id }));
@@ -217,9 +297,9 @@ export function createConversation(
           historyVersion === thread.updated_at &&
           !thread.request_id
         ) {
-          // Only an empty view defers incoming events until this read.
+          // Legacy sources buffer the initial replay while reading full history.
           if (!state.ids.length && live.size) flush();
-          publish({ isLoading: false });
+          publish({ isLoading: false, older: older ? "ready" : undefined });
           return;
         }
         if (
@@ -252,13 +332,14 @@ export function createConversation(
             publish({ isLoading: true, notice: undefined });
           const through = launching ? BigInt(0) : (cursor?.after ?? BigInt(0));
           const version = watched?.updated_at;
-          const events = await source.history(
-            thread.run_id ? { id, run_id: thread.run_id } : { id },
-          );
+          const params = thread.run_id ? { id, run_id: thread.run_id } : { id };
+          const page = source.historyPage
+            ? await source.historyPage(params)
+            : { events: await source.history(params), next: undefined };
           if (stale()) return;
           const result = mergeHistory(
             history,
-            events ?? [],
+            page.events ?? [],
             thread.run_id || cursor?.run_id || "",
             live,
             recovery,
@@ -267,7 +348,12 @@ export function createConversation(
             watched && !missed && (launching || watched.updated_at !== version)
               ? through
               : undefined,
+            !!page.next,
           );
+          if (!result.continued) {
+            older = page.next ? { ...params, cursor: page.next } : undefined;
+            offset = 0;
+          }
           history = result.history;
           notice = result.notice;
           // A resumed shim can report ready just before accepting the input.
@@ -297,6 +383,7 @@ export function createConversation(
       flush();
       publish({
         isLoading: false,
+        older: older ? "ready" : undefined,
         notice:
           [missed && "Some live output may be missing.", notice]
             .filter(Boolean)
@@ -318,7 +405,7 @@ export function createConversation(
         (same && batch.seq > after + BigInt(batch.events?.length ?? 0));
       gap = false;
       if (same && batch.seq <= after && !batch.gap) return;
-      const detached =
+      const cleanUnload =
         changed &&
         !batch.run_id &&
         !missed &&
@@ -328,6 +415,7 @@ export function createConversation(
         state.items.size
           ? run
           : undefined;
+      const detached = older ? undefined : cleanUnload;
       if (changed) retireRun();
       const before = recover ? new Map(live) : undefined;
       cursor = {
@@ -339,12 +427,12 @@ export function createConversation(
       append(live, events, batch.run_id, prior);
       if (live.size !== size && history.size) linkPrompts(history, live);
       if (before) recovery = { before, at: new Map(live) };
-      if (!state.isLoading || state.ids.length) {
+      if (source.historyPage || !state.isLoading || state.ids.length) {
         if (events.some((e) => e.Kind !== "delta")) flush();
-        else if (events.length) frame ??= requestAnimationFrame(flush);
+        else if (events.length) frame ??= requestAnimationFrame(() => flush());
       }
       if (recover || resumed) {
-        missed ||= recover && !detached;
+        missed ||= recover && !cleanUnload;
         if (ready) void refresh(false, detached);
       }
     }
@@ -356,6 +444,8 @@ export function createConversation(
         return;
       }
       publish({
+        isLoading: false,
+        older: undefined,
         streamError:
           "Live output may be incomplete. Reopen this thread to refresh.",
       });
@@ -473,6 +563,7 @@ export function createConversation(
       };
     },
     snapshot: () => state,
+    loadOlder,
     send,
     reading,
     dismiss: () => publish({ delivery: undefined }),
