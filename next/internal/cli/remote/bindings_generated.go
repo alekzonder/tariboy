@@ -73,6 +73,7 @@ func sdkBindings(c *core.Client) map[string]sdkBinding {
 		"core.thread.fork":              request(c.Core.Thread.Fork, nil),
 		"core.thread.get":               request(c.Core.Thread.Get, c.Core.Thread.WatchGet),
 		"core.thread.history":           request(c.Core.Thread.History, nil),
+		"core.thread.history-page":      request(c.Core.Thread.HistoryPage, nil),
 		"core.thread.list":              request(c.Core.Thread.List, c.Core.Thread.WatchList),
 		"core.thread.logs":              request(c.Core.Thread.Logs, nil),
 		"core.thread.output":            request(c.Core.Thread.Output, c.Core.Thread.WatchOutput),

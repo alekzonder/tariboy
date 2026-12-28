@@ -238,7 +238,9 @@ export function createConnections(
       // and new subscriptions disabled until the connection is ready.
       const recoveryRead =
         profile.recovering === token &&
-        (method === "core.thread.get" || method === "core.thread.history");
+        (method === "core.thread.get" ||
+          method === "core.thread.history" ||
+          method === "core.thread.history-page");
       if (
         !active() ||
         (!recoveryRead && states.getState()[id]?.status !== "connected")

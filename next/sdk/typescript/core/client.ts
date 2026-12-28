@@ -56,6 +56,7 @@ export type SchemaCoreThreadThread = { "agent"?: string; "agent_instance"?: stri
 export type SchemaCoreThreadThreadEnvironment = { "added": Array<SchemaCoreThreadLibraryEntry> | null; "can_reload": boolean; "included": Array<SchemaCoreThreadLibraryEntry> | null; "lifetime": string; "native": Array<SchemaCoreThreadLibraryEntry> | null; "revision": string; "state": string }
 export type SchemaCoreThreadThreadPage = { "items": Array<SchemaCoreThreadThread> | null; "offset": number; "projects": Array<string> | null; "rank": number; "total": number }
 export type SchemaCoreThreadThreadSendAck = { "client_request_id"?: string }
+export type SchemaCoreThreadHistoryPage = { "events": Array<SchemaCoreThreadEvent> | null; "next"?: string }
 export type SchemaCoreTranscriptCall = { "answer"?: string; "bodies": boolean; "diagnostic"?: string; "duration_ms": bigint; "http_status"?: number; "id": bigint; "instructions"?: string; "instructions_changed"?: boolean; "messages"?: Array<SchemaCoreTranscriptMessage>; "model"?: string; "owner": SchemaCoreTranscriptOwner; "partial"?: boolean; "provider": string; "replaced"?: boolean; "request"?: string; "response"?: string; "route": string; "started": string; "status": string; "stream"?: boolean; "tools"?: Array<SchemaCoreTranscriptMessage>; "usage": SchemaCoreTranscriptUsage }
 export type SchemaCoreTranscriptMessage = { "id"?: string; "name"?: string; "role": string; "text"?: string }
 export type SchemaCoreTranscriptOwner = { "agent"?: string; "iteration"?: string; "thread"?: string }
@@ -209,6 +210,8 @@ export type CoreThreadGetParams = { "id": string }
 export type CoreThreadGetResult = SchemaCoreThreadThread
 export type CoreThreadHistoryParams = { "id": string; "run_id"?: string }
 export type CoreThreadHistoryResult = Array<SchemaCoreThreadEvent> | null
+export type CoreThreadHistoryPageParams = { "cursor"?: string; "id": string; "run_id"?: string }
+export type CoreThreadHistoryPageResult = SchemaCoreThreadHistoryPage
 export type CoreThreadListParams = { "agent"?: string; "before"?: string; "cwd"?: string; "query"?: string; "scope"?: ("active" | "archived" | "all") }
 export type CoreThreadListResult = Array<SchemaCoreThreadThread> | null
 export type CoreThreadLogsParams = { "id": string; "stream"?: ("stdout" | "stderr" | "shim" | "core") }
@@ -698,6 +701,15 @@ const components = {
     }
   },
   "core.thread.ThreadSendAck": true,
+  "core.thread.historyPage": {
+    "properties": {
+      "events": {
+        "items": {
+          "$ref": "#/components/schemas/core.thread.Event"
+        }
+      }
+    }
+  },
   "core.transcript.Call": {
     "properties": {
       "duration_ms": {
@@ -1016,6 +1028,7 @@ export function createCoreClient(c: RpcClient) {
           watch: async (p: CoreThreadGetParams, onData: (data: CoreThreadGetResult) => void, onError: (e: Error) => void) => c.watch("core.thread.get", p, onData, onError, version, codec<CoreThreadGetResult>({"$ref":"#/components/schemas/core.thread.Thread"}, components)),
         }),
         history: async (p: CoreThreadHistoryParams, options?: CallOptions) => c.call<CoreThreadHistoryResult>("core.thread.history", p, version, options, codec<CoreThreadHistoryResult>({"items":{"$ref":"#/components/schemas/core.thread.Event"}}, components)),
+        historyPage: async (p: CoreThreadHistoryPageParams, options?: CallOptions) => c.call<CoreThreadHistoryPageResult>("core.thread.history-page", p, "1.14.0", options, codec<CoreThreadHistoryPageResult>({"$ref":"#/components/schemas/core.thread.historyPage"}, components)),
         list: Object.assign(async (p: CoreThreadListParams, options?: CallOptions) => c.call<CoreThreadListResult>("core.thread.list", p, p.scope === undefined && p.query === undefined ? version : "1.11.0", options, codec<CoreThreadListResult>({"items":{"$ref":"#/components/schemas/core.thread.Thread"}}, components)), {
           watch: async (p: CoreThreadListParams, onData: (data: CoreThreadListResult) => void, onError: (e: Error) => void) => c.watch("core.thread.list", p, onData, onError, p.scope === undefined && p.query === undefined ? version : "1.11.0", codec<CoreThreadListResult>({"items":{"$ref":"#/components/schemas/core.thread.Thread"}}, components)),
         }),

@@ -528,6 +528,10 @@ type SchemaCoreThreadThreadPage struct {
 type SchemaCoreThreadThreadSendAck struct {
 	ClientRequestId *string `json:"client_request_id,omitempty"`
 }
+type SchemaCoreThreadHistoryPage struct {
+	Events []SchemaCoreThreadEvent `json:"events"`
+	Next   *string                 `json:"next,omitempty"`
+}
 type SchemaCoreTranscriptCall struct {
 	Answer              *string                        `json:"answer,omitempty"`
 	Bodies              bool                           `json:"bodies"`
@@ -1106,6 +1110,12 @@ type CoreThreadHistoryParams struct {
 	RunId *string `json:"run_id,omitempty"`
 }
 type CoreThreadHistoryResult []SchemaCoreThreadEvent
+type CoreThreadHistoryPageParams struct {
+	Cursor *string `json:"cursor,omitempty"`
+	Id     string  `json:"id"`
+	RunId  *string `json:"run_id,omitempty"`
+}
+type CoreThreadHistoryPageResult SchemaCoreThreadHistoryPage
 type CoreThreadListParams struct {
 	Agent  *string `json:"agent,omitempty"`
 	Before *string `json:"before,omitempty"`
@@ -1761,6 +1771,11 @@ func (v CoreThreadClient) WatchGet(ctx context.Context, p CoreThreadGetParams, o
 func (v CoreThreadClient) History(ctx context.Context, p CoreThreadHistoryParams) (CoreThreadHistoryResult, error) {
 	var out CoreThreadHistoryResult
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.thread.history", p, &out)
+	return out, err
+}
+func (v CoreThreadClient) HistoryPage(ctx context.Context, p CoreThreadHistoryPageParams) (CoreThreadHistoryPageResult, error) {
+	var out CoreThreadHistoryPageResult
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, "1.14.0"), "core.thread.history-page", p, &out)
 	return out, err
 }
 func (v CoreThreadClient) List(ctx context.Context, p CoreThreadListParams) (CoreThreadListResult, error) {

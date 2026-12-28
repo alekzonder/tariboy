@@ -195,6 +195,8 @@ func threadDetails(path string) (desc, suffix, related string, flags []ck.Option
 		return "Supply run and request IDs to steer a session, or the run ID for live tmux. Use iteration start for a current persistent agent thread or thread fork for a past session. Never replay uncertain input.", "", "thread.get", []ck.Option{environmentFlag, ck.Flag("run_id").Help("Expected active run ID"), ck.Flag("request_id").Help("Expected active request ID"), ck.Flag("client_request_id").Help("Match the reply to its live user event (up to 128 bytes). Reusing an ID sends again.")}
 	case "thread.cancel":
 		return "Interrupt the current request and close pending approvals. Supply both IDs to guard against a changed turn.", "", "thread.get", []ck.Option{ck.Flag("run_id").Help("Expected run ID"), ck.Flag("request_id").Help("Expected active request ID")}
+	case "thread.history-page":
+		return "Pass the next cursor once within one minute to continue the same snapshot.", "", "thread.history", []ck.Option{ck.Flag("run_id").Help("Expected active run ID"), ck.Flag("cursor").Help("Next cursor from the previous page")}
 	case "thread.history":
 		return "Reading native history may resume an unloaded session.", "", "thread.get", []ck.Option{ck.Flag("run_id").Help("Read only from this active run without resuming")}
 	case "thread.page":
