@@ -18,7 +18,7 @@ require (
 	github.com/alekzonder/tariboy/next/core v0.0.0-20261228074951-f951c70fbab5
 	github.com/alekzonder/tariboy/next/libs/imagekit v0.0.0-20261228133458-041f30d2f754
 	github.com/alekzonder/tariboy/next/libs/mailkit v0.0.0-20261223083140-955438a066ec
-	github.com/alekzonder/tariboy/next/libs/moduleproto v0.0.0-20261225043546-5f8bdfe71380
+	github.com/alekzonder/tariboy/next/libs/moduleproto v0.0.0-20261228142651-3a0911068c0e
 	github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0-20261225171540-bb7a0a1617d3
 	github.com/charmbracelet/x/ansi v0.12.0
 	github.com/google/go-containerregistry v0.22.1

@@ -21,6 +21,6 @@ Only module commands may use multiple segments. Preserve tool identifiers and RP
 
 ## Tasks
 
-- [ ] Add TestNestedCommands to libs/moduleproto/command_test.go and internal/cli/remote/catalog_test.go. Run go test ./libs/moduleproto ./internal/cli/remote to see rejection and missing commands.
-- [ ] In libs/moduleproto/manifest.go validate each identifier and reject prefix collisions. In internal/api/api.go split the command name for discovery. In internal/cli/remote/catalog.go validate segment boundaries and retain nested paths.
-- [ ] Document in libs/moduleproto/README.md. Run affected tests, make check and inspect the diff. Publish the generic capability before using it in provider manifests.
+- [x] Add TestNestedCommands to libs/moduleproto/command_test.go and internal/cli/remote/catalog_test.go. Run go test ./libs/moduleproto ./internal/cli/remote to see rejection and missing commands.
+- [x] In libs/moduleproto/manifest.go validate each identifier and reject prefix collisions. In internal/api/api.go split the command name for discovery. In internal/cli/remote/catalog.go validate segment boundaries and retain nested paths.
+- [x] Document in libs/moduleproto/README.md. Run affected tests, make check and inspect the diff. Publish the generic capability before using it in provider manifests.
