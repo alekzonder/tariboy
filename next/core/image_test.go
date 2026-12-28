@@ -404,9 +404,6 @@ func TestImageFromThread(t *testing.T) {
 	if err != nil || len(env.Native) != 4 {
 		t.Fatal(env, err)
 	}
-	if err := os.Remove(filepath.Join(o.BaseDir, "library", review.Path, "SKILL.md")); err != nil {
-		t.Fatal(err)
-	}
 	req := core.ImageDraftRequest{ID: th.ID, Name: "child", Instructions: "Review changes.", Resources: []core.ResourceRef{review, tools}}
 	draft, err := r.Library.ImageFromThread(ctx, req)
 	if err != nil || len(draft.Files) != 4 {
@@ -440,6 +437,13 @@ func TestImageFromThread(t *testing.T) {
 	req.Resources[0].Revision = "wrong"
 	if _, err := r.Library.ImageFromThread(ctx, req); err == nil {
 		t.Fatal("unselected ref accepted")
+	}
+	req.Resources[0] = review
+	if err := os.Remove(filepath.Join(o.BaseDir, "library", review.Path, "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Library.ImageFromThread(ctx, req); err == nil {
+		t.Fatal("draft accepted missing skill")
 	}
 	req.Resources = nil
 	req.Instructions = "read /etc/hosts"
