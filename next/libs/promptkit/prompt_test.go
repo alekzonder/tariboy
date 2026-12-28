@@ -23,7 +23,7 @@ func TestPrompt(t *testing.T) {
 	}
 }
 func TestInvalidPrompt(t *testing.T) {
-	for _, header := range []string{"", "name: 42", "name: [hi]", "name: ../bad", "name: a\nname: b", "name: ok\ndescription: 1", "name: &a ok\ndescription: *a", "description: only"} {
+	for _, header := range []string{"", "name: 42", "name: [hi]", "name: ../bad", "name: a\nname: b", "name: ok\ndescription: 1", "name: &a ok\ndescription: *a", "description: only", "name: ok\n...\n--- # extra\nname: duplicate"} {
 		if _, err := Parse([]byte("---\n" + header + "\n---\nbody")); err == nil {
 			t.Errorf("accepted %q", header)
 		}
