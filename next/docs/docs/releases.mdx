@@ -32,6 +32,17 @@ and start with fresh [state](architecture/state-model.mdx). Remove
 old TARIBOY_* overrides from the launch environment. Never synthesize
 a VERSION marker. No data migration is provided.
 
+## Changes in 0.931.1
+
+New Codex threads can keep complete titles beyond 36 characters.
+The Web UI shows an ellipsis when a title does not fit, opens external
+links in replies in a new tab and recovers completed agent iterations
+after missed notifications.
+
+Keep the existing 0.931.0 data. Install the matching
+[UI Host](modules/ui.mdx#get-the-package) and reload open browser tabs.
+Previously saved titles stay unchanged.
+
 ## Changes in 0.931.0
 
 [Library](modules/index.mdx#library) is now optional. Install the matching
