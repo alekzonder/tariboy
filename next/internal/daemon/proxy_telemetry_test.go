@@ -13,16 +13,17 @@ import (
 )
 
 func TestProxyTelemetry(t *testing.T) {
-	if proxyObserver(nil, nil) != nil {
+	if proxyObserver(nil) != nil {
 		t.Fatal("enabled by default")
 	}
 	dir := filepath.Join(t.TempDir(), "telemetry")
-	p, err := telemetry.Open(dir, telemetry.Options{Service: "tariboyd", Tracing: true, Local: telemetry.Levels{Level: slog.LevelDebug}, Allow: diagnosticName})
+	var console bytes.Buffer
+	p, err := telemetry.Open(dir, telemetry.Options{Console: &console, ConsoleLevels: telemetry.Levels{Level: slog.LevelDebug}, Service: "tariboyd", Tracing: true, Local: telemetry.Levels{Level: slog.LevelDebug}, Allow: diagnosticName})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer p.Close()
-	start := proxyObserver(p, slog.New(p.Handler(nil)))
+	start := proxyObserver(p)
 	const thread = "thread_11111111-2222-3333-4444-555555555555"
 	const it = "iter_11111111-2222-3333-4444-555555555555"
 	http := start(thread, "", false)
@@ -48,6 +49,9 @@ func TestProxyTelemetry(t *testing.T) {
 			out = append(out, r)
 		}
 		return out
+	}
+	if console.Len() != 0 {
+		t.Fatal("proxy blocked on synchronous output")
 	}
 	spans, logs := read("spans"), read("logs")
 	if len(spans) != 3 || len(logs) != 7 {

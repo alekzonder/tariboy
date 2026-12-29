@@ -14,10 +14,11 @@ import (
 
 // A provider request can outlive the initiating RPC. Correlate by the
 // lease owner without trusting trace headers from the harness.
-func proxyObserver(p *telemetry.Pipeline, logger *slog.Logger) aiproxy.Observer {
+func proxyObserver(p *telemetry.Pipeline) aiproxy.Observer {
 	if !p.Policy().Logs {
 		return nil
 	}
+	logger := p.DiagnosticLogger()
 	tracer := p.Provider.Tracer("proxy")
 	return func(thread, iteration string, socket bool) func(aiproxy.Progress) {
 		transport := "http"

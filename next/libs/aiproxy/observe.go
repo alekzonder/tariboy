@@ -17,8 +17,9 @@ type Progress struct {
 
 type observation struct {
 	io.ReadCloser
-	notify func(Progress)
-	size   int64
+	notify   func(Progress)
+	size     int64
+	canceled bool
 }
 
 func (p *Proxy) observe(o Owner, socket bool) *observation {
@@ -48,6 +49,10 @@ func (o *observation) received(n int) {
 
 func (o *observation) finish(c *Call) {
 	if o != nil {
-		o.notify(Progress{Bytes: o.size, HTTPStatus: c.HTTPStatus, Status: c.Status})
+		status := c.Status
+		if o.canceled && status == "incomplete" {
+			status = "client_closed"
+		}
+		o.notify(Progress{Bytes: o.size, HTTPStatus: c.HTTPStatus, Status: status})
 	}
 }

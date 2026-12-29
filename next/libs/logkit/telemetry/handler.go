@@ -93,6 +93,15 @@ func (p *Pipeline) Handler(base slog.Handler) slog.Handler {
 	return safeHandler{opts: &p.opts, Handler: slog.NewMultiHandler(handlers...), meta: logkit.Record{Component: p.opts.Rotation.Component}}
 }
 
+// DiagnosticLogger avoids synchronous console and system file writes
+// on paths that relay model output to a client.
+func (p *Pipeline) DiagnosticLogger() *slog.Logger {
+	if p.bridge == nil {
+		return slog.New(slog.DiscardHandler)
+	}
+	return slog.New(safeHandler{opts: &p.opts, Handler: p.bridge})
+}
+
 type safeHandler struct {
 	slog.Handler
 	opts    *Options
