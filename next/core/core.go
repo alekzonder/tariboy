@@ -28,6 +28,7 @@ type EventStream interface {
 }
 
 type Runtime struct {
+	shimPolls  chan shimPoll
 	tools      map[string]*http.Server
 	Modules    Modules
 	host       *module.Host
@@ -73,6 +74,9 @@ func Open(o Options) (*Runtime, error) {
 }
 
 func (r *Runtime) init() error {
+	if r.opts.Collect != nil && (r.opts.ProcessPolicy.Tracing || r.opts.ProcessPolicy.Logs) {
+		r.shimPolls = make(chan shimPoll, 64)
+	}
 	r.tools = make(map[string]*http.Server)
 	if err := os.MkdirAll(r.opts.RuntimeDir, 0700); err != nil {
 		return err

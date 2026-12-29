@@ -75,14 +75,14 @@ func Send(ctx context.Context, s Spec, text string) error {
 		_, err := s.Target().Call(ctx, shim.SessionRequest{Method: "steer", Text: text})
 		return err
 	}
-	return client(s).SendKeys(text)
+	return control(ctx, s).SendKeys(text)
 }
 
-func SendKeys(s Spec, items []harnesskit.KeyItem) error {
+func SendKeys(ctx context.Context, s Spec, items []harnesskit.KeyItem) error {
 	if len(items) == 0 {
 		return harnesskit.ErrInvalid
 	}
-	return client(s).SendKeysItems(items)
+	return control(ctx, s).SendKeysItems(items)
 }
 
 // Active covers startup before the RPC socket exists and shutdown through
@@ -147,6 +147,12 @@ func client(s Spec) *shim.Client {
 	return c
 }
 
+func control(ctx context.Context, s Spec) *shim.Client {
+	c := client(s)
+	c.Traceparent = shim.Traceparent(ctx)
+	return c
+}
+
 func Status(ctx context.Context, s Spec) (shim.StatusResult, error) {
 	if s.Features().Session {
 		reply, err := s.Target().Call(ctx, shim.SessionRequest{Method: "status"})
@@ -166,8 +172,10 @@ func Cancel(ctx context.Context, s Spec) error {
 		_, err := s.Target().Call(ctx, shim.SessionRequest{Method: "cancel"})
 		return err
 	}
-	return client(s).Kill()
+	return control(ctx, s).Kill()
 }
 
 func Attach(s Spec, cols, rows int) (net.Conn, error) { return client(s).Attach(cols, rows) }
-func Resize(s Spec, cols, rows int) error             { return client(s).Resize(cols, rows) }
+func Resize(ctx context.Context, s Spec, cols, rows int) error {
+	return control(ctx, s).Resize(cols, rows)
+}

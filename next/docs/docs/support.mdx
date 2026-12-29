@@ -104,6 +104,16 @@ identify debug records even while the operation is still in progress.
 Use `request_id` to find the corresponding entry in `daemon.log`.
 Check client clocks before comparing timestamps from different machines.
 
+For an interactive turn, compare `shim.session.send` with the nested
+`shim.harness.send` and the later first response and turn completion.
+The shim gets its policy at launch. Restarting the daemon leaves active
+sessions alone. Start a new session to pick up newly enabled signals.
+The host polls each active shim over its private socket on the usual
+200 ms loop. A separate worker queues up to 64 polls and allows 100 ms
+per read. Each shim buffers at most 64 records or 64 KiB. Short-lived
+processes, offline periods and shutdown can leave records uncollected.
+No diagnostic data goes into the prompt, environment or terminal stream.
+
 The private files rotate independently under the system log limits.
 Each sink accepts debug, info, warn and error. The longest matching
 dotted prefix in its own `components` mapping wins. The example sends

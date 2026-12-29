@@ -17,6 +17,11 @@ import (
 
 func (r *Runtime) run(ctx context.Context) {
 	defer close(r.loopDone)
+	if r.shimPolls != nil {
+		done := make(chan struct{})
+		go r.collectShims(ctx, done)
+		defer func() { <-done }()
+	}
 	ticker := time.NewTicker(200 * time.Millisecond)
 	defer ticker.Stop()
 	cleanup := time.NewTicker(time.Hour)

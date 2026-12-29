@@ -4,8 +4,8 @@ go 1.26.3
 
 require (
 	github.com/alekzonder/tariboy/next/libs/imagekit v0.0.0-20261228150432-2e19d0164118
-	github.com/alekzonder/tariboy/next/libs/moduleproto v0.0.0-20261228150432-2e19d0164118
-	github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0-20261229193014-71abca5eb6a0
+	github.com/alekzonder/tariboy/next/libs/moduleproto v0.0.0-20261229195236-cd4c420ac5b8
+	github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0-20261229195236-cd4c420ac5b8
 	github.com/google/uuid v1.6.0
 )
 

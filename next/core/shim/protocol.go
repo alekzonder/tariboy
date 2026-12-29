@@ -57,6 +57,7 @@ const (
 )
 
 type Request struct {
+	Traceparent string          `json:"traceparent,omitempty"`
 	IterationID string          `json:"iteration_id,omitempty"`
 	JSONRPC     string          `json:"jsonrpc"`
 	ID          int             `json:"id"`
@@ -237,7 +238,7 @@ func serveConn(conn net.Conn, h Handler) {
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(serverConnTimeout())) // a failure surfaces on the next read or write
 	resp := Response{JSONRPC: "2.0", ID: req.ID}
-	result, rpcErr := dispatch(h, req)
+	result, rpcErr := dispatchProcess(h, req)
 	if rpcErr != nil {
 		resp.Error = rpcErr
 	} else {
@@ -373,12 +374,12 @@ func writeResp(conn net.Conn, resp Response) {
 
 // Client is a connection to a running shim's JSON-RPC socket.
 type Client struct {
+	Traceparent string
 	IterationID string
 	sock        string
 	conn        net.Conn
 	// Timeout bounds how long call() waits on a single RPC round-trip
-	// (dial is not included; the deadline is set after dialing). Zero
-	// means defaultClientTimeout.
+	// (excluding the dial, except for telemetry). Zero means defaultClientTimeout.
 	Timeout time.Duration
 }
 
@@ -401,29 +402,41 @@ func ConnectTimeout(sock string, timeout time.Duration) (*Client, error) {
 	return &Client{conn: conn}, nil
 }
 
-func (c *Client) open() (net.Conn, error) {
+func (c *Client) open(timeout time.Duration) (net.Conn, error) {
 	if c.conn != nil {
 		conn := c.conn
 		c.conn = nil
 		return conn, nil
 	}
-	return net.DialTimeout("unix", c.sock, defaultClientTimeout)
+	return net.DialTimeout("unix", c.sock, timeout)
 }
 
 func (c *Client) call(method string, params any, out any) error {
-	conn, err := c.open()
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
 	timeout := c.Timeout
 	if timeout == 0 {
 		timeout = defaultClientTimeout
 	}
-	if err := conn.SetDeadline(time.Now().Add(timeout)); err != nil {
+	dialTimeout := defaultClientTimeout
+	var deadline time.Time
+	if method == telemetryMethod {
+		dialTimeout = timeout
+		deadline = time.Now().Add(timeout)
+	}
+	conn, err := c.open(dialTimeout)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if deadline.IsZero() {
+		deadline = time.Now().Add(timeout)
+	}
+	if err := conn.SetDeadline(deadline); err != nil {
 		return err
 	}
 	req := Request{IterationID: c.IterationID, JSONRPC: "2.0", ID: 1, Method: method}
+	if processAction(method) != "" {
+		req.Traceparent = c.Traceparent
+	}
 	if params != nil {
 		raw, err := json.Marshal(params)
 		if err != nil {
@@ -435,7 +448,11 @@ func (c *Client) call(method string, params any, out any) error {
 		return err
 	}
 	var resp Response
-	if err := json.NewDecoder(conn).Decode(&resp); err != nil {
+	var reader io.Reader = conn
+	if method == telemetryMethod {
+		reader = io.LimitReader(conn, 65<<10)
+	}
+	if err := json.NewDecoder(reader).Decode(&resp); err != nil {
 		return fmt.Errorf("shim response: %w", err)
 	}
 	if resp.Error != nil {
@@ -499,7 +516,7 @@ func (c *Client) SetHardDeadline(deadline string) error {
 // single JSON ACK line, then returns the still-open conn as a raw byte
 // tunnel. The caller owns and must Close the conn.
 func (c *Client) Attach(cols, rows int) (net.Conn, error) {
-	conn, err := c.open()
+	conn, err := c.open(defaultClientTimeout)
 	if err != nil {
 		return nil, err
 	}

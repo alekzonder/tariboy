@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/alekzonder/tariboy/next/core"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
+	"github.com/alekzonder/tariboy/next/libs/rpckit/observe"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
@@ -20,6 +22,17 @@ func TestThreadTelemetry(t *testing.T) {
 	recorder := tracetest.NewSpanRecorder()
 	o := iterationOptions(t, "exit 1")
 	o.TracerProvider = sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	batches := make(chan []byte, 32)
+	o.ProcessPolicy = observe.Policy{Tracing: true, Logs: true, LogLevel: "DEBUG"}
+	o.Collect = func(data []byte, channel string) error {
+		if channel == "shim" {
+			select {
+			case batches <- data:
+			default:
+			}
+		}
+		return errors.New("collector offline")
+	}
 	bin, _ := filepath.Abs("internal/testdata")
 	o.Environment = append(o.Environment, "PATH="+bin+":/bin:/usr/bin")
 	launching, release := make(chan struct{}, 1), make(chan struct{})
@@ -71,6 +84,7 @@ func TestThreadTelemetry(t *testing.T) {
 		}
 		awaitIteration(t, func() bool { got, err := r.Threads.Get(ctx, th.ID); return err == nil && got.Status == "ready" })
 	}
+	checkShimParents(t, batches, recorder)
 	if err := r.Threads.Unload(ctx, th.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -155,5 +169,39 @@ func TestThreadTelemetryRefresh(t *testing.T) {
 	}
 	if reads != 1 || waits != 1 || processes != 1 {
 		t.Fatalf("reads=%d waits=%d processes=%d", reads, waits, processes)
+	}
+}
+
+func checkShimParents(t *testing.T, batches <-chan []byte, recorder *tracetest.SpanRecorder) {
+	t.Helper()
+	parents := map[string]string{}
+	for _, span := range recorder.Ended() {
+		switch span.Name() {
+		case "core.thread.delivery", "core.thread.launch":
+			sc := span.SpanContext()
+			parents[sc.SpanID().String()] = sc.TraceID().String()
+		}
+	}
+	timeout := time.After(4 * time.Second)
+	for len(parents) > 0 {
+		select {
+		case data := <-batches:
+			var rows []map[string]any
+			if strings.Contains(string(data), "private-marker") || json.Unmarshal(data, &rows) != nil {
+				t.Fatal("unsafe shim batch")
+			}
+			for _, row := range rows {
+				if row["name"] != "shim.session.start" && row["name"] != "shim.session.send" {
+					continue
+				}
+				id, _ := row["parent_span_id"].(string)
+				if parents[id] != row["trace_id"] {
+					t.Fatal("wrong parent", row)
+				}
+				delete(parents, id)
+			}
+		case <-timeout:
+			t.Fatal("missing shim spans", parents)
+		}
 	}
 }

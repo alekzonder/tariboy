@@ -213,7 +213,7 @@ func (s *Iterations) Resize(ctx context.Context, id string, cols, rows int) erro
 	if err != nil {
 		return err
 	}
-	return execution.Resize(spec, cols, rows)
+	return execution.Resize(s.r.shimContext(ctx), spec, cols, rows)
 }
 
 // Logs reads up to the last 512 KiB from one stream, or a merged journal for an empty stream.

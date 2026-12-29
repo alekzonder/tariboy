@@ -12,6 +12,7 @@ import (
 
 	"github.com/alekzonder/tariboy/next/core/shim"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
+	"github.com/alekzonder/tariboy/next/libs/rpckit/observe"
 )
 
 func TestMain(m *testing.M) {
@@ -124,7 +125,8 @@ func TestPrivateTerminal(t *testing.T) {
 			"HOME=" + dir, "TMUX_TMPDIR=" + dir, "TARIBOY_BASE_DIR=" + dir, "TARIBOY_RUNTIME_DIR=" + dir,
 		}, Deadline: time.Now().Add(10 * time.Second),
 	}
-	if err := Launch(t.Context(), s); err != nil {
+	ctx := shim.WithPolicy(t.Context(), observe.Policy{Tracing: true})
+	if err := Launch(ctx, s); err != nil {
 		t.Fatal(err)
 	}
 	defer func() {
@@ -163,7 +165,7 @@ func TestPrivateTerminal(t *testing.T) {
 			t.Fatal(err)
 		}
 		c.SetReadDeadline(time.Now().Add(time.Second))
-		if err := Resize(s, 98, 27); err != nil {
+		if err := Resize(t.Context(), s, 98, 27); err != nil {
 			t.Fatal(err)
 		}
 		_, err = c.Read(make([]byte, 1024))
@@ -172,7 +174,7 @@ func TestPrivateTerminal(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := Resize(s, 100, 30); err != nil {
+	if err := Resize(t.Context(), s, 100, 30); err != nil {
 		t.Fatal(err)
 	}
 	await(t, func() bool {
@@ -190,11 +192,16 @@ func TestPrivateTerminal(t *testing.T) {
 	if err := Send(t.Context(), wrong, "other"); err == nil {
 		t.Fatal("wrong terminal")
 	}
-	if err := SendKeys(s, nil); !errors.Is(err, harnesskit.ErrInvalid) {
+	if err := SendKeys(t.Context(), s, nil); !errors.Is(err, harnesskit.ErrInvalid) {
 		t.Fatal("accepted empty key sequence", err)
 	}
-	if err := SendKeys(s, []harnesskit.KeyItem{{Text: "literal Enter"}, {Key: "Enter"}}); err != nil {
+	const parent = "00-abcdef0123456789abcdef0123456789-1234567890123456-01"
+	if err := SendKeys(observe.Extract(ctx, parent), s, []harnesskit.KeyItem{{Text: "literal Enter"}, {Key: "Enter"}}); err != nil {
 		t.Fatal(err)
+	}
+	data := string(client(s).Drain())
+	if strings.Contains(data, "literal Enter") || !strings.Contains(data, `"name":"shim.process.send","trace_id":"`+parent[3:35]) || !strings.Contains(data, `"parent_span_id":"`+parent[36:52]) {
+		t.Fatalf("invalid input trace: %s", data)
 	}
 	await(t, func() bool {
 		screen, err := Screen(s)

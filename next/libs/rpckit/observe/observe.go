@@ -70,7 +70,7 @@ type Buffer struct {
 var actions = map[string][]string{
 	"shim": {"shim.session.start", "shim.session.send", "shim.session.steer", "shim.session.respond", "shim.session.cancel", "shim.session.unload", "shim.session.history", "shim.session.fork", "shim.session.ready",
 		"shim.process.start", "shim.process.send", "shim.process.cancel", "shim.process.resize", "shim.process.kill",
-		"shim.harness.prepare", "shim.harness.start", "shim.harness.send", "shim.harness.steer", "shim.harness.respond", "shim.harness.cancel", "shim.harness.history", "shim.harness.wait"},
+		"shim.harness.prepare", "shim.harness.start", "shim.harness.send", "shim.harness.steer", "shim.harness.respond", "shim.harness.cancel", "shim.harness.history", "shim.harness.wait", "shim.harness.first", "shim.harness.turn"},
 	"provider": {"provider.rpc.call", "provider.rpc.start", "provider.rpc.stop", "provider.rpc.stream"},
 	"tool":     {"tool.rpc.call", "tool.rpc.mail", "tool.rpc.invoke"},
 	"cli":      {"cli.rpc.call", "cli.stream.subscribe"},
