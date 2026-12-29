@@ -13,8 +13,32 @@ import (
 	"github.com/coder/websocket"
 )
 
-func TestCodexWebSocketContinuation(t *testing.T) {
+func TestResponsesWebSocket(t *testing.T) {
+	for _, provider := range []string{"codex", "openai"} {
+		t.Run(provider, func(t *testing.T) {
+			t.Run("continuation", func(t *testing.T) { checkContinuation(t, provider) })
+			t.Run("limits", func(t *testing.T) { checkBudgetAndLease(t, provider) })
+		})
+	}
+}
+
+func responsesEndpoint(t *testing.T, p *Proxy, owner Owner, provider, upstream string) string {
+	id := ""
+	if provider == "openai" {
+		id = "openai"
+	}
+	base := bindRoutes(t, p, owner, "run", map[string]Route{id: {Provider: provider, BaseURL: upstream + "/v1"}})
+	if id != "" {
+		base = strings.TrimSuffix(base, "/v1") + "/r/" + id + "/v1"
+	}
+	return strings.Replace(base, "http:", "ws:", 1) + "/responses"
+}
+
+func checkContinuation(t *testing.T, provider string) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/responses" || r.Header.Get("Authorization") != "Bearer fixture" {
+			t.Error("lost provider path or authorization")
+		}
 		w.Header().Set("X-Codex-Turn-State", "state")
 		conn, err := websocket.Accept(w, r, nil)
 		if err != nil {
@@ -42,10 +66,10 @@ func TestCodexWebSocketContinuation(t *testing.T) {
 
 	p := start(t, filepath.Join(t.TempDir(), "state"), Config{TranscriptBodies: true})
 	owner := Owner{Thread: "a"}
-	base := bindRoutes(t, p, owner, "run", map[string]Route{"": {Provider: "codex", BaseURL: upstream.URL}})
+	endpoint := responsesEndpoint(t, p, owner, provider, upstream.URL)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	conn, resp, err := websocket.Dial(ctx, strings.Replace(base, "http:", "ws:", 1)+"/responses", nil)
+	conn, resp, err := websocket.Dial(ctx, endpoint, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer fixture"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +103,7 @@ func TestCodexWebSocketContinuation(t *testing.T) {
 	}
 }
 
-func TestCodexWebSocketRechecksBudgetAndLease(t *testing.T) {
+func checkBudgetAndLease(t *testing.T, provider string) {
 	for _, revoke := range []bool{false, true} {
 		t.Run(fmt.Sprint(revoke), func(t *testing.T) {
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -108,10 +132,10 @@ func TestCodexWebSocketRechecksBudgetAndLease(t *testing.T) {
 			}
 			p := start(t, filepath.Join(t.TempDir(), "state"), cfg)
 			owner := Owner{Agent: "a", Iteration: "1"}
-			base := bindRoutes(t, p, owner, "run", map[string]Route{"": {Provider: "codex", BaseURL: upstream.URL}})
+			endpoint := responsesEndpoint(t, p, owner, provider, upstream.URL)
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			conn, _, err := websocket.Dial(ctx, strings.Replace(base, "http:", "ws:", 1)+"/responses", nil)
+			conn, _, err := websocket.Dial(ctx, endpoint, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -137,5 +161,24 @@ func TestCodexWebSocketRechecksBudgetAndLease(t *testing.T) {
 				t.Fatalf("usage after blocked request = %+v (%v)", usage, err)
 			}
 		})
+	}
+}
+
+func TestOpenCodeUpgradeBoundaries(t *testing.T) {
+	p := new(Proxy)
+	const routes = `{"demo":{"Provider":"openai","BaseURL":"https://example.org/v1"},"other":{"Provider":"anthropic","BaseURL":"https://example.org/v1"}}`
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.Header.Set("Upgrade", "websocket")
+	for _, path := range []string{"/v1/responses", "/r/unknown/v1/responses", "/r/other/v1/responses", "/r/demo/v1/chat/completions", "/r/demo/v1/responses/compact"} {
+		if _, ok := p.resolve(r, routes, path, &Call{}); ok {
+			t.Errorf("accepted %s", path)
+		}
+	}
+	if _, ok := p.resolve(r, "", "/v1/responses", &Call{}); ok {
+		t.Error("legacy upgrade")
+	}
+	r.Header.Set("ChatGPT-Account-Id", "account")
+	if _, ok := p.resolve(r, routes, "/r/demo/v1/responses", &Call{}); ok {
+		t.Error("accepted ChatGPT routing")
 	}
 }
