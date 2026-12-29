@@ -70,6 +70,8 @@ func newSession(c Config) (*Session, error) {
 	}
 	c.Env = slices.Clone(c.Env)
 	c.MCP = cloneMCP(c.MCP)
+	c.Skills.OpenCodePaths = slices.Clone(c.Skills.OpenCodePaths)
+	c.DisabledNativeMCP = slices.Clone(c.DisabledNativeMCP)
 	c.Skills.SkillNames = slices.Clone(c.Skills.SkillNames)
 	c.Skills.SkillDirs = maps.Clone(c.Skills.SkillDirs)
 	c.HarnessOptions = maps.Clone(c.HarnessOptions)

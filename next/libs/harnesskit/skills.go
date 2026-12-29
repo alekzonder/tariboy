@@ -38,9 +38,10 @@ type BridgeFile struct {
 }
 
 type SkillBridgeRequest struct {
-	ImageName   string
-	ImageDigest string
-	BridgeDir   string
+	DisabledNativeMCP []string `json:"disabled_native_mcp,omitempty"`
+	ImageName         string
+	ImageDigest       string
+	BridgeDir         string
 	// ImageSkillsDir is the absolute image/skills directory of the agent's
 	// active image. Prompt catalogs name skill files under it.
 	ImageSkillsDir string
@@ -51,6 +52,8 @@ type SkillBridgeRequest struct {
 }
 
 type SkillLaunchConfig struct {
+	ClaudeMCPFile  string            `json:",omitempty"`
+	OpenCodePaths  []string          `json:",omitempty"`
 	ImageSkillsDir string            `json:",omitempty"`
 	SkillDirs      map[string]string `json:",omitempty"`
 	SkillNames     []string          `json:",omitempty"`
@@ -341,24 +344,10 @@ func openCodeSkillBridge(request SkillBridgeRequest) (SkillBridge, error) {
 		paths = request.roots()
 		destination = ""
 	}
-	config, err := generatedJSON("opencode.json", struct {
-		Skills struct {
-			Paths []string `json:"paths"`
-		} `json:"skills"`
-	}{Skills: struct {
-		Paths []string `json:"paths"`
-	}{Paths: paths}})
-	if err != nil {
-		return SkillBridge{}, err
-	}
-	env := "OPENCODE_CONFIG_DIR=" + request.BridgeDir
 	return SkillBridge{
-		Plan:   BridgePlan{SkillDestination: destination, Files: []BridgeFile{config}},
-		Launch: SkillLaunchConfig{Env: []string{env}},
-		Support: SkillSupportProbe{
-			Args: []string{"debug", "config", "--standalone"}, Env: []string{env}, RequiredPaths: paths,
-			Contract: "OPENCODE_CONFIG_DIR skills.paths",
-		},
+		Plan:    BridgePlan{SkillDestination: destination},
+		Launch:  SkillLaunchConfig{OpenCodePaths: paths},
+		Support: SkillSupportProbe{Args: []string{"debug", "config", "--standalone"}, RequiredPaths: paths, Contract: "OPENCODE_CONFIG_CONTENT skills.paths"},
 	}, nil
 }
 
@@ -380,6 +369,14 @@ func (c Config) ValidateSkills(parent context.Context, probe SkillSupportProbe) 
 	cmd := probeCommand(ctx, executable, probe.Args...)
 	cmd.Dir = c.CWD
 	cmd.Env = append(c.environment(), probe.Env...)
+	if c.Harness == "opencode" && len(probe.RequiredPaths) > 0 {
+		c.Skills.OpenCodePaths = probe.RequiredPaths
+		c.MCP = nil
+		cmd.Env, err = c.openCodeEnv(cmd.Env)
+		if err != nil {
+			return err
+		}
+	}
 	output := &boundedOutput{remaining: 64 << 10}
 	cmd.Stdout = output
 	cmd.Stderr = output
@@ -441,6 +438,7 @@ func (c *Config) PrepareImage(ctx context.Context, dir, prompt string, first boo
 		return "", ErrInvalid
 	}
 	c.MCP = req.MCP
+	c.DisabledNativeMCP = req.DisabledNativeMCP
 	if err := c.validateMCP(); err != nil {
 		return "", err
 	}
@@ -466,17 +464,9 @@ func (c *Config) PrepareImage(ctx context.Context, dir, prompt string, first boo
 			c.Env = append(c.Env, "TARIBOY_SKILLS_DIR="+req.ImageSkillsDir)
 		}
 	}
-	bridge, err := PlanSkills(c.Harness, req)
-	if err != nil {
+	if err := c.prepareBridge(ctx, dir, req); err != nil {
 		return "", err
 	}
-	if err := writeBridge(req, bridge.Plan); err != nil {
-		return "", err
-	}
-	if err := c.ValidateSkills(ctx, bridge.Support); err != nil {
-		return "", err
-	}
-	c.Skills = bridge.Launch
 	if !first {
 		c.Skills.PromptPrefix = ""
 	}
@@ -507,8 +497,28 @@ func (c *Config) PrepareImage(ctx context.Context, dir, prompt string, first boo
 	return prompt, nil
 }
 
+func (c *Config) prepareBridge(ctx context.Context, dir string, req SkillBridgeRequest) error {
+	bridge, err := PlanSkills(c.Harness, req)
+	if err != nil {
+		return err
+	}
+	if c.Harness == "opencode" || len(bridge.Plan.Files) > 0 {
+		if err := writeBridge(req, bridge.Plan); err != nil {
+			return err
+		}
+	}
+	if err := c.ValidateSkills(ctx, bridge.Support); err != nil {
+		return err
+	}
+	c.Skills = bridge.Launch
+	if c.Harness == "claude" && c.Proxy != nil {
+		return c.prepareClaude(dir)
+	}
+	return nil
+}
+
 func writeBridge(req SkillBridgeRequest, plan BridgePlan) error {
-	if len(plan.Files) == 0 {
+	if len(plan.Files) == 0 && plan.SkillDestination == "" {
 		return nil
 	}
 	if err := os.MkdirAll(req.BridgeDir, 0700); err != nil {

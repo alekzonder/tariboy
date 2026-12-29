@@ -33,6 +33,9 @@ func decodeLine(line []byte, dst any) bool {
 
 func (s *Session) start(c Config) error {
 	args := commands[c.Harness]
+	if c.Harness == "codex" {
+		args = c.codexExclusions(args)
+	}
 	if c.Harness == "claude" {
 		args = s.claudeArgs(c, args)
 	}
@@ -46,6 +49,13 @@ func (s *Session) start(c Config) error {
 		cmd.ExtraFiles = []*os.File{c.StartupLease}
 	}
 	cmd.Env = append(c.environment(), c.Skills.Env...)
+	if c.Harness == "opencode" {
+		c.MCP = nil
+		cmd.Env, err = c.openCodeEnv(cmd.Env)
+		if err != nil {
+			return err
+		}
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	in, err := cmd.StdinPipe()
 	if err != nil {
