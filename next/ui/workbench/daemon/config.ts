@@ -1,5 +1,4 @@
 import {
-  Activity,
   Bot,
   FileClock,
   KeyRound,
@@ -357,12 +356,6 @@ export const sections: Section[] = [
         initial: "warn",
         options: levels,
       },
-    ],
-  },
-  {
-    name: "Tracing & export",
-    icon: Activity,
-    fields: [
       {
         key: "tracing.enabled",
         label: "Enable tracing",
