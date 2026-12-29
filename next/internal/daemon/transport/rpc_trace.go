@@ -7,9 +7,9 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
+	"github.com/alekzonder/tariboy/next/libs/rpckit/observe"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
-	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -34,7 +34,7 @@ func (s *Server) traceRPC(ctx context.Context, method, requestID string) (contex
 		return ctx, nil
 	}
 	if parent != "" {
-		ctx = propagation.TraceContext{}.Extract(ctx, propagation.MapCarrier{"traceparent": parent})
+		ctx = observe.Extract(ctx, parent)
 	}
 	transport := "http"
 	w := streamFrom(ctx)

@@ -45,7 +45,7 @@ var errBatch = errors.New("invalid telemetry batch")
 // Ingest admits a complete client batch before enqueueing any record.
 // The transport supplies the authenticated channel, never the request body.
 func (p *Pipeline) Ingest(data []byte, channel string) error {
-	if channel != "operator" || len(data) > 64<<10 || !p.Policy().Logs {
+	if len(data) > 64<<10 || !p.Policy().Logs {
 		return errBatch
 	}
 	d := json.NewDecoder(bytes.NewReader(data))
@@ -60,10 +60,12 @@ func (p *Pipeline) Ingest(data []byte, channel string) error {
 	var batch []Record
 	for count := 0; d.More(); count++ {
 		var r Record
-		if count == 64 || d.Decode(&r) != nil || !r.validateOperator() {
+		if count == 64 || d.Decode(&r) != nil || !r.validateSource(channel) {
 			return errBatch
 		}
-		r.Service = channel + "." + r.Service
+		if channel == "operator" {
+			r.Service = channel + "." + r.Service
+		}
 		if !p.opts.Tracing {
 			if r.Kind == "span" {
 				continue
@@ -81,8 +83,20 @@ func (p *Pipeline) Ingest(data []byte, channel string) error {
 	return nil
 }
 
-func (r *Record) validateOperator() bool {
-	if r.Version != 1 || (r.Service != "web" && r.Service != "cli") || !strings.HasPrefix(r.Component, r.Service+".") || !normalizeTime(&r.Time) {
+func (r *Record) validateSource(channel string) bool {
+	switch channel {
+	case "operator":
+		if r.Service != "web" && r.Service != "cli" {
+			return false
+		}
+	case "shim", "provider", "tool":
+		if r.Service != channel {
+			return false
+		}
+	default:
+		return false
+	}
+	if r.Version != 1 || !strings.HasPrefix(r.Component, r.Service+".") || !normalizeTime(&r.Time) {
 		return false
 	}
 	if r.RequestID != "" || r.OperationID != 0 || !clientAttrs(r.Attrs) {
@@ -136,7 +150,12 @@ func clientAttrs(attrs map[string]any) bool {
 	return true
 }
 
-var operatorActions = map[string][]string{
+var clientActions = map[string][]string{
+	"shim.session":  {"start", "send", "steer", "respond", "cancel", "unload", "history", "fork", "ready"},
+	"shim.process":  {"start", "send", "cancel", "resize", "kill"},
+	"shim.harness":  {"prepare", "start", "send", "steer", "respond", "cancel", "history", "wait"},
+	"provider.rpc":  {"call", "start", "stop", "stream"},
+	"tool.rpc":      {"call", "mail", "invoke"},
 	"web.rpc":       {"call"},
 	"cli.rpc":       {"call"},
 	"web.stream":    {"subscribe"},
@@ -147,7 +166,7 @@ var operatorActions = map[string][]string{
 }
 
 func (r Record) action(name string) bool {
-	for _, op := range operatorActions[r.Component] {
+	for _, op := range clientActions[r.Component] {
 		if name == r.Component+"."+op {
 			return true
 		}
@@ -164,7 +183,7 @@ func (r *Record) validateLog() bool {
 	default:
 		return false
 	}
-	if len(operatorActions[r.Component]) == 0 || (r.Code != "operation.started" && r.Code != "operation.finished") {
+	if len(clientActions[r.Component]) == 0 || (r.Code != "operation.started" && r.Code != "operation.finished") {
 		return false
 	}
 	if r.Message == "" {

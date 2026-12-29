@@ -2,6 +2,7 @@ package transport
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/alekzonder/tariboy/next/libs/logkit/telemetry"
+	"github.com/alekzonder/tariboy/next/libs/rpckit/observe"
 )
 
 func TestTelemetryBoundary(t *testing.T) {
@@ -47,5 +49,23 @@ func TestTelemetryBoundary(t *testing.T) {
 	s.serveAuthorized(w, q, "local")
 	if w.Code != 404 {
 		t.Fatal(w.Code)
+	}
+}
+
+func TestChildBatchTransport(t *testing.T) {
+	dir := t.TempDir() + "/telemetry"
+	p, err := telemetry.Open(dir, telemetry.Options{Tracing: true, Local: telemetry.Levels{Level: slog.LevelDebug}})
+	check(t, err)
+	b := observe.New("shim", observe.Policy(p.Policy()))
+	ctx, finish := b.Begin(t.Context(), "shim.session.send")
+	_, send := b.Begin(ctx, "shim.harness.send")
+	send(nil)
+	finish(nil)
+	check(t, p.Ingest(b.Drain(), "shim"))
+	check(t, p.Close())
+	spans := rpcRecords(t, dir, "spans")
+	logs := rpcRecords(t, dir, "logs")
+	if len(spans) != 2 || len(logs) != 4 || spans[0].ParentSpanID != spans[1].SpanID || spans[0].SpanKind != "internal" || logs[1].SpanID != spans[0].SpanID {
+		t.Fatal(spans, logs)
 	}
 }
