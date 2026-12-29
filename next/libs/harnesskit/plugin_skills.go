@@ -1,9 +1,11 @@
 package harnesskit
 
 import (
+	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -71,19 +73,28 @@ func latestPlugin(dir string) string {
 
 var packageName = regexp.MustCompile(`^((?:@[a-zA-Z0-9_-]+/)?[a-zA-Z0-9_-][a-zA-Z0-9._-]*)(?:@.+)?$`)
 
-func (c Config) openCodePluginRoots(cache, profile string) []string {
+func (c Config) openCodeSkillRoots(cache, profile string) (roots, remote []string) {
 	cache = filepath.Join(cache, "opencode")
 	packages, _ := os.ReadDir(filepath.Join(cache, "npm"))
-	var roots []string
 	files := []string{filepath.Join(profile, "opencode.json"), filepath.Join(profile, "opencode.jsonc"), c.env("OPENCODE_CONFIG")}
 	if dir := c.env("OPENCODE_CONFIG_DIR"); dir != "" {
 		files = append(files, filepath.Join(dir, "opencode.json"), filepath.Join(dir, "opencode.jsonc"))
 	}
+	configs := [][]byte{[]byte(c.env("OPENCODE_CONFIG_CONTENT"))}
 	for _, file := range files {
-		var cfg struct{ Plugin, Plugins []any }
-		if json.Unmarshal(pretty.SpecInPlace(pluginConfig(file)), &cfg) != nil {
+		if filepath.IsAbs(file) {
+			configs = append(configs, pluginConfig(file))
+		}
+	}
+	for _, raw := range configs {
+		var cfg struct {
+			Plugin, Plugins []any
+			Skills          json.RawMessage
+		}
+		if json.Unmarshal(pretty.SpecInPlace(raw), &cfg) != nil {
 			continue
 		}
+		remote = append(remote, openCodeRemoteDirs(cache, cfg.Skills)...)
 		for _, item := range append(cfg.Plugin, cfg.Plugins...) {
 			if pair, ok := item.([]any); ok && len(pair) > 0 {
 				item = pair[0]
@@ -99,7 +110,29 @@ func (c Config) openCodePluginRoots(cache, profile string) []string {
 			}
 		}
 	}
-	return roots
+	return roots, remote
+}
+
+func openCodeRemoteDirs(cache string, raw json.RawMessage) []string {
+	var urls []string
+	if json.Unmarshal(raw, &urls) != nil {
+		var legacy struct{ URLs []string }
+		if json.Unmarshal(raw, &legacy) != nil {
+			return nil
+		}
+		urls = legacy.URLs
+	}
+	var dirs []string
+	for _, item := range urls {
+		u, err := url.Parse(item)
+		if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
+			continue
+		}
+		// OpenCode keys each downloaded catalog by its slash-terminated URL.
+		key := sha1.Sum([]byte(strings.TrimRight(item, "/") + "/"))
+		dirs = append(dirs, filepath.Join(cache, "skills", fmt.Sprintf("%x", key)))
+	}
+	return dirs
 }
 
 func openCodePackage(cache string, packages []os.DirEntry, spec string) string {

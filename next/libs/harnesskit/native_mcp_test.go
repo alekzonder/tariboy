@@ -329,3 +329,15 @@ func TestOpenCodeModelProbeDisablesNativeMCP(t *testing.T) {
 		t.Fatal(err, string(raw))
 	}
 }
+
+func TestOpenCodeRemoteConfigContent(t *testing.T) {
+	home := t.TempDir()
+	nativeFile(t, home+"/opencode", "exit 1")
+	cache := home + "/.cache/opencode/skills/a9d7bf1648d15de94d9d9a397e66d38619833d06"
+	nativeFile(t, cache+"/demo/SKILL.md", "example")
+	c := Config{Harness: "opencode", Env: []string{"HOME=" + home, "PATH=" + home, `OPENCODE_CONFIG_CONTENT={"skills":["https://example.org/team/"]}`}}
+	dirs, _ := c.NativeSkillDirs()
+	if !slices.Equal(dirs["opencode"], []string{cache}) {
+		t.Fatal(dirs)
+	}
+}

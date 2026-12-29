@@ -205,3 +205,13 @@ func TestRegistryRefHasNoCheckout(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestGroupedSkillsInSourceRoot(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "team/tools/hello/SKILL.md"), goodSkill)
+	write(t, filepath.Join(root, "images/role/skills/hello/SKILL.md"), goodSkill)
+	got := inv(t, root)
+	if len(got.Skills) != 1 || got.Skills[0].Dir != filepath.Join(root, "team/tools/hello") {
+		t.Fatal(got.Skills)
+	}
+}

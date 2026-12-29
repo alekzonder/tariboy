@@ -91,10 +91,11 @@ func New(base string, env []string) *Catalog {
 
 type source struct {
 	LibrarySource
-	store   stores.Store
-	native  []string
-	servers []LibraryEntry
-	synced  map[string]bool
+	store        stores.Store
+	native       []string
+	servers      []LibraryEntry
+	synced       map[string]bool
+	includeCodex bool
 }
 
 func (c *Catalog) myStore() stores.Store {
@@ -140,8 +141,15 @@ func (c *Catalog) nativeSources(ctx context.Context, q LibraryQuery) ([]source, 
 			if strings.Contains(filepath.ToSlash(root), "/plugins/cache/") {
 				label = filepath.Base(filepath.Dir(root)) + " · " + label
 			}
+			label = "HOME · " + name + " · " + label
+			switch {
+			case name == "codex" && filepath.Base(dir) == ".system":
+				label, root = "Codex System", dir
+			case name == "opencode" && filepath.Base(root) == "skills" && filepath.Base(dir) != "skills":
+				label, root = "OpenCode Remote Skills", dir
+			}
 			all = append(all, source{
-				LibrarySource: LibrarySource{ID: id, Kind: "home", Name: "HOME · " + name + " · " + label, Harness: name},
+				LibrarySource: LibrarySource{ID: id, Kind: "home", Name: label, Harness: name},
 				store:         stores.Store{Kind: stores.KindDir, Source: root},
 				native:        []string{dir},
 			})
@@ -151,6 +159,7 @@ func (c *Catalog) nativeSources(ctx context.Context, q LibraryQuery) ([]source, 
 		cwd := filepath.Clean(q.CWD)
 		id := fmt.Sprintf("cwd:%x", sha256.Sum256([]byte(cwd)))
 		s := source{LibrarySource: LibrarySource{ID: id, Kind: "cwd", Name: "Working directory"}, store: stores.Store{Kind: stores.KindDir, Source: cwd}, native: []string{}}
+		s.includeCodex = q.Harness == "codex" || q.Harness == "" && home["codex"] != nil
 		for _, dir := range project {
 			s.native = append(s.native, filepath.Join(cwd, dir, "skills"))
 		}
@@ -197,10 +206,8 @@ func (c *Catalog) inventory(s source) (stores.Inventory, error) {
 			problem = errors.New("native skills directory unavailable")
 			continue
 		}
-		rows := stores.SkillRows(dir)
-		if s.synced != nil {
-			rows = slices.DeleteFunc(rows, func(row stores.Skill) bool { return !s.synced[row.Name] })
-		}
+		codex := s.Harness == "codex" || s.Kind == "cwd" && filepath.Base(filepath.Dir(dir)) == ".agents" && s.includeCodex
+		rows := stores.SkillScan{InsideSkills: codex, Manifest: s.synced}.Rows(dir)
 		inv.Skills = append(inv.Skills, rows...)
 	}
 	return inv, problem

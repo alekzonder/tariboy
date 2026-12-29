@@ -481,3 +481,76 @@ func TestClaudeSyncInOpenCode(t *testing.T) {
 		t.Fatal("removed skill resolved")
 	}
 }
+
+func TestNestedSkills(t *testing.T) {
+	home, cwd, base := t.TempDir(), t.TempDir(), t.TempDir()
+	c := New(base, []string{"HOME=" + home, "PATH=" + home})
+	for _, h := range []string{"codex", "opencode"} {
+		put(t, home, h, "exit 1")
+	}
+	const root = ".agents/skills/"
+	putSkill(t, home, root+"a/b/c/d/e", "six")
+	putSkill(t, home, root+"a/b/c/d/e/f", "seven")
+	putSkill(t, home, root+"a/.hidden", "hidden")
+	putSkill(t, home, root+"node_modules", "package")
+	putSkill(t, home, root, "parent")
+	putSkill(t, home, root+"parent", "child")
+	putSkill(t, cwd, root+"team", "project")
+	putSkill(t, base, "library/skills/team", "local")
+	putSkill(t, home, "outside", "escape")
+	if err := os.Symlink(filepath.Join(home, "outside"), filepath.Join(home, root, "a/link")); err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range []string{"codex", "opencode"} {
+		q := LibraryQuery{Harness: h, CWD: cwd, Kind: "skill"}
+		want := map[string]string{"project": root + "team/project", "local": "skills/team/local", "parent": "skills/parent", "six": "skills/a/b/c/d/e/six"}
+		if h == "codex" {
+			want["child"] = "skills/parent/child"
+		}
+		for _, e := range list(t, c, q).Entries {
+			if e.Ref.Path != want[e.Name] {
+				t.Fatal(h, e)
+			}
+			if _, err := c.Resolve(t.Context(), e.Ref, q); err != nil {
+				t.Fatal(err)
+			}
+			delete(want, e.Name)
+		}
+		if len(want) != 0 {
+			t.Fatal(h, want)
+		}
+	}
+}
+
+func TestSpecialSkillSources(t *testing.T) {
+	home := t.TempDir()
+	env := []string{"HOME=" + home, "PATH=" + home, "CODEX_HOME=" + home + "/profile", "XDG_CACHE_HOME=" + home + "/cache"}
+	c := New(t.TempDir(), env)
+	put(t, home, "codex", "exit 1")
+	put(t, home, "opencode", "exit 1")
+	putSkill(t, home, "profile/skills/.system", "builtin")
+	const cache = "cache/opencode/skills/"
+	putSkill(t, home, cache+"a9d7bf1648d15de94d9d9a397e66d38619833d06", "remote")
+	putSkill(t, home, cache+"old", "stale")
+	const config = ".config/opencode/opencode.jsonc"
+	for _, cfg := range []string{`{"skills":["https://example.org/team"]}`, `{"skills":{"urls":["https://example.org/team/"]}}`} {
+		put(t, home, config, cfg)
+		for h, label := range map[string]string{"codex": "Codex System", "opencode": "OpenCode Remote Skills"} {
+			q := LibraryQuery{Harness: h, Kind: "skill"}
+			page := list(t, c, q)
+			data, _ := json.Marshal(page)
+			name := map[string]string{"codex": "builtin", "opencode": "remote"}[h]
+			if len(page.Entries) != 1 || page.Entries[0].Ref.Path != name || page.Entries[0].Writable || !strings.Contains(string(data), label) || strings.Contains(string(data), "example.org") {
+				t.Fatal(string(data))
+			}
+			native, err := Native(t.Context(), env, q)
+			if err != nil || len(native) != 1 || native[0].Ref != page.Entries[0].Ref {
+				t.Fatal(native, err)
+			}
+		}
+	}
+	put(t, home, config, "{}")
+	if len(list(t, c, LibraryQuery{Harness: "opencode"}).Entries) != 0 {
+		t.Fatal("disabled remote cache")
+	}
+}

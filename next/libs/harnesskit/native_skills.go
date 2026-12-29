@@ -26,10 +26,12 @@ func (c Config) NativeSkillDirs() (home map[string][]string, project []string) {
 		if _, err := c1.Executable(); err != nil {
 			continue
 		}
-		var roots, local []string
+		var roots, local, dirs []string
 		switch name {
 		case "codex":
 			roots = []string{profile("CODEX_HOME", ".codex"), filepath.Join(base, ".agents")}
+			home[name] = []string{} // Project skills also work without a profile directory.
+			dirs = append(dirs, filepath.Join(roots[0], "skills", ".system"))
 			roots = append(roots, codexPluginRoots(roots[0])...)
 			local = []string{".agents"}
 		case "claude":
@@ -41,14 +43,18 @@ func (c Config) NativeSkillDirs() (home map[string][]string, project []string) {
 			if dir := c.env("OPENCODE_CONFIG_DIR"); dir != "" {
 				roots = append(roots, dir)
 			}
-			roots = append(roots, c.openCodePluginRoots(profile("XDG_CACHE_HOME", ".cache"), roots[0])...)
+			plugins, remote := c.openCodeSkillRoots(profile("XDG_CACHE_HOME", ".cache"), roots[0])
+			roots = append(roots, plugins...)
+			dirs = remote
 			local = []string{".opencode", ".agents", ".claude"}
 		case "cursor":
 			roots = []string{filepath.Join(base, ".cursor")}
 			local = []string{".cursor"}
 		}
 		for _, root := range roots {
-			dir := filepath.Join(root, "skills")
+			dirs = append(dirs, filepath.Join(root, "skills"))
+		}
+		for _, dir := range dirs {
 			if fi, err := os.Lstat(dir); filepath.IsAbs(dir) && err == nil && fi.IsDir() && !slices.Contains(home[name], dir) {
 				home[name] = append(home[name], dir)
 			}
