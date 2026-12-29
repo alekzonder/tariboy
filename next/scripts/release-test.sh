@@ -40,6 +40,15 @@ package_core() {
         -C "$2" tariboy tariboyd tariboy-mail tariboy-shim
 }
 bin=${1:-bin}
+if [[ ${GITHUB_ACTIONS:-} == true && ${GITHUB_REF:-} == "refs/tags/next-v$version" ]]; then
+    test "$("$bin/tariboy" version)" = "$version"
+    test "$("$bin/tariboyd" --version)" = "$version"
+    "$bin/tariboy" --json version | python3 -c '
+import json, os, sys
+info = json.load(sys.stdin)
+assert info["channel"] == "release" and info["revision"] == os.environ["GITHUB_SHA"] and not info["dirty"]
+'
+fi
 package_core "$arch" "$bin"
 case $arch in
     x86_64) other=aarch64 goarch=arm64 ;;
