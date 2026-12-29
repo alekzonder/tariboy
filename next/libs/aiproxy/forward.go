@@ -52,6 +52,8 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) {
 		p.forwardResponsesSocket(w, r, token, route, c, lease.Select(goqu.V(1)))
 		return
 	}
+	obs := p.observe(o, false)
+	defer obs.finish(&c)
 	defer p.finalize(r.Context(), token, &c, presentedSecrets(r.Header)...)
 	if !ok {
 		c.Status = "rejected"
@@ -65,10 +67,10 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "proxy busy", http.StatusServiceUnavailable)
 		return
 	}
-	p.forward(w, r, token, route, bindings == "", &c)
+	p.forward(w, r, token, route, bindings == "", &c, obs)
 }
 
-func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, token string, route Route, legacy bool, c *Call) {
+func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, token string, route Route, legacy bool, c *Call, obs *observation) {
 	if p.failed.Load() {
 		c.Status = "accounting_error"
 		http.Error(w, "accounting unavailable", http.StatusServiceUnavailable)
@@ -110,6 +112,10 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, token string, ro
 		return
 	}
 	defer resp.Body.Close()
+	if obs != nil {
+		obs.ReadCloser = resp.Body
+		resp.Body = obs
+	}
 	c.HTTPStatus = resp.StatusCode
 	switch resp.StatusCode {
 	case 401, 403:

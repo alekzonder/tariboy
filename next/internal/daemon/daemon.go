@@ -142,7 +142,7 @@ func run(parent context.Context, c config.Config, control *transport.Settings) (
 		return err
 	}
 	*logger = *host.With("component", "core")
-	proxy, err = openProxy(parent, c, r)
+	proxy, err = openProxy(parent, c, r, proxyObserver(control.Telemetry, host))
 	if err != nil {
 		return err
 	}
@@ -151,10 +151,11 @@ func run(parent context.Context, c config.Config, control *transport.Settings) (
 	return d.serve(parent, c)
 }
 
-func openProxy(ctx context.Context, c config.Config, r *core.Runtime) (*aiproxy.Proxy, error) {
+func openProxy(ctx context.Context, c config.Config, r *core.Runtime, observe aiproxy.Observer) (*aiproxy.Proxy, error) {
 	p := c.Proxy
 	opts := aiproxy.Config{
-		Listen: p.Listen, InputPerMillion: p.InputPerMillion, OutputPerMillion: p.OutputPerMillion,
+		Observe: observe,
+		Listen:  p.Listen, InputPerMillion: p.InputPerMillion, OutputPerMillion: p.OutputPerMillion,
 		AgentBudget: p.AgentBudget, IterationBudget: p.IterationBudget,
 		TranscriptBodies: p.TranscriptBodies, TranscriptDir: c.BaseDir,
 		AutoPricing: !p.ExplicitRates, RefreshPrices: true,

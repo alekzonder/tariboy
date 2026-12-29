@@ -74,6 +74,17 @@ func safeAttr(key string, v any) bool {
 		default:
 			return strings.HasPrefix(s, "iter_")
 		}
+	case "proxy_status":
+		switch v {
+		case "ok", "busy", "rejected", "accounting_error", "budget_block", "upstream_error", "auth_error", "rate_limited", "quota_probe", "client_closed", "incomplete":
+			return true
+		}
+	case "http_status":
+		n, ok := v.(int64)
+		return ok && n >= 100 && n <= 599
+	case "first_byte_ms":
+		n, ok := v.(int64)
+		return ok && n >= 0
 	case "reason":
 		switch v {
 		case "session_lost", "invalid", "unsupported", "closed", "not_found", "internal":

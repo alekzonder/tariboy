@@ -316,12 +316,27 @@ func TestDelayedStreamEOF(t *testing.T) {
 				<-r.Context().Done()
 			}))
 			defer upstream.Close()
-			p := start(t, filepath.Join(t.TempDir(), "state"), Config{OpenAIURL: upstream.URL, OpenAIKey: "api-key"})
+			done := make(chan Progress, 1)
+			cfg := Config{OpenAIURL: upstream.URL, OpenAIKey: "api-key"}
+			cfg.Observe = func(string, string, bool) func(Progress) {
+				return func(e Progress) {
+					if !e.First {
+						done <- e
+					}
+				}
+			}
+			p := start(t, filepath.Join(t.TempDir(), "state"), cfg)
 			resp, err := http.Post(prepare(t, p, "a", "1")["OPENAI_BASE_URL"]+"/responses", "application/json", nil)
 			if err != nil {
 				t.Fatal(err)
 			}
 			resp.Body.Close()
+			var final Progress
+			select {
+			case final = <-done:
+			case <-time.After(2 * time.Second):
+				t.Fatal("missing progress after client disconnect")
+			}
 			for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
 				page, err := p.Transcript(t.Context(), Owner{Agent: "a", Iteration: "1"}, 0, false)
 				if err != nil {
@@ -331,6 +346,9 @@ func TestDelayedStreamEOF(t *testing.T) {
 					continue
 				}
 				c := page.Calls[0]
+				if final.Status != c.Status || final.Bytes <= 0 || final.HTTPStatus != 200 {
+					t.Fatal("unexpected final progress", final)
+				}
 				if complete := event != "response.output_text.delta"; complete != (c.Status == "ok") || complete == c.Partial {
 					t.Fatal(c.Status, c.Partial)
 				}
