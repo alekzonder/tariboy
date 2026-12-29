@@ -35,6 +35,11 @@ func TestSessionIsolation(t *testing.T) {
 	})
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case "/telemetry":
+			if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer PRIVATE" {
+				t.Error("unexpected telemetry request")
+			}
+			http.Redirect(w, r, "/leak", http.StatusTemporaryRedirect)
 		case "/rpc":
 			reg.ServeHTTP(w, r)
 		case "/openrpc.json":

@@ -20,7 +20,7 @@ import (
 
 type observer struct {
 	Options
-	client        *rpckit.HTTPClient
+	client        *commandClient
 	conn          *sdk.Connection
 	config        config.Config
 	params        func(map[string]any) (json.RawMessage, error)

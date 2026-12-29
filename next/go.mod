@@ -15,11 +15,11 @@ require (
 	charm.land/bubbletea/v2 v2.4.1
 	charm.land/lipgloss/v2 v2.1.1
 	github.com/alecthomas/chroma/v2 v2.27.0
-	github.com/alekzonder/tariboy/next/core v0.0.0-20261228074951-f951c70fbab5
+	github.com/alekzonder/tariboy/next/core v0.0.0-20261229212947-e5c3b2b82562
 	github.com/alekzonder/tariboy/next/libs/imagekit v0.0.0-20261228150432-2e19d0164118
 	github.com/alekzonder/tariboy/next/libs/mailkit v0.0.0-20261223083140-955438a066ec
 	github.com/alekzonder/tariboy/next/libs/moduleproto v0.0.0-20261229202525-2e0a0691c882
-	github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0-20261229202525-2e0a0691c882
+	github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0-20261229212947-e5c3b2b82562
 	github.com/charmbracelet/x/ansi v0.12.0
 	github.com/google/go-containerregistry v0.22.1
 	github.com/yuin/goldmark v1.8.6
@@ -91,12 +91,12 @@ require (
 )
 
 require (
-	github.com/alekzonder/tariboy/next/libs/aiproxy v0.0.0-20261225171540-bb7a0a1617d3
+	github.com/alekzonder/tariboy/next/libs/aiproxy v0.0.0-20261229212947-e5c3b2b82562
 	github.com/alekzonder/tariboy/next/libs/authkit v0.0.0-20261221033728-d6a1afc9bf3b
 	github.com/alekzonder/tariboy/next/libs/commandkit v0.0.0-20261228152620-9e3bbabc4806
 	github.com/alekzonder/tariboy/next/libs/diagnostickit v0.0.0-20261217102703-7802524e0829
 	github.com/alekzonder/tariboy/next/libs/harnesskit v0.0.0-20261228135358-e343d5030e68
-	github.com/alekzonder/tariboy/next/libs/logkit v0.0.0-20261217104327-449545966171
+	github.com/alekzonder/tariboy/next/libs/logkit v0.0.0-20261229212947-e5c3b2b82562
 	github.com/alekzonder/tariboy/next/libs/operationkit v0.0.0-20261217110441-0d89944f265d
 	github.com/alekzonder/tariboy/next/libs/resourcekit v0.0.0-20261228152620-9e3bbabc4806 // indirect
 	github.com/alekzonder/tariboy/next/libs/skillkit v0.0.0-20261228133202-1a40e2d4b808 // indirect

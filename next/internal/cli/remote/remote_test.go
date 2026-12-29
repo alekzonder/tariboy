@@ -47,6 +47,10 @@ func isolated(t *testing.T) config.Config {
 func server(t *testing.T, h http.Handler) config.Config {
 	c := isolated(t)
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/telemetry" && r.Method == http.MethodGet && r.Header.Get("Authorization") == "Bearer test" {
+			fmt.Fprint(w, `{"instance":"off","tracing":false,"logs":false}`)
+			return
+		}
 		if r.Header.Get("Authorization") != "Bearer test" || r.URL.Path != "/rpc" {
 			t.Error("wrong credentials or path")
 			w.WriteHeader(403)

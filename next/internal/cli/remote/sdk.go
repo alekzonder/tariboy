@@ -212,5 +212,5 @@ func newConnection(c config.Config, cl *rpckit.HTTPClient) (*sdk.Connection, err
 	if c.Context == "root" {
 		return sdk.NewAdmin(base, token, cl.Client, contract.OpenRPC)
 	}
-	return sdk.New(base, sdk.Options{Client: cl.Client, Bearer: token, Anonymous: token == ""})
+	return sdk.New(base, sdk.Options{Client: cl.Client, Bearer: token, Anonymous: token == "", Telemetry: true})
 }

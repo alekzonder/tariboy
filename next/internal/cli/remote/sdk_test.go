@@ -54,6 +54,7 @@ func TestAdminSDK(t *testing.T) {
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/proof", config.AdminProof(key))
+	mux.HandleFunc("/telemetry", func(http.ResponseWriter, *http.Request) { t.Error("admin attempted telemetry") })
 	mux.HandleFunc("/rpc", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer fixture-token" {
 			t.Error("missing credentials")
