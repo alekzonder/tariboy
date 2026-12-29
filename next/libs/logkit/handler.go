@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 	"unicode"
+
+	"go.opentelemetry.io/otel/trace"
 )
 
 type Options struct {
@@ -26,6 +28,8 @@ type Record struct {
 	Level       slog.Level `json:"level"`
 	Component   string     `json:"component"`
 	Message     string     `json:"message"`
+	TraceID     string     `json:"trace_id,omitempty"`
+	SpanID      string     `json:"span_id,omitempty"`
 	RequestID   string     `json:"request_id,omitempty"`
 	OperationID int64      `json:"operation_id,omitempty"`
 	Code        string     `json:"code,omitempty"`
@@ -69,7 +73,25 @@ func id(s string) string {
 	return ""
 }
 
+// Sanitized attaches correlation IDs and applies the system log redaction policy.
+func (r Record) Sanitized(ctx context.Context) Record {
+	r.RequestID, r.OperationID = IDs(ctx)
+	sc := trace.SpanContextFromContext(ctx)
+	if sc.IsValid() {
+		r.TraceID, r.SpanID = sc.TraceID().String(), sc.SpanID().String()
+	}
+	r.sanitize()
+	return r
+}
+
 func (r *Record) sanitize() {
+	if r.TraceID != "" || r.SpanID != "" {
+		_, traceErr := trace.TraceIDFromHex(r.TraceID)
+		_, spanErr := trace.SpanIDFromHex(r.SpanID)
+		if traceErr != nil || spanErr != nil {
+			r.TraceID, r.SpanID = "", ""
+		}
+	}
 	r.RequestID = id(r.RequestID)
 	r.Code = id(r.Code)
 	r.Component = id(r.Component)
@@ -116,9 +138,7 @@ func (h handler) WithGroup(name string) slog.Handler {
 
 func (h handler) Handle(ctx context.Context, s slog.Record) error {
 	s.Attrs(h.attr)
-	request, operation := IDs(ctx)
-	r := Record{Time: s.Time.UTC(), Level: s.Level, Component: h.component, Message: s.Message, RequestID: request, OperationID: operation, Code: h.code}
-	r.sanitize()
+	r := Record{Time: s.Time.UTC(), Level: s.Level, Component: h.component, Message: s.Message, Code: h.code}.Sanitized(ctx)
 	b, err := json.Marshal(r)
 	if err != nil {
 		return err

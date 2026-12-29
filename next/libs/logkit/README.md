@@ -39,3 +39,42 @@ Expired current files are replaced so followers resume from the beginning
 of the new file after a restart.
 If a crash leaves only archives, Read still returns retained records in
 order. Follow waits for the replacement file after draining the archives.
+
+## Optional OpenTelemetry
+
+Hosts can import the telemetry subpackage for isolated providers. Pass
+a dedicated absolute directory below a private, existing parent. Use one
+writer per directory. The host owns shutdown after producers stop.
+
+```go
+p, err := telemetry.Open(dir, telemetry.Options{
+    Service: "example", Tracing: true,
+    Local: telemetry.Levels{Level: slog.LevelDebug},
+})
+if err != nil { return err }
+logger := slog.New(p.Handler(nil)).With("component", "core.thread")
+ctx, span := p.Provider.Tracer("core.thread").Start(ctx, "core.thread.send")
+logger.DebugContext(ctx, "Waiting for refresh", "code", "thread.refresh_wait")
+span.End()
+return p.Close()
+```
+
+Tracing writes private rotating spans.jsonl and logs.jsonl with trace_id and
+span_id for correlation. Pass Rotation for the same limits as logkit.Open.
+Only supply constant names, messages and event codes. Use validated runtime
+IDs. The exporter omits arbitrary attributes, raw errors, status descriptions,
+resource fields and environment configuration. A log can arrive before the
+span ends. Console, system logs, local telemetry and OTLP each accept their
+own minimum level and dotted component overrides. A supplied system handler
+must accept DEBUG for lower component thresholds.
+
+Remote.Logs works without tracing. Remote.Traces also requires Tracing.
+Set Remote.Endpoint to an HTTPS base URL or numeric loopback HTTP endpoint.
+Only the host should read Remote.Token from a private file. The sender
+posts OTLP protobuf to /v1/logs and /v1/traces without following redirects.
+It flushes every 250 ms or 64 records, with a two-second request timeout.
+Each destination buffers up to 1024 records independently. A full queue
+drops new records. Warn receives a loss estimate at most once per minute
+and on close, counting an entire batch on partial rejection. Keep the
+callback quick and independent of this pipeline. Shutdown allows up to
+three seconds for network delivery. A crash can lose queued records.
