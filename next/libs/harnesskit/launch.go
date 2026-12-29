@@ -160,7 +160,7 @@ func (c Config) launch(bin string) (argv, env []string, err error) {
 		if !tui {
 			argv = append(argv, "run")
 		}
-		if tui || c.Proxy != nil || len(c.MCP) > 0 || len(c.Skills.Env) > 0 {
+		if tui || c.Proxy != nil || c.hasOpenCodeOverlay() || len(c.Skills.Env) > 0 {
 			argv = append(argv, "--standalone")
 		}
 		env, err = c.openCodeEnv(env)
@@ -244,13 +244,17 @@ func (c Config) codexFlags() []string {
 		args = append(args, "-c", key+".command="+codexMCPValue(server.Command),
 			"-c", key+".args="+codexMCPValue(server.args()))
 	}
-	return args
+	return c.codexExclusions(args)
+}
+
+func (c Config) hasOpenCodeOverlay() bool {
+	return len(c.MCP) > 0 || len(c.DisabledNativeMCP) > 0 || len(c.Skills.OpenCodePaths) > 0
 }
 
 // OpenCode accepts --model for run but its TUI reads the config.
 func (c Config) openCodeEnv(env []string) ([]string, error) {
 	setModel := DescribeMode(c.Mode).Terminal && c.Proxy == nil && c.Model != ""
-	if !setModel && len(c.MCP) == 0 {
+	if !setModel && !c.hasOpenCodeOverlay() {
 		return env, nil
 	}
 	const key = "OPENCODE_CONFIG_CONTENT="
@@ -263,10 +267,22 @@ func (c Config) openCodeEnv(env []string) ([]string, error) {
 			break
 		}
 	}
+	if len(c.Skills.OpenCodePaths) > 0 {
+		skills := map[string]json.RawMessage{}
+		if raw, ok := config["skills"]; ok && (json.Unmarshal(raw, &skills) != nil || skills == nil) {
+			return nil, ErrInvalid
+		}
+		var paths []string
+		if raw, ok := skills["paths"]; ok && json.Unmarshal(raw, &paths) != nil {
+			return nil, ErrInvalid
+		}
+		skills["paths"], _ = json.Marshal(append(paths, c.Skills.OpenCodePaths...))
+		config["skills"], _ = json.Marshal(skills)
+	}
 	if setModel {
 		config["model"], _ = json.Marshal(c.Model)
 	}
-	if len(c.MCP) > 0 {
+	if len(c.MCP) > 0 || len(c.DisabledNativeMCP) > 0 {
 		if err := c.addOpenCodeMCP(config); err != nil {
 			return nil, err
 		}

@@ -15,6 +15,8 @@ func Discover(ctx context.Context, c Config) (Capabilities, error) {
 	}
 	c.SessionID, c.ForkSessionID = "", ""
 	c.MCP = nil
+	c.DisabledNativeMCP = nil
+	c.Skills = SkillLaunchConfig{}
 	if err = c.validate(caps); err != nil {
 		return caps, err
 	}

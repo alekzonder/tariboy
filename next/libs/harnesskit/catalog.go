@@ -26,13 +26,14 @@ var (
 )
 
 type Config struct {
-	MCP            []MCPServer       `json:"mcp,omitempty"`
-	PromptPath     string            `json:"prompt_path,omitempty"`
-	Bare           bool              `json:"bare,omitempty"`
-	Skills         SkillLaunchConfig `json:"skills,omitempty"`
-	Stdout, Stderr io.Writer         `json:"-"`
-	TermGrace      time.Duration     `json:"-"`
-	Tmux           *TerminalConfig   `json:"-"`
+	DisabledNativeMCP []string          `json:"disabled_native_mcp,omitempty"`
+	MCP               []MCPServer       `json:"mcp,omitempty"`
+	PromptPath        string            `json:"prompt_path,omitempty"`
+	Bare              bool              `json:"bare,omitempty"`
+	Skills            SkillLaunchConfig `json:"skills,omitempty"`
+	Stdout, Stderr    io.Writer         `json:"-"`
+	TermGrace         time.Duration     `json:"-"`
+	Tmux              *TerminalConfig   `json:"-"`
 	// Started receives the child process group before handshake. An error aborts startup.
 	Started func(int) error `json:"-"`
 	// StartupLease is inherited as fd 3 so a child holds the host lock even before Started.

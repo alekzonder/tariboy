@@ -105,6 +105,32 @@ The serialized descriptor list may use up to 64 KiB. OpenCode requires
 valid JSON in OPENCODE_CONFIG_CONTENT when merging servers and rejects
 duplicate server names. Proxy mode keeps its isolated provider settings.
 
+Use Config.NativeMCP() for a static inventory of installed harnesses in
+the launch environment and working directory. Leave Harness empty for all.
+Only names, scope, plugin name, transport and status are returned. The
+`native` status describes configuration, without testing connectivity.
+`disabled` means a configuration explicitly disabled the server. Cursor,
+static plugin declarations, shadowed servers and untrusted projects can
+appear as `unverified`. Discovery skips dynamic plugin code and invalid or
+oversized configuration files. Project discovery looks in CWD itself.
+
+Set SkillBridgeRequest.DisabledNativeMCP to server names for the next
+PrepareImage call, even with no image skills. Codex receives per-process
+config flags. OpenCode merges disabled entries and skill paths into its
+configuration overlay while retaining the operator's OPENCODE_CONFIG_DIR.
+Claude receives a deny list. In proxy mode PrepareImage restores enabled
+user and local servers plus project entries explicitly approved by name
+in the operator profile. Keep the private run directory through exit and
+remove native-mcp.json and native-plugins on exit or startup failure.
+The file can contain server credentials. Never include it in diagnostics.
+
+Claude plugin skill discovery requires an enabled installation in the v2
+registry under the profile plugin cache. Project and local installations
+must match CWD. Proxy launches expose only the skills directory through
+a separate plugin manifest and disable hooks. Trees containing symbolic
+links or special files are skipped. Trust the profile and project before
+launching. MCP commands execute with the operator's privileges.
+
 Preflight(ctx, config) checks the selected executable and tmux when needed.
 With Proxy it checks for the CLI option used to configure the launch
 (`--config`, `--setting-sources`, `--standalone` or `--endpoint`).

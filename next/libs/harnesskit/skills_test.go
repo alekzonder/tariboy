@@ -186,21 +186,12 @@ func TestOpenCodeSkillBridgeUsesAbsoluteConfigOverlay(t *testing.T) {
 	if !reflect.DeepEqual(bridge.Support.Args, []string{"debug", "config", "--standalone"}) {
 		t.Fatal(bridge.Support.Args)
 	}
-	wantEnv := []string{"OPENCODE_CONFIG_DIR=" + request.BridgeDir}
-	if !reflect.DeepEqual(bridge.Launch.Env, wantEnv) || len(bridge.Launch.Args) != 0 || bridge.Plan.SkillDestination != "skills" {
-		t.Fatalf("bridge = %#v", bridge)
-	}
-	var config struct {
-		Skills struct {
-			Paths []string `json:"paths"`
-		} `json:"skills"`
-	}
-	if err := json.Unmarshal(bridgeFiles(bridge)["opencode.json"], &config); err != nil {
-		t.Fatal(err)
+	if len(bridge.Launch.Env) != 0 || bridge.Plan.SkillDestination != "skills" {
+		t.Fatal(bridge)
 	}
 	wantPaths := []string{filepath.Join(request.BridgeDir, "skills")}
-	if !reflect.DeepEqual(config.Skills.Paths, wantPaths) {
-		t.Fatalf("OpenCode skills.paths = %#v, want %#v", config.Skills.Paths, wantPaths)
+	if !reflect.DeepEqual(bridge.Launch.OpenCodePaths, wantPaths) {
+		t.Fatalf("OpenCode skills.paths = %#v, want %#v", bridge.Launch.OpenCodePaths, wantPaths)
 	}
 }
 
@@ -361,7 +352,7 @@ func TestPrepareProcessImage(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.mode == "session" {
-				if cfg.PromptPath != "" || len(cfg.Skills.Args)+len(cfg.Skills.Env) == 0 || cfg.Skills.PromptPrefix != "" {
+				if cfg.PromptPath != "" || len(cfg.Skills.Args)+len(cfg.Skills.Env)+len(cfg.Skills.OpenCodePaths) == 0 || cfg.Skills.PromptPrefix != "" {
 					t.Fatal(cfg.Skills)
 				}
 				return
@@ -390,12 +381,8 @@ func TestSelectedSkillDirectories(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var config struct{ Skills struct{ Paths []string } }
-	if err = json.Unmarshal(bridgeFiles(bridge)["opencode.json"], &config); err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(config.Skills.Paths, []string{"/agents/worker/image/skills/code-review", "/sources/b/release"}) {
-		t.Fatal(config)
+	if !reflect.DeepEqual(bridge.Launch.OpenCodePaths, []string{"/agents/worker/image/skills/code-review", "/sources/b/release"}) {
+		t.Fatal(bridge.Launch.OpenCodePaths)
 	}
 	c := probeFixture(t, "opencode", `{"skills":{"paths":["/agents/worker/image/skills/code-review"]}}`)
 	if c.ValidateSkills(t.Context(), bridge.Support) == nil {

@@ -58,6 +58,8 @@ func newProcess(c Config) (Harness, error) {
 		c.Env = slices.Clone(c.Env)
 	}
 	c.MCP = cloneMCP(c.MCP)
+	c.Skills.OpenCodePaths = slices.Clone(c.Skills.OpenCodePaths)
+	c.DisabledNativeMCP = slices.Clone(c.DisabledNativeMCP)
 	c.Skills.Args = slices.Clone(c.Skills.Args)
 	c.Skills.Env = slices.Clone(c.Skills.Env)
 	if c.Proxy != nil {

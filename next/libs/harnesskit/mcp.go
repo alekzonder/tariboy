@@ -21,6 +21,7 @@ var mcpName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
 // ValidateResources checks private launch settings without running a harness.
 func (c Config) ValidateResources(req SkillBridgeRequest) error {
 	c.MCP = req.MCP
+	c.DisabledNativeMCP = req.DisabledNativeMCP
 	if err := c.validateMCP(); err != nil {
 		return err
 	}
@@ -39,7 +40,20 @@ func (c Config) ValidateResources(req SkillBridgeRequest) error {
 }
 
 func (c Config) validateMCP() error {
-	if len(c.MCP) == 0 {
+	for _, name := range c.DisabledNativeMCP {
+		if !safeNativeName(name) {
+			return ErrInvalid
+		}
+		for _, server := range c.MCP {
+			if name == server.nativeName() {
+				return ErrInvalid
+			}
+		}
+	}
+	if len(c.DisabledNativeMCP) > 512 {
+		return ErrInvalid
+	}
+	if len(c.MCP) == 0 && len(c.DisabledNativeMCP) == 0 {
 		return nil
 	}
 	switch c.Harness {
@@ -106,6 +120,24 @@ func (c Config) mcpServers() object {
 }
 
 func (c Config) claudeMCP(args []string) []string {
+	settings := object{}
+	if c.Proxy != nil && slices.Contains(c.Skills.Args, "--plugin-dir") {
+		settings["disableAllHooks"] = true
+	}
+	if len(c.DisabledNativeMCP) > 0 {
+		denied := []object{}
+		for _, name := range c.DisabledNativeMCP {
+			denied = append(denied, object{"serverName": name})
+		}
+		settings["deniedMcpServers"] = denied
+	}
+	if len(settings) > 0 {
+		data, _ := json.Marshal(settings)
+		args = append(args, "--settings", string(data))
+	}
+	if c.Skills.ClaudeMCPFile != "" {
+		return append(args, "--mcp-config", c.Skills.ClaudeMCPFile)
+	}
 	if len(c.MCP) == 0 {
 		return args
 	}
@@ -127,6 +159,14 @@ func (c Config) addOpenCodeMCP(config map[string]json.RawMessage) error {
 			return ErrInvalid
 		}
 	}
+	if len(c.DisabledNativeMCP) > 0 {
+		for _, s := range c.nativeServers() {
+			if s.Status == "native" && slices.Contains(c.DisabledNativeMCP, s.Name) {
+				s.config["enabled"] = false
+				servers[s.Name], _ = json.Marshal(s.config)
+			}
+		}
+	}
 	for _, s := range c.MCP {
 		if _, ok := servers[s.nativeName()]; ok {
 			return ErrInvalid
@@ -140,4 +180,16 @@ func (c Config) addOpenCodeMCP(config map[string]json.RawMessage) error {
 	}
 	config["mcp"], _ = json.Marshal(servers)
 	return nil
+}
+
+func (c Config) codexExclusions(args []string) []string {
+	// Codex rejects an enabled-only override after the underlying entry is removed.
+	if len(c.DisabledNativeMCP) > 0 {
+		for _, s := range c.nativeServers() {
+			if s.Status == "native" && slices.Contains(c.DisabledNativeMCP, s.Name) {
+				args = append(args, "-c", "mcp_servers."+s.Name+".enabled=false")
+			}
+		}
+	}
+	return args
 }
