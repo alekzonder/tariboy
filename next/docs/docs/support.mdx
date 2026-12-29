@@ -83,8 +83,8 @@ logging:
 ```
 
 In the Web UI, open **Settings** for the selected server and search for
-`tracing.enabled` under **Tracing & export**. Save the changes and restart
-the daemon. Set console output separately under **Logging**.
+`tracing.enabled` under **Logging**. Set console output and OTLP export
+independently in the same section. Save the changes and restart the daemon.
 
 For a browser send, follow `web.thread.send` through `web.rpc.call` and
 `rpc.core.thread.send` to `core.thread.send`. Look for `operator.web` in
