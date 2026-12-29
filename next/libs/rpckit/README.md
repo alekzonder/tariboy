@@ -95,6 +95,15 @@ returned cancel function when finished. Call `Reconnect` to restore active
 subscriptions, `Refresh` to reload discovery and `Close` on teardown.
 A lost reply leaves the result of a write unknown.
 
+Set `sdk.Options.Telemetry` to true to follow the selected operator
+server's policy at discovery, refresh and reconnect. Admin connections
+skip collection. Each RPC and subscription setup gets its own parent
+when tracing is enabled. Look for `operator.cli` in the daemon's files.
+The client makes one best-effort upload at completion. Discovery and
+upload each allow 150 ms and skip requests with a second or less left.
+A refused batch (401, 403, 404 or 409) stops collection until rediscovery.
+The original RPC result is independent of diagnostic delivery.
+
 ## Process diagnostics
 
 The optional `observe` package scopes an OpenTelemetry provider to one
@@ -104,6 +113,8 @@ trust boundary. Pass `observe.Parent(ctx)` only when tracing is enabled.
 To accept a parent use `observe.Extract` after authenticating the call.
 Use `rpckit.WithTraceparent` to opt in on a single outgoing call.
 Incoming parents are available through `rpckit.Traceparent`.
+If adding the parent would exceed the 1 MiB WebSocket limit, the client
+omits it before sending. The original size limit still applies.
 
 `Buffer.Begin` returns the child context and a completion function.
 Complete exactly once with the operation error. Logs use safe outcomes

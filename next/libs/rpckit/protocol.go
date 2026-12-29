@@ -83,6 +83,10 @@ func newRequest(ctx context.Context, method string, params any, key json.RawMess
 func encode(v any) ([]byte, error) {
 	b, err := json.Marshal(v)
 	if len(b) > MaxMessageSize {
+		if q, ok := v.(request); ok && q.Traceparent != "" {
+			q.Traceparent = ""
+			return encode(q)
+		}
 		return nil, ErrTooLarge
 	}
 	return b, err

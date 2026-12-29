@@ -171,7 +171,7 @@ func (s *account) start(ctx context.Context, w *watch, l *listener) (*watch, err
 	return w, nil
 }
 
-func (s *account) activate(ctx context.Context, w *watch) error {
+func (s *account) activate(ctx context.Context, w *watch) (err error) {
 	ctx = rpckit.WithAPIVersion(ctx, w.version)
 	if err := s.check(ctx, w.method, "ws", w.method != threadWatch && w.stream == nil); err != nil {
 		return err
@@ -203,6 +203,8 @@ func (s *account) activate(ctx context.Context, w *watch) error {
 	if err != nil {
 		return err
 	}
+	ctx, end := s.signals.Load().Begin(ctx, method)
+	defer func() { end(err) }()
 	var ok bool
 	if err := peer.Call(ctx, method, params, &ok); err != nil {
 		if ctx.Err() != nil {
