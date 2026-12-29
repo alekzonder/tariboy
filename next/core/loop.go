@@ -4,14 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-
 	"slices"
 	"time"
 
 	"github.com/alekzonder/tariboy/next/core/internal/agent"
 	"github.com/alekzonder/tariboy/next/core/internal/execution"
 	"github.com/alekzonder/tariboy/next/core/internal/iteration"
-
+	"github.com/alekzonder/tariboy/next/libs/rpckit"
 	"github.com/google/uuid"
 )
 
@@ -138,10 +137,10 @@ func (s *Iterations) finish(ctx context.Context, it Iteration) error {
 var errNoMail = errors.New("no mail pending")
 
 func (s *Iterations) launch(ctx context.Context, a Agent, trigger, instructions string) (Iteration, error) {
-	return s.r.Threads.launchAgent(ctx, a, trigger, instructions, Thread{}, nil)
+	return s.r.Threads.launchAgent(ctx, a, trigger, instructions, Thread{}, nil, AgentAttachment{})
 }
 
-func (threads *Threads) launchAgent(ctx context.Context, a Agent, trigger, instructions string, source Thread, change *EnvironmentChange) (Iteration, error) {
+func (threads *Threads) launchAgent(ctx context.Context, a Agent, trigger, instructions string, source Thread, change *EnvironmentChange, file AgentAttachment) (Iteration, error) {
 	s := threads.r.Iterations
 	if err := sessionError(a); err != nil {
 		return Iteration{}, err
@@ -158,6 +157,7 @@ func (threads *Threads) launchAgent(ctx context.Context, a Agent, trigger, instr
 
 	it.ID = "iter_" + uuid.NewString()
 	var plan *resourcePlan
+	var batch AttachmentBatch
 	err := s.change(ctx, "started", &it, func(tx *sql.Tx) (bool, error) {
 		if slices.Contains(a.Capabilities, "mail") {
 			ids, err := s.r.Mail.store.Claim(ctx, tx, "agent:"+a.Name, it.ID, time.Now())
@@ -178,6 +178,12 @@ func (threads *Threads) launchAgent(ctx context.Context, a Agent, trigger, instr
 		if err != nil {
 			return false, err
 		}
+		if file.BatchID != "" {
+			batch, err = threads.pinAgentAttachments(ctx, tx, it, instructions, file)
+			if err != nil {
+				return false, err
+			}
+		}
 		return false, iteration.Insert(ctx, tx, it)
 	})
 	if errors.Is(err, errNoMail) {
@@ -187,7 +193,7 @@ func (threads *Threads) launchAgent(ctx context.Context, a Agent, trigger, instr
 		return Iteration{}, err
 	}
 	s.coreLog(it, "started")
-	spec, err := s.r.prepare(ctx, a, it.ID)
+	spec, err := threads.prepareAgent(ctx, a, it.ID, batch)
 	if err == nil {
 		spec.Env = append(spec.Env, "TARIBOY_THREAD_ID="+it.ThreadID)
 		spec.SessionID = it.SessionID
@@ -195,11 +201,18 @@ func (threads *Threads) launchAgent(ctx context.Context, a Agent, trigger, instr
 		spec.Image.ImageName = a.Image
 		spec.ForkSessionID = source.SessionID
 		if instructions != "" {
+			if instructions == batch.Suffix {
+				spec.Prompt += "\n"
+			}
 			spec.Prompt += "\n" + instructions
 		}
 		err = execution.Launch(ctx, spec)
 	}
 	if err != nil {
+		// Launch returns errors only before handing the prompt to a running shim.
+		if batch.BatchID != "" {
+			threads.discardAttachments(context.WithoutCancel(ctx), batch.BatchID)
+		}
 		it.Status, it.Reason, it.ExitCode, it.EndedAt = "failed", "launch failed", -1, time.Now().UTC()
 		// Host preparation errors may contain secrets. Only the caller of
 		// a manual launch receives them. finish logs the public outcome.
@@ -209,4 +222,18 @@ func (threads *Threads) launchAgent(ctx context.Context, a Agent, trigger, instr
 		return it, errors.Join(err, s.finish(context.WithoutCancel(ctx), it))
 	}
 	return it, nil
+}
+
+func (s *Threads) prepareAgent(ctx context.Context, a Agent, id string, batch AttachmentBatch) (execution.Spec, error) {
+	spec, err := s.r.prepare(ctx, a, id)
+	if batch.BatchID == "" {
+		return spec, err
+	}
+	if err == nil {
+		err = s.checkAttachmentFiles(batch)
+	}
+	if err == nil && !rpckit.Authorized(ctx) {
+		err = ErrAttachmentDenied
+	}
+	return spec, err
 }

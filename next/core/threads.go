@@ -362,11 +362,11 @@ func (s *Threads) sendRequest(ctx context.Context, p ThreadSend, principal, batc
 		if err := s.checkChange(ctx, *t, &p); err != nil {
 			return err
 		}
-		if batchID != "" && (t.Agent != "" || t.process()) {
+		if batchID != "" && t.process() {
 			return ErrAttachmentConflict
 		}
 		if t.Agent != "" {
-			if err := s.sendAgent(ctx, t, p); err != nil {
+			if err := s.sendAgent(ctx, t, p, principal, batchID); err != nil {
 				return err
 			}
 			ack.ClientRequestID = p.ClientRequestID

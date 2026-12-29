@@ -871,10 +871,12 @@ type CoreIterationSendKeysParams struct {
 }
 type CoreIterationSendKeysResult struct{}
 type CoreIterationStartParams struct {
-	Environment      *SchemaCoreIterationEnvironmentChange `json:"environment,omitempty"`
-	ExpectedThreadId *string                               `json:"expected_thread_id,omitempty"`
-	Name             string                                `json:"name"`
-	Prompt           *string                               `json:"prompt,omitempty"`
+	AttachmentBatchId *string                               `json:"attachment_batch_id,omitempty"`
+	Environment       *SchemaCoreIterationEnvironmentChange `json:"environment,omitempty"`
+	ExpectedThreadId  *string                               `json:"expected_thread_id,omitempty"`
+	Name              string                                `json:"name"`
+	NewThread         *bool                                 `json:"new_thread,omitempty"`
+	Prompt            *string                               `json:"prompt,omitempty"`
 }
 type CoreIterationStartResult SchemaCoreIterationIteration
 type CoreIterationStatusParams struct {
@@ -990,8 +992,9 @@ type CoreThreadEventsParams struct {
 	Seq    uint64                  `json:"seq"`
 }
 type CoreThreadForkParams struct {
-	Id     string  `json:"id"`
-	Prompt *string `json:"prompt,omitempty"`
+	AttachmentBatchId *string `json:"attachment_batch_id,omitempty"`
+	Id                string  `json:"id"`
+	Prompt            *string `json:"prompt,omitempty"`
 }
 type CoreThreadForkResult SchemaCoreThreadThread
 type CoreThreadGetParams struct {
@@ -1451,6 +1454,9 @@ func (v CoreIterationClient) Start(ctx context.Context, p CoreIterationStartPara
 	if p.Environment != nil {
 		version = "1.13.0"
 	}
+	if p.AttachmentBatchId != nil || p.NewThread != nil {
+		version = "1.17.0"
+	}
 	err := v.c.Call(rpckit.WithAPIVersion(ctx, version), "core.iteration.start", p, &out)
 	return out, err
 }
@@ -1594,7 +1600,11 @@ func (v CoreThreadClient) Environment(ctx context.Context, p CoreThreadEnvironme
 }
 func (v CoreThreadClient) Fork(ctx context.Context, p CoreThreadForkParams) (CoreThreadForkResult, error) {
 	var out CoreThreadForkResult
-	err := v.c.Call(rpckit.WithAPIVersion(ctx, Version), "core.thread.fork", p, &out)
+	version := Version
+	if p.AttachmentBatchId != nil {
+		version = "1.17.0"
+	}
+	err := v.c.Call(rpckit.WithAPIVersion(ctx, version), "core.thread.fork", p, &out)
 	return out, err
 }
 func (v CoreThreadClient) Get(ctx context.Context, p CoreThreadGetParams) (CoreThreadGetResult, error) {

@@ -267,6 +267,11 @@ reserves capacity before writing and publishes a complete directory by
 rename. The installation limit is 5 GiB or 10,000 batches, with two uploads
 at once per principal. A full store rejects uploads.
 
+Migration 7 binds pending agent uploads to an immutable agent instance,
+operator and working directory. Recreating the same name cannot claim
+an earlier upload. The launch transaction transfers the batch to the
+reserved thread and pins it. Removing the agent invalidates pending batches.
+
 Unused batches expire after 24 hours. Core pins the files before delivery
 and keeps them if delivery is uncertain. Pinned files survive unload and
 restart until the original thread is deleted. Deleting it also invalidates

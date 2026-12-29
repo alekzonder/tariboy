@@ -134,7 +134,7 @@ func (s *Threads) snapshotAgent(ctx context.Context, t *Thread) error {
 	return nil
 }
 
-func (s *Threads) sendAgent(ctx context.Context, t *Thread, p ThreadSend) error {
+func (s *Threads) sendAgent(ctx context.Context, t *Thread, p ThreadSend, principal, batchID string) error {
 	if p.RunID == "" && t.RunID == "" {
 		return errors.New("agent thread is idle")
 	}
@@ -150,7 +150,13 @@ func (s *Threads) sendAgent(ctx context.Context, t *Thread, p ThreadSend) error 
 	if p.RequestID == "" {
 		return harnesskit.ErrBusy
 	}
-	_, err := s.r.spec(t.Agent, t.IterationID).Target().Call(ctx, shim.SessionRequest{Method: "steer", Text: p.Text, ClientRequestID: p.ClientRequestID, RequestID: p.RequestID})
+	q := shim.SessionRequest{Method: "steer", Text: p.Text, ClientRequestID: p.ClientRequestID, RequestID: p.RequestID}
+	if batchID != "" {
+		// Iteration shims acknowledge a successful steer without echoing its ID.
+		_, err := s.deliverAttachments(ctx, t, q, principal, batchID, nil)
+		return err
+	}
+	_, err := s.r.spec(t.Agent, t.IterationID).Target().Call(ctx, q)
 	return err
 }
 

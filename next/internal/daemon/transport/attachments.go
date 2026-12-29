@@ -9,6 +9,7 @@ import (
 	"mime"
 	"mime/multipart"
 	"net/http"
+	"strings"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -201,7 +202,7 @@ func (s *Server) readMetadata(reader *multipart.Reader, principal string) (core.
 		}
 		meta.Files = append(meta.Files, core.AttachmentFile{Name: file.Name, Size: *file.Size})
 	}
-	if meta.ThreadID == "" || meta.CWD == "" || meta.InstallationID == "" || meta.PrincipalID == "" {
+	if meta.ThreadID == "" || (meta.CWD == "" && !strings.HasPrefix(meta.ThreadID, "agent/")) || meta.InstallationID == "" || meta.PrincipalID == "" {
 		return meta, core.ErrAttachmentInvalid
 	}
 	if meta.PrincipalID != principal {

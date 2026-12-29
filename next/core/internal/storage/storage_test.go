@@ -184,6 +184,7 @@ func TestRefuseFutureCoreSchema(t *testing.T) {
 }
 
 func TestAttachmentUpgrade(t *testing.T)      { testUpgrade(t, 3) }
+func TestAgentUploadsUpgrade(t *testing.T)    { testUpgrade(t, 6) }
 func TestThreadResourcesUpgrade(t *testing.T) { testUpgrade(t, 5) }
 
 func testUpgrade(t *testing.T, version int64) {
@@ -209,6 +210,11 @@ func testUpgrade(t *testing.T, version int64) {
 	if _, err := db.Exec("INSERT INTO threads(id,cwd,run,metadata) VALUES('existing','/work','','{}')"); err != nil {
 		t.Fatal(err)
 	}
+	if version == 6 {
+		if _, err := db.Exec("INSERT INTO attachments(id,thread_id,principal_id,cwd,size,expires_at,state,files) VALUES('batch','existing','alice','/work',10,1,'pinned','[]')"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -220,6 +226,11 @@ func testUpgrade(t *testing.T, version int64) {
 		var n int
 		if err := s.DB.QueryRow("SELECT count(*) FROM threads LEFT JOIN attachments ON attachments.thread_id = threads.id LEFT JOIN thread_resources r ON r.thread_id=threads.id WHERE threads.id = 'existing' AND threads.archived_at IS NULL").Scan(&n); err != nil || n != 1 {
 			t.Fatal(n, err)
+		}
+		if version == 6 {
+			if err := s.DB.QueryRow("SELECT count(*) FROM attachments WHERE id='batch' AND thread_id='existing' AND state='pinned' AND agent_instance IS NULL").Scan(&n); err != nil || n != 1 {
+				t.Fatal(n, err)
+			}
 		}
 		if err := s.Close(); err != nil {
 			t.Fatal(err)

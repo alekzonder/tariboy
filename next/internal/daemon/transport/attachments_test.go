@@ -20,17 +20,26 @@ import (
 func TestAttachmentContract(t *testing.T) {
 	doc, err := CoreDocument()
 	check(t, err)
-	for _, m := range doc.Methods {
-		if m.Name != "core.thread.send" {
-			continue
-		}
-		for _, p := range m.Params {
-			if p.Name == "attachment_batch_id" && !p.Required {
-				return
+	for _, field := range []struct{ method, name string }{
+		{"core.thread.send", "attachment_batch_id"},
+		{"core.thread.fork", "attachment_batch_id"},
+		{"core.iteration.start", "attachment_batch_id"},
+		{"core.iteration.start", "new_thread"},
+	} {
+		found := false
+		for _, m := range doc.Methods {
+			if m.Name == field.method {
+				for _, p := range m.Params {
+					if p.Name == field.name && !p.Required {
+						found = true
+					}
+				}
 			}
 		}
+		if !found {
+			t.Errorf("%s missing optional %s", field.method, field.name)
+		}
 	}
-	t.Fatal("missing optional attachment_batch_id")
 }
 
 func attachmentRequest(t *testing.T, metadata string, files ...string) *http.Request {
@@ -62,6 +71,8 @@ func TestAttachmentUpload(t *testing.T) {
 		code int
 	}{
 		{"{}", 400},
+		{`{"installation_id":"wrong","principal_id":"local","thread_id":"agent/a","cwd":"","files":[{"name":"f","size":1}]}`, 409},
+		{`{"installation_id":"wrong","principal_id":"local","thread_id":"id","cwd":"","files":[{"name":"f","size":1}]}`, 400},
 		{"{", 400},
 		{strings.Repeat("x", 8193), 413},
 		{`{"installation_id":"wrong","principal_id":"local","thread_id":"id","cwd":"/work","files":[{"name":"f","size":1}]}`, 409},

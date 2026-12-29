@@ -52,10 +52,12 @@ type iterationSend struct {
 	ClientRequestID string `json:"client_request_id,omitempty"`
 }
 type iterationStart struct {
-	Environment      *core.EnvironmentChange `json:"environment,omitempty"`
-	ExpectedThreadID string                  `json:"expected_thread_id,omitempty"`
-	Name             string                  `json:"name"`
-	Prompt           string                  `json:"prompt,omitempty"`
+	AttachmentBatchID string                  `json:"attachment_batch_id,omitempty"`
+	NewThread         bool                    `json:"new_thread,omitempty"`
+	Environment       *core.EnvironmentChange `json:"environment,omitempty"`
+	ExpectedThreadID  string                  `json:"expected_thread_id,omitempty"`
+	Name              string                  `json:"name"`
+	Prompt            string                  `json:"prompt,omitempty"`
 }
 type history struct {
 	Name  string `json:"name"`
@@ -97,7 +99,12 @@ func iterations(a *API, r *core.Runtime) error {
 	const events = "core.iteration."
 	return errors.Join(
 		bind(a, "core.iteration.start", "Run one iteration", "name", "", func(ctx context.Context, p iterationStart) (core.Iteration, error) {
-			return r.Iterations.StartWithEnvironment(ctx, p.Name, p.Prompt, p.ExpectedThreadID, p.Environment)
+			file, err := operatorAttachment(ctx, p.AttachmentBatchID)
+			if err != nil {
+				return core.Iteration{}, err
+			}
+			it, err := r.Iterations.StartAgent(ctx, p.Name, p.Prompt, p.ExpectedThreadID, p.Environment, p.NewThread, file)
+			return it, attachmentError(err)
 		}),
 		bind(a, "core.iteration.list", "List iterations for an agent", "name", events, func(ctx context.Context, p history) ([]core.Iteration, error) {
 			return r.Iterations.ListPage(ctx, p.Name, p.After)

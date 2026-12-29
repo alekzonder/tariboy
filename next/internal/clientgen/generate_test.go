@@ -137,3 +137,14 @@ func TestOptionalUsageFieldsKeepClientMinimums(t *testing.T) {
 		t.Fatalf("client minimum %q: %v", c.version, err)
 	}
 }
+
+func TestAgentAttachmentClientMinimum(t *testing.T) {
+	for _, name := range []string{"core.iteration.start", "core.thread.fork"} {
+		c := client{owner: "core"}
+		op := operation{name: name}
+		c.minimumVersion(&op, object{"attachment_batch_id": "string"}, "1.17.0")
+		if c.version != "1.8.0" || len(op.fieldVersions) != 1 || op.fieldVersions[0].since != "1.17.0" {
+			t.Errorf("%s: %+v", name, op)
+		}
+	}
+}
