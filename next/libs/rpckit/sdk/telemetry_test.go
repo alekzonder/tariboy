@@ -15,6 +15,8 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
+const preset = "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbb-01"
+
 func TestTelemetry(t *testing.T) {
 	var lookups, writes, uploads atomic.Int32
 	r := new(rpckit.Registry)
@@ -89,7 +91,7 @@ func TestTelemetry(t *testing.T) {
 	}
 	check(t, c.Refresh(ctx))
 	for range 2 {
-		check(t, c.Call(ctx, "core.write", nil, nil))
+		check(t, c.Call(rpckit.WithTraceparent(ctx, preset), "core.write", nil, nil))
 		if p := await(t, parents); p != "" {
 			t.Fatal(p)
 		}
@@ -129,7 +131,7 @@ func TestTelemetryFailureIsolated(t *testing.T) {
 							t.Error("telemetry did not time out")
 						}
 					case "redirect":
-						http.Redirect(w, q, "/untrusted", 307)
+						http.Redirect(w, q, "/untrusted", http.StatusTemporaryRedirect)
 					case "denied":
 						w.WriteHeader(401)
 					case "invalid":
@@ -144,7 +146,7 @@ func TestTelemetryFailureIsolated(t *testing.T) {
 			defer srv.Close()
 			c := client(t, srv.URL, Options{Bearer: "private", Telemetry: true})
 			ctx := rpckit.WithAPIVersion(t.Context(), "1.0.0")
-			check(t, c.Call(ctx, "core.write", nil, nil))
+			check(t, c.Call(rpckit.WithTraceparent(ctx, preset), "core.write", nil, nil))
 			if writes.Load() != 1 {
 				t.Fatal(writes.Load())
 			}
@@ -203,8 +205,41 @@ func TestParallelTelemetry(t *testing.T) {
 		seen[p] = true
 	}
 	var retired string
-	check(t, c.Call(ctx, "core.list", nil, &retired))
+	check(t, c.Call(rpckit.WithTraceparent(ctx, preset), "core.list", nil, &retired))
 	if retired != "" || batches.Load() == 0 {
 		t.Fatal(retired, batches.Load())
 	}
+}
+
+func TestSubscriptionUploadDoesNotHoldGate(t *testing.T) {
+	r := new(rpckit.Registry)
+	r.SetFallback(func(context.Context, string, json.RawMessage) (any, error) { return true, nil })
+	mux := http.NewServeMux()
+	mux.Handle("/rpc", r)
+	mux.HandleFunc("/openrpc.json", func(w http.ResponseWriter, _ *http.Request) { catalog(w, "1.0.0") })
+	mux.HandleFunc("GET /telemetry", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"instance":"daemon","tracing":true,"logs":false}`)
+	})
+	started := make(chan struct{})
+	release := make(chan struct{})
+	mux.HandleFunc("POST /telemetry", func(w http.ResponseWriter, q *http.Request) {
+		close(started)
+		<-release
+		w.WriteHeader(http.StatusNoContent)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	defer close(release)
+	c := client(t, srv.URL, Options{Anonymous: true, Telemetry: true})
+	ctx := rpckit.WithAPIVersion(t.Context(), "1.0.0")
+	result := make(chan error, 1)
+	go func() {
+		_, err := Watch(ctx, c, "core.list", nil, func(bool) {}, func(error) {})
+		result <- err
+	}()
+	await(t, started)
+	short, cancel := context.WithTimeout(ctx, 90*time.Millisecond)
+	defer cancel()
+	check(t, c.Call(short, "core.list", nil, nil))
+	check(t, await(t, result))
 }
