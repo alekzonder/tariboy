@@ -90,7 +90,7 @@ func (s *Threads) saveThread(ctx context.Context, t *Thread, plan *resourcePlan,
 	})
 	if err == nil {
 		s.r.bus.Notify(event)
-		s.r.opts.Logger.Info("thread changed", "id", t.ID, "run", t.RunID, "status", t.Status)
+		s.r.opts.Logger.InfoContext(ctx, "thread changed", "component", "core.thread", "thread_id", t.ID, "run_id", t.RunID, "thread_status", t.Status)
 	}
 	return err
 }

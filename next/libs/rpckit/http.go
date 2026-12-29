@@ -34,7 +34,11 @@ func (r *Registry) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	if problem != nil {
 		reply = response{Version: "2.0", Error: problem}
 	} else {
-		reply = replies(r.prepare(req.Context(), nil, parts), batch)
+		ctx := req.Context()
+		if parents := req.Header.Values("Traceparent"); len(parents) == 1 {
+			ctx = withParent(ctx, parents[0], false)
+		}
+		reply = replies(r.prepare(ctx, nil, parts), batch)
 	}
 	if reply == nil {
 		w.WriteHeader(http.StatusNoContent)

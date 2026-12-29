@@ -114,7 +114,7 @@ func TestExclusiveLifecycle(t *testing.T) {
 	if err := <-done; err != nil || ctx.Err() != nil {
 		t.Fatal(err, ctx.Err())
 	}
-	for _, p := range []string{c.Socket(), c.PIDFile()} {
+	for _, p := range []string{c.Socket(), c.PIDFile(), filepath.Join(c.BaseDir, "logs", "telemetry")} {
 		if _, err := os.Stat(p); !os.IsNotExist(err) {
 			t.Fatal(err)
 		}

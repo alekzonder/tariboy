@@ -31,7 +31,7 @@ func TestOpenAPI(t *testing.T) {
 			t.Fatal(doc.OpenAPI)
 		}
 		secure := kind == 0 || kind == Public
-		for path, want := range map[string]bool{"/login": secure, "/auth": secure, "/ws-ticket": secure || kind == Legacy, "/rpc": true, "/terminal": true, "/proof": false, "/openapi.json": true, "/thread-attachments": true, "/thread-attachments/info": true} {
+		for path, want := range map[string]bool{"/login": secure, "/auth": secure, "/ws-ticket": secure || kind == Legacy, "/rpc": true, "/terminal": true, "/proof": false, "/openapi.json": true, "/thread-attachments": true, "/telemetry": true, "/thread-attachments/info": true} {
 			if (doc.Paths[path] != nil) != want {
 				t.Fatalf("%v %s", kind, path)
 			}

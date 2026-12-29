@@ -89,3 +89,17 @@ func TestBaseAloneIsSanitized(t *testing.T) {
 		t.Fatalf("unfiltered base: %s", b.String())
 	}
 }
+
+func TestLiveBaseWithOverrides(t *testing.T) {
+	var b bytes.Buffer
+	var level slog.LevelVar
+	p := Pipeline{opts: Options{System: Levels{Base: &level, Components: map[string]slog.Level{"core": slog.LevelDebug}}}}
+	logger := slog.New(p.Handler(slog.NewJSONHandler(&b, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	logger.Info("first")
+	level.Set(slog.LevelError)
+	logger.Info("second")
+	logger.Debug("third", "component", "core.thread")
+	if !strings.Contains(b.String(), "first") || strings.Contains(b.String(), "second") || !strings.Contains(b.String(), "third") {
+		t.Fatal(b.String())
+	}
+}

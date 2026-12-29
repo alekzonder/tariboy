@@ -11,6 +11,7 @@ import (
 
 // Levels selects the most specific whole-component override for one destination.
 type Levels struct {
+	Base       *slog.LevelVar // Optional live default for the system log.
 	Level      slog.Level
 	Components map[string]slog.Level
 }
@@ -26,7 +27,14 @@ func (l Levels) enabled(component string, level slog.Level) bool {
 		}
 		component = component[:i]
 	}
-	return level >= l.Level
+	return level >= l.threshold()
+}
+
+func (l Levels) threshold() slog.Level {
+	if l.Base != nil {
+		return l.Base.Level()
+	}
+	return l.Level
 }
 
 type destination struct {
@@ -36,7 +44,7 @@ type destination struct {
 
 func (d destination) Enabled(ctx context.Context, level slog.Level) bool {
 	// An inline component override is only visible when Handle receives the record.
-	return (len(d.levels.Components) > 0 || level >= d.levels.Level) && d.Handler.Enabled(ctx, level)
+	return (len(d.levels.Components) > 0 || level >= d.levels.threshold()) && d.Handler.Enabled(ctx, level)
 }
 
 func (d destination) Handle(ctx context.Context, r slog.Record) error {
@@ -62,7 +70,7 @@ func (p *Pipeline) Handler(base slog.Handler) slog.Handler {
 	var handlers []slog.Handler
 	if base != nil {
 		// In the default setup logkit owns its live level.
-		if p.bridge != nil || p.opts.Console != nil || len(p.opts.System.Components) > 0 || p.opts.System.Level != 0 {
+		if p.bridge != nil || p.opts.Console != nil || len(p.opts.System.Components) > 0 || p.opts.System.Level != 0 || p.opts.System.Base != nil {
 			base = destination{base, p.opts.System}
 		}
 		handlers = append(handlers, base)

@@ -137,7 +137,7 @@ func (s *Iterations) finish(ctx context.Context, it Iteration) (err error) {
 	s.coreLog(it, "finished")
 	s.r.release(it.Agent, it.ID)
 	if it.Status != "completed" && it.Status != "canceled" {
-		s.r.opts.Logger.Warn("iteration ended", "agent", it.Agent, "id", it.ID, "status", it.Status, "exit_code", it.ExitCode)
+		s.r.opts.Logger.WarnContext(ctx, "iteration ended", "component", "core.iteration", "iteration_id", it.ID, "thread_id", it.ThreadID, "iteration_status", it.Status)
 	}
 	return nil
 }

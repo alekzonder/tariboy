@@ -58,19 +58,24 @@ func (s *Server) subscribeStream(ctx context.Context, in streamRequest) (bool, e
 		// Establish the live head before ACK so no post-ACK event is discarded.
 		head, err := source(ctx, rpckit.Cursor{})
 		if err != nil {
-			release()
+			release(err)
 			return false, publicStreamError(err)
 		}
 		head.Events, head.Gap = nil, false
-		if err = peer.Notify(live, "daemon.streamed", rpckit.Batch[json.RawMessage]{SubscriptionID: in.ID, Page: head}); err != nil || head.Complete {
-			release()
+		if err = peer.Notify(live, "daemon.streamed", rpckit.Batch[json.RawMessage]{SubscriptionID: in.ID, Page: head}); err == nil {
+			delivered(live, false)
+		}
+		if err != nil || head.Complete {
+			release(err)
 			return err == nil, err
 		}
 		in.Cursor = rpckit.Cursor{Generation: head.Generation, After: head.Seq}
 	}
 	go func() {
-		defer release()
-		if err := sendStream(live, peer, in, mode != "live", source); err != nil && live.Err() == nil {
+		var err error
+		defer func() { release(err) }()
+		err = sendStream(live, peer, in, mode != "live", source)
+		if err != nil && live.Err() == nil {
 			streamError(live, peer, in.ID, err)
 		}
 	}()
@@ -100,6 +105,7 @@ func sendStream(ctx context.Context, peer *rpckit.Peer, in streamRequest, first 
 			if err := peer.Notify(ctx, "daemon.streamed", msg); err != nil {
 				return err
 			}
+			delivered(ctx, page.Gap)
 			if page.Complete {
 				return nil
 			}

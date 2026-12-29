@@ -1183,6 +1183,116 @@
         "x-tariboy-openrpc": "openrpc.json"
       }
     },
+    "/telemetry": {
+      "get": {
+        "operationId": "telemetryPolicy",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "instance": {
+                      "type": "string"
+                    },
+                    "log_level": {
+                      "type": "string"
+                    },
+                    "logs": {
+                      "type": "boolean"
+                    },
+                    "tracing": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "tracing",
+                    "logs",
+                    "instance"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Current client policy"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          }
+        }
+      },
+      "post": {
+        "operationId": "submitTelemetry",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Tariboy-Instance",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "type": "object"
+                },
+                "maxItems": 64,
+                "minItems": 1,
+                "type": "array"
+              }
+            }
+          },
+          "description": "Up to 64 KiB of finished spans and logs from the operator client catalog.",
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "413": {
+            "description": "Request Entity Too Large"
+          },
+          "415": {
+            "description": "Unsupported Media Type"
+          },
+          "429": {
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
     "/terminal": {
       "get": {
         "description": "WebSocket upgrade. Binary terminal I/O, up to 64 KiB input per frame. Send text JSON with cols and rows to resize. On legacy and secure listeners use Bearer or a single-use ticket from POST /ws-ticket. Secure sockets also require mTLS.",

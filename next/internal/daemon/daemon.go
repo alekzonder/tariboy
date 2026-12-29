@@ -22,6 +22,8 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/imagekit/paths"
 	"github.com/alekzonder/tariboy/next/libs/logkit"
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 )
 
 func Run(parent context.Context, c config.Config, args ...string) error {
@@ -88,6 +90,10 @@ func run(parent context.Context, c config.Config, control *transport.Settings) (
 	// Install the handler after core.Open acquires exclusive ownership and before Start.
 	logger := slog.New(slog.DiscardHandler)
 	opts := core.Options{MailPolicy: c.Mail.Policy, OperationPolicy: policy, BaseDir: c.BaseDir, RuntimeDir: c.RuntimeDir, ShimBin: shim, MailBin: mail, Logger: logger}
+	provider := struct{ trace.TracerProvider }{noop.NewTracerProvider()}
+	if c.Tracing.Enabled {
+		opts.TracerProvider = &provider
+	}
 	opts.ThreadIdleTimeout = c.ThreadIdleTimeout
 	var proxy *aiproxy.Proxy
 	opts.RemoveAgent = func(ctx context.Context, name string, removeFiles func() error) error {
@@ -114,6 +120,9 @@ func run(parent context.Context, c config.Config, control *transport.Settings) (
 		if proxy != nil {
 			result = errors.Join(result, proxy.Close())
 		}
+		if control.Telemetry != nil {
+			result = errors.Join(result, control.Telemetry.Close())
+		}
 		if log != nil {
 			result = errors.Join(result, log.Close())
 		}
@@ -129,13 +138,20 @@ func run(parent context.Context, c config.Config, control *transport.Settings) (
 	if err != nil {
 		return err
 	}
-	*logger = *log.Logger.With("component", "core")
+	host, err := openTelemetry(control, log)
+	if err != nil {
+		return err
+	}
+	if control.Telemetry != nil {
+		provider.TracerProvider = control.Telemetry.Provider
+	}
+	*logger = *host.With("component", "core")
 	proxy, err = openProxy(parent, c, r)
 	if err != nil {
 		return err
 	}
 	control.Log, control.Identity = log, id
-	d := instance{settings: control, runtime: r, proxy: proxy, logger: log.Logger, identity: id}
+	d := instance{settings: control, runtime: r, proxy: proxy, logger: host, identity: id}
 	return d.serve(parent, c)
 }
 

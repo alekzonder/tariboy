@@ -13,19 +13,23 @@ import (
 	"github.com/alekzonder/tariboy/next/internal/api"
 	"github.com/alekzonder/tariboy/next/internal/config"
 	"github.com/alekzonder/tariboy/next/libs/logkit"
+	"github.com/alekzonder/tariboy/next/libs/logkit/telemetry"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
 )
 
 // Settings serializes configuration changes across all listeners of one instance.
 type Settings struct {
-	mu         sync.Mutex
-	Config     config.Config
-	Args       []string
-	Identity   api.Identity
-	Log        *logkit.Log
-	Restart    chan struct{}
-	Next       config.Config
-	restarting bool
+	mu          sync.Mutex
+	Config      config.Config
+	Args        []string
+	Identity    api.Identity
+	Log         *logkit.Log
+	Telemetry   *telemetry.Pipeline
+	SystemLevel *slog.LevelVar
+	incoming    attempts
+	Restart     chan struct{}
+	Next        config.Config
+	restarting  bool
 }
 
 type settingsResult struct {
@@ -123,7 +127,11 @@ func (s *Settings) control(ctx context.Context, action string, target settingsTa
 	switch action {
 	case "reload":
 		level, _ := config.LogLevel(next.Logging.Level)
-		s.Log.SetLevel(level)
+		if s.SystemLevel != nil {
+			s.SystemLevel.Set(level)
+		} else {
+			s.Log.SetLevel(level)
+		}
 		s.Config.Logging.Level = next.Logging.Level
 	case "restart":
 		session, _ := ctx.Value(sessionKey{}).(*session)
@@ -157,6 +165,9 @@ func preflight(c config.Config) error {
 		if _, err := config.ReadToken(c.TokenFile); err != nil {
 			return err
 		}
+	}
+	if _, err := c.TelemetryOptions(); err != nil {
+		return err
 	}
 	return c.CheckProxy()
 }

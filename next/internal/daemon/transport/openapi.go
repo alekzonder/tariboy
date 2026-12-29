@@ -81,6 +81,7 @@ func OpenAPI(kind Listener) ([]byte, error) {
 		socketAccess = append(socketAccess, schema{"ticket": []string{}, "mtls": []string{}})
 	}
 	attachmentOperations(paths, defs)
+	telemetryOperations(paths)
 	transportOperations(paths, defs, kind, socketAccess)
 	return json.Marshal(schema{
 		"openapi": "3.1.1", "info": schema{"title": "Tariboy HTTP", "version": contract.Version},
