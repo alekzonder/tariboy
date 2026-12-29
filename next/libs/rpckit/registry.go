@@ -137,7 +137,7 @@ func (r *Registry) Methods() []Method {
 }
 
 func (r *Registry) invoke(ctx context.Context, q request) (result any, err error) {
-	var finish func(error)
+	var finish, observed func(error)
 	defer func() {
 		if recover() != nil {
 			result = nil
@@ -145,6 +145,9 @@ func (r *Registry) invoke(ctx context.Context, q request) (result any, err error
 		}
 		if finish != nil {
 			finish(err)
+		}
+		if observed != nil {
+			observed(err)
 		}
 	}()
 	if err := ctx.Err(); err != nil {
@@ -161,6 +164,9 @@ func (r *Registry) invoke(ctx context.Context, q request) (result any, err error
 		r.mu.RUnlock()
 		if decorate != nil {
 			ctx, finish = decorate(ctx, e.Name)
+		}
+		if observe, _ := ctx.Value(observerKey{}).(requestObserver); observe != nil {
+			ctx, observed = observe(ctx, e.Name)
 		}
 		if ok {
 			return e.invoke(ctx, q.Params)

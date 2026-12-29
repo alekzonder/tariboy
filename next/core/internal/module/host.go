@@ -15,8 +15,10 @@ import (
 	"github.com/alekzonder/tariboy/next/core/internal/storage"
 	"github.com/alekzonder/tariboy/next/libs/moduleproto"
 	"github.com/alekzonder/tariboy/next/libs/rpckit"
+	"github.com/alekzonder/tariboy/next/libs/rpckit/observe"
 	"github.com/doug-martin/goqu/v9"
 	"github.com/doug-martin/goqu/v9/exp"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // PeerAPIVersion identifies the Core API on the private module channel.
@@ -46,10 +48,13 @@ type Session struct {
 }
 
 type Hooks struct {
-	Catalog   func() moduleproto.Permissions
-	Registry  func(*Session) *rpckit.Registry
-	Connected func(*Session)
-	Purge     func(context.Context, *sql.Tx, string) error
+	ProcessPolicy observe.Policy
+	Collect       func([]byte, string) error
+	Begin         func(context.Context, string) (context.Context, func(error))
+	Catalog       func() moduleproto.Permissions
+	Registry      func(*Session) *rpckit.Registry
+	Connected     func(*Session)
+	Purge         func(context.Context, *sql.Tx, string) error
 }
 
 type Host struct {
@@ -67,6 +72,7 @@ type Host struct {
 }
 
 type run struct {
+	first   trace.SpanContext
 	cancel  context.CancelFunc
 	done    chan struct{}
 	session *Session
@@ -268,7 +274,9 @@ func (h *Host) change(ctx context.Context, name, event string, query exp.SQLExpr
 func (h *Host) Enable(ctx context.Context, name string) error  { return h.start(ctx, name, false) }
 func (h *Host) Restart(ctx context.Context, name string) error { return h.start(ctx, name, true) }
 
-func (h *Host) start(ctx context.Context, name string, restart bool) error {
+func (h *Host) start(ctx context.Context, name string, restart bool) (err error) {
+	ctx, end := h.hooks.begin(ctx, "core.module.start")
+	defer func() { end(err) }()
 	if err := h.reserve(name); err != nil {
 		return err
 	}
@@ -308,9 +316,9 @@ func (h *Host) start(ctx context.Context, name string, restart bool) error {
 	if info.Manifest.Binary == "" {
 		return nil
 	}
-	h.stop(name)
+	h.stop(ctx, name)
 	life, cancel := context.WithCancel(h.ctx)
-	r := &run{cancel: cancel, done: make(chan struct{})}
+	r := &run{first: trace.SpanContextFromContext(ctx), cancel: cancel, done: make(chan struct{})}
 	h.mu.Lock()
 	h.runs[name] = r
 	h.mu.Unlock()
@@ -324,11 +332,13 @@ func (h *Host) start(ctx context.Context, name string, restart bool) error {
 	}
 }
 
-func (h *Host) stop(name string) {
+func (h *Host) stop(ctx context.Context, name string) {
 	h.mu.Lock()
 	r := h.runs[name]
 	h.mu.Unlock()
 	if r != nil {
+		_, end := h.hooks.begin(ctx, "core.module.stop")
+		defer end(nil)
 		r.cancel()
 		<-r.done
 	}
@@ -342,7 +352,7 @@ func (h *Host) Disable(ctx context.Context, name string) error {
 	if err := h.change(ctx, name, "disabled", setEnabled(name, false)); err != nil {
 		return err
 	}
-	h.stop(name)
+	h.stop(ctx, name)
 	return nil
 }
 
@@ -413,7 +423,7 @@ func (h *Host) uninstall(ctx context.Context, name string, purge bool, expected 
 		}
 		return err
 	}
-	h.stop(name)
+	h.stop(ctx, name)
 	if err := restoreRemoval(root, info.Manifest); err != nil {
 		return err
 	}

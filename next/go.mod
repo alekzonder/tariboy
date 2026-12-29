@@ -19,7 +19,7 @@ require (
 	github.com/alekzonder/tariboy/next/libs/imagekit v0.0.0-20261228150432-2e19d0164118
 	github.com/alekzonder/tariboy/next/libs/mailkit v0.0.0-20261223083140-955438a066ec
 	github.com/alekzonder/tariboy/next/libs/moduleproto v0.0.0-20261228150432-2e19d0164118
-	github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0-20261225171540-bb7a0a1617d3
+	github.com/alekzonder/tariboy/next/libs/rpckit v0.0.0-20261229193014-71abca5eb6a0
 	github.com/charmbracelet/x/ansi v0.12.0
 	github.com/google/go-containerregistry v0.22.1
 	github.com/yuin/goldmark v1.8.6

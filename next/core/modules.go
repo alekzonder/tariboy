@@ -52,13 +52,14 @@ func (r *Runtime) openModules() error {
 		return p
 	}
 	host, err := module.Open(r.store, r.bus, r.opts.BaseDir, r.opts.RuntimeDir, module.Hooks{
+		ProcessPolicy: r.opts.ProcessPolicy, Collect: r.opts.Collect, Begin: r.beginModule,
 		Catalog: catalog, Registry: r.moduleRegistry, Connected: r.moduleConnected, Purge: r.Mail.purgeModule,
 	})
 	if err != nil {
 		return err
 	}
 	r.host, r.Modules = host, host
-	r.Services = &Services{host: host, snapshot: r.agentSnapshot, grants: func(ctx context.Context, name string) ([]string, error) {
+	r.Services = &Services{host: host, runtime: r, snapshot: r.agentSnapshot, grants: func(ctx context.Context, name string) ([]string, error) {
 		return agent.LiveGrants(ctx, r.store.DB, name)
 	}}
 	return nil
@@ -69,7 +70,7 @@ func (r *Runtime) moduleConnected(p *module.Session) {
 	if len(names) == 0 {
 		return
 	}
-	sub := service.Subscription{Bus: r.bus, Consumer: "module:" + p.Manifest.Name, Names: names, Client: p.Peer,
+	sub := service.Subscription{Bus: r.bus, Consumer: "module:" + p.Manifest.Name, Names: names, Client: moduleClient{p.Peer, r},
 		Current: func() bool { return r.Services.host.Ready(p.Manifest.Name) == p },
 		Available: func(event string) bool {
 			owner, _, _ := strings.Cut(event, ".")

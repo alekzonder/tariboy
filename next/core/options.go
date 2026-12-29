@@ -16,6 +16,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/mailkit"
 	"github.com/alekzonder/tariboy/next/libs/operationkit"
+	"github.com/alekzonder/tariboy/next/libs/rpckit/observe"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -31,8 +32,11 @@ type Options struct {
 	MailPolicy          mailkit.Policy
 	Logger              *slog.Logger
 	TracerProvider      trace.TracerProvider
-	ThreadIdleTimeout   time.Duration
-	PrepareThread       func(ctx context.Context, id, run, harness string) (string, error)
+	// ProcessPolicy applies to private child channels. Collect must validate and enqueue without blocking.
+	ProcessPolicy     observe.Policy
+	Collect           func([]byte, string) error
+	ThreadIdleTimeout time.Duration
+	PrepareThread     func(ctx context.Context, id, run, harness string) (string, error)
 	// PrepareThreadMode takes precedence over PrepareThread and selects a route by execution mode.
 	PrepareThreadMode func(ctx context.Context, id, run, harness, mode string) (string, error)
 	FinishedThread    func(id, run string)

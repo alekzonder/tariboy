@@ -59,7 +59,9 @@ func (h *Host) PrepareOperation(ctx context.Context, method string, params json.
 	return zero, nil, service.Denied()
 }
 
-func (h *Host) executeOperation(ctx context.Context, s *Session, call moduleproto.OperationCall, schema *moduleproto.OperationSchema, report func(moduleproto.Progress)) (json.RawMessage, error) {
+func (h *Host) executeOperation(ctx context.Context, s *Session, call moduleproto.OperationCall, schema *moduleproto.OperationSchema, report func(moduleproto.Progress)) (_ json.RawMessage, err error) {
+	ctx, end := h.hooks.begin(ctx, "core.module.operation")
+	defer func() { end(err) }()
 	if call.ID <= 0 || h.Ready(s.Manifest.Name) != s {
 		return nil, service.Denied()
 	}
@@ -85,7 +87,7 @@ func (h *Host) executeOperation(ctx context.Context, s *Session, call moduleprot
 	var out json.RawMessage
 	// Operator API versions do not apply to module RPCs or their callbacks.
 	ctx = rpckit.WithAPIVersion(ctx, "")
-	err := s.Peer.Call(rpckit.WithLongCall(ctx, moduleproto.OperationMethod), moduleproto.OperationMethod, call, &out)
+	err = s.Peer.Call(rpckit.WithLongCall(h.hooks.outgoing(ctx), moduleproto.OperationMethod), moduleproto.OperationMethod, call, &out)
 	if err != nil || h.Ready(s.Manifest.Name) != s {
 		if ctx.Err() != nil {
 			rpcErr, ok := errors.AsType[*rpckit.Error](err)

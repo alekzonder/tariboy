@@ -27,7 +27,7 @@ func TestIngestOperator(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := p.Policy(); got != (Policy{Tracing: true, Logs: true, LogLevel: "DEBUG"}) {
+	if got := p.Policy(); got != p.opts.Policy() || got != (Policy{Tracing: true, Logs: true, LogLevel: "DEBUG"}) {
 		t.Fatal(got)
 	}
 	span := clientRecord()
