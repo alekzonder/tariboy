@@ -42,6 +42,9 @@ func records(t *testing.T, dir, file string) []Record {
 }
 
 func TestPipeline(t *testing.T) {
+	t.Setenv("OTEL_LOGRECORD_ATTRIBUTE_COUNT_LIMIT", "0")
+	t.Setenv("OTEL_SPAN_EVENT_COUNT_LIMIT", "0")
+	t.Setenv("OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT", "1")
 	dir := filepath.Join(t.TempDir(), "telemetry")
 	p, err := Open(dir, Options{Service: "tariboyd", Tracing: true, Local: Levels{Level: slog.LevelDebug}})
 	if err != nil {
