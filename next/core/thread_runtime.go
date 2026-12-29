@@ -17,6 +17,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/diagnostickit"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/attribute"
 )
 
 func (s *Threads) target(t Thread) shim.SessionTarget {
@@ -173,7 +174,9 @@ func (s *Threads) observeStandalone(ctx context.Context, t Thread, active bool) 
 	return err
 }
 
-func (s *Threads) ensure(ctx context.Context, t *Thread, change *EnvironmentChange) error {
+func (s *Threads) ensure(ctx context.Context, t *Thread, change *EnvironmentChange) (err error) {
+	ctx, end := s.r.begin(ctx, "core.thread.ensure", attribute.String("thread_id", t.ID), attribute.String("run_id", t.RunID))
+	defer func() { end(err) }()
 	if t.Status == "lost" || t.ParentThreadID != "" && t.SessionID == "" && t.RunID == "" {
 		return harnesskit.ErrSessionLost
 	}
@@ -199,7 +202,9 @@ func (s *Threads) launchThread(ctx context.Context, t *Thread, prompt string) er
 	return s.openThread(ctx, t, prompt, "", nil)
 }
 
-func (s *Threads) openThread(ctx context.Context, t *Thread, prompt, forkID string, change *EnvironmentChange) error {
+func (s *Threads) openThread(ctx context.Context, t *Thread, prompt, forkID string, change *EnvironmentChange) (err error) {
+	ctx, end := s.r.begin(ctx, "core.thread.launch", attribute.String("thread_id", t.ID))
+	defer func() { end(err) }()
 	s.r.mu.Lock()
 	started := s.r.loopDone != nil
 	s.r.mu.Unlock()
@@ -207,7 +212,6 @@ func (s *Threads) openThread(ctx context.Context, t *Thread, prompt, forkID stri
 		return errors.New("runtime not running")
 	}
 	var plan *resourcePlan
-	var err error
 	if change != nil {
 		plan, err = s.prepareChange(ctx, t, change)
 	} else {
@@ -218,6 +222,7 @@ func (s *Threads) openThread(ctx context.Context, t *Thread, prompt, forkID stri
 	}
 	o := s.r.opts
 	t.RunID, t.Status, t.Reason, t.ExitCode = "run_"+uuid.NewString(), "starting", "", nil
+	s.r.annotate(ctx, attribute.String("run_id", t.RunID))
 	t.Proxied = o.PrepareThreadMode != nil || o.PrepareProxy != nil
 	if err := s.saveWithResources(ctx, t, plan); err != nil {
 		return err
@@ -246,7 +251,9 @@ func (s *Threads) openThread(ctx context.Context, t *Thread, prompt, forkID stri
 	return s.waitReady(ctx, t)
 }
 
-func (s *Threads) waitReady(ctx context.Context, t *Thread) error {
+func (s *Threads) waitReady(ctx context.Context, t *Thread) (err error) {
+	ctx, end := s.r.begin(ctx, "core.thread.ready", attribute.String("thread_id", t.ID), attribute.String("run_id", t.RunID))
+	defer func() { end(err) }()
 	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
 	for {
@@ -295,7 +302,9 @@ func (s *Threads) waitStopped(ctx context.Context, t *Thread) error {
 
 // Only consume results after the lock is free. Preserve native identity even
 // when the process disappears without publishing a result.
-func (s *Threads) finish(ctx context.Context, t *Thread) error {
+func (s *Threads) finish(ctx context.Context, t *Thread) (err error) {
+	ctx, end := s.r.begin(ctx, "core.thread.finish", attribute.String("thread_id", t.ID), attribute.String("run_id", t.RunID))
+	defer func() { end(err) }()
 	if t.process() {
 		res, status, reason, err := readThreadResult(s.processSpec(*t), t.Reason == "canceled")
 		if status == "" {

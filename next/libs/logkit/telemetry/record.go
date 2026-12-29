@@ -61,7 +61,24 @@ func safeAttr(key string, v any) bool {
 	switch key {
 	case "thread_id", "run_id", "iteration_id", "agent_instance_id":
 		s, ok := v.(string)
-		return ok && entityID.MatchString(s) && strings.HasPrefix(s, map[string]string{"thread_id": "thread_", "run_id": "run_", "iteration_id": "iter_", "agent_instance_id": "agent_"}[key])
+		if !ok || !entityID.MatchString(s) {
+			return false
+		}
+		switch key {
+		case "thread_id":
+			return strings.HasPrefix(s, "thread_")
+		case "agent_instance_id":
+			return strings.HasPrefix(s, "agent_")
+		case "run_id":
+			return strings.HasPrefix(s, "run_") || strings.HasPrefix(s, "iter_")
+		default:
+			return strings.HasPrefix(s, "iter_")
+		}
+	case "iteration_status":
+		switch v {
+		case "completed", "failed", "canceled", "lost", "timeout", "running":
+			return true
+		}
 	case "outcome", "trigger", "mode", "transport":
 		switch v {
 		case "accepted", "busy", "canceled", "error", "success", "failed", "completed", "running", "timeout", "manual", "mail", "interval", "session", "exec", "tmux", "http", "ws", "send", "steer", "recovered", "denied", "stopped", "started", "interrupted":

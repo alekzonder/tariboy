@@ -31,7 +31,9 @@ func setIfPresent[T any](dst *T, value *T) {
 }
 
 // Patch merges and validates changes under the same lock as the write.
-func (s *Agents) Patch(ctx context.Context, p AgentPatch) (Agent, error) {
+func (s *Agents) Patch(ctx context.Context, p AgentPatch) (updated Agent, err error) {
+	ctx, end := s.r.begin(ctx, "core.agent.patch")
+	defer func() { end(err) }()
 	s.r.mu.Lock()
 	defer s.r.mu.Unlock()
 	a, err := s.Get(ctx, p.Name)

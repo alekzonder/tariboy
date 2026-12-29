@@ -13,6 +13,7 @@ import (
 	"github.com/alekzonder/tariboy/next/core/shim"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/attribute"
 )
 
 func (s *Threads) ListAgent(ctx context.Context, cwd, name string) ([]Thread, error) {
@@ -29,6 +30,7 @@ func (s *Threads) reserve(ctx context.Context, tx *sql.Tx, a Agent, it *Iteratio
 	if err := storage.Scan(ctx, tx, agent.WithGrants(a.Name).Select("agents.instance"), &instance); err != nil {
 		return nil, err
 	}
+	s.r.annotate(ctx, attribute.String("agent_instance_id", instance))
 	var m thread.Metadata
 	if it.ThreadID != "" {
 		var err error
@@ -78,6 +80,7 @@ func (s *Threads) recordIteration(ctx context.Context, tx *sql.Tx, it Iteration)
 	if m.Agent != it.Agent || m.RunID != it.ID {
 		return Event{}, harnesskit.ErrBusy
 	}
+	s.r.annotate(ctx, attribute.String("agent_instance_id", m.AgentInstance))
 	if it.Delivery == "accepted" || it.Status != "running" && s.processStarted(Thread{Metadata: m}) {
 		if err := activateResources(ctx, tx, m.ID, it.ID); err != nil {
 			return Event{}, err
@@ -134,7 +137,9 @@ func (s *Threads) snapshotAgent(ctx context.Context, t *Thread) error {
 	return nil
 }
 
-func (s *Threads) sendAgent(ctx context.Context, t *Thread, p ThreadSend, principal, batchID string) error {
+func (s *Threads) sendAgent(ctx context.Context, t *Thread, p ThreadSend, principal, batchID string) (err error) {
+	ctx, end := s.r.begin(ctx, "core.thread.agent", attribute.String("thread_id", t.ID), attribute.String("iteration_id", t.IterationID), attribute.String("agent_instance_id", t.AgentInstance))
+	defer func() { end(err) }()
 	if p.RunID == "" && t.RunID == "" {
 		return errors.New("agent thread is idle")
 	}
@@ -150,13 +155,14 @@ func (s *Threads) sendAgent(ctx context.Context, t *Thread, p ThreadSend, princi
 	if p.RequestID == "" {
 		return harnesskit.ErrBusy
 	}
+	s.r.event(ctx, "delivery.steer")
 	q := shim.SessionRequest{Method: "steer", Text: p.Text, ClientRequestID: p.ClientRequestID, RequestID: p.RequestID}
 	if batchID != "" {
 		// Iteration shims acknowledge a successful steer without echoing its ID.
 		_, err := s.deliverAttachments(ctx, t, q, principal, batchID, nil)
 		return err
 	}
-	_, err := s.r.spec(t.Agent, t.IterationID).Target().Call(ctx, q)
+	_, err = s.deliver(ctx, t, s.r.spec(t.Agent, t.IterationID).Target(), q)
 	return err
 }
 

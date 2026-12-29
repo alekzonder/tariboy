@@ -204,3 +204,20 @@ Iterations.History returns native events with Scope "iteration" or
 disables scheduling. Check Agent.ResetRequired after failures and inspect
 Iterations.Logs with stream "core" or "shim". See the
 [iteration guide](../docs/docs/architecture/iteration-loop.mdx).
+
+## Tracing operations
+
+Set `Options.TracerProvider` to a host-owned OpenTelemetry Go provider and
+`Options.Logger` to a context-aware slog logger. Leave the provider nil
+to disable spans. No global provider is installed. Pass the caller context
+to each operation. Shut the runtime down before flushing the host's provider.
+
+A thread send measures contention with background updates or history,
+session preparation and adapter delivery. Follow `thread_id` and `run_id`
+to find later operations. Acceptance does not mean generation has finished.
+Iteration spans use `iteration_id` and `thread_id` to join launch, completion
+and recovery across independent traces. An agent run uses its iteration ID.
+Empty scheduler polls produce no spans. Enable DEBUG for `core.thread`,
+`core.agent` or `core.iteration` to see stage boundaries in context.
+No prompt, working directory, private error text or harness output is
+needed to identify the failing stage.

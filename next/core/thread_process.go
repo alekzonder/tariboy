@@ -10,6 +10,7 @@ import (
 	"github.com/alekzonder/tariboy/next/core/internal/execution"
 	"github.com/alekzonder/tariboy/next/core/shim"
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
+	"go.opentelemetry.io/otel/attribute"
 )
 
 // readThreadResult requires a released startup lock. An empty status means retry the read.
@@ -52,12 +53,13 @@ func (s *Threads) processSpec(t Thread) execution.Spec {
 }
 
 // Start runs a fresh command in a standalone process thread, without replaying prior input.
-func (s *Threads) Start(ctx context.Context, id, prompt string) (Thread, error) {
+func (s *Threads) Start(ctx context.Context, id, prompt string) (started Thread, err error) {
+	ctx, end := s.r.begin(ctx, "core.thread.start", attribute.String("thread_id", id))
+	defer func() { end(err) }()
 	if prompt == "" {
 		return Thread{}, harnesskit.ErrInvalid
 	}
-	var started Thread
-	err := s.change(ctx, id, func(ctx context.Context, t *Thread) error {
+	err = s.change(ctx, id, func(ctx context.Context, t *Thread) error {
 		if t.Agent != "" || !t.process() {
 			return harnesskit.ErrUnsupported
 		}
@@ -76,7 +78,9 @@ func (s *Threads) Start(ctx context.Context, id, prompt string) (Thread, error) 
 	return started, err
 }
 
-func (s *Threads) sendProcess(ctx context.Context, t *Thread, p ThreadSend) error {
+func (s *Threads) sendProcess(ctx context.Context, t *Thread, p ThreadSend) (err error) {
+	ctx, end := s.r.begin(ctx, "core.thread.process", attribute.String("thread_id", t.ID), attribute.String("run_id", t.RunID))
+	defer func() { end(err) }()
 	if p.RequestID != "" || p.RunID != t.RunID || t.Reason == "canceled" {
 		return harnesskit.ErrBusy
 	}

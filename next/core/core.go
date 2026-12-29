@@ -101,7 +101,9 @@ func (r *Runtime) init() error {
 	return err
 }
 
-func (r *Runtime) Start(ctx context.Context) error {
+func (r *Runtime) Start(ctx context.Context) (err error) {
+	ctx, end := r.begin(ctx, "core.runtime.start")
+	defer func() { end(err) }()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.loopDone != nil || r.lifetime.Err() != nil {
@@ -110,7 +112,10 @@ func (r *Runtime) Start(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := r.Threads.poll(ctx, true); err != nil {
+	recovery, finish := r.begin(ctx, "core.runtime.recover")
+	err = r.Threads.poll(recovery, true)
+	finish(err)
+	if err != nil {
 		r.closeTools()
 		return err
 	}

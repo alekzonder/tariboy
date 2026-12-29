@@ -248,3 +248,16 @@ func TestHostCatalog(t *testing.T) {
 		t.Fatal("unapproved fields")
 	}
 }
+
+func TestIterationStatus(t *testing.T) {
+	if !safeAttr("iteration_status", "failed") || safeAttr("iteration_status", "private") {
+		t.Fatal("expected only known statuses")
+	}
+}
+
+func TestAgentRunID(t *testing.T) {
+	id := "iter_41a39554-64b9-4c7a-958e-89ac8ef62928"
+	if !safeAttr("run_id", id) || safeAttr("thread_id", id) {
+		t.Fatal("agent run ID must correlate as an iteration")
+	}
+}

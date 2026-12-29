@@ -16,6 +16,7 @@ import (
 	"github.com/alekzonder/tariboy/next/libs/harnesskit"
 	"github.com/alekzonder/tariboy/next/libs/mailkit"
 	"github.com/alekzonder/tariboy/next/libs/operationkit"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // Options configures one local runtime. Environment is an optional replacement
@@ -29,6 +30,7 @@ type Options struct {
 	OperationPolicy     operationkit.Policy
 	MailPolicy          mailkit.Policy
 	Logger              *slog.Logger
+	TracerProvider      trace.TracerProvider
 	ThreadIdleTimeout   time.Duration
 	PrepareThread       func(ctx context.Context, id, run, harness string) (string, error)
 	// PrepareThreadMode takes precedence over PrepareThread and selects a route by execution mode.
